@@ -132,7 +132,7 @@ internal static class ForestMakerGenerator
     internal static ForestMakerResult Generate(ForestMakerRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(recipe);
-        // Decided by the persisted recipe flag, never by the stand shape: a save made before the flag existed has it
+        // Decided by the persisted recipe flags, never by the stand shape: a save made before a flag existed has it
         // false and must regenerate its original genesis (SaveV3Codec.VerifyRecipeGenesis calls this method).
         return Generate(recipe, recipe.ClearYear0RackCorridor);
     }
@@ -141,6 +141,8 @@ internal static class ForestMakerGenerator
     /// Generates the stand, optionally leaving the Scenario 1 Year-0 rack strip (X 18-22 m) without stems. Stems outside
     /// the strip keep their exact positions and traits: removed stems are not replaced or re-selected, so the living count
     /// falls below the nominal stocking. With <paramref name="clearYear0RackCorridor"/> false the output is unchanged.
+    /// A Demo 1 recipe with <see cref="ForestMakerRecipe.ClearExtractionRackCorridors"/> drops its corridor stems the same
+    /// way (including any mature edge broadleaf that falls inside a corridor); without that flag its output is unchanged.
     /// </summary>
     internal static ForestMakerResult Generate(ForestMakerRecipe recipe, bool clearYear0RackCorridor)
     {
@@ -150,7 +152,9 @@ internal static class ForestMakerGenerator
         if (recipe.CustomWoodland is { } custom)
             return GenerateCustom(recipe, custom);
 
-        var rackLayout = clearYear0RackCorridor ? Year0RackClearance.BuildLayout(recipe) : null;
+        var rackLayout = clearYear0RackCorridor ? Year0RackClearance.BuildLayout(recipe)
+            : recipe.ClearExtractionRackCorridors ? Year0RackClearance.BuildDemo1Layout(recipe.WidthM, recipe.LengthM, recipe.LaneCount)
+            : null;
 
         string recipeHash = recipe.RecipeHash();
         string experimentId = ForestMakerPresets.ExperimentIdFor(recipe, recipeHash);
@@ -196,7 +200,13 @@ internal static class ForestMakerGenerator
 
             // Drop (never replace) stems inside the unplanted rack strip, before ids are assigned.
             if (rackLayout is not null)
+            {
                 stems.RemoveAll(stem => Year0RackClearance.IsCleared(rackLayout, stem));
+                // Backstop only: the recipe's minimum rack width already keeps trees in every Demo 1 rack.
+                if (stems.Count == 0)
+                    throw new P1Refusal("ForestMakerRackCorridorsTooNarrow",
+                        $"{lane.AreaId} has no trees left outside its extraction corridors; choose fewer racks or a wider woodland");
+            }
 
             var (trees, sitkaCount, oakCount, beechCount, pineCount, birchCount, alderCount) =
                 AssignIds(lane.AreaId, stems, genesisSpecies, scotsPineIds, birchIds, alderIds);

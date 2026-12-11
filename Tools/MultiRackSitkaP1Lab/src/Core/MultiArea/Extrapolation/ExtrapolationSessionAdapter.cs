@@ -35,13 +35,11 @@ internal static class ExtrapolationSessionAdapter
             RequireSameRevision(view, phase2.SessionId, phase2.Source, phase2.PlanStateRevision);
             species = phase2.TreeSpecies;
         }
-        Func<double, double, bool>? inStarterStrip = null;
-        if (session.GenesisRecipe?.Recipe is { ClearYear0RackCorridor: true } recipe)
-        {
-            Year0RackLayoutResult layout = Year0RackClearance.BuildLayout(recipe);
-            inStarterStrip = (x, z) => layout.IsInsideUnplantedRack(x, z, 0.0);
-        }
-        return FromView(view, stage4, species, moisture, inStarterStrip, plannedCorridors, sourceAreaId, targetAreaIds);
+        // The Scenario 1 starter strip or the Demo 1 extraction corridors, when the genesis recipe opted in to them.
+        Func<double, double, bool>? inYear0Rack = null;
+        if (session.GenesisRecipe?.Recipe is { } recipe && Year0RackClearance.LayoutFor(recipe) is { } layout)
+            inYear0Rack = (x, z) => layout.IsInsideUnplantedRack(x, z, 0.0);
+        return FromView(view, stage4, species, moisture, inYear0Rack, plannedCorridors, sourceAreaId, targetAreaIds);
     }
 
     /// <summary>

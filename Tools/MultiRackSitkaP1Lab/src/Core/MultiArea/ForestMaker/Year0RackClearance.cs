@@ -1,14 +1,27 @@
+using System.Globalization;
 using SitkaP1.Core.Corridors;
 using SitkaP1.Core.Corridors.Year0;
 
 namespace SitkaP1.Core;
 
 /// <summary>
-/// Year-0 unplanted extraction corridor for the Scenario 1 tutorial starter stand (a 40 x 40 m, 2-lane, pure-Sitka
+/// Year-0 unplanted extraction corridors (extraction racks) for two kinds of woodland. Both are a gameplay and management
+/// representation of extraction racks left unplanted at creation, not an ecological claim, and both are applied only behind a
+/// persisted recipe opt-in, so a save made before the opt-in existed still regenerates its original genesis.
+/// <para>
+/// Scenario 1 tutorial starter (<see cref="ForestMakerRecipe.ClearYear0RackCorridor"/>): the Year-0 unplanted extraction
+/// corridor for the Scenario 1 tutorial starter stand (a 40 x 40 m, 2-lane, pure-Sitka
 /// woodland). A 4.0 m strip from X = 18.0 m to X = 22.0 m, the full 40 m length, straddles the shared rack boundary at
 /// X = 20.0 m and is left without stems. The strip comes from the existing Year-0 rack layout generator, so the
 /// geometry has one owner; this class only decides which recipe it applies to and turns the layout into a point test.
 /// Gameplay calibration (a tutorial convenience), not an ecological claim.
+/// </para>
+/// <para>
+/// Demo 1 rectangular woodland (<see cref="ForestMakerRecipe.ClearExtractionRackCorridors"/>): one 4.0 m corridor on every
+/// shared boundary between two adjacent racks (N racks give N - 1 corridors), running the full length of the stand. Each
+/// corridor is centred exactly on the Demo 1 cell-ownership boundary (<see cref="ForestMakerGenerator.LaneBoundaryMm"/>), so it
+/// straddles the two racks it serves equally. The outer woodland edges never carry a corridor.
+/// </para>
 /// </summary>
 internal static class Year0RackClearance
 {
@@ -44,29 +57,122 @@ internal static class Year0RackClearance
             && recipe.BeechPercent == 0;
     }
 
+    /// <summary>
+    /// Width of every Demo 1 extraction corridor, metres: the generator default (4.0 m), inside the 3.5-4.0 m band the
+    /// Demo 1 brief asks for. Gameplay calibration, not a site prescription.
+    /// </summary>
+    internal const double Demo1CorridorWidthM = Year0RackLayoutGenerator.DefaultWidthM;
+
+    /// <summary>
+    /// Narrowest Demo 1 rack that may carry corridors, millimetres. An interior rack loses half a corridor (2.0 m) on each
+    /// side, so a 7.0 m rack keeps a planted band of at least 3.0 m. That band is always wider than the generator's planting
+    /// jitter, so a rack can never be left without stems whatever the seed. Gameplay calibration, not a forestry rule:
+    /// real extraction racks are normally much further apart (see <see cref="RecommendedRackSpacing"/>).
+    /// </summary>
+    internal const long Demo1MinRackWidthMm = 7_000;
+
+    /// <summary>
+    /// Refuses a Demo 1 corridor layout whose narrowest rack (measured on the Demo 1 cell-ownership boundaries) is below
+    /// <see cref="Demo1MinRackWidthMm"/>, so a stand is never generated with a rack that has no stems left.
+    /// </summary>
+    /// <exception cref="P1Refusal"><c>ForestMakerRackCorridorsTooNarrow</c>.</exception>
+    internal static void RequireDemo1RacksWideEnough(int widthM, int laneCount)
+    {
+        long widthMm = widthM * 1_000L;
+        for (int i = 0; i < laneCount; i++)
+        {
+            long rackMm = ForestMakerGenerator.LaneBoundaryMm(widthMm, laneCount, i + 1, westernRackOwnsCentredCells: true)
+                - ForestMakerGenerator.LaneBoundaryMm(widthMm, laneCount, i, westernRackOwnsCentredCells: true);
+            if (rackMm < Demo1MinRackWidthMm)
+                throw new P1Refusal("ForestMakerRackCorridorsTooNarrow", string.Create(CultureInfo.InvariantCulture,
+                    $"{laneCount} racks across {widthM} m are narrower than {Demo1MinRackWidthMm / 1_000.0:0.0} m, too narrow to keep trees beside {Demo1CorridorWidthM:0.0} m extraction corridors; choose fewer racks or a wider woodland"));
+        }
+    }
+
+    /// <summary>
+    /// The unplanted rack layout a recipe asks for, or null when it asks for none. The Scenario 1 starter opt-in gives the
+    /// one starter strip; the Demo 1 opt-in gives a corridor on every shared rack boundary; every other recipe gives null.
+    /// </summary>
+    internal static Year0RackLayoutResult? LayoutFor(ForestMakerRecipe recipe)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
+        if (recipe.ClearYear0RackCorridor)
+            return BuildLayout(recipe);
+        if (recipe.ClearExtractionRackCorridors)
+            return BuildDemo1Layout(recipe.WidthM, recipe.LengthM, recipe.LaneCount);
+        return null;
+    }
+
+    /// <summary>
+    /// Demo 1 corridor centre lines in millimetres from the western edge: the interior Demo 1 cell-ownership rack
+    /// boundaries 1 .. laneCount - 1, west to east. Empty for a single rack.
+    /// </summary>
+    internal static long[] Demo1CorridorCentresMm(long widthMm, int laneCount)
+    {
+        if (laneCount < 2) return Array.Empty<long>();
+        var centres = new long[laneCount - 1];
+        for (int i = 1; i < laneCount; i++)
+            centres[i - 1] = ForestMakerGenerator.LaneBoundaryMm(widthMm, laneCount, i, westernRackOwnsCentredCells: true);
+        return centres;
+    }
+
+    /// <summary>
+    /// Builds the Demo 1 extraction corridors for a rectangle of the given size and rack count, through the same Year-0 rack
+    /// layout generator as the starter strip (one geometry owner). Each corridor is 4.0 m wide, runs north-south over the full
+    /// length, and is centred on one interior Demo 1 rack boundary. A single rack gives a layout with no corridors.
+    /// </summary>
+    /// <exception cref="P1Refusal">
+    /// <c>ForestMakerRackCorridorsTooNarrow</c> when two corridors would overlap because the racks are narrower than a corridor.
+    /// </exception>
+    internal static Year0RackLayoutResult BuildDemo1Layout(int widthM, int lengthM, int laneCount)
+    {
+        long[] centresMm = Demo1CorridorCentresMm(widthM * 1_000L, laneCount);
+        var offsets = Array.ConvertAll(centresMm, centreMm => centreMm / 1_000.0);
+        for (int i = 1; i < offsets.Length; i++)
+        {
+            if (offsets[i] - offsets[i - 1] < Demo1CorridorWidthM)
+                throw new P1Refusal("ForestMakerRackCorridorsTooNarrow", string.Create(CultureInfo.InvariantCulture,
+                    $"{laneCount} racks across {widthM} m are narrower than a {Demo1CorridorWidthM:0.0} m extraction corridor, so corridors would overlap"));
+        }
+        return Generate(widthM, lengthM, new Year0RackLayoutRequest
+        {
+            OrientationDegrees = 0.0,
+            WidthM = Demo1CorridorWidthM,
+            // Spacing advisory only (the mean rack width); the positions come from the explicit offsets.
+            SpacingM = Math.Max(Demo1CorridorWidthM, (double)widthM / Math.Max(1, laneCount)),
+            CentrelineOffsetsM = offsets,
+            Year = 0,
+        });
+    }
+
     /// <summary>Builds the Year-0 rack layout for a rectangular woodland of the recipe's width and length.</summary>
     internal static Year0RackLayoutResult BuildLayout(ForestMakerRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(recipe);
-        CorridorBoundaryResult boundary = CorridorBoundaryPolygon.TryCreate(new[]
+        return Generate(recipe.WidthM, recipe.LengthM, new Year0RackLayoutRequest
         {
-            new CorridorPoint2D(0.0, 0.0),
-            new CorridorPoint2D(recipe.WidthM, 0.0),
-            new CorridorPoint2D(recipe.WidthM, recipe.LengthM),
-            new CorridorPoint2D(0.0, recipe.LengthM),
-        });
-        if (!boundary.Succeeded)
-            throw new P1Refusal("ForestMakerRackBoundaryInvalid", "the Year-0 rack boundary could not be built: " + boundary.Reason);
-
-        Year0RackLayoutResult layout = Year0RackLayoutGenerator.Generate(new Year0RackLayoutRequest
-        {
-            Boundary = boundary.Boundary,
             OrientationDegrees = 0.0,
             WidthM = RackWidthM,
             SpacingM = RackSpacingM,
             EdgeOffsetM = RackEdgeOffsetM,
             Year = 0,
         });
+    }
+
+    // Runs the generator on the rectangle 0..width x 0..length with the given request (its boundary is filled in here).
+    private static Year0RackLayoutResult Generate(int widthM, int lengthM, Year0RackLayoutRequest request)
+    {
+        CorridorBoundaryResult boundary = CorridorBoundaryPolygon.TryCreate(new[]
+        {
+            new CorridorPoint2D(0.0, 0.0),
+            new CorridorPoint2D(widthM, 0.0),
+            new CorridorPoint2D(widthM, lengthM),
+            new CorridorPoint2D(0.0, lengthM),
+        });
+        if (!boundary.Succeeded)
+            throw new P1Refusal("ForestMakerRackBoundaryInvalid", "the Year-0 rack boundary could not be built: " + boundary.Reason);
+
+        Year0RackLayoutResult layout = Year0RackLayoutGenerator.Generate(request with { Boundary = boundary.Boundary });
         if (!layout.Succeeded)
             throw new P1Refusal("ForestMakerRackLayoutInvalid", "the Year-0 rack layout was refused: " + layout.Error);
         return layout;

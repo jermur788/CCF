@@ -131,6 +131,16 @@ internal sealed record ForestMakerRecipe(
     /// </summary>
     internal bool RectangularBoundaryCellOwnership { get; init; }
 
+    /// <summary>
+    /// Persisted Demo 1 opt-in: leave a 4.0 m Year-0 extraction corridor without stems on every shared boundary between two
+    /// adjacent racks (<see cref="Year0RackClearance.BuildDemo1Layout"/>). A gameplay and management representation of
+    /// extraction racks, not an ecological claim. Valid only with <see cref="RectangularBoundaryCellOwnership"/>, so only on
+    /// Demo 1 rectangular recipes; <see cref="Demo1RectangularWoodland.CreateRecipe"/> sets it for every new recipe. False on
+    /// every existing recipe, including a Demo 1 recipe saved before the opt-in existed, so their canonical bytes, hashes and
+    /// regenerated genesis are unchanged; the canonical key is appended (last) only when true.
+    /// </summary>
+    internal bool ClearExtractionRackCorridors { get; init; }
+
     private static readonly string[] LegacyCanonicalKeys =
     {
         "generatorId",
@@ -152,6 +162,8 @@ internal sealed record ForestMakerRecipe(
     private const string MatureEdgeBroadleavesKey = "includeMatureEdgeBroadleaves";
 
     private const string BoundaryCellOwnershipKey = "rectangularBoundaryCellOwnership";
+
+    private const string ExtractionRackCorridorsKey = "clearExtractionRackCorridors";
 
     internal long WidthMm => WidthM * 1_000L;
     internal long LengthMm => LengthM * 1_000L;
@@ -188,6 +200,12 @@ internal sealed record ForestMakerRecipe(
         if (ClearYear0RackCorridor && !Year0RackClearance.AppliesTo(this))
             throw new P1Refusal("ForestMakerRackClearanceInvalid",
                 "clearYear0RackCorridor is only valid on the exact Scenario 1 tutorial starter recipe");
+
+        // The Demo 1 corridors follow the Demo 1 rack boundaries, so they need the Demo 1 boundary ownership rule (which is
+        // itself only valid on a rectangular CustomSplit recipe, never on a preset or custom woodland).
+        if (ClearExtractionRackCorridors && !RectangularBoundaryCellOwnership)
+            throw new P1Refusal("ForestMakerRackClearanceInvalid",
+                "clearExtractionRackCorridors is only valid on a Demo 1 rectangular recipe (rectangularBoundaryCellOwnership)");
 
         if (CustomWoodland is { } custom)
         {
@@ -301,6 +319,13 @@ internal sealed record ForestMakerRecipe(
         int[] quotas = ForestMakerGenerator.ComputeLaneQuotas(totalStems, WidthMm, LaneCount, RectangularBoundaryCellOwnership);
         ForestMakerGenerator.RequireNonEmptyQuotas(quotas);
 
+        // Every rack must stay wide enough to keep trees beside its corridors, and the corridor layout itself must build.
+        if (ClearExtractionRackCorridors)
+        {
+            Year0RackClearance.RequireDemo1RacksWideEnough(WidthM, LaneCount);
+            Year0RackClearance.BuildDemo1Layout(WidthM, LengthM, LaneCount);
+        }
+
         return this;
     }
 
@@ -359,6 +384,9 @@ internal sealed record ForestMakerRecipe(
         if (RectangularBoundaryCellOwnership)
             writer.Bool(BoundaryCellOwnershipKey, true);
 
+        if (ClearExtractionRackCorridors)
+            writer.Bool(ExtractionRackCorridorsKey, true);
+
         writer.EndObject();
     }
 
@@ -389,7 +417,7 @@ internal sealed record ForestMakerRecipe(
 
     /// <summary>
     /// Strict decode from a parsed <see cref="JNode"/>, enforcing key set, key order, and full validation.
-    /// The mature-edge and boundary-ownership keys may appear only with a true value. For compatibility, this overload still accepts an
+    /// The mature-edge, boundary-ownership and extraction-corridor keys may appear only with a true value. For compatibility, this overload still accepts an
     /// explicit false clearance key when the recipe is otherwise valid. The byte overload refuses that encoding.
     /// </summary>
     internal static ForestMakerRecipe Decode(JNode node)
@@ -402,6 +430,8 @@ internal sealed record ForestMakerRecipe(
             string.Equals(pair.Key, MatureEdgeBroadleavesKey, StringComparison.Ordinal));
         bool hasBoundaryOwnership = node is JObj ownershipProbe && ownershipProbe.Props.Any(pair =>
             string.Equals(pair.Key, BoundaryCellOwnershipKey, StringComparison.Ordinal));
+        bool hasExtractionCorridors = node is JObj corridorProbe && corridorProbe.Props.Any(pair =>
+            string.Equals(pair.Key, ExtractionRackCorridorsKey, StringComparison.Ordinal));
         var keyList = new List<string>(LegacyCanonicalKeys);
         if (hasCustom)
             keyList.Add("customWoodland");
@@ -411,6 +441,8 @@ internal sealed record ForestMakerRecipe(
             keyList.Add(MatureEdgeBroadleavesKey);
         if (hasBoundaryOwnership)
             keyList.Add(BoundaryCellOwnershipKey);
+        if (hasExtractionCorridors)
+            keyList.Add(ExtractionRackCorridorsKey);
         string[] keys = keyList.ToArray();
         var map = J.Keys(node, "recipe", keys);
         var obj = (JObj)node;
@@ -467,6 +499,13 @@ internal sealed record ForestMakerRecipe(
         if (hasBoundaryOwnership && !boundaryCellOwnership)
             throw new P1Refusal("ForestMakerRecipeNotCanonical", "forest-maker recipe bytes are not in canonical form");
 
+        bool extractionCorridors = hasExtractionCorridors
+            && (map[ExtractionRackCorridorsKey] is JBool corridorFlag
+                ? corridorFlag.Value
+                : throw new P1Refusal("SchemaInvalid", "recipe.clearExtractionRackCorridors must be a boolean"));
+        if (hasExtractionCorridors && !extractionCorridors)
+            throw new P1Refusal("ForestMakerRecipeNotCanonical", "forest-maker recipe bytes are not in canonical form");
+
         var recipe = new ForestMakerRecipe(
             generatorId,
             (int)generatorVersionRaw,
@@ -485,6 +524,7 @@ internal sealed record ForestMakerRecipe(
             ClearYear0RackCorridor = clearYear0RackCorridor,
             IncludeMatureEdgeBroadleaves = includeMatureEdgeBroadleaves,
             RectangularBoundaryCellOwnership = boundaryCellOwnership,
+            ClearExtractionRackCorridors = extractionCorridors,
         };
 
         recipe.RequireValid();

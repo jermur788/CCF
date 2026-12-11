@@ -689,7 +689,11 @@ internal sealed partial class MultiAreaContinuation
         var ground = EnsureGroundCache(view, canopy);
         var readout = MultiAreaUiReadouts.Build(view, s4View, canopy, models, ground, current.Phase2,
                 DeadwoodLifecycleRules.Reconcile(current))
-            with { JayWindstorms = NaturalReadout(current, canopy) };
+            with
+            {
+                JayWindstorms = NaturalReadout(current, canopy),
+                ExtractionCorridors = ExtractionCorridorReadouts.For(current.GenesisRecipe?.Recipe),
+            };
         var s5View = current.Stage5 is { } s5
             ? new MultiAreaStage5View(sessionId, current.EcologicalYear, current.PlanStateRevision, Token(current), models,
                 s5.Options, s5.MastSeed, Stage5Evidence.All, s5.Areas, s5.PendingClears, s5.ApprovedClears, s5.ClearLog,
@@ -734,7 +738,11 @@ internal sealed partial class MultiAreaContinuation
         var canopy = ReadCanopyLight(CanopyLightEvaluator.DefaultLightCellM);
         return MultiAreaUiReadouts.Build(view, Stage4ViewOf(root), canopy, models, EnsureGroundCache(view, canopy), root.Phase2,
                 DeadwoodLifecycleRules.Reconcile(root))
-            with { JayWindstorms = NaturalReadout(root, canopy) };
+            with
+            {
+                JayWindstorms = NaturalReadout(root, canopy),
+                ExtractionCorridors = ExtractionCorridorReadouts.For(root.GenesisRecipe?.Recipe),
+            };
     }
 
     /// <summary>

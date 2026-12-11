@@ -11,6 +11,7 @@ public enum Year0LayoutError
     SpacingBelowWidth = 5,
     EdgeOffsetInvalid = 6,
     YearInvalid = 7,
+    CentrelineOffsetsInvalid = 8,
 }
 
 /// <summary>Inputs for <see cref="Year0RackLayoutGenerator.Generate"/>.</summary>
@@ -32,6 +33,16 @@ public sealed record Year0RackLayoutRequest
     /// Null means half the spacing, so the first rack serves a band as wide as every other rack.
     /// </summary>
     public double? EdgeOffsetM { get; init; }
+
+    /// <summary>
+    /// Optional explicit rack centreline positions, metres, measured across the racks from the boundary's outermost extent
+    /// (the same measure as <see cref="EdgeOffsetM"/>). Null (the default) keeps the regular edge offset + k x spacing
+    /// placement exactly. When set, these positions replace that placement: each must be finite and non-negative, and they
+    /// must rise by at least <see cref="WidthM"/> from one to the next so racks never overlap (otherwise
+    /// <see cref="Year0LayoutError.SpacingBelowWidth"/>). <see cref="SpacingM"/> is then used only for the spacing advisory.
+    /// Used where racks must follow an existing layout, such as the Demo 1 rack boundaries.
+    /// </summary>
+    public IReadOnlyList<double>? CentrelineOffsetsM { get; init; }
 
     /// <summary>Simulation year recorded as CreatedYear and ConfirmedYear. Year 0 for new woodland creation.</summary>
     public int Year { get; init; }
@@ -184,11 +195,18 @@ public static class Year0RackLayoutGenerator
             alongMax = Math.Max(alongMax, t);
         }
 
+        IReadOnlyList<double>? explicitOffsets = request.CentrelineOffsetsM;
         var records = new List<CorridorRecord>();
         int sequence = 1;
         for (int k = 0; ; k++)
         {
-            double offset = acrossMin + edgeOffset + k * spacing;
+            if (explicitOffsets is not null && k >= explicitOffsets.Count)
+            {
+                break;
+            }
+            double offset = explicitOffsets is null
+                ? acrossMin + edgeOffset + k * spacing
+                : acrossMin + explicitOffsets[k];
             if (offset >= acrossMax)
             {
                 break;
@@ -297,6 +315,21 @@ public static class Year0RackLayoutGenerator
         if (request.Year < 0)
         {
             return Year0LayoutError.YearInvalid;
+        }
+        if (request.CentrelineOffsetsM is { } offsets)
+        {
+            for (int i = 0; i < offsets.Count; i++)
+            {
+                if (!double.IsFinite(offsets[i]) || offsets[i] < 0.0)
+                {
+                    return Year0LayoutError.CentrelineOffsetsInvalid;
+                }
+                if (i > 0 && offsets[i] - offsets[i - 1] < request.WidthM)
+                {
+                    // Explicit racks closer than their own width would physically overlap, exactly as with SpacingM.
+                    return Year0LayoutError.SpacingBelowWidth;
+                }
+            }
         }
         return Year0LayoutError.None;
     }

@@ -258,6 +258,52 @@ internal sealed record MultiAreaGroundCell(
 internal sealed record MultiAreaUiArea(string AreaId, MultiAreaCanopySummary Canopy, IReadOnlyList<MultiAreaUiTree> Trees,
     IReadOnlyList<MultiAreaGroundCell> Ground);
 
+/// <summary>
+/// One Year-0 extraction corridor (an unplanted extraction rack strip, a gameplay and management representation, not an
+/// ecological claim) in stand metres in the engine frame: X east from the western stand edge, Z north from the southern stand
+/// edge, the same frame as every tree's XM / ZM. The corridor is the rectangle WestXM..EastXM by SouthZM..NorthZM, centred on
+/// CentreXM, between racks WestAreaId and EastAreaId. Every value is read from the engine's corridor geometry, so a renderer
+/// draws the strip without computing any geometry itself.
+/// </summary>
+internal sealed record MultiAreaExtractionCorridor(
+    int CorridorIndex,
+    string CorridorId,
+    string WestAreaId,
+    string EastAreaId,
+    double CentreXM,
+    double WestXM,
+    double EastXM,
+    double SouthZM,
+    double NorthZM,
+    double WidthM);
+
+/// <summary>Builds the extraction corridor read-out of a woodland from its genesis recipe. Pure; keeps no state.</summary>
+internal static class ExtractionCorridorReadouts
+{
+    /// <summary>
+    /// The Demo 1 extraction corridors (<see cref="ForestMakerRecipe.ClearExtractionRackCorridors"/>), west to east, or null
+    /// for every other woodland (no recipe, no opt-in, or the Scenario 1 starter strip), so their read-out payload is
+    /// byte-for-byte unchanged.
+    /// </summary>
+    internal static IReadOnlyList<MultiAreaExtractionCorridor>? For(ForestMakerRecipe? recipe)
+    {
+        if (recipe is null || !recipe.ClearExtractionRackCorridors) return null;
+        var layout = Year0RackClearance.BuildDemo1Layout(recipe.WidthM, recipe.LengthM, recipe.LaneCount);
+        var corridors = new MultiAreaExtractionCorridor[layout.Records.Count];
+        for (int i = 0; i < corridors.Length; i++)
+        {
+            var record = layout.Records[i];
+            var centreline = record.Geometry.Centreline;
+            double centreX = centreline[0].X;
+            double half = record.Geometry.HalfWidthM;
+            corridors[i] = new MultiAreaExtractionCorridor(i, record.Id, "MA-" + (char)('A' + i), "MA-" + (char)('A' + i + 1),
+                centreX, centreX - half, centreX + half, Math.Min(centreline[0].Z, centreline[^1].Z),
+                Math.Max(centreline[0].Z, centreline[^1].Z), record.Geometry.WidthM);
+        }
+        return Array.AsReadOnly(corridors);
+    }
+}
+
 /// <summary>The whole read-out of one committed root (its token and plan-state revision name that root).</summary>
 internal sealed record MultiAreaUiReadout(
     string SessionId,
@@ -270,7 +316,9 @@ internal sealed record MultiAreaUiReadout(
     IReadOnlyList<MultiAreaPruneOrder> ApprovedPrunes,
     IReadOnlyList<MultiAreaPruneRecord> PruneLog,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] JayWindstormsReadout? JayWindstorms = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] MultiAreaDeadwoodLifecycleReadout? DeadwoodLifecycle = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] MultiAreaDeadwoodLifecycleReadout? DeadwoodLifecycle = null,
+    // Demo 1 extraction corridors (ExtractionCorridorReadouts.For); null and omitted on every other woodland.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MultiAreaExtractionCorridor>? ExtractionCorridors = null);
 
 /// <summary>A session view and the read-out of the same root, taken under one lock.</summary>
 internal sealed record MultiAreaUiSnapshot(MultiAreaSessionView View, MultiAreaUiReadout Readout);
