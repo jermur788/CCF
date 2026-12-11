@@ -6,7 +6,8 @@
 #      the shared opening-introduction helper, the walking path / gravel road layer, the Option 3 countryside surround,
 #      and the playtest fixes: realistic Sitka / oak / beech, earthy central rack vs outside gravel, hedge entrance, badges,
 #      plus the nav / regen slice: Regeneration light overlay, no procedural flash, strategy-game camera controls, and the
-#      Crop Tree inspection inside the stand view; U26 Hedgerow Foundation banks; U27 Sitka spruce Pass 5);
+#      Crop Tree inspection inside the stand view; U26 Hedgerow Foundation banks; U27 Sitka spruce Pass 5;
+#      U28 sessile oak Pass 2);
 #   2. drive-view25d-slice.mjs (EDGE -> Chromium wrapper with --no-sandbox) at each viewport in VIEWPORTS.
 # The driver closes the Three-Page Opening Introduction through its real buttons and bootstraps a blank start through the
 # standard woodland/new path, so a fresh server no longer times out at "fresh 2D load".
@@ -79,6 +80,9 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   # Sitka spruce Pass 5 (2026-12-10): nine LOD pins / references, growth forms and edge facing, LOD2 early-pop guard, deadwood
   # while the TREES textures are pending, drawn-tier picking / diagnostics, TREES failure fallbacks.
   run_unit U27 test-sitka-pass5.mjs
+  # Sessile oak Pass 2 R2 (2026-12-11): six LOD pins / budgets / measured radii, interior vs open-grown form at the rack boundary,
+  # LOD2 early-pop guard and stub, cold-mount oak deadwood, drawn-tier picking / diagnostics, TREES failure fallback.
+  run_unit U28 test-oak-pass2.mjs
 fi
 
 if [[ "${SKIP_DRIVE:-0}" == 1 ]]; then

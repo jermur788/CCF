@@ -2526,6 +2526,8 @@ export function createView25dRenderer() {
       },
       // Sitka spruce Pass 5 build diagnostics: the source living Sitka draws, its texture groups, forms and edge facings.
       sitka: currentBuild ? currentBuild.sitka || null : null,
+      // Sessile oak Pass 2 build diagnostics: the source living oak draws, its texture groups and growth forms (open-grown edge oaks).
+      oak: currentBuild ? currentBuild.oak || null : null,
       // Test hook: read-only sample of asset tree records (instance translation + the authoritative dimensions used).
       assetTreeSample(limit) {
         if (!currentBuild || !currentBuild.assetLayer) return [];

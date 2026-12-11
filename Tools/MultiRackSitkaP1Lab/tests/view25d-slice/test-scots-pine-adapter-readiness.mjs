@@ -4,8 +4,9 @@
 // are parked per group: CORE (V2 / realistic trees + ground, 16 images), PINE (6 images) and PATHS (the walking path / gravel road layer,
 // 6 images; task multi-2d-view25d-paths-road-v1). Between releases NOTHING calls render() or a camera command: every switch
 // must come from the adapter's own readiness rebuilds.
-// Sitka Pass 5 (view25d-sitka-pass5-20261210): the realistic Sitka / oak / beech textures are now their own TREES group (11
-// images) and CORE is the 17 V2 + ground images. This test keeps both in its 'core' bucket (28 images released together), so
+// Sitka Pass 5 (view25d-sitka-pass5-20261210): the realistic Sitka / oak / beech textures are now their own TREES group (13 since
+// oak Pass 2, view25d-oak-pass2-20261211; was 11
+// images) and CORE is the 17 V2 + ground images. This test keeps both in its 'core' bucket (30 images released together; 28 before oak Pass 2), so
 // every case below still reads "CORE + realistic trees settle at once"; the adapter counts that as ONE rebuild because the scene
 // key changes once. TREES pending after CORE (deadwood keeps drawing, Sitka hidden, one more rebuild) is covered by
 // test-sitka-pass5.mjs.
@@ -163,14 +164,14 @@ const isAssetGround = (g) => typeof g === 'string' && g.startsWith('asset:');
 {
   const c = await mountCase('staggered');
   const cold = c.state();
-  // 28 'core'-bucket images since Sitka Pass 5: CORE = the 11 V2 textures (the V2 Sitka bark normal is again the V2 block's own
-  // image, so the V2 deadwood never waits for another group) + 6 ground; TREES = 11 realistic textures (Sitka bark, needles and
-  // three impostor atlases, oak and beech bark / normal / foliage; the realistic Sitka bark normal is the pine lower-bark image,
-  // shared from the PINE group, never loaded twice).
+  // 30 'core'-bucket images since oak Pass 2: CORE = the 11 V2 textures (the V2 Sitka bark normal is again the V2 block's own
+  // image, so the V2 deadwood never waits for another group) + 6 ground; TREES = 13 realistic textures (Sitka bark, needles and
+  // three impostor atlases, oak Pass 2 bark / normal / leaves and two crown-shell bakes, beech bark / normal / foliage; the
+  // realistic Sitka bark normal is the pine lower-bark image, shared from the PINE group, never loaded twice).
   const treesProv = JSON.parse(readFileSync(join(dir, 'assets/trees-provenance.json'), 'utf8'));
   const treesUriLens = new Set(treesProv.embeddedTextures.filter((t) => t.embedded).map((t) => ('data:' + t.mime + ';base64,').length + 4 * Math.ceil(t.bytes / 3)));
   const parkedTrees = c.parked.core.length > 0 ? c.parked.coreLens.filter((n) => treesUriLens.has(n)).length : 0;
-  ok(c.parked.core.length === 28 && parkedTrees === 11 && c.parked.pine.length === 6 && c.parked.paths.length === 6 && cold.v2 === 'hidden' && cold.pineDraw === 'hidden' &&
+  ok(c.parked.core.length === 30 && parkedTrees === 13 && c.parked.pine.length === 6 && c.parked.paths.length === 6 && cold.v2 === 'hidden' && cold.pineDraw === 'hidden' &&
     !isAssetGround(cold.ground) && cold.proceduralPineCrowns === 0 && cold.proceduralCrowns === 0 && cold.rebuilds === 0 && cold.paths === 'pending' && !cold.pathsDrawn && cold.pathsMeshes.length === 0,
     `staggered: cold mount parks 17 CORE + ${parkedTrees} TREES (in the 'core' bucket) + 6 pine + 6 paths-road images; V2 hidden (no procedural flash), ground ${cold.ground}, pine hidden, no procedural crown at all, path / road layer pending and absent`);
   const rendersBefore = renderCalls;
