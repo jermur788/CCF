@@ -681,6 +681,6 @@ pick per session reads and caches the two crown geometries (one time, about 27â€
 
 ### Commits
 
-- Repair 4 code, tests, ledger and this section: `REPAIR4_SHA` (parent `22c8b8b60bb6c4a85d21594c060f3bc154015b1b`).
+- Repair 4 code, tests, ledger and this section: `8054a46e96557a906576711e379095d0677c908c` (parent `22c8b8b60bb6c4a85d21594c060f3bc154015b1b`).
 - The next commit only records that SHA in this section. Its own SHA is the feature-branch HEAD reported in the builder's
   final message, confirmed with `git ls-remote origin feat/multi-2d-inspect-stand-clarity-light-v1`.
