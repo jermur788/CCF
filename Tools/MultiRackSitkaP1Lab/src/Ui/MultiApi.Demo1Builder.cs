@@ -72,7 +72,9 @@ internal sealed partial class PlayerApi
         }
         catch (P1Refusal refusal) when (refusal.Code == "ForestMakerStemCapExceeded")
         {
-            // Same Core recipe without the final validation, used only to read Core's own stem count for the message.
+            // Same Core recipe without the final validation, used only to read Core's own stem count for the message. It carries
+            // the same flags as Demo1RectangularWoodland.CreateRecipe (including the extraction-rack corridors), so its anchors and
+            // corridors match what Create would build.
             var overCap = new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion, null,
                 input.WidthM!.Value, input.LengthM!.Value, input.RackCount!.Value, Demo1RectangularWoodland.StartAgeYears,
                 Demo1RectangularWoodland.StemsPerHa, input.Seed!.Value, ForestMakerSpeciesMix.CustomSplit,
@@ -80,6 +82,7 @@ internal sealed partial class PlayerApi
             {
                 IncludeMatureEdgeBroadleaves = input.MatureEdge ?? false,
                 RectangularBoundaryCellOwnership = true,
+                ClearExtractionRackCorridors = true,
             };
             return new MultiDemo1PreviewDto(overCap.WidthM, overCap.LengthM, overCap.LaneCount,
                 overCap.WidthMm * (double)overCap.LengthMm / 10_000_000_000.0, overCap.TotalStems(), 0, 0, 0,
@@ -115,6 +118,10 @@ internal sealed partial class PlayerApi
     // Read-only projection of Core's RectangularSurroundAnchors for a Demo 1 rectangular recipe (null for every other
     // woodland, which keeps its existing surround). When a narrower gateway was needed, the note says so in player words;
     // when Core refuses every width, the anchors are omitted and the note says the plan has no gateway.
+    // CreateForRecipe puts the gateway on Core's chosen extraction corridor when the recipe clears corridors (Demo 1), so the
+    // entrance and its track line up with a cleared rack instead of a planted rack centre. The anchors also carry Core's own
+    // extraction corridor read-out (ExtractionCorridorReadouts.For, the same values as stage4.extractionCorridors) so the 2.5D
+    // view can draw the cleared racks without computing any rack geometry.
     private static MultiSurroundAnchorsDto? SurroundAnchorsFor(ForestMakerRecipe recipe, out string? note)
     {
         note = null;
@@ -124,7 +131,7 @@ internal sealed partial class PlayerApi
         {
             try
             {
-                anchors = RectangularSurroundAnchors.Create(recipe.WidthM, recipe.LengthM, recipe.LaneCount,
+                anchors = RectangularSurroundAnchors.CreateForRecipe(recipe,
                     RectangularSurroundAnchors.DefaultSetbackMetres, gatewayWidth);
                 break;
             }
@@ -155,9 +162,24 @@ internal sealed partial class PlayerApi
             Array.AsReadOnly(anchors.OuterBoundary.Select(P).ToArray()),
             Array.AsReadOnly(anchors.HedgerowSetbackOutline.Select(P).ToArray()),
             new MultiSurroundGatewayDto(entrance.RackIndex, P(entrance.Centre), entrance.WidthMetres, entrance.DepthMetres,
-                entrance.OutwardDirection, P(entrance.OutwardUnitNormal)),
+                entrance.OutwardDirection, P(entrance.OutwardUnitNormal), entrance.CorridorIndex),
             Array.AsReadOnly(anchors.RackEndAlignmentPoints
-                .Select(r => new MultiSurroundRackEndsDto(r.RackIndex, P(r.South), P(r.North))).ToArray()));
+                .Select(r => new MultiSurroundRackEndsDto(r.RackIndex, P(r.South), P(r.North))).ToArray()),
+            ExtractionCorridorsFor(recipe));
+    }
+
+    // Core's extraction corridor read-out for the recipe, passed through unchanged (null when the recipe clears no corridors).
+    // A layout Core refuses (racks too narrow for corridors) has no corridors to draw; the preview already reports that refusal.
+    private static IReadOnlyList<MultiAreaExtractionCorridor>? ExtractionCorridorsFor(ForestMakerRecipe recipe)
+    {
+        try
+        {
+            return ExtractionCorridorReadouts.For(recipe);
+        }
+        catch (P1Refusal refusal) when (refusal.Code == "ForestMakerRackCorridorsTooNarrow")
+        {
+            return null;
+        }
     }
 
     private static MultiSurroundAnchorsDto? SurroundAnchorsFor(ForestMakerRecipe recipe) => SurroundAnchorsFor(recipe, out _);
@@ -212,8 +234,10 @@ internal sealed partial class PlayerApi
 
     private sealed record MultiSurroundPointDto(double X, double Y);
 
+    // CorridorIndex: the extraction corridor the gateway opens onto (zero-based, west to east); omitted when it opens onto a rack.
     private sealed record MultiSurroundGatewayDto(int RackIndex, MultiSurroundPointDto Centre, double WidthM, double DepthM,
-        string OutwardDirection, MultiSurroundPointDto OutwardUnitNormal);
+        string OutwardDirection, MultiSurroundPointDto OutwardUnitNormal,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? CorridorIndex = null);
 
     private sealed record MultiSurroundRackEndsDto(int RackIndex, MultiSurroundPointDto South, MultiSurroundPointDto North);
 
@@ -226,5 +250,7 @@ internal sealed partial class PlayerApi
         IReadOnlyList<MultiSurroundPointDto> OuterBoundary,
         IReadOnlyList<MultiSurroundPointDto> HedgerowSetbackOutline,
         MultiSurroundGatewayDto Gateway,
-        IReadOnlyList<MultiSurroundRackEndsDto> RackEnds);
+        IReadOnlyList<MultiSurroundRackEndsDto> RackEnds,
+        // Core's extraction corridors (ExtractionCorridorReadouts.For); omitted for a recipe without corridors.
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MultiAreaExtractionCorridor>? ExtractionCorridors = null);
 }
