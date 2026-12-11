@@ -5,9 +5,10 @@
 //      the workshop pins, byte sizes, per-node triangle counts, budgets and per-form reference dims (measured p95 crown radii);
 //      LOD2 is the opaque multi-lobe crown shell with its own texture key; the five oak textures are embedded once each; every
 //      Sitka spruce Pass 5 and beech model decodes exactly as on the base commit 17025bd3 (the oak repack leaves them untouched);
-//   B. form selection: an oak whose engine crown reaches its rack boundary draws the open-grown form, every other oak the interior
-//      form (all three art variants share one interior bucket group); the boundary of the rule; engine-driven scaling with the
-//      form's own reference; display yaw kept; build / layer diagnostics count the forms;
+//   B. form selection: an oak whose engine crown reaches an exposed rack boundary draws the open-grown form, every other oak the
+//      interior form (all three art variants share one interior bucket group); a boundary shared with an adjoining shown rack is
+//      inside continuous woodland (interior); the boundary of the rule; engine-driven scaling with the form's own reference;
+//      display yaw kept; build / layer diagnostics count the forms;
 //   C. LOD2 early-pop guard: a large open-grown oak panned partly past the viewport edge keeps its detailed LOD while its drawn
 //      geometry can still show, and drops to the far LOD only when nothing it draws can reach the viewport; the LOD2 trunk stub
 //      meets the crown shell under a high engine crown base;
@@ -233,6 +234,37 @@ ok(built.oak.draws === 'pass2' && built.oak.forms.open === 9 && built.oak.forms.
   st.oak.trees === 18 && st.oak.byForm.open.reduce((a, b) => a + b, 0) === 9 && st.oak.byForm.interior.reduce((a, b) => a + b, 0) === 9 &&
   lod2Batches('interior') === 2 && lod2Batches('open') === 2,
   `diagnostics: build oak forms ${JSON.stringify(built.oak.forms)} (Sitka counters untouched), layer byForm ${JSON.stringify(st.oak.byForm)}; the three art variants share ONE interior bucket group (2 LOD2 batches: trunk + shell), the open form one more (2)`);
+
+// ---- B2. Adjoining racks: a boundary shared with another shown rack is inside continuous woodland (interior form) ------------
+// West x 0-20 / Middle x 20-40 (z 0-100, longer) / East x 40-60 (z 0-80): the middle rack's x = 20 and x = 40 sides are shared for
+// z 0-80 and exposed for z 80-100; its south (z = 0) and north (z = 100) sides are exposed.
+{
+  const rect = (x0, x1, z1) => [{ xm: x0, zm: 0 }, { xm: x1, zm: 0 }, { xm: x1, zm: z1 }, { xm: x0, zm: z1 }];
+  const polys = { W: rect(0, 20, 80), M: rect(20, 40, 100), E: rect(40, 60, 80) };
+  const spots = {
+    W: [['ADJ-W-OUT', 1, 40, 'open']],
+    M: [['ADJ-M-SEAM-E', 39, 40, 'interior'], ['ADJ-M-SEAM-W', 21, 40, 'interior'], ['ADJ-M-CENTRE', 30, 40, 'interior'],
+      ['ADJ-M-SOUTH', 30, 1, 'open'], ['ADJ-M-NORTH-SIDE', 39, 90, 'open'], ['ADJ-M-NEAR-END', 39, 70, 'interior']],
+    E: [['ADJ-E-OUT', 59, 40, 'open'], ['ADJ-E-SEAM', 41, 40, 'interior']],
+  };
+  const adjAreas = Object.entries(polys).map(([k, polygon]) => ({ areaId: 'MA-ADJ-' + k, extent: { minXM: 0, minZM: 0, sideM: 100 }, polygon,
+    groundElevations: [], planted: [], deadwoodLogs: [],
+    items: spots[k].map(([id, x, z]) => oakItem(id, x, z, { radiusM: 4.11, heightM: 22, dbhCm: 46, crownBaseM: 9, v: 100 - z })) }));
+  const adjBuilt = G.buildStandScene({ areaId: 'MA-ADJ-M', mapMode: 'tree', selection: null, draftIds: [], visibleAreas: adjAreas }, prims);
+  const all = Object.values(spots).flat();
+  const got = Object.fromEntries(all.map(([id]) => [id, adjBuilt.assetLayer.records.find((r) => r.treeId === id).growthForm]));
+  const exposedM = G.rackExposedEdges(polys.M, [polys.W, polys.E]);
+  const exposedLen = exposedM.reduce((a, e) => a + Math.hypot(e.bx - e.ax, e.bz - e.az), 0);
+  ok(all.every(([id, , , want]) => got[id] === want) && Math.abs(exposedLen - 80) < 1e-6 && G.rackExposedEdges(polys.M, []).length === 4 &&
+    adjBuilt.oak.forms.open === 4 && adjBuilt.oak.forms.interior === 5 && adjBuilt.oak.withoutPolygon === 0,
+    `adjoining racks: oaks 1 m from a boundary shared with another shown rack keep the interior form; outer-perimeter oaks and the middle rack's exposed side beyond its neighbours draw open (${JSON.stringify(got)}); middle rack exposed boundary ${exposedLen} m of 240 m`);
+  const enclosed = G.oakGrowthFormAt(polys.M, 30, 50, 4, []);
+  const noPoly = G.oakGrowthFormAt(null, 30, 50, 4);
+  ok(enclosed.form === 'interior' && enclosed.distanceM === null && enclosed.bandM === 4 && noPoly.form === 'interior' && noPoly.bandM === null &&
+    G.oakGrowthFormAt(polys.M, 21, 40, 4).form === 'open',
+    'a rack with no exposed boundary draws interior oaks (not counted as missing a polygon); without a polygon interior; without a neighbour list every edge counts as exposed');
+  adjBuilt.dispose();
+}
 
 // ---- C. LOD2 early-pop guard for a large open-grown oak panned partly past the viewport edge ----------------------------------
 const viewOf = (cx, cz, halfM) => {

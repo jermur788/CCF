@@ -6,7 +6,7 @@
 | Base | `origin/integration/2d-sim` = `17025bd3cf5bebcba1926284553d74c98d58a9aa` |
 | Protected | `origin/main` = `bdeb6a324acaf4129c10fb0846faac8b64974360` (untouched); `integration/2d-sim` (untouched) |
 | Builder | Claude Opus 5.5 (`claude-opus-5-5`), high effort; provenance in `routing-ledger.jsonl` |
-| Status | **Built and verified locally. NOT merged. Awaiting independent review.** |
+| Status | **Independent review NEEDS CHANGES (`af429c36`). Repair 1 fixes R1; R2 stays open by owner decision. NOT merged.** |
 | Unity | NOT RUN (not required: browser-lab change only) |
 | Browser / CDP drivers | NOT RUN (skipped per packet: REV-B3/B4, `selftest.sh`, full `2d-gate.sh`) |
 
@@ -34,11 +34,12 @@ lenses, panels, `multi.html`, `multi.css`, Core, wwwroot, Unity assets, `Docs/Pr
    - The **ASSET, GROUND, PINE, HEDGEROW, HEDGEBANK, DEADWOOD and REGEN blocks are byte-identical** (`--check` 10/10).
    - All 18 Sitka Pass 5 + beech TREES models decode to the same digest as on base (U28 A6).
 3. **`geometry.js` code.**
-   - **Growth-form rule.** New `oakGrowthFormAt` picks the open form for an oak whose engine crown reaches its rack boundary:
-     nearest polygon edge ≤ max(3 m, engine `crownRadiusM`). Every other oak gets the interior form.
+   - **Growth-form rule** (as repaired in Repair 1, §6). New `oakGrowthFormAt` picks the open form for an oak whose engine
+     crown reaches an **exposed** boundary of its rack: nearest exposed boundary portion ≤ max(3 m, engine `crownRadiusM`).
+     A boundary shared with another shown rack is not exposed (`rackExposedEdges`). Every other oak gets the interior form.
      - Scaling stays engine-driven (`heightM`, `dbhCm`, `crownRadiusM`, `crownBaseHeightM`) through the existing
        `assetTreeTransforms`, against each form's own reference.
-     - No forestry math was added; the edge distance reuses the existing `nearestRackEdge`.
+     - No forestry math was added: the rule is plain polygon geometry on the displayed racks.
    - **Cut-out path.** The TREES runtime routes the OPAQUE oak shells down the cut-out path
      (`cutout = alpha === 'MASK' || impostor`). The shells therefore get alphaTest 0.45 and DoubleSide, and the Crown
      Transparency toggle reaches them.
@@ -91,7 +92,7 @@ Budgets: LOD0 8k–12k ✔, LOD1 ≤ 3,400 ✔, LOD2 120–240 ✔.
 Each texture is embedded once and shared by both forms and the hedgerow reuse. The trunk material (normal scale 2.6) and the
 limb material (1.6) use the same bark maps.
 
-## 3. Verification (final run `run3`, on the committed code)
+## 3. Verification (run `run3` on `01961e6e`; Repair 1 re-run in §6)
 
 Evidence: `/media/<user>/Files/CCF/Verification/view25d-oak-pass2-20261211/` (`base/`, `run1/`, `run2/`, `run3/`, the
 hedgerow logs, model digests, `gates.sh`).
@@ -108,10 +109,10 @@ Toolchain:
 | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | 0 warnings / 0 errors | **0 warnings / 0 errors** |
 | `node build/2d-gate/module-graph.mjs` | PASS, 41 modules | **PASS, 41 modules** |
 | `pack-trees.py --check` | 10/10 PASS | **10/10 PASS** (TREES reproducible, every other block byte-identical) |
-| Slice runner `SKIP_DRIVE=1` | 27/27 units | **28/28 units, 1,161 assertions** (U28 +25; U01–U27 all PASS) |
+| Slice runner `SKIP_DRIVE=1` | 27/27 units | **28/28 units** (U01–U27 counts unchanged; U28 new) |
 | U18 `test-realistic-trees` | 25 | 25 |
 | U27 `test-sitka-pass5` (Sitka no-regression) | 38 | 38 |
-| U28 `test-oak-pass2` (new) | — | 25 |
+| U28 `test-oak-pass2` (new) | — | 25 at `01961e6e`; **27** after Repair 1 |
 | `turntable.test.mjs` | 47 PASS | 47 PASS |
 | `tests/view25d-hedgerows/test-hedgerow-hawthorn-oak-beech.mjs` (not in the runner) | 34 | 35 |
 | `git diff --check` | clean | clean |
@@ -181,8 +182,9 @@ crown/bark picking, 1–5 badges, Crown Transparency toggle, camera controls. Th
    - Switching needs a clearance change in the surround module (the Demo 1 Woodland Builder lane). It is a one-line map change
      in `geometry.js` (`HEDGEROW_MODEL_MAP.oak.variant = 'open'`) once that lane widens the envelope.
 2. **"3-Rack Mixed Showcase" outer-edge oaks.** The scenario data has no showcase flag, so they are handled by the general
-   edge-band rule: a mature outer-edge oak within max(3 m, crown radius) of its rack boundary draws open-grown. No
-   scenario-specific code was added.
+   rule: a mature oak within max(3 m, crown radius) of an exposed (outer-perimeter) rack boundary draws open-grown. Oaks
+   beside boundaries shared between adjoining racks stay interior (Repair 1). No scenario-specific code was added. The live
+   preset was not run.
 3. **Summer green, per-tree variation, felling tints.** The R2 foliage atlas is used as approved, and the existing per-tree
    `COLOR_0` / instance tint and felling tints are unchanged. These were **not** visually checked in a browser in this run;
    recommend an owner visual pass.
@@ -194,3 +196,48 @@ crown/bark picking, 1–5 badges, Crown Transparency toggle, camera controls. Th
 - Browser rendering and CDP drivers: skipped per packet.
 - Unity, `Core.Tests`, `Phase1Save.Tests`, full `2d-gate.sh`, `selftest.sh`: skipped per packet.
 - Runtime performance (draw calls / FPS) on real GPUs: not measured.
+
+## 6. Independent review and Repair 1
+
+Review: GPT-6.1 Sol (high), on its own fresh worktree. Commit `af429c3615e0977b2e0817fc0998366848a1053b` on
+`review/multi-2d-oak-pass2-assets-v1`. Verdict: `INTEGRATION DECISION: NEEDS CHANGES`, with 0 blocker / 2 major / 0 minor / 0 nit.
+
+- **R1 (major): an internal rack boundary selected open-grown oaks. FIXED in Repair 1.**
+  - Before: the rule measured to every edge of the oak's own rack polygon.
+  - Now: `rackExposedEdges(polygon, otherShownRackPolygons)` keeps only the boundary portions with no other shown rack just
+    beyond them (0.5 m cells, 0.5 m outward probe). `oakGrowthFormAt` measures to those portions only. The result is cached
+    once per rack per build.
+  - A boundary shared between adjoining racks lies inside continuous woodland, so oaks beside it stay interior. The 4 m
+    extraction-rack strip drawn over the Rack 1 / Rack 2 boundary is not treated as an opening.
+  - A rack with no exposed boundary gives interior oaks, and they are not counted as `withoutPolygon`.
+  - Diagnostics `openRule` now states the exposed-boundary rule and the sampling constants.
+  - New U28 section B2 uses three adjoining racks, with the middle one longer than its neighbours:
+    - seam oaks 1 m from a shared boundary stay interior;
+    - outer-perimeter oaks are open;
+    - the exposed side beyond the neighbours' extent is open;
+    - the middle rack's exposed boundary is exactly 80 m of 240 m;
+    - plus enclosed-rack and no-polygon cases.
+  - Two extra mutants are killed: neighbours ignored at the call site, and every cell forced exposed.
+- **R2 (major): the hedgerow oak reuse keeps the interior form. OPEN, by owner decision.** The reviewer confirmed the
+  clearance measurement independently: the open form reaches 12.91 m at the 20 m layout reference, against a 6.87 m envelope.
+  The owner chose to leave R2 blocked rather than amend the packet or lift the `surround.js` fence. It needs routing to the
+  surround lane: widen the hedgerow-oak envelope there, then set `HEDGEROW_MODEL_MAP.oak.variant = 'open'` in `geometry.js`.
+- The reviewer noted that the 1,161 aggregate in §3 mixed U02's non-numeric summary into the total. The table now reports per-unit
+  results only.
+
+Repair 1 gates (`run4-r1`, evidence under `run4-r1/`):
+
+| Check | Result |
+|---|---|
+| Release build | 0 warnings / 0 errors |
+| Module graph | 41 modules |
+| `pack-trees --check` | 10/10 |
+| Slice | 28/28 units; U01–U27 counts identical to run3; U28 27 |
+| Turntable | 47 |
+| Hedgerow suite | 35 |
+| Known base failures | 3, identical to base |
+| `git diff --check` | clean |
+| `.p0ref` | unchanged |
+| Fence | unchanged: `geometry.js`, U28 and this handoff only |
+
+No delta review was requested: per the owner, work stops here with R2 open.

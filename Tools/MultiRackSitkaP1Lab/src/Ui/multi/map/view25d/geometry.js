@@ -15,7 +15,7 @@
 // invisible raycast proxies so picking and occlusion behave exactly as before.
 // Sessile oak Pass 2 R2 (view25d-oak-pass2-20261211): the TREES oak models are the owner-locked Pass 2 R2 interior / woodland-
 // grown and open-grown / edge forms at LOD0 / LOD1 / LOD2 (LOD2 = an opaque multi-lobe crown shell); oaks whose crown reaches
-// their rack boundary draw the open-grown form (see "Sessile oak Pass 2 growth forms"); the countryside hedgerow oaks draw the
+// an exposed rack boundary (not one shared with an adjoining rack) draw the open-grown form (see "Sessile oak Pass 2 growth forms"); the countryside hedgerow oaks draw the
 // interior form (HEDGEROW_MODEL_MAP explains why).
 // Sitka spruce Pass 5 (view25d-sitka-pass5-20261210): the TREES Sitka models are the owner-locked Pass 5 interior / edge /
 // open-grown forms (art variants mature / dominant / suppressed) at LOD 0 / 1 / 2, LOD2 being the workshop's 120-triangle
@@ -4312,20 +4312,73 @@ export function sitkaEdgeFacing(polygon, xM, zM, displayHash) {
 // ---- Sessile oak Pass 2 growth forms (presentation only) -------------------------------------------------------------------
 // The TREES block carries two owner-approved oak forms: the three art variants (display hash) all draw the interior / woodland-
 // grown form, and the extra variant key OAK_OPEN_VARIANT draws the open-grown / edge form. A living oak draws the open form when
-// its engine crown reaches its rack boundary: the distance from the stem to the nearest rack boundary edge (nearestRackEdge) is
-// at most max(OAK_OPEN_EDGE_MIN_M, engine crownRadiusM). Such an oak stands on the stand edge (toward open ground, an extraction
-// rack or a neighbouring rack) and has the light-side spread the open form shows. The countryside hedgerow oaks draw the interior
+// its engine crown reaches an EXPOSED boundary of its rack: the distance from the stem to the nearest exposed boundary portion
+// (rackExposedEdges) is at most max(OAK_OPEN_EDGE_MIN_M, engine crownRadiusM). A boundary portion is exposed when the ground just
+// beyond it (OAK_EDGE_PROBE_M outward) lies in no other shown rack, i.e. the stand perimeter toward open ground. A boundary shared
+// with an adjoining rack lies inside continuous woodland, so oaks beside it keep the interior form (the 4 m extraction rack strip
+// drawn over the Rack 1 / Rack 2 boundary does not open the canopy either). Such an edge oak has the light-side spread the open
+// form shows. The countryside hedgerow oaks draw the interior
 // form (HEDGEROW_MODEL_MAP: the surround clearance envelope fits it, not the open form). The open form keeps the display yaw. Engine heightM / dbhCm / crownBaseM /
 // radiusM still scale both forms (assetTreeTransforms); nothing is an ecological class and nothing flows back to the engine.
 export const OAK_OPEN_VARIANT = 'open';
 export const OAK_OPEN_EDGE_MIN_M = 3;
 
-// { form: 'open' | 'interior', distanceM, bandM } of one living oak; interior (distanceM null) without a usable rack polygon.
-export function oakGrowthFormAt(polygon, xM, zM, crownRadiusM) {
-  const edge = nearestRackEdge(polygon, xM, zM);
-  if (!edge) return { form: 'interior', distanceM: null, bandM: null };
+// Exposure test resolution: each boundary edge is classified in cells of at most OAK_EDGE_SAMPLE_M, each by one probe point
+// OAK_EDGE_PROBE_M outside the cell centre.
+export const OAK_EDGE_SAMPLE_M = 0.5;
+export const OAK_EDGE_PROBE_M = 0.5;
+
+// Exposed portions of a rack polygon's boundary ([{ ax, az, bx, bz }] in world metres): the boundary cells whose outward probe
+// point lies in none of neighbourPolygons (the other shown racks). null for a missing or degenerate polygon; [] when every
+// boundary cell is shared. Pure; presentation only.
+export function rackExposedEdges(polygon, neighbourPolygons) {
+  if (!Array.isArray(polygon) || polygon.length < 3) return null;
+  const others = (Array.isArray(neighbourPolygons) ? neighbourPolygons : []).filter((q) => Array.isArray(q) && q.length >= 3 && q !== polygon);
+  const out = [];
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[j], b = polygon[i];
+    const dx = b.xm - a.xm, dz = b.zm - a.zm;
+    const len = Math.hypot(dx, dz);
+    if (!(len > 1e-6)) continue;
+    let nx = dz / len, nz = -dx / len;
+    // Outward = the side of the edge that lies outside the polygon (robust to either winding), as in nearestRackEdge.
+    if (pointInPolygonXZ((a.xm + b.xm) / 2 + nx * 0.05, (a.zm + b.zm) / 2 + nz * 0.05, polygon)) { nx = -nx; nz = -nz; }
+    const cells = Math.max(1, Math.ceil(len / OAK_EDGE_SAMPLE_M));
+    let runStart = -1;
+    for (let c = 0; c <= cells; c++) {
+      let exposed = false;
+      if (c < cells) {
+        const t = (c + 0.5) / cells;
+        const px = a.xm + t * dx + nx * OAK_EDGE_PROBE_M, pz = a.zm + t * dz + nz * OAK_EDGE_PROBE_M;
+        exposed = !others.some((q) => pointInPolygonXZ(px, pz, q));
+      }
+      if (exposed && runStart < 0) runStart = c;
+      else if (!exposed && runStart >= 0) {
+        const t0 = runStart / cells, t1 = c / cells;
+        out.push({ ax: a.xm + t0 * dx, az: a.zm + t0 * dz, bx: a.xm + t1 * dx, bz: a.zm + t1 * dz });
+        runStart = -1;
+      }
+    }
+  }
+  return out;
+}
+
+// { form: 'open' | 'interior', distanceM, bandM } of one living oak. exposedEdges: rackExposedEdges(polygon, other shown racks);
+// omitted = every boundary edge counts as exposed. Interior with bandM null without a usable rack polygon, and interior with
+// distanceM null when the rack has no exposed boundary.
+export function oakGrowthFormAt(polygon, xM, zM, crownRadiusM, exposedEdges) {
+  const edges = exposedEdges === undefined ? rackExposedEdges(polygon, []) : exposedEdges;
+  if (!Array.isArray(edges)) return { form: 'interior', distanceM: null, bandM: null };
   const bandM = Math.max(OAK_OPEN_EDGE_MIN_M, Number.isFinite(crownRadiusM) ? crownRadiusM : 0);
-  return { form: edge.distM <= bandM ? 'open' : 'interior', distanceM: edge.distM, bandM };
+  let distM = Infinity;
+  for (const e of edges) {
+    const dx = e.bx - e.ax, dz = e.bz - e.az;
+    const len2 = dx * dx + dz * dz;
+    const t = len2 > 1e-12 ? Math.max(0, Math.min(1, ((xM - e.ax) * dx + (zM - e.az) * dz) / len2)) : 0;
+    distM = Math.min(distM, Math.hypot(xM - (e.ax + t * dx), zM - (e.az + t * dz)));
+  }
+  if (!Number.isFinite(distM)) return { form: 'interior', distanceM: null, bandM };
+  return { form: distM <= bandM ? 'open' : 'interior', distanceM: distM, bandM };
 }
 
 // Trunk stub of an impostor LOD model (Sitka Pass 5 LOD2, oak Pass 2 LOD2 crown shell): { yScale, stubTopM, attachM, gapM } when the usual trunk transform
@@ -6222,6 +6275,12 @@ export function buildStandScene(frame, primitives) {
   const areas = frame && Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0
     ? frame.visibleAreas
     : (frame && frame.activeArea ? [frame.activeArea] : []);
+  // Exposed boundary portions per rack (oak growth form), computed once per rack that has a living oak to place.
+  const oakExposedEdgeCache = new Map();
+  const oakExposedEdgesOf = (area) => {
+    if (!oakExposedEdgeCache.has(area)) oakExposedEdgeCache.set(area, rackExposedEdges(area.polygon, areas.filter((o) => o !== area).map((o) => o.polygon)));
+    return oakExposedEdgeCache.get(area);
+  };
 
   // Sitka floor + extraction rack pack (presentation only): surface per rack, display-only relief skin, scatter and rack strip.
   // Picking, hit-testing and every coordinate keep using the engine elevations (the flat pick ground below stays in place).
@@ -7096,10 +7155,10 @@ export function buildStandScene(frame, primitives) {
           : variant % ASSET_TREE_VARIANTS.length;
         if (assetTree) {
           let assetVariant = ASSET_TREE_VARIANTS[assetVariantIndex];
-          // Sessile oak Pass 2: an oak whose crown reaches its rack boundary draws the open-grown form (only while the realistic
+          // Sessile oak Pass 2: an oak whose crown reaches an exposed boundary of its rack draws the open-grown form (only while the realistic
           // TREES models are in use: the V2 living fallback has a single oak shape).
           const oakForm = sid === OAK_SPECIES_ID && treeAssets.modelFor(sid, OAK_OPEN_VARIANT, 0)
-            ? oakGrowthFormAt(area.polygon, world.xM, world.zM, crownRadiusM) : null;
+            ? oakGrowthFormAt(area.polygon, world.xM, world.zM, crownRadiusM, oakExposedEdgesOf(area)) : null;
           if (oakForm && oakForm.form === 'open') assetVariant = OAK_OPEN_VARIANT;
           const model0 = treeAssets.modelFor(sid, assetVariant, 0);
           const ref = model0.reference;
@@ -7112,7 +7171,7 @@ export function buildStandScene(frame, primitives) {
           if (sid === SITKA_SPECIES_ID && growthForm && sitkaBuild.forms[growthForm] !== undefined) sitkaBuild.forms[growthForm] += 1;
           if (oakForm) {
             oakBuild.forms[oakForm.form] += 1;
-            if (oakForm.distanceM === null) oakBuild.withoutPolygon += 1;
+            if (oakForm.bandM === null) oakBuild.withoutPolygon += 1;
             else if (oakForm.form === 'open') sample(oakBuild.openSample, { areaId: aid, treeId: item.treeId, edgeDistanceM: round4(oakForm.distanceM), bandM: round4(oakForm.bandM) });
           }
           if (growthForm === 'edge' && !edgeFacing) sitkaBuild.edgeWithoutPolygon += 1;
@@ -8512,7 +8571,7 @@ export function buildStandScene(frame, primitives) {
     worstAvoidedGapM: Number(sitkaBuild.worstAvoidedGapM.toFixed(4)),
   });
   // Sessile oak Pass 2: the source living oak was drawn from ('pass2' = the realistic TREES models), its texture groups, the
-  // growth forms drawn (open-grown for oaks whose crown reaches their rack boundary) and a sample of open-form oaks.
+  // growth forms drawn (open-grown for oaks whose crown reaches an exposed rack boundary) and a sample of open-form oaks.
   const oakDraws = (() => {
     const s = livingSourceOf(OAK_SPECIES_ID);
     return s === 'trees' ? 'pass2' : s === 'v2' ? 'v2-fallback' : s;
@@ -8522,7 +8581,8 @@ export function buildStandScene(frame, primitives) {
     textureGroups: Object.freeze({ core: coreState, trees: treesState, deadwood: v2DeadwoodStateOf(OAK_SPECIES_ID) }),
     forms: Object.freeze({ ...oakBuild.forms }),
     openRule: Object.freeze({ variant: OAK_OPEN_VARIANT, openEdgeMinM: OAK_OPEN_EDGE_MIN_M,
-      rule: 'open-grown when the nearest rack-boundary distance <= max(openEdgeMinM, engine crownRadiusM)' }),
+      edgeSampleM: OAK_EDGE_SAMPLE_M, edgeProbeM: OAK_EDGE_PROBE_M,
+      rule: 'open-grown when the nearest EXPOSED rack-boundary distance <= max(openEdgeMinM, engine crownRadiusM); boundaries shared with another shown rack are interior' }),
     openSample: Object.freeze(oakBuild.openSample.slice()),
     withoutPolygon: oakBuild.withoutPolygon,
     impostorStubsLengthened: oakBuild.impostorStubsLengthened,
