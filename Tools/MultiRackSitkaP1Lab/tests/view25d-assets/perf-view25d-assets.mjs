@@ -2,7 +2,8 @@
 // Identical method for both builds: same Chromium binary, flags, viewport, fixtures, camera commands and sampling.
 // Fixtures: (1) preset fm-064-pure-sitka-v1 (0.64 ha, five racks, ~1,344 living trees; the historical R2 telemetry stand);
 //           (2) the R2 screenshot recipe (seed 20261202, 60 x 48 m, three racks, age 40, 650 stems/ha, 20 % oak / 20 % beech).
-// Per fixture: mount time, asset-ready time (V3), fit view + zoomed view: visible trees, LOD distribution (V3), draw calls,
+// Per fixture: mount time, asset-ready time (V3), fit view + zoomed view: visible trees, asset tree tier (V3; every tree LOD0
+// since 2026-12-11), draw calls,
 // triangles, GPU geometry/texture counts, GPU-synchronised frame times (benchmarkFrames: render + 1-pixel readPixels),
 // raycast latency. Reports the real WebGL renderer string.
 // Usage: node perf-view25d-assets.mjs --url <multi URL> --label R2|V3 --gpu swiftshader|d3d12 --out <dir> [--viewport 1920x1080]
@@ -105,20 +106,21 @@ async function launch() {
         for (let i = 0; i < 20; i++) { const t = performance.now(); d.hitTestClientPoint(rect.left + rect.width * (0.2 + 0.03 * i), rect.top + rect.height * (0.25 + 0.025 * i)); picks.push(performance.now() - t); }
         const f = ${DIAG};
         return { zoom: f.camera.zoom, frames, picks, renderInfo: f.renderInfo, memory: f.memory, visibleLiving: f.counts.living, assetTrees: f.counts.assetTrees ?? null,
-          lod: f.assets && f.assets.lod ? { counts: f.assets.lod.lodCounts, tris: f.assets.lod.trianglesByLod, batches: f.assets.lod.drawnBatches } : null, webglErrors: f.webglErrors };
+          // Every living asset tree draws its single LOD0 model (2026-12-11): the tree layer reports one tier, no LOD counts.
+          lod: f.assets && f.assets.treeLayer ? { treeLod: f.assets.treeLayer.treeLod, counts: { lod0: f.assets.treeLayer.drawnTrees }, tris: f.assets.treeLayer.triangles,
+            batches: f.assets.treeLayer.drawnBatches, tierLods: [...new Set(f.assets.treeLayer.tiers.map((t) => t.lod))] } : null, webglErrors: f.webglErrors };
       })()`);
       const fit = await measure(0);
       const zoomed = await measure(6);
-      // Optional diagnostic: zoomed frame cost with every asset tree forced to one LOD (V3 only).
+      // Optional diagnostic: zoomed frame cost of the single LOD0 tier (no forced LODs exist any more; V3 only).
       let lodSweep = null;
       if (hasAssets && opt('lod-sweep', '0') === '1') {
         lodSweep = await evaluate(`(async () => {
           const d = ${DIAG};
-          const out = {};
-          for (const lod of [0, 1, 2]) { d.forceAssetLod(lod); d.benchmarkFrames(3); const f = d.benchmarkFrames(${FRAMES}).sort((a, b) => a - b);
-            out['lod' + lod] = { median: +f[Math.floor(f.length / 2)].toFixed(2), tris: ${DIAG}.renderInfo.triangles }; }
-          d.forceAssetLod(null);
-          return out;
+          d.benchmarkFrames(3);
+          const f = d.benchmarkFrames(${FRAMES}).sort((a, b) => a - b);
+          const tl = ${DIAG}.assets.treeLayer;
+          return { lod0: { median: +f[Math.floor(f.length / 2)].toFixed(2), tris: ${DIAG}.renderInfo.triangles, treeTris: tl ? tl.triangles : null, treeLod: tl ? tl.treeLod : null } };
         })()`);
         console.log(`LODSWEEP ${label} ${GPU} ${name}: ${JSON.stringify(lodSweep)}`);
       }

@@ -460,7 +460,7 @@ async function pineAssetState(cdp) {
     const d = (${ADAPTER}).getActiveView25dDiagnostics();
     if (!d || !d.assets) return null;
     const species = (d.species || []).find((s) => s.speciesId === 'scots-pine') || null;
-    const lod = d.assets.lod;
+    const lod = d.assets.treeLayer; // single LOD0 tier (close-up only, 2026-12-11)
     return {
       state: d.assets.pine ? d.assets.pine.state : null,
       error: d.assets.pine ? d.assets.pine.error : null,
@@ -469,7 +469,7 @@ async function pineAssetState(cdp) {
       species,
       standing: d.counts && d.counts.bySpecies ? d.counts.bySpecies['scots-pine'] || 0 : 0,
       layer: lod && lod.bySpecies ? lod.bySpecies['scots-pine'] || null : null,
-      lodCounts: lod ? lod.lodCounts : null,
+      treeLod: lod ? lod.treeLod : null,
       pineAssetMeshes: (d.meshes || []).filter((m) => m.name.startsWith('asset-tree:scots-pine:')).length,
       proceduralPineCrownMeshes: (d.meshes || []).filter((m) => m.name.startsWith('crown:pine') && m.role !== 'pick-proxy').length,
       webglErrors: d.webglErrors,
@@ -512,8 +512,8 @@ async function runPinePhase(cdp, presetId) {
     `E11 real 3D click on a supplied-asset pine crown selects it in the inspector (${JSON.stringify(pinePick)}); ${pickBatches} opaque pine bark batches in the pick list`);
   await clearTreeSelection(cdp);
 
-  // Visual + frame time per LOD with pine framed (SwiftShader timings are telemetry only; the gate is LOD-ordered
-  // triangles and zero WebGL errors). Screenshots are kept for the owner's visual review.
+  // Visual + frame time with pine framed, every tree on its single LOD0 model (close-up only since 2026-12-11; SwiftShader
+  // timings are telemetry only; the gate is zero WebGL errors). Screenshots are kept for the owner's visual review.
   const focus = target || (await findPickableTree(cdp, 'scots-pine'));
   // World point to frame / orbit: the picked pine's mid-crown, else the centre of the focused rack's living pines.
   const focusPt = await evaluate(cdp, `(async () => {
@@ -527,24 +527,22 @@ async function runPinePhase(cdp, presetId) {
     return { x: pines.reduce((s, x) => s + x.xm, 0) / n, y: 8, z: pines.reduce((s, x) => s + x.zm, 0) / n };
   })()`);
   const perLod = [];
-  for (const lod of [0, 1, 2]) {
-    await frameWorldPoint(cdp, focusPt.x, focusPt.y, focusPt.z, { zoom: 3.2, polarDeg: 52 });
+  for (const zoom of [3.2, 1.2]) {
+    await frameWorldPoint(cdp, focusPt.x, focusPt.y, focusPt.z, { zoom, polarDeg: 52 });
     const r = await evaluate(cdp, `(async () => {
       const d = (${ADAPTER}).getActiveView25dDiagnostics();
-      const lodCounts = d.forceAssetLod(${lod});
       const frames = d.benchmarkFrames(6);
       const after = (${ADAPTER}).getActiveView25dDiagnostics();
-      return { lod: ${lod}, lodCounts, frames, renderInfo: after.renderInfo, webglErrors: after.webglErrors };
+      return { treeLod: after.assets.treeLayer ? after.assets.treeLayer.treeLod : null, tiers: after.assets.treeLayer ? after.assets.treeLayer.tiers.map((t) => t.lod) : [],
+        frames, renderInfo: after.renderInfo, webglErrors: after.webglErrors };
     })()`);
-    perLod.push({ lod, lodCounts: r.lodCounts, frameMedianMs: Number(median(r.frames).toFixed(2)), frameMaxMs: Number(Math.max(...r.frames).toFixed(2)),
+    perLod.push({ zoom, treeLod: r.treeLod, tierLods: [...new Set(r.tiers)], frameMedianMs: Number(median(r.frames).toFixed(2)), frameMaxMs: Number(Math.max(...r.frames).toFixed(2)),
       triangles: r.renderInfo.triangles, calls: r.renderInfo.calls, webglErrors: r.webglErrors });
-    if (saveShots) await saveScreenshot(cdp, `scots-pine-lod${lod}-closeup-${vpW}x${vpH}.png`);
+    if (saveShots) await saveScreenshot(cdp, `scots-pine-zoom${zoom}-closeup-${vpW}x${vpH}.png`);
   }
-  await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().forceAssetLod(null))()`);
   telemetry.scotsPine.perLod = perLod;
-  check(perLod.length === 3 && perLod.every((p) => p.webglErrors === 0 && Number.isFinite(p.frameMedianMs)) &&
-    perLod[0].triangles > perLod[1].triangles && perLod[1].triangles > perLod[2].triangles,
-    `E12 pine stand renders at forced LOD 0/1/2 with zero WebGL errors; frame time telemetry ${JSON.stringify(perLod.map((p) => ({ lod: p.lod, medianMs: p.frameMedianMs, tris: p.triangles, calls: p.calls })))}`);
+  check(perLod.length === 2 && perLod.every((p) => p.webglErrors === 0 && Number.isFinite(p.frameMedianMs) && p.treeLod === 0 && p.tierLods.join() === '0'),
+    `E12 pine stand renders every tree on its LOD0 model at close and far zoom with zero WebGL errors; frame time telemetry ${JSON.stringify(perLod.map((p) => ({ zoom: p.zoom, medianMs: p.frameMedianMs, tris: p.triangles, calls: p.calls })))}`);
   if (saveShots) {
     await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().setCamera({ kind: 'fit' }))()`);
     await saveScreenshot(cdp, `scots-pine-sitka-overview-${vpW}x${vpH}.png`);
@@ -558,13 +556,12 @@ async function runPinePhase(cdp, presetId) {
     return { label, geometries: st.memory.geometries, textures: st.memory.textures, renderPath: st.species.renderPath,
       drawnBatches: st.layer.drawnBatches, webglErrors: st.webglErrors };
   };
-  // Warm all LODs before taking the baseline because WebGL registers geometry on first draw.
+  // Draw once before taking the baseline because WebGL registers geometry on first draw (one LOD0 model per tree).
   const warmThenSample = async (label) => {
     await evaluate(cdp, `(async () => {
       const d = (${ADAPTER}).getActiveView25dDiagnostics();
       d.setCamera({ kind: 'fit' });
-      for (const lod of [0, 1, 2]) d.forceAssetLod(lod);
-      d.forceAssetLod(null);
+      d.benchmarkFrames(1);
       d.setCamera({ kind: 'fit' });
     })()`);
     return sample(label);
@@ -619,7 +616,7 @@ const PLAYTEST_DIAG = `(async () => {
     trees: tr ? { state: tr.state, decoded: Array.isArray(tr.textures) && tr.textures.every((t) => t.decoded), materials: tr.materials,
       sharedNormals: tr.sharedNormals } : null,
     species: (d.species || []).map((s) => ({ id: s.speciesId, path: s.renderPath, crown: s.crownBuilder })),
-    lod: d.assets.lod ? d.assets.lod.bySpecies : null,
+    lod: d.assets.treeLayer ? d.assets.treeLayer.bySpecies : null,
     pathsState: pr.state || null, pathsDrawn: Boolean(pr.drawn), rackSurface: pr.rackSurface || null, rackBrash: pr.rackBrash || null,
     roadEdge: pr.road ? pr.road.edge : null, meshMaterials: (d.meshes || []).map((m) => m.material),
     surround: d.surround ? { accessRoad: d.surround.accessRoad || null, entrance: d.surround.perimeterHedge ? d.surround.perimeterHedge.entrance : null,

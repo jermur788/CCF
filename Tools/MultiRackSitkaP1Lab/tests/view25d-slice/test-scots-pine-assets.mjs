@@ -2,7 +2,8 @@
 // Deterministic Node assertions for the Scots pine 2.5D asset plug-in (task mrk-multi-2d-scots-pine-25d-v1):
 // - the generated PINE payload holds nine models (seeds 01/02/03 -> art variants mature/dominant/suppressed x LOD 0/1/2)
 //   with the Pass 3 manifest reference dimensions (20 m, 0.36 m DBH, 11.8 m crown base, 3.1 m crown radius);
-// - ASSET_SPECIES includes scots-pine and every pine variant x LOD resolves to geometry + material;
+// - ASSET_SPECIES includes scots-pine and every pine variant resolves to its single LOD0 model (close-up only, 2026-12-11: the
+//   PINE bytes still hold LOD1 / LOD2, but the runtime never builds them and the asset layer has no LOD switching);
 // - two-tone bark: lower bark material, ONE material shared by the upper trunk and crown branches, foliage material; one
 //   material per texture key shared by every pine model and LOD; the V2 per-species bark materials (still used by the V2
 //   deadwood fallbacks) unchanged, and the realistic Sitka living-tree materials as packed by pack-trees.py;
@@ -71,10 +72,12 @@ const assets = primitives.assets;
 ok(assets.ready && assets.hasSpecies(PINE) && ASSET_SPECIES.every((s) => assets.hasSpecies(s)),
   `assets ready in Node with complete species ${assets.species.join(', ')}`);
 const pineMats = new Map();
+ok(!Object.keys(assets.models).some((k) => k.startsWith(PINE + ':') && !k.endsWith(':0')),
+  'no pine LOD1 / LOD2 model is built at runtime (the payload bytes keep them; the asset table holds LOD0 only)');
 for (const v of ASSET_TREE_VARIANTS) {
-  for (const lod of [0, 1, 2]) {
-    const model = assets.modelFor(PINE, v, lod);
-    assert.ok(model && model.primitives.length === 4, `${PINE}:${v}:${lod} resolves with 4 primitives`);
+  {
+    const model = assets.modelFor(PINE, v);
+    assert.ok(model && model.lod === 0 && model.primitives.length === 4, `${PINE}:${v} resolves to its LOD0 model with 4 primitives`);
     for (const p of model.primitives) {
       assert.ok(p.geometry && p.material, `${model.key} p${p.index} has geometry + material`);
       assert.ok(p.geometry.getAttribute('color') && p.geometry.getAttribute('color').count === p.geometry.getAttribute('position').count,
@@ -85,7 +88,7 @@ for (const v of ASSET_TREE_VARIANTS) {
     }
   }
 }
-ok(true, 'every pine variant x LOD resolves (9 models x 4 primitives, each with geometry, material and COLOR_0)');
+ok(true, 'every pine variant resolves to one LOD0 model (3 models x 4 primitives, each with geometry, material and COLOR_0)');
 const one = (k) => { const s = pineMats.get(k); assert.ok(s && s.size === 1, k + ' uses one shared material'); return [...s][0]; };
 const lower = one('Trunk/scots-pine-bark');
 const upperTrunk = one('Trunk/scots-pine-bark-upper');
@@ -109,7 +112,7 @@ ok(sitkaBark.name === 'asset-sitka-spruce-bark' && sitkaBark.vertexColors === fa
   'V2 per-species bark material/geometry unchanged on the V2 deadwood (per-species bark, no vertex colours, normal scale 0.7)');
 // Sitka Pass 5 (view25d-sitka-pass5-20261210): the interior-form LOD0 (10,326 triangles); its trunk stem keeps the GLB bark
 // normal scale 3.2 and its crown branches / dead stubs the GLB 2.0, on two realistic materials sharing the bark maps.
-const sitkaLiving = assets.modelFor('sitka-spruce', 'mature', 0);
+const sitkaLiving = assets.modelFor('sitka-spruce', 'mature');
 const sitkaRealBark = sitkaLiving.primitives.find((p) => p.texture === 'sitka-spruce-bark' && p.node === 'Trunk').material;
 const sitkaRealBranch = sitkaLiving.primitives.find((p) => p.node === 'Crown' && p.role === 'bark').material;
 ok(sitkaRealBark.name === 'asset-sitka-spruce-realistic-bark' && sitkaRealBark.vertexColors === true && sitkaRealBark.normalScale.x === 3.2 &&
@@ -130,7 +133,7 @@ ok(sitkaRealBark.name === 'asset-sitka-spruce-realistic-bark' && sitkaRealBark.v
   } finally {
     globalThis.atob = realAtob;
   }
-  const v2Living = fb.modelFor('sitka-spruce', 'mature', 0);
+  const v2Living = fb.modelFor('sitka-spruce', 'mature');
   const v2Bark = v2Living.primitives.find((p) => p.texture === 'sitka-spruce-bark').material;
   ok(fb.diagnostics().trees.state === 'unavailable' && v2Living.triangles === 11522 &&
     v2Bark.name === 'asset-sitka-spruce-bark' && v2Bark.vertexColors === false && v2Bark.normalScale.x === 0.7 &&
@@ -139,9 +142,9 @@ ok(sitkaRealBark.name === 'asset-sitka-spruce-realistic-bark' && sitkaRealBark.v
   fb.dispose();
 }
 const diag = assets.diagnostics();
-ok(diag.pine && diag.pine.textures.length === 6 && diag.materials.includes('asset-scots-pine-bark-upper') && diag.models === 54 &&
-  JSON.stringify(diag.trianglesPerTree[PINE].mature) === JSON.stringify([9628, 2794, 410]),
-  `asset diagnostics report pine (54 models incl. the 3 oak Pass 2 open-grown keys and the 6 beech Pass 2 edge / open-grown keys, materials ${diag.pine.materials.join(', ')})`);
+ok(diag.pine && diag.pine.textures.length === 6 && diag.materials.includes('asset-scots-pine-bark-upper') && diag.models === 24 &&
+  diag.trianglesPerTree[PINE].mature === 9628 && diag.treeLod === 0 && diag.lodRules === undefined,
+  `asset diagnostics report pine (24 models: LOD0 only, incl. the oak Pass 2 open-grown key and the beech Pass 2 edge / open-grown keys; 9,628-triangle LOD0 pine; no LOD rules; materials ${diag.pine.materials.join(', ')})`);
 
 // 3. Mixed stand: V2 species + many pines (varied IDs so all three seeds appear) + pine deadwood.
 const area = {
@@ -214,9 +217,9 @@ ok(v2Records.length === 12 && v2Records.every((r) => r.variant === (r.speciesId 
   'V2 species variant selection unchanged (procedural crown variant, 3 shapes; edge oaks draw the oak Pass 2 open-grown form, edge beeches the beech Pass 2 edge form)');
 const pineBatches = layer.meshes.filter((m) => m.userData.speciesId === PINE);
 const pineMatSet = new Set([lower, upperTrunk, foliage]);
-ok(pineBatches.length === 3 * 3 * 4 && pineBatches.every((m) => pineMatSet.has(m.material) && m.isInstancedMesh) &&
-  pineBatches.every((m) => assets.modelFor(PINE, m.userData.variant, m.userData.lod).primitives.some((p) => p.geometry === m.geometry)),
-  `one InstancedMesh per species/variant/LOD/primitive for pine (${pineBatches.length}), sharing payload geometry + 3 materials`);
+ok(pineBatches.length === 3 * 4 && pineBatches.every((m) => pineMatSet.has(m.material) && m.isInstancedMesh && m.userData.lod === 0) &&
+  pineBatches.every((m) => assets.modelFor(PINE, m.userData.variant).primitives.some((p) => p.geometry === m.geometry)),
+  `one InstancedMesh per species/variant/primitive of the single LOD0 model for pine (${pineBatches.length}), sharing payload geometry + 3 materials`);
 
 // Authoritative dimensions in the leaned tree frame (float32 instance matrices).
 let maxErr = 0;
@@ -229,9 +232,8 @@ for (const item of pineItems) {
 }
 ok(maxErr < 1e-5, `all 30 pine trunk/crown transforms preserve local H / DBH / B and footprint area, with connected crowns and lean <= 2 degrees (max error ${maxErr.toExponential(2)})`);
 
-// The instance batches really carry those matrices: at uniform LOD0 each Trunk-node batch uses the trunk matrices and each
-// Crown-node batch the crown matrices, for every pine tree exactly once.
-layer.setUniformLod(0);
+// The instance batches really carry those matrices: each (LOD0) Trunk-node batch uses the trunk matrices and each Crown-node
+// batch the crown matrices, for every pine tree exactly once.
 const seenTrunk = new Map();
 const seenCrown = new Map();
 for (const m of pineBatches.filter((b) => b.userData.lod === 0)) {
@@ -246,10 +248,9 @@ const recKey = (a) => Array.from(a).map((x) => x.toFixed(6)).join(',');
 ok(pineRecords.every((r) => seenTrunk.get(recKey(r.trunkMatrix)) === 2 && seenCrown.get(recKey(r.crownMatrix)) === 2),
   'LOD0 batches: each pine trunk matrix drives its 2 Trunk primitives, each crown matrix its 2 Crown primitives (independent nodes)');
 const st0 = layer.stats();
-layer.setUniformLod(2);
-const st2 = layer.stats();
-ok(st0.lodCounts[0] === layer.records.length && st2.lodCounts[2] === layer.records.length && st0.trianglesByLod[0] > st2.trianglesByLod[2],
-  `LOD switching rewrites instance data only (LOD0 ${st0.trianglesByLod[0]} tris -> LOD2 ${st2.trianglesByLod[2]} tris, ${st0.batchMeshes} batches)`);
+ok(st0.treeLod === 0 && st0.drawnTrees === layer.records.length && st0.tiers.every((t) => t.lod === 0) &&
+  ['updateLod', 'setUniformLod', 'lodOf'].every((k) => !(k in layer)) && st0.lodCounts === undefined,
+  `every asset tree drawn with its LOD0 model; the layer has no LOD switch (${st0.triangles} tris, ${st0.batchMeshes} batches)`);
 
 // Pick proxies cover every pine tree (trunk + crown) with the rack + tree ID.
 const proxyIds = { trunk: new Set(), crown: new Set() };
@@ -271,12 +272,11 @@ ok(built.counts.stumps === 1 && built.counts.snags === 1 && built.counts.fallenL
 const sig = (b) => {
   const out = [];
   b.rootGroup.traverse((o) => {
-    // Only the live instances: LOD buckets keep stale data past `count` after a LOD switch (never drawn).
+    // Only the live instances (data past `count` is never drawn).
     if (o.isInstancedMesh) out.push(o.name + ':' + o.count + ':' + Array.from(o.instanceMatrix.array.slice(0, o.count * 16)).reduce((a, x) => a + x, 0).toFixed(4));
   });
   return out.sort().join('|');
 };
-layer.setUniformLod(2);
 const again = buildStandScene(frame, primitives);
 ok(sig(built) === sig(again) && JSON.stringify(again.assetLayer.records.map((r) => [r.treeId, r.variant])) ===
   JSON.stringify(layer.records.map((r) => [r.treeId, r.variant])), 'rebuilding the same frame is deterministic (matrices + seed choice)');
@@ -285,14 +285,14 @@ const disposeCounts = new Map();
 const track = (obj) => { disposeCounts.set(obj, 0); obj.addEventListener('dispose', () => disposeCounts.set(obj, disposeCounts.get(obj) + 1)); };
 for (const mat of pineMatSet) track(mat);
 const pineGeos = new Set();
-for (const vv of ASSET_TREE_VARIANTS) for (const lod of [0, 1, 2]) for (const p of assets.modelFor(PINE, vv, lod).primitives) pineGeos.add(p.geometry);
+for (const vv of ASSET_TREE_VARIANTS) for (const p of assets.modelFor(PINE, vv).primitives) pineGeos.add(p.geometry);
 for (const g of pineGeos) track(g);
 again.dispose();
 built.dispose();
 ok([...disposeCounts.values()].every((c) => c === 0), 'scene dispose leaves the shared pine geometry/materials alone (per-mount resources)');
 primitives.dispose();
 primitives.dispose();
-ok(pineGeos.size === 36 && [...disposeCounts.values()].every((c) => c === 1),
+ok(pineGeos.size === 12 && [...disposeCounts.values()].every((c) => c === 1),
   `disposing the mount twice releases each of the ${pineGeos.size} pine geometries and 3 pine materials exactly once`);
 
 console.log(`SCOTS-PINE-ASSETS PASS: ${passed} assertions`);

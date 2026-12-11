@@ -4,7 +4,8 @@
 // - Shared materials (Lambert, COLOR_0 tint, alphaTest 0.45 cutout, DoubleSide foliage, bark normal map) & zero oak/beech texture duplication;
 // - Layout: hawthorn primary hedgerow backbone (seed-01 + seed-02), mature sessile oak + European beech interspersed,
 //   stream willows kept, fixed mature sizes, rack-entrance gap preserved, no simulation fields;
-// - Drawing: sibling group 'surround-hedgerow-trees', LOD1 near / LOD2 far, exact ground contact (5 cm burial preserved),
+// - Drawing: sibling group 'surround-hedgerow-trees', hawthorn LOD1 near / LOD2 far, the shared oak / beech on the stand trees'
+//   single LOD0 model at every distance (close-up only, 2026-12-11), exact ground contact (5 cm burial preserved),
 //   non-pickable / presentationOnly / displayOnly / castShadow false / zero simulated trees;
 // - Fallback on pending, payload atob failure, and hawthorn texture decode failure (stylised broadleaf trees stay visible);
 // - Mounted adapter lifecycle: stand switch disposes only per-footprint instanced meshes; destroy (x2) disposes every shared
@@ -99,29 +100,25 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
   // Oak and beech reuse the EXACT BufferGeometries from assets (no geometry copy) and stay unaffected by stand crown opacity.
   const oakH1 = h.modelFor('oak', 1);
   // Hedgerow oaks reuse the oak Pass 2 interior form ('mature'; view25d-oak-pass2-20261211): the surround clearance envelope fits it.
-  const oakA1 = primitives.assets.modelFor('sessile-oak', 'mature', 1);
+  const oakA0 = primitives.assets.modelFor('sessile-oak', 'mature');
   const beechH1 = h.modelFor('beech-02', 1);
-  const beechA1 = primitives.assets.modelFor('beech', 'dominant', 1);
-  ok(oakH1.primitives.every((p, i) => p.geometry === oakA1.primitives[i].geometry) &&
-    beechH1.primitives.every((p, i) => p.geometry === beechA1.primitives[i].geometry),
-    'oak and beech hedgerow models reuse exact BufferGeometries from TREES (zero geometry copies)');
-  // The oak LOD2 crown shell keeps its own shell texture (never the leaf atlas) on an owned hedgerow material.
+  const beechA0 = primitives.assets.modelFor('beech', 'dominant');
+  ok(oakH1.lod === 0 && beechH1.lod === 0 && oakA0.lod === 0 && oakA0.source === 'exports/sessile-oak-mature-lod0.glb' &&
+    oakH1.primitives.every((p, i) => p.geometry === oakA0.primitives[i].geometry) &&
+    beechH1.primitives.every((p, i) => p.geometry === beechA0.primitives[i].geometry),
+    'oak and beech hedgerow models reuse the exact LOD0 BufferGeometries of the stand trees (zero geometry copies)');
+  // Close-up only: near or far, the hedgerow oak / beech draw that one LOD0 model; there is no crown shell any more.
   const oakH2 = h.modelFor('oak', 2);
-  const oakA2 = primitives.assets.modelFor('sessile-oak', 'mature', 2);
-  const hShell = oakH2.primitives.find((p) => p.impostor);
-  const aShell = oakA2.primitives.find((p) => p.impostor);
-  ok(oakH2.variant === 'mature' && oakA2.source === 'exports/sessile-oak-mature-lod2.glb' && hShell && aShell && hShell.geometry === aShell.geometry &&
-    hShell.material.name === 'hedgerow-sessile-oak-impostor' && hShell.material.map === aShell.material.map &&
-    hShell.material !== oakH1.primitives.find((p) => p.role === 'foliage').material &&
-    hShell.material.side === DoubleSide && hShell.material.transparent === false,
-    'the hedgerow oak LOD2 is the oak Pass 2 crown shell: shared geometry and shell texture on its own hedgerow material (never the leaf atlas)');
+  ok(oakH2 === oakH1 && h.modelFor('beech-02', 2) === beechH1 && !oakH1.primitives.some((p) => p.impostor) &&
+    !Object.keys(h.models).some((k) => /^(oak|beech-0[123]):[12]$/.test(k)) && h.modelFor('hawthorn-01', 1) !== h.modelFor('hawthorn-01', 2),
+    'the hedgerow oak / beech have one LOD0 slot (no LOD1 / LOD2, no crown shell); only the hawthorns keep their own LOD1 / LOD2');
   primitives.setCrownOpacity(true);
   ok(hFol.transparent === false && oakH1.primitives.find((p) => p.role === 'foliage').material.transparent === false &&
     beechH1.primitives.find((p) => p.role === 'foliage').material.transparent === false,
     'MG-06 stand crown-opacity toggle leaves hedgerow foliage materials opaque');
   primitives.setCrownOpacity(false);
 
-  // ---- 2b. Conservative crownEnvelopeM vs decoded geometry (LOD1 & LOD2) + multi-fixture clearance (F-REV-01) --------
+  // ---- 2b. Conservative crownEnvelopeM vs decoded geometry (every drawn slot) + multi-fixture clearance (F-REV-01) -------
   const measuredEnvelopes = {};
   for (const modelId of Object.keys(G.HEDGEROW_MODEL_MAP)) {
     const spec = S.SURROUND_HEDGEROW_MODELS[modelId];
@@ -136,10 +133,14 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
       // interior form's reference is 22 m (the pilot oak's was 20 m), so its reach is compared at the layout's 20 m. Beech Pass 2
       // (view25d-beech-pass2-20261211): the interior form's reference is 19.998 m (the pilot beech's was 23 m); the hedgerow layer
       // narrows the beech crown horizontally by crownFitXZ, so the DRAWN reach (crown vertices x crownFitXZ) is compared at 23 m.
-      if (modelId === 'oak') assert.equal(m.reference.heightM, 22, 'oak LOD' + lod + ' is the oak Pass 2 interior form (reference height 22 m)');
+      if (modelId === 'oak') {
+        assert.equal(m.reference.heightM, 22, 'oak LOD' + lod + ' is the oak Pass 2 interior form (reference height 22 m)');
+        assert.ok(m.lod === 0 && m.source === 'exports/sessile-oak-mature-lod0.glb', 'the hedgerow oak draws the LOD0 model at every distance');
+        assert.ok(m.crownFitXZ > 0 && m.crownFitXZ <= 1, 'oak crownFitXZ in (0, 1] (envelope 6.87 / 20)');
+      }
       else if (modelId.startsWith('beech-')) {
         assert.equal(m.reference.heightM, 19.998, modelId + ' LOD' + lod + ' is the beech Pass 2 interior form (reference height 19.998 m)');
-        assert.ok(m.source.startsWith('exports/glb/beech_interior_lod'), modelId + ' LOD' + lod + ' draws the beech Pass 2 interior form');
+        assert.ok(m.source === 'exports/glb/beech_interior_lod0.glb' && m.lod === 0, modelId + ' draws the beech Pass 2 interior LOD0 model at every distance');
         assert.equal(G.HEDGEROW_MODEL_MAP[modelId].crownEnvelopeRatio, spec.crownEnvelopeM / spec.refHeightM, modelId + ' crownEnvelopeRatio = surround crownEnvelopeM / refHeightM');
         assert.ok(m.crownFitXZ > 0 && m.crownFitXZ <= 1, modelId + ' crownFitXZ in (0, 1]');
       } else assert.equal(m.reference.heightM, spec.refHeightM, `${modelId} LOD${lod} refHeightM matches SURROUND_HEDGEROW_MODELS`);
@@ -156,7 +157,7 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
     measuredEnvelopes[modelId] = maxR;
     assert.ok(spec.crownEnvelopeM >= maxR, `${modelId}: crownEnvelopeM (${spec.crownEnvelopeM}) >= decoded max radial envelope (${maxR.toFixed(6)})`);
   }
-  ok(true, 'every SURROUND_HEDGEROW_MODELS.crownEnvelopeM >= decoded max radial vertex envelope across LOD1 & LOD2, at the layout reference height (' +
+  ok(true, 'every SURROUND_HEDGEROW_MODELS.crownEnvelopeM >= decoded max radial vertex envelope of every drawn slot (hawthorn LOD1 & LOD2; oak / beech LOD0), at the layout reference height (' +
     Object.entries(measuredEnvelopes).map(([k, v]) => `${k}=${v.toFixed(3)}<=${S.SURROUND_HEDGEROW_MODELS[k].crownEnvelopeM}`).join(', ') + ')');
 
   const P2 = (pts) => pts.map(([x, z]) => ({ xm: x, zm: z }));
@@ -224,10 +225,10 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
   const sLayer = S.buildSurroundLayer(layout, sAssets, {});
   const hLayer = G.buildHedgerowTreesLayer(layout, sLayer.groundAt, h);
   ok(hLayer.rootGroup.name === 'surround-hedgerow-trees' && hLayer.summary.drawn && hLayer.summary.simulatedTrees === 0 &&
-    hLayer.summary.lodCounts[1] > 0 && hLayer.summary.lodCounts[2] > 0 &&
+    hLayer.summary.lodCounts[1] > 0 && hLayer.summary.lodCounts[2] > 0 && hLayer.summary.lodCounts[0] === oakTrees.length + beechTrees.length &&
     hLayer.summary.bySpecies.hawthorn === hawthornTrees.length && hLayer.summary.bySpecies['sessile-oak'] === oakTrees.length &&
     hLayer.summary.bySpecies.beech === beechTrees.length,
-    `hedgerow layer draws ${hLayer.summary.trees} trees (${hLayer.summary.lodCounts[1]} LOD1 near, ${hLayer.summary.lodCounts[2]} LOD2 far; ${hLayer.summary.drawCalls} draw calls, ${hLayer.summary.triangles} tris, 0 simulated)`);
+    `hedgerow layer draws ${hLayer.summary.trees} trees (hawthorn ${hLayer.summary.lodCounts[1]} LOD1 near, ${hLayer.summary.lodCounts[2]} LOD2 far; oak / beech ${hLayer.summary.lodCounts[0]} LOD0; ${hLayer.summary.drawCalls} draw calls, ${hLayer.summary.triangles} tris, 0 simulated)`);
 
   // Ground contact check: every instance Y == drawn groundAt(xM, zM) (zero lift, preserving 5 cm / 20 cm trunk burial).
   let maxGroundErr = 0;
@@ -374,9 +375,9 @@ const reachable = (group) => {
 
   // Verify shared oak/beech textures in hedgerow-trees are the exact Texture instances from the stand's assets (no duplication).
   const rH1 = reachable(gH1);
-  // Oak Pass 2 (view25d-oak-pass2-20261211): + the hedgerow oak crown-shell material (LOD2) and the shared shell bake it samples.
-  ok(rH1.materials.size === 7 && rH1.textures.size === 10 && [...rH1.materials].some((m) => m.name === 'hedgerow-sessile-oak-impostor'),
-    `hedgerow group uses exactly 7 shared materials (bark+foliage x 3 species + the oak crown shell) and 10 shared textures (3 hawthorn + 4 oak incl. the shell bake + 3 beech)`);
+  // Close-up only (2026-12-11): the oak crown shell (LOD2) and its bake are gone with the oak LOD2.
+  ok(rH1.materials.size === 6 && rH1.textures.size === 9 && ![...rH1.materials].some((m) => /impostor/.test(m.name)),
+    `hedgerow group uses exactly 6 shared materials (bark+foliage x 3 species) and 9 shared textures (3 hawthorn + 3 oak + 3 beech); no crown-shell material`);
   const inst1 = [...rH1.instanced];
   const shared1 = [...rH1.geometries, ...rH1.materials, ...rH1.textures];
   [...inst1, ...shared1].forEach(watch);

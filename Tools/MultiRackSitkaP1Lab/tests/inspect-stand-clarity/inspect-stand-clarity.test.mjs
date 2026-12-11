@@ -5,8 +5,8 @@
 // Part A asserts the pure helpers and the inspection layer in src/Ui/multi/map/view25d/turntable.js:
 //   split rival coding (strength bands from the engine share / rank, natural crowns, strength-tinted lower trunks, floor
 //   lines, solid / dashed / thin rims, overtopping callouts only with the Crop Top Wire, no half-ring); persistent gold
-//   selected Crop Trees and quiet potential Crop / Habitat / large trees, ordinary trees as bark discs; the 1.65x patch
-//   blow-up with true-position marks; ring-dial micro-pills and DBH chips, Hover vs All tags, de-overlapped above the bottom
+//   selected Crop Trees and quiet potential Crop / Habitat / large trees, ordinary trees as bark discs; the patch blow-up
+//   (1.6x default) with true-position marks; ring-dial micro-pills and DBH chips, Hover vs Ranked tags, de-overlapped above the bottom
 //   bar at 1920x1080 and 1280x720; Off / Light Map / Light + Sun Shafts drawn only from the engine light cells; Preview Fell.
 //   Repair 1 adds: the continuous blow-up edge, ranked selected Crop Trees keeping their gold marker, crown outlines from any
 //   camera angle (overhead included), click / hover on the crown actually drawn under the pointer (nearest of overlapping
@@ -22,6 +22,9 @@
 //   Repair 4 adds (review R4-1): the real packed Sitka LOD0 crowns through the production layer: the reviewer's 43 degree
 //   fixture (visible foreground crown outside its sampled rim), a randomised packed-asset sweep against a real Raycaster, and
 //   a foreground crown triangle over a rival's stem band (a bare stem still selects its tree).
+// HUD cleanup (2026-12-11) adds: no controls or notes added to the page's inspection pill (the big floating HUD is gone); Ranked
+//   tags (T) only on the Crop Tree and its 1-5 competitors; every other tree tagged only while the pointer is on its floor disc /
+//   stump (shown on enter, gone on leave); the floor light set from the page's Overlays menu (setCropInspectionLight); 1.6x spread.
 // Part B mounts the real adapter (WebGLRenderer swapped for a stand-in, as test-instand-inspection.mjs) and drives it through
 //   its own pointer / key listeners and the controls it adds to a stand-in inspection bar: click Preview Fell sends only the
 //   page's rank-toggle intent (no engine call, no time step, the frame untouched), T toggles tags only while inspecting, the
@@ -245,7 +248,7 @@ check('a selected Crop Tree that is also ranked 1-5 keeps both its gold crown ma
     standBatches: stand.standBatches, blowUp: 1 });
   const r1 = layer.overlayItems().find((it) => it.treeId === 'R1');
   assert.ok(r1.role === 'rival' && r1.rank === 1 && r1.strength === 'Strong');
-  const out = T.inspectOverlayMarkup({ items: layer.overlayItems(), project: projectFor(1920, 1080, 22), pxPerM: 22, viewport: VP1080, tagMode: 'all', topWire: true });
+  const out = T.inspectOverlayMarkup({ items: layer.overlayItems(), project: projectFor(1920, 1080, 22), pxPerM: 22, viewport: VP1080, tagMode: 'ranked', topWire: true });
   assert.deepEqual(out.markers.filter((m) => m.treeId === 'R1').map((m) => [m.kind, m.opacity]), [['crop', 1]], 'its solid gold crown marker stays');
   assert.equal((out.markup.match(/data-marker="crop"/g) || []).length, 4, 'F, OC, OUTC and the ranked R1 all carry the gold marker');
   assert.ok(drawnRims(out.markup).get('R1').strength === 'Strong', 'and its Strong rim');
@@ -256,8 +259,8 @@ check('a selected Crop Tree that is also ranked 1-5 keeps both its gold crown ma
 });
 
 // ---- Patch blow-up -----------------------------------------------------------------------------------------------------------
-check('patch blow-up: exactly 1.65x in the core, continuous and increasing through the 9.5 m edge, true at and beyond it', () => {
-  assert.equal(T.DEFAULT_BLOW_UP, 1.65);
+check('patch blow-up: exactly 1.65x in the core (explicit factor), continuous and increasing through the 9.5 m edge, true at and beyond it', () => {
+  assert.equal(T.DEFAULT_BLOW_UP, 1.6, 'the default inspection spread is 1.6x');
   assert.equal(model.neighbourRadiusM, 9.5);
   const e = T.blowUpEdgesOf(model, 1.65);
   // Expected values worked out by hand: the core runs to 0.75 x 9.5 = 7.125 m drawn (7.125 / 1.65 = 4.3182 m true), then a
@@ -371,7 +374,9 @@ check('click / hover pick the crown drawn under the pointer: silhouette, crown t
   const b2Top = cam(51, 18.4, -49); // inside B2's crown, above B1's
   assert.ok(insidePolygon(rims.get('B2').poly, b2Top.x, b2Top.y) && !insidePolygon(rims.get('B1').poly, b2Top.x, b2Top.y));
   assert.equal(pick(b2Top, { solidOnly: true }), 'B2', 'B2 where only B2 is drawn');
-  assert.equal(pick(b2Top), 'N1', 'hover names the see-through neighbour in front; a click (solid only) still reaches B2');
+  assert.equal(pick(b2Top), 'B2', 'hover over the see-through neighbour\'s crown names the rival drawn there (neighbours hover only on their floor disc)');
+  const n1Disc = cam(51, 0.07, -50);
+  assert.equal(pick(n1Disc), 'N1', 'the pointer on N1\'s floor disc hovers N1');
   const aboveTop = cam(51, 20.6, -49); // on B2's stem line, 1.6 m above its crown top: outside the drawn crown
   assert.equal(pick(aboveTop, { solidOnly: true }), null, 'nothing above the drawn crown top');
   const stem = cam(50, 3, -52); // B1's bare stem, below its crown
@@ -626,7 +631,9 @@ check('R2-1 (d): see-through neighbours never take a click even when drawn in fr
   const out = T.inspectOverlayMarkup({ items: [A.item, ghost.item, B.item], project: R2.project, pxPerM: 20, viewport: { width: 1280, height: 720 } });
   const p = R2.project(A0.x, A0.y, A0.z);
   assert.equal(R2.visible(R2.sightFrom(p.x, p.y), [A.mesh, ghost.mesh, B.mesh]), 'G-ordinary', 'the see-through neighbour is in front');
-  assert.equal(T.nearestTreeAt(out.targets, p.x, p.y), 'G-ordinary', 'hover names the see-through neighbour in front');
+  assert.notEqual(T.nearestTreeAt(out.targets, p.x, p.y), 'G-ordinary', 'a neighbour is never hovered on its crown (only on its floor disc)');
+  const g = out.targets.find((t) => t.treeId === 'G-ordinary');
+  assert.ok(g.floorDisc && g.crownShape === null && g.stem === null, 'the neighbour\'s only hover target is its floor disc');
   assert.equal(T.nearestTreeAt(out.targets, p.x, p.y, { solidOnly: true }), 'A', 'a click goes past it to the solid crown drawn behind (A, not B)');
   const hand = [{ treeId: 'X', solid: true, hull: [[0, 0], [10, 0], [10, 10], [0, 10]], depth: 0.2 }, { treeId: 'Y', solid: true, hull: [[0, 0], [10, 0], [10, 10], [0, 10]], depth: 0.1 }];
   assert.equal(T.nearestTreeAt(hand, 5, 5), 'Y', 'targets without a camera view keep the recorded depth rule');
@@ -1167,7 +1174,7 @@ check('tag text: ring-dial micro-pills for rivals, compact DBH chips for every o
   assert.ok(T.tagSpecOf({ role: 'potentialCrop', dbhCm: 35 }).dashed, 'potential chips are dashed (quiet)');
 });
 
-check('Hover mode tags only the hovered tree (plus preview-felled rivals); All mode tags every tree in the slice', () => {
+check('Hover mode tags only the hovered tree (plus preview-felled rivals); Ranked mode tags only the Crop Tree and its 1-5 competitors', () => {
   const stand = standFixture();
   const layer = openLayer(stand, { blowUp: 1.65, proposedIds: new Set(['R2']), ...candidates });
   const base = { items: layer.overlayItems(), project: projectFor(1920, 1080, 22), pxPerM: 22, viewport: VP1080, topWire: true };
@@ -1175,14 +1182,50 @@ check('Hover mode tags only the hovered tree (plus preview-felled rivals); All m
   assert.deepEqual(hover.tags.filter((t) => t.shown).map((t) => t.id).sort(), ['OR', 'R2']);
   assert.equal(hover.tags.find((t) => t.id === 'R2').spec.text, '② felled · light opened', 'a preview-felled rival keeps its pill');
   assert.ok(hover.readout[1].startsWith('DBH 24 cm') && /data-pool="OR"/.test(hover.markup), 'hovered tree: crown footprint and readout');
-  const inside = base.items.filter((i) => !i.outer).length;
-  const all = T.inspectOverlayMarkup({ ...base, tagMode: 'all' });
-  assert.equal(all.tags.filter((t) => t.shown).length, inside, `All (T): all ${inside} trees in the slice tagged`);
-  assert.equal(T.overlappingTagPairs(all.tags), 0);
+  assert.deepEqual([...T.TAG_MODES], ['hover', 'ranked'], 'no "all trees" tag mode any more');
+  const inside = base.items.filter((i) => !i.outer);
+  const ranked = T.inspectOverlayMarkup({ ...base, tagMode: 'ranked' });
+  const want = inside.filter((i) => i.role === 'focal' || i.role === 'rival').map((i) => i.treeId).sort();
+  assert.deepEqual(ranked.tags.filter((t) => t.shown).map((t) => t.id).sort(), want, 'Ranked (T): the Crop Tree and its ranked competitors only');
+  assert.ok(want.length >= 2 && want.length <= 6 && want.length < inside.length, `${want.length} tags, not all ${inside.length} trees in the slice`);
+  assert.equal(T.overlappingTagPairs(ranked.tags), 0);
+  // Any other tree: tagged while hovered (pointer on its disc), untagged the moment the hover goes.
+  const neighbour = inside.find((i) => i.role === 'ordinary');
+  const entered = T.inspectOverlayMarkup({ ...base, tagMode: 'ranked', hoverId: neighbour.treeId });
+  assert.ok(entered.tags.some((t) => t.id === neighbour.treeId && t.shown), 'pointer enters its disc: its tag shows');
+  const left = T.inspectOverlayMarkup({ ...base, tagMode: 'ranked', hoverId: null });
+  assert.ok(!left.tags.some((t) => t.id === neighbour.treeId), 'pointer leaves: its tag is gone at once');
+  for (const it of inside) {
+    assert.equal(T.tagShownFor(it, 'ranked', false), it.role === 'focal' || it.role === 'rival', it.treeId + ' (' + it.role + ') in Ranked mode');
+    assert.equal(T.tagShownFor(it, 'hover', true), true, it.treeId + ' hovered');
+  }
   layer.dispose();
 });
 
-check('All (T) tags are de-overlapped above the bottom bar at 1920x1080 and 1280x720 (dense spruce patch)', () => {
+check('neighbours are hovered on their floor disc / stump only: the disc picks them, their crown and the bare floor do not', () => {
+  const stand = standFixture();
+  const layer = openLayer(stand, { blowUp: 1, ...candidates });
+  const project = projectFor(1920, 1080, 22);
+  const out = T.inspectOverlayMarkup({ items: layer.overlayItems(), project, pxPerM: 22, viewport: VP1080, tagMode: 'ranked' });
+  const discs = out.targets.filter((t) => t.floorDisc);
+  const items = layer.overlayItems().filter((i) => !i.outer);
+  const solid = (role) => role === 'focal' || role === 'rival' || role === 'crop';
+  assert.equal(discs.length, items.filter((i) => !solid(i.role)).length, 'every see-through neighbour has a disc target');
+  assert.ok(discs.length > 0 && out.targets.filter((t) => !t.floorDisc).every((t) => solid(t.role)), 'only the solid trees (Crop Tree, rivals, selected Crop Trees) keep crown / stem targets');
+  const ordinary = items.find((i) => i.role === 'ordinary');
+  const r = T.hoverDiscRadiusM(ordinary);
+  assert.ok(near(r, Math.max(0.3, ordinary.dbhCm / 100)), 'ordinary tree: its bark disc radius (twice the stem diameter across)');
+  const centre = project(ordinary.x, ordinary.y, ordinary.z);
+  const onDisc = T.nearestTreeAt(discs, centre.x, centre.y);
+  assert.equal(onDisc, ordinary.treeId, 'the pointer on its disc hovers it');
+  const crown = project(ordinary.x, ordinary.y + ordinary.heightM * 0.8, ordinary.z);
+  assert.notEqual(T.nearestTreeAt(discs, crown.x, crown.y), ordinary.treeId, 'the pointer on its crown does not');
+  const away = project(ordinary.x + r * 3 + 0.5, ordinary.y, ordinary.z);
+  assert.notEqual(T.nearestTreeAt(discs.filter((t) => t.treeId === ordinary.treeId), away.x, away.y), ordinary.treeId, 'off its disc: not hovered');
+  layer.dispose();
+});
+
+check('tags are de-overlapped above the bottom bar at 1920x1080 and 1280x720 (dense spruce patch)', () => {
   // A dense 6 x 5 spruce patch at 1.6 m spacing seen close up: anchors crowd together on screen.
   const tags = [];
   for (let i = 0; i < 30; i += 1) {
@@ -1207,7 +1250,7 @@ check('All (T) tags are de-overlapped above the bottom bar at 1920x1080 and 1280
   const stand = standFixture();
   const layer = openLayer(stand, { blowUp: 1.65, ...candidates });
   for (const vp of [VP1080, VP720]) {
-    const out = T.inspectOverlayMarkup({ items: layer.overlayItems(), project: projectFor(vp.width, vp.height, vp.height / 40), pxPerM: vp.height / 40, viewport: vp, tagMode: 'all' });
+    const out = T.inspectOverlayMarkup({ items: layer.overlayItems(), project: projectFor(vp.width, vp.height, vp.height / 40), pxPerM: vp.height / 40, viewport: vp, tagMode: 'ranked' });
     assert.ok(out.tags.every((t) => t.shown) && T.overlappingTagPairs(out.tags) === 0 && out.tags.every((t) => t.top + t.h <= vp.height - vp.bottom));
   }
   layer.dispose();
@@ -1243,7 +1286,7 @@ check('tag layout never drops a tag: 70 anchors near the bottom-left and below t
   const layer = openLayer(stand, { blowUp: 1.65 });
   // The readout box (top left of the free area) is put right over the stems, so the tags have to make room for it.
   const vp = { width: 1280, height: 720, top: 400, bottom: 64, left: 500, right: 0 };
-  const out = T.inspectOverlayMarkup({ items: layer.overlayItems(), project: projectFor(1280, 720, 18), pxPerM: 18, viewport: vp, tagMode: 'all', hoverId: 'R2' });
+  const out = T.inspectOverlayMarkup({ items: layer.overlayItems(), project: projectFor(1280, 720, 18), pxPerM: 18, viewport: vp, tagMode: 'ranked', hoverId: 'R2' });
   const rb = out.readoutBox;
   assert.ok(rb && rb.left === 512 && rb.top === 412, 'readout at the top left of the free area');
   assert.ok(out.tags.some((t) => boxesHit({ left: t.x - t.w / 2, top: t.y + 8, w: t.w, h: t.h }, rb)), 'some tags would start under the readout');
@@ -1350,10 +1393,15 @@ check('Preview Fell in the layer: the rival fades to a stump with a freed crown 
 check('player copy says racks, never lanes or areas', () => {
   const stand = standFixture();
   const layer = openLayer(stand, { blowUp: 1.65, lightCells: T.lightCellsFor(lightFrame, model), proposedIds: new Set(['R1']), ...candidates });
-  const copy = [T.INSPECT_STAND_NOTE, ...Object.values(T.LIGHT_MODE_LABELS),
+  const copy = [...Object.values(T.LIGHT_MODE_LABELS),
     ...layer.overlayItems().flatMap((it) => T.inspectReadoutLines(it, true)), ...layer.overlayItems().flatMap((it) => T.inspectReadoutLines(it, false))].join('\n');
   assert.ok(!/\blanes?\b|\bareas?\b/i.test(copy), 'no "lane" / "area" in player copy');
-  assert.ok(/racks/.test(T.INSPECT_STAND_NOTE));
+  assert.equal(T.INSPECT_STAND_NOTE, undefined, 'the long key note over the inspection is gone (HUD cleanup)');
+  const html = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../src/Ui/multi/multi.html'), 'utf8');
+  // The Overlays menu's Stand inspection section (the last section of the Overlays card): its visible text.
+  const section = html.slice(html.indexOf('id="overlay-inspect-section"'), html.indexOf('</section>', html.indexOf('id="overlay-inspect-section"')));
+  const text = section.replace(/<[^>]*>/g, ' ');
+  assert.ok(/Stand inspection: floor light/.test(text) && !/\blanes?\b|\bareas?\b/i.test(text), 'the Overlays floor-light copy never says lane / area');
   layer.dispose();
 });
 
@@ -1519,21 +1567,21 @@ const click = (pt, pointerId) => {
   lastOf('pointerup')({ button: 0, buttons: 0, clientX: pt.x, clientY: pt.y, pointerId });
 };
 
-check('adapter: on normal entry (page overlay off, candidate filters off) it opens at 1.65x with the engine light cells', () => {
+check('adapter: on normal entry (page overlay off, candidate filters off) it opens at 1.6x with the engine light cells and adds no HUD', () => {
   assert.ok(frame1.overlay === 'off' && frame1.candidateHalos.crop.length === 0 && frame1.visibleAreas.every((a) => a.overlayCells.length === 0), 'normal entry');
   const badgeBefore = badgesMesh() ? badgesMesh().instanceMatrix.array.slice() : null;
   globalThis.__badgeBefore = badgeBefore;
   assert.equal(a.openCropInspection({ model: bmodel, reducedMotion: true, prepare: false }), true);
   const st = a.getCropInspectionState();
-  assert.ok(st.phase === 'open' && st.blowUp === 1.65 && st.lightMode === 'map' && st.lightAvailable === true && st.tagMode === 'hover' && st.topWire === true);
+  assert.ok(st.phase === 'open' && st.blowUp === 1.6 && st.lightMode === 'map' && st.lightAvailable === true && st.tagMode === 'hover' && st.topWire === true);
   const ci = d().cropInspection;
   assert.ok(ci.layer.clarity.movedTrees > 0 && ci.layer.clarity.lightCells > 0 && ci.layer.clarity.lightVisible && !ci.layer.clarity.shaftsVisible);
   assert.ok(badgeBefore !== null && ci.badgesMoved > 0 && ci.badgesMoved === badgesMesh().count, `every ranked badge the stand draws follows its rival (${ci.badgesMoved} of ${badgesMesh().count} moved)`);
-  assert.ok(bar.nodes.every((n) => !/style=/.test(n.html)), 'controls markup has no style attributes (page CSP)');
+  assert.equal(bar.nodes.length, 0, 'nothing is added to the page\'s inspection pill: no floating control panel, no key note');
+  assert.ok(!bar.listeners.has('click'), 'no click listener on the pill (its only control is the page\'s own Close)');
   assert.ok(host.svg && /data-rim="Strong"/.test(host.svg.innerHTML) && ci.overlay.rims.length === 4, 'the overlay draws the four rival rims');
-  assert.deepEqual(bar.buttons.map((b) => b.label), ['Off', 'Light Map', 'Light + Sun Shafts', 'Hover', 'All (T)', 'True 1.0×', 'Open 1.65×', 'Top wire']);
-  assert.deepEqual([bar.pressed('light'), bar.pressed('tags'), bar.pressed('blow-up'), bar.pressed('top-wire')], [['map'], ['hover'], ['1.65'], ['toggle']]);
-  assert.ok(/Fell draft only/.test(bar.querySelector('[data-inspect-stand="note"]').textContent));
+  assert.equal(bar.buttons.length, 0, 'no Floor light / Tags / Spread / Crop top buttons');
+  assert.equal(typeof a.setCropInspectionView, 'undefined', 'no Whole trees / Floor close-up switch');
   assert.ok(ci.overlay.callouts.includes('▲ +2.3m'), 'the taller competitor 1 gets its overtopping callout beside its badge');
   // Potential Crop / Habitat trees from the engine candidate lists are quiet but distinct on normal entry.
   assert.equal((host.svg.innerHTML.match(/data-marker="potentialCrop"/g) || []).length, 1, 'MA-R1-0019: quiet potential Crop marker');
@@ -1582,14 +1630,15 @@ await checkAsync('adapter: keys 1-5 stay the page\'s; a rival ticked from its dr
   assert.equal(d().cropInspection.layer.clarity.previewFelled, 0, 'unticked: back to a standing rival');
 });
 
-check('adapter: T toggles Hover / All tags only while inspecting; All de-overlaps every tree in the slice', () => {
+check('adapter: T toggles Hover / Ranked tags only while inspecting; Ranked tags the Crop Tree and its 1-5 competitors only', () => {
   const e = pressKey('t');
-  assert.ok(e.prevented && e.stopped && a.getCropInspectionState().tagMode === 'all', 'T: All');
+  assert.ok(e.prevented && e.stopped && a.getCropInspectionState().tagMode === 'ranked', 'T: Ranked');
   const ov = d().cropInspection.overlay;
   const inside = 1 + bmodel.competitors.length + bmodel.neighbours.length;
-  assert.ok(ov.tagsShown === inside && ov.tagsCrowded === 0, `all ${inside} trees in the slice tagged, none stacked`);
-  assert.deepEqual(bar.pressed('tags'), ['all']);
-  assert.ok(!pressKey('t', { ctrlKey: true }).prevented && a.getCropInspectionState().tagMode === 'all', 'Ctrl+T is left to the browser');
+  const ranked = [cropId, ...bmodel.competitors.map((c) => c.treeId)].sort();
+  assert.deepEqual(ov.tagged.slice().sort(), ranked, `the Crop Tree and its ${bmodel.competitors.length} competitors tagged, not all ${inside} trees`);
+  assert.ok(ov.tagsShown <= 6 && ov.tagsShown < inside && ov.tagsCrowded === 0);
+  assert.ok(!pressKey('t', { ctrlKey: true }).prevented && a.getCropInspectionState().tagMode === 'ranked', 'Ctrl+T is left to the browser');
   assert.ok(pressKey('T').prevented && a.getCropInspectionState().tagMode === 'hover', 'T again: Hover');
   for (const key of ['c', 'h', 'z', 'r', 'q', 'e', 'g', 'x', 'Escape', '2']) assert.ok(!pressKey(key).prevented, key + ' left to the page while inspecting');
 });
@@ -1613,23 +1662,34 @@ check('adapter: T typed into an input, textarea or editable field never toggles 
   assert.equal(a.getCropInspectionState().tagMode, before);
 });
 
-check('adapter: the bar controls switch Floor Light, tags, spread and Crop Top Wire', () => {
-  bar.press('light', 'shafts');
-  assert.ok(a.getCropInspectionState().lightMode === 'shafts' && d().cropInspection.layer.clarity.shaftsVisible && bar.pressed('light')[0] === 'shafts');
-  bar.press('light', 'off');
+check('adapter: the page\'s Overlays floor-light choice (setCropInspectionLight) switches Off / Light Map / Light + Sun Shafts', () => {
+  assert.equal(a.setCropInspectionLight('shafts'), true);
+  assert.ok(a.getCropInspectionState().lightMode === 'shafts' && d().cropInspection.layer.clarity.shaftsVisible);
+  a.setCropInspectionLight('off');
   assert.ok(!d().cropInspection.layer.clarity.lightVisible && !d().cropInspection.layer.clarity.shaftsVisible);
-  bar.press('light', 'map');
-  const attachments = d().cropInspection.attachments;
-  bar.press('blow-up', '1');
-  assert.ok(a.getCropInspectionState().blowUp === 1 && d().cropInspection.layer.clarity.movedTrees === 0 && d().cropInspection.attachments === attachments + 1, 'True 1.0x');
-  bar.press('blow-up', '1.65');
-  assert.ok(a.getCropInspectionState().blowUp === 1.65 && d().cropInspection.layer.clarity.movedTrees > 0, 'Open 1.65x');
-  bar.press('top-wire', 'toggle');
-  assert.ok(a.getCropInspectionState().topWire === false && d().cropInspection.overlay.callouts.length === 0, 'wire off: no overtopping callouts');
-  bar.press('top-wire', 'toggle');
-  assert.ok(a.getCropInspectionState().topWire === true && d().cropInspection.overlay.callouts.length === 1);
-  assert.ok(bar.press('tags', 'all') && a.getCropInspectionState().tagMode === 'all');
-  bar.press('tags', 'hover');
+  assert.equal(a.setCropInspectionLight('nonsense'), false, 'an unknown mode is refused');
+  a.setCropInspectionLight('map');
+  assert.ok(a.getCropInspectionState().lightMode === 'map' && d().cropInspection.layer.clarity.lightVisible);
+  assert.ok(a.getCropInspectionState().blowUp === 1.6 && a.getCropInspectionState().topWire === true, 'spread and Crop Top Wire stay at their defaults');
+  assert.equal(bar.nodes.length, 0, 'still nothing added to the page');
+});
+
+check('adapter: an ordinary neighbour is tagged only while the pointer is on its floor disc (shown on enter, hidden on leave)', () => {
+  const ov0 = d().cropInspection.overlay;
+  const disc = ov0.hoverDiscs.find((t) => t.role === 'ordinary' && t.x > 20 && t.x < 1580 && t.y > 140 && t.y < 880);
+  assert.ok(disc, 'an ordinary neighbour disc in view');
+  assert.ok(!ov0.tagged.includes(disc.treeId), 'not tagged before the pointer comes');
+  lastOf('pointermove')({ buttons: 0, clientX: disc.x, clientY: disc.y, pointerId: 8 });
+  runFrames(performance.now());
+  assert.equal(a.getCropInspectionState().hoverId, disc.treeId, 'the pointer on its disc hovers it');
+  assert.ok(d().cropInspection.overlay.tagged.includes(disc.treeId), 'enter: its tag shows');
+  lastOf('pointermove')({ buttons: 0, clientX: 5, clientY: 895, pointerId: 8 });
+  runFrames(performance.now());
+  assert.ok(a.getCropInspectionState().hoverId === null && !d().cropInspection.overlay.tagged.includes(disc.treeId), 'leave: its tag is gone at once');
+  lastOf('pointermove')({ buttons: 0, clientX: disc.x, clientY: disc.y, pointerId: 8 });
+  runFrames(performance.now());
+  lastOf('pointerleave')({});
+  assert.ok(a.getCropInspectionState().hoverId === null && !d().cropInspection.overlay.tagged.includes(disc.treeId), 'leaving the stand view hides it too');
 });
 
 check('adapter: hovering a tree shows its tag, crown footprint and readout (pointer cursor on rivals)', () => {
@@ -1648,7 +1708,7 @@ await checkAsync('adapter: close puts the badges, the overlay and the bar back e
   a.closeCropInspection({ immediate: true });
   await flush();
   assert.ok(!a.getCropInspectionState().active && host.svg === null, 'overlay removed');
-  assert.ok(bar.nodes.every((n) => n.removed) && !bar.listeners.has('click'), 'controls and note removed, click listener released');
+  assert.ok(bar.nodes.length === 0 && !bar.listeners.has('click'), 'nothing was added to the page, nothing to remove');
   const before = globalThis.__badgeBefore;
   const now = badgesMesh();
   assert.ok(before !== null && now && [...now.instanceMatrix.array].every((v, i) => v === before[i]), 'badges exactly where they were');
@@ -1671,16 +1731,14 @@ await checkAsync('adapter: candidate lists that arrive after opening take the st
   assert.equal(d().cropInspection.attachments, attachments + 1, 'an unchanged frame does not take the stand again');
   a.closeCropInspection({ immediate: true });
   await flush();
-  // A frame genuinely without engine light cells: the light buttons are disabled with the reason and nothing is drawn.
+  // A frame genuinely without engine light cells: nothing is drawn whatever the Overlays choice.
   a.render(frameOf(5, { light: false }));
   await flush();
   a.openCropInspection({ model: bmodel, reducedMotion: true, prepare: false });
   const st = a.getCropInspectionState();
   assert.ok(st.lightAvailable === false && d().cropInspection.layer.clarity.lightCells === 0 && d().cropInspection.layer.clarity.shafts === 0);
-  const lightButtons = bar.buttons.filter((b) => !b.node.removed && b.attrs['data-inspect-option'] === 'light');
-  assert.ok(lightButtons.filter((b) => b.disabled).map((b) => b.attrs['data-value']).join() === 'map,shafts' && bar.pressed('light').join() === 'off');
-  assert.ok(lightButtons.find((b) => b.disabled).title === 'The engine floor-light cells are not in this view');
-  assert.ok(/light cells are not in this view/.test(bar.querySelector('[data-inspect-stand="note"]').textContent));
+  a.setCropInspectionLight('shafts');
+  assert.ok(!d().cropInspection.layer.clarity.lightVisible && !d().cropInspection.layer.clarity.shaftsVisible, 'no light cells: nothing drawn even with shafts chosen');
   a.closeCropInspection({ immediate: true });
   await flush();
   a.destroy();

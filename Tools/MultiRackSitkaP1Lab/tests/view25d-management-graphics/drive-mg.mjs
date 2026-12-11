@@ -544,11 +544,10 @@ async function run(cdp, audit) {
   await selectByLabel(cdp, cand.treeId);
   await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.management.spacingRing !== null && d.management.competitorLinks.length > 0; })()`, 'spacing ring + links', 10000).catch(() => false);
   const ms1 = await mgOf(cdp);
-  // MGC-07 no WebGL leaks: every LOD uploaded once, then rebuilds with the same mark set (Crop Tree selected: halo, rings,
-  // reticle, 10 m ring, stem, arcs) must keep the GPU geometry / texture counts; checked over deselect/reselect cycles and
-  // two real year advances.
-  await diag(cdp, '[0, 1, 2].map((l) => d.forceAssetLod(l))');
-  await diag(cdp, 'd.forceAssetLod(null)');
+  // MGC-07 no WebGL leaks: the stand's single LOD0 tree models drawn once (no other LOD exists since 2026-12-11), then
+  // rebuilds with the same mark set (Crop Tree selected: halo, rings, reticle, 10 m ring, stem, arcs) must keep the GPU
+  // geometry / texture counts; checked over deselect/reselect cycles and two real year advances.
+  await diag(cdp, 'd.benchmarkFrames(1)');
   const memSnap = async (tag) => { await sleep(300); return diag(cdp, `({ tag: ${JSON.stringify(tag)}, g: d.memory.geometries, t: d.memory.textures, names: d.meshes.map((m) => m.name).sort().join('|'), overhead: d.counts.overheadObjects, links: d.management.competitorLinks.length })`); };
   const leak = [await memSnap('selected')];
   for (let i = 0; i < 2; i++) {
@@ -589,17 +588,17 @@ async function run(cdp, audit) {
   const op1 = await diag(cdp, `({ c: d.crownOpacity, mem: d.memory, grid: ${grid} })`);
   await setCrownsReduced(cdp, false);
   const op2 = await diag(cdp, `({ c: d.crownOpacity, mem: d.memory, grid: ${grid} })`);
-  // LOD check last: forcing LOD0/LOD1 uploads those batches to the GPU for the first time (memory grows by design).
+  // Tier check: with crowns reduced, every stand tree is on its single LOD0 model and every drawn foliage material is
+  // see-through (no LOD1 / LOD2 tier exists to check since 2026-12-11).
   await setCrownsReduced(cdp, true);
-  const lodCheck = await diag(cdp, '[0, 1, 2].map((l) => { d.forceAssetLod(l); return d.crownOpacity.foliageMaterials.every((m) => m.opacity < 1 && m.transparent); })');
-  await diag(cdp, 'd.forceAssetLod(null)');
+  const lodCheck = await diag(cdp, '[(() => { const tl = d.assets && d.assets.treeLayer; return Boolean(tl) && tl.treeLod === 0 && tl.tiers.every((t) => t.lod === 0) && d.crownOpacity.foliageMaterials.every((m) => m.opacity < 1 && m.transparent); })()]');
   await setCrownsReduced(cdp, false);
   const allMats = (c) => [...c.crownMaterials, ...c.foliageMaterials];
   check(!op0.c.reduced && allMats(op0.c).every((m) => m.opacity === 1 && !m.transparent && m.depthWrite) &&
     op1.c.reduced && allMats(op1.c).every((m) => m.opacity < 0.5 && m.transparent && !m.depthWrite) && op1.c.foliageMaterials.every((m) => Math.abs(m.alphaTest - 0.45 * m.opacity) < 1e-9) &&
     lodCheck.every(Boolean) && op1.grid === op0.grid && op2.grid === op0.grid && JSON.stringify(op1.mem) === JSON.stringify(op0.mem) && JSON.stringify(op2.mem) === JSON.stringify(op0.mem) &&
     !op2.c.reduced && JSON.stringify(allMats(op2.c)) === JSON.stringify(allMats(op0.c)), 'MG06-01',
-    `"Reduce crown opacity": opaque by default; on = ${allMats(op1.c).length} drawn crown/foliage materials see-through (opacity ${op1.c.foliageMaterials[0] && op1.c.foliageMaterials[0].opacity}, cut-out scaled), same at LOD0/1/2; off = exactly restored; 48-point pick grid identical in all three states; GPU geometries/textures unchanged (${op0.mem.geometries}/${op0.mem.textures})`,
+    `"Reduce crown opacity": opaque by default; on = ${allMats(op1.c).length} drawn crown/foliage materials see-through (opacity ${op1.c.foliageMaterials[0] && op1.c.foliageMaterials[0].opacity}, cut-out scaled), every stand tree on its LOD0 model; off = exactly restored; 48-point pick grid identical in all three states; GPU geometries/textures unchanged (${op0.mem.geometries}/${op0.mem.textures})`,
     { op0: op0.c, op1: op1.c, mem: [op0.mem, op1.mem, op2.mem] });
 
   // ---- MG07 rack border and ruler ------------------------------------------------------------------------------------------

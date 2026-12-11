@@ -8,6 +8,12 @@ pack-assets.py (imported by path, like pack-pine.py) and writes its OWN generate
 so the V2 ASSET, GROUND, PINE, HEDGEROW, HEDGEBANK, DEADWOOD and REGEN blocks and their reproducibility checks stay
 byte-identical (--check proves it against each block's own provenance pin).
 
+CLOSE-UP ONLY (task inspect-cleanup-and-closeup-trees-only, 2026-12-11): the block ships each form's LOD0 model and nothing else.
+Every pinned LOD0 / LOD1 / LOD2 input below is still read and verified exactly as before; lod0_only() then drops the LOD1 / LOD2
+models, the Sitka impostor and oak crown-shell materials and their textures, and re-encodes the blob canonically. The LOD0-only
+Sitka / oak portion is pinned by SITKA_OAK_LOD0_CARRY_SHA256, so carrying it over from the committed LOD0-only block (no
+--workshop) reproduces the block byte for byte. Where the notes below describe LOD1 / LOD2 they describe the verified inputs.
+
 The TREES block replaces the legacy V2 living-tree models of these three species IN PLACE: it uses the same model keys
 (<species>:<variant>:<lod>), and the runtime (geometry.js createAssetPrimitives) lets these entries take precedence over the V2
 ones while the TREES texture group is usable. The V2 block itself is kept byte-identical because it still supplies the V2
@@ -130,6 +136,15 @@ CARRIED_SPECIES = ('sitka-spruce', 'sessile-oak')
 # (TREES block sha256 b466e11e9610fbcdfe542e788d815ef159f76fce81a13bca5a1770918303334a). A carried-over or rebuilt Sitka / oak
 # portion must reproduce it exactly.
 SITKA_OAK_CARRY_SHA256 = 'bf04f900c84102347faebc8d00f7bca1fbe5690c9b029d0cebb90164112d7215'
+# Stand trees ship their close-up LOD0 model ONLY (task inspect-cleanup-and-closeup-trees-only, 2026-12-11): every pinned input
+# (LOD0 / LOD1 / LOD2 of every form) is still read and verified as before, but lod0_only() drops the LOD1 / LOD2 models (and
+# the Sitka impostor / oak crown-shell materials and textures only they used) before the block is written, and re-encodes the
+# blob canonically so the result does not depend on what the committed block held.
+SHIPPED_LODS = (0,)
+# SHA-256 (carry_digest) of the Sitka / oak portion of the LOD0-only TREES block. Once the committed block is LOD0-only, a
+# carried-over Sitka / oak portion is verified against this pin instead of SITKA_OAK_CARRY_SHA256 (which covers all three LODs
+# and can then only be re-proved with --workshop).
+SITKA_OAK_LOD0_CARRY_SHA256 = '4e00dd03a8870dee15a23096b208b4560e54a2b09562eb7610de2e9f62a6f458'
 
 # Beech Pass 2 per-form reference = the measured dimensions of the form's master (manifest files[].measured, metres).
 BEECH_REFERENCE = {
@@ -757,6 +772,9 @@ def load_carry(old_text, prov_path):
     meta, blob_bytes, textures = parse_trees_block(old_text)
     prov = json.loads(open(prov_path, 'rb').read())
     models, n_views, n_bytes = carried_portion(meta['models'], meta['views'])
+    # The committed block holds either every LOD (before the LOD0-only pass) or LOD0 only (after it).
+    slots = tuple(sorted({m['lod'] for m in models.values()}))
+    pin = SITKA_OAK_LOD0_CARRY_SHA256 if slots == SHIPPED_LODS else SITKA_OAK_CARRY_SHA256
     for k, m in models.items():
         if GLB_SHA256.get(m['source']) != m['sourceSha256']:
             die('carried model %s source %s is not pinned' % (k, m['source']))
@@ -771,8 +789,8 @@ def load_carry(old_text, prov_path):
     prov_models = [m for m in prov['embeddedModels'] if species_of_key(m['key']) in CARRIED_SPECIES]
     materials = {k: v for k, v in meta['materials'].items() if species_of_key(k) in CARRIED_SPECIES}
     got = carry_digest(models, materials, meta['views'], blob_bytes, tex, prov_models, prov_textures)
-    if got != SITKA_OAK_CARRY_SHA256:
-        die('the committed Sitka / oak TREES portion has sha256 %s, not the pinned %s' % (got, SITKA_OAK_CARRY_SHA256))
+    if got != pin:
+        die('the committed Sitka / oak TREES portion has sha256 %s, not the pinned %s' % (got, pin))
     # Blob de-duplication counters of the carried views, replayed in packing order (each primitive adds its five views; a view
     # already referenced earlier was a de-duplication hit).
     seen = set()
@@ -781,7 +799,7 @@ def load_carry(old_text, prov_path):
     for sp in CARRIED_SPECIES:
         spec = SPECIES[sp]
         for variant in species_variants(spec):
-            for slot in (0, 1, 2):
+            for slot in slots:
                 src = model_file(spec, variant_spec(spec, variant)[0], spec['lodFiles'][slot])
                 if src not in order:
                     order.append(src)
@@ -801,7 +819,7 @@ def load_carry(old_text, prov_path):
     }
     return {'models': models, 'materials': materials, 'views': [list(v) for v in meta['views'][:n_views]],
             'blob': bytes(blob_bytes[:n_bytes]), 'textures': tex, 'provModels': prov_models, 'provTextures': prov_textures,
-            'dedupHits': hits, 'dedupBytes': saved, 'manifest': manifest_info}
+            'dedupHits': hits, 'dedupBytes': saved, 'manifest': manifest_info, 'pin': pin}
 
 
 def seeded_blob(carry):
@@ -967,10 +985,11 @@ def build(data, beech_data, carry):
                               'role': role, 'mime': mime, 'glbImage': img_name, 'embedded': not shared,
                               'sharedWith': PINE_SHARED_TEXTURE if shared else None,
                               'byteIdenticalToGlbImageIn': len(glb_images_match.get(img_name, ()))})
+    pin = carry['pin'] if carry is not None else SITKA_OAK_CARRY_SHA256
     digest = carry_digest(models, materials, blob.views, blob.data, textures, model_stats, tex_stats)
-    if digest != SITKA_OAK_CARRY_SHA256:
+    if digest != pin:
         die('the Sitka / oak TREES portion has sha256 %s, not the pinned %s (%s)' % (
-            digest, SITKA_OAK_CARRY_SHA256, 'carried over' if carry is not None else 'rebuilt from the Realistic-Tree-Pilot workshop'))
+            digest, pin, 'carried over' if carry is not None else 'rebuilt from the Realistic-Tree-Pilot workshop'))
     sitka = SPECIES['sitka-spruce']
     oak = SPECIES['sessile-oak']
     beech = SPECIES['beech']
@@ -989,7 +1008,6 @@ def build(data, beech_data, carry):
             'forms': {f['form']: {'variant': v, 'reference': dict(f['reference']), 'designCrownRadiusM': f['designCrownRadiusM'],
                                   'visibleCrownRadiusMaster': dict(f['visibleCrownRadiusMaster'])} for v, f in sitka['forms'].items()},
             'edgeOpenSide': sitka['edgeOpenSide'],
-            'impostorLod': sitka['impostorLod'],
         },
         # Sessile oak Pass 2 R2: variant key -> growth form (the three art variants draw the interior form; 'open' is the open-grown /
         # edge form chosen by the stand view's display rule), per-form references and the LOD2 crown-shell slot. Presentation only.
@@ -1000,7 +1018,6 @@ def build(data, beech_data, carry):
             'forms': {f['form']: {'variant': v, 'reference': dict(f['reference']), 'designCrownRadiusM': f['designCrownRadiusM'],
                                   'visibleCrownRadiusMaster': dict(f['visibleCrownRadiusMaster'])}
                       for v, f in oak['forms'].items() if v in ('mature', 'open')},
-            'impostorLod': oak['impostorLod'],
         },
         # European beech Pass 2: variant key -> growth form (the three art variants draw the interior form; 'edge' and 'open' are
         # chosen by the stand view's exposed-boundary display rule), per-form references (master measured) and the edge form's
@@ -1011,8 +1028,9 @@ def build(data, beech_data, carry):
             'forms': {f['form']: {'variant': v, 'reference': dict(f['reference']), 'nominal': dict(f['nominal'])}
                       for v, f in beech['forms'].items() if v in ('mature', 'edge', 'open')},
             'edgeOpenSide': beech['edgeOpenSide'],
-            'impostorLod': beech['impostorLod'],
         },
+        # The LOD tiers shipped for every species: the close-up LOD0 model only (SHIPPED_LODS; lod0_only()).
+        'treeLods': list(SHIPPED_LODS),
         'views': blob.views,
         'models': models,
     }
@@ -1022,14 +1040,71 @@ def build(data, beech_data, carry):
     return meta, bytes(blob.data), textures, stats, manifest_info, beech_manifest
 
 
+def lod0_only(meta, blob_bytes, textures, stats):
+    """Keeps only the SHIPPED_LODS (LOD0) models of the built block: drops every LOD1 / LOD2 model and its provenance record, the
+    runtime materials no kept primitive uses (the Sitka impostor and oak crown-shell materials) and the textures no kept material
+    or primitive samples (their atlases), then re-encodes the blob canonically: the kept models in sorted key order, Sitka / oak
+    (CARRIED_SPECIES) first so they keep the leading views, each primitive's views in VIEW_ATTRS order, identical bytes stored
+    once. Returns (meta, blob_bytes, textures, stats) and the Sitka / oak carry digest of the result."""
+    models = {k: m for k, m in meta['models'].items() if m['lod'] in SHIPPED_LODS}
+    used_tex = set()
+    used_mat = set()
+    for m in models.values():
+        for p in m['primitives']:
+            used_mat.add(p['material'])
+            used_tex.add(p['texture'])
+    materials = {k: v for k, v in meta['materials'].items() if k in used_mat}
+    for k, v in materials.items():
+        t = v.get('texture', k)
+        used_tex.update((t, t + '-normal'))
+    textures = {k: v for k, v in textures.items() if k in used_tex}
+    old_views = meta['views']
+    blob = pa.Blob()
+    order = sorted(models, key=lambda k: (models[k]['speciesId'] not in CARRIED_SPECIES, k))
+    new_models = {}
+    for k in order:
+        m = json.loads(json.dumps(models[k]))
+        for p in m['primitives']:
+            for a in VIEW_ATTRS:
+                if isinstance(p.get(a), int):
+                    kind, off, ln = old_views[p[a]]
+                    p[a] = blob.add(kind, bytes(blob_bytes[off:off + ln]))
+        new_models[k] = m
+    out = dict(meta)
+    out['models'] = {k: new_models[k] for k in sorted(new_models)}
+    out['materials'] = {k: materials[k] for k in sorted(materials)}
+    out['views'] = blob.views
+    kept_keys = set(new_models)
+    out_stats = dict(stats)
+    out_stats['models'] = [m for m in stats['models'] if m['key'] in kept_keys]
+    out_stats['textures'] = [t for t in stats['textures'] if t['key'] in textures]
+    out_stats['blobBytes'] = len(blob.data)
+    out_stats['dedupHits'] = blob.dedup_hits
+    out_stats['dedupBytesSaved'] = blob.dedup_bytes
+    # What is left out, from the species spec (the same whether the Sitka / oak portion was carried from an all-LOD or a LOD0-only
+    # block): every LOD1 / LOD2 model key, and the impostor-role textures with their same-named runtime materials.
+    dropped_models = sorted('%s:%s:%d' % (sp, v, lod) for sp, spec in SPECIES.items() for v in species_variants(spec)
+                            for lod in spec['lodFiles'] if lod not in SHIPPED_LODS)
+    dropped_tex = sorted(k for spec in SPECIES.values() for k, (f, role, img) in spec['textures'].items() if role == 'impostor')
+    if any(k not in dropped_models for k in meta['models'] if k not in kept_keys) or any(m['lod'] not in SHIPPED_LODS for m in new_models.values()):
+        die('LOD0-only pass left a model outside SHIPPED_LODS or dropped an unexpected model')
+    if any(k in materials or k in textures for k in dropped_tex) or any(k not in dropped_tex for k in meta['materials'] if k not in materials):
+        die('LOD0-only pass kept an impostor material / texture or dropped an unexpected material')
+    out_stats['droppedModels'] = dropped_models
+    out_stats['droppedMaterials'] = dropped_tex
+    out_stats['droppedTextures'] = dropped_tex
+    digest = carry_digest(out['models'], out['materials'], out['views'], blob.data, textures, out_stats['models'], out_stats['textures'])
+    return out, bytes(blob.data), textures, out_stats, digest
+
+
 def render_block(meta, blob_bytes, textures):
     lines = [BEGIN_MARK + ' (view25d/assets/pack-trees.py; regenerate, never edit by hand) ==== //',
-             '// Offline conversion of the approved realistic Sitka spruce Pass 5 (interior / edge / open-grown x LOD0/1/2, LOD2 = the',
-             '// 120-triangle impostor) / sessile oak Pass 2 R2 (interior / open-grown x LOD0/1/2, LOD2 = the multi-lobe crown shell) /',
-             '// European beech Pass 2 (interior / edge / open-grown x LOD0/1/2) (%d GLBs + %d embedded textures, each pinned by SHA-256).' % (
+             '// Offline conversion of the approved realistic Sitka spruce Pass 5 (interior / edge / open-grown) / sessile oak Pass 2 R2',
+             '// (interior / open-grown) / European beech Pass 2 (interior / edge / open-grown): the close-up LOD0 model of each form ONLY',
+             '// (no LOD1 / LOD2, no impostor or crown shell; all %d pinned GLBs verified, %d embedded textures, each pinned by SHA-256).' % (
                  len(GLB_SHA256) + len(BEECH_GLB_SHA256), sum(1 for t in textures.values() if t['uri'])),
-             '// Replaces the V2 living-tree models of these species in place (same keys; oak adds sessile-oak:open:<lod>, beech adds',
-             '// beech:edge:<lod> and beech:open:<lod>).',
+             '// Replaces the V2 living-tree models of these species in place (same keys <species>:<variant>:0; oak adds',
+             '// sessile-oak:open:0, beech adds beech:edge:0 and beech:open:0).',
              '// Vertex data: positions/uvs/COLOR_0 uint16 quantised against per-primitive min/max, normals int8, indices uint16.',
              'const TREES_PAYLOAD_META = ' + json.dumps(meta, separators=(',', ':'), sort_keys=True) + ';']
     b64 = base64.b64encode(blob_bytes).decode('ascii')
@@ -1110,10 +1185,20 @@ def build_provenance(resolved, block, stats, manifest, beech_manifest, carried):
     tex_by_key = {t['key']: t for t in stats['textures']}
     model_by_source = {m['source']: m for m in stats['models']}
 
-    def form_file(spec, f, lod):  # Sitka Pass 5 / oak Pass 2 / beech Pass 2 form file record
+    def form_file(spec, f, lod):  # Sitka Pass 5 / oak Pass 2 / beech Pass 2 form file record (shipped LOD0 only)
         rel = model_file(spec, f['stem'], lod)
         m = model_by_source[rel]
         return {'file': rel, 'sha256': m['sha256'], 'bytes': m['bytes'], 'triangles': m['triangles']}
+
+    def form_files(spec, f):
+        out = {'lod%d' % lod: form_file(spec, f, lod) for lod in SHIPPED_LODS}
+        out['notShipped'] = {'lod%d' % lod: {'file': model_file(spec, f['stem'], spec['lodFiles'][lod]),
+                                             'sha256': glb_pin(sp_of(spec), model_file(spec, f['stem'], spec['lodFiles'][lod]))}
+                             for lod in (1, 2)}
+        return out
+
+    def sp_of(spec):
+        return next(sp for sp, s in SPECIES.items() if s is spec)
 
     return {
         'generator': 'view25d/assets/pack-trees.py',
@@ -1160,10 +1245,21 @@ def build_provenance(resolved, block, stats, manifest, beech_manifest, carried):
                            'commercial add-ons). Publication/licensing acceptance is a separate owner gate.',
         },
         'variantMapping': {sp: {v: variant_spec(spec, v)[0] for v in species_variants(spec)} for sp, spec in SPECIES.items()},
-        'lodSlots': {sp: {str(k): (('lod%d (120-triangle impostor: 4 vertical planes + opaque crown shell)' if sp == 'sitka-spruce'
-                                    else 'lod%d (opaque multi-lobe crown shell, 196 / 226 triangles)') % v
-                                   if k == spec['impostorLod'] else 'lod%d' % v) for k, v in spec['lodFiles'].items()}
-                     for sp, spec in SPECIES.items()},
+        'lodSlots': {sp: {str(k): 'lod%d' % spec['lodFiles'][k] for k in SHIPPED_LODS} for sp, spec in SPECIES.items()},
+        'closeUpOnly': {
+            'task': 'inspect-cleanup-and-closeup-trees-only (2026-12-11)',
+            'rule': 'Every stand tree is drawn with its close-up LOD0 model at every zoom; the stand view has no LOD switching. The '
+                    'LOD1 / LOD2 GLBs of every form are still read and verified against their pins (and, for beech, the manifest '
+                    'triangle counts), but are NOT shipped: their models, the Sitka Pass 5 LOD2 impostor materials / atlases and the oak '
+                    'Pass 2 LOD2 crown-shell materials / textures are left out of the block (pack-trees.py lod0_only()).',
+            'droppedModels': stats['droppedModels'],
+            'droppedMaterials': stats['droppedMaterials'],
+            'droppedTextures': stats['droppedTextures'],
+            'lod0CarrySha256': SITKA_OAK_LOD0_CARRY_SHA256,
+            'performanceNote': 'the previous LOD policy capped LOD0 at 48 trees because all-LOD0 frames were the slowest measured '
+                               '(43-52 ms on an Intel UHD 630, R2 fixtures); close-up-only is the owner\'s choice and its frame cost is '
+                               'not re-measured by this packer.',
+        },
         'europeanBeechPass2': {
             'status': beech_manifest['ownerApproval']['status'],
             'approval': {'date': beech_manifest['ownerApproval'].get('date'), 'scope': beech_manifest['ownerApproval'].get('scope')},
@@ -1181,23 +1277,22 @@ def build_provenance(resolved, block, stats, manifest, beech_manifest, carried):
             'forms': {f['form']: {
                 'variant': v,
                 'label': BEECH_LABEL[f['form']],
-                'files': {'lod%d' % lod: form_file(beech, f, lod) for lod in (0, 1, 2)},
+                'files': form_files(beech, f),
                 'reference': dict(f['reference']),
                 'nominal': dict(f['nominal']),
             } for v, f in beech['forms'].items() if v in ('mature', 'edge', 'open')},
             'triangleBudgets': {'lod%d' % k: list(v) for k, v in sorted(BEECH_LOD_BUDGET.items())},
-            'lod2': 'a simplified 3D leaf-card silhouette derived from LOD1 (600-900 triangles) on the same Beech_Bark / Beech_Leaf '
-                    'materials: no impostor material, no crown shell (accepted caveat: reads as a lumpy blob at eye level)',
+            'lod2': 'not shipped (close-up LOD0 only); the workshop LOD2 is a simplified 3D leaf-card silhouette (600-900 triangles), '
+                    'verified against its pin only',
             'materials': 'Beech_Bark (OPAQUE, normal scale 1.0, trunk + crown branches) -> beech-bark; Beech_Leaf (MASK, glTF default '
                          'cutoff 0.5, double-sided) -> beech-foliage, cut out at ASSET_FOLIAGE_ALPHA_TEST 0.45 like every TREES cut-out, with '
                          'the leaf atlas normal map beech-foliage-normal at the GLB normal scale 1.0',
             'orientation': 'Root empty Beech_<form>_LOD<n> with identity transform; glTF +Y up; origin at the stem base; the edge form '
                            'opens toward glTF +X (yawed out of the rack at display time).',
-            'hedgerow': 'Countryside hedgerow beeches (beech-01 / -02 / -03) draw the interior form. Neither the open form (LOD1 / LOD2 '
-                        'max radial reach 9.64 m at 17.5 m) nor the interior form (5.60 m at 20.0 m) fits the hedgerow beech clearance '
-                        'envelope of the countryside surround module (crownEnvelopeM 4.98-5.22 m at refHeightM 23 m), so the hedgerow '
-                        'layer narrows only the beech crown horizontally to that envelope (HEDGEROW_MODEL_MAP crownEnvelopeRatio in '
-                        'geometry.js) until the surround lane widens it.',
+            'hedgerow': 'Countryside hedgerow beeches (beech-01 / -02 / -03) draw the interior form at LOD0 (the only shipped model). '
+                        'It does not fit the hedgerow beech clearance envelope of the countryside surround module (crownEnvelopeM '
+                        '4.98-5.22 m at refHeightM 23 m), so the hedgerow layer narrows only the beech crown horizontally to that '
+                        'envelope (HEDGEROW_MODEL_MAP crownEnvelopeRatio and hedgerowCrownFitXZ in geometry.js, measured on LOD0).',
             'supersedes': 'the pilot beech (Realistic-Tree-Pilot exports/beech-mature{,-s11,-s17}-lod{0,1,2}.glb, textures/beech/)',
         },
         'sessileOakPass2': {
@@ -1214,20 +1309,13 @@ def build_provenance(resolved, block, stats, manifest, beech_manifest, carried):
                         'flows back to the engine.',
             'forms': {f['form']: {
                 'variant': v,
-                'files': {'lod%d' % lod: form_file(oak, f, lod) for lod in (0, 1, 2)},
+                'files': form_files(oak, f),
                 'reference': dict(f['reference']),
                 'designCrownRadiusM': f['designCrownRadiusM'],
                 'visibleCrownRadiusMaster': dict(f['visibleCrownRadiusMaster']),
             } for v, f in oak['forms'].items() if v in ('mature', 'open')},
-            'lod2': {
-                'lodSlot': oak['impostorLod'],
-                'geometry': 'opaque multi-lobe crown shell (6 / 7 lobes) in the Crown node, textured from a top bake of the master crown; '
-                            'a 16-triangle bark stub in the Trunk node',
-                'materials': {f['impostorMaterial']: 'sessile-oak-impostor-' + f['form'] for v, f in oak['forms'].items() if v in ('mature', 'open')},
-                'glbMaterial': 'alphaMode OPAQUE, doubleSided true, no normal map',
-                'runtime': 'an impostor material like the Sitka LOD2: alpha test ASSET_FOLIAGE_ALPHA_TEST 0.45 on an opaque RGB texture (fully '
-                           'opaque), double-sided, COLOR_0 tint; listed with the crown cut-out materials so the crown-opacity aid reaches it',
-            },
+            'lod2': 'not shipped (close-up LOD0 only): the workshop LOD2 opaque multi-lobe crown shell and its sessile-oak-impostor-<form> '
+                    'materials / textures are verified against their pins only',
             'barkMaterials': 'M_OakBark_1k (trunk, GLB normal scale 2.6) -> sessile-oak-bark; M_OakBranch_1k (crown limbs, 1.6) -> '
                              'sessile-oak-branch; both sample the sessile-oak-bark albedo + normal maps',
             'supersedes': 'the pilot oak (archive/oak-pilot-20261203/) previously packed here from archived copies',
@@ -1242,7 +1330,7 @@ def build_provenance(resolved, block, stats, manifest, beech_manifest, carried):
                                'suppressed -> open. Engine heightM / dbhCm / crownBaseM / radiusM still scale every form.',
             'forms': {f['form']: {
                 'variant': v,
-                'files': {'lod%d' % lod: form_file(sitka, f, lod) for lod in (0, 1, 2)},
+                'files': form_files(sitka, f),
                 'reference': dict(f['reference']),
                 'designCrownRadiusM': f['designCrownRadiusM'],
                 'visibleCrownRadiusMaster': dict(f['visibleCrownRadiusMaster']),
@@ -1252,18 +1340,8 @@ def build_provenance(resolved, block, stats, manifest, beech_manifest, carried):
                                'rack or the extraction rack between racks), plus a subtle deterministic per-tree yaw variation from the '
                                'display hash (SITKA_EDGE_YAW_JITTER_RAD in geometry.js). Interior and open-grown forms keep the display-hash '
                                'yaw (no preferred facing).',
-            'impostor': {
-                'lodSlot': sitka['impostorLod'],
-                'triangles': {'Trunk': 16, 'Crown': 104, 'Total': 120},
-                'geometry': '4 vertical impostor planes + opaque crown shell in the Crown node; a 16-triangle bark trunk in the Trunk node',
-                'materials': {f['impostorMaterial']: 'sitka-spruce-impostor-' + f['form'] for f in sitka['forms'].values()},
-                'glbMaterial': 'alphaMode MASK, doubleSided true, no normal map, no authored alphaCutoff (glTF default 0.5)',
-                'runtimeAlphaTest': 'ASSET_FOLIAGE_ALPHA_TEST 0.45 (the Pass 5 mipmap verification value); the glTF default 0.5 is not used',
-                'atlases': {k: {'file': tex_by_key[k]['file'], 'bytes': tex_by_key[k]['bytes'], 'sha256': tex_by_key[k]['sha256']}
-                            for k in sorted(sitka['textures']) if sitka['textures'][k][1] == 'impostor'},
-            },
-            'replaces': 'the far LOD derived offline from the pass-1 LOD1 (718 triangles, owner-approved 2026-12-06) and the rule that '
-                        'the workshop LOD2 impostor is not shipped: the Pass 5 task packet requires the workshop 120-triangle LOD2',
+            'impostor': 'not shipped (close-up LOD0 only): the workshop 120-triangle LOD2 impostor, its sitka-spruce-impostor-<form> '
+                        'materials and atlases are verified against their pins only',
         },
         'output': {
             'file': 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js (generated TREES block only)',
@@ -1286,10 +1364,6 @@ def build_provenance(resolved, block, stats, manifest, beech_manifest, carried):
             'foliage': 'one MeshLambertMaterial per species: map=<species>-foliage (sRGB PNG, alpha cut-out alphaTest 0.45; the GLB MASK '
                        'cutoff is 0.45 for Sitka / oak and the glTF default 0.5 for beech), DoubleSide, vertexColors (COLOR_0 per-card tint); '
                        'no foliage normal map except beech Pass 2 (normalMap=beech-foliage-normal, the GLB leaf atlas normal, scale 1.0)',
-            'oakShell': 'Oak LOD2: one MeshLambertMaterial per growth form, map=sessile-oak-impostor-<form> (opaque RGB crown-shell bake, '
-                        'its own key), alphaTest 0.45 (no effect on the opaque texture), DoubleSide, vertexColors, no normal map',
-            'impostor': 'Sitka LOD2: one MeshLambertMaterial per growth form, map=sitka-spruce-impostor-<form> (its own key, distinct '
-                        'from the LOD0/LOD1 needle atlas), alpha cut-out alphaTest 0.45, DoubleSide, vertexColors, no normal map',
             'ignored': 'roughness/metallic factors and KHR_materials_specular (Lambert materials like the other species)',
         },
         'embeddedModels': stats['models'],
@@ -1299,6 +1373,7 @@ def build_provenance(resolved, block, stats, manifest, beech_manifest, carried):
             'foliage-normal-maps': 'Sitka / oak <species>_foliage_normal_1k.png are not embedded (lean bundle; the V2 species had none). The '
                                    'beech Pass 2 leaf atlas normal map IS embedded (beech-foliage-normal).',
             '2k-textures': 'the 1k set is what every LOD references; 2k / disp / roughness maps are master-only.',
+            'lod1-lod2': 'every LOD1 / LOD2 model, the Sitka impostor and oak crown-shell materials and their textures (closeUpOnly).',
             'beech-workshop-sources': 'the beech workshop blend/, sources/, references/, comparisons/, scripts/ and *_master.glb are never read '
                                       'or packed.',
         },
@@ -1325,6 +1400,10 @@ def main():
         data, resolved = None, {}
         carry = load_carry(old, prov_path)
     meta, blob_bytes, textures, stats, manifest_info, beech_manifest = build(data, beech_data, carry)
+    meta, blob_bytes, textures, stats, lod0_digest = lod0_only(meta, blob_bytes, textures, stats)
+    if lod0_digest != SITKA_OAK_LOD0_CARRY_SHA256:
+        die('the LOD0-only Sitka / oak TREES portion has sha256 %s, not the pinned SITKA_OAK_LOD0_CARRY_SHA256 %s' % (
+            lod0_digest, SITKA_OAK_LOD0_CARRY_SHA256))
     block = render_block(meta, blob_bytes, textures)
     if 'const PINE_PAYLOAD_TEXTURES' not in old or '"%s": { meta: {' % PINE_SHARED_TEXTURE not in old or \
             '"sha256":"%s"' % PINE_SHARED_SHA256 not in old:
@@ -1344,9 +1423,14 @@ def main():
             ignored = ('python', 'zlib', 'manifestAtGeneration', 'inputsFromArchivedCopies')
             prov_ok = all(committed.get(k) == provenance[k] for k in provenance if k not in ignored) and \
                 set(committed) - set(ignored) == set(provenance) - set(ignored)
+            for k in sorted(set(committed) | set(provenance)):
+                if k not in ignored and committed.get(k) != provenance.get(k):
+                    print('provenance key differs: %s' % k)
         others, ordered = check_other_blocks(old)
         others_ok = ordered and all(r[2] for r in others)
-        print('MODE %s; Sitka / oak portion sha256 %s matches SITKA_OAK_CARRY_SHA256' % (mode, SITKA_OAK_CARRY_SHA256))
+        print('MODE %s; Sitka / oak portion matches %s; LOD0-only portion matches SITKA_OAK_LOD0_CARRY_SHA256 %s' % (
+            mode, 'SITKA_OAK_LOD0_CARRY_SHA256' if carry is not None and carry['pin'] == SITKA_OAK_LOD0_CARRY_SHA256 else 'SITKA_OAK_CARRY_SHA256',
+            SITKA_OAK_LOD0_CARRY_SHA256))
         print('CHECK geometry.js generated TREES block reproducible: %s' % ('PASS' if ok else 'FAIL'))
         print('CHECK trees-provenance.json matches (python/zlib/manifestAtGeneration/inputsFromArchivedCopies ignored): %s' % ('PASS' if prov_ok else 'FAIL'))
         for name, prov_file, good, h, n in others:
@@ -1374,6 +1458,7 @@ def main():
         print('model %-26s %-44s tris %5d (trunk %3d) env %s' % (m['key'], m['source'], m['triangles']['Total'], m['triangles']['Trunk'], json.dumps(m['measuredEnvelopeM'])))
     for t in stats['textures']:
         print('texture %-31s %s %7d bytes %s%s' % (t['key'], t['size'], t['bytes'], t['mime'], '' if t['embedded'] else ' (shared with ' + t['sharedWith'] + ')'))
+    print('LOD0 only: dropped %d models, materials %s, textures %s' % (len(stats['droppedModels']), stats['droppedMaterials'], stats['droppedTextures']))
     print('blob %d bytes (dedup saved %d over %d views); generated block %d bytes sha256 %s' % (
         stats['blobBytes'], stats['dedupBytesSaved'], stats['dedupHits'], provenance['output']['generatedBlockBytes'],
         provenance['output']['generatedBlockSha256']))

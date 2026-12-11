@@ -34,7 +34,9 @@ async function snapshot(cdp, tag) {
     const inst = d.meshes.filter((m) => typeof m.count === 'number');
     const s = t.slice().sort((a, b) => a - b);
     return { tag: ${JSON.stringify(tag)}, trees: d.counts.living, assetTrees: d.counts.assetTrees, stumps: d.counts.stumps, renderInfo: d.renderInfo, memory: d.memory,
-      camera: d.camera, lod: d.assets && d.assets.lod ? d.assets.lod.lodCounts : null,
+      // Asset tree tier (every living stand tree draws its single LOD0 model since 2026-12-11; no LOD counts any more).
+      camera: d.camera, lod: d.assets && d.assets.treeLayer ? { treeLod: d.assets.treeLayer.treeLod, drawnTrees: d.assets.treeLayer.drawnTrees,
+        triangles: d.assets.treeLayer.triangles, tierLods: [...new Set(d.assets.treeLayer.tiers.map((x) => x.lod))] } : null,
       meshes: d.meshes.length, instancedInstances: inst.reduce((a, m) => a + m.count, 0),
       managementMeshes: d.meshes.filter((m) => /^mg-|crop-halo|marker-/.test(m.name)).map((m) => m.name + ':' + (m.count === undefined ? 1 : m.count)),
       dom: { all: document.querySelectorAll('*').length, host: document.getElementById('view25d-host').querySelectorAll('*').length },

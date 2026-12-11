@@ -11,7 +11,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
 import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
-import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, VIEW_MODES, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
+import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
 import { DEFAULT_BLOW_UP, DEFAULT_LIGHT_MODE, DEFAULT_TAG_MODE, LIGHT_MODES, TAG_LAYOUT, TAG_MODES, createBadgeShifter, createInspectStandOverlay, inspectStandInputsOf, inspectStandKeyAction, nearestTreeAt } from './turntable.js';
 
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
@@ -280,8 +280,7 @@ export function createView25dRenderer() {
   let assetsReadyAfterMs = null;
   let assetRebuilds = 0;
   let packRebuilds = 0; // workshop deadwood / regen pack settlements (separate from the CORE / pine assetRebuilds)
-  let lodRebuckets = 0;
-  let lodOverride = null; // test hook only (forceAssetLod)
+  let lodRebuckets = 0; // workshop snag LOD re-buckets (living asset trees have one model each and never re-bucket)
   const viewProjection = new Matrix4();
   let lastOverlay = null;
   let lastOverlayMs = 0;
@@ -436,12 +435,12 @@ export function createView25dRenderer() {
     }
   }
 
-  // Asset LOD from projected crown size. Orthographic: pixels per metre depend on zoom and viewport height only, so orbit
-  // and pan never change a tree's LOD except when it moves on/off screen. Hysteresis lives in geometry.js.
+  // Workshop snag LOD (deadwood pack, LOD0 / LOD1) from projected height. Living asset trees are not part of this: every stand
+  // tree draws its single close-up LOD0 model at every zoom (geometry.js ASSET_TREE_LOD). Orthographic: pixels per metre depend
+  // on zoom and viewport height only. Hysteresis lives in geometry.js.
   function updateAssetLod() {
-    // Also runs while inspecting: the fader only touches the management marks, and the asset layer keeps leaving out the trees
-    // the inspection draws itself (setHidden) whatever their detail level.
-    if (!currentBuild || typeof currentBuild.updateLod !== 'function' || !camera || lodOverride !== null) return;
+    // Also runs while inspecting: the fader only touches the management marks.
+    if (!currentBuild || typeof currentBuild.updateLod !== 'function' || !camera) return;
     const { w, h } = containerSize();
     camera.updateMatrixWorld();
     viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -1325,7 +1324,7 @@ export function createView25dRenderer() {
       groundAt: (x, z) => sampleTargetGroundY(x, z),
       sceneZ: sceneZFromWorldZ,
       assetRecords: currentBuild.assetLayer ? currentBuild.assetLayer.records : [],
-      modelFor: assets && typeof assets.modelFor === 'function' ? (s, v, lod) => assets.modelFor(s, v, lod) : null,
+      modelFor: assets && typeof assets.modelFor === 'function' ? (s, v) => assets.modelFor(s, v) : null, // the single LOD0 model
       standBatches: currentBuild.pickableTreeMeshes,
       ghostStrength: ins.ghostStrength,
       // Competitors the player has ticked for felling are drawn see-through, as they would be once felled. A tick changes
@@ -1471,7 +1470,9 @@ export function createView25dRenderer() {
     return payload;
   }
 
-  // One Inspect Stand control: 'light' (off | map | shafts), 'tags' (hover | all), 'blow-up' (1 | 1.65), 'top-wire' (toggle).
+  // One Inspect Stand option: 'light' (off | map | shafts; chosen in the page's Overlays menu, setCropInspectionLight) or
+  // 'tags' (hover | ranked; the T key). The spread stays at its default and the Crop Top Wire stays on: since the HUD cleanup
+  // (2026-12-11) the page has no controls for them.
   function applyInspectOption(ins, kind, value) {
     if (!ins || inspection !== ins || ins.phase === 'closing') return false;
     if (kind === 'light' && LIGHT_MODES.includes(value)) {
@@ -1479,15 +1480,6 @@ export function createView25dRenderer() {
       if (ins.layer) ins.layer.setLightMode(value);
     } else if (kind === 'tags' && TAG_MODES.includes(value)) {
       ins.tagMode = value;
-    } else if (kind === 'top-wire') {
-      ins.topWire = value === 'toggle' ? !ins.topWire : value === true || value === 'on';
-      if (ins.layer) ins.layer.setTopWire(ins.topWire);
-    } else if (kind === 'blow-up' && Number(value) >= 1) {
-      if (Number(value) === ins.blowUp) return true;
-      ins.blowUp = Number(value);
-      // The layer is rebuilt at the new spread (same progress); the stand is put back and taken over again exactly.
-      detachInspectionScene();
-      attachInspectionScene();
     } else {
       return false;
     }
@@ -1587,7 +1579,7 @@ export function createView25dRenderer() {
     const ins = {
       model: spec.model,
       ghostStrength: GHOST_OPACITY[spec.ghostStrength] ? spec.ghostStrength : DEFAULT_GHOST_STRENGTH,
-      viewMode: Object.values(VIEW_MODES).includes(spec.viewMode) ? spec.viewMode : DEFAULT_VIEW_MODE,
+      viewMode: DEFAULT_VIEW_MODE, // the only framing (no Whole trees / Floor close-up toggle; the wheel zooms)
       reducedMotion: Boolean(spec.reducedMotion),
       insets: inspectionInsetsOf(spec.viewInsets),
       areaKey: visibleAreaKeyOf(lastFrame),
@@ -1618,7 +1610,8 @@ export function createView25dRenderer() {
       flights: 0,
       attachments: 0,
       keyGoal: null,
-      // Inspect Stand clarity: patch blow-up (1.65x by default), floor light, tags, Crop Top Wire, hovered tree, overlay.
+      // Inspect Stand clarity: patch blow-up (PATCH_BLOW_UP.open, 1.6x), floor light (the page's Overlays choice), tags,
+      // Crop Top Wire, hovered tree, overlay.
       blowUp: Number(spec.blowUp) >= 1 ? Number(spec.blowUp) : DEFAULT_BLOW_UP,
       lightMode: LIGHT_MODES.includes(spec.lightMode) ? spec.lightMode : DEFAULT_LIGHT_MODE,
       tagMode: DEFAULT_TAG_MODE,
@@ -1631,8 +1624,8 @@ export function createView25dRenderer() {
     };
     if (ins.crownAidPaused) primitives.setCrownOpacity(false); // before the fader records and the layer clones the materials
     inspection = ins;
-    ins.overlay = createInspectStandOverlay({ host: containerEl, bar: byId('crop-inspect-bar'),
-      onChange: (change) => applyInspectOption(ins, change.kind, change.value) });
+    // The overlay only draws over the canvas; it adds nothing to the page's compact inspection pill.
+    ins.overlay = createInspectStandOverlay({ host: containerEl });
     attachInspectionScene();
     controls.enabled = false;
     // The camera moves only once the stand is ready to be drawn mid-flight, so the flight is smooth the first time too.
@@ -1763,17 +1756,11 @@ export function createView25dRenderer() {
     return true;
   }
 
-  // Whole trees <-> Floor close-up: a short glide to the new framing, keeping the side and the angle the player is looking
-  // from (only the aim height and zoom change).
-  function setCropInspectionView(mode) {
-    const ins = inspection;
-    if (!ins || ins.phase !== 'open' || !Object.values(VIEW_MODES).includes(mode)) return false;
-    ins.viewMode = mode;
-    ins.keyGoal = null;
-    const from = poseNow();
-    const to = inspectionPose(ins, mode, from.azimuthRad, from.polarRad);
-    flyInspection(ins, from, to, 1, 1, ins.reducedMotion ? 0 : INSPECTION_DISPLAY.reframeMs, () => settleInspection(ins));
-    return true;
+  // Floor light of the open inspection ('off' | 'map' | 'shafts'), from the page's Overlays menu. The Whole trees / Floor
+  // close-up toggle is gone (2026-12-11): the inspection always opens on the whole-trees framing and the mouse wheel / + / -
+  // zoom from there. Returns true when the inspection took the mode.
+  function setCropInspectionLight(mode) {
+    return applyInspectOption(inspection, 'light', mode);
   }
 
   // Keyboard orbit / zoom (turntable.js cameraKeyStep: arrows, + / = / -; Ctrl / Meta / Alt chords are left to the browser).
@@ -2099,12 +2086,13 @@ export function createView25dRenderer() {
     onKeyDown = (event) => {
       if (inspection) {
         // The page sends the inspection its orbit / zoom keys itself. Only T is taken here, and only while inspecting:
-        // it switches the Inspect Stand tags between Hover and All (no page shortcut changes).
+        // it switches the Inspect Stand tags between Hover and Ranked (the Crop Tree and its 1-5 competitors; no page
+        // shortcut changes).
         const typing = isTypingTarget(event.target) || isTypingTarget(typeof document !== 'undefined' ? document.activeElement : null);
         if (inspectStandKeyAction(event, typing) === 'toggle-tags') {
           event.preventDefault();
           event.stopPropagation();
-          applyInspectOption(inspection, 'tags', inspection.tagMode === 'all' ? 'hover' : 'all');
+          applyInspectOption(inspection, 'tags', inspection.tagMode === 'ranked' ? 'hover' : 'ranked');
         }
         return;
       }
@@ -2381,7 +2369,6 @@ export function createView25dRenderer() {
     mounted = false;
     hasInitialCameraFit = false;
     pendingFocusAreaId = null;
-    lodOverride = null;
     if (activeInstance === api) activeInstance = null;
   }
 
@@ -2446,7 +2433,10 @@ export function createView25dRenderer() {
         overlay: inspection && inspection.overlayResult ? {
           drawing: Boolean(inspection.overlay && inspection.overlay.drawing),
           tagsShown: inspection.overlayResult.tags.filter((t) => t.shown).length,
+          tagged: inspection.overlayResult.tags.filter((t) => t.shown).map((t) => t.id),
           tagsCrowded: inspection.overlayResult.tags.filter((t) => t.crowded).length,
+          // Neighbours are hovered on their floor disc / stump only: each disc's centre in view pixels (tests drive hover there).
+          hoverDiscs: inspection.overlayResult.targets.filter((t) => t.floorDisc).map((t) => ({ treeId: t.treeId, role: t.role, x: t.cx, y: t.cy })),
           rims: inspection.overlayResult.rims.map((r) => ({ treeId: r.treeId, strength: r.strength })),
           callouts: inspection.overlayResult.callouts.map((c) => c.text),
           markers: inspection.overlayResult.markers.length,
@@ -2510,7 +2500,8 @@ export function createView25dRenderer() {
         readyAfterMountMs: assetsReadyAfterMs,
         assetRebuilds,
         lodRebuckets,
-        lod: currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.stats() : null,
+        // The living asset tree layer: every tree on its single LOD0 model (treeLod 0), per-species / per-form counts, tiers.
+        treeLayer: currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.stats() : null,
         packRebuilds,
       } : null,
       // Workshop deadwood / regen packs: per-category counts, fallbacks, placement samples and snag LOD (read-only).
@@ -2521,11 +2512,7 @@ export function createView25dRenderer() {
         groundTexture: Boolean(primitives && primitives.groundTexture),
         groundTextureSource: primitives ? primitives.groundTextureSource : null,
       } : null,
-      // Test hook: LOD of one asset tree in the current build (null for procedural / unknown trees).
-      assetLodOf(treeId) {
-        return currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.lodOf(treeId) : null;
-      },
-      // Test hook: the drawn tier of one asset tree (species, art variant, growth form, LOD, source GLB, impostor), or null.
+      // Test hook: the drawn tier of one asset tree (species, art variant, growth form, the single LOD0 tier, source GLB), or null.
       assetTierOf(treeId) {
         return currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.tierOf(treeId) : null;
       },
@@ -2547,14 +2534,6 @@ export function createView25dRenderer() {
           trunkTranslation: [r.trunkMatrix[12], r.trunkMatrix[13], r.trunkMatrix[14]],
           dims: { ...r.dims },
         }));
-      },
-      // Test hook: pin every asset tree to one LOD (0/1/2) until called with null; renders once.
-      forceAssetLod(lod) {
-        if (!currentBuild || !currentBuild.assetLayer) return null;
-        lodOverride = lod === null || lod === undefined ? null : Math.max(0, Math.min(2, lod | 0));
-        if (lodOverride !== null) currentBuild.assetLayer.setUniformLod(lodOverride);
-        drawNow();
-        return currentBuild.assetLayer.stats().lodCounts;
       },
       // Test/screenshot hook: aim the camera at an authoritative world point (xM, elevation, zM).
       frameWorldPoint(xM, yM, zM, opts) {
@@ -2666,7 +2645,7 @@ export function createView25dRenderer() {
     openCropInspection,
     closeCropInspection,
     setCropInspectionGhost,
-    setCropInspectionView,
+    setCropInspectionLight,
     stepCropInspectionCamera,
     getCropInspectionState,
   });

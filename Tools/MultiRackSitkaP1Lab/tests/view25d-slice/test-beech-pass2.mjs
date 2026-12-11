@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // U29 — European beech Pass 2 in the Angled 2.5D stand view (task view25d-beech-pass2-20261211). Fast deterministic Node checks
 // (mock Image, fake WebGL renderer; no browser, no GPU):
-//   A. the nine owner-locked beech Pass 2 interactive LODs (interior / edge / open-grown x LOD0 / 1 / 2) decode with the workshop
-//      pins, byte sizes, per-node triangle counts, manifest budgets and per-form references (master measured dims); LOD2 is a
-//      leaf-card silhouette on the same two materials (no impostor); the edge form opens toward glTF +X; the four beech textures are
+//   A. CLOSE-UP ONLY (2026-12-11): the three owner-locked beech Pass 2 LOD0 models (interior / edge / open-grown) decode with the
+//      workshop pins, byte sizes, per-node triangle counts, manifest budgets and per-form references (master measured dims); the
+//      six LOD1 / LOD2 files are verified-only, never shipped; the edge form opens toward glTF +X; the four beech textures are
 //      embedded once each and shared by every form, LOD and tree; every Sitka spruce Pass 5 and oak Pass 2 R2 model decodes exactly
 //      as on the base commit 66d0efe3 (the beech repack leaves them untouched);
 //   B. form selection: no exposed boundary within max(3 m, crown radius) -> interior (the three art variants share one bucket
@@ -12,13 +12,12 @@
 //      reference; build / layer diagnostics;
 //   B2. adjoining racks: a boundary shared with another shown rack, directly or across an extraction-rack strip up to 5 m wide,
 //      is inside continuous woodland (interior); a wider opening is exposed;
-//   C. LOD2 early-pop guard: a large edge-form beech panned partly past the viewport edge keeps its detailed LOD while its drawn
-//      geometry can still show, and drops to the far LOD only when nothing it draws can reach the viewport;
+//   C. no LOD switching: a large edge-form beech panned partly / fully past the viewport edge keeps its LOD0 model;
 //   D. cold-mount deadwood guard: beech stumps / snags / logs gate strictly on their own V2 bark / cut-end textures while the Pass 2
 //      crown textures are pending (never procedural, never a TREES texture); the beech leaf atlas normal map attaches to the shared
 //      beech foliage material once the TREES group decodes;
-//   E. picking and diagnostics report the drawn beech tier (growth form, LOD, source GLB, pin); the crown transparency aid reaches
-//      the beech foliage; the countryside hedgerow beeches keep the interior form inside their clearance envelope;
+//   E. picking and diagnostics report the drawn beech tier (growth form, LOD0, source GLB, pin); the crown transparency aid reaches
+//      the beech foliage; the countryside hedgerow beeches / oaks draw the LOD0 interior form inside their clearance envelope;
 //   F. a TREES texture failure falls back cleanly to the V2 living beech (no growth forms), diagnostics say 'v2-fallback'.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -122,7 +121,7 @@ const TREES_LENS = new Set(treesProv.embeddedTextures.filter((t) => t.embedded).
 const PINE_LENS = new Set(prov('pine-provenance.json').embeddedTextures.map(uriLen));
 const PACK_LENS = new Set(['deadwood-provenance.json', 'regen-provenance.json'].flatMap((f) => prov(f).embeddedTextures.map((t) => t.base64Bytes)));
 const PATHS_LENS = new Set(prov('paths-road-provenance.json').embeddedTextures.map(uriLen));
-assert.equal(TREES_LENS.size, 14, 'the 14 embedded TREES textures have distinct data: URI lengths');
+assert.equal(TREES_LENS.size, 9, 'the 9 embedded TREES textures have distinct data: URI lengths');
 assert.ok([...TREES_LENS].every((n) => !PINE_LENS.has(n) && !PACK_LENS.has(n) && !PATHS_LENS.has(n)), 'TREES URI lengths collide with no other group');
 const groupOf = (src) => (TREES_LENS.has(src.length) ? 'trees' : PINE_LENS.has(src.length) ? 'pine' : PACK_LENS.has(src.length) ? 'packs'
   : PATHS_LENS.has(src.length) ? 'paths' : 'core');
@@ -149,58 +148,62 @@ function installMockImages(decide) {
 
 const G = await import(geometryUrl);
 
-// ---- A. Payload: nine LODs, pins, budgets, references, textures; Sitka / oak untouched --------------------------------------
+// ---- A. Payload: three LOD0 models (LOD1 / LOD2 verified, not shipped), pins, budgets, references, textures; Sitka / oak untouched
 const trees = G.decodeTreesPayload();
 const keyOf = (form, lod) => `${BEECH}:${keyVariant(form)}:${lod}`;
 let lodChecks = 0;
 const triCounts = {};
 for (const form of FORMS) {
-  for (const lod of [0, 1, 2]) {
-    const m = trees.models[keyOf(form, lod)];
-    const [file, nodeTris, bytes, pin] = PINS[form][lod];
-    const stat = treesProv.embeddedModels.find((s) => s.key === keyOf(form, lod));
-    assert.equal(m.source, file, form + ' lod' + lod + ' source');
-    assert.equal(m.sourceSha256, pin, form + ' lod' + lod + ' pin');
-    assert.deepEqual([stat.triangles.Trunk, stat.triangles.Crown], nodeTris, form + ' lod' + lod + ' Trunk / Crown triangles');
-    assert.equal(m.triangles, nodeTris[0] + nodeTris[1], form + ' lod' + lod + ' triangles');
-    assert.ok(m.triangles >= BUDGET[lod][0] && m.triangles <= BUDGET[lod][1], form + ' lod' + lod + ' within the manifest budget');
-    assert.equal(stat.bytes, bytes, form + ' lod' + lod + ' bytes');
-    assert.equal(treesProv.europeanBeechPass2.forms[form].files['lod' + lod].bytes, bytes, form + ' lod' + lod + ' provenance bytes');
-    assert.deepEqual({ ...m.reference }, REF[form], form + ' lod' + lod + ' reference');
-    assert.equal(m.growthForm, form, form + ' lod' + lod + ' growth form');
-    assert.equal(m.impostor, false, form + ' lod' + lod + ' no impostor');
-    triCounts[form + lod] = m.triangles;
-    lodChecks += 1;
+  const m = trees.models[keyOf(form, 0)];
+  const [file, nodeTris, bytes, pin] = PINS[form][0];
+  const stat = treesProv.embeddedModels.find((s) => s.key === keyOf(form, 0));
+  assert.equal(m.source, file, form + ' lod0 source');
+  assert.equal(m.sourceSha256, pin, form + ' lod0 pin');
+  assert.deepEqual([stat.triangles.Trunk, stat.triangles.Crown], nodeTris, form + ' lod0 Trunk / Crown triangles');
+  assert.equal(m.triangles, nodeTris[0] + nodeTris[1], form + ' lod0 triangles');
+  assert.ok(m.triangles >= BUDGET[0][0] && m.triangles <= BUDGET[0][1], form + ' lod0 within the manifest budget');
+  assert.equal(stat.bytes, bytes, form + ' lod0 bytes');
+  assert.equal(treesProv.europeanBeechPass2.forms[form].files.lod0.bytes, bytes, form + ' lod0 provenance bytes');
+  assert.deepEqual({ ...m.reference }, REF[form], form + ' lod0 reference');
+  assert.equal(m.growthForm, form, form + ' lod0 growth form');
+  assert.equal(m.impostor, false, form + ' lod0 no impostor');
+  for (const lod of [1, 2]) {
+    assert.equal(trees.models[keyOf(form, lod)], undefined, form + ' lod' + lod + ' not shipped');
+    const ns = treesProv.europeanBeechPass2.forms[form].files.notShipped['lod' + lod];
+    assert.ok(ns.file === PINS[form][lod][0] && ns.sha256 === PINS[form][lod][3], form + ' lod' + lod + ' still pinned (verified input)');
   }
+  triCounts[form + 0] = m.triangles;
+  lodChecks += 1;
 }
-ok(lodChecks === 9 && Object.keys(treesProv.source.glbSha256).filter((f) => f.includes('beech')).length === 9 &&
+ok(lodChecks === 3 && Object.keys(treesProv.source.glbSha256).filter((f) => f.includes('beech')).length === 9 &&
   !Object.keys(treesProv.source.glbSha256).some((f) => f.includes('master')) && !Object.keys(treesProv.source.glbSha256).some((f) => f.includes('beech-mature')),
-  `the nine beech Pass 2 LODs decode with the workshop pins, byte sizes, per-node triangle counts (LOD0 ${triCounts.interior0} / ${triCounts.edge0} / ${triCounts.open0}, LOD1 ${triCounts.interior1} / ${triCounts.edge1} / ${triCounts.open1} <= 3,400, LOD2 ${triCounts.interior2} / ${triCounts.edge2} / ${triCounts.open2}) within the manifest budgets; no master GLB, no pilot beech`);
-ok(ART.every((v) => [0, 1, 2].every((lod) => trees.models[`${BEECH}:${v}:${lod}`].source === PINS.interior[lod][0] && trees.models[`${BEECH}:${v}:${lod}`].growthForm === 'interior')) &&
+  `the three beech Pass 2 LOD0 models decode with the workshop pins, byte sizes, per-node triangle counts (${triCounts.interior0} / ${triCounts.edge0} / ${triCounts.open0}) within the manifest budget; the six LOD1 / LOD2 files are verified-only; no master GLB, no pilot beech`);
+ok(ART.every((v) => trees.models[`${BEECH}:${v}:0`].source === PINS.interior[0][0] && trees.models[`${BEECH}:${v}:0`].growthForm === 'interior' &&
+    trees.models[`${BEECH}:${v}:1`] === undefined && trees.models[`${BEECH}:${v}:2`] === undefined) &&
   treesProv.europeanBeechPass2.status === 'OWNER APPROVED + LOCKED (Pass 2)' && treesProv.europeanBeechPass2.approval.date === '2026-12-11' &&
   FORMS.every((f) => JSON.stringify(treesProv.europeanBeechPass2.forms[f].reference) === JSON.stringify(Object.fromEntries(Object.entries(REF[f]).sort()))),
-  'the three art variants alias the interior form; per-form references are the owner-locked master measured dims (interior 19.998 / 0.4291 / 6.641 / 4.536, edge 19.774 / 0.43 / 5.06 / 4.853, open 17.526 / 0.43 / 2.284 / 7.616)');
+  'the three art variants alias the interior LOD0 model; per-form references are the owner-locked master measured dims (interior 19.998 / 0.4291 / 6.641 / 4.536, edge 19.774 / 0.43 / 5.06 / 4.853, open 17.526 / 0.43 / 2.284 / 7.616)');
 const geometryText = readFileSync(join(dir, 'geometry.js'), 'utf8');
 const metaLine = geometryText.split('\n').find((l) => l.startsWith('const TREES_PAYLOAD_META = '));
 const meta = JSON.parse(metaLine.slice('const TREES_PAYLOAD_META = '.length, -1));
 const treesBlock = geometryText.slice(geometryText.indexOf('// ==== BEGIN GENERATED TREES PAYLOAD'), geometryText.indexOf('// ==== END GENERATED TREES PAYLOAD'));
-ok(FORMS.every((f) => [0, 1, 2].every((lod) => {
+ok(FORMS.every((f) => [0].every((lod) => {
   const m = trees.models[keyOf(f, lod)];
   const byKey = (node, tex) => m.primitives.filter((p) => p.node === node && p.texture === tex);
   return m.primitives.length === 3 && byKey('Trunk', 'beech-bark').length === 1 && byKey('Crown', 'beech-bark').length === 1 && byKey('Crown', 'beech-foliage').length === 1 &&
     m.primitives.every((p) => !p.impostor && p.material === p.texture) && byKey('Crown', 'beech-foliage')[0].alpha === 'MASK' && byKey('Crown', 'beech-foliage')[0].doubleSided === true;
 })) && meta.materials['beech-bark'].alpha === 'OPAQUE' && meta.materials['beech-bark'].normalScale === 1 && meta.materials['beech-bark'].doubleSided === false &&
   meta.materials['beech-foliage'].alpha === 'MASK' && meta.materials['beech-foliage'].normalScale === 1 && meta.materials['beech-foliage'].doubleSided === true &&
-  !meta.materials['beech-foliage'].impostor && meta.beech.pass === 2 && meta.beech.impostorLod === null && meta.beech.edgeOpenSide === '+X' &&
+  !meta.materials['beech-foliage'].impostor && meta.beech.pass === 2 && !('impostorLod' in meta.beech) && meta.beech.edgeOpenSide === '+X' &&
   meta.beech.formOfVariant.edge === 'edge' && meta.beech.formOfVariant.open === 'open' && ART.every((v) => meta.beech.formOfVariant[v] === 'interior'),
-  'every beech LOD (LOD2 included) = trunk bark + crown branches + leaf cards on ONE bark material (OPAQUE, normal scale 1.0) and ONE leaf material (MASK, double-sided, leaf normal scale 1.0); no impostor, no crown shell');
+  'every beech LOD0 model = trunk bark + crown branches + leaf cards on ONE bark material (OPAQUE, normal scale 1.0) and ONE leaf material (MASK, double-sided, leaf normal scale 1.0); no impostor, no crown shell');
 const reach = (m, sign) => Math.max(...m.primitives.filter((p) => p.node === 'Crown').map((p) => {
   let best = 0;
   for (let i = 0; i < p.position.length; i += 3) best = Math.max(best, sign * p.position[i]);
   return best;
 }));
-const edgeReach = [0, 1, 2].map((lod) => [reach(trees.models[keyOf('edge', lod)], 1), reach(trees.models[keyOf('edge', lod)], -1)]);
-const intReach = [0, 1, 2].map((lod) => [reach(trees.models[keyOf('interior', lod)], 1), reach(trees.models[keyOf('interior', lod)], -1)]);
+const edgeReach = [0].map((lod) => [reach(trees.models[keyOf('edge', lod)], 1), reach(trees.models[keyOf('edge', lod)], -1)]);
+const intReach = [0].map((lod) => [reach(trees.models[keyOf('interior', lod)], 1), reach(trees.models[keyOf('interior', lod)], -1)]);
 ok(edgeReach.every(([px, nx]) => px > 2 * nx) && intReach.every(([px, nx]) => Math.abs(px - nx) < 0.15 * Math.max(px, nx)),
   `the edge form opens toward glTF +X (crown reach +X / -X: ${edgeReach.map(([a, b]) => a.toFixed(2) + ' / ' + b.toFixed(2)).join(', ')} m); the interior form is centred`);
 const beechTex = treesProv.embeddedTextures.filter((t) => t.key.startsWith(BEECH + '-'));
@@ -211,8 +214,10 @@ ok(beechTex.length === 4 && beechTex.every((t) => t.embedded && t.file === TEXTU
   trees.textureMeta['beech-foliage'].colorSpace === 'srgb' &&
   Object.keys(TEXTURES).every((k) => treesBlock.split(JSON.stringify(k) + ': { meta:').length - 1 === 1),
   'the four beech Pass 2 textures (bark, bark normal, leaf atlas, leaf atlas normal) are embedded once each, byte-identical to the image inside all 9 GLBs (zero duplication)');
-ok(Object.entries(UNCHANGED_BASE).every(([k, digest]) => modelDigest(trees.models[k]) === digest) && Object.keys(UNCHANGED_BASE).length === 21,
-  'all 21 Sitka spruce Pass 5 and oak Pass 2 R2 TREES models decode exactly as on the base commit 66d0efe3 (every array and field)');
+const LOD0_BASE = Object.entries(UNCHANGED_BASE).filter(([k]) => k.endsWith(':0'));
+ok(LOD0_BASE.length === 7 && LOD0_BASE.every(([k, digest]) => modelDigest(trees.models[k]) === digest) &&
+  Object.keys(UNCHANGED_BASE).filter((k) => !k.endsWith(':0')).every((k) => trees.models[k] === undefined),
+  'all 7 Sitka spruce Pass 5 and oak Pass 2 R2 LOD0 TREES models decode exactly as on the base commit 66d0efe3 (every array and field); their LOD1 / LOD2 keys are gone');
 
 // ---- B. Form selection, engine-driven scaling, diagnostics -------------------------------------------------------------
 const SIDE = 60;
@@ -265,14 +270,13 @@ const displayYaw = (id) => ((G.visualHash(id) >>> 8) % 3600) * ((Math.PI * 2) / 
 ok(maxErr < 1e-5 && standItems.filter((it) => recOf(it.treeId).growthForm !== 'edge').every((it) => Math.abs(recOf(it.treeId).dims.yaw - displayYaw(it.treeId)) < 1e-12),
   `engine heightM / dbhCm / crownBaseM / radiusM drive all three forms through their own reference (max transform error ${maxErr.toExponential(2)}); interior / open keep the display yaw`);
 const st = layer.stats();
-const lod2Batches = (form) => layer.meshes.filter((m) => m.userData.speciesId === BEECH && m.userData.lod === 2 && m.visible && m.userData.growthForm === form).length;
-const sum = (a) => a.reduce((x, y) => x + y, 0);
+const lod0Batches = (form) => layer.meshes.filter((m) => m.userData.speciesId === BEECH && m.userData.lod === 0 && m.visible && m.userData.growthForm === form).length;
 ok(built.beech.draws === 'pass2' && built.beech.forms.edge === 7 && built.beech.forms.open === 4 && built.beech.forms.interior === 9 && built.beech.withoutPolygon === 0 &&
   built.beech.edgeSample.length > 0 && built.beech.edgeSample.every((s) => s.edgeDistanceM <= s.bandM + 1e-9) && built.beech.openSample.length === 4 &&
   built.oak.forms.open === 0 && built.oak.forms.interior === 0 && built.sitka.forms.edge === 0 && built.sitka.edgeFacing.length === 0 &&
-  st.beech.trees === 20 && sum(st.beech.byForm.edge) === 7 && sum(st.beech.byForm.open) === 4 && sum(st.beech.byForm.interior) === 9 && st.beech.impostorTrees === 0 &&
-  lod2Batches('interior') === 3 && lod2Batches('edge') === 3 && lod2Batches('open') === 3,
-  `diagnostics: build beech forms ${JSON.stringify(built.beech.forms)} (oak / Sitka counters untouched), layer byForm ${JSON.stringify(st.beech.byForm)}; the three art variants share ONE interior bucket group (3 LOD2 batches: trunk, branches, leaves), edge and open one each`);
+  st.beech.trees === 20 && st.beech.byForm.edge === 7 && st.beech.byForm.open === 4 && st.beech.byForm.interior === 9 && !('impostorTrees' in st.beech) &&
+  lod0Batches('interior') === 3 && lod0Batches('edge') === 3 && lod0Batches('open') === 3,
+  `diagnostics: build beech forms ${JSON.stringify(built.beech.forms)} (oak / Sitka counters untouched), layer byForm ${JSON.stringify(st.beech.byForm)}; the three art variants share ONE interior bucket group (3 LOD0 batches: trunk, branches, leaves), edge and open one each`);
 
 // ---- B2. Adjoining racks and extraction-rack strips: shared boundaries are inside continuous woodland ------------------------
 {
@@ -322,7 +326,7 @@ ok(built.beech.draws === 'pass2' && built.beech.forms.edge === 7 && built.beech.
     'a 6 m rack exposed on both flanks draws open-grown beeches; a rack with no exposed boundary draws interior beeches; without a polygon interior; without a neighbour list every edge counts as exposed');
 }
 
-// ---- C. LOD2 early-pop guard for a large edge-form beech panned partly past the viewport edge -----------------------------------
+// ---- C. No LOD switching for a large edge-form beech panned past the viewport edge -----------------------------------------
 const viewOf = (cx, cz, halfM) => {
   const cam = new OrthographicCamera(-halfM, halfM, halfM, -halfM, 0.1, 500);
   cam.position.set(cx, 200, -cz);
@@ -332,68 +336,27 @@ const viewOf = (cx, cz, halfM) => {
   cam.updateProjectionMatrix();
   return { viewProjection: new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), pxPerM: 1000 / (2 * halfM), viewportWidthPx: 1000, viewportHeightPx: 1000 };
 };
-const R = 8;
-const half = 14;
-// Thirteen beeches 2 m inside the rack's west boundary (x = 62; exposed on the west only: the edge form, open side turned west).
-const rows = Array.from({ length: 13 }, (_, k) => 70 + 15 * k);
-const panArea = { areaId: 'MA-BPAN', extent: { minXM: 60, minZM: 60, sideM: 200 },
-  polygon: [{ xm: 60, zm: 60 }, { xm: 260, zm: 60 }, { xm: 260, zm: 260 }, { xm: 60, zm: 260 }], groundElevations: [], planted: [], deadwoodLogs: [],
-  items: rows.map((z, k) => beechItem(`BCH-PAN-${k}`, 62, z, { radiusM: R, heightM: 19.8, crownBaseM: 5.1, dbhCm: 43 })) };
-const panBuilt = G.buildStandScene({ areaId: 'MA-BPAN', mapMode: 'tree', selection: null, draftIds: [], visibleAreas: [panArea] }, prims);
-const panRec = (k) => panBuilt.assetLayer.records.find((r) => r.treeId === `BCH-PAN-${k}`);
-const worldMinX = (rec, lod) => {
-  const m = new Matrix4().fromArray(rec.crownMatrix);
-  const v = new Vector3();
-  let minX = Infinity;
-  for (const p of prims.assets.modelFor(BEECH, rec.variant, lod).primitives) {
-    if (p.node !== 'Crown') continue;
-    const pos = p.geometry.getAttribute('position');
-    for (let k = 0; k < pos.count; k++) { v.fromBufferAttribute(pos, k).applyMatrix4(m); if (v.x < minX) minX = v.x; }
+{
+  const R = 8;
+  const half = 14;
+  const rows = [70, 85, 100];
+  const panArea = { areaId: 'MA-BPAN', extent: { minXM: 60, minZM: 60, sideM: 200 },
+    polygon: [{ xm: 60, zm: 60 }, { xm: 260, zm: 60 }, { xm: 260, zm: 260 }, { xm: 60, zm: 260 }], groundElevations: [], planted: [], deadwoodLogs: [],
+    items: rows.map((z, k) => beechItem(`BCH-PAN-${k}`, 62, z, { radiusM: R, heightM: 19.8, crownBaseM: 5.1, dbhCm: 43 })) };
+  const panBuilt = G.buildStandScene({ areaId: 'MA-BPAN', mapMode: 'tree', selection: null, draftIds: [], visibleAreas: [panArea] }, prims);
+  const al = panBuilt.assetLayer;
+  const before = al.meshes.map((m) => Array.from(m.instanceMatrix.array.slice(0, m.count * 16)).join(','));
+  const updates = al.stats().updates;
+  const rec0 = al.records[0];
+  for (const view of [viewOf(rec0.cx - (R + 1) - 0.1 - half, rows[0], half), viewOf(rec0.cx, rows[0], half), viewOf(rec0.cx - 300, rows[0], half)]) {
+    panBuilt.updateLod(view);
+    assert.ok(rows.every((_, k) => { const t = al.tierOf(`BCH-PAN-${k}`); return t.lod === 0 && t.growthForm === 'edge' && t.source === PINS.edge[0][0] && t.sourceSha256 === PINS.edge[0][3]; }));
   }
-  return minX;
-};
-const oldOffScreen = (rec, view) => {
-  const e = view.viewProjection.elements;
-  const nx = e[0] * rec.cx + e[4] * rec.cy + e[8] * rec.cz + e[12];
-  const ny = e[1] * rec.cx + e[5] * rec.cy + e[9] * rec.cz + e[13];
-  const mx = (2 * (rec.crownRadiusM + 1) * view.pxPerM) / view.viewportWidthPx;
-  const my = (2 * (rec.crownHalfHeightM + rec.crownRadiusM + 1) * view.pxPerM) / view.viewportHeightPx;
-  return !(Math.abs(nx) <= 1 + mx && Math.abs(ny) <= 1 + my);
-};
-const byReach = rows.map((z, k) => ({ k, z, rec: panRec(k) })).map((c) => ({ ...c, reach: Math.min(c.rec.cx - worldMinX(c.rec, 2), c.rec.cx - worldMinX(c.rec, 1)) }))
-  .sort((a, b) => b.reach - a.reach);
-const scenarios = byReach.slice(0, 3).map(({ k, z, rec }) => {
-  const edgeX = rec.cx - (R + 1) - 0.1;
-  const view = viewOf(edgeX - half, z, half);
-  return { k, z, rec, view, lod2In: edgeX - worldMinX(rec, 2), lod1In: edgeX - worldMinX(rec, 1) };
-});
-ok(rows.every((_, k) => panRec(k).growthForm === 'edge' && angleErr(panRec(k).dims.yaw, Math.PI) < 1e-12) &&
-  scenarios.every((s) => oldOffScreen(s.rec, s.view) && s.lod2In > 0 && s.lod1In > 0 && 2 * R * s.view.pxPerM >= G.ASSET_LOD_RULES.lod0EnterPx),
-  `scenario: three ${Math.round(2 * R * scenarios[0].view.pxPerM)} px edge-form beech crowns (open side turned west) centred 0.1 m past the old radius + 1 m margin are OFF screen for the old test, yet the LOD2 cards reach ${scenarios.map((s) => s.lod2In.toFixed(2)).join(' / ')} m and the LOD1 cards ${scenarios.map((s) => s.lod1In.toFixed(2)).join(' / ')} m into the viewport`);
-const guarded = scenarios.map((s) => { panBuilt.assetLayer.updateLod(s.view); return { lod: panBuilt.assetLayer.lodOf(`BCH-PAN-${s.k}`), guard: panBuilt.assetLayer.stats().guardedEdgeTrees, tier: panBuilt.assetLayer.tierOf(`BCH-PAN-${s.k}`) }; });
-ok(guarded.every((g) => g.lod === 0 && g.guard >= 1 && g.tier.growthForm === 'edge' && g.tier.source === PINS.edge[0][0] && g.tier.sourceSha256 === PINS.edge[0][3]),
-  `the partly panned large beech crowns keep LOD0 (no early pop to LOD2 while foliage can show): LODs ${guarded.map((g) => g.lod).join('/')}, guardedEdgeTrees ${guarded.map((g) => g.guard).join('/')}`);
-const farK = byReach[byReach.length - 1].k;
-const far = panRec(farK);
-const boxMinX = (rec, lod) => {
-  let minX = Infinity;
-  for (const p of prims.assets.modelFor(BEECH, rec.variant, lod).primitives) {
-    const m = new Matrix4().fromArray(p.node === 'Crown' ? rec.crownMatrix : rec.trunkMatrix);
-    const b = p.geometry.boundingBox;
-    for (let c = 0; c < 8; c++) {
-      const v = new Vector3(c & 1 ? b.max.x : b.min.x, c & 2 ? b.max.y : b.min.y, c & 4 ? b.max.z : b.min.z).applyMatrix4(m);
-      if (v.x < minX) minX = v.x;
-    }
-  }
-  return minX;
-};
-const maxReach = Math.max(...[0, 1, 2].map((lod) => far.cx - boxMinX(far, lod))) + G.ASSET_LOD_SCREEN_PAD_M;
-panBuilt.assetLayer.updateLod(viewOf(far.cx - maxReach - 2 - half, rows[farK], half));
-ok(panBuilt.assetLayer.lodOf(`BCH-PAN-${farK}`) === G.ASSET_LOD_RULES.offscreenLod && panBuilt.assetLayer.tierOf(`BCH-PAN-${farK}`).source === PINS.edge[2][0],
-  `an edge beech whose drawn-geometry box cannot reach the viewport (centre ${(maxReach + 2).toFixed(2)} m past the edge) still drops to the far LOD (LOD2 GLB)`);
-panBuilt.assetLayer.updateLod(viewOf(scenarios[0].rec.cx, scenarios[0].z, half));
-ok(panBuilt.assetLayer.lodOf(`BCH-PAN-${scenarios[0].k}`) === 0, 'panning the large edge beech from the edge into view keeps LOD0 throughout (no LOD2 flicker)');
-panBuilt.dispose();
+  ok(rows.every((_, k) => angleErr(al.records.find((r) => r.treeId === `BCH-PAN-${k}`).dims.yaw, Math.PI) < 1e-12) && !('updateLod' in al) &&
+    al.stats().updates === updates && al.meshes.every((m, i) => Array.from(m.instanceMatrix.array.slice(0, m.count * 16)).join(',') === before[i]),
+    'large edge-form beeches (open side turned west) partly past the edge, in view or far off screen all keep their LOD0 model: no LOD switch, no pop, instances never rewritten');
+  panBuilt.dispose();
+}
 
 // ---- E. Picking and diagnostics report the drawn beech tier; crown transparency; hedgerow beeches -----------------------------
 const pickItem = standItems.find((it) => it.treeId === 'BCH-E-0');
@@ -401,26 +364,24 @@ const ray = new Raycaster(new Vector3(pickItem.xM, 60, -pickItem.zM), new Vector
 const hits = ray.intersectObjects(built.pickableTreeMeshes, false).filter((h) => h.object.userData.lookup && h.object.userData.lookup[h.instanceId]);
 const pick = hits.length ? hits[0].object.userData.lookup[hits[0].instanceId] : null;
 const tierA = pick ? layer.tierOf(pick.treeId) : null;
-ok(pick && pick.treeId === 'BCH-E-0' && tierA.speciesId === BEECH && tierA.growthForm === 'edge' && tierA.lod === 2 && tierA.impostor === false &&
-  tierA.source === PINS.edge[2][0] && tierA.sourceSha256 === PINS.edge[2][3] && tierA.variant === 'edge',
-  `picking an edge beech (pick proxy, exact ray) reports its drawn tier: ${JSON.stringify(tierA)}`);
-layer.setUniformLod(0);
+ok(pick && pick.treeId === 'BCH-E-0' && tierA.speciesId === BEECH && tierA.growthForm === 'edge' && tierA.lod === 0 && tierA.impostor === false &&
+  tierA.source === PINS.edge[0][0] && tierA.sourceSha256 === PINS.edge[0][3] && tierA.variant === 'edge',
+  `picking an edge beech (pick proxy, exact ray) reports its drawn tier (edge LOD0 GLB): ${JSON.stringify(tierA)}`);
 const tier0 = layer.tierOf('BCH-O-0');
 ok(tier0.lod === 0 && tier0.growthForm === 'open' && tier0.source === PINS.open[0][0] && layer.tierOf('BCH-I-1').source === PINS.interior[0][0] &&
-  layer.stats().beech.byForm.interior[0] === 9 && layer.stats().beech.byForm.edge[0] === 7 && layer.stats().beech.byForm.open[0] === 4,
-  'after a LOD change the beech tier follows (open LOD0 / interior LOD0 GLBs); stats.beech.byForm counts per form x LOD');
-layer.setUniformLod(2);
+  layer.stats().beech.byForm.interior === 9 && layer.stats().beech.byForm.edge === 7 && layer.stats().beech.byForm.open === 4,
+  'open / interior beeches report their LOD0 GLBs; stats.beech.byForm counts per form');
 const beechMats = new Set();
-for (const v of [...ART, 'edge', 'open']) for (const lod of [0, 1, 2]) for (const p of prims.assets.modelFor(BEECH, v, lod).primitives) beechMats.add(p.material);
+for (const v of [...ART, 'edge', 'open']) for (const p of prims.assets.modelFor(BEECH, v).primitives) beechMats.add(p.material);
 const d = prims.assets.diagnostics();
 ok(beechMats.size === 2 && [...beechMats].map((m) => m.name).sort().join(',') === 'asset-beech-foliage,asset-beech-realistic-bark' &&
   d.trees.beech.draws === 'pass2' && d.trees.beech.pass === 2 && d.trees.beech.edgeVariant === 'edge' && d.trees.beech.openVariant === 'open' &&
   d.trees.beech.edgeOpenSide === '+X' && d.trees.beech.edgeMinM === 3 &&
-  Object.entries(d.trees.beech.forms).every(([form, f]) => f.lods.every((l, lod) => l.source === PINS[form][lod][0] && l.sourceSha256 === PINS[form][lod][3] &&
+  Object.entries(d.trees.beech.forms).every(([form, f]) => [f.model].every((l) => l.lod === 0 && l.source === PINS[form][0][0] && l.sourceSha256 === PINS[form][0][3] &&
     l.impostor === false && JSON.stringify(l.materials) ===
-      JSON.stringify(trees.models[keyOf(form, lod)].primitives.map((p) => (p.texture === 'beech-foliage' ? 'asset-beech-foliage' : 'asset-beech-realistic-bark'))))) &&
+      JSON.stringify(trees.models[keyOf(form, 0)].primitives.map((p) => (p.texture === 'beech-foliage' ? 'asset-beech-foliage' : 'asset-beech-realistic-bark'))))) &&
   d.trees.beech.textures.length === 4 && d.livingDrawSource[BEECH] === 'trees' && d.trees.oak.draws === 'pass2' && d.trees.sitka.draws === 'pass5',
-  'every beech form x LOD shares ONE bark and ONE leaf material (zero per-tree / per-form copies); asset diagnostics report the beech Pass 2 tier source per form x LOD (pins), its four textures and draws=pass2 next to oak pass2 / Sitka pass5');
+  'every beech form shares ONE bark and ONE leaf material (zero per-tree / per-form copies); asset diagnostics report the beech Pass 2 tier source per form (LOD0 pins), its four textures and draws=pass2 next to oak pass2 / Sitka pass5');
 prims.setCrownOpacity(true);
 const beechFoliage = prims.assets.foliageMaterials.filter((m) => m.name === 'asset-beech-foliage');
 const reduced = beechFoliage.length === 1 && beechFoliage.every((m) => m.transparent && m.opacity < 1 && !m.depthWrite);
@@ -430,12 +391,14 @@ ok(reduced && beechFoliage.every((m) => !m.transparent && m.opacity === 1 && m.a
 {
   const h = prims.hedgerow;
   const fits = ['beech-01', 'beech-02', 'beech-03'].map((id) => h.modelFor(id, 1));
-  ok(fits.every((m) => m.speciesId === BEECH && m.source === PINS.interior[1][0] && m.crownFitXZ > 0.7 && m.crownFitXZ < 1) &&
-    ['beech-01', 'beech-02', 'beech-03'].every((id) => h.modelFor(id, 2).source === PINS.interior[2][0] && h.modelFor(id, 2).crownFitXZ === h.modelFor(id, 1).crownFitXZ) &&
-    h.modelFor('oak', 1).crownFitXZ === 1 && h.modelFor('hawthorn-01', 1).crownFitXZ === undefined,
-    `the countryside hedgerow beeches draw the Pass 2 interior form (never edge / open), their crowns narrowed to the layout clearance envelope (crownFitXZ ${fits.map((m) => m.crownFitXZ).join(' / ')}; oak 1)`);
+  ok(fits.every((m) => m.speciesId === BEECH && m.lod === 0 && m.source === PINS.interior[0][0] && m.crownFitXZ > 0.5 && m.crownFitXZ < 1) &&
+    ['beech-01', 'beech-02', 'beech-03', 'oak'].every((id) => h.modelFor(id, 2) === h.modelFor(id, 1) && h.modelFor(id, 1).lod === 0) &&
+    h.modelFor('oak', 1).crownFitXZ > 0 && h.modelFor('oak', 1).crownFitXZ <= 1 && h.modelFor('hawthorn-01', 1).crownFitXZ === undefined &&
+    h.modelFor('hawthorn-01', 1).lod === 1 && h.modelFor('hawthorn-01', 2).lod === 2,
+    `the countryside hedgerow beeches draw the Pass 2 interior LOD0 model at every distance (never edge / open, no LOD switch), narrowed to the layout clearance envelope (crownFitXZ ${fits.map((m) => m.crownFitXZ).join(' / ')}; oak ${h.modelFor('oak', 1).crownFitXZ}); hawthorns keep their own LOD1 / LOD2`);
   // Drawn reach of real hedgerow instances: every beech crown vertex stays within crownEnvelopeRatio x h of the stem (the countryside
-  // layout's clearance assumption) at both LODs, the trunk keeps the uniform h / reference scale, and the oak is not narrowed.
+  // layout's clearance assumption) near and far (one LOD0 model), the trunk keeps the uniform h / reference scale, and the oak stays
+  // inside its own envelope (6.87 / 20 x h).
   const hTrees = [];
   ['beech-01', 'beech-02', 'beech-03', 'oak'].forEach((model, k) => {
     hTrees.push({ kind: 'standard', model, xM: 10 + 20 * k, zM: 30, h: 19.5, yaw: 0.4 + k, tint: 1, distM: 20 });
@@ -459,15 +422,16 @@ ok(reduced && beechFoliage.every((m) => !m.transparent && m.opacity === 1 && m.a
   }
   const env = (id) => G.HEDGEROW_MODEL_MAP[id].crownEnvelopeRatio;
   const beechIds = ['beech-01', 'beech-02', 'beech-03'];
-  const oakFull = Math.max(...[1, 2].map((lod) => Math.max(...h.modelFor('oak', lod).primitives.map((p) => {
+  const oakModel = h.modelFor('oak', 1);
+  const oakFull = Math.max(...oakModel.primitives.filter((p) => p.node === 'Crown').map((p) => {
     const pos = p.geometry.getAttribute('position');
     let r = 0;
     for (let k = 0; k < pos.count; k++) r = Math.max(r, Math.hypot(pos.getX(k), pos.getZ(k)));
     return r;
-  })))) / 22;
+  })) / oakModel.reference.heightM;
   ok(beechIds.every((id) => reachOf.Crown[id] <= env(id) + 1e-6 && reachOf.Crown[id] > 0.995 * env(id) && reachOf.Trunk[id] < 0.03) &&
-    Math.abs(reachOf.Crown.oak - oakFull) < 1e-4,
-    `drawn hedgerow beech crowns reach ${beechIds.map((id) => reachOf.Crown[id].toFixed(4)).join(' / ')} x h, inside the layout envelope ${beechIds.map((id) => env(id).toFixed(4)).join(' / ')} x h (un-narrowed interior: 0.2799 x h); trunks keep the uniform scale; the hedgerow oak is not narrowed (${reachOf.Crown.oak.toFixed(4)} x h)`);
+    reachOf.Crown.oak <= env('oak') + 1e-6 && Math.abs(reachOf.Crown.oak - Math.min(oakFull, Math.floor((env('oak') / oakFull) * 1e4) / 1e4 * oakFull)) < 1e-3,
+    `drawn hedgerow LOD0 beech crowns reach ${beechIds.map((id) => reachOf.Crown[id].toFixed(4)).join(' / ')} x h, inside the layout envelope ${beechIds.map((id) => env(id).toFixed(4)).join(' / ')} x h; trunks keep the uniform scale; the hedgerow LOD0 oak reaches ${reachOf.Crown.oak.toFixed(4)} x h (un-narrowed ${oakFull.toFixed(4)}), inside its envelope ${env('oak').toFixed(4)} x h`);
   hLayer.dispose();
 }
 built.dispose();
@@ -501,21 +465,21 @@ const beechV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen
   await assets.whenCoreReady;
   const mid = G1.buildStandScene(dwFrame, { ...shared, assets });
   const dwBatches = beechV2Deadwood(mid);
-  ok(assets.treesState === 'pending' && mocks.parked.trees.length === 14 && assets.deadwoodTextureStates[BEECH] === 'ready' &&
+  ok(assets.treesState === 'pending' && mocks.parked.trees.length === 9 && assets.deadwoodTextureStates[BEECH] === 'ready' &&
     mid.counts.assetStumps === 1 && mid.counts.assetSnags === 1 && mid.counts.assetLogs === 1 && drawnProcedural(mid).length === 0 && dwBatches.length >= 3 &&
     dwBatches.every((m) => [].concat(m.material).every((mat) => (!mat.map || !mat.map.name.startsWith('asset:trees:')) && (!mat.normalMap || !mat.normalMap.name.startsWith('asset:trees:')))) &&
     mid.species.find((s) => s.speciesId === BEECH).renderPath === 'hidden' && mid.beech.draws === 'hidden' && mid.beech.textureGroups.deadwood === 'ready',
-    `TREES pending (14 images held), beech V2 deadwood textures decoded: the beech stump, snag and log draw from the V2 asset pack (${dwBatches.length} batches, never a Pass 2 TREES texture); living beech hidden (no flash)`);
+    `TREES pending (9 images held), beech V2 deadwood textures decoded: the beech stump, snag and log draw from the V2 asset pack (${dwBatches.length} batches, never a Pass 2 TREES texture); living beech hidden (no flash)`);
   mid.dispose();
   await mocks.release('trees');
   await assets.whenTreesReady;
   const ready = G1.buildStandScene(dwFrame, { ...shared, assets });
-  const leaf = assets.modelFor(BEECH, 'mature', 0).primitives.find((p) => p.texture === 'beech-foliage').material;
-  const oakLeaf = assets.modelFor('sessile-oak', 'mature', 0).primitives.find((p) => p.texture === 'sessile-oak-foliage').material;
+  const leaf = assets.modelFor(BEECH, 'mature').primitives.find((p) => p.texture === 'beech-foliage').material;
+  const oakLeaf = assets.modelFor('sessile-oak', 'mature').primitives.find((p) => p.texture === 'sessile-oak-foliage').material;
   ok(ready.beech.draws === 'pass2' && ready.species.find((s) => s.speciesId === BEECH).renderPath === 'asset' && ready.counts.assetStumps === 1 && ready.counts.assetLogs === 1 &&
     leaf.normalMap && leaf.normalMap.name === 'asset:trees:beech-foliage-normal' && leaf.normalScale.x === 1 && leaf.map.name === 'asset:trees:beech-foliage' &&
-    !oakLeaf.normalMap && assets.modelFor(BEECH, 'edge', 2).primitives.find((p) => p.texture === 'beech-foliage').material === leaf,
-    'once the TREES images decode, living beech draws Pass 2 (one leaf material with the leaf atlas + its normal map for every form / LOD), the deadwood is unchanged, and the oak leaves stay without a normal map');
+    !oakLeaf.normalMap && assets.modelFor(BEECH, 'edge').primitives.find((p) => p.texture === 'beech-foliage').material === leaf,
+    'once the TREES images decode, living beech draws Pass 2 (one leaf material with the leaf atlas + its normal map for every form), the deadwood is unchanged, and the oak leaves stay without a normal map');
   ready.dispose();
   await mocks.release('packs');
   await mocks.release('paths');
@@ -602,7 +566,7 @@ const beechV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen
   const diag = assets.diagnostics();
   ok(assets.treesState === 'failed' && diag.trees.beech.draws === 'v2-fallback' && failBuilt.beech.draws === 'v2-fallback' &&
     failBuilt.beech.forms.edge === 0 && failBuilt.beech.forms.open === 0 && failBuilt.beech.forms.interior === 0 &&
-    assets.modelFor(BEECH, 'edge', 0) === null && assets.modelFor(BEECH, 'open', 0) === null &&
+    assets.modelFor(BEECH, 'edge') === null && assets.modelFor(BEECH, 'open') === null &&
     beechTiers.length > 0 && beechTiers.every((t) => t.growthForm === null && !String(t.source).startsWith('exports/glb/')) &&
     failBuilt.assetLayer.records.filter((r) => r.speciesId === BEECH).every((r) => ART.includes(r.variant) && r.edgeFacing === null) &&
     failBuilt.species.find((s) => s.speciesId === BEECH).assetSource === 'v2',

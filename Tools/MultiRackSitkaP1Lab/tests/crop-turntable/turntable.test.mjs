@@ -276,7 +276,9 @@ check('one see-through strength only (25 %, owner decision); no strength buttons
   assert.deepEqual({ ...GHOST_EDGE.edgeOpacity }, { subtle: 0.88 });
   const html = readFileSync(new URL('../../src/Ui/multi/multi.html', import.meta.url), 'utf8');
   assert.ok(!html.includes('crop-inspect-ghost-'), 'the Subtle / Medium / Firm buttons are gone');
-  assert.ok(html.includes('1–5 tick a competitor'), 'the hint names the competitor keys');
+  // Inspection HUD cleanup (2026-12-11): the long key / hint notes and the Whole trees / Floor close-up toggle are gone.
+  assert.ok(!html.includes('crop-inspect-hint') && !html.includes('crop-inspect-key'), 'no key or hint note over the inspection');
+  assert.ok(!html.includes('crop-inspect-view-whole') && !html.includes('crop-inspect-view-floor'), 'no Whole trees / Floor close-up toggle');
   assert.ok(Object.isFrozen(GHOST_OPACITY));
   // Trees only in the way are a touch fainter than near neighbours: a subtle difference, never a second strength.
   assert.ok(FAR_GHOST_FACTOR.interior >= 0.75 && FAR_GHOST_FACTOR.interior < 1 && FAR_GHOST_FACTOR.edge >= 0.85 && FAR_GHOST_FACTOR.edge < 1);
@@ -725,11 +727,11 @@ check('a competitor ticked for felling is drawn see-through (faintly, over a stu
   ticked.dispose();
 });
 
-check('Inspect Stand clarity: other selected Crop Trees stay solid; the 1.65x blow-up moves only the inspected trees', () => {
+check('Inspect Stand clarity: other selected Crop Trees stay solid; the 1.6x blow-up moves only the inspected trees', () => {
   const withCrop = buildTurntableModel({ items: items.map((i) => (i.treeId === 'R1-102' ? { ...i, isCrop: true } : i)), competition: report }, 'R1-001');
   const sets = inspectionTreeSets(withCrop);
   assert.ok(sets.solid.has('R1-102') && !sets.ghost.has('R1-102'), 'a nearby selected Crop Tree is never see-through');
-  assert.equal(TurntableModule.DEFAULT_BLOW_UP, 1.65);
+  assert.equal(TurntableModule.DEFAULT_BLOW_UP, 1.6, 'default inspection spread 1.6x');
   const stand = standFixture();
   const flat = openLayer(stand);
   const blown = openLayer(stand, { blowUp: TurntableModule.DEFAULT_BLOW_UP });
@@ -742,14 +744,15 @@ check('Inspect Stand clarity: other selected Crop Trees stay solid; the 1.65x bl
   blown.dispose();
 });
 
-check('the layer draws the real models: solid trees at full detail, ghosts at middle detail, other trees only once in the way', () => {
+check('the layer draws the real models: every tree on its single LOD0 model, other trees only once in the way', () => {
   const stand = standFixture();
   const layer = openLayer(stand);
   const s = layer.stats();
   assert.equal(s.solidTrees, 4, 'Crop Tree + competitors 1, 2 (assets) and 5 (procedural batch)');
   assert.equal(s.ghostTrees, 2, 'R1-100 (asset) and R1-102 (procedural batch)');
   assert.equal(s.stumps, 1, 'the cut stump inside the radius');
-  assert.deepEqual([...new Set(stand.lodsAsked)].sort(), [0, 1], 'LOD 0 for solid trees, LOD 1 for ghosts');
+  assert.ok(stand.lodsAsked.length > 0 && stand.lodsAsked.every((lod) => lod === undefined),
+    'solid and ghost trees alike ask for the one model of their species / variant (no LOD argument, no mid / far tier)');
   const allInstanced = [
     ...meshesOf(layer.group),
     ...meshesOf(layer.ghostScene),

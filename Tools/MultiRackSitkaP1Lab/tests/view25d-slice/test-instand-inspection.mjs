@@ -269,9 +269,9 @@ ok(composite && composite.visible && composite.material.opacity === GHOST_OPACIT
   && composite.material.uniforms.uGhostOpacity.value === GHOST_OPACITY.subtle, 'see-through trees draw at 25 %');
 const targetWhole = d().camera.target[1];
 const polarWhole = d().camera.polarAngleDeg;
-ok(a.setCropInspectionView(VIEW_MODES.floorCloseUp) && Math.abs(d().camera.target[0] - CROP_X) < 0.01 && Math.abs(d().camera.target[2] + CROP_Z) < 0.01 && d().camera.target[1] < 2,
-  `Floor close-up (only when the player asks for it) aims just above the floor at the Crop Tree (was ${targetWhole.toFixed(2)} m up)`);
-ok(sameAngle(d().camera.polarAngleDeg, polarWhole), 'Floor close-up keeps the camera tilt');
+// HUD cleanup (2026-12-11): no Whole trees / Floor close-up toggle any more; the wheel / + / - zoom frames the trees.
+ok(a.setCropInspectionView === undefined && a.getCropInspectionState().viewMode === VIEW_MODES.wholeTrees && Number.isFinite(targetWhole) && Number.isFinite(polarWhole),
+  'no Whole trees / Floor close-up switch: the inspection stays on its one (whole-trees) framing and zooms with the wheel / + / -');
 
 // ---- 3. Close: exact restore -----------------------------------------------------------------------------------------
 // The inspection's own resources: every material (clones and floor-mark materials) and the floor-mark geometries. The tree
@@ -324,7 +324,7 @@ const t0 = performance.now();
 runFrames(t0 + INSPECTION_DISPLAY.flightMs / 2);
 st = a.getCropInspectionState();
 ok(st.phase === 'opening' && st.flying && st.progress > 0.3 && st.progress < 0.7, `half way through the flight: progress ${st.progress}`);
-ok(a.stepCropInspectionCamera('ArrowLeft', {}) === false && a.setCropInspectionView(VIEW_MODES.floorCloseUp) === false, 'no orbit or reframe mid-flight');
+ok(a.stepCropInspectionCamera('ArrowLeft', {}) === false, 'no orbit mid-flight');
 a.closeCropInspection();
 st = a.getCropInspectionState();
 ok(st.phase === 'closing' && st.flying, 'Esc mid-flight turns the flight round');
