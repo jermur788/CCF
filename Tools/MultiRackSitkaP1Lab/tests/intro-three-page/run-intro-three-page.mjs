@@ -21,9 +21,9 @@ const FIXTURE = 'p1d-30m-sitka-adult-v1.sitkap1fx.json';
 const VIEWPORTS = [[1920, 1080], [1280, 720]];
 const ART = [
   { route: 'multi/intro/art/ccf-intro-page-0-title-2560x1440.webp', bytes: 689346 },
-  { route: 'multi/intro/art/ccf-intro-page-1-2560x1440.webp', bytes: 527098 },
-  { route: 'multi/intro/art/ccf-intro-page-2-2560x1440.webp', bytes: 592166 },
-  { route: 'multi/intro/art/ccf-intro-page-3-2560x1440.webp', bytes: 526232 },
+  { route: 'multi/intro/art/ccf-intro-page-1-2560x1440.webp', bytes: 459434 },
+  { route: 'multi/intro/art/ccf-intro-page-2-2560x1440.webp', bytes: 465648 },
+  { route: 'multi/intro/art/ccf-intro-page-3-2560x1440.webp', bytes: 457026 },
 ];
 const FONTS = [
   { route: 'multi/intro/fonts/newsreader-latin-roman.woff2', bytes: 132000 },
@@ -127,6 +127,8 @@ const INSPECT = (pageNumber) => `(() => {
     inner: { width: window.innerWidth, height: window.innerHeight, scrollWidth: document.documentElement.scrollWidth },
     feet: page ? [...page.querySelectorAll('.foot')].map(rect) : [],
     titleRect: title ? rect(title) : null,
+    // The title shade is the page's ::before; its used bottom offset in px (page 0 only has one).
+    shadeBottom: page && page.classList.contains('title-screen') ? parseFloat(getComputedStyle(page, '::before').bottom) : null,
     titleText: title ? title.textContent.replace(/\\s+/g, ' ').trim() : null,
     titleClass: title ? title.className : null,
     titleTag: title ? title.tagName : null,
@@ -189,8 +191,9 @@ function titleScreenChecks(label, s) {
   const t = s.titleRect;
   check(`${label}: the live title reads "The Continuous Cover Forester" in a <h2 class="title0">`,
     s.titleText === 'The Continuous Cover Forester' && s.titleTag === 'H2' && s.titleClass === 'title0', { text: s.titleText, tag: s.titleTag, cls: s.titleClass });
-  check(`${label}: the title is stacked down the left (left 5.2cqw, bottom 12cqw above the stage bottom, inside the left 60%, below the top 25%)`,
-    t && Math.abs(t.x - st.x - st.width * 0.052) <= 2 && Math.abs(st.bottom - st.width * 0.12 - t.bottom) <= 2 &&
+  // V3b (owner-approved 2026-12-11): the lockup and its shade moved up 2cqw (were 12cqw and 2.25cqw).
+  check(`${label}: the title is stacked down the left (left 5.2cqw, bottom 14cqw above the stage bottom, inside the left 60%, below the top 25%)`,
+    t && Math.abs(t.x - st.x - st.width * 0.052) <= 2 && Math.abs(st.bottom - st.width * 0.14 - t.bottom) <= 2 &&
     t.y >= st.y + st.height * 0.25 && t.right <= st.x + st.width * 0.6, { title: t, stage: st });
   const parts = s.titleParts || [];
   check(`${label}: the title is a three-part lockup: "THE" and "FORESTER" in tracked Figtree capitals around "Continuous Cover" in Newsreader`,
@@ -205,10 +208,33 @@ function titleScreenChecks(label, s) {
   const b = s.buttonRects[0];
   check(`${label}: only Continue is offered, it has focus, and there is no subtitle or tagline`,
     s.buttons.join() === 'Continue' && s.activeIs === 'next' && s.paragraphs === 0, { buttons: s.buttons, active: s.activeIs, paragraphs: s.paragraphs });
-  check(`${label}: Continue sits at the lower right (right edge at 5cqw, inside the 6cqw foot bar)`,
-    b && Math.abs(st.right - st.width * 0.05 - b.right) <= 2 && b.bottom <= st.bottom && b.y >= st.bottom - st.width * 0.06 - 1 &&
-    b.x > st.x + st.width * 0.6, { button: b, stage: st });
+  check(`${label}: the title shade sits 4.25cqw above the stage bottom`,
+    s.shadeBottom !== null && Math.abs(s.shadeBottom - st.width * 0.0425) <= 2, { shadeBottom: s.shadeBottom, expected: st.width * 0.0425 });
+  // V3b: on page 0 only, the 6cqw foot bar is lifted 2.4cqw, so Continue is centred 5.4cqw above the stage bottom and
+  // its bottom edge is about 3.7cqw clear (about 1.3cqw before). Pages 1-3 are checked in sharedFooterChecks.
+  const f = s.feet[0];
+  check(`${label}: the Continue bar is lifted 2.4cqw off the stage bottom (page 0 only)`,
+    s.feet.length === 1 && Math.abs(st.bottom - st.width * 0.024 - f.bottom) <= 2 && Math.abs(f.height - st.width * 0.06) <= 2, { foot: f, stage: st });
+  check(`${label}: Continue sits at the lower right (right edge at 5cqw, centred 5.4cqw up, bottom edge at least 3.5cqw clear)`,
+    b && Math.abs(st.right - st.width * 0.05 - b.right) <= 2 && Math.abs(st.bottom - st.width * 0.054 - (b.y + b.height / 2)) <= 2 &&
+    st.bottom - b.bottom >= st.width * 0.035 && b.y >= st.bottom - st.width * 0.084 - 1 &&
+    b.x > st.x + st.width * 0.6, { button: b, stage: st, gap: st.bottom - b.bottom });
   check(`${label}: title and Continue do not overlap`, t && b && (t.bottom < b.y || t.right < b.x), { title: t, button: b });
+}
+
+// Pages 1-3 keep the shared footer: the 6cqw foot bar flush with the stage bottom and its buttons centred 3cqw up
+// (bottom edges about 1.3cqw clear). `page0Button` is page 0's Continue rect in the same viewport, which must sit 2.4cqw
+// higher than these buttons.
+function sharedFooterChecks(label, s, page0Button) {
+  const st = s.stage;
+  check(`${label}: the shared foot bar is flush with the stage bottom (6cqw tall)`,
+    s.feet.length === 1 && Math.abs(s.feet[0].bottom - st.bottom) <= 1 && Math.abs(s.feet[0].height - st.width * 0.06) <= 2, { feet: s.feet, stage: st });
+  check(`${label}: footer buttons are centred 3cqw above the stage bottom (bottom edge under 2.5cqw clear)`,
+    s.buttonRects.length > 0 && s.buttonRects.every((b) => Math.abs(st.bottom - st.width * 0.03 - (b.y + b.height / 2)) <= 2 && st.bottom - b.bottom < st.width * 0.025),
+    { buttons: s.buttonRects, stage: st });
+  check(`${label}: page 0's Continue sits 2.4cqw higher than this page's footer buttons`,
+    page0Button && s.buttonRects.every((b) => Math.abs(b.bottom - page0Button.bottom - st.width * 0.024) <= 2),
+    { page0: page0Button, buttons: s.buttonRects, expected: st.width * 0.024 });
 }
 
 function fontChecks(label, s, n) {
@@ -338,6 +364,7 @@ async function main() {
       check(`${tag}: the older tutorial opening dialog is not stacked on the intro`, s.modalCount === 1 && !s.tutorialOpen, { modalCount: s.modalCount, tutorialOpen: s.tutorialOpen });
       paintingChecks(`${tag} page 0`, s, 0);
       titleScreenChecks(`${tag} page 0`, s);
+      const page0Button = s.buttonRects[0];
       stageChecks(`${tag} page 0`, s, width, height);
       fontChecks(`${tag} page 0`, s, 0);
       await shot(`intro-${tag}-page-0-title.png`);
@@ -351,6 +378,7 @@ async function main() {
       s = await inspect(1);
       paintingChecks(`${tag} page 1`, s, 1);
       check(`${tag} page 1: only Next is offered and it has focus`, s.buttons.join() === 'Next' && s.activeIs === 'next', { buttons: s.buttons, active: s.activeIs });
+      sharedFooterChecks(`${tag} page 1`, s, page0Button);
       stageChecks(`${tag} page 1`, s, width, height);
       fontChecks(`${tag} page 1`, s, 1);
       await shot(`intro-${tag}-page-1.png`);
@@ -367,6 +395,7 @@ async function main() {
       check(`${tag} page 2: five numbered steps`, s.stepCount === 5, s.stepCount);
       check(`${tag} page 2: no dotted loop line or return arrow (zero svg/path/polygon)`, s.loopShapes === 0, { shapes: s.loopShapes });
       check(`${tag} page 2: Back and Next offered, Next has focus`, s.buttons.join() === 'Back,Next' && s.activeIs === 'next', { buttons: s.buttons, active: s.activeIs });
+      sharedFooterChecks(`${tag} page 2`, s, page0Button);
       stageChecks(`${tag} page 2`, s, width, height);
       fontChecks(`${tag} page 2`, s, 2);
       await shot(`intro-${tag}-page-2.png`);
@@ -382,6 +411,7 @@ async function main() {
       paintingChecks(`${tag} page 3`, s, 3);
       check(`${tag} page 3: .plan3 present and the .ln arrow has height`, s.plan3 && s.lnHeight > 0, { plan3: s.plan3, ln: s.lnHeight });
       check(`${tag} page 3: Back and Begin offered, Begin has focus`, s.buttons.join() === 'Back,Begin' && s.activeIs === 'begin', { buttons: s.buttons, active: s.activeIs });
+      sharedFooterChecks(`${tag} page 3`, s, page0Button);
       stageChecks(`${tag} page 3`, s, width, height);
       fontChecks(`${tag} page 3`, s, 3);
       await shot(`intro-${tag}-page-3.png`);
