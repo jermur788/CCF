@@ -9,7 +9,7 @@ import { Color, DirectionalLight, HemisphereLight, MOUSE, Matrix4, OrthographicC
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
-import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
+import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, VIEW_MODES, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
 import { DEFAULT_BLOW_UP, DEFAULT_LIGHT_MODE, DEFAULT_TAG_MODE, LIGHT_MODES, TAG_LAYOUT, TAG_MODES, createBadgeShifter, createInspectStandOverlay, inspectStandInputsOf, inspectStandKeyAction, nearestTreeAt } from './turntable.js';
@@ -720,17 +720,22 @@ export function createView25dRenderer() {
     // Playtest fix: the woodland entrance and the outside gravel access road follow the central extraction rack the stand
     // build already derived (the shared edge between the two plots); the approved gravel maps are used once the path / road
     // textures are ready (plain stone grey until then). Both are part of the surround key.
-    const entrance = surroundEntranceOf(currentBuild);
+    // Demo 1 rectangular woodlands: Core's RectangularSurroundAnchors place the hedge, hedgerow trees, gateway and entrance
+    // path for every plot size (surround.js surroundOptionsFromAnchors); other woodlands keep the derived central rack line.
+    const anchors = normaliseSurroundAnchors(frame.surroundAnchors);
+    const entrance = anchors ? null : surroundEntranceOf(currentBuild);
     const pathsRoad = primitives && primitives.pathsRoad;
     const gravelTextures = pathsRoad && pathsRoad.ready && pathsRoad.textures && pathsRoad.textures['ccf-road-albedo']
       ? { map: pathsRoad.textures['ccf-road-albedo'], normalMap: pathsRoad.textures['ccf-road-normal'] || null, roughnessMap: pathsRoad.textures['ccf-road-orm'] || null }
       : null;
+    const anchorKey = anchors ? [anchors.widthM, anchors.lengthM, anchors.rackEnds.length, anchors.setbackM, anchors.gateway.rackIndex,
+      anchors.gateway.centre.x, anchors.gateway.widthM].join(',') : 'none';
     const key = surroundLayoutKey(areas, baseHeightAt) + '|entrance:' + (entrance ? [entrance.rackStart.xM, entrance.rackStart.zM, entrance.rackEnd.xM, entrance.rackEnd.zM].join(',') : 'none') +
-      '|gravel:' + (gravelTextures ? 'textured' : 'plain');
+      '|anchors:' + anchorKey + '|gravel:' + (gravelTextures ? 'textured' : 'plain');
     if (surroundBuild && key === surroundKey) return;
     disposeSurround();
     surroundKey = key;
-    const layout = deriveSurroundLayout(areas, undefined, { entrance });
+    const layout = deriveSurroundLayout(areas, undefined, anchors ? { anchors } : { entrance });
     if (!layout.available) return;
     surroundLayout = layout;
     surroundBuild = buildSurroundLayer(layout, surroundAssets, { baseHeightAt, gravelTextures });

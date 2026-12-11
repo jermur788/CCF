@@ -1,7 +1,7 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
 import { currentFence, readOnlyPost } from '../api.js';
 import { actionIcon, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { rootKey, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -255,8 +255,10 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     box.hidden = Boolean(current && current.refusal && current.refusal.code === 'Stage4ModelRequired');
     // Not state.busy: a render during a command is not repeated when it ends (onBatchPruneQueue ignores a busy page itself).
     const busy = state.lock !== null || state.batch !== null || state.queueRunning;
+    const money = scopeShowsMoney();
     if (!current || !current.quote) {
-      metrics.textContent = current && current.refusal ? 'Quote unavailable right now.' : 'Reading the engine quote…';
+      metrics.textContent = current && current.refusal ? (money ? 'Quote unavailable right now.' : 'The eligible trees could not be read right now.')
+        : (money ? 'Reading the engine quote…' : 'Reading the eligible trees…');
       excluded.textContent = '';
       excluded.removeAttribute('data-excluded-codes');
       why.textContent = '';
@@ -267,7 +269,9 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     const q = current.quote;
     const d = current.display;
     box.setAttribute('data-eligible', String(q.eligibleCount));
-    metrics.replaceChildren(
+    // Demo 1: the count of eligible Crop Trees only (no contractor cost, rate or landowner time).
+    if (!money) metrics.replaceChildren(el('strong', { 'data-batch-count': String(q.eligibleCount) }, plural(q.eligibleCount, 'eligible Crop Tree', 'eligible Crop Trees')));
+    else metrics.replaceChildren(
       el('strong', { 'data-batch-count': String(q.eligibleCount) }, plural(q.eligibleCount, 'eligible Crop Tree', 'eligible Crop Trees')),
       ' · contractor ', el('strong', { 'data-batch-cost': d.contractorCostDisplay }, d.contractorCostDisplay),
       ' (' + d.contractorCostPerTreeDisplay + ' per tree at ' + d.contractorRateDisplay + ')',
@@ -304,6 +308,13 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     const baNote = p ? 'm²/ha · whole woodland · ' + (p.fellSet === 'None' ? 'no Fell planned' : p.fellSet.toLowerCase() + ' Fell set')
       : state.planProjectionError ? 'Not current: the projection could not be read' : 'Reading the server projection…';
     const floorNote = h ? (h.minimumJobFloorApplied ? 'Minimum fee applied (' + econ.minimumHarvestFloorDisplay + ')' : 'Minimum fee not applied') : offNote;
+    if (!scopeShowsMoney()) {
+      // Demo 1 (pure forestry): the trees and their effect on the stand only; no money rows, not even "Not quoted".
+      box.replaceChildren(
+        metric('Trees marked for Fell', String(fells), plan ? 'approved plan' : 'pending', { 'data-metric': 'fells' }),
+        metric('Basal area before → after', baValue, baNote, { 'data-metric': 'basal', 'data-projection': p ? 'current' : 'unavailable' }));
+      return;
+    }
     box.replaceChildren(
       metric('Trees marked for Fell', String(fells), plan ? 'approved plan' : 'pending', { 'data-metric': 'fells' }),
       metric('Estimated timber volume', h ? h.totalStemVolumeDisplay : q ? 'No Fell quoted' : notQuoted, h ? 'engine-graded stem volume' : offNote, { 'data-metric': 'volume' }),
@@ -536,8 +547,13 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     const stages = plan ? ['done', 'done', 'done', 'now']
       : pendingCount > 0 ? ['done', 'done', 'now', 'todo']
         : justExecuted ? ['done', 'done', 'done', 'done'] : ['now', 'todo', 'todo', 'todo'];
+    const copy = workPlanCopy();
+    const heading = document.querySelector('#plan-sheet-body .plan-quote-heading');
+    if (heading && heading.textContent !== copy.impactHeading) heading.textContent = copy.impactHeading;
     ['step-mark', 'step-quote', 'step-approve', 'step-execute'].forEach((id, index) => {
       const node = byId(id);
+      const name = node.querySelector ? node.querySelector('.stage-name') : null;
+      if (name && name.textContent !== copy.stages[index]) name.textContent = copy.stages[index];
       if (node.getAttribute('data-stage') !== stages[index]) node.setAttribute('data-stage', stages[index]);
       if (stages[index] === 'now') node.setAttribute('aria-current', 'step');
       else node.removeAttribute('aria-current');
@@ -626,7 +642,8 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
       ? plan.orders.length + ' approved · still standing'
       : workTotals(plan.orders.length, approvedP.length, approvedC.length, approvedPl) + ' approved · nothing executed yet';
     byId('approved-sub').textContent = 'Execution has not happened. Year remains ' + view.source.ecologicalYear + ' · approved in year ' + plan.source.ecologicalYear + '.';
-    statusBox.textContent = 'Approved · ' + plural(approvedCount, 'order', 'orders') + ' · quote frozen · approved in Year ' +
+    // Repair 2: Demo 1 has no quote, so the approved line says nothing about one.
+    statusBox.textContent = 'Approved · ' + plural(approvedCount, 'order', 'orders') + (scopeShowsMoney() ? ' · quote frozen' : '') + ' · approved in Year ' +
       plan.source.ecologicalYear + ' · Execute keeps the year at ' + view.source.ecologicalYear + verdict;
     statusBox.setAttribute('data-plan-state', 'approved');
     const approvedEmpty = [];
@@ -740,7 +757,7 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
         parts.push('Compact view shows the most recent tail only; open History in the header for all ' + state.totalRecordedYears + ' recorded years.');
       }
       if (state.payloadBudgetExceeded) {
-        parts.push('Notice: this view payload exceeded the 512 KiB / 150 KiB transport budget (see server log).');
+        parts.push('Notice: this view payload exceeded the 512 KiB / 150 KiB transport size limit (see server log).');
       }
       truncNote.textContent = parts.join(' ');
     }
@@ -750,7 +767,7 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
       if (state.historyTruncated && hasAdvancedYear) {
         const count = state.totalRecordedYears > 0 ? state.totalRecordedYears : (view.source.ecologicalYear + 1);
         latest.replaceChildren(el('p', { class: 'small-note' },
-          'Compact view omits annual history rows to stay within payload budget; open History in the header to inspect all ' +
+          'Compact view omits annual history rows to stay within the size limit; open History in the header to inspect all ' +
           plural(count, 'recorded year', 'recorded years') + '.'));
       } else if (hasAdvancedYear) {
         const count = state.totalRecordedYears > 0 ? state.totalRecordedYears : (view.source.ecologicalYear + 1);
@@ -854,7 +871,8 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
         : 'Fallen log symbols show where trees died. Their direction is illustrative.'),
     ] : []));
     byId('details-note').textContent = readout === 'unavailable' ? READINGS_UNAVAILABLE :
-      readout === 'legacy' ? 'Light, seed, regeneration, site and money are unavailable in this woodland.' :
+      readout === 'legacy' ? (scopeShowsMoney() ? 'Light, seed, regeneration, site and money are unavailable in this woodland.'
+        : 'Light, seed, regeneration and site readings are unavailable in this woodland.') :
         'Saving keeps this woodland in a named slot on this computer.';
     byId('facts').replaceChildren(
       pair('Experiment', e.experimentId), pair('Badge', hooks.experimentBadgeText(), 'wide'),

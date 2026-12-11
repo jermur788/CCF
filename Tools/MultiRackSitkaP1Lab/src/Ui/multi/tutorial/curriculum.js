@@ -39,6 +39,56 @@ export function lessonsOfScenario(scenarioId) {
   return LESSONS.filter((lesson) => (typeof lesson.scenarioId === 'string' ? lesson.scenarioId : null) === scenarioId);
 }
 
+// ---- Scenario 1 status for the Starting Menu (Demo 1 Woodland Builder packet) ------------------------------------------
+// Scenario 1 is finished when its last stage (the 50-year woodland) is complete. Pure: reads tutorial progress only.
+export function scenarioOneLessonIds() {
+  return lessonsOfScenario('scenario-1').filter(isStartable).map((lesson) => lesson.lessonId);
+}
+export function scenarioOneComplete(progress) {
+  const ids = scenarioOneLessonIds();
+  const last = ids[ids.length - 1];
+  const entry = progress && progress.lessons ? progress.lessons[last] : null;
+  return Boolean(entry && entry.completed === true);
+}
+// The lesson the adaptive Scenario 1 button opens: the stage already running, else the first unfinished stage, else Stage 1
+// again (Replay).
+export function scenarioOneTarget(progress) {
+  const ids = scenarioOneLessonIds();
+  if (scenarioOneComplete(progress)) return ids[0];
+  const lessons = progress && progress.lessons ? progress.lessons : {};
+  if (progress && ids.includes(progress.activeLessonId) && !(lessons[progress.activeLessonId] || {}).completed) return progress.activeLessonId;
+  return ids.find((id) => !(lessons[id] && lessons[id].completed)) || ids[0];
+}
+// What the adaptive Scenario 1 button does (Repair 1, finding 1). Decided BEFORE any record is cleared, so Replay can never
+// fall back to the still-active final stage: Replay always means Stage 1 on a fresh starter woodland (freshStarter: the
+// starter is created even if the open woodland has the starter's recipe, e.g. the 50-year woodland at a later year).
+export function scenarioOnePlan(progress) {
+  const ids = scenarioOneLessonIds();
+  if (scenarioOneComplete(progress)) {
+    return Object.freeze({ mode: 'replay', lessonId: ids[0], clearLessonIds: Object.freeze(ids.slice()), freshStarter: true });
+  }
+  return Object.freeze({ mode: 'continue-or-start', lessonId: scenarioOneTarget(progress), clearLessonIds: Object.freeze([]), freshStarter: false });
+}
+// Replay is pending until its fresh starter woodland exists (Repair 2, N3): the stage records are cleared only when the view
+// shows a NEW session that is the Scenario 1 starter at Year 0. Cancelling the unsaved-work guard keeps the old session, so
+// nothing is reset. Pure: the runner passes the pending record, the view and whether the view is the starter recipe.
+export function scenarioOneReplayReady(pending, view, isStarter) {
+  if (!pending || !view || view.sessionId === pending.fromSessionId) return false;
+  return Boolean(isStarter) && Boolean(view.source) && view.source.ecologicalYear === 0;
+}
+// Start / Continue / Replay, with the stage number to resume.
+export function scenarioOneButton(progress) {
+  const ids = scenarioOneLessonIds();
+  const lessons = progress && progress.lessons ? progress.lessons : {};
+  if (scenarioOneComplete(progress)) {
+    return Object.freeze({ mode: 'replay', title: 'Replay Scenario 1', sub: 'Completed ✓ · Transforming a Sitka Plantation, from Stage 1' });
+  }
+  const started = ids.some((id) => lessons[id] && (lessons[id].completed || (lessons[id].completedStepIds || []).length > 0));
+  if (!started) return Object.freeze({ mode: 'start', title: 'Start Guided Tutorial', sub: 'Scenario 1 · Transforming a Sitka Plantation' });
+  const stage = ids.indexOf(scenarioOneTarget(progress)) + 1;
+  return Object.freeze({ mode: 'continue', title: 'Continue Scenario 1', sub: 'Stage ' + stage + ' of ' + ids.length + ' · Transforming a Sitka Plantation' });
+}
+
 export const CHROME = Object.freeze({
   // Learn menu entry that reopens the Starting Menu (UI Redesign Slice 2; the painted introduction teaches what CCF is).
   introMenuText: 'Not sure where to begin?',
@@ -97,7 +147,7 @@ export const CHROME = Object.freeze({
   quickStartHeading: 'Quick start',
   scenarios: Object.freeze({
     'scenario-1': Object.freeze({ title: 'Scenario 1: Inherited Sitka Plantation',
-      note: 'Five stages over 50 years on a small two-rack Sitka spruce plot. Pure forestry: Money is off. Start any stage at any time.' }),
+      note: 'Five stages over 50 years on a small two-rack Sitka spruce plot. Pure forestry. Start any stage at any time.' }),
     'scenario-2': Object.freeze({ title: 'Scenario 2: Working Mixed Forest', note: 'Planned—not available yet.' }),
     'scenario-3': Object.freeze({ title: 'Scenario 3: New Farm Woodland', note: 'Planned—not available yet.' }),
   }),

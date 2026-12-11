@@ -1,0 +1,230 @@
+using SitkaP1.Core;
+
+namespace SitkaP1.Ui;
+
+internal sealed partial class PlayerApi
+{
+    // Demo 1 Woodland Builder (packet multi-2d-demo1-builder-unified-woodland-v1). The page posts the player's rectangle,
+    // rack count, oak / beech share, mature-edge choice and seed; Core builds the recipe (Demo1RectangularWoodland), validates
+    // it and generates the woodland. This file only passes Core's answers back: the area, the living-tree count, the per-rack
+    // counts and the RectangularSurroundAnchors (hedgerow setback, gateway and rack ends). No forestry, bounds or geometry is
+    // computed here or in JavaScript (D-020).
+
+    // A gentle "getting large" note starts here; Create stays enabled until Core's hard cap (ForestMakerBounds.MaxLivingStems).
+    private const int Demo1NearCapFromTrees = 2_500;
+
+    // The three ready-made rectangular woodlands. They are only builder starting values: each is posted back through the same
+    // preview / create path as a custom rectangle, so Core validates it exactly like any other choice.
+    private static readonly MultiDemo1PresetDto[] Demo1Presets =
+    {
+        new("mixed-showcase-3", "3-Rack Mixed Showcase",
+            "60/20/20 Sitka spruce, sessile oak and beech, with mature oak & beech on the outer edges",
+            new MultiDemo1Input(60, 80, 3, 20, 20, true, 418203)),
+        new("sitka-plantation-5", "5-Rack Sitka Plantation",
+            "Pure Sitka spruce, with mature oak & beech on the outer edges",
+            new MultiDemo1Input(80, 80, 5, 0, 0, true, 520731)),
+        new("practice-wood-2", "2-Rack Practice Wood",
+            "Pure Sitka spruce on the same small footprint as Scenario 1",
+            new MultiDemo1Input(40, 40, 2, 0, 0, false, 204015)),
+    };
+
+    private static ForestMakerRecipe BuildDemo1Recipe(MultiDemo1Input input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        return Demo1RectangularWoodland.CreateRecipe(
+            input.WidthM ?? throw new P1Refusal("Demo1BuilderIncomplete", "choose a width"),
+            input.LengthM ?? throw new P1Refusal("Demo1BuilderIncomplete", "choose a length"),
+            input.RackCount ?? throw new P1Refusal("Demo1BuilderIncomplete", "choose a rack count"),
+            input.OakPercent ?? 0,
+            input.BeechPercent ?? 0,
+            input.MatureEdge ?? false,
+            input.Seed ?? throw new P1Refusal("Demo1BuilderIncomplete", "choose a seed"));
+    }
+
+    private static MultiDemo1OptionsDto Demo1Options() => new(
+        ForestMakerBounds.MinSideM,
+        ForestMakerBounds.MaxSideM,
+        ForestMakerBounds.MinLanes,
+        ForestMakerBounds.MaxLanes,
+        Demo1RectangularWoodland.StartAgeYears,
+        ForestMakerBounds.MaxLivingStems,
+        Demo1NearCapFromTrees,
+        ForestMakerBounds.MinSeed,
+        ForestMakerBounds.MaxSeed,
+        new[]
+        {
+            new MultiDemo1SpeciesDto("sitka-spruce", "Sitka spruce"),
+            new MultiDemo1SpeciesDto("sessile-oak", "Sessile oak"),
+            new MultiDemo1SpeciesDto("beech", "European beech"),
+        },
+        Demo1Presets,
+        Demo1Presets[0].PresetId);
+
+    // POST api/multi/woodland/preview with { demo1: {...} }. A recipe above the living-tree cap is still described (its
+    // Core stem count and area) so the page can say why Create is disabled; every other refusal is returned as-is.
+    private static MultiDemo1PreviewDto BuildDemo1Preview(MultiDemo1Input input)
+    {
+        int livingCap = ForestMakerBounds.MaxLivingStems;
+        ForestMakerRecipe recipe;
+        try
+        {
+            recipe = BuildDemo1Recipe(input);
+        }
+        catch (P1Refusal refusal) when (refusal.Code == "ForestMakerStemCapExceeded")
+        {
+            // Same Core recipe without the final validation, used only to read Core's own stem count for the message.
+            var overCap = new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion, null,
+                input.WidthM!.Value, input.LengthM!.Value, input.RackCount!.Value, Demo1RectangularWoodland.StartAgeYears,
+                Demo1RectangularWoodland.StemsPerHa, input.Seed!.Value, ForestMakerSpeciesMix.CustomSplit,
+                input.OakPercent ?? 0, input.BeechPercent ?? 0)
+            {
+                IncludeMatureEdgeBroadleaves = input.MatureEdge ?? false,
+                RectangularBoundaryCellOwnership = true,
+            };
+            return new MultiDemo1PreviewDto(overCap.WidthM, overCap.LengthM, overCap.LaneCount,
+                overCap.WidthMm * (double)overCap.LengthMm / 10_000_000_000.0, overCap.TotalStems(), 0, 0, 0,
+                livingCap, NearCap: true, OverCap: true, Demo1RectangularWoodland.StartAgeYears,
+                Array.Empty<MultiDemo1RackDto>(), SurroundAnchorsFor(overCap, out string? overCapNote), overCapNote,
+                refusal.Message);
+        }
+
+        ForestMakerResult generated = ForestMakerGenerator.Generate(recipe);
+        var racks = new MultiDemo1RackDto[generated.Experiment.Areas.Count];
+        for (int i = 0; i < racks.Length; i++)
+        {
+            MultiAreaDefinition area = generated.Experiment.Areas[i];
+            ForestMakerLaneSummary lane = generated.Lanes[i];
+            racks[i] = new MultiDemo1RackDto(i, area.AreaId, area.Label,
+                Array.AsReadOnly(area.PolygonMm.Select(point => new MultiAreaVertex(point.XMm / 1000.0, point.YMm / 1000.0)).ToArray()),
+                lane.TotalStems);
+        }
+
+        int total = generated.TotalStems;
+        return new MultiDemo1PreviewDto(recipe.WidthM, recipe.LengthM, recipe.LaneCount, generated.TotalAreaHa, total,
+            generated.Lanes.Sum(l => l.SitkaCount), generated.Lanes.Sum(l => l.OakCount), generated.Lanes.Sum(l => l.BeechCount),
+            livingCap, NearCap: total >= Demo1NearCapFromTrees, OverCap: total > livingCap, recipe.StartAgeYears,
+            Array.AsReadOnly(racks), SurroundAnchorsFor(recipe, out string? note), note, null);
+    }
+
+    // Gateway widths offered to Core, widest first: Core's default 4 m, then narrower openings tried only when Core refuses the
+    // default because the gateway rack is narrower than 4 m (for example 30 m split into 8 racks). Core validates every value;
+    // this layer measures nothing and picks the first width Core accepts.
+    private static readonly double[] Demo1GatewayWidthLadderMetres =
+        { RectangularSurroundAnchors.DefaultGatewayWidthMetres, 3.5, 3.0, 2.5, 2.0 };
+
+    // Read-only projection of Core's RectangularSurroundAnchors for a Demo 1 rectangular recipe (null for every other
+    // woodland, which keeps its existing surround). When a narrower gateway was needed, the note says so in player words;
+    // when Core refuses every width, the anchors are omitted and the note says the plan has no gateway.
+    private static MultiSurroundAnchorsDto? SurroundAnchorsFor(ForestMakerRecipe recipe, out string? note)
+    {
+        note = null;
+        if (!recipe.RectangularBoundaryCellOwnership) return null;
+        RectangularSurroundAnchors? anchors = null;
+        foreach (double gatewayWidth in Demo1GatewayWidthLadderMetres)
+        {
+            try
+            {
+                anchors = RectangularSurroundAnchors.Create(recipe.WidthM, recipe.LengthM, recipe.LaneCount,
+                    RectangularSurroundAnchors.DefaultSetbackMetres, gatewayWidth);
+                break;
+            }
+            catch (P1Refusal refusal) when (refusal.Code == "RectangularSurroundGatewayWidthOutOfRange")
+            {
+                // Racks narrower than this gateway: try the next, narrower one.
+            }
+        }
+
+        if (anchors is null)
+        {
+            note = "These racks are too narrow for a field gateway, so the plan shows the hedgerow without one.";
+            return null;
+        }
+
+        if (anchors.MainEntrance.WidthMetres < RectangularSurroundAnchors.DefaultGatewayWidthMetres)
+            note = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"The racks are narrower than the usual 4 m gateway, so the gateway is {anchors.MainEntrance.WidthMetres:0.#} m wide.");
+
+        static MultiSurroundPointDto P(RectangularSurroundPoint p) => new(p.X, p.Y);
+        RectangularEntrance entrance = anchors.MainEntrance;
+        return new MultiSurroundAnchorsDto(
+            "engine:RectangularSurroundAnchors",
+            anchors.WidthMetres,
+            anchors.LengthMetres,
+            anchors.RackCount,
+            anchors.SetbackMetres,
+            Array.AsReadOnly(anchors.OuterBoundary.Select(P).ToArray()),
+            Array.AsReadOnly(anchors.HedgerowSetbackOutline.Select(P).ToArray()),
+            new MultiSurroundGatewayDto(entrance.RackIndex, P(entrance.Centre), entrance.WidthMetres, entrance.DepthMetres,
+                entrance.OutwardDirection, P(entrance.OutwardUnitNormal)),
+            Array.AsReadOnly(anchors.RackEndAlignmentPoints
+                .Select(r => new MultiSurroundRackEndsDto(r.RackIndex, P(r.South), P(r.North))).ToArray()));
+    }
+
+    private static MultiSurroundAnchorsDto? SurroundAnchorsFor(ForestMakerRecipe recipe) => SurroundAnchorsFor(recipe, out _);
+
+    private sealed record MultiDemo1Input(
+        int? WidthM,
+        int? LengthM,
+        int? RackCount,
+        int? OakPercent,
+        int? BeechPercent,
+        bool? MatureEdge,
+        int? Seed);
+
+    private sealed record MultiDemo1PresetDto(string PresetId, string Title, string Description, MultiDemo1Input Values);
+
+    private sealed record MultiDemo1SpeciesDto(string SpeciesId, string Label);
+
+    private sealed record MultiDemo1OptionsDto(
+        int MinSideM,
+        int MaxSideM,
+        int MinRackCount,
+        int MaxRackCount,
+        int StartAgeYears,
+        int LivingTreeCap,
+        int NearCapFromTrees,
+        int MinSeed,
+        int MaxSeed,
+        IReadOnlyList<MultiDemo1SpeciesDto> Species,
+        IReadOnlyList<MultiDemo1PresetDto> Presets,
+        string DefaultPresetId);
+
+    private sealed record MultiDemo1RackDto(int RackIndex, string AreaId, string Label, IReadOnlyList<MultiAreaVertex> Polygon,
+        int TotalStems);
+
+    private sealed record MultiDemo1PreviewDto(
+        int WidthM,
+        int LengthM,
+        int RackCount,
+        double AreaHa,
+        int LivingTrees,
+        int SitkaTrees,
+        int OakTrees,
+        int BeechTrees,
+        int LivingTreeCap,
+        bool NearCap,
+        bool OverCap,
+        int StartAgeYears,
+        IReadOnlyList<MultiDemo1RackDto> Racks,
+        MultiSurroundAnchorsDto? SurroundAnchors,
+        string? SurroundNote,
+        string? CapMessage);
+
+    private sealed record MultiSurroundPointDto(double X, double Y);
+
+    private sealed record MultiSurroundGatewayDto(int RackIndex, MultiSurroundPointDto Centre, double WidthM, double DepthM,
+        string OutwardDirection, MultiSurroundPointDto OutwardUnitNormal);
+
+    private sealed record MultiSurroundRackEndsDto(int RackIndex, MultiSurroundPointDto South, MultiSurroundPointDto North);
+
+    private sealed record MultiSurroundAnchorsDto(
+        string Source,
+        double WidthM,
+        double LengthM,
+        int RackCount,
+        double SetbackM,
+        IReadOnlyList<MultiSurroundPointDto> OuterBoundary,
+        IReadOnlyList<MultiSurroundPointDto> HedgerowSetbackOutline,
+        MultiSurroundGatewayDto Gateway,
+        IReadOnlyList<MultiSurroundRackEndsDto> RackEnds);
+}

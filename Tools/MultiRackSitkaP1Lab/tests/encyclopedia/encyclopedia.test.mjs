@@ -21,9 +21,13 @@ const LENS_PAGES = ['woodland-lens', 'trees-lens', 'regeneration-lens', 'harvest
 const CORE_13 = ['ccf', 'extraction-racks', 'sitka-spruce', 'sessile-oak', 'european-beech', 'crop-trees', 'crown-thinning',
   'average-dbh', 'basal-area', 'stand-stability', 'habitat-trees', 'planting-shelters', 'work-plans'];
 for (const id of LENS_PAGES) assert.ok(topicById(id), 'lens page ' + id);
-for (const lens of ['Woodland', 'Trees', 'Regeneration', 'Harvesting', 'Habitat']) {
+for (const lens of ['Woodland', 'Regeneration', 'Harvesting', 'Habitat']) {
   assert.ok(TOPICS.some((t) => t.title === lens + ' Lens' && t.category === 'lenses'), lens + ' Lens title');
 }
+// Unified Woodland View (Option 1): no Trees lens; its topic id stays as the stem-detail page inside the Woodland lens.
+assert.ok(!TOPICS.some((t) => t.title === 'Trees Lens'), 'no Trees Lens page');
+assert.equal(topicById('trees-lens').title, 'Reading a Tree', 'trees-lens id kept as Reading a Tree');
+assert.ok(!JSON.stringify(TOPICS).includes('Key 2 switches'), 'no stale Trees lens key copy');
 ok('one page for every lens: ' + LENS_PAGES.join(', '));
 for (const id of CORE_13) assert.ok(topicById(id), 'core topic ' + id);
 assert.equal(CORE_13.length, 13);

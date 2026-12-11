@@ -2246,3 +2246,114 @@ body[data-encyclopedia="open"] .start-menu-panel, body[data-encyclopedia="open"]
 .plan-metric[data-metric="basal"] .plan-metric-value { overflow: visible; white-space: normal; text-overflow: clip; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 /* R5: Growth & Response in History. The note shows only until the lesson runner fills the comparison. */
 #learn-then-now:not([hidden]) + .growth-response-empty { display: none; }
+
+/* ---- Demo 1 scope (packet multi-2d-demo1-builder-unified-woodland-v1): later-scenario systems stay in the page and the
+   engine, but Demo 1 screens never show them. store.js SCENARIO_SCOPES names each hidden system. ---- */
+body[data-scope="demo1"] [data-scope-hide~="demo1"] { display: none !important; }
+
+/* ---- Starting Menu: the Woodland Builder card and its lock overlay. Theme tokens only (no literal colour). ---- */
+.builder-tile { position: relative; overflow: hidden; }
+.builder-lock { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: .45rem; padding: 0 .8rem;
+  border-radius: inherit; background: color-mix(in srgb, var(--page) 82%, transparent); color: var(--s2-cream); font-size: .8rem; font-weight: 700; text-align: center; }
+.builder-lock[hidden] { display: none; }
+.builder-lock .ico { width: 1.1rem; height: 1.1rem; flex: none; color: var(--s2-butter); }
+.builder-tile[data-locked="true"] .start-tile-text { opacity: .45; }
+
+/* ---- Demo 1 Woodland Builder: a fixed two-column floating card that fits 1280 x 720 and 1920 x 1080 with no scrolling.
+   Existing theme tokens from the top of this file only (surfaces, lines, text, --s2-* floating-card tokens, --map-* /
+   --rack-pill-* for the plan, notice / alert for the tree-count states). No new colour variable and no literal colour
+   appears below; green marks (hedgerow, Habitat Tree ring) use --panel-3 edged with a light map token. ---- */
+dialog.demo1-builder { box-sizing: border-box; width: min(1240px, calc(100vw - 32px)); height: min(820px, calc(100vh - 32px));
+  max-width: none; max-height: none; padding: 20px 24px 18px; overflow: hidden; border: 1px solid var(--edge);
+  border-radius: var(--s2-panel-r); background: var(--panel); color: var(--text); box-shadow: var(--s2-shadow); font-family: var(--font-body); }
+dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
+.demo1-builder .d1-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex: none; }
+.demo1-builder .d1-eyebrow { margin: 0; color: var(--s2-butter); font-size: .68rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.demo1-builder .d1-title { margin: .15rem 0 .2rem; color: var(--text); font-family: var(--font-display); font-size: 1.9rem; font-weight: 500; line-height: 1.1; }
+.demo1-builder .d1-intro { margin: 0; max-width: 60ch; color: var(--muted); font-size: .86rem; }
+.demo1-builder .d1-chip { display: inline-flex; align-items: center; gap: .3rem; padding: .2rem .65rem; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--panel-2); color: var(--s2-butter); font-size: .74rem; font-weight: 700; white-space: nowrap; }
+.demo1-builder .d1-locked { margin: auto; max-width: 34rem; text-align: center; }
+.demo1-builder .d1-locked[hidden], .demo1-builder .d1-body[hidden] { display: none; }
+.demo1-builder .d1-locked-title { color: var(--text); font-family: var(--font-display); font-size: 1.5rem; font-weight: 500; }
+.demo1-builder .d1-body { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 20px; flex: 1; min-height: 0; }
+.demo1-builder .d1-left, .demo1-builder .d1-right { display: flex; flex-direction: column; gap: 9px; min-height: 0; }
+.demo1-builder .d1-section-title { margin: 0; color: var(--text); font-size: .9rem; font-weight: 700; }
+.demo1-builder .d1-hint { color: var(--muted); font-size: .74rem; font-weight: 500; }
+.demo1-builder .d1-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.demo1-builder .d1-preset { display: grid; gap: .1rem; align-content: start; min-height: 0; padding: .5rem .65rem; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--panel-2); color: var(--text); text-align: left; }
+.demo1-builder .d1-preset:hover { background: var(--panel-3); }
+.demo1-builder .d1-preset[aria-checked="true"] { border-color: var(--s2-butter); background: var(--panel-3); box-shadow: inset 0 0 0 1px var(--s2-butter); }
+.demo1-builder .d1-preset-title { font-size: .84rem; font-weight: 700; }
+.demo1-builder .d1-preset-meta { color: var(--s2-butter); font-size: .7rem; font-weight: 700; }
+.demo1-builder .d1-preset-desc { color: var(--muted); font-size: .7rem; line-height: 1.25; }
+.demo1-builder .d1-group { margin: 0; padding: .45rem .75rem .55rem; border: 1px solid var(--edge); border-radius: 10px; }
+.demo1-builder .d1-group legend { padding: 0 .3rem; color: var(--text); font-size: .82rem; font-weight: 700; }
+.demo1-builder .d1-row { display: grid; grid-template-columns: 7.2rem minmax(0, 1fr) 6.6rem; align-items: center; gap: .6rem; min-height: 30px; }
+.demo1-builder .d1-row label { color: var(--muted); font-size: .8rem; font-weight: 600; }
+.demo1-builder .d1-row input[type="range"] { width: 100%; min-height: 22px; margin: 0; padding: 0; border: 0; background: transparent; accent-color: var(--s2-butter); }
+.demo1-builder .d1-num { display: inline-flex; align-items: center; gap: .3rem; color: var(--muted); font-size: .76rem; }
+.demo1-builder .d1-num input { width: 3.6rem; min-height: 28px; padding: .1rem .3rem; font-variant-numeric: tabular-nums; }
+.demo1-builder .d1-stats { display: flex; align-items: center; gap: 1.1rem; margin-top: .3rem; }
+.demo1-builder .d1-stat { display: inline-flex; align-items: baseline; gap: .35rem; color: var(--muted); font-size: .76rem; }
+.demo1-builder .d1-stat strong { color: var(--text); font-family: var(--font-display); font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.demo1-builder .d1-age { margin-left: auto; }
+.demo1-builder .d1-mix { display: grid; gap: 2px; }
+.demo1-builder .d1-check { display: flex; align-items: center; justify-content: flex-start; gap: .5rem; color: var(--text); font-size: .82rem; }
+.demo1-builder .d1-check input[type="checkbox"] { flex: none; width: 1.05rem; height: 1.05rem; min-width: 0; min-height: 0; margin: 0; padding: 0; accent-color: var(--s2-butter); }
+.demo1-builder .d1-seed { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--muted); font-size: .8rem; }
+.demo1-builder .d1-seed input { width: 7.5rem; min-height: 28px; }
+.demo1-builder .d1-plan-wrap { flex: 1; min-height: 0; border: 1px solid var(--edge); border-radius: 12px; background: var(--map-legend-exterior); overflow: hidden; }
+.demo1-builder .d1-plan { display: block; width: 100%; height: 100%; }
+.demo1-builder .d1-plan-wrap.is-stale .d1-plan { opacity: .45; }
+.demo1-builder .d1-summary { margin: 0; color: var(--text); font-size: .86rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.demo1-builder .d1-key { display: flex; gap: 1rem; margin: 0; color: var(--muted); font-size: .74rem; }
+.demo1-builder .d1-key-item { display: inline-flex; align-items: center; gap: .35rem; }
+.demo1-builder .d1-sw { display: inline-block; width: .9rem; height: .55rem; border-radius: 2px; }
+.demo1-builder .d1-sw-rack { background: var(--interior); border: 1px dashed var(--map-rack-outline); }
+.demo1-builder .d1-sw-hedge { background: var(--panel-3); box-shadow: 0 0 0 1px var(--map-area-outline); }
+.demo1-builder .d1-sw-path { background: var(--ruler-ink); box-shadow: 0 0 0 1px var(--muted); }
+/* Tree-count states: the calm 2,500-3,000 note uses gold and the notice tokens; above 3,000 (Create disabled) uses the alert tokens. */
+.demo1-builder .d1-note { margin: 0; min-height: 1.1em; padding: 0 .1rem; border-radius: 8px; color: var(--muted); font-size: .78rem; }
+.demo1-builder .d1-note[data-tone="near"] { padding: .3rem .55rem; border: 1px solid var(--notice-line); border-left: 3px solid var(--gold); background: var(--notice-bg); color: var(--notice-text); }
+.demo1-builder .d1-note[data-tone="over"], .demo1-builder .d1-note[data-tone="refused"] { padding: .3rem .55rem; border: 1px solid var(--alert-line); border-left: 3px solid var(--danger-edge); background: var(--alert-bg); color: var(--text); }
+.demo1-builder .d1-unsaved { padding: .5rem .7rem; border: 1px solid var(--notice-line); border-radius: 10px; background: var(--notice-bg); color: var(--text); font-size: .8rem; }
+.demo1-builder .d1-unsaved strong { color: var(--notice-text); }
+.demo1-builder .d1-unsaved[hidden] { display: none; }
+.demo1-builder .d1-unsaved p { margin: 0; }
+.demo1-builder .d1-unsaved-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem !important; }
+.demo1-builder .d1-actions { display: flex; justify-content: flex-end; gap: .6rem; margin: 0; }
+/* Bird's-eye plan: the same tokens the map uses for its surround, woodland floor, rack outlines, rack pills and labels. */
+.d1-plan .d1-plan-ground { fill: var(--map-legend-exterior); }
+.d1-plan .d1-plan-floor { fill: var(--interior); stroke: var(--map-area-outline); }
+.d1-plan .d1-plan-rack { fill: var(--interior); stroke: var(--map-rack-outline); stroke-opacity: var(--map-rack-outline-opacity); }
+.d1-plan .d1-plan-rack.is-alt { fill: color-mix(in srgb, var(--map-rack-outline) 10%, var(--interior)); }
+.d1-plan .d1-plan-rackline { fill: none; stroke: var(--map-rack-outline); stroke-opacity: .55; }
+.d1-plan .d1-plan-rackline.is-entrance { stroke: var(--map-rack-outline-active); stroke-opacity: 1; }
+.d1-plan .d1-plan-hedge-edge { fill: none; stroke: var(--map-area-outline); stroke-linejoin: round; stroke-linecap: round; }
+.d1-plan .d1-plan-hedge { fill: none; stroke: var(--panel-3); stroke-linejoin: round; stroke-linecap: round; }
+.d1-plan .d1-plan-path { fill: var(--ruler-ink); }
+.d1-plan .d1-plan-post { fill: var(--map-grid-label); }
+.d1-plan .d1-plan-label { fill: var(--rack-pill-text); stroke: var(--rack-pill-bg); paint-order: stroke; stroke-linejoin: round; font-family: var(--font-body); font-weight: 700; }
+.d1-plan .d1-plan-dim { fill: var(--map-grid-label); stroke: var(--map-label-halo); paint-order: stroke; stroke-linejoin: round; font-family: var(--font-body); font-weight: 700; }
+/* Map Key (Unified Woodland View): Habitat Tree ring = a --panel-3 green band on a light --muted edge; Crop candidate = --crop. */
+.legend-habitat-ring-edge { fill: none; stroke: var(--muted); }
+.legend-habitat-ring { fill: none; stroke: var(--panel-3); }
+.legend-candidate-ring { fill: none; }
+.legend-candidate-ring.is-crop { stroke: var(--crop); }
+.legend-candidate-ring.is-habitat { stroke: var(--muted); }
+@media (max-width: 1599px), (max-height: 900px) {
+  dialog.demo1-builder { padding: 14px 18px 12px; }
+  dialog.demo1-builder[open] { gap: 8px; }
+  .demo1-builder .d1-title { font-size: 1.45rem; }
+  .demo1-builder .d1-intro { font-size: .78rem; }
+  .demo1-builder .d1-body { gap: 14px; }
+  .demo1-builder .d1-left, .demo1-builder .d1-right { gap: 6px; }
+  .demo1-builder .d1-preset { padding: .35rem .5rem; }
+  .demo1-builder .d1-preset-desc { display: none; }
+  .demo1-builder .d1-row { min-height: 26px; grid-template-columns: 6rem minmax(0, 1fr) 6.2rem; }
+  .demo1-builder .d1-num input, .demo1-builder .d1-seed input { min-height: 24px; }
+  .demo1-builder .d1-group { padding: .3rem .6rem .4rem; }
+  .demo1-builder .d1-seed .d1-hint { display: none; }
+}

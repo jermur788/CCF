@@ -3,7 +3,7 @@ import { announce, applyPayload, call, clearAlert, currentFence, lockCommands, r
 import { openDialog, reread } from '../commands.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { el, fixed, label, lightIndexText, plural, table } from '../dom.js';
-import { treeLabel, areaShort, byId, draftTotal, isEconomyEnabled, isMultiLaneStand, hooks, pct1, reviewStopText, scotsPineEcology, speciesLabel, state } from '../store.js';
+import { treeLabel, areaShort, byId, draftTotal, isEconomyEnabled, scopeShowsMoney, isMultiLaneStand, hooks, pct1, reviewStopText, scotsPineEcology, speciesLabel, state } from '../store.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { showPane } from './work-plan.js';
   // ---- Phase 1 Step 2: Skip to Review, On-Demand History Drawer, and On-Demand Structure Panel -----------------------
@@ -675,7 +675,8 @@ import { showPane } from './work-plan.js';
         { label: 'Left as deadwood', cls: 's6', points: t.years.map((yr) => ({ year: yr.year, value: yr.economy ? yr.economy.cumulativeDeadwoodVolumeM3 : null })) },
       ], note: last ? 'Recorded timber income to date: ' + last.economy.cumulativeTimberRevenueDisplay +
         (last.economy.closingCashDisplay ? ' · cash at Year ' + last.year + ': ' + last.economy.closingCashDisplay : '') : null }));
-    } else {
+    } else if (scopeShowsMoney()) {
+      // Demo 1 (pure forestry) shows no money card at all; later scenarios keep the honest NOT RECORDED card.
       charts.push(el('figure', { class: 'tl-chart tl-chart-empty', 'data-chart': 'timber' },
         el('figcaption', null, el('strong', null, 'Timber and money')), provPill('NOT RECORDED'),
         el('p', { class: 'small-note' }, 'Money is Off: timber sales, income and cash are not recorded (never shown as €0).')));
@@ -685,7 +686,8 @@ import { showPane } from './work-plan.js';
     nodes.push(el('p', { class: 'small-note tl-foot' },
       deadwood ? el('span', null, provPill(deadwood.provenance || 'CURRENT'), ' Deadwood now (Year ' + deadwood.asOfYear + '): ' +
         plural(deadwood.count, 'record', 'records') + (typeof deadwood.volumeM3 === 'number' ? ' · ' + fixed(deadwood.volumeM3, 2) + ' m³' : '') + '. ') : null,
-      t.deadwoodNote + ' ' + t.wholeWoodlandNote));
+      // Repair 2: the server's deadwood note talks about Money On; Demo 1 shows the whole-woodland note only.
+      (scopeShowsMoney() ? t.deadwoodNote + ' ' : '') + t.wholeWoodlandNote));
     nodes.push(el('p', { class: 'small-note' }, 'Select a year in the list or click a chart to see that year. Thinning marks show executed Fell work only, not pending or approved plans.'));
     return nodes;
   }
@@ -739,7 +741,8 @@ import { showPane } from './work-plan.js';
       const eh = state.historyEconomyDetail;
       facts.push(['Timber income credited, Year ' + Y, eh && eh.year === Y ? eh.totalTimberRevenueDisplay : 'Loading…']);
       facts.push(['Net cash, Year ' + Y, eh && eh.year === Y ? eh.netCashDeltaDisplay : 'Loading…']);
-    } else {
+    } else if (scopeShowsMoney()) {
+      // Repair 2: Demo 1 (pure forestry) has no money row at all.
       facts.push(['Timber and cash', 'Not recorded (Money Off)']);
     }
     parts.push(el('dl', { class: 'yr-facts' }, ...facts.map(([k, v]) => el('div', null, el('dt', null, k), el('dd', null, v)))));
@@ -1163,7 +1166,8 @@ import { showPane } from './work-plan.js';
       el('div', { class: 'history-card-head' },
         el('h3', null, 'What History does not record'),
         provPill('NOT RECORDED')),
-      el('ul', { class: 'disclosure-list' }, ...(d.notRecordedDisclosures || []).map((item) => {
+      // Repair 2: Demo 1 never mentions financial records.
+      el('ul', { class: 'disclosure-list' }, ...(d.notRecordedDisclosures || []).filter((item) => scopeShowsMoney() || item.fieldKey !== 'FinancialLedger').map((item) => {
         const [title, description] = HISTORY_DISCLOSURES[item.fieldKey] || ['Other readings', 'History does not store these readings.'];
         return el('li', null,
           el('div', null, provPill(item.provenanceLabel || 'NOT RECORDED'), ' ', el('strong', null, title)),

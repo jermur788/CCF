@@ -598,7 +598,9 @@ function deriveEntrance(fp, hedgeLines, perimeter, laneZ, spec, dims) {
   };
   const cross = lineHits(0)[0];
   if (!cross) return none('the access road does not cross the perimeter hedge');
-  const half = E.clearWidthM / 2;
+  const clearWidthSpecM = Number.isFinite(spec.clearWidthM) && spec.clearWidthM > 0 ? spec.clearWidthM : E.clearWidthM;
+  const roadWidthSpecM = Number.isFinite(spec.roadWidthM) && spec.roadWidthM > 0 ? spec.roadWidthM : E.roadWidthM;
+  const half = clearWidthSpecM / 2;
   const near = (x, z) => Math.abs(acrossOf(x, z)) < half && Math.abs(along(x, z) - cross.along) < E.bandM;
   const removedIndex = new Set(perimeter.filter((p) => surroundPlanOutline(p, dims.blobMaxRadius, 32).some(([x, z]) => near(x, z))));
   const endCaps = [];
@@ -632,7 +634,7 @@ function deriveEntrance(fp, hedgeLines, perimeter, laneZ, spec, dims) {
   // From there the road drops straight south to the lane if that drop stays clear of the stand; otherwise it follows the
   // road contour round the outside of the woodland (shorter way first) to the first point whose drop is clear. So the
   // approach never crosses the stand, whatever the footprint's shape.
-  const halfRoad = E.roadWidthM / 2;
+  const halfRoad = roadWidthSpecM / 2;
   const roadLoops = contourLines(fp, E.roadContourOffsetM, 1.0);
   const dropClear = (x, z) => {
     const zl = laneZ(x);
@@ -686,9 +688,9 @@ function deriveEntrance(fp, hedgeLines, perimeter, laneZ, spec, dims) {
       reason: null,
       centre: Object.freeze({ xM: r3(cross.x), zM: r3(cross.z) }),
       axis: Object.freeze({ x: r3(d.x), z: r3(d.z) }),
-      alignedWith: 'the central extraction rack (the road leaves the woodland along the rack line)',
+      alignedWith: spec.alignedWith || 'the central extraction rack (the road leaves the woodland along the rack line)',
       rackEnd: Object.freeze({ xM: r3(end.xM), zM: r3(end.zM) }),
-      widthM: E.clearWidthM,
+      widthM: clearWidthSpecM,
       // Clear width between the two hedge ends: at the largest lump bulges (conservative), nominal, and at the smallest.
       clearWidthM: r3(clearWidthM),
       clearWidthNominalM: r3(clearWidthNominalM),
@@ -710,9 +712,69 @@ function deriveEntrance(fp, hedgeLines, perimeter, laneZ, spec, dims) {
       shape: turns <= 0 ? 'straight' : turns === 1 ? (collinear(line) ? 'straight' : 'L') : 'around',
       line: Object.freeze(line.map((p) => Object.freeze([p[0], p[1]]))),
       lengthM,
-      widthM: E.roadWidthM,
+      widthM: roadWidthSpecM,
     }),
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Multi-size rectangular anchors (packet multi-2d-demo1-builder-unified-woodland-v1). A Demo 1 rectangular woodland carries
+// Core's RectangularSurroundAnchors (api/multi/** recipe.surroundAnchors): the outer boundary, the hedgerow setback outline,
+// the gateway (rack, centre, width, outward direction) and every rack's south / north end, in flat local metres (X east,
+// Y north; the same frame as the rack polygons, so Y is this module's zM). With them, the surround no longer guesses:
+//   - footprint: Core's outer boundary when every rack is displayed (otherwise the displayed racks, as before);
+//   - perimeter hedge line: Core's setback plus SURROUND_ANCHOR_HEDGE_MARGIN_M (2 m + 0.8 m = the frozen 2.8 m), so the hedge
+//     and the hedgerow trees grow with the setback for every plot size;
+//   - entrance: the gateway rack's own end line (south end = Core's gateway centre), a clear opening of the gateway width
+//     plus SURROUND_ANCHOR_GATEWAY_EASE_M and a gravel path exactly the gateway width.
+// Presentation only: these numbers are read, never recomputed; without anchors nothing changes.
+// ---------------------------------------------------------------------------------------------------------------
+export const SURROUND_ANCHOR_HEDGE_MARGIN_M = 0.8;
+export const SURROUND_ANCHOR_GATEWAY_EASE_M = 1.0;
+
+const finitePoint = (p) => p && Number.isFinite(p.x) && Number.isFinite(p.y);
+
+// Validates the anchors object read from the frame; returns null when anything is missing (the caller then falls back).
+export function normaliseSurroundAnchors(anchors) {
+  const a = anchors;
+  if (!a || typeof a !== 'object') return null;
+  if (!(a.widthM > 0) || !(a.lengthM > 0) || !(a.setbackM > 0) || !Array.isArray(a.outerBoundary) || a.outerBoundary.length < 3) return null;
+  if (!a.outerBoundary.every(finitePoint) || !Array.isArray(a.rackEnds) || a.rackEnds.length < 1) return null;
+  const g = a.gateway;
+  if (!g || !finitePoint(g.centre) || !(g.widthM > 0)) return null;
+  const rack = a.rackEnds.find((r) => r && r.rackIndex === g.rackIndex);
+  if (!rack || !finitePoint(rack.south) || !finitePoint(rack.north)) return null;
+  return a;
+}
+
+// The surround options derived from Core's anchors for the displayed areas (pure). See the block comment above.
+export function surroundOptionsFromAnchors(anchors, areas) {
+  const a = normaliseSurroundAnchors(anchors);
+  if (!a) return null;
+  const g = a.gateway;
+  const rack = a.rackEnds.find((r) => r.rackIndex === g.rackIndex);
+  const fp = surroundFootprintOf(areas);
+  const tol = 0.05;
+  const coversBoundary = Boolean(fp) && Math.abs(fp.minXM) <= tol && Math.abs(fp.minZM) <= tol
+    && Math.abs(fp.maxXM - a.widthM) <= tol && Math.abs(fp.maxZM - a.lengthM) <= tol;
+  const boundaryArea = { areaId: 'core-outer-boundary', polygon: a.outerBoundary.map((p) => ({ xm: p.x, zm: p.y })) };
+  return Object.freeze({
+    footprintAreas: coversBoundary ? [boundaryArea] : areas,
+    footprintSource: coversBoundary ? 'engine outer boundary' : 'displayed racks (not every rack is displayed)',
+    hedgeOffsetM: a.setbackM + SURROUND_ANCHOR_HEDGE_MARGIN_M,
+    entrance: Object.freeze({
+      rackStart: Object.freeze({ xM: rack.north.x, zM: rack.north.y }),
+      rackEnd: Object.freeze({ xM: g.centre.x, zM: g.centre.y }),
+      clearWidthM: g.widthM + SURROUND_ANCHOR_GATEWAY_EASE_M,
+      roadWidthM: g.widthM,
+      alignedWith: 'engine gateway: rack ' + (g.rackIndex + 1) + ' of ' + a.rackEnds.length + ' (RectangularSurroundAnchors)',
+    }),
+    summary: Object.freeze({
+      source: a.source || 'engine:RectangularSurroundAnchors',
+      widthM: a.widthM, lengthM: a.lengthM, rackCount: a.rackEnds.length, setbackM: a.setbackM,
+      gateway: Object.freeze({ rackIndex: g.rackIndex, xM: g.centre.x, zM: g.centre.y, widthM: g.widthM, outward: g.outwardDirection || 'South' }),
+    }),
+  });
 }
 
 // True when a plan outline point comes within the access road corridor (half width + margin) of any road leg.
@@ -732,6 +794,13 @@ function roadCorridorHit(road, x, z, margin) {
 // { rackStart: { xM, zM }, rackEnd: { xM, zM } }, the central extraction rack line between the plots (a presentation
 // derivation the caller already drew); with it the perimeter hedge gets one entrance and an outside gravel access road.
 export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options = {}) {
+  // options.anchors: Core's RectangularSurroundAnchors (Demo 1 rectangular woodlands); see surroundOptionsFromAnchors.
+  const anchored = options && options.anchors ? surroundOptionsFromAnchors(options.anchors, areas) : null;
+  if (anchored) {
+    dims = Object.freeze({ ...dims, hedgeOffsetM: anchored.hedgeOffsetM });
+    options = { ...options, entrance: anchored.entrance };
+    areas = anchored.footprintAreas;
+  }
   const fp = surroundFootprintOf(areas);
   const base = {
     option: 'round-2-option-3-sheltered-valley-farmland',
@@ -1036,6 +1105,9 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
     footprint: fp,
     dims,
     extent: Object.freeze({ minXM: cxM - reach, maxXM: cxM + reach, minZM: czM - reach, maxZM: czM + reach }),
+    // Core's anchors when they drove this layout (null otherwise): the source, plot, setback and gateway it followed.
+    anchors: anchored ? Object.freeze({ ...anchored.summary, footprint: anchored.footprintSource, hedgeOffsetM: dims.hedgeOffsetM,
+      entranceAligned: Boolean(entrance.available) }) : null,
     perimeter: Object.freeze({ offsetM: dims.hedgeOffsetM, line: hedgeLines[0], lines: hedgeLines, loops: hedgeLines.length,
       follows: 'outside contour of the union of the displayed rack polygons', plants: perimeter.length, sides: Object.freeze(sides),
       species: Object.freeze(speciesCount), continuous: !entrance.available, gate: false, surveyLine: false, cornerPegs: false,

@@ -5,7 +5,7 @@
 import { announce, applyPayload, clearAlert, currentFence, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
 import { openDialog } from '../commands.js';
 import { el, fixed } from '../dom.js';
-import { byId, hooks, isMultiLaneStand, rackText, resetSessionUiState, state } from '../store.js';
+import { DEMO1_SPECIES_IDS, balanceMix, byId, demo1NormaliseEntry, demo1ParseEntry, demo1AcceptPreview, demo1MarkChanged, demo1MarkInvalid, demo1PreviewTracker, demo1RefusalText, demo1SubmittableRequest, demo1ValidateForm, demo1CreateState, demo1FormFromPreset, demo1NeedsUnsavedChoice, demo1PlanModel, demo1Request, demo1Summary, hooks, isMultiLaneStand, rackText, resetSessionUiState, state } from '../store.js';
 import { jsonCall, noticeOf } from './saves.js';
 
 let previewTimer = 0;
@@ -753,4 +753,354 @@ export function onWoodlandCancelDiscard() {
   byId('woodland-confirm-box').hidden = true;
   pendingCreate = null;
   byId('woodland-create').focus();
+}
+
+// ---- Demo 1 Woodland Builder (packet multi-2d-demo1-builder-unified-woodland-v1) -------------------------------------------
+// The New Woodland path for Demo 1: three ready-made rectangles, then width, length, equal racks, a three-species mix that
+// always totals 100 %, the mature-edge choice and a seed. Every number shown (area, living trees, racks, hedgerow outline,
+// gateway, rack ends) is Core's answer from POST api/multi/woodland/preview { demo1 }; Create posts choice 'demo1' with the
+// same values. Starting Age is fixed at Core's Demo 1 age and only displayed. No forestry or geometry is computed here.
+// track: store.js demo1PreviewTracker (sequence, current preview, the exact request it answered, refusal, last drawn plan).
+// lastGood: the values of the last preview Core accepted (where an emptied number box returns on change).
+const demo1 = { options: null, form: null, track: demo1PreviewTracker(), timer: 0, wired: false, lastGood: null };
+
+// '' and partial text read as NaN (never 0), so a cleared box is never rewritten while the player types (Repair 2, N4).
+function d1Number(id) {
+  return demo1ParseEntry(byId(id).value);
+}
+
+function setDemo1Pair(baseId, value) {
+  const box = byId(baseId);
+  const range = byId(baseId + '-range');
+  if (box && String(box.value) !== String(value)) box.value = String(value);
+  if (range && String(range.value) !== String(value)) range.value = String(value);
+}
+
+function renderDemo1Presets() {
+  const host = byId('demo1-presets');
+  const presets = demo1.options ? demo1.options.presets : [];
+  host.replaceChildren(...presets.map((preset) => {
+    const v = preset.values;
+    const meta = v.widthM + ' × ' + v.lengthM + ' m · ' + v.rackCount + ' racks · Age ' + demo1.options.startAgeYears;
+    const card = el('button', { type: 'button', class: 'd1-preset', role: 'radio', 'data-d1-preset': preset.presetId,
+      'aria-checked': String(demo1.form && demo1.form.presetId === preset.presetId) },
+    el('span', { class: 'd1-preset-title' }, preset.title),
+    el('span', { class: 'd1-preset-meta' }, meta),
+    el('span', { class: 'd1-preset-desc' }, preset.description));
+    return card;
+  }));
+}
+
+function renderDemo1Mix() {
+  const host = byId('demo1-mix');
+  const species = demo1.options ? demo1.options.species : [];
+  if (host.children.length !== species.length) {
+    host.replaceChildren(...species.map((s) => el('div', { class: 'd1-row' },
+      el('label', { for: 'demo1-mix-' + s.speciesId + '-range' }, s.label),
+      el('input', { id: 'demo1-mix-' + s.speciesId + '-range', type: 'range', min: '0', max: '100', step: '1', 'data-d1-mix': s.speciesId }),
+      el('span', { class: 'd1-num' }, el('input', { id: 'demo1-mix-' + s.speciesId, type: 'number', min: '0', max: '100', step: '1',
+        'data-d1-mix': s.speciesId, 'aria-label': s.label + ' share in per cent' }), ' %'))));
+  }
+  for (const s of species) setDemo1Pair('demo1-mix-' + s.speciesId, demo1.form.mix[s.speciesId]);
+  const total = DEMO1_SPECIES_IDS.reduce((t, id) => t + (Number(demo1.form.mix[id]) || 0), 0);
+  byId('demo1-mix-total').textContent = 'Total ' + total + '%' + (total === 100 ? ' ✓' : '');
+}
+
+function renderDemo1Controls() {
+  const o = demo1.options;
+  for (const [id, min, max] of [['demo1-width', o.minSideM, o.maxSideM], ['demo1-length', o.minSideM, o.maxSideM],
+    ['demo1-racks', o.minRackCount, o.maxRackCount]]) {
+    for (const node of [byId(id), byId(id + '-range')]) { node.min = String(min); node.max = String(max); }
+  }
+  setDemo1Pair('demo1-width', demo1.form.widthM);
+  setDemo1Pair('demo1-length', demo1.form.lengthM);
+  setDemo1Pair('demo1-racks', demo1.form.rackCount);
+  byId('demo1-age').textContent = 'Age ' + o.startAgeYears;
+  byId('demo1-edge').checked = demo1.form.matureEdge === true;
+  byId('demo1-seed').min = String(o.minSeed);
+  byId('demo1-seed').max = String(o.maxSeed);
+  byId('demo1-seed').value = String(demo1.form.seed);
+  renderDemo1Mix();
+  renderDemo1Presets();
+}
+
+function svgNode(tag, attrs, text) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) node.setAttribute(k, String(v));
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// Draws demo1PlanModel (store.js): Core's racks, hedgerow setback with the gateway gap, and the entrance path. Colours come
+// only from CSS classes in multi.css (theme tokens and the stand view's mirrored palette); here only geometry and sizes.
+function renderDemo1Plan(model) {
+  const plan = byId('demo1-plan');
+  plan.replaceChildren();
+  if (!model) return;
+  plan.setAttribute('viewBox', model.viewBox);
+  plan.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  const fs = model.fontSize;
+  const [vx, vy, vw, vh] = model.viewBox.split(' ').map(Number);
+  plan.append(svgNode('rect', { class: 'd1-plan-ground', x: vx, y: vy, width: vw, height: vh }));
+  if (model.path) plan.append(svgNode('rect', { class: 'd1-plan-path', x: model.path.x, y: model.path.y, width: model.path.width, height: model.path.height, 'data-d1': 'entrance-path' }));
+  plan.append(svgNode('rect', { class: 'd1-plan-floor', x: 0, y: 0, width: model.outer.width, height: model.outer.height, 'stroke-width': fs * 0.08, 'data-d1': 'boundary' }));
+  model.racks.forEach((rack, i) => {
+    plan.append(svgNode('polygon', { class: 'd1-plan-rack' + (i % 2 ? ' is-alt' : ''), points: rack.points, 'stroke-width': fs * 0.05, 'data-d1-rack': rack.number }));
+    plan.append(svgNode('line', { ...rack.centreLine, class: 'd1-plan-rackline' + (rack.entrance ? ' is-entrance' : ''), 'stroke-width': fs * (rack.entrance ? 0.14 : 0.08), 'stroke-dasharray': (fs * 0.5) + ' ' + (fs * 0.35) }));
+    plan.append(svgNode('text', { class: 'd1-plan-label', x: rack.labelX, y: rack.labelY + fs * 0.4, 'font-size': fs, 'stroke-width': fs * 0.3, 'text-anchor': 'middle', 'data-d1-rack-label': rack.number }, String(rack.number)));
+  });
+  if (model.hedge) {
+    plan.append(svgNode('polyline', { class: 'd1-plan-hedge-edge', points: model.hedge, 'stroke-width': fs * 0.95 }));
+    plan.append(svgNode('polyline', { class: 'd1-plan-hedge', points: model.hedge, 'stroke-width': fs * 0.75, 'data-d1': 'hedgerow' }));
+  }
+  if (model.gateway) {
+    for (const x of [model.gateway.x1, model.gateway.x2]) plan.append(svgNode('circle', { class: 'd1-plan-post', cx: x, cy: model.gateway.y, r: fs * 0.28, 'data-d1': 'gateway-post' }));
+  }
+  plan.append(svgNode('text', { class: 'd1-plan-dim', x: model.dims.width.x, y: model.dims.width.y, 'font-size': fs * 0.9, 'stroke-width': fs * 0.25, 'text-anchor': 'middle' }, model.dims.width.text));
+  plan.append(svgNode('text', { class: 'd1-plan-dim', x: model.dims.length.x, y: model.dims.length.y, 'font-size': fs * 0.9, 'stroke-width': fs * 0.25, 'text-anchor': 'middle',
+    transform: 'rotate(90 ' + model.dims.length.x + ' ' + model.dims.length.y + ')' }, model.dims.length.text));
+}
+
+function renderDemo1Preview() {
+  const t = demo1.track;
+  const p = t.preview;
+  // While a change waits for Core (or after a refusal) nothing from the old preview is shown as current: the figures go
+  // blank, Create is disabled and the last plan is greyed until the matching reply arrives.
+  byId('demo1-area').textContent = p ? Number(p.areaHa).toFixed(2) + ' ha' : '–';
+  byId('demo1-trees').textContent = p ? Number(p.livingTrees).toLocaleString('en-GB') : '–';
+  byId('demo1-summary').textContent = p ? demo1Summary(p) : (t.pending ? 'Updating the preview…' : '');
+  const refusal = t.refusal ? { message: demo1RefusalText(t.refusal, demo1.options) } : null;
+  const create = demo1CreateState(p, { busy: t.pending, refusal });
+  const note = byId('demo1-note');
+  const surround = p && p.surroundNote ? ' ' + p.surroundNote : '';
+  note.textContent = (create.message || '') + surround;
+  note.setAttribute('data-tone', create.tone);
+  byId('demo1-create').disabled = create.disabled || state.busy || !demo1SubmittableRequest(t, demo1.form);
+  const drawn = p || t.lastPlan;
+  byId('demo1-plan').closest('.d1-plan-wrap').classList.toggle('is-stale', !p);
+  renderDemo1Plan(drawn ? demo1PlanModel(drawn) : null);
+}
+
+async function requestDemo1Preview(seq) {
+  if (!demo1.form || seq !== demo1.track.seq) return;
+  const request = demo1Request(demo1.form);
+  const outcome = await jsonCall('api/multi/woodland/preview', 'POST', { demo1: request });
+  const ok = outcome.kind === 'ok' && outcome.payload && outcome.payload.valid && outcome.payload.demo1;
+  // An older reply (the player changed something since) is dropped here and can never re-enable Create.
+  if (!demo1AcceptPreview(demo1.track, seq, request, ok ? outcome.payload.demo1 : null, ok ? null : noticeOf(outcome))) return;
+  if (ok) demo1.lastGood = request;
+  renderDemo1Preview();
+}
+
+// Every change: the current preview is invalid at once (new sequence, Create disabled), then one request after a short pause.
+function scheduleDemo1Preview() {
+  if (demo1.timer) window.clearTimeout(demo1.timer);
+  demo1.timer = 0;
+  byId('demo1-unsaved').hidden = true;
+  const invalid = demo1ValidateForm(demo1.form, demo1.options);
+  if (invalid) {
+    demo1MarkInvalid(demo1.track, invalid);
+    renderDemo1Preview();
+    return;
+  }
+  const seq = demo1MarkChanged(demo1.track);
+  renderDemo1Preview();
+  demo1.timer = window.setTimeout(() => { demo1.timer = 0; requestDemo1Preview(seq); }, 150);
+}
+
+// A manual change makes the form a custom rectangle (no preset card stays selected). A typed value is kept as typed (so an
+// out-of-range number gets the plain-words note) and the slider follows when it can.
+function onDemo1Input(event) {
+  const t = event.target;
+  if (!t || !demo1.form) return;
+  const pair = t.getAttribute('data-d1-pair') || (['demo1-width', 'demo1-length', 'demo1-racks'].includes(t.id) ? t.id : null);
+  const mixId = t.getAttribute('data-d1-mix');
+  if (pair) {
+    const value = d1Number(t.id);
+    // Typing in a box moves only its slider (the box keeps exactly what was typed); dragging a slider writes its box.
+    if (t.type === 'range') setDemo1Pair(pair, value);
+    else if (Number.isFinite(value)) { const range = byId(pair + '-range'); if (range) range.value = String(value); }
+    demo1.form[{ 'demo1-width': 'widthM', 'demo1-length': 'lengthM', 'demo1-racks': 'rackCount' }[pair]] = Number.isFinite(value) ? value : t.value;
+  } else if (mixId) {
+    demo1.form.mix = balanceMix(demo1.form.mix, mixId, t.value);
+    renderDemo1Mix();
+  } else if (t.id === 'demo1-edge') {
+    demo1.form.matureEdge = t.checked;
+  } else if (t.id === 'demo1-seed') {
+    const seed = d1Number('demo1-seed');
+    demo1.form.seed = Number.isFinite(seed) ? seed : t.value;
+  } else {
+    return;
+  }
+  demo1.form.presetId = null;
+  renderDemo1Presets();
+  scheduleDemo1Preview();
+}
+
+// change (blur / Enter) on a number box: settle it into Core's bounds, or back to the last good value when left empty.
+function onDemo1BoxSettled(event) {
+  const t = event.target;
+  const o = demo1.options;
+  if (!t || !o || !demo1.form || t.type !== 'number') return;
+  const spec = { 'demo1-width': ['widthM', o.minSideM, o.maxSideM], 'demo1-length': ['lengthM', o.minSideM, o.maxSideM],
+    'demo1-racks': ['rackCount', o.minRackCount, o.maxRackCount], 'demo1-seed': ['seed', o.minSeed, o.maxSeed] }[t.id];
+  if (!spec) return;
+  const [field, min, max] = spec;
+  const lastGood = demo1.lastGood && Number.isFinite(demo1.lastGood[field]) ? demo1.lastGood[field] : min;
+  const value = demo1NormaliseEntry(t.value, min, max, lastGood);
+  if (String(value) === t.value && demo1.form[field] === value) return;
+  if (t.id === 'demo1-seed') t.value = String(value);
+  else setDemo1Pair(t.id, value);
+  demo1.form[field] = value;
+  scheduleDemo1Preview();
+}
+
+function onDemo1PresetClick(event) {
+  const card = event.target.closest('[data-d1-preset]');
+  if (!card || !demo1.options) return;
+  const preset = demo1.options.presets.find((p) => p.presetId === card.getAttribute('data-d1-preset'));
+  if (!preset) return;
+  demo1.form = demo1FormFromPreset(preset);
+  renderDemo1Controls();
+  scheduleDemo1Preview();
+}
+
+function onDemo1Randomise() {
+  if (!demo1.options || !demo1.form) return;
+  // A fresh repeatable seed for the form only (the simulation itself never uses Math.random).
+  const span = demo1.options.maxSeed - demo1.options.minSeed + 1;
+  demo1.form.seed = demo1.options.minSeed + Math.floor(Math.random() * span);
+  demo1.form.presetId = null;
+  byId('demo1-seed').value = String(demo1.form.seed);
+  renderDemo1Presets();
+  scheduleDemo1Preview();
+}
+
+function demo1SaveSlot() {
+  const d = new Date();
+  const two = (n) => String(n).padStart(2, '0');
+  return 'before-builder-' + d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '-' + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds());
+}
+
+async function submitDemo1(confirmDiscardUnsaved) {
+  // Exactly the parameters Core previewed (and only while that preview is current and within the cap); otherwise nothing.
+  const previewed = demo1SubmittableRequest(demo1.track, demo1.form);
+  if (!state.view || state.busy || !previewed) { renderDemo1Preview(); return; }
+  const body = { fence: currentFence(), choice: 'demo1', demo1: previewed, economyEnabled: false,
+    confirmDiscardUnsaved: Boolean(confirmDiscardUnsaved) };
+  state.busy = true;
+  document.documentElement.classList.add('busy');
+  byId('demo1-create').disabled = true;
+  const outcome = await jsonCall('api/multi/woodland/new', 'POST', body);
+  state.busy = false;
+  document.documentElement.classList.remove('busy');
+  if (outcome.kind === 'ok' && outcome.payload && outcome.payload.view) {
+    const useLaneReads = outcome.payload.view.areas && outcome.payload.view.areas.length >= 3;
+    resetSessionUiState();
+    clearAlert();
+    byId('demo1-builder').close();
+    if (useLaneReads) {
+      const frame = await refreshMultiStandFrame(null, false, 'New woodland');
+      if (frame.kind !== 'ok') return;
+    } else {
+      applyPayload(outcome.payload, false);
+    }
+    announce('Your woodland is ready: ' + (hooks.experimentBadgeText() || state.view.experiment.experimentId) + '.');
+    hooks.refreshReviewPreview();
+    if (state.historyOpen) hooks.loadHistoryIndex(null, false);
+    return;
+  }
+  if (outcome.kind === 'budget') {
+    byId('demo1-builder').close();
+    showBudgetExceeded('New woodland', outcome.budget);
+    return;
+  }
+  const notice = noticeOf(outcome);
+  if (notice.code === 'WoodlandUnsavedProgress') {
+    showDemo1Unsaved();
+    return;
+  }
+  demo1.track.refusal = notice;
+  renderDemo1Preview();
+}
+
+function showDemo1Unsaved() {
+  byId('demo1-unsaved').hidden = false;
+  // Calm default: focus starts on Keep Working, so a stray Enter never discards anything.
+  byId('demo1-keep').focus();
+}
+
+async function onDemo1Create() {
+  if (!demo1SubmittableRequest(demo1.track, demo1.form) || state.busy) return;
+  if (demo1NeedsUnsavedChoice({ hasUnsavedProgress: state.hasUnsavedProgress })) { showDemo1Unsaved(); return; }
+  await submitDemo1(false);
+}
+
+async function onDemo1SaveThenCreate() {
+  if (state.busy) return;
+  byId('demo1-unsaved').hidden = true;
+  const slot = demo1SaveSlot();
+  state.busy = true;
+  const saved = await jsonCall('api/multi/save', 'POST', { fence: currentFence(), slot, replaceExisting: false });
+  state.busy = false;
+  if (!(saved.kind === 'ok' && saved.payload && saved.payload.saved)) {
+    demo1.track.refusal = { message: 'Your woodland was not saved, so nothing was replaced: ' + noticeOf(saved).message };
+    renderDemo1Preview();
+    return;
+  }
+  state.hasUnsavedProgress = false;
+  announce('Saved slot ' + saved.payload.saved.slot + '. Creating the new woodland.');
+  await submitDemo1(true);
+}
+
+function wireDemo1Builder() {
+  if (demo1.wired) return;
+  demo1.wired = true;
+  const dialog = byId('demo1-builder');
+  dialog.addEventListener('input', onDemo1Input);
+  dialog.addEventListener('change', (event) => {
+    if (event.target && event.target.id === 'demo1-edge') onDemo1Input(event);
+    else onDemo1BoxSettled(event);
+  });
+  byId('demo1-presets').addEventListener('click', onDemo1PresetClick);
+  byId('demo1-randomise').addEventListener('click', onDemo1Randomise);
+  byId('demo1-create').addEventListener('click', onDemo1Create);
+  byId('demo1-cancel').addEventListener('click', () => dialog.close());
+  byId('demo1-locked-back').addEventListener('click', () => dialog.close());
+  byId('demo1-replace').addEventListener('click', () => { byId('demo1-unsaved').hidden = true; submitDemo1(true); });
+  byId('demo1-save-then-create').addEventListener('click', onDemo1SaveThenCreate);
+  byId('demo1-keep').addEventListener('click', () => { byId('demo1-unsaved').hidden = true; dialog.close(); });
+  dialog.addEventListener('close', () => { byId('demo1-unsaved').hidden = true; });
+}
+
+// unlock: store.js builderUnlockState(). Locked shows the lock card only; nothing is requested.
+export async function openDemo1Builder(unlock) {
+  if (!state.view || state.busy || state.batch || state.queueRunning) return;
+  wireDemo1Builder();
+  const locked = !(unlock && unlock.unlocked);
+  byId('demo1-locked').hidden = !locked;
+  byId('demo1-body').hidden = locked;
+  byId('demo1-unlock-chip').hidden = locked;
+  byId('demo1-unlock-chip').textContent = unlock && unlock.testing ? 'Unlocked for owner testing' : 'Unlocked for good';
+  byId('demo1-unsaved').hidden = true;
+  // Both states open on a safe control: Back (locked) or Cancel (never Create or Replace).
+  if (locked) {
+    openDialog(byId('demo1-builder'), byId('demo1-locked-back'));
+    return;
+  }
+  openDialog(byId('demo1-builder'), byId('demo1-cancel'));
+  const outcome = await jsonCall('api/multi/woodland/options', 'GET');
+  if (outcome.kind !== 'ok' || !outcome.payload || !outcome.payload.demo1) {
+    demo1.track.refusal = { message: 'Could not load the builder: ' + noticeOf(outcome).message };
+    renderDemo1Preview();
+    return;
+  }
+  demo1.options = outcome.payload.demo1;
+  if (!demo1.form) {
+    const preset = demo1.options.presets.find((p) => p.presetId === demo1.options.defaultPresetId) || demo1.options.presets[0];
+    demo1.form = demo1FormFromPreset(preset);
+  }
+  demo1.track.refusal = null;
+  renderDemo1Controls();
+  scheduleDemo1Preview();
 }

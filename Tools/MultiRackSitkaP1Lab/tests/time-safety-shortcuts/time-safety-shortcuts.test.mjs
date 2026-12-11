@@ -116,7 +116,9 @@ const keyOn = (target, init) => {
 
 // ---- Pure helpers from store.js -----------------------------------------------------------------------------------------
 const store = await import(new URL('store.js', multiUrl).href);
-const { shortcutAction, nextCandidateRings, markUndoStep, recordMarkUndo, popMarkUndo, SHORTCUTS, PAN_KEY_BUTTONS, LENS_IDS, state, hooks } = store;
+const { shortcutAction, nextCandidateRings, markUndoStep, recordMarkUndo, popMarkUndo, SHORTCUTS, PAN_KEY_BUTTONS, LENS_IDS, state, hooks, visibleLensIds } = store;
+// Unified Woodland View + Demo 1 scope: the lens bar shows Woodland and Regeneration; Shift + n follows the bar as shown.
+const DEMO1_LENSES = ['woodland', 'regeneration'];
 const LENS_KEYS = [['!', 'Digit1'], ['@', 'Digit2'], ['#', 'Digit3'], ['$', 'Digit4'], ['%', 'Digit5']];
 
 check('K01 bare 1-5 (number row by key and code, number pad by key) only ever tick a rival: never a lens', () => {
@@ -130,11 +132,17 @@ check('K01 bare 1-5 (number row by key and code, number pad by key) only ever ti
   assert.equal(shortcutAction({ key: '0', code: 'Digit0' }), null);
 });
 
-check('K02 Shift + 1-5 switch lens by event.code (US layout gives ! @ # $ %, never 1-5)', () => {
+check('K02 Shift + n switches to the n-th lens of the lens bar by event.code (US layout gives ! @ # $ %, never 1-5)', () => {
+  assert.deepEqual(visibleLensIds(null), DEMO1_LENSES, 'Demo 1 lens bar: Woodland, Regeneration');
   LENS_KEYS.forEach(([key, code], index) => {
-    assert.deepEqual({ ...shortcutAction({ key, code, shiftKey: true }) }, { action: 'lens', lensId: LENS_IDS[index] });
+    // Default: the scope's lens bar (Demo 1). A number past the last lens gives lensId null (main.js ignores it).
+    assert.deepEqual({ ...shortcutAction({ key, code, shiftKey: true }) }, { action: 'lens', lensId: DEMO1_LENSES[index] || null });
+    // Scenario 2+ bar (config-driven expansion): the same keys follow the four-lens bar.
+    assert.deepEqual({ ...shortcutAction({ key, code, shiftKey: true }, LENS_IDS) }, { action: 'lens', lensId: LENS_IDS[index] || null });
   });
-  assert.deepEqual(LENS_IDS, ['woodland', 'trees', 'regeneration', 'harvesting', 'habitat']);
+  assert.deepEqual(LENS_IDS, ['woodland', 'regeneration', 'harvesting', 'habitat'], 'no Trees lens');
+  assert.deepEqual(visibleLensIds(null, 'scenario-2'), ['woodland', 'regeneration', 'harvesting', 'habitat']);
+  assert.deepEqual(visibleLensIds(['woodland'], 'demo1'), ['woodland'], 'a stage limit narrows the bar');
   // Shift on a layout where Shift+Digit gives the digit (AZERTY) is still the lens switch, never a tick.
   assert.equal(shortcutAction({ key: '1', code: 'Digit1', shiftKey: true }).action, 'lens');
   // Without a Digit code there is no lens switch (no event.key fallback that could mis-fire on '!').
@@ -244,12 +252,13 @@ check('K08 the undo list belongs to one session and ecological year: a time step
 // ---- The ? card and the tutorial copy ------------------------------------------------------------------------------------
 const rows = new Map(SHORTCUTS.map(([keys, text]) => [keys, text]));
 check('Q01 the ? card lists the locked key map exactly', () => {
-  for (const keys of ['1 – 5', 'Shift + 1 – 5', 'C', 'H', 'Z', 'R', 'W A S D / Arrows', 'Q / E', 'G', 'X', 'Esc', 'Spacebar', 'Tab / Shift + Tab', 'Right-click', 'Right-drag', 'History', '?']) {
+  for (const keys of ['1 – 5', 'Shift + 1 – 2', 'C', 'H', 'Z', 'R', 'W A S D / Arrows', 'Q / E', 'G', 'X', 'Esc', 'Spacebar', 'Tab / Shift + Tab', 'Right-click', 'Right-drag', 'History', '?']) {
     assert.ok(rows.has(keys), 'missing row ' + keys);
   }
   assert.match(rows.get('1 – 5'), /Tick or untick competitor 1–5/);
   assert.match(rows.get('1 – 5'), /never switch lens/);
-  assert.match(rows.get('Shift + 1 – 5'), /Switch lens: Woodland, Trees, Regeneration, Harvesting, Habitat/);
+  assert.match(rows.get('Shift + 1 – 2'), /Shift \+ 1 Woodland, Shift \+ 2 Regeneration/);
+  assert.ok(!/Trees|Harvesting|Habitat/.test(rows.get('Shift + 1 – 2')), 'the Demo 1 lens row names only the Demo 1 lenses');
   assert.match(rows.get('C'), /Toggle Crop Tree on the selected tree/);
   assert.match(rows.get('H'), /Toggle Habitat Tree on the selected tree/);
   assert.match(rows.get('Z'), /Undo your last mark/);
@@ -286,7 +295,7 @@ check('Q03 the ? card has no stale key: H is not History, no N / E pan row, no W
   assert.ok(!/\bW\b[^A]*Work Plan/.test(all.replace('W A S D / Arrows', '')), 'W is never described as Work Plan');
   assert.ok(!/flat 2D|2D map|2-D/i.test(all));
   const html = srcOf('multi.html');
-  assert.match(html, /Approve, Execute, Advance Year, Skip to Review, New Woodland, Load Save, Money reset\) intentionally have zero unguarded keyboard shortcuts\. Confirmation dialogs open on Cancel, and Esc cancels them\./);
+  assert.match(html, /Approve, Execute, Advance Year, Skip to Review, New Woodland, Load Save<span data-scope-hide="demo1">, Money reset<\/span>\) intentionally have zero unguarded keyboard shortcuts\. Confirmation dialogs open on Cancel, and Esc cancels them\./);
 });
 
 const { LESSON: STAGE_1, STAGE_2 } = await import(new URL('tutorial/lessons/01-reading-releasing.js', multiUrl).href);
@@ -305,7 +314,7 @@ check('T01 Scenario 1 fast-workflow step states that right-clicking anywhere on 
 check('T02 Scenario 1 teaches 1-5 as ticks only, Shift + 1-5 as lenses, Q / E for racks and keeps the 5-stage arc', () => {
   const mark = step(STAGE_2, 'mark');
   assert.match(mark.note, /press 1 to 5 to tick or untick/);
-  assert.match(mark.how, /hold Shift and press 1 to 5/);
+  assert.match(mark.how, /hold Shift and press the lens number shown on its button/);
   assert.ok(!/otherwise they switch lens/.test(mark.how));
   assert.match(step(STAGE_1, 'camera').how, /Press Q or E \(or \[ and \]\)/);
   const s1 = curriculum.LESSONS.filter((lesson) => lesson.scenarioId === 'scenario-1');
@@ -319,7 +328,8 @@ check('T03 "Just show me the controls" names the locked keys and the right-click
   assert.match(step(CONTROLS, 'crop-and-competitors').how, /right-click anywhere on the map: a right-click toggles Crop Tree on the currently selected tree, wherever the pointer is, so it pairs with Tab \/ Shift\+Tab/);
   assert.match(text, /press C/);
   assert.match(text, /press 1 to 5/);
-  assert.match(text, /hold Shift and press 1 to 5/);
+  assert.match(text, /hold Shift and press the lens number: Shift \+ 1 Woodland, Shift \+ 2 Regeneration/);
+  assert.ok(!/Woodland and Trees/.test(text), 'no Trees lens in the controls lesson');
   assert.match(text, /press R/);
   assert.match(text, /Q and E/);
   assert.match(text, /\bG cycles the candidate rings/);
@@ -345,8 +355,9 @@ check('T04 no player-facing tutorial copy keeps a stale key (H History, W Work P
     /flat 2D|2D map|switch to 2D/i, /\[ or \]/];
   for (const pattern of stale) assert.ok(!pattern.test(lessonText), 'stale copy matches ' + pattern);
   // The parked Scenario 2 card uses the Shift lens keys too.
-  assert.match(srcOf('tutorial/lessons/03-timber-habitat.js'), /Harvesting in the lens bar \(or hold Shift and press 4\)/);
-  assert.match(srcOf('tutorial/lessons/02-next-generation.js'), /Regeneration in the lens bar at the foot of the map \(or hold Shift and press 3\)/);
+  // Unified Woodland View: the numbers follow each lens bar (Scenario 2+: Harvesting is 3rd; Demo 1 Stage 3: Regeneration is 2nd).
+  assert.match(srcOf('tutorial/lessons/03-timber-habitat.js'), /Harvesting in the lens bar \(or hold Shift and press 3\)/);
+  assert.match(srcOf('tutorial/lessons/02-next-generation.js'), /Regeneration in the lens bar at the foot of the map \(or hold Shift and press 2\)/);
 });
 
 // ---- Static audit of every confirmation that can skip time or discard work --------------------------------------------------
@@ -354,7 +365,7 @@ const allSources = ['main.js', 'commands.js', 'panels/time-history.js', 'panels/
   'dialogs/woodland-inspection.js', 'api.js'].map((p) => [p, srcOf(p)]);
 check('C01 every modal opens on a safe control (Cancel / Back / Keep / Close), never on the advancing or discarding one', () => {
   const safe = new Set(['details-close', 'economy-toggle-cancel', 'habitat-fell-cancel', 'execute-back', 'consent-keep', 'skip-cancel',
-    'woodland-cancel', 'save-slot', 'inspect-cancel', 'shortcuts-close']);
+    'woodland-cancel', 'save-slot', 'inspect-cancel', 'shortcuts-close', 'demo1-cancel', 'demo1-locked-back']);
   const opened = [];
   for (const [path, text] of allSources) {
     for (const m of text.matchAll(/openDialog\(\s*(?:byId\('([\w-]+)'\)|dlg)\s*,\s*byId\('([\w-]+)'\)\)/g)) opened.push([path, m[1] || 'shortcuts-dialog', m[2]]);
@@ -368,7 +379,8 @@ check('C01 every modal opens on a safe control (Cancel / Back / Keep / Close), n
 
 check('C02 no code ever moves focus onto a destructive or advancing button (discard, load, restore, confirm, advance)', () => {
   const danger = ['woodland-confirm-discard', 'load-do', 'recover-do', 'execute-confirm', 'consent-advance', 'economy-toggle-confirm',
-    'habitat-fell-confirm', 'skip-confirm', 'advance', 'skip-review', 'skip-cycles-2', 'skip-cycles-3'];
+    'habitat-fell-confirm', 'skip-confirm', 'advance', 'skip-review', 'skip-cycles-2', 'skip-cycles-3', 'demo1-create', 'demo1-replace',
+    'demo1-save-then-create'];
   for (const [path, text] of allSources) {
     for (const id of danger) assert.ok(!text.includes("byId('" + id + "').focus("), path + ' focuses ' + id);
   }
@@ -588,7 +600,7 @@ check('H01 SAVED: 1-5 tick or untick the selected Crop Tree\'s rivals and switch
     for (let n = 1; n <= 5; n += 1) press({ key: String(n), code: 'Digit' + n });
     assert.equal(callsOf('setLens').length, 0, 'zero lens switches without a Crop Tree');
     assert.equal(callsOf('toggleDraft').length, 0);
-    assert.ok(callsOf('announce').some(([, text]) => /hold Shift and press 1 to 5/.test(text)), 'the key explains the Shift lens switch');
+    assert.ok(callsOf('announce').some(([, text]) => /hold Shift and press the lens number/.test(text)), 'the key explains the Shift lens switch');
   }
   freshWoodland();
   assert.equal(state.lens, state.lens);
@@ -596,18 +608,21 @@ check('H01 SAVED: 1-5 tick or untick the selected Crop Tree\'s rivals and switch
   assert.equal(callsOf('setLens').length, 0);
 });
 
-check('H02 Shift + 1-5 switch lens (and never tick), honouring the chapter lens limit', () => {
+check('H02 Shift + n switches to the lens bar\'s n-th lens (and never ticks), honouring the scope and the stage lens limit', () => {
   freshWoodland();
   LENS_KEYS.forEach(([key, code]) => { assert.ok(press({ key, code, shiftKey: true }).defaultPrevented); });
-  assert.deepEqual(callsOf('setLens').map(([, id, fromClick]) => [id, fromClick]), LENS_IDS.map((id) => [id, false]));
+  // Demo 1 bar: Shift + 1 Woodland, Shift + 2 Regeneration; Shift + 3-5 have no lens here.
+  assert.deepEqual(callsOf('setLens').map(([, id, fromClick]) => [id, fromClick]), DEMO1_LENSES.map((id) => [id, false]));
+  assert.ok(callsOf('announce').some(([, text]) => /no lens with that number/.test(text)));
   assert.equal(callsOf('toggleDraft').length, 0, 'Shift + digit never ticks a rival, even with a Crop Tree selected');
   freshWoodland();
-  state.lensLimit = ['woodland', 'trees'];
-  press({ key: '#', code: 'Digit3', shiftKey: true });
-  assert.equal(callsOf('setLens').length, 0);
-  assert.ok(callsOf('announce').some(([, text]) => /not used in this chapter/.test(text)));
+  state.lensLimit = ['woodland'];
   press({ key: '@', code: 'Digit2', shiftKey: true });
-  assert.deepEqual(callsOf('setLens').map(([, id]) => id), ['trees']);
+  assert.equal(callsOf('setLens').length, 0, 'Stage 1-2 limit: Shift + 2 has no lens');
+  assert.ok(callsOf('announce').some(([, text]) => /no lens with that number/.test(text)));
+  press({ key: '!', code: 'Digit1', shiftKey: true });
+  assert.deepEqual(callsOf('setLens').map(([, id]) => id), ['woodland']);
+  state.lensLimit = null;
 });
 
 check('H03 C toggles Crop Tree on the selected tree (the right-click path); H toggles Habitat Tree and never opens History', () => {

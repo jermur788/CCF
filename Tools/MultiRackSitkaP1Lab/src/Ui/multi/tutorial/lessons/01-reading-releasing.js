@@ -15,7 +15,7 @@
 // Steps with no honest read-only check are `read` steps that advance with Continue.
 //
 // Controls named here were checked against main.js / multi.html / store.js SHORTCUTS at base 74e90a7b (locked left-hand key
-// map, 2026-12-10): the 1–5 keys only tick a selected Crop Tree's numbered competitors (Shift + 1–5 switch lens), Spacebar
+// map, 2026-12-10): the 1–5 keys only tick a selected Crop Tree's numbered competitors (Shift + the lens number switches lens), Spacebar
 // adds the ticked ones to the Fell Plan and keeps focus on the map, a stationary right-click ANYWHERE on the map toggles the
 // Crop Tree mark of the currently selected tree (C does the same; H toggles Habitat Tree; Z undoes the last mark), Q / E
 // (or [ / ]) move between racks, History has no key (click History), and the Overlays candidate stepper is the Next > /
@@ -53,11 +53,11 @@ export const LESSON = Object.freeze({
   title: 'Stage 1: First Thinning & Habitat Trees',
   chapterLabel: 'Stage 1',
   blurb: 'Year 0 to 4. Read both racks, choose your first Crop Trees and the rivals crowding them, keep a Habitat Tree or two for wildlife, carry out a first gentle thinning and watch the woodland respond.',
-  intro: 'Scenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees, all planted together and now crowded. Money is switched off, so every choice here is about the trees. In this first stage you will learn to move around the map, read the stand numbers, pick a first Crop Tree and the rivals crowding it, keep a tree or two for wildlife, then carry out one gentle thinning and step forward to Year 4. As a rough guide, conifer Crop Trees end up about 10 to 12 metres apart, which is about 12 to 16 Crop Trees here once the stand is mature. You choose the trees: there is no single right cut.',
+  intro: 'Scenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees, all planted together and now crowded. This scenario is pure forestry, so every choice here is about the trees. In this first stage you will learn to move around the map, read the stand numbers, pick a first Crop Tree and the rivals crowding it, keep a tree or two for wildlife, then carry out one gentle thinning and step forward to Year 4. As a rough guide, conifer Crop Trees end up about 10 to 12 metres apart, which is about 12 to 16 Crop Trees here once the stand is mature. You choose the trees: there is no single right cut.',
   starter: STARTER,
   simplify: Object.freeze({ chapter: 1 }),
   // Locked owner rule (UI Redesign Slice 2): the thinning stages show only the lenses they teach.
-  lenses: Object.freeze(['woodland', 'trees']),
+  lenses: Object.freeze(['woodland']),
   completion: Object.freeze({
     title: 'Stage 1 complete',
     note: 'In Stage 2 you will see how your first Crop Tree has grown, learn the quick marking keys and carry out a second gentle thinning across both racks.',
@@ -91,12 +91,11 @@ export const LESSON = Object.freeze({
       id: 'trees',
       kind: 'read',
       prompt: 'Inspect a tree up close.',
-      note: 'Lenses only change what you see—they never alter the woodland. Woodland gave you the stand overview; Trees is the stem-by-stem view: each tree\'s diameter (DBH), height and stem form, with the selected tree and prune markers in its map key. Two other stem marks can appear in any lens,: candidate halos when you switch on Show Crop Candidates or Show Habitat Candidates in Overlays, and numbered competitor marks around a Crop Tree while it is selected.',
-      how: 'Choose Trees in the lens bar at the foot of the map and click a few tall, healthy trees. Read each one\'s diameter (DBH) and height in the right-hand panel, and look at its stem form: the Tree panel shows the engine\'s stem-form class (Class A straight and clean, Class B minor sweep or branching, Class C forked, coarse or damaged), its crown position and its defect note.',
+      note: 'Everything happens in the one Woodland view: click any tree and its details fill the Tree tab on the right, with a bright reticle round it on the map. You read each tree\'s diameter (DBH), height and stem form there. Two more marks appear in the same view when you need them: candidate halos when you switch on Show Crop Candidates or Show Habitat Candidates in Overlays (or press G), and numbered competitor marks around a Crop Tree while it is selected.',
+      how: 'Click a few tall, healthy trees on the map. Read each one\'s diameter (DBH) and height in the Tree tab on the right, and look at its stem form: the Tree tab shows the engine\'s stem-form class (Class A straight and clean, Class B minor sweep or branching, Class C forked, coarse or damaged), its crown position and its defect note.',
       why: 'Strong, straight, well-formed dominant trees make the best long-term Crop Trees because their crowns respond best once given room.',
-      spotlight: 'lens:trees',
-      showMe: Object.freeze({ lens: 'trees' }),
-      explainId: 'lenses-tools',
+      spotlight: 'tree-tab',
+      showMe: Object.freeze({ pane: 'tree' }),
     }),
     Object.freeze({
       id: 'crop',
@@ -169,7 +168,7 @@ export const LESSON = Object.freeze({
       id: 'execute1',
       kind: 'action',
       prompt: 'Review, approve and execute your first thinning.',
-      note: 'Open the Work Plan and read the listed trees and the projected basal-area reduction together. Money is off in this scenario, so there is no quote to read: just the trees and their effect on the stand. If the reduction is above about 20%, take a few trees back out; anything gentler is fine. Nothing is cut until you execute.',
+      note: 'Open the Work Plan and read the listed trees and the projected basal-area reduction together. In this scenario the Work Plan is all about the trees: read them and their effect on the stand. If the reduction is above about 20%, take a few trees back out; anything gentler is fine. Nothing is cut until you execute.',
       how: 'Open the Work Plan (top right), check the projected basal area, click Approve, then Execute and confirm. Watch Avg diameter and Basal area update in the status bar.',
       why: 'Checking the plan as a whole lets you judge the weight of the cut before you commit. Approving is a pause to check; only Execute fells a tree.',
       // Releases already approved and executed during wave1 count (the step reads wave1's baseline), and the step waits until
@@ -237,10 +236,10 @@ export const STAGE_2 = Object.freeze({
   title: 'Stage 2: Second Thinning & Building Stability',
   chapterLabel: 'Stage 2',
   blurb: 'Year 4 to 8. See how your first Crop Tree has grown, learn the quick marking controls, and carry out a second gentle crown thinning that spreads Crop Trees across both racks.',
-  intro: 'Four years on, the canopy is closing in again. In this stage you will compare your first Crop Tree with how it started, then learn a faster way to work: step through the engine’s suggested trees, mark the selected tree as a Crop Tree with a right-click anywhere on the map, tick its rivals with the number keys and add them to the Fell Plan with Spacebar. You will then spread your Crop Trees across both racks with a second gentle thinning and step forward to Year 8. Money is still off.',
+  intro: 'Four years on, the canopy is closing in again. In this stage you will compare your first Crop Tree with how it started, then learn a faster way to work: step through the engine’s suggested trees, mark the selected tree as a Crop Tree with a right-click anywhere on the map, tick its rivals with the number keys and add them to the Fell Plan with Spacebar. You will then spread your Crop Trees across both racks with a second gentle thinning and step forward to Year 8.',
   starter: STARTER,
   simplify: Object.freeze({ chapter: 1 }),
-  lenses: Object.freeze(['woodland', 'trees']),
+  lenses: Object.freeze(['woodland']),
   // Then vs. Now shows the picture Stage 1 took of the first Crop Tree (runner.js reads that lesson's stored snapshot).
   thenNowFrom: '01-reading-releasing',
   completion: Object.freeze({
@@ -298,7 +297,7 @@ export const STAGE_2 = Object.freeze({
       kind: 'action',
       prompt: 'Tick 2–3 strong rivals and press Spacebar.',
       note: 'Now the quick keys. With the Crop Tree still selected, press 1 to 5 to tick or untick its numbered competitors, then press Spacebar to add every ticked competitor to the Fell Plan in one go. Keyboard focus stays on the map, so Tab carries straight on to the next tree. Choose the 2 or 3 that press hardest into the crown—fewer if it already has room. Z undoes your last mark if you change your mind.',
-      how: 'Press the number of each competitor you choose (press it again to untick it), then press Spacebar. Add to Fell plan at the foot of the Tree tab does the same with the mouse. The number keys only ever tick competitors, and only while a Crop Tree with numbered competitors is selected; to switch lens, hold Shift and press 1 to 5.',
+      how: 'Press the number of each competitor you choose (press it again to untick it), then press Spacebar. Add to Fell plan at the foot of the Tree tab does the same with the mouse. The number keys only ever tick competitors, and only while a Crop Tree with numbered competitors is selected; to switch lens, hold Shift and press the lens number shown on its button.',
       why: 'Ticking and adding from the keyboard lets you work through a whole rack quickly while still deciding tree by tree.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'pendingFellPresent' })]) }),
       showMe: Object.freeze({ pane: 'tree', focusId: 'add-form' }),

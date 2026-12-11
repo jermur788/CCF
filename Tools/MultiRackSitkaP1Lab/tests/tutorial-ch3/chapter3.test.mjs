@@ -60,8 +60,9 @@ ok('starter recipe is the Scenario 1 starter recipe with Money on (Scenario 1 it
 
 assert.equal('simplify' in LESSON, false);
 assert.ok(Array.isArray(LESSON.lenses));
-for (const lens of ['woodland', 'trees', 'harvesting', 'habitat']) assert.ok(LESSON.lenses.includes(lens), 'lens ' + lens);
-ok('no simplify flag; the lens bar includes Woodland, Trees, Harvesting and Habitat');
+assert.deepEqual([...LESSON.lenses], ['woodland', 'regeneration', 'harvesting', 'habitat'], 'Scenario 2+ lens set');
+assert.ok(!LESSON.lenses.includes('trees'), 'no Trees lens');
+ok('no simplify flag; the lens bar is Woodland, Regeneration, Harvesting and Habitat (no Trees lens)');
 
 // ---- 2. prompts ------------------------------------------------------------------------------------------------------
 

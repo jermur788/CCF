@@ -244,6 +244,9 @@ export function createMapFrame(frameData, options) {
     singleLaneMode: Boolean(f.singleLaneMode),
     mapMode: f.mapMode || 'tree',
     lens: f.lens || 'woodland',
+    // Core's RectangularSurroundAnchors for a Demo 1 rectangular woodland (outer boundary, hedgerow setback, gateway and rack
+    // ends, flat local metres), passed through untouched for the surround; null otherwise.
+    surroundAnchors: f.surroundAnchors && typeof f.surroundAnchors === 'object' ? f.surroundAnchors : null,
     overlay: f.overlay || 'off',
     selection,
     competition: f.competition || null,

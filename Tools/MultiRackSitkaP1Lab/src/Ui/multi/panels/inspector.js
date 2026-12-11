@@ -2,7 +2,7 @@
 import { fetchBirchAlderTree, fetchScotsPineTree, readOnlyPost, currentFence } from '../api.js';
 import { el, fill, fixed, label, pair, setIconLabel } from '../dom.js';
 import { topicForSpecies } from '../encyclopedia/discovery.js';
-import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isHabitatTree, isNativeBroadleafSpecies, pruneStatusOf, rootKey, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
+import { treeLabel, treeTitle, scopedExtensionSlots, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isHabitatTree, isNativeBroadleafSpecies, pruneStatusOf, rootKey, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
   // ---- Tree inspector, Prune box (species-aware) and Competition ------------------------------------------------------
 
   export function renderOverlap() {
@@ -602,8 +602,16 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     const summary = byId('lens-slots-summary');
     if (!host || !summary) return;
     const lens = currentLens();
-    const slots = lens.extensionSlots || [];
+    // Demo 1 scope: the extension readings belong to later-scenario systems, so the scope returns none.
+    const slots = scopedExtensionSlots(lens);
     const sp = scotsPineEcology();
+    if (slots.length === 0 && !sp) {
+      // Nothing extra to read for this lens: the "More readings" block stays out of the way instead of pointing elsewhere.
+      byId('lens-slots-details').hidden = true;
+      summary.textContent = 'More readings for this lens (0)';
+      host.replaceChildren();
+      return;
+    }
     // The Habitat deadwood card always reads Core (its counts, or "not recorded"), so it shows without a selected tree.
     const hasLiveNaturalSlot = slots.some((slot) => slot.id === 'standing-deadwood' || naturalSlotLines(slot.id));
     byId('lens-slots-details').hidden = byId('inspector-body').hidden && !hasLiveNaturalSlot;
@@ -617,7 +625,7 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
           sp.site.habitatCaution ? el('p', { class: 'warning slot-caution', role: 'note' }, sp.site.habitatCautionText) : null));
       }
       rows.push(el('li', { class: 'small-note' },
-        'Switch lenses to see readings for trees, regeneration, harvesting or habitat.'));
+        'Other lenses show readings for regeneration and, from Scenario 2, harvesting and habitat.'));
       host.replaceChildren(...rows);
       return;
     }

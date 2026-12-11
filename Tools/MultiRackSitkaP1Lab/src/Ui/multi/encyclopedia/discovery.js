@@ -1,14 +1,46 @@
 // In-Game Encyclopedia lookups and progressive discovery (UI Redesign Slice 4). Plain functions over the data modules: no
 // DOM, no storage and no engine data, so tests/encyclopedia/encyclopedia.test.mjs can run them directly in Node.
-import { TOPICS } from './topics.js';
+import { TOPICS, TOPIC_SCOPES } from './topics.js';
 import { EXPLANATION_TOPICS, GUIDED_UNLOCKS, SPECIES_TOPICS, TUTORIAL_TOPICS } from './links.js';
 
+// ---- Scenario scope (Repair 2) -------------------------------------------------------------------------------------------
+// The page sets one scope variant from topics.js TOPIC_SCOPES (Demo 1: no money, quote or contractor topics, no Harvesting /
+// Habitat lens pages). Without a scope (as in the Node tests) every topic reads exactly as written.
+let topicScope = null;
+const scopedCache = new Map();
+export function setTopicScope(scopeId) {
+  topicScope = scopeId && Object.hasOwn(TOPIC_SCOPES, scopeId) ? TOPIC_SCOPES[scopeId] : null;
+  scopedCache.clear();
+}
+// A topic with the scope's swaps applied (text blocks, headings and list items equal to a swap's first string are replaced
+// by its second; '' drops them), or null when the scope hides it. Pure.
+export function scopedTopic(topic, scope) {
+  if (!topic || !scope) return topic || null;
+  if (scope.hidden.includes(topic.id)) return null;
+  const variant = scope.topics[topic.id];
+  if (!variant) return { ...topic, related: topic.related.filter((id) => !scope.hidden.includes(id)) };
+  const swaps = new Map(variant.swaps || []);
+  const swap = (text) => (swaps.has(text) ? swaps.get(text) : text);
+  const block = (b) => {
+    if (typeof b === 'string') return swap(b);
+    if (b && typeof b.h === 'string') { const h = swap(b.h); return h ? { h } : ''; }
+    if (b && Array.isArray(b.list)) return { list: b.list.map(swap).filter(Boolean) };
+    return b;
+  };
+  const levels = Object.fromEntries(Object.entries(topic.levels).map(([depth, blocks]) => [depth, blocks.map(block).filter(Boolean)]));
+  return { ...topic, title: variant.title || topic.title, summary: variant.summary || topic.summary,
+    keywords: variant.keywords || topic.keywords, related: (variant.related || topic.related).filter((id) => !scope.hidden.includes(id)), levels };
+}
+
 export function topicById(topicId) {
-  return TOPICS.find((topic) => topic.id === topicId) || null;
+  const topic = TOPICS.find((t) => t.id === topicId) || null;
+  if (!topicScope || !topic) return topic;
+  if (!scopedCache.has(topicId)) scopedCache.set(topicId, scopedTopic(topic, topicScope));
+  return scopedCache.get(topicId);
 }
 
 export function allTopicIds() {
-  return TOPICS.map((topic) => topic.id);
+  return TOPICS.map((topic) => topic.id).filter((id) => !topicScope || !topicScope.hidden.includes(id));
 }
 
 function own(table, key) {

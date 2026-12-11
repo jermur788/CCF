@@ -1,0 +1,89 @@
+PASS 1280x720 builder ready (Preset 1)
+PASS 1280x720 N2 mist-ink · plan entrance path: 9.43:1 (graphic needs 3)
+PASS 1280x720 N2 mist-ink · plan gateway posts: 9.43:1 (graphic needs 3)
+PASS 1280x720 N2 mist-ink · plan hedgerow (band or edge): 6.86:1 (graphic needs 3)
+PASS 1280x720 N2 mist-ink · plan boundary on floor: 12.49:1 (graphic needs 3)
+PASS 1280x720 N2 mist-ink · plan rack centre line: 4.88:1 (graphic needs 3)
+PASS 1280x720 N2 mist-ink · plan entrance rack line: 12.49:1 (graphic needs 3)
+PASS 1280x720 N2 mist-ink · plan rack numbers (on pill halo): 9.67:1 (text needs 4.5)
+PASS 1280x720 N2 mist-ink · plan dimension labels (on halo): 10.13:1 (text needs 4.5)
+PASS 1280x720 N2 ink · plan entrance path: 13.92:1 (graphic needs 3)
+PASS 1280x720 N2 ink · plan gateway posts: 13.92:1 (graphic needs 3)
+PASS 1280x720 N2 ink · plan hedgerow (band or edge): 15.33:1 (graphic needs 3)
+PASS 1280x720 N2 ink · plan boundary on floor: 14.34:1 (graphic needs 3)
+PASS 1280x720 N2 ink · plan rack centre line: 5.28:1 (graphic needs 3)
+PASS 1280x720 N2 ink · plan entrance rack line: 14.34:1 (graphic needs 3)
+PASS 1280x720 N2 ink · plan rack numbers (on pill halo): 12.8:1 (text needs 4.5)
+PASS 1280x720 N2 ink · plan dimension labels (on halo): 13.92:1 (text needs 4.5)
+PASS 1280x720 N2 dark-graphite · plan entrance path: 10.58:1 (graphic needs 3)
+PASS 1280x720 N2 dark-graphite · plan gateway posts: 5.07:1 (graphic needs 3)
+PASS 1280x720 N2 dark-graphite · plan hedgerow (band or edge): 5.07:1 (graphic needs 3)
+PASS 1280x720 N2 dark-graphite · plan boundary on floor: 5.17:1 (graphic needs 3)
+PASS 1280x720 N2 dark-graphite · plan rack centre line: 3.12:1 (graphic needs 3)
+PASS 1280x720 N2 dark-graphite · plan entrance rack line: 8.69:1 (graphic needs 3)
+PASS 1280x720 N2 dark-graphite · plan rack numbers (on pill halo): 14.76:1 (text needs 4.5)
+PASS 1280x720 N2 dark-graphite · plan dimension labels (on halo): 5.07:1 (text needs 4.5)
+PASS 1280x720 N2 spruce-forest · plan entrance path: 10.58:1 (graphic needs 3)
+PASS 1280x720 N2 spruce-forest · plan gateway posts: 5.07:1 (graphic needs 3)
+PASS 1280x720 N2 spruce-forest · plan hedgerow (band or edge): 5.07:1 (graphic needs 3)
+PASS 1280x720 N2 spruce-forest · plan boundary on floor: 5.17:1 (graphic needs 3)
+PASS 1280x720 N2 spruce-forest · plan rack centre line: 3.12:1 (graphic needs 3)
+PASS 1280x720 N2 spruce-forest · plan entrance rack line: 8.69:1 (graphic needs 3)
+PASS 1280x720 N2 spruce-forest · plan rack numbers (on pill halo): 14.76:1 (text needs 4.5)
+PASS 1280x720 N2 spruce-forest · plan dimension labels (on halo): 5.07:1 (text needs 4.5)
+PASS 1280x720 N4 cleared box stays empty while typing (not "0"), Create waits, range hint shown {"box":"","create":true,"note":"Width must be a whole number of metres between 30 and 120."}
+PASS 1280x720 N4 partial entry "7" left as typed {"box":"7","create":true}
+PASS 1280x720 N4 on change an empty box returns to the last good value (60) and Create re-enables
+PASS 1280x720 N4 on change 12 racks settles to 8
+PASS 1280x720 Preset 1 restored
+PASS 1280x720 Preset 1 woodland created (Money off)
+PASS 1280x720 N1 sweep · woodland view: no money / quote / currency wording
+PASS 1280x720 one tree added to the Fell plan (HTTP 200)
+PASS 1280x720 N1 sweep · Work Plan with a pending Fell: no money / quote / currency wording
+PASS 1280x720 plan approved
+PASS 1280x720 N1 approved line: "Approved · 1 order · approved in Year 0 · Execute keeps the year at 0"
+PASS 1280x720 N1 sweep · approved Work Plan: no money / quote / currency wording
+PASS 1280x720 N1 Work Plan ? says Mark → Review → Approve → Execute
+PASS 1280x720 N1 sweep · Work Plan ? explanation: no money / quote / currency wording
+PASS 1280x720 Encyclopedia opened from the explanation {"open":true,"heading":"Encyclopedia"}
+PASS 1280x720 N1 sweep · Encyclopedia · Work Plans topic: no money / quote / currency wording
+PASS 1280x720 N1 Encyclopedia list: Demo 1 variant, no Harvesting / Habitat lens pages
+PASS 1280x720 N1 sweep · Encyclopedia · all topics list: no money / quote / currency wording
+PASS 1280x720 N1 sweep · Encyclopedia · ccf (practical): no money / quote / currency wording
+PASS 1280x720 N1 sweep · Encyclopedia · ccf (technical): no money / quote / currency wording
+PASS 1280x720 N1 sweep · Encyclopedia · planting-shelters (practical): no money / quote / currency wording
+PASS 1280x720 N1 sweep · Encyclopedia · planting-shelters (technical): no money / quote / currency wording
+PASS 1280x720 N1 sweep · Encyclopedia · crown-thinning (practical): no money / quote / currency wording
+PASS 1280x720 N1 sweep · Encyclopedia · crown-thinning (technical): no money / quote / currency wording
+PASS 1280x720 N1 sweep · Encyclopedia · average-dbh (practical): no money / quote / currency wording
+PASS 1280x720 N1 sweep · Encyclopedia · average-dbh (technical): no money / quote / currency wording
+PASS 1280x720 N1 ? card: no Money reset
+PASS 1280x720 N1 sweep · ? shortcuts card: no money / quote / currency wording
+PASS 1280x720 plan executed
+PASS 1280x720 N1 sweep · after Execute: no money / quote / currency wording
+PASS 1280x720 N1 sweep · History overview: no money / quote / currency wording
+PASS 1280x720 N1 History Year 0 + detailed records: no Timber and cash, no Financial records
+PASS 1280x720 N1 sweep · History · Year 0 with every detail opened: no money / quote / currency wording
+PASS 1280x720 N2 mist-ink · Map Key Habitat Tree ring (band or edge): 13.95:1 (graphic needs 3)
+PASS 1280x720 N2 mist-ink · Map Key Crop candidate ring: 14.68:1 (graphic needs 3)
+PASS 1280x720 N2 mist-ink · Map Key Habitat candidate ring: 13.95:1 (graphic needs 3)
+PASS 1280x720 N2 ink · Map Key Habitat Tree ring (band or edge): 13.95:1 (graphic needs 3)
+PASS 1280x720 N2 ink · Map Key Crop candidate ring: 14.68:1 (graphic needs 3)
+PASS 1280x720 N2 ink · Map Key Habitat candidate ring: 13.95:1 (graphic needs 3)
+PASS 1280x720 N2 dark-graphite · Map Key Habitat Tree ring (band or edge): 12.06:1 (graphic needs 3)
+PASS 1280x720 N2 dark-graphite · Map Key Crop candidate ring: 14.68:1 (graphic needs 3)
+PASS 1280x720 N2 dark-graphite · Map Key Habitat candidate ring: 12.06:1 (graphic needs 3)
+PASS 1280x720 N2 spruce-forest · Map Key Habitat Tree ring (band or edge): 11.89:1 (graphic needs 3)
+PASS 1280x720 N2 spruce-forest · Map Key Crop candidate ring: 14.68:1 (graphic needs 3)
+PASS 1280x720 N2 spruce-forest · Map Key Habitat candidate ring: 11.89:1 (graphic needs 3)
+PASS 1280x720 N1 sweep · Map Key (all symbols): no money / quote / currency wording
+PASS 1280x720 Scenario 1 starter created
+PASS 1280x720 Replay offered on a Year-2 unsaved starter {"active":"s1-05-fifty-year-woodland","completed":["01-reading-releasing","02-bringing-on-next-generation","s1-02-second-thinning","s1-04-expanding-light","s1-05-fifty-year-woodland"]}
+PASS 1280x720 the unsaved-work guard asks first
+PASS 1280x720 N3 Cancel keeps the woodland AND the five stage records and the active stage {"active":"s1-05-fifty-year-woodland","completed":["01-reading-releasing","02-bringing-on-next-generation","s1-02-second-thinning","s1-04-expanding-light","s1-05-fifty-year-woodland"]}
+PASS 1280x720 N3 unlock kept after Cancel
+PASS 1280x720 guard asks again
+PASS 1280x720 Confirm: fresh Year-0 starter
+PASS 1280x720 N3 Confirm: Stage 1 active, records reset only now {"active":"01-reading-releasing","completed":[]}
+CONTRAST-TABLE [{"theme":"mist-ink","element":"plan entrance path","kind":"graphic","ratio":9.43},{"theme":"mist-ink","element":"plan gateway posts","kind":"graphic","ratio":9.43},{"theme":"mist-ink","element":"plan hedgerow (band or edge)","kind":"graphic","ratio":6.86},{"theme":"mist-ink","element":"plan boundary on floor","kind":"graphic","ratio":12.49},{"theme":"mist-ink","element":"plan rack centre line","kind":"graphic","ratio":4.88},{"theme":"mist-ink","element":"plan entrance rack line","kind":"graphic","ratio":12.49},{"theme":"mist-ink","element":"plan rack numbers (on pill halo)","kind":"text","ratio":9.67},{"theme":"mist-ink","element":"plan dimension labels (on halo)","kind":"text","ratio":10.13},{"theme":"ink","element":"plan entrance path","kind":"graphic","ratio":13.92},{"theme":"ink","element":"plan gateway posts","kind":"graphic","ratio":13.92},{"theme":"ink","element":"plan hedgerow (band or edge)","kind":"graphic","ratio":15.33},{"theme":"ink","element":"plan boundary on floor","kind":"graphic","ratio":14.34},{"theme":"ink","element":"plan rack centre line","kind":"graphic","ratio":5.28},{"theme":"ink","element":"plan entrance rack line","kind":"graphic","ratio":14.34},{"theme":"ink","element":"plan rack numbers (on pill halo)","kind":"text","ratio":12.8},{"theme":"ink","element":"plan dimension labels (on halo)","kind":"text","ratio":13.92},{"theme":"dark-graphite","element":"plan entrance path","kind":"graphic","ratio":10.58},{"theme":"dark-graphite","element":"plan gateway posts","kind":"graphic","ratio":5.07},{"theme":"dark-graphite","element":"plan hedgerow (band or edge)","kind":"graphic","ratio":5.07},{"theme":"dark-graphite","element":"plan boundary on floor","kind":"graphic","ratio":5.17},{"theme":"dark-graphite","element":"plan rack centre line","kind":"graphic","ratio":3.12},{"theme":"dark-graphite","element":"plan entrance rack line","kind":"graphic","ratio":8.69},{"theme":"dark-graphite","element":"plan rack numbers (on pill halo)","kind":"text","ratio":14.76},{"theme":"dark-graphite","element":"plan dimension labels (on halo)","kind":"text","ratio":5.07},{"theme":"spruce-forest","element":"plan entrance path","kind":"graphic","ratio":10.58},{"theme":"spruce-forest","element":"plan gateway posts","kind":"graphic","ratio":5.07},{"theme":"spruce-forest","element":"plan hedgerow (band or edge)","kind":"graphic","ratio":5.07},{"theme":"spruce-forest","element":"plan boundary on floor","kind":"graphic","ratio":5.17},{"theme":"spruce-forest","element":"plan rack centre line","kind":"graphic","ratio":3.12},{"theme":"spruce-forest","element":"plan entrance rack line","kind":"graphic","ratio":8.69},{"theme":"spruce-forest","element":"plan rack numbers (on pill halo)","kind":"text","ratio":14.76},{"theme":"spruce-forest","element":"plan dimension labels (on halo)","kind":"text","ratio":5.07},{"theme":"mist-ink","element":"Map Key Habitat Tree ring (band or edge)","kind":"graphic","ratio":13.95},{"theme":"mist-ink","element":"Map Key Crop candidate ring","kind":"graphic","ratio":14.68},{"theme":"mist-ink","element":"Map Key Habitat candidate ring","kind":"graphic","ratio":13.95},{"theme":"ink","element":"Map Key Habitat Tree ring (band or edge)","kind":"graphic","ratio":13.95},{"theme":"ink","element":"Map Key Crop candidate ring","kind":"graphic","ratio":14.68},{"theme":"ink","element":"Map Key Habitat candidate ring","kind":"graphic","ratio":13.95},{"theme":"dark-graphite","element":"Map Key Habitat Tree ring (band or edge)","kind":"graphic","ratio":12.06},{"theme":"dark-graphite","element":"Map Key Crop candidate ring","kind":"graphic","ratio":14.68},{"theme":"dark-graphite","element":"Map Key Habitat candidate ring","kind":"graphic","ratio":12.06},{"theme":"spruce-forest","element":"Map Key Habitat Tree ring (band or edge)","kind":"graphic","ratio":11.89},{"theme":"spruce-forest","element":"Map Key Crop candidate ring","kind":"graphic","ratio":14.68},{"theme":"spruce-forest","element":"Map Key Habitat candidate ring","kind":"graphic","ratio":11.89}]
+edge-repair2-check 1280x720: 87 passed, 0 failed

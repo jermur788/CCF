@@ -7,7 +7,8 @@
 // When storage is unavailable or throws, both simply last until the page is closed.
 import { el } from '../dom.js';
 import { CATEGORIES, DEPTHS, ENCYCLOPEDIA_TEXT as TEXT, TOPICS } from './topics.js';
-import { allTopicIds, guidedTopicIds, introducedBy, relatedTopicIds, searchTopics, topicById, visibleTopicIds } from './discovery.js';
+import { allTopicIds, guidedTopicIds, introducedBy, relatedTopicIds, searchTopics, setTopicScope, topicById, visibleTopicIds } from './discovery.js';
+import { isDemo1Scope } from '../store.js';
 
 const DEPTH_KEY = 'ccf-encyclopedia-depth';
 const SEEN_KEY = 'ccf-encyclopedia-seen';
@@ -81,7 +82,8 @@ function renderList(keepFocus) {
   const shown = searchTopics(visibleIds(), ui.query);
   const groups = [];
   for (const category of CATEGORIES) {
-    const topics = TOPICS.filter((topic) => topic.category === category.id && shown.includes(topic.id));
+    // Repair 2: list the scoped topic (Demo 1 titles), in the data order.
+    const topics = TOPICS.filter((topic) => topic.category === category.id && shown.includes(topic.id)).map((topic) => topicById(topic.id)).filter(Boolean);
     if (topics.length === 0) continue;
     const items = topics.map((topic) => {
       const current = topic.id === ui.topicId;
@@ -229,6 +231,8 @@ export function isEncyclopediaOpen() {
 export function initEncyclopedia(options) {
   if (ui.wired) return;
   ui.wired = true;
+  // Repair 2: Demo 1 reads the pure-forestry variant of the topics (no money, quote or contractor pages or paragraphs).
+  setTopicScope(isDemo1Scope() ? 'demo1' : null);
   if (options && typeof options.readTutorial === 'function') ui.readTutorial = options.readTutorial;
   if (options && typeof options.onOpenChange === 'function') ui.onOpenChange = options.onOpenChange;
   const stored = readStored(DEPTH_KEY);
