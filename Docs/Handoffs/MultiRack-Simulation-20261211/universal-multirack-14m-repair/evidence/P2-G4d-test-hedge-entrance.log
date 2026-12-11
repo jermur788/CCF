@@ -1,0 +1,27 @@
+PASS two 16 x 80 m lanes (north-south rack): one entrance centred on the 2.8 m hedge line at (16, -2.8), on the rack line
+PASS two 16 x 80 m lanes (north-south rack): clear width 4.632 m at the largest hedge bulges .. 5.368 m at the smallest (independent measure; nominal 5 m), all within 4.5-5.5 m
+PASS two 16 x 80 m lanes (north-south rack): zero hedge stems inside the opening and no plant outline (largest bulge) inside the 4.5 m minimum clear width
+PASS two 16 x 80 m lanes (north-south rack): tidy rounded ends: one round plant each side (nominal radius 1.15 m), nominal outline touching the opening edge, trimmed no taller than the hedge
+PASS two 16 x 80 m lanes (north-south rack): all 963 sampled hedge-line points outside the opening are inside a plant (one opening only)
+PASS two 16 x 80 m lanes (north-south rack): straight gravel road (4 m wide, 7.5 m) from the farm lane through the opening to the rack end, its last leg along the rack line
+PASS two 16 x 80 m lanes (north-south rack): no lane / field hedge plant over the road and no tree on it
+PASS two 16 x 80 m lanes (north-south rack): built layer has the access road, no gate / peg / survey / line object
+PASS two 40 x 40 m racks (north-south rack): one entrance centred on the 2.8 m hedge line at (40, -2.8), on the rack line
+PASS two 40 x 40 m racks (north-south rack): clear width 4.632 m at the largest hedge bulges .. 5.368 m at the smallest (independent measure; nominal 5 m), all within 4.5-5.5 m
+PASS two 40 x 40 m racks (north-south rack): zero hedge stems inside the opening and no plant outline (largest bulge) inside the 4.5 m minimum clear width
+PASS two 40 x 40 m racks (north-south rack): tidy rounded ends: one round plant each side (nominal radius 1.15 m), nominal outline touching the opening edge, trimmed no taller than the hedge
+PASS two 40 x 40 m racks (north-south rack): all 1027 sampled hedge-line points outside the opening are inside a plant (one opening only)
+PASS two 40 x 40 m racks (north-south rack): straight gravel road (4 m wide, 7.5 m) from the farm lane through the opening to the rack end, its last leg along the rack line
+PASS two 40 x 40 m racks (north-south rack): no lane / field hedge plant over the road and no tree on it
+PASS two 40 x 40 m racks (north-south rack): built layer has the access road, no gate / peg / survey / line object
+PASS MA-1 plots stacked north-south (east-west rack): one entrance centred on the 2.8 m hedge line at (-2.8, 20), on the rack line
+PASS MA-1 plots stacked north-south (east-west rack): clear width 4.632 m at the largest hedge bulges .. 5.368 m at the smallest (independent measure; nominal 5 m), all within 4.5-5.5 m
+PASS MA-1 plots stacked north-south (east-west rack): zero hedge stems inside the opening and no plant outline (largest bulge) inside the 4.5 m minimum clear width
+PASS MA-1 plots stacked north-south (east-west rack): tidy rounded ends: one round plant each side (nominal radius 1.15 m), nominal outline touching the opening edge, trimmed no taller than the hedge
+PASS MA-1 plots stacked north-south (east-west rack): all 707 sampled hedge-line points outside the opening are inside a plant (one opening only)
+PASS MA-1 plots stacked north-south (east-west rack): L gravel road (4 m wide, 34.5 m) from the farm lane through the opening to the rack end, its last leg along the rack line
+PASS MA-1 plots stacked north-south (east-west rack): no lane / field hedge plant over the road and no tree on it
+PASS MA-1 plots stacked north-south (east-west rack): built layer has the access road, no gate / peg / survey / line object
+PASS without options.entrance the perimeter hedge is the unchanged continuous Option 3 hedge and there is no access road
+PASS a rack line that does not end on the stand edge places no entrance (reason "the central rack does not end on the stand edge")
+HEDGE-ENTRANCE PASS: 26 assertions

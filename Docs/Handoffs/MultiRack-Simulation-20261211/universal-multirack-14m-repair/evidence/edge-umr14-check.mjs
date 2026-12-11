@@ -5,8 +5,12 @@
 //   - builder: Racks slider max follows Core's cap for the width (40->2, 60->4, 80->5, 120->8) and a narrower width steps the
 //     rack count down with the quiet note; the bird's-eye SVG draws N-1 corridor strips and the entrance path on the gateway one;
 //   - API: stage4.extractionCorridors has N-1 entries equal to recipe.surroundAnchors.extractionCorridors;
-//   - 2.5D: the surround draws N-1 cleared rack strips at those corridors, the hedge opening, gate and access track sit on the
-//     gateway corridor centre line (<= 1e-6 m), no hedge plant in the opening and no living tree inside the gateway span;
+//   - 2.5D (adjusted 11 December 2026, owner decision: store.js / main.js stay fenced, so the frame still shows the focused rack
+//     and its neighbours): at the default focus and at every rack focus, the surround draws EXACTLY the corridors whose two
+//     racks are displayed (never one fallback strip), every one a Core corridor; the focus windows together cover all N-1;
+//     focusing Rack 2 on the 3-Rack Mixed Showcase shows all 3 racks and both strips; whenever the gateway corridor is in view,
+//     the gate, hedge opening and every access-track vertex sit on its centre line (<= 1e-6 m) and the ruts run onto it;
+//     no hedge plant in the opening and no living tree inside the gateway span or any corridor;
 //   - whole run: zero console errors / exceptions and zero HTTP 404 / 5xx responses.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, existsSync, writeFileSync, rmSync } from 'node:fs';
@@ -135,47 +139,80 @@ try {
     await sleep(800);
     if (await evaluate("!document.getElementById('demo1-unsaved').hidden")) await evaluate("document.getElementById('demo1-replace').click()");
     ok(await waitFor("!document.getElementById('demo1-builder').open", 30000), T + ' woodland created');
-    const ready = await waitFor(`(async () => { const d = (${ADAPTER}).getActiveView25dDiagnostics(); return Boolean(d && d.surround && d.surround.rackStrips && d.surround.rackStrips.drawn && d.surround.footprint && Math.abs(d.surround.footprint.maxXM - ${C.W}) < 0.01 && d.surround.rackStrips.strips === ${C.n - 1}); })()`, 90000);
+    // The frame holds the focused rack and its neighbours, so wait for the default (Rack 1) frame: footprint starts at x 0.
+    const ready = await waitFor(`(async () => { const d = (${ADAPTER}).getActiveView25dDiagnostics(); return Boolean(d && d.surround && d.surround.rackStrips && d.surround.rackStrips.drawn && d.surround.footprint && Math.abs(d.surround.footprint.minXM) < 0.01); })()`, 90000);
     const api = await evaluate("fetch('api/multi/view').then(r => r.json()).then(p => ({ corr: p.stage4 && p.stage4.extractionCorridors, anchors: p.recipe && p.recipe.surroundAnchors, areas: p.view.areas.map(a => ({ id: a.areaId, trees: a.trees.filter(t => t.isLiving).map(t => t.xm) })) }))");
-    const d = await evaluate(`(async () => { const d = (${ADAPTER}).getActiveView25dDiagnostics(); const s = d.surround;
-      return { rackStrips: s.rackStrips, entryGate: s.entryGate ? { xM: s.entryGate.xM, zM: s.entryGate.zM } : null, trackRuts: s.trackRuts ? { runsOnto: s.trackRuts.runsOnto } : null,
-        entrance: s.perimeterHedge.entrance, roadLine: s.accessRoad ? s.accessRoad.line : null, roadWidth: s.accessRoad ? s.accessRoad.widthM : null,
-        groundCorridor: d.ground && d.ground.corridor ? { available: d.ground.corridor.available, centreXM: d.ground.corridor.centreXM, drawnModules: d.ground.corridor.drawnModules, reason: d.ground.corridor.reason } : null }; })()`);
     const corr = api.corr || [];
     const anc = api.anchors;
     const want = (corr.length - 1) >> 1;
     const gc = corr[want] || {};
-    ok(ready && corr.length === C.n - 1 && JSON.stringify(anc.extractionCorridors) === JSON.stringify(corr),
-      T + ' API stage4.extractionCorridors.length = ' + corr.length + ' (= anchors); 2.5D rack strips drawn: ' + JSON.stringify(d.rackStrips && { strips: d.rackStrips.strips, corridors: d.rackStrips.corridors, entranceCorridor: d.rackStrips.entranceCorridor }));
-    ok(d.rackStrips && d.rackStrips.strips === C.n - 1 && JSON.stringify(d.rackStrips.corridors) === JSON.stringify(corr.map((c) => c.corridorId)) && d.rackStrips.entranceCorridor === gc.corridorId,
-      T + ' 2.5D renders ' + (d.rackStrips && d.rackStrips.strips) + ' strips, one per corridor, entrance strip ' + (d.rackStrips && d.rackStrips.entranceCorridor));
-    const roadXs = (d.roadLine || []).map((p) => p[0]);
-    ok(anc.gateway.corridorIndex === want && Math.abs(anc.gateway.centre.x - gc.centreXM) <= 1e-6 && d.entryGate && Math.abs(d.entryGate.xM - gc.centreXM) <= 1e-6 &&
-      d.entrance && Math.abs(d.entrance.centre.xM - gc.centreXM) <= 1e-6 && roadXs.length > 1 && roadXs.every((x) => Math.abs(x - gc.centreXM) <= 1e-6) && d.trackRuts && d.trackRuts.runsOnto === gc.corridorId,
-    T + ' entrance on corridor ' + gc.corridorId + ' (index ' + anc.gateway.corridorIndex + ' of ' + corr.length + '): gateway x ' + anc.gateway.centre.x + ', gate x ' + (d.entryGate && d.entryGate.xM) + ', hedge opening x ' + (d.entrance && d.entrance.centre && d.entrance.centre.xM) + ', track x ' + JSON.stringify([...new Set(roadXs)]) + ', corridor x ' + gc.centreXM);
+    // API: every corridor is transmitted, equal to the anchors the builder plan and the 2.5D surround read.
+    ok(ready && corr.length === C.n - 1 && JSON.stringify(anc.extractionCorridors) === JSON.stringify(corr) && api.areas.length === C.n,
+      T + ' API stage4.extractionCorridors.length = ' + corr.length + ' (want ' + (C.n - 1) + ', = recipe.surroundAnchors.extractionCorridors), ' + api.areas.length + ' racks');
+    ok(anc.gateway.corridorIndex === want && Math.abs(anc.gateway.centre.x - gc.centreXM) <= 1e-6,
+      T + ' API gateway on corridors[(count - 1) / 2] = ' + gc.corridorId + ' (index ' + anc.gateway.corridorIndex + ' of ' + corr.length + '), gateway x ' + anc.gateway.centre.x + ' = corridor x ' + gc.centreXM);
     const half = anc.gateway.widthM / 2;
     const living = api.areas.flatMap((a) => a.trees);
     const inGate = living.filter((x) => x >= anc.gateway.centre.x - half && x <= anc.gateway.centre.x + half).length;
     const inAny = living.filter((x) => corr.some((c) => x >= c.westXM && x <= c.eastXM)).length;
+
+    // One 2.5D frame read: displayed racks (footprint), strips drawn, entrance gate / opening / track / ruts.
+    const readFrame = () => evaluate(`(async () => { const d = (${ADAPTER}).getActiveView25dDiagnostics(); const s = d.surround;
+      return { fp: [s.footprint.minXM, s.footprint.maxXM], rackStrips: s.rackStrips ? { drawn: s.rackStrips.drawn, strips: s.rackStrips.strips, corridors: s.rackStrips.corridors, entranceCorridor: s.rackStrips.entranceCorridor, triangles: s.rackStrips.triangles } : null,
+        entryGate: s.entryGate ? { xM: s.entryGate.xM, zM: s.entryGate.zM } : null, ruts: s.trackRuts ? s.trackRuts.runsOnto : null,
+        entrance: s.perimeterHedge.entrance ? { xM: s.perimeterHedge.entrance.centre && s.perimeterHedge.entrance.centre.xM, stemsInside: s.perimeterHedge.entrance.stemsInside } : null,
+        roadXs: s.accessRoad && s.accessRoad.line ? s.accessRoad.line.map((p) => p[0]) : [],
+        groundCorridor: d.ground && d.ground.corridor ? { available: d.ground.corridor.available, centreXM: d.ground.corridor.centreXM, drawnModules: d.ground.corridor.drawnModules, reason: d.ground.corridor.reason } : null }; })()`);
+    // Corridors fully inside the displayed footprint are exactly the ones whose two racks are displayed.
+    const expectedFor = (f) => corr.filter((c) => c.westXM > f.fp[0] && c.eastXM < f.fp[1]).map((c) => c.corridorId);
+    const racksIn = (f) => corr.length + 1 - corr.filter((c) => !(c.westXM > f.fp[0] && c.eastXM < f.fp[1])).length;
+    const near = (a, b) => typeof a === 'number' && Math.abs(a - b) <= 1e-6;
+    // Checks one frame: every displayed corridor drawn (none dropped, none invented, never one fallback strip) and, when the
+    // gateway corridor is in view, the gate, hedge opening, every track vertex and the ruts on its centre line.
+    const checkFrame = (f, label) => {
+      const expected = expectedFor(f);
+      const strips = f.rackStrips && f.rackStrips.drawn ? f.rackStrips.corridors : [];
+      ok(JSON.stringify(strips) === JSON.stringify(expected) && (f.rackStrips ? f.rackStrips.strips : 0) === expected.length && expected.length >= 1 &&
+        (!f.rackStrips || !f.rackStrips.drawn || f.rackStrips.triangles > 0),
+        label + ': displayed x ' + f.fp.join('-') + ' m (' + racksIn(f) + ' racks), strips ' + JSON.stringify(strips) + ' = every corridor between displayed racks ' + JSON.stringify(expected));
+      const gateInView = expected.includes(gc.corridorId);
+      if (gateInView) {
+        ok(f.rackStrips.entranceCorridor === gc.corridorId && f.ruts === gc.corridorId && f.entryGate && near(f.entryGate.xM, gc.centreXM) &&
+          f.entrance && near(f.entrance.xM, gc.centreXM) && f.roadXs.length > 1 && f.roadXs.every((x) => near(x, gc.centreXM)),
+          label + ': gateway corridor ' + gc.corridorId + ' in view: entrance strip ' + f.rackStrips.entranceCorridor + ', ruts onto ' + f.ruts + ', gate x ' + (f.entryGate && f.entryGate.xM) +
+          ', hedge opening x ' + (f.entrance && f.entrance.xM) + ', track x ' + JSON.stringify([...new Set(f.roadXs)]) + ', corridor x ' + gc.centreXM);
+      } else {
+        ok(f.ruts === null && (!f.rackStrips || f.rackStrips.entranceCorridor === null),
+          label + ': gateway corridor ' + gc.corridorId + ' not in view: no ruts are drawn onto a missing strip (ruts ' + f.ruts + ')');
+      }
+      return { strips, gateInView };
+    };
+
+    const d = await readFrame();
+    checkFrame(d, T + ' default focus');
     ok(d.entrance && d.entrance.stemsInside === 0 && inGate === 0 && inAny === 0 && living.length > 0,
       T + ' no blocking trees: hedge plants in the opening ' + (d.entrance && d.entrance.stemsInside) + ', living trees in the gateway span ' + inGate + ', in any corridor ' + inAny + ' of ' + living.length);
     log('INFO ' + T + ' geometry.js Rack 1/2 floor strip: ' + JSON.stringify(d.groundCorridor));
-    // The 2.5D frame shows the focused rack with its neighbours (store.js visibleLaneIds, main.js buildMapFrame), so with 3+
-    // racks one view holds 2-3 racks. Focus every rack in turn (minimap) and record which corridors the surround draws: each
-    // strip is a Core corridor, and together the focus windows must cover every corridor.
+    // Step the focus across every rack (minimap): each frame draws every corridor between its displayed racks, and together
+    // the focus windows cover every corridor.
     const union = new Set();
     const perFocus = [];
     for (const lane of api.areas.map((a) => a.id)) {
       await evaluate("(() => { const n = document.querySelector('[data-minimap-lane=\"" + lane + "\"]'); if (n) n.dispatchEvent(new MouseEvent('click', { bubbles: true })); return Boolean(n); })()");
       await sleep(4500);
-      const f = await evaluate(`(async () => { const s = (${ADAPTER}).getActiveView25dDiagnostics().surround;
-        return { fp: [s.footprint.minXM, s.footprint.maxXM], strips: s.rackStrips ? s.rackStrips.corridors : [], gate: s.rackStrips ? s.rackStrips.entranceCorridor : null, ruts: s.trackRuts ? s.trackRuts.runsOnto : null }; })()`);
-      // Corridors fully inside the displayed footprint are exactly the ones whose two racks are displayed.
-      const expected = corr.filter((c) => c.westXM > f.fp[0] && c.eastXM < f.fp[1]).map((c) => c.corridorId);
-      f.strips.forEach((id) => union.add(id));
-      perFocus.push(lane + ':' + f.strips.join('+') + (f.gate ? '(gate ' + f.gate + ', ruts ' + f.ruts + ')' : ''));
-      ok(JSON.stringify(f.strips) === JSON.stringify(expected) && (f.gate === null || f.ruts === f.gate),
-        T + ' focus ' + lane + ': displayed x ' + f.fp.join('-') + ' m, strips ' + JSON.stringify(f.strips) + ' = corridors between displayed racks ' + JSON.stringify(expected));
+      const f = await readFrame();
+      const r = checkFrame(f, T + ' focus ' + lane);
+      r.strips.forEach((id) => union.add(id));
+      perFocus.push(lane + ':' + r.strips.join('+') + (r.gateInView ? '(gate ' + gc.corridorId + ')' : ''));
+      // 3-Rack Mixed Showcase, Rack 2 focus: the frame holds all 3 racks and both cleared strips.
+      if (C.n === 3 && lane === api.areas[1].id)
+        ok(near(f.fp[0], 0) && near(f.fp[1], C.W) && JSON.stringify(r.strips) === JSON.stringify(corr.map((c) => c.corridorId)) && r.strips.length === 2,
+          T + ' focus Rack 2: all 3 racks displayed (x ' + f.fp.join('-') + ' m) and both strips ' + JSON.stringify(r.strips));
+      if (vw === 1920 && C.n >= 3) {
+        await evaluate(`(async () => (${ADAPTER}).getActiveView25dDiagnostics().frameWorldPoint(${C.W / 2}, 0, ${C.L / 2}, { polarDeg: 1, azimuthDeg: 0 }))()`);
+        await sleep(1500);
+        await shot('umr14-25d-focus-' + lane + '-' + C.W + 'x' + C.L + '-' + C.n + '-' + tag + '.png');
+      }
     }
     ok(union.size === corr.length, T + ' every corridor is drawn in some focus window: ' + [...union].sort().join(', ') + ' (' + union.size + '/' + corr.length + ') ' + perFocus.join(' | '));
     await evaluate("(() => { const n = document.querySelector('[data-minimap-lane=\"MA-A\"]'); if (n) n.dispatchEvent(new MouseEvent('click', { bubbles: true })); return true; })()");

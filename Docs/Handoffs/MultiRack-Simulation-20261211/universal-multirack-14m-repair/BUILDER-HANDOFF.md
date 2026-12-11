@@ -7,14 +7,74 @@ Task: Universal rectangular multirack: 14.0 m minimum management rack, N-1 extra
 Worker: claudeAgent / claude-opus-5-5 / effort high (primary builder, no subagents)
 Branch: feat/multi-2d-universal-multirack-14m-and-entrance-20261211-v1
 Base: origin/integration/2d-sim 261074a0ef766c20a7968a56d368b851952671a1
-Code commit: bdc8486a (see the ledger and the final reply for the full SHAs)
+Code commits: pass 1 bdc8486a; pass 2 (owner decisions of 11 December 2026) is the commit that carries this revision of
+              the file (see the ledger and the final reply for the full SHAs)
 Workspace: own shared clone ~/.ccf-orch/umr14-builder (owner-approved fallback; the T3 Windows worktree points at a WSL
            git dir through a Windows path and git refuses it as dubious ownership). The main checkout was not touched.
 Unity: NOT RUN (2D simulator lane). Blender: NOT RUN.
-Ready for review: Conditional (one requirement is blocked by files outside the fence; see "Blocked" below)
+Ready for review: Yes, within the owner's revised scope. Showing all N-1 strips in ONE 2.5D view still needs the post-Wave-1
+                  store.js / main.js change (see "Follow-up after Wave 1 combines"); view25d needs no further edit for it.
 ```
 
-## Verdict in one paragraph
+## Pass 2 (owner decisions, 11 December 2026)
+
+| # | Owner decision | What this pass did | Evidence |
+|---|---|---|---|
+| 1 | Keep `store.js` / `main.js` fenced; view25d must draw every corridor of the visible racks, never one fallback strip | No view25d source change was needed. Code inspection: `surround.js` has exactly one corridor filter after the validity check, *both racks of the corridor are displayed* (`surroundOptionsFromAnchors`). `rackStrips` maps every remaining corridor and `buildRackStrips` loops over every strip into one mesh. The gateway corridor is only looked up (`find`) for the gate and ruts, never used to replace the list. `adapter.js` passes `frame.surroundAnchors` through unchanged, and its surround key contains the displayed-rack footprint, so a wider frame rebuilds the strips. No other view25d module reads `extractionCorridors`, and there is no `scene.js`. **New test G09** (`demo1-builder.test.mjs`): for N = 2..8, every contiguous window of displayed racks gets exactly the corridors between them, plus the gate strip and ruts only when the gateway corridor is shown. The whole woodland gets N-1 strips in one built mesh with the engine outer boundary as footprint. A source scan bans indexing or slicing the corridor list. **Mutation check:** making `surround.js` keep only the first corridor fails G03, G04 and G09. | G4a 47/47 |
+| 2 | Adjust the Edge + CDP verification | `evidence/edge-umr14-check.mjs` now checks four things. (a) The API `stage4.extractionCorridors` and the builder plan hold all N-1 corridors. (b) At the default focus and at every rack focus, the 2.5D strips are exactly the corridors between the displayed racks, with none dropped and no single fallback strip. (c) Focusing Rack 2 on the 3-Rack Mixed Showcase shows 3 racks and both strips. (d) Whenever the gateway corridor is in view, the gate, hedge opening, every track vertex and the ruts are on its centre line; when it is not in view, no ruts are drawn. Slider caps, console and network checks are kept. Overhead screenshots are taken per focus for 3+ racks. | **78 PASS / 0 FAIL** (`evidence/P2-G4c-edge-1920x1080.log`) |
+| 3 | 14.0 m floor in the save-load recipe validator (Demo 1 only) | `ForestMakerRecipe.RequireValid` calls `Year0RackClearance.RequireDemo1SavedRacksWideEnough` for every recipe carrying the Demo 1 marker `rectangularBoundaryCellOwnership`, with or without the corridor opt-in. That validator runs in `ForestMakerRecipe.Decode` (used by the Save v3 genesis block) and again in `SaveV3Codec.VerifyRecipeGenesis`, so a narrow Demo 1 save is refused while it is decoded, with code `ForestMakerRackCorridorsTooNarrow` and the message *"this Demo 1 woodland has 8 racks across 100 m (12.5 m each), but every Demo 1 management rack must now be at least 14.0 m wide, so it cannot be loaded; create a new woodland with at most 7 racks at 100 m wide"*. The 7.0 m structural floor (`Demo1StructuralMinRackWidthMm`, `RequireDemo1RacksWideEnough`) is removed: a 14 m mean rack is always far wider than a corridor. Recipes without the Demo 1 marker never reach the check: the Scenario 1 starter, presets, legacy 288-tree genesis and custom woodlands. The old "7 m corridor save still loads" test is now **"A Demo 1 save made under the earlier 7.0 m rule is refused with a clear message; a 14.0 m save still loads"**. It builds a well-formed 7 m-era Save v3 file (a real 112 m / 8 save with the 100 m / 8 recipe, its hash and the file checksum rewritten) and checks the decoder refuses it, for both the corridor and the pre-corridor recipe. The real 112 m / 8 save still decodes and restores exactly. DXC-02 now asserts the refusal on validate, canonical decode and generate at width 14N - 1 for N = 3..8, acceptance at 14N, and that a non-Demo 1 CustomSplit 40 m / 8 (5 m racks) still validates and generates. | Demo1Rectangular 31/31; Core.Tests 463/463 |
+| 4 | Accept the entrance gate shift for odd rack counts | No shim. See "Entrance gate shift" below. | API + browser gateway checks |
+| 5 | Follow-up section | Added at the end of this file. | |
+
+**Core.Tests stays all-pass (463/463), which proves the save-load floor touches nothing outside Demo 1:**
+DXC-10 (Scenario 1 starter seed 20261130: 252 living trees and its frozen hashes; legacy 288-tree genesis) PASS; DXC-08
+(pre-opt-in Demo 1 recipe bytes, hashes and stems for 40/2, 60/3, 80/5, all at least 14 m per rack) PASS; DXC-11 (corridor
+and pre-opt-in Demo 1 Save v3 round trips) PASS; every other V3 save, preset, Scenario 2 and custom-woodland suite in
+Core.Tests PASS unchanged.
+
+**Scope decision to confirm (save data):** the floor applies to *every* Demo 1 save narrower than 14 m per rack, including
+Demo 1 saves made before the corridor opt-in existed (recipes with `rectangularBoundaryCellOwnership` but no
+`clearExtractionRackCorridors`, e.g. a 30 m / 8 practice stand). That is how I read "existing Demo 1 saves with racks narrower
+than 14 m must now be cleanly refused". If only corridor-era saves should be refused, change the condition in
+`ForestMakerRecipe.RequireValid` from `RectangularBoundaryCellOwnership` to `ClearExtractionRackCorridors` (one line) and
+restore the pre-corridor narrow fixtures in the two test files.
+
+**Entrance gate shift (accepted, no shim):** the gateway is `corridors[(count - 1) / 2]`. For an odd rack count (even
+corridor count) that is the western inner corridor. Examples: 60 m / 3 has its gate on ER-001 at x 20, and 80 m / 5 on ER-002
+at x 32 (browser-verified). Only odd-rack widths where the old millimetre tie-break picked the eastern inner corridor (for
+example 61 m / 3, 99 m / 7) move. The anchors are derived rather than saved, so save bytes are unchanged, and an existing
+save of such a stand opens with its gate one corridor west.
+
+### Files changed in pass 2
+
+| File | Change |
+|---|---|
+| `src/Core/MultiArea/ForestMaker/ForestMakerRecipe.cs` | `RequireValid`: Demo 1 marker -> `RequireDemo1SavedRacksWideEnough`; corridor opt-in -> layout build only. |
+| `src/Core/MultiArea/ForestMaker/Year0RackClearance.cs` | New `RequireDemo1SavedRacksWideEnough` (save-oriented message); 7.0 m structural floor removed; doc comments. |
+| `tests/Core/Demo1Rectangular/Demo1RectangularTests.cs` | 7 m-era save test flipped to a refusal test (with forged well-formed Save v3 and a 14 m control save); ownership sweeps no longer generate narrow pre-corridor stands (they assert refusal instead). |
+| `tests/Core.Tests/Demo1ExtractionCorridorTests.cs` | DXC-02 rewritten as above. |
+| `tests/demo1-builder/demo1-builder.test.mjs` | New G09. |
+| `Docs/Handoffs/.../evidence/edge-umr14-check.mjs` | Adjusted 2.5D assertions (owner decision 2). |
+| `Docs/Handoffs/.../evidence/P2-*.log`, this file, `routing-ledger.jsonl` | Pass 2 evidence and receipts. |
+
+### Pass 2 verification (all run by this worker on this host)
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Release build, `MultiRackSitkaP1Lab.sln -c Release --no-incremental -p:UseSharedCompilation=false` (SDK 8.0.134) | **PASS** 0 warnings, 0 errors (`P2-G1`) |
+| 2 | `SitkaP1.Demo1Rectangular.Tests` (Debug, built directly: it is not in the .sln, then `--no-build`) | **PASS 31/31** incl. the universal N = 2..8 matrix (`P2-G2`) |
+| 3 | `SitkaP1.Core.Tests` (Debug, `--no-build`) | **PASS 463/463** (`P2-G2b`); starter 252 / legacy 288 unchanged (DXC-10) |
+| 4 | `build/2d-gate/module-graph.mjs` | **PASS** 41 modules, acyclic (`P2-G3`) |
+| 5a | `tests/demo1-builder/demo1-builder.test.mjs` | **PASS 47/47** (`P2-G4a`; 46 + G09) |
+| 5b | `tests/demo1-builder/demo1-api-contract.mjs` (live Release server) | **PASS 72/72** (`P2-G4b`) |
+| 5c | Headless Edge + CDP, 1920x1080, Woodland Builder -> 2.5D (`edge-umr14-check.mjs`) | **PASS 78/78, 0 FAIL** (`P2-G4c`): caps 40->2, 60->4, 80->5, 120->8; corridors 1/2/3/4 in API and plan; every focus frame draws all its corridors; 3-rack Rack 2 focus = 3 racks + 2 strips; zero console errors, zero 404/5xx |
+| 5d | Surround regression (`tests/view25d-slice/test-surround-{disposal,layout,isolation}.mjs`, `test-hedge-entrance.mjs`) | **PASS** 28 / 150 / 41 / 26 (`P2-G4d-*`) |
+| 6 | `git diff --name-only origin/integration/2d-sim...HEAD` | inside the fence (listed in the final reply); no store.js / main.js / multi.html / multi.css / turntable.js / Assets / Packages / ProjectSettings / Docs/Project / .p0ref |
+
+Pass 2 screenshots (external archive `~/.ccf-orch/umr14-builder-evidence/shots/`, not committed): `umr14-25d-focus-<rack>-*`
+for the 3-, 4- and 5-rack stands, plus refreshed `umr14-plan-*` and `umr14-25d-{fit,overhead,gate,northend}-*`.
+
+## Pass 1 verdict (kept for the record; the save-compatibility note and the 2.5D FAILs are superseded by pass 2)
 
 Engine, API, builder and 2.5D renderer now handle every valid 2-8 rack Demo 1 rectangle under the new 14.0 m rule. The
 engine refuses width / racks < 14 m for new woodlands. It generates N-1 tree-free 4.0 m corridors, puts the gateway on
@@ -51,7 +111,8 @@ the compacted stage4 projections. No stripping exists for 3+ rack stands: the li
 
 ## Design notes (trade-offs)
 
-1. **Save compatibility (save-data trade-off).** The packet says to replace the 7.0 m floor. Raising the floor inside
+1. **[Superseded in pass 2: the owner chose to refuse narrow Demo 1 saves; the 14.0 m floor is now in `RequireValid` and
+   the 7.0 m structural floor is gone.]** Pass 1 text: **Save compatibility (save-data trade-off).** The packet says to replace the 7.0 m floor. Raising the floor inside
    `ForestMakerRecipe.RequireValid` would make every saved Demo 1 corridor woodland with racks between 7 and 14 m
    (for example 100 m / 8, possible since the 7 m rule integrated) refuse to load. That breaks "existing V3 saves must
    remain byte/behaviour unchanged". So the 14 m rule is enforced engine-side at creation
@@ -70,7 +131,7 @@ the compacted stage4 projections. No stripping exists for 3+ rack stands: the li
    subtle on the dark plan floor, so the corridors read mainly through the dashed centre lines and the icon-free bands
    (screenshot `umr14-plan-80x80-5`).
 
-## Verification (all run by this worker on this host)
+## Pass 1 verification (superseded by "Pass 2 verification" above; kept for the record)
 
 Toolchain: `~/.dotnet/dotnet` 8.0.134 (global.json 8.0.133 + latestPatch) with `-p:UseSharedCompilation=false`. Linux node
 v22.22.1 at `~/.local/node/bin/node`. Windows node v26 + headless Microsoft Edge (`--headless=new`, SwiftShader WebGL)
@@ -113,7 +174,7 @@ and never rebuilt.
 - Screenshots are in the external archive `~/.ccf-orch/umr14-builder-evidence/shots/` (not committed, about 2 MB each):
   `umr14-plan-*`, `umr14-25d-{fit,overhead,gate,northend}-*`, and the focus-probe captures.
 
-## Blocked: needs a change outside the fence
+## Pass 1 "Blocked" note (resolved by the owner's pass 2 decision: store.js / main.js stay fenced until Wave 1 combines)
 
 **Requirement 2 ("all N-1 strips rendered on the 2.5D forest floor") cannot be met in one view without editing a
 forbidden file.** `main.js buildMapFrame` builds `frame.visibleAreas` from `store.js visibleLaneIds(...)`, which returns
@@ -137,16 +198,22 @@ it is a second, view-derived strip that a future geometry.js lane may want to re
 
 - Scenario 1 starter (seed 20261130): 252 living trees and its frozen content hash `a26e7517…52d2`. The legacy 288-tree
   genesis is unchanged (Core.Tests DXC-10 PASS).
-- Pre-opt-in Demo 1 recipe bytes, hashes and stems are unchanged (DXC-08 PASS). Demo 1 corridor saves from the 7 m era
-  still load (design note 1).
+- Pre-opt-in Demo 1 recipe bytes, hashes and stems are unchanged for racks of at least 14 m (DXC-08 PASS).
+- Pass 2: Demo 1 saves narrower than 14.0 m per rack (7 m-era corridor saves and pre-corridor saves) are now refused on
+  load with `ForestMakerRackCorridorsTooNarrow` and a plain message (owner decision 3). Non-Demo 1 saves are unaffected
+  (Core.Tests 463/463).
 - No baseline, `.p0ref`, Assets, Packages, ProjectSettings, Docs/Project, multi.html, multi.css, turntable.js,
   crop-tree scoring or pocket files touched. No new packages.
 
 ## Residual risks
 
-- The 2.5D window limitation above (requirement 2 is only partially met).
+- One 2.5D view shows only the focused rack and its neighbours until the post-Wave-1 follow-up below lands. Every corridor
+  in that window is drawn (browser-verified at every focus).
+- Save data (pass 2): a player's narrow Demo 1 save (under 14 m per rack, from either the 7 m era or before corridors) can
+  no longer be loaded. This is intended (owner decision 3). The scope question for pre-corridor saves is under "Pass 2" above.
 - The entrance index change moves the gate on rare odd-rack widths where the old millimetre tie-break picked the eastern
-  inner corridor. This is presentation only, but an existing save of such a stand shows its gate one corridor west.
+  inner corridor (accepted by the owner, no shim). This is presentation only, but an existing save of such a stand shows its
+  gate one corridor west.
 - The strip end lift is checked only in screenshots at 1920x1080 under SwiftShader (no GPU, no 1280x720 browser run).
   The lift is 2 cm, and an end may sit up to about 11 cm above field ground where the floor is higher than the field.
 - Plan corridor strips are subtle on the dark plan floor (classes reused; multi.css is fenced).
@@ -157,7 +224,32 @@ it is a second, view-derived strip that a future geometry.js lane may want to re
 - Unity: NOT RUN (not applicable). Phase1Save.Tests, 2d-gate selftest/full gate: skipped per packet.
 - 1280x720 browser run: NOT TESTED (time; the driver supports `1280x720`).
 - 8-rack stand in the browser: not driven through the builder (the API contract covers 112x120/8 corridors and zero
-  trees in corridors).
+  trees in corridors; G09 covers N = 2..8 in the renderer offline).
+- Pass 2: loading a narrow Demo 1 save through the live UI / API (`api/multi/**` load) was NOT TESTED in the browser. The
+  refusal is proven at the Core decoder (`SaveV3Codec.Decode` on a well-formed forged 7 m-era file), which every load
+  path goes through. The wording the load dialog shows for this refusal code was not checked.
+- Pass 2: the 2.5D view of a whole Demo 1 woodland with every rack displayed is proven offline (G09) and partly in the
+  browser (2-rack stand; 3-rack stand at Rack 2 focus). For 4+ racks it cannot be shown live until the follow-up below.
+
+## Follow-up after Wave 1 combines
+
+Once Wave 1's changes to the shared UI orchestration files are combined, a small lane with `store.js` and `main.js` in its
+write set should:
+
+1. **Widen the 2.5D frame for Demo 1 woodlands.** In `store.js visibleLaneIds` (and/or `main.js buildMapFrame`, which
+   builds `frame.visibleAreas` from it), return every area id when the woodland is a Demo 1 rectangular woodland
+   (`frame.surroundAnchors` / `recipe.surroundAnchors` carries `extractionCorridors`). Keep today's focus-and-neighbours
+   window for every other woodland.
+2. **No view25d edit should be needed.** With every rack displayed, `surround.js` already switches the footprint to the
+   engine outer boundary and draws all N-1 strips in one mesh, with the gate, track and ruts on the gateway corridor
+   (G09 proves this for N = 2..8, and the browser proves it for the 3-rack stand at Rack 2 focus). Re-run
+   `evidence/edge-umr14-check.mjs`: the default-focus frame should then list all N-1 strips. Its assertions already accept
+   that, because they compare the strips with the corridors inside the displayed footprint.
+3. **Measure 8-rack performance** before enabling it: 112 x 120 m / 8 racks (about 2,000 living trees) in one 2.5D view,
+   with frame time, draw calls / triangles and first-render time at 1920x1080 and 1280x720 on this host's UHD 630 and
+   under SwiftShader. If it is too slow, cap the widened window (for example 5 racks) and keep the focus window above that.
+4. Optionally retire `geometry.js rackCorridorOf`, the separate view-derived Rack 1 / Rack 2 floor strip, in favour of the
+   Core corridor read-out (it coincides with ER-001 today; see the pass 1 note above).
 
 ## Unrelated work preserved
 

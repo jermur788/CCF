@@ -1234,5 +1234,62 @@ await check('G06 without Core corridors nothing new is drawn: no anchors = the S
   assets.dispose();
 });
 
+// Owner decision 11 December 2026: store.js / main.js stay fenced (Wave 1), so the 2.5D frame still shows the focused rack and
+// its neighbours. view25d itself must draw EVERY corridor whose two racks are in the frame, never a single strip, so a later
+// change that widens visibleLaneIds shows all N - 1 strips with no further view25d edit.
+await check('G09 view25d draws every corridor between the displayed racks for N = 2..8 and any rack window; nothing narrows it to one', () => {
+  const assets = surround.createSurroundAssets();
+  try {
+    for (let n = 2; n <= 8; n += 1) {
+      const W = Math.max(30, 14 * n), L = 40;
+      const a = corridorAnchorsFor(W, L, n), all = maAreas(W, L, n);
+      const gate = a.extractionCorridors[a.gateway.corridorIndex];
+      // Every contiguous window of displayed racks: the focus-and-neighbours frames of today, and the whole woodland.
+      for (let first = 0; first < n; first += 1) {
+        for (let last = first; last < n; last += 1) {
+          const shown = all.slice(first, last + 1), tag = n + ' racks, MA-' + letter(first) + '..MA-' + letter(last);
+          const layout = surround.deriveSurroundLayout(shown, undefined, { anchors: a });
+          const expected = a.extractionCorridors.filter((c) => c.corridorIndex >= first && c.corridorIndex < last).map((c) => c.corridorId);
+          assert.deepEqual(layout.rackStrips.map((r) => r.corridorId), expected, tag + ': one strip per corridor between displayed racks');
+          const gateShown = expected.includes(gate.corridorId);
+          assert.equal(layout.rackStrips.filter((r) => r.entrance).length, gateShown ? 1 : 0, tag + ': the gateway strip is marked when shown');
+          assert.equal(Boolean(layout.trackRuts), gateShown, tag + ': track ruts run onto the gateway strip only when it is shown');
+          if (gateShown) assert.equal(layout.trackRuts.runsOnto, gate.corridorId, tag + ': ruts run onto ' + gate.corridorId);
+        }
+      }
+      // The whole woodland (what a widened visibleLaneIds will send): N - 1 strips in ONE built mesh, the outer boundary as
+      // footprint, and the gate, track and ruts on Core's gateway corridor.
+      const layout = surround.deriveSurroundLayout(all, undefined, { anchors: a });
+      assert.equal(layout.anchors && layout.anchors.footprint, 'engine outer boundary', n + ' racks: footprint is the engine outer boundary');
+      const layer = surround.buildSurroundLayer(layout, assets, { baseHeightAt: () => 0 });
+      try {
+        const s = layer.summary.rackStrips;
+        assert.ok(s && s.drawn && s.strips === n - 1, n + ' racks: N - 1 strips drawn, got ' + (s && s.strips));
+        assert.deepEqual(s.corridors, a.extractionCorridors.map((c) => c.corridorId), n + ' racks: every corridor drawn, west to east');
+        assert.equal(s.entranceCorridor, gate.corridorId, n + ' racks: entrance corridor');
+        assert.equal(layout.entryGate.xM, gate.centreXM, n + ' racks: gate on the gateway corridor centre line');
+      } finally { layer.dispose(); }
+    }
+  } finally { assets.dispose(); }
+
+  // Source scan: the only corridor filters in surround.js are the validity check and the both-racks-displayed check; the
+  // gateway corridor is LOOKED UP (find) for the gate, never used to replace the list; the adapter hands Core's anchors over
+  // unchanged; no other view25d module reads the corridor list at all. There is no scene.js in view25d.
+  const src = srcOf('map/view25d/surround.js');
+  const filters = src.match(/corridors?\.filter\(/g) || [];
+  assert.equal(filters.length, 1, 'one corridor filter in surroundOptionsFromAnchors');
+  assert.match(src, /corridors: Object\.freeze\(corridors\.filter\(\(c\) => shownIds\.has\(c\.westAreaId\) && shownIds\.has\(c\.eastAreaId\)\)\)/);
+  assert.match(src, /return list\.filter\(\(c\) => c && Number\.isInteger\(c\.corridorIndex\) && finite\(c\) && c\.eastXM > c\.westXM && c\.northZM > c\.southZM\);/);
+  assert.match(src, /const rackStrips = anchored \? anchored\.corridors\.map\(\(c\) => rackStripOf\(c, anchored\.gateCorridor\)\) : \[\];/);
+  assert.ok(!/corridors?\s*\[\s*0\s*\]|corridors?\.slice\(|extractionCorridors\s*\[|rackStrips\s*\[\s*0\s*\]\s*\]/.test(src.replace(/surface: strips\[0\]\.surface/, '')),
+    'no corridor list is indexed or sliced down');
+  assert.match(src, /for \(const strip of strips\) \{/, 'buildRackStrips loops over every strip');
+  for (const file of ['adapter.js', 'geometry.js', 'paths-road.js', 'turntable.js', 'competitor-badges.js']) {
+    assert.ok(!srcOf('map/view25d/' + file).includes('extractionCorridors'), file + ' never reads the corridor list');
+  }
+  assert.match(srcOf('map/view25d/adapter.js'), /deriveSurroundLayout\(areas, undefined, anchors \? \{ anchors \} : \{ entrance \}\)/);
+  assert.throws(() => srcOf('map/view25d/scene.js'), /ENOENT/, 'no scene.js in view25d');
+});
+
 console.log('demo1-builder: ' + passed + ' passed, ' + failed + ' failed');
 if (failed > 0) process.exit(1);

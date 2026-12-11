@@ -37,8 +37,8 @@ internal static class Demo1RectangularTests
             // The floor rack boundaries of these two land on cell centres, so they rely on the Demo 1 ownership rule. They are
             // 8-rack widths that keep every rack at the 14.0 m minimum (8 racks need >= 112 m) and still hit each kind of
             // centre: 113 m / 8 puts boundary 1 on a micro-cell centre (14,125 mm); 114 m / 8 puts boundary 5 on a light-cell
-            // centre (71,250 mm). The earlier 33/30 m and 57/58 m / 8 sizes are now refused for new recipes
-            // (CheckRecipeValidation) and stay covered on the legacy no-corridor recipe (CheckBoundaryOwnershipRule).
+            // centre (71,250 mm). The earlier 33/30 m and 57/58 m / 8 sizes are now refused for every Demo 1 recipe, new or
+            // saved (CheckRecipeValidation, CheckBoundaryOwnershipRule).
             new("Micro-centre boundary", 113, 40, 8),
             new("Light-centre boundary", 114, 30, 8),
         ];
@@ -54,9 +54,10 @@ internal static class Demo1RectangularTests
         runner.Add("Typed recipe refusals and the near-cap boundary", CheckRecipeValidation);
         runner.Add("Universal matrix: N = 2..8 over 30-120 m (14 m rule, N - 1 tree-free corridors, entrance on a corridor)",
             CheckUniversalRackMatrix);
-        runner.Add("A corridor recipe saved under the earlier 7.0 m rule still validates, saves and restores", CheckSevenMetreEraSave);
+        runner.Add("A Demo 1 save made under the earlier 7.0 m rule is refused with a clear message; a 14.0 m save still loads",
+            CheckSevenMetreEraSaveRefused);
         runner.Add("Mature-edge opt-in is refused for custom woodlands, other mixes and presets", CheckMatureEdgeValidation);
-        runner.Add("Boundary ownership: every in-range width and rack count generates with each cell in one rack",
+        runner.Add("Boundary ownership: every 14 m-valid width and rack count generates with each cell in one rack; the rest refuse",
             CheckBoundaryOwnershipAcrossRange);
         runner.Add("Boundary ownership is deterministic, western, and absent from legacy recipes", CheckBoundaryOwnershipRule);
         runner.Add("Mature-edge key is append-only and canonical in both decoders", CheckCanonicalRecipe);
@@ -75,7 +76,7 @@ internal static class Demo1RectangularTests
     /// <summary>
     /// A Demo 1 recipe as saved before the extraction-corridor opt-in existed: the same fields as
     /// <see cref="Demo1RectangularWoodland.CreateRecipe"/> but without <c>ClearExtractionRackCorridors</c>, so it plants the
-    /// full nominal stocking and is not subject to the corridor rack-width minimums.
+    /// full nominal stocking. It is still a Demo 1 recipe, so racks under 14.0 m are refused (the 14.0 m save-load rule).
     /// </summary>
     private static ForestMakerRecipe LegacyRecipe(Size size, bool edges, int seed = Seed) =>
         new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion, null,
@@ -275,9 +276,11 @@ internal static class Demo1RectangularTests
         foreach (var (width, cap) in new[] { (30, 2), (40, 2), (41, 2), (42, 3), (60, 4), (80, 5), (100, 7), (111, 7), (112, 8), (120, 8) })
             Equal(cap, Year0RackClearance.MaxValidRacks(width), $"{width} m: MaxValidRacks");
 
-        // The Demo 1 ownership rule still accepts layouts the legacy grid rule refuses: on the legacy no-corridor recipe
-        // (33 m / 8) and on a new corridor recipe (113 m / 8, boundary 1 on a micro-cell centre).
-        var legacyMicro = LegacyRecipe(new Size("33 m / 8", 33, 40, 8), edges: true);
+        // The 14.0 m rule covers every Demo 1 recipe, including one saved before the corridor opt-in (33 m / 8 is refused).
+        // The Demo 1 ownership rule still accepts layouts the legacy grid rule refuses: on the no-corridor recipe and on a
+        // new corridor recipe (113 m / 8, boundary 1 on a micro-cell centre).
+        Refuses("ForestMakerRackCorridorsTooNarrow", () => LegacyRecipe(new Size("33 m / 8", 33, 40, 8), edges: true));
+        var legacyMicro = LegacyRecipe(new Size("113 m / 8", 113, 40, 8), edges: true);
         Refuses("ForestMakerLaneGridAlignment", () => (legacyMicro with { RectangularBoundaryCellOwnership = false }).RequireValid());
         var micro = Make(width: 113, lanes: 8);
         Refuses("ForestMakerLaneGridAlignment",
@@ -381,30 +384,93 @@ internal static class Demo1RectangularTests
     }
 
     /// <summary>
-    /// A Demo 1 corridor recipe created while the floor was 7.0 m (here 100 m / 8 racks, 12.5 m each) is refused for a new
-    /// woodland but, as a persisted recipe, still passes the structural validator, round trips its canonical bytes, keeps its
-    /// N - 1 corridors and restores from a Save v3 exactly, so an existing save keeps loading.
+    /// The 14.0 m floor also guards save load (owner decision, 11 December 2026). A Demo 1 recipe made while the floor was
+    /// 7.0 m (here 100 m / 8 racks, 12.5 m each), with or without the corridor opt-in, is refused by the recipe validator, by
+    /// the canonical recipe decoder and by the Save v3 decoder, with a message that names the 14.0 m rule and the rack cap.
+    /// The control save (112 m / 8 racks, every rack exactly 14.0 m) still saves, decodes and restores exactly.
     /// </summary>
-    private static void CheckSevenMetreEraSave()
+    private static void CheckSevenMetreEraSaveRefused()
     {
         Refuses("ForestMakerRackCorridorsTooNarrow",
             () => Demo1RectangularWoodland.CreateRecipe(100, 60, 8, OakPercent, BeechPercent, true, Seed));
-        var saved = Demo1RectangularWoodland.Unvalidated(100, 60, 8, OakPercent, BeechPercent, true, Seed).RequireValid();
-        Equal(saved, ForestMakerRecipe.Decode(saved.CanonicalBytes()), "The 7.0 m-era recipe decodes from its canonical bytes");
-        Equal(7, Year0RackClearance.LayoutFor(saved)!.Records.Count, "It keeps its 7 corridors");
-        var (generated, session) = ForestMakerGenerator.CreateSession(saved, models: MultiAreaModelSelection.Phase2);
+        var sevenMetreEra = Demo1RectangularWoodland.Unvalidated(100, 60, 8, OakPercent, BeechPercent, true, Seed);
+        var preOptIn = sevenMetreEra with { ClearExtractionRackCorridors = false };
+        foreach (var (recipe, what) in new[] { (sevenMetreEra, "corridor"), (preOptIn, "pre-corridor") })
+        {
+            string message = RefusalMessage("ForestMakerRackCorridorsTooNarrow", () => recipe.RequireValid());
+            Check(message.Contains("8 racks across 100 m (12.5 m each)", StringComparison.Ordinal) &&
+                  message.Contains("at least 14.0 m", StringComparison.Ordinal) &&
+                  message.Contains("cannot be loaded", StringComparison.Ordinal) &&
+                  message.Contains("at most 7 racks", StringComparison.Ordinal),
+                $"The {what} refusal explains the 14.0 m rule and the cap: {message}");
+            Refuses("ForestMakerRackCorridorsTooNarrow", () => ForestMakerRecipe.Decode(recipe.CanonicalBytes()));
+            Refuses("ForestMakerRackCorridorsTooNarrow", () => ForestMakerGenerator.Generate(recipe));
+        }
+
+        // Control: a real Demo 1 Save v3 at exactly 14.0 m per rack.
+        var (generated, session) = Demo1RectangularWoodland.CreateSession(112, 60, 8, OakPercent, BeechPercent, true, Seed);
         var view = session.ReadView();
-        var (_, bytes) = session.CaptureSaveBytes(Fence(view), "7 m era", 1);
+        var (_, bytes) = session.CaptureSaveBytes(Fence(view), "14 m control", 1);
         var decoded = SaveV3Codec.Decode(bytes);
-        Equal(saved, decoded.GenesisRecipe?.Recipe, "The save carries the recipe unchanged");
+        Equal(generated.Recipe, decoded.GenesisRecipe?.Recipe, "The control save carries its recipe");
         var (restored, experiment, load) = MultiAreaContinuation.RestoreFromV3(decoded);
-        Check(load.RefusalCode is null, "The save restores without a refusal");
-        Equal(generated.ContentHash, experiment.ContentHash(), "The save regenerates the same genesis");
+        Check(load.RefusalCode is null, "The control save restores without a refusal");
+        Equal(generated.ContentHash, experiment.ContentHash(), "The control save regenerates the same genesis");
         Check(view.Areas.SelectMany(area => area.Trees).SequenceEqual(restored.ReadView().Areas.SelectMany(area => area.Trees)),
-            "The restored roster is identical");
-        // Too narrow even for the structural floor: still refused on decode.
-        var tooNarrow = Demo1RectangularWoodland.Unvalidated(50, 60, 8, OakPercent, BeechPercent, true, Seed);
-        Refuses("ForestMakerRackCorridorsTooNarrow", () => tooNarrow.RequireValid());
+            "The control roster is identical");
+
+        // A 7.0 m-era save file: the control save with the 100 m / 8 recipe written in, its recipe hash and file checksum
+        // recomputed, so the file is well formed and only the recipe is narrower than 14.0 m. Decoding refuses at the recipe.
+        foreach (var (recipe, what) in new[] { (sevenMetreEra, "corridor"), (preOptIn, "pre-corridor") })
+        {
+            byte[] forged = ForgeSaveRecipe(bytes, generated.Recipe, recipe);
+            string message = RefusalMessage("ForestMakerRackCorridorsTooNarrow", () => SaveV3Codec.Decode(forged));
+            Check(message.Contains("at least 14.0 m", StringComparison.Ordinal), $"The {what} save refusal names the 14.0 m rule");
+        }
+    }
+
+    /// <summary>Runs the action, checks it throws a refusal with the given code, and returns the refusal message.</summary>
+    private static string RefusalMessage(string code, Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (P1Refusal refusal)
+        {
+            Equal(code, refusal.Code, "Refusal code");
+            return refusal.Message;
+        }
+        throw new InvalidOperationException($"Expected refusal {code}, but the action succeeded.");
+    }
+
+    /// <summary>
+    /// Replaces the genesis recipe of a Save v3 file with another recipe's canonical bytes and hash, then recomputes the
+    /// file checksum (SHA-256 of everything before the checksum member).
+    /// </summary>
+    private static byte[] ForgeSaveRecipe(byte[] saveBytes, ForestMakerRecipe saved, ForestMakerRecipe replacement)
+    {
+        string text = Encoding.UTF8.GetString(saveBytes);
+        string oldRecipe = Encoding.UTF8.GetString(saved.CanonicalBytes());
+        string newRecipe = Encoding.UTF8.GetString(replacement.CanonicalBytes());
+        Equal(1, CountOf(text, oldRecipe), "The save holds the recipe bytes once");
+        Equal(1, CountOf(text, saved.RecipeHash()), "The save holds the recipe hash once");
+        text = text.Replace(oldRecipe, newRecipe, StringComparison.Ordinal)
+            .Replace(saved.RecipeHash(), replacement.RecipeHash(), StringComparison.Ordinal);
+        int checksumAt = text.LastIndexOf(",\"checksum\":", StringComparison.Ordinal);
+        string prefix = text[..checksumAt];
+        string checksum = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(prefix)))
+            .ToLowerInvariant();
+        int valueAt = text.LastIndexOf("\"value\":\"", StringComparison.Ordinal) + "\"value\":\"".Length;
+        return Encoding.UTF8.GetBytes(text[..valueAt] + checksum + text[(valueAt + 64)..]);
+    }
+
+    private static int CountOf(string text, string part)
+    {
+        int count = 0;
+        for (int at = text.IndexOf(part, StringComparison.Ordinal); at >= 0; at = text.IndexOf(part, at + part.Length, StringComparison.Ordinal))
+            count++;
+        return count;
     }
 
     private static void CheckMatureEdgeValidation()
@@ -486,28 +552,28 @@ internal static class Demo1RectangularTests
             {
                 string where = $"{width} x {length} m, {racks} racks, edges {edges}";
                 var size = new Size(where, width, length, racks);
-                // The ownership geometry and exact gross stocking are checked on the legacy no-corridor recipe, which
-                // exists for every in-range combination (including those the corridor minimum now refuses).
-                var generated = ForestMakerGenerator.Generate(LegacyRecipe(size, edges));
-                if (corridorsFit)
+                if (!corridorsFit)
                 {
-                    var corridorRecipe = Recipe(size, edges);
-                    var cleared = ForestMakerGenerator.Generate(corridorRecipe);
-                    CheckCorridorClearing(cleared, generated, corridorRecipe, where);
-                    var clearedTrees = cleared.Experiment.Areas.SelectMany(area => area.Trees).ToArray();
-                    Equal(cleared.TotalStems, clearedTrees.Length, $"{where}: corridor stand summary matches its roster");
-                    Equal(clearedTrees.Length, clearedTrees.Select(tree => tree.TreeId).Distinct(StringComparer.Ordinal).Count(),
-                        $"{where}: corridor stand has no duplicated tree IDs");
-                    foreach (var area in cleared.Experiment.Areas)
-                        Check(area.Trees.All(tree => MultiAreaGeometry.StrictlyInside(area.PolygonMm, new(tree.XMm, tree.YMm))),
-                            $"{where}: every corridor-stand stem of {area.AreaId} is strictly inside its rack");
-                    corridorStands++;
-                }
-                else
-                {
+                    // Under 14.0 m per rack every Demo 1 recipe is refused: new, and saved with or without corridors.
                     Refuses("ForestMakerRackCorridorsTooNarrow", () => Recipe(size, edges));
+                    Refuses("ForestMakerRackCorridorsTooNarrow", () => LegacyRecipe(size, edges));
                     corridorRefusals++;
+                    continue;
                 }
+
+                // The ownership geometry and exact gross stocking are checked on the no-corridor recipe.
+                var generated = ForestMakerGenerator.Generate(LegacyRecipe(size, edges));
+                var corridorRecipe = Recipe(size, edges);
+                var cleared = ForestMakerGenerator.Generate(corridorRecipe);
+                CheckCorridorClearing(cleared, generated, corridorRecipe, where);
+                var clearedTrees = cleared.Experiment.Areas.SelectMany(area => area.Trees).ToArray();
+                Equal(cleared.TotalStems, clearedTrees.Length, $"{where}: corridor stand summary matches its roster");
+                Equal(clearedTrees.Length, clearedTrees.Select(tree => tree.TreeId).Distinct(StringComparer.Ordinal).Count(),
+                    $"{where}: corridor stand has no duplicated tree IDs");
+                foreach (var area in cleared.Experiment.Areas)
+                    Check(area.Trees.All(tree => MultiAreaGeometry.StrictlyInside(area.PolygonMm, new(tree.XMm, tree.YMm))),
+                        $"{where}: every corridor-stand stem of {area.AreaId} is strictly inside its rack");
+                corridorStands++;
 
                 var areas = generated.Experiment.Areas;
                 Equal(racks, areas.Count, $"{where}: rack count");
@@ -563,8 +629,8 @@ internal static class Demo1RectangularTests
     private static void CheckBoundaryOwnershipRule()
     {
         // 33 m / 8: floor boundary 1 is at 4,125 mm, a micro-cell centre. 30 m / 8: floor boundary 1 is at 3,750 mm,
-        // a light-cell centre. Both are now refused for new recipes (racks under 14.0 m), so they are checked on the legacy
-        // no-corridor recipe that a save made before the corridor opt-in regenerates. 113 m / 8 (boundary 1 at 14,125 mm,
+        // a light-cell centre. Both are now refused for every Demo 1 recipe (racks under 14.0 m, new or saved, with or without
+        // corridors), so only the pure boundary arithmetic is checked for them. 113 m / 8 (boundary 1 at 14,125 mm,
         // micro-cell centre) and 114 m / 8 (boundary 5 at 71,250 mm, light-cell centre) are corridor-valid 8-rack widths
         // that hit each kind of centre. In every case the western rack owns the cell and the boundary sits 1 mm east of it.
         foreach (var (width, racks, boundary, centreMm, corridors) in new[]
@@ -583,8 +649,13 @@ internal static class Demo1RectangularTests
 
             var size = new Size($"{width} m / {racks}", width, 40, racks);
             if (!corridors)
+            {
                 Refuses("ForestMakerRackCorridorsTooNarrow", () => Recipe(size, edges: true));
-            ForestMakerRecipe Owned() => corridors ? Recipe(size, edges: true) : LegacyRecipe(size, edges: true);
+                Refuses("ForestMakerRackCorridorsTooNarrow", () => LegacyRecipe(size, edges: true));
+                Refuses("ForestMakerLaneGridAlignment", () => ForestMakerGenerator.RequireGridAlignment(widthMm, racks));
+                continue;
+            }
+            ForestMakerRecipe Owned() => Recipe(size, edges: true);
             Equal(corridors, Owned().ClearExtractionRackCorridors, "Corridor opt-in matches the fixture");
             var first = ForestMakerGenerator.Generate(Owned());
             var second = ForestMakerGenerator.Generate(Owned());

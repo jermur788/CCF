@@ -127,8 +127,14 @@ internal static class Demo1ExtractionCorridorTests
             T.True(checkedStands > 150, "the sweep covered every rack count");
         });
 
-        T.Add("DXC-02 corridors: new woodlands under 14.0 m per rack are refused; 7.0 m-era saved recipes still validate", () =>
+        T.Add("DXC-02 corridors: Demo 1 recipes under 14.0 m per rack are refused, new or saved (with or without corridors)", () =>
         {
+            static ForestMakerRecipe Persisted(int width, int n, bool corridors) =>
+                new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion, null,
+                    width, 40, n, Demo1RectangularWoodland.StartAgeYears, Demo1RectangularWoodland.StemsPerHa, 3,
+                    ForestMakerSpeciesMix.CustomSplit, 25, 15)
+                { RectangularBoundaryCellOwnership = true, ClearExtractionRackCorridors = corridors };
+
             for (int n = 3; n <= ForestMakerBounds.MaxLanes; n++)
             {
                 int min = MinWidthFor(n);
@@ -136,25 +142,28 @@ internal static class Demo1ExtractionCorridorTests
                 T.Refuses("ForestMakerRackCorridorsTooNarrow", () => Demo1(min - 1, 40, n));
                 T.Eq(n - 1, Year0RackClearance.MaxValidRacks(min - 1), (min - 1) + " m: the rack cap is one fewer");
                 T.Eq(n, Year0RackClearance.MaxValidRacks(min), min + " m: the rack cap is " + n);
-                var legacy = new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion, null,
-                    min - 1, 40, n, Demo1RectangularWoodland.StartAgeYears, Demo1RectangularWoodland.StemsPerHa, 3,
-                    ForestMakerSpeciesMix.CustomSplit, 25, 15) { RectangularBoundaryCellOwnership = true }.RequireValid();
-                // A persisted recipe that already carries the opt-in (created under the 7.0 m floor) keeps validating, so its
-                // save keeps loading; only racks under the 7.0 m structural floor are refused on decode.
-                var savedUnderSevenMetres = (legacy with { ClearExtractionRackCorridors = true }).RequireValid();
-                T.Eq(n - 1, Year0RackClearance.LayoutFor(savedUnderSevenMetres)!.Records.Count, n + " racks: saved recipe keeps N - 1 corridors");
-                T.Eq(legacy.TotalStems(), ForestMakerGenerator.Generate(legacy).TotalStems, n + " racks: legacy narrow stand still generates");
+                foreach (bool corridors in new[] { true, false })
+                {
+                    // A save made under the earlier 7.0 m floor (corridors) or before the corridor opt-in (no corridors) is
+                    // refused by the validator and by the canonical decoder the Save v3 genesis block uses.
+                    var narrow = Persisted(min - 1, n, corridors);
+                    T.Refuses("ForestMakerRackCorridorsTooNarrow", () => narrow.RequireValid());
+                    T.Refuses("ForestMakerRackCorridorsTooNarrow", () => ForestMakerRecipe.Decode(narrow.CanonicalBytes()));
+                    T.Refuses("ForestMakerRackCorridorsTooNarrow", () => ForestMakerGenerator.Generate(narrow));
+                    // At exactly 14.0 m per rack the persisted recipe validates and round trips.
+                    var atLimit = Persisted(min, n, corridors).RequireValid();
+                    T.Eq(atLimit, ForestMakerRecipe.Decode(atLimit.CanonicalBytes()), n + " racks at " + min + " m: round trip");
+                    if (corridors)
+                        T.Eq(n - 1, Year0RackClearance.LayoutFor(atLimit)!.Records.Count, n + " racks: N - 1 corridors");
+                }
                 Demo1(min, 40, n);
             }
-            for (int n = 5; n <= ForestMakerBounds.MaxLanes; n++)
-            {
-                int structural = 7 * n - 1;
-                if (structural < ForestMakerBounds.MinSideM) continue;
-                var narrow = new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion, null,
-                    structural, 40, n, Demo1RectangularWoodland.StartAgeYears, Demo1RectangularWoodland.StemsPerHa, 3,
-                    ForestMakerSpeciesMix.CustomSplit, 25, 15) { RectangularBoundaryCellOwnership = true, ClearExtractionRackCorridors = true };
-                T.Refuses("ForestMakerRackCorridorsTooNarrow", () => narrow.RequireValid());
-            }
+            // The rule is Demo 1 only: a rectangular CustomSplit recipe without the Demo 1 marker keeps its old behaviour, even
+            // with 5.0 m racks (40 m / 8, on the legacy grid).
+            var nonDemo1 = new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion, null,
+                40, 40, 8, Demo1RectangularWoodland.StartAgeYears, Demo1RectangularWoodland.StemsPerHa, 3,
+                ForestMakerSpeciesMix.CustomSplit, 25, 15).RequireValid();
+            T.Eq(nonDemo1.TotalStems(), ForestMakerGenerator.Generate(nonDemo1).TotalStems, "non-Demo 1 40 m / 8 still generates");
             T.Eq(ForestMakerBounds.MinSideM, MinWidthFor(2), "2 racks: every width is wide enough");
         });
 
