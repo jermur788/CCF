@@ -1,0 +1,131 @@
+FAIL Small: deterministic genesis, rack membership and composition
+System.InvalidOperationException: Exact stocking at matrix size. Expected 336, got 299.
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Check(Boolean condition, String message) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 35
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Equal[T](T expected, T actual, String message) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 39
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckGenesis(Size size) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 88
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.<>c__DisplayClass5_1.<Run>b__3() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 43
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+PASS Small: surround and no gateway overlap
+PASS Small: pure-forestry defaults and ten deterministic years
+FAIL Medium: deterministic genesis, rack membership and composition
+System.InvalidOperationException: Exact stocking at matrix size. Expected 1008, got 860.
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Check(Boolean condition, String message) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 35
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Equal[T](T expected, T actual, String message) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 39
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckGenesis(Size size) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 88
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.<>c__DisplayClass5_1.<Run>b__3() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 43
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+PASS Medium: surround and no gateway overlap
+PASS Medium: pure-forestry defaults and ten deterministic years
+FAIL Standard: deterministic genesis, rack membership and composition
+System.InvalidOperationException: Exact stocking at matrix size. Expected 1344, got 1035.
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Equal[T](T expected, T actual, String message) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 39
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckGenesis(Size size) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 88
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.<>c__DisplayClass5_1.<Run>b__3() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 43
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+PASS Standard: surround and no gateway overlap
+PASS Standard: pure-forestry defaults and ten deterministic years
+FAIL Large: deterministic genesis, rack membership and composition
+System.InvalidOperationException: Exact stocking at matrix size. Expected 2520, got 1638.
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Equal[T](T expected, T actual, String message) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 39
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckGenesis(Size size) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 88
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.<>c__DisplayClass5_1.<Run>b__3() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 43
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+PASS Large: surround and no gateway overlap
+PASS Large: pure-forestry defaults and ten deterministic years
+FAIL Micro-centre boundary: deterministic genesis, rack membership and composition
+SitkaP1.Core.P1Refusal: 8 racks across 33 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+   at SitkaP1.Core.Year0RackClearance.RequireDemo1RacksWideEnough(Int32 widthM, Int32 laneCount) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Year0RackClearance.cs:line 87
+   at SitkaP1.Core.ForestMakerRecipe.RequireValid() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/ForestMakerRecipe.cs:line 325
+   at SitkaP1.Core.Demo1RectangularWoodland.CreateRecipe(Int32 widthM, Int32 lengthM, Int32 laneCount, Int32 oakPercent, Int32 beechPercent, Boolean includeMatureEdgeBroadleaves, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Demo1RectangularWoodland.cs:line 21
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.Recipe(Size size, Boolean edges, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 65
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckGenesis(Size size) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 71
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.<>c__DisplayClass5_1.<Run>b__3() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 43
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+FAIL Micro-centre boundary: surround and no gateway overlap
+SitkaP1.Core.P1Refusal: 8 racks across 33 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+   at SitkaP1.Core.Year0RackClearance.RequireDemo1RacksWideEnough(Int32 widthM, Int32 laneCount) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Year0RackClearance.cs:line 87
+   at SitkaP1.Core.ForestMakerRecipe.RequireValid() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/ForestMakerRecipe.cs:line 325
+   at SitkaP1.Core.Demo1RectangularWoodland.CreateRecipe(Int32 widthM, Int32 lengthM, Int32 laneCount, Int32 oakPercent, Int32 beechPercent, Boolean includeMatureEdgeBroadleaves, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Demo1RectangularWoodland.cs:line 21
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.Recipe(Size size, Boolean edges, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 65
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckSurround(Size size) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 346
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.<>c__DisplayClass5_1.<Run>b__4() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 44
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+FAIL Micro-centre boundary: pure-forestry defaults and ten deterministic years
+SitkaP1.Core.P1Refusal: 8 racks across 33 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+   at SitkaP1.Core.Year0RackClearance.RequireDemo1RacksWideEnough(Int32 widthM, Int32 laneCount) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Year0RackClearance.cs:line 87
+   at SitkaP1.Core.ForestMakerRecipe.RequireValid() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/ForestMakerRecipe.cs:line 325
+   at SitkaP1.Core.Demo1RectangularWoodland.CreateRecipe(Int32 widthM, Int32 lengthM, Int32 laneCount, Int32 oakPercent, Int32 beechPercent, Boolean includeMatureEdgeBroadleaves, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Demo1RectangularWoodland.cs:line 21
+   at SitkaP1.Core.Demo1RectangularWoodland.CreateSession(Int32 widthM, Int32 lengthM, Int32 laneCount, Int32 oakPercent, Int32 beechPercent, Boolean includeMatureEdgeBroadleaves, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Demo1RectangularWoodland.cs:line 33
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckSimulation(Size size, Boolean edges) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 376
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.<>c__DisplayClass5_1.<Run>b__5() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 45
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+FAIL Light-centre boundary: deterministic genesis, rack membership and composition
+SitkaP1.Core.P1Refusal: 8 racks across 30 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+   at SitkaP1.Core.Year0RackClearance.RequireDemo1RacksWideEnough(Int32 widthM, Int32 laneCount) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Year0RackClearance.cs:line 87
+   at SitkaP1.Core.ForestMakerRecipe.RequireValid() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/ForestMakerRecipe.cs:line 325
+   at SitkaP1.Core.Demo1RectangularWoodland.CreateRecipe(Int32 widthM, Int32 lengthM, Int32 laneCount, Int32 oakPercent, Int32 beechPercent, Boolean includeMatureEdgeBroadleaves, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Demo1RectangularWoodland.cs:line 21
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.Recipe(Size size, Boolean edges, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 65
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckGenesis(Size size) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 71
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.<>c__DisplayClass5_1.<Run>b__3() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 43
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+FAIL Light-centre boundary: surround and no gateway overlap
+SitkaP1.Core.P1Refusal: 8 racks across 30 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+   at SitkaP1.Core.Year0RackClearance.RequireDemo1RacksWideEnough(Int32 widthM, Int32 laneCount) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Year0RackClearance.cs:line 87
+   at SitkaP1.Core.ForestMakerRecipe.RequireValid() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/ForestMakerRecipe.cs:line 325
+   at SitkaP1.Core.Demo1RectangularWoodland.CreateRecipe(Int32 widthM, Int32 lengthM, Int32 laneCount, Int32 oakPercent, Int32 beechPercent, Boolean includeMatureEdgeBroadleaves, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Demo1RectangularWoodland.cs:line 21
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.Recipe(Size size, Boolean edges, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 65
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckSurround(Size size) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 346
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.<>c__DisplayClass5_1.<Run>b__4() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 44
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+FAIL Light-centre boundary: pure-forestry defaults and ten deterministic years
+SitkaP1.Core.P1Refusal: 8 racks across 30 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+   at SitkaP1.Core.Year0RackClearance.RequireDemo1RacksWideEnough(Int32 widthM, Int32 laneCount) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Year0RackClearance.cs:line 87
+   at SitkaP1.Core.ForestMakerRecipe.RequireValid() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/ForestMakerRecipe.cs:line 325
+   at SitkaP1.Core.Demo1RectangularWoodland.CreateRecipe(Int32 widthM, Int32 lengthM, Int32 laneCount, Int32 oakPercent, Int32 beechPercent, Boolean includeMatureEdgeBroadleaves, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Demo1RectangularWoodland.cs:line 21
+   at SitkaP1.Core.Demo1RectangularWoodland.CreateSession(Int32 widthM, Int32 lengthM, Int32 laneCount, Int32 oakPercent, Int32 beechPercent, Boolean includeMatureEdgeBroadleaves, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Demo1RectangularWoodland.cs:line 33
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckSimulation(Size size, Boolean edges) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 376
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.<>c__DisplayClass5_1.<Run>b__5() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 45
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+PASS Ten years without mature edge trees
+FAIL Typed recipe refusals and the near-cap boundary
+SitkaP1.Core.P1Refusal: 8 racks across 33 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+   at SitkaP1.Core.Year0RackClearance.RequireDemo1RacksWideEnough(Int32 widthM, Int32 laneCount) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Year0RackClearance.cs:line 87
+   at SitkaP1.Core.ForestMakerRecipe.RequireValid() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/ForestMakerRecipe.cs:line 325
+   at SitkaP1.Core.Demo1RectangularWoodland.CreateRecipe(Int32 widthM, Int32 lengthM, Int32 laneCount, Int32 oakPercent, Int32 beechPercent, Boolean includeMatureEdgeBroadleaves, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Demo1RectangularWoodland.cs:line 21
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.<CheckRecipeValidation>g__Make|8_0(Int32 width, Int32 length, Int32 lanes, Int32 oak, Int32 beech, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 146
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckRecipeValidation() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 159
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+FAIL Mature-edge opt-in is refused for custom woodlands, other mixes and presets
+SitkaP1.Core.P1Refusal: clearExtractionRackCorridors is only valid on a Demo 1 rectangular recipe (rectangularBoundaryCellOwnership)
+   at SitkaP1.Core.ForestMakerRecipe.RequireValid() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/ForestMakerRecipe.cs:line 207
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckOptInRefusal(ForestMakerRecipe unmodified, Func`2 optIn, String code) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 204
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckMatureEdgeValidation() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 191
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+FAIL Boundary ownership: every in-range width and rack count generates with each cell in one rack
+System.InvalidOperationException: 30 x 40 m, 2 racks, edges False: exact stocking (rounded half up). Expected 252, got 210.
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Equal[T](T expected, T actual, String message) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 39
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckBoundaryOwnershipAcrossRange() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 236
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+FAIL Boundary ownership is deterministic, western, and absent from legacy recipes
+SitkaP1.Core.P1Refusal: 8 racks across 33 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+   at SitkaP1.Core.Year0RackClearance.RequireDemo1RacksWideEnough(Int32 widthM, Int32 laneCount) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Year0RackClearance.cs:line 87
+   at SitkaP1.Core.ForestMakerRecipe.RequireValid() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/ForestMakerRecipe.cs:line 325
+   at SitkaP1.Core.Demo1RectangularWoodland.CreateRecipe(Int32 widthM, Int32 lengthM, Int32 laneCount, Int32 oakPercent, Int32 beechPercent, Boolean includeMatureEdgeBroadleaves, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/ForestMaker/Demo1RectangularWoodland.cs:line 21
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.Recipe(Size size, Boolean edges, Int32 seed) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 65
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckBoundaryOwnershipRule() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 297
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+FAIL Mature-edge key is append-only and canonical in both decoders
+System.InvalidOperationException: Only the true mature-edge key is appended. Expected {"generatorId":"ccf-2d-forest-maker","generatorVersion":1,"presetId":null,"widthM":40,"lengthM":40,"laneCount":2,"startAgeYears":25,"stemsPerHa":2100,"seed":20261210,"speciesMix":"CustomSplit","oakPercent":25,"beechPercent":15,"clearExtractionRackCorridors":true,"includeMatureEdgeBroadleaves":true}, got {"generatorId":"ccf-2d-forest-maker","generatorVersion":1,"presetId":null,"widthM":40,"lengthM":40,"laneCount":2,"startAgeYears":25,"stemsPerHa":2100,"seed":20261210,"speciesMix":"CustomSplit","oakPercent":25,"beechPercent":15,"includeMatureEdgeBroadleaves":true,"clearExtractionRackCorridors":true}.
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Equal[T](T expected, T actual, String message) in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 39
+   at SitkaP1.Demo1Rectangular.Tests.Demo1RectangularTests.CheckCanonicalRecipe() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/Demo1RectangularTests.cs:line 484
+   at SitkaP1.Demo1Rectangular.Tests.TestRunner.Run() in $HOME/.t3/worktrees/CCF-Primary/t3-c0b7dd31-a359a95d7b302dcf/Tools/MultiRackSitkaP1Lab/tests/Core/Demo1Rectangular/TestRunner.cs:line 18
+PASS Save v3 restores advanced woodland with mature edge trees
+PASS Save v3 restores advanced woodland without mature edge trees
+PASS Surround derives across every in-range rectangle and rack count
+PASS Surround fits custom setback and gateway widths
+PASS Surround refuses invalid bounds, setbacks and gateway widths
+14/29 passed, 15 failed
+
+real	0m21.122s
+user	0m13.847s
+sys	0m0.590s
