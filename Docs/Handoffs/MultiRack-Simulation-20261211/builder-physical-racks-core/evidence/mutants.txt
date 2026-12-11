@@ -1,0 +1,20 @@
+M1 disable Demo 1 clearance: exit=1 KILLED :: 460/463 passed, 3 failed
+    FAIL DXC-01 corridors: every rack count 2-8 leaves zero living stems in N-1 corridors of 3.5-4.0 m on the rack boundaries — 30 x 30 m, 2 rac
+    FAIL DXC-04 entrance: the gateway centre is the chosen corridor's centre line for odd, even and tie corridor counts — 30 m / 2 racks: no ste
+    FAIL DXC-08 compatibility: Demo 1 recipes without the opt-in keep their pre-change bytes, hashes and stems — assertion failed: 60 x 80 m / 3
+M2 entrance back on the rack centre: exit=1 KILLED :: 461/463 passed, 2 failed
+    FAIL DXC-04 entrance: the gateway centre is the chosen corridor's centre line for odd, even and tie corridor counts — assertion failed: 30 m
+    FAIL DXC-05 entrance: refusal codes and gateway limits are kept; recipes without the opt-in keep the rack-centre entrance — expected refusal
+M3 readout omits corridors: exit=1 KILLED :: 461/463 passed, 2 failed
+    FAIL DXC-06 readout: the snapshot carries the corridors exactly as the engine geometry, in camelCase stand metres — assertion failed: the re
+    FAIL DXC-11 saves: a corridor stand round-trips with its opt-in; a pre-opt-in Demo 1 save restores its original stand — Value cannot be null
+M4 entrance tie goes to the upper index: exit=1 KILLED :: 462/463 passed, 1 failed
+    FAIL DXC-04 entrance: the gateway centre is the chosen corridor's centre line for odd, even and tie corridor counts — 60 m / 3: engine rule:
+M5 opt-in not persisted in canonical bytes: exit=1 KILLED :: 460/463 passed, 3 failed
+    FAIL DXC-08 compatibility: Demo 1 recipes without the opt-in keep their pre-change bytes, hashes and stems — assertion failed: 60 x 80 m / 3
+    FAIL DXC-09 compatibility: the opt-in is append-only, canonical, and only valid on a Demo 1 rectangular recipe — assertion failed: the key i
+    FAIL DXC-11 saves: a corridor stand round-trips with its opt-in; a pre-opt-in Demo 1 save restores its original stand — the regenerated fore
+M6 corridor 1 m off the rack boundary: exit=1 KILLED :: 460/463 passed, 3 failed
+    FAIL DXC-01 corridors: every rack count 2-8 leaves zero living stems in N-1 corridors of 3.5-4.0 m on the rack boundaries — 30 x 30 m, 2 rac
+    FAIL DXC-04 entrance: the gateway centre is the chosen corridor's centre line for odd, even and tie corridor counts — 30 m / 2 racks: gatewa
+    FAIL DXC-06 readout: the snapshot carries the corridors exactly as the engine geometry, in camelCase stand metres — corridor 0 on the 20 m b

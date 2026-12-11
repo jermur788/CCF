@@ -1,0 +1,12 @@
+BirchAlder exit=0 :: TOTAL: 40/40 passed, 0 failed DIGEST canonical-sha256 ca2e61bd3432329352cdd63a5c2c2b97bc7ba1824f284aee7728e627f1740f23
+Corridors exit=0 :: TOTAL: 75/75 passed, 0 failed CORRIDORS-SUMMARY checks=75 passed=75 failed=0 suites=12 fingerprint=0fa9079a1b5ec936
+CustomWoodlandBuilder exit=0 :: TOTAL: 46/46 passed, 0 failed DIGEST canonical-sha256 86db0555aaf41405995b4213ecb3cbcadd9c0bab8fa36ac58bc37412dce8cbf5
+Deadwood exit=0 :: TOTAL: 57/57 passed, 0 failed DIGEST canonical-sha256 f8a67cba5afb1a087375f862289ca9b26b2d67dc330f7107a6d20a53e3eae409
+Demo1Rectangular exit=0 :: 29/29 passed, 0 failed
+EconomyDispositions exit=0 :: 22/22 passed, 0 failed
+NaturalProcesses exit=0 :: SUITE storm: 12/12 passed, 0 failed TOTAL: 49/49 passed, 0 failed
+Scenario2 exit=0 :: 8/8 passed, 0 failed SCENARIO2-SUMMARY checks=8 passed=8 failed=0
+ScotsPine exit=0 :: TOTAL: 27/27 passed, 0 failed DIGEST canonical-sha256 96d214ce52d58a6daf4db8e1d99ca05b6d61b43e769dfa00e5317cf636ba1748
+Senescence exit=0 :: TOTAL: 42/42 passed, 0 failed DIGEST canonical-sha256 313e0f5a795bd7774752affb673927cc875bc6d89b9b988ddaadf3efa4e4bbb6
+WoodlandImport exit=0 :: SUITE synthetic: 25/25 passed, 0 failed TOTAL: 29/29 passed, 0 failed
+WoodlandInspection exit=0 :: SUITE synthetic: 8/8 passed, 0 failed TOTAL: 20/20 passed, 0 failed
