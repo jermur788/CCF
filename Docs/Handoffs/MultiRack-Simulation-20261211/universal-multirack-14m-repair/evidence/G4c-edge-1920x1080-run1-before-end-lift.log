@@ -1,0 +1,66 @@
+PASS 1920x1080 builder open with Preset 1 previewed
+PASS 1920x1080 width 40 m: Racks slider max 2 (box 2), want 2
+PASS 1920x1080 width 60 m: Racks slider max 4 (box 4), want 4
+PASS 1920x1080 width 80 m: Racks slider max 5 (box 5), want 5
+PASS 1920x1080 width 120 m: Racks slider max 8 (box 8), want 8
+PASS 1920x1080 120 m / 8 racks -> 60 m: racks stepped to 4, note "Racks reduced from 8 to 4: at 60 m wide, each management rack needs at least 14 m."
+PASS 1920x1080 stepped-down 60 m / 4 racks previews and Create is enabled
+PASS 1920x1080 the note clears on the next rack change
+PASS 1920x1080 [2-rack 40x40 (2-Rack Practice Wood)] previewed: 2 racks, 1 corridor strips on the plan
+PASS 1920x1080 [2-rack 40x40 (2-Rack Practice Wood)] plan: 1 strips, entrance corridor line x 20 = path 20 = posts 20, slider max 2
+screenshot umr14-plan-40x40-2-1920x1080.png
+PASS 1920x1080 [2-rack 40x40 (2-Rack Practice Wood)] woodland created
+PASS 1920x1080 [2-rack 40x40 (2-Rack Practice Wood)] API stage4.extractionCorridors.length = 1 (= anchors); 2.5D rack strips drawn: {"strips":1,"corridors":["ER-001"],"entranceCorridor":"ER-001"}
+PASS 1920x1080 [2-rack 40x40 (2-Rack Practice Wood)] 2.5D renders 1 strips, one per corridor, entrance strip ER-001
+PASS 1920x1080 [2-rack 40x40 (2-Rack Practice Wood)] entrance on corridor ER-001 (index 0 of 1): gateway x 20, gate x 20, hedge opening x 20, track x [20], corridor x 20
+PASS 1920x1080 [2-rack 40x40 (2-Rack Practice Wood)] no blocking trees: hedge plants in the opening 0, living trees in the gateway span 0, in any corridor 0 of 299
+INFO 1920x1080 [2-rack 40x40 (2-Rack Practice Wood)] geometry.js Rack 1/2 floor strip: {"available":true,"centreXM":20,"drawnModules":1,"reason":null}
+screenshot umr14-25d-fit-40x40-2-1920x1080.png
+screenshot umr14-25d-overhead-40x40-2-1920x1080.png
+screenshot umr14-25d-gate-40x40-2-1920x1080.png
+screenshot umr14-25d-northend-40x40-2-1920x1080.png
+PASS 1920x1080 [3-Rack Mixed Showcase 60x80] builder reopened
+PASS 1920x1080 [3-Rack Mixed Showcase 60x80] previewed: 3 racks, 2 corridor strips on the plan
+PASS 1920x1080 [3-Rack Mixed Showcase 60x80] plan: 2 strips, entrance corridor line x 20 = path 20 = posts 20, slider max 4
+screenshot umr14-plan-60x80-3-1920x1080.png
+PASS 1920x1080 [3-Rack Mixed Showcase 60x80] woodland created
+FAIL 1920x1080 [3-Rack Mixed Showcase 60x80] API stage4.extractionCorridors.length = 2 (= anchors); 2.5D rack strips drawn: {"strips":1,"corridors":["ER-001"],"entranceCorridor":"ER-001"}
+FAIL 1920x1080 [3-Rack Mixed Showcase 60x80] 2.5D renders 1 strips, one per corridor, entrance strip ER-001
+PASS 1920x1080 [3-Rack Mixed Showcase 60x80] entrance on corridor ER-001 (index 0 of 2): gateway x 20, gate x 20, hedge opening x 20, track x [20], corridor x 20
+PASS 1920x1080 [3-Rack Mixed Showcase 60x80] no blocking trees: hedge plants in the opening 0, living trees in the gateway span 0, in any corridor 0 of 856
+INFO 1920x1080 [3-Rack Mixed Showcase 60x80] geometry.js Rack 1/2 floor strip: {"available":true,"centreXM":20,"drawnModules":0,"reason":"Rack 1 and Rack 2 do not both show the Sitka floor"}
+screenshot umr14-25d-fit-60x80-3-1920x1080.png
+screenshot umr14-25d-overhead-60x80-3-1920x1080.png
+screenshot umr14-25d-gate-60x80-3-1920x1080.png
+screenshot umr14-25d-northend-60x80-3-1920x1080.png
+PASS 1920x1080 [4-rack custom 60x80] builder reopened
+PASS 1920x1080 [4-rack custom 60x80] previewed: 4 racks, 3 corridor strips on the plan
+PASS 1920x1080 [4-rack custom 60x80] plan: 3 strips, entrance corridor line x 30 = path 30 = posts 30, slider max 4
+screenshot umr14-plan-60x80-4-1920x1080.png
+PASS 1920x1080 [4-rack custom 60x80] woodland created
+FAIL 1920x1080 [4-rack custom 60x80] API stage4.extractionCorridors.length = 3 (= anchors); 2.5D rack strips drawn: {"strips":1,"corridors":["ER-001"],"entranceCorridor":null}
+FAIL 1920x1080 [4-rack custom 60x80] 2.5D renders 1 strips, one per corridor, entrance strip null
+FAIL 1920x1080 [4-rack custom 60x80] entrance on corridor ER-002 (index 1 of 3): gateway x 30, gate x 30, hedge opening x 30, track x [30], corridor x 30
+PASS 1920x1080 [4-rack custom 60x80] no blocking trees: hedge plants in the opening 0, living trees in the gateway span 0, in any corridor 0 of 755
+INFO 1920x1080 [4-rack custom 60x80] geometry.js Rack 1/2 floor strip: {"available":true,"centreXM":15,"drawnModules":0,"reason":"Rack 1 and Rack 2 do not both show the Sitka floor"}
+screenshot umr14-25d-fit-60x80-4-1920x1080.png
+screenshot umr14-25d-overhead-60x80-4-1920x1080.png
+screenshot umr14-25d-gate-60x80-4-1920x1080.png
+screenshot umr14-25d-northend-60x80-4-1920x1080.png
+PASS 1920x1080 [5-Rack Sitka Plantation 80x80] builder reopened
+PASS 1920x1080 [5-Rack Sitka Plantation 80x80] previewed: 5 racks, 4 corridor strips on the plan
+PASS 1920x1080 [5-Rack Sitka Plantation 80x80] plan: 4 strips, entrance corridor line x 32 = path 32 = posts 32, slider max 5
+screenshot umr14-plan-80x80-5-1920x1080.png
+PASS 1920x1080 [5-Rack Sitka Plantation 80x80] woodland created
+FAIL 1920x1080 [5-Rack Sitka Plantation 80x80] API stage4.extractionCorridors.length = 4 (= anchors); 2.5D rack strips drawn: {"strips":1,"corridors":["ER-001"],"entranceCorridor":null}
+FAIL 1920x1080 [5-Rack Sitka Plantation 80x80] 2.5D renders 1 strips, one per corridor, entrance strip null
+FAIL 1920x1080 [5-Rack Sitka Plantation 80x80] entrance on corridor ER-002 (index 1 of 4): gateway x 32, gate x 32, hedge opening x 32, track x [32], corridor x 32
+PASS 1920x1080 [5-Rack Sitka Plantation 80x80] no blocking trees: hedge plants in the opening 0, living trees in the gateway span 0, in any corridor 0 of 1034
+INFO 1920x1080 [5-Rack Sitka Plantation 80x80] geometry.js Rack 1/2 floor strip: {"available":true,"centreXM":16,"drawnModules":0,"reason":null}
+screenshot umr14-25d-fit-80x80-5-1920x1080.png
+screenshot umr14-25d-overhead-80x80-5-1920x1080.png
+screenshot umr14-25d-gate-80x80-5-1920x1080.png
+screenshot umr14-25d-northend-80x80-5-1920x1080.png
+PASS 1920x1080 zero console errors / exceptions (0)
+PASS 1920x1080 zero HTTP 404 / 5xx responses (0)
+edge-umr14-check 1920x1080: 33 passed, 8 failed

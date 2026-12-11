@@ -319,12 +319,12 @@ internal sealed record ForestMakerRecipe(
         int[] quotas = ForestMakerGenerator.ComputeLaneQuotas(totalStems, WidthMm, LaneCount, RectangularBoundaryCellOwnership);
         ForestMakerGenerator.RequireNonEmptyQuotas(quotas);
 
-        // Every rack must stay wide enough to keep trees beside its corridors, and the corridor layout itself must build.
+        // Every Demo 1 rectangular recipe, new or decoded from a save, keeps each management rack at least 14.0 m wide on
+        // average, and its corridor layout must build. Recipes without the Demo 1 marker never reach either check.
+        if (RectangularBoundaryCellOwnership)
+            Year0RackClearance.RequireDemo1SavedRacksWideEnough(WidthM, LaneCount);
         if (ClearExtractionRackCorridors)
-        {
-            Year0RackClearance.RequireDemo1RacksWideEnough(WidthM, LaneCount);
             Year0RackClearance.BuildDemo1Layout(WidthM, LengthM, LaneCount);
-        }
 
         return this;
     }

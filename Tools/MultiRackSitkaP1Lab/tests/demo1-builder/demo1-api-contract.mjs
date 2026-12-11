@@ -61,6 +61,15 @@ try {
   ok(d1.startAgeYears === 25 && d1.livingTreeCap === 3000 && d1.nearCapFromTrees === 2500, 'fixed Age 25, cap 3,000, calm note from 2,500');
   ok(JSON.stringify(d1.species.map((s) => s.speciesId)) === JSON.stringify(['sitka-spruce', 'sessile-oak', 'beech']), 'exactly three species');
   ok(d1.minSideM === 30 && d1.maxSideM === 120 && d1.minRackCount === 2 && d1.maxRackCount === 8, 'bounds 30-120 m, 2-8 racks');
+  // Universal multirack packet: Core's 14 m minimum management rack and its rack cap for every whole-metre width
+  // (Year0RackClearance.MaxValidRacks = Clamp(Floor(width / 14), 2, 8)), so the page caps its Racks slider without maths.
+  const limits = (d1 && d1.rackLimits) || [];
+  const capOf = (w) => (limits.find((r) => r.widthM === w) || {}).maxRackCount;
+  ok(d1 && d1.minManagementRackWidthM === 14 && limits.length === 91 && limits[0].widthM === 30 && limits[90].widthM === 120 &&
+    limits.every((r) => r.maxRackCount === Math.min(8, Math.max(2, Math.floor(r.widthM / 14)))),
+  'options.demo1: 14 m minimum rack and the rack cap for all 91 widths (' + limits.length + ')');
+  ok(capOf(30) === 2 && capOf(40) === 2 && capOf(60) === 4 && capOf(80) === 5 && capOf(112) === 8 && capOf(120) === 8,
+    'rack caps 30->2, 40->2, 60->4, 80->5, 112->8, 120->8: ' + [30, 40, 60, 80, 112, 120].map(capOf).join('/'));
 
   // ---- preview: presets and the four required sizes --------------------------------------------------------------------
   const preview = async (values) => (await http('api/multi/woodland/preview', { demo1: values })).payload;
@@ -71,7 +80,7 @@ try {
       preset.title + ': ' + (p ? p.areaHa + ' ha, ' + p.livingTrees + ' trees, ' + p.racks.length + ' racks' : 'no preview'));
     ok(p && p.surroundAnchors && p.surroundAnchors.source === 'engine:RectangularSurroundAnchors', preset.title + ' carries Core anchors');
   }
-  const SIZES = [[40, 40, 2], [60, 80, 3], [80, 80, 5], [100, 120, 8]];
+  const SIZES = [[40, 40, 2], [60, 80, 3], [60, 80, 4], [80, 80, 5], [112, 120, 8]];
   const live = {};
   for (const [W, L, n] of SIZES) {
     const p = (await preview({ widthM: W, lengthM: L, rackCount: n, oakPercent: 20, beechPercent: 20, matureEdge: true, seed: 418203 })).demo1;
@@ -89,6 +98,10 @@ try {
     // The rack polygons Core generated tile the same rectangle the anchors describe (same frame).
     const xs = p.racks.flatMap((r) => r.polygon.map((v) => v.xm)), zs = p.racks.flatMap((r) => r.polygon.map((v) => v.zm));
     ok(Math.min(...xs) === 0 && Math.max(...xs) === W && Math.min(...zs) === 0 && Math.max(...zs) === L, tag + ' rack polygons share the anchor frame');
+    // Entrance rule: corridors[(count - 1) / 2] (centre corridor for an even rack count, western inner one for an odd count).
+    const want = (corridors.length - 1) >> 1;
+    ok(p.maxRackCount === capOf(W) && a.gateway.corridorIndex === want && Math.abs(a.gateway.centre.x - corridors[want].centreXM) <= 1e-6,
+      tag + ' preview: rack cap ' + p.maxRackCount + ', gateway on corridor ' + a.gateway.corridorIndex + ' of ' + corridors.length + ' (want ' + want + ')');
     live[tag] = p;
   }
 
@@ -118,15 +131,18 @@ try {
   // note; 120 x 115 m / 3 racks stays within Core's 3,000 recipe cap and above 2,500 living trees.
   const near = (await preview({ widthM: 120, lengthM: 115, rackCount: 3, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 })).demo1;
   ok(near && near.nearCap === true && near.overCap === false, '120 x 115 m / 3 racks is near the cap (' + (near && near.livingTrees) + ' trees): calm note, Create allowed');
-  // The owner kept Core's 7 m minimum planted-rack refusal (base 73bea944): 30 m split into 8 racks is refused, with a code the
-  // page turns into plain words (woodland.js demo1PlayerRefusalText).
-  const narrow = await http('api/multi/woodland/preview', { demo1: { widthM: 30, lengthM: 60, rackCount: 8, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 } });
-  ok(narrow.status === 409 && narrow.payload.refusal.code === 'ForestMakerRackCorridorsTooNarrow' && /7\.0 m/.test(narrow.payload.refusal.message),
+  // 14 m minimum management rack (owner decision, 11 December 2026): width / racks below 14 m is refused for a new woodland,
+  // with a code the page turns into plain words (woodland.js demo1PlayerRefusalText).
+  const tryPreview = (W, n) => http('api/multi/woodland/preview', { demo1: { widthM: W, lengthM: 60, rackCount: n, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 } });
+  const narrow = await tryPreview(30, 8);
+  ok(narrow.status === 409 && narrow.payload.refusal.code === 'ForestMakerRackCorridorsTooNarrow' && /14\.0 m/.test(narrow.payload.refusal.message),
     '30 m / 8 racks: Core refuses with ForestMakerRackCorridorsTooNarrow (' + (narrow.payload && narrow.payload.refusal && narrow.payload.refusal.message) + ')');
-  const five = await http('api/multi/woodland/preview', { demo1: { widthM: 34, lengthM: 60, rackCount: 5, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 } });
-  const fiveOk = await http('api/multi/woodland/preview', { demo1: { widthM: 35, lengthM: 60, rackCount: 5, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 } });
+  const r100x8 = await tryPreview(100, 8), r60x5 = await tryPreview(60, 5);
+  ok(r100x8.status === 409 && r100x8.payload.refusal.code === 'ForestMakerRackCorridorsTooNarrow' &&
+    r60x5.status === 409 && r60x5.payload.refusal.code === 'ForestMakerRackCorridorsTooNarrow', '100 m / 8 and 60 m / 5 racks are refused (12.5 m and 12 m racks)');
+  const five = await tryPreview(69, 5), fiveOk = await tryPreview(70, 5);
   ok(five.status === 409 && five.payload.refusal.code === 'ForestMakerRackCorridorsTooNarrow' && fiveOk.status === 200 && fiveOk.payload.demo1,
-    '5 racks: 34 m refused, 35 m accepted (7 m minimum planted rack)');
+    '5 racks: 69 m refused, 70 m accepted (14 m minimum management rack)');
   const nine = await http('api/multi/woodland/preview', { demo1: { widthM: 60, lengthM: 80, rackCount: 9, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 } });
   ok(nine.status === 409 && nine.payload.refusal.code === 'ForestMakerLaneCountOutOfRange', '9 racks: Core refuses with ForestMakerLaneCountOutOfRange (the page shows "Racks must be between 2 and 8.")');
   const bad = await http('api/multi/woodland/preview', { demo1: { widthM: 20, lengthM: 60, rackCount: 3, seed: 1 } });
@@ -153,6 +169,26 @@ try {
   ok(s4 && Array.isArray(s4.extractionCorridors) && s4.extractionCorridors.length === 2 &&
     JSON.stringify(s4.extractionCorridors) === JSON.stringify(va.extractionCorridors),
   'stage4.extractionCorridors === recipe.surroundAnchors.extractionCorridors: ' + JSON.stringify(s4 && s4.extractionCorridors));
+  // Every created stand transmits its full corridor list: 2 -> 1, 3 -> 2, 4 -> 3, 5 -> 4, 8 -> 7 (no compaction drops any), the
+  // gateway sits on corridors[(count - 1) / 2], and no living tree in the view stands inside any corridor.
+  let fence = fenceOf(view.view);
+  for (const [W, L, n, preset] of [[40, 40, 2, 'practice-wood-2'], [60, 80, 3, 'mixed-showcase-3'], [60, 80, 4, null], [80, 80, 5, 'sitka-plantation-5'], [112, 120, 8, null]]) {
+    const values = preset ? d1.presets.find((x) => x.presetId === preset).values : { widthM: W, lengthM: L, rackCount: n, oakPercent: 20, beechPercent: 20, matureEdge: true, seed: 418203 };
+    const made = await http('api/multi/woodland/new', { fence, choice: 'demo1', demo1: values, economyEnabled: false, confirmDiscardUnsaved: true });
+    const got = (await http('api/multi/view')).payload;
+    const tag = 'created ' + W + 'x' + L + '/' + n;
+    const corr = (got && got.stage4 && got.stage4.extractionCorridors) || [];
+    const anc = got && got.recipe && got.recipe.surroundAnchors;
+    const living = ((got && got.view && got.view.areas) || []).flatMap((ar) => (ar.trees || []).filter((t) => t.isLiving !== false));
+    const inCorr = living.filter((t) => corr.some((c) => t.xm >= c.westXM && t.xm <= c.eastXM)).length;
+    const want = (corr.length - 1) >> 1;
+    ok(made.status === 200 && corr.length === n - 1 && anc && JSON.stringify(anc.extractionCorridors) === JSON.stringify(corr) &&
+      anc.gateway.corridorIndex === want && Math.abs(anc.gateway.centre.x - corr[want].centreXM) <= 1e-6 && living.length > 0 && inCorr === 0 &&
+      living.every((t) => Number.isFinite(t.xm)),
+    tag + ': stage4.extractionCorridors ' + corr.length + ' = anchors, gateway corridor ' + (anc && anc.gateway.corridorIndex) + ', ' + living.length + ' living trees, ' + inCorr + ' in corridors');
+    fence = fenceOf(got.view);
+  }
+  view.view = (await http('api/multi/view')).payload.view;
   const ma1 = await http('api/multi/woodland/new', { fence: fenceOf(view.view), choice: 'ma-1', economyEnabled: false, confirmDiscardUnsaved: true });
   ok(ma1.payload && !ma1.payload.refusal && !(ma1.payload.recipe && ma1.payload.recipe.surroundAnchors), 'other woodlands carry no anchors (unchanged payload)');
   exitCode = failed === 0 ? 0 : 1;

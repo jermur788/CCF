@@ -764,16 +764,46 @@ export function onWoodlandCancelDiscard() {
 // lastGood: the values of the last preview Core accepted (where an emptied number box returns on change).
 const demo1 = { options: null, form: null, track: demo1PreviewTracker(), timer: 0, wired: false, lastGood: null };
 
-// Core refuses a Demo 1 woodland whose planted racks would be narrower than 7 m (Year0RackClearance.Demo1MinRackWidthMm):
-// each rack must keep trees beside its cleared extraction racks. Core owns that rule; this only says it in plain words, with
-// the width and rack count the player chose when they are known. Every other refusal keeps store.js demo1RefusalText.
-export const DEMO1_MIN_RACK_WIDTH_TEXT = '7 m';
+// Core refuses a new Demo 1 woodland whose management racks would be narrower than 14 m on average
+// (Year0RackClearance.Demo1MinManagementRackWidthM, sent as options.minManagementRackWidthM): each rack must keep trees
+// beside its cleared extraction racks. Core owns that rule; this only says it in plain words, with the width and rack count
+// the player chose when they are known. Every other refusal keeps store.js demo1RefusalText.
+export const DEMO1_MIN_RACK_WIDTH_TEXT = '14 m';
+function demo1MinRackText(options) {
+  const m = options && Number(options.minManagementRackWidthM);
+  return m > 0 ? m + ' m' : DEMO1_MIN_RACK_WIDTH_TEXT;
+}
 export function demo1PlayerRefusalText(notice, options, request) {
   if (!notice || notice.code !== 'ForestMakerRackCorridorsTooNarrow') return demo1RefusalText(notice, options);
   const r = request || {};
   const chosen = Number.isFinite(r.rackCount) && Number.isFinite(r.widthM) ? r.rackCount + ' racks across ' + r.widthM + ' m would be too narrow. ' : '';
-  return chosen + 'Each planted rack must be at least ' + DEMO1_MIN_RACK_WIDTH_TEXT + ' wide so trees can grow beside the cleared extraction racks. '
+  return chosen + 'Each management rack must be at least ' + demo1MinRackText(options) + ' wide so trees can grow beside the cleared extraction racks. '
     + 'Try a wider woodland or fewer racks.';
+}
+
+// Core's rack cap for a whole-metre width: options.rackLimits is Year0RackClearance.MaxValidRacks for every width Core
+// offers. Null when the width is not a whole number in Core's table (the slider then keeps Core's overall maximum).
+export function demo1RackCapFor(options, widthM) {
+  if (!options || !Array.isArray(options.rackLimits) || !Number.isInteger(widthM)) return null;
+  const hit = options.rackLimits.find((r) => r && r.widthM === widthM);
+  return hit && Number.isInteger(hit.maxRackCount) ? hit.maxRackCount : null;
+}
+
+// What the Racks control should do for the width on screen: its maximum (Core's cap, or Core's overall maximum when the
+// width is unknown), and the rack count to step down to when the chosen count is above that cap (null when it fits).
+export function demo1RackCapState(options, form) {
+  const overall = options && Number.isInteger(options.maxRackCount) ? options.maxRackCount : null;
+  const cap = demo1RackCapFor(options, form && form.widthM);
+  const max = cap === null ? overall : cap;
+  const racks = form && form.rackCount;
+  const stepTo = cap !== null && Number.isInteger(racks) && racks > cap ? cap : null;
+  return { max, cap, stepTo };
+}
+
+// The quiet line under the Racks row after a narrower width stepped the rack count down.
+export function demo1RackStepNote(options, from, to, widthM) {
+  return 'Racks reduced from ' + from + ' to ' + to + ': at ' + widthM + ' m wide, each management rack needs at least '
+    + demo1MinRackText(options) + '.';
 }
 
 // '' and partial text read as NaN (never 0), so a cleared box is never rewritten while the player types (Repair 2, N4).
@@ -818,12 +848,49 @@ function renderDemo1Mix() {
   byId('demo1-mix-total').textContent = 'Total ' + total + '%' + (total === 100 ? ' ✓' : '');
 }
 
+// The note line under the Racks row (created once; multi.html is not changed for it).
+function demo1RackNoteNode() {
+  let note = byId('demo1-racks-note');
+  if (!note) {
+    const row = byId('demo1-racks') && byId('demo1-racks').closest('.d1-row');
+    if (!row) return null;
+    note = el('p', { id: 'demo1-racks-note', class: 'd1-hint', role: 'status', 'aria-live': 'polite' });
+    note.hidden = true;
+    row.after(note);
+  }
+  return note;
+}
+
+// Caps the Racks slider and box at Core's limit for the width on screen. When the width changed (allowStep) and the chosen
+// rack count is now above that limit, steps the count down and says so quietly; any other change only clears the note, so
+// a number the player is typing in the Racks box is never rewritten (Core still refuses it if it is too many). Returns true
+// when the count changed.
+function applyDemo1RackCap(allowStep) {
+  if (!demo1.options || !demo1.form) return false;
+  const { max, stepTo } = demo1RackCapState(demo1.options, demo1.form);
+  if (Number.isInteger(max)) for (const node of [byId('demo1-racks'), byId('demo1-racks-range')]) node.max = String(max);
+  const note = demo1RackNoteNode();
+  if (!allowStep || stepTo === null) {
+    if (note) note.hidden = true;
+    return false;
+  }
+  const from = demo1.form.rackCount;
+  demo1.form.rackCount = stepTo;
+  setDemo1Pair('demo1-racks', stepTo);
+  if (note) {
+    note.textContent = demo1RackStepNote(demo1.options, from, stepTo, demo1.form.widthM);
+    note.hidden = false;
+  }
+  return true;
+}
+
 function renderDemo1Controls() {
   const o = demo1.options;
   for (const [id, min, max] of [['demo1-width', o.minSideM, o.maxSideM], ['demo1-length', o.minSideM, o.maxSideM],
     ['demo1-racks', o.minRackCount, o.maxRackCount]]) {
     for (const node of [byId(id), byId(id + '-range')]) { node.min = String(min); node.max = String(max); }
   }
+  applyDemo1RackCap(true);
   setDemo1Pair('demo1-width', demo1.form.widthM);
   setDemo1Pair('demo1-length', demo1.form.lengthM);
   setDemo1Pair('demo1-racks', demo1.form.rackCount);
@@ -891,13 +958,21 @@ export function demo1ApportionMix(mix, total) {
 // What the icon layout needs from Core's preview and its plan model: plot size, font size, where the rack numbers end, how
 // far outside the boundary the hedge line runs (Core's setback, or the plan's own small gap when Core gave no anchors), and
 // each rack band's west edge, east edge and centre line (plan coordinates, north at the top).
+// Rack bands stop at Core's cleared extraction corridors (surroundAnchors.extractionCorridors), so no icon sits on a strip.
 export function demo1TreeIconFrame(preview, model) {
   if (!preview || !model) return null;
+  const corridors = demo1PlanCorridors(preview);
   const racks = [];
   (preview.racks || []).forEach((rack, i) => {
     const xs = (rack.polygon || []).map((p) => Number(p.xm)).filter(Number.isFinite);
     const drawn = model.racks[i];
-    if (xs.length && drawn) racks.push({ x0: Math.min(...xs), x1: Math.max(...xs), cx: drawn.centreLine.x1 });
+    if (!xs.length || !drawn) return;
+    let x0 = Math.min(...xs), x1 = Math.max(...xs);
+    for (const c of corridors) {
+      if (c.westXM < x0 && x0 < c.eastXM) x0 = c.eastXM;
+      if (c.westXM < x1 && x1 < c.eastXM) x1 = c.westXM;
+    }
+    racks.push({ x0, x1, cx: drawn.centreLine.x1 });
   });
   const labelY = model.racks.length ? model.racks[0].labelY : 0;
   const anchors = preview.surroundAnchors;
@@ -1023,10 +1098,33 @@ function ensureDemo1TreeKey() {
   ...icons, 'Tree mix (illustrative)'));
 }
 
-// Draws demo1PlanModel (store.js): Core's racks, hedgerow setback with the gateway gap, and the entrance path, plus the
-// tree icons from demo1TreeIconLayout. Colours come only from CSS classes in multi.css (theme tokens) and the existing
-// species symbols in multi.html; here only geometry and sizes. Draw order keeps rack numbers and dimensions on top.
-function renderDemo1Plan(model, trees) {
+// Core's extraction corridors for the plan, read straight from the preview (surroundAnchors.extractionCorridors, the same
+// ExtractionCorridorReadouts values the 2.5D view and stage4.extractionCorridors use), with each strip as a plan rectangle
+// (north at the top: svg y = length - northZM). entrance marks the corridor Core's gateway opens onto. No rack or corridor
+// position is computed here; [] when Core sent no corridors.
+export function demo1PlanCorridors(preview) {
+  const a = preview && preview.surroundAnchors;
+  const list = a && Array.isArray(a.extractionCorridors) ? a.extractionCorridors : [];
+  const L = preview && Number(preview.lengthM);
+  if (!(L > 0)) return [];
+  const finite = (c) => ['centreXM', 'westXM', 'eastXM', 'southZM', 'northZM'].every((k) => Number.isFinite(c[k]));
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const gate = a && a.gateway && Number.isInteger(a.gateway.corridorIndex) ? a.gateway.corridorIndex : null;
+  return list.filter((c) => c && Number.isInteger(c.corridorIndex) && finite(c) && c.eastXM > c.westXM && c.northZM > c.southZM)
+    .map((c) => Object.freeze({
+      corridorIndex: c.corridorIndex, corridorId: c.corridorId, westXM: c.westXM, eastXM: c.eastXM, centreXM: c.centreXM,
+      x: r2(c.westXM), y: r2(L - c.northZM), width: r2(c.eastXM - c.westXM), height: r2(c.northZM - c.southZM),
+      line: { x1: r2(c.centreXM), y1: r2(L - c.southZM), x2: r2(c.centreXM), y2: r2(L - c.northZM) },
+      entrance: gate === c.corridorIndex,
+    }));
+}
+
+// Draws demo1PlanModel (store.js): Core's racks, its cleared extraction corridors (demo1PlanCorridors), the hedgerow setback
+// with the gateway gap, and the entrance path, plus the tree icons from demo1TreeIconLayout. Colours come only from CSS
+// classes in multi.css (theme tokens) and the existing species symbols in multi.html; here only geometry and sizes. Draw
+// order keeps rack numbers and dimensions on top. With corridors the dashed lines are the corridor centre lines (the gateway
+// corridor highlighted, in line with the entrance path); without them each rack keeps its centre line as before.
+function renderDemo1Plan(model, trees, preview) {
   const plan = byId('demo1-plan');
   plan.replaceChildren();
   if (!model) return;
@@ -1037,10 +1135,17 @@ function renderDemo1Plan(model, trees) {
   plan.append(svgNode('rect', { class: 'd1-plan-ground', x: vx, y: vy, width: vw, height: vh }));
   if (model.path) plan.append(svgNode('rect', { class: 'd1-plan-path', x: model.path.x, y: model.path.y, width: model.path.width, height: model.path.height, 'data-d1': 'entrance-path' }));
   plan.append(svgNode('rect', { class: 'd1-plan-floor', x: 0, y: 0, width: model.outer.width, height: model.outer.height, 'stroke-width': fs * 0.08, 'data-d1': 'boundary' }));
+  const corridors = demo1PlanCorridors(preview);
+  const dash = (fs * 0.5) + ' ' + (fs * 0.35);
   model.racks.forEach((rack, i) => {
     plan.append(svgNode('polygon', { class: 'd1-plan-rack' + (i % 2 ? ' is-alt' : ''), points: rack.points, 'stroke-width': fs * 0.05, 'data-d1-rack': rack.number }));
-    plan.append(svgNode('line', { ...rack.centreLine, class: 'd1-plan-rackline' + (rack.entrance ? ' is-entrance' : ''), 'stroke-width': fs * (rack.entrance ? 0.14 : 0.08), 'stroke-dasharray': (fs * 0.5) + ' ' + (fs * 0.35) }));
+    if (!corridors.length) plan.append(svgNode('line', { ...rack.centreLine, class: 'd1-plan-rackline' + (rack.entrance ? ' is-entrance' : ''), 'stroke-width': fs * (rack.entrance ? 0.14 : 0.08), 'stroke-dasharray': dash }));
   });
+  for (const c of corridors) {
+    plan.append(svgNode('rect', { class: 'd1-plan-path d1-plan-corridor', x: c.x, y: c.y, width: c.width, height: c.height, 'fill-opacity': c.entrance ? 0.5 : 0.32,
+      'data-d1-corridor': c.corridorId, 'data-d1-entrance': c.entrance ? 'true' : null }));
+    plan.append(svgNode('line', { ...c.line, class: 'd1-plan-rackline' + (c.entrance ? ' is-entrance' : ''), 'stroke-width': fs * (c.entrance ? 0.14 : 0.08), 'stroke-dasharray': dash, 'data-d1-corridor-line': c.corridorId }));
+  }
   const icons = trees ? trees.icons : [];
   const interior = svgNode('g', { class: 'd1-plan-trees', 'data-d1': 'tree-icons' });
   interior.append(...icons.filter((icon) => !icon.edge).map(demo1TreeIconNode));
@@ -1085,7 +1190,7 @@ function renderDemo1Preview() {
   // Racks come from Core's latest accepted preview; the tree icons always follow the form on screen now (mix, edge, seed).
   const model = drawn ? demo1PlanModel(drawn) : null;
   const trees = model ? demo1TreeIconLayout(demo1TreeIconFrame(drawn, model), demo1.form) : null;
-  renderDemo1Plan(model, trees);
+  renderDemo1Plan(model, trees, drawn);
   if (!plan.hasAttribute('data-base-label')) plan.setAttribute('data-base-label', plan.getAttribute('aria-label') || '');
   const labels = Object.fromEntries(((demo1.options && demo1.options.species) || []).map((s) => [s.speciesId, s.label]));
   plan.setAttribute('aria-label', [plan.getAttribute('data-base-label'), demo1TreeIconText(trees, labels)].filter(Boolean).join('. '));
@@ -1132,6 +1237,8 @@ function onDemo1Input(event) {
     if (t.type === 'range') setDemo1Pair(pair, value);
     else if (Number.isFinite(value)) { const range = byId(pair + '-range'); if (range) range.value = String(value); }
     demo1.form[{ 'demo1-width': 'widthM', 'demo1-length': 'lengthM', 'demo1-racks': 'rackCount' }[pair]] = Number.isFinite(value) ? value : t.value;
+    // A new width moves Core's rack cap; a too-high rack count steps down with a quiet note. Any other change clears the note.
+    applyDemo1RackCap(pair === 'demo1-width');
   } else if (mixId) {
     demo1.form.mix = balanceMix(demo1.form.mix, mixId, t.value);
     renderDemo1Mix();
@@ -1154,7 +1261,8 @@ function onDemo1BoxSettled(event) {
   const o = demo1.options;
   if (!t || !o || !demo1.form || t.type !== 'number') return;
   const spec = { 'demo1-width': ['widthM', o.minSideM, o.maxSideM], 'demo1-length': ['lengthM', o.minSideM, o.maxSideM],
-    'demo1-racks': ['rackCount', o.minRackCount, o.maxRackCount], 'demo1-seed': ['seed', o.minSeed, o.maxSeed] }[t.id];
+    'demo1-racks': ['rackCount', o.minRackCount, demo1RackCapState(o, demo1.form).max ?? o.maxRackCount],
+    'demo1-seed': ['seed', o.minSeed, o.maxSeed] }[t.id];
   if (!spec) return;
   const [field, min, max] = spec;
   const lastGood = demo1.lastGood && Number.isFinite(demo1.lastGood[field]) ? demo1.lastGood[field] : min;
@@ -1163,6 +1271,7 @@ function onDemo1BoxSettled(event) {
   if (t.id === 'demo1-seed') t.value = String(value);
   else setDemo1Pair(t.id, value);
   demo1.form[field] = value;
+  if (t.id === 'demo1-width') applyDemo1RackCap(true);
   scheduleDemo1Preview();
 }
 

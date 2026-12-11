@@ -1,0 +1,6 @@
+  SitkaP1.Core -> ~/.ccf-orch/umr14-builder/Tools/MultiRackSitkaP1Lab/src/Core/bin/Release/net8.0/SitkaP1.Core.dll
+  SitkaP1.Cli -> ~/.ccf-orch/umr14-builder/Tools/MultiRackSitkaP1Lab/src/Cli/bin/Release/net8.0/sitkap1.dll
+  SitkaP1.Core.Tests -> ~/.ccf-orch/umr14-builder/Tools/MultiRackSitkaP1Lab/tests/Core.Tests/bin/Release/net8.0/SitkaP1.Core.Tests.dll
+    0 Warning(s)
+    0 Error(s)
+Time Elapsed 00:00:14.52

@@ -72,7 +72,8 @@ function racksFor(W, L, n) {
       polygon: [{ xm: x0, zm: 0 }, { xm: x1, zm: 0 }, { xm: x1, zm: L }, { xm: x0, zm: L }] };
   });
 }
-const SIZES = [[40, 40, 2], [60, 80, 3], [80, 80, 5], [100, 120, 8]];
+// 112 x 120 m / 8: the 14 m minimum management rack (owner decision, 11 December 2026) needs at least 112 m for 8 racks.
+const SIZES = [[40, 40, 2], [60, 80, 3], [80, 80, 5], [112, 120, 8]];
 
 // =========================================================================================================================
 // A. Demo 1 Woodland Builder
@@ -86,7 +87,7 @@ await check('B01 three ready-made rectangles; Preset 1 (3-Rack Mixed Showcase, 6
     ['sitka-plantation-5', '5-Rack Sitka Plantation', 80, 80, 5, 100, 0, 0, true],
     ['practice-wood-2', '2-Rack Practice Wood', 40, 40, 2, 100, 0, 0, false],
   ]);
-  assert.match(csharp, /Demo1Presets,\s*\n\s*Demo1Presets\[0\]\.PresetId\);/, 'the default preset id is Preset 1');
+  assert.match(csharp, /Demo1Presets,\s*\n\s*Demo1Presets\[0\]\.PresetId,/, 'the default preset id is Preset 1');
   // The form a preset produces (what the page posts): sitka is the remainder, exactly Core's CustomSplit convention.
   const form = demo1FormFromPreset({ presetId: 'mixed-showcase-3', values: { widthM: 60, lengthM: 80, rackCount: 3, oakPercent: 20, beechPercent: 20, matureEdge: true, seed: 418203 } });
   assert.deepEqual({ ...form.mix }, { 'sitka-spruce': 60, 'sessile-oak': 20, beech: 20 });
@@ -902,7 +903,7 @@ await check('T03 the icons react to the mix, rack count, width / length, mature 
   assert.notEqual(json(seed2.icons), json(base.icons));
   // Wiring: every builder input reaches scheduleDemo1Preview -> renderDemo1Preview, which lays the icons out from the CURRENT
   // form (demo1.form) over the last plan Core accepted, so mix / edge / seed show at once and racks follow Core's next reply.
-  assert.match(woodlandJs, /const trees = model \? demo1TreeIconLayout\(demo1TreeIconFrame\(drawn, model\), demo1\.form\) : null;\n\s*renderDemo1Plan\(model, trees\);/);
+  assert.match(woodlandJs, /const trees = model \? demo1TreeIconLayout\(demo1TreeIconFrame\(drawn, model\), demo1\.form\) : null;\n\s*renderDemo1Plan\(model, trees, drawn\);/);
   const onInput = woodlandJs.slice(woodlandJs.indexOf('function onDemo1Input('), woodlandJs.indexOf('function onDemo1BoxSettled('));
   for (const branch of [/demo1\.form\.mix = balanceMix/, /demo1\.form\.matureEdge = t\.checked;/, /demo1\.form\.seed = /, /'demo1-width': 'widthM', 'demo1-length': 'lengthM', 'demo1-racks': 'rackCount'/]) assert.match(onInput, branch);
   assert.match(onInput, /scheduleDemo1Preview\(\);\n\}$/m);
@@ -992,8 +993,8 @@ await check('T06 purely visual: no growth, mortality, yield or other forestry ma
 // G. Entrance gate, rack-aligned track and visible extraction racks (packet entrance-gate-and-visible-racks, base 73bea944)
 // =========================================================================================================================
 // Engine-shaped anchors WITH Core's extraction corridors (what api/multi/** now sends): one 4 m corridor on every interior
-// rack boundary (ids ER-00k between MA-x and MA-y), the gateway on the central corridor (odd count) or the one nearest the
-// stand centre line (even count, lower index on a tie), and its rackIndex = the corridor's western rack. A test fixture only:
+// rack boundary (ids ER-00k between MA-x and MA-y), the gateway on corridors[(count - 1) / 2] (the central corridor for an odd
+// count, the western inner corridor for an even count), and its rackIndex = the corridor's western rack. A test fixture only:
 // the live harness (demo1-api-contract.mjs) checks the real engine values have this shape.
 const letter = (i) => String.fromCharCode(65 + i);
 function corridorAnchorsFor(W, L, n) {
@@ -1003,9 +1004,7 @@ function corridorAnchorsFor(W, L, n) {
     return { corridorIndex: i, corridorId: 'ER-00' + (i + 1), westAreaId: 'MA-' + letter(i), eastAreaId: 'MA-' + letter(i + 1),
       centreXM: c, westXM: c - 2, eastXM: c + 2, southZM: 0, northZM: L, widthM: 4 };
   });
-  let k = 0;
-  if (extractionCorridors.length % 2 === 1) k = (extractionCorridors.length - 1) / 2;
-  else extractionCorridors.forEach((c, i) => { if (Math.abs(2 * c.centreXM - W) < Math.abs(2 * extractionCorridors[k].centreXM - W) - 1e-9) k = i; });
+  const k = Math.floor((extractionCorridors.length - 1) / 2);
   const gc = extractionCorridors[k];
   return { ...a, gateway: { ...a.gateway, rackIndex: k, corridorIndex: k, centre: { x: gc.centreXM, y: 0 } }, extractionCorridors };
 }
@@ -1135,22 +1134,89 @@ await check('G04 one continuous cleared rack strip per Core corridor, at the rea
   assert.ok(!/rackCount|laneCount|rackEnds|widthM\s*\/|\/\s*n\b/.test(strips), 'strip drawing uses only the corridor record');
 });
 
-await check('G05 the 7 m minimum-rack refusal is explained in plain words (no code, no stack text), naming 7 m and the way out', () => {
-  const o = { minSideM: 30, maxSideM: 120, minRackCount: 2, maxRackCount: 8, minSeed: 1, maxSeed: 100000000 };
+await check('G05 the 14 m minimum-rack refusal is explained in plain words (no code, no stack text), naming 14 m and the way out', () => {
+  const o = { minSideM: 30, maxSideM: 120, minRackCount: 2, maxRackCount: 8, minSeed: 1, maxSeed: 100000000, minManagementRackWidthM: 14 };
   const notice = { code: 'ForestMakerRackCorridorsTooNarrow',
-    message: '5 racks across 30 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland' };
-  const text = woodland.demo1PlayerRefusalText(notice, o, { widthM: 30, rackCount: 5 });
-  assert.equal(text, '5 racks across 30 m would be too narrow. Each planted rack must be at least 7 m wide so trees can grow beside the cleared extraction racks. Try a wider woodland or fewer racks.');
+    message: '5 racks across 60 m are narrower than 14.0 m each; at most 4 racks fit 60 m beside 4.0 m extraction corridors; choose fewer racks or a wider woodland' };
+  const text = woodland.demo1PlayerRefusalText(notice, o, { widthM: 60, rackCount: 5 });
+  assert.equal(text, '5 racks across 60 m would be too narrow. Each management rack must be at least 14 m wide so trees can grow beside the cleared extraction racks. Try a wider woodland or fewer racks.');
   assert.ok(!/ForestMaker|Corridors|Exception|\bat\s+\w+\.|\{|\}/.test(text), 'no raw code or stack text');
-  assert.equal(woodland.demo1PlayerRefusalText({ code: 'ForestMakerRackCorridorsTooNarrow', message: 'x' }, o, null),
-    'Each planted rack must be at least 7 m wide so trees can grow beside the cleared extraction racks. Try a wider woodland or fewer racks.');
+  assert.equal(woodland.demo1PlayerRefusalText({ code: 'ForestMakerRackCorridorsTooNarrow', message: 'x' }, { ...o, minManagementRackWidthM: undefined }, null),
+    'Each management rack must be at least 14 m wide so trees can grow beside the cleared extraction racks. Try a wider woodland or fewer racks.');
   // Every other refusal keeps the store wording.
   assert.equal(woodland.demo1PlayerRefusalText({ code: 'ForestMakerLaneCountOutOfRange', message: 'laneCount 9' }, o, null), 'Racks must be between 2 and 8.');
-  // The 7 m is Core's own minimum (Year0RackClearance.Demo1MinRackWidthMm).
+  // The 14 m is Core's own minimum (Year0RackClearance.Demo1MinManagementRackWidthM), passed through the options.
   const clearance = readFileSync(new URL('../../src/Core/MultiArea/ForestMaker/Year0RackClearance.cs', import.meta.url), 'utf8');
-  assert.match(clearance, /internal const long Demo1MinRackWidthMm = 7_000;/);
-  assert.equal(woodland.DEMO1_MIN_RACK_WIDTH_TEXT, '7 m');
+  assert.match(clearance, /internal const double Demo1MinManagementRackWidthM = 14\.0;/);
+  assert.match(csharp, /Year0RackClearance\.Demo1MinManagementRackWidthM,/, 'options pass Core\'s minimum through');
+  assert.equal(woodland.DEMO1_MIN_RACK_WIDTH_TEXT, '14 m');
   assert.ok(!MONEY_TERMS.test(text), 'Demo 1 text sweep');
+});
+
+// Core's rack-cap table as api/multi/woodland/options sends it (Year0RackClearance.MaxValidRacks per whole-metre width). The
+// live harness checks the real table; here it is restated so the page logic can be exercised without a server.
+const rackLimits = Array.from({ length: 91 }, (_, i) => ({ widthM: 30 + i, maxRackCount: Math.min(8, Math.max(2, Math.floor((30 + i) / 14))) }));
+const capOptions = { minSideM: 30, maxSideM: 120, minRackCount: 2, maxRackCount: 8, minSeed: 1, maxSeed: 100000000, minManagementRackWidthM: 14, rackLimits };
+
+await check('G07 the Racks slider is capped at Core\'s limit for the width and steps down quietly when the width narrows', () => {
+  const capOf = (w) => woodland.demo1RackCapFor(capOptions, w);
+  assert.deepEqual([30, 40, 41, 42, 60, 80, 100, 112, 120].map(capOf), [2, 2, 2, 3, 4, 5, 7, 8, 8], 'caps read from Core\'s table');
+  assert.equal(capOf(29), null, 'outside Core\'s table: no cap');
+  assert.equal(capOf(60.5), null, 'a part-typed width is not looked up');
+  assert.equal(woodland.demo1RackCapFor({ ...capOptions, rackLimits: undefined }, 60), null, 'no table, no cap');
+  // Owner packet: 40 -> 2, 60 -> 4, 80 -> 5, 120 -> 8 as the slider maximum.
+  for (const [w, max] of [[40, 2], [60, 4], [80, 5], [120, 8]])
+    assert.equal(woodland.demo1RackCapState(capOptions, { widthM: w, rackCount: 2 }).max, max, w + ' m slider maximum');
+  assert.deepEqual(woodland.demo1RackCapState(capOptions, { widthM: 60, rackCount: 5 }), { max: 4, cap: 4, stepTo: 4 }, '60 m / 5 racks steps down to 4');
+  assert.deepEqual(woodland.demo1RackCapState(capOptions, { widthM: 80, rackCount: 5 }), { max: 5, cap: 5, stepTo: null }, '80 m / 5 racks fits');
+  assert.deepEqual(woodland.demo1RackCapState(capOptions, { widthM: 40, rackCount: 8 }), { max: 2, cap: 2, stepTo: 2 }, '40 m / 8 racks steps down to 2');
+  assert.deepEqual(woodland.demo1RackCapState(capOptions, { widthM: '6', rackCount: 5 }), { max: 8, cap: null, stepTo: null }, 'typing: Core\'s overall maximum, no step');
+  const note = woodland.demo1RackStepNote(capOptions, 5, 4, 60);
+  assert.equal(note, 'Racks reduced from 5 to 4: at 60 m wide, each management rack needs at least 14 m.');
+  assert.ok(!MONEY_TERMS.test(note) && !/ForestMaker|Refus/.test(note), 'quiet player words');
+  // Every preset fits its own width, so choosing a preset never steps its racks down.
+  for (const [w, n] of [[60, 3], [80, 5], [40, 2]]) assert.equal(woodland.demo1RackCapState(capOptions, { widthM: w, rackCount: n }).stepTo, null);
+  // Wiring: the width pair (slider and settled box) runs the cap; the racks box settles to the cap; nothing computes 14 m here.
+  assert.match(woodlandJs, /applyDemo1RackCap\(pair === 'demo1-width'\);/);
+  assert.match(woodlandJs, /if \(t\.id === 'demo1-width'\) applyDemo1RackCap\(true\);/);
+  assert.match(woodlandJs, /'demo1-racks': \['rackCount', o\.minRackCount, demo1RackCapState\(o, demo1\.form\)\.max \?\? o\.maxRackCount\]/);
+  const capSection = woodlandJs.slice(woodlandJs.indexOf('export function demo1RackCapFor('), woodlandJs.indexOf('export function demo1RackStepNote('));
+  assert.ok(!/\b14\b|\/\s*14|Math\.floor/.test(capSection), 'the cap is read from Core, never computed');
+});
+
+await check('G08 the bird\'s-eye plan draws every Core corridor (N - 1) and the entrance path on the gateway corridor; icons stay off the strips', () => {
+  for (const [W, L, n] of [[40, 40, 2], [60, 80, 3], [60, 80, 4], [80, 80, 5], [112, 120, 8]]) {
+    const tag = W + 'x' + L + '/' + n;
+    const preview = { ...previewFor(W, L, n), surroundAnchors: corridorAnchorsFor(W, L, n) };
+    const a = preview.surroundAnchors;
+    const strips = woodland.demo1PlanCorridors(preview);
+    assert.equal(strips.length, n - 1, tag + ' one plan strip per corridor');
+    strips.forEach((st, i) => {
+      const c = a.extractionCorridors[i];
+      assert.deepEqual([st.x, st.y, st.width, st.height], [c.westXM, L - c.northZM, c.eastXM - c.westXM, c.northZM - c.southZM].map((v) => Math.round(v * 100) / 100), tag + ' strip ' + i + ' at Core\'s coordinates');
+      assert.deepEqual([st.line.x1, st.line.x2], [Math.round(c.centreXM * 100) / 100, Math.round(c.centreXM * 100) / 100], tag + ' centre line ' + i);
+      assert.equal(st.entrance, i === a.gateway.corridorIndex, tag + ' entrance flag ' + i);
+    });
+    assert.equal(strips.filter((st) => st.entrance).length, 1, tag + ' exactly one entrance corridor');
+    const model = demo1PlanModel(preview);
+    const gate = strips.find((st) => st.entrance);
+    assert.ok(Math.abs(model.path.x + model.path.width / 2 - gate.centreXM) <= 0.01, tag + ' entrance path on the gateway corridor centre line');
+    assert.ok(Math.abs((model.gateway.x1 + model.gateway.x2) / 2 - gate.centreXM) <= 0.01, tag + ' gateway posts either side of that corridor');
+    const frame = demo1TreeIconFrame(preview, model);
+    const { icons } = demo1TreeIconLayout(frame, formOf({ matureEdge: true, widthM: W, lengthM: L, rackCount: n }));
+    const interior = icons.filter((i) => !i.edge);
+    assert.ok(interior.length >= 2 * n, tag + ' every rack half still shows trees');
+    for (const i of interior)
+      for (const c of a.extractionCorridors)
+        assert.ok(i.cx + i.size / 2 <= c.westXM + 1e-6 || i.cx - i.size / 2 >= c.eastXM - 1e-6, tag + ' icon clear of corridor ' + c.corridorId);
+  }
+  assert.deepEqual(woodland.demo1PlanCorridors(previewFor(60, 80, 3)), [], 'no corridors from Core, none drawn');
+  assert.deepEqual(woodland.demo1PlanCorridors(null), []);
+  // The renderer draws the strips and their centre lines from demo1PlanCorridors; rack centre lines only without corridors.
+  assert.match(woodlandJs, /for \(const c of corridors\) \{\s*\n\s*plan\.append\(svgNode\('rect', \{ class: 'd1-plan-path d1-plan-corridor'/);
+  assert.match(woodlandJs, /if \(!corridors\.length\) plan\.append\(svgNode\('line', \{ \.\.\.rack\.centreLine/);
+  const planSection = woodlandJs.slice(woodlandJs.indexOf('export function demo1PlanCorridors('), woodlandJs.indexOf('// Draws demo1PlanModel'));
+  assert.ok(!/rackCount|laneCount|widthM\s*\/|\/\s*n\b/.test(planSection), 'corridor positions are read, never computed');
 });
 
 await check('G06 without Core corridors nothing new is drawn: no anchors = the Scenario 1 open gap; old anchors = gate only', () => {
@@ -1166,6 +1232,63 @@ await check('G06 without Core corridors nothing new is drawn: no anchors = the S
   assert.ok(plain.entryGate && plain.rackStrips.length === 0 && plain.trackRuts === null);
   assert.equal(plain.entryGate.xM, 30, 'gate on Core\'s rack-centre gateway');
   assets.dispose();
+});
+
+// Owner decision 11 December 2026: store.js / main.js stay fenced (Wave 1), so the 2.5D frame still shows the focused rack and
+// its neighbours. view25d itself must draw EVERY corridor whose two racks are in the frame, never a single strip, so a later
+// change that widens visibleLaneIds shows all N - 1 strips with no further view25d edit.
+await check('G09 view25d draws every corridor between the displayed racks for N = 2..8 and any rack window; nothing narrows it to one', () => {
+  const assets = surround.createSurroundAssets();
+  try {
+    for (let n = 2; n <= 8; n += 1) {
+      const W = Math.max(30, 14 * n), L = 40;
+      const a = corridorAnchorsFor(W, L, n), all = maAreas(W, L, n);
+      const gate = a.extractionCorridors[a.gateway.corridorIndex];
+      // Every contiguous window of displayed racks: the focus-and-neighbours frames of today, and the whole woodland.
+      for (let first = 0; first < n; first += 1) {
+        for (let last = first; last < n; last += 1) {
+          const shown = all.slice(first, last + 1), tag = n + ' racks, MA-' + letter(first) + '..MA-' + letter(last);
+          const layout = surround.deriveSurroundLayout(shown, undefined, { anchors: a });
+          const expected = a.extractionCorridors.filter((c) => c.corridorIndex >= first && c.corridorIndex < last).map((c) => c.corridorId);
+          assert.deepEqual(layout.rackStrips.map((r) => r.corridorId), expected, tag + ': one strip per corridor between displayed racks');
+          const gateShown = expected.includes(gate.corridorId);
+          assert.equal(layout.rackStrips.filter((r) => r.entrance).length, gateShown ? 1 : 0, tag + ': the gateway strip is marked when shown');
+          assert.equal(Boolean(layout.trackRuts), gateShown, tag + ': track ruts run onto the gateway strip only when it is shown');
+          if (gateShown) assert.equal(layout.trackRuts.runsOnto, gate.corridorId, tag + ': ruts run onto ' + gate.corridorId);
+        }
+      }
+      // The whole woodland (what a widened visibleLaneIds will send): N - 1 strips in ONE built mesh, the outer boundary as
+      // footprint, and the gate, track and ruts on Core's gateway corridor.
+      const layout = surround.deriveSurroundLayout(all, undefined, { anchors: a });
+      assert.equal(layout.anchors && layout.anchors.footprint, 'engine outer boundary', n + ' racks: footprint is the engine outer boundary');
+      const layer = surround.buildSurroundLayer(layout, assets, { baseHeightAt: () => 0 });
+      try {
+        const s = layer.summary.rackStrips;
+        assert.ok(s && s.drawn && s.strips === n - 1, n + ' racks: N - 1 strips drawn, got ' + (s && s.strips));
+        assert.deepEqual(s.corridors, a.extractionCorridors.map((c) => c.corridorId), n + ' racks: every corridor drawn, west to east');
+        assert.equal(s.entranceCorridor, gate.corridorId, n + ' racks: entrance corridor');
+        assert.equal(layout.entryGate.xM, gate.centreXM, n + ' racks: gate on the gateway corridor centre line');
+      } finally { layer.dispose(); }
+    }
+  } finally { assets.dispose(); }
+
+  // Source scan: the only corridor filters in surround.js are the validity check and the both-racks-displayed check; the
+  // gateway corridor is LOOKED UP (find) for the gate, never used to replace the list; the adapter hands Core's anchors over
+  // unchanged; no other view25d module reads the corridor list at all. There is no scene.js in view25d.
+  const src = srcOf('map/view25d/surround.js');
+  const filters = src.match(/corridors?\.filter\(/g) || [];
+  assert.equal(filters.length, 1, 'one corridor filter in surroundOptionsFromAnchors');
+  assert.match(src, /corridors: Object\.freeze\(corridors\.filter\(\(c\) => shownIds\.has\(c\.westAreaId\) && shownIds\.has\(c\.eastAreaId\)\)\)/);
+  assert.match(src, /return list\.filter\(\(c\) => c && Number\.isInteger\(c\.corridorIndex\) && finite\(c\) && c\.eastXM > c\.westXM && c\.northZM > c\.southZM\);/);
+  assert.match(src, /const rackStrips = anchored \? anchored\.corridors\.map\(\(c\) => rackStripOf\(c, anchored\.gateCorridor\)\) : \[\];/);
+  assert.ok(!/corridors?\s*\[\s*0\s*\]|corridors?\.slice\(|extractionCorridors\s*\[|rackStrips\s*\[\s*0\s*\]\s*\]/.test(src.replace(/surface: strips\[0\]\.surface/, '')),
+    'no corridor list is indexed or sliced down');
+  assert.match(src, /for \(const strip of strips\) \{/, 'buildRackStrips loops over every strip');
+  for (const file of ['adapter.js', 'geometry.js', 'paths-road.js', 'turntable.js', 'competitor-badges.js']) {
+    assert.ok(!srcOf('map/view25d/' + file).includes('extractionCorridors'), file + ' never reads the corridor list');
+  }
+  assert.match(srcOf('map/view25d/adapter.js'), /deriveSurroundLayout\(areas, undefined, anchors \? \{ anchors \} : \{ entrance \}\)/);
+  assert.throws(() => srcOf('map/view25d/scene.js'), /ENOENT/, 'no scene.js in view25d');
 });
 
 console.log('demo1-builder: ' + passed + ' passed, ' + failed + ' failed');
