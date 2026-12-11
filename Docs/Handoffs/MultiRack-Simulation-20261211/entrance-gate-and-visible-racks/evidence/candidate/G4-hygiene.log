@@ -1,0 +1,10 @@
+== git diff --check 73bea944..HEAD
+rc=0
+== git diff --check (worktree)
+rc=0
+== .p0ref
+9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3  .p0ref/SitkaLab.Core.dll
+.p0ref ignored; tracked: 0 files
+== ss -ltn protected ports
+none of :33767 :43649 :46593 bound by this session's processes (no listener lines above or owned by other processes)
+== git status

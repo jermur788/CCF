@@ -1,0 +1,1267 @@
+=== UNIT (Node v26.15.0, deterministic) ===
+UNIT PASS Core enum spellings (SitkaSpruce/SessileOak/EuropeanBeech) resolve to the same styles as kebab-case IDs
+UNIT PASS three distinct crown builders: buildSitkaCrownGeometry, buildOakCrownGeometry, buildBeechCrownGeometry
+UNIT PASS three distinct trunk builders: buildSpruceTrunkGeometry, buildOakTrunkGeometry, buildBeechTrunkGeometry
+UNIT PASS three distinct baked crown colours: sitka=#2f5742 oak=#57642e beech=#8bb44b
+UNIT PASS distinct headline foliage and bark tones per species
+UNIT PASS >= 3 crown shape variants per headline species (sitka=3, oak=3, beech=3)
+UNIT PASS sitka crown variants have distinct geometry (786:84.619 | 894:99.396 | 786:78.053)
+UNIT PASS oak crown variants have distinct geometry (4416:332.265 | 5160:330.694 | 4416:184.993)
+UNIT PASS beech crown variants have distinct geometry (7008:107.393 | 7248:81.309 | 8268:188.113)
+UNIT PASS sitka v0 envelope radius=1.0000 y=[0.0000, 1.0000] (262 tris)
+UNIT PASS sitka v1 envelope radius=1.0000 y=[0.0000, 1.0000] (298 tris)
+UNIT PASS sitka v2 envelope radius=1.0000 y=[0.0000, 1.0000] (262 tris)
+UNIT PASS pine v0 envelope radius=1.0000 y=[0.0000, 1.0000] (400 tris)
+UNIT PASS oak v0 envelope radius=1.0000 y=[-1.0000, 1.0000] (1472 tris)
+UNIT PASS oak v1 envelope radius=1.0000 y=[-1.0000, 1.0000] (1720 tris)
+UNIT PASS oak v2 envelope radius=1.0000 y=[-1.0000, 1.0000] (1472 tris)
+UNIT PASS beech v0 envelope radius=1.0000 y=[-1.0000, 1.0000] (2336 tris)
+UNIT PASS beech v1 envelope radius=1.0000 y=[-1.0000, 1.0000] (2416 tris)
+UNIT PASS beech v2 envelope radius=1.0000 y=[-1.0000, 1.0000] (2756 tris)
+UNIT PASS birch v0 envelope radius=1.0000 y=[-1.0000, 1.0000] (400 tris)
+UNIT PASS alder v0 envelope radius=1.0000 y=[-1.0000, 1.0000] (400 tris)
+UNIT PASS beech v0 foliage is smooth-shaded: 216/2336 flat triangles (branch cylinders only, < 15%)
+UNIT PASS beech v1 foliage is smooth-shaded: 216/2416 flat triangles (branch cylinders only, < 15%)
+UNIT PASS beech v2 foliage is smooth-shaded: 216/2756 flat triangles (branch cylinders only, < 15%)
+UNIT PASS per-species standing counts {"sitka-spruce":4,"sessile-oak":4,"beech":4,"scots-pine":4,"downy-birch":4,"common-alder":4,"mystery-species":4}
+UNIT PASS deadwood + crop markers built (stumps=1, snags=1, logs=1, branches=3, cropHalos=1)
+UNIT PASS unknown species keeps its ID and falls back to the default (buildSitkaCrownGeometry) silhouette without errors
+UNIT PASS all 28 crowns match authoritative crown base / height / crown radius (max error 2.05e-7 m)
+UNIT PASS rebuilding the same frame is deterministic (identical instance matrices)
+UNIT PASS display-only visual hash is stable per tree ID
+UNIT PASS species style table exported
+UNIT SPECIES-GEOMETRY PASS: 31 assertions
+PASS U01 test-species-geometry.mjs (SPECIES-GEOMETRY PASS: 31 assertions)
+UNIT LOCAL-AXIS PASS: unitLog narrow tip at +X (r=0.901) < wide butt at -X (r=1.024)
+UNIT PASS bearing=  0deg yaw=  90.0deg Three(X,Z)=(0.000, -1.000) == (sinB,-cosB)
+UNIT PASS bearing= 45deg yaw=  45.0deg Three(X,Z)=(0.707, -0.707) == (sinB,-cosB)
+UNIT PASS bearing= 90deg yaw=   0.0deg Three(X,Z)=(1.000, 0.000) == (sinB,-cosB)
+UNIT PASS bearing=135deg yaw= -45.0deg Three(X,Z)=(0.707, 0.707) == (sinB,-cosB)
+UNIT PASS bearing=180deg yaw= -90.0deg Three(X,Z)=(0.000, 1.000) == (sinB,-cosB)
+UNIT PASS bearing=225deg yaw=-135.0deg Three(X,Z)=(-0.707, 0.707) == (sinB,-cosB)
+UNIT PASS bearing=270deg yaw=-180.0deg Three(X,Z)=(-1.000, 0.000) == (sinB,-cosB)
+UNIT PASS bearing=315deg yaw=-225.0deg Three(X,Z)=(-0.707, -0.707) == (sinB,-cosB)
+UNIT PASS non-finite DW-NULL-A (null     ) yaw=   0.0deg Three(X,Z)=(1.000, 0.000)
+UNIT PASS non-finite DW-NULL-B (null     ) yaw=   0.0deg Three(X,Z)=(1.000, 0.000)
+UNIT PASS non-finite DW-UNDEF  (undefined) yaw=   0.0deg Three(X,Z)=(1.000, 0.000)
+UNIT PASS non-finite DW-NAN    (NaN      ) yaw=   0.0deg Three(X,Z)=(1.000, 0.000)
+UNIT PASS non-finite DW-INF    (Infinity ) yaw=   0.0deg Three(X,Z)=(1.000, 0.000)
+UNIT SLOPE-NORMAL PASS: normal=(-0.1482, 0.9877, 0.0494), log·normal=-0.0000000
+UNIT LOG-ORIENTATION PASS: 8 finite bearings + 5 non-finite defaults + sloped normal verified under right-handed FR-7
+PASS U02 test-log-orientation.mjs (LOG-ORIENTATION PASS: 8 finite bearings + 5 non-finite defaults + sloped normal verified under right-handed FR-7)
+UNIT PASS pine payload has exactly the nine models scots-pine:dominant:0, scots-pine:dominant:1, scots-pine:dominant:2, scots-pine:mature:0, scots-pine:mature:1, scots-pine:mature:2, scots-pine:suppressed:0, scots-pine:suppressed:1, scots-pine:suppressed:2
+UNIT PASS every pine model carries the Pass 3 manifest reference dims (H 20.0 m, DBH 0.36 m, crown base 11.8 m, crown radius 3.1 m)
+UNIT PASS seeds map to art variants: pine_seed_01->mature, pine_seed_02->dominant, pine_seed_03->suppressed
+UNIT PASS LOD0 triangles {"mature":9628,"dominant":8280,"suppressed":9664} (not inflated) and LOD0 > LOD1 > LOD2 for every seed
+UNIT PASS six 1k pine textures embedded once (JPEG bark meanHex null, PNG foliage meanHex present)
+UNIT PASS V2 payload unchanged: 27 living + 9 deadwood models, none for pine
+UNIT PASS ASSET_SPECIES = sitka-spruce, sessile-oak, beech, scots-pine
+UNIT PASS assets ready in Node with complete species sitka-spruce, sessile-oak, beech, scots-pine
+UNIT PASS every pine variant x LOD resolves (9 models x 4 primitives, each with geometry, material and COLOR_0)
+UNIT PASS two-tone bark: asset-scots-pine-bark (lower trunk) vs asset-scots-pine-bark-upper shared by upper trunk AND crown branches; asset-scots-pine-foliage foliage
+UNIT PASS pine materials: COLOR_0 vertex tint, GLB normal scales 1.4 / 1.0 / 0.8, foliage alpha cut-out 0.45 double-sided
+UNIT PASS pine foliage joins the MG-06 crown opacity material list
+UNIT PASS V2 per-species bark material/geometry unchanged on the V2 deadwood (per-species bark, no vertex colours, normal scale 0.7)
+UNIT PASS Sitka living tree = realistic Pass 5 interior model (10,326-triangle LOD0, COLOR_0 tint, realistic bark at GLB normal scale 3.2, branches 2.0, same bark map)
+UNIT PASS forced TREES decode failure: the V2 living Sitka fallback keeps its V2 materials/geometry (per-species bark, no vertex colours, normal scale 0.7, 11,522 triangles)
+UNIT PASS asset diagnostics report pine (54 models incl. the 3 oak Pass 2 open-grown keys and the 6 beech Pass 2 edge / open-grown keys, materials asset-scots-pine-bark, asset-scots-pine-bark-upper, asset-scots-pine-foliage)
+UNIT PASS pine renders through the asset path (asset:scots-pine:Crown, asset:scots-pine:Trunk; proxy buildPineCrownGeometry)
+UNIT PASS species summary guards the null JPEG bark meanHex; crown mean colour = pine foliage texture #4e5b45
+UNIT PASS all three pine seeds used: mature, dominant, suppressed
+UNIT PASS no visible procedural pine crown batch; procedural pine crown/trunk exist only as invisible, shadowless pick proxies
+UNIT PASS asset layer holds one scots-pine record for every living pine (tree + rack ID)
+UNIT PASS pine seed choice = stable display hash (visualHash(treeId) % 3)
+UNIT PASS V2 species variant selection unchanged (procedural crown variant, 3 shapes; edge oaks draw the oak Pass 2 open-grown form, edge beeches the beech Pass 2 edge form)
+UNIT PASS one InstancedMesh per species/variant/LOD/primitive for pine (36), sharing payload geometry + 3 materials
+UNIT PASS all 30 pine trunk/crown transforms preserve local H / DBH / B and footprint area, with connected crowns and lean <= 2 degrees (max error 2.45e-6)
+UNIT PASS LOD0 batches: each pine trunk matrix drives its 2 Trunk primitives, each crown matrix its 2 Crown primitives (independent nodes)
+UNIT PASS LOD switching rewrites instance data only (LOD0 408546 tris -> LOD2 16584 tris, 91 batches)
+UNIT PASS pick-proxy lookups (trunk:spruce:pick-proxy, crown:pine:0:pick-proxy) cover every pine tree
+UNIT PASS pine stump / snag / fallen log stay procedural (no pine deadwood asset batches)
+UNIT PASS rebuilding the same frame is deterministic (matrices + seed choice)
+UNIT PASS scene dispose leaves the shared pine geometry/materials alone (per-mount resources)
+UNIT PASS disposing the mount twice releases each of the 36 pine geometries and 3 pine materials exactly once
+UNIT SCOTS-PINE-ASSETS PASS: 32 assertions
+PASS U03 test-scots-pine-assets.mjs (SCOTS-PINE-ASSETS PASS: 32 assertions)
+UNIT PASS fixture: MA-P-0001 draws the mature (seed 01) art variant, as in the review
+UNIT PASS review ray hits visible crown branch bark at [27.824, 13.174, -29.676]
+UNIT PASS review ray misses both procedural proxies (the reported defect is reproduced on the proxy-only list)
+UNIT PASS review ray now resolves to MA-P-0001 through pickableTreeMeshes (first hit = the branch bark batch, lookup[instanceId])
+UNIT PASS review grid (0.05 m): 1658 rays hit opaque pine bark, 0 unresolved (proxy-only list would miss 259)
+UNIT PASS every seed x LOD x 2 views (0.2 m grid): 0 unresolved opaque-bark rays (m0:182/0 m0:213/0 m1:166/0 m1:191/0 m2:158/0 m2:168/0 d0:156/0 d0:195/0 d1:144/0 d1:187/0 d2:141/0 d2:170/0 s0:163/0 s0:222/0 s1:145/0 s1:203/0 s2:137/0 s2:172/0)
+UNIT PASS horizontal ray at 1.3 m through the trunk resolves to MA-P-0001
+UNIT PASS ray through empty space (18 m from the stem) hits nothing in the pick list
+UNIT PASS pick list gains 27 pine bark batches (lower/upper trunk + branch, 3 variants x 3 LODs); no foliage, no V2 asset batch
+UNIT PASS lookup stays aligned with instances across LOD 0/1/2/0 and a budget-mixed LOD split [48,21,0] (180 pine bark instances checked)
+UNIT PASS vertical ray on a budget-demoted (LOD1) pine resolves to it (MA-P-0001)
+UNIT PASS layer stats report per-species drawn/pick batches {"trees":60,"drawnBatches":24,"pickBatches":27,"variants":["mature","dominant","suppressed"]}
+UNIT PASS click (hitTestClientPoint) and hover (treePickAt) both raycast currentBuild.pickableTreeMeshes and resolve lookup[hit.instanceId]
+UNIT SCOTS-PINE-PICKING PASS: 13 assertions
+PASS U04 test-scots-pine-picking.mjs (SCOTS-PINE-PICKING PASS: 13 assertions)
+UNIT PASS A: cold mount starts pending (ready=false, settled=false, pineState=pending)
+UNIT PASS A: V2 asset species are hidden (pick proxies only, no procedural flash) while their textures decode; birch stays procedural
+UNIT PASS A: pending pine draws no procedural crown/trunk and no asset batch (renderPath hidden, assetState pending)
+UNIT PASS A: every hidden pine keeps its invisible pick proxies (6/6)
+UNIT PASS A: one whenReady settles V2 + ground + pine (true; ready, settled, pineState=ready)
+UNIT PASS A: after readiness V2 and pine draw from supplied assets (12 visible pine asset batches)
+UNIT PASS A: V2 (11), ground (6) and pine (6) textures attached
+UNIT PASS B: V2 + ground readiness is unaffected by the pine JPEG failure (ready, not failed)
+UNIT PASS B: the failure is recorded for pine only ("embedded texture scots-pine-bark failed to decode")
+UNIT PASS B: V2 species and the ground still render from their supplied assets
+UNIT PASS B: pine never falls back to the procedural cone (hidden, assetState failed, proxies kept)
+UNIT PASS C: pine payload failure leaves V2 + ground ready; pine models unavailable
+UNIT PASS C: the decode error is recorded in pine diagnostics ("pine payload decode failed: injected pine blob failure")
+UNIT PASS C: V2 renders from assets; pine is hidden (no procedural cone), proxies kept
+UNIT PASS D: a V2/ground texture failure leaves CORE failed as before ("embedded texture cut-end failed to decode") and pine ready
+UNIT PASS D: V2 species fall back to procedural exactly as before while pine draws from its supplied assets
+UNIT PASS downy birch (no supplied assets) keeps its procedural silhouette
+UNIT SCOTS-PINE-READINESS PASS: 17 assertions
+PASS U05 test-scots-pine-readiness.mjs (SCOTS-PINE-READINESS PASS: 17 assertions)
+UNIT PASS staggered: cold mount parks 17 CORE + 14 TREES (in the 'core' bucket) + 6 pine + 6 paths-road images; V2 hidden (no procedural flash), ground forest-floor, pine hidden, no procedural crown at all, path / road layer pending and absent
+UNIT PASS staggered: CORE alone triggers the automatic rebuild (no render/camera call): V2 asset, ground asset:forest-floor, pine still hidden/pending, rebuilds=1
+UNIT PASS staggered: CORE switched while the path / road group is still pending (layer absent)
+UNIT PASS staggered: pine settling triggers a second automatic rebuild: pine drawn from assets (4 batches), rebuilds=2, readyAfterMountMs set
+UNIT PASS staggered: pine switched while the path / road group is still pending (layer absent)
+UNIT PASS staggered: paths-road settling last rebuilds the scene once to add the layer (paths-road:path, paths-road:road); trees / ground untouched, assetRebuilds stays 2
+UNIT PASS pine-first: pine switches to assets on its own while V2 stays hidden (no procedural crown) and the ground keeps its fallback (CORE pending)
+UNIT PASS pine-first: CORE then switches V2 + ground automatically; pine stays on assets
+UNIT PASS jpeg-fail: CORE switches V2 + ground while pine is pending
+UNIT PASS jpeg-fail: pine failure triggers its rebuild, pine stays hidden with "embedded texture scots-pine-bark failed to decode", V2 + ground unaffected
+UNIT PASS atob-fail: pine payload unavailable, no pine image loads, pine hidden from the first frame
+UNIT PASS atob-fail: CORE alone switches V2 + ground; pine stays hidden; settled
+UNIT PASS v2-fail: a CORE failure rebuilds once to the procedural V2 safety net (ground procedural; pine still hidden, never the cone)
+UNIT PASS v2-fail: pine then switches to its supplied assets on its own
+UNIT PASS unmounted: CORE, pine and paths-road completions after destroy trigger no rebuild or render
+UNIT PASS remount: CORE release rebuilds the new mount exactly once (rebuilds=1); stale old-mount callbacks are dropped
+UNIT PASS remount: pine release adds pine with exactly one more rebuild (rebuilds=2)
+UNIT PASS packs: 12 workshop pack images parked separately (got 12)
+UNIT PASS packs: CORE + pine settled (rebuilds=2) while both workshop packs stay pending (packRebuilds=0)
+UNIT PASS packs: each pack settlement rebuilds once via packRebuilds (2); assetRebuilds unchanged; scene built with both packs ready
+UNIT PASS packs: pack completions after destroy trigger no rebuild or render
+UNIT PASS paths-first: the path / road group settling alone rebuilds the scene to add the layer (paths-road:path, paths-road:road)
+UNIT PASS paths-first: ...but drives no tree / ground readiness rebuild: V2 hidden, ground forest-floor, pine hidden/pending, assetRebuilds=0, not settled
+UNIT PASS paths-first: CORE then switches V2 + ground exactly as without the layer (rebuilds=1); layer kept
+UNIT PASS paths-first: pine then switches on its own (rebuilds=2, settled); layer kept
+UNIT PASS paths-fail: path / road failure recorded ("embedded paths-road texture ccf-path-albedo failed to decode"), layer absent, no tree / ground readiness rebuild (assetRebuilds=0)
+UNIT PASS paths-fail: CORE and pine then switch normally (rebuilds=2, settled); the layer stays absent
+UNIT SCOTS-PINE-ADAPTER-READINESS PASS: 27 assertions
+PASS U06 test-scots-pine-adapter-readiness.mjs (SCOTS-PINE-ADAPTER-READINESS PASS: 27 assertions)
+UNIT PASS gate: a failed pine group is rejected with its recorded error
+UNIT PASS gate: pending pine, or ready pine before the settle rebuild ran, keeps waiting (never passes)
+UNIT PASS gate: the R2 mock (asset summary, 0 visible batches, 1 procedural crown) is rejected by the readiness gate itself
+UNIT PASS gate: hidden pine, pines missing from the asset layer and undecoded pine textures are each rejected
+UNIT PASS runPinePhase: the R2 mock aborts at the gate; no camera command, click, screenshot, LOD forcing or orbit
+UNIT PASS runPinePhase: a failed E10 is logged as FAIL and throws before E11 (no camera, click or screenshot)
+UNIT PASS valid stand: E10, E12, E13, E14 pass (E11 fails only because the mock offers no clickable crown)
+UNIT PASS E13 evidence: 1 pre-orbit baseline + 3 post-orbit samples across 3 × 4 azimuths
+UNIT PASS E13 fails when the geometry counter changes during the orbit
+UNIT SCOTS-PINE-DRIVER-GUARD PASS: 9 assertions
+PASS U07 test-scots-pine-driver-guard.mjs (SCOTS-PINE-DRIVER-GUARD PASS: 9 assertions)
+UNIT PASS DEADWOOD block in geometry.js matches deadwood-provenance.json (4145506 bytes, sha256 c74beb359047..)
+UNIT PASS REGEN block in geometry.js matches regen-provenance.json (3442050 bytes, sha256 863f72b6a20c..)
+UNIT PASS existing PINE block is byte-identical to pine-provenance.json
+UNIT PASS existing GROUND block is byte-identical to ground-provenance.json
+UNIT PASS existing V2 ASSET block is byte-identical to provenance.json
+UNIT PASS block order: ... PINE, then DEADWOOD, then REGEN at the end of geometry.js
+UNIT PASS DEADWOOD: exactly one albedo / normal / ORM per texture set (deadwood, brash)
+UNIT PASS DEADWOOD ccf-brash-albedo: one table entry, bytes embedded once (1090789 bytes) although 2 GLBs embed it
+UNIT PASS DEADWOOD ccf-brash-normal: one table entry, bytes embedded once (309815 bytes) although 2 GLBs embed it
+UNIT PASS DEADWOOD ccf-brash-orm: one table entry, bytes embedded once (227328 bytes) although 2 GLBs embed it
+UNIT PASS DEADWOOD ccf-deadwood-albedo: one table entry, bytes embedded once (389594 bytes) although 10 GLBs embed it
+UNIT PASS DEADWOOD ccf-deadwood-normal: one table entry, bytes embedded once (461427 bytes) although 10 GLBs embed it
+UNIT PASS DEADWOOD ccf-deadwood-orm: one table entry, bytes embedded once (492414 bytes) although 10 GLBs embed it
+UNIT PASS DEADWOOD: dedup saves 13718847 bytes versus one copy per GLB
+UNIT PASS REGEN: exactly one albedo / normal / ORM per texture set (regen-wood, regen-foliage)
+UNIT PASS REGEN ccf-regen-foliage-albedo: one table entry, bytes embedded once (852512 bytes) although 8 GLBs embed it
+UNIT PASS REGEN ccf-regen-foliage-normal: one table entry, bytes embedded once (501461 bytes) although 8 GLBs embed it
+UNIT PASS REGEN ccf-regen-foliage-orm: one table entry, bytes embedded once (214836 bytes) although 8 GLBs embed it
+UNIT PASS REGEN ccf-regen-wood-albedo: one table entry, bytes embedded once (128750 bytes) although 8 GLBs embed it
+UNIT PASS REGEN ccf-regen-wood-normal: one table entry, bytes embedded once (560812 bytes) although 8 GLBs embed it
+UNIT PASS REGEN ccf-regen-wood-orm: one table entry, bytes embedded once (136989 bytes) although 8 GLBs embed it
+UNIT PASS REGEN: dedup saves 16767520 bytes versus one copy per GLB
+UNIT PASS DEADWOOD: 10 decoded models with the provenance triangle counts (stump-conifer-fresh=372, stump-broadleaf-fresh=410, brash-patch-conifer-01=406, brash-patch-conifer-02=386, snag-conifer-01:lod0=1321, snag-conifer-01:lod1=432, snag-broadleaf-01:lod0=1214, snag-broadleaf-01:lod1=374, fallen-log-early=594, fallen-log-weathered=564)
+UNIT PASS DEADWOOD: every GLB pinned by SHA-256 in the provenance
+UNIT PASS DEADWOOD materials: M_CCF_Deadwood OPAQUE single-sided; M_CCF_Brash MASK 0.45 double-sided; metalness 0
+UNIT PASS DEADWOOD brash GLBs map their lopped limbs to the deadwood set and their cards to the brash set
+UNIT PASS DEADWOOD stumps / snags / logs use the single shared M_CCF_Deadwood material
+UNIT PASS DEADWOOD: one material per texture set (2), shared by every model
+UNIT PASS REGEN: 10 decoded models with the provenance triangle counts (sapling-sitka=1096, sapling-pine=820, sapling-oak=660, sapling-beech=748, seedling-cluster-conifer=168, seedling-cluster-broadleaf=140, tree-shelter-active=244, tree-shelter-expired=300, undergrowth-bramble-01=662, undergrowth-bracken-01=612)
+UNIT PASS REGEN: every GLB pinned by SHA-256 in the provenance
+UNIT PASS REGEN materials: M_CCF_RegenWood OPAQUE single-sided; M_CCF_RegenFoliage MASK 0.45 SINGLE-sided (back-to-back card pairs)
+UNIT PASS REGEN texture sets: shelters wood only, seedling clusters foliage only, saplings wood + foliage
+UNIT PASS REGEN: one material per texture set (2), shared by every model
+UNIT PASS geometry.js uses no fetch / object URLs / GLTFLoader / blob: scheme
+UNIT PASS generated DEADWOOD / REGEN blocks contain no external URL
+UNIT INFO DEADWOOD: workshop folder not present, SHA256SUMS comparison not run
+UNIT INFO REGEN: workshop folder not present, SHA256SUMS comparison not run
+UNIT WORKSHOP-PAYLOAD PASS: 35 assertions
+PASS U08 test-workshop-payload.mjs (WORKSHOP-PAYLOAD PASS: 35 assertions)
+UNIT PASS deadwood pack ready in Node (geometry only)
+UNIT PASS stumps: 16 conifer (Sitka / pine) + 2 broadleaf (oak / beech) workshop stumps, birch keeps its path ({"conifer":16,"broadleaf":2}, fallback 1)
+UNIT PASS stumps: X/Z = DBH / reference diameter, Y = 0.48 m / reference height (oak 1.1765,1.5,1.1765, Sitka 0.8,1.6,0.8)
+UNIT PASS stumps: buried skirt below ground for every stump (lowest vertex -0.080..-0.075 m = -0.05 x 0.48/ref), cut top ~0.48 m
+UNIT PASS stumps: workshop stump batches stay tree pick targets with aligned lookups
+UNIT PASS stumps: pick lookups name exactly the Felled engine IDs
+UNIT PASS brash: fresh conifer Felled stems only (16 mats + 0 skipped), 1.2-1.8 m from the stump, inside the rack, clear of standing stems, scale 0.8-1.2
+UNIT PASS brash: fellings in the current and the previous ecological year are both fresh (mats drawn)
+UNIT PASS brash: both authored variants used by display hash ({"brash-patch-conifer-01":8,"brash-patch-conifer-02":8}), never recoloured
+UNIT PASS brash: every mat rests on the drawn ground at its centre (lowest vertex -0.0043..0.0036 m from it), display only (never picked)
+UNIT PASS brash / stumps: deterministic from engine IDs and positions only (identical across rebuilds and scene revisions)
+UNIT PASS brash: placement is keyed to the engine tree ID (renamed IDs move the mats)
+UNIT PASS brash: historical fellings (deathYear 7, year 10) draw no mat (16 omitted, reason "historical"); stumps unchanged
+UNIT PASS brash: a felling two years back is outside the window (no mat)
+UNIT PASS brash: no recorded deathYear or no frame ecologicalYear draws no mat (safe default, no false persistence)
+UNIT PASS brash: in a mixed rack only the fresh fellings get mats, at the same deterministic positions (8 mats, 8 historical omitted)
+UNIT PASS snags: Sitka + pine conifer, oak broadleaf workshop snags; birch keeps its path; a fallen dead tree draws no snag ({"conifer":2,"broadleaf":1})
+UNIT PASS snags: X/Z = dbhCm / ref dbhCm, Y = heightM / ref heightM, top = H; decay stage only shades (Sitka 1.25,1.5,1.25, oak 1.5,1.3333,1.5)
+UNIT PASS snag LOD: every snag starts at LOD1 before a camera is known
+UNIT PASS snags: base buried at the engine ground (lowest -0.225 m), Sitka snag top 21.002 m = engine H
+UNIT PASS snag LOD: projected height >= 260 px -> LOD0 (all three at 20 px/m)
+UNIT PASS snag LOD: hysteresis keeps LOD0 between 220 and 260 px
+UNIT PASS snag LOD: below 220 px drops to LOD1
+UNIT PASS snag LOD: re-entry needs 260 px (no flicker at the boundary)
+UNIT PASS snag LOD: off-screen snags use LOD1
+UNIT PASS snag LOD: LOD meshes are pick targets whose lookups stay aligned with their instances after every switch
+UNIT PASS logs: stages 0-1 early, 2-4 weathered (any species), -1 keeps the existing path, stage 5 omitted ({"early":2,"weathered":2}, fallback 1, omitted 1)
+UNIT PASS logs: the stage-5 record is omitted entirely (no mesh, no deadwood position); the -1 record is still drawn
+UNIT PASS logs: without the deadwood pack stage 5 is still omitted (no procedural fallback) and -1 keeps the legacy path
+UNIT PASS logs: X = engine length (lengthM, else heightM) / 6 m, Y/Z = engine DBH (dbhCm, else stemDiameterM) / reference diameter
+UNIT PASS logs: placed at the engine ground point; only the authored sunk seating (0.02 m early / 0.05 m weathered, scaled) goes below it
+UNIT PASS logs: tip axis (+X) = fallenLogYawRad(windBearing) about +Y (null bearing -> east-west default)
+UNIT PASS logs: display only, never picked (as before)
+UNIT PASS logs: on a slope the log tilts with the rack normal (local up y=0.9950) and sits at the sampled engine ground (2.000 m)
+UNIT PASS fallback: with no deadwood pack, stumps keep the V2 / procedural path and no workshop mesh exists
+UNIT WORKSHOP-DEADWOOD PASS: 35 assertions
+PASS U09 test-workshop-deadwood.mjs (WORKSHOP-DEADWOOD PASS: 35 assertions)
+UNIT PASS regen pack ready in Node (geometry only)
+UNIT PASS fixture rack is not Sitka-dominated: the drawn ground is the engine ground
+UNIT PASS saplings: Sitka / pine / beech / oak assets, every oak drawn including the four inside active shelters; birch keeps the procedural marker ({"sapling-sitka":1,"sapling-pine":1,"sapling-oak":5,"sapling-beech":1})
+UNIT PASS saplings: uniform scale = engine heightM / 1.5 m, unchanged by shelter state (insideActiveShelter is a diagnostic only)
+UNIT PASS saplings: 0.4 / 0.6 / 1.2 / 1.6 m oaks in ACTIVE shelters and a 0.6 m oak in an EXPIRED shelter all have drawn instances in every oak batch (2 batches; tops {"PJ-OAK":0.4,"PJ-OAK06":0.6,"PJ-OAK12":1.2,"PJ-OAK2":1.6,"PJ-OAK06X":0.6})
+UNIT PASS saplings: drawn top = engine height, stem skirt just below the ground
+UNIT PASS saplings: own batches with the regen materials, never the mature tree asset materials; not tree pick targets
+UNIT PASS saplings: counts include workshop saplings + seedling clusters + procedural markers (14)
+UNIT PASS seedlings: pine recruits + Sitka native -> conifer cluster, birch native -> broadleaf cluster, unknown species -> procedural ({"conifer":3,"broadleaf":1})
+UNIT PASS seedlings: scale = engine heightM / cluster model height, clamped to 0.5-2.0 for legibility (one clamped)
+UNIT PASS seedlings: alpha-tested regen foliage cards
+UNIT PASS shelters: active / expired strictly from isEffective === true ({"active":4,"expired":3})
+UNIT PASS shelters: SH-1 (isEffective true, past expiryYear) active; SH-2 (false, future expiryYear) expired: expiryYear is never used
+UNIT PASS shelters: fixed product size (scale 1; stake top 1.350 m, buried to -0.030 m)
+UNIT PASS shelters: expired shelters keep the existing ground X + "Expired" symbol request
+UNIT PASS shelters: every engine shelter drawn once (no procedural tube duplicates)
+UNIT PASS shelters: active tube material is a translucent clone of the regen wood material (opacity 0.55, depthWrite false, same maps / alphaTest)
+UNIT PASS shelters: expired tube keeps the shared opaque regen wood material (the shared material itself is unchanged)
+UNIT PASS shelters: exactly one per-model override material per mount (workshop-regen:M_CCF_RegenWood:tree-shelter-active); the deadwood pack has none
+UNIT PASS shelters: rebuilds share the one active-shelter override material
+UNIT PASS undergrowth: one patch per supplied cover > 0 (bramble 2, bracken 2); the empty cell draws nothing
+UNIT PASS undergrowth: every patch inside its supplied cell; scale from the supplied opacity only (0.95 -> 1.15, 0.2 -> 0.85)
+UNIT PASS undergrowth: single-cover cells centred on the cell; a two-cover cell puts the patches 0.45 m either side of its centre
+UNIT PASS undergrowth: deterministic placement across rebuilds
+UNIT PASS undergrowth: none when the overlay is off or when the engine supplies no cell (never invented under closed canopy)
+UNIT PASS undergrowth: display only, casts no shadow
+UNIT PASS fallback: without the regen pack, saplings / recruits / shelters keep the procedural path (no workshop mesh)
+UNIT WORKSHOP-REGEN PASS: 27 assertions
+PASS U10 test-workshop-regen.mjs (WORKSHOP-REGEN PASS: 27 assertions)
+UNIT PASS A: both workshop packs start pending while their textures decode
+UNIT PASS A: pending packs draw nothing; saplings / shelters keep the existing path, and the V2 stump / snag / log wait hidden for their own V2 textures (no procedural flash)
+UNIT PASS A: after release both packs are ready and the rebuilt stand draws every workshop category
+UNIT PASS A: diagnostics list the 6 + 6 embedded pack textures as decoded
+UNIT PASS B: a deadwood texture failure only fails the deadwood pack (error "embedded texture ccf-brash-albedo failed to decode"); regen, CORE and pine stay ready
+UNIT PASS B: stumps / snags / logs fall back to the existing path; saplings / shelters still use the regen pack
+UNIT PASS C: a regen texture failure only fails the regen pack; deadwood stays ready
+UNIT PASS C: saplings / shelters fall back to the procedural markers; deadwood still drawn from its pack
+UNIT PASS D: a deadwood payload decode failure makes only that pack unavailable (diagnostics say so)
+UNIT PASS D: stumps keep the existing path; regen still drawn
+UNIT PASS E: a scene dispose releases its instance batches only, never the 45 shared pack resources
+UNIT PASS E: assets.dispose() (called twice) disposes each pack geometry / material / texture exactly once (45 objects)
+UNIT PASS E: disposed packs report state "disposed" and are never drawn
+UNIT PASS E: texture completions after disposal resolve false and touch nothing
+UNIT PASS no console errors in any case (0)
+UNIT WORKSHOP-READINESS PASS: 15 assertions
+PASS U11 test-workshop-readiness.mjs (WORKSHOP-READINESS PASS: 15 assertions)
+UNIT PASS open intro dismissed: 4 clicks over pages ["0","1","2","3"], dialog closed, data-intro-active="false"
+UNIT PASS each step is a real CDP mouse move + press + release on the visible page button
+UNIT PASS the helper never calls page internals (read-only DOM queries only)
+UNIT PASS three-page intro dismissed too: 3 clicks over pages ["1","2","3"]
+UNIT PASS late-opening intro is waited for, then dismissed
+UNIT PASS no intro: returns shown=false without clicking anything
+UNIT PASS unresponsive intro fails fast with a clear reason (intro did not react to next on page 0 ({"present":true,"open)
+UNIT PASS slice driver: waitWoodlandReady dismisses the intro and starts a blank start through the real New woodland dialog (built-in MA-1)
+UNIT PASS production intro module carries no test bypass and still opens the dialog on every load
+UNIT INTRO-OPENING-HELPER PASS: 9 assertions
+PASS U12 test-intro-opening-helper.mjs (INTRO-OPENING-HELPER PASS: 9 assertions)
+UNIT PASS paths-road.js ends with exactly one generated PATHS-ROAD block
+UNIT PASS provenance generatedBlockSha256 a2acfe1d40fe4b52... (7403945 bytes) == the block in paths-road.js
+UNIT PASS provenance pins the workshop manifest (10,936 bytes, sha256 b0e10094...) and names pack-paths.py
+UNIT PASS decoded payload carries the manifest hash and byte count
+UNIT PASS payload records all 13 pack file hashes (5 GLB, 6 textures, 2 previews) plus the manifest, equal to the workshop pins
+UNIT PASS provenance per-file hashes equal the pins
+UNIT NOTE workshop exports not present on this machine: SHA256SUMS cross-check skipped
+UNIT PASS five models: forest_road_bend_30deg, forest_road_straight_4m, road_gravel_patch_01, walking_path_bend_30deg, walking_path_straight_4m
+UNIT PASS six 1024 px textures embedded (path / road albedo, normal, ORM); previews not embedded
+UNIT PASS the bytes actually shipped (each data: URI decoded and hashed here) equal the pinned workshop file, the payload metadata and the provenance, for all six textures
+UNIT PASS D-5a: each ORM ships the standalone export (hashed above); the GLB's re-encoded copy is pixel-checked and pinned separately in the provenance
+UNIT PASS no fetch, GLTFLoader, XMLHttpRequest, object URL or dynamic import in the paths-road.js code
+UNIT PASS paths-road.js imports only the vendored Three.js (no cycle with geometry.js)
+UNIT PASS decoded vertices reproduce every manifest size (2 mm), corridor width (1 mm), -25 mm skirt (0.1 mm), surface minimum (0.2 mm), snap end row and patch peak (0.2 mm) for all 5 models
+UNIT PASS bend angle measured from the decoded end rows (not the model name): path 30.001 deg, road 29.999 deg vs the manifest's 30 deg (tolerance 0.05 deg); straights 0.000 / 0.000 deg
+UNIT PASS layout dimensions (5.6 m road, 3.6 m path, 4 m modules, 1.638 x 1.039 m patch) equal the decoded pack facts
+UNIT PASS decode is cached (one CPU copy per page)
+UNIT PASS Node: separate path and road MeshStandardMaterials, ready at once, untextured (like createAssetPrimitives)
+UNIT PASS materials: metalness 0, roughness 1, normal scale (1, -1) for screen-space-derivative tangents with flipY false (proved in 3b)
+UNIT PASS road pieces and the gravel patch share the road material; both path pieces the path material
+UNIT PASS one BufferGeometry per model (int8 normals normalised, no tangent attribute)
+UNIT NOTE workshop exports not present on this machine: normal-map green-sign check against the GLB tangents skipped
+UNIT PASS with an image decoder the layer starts pending (not drawn until textures attach)
+UNIT PASS all six textures attach and the layer becomes ready
+UNIT PASS path material samples the ccf_path_* set, road material the ccf_road_* set (ORM as roughness map, G = roughness)
+UNIT PASS flipY false on every texture; albedo sRGB, normal and ORM linear
+UNIT PASS dispose() twice releases 5 geometries, 2 materials and 6 textures exactly once each
+UNIT PASS createSharedPrimitives exposes primitives.pathsRoad (ready, display-only diagnostics)
+UNIT PASS createSharedPrimitives().dispose() (twice) releases the paths-road geometries and materials exactly once
+UNIT PATHS-ROAD-ASSETS PASS: 27 assertions
+PASS U13 test-paths-road-assets.mjs (PATHS-ROAD-ASSETS PASS: 27 assertions)
+UNIT PASS trunk rule identical to geometry.js circleTouchesRectXZ on 2500 cases; touching counts as blocking
+UNIT PASS rectangle frame: road on the A/B shared edge, 10 x 4 m modules all eligible
+UNIT PASS road centred on the shared edge (2.8 m into each area), running south -> north
+UNIT PASS road modules tile the 40 m edge from its south end (z = 2, 6, ... 38)
+UNIT PASS path in the first area along its longest outer edge (40 m ties keep polygon order: the south edge), inward = north
+UNIT PASS every eligible path module lies inside area A, from the edge inward 3.6 m (edge contact allowed: module 0 touches the west and south edges)
+UNIT PASS the path module that would overlap the road (x 36..40) is skipped: no path / road overlap
+UNIT PASS layout is deterministic (identical on a second derivation)
+UNIT PASS reversed polygon winding gives the identical road (shared edge matched in either order, canonical direction)
+UNIT PASS pentagon frame: road on the shared edge (36,2)-(40,18), 16.49 m -> 4 modules, along the slanted tangent
+UNIT PASS every road module centre lies exactly on the shared edge line (corridor centred, 2.8 m each side)
+UNIT PASS road module 0 would reach outside both areas past vertex (36,2): skipped; modules 1-3 eligible
+UNIT PASS pentagon: path inside the 40 m west edge (x 0..3.6); the module crossing the sloping south edge is skipped
+UNIT PASS pentagon layout deterministic
+UNIT PASS segment-vs-open-interior: crossing and poking in count; running along a side, touching a corner or passing outside do not
+UNIT PASS concave notch (review fixture): module 0 passes the old 6-probe test but contains (1.25, 3) outside the area -> skipped outside-area; modules 1-9 eligible
+UNIT PASS concave road union (notch x 41..42, z 0..6 in B): modules 0-1 cover the notch and are skipped even though the old probes pass; 2-9 eligible
+UNIT PASS narrow road union (B only 2 m wide): the 5.6 m road would leave the pair on every module -> no road
+UNIT PASS the pair region keeps all 8 edges as blockers; only the exactly shared x = 40 edge (both faces) is a full internal seam, so the road straddling it is inside
+UNIT PASS separated racks (A x 0..40, B x 40.005..80): pair chosen within 1 cm, but 0 of 10 road modules are clear (all outside-area); (40.0025, 10) lies in a module and in neither polygon
+UNIT PASS containment with a T-junction vertex at (40, 17) on B: A's 40 m edge is covered by B's two collinear edges, so all 10 road footprints are inside; the 5 mm-gap union holds none
+UNIT PASS split shared seam, end to end through derivePathsRoadLayout (T-junction at (40, 17); split vertex listed first; both sides split differently; reversed winding): the pair is chosen on the 40 m seam and all 10 road modules are clear with the unsplit footprints; the path keeps A's own outer edge (the split seam is not "outer")
+UNIT PASS not selected as a pair: only partial collinear overlap (B x 40..80, z 10..50); a 2 cm kink in B's seam (beyond the 1 cm tolerance); a seam that runs back on itself (40 -> 10 -> 25 -> 0) is not coalesced
+UNIT PASS collinear edges with both interiors on the same side (overlap) are never seams
+UNIT PASS third-area stem (C1 at (40, 40.1), touching road module 9) does not gate the A/B road: road scope is its pair only
+UNIT PASS the same contact from a pair area's own stem (B9) does block module 9
+UNIT PASS path stem scope is its own area: B8 (in area B) touches path module 9 but only gates the road (module 0); path module 9 stays eligible
+UNIT PASS a synthetic trunk in road module 4 removes exactly that module
+UNIT PASS a trunk whose surface just touches the corridor edge blocks (touching counts)
+UNIT PASS felled stumps (driven over) and dead trees lying down never block
+UNIT PASS a standing snag and a planted sapling block their modules
+UNIT PASS single area: no road ("only one displayed area: no shared boundary edge"), path still eligible
+UNIT PASS longest outer edge fully blocked -> deterministic fallback to the next edge; the rejected edge keeps its 10 trunk skips
+UNIT PASS every edge blocked: no path ("every outer edge of the first area is fully blocked (or shorter than one module)"); rejectedCandidateSkipReasons accounts for all 30 candidate modules ({"path:trunk":30})
+UNIT PASS two areas without a shared edge: no road, reason recorded, one corridor
+UNIT PASS rectangle frame: one patch at each end of the road run and of the path run (4)
+UNIT PASS all 8 patch footprints lie inside their host module (never outside the drawn corridor), centred across, along the tangent
+UNIT PASS a single-module run gets no patch; runs of >= 2 get two (the 9-module run after a blocked first module)
+UNIT PASS exact height rule on 4080 corridor vertices: y = terrain + GLB local height (local bounds: road [-25.0, 73.2] mm, path [-25.0, 24.7] mm, patch [-20.0, 28.4] mm); 404 patch vertices sit on their host piece's conformed mesh (worst 3.6e-15 m) + patch local height
+UNIT PASS the packet's +/- 26 mm band holds only for the path; the road crown and patch peak exceed it (D-5b: exact rule instead)
+UNIT PASS road vertices (1173) stay inside their 5.6 x 4 m module (+0.1 mm); A-entry upstream, B-exit downstream on all 3 modules; proper rotation (North-up, not mirrored)
+UNIT PASS north-running road: A-entry at its south end, local +X = East (identity orientation)
+UNIT PASS one mesh per material: road mesh = 3 x 704 road + 4 x 180 patch triangles (patches merged in), path mesh = 9 x 576; patch diagnostics kept separately (host module, rect, triangles)
+UNIT PASS two builds give identical vertices
+UNIT PASS per-build geometries handed to dynamicGeometries; meshes receive shadow, never cast, carry paths-road roles
+UNIT PASS buildStandScene reports groundDiag.pathsRoad: layoutEligible and drawnOutput (modules, patches, triangles, meshes), hashes, materials, textures, displayOnly, no bends
+UNIT PASS exactly two corridor meshes (road material: 10 x 704 + 4 x 180; path material: 9 x 576), none in the pick lists
+UNIT PASS a raycast straight down onto the road hits the engine ground, never a paths-road mesh
+UNIT PASS scene dispose releases each per-build paths-road geometry once and leaves the shared assets
+UNIT PASS non-planar plain floor (vertices 1..1.9 m, sampler 0 m): all 6817 corridor vertices sit on the drawn floor triangle at their point (worst 1.3e-7 m, tolerance 0.0001 m; highest base 1.628 m, not the 0 m sampler)
+UNIT PASS plain floor: 404 patch vertices sit on their host piece's drawn mesh (worst 1.5e-7 m) + patch local height
+UNIT PASS Sitka frame: relief skin on both racks, rack corridor available, road drawn over all 10 modules
+UNIT PASS full coverage: the drawn road covers both strip modules (10 exact 4 x 4 m rectangles, 160 of 160 m2 replaced); 0 pieces, 0 strip meshes; corridor.drawnModules (0) matches the scene, eligibleModules keeps 2
+UNIT PASS relief skin omitted under the drawn road (inset 0.2 m): 0 of 25112 skin triangles inside the hole
+UNIT PASS relief skin: all 6817 corridor vertices = drawn skin surface (the skin mesh's own triangles) + GLB local height (worst 1.8e-7 m)
+UNIT PASS relief skin: 404 patch vertices sit on their host piece's conformed mesh within 1.2e-7 m (tolerance 0.0001 m)
+UNIT PASS one road-material mesh over the relief skin frame (7,040 road + 720 patch triangles)
+UNIT PASS no road (rack edges only partly shared); the path along R1's east edge skips its 8 modules over the strip as strip-overlap
+UNIT PASS both strip modules stay drawn (2 meshes, corridor.drawnModules 2, nothing replaced); the path draws only its 2 clear modules
+UNIT PASS no path vertex (of 646) lies inside a drawn strip piece
+UNIT PASS trunk at (42.7, 18) blocks road module 4 only; both strip modules are trunk-clear
+UNIT PASS exact strip pieces: road covers 0-16 and 20-40 (9 rectangles, 144 m2); the whole 16-20 gap stays as one 4 x 4 m piece (16 m2), nothing trimmed
+UNIT PASS the gap piece is drawn (1 strip mesh, x 38.000..42.000, z 16.000..20.000 m): exactly the blocked road module's gap
+UNIT PASS parallel road 8-12 over a 20 m strip module: pieces 0-8 and 12-20 exactly (64 + 16 = 80 m2), no 1 m grid loss
+UNIT PASS road drawn everywhere except 8-12: the whole 4 m gap stays as one piece (review: previously trimmed to nothing)
+UNIT PASS transverse partial-width crossing: only the covered 2 x 4.8 m rectangle is removed; the east half beside the road stays (70.4 + 9.6 = 80 m2)
+UNIT PASS a cut inside the strip leaves the four surrounding pieces (rectangle difference)
+UNIT PASS no drawn road (fully blocked fallback): whole modules, labels "0" and "1"
+UNIT PASS an oblique road rect is removed by its bounds (flagged aabb): no kept piece overlaps it
+UNIT PASS whole-module pieces (two 20 m, one 7.5 m) reproduce rackModuleGeometryData: same vertices (worst position/height 0.0e+0 m, UV 0.0e+0), identical triangle sets, 336 triangles per 20 m
+UNIT PASS cut pieces (4 m gap, transverse 2 x 2.8 m, 0..15.2 m, interior 1.8 x 0.8 m): mesh bounds equal the piece within 1e-5 m, triangles tile its area exactly, one winding, no row off its column's grid except the boundaries; triangles 80, 33, 270, 16
+UNIT PASS review fixture (blocker at (22.55, 10)): 9 road modules drawn, the strip keeps the exact 8-12 m gap as 1 mesh (8.000..12.000 m, 90 triangles)
+UNIT PASS transverse A/C road at z = 40 over the A/B strip: only x 18..20, z 37.2..40 (5.6 m2) is replaced; 3 strip meshes (0, 1.0, 1.1) match corridor.drawnModules
+UNIT PASS (21, 39) - outside the road - is still drawn strip; (19, 39) under the road is not; 0 strip triangles inside a drawn road module
+UNIT PASS all 161 long-edge strip vertices (whole and cut pieces) coincide with a skin vertex at the same height (worst 0.0e+0 m)
+UNIT PASS strip mesh UVs (447 vertices, whole and cut pieces) follow the payload mapping in the module frame (worst 3.8e-5)
+UNIT PASS seam checker self-test: an open seam that passes the vertex-only check (every strip edge vertex has a skin vertex at its height) is reported (10.000 mm at z = 0.5; the unshared skin vertex is flagged on both skin edges it ends)
+UNIT PASS seam "transverse A/C/B": skin/strip max 0 m (skin->strip 0 m) over 173 shared intervals (82.00 m), strip/strip max 0 m (6.00 m), T-vertices 0 (= snapped rack-seam corners 0, moved <= 0 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 3 strip meshes, 673 triangles (tolerance 0.0001 m)
+UNIT PASS seam "reversed rack IDs: transverse A/C/B": skin/strip max 0 m (skin->strip 0 m) over 173 shared intervals (82.00 m), strip/strip max 0 m (6.00 m), T-vertices 0 (= snapped rack-seam corners 0, moved <= 0 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 3 strip meshes, 673 triangles (tolerance 0.0001 m)
+UNIT PASS seam "third rack at the strip end": skin/strip max 0 m (skin->strip 0 m) over 165 shared intervals (82.00 m), strip/strip max 0 m (4.00 m), T-vertices 1 (= snapped rack-seam corners 1, moved <= 3.75e-3 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 2 strip meshes, 672 triangles (tolerance 0.0001 m)
+UNIT PASS seam "ten blocked road modules, ten path modules": skin/strip max 0 m (skin->strip 0 m) over 160 shared intervals (80.00 m), strip/strip max 0 m (4.00 m), T-vertices 0 (= snapped rack-seam corners 0, moved <= 0 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 2 strip meshes, 672 triangles (tolerance 0.0001 m)
+UNIT PASS seam "one road blocker (gap piece 8..12)": skin/strip max 0 m (skin->strip 0 m) over 44 shared intervals (16.00 m), strip/strip max 0 m (0.00 m), T-vertices 0 (= snapped rack-seam corners 0, moved <= 0 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 1 strip meshes, 90 triangles (tolerance 0.0001 m)
+UNIT PASS seam "whole module beside a blocked module (GR-U13b scene)": skin/strip max 0 m (skin->strip 0 m) over 90 shared intervals (44.00 m), strip/strip max 0 m (0.00 m), T-vertices 2 (= snapped rack-seam corners 2, moved <= 5.31e-3 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 1 strip meshes, 336 triangles (tolerance 0.0001 m)
+UNIT PASS seam "unequal racks (open strip end)": skin/strip max 9.31e-10 m (skin->strip 9.31e-10 m) over 165 shared intervals (82.00 m), strip/strip max 0 m (4.00 m), T-vertices 1 (= snapped rack-seam corners 1, moved <= 5.16e-3 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 2 strip meshes, 672 triangles (tolerance 0.0001 m)
+UNIT PASS seam "full-width transverse cut": skin/strip max 0 m (skin->strip 0 m) over 168 shared intervals (76.80 m), strip/strip max 0 m (0.00 m), T-vertices 0 (= snapped rack-seam corners 0, moved <= 0 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 2 strip meshes, 598 triangles (tolerance 0.0001 m)
+UNIT PASS seam "cut corner on a whole module's row": skin/strip max 0 m (skin->strip 0 m) over 182 shared intervals (84.00 m), strip/strip max 0 m (4.00 m), T-vertices 0 (= snapped rack-seam corners 0, moved <= 0 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 3 strip meshes, 662 triangles (tolerance 0.0001 m)
+UNIT PASS seam "sloped, 3 cm plane step: transverse": skin/strip max 0 m (skin->strip 0 m) over 173 shared intervals (82.00 m), strip/strip max 0 m (6.00 m), T-vertices 0 (= snapped rack-seam corners 0, moved <= 0 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 3 strip meshes, 673 triangles (tolerance 0.0001 m)
+UNIT PASS seam "reversed rack IDs: sloped, 3 cm plane step: transverse": skin/strip max 0 m (skin->strip 0 m) over 173 shared intervals (82.00 m), strip/strip max 0 m (6.00 m), T-vertices 0 (= snapped rack-seam corners 0, moved <= 0 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 3 strip meshes, 673 triangles (tolerance 0.0001 m)
+UNIT PASS seam "sloped, 2 cm third-rack step: third rack at the strip end": skin/strip max 0 m (skin->strip 0 m) over 165 shared intervals (82.00 m), strip/strip max 0 m (4.00 m), T-vertices 1 (= snapped rack-seam corners 1, moved <= 2.00e-2 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 2 strip meshes, 672 triangles (tolerance 0.0001 m)
+UNIT PASS seam "sloped, 3 cm plane step: pinned stem beside the snapped corner": skin/strip max 0 m (skin->strip 0 m) over 90 shared intervals (44.00 m), strip/strip max 0 m (0.00 m), T-vertices 2 (= snapped rack-seam corners 2, moved <= 3.85e-2 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 1 strip meshes, 336 triangles (tolerance 0.0001 m)
+UNIT PASS seam "sloped, 3 cm plane step: gap piece across the centre line": skin/strip max 0 m (skin->strip 0 m) over 44 shared intervals (16.00 m), strip/strip max 0 m (0.00 m), T-vertices 0 (= snapped rack-seam corners 0, moved <= 3.00e-2 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 1 strip meshes, 90 triangles (tolerance 0.0001 m)
+UNIT PASS seam "sloped, 3 cm plane step: whole module beside a blocked module": skin/strip max 0 m (skin->strip 0 m) over 90 shared intervals (44.00 m), strip/strip max 0 m (0.00 m), T-vertices 2 (= snapped rack-seam corners 2, moved <= 2.03e-2 m), unmatched strip outline 0.000000 m, unmatched skin outline 0.000000 m; 1 strip meshes, 336 triangles (tolerance 0.0001 m)
+UNIT PASS sloped racks with a 3 cm plane step: 2 centre-line junction vertices of the other rack's skin take the strip vertex height (moved 3.00e-2 m); none move when the racks agree
+UNIT PASS whole modules keep the GLB topology (two whole modules 672 triangles, the GR-U13b module 336); the only T-vertices are the snapped corners where both racks' skins meet a whole module's end row (2 there, 1 at the unequal racks' open end)
+UNIT PASS reversed rack IDs ("transverse A/C/B"): 673 strip triangles and a 0 m skin/strip seam over 173 intervals, identical to the normal order (673, 0 m); corridor west = A, east = B
+UNIT PASS reversed rack IDs ("sloped, 3 cm plane step: transverse"): 673 strip triangles and a 0 m skin/strip seam over 173 intervals, identical to the normal order (673, 0 m); corridor west = A, east = B
+UNIT PASS "third rack at the strip end": skin/strip seam 0 m including C's 2 m of the strip's north end (82.00 m shared), both whole modules keep the GLB topology (672 triangles), C's own corner at (20, 40) snapped (1)
+UNIT PASS "sloped, 2 cm third-rack step: third rack at the strip end": skin/strip seam 0 m including C's 2 m of the strip's north end (82.00 m shared), both whole modules keep the GLB topology (672 triangles), C's own corner at (20, 40) snapped (1), 1 junction vertex of C set to the strip corner (moved 2.00e-2 m)
+UNIT PASS "transverse A/C/B": final-mesh raycast at 11 stem centres within 0 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 0 m; 378 scatter origins on the final skin within 1.33e-7 m; 0 stem-pinned vertices moved by the seam step; trunk rim 0 m over 88 final-mesh samples, reported within 0 m
+UNIT PASS "reversed rack IDs: transverse A/C/B": final-mesh raycast at 11 stem centres within 0 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 0 m; 378 scatter origins on the final skin within 1.33e-7 m; 0 stem-pinned vertices moved by the seam step; trunk rim 0 m over 88 final-mesh samples, reported within 0 m
+UNIT PASS "third rack at the strip end": final-mesh raycast at 16 stem centres within 0 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 0 m; 378 scatter origins on the final skin within 1.44e-7 m; 0 stem-pinned vertices moved by the seam step; trunk rim 0 m over 128 final-mesh samples, reported within 0 m
+UNIT PASS "ten blocked road modules, ten path modules": final-mesh raycast at 24 stem centres within 0 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 0 m; 252 scatter origins on the final skin within 9.52e-8 m; 0 stem-pinned vertices moved by the seam step; trunk rim 5.25e-4 m over 192 final-mesh samples, reported within 0 m
+UNIT PASS "one road blocker (gap piece 8..12)": final-mesh raycast at 19 stem centres within 0 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 0 m; 252 scatter origins on the final skin within 1.13e-7 m; 0 stem-pinned vertices moved by the seam step; trunk rim 0 m over 152 final-mesh samples, reported within 0 m
+UNIT PASS "whole module beside a blocked module (GR-U13b scene)": final-mesh raycast at 25 stem centres within 0 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 0 m; 252 scatter origins on the final skin within 9.52e-8 m; 0 stem-pinned vertices moved by the seam step; trunk rim 0 m over 200 final-mesh samples, reported within 0 m
+UNIT PASS "unequal racks (open strip end)": final-mesh raycast at 9 stem centres within 0 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 0 m; 284 scatter origins on the final skin within 1.41e-7 m; 0 stem-pinned vertices moved by the seam step; trunk rim 0 m over 72 final-mesh samples, reported within 0 m
+UNIT PASS "full-width transverse cut": final-mesh raycast at 8 stem centres within 0 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 0 m; 252 scatter origins on the final skin within 7.67e-8 m; 0 stem-pinned vertices moved by the seam step; trunk rim 0 m over 64 final-mesh samples, reported within 0 m
+UNIT PASS "cut corner on a whole module's row": final-mesh raycast at 8 stem centres within 0 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 0 m; 252 scatter origins on the final skin within 9.52e-8 m; 0 stem-pinned vertices moved by the seam step; trunk rim 0 m over 64 final-mesh samples, reported within 0 m
+UNIT PASS "sloped, 3 cm plane step: transverse": final-mesh raycast at 11 stem centres within 3.58e-7 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 1.67e-7 m; 378 scatter origins on the final skin within 3.28e-7 m; 0 stem-pinned vertices moved by the seam step; trunk rim 3.29e-7 m over 88 final-mesh samples, reported within 1.67e-7 m
+UNIT PASS "reversed rack IDs: sloped, 3 cm plane step: transverse": final-mesh raycast at 11 stem centres within 3.58e-7 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 1.67e-7 m; 378 scatter origins on the final skin within 3.28e-7 m; 0 stem-pinned vertices moved by the seam step; trunk rim 3.29e-7 m over 88 final-mesh samples, reported within 1.67e-7 m
+UNIT PASS "sloped, 2 cm third-rack step: third rack at the strip end": final-mesh raycast at 16 stem centres within 3.81e-7 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 1.67e-7 m; 378 scatter origins on the final skin within 3.28e-7 m; 0 stem-pinned vertices moved by the seam step; trunk rim 3.39e-7 m over 128 final-mesh samples, reported within 1.67e-7 m
+UNIT PASS "sloped, 3 cm plane step: pinned stem beside the snapped corner": final-mesh raycast at 19 stem centres within 3.58e-7 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 1.48e-7 m; 252 scatter origins on the final skin within 3.28e-7 m; 0 stem-pinned vertices moved by the seam step; trunk rim 3.53e-7 m over 149 final-mesh samples, reported within 1.53e-7 m
+UNIT PASS "sloped, 3 cm plane step: gap piece across the centre line": final-mesh raycast at 9 stem centres within 3.58e-7 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 1.67e-7 m; 252 scatter origins on the final skin within 3.52e-7 m; 0 stem-pinned vertices moved by the seam step; trunk rim 3.34e-7 m over 72 final-mesh samples, reported within 1.32e-7 m
+UNIT PASS "sloped, 3 cm plane step: whole module beside a blocked module": final-mesh raycast at 19 stem centres within 3.58e-7 m of the hidden ground; the reported stemBaseMaxOffsetM matches it within 1.48e-7 m; 252 scatter origins on the final skin within 3.28e-7 m; 0 stem-pinned vertices moved by the seam step; trunk rim 2.78e-7 m over 152 final-mesh samples, reported within 1.07e-7 m
+UNIT PASS pinned stem at (19.96, 19.65) beside the corner snapped 3.85e-2 m onto module 1's south row: final skin 6.390999847 m, hidden ground 6.391000094 m (|d| 2.46e-7 m); the skin gains 1 separating grid line(s) in A so the pinned quads end before the snapped corner; module 0 blocked, module 1 whole (336 triangles), seam 0 m
+UNIT PASS guard band (19.96, 19.8879), 2.1 mm outside pin reach: final-mesh raycast at the stem centre within 1.15e-7 m of the hidden engine ground (A worst 3.58e-7 m, reported stemBaseMaxOffsetM matches within 1.48e-7 m, 0 stems over tolerance); seam 2.38e-7 m strip->skin and 2.38e-7 m skin->strip over 90 intervals; module 0 blocked, module 1 whole (336 triangles); 5 support vertices in A; raw pinned vertices moved by the seam 0; separation lines 1; trunk rim 3.59e-7 m (reported within 1.68e-7 m)
+UNIT PASS guard band (19.96, 19.8880), 2.0 mm outside pin reach: final-mesh raycast at the stem centre within 1.24e-7 m of the hidden engine ground (A worst 3.58e-7 m, reported stemBaseMaxOffsetM matches within 1.48e-7 m, 0 stems over tolerance); seam 2.38e-7 m strip->skin and 2.38e-7 m skin->strip over 90 intervals; module 0 blocked, module 1 whole (336 triangles); 5 support vertices in A; raw pinned vertices moved by the seam 2; separation lines 0; trunk rim 8.32e-3 m (reported within 9.52e-8 m)
+UNIT PASS guard band (19.96, 19.8881), 1.9 mm outside pin reach: final-mesh raycast at the stem centre within 2.13e-7 m of the hidden engine ground (A worst 3.58e-7 m, reported stemBaseMaxOffsetM matches within 1.48e-7 m, 0 stems over tolerance); seam 2.38e-7 m strip->skin and 2.38e-7 m skin->strip over 90 intervals; module 0 blocked, module 1 whole (336 triangles); 5 support vertices in A; raw pinned vertices moved by the seam 2; separation lines 0; trunk rim 8.32e-3 m (reported within 9.52e-8 m)
+UNIT PASS guard band (19.96, 19.8950), 5 mm physical clearance: final-mesh raycast at the stem centre within 4.12e-7 m of the hidden engine ground (A worst 4.12e-7 m, reported stemBaseMaxOffsetM matches within 1.48e-7 m, 0 stems over tolerance); seam 0 m strip->skin and 0 m skin->strip over 90 intervals; module 0 blocked, module 1 whole (336 triangles); 5 support vertices in A; raw pinned vertices moved by the seam 2; separation lines 0; trunk rim 8.44e-3 m (reported within 9.52e-8 m)
+UNIT PASS guard band (19.69, 19.85), conformed fan: final-mesh raycast at the stem centre within 3.62e-7 m of the hidden engine ground (A worst 3.62e-7 m, reported stemBaseMaxOffsetM matches within 1.48e-7 m, 0 stems over tolerance); seam 0 m strip->skin and 0 m skin->strip over 90 intervals; module 0 blocked, module 1 whole (336 triangles); 5 support vertices in A; raw pinned vertices moved by the seam 0; separation lines 1; trunk rim 4.25e-4 m (reported within 9.50e-8 m)
+UNIT PASS guard band (19.72, 19.87), conformed fan: final-mesh raycast at the stem centre within 1.15e-7 m of the hidden engine ground (A worst 3.58e-7 m, reported stemBaseMaxOffsetM matches within 1.48e-7 m, 0 stems over tolerance); seam 0 m strip->skin and 0 m skin->strip over 90 intervals; module 0 blocked, module 1 whole (336 triangles); 5 support vertices in A; raw pinned vertices moved by the seam 0; separation lines 1; trunk rim 5.24e-4 m (reported within 9.52e-8 m)
+UNIT PASS guard band three stems (19.96, 19.65), (19.68, 19.88), (18.85, 19.80): final-mesh raycast at the stem centres within 2.46e-7 m of the hidden engine ground (A worst 3.58e-7 m, reported stemBaseMaxOffsetM matches within 1.48e-7 m, 0 stems over tolerance); seam 2.38e-7 m strip->skin and 2.38e-7 m skin->strip over 90 intervals; module 0 blocked, module 1 whole (336 triangles); 7 support vertices in A; raw pinned vertices moved by the seam 0; separation lines 2; trunk rim 7.17e-5 m (reported within 1.53e-7 m)
+UNIT PASS guard band (19.999, 19.8879): final-mesh raycast at the stem centre within 1.71e-7 m of the hidden engine ground (A worst 3.58e-7 m, reported stemBaseMaxOffsetM matches within 1.48e-7 m, 0 stems over tolerance); seam 2.38e-7 m strip->skin and 2.38e-7 m skin->strip over 90 intervals; module 0 blocked, module 1 whole (336 triangles); 5 support vertices in A; raw pinned vertices moved by the seam 0; separation lines 1; trunk rim 3.59e-7 m (reported within 1.68e-7 m)
+UNIT PASS timing: in the 3 guard-band scenes the seam moves pinned vertices beside the trunk (corner moved 3.74e-2 m / 3.74e-2 m / 3.74e-2 m); the trunk rim on the final mesh is 8.32e-3 m / 8.32e-3 m / 8.44e-3 m off the engine ground and the reported stemRimMaxOffsetM matches it within 9.52e-8 m
+UNIT PASS skin conform (unit): 4 re-triangulated runs; reliefSkinSurfaceAt equals the drawn triangles at 768 probes (worst 6.6e-9 m); the triangles tile the drawn area exactly with one winding; the conformed lines carry only their chain points
+UNIT PASS stem support vertices (unit, no pins, relief on every grid vertex): 4 centres added (interior +2, shared grid line +2, diagonal +2, conformed fan +2 triangles), 1 grid vertex set, hole / outside skipped; drawn surface at the centres 1.5e-8 m from the engine height; area 18.000000 m2 unchanged, one winding, 46 boundary edges as before (no T-vertex), no edge in 3+ triangles; reliefSkinSurfaceAt = drawn triangles within 1.5e-8 m
+UNIT PASS relief skin grid merges breakpoints closer than 1e-6 m (x 1 / 1 + 4e-7, z 0.7 / 0.7 + 3e-16 give one line each; narrowest cell 0.300 m)
+UNIT PASS strip piece with seam extras (unit): 89 triangles (80 native + one per extra outline sample), tile the 16 m2 piece with one winding; every outline vertex takes boundaryHeightAt; the south / north rows carry exactly the native columns plus the extras
+UNIT PASS split seam (extra vertex (40, 17) on B) through buildStandScene: 10 road modules drawn
+UNIT PASS pending textures: drawn false, zero drawn modules / patches / meshes / triangles, no paths-road mesh in the scene; layoutEligible still 10 road; both strip modules drawn as the fallback
+UNIT PASS failed textures ("embedded paths-road texture ccf-path-albedo failed to decode"): drawn false, zero drawn output, no paths-road mesh
+UNIT PASS ready but nothing eligible (2 m square area): drawn false, zero drawn output, no paths-road mesh
+UNIT PASS fully blocked (dense trunks): drawn false, no mesh; skip causes kept (road:trunk 10, rejected path candidates {"path:trunk":30})
+UNIT PASS decode failure -> unavailable stub ("paths-road payload decode failed: simulated decode failure")
+UNIT PASS with the stub the layer is absent, diagnostics report it (zero drawn output), and the trees are unaffected
+UNIT PASS mount dispose (twice) releases the five shared paths-road geometries exactly once
+UNIT PASS road 5.6 m, path 3.6 m corridors
+UNIT PATHS-ROAD-LAYOUT PASS: 136 assertions
+PASS U14 test-paths-road-layout.mjs (PATHS-ROAD-LAYOUT PASS: 136 assertions)
+UNIT PASS two racks: layout available and flagged presentation only
+UNIT PASS two racks: layout is deterministic (3477 hedge plants, 347 trees, identical JSON)
+UNIT PASS pentagon: layout available and flagged presentation only
+UNIT PASS pentagon: layout is deterministic (3435 hedge plants, 342 trees, identical JSON)
+UNIT PASS offset single area: layout available and flagged presentation only
+UNIT PASS offset single area: layout is deterministic (3470 hedge plants, 322 trees, identical JSON)
+UNIT PASS 16 x 80 m pine lanes: layout available and flagged presentation only
+UNIT PASS 16 x 80 m pine lanes: layout is deterministic (3477 hedge plants, 341 trees, identical JSON)
+UNIT PASS three 20 x 48 m lanes: layout available and flagged presentation only
+UNIT PASS three 20 x 48 m lanes: layout is deterministic (3470 hedge plants, 336 trees, identical JSON)
+UNIT PASS irregular stand: layout available and flagged presentation only
+UNIT PASS irregular stand: layout is deterministic (3504 hedge plants, 337 trees, identical JSON)
+UNIT PASS ground vertices identical across builds (14098 vertices)
+UNIT PASS painted ground map identical across builds (512 x 512)
+UNIT PASS instance matrices identical across builds (10 instanced meshes)
+UNIT PASS no usable area -> no layout ([]: no displayed area with a usable polygon or extent)
+UNIT PASS unavailable layout builds an empty, harmless layer
+UNIT PASS no usable area -> no layout (null: no displayed area with a usable polygon or extent)
+UNIT PASS unavailable layout builds an empty, harmless layer
+UNIT PASS no usable area -> no layout ([{"areaId":"X"}]: no displayed area with a usable polygon or extent)
+UNIT PASS unavailable layout builds an empty, harmless layer
+UNIT PASS no usable area -> no layout ([{"areaId":"Y","polygon":[]}]: no displayed area with a usable polygon or extent)
+UNIT PASS unavailable layout builds an empty, harmless layer
+UNIT PASS footprint = the two rack polygons (bounding rectangle 0..80 x 0..40, source polygons)
+UNIT PASS outside boundary drops the shared edge between the racks (240 m in 6 segments)
+UNIT PASS the square extent is ignored when a polygon exists (pentagon: 40 wide, not the 45 m extent)
+UNIT PASS 16 x 80 m lanes: footprint ends at the real east edge X = 32 m, not the padded extent's X = 97 m
+UNIT PASS an area without a polygon falls back to its extent square
+UNIT PASS polygon areas and extent-only areas combine (fallback used only for the area without a polygon)
+UNIT PASS a footprint smaller than 0.5 m is not framed
+UNIT PASS two racks: every hedge plant outline stays >= 1 m outside the real polygons (closest 1.240 m)
+UNIT PASS two racks: perimeter plant centres within 0.22 m of the 2.8 m line round the real polygons (2.62..2.95 m)
+UNIT PASS two racks: every hedge line point is exactly 2.8 m from the real polygons (234 points, 1 loop)
+UNIT PASS two racks: every tree crown stays >= 1 m outside the real polygons (closest 1.960 m)
+UNIT PASS two racks: the lane verge stays outside the stand (5.20 m clear)
+UNIT PASS two racks: cattle and farmstead outside the stand
+UNIT PASS pentagon: every hedge plant outline stays >= 1 m outside the real polygons (closest 1.266 m)
+UNIT PASS pentagon: perimeter plant centres within 0.22 m of the 2.8 m line round the real polygons (2.61..3.00 m)
+UNIT PASS pentagon: every hedge line point is exactly 2.8 m from the real polygons (152 points, 1 loop)
+UNIT PASS pentagon: every tree crown stays >= 1 m outside the real polygons (closest 2.008 m)
+UNIT PASS pentagon: the lane verge stays outside the stand (5.20 m clear)
+UNIT PASS pentagon: cattle and farmstead outside the stand
+UNIT PASS offset single area: every hedge plant outline stays >= 1 m outside the real polygons (closest 1.240 m)
+UNIT PASS offset single area: perimeter plant centres within 0.22 m of the 2.8 m line round the real polygons (2.65..2.95 m)
+UNIT PASS offset single area: every hedge line point is exactly 2.8 m from the real polygons (234 points, 1 loop)
+UNIT PASS offset single area: every tree crown stays >= 1 m outside the real polygons (closest 1.960 m)
+UNIT PASS offset single area: the lane verge stays outside the stand (5.20 m clear)
+UNIT PASS offset single area: cattle and farmstead outside the stand
+UNIT PASS 16 x 80 m pine lanes: every hedge plant outline stays >= 1 m outside the real polygons (closest 1.233 m)
+UNIT PASS 16 x 80 m pine lanes: perimeter plant centres within 0.22 m of the 2.8 m line round the real polygons (2.65..2.95 m)
+UNIT PASS 16 x 80 m pine lanes: every hedge line point is exactly 2.8 m from the real polygons (220 points, 1 loop)
+UNIT PASS 16 x 80 m pine lanes: every tree crown stays >= 1 m outside the real polygons (closest 1.990 m)
+UNIT PASS 16 x 80 m pine lanes: the lane verge stays outside the stand (5.20 m clear)
+UNIT PASS 16 x 80 m pine lanes: cattle and farmstead outside the stand
+UNIT PASS three 20 x 48 m lanes: every hedge plant outline stays >= 1 m outside the real polygons (closest 1.233 m)
+UNIT PASS three 20 x 48 m lanes: perimeter plant centres within 0.22 m of the 2.8 m line round the real polygons (2.63..2.98 m)
+UNIT PASS three 20 x 48 m lanes: every hedge line point is exactly 2.8 m from the real polygons (212 points, 1 loop)
+UNIT PASS three 20 x 48 m lanes: every tree crown stays >= 1 m outside the real polygons (closest 2.018 m)
+UNIT PASS three 20 x 48 m lanes: the lane verge stays outside the stand (5.20 m clear)
+UNIT PASS three 20 x 48 m lanes: cattle and farmstead outside the stand
+UNIT PASS irregular stand: every hedge plant outline stays >= 1 m outside the real polygons (closest 1.250 m)
+UNIT PASS irregular stand: perimeter plant centres within 0.22 m of the 2.8 m line round the real polygons (2.62..2.99 m)
+UNIT PASS irregular stand: every hedge line point is exactly 2.8 m from the real polygons (262 points, 1 loop)
+UNIT PASS irregular stand: every tree crown stays >= 1 m outside the real polygons (closest 2.001 m)
+UNIT PASS irregular stand: the lane verge stays outside the stand (5.20 m clear)
+UNIT PASS irregular stand: cattle and farmstead outside the stand
+UNIT PASS two racks: neighbouring perimeter plants always overlap, closing the loop (worst spacing 59% of their reach)
+UNIT PASS two racks: all 1048 independently sampled points of the hedge line round the real polygons are inside a hedge plant (no gap, no gate)
+UNIT PASS two racks: plants on every side (N 73, S 73, E 36, W 36, corners 16) for real edges N 80 / S 80 / E 40 / W 40 m
+UNIT PASS two racks: perimeter flagged continuous, no gate
+UNIT PASS two racks: multi-species hedge (hazel, hawthorn, holly, blackthorn)
+UNIT PASS two racks: camera-facing south hedge is the lowest (south 0.98 vs north 1.36)
+UNIT PASS two racks: no hedgerow standard on the south side
+UNIT PASS pentagon: neighbouring perimeter plants always overlap, closing the loop (worst spacing 66% of their reach)
+UNIT PASS pentagon: all 768 independently sampled points of the hedge line round the real polygons are inside a hedge plant (no gap, no gate)
+UNIT PASS pentagon: plants on every side (N 46, S 37, E 28, W 27, corners 14) for real edges N 50 / S 40 / E 30 / W 30 m
+UNIT PASS pentagon: perimeter flagged continuous, no gate
+UNIT PASS pentagon: multi-species hedge (hazel, hawthorn, holly, blackthorn)
+UNIT PASS pentagon: camera-facing south hedge is the lowest (south 0.99 vs north 1.33)
+UNIT PASS pentagon: no hedgerow standard on the south side
+UNIT PASS offset single area: neighbouring perimeter plants always overlap, closing the loop (worst spacing 59% of their reach)
+UNIT PASS offset single area: all 1052 independently sampled points of the hedge line round the real polygons are inside a hedge plant (no gap, no gate)
+UNIT PASS offset single area: plants on every side (N 55, S 55, E 54, W 54, corners 16) for real edges N 60 / S 60 / E 60 / W 60 m
+UNIT PASS offset single area: perimeter flagged continuous, no gate
+UNIT PASS offset single area: multi-species hedge (hazel, hawthorn, holly, blackthorn)
+UNIT PASS offset single area: camera-facing south hedge is the lowest (south 0.98 vs north 1.37)
+UNIT PASS offset single area: no hedgerow standard on the south side
+UNIT PASS 16 x 80 m pine lanes: neighbouring perimeter plants always overlap, closing the loop (worst spacing 59% of their reach)
+UNIT PASS 16 x 80 m pine lanes: all 984 independently sampled points of the hedge line round the real polygons are inside a hedge plant (no gap, no gate)
+UNIT PASS 16 x 80 m pine lanes: plants on every side (N 29, S 30, E 73, W 72, corners 16) for real edges N 32 / S 32 / E 80 / W 80 m
+UNIT PASS 16 x 80 m pine lanes: perimeter flagged continuous, no gate
+UNIT PASS 16 x 80 m pine lanes: multi-species hedge (hazel, hawthorn, holly, blackthorn)
+UNIT PASS 16 x 80 m pine lanes: camera-facing south hedge is the lowest (south 0.99 vs north 1.37)
+UNIT PASS 16 x 80 m pine lanes: no hedgerow standard on the south side
+UNIT PASS three 20 x 48 m lanes: neighbouring perimeter plants always overlap, closing the loop (worst spacing 72% of their reach)
+UNIT PASS three 20 x 48 m lanes: all 952 independently sampled points of the hedge line round the real polygons are inside a hedge plant (no gap, no gate)
+UNIT PASS three 20 x 48 m lanes: plants on every side (N 55, S 55, E 43, W 43, corners 16) for real edges N 60 / S 60 / E 48 / W 48 m
+UNIT PASS three 20 x 48 m lanes: perimeter flagged continuous, no gate
+UNIT PASS three 20 x 48 m lanes: multi-species hedge (hazel, hawthorn, holly, blackthorn)
+UNIT PASS three 20 x 48 m lanes: camera-facing south hedge is the lowest (south 0.99 vs north 1.36)
+UNIT PASS three 20 x 48 m lanes: no hedgerow standard on the south side
+UNIT PASS irregular stand: neighbouring perimeter plants always overlap, closing the loop (worst spacing 59% of their reach)
+UNIT PASS irregular stand: all 1272 independently sampled points of the hedge line round the real polygons are inside a hedge plant (no gap, no gate)
+UNIT PASS irregular stand: plants on every side (N 56, S 47, E 56, W 78, corners 25) for real edges N 69 / S 52 / E 65 / W 88 m
+UNIT PASS irregular stand: perimeter flagged continuous, no gate
+UNIT PASS irregular stand: multi-species hedge (hazel, hawthorn, holly, blackthorn)
+UNIT PASS irregular stand: camera-facing south hedge is the lowest (south 1.00 vs north 1.34)
+UNIT PASS irregular stand: no hedgerow standard on the south side
+UNIT PASS layout: no survey line and no corner pegs
+UNIT PASS built layer has no line or point objects (13 objects)
+UNIT PASS built layer has no survey / peg / boundary / gate object
+UNIT PASS summary: no survey line and no corner pegs
+UNIT PASS no object stands on a rack polygon corner (8 corners)
+UNIT PASS surround objects are never raycast targets (a ray through a woodland-edge hawthorn-01 tree: 3 geometric hits, 0 reported)
+UNIT PASS lane runs 7.5 m SOUTH of the stand (world zM below minZM)
+UNIT PASS lane: east end bends north up the valley, west end south (as the mockup)
+UNIT PASS farmstead and cattle lie EAST of the stand (+X)
+UNIT PASS stream lies south of the stand
+UNIT PASS valley sides rise to the north (22.3 m) and less to the south (17.4 m)
+UNIT PASS flat beside the stand (no relief within 30 m)
+UNIT PASS ground: scene z = -zM and UV v grows to the north, u to the east (382 vertices)
+UNIT PASS lane mesh beside the stand lies at scene +Z (south, towards the default camera)
+UNIT PASS north perimeter plants map to scene -Z
+UNIT PASS ground map is north-up: lane verge colour at the south row (1 vs 14 at the mirrored north row)
+UNIT PASS derive + build leave the areas deep-equal to their copy
+UNIT PASS deep-frozen areas give the same layout (no write attempted)
+UNIT PASS a frozen MapFrame-shaped object is unchanged after a surround build
+UNIT PASS palette, dimensions and mist constants are frozen; softening is on
+UNIT PASS every drawn colour is the softened source colour (32 colours)
+UNIT PASS every drawn colour is no more saturated than its source
+UNIT PASS every drawn colour is nearer the mist than its source
+UNIT PASS mist kept exact (mockup Option 3 mist #d6d8cb)
+UNIT PASS field colours (mean saturation 0.363) are calmer than the live Sitka crown mid tone 0x2b5a43 (0.522)
+UNIT PASS 16 x 80 m pine lanes: fixture carries the engine's padded square extents (east edge of the extents 97 m vs real 32 m)
+UNIT PASS 16 x 80 m pine lanes: no perimeter plant is more than 3.02 m from the real polygons; easternmost plant 34.95 m (real edge 32 m)
+UNIT PASS 16 x 80 m pine lanes: every point of the real outside edge (448 samples) has a hedge plant within 3.00 m (limit 4.46 m; worst at 0.0, 21.3)
+UNIT PASS 16 x 80 m pine lanes: east hedge runs 2.8 m outside the real east edge X = 32 m (73 plants)
+UNIT PASS 16 x 80 m pine lanes: ground 0.1 m down on and outside the real exterior, easing to 0.4 m inside (1343 outside / 48 edge / 46 ramp / 416 deep vertices)
+UNIT PASS 16 x 80 m pine lanes: inside the padded extent but beyond the real east edge (to 25 m, before the valley relief) the ground is countryside (edge drop), not stand interior (150 vertices)
+UNIT PASS three 20 x 48 m lanes: fixture carries the engine's padded square extents (east edge of the extents 89 m vs real 60 m)
+UNIT PASS three 20 x 48 m lanes: no perimeter plant is more than 3.02 m from the real polygons; easternmost plant 62.95 m (real edge 60 m)
+UNIT PASS three 20 x 48 m lanes: every point of the real outside edge (432 samples) has a hedge plant within 3.00 m (limit 4.46 m; worst at 18.3, 0.0)
+UNIT PASS three 20 x 48 m lanes: east hedge runs 2.8 m outside the real east edge X = 60 m (43 plants)
+UNIT PASS three 20 x 48 m lanes: ground 0.1 m down on and outside the real exterior, easing to 0.4 m inside (1282 outside / 48 edge / 46 ramp / 494 deep vertices)
+UNIT PASS three 20 x 48 m lanes: inside the padded extent but beyond the real east edge (to 25 m, before the valley relief) the ground is countryside (edge drop), not stand interior (140 vertices)
+UNIT PASS irregular stand: fixture carries the engine's padded square extents (east edge of the extents 97 m vs real 60 m)
+UNIT PASS irregular stand: no perimeter plant is more than 3.02 m from the real polygons; easternmost plant 62.91 m (real edge 60 m)
+UNIT PASS irregular stand: every point of the real outside edge (548 samples) has a hedge plant within 4.09 m (limit 4.46 m; worst at 16.0, 56.3)
+UNIT PASS irregular stand: ground 0.1 m down on and outside the real exterior, easing to 0.4 m inside (1560 outside / 29 edge / 102 ramp / 609 deep vertices)
+UNIT PASS irregular stand: inside the padded extent but beyond the real east edge (to 25 m, before the valley relief) the ground is countryside (edge drop), not stand interior (150 vertices)
+UNIT SURROUND-LAYOUT PASS: 150 assertions
+PASS U15 test-surround-layout.mjs (SURROUND-LAYOUT PASS: 150 assertions)
+UNIT PASS surround.js imports only the vendored Three.js (./vendor/three.module.min.js)
+UNIT PASS surround.js code has no fetch / network / storage / DOM / clock / randomness / Core / economy tokens
+UNIT PASS geometry.js does not import the surround (stand scene and paths-road stay independent)
+UNIT PASS paths-road.js does not import the surround (stand scene and paths-road stay independent)
+UNIT PASS adapter.js imports surround.js exactly once
+UNIT PASS the surround is its own group: nothing is added to the stand scene root
+UNIT PASS no surround object is in the stand pick lists
+UNIT PASS stand counts identical with the surround built (living 7, snags 0, ground areas 2)
+UNIT PASS stand pick lists unchanged
+UNIT PASS MapFrame (areas, items, revision, year) deep-equal to its copy after derive + build
+UNIT PASS layout trees are scenery records only (347: no treeId / species / DBH)
+UNIT PASS summary: zero simulated trees, display / presentation only
+UNIT PASS summary carries no forestry or money figures
+UNIT PASS every surround object flagged presentation only / not pickable (13 objects)
+UNIT PASS no surround object casts a real-time shadow
+UNIT PASS every surround object's raycast is a no-op
+UNIT PASS edge drop 0.1 m is deeper than the stand's deepest display relief (0.075 m), so they never z-fight
+UNIT PASS the ground under the stand interior is deeper still
+UNIT PASS flat stand floor at 0; base height helper reads the area sampler
+UNIT PASS flat stand: ground >= 0.4 m below the floor deep inside the real polygons, >= 0.1 m on the edge and within 30 m outside (396 deep / 129 edge+ramp / 1439 outside vertices)
+UNIT PASS sloped plane: ground >= 0.4 m below the floor deep inside the real polygons, >= 0.1 m on the edge and within 30 m outside (396 deep / 129 edge+ramp / 1439 outside vertices)
+UNIT PASS 16 x 80 m lanes on the slope: ground >= 0.4 m below the floor deep inside the real polygons, >= 0.1 m on the edge and within 30 m outside (416 deep / 94 edge+ramp / 1688 outside vertices)
+UNIT PASS irregular stand on the slope: ground >= 0.4 m below the floor deep inside the real polygons, >= 0.1 m on the edge and within 30 m outside (336 deep / 104 edge+ramp / 1665 outside vertices)
+UNIT PASS no hedge lump mesh drawn on a slope
+UNIT PASS stylised hedgerow / field trees sit 0.1 m into the drawn ground on a slope (3 meshes, 278 trees)
+UNIT PASS areaBounds helper clamps to the nearest area and reads its sampler
+UNIT PASS with the areas, the helper moves the point onto the nearest rack polygon and reads that rack's sampler
+UNIT PASS rebuild key changes with the stand edge heights, not with object identity
+UNIT PASS rebuild key sees a same-footprint non-planar floor change that the four corners and centre would miss
+UNIT PASS flat: all 2488 lane vertices sit >= 0.02 m above the drawn ground triangles (lowest 0.0200 m; 618 in the far field west of X = -150 m)
+UNIT PASS flat: no hedge lump mesh; stylised trees sit 0.1 m into the drawn ground triangles (3 meshes, 278 trees)
+UNIT PASS sloped: all 2488 lane vertices sit >= 0.02 m above the drawn ground triangles (lowest 0.0200 m; 618 in the far field west of X = -150 m)
+UNIT PASS sloped: no hedge lump mesh; stylised trees sit 0.1 m into the drawn ground triangles (3 meshes, 278 trees)
+UNIT PASS two 40 m racks: paths-road layout drawn (road 10, path 9 modules, 4 patches)
+UNIT PASS two 40 m racks: every path / road / patch footprint lies inside the real rack polygons
+UNIT PASS two 40 m racks: no surround point touches a path / road / patch footprint (+0.5 m) (51863 points checked)
+UNIT PASS two 40 m racks: every surround object point is >= 1 m outside the real rack polygons, so the stand floor layers (paths / road, deadwood, regeneration, rack strip, relief skin) are never covered in plan
+UNIT PASS 16 x 80 m lanes (padded extents): paths-road layout drawn (road 20, path 20 modules, 4 patches)
+UNIT PASS 16 x 80 m lanes (padded extents): every path / road / patch footprint lies inside the real rack polygons
+UNIT PASS 16 x 80 m lanes (padded extents): no surround point touches a path / road / patch footprint (+0.5 m) (51791 points checked)
+UNIT PASS 16 x 80 m lanes (padded extents): every surround object point is >= 1 m outside the real rack polygons, so the stand floor layers (paths / road, deadwood, regeneration, rack strip, relief skin) are never covered in plan
+UNIT SURROUND-ISOLATION PASS: 41 assertions
+PASS U16 test-surround-isolation.mjs (SURROUND-ISOLATION PASS: 41 assertions)
+UNIT PASS layer owns ground + lane geometry, ground material, ground map and 10 instanced meshes (no hedge lumps)
+UNIT PASS every resource reachable from the layer is owned by the layer or the shared assets (12 geometries, 3 materials, 1 textures)
+UNIT PASS layer dispose releases each of its 14 resources exactly once
+UNIT PASS layer group emptied and marked disposed
+UNIT PASS shared assets untouched by a layer dispose
+UNIT PASS second layer dispose is a no-op (still exactly once)
+UNIT PASS assets dispose releases each of 12 shared resources exactly once
+UNIT PASS second assets dispose is a no-op
+UNIT PASS building on disposed assets gives an empty layer (no throw, nothing drawn)
+UNIT PASS anchored layer owns 6 geometries (+ entry gate, track ruts, rack strips), 2 materials, 1 texture, 10 instanced meshes
+UNIT PASS gate / ruts / strips use only the shared matte and lane materials; every reachable resource is tracked
+UNIT PASS anchored layer dispose (twice) releases each of its 19 resources exactly once; shared assets untouched
+UNIT PASS shared matte / lane materials released exactly once with the assets
+UNIT PASS 4 build / double-dispose cycles: 56 per-layer resources, 0 live or double-released
+UNIT PASS mounted: surround drawn as its own scene group (13 objects), diagnostics summary present
+UNIT PASS mounted: summary frames the 80 x 40 m stand with the perimeter hedge, zero simulated trees
+UNIT PASS mounted: scene background and clear colour are the surround mist colour
+UNIT PASS mounted: stand counts unaffected (2 living trees)
+UNIT PASS scene rebuild with the same footprint keeps the surround layer (not rebuilt, nothing disposed)
+UNIT PASS stand switch: old surround group removed, new one framed on the new stand (300..360 x 100..160)
+UNIT PASS stand switch: the old layer's 16 resources released exactly once; shared shapes / materials kept
+UNIT PASS exactly one surround group in the scene
+UNIT PASS destroy: the current layer's 14 resources released exactly once
+UNIT PASS destroy: the 12 shared surround shapes / materials released exactly once
+UNIT PASS destroy: the earlier layer is not released a second time
+UNIT PASS second destroy does not throw or release anything again
+UNIT PASS remount: a fresh surround with fresh resources
+UNIT PASS remount then destroy: all 28 surround resources released exactly once
+UNIT SURROUND-DISPOSAL PASS: 28 assertions
+PASS U17 test-surround-disposal.mjs (SURROUND-DISPOSAL PASS: 28 assertions)
+UNIT PASS TREES block in geometry.js is byte-identical to trees-provenance.json (21253312 bytes, sha256 9eafefa0c1e7..)
+UNIT PASS TREES block sits between the PINE and DEADWOOD blocks (REGEN stays last)
+UNIT PASS 36 realistic models decoded (sitka-spruce, sessile-oak, beech x mature/dominant/suppressed x LOD 0/1/2, + sessile-oak:open:0/1/2, beech:edge:0/1/2, beech:open:0/1/2)
+UNIT PASS every realistic model carries its reference dims (Sitka interior 22/0.34/8.0/2.85, edge 22/0.38/1.7/3.99, open 20/0.50/1.1/4.24; oak interior 22/0.46/9.0/4.11, open 18/0.80/3.4/8.30; beech interior 19.998/0.4291/6.641/4.536, edge 19.774/0.43/5.06/4.853, open 17.526/0.43/2.284/7.616), a pinned interactive source GLB (never a master) and a COLOR_0 tint
+UNIT PASS LOD0 triangles equal the workshop manifest ({"sitka-spruce":[10326,10226,10404],"sessile-oak":[11736,11736,11736],"beech":[10800,10800,10800]}) and LOD0 > LOD1 > LOD2
+UNIT PASS variant / LOD mapping: Sitka mature / dominant / suppressed = interior / edge / open-grown Pass 5 files at LOD 0 / 1 / 2 (LOD2 = the 120-triangle impostor, no derived far LOD), oak art variants alias the Pass 2 interior form and sessile-oak:open the open-grown form (LOD2 = crown shell), beech art variants alias the Pass 2 interior form and beech:edge / beech:open the margin / open-grown forms (no impostor LOD)
+UNIT PASS 14 embedded textures decode to exactly the pinned workshop bytes (sitka-spruce-bark, sitka-spruce-foliage, sitka-spruce-impostor-edge, sitka-spruce-impostor-interior, sitka-spruce-impostor-open, sessile-oak-bark, sessile-oak-bark-normal, sessile-oak-foliage, sessile-oak-impostor-interior, sessile-oak-impostor-open, beech-bark, beech-bark-normal, beech-foliage, beech-foliage-normal)
+UNIT PASS the Sitka bark normal map is byte-identical to the pine lower-bark normal and shared, not embedded a second time
+UNIT PASS V2 ASSET payload untouched (36 models; V2 Sitka LOD0 11,522 triangles)
+UNIT PASS Node (no image decoder): speciesReady + hasSpecies for sitka / oak / beech, TREES group ready
+UNIT PASS modelFor(sitka / oak / beech) resolves to the realistic models (same keys as V2, replaced in place)
+UNIT PASS realistic bark: beech one, Sitka trunk bark + branch, oak trunk bark + limbs (asset-sitka-spruce-realistic-bark, asset-sitka-spruce-realistic-branch, asset-sessile-oak-realistic-bark, asset-sessile-oak-realistic-branch, asset-beech-realistic-bark); one foliage material per species shared by every Sitka form at LOD0 / LOD1
+UNIT PASS three Sitka impostor materials (MASK) and two oak crown-shell materials (OPAQUE bake), one per form with its own texture key distinct from the leaf / needle atlas: alpha test 0.45 (not the glTF default 0.5), double-sided, opaque pass, no normal map
+UNIT PASS Sitka trunk bark keeps the GLB normal scale 3.2 and the branches / dead stubs 2.0 on the same bark map; the LOD2 trunk uses the trunk bark material
+UNIT PASS the V2 deadwood fallbacks keep their non-vertex-colour V2 bark material (no black untinted deadwood)
+UNIT PASS the realistic Sitka bark materials take their normal map from the pine group (asset-sitka-spruce-realistic-bark, asset-sitka-spruce-realistic-branch)
+UNIT PASS all 27 realistic trunk / crown transforms (Sitka with its per-form reference) preserve local H / DBH / B and footprint area, with connected crowns and lean <= 2 degrees (max error 2.26e-6)
+UNIT PASS every trunk foot sits on the drawn ground (worst 0.0e+0 m) and every GLB stem reaches below ground: zero floating trunks
+UNIT PASS sitka / oak / beech render on the asset path from the realistic TREES models
+UNIT PASS bucket groups: LOD2 visible batches Sitka 6 (3 growth forms x trunk + impostor), oak 2 (3 aliased art variants of the interior form = one group: trunk + crown shell), beech 3 (3 aliased art variants of the interior form = one group: trunk bark, crown branches, leaves)
+UNIT PASS with an image decoder the realistic textures attach with their own TREES group (own texture objects), and the Sitka bark normal map is the pine texture once pine is ready
+UNIT PASS dispose() twice releases each of the 100 realistic geometries / materials / textures exactly once (shared pine normal included once)
+UNIT PASS while the images are pending, speciesReady is false for sitka / oak / beech (hidden, TREES pending)
+UNIT PASS once released, speciesReady is true for sitka / oak / beech (realistic models)
+UNIT PASS a TREES decode failure keeps the V2 living models (Sitka LOD0 11,522 triangles) and every species stays drawable
+UNIT REALISTIC-TREES PASS: 25 assertions
+PASS U18 test-realistic-trees.mjs (REALISTIC-TREES PASS: 25 assertions)
+UNIT PASS central rack corridor (7760 triangles on the shared edge) is drawn with 'paths-rack-earth', not the gravel material
+UNIT PASS no mesh inside the woodland uses the grey gravel material 'paths-road-road' (46 meshes checked)
+UNIT PASS diagnostics: rackSurface {"surface":"rack-earth","material":"paths-rack-earth","uvFrame":"rack-strip"}, ground pack rack overlay textures sitka-rack-albedo / sitka-rack-normal / sitka-rack-roughness
+UNIT PASS the rack-earth material samples exactly the approved ground pack rack overlay maps (same textures as the rack strip)
+UNIT PASS rack UVs follow the strip frame exactly (worst 4.8e-7): wheel ruts at u 0.250 / 0.750 (rack x -1 / 1 m, gauge 2 m)
+UNIT PASS without the ground pack the rack is a plain earthy colour #5b4a36 (warm brown, not grey)
+UNIT PASS brash on both rack edges (44 west, 44 east pieces of sitka_branch_dead_a)
+UNIT PASS brash stays in its 2.9-4.6 m band and thins into the forest floor (inner half 66, outer half 22)
+UNIT PASS brash clear of every stem and lying on the drawn floor (within the 0.2 m relief band)
+UNIT PASS brash is display only: in no pick list, raycast no-op
+UNIT PASS outside access road drawn with 'paths-road-gravel' using the supplied approved gravel maps
+UNIT PASS no gravel vertex lies inside the stand (85 vertices, nearest 0.000 m outside); the road ends at the rack end on the stand edge
+UNIT PASS the access road runs from the farm lane (zM -7.50) straight to the woodland in line with the rack (x 40 m)
+UNIT PASS disposing the surround (twice) releases its gravel material only, never the shared gravel textures
+UNIT PASS before the gravel maps are ready the access road is plain stone grey
+UNIT PASS oblique trapezoid lanes: 0 of 665 access-road vertices strictly inside the woodland (union test with 1e-6 m margin and footprint depth)
+UNIT PASS oblique mouth: the road comes in along the rack line through the entrance (-3.13, 40) to the rack end, its mouth clipped to the boundary (5 vertices); around route of 58.9 m from the lane
+UNIT PASS partial cut: 5 of 10 rack modules drawn (clear Z 0-20 m), 5 trunk-blocked
+UNIT PASS partial cut: all 44 brash pieces lie beside the drawn modules (Z 0.42-18.19 m), none beside the blocked half
+UNIT RACK-EARTH PASS: 19 assertions
+PASS U19 test-rack-earth.mjs (RACK-EARTH PASS: 19 assertions)
+UNIT PASS two 16 x 80 m lanes (north-south rack): one entrance centred on the 2.8 m hedge line at (16, -2.8), on the rack line
+UNIT PASS two 16 x 80 m lanes (north-south rack): clear width 4.632 m at the largest hedge bulges .. 5.368 m at the smallest (independent measure; nominal 5 m), all within 4.5-5.5 m
+UNIT PASS two 16 x 80 m lanes (north-south rack): zero hedge stems inside the opening and no plant outline (largest bulge) inside the 4.5 m minimum clear width
+UNIT PASS two 16 x 80 m lanes (north-south rack): tidy rounded ends: one round plant each side (nominal radius 1.15 m), nominal outline touching the opening edge, trimmed no taller than the hedge
+UNIT PASS two 16 x 80 m lanes (north-south rack): all 963 sampled hedge-line points outside the opening are inside a plant (one opening only)
+UNIT PASS two 16 x 80 m lanes (north-south rack): straight gravel road (4 m wide, 7.5 m) from the farm lane through the opening to the rack end, its last leg along the rack line
+UNIT PASS two 16 x 80 m lanes (north-south rack): no lane / field hedge plant over the road and no tree on it
+UNIT PASS two 16 x 80 m lanes (north-south rack): built layer has the access road, no gate / peg / survey / line object
+UNIT PASS two 40 x 40 m racks (north-south rack): one entrance centred on the 2.8 m hedge line at (40, -2.8), on the rack line
+UNIT PASS two 40 x 40 m racks (north-south rack): clear width 4.632 m at the largest hedge bulges .. 5.368 m at the smallest (independent measure; nominal 5 m), all within 4.5-5.5 m
+UNIT PASS two 40 x 40 m racks (north-south rack): zero hedge stems inside the opening and no plant outline (largest bulge) inside the 4.5 m minimum clear width
+UNIT PASS two 40 x 40 m racks (north-south rack): tidy rounded ends: one round plant each side (nominal radius 1.15 m), nominal outline touching the opening edge, trimmed no taller than the hedge
+UNIT PASS two 40 x 40 m racks (north-south rack): all 1027 sampled hedge-line points outside the opening are inside a plant (one opening only)
+UNIT PASS two 40 x 40 m racks (north-south rack): straight gravel road (4 m wide, 7.5 m) from the farm lane through the opening to the rack end, its last leg along the rack line
+UNIT PASS two 40 x 40 m racks (north-south rack): no lane / field hedge plant over the road and no tree on it
+UNIT PASS two 40 x 40 m racks (north-south rack): built layer has the access road, no gate / peg / survey / line object
+UNIT PASS MA-1 plots stacked north-south (east-west rack): one entrance centred on the 2.8 m hedge line at (-2.8, 20), on the rack line
+UNIT PASS MA-1 plots stacked north-south (east-west rack): clear width 4.632 m at the largest hedge bulges .. 5.368 m at the smallest (independent measure; nominal 5 m), all within 4.5-5.5 m
+UNIT PASS MA-1 plots stacked north-south (east-west rack): zero hedge stems inside the opening and no plant outline (largest bulge) inside the 4.5 m minimum clear width
+UNIT PASS MA-1 plots stacked north-south (east-west rack): tidy rounded ends: one round plant each side (nominal radius 1.15 m), nominal outline touching the opening edge, trimmed no taller than the hedge
+UNIT PASS MA-1 plots stacked north-south (east-west rack): all 707 sampled hedge-line points outside the opening are inside a plant (one opening only)
+UNIT PASS MA-1 plots stacked north-south (east-west rack): L gravel road (4 m wide, 34.5 m) from the farm lane through the opening to the rack end, its last leg along the rack line
+UNIT PASS MA-1 plots stacked north-south (east-west rack): no lane / field hedge plant over the road and no tree on it
+UNIT PASS MA-1 plots stacked north-south (east-west rack): built layer has the access road, no gate / peg / survey / line object
+UNIT PASS without options.entrance the perimeter hedge is the unchanged continuous Option 3 hedge and there is no access road
+UNIT PASS a rack line that does not end on the stand edge places no entrance (reason "the central rack does not end on the stand edge")
+UNIT HEDGE-ENTRANCE PASS: 26 assertions
+PASS U20 test-hedge-entrance.mjs (HEDGE-ENTRANCE PASS: 26 assertions)
+UNIT PASS badge numbers are the engine topFive order 1-5 (N9, N2, N7, N1, N5: neither id, height nor any other order)
+UNIT PASS badge states follow the anchors and every badge floats 1.6 m above its tree top
+UNIT PASS a competitor with no drawable tree is skipped without renumbering the others (1, 3, 4, 5)
+UNIT PASS no report / empty report -> no badges
+UNIT PASS the five numbers are painted crisp in rank order on a 96px-per-badge atlas (shown at 28 CSS px)
+UNIT PASS badges draw on top of the canopy (depthTest off, high render order), one instanced quad per badge
+UNIT PASS constant on-screen size: the viewport size reaches the shader on placement
+UNIT PASS dispose() twice releases the badge texture, geometry and material exactly once
+UNIT PASS without a canvas (no DOM) the layer keeps its records and draws nothing
+UNIT PASS selected Crop Tree MA-B-0006: badges 1-5 on MA-B-0010, MA-B-0002, MA-B-0007, MA-B-0011, MA-B-0001 in exact engine order
+UNIT PASS badge states sync with the panel tick (draftIds -> draft) and the Work Plan statuses (PendingFell -> pending, ApprovedFell -> approved)
+UNIT PASS one badge per drawn competitor ring / connector (5 badges, 5 rings, same trees)
+UNIT PASS ordinary selected reference MA-B-0004 (not a Crop Tree) with an engine report: zero badges and zero competitor rings
+UNIT PASS clicking badged competitors yields rank-toggle payloads: rank 2 checked -> pressed (untick), rank 4 -> tick, rank 3 pending -> disabled (page explains)
+UNIT PASS the reference itself, a non-competitor, another rack, Inspect Cell mode, no report, a ground hit, no badge or a stale report keep the normal click
+UNIT PASS every badge floats above its own crown top and above the overhead competitor ring (crowns never hide it)
+UNIT PASS badges are never pickable: in no pick list, raycast no-op
+UNIT PASS the overlay placement pass sizes the badges; the crisp numbers 1-5 painted in order
+UNIT PASS ticking competitor 4 in the panel turns badge 4 to the checked (draft) state, nothing else changes
+UNIT PASS selection change: badges follow the new report (3 competitors of MA-B-0003, ranks 1-3)
+UNIT PASS deselect, a report for a different tree, or Inspect Cell mode: no badges at all
+UNIT PASS build dispose (twice) releases the badge texture, geometry and material exactly once
+UNIT COMPETITOR-BADGES PASS: 22 assertions
+PASS U21 test-competitor-badges.mjs (COMPETITOR-BADGES PASS: 22 assertions)
+UNIT PASS overlay 'light': one draped mg-light mesh (vertex RGBA, transparent, no depth write)
+UNIT PASS one draped polygon per supplied cell: 18 vertices = 6 + 6 + 6 (fan triangles of 3 quads)
+UNIT PASS every vertex carries its cell's supplied colour (sRGB hex -> the same linear colour as the moisture tints use)
+UNIT PASS every vertex alpha is the cell's supplied opacity (0.1200, 0.2600, 0.4200)
+UNIT PASS every vertex lies on its supplied polygon corners (engine X, scene Z = -engine Z)
+UNIT PASS vertices sit 0.031 m above the supplied vertex elevation (0.030-0.032 m band)
+UNIT PASS diagnostics management.light: 3 cells, 0 skipped, lift 0.031, sample {"areaId":"MA-R","column":1,"row":1,"lightIndex":0.15,"colour":"#2b3a67","opacity":0.12,"vertices":4,"firstVertex":{"xm":2.5,"zm":2.5}}
+UNIT PASS light (renderOrder 2) draws after the always-on moisture tint (renderOrder 1)
+UNIT PASS over the same cell the light layer is 0.011 m above the moisture tint (no z-fighting)
+UNIT PASS overlay "off": no light mesh and 0 light cells, even though the area still carries light-shaped cells
+UNIT PASS overlay "undergrowth": no light mesh and 0 light cells, even though the area still carries light-shaped cells
+UNIT PASS overlay "seedlings": no light mesh and 0 light cells, even though the area still carries light-shaped cells
+UNIT PASS overlay undefined: no light mesh and 0 light cells, even though the area still carries light-shaped cells
+UNIT PASS overlay 'light' with no supplied cells: nothing drawn (no fabricated cells)
+UNIT PASS unreadable colour / opacity / polygon cells are skipped and counted (4), never guessed; the valid cell is drawn
+UNIT PASS lightCellRgba accepts only #rrggbb with an opacity in (0, 1]
+UNIT PASS adapter: the scene key includes frame.sceneRevision (changed by main.js on every lens / overlay switch) and the old build is disposed on rebuild
+UNIT PASS Regeneration -> Woodland: the rebuilt scene has no stale light polygons
+UNIT LIGHT-OVERLAY PASS: 18 assertions
+PASS U22 test-light-overlay.mjs (LIGHT-OVERLAY PASS: 18 assertions)
+UNIT PASS pending: CORE starts genuinely pending (ready=false, failed=false)
+UNIT PASS pending: every asset species reports renderPath 'hidden' (sitka-spruce=hidden, sessile-oak=hidden, beech=hidden, scots-pine=hidden)
+UNIT PASS pending: no visible procedural crown / trunk carries an asset-species tree (0 leaked) and no asset batch is drawn
+UNIT PASS pending: all 12 hidden asset-species trees keep invisible pick proxies (picking / hover still work)
+UNIT PASS pending: the non-asset species (downy birch) keeps its procedural trees
+UNIT PASS pending: contact shadows only for drawn trees (3 = 3 birch), none for hidden asset trees
+UNIT PASS pending: hidden V2 species report no drawn crown builder, only their pick-proxy builder
+UNIT PASS ready: releasing the images settles CORE + pine ready
+UNIT PASS ready: the first tree frame after readiness draws the realistic asset layer for every asset species ({"sitka-spruce":4,"sessile-oak":2,"beech":3,"scots-pine":8})
+UNIT PASS ready: no asset-species ID in a visible procedural batch; birch stays procedural
+UNIT PASS failed: CORE decode failure recorded (failed=true) while pine is still pending
+UNIT PASS failed: Sitka / oak / beech fall back to their procedural trees (graceful safety net)
+UNIT PASS failed: Scots pine keeps its own policy — hidden with pick proxies, never the procedural cone
+UNIT PASS failed: contact shadows for the drawn procedural V2 + birch trees only (12)
+UNIT PASS adapter: the scene key carries core-pending / core-failed / assets, and a CORE failure now rebuilds (once) instead of being ignored
+UNIT TREE-READINESS-NO-FLASH PASS: 15 assertions
+PASS U23 test-tree-readiness-no-flash.mjs (TREE-READINESS-NO-FLASH PASS: 15 assertions)
+UNIT PASS A01 press tracker ignores the middle button entirely (no click, no drag, nothing held)
+UNIT PASS A02 left: a press within 5 px is a click; a pan that went 40 px (or 5.01 px) away and came back is a drag, never a pick
+UNIT PASS A03 right: a press within 6 px is the Crop click; a short 10 px right drag and a 60 px right drag are orbit drags
+UNIT PASS A04 quick-mark actions: right = crop only; no fell action exists
+UNIT PASS A05 button mapping: left = PAN, right = ROTATE, middle = no OrbitControls action (no dolly)
+UNIT PASS A06 pan keys are exactly W/A/S/D and the arrows; T, Space, 1-5, H, M, Escape, Tab, Enter are not taken
+UNIT PASS A07 typing targets: input, textarea, select, option and contenteditable (incl. inside one); canvas / button / none are not
+UNIT PASS A08 key guard: only mounted + visible + (canvas focus or pointer over) + no modal + not typing + no Ctrl/Meta/Alt/composing
+UNIT PASS A08b arrows and WASD share one rule: pointer over + focused button is allowed; out of scope, typing or modal refuse; no neutralFocus exception remains
+UNIT PASS A09 modal detection: dialog[open], a visible aria-modal layer or the open Encyclopedia
+UNIT PASS A10 camera-relative direction: W = away from the camera, S = toward, D = screen right, A = left; rotates with azimuth; diagonals unit length; opposites cancel
+UNIT PASS A11 key step = speed x elapsed time: 60 fps and 30 fps travel the same 33.00 m per second; a stall is capped; zooming in slows it
+UNIT PASS A12 pan limits: stand + 45 % pad alone; with the surround the margin is 40 m (to see hedges / fields) and never past the surround extent
+UNIT PASS B01 mounted: OrbitControls uses left = pan, right = rotate, middle = none; the canvas is focusable (tabIndex 0)
+UNIT PASS B02 listeners: the adapter's own contextmenu handler (besides OrbitControls'), window capture keydown / keyup, capture wheel on the canvas
+UNIT PASS B03 left drag 120 px pans the target [30,0,-30] -> [12.09,0,-22.76] with the same angles; no select / propose intent
+UNIT PASS B04 right drag 140 px orbits (azimuth 22 -> -62 deg) around the same target; quick mark outcome "drag", none dispatched
+UNIT PASS B05 the browser context menu is suppressed on the canvas (right press / drag)
+UNIT PASS B06 wheel zooms in (1 -> 1.053) and its default (page scroll) is prevented
+UNIT PASS B07 a wheel notch during a right drag still never scrolls the page (OrbitControls skips preventDefault mid-drag)
+UNIT PASS B08 middle press, drag and wheel notch leave target, zoom and angles exactly unchanged (no dolly, no zoom)
+UNIT PASS B09 middle press / click on a selected tree: no intent, no quick mark (no fell), autoscroll / auxclick / wheel defaults prevented
+UNIT PASS B10 diagnostics state the middle-button quick mark removal
+UNIT PASS B11 stationary right click (5 px drift) still toggles Crop on the selected tree ({"action":"crop","areaId":"MA-R","treeId":"MA-R-0005"})
+UNIT PASS B12 a short left click on MA-R-0005 still emits select-tree (["select-tree"])
+UNIT PASS B13 a left drag starting on the same tree pans and never selects
+UNIT PASS B14 with the pointer over the canvas, W is claimed in the window capture phase (preventDefault + stopPropagation): the page's Work Plan `w` never runs
+UNIT PASS B15 W glides the target 10.62 m straight away from the camera (camera-relative, azimuth 22 deg)
+UNIT PASS B16 S glides toward the camera
+UNIT PASS B17 ArrowRight glides to screen right
+UNIT PASS B18 frame-rate independent: 20 frames x 10 ms moved 10.62 m, 10 frames x 20 ms moved 10.62 m (continuous, not one jump per keydown)
+UNIT PASS B19 releasing the key stops the glide: the next frame moves nothing and queues no further frame
+UNIT PASS B20 ignored (event untouched, no movement) while typing in an input, with a modal open, or with Ctrl held
+UNIT PASS B21 T, 1 and Space pass straight through to the page (no Spacebar binding; lens / rank keys unchanged)
+UNIT PASS B22 pointer off the canvas and canvas not focused: W reaches the page (the page pan key keeps working; W is never Work Plan)
+UNIT PASS B23 canvas focused (pointer elsewhere): W pans the 2.5D view
+UNIT PASS B24 a dialog opening mid-glide stops the glide at once
+UNIT PASS B30 pointer leaves an unfocused canvas mid-glide: held keys cleared at once, no movement on the next frame, no further frame, keyup reaches the page
+UNIT PASS B31 mounted host hidden mid-glide: the next frame moves nothing, clears the held keys and the keyup is not consumed
+UNIT PASS B32 canvas no longer laid out (display: none ancestor) mid-glide: arrow glide stops, keyup not consumed
+UNIT PASS B33 focused canvas: pointer leave keeps the glide (moved [30,0,-30] -> [29.19,0,-31.99]) and its keyup is consumed
+UNIT PASS B34 ArrowUp acquired with the pointer over the canvas keeps gliding when focus moves to a button (same rule as keydown, repair B2)
+UNIT PASS B35 a focused button with the pointer over the canvas: ArrowDown pans; once the pointer leaves, it passes to the button/page
+UNIT PASS B25 East moves target and camera together (+21.73 m), keeping zoom and angle
+UNIT PASS B26 repeated East / North clamp at the pan limit (100, -100) = (100.00, -100.00), not empty world
+UNIT PASS B27 West / South clamp at the opposite limit (-40, 40); the target stays on the ground (y -0.34)
+UNIT PASS B28 destroy removes the window key listeners and every canvas listener (wheel capture included)
+UNIT PASS B29 source: no fell quick-mark action remains in adapter.js code
+UNIT CAMERA-CONTROLS PASS: 48 assertions
+PASS U24 test-camera-controls.mjs (CAMERA-CONTROLS PASS: 48 assertions)
+UNIT PASS display model: Crop Tree, 4 engine competitors (one on Rack 2), 3 near neighbours from both racks, 1 cut stump
+UNIT PASS mounted: stand build and countryside surround are in the scene
+UNIT PASS open starts one inspection; a second open is refused
+UNIT PASS reduced motion: the inspection is fully in at once (Whole trees, Subtle 25%)
+UNIT PASS no second canvas and no second renderer: the inspection runs inside the stand scene
+UNIT PASS inspection layer in the stand scene: 5 solid trees (Crop Tree + 4 competitors), 3 ghosts, 8 floor footprints and dots
+UNIT PASS the nearby cut stump stays visible as a solid copy
+UNIT PASS the countryside surround is drawn exactly as before (13 objects untouched)
+UNIT PASS the trees standing in the way from this angle fade (2 of 20 other trees: MA-R1-0004, MA-R1-0005)
+UNIT PASS the forest floor stays (4 ground meshes visible)
+UNIT PASS the stand's tree batches keep their own look and shadows (2 batches, not faded)
+UNIT PASS the stand stops drawing only the trees the inspection draws itself (20 instances handed over, 36 drawn as before)
+UNIT PASS management marks and halos have faded out completely
+UNIT PASS tree contact shadows stay
+UNIT PASS the engine competitor badges stay on top, untouched
+UNIT PASS inspecting in the stand view keeps the usual mouse controls (left-drag pans, right-drag orbits)
+UNIT PASS floor rings reach beyond the see-through ring (19 more trees ringed)
+UNIT PASS opening in the stand view does not move the camera at all: same position, aim, zoom and angle, no picture shift (target 40, 0, -20, zoom 1)
+UNIT PASS page camera commands (zoom, pan, fit) do nothing while inspecting
+UNIT PASS Right arrow walks 15 degrees round the tree
+UNIT PASS walking round re-picks the trees in the way (MA-R1-0025 from 127 degrees, 4 refreshes)
+UNIT PASS Ctrl chords and other keys are left alone
+UNIT PASS plus zooms in
+UNIT PASS one see-through strength only: 25 %
+UNIT PASS see-through trees draw at 25 %
+UNIT PASS Floor close-up (only when the player asks for it) aims just above the floor at the Crop Tree (was 0.00 m up)
+UNIT PASS Floor close-up keeps the camera tilt
+UNIT PASS close starts
+UNIT PASS reduced motion: closed at once; the page is told after the current call stack, not inside it
+UNIT PASS the page is told once (reason "closed")
+UNIT PASS closing leaves the picture where the player left it (aim slid 0.78 m along the line of sight only; off-line 0.0029 / 0.0029; zoom 4.911 -> 4.911; polar 40 -> 40; az 37 -> 37; pos 119.04,165.04,94.2 -> 118.74,164.44,93.8; tgt 36,0.6,-16 -> 35.7,0,-16.4)
+UNIT PASS controls restored exactly (buttons, pan, polar limits, enabled)
+UNIT PASS every material (transparent, opacity, depthWrite, alphaTest) and every visibility flag restored exactly
+UNIT PASS the inspection layer has left the scene
+UNIT PASS all 105 inspection materials, floor-mark geometries and instance batches released exactly once
+UNIT PASS the 4 stand tree geometries the copies borrowed are never released
+UNIT PASS after close the page camera commands work again
+UNIT PASS half way through the flight: progress 0.5004
+UNIT PASS no orbit or reframe mid-flight
+UNIT PASS Esc mid-flight turns the flight round
+UNIT PASS gliding back from where it was (progress 0.4625)
+UNIT PASS a second Esc lands at once; no frame left queued
+UNIT PASS after a reversed flight nothing stays faded and the camera is exactly back
+UNIT PASS with no animation frames at all the flight still lands on time
+UNIT PASS immediate close restores exactly
+UNIT PASS opening inspection preserves the current overhead camera
+UNIT PASS closing an inspection without moving preserves the overhead camera
+UNIT PASS rebuild mid-inspection: the new build hands its inspected trees over at once (18 instances) and the inspection stays open on it
+UNIT PASS a ticked competitor turns see-through while inspecting (solid 5 -> 4, see-through 3 -> 4)
+UNIT PASS unticking brings it back solid
+UNIT PASS after a rebuild mid-inspection, close still restores the camera and every shared material exactly
+UNIT PASS insets: four non-negative pixel edges, bad values read as 0
+UNIT PASS no insets: no picture shift
+UNIT PASS stand view with insets: no picture shift, no re-zoom, the camera stays put
+UNIT PASS and close leaves it exactly as it was
+UNIT PASS Reduce crown opacity switched on before inspecting
+UNIT PASS with the crown aid on, the 1 solid crown copies are fully opaque while inspecting
+UNIT PASS the crown aid button does nothing while inspecting
+UNIT PASS after close the crown aid is back on (36 %) and every material and the camera are exactly as before
+UNIT PASS and it still toggles off normally
+UNIT PASS landed (animated open)
+UNIT PASS 30 fast Right Arrow repeats: 0 backward frames, 65.0 degrees turned to the right
+UNIT PASS mid-flight (progress 0.76): the trees in the way and the neighbours are part-faded copies (0.43); the stand's own trunks stay opaque
+UNIT PASS after close every trunk is drawn again, opaque, with its own draw order
+UNIT PASS other racks drawn mid-inspection: closed at once (reason "stand-changed"), camera restored
+UNIT PASS entered overhead before opening inspection
+UNIT PASS tilted down to 40.0 deg while inspecting
+UNIT PASS after tilting down from overhead in 2.5D inspection, close syncs overhead=false and restores normal minPolarAngle
+UNIT PASS 20 open / close cycles: scene, materials, visibility and camera end exactly as they began
+UNIT PASS destroy mid-flight: no callback to a page that is tearing down, no frame left queued
+UNIT PASS after destroy the inspection calls are refused quietly
+UNIT PASS and still no late callback after destroy
+UNIT PASS racks changed mid-inspection: the rebuild finishes, then the page is told once and may destroy the renderer (no throw)
+UNIT PASS one Left press after fast Right repeats turns 15 degrees left (turned -15.00)
+UNIT PASS open: the controls show at once, the camera waits ("preparing") until the stand can be drawn smoothly
+UNIT PASS no orbiting while preparing
+UNIT PASS Esc while preparing closes at once with nothing moved and everything restored
+UNIT PASS the flight starts after preparing (1204.6 ms, never more than 1200 ms)
+UNIT PASS the see-through ghost and faded-tree passes were in their mid-flight state when their shaders were requested
+UNIT PASS and close still restores everything exactly
+UNIT PASS missing WebGL2 shows the retry notice and disables camera controls
+UNIT PASS mounted stand registers its context-loss callback
+UNIT PASS context loss releases canvas focus to the notice
+UNIT PASS context loss shows the retry notice and disables camera controls
+UNIT INSTAND-INSPECTION PASS: 84 assertions
+PASS U25 test-instand-inspection.mjs (INSTAND-INSPECTION PASS: 84 assertions)
+UNIT PASS HEDGEBANK block matches hedgebank-provenance.json (4161028 bytes, sha256 02188226990a..)
+UNIT PASS HEDGEBANK block sits right after HEDGEROW and before DEADWOOD; REGEN stays last
+UNIT PASS all 7 existing generated blocks (ASSET, GROUND, PINE, TREES, HEDGEROW, DEADWOOD, REGEN) still match their provenance SHA-256 pins
+UNIT PASS decoded exactly the 15 interactive kit models (full_a, full_b, field_low, gappy, endcap x LOD0/1/2); no master GLB
+UNIT PASS workshop triangle counts (full_a 3774/1422/476 ... endcap 1918/720/266), COLOR_0 tint, Bank + Shrub nodes, 10 cm skirt and module spans
+UNIT PASS SURROUND_HEDGEBANK.planHalfWidthM (1.28) covers the decoded half width of every model (1.2692 m)
+UNIT PASS one shared 1k texture set: bank albedo + bank normal + foliage cutout (foliage normal map not embedded)
+UNIT PASS the 3 shared textures are embedded once, byte-identical to every GLB copy, and decode to the workshop SHA-256 pins
+UNIT PASS HEDGEBANK block has no external URL and no foliage normal map
+UNIT PASS Node (no Image): primitives.hedgebank ready immediately
+UNIT PASS every kit primitive uses one of exactly two shared materials (hedgebank-bank, hedgebank-foliage)
+UNIT PASS foliage: alphaToCoverage = true, alphaTest 0.45 (GLB MASK cutoff), opaque pass, double-sided, COLOR_0 rim-to-core tint
+UNIT PASS bank: opaque, single-sided matte Lambert, normal map scale 1 (map / normal attach once decoded), COLOR_0 tint
+UNIT PASS geometries de-duplicated by content (41 unique)
+UNIT PASS 2.5D WebGL2 context and WebGLRenderer are created with antialias: true (MSAA for alpha-to-coverage); diagnostics report it
+UNIT PASS two 40 x 40 m racks with entrance: bank plan deterministic (779 modules, 84 runs, 3657.387 m)
+UNIT PASS two 40 x 40 m racks with entrance: all 93 hedge-junction ends land on another drawn EARTH bank (within 0.3 m of its centre line, never a tapered nose; 34 snapped, 2 capped)
+UNIT PASS two 40 x 40 m racks with entrance: no planned module is ever dropped (0; 0 runs shortened to keep their end-caps) and the plan stops at the 170 m reach
+UNIT PASS two 40 x 40 m racks with entrance: all 15 hedgerow standards (hawthorn / oak / beech) stand exactly on the perimeter bank centre line (worst 7.0e-15 m)
+UNIT PASS two 40 x 40 m racks with entrance: 80/81 boundary trees sprout from a bank (trunk within 0.098 m of the centre line, kit keeps 0.28 m clear)
+UNIT PASS two 40 x 40 m racks with entrance: no bank (plan + card overhang) within 1 m of the racks (closest 1.035 m) or on the access road (closest 2.256 m from its centre line)
+UNIT PASS two 40 x 40 m racks with entrance: lane / field banks are field_low (+ gappy); perimeter uses full_a / full_b / gappy (+ field_low on the south side)
+UNIT PASS two 40 x 40 m racks with entrance: camera-facing south side low (13 field_low), north / east / west (beyond the south corners) full height (31 full_a / full_b / gappy)
+UNIT PASS two 40 x 40 m racks with entrance: occasional gappy stretches (70 of 704) and deterministic 180-degree flips
+UNIT PASS two 40 x 40 m racks with entrance: length scale 0.2..1.25 for 6 m modules (below 0.55 only for corner chords, short spans and the piece next to a snapped junction) and <= 1.75 for end-caps
+UNIT PASS two 40 x 40 m racks with entrance: every module joint is seamless (chord ends coincide; 0 unmatched ends)
+UNIT PASS two 40 x 40 m racks with entrance: 75 end-caps, exactly one at each open (non-junction) run end, nose on the run end (worst 0.001 m)
+UNIT PASS two 40 x 40 m racks with entrance: perimeter bank cut at the woodland entrance and closed by two end-caps 2.80 / 2.80 m from the road centre line (never blocking the rack entrance)
+UNIT PASS two 40 x 40 m racks with entrance: plan is scenery data only (no forestry / money fields; tree records untouched)
+UNIT PASS 16 x 80 m lanes with entrance: bank plan deterministic (765 modules, 82 runs, 3603.732 m)
+UNIT PASS 16 x 80 m lanes with entrance: all 95 hedge-junction ends land on another drawn EARTH bank (within 0.3 m of its centre line, never a tapered nose; 34 snapped, 0 capped)
+UNIT PASS 16 x 80 m lanes with entrance: no planned module is ever dropped (0; 0 runs shortened to keep their end-caps) and the plan stops at the 170 m reach
+UNIT PASS 16 x 80 m lanes with entrance: all 18 hedgerow standards (hawthorn / oak / beech) stand exactly on the perimeter bank centre line (worst 3.6e-15 m)
+UNIT PASS 16 x 80 m lanes with entrance: 70/71 boundary trees sprout from a bank (trunk within 0.186 m of the centre line, kit keeps 0.28 m clear)
+UNIT PASS 16 x 80 m lanes with entrance: no bank (plan + card overhang) within 1 m of the racks (closest 1.018 m) or on the access road (closest 2.238 m from its centre line)
+UNIT PASS 16 x 80 m lanes with entrance: lane / field banks are field_low (+ gappy); perimeter uses full_a / full_b / gappy (+ field_low on the south side)
+UNIT PASS 16 x 80 m lanes with entrance: camera-facing south side low (4 field_low), north / east / west (beyond the south corners) full height (39 full_a / full_b / gappy)
+UNIT PASS 16 x 80 m lanes with entrance: occasional gappy stretches (51 of 696) and deterministic 180-degree flips
+UNIT PASS 16 x 80 m lanes with entrance: length scale 0.2..1.25 for 6 m modules (below 0.55 only for corner chords, short spans and the piece next to a snapped junction) and <= 1.75 for end-caps
+UNIT PASS 16 x 80 m lanes with entrance: every module joint is seamless (chord ends coincide; 0 unmatched ends)
+UNIT PASS 16 x 80 m lanes with entrance: 69 end-caps, exactly one at each open (non-junction) run end, nose on the run end (worst 0.001 m)
+UNIT PASS 16 x 80 m lanes with entrance: perimeter bank cut at the woodland entrance and closed by two end-caps 2.80 / 2.80 m from the road centre line (never blocking the rack entrance)
+UNIT PASS 16 x 80 m lanes with entrance: plan is scenery data only (no forestry / money fields; tree records untouched)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: bank plan deterministic (708 modules, 75 runs, 3324.961 m)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: all 83 hedge-junction ends land on another drawn EARTH bank (within 0.3 m of its centre line, never a tapered nose; 26 snapped, 0 capped)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: no planned module is ever dropped (0; 0 runs shortened to keep their end-caps) and the plan stops at the 170 m reach
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: all 10 hedgerow standards (hawthorn / oak / beech) stand exactly on the perimeter bank centre line (worst 3.6e-15 m)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: 67/69 boundary trees sprout from a bank (trunk within 0.009 m of the centre line, kit keeps 0.28 m clear)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: no bank (plan + card overhang) within 1 m of the racks (closest 1.106 m) or on the access road (closest 2.199 m from its centre line)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: lane / field banks are field_low (+ gappy); perimeter uses full_a / full_b / gappy (+ field_low on the south side)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: camera-facing south side low (7 field_low), north / east / west (beyond the south corners) full height (21 full_a / full_b / gappy)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: occasional gappy stretches (56 of 641) and deterministic 180-degree flips
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: length scale 0.2..1.25 for 6 m modules (below 0.55 only for corner chords, short spans and the piece next to a snapped junction) and <= 1.75 for end-caps
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: every module joint is seamless (chord ends coincide; 0 unmatched ends)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: 67 end-caps, exactly one at each open (non-junction) run end, nose on the run end (worst 0.001 m)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: perimeter bank cut at the woodland entrance and closed by two end-caps 3.47 / 2.80 m from the road centre line (never blocking the rack entrance)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: plan is scenery data only (no forestry / money fields; tree records untouched)
+UNIT PASS two 40 x 32 m plots (delta review R1-1): bank plan deterministic (765 modules, 78 runs, 3623.908 m)
+UNIT PASS two 40 x 32 m plots (delta review R1-1): all 89 hedge-junction ends land on another drawn EARTH bank (within 0.3 m of its centre line, never a tapered nose; 26 snapped, 1 capped)
+UNIT PASS two 40 x 32 m plots (delta review R1-1): no planned module is ever dropped (0; 0 runs shortened to keep their end-caps) and the plan stops at the 170 m reach
+UNIT PASS two 40 x 32 m plots (delta review R1-1): all 14 hedgerow standards (hawthorn / oak / beech) stand exactly on the perimeter bank centre line (worst 6.9e-15 m)
+UNIT PASS two 40 x 32 m plots (delta review R1-1): 81/81 boundary trees sprout from a bank (trunk within 0.161 m of the centre line, kit keeps 0.28 m clear)
+UNIT PASS two 40 x 32 m plots (delta review R1-1): no bank (plan + card overhang) within 1 m of the racks (closest 1.041 m) or on the access road (closest 2.616 m from its centre line)
+UNIT PASS two 40 x 32 m plots (delta review R1-1): lane / field banks are field_low (+ gappy); perimeter uses full_a / full_b / gappy (+ field_low on the south side)
+UNIT PASS two 40 x 32 m plots (delta review R1-1): camera-facing south side low (12 field_low), north / east / west (beyond the south corners) full height (29 full_a / full_b / gappy)
+UNIT PASS two 40 x 32 m plots (delta review R1-1): occasional gappy stretches (49 of 698) and deterministic 180-degree flips
+UNIT PASS two 40 x 32 m plots (delta review R1-1): length scale 0.2..1.25 for 6 m modules (below 0.55 only for corner chords, short spans and the piece next to a snapped junction) and <= 1.75 for end-caps
+UNIT PASS two 40 x 32 m plots (delta review R1-1): every module joint is seamless (chord ends coincide; 0 unmatched ends)
+UNIT PASS two 40 x 32 m plots (delta review R1-1): 67 end-caps, exactly one at each open (non-junction) run end, nose on the run end (worst 0.001 m)
+UNIT PASS two 40 x 32 m plots (delta review R1-1): perimeter bank cut at the woodland entrance and closed by two end-caps 2.80 / 2.80 m from the road centre line (never blocking the rack entrance)
+UNIT PASS two 40 x 32 m plots (delta review R1-1): plan is scenery data only (no forestry / money fields; tree records untouched)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): bank plan deterministic (742 modules, 79 runs, 3511.478 m)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): all 93 hedge-junction ends land on another drawn EARTH bank (within 0.3 m of its centre line, never a tapered nose; 30 snapped, 0 capped)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): the unplaceable interior perimeter piece splits its run into two end-capped runs (1 split, 0 dropped)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): no planned module is ever dropped (0; 0 runs shortened to keep their end-caps) and the plan stops at the 170 m reach
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): all 13 hedgerow standards (hawthorn / oak / beech) stand exactly on the perimeter bank centre line (worst 1.3e-14 m)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): 67/68 boundary trees sprout from a bank (trunk within 0.218 m of the centre line, kit keeps 0.28 m clear)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): no bank (plan + card overhang) within 1 m of the racks (closest 1.400 m) or on the access road (closest 2.371 m from its centre line)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): lane / field banks are field_low (+ gappy); perimeter uses full_a / full_b / gappy (+ field_low on the south side)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): occasional gappy stretches (53 of 677) and deterministic 180-degree flips
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): length scale 0.2..1.25 for 6 m modules (below 0.55 only for corner chords, short spans and the piece next to a snapped junction) and <= 1.75 for end-caps
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): every module joint is seamless (chord ends coincide; 0 unmatched ends)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): 65 end-caps, exactly one at each open (non-junction) run end, nose on the run end (worst 0.001 m)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): perimeter bank cut at the woodland entrance and closed by two end-caps 2.80 / 2.80 m from the road centre line (never blocking the rack entrance)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): plan is scenery data only (no forestry / money fields; tree records untouched)
+UNIT PASS three 20 x 48 m lanes: bank plan deterministic (760 modules, 85 runs, 3522.89 m)
+UNIT PASS three 20 x 48 m lanes: all 92 hedge-junction ends land on another drawn EARTH bank (within 0.3 m of its centre line, never a tapered nose; 26 snapped, 0 capped)
+UNIT PASS three 20 x 48 m lanes: no planned module is ever dropped (0; 0 runs shortened to keep their end-caps) and the plan stops at the 170 m reach
+UNIT PASS three 20 x 48 m lanes: all 16 hedgerow standards (hawthorn / oak / beech) stand exactly on the perimeter bank centre line (worst 3.7e-15 m)
+UNIT PASS three 20 x 48 m lanes: 71/71 boundary trees sprout from a bank (trunk within 0.098 m of the centre line, kit keeps 0.28 m clear)
+UNIT PASS three 20 x 48 m lanes: no bank (plan + card overhang) within 1 m of the racks (closest 1.091 m)
+UNIT PASS three 20 x 48 m lanes: lane / field banks are field_low (+ gappy); perimeter uses full_a / full_b / gappy (+ field_low on the south side)
+UNIT PASS three 20 x 48 m lanes: camera-facing south side low (10 field_low), north / east / west (beyond the south corners) full height (31 full_a / full_b / gappy)
+UNIT PASS three 20 x 48 m lanes: occasional gappy stretches (63 of 684) and deterministic 180-degree flips
+UNIT PASS three 20 x 48 m lanes: length scale 0.2..1.25 for 6 m modules (below 0.55 only for corner chords, short spans and the piece next to a snapped junction) and <= 1.75 for end-caps
+UNIT PASS three 20 x 48 m lanes: every module joint is seamless (chord ends coincide; 0 unmatched ends)
+UNIT PASS three 20 x 48 m lanes: 76 end-caps, exactly one at each open (non-junction) run end, nose on the run end (worst 0.001 m)
+UNIT PASS three 20 x 48 m lanes: no entrance, so the perimeter bank is one continuous closed loop per stand outline (1)
+UNIT PASS three 20 x 48 m lanes: plan is scenery data only (no forestry / money fields; tree records untouched)
+UNIT PASS pentagon: bank plan deterministic (704 modules, 82 runs, 3297.376 m)
+UNIT PASS pentagon: all 91 hedge-junction ends land on another drawn EARTH bank (within 0.3 m of its centre line, never a tapered nose; 27 snapped, 0 capped)
+UNIT PASS pentagon: no planned module is ever dropped (0; 0 runs shortened to keep their end-caps) and the plan stops at the 170 m reach
+UNIT PASS pentagon: all 11 hedgerow standards (hawthorn / oak / beech) stand exactly on the perimeter bank centre line (worst 3.6e-15 m)
+UNIT PASS pentagon: 68/68 boundary trees sprout from a bank (trunk within 0.051 m of the centre line, kit keeps 0.28 m clear)
+UNIT PASS pentagon: no bank (plan + card overhang) within 1 m of the racks (closest 1.195 m)
+UNIT PASS pentagon: lane / field banks are field_low (+ gappy); perimeter uses full_a / full_b / gappy (+ field_low on the south side)
+UNIT PASS pentagon: occasional gappy stretches (55 of 633) and deterministic 180-degree flips
+UNIT PASS pentagon: length scale 0.2..1.25 for 6 m modules (below 0.55 only for corner chords, short spans and the piece next to a snapped junction) and <= 1.75 for end-caps
+UNIT PASS pentagon: every module joint is seamless (chord ends coincide; 0 unmatched ends)
+UNIT PASS pentagon: 71 end-caps, exactly one at each open (non-junction) run end, nose on the run end (worst 0.001 m)
+UNIT PASS pentagon: no entrance, so the perimeter bank is one continuous closed loop per stand outline (1)
+UNIT PASS pentagon: plan is scenery data only (no forestry / money fields; tree records untouched)
+UNIT PASS irregular stand: bank plan deterministic (801 modules, 80 runs, 3764.677 m)
+UNIT PASS irregular stand: all 90 hedge-junction ends land on another drawn EARTH bank (within 0.3 m of its centre line, never a tapered nose; 31 snapped, 1 capped)
+UNIT PASS irregular stand: no planned module is ever dropped (0; 0 runs shortened to keep their end-caps) and the plan stops at the 170 m reach
+UNIT PASS irregular stand: all 18 hedgerow standards (hawthorn / oak / beech) stand exactly on the perimeter bank centre line (worst 7.1e-15 m)
+UNIT PASS irregular stand: 73/74 boundary trees sprout from a bank (trunk within 0.083 m of the centre line, kit keeps 0.28 m clear)
+UNIT PASS irregular stand: no bank (plan + card overhang) within 1 m of the racks (closest 1.065 m)
+UNIT PASS irregular stand: lane / field banks are field_low (+ gappy); perimeter uses full_a / full_b / gappy (+ field_low on the south side)
+UNIT PASS irregular stand: occasional gappy stretches (61 of 733) and deterministic 180-degree flips
+UNIT PASS irregular stand: length scale 0.2..1.25 for 6 m modules (below 0.55 only for corner chords, short spans and the piece next to a snapped junction) and <= 1.75 for end-caps
+UNIT PASS irregular stand: every module joint is seamless (chord ends coincide; 0 unmatched ends)
+UNIT PASS irregular stand: 68 end-caps, exactly one at each open (non-junction) run end, nose on the run end (worst 0.001 m)
+UNIT PASS irregular stand: no entrance, so the perimeter bank is one continuous closed loop per stand outline (1)
+UNIT PASS irregular stand: plan is scenery data only (no forestry / money fields; tree records untouched)
+UNIT PASS two 40 x 40 m racks with entrance (flat): 779 modules in 31 instanced draw calls, 645736 triangles (LOD0 57 / LOD1 99 / LOD2 623)
+UNIT PASS two 40 x 40 m racks with entrance (flat): every planned module drawn (779); LOD0 <= 10 m (whole perimeter bank), LOD1 <= 40 m, LOD2 to the 170 m reach
+UNIT PASS two 40 x 40 m racks with entrance (flat): 651 drawn joints meet exactly in 3D (centre-line gap 1.6e-5 m, bank-foot step at straight joints <= 0.026 m); 0 exposed module ends
+UNIT PASS budget: banks add 645736 triangles on the two-rack fixture (<= 700k)
+UNIT PASS two 40 x 40 m racks with entrance (flat): every instanced mesh reuses the shared kit geometries and the two shared materials (no per-layer copies)
+UNIT PASS two 40 x 40 m racks with entrance (flat): 11685 bank-foot samples never float above the drawn ground (max 7.0e-7 m) and sink at most 0.076 m
+UNIT PASS two 40 x 40 m racks with entrance (flat): every bank object presentationOnly / displayOnly / non-pickable / castShadow false (32 objects)
+UNIT PASS two 40 x 40 m racks with entrance: banks are never raycast targets (vertical ray through a perimeter module: 3 geometric hits, 0 reported)
+UNIT PASS two 40 x 40 m racks with entrance (sloped): 779 modules in 31 instanced draw calls, 645736 triangles (LOD0 57 / LOD1 99 / LOD2 623)
+UNIT PASS two 40 x 40 m racks with entrance (sloped): every planned module drawn (779); LOD0 <= 10 m (whole perimeter bank), LOD1 <= 40 m, LOD2 to the 170 m reach
+UNIT PASS two 40 x 40 m racks with entrance (sloped): 651 drawn joints meet exactly in 3D (centre-line gap 1.6e-5 m, bank-foot step at straight joints <= 0.055 m); 0 exposed module ends
+UNIT PASS two 40 x 40 m racks with entrance (sloped): every instanced mesh reuses the shared kit geometries and the two shared materials (no per-layer copies)
+UNIT PASS two 40 x 40 m racks with entrance (sloped): 11685 bank-foot samples never float above the drawn ground (max 1.4e-6 m) and sink at most 0.230 m
+UNIT PASS two 40 x 40 m racks with entrance (sloped): every bank object presentationOnly / displayOnly / non-pickable / castShadow false (32 objects)
+UNIT PASS 16 x 80 m lanes with entrance (flat): 765 modules in 31 instanced draw calls, 648500 triangles (LOD0 61 / LOD1 96 / LOD2 608)
+UNIT PASS 16 x 80 m lanes with entrance (flat): every planned module drawn (765); LOD0 <= 10 m (whole perimeter bank), LOD1 <= 40 m, LOD2 to the 170 m reach
+UNIT PASS 16 x 80 m lanes with entrance (flat): 642 drawn joints meet exactly in 3D (centre-line gap 1.8e-5 m, bank-foot step at straight joints <= 0.038 m); 0 exposed module ends
+UNIT PASS 16 x 80 m lanes with entrance (flat): every instanced mesh reuses the shared kit geometries and the two shared materials (no per-layer copies)
+UNIT PASS 16 x 80 m lanes with entrance (flat): 11475 bank-foot samples never float above the drawn ground (max 8.5e-7 m) and sink at most 0.101 m
+UNIT PASS 16 x 80 m lanes with entrance (flat): every bank object presentationOnly / displayOnly / non-pickable / castShadow false (32 objects)
+UNIT PASS 16 x 80 m lanes with entrance: banks are never raycast targets (vertical ray through a perimeter module: 3 geometric hits, 0 reported)
+UNIT PASS 16 x 80 m lanes with entrance (sloped): 765 modules in 31 instanced draw calls, 648500 triangles (LOD0 61 / LOD1 96 / LOD2 608)
+UNIT PASS 16 x 80 m lanes with entrance (sloped): every planned module drawn (765); LOD0 <= 10 m (whole perimeter bank), LOD1 <= 40 m, LOD2 to the 170 m reach
+UNIT PASS 16 x 80 m lanes with entrance (sloped): 642 drawn joints meet exactly in 3D (centre-line gap 1.8e-5 m, bank-foot step at straight joints <= 0.038 m); 0 exposed module ends
+UNIT PASS 16 x 80 m lanes with entrance (sloped): every instanced mesh reuses the shared kit geometries and the two shared materials (no per-layer copies)
+UNIT PASS 16 x 80 m lanes with entrance (sloped): 11475 bank-foot samples never float above the drawn ground (max 1.3e-6 m) and sink at most 0.208 m
+UNIT PASS 16 x 80 m lanes with entrance (sloped): every bank object presentationOnly / displayOnly / non-pickable / castShadow false (32 objects)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance (flat): 708 modules in 31 instanced draw calls, 561420 triangles (LOD0 41 / LOD1 103 / LOD2 564)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance (flat): every planned module drawn (708); LOD0 <= 10 m (whole perimeter bank), LOD1 <= 40 m, LOD2 to the 170 m reach
+UNIT PASS MA-1 plots stacked north-south with east-west entrance (flat): 595 drawn joints meet exactly in 3D (centre-line gap 1.5e-5 m, bank-foot step at straight joints <= 0.034 m); 0 exposed module ends
+UNIT PASS MA-1 plots stacked north-south with east-west entrance (flat): every instanced mesh reuses the shared kit geometries and the two shared materials (no per-layer copies)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance (flat): 10620 bank-foot samples never float above the drawn ground (max 9.5e-7 m) and sink at most 0.101 m
+UNIT PASS MA-1 plots stacked north-south with east-west entrance (flat): every bank object presentationOnly / displayOnly / non-pickable / castShadow false (32 objects)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance: banks are never raycast targets (vertical ray through a perimeter module: 10 geometric hits, 0 reported)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance (sloped): 708 modules in 31 instanced draw calls, 561420 triangles (LOD0 41 / LOD1 103 / LOD2 564)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance (sloped): every planned module drawn (708); LOD0 <= 10 m (whole perimeter bank), LOD1 <= 40 m, LOD2 to the 170 m reach
+UNIT PASS MA-1 plots stacked north-south with east-west entrance (sloped): 595 drawn joints meet exactly in 3D (centre-line gap 1.5e-5 m, bank-foot step at straight joints <= 0.057 m); 0 exposed module ends
+UNIT PASS MA-1 plots stacked north-south with east-west entrance (sloped): every instanced mesh reuses the shared kit geometries and the two shared materials (no per-layer copies)
+UNIT PASS MA-1 plots stacked north-south with east-west entrance (sloped): 10620 bank-foot samples never float above the drawn ground (max 1.7e-6 m) and sink at most 0.201 m
+UNIT PASS MA-1 plots stacked north-south with east-west entrance (sloped): every bank object presentationOnly / displayOnly / non-pickable / castShadow false (32 objects)
+UNIT PASS two 40 x 32 m plots (delta review R1-1) (flat): 765 modules in 31 instanced draw calls, 630646 triangles (LOD0 54 / LOD1 99 / LOD2 612)
+UNIT PASS two 40 x 32 m plots (delta review R1-1) (flat): every planned module drawn (765); LOD0 <= 10 m (whole perimeter bank), LOD1 <= 40 m, LOD2 to the 170 m reach
+UNIT PASS two 40 x 32 m plots (delta review R1-1) (flat): 645 drawn joints meet exactly in 3D (centre-line gap 1.4e-5 m, bank-foot step at straight joints <= 0.018 m); 0 exposed module ends
+UNIT PASS budget: banks add 630646 triangles on the two-rack fixture (<= 700k)
+UNIT PASS two 40 x 32 m plots (delta review R1-1) (flat): every instanced mesh reuses the shared kit geometries and the two shared materials (no per-layer copies)
+UNIT PASS two 40 x 32 m plots (delta review R1-1) (flat): 11475 bank-foot samples never float above the drawn ground (max 8.7e-7 m) and sink at most 0.082 m
+UNIT PASS two 40 x 32 m plots (delta review R1-1) (flat): every bank object presentationOnly / displayOnly / non-pickable / castShadow false (32 objects)
+UNIT PASS two 40 x 32 m plots (delta review R1-1): banks are never raycast targets (vertical ray through a perimeter module: 3 geometric hits, 0 reported)
+UNIT PASS two 40 x 32 m plots (delta review R1-1) (sloped): 765 modules in 31 instanced draw calls, 630646 triangles (LOD0 54 / LOD1 99 / LOD2 612)
+UNIT PASS two 40 x 32 m plots (delta review R1-1) (sloped): every planned module drawn (765); LOD0 <= 10 m (whole perimeter bank), LOD1 <= 40 m, LOD2 to the 170 m reach
+UNIT PASS two 40 x 32 m plots (delta review R1-1) (sloped): 645 drawn joints meet exactly in 3D (centre-line gap 1.4e-5 m, bank-foot step at straight joints <= 0.072 m); 0 exposed module ends
+UNIT PASS two 40 x 32 m plots (delta review R1-1) (sloped): every instanced mesh reuses the shared kit geometries and the two shared materials (no per-layer copies)
+UNIT PASS two 40 x 32 m plots (delta review R1-1) (sloped): 11475 bank-foot samples never float above the drawn ground (max 1.2e-6 m) and sink at most 0.230 m
+UNIT PASS two 40 x 32 m plots (delta review R1-1) (sloped): every bank object presentationOnly / displayOnly / non-pickable / castShadow false (32 objects)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2) (flat): 742 modules in 31 instanced draw calls, 599552 triangles (LOD0 53 / LOD1 82 / LOD2 607)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2) (flat): every planned module drawn (742); LOD0 <= 10 m (whole perimeter bank), LOD1 <= 40 m, LOD2 to the 170 m reach
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2) (flat): 619 drawn joints meet exactly in 3D (centre-line gap 3.3e-5 m, bank-foot step at straight joints <= 0.040 m); 0 exposed module ends
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2) (flat): every instanced mesh reuses the shared kit geometries and the two shared materials (no per-layer copies)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2) (flat): 11130 bank-foot samples never float above the drawn ground (max 1.5e-6 m) and sink at most 0.104 m
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2) (flat): every bank object presentationOnly / displayOnly / non-pickable / castShadow false (32 objects)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2): banks are never raycast targets (vertical ray through a perimeter module: 3 geometric hits, 0 reported)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2) (sloped): 742 modules in 31 instanced draw calls, 599552 triangles (LOD0 53 / LOD1 82 / LOD2 607)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2) (sloped): every planned module drawn (742); LOD0 <= 10 m (whole perimeter bank), LOD1 <= 40 m, LOD2 to the 170 m reach
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2) (sloped): 619 drawn joints meet exactly in 3D (centre-line gap 3.3e-5 m, bank-foot step at straight joints <= 0.056 m); 0 exposed module ends
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2) (sloped): every instanced mesh reuses the shared kit geometries and the two shared materials (no per-layer copies)
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2) (sloped): 11130 bank-foot samples never float above the drawn ground (max 3.1e-6 m) and sink at most 0.169 m
+UNIT PASS rotated 53 x 41 m stand (delta review 2 R2-2) (sloped): every bank object presentationOnly / displayOnly / non-pickable / castShadow false (32 objects)
+UNIT PASS no layout -> empty bank group, nothing drawn
+UNIT PASS banks not ready -> nothing drawn (no placeholder)
+UNIT PASS rebuilds: 310 per-layer instanced meshes disposed exactly once; 43 shared kit geometries / materials untouched
+UNIT PASS unmount: all 43 shared kit geometries / materials disposed exactly once
+UNIT PASS pending textures: no bank group yet (never drawn untextured); diagnostics report state pending
+UNIT PASS ready: sibling 'surround-hedgerow-banks' mounted beside the hedgerow trees (779 modules, 31 draw calls; 2 materials, 3 textures)
+UNIT PASS diagnostics expose the WebGL context antialias flag (null under the fake renderer)
+UNIT PASS stand switch: old bank group's 31 instanced meshes disposed once; 36 shared geometries / materials / textures kept
+UNIT PASS double destroy: all 28 instanced meshes + 36 shared kit resources disposed exactly once
+UNIT PASS remount: fresh bank group with 67 live GPU resources (cached images attach at once)
+UNIT PASS remount -> destroy: every bank GPU resource released exactly once
+UNIT PASS payload atob failure: banks unavailable and absent; stand, surround and realistic hedgerow trees unaffected
+UNIT PASS bank texture failure: banks failed and absent; stand, surround and realistic hedgerow trees unaffected
+UNIT HEDGEROW-FOUNDATION PASS: 205 assertions
+PASS U26 test-hedgerow-foundation.mjs (HEDGEROW-FOUNDATION PASS: 205 assertions)
+UNIT PASS all nine Pass 5 LODs decode with the task packet pins, byte sizes, per-node triangle counts (Trunk / Crown) and per-form reference dims; no master GLB
+UNIT PASS per-form reference crownRadiusM is the measured p95 visible crown radius (interior 2.85 / edge 3.99 / open 4.24 m), applied per form
+UNIT PASS LOD2 = 120 triangles: Crown impostor (104, MASK, double-sided, its own sitka-spruce-impostor-<form> key) + Trunk bark (16); no authored alphaCutoff (glTF default 0.5) in the payload
+UNIT PASS textures embedded once each (zero duplication): three impostor atlases (1,634,908 / 1,860,340 / 1,776,802 B, pinned), the Pass 5 needle atlas, bark; the bark normal shared with pine
+UNIT PASS the 12 oak Pass 2 TREES model keys decode exactly as on the base commit 66d0efe3 (every vertex / index / colour array, reference, source and material field)
+UNIT PASS the edge model's open side is +X (crown +X reach 4.74 m vs -X 3.50 m; interior 3.40 / 3.25 m)
+UNIT PASS all three growth forms are drawn (tiers edge:lod2x16, interior:lod2x8, open:lod2x8); art variant -> form mapping mature / dominant / suppressed = interior / edge / open
+UNIT PASS 16 edge-form trees face +X out of the rack along the nearest boundary normal (worst deviation 12.97 deg <= 15 deg variation + 2 deg lean), each with its own subtle yaw variation (spread 25.0 deg)
+UNIT PASS interior and open-grown trees keep their display-hash yaw (no preferred facing)
+UNIT PASS scenario: three 300 px interior-form crowns centred 0.3 m past the old radius + 1 m margin are OFF screen for the old test, yet the LOD2 impostor it would pick reaches 0.79 / 0.81 / 1.16 m into the viewport (LOD1 cards 0.40 / -0.02 / 0.28 m)
+UNIT PASS the partly panned large crowns keep LOD0 (no early pop to the 120-triangle impostor): LODs 0/0/0, guardedEdgeTrees 1/1/1
+UNIT PASS a crown whose drawn geometry cannot reach the viewport (centre 9.74 m past the edge) still drops to the far LOD 2 (impostor)
+UNIT PASS panning a large crown from the edge into view keeps LOD0 throughout (no LOD2 flicker)
+UNIT PASS with a high engine crown base the LOD2 stub would end 1.12 / 5.52 / 5.74 m below the impostor crown (interior / edge / open): it is lengthened (same foot, same axis) to meet the crown where the reference model does
+UNIT PASS the impostor LOD draws the lengthened stub; LOD0 / LOD1 draw the unchanged engine trunk transform
+UNIT PASS at the reference dimensions (and whenever the stub already reaches the crown) the usual trunk transform is kept
+UNIT PASS picking an edge-form tree (pick proxy hit) reports its drawn tier: {"speciesId":"sitka-spruce","variant":"dominant","growthForm":"edge","lod":2,"source":"exports/sitka-spruce-mature-edge-lod2.glb","sourceSha256":"965ae9b821b826213139e671fe96fbb0dbe57dda478efbf598ad9ddc8a619e36","impostor":true,"hiddenForInspection":false}
+UNIT PASS after a LOD change the tier follows (LOD0, edge LOD0 GLB, not impostor); the drawn batches carry growth form / source / impostor in userData; stats.sitka.byForm counts per form x LOD
+UNIT PASS at LOD2 every Sitka tree draws its form's impostor (3 visible impostor batches, alphaTest 0.45, foliage role: foliage tint, no shadow receiving)
+UNIT PASS asset diagnostics report the Sitka tier source per form x LOD (pins, triangles, impostor), texture groups and impostor materials (draws=pass5)
+UNIT PASS the Crown Transparency toggle reaches the impostor materials (three Sitka cut-outs + the two oak Pass 2 crown shells; alphaTest scales with opacity) and restores 0.45 exactly
+UNIT PASS TREES pending (14 images held), CORE ready: the Sitka stump, snag and fallen log draw from the V2 asset pack on their decoded V2 textures; no procedural stand-in
+UNIT PASS meanwhile living Sitka (and oak) are hidden with invisible pick proxies: no V2 or procedural flash before the Pass 5 models
+UNIT PASS once the TREES images decode, living Sitka draws the Pass 5 models and the deadwood is unchanged (still the V2 asset pack while the workshop pack is pending)
+UNIT PASS mounted adapter: cold mount parks the 14 TREES images in their own group; living Sitka hidden, no rebuild yet
+UNIT PASS mounted adapter: CORE + pine settle (2 rebuilds) while TREES is pending: Sitka stump / snag / log drawn from the V2 asset pack (6 batches), ground on its asset texture, living Sitka still hidden
+UNIT PASS mounted adapter: TREES settling triggers exactly one more rebuild (3); living Sitka draws Pass 5; diagnostics report its tier {"speciesId":"sitka-spruce","variant":"dominant","growthForm":"edge","lod":2,"source":"exports/sitka-spruce-mature-edge-lod2.glb","sourceSha256":"965ae9b821b826213139e671fe96fbb0dbe57dda478efbf598ad9ddc8a619e36","impostor":true,"hiddenForInspection":false}
+UNIT PASS Sitka V2 deadwood waits on exactly the textures its stump / snag / log materials sample (cut-end, sitka-spruce-bark, sitka-spruce-bark-normal), no ground image
+UNIT PASS cold mount, first mounted frame: no procedural Sitka deadwood batch while its V2 textures are pending (stump / snag kept as invisible pick proxies, log not drawn)
+UNIT PASS one ground image held (CORE pending), TREES pending: the Sitka stump, snag and log draw from the V2 asset pack as soon as their own images decode (6 batches); no procedural stand-in
+UNIT PASS that ground image failing ("embedded texture sitka-rack-roughness failed to decode") keeps the Sitka deadwood on the V2 asset pack (no procedural stand-in)
+UNIT PASS TREES settling afterwards draws Pass 5 living Sitka; the deadwood stays V2
+UNIT PASS workshop precedence unchanged: once the workshop deadwood pack is ready it replaces the V2 stump, snag and log
+UNIT PASS while only the Sitka V2 bark is outstanding (oak / beech deadwood groups ready), Sitka deadwood stays hidden, not procedural
+UNIT PASS a genuine Sitka V2 deadwood texture failure ("embedded texture sitka-spruce-bark failed to decode") takes the explicit procedural fallback (stump-body / snag / fallen-log); oak / beech deadwood groups unaffected
+UNIT PASS a TREES texture failure ("embedded texture trees:beech-bark failed to decode") falls back to the V2 living Sitka (11,522-triangle LOD0, no impostor, sources models/sitka-spruce-dominant-lod2.glb) on CORE; deadwood unchanged
+UNIT PASS the countryside hedgerow oak / beech (which share the realistic textures) fall back to the stylised broadleaf trees ("TREES textures unavailable for shared oak / beech hedgerow trees")
+UNIT PASS CORE and TREES both failing restores the procedural safety net for living Sitka and its deadwood (no asset batch with missing textures)
+UNIT SITKA-PASS5 PASS: 38 assertions
+PASS U27 test-sitka-pass5.mjs (SITKA-PASS5 PASS: 38 assertions)
+UNIT PASS the six oak Pass 2 R2 LODs decode with the workshop pins, byte sizes, per-node triangle counts and per-form reference dims; no master GLB, no archived-copy input
+UNIT PASS the three art variants alias the interior form; budgets met for both forms (LOD0 11,736 / 11,774 in 8k-12k, LOD1 3,322 / 3,376 <= 3,400, LOD2 196 / 226 in 120-240)
+UNIT PASS per-form reference crownRadiusM is the owner-locked measured p95 visible crown radius (interior 4.11 m, open 8.30 m; manifest sessileOakPass2, locked R2)
+UNIT PASS LOD2 = the opaque multi-lobe crown shell (Crown, OPAQUE, double-sided, own sessile-oak-impostor-<form> key) + a bark stub; oak trunk bark 2.6 and limbs 1.6 on one set of bark maps; the Sitka impostors stay MASK
+UNIT PASS the five oak Pass 2 textures (bark, bark normal, leaf atlas, two crown-shell bakes) are embedded once each from textures/oak-pass2 (zero duplication; the pilot oak textures are gone)
+UNIT PASS all 9 Sitka spruce Pass 5 TREES models decode exactly as on the base commit 17025bd3 (every array and field)
+UNIT PASS oaks whose crown reaches their rack boundary (distance <= max(3 m, crown radius)) draw the open-grown form, the others the interior form; exactly at the 3 m band open, 5 cm beyond interior
+UNIT PASS engine heightM / dbhCm / crownBaseM / radiusM drive both forms through their own reference (max transform error 2.25e-6); both forms keep the display yaw
+UNIT PASS diagnostics: build oak forms {"interior":9,"open":9} (Sitka counters untouched), layer byForm {"open":[0,0,9],"interior":[0,0,9]}; the three art variants share ONE interior bucket group (2 LOD2 batches: trunk + shell), the open form one more (2)
+UNIT PASS adjoining racks: oaks 1 m from a boundary shared with another shown rack keep the interior form; outer-perimeter oaks and the middle rack's exposed side beyond its neighbours draw open ({"ADJ-W-OUT":"open","ADJ-M-SEAM-E":"interior","ADJ-M-SEAM-W":"interior","ADJ-M-CENTRE":"interior","ADJ-M-SOUTH":"open","ADJ-M-NORTH-SIDE":"open","ADJ-M-NEAR-END":"interior","ADJ-E-OUT":"open","ADJ-E-SEAM":"interior"}); middle rack exposed boundary 80 m of 240 m
+UNIT PASS a rack with no exposed boundary draws interior oaks (not counted as missing a polygon); without a polygon interior; without a neighbour list every edge counts as exposed
+UNIT PASS scenario: three 571 px open-grown oak crowns centred 0.1 m past the old radius + 1 m margin are OFF screen for the old test, yet the LOD2 shell reaches 1.40 / 0.77 / 0.01 m and the LOD1 cards 1.84 / 1.87 / 1.27 m into the viewport
+UNIT PASS the partly panned large oak crowns keep LOD0 (no early pop to the crown shell): LODs 0/0/0, guardedEdgeTrees 3/3/3
+UNIT PASS an open oak whose drawn-geometry box cannot reach the viewport (centre 16.08 m past the edge) still drops to the far LOD (crown shell)
+UNIT PASS panning the large open oak from the edge into view keeps LOD0 throughout (no shell flicker)
+UNIT PASS with a high engine crown base the oak LOD2 stub would end 5.12 m below the crown shell: it is lengthened to meet it (oak build diagnostics count it, not Sitka's)
+UNIT PASS picking an edge oak (pick proxy) reports its drawn tier: {"speciesId":"sessile-oak","variant":"open","growthForm":"open","lod":2,"source":"exports/sessile-oak-mature-open-lod2.glb","sourceSha256":"72a0176d3f4724e0b902b061c26261380a5ec99da32455da6720bc0d5385d142","impostor":true,"hiddenForInspection":false}
+UNIT PASS after a LOD change the oak tier follows (interior LOD0 GLB); stats.oak.byForm counts per form x LOD
+UNIT PASS at LOD2 every oak draws its form's crown shell (2 visible shell batches, foliage role: casts but does not receive shadows, like the leaves)
+UNIT PASS asset diagnostics report the oak Pass 2 tier source per form x LOD (pins, crown shell), its five textures and the shell materials (draws=pass2)
+UNIT PASS the Crown Transparency toggle reaches the two oak crown shells and restores them exactly
+UNIT PASS cold mount: the oak deadwood waits on exactly its own V2 textures (cut-end, sessile-oak-bark, sessile-oak-bark-normal) and draws no procedural stand-in meanwhile
+UNIT PASS TREES pending (14 images held), oak V2 deadwood textures decoded: the oak stump, snag and log draw from the V2 asset pack (6 batches, never a Pass 2 TREES texture); living oak hidden (no flash)
+UNIT PASS once the TREES images decode, living oak draws Pass 2 and the deadwood is unchanged
+UNIT PASS mounted adapter: diagnostics.oak reports the living oak hidden while TREES is pending; its stump / snag / log already drawn from V2 (6 batches)
+UNIT PASS mounted adapter: once TREES settles diagnostics.oak reports Pass 2 (forms {"interior":1,"open":0}) and the drawn tier {"speciesId":"sessile-oak","variant":"dominant","growthForm":"interior","lod":2,"source":"exports/sessile-oak-mature-lod2.glb","sourceSha256":"448af11e76b6b562ceb1321d3f9b627d5f91d3062b5fa7d917ff0aefbc94b337","impostor":true,"hiddenForInspection":false}
+UNIT PASS a TREES texture failure falls back to the V2 living oak (no growth forms, no crown shell, sources models/sessile-oak-suppressed-lod2.glb, models/sessile-oak-mature-lod2.glb, models/sessile-oak-dominant-lod2.glb)
+UNIT OAK-PASS2 PASS: 27 assertions
+PASS U28 test-oak-pass2.mjs (OAK-PASS2 PASS: 27 assertions)
+UNIT PASS the nine beech Pass 2 LODs decode with the workshop pins, byte sizes, per-node triangle counts (LOD0 10800 / 10800 / 10740, LOD1 3190 / 3190 / 3176 <= 3,400, LOD2 862 / 862 / 850) within the manifest budgets; no master GLB, no pilot beech
+UNIT PASS the three art variants alias the interior form; per-form references are the owner-locked master measured dims (interior 19.998 / 0.4291 / 6.641 / 4.536, edge 19.774 / 0.43 / 5.06 / 4.853, open 17.526 / 0.43 / 2.284 / 7.616)
+UNIT PASS every beech LOD (LOD2 included) = trunk bark + crown branches + leaf cards on ONE bark material (OPAQUE, normal scale 1.0) and ONE leaf material (MASK, double-sided, leaf normal scale 1.0); no impostor, no crown shell
+UNIT PASS the edge form opens toward glTF +X (crown reach +X / -X: 7.24 / 2.83, 7.31 / 2.99, 7.71 / 3.29 m); the interior form is centred
+UNIT PASS the four beech Pass 2 textures (bark, bark normal, leaf atlas, leaf atlas normal) are embedded once each, byte-identical to the image inside all 9 GLBs (zero duplication)
+UNIT PASS all 21 Sitka spruce Pass 5 and oak Pass 2 R2 TREES models decode exactly as on the base commit 66d0efe3 (every array and field)
+UNIT PASS a beech exposed on one side within max(3 m, crown radius) draws the edge form, at an outer corner (two sides) the open-grown form, every other the interior form; exactly at the 3 m band edge, 5 cm beyond interior
+UNIT PASS edge beeches turn their open side (+X) exactly along the outward normal of the nearest exposed boundary (yaw error 0, drawn +X . outward >= 1.0000 with the display lean); interior / open beeches have no facing
+UNIT PASS engine heightM / dbhCm / crownBaseM / radiusM drive all three forms through their own reference (max transform error 2.28e-6); interior / open keep the display yaw
+UNIT PASS diagnostics: build beech forms {"interior":9,"edge":7,"open":4} (oak / Sitka counters untouched), layer byForm {"edge":[0,0,7],"open":[0,0,4],"interior":[0,0,9]}; the three art variants share ONE interior bucket group (3 LOD2 batches: trunk, branches, leaves), edge and open one each
+UNIT PASS adjoining racks: beeches 1 m from a boundary shared with another shown rack keep the interior form; outer-perimeter beeches draw edge, outer corners open, and the middle rack's exposed side beyond its neighbours edge ({"BA-W-OUT":"edge","BA-W-SEAM":"interior","BA-M-SEAM-E":"interior","BA-M-SEAM-W":"interior","BA-M-CENTRE":"interior","BA-M-SOUTH":"edge","BA-M-NORTH-SIDE":"edge","BA-M-NORTH-CORNER":"open","BA-M-NEAR-END":"interior","BA-E-OUT":"edge","BA-E-SEAM":"interior","BA-E-CORNER":"open"})
+UNIT PASS across a 4 m extraction-rack strip between two racks the beeches stay interior (exposed boundary 120 m of 200 m: the strip side is shared); an 8 m gap is an opening (edge), as is the boundary of a rack shown alone; the oak's single 0.5 m probe is unchanged
+UNIT PASS a 6 m rack exposed on both flanks draws open-grown beeches; a rack with no exposed boundary draws interior beeches; without a polygon interior; without a neighbour list every edge counts as exposed
+UNIT PASS scenario: three 571 px edge-form beech crowns (open side turned west) centred 0.1 m past the old radius + 1 m margin are OFF screen for the old test, yet the LOD2 cards reach 4.15 / 4.06 / 4.06 m and the LOD1 cards 3.48 / 3.36 / 3.36 m into the viewport
+UNIT PASS the partly panned large beech crowns keep LOD0 (no early pop to LOD2 while foliage can show): LODs 0/0/0, guardedEdgeTrees 3/3/2
+UNIT PASS an edge beech whose drawn-geometry box cannot reach the viewport (centre 15.15 m past the edge) still drops to the far LOD (LOD2 GLB)
+UNIT PASS panning the large edge beech from the edge into view keeps LOD0 throughout (no LOD2 flicker)
+UNIT PASS picking an edge beech (pick proxy, exact ray) reports its drawn tier: {"speciesId":"beech","variant":"edge","growthForm":"edge","lod":2,"source":"exports/glb/beech_edge_lod2.glb","sourceSha256":"e3fceb3a5bd819081acdc2d420665a9f9836b6554a10e44e5c051f44ade21b28","impostor":false,"hiddenForInspection":false}
+UNIT PASS after a LOD change the beech tier follows (open LOD0 / interior LOD0 GLBs); stats.beech.byForm counts per form x LOD
+UNIT PASS every beech form x LOD shares ONE bark and ONE leaf material (zero per-tree / per-form copies); asset diagnostics report the beech Pass 2 tier source per form x LOD (pins), its four textures and draws=pass2 next to oak pass2 / Sitka pass5
+UNIT PASS the Crown Transparency toggle reaches the shared beech leaf material and restores it exactly (alphaTest 0.45, double-sided, opaque pass)
+UNIT PASS the countryside hedgerow beeches draw the Pass 2 interior form (never edge / open), their crowns narrowed to the layout clearance envelope (crownFitXZ 0.7735 / 0.8061 / 0.8108; oak 1)
+UNIT PASS drawn hedgerow beech crowns reach 0.2165 / 0.2256 / 0.2269 x h, inside the layout envelope 0.2165 / 0.2257 / 0.2270 x h (un-narrowed interior: 0.2799 x h); trunks keep the uniform scale; the hedgerow oak is not narrowed (0.2739 x h)
+UNIT PASS cold mount: the beech deadwood waits on exactly its own V2 textures (beech-bark, beech-bark-normal, cut-end) and draws no procedural stand-in meanwhile; living beech hidden
+UNIT PASS TREES pending (14 images held), beech V2 deadwood textures decoded: the beech stump, snag and log draw from the V2 asset pack (6 batches, never a Pass 2 TREES texture); living beech hidden (no flash)
+UNIT PASS once the TREES images decode, living beech draws Pass 2 (one leaf material with the leaf atlas + its normal map for every form / LOD), the deadwood is unchanged, and the oak leaves stay without a normal map
+UNIT PASS mounted adapter: diagnostics.beech reports the living beech hidden while TREES is pending; its stump / snag / log already drawn from V2 (6 batches)
+UNIT PASS mounted adapter: once TREES settles diagnostics.beech reports Pass 2 (forms {"interior":1,"edge":1,"open":0}) and the drawn tiers {"speciesId":"beech","variant":"suppressed","growthForm":"interior","lod":2,"source":"exports/glb/beech_interior_lod2.glb","sourceSha256":"61e115998c3802215ff7c33870c60d97406ddafd9dde5a569c62cc890d8ae194","impostor":false,"hiddenForInspection":false} / {"speciesId":"beech","variant":"edge","growthForm":"edge","lod":2,"source":"exports/glb/beech_edge_lod2.glb","sourceSha256":"e3fceb3a5bd819081acdc2d420665a9f9836b6554a10e44e5c051f44ade21b28","impostor":false,"hiddenForInspection":false}
+UNIT PASS a TREES texture failure falls back to the V2 living beech (no growth forms, no facing, sources models/beech-mature-lod2.glb, models/beech-dominant-lod2.glb, models/beech-suppressed-lod2.glb)
+UNIT BEECH-PASS2 PASS: 29 assertions
+PASS U29 test-beech-pass2.mjs (BEECH-PASS2 PASS: 29 assertions)
+OVERALL: PASS (29 passed, 0 failed)

@@ -1,0 +1,40 @@
+(node:218075) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://~/.t3/worktrees/CCF-Primary/t3-cdaf3029-926e5c06e78e425d/Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/vendor/three.module.min.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to ~/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS HEDGEROW block in geometry.js matches hedgerow-provenance.json (2863586 bytes, sha256 7ae67e8a10fa..)
+PASS HEDGEROW block sits between TREES and DEADWOOD while REGEN stays last
+PASS decoded 4 Hawthorn Pass 2 models (seed-01 + seed-02 x LOD1 + LOD2)
+PASS all 4 hawthorn models match workshop triangle counts (2008/700, 2186/688), <= 3 primitives, COLOR_0 tint, -0.05 m burial
+PASS one shared 1k hawthorn texture set (bark albedo + bark normal + foliage cutout; foliage normal omitted)
+PASS all 3 shared hawthorn 1k textures embedded once and decode byte-for-byte to workshop SHA-256 pins
+PASS ASSET_SPECIES unchanged (hawthorn never enters stand simulation species)
+PASS Node (no Image): primitives.hedgerow ready immediately
+PASS both hawthorn seeds x LOD1/2 share 1 bark material (normalScale 1.5, COLOR_0) and 1 foliage material (alphaTest 0.45, DoubleSide, COLOR_0)
+PASS oak and beech hedgerow models reuse exact BufferGeometries from TREES (zero geometry copies)
+PASS the hedgerow oak LOD2 is the oak Pass 2 crown shell: shared geometry and shell texture on its own hedgerow material (never the leaf atlas)
+PASS MG-06 stand crown-opacity toggle leaves hedgerow foliage materials opaque
+PASS every SURROUND_HEDGEROW_MODELS.crownEnvelopeM >= decoded max radial vertex envelope across LOD1 & LOD2, at the layout reference height (hawthorn-01=4.009<=4.01, hawthorn-02=4.117<=4.12, oak=5.477<=6.87, beech-01=4.979<=4.98, beech-02=5.189<=5.19, beech-03=5.220<=5.22)
+PASS two 40 x 40 m racks: all 278 hedgerow trees clear >= 1 m under conservative crownEnvelopeM (worst env 1.150 m, worst p95 1.960 m; 15 standards)
+PASS pentagon: all 276 hedgerow trees clear >= 1 m under conservative crownEnvelopeM (worst env 1.150 m, worst p95 2.008 m; 11 standards)
+PASS 16 x 80 m pine lanes: all 272 hedgerow trees clear >= 1 m under conservative crownEnvelopeM (worst env 1.150 m, worst p95 1.990 m; 18 standards)
+PASS three 20 x 48 m lanes: all 269 hedgerow trees clear >= 1 m under conservative crownEnvelopeM (worst env 1.150 m, worst p95 2.018 m; 16 standards)
+PASS irregular stand: all 270 hedgerow trees clear >= 1 m under conservative crownEnvelopeM (worst env 1.150 m, worst p95 2.001 m; 18 standards)
+PASS layout mixes hawthorn-01 (61), hawthorn-02 (61), oak (80), beech (70) and keeps stream willows (69)
+PASS perimeter hedgerow standards (18): hawthorn primary backbone (14), with oak and beech interspersed
+PASS rack entrance gap preserved (clear 4.632..5.368 m, 0 stems inside)
+PASS hedgerow layer draws 272 trees (33 LOD1 near, 239 LOD2 far; 35 draw calls, 221310 tris, 0 simulated)
+PASS exact ground contact across 742 instance matrices (max Y delta 2.09e-6 m; 5 cm burial preserved)
+PASS every hedgerow tree object flagged presentationOnly / displayOnly / non-pickable / castShadow false (36 objects)
+PASS hedgerow trees are never raycast targets (vertical ray through standard: 16 stock hits, 0 reported)
+PASS pending textures: stylised broadleaf fallback stays visible in surround, sibling hedgerow group absent (never empty)
+PASS ready: sibling 'surround-hedgerow-trees' mounted (278 trees, 32 draw calls), stylised broadleaf hidden, stream willows visible
+PASS hedgerow group uses exactly 7 shared materials (bark+foliage x 3 species + the oak crown shell) and 10 shared textures (3 hawthorn + 4 oak incl. the shell bake + 3 beech)
+PASS stand switch: old hedgerow group's 32 instanced meshes disposed once; 40 shared geometries/materials/textures preserved
+PASS double destroy: all 32 instanced meshes + 40 shared geometries/materials/textures disposed exactly once (zero leaks, zero double-dispose)
+PASS remount: fresh sibling hedgerow-trees group mounted
+PASS remount: all 72 fresh GPU resources live
+PASS remount -> destroy: all 72 GPU resources released exactly once
+PASS payload atob failure: hedgerow unavailable, stylised broadleaf fallback stays visible, stand + CORE unaffected
+PASS hawthorn texture failure: hedgerow failed, stylised broadleaf fallback stays visible, stand + CORE unaffected
+HEDGEROW-HAWTHORN-OAK-BEECH PASS: 35 assertions
