@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>SitkaP1.Core.WoodlandImportUploads.Tests</AssemblyName>
+    <RootNamespace>SitkaP1.Core.WoodlandImport.Uploads.Tests</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!-- Pure BCL: the importer, inspection and upload sources plus this folder's own files. No ProjectReference, PackageReference or P0 binary. -->
+  <ItemGroup>
+    <Compile Include="../../../src/Core/WoodlandImport/**/*.cs" />
+  </ItemGroup>
+</Project>
