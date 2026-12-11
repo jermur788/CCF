@@ -487,6 +487,7 @@ Year0RackClearanceTests.Register();
 ExtrapolationTests.Register();
 PlantingSpotLightTests.Register();
 BrowseFormDamageTests.Register();
+Demo1ExtractionCorridorTests.Register();
 int result = T.RunAll();
 Directory.Delete(scratch, recursive: true);
 return result;

@@ -1,0 +1,45 @@
+FAIL Small: deterministic genesis, rack membership and composition
+System.InvalidOperationException: Exact stocking at matrix size. Expected 336, got 299.
+PASS Small: surround and no gateway overlap
+PASS Small: pure-forestry defaults and ten deterministic years
+FAIL Medium: deterministic genesis, rack membership and composition
+System.InvalidOperationException: Exact stocking at matrix size. Expected 1008, got 860.
+PASS Medium: surround and no gateway overlap
+PASS Medium: pure-forestry defaults and ten deterministic years
+FAIL Standard: deterministic genesis, rack membership and composition
+System.InvalidOperationException: Exact stocking at matrix size. Expected 1344, got 1035.
+PASS Standard: surround and no gateway overlap
+PASS Standard: pure-forestry defaults and ten deterministic years
+FAIL Large: deterministic genesis, rack membership and composition
+System.InvalidOperationException: Exact stocking at matrix size. Expected 2520, got 1638.
+PASS Large: surround and no gateway overlap
+PASS Large: pure-forestry defaults and ten deterministic years
+FAIL Micro-centre boundary: deterministic genesis, rack membership and composition
+SitkaP1.Core.P1Refusal: 8 racks across 33 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+FAIL Micro-centre boundary: surround and no gateway overlap
+SitkaP1.Core.P1Refusal: 8 racks across 33 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+FAIL Micro-centre boundary: pure-forestry defaults and ten deterministic years
+SitkaP1.Core.P1Refusal: 8 racks across 33 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+FAIL Light-centre boundary: deterministic genesis, rack membership and composition
+SitkaP1.Core.P1Refusal: 8 racks across 30 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+FAIL Light-centre boundary: surround and no gateway overlap
+SitkaP1.Core.P1Refusal: 8 racks across 30 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+FAIL Light-centre boundary: pure-forestry defaults and ten deterministic years
+SitkaP1.Core.P1Refusal: 8 racks across 30 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+PASS Ten years without mature edge trees
+FAIL Typed recipe refusals and the near-cap boundary
+SitkaP1.Core.P1Refusal: 8 racks across 33 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+FAIL Mature-edge opt-in is refused for custom woodlands, other mixes and presets
+SitkaP1.Core.P1Refusal: clearExtractionRackCorridors is only valid on a Demo 1 rectangular recipe (rectangularBoundaryCellOwnership)
+FAIL Boundary ownership: every in-range width and rack count generates with each cell in one rack
+System.InvalidOperationException: 30 x 40 m, 2 racks, edges False: exact stocking (rounded half up). Expected 252, got 210.
+FAIL Boundary ownership is deterministic, western, and absent from legacy recipes
+SitkaP1.Core.P1Refusal: 8 racks across 33 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+FAIL Mature-edge key is append-only and canonical in both decoders
+System.InvalidOperationException: Only the true mature-edge key is appended. Expected {"generatorId":"ccf-2d-forest-maker","generatorVersion":1,"presetId":null,"widthM":40,"lengthM":40,"laneCount":2,"startAgeYears":25,"stemsPerHa":2100,"seed":20261210,"speciesMix":"CustomSplit","oakPercent":25,"beechPercent":15,"clearExtractionRackCorridors":true,"includeMatureEdgeBroadleaves":true}, got {"generatorId":"ccf-2d-forest-maker","generatorVersion":1,"presetId":null,"widthM":40,"lengthM":40,"laneCount":2,"startAgeYears":25,"stemsPerHa":2100,"seed":20261210,"speciesMix":"CustomSplit","oakPercent":25,"beechPercent":15,"includeMatureEdgeBroadleaves":true,"clearExtractionRackCorridors":true}.
+PASS Save v3 restores advanced woodland with mature edge trees
+PASS Save v3 restores advanced woodland without mature edge trees
+PASS Surround derives across every in-range rectangle and rack count
+PASS Surround fits custom setback and gateway widths
+PASS Surround refuses invalid bounds, setbacks and gateway widths
+14/29 passed, 15 failed
