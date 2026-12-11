@@ -240,11 +240,13 @@ ok(camState() === camBefore && sameAngle(cam.polarAngleDeg, anglesBefore.polar) 
 const targetOpen = d().camera.target[0];
 
 // ---- 2. While open ---------------------------------------------------------------------------------------------------
+// Wave 2 (2026-12-11): the inspection is a camera state, not a lock. The page's zoom buttons zoom the inspection camera (it
+// stays open, aim unchanged); pan / fit / overhead / focus end it at once (checked after section 3).
 const zoomOpen = d().camera.zoom;
 a.setCamera({ kind: 'zoom', step: 1 });
-a.setCamera({ kind: 'pan', east: 1, south: 0 });
-a.setCamera({ kind: 'fit' });
-ok(d().camera.zoom === zoomOpen && Math.abs(d().camera.target[0] - targetOpen) < 1e-9, 'page camera commands (zoom, pan, fit) do nothing while inspecting');
+ok(a.getCropInspectionState().active && d().camera.zoom > zoomOpen && Math.abs(d().camera.target[0] - targetOpen) < 1e-9,
+  'the page zoom buttons zoom the open inspection (it stays open, the aim is unchanged)');
+a.setCamera({ kind: 'zoom', step: -1 });
 const az0 = d().camera.azimuthAngleDeg;
 ok(a.stepCropInspectionCamera('ArrowRight', {}) === true && Math.abs(((d().camera.azimuthAngleDeg - az0 + 540) % 360) - 180 - 15) < 0.01, 'Right arrow walks 15 degrees round the tree');
 {
@@ -314,6 +316,18 @@ const zoomAfter = d().camera.zoom;
 a.setCamera({ kind: 'zoom', step: 1 });
 ok(d().camera.zoom > zoomAfter, 'after close the page camera commands work again');
 a.setCamera({ kind: 'zoom', step: -1 });
+
+// Wave 2: any other page camera command ends an open inspection at once (no glide back, no second press) and then runs.
+for (const command of [{ kind: 'pan', east: 1, south: 0 }, { kind: 'fit' }]) {
+  ended = [];
+  a.openCropInspection(spec());
+  const tgt = d().camera.target.slice();
+  a.setCamera(command);
+  ok(!a.getCropInspectionState().active, `a ${command.kind} command ends the open inspection at once`);
+  await flush();
+  ok(ended.join() === 'camera', `the page is told once (reason "camera") after ${command.kind}`);
+  if (command.kind === 'pan') ok(Math.abs(d().camera.target[0] - tgt[0]) > 1e-6, 'and the pan still runs from the restored stand view');
+}
 
 // ---- 4. Animated flight: Esc mid-flight reverses, a second Esc lands at once --------------------------------------------
 const before2 = sceneSnapshot();

@@ -1016,9 +1016,10 @@ function buildContactShadowGeometry() {
 // Soft gold halo band (RGBA): transparent at both edges, peaking just inside the crown edge. rings: the band's four radii
 // (fade in, full, full, fade out) as a share of the unit radius.
 export const HALO_RINGS = Object.freeze([0.62, 0.84, 0.97, 1.12]);
-// The "Show Crop Candidates" halo is a slimmer band (half the width, same outer edge), so the candidates read crisply
-// without crowding the map.
-export const CANDIDATE_HALO_RINGS = Object.freeze([0.87, 0.97, 1.04, 1.12]);
+// Wave 2 (2026-12-11, owner): Show Crop Candidates / Show Habitat Candidates draw a bright, solid, unfilled ring instead of a
+// soft filled halo, so a candidate reads crisply against the forest floor. The ring is one even band: inner and outer radius
+// as a share of the ring radius (no fade, no fill inside it).
+export const CANDIDATE_RING_BAND = Object.freeze([0.9, 1.0]);
 function buildHaloGeometry(rings = HALO_RINGS) {
   const segs = 40;
   const alpha = [0.0, 0.85, 0.85, 0.0];
@@ -1200,14 +1201,15 @@ export const MG_COLOURS = Object.freeze({
   neutral: 0xdfe6ea, // MG-03 unselected competitor
   draftOrange: 0xf2ad76, // local Fell draft (not yet in the plan)
   previewBlue: 0x91c6fa, // Plant / Spot Clear placement preview
-  candidateAmber: 0xf0a63a, // "Show Crop Candidates" halo (amber/gold, warmer than the retained Crop gold)
-  habitatGreen: 0x3f9b54, // "Show Habitat Candidates" halo and the retained Habitat Tree ring (forest green)
+  candidateAmber: 0xffc23d, // "Show Crop Candidates" ring (bright amber/gold, warmer than the retained Crop gold; Wave 2 brighter)
+  habitatGreen: 0x3f9b54, // the retained Habitat Tree ring (forest green)
+  candidateHabitatGreen: 0x7be89a, // "Show Habitat Candidates" ring (bright green, readable over dark crowns; Wave 2)
 });
 // MG-01: stroke strengths for ordinary and selected Crop Trees.
 export const CROP_RING_SOFT_OPACITY = 0.46;
 export const CROP_RING_SELECTED_OPACITY = 1.0;
-// MG-02: the teaching ring radius (spec A-05). Guidance only: the lower end of the
-// owner's 10-12 m rule of thumb, never an eligibility test.
+// MG-02: the teaching ring radius (spec A-05). Guidance only: the lower end of the owner's 10-12 m rule of thumb, never an
+// eligibility test. The stand view no longer draws this ring (Wave 2, 2026-12-11); the value stays for diagnostics/tests.
 export const CROP_SPACING_RING_M = 10;
 // MG-07: ruler tick spacing in engine world metres (minor 5 m, labelled major 10 m), as in the 2D ruler.
 export const RULER_STEP_M = 5;
@@ -1215,8 +1217,8 @@ export const RULER_STEP_M = 5;
 export const CROWN_INSPECT_OPACITY = 0.36;
 // Canopy-height marks (owner Option 1, CCF-2D-25D-CANOPY-20261202): every tree-level management mark floats this far above
 // its tree's authoritative crown apex, groundY + heightM (the drawn crowns, procedural and asset, end exactly there), so
-// opaque crowns never hide it. The 10 m Crop Tree spacing ring floats SPACING_RING_CLEARANCE_M above the highest living
-// apex whose stem is within 10 m of the focal tree. Presentation offsets only; no tree, sapling or simulation value changes.
+// opaque crowns never hide it. SPACING_RING_CLEARANCE_M was the 10 m spacing ring's lift (ring removed in Wave 2; kept in the
+// canopy diagnostics). Presentation offsets only; no tree, sapling or simulation value changes.
 export const OVERHEAD_CLEARANCE_M = 0.5;
 export const SPACING_RING_CLEARANCE_M = 0.65;
 // Competitor connector arcs: polyline samples per link (the arc clears every living crown apex it passes over), and the
@@ -1779,7 +1781,7 @@ export function createSharedPrimitives() {
     unitCollar,
     unitContactShadow: buildContactShadowGeometry(),
     unitHalo: buildHaloGeometry(),
-    unitHaloThin: buildHaloGeometry(CANDIDATE_HALO_RINGS),
+    unitCandidateRing: geometryFromPositions(arcBandPositions(CANDIDATE_RING_BAND[0], CANDIDATE_RING_BAND[1], 1, 1, 72), 'mg-candidate-ring'),
     // Management graphics (MG-01..MG-10): shared unit shapes, instanced per build.
     unitThinRing: buildUnitThinRingGeometry(),
     unitDottedRing: buildUnitDottedRingGeometry(),
@@ -1845,8 +1847,9 @@ export function createSharedPrimitives() {
     stake: new MeshLambertMaterial({ color: 0x6b5034 }),
     collar: new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide }),
     // Candidate filters (engine Crop / Habitat candidates) and the retained Habitat Tree ring. Display only.
-    candidateCropHalo: new MeshBasicMaterial({ color: MG_COLOURS.candidateAmber, vertexColors: true, transparent: true, opacity: 0.7, depthWrite: false, side: DoubleSide }),
-    candidateHabitatHalo: new MeshBasicMaterial({ color: MG_COLOURS.habitatGreen, vertexColors: true, transparent: true, opacity: 0.75, depthWrite: false, side: DoubleSide }),
+    // Solid, unfilled and fully opaque (Wave 2): one even band, no vertex-colour fade.
+    candidateCropHalo: new MeshBasicMaterial({ color: MG_COLOURS.candidateAmber, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide }),
+    candidateHabitatHalo: new MeshBasicMaterial({ color: MG_COLOURS.candidateHabitatGreen, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide }),
     habitatRing: new MeshBasicMaterial({ color: MG_COLOURS.habitatGreen, transparent: true, opacity: 0.95, depthWrite: false, side: DoubleSide }),
   };
   for (const [name, m] of Object.entries(materials)) if (!m.name) m.name = name;
@@ -6807,7 +6810,6 @@ export function buildStandScene(frame, primitives) {
   const occluders = []; // standing crown envelopes for whole-symbol occlusion (presentation only)
   const competitorPoints = new Map();
   let targetPoint = null;
-  let spacingFocus = null;
   const areaShears = new Map();
   for (const [aid, sampler] of areaSamplers) areaShears.set(aid, groundShearOf(sampler));
 
@@ -7234,8 +7236,8 @@ export function buildStandScene(frame, primitives) {
         mg.crop.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, groundY, topY, overheadY, ringY: yCropRing, ringRadiusM: markerBaseR,
           haloRadiusM: markerBaseR * 1.2, ringOpacity: isSelected ? CROP_RING_SELECTED_OPACITY : CROP_RING_SOFT_OPACITY, selected: isSelected });
       }
-      // Retained Habitat Tree: a forest-green ring above the crown. Candidate filters: a wide amber (Crop) or forest-green
-      // (Habitat) halo just under the marks, for engine candidates only. All non-pickable overhead layers.
+      // Retained Habitat Tree: a forest-green ring above the crown. Candidate filters: a bright solid unfilled amber (Crop) or
+      // bright green (Habitat) ring just under the marks, for engine candidates only. All non-pickable overhead layers.
       if (item.isHabitat && isStandingLiving) {
         habitatRings.push({ x: world.xM, y: yCropRing, z: sceneZ, r: markerBaseR * 1.06, shear: null });
         mg.habitat.push({ areaId: aid, treeId: item.treeId, overheadY: yCropRing, radiusM: markerBaseR * 1.06 });
@@ -7294,11 +7296,6 @@ export function buildStandScene(frame, primitives) {
         // a work state).
         bracketsTop.push({ x: world.xM, y: yBrackets, z: sceneZ, r: markerBaseR * 1.3, shear: null });
         mg.brackets = { areaId: aid, treeId: item.treeId, kind: 'tree', xM: world.xM, zM: world.zM, halfSideM: markerBaseR * 1.3, topY, overheadY: yBrackets };
-        // MG-02 faint true 10 m radius around the selected Crop Tree (or while a tutorial Crop Tree step asks for it), only
-        // in Select Tree mode. Guidance only: nothing is measured or judged.
-        if (frame.mapMode === 'tree' && isStandingLiving && (item.isCrop || frame.tutorialRingWhileSelecting)) {
-          spacingFocus = { areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, topY, haloY: overheadY };
-        }
       }
     }
 
@@ -7735,54 +7732,8 @@ export function buildStandScene(frame, primitives) {
     }
   }
 
-  // MG-02 the faint true 10 m radius, floated above the surrounding canopy (owner Option 1): a horizontal dashed ribbon at
-  // one height, maxLocalTopY + SPACING_RING_CLEARANCE_M, where maxLocalTopY is the highest authoritative crown apex
-  // (groundY + heightM) of the standing living trees whose stems lie within 10 m of the focal tree (the focal tree
-  // included). The ring's centre line is exactly 10 m from the engine tree position in the horizontal plane. A thin
-  // vertical stem drops from the ring centre to the focal tree's overhead halo so the anchor tree reads at any orbit angle.
-  let spacingGeo = null;
-  const spacingStemPts = [];
-  if (spacingFocus) {
-    let maxLocalTopY = -Infinity;
-    const localTrees = [];
-    for (const t of livingTops) {
-      if (Math.hypot(t.xM - spacingFocus.xM, t.zM - spacingFocus.zM) > CROP_SPACING_RING_M) continue;
-      localTrees.push(t.areaId + '\u0000' + t.treeId);
-      if (t.topY > maxLocalTopY) maxLocalTopY = t.topY;
-    }
-    if (!Number.isFinite(maxLocalTopY)) maxLocalTopY = spacingFocus.topY;
-    const ringY = maxLocalTopY + SPACING_RING_CLEARANCE_M;
-    const segs = 160;
-    const half = 0.07;
-    const pts = [];
-    const samples = [];
-    const sceneZc = sceneZFromWorldZ(spacingFocus.zM);
-    for (let s = 0; s < segs; s++) {
-      if (s % 2 === 1) continue; // dash on, dash off (~0.4 m each)
-      const a0 = (s / segs) * TWO_PI, a1 = ((s + 1) / segs) * TWO_PI;
-      const corner = (a, r) => [spacingFocus.xM + Math.cos(a) * r, ringY, sceneZFromWorldZ(spacingFocus.zM + Math.sin(a) * r)];
-      const i0 = corner(a0, CROP_SPACING_RING_M - half), o0 = corner(a0, CROP_SPACING_RING_M + half);
-      const i1 = corner(a1, CROP_SPACING_RING_M - half), o1 = corner(a1, CROP_SPACING_RING_M + half);
-      pts.push(...i0, ...o0, ...o1, ...i0, ...o1, ...i1);
-    }
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * TWO_PI;
-      const xM = spacingFocus.xM + Math.cos(a) * CROP_SPACING_RING_M, zM = spacingFocus.zM + Math.sin(a) * CROP_SPACING_RING_M;
-      samples.push([Number(xM.toFixed(4)), Number(ringY.toFixed(4)), Number(zM.toFixed(4))]);
-    }
-    spacingGeo = new BufferGeometry();
-    spacingGeo.setAttribute('position', new Float32BufferAttribute(pts, 3));
-    spacingGeo.computeBoundingSphere();
-    dynamicGeometries.push(spacingGeo);
-    // Centre stem (ring plane -> focal halo) and a small centre cross on the ring plane.
-    const cross = 0.6;
-    spacingStemPts.push(spacingFocus.xM, ringY, sceneZc, spacingFocus.xM, spacingFocus.haloY, sceneZc,
-      spacingFocus.xM - cross, ringY, sceneZc, spacingFocus.xM + cross, ringY, sceneZc,
-      spacingFocus.xM, ringY, sceneZc - cross, spacingFocus.xM, ringY, sceneZc + cross);
-    mg.spacingRing = { areaId: spacingFocus.areaId, treeId: spacingFocus.treeId, xM: spacingFocus.xM, zM: spacingFocus.zM,
-      radiusM: CROP_SPACING_RING_M, ringY, maxLocalTopY, focalTopY: spacingFocus.topY, haloY: spacingFocus.haloY,
-      localTreeCount: localTrees.length, stem: [ringY, spacingFocus.haloY], samples };
-  }
+  // MG-02 (the dashed 10 m spacing ring and its centre stem above the selected Crop Tree) was removed from the stand view in
+  // Wave 2 (2026-12-11, owner): the outer dashed ring round trees cluttered the candidate rings. mg.spacingRing stays null.
 
   // MG-03 canopy-height connector arcs from the selected Crop Tree's overhead ring to each engine-listed competitor's
   // overhead ring. Along the way the arc rises over every standing living crown it passes above (any tree whose crown
@@ -8115,17 +8066,9 @@ export function buildStandScene(frame, primitives) {
   addGround(primitives.geometries.unitX, primitives.materials.xMark, xMarks, 'mg-shelter-expired-x', 9);
 
   // Canopy-height layers.
-  if (spacingGeo) {
-    const spacingMat = new MeshBasicMaterial({ color: MG_COLOURS.cropGold, transparent: true, opacity: 0.62, depthWrite: false, side: DoubleSide });
-    spacingMat.name = 'mg-spacing-ring';
-    dynamicMaterials.push(spacingMat);
-    const ring = new Mesh(spacingGeo, spacingMat);
-    ring.renderOrder = 30;
-    markOverhead(addMesh(ring, 'mg-spacing-ring', null));
-    markOverhead(addLines(spacingStemPts, lineMat(MG_COLOURS.cropGold, 0.8, false, 'mg-spacing-stem'), 'mg-spacing-stem', 30, false));
-  }
-  addOverhead(primitives.geometries.unitHalo, primitives.materials.candidateHabitatHaloTop, candidateHabitatHalos, 'mg-candidate-habitat-halo', 31);
-  addOverhead(primitives.geometries.unitHaloThin, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
+  // Candidate rings keep their historical layer names ('...-halo') so diagnostics and drivers still find them.
+  addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.candidateHabitatHaloTop, candidateHabitatHalos, 'mg-candidate-habitat-halo', 31);
+  addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
   addOverhead(primitives.geometries.unitHalo, primitives.materials.cropHaloTop, cropHalos, 'crop-halo', 31);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);

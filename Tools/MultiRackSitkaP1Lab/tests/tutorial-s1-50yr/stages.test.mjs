@@ -124,7 +124,7 @@ const hasAny = (spec) => Boolean(spec) && (Array.isArray(spec.any) || (Array.isA
 // Builds one engine state (and the step baseline) that makes every leaf of the spec true at once.
 function passingState(spec, branch = 0) {
   const f = { year: 0, workRevision: 3, crop: 0, habitat: 0, pending: [], events: [], cropIds: [], competition: null,
-    historyOpen: false, orders: null, planted: null };
+    historyOpen: false, standInspectionOpen: false, orders: null, planted: null };
   const base = { sessionId: 's1', workRevision: 3, annualRevision: 1, year: 0, cropTreeCount: 0, plantedIds: [], reviewTargetYear: null, seen: {} };
   for (const leaf of leaves(spec, branch)) {
     const p = leaf.params || {};
@@ -140,6 +140,8 @@ function passingState(spec, branch = 0) {
       case 'fellExecutedSinceBaseline': f.workRevision = 4; f.events = [{ workRevision: 4, areas: [{ areaId: 'MA-A', fells: [fell('MA-A-0003')] }] }]; break;
       case 'workPlanEmpty': f.pending = []; break;
       case 'historyOpened': f.historyOpen = true; break;
+      // Wave 2: the Stand Inspection is open (a display-only page fact the runner reads, like History being open).
+      case 'standInspectionOpened': f.standInspectionOpen = true; break;
       case 'broadleafPlantQueued': f.orders = [{ kind: 'Plant', speciesId: p.speciesId || 'beech' }]; break;
       case 'plantingCompletedSinceBaseline':
         f.workRevision = 4; f.orders = []; f.planted = [{ juvenileId: 'PJ0009', areaId: 'MA-B', speciesId: p.speciesId || 'beech', isActive: true }]; break;
@@ -160,13 +162,13 @@ function snapshotOf(f, over = {}) {
   const ecology = f.orders === null ? null : { pendingPlanting: f.orders, approvedPlanting: [], planted: [] };
   const wholeWoodland = f.planted === null ? null : buildWholeWoodlandEvidence(rackIdsOf(view), RACKS.map((laneId) => ({ laneId,
     payload: { fence: { sessionId: 's1', source: view.source, planStateRevision: 0 }, ecology: { planted: f.planted.filter((r) => r.areaId === laneId) } } })));
-  return { view, competition: f.competition, historyOpen: f.historyOpen, planProjection: null, reviewPreview: null,
+  return { view, competition: f.competition, historyOpen: f.historyOpen, standInspection: { open: f.standInspectionOpen }, planProjection: null, reviewPreview: null,
     economyEnabled: false, economy: null, recipe: RECIPE, ecology, wholeWoodland, plantingWork: null, ...over };
 }
 
 // Checks that never read the step baseline (the rest fail closed without one).
 const BASELINE_FREE = ['woodlandIsStarter', 'yearAtLeast', 'competitionShownForCropTree', 'pendingFellPresent', 'habitatTreeCountAtLeast',
-  'workPlanEmpty', 'historyOpened', 'broadleafPlantQueued', 'cropTreeCountAtLeast'];
+  'workPlanEmpty', 'historyOpened', 'standInspectionOpened', 'broadleafPlantQueued', 'cropTreeCountAtLeast'];
 const EMPTY = snapshotOf(passingState({ all: [] }).facts);
 let actionSteps = 0;
 for (const stage of STAGES) {
@@ -190,8 +192,8 @@ for (const stage of STAGES) {
     }
   }
 }
-assert.equal(actionSteps, 26);
-ok('all 26 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
+assert.equal(actionSteps, 27); // Wave 2 adds the Stage 1 Stand Inspection action step (26 before)
+ok('all 27 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
 
 // Stage-specific check behaviour.
 const stepOf = (lesson, id) => lesson.steps.find((s) => s.id === id);
@@ -303,7 +305,14 @@ ok('Habitat Tree wording matches the engine: protected from felling and timber p
 const s1Copy = STAGES.flatMap(lessonStrings).join(' ');
 const html = src('multi.html');
 const main = src('main.js');
-assert.ok(!/middle[- ]click/i.test(s1Copy), 'no middle-click (removed in the 2026-12-07 playtest)');
+// The middle-click Fell quick mark was removed in the 2026-12-07 playtest. Wave 2 (2026-12-11) gives the middle click one new
+// job, opening the Stand Inspection (adapter.js middleInspectAt -> main.js handleInspectTreeRequest), and only the Stage 1
+// Stand Inspection step may name it.
+const middleSteps = STAGES.flatMap((stage) => stage.steps.filter((step) => /middle[- ]click/i.test(lessonStrings({ steps: [step] }).join(' ')))
+  .map((step) => stage.lessonId + '/' + step.id));
+assert.deepEqual(middleSteps, ['01-reading-releasing/inspect'], 'only the Stand Inspection step names the middle click');
+assert.ok(src('map/view25d/adapter.js').includes('deps.onInspectTree(request)') && main.includes('onInspectTree: (request) =>'),
+  'the middle click is wired to the Stand Inspection');
 // Tab / Shift+Tab cycling is live (main.js onKeyDown -> candidate-cycling.js); the copy must teach it as it behaves.
 assert.ok(main.includes("if (key === 'Tab')") && src('store.js').includes("['Tab / Shift + Tab', 'After clicking the map:"),
   'Tab cycling handler and its shortcut row exist');

@@ -41,10 +41,12 @@
 //   UC-07c (T2) another client starts a new woodland (same recipe and seed, same tree IDs) between the unmark and the Fell:
 //          no habitat/mark is sent, the same-ID tree in the new woodland stays unmarked, the new woodland's plan revision,
 //          source, orders and designations equal those of its creation, and the alert says the woodland changed;
-//   UC-08  candidate filters draw distinct amber (Crop) and forest-green (Habitat) stand halos for exactly the engine
-//          candidates of the racks shown, and the halos never take a map click;
-//   UC-09  < Prev | Next > steps through the engine candidates in order, selects each, centres the camera on it and opens
-//          its inspection card;
+//   UC-08  candidate filters draw distinct amber (Crop) and green (Habitat) stand rings for exactly the engine candidates of
+//          the racks shown, one kind at a time (Stage 1 playtest polish: the switches are exclusive), and the rings never take
+//          a map click;
+//   UC-09  with Show Crop Candidates on, Tab / Shift+Tab from the Overlays button steps through the Crop candidates (the
+//          < Prev | Next > stepper was removed in the Stage 1 playtest polish), selects each, centres the camera on it and
+//          opens its inspection card;
 //   UC-10  the Work Plan shows the engine batch quote (count, contractor cost, landowner hours) and one click queues exactly
 //          the quoted stems as pending Prune orders;
 //   UC-11  T snaps the 2.5D camera to ~90 degrees (each sample waits for the snap's documented end, snap.animating false) and back to ~40 degrees with the same selected tree, the same Work Plan
@@ -149,9 +151,12 @@ async function run(cdp, audit) {
   await evaluate(cdp, 'window.__ucNoReload = 1; true');
 
   // ---- UC-01 controls present --------------------------------------------------------------------------------------------
-  const present = await evaluate(cdp, `(() => ['cand-crop-toggle', 'cand-habitat-toggle', 'cand-prev', 'cand-next', 'view25d-overhead',
+  // Wave 2 (Wave 1 F-02): the < Prev | Next > stepper (#cand-prev, #cand-next, #cand-pos) was removed in the Stage 1 playtest
+  // polish, so it must be absent now; Tab / Shift+Tab steps the candidates instead (UC-09).
+  const present = await evaluate(cdp, `(() => ['cand-crop-toggle', 'cand-habitat-toggle', 'view25d-overhead',
     'habitat-button', 'insp-form', 'insp-growth', 'batch-prune', 'batch-prune-queue', 'habitat-fell-dialog'].filter((id) => !document.getElementById(id)))()`);
-  check(present.length === 0, 'UC-01', 'every new control is in the page (candidate toggles + stepper, overhead button, Habitat button, form line, growth record, batch prune, Habitat Fell dialog)', { missing: present });
+  const stepperGone = await evaluate(cdp, `['cand-prev', 'cand-next', 'cand-pos', 'cand-stepper'].every((id) => !document.getElementById(id))`);
+  check(present.length === 0 && stepperGone, 'UC-01', 'every control is in the page (candidate toggles, overhead button, Habitat button, form line, growth record, batch prune, Habitat Fell dialog) and the removed Prev / Next stepper is gone', { missing: present, stepperGone });
 
   // ---- UC-02 read-only routes --------------------------------------------------------------------------------------------
   const v0 = (await fetchJson(cdp, 'api/multi/view')).payload.view;
@@ -203,22 +208,25 @@ async function run(cdp, audit) {
     'UC-04', `Designate as Habitat Tree marks ${H.treeId} in the engine (chip "${f4.chip}", stand ring drawn); N-1: its prune status is ineligible with ${f4.prune ? f4.prune.code : f4.s4 && f4.s4.code} (stage4 pruneEligible=${f4.s4 && f4.s4.eligible}); no console error`,
     { f4, habitatRing, consoleIssues: audit.consoleIssues.slice(before4) });
 
-  // ---- UC-08 candidate halos -----------------------------------------------------------------------------------------------
+  // ---- UC-08 candidate rings (one kind at a time) ---------------------------------------------------------------------------
   await clickEl(cdp, '#cand-crop-toggle');
+  await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.management.candidates.crop.length > 0; })()`, 'stand Crop candidate rings', 15000);
+  const mgCrop = await diag(cdp, '({ crop: d.management.candidates.crop.map((c) => c.areaId + ":" + c.treeId), habitat: d.management.candidates.habitat.length, meshes: d.meshes.filter((m) => /candidate|habitat-ring/.test(m.name)).map((m) => ({ name: m.name, count: m.count, material: m.material })) })');
   await clickEl(cdp, '#cand-habitat-toggle');
-  await waitFor(cdp, `(async () => {
-    const d = ${DIAG};
-    return d.management.candidates.crop.length > 0 && d.management.candidates.habitat.length > 0;
-  })()`, 'stand candidate halos', 15000);
+  await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.management.candidates.habitat.length > 0 && d.management.candidates.crop.length === 0; })()`, 'stand Habitat candidate rings', 15000);
   const pressed = await evaluate(cdp, `['cand-crop-toggle', 'cand-habitat-toggle'].map((id) => document.getElementById(id).getAttribute('aria-pressed'))`);
-  const mg = await diag(cdp, '({ crop: d.management.candidates.crop.map((c) => c.areaId + ":" + c.treeId), habitat: d.management.candidates.habitat.map((c) => c.areaId + ":" + c.treeId), habitatRings: d.management.habitat.map((c) => c.treeId), counts: d.counts, meshes: d.meshes.filter((m) => /candidate|habitat-ring/.test(m.name)).map((m) => ({ name: m.name, count: m.count, material: m.material })) })');
-  const shownAreas = await evaluate(cdp, `(async () => { const d = ${DIAG}; return [...new Set([...d.management.candidates.crop, ...d.management.candidates.habitat].map((c) => c.areaId))]; })()`);
+  const mgHab = await diag(cdp, '({ habitat: d.management.candidates.habitat.map((c) => c.areaId + ":" + c.treeId), crop: d.management.candidates.crop.length, habitatRings: d.management.habitat.map((c) => c.treeId), meshes: d.meshes.filter((m) => /candidate|habitat-ring/.test(m.name)).map((m) => ({ name: m.name, count: m.count, material: m.material })) })');
+  const shownAreas = await evaluate(cdp, `(async () => { const st = ${STORE}; return st.state.view.areas.map((a) => a.areaId); })()`);
   const expCrop = cropC.filter((c) => shownAreas.includes(c.areaId)).map((c) => c.areaId + ':' + c.treeId).sort();
   const expHab = habC.filter((c) => shownAreas.includes(c.areaId)).map((c) => c.areaId + ':' + c.treeId).sort();
-  check(mg.crop.length > 0 && mg.habitat.length > 0 && J(mg.crop.slice().sort()) === J(expCrop) && J(mg.habitat.slice().sort()) === J(expHab) &&
-    mg.meshes.some((m) => m.name === 'mg-candidate-crop-halo' && /candidate-crop/.test(m.material)) && mg.meshes.some((m) => m.name === 'mg-candidate-habitat-halo' && /candidate-habitat/.test(m.material)) &&
-    mg.habitatRings.includes(H.treeId) && pressed.every((value) => value === 'true'), 'UC-08b',
-    `2.5D: ${mg.crop.length} amber Crop and ${mg.habitat.length} forest-green Habitat candidate halos = exactly the engine candidates of the racks shown; ${H.treeId} carries the Habitat ring and both toggles are pressed`, { ...mg, pressed });
+  check(mgCrop.crop.length > 0 && J(mgCrop.crop.slice().sort()) === J(expCrop) && mgCrop.habitat === 0 &&
+    mgCrop.meshes.some((m) => m.name === 'mg-candidate-crop-halo' && /candidate-crop/.test(m.material)) &&
+    mgHab.habitat.length > 0 && J(mgHab.habitat.slice().sort()) === J(expHab) && mgHab.crop === 0 &&
+    mgHab.meshes.some((m) => m.name === 'mg-candidate-habitat-halo' && /candidate-habitat/.test(m.material)) &&
+    mgHab.habitatRings.includes(H.treeId) && J(pressed) === J(['false', 'true']), 'UC-08b',
+    `2.5D: ${mgCrop.crop.length} amber Crop candidate rings, then (switching to Habitat turns Crop off) ${mgHab.habitat.length} green Habitat rings = exactly the engine candidates of the racks shown; ${H.treeId} carries the Habitat ring; aria-pressed ${J(pressed)}`, { mgCrop, mgHab, pressed });
+  await clickEl(cdp, '#cand-crop-toggle');
+  await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.management.candidates.crop.length > 0; })()`, 'Crop candidate rings again', 15000);
   // Overhead halos never intercept a pick: a click on a halo-covered crown selects the tree beneath.
   const pickThrough = await evaluate(cdp, `(async () => { const d = ${DIAG}; const st = ${STORE}; const c = d.management.candidates.crop[0];
     const a = st.state.view.areas.find((x) => x.areaId === c.areaId); const t = a.trees.find((x) => x.treeId === c.treeId);
@@ -321,26 +329,35 @@ async function run(cdp, audit) {
   await apiCommand(cdp, 'api/multi/habitat/unmark', { areaId: H.areaId, treeId: H.treeId });
   await reread(cdp);
 
-  // ---- UC-09 stepper ---------------------------------------------------------------------------------------------------------
+  // ---- UC-09 Tab stepping (the < Prev | Next > stepper was removed in the Stage 1 playtest polish) ------------------------------
   await reread(cdp);
-  const list = await evaluate(cdp, `(async () => { const st = ${STORE}; const c = st.state.candidates; return c && c.crop ? [...c.crop.map((x) => ({ ...x, kind: 'crop' })), ...c.habitat.map((x) => ({ ...x, kind: 'habitat' }))] : null; })()`);
+  const list = await evaluate(cdp, `(async () => { const st = ${STORE}; const c = st.state.candidates; return c && c.crop ? c.crop.map((x) => ({ ...x, kind: 'crop' })) : null; })()`);
+  await evaluate(cdp, `(async () => { const st = ${STORE}; if (!st.state.candidateFilter.crop) document.getElementById('cand-crop-toggle').click(); return true; })()`);
+  await idle(cdp);
+  const tabKey = async (shift) => {
+    const base = { key: 'Tab', code: 'Tab', modifiers: shift ? 8 : 0, windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 };
+    await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  };
   const steps = [];
-  for (const dir of ['next', 'next', 'prev']) {
-    await clickEl(cdp, '#cand-' + dir);
+  for (const shift of [false, false, true]) {
+    await evaluate(cdp, `document.getElementById('overlays-toggle').focus(); true`);
+    await tabKey(shift);
     await idle(cdp);
-    await sleep(350);
+    await sleep(450);
     steps.push(await evaluate(cdp, `(async () => { const st = ${STORE}; const d = ${DIAG}; const id = st.selectedId(); const a = st.state.areaId;
-      const t = st.treeIn(a, id); return { id, areaId: a, cursor: st.state.candidateCursor, pos: document.getElementById('cand-pos').textContent,
+      const t = st.treeIn(a, id); return { id, areaId: a, focus: document.activeElement ? document.activeElement.id : null,
       inspectorOpen: !document.getElementById('inspector-body').hidden, inspId: document.getElementById('insp-id').textContent, label: st.treeLabel(id),
       target: d.camera.target, tree: t ? [t.xm, t.zm] : null }; })()`));
   }
   const centred = (s) => s.tree && Math.abs(s.target[0] - s.tree[0]) < 0.6 && Math.abs(s.target[2] - (-s.tree[1])) < 0.6;
   const zSign = await evaluate(cdp, `(async () => { const g = await import(new URL('multi/map/view25d/geometry.js', location.href).href); return g.sceneZFromWorldZ(10); })()`);
   const centredZ = (s) => s.tree && Math.abs(s.target[0] - s.tree[0]) < 0.6 && Math.abs(s.target[2] - (zSign / 10) * s.tree[1]) < 0.6;
-  check(list && list.length >= 2 && steps[0].id === list[0].treeId && steps[1].id === list[1].treeId && steps[2].id === list[0].treeId &&
-    steps.every((s) => s.inspectorOpen && s.inspId.includes(s.label.split('-').pop())) && steps.every((s) => centred(s) || centredZ(s)) &&
-    steps[0].pos.startsWith('1 / ') && steps[1].pos.startsWith('2 / '), 'UC-09',
-    `< Prev | Next > follows the engine order (${list && list.slice(0, 2).map((c) => c.treeId).join(', ')}…): Next, Next, Prev selected ${steps.map((s) => s.id).join(' -> ')}, each centred (camera target on the tree) with its inspection card open ("${steps[0].pos}", "${steps[1].pos}")`, { steps, first: list && list.slice(0, 3) });
+  const inList = (s) => Boolean(list && list.some((c) => c.areaId === s.areaId && c.treeId === s.id));
+  check(list && list.length >= 2 && steps.every(inList) && steps[1].id !== steps[0].id && steps[2].id === steps[0].id &&
+    steps.every((s) => s.focus === 'overlays-toggle') &&
+    steps.every((s) => s.inspectorOpen && s.inspId.includes(s.label.split('-').pop())) && steps.every((s) => centred(s) || centredZ(s)), 'UC-09',
+    `Tab, Tab, Shift+Tab from the Overlays button step the Crop candidates ${steps.map((s) => s.id).join(' -> ')} (focus stays on the button), each centred (camera target on the tree) with its inspection card open`, { steps, first: list && list.slice(0, 3) });
 
   // ---- UC-10 batch prune -----------------------------------------------------------------------------------------------------
   // Mark Crop Trees inside the engine window so the quote has eligible stems (setup through the same commands the UI sends).

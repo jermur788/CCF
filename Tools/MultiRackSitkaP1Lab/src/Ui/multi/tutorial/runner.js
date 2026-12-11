@@ -53,6 +53,8 @@ function snapshotOf(st) {
     view: st.view,
     competition: st.competition,
     historyOpen: st.historyOpen,
+    // Wave 2: whether the Stand Inspection is open (main.js keeps state.standInspection in step; display only).
+    standInspection: st.standInspection ? { open: st.standInspection.open === true } : null,
     planProjection: currentPlanProjection(),
     reviewPreview: st.reviewPreview,
     economyEnabled: st.economyEnabled,

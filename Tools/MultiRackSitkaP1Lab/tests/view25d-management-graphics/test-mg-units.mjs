@@ -113,7 +113,8 @@ const comp = { targetTreeId: 'A-01', topFive: [{ treeId: 'A-02' }, { treeId: 'A-
 const sel = { kind: 'tree', areaId: 'A', id: 'A-01' };
 let r = build(baseFrame([area('A', 0, items)], { selection: sel, competition: comp, draftIds: ['A-02', 'A-05'] }));
 ok(r.mg.crop.length === 1 && r.mg.crop[0].selected && r.mg.crop[0].ringOpacity === 1 && near(r.mg.crop[0].ringRadiusM, 2.04), 'MG-01 selected Crop Tree: ring 1.0 at 1.02 x crown radius');
-ok(r.mg.spacingRing && r.mg.spacingRing.radiusM === 10 && r.mg.spacingRing.samples.every(([x, , z]) => near(Math.hypot(x - 20, z - 20), 10, 1e-3)), 'MG-02 10 m radius ring on the selected Crop Tree');
+// Wave 2 (2026-12-11, owner): the dashed 10 m spacing ring (the outer dashed ring round trees) and its stem are removed.
+ok(r.mg.spacingRing === null && !r.meshes.some((x) => /mg-spacing/.test(x)), 'MG-02 (Wave 2) no 10 m spacing ring or stem on the selected Crop Tree');
 ok(JSON.stringify(r.mg.competitorLinks.map((l) => l.treeId + ':' + l.state)) === JSON.stringify(['A-02:draft', 'A-03:pending', 'A-04:approved']),
   'MG-03 links follow the engine list order with draft / pending / approved states');
 const wr = (id) => r.mg.workRings.filter((w) => w.treeId === id).map((w) => w.action + ':' + w.state).sort().join(',');
@@ -127,7 +128,7 @@ ok(r.mg.spacingRing === null && r.mg.competitorLinks.length === 0 && r.mg.bracke
 r = build(baseFrame([area('A', 0, items.map((t) => (t.treeId === 'A-01' ? { ...t, isCrop: false } : t)))], { selection: sel, competition: comp }));
 ok(r.mg.spacingRing === null && r.mg.competitorLinks.length === 0, 'MG-02/03 a non-crop selection shows neither the 10 m ring nor links');
 r = build(baseFrame([area('A', 0, items.map((t) => (t.treeId === 'A-01' ? { ...t, isCrop: false } : t)))], { selection: sel, tutorialRingWhileSelecting: true }));
-ok(r.mg.spacingRing !== null, 'MG-02 tutorial Crop Tree step shows the 10 m ring');
+ok(r.mg.spacingRing === null && !r.meshes.some((x) => /mg-spacing/.test(x)), 'MG-02 (Wave 2) a tutorial Crop Tree step no longer draws the 10 m ring');
 
 // Shelters: drawn state = isEffective only (expiryYear is ignored), juveniles and Spot Clear patches as supplied.
 const eco = area('A', 0, [tree('A-01', 30, 30)], {
@@ -206,32 +207,8 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
       `[${label}] diagnostics: Crop halo/ring, reticle, Pending/Approved Fell/Prune rings and competitor rings all report overhead Y > ground + heightM`);
     ok(near(mgc.crop.find((c) => c.treeId === 'C-12').ringRadiusM, 1.05) && near(mgc.crop.find((c) => c.treeId === 'C-01').ringRadiusM, 2.4 * 1.02),
       `[${label}] ring radius follows the crown radius (1.02 x) with the 1.05 m minimum for a narrow young crown`);
-    // 2. 10 m spacing ring: maxLocalTopY over living stems within 10 m (snag and C-06 / C-07 excluded), + 0.65 m.
-    const local = its.filter((t) => living(t) && Math.hypot(t.xM - 20, t.zM - 20) <= 10);
-    const expMax = Math.max(...local.map(topOf));
-    const sr = mgc.spacingRing;
-    const ringMesh = b.rootGroup.children.find((o) => o.name === 'mg-spacing-ring');
-    const pa = ringMesh.geometry.getAttribute('position');
-    let yErr = 0, rMin = Infinity, rMax = -Infinity, centreErr = 0;
-    for (let i = 0; i < pa.count; i++) {
-      yErr = Math.max(yErr, Math.abs(pa.getY(i) - (expMax + 0.65)));
-      const r = Math.hypot(pa.getX(i) - 20, pa.getZ(i) - g.sceneZFromWorldZ(20));
-      rMin = Math.min(rMin, r); rMax = Math.max(rMax, r);
-    }
-    for (let i = 0; i < pa.count; i += 6) { // each quad: i0, o0 share one angle -> mean radius is the centre line
-      const ri = Math.hypot(pa.getX(i) - 20, pa.getZ(i) + 20), ro = Math.hypot(pa.getX(i + 1) - 20, pa.getZ(i + 1) + 20);
-      centreErr = Math.max(centreErr, Math.abs((ri + ro) / 2 - 10));
-    }
-    ok(local.length === 7 && near(sr.maxLocalTopY, expMax, 1e-9) && near(sr.ringY, expMax + 0.65, 1e-9) && sr.ringY >= sr.maxLocalTopY && sr.localTreeCount === 7 &&
-      sr.samples.every((s) => near(s[1], Number((expMax + 0.65).toFixed(4)), 1e-9)),
-      `[${label}] 10 m ring Y = maxLocalTopY ${expMax} + 0.65 (7 living stems within 10 m; the 40 m snag, the 33 m tree 11 m away and the tree 10.5 m away are excluded)`);
-    ok(yErr < 1e-4 && centreErr < 1e-4 && rMin > 10 - 0.07 - 1e-4 && rMax < 10 + 0.07 + 1e-4 && sr.radiusM === 10 &&
-      sr.samples.every(([x, , z]) => near(Math.hypot(x - 20, z - 20), 10, 1e-3)),
-      `[${label}] 10 m ring geometry: horizontal plane (max Y error ${yErr.toExponential(1)}), centre line exactly 10.0 m (max error ${centreErr.toExponential(1)} m), band ${rMin.toFixed(3)}..${rMax.toFixed(3)} m`);
-    const stem = b.rootGroup.children.find((o) => o.name === 'mg-spacing-stem');
-    const sp = stem.geometry.getAttribute('position');
-    ok(near(sp.getY(0), sr.ringY, 1e-4) && near(sp.getY(1), topOf(T('C-01')) + 0.5, 1e-4) && near(sp.getX(0), 20, 1e-5) && near(sp.getX(1), 20, 1e-5) && near(sr.haloY, topOf(T('C-01')) + 0.5, 1e-9),
-      `[${label}] centre stem drops from the ring plane (${sr.ringY.toFixed(2)}) to the focal tree's overhead halo (${sr.haloY.toFixed(2)}) at the engine centre`);
+    // 2. Wave 2: no 10 m spacing ring or centre stem is drawn (the outer dashed ring round trees was removed).
+    ok(mgc.spacingRing === null && !b.rootGroup.children.some((o) => /^mg-spacing/.test(o.name)), `[${label}] no 10 m spacing ring or stem (Wave 2)`);
     // 3. Connector arcs: endpoints on the two overhead rings, every vertex clears every living crown apex it passes over.
     const needAt = (x, z) => Math.max(-Infinity, ...its.filter((t) => living(t) && Math.hypot(t.xM - x, t.zM - z) <= t.radiusM).map((t) => topOf(t) + 0.5));
     let linkWorst = Infinity, linkVerts = 0;
@@ -269,19 +246,13 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
       const firstPickable = hits.find((h) => pickable.has(h.object) || b.pickableGroundMeshes.includes(h.object));
       if (firstPickable && pickable.has(firstPickable.object)) treeFirst += 1;
     }
-    // A ray through the floating 10 m ring (dash centre) and one along the competitor arcs' path: crossed, never hit.
-    const ringA = (0.5 / 160) * Math.PI * 2;
-    const ringRay = new Raycaster(new Vector3(20 + 10 * Math.cos(ringA), sr.ringY + 40, g.sceneZFromWorldZ(20 + 10 * Math.sin(ringA))), new Vector3(0, -1, 0));
-    const ringStock = [];
-    for (const o of b.overheadObjects) Object.getPrototypeOf(o).raycast.call(o, ringRay, ringStock);
-    const ringBlocked = ringRay.intersectObject(b.rootGroup, true).filter((h) => b.overheadObjects.includes(h.object)).length;
     const everyNoop = b.overheadObjects.every((o) => o.raycast !== Object.getPrototypeOf(o).raycast);
-    ok(b.overheadObjects.length >= 9 && b.overheadObjects.every((o) => !pickable.has(o) && !b.pickableGroundMeshes.includes(o)) && crossed === 2 && blocked === 0 && treeFirst === 2 &&
-      ringStock.some((h) => h.object.name === 'mg-spacing-ring') && ringBlocked === 0 && everyNoop,
-      `[${label}] raycast: ${b.overheadObjects.length} overhead objects outside the pick lists, each with a no-op raycast; vertical and 40 deg rays cross the Crop halo geometrically (${crossed}/2) yet intersect no overhead object (${blocked}) and reach a tree first (${treeFirst}/2); a ray through the 10 m ring crosses it and is not intercepted (${ringBlocked})`);
+    ok(b.overheadObjects.length >= 7 && b.overheadObjects.every((o) => !pickable.has(o) && !b.pickableGroundMeshes.includes(o)) && crossed === 2 && blocked === 0 && treeFirst === 2 &&
+      everyNoop,
+      `[${label}] raycast: ${b.overheadObjects.length} overhead objects outside the pick lists, each with a no-op raycast; vertical and 40 deg rays cross the Crop halo geometrically (${crossed}/2) yet intersect no overhead object (${blocked}) and reach a tree first (${treeFirst}/2)`);
     // 5. Overhead materials skip the depth test (readable over opaque crowns); ground marks keep it.
     const mats = b.overheadObjects.map((o) => o.material);
-    ok(mats.length >= 9 && mats.every((m) => m.depthTest === true && m.depthWrite === false) && b.overheadObjects.every((o) => o.renderOrder >= 30 && o.renderOrder < 40) &&
+    ok(mats.length >= 7 && mats.every((m) => m.depthTest === true && m.depthWrite === false) && b.overheadObjects.every((o) => o.renderOrder >= 30 && o.renderOrder < 40) &&
       ['markerSolid', 'markerDashed', 'markerDotted', 'brackets', 'cropHalo', 'soilRim', 'xMark'].every((k) => prim.materials[k].depthTest === true),
       `[${label}] overhead materials (${mats.length}) depth-tested with no depth writes (terrain and nearer crowns hide them), render order 30..36 (below badges at 40); ground ring materials still depth-tested`);
     b.dispose();
@@ -451,8 +422,8 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   // Marks are unchanged by the shading: same canopy marks / ring / links as without the shading tiers for a selected Crop Tree.
   const cropItems = spItems.map((t) => (t.treeId === 'S-01' ? { ...t, isCrop: true } : t));
   const cr = crownColours(baseFrame([area('S', 0, cropItems)], { selection: spSel, competition: spComp }));
-  ok(cr.mg.spacingRing && cr.mg.spacingRing.radiusM === 10 && cr.mg.competitorLinks.length === 3 && cr.mg.brackets && cr.mg.brackets.treeId === 'S-01' &&
-    cr.mg.selectionShade.focal.treeId === 'S-01' && ratio(cr.out['S-01'], cr.out['S-02']) >= 1.6, 'SP-U11 Crop Tree selected: 10 m ring, 3 links and brackets still drawn alongside the focal / competitor tiers');
+  ok(cr.mg.spacingRing === null && cr.mg.competitorLinks.length === 3 && cr.mg.brackets && cr.mg.brackets.treeId === 'S-01' &&
+    cr.mg.selectionShade.focal.treeId === 'S-01' && ratio(cr.out['S-01'], cr.out['S-02']) >= 1.6, 'SP-U11 Crop Tree selected: 3 links and brackets still drawn alongside the focal / competitor tiers (no 10 m ring since Wave 2)');
 }
 {
   // Static guards for the adapter's pointer handling (the live behaviour is checked in Chromium by drive-selection.mjs).
@@ -601,7 +572,7 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   for (const o of overhead) o.raycast(ray, hits);
   ok(overhead.length === 3 && hits.length === 0, 'UC-U06 candidate halos and Habitat rings are non-pickable overhead layers (raycast is a no-op)');
   const amber = new Color(prim.materials.candidateCropHaloTop.color.getHex()), green = new Color(prim.materials.candidateHabitatHaloTop.color.getHex());
-  ok(amber.getHex() === g.MG_COLOURS.candidateAmber && green.getHex() === g.MG_COLOURS.habitatGreen && amber.getHex() !== green.getHex() &&
+  ok(amber.getHex() === g.MG_COLOURS.candidateAmber && green.getHex() === g.MG_COLOURS.candidateHabitatGreen && amber.getHex() !== green.getHex() &&
     amber.r > amber.g && amber.g > amber.b && green.g > green.r && green.g > green.b, 'UC-U07 Crop candidate halo is amber/gold and Habitat candidate halo forest green (distinct hues)');
   b.dispose();
   ok(contract.MAP_CAMERA_COMMANDS.FOCUS === 'focus' && contract.MAP_CAMERA_COMMANDS.OVERHEAD === 'overhead' && Object.isFrozen(contract.MAP_CAMERA_COMMANDS),

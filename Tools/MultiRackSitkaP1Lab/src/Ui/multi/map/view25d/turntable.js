@@ -424,13 +424,14 @@ export const RIVAL_CODING = Object.freeze({
   Low: Object.freeze({ colour: '#86c3cc', rimPx: 1, rimDash: null, dialTurn: 0.25, linkOpacity: 0.32, linkDashed: false }),
 });
 
-// Colours of the clarity marks. Selected Crop Trees keep the page's gold; potential (unmarked) trees are muted and dashed so
-// they never pull the eye from the Crop Tree and its rivals.
+// Colours of the clarity marks. Selected Crop Trees keep the page's gold. Potential (engine candidate) trees match the stand
+// view's candidate rings: bright and solid on the floor (Wave 2, 2026-12-11), hollow, with quiet dashed chips; large trees
+// stay muted and dashed so they never pull the eye from the Crop Tree and its rivals.
 export const INSPECT_COLOURS = Object.freeze({
   crop: '#f5d57a',
   habitat: '#6fbf73',
-  potentialCrop: '#d2bc74',
-  potentialHabitat: '#89c492',
+  potentialCrop: '#ffc23d',
+  potentialHabitat: '#7be89a',
   large: '#c5d6cc',
   barkDisc: '#6b5240',
   felled: '#e8742a',
@@ -2606,7 +2607,8 @@ export function createInspectionLayer(options) {
     fadeIn.push([m, opacity]);
     return m;
   }
-  // Floor looks for the clarity roles: quiet potential / large trees get a muted dashed rim with a faint fill; ordinary
+  // Floor looks for the clarity roles: potential Crop / Habitat trees (engine candidates) get a bright solid rim with no fill
+  // (Wave 2: the same solid unfilled ring as the stand view); large trees a muted dashed rim with a faint fill; ordinary
   // neighbours a grounded bark disc (twice the recorded stem diameter across, with a thin white rim), so the floor and the
   // light map stay clear. One material pair per look, shared by every mark of that look.
   const lookMaterials = new Map();
@@ -2615,6 +2617,8 @@ export function createInspectionLayer(options) {
     if (pair) return pair;
     if (key === 'bark-disc') {
       pair = { fill: floorMaterial('footprint-bark-disc', INSPECT_COLOURS.barkDisc, 0.6), rim: ringMaterialsFor(null).rim };
+    } else if (key === 'potentialCrop' || key === 'potentialHabitat') {
+      pair = { fill: floorMaterial('footprint-' + key, INSPECT_COLOURS[key], 0), rim: rimMaterial('rim-' + key, INSPECT_COLOURS[key], 1), dashed: false };
     } else {
       const colour = INSPECT_COLOURS[key];
       pair = { fill: floorMaterial('footprint-' + key, colour, 0.06), rim: dashedMaterial('rim-' + key, colour, 0.8), dashed: true };
@@ -2654,7 +2658,7 @@ export function createInspectionLayer(options) {
 
   // outer: a ring beyond the see-through ring (counted separately; the tree itself is drawn by the stand as usual).
   // The marks sit at the tree's drawn place (its blown-up place inside the inspection). Crop, Habitat and competitor trees
-  // keep their role-coloured crown footprint; potential and large trees a quiet dashed one; ordinary trees a bark disc.
+  // keep their role-coloured crown footprint; potential trees a bright solid ring, large trees a quiet dashed one; ordinary trees a bark disc.
   function addFloorMarks(tree, outer = false) {
     const role = inspectRoleOf(tree, roleContext);
     const look = role === 'ordinary' ? 'bark-disc' : role === 'potentialCrop' || role === 'potentialHabitat' || role === 'large' ? role : null;

@@ -57,6 +57,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       mapRenderer.mount(host, {
         onIntent: handleMapIntent,
         onQuickMark: handleQuickMark,
+        // Wave 2: a stationary middle click on a tree opens the Stand Inspection on it (handleInspectTreeRequest).
+        onInspectTree: (request) => { handleInspectTreeRequest(request).catch(() => {}); },
         initialFrame,
         onContextLost: () => showStandViewUnavailable(true),
       });
@@ -67,9 +69,14 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   }
 
   // ---- Crop Tree inspection inside the 2.5D stand view (display only) -----------------------------------------------------
-  // Inspect the selected Crop Tree and its engine-ranked competitors inside the stand. The surrounding panels are inert
-  // while the inspection is open, except the Overlays button and the Overlays menu's "Stand inspection" floor-light choice.
-  let cropInspection = null; // { treeId, inerted } while an inspection is open
+  // Inspect the selected Crop Tree and its engine-ranked competitors inside the stand. Wave 2 (2026-12-11, owner): the Stand
+  // Inspection is an inspection camera state, not a modal lock. Every panel, button and page shortcut stays live while it is open
+  // (Add to Fell plan, Crop Tree marking, competitor ticks and the rest); Esc, Close or any camera move away ends it at once,
+  // with no glide back and no second press. I, or a middle click on a tree, opens it (or moves it to another Crop Tree).
+  let cropInspection = null; // { areaId, treeId } while an inspection is open
+  // A middle click on a tree waits here until that tree is selected and its competition report has arrived:
+  // { areaId, treeId } or null (inspectWhenReady / syncCropInspectionToSelection).
+  let pendingInspect = null;
   // Inspection floor light ('off' | 'map' | 'shafts'), chosen in the Overlays menu. A view preference held here (never in the
   // store or the save): the next inspection opens with it, and an open inspection takes a change at once.
   let inspectFloorLight = DEFAULT_LIGHT_MODE;
@@ -217,56 +224,19 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     };
   }
 
-  // Elements that stay usable while the inspection is open: the Overlays button and the Overlays menu's floor-light section.
-  function inspectionKeepsLive() {
-    return [byId('overlays-toggle'), byId('overlay-inspect-section')].filter(Boolean);
-  }
-  // The parts of `root` to make inert so that only `keep` (and what they contain) stays live: every child that contains no kept
-  // element is inert as a whole; a child that contains one is opened up the same way, one level further down.
-  function inertTargetsExcept(root, keep, out) {
-    for (const child of root.children) {
-      if (keep.includes(child)) continue;
-      if (keep.some((k) => child.contains(k))) inertTargetsExcept(child, keep, out);
-      else out.push(child);
-    }
-    return out;
-  }
 
-  // The right-hand panel, its toggle and every pill over the map except the inspection controls take no input while the
-  // inspection is open (the Overlays button and its floor-light choice excepted). Only elements this call made inert are
-  // released again.
-  function setSurroundingsInert(ins, on) {
-    if (!ins) return;
-    if (!on) {
-      for (const el of ins.inerted) el.removeAttribute('inert');
-      ins.inerted = [];
-      return;
-    }
-    const targets = [byId('side'), byId('inspector-toggle')];
-    const pane = byId('map-pane');
-    const keep = inspectionKeepsLive();
-    if (pane) {
-      for (const child of pane.children) {
-        if (child.id === 'crop-inspect-bar' || child.id === 'view25d-host') continue;
-        if (!child.classList.contains('map-overlay')) continue;
-        if (keep.some((k) => child.contains(k))) inertTargetsExcept(child, keep, targets);
-        else targets.push(child);
-      }
-    }
-    ins.inerted = targets.filter((el) => el && !el.hasAttribute('inert'));
-    for (const el of ins.inerted) el.setAttribute('inert', '');
-  }
-
+  // Opens the inspection on the selected Crop Tree. Returns true when it opened. Focus stays where it is (the map keeps its
+  // keys and Tab cycling), except that a press on the panel's opener, which hides, hands focus to the inspection's Close.
   function openCropInspection() {
-    if (cropInspection || !standViewAvailable) return;
+    if (cropInspection || !standViewAvailable) return false;
     const target = cropInspectTarget();
-    if (!target) return;
+    if (!target) return false;
     const model = buildTurntableModel(cropInspectFrameData(target), target.treeId);
     if (!model) {
       announce('The stand inspection has nothing to show for this tree.');
-      return;
+      return false;
     }
-    const ins = { treeId: target.treeId, inerted: [] };
+    const ins = { areaId: target.areaId, treeId: target.treeId };
     // Show the controls first so the renderer can measure how much space they leave free.
     fillCropInspectBar(model);
     byId('crop-inspect-bar').hidden = false;
@@ -281,97 +251,186 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (!opened) {
       byId('crop-inspect-bar').hidden = true;
       announce('The stand inspection could not start.');
-      return;
+      return false;
     }
+    const openerHadFocus = document.activeElement === byId('crop-inspect-open');
     cropInspection = ins;
+    pendingInspect = null;
+    state.standInspection = { open: true, areaId: ins.areaId, treeId: ins.treeId, opens: (state.standInspection?.opens || 0) + 1 };
     ensureCandidates().catch(() => {}); // Inspect Stand: the existing read; it re-renders when it settles
-    byId('crop-inspect-close').focus();
-    setSurroundingsInert(ins, true);
+    if (openerHadFocus) byId('crop-inspect-close').focus();
     syncCropInspectButton();
     renderInspectLightChoices();
-    announce('Inspecting Crop Tree ' + model.crop.label + '. Press Esc or Close to return to the stand view.');
+    announce('Inspecting Crop Tree ' + model.crop.label + '. Every panel and button still works here. Press Esc or Close to return to the stand view.');
+    refreshTutorialAfterInspection();
+    return true;
   }
 
-  // Hides the controls and frees the panels (the renderer has already put the stand back, or has gone away).
+  // The tutorial reads whether the inspection is open (checks.js standInspectionOpened); give it a render to notice.
+  function refreshTutorialAfterInspection() {
+    if (state.view && state.woodlandChosen) tutorialAfterRender(state);
+  }
+
+  // Hides the controls (the renderer has already put the stand back, or has gone away). Returns the ended inspection.
   function endCropInspectionUi() {
     const ins = cropInspection;
     if (!ins) return null;
     cropInspection = null;
-    setSurroundingsInert(ins, false);
+    state.standInspection = { ...(state.standInspection || { opens: 0 }), open: false, areaId: null, treeId: null };
+    const focusWasInBar = byId('crop-inspect-bar').contains(document.activeElement);
     byId('crop-inspect-bar').hidden = true;
     syncCropInspectButton();
     renderInspectLightChoices();
+    if (focusWasInBar) focusAfterInspection();
     return ins;
   }
 
-  function focusCropInspectOpener() {
+  // Focus that was on the inspection's Close (now hidden) goes to the panel's opener when it is shown, else to the map, so
+  // the next key still reaches the page and never the document body.
+  function focusAfterInspection() {
     const opener = byId('crop-inspect-open');
     if (opener && !opener.hidden) opener.focus();
+    else focusMapViewport();
   }
 
-  // Called once by the renderer after the glide back, when every material and the camera are restored.
+  // Called by the renderer when it ended the inspection itself (a camera button, the racks shown changed, teardown). A close
+  // the page asked for has already freed the page (closeCropInspection), so this then finds nothing to do.
   function onCropInspectionEnded(ins, { reason }) {
     if (cropInspection !== ins) return;
     endCropInspectionUi();
-    const why = reason === 'stand-changed' ? 'The racks shown changed, so the inspection closed. ' : 'Inspection closed. ';
-    state.overheadView = mapRenderer.getCameraState().overhead;
+    syncOverheadAfterInspection();
+    if (reason === 'stand-changed') announce('The racks shown changed, so the inspection closed. Back to the stand view.');
+    else if (reason !== 'destroyed') announce('Inspection closed. Back to the stand view.');
+    refreshTutorialAfterInspection();
+  }
+
+  // The camera after the inspection may be straight overhead or angled; the T button follows it.
+  function syncOverheadAfterInspection() {
+    const camera = mapRenderer.getCameraState();
+    if (camera) state.overheadView = camera.overhead;
     renderOverheadButton();
-    announce(why + 'Back to the stand view.');
-    if (reason !== 'destroyed') focusCropInspectOpener();
   }
 
-  // Esc or Close: glide back. A second press while gliding back lands at once (the renderer decides).
-  function closeCropInspection() {
-    if (!cropInspection) return;
-    const closing = mapRenderer.closeCropInspection();
-    if (!closing) {
-      // The renderer has no inspection any more (it was torn down): just free the page.
-      endCropInspectionUi();
-      focusCropInspectOpener();
+  // Esc, Close, or a different tree selected: back to the stand view at once (no glide back, so nothing waits for a second
+  // press). options.quiet: no announcement (the caller says what happens next).
+  function closeCropInspection(options) {
+    const ins = cropInspection;
+    if (!ins) return;
+    const o = options && typeof options === 'object' ? options : {};
+    mapRenderer.closeCropInspection({ immediate: true, reason: o.reason || 'closed' });
+    endCropInspectionUi();
+    syncOverheadAfterInspection();
+    if (!o.quiet) announce('Inspection closed. Back to the stand view.');
+    refreshTutorialAfterInspection();
+  }
+
+  // I, the panel's opener or a middle click: open the inspection on the selected Crop Tree, or move an open one to it. Says
+  // why when the selected tree cannot be inspected. Returns true when an inspection is open on that tree afterwards.
+  function openOrFocusStandInspection() {
+    if (!standViewAvailable) {
+      announce('The Stand Inspection needs the woodland stand view, which is not available here.');
+      return false;
     }
+    const treeId = selectedId();
+    if (cropInspection && cropInspection.treeId === treeId && cropInspection.areaId === state.areaId) {
+      announce('Already inspecting Crop Tree ' + treeLabel(treeId) + '. Press Esc or Close to return to the stand view.');
+      return true;
+    }
+    const why = standInspectionRefusal();
+    if (why) {
+      announce(why);
+      return false;
+    }
+    if (cropInspection) closeCropInspection({ quiet: true, reason: 'switched' });
+    return openCropInspection();
   }
 
-  // While the inspection is open it is the only layer that takes keys: Esc closes an open Overlays card first, then the
-  // inspection; Tab and Shift+Tab cycle Close -> Overlays button -> (card open) its floor-light choices and never leave the
-  // inspection (inspectionFocusOrder / inspectionTabTarget), the arrow keys and + / - move the camera (focus stays where it
-  // is), and no page shortcut runs.
-  function onCropInspectionKey(event) {
+  // Why the selected tree cannot be inspected right now, or null when it can.
+  function standInspectionRefusal() {
+    const areaId = state.areaId;
+    const treeId = selectedId();
+    if (!areaId || !treeId || state.mapMode !== 'tree' || state.selectedJuvenile) return 'Select a Crop Tree first: I (or a middle click on a tree) opens the Stand Inspection.';
+    if (!livingIn(areaId, treeId)) return 'Only a living Crop Tree can be inspected up close.';
+    if (!itemOf(areaId, treeId)?.isCrop) return 'The Stand Inspection looks at a Crop Tree. Mark ' + treeLabel(treeId) + ' as a Crop Tree first (right-click the map or press C).';
+    if (!cropInspectTarget()) return 'Reading the competitors of ' + treeLabel(treeId) + '. Press I again in a moment.';
+    return null;
+  }
+
+  // A middle click on a tree in the stand view (the renderer passes { areaId, treeId }): select it, then open the inspection
+  // once its competition report has arrived (syncCropInspectionToSelection). A tree that is already selected and ready opens
+  // straight away.
+  async function handleInspectTreeRequest(request) {
+    if (!request || !request.areaId || !request.treeId || !state.woodlandChosen || !state.view) return;
+    if (state.inspection || state.mapMode !== 'tree' || isEncyclopediaOpen() || isStartMenuOpen() || document.querySelector('dialog[open]')) return;
+    if (state.batch || state.queueRunning) { waitForBatch(); return; }
+    if (state.busy || refusedByLock('Stand Inspection')) return;
+    if (request.areaId === state.areaId && request.treeId === selectedId()) {
+      if (!standInspectionRefusal() || !itemOf(request.areaId, request.treeId)?.isCrop) { pendingInspect = null; openOrFocusStandInspection(); return; }
+      pendingInspect = { areaId: request.areaId, treeId: request.treeId }; // its report is still on the way
+      return;
+    }
+    pendingInspect = { areaId: request.areaId, treeId: request.treeId };
+    state.overlap = null;
+    if (isMultiLaneStand() && request.areaId !== state.areaId && !areaView(request.areaId)) await showArea(request.areaId);
+    chooseTree(request.areaId, request.treeId, false);
+    syncCropInspectionToSelection();
+  }
+
+  // After every stand render: an open inspection follows the selection. Selecting another Crop Tree moves it there; selecting
+  // anything else, or the tree losing its Crop Tree mark or dying, ends it at once. A competition report that is briefly
+  // being re-read (after Add to Fell plan, for example) never closes it. A middle-clicked tree opens once it is ready.
+  function syncCropInspectionToSelection() {
+    const areaId = state.areaId;
+    const treeId = selectedId();
+    if (pendingInspect && (pendingInspect.areaId !== areaId || pendingInspect.treeId !== treeId)) pendingInspect = null;
+    if (pendingInspect) {
+      if (itemOf(areaId, treeId) && !itemOf(areaId, treeId).isCrop) {
+        pendingInspect = null;
+        announce(standInspectionRefusal());
+      } else if (cropInspectTarget()) {
+        pendingInspect = null;
+        if (cropInspection) closeCropInspection({ quiet: true, reason: 'switched' });
+        openCropInspection();
+        return;
+      }
+    }
+    const ins = cropInspection;
+    if (!ins) return;
+    const sameTree = ins.areaId === areaId && ins.treeId === treeId;
+    const stillCrop = sameTree && livingIn(areaId, treeId) && Boolean(itemOf(areaId, treeId)?.isCrop) && state.mapMode === 'tree' && !state.selectedJuvenile;
+    if (stillCrop) return;
+    if (!sameTree && cropInspectTarget()) {
+      closeCropInspection({ quiet: true, reason: 'switched' });
+      openCropInspection();
+      return;
+    }
+    closeCropInspection({ quiet: true, reason: 'selection' });
+  }
+
+  // The only keys the open inspection takes for itself: Esc (an open Overlays card or other floating menu closes first, then
+  // the inspection) and the arrow keys, which orbit round the Crop Tree unless the focused control uses them. Everything
+  // else, + / - included (they press the zoom buttons, which zoom the inspection), goes through the page's normal key map.
+  // Returns true when the key was used here.
+  function cropInspectionKeyHandled(event) {
+    if (!isCropInspectionOpen() || event.ctrlKey || event.metaKey || event.altKey) return false;
+    if (document.querySelector('dialog[open]')) return false;
     if (event.key === 'Escape') {
       event.preventDefault();
-      if (closeFloatingMenus()) return;
+      if (closeFloatingMenus()) return true;
+      if (isExplainOpen()) { closeExplain(true); return true; }
       closeCropInspection();
-      return;
+      return true;
     }
-    // 1-5 tick or untick the Crop Tree's competitors for felling, exactly as outside the inspection (the stand redraws the
-    // ticked ones see-through, as they would be once felled).
-    if (/^[1-5]$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      event.preventDefault();
-      tickCompetitorByKey(event.key, event);
-      return;
-    }
-    // Ctrl / Meta / Alt chords are refused by the key mapping, so browser zoom and history keys stay the browser's. A camera
-    // key that arrives mid-glide does not move the camera but still never scrolls the page.
-    const cameraKey = cameraKeyStep(event.key, event);
-    if (cameraKey) {
-      event.preventDefault();
-      mapRenderer.stepCropInspectionCamera(event.key, event);
-      return;
-    }
-    if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return;
-    // Every Tab is handled here (the browser's own order would leave the inspection or land on inert controls). The Overlays
-    // card's own Tab handling (wireFootCardFocus) stands aside while the inspection is open.
+    if (!/^Arrow(Up|Down|Left|Right)$/.test(event.key) || isTypingContext(event.target) || arrowKeyBelongsToFocus(event.target)) return false;
+    if (!cameraKeyStep(event.key, event)) return false;
     event.preventDefault();
-    const card = byId('overlays-panel');
-    const toggle = byId('overlays-toggle');
-    const order = inspectionFocusOrder([...byId('crop-inspect-bar').querySelectorAll('button')], toggle, card,
-      card ? tabbableIn(card) : []);
-    const target = inspectionTabTarget(order, document.activeElement, event.shiftKey, card, toggle);
-    if (target) target.focus();
+    mapRenderer.stepCropInspectionCamera(event.key, event);
+    return true;
   }
 
   function wireCropInspection() {
-    byId('crop-inspect-open').addEventListener('click', () => { openCropInspection(); });
-    byId('crop-inspect-close').addEventListener('click', closeCropInspection);
+    byId('crop-inspect-open').addEventListener('click', () => { openOrFocusStandInspection(); });
+    byId('crop-inspect-close').addEventListener('click', () => closeCropInspection());
     // Overlays > Stand inspection: floor light (Off / Light Map / Light + Sun Shafts).
     byId('inspect-light-choices').addEventListener('click', (event) => {
       const choice = event.target.closest('[data-inspect-light]');
@@ -1279,7 +1338,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     return candidateTabTakesFocus({
       candidatesShown: candidatesShown(),
       standReady: Boolean(standViewAvailable && state.view && state.woodlandChosen),
-      blocked: Boolean(event.ctrlKey || event.metaKey || event.altKey || isCropInspectionOpen() || isEncyclopediaOpen() ||
+      blocked: Boolean(event.ctrlKey || event.metaKey || event.altKey || isEncyclopediaOpen() ||
         isStartMenuOpen() || state.inspection || state.historyOpen || document.querySelector(TAB_DIALOG_SELECTOR) ||
         isTypingContext(event.target)),
       focus: candidateTabFocus(),
@@ -1627,7 +1686,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // The keyboard path through a foot card, as if it sat right after its button: Tab on the button (card open) enters the
   // card, Shift+Tab from the card's start returns to the button, and Tab past the card's last control moves on to whatever
   // follows the button. The card stays open until Esc, an outside click or its button closes it.
-  // BEGIN focus-helpers. Pure: no page state, only the elements passed in (tests/inspect-focus/inspect-focus.test.mjs runs
+  // BEGIN focus-helpers. Pure: no page state, only the element passed in (tests/inspect-focus/inspect-focus.test.mjs runs
   // this block on its own against a small DOM stand-in).
   // Can Tab land on this element now? Not when it is disabled, hidden, out of the Tab order, hidden from assistive technology,
   // inside an inert or hidden part of the page (focus() on it would do nothing), or not laid out at all.
@@ -1636,26 +1695,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (node.getAttribute('tabindex') === '-1' || node.getAttribute('aria-hidden') === 'true') return false;
     if (typeof node.closest === 'function' && node.closest('[inert], [hidden]')) return false;
     return node.getClientRects().length > 0;
-  }
-  // The Tab order while a Stand Inspection is open: the inspection pill's Close, then the Overlays button, then (only while
-  // the Overlays card is open) the card's live controls, as if the card sat right after its button (the page's foot-card
-  // rule, Review R1/R9). Only elements Tab can land on now are kept, so inert Overlays sections are never in it.
-  function inspectionFocusOrder(pillButtons, overlaysToggle, card, cardControls) {
-    const order = [...pillButtons, overlaysToggle];
-    if (card && !card.hidden) order.push(...cardControls);
-    return order.filter(canTakeTabFocus);
-  }
-  // Where Tab (Shift+Tab when backwards) moves focus from `active` within `order`, wrapping at both ends so focus never
-  // leaves the inspection. Focus on the card itself (opening Overlays focuses the card) or on anything else inside it counts
-  // as the spot just after the card's button: Tab enters the card's first control, Shift+Tab returns to the button.
-  function inspectionTabTarget(order, active, backwards, card, cardButton) {
-    if (order.length === 0) return null;
-    const step = (from, by) => order[(from + by + order.length) % order.length];
-    const at = order.indexOf(active);
-    if (at >= 0) return step(at, backwards ? -1 : 1);
-    const button = order.indexOf(cardButton);
-    if (card && active && button >= 0 && (active === card || card.contains(active))) return backwards ? order[button] : step(button, 1);
-    return backwards ? order[order.length - 1] : order[0];
   }
   // END focus-helpers
 
@@ -1666,13 +1705,17 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   function wireFootCardFocus(toggleId, popupId) {
     const toggle = byId(toggleId);
     const popup = byId(popupId);
-    // While a Stand Inspection is open its own Tab cycle (onCropInspectionKey) owns every Tab, so these three stand aside.
+    // Wave 1 F-01 (fixed in Wave 2): only a Tab that the candidate cycle really takes (candidateTabOwnsFocus: focus on the page,
+    // the Overlays button or inside the Overlays card while a candidate switch is on) bypasses these listeners. The Overlays
+    // card also stays out of the keyboard path while candidates are shown, so Tab never walks through its controls. The Map
+    // Key card keeps its own Tab path with or without candidates. The Stand Inspection is no longer a focus trap, so it never
+    // switches them off.
+    const candidatesOwnCard = () => popupId === 'overlays-panel' && candidatesShown();
+    const standAside = (event) => candidatesOwnCard() || candidateTabOwnsFocus(event);
     // Review R9: Shift+Tab on the button (card open) enters the card too, at its last control, so the open card is reached
     // from its own button in both directions. Esc, a re-click or an outside click closes it as before.
     toggle.addEventListener('keydown', (event) => {
-      if (event.key !== 'Tab' || event.defaultPrevented || popup.hidden || isCropInspectionOpen()) return;
-      // Stage 1 playtest polish: while candidates are shown, Tab steps through them instead (onKeyDown).
-      if (candidatesShown()) return;
+      if (event.key !== 'Tab' || event.defaultPrevented || popup.hidden || standAside(event)) return;
       const inside = tabbableIn(popup);
       const target = event.shiftKey ? inside[inside.length - 1] : inside[0];
       if (!target) return;
@@ -1680,7 +1723,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       target.focus();
     });
     popup.addEventListener('keydown', (event) => {
-      if (event.key !== 'Tab' || isCropInspectionOpen() || candidatesShown()) return;
+      if (event.key !== 'Tab' || standAside(event)) return;
       const inside = tabbableIn(popup);
       const active = document.activeElement;
       if (event.shiftKey && (active === popup || active === inside[0])) {
@@ -1698,7 +1741,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     // Review R5: the reverse of that last step. Shift+Tab from the control that follows the button (the Map Key button after
     // Overlays, the first control after the lens bar after the Map Key) goes back into the open card at its last control.
     document.addEventListener('keydown', (event) => {
-      if (event.key !== 'Tab' || !event.shiftKey || popup.hidden || isCropInspectionOpen() || candidatesShown()) return;
+      if (event.key !== 'Tab' || !event.shiftKey || popup.hidden || standAside(event)) return;
       const page = tabbableIn(document).filter((node) => !popup.contains(node));
       const after = page[page.indexOf(toggle) + 1];
       const inside = tabbableIn(popup);
@@ -1971,6 +2014,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     crop: () => viaPane('tree', cropControl()),
     competitors: () => viaPane('tree', cropControl() || (inspectedLivingTree() ? byId('competition-content') : null)),
     mark: () => viaPane('tree', treeReleaseControl()),
+    // Wave 2: the Stand Inspection step points at Inspect in the stand (the panel's opener) until the inspection is open.
+    inspect: () => (cropInspection ? null : viaPane('tree', cropControl() || (cropInspectTarget() ? byId('crop-inspect-open') : null))),
     // Stage 1 playtest polish: the Overlays step points at the Overlays button, then at Show Crop Candidates inside it.
     overlays: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle')),
     habitat: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-habitat-toggle')),
@@ -2066,6 +2111,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (!standViewStarted) startStandView(frame);
     else if (standViewAvailable) mapRenderer.render(frame);
     if (cropInspection) renderInspectLightChoices(); // the new frame may bring or drop the engine floor-light cells
+    if (standViewAvailable && (cropInspection || pendingInspect)) syncCropInspectionToSelection();
     renderOverlap();
     renderCellInspector();
     renderPlantDrawer();
@@ -2204,10 +2250,11 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (planEyebrow) planEyebrow.textContent = 'Shared Work Plan · all racks';
     const laneToggle = byId('lane-mode-toggle');
     if (laneToggle) {
-      // Slice 3: a two-segment switch (Single rack | Adjacent racks); aria-pressed = single-rack view, which CSS highlights.
+      // Slice 3: a two-segment switch (Single rack | All racks); aria-pressed = single-rack view, which CSS highlights. Wave 2:
+      // the stand view shows every rack of the woodland together unless single-rack focus is on (store.js visibleLaneIds).
       laneToggle.hidden = allAreas().length < 2;
       laneToggle.setAttribute('aria-pressed', String(state.singleLaneMode));
-      laneToggle.setAttribute('title', state.singleLaneMode ? 'Showing the focused rack only (M)' : 'Showing the focused rack with its neighbours (M)');
+      laneToggle.setAttribute('title', state.singleLaneMode ? 'Showing the focused rack only (M)' : 'Showing all racks of the woodland (M)');
     }
     const summaryEl = document.querySelector('.summary');
     if (summaryEl) summaryEl.classList.toggle('multi-lane', true);
@@ -2842,7 +2889,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       state.singleLaneMode = !state.singleLaneMode;
       renderAll();
       announce(state.singleLaneMode ? 'Single-rack focus on: only ' + areaName(state.areaId) + ' is shown.'
-        : 'Single-rack focus off: ' + areaName(state.areaId) + ' is shown with its neighbouring rack.');
+        : 'Single-rack focus off: all racks are shown.');
       return;
     }
     const prevSingle = state.singleLaneMode;
@@ -2864,7 +2911,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       return;
     }
     announce(state.singleLaneMode ? 'Single-rack focus on: only ' + areaName(state.areaId) + ' is shown.'
-      : 'Single-rack focus off: ' + areaName(state.areaId) + ' is shown with its neighbouring racks.');
+      : 'Single-rack focus off: all racks are shown.');
   }
 
   function cycleLane(delta) {
@@ -2956,11 +3003,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       event.preventDefault();
       return;
     }
-    // The Crop Tree inspection sits above everything else on the page; it takes every key while it is open.
-    if (isCropInspectionOpen()) {
-      onCropInspectionKey(event);
-      return;
-    }
     // Slice 4: while the encyclopedia is open it is the top layer: Esc closes it (focus returns to whatever opened it) and every
     // other page shortcut (the whole key map, ?, Tab) is ignored, so typing in its search box never switches a lens or opens a card.
     if (isEncyclopediaOpen()) {
@@ -2988,6 +3030,9 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       }
       return;
     }
+    // Wave 2: the open Stand Inspection takes only Esc and the arrow keys (cropInspectionKeyHandled); every other key reaches
+    // the page's key map as usual, so the panels, Tab cycling and shortcuts all keep working inside it.
+    if (cropInspectionKeyHandled(event)) return;
     if (event.key === 'Escape') {
       if (document.querySelector('dialog[open]')) return;
       // Slice 2: an open Advance Year or More menu closes first.
@@ -3171,6 +3216,11 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     overhead(shortcut, event) {
       event.preventDefault();
       toggleOverheadView();
+    },
+    // I: open the Stand Inspection on the selected Crop Tree, or move an open one to it (Wave 2). Display only.
+    inspect(shortcut, event) {
+      event.preventDefault();
+      if (!event.repeat) openOrFocusStandInspection();
     },
   };
 

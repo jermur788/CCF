@@ -25,7 +25,10 @@
 // next / previous Crop candidate when Show Crop Candidates is on, the Habitat candidate when Show Habitat Candidates is on,
 // otherwise the next marked Crop Tree, wrapping at both ends; while a candidate switch is on, Tab from the open Overlays
 // box, its button or the page itself also steps through the candidates (main.js candidateTabOwnsFocus); anywhere else Tab
-// moves between controls. There is no middle-click action, so the copy never names one.
+// moves between controls. Wave 2 (2026-12-11): I, or a stationary middle click on a tree, opens the Stand Inspection (a
+// close look at the selected Crop Tree, its crown and its numbered competitors; + / - zoom it); every panel and button, Add to Fell plan
+// included, keeps working inside it, and Esc or Close returns at once (main.js openOrFocusStandInspection,
+// handleInspectTreeRequest). The racks: the stand view shows every rack together, and M switches to one rack.
 //
 // Paragraphs: a blank line ("\n\n") inside a note, how or why string starts a new paragraph (runner.js paragraphsOf).
 //
@@ -74,7 +77,7 @@ export const LESSON = Object.freeze({
       kind: 'read',
       prompt: 'Learn to move around the woodland.',
       note: 'Use the N, S, E and W buttons on the pan pad, or the W A S D and arrow keys, to move around the stand. Use the + and − buttons (or the + and - keys) to zoom, or ⤢ to fit the racks shown.\n\nDrag with the left mouse button to pan, drag with the right button to orbit, and roll the scroll wheel to zoom.',
-      how: 'Press Q or E (or [ and ]) to move the focus between racks, and M to switch between one rack and its neighbours. T tilts between the angled view and straight overhead, and ? opens the full list of keys.\n\nNothing here changes the woodland: lenses and the camera only change what you see.',
+      how: 'Press Q or E (or [ and ]) to move the focus between racks, and M to switch between one rack and all racks. T tilts between the angled view and straight overhead, and ? opens the full list of keys.\n\nNothing here changes the woodland: lenses and the camera only change what you see.',
       why: 'Knowing where you are in the stand makes every later decision easier: you can compare both racks, judge the spacing between Crop Trees and look into a gap from whichever angle shows it best.',
       showMe: Object.freeze({ focusId: 'map-nav' }),
       explainId: 'lenses-tools',
@@ -117,7 +120,7 @@ export const LESSON = Object.freeze({
       kind: 'action',
       prompt: 'Pick one strong, healthy tree as your first Crop Tree.',
       note: 'Continuous-cover forestry starts by choosing what to keep. Before you choose, open Overlays (the layers button in the lens bar) and turn on Show Crop Candidates: the engine marks the stems it suggests—Class A trees in the largest fifth of the stand by diameter, with dominant or co-dominant crowns—because those are the ones that respond best to being given room.\n\nShow Habitat Candidates is the opposite shortlist: forks, heavy branching or coarse stems that are worth keeping for wildlife instead.\n\nYou will use both in this stage, one at a time.',
-      how: 'Open Overlays and switch on Show Crop Candidates, then click a suggested tree (whenever more than one is shown, press Tab to step through them) and confirm its diameter, height, stem form and crown position in the Tree panel on the right.\n\nWith a vigorous living tree selected, choose Retain as Crop Tree in that panel. Notice the faint 10 m spacing ring showing roughly how far to leave before your next Crop Tree.',
+      how: 'Open Overlays and switch on Show Crop Candidates, then click a suggested tree (whenever more than one is shown, press Tab to step through them) and confirm its diameter, height, stem form and crown position in the Tree panel on the right.\n\nWith a vigorous living tree selected, choose Retain as Crop Tree in that panel.',
       why: 'Spacing conifer Crop Trees roughly 10 to 12 metres apart leads to about 70–100 well-grown Crop Trees per hectare at maturity, protects your best stems and gives every thinning a clear purpose.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'cropTreeCountIncreased' })]) }),
       // Point at the Overlays button (#overlays-toggle) this step asks the player to open.
@@ -141,11 +144,23 @@ export const LESSON = Object.freeze({
       // Scaffolded action-button highlight for this step only (forward-compatible metadata; not yet read by the runner).
       buttonHighlight: true,
     }),
+    // Wave 2 (2026-12-11): Stand Inspection, a close look at the Crop Tree before choosing its rivals. Kept short so the card
+    // fits at 1280 x 720 (Wave 1 O-2).
+    Object.freeze({
+      id: 'inspect',
+      kind: 'action',
+      prompt: 'Look at your Crop Tree up close.',
+      note: 'Press I, or middle-click your Crop Tree on the map, to open Stand Inspection. It brings out the tree\'s crown and its numbered competitors, so you can see which ones press into it.\n\nIt is only a closer look: every panel and button keeps working while you are in it.',
+      how: 'With your Crop Tree selected, press I (or middle-click it). Press + to zoom in on it, and use the arrow keys to walk round it.\n\nStay in this view for the next step. Esc or Close takes you back at once.',
+      why: 'Seeing the crowns side by side shows which rivals really crowd your Crop Tree, which the numbers alone cannot.',
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'standInspectionOpened' })]) }),
+      showMe: Object.freeze({ pane: 'tree', focusId: 'crop-inspect-open' }),
+    }),
     Object.freeze({
       id: 'mark',
       kind: 'action',
       prompt: 'Propose your first release: add 2–3 rivals to the plan.',
-      note: 'Now choose which rivals should go. Look first at the larger, closer main-canopy trees pressing into your Crop Tree\'s upper crown, not the small suppressed stems beneath it, which take little of its light.\n\nNothing is cut yet—you are only drafting a Work Plan.',
+      note: 'Now choose which rivals should go. Look first at the larger, closer main-canopy trees pressing into your Crop Tree\'s upper crown, not the small suppressed stems beneath it, which take little of its light.\n\nYou can do this straight from the Stand Inspection view. Nothing is cut yet—you are only drafting a Work Plan.',
       how: 'Read each neighbour\'s crowding share as a clue, not an order to cut number 1: it combines how big a neighbour is and how close it stands.\n\nIn the Tree panel, tick the boxes of the 2 or 3 competitors you choose, then click Add to Fell plan at the foot of the Tree tab (the button shows how many you have ticked). Quicker keyboard controls come in Stage 2.',
       why: 'Removing direct rivals lets your Crop Tree expand its crown. Balance that against wind shelter: avoid opening every side of it at once.\n\nKeep valuable neighbours too, such as strong straight stems and any tree you mean to keep for wildlife. There is no single right tree.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'pendingFellPresent' })]) }),

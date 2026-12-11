@@ -628,7 +628,7 @@
             </div>
             <div id="overlay-view-section" class="pop-section" role="group" aria-labelledby="overlay-view-label">
               <p id="overlay-view-label" class="pop-label">Racks shown</p>
-              <button type="button" id="lane-mode-toggle" class="lane-mode-toggle rack-view-toggle" aria-pressed="false" aria-keyshortcuts="M" aria-label="Single-rack view" hidden><span class="lv-seg lv-single">Single rack</span><span class="lv-seg lv-adjacent">Adjacent racks</span></button>
+              <button type="button" id="lane-mode-toggle" class="lane-mode-toggle rack-view-toggle" aria-pressed="false" aria-keyshortcuts="M" aria-label="Single-rack view" hidden><span class="lv-seg lv-single">Single rack</span><span class="lv-seg lv-adjacent">All racks</span></button>
               <p id="lane-view-note" class="pop-empty" hidden>This woodland has one rack, so it is always shown on its own.</p>
             </div>
             <!-- Inspect in the stand: floor light under the inspected Crop Tree (main.js inspectFloorLight; view only). -->
@@ -704,12 +704,13 @@
       <!-- Crop Tree inspection inside the 2.5D stand view (display only). main.js shows this one compact pill (what is inspected
            and Close) while the stand camera is flown onto the selected Crop Tree; the stand view frames the trees below it, so it
            never covers the Crop Tree or its competitors. No view toggle or control panel: the wheel zooms, T toggles the tags and
-           the floor light is chosen in Overlays. The panels round the map stay in place but take no input until Close. -->
+           the floor light is chosen in Overlays. Wave 2: the panels round the map stay live (Add to Fell plan, Crop Tree marks, competitor
+           ticks); Esc or Close returns to the stand view at once. -->
       <section id="crop-inspect-bar" class="map-overlay ov-inspect" aria-labelledby="crop-inspect-heading" hidden>
         <div class="ov-pill crop-inspect-pill">
           <h2 id="crop-inspect-heading" class="crop-inspect-heading">Inspecting <span id="crop-inspect-subject"></span></h2>
           <span id="crop-inspect-counts" class="sr-only"></span>
-          <button type="button" id="crop-inspect-close" class="crop-inspect-close" aria-keyshortcuts="Escape" aria-label="Close the inspection and glide back to the stand view (Escape)" title="Close and glide back (Esc)">Close</button>
+          <button type="button" id="crop-inspect-close" class="crop-inspect-close" aria-keyshortcuts="Escape" aria-label="Close the inspection and return to the stand view (Escape)" title="Close and return to the stand view (Esc)">Close</button>
         </div>
         <p id="crop-inspect-context" class="ov-pill crop-inspect-note crop-inspect-context" hidden></p>
       </section>

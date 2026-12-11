@@ -12,8 +12,12 @@ export const TUTORIAL_TOPICS = Object.freeze({
   '01-reading-releasing/camera': 'woodland-lens',
   '01-reading-releasing/observe': 'basal-area',
   '01-reading-releasing/trees': 'trees-lens',
+  // Stage 1 playtest polish (Wave 1 O-1, added in Wave 2): the Overlays step reads about the Woodland view's overlays.
+  '01-reading-releasing/overlays': 'woodland-lens',
   '01-reading-releasing/crop': 'crop-trees',
   '01-reading-releasing/competitors': 'crown-thinning',
+  // Wave 2: the Stand Inspection step looks at the rivals crowding the Crop Tree's crown.
+  '01-reading-releasing/inspect': 'crown-thinning',
   '01-reading-releasing/mark': 'crown-thinning',
   '01-reading-releasing/habitat': 'habitat-trees',
   '01-reading-releasing/wave1': 'crown-thinning',

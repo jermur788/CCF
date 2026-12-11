@@ -1968,7 +1968,7 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .ov-pop .cand-toggle .pop-switch-text::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: .5rem; border: 2px solid #f0a63a; border-radius: 50%; vertical-align: -1px; }
 .ov-pop .cand-habitat .pop-switch-text::before { border-color: #3f9b54; border-style: dashed; }
 .ov-pop .cand-crop[aria-pressed="true"], .ov-pop .cand-habitat[aria-pressed="true"] { background: transparent; color: var(--text); box-shadow: none; }
-/* Single rack | Adjacent racks: one button (M toggles it too); aria-pressed = single-rack view. */
+/* Single rack | All racks: one button (M toggles it too); aria-pressed = single-rack view. */
 .ov-pop .rack-view-toggle { display: flex; gap: 2px; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 3px; border: 1px solid var(--edge); border-radius: 999px; background: transparent; }
 .lane-mode-toggle.rack-view-toggle[aria-pressed]::before { content: none; }
 .rack-view-toggle .lv-seg { flex: 1 1 0; padding: .4rem .5rem; border-radius: 999px; color: var(--muted); font-size: .8rem; font-weight: 700; text-align: center; white-space: nowrap; }
