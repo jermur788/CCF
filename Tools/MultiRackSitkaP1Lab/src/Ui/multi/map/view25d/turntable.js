@@ -764,7 +764,8 @@ function sightLineAt(view, x, y) {
   return { p: [view.origin[0] + off[0], view.origin[1] + off[1], view.origin[2] + off[2]], u: [v[0] / len, v[1] / len, v[2] / len], k: 1 / len };
 }
 // Where the line of sight first meets each kind of drawn solid (s along the line; a smaller s is nearer the camera), or null
-// when it misses. Exact ray geometry on the shapes as drawn (Repair 3, 2026-12-10): no bounding approximation decides order.
+// when it misses. Exact ray geometry on the shapes as drawn (Repair 3, 2026-12-10): no bounding approximation decides order
+// (the analytic cone / ellipsoid / cylinder tests are cheap and need no bound; triangle sets use only enclosing balls).
 //   - enterTriangles: triangles (the drawn crown mesh, or the convex hull of sample points), Moller-Trumbore, either side.
 //   - enterEllipsoid: a recorded-size broadleaf crown; enterUprightFrustum: a recorded-size conifer cone and the stem
 //     cylinder (both upright solids whose radius changes in a straight line with height, closed at both ends).
@@ -821,8 +822,20 @@ function lineNearBall(o, d, cx, cy, cz, r) {
   const reach = r * (1 + 1e-9) + 1e-9;
   return gx * gx + gy * gy + gz * gz <= reach * reach;
 }
-// Triangle data with a bounding ball round every run of CHUNK_TRIANGLES triangles (a drawn crown is thousands of triangles;
-// only the runs whose ball the line of sight passes through are tested one by one).
+// A ball holding every vertex in verts ([x, y, z, ...]): centre of their bounding box, radius to the farthest vertex. Every
+// triangle lies inside it (a ball is convex), so a line that misses it misses every triangle: a strictly conservative bound.
+function ballOfAll(verts) {
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 2 < verts.length; i += 3) for (let a = 0; a < 3; a += 1) { lo[a] = Math.min(lo[a], verts[i + a]); hi[a] = Math.max(hi[a], verts[i + a]); }
+  const c = [0, 1, 2].map((a) => (lo[a] + hi[a]) / 2);
+  let r2 = 0;
+  for (let i = 0; i + 2 < verts.length; i += 3) r2 = Math.max(r2, (verts[i] - c[0]) ** 2 + (verts[i + 1] - c[1]) ** 2 + (verts[i + 2] - c[2]) ** 2);
+  return [c[0], c[1], c[2], Math.sqrt(r2)];
+}
+// Triangle data with a bounding ball round ALL of its vertices (ball) and round every run of CHUNK_TRIANGLES triangles (a
+// drawn crown is thousands of triangles; only the runs whose ball the line of sight passes through are tested one by one).
+// Every ball encloses all the vertices it stands for, so the culling never drops a triangle the line really meets.
 const CHUNK_TRIANGLES = 32;
 function triangleDataOf(verts, index) {
   const count = index ? Math.floor(index.length / 3) : Math.floor(verts.length / 9);
@@ -841,10 +854,12 @@ function triangleDataOf(verts, index) {
     each((i) => { radius = Math.max(radius, Math.hypot(verts[i] - centre[0], verts[i + 1] - centre[1], verts[i + 2] - centre[2])); });
     balls.set([centre[0], centre[1], centre[2], radius], c * 4);
   }
-  return { verts, index, count, balls };
+  return { verts, index, count, balls, ball: ballOfAll(verts) };
 }
 function enterTriangleData(o, d, data) {
   let best = null;
+  const all = data.ball;
+  if (!lineNearBall(o, d, all[0], all[1], all[2], all[3])) return null;
   const b = data.balls;
   for (let c = 0; 4 * c < b.length; c += 1) {
     if (!lineNearBall(o, d, b[4 * c], b[4 * c + 1], b[4 * c + 2], b[4 * c + 3])) continue;
@@ -931,7 +946,9 @@ function meshDataOf(geometry) {
 }
 // A drawn crown mesh: every part ({ geometry, matrix }: a crown primitive and its drawn instance matrix). The line of sight is
 // carried into each part's own space (the inverse matrix; straight lines stay straight and s keeps its meaning), so the
-// triangles are tested as the renderer draws them without copying them.
+// triangles are tested as the renderer draws them without copying them. The bounding balls live in the geometry's own space
+// too (built from its full position attribute), so they stay enclosing whatever the matrix (moved, stretched, blown up) and
+// nothing has to be rebuilt when a matrix changes: the current matrix is inverted on every query.
 const partInverse = new Matrix4();
 function enterMeshParts(line, parts) {
   let best = null;
@@ -1047,35 +1064,41 @@ function closestToAxis(line, a, b) {
   t = clamp(t, 0, 1);
   return dot([a[0] + t * w[0] - line.p[0], a[1] + t * w[1] - line.p[1], a[2] + t * w[2] - line.p[2]], line.u);
 }
-// Where the pointer meets one hit target: { depth, exact }. exact: the camera's line of sight through the pointer really meets
-// the drawn crown and / or stem solid (depth AT that surface; the nearer of the two). Otherwise the pointer is only on the
-// drawn outline or stem band on screen (their pointer slack, or a gap in a drawn crown mesh): the depth where the line passes
+// Where the pointer meets one hit target: { depth, exact }, or null when it does not meet it at all. exact: the camera's line
+// of sight through the pointer really meets the drawn crown and / or stem solid (depth AT that surface; the nearer of the two).
+// The exact test is tried for every target with a view, wherever the pointer is on screen (Repair 4, 2026-12-10): the drawn
+// rim is only a sample of the crown's vertices (inscribed, not enclosing), so it never decides whether a crown is tested; the
+// strictly enclosing bounding balls inside enterShape keep this cheap. Otherwise, when the pointer is only on the drawn
+// outline or stem band on screen (touch: their pointer slack, or a gap in a drawn crown mesh), the depth where the line passes
 // the tree's own axis is used, and any target the line really meets is preferred (see nearestTreeAt).
-function surfaceHitOf(t, x, y, inCrown, onStem) {
-  if (!t.view) return { depth: isNumber(t.depth) ? t.depth : 0, exact: true }; // hand-made targets: the recorded depth rule
+function surfaceHitOf(t, x, y, touch) {
+  if (!t.view) return touch.inCrown || touch.onStem ? { depth: isNumber(t.depth) ? t.depth : 0, exact: true } : null; // hand-made: recorded depth
   const line = sightLineAt(t.view, x, y);
   let met = Infinity;
-  let beside = Infinity;
-  for (const [hit, sh] of [[inCrown, t.crownShape], [onStem, t.stemShape]]) {
-    if (!hit || !sh) continue;
-    const s = enterShape(line, sh);
-    if (s !== null) met = Math.min(met, s);
-    else beside = Math.min(beside, closestToAxis(line, sh.axis[0], sh.axis[1]));
+  for (const sh of [t.crownShape, t.stemShape]) {
+    const s = sh ? enterShape(line, sh) : null;
+    if (s !== null && Number.isFinite(s)) met = Math.min(met, s);
   }
   if (Number.isFinite(met)) return { depth: met * line.k, exact: true };
+  if (!touch.inCrown && !touch.onStem) return null;
+  let beside = Infinity;
+  for (const [hit, sh] of [[touch.inCrown, t.crownShape], [touch.onStem, t.stemShape]]) {
+    if (hit && sh) beside = Math.min(beside, closestToAxis(line, sh.axis[0], sh.axis[1]));
+  }
   return { depth: Number.isFinite(beside) ? beside * line.k : isNumber(t.depth) ? t.depth : 0, exact: false };
 }
 
 // The tree drawn under the pointer. targets: [{ treeId, solid, hull ([[x, y], ...]: the crown silhouette exactly as the rim
 // is drawn), stem ({ x0, y0, x1, y1, halfPx }: the bare stem below the crown), depth (of the crown middle; smaller is nearer
-// the camera), cx, cy (the crown middle), and from inspectOverlayMarkup: view, crownShape, stemShape }] in view pixels. A tree
-// is hit inside its crown silhouette (HIT_SLOP_PX of slack) or on its stem; of several hits the one whose drawn surface AT
-// THE POINTER is nearest the camera wins: the camera's line of sight through the pointer is met exactly against each hit
-// tree's crown (crownShapeOf: its drawn triangles, or the recorded-size cone / ellipsoid) and / or stem cylinder (then the one
-// whose crown middle is closest). A big crown in front therefore wins over a small crown whose middle happens to be nearer.
-// A tree the line of sight really meets wins over one the pointer only touches through the outline / stem-band slack (or a
-// gap between leaf cards); with none really met, the nearest of those by its axis depth. The exact tests run only here (on
-// click / hover, never per frame) and only for trees already under the pointer on screen. Targets without view use depth.
+// the camera), cx, cy (the crown middle), and from inspectOverlayMarkup: view, crownShape, stemShape }] in view pixels. The
+// camera's line of sight through the pointer is met exactly against every target's crown (crownShapeOf: its drawn
+// triangles, the convex hull of all its points, or the recorded-size cone / ellipsoid) and stem cylinder; of the trees it
+// really meets, the one whose surface AT THE POINTER is nearest the camera wins (then the one whose crown middle is closest).
+// A big crown in front therefore wins over a small crown whose middle happens to be nearer, and the drawn rim (a sample of
+// the crown) never stops a real crown triangle from being tested. A tree is also touched inside its drawn crown silhouette
+// (HIT_SLOP_PX of slack) or on its stem band; a tree the line really meets wins over one the pointer only touches (or a gap
+// between leaf cards); with none really met, the nearest touched tree by its axis depth. The exact tests run only here (on
+// click / hover, never per frame); enclosing bounding balls skip crowns the line passes by. Targets without view use depth.
 // options.solidOnly: only trees drawn solid (the Crop Tree, rivals, selected Crop Trees) count, so a see-through neighbour
 // never takes a click meant for the rival behind it. Returns the treeId or null.
 export const HIT_SLOP_PX = 3;
@@ -1084,11 +1107,12 @@ export function nearestTreeAt(targets, x, y, options = {}) {
   for (const t of targets || []) {
     if (options.solidOnly && !t.solid) continue;
     const hull = Array.isArray(t.hull) && t.hull.length >= 3 ? t.hull : null;
-    const inCrown = hull && (pointInPolygon(hull, x, y) || distanceToPolygon(hull, x, y) <= HIT_SLOP_PX);
     const s = t.stem;
-    const onStem = s && distanceToSegment(x, y, s.x0, s.y0, s.x1, s.y1) <= s.halfPx;
-    if (!inCrown && !onStem) continue;
-    const { depth, exact } = surfaceHitOf(t, x, y, Boolean(inCrown), Boolean(onStem));
+    const touch = { inCrown: Boolean(hull && (pointInPolygon(hull, x, y) || distanceToPolygon(hull, x, y) <= HIT_SLOP_PX)),
+      onStem: Boolean(s && distanceToSegment(x, y, s.x0, s.y0, s.x1, s.y1) <= s.halfPx) };
+    const hit = surfaceHitOf(t, x, y, touch);
+    if (!hit) continue;
+    const { depth, exact } = hit;
     const centre = Math.hypot(x - (isNumber(t.cx) ? t.cx : x), y - (isNumber(t.cy) ? t.cy : y));
     const better = !best || (exact && !best.exact) || (exact === best.exact &&
       (depth < best.depth - 1e-9 || (Math.abs(depth - best.depth) <= 1e-9 && centre < best.centre)));

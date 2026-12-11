@@ -19,6 +19,9 @@
 //   drawn mesh and recorded-size crowns; B as rival, focal and selected Crop Tree), a randomised sweep of overlapping sphere /
 //   ellipsoid / cone / box crowns with stems, a ring crown seen through (actual triangles, not the outline), the layer handing
 //   over the drawn crown triangles, and stems as real solids (in front / behind / bare stem over a stem behind).
+//   Repair 4 adds (review R4-1): the real packed Sitka LOD0 crowns through the production layer: the reviewer's 43 degree
+//   fixture (visible foreground crown outside its sampled rim), a randomised packed-asset sweep against a real Raycaster, and
+//   a foreground crown triangle over a rival's stem band (a bare stem still selects its tree).
 // Part B mounts the real adapter (WebGLRenderer swapped for a stand-in, as test-instand-inspection.mjs) and drives it through
 //   its own pointer / key listeners and the controls it adds to a stand-in inspection bar: click Preview Fell sends only the
 //   page's rank-toggle intent (no engine call, no time step, the frame untouched), T toggles tags only while inspecting, the
@@ -33,6 +36,8 @@ import { setImmediate as flush } from 'node:timers/promises';
 import * as T from '../../src/Ui/multi/map/view25d/turntable.js';
 import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, OrthographicCamera, Raycaster,
   SphereGeometry, TorusGeometry, Vector2, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { BufferAttribute, BufferGeometry, DoubleSide, FrontSide } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { decodeTreesPayload } from '../../src/Ui/multi/map/view25d/geometry.js';
 
 let passed = 0;
 function check(name, fn) {
@@ -898,6 +903,252 @@ check('R3-2: stems are real solids: a stem in front takes the click, a stem behi
   const lone = pickAndRay([S1], 0, 3, 1);
   assert.equal(lone.ray, 'S1-front');
   assert.equal(lone.pick, 'S1-front', '(4) a lone bare stem selects its tree');
+});
+
+// ---- Repair 4 (review R4-1): the real packed Sitka crown through the production layer --------------------------------------
+// The drawn rim is a ~240-vertex sample of each crown primitive (inscribed, not enclosing), so real foreground triangles reach
+// outside it. These checks run the unchanged packed TREES block (sitka-spruce:mature:0, two Crown primitives, 9,562
+// triangles) through the real createInspectionLayer -> inspectOverlayMarkup -> nearestTreeAt(..., { solidOnly: true }) path.
+// Every expectation is a real Three.js Raycaster cast against the layer's own crown parts (the geometry and matrix it hands
+// picking, which R3-1 checks is the matrix it draws with), each with the packed primitive's own sidedness, plus the stem
+// cylinders of the recorded DBH up to the crown base. Neither the Raycaster nor the picker samples alpha-cut texture pixels.
+const R4 = (() => {
+  const W = 1200;
+  const H = 900;
+  const packed = decodeTreesPayload().models['sitka-spruce:mature:0'];
+  const primitives = packed.primitives.map((p) => {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(p.position, 3));
+    geometry.setIndex(new BufferAttribute(p.index, 1));
+    return { node: p.node, role: p.alpha === 'MASK' ? 'foliage' : 'bark', geometry, material: new MeshBasicMaterial({ side: p.doubleSided ? DoubleSide : FrontSide }) };
+  });
+  const crownPrimitives = primitives.filter((p) => p.node !== 'Trunk');
+  const crownTriangles = crownPrimitives.reduce((n, p) => n + p.geometry.getIndex().count / 3, 0);
+  const ref = packed.reference;
+  // trees: [{ id, x, z (map metres; scene z = -z), role: 'focal' | 'rival', scale, rotY }] -> the production layer, its overlay
+  // items and the truth meshes (crown parts as handed over, stems of the recorded DBH).
+  // prims: the packed primitives the model offers (default all; a subset still goes through the same production layer).
+  const layerOf = (trees, blowUp, prims = primitives) => {
+    const items = trees.map((t) => {
+      const s = t.scale || 1;
+      return { treeId: t.id, label: t.id, xM: t.x, zM: t.z, speciesId: 'sitka-spruce', speciesLabel: 'Sitka spruce', elevationM: 0, heightM: ref.heightM * s,
+        crownBaseM: ref.crownBaseM * s, radiusM: ref.crownRadiusM * s, dbhCm: ref.dbhM * 100 * s, status: 'Living', isCrop: t.role === 'focal', isHabitat: false };
+    });
+    const focal = trees.find((t) => t.role === 'focal').id;
+    const topFive = trees.filter((t) => t.role === 'rival').map((t, i) => ({ treeId: t.id, sharePercent: 20 - i }));
+    const model = T.buildTurntableModel({ items, competition: { targetTreeId: focal, topFive } }, focal);
+    const assetRecords = trees.map((t) => {
+      const s = t.scale || 1;
+      const m = new Matrix4().makeTranslation(t.x, 0, -t.z).multiply(new Matrix4().makeRotationY(t.rotY || 0)).multiply(new Matrix4().makeScale(s, s, s)).toArray();
+      return { treeId: t.id, speciesId: 'sitka-spruce', variant: 'mature', trunkMatrix: m, crownMatrix: m, barkColor: [1, 1, 1], foliageColor: [1, 1, 1] };
+    });
+    const layer = T.createInspectionLayer({ model, assetRecords, modelFor: () => ({ primitives: prims }), groundAt: () => 0, sceneZ: (z) => -z, standBatches: [], blowUp });
+    const overlayItems = layer.overlayItems();
+    const meshes = [];
+    for (const it of overlayItems) {
+      for (const part of it.crownMesh || []) {
+        const prim = crownPrimitives.find((p) => p.geometry === part.geometry);
+        assert.ok(prim, it.treeId + ': every crown part handed over is a packed Crown primitive (never the Trunk)');
+        const mesh = new Mesh(part.geometry, prim.material);
+        mesh.matrixAutoUpdate = false;
+        mesh.matrix.copy(part.matrix);
+        mesh.updateMatrixWorld(true);
+        mesh.userData = { id: it.treeId, primitive: crownPrimitives.indexOf(prim) };
+        meshes.push(mesh);
+      }
+      const r = it.dbhCm / 200;
+      const stem = new Mesh(new CylinderGeometry(r, r, it.crownBaseM, 48), new MeshBasicMaterial());
+      stem.position.set(it.x, it.y + it.crownBaseM / 2, it.z);
+      stem.updateMatrixWorld(true);
+      stem.userData = { id: it.treeId, stem: true };
+      meshes.push(stem);
+    }
+    return { layer, items: overlayItems, meshes };
+  };
+  const cameraFrom = (dir) => {
+    const camera = new OrthographicCamera(-20, 20, 15, -15, 0.1, 500);
+    camera.position.set(dir[0], 10 + dir[1], dir[2]);
+    camera.lookAt(0, 10, 0);
+    camera.updateMatrixWorld(true);
+    const v = new Vector3();
+    const project = (x, y, z) => {
+      v.set(x, y, z).project(camera);
+      return { x: (1 + v.x) * (W / 2), y: (1 - v.y) * (H / 2), depth: v.z };
+    };
+    return { camera, project };
+  };
+  // polar degrees from vertical, azimuth degrees round the vertical, 80 m from the look point (0, 10, 0).
+  const cameraAt = (polarDeg, azDeg) => {
+    const p = (polarDeg * Math.PI) / 180;
+    const a = (azDeg * Math.PI) / 180;
+    return cameraFrom([80 * Math.sin(p) * Math.sin(a), 80 * Math.cos(p), 80 * Math.sin(p) * Math.cos(a)]);
+  };
+  const ray = new Raycaster();
+  const hitsAt = (camera, x, y, meshes) => {
+    ray.setFromCamera(new Vector2(x / (W / 2) - 1, 1 - y / (H / 2)), camera);
+    return ray.intersectObjects(meshes, false);
+  };
+  const overlay = (items, project) => T.inspectOverlayMarkup({ items, project, pxPerM: 30, viewport: { width: W, height: H }, tagMode: 'hover' });
+  const distSeg = (x, y, s) => {
+    const dx = s.x1 - s.x0;
+    const dy = s.y1 - s.y0;
+    const l = dx * dx + dy * dy;
+    const t = l > 0 ? Math.max(0, Math.min(1, ((x - s.x0) * dx + (y - s.y0) * dy) / l)) : 0;
+    return Math.hypot(x - s.x0 - t * dx, y - s.y0 - t * dy);
+  };
+  const rimGap = (hull, x, y) => Math.min(...hull.map((p, i) => distSeg(x, y, { x0: p[0], y0: p[1], x1: hull[(i + 1) % hull.length][0], y1: hull[(i + 1) % hull.length][1] })));
+  return { W, H, primitives, crownPrimitives, crownTriangles, ref, layerOf, cameraFrom, cameraAt, hitsAt, overlay, distSeg, rimGap };
+})();
+
+check('R4-1 (a): the reviewer\'s packed Sitka fixture: the visible foreground crown F takes the click over the hidden rival A', () => {
+  assert.equal(R4.crownTriangles, 9562, 'fixture check: two packed Crown primitives, 9,562 triangles');
+  const { layer, items, meshes } = R4.layerOf([{ id: 'F', x: 0, z: 0, role: 'focal' }, { id: 'A', x: 3.16, z: 1.09, role: 'rival' }], 1.65);
+  const A = items.find((it) => it.treeId === 'A');
+  const F = items.find((it) => it.treeId === 'F');
+  assert.ok(near(A.x, 5.214, 1e-3) && near(A.z, -1.7985, 1e-3) && near(F.x, 0) && near(F.z, 0), 'fixture check: blow-up 1.65 places A at (5.214, -1.7985), F at the origin');
+  assert.ok(F.crownMesh.length === 2 && A.crownMesh.length === 2, 'fixture check: both Crown primitives handed over for each tree');
+  const { camera, project } = R4.cameraFrom([-20.84, 58.51, 50.42]); // camera at (-20.84, 68.51, 50.42), about 43 degrees from vertical
+  const out = R4.overlay(items, project);
+  assert.ok(out.targets.every((t) => t.solid), 'fixture check: both drawn solid');
+  const crownHits = (x, y) => R4.hitsAt(camera, x, y, meshes).filter((h) => !h.object.userData.stem);
+  const c = crownHits(663.2, 323.3);
+  assert.equal(c[0].object.userData.id, 'F', 'the Raycaster meets F first at the reviewer\'s click');
+  const cA = c.find((h) => h.object.userData.id === 'A');
+  assert.ok(cA && cA.distance - c[0].distance > 1.8, 'and A behind it (F ' + c[0].distance.toFixed(3) + ' m, A ' + (cA && cA.distance.toFixed(3)) + ' m)');
+  const tF = out.targets.find((t) => t.treeId === 'F');
+  assert.ok(!insidePolygon(tF.hull, 663.2, 323.3) && R4.rimGap(tF.hull, 663.2, 323.3) > 3, 'fixture check: the click lies outside F\'s drawn (sampled) rim and its 3 px slack');
+  const centrePick = T.nearestTreeAt(out.targets, 663.2, 323.3, { solidOnly: true });
+  let compared = 0;
+  const wrong = [];
+  for (let x = 658; x <= 668; x += 1) {
+    for (let y = 318; y <= 328; y += 1) {
+      const h = R4.hitsAt(camera, x, y, meshes);
+      const crowns = h.filter((e) => !e.object.userData.stem);
+      if (!crowns.some((e) => e.object.userData.id === 'F') || !crowns.some((e) => e.object.userData.id === 'A')) continue;
+      compared += 1;
+      const got = T.nearestTreeAt(out.targets, x, y, { solidOnly: true });
+      if (got !== h[0].object.userData.id) wrong.push([x, y, h[0].object.userData.id, got]);
+    }
+  }
+  console.log('  R4-1 (a) grid x=658..668, y=318..328: ' + wrong.length + ' wrong / ' + compared + ' rays meeting both crowns; click (663.2, 323.3) -> ' + centrePick);
+  assert.equal(centrePick, 'F', 'the click (663.2, 323.3) selects the visible foreground crown F');
+  assert.ok(compared >= 100, 'compared ' + compared + ' grid pixels');
+  assert.deepEqual(wrong, [], 'pick = Raycaster at every compared grid pixel (' + wrong.length + ' wrong / ' + compared + ')');
+  layer.dispose();
+});
+
+check('R4-1 (b): randomised packed Sitka layouts (5 elevations incl. 43 degrees, blow-up 1 and 1.65, both Crown primitives): pick = Raycaster on every real hit', () => {
+  // Own generator and seed. Each layout: the inspected Crop Tree F at the origin and two ranked rivals 1.5-4.5 m away, each
+  // with its own size (0.85-1.15 x the packed reference) and turn; 80 pointers in the drawn rims' bounding box (+6 px).
+  // Pass 1 (40 layouts, 3,200 pointers): the full packed model. The opaque branch Crown primitive sits mostly inside the
+  // foliage primitive there, so pass 2 (10 layouts, 800 pointers) offers the layer only the Trunk and that branch primitive.
+  // Classes, in order, for a pick that differs from the Raycaster's first hit:
+  //   noHit:    the Raycaster meets nothing (the pick is the deliberate rim slack / stem band touch): not compared;
+  //   seam:     the picked tree's own surface lies within 1 cm of the first hit along the ray (shared edges / coincident
+  //             surfaces, where 32-bit vertex rounding decides): excluded;
+  //   subPixel: a Raycaster cast 0.05 px away in x or y sees the picked tree (a triangle edge grazed): excluded;
+  //   lost:     the picker returns nothing although the Raycaster meets a tree;
+  //   interior: the picker names another tree than the one the Raycaster sees. lost + interior must be 0.
+  let seed = 0x5e1f4a11;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const counts = { tested: 0, compared: 0, multi: 0, noHit: 0, seam: 0, subPixel: 0, lost: 0, interior: 0 };
+  const firstHitPrimitive = [0, 0];
+  const failures = [];
+  const branchOnly = R4.primitives.filter((p) => p.node === 'Trunk' || p === R4.crownPrimitives[0]);
+  for (const [pass, prims, layouts] of [[1, R4.primitives, 8], [2, branchOnly, 2]]) for (const polar of [8, 25, 43, 62, 80]) {
+    for (let L = 0; L < layouts; L += 1) {
+      const { camera, project } = R4.cameraAt(polar, rnd() * 360);
+      const trees = [{ id: 'F', x: 0, z: 0, role: 'focal', scale: 0.85 + rnd() * 0.3, rotY: rnd() * Math.PI * 2 }];
+      for (const id of ['A', 'B']) {
+        const ang = rnd() * Math.PI * 2;
+        const dist = 1.5 + rnd() * 3;
+        trees.push({ id, x: Math.cos(ang) * dist, z: Math.sin(ang) * dist, role: 'rival', scale: 0.85 + rnd() * 0.3, rotY: rnd() * Math.PI * 2 });
+      }
+      const { layer, items, meshes } = R4.layerOf(trees, L % 2 === 0 ? 1.65 : 1, prims);
+      const out = R4.overlay(items, project);
+      const xs = out.targets.flatMap((t) => t.hull.map((p) => p[0]));
+      const ys = out.targets.flatMap((t) => t.hull.map((p) => p[1]));
+      const x0 = Math.min(...xs) - 6;
+      const y0 = Math.min(...ys) - 6;
+      const xw = Math.max(...xs) + 6 - x0;
+      const yw = Math.max(...ys) + 6 - y0;
+      for (let q = 0; q < 80; q += 1) {
+        const x = x0 + rnd() * xw;
+        const y = y0 + rnd() * yw;
+        counts.tested += 1;
+        const hits = R4.hitsAt(camera, x, y, meshes);
+        const got = T.nearestTreeAt(out.targets, x, y, { solidOnly: true });
+        if (hits.length === 0) { counts.noHit += 1; continue; }
+        counts.compared += 1;
+        if (new Set(hits.map((h) => h.object.userData.id)).size >= 2) counts.multi += 1;
+        const want = hits[0].object.userData.id;
+        if (!hits[0].object.userData.stem) firstHitPrimitive[hits[0].object.userData.primitive] += 1;
+        if (got === want) continue;
+        const own = hits.find((h) => h.object.userData.id === got);
+        if (own && own.distance - hits[0].distance < 0.01) { counts.seam += 1; continue; }
+        const nearby = [[0.05, 0], [-0.05, 0], [0, 0.05], [0, -0.05]].some(([dx, dy]) => {
+          const h = R4.hitsAt(camera, x + dx, y + dy, meshes);
+          return (h.length > 0 ? h[0].object.userData.id : null) === got;
+        });
+        if (nearby) { counts.subPixel += 1; continue; }
+        if (got === null) counts.lost += 1;
+        else counts.interior += 1;
+        failures.push({ pass, polar, L, x: +x.toFixed(2), y: +y.toFixed(2), want, got });
+      }
+      layer.dispose();
+    }
+  }
+  console.log('  R4-1 (b) ' + JSON.stringify({ ...counts, firstHitPrimitive }));
+  assert.ok(counts.tested === 4000, counts.tested + ' pointer positions (3,200 full model + 800 branch primitive)');
+  assert.ok(counts.multi >= 300, 'rays meeting two or more trees: ' + counts.multi);
+  assert.ok(firstHitPrimitive.every((n) => n >= 50), 'both packed Crown primitives are seen first: ' + firstHitPrimitive.join(' / '));
+  assert.ok(counts.seam + counts.subPixel <= counts.compared * 0.01, 'excluded seam / sub-pixel cases stay rare: ' + (counts.seam + counts.subPixel));
+  assert.deepEqual(failures, [], 'no interior wrong-tree pick and no lost hit: ' + JSON.stringify(counts));
+});
+
+check('R4-1 (c): over a rival\'s stem band the foreground crown triangle in front still takes the click; a bare stem keeps its tree', () => {
+  // The rival S stands behind the inspected Crop Tree F (as seen from a 43 degree camera), so S's stem band crosses F's crown
+  // on screen. Pixels on S's stem band where the Raycaster meets F's crown first AND the pointer lies more than 3 px outside
+  // F's drawn rim must still select F (the old outline gate never tested F's crown there). Pixels on S's band where the
+  // Raycaster meets S's bare stem first (no crown in front) select S. Every second pixel of S's band is scanned.
+  let outsideRim = 0;
+  let insideRim = 0;
+  let bare = 0;
+  const wrong = [];
+  for (const [sx, sz, az] of [[0.4, 3.2, 0], [-0.6, 3.6, 10], [0.9, 2.8, -12], [0.2, 4.2, 25]]) {
+    // Scene z = -map z, the camera on the scene's +z side: S at map z > 0 stands behind F.
+    const { layer, items, meshes } = R4.layerOf([{ id: 'F', x: 0, z: 0, role: 'focal' }, { id: 'S', x: sx, z: sz, role: 'rival' }], 1);
+    const { camera, project } = R4.cameraAt(43, az);
+    const out = R4.overlay(items, project);
+    const tF = out.targets.find((t) => t.treeId === 'F');
+    const tS = out.targets.find((t) => t.treeId === 'S');
+    const s = tS.stem;
+    for (let x = Math.floor(Math.min(s.x0, s.x1) - s.halfPx); x <= Math.ceil(Math.max(s.x0, s.x1) + s.halfPx); x += 2) {
+      for (let y = Math.floor(Math.min(s.y0, s.y1) - s.halfPx); y <= Math.ceil(Math.max(s.y0, s.y1) + s.halfPx); y += 2) {
+        if (R4.distSeg(x, y, s) > s.halfPx || insidePolygon(tS.hull, x, y) || R4.rimGap(tS.hull, x, y) <= 3) continue; // on S's band, off S's crown rim
+        const h = R4.hitsAt(camera, x, y, meshes);
+        if (h.length === 0) continue;
+        const first = h[0].object.userData;
+        const got = T.nearestTreeAt(out.targets, x, y, { solidOnly: true });
+        if (first.id === 'F' && !first.stem) {
+          const next = h.find((e) => e.object.userData.id !== 'F');
+          if (next && next.distance - h[0].distance < 0.01) continue; // seam: within 1 cm
+          const outside = !insidePolygon(tF.hull, x, y) && R4.rimGap(tF.hull, x, y) > 3;
+          if (outside) outsideRim += 1;
+          else insideRim += 1;
+          if (got !== 'F') wrong.push({ sx, sz, x, y, want: 'F', got, outside });
+        } else if (first.id === 'S' && first.stem) { // S's bare stem is the first thing the ray meets: no crown in front
+          bare += 1;
+          if (got !== 'S') wrong.push({ sx, sz, x, y, want: 'S', got, bare: true });
+        }
+      }
+    }
+    layer.dispose();
+  }
+  console.log('  R4-1 (c) on the stem band: F crown in front ' + outsideRim + ' outside F\'s rim + ' + insideRim + ' inside; bare stem ' + bare + '; wrong ' + wrong.length);
+  assert.ok(outsideRim >= 5, 'fixture check: pixels on S\'s stem band where F\'s real crown is in front, outside F\'s drawn rim: ' + outsideRim);
+  assert.ok(insideRim >= 5 && bare >= 5, 'fixture check: inside-rim and bare-stem pixels: ' + insideRim + ' / ' + bare);
+  assert.deepEqual(wrong, [], 'the visible surface\'s tree takes the click on the stem band');
 });
 
 // ---- Ring-dial micro-pills and DBH chips -----------------------------------------------------------------------------------

@@ -539,3 +539,148 @@ over 961 pointer positions (69 % over a crown):
 - Repair 3 code, tests, ledger and this section: `ea2d3690c203672cc87a41fa7d78edf9abd1c0d0` (parent `6d7a27d712e1458e28bd7d6d4153e1e8a4aae643`).
 - The next commit only records that SHA in this section. Its own SHA is the feature-branch HEAD reported in the builder's
   final message, confirmed with `git ls-remote origin feat/multi-2d-inspect-stand-clarity-light-v1`.
+
+## Repair 4 (fix-forward on `22c8b8b6`; independent review round 4: NEEDS CHANGES, R4-1 blocking)
+
+Scope set by the coordinator: fix **R4-1** only. R3-1's fixture and R3-2 were closed by round 4. **R2-2** (outer-band trunk
+compression) stays **waived by the owner**: the blow-up map and trunk spacing are untouched. `adapter.js` and `main.js` are
+byte-unchanged; no module, package or asset block was added or changed.
+
+### What changed (`view25d/turntable.js`) and why
+
+R4-1: the exact ray test only ran for trees whose pointer lay inside the drawn crown rim (+3 px) or stem band. That rim is the
+2D convex hull of up to 240 sampled vertices per primitive: an **inscribed** outline, not an enclosing one. Real foreground
+crown triangles project outside it, so the visible crown was never tested while a hidden rival whose own rim held the pointer
+won (reviewer: 80/108 wrong on the 43° packed Sitka grid; 44 wrong-rival picks in 3,000 packed-asset queries).
+
+- **The rim no longer gates the exact test.** `nearestTreeAt` now asks `surfaceHitOf` for every target (after `solidOnly`).
+  With a camera view, the pointer's line of sight is intersected with the target's crown shape **and** stem cylinder wherever
+  the pointer is on screen; the old early `continue` and the `inCrown` / `onStem` gates on the exact test are gone. So an
+  exterior crown triangle over another tree's stem band is tested too.
+- **Strictly conservative bound instead.** Each triangle set (drawn crown geometry, or the 3D hull of all given points) now
+  carries a bounding ball built from **all** its vertices (`ballOfAll`: bounding-box centre, radius to the farthest vertex), in
+  the geometry's own space. A ball is convex and holds every vertex, so it holds every triangle: a line that misses it misses
+  every triangle. The line is carried into the part's own space with the current inverse matrix (as before), so the bound stays
+  enclosing for any instance matrix (moved, rotated, scaled, blown up) and nothing is cached per matrix: a changed matrix or a
+  new blow-up layer is honoured on the next query. The existing 32-triangle run balls are checked to be conservative the same way
+  (centre of the run's box, radius to its farthest vertex); they stay.
+- **Recorded size** (cone / ellipsoid) and **stems** (cylinder) are analytic exact tests; they need no prefilter, so nothing can
+  reject a real hit. **Points only** (hand-made items): the 3D convex hull of all the points given, with the all-vertex ball.
+- **Kept:** 3 px rim slack and the stem band as pointer tolerance, with the tree-axis depth used only when the ray meets nothing;
+  a true ray hit beats a slack / band touch; see-through neighbours never take a click (`solidOnly`); stem / top / empty-ground;
+  focal / selected-Crop handling; hand-made targets without a view keep the recorded-depth rule (and still need the rim / band);
+  a degenerate view falls back to that rule. Picking still runs only in `nearestTreeAt` (click / hover), never per frame.
+  Preview Fell still emits only the page's rank-toggle intent: no engine mutation, no time advance, no new forestry or light maths.
+- **Dead code:** the old two-flag `surfaceHitOf(t, x, y, inCrown, onStem)` gate and the early `continue` are removed. The crown
+  samples (`crownPoints`) remain only for the drawn rims, the axis of the slack fallback and the points-only path.
+
+### Regression tests (`tests/inspect-stand-clarity/inspect-stand-clarity.test.mjs`, 39 → 42 checks)
+
+The 39 earlier checks are unchanged (no earlier line edited or removed; two import lines added: `BufferAttribute`,
+`BufferGeometry`, `DoubleSide`, `FrontSide` from the vendored Three.js, and `decodeTreesPayload` from `geometry.js`). The new
+checks decode the **unchanged packed TREES block** (`sitka-spruce:mature:0`: two Crown primitives, 9,562 triangles; the Trunk
+primitives are never handed to picking) and run it through the real `createInspectionLayer` → `inspectOverlayMarkup` →
+`nearestTreeAt(..., { solidOnly: true })`. Truth is a real Three.js `Raycaster` against the layer's own crown parts (its geometry
+and matrix, with each packed primitive's own sidedness) plus stem cylinders of the recorded DBH up to the crown base. Neither
+side samples alpha-cut texels.
+
+- **R4-1 (a) reviewer fixture**, exactly as in the review (F at map (0,0), A at (3.16,1.09), 22 m / 8 m / 2.85 m / 34 cm,
+  blow-up 1.65 → A at scene (5.214, -1.7985), `OrthographicCamera(-20,20,15,-15,.1,500)` at (-20.84,68.51,50.42) looking at
+  (0,10,0), 1200×900). Fixture checks: the Raycaster meets F then A (> 1.8 m behind); the click lies outside F's drawn rim + 3 px.
+  Observed: `grid x=658..668, y=318..328: 0 wrong / 108 rays meeting both crowns; click (663.2, 323.3) -> F`.
+- **R4-1 (b) packed-asset sweep** (own LCG, seed `0x5e1f4a11`): elevations 8, 25, 43, 62, 80°, random azimuth; each layout F at
+  the origin plus two ranked rivals 1.5–4.5 m away, each 0.85–1.15× the packed reference and randomly turned; blow-up 1.65 and 1
+  alternately; 80 pointers per layout in the rims' bounding box + 6 px. Pass 1: full model, 40 layouts = 3,200 queries. Pass 2:
+  the layer offered only the Trunk and the opaque branch Crown primitive (it sits mostly inside the foliage primitive in pass 1),
+  10 layouts = 800 queries. Classes for a pick ≠ Raycaster first hit, in order: **noHit** (ray meets nothing; deliberate slack,
+  not compared), **seam** (the picked tree's own surface within 1 cm of the first hit along the ray), **subPixel** (a cast 0.05 px
+  away sees the picked tree), **lost** (pick null), **interior** (another tree). Observed:
+  `{"tested":4000,"compared":2265,"multi":919,"noHit":1735,"seam":0,"subPixel":0,"lost":0,"interior":0,"firstHitPrimitive":[103,2144]}`.
+  Nothing needed excluding: 0 seam, 0 sub-pixel. Asserted: lost + interior = 0, ≥ 300 multi-tree rays, both Crown primitives
+  seen first ≥ 50 times, excluded ≤ 1 %.
+- **R4-1 (c) stem band:** rival S behind F at a 43° camera (four placements / azimuths); every second pixel of S's stem band
+  (off S's own rim). Observed: `F crown in front 92 outside F's rim + 962 inside; bare stem 378; wrong 0`. Where F's real crown
+  triangle is in front (including 92 pixels more than 3 px outside F's drawn rim) F takes the click; where S's bare stem is the
+  first surface, S does.
+- **(d)** all 39 earlier checks, including the R3 fixture tests, pass unchanged.
+
+**Mutation proofs** on throwaway copies (`mktemp -d /tmp/ccf-r5.XXXXXXXX`, outside the worktree, deleted afterwards; the copy's
+`check` wrapped to log and continue; assertions unchanged):
+
+| Mutation (copy only) | Result |
+|---|---|
+| (i) sampled-outline prefilter restored: `turntable.js` replaced by the `22c8b8b6` version | **3 FAIL** (39 PASS): (a) `80 wrong / 108`, click → A; (b) `lost 191, interior 62`; (c) `wrong 54` |
+| (i′) only the early `continue` removed, `inCrown` / `onStem` gates kept on the exact test | **3 FAIL** (39 PASS): (a) `80 wrong / 108`, click → A; (b) `lost 191, interior 62`; (c) `wrong 54` |
+| (ii) whole-geometry ball shrunk by 30 % (`0.7 * radius`) | **4 FAIL** (38 PASS): (b) `lost 37, interior 33`; (c) `wrong 92`; R3-1 fixture and R3-1 sweep (49 / 51 / 6 interior). (a) still passes: its grid lies within the shrunk ball |
+| (ii′) 32-triangle run balls shrunk by 30 % | **7 FAIL** (35 PASS): (a) `100 wrong / 108`, click → A; (b) `lost 91, interior 59`; (c) `wrong 59`; R2-1 (a) ×2, R3-1 fixture, R3-1 sweep |
+
+The reviewer's standalone reproduction, run unchanged against the fixed module: `packed ray=F pick=F fullOutlinePick=F` and
+`{"wrong":0,"compared":108,"fullWrong":0}` (was `pick=A`, `wrong 80`).
+
+### Safety probes (scratch, deleted)
+
+Real packed layer with an ordinary neighbour G: perspective, no-depth, zero-depth, singular and NaN projections give finite
+markup and no exception (picks F / A / null only). G is never picked by a click (0 of 30,000 grid points) while hover still
+names it (836).
+
+### Per-click cost (scratch probe, Node on this host, not a browser)
+
+11 trees (Crop Tree, 5 ranked rivals, 5 ordinary neighbours) with real **Sitka mature LOD0** crowns (9,562 crown triangles
+each), production layer at 1.65×, 50° `OrthographicCamera`, 31×31 grid over the rims' box + 20 px (961 positions, misses
+included), warm-up pass first. Same harness for both versions; Repair 4 three runs (the last after the final edit), Repair 3 two:
+
+| | Repair 4 | Repair 3 code (`22c8b8b6`) |
+|---|---|---|
+| click (`solidOnly`), mean | **0.047–0.064 ms** | 0.038 ms |
+| click p50 / p95 / max | 0.020–0.026 / 0.144–0.212 / 0.46–2.44 ms | 0.006–0.007 / 0.134–0.141 / 0.91–1.18 ms |
+| hover pair (two picks), mean / max | 0.13–0.18 / 0.85–4.2 ms | 0.11 / 2.7–4.0 ms |
+| first pick (reads both crown geometries once) | 27–34 ms | 17.5 ms |
+
+The Repair 3 section reported 0.20 ms mean on its own (different) 11-tree harness; the round-4 reviewer measured 0.129 ms. In
+this harness the conservative test costs about 0.02 ms more per click, because every solid tree's ball is now checked. The first
+pick per session reads and caches the two crown geometries (one time, about 27–34 ms in Node).
+
+### Checks (observed after the last code edit, from `Tools/MultiRackSitkaP1Lab`; Linux node `v22.22.1`, `NODE_OPTIONS=--no-warnings`)
+
+| Command | Result |
+|---|---|
+| `$HOME/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release -nodeReuse:false -p:UseSharedCompilation=false` | `Build succeeded.` / `0 Warning(s)` / `0 Error(s)` |
+| `node build/2d-gate/module-graph.mjs` | `MODULE-GRAPH PASS: 41 modules, acyclic, all reachable from main.js, 1 module script tag; …` |
+| `tests/crop-turntable/turntable.test.mjs` | `crop-turntable: 48 checks PASS` |
+| `tests/inspect-stand-clarity/inspect-stand-clarity.test.mjs` | `inspect-stand-clarity: 42 checks PASS` (was 39) |
+| `tests/view25d-slice/test-sitka-pass5.mjs` | `SITKA-PASS5 PASS: 38 assertions` |
+| `tests/view25d-slice/test-realistic-trees.mjs` | `REALISTIC-TREES PASS: 25 assertions` |
+| `tests/view25d-slice/test-instand-inspection.mjs` (unmodified, blob `30db3b32…`) | `INSTAND-INSPECTION PASS: 84 assertions` |
+| `tests/view25d-slice/test-light-overlay.mjs` | `LIGHT-OVERLAY PASS: 18 assertions` |
+| `tests/view25d-slice/test-competitor-badges.mjs` | `COMPETITOR-BADGES PASS: 22 assertions` |
+| `tests/time-safety-shortcuts/time-safety-shortcuts.test.mjs` | `time-safety-shortcuts: 42 passed, 0 failed` |
+| `tests/candidate-cycling/candidate-cycling.test.mjs` | `candidate-cycling: 73 passed, 0 failed` |
+| `tests/view25d-slice/test-camera-controls.mjs` | `CAMERA-CONTROLS PASS: 48 assertions` |
+| `SKIP_DRIVE=1 NODE=$HOME/.local/node/bin/node NODE_OPTIONS=--no-warnings bash tests/view25d-slice/run-view25d-slice-linux.sh <mktemp dir>` | `OVERALL: PASS (27 passed, 0 failed)` |
+
+- `.p0ref/SitkaLab.Core.dll` sha256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` before and after the
+  build; both built copies match it.
+- `pack-trees.py --check`: **NOT RUN** (workshop drive not mounted). Substitute: `geometry.js` `46e99fbf…`,
+  `assets/trees-provenance.json` `1bbecf85…` and `surround.js` `b482ad3e…` are blob-identical to base `17025bd3`;
+  `git diff --quiet 17025bd3` on geometry.js, surround.js and the whole `view25d/assets` directory exits 0.
+- `git diff --check 17025bd3`: clean. The task packet's added-line account-name grep since `17025bd3` gives no output. The fence
+  list (`git diff --name-only 17025bd3`) is the same 8 paths as round 4. No process left running.
+- `routing-ledger.jsonl` (coordinator-owned, 42 lines) is committed exactly as on disk: every line parses as JSON, no account paths.
+
+### Still unverified
+
+- **No live browser.** Real pointer events on the real page, GPU alpha-test visibility of leaf cards, frame cost and HUD layout
+  were not observed. Timings are Node on this host.
+- Alpha-cut texels count as solid for picking, as for a Three.js `Raycaster` (unchanged).
+- The 2D rim (drawn outline and its 3 px slack) still uses the sampled vertices. Where the real crown pokes beyond it, the pointer
+  now selects that crown through the exact test; a pointer on empty sky just outside a real crown but within 3 px of the sampled
+  rim still gets the slack touch (unchanged tolerance).
+- The projection is read as affine: exact for the stand's `OrthographicCamera`; a perspective camera degrades safely.
+- `pack-trees.py --check` was not run (see above).
+- **R2-2 waived by the owner:** compressed outer-band trunks can still overlap (unchanged, deliberate).
+
+### Commits
+
+- Repair 4 code, tests, ledger and this section: `REPAIR4_SHA` (parent `22c8b8b60bb6c4a85d21594c060f3bc154015b1b`).
+- The next commit only records that SHA in this section. Its own SHA is the feature-branch HEAD reported in the builder's
+  final message, confirmed with `git ls-remote origin feat/multi-2d-inspect-stand-clarity-light-v1`.
