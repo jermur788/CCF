@@ -8,11 +8,12 @@ Role: Builder / implementer (exclusive writer of this worktree)
 Branch: feat/multi-2d-planting-spot-light-engine-v1
 Base: 17025bd3cf5bebcba1926284553d74c98d58a9aa
 Context commit: 9d69b0eaee81f1d222ff6c139ecb2ab885afde1d
-HEAD: d57ab860f979c8bab62f0615a7a6632684b86902 (code commit). This handoff is committed after it, and the final pushed
-      HEAD is reported in the builder's reply. A commit cannot contain its own SHA.
+HEAD: d57ab860f979c8bab62f0615a7a6632684b86902 (first code commit); reviewed HEAD 50cba4287021dd1c1ab63d92045103d093ffcd37.
+      The review repair (see "Repair after review") is one commit on top of 50cba428 that also updates this file. The
+      final pushed HEAD is reported in the builder's reply. A commit cannot contain its own SHA.
 GITHUB HANDOFF PATH: Docs/Handoffs/MultiRack-Simulation-20261210/planting-spot-light-engine/BUILD-HANDOFF.md
 GITHUB HANDOFF COMMIT: the commit that adds this file, on the feature branch (see the builder's reply)
-EXTERNAL EVIDENCE ARCHIVE: none. Local logs in /tmp/psl-base and /tmp/psl-new1 (not kept)
+EXTERNAL EVIDENCE ARCHIVE: none. Local logs in /tmp/psl-base, /tmp/psl-new1 and /tmp/psl-repair-run-1..6.log (not kept)
 ```
 
 ## What changed
@@ -30,7 +31,8 @@ EXTERNAL EVIDENCE ARCHIVE: none. Local logs in /tmp/psl-base and /tmp/psl-new1 (
   - ranked shading trees;
   - the 2.5 m local light patch (current and preview light per cell);
   - plain-English European beech / Sessile oak guidance.
-- **New tests** `PlantingSpotLightTests` PSL-01 to PSL-12, registered in `tests/Core.Tests/Program.cs`.
+- **New tests** `PlantingSpotLightTests` PSL-01 to PSL-13 (PSL-13 added in the review repair), registered in
+  `tests/Core.Tests/Program.cs`.
 
 ## Files changed (`git diff --name-only 17025bd3..HEAD`)
 
@@ -113,7 +115,8 @@ internal static (float DistanceM, float ReachM, float Influence) ShadeAt(float x
   Fell leaves behind, because a felled tree is no longer living.
 - **Species guidance** reads the existing Phase 2 tables and rules: `Phase2Juvenile.LightResponse`, `LightSurvival`,
   `Phase2Species.PromotionMinimumLight` and `GrowthLight` / `GrowthFactor`. `FullGrowthLightIndex` is the first table
-  light at which the growth factor reaches 1 (beech 0.35, oak 0.5). No biological constant was invented.
+  light at which the growth factor reaches 1 (beech 0.35, oak 0.5). The promotion height in the guidance text is read
+  from `Phase2Species.PromotionHeightM` (3.5 m for both species). No biological constant was invented.
 
 ## Player-facing result
 
@@ -125,6 +128,9 @@ planting is not blocked." It never grades the player. No personal name appears a
 ## Simulation / save impact
 
 None. The query is pure over immutable records. It does not change the save schema, RNG, Work Plans or session state.
+Save evidence is the save state, not raw bytes: the save header stamps `savedUtc` from the wall clock (second precision)
+and the checksum covers it, so two raw captures of an unchanged session differ whenever a UTC second passes between them.
+PSL-08 therefore compares the fully decoded and verified save re-encoded under one fixed `savedUtc` (see the repair).
 `ShadeAt` keeps the float operations in exactly the same order. The unchanged existing suites prove this bit for bit,
 for example `light P-01`: Unity 5.0 m parity, every cell bit-identical, models 0 and 1.
 
@@ -136,7 +142,9 @@ for example `light P-01`: Unity 5.0 m parity, every cell bit-identical, models 0
    `dotnet tests/Core.Tests/bin/Release/net8.0/SitkaP1.Core.Tests.dll` (as in the README), and it was run as well:
    - **Base 17025bd3: `423/423 passed, 0 failed`** (exit 0).
    - **Feature d57ab860: `435/435 passed, 0 failed`** (exit 0, about 52 s). That is 423 existing plus **12 new**, with
-     0 failures.
+     0 failures. **Correction:** this single run did not establish a reliable gate. PSL-08 then compared raw save bytes,
+     which contain the wall-clock `savedUtc`, and the independent reviewer's second run failed it (434/435). See
+     "Repair after review" for the fix and the repeated-run results (**436/436**, six runs in a row).
 3. `git diff --check` is clean. The fence audit (`git diff --name-only 17025bd3..HEAD`) shows only the files listed
    above. `.p0ref/SitkaLab.Core.dll` SHA-256 is still
    `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`.
@@ -148,21 +156,23 @@ for example `light P-01`: Unity 5.0 m parity, every cell bit-identical, models 0
 | Test | Proves |
 |---|---|
 | PSL-01 | On MA-1 (C2), the current light at **every one of 383** 2.5 m light-field cell centres is bit-identical to `ReadCanopyLight(2.5)`. Preview equals current and gain is 0. The shading set equals `ContributorsAt`. The cross-rack shading count equals the cell's `CrossBorderTrees` (8 cells have cross-rack shade). The product of (1 − influence) matches the light to within 1e-5. |
-| PSL-02 | The local patch is exactly the light-field cells (of any rack) within the radius, bit for bit. Checked at 3 points: 59 cells across MA-A 42 / MA-B 17, 63, and 16. The default radius is 12 m and cells are 2.5 m. |
+| PSL-02 | The local patch is exactly the light-field cells (of any rack) within the radius, bit for bit. Checked at 3 points: 59 cells across MA-A 42 / MA-B 17, 63, and 16. Each declared point must inspect successfully with a nonempty expected cell set, and the test asserts all 3 cases ran (no silent skip). The default radius is 12 m and cells are 2.5 m. |
 | PSL-03 | Rank order is near > wide > narrow > far > tie-a > tie-b. The exact tie is broken by ascending TreeId. A tree at d = r + 2.5 has influence exactly 0, and one beyond that is absent. A felled stump and a natural-death snag cast nothing. Crop / Habitat / species flags pass through. |
 | PSL-04 | Marginal light equals the kernel without that tree minus current, bit for bit, and lies in (0, 1]. `LightGain == Preview − Current` bit for bit. Felling every shading tree gives 1.0. For a single tree, marginal = 1 − light ≈ its influence. |
 | PSL-05 | A tree in the east rack shades a west-rack spot across the shared border (influence 1 − 3/5.5), and the patch spans both racks. A point exactly on the shared edge gets a clean refusal (the existing strict rule). |
 | PSL-06 | Four trees are previewed at a spot in MA-A: light 0.0014 becomes 0.2638 (gain 0.2625). A twin session really fells the same 4 trees (Mark, Approve, Execute) and its light is **0.2638, bit-identical**. Every patch preview cell equals the twin's real cell. On the inspected session, the stand JSON, the view JSON, the canopy read-out and the canopy recompute count are all identical before and after. |
 | PSL-07 | A session inspected 20 times with previews has the **same ten-year fingerprint** (fells, growth, mortality, RNG) as an untouched session. |
-| PSL-08 | On the Phase 2 mixed session, broadleaf species are reported from `ReadPhase2View().TreeSpecies`. `CaptureSaveBytes` is **byte-identical** before and after the inspections. |
+| PSL-08 | On the Phase 2 mixed session, broadleaf species are reported from `ReadPhase2View().TreeSpecies`. The real `CaptureSaveBytes` output is decoded with full verification (checksum included); decode then encode must reproduce the captured bytes exactly; the save is then re-encoded under a fixed `savedUtc`. The test waits for the UTC second to roll over between the before and after captures, asserts the raw `savedUtc` stamps differ, and asserts the fixed-header canonical save bytes are **byte-identical** before and after the 12 inspections. |
 | PSL-09 | Each bad input gives a refusal and never throws: outside the stand (four points), NaN or infinity, a patch radius of 0, −1, NaN or 50.01, a repeated tree ID, and a null stand. Refusals carry null light values and empty lists, and their messages say "rack". |
 | PSL-10 | With only dead stems, the light is **exactly 1.0f**, the preview is 1.0 and the gain is 0. There are no shading trees and every patch cell is 1.0. A stump cannot be previewed. Both species show FullGrowth. |
 | PSL-11 | Repeated inspections, including reversed preview order and a freshly built stand, give identical canonical text with exact float bits. |
-| PSL-12 | Guidance values equal `Phase2Juvenile` exactly, beech then oak. Readiness follows the stated rule, and all four flags occur on MA-1 for both species. Full growth is at 0.35 for beech and 0.5 for oak. The text is honest and never says lane or area. The light words match the page's. |
+| PSL-12 | Guidance values equal `Phase2Juvenile` exactly, beech then oak. Readiness follows the stated rule, and all four flags occur on MA-1 for both species. Full growth is at 0.35 for beech and 0.5 for oak. Both species' `PromotionHeightM` is 3.5 and the current and preview promotion sentences are exactly the earlier literal "at 3.5 m tall …" text. The text is honest and never says lane or area. The light words match the page's. |
+| PSL-13 | Negative control for PSL-08's comparison: two captures of an unchanged mixed session are identical, and after a real fenced Fell (Mark, Approve, Execute) of one rack-A tree the fixed-header canonical save bytes differ. |
 
 ## Verified facts / assumptions / proposals
 
-- **Verified:** everything in the table above, plus the build and runner counts, on this machine, in this session.
+- **Verified:** everything in the table above, plus the build and runner counts, on this machine. The original rows were
+  verified in the first session; PSL-02, PSL-08, PSL-12 and PSL-13 and the 436/436 counts in the repair session.
 - **Assumption: preview fells.** Preview IDs must be living trees of the stand; any other ID gives a
   `PlantingSpotPreviewTreeNotLiving` refusal, not silence. There is no limit on how many can be previewed.
 - **Assumption: marginal light.** `MarginalLightIfRemoved` is measured against the current stand only. It ignores the
@@ -187,9 +197,33 @@ for example `light P-01`: Unity 5.0 m parity, every cell bit-identical, models 0
   (PSL-01 runs 383 inspections within the 52 s suite). It was not profiled separately.
 - No UI or route wiring yet (part 2).
 
+## Repair after review
+
+The independent review of `50cba428` (`INDEPENDENT-REVIEW.md` on `review/multi-2d-planting-spot-light-engine-v1`)
+returned NEEDS CHANGES. One bounded repair commit on top of `50cba428` addresses it. Production save code and save
+validation were not touched; analyzer behaviour is unchanged apart from where R02's wording reads its number.
+
+| Finding | Response |
+|---|---|
+| **PSL-R01 (major)**: PSL-08 compared raw save bytes containing the wall-clock `savedUtc` and its checksum, so it failed when the inspections crossed a UTC second. | Confirmed in code (`MultiAreaContinuation.CaptureSave` stamps `DateTime.UtcNow`; `Phase1SaveHeader.SavedUtcFormat` is second precision). Fixed in the test only: new helper `CanonicalSave` decodes the real bytes with full verification, asserts decode then encode reproduces them exactly, then re-encodes under a fixed `savedUtc` (the pattern already used by `Phase1SaveIntegrationTests.Canonical`). The equality assertion is kept. PSL-08 now **deliberately crosses a UTC second** (waits at most about one second for the rollover, bounded at 1.5 s) and asserts the raw stamps differ, so every run exercises the case that used to fail. New **PSL-13** is a negative control: a real Fell makes the comparison fail. No other PSL test compares wall-clock data: PSL-06 compares one session's view/stand/canopy (session ID is fixed per session, no time), PSL-07 compares simulation fingerprints and PSL-11 compares result text. |
+| **PSL-R02 (minor)**: guidance hard-coded 3.5 m although `Phase2Species.PromotionHeightM` owns it. | `PlantingSpotLightAnalyzer.Sentence` now formats `species.PromotionHeightM` (`{0:0.##}`). PSL-12 asserts the promotion height is 3.5 for both species and that the current and preview sentences equal the earlier literal text exactly. |
+| **PSL-R03 (minor)**: PSL-02 skipped refused points and did not count cases. | PSL-02 now asserts each declared point inspects successfully with a nonempty expected cell set, and that all 3 cases ran. |
+
+Repair verification (pinned SDK 8.0.134, in `Tools/MultiRackSitkaP1Lab`):
+
+- `dotnet build MultiRackSitkaP1Lab.sln -c Release`: **0 warnings, 0 errors**.
+- `dotnet tests/Core.Tests/bin/Release/net8.0/SitkaP1.Core.Tests.dll`, six runs in a row, each exit 0:
+  `436/436 passed, 0 failed` ×6 (423 existing + 13 PSL). PSL-08 crossed a UTC second in every run by construction.
+- `git diff --check` clean; fence audit `git diff --name-only 17025bd3..HEAD` lists only the files above (no new files
+  in the repair); `.p0ref/SitkaLab.Core.dll` SHA-256 unchanged
+  (`9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`).
+- An intermediate repair build had a wrong PSL-12 assertion (it expected the promotion clause at the very end of the
+  guidance, but the preview sentence and the trailer follow it) and failed 435/436 six times. The assertion was
+  corrected before the runs above. This was a test-authoring error, not an analyzer change.
+
 ## Remaining verification gates
 
-- Independent review of the kernel extraction and the analyzer.
+- Fresh independent review of the repair (R01 is a required fix; the reviewer's gate stands until re-reviewed).
 - UI integration in part 2, with its own browser checks.
 
 ## Unrelated work preserved
@@ -207,5 +241,5 @@ Ready for review: Yes
 
 ## Recommended next step
 
-- Independent review of `d57ab860`.
+- Fresh independent review of the repair commit on top of `50cba428`.
 - Then part 2: wire `Inspect` into a read-only /multi route and the inspector panel.

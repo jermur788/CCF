@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using SitkaP1.Core;
+using SitkaP1.Core.Phase1;
 
 namespace SitkaP1.Core.Tests;
 
@@ -62,13 +63,17 @@ internal static class PlantingSpotLightTests
             var stand = PlantingSpotStand.FromView(v);
             var fields = c.ReadCanopyLight(2.5).Areas;
             // A point near the shared A/B boundary, so the patch spans both racks; then the default 12 m radius elsewhere.
-            foreach (var (x, z, radius) in new[] { (34.3, 9.1, 12.0), (12.7, 20.2, 12.0), (50.0, 15.0, 6.0) })
+            var cases = new[] { (34.3, 9.1, 12.0), (12.7, 20.2, 12.0), (50.0, 15.0, 6.0) };
+            int casesRun = 0;
+            foreach (var (x, z, radius) in cases)
             {
                 var r = PlantingSpotLightAnalyzer.Inspect(stand, x, z, patchRadiusM: radius);
-                if (!r.IsInsideStand) continue;
+                // Every declared point is a valid spot: a refusal here is a failure, never a silent skip.
+                T.True(r.IsInsideStand && r.RefusalCode is null, $"declared point ({x}, {z}) is inside the stand");
                 var expected = fields.SelectMany(f => f.Light.Cells.Select(cell => (f.AreaId, cell)))
                     .Where(e => Math.Sqrt((e.cell.CentreXM - x) * (e.cell.CentreXM - x) + (e.cell.CentreZM - z) * (e.cell.CentreZM - z)) <= radius)
                     .ToDictionary(e => (e.AreaId, e.cell.Column, e.cell.Row), e => e.cell.LightIndex);
+                T.True(expected.Count > 0, $"declared point ({x}, {z}) has light-field cells within {radius} m");
                 T.Eq(expected.Count, r.LocalLightPatch.Count, $"patch cell count at ({x}, {z})");
                 foreach (var cell in r.LocalLightPatch)
                 {
@@ -79,7 +84,9 @@ internal static class PlantingSpotLightTests
                 }
                 Console.WriteLine($"  PSL-02 ({x}, {z}) r {radius}: {r.LocalLightPatch.Count} cells " +
                     $"({string.Join(", ", r.LocalLightPatch.GroupBy(p => p.RackId).Select(g => g.Key + " " + g.Count()))})");
+                casesRun++;
             }
+            T.Eq(cases.Length, casesRun, "every declared patch case was checked");
             T.Eq(12.0, PlantingSpotLightAnalyzer.DefaultPatchRadiusM, "default patch radius 12 m");
             T.Eq(2.5, PlantingSpotLightAnalyzer.Inspect(stand, 12.7, 20.2).PatchCellM, "2.5 m patch cells");
         });
@@ -247,8 +254,9 @@ internal static class PlantingSpotLightTests
             var c = Phase2Support.MixedSession();
             var v = c.ReadView();
             var species = c.ReadPhase2View().TreeSpecies;
-            var fence = CrownC2Tests.Fence(v);
-            var (_, saveBefore) = c.CaptureSaveBytes(fence, "psl", 1);
+            var (rawBefore, saveBefore) = CanonicalSave(c);
+            // Cross a UTC second on purpose, so the wall-clock savedUtc stamp (and its checksum) is certain to differ.
+            WaitForNextUtcSecond(rawBefore.Envelope.Header.SavedUtc);
             var stand = PlantingSpotStand.FromView(v, species);
             var rackB = v.Areas.Single(a => a.AreaId == B);
             int broadleafShade = 0;
@@ -263,8 +271,22 @@ internal static class PlantingSpotLightTests
                 }
             }
             T.True(broadleafShade > 0, "broadleaf shading trees reported with their species");
-            var (_, saveAfter) = c.CaptureSaveBytes(CrownC2Tests.Fence(c.ReadView()), "psl", 1);
-            T.True(saveBefore.AsSpan().SequenceEqual(saveAfter), "canonical save bytes identical before and after");
+            var (rawAfter, saveAfter) = CanonicalSave(c);
+            T.True(rawBefore.Envelope.Header.SavedUtc != rawAfter.Envelope.Header.SavedUtc, "the captures straddle a UTC second");
+            T.True(saveBefore.AsSpan().SequenceEqual(saveAfter), "canonical save bytes (fixed header) identical before and after");
+        });
+
+        T.Add("planting-spot PSL-13: negative control: the fixed-header save comparison does catch a real state change", () =>
+        {
+            var c = Phase2Support.MixedSession();
+            var (_, before) = CanonicalSave(c);
+            var (_, again) = CanonicalSave(c);
+            T.True(before.AsSpan().SequenceEqual(again), "two captures of the same state are identical");
+            var fell = CrownC2Tests.ClusterInA(c.ReadView(), 1);
+            var after = CrownC2Tests.ExecuteFell(c, fell);
+            T.True(after.Areas.SelectMany(a => a.Trees).Single(t => t.TreeId == fell[0]).Death is not null, "real Fell executed");
+            var (_, felled) = CanonicalSave(c);
+            T.True(!before.AsSpan().SequenceEqual(felled), "a real Fell changes the canonical save bytes");
         });
 
         // ---------------------------------------------------------------------------------------------- refusals, empty, determinism
@@ -349,6 +371,16 @@ internal static class PlantingSpotLightTests
                     T.Eq(ExpectedReadiness(g.PreviewGrowthResponse, g.PreviewLightSurvival), g.PreviewReadiness, "readiness preview");
                     T.True(g.Guidance.Contains("modelled light index") && g.Guidance.Contains("planting is not blocked"), "honest guidance text");
                     T.True(!forbidden.IsMatch(g.Guidance), "guidance never says lane / area");
+                    // The promotion height is read from the species (3.5 m for both); the sentence is unchanged.
+                    T.Eq(3.5f, species.PromotionHeightM, "promotion height 3.5 m");
+                    string PromotionText(float light) => light >= species.PromotionMinimumLight
+                        ? "at 3.5 m tall it can grow on into a tree in this light."
+                        : string.Format(CultureInfo.InvariantCulture,
+                            "at 3.5 m tall it grows on into a tree only where the index is at least {0:0.00}.", species.PromotionMinimumLight);
+                    T.True(g.Guidance.Contains(PromotionText(now) + " With the preview fells: ", StringComparison.Ordinal),
+                        "promotion wording unchanged (now): " + g.Guidance);
+                    T.True(g.Guidance.EndsWith(PromotionText(pre) + " Guidance only; planting is not blocked.", StringComparison.Ordinal),
+                        "promotion wording unchanged (preview): " + g.Guidance);
                     seen.Add(g.SpeciesId + ":" + g.CurrentReadiness);
                 }
                 T.Eq(PlantingSpotLightAnalyzer.LightBand(r.CurrentLightIndex!.Value), r.CurrentLightBand, "band");
@@ -401,6 +433,33 @@ internal static class PlantingSpotLightTests
         : survival < 1.0 ? PlantingSpotLightAnalyzer.ReadinessShadeLosses
         : growth >= 1f ? PlantingSpotLightAnalyzer.ReadinessFullGrowth
         : PlantingSpotLightAnalyzer.ReadinessReducedGrowth;
+
+    /// <summary>
+    /// The session's real save bytes, fully decoded and verified (checksum included), then re-encoded under a fixed
+    /// savedUtc. The production stamp is wall-clock time at second precision, so raw bytes from two captures can differ
+    /// with identical state; the fixed header removes only that stamp (and the checksum over it). Re-encoding the decoded
+    /// save with its own header must give back the captured bytes, so nothing else is lost or normalised.
+    /// </summary>
+    private static (Phase1DecodedSave Raw, byte[] Canonical) CanonicalSave(MultiAreaContinuation c)
+    {
+        var (schema, bytes) = c.CaptureSaveBytes(CrownC2Tests.Fence(c.ReadView()), "psl", 1);
+        T.Eq(Phase1SaveFormat.SchemaVersion, schema, "built-in mixed stand saves as Save v2");
+        var decoded = Phase1SaveCodec.Decode(bytes);
+        T.True(bytes.AsSpan().SequenceEqual(Phase1SaveCodec.Encode(decoded.Envelope)), "decode then encode reproduces the captured bytes");
+        var fixedHeader = decoded.Envelope.Header with { SavedUtc = "2026-01-01T00:00:00Z" };
+        return (decoded, Phase1SaveCodec.Encode(decoded.Envelope with { Header = fixedHeader }));
+    }
+
+    /// <summary>Waits (at most a little over one second) until the UTC clock has moved past the given savedUtc second.</summary>
+    private static void WaitForNextUtcSecond(string savedUtc)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(1.5);
+        while (Phase1SaveHeader.FormatUtc(DateTime.UtcNow) == savedUtc)
+        {
+            T.True(DateTime.UtcNow < deadline, "the UTC second rolled over");
+            Thread.Sleep(10);
+        }
+    }
 
     private static byte[] ViewJson(MultiAreaSessionView v) => JsonSerializer.SerializeToUtf8Bytes(new
     {
