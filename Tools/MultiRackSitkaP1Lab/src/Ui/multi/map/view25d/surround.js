@@ -106,7 +106,8 @@ export const SURROUND_ENTRY_GATE = Object.freeze({
 // details below (lift, rut gauge, rut width, colours) are chosen here. No rack position is computed in JavaScript.
 export const SURROUND_RACK_STRIP = Object.freeze({
   liftM: 0.09,          // above the stand floor, clear of its display-only micro-relief (about +8 cm at most)
-  endEaseM: 1.2,        // each end eases down to the field ground at the stand edge, so the track runs straight on
+  endEaseM: 1.2,        // over this length each end may rise to meet higher field ground at the stand edge (never sinks)
+  endLiftM: 0.02,       // extra lift at the very ends, so a strip end never dips under the floor or the ground at the edge
   rowStepM: 0.5,
   rutHalfGaugeM: 0.85,  // wheel rut centres this far either side of the corridor centre line (forwarder / tractor gauge)
   rutWidthM: 0.36,
@@ -2527,8 +2528,9 @@ function rackStripProfile(strip) {
 }
 
 // Every cleared rack as one vertex-coloured geometry on the stand floor (baseAt). Each strip runs over Core's full south to
-// north extent; over its last endEaseM at each end it eases down to the drawn field ground at the stand edge, so the access
-// track (which meets the stand edge on that ground) runs straight on into the gateway's cleared rack.
+// north extent at liftM above the floor. Over its last endEaseM at each end it eases towards the drawn field ground at the
+// stand edge (where the access track runs on into the gateway's cleared rack), but only upwards: it never sinks below the
+// floor lift, and the very ends get endLiftM more, so a strip end never dips under the stand floor or the terrain.
 function buildRackStrips(strips, baseAt, groundAt, material, rootGroup, ownGeometries) {
   const R = SURROUND_RACK_STRIP;
   const pos = [], col = [], idx = [];
@@ -2542,7 +2544,8 @@ function buildRackStrips(strips, baseAt, groundAt, material, rootGroup, ownGeome
       for (const [x, dy, colour] of profile) {
         const onFloor = baseAt(x, z) + R.liftM, atEdge = groundAt(x, z) + 0.035; // 0.035: the access track's own lift
         const shade = 1 + (fbm(x / 1.7, z / 1.7, 911, 2) - 0.5) * 0.2;
-        pos.push(x, atEdge + (onFloor - atEdge) * ease + dy, -z);
+        const eased = atEdge + (onFloor - atEdge) * ease;
+        pos.push(x, Math.max(eased, onFloor) + R.endLiftM * (1 - ease) + dy, -z);
         col.push(toLinear(colour[0] * shade), toLinear(colour[1] * shade), toLinear(colour[2] * shade));
       }
     }

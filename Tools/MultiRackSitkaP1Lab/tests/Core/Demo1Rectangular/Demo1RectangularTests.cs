@@ -31,14 +31,16 @@ internal static class Demo1RectangularTests
             new("Small", 40, 40, 2),
             new("Medium", 60, 80, 3),
             new("Standard", 80, 80, 5),
-            new("Large", 100, 120, 8),
+            // 14.0 m minimum management rack (owner decision, 11 December 2026): 8 racks need at least 112 m. 120 x 120 m is
+            // over the 3,000-stem recipe cap, so the large size is 112 x 120 m (every rack exactly 14.0 m).
+            new("Large", 112, 120, 8),
             // The floor rack boundaries of these two land on cell centres, so they rely on the Demo 1 ownership rule. They are
-            // the narrowest 8-rack widths that keep every rack at the 7.0 m corridor minimum (8 racks need >= 56 m) and still
-            // hit each kind of centre: 57 m / 8 puts boundary 1 on a micro-cell centre (7,125 mm); 58 m / 8 puts boundary 5 on
-            // a light-cell centre (36,250 mm). The earlier 33 m and 30 m / 8 sizes are now refused for new recipes
+            // 8-rack widths that keep every rack at the 14.0 m minimum (8 racks need >= 112 m) and still hit each kind of
+            // centre: 113 m / 8 puts boundary 1 on a micro-cell centre (14,125 mm); 114 m / 8 puts boundary 5 on a light-cell
+            // centre (71,250 mm). The earlier 33/30 m and 57/58 m / 8 sizes are now refused for new recipes
             // (CheckRecipeValidation) and stay covered on the legacy no-corridor recipe (CheckBoundaryOwnershipRule).
-            new("Micro-centre boundary", 57, 40, 8),
-            new("Light-centre boundary", 58, 30, 8),
+            new("Micro-centre boundary", 113, 40, 8),
+            new("Light-centre boundary", 114, 30, 8),
         ];
 
         foreach (var size in sizes)
@@ -50,6 +52,9 @@ internal static class Demo1RectangularTests
 
         runner.Add("Ten years without mature edge trees", () => CheckSimulation(sizes[0], edges: false));
         runner.Add("Typed recipe refusals and the near-cap boundary", CheckRecipeValidation);
+        runner.Add("Universal matrix: N = 2..8 over 30-120 m (14 m rule, N - 1 tree-free corridors, entrance on a corridor)",
+            CheckUniversalRackMatrix);
+        runner.Add("A corridor recipe saved under the earlier 7.0 m rule still validates, saves and restores", CheckSevenMetreEraSave);
         runner.Add("Mature-edge opt-in is refused for custom woodlands, other mixes and presets", CheckMatureEdgeValidation);
         runner.Add("Boundary ownership: every in-range width and rack count generates with each cell in one rack",
             CheckBoundaryOwnershipAcrossRange);
@@ -70,7 +75,7 @@ internal static class Demo1RectangularTests
     /// <summary>
     /// A Demo 1 recipe as saved before the extraction-corridor opt-in existed: the same fields as
     /// <see cref="Demo1RectangularWoodland.CreateRecipe"/> but without <c>ClearExtractionRackCorridors</c>, so it plants the
-    /// full nominal stocking and is not subject to the 7.0 m minimum rack width.
+    /// full nominal stocking and is not subject to the corridor rack-width minimums.
     /// </summary>
     private static ForestMakerRecipe LegacyRecipe(Size size, bool edges, int seed = Seed) =>
         new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion, null,
@@ -93,9 +98,9 @@ internal static class Demo1RectangularTests
         [(40, 40, 2, false)] = 299, [(40, 40, 2, true)] = 298,        // gross 336
         [(60, 80, 3, false)] = 860, [(60, 80, 3, true)] = 858,        // gross 1,008
         [(80, 80, 5, false)] = 1_035, [(80, 80, 5, true)] = 1_034,    // gross 1,344
-        [(100, 120, 8, false)] = 1_638, [(100, 120, 8, true)] = 1_638, // gross 2,520
-        [(57, 40, 8, false)] = 199, [(57, 40, 8, true)] = 195,        // gross 479
-        [(58, 30, 8, false)] = 151, [(58, 30, 8, true)] = 147,        // gross 365
+        [(112, 120, 8, false)] = 2_001, [(112, 120, 8, true)] = 2_001, // gross 2,822
+        [(113, 40, 8, false)] = 674, [(113, 40, 8, true)] = 672,      // gross 949
+        [(114, 30, 8, false)] = 508, [(114, 30, 8, true)] = 507,      // gross 718
     };
 
     /// <summary>
@@ -241,32 +246,40 @@ internal static class Demo1RectangularTests
         Refuses("ForestMakerSpeciesMixInvalid", () => Make(oak: 51, beech: 50));
         Refuses("ForestMakerSpeciesMixInvalid", () => Make(oak: -1));
         Refuses("ForestMakerSpeciesMixInvalid", () => Make(beech: -1));
-        // 7.0 m minimum planted rack (owner decision): a rack narrower than 7.0 m is refused for every new recipe, so the
-        // earlier 33 m and 30 m / 8-rack fixtures are refused by code.
+        // 14.0 m minimum management rack (owner decision, 11 December 2026): width / racks below 14.0 m is refused for every
+        // new recipe, including the earlier 7.0 m-valid 100 m / 8 and 60 m / 5 layouts and the old 33 m and 30 m / 8 fixtures.
+        Refuses("ForestMakerRackCorridorsTooNarrow", () => Make(width: 100, length: 120, lanes: 8));
+        Refuses("ForestMakerRackCorridorsTooNarrow", () => Make(width: 60, length: 80, lanes: 5));
         Refuses("ForestMakerRackCorridorsTooNarrow", () => Make(width: 33, lanes: 8));
         Refuses("ForestMakerRackCorridorsTooNarrow", () => Make(width: 30, length: 30, lanes: 8));
-        // Exactly at the threshold: 5 racks need 35 m, 6 need 42 m, 7 need 49 m, 8 need 56 m (every rack exactly 7,000 mm);
-        // one metre narrower is refused. Two to four racks are never refused inside the 30-120 m range.
-        foreach (var (racks, minWidth) in new[] { (5, 35), (6, 42), (7, 49), (8, 56) })
+        // The bounds keep their own refusal codes ahead of the rack-width rule.
+        Refuses("ForestMakerLaneCountOutOfRange", () => Make(width: 60, lanes: 9));
+        Refuses("ForestMakerWidthOutOfRange", () => Make(width: 29, lanes: 8));
+        // Exactly at the threshold: 3 racks need 42 m, 4 need 56 m, ..., 8 need 112 m (every rack exactly 14,000 mm); one metre
+        // narrower is refused. Two racks are never refused inside the 30-120 m range (30 / 2 = 15 m).
+        foreach (var (racks, minWidth) in new[] { (3, 42), (4, 56), (5, 70), (6, 84), (7, 98), (8, 112) })
         {
             var atLimit = Make(width: minWidth, lanes: racks);
             for (int i = 0; i < racks; i++)
-                Equal(7_000L, ForestMakerGenerator.LaneBoundaryMm(minWidth * 1_000L, racks, i + 1, westernRackOwnsCentredCells: true)
+                Equal(14_000L, ForestMakerGenerator.LaneBoundaryMm(minWidth * 1_000L, racks, i + 1, westernRackOwnsCentredCells: true)
                     - ForestMakerGenerator.LaneBoundaryMm(minWidth * 1_000L, racks, i, westernRackOwnsCentredCells: true),
-                    $"{minWidth} m / {racks}: rack {i} is exactly the 7.0 m minimum");
+                    $"{minWidth} m / {racks}: rack {i} is exactly the 14.0 m minimum");
             var generatedAtLimit = ForestMakerGenerator.Generate(atLimit);
             Check(generatedAtLimit.Experiment.Areas.All(area => area.Trees.Count > 0), $"{minWidth} m / {racks}: every rack keeps stems");
             Refuses("ForestMakerRackCorridorsTooNarrow", () => Make(width: minWidth - 1, lanes: racks));
+            Equal(racks, Year0RackClearance.MaxValidRacks(minWidth), $"{minWidth} m: the rack cap is {racks}");
+            Equal(racks - 1, Year0RackClearance.MaxValidRacks(minWidth - 1), $"{minWidth - 1} m: the rack cap is {racks - 1}");
         }
-        for (int racks = 2; racks <= 4; racks++)
-            Check(Make(width: ForestMakerBounds.MinSideM, lanes: racks).ClearExtractionRackCorridors,
-                $"{racks} racks fit corridors at the minimum width");
+        Check(Make(width: ForestMakerBounds.MinSideM, lanes: 2).ClearExtractionRackCorridors, "2 racks fit corridors at the minimum width");
+        // The rack cap examples from the owner packet.
+        foreach (var (width, cap) in new[] { (30, 2), (40, 2), (41, 2), (42, 3), (60, 4), (80, 5), (100, 7), (111, 7), (112, 8), (120, 8) })
+            Equal(cap, Year0RackClearance.MaxValidRacks(width), $"{width} m: MaxValidRacks");
 
         // The Demo 1 ownership rule still accepts layouts the legacy grid rule refuses: on the legacy no-corridor recipe
-        // (33 m / 8) and on a new corridor recipe (57 m / 8, boundary 1 on a micro-cell centre).
+        // (33 m / 8) and on a new corridor recipe (113 m / 8, boundary 1 on a micro-cell centre).
         var legacyMicro = LegacyRecipe(new Size("33 m / 8", 33, 40, 8), edges: true);
         Refuses("ForestMakerLaneGridAlignment", () => (legacyMicro with { RectangularBoundaryCellOwnership = false }).RequireValid());
-        var micro = Make(width: 57, lanes: 8);
+        var micro = Make(width: 113, lanes: 8);
         Refuses("ForestMakerLaneGridAlignment",
             () => (micro with { RectangularBoundaryCellOwnership = false, ClearExtractionRackCorridors = false }).RequireValid());
         // The corridor opt-in needs the ownership rule.
@@ -286,6 +299,112 @@ internal static class Demo1RectangularTests
         var onlyOak = ForestMakerGenerator.Generate(Make(oak: 100, beech: 0));
         foreach (var tree in onlyOak.Experiment.Areas.SelectMany(area => area.Trees).Where(tree => tree.AgeYears == 25))
             Equal(Phase2Species.OakId, onlyOak.Options.GenesisSpecies.GetValueOrDefault(tree.TreeId), "100% oak cohort");
+    }
+
+    /// <summary>
+    /// The universal Demo 1 rack matrix: every rack count 2-8 against every whole-metre width 30-120 m. A layout whose mean
+    /// management rack (width / racks) is below 14.0 m is refused; every other layout generates exactly racks - 1 corridors on
+    /// the interior rack boundaries, with zero living stems inside any corridor footprint, every rack keeping stems, and the
+    /// entrance gateway centred on corridors[(count - 1) / 2] within 1e-6 m, with no stem inside the gateway span. The rack
+    /// cap Year0RackClearance.MaxValidRacks agrees with the refusal for every width.
+    /// </summary>
+    private static void CheckUniversalRackMatrix()
+    {
+        const int length = 40;
+        int refused = 0, generatedStands = 0;
+        for (int width = ForestMakerBounds.MinSideM; width <= ForestMakerBounds.MaxSideM; width++)
+        {
+            int cap = Year0RackClearance.MaxValidRacks(width);
+            Equal(Math.Clamp(width / 14, 2, 8), cap, $"{width} m: rack cap is Clamp(Floor(width / 14), 2, 8)");
+            for (int racks = ForestMakerBounds.MinLanes; racks <= ForestMakerBounds.MaxLanes; racks++)
+            {
+                string where = $"{width} x {length} m, {racks} racks";
+                // Independent restatement of the rule in floating point: width / racks >= 14.0.
+                bool valid = (double)width / racks >= 14.0;
+                Equal(valid, racks <= cap, $"{where}: the rack cap agrees with the 14 m rule");
+                if (!valid)
+                {
+                    Refuses("ForestMakerRackCorridorsTooNarrow",
+                        () => Demo1RectangularWoodland.CreateRecipe(width, length, racks, OakPercent, BeechPercent, true, Seed));
+                    refused++;
+                    continue;
+                }
+
+                var recipe = Demo1RectangularWoodland.CreateRecipe(width, length, racks, OakPercent, BeechPercent, true, Seed);
+                var layout = Year0RackClearance.LayoutFor(recipe)!;
+                Equal(racks - 1, layout.Records.Count, $"{where}: corridor count is racks - 1");
+                var corridors = ExtractionCorridorReadouts.For(recipe)!;
+                Equal(racks - 1, corridors.Count, $"{where}: the read-out lists every corridor");
+                long[] boundaries = Enumerable.Range(1, racks - 1)
+                    .Select(i => ForestMakerGenerator.LaneBoundaryMm(width * 1_000L, racks, i, westernRackOwnsCentredCells: true))
+                    .ToArray();
+                for (int i = 0; i < corridors.Count; i++)
+                {
+                    var c = corridors[i];
+                    Equal(i, c.CorridorIndex, $"{where}: corridors are listed west to east");
+                    Check(Math.Abs(c.CentreXM - boundaries[i] / 1_000.0) <= 1e-9, $"{where}: corridor {i} is on rack boundary {i + 1}");
+                    Equal(4.0, c.WidthM, $"{where}: corridor {i} is 4.0 m wide");
+                    Equal(0.0, c.SouthZM, $"{where}: corridor {i} starts on the south edge");
+                    Equal((double)length, c.NorthZM, $"{where}: corridor {i} runs the full length");
+                    if (i > 0)
+                        Check(c.WestXM > corridors[i - 1].EastXM, $"{where}: corridors {i - 1} and {i} do not overlap");
+                }
+
+                var generated = ForestMakerGenerator.Generate(recipe);
+                var trees = generated.Experiment.Areas.SelectMany(area => area.Trees).ToArray();
+                foreach (var c in corridors)
+                    Equal(0, trees.Count(t => t.XMm / 1_000.0 >= c.WestXM && t.XMm / 1_000.0 <= c.EastXM),
+                        $"{where}: no living stem in corridor {c.CorridorId}");
+                Check(generated.Experiment.Areas.All(area => area.Trees.Count > 0), $"{where}: every rack keeps stems");
+
+                var anchors = RectangularSurroundAnchors.CreateForRecipe(recipe);
+                var gate = anchors.MainEntrance;
+                int expected = (corridors.Count - 1) / 2;
+                Equal((int?)expected, gate.CorridorIndex, $"{where}: entrance on corridors[(count - 1) / 2]");
+                Check(Math.Abs(gate.Centre.X - corridors[expected].CentreXM) <= 1e-6,
+                    $"{where}: entrance centre line {gate.Centre.X} is the corridor centre line {corridors[expected].CentreXM}");
+                Equal(0.0, gate.Centre.Y, $"{where}: gateway on the south edge");
+                Check(gate.Centre.X - gate.WidthMetres / 2 >= corridors[expected].WestXM
+                    && gate.Centre.X + gate.WidthMetres / 2 <= corridors[expected].EastXM, $"{where}: gateway fits inside its corridor");
+                double west = gate.Centre.X - gate.WidthMetres / 2, east = gate.Centre.X + gate.WidthMetres / 2;
+                Equal(0, trees.Count(t => t.XMm / 1_000.0 >= west && t.XMm / 1_000.0 <= east),
+                    $"{where}: no stem inside the gateway span along the whole entry corridor");
+                if (racks % 2 == 0)
+                    Check(Math.Abs(2 * corridors[expected].CentreXM - width) <= 0.002,
+                        $"{where}: an even rack count opens onto the centre corridor");
+                generatedStands++;
+            }
+        }
+
+        Equal(282, refused, "Refused width/rack pairs (width / racks < 14 m)");
+        Equal(91 * 7 - 282, generatedStands, "Generated width/rack pairs");
+    }
+
+    /// <summary>
+    /// A Demo 1 corridor recipe created while the floor was 7.0 m (here 100 m / 8 racks, 12.5 m each) is refused for a new
+    /// woodland but, as a persisted recipe, still passes the structural validator, round trips its canonical bytes, keeps its
+    /// N - 1 corridors and restores from a Save v3 exactly, so an existing save keeps loading.
+    /// </summary>
+    private static void CheckSevenMetreEraSave()
+    {
+        Refuses("ForestMakerRackCorridorsTooNarrow",
+            () => Demo1RectangularWoodland.CreateRecipe(100, 60, 8, OakPercent, BeechPercent, true, Seed));
+        var saved = Demo1RectangularWoodland.Unvalidated(100, 60, 8, OakPercent, BeechPercent, true, Seed).RequireValid();
+        Equal(saved, ForestMakerRecipe.Decode(saved.CanonicalBytes()), "The 7.0 m-era recipe decodes from its canonical bytes");
+        Equal(7, Year0RackClearance.LayoutFor(saved)!.Records.Count, "It keeps its 7 corridors");
+        var (generated, session) = ForestMakerGenerator.CreateSession(saved, models: MultiAreaModelSelection.Phase2);
+        var view = session.ReadView();
+        var (_, bytes) = session.CaptureSaveBytes(Fence(view), "7 m era", 1);
+        var decoded = SaveV3Codec.Decode(bytes);
+        Equal(saved, decoded.GenesisRecipe?.Recipe, "The save carries the recipe unchanged");
+        var (restored, experiment, load) = MultiAreaContinuation.RestoreFromV3(decoded);
+        Check(load.RefusalCode is null, "The save restores without a refusal");
+        Equal(generated.ContentHash, experiment.ContentHash(), "The save regenerates the same genesis");
+        Check(view.Areas.SelectMany(area => area.Trees).SequenceEqual(restored.ReadView().Areas.SelectMany(area => area.Trees)),
+            "The restored roster is identical");
+        // Too narrow even for the structural floor: still refused on decode.
+        var tooNarrow = Demo1RectangularWoodland.Unvalidated(50, 60, 8, OakPercent, BeechPercent, true, Seed);
+        Refuses("ForestMakerRackCorridorsTooNarrow", () => tooNarrow.RequireValid());
     }
 
     private static void CheckMatureEdgeValidation()
@@ -361,8 +480,8 @@ internal static class Demo1RectangularTests
             }
 
             var legacyLanes = ForestMakerGenerator.LaneRectangles(widthMm, length * 1_000L, racks);
-            // Independent closed form of the 7.0 m minimum rack: every combination is either refused by code or generated.
-            bool corridorsFit = width >= 7 * racks;
+            // Independent closed form of the 14.0 m minimum management rack: every combination is either refused or generated.
+            bool corridorsFit = width >= 14 * racks;
             foreach (bool edges in new[] { false, true })
             {
                 string where = $"{width} x {length} m, {racks} racks, edges {edges}";
@@ -423,10 +542,10 @@ internal static class Demo1RectangularTests
         }
 
         Check(ruleUsed > 0, "The range includes combinations the legacy grid rule refuses");
-        // 5 racks: 30-34 m, 6: 30-41 m, 7: 30-48 m, 8: 30-55 m -> 5 + 12 + 19 + 26 = 62 width/rack pairs, each with and
-        // without mature edge trees.
-        Equal(62 * 2, corridorRefusals, "Refused corridor combinations");
-        Equal(91 * 7 * 2 - 62 * 2, corridorStands, "Generated corridor combinations");
+        // 3 racks: 30-41 m, 4: 30-55 m, 5: 30-69 m, 6: 30-83 m, 7: 30-97 m, 8: 30-111 m -> 12 + 26 + 40 + 54 + 68 + 82 = 282
+        // width/rack pairs, each with and without mature edge trees.
+        Equal(282 * 2, corridorRefusals, "Refused corridor combinations");
+        Equal(91 * 7 * 2 - 282 * 2, corridorStands, "Generated corridor combinations");
     }
 
     /// <summary>Each cell-centre column inside the plot lies strictly inside exactly one rack polygon (racks span the full length).</summary>
@@ -444,14 +563,13 @@ internal static class Demo1RectangularTests
     private static void CheckBoundaryOwnershipRule()
     {
         // 33 m / 8: floor boundary 1 is at 4,125 mm, a micro-cell centre. 30 m / 8: floor boundary 1 is at 3,750 mm,
-        // a light-cell centre. Both are now refused for new recipes (racks under 7.0 m), so they are checked on the legacy
-        // no-corridor recipe that a save made before the corridor opt-in regenerates. 57 m / 8 (boundary 1 at 7,125 mm,
-        // micro-cell centre) and 58 m / 8 (boundary 5 at 36,250 mm, light-cell centre) are the narrowest corridor-valid
-        // 8-rack widths that hit each kind of centre. In every case the western rack owns the cell and the boundary sits
-        // 1 mm east of it.
+        // a light-cell centre. Both are now refused for new recipes (racks under 14.0 m), so they are checked on the legacy
+        // no-corridor recipe that a save made before the corridor opt-in regenerates. 113 m / 8 (boundary 1 at 14,125 mm,
+        // micro-cell centre) and 114 m / 8 (boundary 5 at 71,250 mm, light-cell centre) are corridor-valid 8-rack widths
+        // that hit each kind of centre. In every case the western rack owns the cell and the boundary sits 1 mm east of it.
         foreach (var (width, racks, boundary, centreMm, corridors) in new[]
                  {
-                     (33, 8, 1, 4_125L, false), (30, 8, 1, 3_750L, false), (57, 8, 1, 7_125L, true), (58, 8, 5, 36_250L, true),
+                     (33, 8, 1, 4_125L, false), (30, 8, 1, 3_750L, false), (113, 8, 1, 14_125L, true), (114, 8, 5, 71_250L, true),
                  })
         {
             long widthMm = width * 1_000L;

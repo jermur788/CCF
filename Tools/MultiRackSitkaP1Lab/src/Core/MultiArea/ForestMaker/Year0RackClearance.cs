@@ -64,16 +64,47 @@ internal static class Year0RackClearance
     internal const double Demo1CorridorWidthM = Year0RackLayoutGenerator.DefaultWidthM;
 
     /// <summary>
-    /// Narrowest Demo 1 rack that may carry corridors, millimetres. An interior rack loses half a corridor (2.0 m) on each
-    /// side, so a 7.0 m rack keeps a planted band of at least 3.0 m. That band is always wider than the generator's planting
-    /// jitter, so a rack can never be left without stems whatever the seed. Gameplay calibration, not a forestry rule:
-    /// real extraction racks are normally much further apart (see <see cref="RecommendedRackSpacing"/>).
+    /// Narrowest management rack a NEW Demo 1 woodland may have, metres: the woodland width divided by the rack count must be
+    /// at least 14.0 m (owner decision, 11 December 2026). An interior rack loses half a 4.0 m corridor on each side, so a
+    /// 14.0 m rack keeps a planted band of at least 10.0 m between its corridors. Gameplay calibration for the Demo 1 builder,
+    /// not a site prescription: real extraction rack spacing depends on the machines and the site
+    /// (see <see cref="RecommendedRackSpacing"/>).
     /// </summary>
-    internal const long Demo1MinRackWidthMm = 7_000;
+    internal const double Demo1MinManagementRackWidthM = 14.0;
+
+    /// <summary>
+    /// Structural floor for an already-persisted Demo 1 recipe that carries the corridor opt-in, millimetres. Recipes created
+    /// before the 14.0 m rule (when the floor was 7.0 m) are still decoded, validated and regenerated exactly, so an existing
+    /// save keeps loading. A 7.0 m rack keeps a planted band of at least 3.0 m, always wider than the planting jitter, so no rack
+    /// is ever left without stems. New woodlands must also pass <see cref="RequireDemo1ManagementRacksWideEnough"/>.
+    /// </summary>
+    internal const long Demo1StructuralMinRackWidthMm = 7_000;
+
+    /// <summary>
+    /// The most management racks a NEW Demo 1 woodland of this width may have: Floor(widthM / 14.0), clamped to the Forest
+    /// Maker rack range (2-8). For example 30-41 m give 2, 60 m gives 4, 80 m gives 5 and 112-120 m give 8. Every width in the
+    /// 30-120 m range allows at least 2 racks (30 / 2 = 15 m). Deterministic integer arithmetic; the builder reads this value
+    /// instead of computing it.
+    /// </summary>
+    internal static int MaxValidRacks(int widthM) =>
+        Math.Clamp(widthM / (int)Demo1MinManagementRackWidthM, ForestMakerBounds.MinLanes, ForestMakerBounds.MaxLanes);
+
+    /// <summary>
+    /// Refuses a NEW Demo 1 woodland whose mean management rack (width / rack count) is narrower than
+    /// <see cref="Demo1MinManagementRackWidthM"/>. Exact integer test: widthM &gt;= 14 * rackCount.
+    /// </summary>
+    /// <exception cref="P1Refusal"><c>ForestMakerRackCorridorsTooNarrow</c>.</exception>
+    internal static void RequireDemo1ManagementRacksWideEnough(int widthM, int rackCount)
+    {
+        if ((long)widthM < (long)Demo1MinManagementRackWidthM * rackCount)
+            throw new P1Refusal("ForestMakerRackCorridorsTooNarrow", string.Create(CultureInfo.InvariantCulture,
+                $"{rackCount} racks across {widthM} m are narrower than {Demo1MinManagementRackWidthM:0.0} m each; at most {MaxValidRacks(widthM)} racks fit {widthM} m beside {Demo1CorridorWidthM:0.0} m extraction corridors; choose fewer racks or a wider woodland"));
+    }
 
     /// <summary>
     /// Refuses a Demo 1 corridor layout whose narrowest rack (measured on the Demo 1 cell-ownership boundaries) is below
-    /// <see cref="Demo1MinRackWidthMm"/>, so a stand is never generated with a rack that has no stems left.
+    /// <see cref="Demo1StructuralMinRackWidthMm"/>, so a stand is never generated with a rack that has no stems left. This is
+    /// the structural check every recipe (new or decoded from a save) must pass; new woodlands are held to 14.0 m as well.
     /// </summary>
     /// <exception cref="P1Refusal"><c>ForestMakerRackCorridorsTooNarrow</c>.</exception>
     internal static void RequireDemo1RacksWideEnough(int widthM, int laneCount)
@@ -83,9 +114,9 @@ internal static class Year0RackClearance
         {
             long rackMm = ForestMakerGenerator.LaneBoundaryMm(widthMm, laneCount, i + 1, westernRackOwnsCentredCells: true)
                 - ForestMakerGenerator.LaneBoundaryMm(widthMm, laneCount, i, westernRackOwnsCentredCells: true);
-            if (rackMm < Demo1MinRackWidthMm)
+            if (rackMm < Demo1StructuralMinRackWidthMm)
                 throw new P1Refusal("ForestMakerRackCorridorsTooNarrow", string.Create(CultureInfo.InvariantCulture,
-                    $"{laneCount} racks across {widthM} m are narrower than {Demo1MinRackWidthMm / 1_000.0:0.0} m, too narrow to keep trees beside {Demo1CorridorWidthM:0.0} m extraction corridors; choose fewer racks or a wider woodland"));
+                    $"{laneCount} racks across {widthM} m are narrower than {Demo1StructuralMinRackWidthMm / 1_000.0:0.0} m, too narrow to keep trees beside {Demo1CorridorWidthM:0.0} m extraction corridors; choose fewer racks or a wider woodland"));
         }
     }
 

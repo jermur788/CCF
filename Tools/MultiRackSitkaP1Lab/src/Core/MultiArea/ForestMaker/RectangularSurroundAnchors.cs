@@ -77,9 +77,9 @@ internal sealed record RectangularSurroundAnchors
     /// <summary>
     /// The surround for a rectangular recipe. A Demo 1 recipe with <see cref="ForestMakerRecipe.ClearExtractionRackCorridors"/>
     /// gets its entrance on a cleared extraction corridor, so the incoming track meets no standing tree inside the gateway:
-    /// the gateway centre X equals that corridor's centre-line X (<see cref="Year0RackClearance.Demo1CorridorCentresMm"/>). With
-    /// an odd number of corridors it is the central one; with an even number it is the one nearest the stand's centre line,
-    /// the lower index winning a tie. The gateway must then fit within the 4.0 m corridor (and the south frontage); the
+    /// the gateway centre X equals that corridor's centre-line X (<see cref="Year0RackClearance.Demo1CorridorCentresMm"/>), chosen
+    /// by <see cref="EntranceCorridorIndex"/>: the central corridor when there is an odd number of corridors, otherwise the
+    /// western inner corridor closest to the centre. The gateway must then fit within the 4.0 m corridor (and the south frontage); the
     /// default 4.0 m gateway fits exactly. Every other recipe gets exactly <see cref="Create(int, int, int, double, double)"/>.
     /// Rack ends, outlines, setback and refusal codes are the same in both cases.
     /// </summary>
@@ -93,27 +93,16 @@ internal sealed record RectangularSurroundAnchors
     }
 
     /// <summary>
-    /// The extraction corridor an entrance opens onto: the central corridor when there is an odd number, otherwise the one
-    /// whose centre line is nearest the stand's centre line X (lower index on a tie). Null when there are no corridors.
+    /// The extraction corridor an entrance opens onto, from the engine's own corridor list (west to east):
+    /// <c>corridors[(corridors.Count - 1) / 2]</c>. With an odd number of corridors (an even number of racks) that is the
+    /// central corridor; with an even number (an odd number of racks) it is the western of the two inner corridors closest to
+    /// the stand's centre line. Null when there are no corridors. A pure index rule, so it never depends on millimetre rounding.
     /// </summary>
-    internal static int? EntranceCorridorIndex(long widthMm, IReadOnlyList<long> corridorCentresMm)
+    internal static int? EntranceCorridorIndex(IReadOnlyList<long> corridorCentresMm)
     {
+        ArgumentNullException.ThrowIfNull(corridorCentresMm);
         int count = corridorCentresMm.Count;
-        if (count == 0) return null;
-        if (count % 2 == 1) return count / 2;
-        int best = 0;
-        long bestDistance = long.MaxValue;
-        for (int i = 0; i < count; i++)
-        {
-            // Twice the distance, in whole millimetres, so the half-millimetre stand centre stays exact.
-            long distance = Math.Abs(2 * corridorCentresMm[i] - widthMm);
-            if (distance < bestDistance)
-            {
-                best = i;
-                bestDistance = distance;
-            }
-        }
-        return best;
+        return count == 0 ? null : (count - 1) / 2;
     }
 
     private static RectangularSurroundAnchors Create(int widthM, int lengthM, int laneCount,
@@ -153,7 +142,7 @@ internal sealed record RectangularSurroundAnchors
         if (entranceOnCorridor)
         {
             long[] corridorCentresMm = Year0RackClearance.Demo1CorridorCentresMm(widthMm, laneCount);
-            corridorIndex = EntranceCorridorIndex(widthMm, corridorCentresMm);
+            corridorIndex = EntranceCorridorIndex(corridorCentresMm);
             if (corridorIndex is int corridor)
             {
                 entranceRack = corridor; // the rack on the corridor's western side

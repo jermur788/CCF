@@ -44,16 +44,11 @@ internal static class Demo1ExtractionCorridorTests
             .Select(i => ForestMakerGenerator.LaneBoundaryMm(widthM * 1_000L, laneCount, i, westernRackOwnsCentredCells: true))
             .ToArray();
 
-    /// <summary>The narrowest width (30-120 m) whose Demo 1 racks are all at least 7.0 m wide for this rack count.</summary>
-    private static int MinWidthFor(int laneCount)
-    {
-        for (int w = ForestMakerBounds.MinSideM; w <= ForestMakerBounds.MaxSideM; w++)
-        {
-            long[] edges = new[] { 0L }.Concat(OwnedBoundariesMm(w, laneCount)).Append(w * 1_000L).ToArray();
-            if (Enumerable.Range(0, laneCount).All(i => edges[i + 1] - edges[i] >= 7_000)) return w;
-        }
-        throw new Exception("no width fits " + laneCount + " racks");
-    }
+    /// <summary>
+    /// The narrowest width (30-120 m) a NEW Demo 1 woodland may have for this rack count: width / racks must be at least
+    /// 14.0 m (owner decision, 11 December 2026), so 14 m per rack, never below the 30 m minimum side.
+    /// </summary>
+    private static int MinWidthFor(int laneCount) => Math.Max(ForestMakerBounds.MinSideM, 14 * laneCount);
 
     private static IEnumerable<MultiAreaTreeDefinition> AllTrees(ForestMakerResult result) =>
         result.Experiment.Areas.SelectMany(area => area.Trees);
@@ -67,15 +62,12 @@ internal static class Demo1ExtractionCorridorTests
             .OrderBy(s => s.YMm).ThenBy(s => s.XMm)
             .ToArray();
 
-    /// <summary>Independent restatement of the entrance rule: central corridor when odd, else nearest the centre line, lower index on a tie.</summary>
-    private static int ExpectedEntranceCorridor(long widthMm, long[] centresMm)
-    {
-        if (centresMm.Length % 2 == 1) return (centresMm.Length - 1) / 2;
-        int best = 0;
-        for (int i = 1; i < centresMm.Length; i++)
-            if (Math.Abs(2 * centresMm[i] - widthMm) < Math.Abs(2 * centresMm[best] - widthMm)) best = i;
-        return best;
-    }
+    /// <summary>
+    /// Independent restatement of the entrance rule: the central corridor when there is an odd number of corridors (even rack
+    /// count), otherwise the western of the two inner corridors (odd rack count), i.e. corridors[(count - 1) / 2].
+    /// </summary>
+    private static int ExpectedEntranceCorridor(long[] centresMm) =>
+        centresMm.Length % 2 == 1 ? centresMm.Length / 2 : centresMm.Length / 2 - 1;
 
     private static MultiAreaUiReadout ReadoutOf(MultiAreaContinuation session) => session.ReadUiSnapshot().Readout;
 
@@ -95,7 +87,7 @@ internal static class Demo1ExtractionCorridorTests
         {
             int checkedStands = 0;
             for (int n = ForestMakerBounds.MinLanes; n <= ForestMakerBounds.MaxLanes; n++)
-            foreach (int w in new[] { MinWidthFor(n), 77, 120 }.Distinct())
+            foreach (int w in new[] { MinWidthFor(n), 77, 120 }.Where(w => w >= MinWidthFor(n)).Distinct())
             foreach (int l in new[] { 30, 64, 119 })
             foreach (bool edges in new[] { false, true })
             foreach (int seed in new[] { 20261210, 7 })
@@ -132,25 +124,38 @@ internal static class Demo1ExtractionCorridorTests
                 T.True(expected.SequenceEqual(actual), where + ": kept stems are unmoved, unresized and not re-selected");
                 checkedStands++;
             }
-            T.True(checkedStands > 200, "the sweep covered every rack count");
+            T.True(checkedStands > 150, "the sweep covered every rack count");
         });
 
-        T.Add("DXC-02 corridors: racks narrower than 7.0 m are refused before generation; the no-opt-in recipe is unaffected", () =>
+        T.Add("DXC-02 corridors: new woodlands under 14.0 m per rack are refused; 7.0 m-era saved recipes still validate", () =>
         {
-            for (int n = 5; n <= ForestMakerBounds.MaxLanes; n++)
+            for (int n = 3; n <= ForestMakerBounds.MaxLanes; n++)
             {
                 int min = MinWidthFor(n);
                 T.True(min > ForestMakerBounds.MinSideM, n + " racks: some widths are too narrow");
                 T.Refuses("ForestMakerRackCorridorsTooNarrow", () => Demo1(min - 1, 40, n));
+                T.Eq(n - 1, Year0RackClearance.MaxValidRacks(min - 1), (min - 1) + " m: the rack cap is one fewer");
+                T.Eq(n, Year0RackClearance.MaxValidRacks(min), min + " m: the rack cap is " + n);
                 var legacy = new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion, null,
                     min - 1, 40, n, Demo1RectangularWoodland.StartAgeYears, Demo1RectangularWoodland.StemsPerHa, 3,
                     ForestMakerSpeciesMix.CustomSplit, 25, 15) { RectangularBoundaryCellOwnership = true }.RequireValid();
-                T.Refuses("ForestMakerRackCorridorsTooNarrow", () => (legacy with { ClearExtractionRackCorridors = true }).RequireValid());
+                // A persisted recipe that already carries the opt-in (created under the 7.0 m floor) keeps validating, so its
+                // save keeps loading; only racks under the 7.0 m structural floor are refused on decode.
+                var savedUnderSevenMetres = (legacy with { ClearExtractionRackCorridors = true }).RequireValid();
+                T.Eq(n - 1, Year0RackClearance.LayoutFor(savedUnderSevenMetres)!.Records.Count, n + " racks: saved recipe keeps N - 1 corridors");
                 T.Eq(legacy.TotalStems(), ForestMakerGenerator.Generate(legacy).TotalStems, n + " racks: legacy narrow stand still generates");
                 Demo1(min, 40, n);
             }
-            for (int n = ForestMakerBounds.MinLanes; n <= 4; n++)
-                T.Eq(ForestMakerBounds.MinSideM, MinWidthFor(n), n + " racks: every width is wide enough");
+            for (int n = 5; n <= ForestMakerBounds.MaxLanes; n++)
+            {
+                int structural = 7 * n - 1;
+                if (structural < ForestMakerBounds.MinSideM) continue;
+                var narrow = new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion, null,
+                    structural, 40, n, Demo1RectangularWoodland.StartAgeYears, Demo1RectangularWoodland.StemsPerHa, 3,
+                    ForestMakerSpeciesMix.CustomSplit, 25, 15) { RectangularBoundaryCellOwnership = true, ClearExtractionRackCorridors = true };
+                T.Refuses("ForestMakerRackCorridorsTooNarrow", () => narrow.RequireValid());
+            }
+            T.Eq(ForestMakerBounds.MinSideM, MinWidthFor(2), "2 racks: every width is wide enough");
         });
 
         T.Add("DXC-03 corridors: one rack has no corridor, and a Demo 1 rack count of 1 is still refused", () =>
@@ -166,15 +171,15 @@ internal static class Demo1ExtractionCorridorTests
         T.Add("DXC-04 entrance: the gateway centre is the chosen corridor's centre line for odd, even and tie corridor counts", () =>
         {
             // (width, racks, expected corridor): 2 racks = 1 corridor; 4 and 8 racks = 3 and 7 corridors (the central one);
-            // 3 racks on 60 m and 5 racks on 80 m = exact ties (lower index); 3 racks on 61 m and 7 racks on 99 m = millimetre
-            // flooring leaves the eastern candidate 1 mm nearer the centre line (2 x 56,571 - 99,000 = 14,142 < 14,144).
-            foreach (var (w, n, expectedIndex) in new[] { (40, 2, 0), (90, 4, 1), (60, 3, 0), (61, 3, 1), (80, 5, 1), (120, 8, 3), (99, 7, 3) })
+            // 3, 5 and 7 racks = 2, 4 and 6 corridors: corridors[(count - 1) / 2], the western inner corridor, also where
+            // millimetre flooring leaves the eastern one 1 mm nearer the centre line (61 m / 3, 99 m / 7). Index only, no rounding.
+            foreach (var (w, n, expectedIndex) in new[] { (40, 2, 0), (90, 4, 1), (60, 3, 0), (61, 3, 0), (80, 5, 1), (120, 8, 3), (99, 7, 2) })
             {
                 long[] centres = OwnedBoundariesMm(w, n);
-                T.Eq(expectedIndex, ExpectedEntranceCorridor(w * 1_000L, centres), $"{w} m / {n}: restated rule");
-                T.Eq(expectedIndex, RectangularSurroundAnchors.EntranceCorridorIndex(w * 1_000L, centres), $"{w} m / {n}: engine rule");
+                T.Eq(expectedIndex, ExpectedEntranceCorridor(centres), $"{w} m / {n}: restated rule");
+                T.Eq(expectedIndex, RectangularSurroundAnchors.EntranceCorridorIndex(centres), $"{w} m / {n}: engine rule");
             }
-            T.True(RectangularSurroundAnchors.EntranceCorridorIndex(40_000, Array.Empty<long>()) is null, "no corridors, no corridor entrance");
+            T.True(RectangularSurroundAnchors.EntranceCorridorIndex(Array.Empty<long>()) is null, "no corridors, no corridor entrance");
 
             for (int n = ForestMakerBounds.MinLanes; n <= ForestMakerBounds.MaxLanes; n++)
             foreach (int w in new[] { MinWidthFor(n), 61, 80, 120 }.Where(w => w >= MinWidthFor(n)).Distinct())
@@ -184,7 +189,7 @@ internal static class Demo1ExtractionCorridorTests
                 var anchors = RectangularSurroundAnchors.CreateForRecipe(recipe);
                 var layout = Year0RackClearance.LayoutFor(recipe)!;
                 long[] centres = OwnedBoundariesMm(w, n);
-                int corridor = ExpectedEntranceCorridor(w * 1_000L, centres);
+                int corridor = ExpectedEntranceCorridor(centres);
                 var gate = anchors.MainEntrance;
 
                 T.True(anchors.EntranceOnExtractionCorridor, where + ": the entrance opens onto a corridor");

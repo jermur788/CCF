@@ -58,7 +58,20 @@ internal sealed partial class PlayerApi
             new MultiDemo1SpeciesDto("beech", "European beech"),
         },
         Demo1Presets,
-        Demo1Presets[0].PresetId);
+        Demo1Presets[0].PresetId,
+        Year0RackClearance.Demo1MinManagementRackWidthM,
+        Demo1RackLimits());
+
+    // Core's rack cap for every whole-metre width the builder offers (Year0RackClearance.MaxValidRacks), so the page can cap its
+    // Racks slider the moment the width changes without computing the 14 m rule itself.
+    private static IReadOnlyList<MultiDemo1RackLimitDto> Demo1RackLimits() =>
+        Array.AsReadOnly(Enumerable.Range(ForestMakerBounds.MinSideM, ForestMakerBounds.MaxSideM - ForestMakerBounds.MinSideM + 1)
+            .Select(width => new MultiDemo1RackLimitDto(width, Year0RackClearance.MaxValidRacks(width))).ToArray());
+
+    // Core's rack cap for the width the player asked for, or null when that width is missing or outside Core's bounds.
+    private static int? Demo1MaxRackCountFor(MultiDemo1Input input) =>
+        input.WidthM is int width && width >= ForestMakerBounds.MinSideM && width <= ForestMakerBounds.MaxSideM
+            ? Year0RackClearance.MaxValidRacks(width) : null;
 
     // POST api/multi/woodland/preview with { demo1: {...} }. A recipe above the living-tree cap is still described (its
     // Core stem count and area) so the page can say why Create is disabled; every other refusal is returned as-is.
@@ -74,21 +87,14 @@ internal sealed partial class PlayerApi
         {
             // Same Core recipe without the final validation, used only to read Core's own stem count for the message. It carries
             // the same flags as Demo1RectangularWoodland.CreateRecipe (including the extraction-rack corridors), so its anchors and
-            // corridors match what Create would build.
-            var overCap = new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion, null,
-                input.WidthM!.Value, input.LengthM!.Value, input.RackCount!.Value, Demo1RectangularWoodland.StartAgeYears,
-                Demo1RectangularWoodland.StemsPerHa, input.Seed!.Value, ForestMakerSpeciesMix.CustomSplit,
-                input.OakPercent ?? 0, input.BeechPercent ?? 0)
-            {
-                IncludeMatureEdgeBroadleaves = input.MatureEdge ?? false,
-                RectangularBoundaryCellOwnership = true,
-                ClearExtractionRackCorridors = true,
-            };
+            // corridors match what Create would build. CreateRecipe has already passed the bounds and 14 m rack checks here.
+            var overCap = Demo1RectangularWoodland.Unvalidated(input.WidthM!.Value, input.LengthM!.Value, input.RackCount!.Value,
+                input.OakPercent ?? 0, input.BeechPercent ?? 0, input.MatureEdge ?? false, input.Seed!.Value);
             return new MultiDemo1PreviewDto(overCap.WidthM, overCap.LengthM, overCap.LaneCount,
                 overCap.WidthMm * (double)overCap.LengthMm / 10_000_000_000.0, overCap.TotalStems(), 0, 0, 0,
                 livingCap, NearCap: true, OverCap: true, Demo1RectangularWoodland.StartAgeYears,
                 Array.Empty<MultiDemo1RackDto>(), SurroundAnchorsFor(overCap, out string? overCapNote), overCapNote,
-                refusal.Message);
+                refusal.Message, Demo1MaxRackCountFor(input));
         }
 
         ForestMakerResult generated = ForestMakerGenerator.Generate(recipe);
@@ -106,7 +112,7 @@ internal sealed partial class PlayerApi
         return new MultiDemo1PreviewDto(recipe.WidthM, recipe.LengthM, recipe.LaneCount, generated.TotalAreaHa, total,
             generated.Lanes.Sum(l => l.SitkaCount), generated.Lanes.Sum(l => l.OakCount), generated.Lanes.Sum(l => l.BeechCount),
             livingCap, NearCap: total >= Demo1NearCapFromTrees, OverCap: total > livingCap, recipe.StartAgeYears,
-            Array.AsReadOnly(racks), SurroundAnchorsFor(recipe, out string? note), note, null);
+            Array.AsReadOnly(racks), SurroundAnchorsFor(recipe, out string? note), note, null, Demo1MaxRackCountFor(input));
     }
 
     // Gateway widths offered to Core, widest first: Core's default 4 m, then narrower openings tried only when Core refuses the
@@ -209,7 +215,12 @@ internal sealed partial class PlayerApi
         int MaxSeed,
         IReadOnlyList<MultiDemo1SpeciesDto> Species,
         IReadOnlyList<MultiDemo1PresetDto> Presets,
-        string DefaultPresetId);
+        string DefaultPresetId,
+        // Core's 14 m minimum management rack and its rack cap per whole-metre width (Year0RackClearance.MaxValidRacks).
+        double MinManagementRackWidthM,
+        IReadOnlyList<MultiDemo1RackLimitDto> RackLimits);
+
+    private sealed record MultiDemo1RackLimitDto(int WidthM, int MaxRackCount);
 
     private sealed record MultiDemo1RackDto(int RackIndex, string AreaId, string Label, IReadOnlyList<MultiAreaVertex> Polygon,
         int TotalStems);
@@ -230,7 +241,9 @@ internal sealed partial class PlayerApi
         IReadOnlyList<MultiDemo1RackDto> Racks,
         MultiSurroundAnchorsDto? SurroundAnchors,
         string? SurroundNote,
-        string? CapMessage);
+        string? CapMessage,
+        // Core's rack cap for this width (Year0RackClearance.MaxValidRacks).
+        int? MaxRackCount = null);
 
     private sealed record MultiSurroundPointDto(double X, double Y);
 
