@@ -1,0 +1,58 @@
+server: OS-assigned port 34019
+PASS 1280x720 builder ready (Preset 1)
+PASS 1280x720 icons use the existing symbols in the same document: #ccf-beech #ccf-oak #ccf-sitka
+PASS 1280x720 every <use> icon renders a non-empty box (href resolves)
+PASS 1280x720 60/20/20 counts {"sitka-spruce":25,"sessile-oak":9,"beech":8}
+PASS 1280x720 mature edge on: 4 oak + 4 beech edge icons
+PASS 1280x720 no icon covers a rack number
+PASS 1280x720 aria label says the icons are illustrative
+PASS 1280x720 zero overflow (Preset 1) {"dialog":false,"left":false,"right":false,"key":false,"keyInside":true,"treeKey":true,"inViewport":true,"pageScroll":false,"createVisible":true,"planHeight":421}
+PASS 1280x720 oak slider 50: redrawn immediately while the preview updates
+PASS 1280x720 oak 50 % leads: {"sitka-spruce":16,"sessile-oak":21,"beech":5}
+PASS 1280x720 mature edge off: no edge icons
+PASS 1280x720 interior icons unchanged by the edge toggle
+PASS 1280x720 seed 777: new layout, same counts
+PASS 1280x720 5 racks accepted
+PASS 1280x720 icons drawn in 5 racks, no rack number covered (40 icons)
+PASS 1280x720 demo1-width-range 100 accepted
+PASS 1280x720 demo1-width-range 100: icons re-laid (40)
+PASS 1280x720 demo1-length-range 40 accepted
+PASS 1280x720 demo1-length-range 40: icons re-laid (40)
+PASS 1280x720 zero overflow (100 x 40 / 5) {"dialog":false,"left":false,"right":false,"key":false,"keyInside":true,"treeKey":true,"inViewport":true,"pageScroll":false,"createVisible":true,"planHeight":421}
+PASS 1280x720 30x120/8 accepted
+PASS 1280x720 30x120/8: 50 icons, zero overflow {"rendered":true,"covers":0,"dialog":false,"left":false,"right":false,"key":false,"keyInside":true,"treeKey":true,"inViewport":true,"pageScroll":false,"createVisible":true,"planHeight":417}
+PASS 1280x720 120x30/2 accepted
+PASS 1280x720 120x30/2: 44 icons, zero overflow {"rendered":true,"covers":0,"dialog":false,"left":false,"right":false,"key":false,"keyInside":true,"treeKey":true,"inViewport":true,"pageScroll":false,"createVisible":true,"planHeight":421}
+PASS 1280x720 theme ink: zero overflow
+PASS 1280x720 theme dark-graphite: zero overflow
+PASS 1280x720 theme spruce-forest: zero overflow
+PASS 1280x720 theme mist-ink: zero overflow
+PASS 1920x1080 builder ready (Preset 1)
+PASS 1920x1080 icons use the existing symbols in the same document: #ccf-beech #ccf-oak #ccf-sitka
+PASS 1920x1080 every <use> icon renders a non-empty box (href resolves)
+PASS 1920x1080 60/20/20 counts {"sitka-spruce":25,"sessile-oak":9,"beech":8}
+PASS 1920x1080 mature edge on: 4 oak + 4 beech edge icons
+PASS 1920x1080 no icon covers a rack number
+PASS 1920x1080 aria label says the icons are illustrative
+PASS 1920x1080 zero overflow (Preset 1) {"dialog":false,"left":false,"right":false,"key":false,"keyInside":true,"treeKey":true,"inViewport":true,"pageScroll":false,"createVisible":true,"planHeight":511}
+PASS 1920x1080 oak slider 50: redrawn immediately while the preview updates
+PASS 1920x1080 oak 50 % leads: {"sitka-spruce":16,"sessile-oak":21,"beech":5}
+PASS 1920x1080 mature edge off: no edge icons
+PASS 1920x1080 interior icons unchanged by the edge toggle
+PASS 1920x1080 seed 777: new layout, same counts
+PASS 1920x1080 5 racks accepted
+PASS 1920x1080 icons drawn in 5 racks, no rack number covered (40 icons)
+PASS 1920x1080 demo1-width-range 100 accepted
+PASS 1920x1080 demo1-width-range 100: icons re-laid (40)
+PASS 1920x1080 demo1-length-range 40 accepted
+PASS 1920x1080 demo1-length-range 40: icons re-laid (40)
+PASS 1920x1080 zero overflow (100 x 40 / 5) {"dialog":false,"left":false,"right":false,"key":false,"keyInside":true,"treeKey":true,"inViewport":true,"pageScroll":false,"createVisible":true,"planHeight":511}
+PASS 1920x1080 30x120/8 accepted
+PASS 1920x1080 30x120/8: 50 icons, zero overflow {"rendered":true,"covers":0,"dialog":false,"left":false,"right":false,"key":false,"keyInside":true,"treeKey":true,"inViewport":true,"pageScroll":false,"createVisible":true,"planHeight":506}
+PASS 1920x1080 120x30/2 accepted
+PASS 1920x1080 120x30/2: 44 icons, zero overflow {"rendered":true,"covers":0,"dialog":false,"left":false,"right":false,"key":false,"keyInside":true,"treeKey":true,"inViewport":true,"pageScroll":false,"createVisible":true,"planHeight":511}
+PASS 1920x1080 theme ink: zero overflow
+PASS 1920x1080 theme dark-graphite: zero overflow
+PASS 1920x1080 theme spruce-forest: zero overflow
+PASS 1920x1080 theme mist-ink: zero overflow
+plan-icons-browser-check: 56 passed, 0 failed
