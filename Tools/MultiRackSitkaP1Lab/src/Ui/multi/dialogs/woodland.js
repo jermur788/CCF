@@ -5,7 +5,7 @@
 import { announce, applyPayload, clearAlert, currentFence, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
 import { openDialog } from '../commands.js';
 import { el, fixed } from '../dom.js';
-import { DEMO1_SPECIES_IDS, balanceMix, byId, demo1NormaliseEntry, demo1ParseEntry, demo1AcceptPreview, demo1MarkChanged, demo1MarkInvalid, demo1PreviewTracker, demo1RefusalText, demo1SubmittableRequest, demo1ValidateForm, demo1CreateState, demo1FormFromPreset, demo1NeedsUnsavedChoice, demo1PlanModel, demo1Request, demo1Summary, hooks, isMultiLaneStand, rackText, resetSessionUiState, state } from '../store.js';
+import { DEMO1_SPECIES_IDS, SPECIES_SYMBOL, balanceMix, byId, demo1NormaliseEntry, demo1ParseEntry, demo1AcceptPreview, demo1MarkChanged, demo1MarkInvalid, demo1PreviewTracker, demo1RefusalText, demo1SubmittableRequest, demo1ValidateForm, demo1CreateState, demo1FormFromPreset, demo1NeedsUnsavedChoice, demo1PlanModel, demo1Request, demo1Summary, hooks, isMultiLaneStand, rackText, resetSessionUiState, state } from '../store.js';
 import { jsonCall, noticeOf } from './saves.js';
 
 let previewTimer = 0;
@@ -831,9 +831,190 @@ function svgNode(tag, attrs, text) {
   return node;
 }
 
-// Draws demo1PlanModel (store.js): Core's racks, hedgerow setback with the gateway gap, and the entrance path. Colours come
-// only from CSS classes in multi.css (theme tokens and the stand view's mirrored palette); here only geometry and sizes.
-function renderDemo1Plan(model) {
+// ---- Demo 1 plan tree icons (packet multi-2d-builder-svg-tree-preview-v1) -------------------------------------------------
+// A small picture of the species mix drawn inside Core's rack bands. It is a representative proportional layout, NOT the
+// simulator's stem positions: Core's preview returns only woodland-wide species totals (no positions, no per-rack split), and
+// those totals are stale while a change waits for Core. So icon counts follow the form's mix on screen right now, and
+// positions come from the form seed. Nothing here grows, kills or measures a tree; it only decides where to draw icons.
+
+// Interior icons across the whole plan. Kept small so the SVG stays light and each icon stays legible at every size.
+export const DEMO1_ICON_BUDGET = 48;
+// Mirrors Core's mature-edge rule (ForestMakerGenerator.EdgeBroadleaves; EdgeBroadleavesPerOuterEdge in
+// ForestMakerRecipe.cs): 4 broadleaves on the west edge and 4 on the east edge, alternating oak and beech. The picture only;
+// the unit test pins the 4 to the Core source so a change there is noticed.
+export const DEMO1_EDGE_ICONS_PER_SIDE = 4;
+
+// Small seeded random-number generator (mulberry32). The same seed always gives the same sequence.
+function seededRandom(seed) {
+  let a = Math.trunc(Number(seed) || 0) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Splits `total` icons between the species in proportion to `mix` (largest remainder, whole icons only). Ties in the
+// remainder go to the species listed first in DEMO1_SPECIES_IDS, so the answer never depends on sort stability.
+export function demo1ApportionMix(mix, total) {
+  const weights = DEMO1_SPECIES_IDS.map((id) => Math.max(0, Math.round(Number(mix && mix[id]) || 0)));
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const n = Math.max(0, Math.round(Number(total) || 0));
+  const counts = weights.map((w) => (sum > 0 ? Math.floor((w * n) / sum) : 0));
+  if (sum > 0) {
+    // Integer remainders (w * n) % sum compare exactly; no floating-point near-ties.
+    const order = weights.map((w, i) => ({ i, remainder: (w * n) % sum })).sort((a, b) => b.remainder - a.remainder || a.i - b.i);
+    let left = n - counts.reduce((a, b) => a + b, 0);
+    for (const { i } of order) {
+      if (left === 0) break;
+      counts[i] += 1;
+      left -= 1;
+    }
+  }
+  return Object.fromEntries(DEMO1_SPECIES_IDS.map((id, i) => [id, counts[i]]));
+}
+
+// What the icon layout needs from Core's preview and its plan model: plot size, font size, where the rack numbers end, how
+// far outside the boundary the hedge line runs (Core's setback, or the plan's own small gap when Core gave no anchors), and
+// each rack band's west edge, east edge and centre line (plan coordinates, north at the top).
+export function demo1TreeIconFrame(preview, model) {
+  if (!preview || !model) return null;
+  const racks = [];
+  (preview.racks || []).forEach((rack, i) => {
+    const xs = (rack.polygon || []).map((p) => Number(p.xm)).filter(Number.isFinite);
+    const drawn = model.racks[i];
+    if (xs.length && drawn) racks.push({ x0: Math.min(...xs), x1: Math.max(...xs), cx: drawn.centreLine.x1 });
+  });
+  const labelY = model.racks.length ? model.racks[0].labelY : 0;
+  const anchors = preview.surroundAnchors;
+  const hedgeOffset = anchors && anchors.setbackM > 0 ? anchors.setbackM : Math.max(model.outer.width, model.outer.height) * 0.025;
+  return { widthM: model.outer.width, lengthM: model.outer.height, fontSize: model.fontSize, labelClearY: labelY + model.fontSize * 0.9,
+    hedgeOffset, racks };
+}
+
+// Places the icons: a grid in each half of every rack band (never on the rack line, never above the rack numbers), species
+// counts per rack from the mix, species shuffled and positions jittered inside their own grid cell by the seed, so icons
+// never overlap one another. With the mature edge on, oak and beech icons are added along the west and east hedge lines.
+// Returns { icons: [{ speciesId, href, x, y, cx, cy, size, edge }], counts, edgeCounts } (x / y: top-left for <use>).
+export function demo1TreeIconLayout(frame, form) {
+  const counts = demo1ApportionMix({}, 0);
+  const edgeCounts = demo1ApportionMix({}, 0);
+  const icons = [];
+  if (!frame || !(frame.widthM > 0) || !(frame.lengthM > 0) || !(frame.fontSize > 0) || !form) return { icons, counts, edgeCounts };
+  const W = frame.widthM, L = frame.lengthM, fs = frame.fontSize;
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const random = seededRandom(form.seed);
+  const add = (speciesId, cx, cy, size, edge) => icons.push({ speciesId, href: '#' + SPECIES_SYMBOL[speciesId],
+    x: r2(cx - size / 2), y: r2(cy - size / 2), cx: r2(cx), cy: r2(cy), size: r2(size), edge });
+
+  // Interior. The strip just inside the west and east boundary is kept clear of the edge trees (sitting on the hedge line)
+  // whether or not they are shown, so toggling the mature edge only adds icons and never moves the others.
+  const edgeSize = fs;
+  const edgeX = Number(frame.hedgeOffset) > 0 ? Number(frame.hedgeOffset) : 0;
+  const sideMargin = Math.max(0, edgeSize / 2 - edgeX) + fs * 0.1;
+  const top = frame.labelClearY, bottom = L - fs * 0.3;
+  const usable = bottom - top;
+  const halves = [];
+  frame.racks.forEach((rack, rackIndex) => {
+    for (const [a, b] of [[rack.x0, rack.cx], [rack.cx, rack.x1]]) {
+      const from = Math.max(a, sideMargin), to = Math.min(b, W - sideMargin);
+      // A half squeezed to a sliver by the edge strip is skipped rather than shrinking every icon on the plan.
+      if (to - from >= (b - a) / 2) halves.push({ rackIndex, from, to });
+    }
+  });
+  if (usable > 0 && halves.length) {
+    const cell = Math.sqrt((W * usable) / DEMO1_ICON_BUDGET);
+    for (const h of halves) h.cols = Math.max(1, Math.floor((h.to - h.from) / cell));
+    const totalCols = halves.reduce((t, h) => t + h.cols, 0);
+    const rows = Math.max(1, Math.min(Math.round(usable / cell), Math.floor(DEMO1_ICON_BUDGET / totalCols)));
+    const rowStep = usable / rows;
+    const smallestColStep = Math.min(...halves.map((h) => (h.to - h.from) / h.cols));
+    const size = Math.min(smallestColStep, rowStep, fs * 1.2) * 0.8;
+
+    const remaining = demo1ApportionMix(form.mix, totalCols * rows);
+    for (const id of DEMO1_SPECIES_IDS) counts[id] = remaining[id];
+    frame.racks.forEach((rack, rackIndex) => {
+      const cells = [];
+      for (const h of halves.filter((x) => x.rackIndex === rackIndex)) {
+        const colStep = (h.to - h.from) / h.cols;
+        for (let row = 0; row < rows; row += 1) {
+          for (let col = 0; col < h.cols; col += 1) {
+            cells.push({ cx: h.from + (col + 0.5) * colStep, cy: top + (row + 0.5) * rowStep, slackX: (colStep - size) / 2, slackY: (rowStep - size) / 2 });
+          }
+        }
+      }
+      // This rack's share of what is left, so every rack shows the mix and the whole plan matches it exactly.
+      const share = demo1ApportionMix(remaining, cells.length);
+      const species = DEMO1_SPECIES_IDS.flatMap((id) => Array(share[id]).fill(id));
+      for (const id of DEMO1_SPECIES_IDS) remaining[id] -= share[id];
+      for (let i = species.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(random() * (i + 1));
+        [species[i], species[j]] = [species[j], species[i]];
+      }
+      cells.forEach((c, i) => {
+        const dx = (random() * 2 - 1) * c.slackX * 0.8, dy = (random() * 2 - 1) * c.slackY * 0.8;
+        add(species[i], c.cx + dx, c.cy + dy, size, false);
+      });
+    });
+  }
+
+  if (form.matureEdge === true) {
+    // Very narrow outer racks put their number right beside the hedge line: an edge tree level with it moves down below
+    // the number row instead of covering it. Elsewhere the edge trees keep Core's spacing.
+    const labelHalfWidth = fs * 0.6;
+    const first = frame.racks[0], last = frame.racks[frame.racks.length - 1];
+    const westClash = Boolean(first) && first.cx - labelHalfWidth < -edgeX + edgeSize / 2;
+    const eastClash = Boolean(last) && last.cx + labelHalfWidth > W + edgeX - edgeSize / 2;
+    const belowLabels = (y, clash) => (clash ? Math.max(y, frame.labelClearY + edgeSize / 2) : y);
+    for (let k = 0; k < DEMO1_EDGE_ICONS_PER_SIDE; k += 1) {
+      const y = L - (L * (2 * k + 1)) / (2 * DEMO1_EDGE_ICONS_PER_SIDE);
+      const west = k % 2 === 0 ? 'sessile-oak' : 'beech';
+      const east = k % 2 === 0 ? 'beech' : 'sessile-oak';
+      add(west, -edgeX, belowLabels(y, westClash), edgeSize, true);
+      add(east, W + edgeX, belowLabels(y, eastClash), edgeSize, true);
+      edgeCounts[west] += 1;
+      edgeCounts[east] += 1;
+    }
+  }
+  return { icons, counts, edgeCounts };
+}
+
+function demo1TreeIconNode(icon) {
+  return svgNode('use', { href: icon.href, x: icon.x, y: icon.y, width: icon.size, height: icon.size,
+    class: 'd1-plan-tree' + (icon.edge ? ' is-edge' : ''), 'data-d1-tree': icon.speciesId });
+}
+
+// Plain-words description for screen readers: what the icons are, and that they are not real stem positions.
+export function demo1TreeIconText(trees, labels) {
+  if (!trees || !trees.icons.length) return '';
+  const name = (id) => (labels && labels[id]) || id;
+  const parts = DEMO1_SPECIES_IDS.filter((id) => trees.counts[id] > 0).map((id) => trees.counts[id] + ' ' + name(id));
+  const edge = DEMO1_SPECIES_IDS.reduce((t, id) => t + trees.edgeCounts[id], 0);
+  return 'Tree icons show the species mix in proportion (' + (parts.join(', ') || 'none') + ')' +
+    (edge ? ', plus ' + edge + ' mature oak and beech along the west and east edges' : '') +
+    '. They are an illustrative layout, not the actual tree positions.';
+}
+
+// One extra entry in the plan key under the SVG (added once): the three species icons and a short honest caption.
+function ensureDemo1TreeKey() {
+  const key = document.querySelector('#demo1-builder .d1-key');
+  if (!key || key.querySelector('[data-d1="tree-key"]')) return;
+  const icons = DEMO1_SPECIES_IDS.map((id) => {
+    const svg = svgNode('svg', { width: 13, height: 13, viewBox: '-100 -100 200 200', 'aria-hidden': 'true', focusable: 'false' });
+    svg.append(svgNode('use', { href: '#' + SPECIES_SYMBOL[id], x: -100, y: -100, width: 200, height: 200 }));
+    return svg;
+  });
+  key.append(el('span', { class: 'd1-key-item', 'data-d1': 'tree-key',
+    title: 'Icons show the species mix in proportion. They are an illustrative layout, not the actual tree positions.' },
+  ...icons, 'Tree mix (illustrative)'));
+}
+
+// Draws demo1PlanModel (store.js): Core's racks, hedgerow setback with the gateway gap, and the entrance path, plus the
+// tree icons from demo1TreeIconLayout. Colours come only from CSS classes in multi.css (theme tokens) and the existing
+// species symbols in multi.html; here only geometry and sizes. Draw order keeps rack numbers and dimensions on top.
+function renderDemo1Plan(model, trees) {
   const plan = byId('demo1-plan');
   plan.replaceChildren();
   if (!model) return;
@@ -847,14 +1028,24 @@ function renderDemo1Plan(model) {
   model.racks.forEach((rack, i) => {
     plan.append(svgNode('polygon', { class: 'd1-plan-rack' + (i % 2 ? ' is-alt' : ''), points: rack.points, 'stroke-width': fs * 0.05, 'data-d1-rack': rack.number }));
     plan.append(svgNode('line', { ...rack.centreLine, class: 'd1-plan-rackline' + (rack.entrance ? ' is-entrance' : ''), 'stroke-width': fs * (rack.entrance ? 0.14 : 0.08), 'stroke-dasharray': (fs * 0.5) + ' ' + (fs * 0.35) }));
-    plan.append(svgNode('text', { class: 'd1-plan-label', x: rack.labelX, y: rack.labelY + fs * 0.4, 'font-size': fs, 'stroke-width': fs * 0.3, 'text-anchor': 'middle', 'data-d1-rack-label': rack.number }, String(rack.number)));
   });
+  const icons = trees ? trees.icons : [];
+  const interior = svgNode('g', { class: 'd1-plan-trees', 'data-d1': 'tree-icons' });
+  interior.append(...icons.filter((icon) => !icon.edge).map(demo1TreeIconNode));
+  plan.append(interior);
   if (model.hedge) {
     plan.append(svgNode('polyline', { class: 'd1-plan-hedge-edge', points: model.hedge, 'stroke-width': fs * 0.95 }));
     plan.append(svgNode('polyline', { class: 'd1-plan-hedge', points: model.hedge, 'stroke-width': fs * 0.75, 'data-d1': 'hedgerow' }));
   }
   if (model.gateway) {
     for (const x of [model.gateway.x1, model.gateway.x2]) plan.append(svgNode('circle', { class: 'd1-plan-post', cx: x, cy: model.gateway.y, r: fs * 0.28, 'data-d1': 'gateway-post' }));
+  }
+  // Edge trees after the hedge so the hedge band never hides them; rack numbers after every icon so they stay readable.
+  const edge = svgNode('g', { class: 'd1-plan-trees is-edge', 'data-d1': 'edge-tree-icons' });
+  edge.append(...icons.filter((icon) => icon.edge).map(demo1TreeIconNode));
+  plan.append(edge);
+  for (const rack of model.racks) {
+    plan.append(svgNode('text', { class: 'd1-plan-label', x: rack.labelX, y: rack.labelY + fs * 0.4, 'font-size': fs, 'stroke-width': fs * 0.3, 'text-anchor': 'middle', 'data-d1-rack-label': rack.number }, String(rack.number)));
   }
   plan.append(svgNode('text', { class: 'd1-plan-dim', x: model.dims.width.x, y: model.dims.width.y, 'font-size': fs * 0.9, 'stroke-width': fs * 0.25, 'text-anchor': 'middle' }, model.dims.width.text));
   plan.append(svgNode('text', { class: 'd1-plan-dim', x: model.dims.length.x, y: model.dims.length.y, 'font-size': fs * 0.9, 'stroke-width': fs * 0.25, 'text-anchor': 'middle',
@@ -877,8 +1068,16 @@ function renderDemo1Preview() {
   note.setAttribute('data-tone', create.tone);
   byId('demo1-create').disabled = create.disabled || state.busy || !demo1SubmittableRequest(t, demo1.form);
   const drawn = p || t.lastPlan;
-  byId('demo1-plan').closest('.d1-plan-wrap').classList.toggle('is-stale', !p);
-  renderDemo1Plan(drawn ? demo1PlanModel(drawn) : null);
+  const plan = byId('demo1-plan');
+  plan.closest('.d1-plan-wrap').classList.toggle('is-stale', !p);
+  // Racks come from Core's latest accepted preview; the tree icons always follow the form on screen now (mix, edge, seed).
+  const model = drawn ? demo1PlanModel(drawn) : null;
+  const trees = model ? demo1TreeIconLayout(demo1TreeIconFrame(drawn, model), demo1.form) : null;
+  renderDemo1Plan(model, trees);
+  if (!plan.hasAttribute('data-base-label')) plan.setAttribute('data-base-label', plan.getAttribute('aria-label') || '');
+  const labels = Object.fromEntries(((demo1.options && demo1.options.species) || []).map((s) => [s.speciesId, s.label]));
+  plan.setAttribute('aria-label', [plan.getAttribute('data-base-label'), demo1TreeIconText(trees, labels)].filter(Boolean).join('. '));
+  ensureDemo1TreeKey();
 }
 
 async function requestDemo1Preview(seq) {

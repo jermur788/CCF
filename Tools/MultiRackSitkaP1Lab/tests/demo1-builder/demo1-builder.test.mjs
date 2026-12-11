@@ -788,5 +788,203 @@ await check('R10 builder number boxes: an empty or partial entry stays as typed 
   assert.match(srcOf('encyclopedia/panel.js'), /\.map\(\(topic\) => topicById\(topic\.id\)\)\.filter\(Boolean\);/, 'the topic list reads the scoped titles');
 });
 
+// =========================================================================================================================
+// T. Plan tree icons (packet multi-2d-builder-svg-tree-preview-v1)
+// =========================================================================================================================
+// dialogs/woodland.js is loaded with its API / dialog / DOM boundaries replaced by no-op stubs (it touches no DOM at import),
+// so the real exported placement helpers run under plain node.
+const woodlandUrl = new URL('dialogs/woodland.js', multiUrl).href;
+{
+  const stubOf = (names) => 'data:text/javascript,' + encodeURIComponent(names.map((n) => 'export const ' + n + ' = () => {};').join('\n'));
+  const stubs = {
+    '../api.js': ['announce', 'applyPayload', 'clearAlert', 'currentFence', 'refreshMultiStandFrame', 'showBudgetExceeded'],
+    '../commands.js': ['openDialog'], '../dom.js': ['el', 'fixed'], './saves.js': ['jsonCall', 'noticeOf'],
+  };
+  registerHooks({ resolve(specifier, context, nextResolve) {
+    if (context.parentURL === woodlandUrl && Object.hasOwn(stubs, specifier)) return { url: stubOf(stubs[specifier]), shortCircuit: true };
+    return nextResolve(specifier, context);
+  } });
+}
+const woodland = await import(woodlandUrl);
+const { DEMO1_ICON_BUDGET, DEMO1_EDGE_ICONS_PER_SIDE, demo1ApportionMix, demo1TreeIconFrame, demo1TreeIconLayout, demo1TreeIconText } = woodland;
+const woodlandJs = srcOf('dialogs/woodland.js');
+const iconSection = woodlandJs.slice(woodlandJs.indexOf('// ---- Demo 1 plan tree icons'), woodlandJs.indexOf('function demo1TreeIconNode('));
+
+const mixOf = (s, o, b) => ({ 'sitka-spruce': s, 'sessile-oak': o, beech: b });
+const previewFor = (W, L, n) => ({ widthM: W, lengthM: L, rackCount: n, areaHa: (W * L) / 1e4, livingTrees: 1, startAgeYears: 25,
+  racks: racksFor(W, L, n), surroundAnchors: anchorsFor(W, L, n) });
+const frameFor = (W, L, n) => { const p = previewFor(W, L, n); return demo1TreeIconFrame(p, demo1PlanModel(p)); };
+const formOf = (over = {}) => ({ widthM: 60, lengthM: 80, rackCount: 3, mix: mixOf(60, 20, 20), matureEdge: false, seed: 4242, ...over });
+const tally = (icons) => {
+  const t = mixOf(0, 0, 0);
+  for (const icon of icons) t[icon.speciesId] += 1;
+  return t;
+};
+// Which rack band an interior icon sits in (frame racks are the Core polygons' x extents).
+const rackOf = (frame, icon) => frame.racks.findIndex((r) => icon.cx >= r.x0 && icon.cx <= r.x1);
+const MIXES = [[60, 20, 20], [100, 0, 0], [0, 100, 0], [0, 0, 100], [34, 33, 33], [33, 33, 34], [50, 50, 0], [1, 1, 98], [70, 15, 15]];
+
+await check('T01 plan tree icons reuse the existing top-down symbols (#ccf-sitka / #ccf-oak / #ccf-beech) in the same document', () => {
+  const allowed = { 'sitka-spruce': '#ccf-sitka', 'sessile-oak': '#ccf-oak', beech: '#ccf-beech' };
+  const { icons } = demo1TreeIconLayout(frameFor(60, 80, 3), formOf({ matureEdge: true }));
+  assert.ok(icons.length > 0);
+  for (const icon of icons) assert.equal(icon.href, allowed[icon.speciesId], icon.speciesId + ' uses its existing symbol');
+  assert.deepEqual(new Set(icons.map((i) => i.href)), new Set(Object.values(allowed)), 'all three species drawn for 60/20/20');
+  // The symbols and the builder's plan SVG live in the same page (multi.html), so a local <use href="#…"> resolves.
+  for (const id of ['ccf-sitka', 'ccf-oak', 'ccf-beech']) assert.match(htmlSrc, new RegExp('<symbol id="' + id + '" viewBox="-100 -100 200 200">'));
+  assert.ok(htmlSrc.indexOf('<svg id="ccf-symbols"') > 0 && htmlSrc.indexOf('<svg id="demo1-plan"') > 0, 'both SVGs are in multi.html');
+  // Drawn as <use> through store.js SPECIES_SYMBOL: no new artwork, no raster crowns, no map-key import.
+  assert.match(woodlandJs, /href: '#' \+ SPECIES_SYMBOL\[speciesId\]/);
+  assert.match(woodlandJs, /svgNode\('use', \{ href: icon\.href, x: icon\.x, y: icon\.y, width: icon\.size, height: icon\.size,/);
+  assert.equal(store.SPECIES_SYMBOL['sitka-spruce'], 'ccf-sitka');
+  assert.ok(!/map-key\.js|<image|createElement\('img'|\.png|\.webp|data:image/.test(iconSection), 'no raster crowns');
+});
+
+await check('T02 icon species counts match the mix exactly (largest remainder, stable tie-break), on the whole plan and in each rack', () => {
+  assert.deepEqual(demo1ApportionMix(mixOf(60, 20, 20), 10), mixOf(6, 2, 2));
+  assert.deepEqual(demo1ApportionMix(mixOf(60, 20, 20), 48), mixOf(29, 10, 9), 'tie between oak and beech goes to oak (listed first)');
+  assert.deepEqual(demo1ApportionMix(mixOf(33, 33, 34), 10), mixOf(3, 3, 4));
+  assert.deepEqual(demo1ApportionMix(mixOf(50, 50, 0), 5), mixOf(3, 2, 0));
+  assert.deepEqual(demo1ApportionMix(mixOf(100, 0, 0), 7), mixOf(7, 0, 0));
+  assert.deepEqual(demo1ApportionMix(mixOf(0, 0, 0), 7), mixOf(0, 0, 0));
+  for (const [W, L, n] of SIZES) {
+    const frame = frameFor(W, L, n);
+    for (const [s, o, b] of MIXES) {
+      const mix = mixOf(s, o, b);
+      const { icons, counts } = demo1TreeIconLayout(frame, formOf({ mix }));
+      const total = icons.length;
+      assert.deepEqual(counts, demo1ApportionMix(mix, total), W + 'x' + L + '/' + n + ' ' + [s, o, b] + ' whole plan');
+      assert.deepEqual(tally(icons), counts, 'every counted icon is drawn');
+      for (const id of DEMO1_SPECIES_IDS) assert.ok(Math.abs(counts[id] - (total * mix[id]) / 100) < 1, id + ' within one icon of its exact share');
+      for (let r = 0; r < n; r += 1) {
+        const inRack = icons.filter((i) => rackOf(frame, i) === r);
+        const t = tally(inRack);
+        for (const id of DEMO1_SPECIES_IDS) {
+          assert.ok(Math.abs(t[id] - (inRack.length * mix[id]) / 100) < 1.5, W + 'x' + L + '/' + n + ' rack ' + (r + 1) + ' ' + id + ' follows the mix');
+          if (mix[id] === 0) assert.equal(t[id], 0, 'a 0 % species never appears');
+        }
+      }
+    }
+  }
+  // 100/0/0: every interior icon is Sitka spruce.
+  const sitkaOnly = demo1TreeIconLayout(frameFor(80, 80, 5), formOf({ mix: mixOf(100, 0, 0) }));
+  assert.ok(sitkaOnly.icons.length > 0 && sitkaOnly.icons.every((i) => i.href === '#ccf-sitka'));
+});
+
+await check('T03 the icons react to the mix, rack count, width / length, mature edge and seed (and the renderer reads the live form)', () => {
+  const base = demo1TreeIconLayout(frameFor(60, 80, 3), formOf());
+  const json = (x) => JSON.stringify(x);
+  // Mix
+  const mix2 = demo1TreeIconLayout(frameFor(60, 80, 3), formOf({ mix: mixOf(20, 40, 40) }));
+  assert.notDeepEqual(mix2.counts, base.counts);
+  // Rack count (Core's rack bands) and width / length (Core's plot)
+  const racks5 = demo1TreeIconLayout(frameFor(60, 80, 5), formOf());
+  assert.notEqual(json(racks5.icons), json(base.icons));
+  assert.equal(new Set(racks5.icons.map((i) => rackOf(frameFor(60, 80, 5), i))).size, 5, 'icons in all five racks');
+  for (const [W, L] of [[90, 80], [60, 110]]) {
+    const resized = demo1TreeIconLayout(frameFor(W, L, 3), formOf());
+    assert.notEqual(json(resized.icons), json(base.icons), W + 'x' + L);
+    assert.ok(resized.icons.every((i) => i.cx > 0 && i.cx < W && i.cy > 0 && i.cy < L), 'inside the resized plot');
+  }
+  // Mature edge: on adds exactly the 4 + 4 west / east oak and beech icons and moves nothing else; off adds none.
+  const edgeOn = demo1TreeIconLayout(frameFor(60, 80, 3), formOf({ matureEdge: true }));
+  const edgeIcons = edgeOn.icons.filter((i) => i.edge);
+  assert.equal(base.icons.filter((i) => i.edge).length, 0, 'none when off');
+  assert.equal(edgeIcons.length, 2 * DEMO1_EDGE_ICONS_PER_SIDE);
+  assert.deepEqual(edgeOn.edgeCounts, mixOf(0, 4, 4));
+  assert.ok(edgeIcons.every((i) => i.cx === -2 || i.cx === 62), 'on the west and east hedge lines (Core setback 2 m)');
+  assert.equal(json(edgeOn.icons.filter((i) => !i.edge)), json(base.icons), 'interior icons unchanged by the toggle');
+  // Seed: same counts, different positions / order.
+  const seed2 = demo1TreeIconLayout(frameFor(60, 80, 3), formOf({ seed: 4243 }));
+  assert.deepEqual(seed2.counts, base.counts);
+  assert.notEqual(json(seed2.icons), json(base.icons));
+  // Wiring: every builder input reaches scheduleDemo1Preview -> renderDemo1Preview, which lays the icons out from the CURRENT
+  // form (demo1.form) over the last plan Core accepted, so mix / edge / seed show at once and racks follow Core's next reply.
+  assert.match(woodlandJs, /const trees = model \? demo1TreeIconLayout\(demo1TreeIconFrame\(drawn, model\), demo1\.form\) : null;\n\s*renderDemo1Plan\(model, trees\);/);
+  const onInput = woodlandJs.slice(woodlandJs.indexOf('function onDemo1Input('), woodlandJs.indexOf('function onDemo1BoxSettled('));
+  for (const branch of [/demo1\.form\.mix = balanceMix/, /demo1\.form\.matureEdge = t\.checked;/, /demo1\.form\.seed = /, /'demo1-width': 'widthM', 'demo1-length': 'lengthM', 'demo1-racks': 'rackCount'/]) assert.match(onInput, branch);
+  assert.match(onInput, /scheduleDemo1Preview\(\);\n\}$/m);
+  assert.match(woodlandJs, /const seq = demo1MarkChanged\(demo1\.track\);\n\s*renderDemo1Preview\(\);/, 'redrawn at change time, before Core replies');
+  assert.match(woodlandJs, /demo1\.form\.seed = demo1\.options\.minSeed \+[^\n]*\n[\s\S]{0,200}scheduleDemo1Preview\(\);/, 'Randomise redraws too');
+});
+
+await check('T04 same input gives identical output (deterministic from the form seed; no Math.random in placement)', () => {
+  for (const [W, L, n] of SIZES) {
+    const form = formOf({ matureEdge: true, mix: mixOf(50, 30, 20) });
+    const a = demo1TreeIconLayout(frameFor(W, L, n), form);
+    const b = demo1TreeIconLayout(frameFor(W, L, n), JSON.parse(JSON.stringify(form)));
+    assert.deepEqual(a, b);
+    assert.equal(JSON.stringify(a), JSON.stringify(b));
+  }
+  assert.ok(!/Math\.random|Date\.now|performance\.now/.test(iconSection));
+});
+
+await check('T05 bounded and legible at every size: <= budget, no overlaps, clear of rack lines and rack numbers, inside the plot', () => {
+  let worst = 0;
+  for (let W = 30; W <= 120; W += 15) {
+    for (let L = 30; L <= 120; L += 15) {
+      for (let n = 2; n <= 8; n += 1) {
+        const frame = frameFor(W, L, n);
+        const { icons } = demo1TreeIconLayout(frame, formOf({ matureEdge: true, seed: W * 1000 + L * 10 + n }));
+        const interior = icons.filter((i) => !i.edge);
+        const tag = W + 'x' + L + '/' + n;
+        worst = Math.max(worst, interior.length);
+        assert.ok(interior.length <= DEMO1_ICON_BUDGET, tag + ' within the icon budget');
+        assert.ok(interior.length >= 2 * n, tag + ' every rack half shows trees');
+        for (let r = 0; r < n; r += 1) assert.ok(interior.some((i) => rackOf(frame, i) === r), tag + ' rack ' + (r + 1));
+        for (const i of interior) {
+          assert.ok(i.y >= frame.labelClearY - 1e-6, tag + ' below the rack numbers');
+          assert.ok(i.x >= 0 && i.x + i.size <= W + 1e-6 && i.y + i.size <= L + 1e-6, tag + ' inside the plot');
+          for (const rack of frame.racks) assert.ok(Math.abs(i.cx - rack.cx) >= i.size / 2 - 0.011, tag + ' clear of the rack line');
+        }
+        for (const i of icons.filter((x) => x.edge)) {
+          for (const rack of frame.racks) {
+            const apart = Math.abs(i.cx - rack.cx) >= i.size / 2 + frame.fontSize * 0.6 - 0.011 || i.y >= frame.labelClearY - 0.011;
+            assert.ok(apart, tag + ' edge tree clear of rack number ' + (frame.racks.indexOf(rack) + 1));
+          }
+        }
+        const all = icons;
+        for (let a = 0; a < all.length; a += 1) {
+          for (let b = a + 1; b < all.length; b += 1) {
+            const p = all[a], q = all[b];
+            const apart = Math.abs(p.cx - q.cx) >= (p.size + q.size) / 2 - 0.011 || Math.abs(p.cy - q.cy) >= (p.size + q.size) / 2 - 0.011;
+            assert.ok(apart, tag + ' icons do not overlap');
+          }
+        }
+      }
+    }
+  }
+  assert.ok(worst <= DEMO1_ICON_BUDGET && worst >= 24, 'budget used: ' + worst);
+});
+
+await check('T06 purely visual: no growth, mortality, yield or other forestry maths; the edge rule is pinned to Core; empty plans draw nothing', () => {
+  const code = iconSection.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+  assert.ok(!/\b(dbh|basal|growth|grow|mortality|yield|increment|volume|stems?PerHa|density|heightM|ageYears|survival|competition)\b/i.test(code), 'no forestry terms in the placement code');
+  assert.ok(!/jsonCall|fetch\(|api\/multi/.test(code), 'no request from the placement code');
+  // Mirrors Core: 4 per west and east outer edge, alternating oak / beech (west starts oak, east starts beech).
+  const recipeCs = readFileSync(new URL('../../src/Core/MultiArea/ForestMaker/ForestMakerRecipe.cs', import.meta.url), 'utf8');
+  const generatorCs = readFileSync(new URL('../../src/Core/MultiArea/ForestMaker/ForestMakerGenerator.cs', import.meta.url), 'utf8');
+  assert.match(recipeCs, new RegExp('EdgeBroadleavesPerOuterEdge = ' + DEMO1_EDGE_ICONS_PER_SIDE + ';'));
+  assert.match(generatorCs, /string westSpecies = k % 2 == 0 \? Phase2Species\.OakId : Phase2Species\.BeechId;/);
+  assert.match(generatorCs, /string eastSpecies = k % 2 == 0 \? Phase2Species\.BeechId : Phase2Species\.OakId;/);
+  const edgeOn = demo1TreeIconLayout(frameFor(60, 80, 3), formOf({ matureEdge: true })).icons.filter((i) => i.edge);
+  assert.deepEqual(edgeOn.filter((i) => i.cx < 0).map((i) => i.speciesId), ['sessile-oak', 'beech', 'sessile-oak', 'beech']);
+  assert.deepEqual(edgeOn.filter((i) => i.cx > 60).map((i) => i.speciesId), ['beech', 'sessile-oak', 'beech', 'sessile-oak']);
+  // Core's north positions L * (2k + 1) / 8 drawn with north at the top (svg y = L - north).
+  assert.deepEqual(edgeOn.filter((i) => i.cx < 0).map((i) => i.cy), [70, 50, 30, 10]);
+  // Nothing to place on: no plan, or Core's over-cap answer (no racks) -> no interior icons.
+  assert.deepEqual(demo1TreeIconLayout(null, formOf()).icons, []);
+  const overCap = { widthM: 120, lengthM: 120, racks: [], surroundAnchors: anchorsFor(120, 120, 8) };
+  assert.equal(demo1TreeIconLayout(demo1TreeIconFrame(overCap, demo1PlanModel(overCap)), formOf()).icons.length, 0);
+  // Honest wording for screen readers and the key: illustrative, not actual tree positions.
+  const text = demo1TreeIconText(demo1TreeIconLayout(frameFor(60, 80, 3), formOf({ matureEdge: true })), { 'sitka-spruce': 'Sitka spruce', 'sessile-oak': 'Sessile oak', beech: 'European beech' });
+  assert.match(text, /^Tree icons show the species mix in proportion \(\d+ Sitka spruce, \d+ Sessile oak, \d+ European beech\), plus 8 mature oak and beech along the west and east edges\. They are an illustrative layout, not the actual tree positions\.$/);
+  assert.match(woodlandJs, /'Tree mix \(illustrative\)'/);
+  // Draw order: interior icons under the hedge, edge icons over it, rack numbers over every icon.
+  const render = woodlandJs.slice(woodlandJs.indexOf('function renderDemo1Plan('), woodlandJs.indexOf('function renderDemo1Preview('));
+  const at = (re) => render.search(re);
+  assert.ok(at(/'data-d1': 'tree-icons'/) < at(/'d1-plan-hedge-edge'/) && at(/'d1-plan-hedge-edge'/) < at(/'edge-tree-icons'/) && at(/'edge-tree-icons'/) < at(/'d1-plan-label'/));
+});
+
 console.log('demo1-builder: ' + passed + ' passed, ' + failed + ' failed');
 if (failed > 0) process.exit(1);
