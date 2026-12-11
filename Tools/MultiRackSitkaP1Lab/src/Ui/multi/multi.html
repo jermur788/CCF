@@ -635,6 +635,15 @@
               <button type="button" id="lane-mode-toggle" class="lane-mode-toggle rack-view-toggle" aria-pressed="false" aria-keyshortcuts="M" aria-label="Single-rack view" hidden><span class="lv-seg lv-single">Single rack</span><span class="lv-seg lv-adjacent">Adjacent racks</span></button>
               <p id="lane-view-note" class="pop-empty" hidden>This woodland has one rack, so it is always shown on its own.</p>
             </div>
+            <!-- Inspect in the stand: floor light under the inspected Crop Tree (main.js inspectFloorLight; view only). -->
+            <div id="overlay-inspect-section" class="pop-section" role="group" aria-labelledby="overlay-inspect-label">
+              <p id="overlay-inspect-label" class="pop-label">Stand inspection: floor light</p>
+              <div id="inspect-light-choices" class="overlay-choices" role="radiogroup" aria-labelledby="overlay-inspect-label">
+                <button type="button" class="overlay-choice" role="radio" data-inspect-light="off" aria-checked="false"><span class="oc-swatch oc-off" aria-hidden="true"></span><span class="oc-text"><span class="oc-name">Off</span><span class="oc-sub">No floor light in the inspection</span></span></button>
+                <button type="button" class="overlay-choice" role="radio" data-inspect-light="map" aria-checked="true"><span class="oc-swatch oc-light" aria-hidden="true"></span><span class="oc-text"><span class="oc-name">Light Map</span><span class="oc-sub">Engine light cells on the floor</span></span></button>
+                <button type="button" class="overlay-choice" role="radio" data-inspect-light="shafts" aria-checked="false"><span class="oc-swatch oc-light" aria-hidden="true"></span><span class="oc-text"><span class="oc-name">Light + Sun Shafts</span><span class="oc-sub">Shafts on the brightest cells</span></span></button>
+              </div>
+            </div>
           </section>
           <!-- UI Redesign Slice 3: the Map Key. A compact floating legend of the symbols the current lens uses, with one switch to
                show every symbol (#legend-toggle drives the full list in #legend-panel). Dismissed by Esc or an outside click. -->
@@ -695,21 +704,17 @@
           </div>
         </div>
       </div>
-      <!-- Crop Tree inspection inside the 2.5D stand view (display only). main.js shows these compact controls while the stand
-           camera is flown onto the selected Crop Tree; the panels round the map stay in place but take no input until Close. -->
+      <!-- Crop Tree inspection inside the 2.5D stand view (display only). main.js shows this one compact pill (what is inspected
+           and Close) while the stand camera is flown onto the selected Crop Tree; the stand view frames the trees below it, so it
+           never covers the Crop Tree or its competitors. No view toggle or control panel: the wheel zooms, T toggles the tags and
+           the floor light is chosen in Overlays. The panels round the map stay in place but take no input until Close. -->
       <section id="crop-inspect-bar" class="map-overlay ov-inspect" aria-labelledby="crop-inspect-heading" hidden>
         <div class="ov-pill crop-inspect-pill">
           <h2 id="crop-inspect-heading" class="crop-inspect-heading">Inspecting <span id="crop-inspect-subject"></span></h2>
-          <div class="crop-inspect-group" role="group" aria-label="Framing">
-            <span class="crop-inspect-label" aria-hidden="true">View</span>
-            <button type="button" id="crop-inspect-view-whole" class="stand-display-btn" aria-pressed="true">Whole trees</button>
-            <button type="button" id="crop-inspect-view-floor" class="stand-display-btn" aria-pressed="false">Floor close-up</button>
-          </div>
+          <span id="crop-inspect-counts" class="sr-only"></span>
           <button type="button" id="crop-inspect-close" class="crop-inspect-close" aria-keyshortcuts="Escape" aria-label="Close the inspection and glide back to the stand view (Escape)" title="Close and glide back (Esc)">Close</button>
         </div>
-        <p id="crop-inspect-key" class="ov-pill crop-inspect-note">Floor circles: true crown footprints (overlap = crowns overlap) · gold: Crop Trees · green: Habitat Trees · white: other trees · coloured 1–5: competitors in the simulator's order · dark dots: stems · see-through: other trees nearby and any tree in the way, and competitors you tick. <span id="crop-inspect-counts"></span></p>
         <p id="crop-inspect-context" class="ov-pill crop-inspect-note crop-inspect-context" hidden></p>
-        <p class="ov-pill crop-inspect-note crop-inspect-hint">Left-drag to pan · right-drag or ← → to walk round · ↑ ↓ higher or lower · scroll or + / − to zoom · 1–5 tick a competitor · Esc or Close to finish</p>
       </section>
       <p id="map-note" class="sr-only"></p>
     </div>

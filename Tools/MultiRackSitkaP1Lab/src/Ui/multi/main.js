@@ -17,7 +17,7 @@ import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFram
 import { renderMinimap } from './map/minimap.js';
 import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js';
 import { createView25dRenderer } from './map/view25d/adapter.js';
-import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, buildTurntableModel, cameraKeyStep, contextCaveat } from './map/view25d/turntable.js';
+import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, buildTurntableModel, cameraKeyStep, contextCaveat } from './map/view25d/turntable.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
@@ -68,9 +68,11 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
 
   // ---- Crop Tree inspection inside the 2.5D stand view (display only) -----------------------------------------------------
   // Inspect the selected Crop Tree and its engine-ranked competitors inside the stand. The surrounding panels are inert
-  // while the inspection is open.
-  const INSPECT_VIEW_BUTTONS = Object.freeze({ 'whole-trees': 'crop-inspect-view-whole', 'floor-close-up': 'crop-inspect-view-floor' });
+  // while the inspection is open, except the Overlays button and the Overlays menu's "Stand inspection" floor-light choice.
   let cropInspection = null; // { treeId, inerted } while an inspection is open
+  // Inspection floor light ('off' | 'map' | 'shafts'), chosen in the Overlays menu. A view preference held here (never in the
+  // store or the save): the next inspection opens with it, and an open inspection takes a change at once.
+  let inspectFloorLight = DEFAULT_LIGHT_MODE;
 
   // The selected tree when it is a living Crop Tree whose engine competition report is loaded; otherwise null (no open control).
   function cropInspectTarget() {
@@ -125,11 +127,18 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     return { racks, competition };
   }
 
-  function setInspectPressed(buttons, chosen) {
-    for (const [key, id] of Object.entries(buttons)) {
-      const button = byId(id);
-      if (button) button.setAttribute('aria-pressed', String(key === chosen));
+  // The Overlays menu's floor-light radio buttons show the current choice.
+  function renderInspectLightChoices() {
+    for (const choice of document.querySelectorAll('[data-inspect-light]')) {
+      choice.setAttribute('aria-checked', String(choice.getAttribute('data-inspect-light') === inspectFloorLight));
     }
+  }
+
+  function setInspectFloorLight(mode) {
+    if (!LIGHT_MODES.includes(mode)) return;
+    inspectFloorLight = mode;
+    renderInspectLightChoices();
+    if (cropInspection && typeof mapRenderer.setCropInspectionLight === 'function') mapRenderer.setCropInspectionLight(mode);
   }
 
   const INSPECT_NOT_DRAWN = Object.freeze({
@@ -156,7 +165,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const caveat = contextCaveat(model);
     byId('crop-inspect-context').textContent = caveat || '';
     byId('crop-inspect-context').hidden = !caveat;
-    setInspectPressed(INSPECT_VIEW_BUTTONS, DEFAULT_VIEW_MODE);
   }
 
   function reducedMotionPreferred() {
@@ -187,8 +195,24 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     };
   }
 
+  // Elements that stay usable while the inspection is open: the Overlays button and the Overlays menu's floor-light section.
+  function inspectionKeepsLive() {
+    return [byId('overlays-toggle'), byId('overlay-inspect-section')].filter(Boolean);
+  }
+  // The parts of `root` to make inert so that only `keep` (and what they contain) stays live: every child that contains no kept
+  // element is inert as a whole; a child that contains one is opened up the same way, one level further down.
+  function inertTargetsExcept(root, keep, out) {
+    for (const child of root.children) {
+      if (keep.includes(child)) continue;
+      if (keep.some((k) => child.contains(k))) inertTargetsExcept(child, keep, out);
+      else out.push(child);
+    }
+    return out;
+  }
+
   // The right-hand panel, its toggle and every pill over the map except the inspection controls take no input while the
-  // inspection is open. Only elements this call made inert are released again.
+  // inspection is open (the Overlays button and its floor-light choice excepted). Only elements this call made inert are
+  // released again.
   function setSurroundingsInert(ins, on) {
     if (!ins) return;
     if (!on) {
@@ -198,10 +222,13 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
     const targets = [byId('side'), byId('inspector-toggle')];
     const pane = byId('map-pane');
+    const keep = inspectionKeepsLive();
     if (pane) {
       for (const child of pane.children) {
         if (child.id === 'crop-inspect-bar' || child.id === 'view25d-host') continue;
-        if (child.classList.contains('map-overlay')) targets.push(child);
+        if (!child.classList.contains('map-overlay')) continue;
+        if (keep.some((k) => child.contains(k))) inertTargetsExcept(child, keep, targets);
+        else targets.push(child);
       }
     }
     ins.inerted = targets.filter((el) => el && !el.hasAttribute('inert'));
@@ -224,7 +251,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const opened = mapRenderer.openCropInspection({
       model,
       ghostStrength: DEFAULT_GHOST_STRENGTH,
-      viewMode: DEFAULT_VIEW_MODE,
+      lightMode: inspectFloorLight,
       reducedMotion: reducedMotionPreferred(),
       viewInsets: cropInspectInsets(),
       onEnd: (result) => onCropInspectionEnded(ins, result),
@@ -280,17 +307,13 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
   }
 
-  function setCropInspectView(mode) {
-    if (cropInspection && mapRenderer.setCropInspectionView(mode)) {
-      setInspectPressed(INSPECT_VIEW_BUTTONS, mode);
-    }
-  }
-
-  // While the inspection is open it is the only layer that takes keys: Esc closes it, Tab stays inside its controls, the
-  // arrow keys and + / - move the camera (focus stays where it is), and no page shortcut runs.
+  // While the inspection is open it is the only layer that takes keys: Esc closes an open Overlays card first, then the
+  // inspection; Tab stays inside its controls (plus the Overlays button and, when that card is open, its floor-light choice),
+  // the arrow keys and + / - move the camera (focus stays where it is), and no page shortcut runs.
   function onCropInspectionKey(event) {
     if (event.key === 'Escape') {
       event.preventDefault();
+      if (closeFloatingMenus()) return;
       closeCropInspection();
       return;
     }
@@ -311,11 +334,14 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
     if (event.key !== 'Tab') return;
     const bar = byId('crop-inspect-bar');
-    const focusable = [...bar.querySelectorAll('button:not([hidden]):not([disabled])')];
+    const live = inspectionKeepsLive();
+    const liveButtons = live.flatMap((el) => (el.matches('button') ? [el] : [...el.querySelectorAll('button')]))
+      .filter((b) => !b.disabled && b.getClientRects().length > 0);
+    const focusable = [...bar.querySelectorAll('button:not([hidden]):not([disabled])'), ...liveButtons];
     if (focusable.length === 0) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    const inside = bar.contains(document.activeElement);
+    const inside = focusable.includes(document.activeElement);
     if (event.shiftKey && (document.activeElement === first || !inside)) {
       event.preventDefault();
       last.focus();
@@ -328,7 +354,12 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   function wireCropInspection() {
     byId('crop-inspect-open').addEventListener('click', () => { openCropInspection(); });
     byId('crop-inspect-close').addEventListener('click', closeCropInspection);
-    for (const [mode, id] of Object.entries(INSPECT_VIEW_BUTTONS)) byId(id).addEventListener('click', () => setCropInspectView(mode));
+    // Overlays > Stand inspection: floor light (Off / Light Map / Light + Sun Shafts).
+    byId('inspect-light-choices').addEventListener('click', (event) => {
+      const choice = event.target.closest('[data-inspect-light]');
+      if (choice) setInspectFloorLight(choice.getAttribute('data-inspect-light'));
+    });
+    renderInspectLightChoices();
   }
 
   // ---- MapFrame assembly (SPEC-multi-2d-renderer-seam-v1-V1 F-1/F-2) --------------------------------------------------

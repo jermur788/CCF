@@ -403,12 +403,13 @@ export function inspectionTreeSets(model, proposedIds) {
 
 // Patch blow-up: inside the inspection the trees round the Crop Tree are drawn spread out, so dense spruce separates and stem
 // thickness and crown height read by eye. Trees within the core are drawn exactly `open` times further from the Crop Tree
-// (1.65x by default; the core ends where the drawn distance reaches coreShare of the 9.5 m inspection radius). From there the
+// (1.6x by default; the core ends where the drawn distance reaches coreShare of the 9.5 m inspection radius). From there the
 // spread eases back along a straight line so the drawn distance meets the true distance exactly at the radius: one
 // continuous, always-increasing mapping, so no inspected tree crosses, swaps with or lands on a tree just outside the
 // inspection (those, the racks and the rest of the stand stay exactly where they are). Directions from the Crop Tree never
 // change, and every moved tree keeps a faint mark and tether at its true position. `true` (1.0x) shows true positions.
-export const PATCH_BLOW_UP = Object.freeze({ open: 1.65, true: 1, coreShare: 0.75 });
+// Since the inspection HUD cleanup (2026-12-11) the page has no spread control: every inspection opens at `open`.
+export const PATCH_BLOW_UP = Object.freeze({ open: 1.6, true: 1, coreShare: 0.75 });
 export const DEFAULT_BLOW_UP = PATCH_BLOW_UP.open;
 
 // Rival strength bands for the display, read from the engine's crowding share (percent of the Crop Tree's crowding): Strong
@@ -444,7 +445,8 @@ export const INSPECT_COLOURS = Object.freeze({
 // Floor Light & Sun Shafts: Off / Light Map / Light + Sun Shafts. The light map drapes the engine's own light cells (their
 // light index from the engine, colour and opacity from the page's light ramp) under the inspected patch; the sun shafts stand
 // on the brightest of those cells and on the gap a preview-felled rival would open. The page puts the cells in every drawn
-// rack (area.inspectLightCells) whatever overlay it shows; a frame without them gets disabled light buttons that say so.
+// rack (area.inspectLightCells) whatever overlay it shows; a frame without them draws no light. The choice itself lives in
+// the page's Overlays menu (main.js, "Stand inspection: floor light"), not in a panel over the inspected trees.
 export const LIGHT_MODES = Object.freeze(['off', 'map', 'shafts']);
 export const LIGHT_MODE_LABELS = Object.freeze({ off: 'Off', map: 'Light Map', shafts: 'Light + Sun Shafts' });
 export const DEFAULT_LIGHT_MODE = 'map';
@@ -453,9 +455,13 @@ export const SUN_SHAFTS = Object.freeze({ count: 6, lengthM: 18, cellRadiusShare
 export const SUN_TOWARDS = Object.freeze({ x: -0.62, y: 1.0, z: 0.38 });
 export const LIGHT_DISPLAY = Object.freeze({ liftM: 0.05, openedLiftM: 0.075 });
 
-// Tags: Hover (default; only the tree under the pointer, plus every preview-felled rival) or All (T). Sizes are estimates in
-// CSS pixels for an 11 px system font, so the layout is the same in Node tests and in the browser.
-export const TAG_MODES = Object.freeze(['hover', 'all']);
+// Tags: Hover (default; only the tree under the pointer, plus every preview-felled rival) or Ranked (T: the Crop Tree and its
+// 1-5 ranked competitors, never every tree round it). In both modes any other tree shows its tag only while the pointer is
+// on its floor disc / stump (see inspectOverlayMarkup), and the tag goes the moment the pointer leaves. Sizes are estimates
+// in CSS pixels for an 11 px system font, so the layout is the same in Node tests and in the browser.
+export const TAG_MODES = Object.freeze(['hover', 'ranked']);
+// Roles whose tags Ranked mode shows without hovering: the inspected Crop Tree and its ranked competitors only.
+export const RANKED_TAG_ROLES = Object.freeze(['focal', 'rival']);
 export const DEFAULT_TAG_MODE = 'hover';
 export const TAG_LAYOUT = Object.freeze({ pillHeightPx: 22, chipHeightPx: 18, charPx: 6.6, padPx: 14, dialPx: 20, gapPx: 4, edgePx: 10,
   belowStemPx: 8, bottomBarPx: 56, searchRings: 10 });
@@ -2106,9 +2112,9 @@ function conformedRimGeometry(x, z, r, groundAt, lift, segments) {
 //   sceneZ        (worldZM) -> scene Z (the stand's axis flip)
 //   assetRecords  the stand's asset tree records ({ treeId, speciesId, variant, trunkMatrix, crownMatrix, barkColor,
 //                 foliageColor }), or []
-//   modelFor      (speciesId, variant, lod) -> { primitives: [{ geometry, material, node, role }] } or null
+//   modelFor      (speciesId, variant) -> the tree's single (LOD0) model { primitives: [{ geometry, material, node, role }] } or null
 //   standBatches  the stand's other drawn tree batches (InstancedMesh with userData.lookup[i].treeId), e.g. procedural trees
-//                 and stumps; LOD-bucketed batches (userData.lod set) are skipped, their trees come from assetRecords
+//                 and stumps; the asset-tree batches (userData.lod set, always 0) are skipped, their trees come from assetRecords
 //   ghostStrength 'subtle' | 'medium' | 'firm'
 //   tracker       optional resource tracker (tests)
 // Geometry of the real trees is shared with the stand, never copied; materials are cloned (the clones share the stand's
@@ -2358,23 +2364,23 @@ export function createInspectionLayer(options) {
   const categoryOf = (treeId) => (sets.felled.has(treeId) ? 'felled' : sets.solid.has(treeId) ? 'solid' : sets.ghost.has(treeId) ? 'ghost'
     : sets.stump.has(treeId) ? 'stump' : otherIds.has(treeId) ? 'faded' : null);
 
-  // (a) Asset trees from the stand's records: solid trees at the most detailed LOD, ghosts and faded trees at the middle one.
+  // (a) Asset trees from the stand's records: solid, ghost and faded trees all use the one model each stand tree has (the
+  // close-up LOD0 model; the stand view no longer ships mid / far tree models).
   const assetGroups = new Map();
   for (const rec of options.assetRecords || []) {
     const category = rec && categoryOf(rec.treeId);
     if (category !== 'solid' && category !== 'ghost' && category !== 'felled' && category !== 'faded') continue;
-    const lod = category === 'solid' ? 0 : 1;
-    const key = category + '|' + rec.speciesId + '|' + rec.variant + '|' + lod;
+    const key = category + '|' + rec.speciesId + '|' + rec.variant;
     let g = assetGroups.get(key);
     if (!g) {
-      g = { category, speciesId: rec.speciesId, variant: rec.variant, lod, records: [] };
+      g = { category, speciesId: rec.speciesId, variant: rec.variant, records: [] };
       assetGroups.set(key, g);
     }
     g.records.push(rec);
   }
   const tmpMatrix = new Matrix4();
   for (const g of assetGroups.values()) {
-    const assetModel = modelFor(g.speciesId, g.variant, g.lod) || modelFor(g.speciesId, g.variant, 0);
+    const assetModel = modelFor(g.speciesId, g.variant);
     if (!assetModel || !Array.isArray(assetModel.primitives)) continue;
     // One base ID per group so all primitives (Trunk, Crown branches, Crown foliage) of the same tree share one tree ID.
     let idBase = 0;
@@ -3284,9 +3290,45 @@ function chipMarkup(t, spec, hovered) {
     '" text-anchor="middle" font-size="10.5" font-weight="600" fill="' + spec.colour + '" font-family="system-ui, sans-serif">' + escapeXml(spec.text) + '</text></g>';
 }
 
+// Whether one overlay item gets its tag this frame. Ranked mode: the Crop Tree and its ranked 1-5 competitors only. Both
+// modes: the hovered tree, and every preview-felled rival (so a ticked rival never loses its label). Any other tree, however
+// many stand round the Crop Tree, is tagged only while it is hovered.
+export function tagShownFor(item, tagMode, hovered) {
+  if (!item) return false;
+  if (hovered) return true;
+  if (item.role === 'rival' && item.felled) return true;
+  return tagMode === 'ranked' && RANKED_TAG_ROLES.includes(item.role);
+}
+
+// Floor disc radius (metres) a neighbour is hovered on: its bark disc (twice the recorded stem diameter across, at least
+// 0.3 m: the same rule as the drawn ordinary-tree disc) for an ordinary tree, its drawn crown footprint for the quiet
+// potential / large / selected trees (whose floor mark is that footprint).
+export function hoverDiscRadiusM(item) {
+  if (item && item.role !== 'ordinary' && isNumber(item.radiusM) && item.radiusM > 0) return item.radiusM;
+  return Math.max(0.3, item && isNumber(item.dbhCm) ? item.dbhCm / 100 : 0);
+}
+
+const HOVER_DISC_POINTS = 24;
+// A neighbour's hover / pick target: only its floor disc, projected to view pixels (no crown, no stem shape), with the depth
+// of the disc centre (normalised device z when the projection gives one, else the far plane), so any solid crown nearer the
+// camera under the pointer still wins.
+function floorDiscTargetOf(it, project) {
+  const r = hoverDiscRadiusM(it);
+  const y = it.y + INSPECTION_DISPLAY.footprintLiftM;
+  const hull = [];
+  for (let i = 0; i < HOVER_DISC_POINTS; i += 1) {
+    const a = (i / HOVER_DISC_POINTS) * Math.PI * 2;
+    const p = project(it.x + Math.cos(a) * r, y, it.z + Math.sin(a) * r);
+    hull.push([p.x, p.y]);
+  }
+  const c = project(it.x, y, it.z);
+  return Object.freeze({ treeId: it.treeId, role: it.role, rank: it.rank, solid: SOLID_ROLES.has(it.role), hull: Object.freeze(hull),
+    depth: isNumber(c.depth) ? c.depth : 1, cx: c.x, cy: c.y, stem: null, view: null, crownShape: null, stemShape: null, floorDisc: true });
+}
+
 // Everything the overlay draws for one frame, as SVG markup plus what was drawn (for tests and diagnostics).
 // input: { items (layer.overlayItems()), project(x, y, z) -> { x, y } (view pixels), pxPerM (orthographic pixels per metre),
-// viewport { width, height, top, bottom, left }, tagMode ('hover' | 'all'), hoverId, topWire, lightAvailable }.
+// viewport { width, height, top, bottom, left }, tagMode ('hover' | 'ranked'), hoverId, topWire, lightAvailable }.
 // Returns { markup, tags (laid out), targets (hover / click areas), rims, callouts, markers, readout, readoutBox }.
 export function inspectOverlayMarkup(input = {}) {
   const items = Array.isArray(input.items) ? input.items : [];
@@ -3312,12 +3354,18 @@ export function inspectOverlayMarkup(input = {}) {
     const base = project(it.x, it.y, it.z);
     const top = project(it.x, it.y + it.heightM, it.z);
     const sil = crownSilhouetteOf(it, project);
-    if (!it.outer) {
+    if (!it.outer && SOLID_ROLES.has(it.role)) {
+      // Trees drawn solid (the Crop Tree, its rivals, other selected Crop Trees): the crown and stem actually drawn under the
+      // pointer (exact ray test), so a solid crown in front always keeps the click from a rival behind it.
       const low = project(it.x, it.y + (isNumber(it.crownBaseM) ? it.crownBaseM : 0), it.z);
       const halfPx = Math.max(5, (isNumber(it.dbhCm) ? it.dbhCm / 200 : 0.15) * pxPerM + 3);
       targets.push(Object.freeze({ treeId: it.treeId, role: it.role, rank: it.rank, solid: SOLID_ROLES.has(it.role), hull: sil.hull, depth: sil.depth,
         cx: sil.cx, cy: sil.cy, stem: Object.freeze({ x0: base.x, y0: base.y, x1: low.x, y1: low.y, halfPx }),
         view, crownShape: crownShapeOf(it), stemShape: stemShapeOf(it) }));
+    } else if (!it.outer) {
+      // Every see-through neighbour is hovered only on its floor disc / stump (never its crown), so its tag shows while the
+      // pointer is on that disc and goes the moment it leaves.
+      targets.push(floorDiscTargetOf(it, project));
     }
     if (it.role === 'rival' && !it.felled && it.strength && sil.hull.length >= 3) {
       const c = RIVAL_CODING[it.strength];
@@ -3342,7 +3390,7 @@ export function inspectOverlayMarkup(input = {}) {
       markers.push(Object.freeze({ treeId: it.treeId, kind: mk.kind, opacity: mk.opacity }));
     }
     const hovered = it.treeId === hoverId;
-    if (!it.outer && (tagMode === 'all' || hovered || (it.role === 'rival' && it.felled))) {
+    if (!it.outer && tagShownFor(it, tagMode, hovered)) {
       const spec = tagSpecOf({ role: it.role, rank: it.rank, sharePercent: it.sharePercent, felled: it.felled, dbhCm: it.dbhCm,
         overtops: isNumber(it.overtopM) && it.overtopM > 0, speciesLabel: it.speciesLabel, candidate: it.candidate, selected: it.selected });
       tagInputs.push({ id: it.treeId, x: base.x, y: base.y, w: spec.w, h: spec.h, priority: tagPriorityOf(it.role, it.rank, hovered), spec, strength: it.strength, hovered });
@@ -3379,34 +3427,15 @@ export function inspectOverlayMarkup(input = {}) {
     markers: Object.freeze(markers), readout: Object.freeze(readout), readoutBox });
 }
 
-// The controls added to the page's inspection bar (before its Close button) and the key note added under it. Each button
-// carries data-inspect-option / data-value; createInspectStandOverlay routes their clicks to onChange.
-function hudControlsMarkup() {
-  const button = (option, value, label, extra = '') => '<button type="button" class="stand-display-btn" data-inspect-option="' + option + '" data-value="' + value +
-    '" aria-pressed="false"' + extra + '>' + label + '</button>';
-  const group = (label, aria, buttons) => '<div class="crop-inspect-group" role="group" aria-label="' + aria + '" data-inspect-stand="controls">' +
-    '<span class="crop-inspect-label" aria-hidden="true">' + label + '</span>' + buttons.join('') + '</div>';
-  return [
-    group('Floor light', 'Floor light', LIGHT_MODES.map((m) => button('light', m, LIGHT_MODE_LABELS[m]))),
-    group('Tags', 'Tree tags', [button('tags', 'hover', 'Hover'), button('tags', 'all', 'All (T)', ' aria-keyshortcuts="T"')]),
-    group('Spread', 'Patch blow-up', [button('blow-up', String(PATCH_BLOW_UP.true), 'True 1.0×'), button('blow-up', String(PATCH_BLOW_UP.open), 'Open ' + PATCH_BLOW_UP.open + '×')]),
-    group('Crop top', 'Crop Top Wire', [button('top-wire', 'toggle', 'Top wire')]),
-  ].join('');
-}
-
-export const INSPECT_STAND_NOTE = 'Rivals 1–5: crown rim bold = Strong, dashed = Moderate, thin = Low crowding share; lower trunk tinted by strength; ' +
-  'a faint floor line joins each rival to the Crop Tree; ▲ +m = taller than the Crop Tree (Top wire on). Gold ◆ = selected Crop Trees; dashed ◇ ⬡ = ' +
-  'potential Crop / Habitat trees; bark discs = other trees. Spread opens the trees round the Crop Tree; faint rings mark true positions and the racks ' +
-  'stay where they are. Click a rival or press 1–5 to preview felling: Fell draft only, nothing is cut and time does not move.';
-
-// The Inspect Stand overlay: the SVG layer over the stand canvas and the controls in the page's inspection bar.
-// options: { host (the stand view container), bar (the page's #crop-inspect-bar), state: { lightMode, lightAvailable,
-// tagMode, blowUp, topWire }, onChange({ kind: 'light' | 'tags' | 'blow-up' | 'top-wire', value }) }. Without a DOM (Node)
-// it draws nothing but still lays the overlay out, so update() can be tested. dispose() removes everything it added.
+// The Inspect Stand overlay: only the SVG layer over the stand canvas (rims, markers, callouts, tags, hover readout). Since
+// the inspection HUD cleanup (2026-12-11) it adds NO controls or notes to the page: the large floating panel of Floor light /
+// Tags / Spread / Crop top buttons and its long key note covered the Crop Tree and its rivals, so it is gone. What is left on
+// the page is the compact "Inspecting ..." pill with its Close button (multi.html); tags are toggled with T, the floor light is
+// chosen in the Overlays menu, and the spread is fixed at PATCH_BLOW_UP.open.
+// options: { host (the stand view container), state: { lightMode, lightAvailable, tagMode, blowUp, topWire } }. Without a DOM
+// (Node) it draws nothing but still lays the overlay out, so update() can be tested. dispose() removes everything it added.
 export function createInspectStandOverlay(options = {}) {
   const host = options.host && typeof options.host.insertAdjacentHTML === 'function' ? options.host : null;
-  const bar = options.bar && typeof options.bar.querySelector === 'function' ? options.bar : null;
-  const onChange = typeof options.onChange === 'function' ? options.onChange : () => {};
   let svg = null;
   if (host) {
     host.insertAdjacentHTML('beforeend', '<svg data-inspect-stand="overlay" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"></svg>');
@@ -3421,43 +3450,13 @@ export function createInspectStandOverlay(options = {}) {
       svg.style.overflow = 'hidden';
     }
   }
-  const closeButton = bar ? bar.querySelector('#crop-inspect-close') : null;
-  if (closeButton && typeof closeButton.insertAdjacentHTML === 'function') closeButton.insertAdjacentHTML('beforebegin', hudControlsMarkup());
-  if (bar && typeof bar.insertAdjacentHTML === 'function') {
-    bar.insertAdjacentHTML('beforeend', '<p class="ov-pill crop-inspect-note" data-inspect-stand="note"></p>');
-  }
-  const onClick = (event) => {
-    const target = event && event.target;
-    const button = target && typeof target.closest === 'function' ? target.closest('[data-inspect-option]') : null;
-    if (!button || button.disabled) return;
-    onChange({ kind: button.getAttribute('data-inspect-option'), value: button.getAttribute('data-value') });
-  };
-  if (bar && typeof bar.addEventListener === 'function') bar.addEventListener('click', onClick);
   let last = null;
   let state = {};
 
-  // Pressed / disabled states of the controls and the note text, from { lightMode, lightAvailable, tagMode, blowUp, topWire }.
+  // The inspection's display state ({ lightMode, lightAvailable, tagMode, blowUp, topWire }), kept for diagnostics only:
+  // there are no page controls to update any more.
   function sync(next) {
     state = { ...state, ...(next || {}) };
-    if (!bar || typeof bar.querySelectorAll !== 'function') return state;
-    for (const b of bar.querySelectorAll('[data-inspect-option]')) {
-      const kind = b.getAttribute('data-inspect-option');
-      const value = b.getAttribute('data-value');
-      let pressed = false;
-      if (kind === 'light') {
-        pressed = state.lightAvailable ? state.lightMode === value : value === 'off';
-        b.disabled = !state.lightAvailable && value !== 'off';
-        b.title = b.disabled ? 'The engine floor-light cells are not in this view' : '';
-      } else if (kind === 'tags') pressed = state.tagMode === value;
-      else if (kind === 'blow-up') pressed = Math.abs(Number(value) - Number(state.blowUp)) < 1e-6;
-      else if (kind === 'top-wire') pressed = Boolean(state.topWire);
-      b.setAttribute('aria-pressed', String(pressed));
-    }
-    const note = bar.querySelector('[data-inspect-stand="note"]');
-    if (note) {
-      note.textContent = INSPECT_STAND_NOTE + (state.lightAvailable ? ' Floor light: the engine\'s 2.5 m light cells.'
-        : ' Floor light: the engine light cells are not in this view.');
-    }
     return state;
   }
   sync(options.state);
@@ -3478,10 +3477,8 @@ export function createInspectStandOverlay(options = {}) {
       return last;
     },
     dispose() {
-      if (bar && typeof bar.removeEventListener === 'function') bar.removeEventListener('click', onClick);
       if (svg && typeof svg.remove === 'function') svg.remove();
       svg = null;
-      if (bar && typeof bar.querySelectorAll === 'function') for (const n of bar.querySelectorAll('[data-inspect-stand]')) if (typeof n.remove === 'function') n.remove();
       last = null;
     },
   };

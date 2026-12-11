@@ -1,4 +1,50 @@
 {
+  "closeUpOnly": {
+    "droppedMaterials": [
+      "sessile-oak-impostor-interior",
+      "sessile-oak-impostor-open",
+      "sitka-spruce-impostor-edge",
+      "sitka-spruce-impostor-interior",
+      "sitka-spruce-impostor-open"
+    ],
+    "droppedModels": [
+      "beech:dominant:1",
+      "beech:dominant:2",
+      "beech:edge:1",
+      "beech:edge:2",
+      "beech:mature:1",
+      "beech:mature:2",
+      "beech:open:1",
+      "beech:open:2",
+      "beech:suppressed:1",
+      "beech:suppressed:2",
+      "sessile-oak:dominant:1",
+      "sessile-oak:dominant:2",
+      "sessile-oak:mature:1",
+      "sessile-oak:mature:2",
+      "sessile-oak:open:1",
+      "sessile-oak:open:2",
+      "sessile-oak:suppressed:1",
+      "sessile-oak:suppressed:2",
+      "sitka-spruce:dominant:1",
+      "sitka-spruce:dominant:2",
+      "sitka-spruce:mature:1",
+      "sitka-spruce:mature:2",
+      "sitka-spruce:suppressed:1",
+      "sitka-spruce:suppressed:2"
+    ],
+    "droppedTextures": [
+      "sessile-oak-impostor-interior",
+      "sessile-oak-impostor-open",
+      "sitka-spruce-impostor-edge",
+      "sitka-spruce-impostor-interior",
+      "sitka-spruce-impostor-open"
+    ],
+    "lod0CarrySha256": "4e00dd03a8870dee15a23096b208b4560e54a2b09562eb7610de2e9f62a6f458",
+    "performanceNote": "the previous LOD policy capped LOD0 at 48 trees because all-LOD0 frames were the slowest measured (43-52 ms on an Intel UHD 630, R2 fixtures); close-up-only is the owner's choice and its frame cost is not re-measured by this packer.",
+    "rule": "Every stand tree is drawn with its close-up LOD0 model at every zoom; the stand view has no LOD switching. The LOD1 / LOD2 GLBs of every form are still read and verified against their pins (and, for beech, the manifest triangle counts), but are NOT shipped: their models, the Sitka Pass 5 LOD2 impostor materials / atlases and the oak Pass 2 LOD2 crown-shell materials / textures are left out of the block (pack-trees.py lod0_only()).",
+    "task": "inspect-cleanup-and-closeup-trees-only (2026-12-11)"
+  },
   "command": "python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-trees.py --beech-workshop <WORKSHOP_ROOT>/European-Beech-Pass2-LOCKED [--workshop <Realistic-Tree-Pilot-20261202>]",
   "embeddedModels": [
     {
@@ -27,55 +73,6 @@
       "vertices": 17460
     },
     {
-      "bytes": 2860300,
-      "growthForm": "interior",
-      "key": "sitka-spruce:mature:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.276,
-        "crownYMax": 21.8759,
-        "crownYMin": 5.3708,
-        "trunkYMin": -0.2
-      },
-      "primitives": [
-        "Trunk/M_SitkaBark_1k->sitka-spruce-bark",
-        "Trunk/M_SitkaDeadwood_1k->sitka-spruce-branch",
-        "Crown/M_SitkaBranch_1k->sitka-spruce-branch",
-        "Crown/M_SitkaFoliage_1k->sitka-spruce-foliage"
-      ],
-      "sha256": "2ff6b9a324045aa54129c0f2891a87c7b265794c2523bdc3cb18d947dea0cc2d",
-      "source": "exports/sitka-spruce-mature-lod1.glb",
-      "triangles": {
-        "Crown": 2854,
-        "Total": 3280,
-        "Trunk": 426
-      },
-      "vertices": 6060
-    },
-    {
-      "bytes": 2413952,
-      "growthForm": "interior",
-      "impostor": true,
-      "key": "sitka-spruce:mature:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.4688,
-        "crownYMax": 22.44,
-        "crownYMin": -0.2,
-        "trunkYMin": -0.1
-      },
-      "primitives": [
-        "Crown/M_SitkaImpostor->sitka-spruce-impostor-interior",
-        "Trunk/M_SitkaBark_1k->sitka-spruce-bark"
-      ],
-      "sha256": "75e994014c78defe62ac8c05f6281ae8fbfb38b11a4218e65f359a842b50f64a",
-      "source": "exports/sitka-spruce-mature-lod2.glb",
-      "triangles": {
-        "Crown": 104,
-        "Total": 120,
-        "Trunk": 16
-      },
-      "vertices": 143
-    },
-    {
       "bytes": 3394280,
       "growthForm": "edge",
       "key": "sitka-spruce:dominant:0",
@@ -99,55 +96,6 @@
         "Trunk": 818
       },
       "vertices": 17248
-    },
-    {
-      "bytes": 2850020,
-      "growthForm": "edge",
-      "key": "sitka-spruce:dominant:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.879,
-        "crownYMax": 21.8756,
-        "crownYMin": 0.06,
-        "trunkYMin": -0.2
-      },
-      "primitives": [
-        "Trunk/M_SitkaBark_1k->sitka-spruce-bark",
-        "Trunk/M_SitkaDeadwood_1k->sitka-spruce-branch",
-        "Crown/M_SitkaBranch_1k->sitka-spruce-branch",
-        "Crown/M_SitkaFoliage_1k->sitka-spruce-foliage"
-      ],
-      "sha256": "828d5640fd563d3cd4f017e439af6d190451bdd465fa0ff0f2a8e86408497f4a",
-      "source": "exports/sitka-spruce-mature-edge-lod1.glb",
-      "triangles": {
-        "Crown": 3006,
-        "Total": 3240,
-        "Trunk": 234
-      },
-      "vertices": 5832
-    },
-    {
-      "bytes": 2639452,
-      "growthForm": "edge",
-      "impostor": true,
-      "key": "sitka-spruce:dominant:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.103,
-        "crownYMax": 22.44,
-        "crownYMin": -0.2,
-        "trunkYMin": -0.1
-      },
-      "primitives": [
-        "Crown/M_SitkaImpostor_Edge->sitka-spruce-impostor-edge",
-        "Trunk/M_SitkaBark_1k->sitka-spruce-bark"
-      ],
-      "sha256": "965ae9b821b826213139e671fe96fbb0dbe57dda478efbf598ad9ddc8a619e36",
-      "source": "exports/sitka-spruce-mature-edge-lod2.glb",
-      "triangles": {
-        "Crown": 104,
-        "Total": 120,
-        "Trunk": 16
-      },
-      "vertices": 143
     },
     {
       "bytes": 3409328,
@@ -175,54 +123,6 @@
       "vertices": 17566
     },
     {
-      "bytes": 2847772,
-      "growthForm": "open",
-      "key": "sitka-spruce:suppressed:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 6.1354,
-        "crownYMax": 19.8799,
-        "crownYMin": 0.06,
-        "trunkYMin": -0.2
-      },
-      "primitives": [
-        "Trunk/M_SitkaBark_1k->sitka-spruce-bark",
-        "Crown/M_SitkaBranch_1k->sitka-spruce-branch",
-        "Crown/M_SitkaFoliage_1k->sitka-spruce-foliage"
-      ],
-      "sha256": "d31947a206c795cb809e9d26229fa046e4aa4591d8157aea0b9712ef2d2beb45",
-      "source": "exports/sitka-spruce-mature-open-lod1.glb",
-      "triangles": {
-        "Crown": 3048,
-        "Total": 3252,
-        "Trunk": 204
-      },
-      "vertices": 5806
-    },
-    {
-      "bytes": 2555904,
-      "growthForm": "open",
-      "impostor": true,
-      "key": "sitka-spruce:suppressed:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.1549,
-        "crownYMax": 20.4,
-        "crownYMin": -0.2,
-        "trunkYMin": -0.1
-      },
-      "primitives": [
-        "Crown/M_SitkaImpostor_Open->sitka-spruce-impostor-open",
-        "Trunk/M_SitkaBark_1k->sitka-spruce-bark"
-      ],
-      "sha256": "47f08ee22c6cb4ebe949e3fe188c5977de480c22d384e7d91d79d8095a0cb4db",
-      "source": "exports/sitka-spruce-mature-open-lod2.glb",
-      "triangles": {
-        "Crown": 104,
-        "Total": 120,
-        "Trunk": 16
-      },
-      "vertices": 143
-    },
-    {
       "bytes": 3147800,
       "growthForm": "interior",
       "key": "sessile-oak:mature:0",
@@ -245,54 +145,6 @@
         "Trunk": 312
       },
       "vertices": 21045
-    },
-    {
-      "bytes": 2454576,
-      "growthForm": "interior",
-      "key": "sessile-oak:mature:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 6.0251,
-        "crownYMax": 22.718,
-        "crownYMin": 6.8972,
-        "trunkYMin": -0.2
-      },
-      "primitives": [
-        "Trunk/M_OakBark_1k->sessile-oak-bark",
-        "Crown/M_OakBranch_1k->sessile-oak-branch",
-        "Crown/M_OakFoliage_1k->sessile-oak-foliage"
-      ],
-      "sha256": "e424031495271199706b46a20d183698380cfa7e5c51e769649cbd11a70db707",
-      "source": "exports/sessile-oak-mature-lod1.glb",
-      "triangles": {
-        "Crown": 3238,
-        "Total": 3322,
-        "Trunk": 84
-      },
-      "vertices": 6438
-    },
-    {
-      "bytes": 1081436,
-      "growthForm": "interior",
-      "impostor": true,
-      "key": "sessile-oak:mature:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.9337,
-        "crownYMax": 21.4341,
-        "crownYMin": 8.9442,
-        "trunkYMin": -0.1
-      },
-      "primitives": [
-        "Crown/M_OakImpostor->sessile-oak-impostor-interior",
-        "Trunk/M_OakBark_1k->sessile-oak-bark"
-      ],
-      "sha256": "448af11e76b6b562ceb1321d3f9b627d5f91d3062b5fa7d917ff0aefbc94b337",
-      "source": "exports/sessile-oak-mature-lod2.glb",
-      "triangles": {
-        "Crown": 180,
-        "Total": 196,
-        "Trunk": 16
-      },
-      "vertices": 165
     },
     {
       "bytes": 3147800,
@@ -319,54 +171,6 @@
       "vertices": 21045
     },
     {
-      "bytes": 2454576,
-      "growthForm": "interior",
-      "key": "sessile-oak:dominant:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 6.0251,
-        "crownYMax": 22.718,
-        "crownYMin": 6.8972,
-        "trunkYMin": -0.2
-      },
-      "primitives": [
-        "Trunk/M_OakBark_1k->sessile-oak-bark",
-        "Crown/M_OakBranch_1k->sessile-oak-branch",
-        "Crown/M_OakFoliage_1k->sessile-oak-foliage"
-      ],
-      "sha256": "e424031495271199706b46a20d183698380cfa7e5c51e769649cbd11a70db707",
-      "source": "exports/sessile-oak-mature-lod1.glb",
-      "triangles": {
-        "Crown": 3238,
-        "Total": 3322,
-        "Trunk": 84
-      },
-      "vertices": 6438
-    },
-    {
-      "bytes": 1081436,
-      "growthForm": "interior",
-      "impostor": true,
-      "key": "sessile-oak:dominant:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.9337,
-        "crownYMax": 21.4341,
-        "crownYMin": 8.9442,
-        "trunkYMin": -0.1
-      },
-      "primitives": [
-        "Crown/M_OakImpostor->sessile-oak-impostor-interior",
-        "Trunk/M_OakBark_1k->sessile-oak-bark"
-      ],
-      "sha256": "448af11e76b6b562ceb1321d3f9b627d5f91d3062b5fa7d917ff0aefbc94b337",
-      "source": "exports/sessile-oak-mature-lod2.glb",
-      "triangles": {
-        "Crown": 180,
-        "Total": 196,
-        "Trunk": 16
-      },
-      "vertices": 165
-    },
-    {
       "bytes": 3147800,
       "growthForm": "interior",
       "key": "sessile-oak:suppressed:0",
@@ -391,54 +195,6 @@
       "vertices": 21045
     },
     {
-      "bytes": 2454576,
-      "growthForm": "interior",
-      "key": "sessile-oak:suppressed:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 6.0251,
-        "crownYMax": 22.718,
-        "crownYMin": 6.8972,
-        "trunkYMin": -0.2
-      },
-      "primitives": [
-        "Trunk/M_OakBark_1k->sessile-oak-bark",
-        "Crown/M_OakBranch_1k->sessile-oak-branch",
-        "Crown/M_OakFoliage_1k->sessile-oak-foliage"
-      ],
-      "sha256": "e424031495271199706b46a20d183698380cfa7e5c51e769649cbd11a70db707",
-      "source": "exports/sessile-oak-mature-lod1.glb",
-      "triangles": {
-        "Crown": 3238,
-        "Total": 3322,
-        "Trunk": 84
-      },
-      "vertices": 6438
-    },
-    {
-      "bytes": 1081436,
-      "growthForm": "interior",
-      "impostor": true,
-      "key": "sessile-oak:suppressed:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.9337,
-        "crownYMax": 21.4341,
-        "crownYMin": 8.9442,
-        "trunkYMin": -0.1
-      },
-      "primitives": [
-        "Crown/M_OakImpostor->sessile-oak-impostor-interior",
-        "Trunk/M_OakBark_1k->sessile-oak-bark"
-      ],
-      "sha256": "448af11e76b6b562ceb1321d3f9b627d5f91d3062b5fa7d917ff0aefbc94b337",
-      "source": "exports/sessile-oak-mature-lod2.glb",
-      "triangles": {
-        "Crown": 180,
-        "Total": 196,
-        "Trunk": 16
-      },
-      "vertices": 165
-    },
-    {
       "bytes": 2930260,
       "growthForm": "open",
       "key": "sessile-oak:open:0",
@@ -461,54 +217,6 @@
         "Trunk": 276
       },
       "vertices": 16096
-    },
-    {
-      "bytes": 2365664,
-      "growthForm": "open",
-      "key": "sessile-oak:open:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 11.6209,
-        "crownYMax": 18.237,
-        "crownYMin": 0.35,
-        "trunkYMin": -0.2
-      },
-      "primitives": [
-        "Trunk/M_OakBark_1k->sessile-oak-bark",
-        "Crown/M_OakBranch_1k->sessile-oak-branch",
-        "Crown/M_OakFoliage_1k->sessile-oak-foliage"
-      ],
-      "sha256": "65246369eae6d18f97e7c9dda0c32cf554167ea2dca15a68fb2e0dddd2c69bbf",
-      "source": "exports/sessile-oak-mature-open-lod1.glb",
-      "triangles": {
-        "Crown": 3292,
-        "Total": 3376,
-        "Trunk": 84
-      },
-      "vertices": 4410
-    },
-    {
-      "bytes": 1091608,
-      "growthForm": "open",
-      "impostor": true,
-      "key": "sessile-oak:open:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 10.6347,
-        "crownYMax": 17.0507,
-        "crownYMin": 2.9625,
-        "trunkYMin": -0.1
-      },
-      "primitives": [
-        "Crown/M_OakImpostor_Open->sessile-oak-impostor-open",
-        "Trunk/M_OakBark_1k->sessile-oak-bark"
-      ],
-      "sha256": "72a0176d3f4724e0b902b061c26261380a5ec99da32455da6720bc0d5385d142",
-      "source": "exports/sessile-oak-mature-open-lod2.glb",
-      "triangles": {
-        "Crown": 210,
-        "Total": 226,
-        "Trunk": 16
-      },
-      "vertices": 190
     },
     {
       "bytes": 3792396,
@@ -537,58 +245,6 @@
       "vertices": 18277
     },
     {
-      "bytes": 3244424,
-      "growthForm": "interior",
-      "key": "beech:mature:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.1466,
-        "crownReachMinusXM": 5.0065,
-        "crownReachPlusXM": 4.7201,
-        "crownYMax": 19.9065,
-        "crownYMin": 5.7366,
-        "trunkYMin": -0.05
-      },
-      "primitives": [
-        "Crown/Beech_Bark->beech-bark",
-        "Crown/Beech_Leaf->beech-foliage",
-        "Trunk/Beech_Bark->beech-bark"
-      ],
-      "sha256": "b66edc7c2fe8dd0abb8c1c54b80b7e4099da573849684e0bb05ed61011287bcf",
-      "source": "exports/glb/beech_interior_lod1.glb",
-      "triangles": {
-        "Crown": 3050,
-        "Total": 3190,
-        "Trunk": 140
-      },
-      "vertices": 5720
-    },
-    {
-      "bytes": 3066636,
-      "growthForm": "interior",
-      "key": "beech:mature:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.5974,
-        "crownReachMinusXM": 5.4296,
-        "crownReachPlusXM": 4.7737,
-        "crownYMax": 19.624,
-        "crownYMin": 5.53,
-        "trunkYMin": -0.05
-      },
-      "primitives": [
-        "Crown/Beech_Bark->beech-bark",
-        "Crown/Beech_Leaf->beech-foliage",
-        "Trunk/Beech_Bark->beech-bark"
-      ],
-      "sha256": "61e115998c3802215ff7c33870c60d97406ddafd9dde5a569c62cc890d8ae194",
-      "source": "exports/glb/beech_interior_lod2.glb",
-      "triangles": {
-        "Crown": 790,
-        "Total": 862,
-        "Trunk": 72
-      },
-      "vertices": 1625
-    },
-    {
       "bytes": 3792396,
       "growthForm": "interior",
       "key": "beech:dominant:0",
@@ -613,58 +269,6 @@
         "Trunk": 400
       },
       "vertices": 18277
-    },
-    {
-      "bytes": 3244424,
-      "growthForm": "interior",
-      "key": "beech:dominant:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.1466,
-        "crownReachMinusXM": 5.0065,
-        "crownReachPlusXM": 4.7201,
-        "crownYMax": 19.9065,
-        "crownYMin": 5.7366,
-        "trunkYMin": -0.05
-      },
-      "primitives": [
-        "Crown/Beech_Bark->beech-bark",
-        "Crown/Beech_Leaf->beech-foliage",
-        "Trunk/Beech_Bark->beech-bark"
-      ],
-      "sha256": "b66edc7c2fe8dd0abb8c1c54b80b7e4099da573849684e0bb05ed61011287bcf",
-      "source": "exports/glb/beech_interior_lod1.glb",
-      "triangles": {
-        "Crown": 3050,
-        "Total": 3190,
-        "Trunk": 140
-      },
-      "vertices": 5720
-    },
-    {
-      "bytes": 3066636,
-      "growthForm": "interior",
-      "key": "beech:dominant:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.5974,
-        "crownReachMinusXM": 5.4296,
-        "crownReachPlusXM": 4.7737,
-        "crownYMax": 19.624,
-        "crownYMin": 5.53,
-        "trunkYMin": -0.05
-      },
-      "primitives": [
-        "Crown/Beech_Bark->beech-bark",
-        "Crown/Beech_Leaf->beech-foliage",
-        "Trunk/Beech_Bark->beech-bark"
-      ],
-      "sha256": "61e115998c3802215ff7c33870c60d97406ddafd9dde5a569c62cc890d8ae194",
-      "source": "exports/glb/beech_interior_lod2.glb",
-      "triangles": {
-        "Crown": 790,
-        "Total": 862,
-        "Trunk": 72
-      },
-      "vertices": 1625
     },
     {
       "bytes": 3792396,
@@ -693,58 +297,6 @@
       "vertices": 18277
     },
     {
-      "bytes": 3244424,
-      "growthForm": "interior",
-      "key": "beech:suppressed:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.1466,
-        "crownReachMinusXM": 5.0065,
-        "crownReachPlusXM": 4.7201,
-        "crownYMax": 19.9065,
-        "crownYMin": 5.7366,
-        "trunkYMin": -0.05
-      },
-      "primitives": [
-        "Crown/Beech_Bark->beech-bark",
-        "Crown/Beech_Leaf->beech-foliage",
-        "Trunk/Beech_Bark->beech-bark"
-      ],
-      "sha256": "b66edc7c2fe8dd0abb8c1c54b80b7e4099da573849684e0bb05ed61011287bcf",
-      "source": "exports/glb/beech_interior_lod1.glb",
-      "triangles": {
-        "Crown": 3050,
-        "Total": 3190,
-        "Trunk": 140
-      },
-      "vertices": 5720
-    },
-    {
-      "bytes": 3066636,
-      "growthForm": "interior",
-      "key": "beech:suppressed:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.5974,
-        "crownReachMinusXM": 5.4296,
-        "crownReachPlusXM": 4.7737,
-        "crownYMax": 19.624,
-        "crownYMin": 5.53,
-        "trunkYMin": -0.05
-      },
-      "primitives": [
-        "Crown/Beech_Bark->beech-bark",
-        "Crown/Beech_Leaf->beech-foliage",
-        "Trunk/Beech_Bark->beech-bark"
-      ],
-      "sha256": "61e115998c3802215ff7c33870c60d97406ddafd9dde5a569c62cc890d8ae194",
-      "source": "exports/glb/beech_interior_lod2.glb",
-      "triangles": {
-        "Crown": 790,
-        "Total": 862,
-        "Trunk": 72
-      },
-      "vertices": 1625
-    },
-    {
       "bytes": 3758824,
       "growthForm": "edge",
       "key": "beech:edge:0",
@@ -771,58 +323,6 @@
       "vertices": 17438
     },
     {
-      "bytes": 3238168,
-      "growthForm": "edge",
-      "key": "beech:edge:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 7.3592,
-        "crownReachMinusXM": 2.9917,
-        "crownReachPlusXM": 7.3055,
-        "crownYMax": 19.552,
-        "crownYMin": 3.8648,
-        "trunkYMin": -0.05
-      },
-      "primitives": [
-        "Crown/Beech_Bark->beech-bark",
-        "Crown/Beech_Leaf->beech-foliage",
-        "Trunk/Beech_Bark->beech-bark"
-      ],
-      "sha256": "eddd0b6aeec63237969ae5ba6c74eb4b92169064d0615bda26d4e65296385f2a",
-      "source": "exports/glb/beech_edge_lod1.glb",
-      "triangles": {
-        "Crown": 3050,
-        "Total": 3190,
-        "Trunk": 140
-      },
-      "vertices": 5564
-    },
-    {
-      "bytes": 3066628,
-      "growthForm": "edge",
-      "key": "beech:edge:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 7.7779,
-        "crownReachMinusXM": 3.2945,
-        "crownReachPlusXM": 7.7145,
-        "crownYMax": 19.4379,
-        "crownYMin": 3.527,
-        "trunkYMin": -0.05
-      },
-      "primitives": [
-        "Crown/Beech_Bark->beech-bark",
-        "Crown/Beech_Leaf->beech-foliage",
-        "Trunk/Beech_Bark->beech-bark"
-      ],
-      "sha256": "e3fceb3a5bd819081acdc2d420665a9f9836b6554a10e44e5c051f44ade21b28",
-      "source": "exports/glb/beech_edge_lod2.glb",
-      "triangles": {
-        "Crown": 790,
-        "Total": 862,
-        "Trunk": 72
-      },
-      "vertices": 1625
-    },
-    {
       "bytes": 3596304,
       "growthForm": "open",
       "key": "beech:open:0",
@@ -847,58 +347,6 @@
         "Trunk": 340
       },
       "vertices": 13384
-    },
-    {
-      "bytes": 3215448,
-      "growthForm": "open",
-      "key": "beech:open:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 9.6355,
-        "crownReachMinusXM": 8.095,
-        "crownReachPlusXM": 7.2621,
-        "crownYMax": 17.2441,
-        "crownYMin": 0.7528,
-        "trunkYMin": -0.05
-      },
-      "primitives": [
-        "Crown/Beech_Bark->beech-bark",
-        "Crown/Beech_Leaf->beech-foliage",
-        "Trunk/Beech_Bark->beech-bark"
-      ],
-      "sha256": "3251af166d59e063d22e2b05f4d9a3accbd185ae0f514628d17d92eb52079919",
-      "source": "exports/glb/beech_open_lod1.glb",
-      "triangles": {
-        "Crown": 3050,
-        "Total": 3176,
-        "Trunk": 126
-      },
-      "vertices": 4998
-    },
-    {
-      "bytes": 3066280,
-      "growthForm": "open",
-      "key": "beech:open:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 9.4471,
-        "crownReachMinusXM": 8.1204,
-        "crownReachPlusXM": 7.3552,
-        "crownYMax": 17.3128,
-        "crownYMin": 0.4915,
-        "trunkYMin": -0.05
-      },
-      "primitives": [
-        "Crown/Beech_Bark->beech-bark",
-        "Crown/Beech_Leaf->beech-foliage",
-        "Trunk/Beech_Bark->beech-bark"
-      ],
-      "sha256": "4e7af5eb3d179af1e9c62d8804fe27d2d0396982bc768eb23e686ae9c45ee950",
-      "source": "exports/glb/beech_open_lod2.glb",
-      "triangles": {
-        "Crown": 790,
-        "Total": 850,
-        "Trunk": 60
-      },
-      "vertices": 1618
     }
   ],
   "embeddedTextures": [
@@ -945,48 +393,6 @@
       "size": "1024x1024"
     },
     {
-      "byteIdenticalToGlbImageIn": 1,
-      "bytes": 1860340,
-      "channels": 4,
-      "embedded": true,
-      "file": "textures/sitka/sitka_edge_impostor_albedo.png",
-      "glbImage": "sitka_edge_impostor_albedo",
-      "key": "sitka-spruce-impostor-edge",
-      "mime": "image/png",
-      "role": "impostor",
-      "sha256": "b6d630d914623580c8d8d7e1d1f31aede541e49225a6b413e6015da0d1b1a2f4",
-      "sharedWith": null,
-      "size": "2048x1024"
-    },
-    {
-      "byteIdenticalToGlbImageIn": 1,
-      "bytes": 1634908,
-      "channels": 4,
-      "embedded": true,
-      "file": "textures/sitka/sitka_impostor_albedo.png",
-      "glbImage": "sitka_impostor_albedo",
-      "key": "sitka-spruce-impostor-interior",
-      "mime": "image/png",
-      "role": "impostor",
-      "sha256": "291521a72b940e6243a5cb5c66f8c9aa165b824ac69e666435e10cdd0f8ec318",
-      "sharedWith": null,
-      "size": "2048x1024"
-    },
-    {
-      "byteIdenticalToGlbImageIn": 1,
-      "bytes": 1776802,
-      "channels": 4,
-      "embedded": true,
-      "file": "textures/sitka/sitka_open_impostor_albedo.png",
-      "glbImage": "sitka_open_impostor_albedo",
-      "key": "sitka-spruce-impostor-open",
-      "mime": "image/png",
-      "role": "impostor",
-      "sha256": "29fe3d892e7dcc3453010a53f7efc57406b3dc0bb8d3cb0501ddc7531c9d2a52",
-      "sharedWith": null,
-      "size": "2048x1024"
-    },
-    {
       "byteIdenticalToGlbImageIn": 6,
       "bytes": 338280,
       "channels": 3,
@@ -1027,34 +433,6 @@
       "sha256": "3c3340947fc8ed54d5b7abc5febad436c77bee8a847001dd2b78acbc2b2a76e0",
       "sharedWith": null,
       "size": "1024x1024"
-    },
-    {
-      "byteIdenticalToGlbImageIn": 1,
-      "bytes": 297500,
-      "channels": 3,
-      "embedded": true,
-      "file": "textures/oak-pass2/oak_impostor_albedo.png",
-      "glbImage": "oak_impostor_albedo",
-      "key": "sessile-oak-impostor-interior",
-      "mime": "image/png",
-      "role": "impostor",
-      "sha256": "8b9a22d9caf3be4de892e13af31d94dd70022e2c6c4d859851f37357490c73a5",
-      "sharedWith": null,
-      "size": "512x512"
-    },
-    {
-      "byteIdenticalToGlbImageIn": 1,
-      "bytes": 306397,
-      "channels": 3,
-      "embedded": true,
-      "file": "textures/oak-pass2/oak_open_impostor_albedo.png",
-      "glbImage": "oak_open_impostor_albedo",
-      "key": "sessile-oak-impostor-open",
-      "mime": "image/png",
-      "role": "impostor",
-      "sha256": "3de820fa59ad322ee3434a33fa61249e816e1e1d67b0fdd0ebeb95008d6b9022",
-      "sharedWith": null,
-      "size": "512x512"
     },
     {
       "byteIdenticalToGlbImageIn": 9,
@@ -1147,24 +525,14 @@
               "Trunk": 400
             }
           },
-          "lod1": {
-            "bytes": 3238168,
-            "file": "exports/glb/beech_edge_lod1.glb",
-            "sha256": "eddd0b6aeec63237969ae5ba6c74eb4b92169064d0615bda26d4e65296385f2a",
-            "triangles": {
-              "Crown": 3050,
-              "Total": 3190,
-              "Trunk": 140
-            }
-          },
-          "lod2": {
-            "bytes": 3066628,
-            "file": "exports/glb/beech_edge_lod2.glb",
-            "sha256": "e3fceb3a5bd819081acdc2d420665a9f9836b6554a10e44e5c051f44ade21b28",
-            "triangles": {
-              "Crown": 790,
-              "Total": 862,
-              "Trunk": 72
+          "notShipped": {
+            "lod1": {
+              "file": "exports/glb/beech_edge_lod1.glb",
+              "sha256": "eddd0b6aeec63237969ae5ba6c74eb4b92169064d0615bda26d4e65296385f2a"
+            },
+            "lod2": {
+              "file": "exports/glb/beech_edge_lod2.glb",
+              "sha256": "e3fceb3a5bd819081acdc2d420665a9f9836b6554a10e44e5c051f44ade21b28"
             }
           }
         },
@@ -1195,24 +563,14 @@
               "Trunk": 400
             }
           },
-          "lod1": {
-            "bytes": 3244424,
-            "file": "exports/glb/beech_interior_lod1.glb",
-            "sha256": "b66edc7c2fe8dd0abb8c1c54b80b7e4099da573849684e0bb05ed61011287bcf",
-            "triangles": {
-              "Crown": 3050,
-              "Total": 3190,
-              "Trunk": 140
-            }
-          },
-          "lod2": {
-            "bytes": 3066636,
-            "file": "exports/glb/beech_interior_lod2.glb",
-            "sha256": "61e115998c3802215ff7c33870c60d97406ddafd9dde5a569c62cc890d8ae194",
-            "triangles": {
-              "Crown": 790,
-              "Total": 862,
-              "Trunk": 72
+          "notShipped": {
+            "lod1": {
+              "file": "exports/glb/beech_interior_lod1.glb",
+              "sha256": "b66edc7c2fe8dd0abb8c1c54b80b7e4099da573849684e0bb05ed61011287bcf"
+            },
+            "lod2": {
+              "file": "exports/glb/beech_interior_lod2.glb",
+              "sha256": "61e115998c3802215ff7c33870c60d97406ddafd9dde5a569c62cc890d8ae194"
             }
           }
         },
@@ -1243,24 +601,14 @@
               "Trunk": 340
             }
           },
-          "lod1": {
-            "bytes": 3215448,
-            "file": "exports/glb/beech_open_lod1.glb",
-            "sha256": "3251af166d59e063d22e2b05f4d9a3accbd185ae0f514628d17d92eb52079919",
-            "triangles": {
-              "Crown": 3050,
-              "Total": 3176,
-              "Trunk": 126
-            }
-          },
-          "lod2": {
-            "bytes": 3066280,
-            "file": "exports/glb/beech_open_lod2.glb",
-            "sha256": "4e7af5eb3d179af1e9c62d8804fe27d2d0396982bc768eb23e686ae9c45ee950",
-            "triangles": {
-              "Crown": 790,
-              "Total": 850,
-              "Trunk": 60
+          "notShipped": {
+            "lod1": {
+              "file": "exports/glb/beech_open_lod1.glb",
+              "sha256": "3251af166d59e063d22e2b05f4d9a3accbd185ae0f514628d17d92eb52079919"
+            },
+            "lod2": {
+              "file": "exports/glb/beech_open_lod2.glb",
+              "sha256": "4e7af5eb3d179af1e9c62d8804fe27d2d0396982bc768eb23e686ae9c45ee950"
             }
           }
         },
@@ -1280,8 +628,8 @@
         "variant": "open"
       }
     },
-    "hedgerow": "Countryside hedgerow beeches (beech-01 / -02 / -03) draw the interior form. Neither the open form (LOD1 / LOD2 max radial reach 9.64 m at 17.5 m) nor the interior form (5.60 m at 20.0 m) fits the hedgerow beech clearance envelope of the countryside surround module (crownEnvelopeM 4.98-5.22 m at refHeightM 23 m), so the hedgerow layer narrows only the beech crown horizontally to that envelope (HEDGEROW_MODEL_MAP crownEnvelopeRatio in geometry.js) until the surround lane widens it.",
-    "lod2": "a simplified 3D leaf-card silhouette derived from LOD1 (600-900 triangles) on the same Beech_Bark / Beech_Leaf materials: no impostor material, no crown shell (accepted caveat: reads as a lumpy blob at eye level)",
+    "hedgerow": "Countryside hedgerow beeches (beech-01 / -02 / -03) draw the interior form at LOD0 (the only shipped model). It does not fit the hedgerow beech clearance envelope of the countryside surround module (crownEnvelopeM 4.98-5.22 m at refHeightM 23 m), so the hedgerow layer narrows only the beech crown horizontally to that envelope (HEDGEROW_MODEL_MAP crownEnvelopeRatio and hedgerowCrownFitXZ in geometry.js, measured on LOD0).",
+    "lod2": "not shipped (close-up LOD0 only); the workshop LOD2 is a simplified 3D leaf-card silhouette (600-900 triangles), verified against its pin only",
     "materials": "Beech_Bark (OPAQUE, normal scale 1.0, trunk + crown branches) -> beech-bark; Beech_Leaf (MASK, glTF default cutoff 0.5, double-sided) -> beech-foliage, cut out at ASSET_FOLIAGE_ALPHA_TEST 0.45 like every TREES cut-out, with the leaf atlas normal map beech-foliage-normal at the GLB normal scale 1.0",
     "orientation": "Root empty Beech_<form>_LOD<n> with identity transform; glTF +Y up; origin at the stem base; the edge form opens toward glTF +X (yawed out of the rack at display time).",
     "status": "OWNER APPROVED + LOCKED (Pass 2)",
@@ -1305,19 +653,13 @@
   "inputsFromArchivedCopies": {},
   "lodSlots": {
     "beech": {
-      "0": "lod0",
-      "1": "lod1",
-      "2": "lod2"
+      "0": "lod0"
     },
     "sessile-oak": {
-      "0": "lod0",
-      "1": "lod1",
-      "2": "lod2 (opaque multi-lobe crown shell, 196 / 226 triangles)"
+      "0": "lod0"
     },
     "sitka-spruce": {
-      "0": "lod0",
-      "1": "lod1",
-      "2": "lod2 (120-triangle impostor: 4 vertical planes + opaque crown shell)"
+      "0": "lod0"
     }
   },
   "manifestAtGeneration": {
@@ -1333,24 +675,23 @@
   "materialMapping": {
     "bark": "Beech Pass 2: ONE MeshLambertMaterial beech-bark shared by the trunk and the crown branches: map=beech-bark (sRGB JPEG), normalMap=beech-bark-normal (OpenGL), GLB normal scale 1.0, vertexColors. Oak Pass 2: sessile-oak-bark (trunk, 2.6) and sessile-oak-branch (crown limbs, 1.6), both on the sessile-oak-bark maps. Sitka: two bark materials sampling the same maps (sitka-spruce-bark map + the Scots pine lower-bark normal, shared): sitka-spruce-bark (trunk stem, GLB normal scale 3.2) and sitka-spruce-branch (crown branch tubes + dead stubs, GLB normal scale 2.0). Each GLB baseColorFactor (Sitka branch 0.62, deadwood 0.55) is folded into that primitive's COLOR_0 tint offline (identical Lambert result), and primitives of the same node + material are merged, to keep draw calls within budget",
     "foliage": "one MeshLambertMaterial per species: map=<species>-foliage (sRGB PNG, alpha cut-out alphaTest 0.45; the GLB MASK cutoff is 0.45 for Sitka / oak and the glTF default 0.5 for beech), DoubleSide, vertexColors (COLOR_0 per-card tint); no foliage normal map except beech Pass 2 (normalMap=beech-foliage-normal, the GLB leaf atlas normal, scale 1.0)",
-    "ignored": "roughness/metallic factors and KHR_materials_specular (Lambert materials like the other species)",
-    "impostor": "Sitka LOD2: one MeshLambertMaterial per growth form, map=sitka-spruce-impostor-<form> (its own key, distinct from the LOD0/LOD1 needle atlas), alpha cut-out alphaTest 0.45, DoubleSide, vertexColors, no normal map",
-    "oakShell": "Oak LOD2: one MeshLambertMaterial per growth form, map=sessile-oak-impostor-<form> (opaque RGB crown-shell bake, its own key), alphaTest 0.45 (no effect on the opaque texture), DoubleSide, vertexColors, no normal map"
+    "ignored": "roughness/metallic factors and KHR_materials_specular (Lambert materials like the other species)"
   },
   "notEmbedded": {
     "2k-textures": "the 1k set is what every LOD references; 2k / disp / roughness maps are master-only.",
     "beech-workshop-sources": "the beech workshop blend/, sources/, references/, comparisons/, scripts/ and *_master.glb are never read or packed.",
     "foliage-normal-maps": "Sitka / oak <species>_foliage_normal_1k.png are not embedded (lean bundle; the V2 species had none). The beech Pass 2 leaf atlas normal map IS embedded (beech-foliage-normal).",
+    "lod1-lod2": "every LOD1 / LOD2 model, the Sitka impostor and oak crown-shell materials and their textures (closeUpOnly).",
     "masters": "*-master.glb / *_master.glb (65k-500k triangles) are for offline renders, not mass instancing."
   },
   "output": {
-    "binaryBlobBytes": 4274024,
-    "dedupBytesSaved": 14100,
-    "dedupHits": 22,
-    "embeddedTextureBytes": 11568153,
+    "binaryBlobBytes": 3147092,
+    "dedupBytesSaved": 1770228,
+    "dedupHits": 63,
+    "embeddedTextureBytes": 5692206,
     "file": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js (generated TREES block only)",
-    "generatedBlockBytes": 21253312,
-    "generatedBlockSha256": "9eafefa0c1e7e358b1e647f2c1817634c0677cf5e6eeb278a8be5867c7db4357",
+    "generatedBlockBytes": 11845323,
+    "generatedBlockSha256": "29e819ed6be9521ac0ca2c93ca12b67dd7d376692db57c83d8ba6b80e71c199b",
     "sharedTextureBytesNotEmbedded": 469004
   },
   "python": "3.14.4",
@@ -1382,24 +723,14 @@
               "Trunk": 312
             }
           },
-          "lod1": {
-            "bytes": 2454576,
-            "file": "exports/sessile-oak-mature-lod1.glb",
-            "sha256": "e424031495271199706b46a20d183698380cfa7e5c51e769649cbd11a70db707",
-            "triangles": {
-              "Crown": 3238,
-              "Total": 3322,
-              "Trunk": 84
-            }
-          },
-          "lod2": {
-            "bytes": 1081436,
-            "file": "exports/sessile-oak-mature-lod2.glb",
-            "sha256": "448af11e76b6b562ceb1321d3f9b627d5f91d3062b5fa7d917ff0aefbc94b337",
-            "triangles": {
-              "Crown": 180,
-              "Total": 196,
-              "Trunk": 16
+          "notShipped": {
+            "lod1": {
+              "file": "exports/sessile-oak-mature-lod1.glb",
+              "sha256": "e424031495271199706b46a20d183698380cfa7e5c51e769649cbd11a70db707"
+            },
+            "lod2": {
+              "file": "exports/sessile-oak-mature-lod2.glb",
+              "sha256": "448af11e76b6b562ceb1321d3f9b627d5f91d3062b5fa7d917ff0aefbc94b337"
             }
           }
         },
@@ -1430,24 +761,14 @@
               "Trunk": 276
             }
           },
-          "lod1": {
-            "bytes": 2365664,
-            "file": "exports/sessile-oak-mature-open-lod1.glb",
-            "sha256": "65246369eae6d18f97e7c9dda0c32cf554167ea2dca15a68fb2e0dddd2c69bbf",
-            "triangles": {
-              "Crown": 3292,
-              "Total": 3376,
-              "Trunk": 84
-            }
-          },
-          "lod2": {
-            "bytes": 1091608,
-            "file": "exports/sessile-oak-mature-open-lod2.glb",
-            "sha256": "72a0176d3f4724e0b902b061c26261380a5ec99da32455da6720bc0d5385d142",
-            "triangles": {
-              "Crown": 210,
-              "Total": 226,
-              "Trunk": 16
+          "notShipped": {
+            "lod1": {
+              "file": "exports/sessile-oak-mature-open-lod1.glb",
+              "sha256": "65246369eae6d18f97e7c9dda0c32cf554167ea2dca15a68fb2e0dddd2c69bbf"
+            },
+            "lod2": {
+              "file": "exports/sessile-oak-mature-open-lod2.glb",
+              "sha256": "72a0176d3f4724e0b902b061c26261380a5ec99da32455da6720bc0d5385d142"
             }
           }
         },
@@ -1466,16 +787,7 @@
         }
       }
     },
-    "lod2": {
-      "geometry": "opaque multi-lobe crown shell (6 / 7 lobes) in the Crown node, textured from a top bake of the master crown; a 16-triangle bark stub in the Trunk node",
-      "glbMaterial": "alphaMode OPAQUE, doubleSided true, no normal map",
-      "lodSlot": 2,
-      "materials": {
-        "M_OakImpostor": "sessile-oak-impostor-interior",
-        "M_OakImpostor_Open": "sessile-oak-impostor-open"
-      },
-      "runtime": "an impostor material like the Sitka LOD2: alpha test ASSET_FOLIAGE_ALPHA_TEST 0.45 on an opaque RGB texture (fully opaque), double-sided, COLOR_0 tint; listed with the crown cut-out materials so the crown-opacity aid reaches it"
-    },
+    "lod2": "not shipped (close-up LOD0 only): the workshop LOD2 opaque multi-lobe crown shell and its sessile-oak-impostor-<form> materials / textures are verified against their pins only",
     "revision": "R2",
     "status": "OWNER APPROVED + LOCKED (sessile oak pass 2 R2 'Irish oak crown lobes & solid summer foliage', 10 Dec 2026); standalone workshop asset, not integrated",
     "supersedes": "the pilot oak (archive/oak-pilot-20261203/) previously packed here from archived copies"
@@ -1507,24 +819,14 @@
               "Trunk": 818
             }
           },
-          "lod1": {
-            "bytes": 2850020,
-            "file": "exports/sitka-spruce-mature-edge-lod1.glb",
-            "sha256": "828d5640fd563d3cd4f017e439af6d190451bdd465fa0ff0f2a8e86408497f4a",
-            "triangles": {
-              "Crown": 3006,
-              "Total": 3240,
-              "Trunk": 234
-            }
-          },
-          "lod2": {
-            "bytes": 2639452,
-            "file": "exports/sitka-spruce-mature-edge-lod2.glb",
-            "sha256": "965ae9b821b826213139e671fe96fbb0dbe57dda478efbf598ad9ddc8a619e36",
-            "triangles": {
-              "Crown": 104,
-              "Total": 120,
-              "Trunk": 16
+          "notShipped": {
+            "lod1": {
+              "file": "exports/sitka-spruce-mature-edge-lod1.glb",
+              "sha256": "828d5640fd563d3cd4f017e439af6d190451bdd465fa0ff0f2a8e86408497f4a"
+            },
+            "lod2": {
+              "file": "exports/sitka-spruce-mature-edge-lod2.glb",
+              "sha256": "965ae9b821b826213139e671fe96fbb0dbe57dda478efbf598ad9ddc8a619e36"
             }
           }
         },
@@ -1554,24 +856,14 @@
               "Trunk": 764
             }
           },
-          "lod1": {
-            "bytes": 2860300,
-            "file": "exports/sitka-spruce-mature-lod1.glb",
-            "sha256": "2ff6b9a324045aa54129c0f2891a87c7b265794c2523bdc3cb18d947dea0cc2d",
-            "triangles": {
-              "Crown": 2854,
-              "Total": 3280,
-              "Trunk": 426
-            }
-          },
-          "lod2": {
-            "bytes": 2413952,
-            "file": "exports/sitka-spruce-mature-lod2.glb",
-            "sha256": "75e994014c78defe62ac8c05f6281ae8fbfb38b11a4218e65f359a842b50f64a",
-            "triangles": {
-              "Crown": 104,
-              "Total": 120,
-              "Trunk": 16
+          "notShipped": {
+            "lod1": {
+              "file": "exports/sitka-spruce-mature-lod1.glb",
+              "sha256": "2ff6b9a324045aa54129c0f2891a87c7b265794c2523bdc3cb18d947dea0cc2d"
+            },
+            "lod2": {
+              "file": "exports/sitka-spruce-mature-lod2.glb",
+              "sha256": "75e994014c78defe62ac8c05f6281ae8fbfb38b11a4218e65f359a842b50f64a"
             }
           }
         },
@@ -1601,24 +893,14 @@
               "Trunk": 382
             }
           },
-          "lod1": {
-            "bytes": 2847772,
-            "file": "exports/sitka-spruce-mature-open-lod1.glb",
-            "sha256": "d31947a206c795cb809e9d26229fa046e4aa4591d8157aea0b9712ef2d2beb45",
-            "triangles": {
-              "Crown": 3048,
-              "Total": 3252,
-              "Trunk": 204
-            }
-          },
-          "lod2": {
-            "bytes": 2555904,
-            "file": "exports/sitka-spruce-mature-open-lod2.glb",
-            "sha256": "47f08ee22c6cb4ebe949e3fe188c5977de480c22d384e7d91d79d8095a0cb4db",
-            "triangles": {
-              "Crown": 104,
-              "Total": 120,
-              "Trunk": 16
+          "notShipped": {
+            "lod1": {
+              "file": "exports/sitka-spruce-mature-open-lod1.glb",
+              "sha256": "d31947a206c795cb809e9d26229fa046e4aa4591d8157aea0b9712ef2d2beb45"
+            },
+            "lod2": {
+              "file": "exports/sitka-spruce-mature-open-lod2.glb",
+              "sha256": "47f08ee22c6cb4ebe949e3fe188c5977de480c22d384e7d91d79d8095a0cb4db"
             }
           }
         },
@@ -1636,40 +918,7 @@
         }
       }
     },
-    "impostor": {
-      "atlases": {
-        "sitka-spruce-impostor-edge": {
-          "bytes": 1860340,
-          "file": "textures/sitka/sitka_edge_impostor_albedo.png",
-          "sha256": "b6d630d914623580c8d8d7e1d1f31aede541e49225a6b413e6015da0d1b1a2f4"
-        },
-        "sitka-spruce-impostor-interior": {
-          "bytes": 1634908,
-          "file": "textures/sitka/sitka_impostor_albedo.png",
-          "sha256": "291521a72b940e6243a5cb5c66f8c9aa165b824ac69e666435e10cdd0f8ec318"
-        },
-        "sitka-spruce-impostor-open": {
-          "bytes": 1776802,
-          "file": "textures/sitka/sitka_open_impostor_albedo.png",
-          "sha256": "29fe3d892e7dcc3453010a53f7efc57406b3dc0bb8d3cb0501ddc7531c9d2a52"
-        }
-      },
-      "geometry": "4 vertical impostor planes + opaque crown shell in the Crown node; a 16-triangle bark trunk in the Trunk node",
-      "glbMaterial": "alphaMode MASK, doubleSided true, no normal map, no authored alphaCutoff (glTF default 0.5)",
-      "lodSlot": 2,
-      "materials": {
-        "M_SitkaImpostor": "sitka-spruce-impostor-interior",
-        "M_SitkaImpostor_Edge": "sitka-spruce-impostor-edge",
-        "M_SitkaImpostor_Open": "sitka-spruce-impostor-open"
-      },
-      "runtimeAlphaTest": "ASSET_FOLIAGE_ALPHA_TEST 0.45 (the Pass 5 mipmap verification value); the glTF default 0.5 is not used",
-      "triangles": {
-        "Crown": 104,
-        "Total": 120,
-        "Trunk": 16
-      }
-    },
-    "replaces": "the far LOD derived offline from the pass-1 LOD1 (718 triangles, owner-approved 2026-12-06) and the rule that the workshop LOD2 impostor is not shipped: the Pass 5 task packet requires the workshop 120-triangle LOD2",
+    "impostor": "not shipped (close-up LOD0 only): the workshop 120-triangle LOD2 impostor, its sitka-spruce-impostor-<form> materials and atlases are verified against their pins only",
     "status": "OWNER APPROVED + LOCKED (Sitka pass 5 'Coillte colour & feathery needles', approved 10 Dec 2026) - standalone, not integrated. No further Sitka rebuilds; changes need new owner authorisation."
   },
   "source": {

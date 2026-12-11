@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 // U27 — Sitka spruce Pass 5 in the Angled 2.5D stand view (task view25d-sitka-pass5-20261210). Fast deterministic Node checks
 // (mock Image, fake WebGL renderer; no browser, no GPU):
-//   A. the nine Pass 5 interactive LODs decode with the task packet's exact pins, byte sizes, per-node triangle counts and
-//      per-form reference dims (measured p95 crown radii); LOD2 is the 120-triangle impostor (MASK atlas, own key); the texture
-//      set is shared once; the oak Pass 2 R2 models decode exactly as on the base commit 66d0efe3 (beech Pass 2 replaced the
+//   A. CLOSE-UP ONLY (2026-12-11): the three Pass 5 LOD0 models decode with the task packet's exact pins, byte sizes, per-node
+//      triangle counts and per-form reference dims (measured p95 crown radii); the LOD1 / LOD2 files (incl. the 120-triangle
+//      impostor and its atlases) are verified-only, never shipped; the texture set is shared once; the oak Pass 2 R2 LOD0 models
+//      decode exactly as on the base commit 66d0efe3 (beech Pass 2 replaced the
 //      pilot beech in view25d-beech-pass2-20261211; its checks live in U29 test-beech-pass2.mjs; the oak's in U28);
 //   B. all three growth forms are drawn; edge-form trees face their open side (+X) out of the rack with a bounded, varied yaw;
-//   C. LOD2 early-pop guard: a large tree panned partly past the viewport edge keeps its detailed LOD while its drawn geometry
-//      can still show, and a tree well off screen still drops to the far LOD; the LOD2 trunk stub meets its impostor crown;
+//   C. no LOD switching: a large tree panned partly (or fully) past the viewport edge keeps its single LOD0 model, the stand's
+//      updateLod re-buckets only the workshop snags, and there is no impostor trunk stub any more;
 //   D. deadwood keeps drawing from the V2 asset pack while the TREES textures are pending (stand build and mounted adapter);
-//   E. picking and diagnostics report the drawn Sitka tier (growth form, LOD, source GLB, impostor, texture groups); the crown
-//      transparency toggle reaches the impostor cut-outs;
+//   E. picking and diagnostics report the drawn Sitka tier (growth form, LOD0, source GLB, texture groups); no impostor material
+//      exists for the crown transparency toggle to reach;
 //   F. a TREES texture failure falls back cleanly to the V2 living Sitka (deadwood, ground and CORE unaffected); CORE + TREES
 //      failing restores the procedural safety net;
 //   G. (Repair 1, B1) Sitka deadwood gates only on its own V2 textures: the cold first mounted frame draws no procedural Sitka
@@ -112,7 +113,7 @@ const TREES_LENS = new Set(treesProv.embeddedTextures.filter((t) => t.embedded).
 const PINE_LENS = new Set(prov('pine-provenance.json').embeddedTextures.map(uriLen));
 const PACK_LENS = new Set(['deadwood-provenance.json', 'regen-provenance.json'].flatMap((f) => prov(f).embeddedTextures.map((t) => t.base64Bytes)));
 const PATHS_LENS = new Set(prov('paths-road-provenance.json').embeddedTextures.map(uriLen));
-assert.equal(TREES_LENS.size, 14, 'the 14 embedded TREES textures have distinct data: URI lengths (11 before oak Pass 2, 13 before beech Pass 2)');
+assert.equal(TREES_LENS.size, 9, 'the 9 embedded TREES textures have distinct data: URI lengths (14 with the LOD2 atlases)');
 assert.ok([...TREES_LENS].every((n) => !PINE_LENS.has(n) && !PACK_LENS.has(n) && !PATHS_LENS.has(n)), 'TREES URI lengths collide with no other group');
 const groupOf = (src) => (TREES_LENS.has(src.length) ? 'trees' : PINE_LENS.has(src.length) ? 'pine' : PACK_LENS.has(src.length) ? 'packs'
   : PATHS_LENS.has(src.length) ? 'paths' : 'core');
@@ -163,62 +164,57 @@ const idsForVariant = (variantIndex, count, prefix) => {
   return out;
 };
 
-// ---- A. Pass 5 payload: nine LODs, pins, triangles, references, impostor, textures --------------------------------------
+// ---- A. Pass 5 payload: LOD0 only (LOD1 / LOD2 verified, not shipped), pins, triangles, references, textures --------------
 const trees = G.decodeTreesPayload();
 let lodChecks = 0;
 for (const [variant, form] of Object.entries(FORM)) {
-  for (const lod of [0, 1, 2]) {
-    const m = trees.models[`${SITKA}:${variant}:${lod}`];
-    const [file, tris, bytes, pin] = PACKET[form][lod];
-    const stat = treesProv.embeddedModels.find((s) => s.key === `${SITKA}:${variant}:${lod}`);
-    assert.equal(m.source, file, form + ' lod' + lod + ' source');
-    assert.equal(m.sourceSha256, pin, form + ' lod' + lod + ' pin');
-    assert.equal(m.triangles, tris, form + ' lod' + lod + ' triangles');
-    assert.deepEqual([stat.triangles.Trunk, stat.triangles.Crown], NODE_TRIS[form][lod], form + ' lod' + lod + ' Trunk / Crown triangles');
-    assert.equal(stat.bytes, bytes, form + ' lod' + lod + ' bytes');
-    assert.equal(treesProv.sitkaPass5.forms[form].files['lod' + lod].bytes, bytes, form + ' lod' + lod + ' provenance bytes');
-    assert.deepEqual({ ...m.reference }, REF[form], form + ' lod' + lod + ' reference');
-    assert.equal(m.growthForm, form, form + ' lod' + lod + ' growth form');
-    assert.equal(m.impostor, lod === 2, form + ' lod' + lod + ' impostor flag');
-    lodChecks += 1;
+  const m = trees.models[`${SITKA}:${variant}:0`];
+  const [file, tris, bytes, pin] = PACKET[form][0];
+  const stat = treesProv.embeddedModels.find((s) => s.key === `${SITKA}:${variant}:0`);
+  assert.equal(m.source, file, form + ' lod0 source');
+  assert.equal(m.sourceSha256, pin, form + ' lod0 pin');
+  assert.equal(m.triangles, tris, form + ' lod0 triangles');
+  assert.deepEqual([stat.triangles.Trunk, stat.triangles.Crown], NODE_TRIS[form][0], form + ' lod0 Trunk / Crown triangles');
+  assert.equal(stat.bytes, bytes, form + ' lod0 bytes');
+  assert.equal(treesProv.sitkaPass5.forms[form].files.lod0.bytes, bytes, form + ' lod0 provenance bytes');
+  assert.deepEqual({ ...m.reference }, REF[form], form + ' lod0 reference');
+  assert.equal(m.growthForm, form, form + ' lod0 growth form');
+  assert.equal(m.impostor, false, form + ' lod0 is not an impostor');
+  for (const lod of [1, 2]) {
+    assert.equal(trees.models[`${SITKA}:${variant}:${lod}`], undefined, form + ' lod' + lod + ' is not shipped');
+    const ns = treesProv.sitkaPass5.forms[form].files.notShipped['lod' + lod];
+    assert.ok(ns.file === PACKET[form][lod][0] && ns.sha256 === PACKET[form][lod][3], form + ' lod' + lod + ' still pinned (verified input)');
+    assert.equal(treesProv.source.glbSha256[PACKET[form][lod][0]], PACKET[form][lod][3], form + ' lod' + lod + ' pin kept');
   }
+  lodChecks += 1;
 }
-ok(lodChecks === 9 && Object.keys(treesProv.source.glbSha256).filter((f) => f.includes('sitka')).length === 9 &&
-  !Object.keys(treesProv.source.glbSha256).some((f) => f.includes('master')),
-  'all nine Pass 5 LODs decode with the task packet pins, byte sizes, per-node triangle counts (Trunk / Crown) and per-form reference dims; no master GLB');
+ok(lodChecks === 3 && Object.keys(treesProv.source.glbSha256).filter((f) => f.includes('sitka')).length === 9 &&
+  !Object.keys(treesProv.source.glbSha256).some((f) => f.includes('master')) && treesProv.embeddedModels.filter((m) => m.key.startsWith(SITKA)).length === 3,
+  'the three Pass 5 LOD0 models decode with the task packet pins, byte sizes, per-node triangle counts (Trunk / Crown) and per-form reference dims; the six LOD1 / LOD2 files are verified-only (pins kept, not shipped); no master GLB');
 ok(Object.values(REF).map((r) => r.crownRadiusM).join('/') === '2.85/3.99/4.24' &&
   Object.entries(treesProv.sitkaPass5.forms).every(([form, f]) => f.reference.crownRadiusM === f.visibleCrownRadiusMaster.p95 && f.reference.crownRadiusM === REF[form].crownRadiusM) &&
   JSON.stringify(trees.models[`${SITKA}:mature:0`].reference) !== JSON.stringify(trees.models[`${SITKA}:dominant:0`].reference),
   'per-form reference crownRadiusM is the measured p95 visible crown radius (interior 2.85 / edge 3.99 / open 4.24 m), applied per form');
-const impostorPrims = VARIANTS.map((v) => trees.models[`${SITKA}:${v}:2`].primitives.find((p) => p.impostor));
-ok(VARIANTS.every((v, i) => {
-  const m = trees.models[`${SITKA}:${v}:2`];
-  const p = impostorPrims[i];
-  return m.primitives.length === 2 && p.node === 'Crown' && p.alpha === 'MASK' && p.doubleSided === true && p.indexCount / 3 === 104 &&
-    p.texture === `sitka-spruce-impostor-${FORM[v]}` && p.material === p.texture &&
-    m.primitives.find((q) => q.node === 'Trunk').indexCount / 3 === 16 && m.primitives.find((q) => q.node === 'Trunk').texture === 'sitka-spruce-bark';
-}) && TREES_PAYLOAD_ALPHA_CUTOFFS_ARE_NULL(),
-  'LOD2 = 120 triangles: Crown impostor (104, MASK, double-sided, its own sitka-spruce-impostor-<form> key) + Trunk bark (16); no authored alphaCutoff (glTF default 0.5) in the payload');
-function TREES_PAYLOAD_ALPHA_CUTOFFS_ARE_NULL() {
+{
   const geometryText = readFileSync(join(dir, 'geometry.js'), 'utf8');
   const metaLine = geometryText.split('\n').find((l) => l.startsWith('const TREES_PAYLOAD_META = '));
   const meta = JSON.parse(metaLine.slice('const TREES_PAYLOAD_META = '.length, -1));
-  return ['sitka-spruce-impostor-interior', 'sitka-spruce-impostor-edge', 'sitka-spruce-impostor-open'].every((k) => meta.materials[k] && meta.materials[k].alphaCutoff === null &&
-    meta.materials[k].alpha === 'MASK' && meta.materials[k].doubleSided === true && meta.materials[k].normalScale === null) &&
+  ok(!Object.keys(meta.materials).some((k) => /impostor/.test(k)) && !('impostorLod' in meta.sitka) &&
     meta.materials['sitka-spruce-branch'].texture === 'sitka-spruce-bark' && meta.materials['sitka-spruce-bark'].normalScale === 3.2 &&
     meta.materials['sitka-spruce-branch'].normalScale === 2 && meta.materials['sitka-spruce-foliage'].alphaCutoff === 0.45 &&
-    VARIANTS.every((v) => meta.sitka.formOfVariant[v] === FORM[v]) && Object.keys(meta.sitka.formOfVariant).length === 3 &&
-    meta.sitka.edgeOpenSide === '+X' && meta.sitka.impostorLod === 2;
+    VARIANTS.every((v) => meta.sitka.formOfVariant[v] === FORM[v]) && Object.keys(meta.sitka.formOfVariant).length === 3 && meta.sitka.edgeOpenSide === '+X',
+    'no Sitka impostor material or impostor LOD in the payload; trunk bark 3.2 / branch 2.0 on the bark maps, needles cut at 0.45; form map and +X open side unchanged');
 }
-ok(Object.entries(ATLAS).every(([k, [bytes, pin]]) => {
-  const t = treesProv.embeddedTextures.find((e) => e.key === k);
-  return t && t.embedded && t.bytes === bytes && t.sha256 === pin && t.role === 'impostor' && trees.textureMeta[k].uriBytes > 0;
-}) && treesProv.embeddedTextures.find((t) => t.key === 'sitka-spruce-foliage').sha256 === 'ed8c3c3f1c0cb0ece2d4c7a485ce44363d0ece485c8c6856e0701edf96f17278' &&
+ok(Object.keys(ATLAS).every((k) => !treesProv.embeddedTextures.some((e) => e.key === k) && !trees.textureKeys.includes(k) &&
+  treesProv.closeUpOnly.droppedTextures.includes(k)) &&
+  treesProv.embeddedTextures.find((t) => t.key === 'sitka-spruce-foliage').sha256 === 'ed8c3c3f1c0cb0ece2d4c7a485ce44363d0ece485c8c6856e0701edf96f17278' &&
   treesProv.embeddedTextures.every((t) => (t.embedded ? 1 : 0) + (t.sharedWith ? 1 : 0) === 1) &&
   new Set(treesProv.embeddedTextures.map((t) => t.sha256)).size === treesProv.embeddedTextures.length,
-  'textures embedded once each (zero duplication): three impostor atlases (1,634,908 / 1,860,340 / 1,776,802 B, pinned), the Pass 5 needle atlas, bark; the bark normal shared with pine');
-ok(Object.keys(OAK_BASE).length === 12 && Object.entries(OAK_BASE).every(([k, digest]) => modelDigest(trees.models[k]) === digest),
-  'the 12 oak Pass 2 TREES model keys decode exactly as on the base commit 66d0efe3 (every vertex / index / colour array, reference, source and material field)');
+  'textures embedded once each (zero duplication): the Pass 5 needle atlas and bark; the bark normal shared with pine; the three impostor atlases are no longer shipped');
+const OAK_LOD0 = Object.entries(OAK_BASE).filter(([k]) => k.endsWith(':0'));
+ok(OAK_LOD0.length === 4 && OAK_LOD0.every(([k, digest]) => modelDigest(trees.models[k]) === digest) &&
+  Object.keys(OAK_BASE).filter((k) => !k.endsWith(':0')).every((k) => trees.models[k] === undefined),
+  'the 4 oak Pass 2 LOD0 TREES model keys decode exactly as on the base commit 66d0efe3 (every vertex / index / colour array, reference, source and material field); their LOD1 / LOD2 keys are gone');
 // The edge form's open side really is glTF +X: its crown reaches much further along +X than along -X; the interior form is centred.
 const reach = (m, sign) => Math.max(...m.primitives.filter((p) => p.node === 'Crown').map((p) => {
   let best = 0;
@@ -280,11 +276,7 @@ const displayYaw = (id) => ((G.visualHash(id) >>> 8) % 3600) * ((Math.PI * 2) / 
 ok([...formIds.mature, ...formIds.suppressed].every((id) => Math.abs(recOf(id).dims.yaw - displayYaw(id)) < 1e-12 && recOf(id).edgeFacing === null),
   'interior and open-grown trees keep their display-hash yaw (no preferred facing)');
 
-// ---- C. LOD2 early-pop guard for a large tree panned partly past the viewport edge -----------------------------------------
-// Overhead orthographic views 28 m wide (1000 x 1000 px, 35.7 px/m): a 4.2 m crown projects to 300 px (LOD0 by size). The old
-// rule called a tree off-screen (-> far LOD) once its crown centre was more than radius + 1 m past the viewport edge; the Pass 5
-// LOD2 impostor planes reach ~1.57 x the engine radius for the interior form (and the LOD1 cards ~1.5 x), so at that moment the
-// far-LOD impostor would pop in, visibly, at the edge. Every reach below is measured on the actual drawn vertices.
+// ---- C. No LOD switching: one LOD0 model per tree wherever the camera is; no impostor trunk stub ---------------------------
 const viewOf = (cx, cz, halfM) => {
   const cam = new OrthographicCamera(-halfM, halfM, halfM, -halfM, 0.1, 500);
   cam.position.set(cx, 200, -cz);
@@ -294,146 +286,73 @@ const viewOf = (cx, cz, halfM) => {
   cam.updateProjectionMatrix();
   return { viewProjection: new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), pxPerM: 1000 / (2 * halfM), viewportWidthPx: 1000, viewportHeightPx: 1000 };
 };
-const R = 4.2;
-const half = 14;
-const bigIds = idsForVariant(0, 4, 'S5-BIG-I-'); // interior form: three partly panned trees + one far off screen
-const rows = [100, 140, 180, 220];
-const panArea = { areaId: 'MA-PAN', extent: { minXM: 60, minZM: 60, sideM: 200 },
-  polygon: [{ xm: 60, zm: 60 }, { xm: 260, zm: 60 }, { xm: 260, zm: 260 }, { xm: 60, zm: 260 }], groundElevations: [], planted: [], deadwoodLogs: [],
-  items: bigIds.map((id, k) => sitkaItem(id, 160, rows[k], { radiusM: R, heightM: 22, crownBaseM: 8, dbhCm: 40 })) };
-const panBuilt = G.buildStandScene({ areaId: 'MA-PAN', mapMode: 'tree', selection: null, draftIds: [], visibleAreas: [panArea] }, prims);
-const panRec = (id) => panBuilt.assetLayer.records.find((r) => r.treeId === id);
-// Leftmost world x of everything one LOD of a tree draws in its crown (exact vertices through the tree's crown matrix).
-const worldMinX = (rec, lod) => {
-  const m = new Matrix4().fromArray(rec.crownMatrix);
-  const v = new Vector3();
-  let minX = Infinity;
-  for (const p of prims.assets.modelFor(SITKA, rec.variant, lod).primitives) {
-    if (p.node !== 'Crown') continue;
-    const pos = p.geometry.getAttribute('position');
-    for (let k = 0; k < pos.count; k++) { v.fromBufferAttribute(pos, k).applyMatrix4(m); if (v.x < minX) minX = v.x; }
+{
+  const R = 4.2;
+  const half = 14;
+  const bigIds = idsForVariant(0, 2, 'S5-BIG-I-');
+  const panArea = { areaId: 'MA-PAN', extent: { minXM: 60, minZM: 60, sideM: 200 },
+    polygon: [{ xm: 60, zm: 60 }, { xm: 260, zm: 60 }, { xm: 260, zm: 260 }, { xm: 60, zm: 260 }], groundElevations: [], planted: [], deadwoodLogs: [],
+    items: bigIds.map((id, k) => sitkaItem(id, 160, 100 + k * 40, { radiusM: R, heightM: 22, crownBaseM: 8, dbhCm: 40 })) };
+  const panBuilt = G.buildStandScene({ areaId: 'MA-PAN', mapMode: 'tree', selection: null, draftIds: [], visibleAreas: [panArea] }, prims);
+  const al = panBuilt.assetLayer;
+  ok(['updateLod', 'setUniformLod', 'lodOf'].every((k) => !(k in al)) && G.ASSET_LOD_RULES === undefined && G.ASSET_LOD_SCREEN_PAD_M === undefined &&
+    G.impostorStubTransform === undefined && G.ASSET_TREE_LOD === 0,
+    'the asset tree layer has no LOD switch (no updateLod / setUniformLod / lodOf, no LOD rules, no impostor stub transform): ASSET_TREE_LOD = 0');
+  const updatesBefore = al.stats().updates;
+  const instancesBefore = al.meshes.map((m) => Array.from(m.instanceMatrix.array.slice(0, m.count * 16)).join(','));
+  // A partly panned view (crown centre past the old radius + 1 m margin), one fully in view and one far off screen.
+  const rec0 = al.records[0];
+  for (const view of [viewOf(rec0.cx - (R + 1) - 0.3 - half, 100, half), viewOf(rec0.cx, 100, half), viewOf(rec0.cx - 200, 100, half), viewOf(rec0.cx, 100, 2)]) {
+    panBuilt.updateLod(view); // the stand's updateLod: workshop snags only
+    assert.ok(bigIds.every((id) => al.tierOf(id).lod === 0 && al.tierOf(id).impostor === false && al.tierOf(id).source === PACKET.interior[0][0]));
   }
-  return minX;
-};
-// The old engine-crown test, re-implemented independently: off screen when the crown centre is beyond radius + 1 m.
-const oldOffScreen = (rec, view) => {
-  const e = view.viewProjection.elements;
-  const nx = e[0] * rec.cx + e[4] * rec.cy + e[8] * rec.cz + e[12];
-  const ny = e[1] * rec.cx + e[5] * rec.cy + e[9] * rec.cz + e[13];
-  const mx = (2 * (rec.crownRadiusM + 1) * view.pxPerM) / view.viewportWidthPx;
-  const my = (2 * (rec.crownHalfHeightM + rec.crownRadiusM + 1) * view.pxPerM) / view.viewportHeightPx;
-  return !(Math.abs(nx) <= 1 + mx && Math.abs(ny) <= 1 + my);
-};
-const scenarios = bigIds.slice(0, 3).map((id, k) => {
-  const rec = panRec(id);
-  // Viewport right edge 0.3 m short of the old margin: the centre is just past radius + 1 m.
-  const edgeX = rec.cx - (R + 1) - 0.3;
-  const view = viewOf(edgeX - half, rows[k], half);
-  return { id, rec, edgeX, view, impostorIn: edgeX - worldMinX(rec, 2), lod1In: edgeX - worldMinX(rec, 1), lod0In: edgeX - worldMinX(rec, 0) };
-});
-ok(scenarios.every((s) => oldOffScreen(s.rec, s.view) && s.impostorIn > 0 && 2 * R * s.view.pxPerM >= G.ASSET_LOD_RULES.lod0EnterPx),
-  `scenario: three 300 px interior-form crowns centred 0.3 m past the old radius + 1 m margin are OFF screen for the old test, yet the LOD2 impostor it would pick reaches ${scenarios.map((s) => s.impostorIn.toFixed(2)).join(' / ')} m into the viewport (LOD1 cards ${scenarios.map((s) => s.lod1In.toFixed(2)).join(' / ')} m)`);
-const guarded = scenarios.map((s) => { panBuilt.assetLayer.updateLod(s.view); return { lod: panBuilt.assetLayer.lodOf(s.id), guard: panBuilt.assetLayer.stats().guardedEdgeTrees, tier: panBuilt.assetLayer.tierOf(s.id) }; });
-ok(guarded.every((g) => g.lod === 0 && g.guard >= 1 && g.tier.impostor === false && g.tier.source === PACKET.interior[0][0]),
-  `the partly panned large crowns keep LOD0 (no early pop to the 120-triangle impostor): LODs ${guarded.map((g) => g.lod).join('/')}, guardedEdgeTrees ${guarded.map((g) => g.guard).join('/')}`);
-// Well off screen: beyond the reach of every LOD (+3 m) the tree still drops to the far LOD (the off-screen saving is kept).
-const far = panRec(bigIds[3]);
-const maxReach = Math.max(...[0, 1, 2].map((lod) => far.cx - worldMinX(far, lod)));
-const farView = viewOf(far.cx - maxReach - 3 - half, rows[3], half);
-panBuilt.assetLayer.updateLod(farView);
-ok(panBuilt.assetLayer.lodOf(bigIds[3]) === G.ASSET_LOD_RULES.offscreenLod && panBuilt.assetLayer.tierOf(bigIds[3]).impostor === true &&
-  panBuilt.assetLayer.stats().guardedEdgeTrees === 0,
-  `a crown whose drawn geometry cannot reach the viewport (centre ${(maxReach + 3).toFixed(2)} m past the edge) still drops to the far LOD ${G.ASSET_LOD_RULES.offscreenLod} (impostor)`);
-// Panning the first tree fully into view keeps LOD0 (no pop to LOD2 and back).
-panBuilt.assetLayer.updateLod(viewOf(scenarios[0].rec.cx, rows[0], half));
-ok(panBuilt.assetLayer.lodOf(bigIds[0]) === 0, 'panning a large crown from the edge into view keeps LOD0 throughout (no LOD2 flicker)');
-panBuilt.dispose();
-
-// ---- C2. Impostor LOD trunk stub meets its crown (no floating crown at LOD2) -----------------------------------------------
-// The impostor planes depict the whole tree, so the LOD2 trunk stub is short (9 / 2.7 / 2.5 m in the interior / edge / open
-// reference). With a high engine crown base the crown (engine-driven) sits well above the stub's usual top: the stub is then
-// lengthened for the impostor LOD only, so it reaches into the crown exactly as in the reference model.
+  ok(al.stats().updates === updatesBefore && al.meshes.every((m, i) => Array.from(m.instanceMatrix.array.slice(0, m.count * 16)).join(',') === instancesBefore[i]),
+    'panning partly past the edge, fully into view, far off screen or zoomed right in: every Sitka keeps its LOD0 model and the stand\'s updateLod never rewrites the tree instances (no pop, no swap)');
+  panBuilt.dispose();
+}
+// No impostor trunk stub any more: every record draws the engine trunk transform (assetTreeTransforms) in its LOD0 batch.
 {
   const stubIds = { mature: idsForVariant(0, 1, 'S5-STUB-I-')[0], dominant: idsForVariant(1, 1, 'S5-STUB-E-')[0], suppressed: idsForVariant(2, 1, 'S5-STUB-O-')[0] };
-  const dims = { mature: { heightM: 18, crownBaseM: 12 }, dominant: { heightM: 20, crownBaseM: 9 }, suppressed: { heightM: 20, crownBaseM: 9 } };
-  const stubArea = { ...standArea, areaId: 'MA-STUB', items: VARIANTS.map((v, k) => sitkaItem(stubIds[v], 15 + k * 15, 30, { ...dims[v], radiusM: 3, dbhCm: 32 })) };
-  const stubPrims = G.createSharedPrimitives();
-  const stubBuilt = G.buildStandScene({ ...standFrame, areaId: 'MA-STUB', visibleAreas: [stubArea] }, stubPrims);
+  const stubArea = { ...standArea, areaId: 'MA-STUB', items: VARIANTS.map((v, k) => sitkaItem(stubIds[v], 15 + k * 15, 30, { heightM: 18, crownBaseM: 12, radiusM: 3, dbhCm: 32 })) };
+  const stubBuilt = G.buildStandScene({ ...standFrame, areaId: 'MA-STUB', visibleAreas: [stubArea] }, prims);
   const stubLayer = stubBuilt.assetLayer;
-  const at = (matrix, y) => new Vector3(0, y, 0).applyMatrix4(new Matrix4().fromArray(matrix));
-  const rows = VARIANTS.map((v) => {
-    const rec = stubLayer.records.find((r) => r.treeId === stubIds[v]);
-    const lod2 = stubPrims.assets.modelFor(SITKA, v, 2);
-    const stubTop = Math.max(...lod2.primitives.filter((p) => p.node === 'Trunk').map((p) => p.geometry.boundingBox.max.y));
-    const crownMin = Math.min(...lod2.primitives.filter((p) => p.node === 'Crown').map((p) => p.geometry.boundingBox.min.y));
-    const crownBottomY = at(rec.crownMatrix, crownMin).y;
-    const usualTopY = at(rec.trunkMatrix, stubTop).y;
-    const lengthenedTop = rec.impostorTrunkMatrix ? at(rec.impostorTrunkMatrix, stubTop) : null;
-    const attach = at(rec.crownMatrix, stubTop);
-    return { v, rec, gap: crownBottomY - usualTopY, crownBottomY, lengthenedTop, attachErr: lengthenedTop ? lengthenedTop.distanceTo(attach) : Infinity,
-      foot: rec.impostorTrunkMatrix ? at(rec.impostorTrunkMatrix, 0).distanceTo(at(rec.trunkMatrix, 0)) : Infinity };
-  });
-  ok(rows.every((r) => r.gap > 1 && r.lengthenedTop && r.attachErr < 1e-4 && r.lengthenedTop.y > r.crownBottomY && r.foot < 1e-6) &&
-    rows.filter((r) => r.v !== 'mature').every((r) => r.gap > 5) && stubBuilt.sitka.impostorStubsLengthened === 3 && stubBuilt.sitka.worstAvoidedGapM > 5,
-    `with a high engine crown base the LOD2 stub would end ${rows.map((r) => r.gap.toFixed(2)).join(' / ')} m below the impostor crown (interior / edge / open): it is lengthened (same foot, same axis) to meet the crown where the reference model does`);
-  // The impostor buckets carry the lengthened stub; LOD0 / LOD1 keep the engine trunk transform (assetTreeTransforms unchanged).
-  const trunkMatrixOf = (variant, lod) => {
-    const mesh = stubLayer.meshes.find((m) => m.userData.speciesId === SITKA && m.userData.variant === variant && m.userData.lod === lod && m.userData.node === 'Trunk');
+  const trunkMatrixOf = (variant) => {
+    const mesh = stubLayer.meshes.find((m) => m.userData.speciesId === SITKA && m.userData.variant === variant && m.userData.node === 'Trunk');
     return Array.from(mesh.instanceMatrix.array.slice(0, 16));
   };
-  stubLayer.setUniformLod(2);
-  const atLod2 = VARIANTS.every((v) => trunkMatrixOf(v, 2).every((x, k) => Math.abs(x - rows.find((r) => r.v === v).rec.impostorTrunkMatrix[k]) < 1e-6));
-  stubLayer.setUniformLod(0);
-  const atLod0 = VARIANTS.every((v) => trunkMatrixOf(v, 0).every((x, k) => Math.abs(x - rows.find((r) => r.v === v).rec.trunkMatrix[k]) < 1e-6));
-  stubLayer.setUniformLod(1);
-  const atLod1 = VARIANTS.every((v) => trunkMatrixOf(v, 1).every((x, k) => Math.abs(x - rows.find((r) => r.v === v).rec.trunkMatrix[k]) < 1e-6));
-  ok(atLod2 && atLod0 && atLod1, 'the impostor LOD draws the lengthened stub; LOD0 / LOD1 draw the unchanged engine trunk transform');
-  // At the reference dimensions nothing changes (both coincide in the workshop model).
-  const refArea = { ...standArea, areaId: 'MA-REF', items: VARIANTS.map((v, k) => sitkaItem(stubIds[v], 15 + k * 15, 30,
-    { heightM: REF[FORM[v]].heightM, crownBaseM: REF[FORM[v]].crownBaseM, radiusM: REF[FORM[v]].crownRadiusM, dbhCm: REF[FORM[v]].dbhM * 100 })) };
-  const refBuilt = G.buildStandScene({ ...standFrame, areaId: 'MA-REF', visibleAreas: [refArea] }, stubPrims);
-  ok(refBuilt.assetLayer.records.every((r) => r.impostorTrunkMatrix === null) && refBuilt.sitka.impostorStubsLengthened === 0,
-    'at the reference dimensions (and whenever the stub already reaches the crown) the usual trunk transform is kept');
-  refBuilt.dispose();
+  ok(stubLayer.records.every((r) => !('impostorTrunkMatrix' in r)) && !('impostorStubsLengthened' in stubBuilt.sitka) &&
+    VARIANTS.every((v) => trunkMatrixOf(v).every((x, k) => Math.abs(x - stubLayer.records.find((r) => r.variant === v).trunkMatrix[k]) < 1e-6)),
+    'with a high engine crown base every Sitka form draws the unchanged engine trunk transform at LOD0 (no impostor stub to lengthen)');
   stubBuilt.dispose();
-  stubPrims.dispose();
 }
 
-// ---- E. Picking and diagnostics report the drawn Sitka tier; crown transparency reaches the impostors -----------------------
+// ---- E. Picking and diagnostics report the drawn Sitka tier (LOD0, the only tier) ---------------------------------------
 const edgeId = formIds.dominant[0];
 const edgeItem = standItems.find((it) => it.treeId === edgeId);
 const ray = new Raycaster(new Vector3(edgeItem.xM, 60, -edgeItem.zM), new Vector3(0, -1, 0));
 const hits = ray.intersectObjects(built.pickableTreeMeshes, false).filter((h) => h.object.userData.lookup && h.object.userData.lookup[h.instanceId]);
 const pick = hits.length ? hits[0].object.userData.lookup[hits[0].instanceId] : null;
-const tier2 = pick ? layer.tierOf(pick.treeId) : null;
-ok(pick && pick.treeId === edgeId && tier2.growthForm === 'edge' && tier2.lod === 2 && tier2.impostor === true &&
-  tier2.source === 'exports/sitka-spruce-mature-edge-lod2.glb' && tier2.sourceSha256 === PACKET.edge[2][3],
-  `picking an edge-form tree (pick proxy hit) reports its drawn tier: ${JSON.stringify(tier2)}`);
-layer.setUniformLod(0);
-const tier0 = layer.tierOf(edgeId);
+const tier0 = pick ? layer.tierOf(pick.treeId) : null;
 const drawnEdge = layer.meshes.filter((m) => m.visible && m.userData.speciesId === SITKA && m.userData.growthForm === 'edge');
-ok(tier0.lod === 0 && tier0.impostor === false && tier0.source === 'exports/sitka-spruce-mature-edge-lod0.glb' &&
+ok(pick && pick.treeId === edgeId && tier0.growthForm === 'edge' && tier0.lod === 0 && tier0.impostor === false &&
+  tier0.source === 'exports/sitka-spruce-mature-edge-lod0.glb' && tier0.sourceSha256 === PACKET.edge[0][3] &&
   drawnEdge.length > 0 && drawnEdge.every((m) => m.userData.lod === 0 && m.userData.source === tier0.source && m.userData.impostor === false) &&
-  layer.stats().sitka.byForm.edge[0] === 16 && layer.stats().sitka.impostorTrees === 0,
-  'after a LOD change the tier follows (LOD0, edge LOD0 GLB, not impostor); the drawn batches carry growth form / source / impostor in userData; stats.sitka.byForm counts per form x LOD');
-layer.setUniformLod(2);
-ok(layer.stats().sitka.impostorTrees === 32 && layer.meshes.filter((m) => m.visible && m.userData.impostor).length === 3 &&
-  layer.meshes.filter((m) => m.visible && m.userData.impostor).every((m) => m.material.alphaTest === 0.45 && m.userData.primitiveRole === 'foliage'),
-  'at LOD2 every Sitka tree draws its form\'s impostor (3 visible impostor batches, alphaTest 0.45, foliage role: foliage tint, no shadow receiving)');
+  layer.stats().sitka.byForm.edge === 16 && !('impostorTrees' in layer.stats().sitka),
+  `picking an edge-form tree (pick proxy hit) reports its drawn tier (edge LOD0 GLB, never an impostor): ${JSON.stringify(tier0)}; stats.sitka.byForm counts per form`);
 const d = prims.assets.diagnostics();
 ok(d.trees.state === 'ready' && d.trees.sitka.draws === 'pass5' && d.livingDrawSource[SITKA] === 'trees' &&
-  Object.entries(d.trees.sitka.forms).every(([form, f]) => f.lods.every((l, lod) => l.source === PACKET[form][lod][0] && l.sourceSha256 === PACKET[form][lod][3] &&
-    l.triangles === PACKET[form][lod][1] && l.impostor === (lod === 2))) &&
-  d.trees.sitka.textures.length === 6 && d.trees.sitka.textures.find((t) => t.key === 'sitka-spruce-bark-normal').group === 'pine' &&
-  d.trees.materials.filter((m) => /impostor/.test(m.name)).every((m) => m.alphaTest === 0.45 && m.doubleSided && m.normalScale === null) &&
-  built.sitka.textureGroups.core === 'none' || (built.sitka.textureGroups.core === 'ready' && built.sitka.textureGroups.trees === 'ready'),
-  `asset diagnostics report the Sitka tier source per form x LOD (pins, triangles, impostor), texture groups and impostor materials (draws=${d.trees.sitka.draws})`);
+  Object.entries(d.trees.sitka.forms).every(([form, f]) => f.model.lod === 0 && f.model.source === PACKET[form][0][0] && f.model.sourceSha256 === PACKET[form][0][3] &&
+    f.model.triangles === PACKET[form][0][1] && f.model.impostor === false && !('lods' in f)) &&
+  d.trees.sitka.textures.length === 3 && d.trees.sitka.textures.find((t) => t.key === 'sitka-spruce-bark-normal').group === 'pine' &&
+  !d.trees.materials.some((m) => /impostor/.test(m.name)) && d.treeLod === 0 &&
+  (built.sitka.textureGroups.core === 'none' || (built.sitka.textureGroups.core === 'ready' && built.sitka.textureGroups.trees === 'ready')),
+  `asset diagnostics report the Sitka tier source per form (LOD0 pins, triangles), texture groups and no impostor material (draws=${d.trees.sitka.draws})`);
 prims.setCrownOpacity(true);
-const impostorMats = prims.assets.foliageMaterials.filter((m) => /impostor/.test(m.name));
-const reduced = impostorMats.length === 5 && impostorMats.every((m) => m.transparent && m.opacity < 1 && Math.abs(m.alphaTest - 0.45 * m.opacity) < 1e-12 && !m.depthWrite);
+const cutouts = prims.assets.foliageMaterials;
+const reduced = !cutouts.some((m) => /impostor/.test(m.name)) && cutouts.every((m) => m.transparent && m.opacity < 1 && Math.abs(m.alphaTest - 0.45 * m.opacity) < 1e-12 && !m.depthWrite);
 prims.setCrownOpacity(false);
-ok(reduced && impostorMats.every((m) => !m.transparent && m.opacity === 1 && m.alphaTest === 0.45 && m.depthWrite),
-  'the Crown Transparency toggle reaches the impostor materials (three Sitka cut-outs + the two oak Pass 2 crown shells; alphaTest scales with opacity) and restores 0.45 exactly');
+ok(reduced && cutouts.every((m) => !m.transparent && m.opacity === 1 && m.alphaTest === 0.45 && m.depthWrite),
+  'the Crown Transparency toggle reaches every crown cut-out (no impostor / crown-shell materials any more; alphaTest scales with opacity) and restores 0.45 exactly');
 built.dispose();
 prims.dispose();
 
@@ -460,13 +379,13 @@ const dwFrame = { areaId: 'MA-DW', sceneRevision: 1, mapMode: 'tree', selection:
   const pendingBuilt = G1.buildStandScene(dwFrame, primsD);
   const stumpMesh = pendingBuilt.meshes.find((m) => m.name.startsWith('stump-fresh:sitka-spruce:'));
   const v2Stump = assets.deadwoodFor(SITKA, 'stump-fresh');
-  ok(assets.ready && assets.treesState === 'pending' && mocks.parked.trees.length === 14 && assets.deadwoodPack.state === 'pending' &&
+  ok(assets.ready && assets.treesState === 'pending' && mocks.parked.trees.length === 9 && assets.deadwoodPack.state === 'pending' &&
     pendingBuilt.coreState === 'ready' && pendingBuilt.treesState === 'pending' &&
     pendingBuilt.counts.assetStumps === 1 && pendingBuilt.counts.assetSnags === 1 && pendingBuilt.counts.assetLogs === 1 &&
     pendingBuilt.counts.stumps === 1 && pendingBuilt.counts.snags === 1 && pendingBuilt.counts.fallenLogs === 1 && pendingBuilt.counts.workshopStumps === 0 &&
     !pendingBuilt.meshes.some((m) => m.name === 'stump-body' || m.name === 'snag' || m.name === 'fallen-log') && Boolean(stumpMesh) &&
     v2Stump.primitives.every((p) => p.material.map && p.material.map.image),
-    'TREES pending (14 images held), CORE ready: the Sitka stump, snag and fallen log draw from the V2 asset pack on their decoded V2 textures; no procedural stand-in');
+    'TREES pending (9 images held), CORE ready: the Sitka stump, snag and fallen log draw from the V2 asset pack on their decoded V2 textures; no procedural stand-in');
   const sitkaSpecies = pendingBuilt.species.find((s) => s.speciesId === SITKA);
   const proxyIds = new Set();
   pendingBuilt.rootGroup.traverse((o) => { if (o.isInstancedMesh && o.name.endsWith(':pick-proxy') && !o.visible) for (const p of o.userData.lookup || []) if (p) proxyIds.add(p.treeId); });
@@ -525,8 +444,8 @@ globalThis.getComputedStyle = (x) => x.style;
   const a = A.createView25dRenderer();
   a.mount(element(), { initialFrame: dwFrame });
   const q0 = A.getActiveView25dDiagnostics();
-  ok(q0.assets.trees.state === 'pending' && mocks.parked.trees.length === 14 && q0.assets.assetRebuilds === 0 && q0.sitka.draws === 'hidden',
-    'mounted adapter: cold mount parks the 14 TREES images in their own group; living Sitka hidden, no rebuild yet');
+  ok(q0.assets.trees.state === 'pending' && mocks.parked.trees.length === 9 && q0.assets.assetRebuilds === 0 && q0.sitka.draws === 'hidden',
+    'mounted adapter: cold mount parks the 9 TREES images in their own group; living Sitka hidden, no rebuild yet');
   await mocks.release('core');
   await mocks.release('pine');
   const q1 = A.getActiveView25dDiagnostics();
@@ -565,7 +484,7 @@ const SITKA_DW_KEYS = ['cut-end', 'sitka-spruce-bark', 'sitka-spruce-bark-normal
   a.mount(element(), { initialFrame: dwFrame });
   const q0 = A.getActiveView25dDiagnostics();
   const pickProxyIds = (q, name) => (q.meshes.some((m) => m.name === name && m.role === 'pick-proxy' && m.count === 1));
-  ok(mocks.loadedCoreKeys.length === 17 && mocks.parked.ground.length === 1 && mocks.parked.core.length === 16 && mocks.parked.trees.length === 14 &&
+  ok(mocks.loadedCoreKeys.length === 17 && mocks.parked.ground.length === 1 && mocks.parked.core.length === 16 && mocks.parked.trees.length === 9 &&
     JSON.stringify(q0.assets.v2Deadwood[SITKA].textures) === JSON.stringify(SITKA_DW_KEYS) &&
     Object.values(q0.assets.v2Deadwood).every((g) => g.textures.every((k) => !GROUND_KEYS.has(k)) && g.state === 'pending'),
     `Sitka V2 deadwood waits on exactly the textures its stump / snag / log materials sample (${q0.assets.v2Deadwood[SITKA].textures.join(', ')}), no ground image`);
@@ -651,7 +570,7 @@ delete globalThis.Image;
     failBuilt.species.find((s) => s.speciesId === SITKA).renderPath === 'asset' && failBuilt.species.find((s) => s.speciesId === SITKA).assetSource === 'v2' &&
     sitkaTiers.length > 0 && sitkaTiers.every((t) => t.growthForm === null && !t.impostor && !String(t.source).startsWith('exports/') &&
       Object.values(assets.models).some((m) => m.speciesId === SITKA && m.source === t.source)) &&
-    assets.modelFor(SITKA, 'mature', 0).triangles === 11522 && failBuilt.counts.assetStumps === 1 && failBuilt.counts.assetLogs === 1,
+    assets.modelFor(SITKA, 'mature').triangles === 11522 && failBuilt.counts.assetStumps === 1 && failBuilt.counts.assetLogs === 1,
     `a TREES texture failure ("${diag.trees.error}") falls back to the V2 living Sitka (11,522-triangle LOD0, no impostor, sources ${[...new Set(sitkaTiers.map((t) => t.source))].join(', ')}) on CORE; deadwood unchanged`);
   const hedgerowOk = await h.whenReady;
   ok(hedgerowOk === false && h.state === 'failed' && /TREES textures unavailable/.test(h.error || ''),

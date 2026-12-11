@@ -34,18 +34,19 @@ const validDiag = () => ({
   assets: {
     ready: true, readyAfterMountMs: 12,
     pine: { state: 'ready', error: null, textures: [{ decoded: true }, { decoded: true }] },
-    lod: { lodCounts: [0, 0, 20], bySpecies: { 'scots-pine': { trees: 20, drawnBatches: 8, pickBatches: 27, variants: ['mature', 'dominant', 'suppressed'] } } },
+    // The asset tree layer (close-up only since 2026-12-11: every tree on its single LOD0 model).
+    treeLayer: { treeLod: 0, tiers: [{ lod: 0 }], bySpecies: { 'scots-pine': { trees: 20, drawnBatches: 8, pickBatches: 9, variants: ['mature', 'dominant', 'suppressed'] } } },
   },
   species: [{ speciesId: 'scots-pine', renderPath: 'asset', crownBuilder: 'asset:scots-pine:Crown', trunkBuilder: 'asset:scots-pine:Trunk',
     assetVariantsUsed: ['mature', 'dominant', 'suppressed'] }],
   counts: { bySpecies: { 'scots-pine': 20 } },
-  meshes: [{ name: 'asset-tree:scots-pine:mature:lod2:p0:Trunk/scots-pine-bark' }, { name: 'crown:pine:0:pick-proxy', role: 'pick-proxy' }],
+  meshes: [{ name: 'asset-tree:scots-pine:mature:lod0:p0:Trunk/scots-pine-bark' }, { name: 'crown:pine:0:pick-proxy', role: 'pick-proxy' }],
   webglErrors: 0,
   memory: { geometries: 140, textures: 30 },
 });
 
 function harness(initialDiag) {
-  const calls = { camera: 0, clicks: 0, shots: 0, orbits: 0, lods: [] };
+  const calls = { camera: 0, clicks: 0, shots: 0, orbits: 0, bench: [], forcedLods: 0 };
   const logs = [];
   let diag = initialDiag;
   let tris = 30000;
@@ -56,9 +57,8 @@ function harness(initialDiag) {
     median: (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)],
     evaluate: async (_cdp, expr) => {
       if (expr.includes('setCamera')) { calls.camera += 1; return null; }
-      if (expr.includes('forceAssetLod(null)')) return null;
-      const m = expr.match(/forceAssetLod\((\d)\)/);
-      if (m) { calls.lods.push(Number(m[1])); tris = Math.floor(tris / 3); return { lodCounts: [0, 0, 20], frames: [10, 11, 12], renderInfo: { triangles: tris, calls: 40 }, webglErrors: 0 }; }
+      if (expr.includes('forceAssetLod')) { calls.forcedLods += 1; return null; }
+      if (expr.includes('benchmarkFrames(6)')) { calls.bench.push(1); return { treeLod: 0, tiers: [0], frames: [10, 11, 12], renderInfo: { triangles: tris, calls: 40 }, webglErrors: 0 }; }
       if (expr.includes('speciesOf')) return { x: 10, y: 8, z: 10 };
       if (expr.includes('insp-')) return '';
       return runInNewContext(expr, { mock: { getActiveView25dDiagnostics: () => diag } });
@@ -91,7 +91,7 @@ function harness(initialDiag) {
 {
   // The R2 mock: ready textures + asset summary, but zero visible batches and one drawn procedural pine crown.
   const r2 = validDiag();
-  r2.assets.lod.bySpecies['scots-pine'].drawnBatches = 0;
+  r2.assets.treeLayer.bySpecies['scots-pine'].drawnBatches = 0;
   r2.meshes.push({ name: 'crown:pine:0', role: 'living' });
   await assert.rejects(harness(r2).api.waitPineAssetsReady(null, 'g3'), (err) =>
     /no visible asset-tree:scots-pine batches/.test(err.message) && /1 drawn procedural pine crown/.test(err.message));
@@ -99,7 +99,7 @@ function harness(initialDiag) {
 }
 {
   const hidden = validDiag(); hidden.species[0] = { ...hidden.species[0], renderPath: 'hidden', crownBuilder: null, trunkBuilder: null };
-  const partial = validDiag(); partial.assets.lod.bySpecies['scots-pine'].trees = 19;
+  const partial = validDiag(); partial.assets.treeLayer.bySpecies['scots-pine'].trees = 19;
   const undecoded = validDiag(); undecoded.assets.pine.textures = [{ decoded: true }, { decoded: false }];
   for (const [d, re] of [[hidden, /renderPath hidden/], [partial, /asset-layer pines 19 != standing 20/], [undecoded, /textures not all decoded/]]) {
     await assert.rejects(harness(d).api.waitPineAssetsReady(null, 'g4'), re);
@@ -109,11 +109,11 @@ function harness(initialDiag) {
 
 // 2. runPinePhase on invalid states: nothing after the gate runs.
 {
-  const r2 = validDiag(); r2.assets.lod.bySpecies['scots-pine'].drawnBatches = 0; r2.meshes.push({ name: 'crown:pine:0', role: 'living' });
+  const r2 = validDiag(); r2.assets.treeLayer.bySpecies['scots-pine'].drawnBatches = 0; r2.meshes.push({ name: 'crown:pine:0', role: 'living' });
   const h = harness(r2);
   await assert.rejects(h.api.runPinePhase(null, 'fm-test'), /precondition failed/);
-  ok(h.calls.camera === 0 && h.calls.clicks === 0 && h.calls.shots === 0 && h.calls.lods.length === 0 && h.calls.orbits === 0,
-    'runPinePhase: the R2 mock aborts at the gate; no camera command, click, screenshot, LOD forcing or orbit');
+  ok(h.calls.camera === 0 && h.calls.clicks === 0 && h.calls.shots === 0 && h.calls.bench.length === 0 && h.calls.orbits === 0,
+    'runPinePhase: the R2 mock aborts at the gate; no camera command, click, screenshot, frame benchmark or orbit');
 }
 {
   const glErr = validDiag(); glErr.webglErrors = 2;
@@ -133,8 +133,8 @@ function harness(initialDiag) {
     'valid stand: E10, E12, E13, E14 pass (E11 fails only because the mock offers no clickable crown)');
   ok(samples.length === 4 && samples[0].label === 'baseline before orbit' &&
     samples.filter((s) => /after orbit/.test(s.label)).length === 3 &&
-    h.calls.orbits === 12 && JSON.stringify(h.calls.lods) === '[0,1,2]',
-    'E13 evidence: 1 pre-orbit baseline + 3 post-orbit samples across 3 × 4 azimuths');
+    h.calls.orbits === 12 && h.calls.bench.length === 2 && h.calls.forcedLods === 0,
+    'E13 evidence: 1 pre-orbit baseline + 3 post-orbit samples across 3 × 4 azimuths; E12 benchmarks the LOD0 stand at two zooms, never forcing a LOD');
 }
 {
   // Memory drift during orbit fails E13.

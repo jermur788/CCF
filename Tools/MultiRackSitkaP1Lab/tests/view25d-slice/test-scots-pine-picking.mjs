@@ -6,8 +6,9 @@
 // - the review's branch ray, adjusted for the leaned asset (origin [30,52,0] through [27.8,12.75,-30]), hits visible branch bark and now resolves to the
 //   tree through the pick list (and, as in the review, misses every procedural proxy);
 // - the review's grid (x 26.5..33.5, y 10..22, step 0.05 m on the z = -30 plane): 0 opaque-bark rays miss;
-// - every seed x LOD (coarser grid), a trunk ray resolves, an empty-space ray misses;
-// - lookup alignment holds for uniform and mixed (budget-demoted) LODs; V2 species and foliage are never pick batches;
+// - every seed (coarser grid; each draws its single LOD0 model, close-up only since 2026-12-11), a trunk ray resolves, an
+//   empty-space ray misses;
+// - lookup alignment holds after setHidden rewrites the instances; V2 species and foliage are never pick batches;
 // - hover and click both raycast the same list with the same lookup contract (adapter source).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -71,10 +72,9 @@ function sweep(b, origin, x0, x1, y0, y1, step, expectedTreeId) {
   return { barkRays, misses, proxyOnlyMisses };
 }
 
-// 1. The review's branch ray on one isolated pine at reference dimensions (MA-P-0001 = mature), LOD0.
+// 1. The review's branch ray on one isolated pine at reference dimensions (MA-P-0001 = mature), LOD0 (its only model).
 // The target follows the visible crown lean and still misses the upright pick proxies.
 const single = build([pineItem('MA-P-0001', 30, 30)]);
-single.assetLayer.setUniformLod(0);
 single.rootGroup.updateMatrixWorld(true);
 ok(single.assetLayer.records[0].variant === 'mature', 'fixture: MA-P-0001 draws the mature (seed 01) art variant, as in the review');
 const origin = new Vector3(30, 52, 0);
@@ -95,7 +95,7 @@ const g0 = sweep(single, origin, 26.5, 33.5, 10, 22, 0.05, 'MA-P-0001');
 ok(g0.barkRays > 1000 && g0.misses === 0 && g0.proxyOnlyMisses > 0,
   `review grid (0.05 m): ${g0.barkRays} rays hit opaque pine bark, ${g0.misses} unresolved (proxy-only list would miss ${g0.proxyOnlyMisses})`);
 
-// 3. Every seed x LOD at a coarser grid from two camera positions.
+// 3. Every seed (its single LOD0 model) at a coarser grid from two camera positions.
 const idFor = (variant) => {
   for (let i = 1; i < 500; i++) {
     const id = 'MA-P-' + String(i).padStart(4, '0');
@@ -108,18 +108,17 @@ for (const variant of ASSET_TREE_VARIANTS) {
   const id = idFor(variant);
   const b = build([pineItem(id, 30, 30)]);
   assert.equal(b.assetLayer.records[0].variant, variant);
-  for (const lod of [0, 1, 2]) {
-    b.assetLayer.setUniformLod(lod);
-    b.rootGroup.updateMatrixWorld(true);
-    for (const o of [new Vector3(30, 52, 0), new Vector3(52, 30, -8)]) {
-      const r = sweep(b, o, 25.5, 34.5, 0.2, 22, 0.2, id);
-      perCase.push({ variant, lod, origin: o.toArray().join(','), ...r });
-    }
+  const lod = b.assetLayer.tierOf(id).lod;
+  assert.equal(lod, 0, variant + ' draws its LOD0 model');
+  b.rootGroup.updateMatrixWorld(true);
+  for (const o of [new Vector3(30, 52, 0), new Vector3(52, 30, -8)]) {
+    const r = sweep(b, o, 25.5, 34.5, 0.2, 22, 0.2, id);
+    perCase.push({ variant, lod, origin: o.toArray().join(','), ...r });
   }
   b.dispose();
 }
 ok(perCase.every((c) => c.barkRays > 25 && c.misses === 0),
-  `every seed x LOD x 2 views (0.2 m grid): 0 unresolved opaque-bark rays (${perCase.map((c) => `${c.variant[0]}${c.lod}:${c.barkRays}/${c.misses}`).join(' ')})`);
+  `every seed x 2 views (0.2 m grid): 0 unresolved opaque-bark rays (${perCase.map((c) => `${c.variant[0]}${c.lod}:${c.barkRays}/${c.misses}`).join(' ')})`);
 
 // 4. A normal trunk ray resolves; an empty-space ray misses.
 const side = new Raycaster(new Vector3(30, 1.3, 10), new Vector3(0, 0, -1));
@@ -128,20 +127,20 @@ ok(trunkPick && trunkPick.treeId === 'MA-P-0001', 'horizontal ray at 1.3 m throu
 const empty = new Raycaster(new Vector3(48, 15, 10), new Vector3(0, 0, -1));
 ok(empty.intersectObjects(single.pickableTreeMeshes, false).length === 0, 'ray through empty space (18 m from the stem) hits nothing in the pick list');
 
-// 5. Pick batches: pine bark only (3 bark primitives x 3 LODs per variant), never foliage, never V2; same hit contract.
+// 5. Pick batches: pine bark only (3 bark primitives of the LOD0 model per variant), never foliage, never V2; same hit contract.
 const mixedItems = [];
 let n = 0;
 for (const sp of ['sitka-spruce', 'sessile-oak', 'beech']) for (let k = 0; k < 3; k++) { n += 1; mixedItems.push({ ...pineItem('MA-P-V' + n, 5 + n * 5, 50), speciesId: sp, heightM: 14 + k, crownBaseM: 5, radiusM: 2 }); }
 for (let i = 0; i < 60; i++) mixedItems.push(pineItem('MA-P-' + String(i + 1).padStart(4, '0'), 3 + (i % 10) * 5.5, 5 + Math.floor(i / 10) * 6.5, { heightM: 14 + (i % 5) * 2, crownBaseM: 6 + (i % 3), radiusM: 2 + (i % 4) * 0.4, dbhCm: 22 + (i % 6) * 3 }));
 const mixed = build(mixedItems);
 const pickBatches = mixed.pickableTreeMeshes.filter((m) => m.userData.role === 'asset');
-ok(pickBatches.length === mixed.assetLayer.pickMeshes.length && pickBatches.length === 3 * 3 * 3 &&
+ok(pickBatches.length === mixed.assetLayer.pickMeshes.length && pickBatches.length === 3 * 3 &&
   pickBatches.every((m) => m.userData.speciesId === PINE && m.userData.primitiveRole === 'bark' && m.userData.hitKind === 'tree' && Array.isArray(m.userData.lookup)) &&
   !mixed.pickableTreeMeshes.some((m) => m.userData.primitiveRole === 'foliage') &&
   !mixed.pickableTreeMeshes.some((m) => m.userData.role === 'asset' && m.userData.speciesId !== PINE),
-  `pick list gains ${pickBatches.length} pine bark batches (lower/upper trunk + branch, 3 variants x 3 LODs); no foliage, no V2 asset batch`);
+  `pick list gains ${pickBatches.length} pine bark batches (lower/upper trunk + branch, 3 variants, LOD0 only); no foliage, no V2 asset batch`);
 
-// 6. Lookup alignment: lookup[i] is the tree whose matrices instance i carries, for uniform and mixed LODs.
+// 6. Lookup alignment: lookup[i] is the tree whose matrices instance i carries, as built and after setHidden rewrites.
 const recById = new Map(mixed.assetLayer.records.map((r) => [r.treeId, r]));
 const m4 = new Matrix4();
 function aligned(label) {
@@ -158,25 +157,22 @@ function aligned(label) {
   }
   return checked;
 }
-const counts = [];
-for (const lod of [0, 1, 2, 0]) { mixed.assetLayer.setUniformLod(lod); counts.push(aligned('uniform LOD' + lod)); }
-const cam = new OrthographicCamera(-40, 40, 40, -40, -500, 500);
-cam.position.set(30, 120, -30);
-cam.lookAt(30, 0, -30);
-cam.updateMatrixWorld(true);
-const vp = new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-mixed.assetLayer.updateLod({ viewProjection: vp, pxPerM: 200, viewportWidthPx: 1600, viewportHeightPx: 1600 });
+const counts = [aligned('as built')];
+const hiddenIds = new Set(mixed.assetLayer.records.filter((r) => r.speciesId === PINE).slice(0, 7).map((r) => r.treeId));
+mixed.assetLayer.setHidden(hiddenIds);
+counts.push(aligned('7 hidden'));
+mixed.assetLayer.setHidden(null);
+counts.push(aligned('shown again'));
 const st = mixed.assetLayer.stats();
-const mixedChecked = aligned('mixed LOD');
-ok(counts.every((c) => c === 60 * 3) && st.lodCounts[0] > 0 && st.lodCounts[1] > 0 && mixedChecked === 60 * 3,
-  `lookup stays aligned with instances across LOD 0/1/2/0 and a budget-mixed LOD split ${JSON.stringify(st.lodCounts)} (${mixedChecked} pine bark instances checked)`);
-// After the LOD change the cached instance bounds are rebuilt, so a ray at a demoted tree still resolves.
+ok(counts[0] === 60 * 3 && counts[1] === 53 * 3 && counts[2] === 60 * 3 && st.treeLod === 0 && !('updateLod' in mixed.assetLayer),
+  `lookup stays aligned with instances as built, with 7 pines hidden and shown again (${counts.join(' / ')} pine bark instances checked; no LOD switch exists)`);
+// After the instances change the cached instance bounds are rebuilt, so a ray at a tree still resolves.
 mixed.rootGroup.updateMatrixWorld(true);
-const target = mixed.assetLayer.records.find((r) => r.speciesId === PINE && mixed.assetLayer.lodOf(r.treeId) === 1);
+const target = mixed.assetLayer.records.find((r) => r.speciesId === PINE && hiddenIds.has(r.treeId));
 const down = new Raycaster(new Vector3(target.cx, 200, target.cz), new Vector3(0, -1, 0));
 const downPick = resolve(down.intersectObjects(mixed.pickableTreeMeshes, false));
-ok(target && downPick && downPick.treeId === target.treeId, `vertical ray on a budget-demoted (LOD1) pine resolves to it (${target.treeId})`);
-ok(st.bySpecies[PINE].trees === 60 && st.bySpecies[PINE].pickBatches === 27 && st.bySpecies[PINE].drawnBatches > 0 &&
+ok(target && downPick && downPick.treeId === target.treeId, `vertical ray on a pine hidden then shown again resolves to it (${target.treeId})`);
+ok(st.bySpecies[PINE].trees === 60 && st.bySpecies[PINE].pickBatches === 9 && st.bySpecies[PINE].drawnBatches > 0 &&
   st.bySpecies['sitka-spruce'].pickBatches === 0, `layer stats report per-species drawn/pick batches ${JSON.stringify(st.bySpecies[PINE])}`);
 
 // 7. Hover and click use the same pick list and lookup contract (adapter source).

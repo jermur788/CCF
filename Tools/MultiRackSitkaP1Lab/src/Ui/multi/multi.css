@@ -1384,19 +1384,17 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 .view25d-hover { position: absolute; z-index: 2; margin: 0; padding: .2rem .55rem; border: 1px solid rgba(241, 213, 142, .55); border-radius: 6px; background: rgba(8, 16, 26, .92); color: #f4ecd2; font-size: .82rem; font-weight: 650; white-space: nowrap; pointer-events: none; }
 .view25d-hover[hidden] { display: none; }
 .view25d-tools.ov-pill { display: flex; flex-wrap: nowrap; gap: 2px; padding: 3px; }
-/* Crop Tree inspection inside the 2.5D stand view (display only): compact floating controls over the map, below the top
-   pills. The stand camera does the inspecting; the panels round the map stay where they are (inert until Close). */
-.ov-inspect { top: 58px; left: 50%; align-items: center; width: max-content; max-width: min(46rem, calc(100% - 24px)); transform: translateX(-50%); }
+/* Crop Tree inspection inside the 2.5D stand view (display only): one compact pill (what is inspected + Close) over the map,
+   below the top pills; the stand view frames the trees below it. The panels round the map stay where they are (inert until
+   Close). No control panel or key note: the wheel zooms, T toggles tags and the floor light lives in Overlays. */
+.ov-inspect { top: 58px; left: 50%; align-items: center; width: max-content; max-width: min(30rem, calc(100% - 24px)); transform: translateX(-50%); }
 .ov-inspect[hidden] { display: none; }
-.crop-inspect-pill { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; padding: 6px 8px 6px 14px; }
-.crop-inspect-heading { margin: 0; font-family: var(--font-display); font-size: 1.02rem; font-weight: 500; line-height: 1.2; white-space: nowrap; }
-.crop-inspect-group { display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--ov-edge); border-radius: 9px; }
-.crop-inspect-label { padding: 0 .4rem 0 .3rem; color: var(--faint); font-size: .68rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-.crop-inspect-close { min-height: 34px; padding: 0 1rem; border-radius: 999px; font-weight: 700; }
+.crop-inspect-pill { display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 8px; padding: 4px 6px 4px 12px; }
+.crop-inspect-heading { margin: 0; overflow: hidden; font-family: var(--font-display); font-size: .92rem; font-weight: 500; line-height: 1.2; white-space: nowrap; text-overflow: ellipsis; }
+.crop-inspect-close { min-height: 30px; padding: 0 .85rem; border-radius: 999px; font-weight: 700; }
 .crop-inspect-note.ov-pill { max-width: 100%; padding: .22rem .65rem; color: var(--muted); font-size: .75rem; line-height: 1.35; text-align: center; }
 .crop-inspect-note:empty { display: none; }
 .crop-inspect-context.ov-pill { color: var(--notice-text); font-weight: 600; }
-.crop-inspect-hint.ov-pill { pointer-events: none; }
 .view25d-tools[hidden] { display: none; }
 /* UI & map controls: marteloscope line, Habitat Tree control, growth record, candidate filters and halos, batch prune. */
 .mark-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .9rem; margin: 0; }

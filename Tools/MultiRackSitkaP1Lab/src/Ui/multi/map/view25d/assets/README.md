@@ -18,6 +18,30 @@ const ASSET_PAYLOAD_TEXTURES = {...};         // data:image/png;base64 URIs for 
 `geometry.js` decodes the blob once per page with `atob` (no `fetch`, no object URLs, no new imports or routes) and
 decodes each texture from its `data:` URI with an `Image`. Never edit the generated block by hand.
 
+## Stand trees: close-up LOD0 only (2026-12-11)
+
+Task `inspect-cleanup-and-closeup-trees-only`: every living stand tree (Sitka spruce, sessile oak, European beech, Scots
+pine, and the V2 living fallback of the first three) is drawn with its **close-up LOD0 model at every zoom**. The stand view
+has no mid / far tree models and no level-of-detail switching (`geometry.js` `ASSET_TREE_LOD = 0`, `assetTreeModelKey`).
+
+* **TREES block** (`pack-trees.py`): ships LOD0 only. All LOD0 / LOD1 / LOD2 inputs are still verified against their pins;
+  `lod0_only()` then drops the 24 LOD1 / LOD2 models, the Sitka impostor and oak crown-shell materials and their 5 textures,
+  and re-encodes the blob. Block 21,253,312 -> 11,845,323 bytes. `trees-provenance.json` (`closeUpOnly`) lists what is dropped.
+  The LOD0-only Sitka / oak portion is pinned by `SITKA_OAK_LOD0_CARRY_SHA256`, so `--check` works without the Sitka / oak
+  workshop. The notes on Sitka LOD2 impostors, oak crown shells and LOD1 / LOD2 triangle counts below describe the verified
+  workshop inputs, not what is shipped.
+* **V2 ASSET block** (`pack-assets.py`) and **PINE block** (`pack-pine.py`): their bytes still hold LOD1 / LOD2 living-tree
+  models, because their pinned sources (`CCF_Woodland_Asset_Pack_V2.zip`, the `Realistic-Tree-Pilot-20261202` workshop) were
+  not available to repack them, and those blocks stay byte-identical to their provenance pins. The runtime never builds a
+  living-tree model whose LOD is not 0 (`createAssetPrimitives`), so those tiers can never be drawn or swapped in.
+* `asset-manifest.json` is the verbatim manifest of the V2 archive (byte-checked by `pack-assets.py --check`), so it still
+  lists the archive's LOD1 / LOD2 GLBs; it describes the source pack, not what the stand view draws.
+* Unchanged: the ground, rack, deadwood (incl. the workshop snags' own LOD0 / LOD1), regeneration, hedgebank and hawthorn
+  hedgerow blocks. The countryside hedgerow oaks / beeches share the stand's single LOD0 model (narrowed to the surround's
+  crown envelope by `hedgerowCrownFitXZ`).
+* Performance: the old LOD policy capped LOD0 at 48 trees because all-LOD0 frames were the slowest measured (43-52 ms on an
+  Intel UHD 630, R2 fixtures). Close-up-only is the owner's choice; its frame cost has not been re-measured.
+
 ## Files
 
 | File | Purpose |
@@ -51,7 +75,8 @@ triangle count does not match. Output bytes depend on the zlib version recorded 
 
 * 27 living-tree models: 3 species × 3 stable visual variants (`mature`, `dominant`, `suppressed` — art labels only,
   never ecological classes) × LOD 0/1/2. Each keeps its `Trunk` node and its `Crown` node primitives (crown bark +
-  alpha-cut-out foliage) with separate materials.
+  alpha-cut-out foliage) with separate materials. Since 2026-12-11 only the 9 LOD0 models are ever built at runtime (see
+  "Stand trees: close-up LOD0 only" above); the LOD1 / LOD2 bytes remain only because the block is pinned to its archive.
 * 9 deadwood models: 3 species × `stump-fresh`, `snag`, `fallen-log`.
 * 11 textures: 3 bark colour (256 px, sRGB), 3 bark normal (128 px, linear), 3 foliage cut-out (512 px, edge-dilated),
   `cut-end` (128 px), and `forest-floor`, a seamless 512 px composite made from the four supplied ground textures
@@ -106,7 +131,8 @@ pins nine GLBs and six 1k textures by SHA-256, reads the reference dimensions fr
 0.36 m DBH, 11.8 m crown base, 3.1 m crown radius = p99 visible spread) and embeds:
 
 * nine living-tree models: seeds 01 / 02 / 03 as the art variants `mature` / `dominant` / `suppressed` (labels only, never
-  ecological classes) x LOD 0/1/2, each with its `Trunk` and `Crown` primitives and the GLB `COLOR_0` tint;
+  ecological classes) x LOD 0/1/2, each with its `Trunk` and `Crown` primitives and the GLB `COLOR_0` tint (since 2026-12-11
+  the runtime builds only the three LOD0 models; LOD1 / LOD2 stay in the pinned bytes, never drawn);
 * six 1k textures, embedded once each byte-for-byte (JPEG bark stays JPEG): `scots-pine-bark` (+`-normal`, lower plated
   trunk), `scots-pine-bark-upper` (+`-normal`, shared by the upper trunk AND the crown branches) and `scots-pine-foliage`
   (+`-normal`).
@@ -126,8 +152,10 @@ sessile oak from the workshop `Realistic-Tree-Pilot-20261202` and the European b
 `European-Beech-Pass2-LOCKED` into its own `GENERATED TREES PAYLOAD`
 block (`TREES_PAYLOAD_META`, `TREES_PAYLOAD_BLOB_BASE64`, `TREES_PAYLOAD_TEXTURES`), inserted right after the PINE block
 (DEADWOOD and REGEN stay last). Every other block stays byte-identical (`--check` proves it against each block's own
-provenance pin). The TREES block **replaces the V2 living-tree models of these three species in place**: it uses the same
-model keys (`<species>:<variant>:<lod>`), and `geometry.js` serves them while the TREES texture group is usable. Its textures
+provenance pin). **It ships each form's LOD0 model only** (`lod0_only()`; see "Stand trees: close-up LOD0 only" above): the
+bullets below describing LOD1 / LOD2, impostors and crown shells describe the verified inputs, which are no longer embedded.
+The TREES block **replaces the V2 living-tree models of these three species in place**: it uses the same
+model keys (`<species>:<variant>:0`), and `geometry.js` serves them while the TREES texture group is usable. Its textures
 are their **own readiness group** (loaded under their own cache keys, never in place of the V2 textures of the same key
 names), so the V2 deadwood fallbacks, the V2 living fallback and the ground never wait for them. While the TREES group is
 pending the living trees of these species are hidden (pick proxies only, no flash); if it fails they fall back to the V2
@@ -194,7 +222,8 @@ living models; if TREES fails to decode, the V2 living models and textures are u
   `sitka-spruce-bark` (trunk stem, 3.2) and `sitka-spruce-branch` (crown branches + dead stubs, 2.0) on the same bark maps, one
   needle material and three impostor materials. At most three batches per LOD for beech / oak LOD0-1 (beech LOD2 too), four for
   Sitka, two per oak form at LOD2 (stub + shell).
-* Textures: 14 embedded once each, byte-for-byte (15 keys). The Sitka bark normal map is byte-identical to the Scots pine lower-bark
+* Textures: 9 embedded once each, byte-for-byte (10 keys; the 5 Sitka impostor / oak crown-shell textures are no longer
+  shipped). The Sitka bark normal map is byte-identical to the Scots pine lower-bark
   normal map already in the PINE block, so it is **shared** (`meta.sharedWith`, `uri: null`): the runtime attaches the pine
   texture when the pine group is ready. Sitka / oak foliage normal maps are not embedded (lean bundle; V2 had none either).
 * Not embedded: masters, 2k / displacement / roughness maps, Sitka / oak foliage normal maps, the beech workshop sources.
