@@ -1,0 +1,19 @@
+# diff of sorted test names: base (02-base-core-tests.txt) vs final (07-final-core-tests.txt). ">" = only in final, "<" = only in base.
+23a24,36
+> CPC calibration: pocket 5 m, 3 per pocket, close match 0.90, designated zone 8 m
+> CPC determinism: equal DBH → lower ordinal ID leads; shuffled input and repeat calls give the identical result
+> CPC determinism: reversed area order gives the identical assessment on the Scenario 1 starter, marked and unmarked
+> CPC pocket: a dense 8-stem pocket keeps exactly the leader and its top two matched contenders (pure function)
+> CPC pocket: the same dense pocket through MarteloscopeRules.Assess (authored ClassA overrides) keeps the same three
+> CPC radius: a stem at exactly 5 m joins the leader's pocket; one just beyond leads its own
+> CPC radius: a stem at exactly 8 m from a designated tree is excluded; one just beyond is not; the mark keeps its flag
+> CPC session: MarkCrop clears candidates inside 8 m of the mark (list and rows); UnmarkCrop restores the exact set
+> CPC session: on the Scenario 1 starter a Crop mark on a rack-A stem clears a rack-B candidate within 8 m
+> CPC starter: Year 0 and Year 5 counts per rack, survivors base-eligible, no pocket over 3, rows equal the oracle
+> CPC variants: a larger but lower-vigor neighbour is not matched; a better-vigor one is; DBH exactly at 0.90 is matched
+> CPC variants: three matched keeps the top two; one matched keeps two; none matched keeps the leader only
+> CPC zone: a designated tree in one rack clears a candidate in the other rack (synthetic two-area Assess)
+60c73
+< EF-R3 candidates: location-blind and independent of marks and reads; Crop/Habitat marks only set flags
+---
+> EF-R3 candidates: independent of reads and area order; a Crop mark clears its 8 m zone, a Habitat mark changes nothing

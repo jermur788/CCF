@@ -1,0 +1,60 @@
+# Scenario 1 starter measurement (throwaway probes built outside the repository; not committed)
+# Probe source: a console program referencing src/Core, run once against an untouched 'git archive' of 261074a0 (base)
+# and once against this branch's Core (after). maxIn5mDisc = max survivors inside any 5 m disc centred on a survivor.
+## base engine at 261074a0
+[base-261074a0] opt-in=True stems=252
+[base-261074a0] year=0 MA-A x-range=0.75..16.72
+[base-261074a0] year=0 MA-B x-range=23.32..39.24
+[base-261074a0] year=0 living=252 cut=22.5 total=51 MA-A=26 MA-B=25 maxIn5mDisc=8
+[base-261074a0] year=0 ids=MA-A-0011,MA-A-0021,MA-A-0024,MA-A-0025,MA-A-0026,MA-A-0031,MA-A-0049,MA-A-0050,MA-A-0054,MA-A-0055,MA-A-0057,MA-A-0059,MA-A-0060,MA-A-0062,MA-A-0065,MA-A-0072,MA-A-0082,MA-A-0085,MA-A-0088,MA-A-0090,MA-A-0092,MA-A-0099,MA-A-0107,MA-A-0110,MA-A-0111,MA-A-0121,MA-B-0005,MA-B-0006,MA-B-0023,MA-B-0031,MA-B-0032,MA-B-0037,MA-B-0038,MA-B-0044,MA-B-0055,MA-B-0065,MA-B-0067,MA-B-0068,MA-B-0073,MA-B-0080,MA-B-0082,MA-B-0083,MA-B-0085,MA-B-0089,MA-B-0092,MA-B-0093,MA-B-0099,MA-B-0102,MA-B-0110,MA-B-0115,MA-B-0119
+[base-261074a0] year=5 MA-A x-range=0.75..16.72
+[base-261074a0] year=5 MA-B x-range=23.32..39.24
+[base-261074a0] year=5 living=250 cut=24.98511 total=49 MA-A=26 MA-B=23 maxIn5mDisc=7
+[base-261074a0] year=5 ids=MA-A-0010,MA-A-0021,MA-A-0024,MA-A-0025,MA-A-0026,MA-A-0031,MA-A-0049,MA-A-0050,MA-A-0054,MA-A-0055,MA-A-0057,MA-A-0059,MA-A-0060,MA-A-0062,MA-A-0065,MA-A-0072,MA-A-0085,MA-A-0088,MA-A-0090,MA-A-0092,MA-A-0099,MA-A-0107,MA-A-0110,MA-A-0111,MA-A-0121,MA-A-0124,MA-B-0005,MA-B-0006,MA-B-0023,MA-B-0032,MA-B-0037,MA-B-0038,MA-B-0044,MA-B-0055,MA-B-0065,MA-B-0067,MA-B-0068,MA-B-0073,MA-B-0080,MA-B-0082,MA-B-0085,MA-B-0089,MA-B-0090,MA-B-0092,MA-B-0093,MA-B-0102,MA-B-0110,MA-B-0115,MA-B-0119
+## this branch (after)
+[after] opt-in=True stems=252
+[after] year=0 MA-A x-range=0.75..16.72
+[after] year=0 MA-B x-range=23.32..39.24
+[after] year=0 living=252 cut=22.5 total=31 MA-A=17 MA-B=14 maxIn5mDisc=3
+[after] year=0 ids=MA-A-0011,MA-A-0021,MA-A-0024,MA-A-0025,MA-A-0031,MA-A-0049,MA-A-0055,MA-A-0057,MA-A-0059,MA-A-0060,MA-A-0072,MA-A-0088,MA-A-0090,MA-A-0092,MA-A-0099,MA-A-0107,MA-A-0121,MA-B-0006,MA-B-0023,MA-B-0037,MA-B-0038,MA-B-0044,MA-B-0065,MA-B-0068,MA-B-0080,MA-B-0082,MA-B-0085,MA-B-0093,MA-B-0102,MA-B-0110,MA-B-0115
+[after] year=5 MA-A x-range=0.75..16.72
+[after] year=5 MA-B x-range=23.32..39.24
+[after] year=5 living=250 cut=24.98511 total=33 MA-A=19 MA-B=14 maxIn5mDisc=4
+[after] year=5 ids=MA-A-0021,MA-A-0024,MA-A-0025,MA-A-0031,MA-A-0049,MA-A-0050,MA-A-0055,MA-A-0057,MA-A-0059,MA-A-0060,MA-A-0072,MA-A-0088,MA-A-0090,MA-A-0092,MA-A-0099,MA-A-0107,MA-A-0110,MA-A-0121,MA-A-0124,MA-B-0006,MA-B-0023,MA-B-0037,MA-B-0038,MA-B-0044,MA-B-0065,MA-B-0068,MA-B-0080,MA-B-0082,MA-B-0085,MA-B-0093,MA-B-0102,MA-B-0110,MA-B-0115
+## this branch spacing diagnostics
+year=0 base-eligible ids=MA-A-0011,MA-A-0021,MA-A-0024,MA-A-0025,MA-A-0026,MA-A-0031,MA-A-0049,MA-A-0050,MA-A-0054,MA-A-0055,MA-A-0057,MA-A-0059,MA-A-0060,MA-A-0062,MA-A-0065,MA-A-0072,MA-A-0082,MA-A-0085,MA-A-0088,MA-A-0090,MA-A-0092,MA-A-0099,MA-A-0107,MA-A-0110,MA-A-0111,MA-A-0121,MA-B-0005,MA-B-0006,MA-B-0023,MA-B-0031,MA-B-0032,MA-B-0037,MA-B-0038,MA-B-0044,MA-B-0055,MA-B-0065,MA-B-0067,MA-B-0068,MA-B-0073,MA-B-0080,MA-B-0082,MA-B-0083,MA-B-0085,MA-B-0089,MA-B-0092,MA-B-0093,MA-B-0099,MA-B-0102,MA-B-0110,MA-B-0115,MA-B-0119
+year=0 base total=51 final total=31 zone-excluded=0
+year=0 pockets=24 by kept size: kept1=18 kept2=5 kept3=1 max-pocket-size=6
+year=0   pocket MA-B-0038: kept [MA-B-0038] dropped [MA-B-0031]
+year=0   pocket MA-A-0099: kept [MA-A-0099,MA-A-0088] dropped [MA-A-0111]
+year=0   pocket MA-A-0031: kept [MA-A-0031,MA-A-0024] dropped [MA-A-0026]
+year=0   pocket MA-A-0057: kept [MA-A-0057,MA-A-0055,MA-A-0060] dropped [MA-A-0062,MA-A-0065,MA-A-0054]
+year=0   pocket MA-B-0044: kept [MA-B-0044] dropped [MA-B-0032,MA-B-0055]
+year=0   pocket MA-B-0085: kept [MA-B-0085,MA-B-0093] dropped [MA-B-0092,MA-B-0089,MA-B-0099,MA-B-0083]
+year=0   pocket MA-A-0049: kept [MA-A-0049] dropped [MA-A-0050]
+year=0   pocket MA-A-0072: kept [MA-A-0072] dropped [MA-A-0082]
+year=0   pocket MA-A-0092: kept [MA-A-0092] dropped [MA-A-0110,MA-A-0085]
+year=0   pocket MA-B-0006: kept [MA-B-0006] dropped [MA-B-0005]
+year=0   pocket MA-B-0065: kept [MA-B-0065,MA-B-0068] dropped [MA-B-0067]
+year=0   pocket MA-B-0080: kept [MA-B-0080] dropped [MA-B-0073]
+year=0   pocket MA-B-0110: kept [MA-B-0110] dropped [MA-B-0119]
+year=0 closest cross-rack candidate pair=10.158 m; closest candidate pair overall=1.972 m
+year=5 base-eligible ids=MA-A-0010,MA-A-0021,MA-A-0024,MA-A-0025,MA-A-0026,MA-A-0031,MA-A-0049,MA-A-0050,MA-A-0054,MA-A-0055,MA-A-0057,MA-A-0059,MA-A-0060,MA-A-0062,MA-A-0065,MA-A-0072,MA-A-0085,MA-A-0088,MA-A-0090,MA-A-0092,MA-A-0099,MA-A-0107,MA-A-0110,MA-A-0111,MA-A-0121,MA-A-0124,MA-B-0005,MA-B-0006,MA-B-0023,MA-B-0032,MA-B-0037,MA-B-0038,MA-B-0044,MA-B-0055,MA-B-0065,MA-B-0067,MA-B-0068,MA-B-0073,MA-B-0080,MA-B-0082,MA-B-0085,MA-B-0089,MA-B-0090,MA-B-0092,MA-B-0093,MA-B-0102,MA-B-0110,MA-B-0115,MA-B-0119
+year=5 base total=49 final total=33 zone-excluded=0
+year=5 pockets=25 by kept size: kept1=18 kept2=6 kept3=1 max-pocket-size=6
+year=5   pocket MA-A-0099: kept [MA-A-0099,MA-A-0088] dropped [MA-A-0111]
+year=5   pocket MA-A-0031: kept [MA-A-0031,MA-A-0024] dropped [MA-A-0026]
+year=5   pocket MA-A-0057: kept [MA-A-0057,MA-A-0055,MA-A-0060] dropped [MA-A-0062,MA-A-0065,MA-A-0054]
+year=5   pocket MA-B-0044: kept [MA-B-0044] dropped [MA-B-0032,MA-B-0055]
+year=5   pocket MA-A-0025: kept [MA-A-0025] dropped [MA-A-0010]
+year=5   pocket MA-B-0082: kept [MA-B-0082] dropped [MA-B-0089]
+year=5   pocket MA-B-0006: kept [MA-B-0006] dropped [MA-B-0005]
+year=5   pocket MA-A-0092: kept [MA-A-0092,MA-A-0110] dropped [MA-A-0085]
+year=5   pocket MA-B-0085: kept [MA-B-0085,MA-B-0093] dropped [MA-B-0092]
+year=5   pocket MA-B-0102: kept [MA-B-0102] dropped [MA-B-0090]
+year=5   pocket MA-B-0110: kept [MA-B-0110] dropped [MA-B-0119]
+year=5   pocket MA-B-0080: kept [MA-B-0080,MA-B-0068] dropped [MA-B-0073]
+year=5   pocket MA-B-0065: kept [MA-B-0065] dropped [MA-B-0067]
+year=5 closest cross-rack candidate pair=10.158 m; closest candidate pair overall=1.972 m
+CHECK year 0: base-engine candidate list at 261074a0 == this branch's base-eligible list: IDENTICAL
+CHECK year 5: base-engine candidate list at 261074a0 == this branch's base-eligible list: IDENTICAL

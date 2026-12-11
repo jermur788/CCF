@@ -1,0 +1,15 @@
+HEAD: 13970bec89fc80c0337a4f5b489ffc377ddd5a5c
+$ dotnet test tests/Core.Tests/bin/Release/net8.0/SitkaP1.Core.Tests.dll
+Microsoft (R) Test Execution Command Line Tool Version 17.8.1 (x64)
+Copyright (c) Microsoft Corporation.  All rights reserved.
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+Testhost process for source(s) '~/Development/CCF-HP-Worktrees/CCF-Multi-2D-CandidatePocketCapping-20261211/Tools/MultiRackSitkaP1Lab/tests/Core.Tests/bin/Release/net8.0/SitkaP1.Core.Tests.dll' exited with error: Error:
+  An assembly specified in the application dependencies manifest (testhost.deps.json) was not found:
+    package: 'Microsoft.Win32.Registry', version: '5.0.0'
+    path: 'lib/netstandard2.0/Microsoft.Win32.Registry.dll'
+. Please check the diagnostic logs for more information.
+
+Test Run Aborted.
+exit=1

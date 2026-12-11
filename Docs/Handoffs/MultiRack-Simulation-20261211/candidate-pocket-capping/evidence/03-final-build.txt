@@ -1,0 +1,16 @@
+HEAD: 13970bec89fc80c0337a4f5b489ffc377ddd5a5c
+dotnet: 8.0.134
+$ dotnet build MultiRackSitkaP1Lab.sln -c Release
+MSBuild version 17.8.64+8859a167a for .NET
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  SitkaP1.Core -> ~/Development/CCF-HP-Worktrees/CCF-Multi-2D-CandidatePocketCapping-20261211/Tools/MultiRackSitkaP1Lab/src/Core/bin/Release/net8.0/SitkaP1.Core.dll
+  SitkaP1.Cli -> ~/Development/CCF-HP-Worktrees/CCF-Multi-2D-CandidatePocketCapping-20261211/Tools/MultiRackSitkaP1Lab/src/Cli/bin/Release/net8.0/sitkap1.dll
+  SitkaP1.Core.Tests -> ~/Development/CCF-HP-Worktrees/CCF-Multi-2D-CandidatePocketCapping-20261211/Tools/MultiRackSitkaP1Lab/tests/Core.Tests/bin/Release/net8.0/SitkaP1.Core.Tests.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:14.25
+exit=0
