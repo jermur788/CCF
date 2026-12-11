@@ -40,6 +40,13 @@ internal static class SaveV3Format
     /// </summary>
     internal const string DeadwoodLifecycleBlockKey = "standingDeadwood";
 
+    /// <summary>
+    /// Deer stem-form damage: juvenile browse histories and the browse forks adults inherited. Written only when some juvenile
+    /// has been browsed or some adult carries a fork, so every other save is byte-identical. The key sorts after every block
+    /// that restores juveniles or recruits (birchAlder, scotsPine) and after standingDeadwood, so the records it names exist.
+    /// </summary>
+    internal const string StemFormDamageBlockKey = "stemFormDamage";
+
     /// <summary>Species blocks from this version onwards refer to the one woodland site block.</summary>
     internal const int SpeciesBlockVersionWithoutSite = 2;
 
