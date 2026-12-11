@@ -3,8 +3,8 @@
 // (mock Image, fake WebGL renderer; no browser, no GPU):
 //   A. the nine Pass 5 interactive LODs decode with the task packet's exact pins, byte sizes, per-node triangle counts and
 //      per-form reference dims (measured p95 crown radii); LOD2 is the 120-triangle impostor (MASK atlas, own key); the texture
-//      set is shared once; beech decodes exactly as on the base commit (oak Pass 2 R2 replaced the pilot oak in
-//      view25d-oak-pass2-20261211; its checks live in U28 test-oak-pass2.mjs);
+//      set is shared once; the oak Pass 2 R2 models decode exactly as on the base commit 66d0efe3 (beech Pass 2 replaced the
+//      pilot beech in view25d-beech-pass2-20261211; its checks live in U29 test-beech-pass2.mjs; the oak's in U28);
 //   B. all three growth forms are drawn; edge-form trees face their open side (+X) out of the rack with a bounded, varied yaw;
 //   C. LOD2 early-pop guard: a large tree panned partly past the viewport edge keeps its detailed LOD while its drawn geometry
 //      can still show, and a tree well off screen still drops to the far LOD; the LOD2 trunk stub meets its impostor crown;
@@ -77,19 +77,22 @@ const ATLAS = {
   'sitka-spruce-impostor-edge': [1860340, 'b6d630d914623580c8d8d7e1d1f31aede541e49225a6b413e6015da0d1b1a2f4'],
   'sitka-spruce-impostor-open': [1776802, '29fe3d892e7dcc3453010a53f7efc57406b3dc0bb8d3cb0501ddc7531c9d2a52'],
 };
-// Decoded beech TREES models on the base commit 74e90a7b (digest of every primitive's arrays + fields): the Pass 5 repack, and the
-// oak Pass 2 repack after it, must leave them unchanged (their blob offsets move, their data does not). The oak entries were
-// removed when oak Pass 2 R2 replaced the pilot oak (view25d-oak-pass2-20261211; U28 pins the Sitka and beech digests again).
-const BEECH_BASE = {
-  'beech:dominant:0': 'fd4a86ac489256d2e17435e2c20472dabb82d61510eef02b9627e53b952ad6b1',
-  'beech:dominant:1': '95a45cd390b9cbec3d18d6a668c1450583ab2ab8d9ffae8fbf1e9fa0ac49efdd',
-  'beech:dominant:2': '329c3395b92eb34c8cbb5733ba556a671067c503d67ce2e37cf76304992d3b0a',
-  'beech:mature:0': 'cdd914e6c5ca212ab7d6a9ef2bf159a437a7e13af4c2f9245bb063ed78518060',
-  'beech:mature:1': '2a6a8f7212e019bb1d3de3ec3bc1f89f33d41dbd5e86e7d426f2995a23af7b5b',
-  'beech:mature:2': '278baf1badcf0d8643afbfb4643469f7910d64835a08d763449691687298b1ab',
-  'beech:suppressed:0': '4d2642c6c06b74b2e193f024fd4016e285b600745ba3382cd059d9f1b25614a4',
-  'beech:suppressed:1': 'c51fa337a2a63168ddd59af542ef4681bb730c967a39af9f3eff34717dcd845c',
-  'beech:suppressed:2': '59e2b5fa76470201d8f777ee04cbacaa7c764a1c9cbcae3c944dff317655a01a',
+// Decoded oak Pass 2 R2 TREES models on the base commit 66d0efe3 (digest of every primitive's arrays + fields): the beech Pass 2
+// repack must leave them unchanged. The pilot-beech entries pinned here before were removed when beech Pass 2 replaced the pilot
+// beech (view25d-beech-pass2-20261211; U29 pins the Sitka and oak digests again).
+const OAK_BASE = {
+  'sessile-oak:dominant:0': '40b48238b54860d0800414f0c707c3c0962ff94009e6d4bf94a968df834f1742',
+  'sessile-oak:dominant:1': '619edd72181edaf3ff262df5fa3a676d525f60aab55a2fa6ff1ba49986c626fa',
+  'sessile-oak:dominant:2': '5c903bda12e1cc9648ac828a0cb1bcfca1f0a8b186eb87649be2ae457b490cb9',
+  'sessile-oak:mature:0': 'd7426906a81f70152aa1503c9aa572ff123e4bedde0fc2e95d07f824defd626f',
+  'sessile-oak:mature:1': '1eeb0289441ad7fbef0f5f7a0f54924779b56170eb3833c465e1def99325abac',
+  'sessile-oak:mature:2': '4ec264ca5e8f34755a657df948d508e895f7a37e9545a30af48bf46fdacb08be',
+  'sessile-oak:open:0': '0833f7dedef3e713a4c0e61e8020be616b70674444f7abfd25c4c4e6c458931f',
+  'sessile-oak:open:1': '270dfb100d6dc1ba7f3ddfc656f0f746427e05ac250f3a807cf6e551224aa5d7',
+  'sessile-oak:open:2': 'efb234b49cfd841d104bb6a553cfafb1113d093bfd5ae679e1edbbd38f4745ce',
+  'sessile-oak:suppressed:0': 'd65d01a5549db93692a8edd840cacc6daf6d08a4a2dccac9d550607b609a4e5c',
+  'sessile-oak:suppressed:1': '62002f5a830dee1d6da947fac8e2d5d16ea7787debb628f99f7bdf03598a64d8',
+  'sessile-oak:suppressed:2': '0a212ddc450c413591df462bc13c822c065ae4c174d164068e49389ab7fccbb4',
 };
 const modelDigest = (m) => {
   const h = createHash('sha256');
@@ -109,7 +112,7 @@ const TREES_LENS = new Set(treesProv.embeddedTextures.filter((t) => t.embedded).
 const PINE_LENS = new Set(prov('pine-provenance.json').embeddedTextures.map(uriLen));
 const PACK_LENS = new Set(['deadwood-provenance.json', 'regen-provenance.json'].flatMap((f) => prov(f).embeddedTextures.map((t) => t.base64Bytes)));
 const PATHS_LENS = new Set(prov('paths-road-provenance.json').embeddedTextures.map(uriLen));
-assert.equal(TREES_LENS.size, 13, 'the 13 embedded TREES textures have distinct data: URI lengths (11 before oak Pass 2)');
+assert.equal(TREES_LENS.size, 14, 'the 14 embedded TREES textures have distinct data: URI lengths (11 before oak Pass 2, 13 before beech Pass 2)');
 assert.ok([...TREES_LENS].every((n) => !PINE_LENS.has(n) && !PACK_LENS.has(n) && !PATHS_LENS.has(n)), 'TREES URI lengths collide with no other group');
 const groupOf = (src) => (TREES_LENS.has(src.length) ? 'trees' : PINE_LENS.has(src.length) ? 'pine' : PACK_LENS.has(src.length) ? 'packs'
   : PATHS_LENS.has(src.length) ? 'paths' : 'core');
@@ -214,8 +217,8 @@ ok(Object.entries(ATLAS).every(([k, [bytes, pin]]) => {
   treesProv.embeddedTextures.every((t) => (t.embedded ? 1 : 0) + (t.sharedWith ? 1 : 0) === 1) &&
   new Set(treesProv.embeddedTextures.map((t) => t.sha256)).size === treesProv.embeddedTextures.length,
   'textures embedded once each (zero duplication): three impostor atlases (1,634,908 / 1,860,340 / 1,776,802 B, pinned), the Pass 5 needle atlas, bark; the bark normal shared with pine');
-ok(Object.keys(BEECH_BASE).length === 9 && Object.entries(BEECH_BASE).every(([k, digest]) => modelDigest(trees.models[k]) === digest),
-  'the 9 beech TREES models decode exactly as on the base commit (every vertex / index / colour array, reference, source and material field)');
+ok(Object.keys(OAK_BASE).length === 12 && Object.entries(OAK_BASE).every(([k, digest]) => modelDigest(trees.models[k]) === digest),
+  'the 12 oak Pass 2 TREES model keys decode exactly as on the base commit 66d0efe3 (every vertex / index / colour array, reference, source and material field)');
 // The edge form's open side really is glTF +X: its crown reaches much further along +X than along -X; the interior form is centred.
 const reach = (m, sign) => Math.max(...m.primitives.filter((p) => p.node === 'Crown').map((p) => {
   let best = 0;
@@ -457,13 +460,13 @@ const dwFrame = { areaId: 'MA-DW', sceneRevision: 1, mapMode: 'tree', selection:
   const pendingBuilt = G1.buildStandScene(dwFrame, primsD);
   const stumpMesh = pendingBuilt.meshes.find((m) => m.name.startsWith('stump-fresh:sitka-spruce:'));
   const v2Stump = assets.deadwoodFor(SITKA, 'stump-fresh');
-  ok(assets.ready && assets.treesState === 'pending' && mocks.parked.trees.length === 13 && assets.deadwoodPack.state === 'pending' &&
+  ok(assets.ready && assets.treesState === 'pending' && mocks.parked.trees.length === 14 && assets.deadwoodPack.state === 'pending' &&
     pendingBuilt.coreState === 'ready' && pendingBuilt.treesState === 'pending' &&
     pendingBuilt.counts.assetStumps === 1 && pendingBuilt.counts.assetSnags === 1 && pendingBuilt.counts.assetLogs === 1 &&
     pendingBuilt.counts.stumps === 1 && pendingBuilt.counts.snags === 1 && pendingBuilt.counts.fallenLogs === 1 && pendingBuilt.counts.workshopStumps === 0 &&
     !pendingBuilt.meshes.some((m) => m.name === 'stump-body' || m.name === 'snag' || m.name === 'fallen-log') && Boolean(stumpMesh) &&
     v2Stump.primitives.every((p) => p.material.map && p.material.map.image),
-    'TREES pending (13 images held), CORE ready: the Sitka stump, snag and fallen log draw from the V2 asset pack on their decoded V2 textures; no procedural stand-in');
+    'TREES pending (14 images held), CORE ready: the Sitka stump, snag and fallen log draw from the V2 asset pack on their decoded V2 textures; no procedural stand-in');
   const sitkaSpecies = pendingBuilt.species.find((s) => s.speciesId === SITKA);
   const proxyIds = new Set();
   pendingBuilt.rootGroup.traverse((o) => { if (o.isInstancedMesh && o.name.endsWith(':pick-proxy') && !o.visible) for (const p of o.userData.lookup || []) if (p) proxyIds.add(p.treeId); });
@@ -522,8 +525,8 @@ globalThis.getComputedStyle = (x) => x.style;
   const a = A.createView25dRenderer();
   a.mount(element(), { initialFrame: dwFrame });
   const q0 = A.getActiveView25dDiagnostics();
-  ok(q0.assets.trees.state === 'pending' && mocks.parked.trees.length === 13 && q0.assets.assetRebuilds === 0 && q0.sitka.draws === 'hidden',
-    'mounted adapter: cold mount parks the 13 TREES images in their own group; living Sitka hidden, no rebuild yet');
+  ok(q0.assets.trees.state === 'pending' && mocks.parked.trees.length === 14 && q0.assets.assetRebuilds === 0 && q0.sitka.draws === 'hidden',
+    'mounted adapter: cold mount parks the 14 TREES images in their own group; living Sitka hidden, no rebuild yet');
   await mocks.release('core');
   await mocks.release('pine');
   const q1 = A.getActiveView25dDiagnostics();
@@ -562,7 +565,7 @@ const SITKA_DW_KEYS = ['cut-end', 'sitka-spruce-bark', 'sitka-spruce-bark-normal
   a.mount(element(), { initialFrame: dwFrame });
   const q0 = A.getActiveView25dDiagnostics();
   const pickProxyIds = (q, name) => (q.meshes.some((m) => m.name === name && m.role === 'pick-proxy' && m.count === 1));
-  ok(mocks.loadedCoreKeys.length === 17 && mocks.parked.ground.length === 1 && mocks.parked.core.length === 16 && mocks.parked.trees.length === 13 &&
+  ok(mocks.loadedCoreKeys.length === 17 && mocks.parked.ground.length === 1 && mocks.parked.core.length === 16 && mocks.parked.trees.length === 14 &&
     JSON.stringify(q0.assets.v2Deadwood[SITKA].textures) === JSON.stringify(SITKA_DW_KEYS) &&
     Object.values(q0.assets.v2Deadwood).every((g) => g.textures.every((k) => !GROUND_KEYS.has(k)) && g.state === 'pending'),
     `Sitka V2 deadwood waits on exactly the textures its stump / snag / log materials sample (${q0.assets.v2Deadwood[SITKA].textures.join(', ')}), no ground image`);

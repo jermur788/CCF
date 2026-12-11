@@ -1,5 +1,5 @@
 {
-  "command": "python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-trees.py --workshop <Realistic-Tree-Pilot-20261202>",
+  "command": "python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-trees.py --beech-workshop <WORKSHOP_ROOT>/European-Beech-Pass2-LOCKED [--workshop <Realistic-Tree-Pilot-20261202>]",
   "embeddedModels": [
     {
       "bytes": 3404204,
@@ -511,211 +511,394 @@
       "vertices": 190
     },
     {
-      "bytes": 2903416,
+      "bytes": 3792396,
+      "growthForm": "interior",
       "key": "beech:mature:0",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.9185,
-        "crownYMax": 23.1913,
-        "crownYMin": 6.529,
-        "trunkYMin": -0.2
+        "crownGeometryMaxRadius": 5.1301,
+        "crownReachMinusXM": 4.8707,
+        "crownReachPlusXM": 4.9261,
+        "crownYMax": 19.764,
+        "crownYMin": 5.929,
+        "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/M_BeechBark_1k->beech-bark",
-        "Crown/M_BeechBranch_1k->beech-bark",
-        "Crown/M_BeechFoliage_1k->beech-foliage"
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
       ],
-      "sha256": "c886702e01ac82851b7a6c175ab4ebaa382525430eeb451e3f07f319c552f952",
-      "source": "exports/beech-mature-lod0.glb",
+      "sha256": "d30ab2053602113d1729553599bbf9e35673284b886462e18060a89cfbe882cc",
+      "source": "exports/glb/beech_interior_lod0.glb",
       "triangles": {
-        "Crown": 9946,
-        "Total": 10198,
-        "Trunk": 252
+        "Crown": 10400,
+        "Total": 10800,
+        "Trunk": 400
       },
-      "vertices": 16915
+      "vertices": 18277
     },
     {
-      "bytes": 2340480,
+      "bytes": 3244424,
+      "growthForm": "interior",
       "key": "beech:mature:1",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.9737,
-        "crownYMax": 23.1728,
-        "crownYMin": 6.3534,
-        "trunkYMin": -0.2
+        "crownGeometryMaxRadius": 5.1466,
+        "crownReachMinusXM": 5.0065,
+        "crownReachPlusXM": 4.7201,
+        "crownYMax": 19.9065,
+        "crownYMin": 5.7366,
+        "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/M_BeechBark_1k->beech-bark",
-        "Crown/M_BeechBranch_1k->beech-bark",
-        "Crown/M_BeechFoliage_1k->beech-foliage"
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
       ],
-      "sha256": "ebe45f99fd627e6c05a9096f1b79df078aaf55a74f2c361550d7fa243f0b3dc3",
-      "source": "exports/beech-mature-lod1.glb",
+      "sha256": "b66edc7c2fe8dd0abb8c1c54b80b7e4099da573849684e0bb05ed61011287bcf",
+      "source": "exports/glb/beech_interior_lod1.glb",
       "triangles": {
-        "Crown": 2860,
-        "Total": 2944,
-        "Trunk": 84
+        "Crown": 3050,
+        "Total": 3190,
+        "Trunk": 140
       },
-      "vertices": 5111
+      "vertices": 5720
     },
     {
-      "bytes": 2120492,
+      "bytes": 3066636,
+      "growthForm": "interior",
       "key": "beech:mature:2",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.9422,
-        "crownYMax": 23.3772,
-        "crownYMin": 6.1356,
-        "trunkYMin": -0.2
+        "crownGeometryMaxRadius": 5.5974,
+        "crownReachMinusXM": 5.4296,
+        "crownReachPlusXM": 4.7737,
+        "crownYMax": 19.624,
+        "crownYMin": 5.53,
+        "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/M_BeechBark_1k->beech-bark",
-        "Crown/M_BeechBranch_1k->beech-bark",
-        "Crown/M_BeechFoliage_1k->beech-foliage"
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
       ],
-      "sha256": "8e8a8a442cca21ab3e23e786ef5afa814bbd069f7148a4f8e7340e9929a09174",
-      "source": "exports/beech-mature-lod2.glb",
+      "sha256": "61e115998c3802215ff7c33870c60d97406ddafd9dde5a569c62cc890d8ae194",
+      "source": "exports/glb/beech_interior_lod2.glb",
       "triangles": {
-        "Crown": 232,
-        "Total": 302,
-        "Trunk": 70
+        "Crown": 790,
+        "Total": 862,
+        "Trunk": 72
       },
-      "vertices": 472
+      "vertices": 1625
     },
     {
-      "bytes": 2879048,
+      "bytes": 3792396,
+      "growthForm": "interior",
       "key": "beech:dominant:0",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.787,
-        "crownYMax": 23.2537,
-        "crownYMin": 6.7603,
-        "trunkYMin": -0.2
+        "crownGeometryMaxRadius": 5.1301,
+        "crownReachMinusXM": 4.8707,
+        "crownReachPlusXM": 4.9261,
+        "crownYMax": 19.764,
+        "crownYMin": 5.929,
+        "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/M_BeechBark_1k->beech-bark",
-        "Crown/M_BeechBranch_1k->beech-bark",
-        "Crown/M_BeechFoliage_1k->beech-foliage"
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
       ],
-      "sha256": "d8a62acd3830b4b6bb78b7c3cdc0b082b772fa037780b46cd9e238cafdc8d916",
-      "source": "exports/beech-mature-s11-lod0.glb",
+      "sha256": "d30ab2053602113d1729553599bbf9e35673284b886462e18060a89cfbe882cc",
+      "source": "exports/glb/beech_interior_lod0.glb",
       "triangles": {
-        "Crown": 9452,
-        "Total": 9716,
-        "Trunk": 264
+        "Crown": 10400,
+        "Total": 10800,
+        "Trunk": 400
       },
-      "vertices": 16427
+      "vertices": 18277
     },
     {
-      "bytes": 2335560,
+      "bytes": 3244424,
+      "growthForm": "interior",
       "key": "beech:dominant:1",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.1822,
-        "crownYMax": 23.4498,
-        "crownYMin": 6.2354,
-        "trunkYMin": -0.2
+        "crownGeometryMaxRadius": 5.1466,
+        "crownReachMinusXM": 5.0065,
+        "crownReachPlusXM": 4.7201,
+        "crownYMax": 19.9065,
+        "crownYMin": 5.7366,
+        "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/M_BeechBark_1k->beech-bark",
-        "Crown/M_BeechBranch_1k->beech-bark",
-        "Crown/M_BeechFoliage_1k->beech-foliage"
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
       ],
-      "sha256": "6c64a52175d8f0dfd3921d3e4eea4bffef19c23c3faa38c33ebdbd67f66e6fbc",
-      "source": "exports/beech-mature-s11-lod1.glb",
+      "sha256": "b66edc7c2fe8dd0abb8c1c54b80b7e4099da573849684e0bb05ed61011287bcf",
+      "source": "exports/glb/beech_interior_lod1.glb",
       "triangles": {
-        "Crown": 2810,
-        "Total": 2894,
-        "Trunk": 84
+        "Crown": 3050,
+        "Total": 3190,
+        "Trunk": 140
       },
-      "vertices": 5006
+      "vertices": 5720
     },
     {
-      "bytes": 2119536,
+      "bytes": 3066636,
+      "growthForm": "interior",
       "key": "beech:dominant:2",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.1347,
-        "crownYMax": 23.8128,
-        "crownYMin": 5.3548,
-        "trunkYMin": -0.2
+        "crownGeometryMaxRadius": 5.5974,
+        "crownReachMinusXM": 5.4296,
+        "crownReachPlusXM": 4.7737,
+        "crownYMax": 19.624,
+        "crownYMin": 5.53,
+        "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/M_BeechBark_1k->beech-bark",
-        "Crown/M_BeechBranch_1k->beech-bark",
-        "Crown/M_BeechFoliage_1k->beech-foliage"
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
       ],
-      "sha256": "767acbdabf7dee774ffcbb8d7685806edb828aae7bc15fcf0880d5a38818fb14",
-      "source": "exports/beech-mature-s11-lod2.glb",
+      "sha256": "61e115998c3802215ff7c33870c60d97406ddafd9dde5a569c62cc890d8ae194",
+      "source": "exports/glb/beech_interior_lod2.glb",
       "triangles": {
-        "Crown": 220,
-        "Total": 290,
-        "Trunk": 70
+        "Crown": 790,
+        "Total": 862,
+        "Trunk": 72
       },
-      "vertices": 452
+      "vertices": 1625
     },
     {
-      "bytes": 2868892,
+      "bytes": 3792396,
+      "growthForm": "interior",
       "key": "beech:suppressed:0",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.8562,
-        "crownYMax": 23.0182,
-        "crownYMin": 6.5387,
-        "trunkYMin": -0.2
+        "crownGeometryMaxRadius": 5.1301,
+        "crownReachMinusXM": 4.8707,
+        "crownReachPlusXM": 4.9261,
+        "crownYMax": 19.764,
+        "crownYMin": 5.929,
+        "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/M_BeechBark_1k->beech-bark",
-        "Crown/M_BeechBranch_1k->beech-bark",
-        "Crown/M_BeechFoliage_1k->beech-foliage"
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
       ],
-      "sha256": "85343ff08c5d5451c50278e4ec0e49c29779bdc22756d30a9f2ca27baab07eb1",
-      "source": "exports/beech-mature-s17-lod0.glb",
+      "sha256": "d30ab2053602113d1729553599bbf9e35673284b886462e18060a89cfbe882cc",
+      "source": "exports/glb/beech_interior_lod0.glb",
       "triangles": {
-        "Crown": 9368,
-        "Total": 9644,
-        "Trunk": 276
+        "Crown": 10400,
+        "Total": 10800,
+        "Trunk": 400
       },
-      "vertices": 16206
+      "vertices": 18277
     },
     {
-      "bytes": 2344292,
+      "bytes": 3244424,
+      "growthForm": "interior",
       "key": "beech:suppressed:1",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.1327,
-        "crownYMax": 23.2284,
-        "crownYMin": 6.2059,
-        "trunkYMin": -0.2
+        "crownGeometryMaxRadius": 5.1466,
+        "crownReachMinusXM": 5.0065,
+        "crownReachPlusXM": 4.7201,
+        "crownYMax": 19.9065,
+        "crownYMin": 5.7366,
+        "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/M_BeechBark_1k->beech-bark",
-        "Crown/M_BeechBranch_1k->beech-bark",
-        "Crown/M_BeechFoliage_1k->beech-foliage"
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
       ],
-      "sha256": "13d2888699e5f16d95ee5a6f5d7bdabc132e994bd3d87b02fe65bd099bd642af",
-      "source": "exports/beech-mature-s17-lod1.glb",
+      "sha256": "b66edc7c2fe8dd0abb8c1c54b80b7e4099da573849684e0bb05ed61011287bcf",
+      "source": "exports/glb/beech_interior_lod1.glb",
       "triangles": {
-        "Crown": 2960,
-        "Total": 3044,
-        "Trunk": 84
+        "Crown": 3050,
+        "Total": 3190,
+        "Trunk": 140
       },
-      "vertices": 5184
+      "vertices": 5720
     },
     {
-      "bytes": 2121260,
+      "bytes": 3066636,
+      "growthForm": "interior",
       "key": "beech:suppressed:2",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.218,
-        "crownYMax": 23.4899,
-        "crownYMin": 5.6413,
-        "trunkYMin": -0.2
+        "crownGeometryMaxRadius": 5.5974,
+        "crownReachMinusXM": 5.4296,
+        "crownReachPlusXM": 4.7737,
+        "crownYMax": 19.624,
+        "crownYMin": 5.53,
+        "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/M_BeechBark_1k->beech-bark",
-        "Crown/M_BeechBranch_1k->beech-bark",
-        "Crown/M_BeechFoliage_1k->beech-foliage"
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
       ],
-      "sha256": "97ef08a42fe225ee450c796556c71fb509d4c147292a073b5f032b644012e571",
-      "source": "exports/beech-mature-s17-lod2.glb",
+      "sha256": "61e115998c3802215ff7c33870c60d97406ddafd9dde5a569c62cc890d8ae194",
+      "source": "exports/glb/beech_interior_lod2.glb",
       "triangles": {
-        "Crown": 242,
-        "Total": 312,
-        "Trunk": 70
+        "Crown": 790,
+        "Total": 862,
+        "Trunk": 72
       },
-      "vertices": 488
+      "vertices": 1625
+    },
+    {
+      "bytes": 3758824,
+      "growthForm": "edge",
+      "key": "beech:edge:0",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 7.2644,
+        "crownReachMinusXM": 2.8276,
+        "crownReachPlusXM": 7.2374,
+        "crownYMax": 19.3858,
+        "crownYMin": 4.0891,
+        "trunkYMin": -0.05
+      },
+      "primitives": [
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
+      ],
+      "sha256": "9bc94936cdc848fb92953beba3464bdd57c9be6cbef0e1c5490a0a394faf6a37",
+      "source": "exports/glb/beech_edge_lod0.glb",
+      "triangles": {
+        "Crown": 10400,
+        "Total": 10800,
+        "Trunk": 400
+      },
+      "vertices": 17438
+    },
+    {
+      "bytes": 3238168,
+      "growthForm": "edge",
+      "key": "beech:edge:1",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 7.3592,
+        "crownReachMinusXM": 2.9917,
+        "crownReachPlusXM": 7.3055,
+        "crownYMax": 19.552,
+        "crownYMin": 3.8648,
+        "trunkYMin": -0.05
+      },
+      "primitives": [
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
+      ],
+      "sha256": "eddd0b6aeec63237969ae5ba6c74eb4b92169064d0615bda26d4e65296385f2a",
+      "source": "exports/glb/beech_edge_lod1.glb",
+      "triangles": {
+        "Crown": 3050,
+        "Total": 3190,
+        "Trunk": 140
+      },
+      "vertices": 5564
+    },
+    {
+      "bytes": 3066628,
+      "growthForm": "edge",
+      "key": "beech:edge:2",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 7.7779,
+        "crownReachMinusXM": 3.2945,
+        "crownReachPlusXM": 7.7145,
+        "crownYMax": 19.4379,
+        "crownYMin": 3.527,
+        "trunkYMin": -0.05
+      },
+      "primitives": [
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
+      ],
+      "sha256": "e3fceb3a5bd819081acdc2d420665a9f9836b6554a10e44e5c051f44ade21b28",
+      "source": "exports/glb/beech_edge_lod2.glb",
+      "triangles": {
+        "Crown": 790,
+        "Total": 862,
+        "Trunk": 72
+      },
+      "vertices": 1625
+    },
+    {
+      "bytes": 3596304,
+      "growthForm": "open",
+      "key": "beech:open:0",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 9.473,
+        "crownReachMinusXM": 8.2986,
+        "crownReachPlusXM": 7.5757,
+        "crownYMax": 17.0439,
+        "crownYMin": 1.0436,
+        "trunkYMin": -0.05
+      },
+      "primitives": [
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
+      ],
+      "sha256": "c89c3792745fb88ef221de72302d07bcca8d3179fb419262db24991f08dab0e1",
+      "source": "exports/glb/beech_open_lod0.glb",
+      "triangles": {
+        "Crown": 10400,
+        "Total": 10740,
+        "Trunk": 340
+      },
+      "vertices": 13384
+    },
+    {
+      "bytes": 3215448,
+      "growthForm": "open",
+      "key": "beech:open:1",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 9.6355,
+        "crownReachMinusXM": 8.095,
+        "crownReachPlusXM": 7.2621,
+        "crownYMax": 17.2441,
+        "crownYMin": 0.7528,
+        "trunkYMin": -0.05
+      },
+      "primitives": [
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
+      ],
+      "sha256": "3251af166d59e063d22e2b05f4d9a3accbd185ae0f514628d17d92eb52079919",
+      "source": "exports/glb/beech_open_lod1.glb",
+      "triangles": {
+        "Crown": 3050,
+        "Total": 3176,
+        "Trunk": 126
+      },
+      "vertices": 4998
+    },
+    {
+      "bytes": 3066280,
+      "growthForm": "open",
+      "key": "beech:open:2",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 9.4471,
+        "crownReachMinusXM": 8.1204,
+        "crownReachPlusXM": 7.3552,
+        "crownYMax": 17.3128,
+        "crownYMin": 0.4915,
+        "trunkYMin": -0.05
+      },
+      "primitives": [
+        "Crown/Beech_Bark->beech-bark",
+        "Crown/Beech_Leaf->beech-foliage",
+        "Trunk/Beech_Bark->beech-bark"
+      ],
+      "sha256": "4e7af5eb3d179af1e9c62d8804fe27d2d0396982bc768eb23e686ae9c45ee950",
+      "source": "exports/glb/beech_open_lod2.glb",
+      "triangles": {
+        "Crown": 790,
+        "Total": 850,
+        "Trunk": 60
+      },
+      "vertices": 1618
     }
   ],
   "embeddedTextures": [
@@ -875,47 +1058,249 @@
     },
     {
       "byteIdenticalToGlbImageIn": 9,
-      "bytes": 391366,
+      "bytes": 182111,
       "channels": 3,
       "embedded": true,
-      "file": "textures/beech/beech_bark_albedo_1k.jpg",
-      "glbImage": "beech_bark_albedo_1k",
+      "file": "exports/textures/beech_bark_basecolor_1024.jpg",
+      "glbImage": "beech_bark_basecolor_1024",
       "key": "beech-bark",
       "mime": "image/jpeg",
       "role": "color",
-      "sha256": "a32627640ae04db05d072cecd0e87b3e03c478fc615da74664689aca7bbc26af",
+      "sha256": "ae511d03fb82d114a078d1855c32f2d6d0b56a0a14624c59f2a92b5ec4fcc8fe",
       "sharedWith": null,
       "size": "1024x1024"
     },
     {
       "byteIdenticalToGlbImageIn": 9,
-      "bytes": 237798,
+      "bytes": 310202,
       "channels": 3,
       "embedded": true,
-      "file": "textures/beech/beech_bark_nor_gl_1k.jpg",
-      "glbImage": "beech_bark_nor_gl_1k",
+      "file": "exports/textures/beech_bark_normal_1024.jpg",
+      "glbImage": "beech_bark_normal_1024",
       "key": "beech-bark-normal",
       "mime": "image/jpeg",
       "role": "normal",
-      "sha256": "280714d737155c2b5d0002845afe43be49f6a36c3b6d00a81985e16710a5ceef",
+      "sha256": "f598100450dc262523b60a7663809080425bc41bae0dee3da0fe49c86e969f7b",
       "sharedWith": null,
       "size": "1024x1024"
     },
     {
       "byteIdenticalToGlbImageIn": 9,
-      "bytes": 639508,
+      "bytes": 1174900,
       "channels": 4,
       "embedded": true,
-      "file": "textures/beech/beech_foliage_albedo_1k.png",
-      "glbImage": "beech_foliage_albedo_1k",
+      "file": "exports/textures/beech_leaf_atlas_basecolor_1024.png",
+      "glbImage": "beech_leaf_atlas_basecolor_1024",
       "key": "beech-foliage",
       "mime": "image/png",
       "role": "cutout",
-      "sha256": "800445a4b162cbcf9341cc7b716da72067beaf52675a0b7e7ba3ca563b5edbb4",
+      "sha256": "3adcf8b7dded85adcc8433ab437ef6436adb77147ed8ddd146e9875899ce2a9f",
+      "sharedWith": null,
+      "size": "1024x1024"
+    },
+    {
+      "byteIdenticalToGlbImageIn": 9,
+      "bytes": 1324930,
+      "channels": 3,
+      "embedded": true,
+      "file": "exports/textures/beech_leaf_atlas_normal_1024.png",
+      "glbImage": "beech_leaf_atlas_normal_1024",
+      "key": "beech-foliage-normal",
+      "mime": "image/png",
+      "role": "normal",
+      "sha256": "1211cfa7868a8ea65f1b40aac6ff74c9fd712a853398301da4bcd35879bc2f2a",
       "sharedWith": null,
       "size": "1024x1024"
     }
   ],
+  "europeanBeechPass2": {
+    "acceptedCaveats": [
+      "Eye-level crown underside darkness (about 52-60% of the ~40 deg view) - to be judged under live Three.js lighting",
+      "Small see-through gap on the edge form's +X flank in LOD0 at eye level",
+      "Isolated interior and edge crowns read as smooth ovals in solo outline",
+      "Repeating bark branch-scar marks in a vertical column on close-ups (0.35 m texture repeat)",
+      "LOD2 reads as a lumpy blob at eye level (visible silhouette about 9% smaller than Master)",
+      "Uniform green across all trees in demo renders (no per-tree tint)"
+    ],
+    "approval": {
+      "date": "2026-12-11",
+      "scope": "Approved to try as-is in the live 2.5D stand view (simulator trial). No further Blender rebuilds without explicit new owner authorisation."
+    },
+    "formOfVariant": {
+      "dominant": "interior",
+      "edge": "edge",
+      "mature": "interior",
+      "open": "open",
+      "suppressed": "interior"
+    },
+    "formRule": "The three art variants mature / dominant / suppressed (display hash) all draw the interior / woodland-grown form; the model keys beech:edge:<lod> and beech:open:<lod> are the woodland-margin and open-grown forms. The stand view (geometry.js beechGrowthFormAt) measures from the stem to the EXPOSED portions of its rack boundary (no other shown rack just beyond them, nor across an extraction-rack strip up to 5 m wide): none within max(BEECH_EDGE_MIN_M, engine crownRadiusM) -> interior; exposed only on one side -> edge, its open side (+X) turned along the outward normal of the nearest exposed portion; exposed on two sides at least 60 degrees apart (an outer corner, or a rack narrower than the crown band) -> open-grown. The countryside hedgerow beeches keep the interior form (see hedgerow). Presentation only: engine heightM / dbhCm / crownBaseM / radiusM still scale every form and nothing flows back to the engine.",
+    "forms": {
+      "edge": {
+        "files": {
+          "lod0": {
+            "bytes": 3758824,
+            "file": "exports/glb/beech_edge_lod0.glb",
+            "sha256": "9bc94936cdc848fb92953beba3464bdd57c9be6cbef0e1c5490a0a394faf6a37",
+            "triangles": {
+              "Crown": 10400,
+              "Total": 10800,
+              "Trunk": 400
+            }
+          },
+          "lod1": {
+            "bytes": 3238168,
+            "file": "exports/glb/beech_edge_lod1.glb",
+            "sha256": "eddd0b6aeec63237969ae5ba6c74eb4b92169064d0615bda26d4e65296385f2a",
+            "triangles": {
+              "Crown": 3050,
+              "Total": 3190,
+              "Trunk": 140
+            }
+          },
+          "lod2": {
+            "bytes": 3066628,
+            "file": "exports/glb/beech_edge_lod2.glb",
+            "sha256": "e3fceb3a5bd819081acdc2d420665a9f9836b6554a10e44e5c051f44ade21b28",
+            "triangles": {
+              "Crown": 790,
+              "Total": 862,
+              "Trunk": 72
+            }
+          }
+        },
+        "label": "Edge (woodland margin, +X = open side)",
+        "nominal": {
+          "crownBaseM": 6.4,
+          "crownRadiusM": 4.85,
+          "dbhM": 0.43,
+          "heightM": 19.6
+        },
+        "reference": {
+          "crownBaseM": 5.06,
+          "crownRadiusM": 4.853,
+          "dbhM": 0.43,
+          "heightM": 19.774
+        },
+        "variant": "edge"
+      },
+      "interior": {
+        "files": {
+          "lod0": {
+            "bytes": 3792396,
+            "file": "exports/glb/beech_interior_lod0.glb",
+            "sha256": "d30ab2053602113d1729553599bbf9e35673284b886462e18060a89cfbe882cc",
+            "triangles": {
+              "Crown": 10400,
+              "Total": 10800,
+              "Trunk": 400
+            }
+          },
+          "lod1": {
+            "bytes": 3244424,
+            "file": "exports/glb/beech_interior_lod1.glb",
+            "sha256": "b66edc7c2fe8dd0abb8c1c54b80b7e4099da573849684e0bb05ed61011287bcf",
+            "triangles": {
+              "Crown": 3050,
+              "Total": 3190,
+              "Trunk": 140
+            }
+          },
+          "lod2": {
+            "bytes": 3066636,
+            "file": "exports/glb/beech_interior_lod2.glb",
+            "sha256": "61e115998c3802215ff7c33870c60d97406ddafd9dde5a569c62cc890d8ae194",
+            "triangles": {
+              "Crown": 790,
+              "Total": 862,
+              "Trunk": 72
+            }
+          }
+        },
+        "label": "Interior (woodland-grown)",
+        "nominal": {
+          "crownBaseM": 6.1,
+          "crownRadiusM": 4.6,
+          "dbhM": 0.43,
+          "heightM": 20.0
+        },
+        "reference": {
+          "crownBaseM": 6.641,
+          "crownRadiusM": 4.536,
+          "dbhM": 0.4291,
+          "heightM": 19.998
+        },
+        "variant": "mature"
+      },
+      "open": {
+        "files": {
+          "lod0": {
+            "bytes": 3596304,
+            "file": "exports/glb/beech_open_lod0.glb",
+            "sha256": "c89c3792745fb88ef221de72302d07bcca8d3179fb419262db24991f08dab0e1",
+            "triangles": {
+              "Crown": 10400,
+              "Total": 10740,
+              "Trunk": 340
+            }
+          },
+          "lod1": {
+            "bytes": 3215448,
+            "file": "exports/glb/beech_open_lod1.glb",
+            "sha256": "3251af166d59e063d22e2b05f4d9a3accbd185ae0f514628d17d92eb52079919",
+            "triangles": {
+              "Crown": 3050,
+              "Total": 3176,
+              "Trunk": 126
+            }
+          },
+          "lod2": {
+            "bytes": 3066280,
+            "file": "exports/glb/beech_open_lod2.glb",
+            "sha256": "4e7af5eb3d179af1e9c62d8804fe27d2d0396982bc768eb23e686ae9c45ee950",
+            "triangles": {
+              "Crown": 790,
+              "Total": 850,
+              "Trunk": 60
+            }
+          }
+        },
+        "label": "Open-grown (released)",
+        "nominal": {
+          "crownBaseM": 3.0,
+          "crownRadiusM": 8.3,
+          "dbhM": 0.43,
+          "heightM": 17.2
+        },
+        "reference": {
+          "crownBaseM": 2.284,
+          "crownRadiusM": 7.616,
+          "dbhM": 0.43,
+          "heightM": 17.526
+        },
+        "variant": "open"
+      }
+    },
+    "hedgerow": "Countryside hedgerow beeches (beech-01 / -02 / -03) draw the interior form. Neither the open form (LOD1 / LOD2 max radial reach 9.64 m at 17.5 m) nor the interior form (5.60 m at 20.0 m) fits the hedgerow beech clearance envelope of the countryside surround module (crownEnvelopeM 4.98-5.22 m at refHeightM 23 m), so the hedgerow layer narrows only the beech crown horizontally to that envelope (HEDGEROW_MODEL_MAP crownEnvelopeRatio in geometry.js) until the surround lane widens it.",
+    "lod2": "a simplified 3D leaf-card silhouette derived from LOD1 (600-900 triangles) on the same Beech_Bark / Beech_Leaf materials: no impostor material, no crown shell (accepted caveat: reads as a lumpy blob at eye level)",
+    "materials": "Beech_Bark (OPAQUE, normal scale 1.0, trunk + crown branches) -> beech-bark; Beech_Leaf (MASK, glTF default cutoff 0.5, double-sided) -> beech-foliage, cut out at ASSET_FOLIAGE_ALPHA_TEST 0.45 like every TREES cut-out, with the leaf atlas normal map beech-foliage-normal at the GLB normal scale 1.0",
+    "orientation": "Root empty Beech_<form>_LOD<n> with identity transform; glTF +Y up; origin at the stem base; the edge form opens toward glTF +X (yawed out of the rack at display time).",
+    "status": "OWNER APPROVED + LOCKED (Pass 2)",
+    "supersedes": "the pilot beech (Realistic-Tree-Pilot exports/beech-mature{,-s11,-s17}-lod{0,1,2}.glb, textures/beech/)",
+    "triangleBudgets": {
+      "lod0": [
+        8000,
+        12000
+      ],
+      "lod1": [
+        2400,
+        3400
+      ],
+      "lod2": [
+        600,
+        900
+      ]
+    }
+  },
   "generator": "view25d/assets/pack-trees.py",
   "inputsFromArchivedCopies": {},
   "lodSlots": {
@@ -936,37 +1321,39 @@
     }
   },
   "manifestAtGeneration": {
-    "location": "exports/asset-manifest.json",
-    "sha256": "059bc2e17a368f6ce4ba973ba2c9b64ee4c4b395e178a2cf2b2267ca6076b9d5",
+    "beechSha256": "27be661c648d5ba56e840d61238ac047b896965c052da7271176ad91986dfb29",
+    "location": "carried over (Realistic-Tree-Pilot workshop not supplied)",
+    "sha256": null,
     "status": {
-      "beech": "PILOT CANDIDATE (beech pass, 3 Dec 2026; owner visually approved 3 Dec 2026; beech-only polish pass applied after approval, approved build archived in archive/beech-approved-20261203/) - standalone, not integrated",
+      "beech": "OWNER APPROVED + LOCKED (Pass 2)",
       "sessile-oak": "OWNER APPROVED + LOCKED (sessile oak pass 2 R2 'Irish oak crown lobes & solid summer foliage', 10 Dec 2026); standalone workshop asset, not integrated",
       "sitka-spruce": "OWNER APPROVED + LOCKED (Sitka pass 5 'Coillte colour & feathery needles', approved 10 Dec 2026) - standalone, not integrated. No further Sitka rebuilds; changes need new owner authorisation."
     }
   },
   "materialMapping": {
-    "bark": "Beech: ONE MeshLambertMaterial shared by trunk bark and crown branches: map=beech-bark (sRGB JPEG), normalMap=beech-bark-normal (OpenGL), GLB normal scale, vertexColors. Oak Pass 2: sessile-oak-bark (trunk, 2.6) and sessile-oak-branch (crown limbs, 1.6), both on the sessile-oak-bark maps. Sitka: two bark materials sampling the same maps (sitka-spruce-bark map + the Scots pine lower-bark normal, shared): sitka-spruce-bark (trunk stem, GLB normal scale 3.2) and sitka-spruce-branch (crown branch tubes + dead stubs, GLB normal scale 2.0). Each GLB baseColorFactor (Sitka branch 0.62, deadwood 0.55) is folded into that primitive's COLOR_0 tint offline (identical Lambert result), and primitives of the same node + material are merged, to keep draw calls within budget",
-    "foliage": "one MeshLambertMaterial per species: map=<species>-foliage (sRGB PNG, alpha cut-out alphaTest 0.45 = GLB MASK cutoff), DoubleSide, vertexColors (COLOR_0 per-card tint); no foliage normal map",
+    "bark": "Beech Pass 2: ONE MeshLambertMaterial beech-bark shared by the trunk and the crown branches: map=beech-bark (sRGB JPEG), normalMap=beech-bark-normal (OpenGL), GLB normal scale 1.0, vertexColors. Oak Pass 2: sessile-oak-bark (trunk, 2.6) and sessile-oak-branch (crown limbs, 1.6), both on the sessile-oak-bark maps. Sitka: two bark materials sampling the same maps (sitka-spruce-bark map + the Scots pine lower-bark normal, shared): sitka-spruce-bark (trunk stem, GLB normal scale 3.2) and sitka-spruce-branch (crown branch tubes + dead stubs, GLB normal scale 2.0). Each GLB baseColorFactor (Sitka branch 0.62, deadwood 0.55) is folded into that primitive's COLOR_0 tint offline (identical Lambert result), and primitives of the same node + material are merged, to keep draw calls within budget",
+    "foliage": "one MeshLambertMaterial per species: map=<species>-foliage (sRGB PNG, alpha cut-out alphaTest 0.45; the GLB MASK cutoff is 0.45 for Sitka / oak and the glTF default 0.5 for beech), DoubleSide, vertexColors (COLOR_0 per-card tint); no foliage normal map except beech Pass 2 (normalMap=beech-foliage-normal, the GLB leaf atlas normal, scale 1.0)",
     "ignored": "roughness/metallic factors and KHR_materials_specular (Lambert materials like the other species)",
     "impostor": "Sitka LOD2: one MeshLambertMaterial per growth form, map=sitka-spruce-impostor-<form> (its own key, distinct from the LOD0/LOD1 needle atlas), alpha cut-out alphaTest 0.45, DoubleSide, vertexColors, no normal map",
     "oakShell": "Oak LOD2: one MeshLambertMaterial per growth form, map=sessile-oak-impostor-<form> (opaque RGB crown-shell bake, its own key), alphaTest 0.45 (no effect on the opaque texture), DoubleSide, vertexColors, no normal map"
   },
   "notEmbedded": {
     "2k-textures": "the 1k set is what every LOD references; 2k / disp / roughness maps are master-only.",
-    "foliage-normal-maps": "<species>_foliage_normal_1k.png are not embedded (lean bundle; the V2 species had none).",
-    "masters": "*-master.glb (~0.5M triangles) are for offline renders, not mass instancing."
+    "beech-workshop-sources": "the beech workshop blend/, sources/, references/, comparisons/, scripts/ and *_master.glb are never read or packed.",
+    "foliage-normal-maps": "Sitka / oak <species>_foliage_normal_1k.png are not embedded (lean bundle; the V2 species had none). The beech Pass 2 leaf atlas normal map IS embedded (beech-foliage-normal).",
+    "masters": "*-master.glb / *_master.glb (65k-500k triangles) are for offline renders, not mass instancing."
   },
   "output": {
-    "binaryBlobBytes": 4166828,
-    "dedupBytesSaved": 14764,
-    "dedupHits": 25,
-    "embeddedTextureBytes": 9844682,
+    "binaryBlobBytes": 4274024,
+    "dedupBytesSaved": 14100,
+    "dedupHits": 22,
+    "embeddedTextureBytes": 11568153,
     "file": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js (generated TREES block only)",
-    "generatedBlockBytes": 18792705,
-    "generatedBlockSha256": "b466e11e9610fbcdfe542e788d815ef159f76fce81a13bca5a1770918303334a",
+    "generatedBlockBytes": 21253312,
+    "generatedBlockSha256": "9eafefa0c1e7e358b1e647f2c1817634c0677cf5e6eeb278a8be5867c7db4357",
     "sharedTextureBytesNotEmbedded": 469004
   },
-  "python": "3.12.3",
+  "python": "3.14.4",
   "sessileOakPass2": {
     "approval": {
       "by": "owner",
@@ -1286,16 +1673,19 @@
     "status": "OWNER APPROVED + LOCKED (Sitka pass 5 'Coillte colour & feathery needles', approved 10 Dec 2026) - standalone, not integrated. No further Sitka rebuilds; changes need new owner authorisation."
   },
   "source": {
+    "beechManifestSha256": "27be661c648d5ba56e840d61238ac047b896965c052da7271176ad91986dfb29",
+    "beechWorkshop": "European-Beech-Pass2-LOCKED (owner asset workshop; exports/glb/ + exports/textures/): European beech Pass 2",
+    "beechWorkshopRoot": "passed as --beech-workshop (<WORKSHOP_ROOT>/European-Beech-Pass2-LOCKED; read only, never written)",
     "glbSha256": {
-      "exports/beech-mature-lod0.glb": "c886702e01ac82851b7a6c175ab4ebaa382525430eeb451e3f07f319c552f952",
-      "exports/beech-mature-lod1.glb": "ebe45f99fd627e6c05a9096f1b79df078aaf55a74f2c361550d7fa243f0b3dc3",
-      "exports/beech-mature-lod2.glb": "8e8a8a442cca21ab3e23e786ef5afa814bbd069f7148a4f8e7340e9929a09174",
-      "exports/beech-mature-s11-lod0.glb": "d8a62acd3830b4b6bb78b7c3cdc0b082b772fa037780b46cd9e238cafdc8d916",
-      "exports/beech-mature-s11-lod1.glb": "6c64a52175d8f0dfd3921d3e4eea4bffef19c23c3faa38c33ebdbd67f66e6fbc",
-      "exports/beech-mature-s11-lod2.glb": "767acbdabf7dee774ffcbb8d7685806edb828aae7bc15fcf0880d5a38818fb14",
-      "exports/beech-mature-s17-lod0.glb": "85343ff08c5d5451c50278e4ec0e49c29779bdc22756d30a9f2ca27baab07eb1",
-      "exports/beech-mature-s17-lod1.glb": "13d2888699e5f16d95ee5a6f5d7bdabc132e994bd3d87b02fe65bd099bd642af",
-      "exports/beech-mature-s17-lod2.glb": "97ef08a42fe225ee450c796556c71fb509d4c147292a073b5f032b644012e571",
+      "exports/glb/beech_edge_lod0.glb": "9bc94936cdc848fb92953beba3464bdd57c9be6cbef0e1c5490a0a394faf6a37",
+      "exports/glb/beech_edge_lod1.glb": "eddd0b6aeec63237969ae5ba6c74eb4b92169064d0615bda26d4e65296385f2a",
+      "exports/glb/beech_edge_lod2.glb": "e3fceb3a5bd819081acdc2d420665a9f9836b6554a10e44e5c051f44ade21b28",
+      "exports/glb/beech_interior_lod0.glb": "d30ab2053602113d1729553599bbf9e35673284b886462e18060a89cfbe882cc",
+      "exports/glb/beech_interior_lod1.glb": "b66edc7c2fe8dd0abb8c1c54b80b7e4099da573849684e0bb05ed61011287bcf",
+      "exports/glb/beech_interior_lod2.glb": "61e115998c3802215ff7c33870c60d97406ddafd9dde5a569c62cc890d8ae194",
+      "exports/glb/beech_open_lod0.glb": "c89c3792745fb88ef221de72302d07bcca8d3179fb419262db24991f08dab0e1",
+      "exports/glb/beech_open_lod1.glb": "3251af166d59e063d22e2b05f4d9a3accbd185ae0f514628d17d92eb52079919",
+      "exports/glb/beech_open_lod2.glb": "4e7af5eb3d179af1e9c62d8804fe27d2d0396982bc768eb23e686ae9c45ee950",
       "exports/sessile-oak-mature-lod0.glb": "63a6d90771adf5f6b3ea74dd0200544e09585ddf139000b2283c7753f1283167",
       "exports/sessile-oak-mature-lod1.glb": "e424031495271199706b46a20d183698380cfa7e5c51e769649cbd11a70db707",
       "exports/sessile-oak-mature-lod2.glb": "448af11e76b6b562ceb1321d3f9b627d5f91d3062b5fa7d917ff0aefbc94b337",
@@ -1313,14 +1703,28 @@
       "exports/sitka-spruce-mature-open-lod2.glb": "47f08ee22c6cb4ebe949e3fe188c5977de480c22d384e7d91d79d8095a0cb4db"
     },
     "inputFallbacks": {},
-    "licenceNote": "Workshop reports/PROVENANCE-AND-LICENCES.md and reports/OAK-PASS2-PROVENANCE.md: geometry, foliage atlases and the oak crown-shell bakes original (procedural, Blender); bark from Poly Haven CC0 scans, regraded (Sitka keeps the deepened pine-bark stand-in by owner ruling; oak Pass 2 bark is CC0 tree_bark_03 regraded). Publication/licensing acceptance is a separate owner gate.",
+    "licenceNote": "Workshop reports/PROVENANCE-AND-LICENCES.md and reports/OAK-PASS2-PROVENANCE.md: geometry, foliage atlases and the oak crown-shell bakes original (procedural, Blender); bark from Poly Haven CC0 scans, regraded (Sitka keeps the deepened pine-bark stand-in by owner ruling; oak Pass 2 bark is CC0 tree_bark_03 regraded). Beech Pass 2: the beech workshop reports/PROVENANCE-AND-LICENCES.md (own Blender Python growth + spray scripts, no commercial add-ons). Publication/licensing acceptance is a separate owner gate.",
     "manifestSha256": "059bc2e17a368f6ce4ba973ba2c9b64ee4c4b395e178a2cf2b2267ca6076b9d5",
     "referenceDimensions": {
       "beech": {
-        "crownBaseM": 8.0,
-        "crownRadiusM": 4.1,
-        "dbhM": 0.4,
-        "heightM": 23.0
+        "edge": {
+          "crownBaseM": 5.06,
+          "crownRadiusM": 4.853,
+          "dbhM": 0.43,
+          "heightM": 19.774
+        },
+        "interior": {
+          "crownBaseM": 6.641,
+          "crownRadiusM": 4.536,
+          "dbhM": 0.4291,
+          "heightM": 19.998
+        },
+        "open": {
+          "crownBaseM": 2.284,
+          "crownRadiusM": 7.616,
+          "dbhM": 0.43,
+          "heightM": 17.526
+        }
       },
       "sessile-oak": {
         "interior": {
@@ -1357,12 +1761,14 @@
         }
       }
     },
-    "referenceNote": "Beech: the workshop manifest referenceDimensions (europeanBeech), the same values as the V2 mature model. Sitka Pass 5 and oak Pass 2 R2: per growth form, the design heightM / dbhM / crownBaseM (manifest sitkaPass5.growthForms / sessileOakPass2.growthForms) with the MEASURED visible crown radius (master p95) as crownRadiusM. The existing trunk/crown scaling formula (assetTreeTransforms) applies unchanged with the engine heightM / dbhCm / crownBaseM / radiusM. Art calibration only, not engine data.",
-    "statusNote": "Sitka spruce Pass 5 is OWNER APPROVED + LOCKED (manifest sitkaPass5.approval.locked, 2026-12-10). Sessile oak Pass 2 R2 is OWNER APPROVED + LOCKED (manifest sessileOakPass2.approval.locked, 2026-12-10); it supersedes the pilot oak. Beech keeps its earlier approved files.",
+    "referenceNote": "Sitka Pass 5 and oak Pass 2 R2: per growth form, the design heightM / dbhM / crownBaseM (manifest sitkaPass5.growthForms / sessileOakPass2.growthForms) with the MEASURED visible crown radius (master p95) as crownRadiusM. Beech Pass 2: per growth form, the MEASURED heightM / dbhM / crownRadiusM / crownBaseM of the form master (beech manifest files[].measured). The existing trunk/crown scaling formula (assetTreeTransforms) applies unchanged with the engine heightM / dbhCm / crownBaseM / radiusM. Art calibration only, not engine data.",
+    "sitkaOakCarrySha256": "bf04f900c84102347faebc8d00f7bca1fbe5690c9b029d0cebb90164112d7215",
+    "statusNote": "Sitka spruce Pass 5 is OWNER APPROVED + LOCKED (manifest sitkaPass5.approval.locked, 2026-12-10). Sessile oak Pass 2 R2 is OWNER APPROVED + LOCKED (manifest sessileOakPass2.approval.locked, 2026-12-10); it supersedes the pilot oak. European beech Pass 2 is OWNER APPROVED + LOCKED (beech manifest ownerApproval, 2026-12-11); it supersedes the pilot beech (exports/beech-mature{,-s11,-s17}-lod*.glb and textures/beech/).",
     "textureSha256": {
-      "textures/beech/beech_bark_albedo_1k.jpg": "a32627640ae04db05d072cecd0e87b3e03c478fc615da74664689aca7bbc26af",
-      "textures/beech/beech_bark_nor_gl_1k.jpg": "280714d737155c2b5d0002845afe43be49f6a36c3b6d00a81985e16710a5ceef",
-      "textures/beech/beech_foliage_albedo_1k.png": "800445a4b162cbcf9341cc7b716da72067beaf52675a0b7e7ba3ca563b5edbb4",
+      "exports/textures/beech_bark_basecolor_1024.jpg": "ae511d03fb82d114a078d1855c32f2d6d0b56a0a14624c59f2a92b5ec4fcc8fe",
+      "exports/textures/beech_bark_normal_1024.jpg": "f598100450dc262523b60a7663809080425bc41bae0dee3da0fe49c86e969f7b",
+      "exports/textures/beech_leaf_atlas_basecolor_1024.png": "3adcf8b7dded85adcc8433ab437ef6436adb77147ed8ddd146e9875899ce2a9f",
+      "exports/textures/beech_leaf_atlas_normal_1024.png": "1211cfa7868a8ea65f1b40aac6ff74c9fd712a853398301da4bcd35879bc2f2a",
       "textures/oak-pass2/oak_bark_albedo_1k.jpg": "17f57db17d000ccee78f6ed21d3da3ca0ba25502d9169e40b93457a7a7a21000",
       "textures/oak-pass2/oak_bark_nor_gl_1k.jpg": "a58506e9ef0920de43a0183be7f24d8a459e483a8ac96139e5e4c3224171f9e8",
       "textures/oak-pass2/oak_foliage_albedo_1k.png": "3c3340947fc8ed54d5b7abc5febad436c77bee8a847001dd2b78acbc2b2a76e0",
@@ -1375,14 +1781,16 @@
       "textures/sitka/sitka_impostor_albedo.png": "291521a72b940e6243a5cb5c66f8c9aa165b824ac69e666435e10cdd0f8ec318",
       "textures/sitka/sitka_open_impostor_albedo.png": "29fe3d892e7dcc3453010a53f7efc57406b3dc0bb8d3cb0501ddc7531c9d2a52"
     },
-    "workshop": "Realistic-Tree-Pilot-20261202 (owner asset workshop; exports/ + textures/{sitka,oak-pass2,beech}/)",
-    "workshopRoot": "passed as --workshop (the owner asset-workshop root; read only, never written)"
+    "workshop": "Realistic-Tree-Pilot-20261202 (owner asset workshop; exports/ + textures/{sitka,oak-pass2}/): Sitka spruce Pass 5 and sessile oak Pass 2 R2",
+    "workshopRoot": "passed as --workshop (the owner asset-workshop root; read only, never written). Optional: without it the Sitka / oak portion of the TREES block is carried over byte-for-byte from the committed geometry.js under the SITKA_OAK_CARRY_SHA256 pin (pack-trees.py); with it that portion is rebuilt and must reproduce the pin"
   },
   "variantMapping": {
     "beech": {
-      "dominant": "exports/beech-mature-s11",
-      "mature": "exports/beech-mature",
-      "suppressed": "exports/beech-mature-s17"
+      "dominant": "exports/glb/beech_interior",
+      "edge": "exports/glb/beech_edge",
+      "mature": "exports/glb/beech_interior",
+      "open": "exports/glb/beech_open",
+      "suppressed": "exports/glb/beech_interior"
     },
     "sessile-oak": {
       "dominant": "exports/sessile-oak-mature",
@@ -1396,5 +1804,5 @@
       "suppressed": "exports/sitka-spruce-mature-open"
     }
   },
-  "zlib": "1.3"
+  "zlib": "1.3.1"
 }
