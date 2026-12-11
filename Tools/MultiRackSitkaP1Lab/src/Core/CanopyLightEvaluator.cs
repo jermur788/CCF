@@ -205,18 +205,28 @@ public static class CanopyLightEvaluator
         foreach (var tree in living)
         {
             if (!tree.IsLiving) continue;
-            float dx = x - tree.XM;
-            float dz = z - tree.ZM;
-            float distance = (float)Math.Sqrt(dx * dx + dz * dz);
-            float reach = tree.CrownRadiusM * ShadeReachPerCrownRadius + ShadeBufferM;
-            float lateral = Clamp01(1f - distance / reach);
-            float vertical = Clamp01(tree.HeightM / VerticalFullHeightM);
-            float influence = Clamp01(lateral * vertical);
+            float influence = ShadeAt(x, z, tree).Influence;
             gap *= 1f - influence;
             if (influence > 0f && owner is not null && owner[tree.TreeId] != areaId) crossBorder++;
         }
         float canopy = Clamp01(1f - gap);
         return (1f - canopy, crossBorder);
+    }
+
+    /// <summary>
+    /// One tree's factor of the light kernel at (x, z), in float32 with Unity's exact operation order: the distance d, the
+    /// shade reach r × 1 + 2.5 m and influence = clamp01(clamp01(1 − d/reach) × clamp01(h/8)). This is the single per-tree
+    /// formula: <see cref="LightIndexAt"/>, <see cref="ContributorsAt"/> and the planting-spot inspector all call it.
+    /// </summary>
+    internal static (float DistanceM, float ReachM, float Influence) ShadeAt(float x, float z, AnnualTree tree)
+    {
+        float dx = x - tree.XM;
+        float dz = z - tree.ZM;
+        float distance = (float)Math.Sqrt(dx * dx + dz * dz);
+        float reach = tree.CrownRadiusM * ShadeReachPerCrownRadius + ShadeBufferM;
+        float lateral = Clamp01(1f - distance / reach);
+        float vertical = Clamp01(tree.HeightM / VerticalFullHeightM);
+        return (distance, reach, Clamp01(lateral * vertical));
     }
 
     private static float Clamp01(float value) => value < 0f ? 0f : value > 1f ? 1f : value;
@@ -236,13 +246,7 @@ public static class CanopyLightEvaluator
         foreach (var tree in livingInTreeIdOrder)
         {
             if (!tree.IsLiving) continue;
-            float dx = x - tree.XM;
-            float dz = z - tree.ZM;
-            float distance = (float)Math.Sqrt(dx * dx + dz * dz);
-            float reach = tree.CrownRadiusM * ShadeReachPerCrownRadius + ShadeBufferM;
-            float lateral = Clamp01(1f - distance / reach);
-            float vertical = Clamp01(tree.HeightM / VerticalFullHeightM);
-            if (Clamp01(lateral * vertical) > 0f) ids.Add(tree.TreeId);
+            if (ShadeAt(x, z, tree).Influence > 0f) ids.Add(tree.TreeId);
         }
         return ids.AsReadOnly();
     }
