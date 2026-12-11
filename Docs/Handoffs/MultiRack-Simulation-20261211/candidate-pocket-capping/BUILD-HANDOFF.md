@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Objective | Cap each tight pocket of Crop Tree candidates to its top 1–3 closely matched contenders. Clear the candidate flag from stems inside an already-designated Crop Tree's spacing zone. |
-| Repository | `jermur788/CCF`, lab `Tools/MultiRackSitkaP1Lab` |
+| Repository | CCF (GitHub `origin`), lab `Tools/MultiRackSitkaP1Lab` |
 | Base | `261074a0ef766c20a7968a56d368b851952671a1` (`origin/integration/2d-sim` head; unchanged after the start-of-task fetch) |
 | Branch | `feat/multi-2d-candidate-pocket-capping-v1` (new) |
 | Last code commit | `13970bec89fc80c0337a4f5b489ffc377ddd5a5c` (tests). The Core commit before it is `62d5b05e`. |
