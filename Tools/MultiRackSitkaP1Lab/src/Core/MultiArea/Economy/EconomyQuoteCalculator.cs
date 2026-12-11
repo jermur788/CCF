@@ -263,7 +263,10 @@ internal static class EconomyQuoteCalculator
                     if (!treesByKey.TryGetValue((areaId, treeId), out var tree)) continue;
                     string speciesId = root.Phase2?.SpeciesIdOf(tree.TreeId) ?? Phase2Species.SitkaId;
                     var pruning = root.Stage4?.PruningOf(tree.TreeId) ?? TreePruningState.Unpruned;
-                    var yield = D062TimberAssortmentEngine.GradeStem(tree, speciesId, pruning,
+                    // A browse fork inherited from the tree's juvenile years, embedded in the butt-log zone, reaches the grader
+                    // as BrowseFormDamage; its existing exclusion rules decide the cost. No fork: None, the grade is unchanged.
+                    var stemQuality = BrowseFormDamageRules.GradingFlags(root.Phase2?.BrowseForkHeightOf(tree.TreeId));
+                    var yield = D062TimberAssortmentEngine.GradeStem(tree, speciesId, pruning, stemQuality,
                         tightEarlyStocking: root.ScotsPine?.IsTight(tree.TreeId) ?? false,
                         woodlandCi: (connectedWoodland ??= CrownModel.Woodland(treesByKey.Values)).Length == 0
                             ? 0f : CrownModel.WoodlandCompetition(tree, connectedWoodland).Ci);
