@@ -529,7 +529,8 @@ const mainLoader = registerHooks({
     }
     return { format: 'module', source: source + `
 const __probe = globalThis.__ccfProbe;
-export { onKeyDown, SHORTCUT_HANDLERS, focusMapViewport, tabKeyContext, handleQuickMark, makeMapFocusable, removeFellThenCrop };
+export { onKeyDown, SHORTCUT_HANDLERS, focusMapViewport, tabKeyContext, handleQuickMark, makeMapFocusable, removeFellThenCrop, handleMapIntent, candidateHaloLists, inspectCandidatesIn, buildAreaFrame };
+export function __setCropInspection(value) { cropInspection = value; }
 export function __setStandView(value) { standViewAvailable = value; }
 export function __mapPressFocus() { return mapPressFocus; }
 ` };
@@ -1228,6 +1229,60 @@ checkAsync('S01 Skip to Review opens a confirmation on Cancel and sends nothing;
   } finally {
     Object.assign(bindings, saved);
     hooks.focusMapAfterTimeStep = savedFocus;
+  }
+});
+
+check('I01 Inspect Stand open: 1-5 tick through the inspection key path, a Preview Fell rank-toggle intent ticks the same way, filters off still feed it', () => {
+  freshWoodland();
+  main.__setCropInspection({ treeId: 'C1', inerted: [] });
+  try {
+    for (const key of ['1', '3']) assert.ok(press({ key, code: 'Digit' + key }).defaultPrevented, key + ' taken by the open inspection');
+    assert.ok(!press({ key: 't', code: 'KeyT' }).defaultPrevented, 'T is not a page key inside the inspection (the stand view takes it)');
+    // The intent the stand view's Preview Fell click emits (inspect-stand-clarity: the click on a drawn rival crown).
+    main.handleMapIntent({ kind: 'rank-toggle', areaId: 'r1', treeId: 'K2', rank: 2, pressed: false, disabled: false });
+    assert.deepEqual(callsOf('toggleDraft').map(([, id, on]) => [id, on]), [['K1', true], ['K3', true], ['K2', true]]);
+    assert.equal(callsOf('setLens').length + callsOf('onAdvance').length + callsOf('sendAdvance').length + callsOf('run').length, 0,
+      'no lens switch, no time step, no command');
+    // Candidate filters off: the stand view's halos stay empty, while the inspection gets each rack's cached engine candidates.
+    state.candidates = { key: store.rootKey(), crop: [{ areaId: 'r1', treeId: 'P1' }, { areaId: 'r2', treeId: 'X9' }], habitat: [{ areaId: 'r1', treeId: 'K5' }] };
+    assert.deepEqual(main.candidateHaloLists(), { crop: [], habitat: [] }, 'normal stand view unchanged with the filters off');
+    assert.deepEqual(JSON.parse(JSON.stringify(main.inspectCandidatesIn('r1'))), { crop: [{ areaId: 'r1', treeId: 'P1' }], habitat: [{ areaId: 'r1', treeId: 'K5' }] });
+    assert.deepEqual(JSON.parse(JSON.stringify(main.inspectCandidatesIn('r3'))), { crop: [], habitat: [] });
+  } finally {
+    main.__setCropInspection(null);
+    state.candidates = null;
+  }
+});
+
+check('I02 Inspect Stand floor light: each rack carries the engine light cells whatever the page overlay; the painted overlay is unchanged', () => {
+  freshWoodland();
+  const savedStage4 = state.stage4;
+  const savedOverlay = state.overlay;
+  const savedScenes = state.scenes;
+  const square = (x, z) => [{ xm: x, zm: z }, { xm: x + 2.5, zm: z }, { xm: x + 2.5, zm: z + 2.5 }, { xm: x, zm: z + 2.5 }];
+  const ground = [[0, 0, 0.8], [1, 0, 0.3], [2, 0, 0]].map(([column, row, lightIndex]) => ({ column, row, lightIndex, polygon: square(column * 2.5, 0),
+    centreU: 0, centreV: 0, centreXM: column * 2.5 + 1.25, centreZM: 1.25, elevationM: 0 }));
+  state.stage4 = { areas: [{ areaId: 'r1', ground, trees: [], canopy: { fallenDeadwood: [] } }] };
+  state.scenes = { r1: [] };
+  const area = { areaId: 'r1', trees: [], extent: { minXM: 0, minZM: 0, sideM: 40 }, polygon: square(0, 0), areaM2Exact: 1600, areaHa: 0.16, stand: { livingCount: 0 } };
+  const ctx = { dl: null, pendingPlantingsList: [], approvedPlantingsList: [], moistureSite: null };
+  try {
+    state.overlay = 'off';
+    const off = main.buildAreaFrame(area, ctx);
+    assert.deepEqual(off.overlayCells, [], 'overlay off: the stand view still paints nothing');
+    // Light index 0 gets no paint from the page's light ramp, so it is left out exactly as the Light overlay leaves it out.
+    assert.deepEqual(off.inspectLightCells.map((c) => [c.column, c.lightIndex]), [[0, 0.8], [1, 0.3]], 'the inspection gets the engine cells');
+    assert.ok(off.inspectLightCells.every((c) => typeof c.colour === 'string' && Number(c.opacity) > 0 && c.polygon.length === 4));
+    state.overlay = 'light';
+    const lit = main.buildAreaFrame(area, ctx);
+    assert.deepEqual(JSON.parse(JSON.stringify(lit.inspectLightCells)), JSON.parse(JSON.stringify(off.inspectLightCells)), 'same cells as with the overlay off');
+    assert.deepEqual(JSON.parse(JSON.stringify(lit.overlayCells)), JSON.parse(JSON.stringify(off.inspectLightCells)), 'and exactly the Light overlay\'s own cells');
+    state.overlay = 'undergrowth';
+    assert.equal(main.buildAreaFrame(area, ctx).inspectLightCells.length, 2, 'another overlay shown: still the light cells');
+  } finally {
+    state.stage4 = savedStage4;
+    state.overlay = savedOverlay;
+    state.scenes = savedScenes;
   }
 });
 

@@ -12,6 +12,7 @@ import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, creat
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, VIEW_MODES, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
+import { DEFAULT_BLOW_UP, DEFAULT_LIGHT_MODE, DEFAULT_TAG_MODE, LIGHT_MODES, TAG_LAYOUT, TAG_MODES, createBadgeShifter, createInspectStandOverlay, inspectStandInputsOf, inspectStandKeyAction, nearestTreeAt } from './turntable.js';
 
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
@@ -492,6 +493,7 @@ export function createView25dRenderer() {
       inspection.layer.renderOffscreen(renderer, camera);
     }
     renderer.render(scene, camera);
+    if (inspection) refreshInspectOverlay(inspection); // Inspect Stand rims, markers and tags follow the camera
     lastRenderMs = performance.now() - t0;
     renderCount += 1;
     updateHudReadouts();
@@ -955,7 +957,8 @@ export function createView25dRenderer() {
     const p = hoverPending;
     hoverPending = null;
     if (!p || !mounted || hoverHold) return;
-    if (inspection) { hideHover('inspection'); setTreeCursor(false); return; } // the inspection only looks: nothing to pick
+    // The inspection picks nothing; hovering a tree there only shows its Inspect Stand tag and readout.
+    if (inspection) { hideHover('inspection'); inspectHoverAt(inspection, p.x, p.y); return; }
     // Hover names a tree only where a click would pick one: hitTestClientPoint ignores trees outside Select Tree mode.
     if (!lastFrame || lastFrame.mapMode !== 'tree') { hideHover('mode'); setTreeCursor(false); return; }
     const pick = treePickAt(p.x, p.y);
@@ -1310,6 +1313,8 @@ export function createView25dRenderer() {
     const ins = inspection;
     if (!ins || ins.layer || !scene || !currentBuild) return;
     const assets = primitives && primitives.assets;
+    const inputs = inspectStandInputsOf(lastFrame, ins.model);
+    ins.inputsKey = inputs.key;
     ins.layer = createInspectionLayer({
       model: ins.model,
       groundAt: (x, z) => sampleTargetGroundY(x, z),
@@ -1321,11 +1326,21 @@ export function createView25dRenderer() {
       // Competitors the player has ticked for felling are drawn see-through, as they would be once felled. A tick changes
       // the frame's draft, which rebuilds the stand and re-attaches the inspection, so this is always current.
       proposedIds: new Set(lastFrame && Array.isArray(lastFrame.draftIds) ? lastFrame.draftIds : []),
+      // Inspect Stand clarity: patch blow-up, the engine light cells and candidate lists already in the frame, light mode, wire.
+      blowUp: ins.blowUp,
+      lightCells: inputs.lightCells,
+      lightMode: ins.lightMode,
+      topWire: ins.topWire,
+      cropCandidateIds: inputs.cropIds,
+      habitatCandidateIds: inputs.habitatIds,
     });
     scene.add(ins.layer.group);
     // Only the management marks fade as a whole; everything else in the stand and the countryside is kept as drawn.
     ins.fader = createMaterialFader([currentBuild.rootGroup], { keep: (obj) => !isInspectionMarkObject(obj) });
     ins.hider = createStandTreeHider({ standBatches: currentBuild.pickableTreeMeshes, assetLayer: currentBuild.assetLayer });
+    // The ranked badges stay on top and follow their rivals to the blown-up places (put back exactly on detach).
+    ins.badgeShifter = createBadgeShifter(currentBuild.rootGroup.getObjectByName('competitor-badges'), (id) => ins.layer.shiftOf(id));
+    syncInspectHud(ins);
     ins.attachments += 1;
     refreshInspectionBlockers(ins, true);
     setInspectionProgress(ins, ins.progress);
@@ -1343,6 +1358,10 @@ export function createView25dRenderer() {
       ins.hider.restore();
       ins.hider = null;
     }
+    if (ins.badgeShifter) {
+      ins.badgeShifter.restore();
+      ins.badgeShifter = null;
+    }
     ins.blockerAngles = null;
     ins.blockerKey = null;
     if (ins.layer) {
@@ -1350,6 +1369,126 @@ export function createView25dRenderer() {
       ins.layer = null;
     }
     if (renderer) renderer.shadowMap.needsUpdate = true;
+  }
+
+  // ---- Inspect Stand clarity and floor light (2026-12-10; display only) ------------------------------------------------
+  // The screen overlay (turntable.js createInspectStandOverlay) draws the rival rims, crown markers, overtopping callouts and
+  // tags over the canvas and adds its controls to the page's inspection bar. Nothing here changes the frame, the draft or
+  // the engine: a click on a rival sends the same 'rank-toggle' intent as a click on its badge in the stand view.
+
+  function syncInspectHud(ins) {
+    if (!ins || !ins.overlay) return;
+    ins.overlay.sync({ lightMode: ins.lightMode, lightAvailable: Boolean(ins.layer && ins.layer.lightAvailable), tagMode: ins.tagMode,
+      blowUp: ins.blowUp, topWire: ins.topWire });
+    ins.overlayTopPx = null; // the bar may have grown: measured again on the next draw
+  }
+
+  // Pixels at the top of the view covered by the inspection bar (measured after the overlay added its controls).
+  function inspectOverlayTop(ins) {
+    if (ins.overlayTopPx !== null && ins.overlayTopPx !== undefined) return ins.overlayTopPx;
+    let top = ins.insets.top;
+    const bar = byId('crop-inspect-bar');
+    if (bar && !bar.hidden && containerEl && typeof bar.getBoundingClientRect === 'function' && typeof containerEl.getBoundingClientRect === 'function') {
+      const b = bar.getBoundingClientRect();
+      const c = containerEl.getBoundingClientRect();
+      if (b && c && b.height > 0) top = Math.max(top, b.bottom - c.top + 8);
+    }
+    ins.overlayTopPx = top;
+    return top;
+  }
+
+  const overlayPoint = new Vector3();
+  function refreshInspectOverlay(ins) {
+    if (!ins || !ins.overlay || !ins.layer || !camera) return null;
+    const { w, h } = containerSize();
+    if (ins.overlaySizeKey !== w + 'x' + h) { ins.overlaySizeKey = w + 'x' + h; ins.overlayTopPx = null; } // resized: measure the bar again
+    const worldHeight = (camera.top - camera.bottom) / Math.max(camera.zoom, 1e-4);
+    camera.updateMatrixWorld();
+    ins.overlayResult = ins.overlay.update({
+      opacity: ins.progress,
+      items: ins.layer.overlayItems(),
+      // View pixels plus depth (normalised device z: smaller is nearer the camera), so the nearest drawn crown wins a click.
+      project: (x, y, z) => {
+        overlayPoint.set(x, y, z).project(camera);
+        return { x: (overlayPoint.x + 1) * 0.5 * w, y: (1 - overlayPoint.y) * 0.5 * h, depth: overlayPoint.z };
+      },
+      pxPerM: h / Math.max(worldHeight, 1e-4),
+      viewport: { width: w, height: h, top: inspectOverlayTop(ins), bottom: ins.insets.bottom > 0 ? ins.insets.bottom : TAG_LAYOUT.bottomBarPx,
+        left: ins.insets.left, right: ins.insets.right },
+      tagMode: ins.tagMode,
+      hoverId: ins.hoverId,
+      topWire: ins.topWire,
+      lightAvailable: ins.layer.lightAvailable,
+    });
+    return ins.overlayResult;
+  }
+
+  // Client coordinates -> overlay pixels (the overlay covers the stand container).
+  function inspectLocalPoint(clientX, clientY) {
+    const r = containerEl && typeof containerEl.getBoundingClientRect === 'function' ? containerEl.getBoundingClientRect() : { left: 0, top: 0 };
+    return { x: clientX - r.left, y: clientY - r.top };
+  }
+
+  // Hover inside the Inspect Stand: the tree under the pointer gets its tag, crown footprint and readout (pointer cursor on rivals).
+  function inspectHoverAt(ins, clientX, clientY) {
+    const targets = ins.overlayResult ? ins.overlayResult.targets : [];
+    let id = null;
+    let clickId = null;
+    if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
+      const p = inspectLocalPoint(clientX, clientY);
+      id = nearestTreeAt(targets, p.x, p.y);
+      clickId = nearestTreeAt(targets, p.x, p.y, { solidOnly: true });
+    }
+    // Pointer cursor exactly where a click would preview-fell a rival (previewFellAt uses the same rule).
+    setTreeCursor(Boolean(clickId) && targets.some((t) => t.treeId === clickId && t.role === 'rival') && !presses.active);
+    if (id === ins.hoverId) return id;
+    ins.hoverId = id;
+    refreshInspectOverlay(ins);
+    return id;
+  }
+
+  // Preview Fell from a click on a rival: the page ticks or unticks it in the Fell draft exactly as for a badge click in the
+  // stand view (no cut, no time step, no engine call from here). Returns the intent payload, or null for no rival.
+  function previewFellAt(ins, clientX, clientY) {
+    if (!ins || ins.phase !== 'open' || !lastFrame || !lastFrame.competition || lastFrame.competition.targetTreeId !== ins.model.crop.treeId) return null;
+    const p = inspectLocalPoint(clientX, clientY);
+    const targets = ins.overlayResult ? ins.overlayResult.targets : [];
+    // The nearest solid crown drawn under the pointer (see-through neighbours never block a click on the rival behind them).
+    const id = nearestTreeAt(targets, p.x, p.y, { solidOnly: true });
+    const target = targets.find((t) => t.treeId === id && t.role === 'rival');
+    if (!target) return null;
+    const entry = (lastFrame.competition.topFive || [])[target.rank - 1];
+    if (!entry || entry.treeId !== id) return null;
+    const payload = { areaId: lastFrame.selection && lastFrame.selection.areaId ? lastFrame.selection.areaId : null, treeId: id, rank: target.rank,
+      pressed: (lastFrame.draftIds || []).includes(id), disabled: Boolean(entry.blockedReason) };
+    lastCompetitorToggle = { ...payload, inspect: true, atMs: Number(performance.now().toFixed(1)) };
+    emitIntent(createMapIntent(MAP_INTENT_KINDS.RANK_TOGGLE, payload));
+    return payload;
+  }
+
+  // One Inspect Stand control: 'light' (off | map | shafts), 'tags' (hover | all), 'blow-up' (1 | 1.65), 'top-wire' (toggle).
+  function applyInspectOption(ins, kind, value) {
+    if (!ins || inspection !== ins || ins.phase === 'closing') return false;
+    if (kind === 'light' && LIGHT_MODES.includes(value)) {
+      ins.lightMode = value;
+      if (ins.layer) ins.layer.setLightMode(value);
+    } else if (kind === 'tags' && TAG_MODES.includes(value)) {
+      ins.tagMode = value;
+    } else if (kind === 'top-wire') {
+      ins.topWire = value === 'toggle' ? !ins.topWire : value === true || value === 'on';
+      if (ins.layer) ins.layer.setTopWire(ins.topWire);
+    } else if (kind === 'blow-up' && Number(value) >= 1) {
+      if (Number(value) === ins.blowUp) return true;
+      ins.blowUp = Number(value);
+      // The layer is rebuilt at the new spread (same progress); the stand is put back and taken over again exactly.
+      detachInspectionScene();
+      attachInspectionScene();
+    } else {
+      return false;
+    }
+    syncInspectHud(ins);
+    drawNow();
+    return true;
   }
 
   function cancelInspectionFlight(ins) {
@@ -1474,9 +1613,21 @@ export function createView25dRenderer() {
       flights: 0,
       attachments: 0,
       keyGoal: null,
+      // Inspect Stand clarity: patch blow-up (1.65x by default), floor light, tags, Crop Top Wire, hovered tree, overlay.
+      blowUp: Number(spec.blowUp) >= 1 ? Number(spec.blowUp) : DEFAULT_BLOW_UP,
+      lightMode: LIGHT_MODES.includes(spec.lightMode) ? spec.lightMode : DEFAULT_LIGHT_MODE,
+      tagMode: DEFAULT_TAG_MODE,
+      topWire: true,
+      hoverId: null,
+      badgeShifter: null,
+      overlay: null,
+      overlayResult: null,
+      overlayTopPx: null,
     };
     if (ins.crownAidPaused) primitives.setCrownOpacity(false); // before the fader records and the layer clones the materials
     inspection = ins;
+    ins.overlay = createInspectStandOverlay({ host: containerEl, bar: byId('crop-inspect-bar'),
+      onChange: (change) => applyInspectOption(ins, change.kind, change.value) });
     attachInspectionScene();
     controls.enabled = false;
     // The camera moves only once the stand is ready to be drawn mid-flight, so the flight is smooth the first time too.
@@ -1549,6 +1700,11 @@ export function createView25dRenderer() {
     if (!ins) return;
     cancelInspectionFlight(ins);
     detachInspectionScene();
+    if (ins.overlay) {
+      ins.overlay.dispose(); // the SVG layer and the controls it added to the inspection bar
+      ins.overlay = null;
+      ins.overlayResult = null;
+    }
     if (ins.crownAidPaused && primitives && !primitives.disposed) primitives.setCrownOpacity(true);
     if (camera && controls) {
       // Slide the orbit point along the sightline to the ground so the picture stays in place on close.
@@ -1655,6 +1811,12 @@ export function createView25dRenderer() {
       cropTreeId: ins.model.crop.treeId,
       preparedMs: ins.preparedMs,
       cycles: inspectionCycles,
+      blowUp: ins.blowUp,
+      lightMode: ins.lightMode,
+      lightAvailable: Boolean(ins.layer && ins.layer.lightAvailable),
+      tagMode: ins.tagMode,
+      topWire: ins.topWire,
+      hoverId: ins.hoverId,
     });
   }
 
@@ -1904,6 +2066,7 @@ export function createView25dRenderer() {
       lastPointer = null;
       hideHover('exit');
       setTreeCursor(false);
+      if (inspection && inspection.hoverId) { inspection.hoverId = null; refreshInspectOverlay(inspection); }
       // Leaving an unfocused canvas ends the key scope: stop any glide now. A focused canvas keeps gliding.
       if (!(canvasEl && document.activeElement === canvasEl)) stopKeyPan();
     };
@@ -1929,7 +2092,17 @@ export function createView25dRenderer() {
     // Window capture phase, so the keys are claimed before the page's own shortcuts (the global `w` = Work Plan) when, and
     // only when, cameraKeyAllowed says the 2.5D view owns them. Otherwise the event is left completely untouched.
     onKeyDown = (event) => {
-      if (inspection) return; // the page sends the inspection its orbit / zoom keys itself
+      if (inspection) {
+        // The page sends the inspection its orbit / zoom keys itself. Only T is taken here, and only while inspecting:
+        // it switches the Inspect Stand tags between Hover and All (no page shortcut changes).
+        const typing = isTypingTarget(event.target) || isTypingTarget(typeof document !== 'undefined' ? document.activeElement : null);
+        if (inspectStandKeyAction(event, typing) === 'toggle-tags') {
+          event.preventDefault();
+          event.stopPropagation();
+          applyInspectOption(inspection, 'tags', inspection.tagMode === 'all' ? 'hover' : 'all');
+        }
+        return;
+      }
       const key = cameraPanKeyOf(event);
       if (!key) return;
       if (!cameraKeyAllowed(keyScopeContext(event))) {
@@ -1972,7 +2145,11 @@ export function createView25dRenderer() {
       lastPointer = { x: event.clientX, y: event.clientY };
       refreshCursorSoon(); // also after a 'released' chord, so the cursor does not stay on grab
       if (press.kind === 'released') return;
-      if (inspection) return; // inspecting only: no selection, rank toggle or quick mark from a click
+      // Inspecting: no selection or quick mark from a click; a plain left click on a rival previews felling it (Fell draft).
+      if (inspection) {
+        if (press.kind === 'click' && press.button === 0) previewFellAt(inspection, event.clientX, event.clientY);
+        return;
+      }
       if (press.button !== 0) {
         tryQuickMark(press.button, press.travelPx);
         return;
@@ -2048,6 +2225,12 @@ export function createView25dRenderer() {
     if (!mounted || !lastFrame) return;
     updateFrustum();
     rebuildSceneIfNeeded(lastFrame, false);
+    // Inspect Stand: the page reads the engine candidate lists when the inspection opens, so they can arrive in a later frame
+    // without a stand rebuild. Take the stand again (exact restore, same progress) when those inputs or the light cells change.
+    if (inspection && inspection.layer && inspectStandInputsOf(lastFrame, inspection.model).key !== inspection.inputsKey) {
+      detachInspectionScene();
+      attachInspectionScene();
+    }
     drawNow();
   }
 
@@ -2254,6 +2437,17 @@ export function createView25dRenderer() {
         hider: inspection && inspection.hider ? inspection.hider.stats() : null,
         assetHidden: currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.stats().hidden : null,
         blockerRefreshes: inspection ? inspection.blockerRefreshes : 0,
+        // Inspect Stand overlay (display only): what the last frame drew over the canvas and how many badges follow the blow-up.
+        overlay: inspection && inspection.overlayResult ? {
+          drawing: Boolean(inspection.overlay && inspection.overlay.drawing),
+          tagsShown: inspection.overlayResult.tags.filter((t) => t.shown).length,
+          tagsCrowded: inspection.overlayResult.tags.filter((t) => t.crowded).length,
+          rims: inspection.overlayResult.rims.map((r) => ({ treeId: r.treeId, strength: r.strength })),
+          callouts: inspection.overlayResult.callouts.map((c) => c.text),
+          markers: inspection.overlayResult.markers.length,
+          readout: inspection.overlayResult.readout.slice(),
+        } : null,
+        badgesMoved: inspection && inspection.badgeShifter ? inspection.badgeShifter.moved : 0,
         flights: inspection ? inspection.flights : 0,
         attachments: inspection ? inspection.attachments : 0,
         controls: controls ? { enabled: controls.enabled, enablePan: controls.enablePan, mouseButtons: { ...controls.mouseButtons },

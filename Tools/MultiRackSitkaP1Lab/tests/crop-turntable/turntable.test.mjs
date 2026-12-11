@@ -704,7 +704,7 @@ check('tree sets: the Crop Tree and drawn competitors are solid, near neighbours
   for (const id of ['R1-200', 'R1-101', 'R1-020', 'R1-777']) assert.ok(!sets.solid.has(id) && !sets.ghost.has(id), id + ' is not kept');
 });
 
-check('a competitor ticked for felling is drawn see-through (as it would be once felled); its ring keeps its rank colour', () => {
+check('a competitor ticked for felling is drawn see-through (faintly, over a stump: Preview Fell); its ring keeps its rank colour', () => {
   const sets = inspectionTreeSets(model, new Set(['R1-009', 'R1-777']));
   assert.ok(!sets.solid.has('R1-009') && sets.ghost.has('R1-009'), 'ticked competitor moves to the see-through copies');
   assert.ok(sets.solid.has('R1-040') && sets.solid.has('R1-001'), 'unticked competitors and the Crop Tree stay solid');
@@ -716,8 +716,30 @@ check('a competitor ticked for felling is drawn see-through (as it would be once
   assert.equal(ticked.stats().ghostTrees, plain.stats().ghostTrees + 1);
   assert.ok(ticked.coveredTreeIds().has('R1-009'), 'the stand still hands that tree over');
   assert.ok(meshesOf(ticked.group).some((o) => o.isLine && o.material.name === 'inspection-rim-competitor-2'), 'rank 2 ring colour kept');
+  // Inspect Stand Preview Fell (2026-12-10): the ticked competitor is the felled set, drawn with the fainter felled flag over a stump.
+  assert.deepEqual([...sets.felled], ['R1-009']);
+  assert.ok(meshesOf(ticked.ghostIdScene).some((o) => o.isInstancedMesh && o.count > 0 && o.material.uniforms.uIsFar.value === 2), 'felled flag in the ID pass');
+  assert.equal(ticked.stats().clarity.previewFelled, 1);
+  assert.ok(meshesOf(ticked.group).some((o) => o.isMesh && o.material.name === 'inspection-preview-stump'), 'a stump where it stood');
   plain.dispose();
   ticked.dispose();
+});
+
+check('Inspect Stand clarity: other selected Crop Trees stay solid; the 1.65x blow-up moves only the inspected trees', () => {
+  const withCrop = buildTurntableModel({ items: items.map((i) => (i.treeId === 'R1-102' ? { ...i, isCrop: true } : i)), competition: report }, 'R1-001');
+  const sets = inspectionTreeSets(withCrop);
+  assert.ok(sets.solid.has('R1-102') && !sets.ghost.has('R1-102'), 'a nearby selected Crop Tree is never see-through');
+  assert.equal(TurntableModule.DEFAULT_BLOW_UP, 1.65);
+  const stand = standFixture();
+  const flat = openLayer(stand);
+  const blown = openLayer(stand, { blowUp: TurntableModule.DEFAULT_BLOW_UP });
+  assert.equal(flat.blowUp, 1, 'a bare layer shows true positions');
+  assert.equal(flat.stats().clarity.movedTrees, 0);
+  assert.ok(blown.stats().clarity.movedTrees > 0 && blown.shiftOf('R1-001') === null && blown.shiftOf('R1-040') !== null, 'the Crop Tree stays, its rivals move out');
+  assert.equal(blown.shiftOf('R1-200'), null, 'trees beyond the inspection are never moved');
+  assert.equal(blown.stats().footprints, flat.stats().footprints, 'the same floor marks, at the drawn places');
+  flat.dispose();
+  blown.dispose();
 });
 
 check('the layer draws the real models: solid trees at full detail, ghosts at middle detail, other trees only once in the way', () => {
