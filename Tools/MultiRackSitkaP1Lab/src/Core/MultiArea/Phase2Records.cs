@@ -33,6 +33,12 @@ internal sealed record PlantedJuvenile(string JuvenileId, string AreaId, string 
 {
     /// <summary>Living and not yet promoted: the only juveniles the annual step advances and a shelter can target.</summary>
     public bool IsActive => Alive && PromotedTreeId is null;
+
+    /// <summary>
+    /// Deer browse history of the leading shoot (stem-form damage). Never browsed by default, so every older record, save and
+    /// constructor call keeps its meaning; it is saved only in the optional Version 3 <c>stemFormDamage</c> block.
+    /// </summary>
+    public JuvenileBrowseHistory BrowseHistory { get; init; } = JuvenileBrowseHistory.Unbrowsed;
 }
 
 /// <summary>
@@ -143,6 +149,20 @@ internal sealed record MultiAreaPhase2State(
     int NextPatchNumber,
     IReadOnlyList<Phase2YearAccount> Accounts)
 {
+    private static readonly IReadOnlyDictionary<string, float> NoBrowseForks =
+        new Dictionary<string, float>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Adult trees that inherited a persistent browse fork from their juvenile years: tree ID → the height (m) at which the
+    /// fork is embedded. A tree not in it has no browse form damage (every genesis adult, every adult promoted from an
+    /// abundance band, and every adult of a woodland without deer). Saved only in the optional Version 3
+    /// <c>stemFormDamage</c> block.
+    /// </summary>
+    public IReadOnlyDictionary<string, float> BrowseForkedTrees { get; init; } = NoBrowseForks;
+
+    /// <summary>The embedded browse-fork height of an adult tree, or null when it carries none.</summary>
+    public float? BrowseForkHeightOf(string treeId) => BrowseForkedTrees.TryGetValue(treeId, out var height) ? height : null;
+
     /// <summary>The species of a tree: the broadleaf, or null for Sitka.</summary>
     public Phase2Species? BroadleafOf(string treeId) =>
         TreeSpecies.TryGetValue(treeId, out var id) ? Phase2Species.BroadleafOrNull(id) : null;

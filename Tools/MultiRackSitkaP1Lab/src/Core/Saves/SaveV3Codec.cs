@@ -180,6 +180,15 @@ internal static class SaveV3Codec
             encodedBlocks.Add(deadwoodCodec.BlockKey, new SaveV3Block(deadwoodCodec.CurrentBlockVersion, deadwoodCodec.Encode(root)));
         }
 
+        // Deer stem-form damage: written only when some juvenile was browsed or some adult inherited a fork, so an undamaged
+        // woodland's save is byte-identical to one written before this feature.
+        if (StemFormDamageFeatureBlockCodec.HasState(root))
+        {
+            if (!reg.TryGetCodec(SaveV3Format.StemFormDamageBlockKey, out var formCodec) || formCodec is null)
+                throw new P1Refusal("SaveRequiredBlockMissing", "stemFormDamage codec is not registered");
+            encodedBlocks.Add(formCodec.BlockKey, new SaveV3Block(formCodec.CurrentBlockVersion, formCodec.Encode(root)));
+        }
+
         string blocksJson = EncodeBlocksJson(encodedBlocks);
         string prefixWithoutChecksum = BuildPrefixWithoutChecksum(headerJson, payloadJson, blocksJson);
         string checksum = Sha256Hex(prefixWithoutChecksum);

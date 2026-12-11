@@ -184,8 +184,9 @@ internal static class Phase2Annual
 
         // 4. Planted juveniles, after adult mortality and after natural growth and promotion.
         var seedOf = inputs.ToDictionary(area => area.AreaId, area => area.SimulationSeed, StringComparer.Ordinal);
+        var forkedTrees = new Dictionary<string, float>(start2.BrowseForkedTrees, StringComparer.Ordinal);
         var (juveniles, plantedAccounts) = AdvancePlantedJuveniles(start2, patches, covers, light, locate, woodland, yearAfter,
-            options.BackgroundBrowsePressure, seedOf, promoted, existingIds, speciesMap);
+            options.BackgroundBrowsePressure, seedOf, promoted, existingIds, speciesMap, forkedTrees);
 
         // 5. Next states and accounts.
         var nextAreas5 = new Stage5AreaCells[inputs.Length];
@@ -238,6 +239,7 @@ internal static class Phase2Annual
             Juveniles = juveniles,
             Patches = Array.AsReadOnly(patches),
             Accounts = Array.AsReadOnly(start2.Accounts.Append(account2).ToArray()),
+            BrowseForkedTrees = forkedTrees.Count == start2.BrowseForkedTrees.Count ? start2.BrowseForkedTrees : forkedTrees,
         };
         return new Phase2AnnualResult(nextStage5, nextPhase2,
             promoted.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<AnnualTree>)pair.Value.OrderBy(t => t.TreeId, StringComparer.Ordinal)
@@ -509,7 +511,7 @@ internal static class Phase2Annual
         IReadOnlyList<SpotPatch> patches, (float Bramble, float Bracken)[][] covers, IReadOnlyList<CanopyLightCell>[] light,
         Func<float, float, (int Area, int Cell)?> locate, AnnualTree[] woodland, int yearAfter, float pressure,
         Dictionary<string, int> seedOf, Dictionary<string, List<AnnualTree>> promoted, HashSet<string> existingIds,
-        Dictionary<string, string> speciesMap)
+        Dictionary<string, string> speciesMap, Dictionary<string, float> forkedTrees)
     {
         var accounts = Phase2Species.Broadleaves.ToDictionary(s => s.SpeciesId, _ => new PlantedTally(), StringComparer.Ordinal);
         var next = start.Juveniles.ToDictionary(j => j.JuvenileId, StringComparer.Ordinal);
@@ -552,6 +554,8 @@ internal static class Phase2Annual
             {
                 AgeYears = age, HeightM = height, LastYearBrowsed = browsed, LastBrowseProbability = probability,
                 LastVegetationLossProbability = vegetation, LastAssessmentYear = yearAfter,
+                // Stem-form damage records this year's browse event as decided above (no extra draw), at the pre-growth height.
+                BrowseHistory = BrowseFormDamageRules.Advance(juvenile.BrowseHistory, browsed, yearAfter, juvenile.HeightM),
             };
             if (!survives)
             {
@@ -570,6 +574,7 @@ internal static class Phase2Annual
                 var (tree, _) = NewBroadleafAdult(species, treeId, juvenile.XM, juvenile.ZM, treeAge, height, woodland);
                 promoted[juvenile.AreaId].Add(tree);
                 speciesMap[treeId] = species.SpeciesId;
+                BrowseFormDamageRules.Inherit(forkedTrees, treeId, updated.BrowseHistory);
                 updated = updated with { PromotedTreeId = treeId };
                 tally.Remaining--;
                 tally.Promoted++;

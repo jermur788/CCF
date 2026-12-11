@@ -30,6 +30,7 @@ internal sealed class FeatureBlockRegistry
         registry.Register(new BirchAlderFeatureBlockCodec());
         registry.Register(new WoodlandSiteFeatureBlockCodec());
         registry.Register(new DeadwoodLifecycleFeatureBlockCodec());
+        registry.Register(new StemFormDamageFeatureBlockCodec());
         return registry;
     }
 
