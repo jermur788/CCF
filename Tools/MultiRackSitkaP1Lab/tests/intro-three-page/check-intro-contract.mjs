@@ -89,11 +89,25 @@ check('the title shade is decorative only and the "THE" / "FORESTER" parts are t
   ['.pv .title0 .t-kick', '.pv .title0 .t-sub'].every((sel) => cssRule(sel).includes('font-family:var(--fig)') && cssRule(sel).includes('text-transform:uppercase')) &&
   !cssRule('.pv .title0 .t-main').includes('text-transform'));
 check('intro.css carries the page 0 title lockup (owner-chosen option 3) and the shade behind it',
-  css.includes('.pv .title0{position:absolute;z-index:2;left:5.2cqw;bottom:12cqw;margin:0;display:flex;flex-direction:column;align-items:flex-start;') &&
+  css.includes('.pv .title0{position:absolute;z-index:2;left:5.2cqw;bottom:14cqw;margin:0;display:flex;flex-direction:column;align-items:flex-start;') &&
   css.includes('font-family:var(--news);font-weight:500;font-variation-settings:"opsz" 72;color:#F7EFD9;white-space:nowrap;') &&
   css.includes('.pv .title0 .t-main{font-size:8.64cqw;line-height:.9;letter-spacing:-.022em;margin-top:.8cqw;white-space:normal;width:min-content}') && css.includes('.pv .title0 .t-kick{') && css.includes('.pv .title0 .t-sub{') &&
   css.includes('.pv .title-screen::before{content:"";position:absolute;') && css.includes('pointer-events:none') &&
   css.includes('.pv .foot0{justify-content:flex-end}'));
+// V3b (owner-approved 2026-12-11): the title lockup and its shade sit 2cqw higher, and Continue is lifted 2.4cqw on page 0
+// only. The old values (12cqw, 2.25cqw, Continue flush with the bottom) must not survive behind an override.
+check('page 0 title lockup sits at bottom:14cqw and its shade at bottom:4.25cqw (were 12cqw and 2.25cqw; no old value left)',
+  cssRule('.pv .title0').includes('bottom:14cqw') && cssRule('.pv .title-screen::before').includes('bottom:4.25cqw') &&
+  !/bottom:12cqw|bottom:2\.25cqw/.test(cssBare) &&
+  !/\.title0\{[^}]*bottom:(?!14cqw)/.test(cssBare) && !/\.title-screen::before\{[^}]*bottom:(?!4\.25cqw)/.test(cssBare),
+  `title0: ${cssRule('.pv .title0').match(/bottom:[^;]*/)} / shade: ${cssRule('.pv .title-screen::before').match(/bottom:[^;]*/)}`);
+check('page 0 only: the Continue bar is lifted 2.4cqw (.pv .title-screen .foot0{bottom:2.4cqw})',
+  cssRule('.pv .title-screen .foot0') === '.pv .title-screen .foot0{bottom:2.4cqw}' && count(cssBare, /\.foot0\b[^{]*\{/g) === 2,
+  cssRule('.pv .title-screen .foot0') || 'rule missing');
+check('pages 1-3 keep the shared footer at the stage bottom (.pv .foot bottom:0, height 6cqw; .pv .foot0 adds no bottom)',
+  cssRule('.pv .foot').includes('bottom:0;height:6cqw') && cssRule('.pv .foot0') === '.pv .foot0{justify-content:flex-end}' &&
+  count(cssBare, /\.foot\b[^{]*\{[^}]*bottom:/g) === 1,
+  cssRule('.pv .foot'));
 check('intro.js loads all four paintings by page number (0-3)',
   [0, 1, 2, 3].every((n) => js.includes(`{ page: ${n}, route: 'multi/intro/art/ccf-intro-page-${n === 0 ? '0-title' : n}-2560x1440.webp' }`)) &&
   js.includes(`'[data-intro-art="' + page + '"]'`));
@@ -170,11 +184,12 @@ check('intro.js converts paintings with FileReader.readAsDataURL', js.includes('
 
 // ---- assets: exact bytes and pinned hashes ----
 const assets = [
-  // V2 art: the owner-chosen opening title painting and the age-and-height pages 1-3 (sizes and hashes in the build handoff).
+  // The owner-chosen opening title painting (V2, unchanged) and the owner-approved V3b early-autumn pages 1-3 (sizes and
+  // hashes in Docs/Handoffs/MultiRack-Simulation-20261211/intro-v3b-autumn/BUILD-HANDOFF.md).
   ['art/ccf-intro-page-0-title-2560x1440.webp', 689346, 'cba3eb764eba3b9b2874ff83e7b8d999c7060992d062de1e35e8987972591b94', 'image/webp'],
-  ['art/ccf-intro-page-1-2560x1440.webp', 527098, '3f874c6921472afe86cb0112ac984664c45f294c60e72ee0f87b129f62cd6fe2', 'image/webp'],
-  ['art/ccf-intro-page-2-2560x1440.webp', 592166, 'ecce89a4118776bcefb444d61aeccac80c8d8b58bd562b02eba82122306f8224', 'image/webp'],
-  ['art/ccf-intro-page-3-2560x1440.webp', 526232, 'e7a8c5e3c4de3704b9d4d71f552798fe40a30ae9cba2111f5282662b411d15fd', 'image/webp'],
+  ['art/ccf-intro-page-1-2560x1440.webp', 459434, '4893e4feb95e7f874d2df981b0719aa0dc272ad4b6cfb550f4f5a60b2da47d45', 'image/webp'],
+  ['art/ccf-intro-page-2-2560x1440.webp', 465648, 'fbd4ffed8765e378f087fad654a26197fb3b5eae457a0e557ef534e96b809ef3', 'image/webp'],
+  ['art/ccf-intro-page-3-2560x1440.webp', 457026, 'c9cb9f3d5039b332885cb17deabc37bd9e6999e7b2cd838619aed4dd8b48dcc5', 'image/webp'],
   ['fonts/newsreader-latin-roman.woff2', 132000, '6e4f2958c3a7c4a80acde4e5a679abe7e01bc1e30b92be3c7a8b696ef401d101', 'font/woff2'],
   ['fonts/newsreader-latin-italic.woff2', 146872, '5dfcd10d24af8c82927ba57f7983dd997f7b200594c09c35a1b1ed9fc4597506', 'font/woff2'],
   ['fonts/figtree-latin.woff2', 20156, '4ba7d3d096695818fe0686be4f1e82c6b05134e18a22260336130335027462dd', 'font/woff2'],

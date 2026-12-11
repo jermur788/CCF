@@ -65,10 +65,12 @@
    A big stacked title-card lockup down the left side, over the dark pine trunks: small tracked gold "THE" with a rule,
    "Continuous / Cover" in large cream Newsreader on two lines (8.64cqw: the owner asked for it about 10% smaller than 9.6cqw, 2026-12-10), and tracked "FORESTER" between gold rules. A soft dark
    shade behind it keeps the lettering crisp; it lives on the page (not the heading) so the heading box stays exactly
-   the text. */
-.pv .title-screen::before{content:"";position:absolute;left:-1.8cqw;bottom:2.25cqw;width:74.2cqw;height:43.4cqw;z-index:1;pointer-events:none;
+   the text. The owner asked for more space at the bottom (2026-12-11, approved V3b): the title lockup and its shade sit
+   2cqw higher than before (bottom 14cqw and 4.25cqw, were 12cqw and 2.25cqw), and on this screen only the Continue bar
+   is lifted 2.4cqw off the bottom edge. Pages 1-3 keep the shared footer at the bottom. */
+.pv .title-screen::before{content:"";position:absolute;left:-1.8cqw;bottom:4.25cqw;width:74.2cqw;height:43.4cqw;z-index:1;pointer-events:none;
   background:radial-gradient(ellipse 60% 60% at 32% 55%,rgba(5,14,10,.62),rgba(5,14,10,.28) 55%,rgba(5,14,10,0) 80%)}
-.pv .title0{position:absolute;z-index:2;left:5.2cqw;bottom:12cqw;margin:0;display:flex;flex-direction:column;align-items:flex-start;
+.pv .title0{position:absolute;z-index:2;left:5.2cqw;bottom:14cqw;margin:0;display:flex;flex-direction:column;align-items:flex-start;
   font-family:var(--news);font-weight:500;font-variation-settings:"opsz" 72;color:#F7EFD9;white-space:nowrap;
   text-shadow:0 .08cqw .22cqw rgba(6,14,10,.6),0 .35cqw 1.8cqw rgba(6,14,10,.5)}
 .pv .title0>span{display:block}
@@ -81,3 +83,4 @@
 .pv .title0 .t-sub::before{content:"";display:block;flex:0 0 4cqw;height:.13cqw;background:var(--acc)}
 .pv .title0 .t-sub::after{content:"";display:block;flex:1;height:.13cqw;background:var(--acc);margin-left:-.4cqw}
 .pv .foot0{justify-content:flex-end}
+.pv .title-screen .foot0{bottom:2.4cqw}
