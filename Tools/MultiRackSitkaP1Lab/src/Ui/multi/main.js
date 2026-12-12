@@ -372,6 +372,14 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     pendingInspect = { areaId: request.areaId, treeId: request.treeId };
     state.overlap = null;
     if (isMultiLaneStand() && request.areaId !== state.areaId && !areaView(request.areaId)) await showArea(request.areaId);
+    const known = itemOf(request.areaId, request.treeId);
+    if (known && !known.isCrop) {
+      // Not a Crop Tree: select it and say why in the same announcement. A separate refusal would be replaced by the
+      // "Selected tree" announcement before the live region speaks it.
+      pendingInspect = null;
+      chooseTree(request.areaId, request.treeId, false, { extraAnnouncement: () => standInspectionRefusal() || '' });
+      return;
+    }
     chooseTree(request.areaId, request.treeId, false);
     syncCropInspectionToSelection();
   }
@@ -2562,7 +2570,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       (drafts ? ' ' + plural(drafts, 'draft choice', 'draft choices') + ' kept for this reference.' : ''));
   }
 
-  function chooseTree(areaId, treeId, fromList) {
+  // options.extraAnnouncement: a function read after the selection changes; its text is added to the one announcement.
+  function chooseTree(areaId, treeId, fromList, options) {
     if (!treeIn(areaId, treeId)) return;
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
     state.mapPick += 1;
@@ -2593,7 +2602,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     showPane('tree');
     renderAll();
     byId('pane-tree').scrollTop = 0;
-    announce('Selected tree ' + treeLabel(treeId) + ' (' + speciesLabel(speciesOf(treeId)) + ') in ' + areaName(areaId) + '.' + cleared);
+    const extra = options && typeof options.extraAnnouncement === 'function' ? options.extraAnnouncement() : '';
+    announce('Selected tree ' + treeLabel(treeId) + ' (' + speciesLabel(speciesOf(treeId)) + ') in ' + areaName(areaId) + '.' + cleared + (extra ? ' ' + extra : ''));
     if (state.competitionTarget) refreshCompetition();
   }
 

@@ -164,9 +164,9 @@ check('Wave 2: Close and Esc end the inspection at once (immediate), and focus l
   assert.ok(/opener\.focus\(\)/.test(after) && /focusMapViewport\(\)/.test(after));
 });
 
-// ---- F-03: inert Overlays sections look switched off ---------------------------------------------------------------------
-check('multi.css: inert parts of the Overlays card and disabled overlay choices are styled as switched off', () => {
-  assert.ok(/\.ov-pop \[inert\]\s*\{[^}]*opacity:\s*\.4/.test(cssSrc), '.ov-pop [inert] dims');
+// ---- F-03: disabled overlay choices look switched off (Wave 2: nothing in Overlays is made inert, so no [inert] style) -----
+check('multi.css: disabled overlay choices are styled as switched off; no dead .ov-pop [inert] rule remains', () => {
+  assert.ok(!/\.ov-pop \[inert\]/.test(cssSrc), 'no .ov-pop [inert] rule (nothing sets inert inside the Overlays card)');
   assert.ok(/\.ov-pop \.overlay-choice:disabled[^{]*\{[^}]*cursor:\s*not-allowed/.test(cssSrc), 'disabled choice looks disabled');
 });
 

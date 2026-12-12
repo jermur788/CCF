@@ -1479,7 +1479,13 @@ checkAsync('W2-K08 a middle click on a tree that is not a Crop Tree selects it a
   freshWoodland();
   await main.handleInspectTreeRequest({ areaId: 'r1', treeId: 'K3' });
   assert.equal(state.selected.r1, 'K3', 'the middle-clicked tree is selected');
-  assert.ok(announced().some((t) => /Crop Tree first/.test(t)), JSON.stringify(announced()));
+  // The live region speaks only the last announcement (each one cancels the one before), so the last must carry both
+  // the selection and the reason no inspection opened.
+  const said = announced();
+  const last = said[said.length - 1] || '';
+  assert.match(last, /^Selected tree R1-3 /, JSON.stringify(said));
+  assert.match(last, /Crop Tree first/, JSON.stringify(said));
+  assert.equal(said.filter((t) => /Crop Tree first/.test(t)).length, 1, 'the reason is said once: ' + JSON.stringify(said));
   assert.equal(callsOf('openCropInspection').length, 0);
 });
 

@@ -13,8 +13,14 @@
 //   W6 a stationary right-click still toggles Crop Tree on the selected tree (on, then off again).
 //   W7 (first viewport only) a 4-rack woodland shows all 4 racks in the angled view.
 //   Zero console errors, exceptions, CSP violations, 404s or 5xx.
+//   Repair 1 (review F-02, F-03, F-07), run in every mode:
+//   R1 the Overlays candidate switches show solid, unfilled rings in the stand view's own candidate colours;
+//   R3 with the inspection open, its centred bar overlaps none of the top-centre pills (Reference / draft choices);
+//   R2 a middle click on an unselected tree that is not a Crop Tree: the live region's final words name the selected tree
+//      and say to mark it as a Crop Tree first; no inspection opens.
+//   --repair1 runs only up to R2 (W0-W3 + R1-R3) and skips W4-W7.
 //
-// Usage: node tests/wave2-stand-inspection/drive-wave2.mjs <evidence-dir> [WxH ...]
+// Usage: node tests/wave2-stand-inspection/drive-wave2.mjs <evidence-dir> [WxH ...] [--repair1]
 // Build first: dotnet build src/Ui/SitkaP1.Ui.csproj -c Release (the page modules are embedded in the UI assembly).
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -100,7 +106,8 @@ async function withPage(scratch, width, height, tag, url, work, out) {
 }
 
 const args = process.argv.slice(2);
-const output = resolve(args[0] || '.');
+const REPAIR1_ONLY = args.includes('--repair1');
+const output = resolve(args.filter((a) => !a.startsWith('--'))[0] || '.');
 const viewports = (args.filter((a) => /^\d+x\d+$/.test(a)).length ? args.filter((a) => /^\d+x\d+$/.test(a)) : ['1920x1080', '1280x720'])
   .map((v) => v.split('x').map(Number));
 const S = (value) => JSON.stringify(value);
@@ -211,6 +218,24 @@ async function runViewport(scratch, width, height, first) {
     info('candidate rings', rings);
     check('W1', rings.candidates > 0 && rings.ringMesh.some((m) => /^mg-candidate-crop-halo:mg-overhead-candidate-crop-halo$/.test(m)),
       'Show Crop Candidates draws the candidate ring layer for the engine candidates', rings);
+    // ---- R1 (Repair 1, F-03) the Overlays switch swatches match the stand view's solid candidate rings ------------------
+    await click('#overlays-toggle');
+    await wait(`!document.getElementById('overlays-panel').hidden`, 'Overlays open for the swatches');
+    const swatches = await js(`(async () => { const g = await import(new URL('multi/map/view25d/geometry.js', location.href).href);
+      const rgb = (n) => 'rgb(' + ((n >> 16) & 255) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ')';
+      const one = (id) => { const cs = getComputedStyle(document.querySelector('#' + id + ' .pop-switch-text'), '::before');
+        return { color: cs.borderTopColor, style: cs.borderTopStyle, width: cs.borderTopWidth, fill: cs.backgroundColor }; };
+      return { crop: one('cand-crop-toggle'), habitat: one('cand-habitat-toggle'),
+        expected: { crop: rgb(g.MG_COLOURS.candidateAmber), habitat: rgb(g.MG_COLOURS.candidateHabitatGreen) } }; })()`);
+    info('candidate switch swatches', swatches);
+    const unfilled = (f) => f === 'rgba(0, 0, 0, 0)' || f === 'transparent';
+    check('R1', swatches.crop.color === swatches.expected.crop && swatches.crop.style === 'solid' && unfilled(swatches.crop.fill) &&
+      swatches.habitat.color === swatches.expected.habitat && swatches.habitat.style === 'solid' && unfilled(swatches.habitat.fill),
+      'the Overlays candidate switches show solid, unfilled rings in the stand ring colours (amber Crop, bright green Habitat)', swatches);
+    await keepShot('overlays-swatches');
+    await h.key('Escape', { code: 'Escape', vk: 27 });
+    await wait(`document.getElementById('overlays-panel').hidden`, 'Overlays closed after the swatches');
+    await pause(300);
     check('W1', rings.tutorialRingStep === true && rings.spacingMeshes === 0 && rings.spacingRing === null,
       'no outer dashed 10 m spacing ring, even on the tutorial Crop Tree step that used to ask for it', rings);
     await keepShot('candidate-rings');
@@ -251,6 +276,16 @@ async function runViewport(scratch, width, height, first) {
     check('W3', pending >= 1 && ins.active && ins.barShown && ins.treeId === cropId,
       'a competitor tick and Add to Fell plan work inside the inspection, which stays open', { pending, ins });
     check('W2', (await h.domStep()) === 'habitat', 'Add to Fell plan from the zoomed view completes the mark step (now on habitat)');
+    // ---- R3 (Repair 1, F-07) the centred inspection bar covers none of the top-centre pills -------------------------------
+    const overlap = await js(`(() => { const bar = document.getElementById('crop-inspect-bar').getBoundingClientRect();
+      const pills = [...document.querySelectorAll('.ov-top-centre > *')].filter((n) => !n.hidden && n.getClientRects().length)
+        .map((n) => { const r = n.getBoundingClientRect(); return { id: n.id || n.className, text: n.textContent.trim().slice(0, 60),
+          rect: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)],
+          hit: r.left < bar.right && r.right > bar.left && r.top < bar.bottom && r.bottom > bar.top }; });
+      return { bar: [Math.round(bar.left), Math.round(bar.top), Math.round(bar.right), Math.round(bar.bottom)], pills }; })()`);
+    info('inspection bar vs top-centre pills', overlap);
+    check('R3', overlap.pills.length > 0 && overlap.pills.every((q) => !q.hit),
+      'the inspection bar overlaps none of the top-centre pills (the Reference / draft choices pill is shown)', overlap);
     await keepShot('inspection-after-add-to-fell-plan');
     await h.armExitTimer();
     await h.key('Escape', { code: 'Escape', vk: 27 });
@@ -258,6 +293,37 @@ async function runViewport(scratch, width, height, first) {
     const escLag = await h.exitLagMs();
     check('W3', !ins.active && !ins.barShown && !ins.pageOpen && escLag !== null && escLag < 50,
       'one Esc ends the inspection at once (bar hidden within the key task, renderer inactive)', { ins, escLagMs: escLag });
+
+    // ---- R2 (Repair 1, F-02) middle click on an unselected tree that is not a Crop Tree -----------------------------------
+    const plain = await js(`(async () => { const st = ${STORE}; const a = st.state.view.areas.find((x) => x.areaId === ${S(areaId)});
+      const pend = new Set(st.state.view.pending.map((o) => o.treeId));
+      return a.trees.filter((t) => t.isLiving && t.treeId !== st.selectedId() && !a.cropTreeIds.includes(t.treeId) && !(a.habitatTreeIds || []).includes(t.treeId) && !pend.has(t.treeId) && t.heightM > 8)
+        .map((t) => t.treeId); })()`);
+    let plainTarget = null;
+    for (const id of plain.slice(0, 40)) { const pt = await h.treePoint(areaId, id); if (pt) { plainTarget = { id, pt }; break; } }
+    if (check('R2', Boolean(plainTarget), 'found an unselected tree that is not a Crop Tree on screen', plainTarget)) {
+      const label = await js(`(async () => (${STORE}).treeLabel(${S(plainTarget.id)}))()`);
+      // Every non-empty text the live region shows from the click on (api.js announce() clears it, then fills it 50 ms later).
+      await js(`(() => { const region = document.getElementById('announce'); window.__w2said = [];
+        window.__w2saidObs = new MutationObserver(() => { const t = region.textContent.trim(); if (t) window.__w2said.push(t); });
+        window.__w2saidObs.observe(region, { childList: true, characterData: true, subtree: true }); return true; })()`);
+      await p.mouse(plainTarget.pt, 'middle');
+      await wait(`(async () => (${STORE}).selectedId() === ${S(plainTarget.id)})()`, 'middle-clicked tree selected', 15000);
+      await idle();
+      await pause(1200);
+      const heard = await js(`(async () => { window.__w2saidObs.disconnect(); const d = ${DIAG};
+        return { said: window.__w2said, final: document.getElementById('announce').textContent.trim(), inspection: Boolean(d.cropInspection.active),
+          middle: d.middleInspect }; })()`);
+      info('middle click on a plain tree', { tree: plainTarget.id, label, ...heard });
+      const finalOk = heard.final.startsWith('Selected tree ' + label + ' ') && /Mark .* as a Crop Tree first/.test(heard.final);
+      check('R2', finalOk && heard.said.length > 0 && heard.said[heard.said.length - 1] === heard.final && !heard.inspection,
+        'the final announcement names the selected tree and says to mark it as a Crop Tree first; no inspection opens', heard);
+    }
+    if (REPAIR1_ONLY) {
+      const problemsR1 = p.problems();
+      check('W0', problemsR1.length === 0, 'zero console errors, exceptions, CSP violations, 404s or 5xx (repair run)', problemsR1.slice(0, 10));
+      return;
+    }
 
     // ---- W4 middle click opens; Close ends with one click -----------------------------------------------------------------
     const point = await until(() => h.treePoint(areaId, cropId), 'Crop Tree on screen', 15000);

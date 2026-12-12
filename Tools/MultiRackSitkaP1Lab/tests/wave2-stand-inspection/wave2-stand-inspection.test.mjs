@@ -111,6 +111,19 @@ await check('R4 inside the Stand Inspection, potential Crop / Habitat (candidate
   assert.equal(parseInt('7be89a', 16), g.MG_COLOURS.candidateHabitatGreen, 'same green as the stand view');
 });
 
+await check('R5 (Repair 1, F-03) the Overlays candidate switches show solid, unfilled rings in the same bright colours', () => {
+  const css = src('multi.css');
+  const crop = css.match(/\.ov-pop \.cand-toggle \.pop-switch-text::before \{([^}]*)\}/);
+  const habitat = css.match(/\.ov-pop \.cand-habitat \.pop-switch-text::before \{([^}]*)\}/);
+  assert.ok(crop && habitat, 'both swatch rules exist');
+  assert.match(crop[1], /border: 2px solid #ffc23d;/);
+  assert.equal(parseInt('ffc23d', 16), g.MG_COLOURS.candidateAmber);
+  assert.match(habitat[1], /border-color: #7be89a;/);
+  assert.equal(parseInt('7be89a', 16), g.MG_COLOURS.candidateHabitatGreen);
+  assert.ok(!/dashed/.test(habitat[1]) && !/background/.test(crop[1] + habitat[1]), 'solid and unfilled');
+  assert.ok(!/#f0a63a/.test(crop[1]) && !/#3f9b54/.test(habitat[1]), 'the old colours are gone from the swatches');
+});
+
 // ---- S: shortcuts -----------------------------------------------------------------------------------------------------------
 const store = await import(new URL('store.js', multiUrl).href);
 
