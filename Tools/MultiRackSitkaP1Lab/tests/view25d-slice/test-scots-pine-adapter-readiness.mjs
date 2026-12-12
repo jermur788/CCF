@@ -4,10 +4,11 @@
 // are parked per group: CORE (V2 / realistic trees + ground, 16 images), PINE (6 images) and PATHS (the walking path / gravel road layer,
 // 6 images; task multi-2d-view25d-paths-road-v1). Between releases NOTHING calls render() or a camera command: every switch
 // must come from the adapter's own readiness rebuilds.
-// Sitka Pass 5 (view25d-sitka-pass5-20261210): the realistic Sitka / oak / beech textures are now their own TREES group (9 since
-// the close-up-only TREES block, 2026-12-11; 14 with beech Pass 2, view25d-beech-pass2-20261211; 13 since oak Pass 2,
-// view25d-oak-pass2-20261211; was 11 images) and CORE is the 17 V2 + ground images. This test keeps both in its 'core' bucket (26
-// images released together; 31 with the LOD2 atlases, 30 before beech Pass 2, 28 before oak Pass 2), so
+// Sitka Pass 5 (view25d-sitka-pass5-20261210): the realistic Sitka / oak / beech textures are now their own TREES group (10 since
+// oak Pass 3, view25d-oak-pass3-single-lod0-20261212; 9 in the close-up-only TREES block, 2026-12-11; 14 with beech Pass 2,
+// view25d-beech-pass2-20261211; 13 since oak Pass 2, view25d-oak-pass2-20261211; was 11 images) and CORE is the 17 V2 + ground
+// images. This test keeps both in its 'core' bucket (27 images released together; 26 before oak Pass 3, 31 with the LOD2 atlases,
+// 30 before beech Pass 2, 28 before oak Pass 2), so
 // every case below still reads "CORE + realistic trees settle at once"; the adapter counts that as ONE rebuild because the scene
 // key changes once. TREES pending after CORE (deadwood keeps drawing, Sitka hidden, one more rebuild) is covered by
 // test-sitka-pass5.mjs.
@@ -165,15 +166,15 @@ const isAssetGround = (g) => typeof g === 'string' && g.startsWith('asset:');
 {
   const c = await mountCase('staggered');
   const cold = c.state();
-  // 26 'core'-bucket images since the close-up-only TREES block (2026-12-11): CORE = the 11 V2 textures (the V2 Sitka bark normal
-  // is again the V2 block's own image, so the V2 deadwood never waits for another group) + 6 ground; TREES = 9 realistic textures
-  // (Sitka bark and needles, oak Pass 2 bark / normal / leaves, beech Pass 2 bark / bark normal / leaf atlas / leaf atlas normal;
-  // the three Sitka impostor atlases and two oak crown-shell bakes went with LOD2; the
+  // 27 'core'-bucket images since oak Pass 3 (2026-12-12): CORE = the 11 V2 textures (the V2 Sitka bark normal is again the V2
+  // block's own image, so the V2 deadwood never waits for another group) + 6 ground; TREES = 10 realistic textures (Sitka bark and
+  // needles, oak Pass 3 bark / bark normal / leaf atlas / leaf atlas normal, beech Pass 3 bark / bark normal / leaf atlas / leaf
+  // atlas normal; the three Sitka impostor atlases went with LOD2; the
   // realistic Sitka bark normal is the pine lower-bark image, shared from the PINE group, never loaded twice).
   const treesProv = JSON.parse(readFileSync(join(dir, 'assets/trees-provenance.json'), 'utf8'));
   const treesUriLens = new Set(treesProv.embeddedTextures.filter((t) => t.embedded).map((t) => ('data:' + t.mime + ';base64,').length + 4 * Math.ceil(t.bytes / 3)));
   const parkedTrees = c.parked.core.length > 0 ? c.parked.coreLens.filter((n) => treesUriLens.has(n)).length : 0;
-  ok(c.parked.core.length === 26 && parkedTrees === 9 && c.parked.pine.length === 6 && c.parked.paths.length === 6 && cold.v2 === 'hidden' && cold.pineDraw === 'hidden' &&
+  ok(c.parked.core.length === 27 && parkedTrees === 10 && c.parked.pine.length === 6 && c.parked.paths.length === 6 && cold.v2 === 'hidden' && cold.pineDraw === 'hidden' &&
     !isAssetGround(cold.ground) && cold.proceduralPineCrowns === 0 && cold.proceduralCrowns === 0 && cold.rebuilds === 0 && cold.paths === 'pending' && !cold.pathsDrawn && cold.pathsMeshes.length === 0,
     `staggered: cold mount parks 17 CORE + ${parkedTrees} TREES (in the 'core' bucket) + 6 pine + 6 paths-road images; V2 hidden (no procedural flash), ground ${cold.ground}, pine hidden, no procedural crown at all, path / road layer pending and absent`);
   const rendersBefore = renderCalls;
