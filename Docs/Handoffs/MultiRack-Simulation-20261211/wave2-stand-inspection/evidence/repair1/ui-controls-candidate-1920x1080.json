@@ -1,0 +1,572 @@
+{
+  "viewport": "1920x1080",
+  "gates": [
+    {
+      "id": "UC-01",
+      "ok": true,
+      "title": "every control is in the page (candidate toggles, overhead button, Habitat button, form line, growth record, batch prune, Habitat Fell dialog) and the removed Prev / Next stepper is gone",
+      "data": {
+        "missing": [],
+        "stepperGone": true
+      }
+    },
+    {
+      "id": "UC-02",
+      "ok": true,
+      "title": "read-only routes answer from the committed root: 39 Crop / 5 Habitat candidates (ordinal by tree ID), batch quote (0 eligible, blocked BatchPruneNothingEligible), 2 growth checkpoints; wrong-area and stale-fence reads are 409 refusals; plan revision unchanged",
+      "data": {
+        "crop": 39,
+        "habitat": 5,
+        "quoteStatus": 200,
+        "histKinds": [
+          "SimulationStart",
+          "Current"
+        ],
+        "wrongArea": {
+          "code": "UnknownTreeId",
+          "message": "no tree of this area has exact ID 'MA-A-0001'"
+        },
+        "stale": {
+          "code": "PlayerPlanStateStale",
+          "message": "the Work Plan changed since this view was read; nothing changed, re-read the current view"
+        }
+      }
+    },
+    {
+      "id": "UC-03",
+      "ok": true,
+      "title": "inspector shows the engine marteloscope reading of MA-A-0003: \"Stem form Class C · Crown Co-dominant · Coarse branching\" (record ClassC / CoDominant / Coarse branching)",
+      "data": {
+        "formLine": {
+          "hidden": false,
+          "text": "Stem form Class C · Crown Co-dominant · Coarse branching",
+          "form": "ClassC",
+          "vigor": "CoDominant",
+          "defect": "Coarse branching"
+        },
+        "tree": {
+          "quality": "ClassC",
+          "vigor": "CoDominant",
+          "defect": "Coarse branching",
+          "xm": 1.59,
+          "zm": 1.513,
+          "dbh": 17.9,
+          "h": 13.098
+        }
+      }
+    },
+    {
+      "id": "UC-04",
+      "ok": true,
+      "title": "Designate as Habitat Tree marks MA-A-0003 in the engine (chip \"H · Habitat Tree\", stand ring drawn); N-1: its prune status is ineligible with HabitatTreePruneExcluded (stage4 pruneEligible=false); no console error",
+      "data": {
+        "f4": {
+          "habitat": true,
+          "crop": false,
+          "status": "Living",
+          "pending": 0,
+          "planRev": 1,
+          "selected": "MA-A-0003",
+          "lens": "woodland",
+          "prune": {
+            "eligible": false,
+            "code": "HabitatTreePruneExcluded",
+            "reason": "a retained Habitat Tree is not pruned for timber; unmark it first",
+            "nextYear": null
+          },
+          "s4": {
+            "eligible": false,
+            "code": null
+          },
+          "chip": "H · Habitat Tree",
+          "chipHidden": false,
+          "habitatBtn": "Remove Habitat Designation",
+          "habitatPressed": "true",
+          "tree": {
+            "quality": "ClassC",
+            "vigor": "CoDominant",
+            "defect": "Coarse branching",
+            "xm": 1.59,
+            "zm": 1.513,
+            "dbh": 17.9,
+            "h": 13.098
+          },
+          "alert": ""
+        },
+        "habitatRing": true,
+        "consoleIssues": []
+      }
+    },
+    {
+      "id": "UC-08b",
+      "ok": true,
+      "title": "2.5D: 39 amber Crop candidate rings, then (switching to Habitat turns Crop off) 5 green Habitat rings = exactly the engine candidates of the racks shown; MA-A-0003 carries the Habitat ring; aria-pressed [\"false\",\"true\"]",
+      "data": {
+        "mgCrop": {
+          "crop": [
+            "MA-A:MA-A-0064",
+            "MA-A:MA-A-0052",
+            "MA-A:MA-A-0010",
+            "MA-A:MA-A-0033",
+            "MA-A:MA-A-0048",
+            "MA-A:MA-A-0019",
+            "MA-A:MA-A-0051",
+            "MA-A:MA-A-0074",
+            "MA-A:MA-A-0009",
+            "MA-A:MA-A-0063",
+            "MA-A:MA-A-0050",
+            "MA-A:MA-A-0062",
+            "MA-A:MA-A-0039",
+            "MA-A:MA-A-0081",
+            "MA-B:MA-B-0026",
+            "MA-B:MA-B-0048",
+            "MA-B:MA-B-0061",
+            "MA-B:MA-B-0040",
+            "MA-B:MA-B-0020",
+            "MA-B:MA-B-0078",
+            "MA-B:MA-B-0065",
+            "MA-B:MA-B-0035",
+            "MA-B:MA-B-0014",
+            "MA-B:MA-B-0030",
+            "MA-B:MA-B-0071",
+            "MA-B:MA-B-0032",
+            "MA-B:MA-B-0064",
+            "MA-B:MA-B-0059",
+            "MA-C:MA-C-0077",
+            "MA-C:MA-C-0075",
+            "MA-C:MA-C-0008",
+            "MA-C:MA-C-0026",
+            "MA-C:MA-C-0067",
+            "MA-C:MA-C-0057",
+            "MA-C:MA-C-0046",
+            "MA-C:MA-C-0047",
+            "MA-C:MA-C-0029",
+            "MA-C:MA-C-0024",
+            "MA-C:MA-C-0061"
+          ],
+          "habitat": 0,
+          "meshes": [
+            {
+              "name": "mg-candidate-crop-halo",
+              "count": 39,
+              "material": "mg-overhead-candidate-crop-halo"
+            },
+            {
+              "name": "mg-habitat-ring",
+              "count": 1,
+              "material": "mg-overhead-habitat-ring"
+            }
+          ]
+        },
+        "mgHab": {
+          "habitat": [
+            "MA-A:MA-A-0003",
+            "MA-A:MA-A-0085",
+            "MA-C:MA-C-0003",
+            "MA-C:MA-C-0083",
+            "MA-C:MA-C-0001"
+          ],
+          "crop": 0,
+          "habitatRings": [
+            "MA-A-0003"
+          ],
+          "meshes": [
+            {
+              "name": "mg-candidate-habitat-halo",
+              "count": 5,
+              "material": "mg-overhead-candidate-habitat-halo"
+            },
+            {
+              "name": "mg-habitat-ring",
+              "count": 1,
+              "material": "mg-overhead-habitat-ring"
+            }
+          ]
+        },
+        "pressed": [
+          "false",
+          "true"
+        ]
+      }
+    },
+    {
+      "id": "UC-08c",
+      "ok": true,
+      "title": "2.5D candidate halos are non-pickable overhead layers (pick at a halo returns tree MA-A-0064)",
+      "data": {
+        "hitKind": "tree",
+        "treeId": "MA-A-0064",
+        "overheadPickable": 1
+      }
+    },
+    {
+      "id": "UC-05",
+      "ok": true,
+      "title": "the Habitat mark survives a lens switch (lens regeneration, chip \"H · Habitat Tree\") and the T camera snap (ring still drawn, MA-A-0003 still selected)",
+      "data": {
+        "afterLens": {
+          "habitat": true,
+          "crop": false,
+          "status": "Living",
+          "pending": 0,
+          "planRev": 1,
+          "selected": "MA-A-0003",
+          "lens": "regeneration",
+          "prune": {
+            "eligible": false,
+            "code": "HabitatTreePruneExcluded",
+            "reason": "a retained Habitat Tree is not pruned for timber; unmark it first",
+            "nextYear": null
+          },
+          "s4": {
+            "eligible": false,
+            "code": null
+          },
+          "chip": "H · Habitat Tree",
+          "chipHidden": false,
+          "habitatBtn": "Remove Habitat Designation",
+          "habitatPressed": "true",
+          "tree": {
+            "quality": "ClassC",
+            "vigor": "CoDominant",
+            "defect": "Coarse branching",
+            "xm": 1.59,
+            "zm": 1.513,
+            "dbh": 17.9,
+            "h": 13.098
+          },
+          "alert": ""
+        },
+        "afterSnap": {
+          "habitat": true,
+          "crop": false,
+          "status": "Living",
+          "pending": 0,
+          "planRev": 1,
+          "selected": "MA-A-0003",
+          "lens": "woodland",
+          "prune": {
+            "eligible": false,
+            "code": "HabitatTreePruneExcluded",
+            "reason": "a retained Habitat Tree is not pruned for timber; unmark it first",
+            "nextYear": null
+          },
+          "s4": {
+            "eligible": false,
+            "code": null
+          },
+          "chip": "H · Habitat Tree",
+          "chipHidden": false,
+          "habitatBtn": "Remove Habitat Designation",
+          "habitatPressed": "true",
+          "tree": {
+            "quality": "ClassC",
+            "vigor": "CoDominant",
+            "defect": "Coarse branching",
+            "xm": 1.59,
+            "zm": 1.513,
+            "dbh": 17.9,
+            "h": 13.098
+          },
+          "alert": ""
+        },
+        "ringAfterSnap": [
+          "MA-A-0003"
+        ]
+      }
+    },
+    {
+      "id": "UC-06",
+      "ok": true,
+      "title": "Crop and Habitat are mutually exclusive in the engine: Crop Tree clears the Habitat mark (crop=true, habitat=false); Designate as Habitat Tree clears Crop (crop=false, habitat=true)",
+      "data": {
+        "f6a": {
+          "habitat": false,
+          "crop": true,
+          "status": "Living",
+          "pending": 0,
+          "planRev": 2,
+          "selected": "MA-A-0003",
+          "lens": "woodland",
+          "prune": {
+            "eligible": true,
+            "code": null,
+            "reason": null,
+            "nextYear": null
+          },
+          "s4": {
+            "eligible": true,
+            "code": null
+          },
+          "chip": "C · Retained Crop Tree (C)",
+          "chipHidden": false,
+          "habitatBtn": "Designate as Habitat Tree",
+          "habitatPressed": "false",
+          "tree": {
+            "quality": "ClassC",
+            "vigor": "CoDominant",
+            "defect": "Coarse branching",
+            "xm": 1.59,
+            "zm": 1.513,
+            "dbh": 17.9,
+            "h": 13.098
+          },
+          "alert": ""
+        },
+        "f6b": {
+          "habitat": true,
+          "crop": false,
+          "status": "Living",
+          "pending": 0,
+          "planRev": 3,
+          "selected": "MA-A-0003",
+          "lens": "woodland",
+          "prune": {
+            "eligible": false,
+            "code": "HabitatTreePruneExcluded",
+            "reason": "a retained Habitat Tree is not pruned for timber; unmark it first",
+            "nextYear": null
+          },
+          "s4": {
+            "eligible": false,
+            "code": null
+          },
+          "chip": "H · Habitat Tree",
+          "chipHidden": false,
+          "habitatBtn": "Remove Habitat Designation",
+          "habitatPressed": "true",
+          "tree": {
+            "quality": "ClassC",
+            "vigor": "CoDominant",
+            "defect": "Coarse branching",
+            "xm": 1.59,
+            "zm": 1.513,
+            "dbh": 17.9,
+            "h": 13.098
+          },
+          "alert": ""
+        }
+      }
+    },
+    {
+      "id": "UC-07",
+      "ok": true,
+      "title": "Fell this tree on a Habitat Tree opens the warning (\"R1-3 in Rack 1 is a retained Habitat Tree. To add it to the Fell Plan,…\"); Cancel keeps it (pending 0); confirm removes the designation and adds exactly one pending Fell (pending 0 -> 1)",
+      "data": {
+        "f7a": {
+          "habitat": true,
+          "crop": false,
+          "status": "Living",
+          "pending": 0,
+          "planRev": 3,
+          "selected": "MA-A-0003",
+          "lens": "woodland",
+          "prune": {
+            "eligible": false,
+            "code": "HabitatTreePruneExcluded",
+            "reason": "a retained Habitat Tree is not pruned for timber; unmark it first",
+            "nextYear": null
+          },
+          "s4": {
+            "eligible": false,
+            "code": null
+          },
+          "chip": "H · Habitat Tree",
+          "chipHidden": false,
+          "habitatBtn": "Remove Habitat Designation",
+          "habitatPressed": "true",
+          "tree": {
+            "quality": "ClassC",
+            "vigor": "CoDominant",
+            "defect": "Coarse branching",
+            "xm": 1.59,
+            "zm": 1.513,
+            "dbh": 17.9,
+            "h": 13.098
+          },
+          "alert": ""
+        },
+        "f7b": {
+          "habitat": false,
+          "crop": false,
+          "status": "PendingFell",
+          "pending": 1,
+          "planRev": 5,
+          "selected": "MA-A-0003",
+          "lens": "woodland",
+          "prune": {
+            "eligible": true,
+            "code": null,
+            "reason": null,
+            "nextYear": null
+          },
+          "s4": {
+            "eligible": true,
+            "code": null
+          },
+          "chip": "Pending Fell (P)",
+          "chipHidden": false,
+          "habitatBtn": "Designate as Habitat Tree",
+          "habitatPressed": "false",
+          "tree": {
+            "quality": "ClassC",
+            "vigor": "CoDominant",
+            "defect": "Coarse branching",
+            "xm": 1.59,
+            "zm": 1.513,
+            "dbh": 17.9,
+            "h": 13.098
+          },
+          "alert": "▲ ATTENTION1 pending order in Work Plan — Not approved yet (zero ecology changed) — review and approve in Work Plan.Open Work Plan◷ History"
+        }
+      }
+    },
+    {
+      "id": "UC-07b",
+      "ok": true,
+      "title": "(T1) a refused Fell after the unmark in the same woodland (second client moved the fence: PlayerPlanStateStale) restores the Habitat mark (habitat=true, status Living, chip \"H · Habitat Tree\") and says the Fell was not added: \"⛔ BLOCKINGFell order not queued: R1-3The engine did not add the Fell, so the Habitat Tree designation was restored in this woodland. This page made no other cha\"",
+      "data": {
+        "outcome7": {
+          "treeId": "MA-A-0003",
+          "fellQueued": false,
+          "restored": true,
+          "sessionChanged": false,
+          "fellCode": "PlayerPlanStateStale",
+          "markCode": null,
+          "stateSource": "view",
+          "refreshFailed": false,
+          "frameCurrent": true
+        },
+        "otherStatus": 200,
+        "f7c0": {
+          "habitat": true,
+          "pending": 0
+        },
+        "f7c": {
+          "habitat": true,
+          "crop": false,
+          "status": "Living",
+          "pending": 1,
+          "planRev": 10,
+          "selected": "MA-A-0003",
+          "lens": "woodland",
+          "prune": {
+            "eligible": false,
+            "code": "HabitatTreePruneExcluded",
+            "reason": "a retained Habitat Tree is not pruned for timber; unmark it first",
+            "nextYear": null
+          },
+          "s4": {
+            "eligible": false,
+            "code": null
+          },
+          "chip": "H · Habitat Tree",
+          "chipHidden": false,
+          "habitatBtn": "Remove Habitat Designation",
+          "habitatPressed": "true",
+          "tree": {
+            "quality": "ClassC",
+            "vigor": "CoDominant",
+            "defect": "Coarse branching",
+            "xm": 1.59,
+            "zm": 1.513,
+            "dbh": 17.9,
+            "h": 13.098
+          },
+          "alert": "⛔ BLOCKINGFell order not queued: R1-3The engine did not add the Fell, so the Habitat Tree designation was restored in this woodland. This page made no other change. The Work Plan may have been changed elsewhere before the Fell arrived, so orders from another window or player, including a Fell of thi"
+        }
+      }
+    },
+    {
+      "id": "UC-07b-T4",
+      "ok": true,
+      "title": "(T4) with another client's order pending (pending 0 -> 1) the alert never says \"Nothing else changed\" and says other orders may still be pending or approved",
+      "data": {
+        "alert": "⛔ BLOCKINGFell order not queued: R1-3The engine did not add the Fell, so the Habitat Tree designation was restored in this woodland. This page made no other change. The Work Plan may have been changed elsewhere before the Fell arrived, so orders from another window or player, including a Fell of this tree, may still be pending or approved: check the Work Plan.× Dismiss⛔ Blocking (1)▲ Attention Required (1)All alerts (2) ▾◷ History"
+      }
+    },
+    {
+      "id": "UC-09",
+      "ok": true,
+      "title": "Tab, Tab, Shift+Tab from the Overlays button step the Crop candidates MA-A-0009 -> MA-A-0010 -> MA-A-0009 (focus stays on the button), each centred (camera target on the tree) with its inspection card open",
+      "data": {
+        "steps": [
+          {
+            "id": "MA-A-0009",
+            "areaId": "MA-A",
+            "focus": "overlays-toggle",
+            "inspectorOpen": true,
+            "inspId": "Rack 1 · Tree 9",
+            "label": "R1-9",
+            "target": [
+              15.06,
+              0,
+              -4.84
+            ],
+            "tree": [
+              15.058,
+              4.841
+            ]
+          },
+          {
+            "id": "MA-A-0010",
+            "areaId": "MA-A",
+            "focus": "overlays-toggle",
+            "inspectorOpen": true,
+            "inspId": "Rack 1 · Tree 10",
+            "label": "R1-10",
+            "target": [
+              11.77,
+              0,
+              -4.93
+            ],
+            "tree": [
+              11.771,
+              4.927
+            ]
+          },
+          {
+            "id": "MA-A-0009",
+            "areaId": "MA-A",
+            "focus": "overlays-toggle",
+            "inspectorOpen": true,
+            "inspId": "Rack 1 · Tree 9",
+            "label": "R1-9",
+            "target": [
+              15.06,
+              0,
+              -4.84
+            ],
+            "tree": [
+              15.058,
+              4.841
+            ]
+          }
+        ],
+        "first": [
+          {
+            "areaId": "MA-A",
+            "treeId": "MA-A-0009",
+            "kind": "crop"
+          },
+          {
+            "areaId": "MA-A",
+            "treeId": "MA-A-0010",
+            "kind": "crop"
+          },
+          {
+            "areaId": "MA-A",
+            "treeId": "MA-A-0019",
+            "kind": "crop"
+          }
+        ]
+      }
+    },
+    {
+      "id": "UC-ERR",
+      "ok": false,
+      "title": "driver error: Error: timed out waiting for batch quote shown | alert= | {\"pane\":\"tree\",\"overlay\":\"closed\",\"active\":\"overlays-toggle\",\"collapsed\":false,\"stage4\":true,\"quote\":null,\"hidden\":false,\"metrics\":\"Reading the eligible trees…\"}",
+      "data": null
+    }
+  ]
+}

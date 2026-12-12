@@ -1,0 +1,49 @@
+PASS model is built for a living Crop Tree with a matching engine report, and is frozen
+PASS competitor ranks follow exactly the engine order (not id or distance order)
+PASS an engine entry without a drawable tree is skipped without renumbering the others
+PASS shares pass through verbatim; an absent share stays absent (never filled or computed)
+PASS an engine competitor that cannot be drawn keeps its engine share; an absent share stays absent
+PASS competitor tree records copy the frame values unchanged
+PASS neighbours are the living trees within the 9.5 m display radius by xM / zM
+PASS the Crop Tree and competitors are never double-counted as neighbours
+PASS a tree missing heightM or radiusM produces no 3D record (missing is never zero)
+PASS felled trees become stumps with no crown footprint fields; other dead trees are not drawn
+PASS no model when the tree is not a Crop Tree, has no matching report, or lacks a recorded size
+PASS items from another rack in the frame: neighbours across the rack line count once; the selected rack wins
+PASS complete context: three racks all loaded -> contextComplete, 3 of 3, no caveat, neighbours from every rack
+PASS single-rack input: only the selected rack loaded -> incomplete, 1 of 3, caveat names the loaded rack
+PASS a rack listed in the overview with no items counts as not loaded
+PASS the model does not mutate its inputs
+PASS one see-through strength only (25 %, owner decision); no strength buttons on the page
+PASS floor ring colours by role: Crop Trees gold, Habitat Trees green, others white, competitors by engine rank
+PASS floor rings reach three typical tree gaps beyond the see-through ring
+PASS Candidate rings in the regular 2.5D view are one solid band (Wave 2), slimmer than the Crop Tree halo, open in the middle
+PASS the two view modes are the named modes, Whole trees by default
+PASS framing is deterministic; Floor close-up aims lower and closer than Whole trees; angles stay above the floor
+PASS framing keeps the camera angle it is given (opening never tilts the view) and still fits the group at that angle
+PASS Whole trees fits the tallest tree plus its badge and the floor disc from any side, at any aspect
+PASS the flight eases in and out: 0 -> 0, 1/2 -> 1/2, 1 -> 1, never backwards, clamped outside 0..1
+PASS the camera always turns the short way round, and the flight starts and ends exactly on its poses
+PASS the glide back is proportional to how far in the camera got, never shorter than the minimum, instant with reduced motion
+PASS keyboard: arrows orbit and tilt, + / = / - zoom, other keys do nothing
+PASS keyboard: Ctrl / Meta / Alt chords are left to the browser (null); plain and Shift keys still map
+PASS keyboard: camera steps stay inside the polar and zoom clamps, so the camera never goes below the floor
+PASS keyboard glide (review repair): a fast key repeat never turns the camera the wrong way round
+PASS the resource tracker releases each handle exactly once, newest first; a second dispose is a no-op
+PASS a resource added after dispose is released at once; a failing release does not stop the others
+PASS the fader fades every drawn object except kept floor objects, hidden objects and materials shared with the floor
+PASS restore() puts every faded value back exactly, once; the fader does nothing afterwards
+PASS background stays faintly in view: floorOf keeps trees at their floor, marks go fully; shadows off and back exactly
+PASS tree sets: the Crop Tree and drawn competitors are solid, near neighbours are ghosts, nearby cut stumps stay
+PASS a competitor ticked for felling is drawn see-through (faintly, over a stump: Preview Fell); its ring keeps its rank colour
+PASS Inspect Stand clarity: other selected Crop Trees stay solid; the 1.6x blow-up moves only the inspected trees
+PASS the layer draws the real models: every tree on its single LOD0 model, other trees only once in the way
+PASS trees in the way: only other trees whose crowns hide the inspected trees or their floor from this angle
+PASS the stand hides only the trees handed to it and puts every instance back exactly
+PASS ghosts use per-tree offscreen ID + lit colour + depth silhouette pass; floor marks fade in; nothing is pickable
+PASS the footprints lie on the drawn ground relief at the engine crown radius
+PASS 20 open / close cycles: every layer geometry and material released exactly once, the stand's own never touched
+PASS renderOffscreen allocates, resizes, restores renderer state, and disposes render targets and depth texture once
+PASS a layer without a model refuses to build; one with no stand data still draws the floor marks
+PASS no separate canvas, renderer, OrbitControls or cone placeholder is left in the module
+crop-turntable: 48 checks PASS

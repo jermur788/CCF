@@ -1,0 +1,4 @@
+FAIL 8 racks, 120 x 100 m, 2,450 stems/ha (dense young Sitka): 8 racks, living 2940, lane read HTTP 200 1954.8 KiB (381.8% of 512 KiB, 47.7% of the 4 MiB ceiling); 3 racks 741.3 KiB; overview 155149 B
+FAIL 8 racks, 100 x 100 m, 2,900 stems/ha (mixed): 8 racks, living 2900, lane read HTTP 200 1913.5 KiB (373.7% of 512 KiB, 46.7% of the 4 MiB ceiling); 3 racks 725.4 KiB; overview 152619 B
+FAIL 5 racks, 120 x 84 m, 2,900 stems/ha (adult Sitka): 5 racks, living 2923, lane read HTTP 200 1899.5 KiB (371% of 512 KiB, 46.4% of the 4 MiB ceiling); 3 racks 1145.3 KiB; overview 151725 B
+ALL-RACKS-PAYLOAD FAIL: 0 of 3 under the 512 KiB soft target

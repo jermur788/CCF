@@ -1,0 +1,253 @@
+{
+  "task": "MULTI-2D Wave 2 Stand Inspection",
+  "startedUtc": "2026-12-12T01:49:10.354Z",
+  "viewports": {
+    "1280x720": {
+      "vp": "1280x720",
+      "gates": {
+        "W0": {
+          "pass": 3,
+          "fail": 0
+        },
+        "W1": {
+          "pass": 2,
+          "fail": 0
+        },
+        "R1": {
+          "pass": 1,
+          "fail": 0
+        },
+        "W2": {
+          "pass": 5,
+          "fail": 0
+        },
+        "W3": {
+          "pass": 4,
+          "fail": 0
+        },
+        "R3": {
+          "pass": 1,
+          "fail": 0
+        },
+        "R2": {
+          "pass": 2,
+          "fail": 0
+        }
+      },
+      "info": {
+        "candidate rings": {
+          "candidates": 31,
+          "ringMesh": [
+            "mg-candidate-crop-halo:mg-overhead-candidate-crop-halo"
+          ],
+          "spacingMeshes": 0,
+          "spacingRing": null,
+          "tutorialRingStep": true,
+          "selected": "MA-A-0011"
+        },
+        "candidate switch swatches": {
+          "crop": {
+            "color": "rgb(255, 194, 61)",
+            "style": "solid",
+            "width": "2px",
+            "fill": "rgba(0, 0, 0, 0)"
+          },
+          "habitat": {
+            "color": "rgb(123, 232, 154)",
+            "style": "solid",
+            "width": "2px",
+            "fill": "rgba(0, 0, 0, 0)"
+          },
+          "expected": {
+            "crop": "rgb(255, 194, 61)",
+            "habitat": "rgb(123, 232, 154)"
+          }
+        },
+        "inspect step card": {
+          "inspectFit": {
+            "step": "inspect",
+            "bottom": 482,
+            "height": 420,
+            "scrollsBy": 0,
+            "inViewport": true
+          },
+          "cue": [
+            "#crop-inspect-open"
+          ],
+          "text": "Stage 1: First Thinning & Habitat TreesAbout this lessonScenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees, all planted together and now crowded. This scenario is pure forestry, so every choice here is about the trees.In this first stage you will learn to move around the map, read the stand numbers, pick a"
+        },
+        "inspection bar vs top-centre pills": {
+          "bar": [
+            455,
+            58,
+            825,
+            98
+          ],
+          "pills": [
+            {
+              "id": "map-status",
+              "text": "Reference R1-11 · 0 draft choices",
+              "rect": [
+                696,
+                104,
+                896,
+                132
+              ],
+              "hit": false
+            }
+          ]
+        },
+        "middle click on a plain tree": {
+          "tree": "MA-A-0001",
+          "label": "R1-1",
+          "said": [
+            "Selected tree R1-1 (Sitka spruce) in Rack 1. The Stand Inspection looks at a Crop Tree. Mark R1-1 as a Crop Tree first (right-click the map or press C)."
+          ],
+          "final": "Selected tree R1-1 (Sitka spruce) in Rack 1. The Stand Inspection looks at a Crop Tree. Mark R1-1 as a Crop Tree first (right-click the map or press C).",
+          "inspection": false,
+          "middle": {
+            "lastOutcome": "requested",
+            "requested": 1,
+            "lastRequest": {
+              "areaId": "MA-A",
+              "treeId": "MA-A-0001"
+            }
+          }
+        }
+      },
+      "screenshots": [
+        "/tmp/w2r1/drive/overlays-swatches-1280x720.png",
+        "/tmp/w2r1/drive/candidate-rings-1280x720.png",
+        "/tmp/w2r1/drive/inspection-open-via-I-1280x720.png",
+        "/tmp/w2r1/drive/inspection-after-add-to-fell-plan-1280x720.png"
+      ]
+    },
+    "1920x1080": {
+      "vp": "1920x1080",
+      "gates": {
+        "W0": {
+          "pass": 3,
+          "fail": 0
+        },
+        "W1": {
+          "pass": 2,
+          "fail": 0
+        },
+        "R1": {
+          "pass": 1,
+          "fail": 0
+        },
+        "W2": {
+          "pass": 5,
+          "fail": 0
+        },
+        "W3": {
+          "pass": 4,
+          "fail": 0
+        },
+        "R3": {
+          "pass": 1,
+          "fail": 0
+        },
+        "R2": {
+          "pass": 2,
+          "fail": 0
+        }
+      },
+      "info": {
+        "candidate rings": {
+          "candidates": 31,
+          "ringMesh": [
+            "mg-candidate-crop-halo:mg-overhead-candidate-crop-halo"
+          ],
+          "spacingMeshes": 0,
+          "spacingRing": null,
+          "tutorialRingStep": true,
+          "selected": "MA-A-0011"
+        },
+        "candidate switch swatches": {
+          "crop": {
+            "color": "rgb(255, 194, 61)",
+            "style": "solid",
+            "width": "2px",
+            "fill": "rgba(0, 0, 0, 0)"
+          },
+          "habitat": {
+            "color": "rgb(123, 232, 154)",
+            "style": "solid",
+            "width": "2px",
+            "fill": "rgba(0, 0, 0, 0)"
+          },
+          "expected": {
+            "crop": "rgb(255, 194, 61)",
+            "habitat": "rgb(123, 232, 154)"
+          }
+        },
+        "inspect step card": {
+          "inspectFit": {
+            "step": "inspect",
+            "bottom": 416,
+            "height": 340,
+            "scrollsBy": 0,
+            "inViewport": true
+          },
+          "cue": [
+            "#crop-inspect-open"
+          ],
+          "text": "Stage 1: First Thinning & Habitat TreesAbout this lessonScenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees, all planted together and now crowded. This scenario is pure forestry, so every choice here is about the trees.In this first stage you will learn to move around the map, read the stand numbers, pick a"
+        },
+        "inspection bar vs top-centre pills": {
+          "bar": [
+            774,
+            58,
+            1146,
+            98
+          ],
+          "pills": [
+            {
+              "id": "map-status",
+              "text": "Reference R1-11 · 0 draft choices",
+              "rect": [
+                1248,
+                104,
+                1448,
+                132
+              ],
+              "hit": false
+            }
+          ]
+        },
+        "middle click on a plain tree": {
+          "tree": "MA-A-0001",
+          "label": "R1-1",
+          "said": [
+            "Selected tree R1-1 (Sitka spruce) in Rack 1. The Stand Inspection looks at a Crop Tree. Mark R1-1 as a Crop Tree first (right-click the map or press C)."
+          ],
+          "final": "Selected tree R1-1 (Sitka spruce) in Rack 1. The Stand Inspection looks at a Crop Tree. Mark R1-1 as a Crop Tree first (right-click the map or press C).",
+          "inspection": false,
+          "middle": {
+            "lastOutcome": "requested",
+            "requested": 1,
+            "lastRequest": {
+              "areaId": "MA-A",
+              "treeId": "MA-A-0001"
+            }
+          }
+        }
+      },
+      "screenshots": [
+        "/tmp/w2r1/drive/overlays-swatches-1920x1080.png",
+        "/tmp/w2r1/drive/candidate-rings-1920x1080.png",
+        "/tmp/w2r1/drive/inspection-open-via-I-1920x1080.png",
+        "/tmp/w2r1/drive/inspection-after-add-to-fell-plan-1920x1080.png"
+      ]
+    }
+  },
+  "browser": "Chromium 156.0.8078.79 for Linux Mint",
+  "totals": {
+    "pass": 36,
+    "fail": 0,
+    "fatal": 0
+  },
+  "finishedUtc": "2026-12-12T02:04:34.957Z"
+}

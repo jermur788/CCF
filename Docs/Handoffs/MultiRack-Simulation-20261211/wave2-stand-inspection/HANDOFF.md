@@ -6,6 +6,7 @@
 - **Code + tests commit:** `3fa6e5641849ecf09fcc1c4bf962de23cd5a0aff`
 - **Handoff commit:** the commit that adds this file, `evidence/` and the ledger line. Its SHA is in the final report and `git log`.
 - **Status:** implemented, all required gates pass, pushed. **Not reviewed, not merged.** Unity: not applicable, NOT RUN.
+- **Repair 1:** code `5a8a693f21e14f0df3c3e3dfb25571a7b164e8c8`, after the independent review's NEEDS CHANGES. See §7.
 
 ## 1. What changed, per deliverable
 
@@ -133,7 +134,7 @@ tests/{candidate-cycling, crop-turntable, encyclopedia, inspect-focus, inspect-s
 - **O-5 Legacy browser drivers not run:** `tests/crown-ui/drive-crown-ui.mjs` still expects the old 3-rack window from `visibleLaneIds`, so it will now fail those checks. The tutorial-flow-fix, floating-tutorial-ux and tutorial-playtest-polish drivers were already failing on base (Wave 1 O-3). None was edited or run.
 - **O-6** The inspection bar can sit over the "Reference … draft choices" status pill at 1280×720 (visible in the screenshot). That pill used to be inert behind the bar and is now live. Cosmetic only; not changed.
 - **O-7** `src/Ui/MultiApi.Habitat.cs:6` and `:115` still say "location-blind" for the candidate lists (outside the fence; see D6).
-- **O-8 Ledger privacy note:** line 1 of `routing-ledger.jsonl`, written by the coordinator before dispatch, contains an absolute mount path that includes the account name. I was told never to edit earlier lines, so it is committed as written. My appended line uses no such path.
+- **O-8 Ledger privacy note:** line 1 of `routing-ledger.jsonl`, written by the coordinator before dispatch, contained an absolute mount path that includes the account name. **Redacted in Repair 1 (F-01, §7).** The unredacted text remains in historical commit `f838455a`; a squash merge removes it.
 - Not verified: real GPU, real Edge, Windows, HiDPI, touch, screen readers, Stages 2–5 rendering (copy is checked statically only), Unity.
 
 ## 6. Reviewer instructions
@@ -149,3 +150,86 @@ tests/{candidate-cycling, crop-turntable, encyclopedia, inspect-focus, inspect-s
    - Right-click (stationary) on the map with an unmarked tree selected: it toggles Crop Tree.
    - Turn on **Show Crop Candidates**: bright solid amber rings, no large dashed circle.
 5. Points worth a second opinion: O-2 (should opening zoom?) and O-4 (payload size for large many-rack woodlands).
+
+## 7. Repair 1 (the single pre-authorised bounded repair)
+
+- **Trigger:** independent review (Gemini 4 Neon), `INTEGRATION DECISION: NEEDS CHANGES`, report `INDEPENDENT-REVIEW.md` at review commit `db8fde8a`.
+- **Executor:** claudeAgent / claude-opus-5-5 / effort high, sole worker, no subagents.
+- **Repair code commit:** `5a8a693f21e14f0df3c3e3dfb25571a7b164e8c8` (parent `f838455a`). **Repair handoff commit:** the commit that adds this section; its SHA is in the final report and `git log`.
+- **Status:** repaired and pushed fast-forward. **Not re-reviewed, not merged.** Unity: not applicable, NOT RUN.
+
+### 7.1 Finding → fix
+
+Paths are relative to `Tools/MultiRackSitkaP1Lab/`. Line numbers are at `5a8a693f`.
+
+| Finding | Status | Fix | Where |
+|---|---|---|---|
+| **F-01** (Major, privacy) account-name mount path in `routing-ledger.jsonl` line 1 | **FIXED (forward fix)** | The path string in line 1 is replaced with `<lane-worktree>`; nothing else on the line changed. A new ledger line `"event":"redaction"` (`dec-repair-wave2-stand-inspection-20261211-03`) records that the owner's no-account-path rule overrides append-only. No other handoff file contained it. **The unredacted text still exists in historical commit `f838455a`** (force-push and history rewrite are forbidden). The owner can remove it from the integrated history with a **squash merge** of this branch. | `Docs/Handoffs/…/wave2-stand-inspection/routing-ledger.jsonl:1`, new last lines |
+| **F-02** (Minor) middle-click refusal overwritten by "Selected tree …" | **FIXED** | `handleInspectTreeRequest` checks the clicked tree first. A known non-Crop tree is selected with **one** announcement, "Selected tree R1-1 (Sitka spruce) in Rack 1. The Stand Inspection looks at a Crop Tree. Mark R1-1 as a Crop Tree first (right-click the map or press C).", through the new `chooseTree(…, options.extraAnnouncement)`. That function is read after the selection changes, so the refusal reason is current. W2-K08 now asserts the **final** announced text and that the reason is said once. The old code fails the tightened test (verified by swapping the old `main.js` back in). | `src/Ui/multi/main.js:375-382`, `:2574`, `:2605-2606`; `tests/time-safety-shortcuts/time-safety-shortcuts.test.mjs:1478-1490` |
+| **F-03** (Minor) Overlays swatches still old amber + dashed forest green | **FIXED** | Swatches are now solid, unfilled `#ffc23d` (Crop) and `#7be89a` (Habitat), the shipped `MG_COLOURS.candidateAmber` / `candidateHabitatGreen`. New static check R5 in the Wave 2 suite and browser check R1 (computed `::before` style, both viewports). | `src/Ui/multi/multi.css:1971-1972`; `tests/wave2-stand-inspection/wave2-stand-inspection.test.mjs:114` |
+| F-03 note: `map-key.js:368-373` ("Soft gold halo" / "Dashed green halo", `stroke-dasharray`) | **LOGGED (out of fence)** | Not edited: `src/Ui/multi/map/map-key.js` is outside the Wave 2 fence. Follow-up: make the Map Key candidate rows solid `#ffc23d` / `#7be89a` with matching words. | — |
+| **F-04** (Minor) opening does not zoom | **NO CHANGE** | Owner ruling pending (see O-2). | — |
+| **F-05** (Minor) `drive-ui-controls.mjs` stops at UC-03 | **FIXED for UC-01..UC-09** | The driver now (a) passes the painted introduction and the Starting Menu after each page load through the shared helpers (`enterWorkspace`, used after both `newWoodland` calls); (b) opens the Overlays card before the candidate switches (`openOverlays`) and closes it after UC-08; (c) switches lens with **Shift + number**, because since the locked key map (owner ruling 2026-12-10, before the Wave 2 base) bare numbers only tick competitors; (d) allows 120 s (`IDLE_MS`, env `UC_IDLE_MS`) for a busy page, see the F-05 timing note below. **All 12 checks UC-01..UC-09 PASS.** The run then stops at UC-10. That is pre-existing key-map drift (`W` now pans west; the Work Plan key is `R`), not Wave 2, and is logged (O-9). | `tests/view25d-management-graphics/drive-ui-controls.mjs:102`, `:113-131`, `:179`, `:242-271`, `:274-279`, `:1103` |
+| **F-06** (Minor) all-racks payload near the 3,000-tree cap | **MEASURED → OPEN RISK** | New measurement script with the real Release server: the all-racks lane read is **1.86–1.91 MiB** for 2,900–2,940 living trees (8 or 5 racks), **about 3.7× the 512 KiB soft target** and **about 47 % of the 4 MiB hard ceiling**. HTTP 200, compaction on (`projectionCompacted` and `stage4Compacted` true). For comparison, the pre-Wave 2 three-rack read of the same woodlands was already 725–1,145 KiB, over the soft target too. No 503. Frame rate on a real GPU: not measured. | `tests/wave2-stand-inspection/measure-all-racks-payload.mjs`; `evidence/repair1/all-racks-payload.json` |
+| **F-07** (Nit) dead `.ov-pop [inert]` rule; bar over the Reference pill at 1280×720 | **FIXED** | The rule and its comment are removed (nothing sets `inert` inside the Overlays card; the inspect-focus check now asserts it is gone). The "inert until Close" comment is corrected. While the inspection bar is open, `.ov-top-centre` moves to `top: 104px`, just below the bar. Browser check R3 confirms no overlap at 1280×720 (bar 58–98 px, pill 104–132 px) and 1920×1080. | `src/Ui/multi/multi.css:1398-1406`; `tests/inspect-focus/inspect-focus.test.mjs:168` |
+
+**F-05 timing note (new open risk, O-10).** On the Wave 2 candidate, UC-07 (Habitat Tree → Fell confirm) first failed on the driver's old 30 s idle bound. The same repaired driver against a **base `f40a5102` build passes UC-07..UC-09** (base draws 2 of the 3 racks at 1920×1080; Wave 2 draws all 3). A CPU profile of the confirm (`evidence/repair1/logs/uc07-cpu-profile-diagnostic-1920x1080.log`, diagnostic driver copy outside the repo) measured **65 s busy**. Almost all of it was WebGL `getProgramInfoLog` / `getShaderInfoLog`, meaning shader program compile/link during the 2.5D re-render after each frame publish, under ANGLE SwiftShader. Page logic was correct throughout: the Fell was queued, the frame was current, and there were zero console errors. Compile cost on a real GPU is normally far smaller, but **it was not measured here**. If real hardware also stalls, the follow-up is to stop re-creating shader programs on every scene rebuild (renderer, out of this repair's scope).
+
+### 7.2 Gates (inside `Tools/MultiRackSitkaP1Lab`, `/usr/bin/dotnet` SDK 8.0.133, `NODE_OPTIONS=--no-warnings`)
+
+| Gate | Result |
+|---|---|
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | **PASS** 0 warnings / 0 errors |
+| `node build/2d-gate/module-graph.mjs` | **PASS** 41 modules, acyclic, 1 module script tag |
+| wave2-stand-inspection | **PASS 18/0** (was 17; +R5) |
+| stage1-polish | **PASS 11/0** |
+| candidate-cycling | **PASS 76/0** |
+| time-safety-shortcuts | **PASS 52/0** (W2-K08 tightened) |
+| tutorial-s1-50yr | **PASS 21 assertion groups** |
+| chapter2 | **PASS 52** |
+| encyclopedia | **PASS 29/0** |
+| inspect-focus | **PASS 8** |
+| test-instand-inspection | **PASS 88** |
+| inspect-stand-clarity / crop-turntable / theme (extra) | **PASS 44 / 48 / 26** |
+| test-mg-units (extra, parity) | 4 of 115 fail, the **same 4 as base** (GR-U01, asset crowns > H, SP-U14, UC-U10) |
+| run-intro-race (browser) | **PASS 15/15** |
+| drive-ui-controls (browser, 1920×1080) | **UC-01..UC-09: 12/12 PASS.** Whole run: 12 passed, 1 failed, the UC-10 driver error `timed out waiting for batch quote shown` (pre-existing `W`→`R` key drift, O-9). Base `f40a5102` with the same repaired driver (before the idle-bound change): UC-01..UC-09 12/12 PASS, then no further output for about 20 minutes with no CPU use, so it was stopped by hand. Neither run reaches UC-10..UC-23. |
+| drive-wave2 `--repair1` (browser, 1280×720 + 1920×1080) | **PASS 36/0, 0 fatal**. R1 swatches, R2 middle-click final announcement, R3 bar/pill overlap, plus W0–W3; zero console / CSP / 404 / 5xx; both servers stopped cleanly |
+| measure-all-racks-payload | exit 1 by design: 0 of 3 under the 512 KiB soft target (F-06 numbers above) |
+
+Full `drive-wave2.mjs` (W4–W7) was not re-run: Repair 1 does not touch those paths, and the original run passed 42/0.
+
+### 7.3 Fence and hygiene
+
+- `git diff --name-only f838455a 5a8a693f`: 8 files, all allowed:
+  - `src/Ui/multi/{main.js,multi.css}`;
+  - `tests/{inspect-focus/inspect-focus.test.mjs, time-safety-shortcuts/time-safety-shortcuts.test.mjs, view25d-management-graphics/drive-ui-controls.mjs, wave2-stand-inspection/{drive-wave2.mjs, wave2-stand-inspection.test.mjs, measure-all-racks-payload.mjs}}`.
+  The handoff commit adds only `Docs/Handoffs/MultiRack-Simulation-20261211/wave2-stand-inspection/**`.
+- `map-key.js`, `surround.js`, `src/Core/**`, `MultiApi*.cs`, `.p0ref` and everything else outside the fence: untouched. `git diff --check f40a5102 HEAD`: clean.
+- Redaction grep over `Docs/Handoffs/MultiRack-Simulation-20261211/wave2-stand-inspection/` and every line Repair 1 adds or changes (`git diff f838455a HEAD`), for home-directory paths, mount paths and the account name: **0 matches** (command and result in the final report).
+
+### 7.4 Evidence (`evidence/repair1/`)
+
+- `wave2-driver-repair1.log` / `.json`, `w2-*-events.json` (both `[]`).
+- `screenshots/`:
+  - `overlays-swatches-1280x720.png`, `overlays-swatches-1920x1080-crop.png`;
+  - `inspection-bar-clear-of-reference-pill-1280x720.png`, `-1920x1080-crop.png` (256-colour).
+- `all-racks-payload.json`, `ui-controls-candidate-1920x1080.json`.
+- `logs/`:
+  - build, module graph, every Node suite, intro race;
+  - `drive-ui-controls-candidate-1920x1080.log`, `drive-ui-controls-BASE-f40a5102-repaired-driver-1920x1080.log`;
+  - `uc07-cpu-profile-diagnostic-1920x1080.log`, `all-racks-payload.log`.
+
+### 7.5 Open items after Repair 1
+
+- **O-2 / F-04** opening does not zoom: owner ruling.
+- **O-4 / F-06** all-racks read about 1.9 MiB near the 3,000-tree cap (soft target 512 KiB, ceiling 4 MiB); real-GPU frame rate not measured.
+- **O-9** `drive-ui-controls.mjs` UC-10 onwards still uses `W` for the Work Plan (now `R`). It fails at UC-10 on the candidate and produces nothing after UC-09 on base. Pre-existing key-map drift, not executed past UC-10.
+- **O-10** Wave 2 all-racks rendering: about 65 s busy after the Habitat Fell confirm under SwiftShader (shader compile/link); real GPU not measured.
+- **O-11** `map-key.js:368-373` candidate rows still say soft gold / dashed green halos (out of fence).
+- **O-12** history: the unredacted ledger line 1 remains in commit `f838455a`. Remove it with a squash merge.
+- Still open from §5: O-3, O-5, O-7.
+
+### 7.6 Ledger lines added in Repair 1
+
+The last two lines of `routing-ledger.jsonl`: `event: redaction` (`dec-repair-wave2-stand-inspection-20261211-03`) and the Repair 1 `RETURNED` line.

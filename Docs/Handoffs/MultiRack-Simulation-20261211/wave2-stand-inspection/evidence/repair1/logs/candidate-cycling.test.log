@@ -1,0 +1,78 @@
+PASS a1 two racks interleaved in input come out rack by rack, ascending zM along each rack
+PASS a2 rack order comes from rackOrder, not from area ID text or input order
+PASS a3 equal positions are broken by treeId, whatever the input order
+PASS a4 one unpositioned tree puts its WHOLE rack in treeId order (never interleaved with positions)
+PASS a5 the ID fallback is per rack: a fully positioned rack still sorts by zM; NaN / missing count as unpositioned
+PASS a6 an area missing from rackOrder goes after every known rack; duplicates appear once; input is not mutated
+PASS a7 the order is a pure function: same inputs give the same output every time; extra fields are carried
+PASS e1 screenXKeyM is the world zM and ignores xm; null without geometry
+PASS e2 ordering via screenXKeyM follows ascending world zM across the rack
+PASS b1 Crop ON beats Habitat ON
+PASS b2 Habitat ON is used only when Crop is OFF
+PASS b3 both filters OFF falls to marked Crop Trees
+PASS b4 nothing available returns an empty, no-op list
+PASS b5 a filter that is ON never falls through while its list is empty (reading or refused)
+PASS c1 forward from the last wraps to the first; backward from the first wraps to the last
+PASS c2 ordinary steps move by one in both directions
+PASS c3 not on the list yet: forward starts at the first, backward at the last
+PASS c4 a one-item list stays on that item; an empty list has no index
+PASS c5 stepThrough starts from the selected tree (same rack AND tree), else from the ends; null for an empty list
+PASS c6 same length and same place still in the destination rack: lands there (the leftmost after reordering)
+PASS h1 destination rack grew: the same tree when still listed, else the same place when it is still in the rack
+PASS h2 destination rack shrank and the pre-load ID is gone: same place if still in the rack, else first / last of it
+PASS h3 the old list position now belongs to another rack: forward takes the rack's first entry, never the other rack
+PASS h4 destination rack empty after the load: cancelled (distinguishable from landed), no entry returned
+PASS h5 rack order changed so the crossing no longer exists: cancelled, never a guess
+PASS h6 property: over many random list changes, every landing is inside the destination rack and in the fresh list
+PASS c7 one full forward pass visits every tree exactly once, left to right per rack, across rack loads, then wraps
+PASS c8 one full backward pass visits every tree exactly once, right to left, across rack loads, then wraps
+PASS c9 the fixture really exercises loads: without landing, a pass would repeat or skip a tree
+PASS j1 the old tree is still selectable in the loaded rack but left the fresh list: cancel, no entry, never the old tree
+PASS j2 the list kind changed during the load (a filter turned on or off): cancel, whatever the lists hold
+PASS j3 no load (after is before): selects exactly the tree stepThrough picks, both directions, with its n / m
+PASS j4 property: every select is an entry of the fresh list in the heading rack; every cancel carries no entry
+PASS j5 the c7 woodland walk driven through tabStepOutcome visits every tree once, left to right, both directions
+PASS j6 main.js imports no pre-load step helper: stepThrough and landAfterRackLoad stay inside candidate-cycling.js
+PASS f1 nothing selected, no ticks: select the first candidate in spatial order
+PASS f2 unsent competitor ticks: defer (no selection change), whatever else is selected
+PASS f3 the selected tree is already a candidate: keep it (ticks or not)
+PASS f4 an empty or missing list picks nothing
+PASS f5 a STORED draft for an unloaded destination rack defers the pick before any selection change
+PASS f6 stored drafts that do not block: no ticks, no draft, no reference, or ticks for an older reference
+PASS i0 candidateCacheFrom: lists reduced to IDs; malformed, refused, transport and timeout replies are refusals
+PASS g1 page body focus is not the map
+PASS g2 the stand view host and canvas are the map
+PASS g3 the hidden map heading, controls, groups, fields and dialogs are not plain map focus
+PASS d1 Tab and Shift+Tab with the stand view focused are handled
+PASS d2 page-body focus alone never takes Tab (the map must hold focus itself)
+PASS d2b the 2.5D canvas reached by Tab (not by a press on the map) keeps normal Tab, so it is not a keyboard trap
+PASS d3 busy, batch or queue running: Tab is not consumed
+PASS d4 nothing to visit: Tab is not consumed
+PASS d5 not intercepted: dialog open
+PASS d5 not intercepted: focus inside a <dialog>
+PASS d5 not intercepted: focus inside a role=dialog
+PASS d5 not intercepted: focus in an input inside a form
+PASS d5 not intercepted: focus in a contenteditable
+PASS d5 not intercepted: typing context target
+PASS d5 not intercepted: focus on the pan pad (group)
+PASS d5 not intercepted: focus on the Prev / Next stepper
+PASS d5 not intercepted: focus on a link
+PASS d5 not intercepted: encyclopedia open
+PASS d5 not intercepted: start menu open
+PASS d5 not intercepted: history drawer open
+PASS d5 not intercepted: survey inspection
+PASS d5 not intercepted: defaultPrevented
+PASS d5 not intercepted: ctrl held
+PASS d5 not intercepted: meta held
+PASS d5 not intercepted: alt held
+PASS d5 not intercepted: no woodland open
+PASS d5 not intercepted: a different key
+PASS d6 a missing or empty descriptor is never handled
+PASS s1 Show Crop / Show Habitat Candidates are mutually exclusive: switching one on switches the other off
+PASS s2 Tab steps candidates (not focus) from the page, the Overlays button or inside the open card, only while a switch is on
+PASS s3 the Prev / Next candidate stepper is gone (page, wiring, state and styles); the Overlays card has a × close button
+PASS j7 main.js stepTabCycle cancels when a still-selectable tree leaves the fresh list during rack load
+PASS i1 a read that never resolves settles as a refusal at the bound; a late reply does not overwrite it
+PASS i2 a reply in time wins and clears the timer; a rejected read settles once as a transport refusal
+
+candidate-cycling: 76 passed, 0 failed
