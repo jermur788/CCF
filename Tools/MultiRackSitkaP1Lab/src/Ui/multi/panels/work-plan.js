@@ -449,10 +449,10 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
       plural(s.cropTreeCount, 'Crop Tree', 'Crop Trees') + ' · ' + plural(s.habitatTreeCount, 'Habitat Tree', 'Habitat Trees') + ' · ' +
       plural(s.removedTreeCount, 'tree', 'trees') + ' felled (' + s.removedBasalAreaPercent + ' of basal area), ' + s.windowText +
       '; ' + s.tendencyText + '.');
+    // Each swatch stays on the same line as its words when the key wraps.
+    const keyItem = (kind, words) => el('span', { class: 'extend-key-item' }, el('span', { class: 'extend-swatch is-' + kind, 'aria-hidden': 'true' }), words);
     const key2 = el('p', { class: 'extend-key', 'aria-label': 'Map key for the preview' },
-      el('span', { class: 'extend-swatch is-crop', 'aria-hidden': 'true' }), 'Proposed Crop Tree ',
-      el('span', { class: 'extend-swatch is-habitat', 'aria-hidden': 'true' }), 'Proposed Habitat Tree ',
-      el('span', { class: 'extend-swatch is-removal', 'aria-hidden': 'true' }), 'Proposed felling');
+      keyItem('crop', 'Proposed Crop Tree'), keyItem('habitat', 'Proposed Habitat Tree'), keyItem('removal', 'Proposed felling'));
     // replaceChildren would write a null child as the text "null", so the optional lines are filtered out first.
     result.replaceChildren(...[
       sampleLine,
