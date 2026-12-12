@@ -1,0 +1,11 @@
+PASS ASSET      geometry.js -> geometry.js  3359717 bytes  sha256 99d280fadbd50ad9  items 813 (META 1, blob chunks 801, textures 11)
+PASS DEADWOOD   geometry.js -> geometry.js  4145505 bytes  sha256 f7fcce26f552d637  items 1012 (META 1, blob chunks 1005, textures 6)
+PASS GROUND     geometry.js -> geometry.js  3767685 bytes  sha256 832da70ad4183782  items 921 (META 1, blob chunks 914, textures 6)
+PASS HEDGEBANK  geometry.js -> geometry.js  4161027 bytes  sha256 97deac0ef0f92ae1  items 1007 (META 1, blob chunks 1003, textures 3)
+PASS HEDGEROW   geometry.js -> geometry.js  2863585 bytes  sha256 d0d2f5bdeecb6366  items 698 (META 1, blob chunks 694, textures 3)
+PASS PATHS-ROAD paths-road.js -> paths-road.js  7403944 bytes  sha256 4643128fc21664a7  items 1807 (META 1, blob chunks 1800, textures 6)
+PASS PINE       geometry.js -> geometry.js  5734230 bytes  sha256 df8bdde8f4d36d48  items 1394 (META 1, blob chunks 1387, textures 6)
+PASS REGEN      geometry.js -> geometry.js  3442049 bytes  sha256 2fe44ed79377c88c  items 839 (META 1, blob chunks 832, textures 6)
+PASS TREES      geometry.js -> geometry.js  10885531 bytes  sha256 5dca5bfa6b8680b6  items 2652 (META 1, blob chunks 2641, textures 10)
+PASS assets/ + vendor/ files (pack-trees.py excluded): 25 at base, 25 at HEAD, all git blobs equal: True
+BYTE-IDENTITY PASS: 9 payload blocks, 11143 embedded items compared (base aa71ca9b vs HEAD)
