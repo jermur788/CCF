@@ -1,21 +1,11 @@
 {
   "closeUpOnly": {
     "droppedMaterials": [
-      "sessile-oak-impostor-interior",
-      "sessile-oak-impostor-open",
       "sitka-spruce-impostor-edge",
       "sitka-spruce-impostor-interior",
       "sitka-spruce-impostor-open"
     ],
     "droppedModels": [
-      "sessile-oak:dominant:1",
-      "sessile-oak:dominant:2",
-      "sessile-oak:mature:1",
-      "sessile-oak:mature:2",
-      "sessile-oak:open:1",
-      "sessile-oak:open:2",
-      "sessile-oak:suppressed:1",
-      "sessile-oak:suppressed:2",
       "sitka-spruce:dominant:1",
       "sitka-spruce:dominant:2",
       "sitka-spruce:mature:1",
@@ -24,18 +14,15 @@
       "sitka-spruce:suppressed:2"
     ],
     "droppedTextures": [
-      "sessile-oak-impostor-interior",
-      "sessile-oak-impostor-open",
       "sitka-spruce-impostor-edge",
       "sitka-spruce-impostor-interior",
       "sitka-spruce-impostor-open"
     ],
-    "lod0CarrySha256": "4e00dd03a8870dee15a23096b208b4560e54a2b09562eb7610de2e9f62a6f458",
     "performanceNote": "the previous LOD policy capped LOD0 at 48 trees because all-LOD0 frames were the slowest measured (43-52 ms on an Intel UHD 630, R2 fixtures); close-up-only is the owner's choice and its frame cost is not re-measured by this packer.",
-    "rule": "Every stand tree is drawn with its close-up LOD0 model at every zoom; the stand view has no LOD switching. The Sitka / oak LOD1 / LOD2 GLBs are still read and verified against their pins when their workshop is supplied, but are NOT shipped: their models, the Sitka Pass 5 LOD2 impostor materials / atlases and the oak Pass 2 LOD2 crown-shell materials / textures are left out of the block (pack-trees.py lod0_only()). Beech Pass 3 has no LOD tiers at all: its one interactive model is the only beech file.",
-    "task": "inspect-cleanup-and-closeup-trees-only (2026-12-11)"
+    "rule": "Every stand tree is drawn with its LOD0 model at every zoom; the stand view has no LOD switching. The Sitka LOD1 / LOD2 GLBs are still read and verified against their pins when their workshop is supplied, but are NOT shipped: their models and the Sitka Pass 5 LOD2 impostor materials / atlases are left out of the block (pack-trees.py lod0_only()). Oak Pass 3 ships LOD0 of each form and never reads its LOD1 / LOD2 / master GLBs. Beech Pass 3 has no LOD tiers at all: its one interactive model is the only beech file.",
+    "task": "inspect-cleanup-and-closeup-trees-only (2026-12-11); single-tier standard (Roadmap v1.58)"
   },
-  "command": "python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-trees.py --beech-workshop <WORKSHOP_ROOT>/European-Beech-Pass3-Workshop [--workshop <Realistic-Tree-Pilot-20261202>]",
+  "command": "python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-trees.py [--oak-workshop <Sessile-Oak-Pass3-Workshop>] [--beech-workshop <European-Beech-Pass3-Workshop>] [--workshop <Realistic-Tree-Pilot-20261202>]",
   "embeddedModels": [
     {
       "bytes": 3404204,
@@ -113,100 +100,100 @@
       "vertices": 17566
     },
     {
-      "bytes": 3147800,
+      "bytes": 4028328,
       "growthForm": "interior",
       "key": "sessile-oak:mature:0",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.6942,
-        "crownYMax": 22.1492,
-        "crownYMin": 7.0673,
-        "trunkYMin": -0.2
+        "crownGeometryMaxRadius": 4.7,
+        "crownYMax": 20.0,
+        "crownYMin": 7.0,
+        "trunkYMin": -0.05
       },
       "primitives": [
         "Trunk/M_OakBark_1k->sessile-oak-bark",
         "Crown/M_OakBranch_1k->sessile-oak-branch",
         "Crown/M_OakFoliage_1k->sessile-oak-foliage"
       ],
-      "sha256": "63a6d90771adf5f6b3ea74dd0200544e09585ddf139000b2283c7753f1283167",
-      "source": "exports/sessile-oak-mature-lod0.glb",
+      "sha256": "ce11bcdbda1096f497d675e578129f5a92ea2200225d819e476e4b8430c7b2e1",
+      "source": "exports/glb/sessile-oak-interior-lod0.glb",
       "triangles": {
-        "Crown": 11424,
-        "Total": 11736,
-        "Trunk": 312
+        "Crown": 10108,
+        "Total": 10600,
+        "Trunk": 492
       },
-      "vertices": 21045
+      "vertices": 14919
     },
     {
-      "bytes": 3147800,
+      "bytes": 4028328,
       "growthForm": "interior",
       "key": "sessile-oak:dominant:0",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.6942,
-        "crownYMax": 22.1492,
-        "crownYMin": 7.0673,
-        "trunkYMin": -0.2
+        "crownGeometryMaxRadius": 4.7,
+        "crownYMax": 20.0,
+        "crownYMin": 7.0,
+        "trunkYMin": -0.05
       },
       "primitives": [
         "Trunk/M_OakBark_1k->sessile-oak-bark",
         "Crown/M_OakBranch_1k->sessile-oak-branch",
         "Crown/M_OakFoliage_1k->sessile-oak-foliage"
       ],
-      "sha256": "63a6d90771adf5f6b3ea74dd0200544e09585ddf139000b2283c7753f1283167",
-      "source": "exports/sessile-oak-mature-lod0.glb",
+      "sha256": "ce11bcdbda1096f497d675e578129f5a92ea2200225d819e476e4b8430c7b2e1",
+      "source": "exports/glb/sessile-oak-interior-lod0.glb",
       "triangles": {
-        "Crown": 11424,
-        "Total": 11736,
-        "Trunk": 312
+        "Crown": 10108,
+        "Total": 10600,
+        "Trunk": 492
       },
-      "vertices": 21045
+      "vertices": 14919
     },
     {
-      "bytes": 3147800,
+      "bytes": 4028328,
       "growthForm": "interior",
       "key": "sessile-oak:suppressed:0",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.6942,
-        "crownYMax": 22.1492,
-        "crownYMin": 7.0673,
-        "trunkYMin": -0.2
+        "crownGeometryMaxRadius": 4.7,
+        "crownYMax": 20.0,
+        "crownYMin": 7.0,
+        "trunkYMin": -0.05
       },
       "primitives": [
         "Trunk/M_OakBark_1k->sessile-oak-bark",
         "Crown/M_OakBranch_1k->sessile-oak-branch",
         "Crown/M_OakFoliage_1k->sessile-oak-foliage"
       ],
-      "sha256": "63a6d90771adf5f6b3ea74dd0200544e09585ddf139000b2283c7753f1283167",
-      "source": "exports/sessile-oak-mature-lod0.glb",
+      "sha256": "ce11bcdbda1096f497d675e578129f5a92ea2200225d819e476e4b8430c7b2e1",
+      "source": "exports/glb/sessile-oak-interior-lod0.glb",
       "triangles": {
-        "Crown": 11424,
-        "Total": 11736,
-        "Trunk": 312
+        "Crown": 10108,
+        "Total": 10600,
+        "Trunk": 492
       },
-      "vertices": 21045
+      "vertices": 14919
     },
     {
-      "bytes": 2930260,
+      "bytes": 4021304,
       "growthForm": "open",
       "key": "sessile-oak:open:0",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 11.0793,
-        "crownYMax": 18.5016,
-        "crownYMin": 0.35,
-        "trunkYMin": -0.2
+        "crownGeometryMaxRadius": 7.0,
+        "crownYMax": 17.5,
+        "crownYMin": 2.8,
+        "trunkYMin": -0.05
       },
       "primitives": [
         "Trunk/M_OakBark_1k->sessile-oak-bark",
         "Crown/M_OakBranch_1k->sessile-oak-branch",
         "Crown/M_OakFoliage_1k->sessile-oak-foliage"
       ],
-      "sha256": "db685440a3ecebafdbd947e24becff6c03850131029550f306bccae12fe14562",
-      "source": "exports/sessile-oak-mature-open-lod0.glb",
+      "sha256": "cde68c56b865f4dfe7255a77231e7911fc60f2eb4bccebf6aa311ff85cfd7368",
+      "source": "exports/glb/sessile-oak-open-lod0.glb",
       "triangles": {
-        "Crown": 11498,
-        "Total": 11774,
-        "Trunk": 276
+        "Crown": 10180,
+        "Total": 10600,
+        "Trunk": 420
       },
-      "vertices": 16096
+      "vertices": 14759
     },
     {
       "bytes": 3802752,
@@ -331,44 +318,58 @@
       "size": "1024x1024"
     },
     {
-      "byteIdenticalToGlbImageIn": 6,
-      "bytes": 338280,
+      "byteIdenticalToGlbImageIn": 2,
+      "bytes": 433595,
       "channels": 3,
       "embedded": true,
-      "file": "textures/oak-pass2/oak_bark_albedo_1k.jpg",
+      "file": "exports/textures/oak_bark_albedo_1k.jpg",
       "glbImage": "oak_bark_albedo_1k",
       "key": "sessile-oak-bark",
       "mime": "image/jpeg",
       "role": "color",
-      "sha256": "17f57db17d000ccee78f6ed21d3da3ca0ba25502d9169e40b93457a7a7a21000",
+      "sha256": "d4b984eb31af6278f72e3ff7db17aa430d07eaf38fe5ddec5ccd0bd4dd42c384",
       "sharedWith": null,
       "size": "1024x1024"
     },
     {
-      "byteIdenticalToGlbImageIn": 6,
-      "bytes": 434257,
+      "byteIdenticalToGlbImageIn": 2,
+      "bytes": 996746,
       "channels": 3,
       "embedded": true,
-      "file": "textures/oak-pass2/oak_bark_nor_gl_1k.jpg",
+      "file": "exports/textures/oak_bark_nor_gl_1k.jpg",
       "glbImage": "oak_bark_nor_gl_1k",
       "key": "sessile-oak-bark-normal",
       "mime": "image/jpeg",
       "role": "normal",
-      "sha256": "a58506e9ef0920de43a0183be7f24d8a459e483a8ac96139e5e4c3224171f9e8",
+      "sha256": "7d25de83579be5be28d6f52fa0b8070cf88ce938065d6e14fd4f20e6144bb4e3",
       "sharedWith": null,
       "size": "1024x1024"
     },
     {
-      "byteIdenticalToGlbImageIn": 4,
-      "bytes": 730911,
+      "byteIdenticalToGlbImageIn": 2,
+      "bytes": 897629,
       "channels": 4,
       "embedded": true,
-      "file": "textures/oak-pass2/oak_foliage_albedo_1k.png",
+      "file": "exports/textures/oak_foliage_albedo_1k.png",
       "glbImage": "oak_foliage_albedo_1k",
       "key": "sessile-oak-foliage",
       "mime": "image/png",
       "role": "cutout",
-      "sha256": "3c3340947fc8ed54d5b7abc5febad436c77bee8a847001dd2b78acbc2b2a76e0",
+      "sha256": "23e03ac7c5f73e6f907583b6d589e69de55fd390e07ce3c2b1343dc7bf309488",
+      "sharedWith": null,
+      "size": "1024x1024"
+    },
+    {
+      "byteIdenticalToGlbImageIn": 2,
+      "bytes": 975895,
+      "channels": 3,
+      "embedded": true,
+      "file": "exports/textures/oak_foliage_normal_1k.png",
+      "glbImage": "oak_foliage_normal_1k",
+      "key": "sessile-oak-foliage-normal",
+      "mime": "image/png",
+      "role": "normal",
+      "sha256": "3b416ec3b8bc84240cec5d3e98c710c4c1a43b205c7e17063b60cb1e3f75cbe9",
       "sharedWith": null,
       "size": "1024x1024"
     },
@@ -503,134 +504,123 @@
     }
   },
   "manifestAtGeneration": {
-    "beechSha256": "88739af22a45367f255f9146e208e08da5dd8a23c3f5333b1b71ebfa53345cb9",
-    "location": "carried over (Realistic-Tree-Pilot workshop not supplied)",
-    "sha256": null,
+    "location": null,
+    "rebuiltSpecies": [
+      "sessile-oak"
+    ],
+    "sha256": {
+      "beech": null,
+      "sessile-oak": "891020768ca33568c32917ec8fc6bd5ea0b6bd9ab2d4175cbc3af83ecca6638a",
+      "sitka-spruce": null
+    },
     "status": {
       "beech": "OWNER APPROVED (Pass 3, single interactive model)",
-      "sessile-oak": "OWNER APPROVED + LOCKED (sessile oak pass 2 R2 'Irish oak crown lobes & solid summer foliage', 10 Dec 2026); standalone workshop asset, not integrated",
+      "sessile-oak": "INTEGRATED AT THE COORDINATOR'S REQUEST (Pass 3, LOD0 of the interior and open-grown forms)",
       "sitka-spruce": "OWNER APPROVED + LOCKED (Sitka pass 5 'Coillte colour & feathery needles', approved 10 Dec 2026) - standalone, not integrated. No further Sitka rebuilds; changes need new owner authorisation."
     }
   },
   "materialMapping": {
-    "bark": "Beech Pass 3: ONE MeshLambertMaterial beech-bark shared by the trunk and the crown branches: map=beech-bark (sRGB JPEG), normalMap=beech-bark-normal (OpenGL), GLB normal scale 1.0, vertexColors. Oak Pass 2: sessile-oak-bark (trunk, 2.6) and sessile-oak-branch (crown limbs, 1.6), both on the sessile-oak-bark maps. Sitka: two bark materials sampling the same maps (sitka-spruce-bark map + the Scots pine lower-bark normal, shared): sitka-spruce-bark (trunk stem, GLB normal scale 3.2) and sitka-spruce-branch (crown branch tubes + dead stubs, GLB normal scale 2.0). Each GLB baseColorFactor (Sitka branch 0.62, deadwood 0.55) is folded into that primitive's COLOR_0 tint offline (identical Lambert result), and primitives of the same node + material are merged, to keep draw calls within budget",
-    "foliage": "one MeshLambertMaterial per species: map=<species>-foliage (sRGB PNG, alpha cut-out alphaTest 0.45; the GLB MASK cutoff is 0.45 for Sitka / oak and the glTF default 0.5 for beech), DoubleSide, vertexColors (COLOR_0 per-card tint); no foliage normal map except beech (normalMap=beech-foliage-normal, the GLB leaf atlas normal, scale 1.0)",
+    "bark": "Beech Pass 3: ONE MeshLambertMaterial beech-bark shared by the trunk and the crown branches: map=beech-bark (sRGB JPEG), normalMap=beech-bark-normal (OpenGL), GLB normal scale 1.0, vertexColors. Oak Pass 3: sessile-oak-bark (trunk) and sessile-oak-branch (crown limbs), both on the sessile-oak-bark maps at GLB normal scale 1.0. Sitka: two bark materials sampling the same maps (sitka-spruce-bark map + the Scots pine lower-bark normal, shared): sitka-spruce-bark (trunk stem, GLB normal scale 3.2) and sitka-spruce-branch (crown branch tubes + dead stubs, GLB normal scale 2.0). Each GLB baseColorFactor (Sitka branch 0.62, deadwood 0.55) is folded into that primitive's COLOR_0 tint offline (identical Lambert result), and primitives of the same node + material are merged, to keep draw calls within budget",
+    "foliage": "one MeshLambertMaterial per species: map=<species>-foliage (sRGB PNG, alpha cut-out alphaTest 0.45; the GLB MASK cutoff is 0.45 for Sitka / oak and the glTF default 0.5 for beech), DoubleSide, vertexColors (COLOR_0 per-card tint); oak and beech also sample their leaf atlas normal map (sessile-oak-foliage-normal / beech-foliage-normal, GLB scale 1.0); Sitka has none",
     "ignored": "roughness/metallic factors and KHR_materials_specular (Lambert materials like the other species)"
   },
   "notEmbedded": {
-    "2k-textures": "the 1k set is what every LOD references; 2k / disp / roughness maps are master-only.",
-    "beech-workshop-sources": "the beech workshop blend/, sources/, references/, comparisons/, reports/, scripts/ and textures/ (the working copies; exports/textures/ is read) are never read or packed.",
-    "foliage-normal-maps": "Sitka / oak <species>_foliage_normal_1k.png are not embedded (lean bundle; the V2 species had none). The beech leaf atlas normal map IS embedded (beech-foliage-normal).",
-    "lod1-lod2": "every LOD1 / LOD2 model, the Sitka impostor and oak crown-shell materials and their textures (closeUpOnly).",
-    "masters": "*-master.glb (65k-500k triangles) are for offline renders, not mass instancing (beech Pass 3 exports none)."
+    "2k-textures": "the 1k set is what every shipped model references; 2k / disp / roughness maps are master-only.",
+    "foliage-normal-maps": "The Sitka sitka_foliage_normal_1k.png is not embedded (lean bundle). The oak and beech leaf atlas normal maps ARE embedded (sessile-oak-foliage-normal, beech-foliage-normal).",
+    "lod1-lod2": "every Sitka LOD1 / LOD2 model with its impostor materials and atlases (closeUpOnly); the oak Pass 3 LOD1 / LOD2 GLBs (never read: sessileOakPass3.notPacked).",
+    "masters": "*-master.glb are for offline renders, not mass instancing (beech Pass 3 exports none; the oak Pass 3 masters are never read).",
+    "workshop-sources": "the beech and oak workshop blend / blender, sources, refs / references, comparisons, renders, reports, scripts, work and textures/ working copies (exports/ is read) are never read or packed."
   },
   "output": {
-    "binaryBlobBytes": 2450788,
-    "dedupBytesSaved": 1800180,
+    "binaryBlobBytes": 2295124,
+    "dedupBytesSaved": 1553760,
     "dedupHits": 62,
-    "embeddedTextureBytes": 5674207,
+    "embeddedTextureBytes": 7474624,
     "file": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js (generated TREES block only)",
-    "generatedBlockBytes": 10885532,
-    "generatedBlockSha256": "974cbc1a2e2250507ac32ead6f2cf4bb120f039a22d36aebe5e1e89e67cc1c58",
+    "generatedBlockBytes": 13082674,
+    "generatedBlockSha256": "9c17b44311ef3a7c25d501c82410c147940d44a8ba02aaa40a85f9f58a153801",
     "sharedTextureBytesNotEmbedded": 469004
   },
-  "python": "3.12.3",
-  "sessileOakPass2": {
-    "approval": {
-      "by": "owner",
-      "date": "2026-12-10",
-      "locked": true
-    },
-    "barkMaterials": "M_OakBark_1k (trunk, GLB normal scale 2.6) -> sessile-oak-bark; M_OakBranch_1k (crown limbs, 1.6) -> sessile-oak-branch; both sample the sessile-oak-bark albedo + normal maps",
+  "python": "3.14.4",
+  "sessileOakPass3": {
     "formOfVariant": {
       "dominant": "interior",
       "mature": "interior",
       "open": "open",
       "suppressed": "interior"
     },
-    "formRule": "The three art variants mature / dominant / suppressed (display hash) all draw the interior / woodland-grown form; the model key sessile-oak:open:<lod> is the open-grown / edge form. The stand view draws a living oak with the open form when its engine crown reaches its rack boundary (nearest rack-boundary distance <= max(OAK_OPEN_EDGE_MIN_M, engine crownRadiusM); OAK_OPEN_EDGE_MIN_M in geometry.js). The countryside hedgerow oaks keep the interior form: the surround clearance envelope (surround.js, another lane) fits it and not the open form. Presentation only: engine heightM / dbhCm / crownBaseM / radiusM still scale every form and nothing flows back to the engine.",
+    "formRule": "The three art variants mature / dominant / suppressed (display hash) all draw the interior / woodland-grown form; the model key sessile-oak:open:0 is the open-grown / edge form. The stand view draws a living oak with the open form when the nearest EXPOSED boundary of its rack is within max(OAK_OPEN_EDGE_MIN_M, engine crownRadiusM) (geometry.js oakGrowthFormAt / rackExposedEdges): a boundary shared with an adjoining shown rack lies inside continuous woodland, so oaks beside it keep the interior form. The countryside hedgerow oaks keep the interior form: the surround clearance envelope (surround.js, another lane) fits it and not the open form. Presentation only: engine heightM / dbhCm / crownBaseM / radiusM scale every form and nothing flows back to the engine.",
     "forms": {
       "interior": {
-        "designCrownRadiusM": 3.75,
-        "files": {
-          "lod0": {
-            "bytes": 3147800,
-            "file": "exports/sessile-oak-mature-lod0.glb",
-            "sha256": "63a6d90771adf5f6b3ea74dd0200544e09585ddf139000b2283c7753f1283167",
-            "triangles": {
-              "Crown": 11424,
-              "Total": 11736,
-              "Trunk": 312
-            }
-          },
-          "notShipped": {
-            "lod1": {
-              "file": "exports/sessile-oak-mature-lod1.glb",
-              "sha256": "e424031495271199706b46a20d183698380cfa7e5c51e769649cbd11a70db707"
-            },
-            "lod2": {
-              "file": "exports/sessile-oak-mature-lod2.glb",
-              "sha256": "448af11e76b6b562ceb1321d3f9b627d5f91d3062b5fa7d917ff0aefbc94b337"
-            }
+        "file": {
+          "bytes": 4028328,
+          "file": "exports/glb/sessile-oak-interior-lod0.glb",
+          "sha256": "ce11bcdbda1096f497d675e578129f5a92ea2200225d819e476e4b8430c7b2e1",
+          "triangles": {
+            "Crown": 10108,
+            "Total": 10600,
+            "Trunk": 492
           }
         },
+        "label": "interior (woodland-grown)",
         "reference": {
-          "crownBaseM": 9.0,
-          "crownRadiusM": 4.11,
-          "dbhM": 0.46,
-          "heightM": 22.0
+          "crownBaseM": 7.0,
+          "crownRadiusM": 4.7,
+          "dbhM": 0.43,
+          "heightM": 20.0
         },
-        "variant": "mature",
-        "visibleCrownRadiusMaster": {
-          "max": 4.89,
-          "p50": 2.76,
-          "p95": 4.11,
-          "p99": 4.55
-        }
+        "seed": 4107,
+        "variant": "mature"
       },
       "open": {
-        "designCrownRadiusM": 7.0,
-        "files": {
-          "lod0": {
-            "bytes": 2930260,
-            "file": "exports/sessile-oak-mature-open-lod0.glb",
-            "sha256": "db685440a3ecebafdbd947e24becff6c03850131029550f306bccae12fe14562",
-            "triangles": {
-              "Crown": 11498,
-              "Total": 11774,
-              "Trunk": 276
-            }
-          },
-          "notShipped": {
-            "lod1": {
-              "file": "exports/sessile-oak-mature-open-lod1.glb",
-              "sha256": "65246369eae6d18f97e7c9dda0c32cf554167ea2dca15a68fb2e0dddd2c69bbf"
-            },
-            "lod2": {
-              "file": "exports/sessile-oak-mature-open-lod2.glb",
-              "sha256": "72a0176d3f4724e0b902b061c26261380a5ec99da32455da6720bc0d5385d142"
-            }
+        "file": {
+          "bytes": 4021304,
+          "file": "exports/glb/sessile-oak-open-lod0.glb",
+          "sha256": "cde68c56b865f4dfe7255a77231e7911fc60f2eb4bccebf6aa311ff85cfd7368",
+          "triangles": {
+            "Crown": 10180,
+            "Total": 10600,
+            "Trunk": 420
           }
         },
+        "label": "open-grown / edge",
         "reference": {
-          "crownBaseM": 3.4,
-          "crownRadiusM": 8.3,
-          "dbhM": 0.8,
-          "heightM": 18.0
+          "crownBaseM": 2.8,
+          "crownRadiusM": 7.0,
+          "dbhM": 0.62,
+          "heightM": 17.5
         },
-        "variant": "open",
-        "visibleCrownRadiusMaster": {
-          "max": 9.88,
-          "p50": 5.58,
-          "p95": 8.3,
-          "p99": 9.12
-        }
+        "seed": 5213,
+        "variant": "open"
       }
     },
-    "lod2": "not shipped (close-up LOD0 only): the workshop LOD2 opaque multi-lobe crown shell and its sessile-oak-impostor-<form> materials / textures are verified against their pins only",
-    "revision": "R2",
-    "status": "OWNER APPROVED + LOCKED (sessile oak pass 2 R2 'Irish oak crown lobes & solid summer foliage', 10 Dec 2026); standalone workshop asset, not integrated",
-    "supersedes": "the pilot oak (archive/oak-pilot-20261203/) previously packed here from archived copies"
+    "integration": {
+      "date": "2026-12-12",
+      "ownerVisualApproval": "not recorded by the workshop or by this packer",
+      "recordedBy": "task packet view25d-oak-pass3-single-lod0-20261212 (the read-only workshop manifest still reads 'WORKSHOP CANDIDATE - awaiting owner visual approval; not integrated'; it was not edited)",
+      "scope": "the LOD0 model of the interior (woodland-grown) and open-grown / edge forms, drawn at every zoom level; no LOD1 / LOD2, no master GLB",
+      "status": "INTEGRATED AT THE COORDINATOR'S REQUEST (Pass 3, LOD0 of the interior and open-grown forms)"
+    },
+    "materials": "M_OakBark_1k (trunk, OPAQUE, normal scale 1.0) -> sessile-oak-bark; M_OakBranch_1k (crown limbs, OPAQUE, 1.0) -> sessile-oak-branch, on the same sessile-oak-bark maps; M_OakFoliage_1k (MASK cutoff 0.45, double-sided) -> sessile-oak-foliage with the leaf atlas normal map sessile-oak-foliage-normal at the GLB normal scale 1.0",
+    "notPacked": [
+      "exports/glb/sessile-oak-interior-lod1.glb",
+      "exports/glb/sessile-oak-interior-lod2.glb",
+      "exports/glb/sessile-oak-open-lod1.glb",
+      "exports/glb/sessile-oak-open-lod2.glb",
+      "exports/glb/master/sessile-oak-interior-master.glb",
+      "exports/glb/master/sessile-oak-open-master.glb"
+    ],
+    "referenceSource": "oak manifest forms.<form>.referenceDimensionsM, equal to every LOD0 entry's reference fields and measuredAfterReimportM (crownZMin = crown base, crownZMax = height, crownRadiusMax = crown radius, trunkZMin = -0.05); the parsed geometry is checked against them within 0.002 m",
+    "sharedTextures": "the four 1024 textures (bark albedo, bark normal, leaf atlas, leaf atlas normal) are embedded ONCE and shared by both forms and every oak instance; every oak GLB embeds them byte-identically (checked)",
+    "status": "INTEGRATED AT THE COORDINATOR'S REQUEST (Pass 3, LOD0 of the interior and open-grown forms)",
+    "supersedes": "sessile oak Pass 2 R2 (interior / open-grown, owner-locked 2026-12-10; its LOD0 models, textures and the Realistic-Tree-Pilot oak pins are no longer packed)",
+    "triangleBudget": [
+      8000,
+      12000
+    ],
+    "trunkBurialM": 0.05,
+    "workshopStatus": "WORKSHOP CANDIDATE - awaiting owner visual approval; not integrated",
+    "workshopVersion": "sessile-oak-pass3-candidate"
   },
   "sitkaPass5": {
     "approval": {
@@ -764,15 +754,16 @@
   "source": {
     "beechManifestSha256": "88739af22a45367f255f9146e208e08da5dd8a23c3f5333b1b71ebfa53345cb9",
     "beechWorkshop": "CCF-Asset-Workshop/European-Beech-Pass3-Workshop (owner asset workshop; exports/glb/ + exports/textures/): European beech Pass 3, one single interactive model",
-    "beechWorkshopRoot": "passed as --beech-workshop (<WORKSHOP_ROOT>/European-Beech-Pass3-Workshop; read only, never written)",
+    "beechWorkshopRoot": "passed as --beech-workshop (read only, never written). Optional: without it the beech portion is carried over under CARRY_SHA256[beech]",
+    "carrySha256": {
+      "beech": "173c9477980cdef63be8701292f5e4bc2be5e0c260f804d0324f827caa28de6c",
+      "sessile-oak": "9e22815a687ea9ad1ee17bc15e5901fdc0403687a443e8475f41e1b5cc34080a",
+      "sitka-spruce": "510169b4781f1152dec5a2187e8524c090d5caddb9acc6ee6a588babab5858fd"
+    },
     "glbSha256": {
       "exports/glb/beech_interior.glb": "149fad5b2c222a37959bf0129349d447756bb9df0c6e05f82e7d8b734c45b11b",
-      "exports/sessile-oak-mature-lod0.glb": "63a6d90771adf5f6b3ea74dd0200544e09585ddf139000b2283c7753f1283167",
-      "exports/sessile-oak-mature-lod1.glb": "e424031495271199706b46a20d183698380cfa7e5c51e769649cbd11a70db707",
-      "exports/sessile-oak-mature-lod2.glb": "448af11e76b6b562ceb1321d3f9b627d5f91d3062b5fa7d917ff0aefbc94b337",
-      "exports/sessile-oak-mature-open-lod0.glb": "db685440a3ecebafdbd947e24becff6c03850131029550f306bccae12fe14562",
-      "exports/sessile-oak-mature-open-lod1.glb": "65246369eae6d18f97e7c9dda0c32cf554167ea2dca15a68fb2e0dddd2c69bbf",
-      "exports/sessile-oak-mature-open-lod2.glb": "72a0176d3f4724e0b902b061c26261380a5ec99da32455da6720bc0d5385d142",
+      "exports/glb/sessile-oak-interior-lod0.glb": "ce11bcdbda1096f497d675e578129f5a92ea2200225d819e476e4b8430c7b2e1",
+      "exports/glb/sessile-oak-open-lod0.glb": "cde68c56b865f4dfe7255a77231e7911fc60f2eb4bccebf6aa311ff85cfd7368",
       "exports/sitka-spruce-mature-edge-lod0.glb": "5e6c9d9be1ff9a8a1aa55d6415228ab3fff147075a62b91d8c0828ebe26c0b29",
       "exports/sitka-spruce-mature-edge-lod1.glb": "828d5640fd563d3cd4f017e439af6d190451bdd465fa0ff0f2a8e86408497f4a",
       "exports/sitka-spruce-mature-edge-lod2.glb": "965ae9b821b826213139e671fe96fbb0dbe57dda478efbf598ad9ddc8a619e36",
@@ -784,8 +775,11 @@
       "exports/sitka-spruce-mature-open-lod2.glb": "47f08ee22c6cb4ebe949e3fe188c5977de480c22d384e7d91d79d8095a0cb4db"
     },
     "inputFallbacks": {},
-    "licenceNote": "Workshop reports/PROVENANCE-AND-LICENCES.md and reports/OAK-PASS2-PROVENANCE.md: geometry, foliage atlases and the oak crown-shell bakes original (procedural, Blender); bark from Poly Haven CC0 scans, regraded (Sitka keeps the deepened pine-bark stand-in by owner ruling; oak Pass 2 bark is CC0 tree_bark_03 regraded). Beech Pass 3: the beech workshop reports/PROVENANCE-AND-LICENCES.md (own Blender Python growth + spray scripts, no commercial add-ons; bark from ambientCG Bark005, CC0 1.0, regraded with branch-scar suppression; the leaf atlas is own work, byte-identical to Pass 2; the watermarked reference photo is never shipped). Publication/licensing acceptance is a separate owner gate.",
+    "licenceNote": "Sitka: Realistic-Tree-Pilot reports/PROVENANCE-AND-LICENCES.md (geometry and foliage atlas original, procedural Blender; bark is the deepened Poly Haven CC0 pine-bark stand-in by owner ruling). Oak Pass 3: the oak workshop reports/PROVENANCE-AND-LICENCES.md (own Blender Python growth + leaf-spray scripts; bark from ambientCG Bark 001, CC0, regraded). Beech Pass 3: the beech workshop reports/PROVENANCE-AND-LICENCES.md (own Blender Python growth + spray scripts; bark from ambientCG Bark005, CC0 1.0, regraded; the leaf atlas is own work). Publication/licensing acceptance is a separate owner gate.",
     "manifestSha256": "059bc2e17a368f6ce4ba973ba2c9b64ee4c4b395e178a2cf2b2267ca6076b9d5",
+    "oakManifestSha256": "891020768ca33568c32917ec8fc6bd5ea0b6bd9ab2d4175cbc3af83ecca6638a",
+    "oakWorkshop": "Sessile-Oak-Pass3-Workshop (owner asset workshop; exports/glb/*-lod0.glb + exports/textures/): sessile oak Pass 3, LOD0 of the interior and open-grown forms",
+    "oakWorkshopRoot": "passed as --oak-workshop (read only, never written). Optional: without it the oak portion is carried over under CARRY_SHA256[sessile-oak]",
     "referenceDimensions": {
       "beech": {
         "interior": {
@@ -797,16 +791,16 @@
       },
       "sessile-oak": {
         "interior": {
-          "crownBaseM": 9.0,
-          "crownRadiusM": 4.11,
-          "dbhM": 0.46,
-          "heightM": 22.0
+          "crownBaseM": 7.0,
+          "crownRadiusM": 4.7,
+          "dbhM": 0.43,
+          "heightM": 20.0
         },
         "open": {
-          "crownBaseM": 3.4,
-          "crownRadiusM": 8.3,
-          "dbhM": 0.8,
-          "heightM": 18.0
+          "crownBaseM": 2.8,
+          "crownRadiusM": 7.0,
+          "dbhM": 0.62,
+          "heightM": 17.5
         }
       },
       "sitka-spruce": {
@@ -830,19 +824,17 @@
         }
       }
     },
-    "referenceNote": "Sitka Pass 5 and oak Pass 2 R2: per growth form, the design heightM / dbhM / crownBaseM (manifest sitkaPass5.growthForms / sessileOakPass2.growthForms) with the MEASURED visible crown radius (master p95) as crownRadiusM. Beech Pass 3: the MEASURED heightM / dbhM / crownRadiusM / crownBaseM of the single model (beech manifest model.measured: 19.571 / 0.43 / 4.605 / 6.835). The existing trunk/crown scaling formula (assetTreeTransforms) applies unchanged with the engine heightM / dbhCm / crownBaseM / radiusM. Art calibration only, not engine data.",
-    "sitkaOakCarrySha256": "bf04f900c84102347faebc8d00f7bca1fbe5690c9b029d0cebb90164112d7215",
-    "statusNote": "Sitka spruce Pass 5 is OWNER APPROVED + LOCKED (manifest sitkaPass5.approval.locked, 2026-12-10). Sessile oak Pass 2 R2 is OWNER APPROVED + LOCKED (manifest sessileOakPass2.approval.locked, 2026-12-10); it supersedes the pilot oak. European beech Pass 3 (single interactive model) was OWNER APPROVED on 2026-12-12 in the coordinating session (recorded in europeanBeechPass3.approval; the read-only workshop manifest still reads 'AWAITING OWNER VISUAL APPROVAL'); it supersedes beech Pass 2 (interior / edge / open-grown x LOD0-2).",
+    "referenceNote": "Sitka Pass 5: per growth form, the design heightM / dbhM / crownBaseM (manifest sitkaPass5.growthForms) with the MEASURED visible crown radius (master p95) as crownRadiusM. Oak Pass 3: EXACTLY the workshop manifest forms.<form>.referenceDimensionsM (the crown geometry spans crown base -> height and reaches the crown radius; checked on the parsed geometry). Beech Pass 3: the MEASURED heightM / dbhM / crownRadiusM / crownBaseM of the single model (beech manifest model.measured). The trunk / crown scaling formula (tree-manifest.js treeTransforms) applies unchanged with the engine heightM / dbhCm / crownBaseM / radiusM. Art calibration only, not engine data.",
+    "statusNote": "Sitka spruce Pass 5 is OWNER APPROVED + LOCKED (manifest sitkaPass5.approval.locked, 2026-12-10). European beech Pass 3 (single interactive model) was OWNER APPROVED on 2026-12-12 in the coordinating session (recorded in europeanBeechPass3.approval; the read-only workshop manifest still reads 'AWAITING OWNER VISUAL APPROVAL'). Sessile oak Pass 3 was integrated at the coordinator's request on 2026-12-12 (sessileOakPass3.integration); its workshop manifest reads 'WORKSHOP CANDIDATE - awaiting owner visual approval; not integrated' and no owner visual approval is recorded. It supersedes the owner-locked oak Pass 2 R2.",
     "textureSha256": {
       "exports/textures/beech_bark_basecolor_1024.jpg": "7ab1c94548a0f62dc95e5cea0cbdb73a9595c7ea086c66d4bb4672fb36672b20",
       "exports/textures/beech_bark_normal_1024.jpg": "f9a6d73d4ce768a7e27b274ee7489cbe106b8c338bdca2d72682d4f6afccad62",
       "exports/textures/beech_leaf_atlas_basecolor_1024.png": "3adcf8b7dded85adcc8433ab437ef6436adb77147ed8ddd146e9875899ce2a9f",
       "exports/textures/beech_leaf_atlas_normal_1024.png": "1211cfa7868a8ea65f1b40aac6ff74c9fd712a853398301da4bcd35879bc2f2a",
-      "textures/oak-pass2/oak_bark_albedo_1k.jpg": "17f57db17d000ccee78f6ed21d3da3ca0ba25502d9169e40b93457a7a7a21000",
-      "textures/oak-pass2/oak_bark_nor_gl_1k.jpg": "a58506e9ef0920de43a0183be7f24d8a459e483a8ac96139e5e4c3224171f9e8",
-      "textures/oak-pass2/oak_foliage_albedo_1k.png": "3c3340947fc8ed54d5b7abc5febad436c77bee8a847001dd2b78acbc2b2a76e0",
-      "textures/oak-pass2/oak_impostor_albedo.png": "8b9a22d9caf3be4de892e13af31d94dd70022e2c6c4d859851f37357490c73a5",
-      "textures/oak-pass2/oak_open_impostor_albedo.png": "3de820fa59ad322ee3434a33fa61249e816e1e1d67b0fdd0ebeb95008d6b9022",
+      "exports/textures/oak_bark_albedo_1k.jpg": "d4b984eb31af6278f72e3ff7db17aa430d07eaf38fe5ddec5ccd0bd4dd42c384",
+      "exports/textures/oak_bark_nor_gl_1k.jpg": "7d25de83579be5be28d6f52fa0b8070cf88ce938065d6e14fd4f20e6144bb4e3",
+      "exports/textures/oak_foliage_albedo_1k.png": "23e03ac7c5f73e6f907583b6d589e69de55fd390e07ce3c2b1343dc7bf309488",
+      "exports/textures/oak_foliage_normal_1k.png": "3b416ec3b8bc84240cec5d3e98c710c4c1a43b205c7e17063b60cb1e3f75cbe9",
       "textures/sitka/sitka_bark_albedo_1k.jpg": "3ac554927edc12d06951d56f97f13f3e62a68871ee250c2fef92b732b09cd7fc",
       "textures/sitka/sitka_bark_nor_gl_1k.jpg": "7172a451bf6a84166cdf2a8b2adbfe701ae98a255f2cf87b2046191312d8384b",
       "textures/sitka/sitka_edge_impostor_albedo.png": "b6d630d914623580c8d8d7e1d1f31aede541e49225a6b413e6015da0d1b1a2f4",
@@ -850,8 +842,8 @@
       "textures/sitka/sitka_impostor_albedo.png": "291521a72b940e6243a5cb5c66f8c9aa165b824ac69e666435e10cdd0f8ec318",
       "textures/sitka/sitka_open_impostor_albedo.png": "29fe3d892e7dcc3453010a53f7efc57406b3dc0bb8d3cb0501ddc7531c9d2a52"
     },
-    "workshop": "Realistic-Tree-Pilot-20261202 (owner asset workshop; exports/ + textures/{sitka,oak-pass2}/): Sitka spruce Pass 5 and sessile oak Pass 2 R2",
-    "workshopRoot": "passed as --workshop (the owner asset-workshop root; read only, never written). Optional: without it the Sitka / oak portion of the TREES block is carried over byte-for-byte from the committed geometry.js under the SITKA_OAK_CARRY_SHA256 pin (pack-trees.py); with it that portion is rebuilt and must reproduce the pin"
+    "workshop": "Realistic-Tree-Pilot-20261202 (owner asset workshop; exports/ + textures/sitka/): Sitka spruce Pass 5",
+    "workshopRoot": "passed as --workshop (read only, never written). Optional: without it the Sitka portion of the TREES block is carried over byte-for-byte from the committed geometry.js under CARRY_SHA256[sitka-spruce]"
   },
   "variantMapping": {
     "beech": {
@@ -860,10 +852,10 @@
       "suppressed": "exports/glb/beech_interior.glb"
     },
     "sessile-oak": {
-      "dominant": "exports/sessile-oak-mature",
-      "mature": "exports/sessile-oak-mature",
-      "open": "exports/sessile-oak-mature-open",
-      "suppressed": "exports/sessile-oak-mature"
+      "dominant": "exports/glb/sessile-oak-interior",
+      "mature": "exports/glb/sessile-oak-interior",
+      "open": "exports/glb/sessile-oak-open",
+      "suppressed": "exports/glb/sessile-oak-interior"
     },
     "sitka-spruce": {
       "dominant": "exports/sitka-spruce-mature-edge",
@@ -871,5 +863,5 @@
       "suppressed": "exports/sitka-spruce-mature-open"
     }
   },
-  "zlib": "1.3"
+  "zlib": "1.3.1"
 }

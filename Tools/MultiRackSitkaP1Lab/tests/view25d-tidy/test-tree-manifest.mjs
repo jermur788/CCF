@@ -69,9 +69,13 @@ ok(manifest.species.every((sp) => VARIANTS.every((v) => {
 const sitka = manifest.entryFor('sitka-spruce'), oak = manifest.entryFor('sessile-oak'), beech = manifest.entryFor('beech');
 ok(sitka.blockKey === 'sitka' && oak.blockKey === 'oak' && beech.blockKey === 'beech' &&
   JSON.stringify(sitka.formOfVariant) === '{"dominant":"edge","mature":"interior","suppressed":"open"}' && sitka.edgeOpenSide === '+X' && sitka.pass === 5 &&
-  JSON.stringify(Object.keys(oak.forms)) === '["interior","open"]' && oak.revision === 'R2' && oak.pass === 2 &&
+  JSON.stringify(Object.keys(oak.forms)) === '["interior","open"]' && oak.revision === null && oak.pass === 3 &&
+  JSON.stringify(oak.formOfVariant) === '{"dominant":"interior","mature":"interior","open":"open","suppressed":"interior"}' &&
   beech.singleModel === true && JSON.stringify(Object.keys(beech.forms)) === '["interior"]' && JSON.stringify(beech.retiredForms) === '["edge","open"]' && beech.pass === 3,
-  'form maps: Sitka mature / dominant / suppressed -> interior / edge / open; oak interior + open (R2); beech one interior model (edge / open retired)');
+  'form maps: Sitka mature / dominant / suppressed -> interior / edge / open; oak Pass 3 art variants -> interior, open -> open (no revision); beech one interior model (edge / open retired)');
+ok(manifest.passLabel('sessile-oak') === 'pass3' && manifest.passLabel('sitka-spruce') === 'pass5' && manifest.passLabel('beech') === 'pass3' &&
+  manifest.passLabel('downy-birch') === null && M.createTreeManifest(null).passLabel('sessile-oak') === null,
+  'passLabel: the diagnostics pass label comes from the packed block (oak pass3, Sitka pass5, beech pass3; null without a block)');
 ok(manifest.variantForForm('sessile-oak', 'open') === G.OAK_OPEN_VARIANT && manifest.variantForForm('sessile-oak', 'interior') === 'mature' &&
   manifest.variantForForm('beech', 'open') === null && manifest.variantForForm('beech', 'edge') === null && manifest.variantForForm('sitka-spruce', 'edge') === 'dominant',
   'variantForForm: the oak open-grown variant is OAK_OPEN_VARIANT; beech has no edge / open variant');
@@ -120,11 +124,11 @@ ok(M.isUsableReference({ heightM: 20, dbhM: 0.4, crownBaseM: 6, crownRadiusM: 4 
 
 // ---- E. A species swap is data only ------------------------------------------------------------------------------------
 const swapped = JSON.parse(JSON.stringify(meta));
-swapped.oak = { pass: 3, formOfVariant: { mature: 'interior', dominant: 'interior', suppressed: 'interior' },
+swapped.oak = { pass: 4, formOfVariant: { mature: 'interior', dominant: 'interior', suppressed: 'interior' },
   forms: { interior: { variant: 'mature', reference: { crownBaseM: 7.25, crownRadiusM: 5.125, dbhM: 0.52, heightM: 21.5 } } } };
 const next = M.createTreeManifest(swapped);
 ok(JSON.stringify(next.referenceFor('sessile-oak', 'dominant')) === '{"crownBaseM":7.25,"crownRadiusM":5.125,"dbhM":0.52,"heightM":21.5}' &&
-  next.variantForForm('sessile-oak', 'open') === null && next.entryFor('sessile-oak').pass === 3 &&
+  next.variantForForm('sessile-oak', 'open') === null && next.entryFor('sessile-oak').pass === 4 && next.passLabel('sessile-oak') === 'pass4' &&
   JSON.stringify(next.referenceFor('beech', 'mature')) === JSON.stringify(manifest.referenceFor('beech', 'mature')),
   'a repacked oak block (new pass, one form, new measured reference) changes the registry with no code change; the open-grown rule then has no variant to draw');
 

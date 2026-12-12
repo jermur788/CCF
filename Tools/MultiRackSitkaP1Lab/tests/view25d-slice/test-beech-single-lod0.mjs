@@ -5,8 +5,8 @@
 //   A. payload: the single beech model decodes with the workshop pin, byte size, per-node triangles (672 + 11,000) inside the
 //      8k-12k budget and its measured reference (19.571 / 0.43 / 6.835 / 4.605); the three art variants alias it (no beech edge /
 //      open key, no beech LOD1 / LOD2 key or pin anywhere); one bark + one leaf material; the four Pass 3 textures embedded once
-//      each (zero per-tree duplication); the owner approval is recorded; every Sitka spruce Pass 5 / oak Pass 2 R2 model decodes
-//      exactly as before; no beech form-rule code remains;
+//      each (zero per-tree duplication); the owner approval is recorded; every Sitka spruce Pass 5 / oak Pass 3 model decodes
+//      exactly as pinned; no beech form-rule code remains;
 //   B. single-model wiring: beeches at rack edges, outer corners, narrow racks, shared boundaries and in the interior all draw the
 //      same model on their display-hash art variant with the display yaw (no form, no facing), in ONE bucket group; engine
 //      heightM / dbhCm / crownBaseM / radiusM drive the trunk and crown matrices exactly; build / layer diagnostics;
@@ -57,12 +57,13 @@ const TEXTURES = {
   'beech-foliage': ['exports/textures/beech_leaf_atlas_basecolor_1024.png', 1174900, '3adcf8b7dded85adcc8433ab437ef6436adb77147ed8ddd146e9875899ce2a9f', 'cutout'],
   'beech-foliage-normal': ['exports/textures/beech_leaf_atlas_normal_1024.png', 1324930, '1211cfa7868a8ea65f1b40aac6ff74c9fd712a853398301da4bcd35879bc2f2a', 'normal'],
 };
-// Decoded Sitka Pass 5 and oak Pass 2 R2 LOD0 TREES models (same digests as U27 / U28 and the beech Pass 2 suite before this task).
+// Decoded Sitka Pass 5 and oak Pass 3 LOD0 TREES models (same digests as U27 / U28; the oak entries are the Pass 3 models packed by
+// view25d-oak-pass3-single-lod0-20261212, which replaced the oak Pass 2 R2 digests pinned here before).
 const UNCHANGED_BASE = {
-  'sessile-oak:dominant:0': '40b48238b54860d0800414f0c707c3c0962ff94009e6d4bf94a968df834f1742',
-  'sessile-oak:mature:0': 'd7426906a81f70152aa1503c9aa572ff123e4bedde0fc2e95d07f824defd626f',
-  'sessile-oak:open:0': '0833f7dedef3e713a4c0e61e8020be616b70674444f7abfd25c4c4e6c458931f',
-  'sessile-oak:suppressed:0': 'd65d01a5549db93692a8edd840cacc6daf6d08a4a2dccac9d550607b609a4e5c',
+  'sessile-oak:dominant:0': '434abf3599bd756dd5cf94de631fd13deb4b6dcc80e974321c1882451ad23009',
+  'sessile-oak:mature:0': 'd1089e7f2d9714918a7029ab001cb36b90664ba334e197d5822b277cfd54b9a6',
+  'sessile-oak:open:0': '2743b0ff2764bb6bace8cb00d26c2bf87855c52a88f1c03c8db860a4f56f6455',
+  'sessile-oak:suppressed:0': '6b18ef2e0b9fe9286e964a8482d01c175f2b286bbfc62aa541ab6367178542dd',
   'sitka-spruce:dominant:0': '301df0a56034da9d08c47b3caf4dcc532c89288631e22a9849ae6e0b12e33bb1',
   'sitka-spruce:mature:0': '26729437d8e161ca6a5e2e07ebc21401f5026226a0c5890d0549a0aada17de2b',
   'sitka-spruce:suppressed:0': 'd60891db8aa112c71da635e6366b9138bc85e5d1e0c570bc84814a90ad44e13c',
@@ -85,7 +86,7 @@ const TREES_LENS = new Set(treesProv.embeddedTextures.filter((t) => t.embedded).
 const PINE_LENS = new Set(prov('pine-provenance.json').embeddedTextures.map(uriLen));
 const PACK_LENS = new Set(['deadwood-provenance.json', 'regen-provenance.json'].flatMap((f) => prov(f).embeddedTextures.map((t) => t.base64Bytes)));
 const PATHS_LENS = new Set(prov('paths-road-provenance.json').embeddedTextures.map(uriLen));
-assert.equal(TREES_LENS.size, 9, 'the 9 embedded TREES textures have distinct data: URI lengths');
+assert.equal(TREES_LENS.size, 10, 'the 10 embedded TREES textures have distinct data: URI lengths');
 assert.ok([...TREES_LENS].every((n) => !PINE_LENS.has(n) && !PACK_LENS.has(n) && !PATHS_LENS.has(n)), 'TREES URI lengths collide with no other group');
 const groupOf = (src) => (TREES_LENS.has(src.length) ? 'trees' : PINE_LENS.has(src.length) ? 'pine' : PACK_LENS.has(src.length) ? 'packs'
   : PATHS_LENS.has(src.length) ? 'paths' : 'core');
@@ -169,7 +170,7 @@ ok(b3.status === 'OWNER APPROVED (Pass 3, single interactive model)' && b3.appro
   'trees-provenance.json records the owner approval of 2026-12-12 (the read-only workshop manifest still says AWAITING OWNER VISUAL APPROVAL), a relative workshop name and no host path');
 ok(Object.entries(UNCHANGED_BASE).every(([k, digest]) => modelDigest(trees.models[k]) === digest) &&
   Object.keys(trees.models).filter((k) => !k.startsWith('beech:')).length === 7,
-  'all 7 Sitka spruce Pass 5 and oak Pass 2 R2 LOD0 TREES models decode exactly as before (every array and field)');
+  'all 7 Sitka spruce Pass 5 and oak Pass 3 LOD0 TREES models decode exactly as pinned (every array and field)');
 ok(!/beechGrowthFormAt|BEECH_EDGE_|BEECH_OPEN_|BEECH_EXPOSURE|beech:edge|beech:open|beech_interior_lod|beech_edge_|beech_open_/.test(codeText) &&
   G.beechGrowthFormAt === undefined && G.BEECH_EDGE_VARIANT === undefined && G.BEECH_OPEN_VARIANT === undefined && !codeText.includes('surround.js'),
   'no beech form rule, edge / open variant or Pass 2 LOD file name remains in the geometry.js code (and the code never names the countryside surround module file)');
@@ -284,9 +285,9 @@ ok(beechMats.size === 2 && [...beechMats].map((m) => m.name).sort().join(',') ==
   JSON.stringify(d.trees.beech.model.materials) === JSON.stringify(m0.primitives.map((p) => (p.texture === 'beech-foliage' ? 'asset-beech-foliage' : 'asset-beech-realistic-bark'))) &&
   JSON.stringify(Object.keys(d.trees.beech.forms)) === '["interior"]' && JSON.stringify(d.trees.beech.forms.interior.reference) === JSON.stringify(m0.reference) &&
   !('edgeVariant' in d.trees.beech) && !('edgeMinM' in d.trees.beech) &&
-  d.trees.beech.textures.length === 4 && d.livingDrawSource[BEECH] === 'trees' && d.trees.oak.draws === 'pass2' && d.trees.sitka.draws === 'pass5' &&
+  d.trees.beech.textures.length === 4 && d.livingDrawSource[BEECH] === 'trees' && d.trees.oak.draws === 'pass3' && d.trees.sitka.draws === 'pass5' &&
   ART.every((v) => d.trianglesPerTree[BEECH][v] === m0.triangles),
-  'every beech shares ONE bark and ONE leaf material (zero per-tree copies); modelFor(beech, edge / open) is null; asset diagnostics report draws=pass3, the single model (LOD0 pin, triangles, materials) and its four textures next to oak pass2 / Sitka pass5');
+  'every beech shares ONE bark and ONE leaf material (zero per-tree copies); modelFor(beech, edge / open) is null; asset diagnostics report draws=pass3, the single model (LOD0 pin, triangles, materials) and its four textures next to oak pass3 / Sitka pass5');
 prims.setCrownOpacity(true);
 const beechFoliage = prims.assets.foliageMaterials.filter((m) => m.name === 'asset-beech-foliage');
 const reduced = beechFoliage.length === 1 && beechFoliage.every((m) => m.transparent && m.opacity < 1 && !m.depthWrite);
@@ -355,11 +356,11 @@ const beechV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen
   await assets.whenCoreReady;
   const mid = G1.buildStandScene(dwFrame, { ...shared, assets });
   const dwBatches = beechV2Deadwood(mid);
-  ok(assets.treesState === 'pending' && mocks.parked.trees.length === 9 && assets.deadwoodTextureStates[BEECH] === 'ready' &&
+  ok(assets.treesState === 'pending' && mocks.parked.trees.length === 10 && assets.deadwoodTextureStates[BEECH] === 'ready' &&
     mid.counts.assetStumps === 1 && mid.counts.assetSnags === 1 && mid.counts.assetLogs === 1 && drawnProcedural(mid).length === 0 && dwBatches.length >= 3 &&
     dwBatches.every((m) => [].concat(m.material).every((mat) => (!mat.map || !mat.map.name.startsWith('asset:trees:')) && (!mat.normalMap || !mat.normalMap.name.startsWith('asset:trees:')))) &&
     mid.species.find((s) => s.speciesId === BEECH).renderPath === 'hidden' && mid.beech.draws === 'hidden' && mid.beech.trees === 0 && mid.beech.textureGroups.deadwood === 'ready',
-    `TREES pending (9 images held), beech V2 deadwood textures decoded: the beech stump, snag and log draw from the V2 asset pack (${dwBatches.length} batches, never a beech crown texture); living beech hidden (no flash)`);
+    `TREES pending (10 images held), beech V2 deadwood textures decoded: the beech stump, snag and log draw from the V2 asset pack (${dwBatches.length} batches, never a beech crown texture); living beech hidden (no flash)`);
   mid.dispose();
   await mocks.release('trees');
   await assets.whenTreesReady;
@@ -368,8 +369,9 @@ const beechV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen
   const oakLeaf = assets.modelFor('sessile-oak', 'mature').primitives.find((p) => p.texture === 'sessile-oak-foliage').material;
   ok(ready.beech.draws === 'pass3' && ready.beech.trees === 1 && ready.species.find((s) => s.speciesId === BEECH).renderPath === 'asset' && ready.counts.assetStumps === 1 && ready.counts.assetLogs === 1 &&
     leaf.normalMap && leaf.normalMap.name === 'asset:trees:beech-foliage-normal' && leaf.normalScale.x === 1 && leaf.map.name === 'asset:trees:beech-foliage' &&
-    !oakLeaf.normalMap && ART.every((v) => assets.modelFor(BEECH, v).primitives.find((p) => p.texture === 'beech-foliage').material === leaf),
-    'once the TREES images decode, living beech draws the single Pass 3 model (one leaf material with the leaf atlas + its normal map for every art variant), the deadwood is unchanged, and the oak leaves stay without a normal map');
+    oakLeaf.normalMap && oakLeaf.normalMap.name === 'asset:trees:sessile-oak-foliage-normal' && oakLeaf !== leaf &&
+    ART.every((v) => assets.modelFor(BEECH, v).primitives.find((p) => p.texture === 'beech-foliage').material === leaf),
+    'once the TREES images decode, living beech draws the single Pass 3 model (one leaf material with the leaf atlas + its normal map for every art variant), the deadwood is unchanged, and the oak leaves keep their own material and their own (oak) leaf-atlas normal map');
   ready.dispose();
   await mocks.release('packs');
   await mocks.release('paths');

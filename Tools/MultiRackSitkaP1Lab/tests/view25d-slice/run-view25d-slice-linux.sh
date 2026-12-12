@@ -7,7 +7,8 @@
 #      and the playtest fixes: realistic Sitka / oak / beech, earthy central rack vs outside gravel, hedge entrance, badges,
 #      plus the nav / regen slice: Regeneration light overlay, no procedural flash, strategy-game camera controls, and the
 #      Crop Tree inspection inside the stand view; U26 Hedgerow Foundation banks; U27 Sitka spruce Pass 5;
-#      U28 sessile oak Pass 2; U29 European beech Pass 3 (single LOD0 model); U30 per-mount scene material reuse);
+#      U28 sessile oak Pass 3 (LOD0 interior + open forms); U29 European beech Pass 3 (single LOD0 model); U30 per-mount scene
+#      material reuse);
 #   2. drive-view25d-slice.mjs (EDGE -> Chromium wrapper with --no-sandbox) at each viewport in VIEWPORTS.
 # The driver closes the Three-Page Opening Introduction through its real buttons and bootstraps a blank start through the
 # standard woodland/new path, so a fresh server no longer times out at "fresh 2D load".
@@ -80,9 +81,10 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   # Sitka spruce Pass 5 (2026-12-10): nine LOD pins / references, growth forms and edge facing, LOD2 early-pop guard, deadwood
   # while the TREES textures are pending, drawn-tier picking / diagnostics, TREES failure fallbacks.
   run_unit U27 test-sitka-pass5.mjs
-  # Sessile oak Pass 2 R2 (2026-12-11): six LOD pins / budgets / measured radii, interior vs open-grown form at the rack boundary,
-  # LOD2 early-pop guard and stub, cold-mount oak deadwood, drawn-tier picking / diagnostics, TREES failure fallback.
-  run_unit U28 test-oak-pass2.mjs
+  # Sessile oak Pass 3 (2026-12-12): two LOD0 pins / budgets / exact workshop references, four shared textures, interior vs
+  # open-grown form at exposed rack boundaries (adjoining racks stay interior), no LOD switching, cold-mount oak deadwood, drawn-tier
+  # picking / diagnostics (open-form diagnostics from the tree manifest), TREES failure fallback.
+  run_unit U28 test-oak-pass3.mjs
   # European beech Pass 3 (2026-12-12): ONE interactive model for every beech at every zoom level (pin, budget, measured reference,
   # no edge / open form and no LOD tier), engine-driven Trunk / Crown scaling, one bucket group, cold-mount beech deadwood,
   # drawn-tier picking / diagnostics, hedgerow beech envelope, TREES failure fallback.

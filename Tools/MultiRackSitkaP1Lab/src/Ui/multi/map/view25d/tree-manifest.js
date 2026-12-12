@@ -3,8 +3,8 @@
 // metadata (geometry.js, TREES block written by view25d/assets/pack-trees.py): each species' measured reference dimensions
 // (heightM / dbhM / crownBaseM / crownRadiusM) per growth form, which art variant draws which form (interior / edge / open, or a
 // single form), and the single drawn tier (LOD0). Display code asks this module instead of keeping its own per-species tables, so
-// swapping in a new approved model (for example a future sessile oak pass) only means repacking the TREES block: no sizing edits in
-// geometry.js or adapter.js. The engine's heightM / dbhCm / crownBaseM / radiusM still drive every drawn size (treeTransforms);
+// swapping in a new model (as the sessile oak Pass 3 swap did, view25d-oak-pass3-single-lod0-20261212) only means repacking the
+// TREES block: no sizing edits in geometry.js or adapter.js. The engine's heightM / dbhCm / crownBaseM / radiusM still drive every drawn size (treeTransforms);
 // nothing here is an ecological class and nothing flows back to the engine. No imports: plain data in, frozen data out.
 
 // The one drawn tier of every stand tree (no LOD1 / LOD2 models, no level-of-detail switching).
@@ -118,6 +118,11 @@ export function createTreeManifest(meta) {
     const form = formOfVariant(speciesId, variant);
     return e && form ? e.forms[form].reference : null;
   };
+  // Diagnostics label of the packed art pass of a species ('pass3' for a block with pass 3), or null without one.
+  const passLabel = (speciesId) => {
+    const e = entryFor(speciesId);
+    return e && Number.isFinite(e.pass) ? 'pass' + e.pass : null;
+  };
   return Object.freeze({
     format: source.format || null,
     lod: TREE_LOD,
@@ -130,6 +135,7 @@ export function createTreeManifest(meta) {
     formOfVariant,
     variantForForm,
     referenceFor,
+    passLabel,
     modelKeyFor: (speciesId, variant) => treeModelKey(speciesId, variant),
   });
 }
