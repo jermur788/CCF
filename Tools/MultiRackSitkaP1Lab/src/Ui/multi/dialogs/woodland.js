@@ -818,9 +818,49 @@ function setDemo1Pair(baseId, value) {
   if (range && String(range.value) !== String(value)) range.value = String(value);
 }
 
+// ---- Scenario 1 Replica card ------------------------------------------------------------------------------------------------
+// Core's free-play copy of the guided Scenario 1 starter stand (options.demo1.scenarioOneReplica). Its stand is fixed (the
+// tutorial's own recipe), so while it is chosen the size, rack, mix, edge and seed controls are read-only; the preview is
+// POST api/multi/woodland/preview { scenarioOneReplica: true } and Create posts choice 'scenario-1-replica'. No tutorial runs.
+export const SCENARIO_ONE_REPLICA_ID = 'scenario-1-replica';
+const DEMO1_FIXED_CONTROL_IDS = ['demo1-width', 'demo1-width-range', 'demo1-length', 'demo1-length-range', 'demo1-racks',
+  'demo1-racks-range', 'demo1-edge', 'demo1-seed', 'demo1-randomise'];
+function demo1Replica() {
+  return demo1.options && demo1.options.scenarioOneReplica ? demo1.options.scenarioOneReplica : null;
+}
+function demo1IsReplica() {
+  return Boolean(demo1.form && demo1.form.replica);
+}
+function demo1ReplicaNoteNode() {
+  let note = byId('demo1-replica-note');
+  if (!note) {
+    note = el('p', { id: 'demo1-replica-note', class: 'd1-hint', role: 'status', 'aria-live': 'polite' });
+    note.hidden = true;
+    byId('demo1-presets').after(note);
+  }
+  return note;
+}
+// While the replica is chosen, its fixed values are shown but cannot be edited; any other preset makes them editable again.
+function renderDemo1ReplicaLock() {
+  const fixed = demo1IsReplica();
+  for (const id of DEMO1_FIXED_CONTROL_IDS) { const node = byId(id); if (node) node.disabled = fixed; }
+  for (const node of document.querySelectorAll('#demo1-mix [data-d1-mix]')) node.disabled = fixed;
+  const note = demo1ReplicaNoteNode();
+  note.hidden = !fixed;
+  note.textContent = fixed
+    ? 'Scenario 1 Replica uses the exact Scenario 1 starter stand: 40 × 40 m, 2 racks, Age 25, pure Sitka spruce and the same seed, with a central cleared extraction rack. You play it freely: no tutorial runs.'
+    : '';
+}
+
 function renderDemo1Presets() {
   const host = byId('demo1-presets');
   const presets = demo1.options ? demo1.options.presets : [];
+  const replica = demo1Replica();
+  const replicaCard = replica ? el('button', { type: 'button', class: 'd1-preset d1-preset-replica', role: 'radio', 'data-d1-preset': replica.presetId,
+    'aria-checked': String(demo1IsReplica()) },
+  el('span', { class: 'd1-preset-title' }, replica.title),
+  el('span', { class: 'd1-preset-meta' }, replica.values.widthM + ' × ' + replica.values.lengthM + ' m · ' + replica.values.rackCount + ' racks · Age ' + demo1.options.startAgeYears),
+  el('span', { class: 'd1-preset-desc' }, replica.description)) : null;
   host.replaceChildren(...presets.map((preset) => {
     const v = preset.values;
     const meta = v.widthM + ' × ' + v.lengthM + ' m · ' + v.rackCount + ' racks · Age ' + demo1.options.startAgeYears;
@@ -830,7 +870,8 @@ function renderDemo1Presets() {
     el('span', { class: 'd1-preset-meta' }, meta),
     el('span', { class: 'd1-preset-desc' }, preset.description));
     return card;
-  }));
+  }), ...(replicaCard ? [replicaCard] : []));
+  renderDemo1ReplicaLock();
 }
 
 function renderDemo1Mix() {
@@ -1104,7 +1145,10 @@ function ensureDemo1TreeKey() {
 // position is computed here; [] when Core sent no corridors.
 export function demo1PlanCorridors(preview) {
   const a = preview && preview.surroundAnchors;
-  const list = a && Array.isArray(a.extractionCorridors) ? a.extractionCorridors : [];
+  // A Demo 1 preview carries its corridors in the anchors; the Scenario 1 Replica preview carries the starter's one strip
+  // at the top level (same read-out shape, no anchors).
+  const list = a && Array.isArray(a.extractionCorridors) ? a.extractionCorridors
+    : preview && Array.isArray(preview.extractionCorridors) ? preview.extractionCorridors : [];
   const L = preview && Number(preview.lengthM);
   if (!(L > 0)) return [];
   const finite = (c) => ['centreXM', 'westXM', 'eastXM', 'southZM', 'northZM'].every((k) => Number.isFinite(c[k]));
@@ -1200,7 +1244,7 @@ function renderDemo1Preview() {
 async function requestDemo1Preview(seq) {
   if (!demo1.form || seq !== demo1.track.seq) return;
   const request = demo1Request(demo1.form);
-  const outcome = await jsonCall('api/multi/woodland/preview', 'POST', { demo1: request });
+  const outcome = await jsonCall('api/multi/woodland/preview', 'POST', demo1IsReplica() ? { scenarioOneReplica: true } : { demo1: request });
   const ok = outcome.kind === 'ok' && outcome.payload && outcome.payload.valid && outcome.payload.demo1;
   // An older reply (the player changed something since) is dropped here and can never re-enable Create.
   if (!demo1AcceptPreview(demo1.track, seq, request, ok ? outcome.payload.demo1 : null, ok ? null : noticeOf(outcome))) return;
@@ -1278,7 +1322,15 @@ function onDemo1BoxSettled(event) {
 function onDemo1PresetClick(event) {
   const card = event.target.closest('[data-d1-preset]');
   if (!card || !demo1.options) return;
-  const preset = demo1.options.presets.find((p) => p.presetId === card.getAttribute('data-d1-preset'));
+  const id = card.getAttribute('data-d1-preset');
+  const replica = demo1Replica();
+  if (replica && id === replica.presetId) {
+    demo1.form = { ...demo1FormFromPreset(replica), replica: true };
+    renderDemo1Controls();
+    scheduleDemo1Preview();
+    return;
+  }
+  const preset = demo1.options.presets.find((p) => p.presetId === id);
   if (!preset) return;
   demo1.form = demo1FormFromPreset(preset);
   renderDemo1Controls();
@@ -1286,7 +1338,7 @@ function onDemo1PresetClick(event) {
 }
 
 function onDemo1Randomise() {
-  if (!demo1.options || !demo1.form) return;
+  if (!demo1.options || !demo1.form || demo1IsReplica()) return;
   // A fresh repeatable seed for the form only (the simulation itself never uses Math.random).
   const span = demo1.options.maxSeed - demo1.options.minSeed + 1;
   demo1.form.seed = demo1.options.minSeed + Math.floor(Math.random() * span);
@@ -1306,8 +1358,10 @@ async function submitDemo1(confirmDiscardUnsaved) {
   // Exactly the parameters Core previewed (and only while that preview is current and within the cap); otherwise nothing.
   const previewed = demo1SubmittableRequest(demo1.track, demo1.form);
   if (!state.view || state.busy || !previewed) { renderDemo1Preview(); return; }
-  const body = { fence: currentFence(), choice: 'demo1', demo1: previewed, economyEnabled: false,
-    confirmDiscardUnsaved: Boolean(confirmDiscardUnsaved) };
+  const replica = demo1IsReplica();
+  const body = replica
+    ? { fence: currentFence(), choice: SCENARIO_ONE_REPLICA_ID, economyEnabled: false, confirmDiscardUnsaved: Boolean(confirmDiscardUnsaved) }
+    : { fence: currentFence(), choice: 'demo1', demo1: previewed, economyEnabled: false, confirmDiscardUnsaved: Boolean(confirmDiscardUnsaved) };
   state.busy = true;
   document.documentElement.classList.add('busy');
   byId('demo1-create').disabled = true;
@@ -1317,6 +1371,8 @@ async function submitDemo1(confirmDiscardUnsaved) {
   if (outcome.kind === 'ok' && outcome.payload && outcome.payload.view) {
     const useLaneReads = outcome.payload.view.areas && outcome.payload.view.areas.length >= 3;
     resetSessionUiState();
+    // The replica has the Scenario 1 starter's recipe; the page names it by this session (store.js isScenarioOneReplica).
+    state.scenarioOneReplicaSessionId = replica ? outcome.payload.view.sessionId : null;
     clearAlert();
     byId('demo1-builder').close();
     if (useLaneReads) {
