@@ -1,7 +1,8 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
 import { currentFence, readOnlyPost } from '../api.js';
+import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { actionIcon, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { rootKey, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -284,6 +285,186 @@ import { rootKey, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackName, RE
       : q.blockedCode === 'BatchPruneNothingEligible' ? 'No retained Crop Tree is eligible for a pruning lift now.'
         : 'One click adds every eligible tree as a pending Prune order. Nothing is cut until you approve and execute.';
     button.disabled = busy || q.blockedCode !== null && q.blockedCode !== undefined;
+  }
+
+  // ---- Extend Treatment (extrapolation Part 2): optional, in the Work Plan tab ---------------------------------------------
+  // The player treats one rack by hand, then asks for the same pattern on the other racks. Every decision (which racks are
+  // comparable, which trees to mark or fell, the 40% basal-area safeguard) and every figure is the engine's, from POST
+  // api/multi/extend-treatment/preview; this panel only shows it, highlights it on the 2.5D map (main.js buildMapFrame) and
+  // sends Accept (commands.js onExtendAccept). A preview belongs to the root it was read from (rootKey); any change to the
+  // woodland makes it stale, so its highlights and Accept disappear until the player previews again.
+
+  // True while the guided tutorial runs: its step card is on screen, or a lesson is in progress on its own starter woodland.
+  // The Woodland Builder's Scenario 1 Replica is free play, so a stored lesson alone does not hide the panel there.
+  export function guidedTutorialActive() {
+    const dock = byId('tutorial-dock');
+    if (dock && dock.getAttribute('data-tutorial-active') === 'true') return true;
+    let lesson = null;
+    try { lesson = loadTutorialProgress().activeLessonId || null; } catch { lesson = null; }
+    return Boolean(lesson) && Boolean(state.scenarioOneWoodland) && !isScenarioOneReplica();
+  }
+
+  // Shown on every free-play stand with two or more racks (Woodland Builder stands, the replica, presets); never during the
+  // guided tutorial or a read-only survey inspection.
+  export function extendTreatmentAvailable() {
+    return Boolean(state.view && state.woodlandChosen && !state.inspection && allAreas().length >= 2 && !guidedTutorialActive());
+  }
+
+  // The current preview (null when none, stale or hidden).
+  function currentExtendPreview() {
+    const et = state.extendTreatment;
+    return et && et.open && et.preview && et.key === rootKey() && extendTreatmentAvailable() ? et.preview : null;
+  }
+
+  // The 2.5D highlight lists for main.js buildMapFrame: { crop, habitat, removal } of { areaId, treeId }, or null.
+  export function extendTreatmentHighlights() {
+    const p = currentExtendPreview();
+    if (!p) return null;
+    const of = (pick) => Object.freeze(p.targets.flatMap((t) => pick(t).map((treeId) => Object.freeze({ areaId: t.rackId, treeId }))));
+    return Object.freeze({
+      crop: of((t) => t.cropTreeIds),
+      habitat: of((t) => t.habitatTreeIds),
+      removal: of((t) => t.removals.map((r) => r.treeId)),
+    });
+  }
+
+  export function openExtendTreatment() {
+    if (!extendTreatmentAvailable()) return;
+    const areas = allAreas();
+    const prior = state.extendTreatment;
+    const source = prior && areas.some((a) => a.areaId === prior.sourceRackId) ? prior.sourceRackId
+      : (areas.find((a) => a.areaId === state.areaId) || areas[0]).areaId;
+    state.extendTreatment = { open: true, sourceRackId: source, pending: null, key: null, preview: null, refusal: null, done: null };
+    if (hooks.renderAll) hooks.renderAll();
+    const select = byId('extend-source');
+    if (select) select.focus();
+  }
+
+  // Dismiss: forget the preview (its highlights go with it) and fold the panel. Nothing was ever sent to change the woodland.
+  export function dismissExtendTreatment() {
+    state.extendTreatmentRequest += 1;
+    const prior = state.extendTreatment;
+    state.extendTreatment = { open: false, sourceRackId: prior ? prior.sourceRackId : null, pending: null, key: null, preview: null, refusal: null, done: null };
+    if (hooks.renderAll) hooks.renderAll();
+    const open = byId('extend-open');
+    if (open && !open.hidden) open.focus();
+  }
+
+  export function onExtendSourceChange(event) {
+    const et = state.extendTreatment;
+    if (!et || !event || !event.target) return;
+    state.extendTreatmentRequest += 1;
+    state.extendTreatment = { ...et, sourceRackId: event.target.value, pending: null, key: null, preview: null, refusal: null, done: null };
+    if (hooks.renderAll) hooks.renderAll();
+  }
+
+  export async function requestExtendPreview() {
+    const et = state.extendTreatment;
+    if (!et || !et.open || !state.view || !extendTreatmentAvailable() || state.busy) return;
+    const key = rootKey();
+    const req = ++state.extendTreatmentRequest;
+    state.extendTreatment = { ...et, pending: key, key: null, preview: null, refusal: null, done: null };
+    renderExtendTreatment();
+    const outcome = await readOnlyPost('api/multi/extend-treatment/preview', { fence: currentFence(), sourceRackId: et.sourceRackId });
+    if (req !== state.extendTreatmentRequest || !state.extendTreatment) return;
+    let refusal = null;
+    let preview = null;
+    if (outcome.kind === 'ok' && outcome.payload && Array.isArray(outcome.payload.targets)) preview = outcome.payload;
+    else if (outcome.kind === 'refused' && outcome.refusal) {
+      // A stale fence reads as an ordinary "the woodland changed" line; every Extend Treatment refusal is already plain English.
+      refusal = /^Player/.test(outcome.refusal.code || '') ? 'The woodland changed while it was being read. Choose Preview again.'
+        : outcome.refusal.message;
+    } else refusal = 'The preview could not be read right now. Check that the page server is running, then try again.';
+    // A reply for an older woodland state is never shown as current.
+    if (preview && rootKey() !== key) { preview = null; refusal = 'The woodland changed while it was being read. Choose Preview again.'; }
+    state.extendTreatment = { ...state.extendTreatment, pending: null, key: preview ? key : null, preview, refusal };
+    if (hooks.renderAll) hooks.renderAll();
+  }
+
+  function extendTargetNode(t) {
+    const kept = [];
+    if (t.manualCropMarksKept > 0) kept.push(plural(t.manualCropMarksKept, 'Crop Tree mark', 'Crop Tree marks'));
+    if (t.manualHabitatMarksKept > 0) kept.push(plural(t.manualHabitatMarksKept, 'Habitat Tree mark', 'Habitat Tree marks'));
+    if (t.existingOrdersKept > 0) kept.push(plural(t.existingOrdersKept, 'existing order', 'existing orders'));
+    if (t.extractionRackTreesKept > 0) kept.push(plural(t.extractionRackTreesKept, 'tree in the extraction rack', 'trees in the extraction racks'));
+    const notes = [...t.reasons, ...t.warnings];
+    return el('li', { class: 'extend-target', 'data-extend-rack': t.rackId, 'data-extend-class': t.classification,
+      'data-extend-crop': String(t.cropTreeIds.length), 'data-extend-habitat': String(t.habitatTreeIds.length),
+      'data-extend-removal': String(t.removals.length) },
+    el('p', { class: 'extend-target-head' }, el('strong', null, t.rackLabel), ' ',
+      el('span', { class: 'extend-class', 'data-extend-class': t.classification }, t.classificationLabel)),
+    el('p', { class: 'extend-target-summary' }, t.summary),
+    notes.length === 0 ? null : el('ul', { class: 'extend-notes' }, ...notes.map((n) => el('li', null, n))),
+    t.safeguardTrimmed ? el('p', { class: 'small-note' }, plural(t.trimmedRemovalCount, 'felling was', 'fellings were') + ' left out to stay within the 40% basal-area safeguard.') : null,
+    kept.length === 0 ? null : el('p', { class: 'small-note' }, 'Kept as they are: ' + kept.join(', ') + '.'));
+  }
+
+  export function renderExtendTreatment() {
+    const box = byId('extend-treatment');
+    if (!box) return;
+    const available = extendTreatmentAvailable();
+    box.hidden = !available;
+    if (!available) return;
+    const et = state.extendTreatment || { open: false };
+    const open = Boolean(et.open);
+    const openBtn = byId('extend-open');
+    openBtn.hidden = open;
+    openBtn.setAttribute('aria-expanded', String(open));
+    const done = byId('extend-done');
+    done.hidden = open || !et.done;
+    done.textContent = !open && et.done ? et.done : '';
+    byId('extend-body').hidden = !open;
+    if (!open) return;
+    const areas = allAreas();
+    const select = byId('extend-source');
+    const wanted = areas.map((a) => a.areaId).join(',');
+    if (select.getAttribute('data-racks') !== wanted) {
+      select.replaceChildren(...areas.map((a) => el('option', { value: a.areaId }, rackName(a.areaId))));
+      select.setAttribute('data-racks', wanted);
+    }
+    if (select.value !== et.sourceRackId) select.value = et.sourceRackId;
+    const busy = state.busy || state.lock !== null || state.batch !== null || state.queueRunning;
+    const key = rootKey();
+    const preview = currentExtendPreview();
+    const stale = Boolean(et.preview) && et.key !== key;
+    const reading = et.pending === key;
+    byId('extend-preview').disabled = busy || reading;
+    byId('extend-preview').textContent = preview || stale ? 'Preview again' : 'Preview';
+    const accept = byId('extend-accept');
+    const total = preview ? preview.proposedCropTreeCount + preview.proposedHabitatTreeCount + preview.proposedRemovalCount : 0;
+    accept.hidden = !preview || total === 0;
+    const approvedBlocks = Boolean(preview && preview.proposedRemovalCount > 0 && state.view.approved);
+    accept.disabled = busy || approvedBlocks;
+    const result = byId('extend-result');
+    box.setAttribute('data-extend-state', reading ? 'reading' : preview ? 'ready' : et.refusal ? 'refused' : stale ? 'stale' : 'idle');
+    if (reading) { result.replaceChildren(el('p', { class: 'small-note' }, 'Reading ' + rackName(et.sourceRackId) + ' and the other racks…')); return; }
+    if (et.refusal) { result.replaceChildren(el('p', { class: 'extend-refusal' }, et.refusal)); return; }
+    if (stale) { result.replaceChildren(el('p', { class: 'small-note' }, 'The woodland changed since this preview. Choose Preview again.')); return; }
+    if (!preview) {
+      result.replaceChildren(el('p', { class: 'small-note' }, 'Choose the rack you treated this year, then Preview. Nothing changes until you accept.'));
+      return;
+    }
+    const s = preview.source;
+    const sampleLine = el('p', { class: 'extend-source-summary' }, el('strong', null, s.rackLabel + ' sample: '),
+      plural(s.cropTreeCount, 'Crop Tree', 'Crop Trees') + ' · ' + plural(s.habitatTreeCount, 'Habitat Tree', 'Habitat Trees') + ' · ' +
+      plural(s.removedTreeCount, 'tree', 'trees') + ' felled (' + s.removedBasalAreaPercent + ' of basal area), ' + s.windowText +
+      '; ' + s.tendencyText + '.');
+    // Each swatch stays on the same line as its words when the key wraps.
+    const keyItem = (kind, words) => el('span', { class: 'extend-key-item' }, el('span', { class: 'extend-swatch is-' + kind, 'aria-hidden': 'true' }), words);
+    const key2 = el('p', { class: 'extend-key', 'aria-label': 'Map key for the preview' },
+      keyItem('crop', 'Proposed Crop Tree'), keyItem('habitat', 'Proposed Habitat Tree'), keyItem('removal', 'Proposed felling'));
+    // replaceChildren would write a null child as the text "null", so the optional lines are filtered out first.
+    result.replaceChildren(...[
+      sampleLine,
+      s.sampleAboveSafeguard ? el('p', { class: 'small-note' }, 'The sample removed more than 40% of its basal area; every proposal stays within the 40% safeguard.') : null,
+      el('ul', { class: 'extend-targets' }, ...preview.targets.map(extendTargetNode)),
+      el('p', { class: 'extend-totals', 'data-extend-total': String(total) }, el('strong', null, 'Proposed: '),
+        plural(preview.proposedCropTreeCount, 'Crop Tree', 'Crop Trees') + ' · ' + plural(preview.proposedHabitatTreeCount, 'Habitat Tree', 'Habitat Trees') +
+        ' · ' + plural(preview.proposedRemovalCount, 'tree', 'trees') + ' to fell'),
+      total > 0 ? key2 : null,
+      approvedBlocks ? el('p', { class: 'small-note' }, 'The Work Plan is approved, so new fellings cannot be added. Cancel the approved plan first.') : null,
+      el('p', { class: 'small-note' }, preview.note),
+    ].filter(Boolean));
   }
 
   function metric(name, value, note, attrs) {
@@ -624,6 +805,7 @@ import { rootKey, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackName, RE
     syncPlanOverlay();
     if (isPlanOverlayOpen()) refreshPlanProjection();
     renderBatchPrune();
+    renderExtendTreatment();
     const statusBox = byId('plan-commit-status');
     const q = isEconomyEnabled() && state.economy ? state.economy.activeQuote : null;
     const verdict = q && !q.isEligible && q.upfrontCashVerdict ? ' · ' + q.upfrontCashVerdict : '';

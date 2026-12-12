@@ -28,6 +28,74 @@ internal sealed partial class PlayerApi
             new MultiDemo1Input(40, 40, 2, 0, 0, false, 204015)),
     };
 
+    // ---- Scenario 1 Replica (free-play copy of the guided Scenario 1 starter stand) ------------------------------------------
+    // The exact recipe the guided tutorial posts for its starter woodland (tutorial/lessons/01-reading-releasing.js STARTER,
+    // sent on the 'custom' choice as a legacy Forest Maker rectangle): 40 x 40 m, 2 racks, Age 25, 1,800 stems/ha, pure Sitka
+    // spruce, seed 20261130, Money off. Core's CreateSession opts that recipe into the central cleared extraction rack
+    // (Year0RackClearance), so the replica is built by the same code as the tutorial starter and its trees are identical. Only
+    // the badge says "Scenario 1 Replica", so the page shows free play instead of the tutorial woodland; the badge is
+    // presentation only and is not saved (a saved replica reloads as the ordinary Scenario 1 starter stand).
+    internal const string ScenarioOneReplicaChoice = "scenario-1-replica";
+    internal const string ScenarioOneReplicaBadgePrefix = "Scenario 1 Replica";
+    private static readonly MultiDemo1Input ScenarioOneReplicaValues = new(40, 40, 2, 0, 0, false, Year0RackClearance.StarterSeed);
+
+    private static ForestMakerRecipe ScenarioOneReplicaRecipe()
+    {
+        var recipe = BuildRecipeFromInput(new MultiWoodlandRecipeInput(null, null, null, 40, 40, 2, 25, 1_800,
+            Year0RackClearance.StarterSeed, "PureSitka", 0, 0), forceCustomPresetNull: true);
+        // Core decides what the Scenario 1 starter is; refuse rather than build a look-alike if the two ever disagree.
+        if (!Year0RackClearance.AppliesTo(recipe))
+            throw new P1Refusal("ScenarioOneReplicaUnavailable", "the Scenario 1 starter stand could not be rebuilt");
+        return recipe;
+    }
+
+    private static MultiSessionState BuildScenarioOneReplica()
+    {
+        var built = MultiSessionHost.BuildForestMaker(ScenarioOneReplicaRecipe(), economyEnabled: false);
+        return built with { Badge = ScenarioOneReplicaBadgePrefix + " · " + built.Badge };
+    }
+
+    // The builder card and its preview: Core's own stand (a real session built and read once, never published), so the
+    // living-tree count, the racks and the cleared extraction rack are exactly what Create will give.
+    private static readonly Lazy<MultiDemo1PreviewDto> ScenarioOneReplicaPreviewCache = new(BuildScenarioOneReplicaPreview);
+
+    private static MultiDemo1PreviewDto BuildScenarioOneReplicaPreview()
+    {
+        var session = BuildScenarioOneReplica().Session;
+        var view = session.ReadView();
+        var recipe = session.GenesisRecipe!.Recipe;
+        var racks = view.Areas.Select((area, i) => new MultiDemo1RackDto(i, area.AreaId, area.Label, area.Polygon,
+            area.Trees.Count(t => t.IsLiving))).ToArray();
+        int living = racks.Sum(r => r.TotalStems);
+        double areaHa = view.Areas.Sum(a => (double)a.AreaHa);
+        return new MultiDemo1PreviewDto(recipe.WidthM, recipe.LengthM, recipe.LaneCount, Math.Round(areaHa, 4), living, living, 0, 0,
+            ForestMakerBounds.MaxLivingStems, NearCap: false, OverCap: false, recipe.StartAgeYears, Array.AsReadOnly(racks),
+            SurroundAnchors: null, SurroundNote: null, CapMessage: null, MaxRackCount: null,
+            ExtractionCorridors: StarterCorridorReadout(recipe), ScenarioOneReplica: true);
+    }
+
+    // The starter's one cleared extraction rack in the same read-out shape as Demo 1 corridors (Core's Year-0 layout record,
+    // passed through unchanged), so the builder plan can draw it.
+    private static IReadOnlyList<MultiAreaExtractionCorridor>? StarterCorridorReadout(ForestMakerRecipe recipe)
+    {
+        if (Year0RackClearance.LayoutFor(recipe) is not { } layout) return null;
+        return Array.AsReadOnly(layout.Records.Select((record, i) =>
+        {
+            var line = record.Geometry.Centreline;
+            double centreX = line[0].X, half = record.Geometry.HalfWidthM;
+            return new MultiAreaExtractionCorridor(i, record.Id, "MA-" + (char)('A' + i), "MA-" + (char)('A' + i + 1), centreX,
+                centreX - half, centreX + half, Math.Min(line[0].Z, line[^1].Z), Math.Max(line[0].Z, line[^1].Z), record.Geometry.WidthM);
+        }).ToArray());
+    }
+
+    private static MultiDemo1ReplicaDto ScenarioOneReplicaCard()
+    {
+        var p = ScenarioOneReplicaPreviewCache.Value;
+        return new MultiDemo1ReplicaDto(ScenarioOneReplicaChoice, ScenarioOneReplicaBadgePrefix,
+            "The exact Scenario 1 starter stand: pure Sitka spruce with a central cleared extraction rack. Free play, no tutorial.",
+            ScenarioOneReplicaValues, p.LivingTrees, p.AreaHa);
+    }
+
     private static ForestMakerRecipe BuildDemo1Recipe(MultiDemo1Input input)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -60,7 +128,8 @@ internal sealed partial class PlayerApi
         Demo1Presets,
         Demo1Presets[0].PresetId,
         Year0RackClearance.Demo1MinManagementRackWidthM,
-        Demo1RackLimits());
+        Demo1RackLimits(),
+        ScenarioOneReplicaCard());
 
     // Core's rack cap for every whole-metre width the builder offers (Year0RackClearance.MaxValidRacks), so the page can cap its
     // Racks slider the moment the width changes without computing the 14 m rule itself.
@@ -218,7 +287,12 @@ internal sealed partial class PlayerApi
         string DefaultPresetId,
         // Core's 14 m minimum management rack and its rack cap per whole-metre width (Year0RackClearance.MaxValidRacks).
         double MinManagementRackWidthM,
-        IReadOnlyList<MultiDemo1RackLimitDto> RackLimits);
+        IReadOnlyList<MultiDemo1RackLimitDto> RackLimits,
+        // The Scenario 1 Replica card (shown with the presets; kept out of Presets so the three builder presets are unchanged).
+        MultiDemo1ReplicaDto? ScenarioOneReplica = null);
+
+    private sealed record MultiDemo1ReplicaDto(string PresetId, string Title, string Description, MultiDemo1Input Values,
+        int LivingTrees, double AreaHa);
 
     private sealed record MultiDemo1RackLimitDto(int WidthM, int MaxRackCount);
 
@@ -243,7 +317,10 @@ internal sealed partial class PlayerApi
         string? SurroundNote,
         string? CapMessage,
         // Core's rack cap for this width (Year0RackClearance.MaxValidRacks).
-        int? MaxRackCount = null);
+        int? MaxRackCount = null,
+        // Scenario 1 Replica only: the starter's cleared extraction rack (Demo 1 previews carry theirs in SurroundAnchors).
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MultiAreaExtractionCorridor>? ExtractionCorridors = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool ScenarioOneReplica = false);
 
     private sealed record MultiSurroundPointDto(double X, double Y);
 

@@ -1204,6 +1204,14 @@ export const MG_COLOURS = Object.freeze({
   habitatGreen: 0x3f9b54, // the retained Habitat Tree ring (forest green)
   candidateHabitatGreen: 0x7be89a, // "Show Habitat Candidates" ring (bright green, readable over dark crowns; Wave 2)
 });
+// Extend Treatment preview rings (read-only engine proposal on the target racks; display choices only). Each hue is kept
+// apart from every Work Plan, Crop / Habitat mark and candidate colour above: cyan for a proposed Crop Tree, violet for a
+// proposed Habitat Tree and coral red for a proposed felling. multi.css uses the same three colours for the panel key.
+export const EXTEND_PREVIEW_COLOURS = Object.freeze({
+  crop: 0x2fd3e6,
+  habitat: 0xb47cff,
+  removal: 0xff5c4d,
+});
 // MG-01: stroke strengths for ordinary and selected Crop Trees.
 export const CROP_RING_SOFT_OPACITY = 0.46;
 export const CROP_RING_SELECTED_OPACITY = 1.0;
@@ -1873,6 +1881,16 @@ export function createSharedPrimitives() {
   materials.candidateCropHaloTop = overhead(materials.candidateCropHalo, 'mg-overhead-candidate-crop-halo');
   materials.candidateHabitatHaloTop = overhead(materials.candidateHabitatHalo, 'mg-overhead-candidate-habitat-halo');
   materials.habitatRingTop = overhead(materials.habitatRing, 'mg-overhead-habitat-ring');
+  // Extend Treatment preview: three shared canopy-height materials created once with the primitives (never per tree or per
+  // preview), drawn on the shared unit candidate-ring geometry. Same depth rules as the other overhead marks.
+  const extendRing = (hex, name) => {
+    const m = new MeshBasicMaterial({ color: hex, transparent: true, opacity: 1, depthWrite: false, depthTest: true, side: DoubleSide });
+    m.name = name;
+    return m;
+  };
+  materials.extendCropRingTop = extendRing(EXTEND_PREVIEW_COLOURS.crop, 'mg-overhead-extend-crop-ring');
+  materials.extendHabitatRingTop = extendRing(EXTEND_PREVIEW_COLOURS.habitat, 'mg-overhead-extend-habitat-ring');
+  materials.extendRemovalRingTop = extendRing(EXTEND_PREVIEW_COLOURS.removal, 'mg-overhead-extend-removal-ring');
 
   // MG-01 / MG-05 / MG-07 billboards and MG-08 undergrowth patterns (browser only; null in Node tests).
   const badgeAtlas = createBadgeAtlas();
@@ -6750,6 +6768,16 @@ export function buildStandScene(frame, primitives) {
   const haloKey = (c) => c.areaId + '\u0000' + c.treeId;
   const cropCandidateKeys = new Set((frame && frame.candidateHalos ? frame.candidateHalos.crop : []).map(haloKey));
   const habitatCandidateKeys = new Set((frame && frame.candidateHalos ? frame.candidateHalos.habitat : []).map(haloKey));
+  // Extend Treatment preview (main.js buildMapFrame adds frame.extendPreview while a current preview is open): the engine's
+  // proposed Crop Trees, Habitat Trees and fellings on the target racks, keyed like the candidate halos.
+  const extendPreview = frame && frame.extendPreview ? frame.extendPreview : null;
+  const extendKeys = (kind) => new Set((extendPreview && Array.isArray(extendPreview[kind]) ? extendPreview[kind] : []).map(haloKey));
+  const extendCropKeys = extendKeys('crop');
+  const extendHabitatKeys = extendKeys('habitat');
+  const extendRemovalKeys = extendKeys('removal');
+  const extendCropRings = [];
+  const extendHabitatRings = [];
+  const extendRemovalRings = [];
   const dottedRings = [];
   const brackets = [];
   // Canopy-height (overhead) tree-level rings and brackets: horizontal, above the crown apex, depth-tested (no depth writes), never picked.
@@ -6769,6 +6797,7 @@ export function buildStandScene(frame, primitives) {
     light: { overlay: frame && frame.overlay === 'light', cells: 0, skipped: 0, liftM: LIGHT_OVERLAY_LIFT_M, sample: null },
     spot: { patches: [], orders: [], draft: null, seedlingConflicts: [] }, shelters: [], recruits: 0, planted: 0,
     candidates: { crop: [], habitat: [] }, habitat: [],
+    extendPreview: { crop: [], habitat: [], removal: [] },
   };
   // MG-03: links appear only for the selected tree when it is a Crop Tree in the active rack and the engine report targets
   // it, in Select Tree mode. The competitor list is the engine's (frame.competition.topFive); nothing is searched or ranked.
@@ -7232,6 +7261,17 @@ export function buildStandScene(frame, primitives) {
       if (habitatCandidateKeys.has(anchorKey) && isStandingLiving) {
         candidateHabitatHalos.push({ x: world.xM, y: overheadY - 0.005, z: sceneZ, r: markerBaseR * 1.6, shear: null });
         mg.candidates.habitat.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, overheadY, haloRadiusM: markerBaseR * 1.6 });
+      }
+      // Extend Treatment preview rings: wider than every mark ring so a proposal reads as "proposed", never as a mark or order.
+      if (extendPreview && isStandingLiving) {
+        const kind = extendCropKeys.has(anchorKey) ? 'crop' : extendHabitatKeys.has(anchorKey) ? 'habitat'
+          : extendRemovalKeys.has(anchorKey) ? 'removal' : null;
+        if (kind) {
+          const r = markerBaseR * (kind === 'removal' ? 1.35 : 1.8);
+          (kind === 'crop' ? extendCropRings : kind === 'habitat' ? extendHabitatRings : extendRemovalRings)
+            .push({ x: world.xM, y: overheadY + 0.07, z: sceneZ, r, shear: null });
+          mg.extendPreview[kind].push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, overheadY: overheadY + 0.07, radiusM: r });
+        }
       }
       // MG-05 Work Plan state from the authoritative status / prune plan state only. Pending = dashed amber + clock,
       // approved = solid pale blue + check; the badge word names the action. Executed work has no such status, so its
@@ -8051,6 +8091,10 @@ export function buildStandScene(frame, primitives) {
   // Candidate rings keep their historical layer names ('...-halo') so diagnostics and drivers still find them.
   addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.candidateHabitatHaloTop, candidateHabitatHalos, 'mg-candidate-habitat-halo', 31);
   addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
+  // Extend Treatment preview: one instanced batch per kind on the shared ring geometry and the three shared materials.
+  addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.extendRemovalRingTop, extendRemovalRings, 'mg-extend-removal-ring', 33);
+  addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.extendHabitatRingTop, extendHabitatRings, 'mg-extend-habitat-ring', 33);
+  addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.extendCropRingTop, extendCropRings, 'mg-extend-crop-ring', 33);
   addOverhead(primitives.geometries.unitHalo, primitives.materials.cropHaloTop, cropHalos, 'crop-halo', 31);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);
@@ -8373,6 +8417,9 @@ export function buildStandScene(frame, primitives) {
     cropRings: cropRingsSoft.length + cropRingsSelected.length,
     candidateCropHalos: candidateCropHalos.length,
     candidateHabitatHalos: candidateHabitatHalos.length,
+    extendCropRings: extendCropRings.length,
+    extendHabitatRings: extendHabitatRings.length,
+    extendRemovalRings: extendRemovalRings.length,
     habitatRings: habitatRings.length,
     dottedRings: dottedRings.length + dottedRingsTop.length,
     brackets: brackets.length + bracketsTop.length,

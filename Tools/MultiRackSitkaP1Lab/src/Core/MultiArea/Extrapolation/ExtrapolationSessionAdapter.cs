@@ -18,10 +18,13 @@ internal static class ExtrapolationSessionAdapter
     /// Phase 2 species read are separate lock acquisitions, so their session IDs, source tokens and plan-state revisions are compared and
     /// a moved session is refused rather than mixed. <paramref name="plannedCorridors"/> is the authoritative corridor set
     /// from the caller's rack planner (Part 2); Part 1 never invents one. Every corridor except a Cancelled one protects the
-    /// stems inside it.
+    /// stems inside it. <paramref name="extractionCorridors"/> (Part 2) is the woodland's full authoritative list of cleared
+    /// extraction racks, exactly as the live read-out publishes it (stage4.extractionCorridors: N racks give N - 1 corridors);
+    /// every stem inside any of them is protected as well. Null keeps the Part 1 behaviour unchanged.
     /// </summary>
     internal static ExtrapolationInput FromSession(MultiAreaContinuation session, string sourceAreaId,
-        IEnumerable<string> targetAreaIds, IReadOnlyList<CorridorRecord>? plannedCorridors = null)
+        IEnumerable<string> targetAreaIds, IReadOnlyList<CorridorRecord>? plannedCorridors = null,
+        IReadOnlyList<MultiAreaExtractionCorridor>? extractionCorridors = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         var moisture = session.ReadSiteMoisture();
@@ -39,18 +42,21 @@ internal static class ExtrapolationSessionAdapter
         Func<double, double, bool>? inYear0Rack = null;
         if (session.GenesisRecipe?.Recipe is { } recipe && Year0RackClearance.LayoutFor(recipe) is { } layout)
             inYear0Rack = (x, z) => layout.IsInsideUnplantedRack(x, z, 0.0);
-        return FromView(view, stage4, species, moisture, inYear0Rack, plannedCorridors, sourceAreaId, targetAreaIds);
+        return FromView(view, stage4, species, moisture, inYear0Rack, plannedCorridors, sourceAreaId, targetAreaIds,
+            extractionCorridors);
     }
 
     /// <summary>
     /// The neutral input from one session view and the Stage 4 view of the SAME session and committed revision (refused otherwise).
     /// <paramref name="species"/> maps non-Sitka tree IDs to their live species ID (a missing ID is Sitka, the session's own
     /// default); <paramref name="moisture"/> null means no site class. A stem is in an extraction corridor when
-    /// <paramref name="inCorridor"/> says so or it lies inside any non-Cancelled corridor of <paramref name="plannedCorridors"/>.
+    /// <paramref name="inCorridor"/> says so, it lies inside any non-Cancelled corridor of <paramref name="plannedCorridors"/>,
+    /// or it lies inside (edges included) any cleared extraction rack of <paramref name="extractionCorridors"/>.
     /// </summary>
     internal static ExtrapolationInput FromView(MultiAreaSessionView view, MultiAreaStage4View stage4,
         IReadOnlyDictionary<string, string> species, SiteMoistureField? moisture, Func<double, double, bool>? inCorridor,
-        IReadOnlyList<CorridorRecord>? plannedCorridors, string sourceAreaId, IEnumerable<string> targetAreaIds)
+        IReadOnlyList<CorridorRecord>? plannedCorridors, string sourceAreaId, IEnumerable<string> targetAreaIds,
+        IReadOnlyList<MultiAreaExtractionCorridor>? extractionCorridors = null)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(stage4);
@@ -59,8 +65,10 @@ internal static class ExtrapolationSessionAdapter
         RequireSameRevision(view, stage4.SessionId, stage4.Source, stage4.PlanStateRevision);
         var corridors = (plannedCorridors ?? Array.Empty<CorridorRecord>())
             .Where(corridor => corridor.Status != CorridorStatus.Cancelled).ToArray();
+        var cleared = (extractionCorridors ?? Array.Empty<MultiAreaExtractionCorridor>()).ToArray();
         bool InCorridor(double x, double z) =>
-            (inCorridor?.Invoke(x, z) ?? false) || corridors.Any(corridor => corridor.Geometry.ContainsPoint(new CorridorPoint2D(x, z)));
+            (inCorridor?.Invoke(x, z) ?? false) || corridors.Any(corridor => corridor.Geometry.ContainsPoint(new CorridorPoint2D(x, z)))
+            || cleared.Any(strip => InStrip(strip, x, z));
 
         int year = view.Source.EcologicalYear;
         var areas = view.Areas.Select(area =>
@@ -106,6 +114,10 @@ internal static class ExtrapolationSessionAdapter
             throw new P1Refusal("ExtrapolationSourceMoved",
                 "the woodland changed while it was being read; nothing was proposed, read it again");
     }
+
+    // A point inside one cleared extraction rack of the read-out (its west/east edges and its south/north ends included).
+    private static bool InStrip(MultiAreaExtractionCorridor strip, double x, double z) =>
+        x >= strip.WestXM && x <= strip.EastXM && z >= strip.SouthZM && z <= strip.NorthZM;
 
     // A stem felled by an executed Work Plan in the current simulation year. Natural deaths and earlier years' fellings are not.
     private static bool IsFelledThisYear(AnnualTree tree, int year) =>

@@ -113,6 +113,14 @@ internal sealed partial class PlayerApi
         if (request is null) return;
         try
         {
+            // Scenario 1 Replica card in the Demo 1 builder: Core's own starter stand, read once (nothing is published).
+            if (request.ScenarioOneReplica == true)
+            {
+                await WriteJsonAsync(context, StatusCodes.Status200OK,
+                    new MultiWoodlandPreviewPayload(true, null, null, Demo1: ScenarioOneReplicaPreviewCache.Value));
+                return;
+            }
+
             if (request.Demo1 is not null)
             {
                 await WriteJsonAsync(context, StatusCodes.Status200OK,
@@ -211,7 +219,7 @@ internal sealed partial class PlayerApi
                 ForestMakerRecipe WithNaturalOptions(ForestMakerRecipe recipe) =>
                     natural == JayWindstormsOptions.Off ? recipe : recipe with { JayWindstorms = natural };
                 // Demo 1 Woodland Builder: pure forestry, so Money, site moisture and the natural-process options stay off.
-                if (choice == "demo1" && (request.EconomyEnabled || site is { IsNeutral: false } || natural != JayWindstormsOptions.Off
+                if (choice is "demo1" or ScenarioOneReplicaChoice && (request.EconomyEnabled || site is { IsNeutral: false } || natural != JayWindstormsOptions.Off
                     || request.StandingDeadwood))
                     throw new P1Refusal("Demo1BuilderScope",
                         "the Demo 1 Woodland Builder creates pure-forestry woodlands: Money, soil moisture, jays, storms and deadwood stay off");
@@ -221,6 +229,8 @@ internal sealed partial class PlayerApi
                         BuildDemo1Recipe(request.Demo1 ?? throw new P1Refusal("Demo1BuilderIncomplete",
                             "the Demo 1 Woodland Builder needs its rectangle, racks, mix and seed")),
                         economyEnabled: false),
+                    // Scenario 1 Replica: the tutorial's own starter recipe and creation path, in free play.
+                    ScenarioOneReplicaChoice => BuildScenarioOneReplica(),
                     "ma-1" => MultiSessionHost.BuildBuiltIn(MultiAreaDemoExperiments.Ma1Key, request.EconomyEnabled),
                     "ma-1-mixed" => MultiSessionHost.BuildBuiltIn(MultiAreaDemoExperiments.Ma1MixedKey, request.EconomyEnabled),
                     "preset" => MultiSessionHost.BuildForestMaker(
@@ -350,7 +360,7 @@ internal sealed partial class PlayerApi
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiSurroundAnchorsDto? SurroundAnchors = null);
 
     private sealed record MultiWoodlandPreviewRequest(MultiWoodlandRecipeInput? Recipe, MultiCustomWoodlandInput? Builder,
-        MultiDemo1Input? Demo1 = null);
+        MultiDemo1Input? Demo1 = null, bool? ScenarioOneReplica = null);
 
     private sealed record MultiWoodlandNewRequest(
         MultiAreaFence? Fence,
