@@ -5,7 +5,7 @@
 //      triangle counts and per-form reference dims (measured p95 crown radii); the LOD1 / LOD2 files (incl. the 120-triangle
 //      impostor and its atlases) are verified-only, never shipped; the texture set is shared once; the oak Pass 2 R2 LOD0 models
 //      decode exactly as on the base commit 66d0efe3 (beech Pass 2 replaced the
-//      pilot beech in view25d-beech-pass2-20261211; its checks live in U29 test-beech-pass2.mjs; the oak's in U28);
+//      pilot beech in view25d-beech-pass2-20261211, now the single Pass 3 model; its checks live in U29 test-beech-single-lod0.mjs; the oak's in U28);
 //   B. all three growth forms are drawn; edge-form trees face their open side (+X) out of the rack with a bounded, varied yaw;
 //   C. no LOD switching: a large tree panned partly (or fully) past the viewport edge keeps its single LOD0 model, the stand's
 //      updateLod re-buckets only the workshop snags, and there is no impostor trunk stub any more;

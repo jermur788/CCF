@@ -83,10 +83,10 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   # Sessile oak Pass 2 R2 (2026-12-11): six LOD pins / budgets / measured radii, interior vs open-grown form at the rack boundary,
   # LOD2 early-pop guard and stub, cold-mount oak deadwood, drawn-tier picking / diagnostics, TREES failure fallback.
   run_unit U28 test-oak-pass2.mjs
-  # European beech Pass 2 (2026-12-11): nine LOD pins / budgets / master-measured references, interior / edge / open-grown at exposed
-  # rack boundaries (shared and extraction-rack-strip boundaries stay interior, edge faces outward), LOD2 early-pop guard, cold-mount
-  # beech deadwood, drawn-tier picking / diagnostics, hedgerow beech envelope, TREES failure fallback.
-  run_unit U29 test-beech-pass2.mjs
+  # European beech Pass 3 (2026-12-12): ONE interactive model for every beech at every zoom level (pin, budget, measured reference,
+  # no edge / open form and no LOD tier), engine-driven Trunk / Crown scaling, one bucket group, cold-mount beech deadwood,
+  # drawn-tier picking / diagnostics, hedgerow beech envelope, TREES failure fallback.
+  run_unit U29 test-beech-single-lod0.mjs
   # Wave 2 Repair 2 (F-08, 2026-12-12): scene rebuilds reuse the mount's ground, rack border / grid, MG line and competitor-badge
   # materials (no WebGL program release and recompile per rebuild); mount teardown releases them exactly once.
   run_unit U30 test-scene-material-reuse.mjs
