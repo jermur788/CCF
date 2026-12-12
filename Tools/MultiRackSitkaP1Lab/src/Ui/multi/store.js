@@ -571,6 +571,15 @@
     treeHistoryRequest: 0,
     batchPruneQuote: null, // { key, quote, display } | { key, refusal } | { pending: key }
     batchPruneQuoteRequest: 0,
+    // Extend Treatment (extrapolation Part 2): presentation state only. The proposal is the engine's read-only preview
+    // (POST api/multi/extend-treatment/preview) for the root it was read from (key); it is shown, highlighted on the 2.5D
+    // map and either accepted (one engine command) or dismissed. Nothing here is saved.
+    // { open, sourceRackId, pending: key | null, key, preview | null, refusal | null, done: string | null }
+    extendTreatment: null,
+    extendTreatmentRequest: 0,
+    // The session the Woodland Builder's Scenario 1 Replica card created (its stand is the Scenario 1 starter recipe, so the
+    // page names it by session instead of by recipe). A Load or a new woodland is a new session, so this then stops matching.
+    scenarioOneReplicaSessionId: null,
     habitatFellPending: null, // { areaId, treeId } while the Habitat Tree Fell confirmation is open
     habitatFellOutcome: null, // { treeId, fellQueued, fellSent?, restored, sessionChanged, fellCode, markCode, refreshFailed, frameCurrent? } after the last Habitat Tree Fell confirmation
     overheadView: false,
@@ -759,6 +768,8 @@
     state.candidates = null;
     state.treeHistory = null;
     state.batchPruneQuote = null;
+    state.extendTreatment = null;
+    state.extendTreatmentRequest += 1;
     state.habitatFellPending = null;
     state.habitatFellOutcome = null;
     state.batch = null;
@@ -1006,6 +1017,12 @@
     return Boolean(area && Array.isArray(area.habitatTreeIds) && area.habitatTreeIds.includes(treeId));
   }
   // Key of the committed root a read-only engine reading belongs to (session, revisions and plan revision).
+  // True while the open woodland is the session the Woodland Builder's Scenario 1 Replica card created (free play on the
+  // Scenario 1 starter stand). Presentation only.
+  export function isScenarioOneReplica() {
+    const v = state.view;
+    return Boolean(v && state.scenarioOneReplicaSessionId && v.sessionId === state.scenarioOneReplicaSessionId);
+  }
   export function rootKey() {
     const v = state.view;
     return v ? [v.sessionId, v.source.annualRevision, v.source.workRevision, v.planStateRevision].join('|') : null;

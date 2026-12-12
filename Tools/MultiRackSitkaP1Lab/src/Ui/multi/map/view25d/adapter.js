@@ -232,6 +232,17 @@ export function isWebGL2Available() {
   return true;
 }
 
+// The number of distinct material objects used by the scene's drawable objects (diagnostics only).
+function countSceneMaterials(root) {
+  const seen = new Set();
+  root.traverse((obj) => {
+    const m = obj.material;
+    if (Array.isArray(m)) m.forEach((x) => { if (x) seen.add(x); });
+    else if (m) seen.add(m);
+  });
+  return seen.size;
+}
+
 export function getActiveView25dDiagnostics() {
   return activeInstance ? activeInstance.getDiagnostics() : null;
 }
@@ -549,8 +560,12 @@ export function createView25dRenderer() {
     // Candidate filter halos are not covered by sceneRevision either (they follow the page's toggles).
     const halos = frame.candidateHalos || { crop: [], habitat: [] };
     const haloKey = halos.crop.map((c) => c.areaId + ':' + c.treeId).join(',') + '/' + halos.habitat.map((c) => c.areaId + ':' + c.treeId).join(',');
+    // Extend Treatment preview rings follow the page's open preview (main.js frame.extendPreview), not sceneRevision.
+    const ext = frame.extendPreview;
+    const extendKey = ext ? ['crop', 'habitat', 'removal'].map((k) => (ext[k] || []).map((c) => c.areaId + ':' + c.treeId).join(',')).join('/') : '';
     return [
       haloKey,
+      extendKey,
       frame.tutorialRingWhileSelecting ? 'tut-ring' : '',
       compKey,
       frame.sceneRevision,
@@ -2441,6 +2456,9 @@ export function createView25dRenderer() {
       pickCount,
       webglErrors,
       memory: renderer ? { geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures } : null,
+      // Distinct material objects in the scene and compiled shader programs (shared-material reuse evidence; read on demand).
+      sceneMaterials: scene ? countSceneMaterials(scene) : null,
+      programs: renderer && Array.isArray(renderer.info.programs) ? renderer.info.programs.length : null,
       renderInfo: renderer ? { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } : null,
       camera: camera && controls ? {
         type: camera.type,

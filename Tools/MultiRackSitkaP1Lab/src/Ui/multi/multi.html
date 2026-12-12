@@ -1092,6 +1092,24 @@
             <p class="batch-prune-actions"><button type="button" id="batch-prune-queue" class="small prune-add"><svg class="btn-icon" data-btn-icon="ccf-action-prune" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-prune" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Prune All Eligible Crop Trees</span></button></p>
             <p id="batch-prune-why" class="small-note"></p>
           </section>
+          <!-- Extend Treatment (extrapolation Part 2): optional. Treat one rack by hand, then let the simulator propose the same
+               pattern for the other racks. The preview is read-only and highlighted on the 2.5D map; Accept adds ordinary marks and
+               Pending Fell orders (never approved or executed); Dismiss clears it. Hidden while the guided tutorial runs. -->
+          <section id="extend-treatment" class="extend-treatment" aria-labelledby="extend-heading" hidden>
+            <h3 id="extend-heading">Extend Treatment</h3>
+            <p class="small-note">Copy this year's treatment of one rack to the other racks. You review every proposal before anything is added.</p>
+            <p class="extend-actions"><button type="button" id="extend-open" class="small" aria-controls="extend-body" aria-expanded="false">Extend Treatment</button></p>
+            <div id="extend-body" class="extend-body" hidden>
+              <p class="extend-source-row"><label for="extend-source">Copy from</label> <select id="extend-source"></select></p>
+              <p class="extend-actions">
+                <button type="button" id="extend-preview" class="small primary">Preview</button>
+                <button type="button" id="extend-accept" class="small" hidden>Accept into Work Plan</button>
+                <button type="button" id="extend-dismiss" class="small secondary">Dismiss</button>
+              </p>
+              <div id="extend-result" class="extend-result" role="status" aria-live="polite"></div>
+            </div>
+            <p id="extend-done" class="small-note extend-done" role="status" aria-live="polite" hidden></p>
+          </section>
           <p id="plan-scope" class="small-note"></p>
           <p class="advisory">Advancing a year is a separate action. If work remains unexecuted, explicit cancellation consent is required.</p>
           <section class="panel plan-receipt" aria-labelledby="receipt-heading">

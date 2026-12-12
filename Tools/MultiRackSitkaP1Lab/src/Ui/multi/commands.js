@@ -818,6 +818,26 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
         'No crown was cut; Approve and Execute are separate.'), 'plan-heading');
   }
 
+  // Extend Treatment: Accept into Work Plan. One engine command stages the previewed Crop / Habitat marks and Pending Fell
+  // orders (never approved or executed). The server re-checks the preview against the current woodland and refuses a stale
+  // one with nothing changed; on success the preview and its highlights are cleared.
+  export function onExtendAccept() {
+    const et = state.extendTreatment;
+    if (!state.view || state.busy || state.batch || state.queueRunning || !et || !et.open || !et.preview || et.key !== rootKey()) return;
+    if (refusedByLock('Accept into Work Plan')) return;
+    const p = et.preview;
+    const what = 'Accept the Extend Treatment proposal into the Work Plan';
+    run('api/multi/extend-treatment/accept', { fence: currentFence(), sourceRackId: et.sourceRackId, previewKey: p.previewKey }, what, () => {
+      const text = 'Added to the Work Plan from the ' + p.source.rackLabel + ' sample: ' +
+        plural(p.proposedCropTreeCount, 'Crop Tree', 'Crop Trees') + ', ' + plural(p.proposedHabitatTreeCount, 'Habitat Tree', 'Habitat Trees') +
+        ' and ' + plural(p.proposedRemovalCount, 'Pending felling', 'Pending fellings') + '. Nothing is cut until you approve and execute.';
+      state.extendTreatmentRequest += 1;
+      state.extendTreatment = { open: false, sourceRackId: et.sourceRackId, pending: null, key: null, preview: null, refusal: null, done: text };
+      announce('Done: ' + text);
+      if (hooks.renderAll) hooks.renderAll();
+    }, 'plan-heading');
+  }
+
   export function removePrune(areaId, treeId) {
     if (!areaId || !treeId || state.batch) return;
     run('api/multi/prune/remove', { fence: currentFence(), areaId, treeId }, 'Remove the pending Prune of ' + treeLabel(treeId),

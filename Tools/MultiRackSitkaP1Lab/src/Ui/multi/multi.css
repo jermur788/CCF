@@ -1435,6 +1435,35 @@ body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 104px; }
 .batch-prune h3 { margin: 0 0 .25rem; font-size: .95rem; }
 .batch-prune p { margin: .15rem 0; }
 .batch-prune-metrics strong { font-variant-numeric: tabular-nums; }
+/* Extend Treatment (extrapolation Part 2): optional section of the Work Plan tab. The three preview colours match the 2.5D
+   rings (geometry.js EXTEND_PREVIEW_COLOURS): cyan proposed Crop Tree, violet proposed Habitat Tree, coral proposed felling.
+   Every row wraps (min-width: 0), so the floating panel never scrolls sideways. */
+.extend-treatment { margin: .45rem 0 .6rem; padding: .55rem .75rem; border: 1px solid var(--line); border-left: 4px solid #2fd3e6; border-radius: 7px; background: var(--panel-2); min-width: 0; overflow-wrap: anywhere; }
+.extend-treatment h3 { margin: 0 0 .25rem; font-size: .95rem; }
+.extend-treatment p { margin: .2rem 0; }
+.extend-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.extend-source-row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.extend-source-row select { min-width: 0; max-width: 100%; }
+.extend-result { min-width: 0; }
+.extend-targets { list-style: none; margin: .35rem 0; padding: 0; display: grid; gap: .35rem; }
+.extend-target { padding: .35rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); min-width: 0; }
+.extend-target-head { display: flex; flex-wrap: wrap; gap: .4rem; align-items: baseline; }
+.extend-target-summary { font-size: .82rem; }
+.extend-class { padding: 0 .4rem; border-radius: 999px; font-size: .72rem; font-weight: 700; border: 1px solid var(--line); }
+.extend-class[data-extend-class="Comparable"] { border-color: #8fd18f; color: #b9eab9; }
+.extend-class[data-extend-class="PartiallyComparable"] { border-color: var(--pending); color: var(--pending); }
+.extend-class[data-extend-class="NotComparable"] { border-color: var(--danger-edge); color: var(--danger-edge); }
+.extend-notes { margin: .2rem 0 .1rem 1rem; padding: 0; font-size: .78rem; color: var(--muted); }
+.extend-totals { font-variant-numeric: tabular-nums; }
+.extend-key { display: flex; flex-wrap: wrap; gap: .25rem .5rem; align-items: center; font-size: .78rem; color: var(--muted); }
+.extend-swatch { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%; border: 3px solid currentColor; vertical-align: middle; }
+.extend-swatch.is-crop { color: #2fd3e6; }
+.extend-swatch.is-habitat { color: #b47cff; }
+.extend-swatch.is-removal { color: #ff5c4d; }
+.extend-refusal { color: var(--notice-text); }
+.extend-done { color: var(--muted); }
+/* Scenario 1 Replica card in the Woodland Builder: one full-width row under the three presets. */
+.demo1-builder .d1-preset-replica { grid-column: 1 / -1; border-left: 4px solid #2fd3e6; }
 
 /* ==== UI Redesign Slice 2 (Fable's blend, Docs/Handoffs/MultiRack-Simulation-20261205/ui-blend-design §3) =============== */
 /* The map fills the window; the status bar, panel buttons, Advance Year, tools rail, tutorial card, lens bar, zoom pill and
