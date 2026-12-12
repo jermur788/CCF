@@ -486,6 +486,7 @@ EngineFoundationTests.Register();
 CropCandidatePocketTests.Register();
 Year0RackClearanceTests.Register();
 ExtrapolationTests.Register();
+ExtrapolationCorridorPassThroughTests.Register();
 PlantingSpotLightTests.Register();
 BrowseFormDamageTests.Register();
 Demo1ExtractionCorridorTests.Register();
