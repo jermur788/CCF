@@ -283,6 +283,8 @@ internal sealed partial class PlayerApi
         routes.Add("api/multi/woodland/new", new("POST", NewMultiWoodlandAsync));
         // Woodland Inspection Part 2: offline built-in real-woodland catalogue and read-only Year-0 survey inspection.
         AddWoodlandInspectionRoutes();
+        // Extend Treatment (extrapolation Part 2): read-only preview and one atomic Accept into Work Plan (MultiApi.ExtendTreatment.cs).
+        AddExtendTreatmentRoutes();
     }
 
     private static MultiAreaCommandResult RefusableMulti(MultiSessionState state, Func<MultiAreaCommandResult> command)
