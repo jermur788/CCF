@@ -2574,7 +2574,7 @@ export function createView25dRenderer() {
       sitka: currentBuild ? currentBuild.sitka || null : null,
       // Sessile oak Pass 2 build diagnostics: the source living oak draws, its texture groups and growth forms (open-grown edge oaks).
       oak: currentBuild ? currentBuild.oak || null : null,
-      // European beech Pass 2 build diagnostics: the source living beech draws, its texture groups and growth forms (edge / open).
+      // European beech Pass 3 build diagnostics: the source living beech draws, its texture groups and its single model.
       beech: currentBuild ? currentBuild.beech || null : null,
       // Test hook: read-only sample of asset tree records (instance translation + the authoritative dimensions used).
       assetTreeSample(limit) {

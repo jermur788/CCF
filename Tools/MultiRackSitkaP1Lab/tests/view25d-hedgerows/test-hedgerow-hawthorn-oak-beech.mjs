@@ -130,17 +130,17 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
       // The hedgerow layer scales each model by t.h / model.reference.heightM, and the layout sizes clearance as
       // crownEnvelopeM * t.h / refHeightM; so the drawn reach, expressed at refHeightM, is r * refHeightM / model.reference.heightM.
       // For the hawthorns the two reference heights are equal (scale 1). Oak Pass 2 (view25d-oak-pass2-20261211): the
-      // interior form's reference is 22 m (the pilot oak's was 20 m), so its reach is compared at the layout's 20 m. Beech Pass 2
-      // (view25d-beech-pass2-20261211): the interior form's reference is 19.998 m (the pilot beech's was 23 m); the hedgerow layer
-      // narrows the beech crown horizontally by crownFitXZ, so the DRAWN reach (crown vertices x crownFitXZ) is compared at 23 m.
+      // interior form's reference is 22 m (the pilot oak's was 20 m), so its reach is compared at the layout's 20 m. Beech Pass 3
+      // (view25d-beech-single-lod0-20261212): the single model's reference is 19.571 m (the pilot beech's was 23 m); the hedgerow
+      // layer narrows the beech crown horizontally by crownFitXZ, so the DRAWN reach (crown vertices x crownFitXZ) is compared at 23 m.
       if (modelId === 'oak') {
         assert.equal(m.reference.heightM, 22, 'oak LOD' + lod + ' is the oak Pass 2 interior form (reference height 22 m)');
         assert.ok(m.lod === 0 && m.source === 'exports/sessile-oak-mature-lod0.glb', 'the hedgerow oak draws the LOD0 model at every distance');
         assert.ok(m.crownFitXZ > 0 && m.crownFitXZ <= 1, 'oak crownFitXZ in (0, 1] (envelope 6.87 / 20)');
       }
       else if (modelId.startsWith('beech-')) {
-        assert.equal(m.reference.heightM, 19.998, modelId + ' LOD' + lod + ' is the beech Pass 2 interior form (reference height 19.998 m)');
-        assert.ok(m.source === 'exports/glb/beech_interior_lod0.glb' && m.lod === 0, modelId + ' draws the beech Pass 2 interior LOD0 model at every distance');
+        assert.equal(m.reference.heightM, 19.571, modelId + ' LOD' + lod + ' is the single beech Pass 3 model (reference height 19.571 m)');
+        assert.ok(m.source === 'exports/glb/beech_interior.glb' && m.lod === 0, modelId + ' draws the single beech Pass 3 model at every distance');
         assert.equal(G.HEDGEROW_MODEL_MAP[modelId].crownEnvelopeRatio, spec.crownEnvelopeM / spec.refHeightM, modelId + ' crownEnvelopeRatio = surround crownEnvelopeM / refHeightM');
         assert.ok(m.crownFitXZ > 0 && m.crownFitXZ <= 1, modelId + ' crownFitXZ in (0, 1]');
       } else assert.equal(m.reference.heightM, spec.refHeightM, `${modelId} LOD${lod} refHeightM matches SURROUND_HEDGEROW_MODELS`);
