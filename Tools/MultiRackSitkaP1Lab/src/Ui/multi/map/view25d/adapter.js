@@ -11,6 +11,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
 import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
+import { overlaySceneKey } from './overlays/registry.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
 import { DEFAULT_BLOW_UP, DEFAULT_LIGHT_MODE, DEFAULT_TAG_MODE, LIGHT_MODES, TAG_LAYOUT, TAG_MODES, createBadgeShifter, createInspectStandOverlay, inspectStandInputsOf, inspectStandKeyAction, nearestTreeAt } from './turntable.js';
 
@@ -560,12 +561,11 @@ export function createView25dRenderer() {
     // Candidate filter halos are not covered by sceneRevision either (they follow the page's toggles).
     const halos = frame.candidateHalos || { crop: [], habitat: [] };
     const haloKey = halos.crop.map((c) => c.areaId + ':' + c.treeId).join(',') + '/' + halos.habitat.map((c) => c.areaId + ':' + c.treeId).join(',');
-    // Extend Treatment preview rings follow the page's open preview (main.js frame.extendPreview), not sceneRevision.
-    const ext = frame.extendPreview;
-    const extendKey = ext ? ['crop', 'habitat', 'removal'].map((k) => (ext[k] || []).map((c) => c.areaId + ':' + c.treeId).join(',')).join('/') : '';
+    // Overlay plug-ins (overlays/registry.js) follow page state that sceneRevision does not cover, e.g. the open Extend
+    // Treatment preview (main.js frame.extendPreview).
     return [
       haloKey,
-      extendKey,
+      overlaySceneKey(frame),
       frame.tutorialRingWhileSelecting ? 'tut-ring' : '',
       compKey,
       frame.sceneRevision,
