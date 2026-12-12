@@ -33,6 +33,8 @@
 import { BufferAttribute, BufferGeometry, CanvasTexture, ClampToEdgeWrapping, Color, ConeGeometry, CylinderGeometry, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, FrontSide, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, LineBasicMaterial, LineDashedMaterial, LineLoop, LineSegments, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, NoColorSpace, Object3D, PlaneGeometry, Quaternion, RepeatWrapping, RingGeometry, SRGBColorSpace, ShaderMaterial, Texture, Vector2, Vector3, Vector4 } from './vendor/three.module.min.js';
 import { DEFAULT_ELEVATION_M, elevationOf } from '../contract.js';
 import { competitorBadgeRecords, createCompetitorBadgeLayer, createCompetitorBadgeMaterial } from './competitor-badges.js';
+import { TREE_LOD, createTreeManifest, isDroppedTier, treeModelKey, treeTransforms } from './tree-manifest.js';
+import { createStandOverlays } from './overlays/registry.js';
 import { PATHS_ROAD_SKIN_INSET_M, buildPathsRoadLayer, createPathsRoadAssets, derivePathsRoadLayout, pathsRoadDrawnRects, pathsRoadLayoutSummary, pathsRoadSkinBreaks, pathsRoadSkinHoles, pointInRect, stripPieceRect, stripPiecesAfterRoad } from './paths-road.js';
 
 const UP = new Vector3(0, 1, 0);
@@ -1972,8 +1974,10 @@ export function createSharedPrimitives() {
       return disposed;
     },
     // The mount's material for a key, made by create() the first time it is asked for (see sceneMaterials above). Never
-    // dispose what this returns: the mount does, once.
+    // dispose what this returns: the mount does, once. After teardown it returns null and creates nothing (like groundTexture
+    // and competitorBadgeMaterial), so a late call cannot leave a material that nothing would ever release.
     sceneMaterial(key, create) {
+      if (disposed) return null;
       let m = sceneMaterials.get(key);
       if (!m) {
         m = create();
@@ -2050,14 +2054,20 @@ const ASSET_DECAY_SHADE = Object.freeze([1.0, 0.92, 0.84, 0.76, 0.68]);
 // pinned source archives are not available to repack them), but createAssetPrimitives never builds a living-tree model whose
 // lod is not ASSET_TREE_LOD, so none of those can be loaded or swapped in. Trade-off owned by the owner's request: the old
 // LOD policy capped LOD0 at 48 trees because all-LOD0 frames were the slowest (43-52 ms on an Intel UHD 630, R2 fixtures).
-export const ASSET_TREE_LOD = 0;
+// The tier, the model keys and the dropped-tier test come from the tree manifest (tree-manifest.js).
+export const ASSET_TREE_LOD = TREE_LOD;
 // The model key of a stand tree's single model.
 export function assetTreeModelKey(speciesId, variant) {
-  return speciesId + ':' + variant + ':' + ASSET_TREE_LOD;
+  return treeModelKey(speciesId, variant);
 }
-// True for a decoded payload model that is a living stand tree at a tier other than the single LOD0 tier (never built).
-function isDroppedTreeTier(model) {
-  return Boolean(model) && model.kind === 'living-tree' && Number.isFinite(model.lod) && model.lod !== ASSET_TREE_LOD;
+
+// The realistic TREES species registry (tree-manifest.js): per species the measured reference dimensions of every growth form,
+// the art variant -> form map and the single drawn tier, all read from the generated TREES metadata. Built on first use (the
+// generated block is declared at the end of this file).
+let treesManifest = null;
+export function treeManifest() {
+  if (!treesManifest) treesManifest = createTreeManifest(TREES_PAYLOAD_META);
+  return treesManifest;
 }
 
 function nowMs() {
@@ -2475,11 +2485,12 @@ export function createAssetPrimitives() {
   const treesMaterials = {};
   const treesFoliageMaterials = {};
   const treesImpostorMaterials = [];
+  const manifest = treeManifest();
   if (treesData) {
     for (const [key, p] of Object.entries(TREES_PAYLOAD_META.materials)) {
       const texKey = p.texture || key;
       const cutout = p.alpha === 'MASK' || p.impostor === true;
-      const sp = TREES_PAYLOAD_META.species.find((s) => key.startsWith(s + '-'));
+      const sp = manifest.species.find((s) => key.startsWith(s + '-'));
       const m = cutout
         ? new MeshLambertMaterial({ color: 0xffffff, map: treesTextures[texKey] || null, alphaTest: ASSET_FOLIAGE_ALPHA_TEST, transparent: false,
           depthWrite: true, depthTest: true, side: DoubleSide, vertexColors: true })
@@ -2592,14 +2603,14 @@ export function createAssetPrimitives() {
   });
   // V2 models (living fallback + deadwood + Scots pine); the realistic TREES living models live in their own table and are served
   // for their keys while the TREES group is usable (not failed).
-  // Living stand trees keep only their single LOD0 model (isDroppedTreeTier): a LOD1 / LOD2 entry still present in the V2 or
+  // Living stand trees keep only their single LOD0 model (isDroppedTier): a LOD1 / LOD2 entry still present in the V2 or
   // PINE bytes never gets a geometry, material or table entry, so it can never be drawn or swapped in.
   const models = {};
-  for (const [key, model] of Object.entries(data.models)) if (!isDroppedTreeTier(model)) models[key] = runtimeModel(key, model, false);
-  if (pineData) for (const [key, model] of Object.entries(pineData.models)) if (!isDroppedTreeTier(model)) models[key] = runtimeModel(key, model, false);
+  for (const [key, model] of Object.entries(data.models)) if (!isDroppedTier(model)) models[key] = runtimeModel(key, model, false);
+  if (pineData) for (const [key, model] of Object.entries(pineData.models)) if (!isDroppedTier(model)) models[key] = runtimeModel(key, model, false);
   const treesModels = {};
-  if (treesData) for (const [key, model] of Object.entries(treesData.models)) if (!isDroppedTreeTier(model)) treesModels[key] = runtimeModel(key, model, true);
-  const treesSpecies = new Set(treesData ? TREES_PAYLOAD_META.species : []);
+  if (treesData) for (const [key, model] of Object.entries(treesData.models)) if (!isDroppedTier(model)) treesModels[key] = runtimeModel(key, model, true);
+  const treesSpecies = new Set(treesData ? manifest.species : []);
   // V2 deadwood texture keys per V2 species (B1): exactly the textures its stump / snag / fallen-log materials sample (that
   // species' V2 bark + V2 bark normal and the shared cut end). Never a ground image and never another species' bark.
   const deadwoodTextureKeys = {};
@@ -2827,9 +2838,14 @@ export function createAssetPrimitives() {
         triangles[sp] = {};
         for (const v of ASSET_TREE_VARIANTS) triangles[sp][v] = modelFor(sp, v) ? modelFor(sp, v).triangles : null;
       }
-      const sitkaMeta = treesData ? TREES_PAYLOAD_META.sitka : null;
-      const oakMeta = treesData ? TREES_PAYLOAD_META.oak || null : null;
-      const beechMeta = treesData ? TREES_PAYLOAD_META.beech || null : null;
+      // Per-species manifest entries (null without a TREES block or without that species' block).
+      const entryOf = (sp) => {
+        const e = treesData ? manifest.entryFor(sp) : null;
+        return e && e.blockKey ? e : null;
+      };
+      const sitkaMeta = entryOf(SITKA_SPECIES_ID);
+      const oakMeta = entryOf(OAK_SPECIES_ID);
+      const beechMeta = entryOf(BEECH_SPECIES_ID);
       // The one (LOD0) model of a TREES growth form: source GLB, pin, triangles, materials.
       const formModel = (sp, variant) => {
         const m = treesModels[assetTreeModelKey(sp, variant)] || null;
@@ -2868,7 +2884,7 @@ export function createAssetPrimitives() {
           binaryBytes: treesData.binaryBytes,
           decodeMs: treesData.decodeMs,
           textureReadyMs: treesReadyAtMs === null ? null : Number((treesReadyAtMs - startedMs).toFixed(3)),
-          species: TREES_PAYLOAD_META.species.slice(),
+          species: manifest.species.slice(),
           models: Object.keys(treesModels).length,
           textures: treesData.textureKeys.map((k) => ({ key: k, ...treesData.textureMeta[k], decoded: textureDecoded(k) })),
           materials: Object.values(treesMaterials).map((m) => ({ name: m.name, texture: m.userData.textureKey, alphaTest: m.alphaTest,
@@ -2909,9 +2925,9 @@ export function createAssetPrimitives() {
           beech: {
             draws: beechDrawSource(),
             pass: beechMeta ? beechMeta.pass : null,
-            singleModel: beechMeta ? beechMeta.singleModel === true : null,
+            singleModel: beechMeta ? beechMeta.singleModel : null,
             formOfVariant: beechMeta ? { ...beechMeta.formOfVariant } : null,
-            retiredForms: beechMeta ? (beechMeta.retiredForms || []).slice() : null,
+            retiredForms: beechMeta ? beechMeta.retiredForms.slice() : null,
             model: beechMeta ? formModel(BEECH_SPECIES_ID, ASSET_TREE_VARIANTS[0]) : null,
             forms: beechMeta ? Object.fromEntries(Object.entries(beechMeta.forms).map(([form, f]) => [form, {
               variant: f.variant, reference: { ...f.reference }, model: formModel(BEECH_SPECIES_ID, f.variant) }])) : null,
@@ -4372,13 +4388,9 @@ function createWorkshopSnagLayer(records, pack, rootGroup, meshCatalog) {
 // Exact living-tree transform for the supplied assets (manifest reference dimensions h, d, r, b; authoritative H, D, R, B).
 // Trunk and crown are scaled independently, never uniformly: trunk [D/d, H/h, D/d]; crown [R/r, sy, R/r] with
 // sy = (H - B) / (h - b), lifted by B - b * sy in local tree space so the crown spans exactly B..H with radius R.
+// The maths lives in tree-manifest.js (treeTransforms); ref is the drawn model's own reference (manifest data).
 export function assetTreeTransforms(ref, H, D, R, B) {
-  const sy = (H - B) / (ref.heightM - ref.crownBaseM);
-  return {
-    trunkScale: [D / ref.dbhM, H / ref.heightM, D / ref.dbhM],
-    crownScale: [R / ref.crownRadiusM, sy, R / ref.crownRadiusM],
-    crownYOffset: B - ref.crownBaseM * sy,
-  };
+  return treeTransforms(ref, H, D, R, B);
 }
 
 // ---- Sitka spruce Pass 5 growth forms (presentation only) ------------------------------------------------------------------
@@ -6201,7 +6213,9 @@ export function buildStandScene(frame, primitives) {
   // never disposed with this build, so their compiled programs survive a rebuild. A primitives object without the cache
   // (a bare test stub) gets per-build materials that this build disposes, as before.
   const sceneMaterial = (key, create) => {
-    if (primitives && typeof primitives.sceneMaterial === 'function') return primitives.sceneMaterial(key, create);
+    const shared = primitives && typeof primitives.sceneMaterial === 'function' ? primitives.sceneMaterial(key, create) : null;
+    if (shared) return shared;
+    // No mount cache (a bare test stub) or a mount already torn down: a per-build material this build disposes.
     const m = create();
     dynamicMaterials.push(m);
     return m;
@@ -6768,16 +6782,10 @@ export function buildStandScene(frame, primitives) {
   const haloKey = (c) => c.areaId + '\u0000' + c.treeId;
   const cropCandidateKeys = new Set((frame && frame.candidateHalos ? frame.candidateHalos.crop : []).map(haloKey));
   const habitatCandidateKeys = new Set((frame && frame.candidateHalos ? frame.candidateHalos.habitat : []).map(haloKey));
-  // Extend Treatment preview (main.js buildMapFrame adds frame.extendPreview while a current preview is open): the engine's
-  // proposed Crop Trees, Habitat Trees and fellings on the target racks, keyed like the candidate halos.
-  const extendPreview = frame && frame.extendPreview ? frame.extendPreview : null;
-  const extendKeys = (kind) => new Set((extendPreview && Array.isArray(extendPreview[kind]) ? extendPreview[kind] : []).map(haloKey));
-  const extendCropKeys = extendKeys('crop');
-  const extendHabitatKeys = extendKeys('habitat');
-  const extendRemovalKeys = extendKeys('removal');
-  const extendCropRings = [];
-  const extendHabitatRings = [];
-  const extendRemovalRings = [];
+  // Overlay plug-ins (overlays/registry.js; e.g. the Extend Treatment preview rings) for this build, and the tree anchors they
+  // draw on: every drawn standing living tree with its canopy mark level and mark radius.
+  const overlays = createStandOverlays();
+  const overlayAnchors = [];
   const dottedRings = [];
   const brackets = [];
   // Canopy-height (overhead) tree-level rings and brackets: horizontal, above the crown apex, depth-tested (no depth writes), never picked.
@@ -7114,9 +7122,11 @@ export function buildStandScene(frame, primitives) {
           let assetVariant = ASSET_TREE_VARIANTS[assetVariantIndex];
           // Sessile oak Pass 2: an oak whose crown reaches an exposed boundary of its rack draws the open-grown form (only while the realistic
           // TREES models are in use: the V2 living fallback has a single oak shape).
-          const oakForm = sid === OAK_SPECIES_ID && treeAssets.modelFor(sid, OAK_OPEN_VARIANT)
+          // The variant that draws the open-grown form comes from the tree manifest (OAK_OPEN_VARIANT for the Pass 2 R2 block).
+          const oakOpenVariant = sid === OAK_SPECIES_ID ? treeManifest().variantForForm(sid, 'open') : null;
+          const oakForm = oakOpenVariant && treeAssets.modelFor(sid, oakOpenVariant)
             ? oakGrowthFormAt(area.polygon, world.xM, world.zM, crownRadiusM, oakExposedEdgesOf(area)) : null;
-          if (oakForm && oakForm.form === 'open') assetVariant = OAK_OPEN_VARIANT;
+          if (oakForm && oakForm.form === 'open') assetVariant = oakOpenVariant;
           // European beech Pass 3: no form rule; every art variant draws the one beech model.
           const model0 = treeAssets.modelFor(sid, assetVariant); // the tree's single (LOD0) model
           const ref = model0.reference;
@@ -7262,16 +7272,9 @@ export function buildStandScene(frame, primitives) {
         candidateHabitatHalos.push({ x: world.xM, y: overheadY - 0.005, z: sceneZ, r: markerBaseR * 1.6, shear: null });
         mg.candidates.habitat.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, overheadY, haloRadiusM: markerBaseR * 1.6 });
       }
-      // Extend Treatment preview rings: wider than every mark ring so a proposal reads as "proposed", never as a mark or order.
-      if (extendPreview && isStandingLiving) {
-        const kind = extendCropKeys.has(anchorKey) ? 'crop' : extendHabitatKeys.has(anchorKey) ? 'habitat'
-          : extendRemovalKeys.has(anchorKey) ? 'removal' : null;
-        if (kind) {
-          const r = markerBaseR * (kind === 'removal' ? 1.35 : 1.8);
-          (kind === 'crop' ? extendCropRings : kind === 'habitat' ? extendHabitatRings : extendRemovalRings)
-            .push({ x: world.xM, y: overheadY + 0.07, z: sceneZ, r, shear: null });
-          mg.extendPreview[kind].push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, overheadY: overheadY + 0.07, radiusM: r });
-        }
+      // Overlay anchor (overlays/registry.js): the Extend Treatment preview rings are drawn from these.
+      if (isStandingLiving) {
+        overlayAnchors.push({ areaId: aid, treeId: item.treeId, key: anchorKey, xM: world.xM, zM: world.zM, x: world.xM, z: sceneZ, overheadY, markerBaseR });
       }
       // MG-05 Work Plan state from the authoritative status / prune plan state only. Pending = dashed amber + clock,
       // approved = solid pale blue + check; the badge word names the action. Executed work has no such status, so its
@@ -8091,10 +8094,9 @@ export function buildStandScene(frame, primitives) {
   // Candidate rings keep their historical layer names ('...-halo') so diagnostics and drivers still find them.
   addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.candidateHabitatHaloTop, candidateHabitatHalos, 'mg-candidate-habitat-halo', 31);
   addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
-  // Extend Treatment preview: one instanced batch per kind on the shared ring geometry and the three shared materials.
-  addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.extendRemovalRingTop, extendRemovalRings, 'mg-extend-removal-ring', 33);
-  addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.extendHabitatRingTop, extendHabitatRings, 'mg-extend-habitat-ring', 33);
-  addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.extendCropRingTop, extendCropRings, 'mg-extend-crop-ring', 33);
+  // Overlay plug-ins (overlays/registry.js), in registry order: the Extend Treatment preview draws one instanced batch per kind on
+  // the shared ring geometry and the three shared materials (overlays/extend-treatment-overlay.js).
+  overlays.sync({ frame, primitives, anchors: overlayAnchors, addOverhead, management: mg });
   addOverhead(primitives.geometries.unitHalo, primitives.materials.cropHaloTop, cropHalos, 'crop-halo', 31);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);
@@ -8417,9 +8419,8 @@ export function buildStandScene(frame, primitives) {
     cropRings: cropRingsSoft.length + cropRingsSelected.length,
     candidateCropHalos: candidateCropHalos.length,
     candidateHabitatHalos: candidateHabitatHalos.length,
-    extendCropRings: extendCropRings.length,
-    extendHabitatRings: extendHabitatRings.length,
-    extendRemovalRings: extendRemovalRings.length,
+    // Overlay plug-in counts (Extend Treatment: extendCropRings / extendHabitatRings / extendRemovalRings).
+    ...overlays.counts(),
     habitatRings: habitatRings.length,
     dottedRings: dottedRings.length + dottedRingsTop.length,
     brackets: brackets.length + bracketsTop.length,
@@ -8506,6 +8507,7 @@ export function buildStandScene(frame, primitives) {
   });
 
   function dispose() {
+    overlays.dispose(); // removes the overlays' batches (their materials and geometry are the mount's)
     if (competitorBadges) competitorBadges.dispose(); // its atlas texture and geometry, exactly once (the material is the mount's)
     rootGroup.traverse((obj) => {
       if (obj && obj.isInstancedMesh && typeof obj.dispose === 'function') {
@@ -8546,6 +8548,8 @@ export function buildStandScene(frame, primitives) {
     management: mg,
     // Canopy-height management objects (read-only; their raycast is a no-op so they never intercept picking).
     overheadObjects: Object.freeze(overheadObjects.slice()),
+    // Overlay plug-ins of this build (overlays/registry.js): names in draw order and read-only stats.
+    overlays: Object.freeze({ names: overlays.names, stats: () => overlays.stats() }),
     // MG-01/05/07 symbol placement for the current camera (CPU pass; writes per-instance pixel offsets only).
     placeOverlay(view) {
       if (competitorBadges) competitorBadges.place(view);

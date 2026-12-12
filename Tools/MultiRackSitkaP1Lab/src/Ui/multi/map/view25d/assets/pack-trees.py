@@ -372,7 +372,7 @@ def variant_spec(spec, variant):
 def model_file(spec, stem, lod):
     if spec.get('singleFile'):
         return spec['singleFile']  # beech Pass 3: one model, no LOD files
-    return spec.get('fileFormat', '%s-lod%d.glb') % (stem, lod)
+    return '%s-lod%d.glb' % (stem, lod)
 
 
 def read_pinned(root, rel, want):
@@ -522,36 +522,24 @@ def png_info(data):
     return w, h, depth, ctype
 
 
-def tree_mesh_nodes(rel, doc, root_name):
-    """The Trunk + Crown mesh nodes of a tree GLB. Without root_name the file holds exactly those two nodes (Sitka / oak / beech
-    Pass 3); with it the scene root is an empty named root_name with exactly the two mesh children (the retired beech Pass 2 layout),
-    and no node transform anywhere."""
+def tree_mesh_nodes(rel, doc):
+    """The Trunk + Crown mesh nodes of a tree GLB: the file holds exactly those two nodes (Sitka Pass 5 / oak Pass 2 R2 / beech
+    Pass 3), with no child node and no node transform anywhere. (The retired beech Pass 2 root-empty file layout is no longer read.)"""
     for node in doc['nodes']:
         for key in ('matrix', 'translation', 'rotation', 'scale'):
             if key in node:
                 die('%s node %s has %s; only identity node transforms are supported' % (rel, node.get('name'), key))
-    if root_name is None:
-        mesh_nodes = doc['nodes']
-        for node in mesh_nodes:
-            if 'children' in node:
-                die('%s node %s has children; only identity node transforms are supported' % (rel, node.get('name')))
-    else:
-        roots = [i for i, n in enumerate(doc['nodes']) if 'mesh' not in n]
-        if len(roots) != 1 or doc['nodes'][roots[0]].get('name') != root_name:
-            die('%s: expected one root empty %s, found %r' % (rel, root_name, [doc['nodes'][i].get('name') for i in roots]))
-        scene = doc['scenes'][doc.get('scene', 0)]
-        if scene.get('nodes') != roots:
-            die('%s: the scene root is not %s' % (rel, root_name))
-        mesh_nodes = [doc['nodes'][i] for i in doc['nodes'][roots[0]].get('children', [])]
-        if len(mesh_nodes) != len(doc['nodes']) - 1 or any('children' in n or 'mesh' not in n for n in mesh_nodes):
-            die('%s: %s must have exactly the mesh children Trunk and Crown' % (rel, root_name))
+    mesh_nodes = doc['nodes']
+    for node in mesh_nodes:
+        if 'children' in node:
+            die('%s node %s has children; only identity node transforms are supported' % (rel, node.get('name')))
     names = [n.get('name') for n in mesh_nodes]
     if sorted(names) != ['Crown', 'Trunk']:
         die('%s nodes %r (expected Trunk + Crown)' % (rel, names))
     return mesh_nodes
 
 
-def parse_tree_glb(rel, raw, spec, impostor_material, root_name=None):
+def parse_tree_glb(rel, raw, spec, impostor_material):
     """Strict local parse: Trunk + Crown nodes, identity transforms, triangle lists, COLOR_0 tint, known materials only. Returns
     the primitives and the bytes of every embedded image the file's materials sample (base colour and normal maps)."""
     doc, blob = pa.parse_glb(raw)
@@ -560,7 +548,7 @@ def parse_tree_glb(rel, raw, spec, impostor_material, root_name=None):
         die('%s uses unsupported extensions %r' % (rel, sorted(used - ALLOWED_EXTENSIONS)))
     if doc.get('extensionsRequired'):
         die('%s requires extensions %r' % (rel, doc['extensionsRequired']))
-    mesh_nodes = tree_mesh_nodes(rel, doc, root_name)
+    mesh_nodes = tree_mesh_nodes(rel, doc)
     images = {}
     for im in doc.get('images', []):
         bv = doc['bufferViews'][im['bufferView']]
@@ -856,8 +844,7 @@ def build(data, beech_data, carry):
             for slot in sorted(spec['lodFiles']):  # Sitka / oak: 0, 1, 2 (verified; lod0_only() keeps 0); beech Pass 3: 0 only
                 rel = model_file(spec, stem, spec['lodFiles'][slot])
                 if rel not in parsed:
-                    root_name = spec['rootNode'] % (form, spec['lodFiles'][slot]) if spec.get('rootNode') else None
-                    prims, used_images = parse_tree_glb(rel, files[rel], spec, impostor_material, root_name)
+                    prims, used_images = parse_tree_glb(rel, files[rel], spec, impostor_material)
                     for tex_key, (img_name, img_bytes) in used_images.items():
                         f = spec['textures'][tex_key][0]
                         if pa.sha256(img_bytes) != texture_pin(f, sp):

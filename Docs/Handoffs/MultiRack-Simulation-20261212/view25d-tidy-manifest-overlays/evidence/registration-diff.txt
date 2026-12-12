@@ -1,0 +1,12 @@
+@@ -54,0 +55,3 @@ const LAYER = {
++  'map/view25d/tree-manifest.js': 3,
++  'map/view25d/overlays/registry.js': 3,
++  'map/view25d/overlays/extend-treatment-overlay.js': 3,
+@@ -84,0 +85,3 @@ internal sealed partial class PlayerApi
++        ("multi/map/view25d/tree-manifest.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.tree-manifest.js")),
++        ("multi/map/view25d/overlays/registry.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.overlays.registry.js")),
++        ("multi/map/view25d/overlays/extend-treatment-overlay.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.overlays.extend-treatment-overlay.js")),
+@@ -53,0 +54,3 @@
++    <EmbeddedResource Include="multi/map/view25d/tree-manifest.js" LogicalName="SitkaP1.Ui.multi.map.view25d.tree-manifest.js" />
++    <EmbeddedResource Include="multi/map/view25d/overlays/registry.js" LogicalName="SitkaP1.Ui.multi.map.view25d.overlays.registry.js" />
++    <EmbeddedResource Include="multi/map/view25d/overlays/extend-treatment-overlay.js" LogicalName="SitkaP1.Ui.multi.map.view25d.overlays.extend-treatment-overlay.js" />
