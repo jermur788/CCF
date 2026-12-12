@@ -1,0 +1,4 @@
+U30 test-scene-material-reuse.mjs run against the HEAD 13126e56 versions of geometry.js and competitor-badges.js (temporarily restored, then put back):
+PASS build 1 draws every F-08 family: 2 ground, 2 rack border (focused + neighbour), 2 grid, 3 MG line, 1 badge material(s)
+AssertionError [ERR_ASSERTION]: disposing build 1 releases none of the ground, border, grid, line or badge materials (their programs stay compiled)
+old rc=1

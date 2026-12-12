@@ -1,0 +1,5 @@
+FAIL GR-U01 the ground block follows the V2 block, ends the file and matches ground-provenance.json (sha256 027ab0af...)
+FAIL asset crowns (3 species x 3 variants x 3 LODs) never rise above H (worst 1.1e+0 m)
+FAIL SP-U14 main.js quick marks reuse onCrop / onAddReference / removePending only (no direct API call, never Approve or Execute) and are off in survey inspection
+FAIL UC-U10 the T shortcut sits after the typing / open-dialog guards and is also refused while the Work Plan overlay is open
+MG-UNITS FAIL: 4 of 115 assertions failed

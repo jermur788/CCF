@@ -1,0 +1,12 @@
+PASS P01 Stage 1 step order: the Overlays step follows the inspect step; Wave 2 adds the Stand Inspection step (15 steps)
+PASS P02 Step 2 is three paragraphs (zoom & pan, the lens view, the top status bar) with + / - and no Woodland-lens reminder
+PASS P03 Step 3 is about inspecting a tree and names its competitors 1–5 on the map and in the right-hand panel
+PASS P04 Stage 1 asks for one Habitat Tree (no "1–2" / "one or two" form) and notes Tab whenever more than one candidate is shown
+PASS P05 order Crop Tree -> Habitat Tree -> remaining Crop Trees, with an explicit switch back to Crop Candidates
+PASS P06 sequential release highlight: Crop Tree button, then the five-competitors list until one is ticked, then Add to Fell plan
+PASS P07 paragraphs: runner.js splits note, Show me how, Why, intro and completion text on blank lines into <p> elements
+PASS P08 the paragraph sweep: no dense block left in any lesson (each paragraph under ~600 characters or two sentences)
+PASS P09 no Prev / Next candidate stepper in any tutorial copy; Stage 2 teaches Tab as the way to step
+PASS P10 competitor strength labels: Strong / Moderate / Low classes with the exact Stand Inspection colours
+PASS P11 tutorial card fonts are one step up (+.1rem body, +.12rem heading) and the side-tab "Next" tag sits inside the panel
+stage1-polish: 11 passed, 0 failed

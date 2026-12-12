@@ -233,3 +233,109 @@ Full `drive-wave2.mjs` (W4–W7) was not re-run: Repair 1 does not touch those p
 ### 7.6 Ledger lines added in Repair 1
 
 The last two lines of `routing-ledger.jsonl`: `event: redaction` (`dec-repair-wave2-stand-inspection-20261211-03`) and the Repair 1 `RETURNED` line.
+
+## 8. Repair 2 (owner-authorised, single bounded pass, F-08 only)
+
+Review: `INDEPENDENT-REVIEW-REPAIR1.md` on the review branch (`c9ac2598`), NEEDS CHANGES on F-08 only. Owner rulings: F-08 must be fixed and `IDLE_MS` restored to 30 s; F-04 is accepted as it is; F-06 and the out-of-fence items (`map-key.js`, `MultiApi.Habitat.cs`, UC-10 `W`→`R`) are deferred and untouched.
+
+Repair code commit: `76248220a8800226fabdc6251d7d4a6deef25d7f` (parent `13126e56`). The handoff commit follows it.
+
+### 8.1 Root cause
+
+Every stand rebuild (selection, competitor tick, Crop / Habitat / Fell command, candidate list arrival) ran `currentBuild.dispose()` and then `buildStandScene()` (`adapter.js:617-623`, unchanged). The old build's `dispose()` released the forest-floor and relief-skin materials (`ccf-ground-moss`), the rack border and 10 m grid materials, every MG `LineBasicMaterial` / `LineDashedMaterial`, and the competitor-badge `ShaderMaterial`. Nothing else held their programs, so Three.js deleted them (`gl.deleteProgram`). The new build then created fresh copies, and the next draw recompiled and relinked those shaders, blocking in synchronous `getProgramInfoLog` / `getShaderInfoLog`. Repair 1's CPU profile put 132.6 s of 134.3 s CPU there, with the page busy for **66,279 ms** after the Habitat Fell confirm (UC-07) under ANGLE SwiftShader with all racks drawn.
+
+### 8.2 Fix
+
+The materials now belong to the mount, not to one build. Geometry is still rebuilt and released on every build.
+
+- `geometry.js:1920` `createSharedPrimitives()` keeps a keyed per-mount cache (`sceneMaterials`). `sceneMaterial(key, create)` (`:1959`) returns the cached material or makes it once. `competitorBadgeMaterial` (`:1968`) is one shared badge `ShaderMaterial`. Both are disposed only in `primitives.dispose()` (`:1979`), on mount teardown, exactly once.
+- Keys hold everything that shapes a material: focused or neighbour, the floor and moss texture `uuid`, and the line name, colour, opacity and dashed or solid. Nothing is cloned and nothing is mutated per build. The Inspect Stand fader already records and restores each shared material once (`turntable.js:1530`), and the inspection is detached (exact restore) before every rebuild.
+- `geometry.js:6229`: the `buildStandScene()` helper uses the mount cache. A primitives object without it (a bare stub) keeps the old per-build ownership: the build releases those materials itself.
+- Call sites in `geometry.js`:
+  - floor `:6440`;
+  - relief skin `:6511`;
+  - rack border `:6582` (still `LineBasicMaterial`, solid);
+  - grid `:6627`;
+  - MG lines `:8087`;
+  - `addLines` no longer disposes a material when a mark has no points (`:8073`);
+  - badges get the mount material (`:8381`).
+- `competitor-badges.js:119` adds `createCompetitorBadgeMaterial()`. With `options.material` (`:142`), a layer points `uMap` at its own atlas and lets go of it on dispose without disposing the shared material (`:199`). A standalone layer still owns and disposes its own material.
+- The look is unchanged: solid unfilled candidate rings, no outer dashed ring, same border, floor and line colours and opacities (U30 asserts the border, floor and solid-line properties; screenshots below).
+- `drive-ui-controls.mjs:100` sets `IDLE_MS` back to **30000**. UC-07 now measures and reports its busy time (`:315`, `uc07BusyMs` in the JSON).
+
+### 8.3 UC-07 busy time (Habitat Fell confirm, 1920×1080, ANGLE SwiftShader, all 3 racks drawn)
+
+| | Busy time (confirm click → page idle) |
+|---|---|
+| Before (Repair 1 HEAD `13126e56`, `evidence/repair1/logs/uc07-cpu-profile-diagnostic-1920x1080.log`) | **66,279 ms** (needed the 120 s bound) |
+| After (Repair 2 `76248220`, `evidence/repair2/logs/drive-ui-controls-candidate-1920x1080.log`) | **5,642 ms** (30 s bound) |
+
+The "before" figure comes from Repair 1's profile run, not a fresh run in this pass. No new CPU profile was captured after the fix; the timing comes from the driver.
+
+### 8.4 Gates (inside `Tools/MultiRackSitkaP1Lab`, `/usr/bin/dotnet` SDK 8.0.133, node v26.15.0, `NODE_OPTIONS=--no-warnings`)
+
+| Gate | Result |
+|---|---|
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | **PASS** 0 warnings / 0 errors |
+| `node build/2d-gate/module-graph.mjs` | **PASS** 41 modules, acyclic, 1 module script tag |
+| wave2-stand-inspection | **PASS 18/0** |
+| stage1-polish | **PASS 11/0** |
+| candidate-cycling | **PASS 76/0** |
+| time-safety-shortcuts | **PASS 52/0** |
+| tutorial-s1-50yr | **PASS 21 assertion groups** |
+| chapter2 | **PASS 52** |
+| encyclopedia | **PASS 29/0** |
+| inspect-focus | **PASS 8** |
+| test-instand-inspection | **PASS 88** |
+| test-camera-controls | **PASS 48** |
+| crop-turntable | **PASS 48** |
+| view25d-slice unit runner (`SKIP_DRIVE=1 run-view25d-slice-linux.sh`) | **PASS 30/0** (U01–U29 plus the new **U30**) |
+| U21 test-competitor-badges | **PASS 25** (was 22; disposal assertion updated to the new ownership, +3 shared-material checks) |
+| **U30 test-scene-material-reuse (new)** | **PASS 17**. On the HEAD `13126e56` versions of `geometry.js` / `competitor-badges.js` it **fails** at "disposing build 1 releases none of the ground, border, grid, line or badge materials" (`evidence/repair2/logs/u30-on-old-code.log`) |
+| test-mg-units (parity) | 4 of 115 fail, the **same 4 as base** (GR-U01, asset crowns > H, SP-U14, UC-U10) |
+| run-intro-race (`DOTNET=/usr/bin/dotnet CHROME=/usr/bin/chromium`) | **PASS 15/15** |
+| drive-ui-controls, 1920×1080, `IDLE_MS` 30000 | **UC-01..UC-09: 12/12 PASS**, UC-07 busy **5,642 ms**. Whole run 12/1: UC-10 driver error `timed out waiting for batch quote shown` (accepted `W`→`R` debt, O-9). Server stopped cleanly |
+| drive-wave2 `--repair1`, 1280×720 (rings + Stand Inspection) | **PASS 18/0, 0 fatal** (W0–W3, R1–R3); zero console / CSP / 404 / 5xx; server stopped cleanly |
+
+U30 checks:
+
+- Two consecutive builds of the same frame, in the adapter's dispose-then-rebuild order, draw with the same ground, border, grid, MG line and badge material instances, and none is disposed in between.
+- A deselect rebuild and a reselect rebuild reuse the same materials.
+- Per-build geometry is still released exactly once.
+- Borders stay solid with unchanged colours and opacities, and the focused floor stays brighter than the neighbour.
+- The mount's material set does not grow with rebuilds.
+- Mount teardown releases every shared material exactly once.
+- The stub fallback releases per-build materials.
+
+### 8.5 Fence and hygiene
+
+- `git diff --name-only 13126e56 HEAD` lists only allowed paths:
+  - `src/Ui/multi/map/view25d/{geometry.js, competitor-badges.js}`;
+  - `tests/view25d-management-graphics/drive-ui-controls.mjs`;
+  - `tests/view25d-slice/{run-view25d-slice-linux.sh, test-competitor-badges.mjs, test-scene-material-reuse.mjs}`;
+  - this handoff folder.
+- Untouched: `adapter.js`, `scene.js` (none in this tree), `surround.js`, `map-key.js`, `src/Core/**`, `MultiApi*.cs` and `.p0ref`. `git diff --check f40a5102 HEAD`: clean.
+- Grep for home-directory and mount paths over every added or changed line and over this handoff folder: 0 matches. Evidence logs mask the worktree as `<worktree>` and capability URLs as `/s/<capability>/`.
+- Ports 33767, 43649 and 46593: free at the end. No server or browser left running.
+
+### 8.6 Evidence (`evidence/repair2/`)
+
+- `ui-controls-candidate-1920x1080.json` (UC-07 `uc07BusyMs` 5642, `idleBoundMs` 30000).
+- `wave2-driver-repair2-1280x720.log` / `.json`, `w2-1280x720-events.json` (`[]`).
+- `screenshots/` (256-colour): `candidate-rings-1280x720.png` (solid unfilled amber rings, no dashed outer ring), `inspection-after-add-to-fell-plan-1280x720.png` (inspection open, badges 1–5, floor, border and grid drawn).
+- `logs/`:
+  - build and module graph;
+  - every Node suite, the view25d-slice unit runner, U30 on the old code and the intro race;
+  - `drive-ui-controls-candidate-1920x1080.log`, `drive-wave2-repair2-1280x720.log`.
+
+### 8.7 Open items after Repair 2
+
+- **O-10: FIXED** (F-08). Real-GPU timing not measured; the per-rebuild program release is gone by construction, and U30 proves it.
+- Still open, deferred by owner ruling: O-2 / F-04 (accepted), O-4 / F-06, O-9 (UC-10 `W`→`R`), O-11 (`map-key.js`), O-12, plus O-3, O-5 and O-7 from §5.
+- Residual risk:
+  - The mount cache keys floor materials by texture `uuid`, so a texture swap (procedural → decoded asset) adds one entry. The set is bounded (a few textures × focused / neighbour). The superseded entry stays until teardown; it is no longer drawn.
+  - `surround.js` (out of fence) was not inspected for the same pattern.
+
+### 8.8 Ledger
+
+One line appended to `routing-ledger.jsonl`: `dec-repair2-wave2-stand-inspection-20261212-06`, state `RETURNED`.

@@ -1,0 +1,30 @@
+PASS one page for every lens: woodland-lens, trees-lens, regeneration-lens, harvesting-lens, habitat-lens
+PASS all 13 Scenario 1 core topics exist
+PASS topic ids are unique and the set is exactly 5 lenses + 13 core topics (18)
+PASS core topic titles match the brief
+PASS every topic has one of the four categories; lenses and species are grouped correctly
+PASS every entry has non-empty Everyday / Practical / Technical text; Everyday is 2-3 sentences
+PASS no Guardrail 7 strings, calibration tags, decision ids or "to be confirmed" markers in any copy (29 patterns)
+PASS no web addresses or citation-style references in the copy
+PASS UK English spellings (no color/center/meter/organize/behavior/favor)
+PASS no invented slenderness thresholds (80 / 100) in the copy
+PASS every related-topic id resolves (and none points to itself)
+PASS every pinned explanation (8) maps to an existing topic
+PASS every tutorial step of Chapter 1, Chapter 2 and the controls lesson deep-links to a topic, and no mapping names a missing step
+PASS species links: Sitka, oak and beech open their pages; species without a page and prototype keys return null
+PASS Chapter 1 start opens Woodland and Trees lenses, Racks, Sitka, Crop Trees, Crown Thinning, Average DBH, Basal Area and Work Plans (10 topics), and nothing from later
+PASS guided related links omit Regeneration and Harvesting at the Chapter 1 start
+PASS Show all topics exposes every related link without altering guided discovery
+PASS Chapter 1 opens Habitat Trees at its habitat step and Stand Stability & Wind at its competitors step; Chapter 2 topics stay closed
+PASS Chapter 2 adds Regeneration lens, Sessile oak, European beech, Planting & Shelters and Habitat Trees on top of Chapter 1
+PASS every "Why does this matter?" link points at a topic already open at that step
+PASS Chapter 1 opens with a camera step and keeps the crop → competitors → mark → habitat order
+PASS Stage 1 copy: camera controls early, candidate overlays, crowding wording, panel-only release, a 20% upper guardrail (no floor) and a History pointer
+PASS Free Play (no lesson), Just Show Me the Controls and unknown lessons open every topic (null = no "New" badges)
+PASS unlock rules name real topics and steps; introducedBy labels later topics with their chapter
+PASS discovery never mutates the tutorial progress it reads
+PASS a direct request for a locked topic is refused before opening the panel
+PASS search filters by title and keywords, case-insensitively, within the visible set
+PASS each encyclopedia module has exactly one route tuple and one EmbeddedResource
+PASS topics.js and links.js are pure data (no imports, functions, DOM, storage or network)
+ENCYCLOPEDIA-TEST-SUMMARY checks=29 failed=0

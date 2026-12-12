@@ -1,0 +1,18 @@
+PASS [1920x1080] UC-01 every control is in the page (candidate toggles, overhead button, Habitat button, form line, growth record, batch prune, Habitat Fell dialog) and the removed Prev / Next stepper is gone
+PASS [1920x1080] UC-02 read-only routes answer from the committed root: 39 Crop / 5 Habitat candidates (ordinal by tree ID), batch quote (0 eligible, blocked BatchPruneNothingEligible), 2 growth checkpoints; wrong-area and stale-fence reads are 409 refusals; plan revision unchanged
+PASS [1920x1080] UC-03 inspector shows the engine marteloscope reading of MA-A-0003: "Stem form Class C · Crown Co-dominant · Coarse branching" (record ClassC / CoDominant / Coarse branching)
+PASS [1920x1080] UC-04 Designate as Habitat Tree marks MA-A-0003 in the engine (chip "H · Habitat Tree", stand ring drawn); N-1: its prune status is ineligible with HabitatTreePruneExcluded (stage4 pruneEligible=false); no console error
+PASS [1920x1080] UC-08b 2.5D: 39 amber Crop candidate rings, then (switching to Habitat turns Crop off) 5 green Habitat rings = exactly the engine candidates of the racks shown; MA-A-0003 carries the Habitat ring; aria-pressed ["false","true"]
+PASS [1920x1080] UC-08c 2.5D candidate halos are non-pickable overhead layers (pick at a halo returns tree MA-A-0064)
+PASS [1920x1080] UC-05 the Habitat mark survives a lens switch (lens regeneration, chip "H · Habitat Tree") and the T camera snap (ring still drawn, MA-A-0003 still selected)
+PASS [1920x1080] UC-06 Crop and Habitat are mutually exclusive in the engine: Crop Tree clears the Habitat mark (crop=true, habitat=false); Designate as Habitat Tree clears Crop (crop=false, habitat=true)
+INFO [1920x1080] UC-07 Habitat Fell confirm busy 5642 ms (idle bound 30000 ms)
+PASS [1920x1080] UC-07 Fell this tree on a Habitat Tree opens the warning ("R1-3 in Rack 1 is a retained Habitat Tree. To add it to the Fell Plan,…"); Cancel keeps it (pending 0); confirm removes the designation and adds exactly one pending Fell (pending 0 -> 1; busy 5642 ms)
+PASS [1920x1080] UC-07b (T1) a refused Fell after the unmark in the same woodland (second client moved the fence: PlayerPlanStateStale) restores the Habitat mark (habitat=true, status Living, chip "H · Habitat Tree") and says the Fell was not added: "⛔ BLOCKINGFell order not queued: R1-3The engine did not add the Fell, so the Habitat Tree designation was restored in this woodland. This page made no other cha"
+PASS [1920x1080] UC-07b-T4 (T4) with another client's order pending (pending 0 -> 1) the alert never says "Nothing else changed" and says other orders may still be pending or approved
+PASS [1920x1080] UC-09 Tab, Tab, Shift+Tab from the Overlays button step the Crop candidates MA-A-0009 -> MA-A-0010 -> MA-A-0009 (focus stays on the button), each centred (camera target on the tree) with its inspection card open
+FAIL [1920x1080] UC-ERR driver error: Error: timed out waiting for batch quote shown | alert= | {"pane":"tree","overlay":"closed","active":"overlays-toggle","collapsed":false,"stage4":true,"quote":null,"hidden":false,"metrics":"Reading the eligible trees…"}
+UI-CONTROLS-DRIVER [1920x1080]: FAIL (12 passed, 1 failed)
+PASS uc-1920x1080 server stopped cleanly on SIGINT with empty stderr
+rc=1
+exit=0

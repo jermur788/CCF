@@ -1,0 +1,20 @@
+server up at http://127.0.0.1:35981/s/<capability>/
+PASS the api/multi/stand request is held at the request stage (no first render can happen yet)
+PASS intro is open with introActive=true and introShown=true while the stand request is held
+screenshot /tmp/w2r2/race/intro-race-before-release.png
+PASS before release: intro is closed and introActive=false
+PASS before release: introShown stays true after Begin (durable marker)
+PASS before release: no dialog is open
+PASS before release: the Starting Menu is shown with focus on Start Guided Tutorial
+PASS before release: the stand request is still held (nothing has responded)
+PASS after release: the stand request completed with HTTP 200
+screenshot /tmp/w2r2/race/intro-race-after-release.png
+PASS after release: the first render has arrived (workspace content changed)
+PASS after release: #tutorial-opening is still closed
+PASS after release: no dialog is open
+PASS after release: focus is not on tutorial-intro-next
+PASS after release: the Starting Menu is still shown and nothing replaced it
+screenshot /tmp/w2r2/race/intro-race-start-menu.png
+PASS Starting Menu: Start Guided Tutorial and the four tiles, no legacy dialog and no pagination
+PASS server stopped cleanly on SIGINT
+INTRO-RACE PASS checks=15
