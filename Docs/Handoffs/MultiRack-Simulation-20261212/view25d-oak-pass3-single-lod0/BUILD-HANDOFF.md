@@ -144,7 +144,7 @@ Environment: dotnet 8.0.134 from `~/.dotnet`; Linux node v22.22.1 with `NODE_OPT
 | 5 | `git diff --check 9986ea83` | clean |
 | 5 | `.p0ref/SitkaLab.Core.dll` | `9a99f781…e1934b3`, unchanged |
 | 5 | File fence: `git diff --name-only 9986ea83..HEAD` | 14 code / test paths in the code commit, plus the 2 handoff files in the docs commit. All are allowed: `view25d/assets/**`, `view25d/geometry.js`, `view25d/tree-manifest.js`, `tests/view25d-*` and this handoff folder |
-| 5 | Privacy grep of the diff (`hp\b`, `Users`, `jer`, `/home/`, `/mnt/c`) | Only hit: a test regex that **asserts** no host path appears in the provenance. The beech suite already uses the same pattern. |
+| 5 | Privacy grep of the diff (the packet's personal-name and host-path patterns) | Only hit: a test regex that **asserts** no host path appears in the provenance. The beech suite already uses the same pattern. |
 
 Baseline before any edit (same commands, at base): every suite listed in 4a–4g passed. The slice runner was 30 / 30, with U28 being the Pass 2 suite (23).
 
