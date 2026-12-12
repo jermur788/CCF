@@ -1,0 +1,83 @@
+{
+  "softTargetBytes": 524288,
+  "results": [
+    {
+      "case": "8 racks, 120 x 100 m, 2,450 stems/ha (dense young Sitka)",
+      "racks": 8,
+      "livingTrees": 2940,
+      "overview": {
+        "status": 200,
+        "bytes": 155149
+      },
+      "allRacksLaneRead": {
+        "status": 200,
+        "bytes": 2001723,
+        "kib": 1954.8,
+        "ofSoftTarget": "381.8%",
+        "ofHardCeiling": "47.7%",
+        "compaction": {
+          "projectionCompacted": true,
+          "stage4Compacted": true
+        }
+      },
+      "threeRacksLaneRead": {
+        "status": 200,
+        "bytes": 759128,
+        "kib": 741.3
+      },
+      "code": null
+    },
+    {
+      "case": "8 racks, 100 x 100 m, 2,900 stems/ha (mixed)",
+      "racks": 8,
+      "livingTrees": 2900,
+      "overview": {
+        "status": 200,
+        "bytes": 152619
+      },
+      "allRacksLaneRead": {
+        "status": 200,
+        "bytes": 1959429,
+        "kib": 1913.5,
+        "ofSoftTarget": "373.7%",
+        "ofHardCeiling": "46.7%",
+        "compaction": {
+          "projectionCompacted": true,
+          "stage4Compacted": true
+        }
+      },
+      "threeRacksLaneRead": {
+        "status": 200,
+        "bytes": 742813,
+        "kib": 725.4
+      },
+      "code": null
+    },
+    {
+      "case": "5 racks, 120 x 84 m, 2,900 stems/ha (adult Sitka)",
+      "racks": 5,
+      "livingTrees": 2923,
+      "overview": {
+        "status": 200,
+        "bytes": 151725
+      },
+      "allRacksLaneRead": {
+        "status": 200,
+        "bytes": 1945126,
+        "kib": 1899.5,
+        "ofSoftTarget": "371%",
+        "ofHardCeiling": "46.4%",
+        "compaction": {
+          "projectionCompacted": true,
+          "stage4Compacted": true
+        }
+      },
+      "threeRacksLaneRead": {
+        "status": 200,
+        "bytes": 1172775,
+        "kib": 1145.3
+      },
+      "code": null
+    }
+  ]
+}

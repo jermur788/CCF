@@ -189,8 +189,9 @@ check('K05 no key, in any combination, maps to approve / execute / advance / ski
     const action = shortcutAction({ key, code, shiftKey });
     if (action) actions.add(action.action);
   }
-  // Stage 1 playtest polish 2026-12-11 adds 'zoom' (+ / - press the zoom pad's own buttons; display only).
-  assert.deepEqual([...actions].sort(), ['crop', 'habitat', 'lens', 'overhead', 'pan', 'queue', 'rack', 'rings', 'seeThrough', 'singleRack', 'tick', 'undo', 'workplan', 'zoom']);
+  // Stage 1 playtest polish 2026-12-11 adds 'zoom' (+ / - press the zoom pad's own buttons; display only). Wave 2 adds 'inspect'
+  // (I opens the Stand Inspection, a display-only camera state).
+  assert.deepEqual([...actions].sort(), ['crop', 'habitat', 'inspect', 'lens', 'overhead', 'pan', 'queue', 'rack', 'rings', 'seeThrough', 'singleRack', 'tick', 'undo', 'workplan', 'zoom']);
 });
 
 check('K05b + / = / NumpadAdd zoom in and - / NumpadSubtract zoom out; never with Ctrl / Meta / Alt (browser zoom stays the browser\'s)', () => {
@@ -494,6 +495,11 @@ Object.assign(bindings, {
     ...Object.fromEntries(MAP_RENDERER_METHODS.map((method) => [method, () => {}])),
     setCamera: (command) => { calls.push(['setCamera', command]); return null; },
     getCameraState: () => null,
+    // Wave 2: the Stand Inspection calls, recorded (the real renderer is tested in tests/inspect-stand-clarity).
+    openCropInspection: (spec) => { calls.push(['openCropInspection', spec]); return true; },
+    closeCropInspection: (options) => { calls.push(['closeCropInspection', options]); return true; },
+    stepCropInspectionCamera: (key) => { calls.push(['stepCropInspectionCamera', key]); return true; },
+    getCropInspectionState: () => ({ active: false }),
   }),
   setLens: record('setLens'),
   toggleDraft: record('toggleDraft'),
@@ -559,8 +565,10 @@ const mainLoader = registerHooks({
     }
     return { format: 'module', source: source + `
 const __probe = globalThis.__ccfProbe;
-export { onKeyDown, SHORTCUT_HANDLERS, focusMapViewport, tabKeyContext, handleQuickMark, makeMapFocusable, removeFellThenCrop, handleMapIntent, candidateHaloLists, inspectCandidatesIn, buildAreaFrame };
+export { onKeyDown, SHORTCUT_HANDLERS, focusMapViewport, tabKeyContext, handleQuickMark, makeMapFocusable, removeFellThenCrop, handleMapIntent, candidateHaloLists, inspectCandidatesIn, buildAreaFrame,
+  syncCropInspectionToSelection, handleInspectTreeRequest };
 export function __setCropInspection(value) { cropInspection = value; }
+export function __cropInspection() { return cropInspection; }
 export function __setStandView(value) { standViewAvailable = value; }
 export function __mapPressFocus() { return mapPressFocus; }
 ` };
@@ -1303,8 +1311,12 @@ check('I01 Inspect Stand open: 1-5 tick through the inspection key path, a Previ
   freshWoodland();
   main.__setCropInspection({ treeId: 'C1', inerted: [] });
   try {
-    for (const key of ['1', '3']) assert.ok(press({ key, code: 'Digit' + key }).defaultPrevented, key + ' taken by the open inspection');
-    assert.ok(!press({ key: 't', code: 'KeyT' }).defaultPrevented, 'T is not a page key inside the inspection (the stand view takes it)');
+    for (const key of ['1', '3']) assert.ok(press({ key, code: 'Digit' + key }).defaultPrevented, key + ' ticks while the inspection is open');
+    // T inside the inspection: the stand view's capture-phase window listener takes it (Hover / Ranked tags) and stops it before
+    // the page sees it. This harness has no stand view, so only that source contract is checked here.
+    const adapterSrc = srcOf('map/view25d/adapter.js');
+    assert.match(adapterSrc, /if \(inspectStandKeyAction\(event, typing\) === 'toggle-tags'\) \{\n\s*event\.preventDefault\(\);\n\s*event\.stopPropagation\(\);/);
+    assert.match(adapterSrc, /window\.addEventListener\('keydown', onKeyDown, true\);/);
     // The intent the stand view's Preview Fell click emits (inspect-stand-clarity: the click on a drawn rival crown).
     main.handleMapIntent({ kind: 'rank-toggle', areaId: 'r1', treeId: 'K2', rank: 2, pressed: false, disabled: false });
     assert.deepEqual(callsOf('toggleDraft').map(([, id, on]) => [id, on]), [['K1', true], ['K3', true], ['K2', true]]);
@@ -1352,6 +1364,131 @@ check('I02 Inspect Stand floor light: each rack carries the engine light cells w
     state.scenes = savedScenes;
   }
 });
+
+// ---- Wave 2 (2026-12-11): Stand Inspection is a camera state; I / middle click open it; panels stay live -------------------
+// The real main.js key dispatch runs; the renderer is the recording stub above (openCropInspection etc.).
+const announced = () => callsOf('announce').map(([, text]) => String(text));
+function readyCropTree() {
+  // C1 needs a recorded height and crown radius before the inspection can draw it (cropInspectTarget).
+  state.view.areas[0].trees[0].heightM = 18;
+  state.scenes.r1[0].radiusM = 2.2;
+}
+
+check('W2-K01 I is the Stand Inspection key: no Ctrl / Meta / Alt chord; the ? card lists I and Middle-click; the right-click row is unchanged', () => {
+  assert.deepEqual({ ...shortcutAction({ key: 'i', code: 'KeyI' }) }, { action: 'inspect' });
+  assert.deepEqual({ ...shortcutAction({ key: 'I', code: 'KeyI', shiftKey: true }) }, { action: 'inspect' });
+  for (const mod of ['ctrlKey', 'metaKey', 'altKey']) assert.equal(shortcutAction({ key: 'i', code: 'KeyI', [mod]: true }), null, mod);
+  const rows = new Map(SHORTCUTS);
+  assert.match(rows.get('I'), /Stand Inspection/);
+  assert.match(rows.get('Middle-click'), /Stand Inspection/);
+  assert.match(rows.get('Right-click'), /^Right-clicking anywhere on the map toggles Crop Tree on the currently selected tree/);
+});
+
+check('W2-K02 I with nothing selected, or on a tree that is not a Crop Tree, says why and opens nothing', () => {
+  freshWoodland();
+  state.selected = {};
+  assert.ok(press({ key: 'i', code: 'KeyI' }).defaultPrevented);
+  assert.ok(announced().some((t) => /Select a Crop Tree first/.test(t)));
+  freshWoodland();
+  state.selected = { r1: 'K1' };
+  press({ key: 'i', code: 'KeyI' });
+  assert.ok(announced().some((t) => /Mark K1|Mark .* as a Crop Tree first/.test(t)), JSON.stringify(announced()));
+  assert.equal(callsOf('openCropInspection').length, 0);
+});
+
+check('W2-K03 I is ignored while typing in a field, with a dialog open, with a chord, and repeats are dropped', () => {
+  freshWoodland();
+  readyCropTree();
+  for (const tag of ['input', 'textarea', 'select']) {
+    const field = new FakeEl('', tag);
+    assert.ok(!press({ key: 'i', code: 'KeyI' }, field).defaultPrevented, tag);
+  }
+  const editable = new FakeEl('', 'div');
+  editable.isContentEditable = true;
+  assert.ok(!press({ key: 'i', code: 'KeyI' }, editable).defaultPrevented, 'contenteditable');
+  byIdFake('shortcuts-dialog').showModal();
+  assert.ok(!press({ key: 'i', code: 'KeyI' }).defaultPrevented, 'an open dialog blocks the key');
+  byIdFake('shortcuts-dialog').close();
+  assert.ok(!press({ key: 'i', code: 'KeyI', ctrlKey: true }).defaultPrevented, 'Ctrl+I stays the browser\'s');
+  press({ key: 'i', code: 'KeyI', repeat: true });
+  assert.equal(callsOf('openCropInspection').length + callsOf('announce').length, 0, 'nothing ran for any of them');
+});
+
+check('W2-K04 the open inspection is not a lock: number ticks, R (Work Plan), Space and Tab reach the page; nothing is made inert', () => {
+  freshWoodland();
+  main.__setCropInspection({ areaId: 'r1', treeId: 'C1' });
+  try {
+    assert.ok(press({ key: '2', code: 'Digit2' }).defaultPrevented);
+    assert.deepEqual(callsOf('toggleDraft').map(([, id]) => id), ['K2'], '2 ticks competitor 2 inside the inspection');
+    press({ key: 'r', code: 'KeyR' });
+    assert.equal(callsOf('closeCropInspection').length, 0, 'R does not end the inspection');
+    const mainSrc = srcOf('main.js');
+    assert.ok(!/setAttribute\('inert'/.test(mainSrc) && !/setSurroundingsInert|inertTargetsExcept|inspectionFocusOrder|onCropInspectionKey/.test(mainSrc),
+      'no inert surroundings and no inspection focus trap remain in main.js');
+  } finally {
+    main.__setCropInspection(null);
+  }
+});
+
+check('W2-K05 Esc ends the inspection with one press and no glide (immediate close); an open menu closes first', () => {
+  freshWoodland();
+  main.__setCropInspection({ areaId: 'r1', treeId: 'C1' });
+  byIdFake('overlays-panel').hidden = false;
+  assert.ok(press({ key: 'Escape', code: 'Escape' }).defaultPrevented);
+  assert.equal(callsOf('closeCropInspection').length, 0, 'the first Esc closes the open Overlays card');
+  assert.equal(byIdFake('overlays-panel').hidden, true);
+  press({ key: 'Escape', code: 'Escape' });
+  assert.deepEqual(callsOf('closeCropInspection').map(([, o]) => o && o.immediate), [true], 'one immediate close');
+  assert.equal(main.__cropInspection(), null, 'the page is free at once, before any renderer callback');
+  assert.equal(state.standInspection.open, false);
+  press({ key: 'Escape', code: 'Escape' });
+  assert.equal(callsOf('closeCropInspection').length, 1, 'a further Esc goes to the layers below');
+});
+
+check('W2-K06 arrow keys orbit the open inspection (not the pan pad) unless the focused control uses them; + / - press the zoom buttons', () => {
+  freshWoodland();
+  main.__setCropInspection({ areaId: 'r1', treeId: 'C1' });
+  try {
+    assert.ok(press({ key: 'ArrowLeft', code: 'ArrowLeft' }).defaultPrevented);
+    assert.deepEqual(callsOf('stepCropInspectionCamera').map(([, k]) => k), ['ArrowLeft']);
+    assert.equal(byIdFake('pan-south').clicks, 0, 'the pan pad is not pressed');
+    const inPanel = new FakeEl('', 'button');
+    inPanel.closestResult = byIdFake('side');
+    press({ key: 'ArrowRight', code: 'ArrowRight' }, inPanel);
+    assert.equal(callsOf('stepCropInspectionCamera').length, 1, 'an arrow in the side panel stays the panel\'s');
+    press({ key: '+', code: 'Equal', shiftKey: true });
+    assert.equal(byIdFake('zoom-in').clicks, 1, '+ presses the zoom button, which zooms the inspection camera (adapter setCamera)');
+  } finally {
+    main.__setCropInspection(null);
+  }
+});
+
+check('W2-K07 selecting another tree ends the inspection at once; the same Crop Tree keeps it open while its report is re-read', () => {
+  freshWoodland();
+  main.__setCropInspection({ areaId: 'r1', treeId: 'C1' });
+  state.competition = null; // report being re-read (after Add to Fell plan, for example)
+  main.syncCropInspectionToSelection();
+  assert.equal(callsOf('closeCropInspection').length, 0, 'same Crop Tree, report briefly missing: stays open');
+  state.selected = { r1: 'K1' };
+  main.syncCropInspectionToSelection();
+  assert.deepEqual(callsOf('closeCropInspection').map(([, o]) => o.immediate), [true], 'another tree selected: immediate close');
+  assert.equal(main.__cropInspection(), null);
+});
+
+checkAsync('W2-K08 a middle click on a tree that is not a Crop Tree selects it and says how to mark it; no inspection opens', async () => {
+  freshWoodland();
+  await main.handleInspectTreeRequest({ areaId: 'r1', treeId: 'K3' });
+  assert.equal(state.selected.r1, 'K3', 'the middle-clicked tree is selected');
+  // The live region speaks only the last announcement (each one cancels the one before), so the last must carry both
+  // the selection and the reason no inspection opened.
+  const said = announced();
+  const last = said[said.length - 1] || '';
+  assert.match(last, /^Selected tree R1-3 /, JSON.stringify(said));
+  assert.match(last, /Crop Tree first/, JSON.stringify(said));
+  assert.equal(said.filter((t) => /Crop Tree first/.test(t)).length, 1, 'the reason is said once: ' + JSON.stringify(said));
+  assert.equal(callsOf('openCropInspection').length, 0);
+});
+
 
 for (const [name, body] of asyncChecks) {
   try {

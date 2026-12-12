@@ -1396,10 +1396,14 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 .view25d-hover[hidden] { display: none; }
 .view25d-tools.ov-pill { display: flex; flex-wrap: nowrap; gap: 2px; padding: 3px; }
 /* Crop Tree inspection inside the 2.5D stand view (display only): one compact pill (what is inspected + Close) over the map,
-   below the top pills; the stand view frames the trees below it. The panels round the map stay where they are (inert until
-   Close). No control panel or key note: the wheel zooms, T toggles tags and the floor light lives in Overlays. */
+   below the top pills; the stand view frames the trees below it. The panels round the map stay where they are and stay live
+   (Wave 2: nothing is made inert). No control panel or key note: the wheel zooms, T toggles tags and the floor light
+   lives in Overlays. */
 .ov-inspect { top: 58px; left: 50%; align-items: center; width: max-content; max-width: min(30rem, calc(100% - 24px)); transform: translateX(-50%); }
 .ov-inspect[hidden] { display: none; }
+/* While the inspection bar is open, the top-centre pills (Reference / draft choices, map status, tutorial prompt) drop below
+   it so the centred bar never covers them on a narrow map (1280×720). */
+body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 104px; }
 .crop-inspect-pill { display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 8px; padding: 4px 6px 4px 12px; }
 .crop-inspect-heading { margin: 0; overflow: hidden; font-family: var(--font-display); font-size: .92rem; font-weight: 500; line-height: 1.2; white-space: nowrap; text-overflow: ellipsis; }
 .crop-inspect-close { min-height: 30px; padding: 0 .85rem; border-radius: 999px; font-weight: 700; }
@@ -1941,8 +1945,6 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .ov-pop .overlay-choice[aria-checked="true"] { border-color: var(--s2-cream); background: var(--s2-cream); color: var(--s2-cream-ink); }
 /* A choice that cannot be drawn (Stand Inspection floor light with no light data for the stand) looks switched off. */
 .ov-pop .overlay-choice:disabled, .ov-pop .overlay-choice:disabled:hover { border-style: dashed; background: transparent; color: var(--faint); opacity: .6; cursor: not-allowed; }
-/* During a Stand Inspection only the floor-light section of Overlays takes input; the sections made inert look switched off. */
-.ov-pop [inert] { opacity: .4; filter: grayscale(.6); pointer-events: none; }
 .oc-text { display: grid; min-width: 0; }
 .oc-name { font-size: .84rem; font-weight: 700; line-height: 1.2; }
 .oc-sub { color: var(--muted); font-size: .7rem; font-weight: 500; line-height: 1.25; }
@@ -1964,11 +1966,12 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .pop-switch[aria-pressed="true"] .pop-switch-knob, .pop-switch[aria-expanded="true"] .pop-switch-knob { border-color: var(--s2-cream); background: var(--s2-cream); }
 .pop-switch[aria-pressed="true"] .pop-switch-knob::after, .pop-switch[aria-expanded="true"] .pop-switch-knob::after { left: 16px; background: var(--s2-cream-ink); }
 @media (prefers-reduced-motion: no-preference) { .pop-switch-knob::after { transition: left .15s ease; } }
-/* The candidate switches carry the map's own halo colours as a small ring (gold Crop, dashed green Habitat). */
-.ov-pop .cand-toggle .pop-switch-text::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: .5rem; border: 2px solid #f0a63a; border-radius: 50%; vertical-align: -1px; }
-.ov-pop .cand-habitat .pop-switch-text::before { border-color: #3f9b54; border-style: dashed; }
+/* The candidate switches carry the stand view's own candidate ring colours as a small solid, unfilled ring (Wave 2: bright
+   amber Crop, bright green Habitat; geometry.js MG_COLOURS.candidateAmber / candidateHabitatGreen). */
+.ov-pop .cand-toggle .pop-switch-text::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: .5rem; border: 2px solid #ffc23d; border-radius: 50%; vertical-align: -1px; }
+.ov-pop .cand-habitat .pop-switch-text::before { border-color: #7be89a; }
 .ov-pop .cand-crop[aria-pressed="true"], .ov-pop .cand-habitat[aria-pressed="true"] { background: transparent; color: var(--text); box-shadow: none; }
-/* Single rack | Adjacent racks: one button (M toggles it too); aria-pressed = single-rack view. */
+/* Single rack | All racks: one button (M toggles it too); aria-pressed = single-rack view. */
 .ov-pop .rack-view-toggle { display: flex; gap: 2px; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 3px; border: 1px solid var(--edge); border-radius: 999px; background: transparent; }
 .lane-mode-toggle.rack-view-toggle[aria-pressed]::before { content: none; }
 .rack-view-toggle .lv-seg { flex: 1 1 0; padding: .4rem .5rem; border-radius: 999px; color: var(--muted); font-size: .8rem; font-weight: 700; text-align: center; white-space: nowrap; }

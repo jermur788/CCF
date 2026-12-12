@@ -215,14 +215,15 @@ async function main() {
     check('after release: the Starting Menu is still shown and nothing replaced it', after.startMenuOpen === true && after.openDialogs.length === 0, after);
 
     // UI Redesign Slice 2: the Starting Menu replaced the old start-choice dialog. Its lesson choices are the guided tutorial
-    // and the controls lesson; New Woodland and Load Saved Woodland replace "Explore on My Own". No pagination exists.
+    // and the controls lesson; Woodland Builder (the tile once titled "New Woodland") and Load Saved Woodland replace "Explore
+    // on My Own". No pagination exists.
     const choice = await js(`(() => { const m = document.getElementById('start-menu');
       return { guided: m.querySelector('#start-guided')?.textContent.replace(/\\s+/g, ' ').trim(), tiles: [...m.querySelectorAll('.start-tile .btn-title')].map((b) => b.textContent.trim()),
         legacy: Boolean(document.getElementById('tutorial-opening')),
         pager: Boolean(document.getElementById('tutorial-intro-page') || document.getElementById('tutorial-intro-next') || document.getElementById('tutorial-intro-back')) }; })()`);
     await shot('intro-race-start-menu.png');
     check('Starting Menu: Start Guided Tutorial and the four tiles, no legacy dialog and no pagination',
-      /^Start Guided Tutorial/.test(choice.guided || '') && choice.tiles.join('|') === 'New Woodland|Load Saved Woodland|Just Show Me the Controls|Encyclopedia' &&
+      /^Start Guided Tutorial/.test(choice.guided || '') && choice.tiles.join('|') === 'Woodland Builder|Load Saved Woodland|Just Show Me the Controls|Encyclopedia' &&
       !choice.legacy && !choice.pager, choice);
   } finally {
     if (cdp) cdp.close();

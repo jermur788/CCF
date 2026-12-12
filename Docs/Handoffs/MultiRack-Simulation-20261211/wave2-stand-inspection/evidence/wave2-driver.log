@@ -1,0 +1,59 @@
+wave2-stand-inspection driver · Chromium 156.0.8078.79 for Linux Mint · node v26.15.0
+PASS [1920x1080] W0 the 2.5D stand view is drawn (software WebGL2) | {"standView":true,"noWebglNotice":false}
+INFO [1920x1080] candidate rings: {"candidates":31,"ringMesh":["mg-candidate-crop-halo:mg-overhead-candidate-crop-halo"],"spacingMeshes":0,"spacingRing":null,"tutorialRingStep":true,"selected":"MA-A-0011"}
+PASS [1920x1080] W1 Show Crop Candidates draws the candidate ring layer for the engine candidates | {"candidates":31,"ringMesh":["mg-candidate-crop-halo:mg-overhead-candidate-crop-halo"],"spacingMeshes":0,"spacingRing":null,"tutorialRingStep":true,"selected":"MA-A-0011"}
+PASS [1920x1080] W1 no outer dashed 10 m spacing ring, even on the tutorial Crop Tree step that used to ask for it | {"candidates":31,"ringMesh":["mg-candidate-crop-halo:mg-overhead-candidate-crop-halo"],"spacingMeshes":0,"spacingRing":null,"tutorialRingStep":true,"selected":"MA-A-0011"}
+SHOT /tmp/w2drive3/candidate-rings-1920x1080.png
+INFO [1920x1080] inspect step card: {"inspectFit":{"step":"inspect","bottom":416,"height":340,"scrollsBy":0,"inViewport":true},"cue":["#crop-inspect-open"],"text":"Stage 1: First Thinning & Habitat TreesAbout this lessonScenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees, all planted together and now crowded. This scenario is pure forestry, so every choice here is about the trees.In this first stage you will learn to move around the map, read the stand numbers, pick a"}
+PASS [1920x1080] W2 the inspect step names I, the middle click and Stand Inspection, in rack terms | "Stage 1: First Thinning & Habitat TreesAbout this lessonScenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees,"
+PASS [1920x1080] W2 the inspect step card fits without scrolling | {"step":"inspect","bottom":416,"height":340,"scrollsBy":0,"inViewport":true}
+PASS [1920x1080] W2 the next-action cue points at Inspect in the stand | ["#crop-inspect-open"]
+PASS [1920x1080] W3 I opens the Stand Inspection on the selected Crop Tree | {"active":true,"phase":"opening","treeId":"MA-A-0011","cycles":0,"barShown":true,"pageOpen":true,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"}
+PASS [1920x1080] W3 nothing on the page is inert while the inspection is open | {"active":true,"phase":"opening","treeId":"MA-A-0011","cycles":0,"barShown":true,"pageOpen":true,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"}
+PASS [1920x1080] W2 opening the inspection completes the inspect step (now on mark)
+SHOT /tmp/w2drive3/inspection-open-via-I-1920x1080.png
+PASS [1920x1080] W3 a competitor tick and Add to Fell plan work inside the inspection, which stays open | {"pending":1,"ins":{"active":true,"phase":"open","treeId":"MA-A-0011","cycles":0,"barShown":true,"pageOpen":true,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"}}
+PASS [1920x1080] W2 Add to Fell plan from the zoomed view completes the mark step (now on habitat)
+SHOT /tmp/w2drive3/inspection-after-add-to-fell-plan-1920x1080.png
+PASS [1920x1080] W3 one Esc ends the inspection at once (bar hidden within the key task, renderer inactive) | {"ins":{"active":false,"phase":null,"treeId":null,"cycles":1,"barShown":false,"pageOpen":false,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"},"escLagMs":23.3}
+PASS [1920x1080] W4 a middle click on the Crop Tree opens the inspection; the page does not scroll | {"ins":{"active":true,"phase":"opening","treeId":"MA-A-0011","cycles":1,"barShown":true,"pageOpen":true,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"},"middle":{"lastOutcome":"requested","requested":1,"lastRequest":{"areaId":"MA-A","treeId":"MA-A-0011"}},"scrollBefore":[0,0,0],"scrollAfter":[0,0,0]}
+SHOT /tmp/w2drive3/inspection-open-via-middle-click-1920x1080.png
+PASS [1920x1080] W4 one click on Close ends the inspection at once | {"ins":{"active":false,"phase":null,"treeId":null,"cycles":2,"barShown":false,"pageOpen":false,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"},"closeLagMs":29.9}
+PASS [1920x1080] W5 the Work Plan tab works inside the inspection and the inspection stays open | {"pane":"plan","ins":{"active":true,"phase":"open","treeId":"MA-A-0011","cycles":2,"barShown":true,"pageOpen":true,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"}}
+PASS [1920x1080] W5 one click on Fit ends the inspection at once and returns to the stand view | {"ins":{"active":false,"phase":null,"treeId":null,"cycles":3,"barShown":false,"pageOpen":false,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"},"fitLagMs":38.7,"camBefore":[15.96,0,-3.13]}
+PASS [1920x1080] W6 found an unmarked tree on screen to right-click | {"id":"MA-A-0001","pt":{"x":571.182361898668,"y":556.0884407769009}}
+PASS [1920x1080] W6 a stationary right-click toggles Crop Tree on the selected tree (on, then off) | {"tree":"MA-A-0001","on":true,"off":true}
+PASS [1920x1080] W0 zero console errors, exceptions, CSP violations, 404s or 5xx (tutorial run) | []
+INFO [1920x1080] 4-rack woodland: {"status":200,"body":null}
+INFO [1920x1080] racks: {"overview":4,"loaded":4,"visible":4,"drawnAreas":null,"single":false}
+PASS [1920x1080] W7 a 4-rack woodland loads and shows all 4 racks together in the angled view | {"overview":4,"loaded":4,"visible":4,"drawnAreas":null,"single":false}
+SHOT /tmp/w2drive3/all-racks-4-1920x1080.png
+PASS [1920x1080] W0 zero console errors, exceptions, CSP violations, 404s or 5xx (whole page life) | []
+PASS [1920x1080] W0 srv-1920x1080 server stopped cleanly on SIGINT with empty stderr | {"exit":{"code":0,"signal":null},"err":""}
+PASS [1280x720] W0 the 2.5D stand view is drawn (software WebGL2) | {"standView":true,"noWebglNotice":false}
+INFO [1280x720] candidate rings: {"candidates":31,"ringMesh":["mg-candidate-crop-halo:mg-overhead-candidate-crop-halo"],"spacingMeshes":0,"spacingRing":null,"tutorialRingStep":true,"selected":"MA-A-0011"}
+PASS [1280x720] W1 Show Crop Candidates draws the candidate ring layer for the engine candidates | {"candidates":31,"ringMesh":["mg-candidate-crop-halo:mg-overhead-candidate-crop-halo"],"spacingMeshes":0,"spacingRing":null,"tutorialRingStep":true,"selected":"MA-A-0011"}
+PASS [1280x720] W1 no outer dashed 10 m spacing ring, even on the tutorial Crop Tree step that used to ask for it | {"candidates":31,"ringMesh":["mg-candidate-crop-halo:mg-overhead-candidate-crop-halo"],"spacingMeshes":0,"spacingRing":null,"tutorialRingStep":true,"selected":"MA-A-0011"}
+SHOT /tmp/w2drive3/candidate-rings-1280x720.png
+INFO [1280x720] inspect step card: {"inspectFit":{"step":"inspect","bottom":482,"height":420,"scrollsBy":0,"inViewport":true},"cue":["#crop-inspect-open"],"text":"Stage 1: First Thinning & Habitat TreesAbout this lessonScenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees, all planted together and now crowded. This scenario is pure forestry, so every choice here is about the trees.In this first stage you will learn to move around the map, read the stand numbers, pick a"}
+PASS [1280x720] W2 the inspect step names I, the middle click and Stand Inspection, in rack terms | "Stage 1: First Thinning & Habitat TreesAbout this lessonScenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees,"
+PASS [1280x720] W2 the inspect step card fits without scrolling | {"step":"inspect","bottom":482,"height":420,"scrollsBy":0,"inViewport":true}
+PASS [1280x720] W2 the next-action cue points at Inspect in the stand | ["#crop-inspect-open"]
+PASS [1280x720] W3 I opens the Stand Inspection on the selected Crop Tree | {"active":true,"phase":"opening","treeId":"MA-A-0011","cycles":0,"barShown":true,"pageOpen":true,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"}
+PASS [1280x720] W3 nothing on the page is inert while the inspection is open | {"active":true,"phase":"opening","treeId":"MA-A-0011","cycles":0,"barShown":true,"pageOpen":true,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"}
+PASS [1280x720] W2 opening the inspection completes the inspect step (now on mark)
+SHOT /tmp/w2drive3/inspection-open-via-I-1280x720.png
+PASS [1280x720] W3 a competitor tick and Add to Fell plan work inside the inspection, which stays open | {"pending":1,"ins":{"active":true,"phase":"open","treeId":"MA-A-0011","cycles":0,"barShown":true,"pageOpen":true,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"}}
+PASS [1280x720] W2 Add to Fell plan from the zoomed view completes the mark step (now on habitat)
+SHOT /tmp/w2drive3/inspection-after-add-to-fell-plan-1280x720.png
+PASS [1280x720] W3 one Esc ends the inspection at once (bar hidden within the key task, renderer inactive) | {"ins":{"active":false,"phase":null,"treeId":null,"cycles":1,"barShown":false,"pageOpen":false,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"},"escLagMs":19.9}
+PASS [1280x720] W4 a middle click on the Crop Tree opens the inspection; the page does not scroll | {"ins":{"active":true,"phase":"opening","treeId":"MA-A-0011","cycles":1,"barShown":true,"pageOpen":true,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"},"middle":{"lastOutcome":"requested","requested":1,"lastRequest":{"areaId":"MA-A","treeId":"MA-A-0011"}},"scrollBefore":[0,0,0],"scrollAfter":[0,0,0]}
+SHOT /tmp/w2drive3/inspection-open-via-middle-click-1280x720.png
+PASS [1280x720] W4 one click on Close ends the inspection at once | {"ins":{"active":false,"phase":null,"treeId":null,"cycles":2,"barShown":false,"pageOpen":false,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"},"closeLagMs":24.8}
+PASS [1280x720] W5 the Work Plan tab works inside the inspection and the inspection stays open | {"pane":"plan","ins":{"active":true,"phase":"open","treeId":"MA-A-0011","cycles":2,"barShown":true,"pageOpen":true,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"}}
+PASS [1280x720] W5 one click on Fit ends the inspection at once and returns to the stand view | {"ins":{"active":false,"phase":null,"treeId":null,"cycles":3,"barShown":false,"pageOpen":false,"inert":0,"selected":"MA-A-0011","areaId":"MA-A"},"fitLagMs":24.3,"camBefore":[15.96,0,-3.13]}
+PASS [1280x720] W6 found an unmarked tree on screen to right-click | {"id":"MA-A-0002","pt":{"x":410.4083743830074,"y":375.3975133101148}}
+PASS [1280x720] W6 a stationary right-click toggles Crop Tree on the selected tree (on, then off) | {"tree":"MA-A-0002","on":true,"off":true}
+PASS [1280x720] W0 zero console errors, exceptions, CSP violations, 404s or 5xx (tutorial run) | []
+PASS [1280x720] W0 srv-1280x720 server stopped cleanly on SIGINT with empty stderr | {"exit":{"code":0,"signal":null},"err":""}
+WAVE2-DRIVER PASS: 42 passed, 0 failed, 0 fatal

@@ -374,6 +374,12 @@ function historyOpened(snapshot) {
   return snapshot?.historyOpen === true;
 }
 
+// Wave 2: the Stand Inspection is open (a display-only camera state the page reports; like historyOpened, a UI fact, not an
+// engine one). It only opens on a living Crop Tree, so the step cannot pass on any other tree.
+function standInspectionOpened(snapshot) {
+  return snapshot?.standInspection?.open === true;
+}
+
 // Every chosen Fell has been carried out: no pending Fell order and no approved, unexecuted plan.
 function workPlanEmpty(snapshot) {
   const view = snapshot && snapshot.view;
@@ -419,6 +425,7 @@ export const CHECKS = Object.freeze({
   planApproved,
   fellExecutedSinceBaseline,
   historyOpened,
+  standInspectionOpened,
   cropTreesMarkedAndReleased,
   workPlanEmpty,
   yearReachedReviewTarget,

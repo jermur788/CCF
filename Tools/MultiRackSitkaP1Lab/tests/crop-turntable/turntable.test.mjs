@@ -28,7 +28,7 @@ import {
   GHOST_MAX_PIXEL_RATIO, TURNTABLE_COLOURS, baseRingRoleOf, baseRingStyleOf, typicalSpacingOf,
 } from '../../src/Ui/multi/map/view25d/turntable.js';
 import * as TurntableModule from '../../src/Ui/multi/map/view25d/turntable.js';
-import { CANDIDATE_HALO_RINGS, HALO_RINGS } from '../../src/Ui/multi/map/view25d/geometry.js';
+import { CANDIDATE_RING_BAND, HALO_RINGS } from '../../src/Ui/multi/map/view25d/geometry.js';
 import { BoxGeometry, Color, Group, InstancedMesh, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 let passed = 0;
@@ -316,11 +316,12 @@ check('floor rings reach three typical tree gaps beyond the see-through ring', (
   assert.ok(model.ringTrees.every((t) => Math.hypot(t.xM - model.crop.xM, t.zM - model.crop.zM) <= model.ringReachM));
 });
 
-check('Crop Candidate halos in the regular 2.5D view are a slimmer band than the Crop Tree halo, same outer edge', () => {
-  const band = (r) => r[3] - r[0];
-  assert.ok(band(CANDIDATE_HALO_RINGS) <= band(HALO_RINGS) * 0.55, 'about half the width');
-  assert.equal(CANDIDATE_HALO_RINGS[3], HALO_RINGS[3], 'same outer edge, so it still rings the crown');
-  for (let i = 1; i < 4; i++) assert.ok(CANDIDATE_HALO_RINGS[i] > CANDIDATE_HALO_RINGS[i - 1]);
+check('Candidate rings in the regular 2.5D view are one solid band (Wave 2), slimmer than the Crop Tree halo, open in the middle', () => {
+  assert.equal(CANDIDATE_RING_BAND.length, 2, 'inner and outer radius only: no fade-in / fade-out stops');
+  const [inner, outer] = CANDIDATE_RING_BAND;
+  assert.equal(outer, 1, 'the ring sits at its full radius');
+  assert.ok(inner >= 0.85 && inner < outer, 'a band, not a disc: the inside stays unfilled');
+  assert.ok(outer - inner <= (HALO_RINGS[3] - HALO_RINGS[0]) * 0.55, 'slimmer than the Crop Tree halo');
 });
 
 check('the two view modes are the named modes, Whole trees by default', () => {

@@ -214,7 +214,7 @@ check('overlay: strength rims on standing rivals; "▲ +X.Xm" callouts only whil
 });
 
 // ---- Selected Crop Trees and quiet potentials ------------------------------------------------------------------------------
-check('selected Crop Trees stay gold and solid; potential / large trees are quiet and dashed; ordinary trees are bark discs', () => {
+check('selected Crop Trees stay gold and solid; potential (candidate) trees get a bright solid unfilled ring (Wave 2); large trees stay quiet and dashed; ordinary trees are bark discs', () => {
   const sets = T.inspectionTreeSets(model);
   assert.ok(sets.solid.has('OC') && !sets.ghost.has('OC'), 'the nearby selected Crop Tree is drawn solid, never see-through');
   const ctx = { cropTreeId: 'F', competitorRanks: new Map(model.competitors.map((c) => [c.treeId, c.rank])), ...candidates, focalDbhCm: 34 };
@@ -224,8 +224,15 @@ check('selected Crop Trees stay gold and solid; potential / large trees are quie
   const layer = openLayer(stand, { blowUp: 1, ...candidates });
   const all = nodesOf(layer.group);
   const lineMat = (name) => all.find((o) => o.isLine && o.material.name === name)?.material;
-  assert.ok(lineMat('inspection-rim-potentialCrop').isLineDashedMaterial && lineMat('inspection-rim-potentialCrop').color.getHexString() === 'd2bc74');
-  assert.ok(lineMat('inspection-rim-potentialHabitat').isLineDashedMaterial && lineMat('inspection-rim-large').isLineDashedMaterial);
+  // Wave 2: candidate rims are solid (no dash), bright and unfilled (the footprint fill fades in to 0 opacity).
+  const fillMat = (name) => all.find((o) => o.isMesh && o.material && o.material.name === name)?.material;
+  for (const [role, hex] of [['potentialCrop', 'ffc23d'], ['potentialHabitat', '7be89a']]) {
+    const rim = lineMat('inspection-rim-' + role);
+    assert.ok(rim && !rim.isLineDashedMaterial && rim.color.getHexString() === hex, role + ': solid bright rim #' + hex);
+    const fill = fillMat('inspection-footprint-' + role);
+    assert.ok(!fill || fill.opacity === 0, role + ': no fill inside the ring');
+  }
+  assert.ok(lineMat('inspection-rim-large').isLineDashedMaterial, 'large trees keep the quiet dashed rim');
   assert.ok(all.some((o) => o.material && o.material.name === 'inspection-footprint-bark-disc'), 'ordinary neighbour: bark disc');
   assert.equal(lineMat('inspection-rim-crop').color.getHexString(), 'f5d57a', 'gold rings for Crop Trees');
   const out = T.inspectOverlayMarkup({ items: layer.overlayItems(), project: projectFor(1920, 1080, 22), pxPerM: 22, viewport: VP1080, tagMode: 'hover' });
@@ -234,7 +241,7 @@ check('selected Crop Trees stay gold and solid; potential / large trees are quie
   assert.equal(marker('HB').kind, 'habitat');
   assert.ok(marker('PC').opacity < 1 && marker('PH').opacity < 1, 'potential trees: quiet markers');
   assert.ok(!marker('OR') && !marker('LG'), 'ordinary and large trees carry no crown marker');
-  assert.ok(/data-marker="potentialCrop"[^>]*/.test(out.markup) && /fill="none" stroke="#d2bc74"/.test(out.markup), 'potential Crop marker hollow and muted');
+  assert.ok(/data-marker="potentialCrop"[^>]*/.test(out.markup) && /fill="none" stroke="#ffc23d"/.test(out.markup), 'potential Crop marker hollow, in the candidate ring colour');
   assert.equal(out.tags.length, 0, 'Hover mode with nothing hovered: no tags, the floor stays clear');
   layer.dispose();
 });

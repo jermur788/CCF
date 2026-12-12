@@ -7,7 +7,7 @@
 #      and the playtest fixes: realistic Sitka / oak / beech, earthy central rack vs outside gravel, hedge entrance, badges,
 #      plus the nav / regen slice: Regeneration light overlay, no procedural flash, strategy-game camera controls, and the
 #      Crop Tree inspection inside the stand view; U26 Hedgerow Foundation banks; U27 Sitka spruce Pass 5;
-#      U28 sessile oak Pass 2; U29 European beech Pass 2);
+#      U28 sessile oak Pass 2; U29 European beech Pass 2; U30 per-mount scene material reuse);
 #   2. drive-view25d-slice.mjs (EDGE -> Chromium wrapper with --no-sandbox) at each viewport in VIEWPORTS.
 # The driver closes the Three-Page Opening Introduction through its real buttons and bootstraps a blank start through the
 # standard woodland/new path, so a fresh server no longer times out at "fresh 2D load".
@@ -87,6 +87,9 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   # rack boundaries (shared and extraction-rack-strip boundaries stay interior, edge faces outward), LOD2 early-pop guard, cold-mount
   # beech deadwood, drawn-tier picking / diagnostics, hedgerow beech envelope, TREES failure fallback.
   run_unit U29 test-beech-pass2.mjs
+  # Wave 2 Repair 2 (F-08, 2026-12-12): scene rebuilds reuse the mount's ground, rack border / grid, MG line and competitor-badge
+  # materials (no WebGL program release and recompile per rebuild); mount teardown releases them exactly once.
+  run_unit U30 test-scene-material-reuse.mjs
 fi
 
 if [[ "${SKIP_DRIVE:-0}" == 1 ]]; then

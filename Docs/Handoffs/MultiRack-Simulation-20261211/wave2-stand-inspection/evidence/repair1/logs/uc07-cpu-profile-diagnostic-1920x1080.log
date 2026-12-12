@@ -1,0 +1,76 @@
+PASS [1920x1080] UC-01 every control is in the page (candidate toggles, overhead button, Habitat button, form line, growth record, batch prune, Habitat Fell dialog) and the removed Prev / Next stepper is gone
+PASS [1920x1080] UC-02 read-only routes answer from the committed root: 39 Crop / 5 Habitat candidates (ordinal by tree ID), batch quote (0 eligible, blocked BatchPruneNothingEligible), 2 growth checkpoints; wrong-area and stale-fence reads are 409 refusals; plan revision unchanged
+PASS [1920x1080] UC-03 inspector shows the engine marteloscope reading of MA-A-0003: "Stem form Class C · Crown Co-dominant · Coarse branching" (record ClassC / CoDominant / Coarse branching)
+PASS [1920x1080] UC-04 Designate as Habitat Tree marks MA-A-0003 in the engine (chip "H · Habitat Tree", stand ring drawn); N-1: its prune status is ineligible with HabitatTreePruneExcluded (stage4 pruneEligible=false); no console error
+PASS [1920x1080] UC-08b 2.5D: 39 amber Crop candidate rings, then (switching to Habitat turns Crop off) 5 green Habitat rings = exactly the engine candidates of the racks shown; MA-A-0003 carries the Habitat ring; aria-pressed ["false","true"]
+PASS [1920x1080] UC-08c 2.5D candidate halos are non-pickable overhead layers (pick at a halo returns tree MA-A-0064)
+PASS [1920x1080] UC-05 the Habitat mark survives a lens switch (lens regeneration, chip "H · Habitat Tree") and the T camera snap (ring still drawn, MA-A-0003 still selected)
+PASS [1920x1080] UC-06 Crop and Habitat are mutually exclusive in the engine: Crop Tree clears the Habitat mark (crop=true, habitat=false); Designate as Habitat Tree clears Crop (crop=false, habitat=true)
+DIAG confirm->idle ms=66279
+DIAG self:
+  87527ms getProgramInfoLog :0
+  45056ms getShaderInfoLog :0
+  749ms (idle) :0
+  446ms (program) :0
+  88ms keepLegendAboveMinimap map/minimap.js:171
+  54ms (garbage collector) :0
+  34ms setAttribute :0
+  29ms querySelectorAll :0
+  25ms containerSize map/view25d/adapter.js:357
+  20ms append :0
+  17ms fetch :0
+  15ms buildStandScene map/view25d/geometry.js:6191
+  12ms setAttributes dom.js:6
+  11ms getClientRects :0
+  8ms fillText :0
+  8ms setup map/view25d/vendor/three.module.min.js:6
+  8ms treeParts store.js:651
+  8ms replaceChildren :0
+  7ms buildAreaFrame main.js:544
+  7ms createAssetTreeLayer map/view25d/geometry.js:4515
+  6ms close :0
+  6ms el dom.js:12
+  6ms rackExposedEdges map/view25d/geometry.js:4404
+  5ms createElement :0
+  5ms updateProjectionMatrix map/view25d/vendor/three.core.min.js:6
+  5ms exteriorBoundaryOf map/view25d/surround.js:272
+  4ms pointInPolygonXZ map/view25d/geometry.js:6038
+  4ms renderTable panels/work-plan.js:807
+  4ms shaderSource :0
+  4ms speciesOf store.js:869
+DIAG incl:
+  134302ms (root) :0
+  133027ms renderAll main.js:2101
+  132748ms render map/view25d/adapter.js:2261
+  132629ms drawNow map/view25d/adapter.js:490
+  132626ms render map/view25d/vendor/three.module.min.js:6
+  132618ms renderBufferDirect map/view25d/vendor/three.module.min.js:6
+  132616ms je map/view25d/vendor/three.module.min.js:6
+  132616ms Ke map/view25d/vendor/three.module.min.js:6
+  132614ms Ze map/view25d/vendor/three.module.min.js:6
+  132608ms (anon) map/view25d/vendor/three.module.min.js:6
+  132586ms R map/view25d/vendor/three.module.min.js:6
+  87727ms readCandidates main.js:1029
+  87527ms getProgramInfoLog :0
+  45142ms publishPayload api.js:744
+  45142ms applyComposedStandFrame api.js:654
+  45142ms refreshMultiStandFrame api.js:697
+  45056ms getShaderInfoLog :0
+  749ms (idle) :0
+  446ms (program) :0
+  114ms renderMinimap map/minimap.js:28
+  95ms rebuildSceneIfNeeded map/view25d/adapter.js:605
+  94ms addSequence panels/fell-draft.js:280
+  89ms keepLegendAboveMinimap map/minimap.js:171
+  72ms buildStandScene map/view25d/geometry.js:6191
+  54ms renderTable panels/work-plan.js:807
+  54ms (garbage collector) :0
+  52ms el dom.js:12
+  49ms requestScotsPineTree panels/inspector.js:370
+  47ms refreshCompetition panels/fell-draft.js:15
+  46ms setAttributes dom.js:6
+DIAG console=[]
+DIAG bad=[]
+DIAG state={"busy":false,"cls":"","batch":false,"batchResult":{"confirmed":["MA-A-0003"],"frameCurrent":true,"refused":null},"lock":null,"areas":["MA-A","MA-B","MA-C"],"outcome":{"treeId":"MA-A-0003","fellQueued":true,"restored":null,"refreshFailed":false,"frameCurrent":true},"ci":{"open":false,"areaId":null,"treeId":null,"opens":0}}
+FAIL [1920x1080] UC-ERR driver error: Error: diag stop
+UI-CONTROLS-DRIVER [1920x1080]: FAIL (8 passed, 1 failed)

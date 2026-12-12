@@ -316,6 +316,10 @@ export function createView25dRenderer() {
   let keyPanInfo = { active: false, frames: 0, lastKey: null, lastOutcome: 'none', consumed: 0, ignored: 0 };
   // Read-only evidence of the last right click (why it was or was not sent as a quick mark).
   let quickMarkInfo = { lastButton: null, lastOutcome: 'none', lastTravelPx: null, pickedAt: null, dispatched: 0, lastRequest: null };
+  // Wave 2: a stationary middle click on a tree asks the page to open (or move) the Stand Inspection on it. middleDown holds
+  // the press position until the release; middleInspectInfo is read-only evidence.
+  let middleDown = null;
+  let middleInspectInfo = { lastOutcome: 'none', requested: 0, lastRequest: null };
   // MG-06: display-only crown opacity (opaque by default; reset on every mount).
   let crownOpacityReduced = false;
   let onCrownToggle = null;
@@ -1009,6 +1013,38 @@ export function createView25dRenderer() {
     return 'dispatched';
   }
 
+  // Wave 2: the tree under a stationary middle click (at most QUICK_MARK_TRAVEL_PX of travel), handed to the page as
+  // { areaId, treeId }; the page decides whether it can be inspected. Inside an open inspection the trees are drawn at their
+  // blown-up places, so the inspection's own screen targets are asked first. Nothing is selected or marked here.
+  function middleInspectAt(clientX, clientY, travelPx) {
+    const outcome = (why, request) => {
+      middleInspectInfo = { lastOutcome: why, requested: middleInspectInfo.requested + (request ? 1 : 0), lastRequest: request || null };
+      return why;
+    };
+    if (!(travelPx <= QUICK_MARK_TRAVEL_PX)) return outcome('drag');
+    if (!lastFrame || lastFrame.mapMode !== 'tree') return outcome('mode');
+    if (!deps || typeof deps.onInspectTree !== 'function') return outcome('no-handler');
+    let areaId = null;
+    let treeId = null;
+    if (inspection) {
+      const p = inspectLocalPoint(clientX, clientY);
+      treeId = nearestTreeAt(inspection.overlayResult ? inspection.overlayResult.targets : [], p.x, p.y, { solidOnly: true }) || null;
+      if (treeId) {
+        const area = (lastFrame.visibleAreas || []).find((a) => (a.items || []).some((it) => it.treeId === treeId));
+        areaId = area ? area.areaId : null;
+      }
+    }
+    if (!treeId) {
+      const hit = hitTestClientPoint(clientX, clientY);
+      if (hit && hit.hitKind === 'tree' && hit.treeId) { areaId = hit.areaId; treeId = hit.treeId; }
+    }
+    if (!treeId || !areaId) return outcome('no-tree');
+    const request = Object.freeze({ areaId, treeId });
+    outcome('requested', request);
+    deps.onInspectTree(request);
+    return 'requested';
+  }
+
   // The live key scope, shared by keydown and every glide frame so both apply exactly the same rule (cameraKeyAllowed):
   // mounted + visible + (canvas focused or pointer over) + no modal + not typing. `event` is the key event on keydown; a glide
   // frame passes none, so only the current focus is checked for typing.
@@ -1165,9 +1201,15 @@ export function createView25dRenderer() {
     if (!mounted || !camera || !controls) return getCameraState();
     const cmd = command && typeof command === 'object' ? command : { kind: MAP_CAMERA_COMMANDS.SYNC };
 
-    // During an inspection the camera belongs to it: page camera buttons (zoom, pan, fit, overhead, focus) do nothing, and a
-    // sync only refits the viewport.
-    if (inspection && cmd.kind !== MAP_CAMERA_COMMANDS.SYNC) return getCameraState();
+    // Wave 2: the Stand Inspection is a camera state, not a lock. The page's zoom buttons zoom the inspection camera; any other
+    // camera command (pan, fit, overhead, focus) ends the inspection at once (no glide back, no second press) and then runs
+    // from the restored stand view. A sync only refits the viewport.
+    if (inspection && cmd.kind === MAP_CAMERA_COMMANDS.ZOOM) {
+      const step = Number(cmd.step) || 0;
+      if (step !== 0) stepCropInspectionCamera(step > 0 ? '+' : '-', {});
+      return getCameraState();
+    }
+    if (inspection && cmd.kind !== MAP_CAMERA_COMMANDS.SYNC) finishCropInspection('camera', false);
 
     if (cmd.kind === MAP_CAMERA_COMMANDS.FIT) {
       if (currentBuild) frameBounds(currentBuild.bounds, true);
@@ -2033,7 +2075,9 @@ export function createView25dRenderer() {
 
     onPointerDown = (event) => {
       pointerOverCanvas = true;
-      if (event.button === 1) return; // the middle button does nothing on the 2.5D canvas (no dolly, no quick mark)
+      // The middle button never dollies, zooms or quick-marks. A stationary middle click on a tree opens the Stand Inspection
+      // on it (Wave 2; see onPointerUp); the press itself only records where it started.
+      if (event.button === 1) { middleDown = { x: event.clientX, y: event.clientY }; return; }
       hoverHold = null;
       hideHover('pointerdown');
       setTreeCursor(false); // let the stylesheet show grabbing while a button is held
@@ -2133,6 +2177,12 @@ export function createView25dRenderer() {
       crownBtn.addEventListener('click', onCrownToggle);
     }
     onPointerUp = (event) => {
+      if (event.button === 1) {
+        const start = middleDown;
+        middleDown = null;
+        if (start) middleInspectAt(event.clientX, event.clientY, Math.hypot(event.clientX - start.x, event.clientY - start.y));
+        return;
+      }
       const press = presses.up(event);
       if (press.kind === 'none') return;
       lastPointer = { x: event.clientX, y: event.clientY };
@@ -2185,7 +2235,7 @@ export function createView25dRenderer() {
         }));
       }
     };
-    onPointerCancel = () => { presses.cancel(); setTreeCursor(false); };
+    onPointerCancel = () => { presses.cancel(); middleDown = null; setTreeCursor(false); };
     onContextLost = (event) => {
       event.preventDefault();
       webglErrors += 1;
@@ -2311,6 +2361,8 @@ export function createView25dRenderer() {
     onAuxClick = null;
     onWheelDuringPress = null;
     quickMarkInfo = { lastButton: null, lastOutcome: 'none', lastTravelPx: null, pickedAt: null, dispatched: 0, lastRequest: null };
+    middleDown = null;
+    middleInspectInfo = { lastOutcome: 'none', requested: 0, lastRequest: null };
     hoverPending = null;
     hoverHold = null;
     hoverPick = null;
@@ -2412,6 +2464,8 @@ export function createView25dRenderer() {
       cursor: canvasEl ? { onTree: cursorOnTree, inline: canvasEl.style.cursor, computed: getComputedStyle(canvasEl).cursor, heldButton: presses.active ? presses.active.button : null } : null,
       quickMark: { ...quickMarkInfo, lastRequest: quickMarkInfo.lastRequest ? { ...quickMarkInfo.lastRequest } : null,
         actions: { ...QUICK_MARK_ACTIONS }, middleButton: 'none (fell quick mark removed)' },
+      // Wave 2: a stationary middle click on a tree asks the page for the Stand Inspection (no quick mark, no selection here).
+      middleInspect: { ...middleInspectInfo, lastRequest: middleInspectInfo.lastRequest ? { ...middleInspectInfo.lastRequest } : null },
       // Strategy-game camera controls: button mapping, keyboard glide evidence and the current pan limits (scene X / Z).
       controls: controls ? {
         mouseButtons: { ...controls.mouseButtons },

@@ -909,7 +909,7 @@ check('s2 Tab steps candidates (not focus) from the page, the Overlays button or
   for (const focus of ['map', 'other', undefined]) assert.equal(candidateTabTakesFocus({ ...base, focus }), false, String(focus));
   assert.equal(candidateTabTakesFocus({ ...base, candidatesShown: false, focus: 'overlays-card' }), false, 'no switch on: existing Tab behaviour');
   assert.equal(candidateTabTakesFocus({ ...base, standReady: false, focus: 'overlays-card' }), false, 'no stand drawn');
-  assert.equal(candidateTabTakesFocus({ ...base, blocked: true, focus: 'overlays-card' }), false, 'dialog / typing / modifier / inspection');
+  assert.equal(candidateTabTakesFocus({ ...base, blocked: true, focus: 'overlays-card' }), false, 'dialog / typing / modifier / encyclopedia');
   assert.equal(candidateTabTakesFocus(undefined), false);
   // main.js: the candidate rule runs first in the Tab branch, before the map rule; the foot-card Tab listeners stand aside
   // while a switch is on (so focus never walks into the card); the press is always taken from the browser.
@@ -922,7 +922,11 @@ check('s2 Tab steps candidates (not focus) from the page, the Overlays button or
   assert.match(onTab, /stepTabCycle\(cycle, event\.shiftKey \? -1 : 1\)/, 'Shift+Tab goes back');
   assert.match(onTab, /const cycle = tabCycleList\(\);/, 'the same Tab list (only the shown kind) as the map rule');
   const foot = main.slice(main.indexOf('  function wireFootCardFocus(toggleId, popupId) {'), main.indexOf('  function onOverlayChoiceKey(event) {'));
-  assert.equal((foot.match(/candidatesShown\(\)/g) || []).length, 3, 'all three foot-card Tab listeners stand aside while candidates are shown');
+  // Wave 2 (Wave 1 F-01 fix): all three listeners share one stand-aside rule: the Overlays card while candidates are shown, or
+  // any Tab the candidate cycle really takes. The Map Key card keeps its own Tab path while candidates are on.
+  assert.match(foot, /const candidatesOwnCard = \(\) => popupId === 'overlays-panel' && candidatesShown\(\);/, 'only the Overlays card stands aside for the switch itself');
+  assert.match(foot, /const standAside = \(event\) => candidatesOwnCard\(\) \|\| candidateTabOwnsFocus\(event\);/);
+  assert.equal((foot.match(/standAside\(event\)/g) || []).length, 3, 'all three foot-card Tab listeners use the stand-aside rule');
   const owns = main.slice(main.indexOf('  function candidateTabFocus() {'), main.indexOf('  function onCandidateTab(event) {'));
   assert.match(owns, /card && !card\.hidden && card\.contains\(active\)/, 'only an OPEN Overlays card counts');
   assert.match(owns, /isTypingContext\(event\.target\)/, 'typing in a field is never taken');

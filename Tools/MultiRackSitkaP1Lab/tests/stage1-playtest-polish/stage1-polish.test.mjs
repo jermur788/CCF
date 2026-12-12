@@ -31,8 +31,8 @@ function check(name, body) {
   }
 }
 
-check('P01 Stage 1 step order: the Overlays step follows the inspect step; 14 steps, renumbered', () => {
-  assert.deepEqual(STAGE_1.steps.map((s) => s.id), ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat',
+check('P01 Stage 1 step order: the Overlays step follows the inspect step; Wave 2 adds the Stand Inspection step (15 steps)', () => {
+  assert.deepEqual(STAGE_1.steps.map((s) => s.id), ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'inspect', 'mark', 'habitat',
     'wave1', 'execute1', 'advance1', 'historyOpen', 'growthResponse', 'historyFinale']);
   const overlays = stepOf(STAGE_1, 'overlays');
   assert.equal(overlays.kind, 'read', 'a Continue step (no honest read-only check for opening Overlays)');

@@ -1,9 +1,10 @@
 // Stand Inspection keyboard focus and Overlays floor-light availability (independent review F-01, F-03, F-04).
 // main.js runs the whole page when imported, so this test takes the real functions out of its source and runs them against a
 // small DOM stand-in shaped like multi.html's Overlays card, the Overlays button and the inspection pill:
-//   - the pure focus helpers between "BEGIN focus-helpers" and "END focus-helpers" (canTakeTabFocus, inspectionFocusOrder,
-//     inspectionTabTarget), plus inertTargetsExcept (what setSurroundingsInert makes inert inside the card);
+//   - the pure focus helper between "BEGIN focus-helpers" and "END focus-helpers" (canTakeTabFocus);
 //   - inspectLightAvailable + renderInspectLightChoices, with stand-ins for the page state they read.
+// Wave 2 (2026-12-11, owner): the Stand Inspection is no longer modal. Nothing round the map goes inert and Tab is never
+// trapped inside it, so the old inert / Tab-cycle checks are replaced by checks that the trap is gone.
 // Run: node tests/inspect-focus/inspect-focus.test.mjs (from Tools/MultiRackSitkaP1Lab).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -38,9 +39,8 @@ function functionSource(name) {
   return mainSrc.slice(a, b + 4);
 }
 
-const helpers = new Function(between(mainSrc, '// BEGIN focus-helpers', '// END focus-helpers') + '\n' +
-  functionSource('inertTargetsExcept') + '\nreturn { canTakeTabFocus, inspectionFocusOrder, inspectionTabTarget, inertTargetsExcept };')();
-const { canTakeTabFocus, inspectionFocusOrder, inspectionTabTarget, inertTargetsExcept } = helpers;
+const helpers = new Function(between(mainSrc, '// BEGIN focus-helpers', '// END focus-helpers') + '\nreturn { canTakeTabFocus };')();
+const { canTakeTabFocus } = helpers;
 
 // ---- DOM stand-in -------------------------------------------------------------------------------------------------------
 // Enough of an element for the helpers: attributes, hidden / disabled, parent links, children, contains, closest for simple
@@ -113,36 +113,14 @@ function buildPage() {
   return { body, card, help, ground, scout, racks, inspectSection, lightOff, lightMap, lightShafts, note, toggle, mapKeyToggle, close, bar, foot };
 }
 
-// What setSurroundingsInert does inside the Overlays card's row: everything except the Overlays button and the floor-light
-// section (and what holds them) becomes inert.
-function inspect(page) {
-  const keep = [page.toggle, page.inspectSection];
-  const targets = inertTargetsExcept(page.foot, keep, []);
-  for (const el of targets) el.setAttribute('inert', '');
-  return targets;
-}
-
-// One Tab / Shift+Tab during the inspection, exactly as onCropInspectionKey computes it.
-function tab(page, active, backwards = false) {
-  const order = inspectionFocusOrder([page.close], page.toggle, page.card, tabbableIn(page.card));
-  return inspectionTabTarget(order, active, backwards, page.card, page.toggle);
-}
-
-// ---- F-01: focus order ---------------------------------------------------------------------------------------------------
-check('inert targets: the card header (with its ? button) and the Ground, Scouting and Racks sections go inert; the floor-light section and the Overlays button stay live', () => {
-  const page = buildPage();
-  const targets = inspect(page);
-  for (const el of [page.ground, page.scout, page.racks, page.mapKeyToggle]) assert.ok(targets.includes(el), (el.id || el.tag) + ' inert');
-  assert.ok(targets.includes(page.help.parent), 'the card header (holding the ? button) inert');
-  for (const el of [page.inspectSection, page.toggle, page.card]) assert.ok(!el.hasAttribute('inert'), el.id + ' stays live');
-});
-
+// ---- F-01 (Wave 2): no focus trap -----------------------------------------------------------------------------------------
 check('canTakeTabFocus refuses inert, hidden, disabled, tabindex=-1, aria-hidden and unlaid-out elements', () => {
   const page = buildPage();
   page.card.hidden = false;
-  inspect(page);
-  assert.equal(canTakeTabFocus(page.help), false, 'a button inside an inert header');
-  assert.equal(canTakeTabFocus(page.lightOff), true, 'a floor-light choice in the live section');
+  page.ground.setAttribute('inert', '');
+  assert.equal(canTakeTabFocus(page.ground.children[0].children[0]), false, 'a button inside an inert part of the page');
+  page.ground.removeAttribute('inert');
+  assert.equal(canTakeTabFocus(page.lightOff), true, 'a floor-light choice');
   const moisture = page.ground.children[1];
   assert.equal(canTakeTabFocus(moisture), false, 'hidden');
   const b = button('x');
@@ -163,83 +141,32 @@ check('canTakeTabFocus refuses inert, hidden, disabled, tabindex=-1, aria-hidden
   assert.equal(canTakeTabFocus(null), false);
 });
 
-check('Overlays closed: Tab and Shift+Tab cycle Close <-> Overlays button and never leave the inspection', () => {
-  const page = buildPage();
-  inspect(page);
-  assert.equal(tab(page, page.close), page.toggle, 'Tab from Close -> Overlays button');
-  assert.equal(tab(page, page.toggle), page.close, 'Tab from the Overlays button wraps to Close');
-  assert.equal(tab(page, page.close, true), page.toggle, 'Shift+Tab from Close wraps to the Overlays button');
-  assert.equal(tab(page, page.toggle, true), page.close, 'Shift+Tab from the Overlays button -> Close');
-});
-
-check('Overlays open: Tab from the Overlays button enters the floor-light choices, never the inert ? button', () => {
-  const page = buildPage();
-  page.card.hidden = false;
-  inspect(page);
-  const order = inspectionFocusOrder([page.close], page.toggle, page.card, tabbableIn(page.card));
-  assert.deepEqual(order.map((n) => n.id), ['crop-inspect-close', 'overlays-toggle', 'light-off', 'light-map', 'light-shafts'],
-    'Close, Overlays button, then the live floor-light choices only');
-  assert.ok(order.every((n) => !n.closest('[inert]')), 'no inert element in the Tab order');
-  assert.equal(tab(page, page.toggle), page.lightOff, 'Tab from the Overlays button -> first floor-light choice');
-  assert.notEqual(tab(page, page.toggle), page.help);
-});
-
-check('Overlays just opened (focus on the card itself): Tab enters the floor-light choices, Shift+Tab returns to the Overlays button', () => {
-  const page = buildPage();
-  page.card.hidden = false;
-  inspect(page);
-  assert.equal(tab(page, page.card), page.lightOff, 'Tab from the card -> first floor-light choice (not ejected to Close)');
-  assert.equal(tab(page, page.card, true), page.toggle, 'Shift+Tab from the card -> Overlays button');
-  // Focus left on something dead inside the card (e.g. the ? button before the inspection opened) counts as the card.
-  assert.equal(tab(page, page.help), page.lightOff);
-});
-
-check('Overlays open: the full cycle follows Close -> Overlays -> Off -> Light Map -> Sun Shafts -> Close, both ways', () => {
-  const page = buildPage();
-  page.card.hidden = false;
-  inspect(page);
-  const forward = [page.close];
-  for (let i = 0; i < 5; i += 1) forward.push(tab(page, forward[forward.length - 1]));
-  assert.deepEqual(forward.map((n) => n.id), ['crop-inspect-close', 'overlays-toggle', 'light-off', 'light-map', 'light-shafts', 'crop-inspect-close']);
-  const back = [page.close];
-  for (let i = 0; i < 5; i += 1) back.push(tab(page, back[back.length - 1], true));
-  assert.deepEqual(back.map((n) => n.id), ['crop-inspect-close', 'light-shafts', 'light-map', 'light-off', 'overlays-toggle', 'crop-inspect-close']);
-});
-
-check('focus outside the cycle (page body) is brought back in: Tab -> Close, Shift+Tab -> last control; empty order -> null', () => {
-  const page = buildPage();
-  page.card.hidden = false;
-  inspect(page);
-  assert.equal(tab(page, page.body), page.close);
-  assert.equal(tab(page, page.body, true), page.lightShafts);
-  assert.equal(tab(page, null), page.close);
-  assert.equal(inspectionTabTarget([], page.close, false, page.card, page.toggle), null);
-});
-
-check('disabled floor-light choices (no light data) drop out of the cycle', () => {
-  const page = buildPage();
-  page.card.hidden = false;
-  inspect(page);
-  page.lightMap.disabled = true;
-  page.lightShafts.disabled = true;
-  assert.equal(tab(page, page.lightOff), page.close, 'Tab from Off (the only live choice) wraps to Close');
-  assert.equal(tab(page, page.close, true), page.lightOff);
-});
-
-check('main.js wiring: onCropInspectionKey takes every plain Tab through the helpers; the foot-card Tab listeners stand aside during an inspection', () => {
-  const key = functionSource('onCropInspectionKey');
-  const tabPart = key.slice(key.indexOf("event.key !== 'Tab'"));
-  assert.ok(/event\.preventDefault\(\);[\s\S]*inspectionFocusOrder\(/.test(tabPart), 'Tab is always prevented, then routed by inspectionFocusOrder');
-  assert.ok(/inspectionTabTarget\(order, document\.activeElement, event\.shiftKey, card, toggle\)/.test(tabPart));
-  assert.ok(/tabbableIn\(card\)/.test(tabPart), 'the card controls come from tabbableIn (inert-aware)');
-  assert.ok(/\.filter\(canTakeTabFocus\)/.test(functionSource('tabbableIn')), 'tabbableIn filters through canTakeTabFocus');
+check('Wave 2: the inspection makes nothing inert and keeps no Tab cycle of its own', () => {
+  for (const gone of ['setSurroundingsInert', 'inertTargetsExcept', 'inspectionKeepsLive', 'inspectionFocusOrder', 'inspectionTabTarget', 'onCropInspectionKey']) {
+    assert.ok(!new RegExp('\\b' + gone + '\\b').test(mainSrc), gone + ' is gone from main.js');
+  }
+  assert.ok(!/setAttribute\('inert'/.test(mainSrc), 'main.js sets no inert attribute');
+  const keys = functionSource('cropInspectionKeyHandled');
+  assert.ok(!/'Tab'/.test(keys), 'the inspection key path takes no Tab');
+  assert.ok(/event\.key === 'Escape'/.test(keys) && /stepCropInspectionCamera\(event\.key, event\)/.test(keys), 'only Esc and the arrow keys');
   const foot = functionSource('wireFootCardFocus');
-  assert.equal((foot.match(/isCropInspectionOpen\(\)/g) || []).length, 3, 'all three foot-card Tab listeners return early during an inspection');
+  assert.equal((foot.match(/isCropInspectionOpen\(\)/g) || []).length, 0, 'the foot-card Tab listeners no longer stand aside for the inspection');
+  assert.ok(/\.filter\(canTakeTabFocus\)/.test(functionSource('tabbableIn')), 'tabbableIn still filters through canTakeTabFocus');
 });
 
-// ---- F-03: inert Overlays sections look switched off ---------------------------------------------------------------------
-check('multi.css: inert parts of the Overlays card and disabled overlay choices are styled as switched off', () => {
-  assert.ok(/\.ov-pop \[inert\]\s*\{[^}]*opacity:\s*\.4/.test(cssSrc), '.ov-pop [inert] dims');
+check('Wave 2: Close and Esc end the inspection at once (immediate), and focus left on Close moves to the opener or the map', () => {
+  const close = functionSource('closeCropInspection');
+  assert.ok(/mapRenderer\.closeCropInspection\(\{ immediate: true/.test(close), 'no glide back, so no second press is needed');
+  assert.ok(/endCropInspectionUi\(\);/.test(close), 'the page is freed in the same call');
+  const end = functionSource('endCropInspectionUi');
+  assert.ok(/if \(focusWasInBar\) focusAfterInspection\(\);/.test(end));
+  const after = functionSource('focusAfterInspection');
+  assert.ok(/opener\.focus\(\)/.test(after) && /focusMapViewport\(\)/.test(after));
+});
+
+// ---- F-03: disabled overlay choices look switched off (Wave 2: nothing in Overlays is made inert, so no [inert] style) -----
+check('multi.css: disabled overlay choices are styled as switched off; no dead .ov-pop [inert] rule remains', () => {
+  assert.ok(!/\.ov-pop \[inert\]/.test(cssSrc), 'no .ov-pop [inert] rule (nothing sets inert inside the Overlays card)');
   assert.ok(/\.ov-pop \.overlay-choice:disabled[^{]*\{[^}]*cursor:\s*not-allowed/.test(cssSrc), 'disabled choice looks disabled');
 });
 

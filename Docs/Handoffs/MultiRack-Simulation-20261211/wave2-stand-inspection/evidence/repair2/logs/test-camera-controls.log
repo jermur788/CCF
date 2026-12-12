@@ -1,0 +1,49 @@
+PASS A01 press tracker ignores the middle button entirely (no click, no drag, nothing held)
+PASS A02 left: a press within 5 px is a click; a pan that went 40 px (or 5.01 px) away and came back is a drag, never a pick
+PASS A03 right: a press within 6 px is the Crop click; a short 10 px right drag and a 60 px right drag are orbit drags
+PASS A04 quick-mark actions: right = crop only; no fell action exists
+PASS A05 button mapping: left = PAN, right = ROTATE, middle = no OrbitControls action (no dolly)
+PASS A06 pan keys are exactly W/A/S/D and the arrows; T, Space, 1-5, H, M, Escape, Tab, Enter are not taken
+PASS A07 typing targets: input, textarea, select, option and contenteditable (incl. inside one); canvas / button / none are not
+PASS A08 key guard: only mounted + visible + (canvas focus or pointer over) + no modal + not typing + no Ctrl/Meta/Alt/composing
+PASS A08b arrows and WASD share one rule: pointer over + focused button is allowed; out of scope, typing or modal refuse; no neutralFocus exception remains
+PASS A09 modal detection: dialog[open], a visible aria-modal layer or the open Encyclopedia
+PASS A10 camera-relative direction: W = away from the camera, S = toward, D = screen right, A = left; rotates with azimuth; diagonals unit length; opposites cancel
+PASS A11 key step = speed x elapsed time: 60 fps and 30 fps travel the same 33.00 m per second; a stall is capped; zooming in slows it
+PASS A12 pan limits: stand + 45 % pad alone; with the surround the margin is 40 m (to see hedges / fields) and never past the surround extent
+PASS B01 mounted: OrbitControls uses left = pan, right = rotate, middle = none; the canvas is focusable (tabIndex 0)
+PASS B02 listeners: the adapter's own contextmenu handler (besides OrbitControls'), window capture keydown / keyup, capture wheel on the canvas
+PASS B03 left drag 120 px pans the target [30,0,-30] -> [12.09,0,-22.76] with the same angles; no select / propose intent
+PASS B04 right drag 140 px orbits (azimuth 22 -> -62 deg) around the same target; quick mark outcome "drag", none dispatched
+PASS B05 the browser context menu is suppressed on the canvas (right press / drag)
+PASS B06 wheel zooms in (1 -> 1.053) and its default (page scroll) is prevented
+PASS B07 a wheel notch during a right drag still never scrolls the page (OrbitControls skips preventDefault mid-drag)
+PASS B08 middle press, drag and wheel notch leave target, zoom and angles exactly unchanged (no dolly, no zoom)
+PASS B09 middle press / click on a selected tree: no intent, no quick mark (no fell), autoscroll / auxclick / wheel defaults prevented
+PASS B10 diagnostics state the middle-button quick mark removal
+PASS B11 stationary right click (5 px drift) still toggles Crop on the selected tree ({"action":"crop","areaId":"MA-R","treeId":"MA-R-0005"})
+PASS B12 a short left click on MA-R-0005 still emits select-tree (["select-tree"])
+PASS B13 a left drag starting on the same tree pans and never selects
+PASS B14 with the pointer over the canvas, W is claimed in the window capture phase (preventDefault + stopPropagation): the page's Work Plan `w` never runs
+PASS B15 W glides the target 10.62 m straight away from the camera (camera-relative, azimuth 22 deg)
+PASS B16 S glides toward the camera
+PASS B17 ArrowRight glides to screen right
+PASS B18 frame-rate independent: 20 frames x 10 ms moved 10.62 m, 10 frames x 20 ms moved 10.62 m (continuous, not one jump per keydown)
+PASS B19 releasing the key stops the glide: the next frame moves nothing and queues no further frame
+PASS B20 ignored (event untouched, no movement) while typing in an input, with a modal open, or with Ctrl held
+PASS B21 T, 1 and Space pass straight through to the page (no Spacebar binding; lens / rank keys unchanged)
+PASS B22 pointer off the canvas and canvas not focused: W reaches the page (the page pan key keeps working; W is never Work Plan)
+PASS B23 canvas focused (pointer elsewhere): W pans the 2.5D view
+PASS B24 a dialog opening mid-glide stops the glide at once
+PASS B30 pointer leaves an unfocused canvas mid-glide: held keys cleared at once, no movement on the next frame, no further frame, keyup reaches the page
+PASS B31 mounted host hidden mid-glide: the next frame moves nothing, clears the held keys and the keyup is not consumed
+PASS B32 canvas no longer laid out (display: none ancestor) mid-glide: arrow glide stops, keyup not consumed
+PASS B33 focused canvas: pointer leave keeps the glide (moved [30,0,-30] -> [29.2,0,-31.99]) and its keyup is consumed
+PASS B34 ArrowUp acquired with the pointer over the canvas keeps gliding when focus moves to a button (same rule as keydown, repair B2)
+PASS B35 a focused button with the pointer over the canvas: ArrowDown pans; once the pointer leaves, it passes to the button/page
+PASS B25 East moves target and camera together (+21.73 m), keeping zoom and angle
+PASS B26 repeated East / North clamp at the pan limit (100, -100) = (100.00, -100.00), not empty world
+PASS B27 West / South clamp at the opposite limit (-40, 40); the target stays on the ground (y -0.34)
+PASS B28 destroy removes the window key listeners and every canvas listener (wheel capture included)
+PASS B29 source: no fell quick-mark action remains in adapter.js code
+CAMERA-CONTROLS PASS: 48 assertions

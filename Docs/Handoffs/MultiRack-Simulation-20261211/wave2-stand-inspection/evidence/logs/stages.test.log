@@ -1,0 +1,23 @@
+ok - five Scenario 1 stages, registered, startable, in order, Year 0→4→8→12→24→50, each handing on to the next
+ok - one Money-off, storms-off, 2-rack Sitka starter; lens limits per stage; the opening choices are unchanged
+ok - every card has the shared lesson shape; howTopic, explainId and baselineFrom resolve; stage prompts fit the top bar
+   Continue-only steps: 01-reading-releasing [camera, observe, trees, overlays, growthResponse, historyFinale]; s1-02-second-thinning [compare1, candidates]; 02-bringing-on-next-generation [regen-lens, inspect-gap, inspect-young-trees, chapter2-complete]; s1-04-expanding-light [cycle-rhythm, quiet-review]; s1-05-fifty-year-woodland [long-view, understorey, compare-0-50]
+ok - every action step resolves through checks.js; the Continue-only steps are named and carry no check
+ok - all 27 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland
+ok - Stage 3 accepts oak or beech; Stage 4 wants a new oak (queued, or planted with the thinning); Habitat count; any fails closed
+ok - thinning steps carry only the 20% guardrail (no minimum); release gates stay low; progress reports no minimum
+ok - no 15% minimum-thinning floor anywhere in player copy or in the Scenario 1 tutorial source (guard self-tested)
+ok - zero player-facing "lane"/"lanes" in lesson data, CHROME and opening choices; "racks" used
+ok - Habitat Tree wording matches the engine: protected from felling and timber pruning only, still subject to natural life cycles
+ok - copy names only controls that exist (no Prev / Next stepper; Navigator, Tab / Shift+Tab, 1–5, Spacebar, Advance Year, Skip to Review, Skip 2 / 3 cycles, History "No work")
+ok - the oak and beech light thresholds in the copy are the engine's own figures
+ok - Year 50 finale is honest; 2–3 then 0–2 rivals; no clearfell; no graded cut; wind risk stated for a storms-off woodland
+ok - menu ladder: Quick start, Scenario 1 (five stages), Scenario 2 slot with the parked card, Scenario 3 outline slot
+ok - progress migration: old shape with removed ids and a stale active step loads, keeps what it can, never throws, touches only ccf.multi.tutorial.v1
+ok - runner resumes an old-shape state at the first unfinished step, keeps recorded ids and touches no other storage key
+ok - legacy completion resumes at Habitat Trees and preserves previous progress and the Then snapshot
+ok - Stage 2 shows Stage 1's Then picture; the menu groups Quick start and Scenarios 1–3, with no locked stage
+ok - the first-thinning card cautions only above the 20% guardrail and never asks for a minimum
+ok - Stage 5 completion shows "Scenario 1 complete" with only the keep-managing button
+ok - lesson paragraphs render as separate <p> elements (Step 2: three note paragraphs; Show me how in <p>s)
+PASS tutorial-s1-50yr: 21 assertion groups

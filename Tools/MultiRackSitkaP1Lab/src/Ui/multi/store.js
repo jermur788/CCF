@@ -222,7 +222,7 @@
     }),
     'navigator-scope': Object.freeze({
       title: 'Visible racks vs whole-woodland scope',
-      body: 'The map shows the focused rack and its neighbouring racks in detail for fast display. Rack and Work Plan counts cover the whole woodland; Marked Crop Tree rows list trees in the racks currently shown.',
+      body: 'The map shows every rack of the woodland together (or only the focused rack while single-rack focus is on). Rack and Work Plan counts cover the whole woodland; Marked Crop Tree rows list trees in the racks currently shown.',
       tag: 'COUNT SCOPE',
     }),
   });
@@ -242,6 +242,7 @@
     ['Left-drag', 'Pan across the woodland floor.'],
     ['Right-click', 'Right-clicking anywhere on the map toggles Crop Tree on the currently selected tree (it marks an unmarked tree and unmarks a Crop Tree). It never marks the tree under the pointer, so it pairs cleanly with Tab / Shift + Tab: click the map, Tab to a tree, right-click to keep it.'],
     ['Right-drag', 'Rotate (orbit) the 2.5D stand view. A right press that moves more than 6 px is a rotation and never changes a mark.'],
+    ['Middle-click', 'Middle-click a tree on the map to open the Stand Inspection on it (a close look at a Crop Tree, its crown and its competitors). Every panel and button keeps working inside it.'],
     ['Mouse wheel', 'Zoom the 2.5D stand view in or out.'],
     ['+ / -', 'Zoom the 2.5D stand view in (+, also = and the number-pad +) or out (-, also the number-pad -), the same as the + and − zoom buttons.'],
     ['W A S D / Arrows', 'Pan. When the page handles the key and the matching on-screen pad button is enabled, one press steps that pad button once along the fixed map directions (up, left, down, right = west, south, east, north). While the stand view has the keys (click the view or keep the pointer over it, with no dialog open and not typing in a box), they instead glide the camera forward, left, back and right.'],
@@ -256,13 +257,14 @@
     ['Q / E', 'Focus the previous / next rack ([ and ] do the same).'],
     ['G', 'Cycle the candidate rings: off → Crop candidates → Habitat candidates → off.'],
     ['X', 'Toggle crown see-through in the 2.5D stand view (display only).'],
-    ['M', 'Toggle single-rack focus vs focused rack with its neighbours'],
+    ['I', 'Open the Stand Inspection on the selected Crop Tree: a close look at its crown and competitors (+ / - zoom it, arrows walk round it). Add to Fell plan, the competitor ticks and every other button keep working inside it. Esc or Close returns at once.'],
+    ['M', 'Toggle single-rack focus vs all racks of the woodland'],
     ['T', 'Snap the 2.5D Stand view between the angled view and straight overhead'],
     ['Tab / Shift + Tab', 'After clicking the map: next / previous Crop candidate when Show Crop Candidates is on; otherwise Habitat candidate when Show Habitat Candidates is on; otherwise marked Crop Tree. Wraps at both ends. While a candidate switch is on, Tab also steps through the candidates from the open Overlays box (never through its buttons). Anywhere else Tab moves between controls as usual.'],
     ['History', 'Click History (top right) to open or close the Woodland History drawer. It has no keyboard shortcut.'],
     ['Advance Year', 'Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons (top right); none of them has a keyboard shortcut, and Skip to Review and both Skip cycles buttons ask you to confirm. If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map.'],
     ['?', 'Open this keyboard shortcuts guide. Press Esc or choose Close to dismiss it.'],
-    ['Esc', 'Dismiss topmost layer (Dialog → Pinned explanation → Tutorial highlight → Full legend → History → Tool → Selection). A confirmation dialog opens on Cancel, and Esc cancels it: nothing advances and nothing is discarded.'],
+    ['Esc', 'Dismiss topmost layer (Dialog → Open menu → Pinned explanation → Stand Inspection → Tutorial highlight → Full legend → History → Tool → Selection). A confirmation dialog opens on Cancel, and Esc cancels it: nothing advances and nothing is discarded.'],
   ]);
 
   // ---- Locked left-hand key map (pure; main.js onKeyDown is its only caller) ----------------------------------------------
@@ -297,6 +299,8 @@
     x: Object.freeze({ action: 'seeThrough' }),
     m: Object.freeze({ action: 'singleRack' }),
     t: Object.freeze({ action: 'overhead' }),
+    // Wave 2: I opens the Stand Inspection on the selected Crop Tree (main.js openOrFocusStandInspection).
+    i: Object.freeze({ action: 'inspect' }),
     '[': Object.freeze({ action: 'rack', delta: -1 }),
     ']': Object.freeze({ action: 'rack', delta: 1 }),
   });
@@ -489,6 +493,9 @@
     previewRequest: 0,
     lastSkip: null,
     historyOpen: false,
+    // Wave 2: the Stand Inspection (an inspection camera state, display only; main.js keeps it in step). The tutorial reads `open`
+    // (checks.js standInspectionOpened); `opens` counts the inspections opened since the page loaded. Never saved.
+    standInspection: { open: false, areaId: null, treeId: null, opens: 0 },
     historyLoading: false,
     historyDetailLoading: false,
     historyItems: [],
@@ -707,25 +714,21 @@
       ? viewportWidth
       : (typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1920);
     // CCF-2D-FULLSCREEN R3: racks now run left to right and stack vertically, so three racks (focused rack + both neighbours)
-    // fit on every desktop width; only narrow windows drop to two.
+    // fit on every desktop width; only narrow windows drop to two. Wave 2: the stand view no longer uses this limit
+    // (visibleLaneIds shows every rack); main.js still reads it to notice a resize across the 1024 px line.
     return w >= 1024 ? 3 : 2;
   }
 
+  // The racks the stand view draws (and the page reads in detail): every rack of the woodland, in woodland order, or only the
+  // focused rack while single-rack focus is on. Wave 2 (2026-12-11, owner): the angled 2.5D view shows all racks together,
+  // no longer the focused rack plus its neighbours. The living-tree cap is unchanged: Core refuses any woodland above it
+  // (CustomWoodlandStandGenerator.LivingTreeSafetyCap), so all racks together never draw more trees than that. The viewport
+  // width is no longer used; the parameter stays so every caller keeps its signature.
   export function visibleLaneIds(areas, activeAreaId, singleLaneMode, viewportWidth) {
     if (!areas || areas.length === 0) return [];
     const active = areas.some((a) => a.areaId === activeAreaId) ? activeAreaId : areas[0].areaId;
     if (areas.length === 1 || singleLaneMode) return [active];
-    // Two racks: both are always shown side by side (the focused rack plus its only neighbour).
-    if (areas.length === 2) return areas.map((a) => a.areaId);
-    const idx = areas.findIndex((a) => a.areaId === active);
-    const maxLanes = maxAdjacentLanes(viewportWidth);
-    if (maxLanes <= 2) {
-      if (idx < areas.length - 1) return [areas[idx].areaId, areas[idx + 1].areaId];
-      return [areas[idx - 1].areaId, areas[idx].areaId];
-    }
-    const lo = Math.max(0, idx - 1);
-    const hi = Math.min(areas.length - 1, idx + 1);
-    return areas.slice(lo, hi + 1).map((a) => a.areaId);
+    return areas.map((a) => a.areaId);
   }
 
   export function currentLens() {

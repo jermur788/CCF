@@ -1,0 +1,9 @@
+PASS canTakeTabFocus refuses inert, hidden, disabled, tabindex=-1, aria-hidden and unlaid-out elements
+PASS Wave 2: the inspection makes nothing inert and keeps no Tab cycle of its own
+PASS Wave 2: Close and Esc end the inspection at once (immediate), and focus left on Close moves to the opener or the map
+PASS multi.css: inert parts of the Overlays card and disabled overlay choices are styled as switched off
+PASS multi.html: the floor-light section carries a hidden "No light data for this stand" note
+PASS no light data in an open inspection: Light Map and Sun Shafts disabled with a reason, Off shown chosen, note shown; light back: all enabled again
+PASS outside an inspection the floor-light choice stays available (it is the preference for the next one)
+PASS main.js re-checks light availability when an inspection opens, closes and after each stand render
+inspect-focus: 8 checks PASS

@@ -1,0 +1,17 @@
+tests/wave2-stand-inspection/wave2-stand-inspection.test.mjs exit=0 :: wave2-stand-inspection: 17 passed, 0 failed
+tests/stage1-playtest-polish/stage1-polish.test.mjs exit=0 :: stage1-polish: 11 passed, 0 failed
+tests/candidate-cycling/candidate-cycling.test.mjs exit=0 :: candidate-cycling: 76 passed, 0 failed
+tests/time-safety-shortcuts/time-safety-shortcuts.test.mjs exit=0 :: time-safety-shortcuts: 52 passed, 0 failed
+tests/tutorial-s1-50yr/stages.test.mjs exit=0 :: PASS tutorial-s1-50yr: 21 assertion groups
+tests/tutorial-planting/chapter2.test.mjs exit=0 :: 52 tutorial-planting assertions PASS
+tests/tutorial-ch3/chapter3.test.mjs exit=0 :: PASS chapter3: 19 assertion groups
+tests/playtest-ch1-ch2-fixes/fixes.test.mjs exit=0 :: PASS — Chapter 1–2 playtest static contracts (2.1–2.6)
+tests/encyclopedia/encyclopedia.test.mjs exit=0 :: ENCYCLOPEDIA-TEST-SUMMARY checks=29 failed=0
+tests/inspect-focus/inspect-focus.test.mjs exit=0 :: inspect-focus: 8 checks PASS
+tests/inspect-stand-clarity/inspect-stand-clarity.test.mjs exit=0 :: inspect-stand-clarity: 44 checks PASS
+tests/crop-turntable/turntable.test.mjs exit=0 :: crop-turntable: 48 checks PASS
+tests/view25d-slice/test-instand-inspection.mjs exit=0 :: INSTAND-INSPECTION PASS: 88 assertions
+tests/view25d-slice/test-camera-controls.mjs exit=0 :: CAMERA-CONTROLS PASS: 48 assertions
+tests/theme/theme.test.mjs exit=0 :: PASS 26 checks
+tests/intro-three-page/check-intro-contract.mjs exit=0 :: INTRO-CONTRACT-SUMMARY checks=145 failed=0
+tests/view25d-management-graphics/test-mg-units.mjs exit=1 :: MG-UNITS FAIL: 4 of 115 assertions failed

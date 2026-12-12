@@ -1,0 +1,89 @@
+PASS display model: Crop Tree, 4 engine competitors (one on Rack 2), 3 near neighbours from both racks, 1 cut stump
+PASS mounted: stand build and countryside surround are in the scene
+PASS open starts one inspection; a second open is refused
+PASS reduced motion: the inspection is fully in at once (Whole trees, Subtle 25%)
+PASS no second canvas and no second renderer: the inspection runs inside the stand scene
+PASS inspection layer in the stand scene: 5 solid trees (Crop Tree + 4 competitors), 3 ghosts, 8 floor footprints and dots
+PASS the nearby cut stump stays visible as a solid copy
+PASS the countryside surround is drawn exactly as before (13 objects untouched)
+PASS the trees standing in the way from this angle fade (2 of 20 other trees: MA-R1-0004, MA-R1-0005)
+PASS the forest floor stays (4 ground meshes visible)
+PASS the stand's tree batches keep their own look and shadows (2 batches, not faded)
+PASS the stand stops drawing only the trees the inspection draws itself (20 instances handed over, 36 drawn as before)
+PASS management marks and halos have faded out completely
+PASS tree contact shadows stay
+PASS the engine competitor badges stay on top, untouched
+PASS inspecting in the stand view keeps the usual mouse controls (left-drag pans, right-drag orbits)
+PASS floor rings reach beyond the see-through ring (19 more trees ringed)
+PASS opening in the stand view does not move the camera at all: same position, aim, zoom and angle, no picture shift (target 40, 0, -20, zoom 1)
+PASS the page zoom buttons zoom the open inspection (it stays open, the aim is unchanged)
+PASS Right arrow walks 15 degrees round the tree
+PASS walking round re-picks the trees in the way (MA-R1-0025 from 127 degrees, 4 refreshes)
+PASS Ctrl chords and other keys are left alone
+PASS plus zooms in
+PASS one see-through strength only: 25 %
+PASS see-through trees draw at 25 %
+PASS no Whole trees / Floor close-up switch: the inspection stays on its one (whole-trees) framing and zooms with the wheel / + / -
+PASS close starts
+PASS reduced motion: closed at once; the page is told after the current call stack, not inside it
+PASS the page is told once (reason "closed")
+PASS closing leaves the picture where the player left it (aim slid 0.00 m along the line of sight only; off-line 0.0000 / 0.0000; zoom 1.183 -> 1.183; polar 40 -> 40; az 37 -> 37; pos 123.04,164.44,90.2 -> 123.04,164.44,90.2; tgt 40,0,-20 -> 40,0,-20)
+PASS controls restored exactly (buttons, pan, polar limits, enabled)
+PASS every material (transparent, opacity, depthWrite, alphaTest) and every visibility flag restored exactly
+PASS the inspection layer has left the scene
+PASS all 105 inspection materials, floor-mark geometries and instance batches released exactly once
+PASS the 4 stand tree geometries the copies borrowed are never released
+PASS after close the page camera commands work again
+PASS a pan command ends the open inspection at once
+PASS the page is told once (reason "camera") after pan
+PASS and the pan still runs from the restored stand view
+PASS a fit command ends the open inspection at once
+PASS the page is told once (reason "camera") after fit
+PASS half way through the flight: progress 0.5005
+PASS no orbit mid-flight
+PASS Esc mid-flight turns the flight round
+PASS gliding back from where it was (progress 0.4626)
+PASS a second Esc lands at once; no frame left queued
+PASS after a reversed flight nothing stays faded and the camera is exactly back
+PASS with no animation frames at all the flight still lands on time
+PASS immediate close restores exactly
+PASS opening inspection preserves the current overhead camera
+PASS closing an inspection without moving preserves the overhead camera
+PASS rebuild mid-inspection: the new build hands its inspected trees over at once (20 instances) and the inspection stays open on it
+PASS a ticked competitor turns see-through while inspecting (solid 5 -> 4, see-through 3 -> 4)
+PASS unticking brings it back solid
+PASS after a rebuild mid-inspection, close still restores the camera and every shared material exactly
+PASS insets: four non-negative pixel edges, bad values read as 0
+PASS no insets: no picture shift
+PASS stand view with insets: no picture shift, no re-zoom, the camera stays put
+PASS and close leaves it exactly as it was
+PASS Reduce crown opacity switched on before inspecting
+PASS with the crown aid on, the 1 solid crown copies are fully opaque while inspecting
+PASS the crown aid button does nothing while inspecting
+PASS after close the crown aid is back on (36 %) and every material and the camera are exactly as before
+PASS and it still toggles off normally
+PASS landed (animated open)
+PASS 30 fast Right Arrow repeats: 0 backward frames, 65.0 degrees turned to the right
+PASS mid-flight (progress 0.76): the trees in the way and the neighbours are part-faded copies (0.43); the stand's own trunks stay opaque
+PASS after close every trunk is drawn again, opaque, with its own draw order
+PASS other racks drawn mid-inspection: closed at once (reason "stand-changed"), camera restored
+PASS entered overhead before opening inspection
+PASS tilted down to 40.0 deg while inspecting
+PASS after tilting down from overhead in 2.5D inspection, close syncs overhead=false and restores normal minPolarAngle
+PASS 20 open / close cycles: scene, materials, visibility and camera end exactly as they began
+PASS destroy mid-flight: no callback to a page that is tearing down, no frame left queued
+PASS after destroy the inspection calls are refused quietly
+PASS and still no late callback after destroy
+PASS racks changed mid-inspection: the rebuild finishes, then the page is told once and may destroy the renderer (no throw)
+PASS one Left press after fast Right repeats turns 15 degrees left (turned -15.00)
+PASS open: the controls show at once, the camera waits ("preparing") until the stand can be drawn smoothly
+PASS no orbiting while preparing
+PASS Esc while preparing closes at once with nothing moved and everything restored
+PASS the flight starts after preparing (1205.4 ms, never more than 1200 ms)
+PASS the see-through ghost and faded-tree passes were in their mid-flight state when their shaders were requested
+PASS and close still restores everything exactly
+PASS missing WebGL2 shows the retry notice and disables camera controls
+PASS mounted stand registers its context-loss callback
+PASS context loss releases canvas focus to the notice
+PASS context loss shows the retry notice and disables camera controls
+INSTAND-INSPECTION PASS: 88 assertions

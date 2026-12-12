@@ -113,16 +113,13 @@ for (const [key, topicId] of Object.entries(EXPLANATION_TOPICS)) {
   assert.equal(topicForExplanation(key), topicId);
 }
 ok('every pinned explanation (' + explanationKeys.length + ') maps to an existing topic');
-// Stage 1 playtest polish 2026-12-11 added the Overlays step ('01-reading-releasing/overlays'). Its topic mapping belongs in
-// encyclopedia/links.js, which was outside that task's write fence, so until a follow-up adds it the step is listed here by
-// name: its card shows no "Read in the Encyclopedia" link (runner.js skips the link when there is no topic). Every other step
-// must still have one, and the exemption fails as soon as the mapping exists, so it cannot outlive the follow-up.
-const NO_TOPIC_YET = new Set(['01-reading-releasing/overlays']);
-for (const key of NO_TOPIC_YET) assert.equal(topicForTutorialStep(...key.split('/')), null, key + ' has no topic yet; remove it from NO_TOPIC_YET');
+// Wave 2 (2026-12-11): the Overlays step's topic mapping now exists, so the temporary NO_TOPIC_YET exemption is gone and every
+// step of Chapter 1, Chapter 2 and the controls lesson must deep-link to a topic.
+assert.equal(topicForTutorialStep('01-reading-releasing', 'overlays'), 'woodland-lens', 'the Overlays step links to the Woodland lens page');
+assert.equal(topicForTutorialStep('01-reading-releasing', 'inspect'), 'crown-thinning', 'the Stand Inspection step links to Crown thinning');
 for (const lesson of [CHAPTER1, CHAPTER2, CONTROLS]) {
   for (const step of lesson.steps) {
     const topicId = topicForTutorialStep(lesson.lessonId, step.id);
-    if (NO_TOPIC_YET.has(lesson.lessonId + '/' + step.id)) continue;
     assert.ok(topicId && topicById(topicId), lesson.lessonId + '/' + step.id + ' has a "Why does this matter?" topic');
     assert.ok(typeof step.why === 'string' && step.why.trim(), lesson.lessonId + '/' + step.id + ' has a reason to quote');
   }
@@ -184,7 +181,6 @@ assert.ok(!start2.includes('harvesting-lens') && !start2.includes('habitat-lens'
 ok('Chapter 2 adds Regeneration lens, Sessile oak, European beech, Planting & Shelters and Habitat Trees on top of Chapter 1');
 for (const lesson of [CHAPTER1, CHAPTER2]) {
   for (const step of lesson.steps) {
-    if (NO_TOPIC_YET.has(lesson.lessonId + '/' + step.id)) continue;
     const open = guidedTopicIds(atStep(lesson.lessonId, lesson.steps.map((s) => s.id), step.id));
     assert.ok(open.includes(topicForTutorialStep(lesson.lessonId, step.id)), lesson.lessonId + '/' + step.id + ' deep-links only to an opened topic');
   }
@@ -195,8 +191,9 @@ ok('every "Why does this matter?" link points at a topic already open at that st
 // The owner's notes asked for: camera controls early; Crop Tree → its competitors → its Habitat Tree; one crowding wording;
 // one first-thinning goal of at least 15 %; and a post-advance read that points at History rather than Learn.
 const ch1Order = CHAPTER1.steps.map((s) => s.id);
-// Stage 1 playtest polish 2026-12-11: the Overlays step sits between the inspect step and the first Crop Tree.
-assert.deepEqual(ch1Order, ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat', 'wave1', 'execute1',
+// Stage 1 playtest polish 2026-12-11: the Overlays step sits between the inspect step and the first Crop Tree. Wave 2: the
+// Stand Inspection step ('inspect') sits between reading the competitors and adding them to the Fell plan.
+assert.deepEqual(ch1Order, ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'inspect', 'mark', 'habitat', 'wave1', 'execute1',
   'advance1', 'historyOpen', 'growthResponse', 'historyFinale']);
 ok('Chapter 1 opens with a camera step and keeps the crop → competitors → mark → habitat order');
 
@@ -219,13 +216,14 @@ assert.ok(/largest fifth of the stand by diameter/.test(cropStep.note) && /Class
 const markingStep = stepOf('mark');
 assert.ok(/crowding share/.test(markingStep.how) && !/\bCI share\b/.test(markingStep.how), 'the marking step says crowding share');
 // S1-50YR: Stage 1 teaches the release through the right-hand panel only (tick the boxes, Add to Fell plan); the 1–5 keys and
-// Spacebar arrive in Stage 2 (tests/tutorial-s1-50yr checks that stage). The removed middle-click is taught nowhere.
+// Spacebar arrive in Stage 2 (tests/tutorial-s1-50yr checks that stage).
 assert.ok(/tick the boxes/.test(markingStep.how) && /Add to Fell plan/.test(markingStep.how),
   'the Stage 1 marking step names the panel route (tick boxes, Add to Fell plan)');
 assert.ok(!/Press 1 to 5|Spacebar|right-click/i.test(CHAPTER1.steps.map((s) => s.how + ' ' + s.note).join(' ')),
   'Stage 1 teaches no release shortcut (1–5, Spacebar or right-click) yet');
-assert.ok(!CHAPTER1.steps.some((s) => /middle-click/i.test([s.prompt, s.note, s.how, s.why].join(' '))),
-  'no Stage 1 copy teaches the removed middle-click');
+// Wave 2: the middle click's only job now is opening the Stand Inspection, taught in the one 'inspect' step.
+assert.deepEqual(CHAPTER1.steps.filter((s) => /middle-click/i.test([s.prompt, s.note, s.how, s.why].join(' '))).map((s) => s.id), ['inspect'],
+  'only the Stand Inspection step teaches the middle-click');
 assert.equal(markingStep.howTopic, 'crown-thinning');
 assert.equal(topicForTutorialStep(CH1, 'mark'), markingStep.howTopic, 'the how link and the reason link agree');
 const chapter1Copy = CHAPTER1.steps.map((s) => [s.prompt, s.note, s.how, s.why].join(' ')).join(' ');
