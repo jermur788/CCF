@@ -13,8 +13,10 @@
 //   'rank-toggle' payload (rank, pressed from the draft ids, disabled from the engine blockedReason) instead of a selection;
 //   the reference itself, other trees, other racks, Inspect Cell mode and ground hits keep their normal meaning;
 // - never pickable: raycast no-op, in no pick list, a downward ray through a badge hits the tree, not the badge;
-// - the crisp numbers 1-5 are painted in order; the badge texture, geometry and material are released exactly once when the
-//   build is disposed (selection clears / view switches), and a second dispose does nothing.
+// - the crisp numbers 1-5 are painted in order; the badge texture and geometry are released exactly once when the build is
+//   disposed (selection clears / view switches), and a second dispose does nothing. Inside a stand build the badge material
+//   is the mount's shared one (Wave 2 Repair 2, F-08): build disposal leaves it (and its compiled program) alone and the
+//   mount teardown releases it exactly once. A standalone layer still owns and releases its own material.
 import assert from 'node:assert/strict';
 import { Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import { COMPETITOR_BADGE, competitorBadgeRecords, competitorToggleFor, createCompetitorBadgeLayer } from '../../src/Ui/multi/map/view25d/competitor-badges.js';
@@ -146,8 +148,14 @@ const watchBuild = (b) => {
   // Disposal when the selection clears / the view switches (the adapter disposes the old build).
   b1.dispose();
   b1.dispose();
-  ok(res1.length === 3 && res1.every((r) => watched.get(r) === 1) && b1.competitorBadges.disposed, 'build dispose (twice) releases the badge texture, geometry and material exactly once');
+  const [badgeGeo, badgeMat, badgeTex] = res1;
+  ok(res1.length === 3 && watched.get(badgeGeo) === 1 && watched.get(badgeTex) === 1 && watched.get(badgeMat) === 0 && b1.competitorBadges.disposed &&
+    badgeMat === primitives.competitorBadgeMaterial && badgeMat.uniforms.uMap.value !== badgeTex,
+    'build dispose (twice) releases the badge texture and geometry exactly once; the shared mount material is kept (F-08) and lets go of the atlas');
+  ok(b2.rootGroup.children.find((o) => o.name === 'competitor-badges').material === badgeMat, 'every build draws its badges with the same mount material (its program is never released by a rebuild)');
   for (const b of [b2, b3, b4, stale, cell]) b.dispose();
+  ok(watched.get(badgeMat) === 0, 'disposing every build still leaves the mount badge material alone');
   Object.getPrototypeOf(primitives).dispose();
+  ok(watched.get(badgeMat) === 1, 'mount teardown releases the shared badge material exactly once');
 }
 console.log(`COMPETITOR-BADGES PASS: ${passed} assertions`);

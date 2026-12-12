@@ -94,12 +94,10 @@ function check(ok, id, title, data) {
 }
 
 const J = JSON.stringify;
-// Wave 2 Repair 1: with all racks drawn (Wave 2), a command's frame refresh can keep the page busy for about a minute under
-// the software renderer (ANGLE SwiftShader). A CPU profile of the Habitat Fell confirm (UC-07) measured 65 s busy, nearly
-// all of it in WebGL shader compile / link (getProgramInfoLog, getShaderInfoLog) during the re-render. On base, with two of
-// the three racks drawn, it stayed under the old 30 s bound. The bound is 120 s so the checks run; the time is reported
-// in the Wave 2 HANDOFF as an open risk (not measured on a real GPU). UC_IDLE_MS overrides it.
-const IDLE_MS = Number(process.env.UC_IDLE_MS) || 120000;
+// Wave 2 Repair 2 (F-08): back to the 30 s bound. Repair 1 had raised it to 120 s because every stand rebuild released and
+// recompiled the ground / line / badge shader programs (65 s busy under ANGLE SwiftShader after the Habitat Fell confirm);
+// those materials are now shared per mount. UC-07 reports its measured busy time (uc07BusyMs). UC_IDLE_MS overrides it.
+const IDLE_MS = Number(process.env.UC_IDLE_MS) || 30000;
 const idle = (cdp) => waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'idle', IDLE_MS);
 const diag = (cdp, expr) => evaluate(cdp, `(async () => { const d = ${DIAG}; return ${expr}; })()`);
 async function key(cdp, k, code) {
@@ -311,12 +309,15 @@ async function run(cdp, audit) {
   const f7a = await facts(cdp, H.areaId, H.treeId);
   await clickEl(cdp, '#add-reference');
   await sleep(300);
+  const confirmAt = Date.now();
   await clickEl(cdp, '#habitat-fell-confirm');
   await idle(cdp);
+  const uc07BusyMs = Date.now() - confirmAt; // confirm click to the page's busy class clearing (bounded by IDLE_MS)
+  console.log(`INFO [${vp}] UC-07 Habitat Fell confirm busy ${uc07BusyMs} ms (idle bound ${IDLE_MS} ms)`);
   await waitFor(cdp, `(async () => (${STORE}).itemOf(${J(H.areaId)}, ${J(H.treeId)}).status === 'PendingFell')()`, 'pending fell after confirm', 15000);
   const f7b = await facts(cdp, H.areaId, H.treeId);
   check(dlgOpen && /Habitat Tree/.test(dlgText) && f7a.habitat && f7a.pending === p0 && !f7b.habitat && f7b.status === 'PendingFell' && f7b.pending === p0 + 1,
-    'UC-07', `Fell this tree on a Habitat Tree opens the warning ("${dlgText.slice(0, 70)}…"); Cancel keeps it (pending ${f7a.pending}); confirm removes the designation and adds exactly one pending Fell (pending ${p0} -> ${f7b.pending})`, { f7a, f7b });
+    'UC-07', `Fell this tree on a Habitat Tree opens the warning ("${dlgText.slice(0, 70)}…"); Cancel keeps it (pending ${f7a.pending}); confirm removes the designation and adds exactly one pending Fell (pending ${p0} -> ${f7b.pending}; busy ${uc07BusyMs} ms)`, { f7a, f7b, uc07BusyMs, idleBoundMs: IDLE_MS });
   // Remove that Fell again so the batch section below starts from a clean plan.
   await apiCommand(cdp, 'api/multi/pending/remove', { areaId: H.areaId, treeId: H.treeId });
   await reread(cdp);

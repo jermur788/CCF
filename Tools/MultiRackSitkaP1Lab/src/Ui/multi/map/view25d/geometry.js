@@ -33,7 +33,7 @@
 // the MapFrame (see "Workshop packs" below for the presentation rules).
 import { BufferAttribute, BufferGeometry, CanvasTexture, ClampToEdgeWrapping, Color, ConeGeometry, CylinderGeometry, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, FrontSide, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, LineBasicMaterial, LineDashedMaterial, LineLoop, LineSegments, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, NoColorSpace, Object3D, PlaneGeometry, Quaternion, RepeatWrapping, RingGeometry, SRGBColorSpace, ShaderMaterial, Texture, Vector2, Vector3, Vector4 } from './vendor/three.module.min.js';
 import { DEFAULT_ELEVATION_M, elevationOf } from '../contract.js';
-import { competitorBadgeRecords, createCompetitorBadgeLayer } from './competitor-badges.js';
+import { competitorBadgeRecords, createCompetitorBadgeLayer, createCompetitorBadgeMaterial } from './competitor-badges.js';
 import { PATHS_ROAD_SKIN_INSET_M, buildPathsRoadLayer, createPathsRoadAssets, derivePathsRoadLayout, pathsRoadDrawnRects, pathsRoadLayoutSummary, pathsRoadSkinBreaks, pathsRoadSkinHoles, pointInRect, stripPieceRect, stripPiecesAfterRoad } from './paths-road.js';
 
 const UP = new Vector3(0, 1, 0);
@@ -1912,6 +1912,14 @@ export function createSharedPrimitives() {
     return crownOpacityReduced;
   };
 
+  // Wave 2 Repair 2 (F-08): materials the stand build used to create and dispose on every rebuild (forest floor, relief skin,
+  // rack border and grid, the MG line marks, the ranked competitor badges). Disposing a material releases its WebGL program
+  // once no other material uses it, so the next draw recompiled and relinked the shader, stalling the page in synchronous
+  // getProgramInfoLog / getShaderInfoLog. They are now made once per mount, keyed by everything that shapes them (colour,
+  // opacity, textures, focus), reused by every build and disposed only with the mount below.
+  const sceneMaterials = new Map();
+  let competitorBadgeMaterial = null;
+
   let disposed = false;
   return {
     geometries,
@@ -1946,9 +1954,32 @@ export function createSharedPrimitives() {
     get disposed() {
       return disposed;
     },
+    // The mount's material for a key, made by create() the first time it is asked for (see sceneMaterials above). Never
+    // dispose what this returns: the mount does, once.
+    sceneMaterial(key, create) {
+      let m = sceneMaterials.get(key);
+      if (!m) {
+        m = create();
+        sceneMaterials.set(key, m);
+      }
+      return m;
+    },
+    // The mount's competitor badge material; each badge layer points its atlas uniform at its own texture.
+    get competitorBadgeMaterial() {
+      if (!competitorBadgeMaterial && !disposed) competitorBadgeMaterial = createCompetitorBadgeMaterial();
+      return competitorBadgeMaterial;
+    },
+    // Read-only counts for diagnostics and tests.
+    sceneMaterialStats() {
+      return { count: sceneMaterials.size, keys: [...sceneMaterials.keys()], competitorBadge: Boolean(competitorBadgeMaterial) };
+    },
     dispose() {
       if (disposed) return; // shared resources are released exactly once
       disposed = true;
+      for (const m of sceneMaterials.values()) m.dispose();
+      sceneMaterials.clear();
+      if (competitorBadgeMaterial) competitorBadgeMaterial.dispose();
+      competitorBadgeMaterial = null;
       for (const g of Object.values(geometries)) g.dispose();
       for (const list of Object.values(crownGeometries)) for (const g of list) g.dispose();
       for (const g of Object.values(trunkGeometries)) g.dispose();
@@ -6192,6 +6223,16 @@ export function buildStandScene(frame, primitives) {
   const rootGroup = new Group();
   const dynamicGeometries = [];
   const dynamicMaterials = [];
+  // Wave 2 Repair 2 (F-08): ground, border, grid and line materials come from the mount (primitives.sceneMaterial) and are
+  // never disposed with this build, so their compiled programs survive a rebuild. A primitives object without the cache
+  // (a bare test stub) gets per-build materials that this build disposes, as before.
+  const sceneMaterial = (key, create) => {
+    if (primitives && typeof primitives.sceneMaterial === 'function') return primitives.sceneMaterial(key, create);
+    const m = create();
+    dynamicMaterials.push(m);
+    return m;
+  };
+  const textureKey = (t) => (t ? t.uuid : 'none');
   const pickableTreeMeshes = [];
   const pickableGroundMeshes = [];
   const plantedPickStems = [];
@@ -6396,14 +6437,16 @@ export function buildStandScene(frame, primitives) {
       // Forest floor: Sitka needle litter on Sitka-dominated racks, otherwise the V2 composite (or the procedural canvas),
       // x macro tone variation; neighbouring racks are slightly dimmed.
       const groundMap = (sitkaFloor ? groundAssets.litterTexture : null) || primitives.groundTexture || null;
-      const groundMat = new MeshLambertMaterial({
-        color: isFocused ? 0xffffff : 0xa9b0a6,
-        map: groundMap,
-        vertexColors: true,
-        side: DoubleSide,
+      const groundMat = sceneMaterial(`ground:${isFocused ? 'focused' : 'neighbour'}:${textureKey(groundMap)}`, () => {
+        const m = new MeshLambertMaterial({
+          color: isFocused ? 0xffffff : 0xa9b0a6,
+          map: groundMap,
+          vertexColors: true,
+          side: DoubleSide,
+        });
+        if (!groundMap) m.color.multiply(new Color(0x4a5a34));
+        return m;
       });
-      if (!groundMap) groundMat.color.multiply(new Color(0x4a5a34));
-      dynamicMaterials.push(groundMat);
 
       const groundMesh = new Mesh(groundGeo, groundMat);
       groundMesh.receiveShadow = true;
@@ -6465,8 +6508,8 @@ export function buildStandScene(frame, primitives) {
         skinGeo.name = 'ground-relief-' + area.areaId;
         dynamicGeometries.push(skinGeo);
         skin.geometry = skinGeo; // repair 5: strip-edge corners (skin.tVertices) are snapped once the strip is built
-        const skinMat = groundSkinMaterial(groundMap, groundAssets.mossTexture, isFocused);
-        dynamicMaterials.push(skinMat);
+        const skinMat = sceneMaterial(`ground-relief:${isFocused ? 'focused' : 'neighbour'}:${textureKey(groundMap)}:${textureKey(groundAssets.mossTexture)}`,
+          () => groundSkinMaterial(groundMap, groundAssets.mossTexture, isFocused));
         const skinMesh = new Mesh(skinGeo, skinMat);
         skinMesh.name = 'ground-relief:' + area.areaId;
         skinMesh.receiveShadow = true;
@@ -6536,9 +6579,11 @@ export function buildStandScene(frame, primitives) {
       const borderGeo = new BufferGeometry();
       borderGeo.setAttribute('position', new Float32BufferAttribute(borderPts, 3));
       dynamicGeometries.push(borderGeo);
-      const borderMat = new LineBasicMaterial({ color: isFocused ? 0xe6eef4 : 0xa9bccb, transparent: true, opacity: isFocused ? 0.7 : 0.38, depthWrite: false });
-      borderMat.name = isFocused ? 'mg-rack-border-active' : 'mg-rack-border';
-      dynamicMaterials.push(borderMat);
+      const borderMat = sceneMaterial(isFocused ? 'rack-border:focused' : 'rack-border:neighbour', () => {
+        const m = new LineBasicMaterial({ color: isFocused ? 0xe6eef4 : 0xa9bccb, transparent: true, opacity: isFocused ? 0.7 : 0.38, depthWrite: false });
+        m.name = isFocused ? 'mg-rack-border-active' : 'mg-rack-border';
+        return m;
+      });
       const borderLine = new LineLoop(borderGeo, borderMat);
       borderLine.name = 'rack-border:' + area.areaId;
       borderLine.renderOrder = 8;
@@ -6579,8 +6624,7 @@ export function buildStandScene(frame, primitives) {
         const gridGeo = new BufferGeometry();
         gridGeo.setAttribute('position', new Float32BufferAttribute(gridPts, 3));
         dynamicGeometries.push(gridGeo);
-        const gridMat = new LineBasicMaterial({ color: 0xd8e6c4, transparent: true, opacity: 0.14, depthWrite: false });
-        dynamicMaterials.push(gridMat);
+        const gridMat = sceneMaterial('rack-grid', () => new LineBasicMaterial({ color: 0xd8e6c4, transparent: true, opacity: 0.14, depthWrite: false }));
         rootGroup.add(new LineSegments(gridGeo, gridMat));
       }
     }
@@ -8026,11 +8070,10 @@ export function buildStandScene(frame, primitives) {
     return mesh;
   };
   const addLines = (pts, material, name, renderOrder, dashed) => {
-    if (pts.length < 6) { material.dispose(); return null; }
+    if (pts.length < 6) return null; // the material is the mount's (or this build's own), released elsewhere
     const geo = new BufferGeometry();
     geo.setAttribute('position', new Float32BufferAttribute(pts, 3));
     dynamicGeometries.push(geo);
-    dynamicMaterials.push(material);
     const lines = new LineSegments(geo, material);
     if (dashed) lines.computeLineDistances();
     lines.name = name;
@@ -8041,13 +8084,13 @@ export function buildStandScene(frame, primitives) {
     meshCatalog.push({ name, count: pts.length / 6, material: material.name || null, role: 'management' });
     return lines;
   };
-  const lineMat = (hex, opacity, dashed, name) => {
+  const lineMat = (hex, opacity, dashed, name) => sceneMaterial(`line:${name}:${hex}:${opacity}:${dashed ? 'dashed' : 'solid'}`, () => {
     const m = dashed
       ? new LineDashedMaterial({ color: hex, transparent: true, opacity, depthWrite: false, dashSize: 0.45, gapSize: 0.3 })
       : new LineBasicMaterial({ color: hex, transparent: true, opacity, depthWrite: false });
     m.name = name;
     return m;
-  };
+  });
 
   addDraped(moistureOut, primitives.materials.moisture, 'mg-moisture', 1);
   addDraped(lightOut, primitives.materials.light, 'mg-light', 2);
@@ -8333,7 +8376,10 @@ export function buildStandScene(frame, primitives) {
   // Ranked competitor badges 1-5 above the competing neighbours' crowns (never picked; disposed with this build).
   // primitives.badgeCanvasFactory is an optional canvas source (Node tests); the browser uses document.createElement.
   const competitorBadges = badgeCompetition
-    ? createCompetitorBadgeLayer(competitorBadgeRecords(badgeCompetition, badgeAnchors), { createCanvas: primitives && primitives.badgeCanvasFactory })
+    ? createCompetitorBadgeLayer(competitorBadgeRecords(badgeCompetition, badgeAnchors), {
+      createCanvas: primitives && primitives.badgeCanvasFactory,
+      material: (primitives && primitives.competitorBadgeMaterial) || null, // the mount's (F-08); the layer owns one otherwise
+    })
     : null;
   if (competitorBadges && competitorBadges.mesh) {
     rootGroup.add(competitorBadges.mesh);
@@ -8479,7 +8525,7 @@ export function buildStandScene(frame, primitives) {
   });
 
   function dispose() {
-    if (competitorBadges) competitorBadges.dispose(); // its atlas texture, geometry and material, exactly once
+    if (competitorBadges) competitorBadges.dispose(); // its atlas texture and geometry, exactly once (the material is the mount's)
     rootGroup.traverse((obj) => {
       if (obj && obj.isInstancedMesh && typeof obj.dispose === 'function') {
         obj.dispose();

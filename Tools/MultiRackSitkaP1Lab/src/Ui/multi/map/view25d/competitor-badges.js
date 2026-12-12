@@ -8,8 +8,11 @@
 // panel (frame.draftIds), 'pending' / 'approved' from the authoritative Fell status, otherwise 'competitor'.
 //
 // The badges are screen-facing, constant-pixel quads drawn on top (depthTest off), never picked (raycast is a no-op and they
-// are in no pick list). Each layer owns one small canvas atlas texture, one geometry and one material, released exactly
-// once by dispose(); the stand build disposes the layer whenever the selection, the ticks or the view change.
+// are in no pick list). Each layer owns one small canvas atlas texture and one geometry, released exactly once by dispose();
+// the stand build disposes the layer whenever the selection, the ticks or the view change. The material is the mount's shared
+// one when options.material is given (Wave 2 Repair 2, F-08: disposing it on every rebuild released its WebGL program, so the
+// next draw recompiled and relinked the shader); the layer then only points its atlas uniform at its own texture and lets go
+// of it on dispose. Without options.material the layer owns a material of its own and disposes it.
 //
 // This module imports only the vendored Three.js.
 import { CanvasTexture, ClampToEdgeWrapping, InstancedBufferAttribute, InstancedMesh, LinearFilter, Matrix4, NoColorSpace, PlaneGeometry, ShaderMaterial, Vector2 } from './vendor/three.module.min.js';
@@ -112,8 +115,23 @@ void main() {
   gl_FragColor = c;
 }`;
 
+// The badge shader material, without an atlas (a layer sets uniforms.uMap to its own texture). One per mount is enough.
+export function createCompetitorBadgeMaterial() {
+  const material = new ShaderMaterial({
+    uniforms: { uMap: { value: null }, uViewportPx: { value: new Vector2(1280, 720) }, uSizePx: { value: COMPETITOR_BADGE.sizePx } },
+    vertexShader: VERTEX,
+    fragmentShader: FRAGMENT,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+  material.name = 'competitor-badges';
+  return material;
+}
+
 // One layer for the current build. options.createCanvas(width, height) may supply a canvas (tests); without one (no DOM)
-// the layer keeps its records but draws nothing. Returns { records, mesh, texture, place(view), stats(), dispose() }.
+// the layer keeps its records but draws nothing. options.material is an optional shared badge material (see above).
+// Returns { records, mesh, texture, material, place(view), stats(), dispose() }.
 export function createCompetitorBadgeLayer(records, options = {}) {
   const recs = Array.isArray(records) ? records.slice() : [];
   const S = COMPETITOR_BADGE.tilePx;
@@ -121,6 +139,7 @@ export function createCompetitorBadgeLayer(records, options = {}) {
   const canvas = recs.length ? makeCanvas(S * recs.length, S) : null;
   const ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
   let disposed = false;
+  const sharedMaterial = options.material || null;
   let texture = null, geometry = null, material = null, mesh = null;
   if (ctx) {
     recs.forEach((r, i) => drawBadge(ctx, i, r.rank, COMPETITOR_BADGE.states[r.state]));
@@ -138,15 +157,8 @@ export function createCompetitorBadgeLayer(records, options = {}) {
     // CanvasTexture uploads with flipY: canvas column i maps to u in [i / n, (i + 1) / n], rows to v in [0, 1].
     recs.forEach((r, i) => tile.array.set([i / recs.length, 0, (i + 1) / recs.length, 1], i * 4));
     geometry.setAttribute('aTile', tile);
-    material = new ShaderMaterial({
-      uniforms: { uMap: { value: texture }, uViewportPx: { value: new Vector2(1280, 720) }, uSizePx: { value: COMPETITOR_BADGE.sizePx } },
-      vertexShader: VERTEX,
-      fragmentShader: FRAGMENT,
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-    });
-    material.name = 'competitor-badges';
+    material = sharedMaterial || createCompetitorBadgeMaterial();
+    material.uniforms.uMap.value = texture;
     mesh = new InstancedMesh(geometry, material, recs.length);
     const m = new Matrix4();
     recs.forEach((r, i) => mesh.setMatrixAt(i, m.makeTranslation(r.x, r.y, r.z)));
@@ -164,6 +176,7 @@ export function createCompetitorBadgeLayer(records, options = {}) {
     records: recs,
     mesh,
     texture,
+    material,
     get disposed() { return disposed; },
     // Keeps the badge size constant in CSS pixels for the current viewport (called with the overlay placement pass).
     place(view) {
@@ -183,7 +196,10 @@ export function createCompetitorBadgeLayer(records, options = {}) {
         mesh.dispose();
       }
       if (geometry) geometry.dispose();
-      if (material) material.dispose();
+      if (material && material === sharedMaterial) {
+        // The mount keeps the shared material (and its compiled program); only this layer's atlas is let go.
+        if (material.uniforms.uMap.value === texture) material.uniforms.uMap.value = null;
+      } else if (material) material.dispose();
       if (texture) texture.dispose();
     },
   };
