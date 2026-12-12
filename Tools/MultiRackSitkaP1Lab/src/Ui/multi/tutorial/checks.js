@@ -258,6 +258,8 @@ function woodlandIsStarter(snapshot, params) {
   const starter = params && params.starter;
   const recipe = snapshot && snapshot.recipe;
   if (!starter || !recipe) return false;
+  // The Woodland Builder's Scenario 1 Replica shares the starter's recipe but is free play (runner.js snapshotOf).
+  if (snapshot.scenarioOneReplica === true) return false;
   const fields = ['widthM', 'lengthM', 'laneCount', 'startAgeYears', 'stemsPerHa', 'seed', 'speciesMix', 'oakPercent', 'beechPercent'];
   return recipe.presetId === null &&
     fields.every((field) => recipe[field] === starter[field]) &&

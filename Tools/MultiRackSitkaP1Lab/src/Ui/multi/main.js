@@ -1569,7 +1569,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   }
   // ---- Demo 1: adaptive Scenario 1 button and the Woodland Builder card ------------------------------------------------------
   // Start / Continue / Replay follows the stored tutorial progress; the builder card shows its lock overlay until Scenario 1
-  // has been finished once (or while store.js DEMO1_BUILDER_TESTING_UNLOCK is true, for owner testing).
+  // has been finished once (or while store.js DEMO1_BUILDER_TESTING_UNLOCK is true, for owner testing). The lock is read from
+  // its own browser-storage key on every render, so it is right on a fresh profile, after a reload and after Replay / Reset.
   function browserStorage() {
     try { return window.localStorage; } catch { return null; }
   }
@@ -1587,7 +1588,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const unlock = currentBuilderUnlock();
     tile.setAttribute('data-locked', String(!unlock.unlocked));
     byId('woodland-open-lock').hidden = unlock.unlocked;
-    byId('woodland-open-sub').textContent = unlock.unlocked ? 'Your own rectangular woodland' : 'Complete Scenario 1 to unlock';
+    byId('woodland-open-sub').textContent = unlock.unlocked ? 'Your own rectangular woodland' : 'Finish Scenario 1 once to unlock for good';
   }
   // New Woodland in Demo 1 is the Woodland Builder (a locked card opens the lock explanation); later scopes keep the full
   // New Woodland dialog.
@@ -2198,11 +2199,14 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     // Slice 2: the status bar names the woodland: "Tutorial woodland" for the guided tutorial's own starter woodland (the
     // same recipe fields the tutorial checks compare), otherwise the first part of its badge. The whole badge is the tooltip.
     const nameNode = byId('status-woodland-name');
-    const isTutorialStarter = isScenarioOneStarter();
+    // The Woodland Builder's Scenario 1 Replica has the starter's recipe but is free play: it keeps its own name and is not
+    // treated as the tutorial's woodland anywhere (Plant drawer note, Multi-Cycle Skip gate, Extend Treatment), exactly like
+    // any other Woodland Builder stand.
+    const replica = isScenarioOneReplica();
+    const isTutorialStarter = !replica && isScenarioOneStarter();
     // Presentation flag read by the Plant drawer (playtest R6): Scenario 1 offers Sessile oak and European beech only.
     state.scenarioOneWoodland = isTutorialStarter;
-    // The Woodland Builder's Scenario 1 Replica has the starter's recipe but is free play, so it keeps its own name.
-    const woodlandName = isScenarioOneReplica() ? 'Scenario 1 Replica'
+    const woodlandName = replica ? 'Scenario 1 Replica'
       : isTutorialStarter ? 'Tutorial woodland' : badgeText.split(' · ')[0].split(' — ')[0].trim();
     if (nameNode.textContent !== woodlandName) nameNode.textContent = woodlandName;
     nameNode.setAttribute('title', badgeText);

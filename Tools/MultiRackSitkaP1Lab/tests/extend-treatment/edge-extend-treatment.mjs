@@ -28,10 +28,13 @@ const [vw, vh] = (process.argv[4] || '1920x1080').split('x').map(Number);
 const logFile = process.argv[5] || null;
 const lines = [];
 const log = (line) => { const s = String(line).replace(/\/s\/[0-9a-f]{64}\//g, '/s/<capability>/'); lines.push(s); process.stdout.write(s + '\n'); };
-const edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+// BROWSER overrides the Edge path (for example /usr/bin/chromium on Linux).
+const edge = process.env.BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const profile = mkdtempSync(join(tmpdir(), 'ccf-extend-edge-'));
 const browser = spawn(edge, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + profile, '--no-first-run',
-  '--disable-extensions', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-sandbox', 'about:blank'], { stdio: 'ignore' });
+  '--disable-extensions', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-sandbox',
+  // Linux headless Chromium (BROWSER set): --disable-gpu as well; ANGLE SwiftShader still provides software WebGL2.
+  ...(process.env.BROWSER ? ['--disable-gpu'] : []), 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let port = null;
 for (let i = 0; i < 100 && !port; i++) { await sleep(200); const f = join(profile, 'DevToolsActivePort'); if (existsSync(f)) port = Number(readFileSync(f, 'utf8').split('\n')[0]); }
@@ -152,8 +155,10 @@ try {
   ok(g.hidden === true && g.name === 'Tutorial woodland' && g.racks === 2, 'G Work Plan tab during the guided tutorial: Extend Treatment hidden (' + JSON.stringify(g) + ')');
   if (vw === 1920) await shot('extend-g-guided-hidden');
 
-  // Fresh page for free play (no stored tutorial progress).
-  await evaluate('localStorage.clear(); sessionStorage.clear(); true');
+  // Fresh page for free play (no stored tutorial progress). The first player build ships with the Woodland Builder locked
+  // until Scenario 1 is finished once (store.js DEMO1_BUILDER_TESTING_UNLOCK = false), so this check stores that earned
+  // unlock record, as the tutorial runner does, before it opens the builder.
+  await evaluate("localStorage.clear(); sessionStorage.clear(); localStorage.setItem('ccf.multi.demo1.builder-unlock.v1', 'scenario-1-complete'); true");
   await boot();
 
   // ---- R: Scenario 1 Replica card -> free play --------------------------------------------------------------------------

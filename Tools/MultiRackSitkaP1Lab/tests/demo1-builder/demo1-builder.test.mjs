@@ -174,8 +174,10 @@ await check('B06 builder layout: no-scroll fixed card at 1280 x 720 and 1920 x 1
 });
 
 // ---- Unlock flag: both values ---------------------------------------------------------------------------------------------
-await check('U01 DEMO1_BUILDER_TESTING_UNLOCK is one clearly named top-level flag, currently true', () => {
-  assert.equal(DEMO1_BUILDER_TESTING_UNLOCK, true);
+// First-Player-Build (2026-12-12): the owner-testing unlock is switched off for the first external build, so the shipped value
+// is now false (it was true while the builder was being tested). U02 still proves what true would do.
+await check('U01 DEMO1_BUILDER_TESTING_UNLOCK is one clearly named top-level flag, now false (first player build)', () => {
+  assert.equal(DEMO1_BUILDER_TESTING_UNLOCK, false);
   const src = srcOf('store.js');
   assert.equal((src.match(/export const DEMO1_BUILDER_TESTING_UNLOCK = (true|false);/g) || []).length, 1, 'declared exactly once');
   assert.ok(src.indexOf('DEMO1_BUILDER_TESTING_UNLOCK = ') < src.indexOf('export const SVG_NS'), 'at the top of store.js');
@@ -187,7 +189,7 @@ await check('U02 flag true: unlocked immediately (fresh browser, blocked storage
     const u = builderUnlockState(storage, true);
     assert.deepEqual({ ...u }, { unlocked: true, earned: false, testing: true });
   }
-  assert.equal(builderUnlockState(memoryStorage()).unlocked, true, 'the shipped default (flag true) is unlocked');
+  assert.equal(builderUnlockState(memoryStorage()).unlocked, false, 'the shipped default (flag false) is locked in a fresh browser');
 });
 
 await check('U03 flag false: locked until Scenario 1 is finished, then unlocked for good (persisted in browser storage)', () => {

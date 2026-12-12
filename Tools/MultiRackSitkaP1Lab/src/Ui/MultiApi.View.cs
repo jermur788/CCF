@@ -48,6 +48,7 @@ internal sealed partial class PlayerApi
         bool hasUnsavedProgress;
         MultiWoodlandRecipeDto? recipeDto;
         int genesisStems;
+        string experimentBadge;
         lock (multiHost.SyncLock)
         {
             var active = multiHost.Current;
@@ -59,10 +60,13 @@ internal sealed partial class PlayerApi
             hasUnsavedProgress = active.HasUnsavedProgress;
             recipeDto = active.Recipe is null ? null : ProjectRecipeDto(active.Recipe);
             genesisStems = active.Session.GenesisStemCount;
+            experimentBadge = active.Badge;
         }
         var budget = ActiveStandBudget(snapshot.View.Areas.Count, genesisStems);
+        // The host's woodland badge rides along on the plain view read, so a page reload knows a Scenario 1 Replica session
+        // (its badge keeps the "Scenario 1 Replica" prefix) from the guided tutorial's starter. Presentation only.
         var bounded = SerializeBoundedMultiView(snapshot, totalRecordedYears, reviewPreview, out byte[] bytes,
-            economyEnabled, economy, budget, hasUnsavedProgress, recipeDto);
+            economyEnabled, economy, budget, hasUnsavedProgress, recipeDto, experimentBadge: experimentBadge);
         return WriteBoundedBytesAsync(context, StatusCodes.Status200OK, bytes, budget, bounded.PayloadBudgetExceeded);
     }
 
@@ -148,9 +152,10 @@ internal sealed partial class PlayerApi
         MultiViewBudgetLimit? budgetOverride = null,
         bool hasUnsavedProgress = false,
         MultiWoodlandRecipeDto? recipe = null,
-        Func<BoundedMultiFrame, byte[]>? envelopeSerializer = null) =>
+        Func<BoundedMultiFrame, byte[]>? envelopeSerializer = null,
+        string? experimentBadge = null) =>
         SerializeBoundedMultiView(snapshot.View, snapshot.Readout, snapshot.Ecology, totalRecordedYears, reviewPreview,
-            out finalBytes, economyEnabled, economy, budgetOverride, hasUnsavedProgress, recipe, envelopeSerializer);
+            out finalBytes, economyEnabled, economy, budgetOverride, hasUnsavedProgress, recipe, envelopeSerializer, experimentBadge);
 
     private static BoundedMultiSnapshot SerializeBoundedMultiView(
         MultiAreaSessionView fullView,
@@ -164,7 +169,8 @@ internal sealed partial class PlayerApi
         MultiViewBudgetLimit? budgetOverride = null,
         bool hasUnsavedProgress = false,
         MultiWoodlandRecipeDto? recipe = null,
-        Func<BoundedMultiFrame, byte[]>? envelopeSerializer = null)
+        Func<BoundedMultiFrame, byte[]>? envelopeSerializer = null,
+        string? experimentBadge = null)
     {
         // N-1: a retained Habitat Tree is never projected as prunable, in any tier (MultiApi.Habitat.cs).
         fullStage4 = WithHabitatPruneTruth(fullStage4, fullView);
@@ -187,7 +193,7 @@ internal sealed partial class PlayerApi
                 return envelopeSerializer(new BoundedMultiFrame(v, sc, s4, projEco, histTrunc, projCompact, s4Compact, exceeded, pruneTrunc));
             return JsonSerializer.SerializeToUtf8Bytes(
                 new MultiViewPayload(v, sc, MultiLabels, s4, projEco, histTrunc, totalRecordedYears, reviewPreview,
-                    projCompact, s4Compact, exceeded, economyEnabled, economy, hasUnsavedProgress, recipe, pruneTrunc),
+                    projCompact, s4Compact, exceeded, economyEnabled, economy, hasUnsavedProgress, recipe, pruneTrunc, experimentBadge),
                 ResponseJson);
         }
 
@@ -1185,7 +1191,9 @@ internal sealed partial class PlayerApi
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiEconomySnapshotDto? Economy = null,
         bool HasUnsavedProgress = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiWoodlandRecipeDto? Recipe = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PruneLogTruncated = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PruneLogTruncated = false,
+        // GET api/multi/view only (other routes pass null, so their bytes are unchanged): the host's woodland badge.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExperimentBadge = null);
 
     private sealed record MultiProjectedAnnualReportDto(
         int YearBefore,

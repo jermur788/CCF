@@ -743,6 +743,7 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
   // Publishes a frame that has already passed the schema check.
   function publishPayload(payload, keepOverlap) {
     const prevTreeTag = state.view ? (state.view.sessionId + ':' + state.view.source.annualRevision + ':' + state.view.source.workRevision) : null;
+    const prevSessionId = state.view ? state.view.sessionId : null;
     state.view = payload.view;
     state.scenes = payload.scenes || {};
     state.stage4 = payload.stage4 || null;
@@ -753,6 +754,8 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
     if ('recipe' in payload) state.recipe = payload.recipe || null;
     if (payload.experimentBadge) state.experimentBadge = payload.experimentBadge;
     else if (payload.ecology && payload.ecology.experimentBadge) state.experimentBadge = payload.ecology.experimentBadge;
+    // A badge belongs to one session: never carry it over to a different woodland (store.js isScenarioOneReplica reads it).
+    else if (payload.view && payload.view.sessionId !== prevSessionId) state.experimentBadge = null;
     if (state.standOverview && (!state.view || !Array.isArray(state.standOverview.areas) || state.standOverview.areas.length < 3 ||
         JSON.stringify(state.standOverview.fence) !== JSON.stringify(currentFence()))) {
       state.standOverview = null;
