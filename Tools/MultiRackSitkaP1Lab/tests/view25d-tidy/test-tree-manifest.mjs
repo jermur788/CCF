@@ -52,7 +52,7 @@ ok(manifest === G.treeManifest() && Object.isFrozen(manifest) && JSON.stringify(
 const VARIANTS = G.ASSET_TREE_VARIANTS;
 let refChecks = 0;
 for (const sp of manifest.species) {
-  for (const v of [...VARIANTS, ...(sp === 'sessile-oak' ? ['open'] : [])]) {
+  for (const v of [...VARIANTS, ...(sp === 'sessile-oak' || sp === 'beech' ? ['open'] : [])]) {
     const model = trees.models[M.treeModelKey(sp, v)];
     assert.ok(model, sp + ':' + v);
     assert.deepEqual({ ...manifest.referenceFor(sp, v) }, { ...model.reference }, `${sp}:${v} reference`);
@@ -60,7 +60,7 @@ for (const sp of manifest.species) {
     refChecks += 1;
   }
 }
-ok(refChecks === 10, `all ${refChecks} TREES models: the registry's reference and growth form equal the decoded model's own (the numbers the stand scales by)`);
+ok(refChecks === 11, `all ${refChecks} TREES models: the registry's reference and growth form equal the decoded model's own (the numbers the stand scales by)`);
 const prims = G.createSharedPrimitives();
 ok(manifest.species.every((sp) => VARIANTS.every((v) => {
   const drawn = prims.assets.modelFor(sp, v);
@@ -71,14 +71,17 @@ ok(sitka.blockKey === 'sitka' && oak.blockKey === 'oak' && beech.blockKey === 'b
   JSON.stringify(sitka.formOfVariant) === '{"dominant":"edge","mature":"interior","suppressed":"open"}' && sitka.edgeOpenSide === '+X' && sitka.pass === 5 &&
   JSON.stringify(Object.keys(oak.forms)) === '["interior","open"]' && oak.revision === null && oak.pass === 3 &&
   JSON.stringify(oak.formOfVariant) === '{"dominant":"interior","mature":"interior","open":"open","suppressed":"interior"}' &&
-  beech.singleModel === true && JSON.stringify(Object.keys(beech.forms)) === '["interior"]' && JSON.stringify(beech.retiredForms) === '["edge","open"]' && beech.pass === 3,
-  'form maps: Sitka mature / dominant / suppressed -> interior / edge / open; oak Pass 3 art variants -> interior, open -> open (no revision); beech one interior model (edge / open retired)');
-ok(manifest.passLabel('sessile-oak') === 'pass3' && manifest.passLabel('sitka-spruce') === 'pass5' && manifest.passLabel('beech') === 'pass3' &&
+  beech.singleModel === false && JSON.stringify(Object.keys(beech.forms)) === '["interior","open"]' && JSON.stringify(beech.retiredForms) === '[]' &&
+  beech.pass === 4 && beech.revision === 'R6' &&
+  JSON.stringify(beech.formOfVariant) === '{"dominant":"interior","mature":"interior","open":"open","suppressed":"interior"}',
+  'form maps: Sitka mature / dominant / suppressed -> interior / edge / open; oak Pass 3 art variants -> interior, open -> open (no revision); beech Pass 4 R6 art variants -> woodland (interior), open -> open-grown');
+ok(manifest.passLabel('sessile-oak') === 'pass3' && manifest.passLabel('sitka-spruce') === 'pass5' && manifest.passLabel('beech') === 'pass4' &&
   manifest.passLabel('downy-birch') === null && M.createTreeManifest(null).passLabel('sessile-oak') === null,
-  'passLabel: the diagnostics pass label comes from the packed block (oak pass3, Sitka pass5, beech pass3; null without a block)');
+  'passLabel: the diagnostics pass label comes from the packed block (oak pass3, Sitka pass5, beech pass4; null without a block)');
 ok(manifest.variantForForm('sessile-oak', 'open') === G.OAK_OPEN_VARIANT && manifest.variantForForm('sessile-oak', 'interior') === 'mature' &&
-  manifest.variantForForm('beech', 'open') === null && manifest.variantForForm('beech', 'edge') === null && manifest.variantForForm('sitka-spruce', 'edge') === 'dominant',
-  'variantForForm: the oak open-grown variant is OAK_OPEN_VARIANT; beech has no edge / open variant');
+  manifest.variantForForm('beech', 'open') === 'open' && manifest.variantForForm('beech', 'interior') === 'mature' && manifest.variantForForm('beech', 'edge') === null &&
+  manifest.variantForForm('sitka-spruce', 'edge') === 'dominant',
+  'variantForForm: the oak open-grown variant is OAK_OPEN_VARIANT; the beech R6 open-grown variant is open, its woodland form mature; beech has no edge variant');
 
 // ---- C. LOD0 resolution ------------------------------------------------------------------------------------------------
 ok(M.TREE_LOD === 0 && G.ASSET_TREE_LOD === M.TREE_LOD && manifest.lod === 0 && JSON.stringify(manifest.treeLods) === '[0]' &&

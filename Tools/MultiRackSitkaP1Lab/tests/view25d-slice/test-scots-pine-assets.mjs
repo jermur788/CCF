@@ -142,9 +142,9 @@ ok(sitkaRealBark.name === 'asset-sitka-spruce-realistic-bark' && sitkaRealBark.v
   fb.dispose();
 }
 const diag = assets.diagnostics();
-ok(diag.pine && diag.pine.textures.length === 6 && diag.materials.includes('asset-scots-pine-bark-upper') && diag.models === 22 &&
+ok(diag.pine && diag.pine.textures.length === 6 && diag.materials.includes('asset-scots-pine-bark-upper') && diag.models === 23 &&
   diag.trianglesPerTree[PINE].mature === 9628 && diag.treeLod === 0 && diag.lodRules === undefined,
-  `asset diagnostics report pine (22 models: LOD0 only, incl. the oak Pass 2 open-grown key; beech Pass 3 is one model on its three art-variant keys; 9,628-triangle LOD0 pine; no LOD rules; materials ${diag.pine.materials.join(', ')})`);
+  `asset diagnostics report pine (23 models: LOD0 only, incl. the oak and beech Pass 4 R6 open-grown keys; 9,628-triangle LOD0 pine; no LOD rules; materials ${diag.pine.materials.join(', ')})`);
 
 // 3. Mixed stand: V2 species + many pines (varied IDs so all three seeds appear) + pine deadwood.
 const area = {
@@ -210,11 +210,12 @@ ok(pineRecords.every((r) => r.variant === ASSET_TREE_VARIANTS[visualHash(r.treeI
   'pine seed choice = stable display hash (visualHash(treeId) % 3)');
 const v2Records = layer.records.filter((r) => r.speciesId !== PINE);
 // Oak Pass 2 (view25d-oak-pass2-20261211): an oak whose crown reaches its rack boundary draws the open-grown form key instead.
-// Beech Pass 3 (view25d-beech-single-lod0-20261212): one model; every beech, edge or not, keeps its art-variant key (no form rule).
-ok(v2Records.length === 12 && v2Records.every((r) => r.variant === (r.speciesId === 'sessile-oak' && r.growthForm === 'open' ? 'open'
+// Beech Pass 4 R6 (view25d-beech-pass4-r6-20261213): the same exposed-boundary rule as oak picks the beech open-grown form key.
+ok(v2Records.length === 12 && v2Records.every((r) => r.variant === ((r.speciesId === 'sessile-oak' || r.speciesId === 'beech') && r.growthForm === 'open' ? 'open'
     : ASSET_TREE_VARIANTS[visualHash(r.treeId) % 3])) &&
-  v2Records.filter((r) => r.speciesId === 'beech').length === 4 && v2Records.filter((r) => r.speciesId === 'beech').every((r) => r.growthForm === 'interior'),
-  'V2 species variant selection unchanged (procedural crown variant, 3 shapes; edge oaks draw the oak Pass 2 open-grown form; every beech draws the single Pass 3 model on its art-variant key)');
+  v2Records.filter((r) => r.speciesId === 'beech').length === 4 &&
+  v2Records.filter((r) => r.speciesId === 'beech').every((r) => r.growthForm === (r.variant === 'open' ? 'open' : 'interior')),
+  'V2 species variant selection unchanged (procedural crown variant, 3 shapes; edge oaks and edge beeches draw their open-grown form key; other beeches the woodland form on their art-variant key)');
 const pineBatches = layer.meshes.filter((m) => m.userData.speciesId === PINE);
 const pineMatSet = new Set([lower, upperTrunk, foliage]);
 ok(pineBatches.length === 3 * 4 && pineBatches.every((m) => pineMatSet.has(m.material) && m.isInstancedMesh && m.userData.lod === 0) &&

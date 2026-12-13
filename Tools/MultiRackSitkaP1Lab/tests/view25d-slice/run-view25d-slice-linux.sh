@@ -2,13 +2,13 @@
 # CCF Multi-2D — Angled 2.5D Stand View slice: native-Linux runner (no Windows node, no wslpath, no Edge).
 # Same server pattern as run-view25d-slice-edge.sh (scratch fixture copy, XDG_DATA_HOME per server, flat + a
 # CCF_TEST_SYNTHETIC_SLOPE server), but everything runs on the Linux node in PATH and a Chromium binary:
-#   1. the deterministic Node unit tests U01-U25 (procedural species / logs, Scots pine, workshop deadwood / regen packs,
+#   1. the deterministic Node unit tests U01-U30 (procedural species / logs, Scots pine, workshop deadwood / regen packs,
 #      the shared opening-introduction helper, the walking path / gravel road layer, the Option 3 countryside surround,
 #      and the playtest fixes: realistic Sitka / oak / beech, earthy central rack vs outside gravel, hedge entrance, badges,
 #      plus the nav / regen slice: Regeneration light overlay, no procedural flash, strategy-game camera controls, and the
 #      Crop Tree inspection inside the stand view; U26 Hedgerow Foundation banks; U27 Sitka spruce Pass 5;
-#      U28 sessile oak Pass 3 (LOD0 interior + open forms); U29 European beech Pass 3 (single LOD0 model); U30 per-mount scene
-#      material reuse);
+#      U28 sessile oak Pass 3 (LOD0 interior + open forms); U29 European beech Pass 4 R6 (woodland + open-grown, one full-quality
+#      tier); U30 per-mount scene material reuse);
 #   2. drive-view25d-slice.mjs (EDGE -> Chromium wrapper with --no-sandbox) at each viewport in VIEWPORTS.
 # The driver closes the Three-Page Opening Introduction through its real buttons and bootstraps a blank start through the
 # standard woodland/new path, so a fresh server no longer times out at "fresh 2D load".
@@ -85,10 +85,11 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   # open-grown form at exposed rack boundaries (adjoining racks stay interior), no LOD switching, cold-mount oak deadwood, drawn-tier
   # picking / diagnostics (open-form diagnostics from the tree manifest), TREES failure fallback.
   run_unit U28 test-oak-pass3.mjs
-  # European beech Pass 3 (2026-12-12): ONE interactive model for every beech at every zoom level (pin, budget, measured reference,
-  # no edge / open form and no LOD tier), engine-driven Trunk / Crown scaling, one bucket group, cold-mount beech deadwood,
-  # drawn-tier picking / diagnostics, hedgerow beech envelope, TREES failure fallback.
-  run_unit U29 test-beech-single-lod0.mjs
+  # European beech Pass 4 R6 (2026-12-13): the woodland and exposed open-grown GLBs at one full-quality tier (pins, measured
+  # references, four shared 2048 maps embedded once), open-grown only at true exposed rack boundaries (adjoining / internal rack
+  # boundaries stay woodland), engine-driven Trunk / Crown scaling, shared materials, cold-mount beech deadwood, drawn-tier picking /
+  # diagnostics, hedgerow beeches on the woodland form inside the clearance envelope, TREES failure fallback.
+  run_unit U29 test-beech-pass4-r6.mjs
   # Wave 2 Repair 2 (F-08, 2026-12-12): scene rebuilds reuse the mount's ground, rack border / grid, MG line and competitor-badge
   # materials (no WebGL program release and recompile per rebuild); mount teardown releases them exactly once.
   run_unit U30 test-scene-material-reuse.mjs
