@@ -273,6 +273,8 @@ internal static class EngineFoundationTests
                     .CropSelection;
                 var baseIds = selection.BaseEligibleIds.ToHashSet(StringComparer.Ordinal);
                 var promoted = selection.CoveragePromotedIds.ToHashSet(StringComparer.Ordinal);
+                var queued = view.Pending.Concat(view.Approved?.Orders ?? Array.Empty<MultiAreaWorkOrder>())
+                    .Where(o => o.Action == WorkAction.Fell).Select(o => o.TreeId).ToHashSet(StringComparer.Ordinal);
                 var finalCrop = CropCandidatePocketTests.Oracle(CropCandidatePocketTests.OracleStemsOf(view, m, cut));
                 foreach (var row in m.Trees)
                 {
@@ -285,7 +287,8 @@ internal static class EngineFoundationTests
                     T.True(expectCrop || !row.IsCropCandidate || promoted.Contains(row.TreeId),
                         "only the coverage fallback adds a crop candidate " + row.TreeId);
                     T.True(!promoted.Contains(row.TreeId) || (row.Quality != TimberQualityClass.ClassC &&
-                        row.Vigor != CrownVigor.Suppressed && !row.IsHabitatCandidate), "fallback safety minimums " + row.TreeId);
+                        row.Vigor != CrownVigor.Suppressed && !row.IsHabitatCandidate && !row.IsHabitatTree && !row.IsCropTree &&
+                        !queued.Contains(row.TreeId)), "fallback safety minimums " + row.TreeId);
                     T.Eq(expectHabitat, row.IsHabitatCandidate, "habitat candidate " + row.TreeId);
                     if (row.DbhCm >= cut && row.Vigor is CrownVigor.Subdominant or CrownVigor.Suppressed) sawLargeLowVigor = true;
                     if (row.DbhCm >= cut && row.Quality == TimberQualityClass.ClassB) sawLargeClassB = true;

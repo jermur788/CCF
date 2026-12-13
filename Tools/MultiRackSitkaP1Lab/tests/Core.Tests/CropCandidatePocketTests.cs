@@ -24,7 +24,10 @@ internal static class CropCandidatePocketTests
     private const int StarterBeforeA = 26, StarterBeforeB = 25, StarterAfterA = 19, StarterAfterB = 15;
     private const int StarterYear5BeforeA = 26, StarterYear5BeforeB = 23, StarterYear5AfterA = 20, StarterYear5AfterB = 15;
 
-    // ------------------------------------------------------------------ independent oracle (naive, O(n²))
+    // ------------------------------------------------------------------ oracle (naive, O(n²))
+    // The pocket and floor logic below is an independent, deliberately naive re-implementation. The two coverage-fallback
+    // passes at the end mirror the engine's specified rule closely (same order, radii and safety minimums), so they guard
+    // against regressions but are not an independent derivation; CropCandidateCoverageTests checks coverage separately.
 
     internal readonly record struct OracleStem(string Id, float X, float Z, float Dbh, CrownVigor Vigor, bool Base, bool Designated,
         TimberQualityClass Quality = TimberQualityClass.ClassA, bool Queued = false, bool Habitat = false);
@@ -36,7 +39,8 @@ internal static class CropCandidatePocketTests
     }
 
     /// <summary>
-    /// A deliberately naive re-implementation of the specified selection: designated stems keep their base flag; queued
+    /// A naive re-implementation of the specified selection (independent for the pocket logic only; the fallback passes
+    /// mirror the engine's rule): designated stems keep their base flag; queued
     /// stems and others in a designated stem's 5.5 m floor are dropped; then, repeatedly, the best remaining stem leads a 5 m
     /// pocket and keeps up to two closely matched members (DBH ≥ 0.90 × leader, vigor no worse), and the whole pocket leaves
     /// the pool. Last, in "best of a bad bunch" order, each fallback-eligible stem with no designated stem or candidate within
