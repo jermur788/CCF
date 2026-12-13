@@ -4,7 +4,10 @@
   // true: the Demo 1 Woodland Builder is unlocked straight away, for owner testing.
   // false: the permanent rule applies. The builder stays locked until Scenario 1 has been finished once in this browser;
   // from then on it stays unlocked (remembered in browser storage, see readBuilderUnlocked below).
-  export const DEMO1_BUILDER_TESTING_UNLOCK = true;
+  // First external player build (Roadmap v1.57-v1.58): false, so a fresh browser starts with the builder locked. The earned
+  // unlock lives in its own storage key, never in a woodland save or the tutorial progress, so Replay Scenario 1, Reset
+  // Tutorial Progress, loading an older save or reloading the page can never lock it again.
+  export const DEMO1_BUILDER_TESTING_UNLOCK = false;
 
   export const SVG_NS = 'http://www.w3.org/2000/svg';
   export const SPOT_PREVIEW_RADIUS_M = Math.sqrt(1 / Math.PI); // visual radius (~0.564 m) for ~1 m2 Spot Clear circle preview
@@ -1016,13 +1019,36 @@
     const area = areaView(areaId);
     return Boolean(area && Array.isArray(area.habitatTreeIds) && area.habitatTreeIds.includes(treeId));
   }
-  // Key of the committed root a read-only engine reading belongs to (session, revisions and plan revision).
-  // True while the open woodland is the session the Woodland Builder's Scenario 1 Replica card created (free play on the
-  // Scenario 1 starter stand). Presentation only.
+  // True while the open woodland is a Scenario 1 Replica (free play on the Scenario 1 starter stand). Presentation only.
+  // Two signals, either is enough: the session the builder card just created (pinned by dialogs/woodland.js), or the
+  // server's own woodland badge, which keeps the "Scenario 1 Replica" prefix for that session across a page reload and is
+  // put back when a replica save is loaded (MultiApi.Saves.cs). So a reload or Save -> Load never turns the replica into
+  // the guided "Tutorial woodland".
+  export const SCENARIO_ONE_REPLICA_BADGE_PREFIX = 'Scenario 1 Replica · ';
+  export function badgeIsScenarioOneReplica(badge) {
+    return typeof badge === 'string' && badge.startsWith(SCENARIO_ONE_REPLICA_BADGE_PREFIX);
+  }
+  // The woodland badge to keep after a reply (api.js publishPayload). The top-level experimentBadge is the host's own name
+  // for the live session and keeps the "Scenario 1 Replica · " prefix; only the view / stand / create / load replies send it.
+  // ecology.experimentBadge is Core's raw text WITHOUT that prefix and rides on every command reply, so it may only fill the
+  // badge for a woodland the page has no badge for yet. Letting it overwrite a known badge of the same session turned a
+  // reloaded or loaded Scenario 1 Replica into the "Tutorial woodland" on its first command (Repair 1, REV-01). A badge
+  // belongs to one session: it is never carried over to a different woodland. Pure: no state is read or written.
+  export function badgeAfterReply(currentBadge, prevSessionId, payload) {
+    const hostBadge = payload && payload.experimentBadge ? payload.experimentBadge : null;
+    const coreBadge = payload && payload.ecology && payload.ecology.experimentBadge ? payload.ecology.experimentBadge : null;
+    if (hostBadge) return hostBadge;
+    const sessionChanged = Boolean(payload && payload.view) && payload.view.sessionId !== prevSessionId;
+    if (sessionChanged) return coreBadge;
+    return currentBadge || coreBadge;
+  }
   export function isScenarioOneReplica() {
     const v = state.view;
-    return Boolean(v && state.scenarioOneReplicaSessionId && v.sessionId === state.scenarioOneReplicaSessionId);
+    if (!v) return false;
+    if (state.scenarioOneReplicaSessionId && v.sessionId === state.scenarioOneReplicaSessionId) return true;
+    return badgeIsScenarioOneReplica(state.experimentBadge);
   }
+  // Key of the committed root a read-only engine reading belongs to (session, revisions and plan revision).
   export function rootKey() {
     const v = state.view;
     return v ? [v.sessionId, v.source.annualRevision, v.source.workRevision, v.planStateRevision].join('|') : null;
@@ -1095,6 +1121,7 @@
     label: null,
     loadHistoryIndex: null,
     onBuilderUnlockChanged: null, // Demo 1: tutorial/runner.js tells main.js the Woodland Builder unlock was just stored
+    exitGuidedTutorial: null, // tutorial/runner.js: pauses a running Scenario 1 stage (a Woodland Builder stand replaces it)
     openStartMenu: null, // UI Redesign Slice 2: tutorial/runner.js opens the Starting Menu (main.js) from Learn's "Open the Starting Menu"
     reconcileDrafts: null,
     refreshCompetition: null,

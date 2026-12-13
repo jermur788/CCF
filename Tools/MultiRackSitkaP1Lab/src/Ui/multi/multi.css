@@ -2328,11 +2328,15 @@ body[data-scope="demo1"] [data-scope-hide~="demo1"] { display: none !important; 
 
 /* ---- Starting Menu: the Woodland Builder card and its lock overlay. Theme tokens only (no literal colour). ---- */
 .builder-tile { position: relative; overflow: hidden; }
-.builder-lock { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: .45rem; padding: 0 .8rem;
-  border-radius: inherit; background: color-mix(in srgb, var(--page) 82%, transparent); color: var(--s2-cream); font-size: .8rem; font-weight: 700; text-align: center; }
+/* Locked (first player build): a small lock in the corner and a dashed edge; the card name and its plain guidance line
+   ("Finish Scenario 1 once to unlock for good") stay readable. The lock's words are kept for screen readers (sr-only). */
+.builder-lock { position: absolute; top: .45rem; right: .55rem; display: flex; align-items: center; color: var(--s2-butter); }
 .builder-lock[hidden] { display: none; }
-.builder-lock .ico { width: 1.1rem; height: 1.1rem; flex: none; color: var(--s2-butter); }
-.builder-tile[data-locked="true"] .start-tile-text { opacity: .45; }
+.builder-lock .ico { width: 1rem; height: 1rem; flex: none; }
+.builder-tile[data-locked="true"] { border-style: dashed; }
+.builder-tile[data-locked="true"] .start-tile-text { min-width: 0; opacity: .85; padding-right: .9rem; }
+/* The menu inherits white-space: nowrap; the locked guidance line may wrap onto a second line instead of being cut off. */
+.builder-tile[data-locked="true"] .start-tile-sub { white-space: normal; }
 
 /* ---- Demo 1 Woodland Builder: a fixed two-column floating card that fits 1280 x 720 and 1920 x 1080 with no scrolling.
    Existing theme tokens from the top of this file only (surfaces, lines, text, --s2-* floating-card tokens, --map-* /

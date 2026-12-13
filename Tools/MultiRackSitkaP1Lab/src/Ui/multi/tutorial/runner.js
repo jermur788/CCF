@@ -11,7 +11,7 @@ import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { createStarterWoodland } from '../dialogs/woodland.js';
 import { setLens } from '../modes/interactive.js';
 import { currentPlanProjection, showPane } from '../panels/work-plan.js';
-import { EXPLANATIONS, byId, hooks, isMultiLaneStand, recordBuilderUnlock, resetSessionUiState, state, treeLabel } from '../store.js';
+import { EXPLANATIONS, byId, hooks, isMultiLaneStand, isScenarioOneReplica, recordBuilderUnlock, resetSessionUiState, state, treeLabel } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -22,6 +22,7 @@ const ui = {
   news: false,
   renderKey: null,
   promptKey: null,
+  seenSessionId: null, // the woodland session the last render saw (a Scenario 1 Replica arriving pauses Scenario 1)
   starterLoading: false, // a quiet starter-woodland create is waiting for the page or the server
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
   starterWaitExpired: false, // the last quiet starter-woodland create gave up waiting for the page's start-up read
@@ -60,6 +61,9 @@ function snapshotOf(st) {
     economyEnabled: st.economyEnabled,
     economy: st.economy,
     recipe: st.recipe,
+    // The Woodland Builder's Scenario 1 Replica has the starter's recipe but is free play, so checks.js woodlandIsStarter
+    // never counts it as the tutorial's starter woodland (a stage started there builds a fresh starter instead).
+    scenarioOneReplica: isScenarioOneReplica(),
     // Phase 2 planting readouts (Chapter 2): the displayed racks' orders, saplings, shelters and spot patches. Read-only
     // engine data. On a stand of three or more racks this is only the racks on display, so the planted-sapling checks do
     // NOT read its planted list; they read wholeWoodland below.
@@ -334,6 +338,17 @@ function pauseLesson() {
   ui.renderKey = null;
   persist();
   queueRender();
+}
+
+// F-02: a free-play woodland (a Woodland Builder stand, including the Scenario 1 Replica) replaces a running Scenario 1
+// stage. The stage is paused exactly as "Pause lesson" does: its progress stays, the dock closes, and the Starting Menu's
+// Scenario 1 button picks it up again from that kept progress (Start or Continue). Other lessons (the controls tour) work on any woodland and are left alone.
+function exitScenarioOneStage() {
+  const lesson = activeLesson();
+  if (!lesson || lesson.scenarioId !== 'scenario-1') return false;
+  ui.pendingReplay = null;
+  pauseLesson();
+  return true;
 }
 
 function completeStep(lesson, entry, step, snapshot) {
@@ -1093,6 +1108,7 @@ async function createStarterQuietly(starter) {
 
 export function initTutorial() {
   progress = load();
+  hooks.exitGuidedTutorial = exitScenarioOneStage;
   for (const [lessonId, entry] of Object.entries(progress.lessons)) {
     const lesson = lessonById(lessonId);
     if (!isStartable(lesson) || !entry.completed) continue;
@@ -1166,9 +1182,18 @@ export function chooseScenarioOne() {
     createStarterQuietly({ ...lesson.starter, freshReplay: true });
     return plan.lessonId;
   }
-  applyScenarioOnePlan(plan);
   const alreadyStarter = state.view && lesson && CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter || null });
-  if (lesson && lesson.starter && !alreadyStarter) createStarterQuietly(lesson.starter);
+  const needsStarter = Boolean(lesson && lesson.starter && !alreadyStarter);
+  if (needsStarter && state.hasUnsavedProgress === true) {
+    // Start / Continue over unsaved work (for example an open Scenario 1 Replica): the create asks before discarding it, so
+    // the stage is only started once the new starter session exists, exactly like Replay above. Cancel keeps the open
+    // woodland in free play with nothing persisted (Repair 1, REV-03).
+    ui.pendingReplay = Object.freeze({ plan, fromSessionId: state.view ? state.view.sessionId : null });
+    createStarterQuietly(lesson.starter);
+    return plan.lessonId;
+  }
+  applyScenarioOnePlan(plan);
+  if (needsStarter) createStarterQuietly(lesson.starter);
   return plan.lessonId;
 }
 // Clears the records the plan names (Replay only) and starts its lesson.
@@ -1178,7 +1203,8 @@ function applyScenarioOnePlan(plan) {
   persist();
   startLesson(plan.lessonId);
 }
-// Runs on every tutorial render: a pending Replay is applied once the fresh starter session is on screen.
+// Runs on every tutorial render: a pending Replay (or a Start / Continue waiting on the unsaved-work guard) is applied once
+// the fresh starter session is on screen.
 function completePendingReplay(st) {
   const pending = ui.pendingReplay;
   if (!pending || !st.view || st.view.sessionId === pending.fromSessionId) return false;
@@ -1234,10 +1260,23 @@ function applyLensLimit(limit) {
   return true;
 }
 
+// The Scenario 1 Replica, or a Demo 1 rectangular builder stand (the server's recipe echo marks those; the Scenario 1
+// starter never carries the mark). Presentation only.
+function isFreePlayBuilderStand(st) {
+  return isScenarioOneReplica() || Boolean(st.recipe && st.recipe.demo1Rectangular === true);
+}
+
 export function tutorialAfterRender(st) {
   if (!progress || !st.view) return;
   completePendingReplay(st);
   maybeOpenOpening();
+  // A free-play Woodland Builder stand that arrives as a different woodland (a Load of a replica or builder save, or a page
+  // reload onto one) pauses a running Scenario 1 stage instead of running its step card there, as a builder Create does
+  // (Repair 1, REV-02). Not while this runner is itself building the starter (a stage chosen while the replica is open
+  // replaces it with a fresh starter).
+  const sessionChanged = ui.seenSessionId !== st.view.sessionId;
+  ui.seenSessionId = st.view.sessionId;
+  if (sessionChanged && !ui.starterLoading && !ui.pendingReplay && isFreePlayBuilderStand(st)) exitScenarioOneStage();
   const lesson = activeLesson();
   const entry = lesson ? lessonEntry(progress, lesson.lessonId) : null;
   let step = currentStep(lesson, entry);

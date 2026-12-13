@@ -135,7 +135,13 @@ internal sealed partial class PlayerApi
                                 "slot '" + slot + "' already holds a save; replacing it needs explicit confirmation");
 
                         var capturedState = multiHost.Current;
-                        (schemaVersion, bytes) = capturedState.Session.CaptureSaveBytes(request.Fence!, label, generation);
+                        // A Scenario 1 Replica keeps its free-play identity through Save -> Load (label marker, see
+                        // MultiApi.Demo1Builder.cs); every other woodland saves its label without that marker, so no other
+                        // save can ever be read back as a replica (Repair 1, REV-04).
+                        string savedLabel = IsScenarioOneReplicaState(capturedState)
+                            ? ScenarioOneReplicaSaveLabel(label)
+                            : WithoutScenarioOneReplicaSaveMarker(label, slot);
+                        (schemaVersion, bytes) = capturedState.Session.CaptureSaveBytes(request.Fence!, savedLabel, generation);
                         var marker = capturedState.Session.ProgressMarker();
                         result = saveV3Slots.Save(slot, bytes, request.ReplaceExisting);
                         // Publish before unlocking so survey load and later saves see the completed save.
@@ -224,7 +230,8 @@ internal sealed partial class PlayerApi
                     if (activeState.HasUnsavedProgress && request.ConfirmDiscardUnsaved != true)
                         throw new P1Refusal("WoodlandUnsavedProgress", "Discard unsaved progress and load this saved woodland?");
                     var (restoredSession, restoredExperiment, loadResult) = MultiAreaContinuation.RestoreFromV3(loaded.V3!);
-                    var candidate = MultiSessionHost.WrapRestoredV3(restoredSession, restoredExperiment);
+                    var candidate = WithScenarioOneReplicaBadgeIfSaved(
+                        MultiSessionHost.WrapRestoredV3(restoredSession, restoredExperiment), loaded.Header.Label);
                     multiHost.SwapLocked(candidate);
                     result = loadResult;
                 }

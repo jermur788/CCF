@@ -33,10 +33,46 @@ internal sealed partial class PlayerApi
     // sent on the 'custom' choice as a legacy Forest Maker rectangle): 40 x 40 m, 2 racks, Age 25, 1,800 stems/ha, pure Sitka
     // spruce, seed 20261130, Money off. Core's CreateSession opts that recipe into the central cleared extraction rack
     // (Year0RackClearance), so the replica is built by the same code as the tutorial starter and its trees are identical. Only
-    // the badge says "Scenario 1 Replica", so the page shows free play instead of the tutorial woodland; the badge is
-    // presentation only and is not saved (a saved replica reloads as the ordinary Scenario 1 starter stand).
+    // the badge says "Scenario 1 Replica", so the page shows free play instead of the tutorial woodland. The badge is
+    // presentation only: the host keeps it for the live session (so a page reload still sees it, GET api/multi/view), and a
+    // replica save carries a short marker at the end of its save label (ScenarioOneReplicaSaveMarker) so Load can put the
+    // badge back. No save schema or Core change: the label is the page server's own free-text field in the save header.
     internal const string ScenarioOneReplicaChoice = "scenario-1-replica";
     internal const string ScenarioOneReplicaBadgePrefix = "Scenario 1 Replica";
+    internal const string ScenarioOneReplicaSaveMarker = " [Scenario 1 Replica]";
+
+    private static bool IsScenarioOneReplicaState(MultiSessionState state) =>
+        state.Badge.StartsWith(ScenarioOneReplicaBadgePrefix + " · ", StringComparison.Ordinal);
+
+    // The save label of a replica: the player's label (or slot name) with the marker appended, shortened if needed so the
+    // whole label stays within Core's label limit. Printable ASCII in, printable ASCII out.
+    internal static string ScenarioOneReplicaSaveLabel(string label)
+    {
+        if (label.EndsWith(ScenarioOneReplicaSaveMarker, StringComparison.Ordinal)) return label;
+        int room = SitkaP1.Core.Phase1.Phase1SaveFormat.MaxLabelLength - ScenarioOneReplicaSaveMarker.Length;
+        string head = label.Length > room ? label[..room].TrimEnd() : label;
+        return head + ScenarioOneReplicaSaveMarker;
+    }
+
+    // The save label of any other woodland: a trailing replica marker is removed (repeatedly), falling back to the slot name
+    // if nothing is left, so only a real replica's save can carry it (Repair 1, REV-04; defensive, the page sends no label).
+    internal static string WithoutScenarioOneReplicaSaveMarker(string label, string slot)
+    {
+        string head = label;
+        while (head.EndsWith(ScenarioOneReplicaSaveMarker, StringComparison.Ordinal))
+            head = head[..^ScenarioOneReplicaSaveMarker.Length].TrimEnd();
+        return head.Length > 0 ? head : slot;
+    }
+
+    // A loaded save is a replica again only when its label carries the marker AND Core still says its stand is the
+    // Scenario 1 starter recipe with Money off; anything else keeps the badge Core restored.
+    internal static MultiSessionState WithScenarioOneReplicaBadgeIfSaved(MultiSessionState restored, string? savedLabel)
+    {
+        if (savedLabel is null || !savedLabel.EndsWith(ScenarioOneReplicaSaveMarker, StringComparison.Ordinal)) return restored;
+        if (restored.Recipe is not { } recipe || !Year0RackClearance.AppliesTo(recipe)) return restored;
+        if (restored.Session.SelectedModels.IsEconomyEnabled || IsScenarioOneReplicaState(restored)) return restored;
+        return restored with { Badge = ScenarioOneReplicaBadgePrefix + " · " + restored.Badge };
+    }
     private static readonly MultiDemo1Input ScenarioOneReplicaValues = new(40, 40, 2, 0, 0, false, Year0RackClearance.StarterSeed);
 
     private static ForestMakerRecipe ScenarioOneReplicaRecipe()

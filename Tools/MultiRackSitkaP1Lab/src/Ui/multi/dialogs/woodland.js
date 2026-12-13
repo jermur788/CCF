@@ -1370,6 +1370,9 @@ async function submitDemo1(confirmDiscardUnsaved) {
   document.documentElement.classList.remove('busy');
   if (outcome.kind === 'ok' && outcome.payload && outcome.payload.view) {
     const useLaneReads = outcome.payload.view.areas && outcome.payload.view.areas.length >= 3;
+    // A Woodland Builder stand is free play: a Scenario 1 stage that was running is paused here, before the new woodland is
+    // drawn, so its step card never runs on this stand (its progress is kept for the Starting Menu's Scenario 1 button).
+    if (typeof hooks.exitGuidedTutorial === 'function') hooks.exitGuidedTutorial();
     resetSessionUiState();
     // The replica has the Scenario 1 starter's recipe; the page names it by this session (store.js isScenarioOneReplica).
     state.scenarioOneReplicaSessionId = replica ? outcome.payload.view.sessionId : null;
