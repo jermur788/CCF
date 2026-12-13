@@ -52,10 +52,11 @@ const STARTER = Object.freeze({
 });
 const STARTER_CHECK = Object.freeze({ id: 'woodlandIsStarter' });
 // Live counters for the release steps (engine counts: Crop Trees marked, trees chosen to fell). Low "at least" gates that only
-// prove the work happened; they never grade how many trees the player chose. Stage 2's Crop Tree count is the same four Stage 1
-// already asks for, so a player who built their framework in Year 0 meets it without marking any new tree.
+// prove the work happened; they never grade how many trees the player chose. Stage 2 asks for at least one Crop Tree (Repair 1,
+// F-04): any framework from Year 0, of whatever size (an older Stage 1 asked for only two), meets it without a new mark, and a
+// player who starts Stage 2 with none is told to mark one.
 const STAGE1_RELEASE = Object.freeze({ minCrop: 4, minFells: 4 });
-const STAGE2_RELEASE = Object.freeze({ minCrop: 4, minFells: 2 });
+const STAGE2_RELEASE = Object.freeze({ minCrop: 1, minFells: 2 });
 // The upper safety guardrail for one thinning, in % of basal area. Shown as a caution only (runner.js); never checked.
 const GUARDRAIL = Object.freeze({ guardrail: 20 });
 
@@ -235,7 +236,7 @@ export const LESSON = Object.freeze({
       id: 'execute1',
       kind: 'action',
       prompt: 'Execute your first thinning.',
-      note: 'Your Work Plan is approved. Read the listed trees once more, then execute it: only Execute fells a tree.\n\nIf the reduction is above about 20%, you can still cancel the approval and take a few trees back out first.',
+      note: 'Your Work Plan is approved. Read the listed trees once more, then execute it: only Execute fells a tree.\n\nIf the reduction is above about 20%, or you want to change a release, go back to the Tree tab and tick or untick a competitor: the plan returns to draft with every tree in it kept, so you can take a few trees back out in the Work Plan. Then approve it again.',
       how: 'In the Work Plan (top right), click Execute and confirm. Watch Avg diameter and Basal area update in the status bar.',
       why: 'Checking the plan as a whole lets you judge the weight of the cut before you commit. Approving is a pause to check; only Execute fells a tree.',
       // Every execution since the first Crop Tree step counts (the step reads that step's baseline), and the step waits until
@@ -293,7 +294,7 @@ export const LESSON = Object.freeze({
 
 // Stage 2 (Year 4 to 8): review the growth of the Crop Trees the player already has and give the crowded ones a follow-up
 // release (playtest UI pass 2026-12-12). The quick keys moved to Stage 1, so this stage no longer asks for a brand-new Crop
-// Tree: its release check counts the four Crop Trees Stage 1 already asks for, met without marking anything new. Step ids
+// Tree: its release check asks for at least one Crop Tree (STAGE2_RELEASE), met by any Year-0 framework. Step ids
 // that main.js maps to a next-action highlight (compare1, competitors, wave2, execute, advance2) are reused where the step
 // does the same job. Steps of the older list (candidates, crop, mark) are gone; runner.js reopens stored progress at the first
 // unfinished step. No encyclopedia deep link is keyed to this lesson yet, so its cards show no "Read in the Encyclopedia" link.
@@ -306,7 +307,7 @@ export const STAGE_2 = Object.freeze({
   title: 'Stage 2: Growth Review & Follow-up Thinning',
   chapterLabel: 'Stage 2',
   blurb: 'Year 4 to 8. See how your Crop Trees have grown since Year 0, find the ones whose crowns are closing in again, and give them a gentle follow-up release before stepping forward to Year 8.',
-  intro: 'Four years on, the canopy is closing in again. In this stage you will compare your first Crop Tree with how it started, review the growth of every Crop Tree you chose in Year 0, and remove the one or two rivals that have grown back into the crowded ones. Your Crop Tree framework is already in place, so there is nothing new to mark unless you see a real gap. Then you will step forward to Year 8.',
+  intro: 'Four years on, the canopy is closing in again. In this stage you will compare your first Crop Tree with how it started, review the growth of every Crop Tree you chose in Year 0, and remove the one or two rivals that have grown back into the crowded ones. If you marked Crop Trees in Year 0, your framework is already in place and there is nothing new to mark unless you see a real gap; if you start this stage without any, mark at least one first. Then you will step forward to Year 8.',
   starter: STARTER,
   simplify: Object.freeze({ chapter: 1 }),
   lenses: Object.freeze(['woodland']),
@@ -357,11 +358,11 @@ export const STAGE_2 = Object.freeze({
       id: 'wave2',
       kind: 'action',
       prompt: 'Give your crowded Crop Trees a follow-up release.',
-      note: 'Work round your Crop Trees across both racks. Where a crown is closing in, tick the 1 or 2 rivals pressing hardest (press 1 to 5) and press Spacebar to add them to the Fell Plan. Leave a Crop Tree alone if its crown still has room.\n\nYou do not need any new Crop Trees: only mark one (right-click or C) if you find a real gap about 10–12 m from the others. Keep an eye on the planned basal-area reduction in the Work Plan tab: about 20% is a safe upper limit for one thinning, and this one will usually be lighter.',
+      note: 'Work round your Crop Trees across both racks. Where a crown is closing in, tick the 1 or 2 rivals pressing hardest (press 1 to 5) and press Spacebar to add them to the Fell Plan. Leave a Crop Tree alone if its crown still has room.\n\nIf you already have Crop Trees from Year 0, you do not need any new ones: only mark one (right-click or C) if you find a real gap about 10–12 m from the others, or if you have none yet. Keep an eye on the planned basal-area reduction in the Work Plan tab: about 20% is a safe upper limit for one thinning, and this one will usually be lighter.',
       how: 'Click the map and press Tab to step to each Crop Tree, press 1 to 5 to tick its rivals, then Spacebar. Press Q or E (or [ and ]) to move between racks. Z undoes your last mark.',
       why: 'Releasing the crowded Crop Trees again keeps their crowns growing, and a light second thinning builds a wind-firm stand, because each Crop Tree grows a wider crown and a sturdier stem as its rivals go.',
       // Counts from the stage's first step, so rivals queued (or executed) on the earlier steps count too. The Crop Tree count
-      // is whole-woodland: the framework from Year 0 meets it, so no new Crop Tree is ever required.
+      // is whole-woodland and only needs one: any framework from Year 0 meets it, so no new Crop Tree is required.
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'cropTreesMarkedAndReleased', params: STAGE2_RELEASE })]) }),
       baselineFrom: 'compare1',
       progress: Object.freeze({ kind: 'cropRelease', params: STAGE2_RELEASE }),

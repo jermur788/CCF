@@ -5,7 +5,7 @@ import { el, fill, fixed, label, plural, technicalPlan } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition, resetReasonPicker } from './panels/fell-draft.js';
 import { pruneAvailability } from './panels/inspector.js';
 import { ecoOrderList, orderList, pruneList, renderReceipt, showPane } from './panels/work-plan.js';
-import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, recordMarkUndo, referenceIn, resetSessionUiState, selectedId, state } from './store.js';
+import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, recordMarkUndo, referenceIn, resetSessionUiState, selectedId, state } from './store.js';
   // ---- Work Plan commands (Fell, Prune, ClearUndergrowth, Plant, Shelter, SpotClear, Crop, Approve, Cancel, Execute, Year +1) ----
 
   // Reads the replacement frame after the server answered a command, and returns true only if it was published.
@@ -946,6 +946,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
 
   export function onApprove() {
     run('api/multi/plan/approve', { fence: currentFence() }, label('MultiApprove'), (payload) => {
+      state.planReturnedToDraft = null;
       const prunes = payload.stage4 ? payload.stage4.approvedPrunes.map((o) => treeLabel(o.treeId)) : [];
       const clears = payload.ecology ? (payload.ecology.approvedClear || []).map((c) => 'Cell(' + c.column + ',' + c.row + ')') : [];
       const plants = payload.ecology ? (payload.ecology.approvedPlanting || []).map((p) => p.orderId) : [];
@@ -954,6 +955,108 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
         '. Zero ecology changed.');
     }, 'plan-heading');
   }
+
+  // ---- Playtest UI pass Repair 1 (F-01): edit an approved plan without executing it or losing its orders -----------------
+  // The engine has no "back to draft" command: api/multi/plan/cancel withdraws the approval and DISCARDS its orders
+  // (MultiAreaContinuation.Commands.Plan.cs CancelApproved). So the page does it with existing calls only: it copies every
+  // approved order first, cancels the approval, then queues each order again through the same add call that created it
+  // (Fell with its own recorded reason, Prune, ClearUndergrowth, Plant / Shelter / SpotClear in their listed order, Salvage
+  // choice), one at a time on the current fence. Every value sent is copied from the engine's own approved lists; nothing is
+  // computed here. If the cancel is refused nothing has changed. If an order cannot be queued again, the queue stops, the
+  // orders already back stay pending, and an alert names exactly which orders were not restored (an unconfirmed reply
+  // locks commands until a re-read, like every other command). Returns true when the plan is back in draft with every order.
+  export function approvedOrderSteps() {
+    const view = state.view;
+    if (!view || !view.approved) return [];
+    const steps = [];
+    for (const o of view.approved.orders) {
+      steps.push({ what: treeLabel(o.treeId) + ' (Fell)', path: 'api/multi/pending/add', body: (fence) => ({ fence, areaId: o.areaId, treeId: o.treeId, reason: o.reason }) });
+    }
+    for (const o of approvedPrunes()) {
+      steps.push({ what: treeLabel(o.treeId) + ' (Prune)', path: 'api/multi/prune/add', body: (fence) => ({ fence, areaId: o.areaId, treeId: o.treeId }) });
+    }
+    for (const c of approvedClears()) {
+      steps.push({ what: 'Cell (' + c.column + ', ' + c.row + ') (ClearUndergrowth)', path: 'api/multi/clear/add',
+        body: (fence) => ({ fence, areaId: c.areaId, column: c.column, row: c.row }) });
+    }
+    const plantPaths = { Plant: 'api/multi/plant/add', Shelter: 'api/multi/shelter/add', SpotClear: 'api/multi/spot-clear/add' };
+    for (const p of approvedPlantings()) {
+      if (!plantPaths[p.kind]) return null; // an order kind this page cannot queue again: refuse rather than lose it
+      steps.push({ what: p.orderId + ' (' + p.kind + ')', path: plantPaths[p.kind],
+        body: (fence) => (p.kind === 'Plant' ? { fence, areaId: p.areaId, speciesId: p.speciesId, xM: p.xm, zM: p.zm } : { fence, areaId: p.areaId, xM: p.xm, zM: p.zm }) });
+    }
+    for (const o of approvedSalvage()) {
+      steps.push({ what: o.deadwoodId + ' (Salvage)', path: 'api/multi/salvage/set', body: (fence) => ({ fence, deadwoodId: o.deadwoodId, choice: o.choice }) });
+    }
+    return steps;
+  }
+
+  export async function returnApprovedPlanToDraft() {
+    if (!state.view || !state.view.approved || state.busy || state.batch || state.queueRunning || refusedByLock('Return the plan to draft')) return false;
+    const steps = approvedOrderSteps();
+    if (steps === null || steps.length === 0) {
+      showAlert([el('p', { class: 'alert-title' }, 'The approved plan was not changed'),
+        el('p', null, 'It holds an order this page cannot put back in the plan by itself. Execute it, or cancel the approval in the Work Plan (its orders are discarded).')]);
+      return false;
+    }
+    const multiLane = () => isMultiLaneStand();
+    state.queueRunning = true;
+    const release = takeBusy(true);
+    renderCommandGate();
+    let restored = 0;
+    let stoppedAt = null;
+    let detail = '';
+    try {
+      const cancel = await call('api/multi/plan/cancel', { fence: currentFence() });
+      if (cancel.kind !== 'ok') {
+        if (cancel.kind === 'refused') {
+          await applyOrRefreshFrame(cancel.payload, multiLane(), 'Return the plan to draft');
+          showRefusal('Return the plan to draft', cancel.payload.refusal);
+        } else if (cancel.kind === 'guard') {
+          showGuardRefusal('Return the plan to draft', cancel.status, cancel.error);
+        } else if (cancel.kind !== 'locked') {
+          lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
+            'Return the plan to draft: no confirmed result was received for the cancel. Re-read before changing the plan.');
+        }
+        return false;
+      }
+      if (!(await applyOrRefreshFrame(cancel.payload, multiLane(), 'Return the plan to draft'))) { stoppedAt = 0; detail = 'the woodland could not be re-read'; return false; }
+      for (let i = 0; i < steps.length; i++) {
+        const outcome = await call(steps[i].path, steps[i].body(currentFence()));
+        if (outcome.kind === 'ok' && (await applyOrRefreshFrame(outcome.payload, multiLane(), 'Return the plan to draft'))) { restored += 1; continue; }
+        stoppedAt = i;
+        if (outcome.kind === 'refused') {
+          detail = outcome.payload.refusal.message;
+          await applyOrRefreshFrame(outcome.payload, multiLane(), 'Return the plan to draft');
+        } else if (outcome.kind === 'ok') {
+          detail = 'the woodland could not be re-read after it was queued';
+        } else if (outcome.kind === 'guard') {
+          detail = outcome.error.message;
+        } else if (outcome.kind !== 'locked') {
+          detail = 'no confirmed reply';
+          lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
+            'Return the plan to draft: putting ' + steps[i].what + ' back gave no confirmed result. Re-read and check the Work Plan.');
+        }
+        return false;
+      }
+      state.planReturnedToDraft = { count: restored };
+      announce(PLAN_RETURNED_TEXT + ' ' + plural(restored, 'order is', 'orders are') + ' back in the plan.');
+      return true;
+    } finally {
+      state.queueRunning = false;
+      release();
+      if (stoppedAt !== null) {
+        const missing = steps.slice(stoppedAt).map((step) => step.what);
+        showAlert([el('p', { class: 'alert-title' }, 'The plan is back in draft, but not every order could be put back'),
+          el('p', null, plural(restored, 'order was', 'orders were') + ' put back. Not restored' + (detail ? ' (' + detail + ')' : '') + ': ' + missing.join(', ') + '.'),
+          rereadButton()]);
+      }
+      if (hooks.renderAll) hooks.renderAll();
+      // Competition readings that arrived while the queue held the page busy were dropped; read the selected tree's again.
+      if (!state.lock && state.competitionTarget && state.competitionTag !== hooks.competitionTag()) refreshCompetition();
+    }
+  }
+  export const PLAN_RETURNED_TEXT = 'Plan returned to draft — approve again when ready.';
 
   export function onCancelApproved() {
     run('api/multi/plan/cancel', { fence: currentFence() }, label('MultiCancelApproved'),
@@ -1054,6 +1157,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
       executionKey: confirmation.executionKey,
     };
     run('api/multi/plan/execute', request, label('MultiExecute'), (payload) => {
+      state.planReturnedToDraft = null;
       const execution = payload.execution;
       state.lastExecution = {
         executionKey: execution.executionKey,

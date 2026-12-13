@@ -4,7 +4,7 @@
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, orderSpatially, screenXKeyM, settleWithin, shouldHandleTab, storedDraftHasTicks, tabStepHeading, tabStepOutcome } from './candidate-cycling.js';
-import { onBatchPruneQueue, onExtendAccept, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
+import { returnApprovedPlanToDraft, onBatchPruneQueue, onExtendAccept, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
@@ -2004,18 +2004,21 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     return viaPane('plan', inDom(byId('approve')) ? byId('approve') : null);
   }
   // A release wave: an approved plan goes to Execute; otherwise the inspected tree's Crop / Add, else Approve.
-  // Playtest UI pass (2026-12-12), Work Plan lockup: with the Work Plan tab open this used to highlight Approve in the middle
-  // of a release wave (the step's copy sends the player to that tab to read the reduction). Approving locks the plan: every
-  // competitor tick, the 1-5 keys and Add to Fell plan are refused until the plan is executed, so the wave could not be
-  // finished. The highlight now leads back to the Tree tab while the wave is open; Approve is highlighted only by the steps
-  // that ask for it (thin20, execute1, execute).
-  function releaseWaveControl() {
+  // approveInWave = true (Chapter 2 wave3, Stage 2 wave2, the controls lesson): steps that approve and execute inside the wave
+  // keep the Approve highlight while the Work Plan tab is open, exactly as before this pass.
+  // approveInWave = false (Stage 1 wave1 only; playtest UI pass 2026-12-12, Repair 1 F-02): that wave is followed by its own
+  // approve step (thin20) and its copy sends the player to the Work Plan tab to read the reduction, so pointing at Approve
+  // there invited an approval mid-wave. It leads back to the Tree tab and the tree controls instead.
+  function releaseWaveControl(approveInWave = false) {
     if (state.view && state.view.approved) return planControl();
+    const pane = byId('side').getAttribute('data-pane');
     const treeControl = treeReleaseControl();
+    if (approveInWave && pane === 'plan' && !state.inspectorCollapsed && inDom(byId('approve'))) return { node: byId('approve'), role: 'action' };
     if (treeControl) return viaPane('tree', treeControl);
-    if (byId('side').getAttribute('data-pane') === 'plan' && !state.inspectorCollapsed) return { node: document.querySelector('[data-pane-button="tree"]'), role: 'tab' };
-    return state.view && state.view.pending.length > 0 ? planControl() : null;
+    if (approveInWave) return state.view && state.view.pending.length > 0 ? planControl() : null;
+    return pane !== 'tree' && !state.inspectorCollapsed ? { node: document.querySelector('[data-pane-button="tree"]'), role: 'tab' } : null;
   }
+  const approvingWaveControl = () => releaseWaveControl(true);
   function advanceControl() {
     const skip = byId('skip-review');
     return { node: onScreen(skip) ? skip : byId('advance'), role: 'action' };
@@ -2056,14 +2059,14 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     advance1: advanceControl,
     // Then vs. Now lives in History (the drawer): its button until the drawer is open, then the comparison itself.
     compare1: () => action(state.historyOpen && inDom(byId('history-then-now')) ? byId('history-then-now') : byId('history-open')),
-    wave2: releaseWaveControl,
+    wave2: approvingWaveControl,
     advance2: advanceControl,
-    wave3: releaseWaveControl,
+    wave3: approvingWaveControl,
     finalReview: advanceControl,
     historyOpen: () => action(byId('history-open')),
     'select-rack': () => action(byId('woodland-minimap')),
     'lenses-tools': () => action(byId('lens-bar')),
-    'crop-and-competitors': releaseWaveControl,
+    'crop-and-competitors': approvingWaveControl,
     'review-approve': planControl,
     execute: planControl,
     'advance-history': advanceControl,
@@ -2795,13 +2798,25 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   function toggleCompetitorRank(areaId, treeId, rank, pressed, disabled = false) {
     const reason = blockedReason(areaId, treeId);
     const cropGate = competitorCropGateActive();
-    if (disabled || reason || state.view?.approved || state.lock || state.batch || cropGate) {
+    if (disabled || reason || state.lock || state.batch || state.queueRunning || cropGate) {
       if (!reason && cropGate) { announce(CROP_GATE_TEXT); return; }
-      announce('Competitor ' + rank + ', ' + treeLabel(treeId) + ', cannot be chosen: ' +
-        (reason || (state.view?.approved ? 'the plan is approved, so editing is locked' : 'please wait')) + '.');
+      announce('Competitor ' + rank + ', ' + treeLabel(treeId) + ', cannot be chosen: ' + (reason || 'please wait') + '.');
       return;
     }
-    toggleDraft(treeId, !pressed);
+    tickCompetitor(treeId, !pressed);
+  }
+
+  // Every competitor tick (checkbox, 1-5, a numbered badge on the map) goes through here. Repair 1 (F-01): with an approved
+  // plan the first tick returns the plan to draft with every order kept (commands.js returnApprovedPlanToDraft, existing
+  // calls only), then the tick is made; nothing is executed and nothing in the plan is lost. If the plan could not be put back
+  // in draft, the tick is not made and the alert says why.
+  async function tickCompetitor(treeId, on) {
+    if (state.view && state.view.approved) {
+      const areaId = state.areaId;
+      if (!(await returnApprovedPlanToDraft())) { renderAll(); return; }
+      if (state.areaId !== areaId) return;
+    }
+    toggleDraft(treeId, on);
   }
 
   async function handleMapIntent(intent) {
@@ -3819,7 +3834,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     }
     byId('competition-content').addEventListener('change', (event) => {
       const box = event.target.closest('[data-draft]');
-      if (box) toggleDraft(box.getAttribute('data-draft'), box.checked);
+      if (box) tickCompetitor(box.getAttribute('data-draft'), box.checked);
     });
     byId('draft-clear').addEventListener('click', clearDraft);
     // Dismissing the Add result re-renders only that box, so the next-action highlight is moved here as well.

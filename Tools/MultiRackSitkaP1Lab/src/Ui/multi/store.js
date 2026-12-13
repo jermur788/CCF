@@ -464,6 +464,8 @@
     mapPick: 0,
     cellPick: 0,
     batchResultOpen: false,
+    // Repair 1 (F-01): set when an edit returned an approved plan to draft with its orders ({ count }); cleared on Approve.
+    planReturnedToDraft: null,
     batch: null,
     batchResult: null,
     lock: null,
@@ -747,6 +749,7 @@
   // Drops every local selection, draft, preview, in-flight request token and cached panel state when the server
   // replaces the active session (Save/Load restore or launch-time Money On/Off fresh Year-0 session).
   export function resetSessionUiState() {
+    state.planReturnedToDraft = null;
     // A successful New woodland or Load replaces the woodland, and the server ends any survey inspection in that same
     // commit, so the page drops its inspection screen too.
     state.inspection = null;
@@ -1154,6 +1157,15 @@
   //   turntable.js ghostOpacityScaleOf turns the percentage into an opacity factor; 50 % is the look before this setting).
   export const BRIGHTNESS_STORAGE_KEY = 'ccf-view-brightness';
   export const BRIGHTNESS = Object.freeze({ min: 0.75, max: 1.45, step: 0.05, defaultValue: 1 });
+  // The brightness percentages multi.css has a rule for (:root[data-view-brightness="NN"]; 100 = as drawn, no rule needed).
+  // Keep this list and those rules together. applyBrightness only ever writes one of these values (the nearest), so a
+  // change to BRIGHTNESS above can never produce an attribute with no matching rule (Repair 1, F-06).
+  export const BRIGHTNESS_CSS_PERCENTS = Object.freeze([75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 135, 140, 145]);
+  export function brightnessCssPercent(value) {
+    const wanted = Math.round(Number(value) * 100);
+    if (!Number.isFinite(wanted)) return 100;
+    return BRIGHTNESS_CSS_PERCENTS.reduce((best, p) => (Math.abs(p - wanted) < Math.abs(best - wanted) ? p : best), 100);
+  }
   export const INSPECT_CONTRAST_STORAGE_KEY = 'ccf-inspect-contrast';
   export const INSPECT_CONTRAST = Object.freeze({ min: 0, max: 100, step: 5, defaultValue: 55 });
 
@@ -1185,7 +1197,7 @@
   export function applyBrightness(value) {
     const valid = validSetting(BRIGHTNESS, value);
     displaySettings.brightness = valid;
-    if (typeof document !== 'undefined' && document.documentElement?.dataset) document.documentElement.dataset.viewBrightness = String(Math.round(valid * 100));
+    if (typeof document !== 'undefined' && document.documentElement?.dataset) document.documentElement.dataset.viewBrightness = String(brightnessCssPercent(valid));
     return valid;
   }
   applyBrightness(displaySettings.brightness);
