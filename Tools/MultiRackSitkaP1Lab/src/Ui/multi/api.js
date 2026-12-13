@@ -1,6 +1,6 @@
 // S0c provenance: api.js [L2] — section(s) 3, 5 from multi.js
 import { el, label, plural } from './dom.js';
-import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds } from './store.js';
+import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds } from './store.js';
   // ---- talking to the local session process ---------------------------------------------------------------------------
 
   export function currentFence() {
@@ -752,10 +752,9 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
     state.economy = state.economyEnabled ? (payload.economy || null) : null;
     if (typeof payload.hasUnsavedProgress === 'boolean') state.hasUnsavedProgress = payload.hasUnsavedProgress;
     if ('recipe' in payload) state.recipe = payload.recipe || null;
-    if (payload.experimentBadge) state.experimentBadge = payload.experimentBadge;
-    else if (payload.ecology && payload.ecology.experimentBadge) state.experimentBadge = payload.ecology.experimentBadge;
-    // A badge belongs to one session: never carry it over to a different woodland (store.js isScenarioOneReplica reads it).
-    else if (payload.view && payload.view.sessionId !== prevSessionId) state.experimentBadge = null;
+    // A command reply carries only Core's unprefixed badge, so it never downgrades the host badge of the same session
+    // (store.js badgeAfterReply; Repair 1, REV-01: a reloaded or loaded Scenario 1 Replica stays the replica).
+    state.experimentBadge = badgeAfterReply(state.experimentBadge, prevSessionId, payload);
     if (state.standOverview && (!state.view || !Array.isArray(state.standOverview.areas) || state.standOverview.areas.length < 3 ||
         JSON.stringify(state.standOverview.fence) !== JSON.stringify(currentFence()))) {
       state.standOverview = null;

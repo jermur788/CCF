@@ -1028,6 +1028,20 @@
   export function badgeIsScenarioOneReplica(badge) {
     return typeof badge === 'string' && badge.startsWith(SCENARIO_ONE_REPLICA_BADGE_PREFIX);
   }
+  // The woodland badge to keep after a reply (api.js publishPayload). The top-level experimentBadge is the host's own name
+  // for the live session and keeps the "Scenario 1 Replica · " prefix; only the view / stand / create / load replies send it.
+  // ecology.experimentBadge is Core's raw text WITHOUT that prefix and rides on every command reply, so it may only fill the
+  // badge for a woodland the page has no badge for yet. Letting it overwrite a known badge of the same session turned a
+  // reloaded or loaded Scenario 1 Replica into the "Tutorial woodland" on its first command (Repair 1, REV-01). A badge
+  // belongs to one session: it is never carried over to a different woodland. Pure: no state is read or written.
+  export function badgeAfterReply(currentBadge, prevSessionId, payload) {
+    const hostBadge = payload && payload.experimentBadge ? payload.experimentBadge : null;
+    const coreBadge = payload && payload.ecology && payload.ecology.experimentBadge ? payload.ecology.experimentBadge : null;
+    if (hostBadge) return hostBadge;
+    const sessionChanged = Boolean(payload && payload.view) && payload.view.sessionId !== prevSessionId;
+    if (sessionChanged) return coreBadge;
+    return currentBadge || coreBadge;
+  }
   export function isScenarioOneReplica() {
     const v = state.view;
     if (!v) return false;

@@ -54,6 +54,16 @@ internal sealed partial class PlayerApi
         return head + ScenarioOneReplicaSaveMarker;
     }
 
+    // The save label of any other woodland: a trailing replica marker is removed (repeatedly), falling back to the slot name
+    // if nothing is left, so only a real replica's save can carry it (Repair 1, REV-04; defensive, the page sends no label).
+    internal static string WithoutScenarioOneReplicaSaveMarker(string label, string slot)
+    {
+        string head = label;
+        while (head.EndsWith(ScenarioOneReplicaSaveMarker, StringComparison.Ordinal))
+            head = head[..^ScenarioOneReplicaSaveMarker.Length].TrimEnd();
+        return head.Length > 0 ? head : slot;
+    }
+
     // A loaded save is a replica again only when its label carries the marker AND Core still says its stand is the
     // Scenario 1 starter recipe with Money off; anything else keeps the badge Core restored.
     internal static MultiSessionState WithScenarioOneReplicaBadgeIfSaved(MultiSessionState restored, string? savedLabel)

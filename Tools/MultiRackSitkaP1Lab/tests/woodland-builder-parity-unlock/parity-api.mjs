@@ -18,6 +18,9 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+// The page's own badge rule (api.js publishPayload -> store.js badgeAfterReply), so this test replays exactly what the page
+// does with each reply (Repair 1, REV-01).
+import { badgeAfterReply } from '../../src/Ui/multi/store.js';
 
 const lab = fileURLToPath(new URL('../../', import.meta.url));
 const dll = process.env.DLL || join(lab, 'src/Ui/bin/Release/net8.0/sitkap1-ui.dll');
@@ -274,6 +277,93 @@ try {
   await newWoodland(stands[2].body);
   const sv5 = await http('api/multi/save', { fence, slot: 'builder-slot', replaceExisting: false });
   ok(sv5.status === 200 && sv5.payload.saved.label === 'builder-slot', 'builder stand save: label unchanged');
+
+  // ---- 3. Repair 1, REV-01: replica identity through every command route after a reload and after Save -> Load ------------
+  // After a reload or a Load the page has no pinned replica session (only the builder Create pins one), so the badge alone
+  // names the replica. Each route's reply is fed through the page's badge rule exactly as api.js publishPayload does; the
+  // replica must still be named afterwards, and the host's own view read must agree.
+  const ROUTES = ['crop/mark', 'habitat/mark', 'competition', 'hit', 'cell', 'pending/add', 'pending/remove', 'extend-treatment/accept',
+    'plant/add', 'plan/approve', 'plan/execute', 'year/advance', 'year/skip'];
+  const identityRun = async (tag) => {
+    const start = await readView();
+    let badge = start.experimentBadge; // what the page holds after the reload / Load reply
+    let sessionId = start.view.sessionId;
+    const coreBadges = new Set();
+    const seen = [];
+    ok(badge && badge.startsWith(REPLICA_PREFIX), tag + ': the page starts with the replica badge ("' + badge + '")');
+    const feed = async (route, reply) => {
+      const payload = reply.payload;
+      if (payload && payload.ecology && payload.ecology.experimentBadge) coreBadges.add(payload.ecology.experimentBadge);
+      if (payload && payload.view) {
+        badge = badgeAfterReply(badge, sessionId, payload);
+        sessionId = payload.view.sessionId;
+      }
+      const host = await readView();
+      const okRoute = (reply.status === 200) && Boolean(payload && payload.view) && badge.startsWith(REPLICA_PREFIX) &&
+        (host.experimentBadge || '').startsWith(REPLICA_PREFIX) && host.view.sessionId === sessionId;
+      ok(okRoute, tag + ': ' + route + ' (status ' + reply.status + ') keeps "Scenario 1 Replica" on the page and on the host');
+      if (!okRoute && payload && payload.refusal) console.log('  refusal: ' + JSON.stringify(payload.refusal));
+      seen.push(route);
+    };
+    const view = start.view;
+    const src = view.areas[0];
+    const trees = [...living(src)].sort((a, b) => b.dbhCm - a.dbhCm || (a.treeId < b.treeId ? -1 : 1));
+    const cropTree = trees[0];
+    const rivals = trees.filter((t) => t !== cropTree).map((t) => ({ t, d: dist(cropTree, t) })).filter((e) => e.d > 0)
+      .sort((a, b) => a.d - b.d || (a.t.treeId < b.t.treeId ? -1 : 1)).slice(0, 3).map((e) => e.t);
+    const habitatTree = trees.filter((t) => t !== cropTree && !rivals.includes(t)).slice(-1)[0];
+    await feed('crop/mark', await command('api/multi/crop/mark', { areaId: src.areaId, treeId: cropTree.treeId }));
+    await feed('habitat/mark', await command('api/multi/habitat/mark', { areaId: src.areaId, treeId: habitatTree.treeId }));
+    await feed('competition', await http('api/multi/competition', { fence, areaId: src.areaId, treeId: cropTree.treeId }));
+    await feed('hit', await http('api/multi/hit', { fence, areaId: src.areaId, u: cropTree.xm, v: cropTree.zm }));
+    await feed('cell', await http('api/multi/cell', { fence, areaId: src.areaId, column: 0, row: 0 }));
+    for (const t of rivals) await feed('pending/add', await command('api/multi/pending/add', { areaId: src.areaId, treeId: t.treeId, reason: 'Release the Crop Tree' }));
+    await feed('pending/remove', await command('api/multi/pending/remove', { areaId: src.areaId, treeId: rivals[0].treeId }));
+    await command('api/multi/pending/add', { areaId: src.areaId, treeId: rivals[0].treeId, reason: 'Release the Crop Tree' });
+    const pv = await http('api/multi/extend-treatment/preview', { fence, sourceRackId: src.areaId });
+    if (pv.status === 200) {
+      await feed('extend-treatment/accept', await command('api/multi/extend-treatment/accept', { sourceRackId: src.areaId, previewKey: pv.payload.previewKey }));
+    } else {
+      ok(false, tag + ': Extend Treatment preview for the accept step (status ' + pv.status + ')');
+    }
+    // Plant one sessile oak in an open spot of the source rack (2.4 m from every stem).
+    const xs = (src.polygon || []).map((q) => q.xm), zs = (src.polygon || []).map((q) => q.zm);
+    let spot = null;
+    for (let x = Math.min(...xs) + 1; x < Math.max(...xs) - 1 && !spot; x += 0.5) {
+      for (let z = Math.min(...zs) + 1; z < Math.max(...zs) - 1 && !spot; z += 0.5) {
+        if (src.trees.every((t) => dist(t, { xm: x, zm: z }) > 1.2)) spot = { xm: x, zm: z };
+      }
+    }
+    if (spot) await feed('plant/add', await command('api/multi/plant/add', { areaId: src.areaId, speciesId: 'sessile-oak', xM: spot.xm, zM: spot.zm }));
+    else ok(false, tag + ': an open planting spot for plant/add');
+    const ap = await command('api/multi/plan/approve', {});
+    await feed('plan/approve', ap);
+    const approved = ap.payload && ap.payload.view && ap.payload.view.approved;
+    if (approved) await feed('plan/execute', await command('api/multi/plan/execute', { planId: approved.planId, executionKey: approved.executionKey }));
+    else ok(false, tag + ': an approved plan to execute');
+    await feed('year/advance', await command('api/multi/year/advance', { consentToCancelWork: false }));
+    const yearNow = (await readView()).view.source.ecologicalYear;
+    await feed('year/skip', await command('api/multi/year/skip', { targetYear: yearNow + 4 }));
+    ok(ROUTES.every((route) => seen.includes(route)), tag + ': every listed route was exercised (' + seen.length + ' replies)');
+    ok([...coreBadges].every((b) => !b.startsWith(REPLICA_PREFIX)) && coreBadges.size > 0,
+      tag + ': the replies carried only Core\'s unprefixed ecology badge (the case REV-01 broke), and the page still kept the replica');
+  };
+  await newWoodland({ choice: 'scenario-1-replica' });
+  await identityRun('REV-01 after reload');
+  // Save a fresh replica, open something else, then Load it back.
+  await newWoodland({ choice: 'scenario-1-replica' });
+  const sv6 = await http('api/multi/save', { fence, slot: 'rev01-replica', replaceExisting: false });
+  ok(sv6.status === 200, 'REV-01 replica saved for the Save -> Load run');
+  await newWoodland({ choice: 'custom', recipe: STARTER_RECIPE, siteMoisture: 'NeutralLegacy' });
+  const ld3 = await http('api/multi/load', { fence, slot: 'rev01-replica', confirmDiscardUnsaved: true });
+  fence = fenceOf((await readView()).view);
+  ok(ld3.status === 200 && (ld3.payload.experimentBadge || '').startsWith(REPLICA_PREFIX), 'REV-01 Save -> Load: the replica is back');
+  await identityRun('REV-01 after Save -> Load');
+  // REV-02 relies on the recipe echo marking Demo 1 rectangular stands (and never the replica or the starter).
+  await newWoodland(stands[2].body);
+  ok((await readView()).recipe.demo1Rectangular === true, 'REV-02 a builder stand\'s recipe echo carries demo1Rectangular: true');
+  await newWoodland({ choice: 'scenario-1-replica' });
+  ok((await readView()).recipe.demo1Rectangular !== true, 'REV-02 the replica\'s recipe echo does not');
 
   console.log('\nPARITY MATRIX (ability x stand):');
   const cols = ['marks', 'competitors', 'candidates', 'undo', 'extendTreatment', 'planting', 'approveExecute', 'multiCycleSkip', 'history', 'regeneration'];

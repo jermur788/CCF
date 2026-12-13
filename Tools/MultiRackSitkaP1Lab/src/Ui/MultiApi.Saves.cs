@@ -136,8 +136,11 @@ internal sealed partial class PlayerApi
 
                         var capturedState = multiHost.Current;
                         // A Scenario 1 Replica keeps its free-play identity through Save -> Load (label marker, see
-                        // MultiApi.Demo1Builder.cs); every other woodland saves the label exactly as before.
-                        string savedLabel = IsScenarioOneReplicaState(capturedState) ? ScenarioOneReplicaSaveLabel(label) : label;
+                        // MultiApi.Demo1Builder.cs); every other woodland saves its label without that marker, so no other
+                        // save can ever be read back as a replica (Repair 1, REV-04).
+                        string savedLabel = IsScenarioOneReplicaState(capturedState)
+                            ? ScenarioOneReplicaSaveLabel(label)
+                            : WithoutScenarioOneReplicaSaveMarker(label, slot);
                         (schemaVersion, bytes) = capturedState.Session.CaptureSaveBytes(request.Fence!, savedLabel, generation);
                         var marker = capturedState.Session.ProgressMarker();
                         result = saveV3Slots.Save(slot, bytes, request.ReplaceExisting);

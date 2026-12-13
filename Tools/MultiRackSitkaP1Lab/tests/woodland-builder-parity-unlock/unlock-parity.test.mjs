@@ -5,7 +5,9 @@
 // Progress / loading a save; R2 the Demo 1 scope boundaries (three species, two lenses, Scenario 2+ systems hidden, one scope
 // for Scenario 1 and the Woodland Builder alike) and the replica being treated as free play everywhere; R3 F-02 (a Woodland
 // Builder stand pauses a running Scenario 1 stage; the replica is recognised by its server badge, so a reload or Save -> Load
-// keeps it out of "Tutorial woodland"). The live engine side is tests/woodland-builder-parity-unlock/parity-api.mjs.
+// keeps it out of "Tutorial woodland"); Repair 1 REV-01..REV-04 (a command reply never downgrades the replica badge; a loaded
+// builder stand pauses Scenario 1; Start / Continue over unsaved work waits for the new starter; non-replica save labels
+// never carry the replica marker). The live engine side is tests/woodland-builder-parity-unlock/parity-api.mjs.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
@@ -199,8 +201,36 @@ await check('F02-01 the replica is recognised by the pinned session OR the serve
 
 await check('F02-02 a badge never outlives its session (api.js clears it when a new session arrives without one)', () => {
   const api = srcOf('api.js');
-  assert.match(api, /else if \(payload\.view && payload\.view\.sessionId !== prevSessionId\) state\.experimentBadge = null;/);
+  assert.match(api, /state\.experimentBadge = badgeAfterReply\(state\.experimentBadge, prevSessionId, payload\);/);
+  assert.equal((api.match(/state\.experimentBadge = /g) || []).length, 2, 'publishPayload (badgeAfterReply) and the stand overview (host badge) only');
+  assert.equal(store.badgeAfterReply('Old · x', 's-old', { view: { sessionId: 's-new' } }), null, 'new session, no badge: cleared');
+  assert.equal(store.badgeAfterReply('Old · x', 's-old', { view: { sessionId: 's-new' }, ecology: { experimentBadge: 'Core' } }), 'Core');
   assert.match(uiSrc('MultiApi.View.cs'), /experimentBadge = active\.Badge;/, 'GET api/multi/view sends the host badge');
+});
+
+// Repair 1, REV-01: every command reply (crop/mark, habitat/mark, pending/add, plan/approve, plan/execute, year/advance,
+// year/skip, hit, cell, competition, extend-treatment/accept) carries Core's unprefixed ecology.experimentBadge and no host badge.
+await check('REV01-01 a command reply never downgrades the replica badge of the same session (reload / Save -> Load)', () => {
+  const replicaBadge = SCENARIO_ONE_REPLICA_BADGE_PREFIX + 'Forest maker — 0.16 ha, 2 lanes, pure Sitka (synthetic, not a surveyed Irish forecast)';
+  const coreBadge = 'Forest maker — 0.16 ha, 2 lanes, pure Sitka (synthetic, not a surveyed Irish forecast)';
+  const commandReply = { view: { sessionId: 's-replica' }, ecology: { experimentBadge: coreBadge } };
+  // After a reload or a Load the pin is gone; only the badge identifies the replica.
+  withView('s-replica', replicaBadge, null);
+  state.experimentBadge = store.badgeAfterReply(state.experimentBadge, 's-replica', commandReply);
+  assert.equal(state.experimentBadge, replicaBadge, 'the host badge is kept');
+  assert.equal(isScenarioOneReplica(), true, 'still the replica after the first command');
+  // Ten more commands in a row change nothing.
+  for (let i = 0; i < 10; i += 1) state.experimentBadge = store.badgeAfterReply(state.experimentBadge, 's-replica', commandReply);
+  assert.equal(isScenarioOneReplica(), true);
+  // A host badge (view / stand / create / load reply) is always taken as sent.
+  assert.equal(store.badgeAfterReply(replicaBadge, 's-replica', { view: { sessionId: 's-replica' }, experimentBadge: 'Host · y' }), 'Host · y');
+  // The same session with no badge known yet may take Core's text (older start-up paths).
+  assert.equal(store.badgeAfterReply(null, 's-x', { view: { sessionId: 's-x' }, ecology: { experimentBadge: coreBadge } }), coreBadge);
+  // The guided starter is unaffected: its badge never had the prefix.
+  withView('s-starter', coreBadge, null);
+  state.experimentBadge = store.badgeAfterReply(state.experimentBadge, 's-starter', { view: { sessionId: 's-starter' }, ecology: { experimentBadge: coreBadge } });
+  assert.equal(isScenarioOneReplica(), false);
+  state.view = null;
 });
 
 await check('F02-03 the replica is free play everywhere: never "Tutorial woodland", never the tutorial starter', () => {
@@ -229,7 +259,34 @@ await check('F02-04 a Woodland Builder create pauses a running Scenario 1 stage 
   // pauseLesson keeps the stage's progress (Continue), it only clears the running lesson.
   assert.match(runner, /function pauseLesson\(\) \{\n  if \(!progress\) return;\n  progress\.activeLessonId = null;/);
   // A replica arriving as a different woodland (Load, reload) also pauses Scenario 1, but not while the runner builds the starter.
-  assert.match(runner, /if \(sessionChanged && !ui\.starterLoading && !ui\.pendingReplay && isScenarioOneReplica\(\)\) exitScenarioOneStage\(\);/);
+  assert.match(runner, /if \(sessionChanged && !ui\.starterLoading && !ui\.pendingReplay && isFreePlayBuilderStand\(st\)\) exitScenarioOneStage\(\);/);
+});
+
+await check('REV02-01 a loaded or reloaded builder stand (not only the replica) pauses a running Scenario 1 stage', () => {
+  const runner = srcOf('tutorial/runner.js');
+  assert.match(runner, /function isFreePlayBuilderStand\(st\) \{\n  return isScenarioOneReplica\(\) \|\| Boolean\(st\.recipe && st\.recipe\.demo1Rectangular === true\);\n\}/);
+  // The server marks Demo 1 rectangular recipes (and only those) in its recipe echo.
+  assert.match(uiSrc('MultiApi.Woodland.cs'), /bool\? Demo1Rectangular = null,/);
+  // The Scenario 1 starter is a legacy Forest Maker rectangle, never a Demo 1 rectangular recipe.
+  const starterLesson = srcOf('tutorial/lessons/01-reading-releasing.js');
+  assert.ok(!/demo1Rectangular/.test(starterLesson), 'the starter carries no Demo 1 mark');
+});
+
+await check('REV03-01 Start / Continue over unsaved work persists nothing until the new starter exists (Cancel keeps free play)', () => {
+  const runner = srcOf('tutorial/runner.js');
+  const choose = runner.slice(runner.indexOf('export function chooseScenarioOne() {'), runner.indexOf('// Clears the records the plan names'));
+  const guarded = choose.slice(choose.indexOf('if (needsStarter && state.hasUnsavedProgress === true) {'));
+  const branch = guarded.slice(0, guarded.indexOf('return plan.lessonId;') + 21);
+  assert.ok(branch.length > 50, 'the unsaved-work branch exists');
+  assert.ok(!/delete progress\.lessons|startLesson|persist\(\)|applyScenarioOnePlan/.test(branch), 'that branch changes no progress');
+  assert.match(branch, /ui\.pendingReplay = Object\.freeze\(\{ plan, fromSessionId: state\.view \? state\.view\.sessionId : null \}\);\n    createStarterQuietly\(lesson\.starter\);/);
+  assert.ok(choose.indexOf('if (needsStarter && state.hasUnsavedProgress === true)') < choose.lastIndexOf('applyScenarioOnePlan(plan);'), 'checked before the plan is applied');
+  // A Start / Continue plan clears no records, so applying it later only starts the stage.
+  const plan = curriculum.scenarioOnePlan(persistence.freshState());
+  assert.deepEqual([plan.mode, plan.freshStarter, plan.clearLessonIds.length], ['continue-or-start', false, 0]);
+  const pending = { plan, fromSessionId: 's-replica' };
+  assert.equal(curriculum.scenarioOneReplayReady(pending, { sessionId: 's-replica', source: { ecologicalYear: 4 } }, false), false, 'Cancel: same session, nothing applied');
+  assert.equal(curriculum.scenarioOneReplayReady(pending, { sessionId: 's-starter', source: { ecologicalYear: 0 } }, true), true, 'confirmed: the new starter starts the stage');
 });
 
 await check('F02-05 pausing keeps progress: the Scenario 1 button then offers Continue at the same stage', () => {
@@ -258,9 +315,18 @@ await check('F02-07 the server keeps the replica badge across Save -> Load via a
   assert.match(cs, /internal const string ScenarioOneReplicaSaveMarker = " \[Scenario 1 Replica\]";/);
   assert.match(cs, /if \(restored\.Recipe is not \{ \} recipe \|\| !Year0RackClearance\.AppliesTo\(recipe\)\) return restored;/);
   const saves = uiSrc('MultiApi.Saves.cs');
-  assert.match(saves, /string savedLabel = IsScenarioOneReplicaState\(capturedState\) \? ScenarioOneReplicaSaveLabel\(label\) : label;/);
+  assert.match(saves, /string savedLabel = IsScenarioOneReplicaState\(capturedState\)\n\s+\? ScenarioOneReplicaSaveLabel\(label\)/);
   assert.match(saves, /WithScenarioOneReplicaBadgeIfSaved\(\n\s+MultiSessionHost\.WrapRestoredV3\(restoredSession, restoredExperiment\), loaded\.Header\.Label\);/);
   assert.ok(!/src\/Core/.test(cs + saves), 'no Core change');
+});
+
+await check('REV04-01 a non-replica save never keeps the replica marker in its label', () => {
+  const cs = uiSrc('MultiApi.Demo1Builder.cs');
+  assert.match(cs, /internal static string WithoutScenarioOneReplicaSaveMarker\(string label, string slot\)/);
+  assert.match(cs, /while \(head\.EndsWith\(ScenarioOneReplicaSaveMarker, StringComparison\.Ordinal\)\)/);
+  assert.match(cs, /return head\.Length > 0 \? head : slot;/);
+  const saves = uiSrc('MultiApi.Saves.cs');
+  assert.match(saves, /\? ScenarioOneReplicaSaveLabel\(label\)\n\s+: WithoutScenarioOneReplicaSaveMarker\(label, slot\);/);
 });
 
 console.log('unlock-parity: ' + passed + ' passed, ' + failed + ' failed');

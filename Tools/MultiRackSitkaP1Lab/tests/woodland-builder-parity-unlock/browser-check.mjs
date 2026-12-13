@@ -14,7 +14,8 @@
 //   F  F-02: guided Scenario 1 running (step card on screen, not paused) -> Woodland Builder -> Scenario 1 Replica -> Create:
 //      the tutorial stage is paused (no step card, no stored running lesson), the status bar says "Scenario 1 Replica",
 //      Extend Treatment is offered, and the Scenario 1 button says Continue; a reload keeps all of that; Save -> another
-//      woodland -> Load keeps it; and a reload after the Load keeps it;
+//      woodland -> Load keeps it; and a reload after the Load keeps it; after the reload and after the Load, a Crop Tree mark and
+//      an Advance Year played through the page's own commands keep it too (Repair 1, REV-01);
 //   M  the 5-Rack Sitka Plantation preset opens from the builder with Extend Treatment offered;
 //   whole run: no horizontal page scroll at any checkpoint, zero console errors / exceptions / CSP violations, zero HTTP 404 / 5xx.
 import { spawn } from 'node:child_process';
@@ -160,6 +161,31 @@ try {
     await sleep(500);
     return evaluate("(() => { const b = document.getElementById('extend-treatment'); return Boolean(b) && !b.hidden; })()");
   };
+  // Repair 1, REV-01: after a reload or a Load the page has no pinned replica session, and every command reply carries only
+  // Core's unprefixed badge. This step plays two real commands through the page's own command path (a Crop Tree mark, then
+  // Advance Year) and checks the replica is still named, Extend Treatment is still offered and the tutorial dock stays off.
+  const COMMANDS = MOD('commands.js');
+  const commandsKeepReplica = async (T) => {
+    const before = await evaluate(`(async () => { const s = (${STORE}).state; const a = s.view.areas[0];
+      const t = a.trees.filter((x) => x.isLiving !== false && x.status !== 'Felled' && !(a.cropTreeIds || []).includes(x.treeId))
+        .sort((p, q) => q.dbhCm - p.dbhCm || (p.treeId < q.treeId ? -1 : 1))[0];
+      return { areaId: a.areaId, treeId: t.treeId, year: s.view.source.ecologicalYear, pinned: s.scenarioOneReplicaSessionId }; })()`);
+    await evaluate(`(async () => { await (${COMMANDS}).sendCropMark('${before.areaId}', '${before.treeId}', true, false); return true; })()`);
+    const marked = await waitFor(`(async () => { const s = (${STORE}).state; const a = s.view.areas.find((x) => x.areaId === '${before.areaId}');
+      return Boolean(a && (a.cropTreeIds || []).includes('${before.treeId}')) && !s.busy; })()`, 20000);
+    const afterMark = { name: await statusName(), dock: await dockActive(), extend: await extendOffered() };
+    ok(marked && afterMark.name === 'Scenario 1 Replica' && !afterMark.dock && afterMark.extend,
+      T + ': a Crop Tree mark keeps the replica (pin ' + (before.pinned === null ? 'none' : 'set') + '): ' + JSON.stringify(afterMark));
+    await evaluate(`(async () => { (${COMMANDS}).sendAdvance(false); return true; })()`);
+    const advanced = await waitFor(`(async () => { const s = (${STORE}).state; return s.view.source.ecologicalYear === ${before.year + 1} && !s.busy; })()`, 30000);
+    await sleep(800);
+    const afterYear = await evaluate(`(async () => { const st = (${STORE}); return { replica: st.isScenarioOneReplica(), tutorialWoodland: Boolean(st.state.scenarioOneWoodland),
+      badge: String(st.state.experimentBadge || '').slice(0, 21) }; })()`);
+    const y = { name: await statusName(), dock: await dockActive(), extend: await extendOffered(), ...afterYear };
+    ok(advanced && y.name === 'Scenario 1 Replica' && !y.dock && y.extend && y.replica && !y.tutorialWoodland,
+      T + ': Advance Year (Year ' + before.year + ' -> ' + (before.year + 1) + ') keeps the replica: ' + JSON.stringify(y));
+    await noHorizontalScroll(T + ' after commands');
+  };
   const builderReady = "document.getElementById('demo1-builder').open && !document.getElementById('demo1-create').disabled";
   const createFromBuilder = async (presetId, T) => {
     await openMenu();
@@ -266,6 +292,8 @@ try {
   ok(f.name === 'Scenario 1 Replica' && !f.dock && f.extend, 'F after reload: still the free-play replica with Extend Treatment: ' + JSON.stringify(f));
   await noHorizontalScroll('F replica after reload');
   await shot('replica-f-reloaded');
+  await commandsKeepReplica('F after reload, commands');
+  await shot('replica-f-reloaded-after-commands');
   // Save -> another woodland -> Load.
   await openMenu();
   await evaluate("document.getElementById('saves-open').click()");
@@ -289,6 +317,8 @@ try {
   f = { name: await statusName(), dock: await dockActive(), extend: await extendOffered() };
   ok(f.name === 'Scenario 1 Replica' && !f.dock && f.extend, 'F after Save -> Load: still the free-play replica with Extend Treatment: ' + JSON.stringify(f));
   await shot('replica-f-loaded');
+  await commandsKeepReplica('F after Save -> Load, commands');
+  await shot('replica-f-loaded-after-commands');
   await boot();
   f = { name: await statusName(), dock: await dockActive(), extend: await extendOffered() };
   ok(f.name === 'Scenario 1 Replica' && !f.dock && f.extend, 'F after Load + reload: still the replica: ' + JSON.stringify(f));
