@@ -3,6 +3,7 @@ import { fetchBirchAlderTree, fetchScotsPineTree, readOnlyPost, currentFence } f
 import { el, fill, fixed, label, pair, setIconLabel } from '../dom.js';
 import { topicForSpecies } from '../encyclopedia/discovery.js';
 import { treeLabel, treeTitle, scopedExtensionSlots, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isHabitatTree, isNativeBroadleafSpecies, pruneStatusOf, rootKey, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
+import { renderTreePortrait } from './tree-portrait.js';
   // ---- Tree inspector, Prune box (species-aware) and Competition ------------------------------------------------------
 
   export function renderOverlap() {
@@ -111,7 +112,7 @@ import { treeLabel, treeTitle, scopedExtensionSlots, BIRCH_ALDER_SLOT_IDS, DEADW
     const item = tree ? itemOf(areaId, id) : null;
     byId('inspector-empty').hidden = Boolean(tree && item);
     byId('inspector-body').hidden = !(tree && item);
-    if (!tree || !item) return;
+    if (!tree || !item) { renderTreePortrait(areaId, null, null); return; }
     const sp = speciesOf(tree.treeId);
     const spName = speciesLabel(sp);
     const isReference = referenceIn(areaId) === id;
@@ -127,6 +128,8 @@ import { treeLabel, treeTitle, scopedExtensionSlots, BIRCH_ALDER_SLOT_IDS, DEADW
     chip.setAttribute('class', 'chip s-' + item.status + (item.isCrop ? ' crop' : '') + (habitat ? ' habitat' : ''));
     chip.setAttribute('title', chip.textContent);
     chip.hidden = !item.isCrop && !habitat && item.status === 'Living';
+    // Tree portrait beside the title (Sitka spruce and Sessile oak only; none for other species or a dead or felled tree).
+    renderTreePortrait(areaId, tree, item);
     // Review R4 / Slice 4: the species is a link to its encyclopedia page (main.js opens it). A species with no page yet (Scots
     // pine, birch, alder) is plain text, so no link leads nowhere.
     const speciesTopic = topicForSpecies(sp);

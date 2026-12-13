@@ -92,6 +92,8 @@ internal sealed partial class PlayerApi
         ("multi/panels/fell-draft.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.fell-draft.js")),
         ("multi/panels/inspector.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.inspector.js")),
         ("multi/panels/time-history.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.time-history.js")),
+        ("multi/panels/tree-illustrations.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.tree-illustrations.js")),
+        ("multi/panels/tree-portrait.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.tree-portrait.js")),
         ("multi/panels/work-plan.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.work-plan.js")),
         ("multi/store.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.store.js")),
         ("multi/tutorial/checks.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.checks.js")),

@@ -61,6 +61,8 @@
     <EmbeddedResource Include="multi/panels/fell-draft.js" LogicalName="SitkaP1.Ui.multi.panels.fell-draft.js" />
     <EmbeddedResource Include="multi/panels/inspector.js" LogicalName="SitkaP1.Ui.multi.panels.inspector.js" />
     <EmbeddedResource Include="multi/panels/time-history.js" LogicalName="SitkaP1.Ui.multi.panels.time-history.js" />
+    <EmbeddedResource Include="multi/panels/tree-illustrations.js" LogicalName="SitkaP1.Ui.multi.panels.tree-illustrations.js" />
+    <EmbeddedResource Include="multi/panels/tree-portrait.js" LogicalName="SitkaP1.Ui.multi.panels.tree-portrait.js" />
     <EmbeddedResource Include="multi/panels/work-plan.js" LogicalName="SitkaP1.Ui.multi.panels.work-plan.js" />
     <EmbeddedResource Include="multi/store.js" LogicalName="SitkaP1.Ui.multi.store.js" />
     <EmbeddedResource Include="multi/tutorial/checks.js" LogicalName="SitkaP1.Ui.multi.tutorial.checks.js" />
