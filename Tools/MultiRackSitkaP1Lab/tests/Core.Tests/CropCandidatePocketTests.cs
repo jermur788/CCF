@@ -4,8 +4,9 @@ using static SitkaP1.Core.Tests.Stage5Support;
 namespace SitkaP1.Core.Tests;
 
 /// <summary>
-/// Crop Tree candidate spacing: pocket capping (leader plus at most two closely matched contenders within 5 m) and
-/// spacing-zone clearing (no candidate within 8 m of a designated Crop Tree). Pure-function cases use hand-placed stems so
+/// Crop Tree candidate spacing: pocket capping (leader plus at most two closely matched contenders within 5 m), the hard
+/// spacing floor (no candidate within 5.5 m of a designated Crop Tree), fell-queue exclusion and the 7 m coverage fallback
+/// (see also CropCandidateCoverageTests). Pure-function cases use hand-placed stems so
 /// every boundary is exact; the end-to-end cases go through MarteloscopeRules.Assess and real sessions (MA-1 and the
 /// Scenario 1 tutorial starter stand).
 /// </summary>
@@ -15,16 +16,18 @@ internal static class CropCandidatePocketTests
     private const double PocketRadiusM = 5.0;
     private const int MaxContenders = 3;
     private const double CloseMatchRatio = 0.90;
-    private const double ExclusionRadiusM = 8.0;
+    private const double ExclusionRadiusM = 5.5;
+    private const double CoverageRadiusM = 7.0;
 
-    // Scenario 1 starter Year-0 counts. "Before" is the base rule only; it equals the engine's own candidate list at the
-    // pre-change base commit (measured stem-for-stem). "After" is the spaced result.
-    private const int StarterBeforeA = 26, StarterBeforeB = 25, StarterAfterA = 17, StarterAfterB = 14;
-    private const int StarterYear5BeforeA = 26, StarterYear5BeforeB = 23, StarterYear5AfterA = 19, StarterYear5AfterB = 14;
+    // Scenario 1 starter counts. "Before" is the base rule only. "After" is the spaced result with the 5.5 m floor and the
+    // 7 m coverage fallback (measured; it was 17/14 at Year 0 and 19/14 at Year 5 with the earlier 8 m zone and no fallback).
+    private const int StarterBeforeA = 26, StarterBeforeB = 25, StarterAfterA = 19, StarterAfterB = 15;
+    private const int StarterYear5BeforeA = 26, StarterYear5BeforeB = 23, StarterYear5AfterA = 20, StarterYear5AfterB = 15;
 
     // ------------------------------------------------------------------ independent oracle (naive, O(n²))
 
-    internal readonly record struct OracleStem(string Id, float X, float Z, float Dbh, CrownVigor Vigor, bool Base, bool Designated);
+    internal readonly record struct OracleStem(string Id, float X, float Z, float Dbh, CrownVigor Vigor, bool Base, bool Designated,
+        TimberQualityClass Quality = TimberQualityClass.ClassA, bool Queued = false, bool Habitat = false);
 
     private static double Dist(OracleStem a, OracleStem b)
     {
@@ -33,16 +36,18 @@ internal static class CropCandidatePocketTests
     }
 
     /// <summary>
-    /// A deliberately naive re-implementation of the specified selection: designated stems keep their base flag; others in a
-    /// designated stem's 8 m zone are dropped; then, repeatedly, the best remaining stem leads a 5 m pocket and keeps up to
-    /// two closely matched members (DBH ≥ 0.90 × leader, vigor no worse), and the whole pocket leaves the pool.
+    /// A deliberately naive re-implementation of the specified selection: designated stems keep their base flag; queued
+    /// stems and others in a designated stem's 5.5 m floor are dropped; then, repeatedly, the best remaining stem leads a 5 m
+    /// pocket and keeps up to two closely matched members (DBH ≥ 0.90 × leader, vigor no worse), and the whole pocket leaves
+    /// the pool. Last, in "best of a bad bunch" order, each fallback-eligible stem with no designated stem or candidate within
+    /// 7 m is added, and then each stem still uncovered adds the best eligible stem within 7 m of it that keeps the 5.5 m floor.
     /// </summary>
     internal static HashSet<string> Oracle(IReadOnlyList<OracleStem> stems)
     {
         var final = new HashSet<string>(StringComparer.Ordinal);
         foreach (var s in stems)
             if (s.Base && s.Designated) final.Add(s.Id);
-        var remaining = stems.Where(s => s.Base && !s.Designated &&
+        var remaining = stems.Where(s => s.Base && !s.Designated && !s.Queued &&
             !stems.Any(d => d.Designated && d.Id != s.Id && Dist(s, d) <= ExclusionRadiusM)).ToList();
         while (remaining.Count > 0)
         {
@@ -62,19 +67,46 @@ internal static class CropCandidatePocketTests
             }
             remaining.RemoveAll(s => pocket.Any(p => p.Id == s.Id));
         }
+        var cover = stems.Where(s => s.Designated || final.Contains(s.Id)).ToList();
+        var fallback = stems.Where(s => !s.Designated && !s.Queued && !s.Habitat && s.Quality != TimberQualityClass.ClassC &&
+                s.Vigor != CrownVigor.Suppressed)
+            .OrderBy(s => (int)s.Quality).ThenBy(s => (int)s.Vigor).ThenByDescending(s => s.Dbh).ThenBy(s => s.Id, StringComparer.Ordinal);
+        var eligible = fallback.ToList();
+        foreach (var s in eligible)
+        {
+            if (cover.Any(c => Dist(s, c) <= CoverageRadiusM)) continue;
+            final.Add(s.Id);
+            cover.Add(s);
+        }
+        // Pass 2: each still-uncovered, unqueued stem (score order) takes the best eligible stem within 7 m of it that keeps
+        // 5.5 m from every designated stem and candidate.
+        foreach (var s in stems.Where(x => !x.Queued).OrderByDescending(x => x.Dbh).ThenBy(x => x.Id, StringComparer.Ordinal))
+        {
+            if (cover.Any(c => Dist(s, c) <= CoverageRadiusM)) continue;
+            var best = eligible.Where(e => Dist(e, s) <= CoverageRadiusM && !cover.Any(c => Dist(e, c) <= ExclusionRadiusM))
+                .Cast<OracleStem?>().FirstOrDefault();
+            if (best is null) continue;
+            final.Add(best.Value.Id);
+            cover.Add(best.Value);
+        }
         return final;
     }
 
     /// <summary>
-    /// Oracle stems for a whole assessment: positions and Crop marks from the view, base eligibility recomputed in the test
-    /// from the row's DBH, vigor and quality against the independently computed top-20 % DBH cut.
+    /// Oracle stems for a whole assessment: positions, Crop and Habitat marks and the Fell plan from the view, base
+    /// eligibility recomputed in the test from the row's DBH, vigor and quality against the independently computed top-20 %
+    /// DBH cut.
     /// </summary>
     internal static OracleStem[] OracleStemsOf(MultiAreaSessionView view, MarteloscopeStandAssessment m, float cut)
     {
         var trees = view.Areas.SelectMany(a => a.Trees).Where(t => t.IsLiving).ToDictionary(t => t.TreeId, StringComparer.Ordinal);
         var designated = view.Areas.SelectMany(a => a.CropTreeIds).ToHashSet(StringComparer.Ordinal);
+        var habitat = view.Areas.SelectMany(a => a.HabitatTreeIds).ToHashSet(StringComparer.Ordinal);
+        var queued = view.Pending.Concat(view.Approved?.Orders ?? Array.Empty<MultiAreaWorkOrder>())
+            .Where(o => o.Action == WorkAction.Fell).Select(o => o.TreeId).ToHashSet(StringComparer.Ordinal);
         return m.Trees.Select(row => new OracleStem(row.TreeId, trees[row.TreeId].XM, trees[row.TreeId].ZM, row.DbhCm, row.Vigor,
-            BaseRule(row, cut), designated.Contains(row.TreeId))).ToArray();
+            BaseRule(row, cut), designated.Contains(row.TreeId), row.Quality, queued.Contains(row.TreeId),
+            habitat.Contains(row.TreeId) || row.IsHabitatCandidate)).ToArray();
     }
 
     internal static bool BaseRule(MarteloscopeTreeAssessment row, float cut) =>
@@ -191,12 +223,13 @@ internal static class CropCandidatePocketTests
 
     internal static void Register()
     {
-        T.Add("CPC calibration: pocket 5 m, 3 per pocket, close match 0.90, designated zone 8 m", () =>
+        T.Add("CPC calibration: pocket 5 m, 3 per pocket, close match 0.90, designated floor 5.5 m, coverage 7 m", () =>
         {
             T.Eq(PocketRadiusM, CropCandidateSpacingCalibration.PocketRadiusM, "pocket radius");
             T.Eq(MaxContenders, CropCandidateSpacingCalibration.MaxContendersPerPocket, "max contenders");
             T.Eq(CloseMatchRatio, CropCandidateSpacingCalibration.CloseMatchMinDbhRatio, "close-match DBH ratio");
-            T.Eq(ExclusionRadiusM, CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM, "designated exclusion radius");
+            T.Eq(ExclusionRadiusM, CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM, "designated hard floor");
+            T.Eq(CoverageRadiusM, CropCandidateSpacingCalibration.CoverageRadiusM, "coverage radius");
         });
 
         // ------------------------------------------------------------------ 1. dense pocket
@@ -320,15 +353,16 @@ internal static class CropCandidatePocketTests
             T.Eq("BEYOND,L", Ids(s.CandidateIds), "survivors");
         });
 
-        T.Add("CPC radius: a stem at exactly 8 m from a designated tree is excluded; one just beyond is not; the mark keeps its flag", () =>
+        T.Add("CPC radius: a stem at exactly 5.5 m from a designated tree is excluded; one just beyond is not; the mark keeps its flag", () =>
         {
             var s = CropCandidateSpacing.Select(new[]
             {
-                Stem("D", 30f, 30f, 35f, designated: true), Stem("AT8", 38f, 30f, 30f), Stem("BEYOND", 30f, 38.001f, 30f),
+                Stem("D", 30f, 30f, 35f, designated: true), Stem("AT55", 35.5f, 30f, 30f), Stem("BEYOND", 30f, 35.501f, 30f),
                 Stem("NOTBASE", 32f, 30f, 36f, eligible: false),
             });
-            T.Eq("AT8", Ids(s.ZoneExcludedIds), "exactly 8 m is inside the zone");
-            T.Eq("BEYOND,D", Ids(s.CandidateIds), "beyond 8 m stays; the designated tree keeps its base flag");
+            T.Eq("AT55", Ids(s.ZoneExcludedIds), "exactly 5.5 m is inside the floor");
+            T.Eq("BEYOND,D", Ids(s.CandidateIds), "beyond 5.5 m stays; the designated tree keeps its base flag");
+            T.Eq(0, s.CoveragePromotedIds.Count, "every stem is within 7 m of D or BEYOND, so nothing is promoted");
             T.True(s.Pockets.All(p => p.LeaderId != "D" && !p.KeptIds.Contains("D") && !p.DroppedIds.Contains("D")),
                 "the designated tree takes no part in pockets");
 
@@ -340,23 +374,25 @@ internal static class CropCandidatePocketTests
 
         T.Add("CPC zone: a designated tree in one rack clears a candidate in the other rack (synthetic two-area Assess)", () =>
         {
-            var stems = new[] { ("D", 19f, 10f, 40f, CrownVigor.Dominant, "MA-A"), ("S", 25f, 10f, 38f, CrownVigor.Dominant, "MA-B") };
+            // Only the two authored stems are compared; the filler block is far away and may receive its own fallback candidate.
+            static string Authored(MarteloscopeStandAssessment m) =>
+                Ids(m.CropCandidates.Where(r => !r.TreeId.StartsWith('F')).Select(r => r.TreeId));
+            var stems = new[] { ("D", 19f, 10f, 40f, CrownVigor.Dominant, "MA-A"), ("S", 24f, 10f, 38f, CrownVigor.Dominant, "MA-B") };
             var (unmarked, o1) = Synthetic(stems);
             var before = MarteloscopeRules.Assess(unmarked, o1);
             T.True(before.Find("S")!.IsCropCandidate && before.Find("D")!.IsCropCandidate, "both are candidates before the mark");
             var (marked, o2) = Synthetic(stems, cropA: new[] { "D" });
             var after = MarteloscopeRules.Assess(marked, o2);
             T.True(after.Find("D")!.IsCropTree && after.Find("D")!.IsCropCandidate, "the marked tree keeps its flag");
-            T.True(!after.Find("S")!.IsCropCandidate, "the other rack's stem 6 m away is cleared");
-            T.Eq("D", Ids(after.CropCandidates.Select(r => r.TreeId)), "candidate list");
+            T.True(!after.Find("S")!.IsCropCandidate, "the other rack's stem 5 m away is cleared");
+            T.Eq("D", Authored(after), "candidate list");
             var (habitat, o3) = Synthetic(stems);
             habitat[0] = habitat[0] with { HabitatTreeIds = new[] { "D" } };
-            T.Eq("D,S", Ids(MarteloscopeRules.Assess(habitat, o3).CropCandidates.Select(r => r.TreeId)),
-                "a Habitat mark has no effect on crop candidates");
+            T.Eq("D,S", Authored(MarteloscopeRules.Assess(habitat, o3)), "a Habitat mark has no effect on base crop candidates");
         });
 
         // ------------------------------------------------------------------ 5. mark → clear, unmark → restore (real session)
-        T.Add("CPC session: MarkCrop clears candidates inside 8 m of the mark (list and rows); UnmarkCrop restores the exact set", () =>
+        T.Add("CPC session: MarkCrop clears candidates inside 5.5 m of the mark (list and rows); UnmarkCrop restores the exact set", () =>
         {
             var c = Starter();
             var pos = Positions(c.ReadView());
@@ -365,13 +401,13 @@ internal static class CropCandidatePocketTests
             var target = c.GetCropTreeCandidates()
                 .Select(r => (Row: r, Near: before.Count(id => id != r.TreeId && Dist(pos[id], pos[r.TreeId]) <= ExclusionRadiusM)))
                 .OrderByDescending(x => x.Near).ThenBy(x => x.Row.TreeId, StringComparer.Ordinal).First();
-            T.True(target.Near > 0, "the starter has a candidate with another candidate inside 8 m");
+            T.True(target.Near > 0, "the starter has a candidate with another candidate inside 5.5 m");
 
             c.MarkCrop(Fence(c.ReadView()), target.Row.AreaId, target.Row.TreeId);
             var after = CandidateIds(c);
             T.True(after.Contains(target.Row.TreeId), "the marked tree keeps its own base flag");
             T.True(after.All(id => id == target.Row.TreeId || Dist(pos[id], pos[target.Row.TreeId]) > ExclusionRadiusM),
-                "no other candidate inside the mark's 8 m zone (list)");
+                "no other candidate inside the mark's 5.5 m floor (list)");
             var m = c.ReadMarteloscope();
             T.True(m.Find(target.Row.TreeId)!.IsCropTree && m.Find(target.Row.TreeId)!.IsCropCandidate, "marked row");
             T.True(m.Trees.All(r => r.TreeId == target.Row.TreeId || !r.IsCropCandidate ||
@@ -385,37 +421,29 @@ internal static class CropCandidatePocketTests
             FlagsAgree(c, "unmarked");
         });
 
-        T.Add("CPC session: on the Scenario 1 starter a Crop mark on a rack-A stem clears a rack-B candidate within 8 m", () =>
+        T.Add("CPC session: on the Scenario 1 starter the extraction strip is wider than the 5.5 m floor, so a rack-A mark keeps the nearest rack-B base candidate", () =>
         {
             var c = Starter();
             var view = c.ReadView();
             var pos = Positions(view);
-            var cands = c.GetCropTreeCandidates();
-            // Measured fact: after capping, no rack-A candidate has a rack-B candidate within 8 m (the strip is 6.6 m wide
-            // between the nearest stems), so the real-session check marks any living rack-A stem near a rack-B candidate.
-            // Candidate-to-candidate clearing across racks is proven by the synthetic two-area case above.
-            T.True(!cands.Any(d => d.AreaId == "MA-A" &&
-                cands.Any(s => s.AreaId == "MA-B" && Dist(pos[d.TreeId], pos[s.TreeId]) <= ExclusionRadiusM)),
-                "no cross-rack candidate pair within 8 m at Year 0");
+            var (m0, sel0) = MarteloscopeRules.AssessWithCropSelection(MultiAreaContinuation.MarteloscopeInputsOf(view));
+            var promoted = sel0.CoveragePromotedIds.ToHashSet(StringComparer.Ordinal);
             var rackA = view.Areas.Single(a => a.AreaId == "MA-A").Trees.Where(t => t.IsLiving).ToArray();
-            var pair = cands.Where(s => s.AreaId == "MA-B")
-                .SelectMany(s => rackA.Where(d => Dist(d, pos[s.TreeId]) <= ExclusionRadiusM).Select(d => (D: d, S: s)))
-                .OrderBy(p => p.S.TreeId, StringComparer.Ordinal).ThenBy(p => p.D.TreeId, StringComparer.Ordinal)
-                .FirstOrDefault();
-            T.True(pair.D is not null, "a rack-B candidate has a living rack-A stem within 8 m across the extraction strip");
-            var (mark, cleared) = (pair.D!, pair.S!);
-            c.MarkCrop(Fence(c.ReadView()), "MA-A", mark.TreeId);
-            var m = c.ReadMarteloscope();
-            T.True(m.Find(mark.TreeId)!.IsCropTree, "the rack-A stem is designated");
-            T.True(!m.Find(cleared.TreeId)!.IsCropCandidate, "the rack-B candidate is cleared by the rack-A mark");
-            T.True(!c.GetCropTreeCandidates().Any(r => r.TreeId == cleared.TreeId), "and leaves the candidate list");
+            // The closest (living rack-A stem, rack-B base candidate) pair; ties by ordinal IDs.
+            var pair = m0.CropCandidates.Where(s => s.AreaId == "MA-B" && !promoted.Contains(s.TreeId))
+                .SelectMany(s => rackA.Select(d => (D: d, S: s, Distance: Dist(d, pos[s.TreeId]))))
+                .OrderBy(p => p.Distance).ThenBy(p => p.S.TreeId, StringComparer.Ordinal).ThenBy(p => p.D.TreeId, StringComparer.Ordinal)
+                .First();
+            T.True(pair.Distance > ExclusionRadiusM, "the nearest rack-A stem to a rack-B base candidate is beyond the 5.5 m floor");
+            c.MarkCrop(Fence(c.ReadView()), "MA-A", pair.D.TreeId);
+            T.True(c.ReadMarteloscope().Find(pair.D.TreeId)!.IsCropTree, "the rack-A stem is designated");
+            T.True(c.ReadMarteloscope().Find(pair.S.TreeId)!.IsCropCandidate, "the rack-B candidate is not hidden");
             FlagsAgree(c, "cross-rack mark");
-            c.UnmarkCrop(Fence(c.ReadView()), "MA-A", mark.TreeId);
-            T.True(c.ReadMarteloscope().Find(cleared.TreeId)!.IsCropCandidate, "unmark restores the rack-B candidate");
+            // Cross-rack clearing inside the floor is proven by the synthetic two-area case above.
         });
 
         // ------------------------------------------------------------------ 6. Scenario 1 starter, both racks
-        T.Add("CPC starter: Year 0 and Year 5 counts per rack, survivors base-eligible, no pocket over 3, rows equal the oracle", () =>
+        T.Add("CPC starter: Year 0 and Year 5 counts per rack, candidates base-eligible or promoted, no pocket over 3, rows equal the oracle", () =>
         {
             var c = Starter();
             foreach (var (year, beforeA, beforeB, afterA, afterB) in new[]
@@ -438,7 +466,8 @@ internal static class CropCandidatePocketTests
                 T.Eq(beforeB, BaseIn("MA-B"), $"Y{year} rack B before");
                 T.Eq(afterA, FinalIn("MA-A"), $"Y{year} rack A after");
                 T.Eq(afterB, FinalIn("MA-B"), $"Y{year} rack B after");
-                T.True(m.CropCandidates.All(r => BaseRule(r, cut)), $"Y{year} every survivor is base-eligible");
+                T.True(m.CropCandidates.All(r => BaseRule(r, cut) || sel.CoveragePromotedIds.Contains(r.TreeId)),
+                    $"Y{year} every candidate is base-eligible or a coverage promotion");
                 T.True(sel.Pockets.All(p => p.KeptIds.Count <= MaxContenders), $"Y{year} no pocket keeps more than 3");
                 T.True(sel.Pockets.Any(p => p.DroppedIds.Count > 0), $"Y{year} at least one pocket was capped");
                 var oracle = Oracle(OracleStemsOf(view, m, cut));

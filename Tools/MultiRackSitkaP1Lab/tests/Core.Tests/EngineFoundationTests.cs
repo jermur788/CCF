@@ -269,8 +269,10 @@ internal static class EngineFoundationTests
                 // The base rule stays exact (checked against the engine's own base-eligible set); the final flag is then the
                 // spaced result, checked against the independent naive oracle in CropCandidatePocketTests.
                 var view = c.ReadView();
-                var baseIds = MarteloscopeRules.AssessWithCropSelection(MultiAreaContinuation.MarteloscopeInputsOf(view))
-                    .CropSelection.BaseEligibleIds.ToHashSet(StringComparer.Ordinal);
+                var selection = MarteloscopeRules.AssessWithCropSelection(MultiAreaContinuation.MarteloscopeInputsOf(view))
+                    .CropSelection;
+                var baseIds = selection.BaseEligibleIds.ToHashSet(StringComparer.Ordinal);
+                var promoted = selection.CoveragePromotedIds.ToHashSet(StringComparer.Ordinal);
                 var finalCrop = CropCandidatePocketTests.Oracle(CropCandidatePocketTests.OracleStemsOf(view, m, cut));
                 foreach (var row in m.Trees)
                 {
@@ -280,7 +282,10 @@ internal static class EngineFoundationTests
                         row.DefectNote is DefectNotes.ForkedStem or DefectNotes.TrunkCavity or DefectNotes.CoarseBranching;
                     T.Eq(expectCrop, baseIds.Contains(row.TreeId), "crop base eligibility " + row.TreeId);
                     T.Eq(finalCrop.Contains(row.TreeId), row.IsCropCandidate, "crop candidate (spaced) " + row.TreeId);
-                    T.True(expectCrop || !row.IsCropCandidate, "spacing never adds a crop candidate " + row.TreeId);
+                    T.True(expectCrop || !row.IsCropCandidate || promoted.Contains(row.TreeId),
+                        "only the coverage fallback adds a crop candidate " + row.TreeId);
+                    T.True(!promoted.Contains(row.TreeId) || (row.Quality != TimberQualityClass.ClassC &&
+                        row.Vigor != CrownVigor.Suppressed && !row.IsHabitatCandidate), "fallback safety minimums " + row.TreeId);
                     T.Eq(expectHabitat, row.IsHabitatCandidate, "habitat candidate " + row.TreeId);
                     if (row.DbhCm >= cut && row.Vigor is CrownVigor.Subdominant or CrownVigor.Suppressed) sawLargeLowVigor = true;
                     if (row.DbhCm >= cut && row.Quality == TimberQualityClass.ClassB) sawLargeClassB = true;
@@ -293,7 +298,7 @@ internal static class EngineFoundationTests
             T.True(sawLargeClassB, "negative case: a top-20 % ClassB stem is not a crop candidate");
         });
 
-        T.Add("EF-R3 candidates: independent of reads and area order; a Crop mark clears its 8 m zone, a Habitat mark changes nothing", () =>
+        T.Add("EF-R3 candidates: independent of reads and area order; a Crop mark clears its 5.5 m floor, a Habitat mark on a base candidate changes nothing", () =>
         {
             var c = Ma1Stage4();
             var before = c.GetCropTreeCandidates().Select(r => r.TreeId).ToArray();
@@ -305,21 +310,24 @@ internal static class EngineFoundationTests
             var markedRow = after.Single(r => r.TreeId == first.TreeId);
             T.True(markedRow.IsCropTree && !markedRow.IsHabitatTree, "the mark shows on the row");
             T.True(markedRow.IsCropCandidate, "the marked tree keeps its own base flag");
-            // The specified behaviour: no other candidate inside the mark's 8 m zone, and the set equals the oracle's.
+            // The specified behaviour: no other candidate inside the mark's 5.5 m floor, and the set equals the oracle's.
             var pos = v.Areas.SelectMany(a => a.Trees).ToDictionary(t => t.TreeId, StringComparer.Ordinal);
             double Dist(string a, string b)
             {
                 double dx = (double)pos[a].XM - pos[b].XM, dz = (double)pos[a].ZM - pos[b].ZM;
                 return Math.Sqrt(dx * dx + dz * dz);
             }
-            T.True(after.All(r => r.TreeId == first.TreeId || Dist(r.TreeId, first.TreeId) > 8.0), "the mark's zone is clear");
+            T.True(after.All(r => r.TreeId == first.TreeId || Dist(r.TreeId, first.TreeId) > 5.5), "the mark's floor is clear");
             var m = c.ReadMarteloscope();
             var oracle = CropCandidatePocketTests.Oracle(CropCandidatePocketTests.OracleStemsOf(v, m,
                 CropCandidatePocketTests.IndependentCut(v)));
             T.Eq(string.Join(",", oracle.Order(StringComparer.Ordinal)), string.Join(",", after.Select(r => r.TreeId)),
                 "candidate set after the mark equals the oracle");
-            // A Habitat mark on another candidate changes no crop candidate.
-            var other = after.First(r => r.TreeId != first.TreeId);
+            // A Habitat mark on another base-eligible candidate changes no crop candidate. (A Habitat mark does keep a tree out
+            // of the coverage fallback; that case is covered in CropCandidateCoverageTests.)
+            var baseIds = MarteloscopeRules.AssessWithCropSelection(MultiAreaContinuation.MarteloscopeInputsOf(v))
+                .CropSelection.BaseEligibleIds.ToHashSet(StringComparer.Ordinal);
+            var other = after.First(r => r.TreeId != first.TreeId && baseIds.Contains(r.TreeId));
             v = c.MarkHabitat(Fence(v), other.AreaId, other.TreeId).View;
             T.True(after.Select(r => r.TreeId).SequenceEqual(c.GetCropTreeCandidates().Select(r => r.TreeId)),
                 "a Habitat mark does not change the crop candidate set");
