@@ -39,6 +39,16 @@ export const GHOST_OPACITY = Object.freeze({ subtle: 0.25 });
 export const GHOST_STRENGTHS = Object.freeze(['subtle']);
 export const DEFAULT_GHOST_STRENGTH = 'subtle';
 export const GHOST_LABELS = Object.freeze({ subtle: 'See-through 25%' });
+// Settings: Stand Inspection contrast (0-100 %, saved by the page; store.js INSPECT_CONTRAST). The percentage scales the
+// see-through background trees' middle and outline opacity: factor = 2 x (1 - contrast / 100), each result capped at 1.
+// 50 % gives factor 1, exactly the GHOST_OPACITY / GHOST_EDGE look before the setting existed (middle 0.25, outline 0.88).
+// The default, 55 %, gives factor 0.9: background trees about 10 % more transparent (middle 0.225, outline 0.792). 0 % doubles
+// their opacity (the least fade); 100 % hides them, leaving their floor footprints and the solid Crop Tree and competitors.
+export function ghostOpacityScaleOf(contrastPercent) {
+  const c = Number(contrastPercent);
+  if (!Number.isFinite(c)) return 0.9;
+  return Number((2 * (1 - Math.min(100, Math.max(0, c)) / 100)).toFixed(4));
+}
 // Trees that are only in the way (beyond the near-neighbour ring) are a touch fainter than the near neighbours, so the
 // neighbourhood reads as the subject: their middle and outline opacity are multiplied by these (a subtle difference).
 export const FAR_GHOST_FACTOR = Object.freeze({ interior: 0.8, edge: 0.9 });
@@ -2133,6 +2143,8 @@ export function createInspectionLayer(options) {
   const proposedIds = options.proposedIds instanceof Set ? options.proposedIds : new Set(options.proposedIds || []);
   const sets = inspectionTreeSets(model, proposedIds);
   let ghostStrength = GHOST_OPACITY[options.ghostStrength] ? options.ghostStrength : DEFAULT_GHOST_STRENGTH;
+  // Settings: Stand Inspection contrast as an opacity factor (ghostOpacityScaleOf); 1 = the strength's own look.
+  let ghostScale = Number.isFinite(options.ghostScale) && options.ghostScale >= 0 ? options.ghostScale : 1;
   let progress = 0;
 
   // Inspect Stand clarity (2026-12-10). blowUp: the patch blow-up factor (1 = true positions, the default for a bare layer;
@@ -2960,12 +2972,12 @@ export function createInspectionLayer(options) {
   // The stand's own copies of every tree this layer draws are hidden while it is attached (adapter), so at progress 0 the
   // see-through copies are fully opaque (the stand as it was) and fade to the chosen strength with the inspection.
   function applyGhostOpacity() {
-    const target = GHOST_OPACITY[ghostStrength];
+    const target = Math.min(1, GHOST_OPACITY[ghostStrength] * ghostScale);
     const opacity = target * progress + (1 - progress); // exactly the ghost strength once arrived
     compositeMaterial.opacity = opacity;
     compositeMaterial.uniforms.uProgress.value = progress;
     compositeMaterial.uniforms.uGhostOpacity.value = target;
-    compositeMaterial.uniforms.uEdgeOpacity.value = GHOST_EDGE.edgeOpacity[ghostStrength];
+    compositeMaterial.uniforms.uEdgeOpacity.value = Math.min(1, GHOST_EDGE.edgeOpacity[ghostStrength] * ghostScale);
   }
 
   // Shows faded copies of exactly the given other trees (those in the way), packed at the front of each batch. Returns the
@@ -3025,6 +3037,18 @@ export function createInspectionLayer(options) {
     setGhostStrength(name) {
       if (tracker.disposed || !GHOST_OPACITY[name]) return false;
       ghostStrength = name;
+      applyGhostOpacity();
+      return true;
+    },
+    get ghostScale() { return ghostScale; },
+    // The see-through opacities in use once arrived (display diagnostics for the page checks).
+    get ghostOpacity() {
+      return Object.freeze({ interior: compositeMaterial.uniforms.uGhostOpacity.value, edge: compositeMaterial.uniforms.uEdgeOpacity.value });
+    },
+    // Settings: a new Stand Inspection contrast while the inspection is open (live, no rebuild).
+    setGhostScale(scale) {
+      if (tracker.disposed || !Number.isFinite(scale) || scale < 0) return false;
+      ghostScale = scale;
       applyGhostOpacity();
       return true;
     },

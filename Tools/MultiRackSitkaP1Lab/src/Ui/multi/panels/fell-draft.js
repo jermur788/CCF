@@ -45,6 +45,8 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
   // the inspected living tree is marked as a Crop Tree. The moment it is marked, the next render unlocks them. A single tree
   // can still be proposed on its own with the separate "Fell this tree" button (#add-reference).
   export const CROP_GATE_TEXT = 'Mark this tree as a Crop Tree first to select and fell its competitors.';
+  export const PLAN_LOCKED_TEXT = 'The Work Plan is approved, so its trees are locked and no competitor can be ticked or added. ' +
+    'Execute it in the Work Plan to carry out these fells, then carry on choosing.';
 
   // True while the competition reading for the inspected tree is shown and that tree is not (yet) a Crop Tree.
   export function competitorCropGateActive() {
@@ -95,6 +97,11 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
         parts.push(el('p', { class: 'comp-empty' }, 'No living competitor inside the ' + report.cutoffM + ' m cutoff.'));
       } else {
         if (cropGate) parts.push(el('p', { id: 'competitor-crop-gate', class: 'note comp-gate-note', 'data-crop-gate': 'locked' }, CROP_GATE_TEXT));
+        // Playtest UI pass (2026-12-12): an approved Work Plan locks every competitor tick, the 1-5 keys and Add to Fell plan
+        // (the engine refuses edits to an approved plan). Say so where the player is looking, with the way out, instead of
+        // leaving the list silently disabled.
+        else if (planLocked) parts.push(el('p', { id: 'competitor-plan-locked', class: 'note comp-gate-note', 'data-plan-locked': 'approved' },
+          PLAN_LOCKED_TEXT + ' ', el('button', { type: 'button', class: 'link-button small-link', 'data-open-plan': '' }, 'Open the Work Plan')));
         parts.push(el('p', { class: 'comp-head', 'aria-hidden': 'true' }, el('span', null, ''), el('span', null, 'Tree · DBH · CI share'),
           el('span', null, 'Distance'), el('span', null, 'Crowding')));
         // Slice 2: each row shows its share of the crowding as a short bar, scaled to the largest share in the top five (a
@@ -102,7 +109,7 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
         // --share, never an inline style attribute, so the page policy (style-src 'self') stays clean.
         const maxShare = Math.max(...report.topFive.map((n) => (Number.isFinite(n.sharePercent) ? n.sharePercent : 0)), 0);
         parts.push(el('ol', { class: 'comp-rows' + (cropGate ? ' crop-gated' : ''), 'aria-label': 'Five strongest competitors of ' + treeLabel(report.targetTreeId),
-          'aria-describedby': cropGate ? 'competitor-crop-gate' : null },
+          'aria-describedby': cropGate ? 'competitor-crop-gate' : planLocked ? 'competitor-plan-locked' : null },
           ...report.topFive.map((n, index) => {
             const why = blockedReason(areaId, n.treeId);
             const ticked = chosen.has(n.treeId) && !why;

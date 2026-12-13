@@ -21,6 +21,7 @@ export const TUTORIAL_TOPICS = Object.freeze({
   '01-reading-releasing/mark': 'crown-thinning',
   '01-reading-releasing/habitat': 'habitat-trees',
   '01-reading-releasing/wave1': 'crown-thinning',
+  '01-reading-releasing/thin20': 'basal-area',
   '01-reading-releasing/execute1': 'work-plans',
   '01-reading-releasing/advance1': 'basal-area',
   '01-reading-releasing/growthResponse': 'average-dbh',

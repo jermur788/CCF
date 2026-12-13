@@ -1237,7 +1237,7 @@
         <button type="button" id="start-encyclopedia" class="start-tile" aria-controls="encyclopedia"><span class="start-tile-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5c3-1 5.5-1 8 .8 2.5-1.8 5-1.8 8-.8v13c-3-1-5.5-1-8 .8-2.5-1.8-5-1.8-8-.8z"></path><path d="M12 6.3v13"></path></svg></span><span class="start-tile-text"><span class="btn-title">Encyclopedia</span><span class="start-tile-sub">Look up any forestry term</span></span></button>
       </div>
       <div class="start-foot">
-        <button type="button" id="start-settings" class="start-foot-settings" aria-controls="start-menu-settings"><span class="start-foot-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"></path></svg></span><span class="start-tile-text"><span class="btn-title">Settings &amp; Controls</span><span class="start-tile-sub">Colour scheme, keys · sound and display later</span></span></button>
+        <button type="button" id="start-settings" class="start-foot-settings" aria-controls="start-menu-settings"><span class="start-foot-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"></path></svg></span><span class="start-tile-text"><span class="btn-title">Settings &amp; Controls</span><span class="start-tile-sub">Colour scheme, display, keys · sound later</span></span></button>
         <span class="start-foot-links">
           <button type="button" id="start-resume" class="link-button small-link start-resume" hidden>Back to the woodland</button>
           <button type="button" id="start-inspect" class="link-button small-link start-inspect" aria-haspopup="dialog" data-scope-hide="demo1">⌖ Inspect a real woodland</button>
@@ -1253,6 +1253,25 @@
         <select id="theme-select" class="theme-select"><option value="mist-ink">Mist &amp; Ink</option><option value="ink">Ink</option><option value="dark-graphite">Charcoal</option><option value="spruce-forest">Spruce</option></select>
         <p class="small-note">Changes the panels and the ground around the woods. Map colours for Crop Trees, draft felling and approved work stay the same in every scheme.</p>
       </div>
+      <!-- Display sliders (saved in this browser only; store.js BRIGHTNESS / INSPECT_CONTRAST, wired in main.js). -->
+      <div class="start-setting start-setting-slider">
+        <label for="brightness-range">Stand view brightness</label>
+        <span class="setting-slider-row">
+          <input type="range" id="brightness-range" class="setting-range" min="0.75" max="1.45" step="0.05" value="1" aria-describedby="brightness-note">
+          <output id="brightness-value" class="setting-value" for="brightness-range">100%</output>
+          <button type="button" id="brightness-reset" class="secondary small">Reset to default</button>
+        </span>
+        <p id="brightness-note" class="small-note">Lightens or darkens the woodland view on darker screens. Panels and text are not changed.</p>
+      </div>
+      <div class="start-setting start-setting-slider">
+        <label for="inspect-contrast-range">Stand Inspection contrast</label>
+        <span class="setting-slider-row">
+          <input type="range" id="inspect-contrast-range" class="setting-range" min="0" max="100" step="5" value="55" aria-describedby="inspect-contrast-note">
+          <output id="inspect-contrast-value" class="setting-value" for="inspect-contrast-range">55%</output>
+          <button type="button" id="inspect-contrast-reset" class="secondary small">Reset to default</button>
+        </span>
+        <p id="inspect-contrast-note" class="small-note">How strongly the background trees fade in Stand Inspection, so your Crop Tree and its competitors stand out.</p>
+      </div>
       <!-- Slice 3: Keyboard shortcuts (also the ? key) and, while a woodland is open, Money On / Off. The Money button opens the
            same confirmation as Woodland details: switching starts a fresh Year-0 session, and the player is asked first. -->
       <div class="start-setting start-setting-row">
@@ -1261,7 +1280,7 @@
         <span id="start-money" class="start-setting-pair" hidden data-scope-hide="demo1"><span class="start-setting-label">Money</span>
           <button type="button" id="start-economy" class="secondary small" aria-haspopup="dialog" title="Asks first: switching starts a fresh Year-0 session of this woodland"><span id="start-economy-label">Money: Off</span></button></span>
       </div>
-      <p class="small-note">Sound and display settings are coming later.</p>
+      <p class="small-note">Sound settings are coming later.</p>
       <p class="start-settings-actions"><button type="button" id="start-settings-back" class="secondary small">← Back</button></p>
     </div>
   </div>
@@ -1325,6 +1344,9 @@
       <p class="history-index-actions">
         <button type="button" id="history-load-older" class="secondary small wide" hidden>Load older years</button>
       </p>
+      <!-- Then vs. Now (playtest UI pass 2026-12-12): tutorial/runner.js fills this box, like #learn-then-now in Results, while a
+           Scenario 1 lesson that records a "Then" picture is active. Stage 2's first step points here. -->
+      <div id="history-then-now" class="learn-then-now history-then-now" data-tour="history-then-now" hidden></div>
     </section>
     <section id="history-detail-pane" class="history-detail-pane" aria-label="Selected year detail" tabindex="-1">
       <p class="small-note">Reading the recorded years for the charts…</p>

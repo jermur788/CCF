@@ -17,7 +17,7 @@ import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFram
 import { renderMinimap } from './map/minimap.js';
 import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js';
 import { createView25dRenderer } from './map/view25d/adapter.js';
-import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, buildTurntableModel, cameraKeyStep, contextCaveat } from './map/view25d/turntable.js';
+import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, buildTurntableModel, cameraKeyStep, contextCaveat, ghostOpacityScaleOf } from './map/view25d/turntable.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
@@ -27,6 +27,7 @@ import { lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { chooseOpening, chooseScenarioOne, initTutorial, scenarioOneMenuState, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
+import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, displaySettings, inspectContrastText, saveSetting } from './store.js';
 import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, builderUnlockState } from './store.js';
 
   const mapRenderer = assertMapRenderer(createView25dRenderer());
@@ -243,6 +244,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const opened = mapRenderer.openCropInspection({
       model,
       ghostStrength: DEFAULT_GHOST_STRENGTH,
+      // Settings & Controls: the saved Stand Inspection contrast (how strongly the background trees fade).
+      ghostScale: ghostOpacityScaleOf(displaySettings.inspectContrast),
       lightMode: inspectFloorLight,
       reducedMotion: reducedMotionPreferred(),
       viewInsets: cropInspectInsets(),
@@ -1934,8 +1937,9 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   // The active step id is read from the rendered card (#learn-step [data-tutorial-step]) and mapped to the control the
   // player needs next. A step whose control lives in a side pane that is not open highlights that pane's tab first; once
   // the tab is open, the control itself takes the highlight. Exactly one element is highlighted at a time. An unknown step
-  // id (for example, one renamed in a later lesson) simply highlights nothing. The cue is not colour-only: the element
-  // gets data-next-action, a visible "Next" tag (CSS) and aria-describedby pointing at #next-action-cue.
+  // id (for example, one renamed in a later lesson) simply highlights nothing. The element gets data-next-action (the gold
+  // ring, fill and pulsing glow in multi.css) and aria-describedby pointing at #next-action-cue, so screen readers announce
+  // it too. Playtest UI pass (2026-12-12): there is no visible "Next" tag any more; the glow alone marks the control.
   const NEXT_ACTION_CUE = 'next-action-cue';
   const inDom = (node) => Boolean(node && node.isConnected && !node.hidden && !node.closest('[hidden]'));
   const onScreen = (node) => inDom(node) && (typeof node.checkVisibility !== 'function' || node.checkVisibility());
@@ -2000,12 +2004,16 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     return viaPane('plan', inDom(byId('approve')) ? byId('approve') : null);
   }
   // A release wave: an approved plan goes to Execute; otherwise the inspected tree's Crop / Add, else Approve.
+  // Playtest UI pass (2026-12-12), Work Plan lockup: with the Work Plan tab open this used to highlight Approve in the middle
+  // of a release wave (the step's copy sends the player to that tab to read the reduction). Approving locks the plan: every
+  // competitor tick, the 1-5 keys and Add to Fell plan are refused until the plan is executed, so the wave could not be
+  // finished. The highlight now leads back to the Tree tab while the wave is open; Approve is highlighted only by the steps
+  // that ask for it (thin20, execute1, execute).
   function releaseWaveControl() {
     if (state.view && state.view.approved) return planControl();
-    const pane = byId('side').getAttribute('data-pane');
     const treeControl = treeReleaseControl();
-    if (pane === 'plan' && !state.inspectorCollapsed && inDom(byId('approve'))) return { node: byId('approve'), role: 'action' };
     if (treeControl) return viaPane('tree', treeControl);
+    if (byId('side').getAttribute('data-pane') === 'plan' && !state.inspectorCollapsed) return { node: document.querySelector('[data-pane-button="tree"]'), role: 'tab' };
     return state.view && state.view.pending.length > 0 ? planControl() : null;
   }
   function advanceControl() {
@@ -2031,7 +2039,9 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     competitors: () => viaPane('tree', cropControl() || (inspectedLivingTree() ? byId('competition-content') : null)),
     mark: () => viaPane('tree', treeReleaseControl()),
     // Wave 2: the Stand Inspection step points at Inspect in the stand (the panel's opener) until the inspection is open.
-    inspect: () => (cropInspection ? null : viaPane('tree', cropControl() || (cropInspectTarget() ? byId('crop-inspect-open') : null))),
+    // Playtest UI pass: the step now follows the Habitat Tree step, so the selected tree may be the Habitat Tree; nothing is
+    // highlighted then (never "Retain as Crop Tree" on it), and the card asks the player to select a Crop Tree.
+    inspect: () => (cropInspection ? null : cropInspectTarget() ? viaPane('tree', byId('crop-inspect-open')) : viaPane('tree', chooseTreePrompt())),
     // Stage 1 playtest polish: the Overlays step points at the Overlays button, then at Show Crop Candidates inside it.
     overlays: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle')),
     habitat: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-habitat-toggle')),
@@ -2040,9 +2050,12 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     // same), then the usual release controls.
     wave1: () => (state.candidateFilter.habitat
       ? action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle')) : releaseWaveControl()),
+    // Stage 1's "up to about 20 %" step: the Work Plan tab, then Approve in it.
+    thin20: planControl,
     execute1: planControl,
     advance1: advanceControl,
-    compare1: () => viaPane('history', byId('learn-then-now')),
+    // Then vs. Now lives in History (the drawer): its button until the drawer is open, then the comparison itself.
+    compare1: () => action(state.historyOpen && inDom(byId('history-then-now')) ? byId('history-then-now') : byId('history-open')),
     wave2: releaseWaveControl,
     advance2: advanceControl,
     wave3: releaseWaveControl,
@@ -3538,8 +3551,39 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     onPaneChange((pane) => { renderMoreTab(pane); refreshNextAction(); });
   }
 
+  // ---- Settings & Controls: stand view brightness and Stand Inspection contrast ----------------------------------------
+  // Each slider saves on every change (store.js saveSetting validates and clamps), shows its value beside it and applies at
+  // once: brightness to the stand view canvas, contrast to an open Stand Inspection (and to every later one). Reset to
+  // default puts the default back the same way. The stored values were already read and validated when store.js loaded.
+  function wireDisplaySlider(rangeId, valueId, resetId, key, range, textOf, apply) {
+    const input = byId(rangeId);
+    const output = byId(valueId);
+    if (!input || !output) return;
+    const show = (value) => {
+      input.value = String(value);
+      output.textContent = textOf(value);
+      input.setAttribute('aria-valuetext', textOf(value));
+    };
+    const commit = (raw) => { const value = saveSetting(key, range, raw); apply(value); show(value); };
+    show(apply(range === BRIGHTNESS ? displaySettings.brightness : displaySettings.inspectContrast));
+    input.addEventListener('input', () => commit(input.value));
+    const reset = byId(resetId);
+    if (reset) reset.addEventListener('click', () => { commit(range.defaultValue); announce('Reset to the default, ' + textOf(range.defaultValue) + '.'); });
+  }
+  function applyInspectContrast(value) {
+    displaySettings.inspectContrast = value;
+    if (cropInspection && typeof mapRenderer.setCropInspectionGhostScale === 'function') mapRenderer.setCropInspectionGhostScale(ghostOpacityScaleOf(value));
+    return value;
+  }
+  function wireDisplaySettings() {
+    wireDisplaySlider('brightness-range', 'brightness-value', 'brightness-reset', BRIGHTNESS_STORAGE_KEY, BRIGHTNESS, brightnessText, applyBrightness);
+    wireDisplaySlider('inspect-contrast-range', 'inspect-contrast-value', 'inspect-contrast-reset', INSPECT_CONTRAST_STORAGE_KEY, INSPECT_CONTRAST,
+      inspectContrastText, applyInspectContrast);
+  }
+
   function wire() {
     wireSlice2();
+    wireDisplaySettings();
     wireCropInspection();
     // CCF-2D-FULLSCREEN: floating panel buttons, inspector toggle, details dialog, alert badge and hover tag.
     byId('learn-open').addEventListener('click', () => { showPane('learn'); byId('learn-heading').focus(); });
@@ -3830,6 +3874,10 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     byId('prune-remove').addEventListener('click', () => removePrune(state.areaId, selectedId()));
     byId('approve').addEventListener('click', onApprove);
     byId('cancel-approved').addEventListener('click', onCancelApproved);
+    // The approved-plan note in the competitor list (panels/fell-draft.js) opens the Work Plan, where Execute is.
+    byId('competition-content').addEventListener('click', (event) => {
+      if (event.target && typeof event.target.closest === 'function' && event.target.closest('[data-open-plan]')) { showPane('plan'); byId('plan-heading').focus(); }
+    });
     byId('execute').addEventListener('click', openExecuteDialog);
     byId('execute-back').addEventListener('click', () => { state.confirmation = null; byId('execute-dialog').close(); });
     byId('execute-confirm').addEventListener('click', onExecuteConfirmed);

@@ -105,7 +105,8 @@ export const CHROME = Object.freeze({
   progressReleaseNote: 'These counts update as you work. In these early thinnings, 2 or 3 rivals around each Crop Tree is usually enough; there is no total you have to reach.',
   // The basal-area figures beside a thinning step (engine projection, one decimal) and the wind-stability guardrail. The
   // guardrail is a caution shown only when a plan would take MORE than about 20 % of basal area; it never blocks Approve or
-  // Execute, never changes a check, and nothing is ever asked for below it.
+  // Execute and never changes a check. Stage 1's thin20 step steers the player towards "up to about 20 %" in its copy, but no
+  // check ever asks for a percentage (checks.js).
   reductionSoFar: (text) => 'Basal area reduction so far: ' + text,
   reductionPlanned: (text) => 'Reduction in this Work Plan: ' + text,
   reductionTotal: (text) => 'Total after this plan: ' + text,
