@@ -484,6 +484,7 @@ WoodlandSummaryTests.Register();
 ElevationConventionTests.Register();
 EngineFoundationTests.Register();
 CropCandidatePocketTests.Register();
+CropCandidateCoverageTests.Register();
 Year0RackClearanceTests.Register();
 ExtrapolationTests.Register();
 ExtrapolationCorridorPassThroughTests.Register();

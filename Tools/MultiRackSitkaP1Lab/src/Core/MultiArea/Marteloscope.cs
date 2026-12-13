@@ -4,8 +4,9 @@ namespace SitkaP1.Core;
 // derivation from the committed stand (positions, DBH, height, crown radius, age): no RNG, no clock, no I/O and no effect on
 // growth, mortality, saves, tokens or fingerprints. Every threshold is a [GAMEPLAY CALIBRATION] chosen so that each class and
 // tag occurs on the benchmark stands (MA-1 and the 0.64 ha Forest Maker presets); none is a measured timber-grading rule.
-// Habitat candidates are location-blind. Crop candidates are not: after the base rule, CropCandidateSpacing clears stems
-// inside a designated Crop Tree's spacing zone and caps tight pockets of candidates (still pure and read-only).
+// Habitat candidates are location-blind. Crop candidates are not: after the base rule, CropCandidateSpacing drops stems queued
+// for felling or inside a designated Crop Tree's hard spacing floor, caps tight pockets of candidates, and then promotes the
+// best eligible stem of any patch left uncovered (still pure and read-only).
 
 /// <summary>Timber quality class of one living stem (marteloscope grading, simplified).</summary>
 public enum TimberQualityClass
@@ -112,9 +113,13 @@ internal static class MarteloscopeCalibration
 /// <summary>Optional authored override of one tree's derived marteloscope values (test fixtures only; never saved).</summary>
 internal sealed record MarteloscopeOverride(TimberQualityClass? Quality = null, string? DefectNote = null, CrownVigor? Vigor = null);
 
-/// <summary>One area's input to the assessment: its roster and its Crop and Habitat marks.</summary>
+/// <summary>
+/// One area's input to the assessment: its roster, its Crop and Habitat marks and (optionally) the tree IDs in its pending or
+/// approved Fell plan, which are never offered as Crop candidates.
+/// </summary>
 internal sealed record MarteloscopeAreaInput(string AreaId, float AreaHa, IReadOnlyList<AnnualTree> Trees,
-    IReadOnlyCollection<string> CropTreeIds, IReadOnlyCollection<string> HabitatTreeIds);
+    IReadOnlyCollection<string> CropTreeIds, IReadOnlyCollection<string> HabitatTreeIds,
+    IReadOnlyCollection<string>? FellQueuedTreeIds = null);
 
 /// <summary>The derived marteloscope read-out of one living stem, with the measures the rules used.</summary>
 internal sealed record MarteloscopeTreeAssessment(
@@ -155,7 +160,7 @@ internal sealed record MarteloscopeStandAssessment(
         return byId.TryGetValue(treeId, out var row) ? row : null;
     }
 
-    /// <summary>R3 crop candidates after spacing-zone clearing and pocket capping (ordinal by tree ID).</summary>
+    /// <summary>R3 crop candidates after fell-queue and floor clearing, pocket capping and coverage fallback (ordinal by tree ID).</summary>
     internal IReadOnlyList<MarteloscopeTreeAssessment> CropCandidates =>
         Array.AsReadOnly(Trees.Where(row => row.IsCropCandidate).ToArray());
 
@@ -185,8 +190,11 @@ internal static class MarteloscopeRules
     /// median); else Straight bole. Quality: Straight bole → ClassA, Minor sweep → ClassB, the other three → ClassC.</item>
     /// <item>Crop candidate, base eligibility: DBH ≥ the DBH of the ceil(0.20·n)-th largest stem (inclusive), vigor Dominant
     /// or CoDominant and ClassA. The final flag then goes through <see cref="CropCandidateSpacing.Select"/>: a designated Crop
-    /// Tree keeps its base flag; other stems inside a designated Crop Tree's 8 m zone lose it; each tight 5 m pocket keeps its
-    /// leader and at most two closely matched contenders. Habitat candidate (location-blind): ClassC, or a fork, cavity or
+    /// Tree keeps its base flag; stems queued for felling or inside a designated Crop Tree's 5.5 m hard floor lose it; each tight
+    /// 5 m pocket keeps its leader and at most two closely matched contenders; then any stem with no designated Crop Tree or
+    /// candidate within 7 m makes the best eligible stem of that patch a candidate (not ClassC, not Suppressed, not a Habitat
+    /// Tree or Habitat candidate, not queued for felling; a promotion beside an already-covered stem also keeps 5.5 m from
+    /// every Crop Tree and candidate). Habitat candidate (location-blind): ClassC, or a fork, cavity or
     /// coarse-branching note.</item>
     /// </list>
     /// All thresholds are [GAMEPLAY CALIBRATION] (see <see cref="MarteloscopeCalibration"/> and
@@ -207,6 +215,7 @@ internal static class MarteloscopeRules
         ArgumentNullException.ThrowIfNull(areas);
         double areaHa = 0.0;
         var rows = new List<(string AreaId, AnnualTree Tree, bool Crop, bool Habitat)>();
+        var fellQueued = new HashSet<string>(StringComparer.Ordinal);
         foreach (var area in areas)
         {
             areaHa += area.AreaHa;
@@ -214,6 +223,7 @@ internal static class MarteloscopeRules
             var habitat = area.HabitatTreeIds as ISet<string> ?? area.HabitatTreeIds.ToHashSet(StringComparer.Ordinal);
             foreach (var tree in area.Trees)
                 if (tree.IsLiving) rows.Add((area.AreaId, tree, crop.Contains(tree.TreeId), habitat.Contains(tree.TreeId)));
+            if (area.FellQueuedTreeIds is not null) fellQueued.UnionWith(area.FellQueuedTreeIds);
         }
         rows.Sort((a, b) => string.CompareOrdinal(a.Tree.TreeId, b.Tree.TreeId));
         int n = rows.Count;
@@ -279,15 +289,19 @@ internal static class MarteloscopeRules
             bool habitatCandidate = quality == TimberQualityClass.ClassC || DefectNotes.IsHabitatStructure(note);
             result[i] = new MarteloscopeTreeAssessment(areaId, tree.TreeId, tree.DbhCm, tree.HeightM, tree.AgeYears, relH,
                 spread[i], slender[i], ci[i], rank[i] + 1, vigor, quality, note, isCrop, isHabitat, cropEligible, habitatCandidate);
-            cropStems[i] = new CropCandidateStem(tree.TreeId, tree.XM, tree.ZM, tree.DbhCm, vigor, cropEligible, isCrop);
+            cropStems[i] = new CropCandidateStem(tree.TreeId, tree.XM, tree.ZM, tree.DbhCm, vigor, cropEligible, isCrop,
+                quality, fellQueued.Contains(tree.TreeId), isHabitat || habitatCandidate);
         }
 
         // The row flag itself carries the spaced result, so every reader of IsCropCandidate (map halos, the candidate list,
-        // the stepper) sees the same set.
+        // the stepper) sees the same set. Spacing can clear a base flag or (coverage fallback) set one.
         var selection = CropCandidateSpacing.Select(cropStems);
         for (int i = 0; i < n; i++)
-            if (result[i].IsCropCandidate && !selection.IsCandidate(result[i].TreeId))
-                result[i] = result[i] with { IsCropCandidate = false };
+        {
+            bool isCandidate = selection.IsCandidate(result[i].TreeId);
+            if (result[i].IsCropCandidate != isCandidate)
+                result[i] = result[i] with { IsCropCandidate = isCandidate };
+        }
         return (new MarteloscopeStandAssessment(n, topHeight, topCount, medianCi, medianSlender, medianSpread, cropMinDbh,
             Array.AsReadOnly(result)), selection);
     }

@@ -74,8 +74,9 @@ internal sealed partial class MultiAreaContinuation
     }
 
     /// <summary>
-    /// R3: every crop candidate of the whole woodland, ordinal by tree ID: the base rule, then no stem inside a designated
-    /// Crop Tree's spacing zone and at most three per tight pocket (<see cref="CropCandidateSpacing"/>). Changes nothing.
+    /// R3: every crop candidate of the whole woodland, ordinal by tree ID: the base rule, then no stem queued for felling or
+    /// inside a designated Crop Tree's hard floor, at most three per tight pocket, and a fallback candidate for any uncovered
+    /// patch (<see cref="CropCandidateSpacing"/>). Changes nothing.
     /// </summary>
     internal IReadOnlyList<MarteloscopeTreeAssessment> GetCropTreeCandidates()
     {
@@ -109,10 +110,16 @@ internal sealed partial class MultiAreaContinuation
         lock (sync) return root.Records.HistoryOf(treeId ?? string.Empty, root);
     }
 
-    /// <summary>The marteloscope inputs of a session view (all areas, their Crop and Habitat sets).</summary>
+    /// <summary>The marteloscope inputs of a session view (all areas, their Crop and Habitat sets and their queued Fells).</summary>
     internal static IReadOnlyList<MarteloscopeAreaInput> MarteloscopeInputsOf(MultiAreaSessionView view) =>
         Array.AsReadOnly(view.Areas.Select(area => new MarteloscopeAreaInput(area.AreaId, area.AreaHa, area.Trees,
-            area.CropTreeIds, area.HabitatTreeIds)).ToArray());
+            area.CropTreeIds, area.HabitatTreeIds, FellQueuedIn(area.AreaId, view.Pending, view.Approved))).ToArray());
+
+    /// <summary>The tree IDs of one area in the pending or approved Fell plan (they are never offered as Crop candidates).</summary>
+    private static string[] FellQueuedIn(string areaId, IReadOnlyList<MultiAreaWorkOrder> pending, MultiAreaApprovedPlan? approved) =>
+        pending.Concat(approved?.Orders ?? Array.Empty<MultiAreaWorkOrder>())
+            .Where(order => order.AreaId == areaId && order.Action == WorkAction.Fell)
+            .Select(order => order.TreeId).ToArray();
 
     /// <summary>The whole-woodland summary of a session view: Crop and Habitat counts and the deltas to its last baseline.</summary>
     internal static WoodlandStandSummary StandSummaryOf(MultiAreaSessionView view) =>
@@ -123,5 +130,6 @@ internal sealed partial class MultiAreaContinuation
 
     private MarteloscopeStandAssessment MarteloscopeOf(MultiAreaRoot at) =>
         MarteloscopeRules.Assess(at.Areas.Select((area, i) => new MarteloscopeAreaInput(area.AreaId, areas[i].AreaHa,
-            area.State.Trees, area.CropTreeIds, at.Records.HabitatOf(area.AreaId))).ToArray());
+            area.State.Trees, area.CropTreeIds, at.Records.HabitatOf(area.AreaId),
+            FellQueuedIn(area.AreaId, at.Pending, at.Approved))).ToArray());
 }
