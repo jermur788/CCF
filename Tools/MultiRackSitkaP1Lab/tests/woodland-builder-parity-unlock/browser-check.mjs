@@ -104,15 +104,15 @@ try {
 
   await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable'); await send('Network.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 1, mobile: false });
-  // Flash watch: records any animation frame where the Starting Menu is visible with the builder card showing as unlocked
-  // while the stored unlock is absent (that would be a flash of the wrong state).
+  // Flash watch: records any animation frame where the Starting Menu is visible with the builder card in the wrong state for
+  // the stored unlock (unlocked while not earned, or locked once earned): a flash of the wrong state, on any page load.
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.__menuFlash = [];
     (function watch() {
       try {
         const menu = document.getElementById('start-menu'), tile = document.getElementById('woodland-open');
         const earned = (() => { try { return localStorage.getItem('${UNLOCK_KEY}') === 'scenario-1-complete'; } catch { return false; } })();
-        if (menu && tile && !menu.hidden && !earned && tile.getAttribute('data-locked') !== 'true') window.__menuFlash.push(performance.now());
+        if (menu && tile && !menu.hidden && tile.getAttribute('data-locked') !== String(!earned)) window.__menuFlash.push(performance.now());
       } catch {}
       requestAnimationFrame(watch);
     })();` });
@@ -131,20 +131,27 @@ try {
       await sleep(700);
     }
   };
-  const boot = async (expectIntro) => {
+  // A page load always opens the painted introduction first (the game's startup presentation); its Begin opens the Starting
+  // Menu, which is then checked for a flash and closed with "Back to the woodland" so the woodland itself is on screen.
+  let flashTotal = 0;
+  const boot = async () => {
     await send('Page.navigate', { url });
     await waitFor("Boolean(document.getElementById('woodland-open')) && document.readyState === 'complete'");
     await waitFor(`(async () => Boolean((${STORE}).state.view))()`, 60000);
     await sleep(1500);
-    if (expectIntro !== false) await dismissIntro();
+    await dismissIntro();
+    await waitFor("!document.getElementById('start-menu').hidden", 8000);
     await sleep(700);
+    flashTotal += await evaluate('window.__menuFlash.length');
+    await closeMenu();
+    await sleep(400);
   };
   const menuState = () => evaluate(`(() => ({ menu: !document.getElementById('start-menu').hidden,
     locked: document.getElementById('woodland-open').getAttribute('data-locked'), lockShown: !document.getElementById('woodland-open-lock').hidden,
     sub: document.getElementById('woodland-open-sub').textContent, guided: document.getElementById('start-guided-title').textContent,
     earned: localStorage.getItem('${UNLOCK_KEY}') }))()`);
   const openMenu = async () => { await evaluate("document.getElementById('menu-open').click()"); await waitFor("!document.getElementById('start-menu').hidden", 5000); };
-  const closeMenu = () => evaluate("(() => { const m = document.getElementById('start-menu'); if (!m.hidden) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return m.hidden; })()");
+  const closeMenu = () => evaluate("(() => { const m = document.getElementById('start-menu'); const b = document.getElementById('start-resume'); if (!m.hidden && b && !b.hidden) b.click(); return m.hidden; })()");
   const statusName = () => evaluate("document.getElementById('status-woodland-name').textContent");
   const dockActive = () => evaluate("document.getElementById('tutorial-dock').getAttribute('data-tutorial-active') === 'true'");
   const storedActiveLesson = () => evaluate(`(() => { try { return JSON.parse(localStorage.getItem('${TUTORIAL_KEY}') || '{}').activeLessonId || null; } catch { return 'unreadable'; } })()`);
@@ -207,13 +214,13 @@ try {
     localStorage.setItem('${TUTORIAL_KEY}', JSON.stringify({ schemaVersion: 1, opening: 'guided', activeLessonId: null, lessons, simplifyOverride: false }));
     return ids.length; })()`);
   ok(seeded === 5, 'U stored tutorial progress: all ' + seeded + ' Scenario 1 stages complete');
-  await boot(false);
+  await boot();
   ok(await waitFor(`localStorage.getItem('${UNLOCK_KEY}') === 'scenario-1-complete'`, 15000), 'U the runner wrote the separate unlock record after Scenario 1 was complete');
   await openMenu();
   let u = await menuState();
   ok(u.locked === 'false' && !u.lockShown && u.guided === 'Replay Scenario 1', 'U card unlocked, Scenario 1 button "Replay": ' + JSON.stringify(u));
   await shot('unlock-u-menu-unlocked');
-  await boot(false);
+  await boot();
   await openMenu();
   u = await menuState();
   ok(u.locked === 'false', 'U still unlocked after a reload');
@@ -228,7 +235,7 @@ try {
   await openMenu();
   u = await menuState();
   ok(u.locked === 'false' && u.guided === 'Start Guided Tutorial' && u.earned === 'scenario-1-complete', 'U after Reset: still unlocked, Scenario 1 back to Start: ' + JSON.stringify(u));
-  await boot(false);
+  await boot();
   await openMenu();
   u = await menuState();
   ok(u.locked === 'false', 'U after Reset + reload: still unlocked');
@@ -254,7 +261,7 @@ try {
   await noHorizontalScroll('F Starting Menu');
   await closeMenu();
   await shot('replica-f-created');
-  await boot(false);
+  await boot();
   f = { name: await statusName(), dock: await dockActive(), lesson: await storedActiveLesson(), extend: await extendOffered() };
   ok(f.name === 'Scenario 1 Replica' && !f.dock && f.extend, 'F after reload: still the free-play replica with Extend Treatment: ' + JSON.stringify(f));
   await noHorizontalScroll('F replica after reload');
@@ -282,7 +289,7 @@ try {
   f = { name: await statusName(), dock: await dockActive(), extend: await extendOffered() };
   ok(f.name === 'Scenario 1 Replica' && !f.dock && f.extend, 'F after Save -> Load: still the free-play replica with Extend Treatment: ' + JSON.stringify(f));
   await shot('replica-f-loaded');
-  await boot(false);
+  await boot();
   f = { name: await statusName(), dock: await dockActive(), extend: await extendOffered() };
   ok(f.name === 'Scenario 1 Replica' && !f.dock && f.extend, 'F after Load + reload: still the replica: ' + JSON.stringify(f));
   await noHorizontalScroll('F replica after Load + reload');
@@ -294,6 +301,7 @@ try {
   await noHorizontalScroll('M 5-rack woodland');
   await shot('builder-m-sitka-5');
 
+  ok(flashTotal === 0 && !(await evaluate(introOpen)), 'no Starting Menu flash on any of the reloads (' + flashTotal + '), introduction closed');
   ok(consoleErrors.length === 0, 'zero console errors / exceptions / CSP violations' + (consoleErrors.length ? ': ' + consoleErrors.slice(0, 5).join(' || ') : ''));
   ok(httpBad.length === 0, 'zero HTTP 404 / 5xx' + (httpBad.length ? ': ' + httpBad.slice(0, 5).join(' || ') : ''));
   const gl = await evaluate("(() => { const c = document.createElement('canvas'); return Boolean(c.getContext('webgl2')); })()");
