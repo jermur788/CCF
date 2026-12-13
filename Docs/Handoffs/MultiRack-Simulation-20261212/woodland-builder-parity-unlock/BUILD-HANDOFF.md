@@ -179,3 +179,98 @@ during the guided tutorial (existing Edge check G and `guidedTutorialActive`).
    The step card disappears, the status bar says **Scenario 1 Replica**, and Work Plan shows **Extend Treatment**.
 6. Reload: still "Scenario 1 Replica" with Extend Treatment. Menu -> Load Saved Woodland -> save to a slot; create another
    woodland; load the slot: still "Scenario 1 Replica" with Extend Treatment; reload once more: unchanged.
+
+## 8. Repair 1 (after the independent review: INTEGRATION DECISION: NEEDS CHANGES)
+
+```text
+REPAIR 1
+Decision: dec-repair1-woodland-builder-parity-unlock-20261213-01
+Attempt:  att-repair1-woodland-builder-parity-unlock-20261213-01
+Worker:   claudeAgent / claude-opus-5-5 / effort high (primary builder, no subagents)
+Start:    96e68cbfc97c36d5f539bbf3da9a247ee84430c2 (reviewed HEAD; not rebased onto the newer integration/2d-sim)
+Commits:  7c8a751e2fc777573c23dbb5774d820d564ff0a6 (REV-01..04 code + tests)
+          + the handoff commit that updates this file and the ledger (its SHA is the pushed HEAD)
+Review:   review/multi-2d-demo1-parity-permanent-unlock-20261212-v1 INDEPENDENT-REVIEW.md (REV-01 MAJOR, REV-02..04 MINOR, REV-05 NIT)
+Lane:     <worktrees>/<t3 worktree for this repair> (the feature branch is pushed from it as HEAD:<branch>, fast-forward only)
+Unity:    NOT RUN. Merge: none. PR: none. origin/main and origin/integration/2d-sim not pushed.
+.p0ref:   SitkaLab.Core.dll sha256 9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3 (copied read-only; unchanged)
+```
+
+### 8.1 Findings -> fix / deferred
+
+| Finding | Severity | Result | What changed |
+|---|---|---|---|
+| REV-01 replica relabelled "Tutorial woodland" on the first command after reload or Save -> Load | MAJOR | **Fixed** | `store.js` new pure `badgeAfterReply(currentBadge, prevSessionId, payload)`; `api.js` `publishPayload` now uses it. The top-level `experimentBadge` (the host's own badge, sent by view / stand / create / load replies) is always taken. `ecology.experimentBadge` (Core's raw text, no replica prefix, sent by every command reply) may only fill the badge when the session changed or no badge is known yet; it never overwrites a known badge of the same session. A badge is still never carried over to a different session. |
+| REV-02 loading a non-replica builder save while a Scenario 1 stage runs keeps the stage running | MINOR | **Fixed** (inside the fence) | `tutorial/runner.js` `tutorialAfterRender`: the existing "a different woodland arrived" pause now fires for any free-play builder stand: the replica, or a recipe the server marks `demo1Rectangular: true` (only Demo 1 rectangular builder stands carry it; the Scenario 1 starter never does). `dialogs/saves.js` (outside the fence) is untouched. Other legacy woodlands keep the existing dock behaviour (the "Create the starter woodland" retry). |
+| REV-03 cancelling the discard dialog on Start / Continue leaves the stage running on the replica | MINOR | **Fixed** | `tutorial/runner.js` `chooseScenarioOne`: when a starter must be built over unsaved work, Start / Continue now waits exactly like Replay (`ui.pendingReplay` + `completePendingReplay`): nothing is persisted until the new Year-0 starter session exists; Cancel keeps the open woodland in free play. Without unsaved work the old immediate path is unchanged. |
+| REV-04 non-replica saves are not defensively stripped of the replica marker | MINOR | **Fixed** | `MultiApi.Demo1Builder.cs` new `WithoutScenarioOneReplicaSaveMarker(label, slot)` removes any trailing ` [Scenario 1 Replica]` (falls back to the slot name if nothing is left); `MultiApi.Saves.cs` uses it for every non-replica save. No forestry math, no Core change, no save-schema change. |
+| REV-05 Roadmap row 64 first column still stale | NIT | **Deferred** (as instructed) | The F-01 fence allows only the one notes cell; stays an owner follow-up (O-5). |
+
+**Why a client-side fix for REV-01.** The prefix lives only in the page server's `MultiSessionState.Badge`; Core's
+`MultiAreaWorkPlanAdapter.ExperimentBadge` (`src/Core/**`, forbidden) feeds `ecology.experimentBadge`, and the adapter is
+also rebuilt by `MultiSessionHost.cs` (outside the fence) on several paths. Making every one of the ~13 command reply shapes
+carry the host badge would touch many records in `MultiApi*.cs` for no gain. The page already has one place where every
+reply is published (`publishPayload`), so the rule "a reply without the host badge never downgrades the known host badge of
+the same session" fixes every route at once, including any future one, and is unit-testable as a pure function.
+
+### 8.2 New and changed tests
+- `unlock-parity.test.mjs` (16 -> 20): REV01-01 (pure `badgeAfterReply`: replica kept through 11 command replies, a host
+  badge always wins, a new session clears or takes Core's text, the guided starter is unaffected); REV02-01; REV03-01
+  (the unsaved-work branch persists nothing; a Start / Continue plan is applied only to a new Year-0 starter); REV04-01.
+  F02-02 / F02-04 / F02-07 updated to the new code shape (same behaviour asserted).
+- `parity-api.mjs` (101 -> 141, live server): section 3 replays the page's own `badgeAfterReply` over every listed route
+  (crop/mark, habitat/mark, competition, hit, cell, pending/add, pending/remove, extend-treatment/accept, plant/add,
+  plan/approve, plan/execute, year/advance, year/skip) **after a reload** and **after Save -> Load**; each step also checks
+  the host's own view read still names the replica in the same session; it proves the replies carried only Core's unprefixed
+  badge (the REV-01 case). It also checks the `demo1Rectangular` recipe mark REV-02 relies on (builder stand yes, replica no).
+- `browser-check.mjs` (47 -> 53 per viewport): after the reload and after Save -> Load, a Crop Tree mark and an Advance Year
+  are played through the page's own `commands.js`; each asserts the status bar still says "Scenario 1 Replica", Extend
+  Treatment is offered, the tutorial dock is not active, `isScenarioOneReplica()` is true and `scenarioOneWoodland` is false.
+
+### 8.3 Gates (Repair 1 HEAD, SDK 8.0.133, `NODE_OPTIONS=--no-warnings`, Chromium `--disable-gpu`)
+
+| Gate | Result |
+|---|---|
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | 0 warnings, 0 errors |
+| `node build/2d-gate/module-graph.mjs` | PASS: 44 modules, acyclic, 1 module script tag |
+| `unlock-parity.test.mjs` | 20 passed, 0 failed |
+| `parity-api.mjs` (live) | 141 passed, 0 failed |
+| `demo1-builder.test.mjs` | 47 passed, 0 failed |
+| `demo1-api-contract.mjs` (live) | 72 passed, 0 failed |
+| `extend-treatment-api.mjs` (live) | 70 passed, 0 failed |
+| `test-extend-preview-rings.mjs` | PASS, 17 assertions |
+| `tutorial-s1-50yr/stages.test.mjs` | PASS, 21 assertion groups |
+| `tutorial-planting/chapter2.test.mjs` | 52 ok, 0 failed |
+| `tutorial-ch3/chapter3.test.mjs` | PASS, 19 assertion groups |
+| `stage1-polish.test.mjs` | 11 passed, 0 failed |
+| `playtest-ch1-ch2-fixes/fixes.test.mjs` | PASS (static contracts 2.1-2.6) |
+| `time-safety-shortcuts.test.mjs` | 52 passed, 0 failed |
+| `wave2-stand-inspection.test.mjs` | 18 passed, 0 failed |
+| `candidate-cycling.test.mjs` | 76 passed, 0 failed |
+| `intro-three-page/check-intro-contract.mjs` | 145 checks, 0 failed |
+| `browser-check.mjs` 1920×1080 | 53 passed, 0 failed (0 menu flashes, 0 console / CSP errors, 0 HTTP 404 / 5xx, no horizontal scroll; 4 new REV-01 command steps PASS) |
+| `browser-check.mjs` 1280×720 | 53 passed, 0 failed (same; 4 new REV-01 command steps PASS) |
+| `git diff --check` | clean |
+| Fence audit `git diff --name-only 9986ea83..HEAD` | no forbidden paths; Repair 1 touched only `src/Ui/MultiApi.{Demo1Builder,Saves}.cs`, `multi/{api,store}.js`, `multi/tutorial/runner.js`, the three `tests/woodland-builder-parity-unlock/*` files and this handoff folder |
+| `.p0ref` SHA-256 | `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` (unchanged) |
+
+Not re-run (same skip list as the build, plus the long Edge-style `edge-extend-treatment.mjs` pair, which needs more than
+10 minutes per viewport and covers nothing Repair 1 changed): Core.Tests, Phase1Save.Tests, Demo1Rectangular.Tests,
+selftest.sh, full 2d-gate.sh, view25d slice runner, Unity. Durable logs and screenshots are in the durable evidence folder
+(`.../Verification/woodland-builder-parity-unlock-20261212/repair1/`), not in the repo.
+
+### 8.4 Open items after Repair 1
+- O-1, O-2, O-4, O-6: unchanged (see section 6).
+- O-3: **closed** by REV-03.
+- O-5 / REV-05: unchanged (owner follow-up: align the Roadmap row 64 first column on the next Roadmap edit).
+- R1-1 (new, note): REV-02 pauses Scenario 1 for loaded or reloaded builder stands and the replica only. A loaded legacy
+  (non-Demo-1) Forest Maker save keeps the earlier behaviour: the stage stays active and its dock offers the starter
+  woodland. Such saves cannot be made in the Demo 1 build.
+- R1-2 (new, note): the browser check now takes about 8-10 minutes per viewport on this desktop (software WebGL; one run
+  passed the 10-minute mark under load); use a timeout of about 25 minutes.
+
+### 8.5 Extra owner manual steps (REV-01)
+After step 6 of section 7, on the reloaded replica and again on the loaded replica: mark a Crop Tree and press Advance Year.
+The status bar still says **Scenario 1 Replica**, Work Plan still shows **Extend Treatment**, and no tutorial step card
+appears. Open the Starting Menu and choose Start / Continue Scenario 1: you are asked before your unsaved replica is
+replaced; **Cancel** leaves you on the replica in free play (no step card), **Replace** opens the guided starter woodland.
