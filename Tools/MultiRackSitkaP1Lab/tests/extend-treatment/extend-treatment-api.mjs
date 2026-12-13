@@ -4,19 +4,28 @@
 // the ordinary mark / Work Plan commands, and stops the server it started.
 // Usage (from Tools/MultiRackSitkaP1Lab, after a Release build):
 //   NODE_OPTIONS=--no-warnings ~/.local/node/bin/node tests/extend-treatment/extend-treatment-api.mjs
-// (needs dotnet 8; set DOTNET to override the default $HOME/.dotnet/dotnet)
+// (needs dotnet 8; set DOTNET to override, otherwise $HOME/.dotnet/dotnet when executable, otherwise dotnet on PATH)
 //
 // The sample treatments below are chosen by fixed test rules from the session's own trees (largest stems at least 8 m apart
 // as Crop Trees, their strongest neighbours within 4 m as Pending Fells), never by the engine under test.
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { accessSync, constants as fsConstants, copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const lab = fileURLToPath(new URL('../../', import.meta.url));
 const dll = process.env.DLL || join(lab, 'src/Ui/bin/Release/net8.0/sitkap1-ui.dll');
-const dotnet = process.env.DOTNET || (process.env.HOME + '/.dotnet/dotnet');
+// DOTNET resolution, in order: $DOTNET, then $HOME/.dotnet/dotnet when it is an executable file, then `dotnet` on PATH
+// (for example /usr/bin/dotnet).
+function resolveDotnet() {
+  if (process.env.DOTNET) return process.env.DOTNET;
+  const homeDotnet = join(process.env.HOME || homedir(), '.dotnet', 'dotnet');
+  try { accessSync(homeDotnet, fsConstants.X_OK); if (statSync(homeDotnet).isFile()) return homeDotnet; } catch { /* not there */ }
+  return 'dotnet';
+}
+const dotnet = resolveDotnet();
+console.log('dotnet: ' + dotnet);
 const PROTECTED_PORTS = [33767, 43649, 46593, 5187];
 
 const scratch = mkdtempSync(join(tmpdir(), 'ccf-extend-api-'));

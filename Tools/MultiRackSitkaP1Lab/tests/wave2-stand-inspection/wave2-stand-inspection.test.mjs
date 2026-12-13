@@ -216,17 +216,22 @@ const { CHECKS, evaluateCheck } = await import(new URL('tutorial/checks.js', mul
 const { TUTORIAL_TOPICS } = await import(new URL('encyclopedia/links.js', multiUrl).href);
 const stepOf = (id) => LESSON.steps.find((s) => s.id === id);
 
-await check('T1 Stage 1 order: competitors -> inspect -> mark; inspect is an action step checked by standInspectionOpened', () => {
+await check('T1 Stage 1 order: habitat -> inspect -> wave1; inspect is an action step checked by standInspectionOpened', () => {
+  // Playtest UI pass 2026-12-12: the Stand Inspection moved from before the hand release to the start of the fast workflow,
+  // after the Habitat Tree step and before the quick keys (wave1).
   const ids = LESSON.steps.map((s) => s.id);
-  assert.equal(ids.indexOf('inspect'), ids.indexOf('competitors') + 1);
-  assert.equal(ids.indexOf('mark'), ids.indexOf('inspect') + 1);
+  assert.equal(ids.indexOf('inspect'), ids.indexOf('habitat') + 1);
+  assert.equal(ids.indexOf('wave1'), ids.indexOf('inspect') + 1);
+  assert.ok(ids.indexOf('mark') < ids.indexOf('inspect'), 'the first, hand release comes before the inspection');
   const inspect = stepOf('inspect');
   assert.equal(inspect.kind, 'action');
   assert.deepEqual(JSON.parse(JSON.stringify(inspect.check)), { all: [{ id: 'woodlandIsStarter' }, { id: 'standInspectionOpened' }] });
   assert.ok(Object.hasOwn(CHECKS, 'standInspectionOpened'));
   assert.equal(TUTORIAL_TOPICS['01-reading-releasing/inspect'], 'crown-thinning');
   assert.equal(TUTORIAL_TOPICS['01-reading-releasing/overlays'], 'woodland-lens');
-  assert.match(mainSrc, /\n\s+inspect: \(\) => \(cropInspection \? null : viaPane\('tree', cropControl\(\) \|\| \(cropInspectTarget\(\) \? byId\('crop-inspect-open'\) : null\)\)\),/);
+  // The cue now never points at "Retain as Crop Tree" (the selected tree may be the Habitat Tree); with no Crop Tree selected
+  // it asks the player to choose one.
+  assert.match(mainSrc, /\n\s+inspect: \(\) => \(cropInspection \? null : cropInspectTarget\(\) \? viaPane\('tree', byId\('crop-inspect-open'\)\) : viaPane\('tree', chooseTreePrompt\(\)\)\),/);
 });
 
 await check('T2 the advance condition: open Stand Inspection passes, closed or missing fails', () => {
@@ -242,11 +247,12 @@ await check('T3 copy: I, middle-click, Stand Inspection and Add to Fell plan fro
   const inspect = stepOf('inspect');
   const mark = stepOf('mark');
   const text = [inspect.prompt, inspect.note, inspect.how, inspect.why].join(' ');
-  assert.match(inspect.note, /Press I, or middle-click your Crop Tree on the map, to open Stand Inspection/);
+  assert.match(inspect.note, /Select your Crop Tree again \(click it on the map\), then press I, or middle-click it, to open Stand Inspection/);
   assert.match(inspect.note, /crown/);
   assert.match(inspect.note, /competitors/);
   assert.match(inspect.how, /Esc or Close/);
-  assert.match(mark.note, /straight from the Stand Inspection view/);
+  // The inspection now follows the hand release, so the inspect step itself says Add to Fell plan keeps working inside it.
+  assert.match(inspect.note, /every panel and button keeps working while you are in it, Add to Fell plan included/);
   // Opening does not move the camera (renderer contract, tests/view25d-slice/test-instand-inspection.mjs), so the copy never
   // says the view zooms in by itself; it tells the player to press + instead.
   assert.ok(!/view zooms in/i.test(text) && /Press \+ to zoom in/.test(inspect.how));

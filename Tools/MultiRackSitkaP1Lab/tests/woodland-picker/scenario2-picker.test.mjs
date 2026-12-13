@@ -250,7 +250,9 @@ await check('A5 refusal for this card shows the notice and does not announce a n
   log.length = 0;
   await woodland.onWoodlandCreate();
   assert.equal(postsTo('api/multi/woodland/new').length, 1);
-  assert.equal(handle('woodland-status').textContent, 'Refused (TestRefusal): test refusal text');
+  // Playtest UI review repair (no raw codes in player-visible text): the refusal message is shown without its engine code.
+  assert.equal(handle('woodland-status').textContent, 'Refused: test refusal text');
+  assert.ok(!/TestRefusal/.test(handle('woodland-status').textContent), 'no raw refusal code reaches the player');
   assert.match(handle('woodland-status').className, /bad/);
   assert.equal(handle('announce').textContent, '', 'nothing announced');
   assert.equal(followUps.reviewPreview, 0, 'no success follow-up');
