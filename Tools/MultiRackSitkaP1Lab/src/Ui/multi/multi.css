@@ -1172,20 +1172,19 @@ button.tutorial-dock-toggle { flex: none; min-width: 0; min-height: 26px; paddin
 .tutorial-dock p { margin: .2rem 0; }
 
 /* Floating tutorial R2: one reusable yellow-gold "next action" highlight, moved by main.js from the active tutorial step.
-   A gold ring, a warm fill and a gentle glow, plus a small "Next" tag so the cue is not colour alone (the element also gets
-   data-next-action and aria-describedby="next-action-cue"). While it shows, the runner's own outline spotlight is muted
-   so only one highlight competes for attention. */
-/* :where() keeps position: relative at zero specificity, so an already-positioned control (the inspector toggle) keeps its own. */
+   A gold ring, a warm fill and a gentle pulsing glow. Playtest UI pass (2026-12-12): the small gold "Next" tag that used to
+   sit above the highlighted control is gone; the ring, fill and glow stay, and screen readers still hear the cue (the
+   element keeps data-next-action and aria-describedby="next-action-cue"). While it shows, the runner's own outline
+   spotlight is muted so only one highlight competes for attention. */
+/* :where() keeps position: relative at zero specificity (so the glow paints above its neighbours), and an already-positioned
+   control (the inspector toggle) keeps its own. */
 :where([data-next-action]) { position: relative; }
 [data-next-action] { outline: 3px solid var(--gold-edge) !important; outline-offset: 2px; background-color: rgba(217, 184, 102, .22) !important; box-shadow: 0 0 0 6px rgba(241, 213, 142, .28), 0 0 18px rgba(241, 213, 142, .45) !important; }
-/* Two classes' worth of specificity so a control's own ::after marker (the Learn tab's news dot) gives way to the tag. */
 /* Stage 1 playtest polish: the right-hand panel clips anything outside its box (overflow: hidden) and its tab row sits on
-   its top edge, so a highlighted tab there draws the tag and the ring just inside its own box instead of above it. */
+   its top edge, so a highlighted tab there draws its ring just inside its own box instead of around it. */
 .workspace.fullscreen .side .view-tabs > [data-next-action] { outline-offset: -3px; }
-.workspace.fullscreen .side .view-tabs > .next-action[data-next-action]::after { top: 1px; right: 2px; }
-.next-action[data-next-action]::after { content: "Next"; position: absolute; top: -9px; right: -7px; z-index: 3; margin: 0; padding: 0 .32rem; border: 1px solid var(--gold-edge); border-radius: 999px; background: var(--gold); color: var(--gold-text); font-size: .6rem; font-weight: 800; font-style: normal; line-height: 1.35; letter-spacing: .02em; text-transform: uppercase; pointer-events: none; }
 #add-button[data-next-action] { background-color: var(--gold) !important; color: var(--gold-text); }
-/* Review R4: Approve stays blue and Execute brown while they carry the Next cue (gold ring, glow and tag only), so the cue
+/* Review R4: Approve stays blue and Execute brown while they carry the next-action highlight (gold ring and glow only), so the cue
    never replaces either button's status colour. */
 #pane-plan #approve[data-next-action] { background-color: var(--approved) !important; color: #071928; }
 #execute[data-next-action], #execute-confirm[data-next-action] { background-color: var(--exec) !important; color: var(--exec-text); }
@@ -1270,6 +1269,11 @@ button.plan-remove { display: inline-flex; align-items: center; gap: .25rem; min
   .plan-fell-icon svg { width: 13px; height: 13px; }
 }
 
+/* Then vs. Now inside History, under the recorded years (tutorial/runner.js fills #history-then-now). It scrolls on its own
+   and takes at most about half the column, so the year list stays usable; the bar rows are narrowed to fit the column. */
+.history-then-now { flex: 0 1 auto; max-height: 55%; min-height: 0; overflow-y: auto; margin: .55rem 0 0; padding: .45rem .15rem 0 0; border-top: 1px solid var(--edge); }
+.history-then-now .tutorial-subheading { margin: 0 0 .2rem; font-size: .9rem; }
+.history-then-now .tn-row { grid-template-columns: 4.4rem minmax(0, 1fr) 4.2rem; }
 /* R7: History opens wide (comparable to an overlay) with an Overview of small SVG charts. */
 .history-drawer { left: max(.75rem, calc(50vw - 56rem)); right: max(.75rem, calc(50vw - 56rem)); width: auto; }
 .history-drawer-body { grid-template-columns: 13.5rem minmax(0, 1fr); }
@@ -1355,7 +1359,7 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 .yr-facts dd { margin: 0; font-weight: 650; }
 .history-full-detail > summary { font-weight: 650; }
 
-/* R11: Then vs. Now bars in the Learn pane. */
+/* R11: Then vs. Now bars (Growth & Response, in History's Results view). */
 .tn-grid { display: grid; gap: .35rem; margin: .3rem 0; }
 .tn-head { margin: 0; font-size: .8rem; }
 .tn-card { padding: .3rem .45rem; border: 1px solid var(--edge); border-radius: 7px; background: var(--panel-2); }
@@ -1386,6 +1390,24 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
    which main.js calls from its #map-pane ResizeObserver whenever the right-hand panel collapses or expands. */
 .view25d-host { position: absolute; inset: 0; z-index: 1; overflow: hidden; background: #0b1523; }
 .view25d-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+/* Settings: Stand view brightness, one rule per slider step (store.js applyBrightness sets data-view-brightness on <html>,
+   the same way the colour theme is applied; 100 = as drawn, so it has no rule). The canvas only, so the tutorial card, the
+   panels and their text keep their own contrast. This list must match store.js BRIGHTNESS_CSS_PERCENTS: the page only ever
+   writes one of those values. */
+:root[data-view-brightness="75"] .view25d-canvas { filter: brightness(.75); }
+:root[data-view-brightness="80"] .view25d-canvas { filter: brightness(.8); }
+:root[data-view-brightness="85"] .view25d-canvas { filter: brightness(.85); }
+:root[data-view-brightness="90"] .view25d-canvas { filter: brightness(.9); }
+:root[data-view-brightness="95"] .view25d-canvas { filter: brightness(.95); }
+:root[data-view-brightness="105"] .view25d-canvas { filter: brightness(1.05); }
+:root[data-view-brightness="110"] .view25d-canvas { filter: brightness(1.1); }
+:root[data-view-brightness="115"] .view25d-canvas { filter: brightness(1.15); }
+:root[data-view-brightness="120"] .view25d-canvas { filter: brightness(1.2); }
+:root[data-view-brightness="125"] .view25d-canvas { filter: brightness(1.25); }
+:root[data-view-brightness="130"] .view25d-canvas { filter: brightness(1.3); }
+:root[data-view-brightness="135"] .view25d-canvas { filter: brightness(1.35); }
+:root[data-view-brightness="140"] .view25d-canvas { filter: brightness(1.4); }
+:root[data-view-brightness="145"] .view25d-canvas { filter: brightness(1.45); }
 .view25d-canvas:active { cursor: grabbing; }
 .view25d-notice.ov-pill { position: absolute; z-index: 4; top: 45%; left: 50%; width: min(25rem, calc(100% - 2rem)); transform: translate(-50%, -50%); padding: 1rem 1.25rem; border-color: var(--pending); color: var(--notice-text); text-align: center; }
 @media (max-width: 1599px) {
@@ -1852,6 +1874,13 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .start-setting { margin: 0 0 1.1rem; }
 .start-setting label, .start-setting-label { display: block; margin: 0 0 .35rem; color: #C9D6C9; font-size: .82rem; font-weight: 700; }
 .start-setting .theme-select { width: 100%; min-height: 44px; font-size: .95rem; background: rgba(11, 20, 18, .7); }
+/* Settings: the two display sliders (range, live value, Reset to default on one row). */
+.start-setting-slider { margin-bottom: .8rem; }
+.start-setting-slider .small-note { margin: .2rem 0 0; }
+.setting-slider-row { display: flex; align-items: center; gap: .7rem; }
+.setting-range { flex: 1 1 auto; min-width: 0; accent-color: var(--gold); }
+.setting-value { flex: none; min-width: 3.2em; color: var(--s2-cream); font-variant-numeric: tabular-nums; font-weight: 700; text-align: right; }
+.start-menu .setting-slider-row button { flex: none; border-radius: 999px; }
 .start-menu .small-note { color: #C9D6C9; }
 .start-settings-actions { margin: 1.2rem 0 0; }
 .start-caption { position: absolute; z-index: 1; left: 0; right: 0; bottom: 4.5vh; margin: 0; color: var(--s2-cream); font-family: var(--font-display); font-size: 1.4rem; font-style: italic; text-align: center; text-shadow: 0 2px 10px rgba(0, 0, 0, .6); }

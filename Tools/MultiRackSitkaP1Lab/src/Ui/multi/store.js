@@ -428,7 +428,7 @@
   export const COMMAND_IDS = ['crop-button', 'add-reference', 'insp-remove', 'approve', 'cancel-approved', 'execute',
     'execute-confirm', 'advance', 'skip-review', 'skip-confirm', 'consent-advance', 'prune-add', 'prune-remove',
     'cell-clear-add', 'cell-clear-remove', 'plant-queue', 'spot-queue', 'pj-shelter-add', 'pj-shelter-remove',
-    'habitat-button', 'habitat-fell-confirm'];
+    'habitat-button', 'habitat-fell-confirm', 'edit-approved'];
   // Woodland Inspection Part 2: controls that stay visibly disabled while a Year-0 survey that cannot advance time is
   // inspected (the server refuses the same actions with WoodlandInspectionReadOnly; this is only the visible half).
   export const INSPECTION_LOCKED_IDS = ['advance', 'skip-review', 'approve', 'execute', 'execute-confirm', 'cancel-approved',
@@ -467,6 +467,10 @@
     mapPick: 0,
     cellPick: 0,
     batchResultOpen: false,
+    // Repair 1 (F-01): set when an edit returned an approved plan to draft with its orders ({ count }); cleared on Approve.
+    planReturnedToDraft: null,
+    // Repair 2 (R1-03): what a running order sequence is doing, for the map status line (null = the planting queue's words).
+    queueLabel: null,
     batch: null,
     batchResult: null,
     lock: null,
@@ -750,6 +754,7 @@
   // Drops every local selection, draft, preview, in-flight request token and cached panel state when the server
   // replaces the active session (Save/Load restore or launch-time Money On/Off fresh Year-0 session).
   export function resetSessionUiState() {
+    state.planReturnedToDraft = null;
     // A successful New woodland or Load replaces the woodland, and the server ends any survey inspection in that same
     // commit, so the page drops its inspection screen too.
     state.inspection = null;
@@ -1170,6 +1175,62 @@
     return theme;
   }
   initThemeControl();
+
+  // ---- Display settings: stand view brightness and Stand Inspection contrast (Settings & Controls) ------------------------
+  // Two saved sliders, kept next to the theme for the same reasons (one key each, every storage access guarded, plain-node
+  // test harnesses import this file without a DOM). Presentation only: neither changes the woodland or any engine reading.
+  // A stored value that is not a number in range (edited by hand, an older build, private mode) falls back to the default.
+  //   Brightness: a CSS brightness() factor on the stand view canvas only (multi.css .view25d-canvas), so the tutorial card,
+  //   the panels and their text are never washed out. 1 = as drawn.
+  //   Stand Inspection contrast: how strongly the see-through background trees fade while a Crop Tree is inspected (map/view25d/
+  //   turntable.js ghostOpacityOffsetOf turns the percentage into opacity points; 50 % is the look before this setting, the
+  //   default 60 % is 10 points lower: middle 0.15, outline 0.78).
+  export const BRIGHTNESS_STORAGE_KEY = 'ccf-view-brightness';
+  export const BRIGHTNESS = Object.freeze({ min: 0.75, max: 1.45, step: 0.05, defaultValue: 1 });
+  // The brightness percentages multi.css has a rule for (:root[data-view-brightness="NN"]; 100 = as drawn, no rule needed).
+  // Keep this list and those rules together. applyBrightness only ever writes one of these values (the nearest), so a
+  // change to BRIGHTNESS above can never produce an attribute with no matching rule (Repair 1, F-06).
+  export const BRIGHTNESS_CSS_PERCENTS = Object.freeze([75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 135, 140, 145]);
+  export function brightnessCssPercent(value) {
+    const wanted = Math.round(Number(value) * 100);
+    if (!Number.isFinite(wanted)) return 100;
+    return BRIGHTNESS_CSS_PERCENTS.reduce((best, p) => (Math.abs(p - wanted) < Math.abs(best - wanted) ? p : best), 100);
+  }
+  export const INSPECT_CONTRAST_STORAGE_KEY = 'ccf-inspect-contrast';
+  export const INSPECT_CONTRAST = Object.freeze({ min: 0, max: 100, step: 5, defaultValue: 60 });
+
+  // A finite number inside the setting's range, rounded to its step; anything else gives the default.
+  export function validSetting(range, value) {
+    const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+    if (typeof number !== 'number' || !Number.isFinite(number) || number < range.min || number > range.max) return range.defaultValue;
+    const steps = Math.round((number - range.min) / range.step);
+    return Number(Math.min(range.max, range.min + steps * range.step).toFixed(2));
+  }
+  export function readStoredSetting(key, range) {
+    try { return validSetting(range, globalThis.localStorage?.getItem(key) ?? null); } catch { return range.defaultValue; }
+  }
+  export function saveSetting(key, range, value) {
+    const valid = validSetting(range, value);
+    try { globalThis.localStorage?.setItem(key, String(valid)); } catch { /* storage blocked: the value still applies for this session */ }
+    return valid;
+  }
+  export function brightnessText(value) { return Math.round(value * 100) + '%'; }
+  export function inspectContrastText(value) { return Math.round(value) + '%'; }
+  // The live values for this page (main.js reads inspectContrast when a Stand Inspection opens).
+  export const displaySettings = {
+    brightness: readStoredSetting(BRIGHTNESS_STORAGE_KEY, BRIGHTNESS),
+    inspectContrast: readStoredSetting(INSPECT_CONTRAST_STORAGE_KEY, INSPECT_CONTRAST),
+  };
+  // Brightness is applied the way the colour theme is: one data attribute on <html> (data-view-brightness="110" for 1.10),
+  // which multi.css turns into a brightness() filter on the stand view canvas. No inline style and no CSSOM write, so the
+  // page CSP (style-src 'self') stays clean.
+  export function applyBrightness(value) {
+    const valid = validSetting(BRIGHTNESS, value);
+    displaySettings.brightness = valid;
+    if (typeof document !== 'undefined' && document.documentElement?.dataset) document.documentElement.dataset.viewBrightness = String(brightnessCssPercent(valid));
+    return valid;
+  }
+  applyBrightness(displaySettings.brightness);
 
   // ---- Demo 1 Woodland Builder: unlock and pure form helpers (packet multi-2d-demo1-builder-unified-woodland-v1) ---------
   // Everything below is presentation: the page posts the chosen values and Core answers with the area, tree count, racks and

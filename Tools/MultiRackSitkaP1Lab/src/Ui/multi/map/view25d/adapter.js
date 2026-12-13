@@ -1384,6 +1384,7 @@ export function createView25dRenderer() {
       modelFor: assets && typeof assets.modelFor === 'function' ? (s, v) => assets.modelFor(s, v) : null, // the single LOD0 model
       standBatches: currentBuild.pickableTreeMeshes,
       ghostStrength: ins.ghostStrength,
+      ghostOffset: ins.ghostOffset,
       // Competitors the player has ticked for felling are drawn see-through, as they would be once felled. A tick changes
       // the frame's draft, which rebuilds the stand and re-attaches the inspection, so this is always current.
       proposedIds: new Set(lastFrame && Array.isArray(lastFrame.draftIds) ? lastFrame.draftIds : []),
@@ -1636,6 +1637,8 @@ export function createView25dRenderer() {
     const ins = {
       model: spec.model,
       ghostStrength: GHOST_OPACITY[spec.ghostStrength] ? spec.ghostStrength : DEFAULT_GHOST_STRENGTH,
+      // Settings: Stand Inspection contrast as an opacity offset for the see-through trees (turntable.js ghostOpacityOffsetOf).
+      ghostOffset: Number.isFinite(spec.ghostOffset) ? spec.ghostOffset : 0,
       viewMode: DEFAULT_VIEW_MODE, // the only framing (no Whole trees / Floor close-up toggle; the wheel zooms)
       reducedMotion: Boolean(spec.reducedMotion),
       insets: inspectionInsetsOf(spec.viewInsets),
@@ -1813,6 +1816,17 @@ export function createView25dRenderer() {
     return true;
   }
 
+  // Settings: the page's Stand Inspection contrast changed while an inspection is open; applied at once, and kept for every
+  // later re-attach of the layer (a competitor tick rebuilds it).
+  function setCropInspectionGhostOffset(offset) {
+    const ins = inspection;
+    if (!ins || ins.phase === 'closing' || !Number.isFinite(offset)) return false;
+    ins.ghostOffset = offset;
+    if (ins.layer) ins.layer.setGhostOffset(offset);
+    drawNow();
+    return true;
+  }
+
   // Floor light of the open inspection ('off' | 'map' | 'shafts'), from the page's Overlays menu. The Whole trees / Floor
   // close-up toggle is gone (2026-12-11): the inspection always opens on the whole-trees framing and the mouse wheel / + / -
   // zoom from there. Returns true when the inspection took the mode.
@@ -1857,6 +1871,8 @@ export function createView25dRenderer() {
       progress: Number(ins.progress.toFixed(4)),
       viewMode: ins.viewMode,
       ghostStrength: ins.ghostStrength,
+      ghostOffset: ins.ghostOffset,
+      ghostOpacity: ins.layer ? ins.layer.ghostOpacity : null,
       cropTreeId: ins.model.crop.treeId,
       preparedMs: ins.preparedMs,
       cycles: inspectionCycles,
@@ -2717,6 +2733,7 @@ export function createView25dRenderer() {
     openCropInspection,
     closeCropInspection,
     setCropInspectionGhost,
+    setCropInspectionGhostOffset,
     setCropInspectionLight,
     stepCropInspectionCamera,
     getCropInspectionState,

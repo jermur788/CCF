@@ -100,12 +100,14 @@ export const CHROME = Object.freeze({
   starterTransport: 'The page server did not answer, so the tutorial woodland may not have been set up. Check that the page server is still running, then choose “Create the starter woodland” to try again.',
   // Live step progress (engine counts only). The engine does not link a felled tree to a particular Crop Tree, so the
   // second line counts every tree chosen to fell rather than "Crop Trees with competitors".
-  progressCrops: (n, target) => 'Crop Trees marked: ' + n + ' of ' + target + (n >= target ? ' ✓' : ''),
+  // A target of one (Stage 2: any existing Crop Tree) is shown as the count alone, so "12 of 1" never appears.
+  progressCrops: (n, target) => 'Crop Trees marked: ' + n + (target > 1 ? ' of ' + target : '') + (n >= target ? ' ✓' : ''),
   progressFells: (n, target) => 'Trees chosen to fell (in the Work Plan or already felled): ' + n + ' of ' + target + (n >= target ? ' ✓' : ''),
   progressReleaseNote: 'These counts update as you work. In these early thinnings, 2 or 3 rivals around each Crop Tree is usually enough; there is no total you have to reach.',
   // The basal-area figures beside a thinning step (engine projection, one decimal) and the wind-stability guardrail. The
   // guardrail is a caution shown only when a plan would take MORE than about 20 % of basal area; it never blocks Approve or
-  // Execute, never changes a check, and nothing is ever asked for below it.
+  // Execute and never changes a check. Stage 1's thin20 step steers the player towards "up to about 20 %" in its copy, but no
+  // check ever asks for a percentage (checks.js).
   reductionSoFar: (text) => 'Basal area reduction so far: ' + text,
   reductionPlanned: (text) => 'Reduction in this Work Plan: ' + text,
   reductionTotal: (text) => 'Total after this plan: ' + text,

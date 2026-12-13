@@ -533,8 +533,19 @@ function showsThenNow(lesson) {
   return Boolean(lesson) && (typeof lesson.thenNowFrom === 'string' || lesson.steps.some((step) => step.capturesThen));
 }
 
+// Then vs. Now is drawn in two places: History (the drawer the History button opens, #history-then-now beside the recorded
+// years; playtest UI pass 2026-12-12, where Stage 2 points the player) and Results (Growth & Response, #learn-then-now, its
+// earlier home). Both copies are built from the same stored picture and the same current readings.
+const THEN_NOW_BOX_IDS = Object.freeze(['learn-then-now', 'history-then-now']);
+
 function renderThenNow(lesson, entry) {
-  const box = byId('learn-then-now');
+  for (const id of THEN_NOW_BOX_IDS) {
+    const box = document.getElementById(id);
+    if (box) renderThenNowInto(box, lesson, entry);
+  }
+}
+
+function renderThenNowInto(box, lesson, entry) {
   if (!showsThenNow(lesson)) { box.replaceChildren(); box.hidden = true; return; }
   box.hidden = false;
   const heading = el('h3', { class: 'tutorial-subheading' }, CHROME.thenNowHeading);
@@ -887,7 +898,7 @@ function renderLearnTab() {
 
 // The Overlays spotlight is also painted inline. multi.css suppresses the outline and shadow of every spotlight without
 // data-next-action while a next-action cue is present (body:has([data-next-action]) ... outline: none !important), and the
-// Crop Tree step always carries a Next cue on another control, so the class alone stays invisible there. An inline
+// Crop Tree step always carries the next-action highlight on another control, so the class alone stays invisible there. An inline
 // !important declaration outranks a stylesheet !important, which is the only way to win without editing multi.css. This is
 // a bridge until the multi.css owner changes that rule; the values are copied from multi.css .tutorial-spotlight.
 const INLINE_SPOTLIGHT_ATTR = 'data-tutorial-spotlight-inline';
@@ -911,7 +922,7 @@ function clearSpotlights() {
 }
 
 // Spotlight targets: a lens button, the Work Plan tab and summary link, the Overlays button in the lens dock, or the focal
-// Crop Tree halo on the map. Habitat uses the stylesheet spotlight so its Next cue can take over when Overlays opens.
+// Crop Tree halo on the map. Habitat uses the stylesheet spotlight so its next-action highlight can take over when Overlays opens.
 function applySpotlight(lesson, entry, step) {
   clearSpotlights();
   let halo = null;
@@ -1106,18 +1117,56 @@ async function createStarterQuietly(starter) {
 
 // ---- public entry points (main.js) ------------------------------------------------------------------------------------
 
+// Progress stored by an older step list (playtest UI pass 2026-12-12 reordered Stage 1 and rebuilt Stage 2). Two repairs,
+// both by step id, never touching baselines or the Then picture:
+//   - a step that names `migrateDoneIf` counts as done when any of those steps was already completed (a new step inserted
+//     before work the player has finished, such as Stage 1's thin20 once the first thinning was executed);
+//   - an unfinished ACTION step before the active step becomes the active step. A step moved earlier in the list (Stage 1's
+//     mark and habitat now come before inspect, thin20 before execute1) would otherwise be skipped until the end, and the
+//     steps after it assume its work is done. Unfinished read steps before it are left for later, as before.
+// Step ids the current lesson no longer has stay in completedStepIds and are ignored. Returns true when anything changed.
+export function migrateLessonEntry(lesson, entry) {
+  let changed = false;
+  for (const step of lesson.steps) {
+    if (entry.completedStepIds.includes(step.id) || !Array.isArray(step.migrateDoneIf)) continue;
+    if (step.migrateDoneIf.some((id) => entry.completedStepIds.includes(id))) {
+      entry.completedStepIds.push(step.id);
+      changed = true;
+    }
+  }
+  const open = firstOpenStep(lesson, entry);
+  if (entry.completed && open) {
+    // A revised lesson can add required steps after the player finished an earlier version.
+    entry.completed = false;
+    entry.activeStepId = open.id;
+    return true;
+  }
+  const active = lesson.steps.findIndex((step) => step.id === entry.activeStepId);
+  if (!entry.completed && active > 0) {
+    const skipped = lesson.steps.slice(0, active).find((step) => step.kind === 'action' && !entry.completedStepIds.includes(step.id));
+    if (skipped) {
+      entry.activeStepId = skipped.id;
+      changed = true;
+    }
+  }
+  if (!entry.completed && !open) {
+    entry.completed = true;
+    entry.activeStepId = null;
+    changed = true;
+  }
+  return changed;
+}
+
 export function initTutorial() {
   progress = load();
   hooks.exitGuidedTutorial = exitScenarioOneStage;
+  let changed = false;
   for (const [lessonId, entry] of Object.entries(progress.lessons)) {
     const lesson = lessonById(lessonId);
-    if (!isStartable(lesson) || !entry.completed) continue;
-    const unfinished = firstOpenStep(lesson, entry);
-    if (!unfinished) continue;
-    // A revised lesson can add required steps after the player finished an earlier version.
-    entry.completed = false;
-    entry.activeStepId = unfinished.id;
+    if (!isStartable(lesson)) continue;
+    if (migrateLessonEntry(lesson, lessonEntry(progress, lessonId))) changed = true;
   }
+  if (changed) persist();
   byId('learn-storage-note').textContent = CHROME.storageNote;
 }
 

@@ -44,7 +44,12 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
   // Competitors are chosen to release a retained Crop Tree, so their ticks and the competitor Add button stay locked until
   // the inspected living tree is marked as a Crop Tree. The moment it is marked, the next render unlocks them. A single tree
   // can still be proposed on its own with the separate "Fell this tree" button (#add-reference).
+  function planHasWork() { return Boolean(state.view) && (state.view.pending.length > 0 || state.view.approved !== null); }
   export const CROP_GATE_TEXT = 'Mark this tree as a Crop Tree first to select and fell its competitors.';
+  // Repair 1 (F-01): an approved plan no longer locks the list. The first tick returns it to draft with every order kept
+  // (commands.js returnApprovedPlanToDraft), and the player approves again when ready.
+  export const PLAN_LOCKED_TEXT = 'The Work Plan is approved. Edit plan (or ticking a competitor) returns it to draft and keeps every order in it with its saved choices; approve it again when you are ready.';
+  export const PLAN_DRAFT_AGAIN_TEXT = 'Plan returned to draft — approve again when ready.';
 
   // True while the competition reading for the inspected tree is shown and that tree is not (yet) a Crop Tree.
   export function competitorCropGateActive() {
@@ -88,13 +93,23 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
       if (cropGate && draftOf(areaId).length > 0) state.drafts[areaId] = { ref: referenceIn(areaId), ids: [] };
       const chosen = new Set(draftOf(areaId));
       const planLocked = state.view.approved !== null;
-      const frozenNow = state.lock !== null || state.batch !== null;
+      // Repair 2 (R1-04): a running order sequence (returning the plan to draft, the planting queue) freezes the list too.
+      const frozenNow = state.lock !== null || state.batch !== null || state.queueRunning;
       sub = '· ' + (report.topFive.length < 5 ? report.topFive.length + ' of 5 · ' : '') +
         report.neighbours.length + ' within ' + report.cutoffM + ' m';
       if (report.topFive.length === 0) {
         parts.push(el('p', { class: 'comp-empty' }, 'No living competitor inside the ' + report.cutoffM + ' m cutoff.'));
       } else {
         if (cropGate) parts.push(el('p', { id: 'competitor-crop-gate', class: 'note comp-gate-note', 'data-crop-gate': 'locked' }, CROP_GATE_TEXT));
+        // Playtest UI pass (2026-12-12): an approved Work Plan locks every competitor tick, the 1-5 keys and Add to Fell plan
+        // (the engine refuses edits to an approved plan). Say so where the player is looking, with the way out, instead of
+        // leaving the list silently disabled.
+        else if (planLocked) parts.push(el('p', { id: 'competitor-plan-locked', class: 'note comp-gate-note', 'data-plan-locked': 'approved' },
+          PLAN_LOCKED_TEXT + ' ', el('button', { type: 'button', class: 'secondary small', 'data-edit-plan': '', disabled: frozenNow,
+            'aria-label': 'Edit plan: return the approved Work Plan to draft, keeping every order and its saved choices' }, 'Edit plan'),
+          ' ', el('button', { type: 'button', class: 'link-button small-link', 'data-open-plan': '' }, 'Open the Work Plan')));
+        else if (state.planReturnedToDraft && planHasWork()) parts.push(el('p', { id: 'competitor-plan-draft', class: 'note comp-gate-note', 'data-plan-locked': 'draft-again', role: 'status' },
+          PLAN_DRAFT_AGAIN_TEXT + ' ', el('button', { type: 'button', class: 'link-button small-link', 'data-open-plan': '' }, 'Open the Work Plan')));
         parts.push(el('p', { class: 'comp-head', 'aria-hidden': 'true' }, el('span', null, ''), el('span', null, 'Tree · DBH · CI share'),
           el('span', null, 'Distance'), el('span', null, 'Crowding')));
         // Slice 2: each row shows its share of the crowding as a short bar, scaled to the largest share in the top five (a
@@ -102,11 +117,12 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
         // --share, never an inline style attribute, so the page policy (style-src 'self') stays clean.
         const maxShare = Math.max(...report.topFive.map((n) => (Number.isFinite(n.sharePercent) ? n.sharePercent : 0)), 0);
         parts.push(el('ol', { class: 'comp-rows' + (cropGate ? ' crop-gated' : ''), 'aria-label': 'Five strongest competitors of ' + treeLabel(report.targetTreeId),
-          'aria-describedby': cropGate ? 'competitor-crop-gate' : null },
+          'aria-describedby': cropGate ? 'competitor-crop-gate' : planLocked ? 'competitor-plan-locked' : null },
           ...report.topFive.map((n, index) => {
             const why = blockedReason(areaId, n.treeId);
             const ticked = chosen.has(n.treeId) && !why;
-            const disabled = Boolean(why) || planLocked || frozenNow || cropGate;
+            // An approved plan does not disable the ticks (Repair 1, F-01): the first tick returns the plan to draft.
+            const disabled = Boolean(why) || frozenNow || cropGate;
             const input = el('input', { type: 'checkbox', 'data-draft': n.treeId, 'data-focus-key': 'draft:' + n.treeId,
               checked: ticked, disabled });
             const spTag = SPECIES_SHORT[speciesOf(n.treeId)] || 'S';

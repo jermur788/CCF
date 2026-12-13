@@ -1,7 +1,9 @@
 // Tutorial checks (SPEC-multi-2d-tutorial-part1-v1 §5.1.4, TUT-P1-R04, R05).
 // Read-only checks over a snapshot supplied by the runner. Counts, years and basal area come from the engine; a check only
 // compares an engine value with a lesson constant (a count, a year, a species id). No check grades a thinning: the 5-stage
-// Scenario 1 journey removed the old first-thinning minimum, so there is no basal-area target to reach.
+// Scenario 1 journey removed the old first-thinning minimum, so there is no basal-area target to reach. The Stage 1 "up to
+// about 20%" step (playtest UI pass 2026-12-12) shows the engine's planned reduction as guidance only; its check asks for an
+// approved Work Plan with a Fell in it (or a Fell already executed), never for a percentage.
 import { basalAreaReduction } from '../store.js';
 
 function isNumber(value) {
@@ -305,6 +307,13 @@ function planApproved(snapshot) {
   return Boolean(view) && view.approved !== null && view.approved !== undefined;
 }
 
+// The engine holds an approved Work Plan with at least one Fell order in it, so a planned removal of basal area exists
+// (every Fell takes a living stem out). Used by the Stage 1 "up to about 20%" step, which never checks the percentage.
+function approvedFellPlanPresent(snapshot) {
+  const view = snapshot && snapshot.view;
+  return planApproved(snapshot) && Array.isArray(view.approved.orders) && view.approved.orders.length > 0;
+}
+
 // A real execution since the step began: the work revision moved past the captured one, and the engine recorded a work
 // event after it that felled at least one tree.
 function fellExecutedSinceBaseline(snapshot, params, baseline) {
@@ -425,6 +434,7 @@ export const CHECKS = Object.freeze({
   pendingFellPresent,
   quoteShown,
   planApproved,
+  approvedFellPlanPresent,
   fellExecutedSinceBaseline,
   historyOpened,
   standInspectionOpened,

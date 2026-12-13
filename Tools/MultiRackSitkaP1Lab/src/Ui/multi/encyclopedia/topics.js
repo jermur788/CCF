@@ -353,7 +353,7 @@ export const TOPICS = Object.freeze([
         { list: [
           'Read it together with Basal Area.',
           'Look at your Crop Trees too: a stand average can hide strong growth on your best trees.',
-          'Then vs. Now in Learn sets a Crop Tree’s earlier diameter beside today’s.',
+          'Then vs. Now in History (beside the recorded years) sets a Crop Tree’s earlier diameter beside today’s.',
         ] },
       ],
       technical: [
