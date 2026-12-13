@@ -956,99 +956,213 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     }, 'plan-heading');
   }
 
-  // ---- Playtest UI pass Repair 1 (F-01): edit an approved plan without executing it or losing its orders -----------------
-  // The engine has no "back to draft" command: api/multi/plan/cancel withdraws the approval and DISCARDS its orders
-  // (MultiAreaContinuation.Commands.Plan.cs CancelApproved). So the page does it with existing calls only: it copies every
-  // approved order first, cancels the approval, then queues each order again through the same add call that created it
-  // (Fell with its own recorded reason, Prune, ClearUndergrowth, Plant / Shelter / SpotClear in their listed order, Salvage
-  // choice), one at a time on the current fence. Every value sent is copied from the engine's own approved lists; nothing is
-  // computed here. If the cancel is refused nothing has changed. If an order cannot be queued again, the queue stops, the
-  // orders already back stay pending, and an alert names exactly which orders were not restored (an unconfirmed reply
-  // locks commands until a re-read, like every other command). Returns true when the plan is back in draft with every order.
+  // ---- Edit an approved plan without executing it or losing anything (playtest UI pass Repair 1 F-01, Repair 2 R1-01) -------
+  // The engine has no "back to draft" command: api/multi/plan/cancel withdraws the approval and DISCARDS its orders and the
+  // frozen quote (MultiAreaContinuation.Commands.Plan.cs CancelApproved), and an order added again starts at the engine
+  // defaults (Sell & Extract, Contractor). So the page does it with existing calls only:
+  //   1. before anything is sent, it copies every approved order AND every choice the approval froze with it: each Fell's
+  //      disposition (the approved quote's harvestJob.stemDispositions, read by stemDispositionInfo) and each order's
+  //      executor (the approved quote's nonHarvestLines, read by executorForOrder). If Money is on and a frozen choice cannot
+  //      be read, it refuses here, before the cancel, so nothing can be lost;
+  //   2. it cancels the approval;
+  //   3. it queues each order again through the call that created it (Fell with its own recorded reason, Prune,
+  //      ClearUndergrowth, Plant / Shelter / SpotClear in their listed order, Salvage with its choice), and right after each
+  //      one re-sends every non-default choice through api/multi/economy/disposition and api/multi/economy/executor, exactly
+  //      as restorePendingFell does (a planting gets a new engine order id, read back from the pending list).
+  // Every value sent is copied from the engine's own lists; nothing is computed here. A refused cancel changes nothing. If an
+  // order or one of its choices cannot be put back, the sequence stops and the alert names exactly what was not restored (an
+  // unconfirmed reply locks commands until a re-read, like every other command). Returns true only when every order and every
+  // choice is back.
+  const DEFAULT_DISPOSITION = 'SellAndExtract';
+  const DEFAULT_EXECUTOR = 'Contractor';
+  const DISPOSITION_WORDS = Object.freeze({ SellAndExtract: 'Sell & Extract', KeepForUse: 'Keep for use', LeaveAsDeadwood: 'Leave as deadwood' });
+
+  // The approved quote's frozen choices, or null when Money is on and they cannot be read (the caller refuses).
+  function frozenChoices() {
+    if (!isEconomyEnabled()) return { disposition: () => DEFAULT_DISPOSITION, executor: () => DEFAULT_EXECUTOR };
+    const quote = state.economy && state.economy.activeQuote;
+    if (!quote) return null;
+    const stems = quote.harvestJob && Array.isArray(quote.harvestJob.stemDispositions) ? quote.harvestJob.stemDispositions : null;
+    const lines = Array.isArray(quote.nonHarvestLines) ? quote.nonHarvestLines : [];
+    return {
+      // A Fell with no line in a readable quote is Sell & Extract (the engine's default); an unreadable quote is refused above.
+      disposition: (areaId, treeId) => {
+        if (!stems) return undefined;
+        const line = stems.find((d) => d.areaId === areaId && d.treeId === treeId);
+        return line ? line.disposition : DEFAULT_DISPOSITION;
+      },
+      // Fell is contractor-only in the engine, so it has no executor line; the others read their frozen line.
+      executor: (kind, areaId, targetKey) => {
+        if (kind === 'Fell') return DEFAULT_EXECUTOR;
+        const line = lines.find((l) => l.kind === kind && l.areaId === areaId && l.targetKey === targetKey);
+        return line ? line.executor : undefined;
+      },
+    };
+  }
+
+  // Each step: { what, path, body(fence), keyAfter() -> the order's engine key once it is back, choices: [{ word, path,
+  // body(fence, key) }] }. Returns { steps } or { refusal } (nothing has been sent in either case).
   export function approvedOrderSteps() {
     const view = state.view;
-    if (!view || !view.approved) return [];
+    if (!view || !view.approved) return { steps: [] };
+    const frozen = frozenChoices();
+    if (!frozen) return { refusal: 'Money is on, and the approved quote that holds each order\'s disposition and executor could not be read.' };
     const steps = [];
+    const unread = [];
+    const executorChoice = (kind, areaId, frozenKey, name) => {
+      const executor = frozen.executor(kind, areaId, frozenKey);
+      if (executor === undefined && isEconomyEnabled()) { unread.push('the executor of ' + name); return []; }
+      if (!executor || executor === DEFAULT_EXECUTOR) return [];
+      return [{ word: 'executor of ' + name + ' (' + executor + ')', path: 'api/multi/economy/executor',
+        body: (fence, key) => ({ fence, kind, areaId, targetKey: key, executor }) }];
+    };
     for (const o of view.approved.orders) {
-      steps.push({ what: treeLabel(o.treeId) + ' (Fell)', path: 'api/multi/pending/add', body: (fence) => ({ fence, areaId: o.areaId, treeId: o.treeId, reason: o.reason }) });
+      const name = treeLabel(o.treeId);
+      const choices = [];
+      const disposition = frozen.disposition(o.areaId, o.treeId);
+      if (disposition === undefined && isEconomyEnabled()) unread.push('the disposition of ' + name);
+      else if (disposition && disposition !== DEFAULT_DISPOSITION) {
+        choices.push({ word: 'disposition of ' + name + ' (' + (DISPOSITION_WORDS[disposition] || disposition) + ')', path: 'api/multi/economy/disposition',
+          body: (fence) => ({ fence, areaId: o.areaId, treeId: o.treeId, disposition }) });
+      }
+      choices.push(...executorChoice('Fell', o.areaId, o.treeId, name));
+      steps.push({ what: name + ' (Fell)', path: 'api/multi/pending/add', body: (fence) => ({ fence, areaId: o.areaId, treeId: o.treeId, reason: o.reason }),
+        keyAfter: () => o.treeId, choices });
     }
     for (const o of approvedPrunes()) {
-      steps.push({ what: treeLabel(o.treeId) + ' (Prune)', path: 'api/multi/prune/add', body: (fence) => ({ fence, areaId: o.areaId, treeId: o.treeId }) });
+      const name = treeLabel(o.treeId) + ' (Prune)';
+      steps.push({ what: name, path: 'api/multi/prune/add', body: (fence) => ({ fence, areaId: o.areaId, treeId: o.treeId }),
+        keyAfter: () => o.treeId, choices: executorChoice('Prune', o.areaId, o.treeId, name) });
     }
     for (const c of approvedClears()) {
-      steps.push({ what: 'Cell (' + c.column + ', ' + c.row + ') (ClearUndergrowth)', path: 'api/multi/clear/add',
-        body: (fence) => ({ fence, areaId: c.areaId, column: c.column, row: c.row }) });
+      const key = c.column + ',' + c.row;
+      const name = 'Cell (' + c.column + ', ' + c.row + ') (ClearUndergrowth)';
+      steps.push({ what: name, path: 'api/multi/clear/add', body: (fence) => ({ fence, areaId: c.areaId, column: c.column, row: c.row }),
+        keyAfter: () => key, choices: executorChoice('ClearUndergrowth', c.areaId, key, name) });
     }
     const plantPaths = { Plant: 'api/multi/plant/add', Shelter: 'api/multi/shelter/add', SpotClear: 'api/multi/spot-clear/add' };
     for (const p of approvedPlantings()) {
-      if (!plantPaths[p.kind]) return null; // an order kind this page cannot queue again: refuse rather than lose it
-      steps.push({ what: p.orderId + ' (' + p.kind + ')', path: plantPaths[p.kind],
-        body: (fence) => (p.kind === 'Plant' ? { fence, areaId: p.areaId, speciesId: p.speciesId, xM: p.xm, zM: p.zm } : { fence, areaId: p.areaId, xM: p.xm, zM: p.zm }) });
+      if (!plantPaths[p.kind]) return { refusal: 'It holds a ' + p.kind + ' order (' + p.orderId + ') that this page cannot put back in the plan by itself.' };
+      const name = p.orderId + ' (' + p.kind + ')';
+      // The re-added order gets a new engine id: the pending order of this kind and place that was not there before the add.
+      let before = null;
+      steps.push({ what: name, path: plantPaths[p.kind],
+        body: (fence) => {
+          before = new Set(pendingPlantings().map((o) => o.orderId));
+          return p.kind === 'Plant' ? { fence, areaId: p.areaId, speciesId: p.speciesId, xM: p.xm, zM: p.zm } : { fence, areaId: p.areaId, xM: p.xm, zM: p.zm };
+        },
+        keyAfter: () => {
+          const added = pendingPlantings().find((o) => !before.has(o.orderId) && o.kind === p.kind && o.areaId === p.areaId && o.xm === p.xm && o.zm === p.zm);
+          return added ? added.orderId : null;
+        },
+        choices: executorChoice(p.kind, p.areaId, p.orderId, name) });
     }
     for (const o of approvedSalvage()) {
-      steps.push({ what: o.deadwoodId + ' (Salvage)', path: 'api/multi/salvage/set', body: (fence) => ({ fence, deadwoodId: o.deadwoodId, choice: o.choice }) });
+      steps.push({ what: o.deadwoodId + ' (Salvage, ' + salvageLabel(o.choice) + ')', path: 'api/multi/salvage/set',
+        body: (fence) => ({ fence, deadwoodId: o.deadwoodId, choice: o.choice }), keyAfter: () => o.deadwoodId, choices: [] });
     }
-    return steps;
+    if (unread.length > 0) return { refusal: 'Money is on, and the approved quote does not show ' + unread.join(', ') + '.' };
+    return { steps };
+  }
+
+  // The words a failure alert lists: the step's order (when it was not put back) and every choice not put back.
+  export function notRestoredWords(steps, stoppedAt, orderBack, choicesBack) {
+    const words = [];
+    steps.forEach((step, i) => {
+      if (i < stoppedAt) return;
+      if (i === stoppedAt && orderBack) words.push(...step.choices.slice(choicesBack).map((c) => c.word));
+      else words.push(step.what + (step.choices.length ? ' with its ' + step.choices.map((c) => c.word).join(' and ') : ''));
+    });
+    return words;
   }
 
   export async function returnApprovedPlanToDraft() {
-    if (!state.view || !state.view.approved || state.busy || state.batch || state.queueRunning || refusedByLock('Return the plan to draft')) return false;
-    const steps = approvedOrderSteps();
-    if (steps === null || steps.length === 0) {
+    if (!state.view || !state.view.approved) return false;
+    if (state.busy || state.batch || state.queueRunning) { announce('Please wait: the Work Plan is still being updated.'); return false; }
+    if (refusedByLock('Return the plan to draft')) return false;
+    const plan = approvedOrderSteps();
+    if (plan.refusal || plan.steps.length === 0) {
       showAlert([el('p', { class: 'alert-title' }, 'The approved plan was not changed'),
-        el('p', null, 'It holds an order this page cannot put back in the plan by itself. Execute it, or cancel the approval in the Work Plan (its orders are discarded).')]);
+        el('p', null, (plan.refusal || 'It holds no order to put back.') + ' Nothing was sent. Execute the plan, or cancel the approval in the Work Plan (its orders are discarded).')]);
       return false;
     }
+    const steps = plan.steps;
     const multiLane = () => isMultiLaneStand();
+    const what = 'Return the plan to draft';
+    // Repair 2 R1-03: the map status line says what is happening (not "Queueing planting…").
+    state.queueLabel = 'Returning the plan to draft…';
     state.queueRunning = true;
     const release = takeBusy(true);
     renderCommandGate();
-    let restored = 0;
+    if (hooks.renderAll) hooks.renderAll();
     let stoppedAt = null;
+    let orderBack = false;
+    let choicesBack = 0;
     let detail = '';
+    let choicesKept = 0;
+    // One engine call; true when it was confirmed and its frame is on screen. Sets detail / locks commands otherwise.
+    const send = async (path, body, name) => {
+      const outcome = await call(path, body);
+      if (outcome.kind === 'ok') {
+        if (await applyOrRefreshFrame(outcome.payload, multiLane(), what)) return true;
+        detail = 'the woodland could not be re-read after ' + name;
+        return false;
+      }
+      if (outcome.kind === 'refused') {
+        detail = outcome.payload.refusal.message;
+        await applyOrRefreshFrame(outcome.payload, multiLane(), what);
+      } else if (outcome.kind === 'guard') {
+        detail = outcome.error.message;
+      } else if (outcome.kind === 'locked') {
+        detail = 'commands are locked';
+      } else {
+        detail = 'no confirmed reply for ' + name;
+        lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
+          what + ': ' + name + ' gave no confirmed result. Re-read and check the Work Plan.');
+      }
+      return false;
+    };
     try {
       const cancel = await call('api/multi/plan/cancel', { fence: currentFence() });
       if (cancel.kind !== 'ok') {
         if (cancel.kind === 'refused') {
-          await applyOrRefreshFrame(cancel.payload, multiLane(), 'Return the plan to draft');
-          showRefusal('Return the plan to draft', cancel.payload.refusal);
+          await applyOrRefreshFrame(cancel.payload, multiLane(), what);
+          showRefusal(what, cancel.payload.refusal);
         } else if (cancel.kind === 'guard') {
-          showGuardRefusal('Return the plan to draft', cancel.status, cancel.error);
+          showGuardRefusal(what, cancel.status, cancel.error);
         } else if (cancel.kind !== 'locked') {
           lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
-            'Return the plan to draft: no confirmed result was received for the cancel. Re-read before changing the plan.');
+            what + ': no confirmed result was received for the cancel. Re-read before changing the plan.');
         }
         return false;
       }
-      if (!(await applyOrRefreshFrame(cancel.payload, multiLane(), 'Return the plan to draft'))) { stoppedAt = 0; detail = 'the woodland could not be re-read'; return false; }
+      if (!(await applyOrRefreshFrame(cancel.payload, multiLane(), what))) { stoppedAt = 0; detail = 'the woodland could not be re-read'; return false; }
       for (let i = 0; i < steps.length; i++) {
-        const outcome = await call(steps[i].path, steps[i].body(currentFence()));
-        if (outcome.kind === 'ok' && (await applyOrRefreshFrame(outcome.payload, multiLane(), 'Return the plan to draft'))) { restored += 1; continue; }
-        stoppedAt = i;
-        if (outcome.kind === 'refused') {
-          detail = outcome.payload.refusal.message;
-          await applyOrRefreshFrame(outcome.payload, multiLane(), 'Return the plan to draft');
-        } else if (outcome.kind === 'ok') {
-          detail = 'the woodland could not be re-read after it was queued';
-        } else if (outcome.kind === 'guard') {
-          detail = outcome.error.message;
-        } else if (outcome.kind !== 'locked') {
-          detail = 'no confirmed reply';
-          lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
-            'Return the plan to draft: putting ' + steps[i].what + ' back gave no confirmed result. Re-read and check the Work Plan.');
+        const step = steps[i];
+        orderBack = false;
+        choicesBack = 0;
+        if (!(await send(step.path, step.body(currentFence()), step.what))) { stoppedAt = i; return false; }
+        orderBack = true;
+        const key = step.keyAfter();
+        for (const choice of step.choices) {
+          if (key === null) { stoppedAt = i; detail = 'the re-added order could not be found to set its choices'; return false; }
+          if (!(await send(choice.path, choice.body(currentFence(), key), 'the ' + choice.word))) { stoppedAt = i; return false; }
+          choicesBack += 1;
+          choicesKept += 1;
         }
-        return false;
       }
-      state.planReturnedToDraft = { count: restored };
-      announce(PLAN_RETURNED_TEXT + ' ' + plural(restored, 'order is', 'orders are') + ' back in the plan.');
+      state.planReturnedToDraft = { count: steps.length, choices: choicesKept };
+      announce(PLAN_RETURNED_TEXT + ' ' + plural(steps.length, 'order is', 'orders are') + ' back in the plan' +
+        (choicesKept ? ', with ' + plural(choicesKept, 'saved choice', 'saved choices') + ' (disposition or executor) set again' : '') + '.');
       return true;
     } finally {
       state.queueRunning = false;
+      state.queueLabel = null;
       release();
       if (stoppedAt !== null) {
-        const missing = steps.slice(stoppedAt).map((step) => step.what);
-        showAlert([el('p', { class: 'alert-title' }, 'The plan is back in draft, but not every order could be put back'),
-          el('p', null, plural(restored, 'order was', 'orders were') + ' put back. Not restored' + (detail ? ' (' + detail + ')' : '') + ': ' + missing.join(', ') + '.'),
+        const missing = notRestoredWords(steps, stoppedAt, orderBack, choicesBack);
+        showAlert([el('p', { class: 'alert-title' }, 'The plan is back in draft, but not everything could be put back'),
+          el('p', null, 'Not restored' + (detail ? ' (' + detail + ')' : '') + ': ' + missing.join('; ') + '. Check the Work Plan before you approve again.'),
           rereadButton()]);
       }
       if (hooks.renderAll) hooks.renderAll();

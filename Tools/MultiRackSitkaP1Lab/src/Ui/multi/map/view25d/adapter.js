@@ -1384,7 +1384,7 @@ export function createView25dRenderer() {
       modelFor: assets && typeof assets.modelFor === 'function' ? (s, v) => assets.modelFor(s, v) : null, // the single LOD0 model
       standBatches: currentBuild.pickableTreeMeshes,
       ghostStrength: ins.ghostStrength,
-      ghostScale: ins.ghostScale,
+      ghostOffset: ins.ghostOffset,
       // Competitors the player has ticked for felling are drawn see-through, as they would be once felled. A tick changes
       // the frame's draft, which rebuilds the stand and re-attaches the inspection, so this is always current.
       proposedIds: new Set(lastFrame && Array.isArray(lastFrame.draftIds) ? lastFrame.draftIds : []),
@@ -1637,8 +1637,8 @@ export function createView25dRenderer() {
     const ins = {
       model: spec.model,
       ghostStrength: GHOST_OPACITY[spec.ghostStrength] ? spec.ghostStrength : DEFAULT_GHOST_STRENGTH,
-      // Settings: Stand Inspection contrast as an opacity factor for the see-through trees (turntable.js ghostOpacityScaleOf).
-      ghostScale: Number.isFinite(spec.ghostScale) && spec.ghostScale >= 0 ? spec.ghostScale : 1,
+      // Settings: Stand Inspection contrast as an opacity offset for the see-through trees (turntable.js ghostOpacityOffsetOf).
+      ghostOffset: Number.isFinite(spec.ghostOffset) ? spec.ghostOffset : 0,
       viewMode: DEFAULT_VIEW_MODE, // the only framing (no Whole trees / Floor close-up toggle; the wheel zooms)
       reducedMotion: Boolean(spec.reducedMotion),
       insets: inspectionInsetsOf(spec.viewInsets),
@@ -1818,11 +1818,11 @@ export function createView25dRenderer() {
 
   // Settings: the page's Stand Inspection contrast changed while an inspection is open; applied at once, and kept for every
   // later re-attach of the layer (a competitor tick rebuilds it).
-  function setCropInspectionGhostScale(scale) {
+  function setCropInspectionGhostOffset(offset) {
     const ins = inspection;
-    if (!ins || ins.phase === 'closing' || !Number.isFinite(scale) || scale < 0) return false;
-    ins.ghostScale = scale;
-    if (ins.layer) ins.layer.setGhostScale(scale);
+    if (!ins || ins.phase === 'closing' || !Number.isFinite(offset)) return false;
+    ins.ghostOffset = offset;
+    if (ins.layer) ins.layer.setGhostOffset(offset);
     drawNow();
     return true;
   }
@@ -1871,7 +1871,7 @@ export function createView25dRenderer() {
       progress: Number(ins.progress.toFixed(4)),
       viewMode: ins.viewMode,
       ghostStrength: ins.ghostStrength,
-      ghostScale: ins.ghostScale,
+      ghostOffset: ins.ghostOffset,
       ghostOpacity: ins.layer ? ins.layer.ghostOpacity : null,
       cropTreeId: ins.model.crop.treeId,
       preparedMs: ins.preparedMs,
@@ -2733,7 +2733,7 @@ export function createView25dRenderer() {
     openCropInspection,
     closeCropInspection,
     setCropInspectionGhost,
-    setCropInspectionGhostScale,
+    setCropInspectionGhostOffset,
     setCropInspectionLight,
     stepCropInspectionCamera,
     getCropInspectionState,

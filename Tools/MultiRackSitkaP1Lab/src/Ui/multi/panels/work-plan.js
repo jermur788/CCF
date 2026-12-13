@@ -801,6 +801,7 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
     byId('approved-box').hidden = plan === null;
     byId('execute').hidden = plan === null;
     byId('cancel-approved').hidden = plan === null;
+    byId('edit-approved').hidden = plan === null;
     renderPlanMetrics();
     syncPlanOverlay();
     if (isPlanOverlayOpen()) refreshPlanProjection();

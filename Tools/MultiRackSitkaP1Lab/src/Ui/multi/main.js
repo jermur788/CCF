@@ -17,7 +17,7 @@ import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFram
 import { renderMinimap } from './map/minimap.js';
 import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js';
 import { createView25dRenderer } from './map/view25d/adapter.js';
-import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, buildTurntableModel, cameraKeyStep, contextCaveat, ghostOpacityScaleOf } from './map/view25d/turntable.js';
+import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, buildTurntableModel, cameraKeyStep, contextCaveat, ghostOpacityOffsetOf } from './map/view25d/turntable.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
@@ -245,7 +245,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       model,
       ghostStrength: DEFAULT_GHOST_STRENGTH,
       // Settings & Controls: the saved Stand Inspection contrast (how strongly the background trees fade).
-      ghostScale: ghostOpacityScaleOf(displaySettings.inspectContrast),
+      ghostOffset: ghostOpacityOffsetOf(displaySettings.inspectContrast),
       lightMode: inspectFloorLight,
       reducedMotion: reducedMotionPreferred(),
       viewInsets: cropInspectInsets(),
@@ -533,7 +533,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     if (state.mapMode === 'plant') return 'Plant mode (snap OFF): click map for provisional Draft preview · Esc returns to Select Tree (draft Fell ticks kept)';
     if (state.mapMode === 'spot') return 'Spot Clear mode (snap OFF): click map for seedling-free 0.564 m Draft preview · Esc returns to Select Tree (draft Fell ticks kept)';
     if (state.batch) return 'Adding ' + (state.batch.confirmed.length + 1) + ' of ' + state.batch.ids.length + ' to the Fell plan…';
-    if (state.queueRunning) return 'Queueing planting Work Plan orders in sequence…';
+    if (state.queueRunning) return state.queueLabel || 'Queueing planting Work Plan orders in sequence…';
     if (view.approved) {
       const summary = workTotals(view.approved.orders.length, approvedPrunes().length, approvedClears().length, approvedPlantings());
       return summary + ' approved · nothing executed yet';
@@ -2806,6 +2806,13 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     tickCompetitor(treeId, !pressed);
   }
 
+  // Edit plan (Work Plan tab and the Tree tab's approved note; Repair 2 R1-02): the same return-to-draft sequence as a tick,
+  // without needing a free competitor. Focus goes to the Work Plan heading so the player can take trees out there.
+  async function editApprovedPlan() {
+    if (!state.view || !state.view.approved) return;
+    if (await returnApprovedPlanToDraft()) { showPane('plan'); byId('plan-heading').focus(); }
+  }
+
   // Every competitor tick (checkbox, 1-5, a numbered badge on the map) goes through here. Repair 1 (F-01): with an approved
   // plan the first tick returns the plan to draft with every order kept (commands.js returnApprovedPlanToDraft, existing
   // calls only), then the tick is made; nothing is executed and nothing in the plan is lost. If the plan could not be put back
@@ -3587,7 +3594,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   }
   function applyInspectContrast(value) {
     displaySettings.inspectContrast = value;
-    if (cropInspection && typeof mapRenderer.setCropInspectionGhostScale === 'function') mapRenderer.setCropInspectionGhostScale(ghostOpacityScaleOf(value));
+    if (cropInspection && typeof mapRenderer.setCropInspectionGhostOffset === 'function') mapRenderer.setCropInspectionGhostOffset(ghostOpacityOffsetOf(value));
     return value;
   }
   function wireDisplaySettings() {
@@ -3834,6 +3841,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     }
     byId('competition-content').addEventListener('change', (event) => {
       const box = event.target.closest('[data-draft]');
+      // Repair 2 (R1-04): the same busy guard as the 1-5 keys; the box is drawn back as it was.
+      if (box && (state.busy || state.batch || state.queueRunning)) { announce('Please wait: the Work Plan is still being updated.'); renderAll(); return; }
       if (box) tickCompetitor(box.getAttribute('data-draft'), box.checked);
     });
     byId('draft-clear').addEventListener('click', clearDraft);
@@ -3889,10 +3898,13 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     byId('prune-remove').addEventListener('click', () => removePrune(state.areaId, selectedId()));
     byId('approve').addEventListener('click', onApprove);
     byId('cancel-approved').addEventListener('click', onCancelApproved);
-    // The approved-plan note in the competitor list (panels/fell-draft.js) opens the Work Plan, where Execute is.
+    // The approved-plan note in the competitor list (panels/fell-draft.js): Open the Work Plan, and Edit plan (Repair 2 R1-02).
     byId('competition-content').addEventListener('click', (event) => {
-      if (event.target && typeof event.target.closest === 'function' && event.target.closest('[data-open-plan]')) { showPane('plan'); byId('plan-heading').focus(); }
+      if (!event.target || typeof event.target.closest !== 'function') return;
+      if (event.target.closest('[data-open-plan]')) { showPane('plan'); byId('plan-heading').focus(); }
+      else if (event.target.closest('[data-edit-plan]')) editApprovedPlan();
     });
+    byId('edit-approved').addEventListener('click', editApprovedPlan);
     byId('execute').addEventListener('click', openExecuteDialog);
     byId('execute-back').addEventListener('click', () => { state.confirmation = null; byId('execute-dialog').close(); });
     byId('execute-confirm').addEventListener('click', onExecuteConfirmed);

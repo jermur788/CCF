@@ -425,7 +425,7 @@
   export const COMMAND_IDS = ['crop-button', 'add-reference', 'insp-remove', 'approve', 'cancel-approved', 'execute',
     'execute-confirm', 'advance', 'skip-review', 'skip-confirm', 'consent-advance', 'prune-add', 'prune-remove',
     'cell-clear-add', 'cell-clear-remove', 'plant-queue', 'spot-queue', 'pj-shelter-add', 'pj-shelter-remove',
-    'habitat-button', 'habitat-fell-confirm'];
+    'habitat-button', 'habitat-fell-confirm', 'edit-approved'];
   // Woodland Inspection Part 2: controls that stay visibly disabled while a Year-0 survey that cannot advance time is
   // inspected (the server refuses the same actions with WoodlandInspectionReadOnly; this is only the visible half).
   export const INSPECTION_LOCKED_IDS = ['advance', 'skip-review', 'approve', 'execute', 'execute-confirm', 'cancel-approved',
@@ -466,6 +466,8 @@
     batchResultOpen: false,
     // Repair 1 (F-01): set when an edit returned an approved plan to draft with its orders ({ count }); cleared on Approve.
     planReturnedToDraft: null,
+    // Repair 2 (R1-03): what a running order sequence is doing, for the map status line (null = the planting queue's words).
+    queueLabel: null,
     batch: null,
     batchResult: null,
     lock: null,
@@ -1154,7 +1156,8 @@
   //   Brightness: a CSS brightness() factor on the stand view canvas only (multi.css .view25d-canvas), so the tutorial card,
   //   the panels and their text are never washed out. 1 = as drawn.
   //   Stand Inspection contrast: how strongly the see-through background trees fade while a Crop Tree is inspected (map/view25d/
-  //   turntable.js ghostOpacityScaleOf turns the percentage into an opacity factor; 50 % is the look before this setting).
+  //   turntable.js ghostOpacityOffsetOf turns the percentage into opacity points; 50 % is the look before this setting, the
+  //   default 60 % is 10 points lower: middle 0.15, outline 0.78).
   export const BRIGHTNESS_STORAGE_KEY = 'ccf-view-brightness';
   export const BRIGHTNESS = Object.freeze({ min: 0.75, max: 1.45, step: 0.05, defaultValue: 1 });
   // The brightness percentages multi.css has a rule for (:root[data-view-brightness="NN"]; 100 = as drawn, no rule needed).
@@ -1167,7 +1170,7 @@
     return BRIGHTNESS_CSS_PERCENTS.reduce((best, p) => (Math.abs(p - wanted) < Math.abs(best - wanted) ? p : best), 100);
   }
   export const INSPECT_CONTRAST_STORAGE_KEY = 'ccf-inspect-contrast';
-  export const INSPECT_CONTRAST = Object.freeze({ min: 0, max: 100, step: 5, defaultValue: 55 });
+  export const INSPECT_CONTRAST = Object.freeze({ min: 0, max: 100, step: 5, defaultValue: 60 });
 
   // A finite number inside the setting's range, rounded to its step; anything else gives the default.
   export function validSetting(range, value) {

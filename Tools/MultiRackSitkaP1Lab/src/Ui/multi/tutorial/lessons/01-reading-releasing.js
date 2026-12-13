@@ -236,7 +236,7 @@ export const LESSON = Object.freeze({
       id: 'execute1',
       kind: 'action',
       prompt: 'Execute your first thinning.',
-      note: 'Your Work Plan is approved. Read the listed trees once more, then execute it: only Execute fells a tree.\n\nIf the reduction is above about 20%, or you want to change a release, go back to the Tree tab and tick or untick a competitor: the plan returns to draft with every tree in it kept, so you can take a few trees back out in the Work Plan. Then approve it again.',
+      note: 'Your Work Plan is approved. Read the listed trees once more, then execute it: only Execute fells a tree.\n\nIf the reduction is above about 20%, or you want to change a release, click Edit plan in the Work Plan: the plan returns to draft with every tree in it kept, so you can take a few trees back out (or add rivals in the Tree tab). Then approve it again.',
       how: 'In the Work Plan (top right), click Execute and confirm. Watch Avg diameter and Basal area update in the status bar.',
       why: 'Checking the plan as a whole lets you judge the weight of the cut before you commit. Approving is a pause to check; only Execute fells a tree.',
       // Every execution since the first Crop Tree step counts (the step reads that step's baseline), and the step waits until

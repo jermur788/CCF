@@ -1121,6 +1121,8 @@
           <p id="plan-commit-status" class="plan-commit-status" role="status" aria-live="polite"></p>
           <div class="plan-commit-actions">
             <button type="button" id="cancel-approved" class="secondary" hidden></button>
+            <!-- Edit plan (Repair 2 R1-02): back to draft with every order and its saved choices kept (commands.js). -->
+            <button type="button" id="edit-approved" class="secondary" hidden aria-label="Edit plan: return the approved Work Plan to draft, keeping every order and its saved choices">Edit plan</button>
             <button type="button" id="approve" class="primary" hidden></button>
             <button type="button" id="execute" class="execute" hidden aria-describedby="execute-note"></button>
           </div>
@@ -1266,8 +1268,8 @@
       <div class="start-setting start-setting-slider">
         <label for="inspect-contrast-range">Stand Inspection contrast</label>
         <span class="setting-slider-row">
-          <input type="range" id="inspect-contrast-range" class="setting-range" min="0" max="100" step="5" value="55" aria-describedby="inspect-contrast-note">
-          <output id="inspect-contrast-value" class="setting-value" for="inspect-contrast-range">55%</output>
+          <input type="range" id="inspect-contrast-range" class="setting-range" min="0" max="100" step="5" value="60" aria-describedby="inspect-contrast-note">
+          <output id="inspect-contrast-value" class="setting-value" for="inspect-contrast-range">60%</output>
           <button type="button" id="inspect-contrast-reset" class="secondary small">Reset to default</button>
         </span>
         <p id="inspect-contrast-note" class="small-note">How strongly the background trees fade in Stand Inspection, so your Crop Tree and its competitors stand out.</p>
