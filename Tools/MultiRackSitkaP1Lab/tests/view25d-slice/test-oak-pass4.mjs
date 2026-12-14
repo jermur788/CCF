@@ -417,7 +417,7 @@ ok(pick && pick.treeId === 'OAK-E-0' && tierA.speciesId === OAK && tierA.growthF
   tierA.source === PINS.open[0] && tierA.sourceSha256 === PINS.open[3],
   `picking an edge oak reports its drawn Pass 4 open master tier: ${JSON.stringify(tierA)}`);
 
-// ---- E1b. Off-axis picking on Option (a) widened open-grown oak crown + unchanged non-open controls -----------------------
+// ---- E1b. Off-axis picking on Option (a) widened open-grown oak crown wood + beech-through-gap regression ----------------
 {
   const y25Open = oakItem('OA-Y25-G3', 1.5, 16, { heightM: 10.79, dbhCm: 10.9, crownBaseM: 4.10, radiusM: 0.73 });
   const y25Wood = oakItem('OA-Y25-WD', 30, 30, { heightM: 10.79, dbhCm: 10.9, crownBaseM: 4.10, radiusM: 0.73 });
@@ -429,14 +429,16 @@ ok(pick && pick.treeId === 'OAK-E-0' && tierA.speciesId === OAK && tierA.growthF
   const openRec = pickBuilt.assetLayer.records.find((r) => r.treeId === 'OA-Y25-G3');
   const expectedDrawnR = REF.open.crownRadiusM * ((y25Open.heightM - y25Open.crownBaseM) / (REF.open.heightM - REF.open.crownBaseM) / G.OPEN_OAK_MAX_CROWN_STRETCH);
   const boughMeshes = pickBuilt.assetLayer.meshes.filter((m) => m.userData.speciesId === OAK && m.userData.growthForm === 'open' && m.userData.node === 'Crown' && m.userData.primitiveRole === 'bark');
-  const resolveTreeHit = (rc) => {
-    const h = rc.intersectObjects(pickBuilt.pickableTreeMeshes, false).find((x) => x.object.userData.lookup && x.object.userData.lookup[x.instanceId]);
-    return h ? h.object.userData.lookup[h.instanceId] : null;
+  const resolveTreeHit = (builtScene, rc) => {
+    const h = rc.intersectObjects(builtScene.pickableTreeMeshes, false).find((x) => x.object.userData.lookup && x.object.userData.lookup[x.instanceId]);
+    return h ? { hit: h, pick: h.object.userData.lookup[h.instanceId] } : null;
   };
+  const assetPickBatches = pickBuilt.pickableTreeMeshes.filter((m) => m.userData.role === 'asset');
   // Exact off-axis ray from review: scene (0.3, 30, -17) hits open-grown crown bough outside engine R = 0.73 m (dist 1.56 m)
   const offRay = new Raycaster(new Vector3(0.3, 30, -17), new Vector3(0, -1, 0));
   const offBough = offRay.intersectObjects(boughMeshes, false);
-  const offPick = resolveTreeHit(offRay);
+  const offRes = resolveTreeHit(pickBuilt, offRay);
+  const offPick = offRes ? offRes.pick : null;
   // Grid sweep outside engine R + 0.15 m across the widened open-grown crown wood
   let woodOutsideR = 0;
   let treePickedOutsideR = 0;
@@ -446,27 +448,56 @@ ok(pick && pick.treeId === 'OAK-E-0' && tierA.speciesId === OAK && tierA.growthF
       const rc = new Raycaster(new Vector3(y25Open.xM + dx, 30, -y25Open.zM + dz), new Vector3(0, -1, 0));
       if (rc.intersectObjects(boughMeshes, false).length > 0) {
         woodOutsideR += 1;
-        const p = resolveTreeHit(rc);
-        if (p && p.treeId === 'OA-Y25-G3') treePickedOutsideR += 1;
+        const r = resolveTreeHit(pickBuilt, rc);
+        if (r && r.pick.treeId === 'OA-Y25-G3') treePickedOutsideR += 1;
       }
     }
   }
+  // Hiding the open-grown oak via setHidden removes it from the rendered crown-wood pick batch and restores cleanly.
+  pickBuilt.assetLayer.setHidden(new Set(['OA-Y25-G3']));
+  const hiddenMiss = !resolveTreeHit(pickBuilt, offRay);
+  pickBuilt.assetLayer.setHidden(null);
+  const restoredHit = resolveTreeHit(pickBuilt, offRay);
   // Controls: woodland oak and open beech pick proxies stay on engine crownRadiusM (no widening)
-  const woodCtrlMiss = [0, Math.PI / 2, Math.PI, 1.5 * Math.PI].every((a) => !resolveTreeHit(new Raycaster(
+  const woodCtrlMiss = [0, Math.PI / 2, Math.PI, 1.5 * Math.PI].every((a) => !resolveTreeHit(pickBuilt, new Raycaster(
     new Vector3(y25Wood.xM + Math.cos(a) * (y25Wood.radiusM + 0.35), 30, -y25Wood.zM + Math.sin(a) * (y25Wood.radiusM + 0.35)), new Vector3(0, -1, 0))));
-  const beechCtrlMiss = [0, Math.PI / 2, Math.PI, 1.5 * Math.PI].every((a) => !resolveTreeHit(new Raycaster(
+  const beechCtrlMiss = [0, Math.PI / 2, Math.PI, 1.5 * Math.PI].every((a) => !resolveTreeHit(pickBuilt, new Raycaster(
     new Vector3(y25Beech.xM + Math.cos(a) * (y25Beech.radiusM + 0.35), 30, -y25Beech.zM + Math.sin(a) * (y25Beech.radiusM + 0.35)), new Vector3(0, -1, 0))));
-  const woodPick = resolveTreeHit(new Raycaster(new Vector3(y25Wood.xM, 30, -y25Wood.zM), new Vector3(0, -1, 0)));
-  const beechPick = resolveTreeHit(new Raycaster(new Vector3(y25Beech.xM, 30, -y25Beech.zM), new Vector3(0, -1, 0)));
+  const woodPick = resolveTreeHit(pickBuilt, new Raycaster(new Vector3(y25Wood.xM, 30, -y25Wood.zM), new Vector3(0, -1, 0)))?.pick ?? null;
+  const beechPick = resolveTreeHit(pickBuilt, new Raycaster(new Vector3(y25Beech.xM, 30, -y25Beech.zM), new Vector3(0, -1, 0)))?.pick ?? null;
   const openSample = pickBuilt.oak.openSample.find((s) => s.treeId === 'OA-Y25-G3');
-  ok(offBough.length > 0 && offPick && offPick.treeId === 'OA-Y25-G3' &&
+  ok(!pickBuilt.pickableTreeMeshes.some((m) => m.name === 'open-oak-crown:pick-proxy') &&
+    boughMeshes.length === 1 && assetPickBatches.length === 1 && assetPickBatches[0] === boughMeshes[0] &&
+    !pickBuilt.pickableTreeMeshes.some((m) => m.userData.primitiveRole === 'foliage') &&
+    offBough.length > 0 && offPick && offPick.treeId === 'OA-Y25-G3' && offRes.hit.object === boughMeshes[0] &&
     Math.abs(offPick.crownRadiusM - expectedDrawnR) < 1e-5 && Math.abs(openRec.crownRadiusM - expectedDrawnR) < 1e-5 &&
     openRec.dims.crownRadiusM === y25Open.radiusM && openSample && openSample.bandM === G.OAK_OPEN_EDGE_MIN_M &&
     woodOutsideR >= 70 && treePickedOutsideR === woodOutsideR &&
+    hiddenMiss && restoredHit && restoredHit.pick.treeId === 'OA-Y25-G3' &&
     woodCtrlMiss && beechCtrlMiss && woodPick && woodPick.crownRadiusM === y25Wood.radiusM &&
     beechPick && beechPick.crownRadiusM === y25Beech.radiusM,
-    `Option (a) open-grown oak off-axis crown picking hits tree instead of ground (${treePickedOutsideR}/${woodOutsideR} crown-wood rays outside engine R=0.73 m; hover crownRadiusM=${offPick && offPick.crownRadiusM.toFixed(4)} m, engine dims.crownRadiusM=${openRec.dims.crownRadiusM} m; woodland oak & open beech proxies unchanged)`);
+    `Option (a) open-grown oak picks rendered opaque crown wood (no invisible ellipsoid; ${treePickedOutsideR}/${woodOutsideR} crown-wood rays outside engine R=0.73 m; setHidden synced; hover crownRadiusM=${offPick && offPick.crownRadiusM.toFixed(4)} m, engine dims.crownRadiusM=${openRec.dims.crownRadiusM} m; woodland oak & open beech proxies unchanged)`);
   pickBuilt.dispose();
+
+  // Round 2 review regression: ray through a gap in OA-Y25-G3's open-grown crown misses all rendered oak geometry
+  // and must pick the neighbouring living beech behind it rather than being intercepted by an invisible oak ellipsoid.
+  const gapBeech = { ...oakItem('BE-GAP-NEIGHBOUR', 3.1, 15.4, { heightM: 5.0, dbhCm: 18.0, crownBaseM: 2.0, radiusM: 0.55 }), speciesId: 'beech' };
+  const gapArea = { areaId: 'MA-OGAP', extent: { minXM: 0, minZM: 0, sideM: SIDE }, polygon, groundElevations: [], planted: [], deadwoodLogs: [],
+    items: [y25Open, gapBeech] };
+  const gapBuilt = G.buildStandScene({ areaId: 'MA-OGAP', mapMode: 'tree', selection: null, draftIds: [], visibleAreas: [gapArea] }, prims);
+  gapBuilt.rootGroup.updateMatrixWorld(true);
+  const gapRay = new Raycaster(new Vector3(-7.854451, 29.786128, -20.877226), new Vector3(0.4, -1, 0.2).normalize());
+  const allOakRendered = gapBuilt.assetLayer.meshes.filter((m) => m.userData.speciesId === OAK);
+  const beechWood = gapBuilt.assetLayer.meshes.filter((m) => m.userData.speciesId === 'beech' && m.userData.primitiveRole === 'bark');
+  const oakRenderedHits = gapRay.intersectObjects(allOakRendered, false);
+  const beechWoodHits = gapRay.intersectObjects(beechWood, false);
+  const gapRes = resolveTreeHit(gapBuilt, gapRay);
+  const gapTier = gapRes ? gapBuilt.assetLayer.tierOf(gapRes.pick.treeId) : null;
+  ok(allOakRendered.length === 3 && oakRenderedHits.length === 0 && beechWoodHits.length > 0 &&
+    gapRes && gapRes.pick.treeId === 'BE-GAP-NEIGHBOUR' && gapTier && gapTier.speciesId === 'beech' &&
+    gapRes.hit.point.y > 2.0 && gapRes.hit.point.y < 5.0,
+    `ray through open-grown oak crown gap misses all rendered oak triangles, hits visible beech wood (y=${beechWoodHits[0]?.point.y.toFixed(4)} m), and picks neighbouring beech (${gapRes && gapRes.pick.treeId} at y=${gapRes && gapRes.hit.point.y.toFixed(4)} m, not intercepted by oak)`);
+  gapBuilt.dispose();
 }
 const d = prims.assets.diagnostics();
 ok(d.trees.oak.draws === 'pass4' && d.trees.oak.pass === 4 && d.trees.oak.revision === null && d.trees.oak.openVariant === 'open' &&

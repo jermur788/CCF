@@ -1803,8 +1803,6 @@ export function createSharedPrimitives() {
     unitTube: buildUnitTubeGeometry(false),
     unitBrokenTube: buildUnitTubeGeometry(true),
     unitStake: (() => { const g = new CylinderGeometry(1, 1, 1, 6, 1); g.translate(0, 0.5, 0); g.name = 'mg-stake'; return g; })(),
-    // Closed unit dome for invisible Option (a) widened open-grown oak crown pick proxies (leaves crown:* on engine R).
-    unitOpenOakCrownProxy: (() => { const g = new IcosahedronGeometry(1, 2); g.name = 'open-oak-crown-proxy'; return g; })(),
   };
 
   // Realistic asset resources (geometry decoded synchronously; textures may still be decoding in the browser).
@@ -4537,7 +4535,10 @@ export function oakGrowthFormAt(polygon, xM, zM, crownRadiusM, exposedEdges) {
 // Species whose opaque asset bark batches are also tree pick targets. The Scots pine Pass 3 branches reach beyond the
 // procedural pine crown proxy, so a ray could hit visible bark and miss every proxy (review finding 1). Pine bark batches
 // (lower trunk, upper trunk, crown branches; never the alpha-tested foliage cards) therefore carry a lookup kept aligned
-// with their instances. The V2 species keep picking through their proxies only, exactly as before.
+// with their instances. Open-grown sessile oak widened under Option (a) likewise contributes its rendered opaque crown-wood
+// batch (Crown bark / boughs, never alpha-tested foliage cards and never an invisible widened ellipsoid) so rays on visible
+// oak boughs pick the oak while rays passing through gaps in the crown reach neighbouring trees or ground behind it. The
+// remaining V2 / interior species keep picking through their proxies only, exactly as before.
 const PICKABLE_ASSET_BARK_SPECIES = new Set([PINE_SPECIES_ID]);
 
 // Instance batches for the asset living trees: one InstancedMesh per species / variant / primitive of the tree's single (LOD0)
@@ -4591,7 +4592,11 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
       // growthForm / source: the drawn tier (Sitka Pass 5 / oak / beech forms; null for the other species).
       mesh.userData = { role: 'asset', speciesId: g.speciesId, variant: g.variant, lod: ASSET_TREE_LOD, node: p.node, primitiveRole: p.role,
         trianglesPerInstance: p.triangles, growthForm: model.growthForm || null, impostor: Boolean(p.impostor), source: model.source || null };
-      if (p.role === 'bark' && PICKABLE_ASSET_BARK_SPECIES.has(g.speciesId)) {
+      const pickableAssetBark = p.role === 'bark' && (
+        PICKABLE_ASSET_BARK_SPECIES.has(g.speciesId) ||
+        (g.speciesId === OAK_SPECIES_ID && model.growthForm === 'open' && p.node === 'Crown')
+      );
+      if (pickableAssetBark) {
         // Same hit contract as the procedural tree batches: userData.hitKind 'tree' + lookup[hit.instanceId].
         mesh.userData.hitKind = 'tree';
         mesh.userData.lookup = bucket.lookup;
@@ -6632,7 +6637,6 @@ export function buildStandScene(frame, primitives) {
   // 2. Collect procedural trees, snags, stumps, fallen logs, planted saplings, and silvicultural markers.
   const trunkGroups = new Map(); // trunkKind -> records
   const crownGroups = new Map(); // crownKind:variant -> records
-  const openOakCrownProxies = []; // widened Option (a) open-grown oak crown pick proxies (invisible, display-only)
   const speciesSummary = new Map();
   let livingCount = 0;
   let coniferCount = 0;
@@ -7103,8 +7107,9 @@ export function buildStandScene(frame, primitives) {
         livingCount += 1;
         // Asset species: the procedural trunk/crown below become invisible pick proxies, and the visible tree is the
         // supplied asset with trunk and crown scaled independently from authoritative H/D/R/B. For open-grown sessile
-        // oak under Option (a), carry the widened drawn crown radius into the pick proxy and display bounds (hover
-        // placement, shadow, occlusion) while keeping oakGrowthFormAt and all simulation / management dims on engine R.
+        // oak under Option (a), carry the widened drawn crown radius into hover/display bounds (hover placement, shadow,
+        // occlusion) while picking widened boughs directly against the rendered opaque crown-wood mesh and keeping
+        // crown:oak:*:pick-proxy, oakGrowthFormAt and all simulation / management dims on engine R.
         const hiddenTree = !assetTree && hiddenUntilAssets(item.speciesId);
         const proxySuffix = assetTree || hiddenTree ? ':pick-proxy' : '';
         // Art variant of the asset model. The V2 species reuse the procedural crown variant (3 shapes -> 3 art variants).
@@ -7166,19 +7171,6 @@ export function buildStandScene(frame, primitives) {
           broadleafCount += 1;
           pushGroup(crownGroups, crownKey, {
             x: world.xM, y: groundY + crownBaseM + crownHeightM * 0.5, z: sceneZ, r: crownRadiusM, sy: crownHeightM * 0.5, yaw, tint, dimFactor: crownShade, pick: treePick,
-          });
-        }
-        // Option (a) widened open-grown oak: add a dedicated invisible pick proxy matching the drawn crown extent while
-        // keeping the procedural crown:oak:* proxy on engine crownRadiusM (so engine-envelope invariants stay exact).
-        if (drawnCrownRadiusM > crownRadiusM) {
-          openOakCrownProxies.push({
-            x: world.xM,
-            y: groundY + crownBaseM + crownHeightM * 0.5,
-            z: sceneZ,
-            r: drawnCrownRadiusM,
-            sy: crownHeightM * 0.5,
-            yaw,
-            pick: treePick,
           });
         }
         if (assetBuild) {
@@ -7917,22 +7909,6 @@ export function buildStandScene(frame, primitives) {
     if (proxyTag) markProxy(mesh);
   }
 
-  if (openOakCrownProxies.length > 0 && primitives.geometries && primitives.geometries.unitOpenOakCrownProxy) {
-    const openOakProxyLookup = [];
-    const openOakProxyMesh = makeInstanced(
-      primitives.geometries.unitOpenOakCrownProxy,
-      primitives.crownMaterials.oak,
-      openOakCrownProxies,
-      (r, m) => {
-        scale.set(r.r, r.sy, r.r);
-        uprightYaw(r, m);
-      },
-      openOakProxyLookup,
-    );
-    addTreeBatch(openOakProxyMesh, openOakProxyLookup, 'open-oak-crown:pick-proxy', { cast: false, receive: false });
-    markProxy(openOakProxyMesh);
-  }
-
   // Asset deadwood: one InstancedMesh per species and primitive (bark / cut end); stumps and snags are solid geometry
   // and stay pickable exactly like the procedural ones they replace; fallen logs stay non-pickable as before.
   const addAssetDeadwood = (records, kind, pickable) => {
@@ -8023,7 +7999,7 @@ export function buildStandScene(frame, primitives) {
   if (snagLayer) for (const mesh of snagLayer.meshes) pickableTreeMeshes.push(mesh);
 
   const assetLayer = treeAssets && assetTrees.length > 0 ? createAssetTreeLayer(assetTrees, treeAssets, rootGroup, meshCatalog) : null;
-  // Opaque Scots pine bark batches join the tree pick list (same hit contract; click and hover both raycast this list).
+  // Opaque Scots pine bark and open-grown sessile oak crown-wood batches join the tree pick list (same hit contract; click and hover both raycast this list).
   if (assetLayer) for (const mesh of assetLayer.pickMeshes) pickableTreeMeshes.push(mesh);
 
   const snagLookup = [];
