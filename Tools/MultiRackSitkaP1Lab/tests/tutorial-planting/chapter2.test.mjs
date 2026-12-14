@@ -433,7 +433,8 @@ function staticSuite() {
   assert.ok(observe.how.includes('Check the baseline numbers in the top bar, then click any tree on the map.'));
   assert.ok(!/Make sure the Woodland lens is active/.test(observe.how + observe.note), 'Step 2 no longer asks for the Woodland lens');
   assert.ok(/Press \+ to zoom in and - to zoom out \(or roll the scroll wheel\), and use the pan pad/.test(observe.note), 'Step 2 names the zoom keys, the wheel and the pan pad');
-  assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), ['observe'], 'only the observe step has a title');
+  assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id),
+    ['observe', 'inspect', 'rack1-first-release', 'rack1-framework', 'rack2-thinning'], 'Observe and the four ladder steps have titles');
   ok('Chapter 1 Step 1 copy: title, prompt, zoom and pan instructions; no "walk the plot"');
 
   const camera = ch1('camera').note;
@@ -443,7 +444,7 @@ function staticSuite() {
   ok('Chapter 1 camera step names pan, orbit and zoom controls');
 
   assert.equal(ch1('crop').spotlight, 'overlays', 'the Crop Tree step spotlights Overlays');
-  assert.equal(ch1('wave1').spotlight, 'focal-crop', 'wave1 keeps its focal Crop Tree halo');
+  assert.equal(ch1('rack1-first-release').spotlight, 'focal-crop', 'the fast-rhythm step keeps its focal Crop Tree halo');
   assert.ok(/spot === 'overlays'[\s\S]{0,120}getElementById\('overlays-toggle'\)[\s\S]{0,80}classList\.add\('tutorial-spotlight'\)/.test(runner),
     'applySpotlight lights #overlays-toggle with the tutorial-spotlight class');
   ok('Overlays spotlight case is wired and used by the crop step');
@@ -507,18 +508,14 @@ function staticSuite() {
   const habitatStep = ch1('habitat');
   assert.ok(/do not thin competitors around it/.test(habitatStep.note) && /competitor selection stays locked/.test(habitatStep.note));
   assert.ok(/cannot also be a Crop Tree/.test(habitatStep.how) && /removed from the Work Plan first/.test(habitatStep.how));
-  const wave1 = ch1('wave1');
-  // Playtest UI pass 2026-12-12: the quick keys moved from Stage 2 into Stage 1's wave1 step, so the first release is still
-  // taught through the panel (mark step) and wave1 then teaches right-click (or C) on the map, with Add to Fell plan as the
-  // panel equivalent of Spacebar. Stage 2 no longer has its own marking step; it only mentions the mark for a real gap.
-  assert.ok(/Add to Fell plan/.test(wave1.how) && /right-click \(or C\) to keep it/.test(wave1.how) &&
-    /A right-click that drags rotates the camera instead/.test(wave1.how), 'wave1 teaches the right-click mark, its drag caveat and the panel route');
-  assert.ok(/right-click anywhere on the map \(or press C\) to make the selected tree a Crop Tree/.test(wave1.note), 'wave1 note teaches the right-click Crop Tree mark');
+  const fastRhythm = ch1('rack1-first-release');
+  assert.ok(/Add to Fell plan/.test(fastRhythm.how), 'fast rhythm gives the panel equivalent of Spacebar');
+  assert.ok(/Right-click or press C to mark the tree as a Crop Tree/.test(fastRhythm.note), 'fast rhythm teaches the right-click Crop Tree mark');
   assert.ok(!/right-click/i.test(ch1('mark').how + ch1('mark').note), 'the first, hand release stays on the panel route');
   assert.equal(STAGE_2.steps.find((s) => s.id === 'crop'), undefined, 'Stage 2 has no new-Crop-Tree step');
-  assert.ok(/Show Crop Candidates/.test(wave1.note) && /Overlays/.test(wave1.note));
+  assert.ok(/Show Crop Candidates/.test(fastRhythm.note) && /Overlays/.test(fastRhythm.note));
   assert.ok(/stand overview/.test(observe.note) && /Tree tab/.test(ch1('trees').note), 'overview first, then a tree read in the Tree tab (one Woodland view)');
-  ok('Stage 1 Habitat Tree context, wave1 right-click and panel route, no Stage 2 marking step, and lens purposes are present');
+  ok('Stage 1 Habitat Tree context, fast-rhythm right-click and panel route, no Stage 2 marking step, and lens purposes are present');
 }
 
 // ---- 5. rack-switch regressions through the real runner ------------------------------------------------------------------

@@ -1,9 +1,7 @@
 // Tutorial checks (SPEC-multi-2d-tutorial-part1-v1 §5.1.4, TUT-P1-R04, R05).
 // Read-only checks over a snapshot supplied by the runner. Counts, years and basal area come from the engine; a check only
-// compares an engine value with a lesson constant (a count, a year, a species id). No check grades a thinning: the 5-stage
-// Scenario 1 journey removed the old first-thinning minimum, so there is no basal-area target to reach. The Stage 1 "up to
-// about 20%" step (playtest UI pass 2026-12-12) shows the engine's planned reduction as guidance only; its check asks for an
-// approved Work Plan with a Fell in it (or a Fell already executed), never for a percentage.
+// compares an engine value with a lesson constant (a count, a year, a species id). The first-thinning basal-area figures
+// are guidance. Tutorial checks do not require a removal percentage.
 import { basalAreaReduction } from '../store.js';
 
 function isNumber(value) {
@@ -307,8 +305,7 @@ function planApproved(snapshot) {
   return Boolean(view) && view.approved !== null && view.approved !== undefined;
 }
 
-// The engine holds an approved Work Plan with at least one Fell order in it, so a planned removal of basal area exists
-// (every Fell takes a living stem out). Used by the Stage 1 "up to about 20%" step, which never checks the percentage.
+// The engine holds an approved Work Plan with at least one Fell order in it.
 function approvedFellPlanPresent(snapshot) {
   const view = snapshot && snapshot.view;
   return planApproved(snapshot) && Array.isArray(view.approved.orders) && view.approved.orders.length > 0;
@@ -355,6 +352,73 @@ function cropTreesMarkedAndReleased(snapshot, params, baseline) {
     isNumber(params.minFells) && fells !== null && summary.cropTreeCount >= params.minCrop && fells.size >= params.minFells;
 }
 
+function executedFellsInRack(view, rackId, baseline) {
+  if (!rackId || !baseline || baseline.sessionId !== view?.sessionId || !isNumber(baseline.workRevision) ||
+      !Array.isArray(view.events)) return null;
+  const ids = new Set();
+  for (const event of view.events) {
+    if (!(event.workRevision > baseline.workRevision && event.workRevision <= view.source?.workRevision)) continue;
+    const rack = event.areas?.find((area) => area.areaId === rackId);
+    for (const fell of rack?.fells || []) ids.add(fell.treeId);
+  }
+  return ids;
+}
+
+function queuedFellsInRack(view, rackId) {
+  return [...view.pending, ...(view.approved?.orders || [])]
+    .filter((order) => order.areaId === rackId).map((order) => order.treeId);
+}
+
+// Fell receipts omit the focal Crop Tree. Keep the existing competitor batch's confirmed pairing while the rival is
+// in the plan or the execution ledger. A cancelled order loses its pairing, even if the same stem is later queued by hand.
+export function updateRack1ReleaseLinks(view, baseline, batch) {
+  const rackId = rackIdsOf(view)?.[0];
+  const executed = executedFellsInRack(view, rackId, baseline);
+  if (!executed || !Array.isArray(view.pending)) return false;
+  const queued = new Set(queuedFellsInRack(view, rackId));
+  const previous = Array.isArray(baseline.rack1ReleaseLinks) ? baseline.rack1ReleaseLinks : [];
+  const links = new Map(previous.filter((link) => Array.isArray(link) && (queued.has(link[0]) || executed.has(link[0]))));
+  if (batch?.kind === 'competitors' && batch.areaId === rackId && typeof batch.ref === 'string') {
+    for (const id of batch.confirmed) if (queued.has(id)) links.set(id, batch.ref);
+  }
+  const next = [...links];
+  if (next.length === previous.length && next.every(([rival, crop], index) =>
+    rival === previous[index][0] && crop === previous[index][1])) return false;
+  baseline.rack1ReleaseLinks = next;
+  return true;
+}
+
+function rack1ReleaseFigures(snapshot, baseline) {
+  const view = snapshot?.view;
+  const rackId = rackIdsOf(view)?.[0];
+  const executed = executedFellsInRack(view, rackId, baseline);
+  const crops = view?.areas?.find((area) => area.areaId === rackId)?.cropTreeIds;
+  if (!executed || !Array.isArray(crops) || !Array.isArray(view.pending)) return null;
+  const queued = new Set(queuedFellsInRack(view, rackId));
+  const marked = new Set();
+  const released = new Set();
+  const links = Array.isArray(baseline.rack1ReleaseLinks) ? baseline.rack1ReleaseLinks : [];
+  for (const link of links) {
+    if (!Array.isArray(link)) continue;
+    const [rival, crop] = link;
+    if (!crops.includes(crop)) continue;
+    if (queued.has(rival) || executed.has(rival)) marked.add(crop);
+    if (executed.has(rival)) released.add(crop);
+  }
+  return { marked: marked.size, released: released.size };
+}
+
+function rack1CropsReleased(snapshot, params, baseline) {
+  const figures = rack1ReleaseFigures(snapshot, baseline);
+  return Boolean(figures && figures.released >= params?.min);
+}
+
+function rack2ThinningExecuted(snapshot, params, baseline) {
+  const view = snapshot?.view;
+  const executed = executedFellsInRack(view, rackIdsOf(view)?.[1], baseline);
+  return Boolean(executed?.size);
+}
+
 function plannedBasalAreaReduction(snapshot) {
   const projection = snapshot?.planProjection;
   return projection?.fellSet !== 'None'
@@ -385,10 +449,9 @@ function historyOpened(snapshot) {
   return snapshot?.historyOpen === true;
 }
 
-// Wave 2: the Stand Inspection is open (a display-only camera state the page reports; like historyOpened, a UI fact, not an
-// engine one). It only opens on a living Crop Tree, so the step cannot pass on any other tree.
+// Stand Inspection can open on any living tree. Completion sticks in the runner even after the player closes it.
 function standInspectionOpened(snapshot) {
-  return snapshot?.standInspection?.open === true;
+  return snapshot?.standInspection?.open === true && snapshot.standInspection.living === true;
 }
 
 // Every chosen Fell has been carried out: no pending Fell order and no approved, unexecuted plan.
@@ -438,6 +501,8 @@ export const CHECKS = Object.freeze({
   fellExecutedSinceBaseline,
   historyOpened,
   standInspectionOpened,
+  rack1CropsReleased,
+  rack2ThinningExecuted,
   cropTreesMarkedAndReleased,
   workPlanEmpty,
   yearReachedReviewTarget,
@@ -455,6 +520,12 @@ export function progressFigures(kind, snapshot, baseline, params) {
     const summary = summaryOf(snapshot);
     const view = snapshot && snapshot.view;
     if (!summary || !view) return null;
+    if (kind === 'rack1Release') {
+      const figures = rack1ReleaseFigures(snapshot, baseline);
+      if (!figures) return null;
+      return { ...figures, target: params.min,
+        actual: basalAreaReduction(baseline.basalAreaM2PerHa, summary.basalAreaM2PerHa) };
+    }
     if (kind === 'cropRelease') {
       const fells = chosenFellIds(snapshot, baseline);
       if (fells === null || !isNumber(summary.cropTreeCount) || !params) return null;
@@ -463,12 +534,14 @@ export function progressFigures(kind, snapshot, baseline, params) {
     if (kind === 'planExecution') {
       if (!Array.isArray(view.pending)) return null;
       const approved = view.approved && Array.isArray(view.approved.orders) ? view.approved.orders.length : 0;
+      const rackId = params?.rack ? rackIdsOf(view)?.[params.rack - 1] : null;
       const waiting = view.pending.length + approved;
-      const executed = fellExecutedSinceBaseline(snapshot, null, baseline);
+      const executedInWoodland = fellExecutedSinceBaseline(snapshot, null, baseline);
+      const executed = rackId ? Boolean(executedFellsInRack(view, rackId, baseline)?.size) : executedInWoodland;
       const actual = basalAreaReduction(baseline?.basalAreaM2PerHa, summary.basalAreaM2PerHa);
       const planned = plannedBasalAreaReduction(snapshot);
       // After a partial thinning, show how much the current plan would remove in total since the step began.
-      const total = executed && planned !== null
+      const total = executedInWoodland && planned !== null
         ? basalAreaReduction(baseline?.basalAreaM2PerHa, snapshot.planProjection.after.basalAreaM2PerHa)
         : null;
       // guardrail: the lesson's upper safety limit for one thinning (about 20 %), shown as a caution only, never a target.

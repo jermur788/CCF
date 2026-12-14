@@ -83,6 +83,10 @@ async function connect(url) {
   let sequence = 0;
   const replies = new Map();
   const events = [];
+  socket.addEventListener('close', () => {
+    for (const reply of replies.values()) reply.reject(new Error('Chromium CDP connection closed'));
+    replies.clear();
+  });
   socket.addEventListener('message', ({ data }) => {
     const packet = JSON.parse(data);
     if (packet.id === undefined) { events.push(packet); return; }
@@ -117,9 +121,11 @@ export function pageProblems(events) {
 }
 
 // Opens /multi in a fresh profile (no tutorial seed: the opening introduction must appear) and runs work(page).
-export async function withPage(scratch, width, height, tag, url, work, output) {
+export async function withPage(scratch, width, height, tag, url, work, output, options = {}) {
   const profile = join(scratch, tag + '-profile');
-  const browser = processFor(chromium, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-gpu',
+  const graphics = options.webgl ? ['--use-gl=angle', '--use-angle=' + (process.env.CCF_ANGLE || 'swiftshader'),
+    '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : ['--disable-gpu'];
+  const browser = processFor(chromium, ['--headless=new', '--no-first-run', '--no-default-browser-check', ...graphics,
     '--disable-dev-shm-usage', '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1',
     `--window-size=${width},${height}`, '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], {});
   let cdp;
@@ -130,13 +136,14 @@ export async function withPage(scratch, width, height, tag, url, work, output) {
     cdp = await connect(tabs.find((tab) => tab.type === 'page').webSocketDebuggerUrl);
     for (const domain of ['Page', 'Runtime', 'Log', 'Network']) await cdp.send(domain + '.enable');
     await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    if (options.beforeNavigate) await options.beforeNavigate(cdp);
     await cdp.send('Page.navigate', { url });
     const js = async (expression) => {
       const answer = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
       if (answer.exceptionDetails) throw new Error(answer.exceptionDetails.exception?.description || answer.exceptionDetails.text);
       return answer.result.value;
     };
-    const wait = (expression, label = expression, timeout) => until(() => js('Boolean(' + expression + ')'), label, timeout);
+    const wait = (expression, label = expression, timeout) => until(async () => Boolean(await js(expression)), label, timeout);
     const idle = () => wait("!document.documentElement.classList.contains('busy')", 'UI idle', 30000);
     const press = async (point) => {
       const base = { ...point, button: 'left', clickCount: 1, pointerType: 'mouse' };

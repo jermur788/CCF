@@ -1,7 +1,7 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, thinningTotalReduction } from './checks.js';
+import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
 import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOnePlan, scenarioOneReplayReady } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
@@ -10,8 +10,9 @@ import { topicById, topicForTutorialStep } from '../encyclopedia/discovery.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { createStarterWoodland } from '../dialogs/woodland.js';
 import { setLens } from '../modes/interactive.js';
-import { currentPlanProjection, showPane } from '../panels/work-plan.js';
-import { EXPLANATIONS, byId, hooks, isMultiLaneStand, isScenarioOneReplica, recordBuilderUnlock, resetSessionUiState, state, treeLabel } from '../store.js';
+import { currentPlanProjection, openExtendTreatment, showPane } from '../panels/work-plan.js';
+import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
+import { EXPLANATIONS, byId, hooks, isMultiLaneStand, isScenarioOneReplica, livingIn, recordBuilderUnlock, resetSessionUiState, state, treeLabel } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -26,6 +27,8 @@ const ui = {
   starterLoading: false, // a quiet starter-woodland create is waiting for the page or the server
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
   starterWaitExpired: false, // the last quiet starter-woodland create gave up waiting for the page's start-up read
+  releaseBatchResult: null,
+  pausedForExtend: null,
 };
 
 // ---- small helpers -------------------------------------------------------------------------------------------------
@@ -54,8 +57,8 @@ function snapshotOf(st) {
     view: st.view,
     competition: st.competition,
     historyOpen: st.historyOpen,
-    // Wave 2: whether the Stand Inspection is open (main.js keeps state.standInspection in step; display only).
-    standInspection: st.standInspection ? { open: st.standInspection.open === true } : null,
+    standInspection: st.standInspection?.open ? { open: true,
+      living: livingIn(st.standInspection.areaId, st.standInspection.treeId) } : null,
     planProjection: currentPlanProjection(),
     reviewPreview: st.reviewPreview,
     economyEnabled: st.economyEnabled,
@@ -320,6 +323,7 @@ function restartFromStep(lesson, entry, owner, snapshot) {
 function startLesson(lessonId) {
   const lesson = lessonById(lessonId);
   if (!progress || !isStartable(lesson)) return;
+  ui.pausedForExtend = null;
   progress.activeLessonId = lesson.lessonId;
   const entry = lessonEntry(progress, lesson.lessonId);
   if (!entry.completed && !currentStep(lesson, entry)) {
@@ -338,6 +342,33 @@ function pauseLesson() {
   ui.renderKey = null;
   persist();
   queueRender();
+}
+
+// The free-play panel can open once the tutorial dock is hidden. Keep the active step, so its normal check can resume
+// the lesson after execution, or the player can resume it from the menu if they change their mind.
+function extendFromStep(lesson, step, sessionId) {
+  ui.pausedForExtend = { lesson, step, sessionId };
+  pauseLesson();
+  window.requestAnimationFrame(() => {
+    if (ui.pausedForExtend?.sessionId !== sessionId) return;
+    showPane('plan');
+    openExtendTreatment();
+  });
+}
+
+function resumeAfterExtend(snapshot) {
+  const pending = ui.pausedForExtend;
+  if (!pending) return false;
+  const { lesson, step, sessionId } = pending;
+  if (snapshot.view.sessionId !== sessionId || progress.activeLessonId) {
+    ui.pausedForExtend = null;
+    return false;
+  }
+  const entry = lessonEntry(progress, lesson.lessonId);
+  if (entry.activeStepId !== step.id || !evaluateCheck(bindCheck(step.check, lesson), snapshot, checkBaselineOf(entry, step, sessionId))) return false;
+  ui.pausedForExtend = null;
+  progress.activeLessonId = lesson.lessonId;
+  return true;
 }
 
 // F-02: a free-play woodland (a Woodland Builder stand, including the Scenario 1 Replica) replaces a running Scenario 1
@@ -625,7 +656,13 @@ function renderProgress(step, snapshot, baseline) {
     'data-target': target === undefined ? '' : String(target) }, text);
   let items;
   let note = null;
-  if (step.progress.kind === 'cropRelease') {
+  if (step.progress.kind === 'rack1Release') {
+    items = [line('crops-with-rivals', CHROME.rack1CropsWithRivals(figures.marked), figures.marked),
+      line('crops-released', CHROME.rack1CropsReleased(figures.released, figures.target), figures.released, figures.target)];
+    if (figures.actual !== null) {
+      items.push(line('reduction', CHROME.reductionSoFar(fixed(figures.actual, 1) + '%'), figures.actual));
+    }
+  } else if (step.progress.kind === 'cropRelease') {
     items = [line('crops', CHROME.progressCrops(figures.crops, figures.cropTarget), figures.crops, figures.cropTarget),
       line('fells', CHROME.progressFells(figures.fells, figures.fellTarget), figures.fells, figures.fellTarget)];
     note = CHROME.progressReleaseNote;
@@ -704,6 +741,16 @@ function paragraphs(text, attrs) {
   return paragraphsOf(text).map((part) => el('p', attrs ? { ...attrs } : null, part));
 }
 
+function renderRingLegend() {
+  return el('ul', { class: 'tutorial-ring-legend', 'aria-label': CHROME.standRingKey },
+    ...STAND_INSPECTION_RING_LEGEND.map(({ key, label, colour, dashed }) => {
+      const swatch = el('span', { class: 'tutorial-ring-swatch', 'aria-hidden': 'true' });
+      swatch.style.setProperty('--tutorial-ring-colour', colour);
+      if (dashed) swatch.setAttribute('data-dashed', '');
+      return el('li', { 'data-tutorial-ring': key }, swatch, label);
+    }));
+}
+
 function renderStepCard(lesson, entry, step, snapshot) {
   const box = byId('learn-step');
   const historyTip = byId('history-tutorial-tip');
@@ -750,6 +797,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       ...paragraphs(step.note, { class: 'tutorial-step-note' }));
+    if (step.ringLegend) card.append(renderRingLegend());
     const howBtn = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-show-how', 'data-focus-key': 'tutorial-show-how',
       'aria-expanded': String(ui.howOpenFor === key), 'aria-controls': 'tutorial-how' }, CHROME.showMeHow);
     howBtn.addEventListener('click', () => onShowMeHow(lesson, step));
@@ -801,6 +849,12 @@ function renderStepCard(lesson, entry, step, snapshot) {
     } else {
       const status = stepStatus(lesson, step, snapshot);
       const text = status === 'starter' ? CHROME.starterNeeded : status === 'uncheckable' ? CHROME.cannotCheck : CHROME.waiting;
+      if (status === 'waiting' && step.extendTreatment) {
+        const extend = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-extend',
+          'data-focus-key': 'tutorial-extend' }, CHROME.openExtendTreatment);
+        extend.addEventListener('click', () => extendFromStep(lesson, step, snapshot.view.sessionId));
+        card.append(el('p', { class: 'actions' }, extend));
+      }
       card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': status, role: 'status' }, text));
       if (status === 'waiting' && step.progress) {
         const progressBox = renderProgress(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
@@ -1326,11 +1380,13 @@ export function tutorialAfterRender(st) {
   const sessionChanged = ui.seenSessionId !== st.view.sessionId;
   ui.seenSessionId = st.view.sessionId;
   if (sessionChanged && !ui.starterLoading && !ui.pendingReplay && isFreePlayBuilderStand(st)) exitScenarioOneStage();
+  const snapshot = snapshotOf(st);
+  let dirty = resumeAfterExtend(snapshot);
   const lesson = activeLesson();
   const entry = lesson ? lessonEntry(progress, lesson.lessonId) : null;
   let step = currentStep(lesson, entry);
-  const snapshot = snapshotOf(st);
-  let dirty = false;
+  const finishedBatch = st.batchResult !== ui.releaseBatchResult ? st.batchResult : null;
+  ui.releaseBatchResult = st.batchResult;
   if (lesson && entry && !entry.completed && !step) {
     activateStep(lesson, entry, firstOpenStep(lesson, entry), snapshot);
     step = currentStep(lesson, entry);
@@ -1355,7 +1411,14 @@ export function tutorialAfterRender(st) {
       if (target !== null) { baseline.reviewTargetYear = target; dirty = true; }
     }
     const spec = bindCheck(step.check, lesson);
+    if (lesson.tracksRackReleases && step.baselineFrom === 'crop' && entry.baselines.crop?.sessionId !== st.view.sessionId) {
+      entry.baselines.crop = baseline;
+      dirty = true;
+    }
     const checkBase = checkBaselineOf(entry, step, st.view.sessionId);
+    if (lesson.tracksRackReleases && updateRack1ReleaseLinks(st.view, entry.baselines.crop, st.batch || finishedBatch)) dirty = true;
+    if (step.openPlanAfterRelease && finishedBatch?.kind === 'competitors' && finishedBatch.confirmed.length > 0 &&
+        finishedBatch.areaId === rackIdsOf(st.view)?.[0] && !st.lock) showPane('plan');
     // A baseline taken before the whole-woodland read arrived is completed from evidence for that same woodland state only.
     for (const pending of new Set([baseline, checkBase])) {
       const planted = completedPlantedBaseline(pending, snapshot);
@@ -1380,7 +1443,7 @@ export function tutorialAfterRender(st) {
   if (dirty) persist();
   recordScenarioOneUnlock();
 
-  // Chrome. The pane is never switched here.
+  // Chrome follows the active step.
   renderPrompt(step);
   renderLearnTab();
   const simplify = Boolean(lesson && lesson.simplify && entry && !entry.completed && !progress.simplifyOverride);

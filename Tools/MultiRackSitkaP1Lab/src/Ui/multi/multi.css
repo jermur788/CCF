@@ -1637,6 +1637,15 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .tutorial-dock .tutorial-step-note { color: var(--muted); font-size: .96rem; line-height: 1.5; }
 /* A note of several paragraphs: a small gap between them, none above the first. */
 .tutorial-dock .tutorial-step-note + .tutorial-step-note { margin-top: .3rem; }
+.tutorial-dock .tutorial-ring-legend {
+  display: flex; flex-wrap: wrap; gap: .25rem .7rem; list-style: none; padding: 0; margin: .55rem 0;
+  color: var(--muted); font-size: .86rem;
+}
+.tutorial-dock .tutorial-ring-legend li { display: inline-flex; align-items: center; gap: .3rem; }
+.tutorial-dock .tutorial-ring-swatch {
+  width: .8rem; height: .8rem; flex: none; border: 2px solid var(--tutorial-ring-colour); border-radius: 50%;
+}
+.tutorial-dock .tutorial-ring-swatch[data-dashed] { border-style: dashed; }
 .tutorial-dock .tutorial-step-actions { display: inline-flex; margin: .3rem .4rem .15rem 0; }
 .tutorial-dock .tutorial-step-actions button, .tutorial-dock .tutorial-why > summary { min-height: 32px; padding: .3rem .9rem; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text); font-size: .94rem; font-weight: 600; text-decoration: none; }
 /* The card's main buttons (Continue, the starter retry, Stage complete): .86 -> .96rem. Show me how keeps its own size below. */

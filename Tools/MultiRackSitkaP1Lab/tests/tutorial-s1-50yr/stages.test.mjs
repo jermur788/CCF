@@ -22,6 +22,7 @@ import { CHROME, LESSONS, OPENING_CHOICES, SCENARIOS, isStartable, lessonById, l
 import { CHECKS, buildWholeWoodlandEvidence, checkIdsOf, evaluateCheck, isCheckable, progressFigures, rackIdsOf } from '../../src/Ui/multi/tutorial/checks.js';
 import { EXPLANATIONS, hooks, state } from '../../src/Ui/multi/store.js';
 import { topicById } from '../../src/Ui/multi/encyclopedia/discovery.js';
+import { STAND_INSPECTION_RING_LEGEND } from '../../src/Ui/multi/map/view25d/turntable.js';
 
 let n = 0;
 const ok = (name) => { n++; console.log('ok - ' + name); };
@@ -136,12 +137,21 @@ function passingState(spec, branch = 0) {
       case 'yearReachedReviewTarget': f.year = 12; base.reviewTargetYear = 12; break;
       case 'cropTreeCountIncreased': f.crop = Math.max(f.crop, 5); base.cropTreeCount = 4; break;
       case 'cropTreesMarkedAndReleased': f.crop = Math.max(f.crop, p.minCrop); f.pending = Array.from({ length: p.minFells }, (_, i) => fell('MA-A-' + (10 + i))); break;
+      case 'rack1CropsReleased':
+        f.workRevision = 4;
+        f.cropIds = Array.from({ length: p.min }, (_, i) => 'crop-' + i);
+        base.rack1ReleaseLinks = f.cropIds.map((crop, i) => ['rival-' + i, crop]);
+        f.events = [{ workRevision: 4, areas: [{ areaId: 'MA-A', fells: base.rack1ReleaseLinks.map(([id]) => fell(id)) }] }];
+        break;
+      case 'rack2ThinningExecuted':
+        f.workRevision = 4;
+        f.events = [{ workRevision: 4, areas: [{ areaId: 'MA-B', fells: [{ treeId: 'rival' }] }] }];
+        break;
       case 'competitionShownForCropTree': f.cropIds = ['MA-A-0001']; f.competition = { areaId: 'MA-A', report: { targetTreeId: 'MA-A-0001' } }; break;
       case 'pendingFellPresent': f.pending = [fell('MA-A-0002')]; break;
       case 'habitatTreeCountAtLeast': f.habitat = p.min; break;
       case 'fellExecutedSinceBaseline': f.workRevision = 4; f.events = [{ workRevision: 4, areas: [{ areaId: 'MA-A', fells: [fell('MA-A-0003')] }] }]; break;
       case 'workPlanEmpty': f.pending = []; break;
-      // Playtest UI pass 2026-12-12: the restored Stage 1 "up to about 20%" step completes on an approved plan holding a Fell.
       case 'approvedFellPlanPresent': f.approved = { orders: [fell('MA-A-0004')] }; break;
       case 'historyOpened': f.historyOpen = true; break;
       // Wave 2: the Stand Inspection is open (a display-only page fact the runner reads, like History being open).
@@ -166,7 +176,7 @@ function snapshotOf(f, over = {}) {
   const ecology = f.orders === null ? null : { pendingPlanting: f.orders, approvedPlanting: [], planted: [] };
   const wholeWoodland = f.planted === null ? null : buildWholeWoodlandEvidence(rackIdsOf(view), RACKS.map((laneId) => ({ laneId,
     payload: { fence: { sessionId: 's1', source: view.source, planStateRevision: 0 }, ecology: { planted: f.planted.filter((r) => r.areaId === laneId) } } })));
-  return { view, competition: f.competition, historyOpen: f.historyOpen, standInspection: { open: f.standInspectionOpen }, planProjection: null, reviewPreview: null,
+  return { view, competition: f.competition, historyOpen: f.historyOpen, standInspection: { open: f.standInspectionOpen, living: true }, planProjection: null, reviewPreview: null,
     economyEnabled: false, economy: null, recipe: RECIPE, ecology, wholeWoodland, plantingWork: null, ...over };
 }
 
@@ -196,8 +206,7 @@ for (const stage of STAGES) {
     }
   }
 }
-// Wave 2 added the Stage 1 Stand Inspection action step (27). Playtest UI pass 2026-12-12: Stage 1 gains the restored
-// "up to about 20%" step (thin20) and Stage 2 drops its new-Crop-Tree steps (crop, mark), so 26.
+// The four-step ladder replaces four Stage 1 action cards; the total is unchanged.
 assert.equal(actionSteps, 26);
 ok('all 26 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
 
@@ -243,14 +252,13 @@ assert.equal(isCheckable({ any: [{ id: 'nope' }] }), false, 'an unknown id insid
 ok('Stage 3 accepts oak or beech; Stage 4 wants a new oak (queued, or planted with the thinning); Habitat count; any fails closed');
 
 // The thinning steps carry the 20% guardrail for their caution and never a minimum; release targets are low "at least" gates.
-for (const [lesson, id] of [[STAGE_1, 'thin20'], [STAGE_1, 'execute1'], [STAGE_2, 'execute'], [STAGE_4, 'wave3']]) {
+for (const [lesson, id] of [[STAGE_1, 'rack2-thinning'], [STAGE_2, 'execute'], [STAGE_4, 'wave3']]) {
   const step = stepOf(lesson, id);
-  assert.deepEqual({ ...step.progress.params }, { guardrail: 20 }, lesson.lessonId + '/' + id + ' guardrail');
+  assert.equal(step.progress.params.guardrail, 20, lesson.lessonId + '/' + id + ' guardrail');
   assert.ok(!checkIdsOf(step.check).includes('thinningReductionReached'));
 }
-// Playtest UI pass 2026-12-12: the quick-key wave moved into Stage 1 (at least four Crop Trees and four Fells, counted from the
-// first Crop Tree step); Stage 2 reviews the existing framework, so one Crop Tree (any from Year 0) and two Fells meet it.
-assert.deepEqual({ ...stepOf(STAGE_1, 'wave1').progress.params }, { minCrop: 4, minFells: 4 });
+// Stage 1 asks for four distinct releases in Rack 1. Stage 2 still reviews the existing framework.
+assert.deepEqual({ ...stepOf(STAGE_1, 'rack1-framework').progress.params }, { min: 4 });
 assert.deepEqual({ ...stepOf(STAGE_2, 'wave2').progress.params }, { minCrop: 1, minFells: 2 });
 const planFigures = progressFigures('planExecution', snapshotOf(blank()), { workRevision: 3, basalAreaM2PerHa: 50 }, { guardrail: 20 });
 assert.equal(planFigures.guardrail, 20);
@@ -385,9 +393,9 @@ assert.ok(!/cand-prev|cand-next|stepCandidate|stepperList|candidateCursor/.test(
 assert.ok(html.includes('data-nav-cycle="crops"') && /Next crop →/.test(html) && /Next crop →/.test(stepOf(STAGE_4, 'cycle-rhythm').note), 'Navigator crop stepper');
 // Locked key map 2026-12-10: keys are dispatched through store.js shortcutAction into main.js SHORTCUT_HANDLERS.
 assert.ok(src('store.js').includes("if (key === ' ' || key === 'Spacebar') return Object.freeze({ action: 'queue' });") &&
-  /queue\(shortcut, event\) \{/.test(main) && /Spacebar/.test(stepOf(STAGE_1, 'wave1').note), 'Spacebar queue exists and is taught in Stage 1 (quick keys)');
-assert.ok(/tick\(shortcut, event\) \{/.test(main) && /press 1 to 5/.test(stepOf(STAGE_1, 'wave1').note) &&
-  /hold Shift and press the lens number/.test(stepOf(STAGE_1, 'wave1').how) && !/otherwise they switch lens/.test(stepOf(STAGE_1, 'wave1').how),
+  /queue\(shortcut, event\) \{/.test(main) && /Spacebar/.test(stepOf(STAGE_1, 'rack1-first-release').note), 'Spacebar queue exists and is taught in Stage 1 (quick keys)');
+assert.ok(/tick\(shortcut, event\) \{/.test(main) && /Press 1–5/.test(stepOf(STAGE_1, 'rack1-first-release').note) &&
+  /shortcut.action === 'lens'|lens\(shortcut, event\)/.test(main) && !/otherwise they switch lens/.test(stepOf(STAGE_1, 'rack1-first-release').how),
 '1–5 ticks exist and are taught in Stage 1 (quick keys); Shift + the lens number is the lens switch');
 assert.ok(html.includes('id="skip-review"') && html.includes('Stops early if the Work Plan is still open') && /Skip to Review/.test(STAGE_5.intro), 'Skip to Review');
 assert.ok(html.includes('id="advance"') && /Advance Year/.test(STAGE_5.intro), 'Advance Year');
@@ -517,7 +525,10 @@ ok('progress migration: old shape with removed ids and a stale active step loads
 class FakeNode {
   constructor(tag = 'div') {
     this.tagName = String(tag).toUpperCase(); this.attrs = new Map(); this.children = []; this.listeners = new Map();
-    this.hidden = false; this.open = false; this.textContent = ''; this.style = { setProperty() {}, removeProperty() {} };
+    this.hidden = false; this.open = false; this.textContent = '';
+    const styles = new Map();
+    this.style = { setProperty: (name, value) => styles.set(name, value), removeProperty: (name) => styles.delete(name),
+      getPropertyValue: (name) => styles.get(name) };
     this.dataset = {}; this.classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
   }
   setAttribute(name, value) { this.attrs.set(name, String(value)); }
@@ -567,7 +578,7 @@ async function startRunner(label, stored) {
     pending: [], approved: null, events: [],
   });
   Object.assign(state, { economyEnabled: false, economy: null, recipe: RECIPE, reviewPreview: null, competition: null, scenes: {},
-    ecology: null, historyOpen: false });
+    ecology: null, historyOpen: false, standInspection: null });
   const ctx = { runner, memory, log, nodes, viewOver: {} };
   ctx.render = (year = 4) => { state.view = { ...view(year), ...ctx.viewOver }; runner.tutorialAfterRender(state); };
   hooks.renderAll = () => ctx.render(state.view ? state.view.source.ecologicalYear : 4);
@@ -576,6 +587,28 @@ async function startRunner(label, stored) {
   ctx.stepOnCard = () => { const card = findAll(nodes.get('learn-step'), (node) => node.getAttribute('data-tutorial-step') !== null)[0]; return card ? card.getAttribute('data-tutorial-step') : null; };
   runner.initTutorial();
   return ctx;
+}
+
+{
+  const lessonId = STAGE_1.lessonId;
+  const completedStepIds = STAGE_1.steps.slice(0, STAGE_1.steps.findIndex((step) => step.id === 'inspect')).map((step) => step.id);
+  const stored = { ...oldShape, activeLessonId: lessonId, lessons: {
+    [lessonId]: { completedStepIds, activeStepId: 'inspect', completed: false, baselines: {}, thenSnapshot: null },
+  } };
+  const ctx = await startRunner('stand-ring-legend', stored);
+  ctx.render(0);
+  const rows = findAll(ctx.nodes.get('learn-step'), (node) => node.hasAttribute('data-tutorial-ring'));
+  assert.deepEqual(rows.map((node) => [node.getAttribute('data-tutorial-ring'), textOf(node),
+    node.children[0].style.getPropertyValue('--tutorial-ring-colour'), node.children[0].hasAttribute('data-dashed')]),
+  STAND_INSPECTION_RING_LEGEND.map(({ key, label, colour, dashed }) => [key, label, colour, Boolean(dashed)]));
+  state.standInspection = { open: true, areaId: 'MA-A', treeId: 'MA-A-0001' };
+  ctx.render(0);
+  assert.equal(ctx.stepOnCard(), 'rack1-first-release');
+  state.standInspection = { open: false };
+  ctx.render(0);
+  assert.ok(ctx.progress().lessons[lessonId].completedStepIds.includes('inspect'));
+  assert.equal(ctx.stepOnCard(), 'rack1-first-release');
+  ok('Step A renders the full Stand Inspection ring legend and closing inspection leaves the next step active');
 }
 
 {
@@ -641,10 +674,8 @@ async function startRunner(label, stored) {
   const waveBase = { sessionId: 's-now', workRevision: 5, annualRevision: 1, year: 0, cropTreeCount: 2, basalAreaM2PerHa: 50,
     cropTreeIds: [], plantedIds: [], reviewTargetYear: null, seen: {} };
   const stored = { schemaVersion: 1, opening: 'guided', activeLessonId: '01-reading-releasing', simplifyOverride: false, lessons: {
-    // Playtest UI pass 2026-12-12: Stage 1 order is ... habitat, inspect, wave1, thin20, execute1, and the thinning steps read
-    // the first Crop Tree step's baseline (baselineFrom 'crop').
-    '01-reading-releasing': { completedStepIds: ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat', 'inspect', 'wave1', 'thin20'],
-      completed: false, activeStepId: 'execute1', baselines: { crop: waveBase, wave1: waveBase, execute1: waveBase }, thenSnapshot: null } } };
+    '01-reading-releasing': { completedStepIds: ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat', 'inspect', 'rack1-first-release', 'rack1-framework'],
+      completed: false, activeStepId: 'rack2-thinning', baselines: { crop: waveBase, 'rack2-thinning': waveBase }, thenSnapshot: null } } };
   const ctx = await startRunner('guardrail', stored);
   ctx.viewOver = { pending: [fell('MA-A-0101'), fell('MA-A-0102')] };
   const cardFor = (afterBasalArea) => {
@@ -656,7 +687,7 @@ async function startRunner(label, stored) {
   };
   const caution = (card) => findAll(card, (node) => node.getAttribute('data-tutorial-guardrail') !== null)[0] || null;
   let card = cardFor(39);
-  assert.equal(ctx.stepOnCard(), 'execute1');
+  assert.equal(ctx.stepOnCard(), 'rack2-thinning');
   assert.ok(caution(card), 'a 22% plan shows the caution');
   assert.equal(caution(card).getAttribute('data-tutorial-guardrail'), 'plan');
   assert.equal(caution(card).getAttribute('data-tutorial-guardrail-percent'), '22.0');
@@ -664,8 +695,9 @@ async function startRunner(label, stored) {
   assert.ok(/About 20% of basal area is a safe upper limit/.test(textOf(card)), 'the progress note frames 20% as an upper limit');
   for (const after of [40, 45, 50]) assert.equal(caution(cardFor(after)), null, 'no caution at ' + (100 - after * 2) + '% (no minimum is asked for)');
   card = cardFor(45);
-  assert.ok(!/15|minimum|target|under the/i.test(textOf(card).replace(/Step \d+ of \d+/, '')), 'nothing on the card asks for more cutting');
-  assert.equal(ctx.stepOnCard(), 'execute1', 'the caution never changes the step');
+  assert.match(textOf(card), /15–20% is a guide/, 'the band is guidance');
+  assert.doesNotMatch(textOf(card), /minimum|target|under the/i, 'nothing on the card asks for more cutting');
+  assert.equal(ctx.stepOnCard(), 'rack2-thinning', 'the caution never changes the step');
   ok('the first-thinning card cautions only above the 20% guardrail and never asks for a minimum');
 }
 {
