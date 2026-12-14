@@ -17,11 +17,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setImmediate as flush } from 'node:timers/promises';
 import {
+  SURROUND_MIST,
   SURROUND_PALETTE,
   buildSurroundLayer,
   createSurroundAssets,
   deriveSurroundLayout,
 } from '../../src/Ui/multi/map/view25d/surround.js';
+import { HEDGEROW_MIST } from '../../src/Ui/multi/map/view25d/geometry.js';
 
 let passed = 0;
 function ok(cond, msg) {
@@ -205,6 +207,18 @@ const standB = [{ ...rectArea('MA-S1', 300, 100, 60), items: [item('MA-S1-0001',
     `mounted: surround drawn as its own scene group (${g1 ? g1.children.length : 0} objects), diagnostics summary present`);
   ok(d().surround.footprint.maxXM === 80 && d().surround.perimeterHedge.plants > 200 && d().surround.simulatedTrees === 0, 'mounted: summary frames the 80 x 40 m stand with the perimeter hedge, zero simulated trees');
   ok(lastScene.background.getHex() === SURROUND_PALETTE.mist && clearColours.includes(SURROUND_PALETTE.mist), 'mounted: scene background and clear colour are the surround mist colour');
+  ok(HEDGEROW_MIST.colorHex === SURROUND_PALETTE.mist && HEDGEROW_MIST.nearShare === SURROUND_MIST.nearShare &&
+    HEDGEROW_MIST.hazeStartM === SURROUND_MIST.hazeStartM && HEDGEROW_MIST.hazeEndM === SURROUND_MIST.hazeEndM && HEDGEROW_MIST.fullM === SURROUND_MIST.fullM,
+    'mounted: geometry.js HEDGEROW_MIST colour and range match surround.js SURROUND_PALETTE.mist and SURROUND_MIST seamlessly');
+  const hemiLight = lastScene.children.find((o) => o.isHemisphereLight);
+  const dirLights = lastScene.children.filter((o) => o.isDirectionalLight);
+  const sunLight = dirLights.find((o) => o.castShadow);
+  const fillLight = dirLights.find((o) => !o.castShadow);
+  ok(hemiLight && sunLight && fillLight &&
+    hemiLight.color.getHex() === A.SUNNY_DAY_LIGHTING.hemiSkyHex && hemiLight.groundColor.getHex() === A.SUNNY_DAY_LIGHTING.hemiGroundHex && hemiLight.intensity === A.SUNNY_DAY_LIGHTING.hemiIntensity &&
+    sunLight.color.getHex() === A.SUNNY_DAY_LIGHTING.sunHex && sunLight.intensity === A.SUNNY_DAY_LIGHTING.sunIntensity &&
+    fillLight.color.getHex() === A.SUNNY_DAY_LIGHTING.fillHex && fillLight.intensity === A.SUNNY_DAY_LIGHTING.fillIntensity,
+    'mounted: sunny Irish day lighting rig (hemisphere sky/meadow, warm-white direct sun, lifted sky-bounce fill) active');
   ok(d().counts.living === 2, 'mounted: stand counts unaffected (2 living trees)');
   const r1 = reachable(g1);
   // Per-layer resources by name. Playtest fixes: the outside access road (geometry 'surround-access-road', material

@@ -1253,6 +1253,19 @@
     const earned = readBuilderUnlocked(storage);
     return Object.freeze({ unlocked: testingUnlock === true || earned, earned, testing: testingUnlock === true && !earned });
   }
+  // Session-only tester unlock via URL query parameter (?unlock=builder or ?unlock=1). Pure read of window.location.search:
+  // never writes to browser storage, so removing the query parameter immediately restores the normal locked first-launch state.
+  export function hasSessionBuilderUnlockParam(search) {
+    if (typeof search !== 'string' || !search) return false;
+    const raw = search.startsWith('?') ? search : '?' + search;
+    let params;
+    try { params = new URLSearchParams(raw); } catch { return false; }
+    for (const val of params.getAll('unlock')) {
+      const norm = String(val).trim().toLowerCase();
+      if (norm === 'builder' || norm === '1') return true;
+    }
+    return false;
+  }
 
   export const DEMO1_SPECIES_IDS = Object.freeze(['sitka-spruce', 'sessile-oak', 'beech']);
   // Three sliders that always total 100: the moved slider takes its new value and the other two share what is left in their

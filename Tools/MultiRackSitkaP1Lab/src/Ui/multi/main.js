@@ -28,7 +28,7 @@ import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { chooseOpening, chooseScenarioOne, initTutorial, scenarioOneMenuState, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, displaySettings, inspectContrastText, saveSetting } from './store.js';
-import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, builderUnlockState } from './store.js';
+import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam } from './store.js';
 
   const mapRenderer = assertMapRenderer(createView25dRenderer());
   let standViewStarted = false;
@@ -1572,13 +1572,17 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   }
   // ---- Demo 1: adaptive Scenario 1 button and the Woodland Builder card ------------------------------------------------------
   // Start / Continue / Replay follows the stored tutorial progress; the builder card shows its lock overlay until Scenario 1
-  // has been finished once (or while store.js DEMO1_BUILDER_TESTING_UNLOCK is true, for owner testing). The lock is read from
-  // its own browser-storage key on every render, so it is right on a fresh profile, after a reload and after Replay / Reset.
+  // has been finished once (or for this tab only when ?unlock=builder / ?unlock=1 is present in the URL, or while store.js
+  // DEMO1_BUILDER_TESTING_UNLOCK is true). The lock is read from its own browser-storage key on every render, and a URL
+  // session unlock never writes to localStorage.
   function browserStorage() {
     try { return window.localStorage; } catch { return null; }
   }
+  function sessionBuilderUnlock() {
+    try { return hasSessionBuilderUnlockParam(window.location ? window.location.search : ''); } catch { return false; }
+  }
   function currentBuilderUnlock() {
-    return builderUnlockState(browserStorage());
+    return builderUnlockState(browserStorage(), DEMO1_BUILDER_TESTING_UNLOCK || sessionBuilderUnlock());
   }
   function renderStartDemo1() {
     const s1 = scenarioOneMenuState();

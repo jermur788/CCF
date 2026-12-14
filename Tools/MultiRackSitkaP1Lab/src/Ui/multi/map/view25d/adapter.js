@@ -176,10 +176,25 @@ export function clampToPanLimits(x, z, limits) {
   return { x: Math.min(limits.maxX, Math.max(limits.minX, x)), z: Math.min(limits.maxZ, Math.max(limits.minZ, z)) };
 }
 
-// Soft late-morning sun from the west-south-west so crowns show form and shadows fall east-north-east.
+// Clear late-morning summer sun from the west-south-west so crowns show form and crisp shadows fall east-north-east.
 // (Scene axes: +X East, -Z North, +Y Up.) Presentation only.
 const SUN_DIRECTION = new Vector3(-0.62, 1.0, 0.38).normalize();
 const SHADOW_MAP_SIZE = 2048;
+
+// Bright, pleasant sunny Irish day lighting rig (presentation only; Settings Brightness slider scales on top at 100% baseline).
+export const SUNNY_DAY_LIGHTING = Object.freeze({
+  hemiSkyHex: 0xcfe8ff,
+  hemiGroundHex: 0x6b7248,
+  hemiIntensity: 1.35,
+  sunHex: 0xfff6e0,
+  sunIntensity: 3.15,
+  sunShadowBias: -0.0006,
+  sunShadowNormalBias: 0.04,
+  sunShadowRadius: 2.0,
+  fillHex: 0xbfd8f5,
+  fillIntensity: 0.42,
+  fillPosition: Object.freeze([55, 40, -45]),
+});
 
 // ---- Crop Tree inspection: what stays on the floor (pure) -----------------------------------------------------------------
 // While the stand camera inspects one Crop Tree, everything in the stand build fades out except the forest floor and racks
@@ -1934,21 +1949,21 @@ export function createView25dRenderer() {
     scene = new Scene();
     scene.background = new Color(SURROUND_PALETTE.mist);
 
-    // A brighter sun (2.45) separates lit branch tiers from nearby shaded crowns.
-    // Sky/ground light (1.10) and cool fill (0.22) retain detail in the shade.
-    const hemi = new HemisphereLight(0xdfeaf2, 0x3b3424, 1.10);
+    // Sunny Irish day lighting rig: bright sky-blue / sunlit meadow-bounce hemisphere, warm-white direct sun with crisp
+    // readable shadows, and lifted sky-bounce fill so shaded crown interiors stay rich sunlit shadow rather than near-black.
+    const hemi = new HemisphereLight(SUNNY_DAY_LIGHTING.hemiSkyHex, SUNNY_DAY_LIGHTING.hemiGroundHex, SUNNY_DAY_LIGHTING.hemiIntensity);
     scene.add(hemi);
-    sun = new DirectionalLight(0xfff0d6, 2.45);
+    sun = new DirectionalLight(SUNNY_DAY_LIGHTING.sunHex, SUNNY_DAY_LIGHTING.sunIntensity);
     sun.position.copy(SUN_DIRECTION).multiplyScalar(200);
     sun.castShadow = true;
     sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-    sun.shadow.bias = -0.0006;
-    sun.shadow.normalBias = 0.04;
-    sun.shadow.radius = 2.5;
+    sun.shadow.bias = SUNNY_DAY_LIGHTING.sunShadowBias;
+    sun.shadow.normalBias = SUNNY_DAY_LIGHTING.sunShadowNormalBias;
+    sun.shadow.radius = SUNNY_DAY_LIGHTING.sunShadowRadius;
     scene.add(sun);
     scene.add(sun.target);
-    const fill = new DirectionalLight(0x9db8d8, 0.22);
-    fill.position.set(55, 40, -45);
+    const fill = new DirectionalLight(SUNNY_DAY_LIGHTING.fillHex, SUNNY_DAY_LIGHTING.fillIntensity);
+    fill.position.set(SUNNY_DAY_LIGHTING.fillPosition[0], SUNNY_DAY_LIGHTING.fillPosition[1], SUNNY_DAY_LIGHTING.fillPosition[2]);
     scene.add(fill);
 
     camera = new OrthographicCamera(-30, 30, 20, -20, -400, 1600);

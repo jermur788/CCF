@@ -262,7 +262,9 @@ for (const [name, make] of FIXTURES) {
   ok(keys.every((k) => SURROUND_PALETTE[k] === softenColour(SURROUND_SOURCE_PALETTE[k])), `every drawn colour is the softened source colour (${keys.length} colours)`);
   ok(keys.every((k) => sat(SURROUND_PALETTE[k]) <= sat(SURROUND_SOURCE_PALETTE[k]) + 1e-9), 'every drawn colour is no more saturated than its source');
   ok(keys.every((k) => toMist(SURROUND_PALETTE[k]) < toMist(SURROUND_SOURCE_PALETTE[k])), 'every drawn colour is nearer the mist than its source');
-  ok(SURROUND_PALETTE.mist === SURROUND_SOURCE_PALETTE.mist && SURROUND_PALETTE.mist === 0xd6d8cb, 'mist kept exact (mockup Option 3 mist #d6d8cb)');
+  ok(SURROUND_PALETTE.mist === SURROUND_SOURCE_PALETTE.mist && SURROUND_PALETTE.mist === 0xe9eef0, 'mist kept exact (warm pale sunny-day horizon haze #e9eef0)');
+  ok(SURROUND_MIST.hazeStartM >= 25 && SURROUND_MIST.hazeEndM <= 110 && SURROUND_MIST.fullM <= 200 && SURROUND_MIST.fullM < SURROUND_DIMENSIONS.reachM,
+    `closer summer aerial haze keeps stand crisp (start ${SURROUND_MIST.hazeStartM} m), softens after 1-2 fields (end ${SURROUND_MIST.hazeEndM} m, full ${SURROUND_MIST.fullM} m) before ground reach ${SURROUND_DIMENSIONS.reachM} m`);
   // The farmland is calmer than the managed stand: mean saturation of the field colours is below the Sitka crown mid tone.
   const fields = ['pasture0', 'pasture1', 'pasture2', 'pasture3', 'hay', 'rushy', 'barley', 'rough', 'edge'];
   const meanSat = fields.reduce((t, k) => t + sat(SURROUND_PALETTE[k]), 0) / fields.length;

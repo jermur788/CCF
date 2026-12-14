@@ -94,64 +94,125 @@ function listJsFiles(dir, baseDir = dir) {
   return results;
 }
 
+function pushSpaces(chunks, count) {
+  if (count > 0) chunks.push(' '.repeat(count));
+}
+
 function stripCommentsAndStrings(src) {
-  let out = '';
+  const chunks = [];
   let i = 0;
   const n = src.length;
-  let str = null;
   while (i < n) {
-    const c = src[i];
-    const nxt = i + 1 < n ? src[i + 1] : '';
-    if (str) {
-      if (c === '\\') { out += '  '; i += 2; }
-      else if (c === str) { out += ' '; str = null; i += 1; }
-      else { out += c === '\n' ? '\n' : ' '; i += 1; }
-    } else if (c === '/' && nxt === '/') {
-      while (i < n && src[i] !== '\n') { out += ' '; i += 1; }
-    } else if (c === '/' && nxt === '*') {
-      out += '  '; i += 2;
-      while (i < n - 1 && !(src[i] === '*' && src[i + 1] === '/')) {
-        out += src[i] === '\n' ? '\n' : ' ';
+    const code = src.charCodeAt(i);
+    if (code === 47 && i + 1 < n && src.charCodeAt(i + 1) === 47) {
+      const start = i;
+      const nl = src.indexOf('\n', i + 2);
+      i = nl === -1 ? n : nl;
+      pushSpaces(chunks, i - start);
+    } else if (code === 47 && i + 1 < n && src.charCodeAt(i + 1) === 42) {
+      let segStart = i;
+      i += 2;
+      while (i < n - 1 && !(src.charCodeAt(i) === 42 && src.charCodeAt(i + 1) === 47)) {
+        if (src.charCodeAt(i) === 10) {
+          pushSpaces(chunks, i - segStart);
+          chunks.push('\n');
+          i += 1;
+          segStart = i;
+        } else {
+          i += 1;
+        }
+      }
+      i = Math.min(n, i + 2);
+      pushSpaces(chunks, i - segStart);
+    } else if (code === 39 || code === 34 || code === 96) {
+      const quote = code;
+      let segStart = i;
+      i += 1;
+      while (i < n) {
+        const ch = src.charCodeAt(i);
+        if (ch === 92) {
+          i = Math.min(n, i + 2);
+        } else if (ch === quote) {
+          i += 1;
+          break;
+        } else if (ch === 10) {
+          pushSpaces(chunks, i - segStart);
+          chunks.push('\n');
+          i += 1;
+          segStart = i;
+        } else {
+          i += 1;
+        }
+      }
+      pushSpaces(chunks, i - segStart);
+    } else {
+      const start = i;
+      i += 1;
+      while (i < n) {
+        const ch = src.charCodeAt(i);
+        if (ch === 47 || ch === 39 || ch === 34 || ch === 96) break;
         i += 1;
       }
-      out += '  '; i += 2;
-    } else if (c === "'" || c === '"' || c === '`') {
-      str = c; out += ' '; i += 1;
-    } else {
-      out += c; i += 1;
+      chunks.push(src.slice(start, i));
     }
   }
-  return out;
+  return chunks.join('');
 }
 
 function stripCommentsKeepStrings(src) {
-  let out = '';
+  const chunks = [];
   let i = 0;
   const n = src.length;
-  let str = null;
   while (i < n) {
-    const c = src[i];
-    const nxt = i + 1 < n ? src[i + 1] : '';
-    if (str) {
-      if (c === '\\') { out += c + nxt; i += 2; }
-      else if (c === str) { out += c; str = null; i += 1; }
-      else { out += c; i += 1; }
-    } else if (c === '/' && nxt === '/') {
-      while (i < n && src[i] !== '\n') { out += ' '; i += 1; }
-    } else if (c === '/' && nxt === '*') {
-      out += '  '; i += 2;
-      while (i < n - 1 && !(src[i] === '*' && src[i + 1] === '/')) {
-        out += src[i] === '\n' ? '\n' : ' ';
+    const code = src.charCodeAt(i);
+    if (code === 47 && i + 1 < n && src.charCodeAt(i + 1) === 47) {
+      const start = i;
+      const nl = src.indexOf('\n', i + 2);
+      i = nl === -1 ? n : nl;
+      pushSpaces(chunks, i - start);
+    } else if (code === 47 && i + 1 < n && src.charCodeAt(i + 1) === 42) {
+      let segStart = i;
+      i += 2;
+      while (i < n - 1 && !(src.charCodeAt(i) === 42 && src.charCodeAt(i + 1) === 47)) {
+        if (src.charCodeAt(i) === 10) {
+          pushSpaces(chunks, i - segStart);
+          chunks.push('\n');
+          i += 1;
+          segStart = i;
+        } else {
+          i += 1;
+        }
+      }
+      i = Math.min(n, i + 2);
+      pushSpaces(chunks, i - segStart);
+    } else if (code === 39 || code === 34 || code === 96) {
+      const quote = code;
+      const start = i;
+      i += 1;
+      while (i < n) {
+        const ch = src.charCodeAt(i);
+        if (ch === 92) {
+          i = Math.min(n, i + 2);
+        } else if (ch === quote) {
+          i += 1;
+          break;
+        } else {
+          i += 1;
+        }
+      }
+      chunks.push(src.slice(start, i));
+    } else {
+      const start = i;
+      i += 1;
+      while (i < n) {
+        const ch = src.charCodeAt(i);
+        if (ch === 47 || ch === 39 || ch === 34 || ch === 96) break;
         i += 1;
       }
-      out += '  '; i += 2;
-    } else if (c === "'" || c === '"' || c === '`') {
-      str = c; out += c; i += 1;
-    } else {
-      out += c; i += 1;
+      chunks.push(src.slice(start, i));
     }
   }
-  return out;
+  return chunks.join('');
 }
 
 if (existsSync(join(modulesDir, 'multi.js'))) {

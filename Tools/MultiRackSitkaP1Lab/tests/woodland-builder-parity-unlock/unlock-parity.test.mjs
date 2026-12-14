@@ -51,7 +51,7 @@ const persistence = await import(new URL('tutorial/persistence.js', multiUrl).hr
 const checks = await import(new URL('tutorial/checks.js', multiUrl).href);
 const {
   DEMO1_BUILDER_TESTING_UNLOCK, DEMO1_UNLOCK_STORAGE_KEY, SCENARIO_SCOPES, ACTIVE_SCENARIO_SCOPE, SCENARIO_ONE_REPLICA_BADGE_PREFIX,
-  badgeIsScenarioOneReplica, builderUnlockState, isScenarioOneReplica, recordBuilderUnlock, scopeAllowsSpecies, scopeShowsMoney,
+  badgeIsScenarioOneReplica, builderUnlockState, hasSessionBuilderUnlockParam, isScenarioOneReplica, recordBuilderUnlock, scopeAllowsSpecies, scopeShowsMoney,
   state, visibleLensIds,
 } = store;
 
@@ -65,6 +65,43 @@ await check('R1-01 first player build: DEMO1_BUILDER_TESTING_UNLOCK is false, so
   const fresh = memoryStorage();
   assert.deepEqual({ ...builderUnlockState(fresh) }, { unlocked: false, earned: false, testing: false }, 'default flag: locked');
   assert.equal(builderUnlockState(null).unlocked, false, 'no storage at all: locked, never throws');
+});
+
+await check('R1-01b session-only URL unlock (?unlock=builder / ?unlock=1) unlocks for the tab without mutating localStorage', () => {
+  assert.equal(DEMO1_BUILDER_TESTING_UNLOCK, false, 'shipped flag remains false');
+  // Default launch (no query param) stays locked.
+  for (const s of ['', '?', null, undefined, '?mode=25d', '?other=builder']) {
+    assert.equal(hasSessionBuilderUnlockParam(s), false, 'locked for ' + String(s));
+  }
+  // Unrelated or falsy values stay locked.
+  for (const s of ['?unlock=0', '?unlock=false', '?unlock=', '?unlock=true', '?unlock=yes', '?unlock=off']) {
+    assert.equal(hasSessionBuilderUnlockParam(s), false, 'stays locked for ' + s);
+  }
+  // Session unlock params unlock without touching storage.
+  for (const s of ['?unlock=builder', '?unlock=1', 'unlock=builder', '?foo=bar&unlock=builder', '?unlock=BUILDER', '?unlock=0&unlock=1']) {
+    assert.equal(hasSessionBuilderUnlockParam(s), true, 'unlocks for ' + s);
+    const fresh = memoryStorage();
+    const stateSession = builderUnlockState(fresh, DEMO1_BUILDER_TESTING_UNLOCK || hasSessionBuilderUnlockParam(s));
+    assert.deepEqual({ ...stateSession }, { unlocked: true, earned: false, testing: true }, s + ': session-only testing unlock');
+    assert.equal(fresh.map.size, 0, s + ': localStorage is never mutated');
+    assert.equal(fresh.getItem(DEMO1_UNLOCK_STORAGE_KEY), null, s + ': unlock key stays absent');
+    // Removing the query param immediately restores normal locked first-launch behaviour.
+    const afterParamRemoved = builderUnlockState(fresh, DEMO1_BUILDER_TESTING_UNLOCK || hasSessionBuilderUnlockParam(''));
+    assert.deepEqual({ ...afterParamRemoved }, { unlocked: false, earned: false, testing: false }, s + ': locked again once param removed');
+  }
+  // Once Scenario 1 is completed, permanent unlock still persists with or without the URL param.
+  const earnedStorage = memoryStorage();
+  assert.equal(recordBuilderUnlock(earnedStorage), true);
+  assert.deepEqual({ ...builderUnlockState(earnedStorage, DEMO1_BUILDER_TESTING_UNLOCK || hasSessionBuilderUnlockParam('')) },
+    { unlocked: true, earned: true, testing: false }, 'earned permanent unlock without query param');
+  assert.deepEqual({ ...builderUnlockState(earnedStorage, DEMO1_BUILDER_TESTING_UNLOCK || hasSessionBuilderUnlockParam('?unlock=builder')) },
+    { unlocked: true, earned: true, testing: false }, 'earned permanent unlock stays earned with query param');
+  // Live wiring in main.js reads window.location.search via hasSessionBuilderUnlockParam and never writes storage.
+  const main = srcOf('main.js');
+  assert.match(main, /hasSessionBuilderUnlockParam\(window\.location \? window\.location\.search : ''\)/);
+  assert.match(main, /return builderUnlockState\(browserStorage\(\), DEMO1_BUILDER_TESTING_UNLOCK \|\| sessionBuilderUnlock\(\)\);/);
+  const fnSlice = main.slice(main.indexOf('function sessionBuilderUnlock()'), main.indexOf('function renderStartDemo1()'));
+  assert.ok(!/setItem|recordBuilderUnlock/.test(fnSlice), 'session unlock helper never writes to localStorage');
 });
 
 await check('R1-02 finishing Scenario 1 writes its own unlock record (not tutorial progress, not a save) and unlocks at once', () => {

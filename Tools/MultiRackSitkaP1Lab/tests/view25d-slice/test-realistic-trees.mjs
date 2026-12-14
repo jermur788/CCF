@@ -182,6 +182,14 @@ ok(oakBarkMat.normalScale.x === 1 && oakLimbMat.normalScale.x === 1 && oakBarkMa
   oakForms0.every((m) => m.primitives.length === 3 && m.primitives.find((p) => p.node === 'Trunk').material === oakBarkMat &&
     m.primitives.find((p) => p.role === 'foliage').material === oakLeafMat && m.primitives.find((p) => p.node === 'Crown' && p.role === 'bark').material === oakLimbMat),
   'oak Pass 4: trunk bark and crown boughs keep normal scale 1.0 on shared bark maps, foliage cuts at 0.50 (double-sided, normal 1.0, vertexColors true)');
+const beechLeafMat = assets.modelFor('beech', 'mature').primitives.find((p) => p.role === 'foliage').material;
+const closeRgb = (c, rgb) => Math.abs(c.r - rgb[0]) < 1e-6 && Math.abs(c.g - rgb[1]) < 1e-6 && Math.abs(c.b - rgb[2]) < 1e-6;
+const bal = G.TREES_DAYLIGHT_BALANCE;
+ok(closeRgb(sitkaFoliage.color, bal['sitka-spruce-foliage']) && closeRgb(oakLeafMat.color, bal['sessile-oak-foliage']) &&
+  closeRgb(oakLimbMat.color, bal['sessile-oak-branch']) && closeRgb(beechLeafMat.color, bal['beech-foliage']) &&
+  sitkaFoliage.isMeshLambertMaterial && oakLeafMat.isMeshLambertMaterial && beechLeafMat.isMeshLambertMaterial &&
+  sitkaFoliage.vertexColors && oakLeafMat.vertexColors && beechLeafMat.vertexColors,
+  'three-species daylight balance applied to Sitka Pass 6, Sessile Oak Pass 4 and European Beech Pass 4 R6 while preserving matte MeshLambertMaterial and vertexColors: true');
 ok(assets.deadwoodFor('sitka-spruce', 'stump-fresh').primitives.every((p) => !p.material.vertexColors && p.material.name !== sitkaBarkMat.name),
   'the V2 deadwood fallbacks keep their non-vertex-colour V2 bark material (no black untinted deadwood)');
 const diag = assets.diagnostics();

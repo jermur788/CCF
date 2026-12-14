@@ -52,8 +52,9 @@ export const SURROUND_DIMENSIONS = Object.freeze({
   laneOffsetM: 7.5,
   laneHalfWidthM: 2.3,
   laneHedgeOffsetM: 3.5,
-  // Ground reaches this far beyond the footprint; the mist (see SURROUND_MIST) is complete well before it ends.
-  reachM: 380,
+  // Ground reaches this far beyond the footprint; the closer summer haze (SURROUND_MIST) is complete well before it ends,
+  // trimming redundant far-outer rings while keeping the perimeter, access road and ~1-2 surrounding fields crisp and intact.
+  reachM: 248,
   textureSize: 512,
 });
 
@@ -119,13 +120,14 @@ export const SURROUND_RACK_STRIP = Object.freeze({
 });
 
 // Distance fade, measured on the map outward from the stand's bounding rectangle (the live camera is orthographic, so
-// ordinary fog cannot make a horizon; the fade starts 25 m out, so a rectangle is close enough). nearShare of the fade
-// happens between hazeStartM and hazeEndM; the rest by fullM.
-export const SURROUND_MIST = Object.freeze({ nearShare: 0.3, hazeStartM: 25, hazeEndM: 150, fullM: 330 });
+// ordinary fog cannot make a horizon; the stand stays completely crisp and clear inside hazeStartM). nearShare of the fade
+// happens gently across the first surrounding field (hazeStartM..hazeEndM); outer fields dissolve into warm summer haze by fullM.
+export const SURROUND_MIST = Object.freeze({ nearShare: 0.35, hazeStartM: 28, hazeEndM: 95, fullM: 185 });
 
-// Mockup Option 3 colours before softening (Docs/Mockups/.../preview-options.js buildValley) plus two hedge shrubs.
+// Mockup Option 3 colours before softening (Docs/Mockups/.../preview-options.js buildValley) plus two hedge shrubs;
+// mist shifted from overcast grey (#d6d8cb) to a luminous pale sunny-day sky-horizon haze (#e9eef0).
 export const SURROUND_SOURCE_PALETTE = Object.freeze({
-  mist: 0xd6d8cb,
+  mist: 0xe9eef0,
   pasture0: 0x7b9a52, pasture1: 0x87a058, pasture2: 0x6f8f4c, pasture3: 0x93a65e,
   hay: 0xb4ad63, rushy: 0x6c8049, barley: 0xc4b26c, rough: 0x8a8a5c, edge: 0x56723f,
   hedgeLow: 0x2f4628, hedgeTop: 0x52703a, hazelTop: 0x6f8a40, blackthornTop: 0x445c37, hollyTop: 0x2c4a2c,
@@ -1049,10 +1051,11 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
   // 2. Farm lane and its hedges.
   const lane = [];
   for (let x = cxM - reach; x <= cxM + reach + 1e-9; x += 3) lane.push([x, laneZ(x)]);
+  const laneHedgeReach = Math.min(reach - 35, SURROUND_MIST.fullM + 10);
   for (const sideOffset of [dims.laneHedgeOffsetM, -dims.laneHedgeOffsetM]) {
     const north = sideOffset > 0; // the lane runs west -> east, so left of travel is north
     walk(resample(offsetLine(lane, sideOffset), 1.7, false), false, (x, z, yaw, i) => {
-      if (Math.hypot(x - cxM, z - czM) > reach - 35) return;
+      if (Math.hypot(x - cxM, z - czM) > laneHedgeReach) return;
       if (north && Math.abs(x - cxM) < halfX + dims.hedgeOffsetM + 5) return; // the perimeter hedge already stands here
       if (north && Math.abs(x - farm.xM) < 7) return;                          // farm entrance
       if (hash2(Math.floor(i / 3), north ? 1 : 2, 308) < 0.03) return;          // the odd field gateway
@@ -1101,7 +1104,8 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
   const hedgeFree = (x, z) => outside(x, z) < dims.hedgeOffsetM + 6 || Math.abs(z - laneZ(x)) < 5.6 || Math.abs(z - streamZ(x)) < 3.6
     || (Math.abs(x - farm.xM) < 22 && Math.abs(z - farm.zM) < 16);
   const scratchSeed = { id: 0, x: 0, z: 0 };
-  const STEP = 3.5, fieldReach = reach - 60, here = { id: 0, x: 0, z: 0 }, there = { id: 0, x: 0, z: 0 };
+  // Trim outer field-hedge rings buried past the summer haze horizon (SURROUND_MIST.fullM) while keeping ~1-2 fields crisp.
+  const STEP = 3.5, fieldReach = Math.min(reach - 55, 183.5), here = { id: 0, x: 0, z: 0 }, there = { id: 0, x: 0, z: 0 };
   for (let lz = -fieldReach; lz < fieldReach; lz += STEP) for (let lx = -fieldReach; lx < fieldReach; lx += STEP) {
     if (Math.hypot(lx, lz) > fieldReach) continue;
     const x = cxM + lx, z = czM + lz;
@@ -1145,17 +1149,18 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
       if (accept(x, z) && add(x, z) !== false) placed += 1;
     }
   };
-  scatterTrees(20, 45, 300, (x, z) => !hedgeFree(x, z), (x, z) => {
+  const visibleTreeReach = Math.min(reach - 55, SURROUND_MIST.fullM - 10);
+  scatterTrees(14, 45, visibleTreeReach, (x, z) => !hedgeFree(x, z), (x, z) => {
     const model = pickHedgerowModel(trees.length, 53, 0.22, 0.44);
     const t = makeTree('field', model, x, z);
     if (!clearOfStand(t.xM, t.zM, treeClearRadius(t))) return false;
     trees.push(t);
     return true;
   });
-  const valleySide = (x, z) => sstep(60, 400, z - fp.maxZM) + sstep(140, 400, fp.minZM - z) > 0.3;
-  scatterTrees(7, 190, reach - 20, valleySide, (cx, cz) => {
-    for (let i = 0; i < 14; i++) {
-      const a = rnd() * TWO_PI, r = Math.sqrt(rnd()) * 20;
+  const valleySide = (x, z) => sstep(50, 260, z - fp.maxZM) + sstep(110, 280, fp.minZM - z) > 0.25;
+  scatterTrees(4, 115, visibleTreeReach, valleySide, (cx, cz) => {
+    for (let i = 0; i < 10; i++) {
+      const a = rnd() * TWO_PI, r = Math.sqrt(rnd()) * 18;
       const model = pickHedgerowModel(trees.length, 67, 0.26, 0.4);
       const t = makeTree('copse', model, cx + Math.cos(a) * r, cz + Math.sin(a) * r);
       if (clearOfStand(t.xM, t.zM, treeClearRadius(t))) trees.push(t);
@@ -1278,9 +1283,9 @@ export const SURROUND_HEDGEBANK = Object.freeze({
   // + roadSideMarginM.
   roadCutHalfM: 2.8,
   roadSideMarginM: 0.2,
-  // Banks are planned (and drawn) only up to this distance from the stand: beyond it the countryside mist is already
-  // about 35 % complete and rising (SURROUND_MIST). Runs are cut there and end in end-caps like any other gap.
-  reachM: 170,
+  // Banks are planned (and drawn) only up to this distance from the stand: beyond it the closer summer haze is already
+  // well past halfway and rising towards fullM (SURROUND_MIST). Runs are cut there and end in end-caps like any other gap.
+  reachM: 135,
   // A hedge-junction end counts as buried only within this of the neighbour's centre line (its earth bank is about
   // 0.97 m wide each side); and on an end-cap only along its full-width first capFullWidthM (not the tapered nose).
   bankBuryM: 0.3,
@@ -2769,7 +2774,7 @@ export function buildSurroundLayer(layout, assets, options = {}) {
   const treeLists = { 'tree-near-a': [], 'tree-near-b': [], 'tree-far': [], willow: [] };
   layout.trees.forEach((t, i) => {
     if (t.kind === 'willow') treeLists.willow.push(t);
-    else if (distanceOutsideFootprint(fp, t.xM, t.zM) > 130) treeLists['tree-far'].push(t);
+    else if (distanceOutsideFootprint(fp, t.xM, t.zM) > 100) treeLists['tree-far'].push(t);
     else treeLists[hash2(i, 7, 313) < 0.5 ? 'tree-near-a' : 'tree-near-b'].push(t);
   });
   const broadleafMeshes = [];

@@ -2362,6 +2362,19 @@ function failedAssetPrimitives(message, packs) {
 
 // Per-mount GPU resources for the asset species: one BufferGeometry per unique primitive, one material per bark texture key
 // (one per V2 species; Scots pine lower + shared upper/branch; the realistic TREES bark and, for Sitka, branch materials) /
+// Display-layer daylight albedo balance for realistic TREES materials (presentation only; packed COLOR_0 and textures stay untouched).
+// Calibrates Sitka Spruce Pass 6 and Sessile Oak Pass 4 (whose authored COLOR_0 tint was calibrated for dim overcast lighting)
+// beside European Beech Pass 4 R6 under the sunny Irish day rig, preserving vertexColors: true, matte Lambert shading, deep
+// crown structure, and distinct species hues (Sitka blue-green conifer, oak warm mid-green broadleaf, beech fresh sunlit green).
+export const TREES_DAYLIGHT_BALANCE = Object.freeze({
+  'sitka-spruce-foliage': Object.freeze([1.30, 1.46, 1.56]),
+  'sitka-spruce-bark': Object.freeze([1.18, 1.18, 1.16]),
+  'sessile-oak-foliage': Object.freeze([3.40, 3.85, 2.95]),
+  'sessile-oak-branch': Object.freeze([2.10, 2.10, 2.00]),
+  'sessile-oak-bark': Object.freeze([1.10, 1.10, 1.08]),
+  'beech-foliage': Object.freeze([0.88, 0.90, 0.92]),
+});
+
 // species foliage / Sitka impostor / cut end, one texture per embedded image. Shared by every instance batch; disposed exactly
 // once.
 export function createAssetPrimitives() {
@@ -2496,6 +2509,8 @@ export function createAssetPrimitives() {
         ? new MeshLambertMaterial({ color: 0xffffff, map: treesTextures[texKey] || null, alphaTest: alphaCutoff, transparent: false,
           depthWrite: true, depthTest: true, side: DoubleSide, vertexColors: true })
         : new MeshLambertMaterial({ color: 0xffffff, map: treesTextures[texKey] || null, vertexColors: true });
+      const balance = TREES_DAYLIGHT_BALANCE[key];
+      if (balance) m.color.setRGB(balance[0], balance[1], balance[2]);
       m.userData.baseAlphaTest = cutout ? alphaCutoff : 0;
       if (!cutout) {
         const normalKey = texKey + '-normal';
@@ -2996,13 +3011,13 @@ export function createAssetPrimitives() {
 // trees have no such switch: they draw the stand trees' single LOD0 model (ASSET_TREE_LOD) at every distance.
 export const HEDGEROW_LOD_DISTANCE_M = 80;
 
-// Matches SURROUND_MIST / SURROUND_PALETTE.mist (#d6d8cb) so far hedgerow trees fade cleanly into the countryside mist.
-const HEDGEROW_MIST = Object.freeze({
-  colorHex: 0xd6d8cb,
-  nearShare: 0.3,
-  hazeStartM: 25,
-  hazeEndM: 150,
-  fullM: 330,
+// Matches SURROUND_MIST / SURROUND_PALETTE.mist (#e9eef0) so far hedgerow trees and banks fade cleanly into the warm summer haze.
+export const HEDGEROW_MIST = Object.freeze({
+  colorHex: 0xe9eef0,
+  nearShare: 0.35,
+  hazeStartM: 28,
+  hazeEndM: 95,
+  fullM: 185,
 });
 
 // Layout model ID -> { speciesId, variant } in HEDGEROW (hawthorn) or TREES (sessile-oak, beech). The hedgerow oak draws the oak
@@ -3167,7 +3182,7 @@ export function createHedgerowPrimitives(assets) {
     const vcBark = Boolean(bMat && bMat.vertexColors);
     const vcFoliage = Boolean(fMat && fMat.vertexColors);
     const bark = applyHedgerowMist(new MeshLambertMaterial({
-      color: 0xffffff,
+      color: bMat ? bMat.color.clone() : 0xffffff,
       map: bMat ? bMat.map : null,
       normalMap: bMat ? bMat.normalMap : null,
       vertexColors: vcBark,
@@ -3176,7 +3191,7 @@ export function createHedgerowPrimitives(assets) {
     bark.name = 'hedgerow-' + speciesId + '-bark';
 
     const foliage = applyHedgerowMist(new MeshLambertMaterial({
-      color: 0xffffff,
+      color: fMat ? fMat.color.clone() : 0xffffff,
       map: fMat ? fMat.map : null,
       alphaTest: fMat && Number.isFinite(fMat.alphaTest) && fMat.alphaTest > 0 ? fMat.alphaTest : ASSET_FOLIAGE_ALPHA_TEST,
       transparent: false,
