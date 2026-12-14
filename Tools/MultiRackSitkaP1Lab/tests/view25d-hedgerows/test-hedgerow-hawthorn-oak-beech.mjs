@@ -130,8 +130,8 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
       // The hedgerow layer scales each model by t.h / model.reference.heightM, and the layout sizes clearance as
       // crownEnvelopeM * t.h / refHeightM; so the drawn reach, expressed at refHeightM, is r * refHeightM / model.reference.heightM.
       // For the hawthorns the two reference heights are equal (scale 1). Oak Pass 3 (view25d-oak-pass3-single-lod0-20261212): the
-      // interior form's reference is 20 m (oak Pass 2's was 22 m), so its reach is compared at the layout's 20 m. Beech Pass 4 R6
-      // (view25d-beech-pass4-r6-20261213): the hedgerow beeches draw the WOODLAND form (its measured reference height is 12.099 m; the
+      // interior form's reference is 20 m (oak Pass 2's was 22 m), so its reach is compared at the layout's 20 m. Beech Pass 5
+      // (view25d-beech-pass5-20261214): the hedgerow beeches draw the WOODLAND form (its reference height is 12.1 m; the
       // pilot beech's was 23 m), never the open-grown form; the hedgerow layer narrows the beech crown horizontally by crownFitXZ, so
       // the DRAWN reach (crown vertices x crownFitXZ) is compared at 23 m.
       if (modelId === 'oak') {
@@ -140,8 +140,8 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
         assert.ok(m.crownFitXZ === 1, 'oak crownFitXZ is 1: the Pass 4 woodland crown fits the envelope 6.87 / 20');
       }
       else if (modelId.startsWith('beech-')) {
-        assert.equal(m.reference.heightM, 12.099, modelId + ' LOD' + lod + ' is the beech R6 woodland form (reference height 12.099 m)');
-        assert.ok(m.source === 'exports/european-beech-pass4.glb' && m.lod === 0, modelId + ' draws the beech R6 woodland form at every distance');
+        assert.equal(m.reference.heightM, 12.1, modelId + ' LOD' + lod + ' is the beech Pass 5 woodland form (reference height 12.1 m)');
+        assert.ok(m.source === 'exports/european-beech-woodland-pass5.glb' && m.lod === 0, modelId + ' draws the beech Pass 5 woodland form at every distance');
         assert.equal(G.HEDGEROW_MODEL_MAP[modelId].crownEnvelopeRatio, spec.crownEnvelopeM / spec.refHeightM, modelId + ' crownEnvelopeRatio = surround crownEnvelopeM / refHeightM');
         assert.ok(m.crownFitXZ > 0 && m.crownFitXZ <= 1, modelId + ' crownFitXZ in (0, 1]');
       } else assert.equal(m.reference.heightM, spec.refHeightM, `${modelId} LOD${lod} refHeightM matches SURROUND_HEDGEROW_MODELS`);

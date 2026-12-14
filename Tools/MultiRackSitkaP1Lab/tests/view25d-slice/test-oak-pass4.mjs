@@ -4,7 +4,7 @@
 //   A. SINGLE TIER: the two locked Pass 4 master GLBs (woodland 18,000 tris, open 21,999 tris; exports/candidates/*-12k.glb
 //      ignored) decode at tier 0 with exact manifest pins, byte sizes, per-node triangles and reference dims (20/0.40/8.0/3.2
 //      and 16/0.68/3.0/6.0 m); the 4 shared Lambert maps (1k bark albedo/normal, 2k leaf albedo/normal) are deduplicated and
-//      embedded ONCE across both forms and all instances; oak_bark_mr_1k and oak_leaf_mr_1k are verified only; Beech R6 untouched;
+//      embedded ONCE across both forms and all instances; oak_bark_mr_1k and oak_leaf_mr_1k are verified only; Beech Pass 5 pinned;
 //   A2. CRITICAL COLOR_0 PRESERVATION: oak Pass 4 uses a bright leaf atlas darkened via per-vertex COLOR_0 into calibrated overcast
 //       Irish green — verify COLOR_0 is non-stripped, non-uniform and darkened on both woodland and open crowns and crown wood, and
 //       that vertexColors: true is active on both stand and hedgerow Three.js oak crown materials;
@@ -61,11 +61,12 @@ const TEXTURES = {
   'sessile-oak-foliage-normal': ['glb-image:oak_leaf_normal_2k', 440864, 'abdc94a647565a7397f54615ba63b0845208e0fe4c5ba276ff890a05088053b5', 'normal', '2048x2048'],
 };
 const NOT_EMBEDDED = ['oak_bark_mr_1k', 'oak_leaf_mr_1k'];
+// European beech Pass 5 digests (view25d-beech-pass5-20261214).
 const BEECH_BASE = {
-  'beech:dominant:0': 'bcdef00e310796fe51ecd301e7a5dff9f1103de3a998ffd6e7e9f8daa449e882',
-  'beech:mature:0': '135c54824d7b1666e8290e929c795d8ed30f57f54ca9bc68f1650c42422f86d1',
-  'beech:open:0': '5d92af78546394849242c10556218e633b68d13b8c9ed95928363f780e1c51d8',
-  'beech:suppressed:0': '46fb6fb2869b16cfdcb80024ed60ea9506a6e07bb67cf4852f10f4672d88835e',
+  'beech:dominant:0': '49ec906f0c3ea953c4f85dda9931779ee9a404871a7e0ff01ddc48f1f0d46109',
+  'beech:mature:0': 'cb84ddfbf35d0f5ce43588c2a139e663d92ab8fc3b13e77a3a002ed498aee094',
+  'beech:open:0': '2ba0b2456f5ca8c2bd6cad4cdd9a97b45ec627109a712b3010e68c5178ac7064',
+  'beech:suppressed:0': '793f729d6c091491e81f223b80383592561aec5a0a6c0819ac26237b0c1b0bf6',
 };
 const modelDigest = (m) => {
   const h = createHash('sha256');
@@ -184,7 +185,7 @@ ok(oakTex.length === 4 && oakTex.every((t) => {
   'the four shared oak Lambert maps (5,460,389 B) are deduplicated and embedded ONCE across both forms; oak_bark_mr_1k and oak_leaf_mr_1k verified only and omitted');
 
 ok(Object.entries(BEECH_BASE).every(([k, digest]) => modelDigest(trees.models[k]) === digest),
-  'all 4 European beech Pass 4 R6 models remain byte-identical to base');
+  'all 4 European beech Pass 5 models decode to their pinned digests');
 
 // ---- A2. CRITICAL: Oak Pass 4 COLOR_0 vertex-colour preservation & Three.js vertexColors: true ----------------------------
 const prims = G.createSharedPrimitives();

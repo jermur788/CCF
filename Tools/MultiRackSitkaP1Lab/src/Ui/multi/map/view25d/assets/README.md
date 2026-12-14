@@ -158,7 +158,8 @@ are in `pine-provenance.json`. Scots pine has no deadwood assets, so its stumps 
 
 `pack-trees.py` (stdlib, imports the `pack-assets.py` helpers by path) converts the owner-approved Sitka spruce Pass 6
 (workshop `sitka-spruce-pass6`), the locked sessile oak Pass 4 masters (workshop `sessile-oak-pass4`) and the European beech
-Pass 4 R6 woodland and open-grown models (workshop `CCF-Asset-Workshop/European-Beech-Pass4-20261212`) into its own
+Pass 5 woodland and open-grown models (workshop `../CCF-Workshops/european-beech-pass5-browser`; the locked Pass 4 R6 pair stays
+the explicit `--beech-pass 4` fallback) into its own
 `GENERATED TREES PAYLOAD` block (`TREES_PAYLOAD_META`, `TREES_PAYLOAD_BLOB_BASE64`, `TREES_PAYLOAD_TEXTURES`), inserted right
 after the PINE block (DEADWOOD and REGEN stay last). Every other block stays byte-identical (`--check` proves it against each
 block's own provenance pin). **It ships one full-quality tier-0 model per growth form** (zero LOD1 / LOD2 or impostor models).
@@ -200,26 +201,29 @@ living models; if TREES fails to decode, the V2 living models and textures are u
   overcast Irish green and darken interior shade / boughs) are preserved intact and active via `vertexColors: true`. Both GLBs
   embed the same six images byte-for-byte (11.04 MB across 13.99 MB of GLBs); the four Lambert maps (5,460,389 bytes) are
   deduplicated and embedded ONCE, while `oak_bark_mr_1k` and `oak_leaf_mr_1k` are verified only. Supersedes oak Pass 3.
-* European beech is **Pass 4 R6: woodland + open-grown, one full-quality tier** (workshop `European-Beech-Pass4-20261212`;
-  task `view25d-beech-pass4-r6`, 2026-12-13). The workshop manifest (pinned by `BEECH_MANIFEST_SHA256`) records the owner lock
-  itself: `owner approved, locked (Pass 4 R6, 2026-12-13)`, `approval.locked` true (`trees-provenance.json`
-  `europeanBeechPass4.approval`). Exactly two files and the manifest are read: `exports/european-beech-pass4.glb` (woodland /
-  interior, 11,193,084 bytes, Trunk 2,560 + Crown 25,978 = 28,538 triangles) and `exports/european-beech-pass4-open.glb`
-  (exposed open-grown, 12,156,920 bytes, 1,512 + 46,156 = 47,668). Nothing else in the workshop (blend, textures/ copies,
-  renders, reports, scripts, archive) is read; the exports are never regenerated. Each GLB has exactly two unparented mesh
-  nodes `Trunk` and `Crown` (identity transforms, +Y up, origin at the root collar, trunk buried about 0.02 m) and float
-  `COLOR_0` RGB. The woodland form serves the art variants `mature` / `dominant` / `suppressed` (one instance bucket group);
-  the open-grown form has its own key `beech:open:0`. Per-form reference = the dimensions **pack-trees.py measures on the
-  parsed geometry** (`measure_beech_form`; height = highest Crown vertex, crown base / crown radius = p02 height / p95 stem
-  distance of the leaf-triangle centres, DBH = Trunk cross-section at 1.3 m): woodland 12.099 / 0.201 / 4.785 / 2.959, open
-  11.676 / 0.282 / 4.683 / 4.937 (height / DBH / crown base / crown radius), checked against the workshop's own
-  `export.measured` values (0.5 mm; DBH 5 mm of the design DBH). The stand view draws the open-grown form for a beech whose
-  engine crown reaches a **true exposed** boundary of its rack, by exactly the oak rule (`oakGrowthFormAt` /
-  `rackExposedEdges`); interior beeches, beeches beside a boundary shared with an adjoining shown rack and internal rack
-  boundaries keep the woodland form. Hedgerow beeches draw the woodland form: both R6 crowns are wider per metre of height
-  than the surround clearance envelope, the open-grown one much more, so the woodland crown is narrowed horizontally to it
-  (`HEDGEROW_MODEL_MAP`, `hedgerowCrownFitXZ`: 0.6281 / 0.6546 / 0.6584; the open-grown form would need about 0.43-0.45). The
-  beech Pass 3 single model (`exports/glb/beech_interior.glb`) is superseded.
+* European beech is **Pass 5: woodland + open-grown, one full-quality tier** (workshop
+  `../CCF-Workshops/european-beech-pass5-browser`; task `view25d-beech-pass5-20261214`, owner-approved 2.5D wiring 2026-12-14,
+  recorded in `BEECH_P5_INTEGRATION` / `trees-provenance.json europeanBeechPass5.integration` because the read-only workshop
+  report still reads "decision pending"). Read: `exports/european-beech-woodland-pass5.glb` (1,068,564 bytes, Trunk 15,166 +
+  Crown 6,544 = 21,710 triangles), `exports/european-beech-open-pass5.glb` (1,607,416 bytes, 20,306 + 11,116 = 31,422), the
+  four PNGs under `exports/textures/` that both GLBs reference by relative URI, and `exports/asset-manifest.json` (all pinned;
+  equal to the workshop's `SHA256SUMS.txt`). The packer resolves the four PNGs ONCE for the species (`BEECH_P5_IMAGES`; 1k
+  `silver` bark + `silver-normal`, 2k `summer` sprays + `summer-normal`; 7,248,034 bytes) and embeds each once. Each GLB has two
+  unparented nodes: `Trunk` (`Silver bark`, OPAQUE: the stem AND every branch) and `Crown` (`Summer sprays`, MASK 0.45,
+  double-sided: leaf sprays only), +Y up, stem buried 5 cm, float `COLOR_0` RGB, UVs and normals kept as authored. Display
+  reference per form (`measure_beech_p5_form`): height = the manifest height above soil (boundsM max Y = highest Crown vertex),
+  crown radius = the manifest's visible crown radius ((X + Z span) / 4), crown base = p02 height of the spray-triangle centres,
+  DBH = Trunk section at 1.3 m: woodland 12.1 / 0.427 / 5.284 / 3.5, open 11.7 / 0.634 / 3.837 / 5.5 (height / DBH / crown base
+  / crown radius). Engine `heightM` / `dbhCm` / `crownBaseM` / `radiusM` stay authoritative (unchanged `treeTransforms`). Form
+  rule, rack exposure and hedgerow use are unchanged from Pass 4 R6 (oak rule; hedgerow beeches draw the woodland form with the
+  sprays narrowed by `hedgerowCrownFitXZ` 0.5914 / 0.6163 / 0.6199). Known limitation: because all wood is in `Trunk`, the
+  trunk transform (`[D/d, H/h, D/d]`) scales the branches while the crown transform scales the sprays, and the hedgerow layer
+  narrows only the sprays (branches reach 0.30 x h against a 0.22 x h envelope); see the Pass 5 build handoff.
+* European beech Pass 4 R6 fallback (`--beech-pass 4 --beech-workshop <European-Beech-Pass4-20261212>`): the owner-locked R6
+  pins, measured references (12.099 / 0.201 / 4.785 / 2.959 and 11.676 / 0.282 / 4.683 / 4.937), manifest checks and provenance
+  text are kept unchanged in `pack-trees.py`; its content pin is `CARRY_SHA256_BEECH[4]`, and against the geometry.js /
+  trees-provenance.json of commit 11d7467f the fallback `--check` reproduces that TREES block byte for byte
+  (`trees-provenance.json europeanBeechPass4Fallback`).
 * Per-species carry-over: every workshop is optional (`--workshop` Sitka, `--beech-workshop` beech, `--oak-workshop` oak).
   A species whose workshop is not supplied is carried over byte-for-byte from the committed TREES block (its models with
   their vertex / index bytes, runtime materials, textures and provenance records) after its **content digest** is checked
@@ -227,41 +231,42 @@ living models; if TREES fails to decode, the V2 living models and textures are u
   reproduce the same pin. The content digest names each vertex / index buffer by kind + SHA-256 of its bytes, so it does not
   depend on where the species sits in the blob. The Sitka and beech pins were computed from the base block before the oak
   swap, so the oak Pass 3 repack provably left every Sitka and beech model, material, texture and provenance record identical;
-  likewise the Sitka and oak pins prove the beech Pass 4 R6 repack left every Sitka and oak record identical
-  (`tests/view25d-beech-pass4-r6/check-beech-r6-byte-identity.py` also compares them per packer model against the base commit).
+  likewise the Sitka and oak pins prove the beech Pass 4 R6 and Pass 5 repacks left every Sitka and oak record identical
+  (`tests/view25d-beech-pass4-r6/check-beech-r6-byte-identity.py` compared the R6 swap per packer model against its base).
   `lod0_only()` re-encodes the blob canonically (models in sorted key order), so the bytes are the same in every mode.
 * Other inputs (pinned by SHA-256): the Sitka 1k bark albedo / bark normal / foliage albedo textures and three impostor atlases,
   the owner-locked pilot manifest (`MANIFEST_SHA256`); the four oak Pass 3 textures
   `exports/textures/oak_bark_{albedo,nor_gl}_1k.jpg` + `oak_foliage_{albedo,normal}_1k.png` and the oak manifest
-  (`OAK_MANIFEST_SHA256`); the beech R6 textures are the six 2048 images embedded in BOTH R6 GLBs (`BEECH_IMAGES`, pinned by
+  (`OAK_MANIFEST_SHA256`); the beech Pass 5 textures are the four shared PNG files (`BEECH_P5_IMAGES`); the R6 fallback textures are the six 2048 images embedded in BOTH R6 GLBs (`BEECH_IMAGES`, pinned by
   SHA-256 and equal to the manifest's texture pins; their texture "files" are `glb-image:<name>`): bark base colour / normal /
   metallic-roughness (JPEG) and leaf base colour / normal / metallic-roughness (PNG). Every pilot input is located by its pin at
   the canonical workshop path (`INPUT_FALLBACKS` is empty); every beech / oak input at its workshop's canonical path.
 * Variants: aliased variants share one instance bucket group at runtime (no extra draw calls); each Sitka form, each oak form
   and each beech form is its own group.
-* Materials: beech one bark material (`Beech_Bark`: trunk bark + crown branches, normal scale 1.0) and one foliage material
-  (`Beech_Leaf`: alpha cut-out 0.45, double-sided, `COLOR_0` tint, plus the leaf normal map `beech-foliage-normal` at the
-  GLB scale 1.0), shared by both beech forms; the R6 vertex normals and `COLOR_0` grade are kept as authored; oak one foliage material with its leaf-atlas normal map (`sessile-oak-foliage-normal`, scale 1.0), shared by
+* Materials: beech one bark material (Pass 5 `Silver bark`: the Trunk node incl. its branches, normal scale 1.0) and one foliage
+  material (`Summer sprays`: alpha cut-out 0.45, double-sided, `COLOR_0` tint, plus the spray normal map `beech-foliage-normal`
+  at the GLB scale 1.0), shared by both beech forms (two batches per form); vertex normals and `COLOR_0` kept as authored; oak one foliage material with its leaf-atlas normal map (`sessile-oak-foliage-normal`, scale 1.0), shared by
   both forms; each GLB `baseColorFactor`
   is folded into that primitive's `COLOR_0` tint offline (identical Lambert result). Sitka keeps its authored normal scales:
   `sitka-spruce-bark` (trunk stem, 3.2) and `sitka-spruce-branch` (crown branches + dead stubs, 2.0) on the same bark maps, one
   needle material and three impostor materials. At most three batches per model for beech / oak, four for Sitka.
 * Textures: 12 embedded once each, byte-for-byte (4 Lambert maps per species: Sitka Pass 6 12,480,067 bytes, Oak Pass 4
-  5,460,389 bytes, Beech Pass 4 R6 8,295,486 bytes). Every species embeds its own bark basecolour / normal and foliage
-  basecolour / normal once across all forms and instances; all six metallic-roughness maps are verified against their pins and
-  not embedded (Lambert materials ignore them).
-* Not embedded: all six metallic-roughness maps, oak Pass 4 `exports/candidates/*-12k.glb`, and all workshop sources.
+  5,460,389 bytes, Beech Pass 5 7,248,034 bytes). Every species embeds its own bark basecolour / normal and foliage
+  basecolour / normal once across all forms and instances; the four Sitka / oak metallic-roughness maps are verified against
+  their pins and not embedded (Lambert materials ignore them); beech Pass 5 has none.
+* Not embedded: the four Sitka / oak metallic-roughness maps, oak Pass 4 `exports/candidates/*-12k.glb`, and all workshop sources.
 
 ```
-python3 -I -B pack-trees.py [--oak-workshop <sessile-oak-pass4 root>] [--beech-workshop <European-Beech-Pass4-20261212 root>] [--workshop <sitka-spruce-pass6 root>]
+python3 -I -B pack-trees.py [--oak-workshop <sessile-oak-pass4 root>] [--beech-workshop <european-beech-pass5-browser root>] [--workshop <sitka-spruce-pass6 root>]
+python3 -I -B pack-trees.py --beech-pass 4 --beech-workshop <European-Beech-Pass4-20261212 root> [...]   # Pass 4 R6 fallback
 python3 -I -B pack-trees.py [same options] --check   # proves geometry.js / trees-provenance.json reproducible + other blocks unchanged
 ```
 
 Bundle note: the V2 block keeps its V2 living-tree geometry and species textures (about 2.7 MB of base64). It supplies the
 V2 deadwood fallbacks, the V2 living fallback, the cut-end texture and the forest-floor composite, its bytes are pinned by
 `provenance.json` (test-workshop-payload.mjs) and regenerating it needs the V2 archive, so it was not touched. The TREES
-block (Sitka Pass 6 + oak Pass 4 masters + beech Pass 4 R6) is 44,381,999 bytes (12 deduplicated Lambert textures across 7
-unique GLBs; 6,965,932-byte quantised vertex/index blob).
+block (Sitka Pass 6 + oak Pass 4 masters + beech Pass 5) is 42,308,968 bytes (12 deduplicated Lambert textures across 7
+unique GLBs; 6,463,120-byte quantised vertex/index blob); with beech Pass 4 R6 it was 44,381,999 bytes.
 
 ## Realistic hedgerow Hawthorn Pass 2 (`pack-hedgerow.py`, HEDGEROW block)
 

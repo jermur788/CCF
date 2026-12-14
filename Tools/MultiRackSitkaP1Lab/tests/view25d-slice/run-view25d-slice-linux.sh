@@ -8,7 +8,7 @@
 #      plus the nav / regen slice: Regeneration light overlay, no procedural flash, strategy-game camera controls, and the
 #      Crop Tree inspection inside the stand view; U26 Hedgerow Foundation banks; U27 Sitka spruce Pass 6 (3 single-tier forms);
 #      U28 sessile oak Pass 4 (woodland + open-grown masters, COLOR_0 preservation, Option (a) open-grown scaling);
-#      U29 European beech Pass 4 R6 (woodland + open-grown, one full-quality tier); U30 per-mount scene material reuse);
+#      U29 European beech Pass 5 (woodland + open-grown, one full-quality tier); U30 per-mount scene material reuse);
 #   2. drive-view25d-slice.mjs (EDGE -> Chromium wrapper with --no-sandbox) at each viewport in VIEWPORTS.
 # The driver closes the Three-Page Opening Introduction through its real buttons and bootstraps a blank start through the
 # standard woodland/new path, so a fresh server no longer times out at "fresh 2D load".
@@ -84,11 +84,12 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   # Sessile oak Pass 4 (2026-12-14): two single-tier master GLBs (18k / 22k; 12k ignored), deduplicated maps, COLOR_0
   # preservation + vertexColors, Option (a) open-grown scaling fix, adjoining-racks boundary rule, cold-mount deadwood, picking / diagnostics.
   run_unit U28 test-oak-pass4.mjs
-  # European beech Pass 4 R6 (2026-12-13): the woodland and exposed open-grown GLBs at one full-quality tier (pins, measured
-  # references, four shared 2048 maps embedded once), open-grown only at true exposed rack boundaries (adjoining / internal rack
-  # boundaries stay woodland), engine-driven Trunk / Crown scaling, shared materials, cold-mount beech deadwood, drawn-tier picking /
-  # diagnostics, hedgerow beeches on the woodland form inside the clearance envelope, TREES failure fallback.
-  run_unit U29 test-beech-pass4-r6.mjs
+  # European beech Pass 5 (2026-12-14; replaces the Pass 4 R6 suite, R6 stays the packer's --beech-pass 4 fallback): the woodland
+  # and exposed open-grown GLBs at one full-quality tier (pins, display references, four shared PNGs embedded once, P4 fallback
+  # record), open-grown only at true exposed rack boundaries (adjoining / internal rack boundaries stay woodland), engine-driven
+  # Trunk / Crown scaling, shared materials, cold-mount beech deadwood, drawn-tier picking / diagnostics, hedgerow beeches on the
+  # woodland form with the sprays inside the clearance envelope, TREES failure fallback.
+  run_unit U29 test-beech-pass5.mjs
   # Wave 2 Repair 2 (F-08, 2026-12-12): scene rebuilds reuse the mount's ground, rack border / grid, MG line and competitor-badge
   # materials (no WebGL program release and recompile per rebuild); mount teardown releases them exactly once.
   run_unit U30 test-scene-material-reuse.mjs

@@ -4,7 +4,7 @@
 //   A. SINGLE TIER: the three locked Pass 6 GLBs (interior 27,882, edge 30,316, open 36,460 tris) decode at tier 0 with exact
 //      manifest pins, byte sizes, per-node triangles and measured reference dims; Pass 5 LOD1 / LOD2 / impostors are retired;
 //      all four Lambert PNGs (1k scaly bark + normal, 2k foliage + normal) are deduplicated and embedded ONCE across all 3 forms
-//      and all instances, while plate-mr and spray-mr are verified only; linear RGB COLOR_0 preserved; Beech R6 untouched;
+//      and all instances, while plate-mr and spray-mr are verified only; linear RGB COLOR_0 preserved; Beech Pass 5 pinned;
 //   B. all three growth forms are drawn; edge-form trees face their open side (+X) out of the rack with a bounded, varied yaw;
 //      engine heightM / dbhCm / crownBaseM / radiusM drive exact Trunk / Crown transforms;
 //   C. no LOD switching: a large tree panned partly / fully past the viewport edge keeps its tier-0 model;
@@ -59,12 +59,12 @@ const TEXTURES = {
   'sitka-spruce-foliage-normal': ['glb-image:spray-normal', 3693086, '7024b5fdb8f7b0d9a4f4e67f1a397dc41a4305eae7fdf8ed7206b2f07f1a3593', 'normal', '2048x2048'],
 };
 const NOT_EMBEDDED = ['plate-mr', 'spray-mr'];
-// European beech Pass 4 R6 digests (must stay byte-identical to base 35b96741).
+// European beech Pass 5 digests (view25d-beech-pass5-20261214; the Pass 4 R6 pair is the packer's --beech-pass 4 fallback).
 const BEECH_BASE = {
-  'beech:dominant:0': 'bcdef00e310796fe51ecd301e7a5dff9f1103de3a998ffd6e7e9f8daa449e882',
-  'beech:mature:0': '135c54824d7b1666e8290e929c795d8ed30f57f54ca9bc68f1650c42422f86d1',
-  'beech:open:0': '5d92af78546394849242c10556218e633b68d13b8c9ed95928363f780e1c51d8',
-  'beech:suppressed:0': '46fb6fb2869b16cfdcb80024ed60ea9506a6e07bb67cf4852f10f4672d88835e',
+  'beech:dominant:0': '49ec906f0c3ea953c4f85dda9931779ee9a404871a7e0ff01ddc48f1f0d46109',
+  'beech:mature:0': 'cb84ddfbf35d0f5ce43588c2a139e663d92ab8fc3b13e77a3a002ed498aee094',
+  'beech:open:0': '2ba0b2456f5ca8c2bd6cad4cdd9a97b45ec627109a712b3010e68c5178ac7064',
+  'beech:suppressed:0': '793f729d6c091491e81f223b80383592561aec5a0a6c0819ac26237b0c1b0bf6',
 };
 const modelDigest = (m) => {
   const h = createHash('sha256');
@@ -191,7 +191,7 @@ ok(sitkaTex.length === 4 && sitkaTex.every((t) => {
   'all four Sitka Pass 6 Lambert PNGs (1k plate-color/normal, 2k spray-color/normal; 12,480,067 B) are deduplicated and embedded ONCE across all 3 forms; plate-mr and spray-mr verified only and omitted');
 
 ok(Object.entries(BEECH_BASE).every(([k, digest]) => modelDigest(trees.models[k]) === digest),
-  'all 4 European beech Pass 4 R6 TREES models remain byte-identical to base');
+  'all 4 European beech Pass 5 TREES models decode to their pinned digests');
 
 // The edge form's open side really is glTF +X: its crown reaches much further along +X than along -X; the interior form is centred.
 const reach = (m, sign) => Math.max(...m.primitives.filter((p) => p.node === 'Crown').map((p) => {

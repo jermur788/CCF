@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // U18 — realistic Sitka spruce / sessile oak / European beech in the Angled 2.5D view (tasks view25d-playtest-fixes-20261205,
 // view25d-sitka-pass5-20261210, view25d-oak-pass2-20261211, view25d-beech-pass2-20261211, view25d-beech-single-lod0-20261212,
-// view25d-oak-pass3-single-lod0-20261212 and view25d-beech-pass4-r6-20261213).
+// view25d-oak-pass3-single-lod0-20261212, view25d-beech-pass4-r6-20261213 and view25d-beech-pass5-20261214).
 // Deterministic Node assertions:
 // - payload: the generated TREES block is byte-identical to trees-provenance.json and decodes to 11 models: CLOSE-UP LOD0 ONLY
 //   since 2026-12-11 (3 species x 3 art variants at LOD0, plus the oak and beech open-grown keys sessile-oak:open:0 and
@@ -9,8 +9,9 @@
 //   variant mature / dominant / suppressed = growth form interior / edge / open-grown, LOD0 straight from the workshop
 //   files, per-form reference dims with the measured p95 visible crown radius
 //   (2.85 / 3.99 / 4.24 m). Oak is the Pass 3 set (LOD0 only): the art variants draw the interior form, 'open' the open-grown
-//   form, each with the workshop manifest's exact reference dims. Beech is the owner-locked Pass 4 R6 pair: the art variants draw
-//   the woodland form and 'open' the exposed open-grown form, each with its packer-measured reference. 10 embedded textures (incl. the oak and
+//   form, each with the workshop manifest's exact reference dims. Beech is the Pass 5 pair (owner-approved wiring 2026-12-14; Pass 4
+//   R6 is the packer's --beech-pass 4 fallback): the art variants draw the woodland form and 'open' the exposed open-grown form,
+//   each with its display reference (manifest height and visible crown radius; packer-measured crown base and DBH). 10 embedded textures (incl. the oak and
 //   beech leaf atlas normal maps; the Sitka impostor atlases are no longer shipped) whose decoded bytes equal the pinned workshop files,
 //   and the Sitka bark normal map shared (never re-embedded) with the Scots pine block;
 // - replacement in place: modelFor(sitka/oak/beech) returns the realistic models (same keys), the V2 block is untouched and
@@ -64,15 +65,16 @@ const OAK_REF = {
   open: { heightM: 16.0, dbhM: 0.68, crownBaseM: 3.0, crownRadiusM: 6.0 },
 };
 const OAK_GLB = { interior: 'exports/sessile-oak-woodland-pass4.glb', open: 'exports/sessile-oak-open-pass4.glb' };
-// Beech Pass 4 R6 (view25d-beech-pass4-r6-20261213) per form: the reference pack-trees.py measures on each GLB (heightM / dbhM /
-// crownBaseM / crownRadiusM); the three art variants draw the woodland (interior) form, 'open' the exposed open-grown form.
+// Beech Pass 5 (view25d-beech-pass5-20261214) per form: the display reference pack-trees.py pins (heightM / crownRadiusM from the
+// workshop manifest; dbhM / crownBaseM measured on the GLB); the three art variants draw the woodland (interior) form, 'open' the
+// exposed open-grown form.
 const BEECH_REF = {
-  interior: { heightM: 12.099, dbhM: 0.201, crownBaseM: 4.785, crownRadiusM: 2.959 },
-  open: { heightM: 11.676, dbhM: 0.282, crownBaseM: 4.683, crownRadiusM: 4.937 },
+  interior: { heightM: 12.1, dbhM: 0.427, crownBaseM: 5.284, crownRadiusM: 3.5 },
+  open: { heightM: 11.7, dbhM: 0.634, crownBaseM: 3.837, crownRadiusM: 5.5 },
 };
-const BEECH_GLB = { interior: 'exports/european-beech-pass4.glb', open: 'exports/european-beech-pass4-open.glb' };
+const BEECH_GLB = { interior: 'exports/european-beech-woodland-pass5.glb', open: 'exports/european-beech-open-pass5.glb' };
 const refOf = (sp, v) => (sp === 'sitka-spruce' ? SITKA_REF[v] : sp === 'sessile-oak' ? OAK_REF[v === 'open' ? 'open' : 'interior'] : BEECH_REF[v === 'open' ? 'open' : 'interior']);
-const LOD0 = { 'sitka-spruce': [27882, 30316, 36460], 'sessile-oak': [18000, 18000, 18000], beech: [28538, 28538, 28538] };
+const LOD0 = { 'sitka-spruce': [27882, 30316, 36460], 'sessile-oak': [18000, 18000, 18000], beech: [21710, 21710, 21710] };
 // Every packed variant key per species (oak and beech add their open-grown form key; Sitka has the three art-variant keys only).
 const variantsOf = (sp) => (sp === 'sitka-spruce' ? VARIANTS : [...VARIANTS, 'open']);
 
@@ -108,10 +110,10 @@ for (const k of keys) {
   assert.equal(m.sourceSha256, prov.source.glbSha256[m.source], k + ' pin = provenance pin');
   assert.ok(m.primitives.length <= (m.speciesId === 'sitka-spruce' ? 4 : 3) && m.primitives.every((p) => p.color && p.color.length === p.vertexCount * 3), k + ' primitive budget with COLOR_0');
 }
-ok(true, 'every realistic model carries its reference dims (Sitka Pass 6, oak Pass 4, beech Pass 4 R6), a pinned single-tier source GLB and a COLOR_0 tint');
+ok(true, 'every realistic model carries its reference dims (Sitka Pass 6, oak Pass 4, beech Pass 5), a pinned single-tier source GLB and a COLOR_0 tint');
 ok(SPECIES.every((sp) => VARIANTS.every((v, i) => trees.models[`${sp}:${v}:0`].triangles === LOD0[sp][i])) &&
-  trees.models['sessile-oak:open:0'].triangles === 21999 && trees.models['beech:open:0'].triangles === 47668,
-  `tier-0 triangles equal the workshop manifests (${JSON.stringify(LOD0)}; oak open 21999, beech open-grown 47668)`);
+  trees.models['sessile-oak:open:0'].triangles === 21999 && trees.models['beech:open:0'].triangles === 31422,
+  `tier-0 triangles equal the workshop manifests (${JSON.stringify(LOD0)}; oak open 21999, beech open-grown 31422)`);
 ok(VARIANTS.every((v) => {
   const m = trees.models[`sitka-spruce:${v}:0`];
   return m.source === SITKA_GLB[v] && m.growthForm === SITKA_FORM[v] && m.impostor === false;
@@ -124,7 +126,7 @@ ok(VARIANTS.every((v) => {
     const form = v === 'open' ? 'open' : 'interior';
     return trees.models[`beech:${v}:0`].source === BEECH_GLB[form] && trees.models[`beech:${v}:0`].growthForm === form && trees.models[`beech:${v}:0`].impostor === false;
   }),
-  'variant mapping at tier 0: Sitka Pass 6 interior / edge / open, oak Pass 4 woodland / open, beech Pass 4 R6 woodland / open');
+  'variant mapping at tier 0: Sitka Pass 6 interior / edge / open, oak Pass 4 woodland / open, beech Pass 5 woodland / open');
 const allGlbs = [...Object.values(SITKA_GLB), ...Object.values(OAK_GLB), ...Object.values(BEECH_GLB)];
 ok(prov.closeUpOnly && prov.closeUpOnly.droppedModels.length === 0 && prov.closeUpOnly.droppedTextures.length === 0 &&
   prov.embeddedModels.every((m) => /:0$/.test(m.key) && allGlbs.includes(m.source)),
@@ -190,7 +192,7 @@ ok(closeRgb(sitkaFoliage.color, bal['sitka-spruce-foliage']) && closeRgb(oakLeaf
   closeRgb(oakLimbMat.color, bal['sessile-oak-branch']) && closeRgb(beechLeafMat.color, bal['beech-foliage']) &&
   sitkaFoliage.isMeshLambertMaterial && oakLeafMat.isMeshLambertMaterial && beechLeafMat.isMeshLambertMaterial &&
   sitkaFoliage.vertexColors && oakLeafMat.vertexColors && beechLeafMat.vertexColors,
-  'three-species daylight balance applied to Sitka Pass 6, Sessile Oak Pass 4 ([2.55, 2.95, 2.25] calibrated for 2x focal headroom) and European Beech Pass 4 R6 while preserving matte MeshLambertMaterial and vertexColors: true');
+  'three-species daylight balance applied to Sitka Pass 6, Sessile Oak Pass 4 ([2.55, 2.95, 2.25] calibrated for 2x focal headroom) and European Beech Pass 5 while preserving matte MeshLambertMaterial and vertexColors: true');
 ok(assets.deadwoodFor('sitka-spruce', 'stump-fresh').primitives.every((p) => !p.material.vertexColors && p.material.name !== sitkaBarkMat.name),
   'the V2 deadwood fallbacks keep their non-vertex-colour V2 bark material (no black untinted deadwood)');
 const diag = assets.diagnostics();
@@ -232,10 +234,10 @@ const batches = (sp) => layer.meshes.filter((m) => m.userData.speciesId === sp &
 const sitkaForms = new Set(layer.records.filter((r) => r.speciesId === 'sitka-spruce').map((r) => r.growthForm));
 const oakForms = new Set(layer.records.filter((r) => r.speciesId === 'sessile-oak').map((r) => r.growthForm));
 ok(st.bySpecies['sitka-spruce'].variants.length === 3 && sitkaForms.size === 3 && batches('sitka-spruce') === 2 * sitkaForms.size &&
-  oakForms.size === 1 && oakForms.has('interior') && batches('sessile-oak') === 3 && batches('beech') === 3 &&
+  oakForms.size === 1 && oakForms.has('interior') && batches('sessile-oak') === 3 && batches('beech') === 2 &&
   JSON.stringify([...new Set(layer.records.filter((r) => r.speciesId === 'beech').map((r) => r.growthForm))]) === '["interior"]' &&
   layer.meshes.every((m) => m.userData.lod === 0) && st.tiers.every((t) => t.lod === 0),
-  `bucket groups (tier 0): visible batches Sitka ${batches('sitka-spruce')} (3 growth forms x 2 primitives), oak ${batches('sessile-oak')} (3 aliased art variants = one group: trunk bark, boughs, leaves), beech ${batches('beech')} (3 aliased art variants = one group)`);
+  `bucket groups (tier 0): visible batches Sitka ${batches('sitka-spruce')} (3 growth forms x 2 primitives), oak ${batches('sessile-oak')} (3 aliased art variants = one group: trunk bark, boughs, leaves), beech ${batches('beech')} (3 aliased art variants = one group: Trunk bark incl. branches, Crown sprays)`);
 built.dispose();
 
 // ---- 5. Exactly-once disposal of the realistic resources (textured: mock Image) -----------------------------------
