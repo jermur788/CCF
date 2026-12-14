@@ -1129,6 +1129,7 @@
     label: null,
     loadHistoryIndex: null,
     onBuilderUnlockChanged: null, // Demo 1: tutorial/runner.js tells main.js the Woodland Builder unlock was just stored
+    cancelPendingReplay: null, // Cancel the starter request without pausing or clearing a lesson.
     exitGuidedTutorial: null, // tutorial/runner.js: pauses a running Scenario 1 stage (a Woodland Builder stand replaces it)
     openStartMenu: null, // UI Redesign Slice 2: tutorial/runner.js opens the Starting Menu (main.js) from Learn's "Open the Starting Menu"
     reconcileDrafts: null,
