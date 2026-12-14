@@ -1803,6 +1803,8 @@ export function createSharedPrimitives() {
     unitTube: buildUnitTubeGeometry(false),
     unitBrokenTube: buildUnitTubeGeometry(true),
     unitStake: (() => { const g = new CylinderGeometry(1, 1, 1, 6, 1); g.translate(0, 0.5, 0); g.name = 'mg-stake'; return g; })(),
+    // Closed unit dome for invisible Option (a) widened open-grown oak crown pick proxies (leaves crown:* on engine R).
+    unitOpenOakCrownProxy: (() => { const g = new IcosahedronGeometry(1, 2); g.name = 'open-oak-crown-proxy'; return g; })(),
   };
 
   // Realistic asset resources (geometry decoded synchronously; textures may still be decoding in the browser).
@@ -6630,6 +6632,7 @@ export function buildStandScene(frame, primitives) {
   // 2. Collect procedural trees, snags, stumps, fallen logs, planted saplings, and silvicultural markers.
   const trunkGroups = new Map(); // trunkKind -> records
   const crownGroups = new Map(); // crownKind:variant -> records
+  const openOakCrownProxies = []; // widened Option (a) open-grown oak crown pick proxies (invisible, display-only)
   const speciesSummary = new Map();
   let livingCount = 0;
   let coniferCount = 0;
@@ -7098,45 +7101,25 @@ export function buildStandScene(frame, primitives) {
         else if (crownShade !== 1) mg.selectionShade.dimmedOthers += 1;
 
         livingCount += 1;
-        // Asset species: the procedural trunk/crown below become invisible pick proxies (same transforms as before), and
-        // the visible tree is the supplied asset with trunk and crown scaled independently from authoritative H/D/R/B.
+        // Asset species: the procedural trunk/crown below become invisible pick proxies, and the visible tree is the
+        // supplied asset with trunk and crown scaled independently from authoritative H/D/R/B. For open-grown sessile
+        // oak under Option (a), carry the widened drawn crown radius into the pick proxy and display bounds (hover
+        // placement, shadow, occlusion) while keeping oakGrowthFormAt and all simulation / management dims on engine R.
         const hiddenTree = !assetTree && hiddenUntilAssets(item.speciesId);
         const proxySuffix = assetTree || hiddenTree ? ':pick-proxy' : '';
-        pushGroup(trunkGroups, spStyle.trunkKind + proxySuffix, {
-          x: world.xM,
-          y: groundY,
-          z: sceneZ,
-          d: Math.max(0.10, dbhM * 1.15),
-          h: Math.max(0.8, trunkTopM),
-          yaw,
-          colorHex: spStyle.trunkHex,
-          dimFactor: crownShade,
-          pick,
-        });
-
-        const crownKey = spStyle.crownKind + ':' + variant + proxySuffix;
-        if (kindSpec.form === 'conifer') {
-          coniferCount += 1;
-          pushGroup(crownGroups, crownKey, {
-            x: world.xM, y: groundY + crownBaseM, z: sceneZ, r: crownRadiusM, sy: crownHeightM, yaw, tint, dimFactor: crownShade, pick,
-          });
-        } else {
-          broadleafCount += 1;
-          pushGroup(crownGroups, crownKey, {
-            x: world.xM, y: groundY + crownBaseM + crownHeightM * 0.5, z: sceneZ, r: crownRadiusM, sy: crownHeightM * 0.5, yaw, tint, dimFactor: crownShade, pick,
-          });
-        }
         // Art variant of the asset model. The V2 species reuse the procedural crown variant (3 shapes -> 3 art variants).
         // The procedural pine crown has a single shape, so that index would pin every pine to one seed; Scots pine instead
         // picks its seed (mature / dominant / suppressed art labels; not ecological classes) from the same stable display hash.
         const assetVariantIndex = assetTree && sid === PINE_SPECIES_ID
           ? vh % ASSET_TREE_VARIANTS.length
           : variant % ASSET_TREE_VARIANTS.length;
+        let drawnCrownRadiusM = crownRadiusM;
+        let assetBuild = null;
         if (assetTree) {
           let assetVariant = ASSET_TREE_VARIANTS[assetVariantIndex];
           // Sessile oak and European beech: a tree whose crown reaches an exposed boundary of its rack draws the open-grown form (only
           // while the realistic TREES models are in use: the V2 living fallback has a single shape per species). The variant that
-          // draws the open-grown form comes from the tree manifest ('open' for the oak Pass 3 and beech Pass 4 R6 blocks).
+          // draws the open-grown form comes from the tree manifest ('open' for the oak Pass 4 and beech Pass 4 R6 blocks).
           const exposedFormSpecies = sid === OAK_SPECIES_ID || sid === BEECH_SPECIES_ID;
           const openVariant = exposedFormSpecies ? treeManifest().variantForForm(sid, 'open') : null;
           const exposedForm = openVariant && treeAssets.modelFor(sid, openVariant)
@@ -7155,6 +7138,51 @@ export function buildStandScene(frame, primitives) {
           const transformOpts = sid === OAK_SPECIES_ID && growthForm === 'open'
             ? { maxCrownStretch: OPEN_OAK_MAX_CROWN_STRETCH } : undefined;
           const t = assetTreeTransforms(ref, heightM, dbhM, crownRadiusM, crownBaseM, transformOpts);
+          if (transformOpts && ref && Number.isFinite(ref.crownRadiusM) && ref.crownRadiusM > 0) {
+            drawnCrownRadiusM = Math.max(crownRadiusM, ref.crownRadiusM * t.crownScale[0]);
+          }
+          assetBuild = { assetVariant, oakForm, beechForm, model0, growthForm, t };
+        }
+        const treePick = drawnCrownRadiusM === crownRadiusM ? pick : Object.freeze({ ...pick, crownRadiusM: drawnCrownRadiusM });
+        pushGroup(trunkGroups, spStyle.trunkKind + proxySuffix, {
+          x: world.xM,
+          y: groundY,
+          z: sceneZ,
+          d: Math.max(0.10, dbhM * 1.15),
+          h: Math.max(0.8, trunkTopM),
+          yaw,
+          colorHex: spStyle.trunkHex,
+          dimFactor: crownShade,
+          pick: treePick,
+        });
+
+        const crownKey = spStyle.crownKind + ':' + variant + proxySuffix;
+        if (kindSpec.form === 'conifer') {
+          coniferCount += 1;
+          pushGroup(crownGroups, crownKey, {
+            x: world.xM, y: groundY + crownBaseM, z: sceneZ, r: crownRadiusM, sy: crownHeightM, yaw, tint, dimFactor: crownShade, pick: treePick,
+          });
+        } else {
+          broadleafCount += 1;
+          pushGroup(crownGroups, crownKey, {
+            x: world.xM, y: groundY + crownBaseM + crownHeightM * 0.5, z: sceneZ, r: crownRadiusM, sy: crownHeightM * 0.5, yaw, tint, dimFactor: crownShade, pick: treePick,
+          });
+        }
+        // Option (a) widened open-grown oak: add a dedicated invisible pick proxy matching the drawn crown extent while
+        // keeping the procedural crown:oak:* proxy on engine crownRadiusM (so engine-envelope invariants stay exact).
+        if (drawnCrownRadiusM > crownRadiusM) {
+          openOakCrownProxies.push({
+            x: world.xM,
+            y: groundY + crownBaseM + crownHeightM * 0.5,
+            z: sceneZ,
+            r: drawnCrownRadiusM,
+            sy: crownHeightM * 0.5,
+            yaw,
+            pick: treePick,
+          });
+        }
+        if (assetBuild) {
+          const { assetVariant, oakForm, beechForm, model0, growthForm, t } = assetBuild;
           const edgeFacing = growthForm !== 'edge' ? null : sitkaEdgeFacing(area.polygon, world.xM, world.zM, vh);
           const assetYaw = edgeFacing ? edgeFacing.yaw : yaw;
           if (sid === SITKA_SPECIES_ID && growthForm && sitkaBuild.forms[growthForm] !== undefined) sitkaBuild.forms[growthForm] += 1;
@@ -7196,13 +7224,13 @@ export function buildStandScene(frame, primitives) {
             growthForm,
             trunkMatrix,
             crownMatrix,
-            pick,
+            pick: treePick,
             barkColor: [crownShade, crownShade, crownShade],
             foliageColor: [tint[0] * crownShade, tint[1] * crownShade, tint[2] * crownShade],
             cx: world.xM,
             cy: groundY + (crownBaseM + heightM) * 0.5,
             cz: sceneZ,
-            crownRadiusM,
+            crownRadiusM: drawnCrownRadiusM,
             crownHalfHeightM: (heightM - crownBaseM) * 0.5,
             dims: Object.freeze({ heightM, dbhM, crownRadiusM, crownBaseM, groundY, yaw: assetYaw }),
             edgeFacing: edgeFacing ? Object.freeze({ ...edgeFacing, normal: edgeFacing.normal.slice() }) : null,
@@ -7210,12 +7238,12 @@ export function buildStandScene(frame, primitives) {
         }
         // A hidden (assets pending) pine draws nothing, so it casts no contact shadow and occludes no overlay symbol.
         if (!hiddenTree) {
-          contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.9, crownRadiusM * 1.05), quat: slopeQuat });
-          occluders.push({ key: aid + '\u0000' + item.treeId, x: world.xM, z: sceneZ, r: crownRadiusM * 0.8,
+          contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.9, drawnCrownRadiusM * 1.05), quat: slopeQuat });
+          occluders.push({ key: aid + '\u0000' + item.treeId, x: world.xM, z: sceneZ, r: drawnCrownRadiusM * 0.8,
             y0: groundY + crownBaseM, y1: groundY + crownBaseM + 0.8 * (heightM - crownBaseM) });
         }
         maxTreeTopY = Math.max(maxTreeTopY, groundY + heightM);
-        livingTops.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, topY: groundY + heightM, crownRadiusM });
+        livingTops.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, topY: groundY + heightM, crownRadiusM: drawnCrownRadiusM });
         // The canopy marks need the authoritative height; the 14 m drawing fallback is reported, never silently trusted.
         if (!(Number.isFinite(item.heightM) && item.heightM > 0)) mg.canopy.missingHeight.push({ areaId: aid, treeId: item.treeId });
 
@@ -7887,6 +7915,22 @@ export function buildStandScene(frame, primitives) {
     }, lookup);
     addTreeBatch(mesh, lookup, 'crown:' + key, { cast: !proxyTag, receive: !proxyTag });
     if (proxyTag) markProxy(mesh);
+  }
+
+  if (openOakCrownProxies.length > 0 && primitives.geometries && primitives.geometries.unitOpenOakCrownProxy) {
+    const openOakProxyLookup = [];
+    const openOakProxyMesh = makeInstanced(
+      primitives.geometries.unitOpenOakCrownProxy,
+      primitives.crownMaterials.oak,
+      openOakCrownProxies,
+      (r, m) => {
+        scale.set(r.r, r.sy, r.r);
+        uprightYaw(r, m);
+      },
+      openOakProxyLookup,
+    );
+    addTreeBatch(openOakProxyMesh, openOakProxyLookup, 'open-oak-crown:pick-proxy', { cast: false, receive: false });
+    markProxy(openOakProxyMesh);
   }
 
   // Asset deadwood: one InstancedMesh per species and primitive (bark / cut end); stumps and snags are solid geometry
