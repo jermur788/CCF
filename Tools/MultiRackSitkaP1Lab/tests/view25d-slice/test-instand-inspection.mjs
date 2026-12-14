@@ -235,8 +235,11 @@ const c = d().cropInspection.controls;
 }
 ok(d().cropInspection.layer.outerRings > 0, `floor rings reach beyond the see-through ring (${d().cropInspection.layer.outerRings} more trees ringed)`);
 const cam = d().camera;
-ok(camState() === camBefore && sameAngle(cam.polarAngleDeg, anglesBefore.polar) && sameAngle(cam.azimuthAngleDeg, anglesBefore.azimuth) && d().cropInspection.viewOffset === null,
-  `opening in the stand view does not move the camera at all: same position, aim, zoom and angle, no picture shift (target ${cam.target.join(', ')}, zoom ${cam.zoom})`);
+const isFramed = (camera, tree) => Math.abs(camera.target[0] - tree.xM) < 0.02 &&
+  Math.abs(camera.target[2] + tree.zM) < 0.02 && camera.target[1] > 0;
+ok(camState() !== camBefore && isFramed(cam, model.crop) &&
+  sameAngle(cam.polarAngleDeg, anglesBefore.polar) && sameAngle(cam.azimuthAngleDeg, anglesBefore.azimuth),
+  'opening frames the living subject at mid-height and keeps the viewing direction');
 const targetOpen = d().camera.target[0];
 
 // ---- 2. While open ---------------------------------------------------------------------------------------------------
@@ -274,6 +277,17 @@ const polarWhole = d().camera.polarAngleDeg;
 // HUD cleanup (2026-12-11): no Whole trees / Floor close-up toggle any more; the wheel / + / - zoom frames the trees.
 ok(a.setCropInspectionView === undefined && a.getCropInspectionState().viewMode === VIEW_MODES.wholeTrees && Number.isFinite(targetWhole) && Number.isFinite(polarWhole),
   'no Whole trees / Floor close-up switch: the inspection stays on its one (whole-trees) framing and zooms with the wheel / + / -');
+
+// A new subject takes over inside the current inspection, using the same display state and a fresh camera target.
+const otherModel = buildTurntableModel({ items: areas.flatMap((area) => area.items) }, topFive[0].treeId);
+const cyclesBeforeRetarget = a.getCropInspectionState().cycles;
+const beforeRetarget = d().camera;
+ok(otherModel && a.retargetCropInspection(otherModel, true), 'retargeting accepts another living subject while open');
+ok(a.getCropInspectionState().cropTreeId === otherModel.crop.treeId && a.getCropInspectionState().active &&
+  a.getCropInspectionState().cycles === cyclesBeforeRetarget && isFramed(d().camera, otherModel.crop) &&
+  sameAngle(d().camera.azimuthAngleDeg, beforeRetarget.azimuthAngleDeg) && d().cropInspection.ghostOffset === 0,
+  'retarget frames the new tree at the current angle without closing or changing contrast');
+a.retargetCropInspection(model, true);
 
 // ---- 3. Close: exact restore -----------------------------------------------------------------------------------------
 // The inspection's own resources: every material (clones and floor-mark materials) and the floor-mark geometries. The tree
@@ -331,7 +345,6 @@ for (const command of [{ kind: 'pan', east: 1, south: 0 }, { kind: 'fit' }]) {
 
 // ---- 4. Animated flight: Esc mid-flight reverses, a second Esc lands at once --------------------------------------------
 const before2 = sceneSnapshot();
-const cam2 = camState();
 ended = [];
 a.openCropInspection(spec({ reducedMotion: false }));
 const t0 = performance.now();
@@ -348,7 +361,7 @@ ok(pBack < st.progress + 1e-9, `gliding back from where it was (progress ${pBack
 a.closeCropInspection();
 await flush();
 ok(!a.getCropInspectionState().active && ended.join() === 'closed' && frames.size === 0, 'a second Esc lands at once; no frame left queued');
-ok(camState() === cam2 && sameAs(before2).length === 0, 'after a reversed flight nothing stays faded and the camera is exactly back');
+ok(sameAs(before2).length === 0, 'after a reversed fade nothing stays faded');
 
 // The completion timer guarantees the end state even when no frame ever runs (hidden tab).
 ended = [];
@@ -357,24 +370,20 @@ frames.clear();
 await new Promise((r) => setTimeout(r, 1250));
 ok(a.getCropInspectionState().phase === 'open' && a.getCropInspectionState().progress === 1, 'with no animation frames at all the flight still lands on time');
 a.closeCropInspection({ immediate: true });
-ok(!a.getCropInspectionState().active && sameAs(before2).length === 0 && camState() === cam2, 'immediate close restores exactly');
+ok(!a.getCropInspectionState().active && sameAs(before2).length === 0, 'immediate close restores the stand exactly');
 
 // ---- 5. Inspection opened while the player is already looking straight overhead ----
 a.setCamera({ kind: 'overhead', on: true });
 runFrames(performance.now() + 1000);
-const overheadCam = camState();
 a.openCropInspection(spec());
-ok(a.getCropInspectionState().phase === 'open' && d().camera.overhead && camState() === overheadCam,
-  'opening inspection preserves the current overhead camera');
+ok(a.getCropInspectionState().phase === 'open' && !d().camera.overhead && isFramed(d().camera, model.crop),
+  'opening from overhead tilts into an angled view of the selected living tree');
 a.closeCropInspection({ immediate: true });
-ok(!a.getCropInspectionState().active && camState() === overheadCam,
-  'closing an inspection without moving preserves the overhead camera');
-a.setCamera({ kind: 'overhead', on: false });
-await new Promise((r) => setTimeout(r, 470));
+ok(!a.getCropInspectionState().active && !d().camera.overhead,
+  'closing keeps the angled viewing direction');
 
 // ---- 6. A rebuild mid-inspection moves the inspection onto the new build ---------------------------------------------------
 const before3 = sceneSnapshot();
-const cam3 = camState();
 a.openCropInspection(spec());
 const oldRoot = standRoot();
 a.render(frameOf(2));
@@ -400,25 +409,22 @@ ok(newRoot !== oldRoot && d().cropInspection.attachments === 2 && newHidden > 0 
 }
 a.closeCropInspection();
 const shared3 = new Map([...before3.materials].filter(([m]) => sceneSnapshot().materials.has(m)));
-ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new Map(), children: before3.children }).length === 0,
-  'after a rebuild mid-inspection, close still restores the camera and every shared material exactly');
+ok(sameAs({ ...before3, materials: shared3, visible: new Map(), children: before3.children }).length === 0,
+  'after a rebuild mid-inspection, close still restores every shared material exactly');
 
-// ---- 6b. The page's floating controls: in the stand view they never shift or re-zoom the picture ----------------------
+// ---- 6b. The page's floating controls give the framing less space ----------------------
 {
   const insets = A.inspectionInsetsOf({ top: 260, right: 420, bottom: 90, left: 100, junk: 5 });
   ok(JSON.stringify(insets) === '{"top":260,"right":420,"bottom":90,"left":100}' && JSON.stringify(A.inspectionInsetsOf({ top: -4, right: 'x' })) === '{"top":0,"right":0,"bottom":0,"left":0}',
     'insets: four non-negative pixel edges, bad values read as 0');
-  const camBeforeInsets = camState();
   a.openCropInspection(spec());
   const plainZoom = d().camera.zoom;
   ok(d().cropInspection.viewOffset === null, 'no insets: no picture shift');
   a.closeCropInspection();
   a.openCropInspection(spec({ viewInsets: { top: 260, right: 420, bottom: 90, left: 100 } }));
-  // In the stand view the camera never moves for the inspection, so the floating controls change nothing either.
-  ok(d().cropInspection.viewOffset === null && d().camera.zoom === plainZoom && camState() === camBeforeInsets,
-    'stand view with insets: no picture shift, no re-zoom, the camera stays put');
+  ok(d().camera.zoom < plainZoom && isFramed(d().camera, model.crop),
+    'the available space beside the floating controls constrains framing');
   a.closeCropInspection();
-  ok(d().cropInspection.viewOffset === null && camState() === camBeforeInsets, 'and close leaves it exactly as it was');
 }
 
 // ---- 6c. Review repairs -----------------------------------------------------------------------------------------------------
@@ -427,7 +433,6 @@ ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new 
   crownButton.click();
   ok(crownButton.pressed === 'true' && d().crownOpacity.reduced === true, 'Reduce crown opacity switched on before inspecting');
   const beforeAid = sceneSnapshot();
-  const camAid = camState();
   a.openCropInspection(spec());
   let solidCrowns = [];
   groupNamed('crop-inspection').traverse((o) => { if (o.isInstancedMesh && o.renderOrder === 0 && /crown/.test(o.material.name)) solidCrowns.push(o.material); });
@@ -436,8 +441,8 @@ ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new 
   crownButton.click();
   ok(crownButton.pressed === 'true', 'the crown aid button does nothing while inspecting');
   a.closeCropInspection();
-  ok(d().crownOpacity.reduced === true && d().crownOpacity.crownMaterials.every((m) => m.opacity < 1 && m.depthWrite === false) && sameAs(beforeAid).length === 0 && camState() === camAid,
-    'after close the crown aid is back on (36 %) and every material and the camera are exactly as before');
+  ok(d().crownOpacity.reduced === true && d().crownOpacity.crownMaterials.every((m) => m.opacity < 1 && m.depthWrite === false) && sameAs(beforeAid).length === 0,
+    'after close the crown aid is back on (36 %) and all materials are restored');
   crownButton.click();
   ok(d().crownOpacity.reduced === false, 'and it still toggles off normally');
 }
@@ -485,12 +490,11 @@ ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new 
 {
   await flush(); // let the earlier closes' callbacks arrive first
   ended = [];
-  const camD = camState();
   a.openCropInspection(spec());
   a.render({ ...frameOf(5), visibleAreas: [areas[0]] });
   await flush();
-  ok(!a.getCropInspectionState().active && ended.join() === 'stand-changed' && !groupNamed('crop-inspection') && camState() === camD,
-    'other racks drawn mid-inspection: closed at once (reason "stand-changed"), camera restored');
+  ok(!a.getCropInspectionState().active && ended.join() === 'stand-changed' && !groupNamed('crop-inspection'),
+    'other racks drawn mid-inspection: closed at once (reason "stand-changed")');
   a.render(frameOf(6));
   await flush();
 }
@@ -511,7 +515,6 @@ ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new 
 
 // ---- 7. 20 open / close cycles ----------------------------------------------------------------------------------------
 const before4 = sceneSnapshot();
-const cam4 = camState();
 const cycles0 = a.getCropInspectionState().cycles;
 for (let i = 0; i < 20; i++) {
   a.openCropInspection(spec({ ghostStrength: 'subtle', viewMode: i % 2 ? VIEW_MODES.floorCloseUp : VIEW_MODES.wholeTrees }));
@@ -520,8 +523,8 @@ for (let i = 0; i < 20; i++) {
   a.closeCropInspection();
 }
 const diff4 = sameAs(before4);
-ok(a.getCropInspectionState().cycles === cycles0 + 20 && diff4.length === 0 && camState() === cam4 && !groupNamed('crop-inspection'),
-  '20 open / close cycles: scene, materials, visibility and camera end exactly as they began' + (diff4.length ? ': ' + diff4.slice(0, 5).join('; ') : ''));
+ok(a.getCropInspectionState().cycles === cycles0 + 20 && diff4.length === 0 && !groupNamed('crop-inspection'),
+  '20 open / close cycles: scene, materials and visibility end exactly as they began' + (diff4.length ? ': ' + diff4.slice(0, 5).join('; ') : ''));
 const standOwn = [...before4.materials.keys()];
 standOwn.forEach(watch);
 
@@ -607,7 +610,7 @@ ok(ended.length === 0, 'and still no late callback after destroy');
     'the see-through ghost and faded-tree passes were in their mid-flight state when their shaders were requested');
   a.closeCropInspection();
   await flush();
-  ok(camState() === cam10 && sameAs(before10).length === 0, 'and close still restores everything exactly');
+  ok(sameAs(before10).length === 0, 'and close restores the stand exactly');
   delete FakeRenderer.prototype.compile;
   a.destroy();
 }

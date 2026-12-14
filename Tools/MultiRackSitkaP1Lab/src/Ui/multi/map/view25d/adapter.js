@@ -508,7 +508,7 @@ export function createView25dRenderer() {
       inspection.layer.renderOffscreen(renderer, camera);
     }
     renderer.render(scene, camera);
-    if (inspection) refreshInspectOverlay(inspection); // Inspect Stand rims, markers and tags follow the camera
+    if (inspection) refreshInspectOverlay(inspection); // Inspect Stand markers and tags follow the camera
     lastRenderMs = performance.now() - t0;
     renderCount += 1;
     updateHudReadouts();
@@ -1039,25 +1039,22 @@ export function createView25dRenderer() {
     if (!(travelPx <= QUICK_MARK_TRAVEL_PX)) return outcome('drag');
     if (!lastFrame || lastFrame.mapMode !== 'tree') return outcome('mode');
     if (!deps || typeof deps.onInspectTree !== 'function') return outcome('no-handler');
-    let areaId = null;
-    let treeId = null;
-    if (inspection) {
-      const p = inspectLocalPoint(clientX, clientY);
-      treeId = nearestTreeAt(inspection.overlayResult ? inspection.overlayResult.targets : [], p.x, p.y, { solidOnly: true }) || null;
-      if (treeId) {
-        const area = (lastFrame.visibleAreas || []).find((a) => (a.items || []).some((it) => it.treeId === treeId));
-        areaId = area ? area.areaId : null;
-      }
-    }
-    if (!treeId) {
-      const hit = hitTestClientPoint(clientX, clientY);
-      if (hit && hit.hitKind === 'tree' && hit.treeId) { areaId = hit.areaId; treeId = hit.treeId; }
-    }
-    if (!treeId || !areaId) return outcome('no-tree');
+    const hit = inspectTreeHitAt(clientX, clientY) || hitTestClientPoint(clientX, clientY);
+    if (!hit || hit.hitKind !== 'tree' || !hit.treeId || !hit.areaId) return outcome('no-tree');
+    const { areaId, treeId } = hit;
     const request = Object.freeze({ areaId, treeId });
     outcome('requested', request);
     deps.onInspectTree(request);
     return 'requested';
+  }
+
+  function inspectTreeHitAt(clientX, clientY) {
+    if (!inspection) return null;
+    const p = inspectLocalPoint(clientX, clientY);
+    const treeId = nearestTreeAt(inspection.overlayResult?.targets || [], p.x, p.y, { solidOnly: true });
+    if (!treeId) return null;
+    const area = (lastFrame.visibleAreas || []).find((a) => (a.items || []).some((it) => it.treeId === treeId));
+    return area ? { hitKind: 'tree', areaId: area.areaId, treeId } : null;
   }
 
   // The live key scope, shared by keydown and every glide frame so both apply exactly the same rule (cameraKeyAllowed):
@@ -1317,7 +1314,7 @@ export function createView25dRenderer() {
     const { w, h } = containerSize();
     const i = ins.insets;
     const left = Math.min(w * 0.4, i.left);
-    const top = Math.min(h * 0.45, i.top);
+    const top = Math.min(h * 0.45, inspectOverlayTop(ins));
     const width = Math.max(w * 0.35, w - left - Math.min(w * 0.4, i.right));
     const height = Math.max(h * 0.4, h - top - Math.min(h * 0.3, i.bottom));
     return { h, width, height };
@@ -1388,11 +1385,10 @@ export function createView25dRenderer() {
       // Competitors the player has ticked for felling are drawn see-through, as they would be once felled. A tick changes
       // the frame's draft, which rebuilds the stand and re-attaches the inspection, so this is always current.
       proposedIds: new Set(lastFrame && Array.isArray(lastFrame.draftIds) ? lastFrame.draftIds : []),
-      // Inspect Stand clarity: patch blow-up, the engine light cells and candidate lists already in the frame, light mode, wire.
+      // Inspect Stand clarity: patch blow-up, the engine light cells and candidate lists already in the frame, and light mode.
       blowUp: ins.blowUp,
       lightCells: inputs.lightCells,
       lightMode: ins.lightMode,
-      topWire: ins.topWire,
       cropCandidateIds: inputs.cropIds,
       habitatCandidateIds: inputs.habitatIds,
     });
@@ -1403,6 +1399,11 @@ export function createView25dRenderer() {
     // The ranked badges stay on top and follow their rivals to the blown-up places (put back exactly on detach).
     ins.badgeShifter = createBadgeShifter(currentBuild.rootGroup.getObjectByName('competitor-badges'), (id) => ins.layer.shiftOf(id));
     syncInspectHud(ins);
+    const ringKey = ins.layer.ringKeys.slice().sort().join('|');
+    if (ins.onRingKeys && ins.ringKey !== ringKey) {
+      ins.ringKey = ringKey;
+      ins.onRingKeys(ins.layer.ringKeys);
+    }
     ins.attachments += 1;
     refreshInspectionBlockers(ins, true);
     setInspectionProgress(ins, ins.progress);
@@ -1434,14 +1435,13 @@ export function createView25dRenderer() {
   }
 
   // ---- Inspect Stand clarity and floor light (2026-12-10; display only) ------------------------------------------------
-  // The screen overlay (turntable.js createInspectStandOverlay) draws the rival rims, crown markers, overtopping callouts and
-  // tags over the canvas and adds its controls to the page's inspection bar. Nothing here changes the frame, the draft or
+  // The screen overlay draws crown markers, overtopping callouts and tags over the canvas. Nothing here changes the frame, the draft or
   // the engine: a click on a rival sends the same 'rank-toggle' intent as a click on its badge in the stand view.
 
   function syncInspectHud(ins) {
     if (!ins || !ins.overlay) return;
     ins.overlay.sync({ lightMode: ins.lightMode, lightAvailable: Boolean(ins.layer && ins.layer.lightAvailable), tagMode: ins.tagMode,
-      blowUp: ins.blowUp, topWire: ins.topWire });
+      blowUp: ins.blowUp });
     ins.overlayTopPx = null; // the bar may have grown: measured again on the next draw
   }
 
@@ -1479,7 +1479,6 @@ export function createView25dRenderer() {
         left: ins.insets.left, right: ins.insets.right },
       tagMode: ins.tagMode,
       hoverId: ins.hoverId,
-      topWire: ins.topWire,
       lightAvailable: ins.layer.lightAvailable,
     });
     return ins.overlayResult;
@@ -1529,8 +1528,7 @@ export function createView25dRenderer() {
   }
 
   // One Inspect Stand option: 'light' (off | map | shafts; chosen in the page's Overlays menu, setCropInspectionLight) or
-  // 'tags' (hover | ranked; the T key). The spread stays at its default and the Crop Top Wire stays on: since the HUD cleanup
-  // (2026-12-11) the page has no controls for them.
+  // 'tags' (hover | ranked; the T key).
   function applyInspectOption(ins, kind, value) {
     if (!ins || inspection !== ins || ins.phase === 'closing') return false;
     if (kind === 'light' && LIGHT_MODES.includes(value)) {
@@ -1647,6 +1645,8 @@ export function createView25dRenderer() {
       // switched back on after the exact restore.
       crownAidPaused: Boolean(crownOpacityReduced && primitives && typeof primitives.setCrownOpacity === 'function'),
       onEnd: typeof spec.onEnd === 'function' ? spec.onEnd : null,
+      onRingKeys: typeof spec.onRingKeys === 'function' ? spec.onRingKeys : null,
+      ringKey: null,
       phase: 'preparing',
       openedAtMs: performance.now(),
       preparedMs: null,
@@ -1671,11 +1671,10 @@ export function createView25dRenderer() {
       attachments: 0,
       keyGoal: null,
       // Inspect Stand clarity: patch blow-up (PATCH_BLOW_UP.open, 1.6x), floor light (the page's Overlays choice), tags,
-      // Crop Top Wire, hovered tree, overlay.
+      // hovered tree and overlay.
       blowUp: Number(spec.blowUp) >= 1 ? Number(spec.blowUp) : DEFAULT_BLOW_UP,
       lightMode: LIGHT_MODES.includes(spec.lightMode) ? spec.lightMode : DEFAULT_LIGHT_MODE,
       tagMode: DEFAULT_TAG_MODE,
-      topWire: true,
       hoverId: null,
       badgeShifter: null,
       overlay: null,
@@ -1684,7 +1683,7 @@ export function createView25dRenderer() {
     };
     if (ins.crownAidPaused) primitives.setCrownOpacity(false); // before the fader records and the layer clones the materials
     inspection = ins;
-    // The overlay only draws over the canvas; it adds nothing to the page's compact inspection pill.
+    // The overlay only draws over the canvas.
     ins.overlay = createInspectStandOverlay({ host: containerEl });
     attachInspectionScene();
     controls.enabled = false;
@@ -1693,13 +1692,42 @@ export function createView25dRenderer() {
       if (inspection !== ins || ins.phase !== 'preparing') return;
       ins.phase = 'opening';
       ins.preparedMs = Number((performance.now() - ins.openedAtMs).toFixed(1));
-      const ms = ins.reducedMotion ? 0 : INSPECTION_DISPLAY.flightMs;
-      flyInspection(ins, null, null, 0, 1, ms, () => settleInspection(ins));
+      flyToInspectionTree(ins, INSPECTION_DISPLAY.flightMs);
     };
     // spec.prepare === false skips the wait (Node tests only; the page never passes it).
     const waiting = spec.prepare === false ? null : prepareInspection(ins);
     if (waiting) waiting.then(go);
     else go();
+    return true;
+  }
+
+  function flyToInspectionTree(ins, duration) {
+    const from = poseNow();
+    const polar = from.polarRad < MIN_POLAR_RAD * 0.5 ? undefined : from.polarRad;
+    const goal = inspectionPose(ins, ins.viewMode, from.azimuthRad, polar);
+    overhead = false;
+    controls.minPolarAngle = Math.min(from.polarRad, MIN_POLAR_RAD);
+    flyInspection(ins, from, goal, ins.progress, 1, ins.reducedMotion ? 0 : duration, () => {
+      controls.minPolarAngle = MIN_POLAR_RAD;
+      settleInspection(ins);
+    });
+  }
+
+  // Swap the subject layer while keeping the open inspection, display preferences and current camera pose.
+  function retargetCropInspection(model, moveCamera) {
+    const ins = inspection;
+    if (!ins || ins.phase === 'closing' || !model?.crop) return false;
+    detachInspectionScene();
+    ins.model = model;
+    ins.hoverId = null;
+    attachInspectionScene();
+    if (moveCamera) {
+      ins.phase = 'opening';
+      ins.keyGoal = null;
+      flyToInspectionTree(ins, INSPECTION_DISPLAY.reframeMs);
+    } else {
+      drawNow();
+    }
     return true;
   }
 
@@ -1880,7 +1908,6 @@ export function createView25dRenderer() {
       lightMode: ins.lightMode,
       lightAvailable: Boolean(ins.layer && ins.layer.lightAvailable),
       tagMode: ins.tagMode,
-      topWire: ins.topWire,
       hoverId: ins.hoverId,
     });
   }
@@ -2219,9 +2246,16 @@ export function createView25dRenderer() {
       lastPointer = { x: event.clientX, y: event.clientY };
       refreshCursorSoon(); // also after a 'released' chord, so the cursor does not stay on grab
       if (press.kind === 'released') return;
-      // Inspecting: no selection or quick mark from a click; a plain left click on a rival previews felling it (Fell draft).
+      // Inside inspection, a tree in another rack deliberately switches racks. A rival in this rack still previews Fell.
       if (inspection) {
-        if (press.kind === 'click' && press.button === 0) previewFellAt(inspection, event.clientX, event.clientY);
+        if (press.kind === 'click' && press.button === 0) {
+          const hit = inspectTreeHitAt(event.clientX, event.clientY) || hitTestClientPoint(event.clientX, event.clientY);
+          if (hit?.hitKind === 'tree' && hit.areaId !== lastFrame.selection?.areaId) {
+            emitIntent(createMapIntent(MAP_INTENT_KINDS.SELECT_TREE, { areaId: hit.areaId, treeId: hit.treeId }));
+          } else {
+            previewFellAt(inspection, event.clientX, event.clientY);
+          }
+        }
         return;
       }
       if (press.button !== 0) {
@@ -2525,7 +2559,6 @@ export function createView25dRenderer() {
           tagsCrowded: inspection.overlayResult.tags.filter((t) => t.crowded).length,
           // Neighbours are hovered on their floor disc / stump only: each disc's centre in view pixels (tests drive hover there).
           hoverDiscs: inspection.overlayResult.targets.filter((t) => t.floorDisc).map((t) => ({ treeId: t.treeId, role: t.role, x: t.cx, y: t.cy })),
-          rims: inspection.overlayResult.rims.map((r) => ({ treeId: r.treeId, strength: r.strength })),
           callouts: inspection.overlayResult.callouts.map((c) => c.text),
           markers: inspection.overlayResult.markers.length,
           readout: inspection.overlayResult.readout.slice(),
@@ -2731,6 +2764,7 @@ export function createView25dRenderer() {
     getDiagnostics,
     // Optional extension beyond the MapRenderer contract (the 2D renderer has none of these; main.js checks before use).
     openCropInspection,
+    retargetCropInspection,
     closeCropInspection,
     setCropInspectionGhost,
     setCropInspectionGhostOffset,

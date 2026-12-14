@@ -3,13 +3,13 @@
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
-import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, orderSpatially, screenXKeyM, settleWithin, shouldHandleTab, storedDraftHasTicks, tabStepHeading, tabStepOutcome } from './candidate-cycling.js';
+import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, orderSpatially, screenXKeyM, settleWithin, shouldHandleTab, stepThrough, storedDraftHasTicks } from './candidate-cycling.js';
 import { returnApprovedPlanToDraft, onBatchPruneQueue, onExtendAccept, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
 import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openDemo1Builder, openWoodlandDialog } from './dialogs/woodland.js';
-import { closeExplain, el, explainTriggerNode, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural } from './dom.js';
+import { closeExplain, el, explainTriggerNode, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural, svg } from './dom.js';
 import { topicForExplanation, topicForSpecies } from './encyclopedia/discovery.js';
 import { closeEncyclopedia, initEncyclopedia, isEncyclopediaOpen, openEncyclopedia } from './encyclopedia/panel.js';
 import { ENCYCLOPEDIA_TEXT } from './encyclopedia/topics.js';
@@ -17,7 +17,7 @@ import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFram
 import { renderMinimap } from './map/minimap.js';
 import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js';
 import { createView25dRenderer } from './map/view25d/adapter.js';
-import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, buildTurntableModel, cameraKeyStep, contextCaveat, ghostOpacityOffsetOf } from './map/view25d/turntable.js';
+import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, STAND_INSPECTION_RING_LEGEND, buildTurntableModel, cameraKeyStep, contextCaveat, ghostOpacityOffsetOf } from './map/view25d/turntable.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
@@ -74,27 +74,21 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   // Inspection is an inspection camera state, not a modal lock. Every panel, button and page shortcut stays live while it is open
   // (Add to Fell plan, Crop Tree marking, competitor ticks and the rest); Esc, Close or any camera move away ends it at once,
   // with no glide back and no second press. I, or a middle click on a tree, opens it (or moves it to another Crop Tree).
-  let cropInspection = null; // { areaId, treeId } while an inspection is open
-  // A middle click on a tree waits here until that tree is selected and its competition report has arrived:
-  // { areaId, treeId } or null (inspectWhenReady / syncCropInspectionToSelection).
-  let pendingInspect = null;
+  let cropInspection = null; // selected tree and its latest competition report while inspection is open
   // Inspection floor light ('off' | 'map' | 'shafts'), chosen in the Overlays menu. A view preference held here (never in the
   // store or the save): the next inspection opens with it, and an open inspection takes a change at once.
   let inspectFloorLight = DEFAULT_LIGHT_MODE;
 
-  // The selected tree when it is a living Crop Tree whose engine competition report is loaded; otherwise null (no open control).
+  // The camera can frame a living tree while its competition report loads.
   function cropInspectTarget() {
     const areaId = state.areaId;
     const treeId = selectedId();
-    if (!areaId || !treeId || !livingIn(areaId, treeId)) return null;
+    if (state.mapMode !== 'tree' || state.selectedJuvenile || !livingIn(areaId, treeId)) return null;
     const item = itemOf(areaId, treeId);
-    if (!item || !item.isCrop) return null;
-    // The inspection draws no footprint for a tree without a recorded height or crown radius, so it offers no opener for one.
     const tree = treeIn(areaId, treeId);
-    if (!tree || !Number.isFinite(tree.heightM) || !Number.isFinite(item.radiusM)) return null;
+    if (!item || !(tree.heightM > 0) || !(item.radiusM > 0)) return null;
     const report = currentReport();
-    if (!report || report.targetTreeId !== treeId || !Array.isArray(report.topFive)) return null;
-    return { areaId, treeId, report };
+    return { areaId, treeId, item, report: report?.targetTreeId === treeId ? report : null };
   }
 
   function isCropInspectionOpen() {
@@ -106,7 +100,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     if (!button) return;
     const target = cropInspectTarget();
     button.hidden = !standViewAvailable || !target || Boolean(cropInspection);
-    if (target) button.setAttribute('aria-label', 'Inspect in the stand: fly in to Crop Tree ' + treeLabel(target.treeId) + ' with its competitors and near neighbours');
+    if (target) button.setAttribute('aria-label', 'Inspect tree ' + treeLabel(target.treeId) + ' in the stand');
   }
 
   // Display inputs only, one entry per rack of the woodland, active rack first: { areaId, label, items }. Only the racks the
@@ -115,8 +109,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   // gives no items, and the model then reports the context as incomplete (the controls say so). This never fetches and never
   // changes which racks the stand shows. Racks share one world position frame, so a neighbour across a drawn rack line is
   // still a neighbour. Plus the engine report's topFive entries, unchanged and in engine order.
-  function cropInspectFrameData(target) {
-    const frame = buildMapFrame();
+  function cropInspectFrameData(target, frame = buildMapFrame()) {
     const racks = [];
     if (frame.activeArea && frame.activeArea.areaId === target.areaId) {
       const drawn = Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0 ? frame.visibleAreas : [frame.activeArea];
@@ -129,10 +122,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
         racks.push({ areaId: area.areaId, label: rackName(area.areaId), items: rack ? rack.items : [] });
       }
     }
-    const competition = frame.competition && frame.competition.targetTreeId === target.treeId
-      ? { targetTreeId: frame.competition.targetTreeId, topFive: target.report.topFive }
-      : null;
-    return { racks, competition };
+    return { racks, competition: target.report };
   }
 
   // False only while an open inspection has no engine floor-light cells to draw (the renderer says so). Outside an inspection
@@ -180,9 +170,10 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   // Subject and counts. The ranked competitor list itself stays in the right-hand panel; this line says only what the stand
   // camera cannot show ("Competitor 4 (R1-020) has no recorded size, so it is not drawn.").
   function fillCropInspectBar(model) {
-    byId('crop-inspect-subject').textContent = 'Crop Tree ' + model.crop.label + (model.crop.speciesLabel ? ' · ' + model.crop.speciesLabel : '');
+    const subject = model.crop.isCrop ? 'Crop Tree' : model.crop.isHabitat ? 'Habitat Tree' : 'tree';
+    byId('crop-inspect-subject').textContent = subject + ' ' + model.crop.label + (model.crop.speciesLabel ? ' · ' + model.crop.speciesLabel : '');
     const n = model.counts;
-    const parts = ['Within ' + model.neighbourRadiusM + ' m of the Crop Tree: ' +
+    const parts = ['Within ' + model.neighbourRadiusM + ' m of the inspected tree are ' +
       plural(n.neighbours, 'near neighbour', 'near neighbours') + ' and ' +
       plural(n.stumps, 'stump felled in an earlier thinning', 'stumps felled in earlier thinnings') + '.'];
     for (const c of model.competitorsNotDrawn) {
@@ -195,6 +186,22 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const caveat = contextCaveat(model);
     byId('crop-inspect-context').textContent = caveat || '';
     byId('crop-inspect-context').hidden = !caveat;
+  }
+
+  function renderInspectionRingKey(keys) {
+    const bar = byId('crop-inspect-bar');
+    let key = byId('stand-inspection-ring-key');
+    if (!key) {
+      key = el('ul', { id: 'stand-inspection-ring-key', class: 'ov-pill inspection-ring-key', 'aria-label': 'Ground ring colours' });
+      bar.insertBefore(key, byId('crop-inspect-context'));
+    }
+    const items = STAND_INSPECTION_RING_LEGEND.filter((entry) => keys.includes(entry.key));
+    key.replaceChildren(...items.map(({ label, colour, dashed }) => {
+      const icon = svg('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' });
+      icon.append(svg('circle', { cx: 6, cy: 6, r: 4.5, fill: 'none', stroke: colour, 'stroke-width': 1.5,
+        'stroke-dasharray': dashed ? '3 2' : null }));
+      return el('li', null, icon, label);
+    }));
   }
 
   function reducedMotionPreferred() {
@@ -226,45 +233,38 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   }
 
 
-  // Opens the inspection on the selected Crop Tree. Returns true when it opened. Focus stays where it is (the map keeps its
-  // keys and Tab cycling), except that a press on the panel's opener, which hides, hands focus to the inspection's Close.
-  function openCropInspection() {
-    if (cropInspection || !standViewAvailable) return false;
-    const target = cropInspectTarget();
-    if (!target) return false;
+  function openCropInspection(target) {
     const model = buildTurntableModel(cropInspectFrameData(target), target.treeId);
     if (!model) {
-      announce('The stand inspection has nothing to show for this tree.');
+      announce('This tree has no recorded size or position to frame in the stand.');
       return false;
     }
-    const ins = { areaId: target.areaId, treeId: target.treeId };
-    // Show the controls first so the renderer can measure how much space they leave free.
+    const ins = { ...target };
+    const bar = byId('crop-inspect-bar');
     fillCropInspectBar(model);
-    byId('crop-inspect-bar').hidden = false;
+    bar.hidden = false;
     const opened = mapRenderer.openCropInspection({
       model,
       ghostStrength: DEFAULT_GHOST_STRENGTH,
-      // Settings & Controls: the saved Stand Inspection contrast (how strongly the background trees fade).
       ghostOffset: ghostOpacityOffsetOf(displaySettings.inspectContrast),
       lightMode: inspectFloorLight,
       reducedMotion: reducedMotionPreferred(),
       viewInsets: cropInspectInsets(),
+      onRingKeys: renderInspectionRingKey,
       onEnd: (result) => onCropInspectionEnded(ins, result),
     });
     if (!opened) {
-      byId('crop-inspect-bar').hidden = true;
+      bar.hidden = true;
       announce('The stand inspection could not start.');
       return false;
     }
-    const openerHadFocus = document.activeElement === byId('crop-inspect-open');
     cropInspection = ins;
-    pendingInspect = null;
     state.standInspection = { open: true, areaId: ins.areaId, treeId: ins.treeId, opens: (state.standInspection?.opens || 0) + 1 };
-    ensureCandidates().catch(() => {}); // Inspect Stand: the existing read; it re-renders when it settles
-    if (openerHadFocus) byId('crop-inspect-close').focus();
+    ensureCandidates().catch(() => {});
+    focusMapViewport();
     syncCropInspectButton();
     renderInspectLightChoices();
-    announce('Inspecting Crop Tree ' + model.crop.label + '. Every panel and button still works here. Press Esc or Close to return to the stand view.');
+    announce('Inspecting ' + byId('crop-inspect-subject').textContent + '. Press Esc or Close to return to the stand view.');
     refreshTutorialAfterInspection();
     return true;
   }
@@ -327,95 +327,55 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     refreshTutorialAfterInspection();
   }
 
-  // I, the panel's opener or a middle click: open the inspection on the selected Crop Tree, or move an open one to it. Says
-  // why when the selected tree cannot be inspected. Returns true when an inspection is open on that tree afterwards.
+  // I, the Tree Inspector button and middle-click all open the same view.
   function openOrFocusStandInspection() {
     if (!standViewAvailable) {
       announce('The Stand Inspection needs the woodland stand view, which is not available here.');
       return false;
     }
-    const treeId = selectedId();
-    if (cropInspection && cropInspection.treeId === treeId && cropInspection.areaId === state.areaId) {
-      announce('Already inspecting Crop Tree ' + treeLabel(treeId) + '. Press Esc or Close to return to the stand view.');
-      return true;
-    }
-    const why = standInspectionRefusal();
-    if (why) {
-      announce(why);
+    const target = cropInspectTarget();
+    if (!target) {
+      announce('Select a living tree to inspect it in the stand.');
       return false;
     }
-    if (cropInspection) closeCropInspection({ quiet: true, reason: 'switched' });
-    return openCropInspection();
+    if (cropInspection) syncCropInspectionToSelection();
+    return Boolean(cropInspection) || openCropInspection(target);
   }
 
-  // Why the selected tree cannot be inspected right now, or null when it can.
-  function standInspectionRefusal() {
-    const areaId = state.areaId;
-    const treeId = selectedId();
-    if (!areaId || !treeId || state.mapMode !== 'tree' || state.selectedJuvenile) return 'Select a Crop Tree first: I (or a middle click on a tree) opens the Stand Inspection.';
-    if (!livingIn(areaId, treeId)) return 'Only a living Crop Tree can be inspected up close.';
-    if (!itemOf(areaId, treeId)?.isCrop) return 'The Stand Inspection looks at a Crop Tree. Mark ' + treeLabel(treeId) + ' as a Crop Tree first (right-click the map or press C).';
-    if (!cropInspectTarget()) return 'Reading the competitors of ' + treeLabel(treeId) + '. Press I again in a moment.';
-    return null;
-  }
-
-  // A middle click on a tree in the stand view (the renderer passes { areaId, treeId }): select it, then open the inspection
-  // once its competition report has arrived (syncCropInspectionToSelection). A tree that is already selected and ready opens
-  // straight away.
   async function handleInspectTreeRequest(request) {
     if (!request || !request.areaId || !request.treeId || !state.woodlandChosen || !state.view) return;
     if (state.inspection || state.mapMode !== 'tree' || isEncyclopediaOpen() || isStartMenuOpen() || document.querySelector('dialog[open]')) return;
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
     if (state.busy || refusedByLock('Stand Inspection')) return;
-    if (request.areaId === state.areaId && request.treeId === selectedId()) {
-      if (!standInspectionRefusal() || !itemOf(request.areaId, request.treeId)?.isCrop) { pendingInspect = null; openOrFocusStandInspection(); return; }
-      pendingInspect = { areaId: request.areaId, treeId: request.treeId }; // its report is still on the way
-      return;
+    if (request.areaId !== state.areaId || request.treeId !== selectedId() || state.selectedJuvenile) {
+      state.overlap = null;
+      if (isMultiLaneStand() && !areaView(request.areaId)) await showArea(request.areaId);
+      chooseTree(request.areaId, request.treeId, false);
     }
-    pendingInspect = { areaId: request.areaId, treeId: request.treeId };
-    state.overlap = null;
-    if (isMultiLaneStand() && request.areaId !== state.areaId && !areaView(request.areaId)) await showArea(request.areaId);
-    const known = itemOf(request.areaId, request.treeId);
-    if (known && !known.isCrop) {
-      // Not a Crop Tree: select it and say why in the same announcement. A separate refusal would be replaced by the
-      // "Selected tree" announcement before the live region speaks it.
-      pendingInspect = null;
-      chooseTree(request.areaId, request.treeId, false, { extraAnnouncement: () => standInspectionRefusal() || '' });
-      return;
-    }
-    chooseTree(request.areaId, request.treeId, false);
-    syncCropInspectionToSelection();
+    if (request.areaId === state.areaId && request.treeId === selectedId()) openOrFocusStandInspection();
   }
 
-  // After every stand render: an open inspection follows the selection. Selecting another Crop Tree moves it there; selecting
-  // anything else, or the tree losing its Crop Tree mark or dying, ends it at once. A competition report that is briefly
-  // being re-read (after Add to Fell plan, for example) never closes it. A middle-clicked tree opens once it is ready.
-  function syncCropInspectionToSelection() {
-    const areaId = state.areaId;
-    const treeId = selectedId();
-    if (pendingInspect && (pendingInspect.areaId !== areaId || pendingInspect.treeId !== treeId)) pendingInspect = null;
-    if (pendingInspect) {
-      if (itemOf(areaId, treeId) && !itemOf(areaId, treeId).isCrop) {
-        pendingInspect = null;
-        announce(standInspectionRefusal());
-      } else if (cropInspectTarget()) {
-        pendingInspect = null;
-        if (cropInspection) closeCropInspection({ quiet: true, reason: 'switched' });
-        openCropInspection();
-        return;
-      }
-    }
+  // Follow a new living selection in the same rack. A late competition read adds the ranks without moving the camera.
+  function syncCropInspectionToSelection(frame) {
     const ins = cropInspection;
     if (!ins) return;
-    const sameTree = ins.areaId === areaId && ins.treeId === treeId;
-    const stillCrop = sameTree && livingIn(areaId, treeId) && Boolean(itemOf(areaId, treeId)?.isCrop) && state.mapMode === 'tree' && !state.selectedJuvenile;
-    if (stillCrop) return;
-    if (!sameTree && cropInspectTarget()) {
-      closeCropInspection({ quiet: true, reason: 'switched' });
-      openCropInspection();
+    const target = cropInspectTarget();
+    if (!target || target.areaId !== ins.areaId) {
+      closeCropInspection({ quiet: true, reason: 'selection' });
       return;
     }
-    closeCropInspection({ quiet: true, reason: 'selection' });
+    const moved = ins.treeId !== target.treeId;
+    if (!moved && !target.report) target.report = ins.report; // keep the current ranks during a re-read
+    if (!moved && ins.report === target.report && ins.item === target.item) return;
+    const model = buildTurntableModel(cropInspectFrameData(target, frame), target.treeId);
+    if (!model || !mapRenderer.retargetCropInspection(model, moved)) {
+      closeCropInspection({ quiet: true, reason: 'selection' });
+      return;
+    }
+    Object.assign(ins, target);
+    Object.assign(state.standInspection, { areaId: ins.areaId, treeId: ins.treeId });
+    fillCropInspectBar(model);
+    renderInspectLightChoices();
   }
 
   // The only keys the open inspection takes for itself: Esc (an open Overlays card or other floating menu closes first, then
@@ -1176,7 +1136,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     chooseTree(target.areaId, target.treeId, true);
     const item = itemOf(target.areaId, target.treeId);
     const tree = treeIn(target.areaId, target.treeId);
-    if (item && tree) {
+    if (item && tree && !cropInspection) {
       const cam = mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.FOCUS, areaId: target.areaId, u: item.u, v: item.v,
         xM: tree.xm, zM: tree.zm, elevationM: elevationOf(item) || elevationOf(tree) });
       renderMapControls(cam);
@@ -1196,57 +1156,32 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     return orderSpatially(placed, allAreas().map((area) => area.areaId));
   }
 
-  // Every marked Crop Tree in the woodland, not only those in drawn racks: the stand overview (allAreas) carries each rack's
-  // cropTreeIds even when the rack is not loaded. A drawn rack uses its own list, which comes from the same frame as its trees.
-  // The Navigator keeps its own (loaded-rack) snapshot; this list is only for Tab.
-  function markedCropTreesEverywhere() {
-    const marked = [];
-    for (const area of allAreas()) {
-      const drawn = areaView(area.areaId);
-      const ids = drawn && Array.isArray(drawn.cropTreeIds) ? drawn.cropTreeIds : area.cropTreeIds;
-      for (const treeId of Array.isArray(ids) ? ids : []) marked.push({ areaId: area.areaId, treeId });
-    }
-    return marked;
-  }
-
   function tabCycleList() {
+    const areaId = state.areaId;
+    const area = areaView(areaId);
     const candidates = currentCandidates();
-    const anyFilterOn = state.candidateFilter.crop || state.candidateFilter.habitat;
     const source = chooseTabCycleSource({
       cropOn: state.candidateFilter.crop,
       habitatOn: state.candidateFilter.habitat,
-      cropCandidates: candidates ? candidates.crop : [],
-      habitatCandidates: candidates ? candidates.habitat : [],
-      // Marked Crop Trees are only a fallback, so that list is built only when no candidate filter is on.
-      markedCropTrees: anyFilterOn ? [] : markedCropTreesEverywhere(),
+      cropCandidates: candidates?.crop,
+      habitatCandidates: candidates?.habitat,
+      markedCropTrees: (area?.cropTreeIds || []).map((treeId) => ({ areaId, treeId })),
     });
-    return { kind: source.kind, entries: spatialOrder(source.entries) };
+    const inRack = source.entries.filter((entry) => entry.areaId === areaId && livingIn(areaId, entry.treeId));
+    // With no candidate filter or marked Crop Trees in this rack, an open inspection can still browse living trees.
+    if (cropInspection && source.kind === 'none') {
+      const living = (area?.trees || []).filter((tree) => tree.isLiving).map(({ treeId }) => ({ areaId, treeId }));
+      return { kind: 'living', entries: spatialOrder(living) };
+    }
+    return { kind: source.kind, entries: spatialOrder(inRack) };
   }
 
-  // Visit the next (direction 1) or previous (-1) tree of the Tab list, starting from the selected tree when it is on the
-  // list (the selection is the only position kept).
-  // Which tree to select is decided once, by tabStepOutcome, from the list as it is after any rack load: the heading below
-  // only names the rack to load and is never selected, so a stale pre-load choice cannot be shown.
   async function stepTabCycle(cycle, direction) {
-    if (cycle.entries.length === 0 || state.busy || state.batch || state.queueRunning) return;
-    const selected = selectedKey();
-    const heading = tabStepHeading(cycle.entries, selected, direction);
-    if (!heading) return;
-    const noun = cycle.kind === 'crop' ? 'Crop candidate' : cycle.kind === 'habitat' ? 'Habitat candidate' : 'Crop Tree';
-    let current = cycle;
-    if (needsRackLoad(heading.areaId)) {
-      await loadRackOf(heading.areaId, 'Show ' + noun + ' ' + treeLabel(heading.treeId));
-      // The rack is drawn now, so it is ordered by position: tabStepOutcome lands on its leftmost (or, going back,
-      // rightmost) tree, or cancels when no tree of that rack can be chosen from the fresh list.
-      current = tabCycleList();
-    }
-    const outcome = tabStepOutcome({ kindBefore: cycle.kind, kindAfter: current.kind, before: cycle.entries,
-      after: current.entries, selected, direction });
-    if (outcome.action !== 'select') {
-      announce('Tab step cancelled: the ' + noun + ' list for ' + areaName(heading.areaId) + ' changed while the rack was ' +
-        'read. Nothing was selected; press Tab again.');
-      return;
-    }
+    if (state.busy || state.batch || state.queueRunning) return;
+    const outcome = stepThrough(cycle.entries, selectedKey(), direction);
+    if (!outcome) return;
+    const noun = cycle.kind === 'crop' ? 'Crop candidate' : cycle.kind === 'habitat' ? 'Habitat candidate' :
+      cycle.kind === 'living' ? 'Tree' : 'Crop Tree';
     if (!selectAndCentreTree(outcome.entry)) {
       showAlert([el('p', { class: 'alert-title' }, noun + ' not shown'), el('p', null, 'The tree ' +
         treeLabel(outcome.entry.treeId) + ' could not be read. Choose Re-read and try again.')], null,
@@ -2144,7 +2079,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     if (!standViewStarted) startStandView(frame);
     else if (standViewAvailable) mapRenderer.render(frame);
     if (cropInspection) renderInspectLightChoices(); // the new frame may bring or drop the engine floor-light cells
-    if (standViewAvailable && (cropInspection || pendingInspect)) syncCropInspectionToSelection();
+    if (standViewAvailable && cropInspection) syncCropInspectionToSelection(frame);
     renderOverlap();
     renderCellInspector();
     renderPlantDrawer();
@@ -2600,8 +2535,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       (drafts ? ' ' + plural(drafts, 'draft choice', 'draft choices') + ' kept for this reference.' : ''));
   }
 
-  // options.extraAnnouncement: a function read after the selection changes; its text is added to the one announcement.
-  function chooseTree(areaId, treeId, fromList, options) {
+  function chooseTree(areaId, treeId, fromList) {
     if (!treeIn(areaId, treeId)) return;
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
     state.mapPick += 1;
@@ -2632,8 +2566,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     showPane('tree');
     renderAll();
     byId('pane-tree').scrollTop = 0;
-    const extra = options && typeof options.extraAnnouncement === 'function' ? options.extraAnnouncement() : '';
-    announce('Selected tree ' + treeLabel(treeId) + ' (' + speciesLabel(speciesOf(treeId)) + ') in ' + areaName(areaId) + '.' + cleared + (extra ? ' ' + extra : ''));
+    announce('Selected tree ' + treeLabel(treeId) + ' (' + speciesLabel(speciesOf(treeId)) + ') in ' + areaName(areaId) + '.' + cleared);
     if (state.competitionTarget) refreshCompetition();
   }
 
@@ -3276,7 +3209,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       event.preventDefault();
       toggleOverheadView();
     },
-    // I: open the Stand Inspection on the selected Crop Tree, or move an open one to it (Wave 2). Display only.
+    // I: open the Stand Inspection on the selected living tree. Display only.
     inspect(shortcut, event) {
       event.preventDefault();
       if (!event.repeat) openOrFocusStandInspection();

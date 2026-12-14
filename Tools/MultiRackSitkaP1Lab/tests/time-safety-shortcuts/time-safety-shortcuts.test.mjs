@@ -61,6 +61,7 @@ class FakeEl {
   contains(other) { for (let node = other; node; node = node.parentElement) if (node === this) return true; return false; }
   closest() { return this.closestResult; }
   getClientRects() { return this.hidden ? [] : [{}]; }
+  getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0 }; }
   querySelector() { return null; }
   querySelectorAll() { return []; }
   append(...nodes) { this.children.push(...nodes); }
@@ -99,6 +100,7 @@ const fakeDocument = {
 };
 fakeDocument.activeElement = fakeDocument.body;
 globalThis.document = fakeDocument;
+globalThis.window = { innerWidth: 1280 };
 globalThis.Node = FakeEl;
 globalThis.CSS = { escape: (value) => String(value) };
 
@@ -499,6 +501,7 @@ Object.assign(bindings, {
     getCameraState: () => null,
     // Wave 2: the Stand Inspection calls, recorded (the real renderer is tested in tests/inspect-stand-clarity).
     openCropInspection: (spec) => { calls.push(['openCropInspection', spec]); return true; },
+    retargetCropInspection: (model, move) => { calls.push(['retargetCropInspection', model.crop.treeId, move]); return true; },
     closeCropInspection: (options) => { calls.push(['closeCropInspection', options]); return true; },
     stepCropInspectionCamera: (key) => { calls.push(['stepCropInspectionCamera', key]); return true; },
     getCropInspectionState: () => ({ active: false }),
@@ -604,6 +607,7 @@ function freshWoodland() {
   for (const id of ['start-menu', 'advance-menu', 'side-more-menu', 'overlays-panel', 'map-key-panel', 'explain-popover', 'map-key-legend']) byIdFake(id).hidden = true;
   byIdFake('side').setAttribute('data-pane', 'tree');
   main.__setStandView(true);
+  main.__setCropInspection(null);
   host.hidden = false;
   fakeDocument.activeElement = canvas;
   main.focusMapViewport();
@@ -1370,10 +1374,15 @@ check('I02 Inspect Stand floor light: each rack carries the engine light cells w
 // ---- Wave 2 (2026-12-11): Stand Inspection is a camera state; I / middle click open it; panels stay live -------------------
 // The real main.js key dispatch runs; the renderer is the recording stub above (openCropInspection etc.).
 const announced = () => callsOf('announce').map(([, text]) => String(text));
-function readyCropTree() {
-  // C1 needs a recorded height and crown radius before the inspection can draw it (cropInspectTarget).
-  state.view.areas[0].trees[0].heightM = 18;
-  state.scenes.r1[0].radiusM = 2.2;
+function readyInspectionTrees() {
+  for (const area of state.view.areas) {
+    Object.assign(area, { polygon: [], extent: { minXM: 0, minZM: 0, sideM: 40 }, stand: { livingCount: area.trees.length } });
+    for (const tree of area.trees) {
+      const item = state.scenes[area.areaId]?.find((entry) => entry.treeId === tree.treeId);
+      Object.assign(tree, { heightM: 18, xm: 10 });
+      Object.assign(item, { heightM: 18, radiusM: 2.2, xM: 10, zM: tree.zm });
+    }
+  }
 }
 
 check('W2-K01 I is the Stand Inspection key: no Ctrl / Meta / Alt chord; the ? card lists I and Middle-click; the right-click row is unchanged', () => {
@@ -1386,21 +1395,28 @@ check('W2-K01 I is the Stand Inspection key: no Ctrl / Meta / Alt chord; the ? c
   assert.match(rows.get('Right-click'), /^Right-clicking anywhere on the map toggles Crop Tree on the currently selected tree/);
 });
 
-check('W2-K02 I with nothing selected, or on a tree that is not a Crop Tree, says why and opens nothing', () => {
+check('W2-K02 I opens inspection on an unmarked living tree and refuses an empty selection or a stump', () => {
   freshWoodland();
   state.selected = {};
   assert.ok(press({ key: 'i', code: 'KeyI' }).defaultPrevented);
-  assert.ok(announced().some((t) => /Select a Crop Tree first/.test(t)));
+  assert.ok(announced().some((t) => /Select a living tree/.test(t)));
   freshWoodland();
+  readyInspectionTrees();
   state.selected = { r1: 'K1' };
   press({ key: 'i', code: 'KeyI' });
-  assert.ok(announced().some((t) => /Mark K1|Mark .* as a Crop Tree first/.test(t)), JSON.stringify(announced()));
+  assert.equal(callsOf('openCropInspection')[0][1].model.crop.treeId, 'K1');
+  freshWoodland();
+  readyInspectionTrees();
+  state.selected = { r1: 'K1' };
+  state.view.areas[0].trees[1].isLiving = false;
+  state.scenes.r1[1].status = 'Felled';
+  press({ key: 'i', code: 'KeyI' });
   assert.equal(callsOf('openCropInspection').length, 0);
 });
 
 check('W2-K03 I is ignored while typing in a field, with a dialog open, with a chord, and repeats are dropped', () => {
   freshWoodland();
-  readyCropTree();
+  readyInspectionTrees();
   for (const tag of ['input', 'textarea', 'select']) {
     const field = new FakeEl('', tag);
     assert.ok(!press({ key: 'i', code: 'KeyI' }, field).defaultPrevented, tag);
@@ -1465,32 +1481,40 @@ check('W2-K06 arrow keys orbit the open inspection (not the pan pad) unless the 
   }
 });
 
-check('W2-K07 selecting another tree ends the inspection at once; the same Crop Tree keeps it open while its report is re-read', () => {
+check('W2-K07 Tab wraps in the active rack and retargets the open inspection in both directions', () => {
   freshWoodland();
-  main.__setCropInspection({ areaId: 'r1', treeId: 'C1' });
-  state.competition = null; // report being re-read (after Add to Fell plan, for example)
+  readyInspectionTrees();
+  state.candidateFilter.crop = true;
+  state.candidates = { key: store.rootKey(), crop: [
+    { areaId: 'r1', treeId: 'C1' }, { areaId: 'r1', treeId: 'K1' }, { areaId: 'r2', treeId: 'X9' },
+  ], habitat: [] };
+  press({ key: 'i', code: 'KeyI' });
+  assert.equal(main.__cropInspection().treeId, 'C1');
+  assert.ok(press({ key: 'Tab', shiftKey: true }).defaultPrevented);
+  assert.equal(state.selected.r1, 'K1');
+  main.syncCropInspectionToSelection(); // the real render calls this when the selection changes
+  assert.ok(press({ key: 'Tab' }).defaultPrevented);
+  assert.equal(state.selected.r1, 'C1');
   main.syncCropInspectionToSelection();
-  assert.equal(callsOf('closeCropInspection').length, 0, 'same Crop Tree, report briefly missing: stays open');
-  state.selected = { r1: 'K1' };
+  assert.equal(state.areaId, 'r1');
+  assert.equal(state.standInspection.treeId, 'C1');
+  assert.deepEqual(callsOf('retargetCropInspection'), [
+    ['retargetCropInspection', 'K1', true], ['retargetCropInspection', 'C1', true],
+  ]);
+  assert.equal(callsOf('closeCropInspection').length + callsOf('setCamera').length, 0);
+  state.competition = null;
   main.syncCropInspectionToSelection();
-  assert.deepEqual(callsOf('closeCropInspection').map(([, o]) => o.immediate), [true], 'another tree selected: immediate close');
-  assert.equal(main.__cropInspection(), null);
+  assert.equal(callsOf('retargetCropInspection').length, 2, 'the same tree keeps its model during a report re-read');
 });
 
-checkAsync('W2-K08 a middle click on a tree that is not a Crop Tree selects it and says how to mark it; no inspection opens', async () => {
+checkAsync('W2-K08 a middle click selects and inspects a living unmarked tree', async () => {
   freshWoodland();
+  readyInspectionTrees();
   await main.handleInspectTreeRequest({ areaId: 'r1', treeId: 'K3' });
-  assert.equal(state.selected.r1, 'K3', 'the middle-clicked tree is selected');
-  // The live region speaks only the last announcement (each one cancels the one before), so the last must carry both
-  // the selection and the reason no inspection opened.
-  const said = announced();
-  const last = said[said.length - 1] || '';
-  assert.match(last, /^Selected tree R1-3 /, JSON.stringify(said));
-  assert.match(last, /Crop Tree first/, JSON.stringify(said));
-  assert.equal(said.filter((t) => /Crop Tree first/.test(t)).length, 1, 'the reason is said once: ' + JSON.stringify(said));
-  assert.equal(callsOf('openCropInspection').length, 0);
+  assert.equal(state.selected.r1, 'K3');
+  assert.equal(callsOf('openCropInspection')[0][1].model.crop.treeId, 'K3');
+  assert.match(announced().at(-1), /^Inspecting tree /);
 });
-
 
 for (const [name, body] of asyncChecks) {
   try {

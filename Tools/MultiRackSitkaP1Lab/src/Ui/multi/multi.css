@@ -1425,10 +1425,25 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 .ov-inspect[hidden] { display: none; }
 /* While the inspection bar is open, the top-centre pills (Reference / draft choices, map status, tutorial prompt) drop below
    it so the centred bar never covers them on a narrow map (1280×720). */
-body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 104px; }
+body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 144px; }
 .crop-inspect-pill { display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 8px; padding: 4px 6px 4px 12px; }
 .crop-inspect-heading { margin: 0; overflow: hidden; font-family: var(--font-display); font-size: .92rem; font-weight: 500; line-height: 1.2; white-space: nowrap; text-overflow: ellipsis; }
 .crop-inspect-close { min-height: 30px; padding: 0 .85rem; border-radius: 999px; font-weight: 700; }
+.inspection-ring-key.ov-pill {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 10px;
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 10px;
+  list-style: none;
+  color: var(--muted);
+  font-size: .73rem;
+  line-height: 1.2;
+}
+.inspection-ring-key li { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.inspection-ring-key svg { flex: none; width: 12px; height: 12px; }
 .crop-inspect-note.ov-pill { max-width: 100%; padding: .22rem .65rem; color: var(--muted); font-size: .75rem; line-height: 1.35; text-align: center; }
 .crop-inspect-note:empty { display: none; }
 .crop-inspect-context.ov-pill { color: var(--notice-text); font-weight: 600; }
