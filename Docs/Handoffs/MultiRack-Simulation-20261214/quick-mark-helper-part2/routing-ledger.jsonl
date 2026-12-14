@@ -1,2 +1,3 @@
 {"role":"Coordinator","threadId":"3eca46ef-fddc-4dcd-82b0-2d0cb7d85161","requested":"Claude Opus 5.5 medium","selected":"Claude Opus 5.5 medium","resolved":"Claude Opus 5.5 medium","executed":"Claude Opus 5.5 medium"}
 {"role":"Builder","threadId":"thread:delegated-task:command%3Amcp%3A499a38b8-9da8-44f8-8091-626163a45c45%3Adelegate-task%3Af7d0979c-73f7-416d-a6ef-0cf5c8023d8c","requested":"gpt-6.3-astra high","selected":"gpt-6.3-astra high","resolved":"gpt-6.3-astra high","executed":"gpt-6.3-astra high"}
+{"role":"Reviewer","threadId":"ced7e021-2c98-4a4d-a54d-9b14233e98ac","requested":"gemini-4-neon medium","selected":"gemini-4-neon medium","resolved":"gemini-4-neon medium","executed":"gemini-4-neon medium"}
