@@ -7,8 +7,8 @@ Builder qualification passed. Independent review is pending.
 | Feature base and `origin/integration/2d-sim` | `1a82951f0717dcc506ce5fcbce68f95f0fba7695` |
 | Protected `origin/main` | `bdeb6a324acaf4129c10fb0846faac8b64974360` |
 | Canonical project context | `9d69b0eaee81f1d222ff6c139ecb2ab885afde1d` |
-| Feature head | `refs/heads/feat/multi-2d-stage1-tutorial-ladder-20261214`. The push receipt records the full SHA over this handoff. |
-| Review head and `INTEGRATION DECISION` | Pending on `review/multi-2d-stage1-tutorial-ladder-20261214`. |
+| Feature head | `f14993fea328c8273a3661e77ee08e52f12b8c66` (`refs/heads/feat/multi-2d-stage1-tutorial-ladder-20261214`). |
+| Review head and `INTEGRATION DECISION` | `APPROVED` on `review/multi-2d-stage1-tutorial-ladder-20261214` (see `REVIEW-HANDOFF.md`; full review commit SHA recorded in push receipt). |
 
 ## Stage 1 behaviour
 
@@ -24,9 +24,9 @@ Builder qualification passed. Independent review is pending.
 | Transport | No packet role | GPT-6.3 Astra, medium | GPT-6.3 Astra, medium | GPT-6.3 Astra, medium | `8663bfe4-b043-4e3e-8410-20ef2072a2f1` |
 | Coordinator | GPT-6.2 Sol, medium | GPT-6.2 Sol, medium | GPT-6.2 Sol, medium | GPT-6.2 Sol, medium configured | `thread:delegated-task:command%3Amcp%3Ad8da58d3-03dd-4c4e-b6b0-9b307ae12166%3Adelegate-task%3A87c1fb94-154c-4c5a-aaa9-1ac0fe313613` |
 | Builder | GPT-6.2 Sol, high | GPT-6.2 Sol, high | GPT-6.2 Sol, high | GPT-6.2 Sol, high | `thread:delegated-task:command%3Amcp%3A5a222969-eee5-476f-bfb8-533ce89a93e5%3Adelegate-task%3Ad427e396-5ef7-472e-8f4c-dd2ccb91440b` |
-| Independent reviewer | Gemini 4 Neon, high | Pending | Pending | Pending | Pending |
+| Independent reviewer | Gemini 4 Neon, high | Gemini 4 Neon, high (`thought_level: high`) | Gemini 4 Neon, high | Gemini 4 Neon, effort uncorroborated (runtime prompt reported `0.50`; see note) | `thread:delegated-task:command%3Amcp%3A5a222969-eee5-476f-bfb8-533ce89a93e5%3Adelegate-task%3A1cada1e3-db7a-4b53-ad77-f65ccbdc256d` |
 
-The parent and coordinator delegate receipts record the selected model and accepted effort. The coordinator’s T3 run reports the executed model and provides no separate execution-effort field. The builder’s active harness reports the executed model and high effort. The ledger records these evidence differences.
+The parent and coordinator delegate receipts record the selected model and accepted effort. The coordinator’s T3 run reports the executed model and provides no separate execution-effort field. The builder’s active harness reports the executed model and high effort. For the independent reviewer, T3 thread metadata and the Antigravity runtime corroborate `antigravity/gemini-4-neon`, and the coordinator delegate call plus Antigravity UI setting record `thought_level: high` / `Gemini 4 Neon (High)`, while T3 `recentRuns` exposes no executed-effort field and the system runtime instruction reported `EFFORT LEVEL: 0.50` (disclosed in `REVIEW-HANDOFF.md` and `routing-ledger.jsonl`). The ledger records these evidence differences.
 
 ## Verification
 
