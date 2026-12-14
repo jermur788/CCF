@@ -5,7 +5,8 @@
 //      sizes, per-node triangle counts inside the 8k-12k budget and the workshop manifest's EXACT reference dims per form (also in
 //      the tree manifest registry and the measured geometry envelope); no oak LOD1 / LOD2 / master file is pinned or packed; the
 //      four shared 1024 oak textures are embedded once each, byte-identical to the images inside both GLBs; every Sitka spruce
-//      Pass 5 and European beech Pass 3 model decodes exactly as on the base commit 9986ea83; the integration is recorded without
+//      Pass 5 model decodes exactly as on the base commit 9986ea83 (the beech models are the Pass 4 R6 pair since
+//      view25d-beech-pass4-r6-20261213, pinned by U29); the integration is recorded without
 //      claiming an owner approval the workshop does not hold;
 //   B. form selection: an oak whose engine crown reaches an exposed rack boundary draws the open-grown form, every other oak the
 //      interior form (all three art variants share one interior bucket group); a boundary shared with an adjoining shown rack is
@@ -62,12 +63,9 @@ const TEXTURES = {
   'sessile-oak-foliage': ['exports/textures/oak_foliage_albedo_1k.png', 897629, '23e03ac7c5f73e6f907583b6d589e69de55fd390e07ce3c2b1343dc7bf309488', 'cutout'],
   'sessile-oak-foliage-normal': ['exports/textures/oak_foliage_normal_1k.png', 975895, '3b416ec3b8bc84240cec5d3e98c710c4c1a43b205c7e17063b60cb1e3f75cbe9', 'normal'],
 };
-// Decoded Sitka Pass 5 and beech Pass 3 TREES models on the base commit 9986ea83 (same digests as U27 / U29): the oak swap must
-// leave them unchanged.
+// Decoded Sitka Pass 5 TREES models on the base commit 9986ea83 (same digests as U27): the oak swap must leave them unchanged. (The
+// beech Pass 3 digests pinned here before were retired by the beech Pass 4 R6 swap, view25d-beech-pass4-r6-20261213; U29 pins R6.)
 const UNCHANGED_BASE = {
-  'beech:dominant:0': '3f478f1951bd6a45e93d5e83a2487ee0ee19040f3b3c14eee619ea0714d7d514',
-  'beech:mature:0': 'd8b7cc4add60f7b998b8a05783cc90e8095554efa4ece69c5a778e877c143f42',
-  'beech:suppressed:0': 'a77e7dc56e0d5264fd58d6783fea6dd0e616f0e66877b825388c1500c639d299',
   'sitka-spruce:dominant:0': '301df0a56034da9d08c47b3caf4dcc532c89288631e22a9849ae6e0b12e33bb1',
   'sitka-spruce:mature:0': '26729437d8e161ca6a5e2e07ebc21401f5026226a0c5890d0549a0aada17de2b',
   'sitka-spruce:suppressed:0': 'd60891db8aa112c71da635e6366b9138bc85e5d1e0c570bc84814a90ad44e13c',
@@ -184,8 +182,8 @@ ok(oakTex.length === 4 && oakTex.every((t) => {
   !treesProv.embeddedTextures.some((t) => /oak-pass2|oak_impostor|oak_open_impostor/.test(t.file)),
   'the four shared 1024 oak textures (bark, bark normal, leaf atlas, leaf atlas normal) are embedded ONCE each, byte-identical to the images inside both GLBs (zero per-tree / per-form duplication); no Pass 2 oak texture remains');
 ok(Object.entries(UNCHANGED_BASE).every(([k, digest]) => modelDigest(trees.models[k]) === digest) &&
-  Object.keys(trees.models).filter((k) => !k.startsWith(OAK + ':')).length === 6,
-  'the 3 Sitka spruce Pass 5 and 3 beech Pass 3 TREES models decode exactly as on the base commit 9986ea83 (every array and field)');
+  Object.keys(trees.models).filter((k) => !k.startsWith(OAK + ':')).length === 7,
+  'the 3 Sitka spruce Pass 5 TREES models decode exactly as on the base commit 9986ea83 (every array and field); the other non-oak models are the 4 beech R6 keys');
 ok(oak3.workshopStatus === 'WORKSHOP CANDIDATE - awaiting owner visual approval; not integrated' && /not recorded/.test(oak3.integration.ownerVisualApproval) &&
   !/OWNER APPROVED/.test(oak3.status) && treesProv.source.oakWorkshop.startsWith('Sessile-Oak-Pass3-Workshop ') &&
   oak3.notPacked.length === 6 && !/\/(home|media|mnt|Users)\//.test(JSON.stringify(treesProv)),
