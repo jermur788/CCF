@@ -181,11 +181,72 @@ await check('L2 zero exit delay: Close / Esc close immediately in the same call;
   assert.match(closeR, /const duration = o\.immediate \? 0 :/);
 });
 
-await check('L3 the inspection follows the selection: another Crop Tree moves it, anything else ends it; a report re-read keeps it', () => {
+const inspection = await import(new URL('map/view25d/turntable.js', multiUrl).href);
+
+await check('L3 the selected living stem opens before competition arrives; a dead or felled stem is refused', () => {
+  for (const flags of [{}, { isCrop: true }, { isHabitat: true }, { status: 'PendingFell' }]) {
+    const subject = tree('A-01', 20, 20, flags);
+    const model = inspection.buildTurntableModel({ items: [subject] }, subject.treeId);
+    assert.equal(model.crop.treeId, subject.treeId);
+    assert.deepEqual(model.competitors, []);
+  }
+  for (const status of ['StandingDead', 'Felled']) {
+    assert.equal(inspection.buildTurntableModel({ items: [tree('A-01', 20, 20, { status })] }, 'A-01'), null);
+  }
+  const subject = tree('A-01', 20, 20);
+  const items = [subject, tree('A-02', 20, 24)];
+  const foreign = { targetTreeId: 'B-01', topFive: [{ treeId: 'A-02' }] };
+  assert.deepEqual(inspection.buildTurntableModel({ items, competition: foreign }, subject.treeId).competitors, []);
+  const report = { ...foreign, targetTreeId: subject.treeId };
+  assert.equal(inspection.buildTurntableModel({ items, competition: report }, subject.treeId).competitors[0].rank, 1);
+});
+
+await check('L4 cycling uses the active rack and routes through a renderer retarget in place', () => {
+  const tabs = functionSource(mainSrc, 'tabCycleList');
+  assert.match(tabs, /const areaId = state.areaId/);
+  assert.match(tabs, /source.entries.filter\(\(entry\) => entry.areaId === areaId && livingIn/);
+  const step = functionSource(mainSrc, 'stepTabCycle');
+  assert.match(step, /stepThrough\(cycle.entries, selectedKey\(\), direction\)/);
+  assert.doesNotMatch(step, /loadRackOf|showArea/);
+  assert.match(functionSource(mainSrc, 'selectAndCentreTree'), /if \(item && tree && !cropInspection\)/);
   const sync = functionSource(mainSrc, 'syncCropInspectionToSelection');
-  assert.match(sync, /const stillCrop = sameTree && livingIn\(areaId, treeId\) && Boolean\(itemOf\(areaId, treeId\)\?\.isCrop\)/, 'needs no report to stay open');
-  assert.match(sync, /closeCropInspection\(\{ quiet: true, reason: 'selection' \}\);/);
-  assert.match(mainSrc, /if \(standViewAvailable && \(cropInspection \|\| pendingInspect\)\) syncCropInspectionToSelection\(\);/, 'checked after every stand render');
+  assert.match(sync, /if \(!moved && !target.report\) target.report = ins.report/);
+  assert.match(sync, /mapRenderer.retargetCropInspection\(model, moved\)/);
+  assert.match(mainSrc, /if \(standViewAvailable && cropInspection\) syncCropInspectionToSelection\(frame\);/);
+});
+
+await check('L5 the inspection draws solid ground rings and keeps crown picking without a crown outline or top wire', () => {
+  const items = [tree('A-01', 20, 20, { isHabitat: true }), tree('A-02', 16, 20), tree('A-03', 24, 20, { isCrop: true })];
+  const competition = { targetTreeId: 'A-01', topFive: [{ treeId: 'A-02', sharePercent: 6 }] };
+  const model = inspection.buildTurntableModel({ items, competition }, 'A-01');
+  const layer = inspection.createInspectionLayer({ model });
+  try {
+    assert.deepEqual(new Set(layer.ringKeys), new Set(['crop', 'habitat', 'competitor-1']));
+    assert.equal(layer.group.getObjectByName('inspection-top-wire'), undefined);
+    const overlay = inspection.inspectOverlayMarkup({
+      items: layer.overlayItems(), tagMode: 'ranked', viewport: { width: 900, height: 600 }, pxPerM: 10,
+      project: (x, y, z) => ({ x: 10 * x, y: 10 * (50 - y) + 2 * z, depth: z }),
+    });
+    assert.ok(overlay.targets.some((target) => target.treeId === 'A-02' && target.solid && target.hull.length > 2));
+    assert.doesNotMatch(overlay.markup, /data-rim=|stroke-dasharray=/);
+    for (const key of layer.ringKeys) {
+      const legend = inspection.STAND_INSPECTION_RING_LEGEND.find((entry) => entry.key === key);
+      const ring = layer.group.children.find((o) => o.material?.name === 'inspection-rim-' + key);
+      assert.ok(ring?.isLineLoop && !ring.material.isLineDashedMaterial, 'solid floor ring for ' + key);
+      assert.equal('#' + ring.material.color.getHexString(), legend.colour);
+    }
+  } finally { layer.dispose(); }
+});
+
+await check('L6 the reusable ring key uses labelled descriptors and inline circular swatches', () => {
+  const entries = inspection.STAND_INSPECTION_RING_LEGEND;
+  assert.ok(Object.isFrozen(entries) && entries.every(Object.isFrozen));
+  assert.equal(new Set(entries.map(({ key }) => key)).size, entries.length);
+  assert.deepEqual(entries.filter(({ key }) => key.startsWith('competitor')).map(({ colour }) => colour), inspection.BASE_RING_STYLES.competitor.rims);
+  const render = functionSource(mainSrc, 'renderInspectionRingKey');
+  assert.match(render, /STAND_INSPECTION_RING_LEGEND.filter\(/);
+  assert.match(render, /svg\('circle', \{.*stroke: colour/);
+  assert.match(render, /Ground ring colours/);
 });
 
 // ---- V: all racks -----------------------------------------------------------------------------------------------------------

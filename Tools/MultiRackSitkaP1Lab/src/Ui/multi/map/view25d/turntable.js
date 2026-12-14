@@ -1,7 +1,7 @@
 // Crop Tree inspection inside the live 2.5D stand view (task instand-crop-flyin-v1, 2026-12-08).
 //
 // This replaces the separate turntable pop-up (its own WebGL canvas and placeholder cone trees). The stand's own camera
-// flies onto the selected Crop Tree and the real 3D trees already in the stand are the ones the player inspects:
+// flies onto the selected living tree and the real 3D trees already in the stand are the ones the player inspects:
 //   - the Crop Tree and its engine-ranked competitors stay solid (real models, real textures);
 //   - living non-competitor trees within the inspection radius (9.5 m, every drawn rack in the shared coordinate frame) turn
 //     into see-through copies of the same models - own colours, a lighter see-through middle, a solid outline of their own
@@ -69,13 +69,15 @@ export const BASE_RING_STYLES = Object.freeze({
   crop: Object.freeze({ rim: '#f5d57a', fill: '#f5d57a', fillOpacity: 0.34 }), // the page's --crop gold
   habitat: Object.freeze({ rim: '#6fbf73', fill: '#3f9b54', fillOpacity: 0.3 }), // the simulator's habitat greens
   competitor: Object.freeze({ rims: Object.freeze(['#e07a5f', '#e9a03b', '#c9c25a', '#5fb3a1', '#86a6dc']), fillOpacity: 0.3 }),
-  ordinary: Object.freeze({ rim: '#ffffff', fill: '#ffffff', fillOpacity: 0.12 }), // unselected trees: clean white
+  selected: Object.freeze({ rim: '#ffffff', fill: '#ffffff', fillOpacity: 0.12 }),
+  ordinary: Object.freeze({ rim: '#ffffff', fill: '#ffffff', fillOpacity: 0.12 }),
 });
 // context: { cropTreeId, competitorRanks: Map(treeId -> engine rank) }. Crop beats habitat beats competitor beats ordinary.
 export function baseRingRoleOf(tree, context = {}) {
   if (!tree) return Object.freeze({ role: 'ordinary' });
-  if (tree.treeId === context.cropTreeId || tree.isCrop === true) return Object.freeze({ role: 'crop' });
+  if (tree.isCrop === true) return Object.freeze({ role: 'crop' });
   if (tree.isHabitat === true) return Object.freeze({ role: 'habitat' });
+  if (tree.treeId === context.cropTreeId) return Object.freeze({ role: 'selected' });
   const rank = context.competitorRanks instanceof Map ? context.competitorRanks.get(tree.treeId) : undefined;
   if (Number.isInteger(rank) && rank > 0) return Object.freeze({ role: 'competitor', rank });
   return Object.freeze({ role: 'ordinary' });
@@ -128,9 +130,7 @@ export const INSPECTION_DISPLAY = Object.freeze({
   dotStemFactor: 1.5, // the dot is a little wider than the stem so it shows round a solid trunk
   groundMarginM: 1.5,
   badgeLiftM: 1.6, // same lift as the stand's competitor badges, so whole-tree framing keeps them in view
-  // Fallback camera angles (radians off vertical) for framing when no camera angle is given. The inspection itself keeps the
-  // angle the player was already looking from: opening, the Whole trees / Floor close-up toggle and closing only move and
-  // zoom the camera, never tilt or turn it.
+  // Fallback camera angles when the player opens inspection from overhead or no viewing angle is supplied.
   wholeTreesPolarRad: (62 * Math.PI) / 180,
   floorCloseUpPolarRad: (48 * Math.PI) / 180,
   minPolarRad: 0.2, // about 11 degrees off vertical (keyboard / mouse limit, unless the view opened steeper than this)
@@ -272,21 +272,20 @@ function rackContextOf(frameData) {
 
 // frameData: { racks: [{ areaId, label, items }] (or a plain items list), competition: { targetTreeId, topFive: [{ treeId,
 // sharePercent? }] } }, built by main.js from the frozen MapFrame items of every loaded rack (the selected rack first) and the
-// engine report. Returns null when there is nothing honest to show: the tree is not a living Crop Tree with a recorded size,
-// or the competition report is not for this tree. Never invents competitors.
+// engine report. The subject needs a living stem with a recorded size and position. Only a matching report supplies ranks.
 export function buildTurntableModel(frameData, cropTreeId, options = {}) {
   if (!frameData || !cropTreeId || !(Array.isArray(frameData.racks) || Array.isArray(frameData.items))) return null;
   const context = rackContextOf(frameData);
   const items = context.items;
   const competition = frameData.competition;
-  if (!competition || competition.targetTreeId !== cropTreeId || !Array.isArray(competition.topFive)) return null;
+  const topFive = competition?.targetTreeId === cropTreeId && Array.isArray(competition.topFive) ? competition.topFive : [];
   const radiusM = isNumber(options.neighbourRadiusM) ? options.neighbourRadiusM : NEIGHBOUR_RADIUS_M;
 
   // First occurrence wins (main.js lists the selected rack first).
   const itemsById = new Map();
   for (const item of items) if (item && item.treeId && !itemsById.has(item.treeId)) itemsById.set(item.treeId, item);
   const cropItem = itemsById.get(cropTreeId);
-  if (!cropItem || !cropItem.isCrop || !isLivingItem(cropItem) || !hasDrawableSize(cropItem)) return null;
+  if (!cropItem || !isLivingItem(cropItem) || !hasDrawableSize(cropItem)) return null;
   if (!isNumber(cropItem.xM) || !isNumber(cropItem.zM)) return null;
 
   // Competitors: exactly the engine's topFive order, numbered by index. An entry without a drawable tree is listed as not
@@ -294,7 +293,7 @@ export function buildTurntableModel(frameData, cropTreeId, options = {}) {
   const engineIds = new Set();
   const competitors = [];
   const competitorsNotDrawn = [];
-  competition.topFive.forEach((entry, index) => {
+  topFive.forEach((entry, index) => {
     const treeId = entry && entry.treeId;
     if (!treeId) return;
     engineIds.add(treeId);
@@ -425,14 +424,13 @@ export const DEFAULT_BLOW_UP = PATCH_BLOW_UP.open;
 
 // Rival strength bands for the display, read from the engine's crowding share (percent of the Crop Tree's crowding): Strong
 // from 10 %, Moderate from 5 %, Low below. When the engine sent no share, the engine rank alone decides (1 Strong, 2-3
-// Moderate, 4-5 Low). Strength is shown three ways so it never relies on colour: rim line (solid bold / dashed / thin), the
-// tinted bare lower trunk and the ring dial on the tag.
+// Moderate, 4-5 Low). Strength is shown on the tinted bare lower trunk and the ring dial on the tag.
 export const RIVAL_STRENGTH_BANDS = Object.freeze({ strongFromPercent: 10, moderateFromPercent: 5 });
 export const RIVAL_STRENGTHS = Object.freeze(['Strong', 'Moderate', 'Low']);
 export const RIVAL_CODING = Object.freeze({
-  Strong: Object.freeze({ colour: '#e2603e', rimPx: 3.4, rimDash: null, dialTurn: 1, linkOpacity: 0.72, linkDashed: false }),
-  Moderate: Object.freeze({ colour: '#e9a83b', rimPx: 2.2, rimDash: '8 5', dialTurn: 0.5, linkOpacity: 0.5, linkDashed: true }),
-  Low: Object.freeze({ colour: '#86c3cc', rimPx: 1, rimDash: null, dialTurn: 0.25, linkOpacity: 0.32, linkDashed: false }),
+  Strong: Object.freeze({ colour: '#e2603e', dialTurn: 1, linkOpacity: 0.72, linkDashed: false }),
+  Moderate: Object.freeze({ colour: '#e9a83b', dialTurn: 0.5, linkOpacity: 0.5, linkDashed: true }),
+  Low: Object.freeze({ colour: '#86c3cc', dialTurn: 0.25, linkOpacity: 0.32, linkDashed: false }),
 });
 
 // Colours of the clarity marks. Selected Crop Trees keep the page's gold. Potential (engine candidate) trees match the stand
@@ -450,9 +448,20 @@ export const INSPECT_COLOURS = Object.freeze({
   freed: '#ffe1b9',
   opened: '#fff1d6',
   trueMark: '#eef3e6',
-  wire: '#f5d57a',
   shaft: '#ffe4be',
 });
+
+// The key uses the same floor-ring styles as createInspectionLayer. Consumers can show every descriptor or filter by key.
+export const STAND_INSPECTION_RING_LEGEND = Object.freeze([
+  { key: 'selected', label: 'Selected tree', colour: BASE_RING_STYLES.selected.rim },
+  { key: 'crop', label: 'Crop Tree', colour: BASE_RING_STYLES.crop.rim },
+  { key: 'habitat', label: 'Habitat Tree', colour: BASE_RING_STYLES.habitat.rim },
+  ...BASE_RING_STYLES.competitor.rims.map((colour, i) => ({ key: 'competitor-' + (i + 1), label: 'Rival ' + (i + 1), colour })),
+  { key: 'potentialCrop', label: 'Crop candidate', colour: INSPECT_COLOURS.potentialCrop },
+  { key: 'potentialHabitat', label: 'Habitat candidate', colour: INSPECT_COLOURS.potentialHabitat },
+  { key: 'large', label: 'Large neighbour', colour: INSPECT_COLOURS.large, dashed: true },
+  { key: 'freed', label: 'Fell preview', colour: INSPECT_COLOURS.freed, dashed: true },
+].map(Object.freeze));
 
 // Floor Light & Sun Shafts: Off / Light Map / Light + Sun Shafts. The light map drapes the engine's own light cells (their
 // light index from the engine, colour and opacity from the page's light ramp) under the inspected patch; the sun shafts stand
@@ -607,8 +616,11 @@ export function tagSpecOf(info) {
   let label = shortSpeciesOf(info.speciesLabel) + ' ' + cmText(info.dbhCm);
   let colour = '#c9d6c9';
   let dashed = false;
-  if (info.role === 'focal' || info.role === 'crop') { glyph = '◆'; label = cmText(info.dbhCm); colour = INSPECT_COLOURS.crop; }
-  else if (info.role === 'habitat') { glyph = '⬢'; label = cmText(info.dbhCm); colour = '#b7eab9'; }
+  if (info.role === 'crop' || (info.role === 'focal' && info.selected === '◆')) {
+    glyph = '◆'; label = cmText(info.dbhCm); colour = INSPECT_COLOURS.crop;
+  } else if (info.role === 'habitat' || (info.role === 'focal' && info.selected === '⬢')) {
+    glyph = '⬢'; label = cmText(info.dbhCm); colour = INSPECT_COLOURS.habitat;
+  }
   else if (info.role === 'potentialCrop') { glyph = '◇'; label = cmText(info.dbhCm); colour = INSPECT_COLOURS.potentialCrop; dashed = true; }
   else if (info.role === 'potentialHabitat') { glyph = '⬡'; label = cmText(info.dbhCm); colour = INSPECT_COLOURS.potentialHabitat; dashed = true; }
   const text = glyph + ' ' + label;
@@ -2163,7 +2175,6 @@ export function createInspectionLayer(options) {
   });
   const lightCells = Array.isArray(options.lightCells) ? options.lightCells : [];
   let lightMode = LIGHT_MODES.includes(options.lightMode) ? options.lightMode : DEFAULT_LIGHT_MODE;
-  let topWire = options.topWire !== false;
   // Where a tree is drawn: its blown-up place when this layer moves it, else its true place.
   function placeOf(tree) {
     const p = placements.get(tree.treeId);
@@ -2650,8 +2661,10 @@ export function createInspectionLayer(options) {
     competitorRanks: new Map(model.competitors.map((c) => [c.treeId, c.rank])),
   });
   const ringMaterials = new Map(); // style key -> { fill, rim }
+  const ringKeys = new Set();
   function ringMaterialsFor(tree) {
     const style = baseRingStyleOf(tree ? ringRoleOf(tree, ringContext) : null);
+    if (tree) ringKeys.add(style.key);
     let pair = ringMaterials.get(style.key);
     if (!pair) {
       pair = {
@@ -2673,8 +2686,11 @@ export function createInspectionLayer(options) {
   // The marks sit at the tree's drawn place (its blown-up place inside the inspection). Crop, Habitat and competitor trees
   // keep their role-coloured crown footprint; potential trees a bright solid ring, large trees a quiet dashed one; ordinary trees a bark disc.
   function addFloorMarks(tree, outer = false) {
-    const role = inspectRoleOf(tree, roleContext);
-    const look = role === 'ordinary' ? 'bark-disc' : role === 'potentialCrop' || role === 'potentialHabitat' || role === 'large' ? role : null;
+    const role = tree.treeId === model.crop.treeId
+      ? inspectRoleOf(tree, { ...roleContext, cropTreeId: null, focalDbhCm: null })
+      : inspectRoleOf(tree, roleContext);
+    const look = role === 'ordinary' && tree.treeId !== model.crop.treeId ? 'bark-disc' : role === 'potentialCrop' || role === 'potentialHabitat' || role === 'large' ? role : null;
+    if (look && look !== 'bark-disc') ringKeys.add(look);
     const { fill, rim, dashed } = look ? lookMaterialsFor(look) : ringMaterialsFor(tree);
     const markR = look === 'bark-disc' ? barkDiscRadiusM(tree) : tree.radiusM;
     const at = placeOf(tree);
@@ -2713,7 +2729,7 @@ export function createInspectionLayer(options) {
   for (const e of ringEntries) addFloorMarks(e.tree, e.outer);
 
   // ---- Inspect Stand clarity marks (2026-12-10) ----
-  const clarity = { sleeves: 0, sleevesSkipped: 0, links: 0, trueMarks: 0, previewFelled: 0, lightCells: 0, openedLightCells: 0, shafts: 0, topWire: 0 };
+  const clarity = { sleeves: 0, sleevesSkipped: 0, links: 0, trueMarks: 0, previewFelled: 0, lightCells: 0, openedLightCells: 0, shafts: 0 };
   // One upright unit cylinder (base at 0, top at 1) shared by the trunk sleeves and the preview stumps.
   const unitCylinder = track('geometry:clarity-cylinder', new CylinderGeometry(1, 1, 1, 18));
   unitCylinder.translate(0, 0.5, 0);
@@ -2801,6 +2817,7 @@ export function createInspectionLayer(options) {
       fill.renderOrder = INSPECTION_ORDER.rim;
       fill.raycast = () => {};
       group.add(stump, freed, fill);
+      ringKeys.add('freed');
       clarity.previewFelled += 1;
       continue;
     }
@@ -2914,30 +2931,11 @@ export function createInspectionLayer(options) {
     }
   }
 
-  // (e) Crop Top Wire: a dashed gold ring at the Crop Tree's recorded height, so a taller rival's crown reads above it.
-  const wireGroup = new Group();
-  wireGroup.name = 'inspection-top-wire';
-  group.add(wireGroup);
-  {
-    const wireMaterial = dashedMaterial('top-wire', INSPECT_COLOURS.wire, 0.6, 0.7, 0.45);
-    const y = groundAt(cropAt.xM, cropSceneZ) + model.crop.heightM;
-    const r = Math.max(4, blowUpEdges.radiusM * 0.6);
-    const pts = [];
-    for (let i = 0; i < 64; i += 1) {
-      const a = (i / 64) * Math.PI * 2;
-      pts.push(cropAt.xM + Math.cos(a) * r, y, cropSceneZ + Math.sin(a) * r);
-    }
-    const wire = addLine(pts, wireMaterial, INSPECTION_ORDER.link, true);
-    group.remove(wire);
-    wireGroup.add(wire);
-    clarity.topWire = 1;
-  }
-  function syncLightAndWire() {
+  function syncLight() {
     lightGroup.visible = lightMode !== 'off' && lightCells.length > 0;
     shaftGroup.visible = lightMode === 'shafts' && lightCells.length > 0;
-    wireGroup.visible = topWire;
   }
-  syncLightAndWire();
+  syncLight();
 
   // ---- What the screen overlay needs (pure data, scene coordinates of the drawn places) ----
   const conifer = (t) => /spruce|pine|larch|fir\b|cedar|hemlock/i.test(String(t.speciesId || '') + ' ' + String(t.speciesLabel || ''));
@@ -3061,7 +3059,7 @@ export function createInspectionLayer(options) {
       return new Set([...drawnTreeIds, ...batchTrees.stump, ...fadedIds]);
     },
     // Inspect Stand clarity: the blow-up in use, the scene shift of a moved tree ({ dx, dy, dz } or null), the light mode
-    // (Off / Light Map / Light + Sun Shafts), the Crop Top Wire, and the per-tree data the screen overlay draws from.
+    // (Off / Light Map / Light + Sun Shafts), and the per-tree data the screen overlay draws from.
     get blowUp() { return blowUp; },
     shiftOf(treeId) { return shifts.get(treeId) || null; },
     get lightMode() { return lightMode; },
@@ -3069,22 +3067,16 @@ export function createInspectionLayer(options) {
     setLightMode(mode) {
       if (tracker.disposed || !LIGHT_MODES.includes(mode)) return false;
       lightMode = mode;
-      syncLightAndWire();
+      syncLight();
       return true;
     },
-    get topWire() { return topWire; },
-    setTopWire(on) {
-      if (tracker.disposed) return false;
-      topWire = Boolean(on);
-      syncLightAndWire();
-      return true;
-    },
+    ringKeys: Object.freeze([...ringKeys]),
     overlayItems() { return overlayList; },
     get disposed() { return tracker.disposed; },
     stats() {
       return { ...counts, fadedTrees: fadedIds.size, fadeableTrees: fadeableIds.size, ghostStrength, progress, liveResources: tracker.size, disposed: tracker.disposed,
         released: tracker.releasedLabels().length, failedReleases: tracker.failedReleases,
-        clarity: { ...clarity, blowUp, movedTrees: shifts.size, lightMode, lightVisible: lightGroup.visible, shaftsVisible: shaftGroup.visible, topWire,
+        clarity: { ...clarity, blowUp, movedTrees: shifts.size, lightMode, lightVisible: lightGroup.visible, shaftsVisible: shaftGroup.visible,
           felledPreview: [...sets.felled] } };
     },
     dispose() {
@@ -3216,9 +3208,6 @@ function stemShapeOf(it) {
   const r = Math.max(0.05, (isNumber(it.dbhCm) ? it.dbhCm : 30) / 200);
   return Object.freeze({ kind: 'frustum', x: it.x, z: it.z, y0: it.y, r0: r, y1: it.y + top, r1: r, axis: [[it.x, it.y, it.z], [it.x, it.y + top, it.z]] });
 }
-function pathOf(hull) {
-  return 'M' + hull.map(([x, y]) => px(x) + ' ' + px(y)).join(' L') + ' Z';
-}
 // Trees the inspection draws solid; only these can take a Preview Fell click (see nearestTreeAt).
 const SOLID_ROLES = new Set(['focal', 'rival', 'crop']);
 
@@ -3250,7 +3239,7 @@ function markerShape(mk, x, y) {
 }
 
 const ROLE_WORDS = Object.freeze({
-  focal: 'Crop Tree (inspected)', crop: 'Selected Crop Tree', habitat: 'Selected Habitat Tree',
+  focal: 'Inspected tree', crop: 'Selected Crop Tree', habitat: 'Selected Habitat Tree',
   potentialCrop: 'Potential Crop Tree (engine candidate)', potentialHabitat: 'Potential Habitat Tree (engine candidate)',
   large: 'Large neighbour', ordinary: 'Neighbour',
 });
@@ -3260,7 +3249,8 @@ export function inspectReadoutLines(item, lightAvailable) {
   if (!item) return [];
   const fixed1 = (v) => (isNumber(v) ? v.toFixed(1) : '–');
   const selectedWord = item.selected === '◆' ? ' · ' + ROLE_WORDS.crop : item.selected === '⬢' ? ' · ' + ROLE_WORDS.habitat : '';
-  const role = item.role === 'rival' ? 'Rival ' + item.rank + ' · ' + item.strength + selectedWord : ROLE_WORDS[item.role] || 'Tree';
+  const role = item.role === 'rival' ? 'Rival ' + item.rank + ' · ' + item.strength + selectedWord :
+    item.role === 'focal' ? ROLE_WORDS.focal + selectedWord : ROLE_WORDS[item.role] || 'Tree';
   const lines = [(item.label || item.treeId) + (item.speciesLabel ? ' · ' + item.speciesLabel : '') + ' · ' + role];
   lines.push('DBH ' + (isNumber(item.dbhCm) ? Math.round(item.dbhCm) : '–') + ' cm · height ' + fixed1(item.heightM) + ' m · crown radius ' +
     fixed1(item.radiusM) + ' m · crown base ' + fixed1(item.crownBaseM) + ' m');
@@ -3270,7 +3260,7 @@ export function inspectReadoutLines(item, lightAvailable) {
     } else {
       const share = isNumber(item.sharePercent) ? 'Crowding share ' + Math.round(item.sharePercent) + '% (' + item.strength + ')' : 'Rank ' + item.rank + ' (' + item.strength + ')';
       const dh = isNumber(item.overtopM) ? (item.overtopM > 0 ? '+' + item.overtopM.toFixed(1) + ' m taller than' : Math.abs(item.overtopM).toFixed(1) + ' m below')
-        + ' the Crop Tree' : '';
+        + ' the inspected tree' : '';
       lines.push(share + (dh ? ' · ' + dh : ''));
     }
   }
@@ -3358,7 +3348,7 @@ function floorDiscTargetOf(it, project) {
 
 // Everything the overlay draws for one frame, as SVG markup plus what was drawn (for tests and diagnostics).
 // input: { items (layer.overlayItems()), project(x, y, z) -> { x, y } (view pixels), pxPerM (orthographic pixels per metre),
-// viewport { width, height, top, bottom, left }, tagMode ('hover' | 'ranked'), hoverId, topWire, lightAvailable }.
+// viewport { width, height, top, bottom, left }, tagMode ('hover' | 'ranked'), hoverId, lightAvailable }.
 // Returns { markup, tags (laid out), targets (hover / click areas), rims, callouts, markers, readout, readoutBox }.
 export function inspectOverlayMarkup(input = {}) {
   const items = Array.isArray(input.items) ? input.items : [];
@@ -3367,8 +3357,7 @@ export function inspectOverlayMarkup(input = {}) {
   const viewport = input.viewport || { width: 1280, height: 720, top: 0, bottom: TAG_LAYOUT.bottomBarPx };
   const tagMode = TAG_MODES.includes(input.tagMode) ? input.tagMode : DEFAULT_TAG_MODE;
   const hoverId = input.hoverId || null;
-  const svg = { pool: [], rims: [], markers: [], callouts: [], leaders: [], tags: [], readout: [] };
-  const rims = [];
+  const svg = { pool: [], markers: [], callouts: [], leaders: [], tags: [], readout: [] };
   const callouts = [];
   const markers = [];
   const targets = [];
@@ -3397,15 +3386,7 @@ export function inspectOverlayMarkup(input = {}) {
       // pointer is on that disc and goes the moment it leaves.
       targets.push(floorDiscTargetOf(it, project));
     }
-    if (it.role === 'rival' && !it.felled && it.strength && sil.hull.length >= 3) {
-      const c = RIVAL_CODING[it.strength];
-      const d = pathOf(sil.hull);
-      svg.rims.push('<path d="' + d + '" fill="none" stroke="#0b120e" stroke-opacity="0.55" stroke-width="' + px(c.rimPx + 2) + '" stroke-linejoin="round"/>');
-      svg.rims.push('<path d="' + d + '" fill="none" stroke="' + c.colour + '" stroke-width="' + c.rimPx + '" stroke-linejoin="round"' +
-        (c.rimDash ? ' stroke-dasharray="' + c.rimDash + '"' : '') + ' data-rim="' + it.strength + '" data-tree="' + escapeXml(it.treeId) + '"/>');
-      rims.push(Object.freeze({ treeId: it.treeId, strength: it.strength, widthPx: c.rimPx, dash: c.rimDash, hull: sil.hull }));
-    }
-    if (input.topWire && it.role === 'rival' && !it.felled && isNumber(it.overtopM) && it.overtopM > 0) {
+    if (it.role === 'rival' && !it.felled && isNumber(it.overtopM) && it.overtopM > 0) {
       const b = project(it.x, it.y + it.heightM + INSPECTION_DISPLAY.badgeLiftM, it.z);
       const text = '▲ +' + it.overtopM.toFixed(1) + 'm';
       svg.callouts.push('<text x="' + px(b.x + 18) + '" y="' + px(b.y + 4) + '" font-size="11" font-weight="700" fill="#ffe0b5" stroke="#10171a" stroke-width="3" ' +
@@ -3413,7 +3394,12 @@ export function inspectOverlayMarkup(input = {}) {
       callouts.push(Object.freeze({ treeId: it.treeId, text }));
     }
     // Crown-top marker. A ranked selected Crop / Habitat Tree keeps its gold / green marker, beside its rank badge.
-    const markerRole = it.role === 'rival' ? (it.selected === '◆' ? 'crop' : it.selected === '⬢' ? 'habitat' : null) : it.role;
+    let markerRole = it.role;
+    if (it.role === 'rival' || it.role === 'focal') {
+      if (it.selected === '⬢') markerRole = 'habitat';
+      else if (it.selected === '◆') markerRole = it.role === 'focal' ? 'focal' : 'crop';
+      else markerRole = null;
+    }
     const mk = markerOf(markerRole);
     if (mk) {
       svg.markers.push(markerShape(mk, it.role === 'rival' ? top.x - 16 : top.x, top.y - 10));
@@ -3442,7 +3428,7 @@ export function inspectOverlayMarkup(input = {}) {
       const p = project(hoveredItem.x + Math.cos(a) * hoveredItem.radiusM, hoveredItem.y + 0.05, hoveredItem.z + Math.sin(a) * hoveredItem.radiusM);
       pts.push(px(p.x) + ',' + px(p.y));
     }
-    svg.pool.push('<polygon points="' + pts.join(' ') + '" fill="#0c101c" fill-opacity="0.32" stroke="#ffe8c8" stroke-width="1.6" stroke-dasharray="6 4" data-pool="' +
+    svg.pool.push('<polygon points="' + pts.join(' ') + '" fill="#0c101c" fill-opacity="0.32" data-pool="' +
       escapeXml(hoveredItem.treeId) + '"/>');
     const { left, top, w, h } = readoutBox;
     svg.readout.push('<g data-readout=""><rect x="' + left + '" y="' + top + '" width="' + w + '" height="' + h + '" rx="8" fill="#0d1916" fill-opacity="0.9" stroke="#eef3e6" stroke-opacity="0.35"/>');
@@ -3452,17 +3438,17 @@ export function inspectOverlayMarkup(input = {}) {
     });
     svg.readout.push('</g>');
   }
-  const markup = [...svg.pool, ...svg.rims, ...svg.markers, ...svg.callouts, ...svg.leaders, ...svg.tags, ...svg.readout].join('');
-  return Object.freeze({ markup, tags: placed, targets: Object.freeze(targets), rims: Object.freeze(rims), callouts: Object.freeze(callouts),
+  const markup = [...svg.pool, ...svg.markers, ...svg.callouts, ...svg.leaders, ...svg.tags, ...svg.readout].join('');
+  return Object.freeze({ markup, tags: placed, targets: Object.freeze(targets), callouts: Object.freeze(callouts),
     markers: Object.freeze(markers), readout: Object.freeze(readout), readoutBox });
 }
 
-// The Inspect Stand overlay: only the SVG layer over the stand canvas (rims, markers, callouts, tags, hover readout). Since
+// The Inspect Stand overlay: only the SVG layer over the stand canvas (markers, callouts, tags, hover readout). Since
 // the inspection HUD cleanup (2026-12-11) it adds NO controls or notes to the page: the large floating panel of Floor light /
 // Tags / Spread / Crop top buttons and its long key note covered the Crop Tree and its rivals, so it is gone. What is left on
 // the page is the compact "Inspecting ..." pill with its Close button (multi.html); tags are toggled with T, the floor light is
 // chosen in the Overlays menu, and the spread is fixed at PATCH_BLOW_UP.open.
-// options: { host (the stand view container), state: { lightMode, lightAvailable, tagMode, blowUp, topWire } }. Without a DOM
+// options: { host (the stand view container), state: { lightMode, lightAvailable, tagMode, blowUp } }. Without a DOM
 // (Node) it draws nothing but still lays the overlay out, so update() can be tested. dispose() removes everything it added.
 export function createInspectStandOverlay(options = {}) {
   const host = options.host && typeof options.host.insertAdjacentHTML === 'function' ? options.host : null;
@@ -3483,7 +3469,7 @@ export function createInspectStandOverlay(options = {}) {
   let last = null;
   let state = {};
 
-  // The inspection's display state ({ lightMode, lightAvailable, tagMode, blowUp, topWire }), kept for diagnostics only:
+  // The inspection's display state ({ lightMode, lightAvailable, tagMode, blowUp }), kept for diagnostics only:
   // there are no page controls to update any more.
   function sync(next) {
     state = { ...state, ...(next || {}) };
