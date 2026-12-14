@@ -132,8 +132,8 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
       // For the hawthorns the two reference heights are equal (scale 1). Oak Pass 3 (view25d-oak-pass3-single-lod0-20261212): the
       // interior form's reference is 20 m (oak Pass 2's was 22 m), so its reach is compared at the layout's 20 m. Beech Pass 5
       // (view25d-beech-pass5-20261214): the hedgerow beeches draw the WOODLAND form (its reference height is 12.1 m; the
-      // pilot beech's was 23 m), never the open-grown form; the hedgerow layer narrows the beech crown horizontally by crownFitXZ, so
-      // the DRAWN reach (crown vertices x crownFitXZ) is compared at 23 m.
+      // pilot beech's was 23 m), never the open-grown form; the hedgerow layer fits both beech nodes horizontally, so
+      // the DRAWN reach (wood and spray vertices x crownFitXZ) is compared at 23 m.
       if (modelId === 'oak') {
         assert.equal(m.reference.heightM, 20, 'oak LOD' + lod + ' is the oak Pass 4 woodland form (reference height 20 m)');
         assert.ok(m.lod === 0 && m.source === 'exports/sessile-oak-woodland-pass4.glb', 'the hedgerow oak draws the Pass 4 woodland model at every distance');
@@ -150,7 +150,7 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
       for (const p of m.primitives) {
         const pos = p.geometry.attributes.position;
         for (let i = 0; i < pos.count; i++) {
-          const r = Math.hypot(pos.getX(i), pos.getZ(i)) * toLayout * (p.node === 'Crown' ? fit : 1);
+          const r = Math.hypot(pos.getX(i), pos.getZ(i)) * toLayout * (p.node === 'Crown' || m.speciesId === 'beech' ? fit : 1);
           if (r > maxR) maxR = r;
         }
       }

@@ -269,6 +269,40 @@ for (const item of standItems) {
 const displayYaw = (id) => ((G.visualHash(id) >>> 8) % 3600) * ((Math.PI * 2) / 3600);
 ok(maxErr < 1e-5 && standItems.every((it) => Math.abs(recOf(it.treeId).dims.yaw - displayYaw(it.treeId)) < 1e-12 && recOf(it.treeId).edgeFacing === null),
   `engine heightM / dbhCm / crownBaseM / radiusM alone drive the separate Trunk and Crown transforms of both forms through their own measured reference (max transform error ${maxErr.toExponential(2)}); both forms keep the display yaw`);
+// Stress both forms at short / tall heights and opposing crown proportions. Measure actual wood and
+// spray reach in each quarter of the crown, in the tilted stem frame so yaw and terrain cannot hide drift.
+const extremes = [
+  { heightM: 6, dbhCm: 12, radiusM: 1.25, crownBaseM: 1.5 },
+  { heightM: 32, dbhCm: 85, radiusM: 7, crownBaseM: 18 },
+];
+const probes = extremes.flatMap((dims, i) => [2, 30].map((x) => beechItem('stress-' + i + '-' + x, x, 15 + i * 30, dims)));
+const stress = G.buildStandScene({ ...standFrame, visibleAreas: [{ ...standArea, items: probes }] }, prims);
+for (const item of probes) {
+  const rec = stress.assetLayer.records.find((r) => r.treeId === item.treeId);
+  assert.equal(rec.growthForm, item.xM === 2 ? 'open' : 'interior');
+  const trunk = new Matrix4().fromArray(rec.trunkMatrix);
+  const crown = new Matrix4().fromArray(rec.crownMatrix);
+  const stemFrame = new Matrix4().extractRotation(trunk).copyPosition(trunk).invert();
+  const reach = {};
+  for (const p of modelOf(rec.growthForm).primitives) {
+    const local = stemFrame.clone().multiply(p.node === 'Trunk' ? trunk : crown);
+    const quarters = reach[p.node] = [0, 0, 0, 0];
+    const v = new Vector3();
+    for (let k = 0; k < p.position.length; k += 3) {
+      v.fromArray(p.position, k).applyMatrix4(local);
+      if (v.y < item.crownBaseM || v.y > item.heightM) continue;
+      const q = (v.x < 0 ? 1 : 0) + (v.z < 0 ? 2 : 0);
+      quarters[q] = Math.max(quarters[q], Math.hypot(v.x, v.z));
+    }
+  }
+  // The sprays extend past their supporting branches. Guard against detached outer lobes or exposed scaffolds.
+  reach.Trunk.forEach((wood, q) => {
+    const ratio = wood / reach.Crown[q];
+    assert.ok(ratio > 0.5 && ratio < 1.1, item.treeId + ' quarter ' + q + ' branch/spray reach ' + ratio);
+  });
+}
+stress.dispose();
+ok(true, 'both beech forms retain branch support in all four crown quarters at 6 m and 32 m');
 const st = layer.stats();
 const lod0Batches = (form) => layer.meshes.filter((m) => m.userData.speciesId === BEECH && m.userData.lod === 0 && m.visible && m.userData.growthForm === form);
 const N = standItems.length;
@@ -420,6 +454,7 @@ ok(reduced && beechFoliage.every((m) => !m.transparent && m.opacity === 1 && m.a
   });
   const hLayer = G.buildHedgerowTreesLayer({ available: true, footprint: { minXM: 0, maxXM: 100, minZM: 0, maxZM: 100 }, trees: hTrees }, () => 0, h);
   const v = new Vector3();
+  const transforms = new Map();
   const reachOf = { Crown: {}, Trunk: {} };
   for (const mesh of hLayer.resources().instancedMeshes) {
     const pos = mesh.geometry.getAttribute('position');
@@ -427,25 +462,23 @@ ok(reduced && beechFoliage.every((m) => !m.transparent && m.opacity === 1 && m.a
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, mi);
       const t = hTrees.find((tr) => Math.abs(tr.xM - mi.elements[12]) < 1e-6 && Math.abs(-tr.zM - mi.elements[14]) < 1e-6);
+      assert.ok(t);
+      if (!transforms.has(t)) transforms.set(t, {});
+      transforms.get(t)[mesh.userData.node] = mi.clone();
       let r = 0;
       for (let k = 0; k < pos.count; k++) { v.fromBufferAttribute(pos, k).applyMatrix4(mi); r = Math.max(r, Math.hypot(v.x - t.xM, v.z + t.zM)); }
       reachOf[mesh.userData.node][mesh.userData.model] = Math.max(reachOf[mesh.userData.node][mesh.userData.model] || 0, r / t.h);
     }
   }
+  for (const tree of hTrees) {
+    const { Trunk, Crown } = transforms.get(tree);
+    assert.ok(Trunk && Crown && Trunk.equals(Crown), tree.model + ' wood and sprays share the same fitted pose');
+    assert.ok(Math.abs(Trunk.elements[5] * REF.interior.heightM - tree.h) < 1e-5, 'fit preserves height');
+  }
   const env = (id) => G.HEDGEROW_MODEL_MAP[id].crownEnvelopeRatio;
-  // Pass 5 keeps every branch in the Trunk node, which the hedgerow layer scales uniformly (only the Crown sprays are narrowed by
-  // crownFitXZ). Record the drawn branch reach per metre of height: it equals the woodland model's own Trunk reach / reference
-  // height, i.e. it is NOT narrowed to the envelope (open issue reported in the Pass 5 build handoff; surround.js is frozen).
-  const ownTrunkRatio = (() => {
-    let r = 0;
-    for (const p of prims.assets.modelFor(BEECH, 'mature').primitives.filter((q) => q.node === 'Trunk')) {
-      const pos = p.geometry.getAttribute('position');
-      for (let k = 0; k < pos.count; k++) r = Math.max(r, Math.hypot(pos.getX(k), pos.getZ(k)));
-    }
-    return r / REF.interior.heightM;
-  })();
-  ok(ids.every((id) => reachOf.Crown[id] <= env(id) + 1e-6 && reachOf.Crown[id] > 0.995 * env(id) && Math.abs(reachOf.Trunk[id] - ownTrunkRatio) < 2e-3),
-    `drawn hedgerow beech crowns (sprays) reach ${ids.map((id) => reachOf.Crown[id].toFixed(4)).join(' / ')} x h, inside the layout envelope ${ids.map((id) => env(id).toFixed(4)).join(' / ')} x h; the Trunk node keeps the uniform scale, so its branches reach ${ids.map((id) => reachOf.Trunk[id].toFixed(4)).join(' / ')} x h (the model's own ${ownTrunkRatio.toFixed(4)}; not narrowed - open issue)`);
+  ok(ids.every((id) => reachOf.Crown[id] <= env(id) && reachOf.Crown[id] > 0.995 * env(id) &&
+    reachOf.Trunk[id] <= env(id) && reachOf.Trunk[id] > 0),
+    `drawn hedgerow beech sprays and branches stay inside every envelope: ${JSON.stringify(reachOf)}`);
   hLayer.dispose();
 }
 built.dispose();

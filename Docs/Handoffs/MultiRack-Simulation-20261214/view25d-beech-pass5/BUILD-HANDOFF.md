@@ -1,7 +1,7 @@
 # European beech Pass 5 — 2.5D stand view wiring — build handoff
 
 **Task:** `view25d-beech-pass5-20261214` (lane `Tools/MultiRackSitkaP1Lab`)
-**Status:** IMPLEMENTED ON TASK BRANCH — required gates PASS (see below); independent review, integration and Unity NOT done.
+**Status:** Bounded repair 1 of 1 on feature branch. Fresh independent review pending. No merge authorised.
 **Branch:** `feat/multi-2d-beech-pass5-assets-20261214` (pushed; not merged, no PR)
 **Base:** `11d7467fe5ff89c5af345b418d0a4a2e293ddc67` (= `origin/integration/2d-sim` at start; `origin/main`
 `bdeb6a324acaf4129c10fb0846faac8b64974360` untouched)
@@ -84,7 +84,7 @@ context only). Workshop never written.
 | 5 | Headless Chromium, `/multi?unlock=builder`, mixed stand (Forest Maker CustomSplit 60×48 m, 3 racks, 40 y, 650 st/ha, oak 20 % / beech 20 %, seed 20261202; 28 living beech: 20 woodland + 8 open-grown) at **1920×1080 and 1280×720**, base and candidate, host GPU (ANGLE GL, GTX 980M) | All 4 runs exit 0: **0 console / page errors, 0 WebGL errors, no page-wide overflow (X or Y)** at normal, 2× zoom, Overhead (real `T` key, overhead flag true), Stand Inspection (real crown pick + `I` key) and inspection close-up (`+`×4). Picked beech R1-35 reports tier 0, woodland form, source `exports/european-beech-woodland-pass5.glb` |
 | 6 | `git diff --name-only 11d7467f..HEAD`, `git diff --check`, `sha256sum .p0ref/SitkaLab.Core.dll`, privacy grep | see Fence / privacy below |
 
-Additional, not required: `tests/view25d-hedgerows/test-hedgerow-deblob.mjs` 44 PASS; `tests/view25d-hedgerows/test-hedgerow-hawthorn-oak-beech.mjs`
+Initial results before repair 1: `tests/view25d-hedgerows/test-hedgerow-deblob.mjs` 44 PASS; `tests/view25d-hedgerows/test-hedgerow-hawthorn-oak-beech.mjs`
 **FAIL** (open issue 1); `tests/view25d-tidy/test-tree-manifest.mjs` **FAIL** (pins `beech.pass === 4`, `revision === 'R6'`;
 outside this lane's write fence — open issue 3).
 
@@ -148,7 +148,7 @@ The runtime fallback loader is unchanged: a TREES texture failure falls back to 
   Users directories) and account names → 0 matches; provenance uses the relative workshop path.
 * Ports: servers bound ephemeral ports (e.g. 38159, 46333); 33767 / 43649 / 46593 never used; every server / browser stopped.
 
-## Open issues
+## Initial findings at 904bb8a0 (superseded by repair 1 below)
 
 1. **Hedgerow beech branches exceed the surround clearance envelope (regression, not fixed — needs a decision).** Pass 5 keeps all
    wood in `Trunk`; the hedgerow layer narrows only the `Crown` (sprays) by `hedgerowCrownFitXZ` (0.591 / 0.616 / 0.620), so the
@@ -168,7 +168,37 @@ The runtime fallback loader is unchanged: a TREES texture failure falls back to 
 6. Workshop report status reads "Owner review candidate / decision pending"; the integration approval is recorded from the task
    packet (`BEECH_P5_INTEGRATION`). No independent review yet; frame times are single-run telemetry on one host GPU.
 
-## Next authorized step
+## Bounded repair 1 of 1
 
-Coordinator: decide open issue 1 (and 2) with the owner, route an independent reviewer to the branch head, then integrate per
-AgentWorkflow. No merge or PR was made by the builder.
+The independent review at `d6987755887ce791c12ecf6a3ffd4b9a77f93efb` returned NEEDS CHANGES on
+`904bb8a03c30c74472d2ed4cc4fe71b6d2704357`. The owner approved two exceptions for hedgerow beech wood fitting
+and the Pass 5 manifest test. The changes also cover the requested beech comments and regression checks.
+
+| Role | Requested | Selected | Resolved | Executed |
+|---|---|---|---|---|
+| Repair | GPT-6.3 Astra medium | Codex GPT-6.3 Astra medium | gpt-6.3-astra medium | gpt-6.3-astra medium |
+
+Repair thread `322bb3b6-bc6d-42b0-892f-4db9ec8c0df8`. The reviewer will record the separate Gemini 4 Neon high run on the review branch.
+
+- Hedgerow beech Trunk now uses the same horizontal fit as Crown. This narrows the stem as well as the branches.
+  The height, ground contact, stand growth transforms, layout and clearance limits remain unchanged.
+- The manifest checks Pass 5, null revision, both forms, their four reference dimensions and 21,710 / 31,422 triangles.
+- U29 measures every vertex after instancing at two heights and distances for each of the three hedgerow models.
+  All six wood and spray matrix pairs matched. Zero breaches. At the 23 m reference height the maximum wood
+  radii are 4.087, 4.259 and 4.284 m against 4.98, 5.19 and 5.22 m limits. Running the new test against the old
+  renderer in memory failed on the first wood and spray matrix comparison as expected.
+- The stand test samples woodland and open forms at 6 m and 32 m with different stem diameters, crown bases
+  and radii. Within the live crown, maximum branch reach divided by maximum spray reach ranged from 0.613 to
+  0.909 across 16 quarters. The 0.5 to 1.1 guard detects gross radial drift. It cannot certify individual twig
+  contact or all possible engine dimensions. The browser images and timings above predate this repair.
+- Workshop checksums passed 7/7. The packer rebuilt beech and passed 13/13 checks. The entire generated payload
+  from the first ASSET marker through EOF matches the pre-repair file byte for byte
+  (SHA-256 `ae91173bfdd34b8c68cfcf258625cba35341a7fcd2a7513b8164b0ce9934f47f`).
+- Release build on SDK 8.0.133 produced zero warnings and errors. The default-heap graph passed with 46 modules,
+  no cycles and one module script. Hedgerow clearance passed 35/35, deblob 44/44 and tree manifest 22/22.
+- The Linux slice runner with SKIP_DRIVE=1 passed 30/30 suites including 30 U29 assertions. The pinned DLL hash,
+  privacy scan, changed paths and whitespace checks passed.
+
+## Next step
+
+Fresh independent re-review on the docs-only review branch. Stop before merging to either protected branch.

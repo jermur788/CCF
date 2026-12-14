@@ -17,10 +17,10 @@
 // and open-grown / edge forms, ONE LOD0 model each, drawn at every zoom level (no LOD1 / LOD2, no crown shell); oaks whose crown
 // reaches an exposed rack boundary (not one shared with an adjoining rack) draw the open-grown form (see "Sessile oak growth forms"); the countryside hedgerow oaks draw the
 // interior form (HEDGEROW_MODEL_MAP explains why).
-// European beech Pass 4 R6 (view25d-beech-pass4-r6-20261213): the TREES beech models are the owner-locked R6 woodland (interior) and
+// European beech Pass 5 (view25d-beech-pass5-20261214): the TREES beech models are the Pass 5 woodland (interior) and
 // exposed open-grown forms, one full-quality model each (unparented Trunk + Crown), drawn at every zoom level; beeches whose crown
 // reaches an exposed rack boundary draw the open-grown form by the same rule as oak, and the countryside hedgerow beeches draw the
-// woodland form (see "European beech Pass 4 R6").
+// woodland form (see "European beech Pass 5").
 // Sitka spruce Pass 5 (view25d-sitka-pass5-20261210): the TREES Sitka models are the owner-locked Pass 5 interior / edge /
 // open-grown forms (art variants mature / dominant / suppressed) at LOD 0 / 1 / 2, LOD2 being the workshop's 120-triangle
 // impostor. The TREES textures load as their OWN readiness group, so the V2 deadwood fallbacks and the ground never wait for
@@ -2364,7 +2364,7 @@ function failedAssetPrimitives(message, packs) {
 // (one per V2 species; Scots pine lower + shared upper/branch; the realistic TREES bark and, for Sitka, branch materials) /
 // Display-layer daylight albedo balance for realistic TREES materials (presentation only; packed COLOR_0 and textures stay untouched).
 // Calibrates Sitka Spruce Pass 6 and Sessile Oak Pass 4 (whose authored COLOR_0 tint was calibrated for dim overcast lighting)
-// beside European Beech Pass 4 R6 under the sunny Irish day rig, preserving vertexColors: true, matte Lambert shading, deep
+// beside European Beech Pass 5 under the sunny Irish day rig, preserving vertexColors: true, matte Lambert shading, deep
 // crown structure, distinct species hues (Sitka blue-green conifer, oak warm mid-green broadleaf, beech fresh sunlit green),
 // and p99 < 1.0 highlight headroom on sessile oak under both 1x unit tint and 2x focal selection tint.
 export const TREES_DAYLIGHT_BALANCE = Object.freeze({
@@ -2519,7 +2519,7 @@ export function createAssetPrimitives() {
         else m.normalMap = treesTextures[normalKey] || null;
         m.normalScale = new Vector2(p.normalScale, p.normalScale);
       } else if (Number.isFinite(p.normalScale)) {
-        // Leaf / needle atlas normal map sampled at the GLB normal scale (Sitka Pass 6, oak Pass 4, beech Pass 4 R6).
+        // Leaf / needle atlas normal map sampled at the GLB normal scale (Sitka Pass 6, oak Pass 4, beech Pass 5).
         m.normalMap = treesTextures[texKey + '-normal'] || null;
         m.normalScale = new Vector2(p.normalScale, p.normalScale);
       }
@@ -2941,7 +2941,7 @@ export function createAssetPrimitives() {
               variant: f.variant, reference: { ...f.reference }, model: formModel(OAK_SPECIES_ID, f.variant) }])) : null,
             textures: treesData.textureKeys.filter((k) => k.startsWith(OAK_SPECIES_ID + '-')).map((k) => ({ key: k, decoded: textureDecoded(k), group: 'trees' })),
           },
-          // European beech Pass 4 R6: what living beech draws now, the variant key -> growth form map (the art variants draw the
+          // European beech Pass 5: what living beech draws now, the variant key -> growth form map (the art variants draw the
           // woodland form; the open-grown variant comes from the tree manifest), every form's one model (source GLB, pin, triangles,
           // materials) and reference, and the state of each beech texture (bark, bark normal, leaf, leaf normal).
           beech: {
@@ -3027,13 +3027,8 @@ export const HEDGEROW_MIST = Object.freeze({
 // scales each model by its own reference height. The oak Pass 3 interior form fits (max radial reach 4.7 m at 20 m = 0.235 x, so
 // its crownFitXZ is 1); the open-grown form would not (7.0 m at 17.5 m = 0.40 x), so using it here needs a clearance change in
 // the countryside surround module (another work lane).
-// The hedgerow beeches draw the European beech Pass 4 R6 WOODLAND form (view25d-beech-pass4-r6-20261213; their three art variants
-// all resolve to it), never the open-grown form. The countryside layout sizes hedgerow-beech clearance for a drawn crown of at most
-// crownEnvelopeM / refHeightM = 4.98 / 5.19 / 5.22 m per 23 m (0.217 / 0.226 / 0.227 x tree height; crownEnvelopeRatio below, the
-// same numbers as SURROUND_HEDGEROW_MODELS of the countryside surround module). Both R6 crowns reach further than that per metre of
-// height, the open-grown crown much further than the woodland one, so the woodland form is used and, until the surround lane widens
-// that envelope, the hedgerow layer narrows ONLY its crown horizontally by crownFitXZ (<= 1, from the decoded model) so its drawn
-// reach stays inside the envelope and clear of the woodland border; height, trunk and textures are unchanged.
+// All three hedgerow beeches use the Pass 5 woodland form. Its Trunk contains the branches, so wood and sprays
+// share the horizontal fit to the layout envelope (4.98, 5.19 or 5.22 m at 23 m). Height and ground contact stay fixed.
 // Since the stand trees became LOD0-only (2026-12-11) the shared oak / beech hedgerow trees draw that LOD0 model, so the oak carries
 // the layout's envelope too (6.87 / 20, the countryside surround module's SURROUND_HEDGEROW_MODELS.oak) and hedgerowCrownFitXZ
 // narrows it the same way whenever a repacked oak model would reach beyond it.
@@ -3427,7 +3422,7 @@ const noHedgerowRaycast = () => {};
 // Builds the per-footprint instanced hedgerow tree group ('surround-hedgerow-trees'), sibling to 'surround'.
 // Non-pickable, presentationOnly / displayOnly, castShadow false, zero simulated trees.
 // Ground contact: places every tree at drawn ground height groundAt(xM, zM) with zero lift, preserving the authored
-// below-ground trunk burial (5 cm on Hawthorn Pass 2 and oak Pass 3, 2 cm on beech Pass 4 R6).
+// below-ground trunk burial (5 cm on Hawthorn Pass 2, oak Pass 4 and beech Pass 5).
 // dispose() is idempotent and releases ONLY the per-layer InstancedMesh instances (never shared geometries/materials/textures).
 export function buildHedgerowTreesLayer(layout, groundAt, hedgerow, options = {}) {
   const rootGroup = new Group();
@@ -3526,8 +3521,10 @@ export function buildHedgerowTreesLayer(layout, groundAt, hedgerow, options = {}
     }
     for (const prim of model.primitives) {
       const mesh = new InstancedMesh(prim.geometry, prim.material, items.length);
+      const fitWood = model.speciesId === BEECH_SPECIES_ID && prim.node === 'Trunk';
+      const transforms = prim.node === 'Crown' || fitWood ? crownMatrices : matrices;
       for (let i = 0; i < items.length; i++) {
-        mesh.setMatrixAt(i, prim.node === 'Crown' ? crownMatrices[i] : matrices[i]);
+        mesh.setMatrixAt(i, transforms[i]);
         const c = tints[i];
         mesh.setColorAt(i, colour.setRGB(c, c, c));
       }
@@ -4538,8 +4535,8 @@ export function oakGrowthFormAt(polygon, xM, zM, crownRadiusM, exposedEdges) {
   return { form: distM <= bandM ? 'open' : 'interior', distanceM: distM, bandM };
 }
 
-// ---- European beech Pass 4 R6 (presentation only) -------------------------------------------------------------------------
-// The TREES block carries the two owner-locked beech R6 forms (view25d-beech-pass4-r6-20261213), one full-quality model each: the
+// ---- European beech Pass 5 (presentation only) -------------------------------------------------------------------------
+// The TREES block carries the two beech Pass 5 forms (view25d-beech-pass5-20261214), one full-quality model each: the
 // three art variants (display hash) draw the woodland (interior) form, and the variant key the tree manifest reports for the 'open'
 // form draws the exposed open-grown form. A living beech draws the open-grown form by EXACTLY the oak rule above (oakGrowthFormAt with
 // the rack's rackExposedEdges): only when its engine crown reaches a TRUE exposed outer boundary of its rack. Interior beeches, beeches
@@ -6736,7 +6733,7 @@ export function buildStandScene(frame, primitives) {
   // rack-boundary distance, and oaks without a rack polygon (interior).
   const oakBuild = { forms: { interior: 0, open: 0 }, openSample: [], withoutPolygon: 0,
     openEdgeMinM: OAK_OPEN_EDGE_MIN_M };
-  // European beech Pass 4 R6 build diagnostics: living beeches per growth form (realistic TREES models only), each form's drawn model
+  // European beech Pass 5 build diagnostics: living beeches per growth form (realistic TREES models only), each form's drawn model
   // (source GLB, pin, triangles; null until a beech draws it), a sample of open-form beeches with their rack-boundary distance, and
   // beeches without a rack polygon (woodland form).
   const beechBuild = { trees: 0, forms: { interior: 0, open: 0 }, models: { interior: null, open: null }, openSample: [], withoutPolygon: 0 };
@@ -7140,7 +7137,7 @@ export function buildStandScene(frame, primitives) {
           let assetVariant = ASSET_TREE_VARIANTS[assetVariantIndex];
           // Sessile oak and European beech: a tree whose crown reaches an exposed boundary of its rack draws the open-grown form (only
           // while the realistic TREES models are in use: the V2 living fallback has a single shape per species). The variant that
-          // draws the open-grown form comes from the tree manifest ('open' for the oak Pass 4 and beech Pass 4 R6 blocks).
+          // draws the open-grown form comes from the tree manifest ('open' for the oak Pass 4 and beech Pass 5 blocks).
           const exposedFormSpecies = sid === OAK_SPECIES_ID || sid === BEECH_SPECIES_ID;
           const openVariant = exposedFormSpecies ? treeManifest().variantForForm(sid, 'open') : null;
           const exposedForm = openVariant && treeAssets.modelFor(sid, openVariant)
@@ -7199,7 +7196,7 @@ export function buildStandScene(frame, primitives) {
             if (oakForm.bandM === null) oakBuild.withoutPolygon += 1;
             else if (oakForm.form === 'open') sample(oakBuild.openSample, { areaId: aid, treeId: item.treeId, edgeDistanceM: round4(oakForm.distanceM), bandM: round4(oakForm.bandM) });
           }
-          // The V2 living fallback has no growthForm, so only the realistic Pass 4 R6 models are counted here.
+          // The V2 living fallback has no growthForm, so only the realistic Pass 5 models are counted here.
           if (beechForm && growthForm && beechBuild.forms[growthForm] !== undefined) {
             beechBuild.trees += 1;
             beechBuild.forms[growthForm] += 1;
@@ -8552,7 +8549,7 @@ export function buildStandScene(frame, primitives) {
     openSample: Object.freeze(oakBuild.openSample.slice()),
     withoutPolygon: oakBuild.withoutPolygon,
   });
-  // European beech Pass 4 R6: the source living beech was drawn from (the tree manifest's pass label, 'pass4' = the realistic R6
+  // European beech Pass 5: the source living beech was drawn from (the tree manifest's pass label, 'pass5' = the realistic Pass 5
   // TREES models), its texture groups, the growth forms drawn (open-grown for beeches whose crown reaches an exposed rack boundary,
   // by the oak rule), each drawn form's model (one full-quality tier at every zoom level) and a sample of open-form beeches.
   const beechDraws = (() => {
@@ -8605,7 +8602,7 @@ export function buildStandScene(frame, primitives) {
     sitka: sitkaDiag,
     // Sessile oak Pass 3 diagnostics (see oakDiag above).
     oak: oakDiag,
-    // European beech Pass 4 R6 diagnostics (see beechDiag above).
+    // European beech Pass 5 diagnostics (see beechDiag above).
     beech: beechDiag,
     assetLayer,
     // Sitka floor pack: surface, relief and scatter per rack, and the rack corridor with its drawn strip modules (read-only).

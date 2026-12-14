@@ -72,16 +72,24 @@ ok(sitka.blockKey === 'sitka' && oak.blockKey === 'oak' && beech.blockKey === 'b
   JSON.stringify(Object.keys(oak.forms)) === '["interior","open"]' && oak.revision === null && oak.pass === 4 &&
   JSON.stringify(oak.formOfVariant) === '{"dominant":"interior","mature":"interior","open":"open","suppressed":"interior"}' &&
   beech.singleModel === false && JSON.stringify(Object.keys(beech.forms)) === '["interior","open"]' && JSON.stringify(beech.retiredForms) === '[]' &&
-  beech.pass === 4 && beech.revision === 'R6' &&
+  beech.pass === 5 && beech.revision === null &&
   JSON.stringify(beech.formOfVariant) === '{"dominant":"interior","mature":"interior","open":"open","suppressed":"interior"}',
-  'form maps: Sitka Pass 6 mature / dominant / suppressed -> interior / edge / open; oak Pass 4 art variants -> woodland (interior), open -> open; beech Pass 4 R6 art variants -> woodland (interior), open -> open-grown');
-ok(manifest.passLabel('sessile-oak') === 'pass4' && manifest.passLabel('sitka-spruce') === 'pass6' && manifest.passLabel('beech') === 'pass4' &&
+  'form maps: Sitka Pass 6 mature / dominant / suppressed -> interior / edge / open; oak Pass 4 art variants -> woodland (interior), open -> open; beech Pass 5 art variants -> woodland (interior), open -> open-grown');
+for (const [form, heightM, dbhM, crownBaseM, crownRadiusM, triangles] of [
+  ['interior', 12.1, 0.427, 5.284, 3.5, 21710],
+  ['open', 11.7, 0.634, 3.837, 5.5, 31422],
+]) {
+  const model = trees.models[beech.forms[form].modelKey];
+  assert.deepEqual({ ...model.reference }, { heightM, dbhM, crownBaseM, crownRadiusM });
+  assert.equal(model.triangles, triangles, 'Pass 5 beech ' + form);
+}
+ok(manifest.passLabel('sessile-oak') === 'pass4' && manifest.passLabel('sitka-spruce') === 'pass6' && manifest.passLabel('beech') === 'pass5' &&
   manifest.passLabel('downy-birch') === null && M.createTreeManifest(null).passLabel('sessile-oak') === null,
-  'passLabel: the diagnostics pass label comes from the packed block (oak pass4, Sitka pass6, beech pass4; null without a block)');
+  'passLabel: the diagnostics pass label comes from the packed block (oak pass4, Sitka pass6, beech pass5; null without a block)');
 ok(manifest.variantForForm('sessile-oak', 'open') === G.OAK_OPEN_VARIANT && manifest.variantForForm('sessile-oak', 'interior') === 'mature' &&
   manifest.variantForForm('beech', 'open') === 'open' && manifest.variantForForm('beech', 'interior') === 'mature' && manifest.variantForForm('beech', 'edge') === null &&
   manifest.variantForForm('sitka-spruce', 'edge') === 'dominant',
-  'variantForForm: the oak open-grown variant is OAK_OPEN_VARIANT; the beech R6 open-grown variant is open, its woodland form mature; beech has no edge variant');
+  'variantForForm: the oak open-grown variant is OAK_OPEN_VARIANT; the beech Pass 5 open-grown variant is open, its woodland form mature; beech has no edge variant');
 
 // ---- C. LOD0 resolution ------------------------------------------------------------------------------------------------
 ok(M.TREE_LOD === 0 && G.ASSET_TREE_LOD === M.TREE_LOD && manifest.lod === 0 && JSON.stringify(manifest.treeLods) === '[0]' &&
