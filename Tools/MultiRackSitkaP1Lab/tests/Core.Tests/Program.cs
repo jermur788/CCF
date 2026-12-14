@@ -494,6 +494,7 @@ BrowseFormDamageTests.Register();
 Demo1ExtractionCorridorTests.Register();
 int result = args is ["--quick-mark"]
     ? T.RunAll(name => name.StartsWith("Quick-Mark", StringComparison.Ordinal) ||
+        name.StartsWith("CPC calibration:", StringComparison.Ordinal) || name.StartsWith("CCV neighbours:", StringComparison.Ordinal) ||
         name.StartsWith("multi MA-E01:", StringComparison.Ordinal) || name.StartsWith("extrapolation:", StringComparison.Ordinal))
     : T.RunAll();
 Directory.Delete(scratch, recursive: true);

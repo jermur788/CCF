@@ -5,7 +5,7 @@ namespace SitkaP1.Ui;
 
 internal sealed partial class PlayerApi
 {
-    private sealed record QuickMarkRequest(MultiAreaFence? Fence, string? Scope, int? RackIndex = null);
+    private sealed record QuickMarkRequest(MultiAreaFence? Fence, string? Scope, int? RackIndex = null, string? PreviewKey = null);
 
     private void AddQuickMarkRoutes()
     {
@@ -49,7 +49,7 @@ internal sealed partial class PlayerApi
         try
         {
             RequireQuickMarkWoodland(active);
-            return active.Session.StageQuickMark(request.Fence!, request.Scope, request.RackIndex);
+            return active.Session.StageQuickMark(request.Fence!, request.Scope, request.RackIndex, request.PreviewKey);
         }
         catch (P1Refusal refusal)
         {

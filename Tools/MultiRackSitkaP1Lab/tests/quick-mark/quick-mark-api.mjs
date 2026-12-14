@@ -65,7 +65,18 @@ try {
     assert.deepEqual(await view(), before);
     pass(count + ' racks, read-only stand and rack previews and invalid index refusal');
 
-    await api('quick-mark/stage', request);
+    assert.match(p.previewKey, /^[0-9a-f]{64}$/);
+    const stage = { ...request, previewKey: p.previewKey };
+    for (const mismatch of [request, { ...stage, previewKey: 'invalid' },
+      { ...stage, scope: 'rack', rackIndex: 1 },
+      { ...stage, scope: 'rack', rackIndex: 0, previewKey: rack.previewKey }]) {
+      const refusal = await api('quick-mark/stage', mismatch, 409);
+      assert.equal(refusal.refusal.code, 'QuickMarkPreviewStale');
+    }
+    assert.deepEqual(await view(), before);
+    pass(count + ' racks, missing, altered, wrong scope and wrong rack keys refused');
+
+    await api('quick-mark/stage', stage);
     const after = await view();
     assert.deepEqual(after.pending.map(o => o.treeId), p.fellTreeIds);
     assert.equal(after.approved, null);
@@ -80,11 +91,23 @@ try {
     }
     pass(count + ' racks, exact marks and Pending orders with zero execution');
     for (const verb of ['preview', 'stage']) {
-      const stale = await api('quick-mark/' + verb, request, 409);
+      const stale = await api('quick-mark/' + verb, verb === 'stage' ? stage : request, 409);
       assert.equal(stale.refusal.code, 'PlayerPlanStateStale');
     }
     assert.deepEqual(await view(), after);
     pass(count + ' racks, stale preview and stage refused without changes');
+
+    await api('plan/approve', { fence: fenceOf(after) });
+    const approved = await view();
+    assert.deepEqual(approved.approved.orders.map(o => o.treeId).sort(), [...p.fellTreeIds].sort());
+    const { planId, executionKey } = approved.approved;
+    await api('plan/execute', { fence: fenceOf(approved), planId, executionKey });
+    const executed = await view();
+    assert.equal(executed.pending.length, 0);
+    assert.equal(executed.approved, null);
+    assert.deepEqual(executed.areas.flatMap(a => a.trees.filter(t => !t.isLiving).map(t => t.treeId)).sort(),
+      [...p.fellTreeIds].sort());
+    pass(count + ' racks, explicit approval and execution fell exactly the staged trees');
   }
   const guided = await create({ choice: 'custom', siteMoisture: 'NeutralLegacy', recipe: {
     widthM: 40, lengthM: 40, laneCount: 2, startAgeYears: 25, stemsPerHa: 1800, seed: 20261130,
@@ -99,7 +122,7 @@ try {
   const replica = await create({ choice: 'scenario-1-replica' });
   await api('quick-mark/preview', { fence: fenceOf(replica), scope: 'stand' });
   pass('Free-play Scenario 1 Replica can preview');
-  console.log(passed + '/8 passed');
+  console.log(passed + '/12 passed');
 } finally {
   server.kill();
   await closed;
