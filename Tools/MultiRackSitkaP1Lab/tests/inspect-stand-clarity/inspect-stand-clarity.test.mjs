@@ -828,6 +828,24 @@ check('R3-1: a drawn crown mesh is used as drawn (its triangles), not its outlin
   assert.equal(T.nearestTreeAt(hullOnly.targets, hole.x, hole.y, { solidOnly: true }), 'A-ring', 'fixture check: from its points alone (the outline hull) A covers the hole');
 });
 
+check('a second crown primitive in front of a rival wins even when the first is behind it', () => {
+  const { camera, project } = R3.cameraAt(0);
+  const part = (id, y) => R3.crown(id, new BoxGeometry(4, 2, 4), [0, y, 0], [1, 1, 1], 'mesh');
+  const lower = part('A', 7);
+  const upper = part('A', 15);
+  const rival = part('B', 11);
+  lower.item.crownMesh.push(...upper.item.crownMesh);
+  lower.item.crownPoints.push(...upper.item.crownPoints);
+  lower.item.heightM = upper.item.heightM;
+
+  // Aim off both stems. The independent ray meets all three boxes, with B between A's two parts.
+  const { x, y } = project(1, 15, 0.5);
+  const hits = R3.hitsAt(camera, x, y, [lower.mesh, upper.mesh, rival.mesh]);
+  assert.deepEqual(hits.map((hit) => hit.object.uuid), [upper.mesh.uuid, rival.mesh.uuid, lower.mesh.uuid]);
+  const out = R3.overlay([lower, rival], project);
+  assert.equal(T.nearestTreeAt(out.targets, x, y, { solidOnly: true }), 'A', 'the second crown primitive must beat rival B');
+});
+
 check('R3-1: the inspection layer hands picking the drawn crown triangles (asset and procedural crowns), never the trunk', () => {
   const stand = standFixture();
   const procCrown = new InstancedMesh(new SphereGeometry(1, 12, 8), new MeshLambertMaterial({ name: 'crown-broadleaf' }), 1);
