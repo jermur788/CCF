@@ -110,15 +110,15 @@ const sitkaBark = sitkaStump.primitives.find((p) => p.texture === 'sitka-spruce-
 ok(sitkaBark.name === 'asset-sitka-spruce-bark' && sitkaBark.vertexColors === false && sitkaBark.normalScale.x === 0.7 &&
   sitkaStump.primitives.every((p) => !p.geometry.getAttribute('color')),
   'V2 per-species bark material/geometry unchanged on the V2 deadwood (per-species bark, no vertex colours, normal scale 0.7)');
-// Sitka Pass 5 (view25d-sitka-pass5-20261210): the interior-form LOD0 (10,326 triangles); its trunk stem keeps the GLB bark
-// normal scale 3.2 and its crown branches / dead stubs the GLB 2.0, on two realistic materials sharing the bark maps.
+// Sitka Pass 6 (view25d-sitka-p6-oak-p4-20261214): the interior-form single-tier model (27,882 triangles); its trunk keeps the
+// GLB bark normal scale 1.12 and its foliage keeps 0.84.
 const sitkaLiving = assets.modelFor('sitka-spruce', 'mature');
 const sitkaRealBark = sitkaLiving.primitives.find((p) => p.texture === 'sitka-spruce-bark' && p.node === 'Trunk').material;
-const sitkaRealBranch = sitkaLiving.primitives.find((p) => p.node === 'Crown' && p.role === 'bark').material;
-ok(sitkaRealBark.name === 'asset-sitka-spruce-realistic-bark' && sitkaRealBark.vertexColors === true && sitkaRealBark.normalScale.x === 3.2 &&
-  sitkaRealBranch.name === 'asset-sitka-spruce-realistic-branch' && sitkaRealBranch.normalScale.x === 2 && sitkaRealBranch.map === sitkaRealBark.map &&
-  sitkaRealBark !== sitkaBark && sitkaLiving.primitives.every((p) => p.geometry.getAttribute('color')) && sitkaLiving.triangles === 10326,
-  'Sitka living tree = realistic Pass 5 interior model (10,326-triangle LOD0, COLOR_0 tint, realistic bark at GLB normal scale 3.2, branches 2.0, same bark map)');
+const sitkaRealNeedles = sitkaLiving.primitives.find((p) => p.node === 'Crown' && p.role === 'foliage').material;
+ok(sitkaRealBark.name === 'asset-sitka-spruce-realistic-bark' && sitkaRealBark.vertexColors === true && sitkaRealBark.normalScale.x === 1.12 &&
+  sitkaRealNeedles.name === 'asset-sitka-spruce-foliage' && sitkaRealNeedles.normalScale.x === 0.84 &&
+  sitkaRealBark !== sitkaBark && sitkaLiving.primitives.every((p) => p.geometry.getAttribute('color')) && sitkaLiving.triangles === 27882,
+  'Sitka living tree = realistic Pass 6 interior model (27,882-triangle tier 0, COLOR_0 tint, realistic bark 1.12, needles 0.84)');
 // The retained V2 LIVING fallback (used if the TREES block fails to decode) keeps its exact V2 materials and geometry: force
 // a TREES decode failure in a fresh module instance and check the V2 living Sitka as the original oracle did.
 {
