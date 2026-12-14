@@ -324,6 +324,7 @@ function startLesson(lessonId) {
   const lesson = lessonById(lessonId);
   if (!progress || !isStartable(lesson)) return;
   ui.pausedForExtend = null;
+  state.candidateFilter = { crop: false, habitat: false };
   state.tutorialViewReset = true;
   progress.activeLessonId = lesson.lessonId;
   const entry = lessonEntry(progress, lesson.lessonId);
@@ -1205,6 +1206,7 @@ export function migrateLessonEntry(lesson, entry) {
 
 export function initTutorial() {
   progress = load();
+  hooks.cancelPendingReplay = () => { ui.pendingReplay = null; };
   hooks.exitGuidedTutorial = exitScenarioOneStage;
   let changed = false;
   for (const [lessonId, entry] of Object.entries(progress.lessons)) {

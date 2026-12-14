@@ -750,6 +750,7 @@ export async function createStarterWoodland(starter) {
 }
 
 export function onWoodlandCancelDiscard() {
+  hooks.cancelPendingReplay?.();
   byId('woodland-confirm-box').hidden = true;
   pendingCreate = null;
   byId('woodland-create').focus();

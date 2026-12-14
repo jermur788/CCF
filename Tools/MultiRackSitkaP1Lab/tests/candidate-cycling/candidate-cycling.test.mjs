@@ -501,22 +501,16 @@ check('j5 the c7 woodland walk driven through tabStepOutcome visits every tree o
 
 const mainUrl = new URL('../../src/Ui/multi/main.js', import.meta.url);
 
-check('j6 main.js imports no pre-load step helper: stepThrough and landAfterRackLoad stay inside candidate-cycling.js', () => {
-  const mainSource = readFileSync(mainUrl, 'utf8');
-  const imports = mainSource.matchAll(/^\s*import\s*\{([^}]*)\}\s*from\s*(['"])\.\/candidate-cycling\.js\2/gm);
-  const names = [...imports].flatMap(([, specifiers]) =>
-    specifiers.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, '').split(',').map((name) => name.trim().split(/\s+/)[0]));
-  assert.ok(names.includes('tabStepOutcome') && names.includes('tabStepHeading'), names.join(', '));
-  for (const helper of ['stepThrough', 'landAfterRackLoad']) {
-    assert.ok(!names.includes(helper), 'main.js imports ' + helper);
-    assert.doesNotMatch(mainSource, new RegExp('\\b' + helper + '\\s*\\('), 'main.js calls ' + helper);
-  }
+checkAsync('j6 Q and E select the previous and next rack', async () => {
+  const { shortcutAction } = await import(new URL('./store.js', mainUrl));
+  assert.deepEqual(shortcutAction({ key: 'q' }), { action: 'rack', delta: -1 });
+  assert.deepEqual(shortcutAction({ key: 'e' }), { action: 'rack', delta: 1 });
 });
 
 const moduleFrom = (source) => 'data:text/javascript,' + encodeURIComponent(source);
 
-checkAsync('j7 main.js stepTabCycle cancels when a still-selectable tree leaves the fresh list during rack load', async () => {
-  const { rootKey, state, treeIn } = await import(new URL('./store.js', mainUrl));
+checkAsync('j7 Tab and Shift+Tab wrap inside the active rack until Q or E changes it', async () => {
+  const { rootKey, state, shortcutAction } = await import(new URL('./store.js', mainUrl));
   const { MAP_RENDERER_METHODS } = await import(new URL('./map/contract.js', mainUrl));
   const a = e('r1', 'A');
   const b = e('r2', 'B');
@@ -528,15 +522,10 @@ checkAsync('j7 main.js stepTabCycle cancels when a still-selectable tree leaves 
     { areaId: 'r3', trees: [{ treeId: 'C', isLiving: true, zm: 1 }] },
   ];
   const loads = [];
-  const decisions = [];
   const selections = [];
   const camera = [];
   const announcements = [];
-  const domLookups = [];
-  let freshCrop;
-
-  // Keep the real ES module graph. Redirect only main.js's dependencies at the UI/API boundary,
-  // and observe calls to the real decision so duplicate decisions also fail.
+  // Keep the real selection and shortcut handlers, replacing only UI and API boundaries.
   const bridgeUrl = moduleFrom('export const bindings = {};');
   const { bindings } = await import(bridgeUrl);
   Object.assign(bindings, {
@@ -546,7 +535,6 @@ checkAsync('j7 main.js stepTabCycle cancels when a still-selectable tree leaves 
       await Promise.resolve();
       state.view = { ...state.view, areas };
       state.areaId = areaId;
-      state.candidates = { ...state.candidates, crop: freshCrop };
       return { kind: 'ok' };
     },
     refreshCompetition() {},
@@ -555,15 +543,9 @@ checkAsync('j7 main.js stepTabCycle cancels when a still-selectable tree leaves 
       setSelection({ areaId, id }) { selections.push(e(areaId, id)); },
       setCamera(command) { camera.push(command); },
     }),
-    tabStepOutcome(input) {
-      const result = tabStepOutcome(input);
-      decisions.push(result);
-      return result;
-    },
   });
   const stubs = new Map([
     ['./api.js', ['announce', 'refreshMultiStandFrame']],
-    ['./candidate-cycling.js', ['tabStepOutcome']],
     ['./map/view25d/adapter.js', ['createView25dRenderer']],
     ['./panels/fell-draft.js', ['refreshCompetition']],
   ].map(([specifier, names]) => [specifier, moduleFrom(
@@ -582,7 +564,7 @@ checkAsync('j7 main.js stepTabCycle cancels when a still-selectable tree leaves 
       // Expose the private entry points and stop before the page bootstrap. Their bodies are untouched.
       const bootstrap = /^[ \t]*\/\/\s*S0c\s+P4\s+hook\s+assignments\b/m.exec(source);
       assert.ok(bootstrap, 'main.js bootstrap marker missing');
-      return { format: 'module', source: source.slice(0, bootstrap.index) + '\nexport { stepTabCycle, tabCycleList };' };
+      return { format: 'module', source: source.slice(0, bootstrap.index) + '\nexport { stepTabCycle, tabCycleList, SHORTCUT_HANDLERS };' };
     },
   });
 
@@ -599,44 +581,39 @@ checkAsync('j7 main.js stepTabCycle cancels when a still-selectable tree leaves 
   const savedState = { ...state };
   globalThis.document = {
     body: element,
-    getElementById(id) { domLookups.push(id); return element; },
+    getElementById() { return element; },
+    documentElement: { classList: { add() {}, remove() {} } },
     querySelectorAll: () => [],
   };
-  async function stepWithFreshList(crop) {
-    freshCrop = crop;
-    for (const calls of [loads, decisions, selections, camera, announcements, domLookups]) calls.length = 0;
-    Object.assign(state, {
-      areaId: 'r1', selected: { r1: 'A' }, view: { source: {}, areas: [areas[0]] },
-      standOverview: { areas }, candidateFilter: { crop: true, habitat: false },
-      scenes: { r2: [{ treeId: 'B' }, { treeId: 'D' }], r3: [{ treeId: 'C' }] },
-    });
-    state.candidates = { key: rootKey(), crop: [a, b, c], habitat: [] };
-    assert.equal(treeIn('r2', 'B'), null);
-    await adapter.stepTabCycle(adapter.tabCycleList(), 1);
-    assert.deepEqual(loads, ['r2']);
-    assert.equal(treeIn('r2', 'B').isLiving, true, 'B is still selectable after the load');
-  }
-
   try {
-    // C is also loaded and selectable. Giving the decision this fresh list as its starting list would step to C.
-    await stepWithFreshList([a, c]);
-    assert.deepEqual(selections, [], 'cancelling must make zero selection calls');
-    assert.deepEqual(camera, []);
-    assert.deepEqual(domLookups, [], 'cancelling must not render candidate controls');
-    assert.deepEqual(state.selected, { r1: 'A' });
-    assert.equal(state.areaId, 'r2', 'the rack load accounts for the only change of active rack');
-    assert.deepEqual(decisions, [{ action: 'cancel', reason: 'rack-empty' }]);
-    assert.equal(announcements.length, 1);
-    assert.match(announcements[0], /^Tab step cancelled: .*Nothing was selected; press Tab again\.$/);
-
-    // Positive control: a fresh replacement in the same rack gets selected once and centred.
-    await stepWithFreshList([a, d, c]);
-    assert.deepEqual(selections, [d]);
-    assert.equal(decisions.length, 1);
-    assert.equal(decisions[0].action, 'select');
-    assert.deepEqual(e(decisions[0].entry.areaId, decisions[0].entry.treeId), d);
-    assert.deepEqual(state.selected, { r1: 'A', r2: 'D' });
-    assert.deepEqual(camera.map(({ kind, areaId }) => ({ kind, areaId })), [{ kind: 'focus', areaId: 'r2' }]);
+    Object.assign(state, {
+      areaId: 'r2', selected: { r2: 'D' }, view: { source: {}, areas },
+      standOverview: { areas }, candidateFilter: { crop: true, habitat: false },
+      scenes: { r2: [{ treeId: 'B' }, { treeId: 'D' }] },
+    });
+    state.candidates = { key: rootKey(), crop: [a, b, c, d], habitat: [a, b, c, d] };
+    for (const kind of ['crop', 'habitat']) {
+      state.candidateFilter = { crop: kind === 'crop', habitat: kind === 'habitat' };
+      const cycle = adapter.tabCycleList();
+      assert.equal(cycle.kind, kind);
+      assert.deepEqual(cycle.entries.map(({ treeId }) => treeId), ['B', 'D']);
+      await adapter.stepTabCycle(cycle, 1);
+      assert.equal(state.selected.r2, 'B');
+      await adapter.stepTabCycle(cycle, -1);
+      assert.equal(state.selected.r2, 'D');
+      assert.equal(state.areaId, 'r2');
+    }
+    assert.deepEqual(selections, [b, d, b, d]);
+    assert.deepEqual(camera.map(({ kind, areaId }) => [kind, areaId]), Array(4).fill(['focus', 'r2']));
+    assert.deepEqual(loads, []);
+    for (const [key, expected] of [['q', 'r1'], ['e', 'r2']]) {
+      state.selected = {};
+      const shortcut = shortcutAction({ key });
+      adapter.SHORTCUT_HANDLERS[shortcut.action](shortcut, { preventDefault() {} });
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(state.areaId, expected);
+    }
+    assert.deepEqual(loads, ['r1', 'r2']);
   } finally {
     Object.assign(state, savedState);
     if (savedDocument === undefined) delete globalThis.document;
