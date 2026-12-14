@@ -1831,6 +1831,15 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 #pane-plan .plan-state { margin: 0 0 .35rem; padding: .2rem 0; border: 0; background: transparent; }
 #pane-plan .plan-state .plan-total { font-size: .9rem; }
 #pane-plan .plan-state .small-note { margin: 0; font-size: .74rem; }
+#quick-mark-open { min-height: 28px; border-radius: 999px; padding: .15rem .65rem; }
+#quick-mark, #quick-mark-done { padding: .6rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); font-size: .85rem; }
+.quick-mark-scopes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
+#quick-mark-open[aria-expanded="true"], .quick-mark-scopes [aria-pressed="true"] { border-color: var(--s2-butter); color: var(--s2-butter); background: var(--panel); }
+#quick-mark-result { margin: .5rem 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#quick-mark-result p { margin: .2rem 0; }
+.quick-mark-row { display: flex; justify-content: space-between; gap: .4rem; }
+#quick-mark-stage:enabled { color: var(--gold-text); border-color: var(--s2-butter); background: var(--s2-butter); }
+#quick-mark-stage:enabled:hover { background: var(--gold-edge); }
 .plan-quote-heading { margin: .7rem 0 .35rem; font-family: var(--font-display); font-size: 1.1rem; font-weight: 600; }
 #pane-plan .plan-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; padding: 0; border: 0; }
 #pane-plan .plan-metric { border-radius: 12px; background: var(--panel-2); }

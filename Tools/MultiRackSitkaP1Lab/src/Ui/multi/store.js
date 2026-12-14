@@ -580,6 +580,7 @@
     treeHistoryRequest: 0,
     batchPruneQuote: null, // { key, quote, display } | { key, refusal } | { pending: key }
     batchPruneQuoteRequest: 0,
+    quickMark: null, // The open preview request and its result, or the brief staging confirmation.
     // Extend Treatment (extrapolation Part 2): presentation state only. The proposal is the engine's read-only preview
     // (POST api/multi/extend-treatment/preview) for the root it was read from (key); it is shown, highlighted on the 2.5D
     // map and either accepted (one engine command) or dismissed. Nothing here is saved.
@@ -600,6 +601,7 @@
     // tutorial runner; and a count of successful New woodland / Load commits, which closes the Starting Menu behind them.
     lensLimit: null,
     sessionResets: 0,
+    replacedSessionId: null,
     tutorialViewReset: false,
     // Time-advance safety: the Skip to Review / Skip N cycles request waiting in the skip confirmation dialog, or null.
     skipPending: null, // { kind: 'review' | 'cycles', cycles, startYear, targetYear, years, sessionId }
@@ -765,6 +767,7 @@
     // explicit choice, so the woodland is drawn from now on.
     state.woodlandChosen = true;
     state.sessionResets += 1;
+    state.replacedSessionId = state.view?.sessionId;
     state.selected = {};
     state.selectedJuvenile = null;
     state.drafts = {};
@@ -779,6 +782,7 @@
     state.candidates = null;
     state.treeHistory = null;
     state.batchPruneQuote = null;
+    state.quickMark = null;
     state.extendTreatment = null;
     state.extendTreatmentRequest += 1;
     state.habitatFellPending = null;

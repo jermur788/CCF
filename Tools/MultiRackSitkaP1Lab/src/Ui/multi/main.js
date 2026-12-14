@@ -22,7 +22,7 @@ import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, rende
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
-import { dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, openExtendTreatment, renderExtendTreatment, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
+import { renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, openExtendTreatment, renderExtendTreatment, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
@@ -1779,6 +1779,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       // Extend Treatment is hidden while the guided tutorial runs: an open preview is dropped (its highlights go with it).
       if (running && state.extendTreatment) { state.extendTreatmentRequest += 1; state.extendTreatment = null; }
       renderExtendTreatment();
+      renderQuickMark();
       // The card's space is kept clear of trees, so the map is framed again.
       requestReframe();
     }
@@ -3591,6 +3592,10 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     byId('habitat-fell-dialog').addEventListener('cancel', () => { state.habitatFellPending = null; });
     byId('habitat-fell-dialog').addEventListener('close', returnFocus);
     byId('batch-prune-queue').addEventListener('click', onBatchPruneQueue);
+    byId('quick-mark-open').addEventListener('click', toggleQuickMark);
+    byId('quick-mark-rack').addEventListener('click', () => previewQuickMark('rack'));
+    byId('quick-mark-stand').addEventListener('click', () => previewQuickMark('stand'));
+    byId('quick-mark-stage').addEventListener('click', stageQuickMark);
     byId('extend-open').addEventListener('click', openExtendTreatment);
     byId('extend-source').addEventListener('change', onExtendSourceChange);
     byId('extend-preview').addEventListener('click', requestExtendPreview);

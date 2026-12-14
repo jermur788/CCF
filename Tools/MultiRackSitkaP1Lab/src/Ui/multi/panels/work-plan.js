@@ -1,8 +1,8 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
-import { currentFence, readOnlyPost } from '../api.js';
+import { currentFence, readOnlyPost, run } from '../api.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { actionIcon, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -179,12 +179,18 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
     return shown.toFixed(1);
   }
 
+  // During a switch to a large woodland the previous view can render once while the new racks load.
+  // Its session has ended, so neither the open plan's quotes nor Quick-Mark can use its fence.
+  function currentPlanSession() {
+    return state.view && state.view.sessionId !== state.replacedSessionId;
+  }
+
   // Read-only: asks the server for the whole-woodland basal area with and without the current plan's Fell set. A result is
   // shown only while it still belongs to the same session, source and plan-state revision.
   export async function refreshPlanProjection() {
     const key = projectionKey();
     // A read that failed for this exact key is not repeated on every render; reopening the plan clears the mark (F-005).
-    if (!key || state.lock || state.inspection || state.planProjectionKey === key || state.planProjectionFailedKey === key) return;
+    if (!currentPlanSession() || !key || state.lock || state.inspection || state.planProjectionKey === key || state.planProjectionFailedKey === key) return;
     const req = ++state.planProjectionRequest;
     state.planProjectionKey = key;
     state.planProjection = null;
@@ -245,7 +251,7 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
     if (!state.stage4) { box.hidden = true; return; }
     const key = rootKey();
     const cached = state.batchPruneQuote;
-    if (isPlanOverlayOpen() && !state.lock && !state.inspection && (!cached || (cached.key !== key && cached.pending !== key))) {
+    if (isPlanOverlayOpen() && currentPlanSession() && !state.lock && !state.inspection && (!cached || (cached.key !== key && cached.pending !== key))) {
       refreshBatchPruneQuote(key);
     }
     const current = cached && cached.key === key ? cached : null;
@@ -285,6 +291,127 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
       : q.blockedCode === 'BatchPruneNothingEligible' ? 'No retained Crop Tree is eligible for a pruning lift now.'
         : 'One click adds every eligible tree as a pending Prune order. Nothing is cut until you approve and execute.';
     button.disabled = busy || q.blockedCode !== null && q.blockedCode !== undefined;
+  }
+
+  // Quick-Mark keeps the exact request with its preview. A newer request, closing the panel or switching
+  // woodlands replaces this object, so a late reply can never enable staging for a different scope.
+  function quickMarkAvailable() {
+    return Boolean(state.woodlandChosen && currentPlanSession() && (state.recipe?.demo1Rectangular || isScenarioOneReplica()) &&
+      !guidedTutorialActive() && !(state.inspection && !state.inspection.entry.canAdvanceTime));
+  }
+
+  function quickMarkCurrent(mark) {
+    return mark.key === rootKey() && (mark.body.scope === 'stand' || mark.body.rackIndex === rackIndex(state.areaId));
+  }
+
+  function hasQuickMarkWork(preview) {
+    return preview.cropTreeIds.length > 0 || preview.fellTreeIds.length > 0;
+  }
+
+  export function toggleQuickMark() {
+    if (!state.quickMark?.body) return previewQuickMark('rack');
+    state.quickMark = null;
+    renderQuickMark();
+  }
+
+  export async function previewQuickMark(scope) {
+    if (!quickMarkAvailable() || state.busy || state.lock || state.batch || state.queueRunning) return;
+    const body = { fence: currentFence(), scope };
+    if (scope === 'rack') body.rackIndex = rackIndex(state.areaId);
+    const mark = { body, key: rootKey() };
+    state.quickMark = mark;
+    byId('plan-sheet-body').scrollTop = 0;
+    renderQuickMark();
+    const result = await readOnlyPost('api/multi/quick-mark/preview', body);
+    if (state.quickMark !== mark) return;
+    if (result.kind === 'ok') mark.preview = result.payload;
+    else if (/^Player/.test(result.refusal?.code)) {
+      mark.message = 'The woodland changed. Choose a scope to preview again.';
+      await hooks.reread();
+    } else {
+      mark.message = rackText(result.refusal?.message || 'Could not load the preview. Choose a scope to try again.');
+    }
+    renderQuickMark();
+  }
+
+  export async function stageQuickMark() {
+    const mark = state.quickMark;
+    const preview = mark?.preview;
+    if (!quickMarkAvailable() || !preview || !hasQuickMarkWork(preview) || !quickMarkCurrent(mark) ||
+        state.busy || state.lock || state.batch || state.queueRunning) return;
+    mark.staging = true;
+    renderQuickMark();
+    // run publishes the command view (or refreshes the full overview and visible racks) before confirming.
+    // It also displays refusals and refreshes stale views without locking the Work Plan.
+    await run('api/multi/quick-mark/stage', { ...mark.body, previewKey: preview.previewKey }, 'Stage Quick-Mark', () => {
+      if (state.quickMark !== mark) return;
+      const done = 'Marked ' + plural(preview.cropTreeIds.length, 'Crop Tree', 'Crop Trees') + ' and added ' +
+        plural(preview.fellTreeIds.length, 'Pending removal', 'Pending removals') + '. No trees were felled.';
+      const confirmation = { done };
+      state.quickMark = confirmation;
+      renderQuickMark();
+      byId('plan-sheet-body').scrollTop = 0;
+      window.setTimeout(() => {
+        if (state.quickMark === confirmation) {
+          state.quickMark = null;
+          renderQuickMark();
+        }
+      }, 6000);
+    }, 'quick-mark-open');
+    if (state.quickMark === mark) {
+      mark.staging = false;
+      mark.preview = null;
+      mark.message = 'Review the Work Plan and choose a scope to preview again.';
+    }
+    renderQuickMark();
+  }
+
+  function quickMarkFigures(p) {
+    const row = (name, value) => el('div', { class: 'quick-mark-row' }, name + ' ', el('strong', null, value));
+    return [
+      row('Proposed Crop Trees', p.cropTreeIds.length),
+      row('Strong competitors to queue', p.fellTreeIds.length),
+      row('Skipped (marked or protected)', p.skippedCount),
+      row('Left out by the 40% limit', p.cappedCount),
+      el('p', null, 'Projected basal area removal'),
+      ...p.racks.map(r => row(rackName(r.areaId), r.projectedRemovalPercent + '%')),
+      ...p.racks.filter(r => r.capNote).map(r => el('p', { class: 'small-note' }, r.capNote)),
+      el('p', null, hasQuickMarkWork(p) ? 'Removals stay Pending until you approve the plan.' : 'Nothing new to stage in this scope'),
+    ];
+  }
+
+  export function renderQuickMark() {
+    const open = byId('quick-mark-open');
+    if (!open) return;
+    open.hidden = !quickMarkAvailable();
+    if (open.hidden) state.quickMark = null;
+    const mark = state.quickMark;
+    const expanded = Boolean(mark?.body);
+    open.setAttribute('aria-expanded', String(expanded));
+    open.disabled = Boolean(mark?.staging || (!expanded && (state.lock || state.batch || state.queueRunning)));
+    const done = byId('quick-mark-done');
+    done.hidden = !mark?.done;
+    if (done.textContent !== (mark?.done || '')) done.textContent = mark?.done || '';
+    byId('quick-mark').hidden = !expanded;
+    if (!expanded) {
+      byId('quick-mark-stage').disabled = true;
+      return;
+    }
+    const blocked = Boolean(mark.staging || state.lock || state.batch || state.queueRunning);
+    const rack = byId('quick-mark-rack');
+    const stand = byId('quick-mark-stand');
+    rack.disabled = stand.disabled = blocked;
+    rack.textContent = 'This Rack · ' + (rackIndex(state.areaId) + 1);
+    rack.setAttribute('aria-pressed', String(mark.body.scope === 'rack'));
+    stand.setAttribute('aria-pressed', String(mark.body.scope === 'stand'));
+    if (!mark.staging && !quickMarkCurrent(mark)) {
+      mark.preview = null;
+      mark.message = 'The woodland or active rack changed. Choose a scope to preview again.';
+    }
+    const result = byId('quick-mark-result');
+    if (mark.preview) result.replaceChildren(...quickMarkFigures(mark.preview));
+    else result.textContent = mark.message || 'Preparing preview…';
+    byId('quick-mark-stage').disabled = blocked || !mark.preview || !hasQuickMarkWork(mark.preview);
   }
 
   // ---- Extend Treatment (extrapolation Part 2): optional, in the Work Plan tab ---------------------------------------------
@@ -807,6 +934,7 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
     if (isPlanOverlayOpen()) refreshPlanProjection();
     renderBatchPrune();
     renderExtendTreatment();
+    renderQuickMark();
     const statusBox = byId('plan-commit-status');
     const q = isEconomyEnabled() && state.economy ? state.economy.activeQuote : null;
     const verdict = q && !q.isEligible && q.upfrontCashVerdict ? ' · ' + q.upfrontCashVerdict : '';

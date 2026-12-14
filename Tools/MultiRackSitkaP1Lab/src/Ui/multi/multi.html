@@ -1028,7 +1028,10 @@
       <section class="panel plan-sheet" aria-labelledby="plan-heading">
         <header class="plan-sheet-head">
           <div class="plan-sheet-title">
-            <p class="ref-top"><span class="eyebrow">Work Plan · All racks</span></p>
+            <p class="ref-top">
+              <span class="eyebrow">Work Plan · All racks</span>
+              <button type="button" class="small" id="quick-mark-open" aria-controls="quick-mark" aria-expanded="false" hidden>Quick-Mark</button>
+            </p>
             <div class="heading-with-help">
               <h2 id="plan-heading" tabindex="-1">Work plan</h2>
               <button type="button" class="explain-btn explain-btn-xs" data-explain="work-plan-gate" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain Work Plan commitment gate">?</button>
@@ -1046,6 +1049,15 @@
           <p><button type="button" id="readout-reread" class="small">Re-read current state</button></p>
         </div>
         <div id="plan-sheet-body" class="plan-sheet-body">
+          <p id="quick-mark-done" role="status" hidden></p>
+          <section id="quick-mark" aria-label="Quick-Mark preview" hidden>
+            <div class="quick-mark-scopes" role="group" aria-label="Preview scope">
+              <button type="button" class="small" id="quick-mark-rack" aria-pressed="false">This Rack</button>
+              <button type="button" class="small" id="quick-mark-stand" aria-pressed="false">Whole Stand</button>
+            </div>
+            <div id="quick-mark-result" role="status" aria-atomic="true"></div>
+            <button type="button" class="small wide" id="quick-mark-stage" disabled>Stage into Work Plan</button>
+          </section>
           <h3 class="plan-quote-heading">Quote and impact</h3>
           <dl id="plan-metrics" class="plan-metrics" aria-label="Work Plan summary"></dl>
           <details class="work-plan-orders-collapse">
