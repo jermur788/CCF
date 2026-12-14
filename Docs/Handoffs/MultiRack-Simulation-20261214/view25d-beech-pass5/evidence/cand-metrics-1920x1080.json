@@ -1,0 +1,376 @@
+{
+  "label": "cand",
+  "viewport": "1920x1080",
+  "angle": "gl",
+  "steps": [
+    {
+      "tag": "normal",
+      "frameMedianMs": 16.5,
+      "frameP90Ms": 16.9,
+      "calls": 88,
+      "triangles": 7040967,
+      "memory": {
+        "geometries": 82,
+        "textures": 29
+      },
+      "webglErrors": 0,
+      "gl": {
+        "bufferBytes": 13477622,
+        "buffers": 509,
+        "textureLevel0Bytes": 200278020,
+        "textureWithMipsBytes": 260046852,
+        "textures": 30
+      },
+      "renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 980M/PCIe/SSE2, OpenGL 4.5.0)",
+      "overflowX": false,
+      "overflowY": false,
+      "beech": {
+        "draws": "pass5",
+        "trees": 28,
+        "forms": {
+          "interior": 20,
+          "open": 8
+        }
+      },
+      "bySpecies": {
+        "sitka-spruce": 112,
+        "sessile-oak": 47,
+        "beech": 28
+      },
+      "treesState": "ready"
+    },
+    {
+      "tag": "zoom2x",
+      "frameMedianMs": 23.4,
+      "frameP90Ms": 24.6,
+      "calls": 86,
+      "triangles": 7040367,
+      "memory": {
+        "geometries": 82,
+        "textures": 29
+      },
+      "webglErrors": 0,
+      "gl": {
+        "bufferBytes": 13477622,
+        "buffers": 509,
+        "textureLevel0Bytes": 200278020,
+        "textureWithMipsBytes": 260046852,
+        "textures": 30
+      },
+      "renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 980M/PCIe/SSE2, OpenGL 4.5.0)",
+      "overflowX": false,
+      "overflowY": false,
+      "beech": {
+        "draws": "pass5",
+        "trees": 28,
+        "forms": {
+          "interior": 20,
+          "open": 8
+        }
+      },
+      "bySpecies": {
+        "sitka-spruce": 112,
+        "sessile-oak": 47,
+        "beech": 28
+      },
+      "treesState": "ready"
+    },
+    {
+      "tag": "overhead",
+      "frameMedianMs": 18.5,
+      "frameP90Ms": 19.8,
+      "calls": 88,
+      "triangles": 7040967,
+      "memory": {
+        "geometries": 82,
+        "textures": 29
+      },
+      "webglErrors": 0,
+      "gl": {
+        "bufferBytes": 13477622,
+        "buffers": 509,
+        "textureLevel0Bytes": 200278020,
+        "textureWithMipsBytes": 260046852,
+        "textures": 30
+      },
+      "renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 980M/PCIe/SSE2, OpenGL 4.5.0)",
+      "overflowX": false,
+      "overflowY": false,
+      "beech": {
+        "draws": "pass5",
+        "trees": 28,
+        "forms": {
+          "interior": 20,
+          "open": 8
+        }
+      },
+      "bySpecies": {
+        "sitka-spruce": 112,
+        "sessile-oak": 47,
+        "beech": 28
+      },
+      "treesState": "ready",
+      "overheadFlag": true
+    },
+    {
+      "tag": "standInspection",
+      "frameMedianMs": 16.4,
+      "frameP90Ms": 17,
+      "calls": 309,
+      "triangles": 5919588,
+      "memory": {
+        "geometries": 243,
+        "textures": 33
+      },
+      "webglErrors": 0,
+      "gl": {
+        "bufferBytes": 13781810,
+        "buffers": 889,
+        "textureLevel0Bytes": 233455620,
+        "textureWithMipsBytes": 293224452,
+        "textures": 34
+      },
+      "renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 980M/PCIe/SSE2, OpenGL 4.5.0)",
+      "overflowX": false,
+      "overflowY": false,
+      "beech": {
+        "draws": "pass5",
+        "trees": 28,
+        "forms": {
+          "interior": 20,
+          "open": 8
+        }
+      },
+      "bySpecies": {
+        "sitka-spruce": 112,
+        "sessile-oak": 47,
+        "beech": 28
+      },
+      "treesState": "ready"
+    },
+    {
+      "tag": "inspectionCloseup",
+      "frameMedianMs": 16.4,
+      "frameP90Ms": 17.4,
+      "calls": 252,
+      "triangles": 5913088,
+      "memory": {
+        "geometries": 243,
+        "textures": 33
+      },
+      "webglErrors": 0,
+      "gl": {
+        "bufferBytes": 13781810,
+        "buffers": 889,
+        "textureLevel0Bytes": 233455620,
+        "textureWithMipsBytes": 293224452,
+        "textures": 34
+      },
+      "renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 980M/PCIe/SSE2, OpenGL 4.5.0)",
+      "overflowX": false,
+      "overflowY": false,
+      "beech": {
+        "draws": "pass5",
+        "trees": 28,
+        "forms": {
+          "interior": 20,
+          "open": 8
+        }
+      },
+      "bySpecies": {
+        "sitka-spruce": 112,
+        "sessile-oak": 47,
+        "beech": 28
+      },
+      "treesState": "ready"
+    }
+  ],
+  "engineBeech": [
+    {
+      "h": 21.034,
+      "d": 30.7,
+      "r": 2.8827848,
+      "b2": null
+    },
+    {
+      "h": 26.118,
+      "d": 38.9,
+      "r": 3.331483,
+      "b2": null
+    },
+    {
+      "h": 22.894,
+      "d": 33.7,
+      "r": 3.049719,
+      "b2": null
+    },
+    {
+      "h": 20.724,
+      "d": 30.2,
+      "r": 2.8974829,
+      "b2": null
+    },
+    {
+      "h": 19.67,
+      "d": 28.5,
+      "r": 2.6813228,
+      "b2": null
+    },
+    {
+      "h": 20.414,
+      "d": 29.7,
+      "r": 2.9013534,
+      "b2": null
+    },
+    {
+      "h": 20.29,
+      "d": 29.5,
+      "r": 2.7427096,
+      "b2": null
+    },
+    {
+      "h": 21.22,
+      "d": 31,
+      "r": 2.9239855,
+      "b2": null
+    },
+    {
+      "h": 22.026,
+      "d": 32.3,
+      "r": 3.0151534,
+      "b2": null
+    },
+    {
+      "h": 22.336,
+      "d": 32.8,
+      "r": 3.050205,
+      "b2": null
+    },
+    {
+      "h": 22.274,
+      "d": 32.7,
+      "r": 2.9537394,
+      "b2": null
+    },
+    {
+      "h": 21.158,
+      "d": 30.9,
+      "r": 2.7573366,
+      "b2": null
+    },
+    {
+      "h": 22.336,
+      "d": 32.8,
+      "r": 2.9281087,
+      "b2": null
+    },
+    {
+      "h": 19.422,
+      "d": 28.1,
+      "r": 2.7359614,
+      "b2": null
+    },
+    {
+      "h": 19.67,
+      "d": 28.5,
+      "r": 2.7210586,
+      "b2": null
+    },
+    {
+      "h": 20.6,
+      "d": 30,
+      "r": 2.8047419,
+      "b2": null
+    },
+    {
+      "h": 18.926,
+      "d": 27.3,
+      "r": 2.5977006,
+      "b2": null
+    },
+    {
+      "h": 17.748,
+      "d": 25.4,
+      "r": 2.5250952,
+      "b2": null
+    },
+    {
+      "h": 24.072,
+      "d": 35.6,
+      "r": 3.1224945,
+      "b2": null
+    },
+    {
+      "h": 19.67,
+      "d": 28.5,
+      "r": 2.7961233,
+      "b2": null
+    },
+    {
+      "h": 23.452,
+      "d": 34.6,
+      "r": 3.0335982,
+      "b2": null
+    },
+    {
+      "h": 16.632,
+      "d": 23.6,
+      "r": 2.4072013,
+      "b2": null
+    },
+    {
+      "h": 18.12,
+      "d": 26,
+      "r": 2.590459,
+      "b2": null
+    },
+    {
+      "h": 20.042,
+      "d": 29.1,
+      "r": 2.7484818,
+      "b2": null
+    },
+    {
+      "h": 23.018,
+      "d": 33.9,
+      "r": 3.004214,
+      "b2": null
+    },
+    {
+      "h": 18.306,
+      "d": 26.3,
+      "r": 2.6762803,
+      "b2": null
+    },
+    {
+      "h": 20.972,
+      "d": 30.6,
+      "r": 2.8659408,
+      "b2": null
+    },
+    {
+      "h": 19.794,
+      "d": 28.7,
+      "r": 2.94007,
+      "b2": null
+    }
+  ],
+  "pick": {
+    "treeId": "MA-A-0035",
+    "x": 729.6662421317152,
+    "y": 284.0860502997973
+  },
+  "pickTier": {
+    "speciesId": "beech",
+    "variant": "dominant",
+    "growthForm": "interior",
+    "lod": 0,
+    "source": "exports/european-beech-woodland-pass5.glb",
+    "sourceSha256": "02b182cecbded88bb5109f61c5eaf462782288877a8d018cc995813ddd7c2bb2",
+    "impostor": false,
+    "hiddenForInspection": false
+  },
+  "inspector": "Rack 1 · Tree 35",
+  "issues": [],
+  "serverStderr": ""
+}
