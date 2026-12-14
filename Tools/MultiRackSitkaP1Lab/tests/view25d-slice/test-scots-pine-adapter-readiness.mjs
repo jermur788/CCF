@@ -214,7 +214,7 @@ const CASES = {
   async staggered() {
     const c = await mountCase('staggered');
     const cold = c.state();
-    // 29 'core'-bucket images since Sitka Pass 6 + Oak Pass 4 (2026-12-14): CORE = 11 V2 + 6 ground = 17; TREES = 12 (4 per species).
+    // 29 'core'-bucket images with Sitka Pass 7 + Oak Pass 5 (2026-12-14): CORE = 11 V2 + 6 ground = 17; TREES = 12 (4 per species).
     const treesProv = JSON.parse(readFileSync(join(dir, 'assets/trees-provenance.json'), 'utf8'));
     const treesUriLens = new Set(treesProv.embeddedTextures.filter((t) => t.embedded).map((t) => ('data:' + t.mime + ';base64,').length + 4 * Math.ceil(t.bytes / 3)));
     const parkedTrees = c.parked.core.length > 0 ? c.parked.coreLens.filter((n) => treesUriLens.has(n)).length : 0;

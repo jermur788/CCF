@@ -1,112 +1,15 @@
 #!/usr/bin/env python3
-"""Offline converter: realistic Sitka spruce (Pass 6, interior / edge / open-grown, one full-quality tier), sessile oak (Pass 4,
-woodland / open-grown masters, one full-quality tier) and European beech (Pass 5, woodland and open-grown forms, one
-full-quality tier; the locked Pass 4 R6 pair stays available as an explicit fallback, --beech-pass 4) -> generated TREES payload
-block in view25d/geometry.js (tasks view25d-playtest-fixes-20261205, view25d-sitka-pass5-20261210, view25d-beech-pass2-20261211,
-view25d-beech-single-lod0-20261212, view25d-oak-pass3-single-lod0-20261212, view25d-beech-pass4-r6-20261213,
-view25d-sitka-p6-oak-p4-20261214 and view25d-beech-pass5-20261214).
+"""Offline TREES converter. One tier per form at every zoom, including Stand Inspection.
+Run with python3 -I -B. Each optional workshop is read only, from exports/ only.
+Omitted species are carried from geometry.js under their active SHA-256 content pin.
+--check verifies the payload and provenance without writing. See assets/README.md.
 
-EUROPEAN BEECH PASS 5 (default, --beech-pass 5): the workshop ../CCF-Workshops/european-beech-pass5-browser (read only) exports
-two single-tier GLBs (woodland 21,710 tris, open-grown 31,422 tris) whose four PNG maps are EXTERNAL files beside them
-(exports/textures/, referenced by relative glTF image URIs and shared by both GLBs). The packer resolves those four PNGs once for
-the species (each pinned by SHA-256) and embeds them once in the TREES block. All beech wood is in the Trunk node (one bark
-material); the Crown node holds only the double-sided leaf sprays (MASK 0.45).
-EUROPEAN BEECH PASS 4 R6 FALLBACK (--beech-pass 4): the owner-locked R6 pair packed before Pass 5. Its pins, measured references,
-manifest checks and provenance text are kept unchanged below; `--beech-pass 4 --beech-workshop <European-Beech-Pass4-20261212>`
-rebuilds the R6 beech portion, and against the pre-Pass-5 geometry.js / trees-provenance.json it reproduces that TREES block byte
-for byte (europeanBeechPass4Fallback in trees-provenance.json records where those bytes live).
-
-Standard library only. Nothing here runs in the browser. Reuses the GLB / quantisation / de-duplication helpers of
-pack-assets.py (imported by path, like pack-pine.py) and writes its OWN generated block, between the PINE and HEDGEROW blocks,
-so the V2 ASSET, GROUND, PINE, HEDGEROW, HEDGEBANK, DEADWOOD and REGEN blocks and their reproducibility checks stay
-byte-identical (--check proves it against each block's own provenance pin).
-
-SINGLE TIER (task inspect-cleanup-and-closeup-trees-only, 2026-12-11; Roadmap v1.58): the block ships one full-quality tier-0
-model per growth form and nothing else; the stand view draws it at every zoom level. All three species (Sitka spruce Pass 6,
-sessile oak Pass 4 and European beech Pass 4 R6) ship single-tier master GLBs directly at tier 0 (no LOD1 / LOD2, no impostors).
-
-The TREES block replaces the legacy V2 living-tree models of these three species IN PLACE: it uses the same model keys
-(<species>:<variant>:0), and the runtime (geometry.js createAssetPrimitives) lets these entries take precedence over the V2
-ones while the TREES texture group is usable. The V2 block itself is kept byte-identical because it still supplies the V2
-deadwood models (stump / snag / log fallbacks), the cut-end texture, the forest-floor composite and the V2 living fallback, and
-because its committed bytes are pinned by provenance.json (test-workshop-payload.mjs).
-
-Three owner workshops feed this block, one per species (each read only, never written). Every one is OPTIONAL: a species whose
-workshop is not supplied is CARRIED OVER from the committed geometry.js (its models, runtime materials, vertex bytes, textures
-and provenance records, byte for byte) after its content digest is checked against its own pin in CARRY_SHA256; a species
-whose workshop is supplied is rebuilt from the pinned workshop files and must reproduce the same pin. Either way every
-species' content is identical whichever mode packed it.
-  --workshop        sitka-spruce-pass6 root: Sitka spruce Pass 6 (owner approved + locked 2026-12-14).
-  --beech-workshop  european-beech-pass5-browser root: European beech Pass 5 (owner-approved 2.5D wiring, 2026-12-14); with
-                    --beech-pass 4, the European-Beech-Pass4-20261212 root (Pass 4 R6 fallback, owner approved + locked 2026-12-13).
-  --oak-workshop    sessile-oak-pass4 root: sessile oak Pass 4, woodland and open-grown master GLBs only.
-
-Inputs (each pinned by SHA-256; any mismatch stops the run)
-  - sitka-spruce-pass6 (when supplied): EXACTLY the three locked Pass 6 exports exports/sitka-spruce-interior-pass6.glb,
-    exports/sitka-spruce-edge-pass6.glb and exports/sitka-spruce-open-pass6.glb, plus exports/asset-manifest.json (owner approved,
-    locked Pass 6, 2026-12-14). Each GLB embeds the same six PNGs byte-for-byte; the four Lambert maps (plate-color, plate-normal,
-    spray-color, spray-normal) are deduplicated and embedded ONCE across all three forms and all instances; the two
-    metallic-roughness maps (plate-mr, spray-mr) are verified against their pins and not embedded (Lambert ignores them).
-  - european-beech-pass5-browser (when supplied, Pass 5): EXACTLY exports/european-beech-woodland-pass5.glb,
-    exports/european-beech-open-pass5.glb, the four PNGs under exports/textures/ they reference and exports/asset-manifest.json
-    (every file pinned; equal to the workshop's exports/SHA256SUMS.txt). Nothing else in the workshop is read.
-  - European-Beech-Pass4-20261212 (when supplied with --beech-pass 4, the R6 fallback): EXACTLY the two R6 exports exports/european-beech-pass4.glb (woodland /
-    interior form) and exports/european-beech-pass4-open.glb (exposed open-grown form) and exports/asset-manifest.json (owner
-    approved + locked R6, approval.locked). Nothing else in the workshop is read: the textures are the images EMBEDDED in the two
-    GLBs (six 2048 images, byte-identical in both files and equal to the manifest's texture pins), not the workshop textures/ copies.
-  - sessile-oak-pass4 (when supplied): EXACTLY the two locked master exports exports/sessile-oak-woodland-pass4.glb (18,000 tris)
-    and exports/sessile-oak-open-pass4.glb (21,999 tris) and exports/asset-manifest.json (the optional 12,000-triangle GLBs under
-    exports/candidates/ are NEVER read or packed). Both GLBs embed the same six maps byte-for-byte; the four Lambert maps
-    (oak_bark_basecolor_1k, oak_bark_normal_1k, oak_leaf_basecolor_2k, oak_leaf_normal_2k) are deduplicated and embedded ONCE
-    across both forms and all instances; the two metallic-roughness maps (oak_bark_mr_1k, oak_leaf_mr_1k) are verified only.
-  Textures are embedded once each, byte-for-byte (no re-encode), and shared by every model, growth form and instance of their
-  species; every embedded GLB image must be byte-identical across all forms of its species and equal to its SHA-256 pin.
-
-Deliberate choices (documented in assets/README.md and trees-provenance.json)
-  - Variants: ASSET_TREE_VARIANTS mature / dominant / suppressed are art labels only. Sitka Pass 6 maps them deterministically to
-    its three locked growth-form models: mature -> interior, dominant -> edge, suppressed -> open (presentation only; no forestry
-    class is inferred). Oak Pass 4 has two growth forms: the three art variants all draw the woodland (interior) form, and the
-    extra model key sessile-oak:open:0 carries the open-grown / edge form, which the stand view selects for oaks whose crown
-    reaches an EXPOSED rack boundary (display rule in geometry.js; boundaries shared with an adjoining rack keep the woodland
-    form; the countryside hedgerow oaks keep the woodland form). Beech Pass 4 R6 follows the oak pattern: the three art variants
-    draw the woodland (interior) form and the extra key beech:open:0 carries the exposed open-grown form.
-  - Sitka Pass 6 reference dimensions per form: EXACTLY the workshop manifest's measured dimensions per form (height, dbh,
-    visibleBase, crownRadius: interior 22.0 / 0.39222668855121967 / 8.454825424585316 / 3.333264023972867; edge 22.0 /
-    0.4502943915347926 / 1.7883357260658452 / 4.236278300884675; open 20.0 / 0.5854623345719586 / 0.3072122310785335 /
-    4.98229095428533 m). The edge form's open (light) side is glTF +X. Both materials keep their authored normal scales:
-    Sitka scales (Trunk, OPAQUE, normal scale 1.12) -> sitka-spruce-bark; Sitka needles (Crown, MASK 0.45, double-sided, normal
-    scale 0.84) -> sitka-spruce-foliage, sampling sitka-spruce-foliage-normal. Linear uint8-normalised RGBA COLOR_0 (alpha 255) is
-    converted to float RGB and preserved intact.
-  - Oak Pass 4 reference dimensions per form: EXACTLY the workshop manifest's glbs[].referenceDimensionsM (woodland 20.0 / 0.40 /
-    8.0 / 3.2 m, open 16.0 / 0.68 / 3.0 / 6.0 m as heightM / dbhM / crownBaseM / crownRadiusM). The Pass 4 crown geometry spans
-    exactly crown base -> height with its maximum radius equal to the crown radius, so the packer also checks the parsed geometry
-    against them (and against measuredAfterReimport) within OAK_ENVELOPE_TOLERANCE_M. All three oak GLB materials use normal scale
-    1.0: M_OakBark (Trunk) -> sessile-oak-bark; M_OakBranch (Crown boughs) -> sessile-oak-branch (same bark maps); M_OakFoliage
-    (Crown, MASK 0.5, double-sided) -> sessile-oak-foliage (with sessile-oak-foliage-normal). RGB float COLOR_0 tints (which
-    calibrate the bright leaf atlas down to overcast Irish green and darken interior shade / crown wood) are preserved verbatim.
-  - Beech Pass 5 reference dimensions per form (display references only; engine values drive every drawn size): heightM = the
-    manifest height above soil (boundsM max Y, 12.1 / 11.7 m); crownRadiusM = the manifest's measured visible crown radius (half the
-    mean X / Z span of dimensionsXYZM, 3.5 / 5.5 m); crownBaseM / dbhM measured by this packer on the parsed geometry (2nd-percentile
-    leaf-triangle centre height; Trunk section at 1.3 m), all pinned in BEECH_P5_FORMS (measure_beech_p5_form; a mismatch stops the
-    run). Silver bark (Trunk: stem AND every branch, OPAQUE, normal scale 1.0) -> beech-bark; Summer sprays (Crown, MASK 0.45,
-    double-sided) -> beech-foliage with beech-foliage-normal.
-  - Beech Pass 4 R6 fallback reference dimensions per form: MEASURED by this packer on the parsed geometry of each GLB
-    (measure_beech_form) and pinned in BEECH_FORMS. Beech_Bark (OPAQUE, normal scale 1.0) serves Trunk and Crown branches ->
-    beech-bark; Beech_Leaf (MASK 0.45, double-sided) -> beech-foliage with beech-foliage-normal.
-  - Every tree GLB has exactly two unparented mesh nodes Trunk and Crown (identity transforms, no root empty); the stand scales
-    them independently from the engine heightM / dbhCm / crownBaseM / radiusM (tree-manifest.js treeTransforms; open-grown oak
-    instances also apply the display-layer crown stretch cap in geometry.js / tree-manifest.js).
-  - Roughness / metallic / KHR_materials_specular are ignored: the stand view uses Lambert materials.
-  - Draw-call budget: each GLB baseColorFactor is folded into the primitive's COLOR_0 tint and primitives of the same node and
-    runtime material are merged, so each Sitka form draws two batches (trunk scales, crown needles), each oak form three (trunk
-    bark, crown boughs, leaves) and each beech Pass 5 form two (Trunk bark incl. branches, Crown sprays; Pass 4 R6: three).
-
-Usage (Linux python3):
-  python3 -I -B pack-trees.py [--oak-workshop <root>] [--beech-workshop <root>] [--workshop <sitka-spruce-pass6 root>]
-  python3 -I -B pack-trees.py [--beech-pass 4 --beech-workshop <European-Beech-Pass4-20261212 root>]   # R6 fallback
-  python3 -I -B pack-trees.py [...] --check
-                                # verify geometry.js / trees-provenance.json are reproducible and every non-TREES generated
-                                # block still matches its own pin; write nothing
+Defaults: --oak-workshop <WORKSHOP_ROOT>/sessile-oak-pass5-browser
+          --sitka-workshop <WORKSHOP_ROOT>/sitka-spruce-pass7-browser
+          --beech-workshop <WORKSHOP_ROOT>/european-beech-pass5-browser
+Each species references four shared PNGs. Oak and Sitka split their stems across
+Trunk and Crown. Beech holds all wood in Trunk. The locked embedded-image profiles
+remain available with --oak-pass 4, --sitka-pass 6 and --beech-pass 4.
 """
 import argparse
 import base64
@@ -199,11 +102,12 @@ CARRY_SHA256_BEECH = {
     4: 'b8ede77f14947e0147e3a63bb7406b3c76341e12819f09add29a56d86bd3bc35',
     5: 'df2ade1f4fa6cad3d0d44695d6a653ef8294e52e461e89a5bb3c99aa4707ae28',
 }
-CARRY_SHA256 = {
+LOCKED_CARRY_SHA256 = {
     'sitka-spruce': '0b7417224e8dcd51e3153b671abc140b323ab335befe43c55d09e086ee3d0b28',
     'beech': CARRY_SHA256_BEECH[BEECH_DEFAULT_PASS],
     'sessile-oak': '6d23f997e5a0e8576fbab7d60698e4e498d9cab7696b5a4164d87202f0f1cd8a',
 }
+CARRY_SHA256 = dict(LOCKED_CARRY_SHA256)
 # Where the Pass 4 R6 fallback bytes live in the repository: the last TREES block packed with them (geometry.js at this commit) and
 # that block's provenance pin, recorded in trees-provenance.json europeanBeechPass4Fallback.
 BEECH_P4_PACKED_AT = {'commit': '11d7467fe5ff89c5af345b418d0a4a2e293ddc67',
@@ -526,6 +430,180 @@ def select_beech_pass(beech_pass):
 select_beech_pass(BEECH_DEFAULT_PASS)
 
 
+# The previous exports have embedded maps and their own manifest formats. Keep those readers and pins
+# for --oak-pass 4 / --sitka-pass 6. The current workshops share the browser export format.
+LOCKED_PACK = {'commit': '3d5777d3fef1e70a89c59ba29d0dbd10b640d04d',
+               'treesBlockSha256': 'a6199bae92172b5d9435d3962d96141052d47e479c6a9b3e72196ccd859445bc'}
+BROWSER_TREES = {
+    'sessile-oak': {
+        'label': 'Oak', 'latin': 'Quercus petraea', 'pass': 5, 'workshop': 'sessile-oak-pass5-browser',
+        'manifest': '51ef6de92e0152170c6d4381a685fea825e7d4e3cf3df31030524b3748e2453f',
+        'digest': 'c8c94cb78570aa16a288031d751d5d39fb541cb71bc9e06d387277fc9fbcb772',
+        'forms': {
+            'interior': {
+                'variant': 'mature', 'file': 'exports/sessile-oak-woodland-pass5.glb',
+                'sha256': '5c0adf5cf002f454e5b6dcd63a16d1d342e5e20cf8a089cbc127d06c3ff9259f',
+                'reference': {'heightM': 19.46, 'dbhM': 0.594, 'crownBaseM': 6.75, 'crownRadiusM': 4.262},
+            },
+            'open': {
+                'variant': 'open', 'file': 'exports/sessile-oak-open-pass5.glb',
+                'sha256': '80127243d44c2cfb0bfc08e9213175e3adde2651e0a5a1a553bee949916686af',
+                'reference': {'heightM': 15.67, 'dbhM': 0.931, 'crownBaseM': 1.938, 'crownRadiusM': 7.525},
+            },
+        },
+        'bark': 'rind', 'leaf': 'petraea',
+        'images': {
+            'rind': ('exports/textures/5f3565ac74e1e15eb986.png', 1280,
+                              '5f3565ac74e1e15eb98665c99624373cfb74abbbb4d0951a63ef7d7e6e351ba6'),
+            'petraea': ('exports/textures/8fe83c830766edbe20d6.png', 2048,
+                              '8fe83c830766edbe20d6e84d8d3c1fe9c5983823893e4a76a3574132e787793d'),
+            'rind-normal': ('exports/textures/dd824e01068495d6b19c.png', 1280,
+                              'dd824e01068495d6b19c4ec43f965e01853fac0ada1166113f1dd9c9b36b5c88'),
+            'petraea-normal': ('exports/textures/0566191adb776805c3e0.png', 2048,
+                              '0566191adb776805c3e05b02cbdcb01585d166c9ecf878f306ab6b1147ffbd22'),
+        },
+    },
+    'sitka-spruce': {
+        'label': 'Sitka', 'latin': 'Picea sitchensis', 'pass': 7, 'workshop': 'sitka-spruce-pass7-browser',
+        'manifest': '6a3c87ab691691efb070c25ae8e784dae8b96de27307fe80ec0f92a39e51a833',
+        'digest': '318e14df6678786f2c7fb58a6c22dd99df92eef41c4824da4a21d134d8d5499e',
+        'forms': {
+            'interior': {
+                'variant': 'mature', 'file': 'exports/sitka-spruce-interior-pass7.glb',
+                'sha256': '1050c33761ba5ccf500eb4960bea82f9a4dff509d43b11a996de370b8ce4524c',
+                'reference': {'heightM': 22.0, 'dbhM': 0.381, 'crownBaseM': 8.1, 'crownRadiusM': 3.42},
+            },
+            'edge': {
+                'variant': 'dominant', 'file': 'exports/sitka-spruce-edge-pass7.glb',
+                'sha256': '02c5d8c18fc208bd4b7f12c9c7c2fe798598d34655773c0d89a20301cee0d6a7',
+                'reference': {'heightM': 22.0, 'dbhM': 0.473, 'crownBaseM': 1.68, 'crownRadiusM': 4.29},
+            },
+            'open': {
+                'variant': 'suppressed', 'file': 'exports/sitka-spruce-open-pass7.glb',
+                'sha256': '8e3e6ffac2aa32f139c745a106469f2b25f1210f09675660b2dac1827f0625b0',
+                'reference': {'heightM': 20.0, 'dbhM': 0.487, 'crownBaseM': 0.29, 'crownRadiusM': 5.06},
+            },
+        },
+        'bark': 'sitka-scale', 'leaf': 'sitka-spray',
+        'images': {
+            'sitka-scale': ('exports/textures/8669df11e68c63dd4c95.png', 1024,
+                              '8669df11e68c63dd4c95f4191934fbdc66986c7294794b43ec47cc4f18e77325'),
+            'sitka-spray': ('exports/textures/6920c5973e27e74fe868.png', 2048,
+                              '6920c5973e27e74fe8683f7915175001796c42922d5f821411d30af9ab095168'),
+            'sitka-scale-normal': ('exports/textures/d5eecc857f0f44bdc50f.png', 1024,
+                              'd5eecc857f0f44bdc50fe929771278d19eedba18c0a6a5bb5376fbc34ce4328d'),
+            'sitka-spray-normal': ('exports/textures/1fd0123aee98afe803bb.png', 2048,
+                              '1fd0123aee98afe803bb783817624b279d2790899ff27986b6cdcd7e0849fc4e'),
+        },
+    },
+}
+
+
+def select_browser_tree(sp):
+    profile = BROWSER_TREES[sp]
+    spec = SPECIES[sp]
+    workshop = spec['workshop']
+    CARRY_SHA256[sp] = profile['digest']
+    GLB_PINS[workshop] = {f['file']: f['sha256'] for f in profile['forms'].values()}
+    TEXTURE_PINS[workshop] = {path: sha for path, _, sha in profile['images'].values()}
+    for f in spec['forms'].values():
+        form = profile['forms'][f['form']]
+        h = form['reference']['heightM']
+        f.update(stem=form['file'], reference=form['reference'], crownTop=(h - 0.001, h + 0.001))
+    bark, leaf = sp + '-bark', sp + '-foliage'
+    label = profile['label']
+    spec.update({
+        'pass': profile['pass'], 'externalImages': True, 'splitStem': True,
+        'materials': {
+            label + ' bark': ('Trunk', bark, bark),
+            label + ' branches': ('Crown', sp + '-branch' if workshop == 'oak' else bark, bark),
+            label + ' foliage': ('Crown', leaf, leaf),
+        },
+        'textures': {
+            key: (profile['images'][image][0], role, image)
+            for key, role, image in [(bark, 'color', profile['bark']), (leaf, 'cutout', profile['leaf']),
+                                     (bark + '-normal', 'normal', profile['bark'] + '-normal'),
+                                     (leaf + '-normal', 'normal', profile['leaf'] + '-normal')]
+        },
+        'foliageNormalImage': profile['leaf'] + '-normal',
+    })
+
+
+def browser_entries(sp, files):
+    profile = BROWSER_TREES[sp]
+    manifest = json.loads(files[MANIFEST])
+    if (manifest['species'], manifest['tier'], manifest['up'], manifest['originM']) != (profile['latin'], 0, '+Y', [0, 0, 0]):
+        die('%s expected tier 0, +Y up, ground origin' % sp)
+    textures = {'exports/' + t['uri']: (t['sha256'], t['pixels'], t['bytes']) for t in manifest['textures']}
+    if textures != {path: (sha, [px, px], len(files[path])) for path, px, sha in profile['images'].values()}:
+        die('%s manifest texture pins differ' % sp)
+    entries = {}
+    for entry in manifest['models']:
+        rel = 'exports/' + entry['file']
+        if entry['sha256'] != glb_pin(sp, rel) or entry['bytes'] != len(files[rel]) or \
+                {'exports/' + uri for uri in entry['images']} != set(textures):
+            die('%s manifest pins differ' % rel)
+        parts = entry['parts']
+        if [(p['node'], p['alpha']) for p in parts] != [('Trunk', 'OPAQUE'), ('Crown', 'OPAQUE'), ('Crown', 'MASK')] or \
+                any(p['inverted'] or p['degenerate'] for p in parts):
+            die('%s expected sound trunk, branch and foliage geometry' % rel)
+        tri = {node: sum(p['triangles'] for p in parts if p['node'] == node) for node in ('Trunk', 'Crown')}
+        entries[rel] = dict(entry, triangles=dict(tri, Total=entry['triangles']))
+    if set(entries) != set(GLB_PINS[workshop_of(sp)]):
+        die('%s manifest models differ' % sp)
+    return entries
+
+
+def measure_split_stem(prims):
+    """The two wood meshes share exactly one ring. Follow only its connected stem tube at breast height,
+    excluding crossing branches and roots. Open Sitka's breast-height section is in Crown."""
+    trunk, branches = [p for p in prims if p['alpha'] == 'OPAQUE']
+
+    def points(p):
+        pos = p['pos']
+        return zip(pos[0::3], pos[1::3], pos[2::3])
+
+    ring = set(points(trunk)) & set(points(branches))
+    if len(ring) < 8 or len({y for x, y, z in ring}) != 1:
+        die('expected a single horizontal stem joint')
+    joint = next(iter(ring))[1]
+    wood = trunk if joint > 1.3 else branches
+    edges = {}
+    idx = wood['idx']
+    for i in range(0, len(idx), 3):
+        triangle = idx[i:i + 3]
+        for v in triangle:
+            edges.setdefault(v, set()).update(triangle)
+    stem = {i for i, point in enumerate(points(wood)) if point in ring}
+    todo = list(stem)
+    while todo:
+        for i in edges[todo.pop()] - stem:
+            stem.add(i)
+            todo.append(i)
+    tube = dict(wood, idx=[i for i in idx if i in stem])
+    return round(trunk_section_diameter([tube], 1.3, wood['node']), 3), joint
+
+
+def check_split_stem(sp, rel, prims, entry, reference):
+    dbh, joint = measure_split_stem(prims)
+    dims = entry['dimensionsXYZM']
+    radius = entry.get('sprayRadiusM', (dims[0] + dims[2]) / 4)
+    measured = dict(heightM=round(entry['heightAboveGroundM'], 3), dbhM=dbh,
+                    crownBaseM=round(entry['crownBaseM'], 3), crownRadiusM=round(radius, 3))
+    if measured != reference:
+        die('%s measured reference %r differs from %r' % (rel, measured, reference))
+    if len(prims) != len(entry['parts']):
+        die('%s primitive count differs from manifest' % rel)
+    for p, part in zip(prims, entry['parts']):
+        if p['glbMaterial'] != part['material'] or len(p['idx']) != 3 * part['triangles'] or \
+                min(p['pos'][1::3]) != part['minY'] or max(p['pos'][1::3]) != part['maxY']:
+            die('%s parsed geometry differs from manifest' % rel)
+    cutoff = OAK_LEAF_CUTOFF if sp == 'sessile-oak' else SITKA_LEAF_CUTOFF
+    if prims[-1]['alphaCutoff'] != cutoff or abs(entry['boundsM'][0][1] + 0.05) > 1e-5:
+        die('%s unexpected foliage cutoff or stem burial' % rel)
+    return joint
+
+
 def die(msg):
     sys.stderr.write('PACK-TREES FAIL: ' + msg + '\n')
     sys.exit(1)
@@ -713,17 +791,17 @@ def beech_embedded_images(files):
                                {name: sha for name, (_, sha) in BEECH_IMAGES.items()}, 'beech')
 
 
-def beech_p5_images(files):
-    """The four shared PNGs of the two Pass 5 GLBs: each GLB names exactly the four pinned images by relative URI (the same URI per
-    image name in both files). Returns {name: {'file', 'bytes', 'sha256', 'size', 'mime', 'referencedBy'}} for provenance."""
+def shared_images(files, forms, images):
+    """The four shared PNGs of the browser GLBs: each GLB names exactly the four pinned images by relative URI (the same URI per
+    image name in all forms). Returns {name: {'file', 'bytes', 'sha256', 'size', 'mime', 'referencedBy'}} for provenance."""
     seen = {}
-    for _, f in sorted(BEECH_P5_FORMS.items()):
+    for _, f in sorted(forms.items()):
         doc, _ = pa.parse_glb(files[f['file']])
         names = sorted(im.get('name') for im in doc.get('images', []))
-        if names != sorted(BEECH_P5_IMAGES):
-            die('%s names images %r, expected the four pinned beech Pass 5 images' % (f['file'], names))
+        if names != sorted(images):
+            die('%s names images %r, expected the four pinned shared images' % (f['file'], names))
         for im in doc['images']:
-            path, px, sha = BEECH_P5_IMAGES[im['name']]
+            path, px, sha = images[im['name']]
             if posixpath.normpath(posixpath.join(posixpath.dirname(f['file']), im.get('uri', ''))) != path or im.get('mimeType') != 'image/png':
                 die('%s image %s does not reference %s' % (f['file'], im['name'], path))
             raw = files[path]
@@ -757,12 +835,12 @@ def percentile(values, q):
     return v[lo] + (v[hi] - v[lo]) * (k - lo)
 
 
-def trunk_section_diameter(prims, height):
-    """Area-equivalent diameter of the Trunk cross-section at `height` (m): the Trunk triangle edges crossing that plane, ordered by
+def trunk_section_diameter(prims, height, node='Trunk'):
+    """Area-equivalent diameter of the stem cross-section at the given height in metres: the triangle edges crossing that plane, ordered by
     angle around their centroid (the stem section is star-shaped about its centre)."""
     pts = set()
     for p in prims:
-        if p['node'] != 'Trunk':
+        if p['node'] != node:
             continue
         pos, idx = p['pos'], p['idx']
         for t in range(0, len(idx), 3):
@@ -773,7 +851,7 @@ def trunk_section_diameter(prims, height):
                     s = (height - ya) / (yb - ya)
                     pts.add((round(pos[3 * a] + s * (pos[3 * b] - pos[3 * a]), 6), round(pos[3 * a + 2] + s * (pos[3 * b + 2] - pos[3 * a + 2]), 6)))
     if len(pts) < 8:
-        die('Trunk has no usable cross-section at %.2f m' % height)
+        die('Stem has no usable cross-section at %.2f m' % height)
     cx = sum(x for x, _ in pts) / len(pts)
     cz = sum(z for _, z in pts) / len(pts)
     ring = sorted(pts, key=lambda q: math.atan2(q[1] - cz, q[0] - cx))
@@ -978,8 +1056,7 @@ def png_info(data):
 
 
 def tree_mesh_nodes(rel, doc):
-    """The Trunk + Crown mesh nodes of a tree GLB: the file holds exactly those two nodes (Sitka Pass 5 / oak Pass 3 / beech
-    Pass 4 R6), with no child node and no node transform anywhere."""
+    """The Trunk + Crown mesh nodes of a tree GLB: exactly those two nodes, with no children or transforms."""
     for node in doc['nodes']:
         for key in ('matrix', 'translation', 'rotation', 'scale'):
             if key in node:
@@ -997,7 +1074,7 @@ def tree_mesh_nodes(rel, doc):
 def parse_tree_glb(rel, raw, spec, impostor_material, files=None):
     """Strict local parse: Trunk + Crown nodes, identity transforms, triangle lists, COLOR_0 tint, known materials only. Returns
     the primitives and the bytes of every image the file's materials sample (base colour and normal maps): embedded buffer views,
-    or (beech Pass 5, spec['externalImages']) the pinned workshop files its relative image URIs name, taken from `files`."""
+    or (spec['externalImages']) the pinned workshop files its relative image URIs name, taken from `files`."""
     doc, blob = pa.parse_glb(raw)
     used = set(doc.get('extensionsUsed', []))
     if used - ALLOWED_EXTENSIONS:
@@ -1056,7 +1133,7 @@ def parse_tree_glb(rel, raw, spec, impostor_material, files=None):
             elif normal_image not in (None, spec['foliageNormalImage']) or (impostor and normal_image is not None):
                 die('%s: cut-out material %s samples unexpected normal map %s' % (rel, mat['name'], normal_image))
             elif normal_image is not None and spec.get('embedFoliageNormal'):
-                # Beech Pass 4 R6 / oak Pass 3: the leaf normal map is embedded and sampled at the GLB normal scale.
+                # The leaf normal map is embedded and sampled at the GLB normal scale.
                 if spec['textures'].get(tex_key + '-normal', (None, None, None))[2] != normal_image:
                     die('%s: foliage material %s normal map %s has no texture key' % (rel, mat['name'], normal_image))
                 sampled[tex_key + '-normal'] = normal_image
@@ -1250,6 +1327,9 @@ def load_carry(sp, meta, blob_bytes, textures, prov):
 def committed_facts(prov):
     """Per-workshop facts the provenance reports, as recorded in the committed trees-provenance.json (carry mode)."""
     facts = {}
+    for sp, key in [('sessile-oak', 'sessileOakPass5'), ('sitka-spruce', 'sitkaPass7')]:
+        if key in prov:
+            facts[workshop_of(sp)] = {'status': prov[key]['status'], 'images': prov[key]['images']}
     if 'sitkaPass6' in prov:
         s = prov['sitkaPass6']
         facts['pilot'] = {'status': s['status'], 'images': json.loads(json.dumps(s['glbImages']))}
@@ -1297,7 +1377,7 @@ def build(inputs, carries, facts):
             'status': BEECH_P5_INTEGRATION['status'],
             'workshopMeasured': {form: {'boundsM': entries[f['file']]['boundsM'], 'dimensionsXYZM': entries[f['file']]['dimensionsXYZM']}
                                  for form, f in sorted(BEECH_P5_FORMS.items())},
-            'images': beech_p5_images(inputs['beech']),
+            'images': shared_images(inputs['beech'], BEECH_P5_FORMS, BEECH_P5_IMAGES),
         }
     elif inputs['beech'] is not None:
         beech_manifest = json.loads(inputs['beech'][BEECH_MANIFEST])
@@ -1310,7 +1390,13 @@ def build(inputs, carries, facts):
             # Adds the embedded image bytes to inputs['beech'] (the texture "files" of the beech species).
             'images': beech_embedded_images(inputs['beech']),
         }
-    if inputs['oak'] is not None:
+    for sp, profile in BROWSER_TREES.items():
+        w = workshop_of(sp)
+        if SPECIES[sp].get('splitStem') and inputs[w] is not None:
+            entries.update(browser_entries(sp, inputs[w]))
+            facts[w] = {'status': 'Owner-approved for stand wiring, visual review pending',
+                        'images': shared_images(inputs[w], profile['forms'], profile['images'])}
+    if inputs['oak'] is not None and not SPECIES['sessile-oak'].get('splitStem'):
         oak_manifest = json.loads(inputs['oak'][OAK_MANIFEST])
         entries.update(check_oak_manifest(oak_manifest))
         facts['oak'] = {
@@ -1318,7 +1404,7 @@ def build(inputs, carries, facts):
             'asset': oak_manifest['asset'],
             'images': oak_embedded_images(inputs['oak']),
         }
-    if inputs['pilot'] is not None:
+    if inputs['pilot'] is not None and not SPECIES['sitka-spruce'].get('splitStem'):
         manifest = json.loads(inputs['pilot'][MANIFEST])
         entries.update(check_manifest(manifest))
         facts['pilot'] = {
@@ -1350,7 +1436,7 @@ def build(inputs, carries, facts):
         parsed = {}
         for variant in species_variants(spec):
             stem, reference, crown_top, form, impostor_material = variant_spec(spec, variant)
-            for slot in sorted(spec['lodFiles']):  # Sitka: 0, 1, 2 (verified; lod0_only() keeps 0); oak / beech: 0 only
+            for slot in sorted(spec['lodFiles']):
                 rel = model_file(spec, stem, spec['lodFiles'][slot])
                 if rel not in parsed:
                     prims, used_images = parse_tree_glb(rel, files[rel], spec, impostor_material, files)
@@ -1401,9 +1487,11 @@ def build(inputs, carries, facts):
                     # reference height, stem foot at or just below the ground origin.
                     if not (lo <= max(crown_y) <= hi and -0.5 <= min(trunk_y) <= 0.0):
                         die('%s envelope out of range: crown y max %.3f trunk y min %.3f' % (rel, max(crown_y), min(trunk_y)))
-                    if workshop_of(sp) == 'oak':
-                        # Oak Pass 3: the crown spans exactly crown base -> height with its maximum radius equal to the crown radius,
-                        # and the trunk is buried 5 cm (the reference dimensions are the geometry's own).
+                    joint = None
+                    if spec.get('splitStem'):
+                        joint = check_split_stem(sp, rel, prims, entries[rel], reference)
+                    elif workshop_of(sp) == 'oak':
+                        # Locked oak Pass 4 uses a maximum-radius reference.
                         got = (min(crown_y), max(crown_y), crown_r, min(trunk_y))
                         want = (reference['crownBaseM'], reference['heightM'], reference['crownRadiusM'], -OAK_TRUNK_BURIAL_M)
                         if any(abs(g - w) > OAK_ENVELOPE_TOLERANCE_M for g, w in zip(got, want)):
@@ -1457,7 +1545,7 @@ def build(inputs, carries, facts):
                         envelope.update(beech_leaf)
                     parsed[rel] = {'tri': tri, 'encoded': encoded, 'vertices': sum(len(p['pos']) // 3 for p in prims), 'impostor': impostor,
                                    'primitives': ['%s/%s->%s' % (p['node'], '+'.join(p['glbMaterials']), p['material']) for p in merged],
-                                   'envelope': envelope}
+                                   'envelope': envelope, 'joint': joint}
                 info = parsed[rel]
                 key = '%s:%s:%d' % (sp, variant, slot)
                 models[key] = {'kind': 'living-tree', 'speciesId': sp, 'variant': variant, 'lod': slot, 'source': rel,
@@ -1465,6 +1553,8 @@ def build(inputs, carries, facts):
                                'triangles': info['tri']['Total'], 'primitives': info['encoded']}
                 stat = {'key': key, 'source': rel, 'sha256': glb_pin(sp, rel), 'bytes': len(files[rel]), 'triangles': info['tri'],
                         'vertices': info['vertices'], 'primitives': info['primitives'], 'measuredEnvelopeM': info['envelope']}
+                if spec.get('splitStem'):
+                    models[key]['stemJointM'] = info['joint']
                 if form:
                     models[key]['growthForm'] = form
                     stat['growthForm'] = form
@@ -1510,7 +1600,7 @@ def build(inputs, carries, facts):
                    'files': {k: v for k, v in sorted(files_pins.items())}},
         'species': sorted(SPECIES),
         'materials': {k: v for k, v in sorted(materials.items())},
-        # Sitka spruce Pass 6: the art variant -> growth form map, per-form measured references from exports/asset-manifest.json
+        # Sitka Pass 7 and its locked Pass 6 fallback share the art variant -> growth form map
         # and the edge form's open side (+X). Single full-quality tier, no impostor. Presentation data only.
         'sitka': {
             'pass': sitka['pass'],
@@ -1519,8 +1609,8 @@ def build(inputs, carries, facts):
                       for form, f in sorted(SITKA_FORMS.items())},
             'edgeOpenSide': sitka['edgeOpenSide'],
         },
-        # Sessile oak Pass 4: variant key -> growth form (the three art variants draw the woodland / interior form; 'open' is the
-        # open-grown / edge form chosen by the stand view's exposed-boundary rule) and the EXACT workshop reference per form.
+        # Sessile oak Pass 5 and its locked Pass 4 fallback: variant key -> growth form (the three art variants draw the woodland / interior form; 'open' is the
+        # open-grown / edge form chosen by the stand view's exposed-boundary rule) and the measured reference per form.
         # Single full-quality tier, no impostor. Presentation only.
         'oak': {
             'pass': oak['pass'],
@@ -1537,6 +1627,12 @@ def build(inputs, carries, facts):
         'views': blob.views,
         'models': models,
     }
+    for sp, key, source in [('sessile-oak', 'oak', 'oakWorkshop'), ('sitka-spruce', 'sitka', 'workshop')]:
+        if SPECIES[sp].get('splitStem'):
+            profile = BROWSER_TREES[sp]
+            meta['source'][source] = profile['workshop']
+            meta[key]['forms'] = {name: {'variant': f['variant'], 'reference': f['reference']}
+                                  for name, f in profile['forms'].items()}
     stats = {'models': model_stats, 'textures': tex_stats, 'blobBytes': len(blob.data), 'dedupHits': blob.dedup_hits,
              'dedupBytesSaved': blob.dedup_bytes}
     return meta, bytes(blob.data), textures, stats
@@ -1604,7 +1700,8 @@ def species_digests(meta, blob_bytes, textures, stats):
 def render_block(meta, blob_bytes, textures):
     n_glb = sum(len(p) for p in GLB_PINS.values())
     lines = [BEGIN_MARK + ' (view25d/assets/pack-trees.py; regenerate, never edit by hand) ==== //',
-             '// Offline conversion of the realistic Sitka spruce Pass 6 (interior / edge / open-grown), sessile oak Pass 4 (woodland /',
+             '// Offline conversion of the realistic Sitka spruce Pass %d (interior / edge / open-grown), sessile oak Pass %d (woodland /'
+             % (SPECIES['sitka-spruce']['pass'], SPECIES['sessile-oak']['pass']),
              '// open-grown) and European beech %s (woodland / open-grown) stand trees: ONE full-quality model (tier 0) per growth' % (
                  'Pass 4 R6' if BEECH_PASS == 4 else 'Pass 5'),
              '// form, drawn at every zoom (no LOD1 / LOD2, no impostor). %d pinned GLBs, %d embedded textures, each pinned by SHA-256.' % (
@@ -1800,6 +1897,60 @@ def beech_p5_provenance(prov, facts, rebuilt, file_record):
     }
 
 
+def browser_provenance(prov, facts, rebuilt, file_record):
+    """Update shared descriptions only for builds with new forms. Locked builds reproduce the old provenance."""
+    src = prov['source']
+    oak = SPECIES['sessile-oak']
+    sitka = SPECIES['sitka-spruce']
+    for sp, key, old_key, source, pin, old_glbs in (
+            ('sessile-oak', 'sessileOakPass5', 'sessileOakPass4', 'oakWorkshop', 'oakManifestSha256', OAK_GLB_SHA256),
+            ('sitka-spruce', 'sitkaPass7', 'sitkaPass6', 'workshop', 'manifestSha256', GLB_SHA256)):
+        spec = SPECIES[sp]
+        if not spec.get('splitStem'):
+            continue
+        profile = BROWSER_TREES[sp]
+        w = workshop_of(sp)
+        del prov[old_key]
+        src[source] = '<WORKSHOP_ROOT>/' + profile['workshop']
+        src[pin] = profile['manifest']
+        generation = prov['manifestAtGeneration']
+        generation['sha256'][sp] = profile['manifest'] if sp in rebuilt else None
+        generation['status'][sp] = facts[w]['status']
+        prov[key] = {
+            'workshop': src[source], 'status': facts[w]['status'],
+            'forms': {form: {'variant': f['variant'], 'reference': f['reference'], 'file': file_record(f['file'])}
+                      for form, f in profile['forms'].items()},
+            'formOfVariant': {v: f['form'] for v, f in spec['forms'].items()},
+            'trunkBurialM': 0.05, 'images': facts[w]['images'],
+            'sharedTextures': 'Four pinned relative PNGs shared across all forms, embedded once per species.',
+            'licence': 'Original procedural meshes and maps. See reports/PROVENANCE-AND-LICENCES.md. No public licence granted.',
+        }
+        if w == 'pilot':
+            prov[key]['edgeOpenSide'] = '+X toward the nearest rack boundary, with bounded yaw variation'
+        else:
+            prov[key]['formRule'] = 'Open on exposed rack boundaries, woodland in the interior and hedgerows.'
+        prov[old_key + 'Fallback'] = {
+            'packedAt': LOCKED_PACK, 'contentSha256': LOCKED_CARRY_SHA256[sp], 'glbSha256': old_glbs,
+            'check': 'With geometry.js and trees-provenance.json from packedAt.commit, run pack-trees.py --oak-pass 4 --sitka-pass 6 --check',
+        }
+    prov['command'] = ('python3 -I -B pack-trees.py --oak-pass %d --sitka-pass %d --beech-pass %d '
+                       '[--oak-workshop <root>] [--sitka-workshop <root>] [--beech-workshop <root>]'
+                       % (oak['pass'], sitka['pass'], BEECH_PASS))
+    src['referenceNote'] = ('Oak P5 and Sitka P7 use manifest heightAboveGroundM and crownBaseM, Sitka sprayRadiusM and '
+                            'oak (X + Z span) / 4. DBH is the area-equivalent diameter of the connected stem tube at 1.3 m. '
+                            'Display references rounded to 1 mm. stemJointM is the shared wood ring in the source meshes. '
+                            'See the beech record for its separate measurements.')
+    src['statusNote'] = 'Stand wiring only. See each species record for its approval and fallback.'
+    src['licenceNote'] = 'See species records and workshop reports. Publication requires separate owner approval.'
+    prov['closeUpOnly'].update(rule='One full-quality tier per form at every zoom, including Stand Inspection.',
+                               performanceNote='Runtime cost requires separate profiling.')
+    prov['materialMapping'] = {
+        'bark': 'Lambert with vertex colours. Oak branches have a separate multiplier on the same bark maps. Sitka shares bark.',
+        'foliage': 'Double-sided Lambert with vertex colours and normal maps. Oak cutoff 0.50, Sitka and beech 0.45.',
+    }
+    prov['notEmbedded'] = {'workshop-sources': 'Only pinned exports are read. No lower tiers or metallic-roughness maps shipped.'}
+
+
 def build_provenance(resolved, block, stats, facts, rebuilt):
     sitka = SPECIES['sitka-spruce']
     oak = SPECIES['sessile-oak']
@@ -1935,7 +2086,7 @@ def build_provenance(resolved, block, stats, facts, rebuilt):
                         'crownEnvelopeRatio and hedgerowCrownFitXZ in geometry.js, measured on the decoded model).',
             'supersedes': 'European beech Pass 3 (single woodland model, exports/glb/beech_interior.glb, owner approved 2026-12-12)',
         },
-        'sessileOakPass4': {
+        'sessileOakPass4': None if oak.get('splitStem') else {
             'workshop': OAK_WORKSHOP,
             'workshopAsset': facts['oak']['asset'],
             'workshopStatus': facts['oak']['workshopStatus'],
@@ -1975,7 +2126,7 @@ def build_provenance(resolved, block, stats, facts, rebuilt):
                               'instance; the two metallic-roughness maps are verified only.',
             'supersedes': 'sessile oak Pass 3 (interior / open-grown LOD0, integrated 2026-12-12)',
         },
-        'sitkaPass6': {
+        'sitkaPass6': None if sitka.get('splitStem') else {
             'workshop': SITKA_WORKSHOP,
             'status': facts['pilot']['status'],
             'formOfVariant': {v: f['form'] for v, f in sitka['forms'].items()},
@@ -2043,20 +2194,24 @@ def build_provenance(resolved, block, stats, facts, rebuilt):
     if BEECH_PASS == 5:
         del prov['europeanBeechPass4']
         beech_p5_provenance(prov, facts, rebuilt, file_record)
+    if oak.get('splitStem') or sitka.get('splitStem'):
+        browser_provenance(prov, facts, rebuilt, file_record)
     return prov
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--oak-pass', type=int, choices=(4, 5), default=5)
+    ap.add_argument('--sitka-pass', type=int, choices=(6, 7), default=7)
     ap.add_argument('--workshop', '--sitka-workshop', '--exports', dest='workshop', default=None,
-                    help='sitka-spruce-pass6 workshop root (optional: without it Sitka is carried over, pinned)')
+                    help='Sitka workshop root (optional: without it Sitka is carried over, pinned)')
     ap.add_argument('--beech-workshop', dest='beech_workshop', default=None,
                     help='european-beech-pass5-browser root, or with --beech-pass 4 the European-Beech-Pass4-20261212 root '
                          '(optional: without it beech is carried over, pinned)')
     ap.add_argument('--beech-pass', dest='beech_pass', type=int, choices=BEECH_PASSES, default=BEECH_DEFAULT_PASS,
                     help='beech profile: 5 (default) or 4 (the locked Pass 4 R6 fallback)')
     ap.add_argument('--oak-workshop', dest='oak_workshop', default=None,
-                    help='sessile-oak-pass4 root (optional: without it the oak is carried over, pinned)')
+                    help='oak workshop root (optional: without it the oak is carried over, pinned)')
     ap.add_argument('--geometry', default=os.path.join(HERE, '..', 'geometry.js'))
     ap.add_argument('--check', action='store_true', help='verify geometry.js and trees-provenance.json are reproducible; write nothing')
     args = ap.parse_args()
@@ -2068,7 +2223,15 @@ def main():
     committed_prov = json.loads(open(prov_path, 'rb').read())
     inputs = {'pilot': None, 'beech': None, 'oak': None}
     resolved = {}
-    if args.workshop:
+    for sp, number, root in [('sessile-oak', args.oak_pass, args.oak_workshop),
+                             ('sitka-spruce', args.sitka_pass, args.workshop)]:
+        profile = BROWSER_TREES[sp]
+        if number == profile['pass']:
+            select_browser_tree(sp)
+            w = workshop_of(sp)
+            if root:
+                inputs[w] = read_workshop_inputs(root, w, GLB_PINS[w], TEXTURE_PINS[w], MANIFEST, profile['manifest'])
+    if args.workshop and args.sitka_pass == 6:
         inputs['pilot'], resolved = read_inputs(args.workshop)
     if args.beech_workshop and BEECH_PASS == 5:
         # The two GLBs, the four shared PNGs they reference (exports/textures/) and the manifest, each pinned.
@@ -2077,7 +2240,7 @@ def main():
     elif args.beech_workshop:
         inputs['beech'] = read_workshop_inputs(args.beech_workshop, 'beech', BEECH_GLB_SHA256, {}, BEECH_MANIFEST,
                                                BEECH_MANIFEST_SHA256)
-    if args.oak_workshop:
+    if args.oak_workshop and args.oak_pass == 4:
         inputs['oak'] = read_workshop_inputs(args.oak_workshop, 'oak', OAK_GLB_SHA256, {}, OAK_MANIFEST, OAK_MANIFEST_SHA256)
     carried = [sp for sp in SPECIES if inputs[workshop_of(sp)] is None]
     rebuilt = [sp for sp in SPECIES if sp not in carried]

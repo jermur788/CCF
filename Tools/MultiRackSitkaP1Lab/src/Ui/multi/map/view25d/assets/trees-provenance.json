@@ -3,176 +3,179 @@
     "droppedMaterials": [],
     "droppedModels": [],
     "droppedTextures": [],
-    "performanceNote": "single-tier highest-quality models are the owner's choice; high alpha-cutout overdraw on Sitka Pass 6 and live GPU frame cost are profiled separately in Edge rather than by this packer.",
-    "rule": "Every stand tree is drawn with its single full-quality tier-0 model at every zoom; the stand view has no LOD switching. Sitka Pass 6 (3 forms), sessile oak Pass 4 (2 master forms; 12k candidates ignored) and European beech Pass 5 (2 forms) each ship one full-detail GLB per growth form (tier 0) with zero LOD1 / LOD2 or impostor assets.",
+    "performanceNote": "Runtime cost requires separate profiling.",
+    "rule": "One full-quality tier per form at every zoom, including Stand Inspection.",
     "task": "inspect-cleanup-and-closeup-trees-only (2026-12-11); single-tier standard (Roadmap v1.58)"
   },
-  "command": "python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-trees.py [--oak-workshop <sessile-oak-pass4>] [--beech-workshop <european-beech-pass5-browser>] [--workshop <sitka-spruce-pass6>]  (Pass 4 R6 fallback: --beech-pass 4 --beech-workshop <European-Beech-Pass4-20261212>)",
+  "command": "python3 -I -B pack-trees.py --oak-pass 5 --sitka-pass 7 --beech-pass 5 [--oak-workshop <root>] [--sitka-workshop <root>] [--beech-workshop <root>]",
   "embeddedModels": [
     {
-      "bytes": 16112772,
+      "bytes": 1872676,
       "growthForm": "interior",
       "key": "sitka-spruce:mature:0",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 3.4167,
+        "crownGeometryMaxRadius": 3.42,
         "crownYMax": 22.0,
-        "crownYMin": 8.1368,
-        "trunkYMin": 0.0
+        "crownYMin": 8.1,
+        "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/Sitka scales->sitka-spruce-bark",
-        "Crown/Sitka needles->sitka-spruce-foliage"
+        "Trunk/Sitka bark->sitka-spruce-bark",
+        "Crown/Sitka branches->sitka-spruce-bark",
+        "Crown/Sitka foliage->sitka-spruce-foliage"
       ],
-      "sha256": "01465d7f935f970fe2454e9fee4149785942caac00d2c2b6ca4cbd9ec7bcbac5",
-      "source": "exports/sitka-spruce-interior-pass6.glb",
+      "sha256": "1050c33761ba5ccf500eb4960bea82f9a4dff509d43b11a996de370b8ce4524c",
+      "source": "exports/sitka-spruce-interior-pass7.glb",
       "triangles": {
-        "Crown": 20674,
-        "Total": 27882,
-        "Trunk": 7208
+        "Crown": 29635,
+        "Total": 32655,
+        "Trunk": 3020
       },
-      "vertices": 48184
+      "vertices": 38020
     },
     {
-      "bytes": 16318028,
+      "bytes": 2118312,
       "growthForm": "edge",
       "key": "sitka-spruce:dominant:0",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.2916,
+        "crownGeometryMaxRadius": 4.29,
         "crownYMax": 22.0,
         "crownYMin": 1.68,
-        "trunkYMin": 0.0
+        "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/Sitka scales->sitka-spruce-bark",
-        "Crown/Sitka needles->sitka-spruce-foliage"
+        "Trunk/Sitka bark->sitka-spruce-bark",
+        "Crown/Sitka branches->sitka-spruce-bark",
+        "Crown/Sitka foliage->sitka-spruce-foliage"
       ],
-      "sha256": "8c25c94b9966b57958ae64bea1b28092252bf568cb7bfd7742635923e630c38f",
-      "source": "exports/sitka-spruce-edge-pass6.glb",
+      "sha256": "02c5d8c18fc208bd4b7f12c9c7c2fe798598d34655773c0d89a20301cee0d6a7",
+      "source": "exports/sitka-spruce-edge-pass7.glb",
       "triangles": {
-        "Crown": 23664,
-        "Total": 30316,
-        "Trunk": 6652
+        "Crown": 34712,
+        "Total": 36320,
+        "Trunk": 1608
       },
-      "vertices": 53480
+      "vertices": 43103
     },
     {
-      "bytes": 16747576,
+      "bytes": 2438020,
       "growthForm": "open",
       "key": "sitka-spruce:suppressed:0",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 5.0568,
+        "crownGeometryMaxRadius": 5.06,
         "crownYMax": 20.0,
         "crownYMin": 0.29,
-        "trunkYMin": 0.0
+        "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/Sitka scales->sitka-spruce-bark",
-        "Crown/Sitka needles->sitka-spruce-foliage"
+        "Trunk/Sitka bark->sitka-spruce-bark",
+        "Crown/Sitka branches->sitka-spruce-bark",
+        "Crown/Sitka foliage->sitka-spruce-foliage"
       ],
-      "sha256": "f08c8c91d6164e7103713772e81ec14bcf3a04362efa613c0e93459ad9718eba",
-      "source": "exports/sitka-spruce-open-pass6.glb",
+      "sha256": "8e3e6ffac2aa32f139c745a106469f2b25f1210f09675660b2dac1827f0625b0",
+      "source": "exports/sitka-spruce-open-pass7.glb",
       "triangles": {
-        "Crown": 28868,
-        "Total": 36460,
-        "Trunk": 7592
+        "Crown": 40815,
+        "Total": 41989,
+        "Trunk": 1174
       },
-      "vertices": 64388
+      "vertices": 49596
     },
     {
-      "bytes": 6834176,
+      "bytes": 1563600,
       "growthForm": "interior",
       "key": "sessile-oak:mature:0",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 3.2,
-        "crownYMax": 20.0,
-        "crownYMin": 8.0,
+        "crownGeometryMaxRadius": 4.8602,
+        "crownYMax": 19.46,
+        "crownYMin": 6.75,
         "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/M_OakBark->sessile-oak-bark",
-        "Crown/M_OakBranch->sessile-oak-branch",
-        "Crown/M_OakFoliage->sessile-oak-foliage"
+        "Trunk/Oak bark->sessile-oak-bark",
+        "Crown/Oak branches->sessile-oak-branch",
+        "Crown/Oak foliage->sessile-oak-foliage"
       ],
-      "sha256": "092cd7c69c6946dccb1e80dee7f0ac875a88632f31828c46c5962fd7b73d7e72",
-      "source": "exports/sessile-oak-woodland-pass4.glb",
+      "sha256": "5c0adf5cf002f454e5b6dcd63a16d1d342e5e20cf8a089cbc127d06c3ff9259f",
+      "source": "exports/sessile-oak-woodland-pass5.glb",
       "triangles": {
-        "Crown": 16794,
-        "Total": 18000,
-        "Trunk": 1206
+        "Crown": 27684,
+        "Total": 29316,
+        "Trunk": 1632
       },
-      "vertices": 27272
+      "vertices": 31452
     },
     {
-      "bytes": 6834176,
+      "bytes": 1563600,
       "growthForm": "interior",
       "key": "sessile-oak:dominant:0",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 3.2,
-        "crownYMax": 20.0,
-        "crownYMin": 8.0,
+        "crownGeometryMaxRadius": 4.8602,
+        "crownYMax": 19.46,
+        "crownYMin": 6.75,
         "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/M_OakBark->sessile-oak-bark",
-        "Crown/M_OakBranch->sessile-oak-branch",
-        "Crown/M_OakFoliage->sessile-oak-foliage"
+        "Trunk/Oak bark->sessile-oak-bark",
+        "Crown/Oak branches->sessile-oak-branch",
+        "Crown/Oak foliage->sessile-oak-foliage"
       ],
-      "sha256": "092cd7c69c6946dccb1e80dee7f0ac875a88632f31828c46c5962fd7b73d7e72",
-      "source": "exports/sessile-oak-woodland-pass4.glb",
+      "sha256": "5c0adf5cf002f454e5b6dcd63a16d1d342e5e20cf8a089cbc127d06c3ff9259f",
+      "source": "exports/sessile-oak-woodland-pass5.glb",
       "triangles": {
-        "Crown": 16794,
-        "Total": 18000,
-        "Trunk": 1206
+        "Crown": 27684,
+        "Total": 29316,
+        "Trunk": 1632
       },
-      "vertices": 27272
+      "vertices": 31452
     },
     {
-      "bytes": 6834176,
+      "bytes": 1563600,
       "growthForm": "interior",
       "key": "sessile-oak:suppressed:0",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 3.2,
-        "crownYMax": 20.0,
-        "crownYMin": 8.0,
+        "crownGeometryMaxRadius": 4.8602,
+        "crownYMax": 19.46,
+        "crownYMin": 6.75,
         "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/M_OakBark->sessile-oak-bark",
-        "Crown/M_OakBranch->sessile-oak-branch",
-        "Crown/M_OakFoliage->sessile-oak-foliage"
+        "Trunk/Oak bark->sessile-oak-bark",
+        "Crown/Oak branches->sessile-oak-branch",
+        "Crown/Oak foliage->sessile-oak-foliage"
       ],
-      "sha256": "092cd7c69c6946dccb1e80dee7f0ac875a88632f31828c46c5962fd7b73d7e72",
-      "source": "exports/sessile-oak-woodland-pass4.glb",
+      "sha256": "5c0adf5cf002f454e5b6dcd63a16d1d342e5e20cf8a089cbc127d06c3ff9259f",
+      "source": "exports/sessile-oak-woodland-pass5.glb",
       "triangles": {
-        "Crown": 16794,
-        "Total": 18000,
-        "Trunk": 1206
+        "Crown": 27684,
+        "Total": 29316,
+        "Trunk": 1632
       },
-      "vertices": 27272
+      "vertices": 31452
     },
     {
-      "bytes": 7158204,
+      "bytes": 1927916,
       "growthForm": "open",
       "key": "sessile-oak:open:0",
       "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 6.0,
-        "crownYMax": 16.0,
-        "crownYMin": 3.0,
+        "crownGeometryMaxRadius": 8.4918,
+        "crownYMax": 15.67,
+        "crownYMin": 1.9376,
         "trunkYMin": -0.05
       },
       "primitives": [
-        "Trunk/M_OakBark->sessile-oak-bark",
-        "Crown/M_OakBranch->sessile-oak-branch",
-        "Crown/M_OakFoliage->sessile-oak-foliage"
+        "Trunk/Oak bark->sessile-oak-bark",
+        "Crown/Oak branches->sessile-oak-branch",
+        "Crown/Oak foliage->sessile-oak-foliage"
       ],
-      "sha256": "2da6c72a1b917932b6be45fa679ed62839b84024d1f3df3d1a6679d038f24768",
-      "source": "exports/sessile-oak-open-pass4.glb",
+      "sha256": "80127243d44c2cfb0bfc08e9213175e3adde2651e0a5a1a553bee949916686af",
+      "source": "exports/sessile-oak-open-pass5.glb",
       "triangles": {
-        "Crown": 21117,
-        "Total": 21999,
-        "Trunk": 882
+        "Crown": 34112,
+        "Total": 35232,
+        "Trunk": 1120
       },
-      "vertices": 34091
+      "vertices": 38925
     },
     {
       "bytes": 1068564,
@@ -390,113 +393,113 @@
   "embeddedTextures": [
     {
       "byteIdenticalToGlbImageIn": 3,
-      "bytes": 2179412,
+      "bytes": 1785773,
       "channels": 3,
       "embedded": true,
-      "file": "glb-image:plate-color",
-      "glbImage": "plate-color",
+      "file": "exports/textures/8669df11e68c63dd4c95.png",
+      "glbImage": "sitka-scale",
       "key": "sitka-spruce-bark",
       "mime": "image/png",
       "role": "color",
-      "sha256": "f1107950453c2715fe00f4f8f58301ae95e19f11ecb7009c465a85ba801a3631",
+      "sha256": "8669df11e68c63dd4c95f4191934fbdc66986c7294794b43ec47cc4f18e77325",
       "sharedWith": null,
       "size": "1024x1024"
     },
     {
       "byteIdenticalToGlbImageIn": 3,
-      "bytes": 2507521,
+      "bytes": 2418474,
       "channels": 3,
       "embedded": true,
-      "file": "glb-image:plate-normal",
-      "glbImage": "plate-normal",
+      "file": "exports/textures/d5eecc857f0f44bdc50f.png",
+      "glbImage": "sitka-scale-normal",
       "key": "sitka-spruce-bark-normal",
       "mime": "image/png",
       "role": "normal",
-      "sha256": "3c5c5b1e870980aede9bda340624b40d9a2c930c0e13eb7e7d76e6ed631c0c33",
+      "sha256": "d5eecc857f0f44bdc50fe929771278d19eedba18c0a6a5bb5376fbc34ce4328d",
       "sharedWith": null,
       "size": "1024x1024"
     },
     {
       "byteIdenticalToGlbImageIn": 3,
-      "bytes": 4100048,
+      "bytes": 6649586,
       "channels": 4,
       "embedded": true,
-      "file": "glb-image:spray-color",
-      "glbImage": "spray-color",
+      "file": "exports/textures/6920c5973e27e74fe868.png",
+      "glbImage": "sitka-spray",
       "key": "sitka-spruce-foliage",
       "mime": "image/png",
       "role": "cutout",
-      "sha256": "1dc64d06ca050da5dd578dd44a80de05dcada394fab0ad2dd60fb65df78861e6",
+      "sha256": "6920c5973e27e74fe8683f7915175001796c42922d5f821411d30af9ab095168",
       "sharedWith": null,
       "size": "2048x2048"
     },
     {
       "byteIdenticalToGlbImageIn": 3,
-      "bytes": 3693086,
+      "bytes": 5375112,
       "channels": 3,
       "embedded": true,
-      "file": "glb-image:spray-normal",
-      "glbImage": "spray-normal",
+      "file": "exports/textures/1fd0123aee98afe803bb.png",
+      "glbImage": "sitka-spray-normal",
       "key": "sitka-spruce-foliage-normal",
       "mime": "image/png",
       "role": "normal",
-      "sha256": "7024b5fdb8f7b0d9a4f4e67f1a397dc41a4305eae7fdf8ed7206b2f07f1a3593",
+      "sha256": "1fd0123aee98afe803bb783817624b279d2790899ff27986b6cdcd7e0849fc4e",
       "sharedWith": null,
       "size": "2048x2048"
     },
     {
       "byteIdenticalToGlbImageIn": 2,
-      "bytes": 371335,
+      "bytes": 2693516,
       "channels": 3,
       "embedded": true,
-      "file": "glb-image:oak_bark_basecolor_1k",
-      "glbImage": "oak_bark_basecolor_1k",
+      "file": "exports/textures/5f3565ac74e1e15eb986.png",
+      "glbImage": "rind",
       "key": "sessile-oak-bark",
-      "mime": "image/jpeg",
+      "mime": "image/png",
       "role": "color",
-      "sha256": "35e4a3cd8abed2b3060dc33fdc678366fab84e15ae11980cd336b37878169fee",
+      "sha256": "5f3565ac74e1e15eb98665c99624373cfb74abbbb4d0951a63ef7d7e6e351ba6",
       "sharedWith": null,
-      "size": "1024x1024"
+      "size": "1280x1280"
     },
     {
       "byteIdenticalToGlbImageIn": 2,
-      "bytes": 700552,
+      "bytes": 3511048,
       "channels": 3,
       "embedded": true,
-      "file": "glb-image:oak_bark_normal_1k",
-      "glbImage": "oak_bark_normal_1k",
+      "file": "exports/textures/dd824e01068495d6b19c.png",
+      "glbImage": "rind-normal",
       "key": "sessile-oak-bark-normal",
-      "mime": "image/jpeg",
+      "mime": "image/png",
       "role": "normal",
-      "sha256": "2ba45a8c31ccf1c372060506d74910bad729f1b9fbc0e7fe4a570af8728e6997",
+      "sha256": "dd824e01068495d6b19c4ec43f965e01853fac0ada1166113f1dd9c9b36b5c88",
       "sharedWith": null,
-      "size": "1024x1024"
+      "size": "1280x1280"
     },
     {
       "byteIdenticalToGlbImageIn": 2,
-      "bytes": 3947638,
+      "bytes": 3660490,
       "channels": 4,
       "embedded": true,
-      "file": "glb-image:oak_leaf_basecolor_2k",
-      "glbImage": "oak_leaf_basecolor_2k",
+      "file": "exports/textures/8fe83c830766edbe20d6.png",
+      "glbImage": "petraea",
       "key": "sessile-oak-foliage",
       "mime": "image/png",
       "role": "cutout",
-      "sha256": "b9ddd1b006b12bcd0a167fccba30a5a763616397eda2794f2396f5eb6f4d1c35",
+      "sha256": "8fe83c830766edbe20d6e84d8d3c1fe9c5983823893e4a76a3574132e787793d",
       "sharedWith": null,
       "size": "2048x2048"
     },
     {
       "byteIdenticalToGlbImageIn": 2,
-      "bytes": 440864,
+      "bytes": 3954095,
       "channels": 3,
       "embedded": true,
-      "file": "glb-image:oak_leaf_normal_2k",
-      "glbImage": "oak_leaf_normal_2k",
+      "file": "exports/textures/0566191adb776805c3e0.png",
+      "glbImage": "petraea-normal",
       "key": "sessile-oak-foliage-normal",
-      "mime": "image/jpeg",
+      "mime": "image/png",
       "role": "normal",
-      "sha256": "abdc94a647565a7397f54615ba63b0845208e0fe4c5ba276ff890a05088053b5",
+      "sha256": "0566191adb776805c3e05b02cbdcb01585d166c9ecf878f306ab6b1147ffbd22",
       "sharedWith": null,
       "size": "2048x2048"
     },
@@ -805,182 +808,165 @@
   "manifestAtGeneration": {
     "location": null,
     "rebuiltSpecies": [
-      "beech"
+      "sessile-oak",
+      "sitka-spruce"
     ],
     "sha256": {
-      "beech": "4c70e10fef65b160714b87feb031558d833d99d9b876d5fb5abb6cd4abd09344",
-      "sessile-oak": null,
-      "sitka-spruce": null
+      "beech": null,
+      "sessile-oak": "51ef6de92e0152170c6d4381a685fea825e7d4e3cf3df31030524b3748e2453f",
+      "sitka-spruce": "6a3c87ab691691efb070c25ae8e784dae8b96de27307fe80ec0f92a39e51a833"
     },
     "status": {
       "beech": "OWNER APPROVED FOR 2.5D STAND VIEW WIRING (European beech Pass 5 woodland + open-grown, single tier)",
-      "sessile-oak": "OWNER APPROVED + LOCKED FOR SINGLE-TIER INTEGRATION (Pass 4 master woodland + open-grown GLBs)",
-      "sitka-spruce": "owner approved, locked (Pass 6, 2026-12-14)"
+      "sessile-oak": "Owner-approved for stand wiring, visual review pending",
+      "sitka-spruce": "Owner-approved for stand wiring, visual review pending"
     }
   },
   "materialMapping": {
-    "bark": "Sitka Pass 6: ONE MeshLambertMaterial sitka-spruce-bark (Sitka scales, 1k plate-color + plate-normal, GLB normal scale 1.12, vertexColors). Oak Pass 4: sessile-oak-bark (M_OakBark, Trunk) and sessile-oak-branch (M_OakBranch, Crown boughs), both sampling the shared 1k oak bark maps at normal scale 1.0 with vertexColors. Beech Pass 5: ONE MeshLambertMaterial beech-bark (Silver bark: the Trunk node, i.e. stem and every branch) shared by both forms (1k bark PNG maps, normal scale 1.0, vertexColors).",
-    "foliage": "one MeshLambertMaterial per species: map=<species>-foliage (sRGB 2k PNG, DoubleSide, vertexColors) + leaf/spray normal map (<species>-foliage-normal): Sitka alphaTest 0.45 / normal scale 0.84, Oak alphaTest 0.50 / normal scale 1.0, Beech alphaTest 0.45 / normal scale 1.0.",
-    "ignored": "roughness/metallic maps and KHR_materials_specular (Lambert materials ignore them; the four Sitka / oak MR maps are verified against their pins and omitted from the bundle; beech Pass 5 has none)"
+    "bark": "Lambert with vertex colours. Oak branches have a separate multiplier on the same bark maps. Sitka shares bark.",
+    "foliage": "Double-sided Lambert with vertex colours and normal maps. Oak cutoff 0.50, Sitka and beech 0.45."
   },
   "notEmbedded": {
-    "candidates-12k": "sessile-oak-pass4 exports/candidates/*-12k.glb are never read or packed (sessileOakPass4.notPacked).",
-    "lod1-lod2": "none exist for Sitka Pass 6, Oak Pass 4 or Beech Pass 5 (single full-quality tier 0 only).",
-    "metallic-roughness-maps": "the four MR maps of Sitka (plate-mr / spray-mr) and Oak (oak_bark_mr_1k / oak_leaf_mr_1k) are verified against their pins and not embedded (Lambert materials ignore roughness / metallic); Beech Pass 5 has no MR maps.",
-    "workshop-sources": "workshop blend / blender, sources, refs / references, comparisons, renders, reports, scripts, work, browser-preview and archive files are never read or packed (only exports/ GLBs + asset-manifest.json, and for beech Pass 5 its four exports/textures/ PNGs, are read)."
+    "workshop-sources": "Only pinned exports are read. No lower tiers or metallic-roughness maps shipped."
   },
   "output": {
-    "binaryBlobBytes": 6463120,
-    "dedupBytesSaved": 2320812,
+    "binaryBlobBytes": 6208212,
+    "dedupBytesSaved": 2615444,
     "dedupHits": 50,
-    "embeddedTextureBytes": 25188490,
+    "embeddedTextureBytes": 37296128,
     "file": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js (generated TREES block only)",
-    "generatedBlockBytes": 42308968,
-    "generatedBlockSha256": "a6199bae92172b5d9435d3962d96141052d47e479c6a9b3e72196ccd859445bc",
+    "generatedBlockBytes": 58145551,
+    "generatedBlockSha256": "8b3f09888fc306303126807df953a1cad26345411588802294691701aa74d1e0",
     "sharedTextureBytesNotEmbedded": 0
   },
   "python": "3.12.3",
-  "sessileOakPass4": {
+  "sessileOakPass4Fallback": {
+    "check": "With geometry.js and trees-provenance.json from packedAt.commit, run pack-trees.py --oak-pass 4 --sitka-pass 6 --check",
+    "contentSha256": "6d23f997e5a0e8576fbab7d60698e4e498d9cab7696b5a4164d87202f0f1cd8a",
+    "glbSha256": {
+      "exports/sessile-oak-open-pass4.glb": "2da6c72a1b917932b6be45fa679ed62839b84024d1f3df3d1a6679d038f24768",
+      "exports/sessile-oak-woodland-pass4.glb": "092cd7c69c6946dccb1e80dee7f0ac875a88632f31828c46c5962fd7b73d7e72"
+    },
+    "packedAt": {
+      "commit": "3d5777d3fef1e70a89c59ba29d0dbd10b640d04d",
+      "treesBlockSha256": "a6199bae92172b5d9435d3962d96141052d47e479c6a9b3e72196ccd859445bc"
+    }
+  },
+  "sessileOakPass5": {
     "formOfVariant": {
       "dominant": "interior",
       "mature": "interior",
       "open": "open",
       "suppressed": "interior"
     },
-    "formRule": "The three art variants mature / dominant / suppressed (display hash) all draw the woodland (interior) form; the model key sessile-oak:open:0 is the open-grown / edge form. The stand view draws a living oak with the open form when the nearest EXPOSED boundary of its rack is within max(OAK_OPEN_EDGE_MIN_M, engine crownRadiusM) (geometry.js oakGrowthFormAt / rackExposedEdges): a boundary shared with an adjoining shown rack lies inside continuous woodland, so oaks beside it keep the woodland form. The countryside hedgerow oaks keep the woodland form so surround clearance stays untouched. Presentation only: engine heightM / dbhCm / crownBaseM / radiusM drive trunk and crown scaling, with Option (a) open-grown crown aspect harmonisation preventing extreme vertical stretch on open-grown oak instances.",
+    "formRule": "Open on exposed rack boundaries, woodland in the interior and hedgerows.",
     "forms": {
       "interior": {
         "file": {
-          "bytes": 6834176,
-          "file": "exports/sessile-oak-woodland-pass4.glb",
-          "sha256": "092cd7c69c6946dccb1e80dee7f0ac875a88632f31828c46c5962fd7b73d7e72",
+          "bytes": 1563600,
+          "file": "exports/sessile-oak-woodland-pass5.glb",
+          "sha256": "5c0adf5cf002f454e5b6dcd63a16d1d342e5e20cf8a089cbc127d06c3ff9259f",
           "triangles": {
-            "Crown": 16794,
-            "Total": 18000,
-            "Trunk": 1206
+            "Crown": 27684,
+            "Total": 29316,
+            "Trunk": 1632
           }
         },
-        "label": "woodland-grown (interior)",
         "reference": {
-          "crownBaseM": 8.0,
-          "crownRadiusM": 3.2,
-          "dbhM": 0.4,
-          "heightM": 20.0
+          "crownBaseM": 6.75,
+          "crownRadiusM": 4.262,
+          "dbhM": 0.594,
+          "heightM": 19.46
         },
-        "seed": 41023,
         "variant": "mature"
       },
       "open": {
         "file": {
-          "bytes": 7158204,
-          "file": "exports/sessile-oak-open-pass4.glb",
-          "sha256": "2da6c72a1b917932b6be45fa679ed62839b84024d1f3df3d1a6679d038f24768",
+          "bytes": 1927916,
+          "file": "exports/sessile-oak-open-pass5.glb",
+          "sha256": "80127243d44c2cfb0bfc08e9213175e3adde2651e0a5a1a553bee949916686af",
           "triangles": {
-            "Crown": 21117,
-            "Total": 21999,
-            "Trunk": 882
+            "Crown": 34112,
+            "Total": 35232,
+            "Trunk": 1120
           }
         },
-        "label": "open-grown / edge",
         "reference": {
-          "crownBaseM": 3.0,
-          "crownRadiusM": 6.0,
-          "dbhM": 0.68,
-          "heightM": 16.0
+          "crownBaseM": 1.938,
+          "crownRadiusM": 7.525,
+          "dbhM": 0.931,
+          "heightM": 15.67
         },
-        "seed": 52133,
         "variant": "open"
       }
     },
-    "glbImages": {
-      "oak_bark_basecolor_1k": {
-        "bytes": 371335,
-        "inFiles": [
-          "exports/sessile-oak-woodland-pass4.glb",
-          "exports/sessile-oak-open-pass4.glb"
-        ],
-        "mime": "image/jpeg",
-        "sha256": "35e4a3cd8abed2b3060dc33fdc678366fab84e15ae11980cd336b37878169fee"
-      },
-      "oak_bark_mr_1k": {
-        "bytes": 25510,
-        "inFiles": [
-          "exports/sessile-oak-woodland-pass4.glb",
-          "exports/sessile-oak-open-pass4.glb"
-        ],
-        "mime": "image/jpeg",
-        "sha256": "0cdab28ceb4d46357f8ed5cfb8e3bf6e977feb3cecbe43bcb7552fde8237c9e6"
-      },
-      "oak_bark_normal_1k": {
-        "bytes": 700552,
-        "inFiles": [
-          "exports/sessile-oak-woodland-pass4.glb",
-          "exports/sessile-oak-open-pass4.glb"
-        ],
-        "mime": "image/jpeg",
-        "sha256": "2ba45a8c31ccf1c372060506d74910bad729f1b9fbc0e7fe4a570af8728e6997"
-      },
-      "oak_leaf_basecolor_2k": {
-        "bytes": 3947638,
-        "inFiles": [
-          "exports/sessile-oak-woodland-pass4.glb",
-          "exports/sessile-oak-open-pass4.glb"
-        ],
+    "images": {
+      "petraea": {
+        "bytes": 3660490,
+        "file": "exports/textures/8fe83c830766edbe20d6.png",
         "mime": "image/png",
-        "sha256": "b9ddd1b006b12bcd0a167fccba30a5a763616397eda2794f2396f5eb6f4d1c35"
-      },
-      "oak_leaf_mr_1k": {
-        "bytes": 35445,
-        "inFiles": [
-          "exports/sessile-oak-woodland-pass4.glb",
-          "exports/sessile-oak-open-pass4.glb"
+        "referencedBy": [
+          "exports/sessile-oak-woodland-pass5.glb",
+          "exports/sessile-oak-open-pass5.glb"
         ],
-        "mime": "image/jpeg",
-        "sha256": "d578afd2cfc313e9d277630b8ef6ab8e300b97b968b09f179a796821387d5239"
+        "sha256": "8fe83c830766edbe20d6e84d8d3c1fe9c5983823893e4a76a3574132e787793d",
+        "size": "2048x2048"
       },
-      "oak_leaf_normal_2k": {
-        "bytes": 440864,
-        "inFiles": [
-          "exports/sessile-oak-woodland-pass4.glb",
-          "exports/sessile-oak-open-pass4.glb"
+      "petraea-normal": {
+        "bytes": 3954095,
+        "file": "exports/textures/0566191adb776805c3e0.png",
+        "mime": "image/png",
+        "referencedBy": [
+          "exports/sessile-oak-woodland-pass5.glb",
+          "exports/sessile-oak-open-pass5.glb"
         ],
-        "mime": "image/jpeg",
-        "sha256": "abdc94a647565a7397f54615ba63b0845208e0fe4c5ba276ff890a05088053b5"
+        "sha256": "0566191adb776805c3e05b02cbdcb01585d166c9ecf878f306ab6b1147ffbd22",
+        "size": "2048x2048"
+      },
+      "rind": {
+        "bytes": 2693516,
+        "file": "exports/textures/5f3565ac74e1e15eb986.png",
+        "mime": "image/png",
+        "referencedBy": [
+          "exports/sessile-oak-woodland-pass5.glb",
+          "exports/sessile-oak-open-pass5.glb"
+        ],
+        "sha256": "5f3565ac74e1e15eb98665c99624373cfb74abbbb4d0951a63ef7d7e6e351ba6",
+        "size": "1280x1280"
+      },
+      "rind-normal": {
+        "bytes": 3511048,
+        "file": "exports/textures/dd824e01068495d6b19c.png",
+        "mime": "image/png",
+        "referencedBy": [
+          "exports/sessile-oak-woodland-pass5.glb",
+          "exports/sessile-oak-open-pass5.glb"
+        ],
+        "sha256": "dd824e01068495d6b19c4ec43f965e01853fac0ada1166113f1dd9c9b36b5c88",
+        "size": "1280x1280"
       }
     },
-    "integration": {
-      "date": "2026-12-14",
-      "ownerSignOff": "owner approved and locked Pass 4 master GLBs + Option (a) open-grown crown stretch harmonisation (2026-12-14)",
-      "recordedBy": "task packet view25d-sitka-p6-oak-p4-20261214 (the read-only workshop manifest still reads its pre-sign-off WORKSHOP CANDIDATE string because the workshop is never edited)",
-      "scope": "the two master GLBs (woodland 18,000 tris, open 21,999 tris) at tier 0 across all zoom levels; exports/candidates/ 12k GLBs ignored",
-      "status": "OWNER APPROVED + LOCKED FOR SINGLE-TIER INTEGRATION (Pass 4 master woodland + open-grown GLBs)"
-    },
-    "materials": "M_OakBark (Trunk, OPAQUE, normal scale 1.0) -> sessile-oak-bark; M_OakBranch (Crown boughs, OPAQUE, 1.0) -> sessile-oak-branch on the same bark maps; M_OakFoliage (Crown, MASK cutoff 0.5, double-sided) -> sessile-oak-foliage with oak_leaf_normal_2k (normal scale 1.0). RGB float COLOR_0 tints (calibrated overcast Irish green and interior AO / shade darkening) are preserved intact and active via vertexColors: true.",
-    "notEmbeddedImages": [
-      "oak_bark_mr_1k",
-      "oak_leaf_mr_1k"
-    ],
-    "notPacked": [
-      "exports/candidates/sessile-oak-woodland-pass4-12k.glb",
-      "exports/candidates/sessile-oak-open-pass4-12k.glb"
-    ],
-    "referenceSource": "oak manifest glbs[].referenceDimensionsM (woodland 20.0 / 0.40 / 8.0 / 3.2 m; open 16.0 / 0.68 / 3.0 / 6.0 m), matching measuredAfterReimport (crownZMin = crown base, crownZMax = height, crownRadiusMax = crown radius, trunkZMin = -0.05); the parsed geometry is checked against them within 0.002 m",
-    "sharedTextures": "both master GLBs embed the same six images byte-for-byte (glbImages). The four Lambert maps (1k bark basecolor/normal, 2k leaf basecolor/normal) are embedded ONCE and shared by both forms and every oak instance; the two metallic-roughness maps are verified only.",
-    "status": "OWNER APPROVED + LOCKED FOR SINGLE-TIER INTEGRATION (Pass 4 master woodland + open-grown GLBs)",
-    "supersedes": "sessile oak Pass 3 (interior / open-grown LOD0, integrated 2026-12-12)",
-    "tier": "one full-quality master tier (tier 0) per form, drawn at every zoom level; 12k candidates ignored",
-    "triangleBudget": [
-      12000,
-      24000
-    ],
+    "licence": "Original procedural meshes and maps. See reports/PROVENANCE-AND-LICENCES.md. No public licence granted.",
+    "sharedTextures": "Four pinned relative PNGs shared across all forms, embedded once per species.",
+    "status": "Owner-approved for stand wiring, visual review pending",
     "trunkBurialM": 0.05,
-    "workshop": "sessile-oak-pass4",
-    "workshopAsset": "Sessile oak (Quercus petraea) Pass 4 hero/master models",
-    "workshopStatus": "WORKSHOP CANDIDATE - awaiting owner visual sign-off; not integrated, not copied into the repository"
+    "workshop": "<WORKSHOP_ROOT>/sessile-oak-pass5-browser"
   },
-  "sitkaPass6": {
-    "edgeOrientation": "The edge form's open (light) side is glTF +X. The stand view yaws every edge-form tree so +X points out of its rack, along the outward normal of the nearest rack boundary edge (toward open ground, the neighbouring rack or the extraction rack between racks), plus a subtle deterministic per-tree yaw variation from the display hash (SITKA_EDGE_YAW_JITTER_RAD in geometry.js). Interior and open-grown forms keep the display-hash yaw (no preferred facing).",
-    "formMappingRule": "Deterministic art-variant mapping (presentation only, no forestry class): the stand view picks the art variant mature / dominant / suppressed from the stable display hash of the tree ID, exactly as for the other species, and the variant selects the growth-form model: mature -> interior, dominant -> edge, suppressed -> open. Engine heightM / dbhCm / crownBaseM / radiusM scale every form.",
+  "sitkaPass6Fallback": {
+    "check": "With geometry.js and trees-provenance.json from packedAt.commit, run pack-trees.py --oak-pass 4 --sitka-pass 6 --check",
+    "contentSha256": "0b7417224e8dcd51e3153b671abc140b323ab335befe43c55d09e086ee3d0b28",
+    "glbSha256": {
+      "exports/sitka-spruce-edge-pass6.glb": "8c25c94b9966b57958ae64bea1b28092252bf568cb7bfd7742635923e630c38f",
+      "exports/sitka-spruce-interior-pass6.glb": "01465d7f935f970fe2454e9fee4149785942caac00d2c2b6ca4cbd9ec7bcbac5",
+      "exports/sitka-spruce-open-pass6.glb": "f08c8c91d6164e7103713772e81ec14bcf3a04362efa613c0e93459ad9718eba"
+    },
+    "packedAt": {
+      "commit": "3d5777d3fef1e70a89c59ba29d0dbd10b640d04d",
+      "treesBlockSha256": "a6199bae92172b5d9435d3962d96141052d47e479c6a9b3e72196ccd859445bc"
+    }
+  },
+  "sitkaPass7": {
+    "edgeOpenSide": "+X toward the nearest rack boundary, with bounded yaw variation",
     "formOfVariant": {
       "dominant": "edge",
       "mature": "interior",
@@ -989,140 +975,117 @@
     "forms": {
       "edge": {
         "file": {
-          "bytes": 16318028,
-          "file": "exports/sitka-spruce-edge-pass6.glb",
-          "sha256": "8c25c94b9966b57958ae64bea1b28092252bf568cb7bfd7742635923e630c38f",
+          "bytes": 2118312,
+          "file": "exports/sitka-spruce-edge-pass7.glb",
+          "sha256": "02c5d8c18fc208bd4b7f12c9c7c2fe798598d34655773c0d89a20301cee0d6a7",
           "triangles": {
-            "Crown": 23664,
-            "Total": 30316,
-            "Trunk": 6652
+            "Crown": 34712,
+            "Total": 36320,
+            "Trunk": 1608
           }
         },
-        "label": "edge (+X open side)",
         "reference": {
-          "crownBaseM": 1.7883357260658452,
-          "crownRadiusM": 4.236278300884675,
-          "dbhM": 0.4502943915347926,
+          "crownBaseM": 1.68,
+          "crownRadiusM": 4.29,
+          "dbhM": 0.473,
           "heightM": 22.0
         },
-        "variant": "dominant",
-        "visibleHeightM": 21.98916204121975
+        "variant": "dominant"
       },
       "interior": {
         "file": {
-          "bytes": 16112772,
-          "file": "exports/sitka-spruce-interior-pass6.glb",
-          "sha256": "01465d7f935f970fe2454e9fee4149785942caac00d2c2b6ca4cbd9ec7bcbac5",
+          "bytes": 1872676,
+          "file": "exports/sitka-spruce-interior-pass7.glb",
+          "sha256": "1050c33761ba5ccf500eb4960bea82f9a4dff509d43b11a996de370b8ce4524c",
           "triangles": {
-            "Crown": 20674,
-            "Total": 27882,
-            "Trunk": 7208
+            "Crown": 29635,
+            "Total": 32655,
+            "Trunk": 3020
           }
         },
-        "label": "interior",
         "reference": {
-          "crownBaseM": 8.454825424585316,
-          "crownRadiusM": 3.333264023972867,
-          "dbhM": 0.39222668855121967,
+          "crownBaseM": 8.1,
+          "crownRadiusM": 3.42,
+          "dbhM": 0.381,
           "heightM": 22.0
         },
-        "variant": "mature",
-        "visibleHeightM": 21.98916204121975
+        "variant": "mature"
       },
       "open": {
         "file": {
-          "bytes": 16747576,
-          "file": "exports/sitka-spruce-open-pass6.glb",
-          "sha256": "f08c8c91d6164e7103713772e81ec14bcf3a04362efa613c0e93459ad9718eba",
+          "bytes": 2438020,
+          "file": "exports/sitka-spruce-open-pass7.glb",
+          "sha256": "8e3e6ffac2aa32f139c745a106469f2b25f1210f09675660b2dac1827f0625b0",
           "triangles": {
-            "Crown": 28868,
-            "Total": 36460,
-            "Trunk": 7592
+            "Crown": 40815,
+            "Total": 41989,
+            "Trunk": 1174
           }
         },
-        "label": "open-grown",
         "reference": {
-          "crownBaseM": 0.3072122310785335,
-          "crownRadiusM": 4.98229095428533,
-          "dbhM": 0.5854623345719586,
+          "crownBaseM": 0.29,
+          "crownRadiusM": 5.06,
+          "dbhM": 0.487,
           "heightM": 20.0
         },
-        "variant": "suppressed",
-        "visibleHeightM": 19.989162041219746
+        "variant": "suppressed"
       }
     },
-    "glbImages": {
-      "plate-color": {
-        "bytes": 2179412,
-        "inFiles": [
-          "exports/sitka-spruce-edge-pass6.glb",
-          "exports/sitka-spruce-interior-pass6.glb",
-          "exports/sitka-spruce-open-pass6.glb"
-        ],
+    "images": {
+      "sitka-scale": {
+        "bytes": 1785773,
+        "file": "exports/textures/8669df11e68c63dd4c95.png",
         "mime": "image/png",
-        "sha256": "f1107950453c2715fe00f4f8f58301ae95e19f11ecb7009c465a85ba801a3631"
+        "referencedBy": [
+          "exports/sitka-spruce-edge-pass7.glb",
+          "exports/sitka-spruce-interior-pass7.glb",
+          "exports/sitka-spruce-open-pass7.glb"
+        ],
+        "sha256": "8669df11e68c63dd4c95f4191934fbdc66986c7294794b43ec47cc4f18e77325",
+        "size": "1024x1024"
       },
-      "plate-mr": {
-        "bytes": 718299,
-        "inFiles": [
-          "exports/sitka-spruce-edge-pass6.glb",
-          "exports/sitka-spruce-interior-pass6.glb",
-          "exports/sitka-spruce-open-pass6.glb"
-        ],
+      "sitka-scale-normal": {
+        "bytes": 2418474,
+        "file": "exports/textures/d5eecc857f0f44bdc50f.png",
         "mime": "image/png",
-        "sha256": "8c409039792e98d997b496a7f2adf7653555690bb1ecdb5f1ff5cd5abc4a3cff"
+        "referencedBy": [
+          "exports/sitka-spruce-edge-pass7.glb",
+          "exports/sitka-spruce-interior-pass7.glb",
+          "exports/sitka-spruce-open-pass7.glb"
+        ],
+        "sha256": "d5eecc857f0f44bdc50fe929771278d19eedba18c0a6a5bb5376fbc34ce4328d",
+        "size": "1024x1024"
       },
-      "plate-normal": {
-        "bytes": 2507521,
-        "inFiles": [
-          "exports/sitka-spruce-edge-pass6.glb",
-          "exports/sitka-spruce-interior-pass6.glb",
-          "exports/sitka-spruce-open-pass6.glb"
-        ],
+      "sitka-spray": {
+        "bytes": 6649586,
+        "file": "exports/textures/6920c5973e27e74fe868.png",
         "mime": "image/png",
-        "sha256": "3c5c5b1e870980aede9bda340624b40d9a2c930c0e13eb7e7d76e6ed631c0c33"
+        "referencedBy": [
+          "exports/sitka-spruce-edge-pass7.glb",
+          "exports/sitka-spruce-interior-pass7.glb",
+          "exports/sitka-spruce-open-pass7.glb"
+        ],
+        "sha256": "6920c5973e27e74fe8683f7915175001796c42922d5f821411d30af9ab095168",
+        "size": "2048x2048"
       },
-      "spray-color": {
-        "bytes": 4100048,
-        "inFiles": [
-          "exports/sitka-spruce-edge-pass6.glb",
-          "exports/sitka-spruce-interior-pass6.glb",
-          "exports/sitka-spruce-open-pass6.glb"
-        ],
+      "sitka-spray-normal": {
+        "bytes": 5375112,
+        "file": "exports/textures/1fd0123aee98afe803bb.png",
         "mime": "image/png",
-        "sha256": "1dc64d06ca050da5dd578dd44a80de05dcada394fab0ad2dd60fb65df78861e6"
-      },
-      "spray-mr": {
-        "bytes": 1009246,
-        "inFiles": [
-          "exports/sitka-spruce-edge-pass6.glb",
-          "exports/sitka-spruce-interior-pass6.glb",
-          "exports/sitka-spruce-open-pass6.glb"
+        "referencedBy": [
+          "exports/sitka-spruce-edge-pass7.glb",
+          "exports/sitka-spruce-interior-pass7.glb",
+          "exports/sitka-spruce-open-pass7.glb"
         ],
-        "mime": "image/png",
-        "sha256": "2c5755cb62b659695ed42b99f65a0e0d8c1418e5b98d8c8f87d7c68d43510372"
-      },
-      "spray-normal": {
-        "bytes": 3693086,
-        "inFiles": [
-          "exports/sitka-spruce-edge-pass6.glb",
-          "exports/sitka-spruce-interior-pass6.glb",
-          "exports/sitka-spruce-open-pass6.glb"
-        ],
-        "mime": "image/png",
-        "sha256": "7024b5fdb8f7b0d9a4f4e67f1a397dc41a4305eae7fdf8ed7206b2f07f1a3593"
+        "sha256": "1fd0123aee98afe803bb783817624b279d2790899ff27986b6cdcd7e0849fc4e",
+        "size": "2048x2048"
       }
     },
-    "materials": "Sitka scales (Trunk, OPAQUE, normal scale 1.12) -> sitka-spruce-bark (plate-color + plate-normal); Sitka needles (Crown, MASK cutoff 0.45, double-sided, normal scale 0.84) -> sitka-spruce-foliage (spray-color + spray-normal). Linear uint8-normalised RGBA COLOR_0 (alpha 255) is preserved as RGB vertex colours.",
-    "notEmbeddedImages": [
-      "plate-mr",
-      "spray-mr"
-    ],
-    "sharedTextures": "all three Pass 6 GLBs embed the same six PNGs byte-for-byte (glbImages). The four Lambert maps (1k plate-color, 1k plate-normal, 2k spray-color, 2k spray-normal) are embedded ONCE and shared by all three forms and every Sitka instance; the two metallic-roughness maps (plate-mr, spray-mr) are verified only.",
-    "status": "owner approved, locked (Pass 6, 2026-12-14)",
-    "supersedes": "Sitka spruce Pass 5 (LOD0/LOD1/LOD2 + impostors, Realistic-Tree-Pilot-20261202)",
-    "tier": "one full-quality tier (tier 0) per form, drawn at every zoom level; Pass 5 LOD1 / LOD2 and impostors retired",
-    "workshop": "sitka-spruce-pass6"
+    "licence": "Original procedural meshes and maps. See reports/PROVENANCE-AND-LICENCES.md. No public licence granted.",
+    "sharedTextures": "Four pinned relative PNGs shared across all forms, embedded once per species.",
+    "status": "Owner-approved for stand wiring, visual review pending",
+    "trunkBurialM": 0.05,
+    "workshop": "<WORKSHOP_ROOT>/sitka-spruce-pass7-browser"
   },
   "source": {
     "beechManifestSha256": "4c70e10fef65b160714b87feb031558d833d99d9b876d5fb5abb6cd4abd09344",
@@ -1130,23 +1093,23 @@
     "beechWorkshopRoot": "passed as --beech-workshop (read only, never written). Optional: without it the beech portion is carried over under CARRY_SHA256[beech]",
     "carrySha256": {
       "beech": "df2ade1f4fa6cad3d0d44695d6a653ef8294e52e461e89a5bb3c99aa4707ae28",
-      "sessile-oak": "6d23f997e5a0e8576fbab7d60698e4e498d9cab7696b5a4164d87202f0f1cd8a",
-      "sitka-spruce": "0b7417224e8dcd51e3153b671abc140b323ab335befe43c55d09e086ee3d0b28"
+      "sessile-oak": "c8c94cb78570aa16a288031d751d5d39fb541cb71bc9e06d387277fc9fbcb772",
+      "sitka-spruce": "318e14df6678786f2c7fb58a6c22dd99df92eef41c4824da4a21d134d8d5499e"
     },
     "glbSha256": {
       "exports/european-beech-open-pass5.glb": "540b27914184bfd78162294ed2bfbf17948aabab1939dd486452507e81db0ae4",
       "exports/european-beech-woodland-pass5.glb": "02b182cecbded88bb5109f61c5eaf462782288877a8d018cc995813ddd7c2bb2",
-      "exports/sessile-oak-open-pass4.glb": "2da6c72a1b917932b6be45fa679ed62839b84024d1f3df3d1a6679d038f24768",
-      "exports/sessile-oak-woodland-pass4.glb": "092cd7c69c6946dccb1e80dee7f0ac875a88632f31828c46c5962fd7b73d7e72",
-      "exports/sitka-spruce-edge-pass6.glb": "8c25c94b9966b57958ae64bea1b28092252bf568cb7bfd7742635923e630c38f",
-      "exports/sitka-spruce-interior-pass6.glb": "01465d7f935f970fe2454e9fee4149785942caac00d2c2b6ca4cbd9ec7bcbac5",
-      "exports/sitka-spruce-open-pass6.glb": "f08c8c91d6164e7103713772e81ec14bcf3a04362efa613c0e93459ad9718eba"
+      "exports/sessile-oak-open-pass5.glb": "80127243d44c2cfb0bfc08e9213175e3adde2651e0a5a1a553bee949916686af",
+      "exports/sessile-oak-woodland-pass5.glb": "5c0adf5cf002f454e5b6dcd63a16d1d342e5e20cf8a089cbc127d06c3ff9259f",
+      "exports/sitka-spruce-edge-pass7.glb": "02c5d8c18fc208bd4b7f12c9c7c2fe798598d34655773c0d89a20301cee0d6a7",
+      "exports/sitka-spruce-interior-pass7.glb": "1050c33761ba5ccf500eb4960bea82f9a4dff509d43b11a996de370b8ce4524c",
+      "exports/sitka-spruce-open-pass7.glb": "8e3e6ffac2aa32f139c745a106469f2b25f1210f09675660b2dac1827f0625b0"
     },
     "inputFallbacks": {},
-    "licenceNote": "Sitka Pass 6: sitka-spruce-pass6 reports/SITKA-PASS6-REPORT.md (all geometry and 1k/2k bark + needle maps original, procedural Blender). Oak Pass 4: sessile-oak-pass4 reports/PASS4-REPORT.md (own Blender Python growth + leaf-spray scripts; foliage from ambientCG LeafSet016 CC0 1.0 regraded; bark from Poly Haven jolcham_oak_bark_01 CC0 1.0). Beech Pass 5: european-beech-pass5-browser reports/PROVENANCE-AND-LICENCES.md (meshes, bark, leaf outlines, veins and normal maps are original procedural work: Blender Python build plus NumPy / Pillow painted PNGs; no scanned or third-party inputs; no public distribution licence is granted by that document). Publication/licensing acceptance is a separate owner gate.",
-    "manifestSha256": "2a9a17c3eb096a060efd582bf41417a360ceff7b965e2b0a3596a9617d356b31",
-    "oakManifestSha256": "d70a2c490248d1b2c33ec25ad0216a2a5e285403d808a76905cfe813e1f5a501",
-    "oakWorkshop": "sessile-oak-pass4 (owner asset workshop; exports/ only: the two master Pass 4 GLBs and asset-manifest.json; exports/candidates/ ignored): sessile oak Pass 4, woodland and open-grown forms",
+    "licenceNote": "See species records and workshop reports. Publication requires separate owner approval.",
+    "manifestSha256": "6a3c87ab691691efb070c25ae8e784dae8b96de27307fe80ec0f92a39e51a833",
+    "oakManifestSha256": "51ef6de92e0152170c6d4381a685fea825e7d4e3cf3df31030524b3748e2453f",
+    "oakWorkshop": "<WORKSHOP_ROOT>/sessile-oak-pass5-browser",
     "oakWorkshopRoot": "passed as --oak-workshop (read only, never written). Optional: without it the oak portion is carried over under CARRY_SHA256[sessile-oak]",
     "referenceDimensions": {
       "beech": {
@@ -1165,60 +1128,56 @@
       },
       "sessile-oak": {
         "interior": {
-          "crownBaseM": 8.0,
-          "crownRadiusM": 3.2,
-          "dbhM": 0.4,
-          "heightM": 20.0
+          "crownBaseM": 6.75,
+          "crownRadiusM": 4.262,
+          "dbhM": 0.594,
+          "heightM": 19.46
         },
         "open": {
-          "crownBaseM": 3.0,
-          "crownRadiusM": 6.0,
-          "dbhM": 0.68,
-          "heightM": 16.0
+          "crownBaseM": 1.938,
+          "crownRadiusM": 7.525,
+          "dbhM": 0.931,
+          "heightM": 15.67
         }
       },
       "sitka-spruce": {
         "edge": {
-          "crownBaseM": 1.7883357260658452,
-          "crownRadiusM": 4.236278300884675,
-          "dbhM": 0.4502943915347926,
+          "crownBaseM": 1.68,
+          "crownRadiusM": 4.29,
+          "dbhM": 0.473,
           "heightM": 22.0
         },
         "interior": {
-          "crownBaseM": 8.454825424585316,
-          "crownRadiusM": 3.333264023972867,
-          "dbhM": 0.39222668855121967,
+          "crownBaseM": 8.1,
+          "crownRadiusM": 3.42,
+          "dbhM": 0.381,
           "heightM": 22.0
         },
         "open": {
-          "crownBaseM": 0.3072122310785335,
-          "crownRadiusM": 4.98229095428533,
-          "dbhM": 0.5854623345719586,
+          "crownBaseM": 0.29,
+          "crownRadiusM": 5.06,
+          "dbhM": 0.487,
           "heightM": 20.0
         }
       }
     },
-    "referenceNote": "Sitka Pass 6: per growth form, exact measured dimensions from exports/asset-manifest.json (height, dbh, visibleBase, crownRadius at 0.45 alpha cutoff). Oak Pass 4: EXACTLY the workshop manifest glbs[].referenceDimensionsM (the crown geometry spans crown base -> height and reaches crown radius; checked on the parsed geometry). Beech Pass 5: per form, heightM = the manifest height above soil and crownRadiusM = the manifest's measured visible crown radius; crownBaseM / dbhM measured by this packer on the parsed geometry (europeanBeechPass5.referenceMethod). Trunk / crown scaling (tree-manifest.js treeTransforms) is driven strictly by engine heightM / dbhCm / crownBaseM / radiusM, with open-grown oak crown aspect harmonisation in the display layer only. Art calibration only, not engine data.",
-    "statusNote": "Sitka spruce Pass 6 is OWNER APPROVED + LOCKED (2026-12-14; three full-detail forms). European beech Pass 5 (woodland + open-grown) is owner-approved for 2.5D wiring by task packet (2026-12-14; europeanBeechPass5.integration; the read-only workshop report still reads \"decision pending\"); the owner-locked Pass 4 R6 pair is kept as the explicit fallback (europeanBeechPass4Fallback). Sessile oak Pass 4 master GLBs (woodland 18,000 tris + open 21,999 tris) are owner-approved and locked for single-tier integration (2026-12-14; sessileOakPass4.integration); the read-only workshop manifest still carries its pre-sign-off WORKSHOP CANDIDATE string.",
+    "referenceNote": "Oak P5 and Sitka P7 use manifest heightAboveGroundM and crownBaseM, Sitka sprayRadiusM and oak (X + Z span) / 4. DBH is the area-equivalent diameter of the connected stem tube at 1.3 m. Display references rounded to 1 mm. stemJointM is the shared wood ring in the source meshes. See the beech record for its separate measurements.",
+    "statusNote": "Stand wiring only. See each species record for its approval and fallback.",
     "textureSha256": {
+      "exports/textures/0566191adb776805c3e0.png": "0566191adb776805c3e05b02cbdcb01585d166c9ecf878f306ab6b1147ffbd22",
       "exports/textures/0c5d595e6079a5465edf.png": "0c5d595e6079a5465edf7769a26fb6b44b949a9f6a1519932e4a37d2a7911f95",
+      "exports/textures/1fd0123aee98afe803bb.png": "1fd0123aee98afe803bb783817624b279d2790899ff27986b6cdcd7e0849fc4e",
+      "exports/textures/5f3565ac74e1e15eb986.png": "5f3565ac74e1e15eb98665c99624373cfb74abbbb4d0951a63ef7d7e6e351ba6",
+      "exports/textures/6920c5973e27e74fe868.png": "6920c5973e27e74fe8683f7915175001796c42922d5f821411d30af9ab095168",
+      "exports/textures/8669df11e68c63dd4c95.png": "8669df11e68c63dd4c95f4191934fbdc66986c7294794b43ec47cc4f18e77325",
+      "exports/textures/8fe83c830766edbe20d6.png": "8fe83c830766edbe20d6e84d8d3c1fe9c5983823893e4a76a3574132e787793d",
+      "exports/textures/d5eecc857f0f44bdc50f.png": "d5eecc857f0f44bdc50fe929771278d19eedba18c0a6a5bb5376fbc34ce4328d",
       "exports/textures/db91a05fe39e64084241.png": "db91a05fe39e64084241b6bd61edb63f84b0eb9ad7d91f97f56e5b2e462ca951",
       "exports/textures/dbdc4375a9546d36b6b5.png": "dbdc4375a9546d36b6b57df870b00d7d145abe0c150c7200a0178a3422c3656d",
-      "exports/textures/f3f3a95b0f961d4ed349.png": "f3f3a95b0f961d4ed3499910d28bb29dd611c1eb8ba612a81334d0fc1f04e772",
-      "glb-image:oak_bark_basecolor_1k": "35e4a3cd8abed2b3060dc33fdc678366fab84e15ae11980cd336b37878169fee",
-      "glb-image:oak_bark_mr_1k": "0cdab28ceb4d46357f8ed5cfb8e3bf6e977feb3cecbe43bcb7552fde8237c9e6",
-      "glb-image:oak_bark_normal_1k": "2ba45a8c31ccf1c372060506d74910bad729f1b9fbc0e7fe4a570af8728e6997",
-      "glb-image:oak_leaf_basecolor_2k": "b9ddd1b006b12bcd0a167fccba30a5a763616397eda2794f2396f5eb6f4d1c35",
-      "glb-image:oak_leaf_mr_1k": "d578afd2cfc313e9d277630b8ef6ab8e300b97b968b09f179a796821387d5239",
-      "glb-image:oak_leaf_normal_2k": "abdc94a647565a7397f54615ba63b0845208e0fe4c5ba276ff890a05088053b5",
-      "glb-image:plate-color": "f1107950453c2715fe00f4f8f58301ae95e19f11ecb7009c465a85ba801a3631",
-      "glb-image:plate-mr": "8c409039792e98d997b496a7f2adf7653555690bb1ecdb5f1ff5cd5abc4a3cff",
-      "glb-image:plate-normal": "3c5c5b1e870980aede9bda340624b40d9a2c930c0e13eb7e7d76e6ed631c0c33",
-      "glb-image:spray-color": "1dc64d06ca050da5dd578dd44a80de05dcada394fab0ad2dd60fb65df78861e6",
-      "glb-image:spray-mr": "2c5755cb62b659695ed42b99f65a0e0d8c1418e5b98d8c8f87d7c68d43510372",
-      "glb-image:spray-normal": "7024b5fdb8f7b0d9a4f4e67f1a397dc41a4305eae7fdf8ed7206b2f07f1a3593"
+      "exports/textures/dd824e01068495d6b19c.png": "dd824e01068495d6b19c4ec43f965e01853fac0ada1166113f1dd9c9b36b5c88",
+      "exports/textures/f3f3a95b0f961d4ed349.png": "f3f3a95b0f961d4ed3499910d28bb29dd611c1eb8ba612a81334d0fc1f04e772"
     },
-    "workshop": "sitka-spruce-pass6 (owner asset workshop; exports/ only: three Pass 6 GLBs and asset-manifest.json): Sitka spruce Pass 6",
+    "workshop": "<WORKSHOP_ROOT>/sitka-spruce-pass7-browser",
     "workshopRoot": "passed as --workshop / --sitka-workshop (read only, never written). Optional: without it the Sitka portion of the TREES block is carried over byte-for-byte from the committed geometry.js under CARRY_SHA256[sitka-spruce]"
   },
   "variantMapping": {
@@ -1229,15 +1188,15 @@
       "suppressed": "exports/european-beech-woodland-pass5.glb"
     },
     "sessile-oak": {
-      "dominant": "exports/sessile-oak-woodland-pass4.glb",
-      "mature": "exports/sessile-oak-woodland-pass4.glb",
-      "open": "exports/sessile-oak-open-pass4.glb",
-      "suppressed": "exports/sessile-oak-woodland-pass4.glb"
+      "dominant": "exports/sessile-oak-woodland-pass5.glb",
+      "mature": "exports/sessile-oak-woodland-pass5.glb",
+      "open": "exports/sessile-oak-open-pass5.glb",
+      "suppressed": "exports/sessile-oak-woodland-pass5.glb"
     },
     "sitka-spruce": {
-      "dominant": "exports/sitka-spruce-edge-pass6.glb",
-      "mature": "exports/sitka-spruce-interior-pass6.glb",
-      "suppressed": "exports/sitka-spruce-open-pass6.glb"
+      "dominant": "exports/sitka-spruce-edge-pass7.glb",
+      "mature": "exports/sitka-spruce-interior-pass7.glb",
+      "suppressed": "exports/sitka-spruce-open-pass7.glb"
     }
   },
   "zlib": "1.3"

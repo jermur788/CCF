@@ -99,11 +99,11 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
 
   // Oak and beech reuse the EXACT BufferGeometries from assets (no geometry copy) and stay unaffected by stand crown opacity.
   const oakH1 = h.modelFor('oak', 1);
-  // Hedgerow oaks reuse the oak Pass 4 woodland (interior) form ('mature'): the surround clearance envelope fits it cleanly.
+  // Hedgerow oaks reuse the oak Pass 5 woodland (interior) form ('mature'): the surround clearance envelope fits it cleanly.
   const oakA0 = primitives.assets.modelFor('sessile-oak', 'mature');
   const beechH1 = h.modelFor('beech-02', 1);
   const beechA0 = primitives.assets.modelFor('beech', 'dominant');
-  ok(oakH1.lod === 0 && beechH1.lod === 0 && oakA0.lod === 0 && oakA0.source === 'exports/sessile-oak-woodland-pass4.glb' &&
+  ok(oakH1.lod === 0 && beechH1.lod === 0 && oakA0.lod === 0 && oakA0.source === 'exports/sessile-oak-woodland-pass5.glb' &&
     oakH1.primitives.every((p, i) => p.geometry === oakA0.primitives[i].geometry) &&
     beechH1.primitives.every((p, i) => p.geometry === beechA0.primitives[i].geometry),
     'oak and beech hedgerow models reuse the exact LOD0 BufferGeometries of the stand trees (zero geometry copies)');
@@ -129,15 +129,15 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
       assert.ok(m, `${modelId} LOD${lod} exists`);
       // The hedgerow layer scales each model by t.h / model.reference.heightM, and the layout sizes clearance as
       // crownEnvelopeM * t.h / refHeightM; so the drawn reach, expressed at refHeightM, is r * refHeightM / model.reference.heightM.
-      // For the hawthorns the two reference heights are equal (scale 1). Oak Pass 3 (view25d-oak-pass3-single-lod0-20261212): the
-      // interior form's reference is 20 m (oak Pass 2's was 22 m), so its reach is compared at the layout's 20 m. Beech Pass 5
+      // For the hawthorns the two reference heights are equal (scale 1). Oak Pass 5 woodland
+      // scales from 19.46 m to the layout reference of 20 m. Beech Pass 5
       // (view25d-beech-pass5-20261214): the hedgerow beeches draw the WOODLAND form (its reference height is 12.1 m; the
       // pilot beech's was 23 m), never the open-grown form; the hedgerow layer fits both beech nodes horizontally, so
       // the DRAWN reach (wood and spray vertices x crownFitXZ) is compared at 23 m.
       if (modelId === 'oak') {
-        assert.equal(m.reference.heightM, 20, 'oak LOD' + lod + ' is the oak Pass 4 woodland form (reference height 20 m)');
-        assert.ok(m.lod === 0 && m.source === 'exports/sessile-oak-woodland-pass4.glb', 'the hedgerow oak draws the Pass 4 woodland model at every distance');
-        assert.ok(m.crownFitXZ === 1, 'oak crownFitXZ is 1: the Pass 4 woodland crown fits the envelope 6.87 / 20');
+        assert.equal(m.reference.heightM, 19.46, 'oak LOD' + lod + ' is the oak Pass 5 woodland form (reference height 19.46 m)');
+        assert.ok(m.lod === 0 && m.source === 'exports/sessile-oak-woodland-pass5.glb', 'the hedgerow oak draws the Pass 5 woodland model at every distance');
+        assert.ok(m.crownFitXZ === 1, 'oak crownFitXZ is 1: the Pass 5 woodland crown fits the envelope 6.87 / 20');
       }
       else if (modelId.startsWith('beech-')) {
         assert.equal(m.reference.heightM, 12.1, modelId + ' LOD' + lod + ' is the beech Pass 5 woodland form (reference height 12.1 m)');

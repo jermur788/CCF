@@ -1740,6 +1740,7 @@ export function createStandTreeHider(options = {}) {
 // and their outlines cleanly, while every individual see-through tree (and its trunk) gets a crisp own-colour contour that
 // separates overlapping trees without merging them into a shared border and without needle-card pinhole speckle.
 const GHOST_ID_VERTEX = [
+  '#include <morphtarget_pars_vertex>',
   '#ifdef USE_ALPHA_MAP',
   '  out vec2 vMapUv;',
   '#endif',
@@ -1757,7 +1758,10 @@ const GHOST_ID_VERTEX = [
   '  // Alpha 1 = near neighbour, 0.75 = a tree that is only in the way, 0.6 = a preview-felled competitor (all > 0.5, so all',
   '  // count as a tree). uIsFar: 0 near, 1 in the way, 2 preview-felled.',
   '  vGhostId = vec4( lo, hi, uIsTrunk, uIsFar > 1.5 ? 0.6 : ( uIsFar > 0.5 ? 0.75 : 1.0 ) );',
-  '  vec4 mvPosition = vec4( position, 1.0 );',
+  '  #include <morphinstance_vertex>',
+  '  #include <begin_vertex>',
+  '  #include <morphtarget_vertex>',
+  '  vec4 mvPosition = vec4( transformed, 1.0 );',
   '  #ifdef USE_INSTANCING',
   '    mvPosition = instanceMatrix * mvPosition;',
   '  #endif',
@@ -2203,7 +2207,7 @@ export function createInspectionLayer(options) {
   }
 
   // Crown silhouettes for the screen overlay: sample points of each inspected asset tree's drawn crown (its own crown
-  // geometry through its shifted crown matrix), so a rim follows the real crown form (stretch, lean, the Sitka Pass 5 shape)
+  // geometry through its shifted crown matrix), so a rim follows the real crown form (stretch, lean, the Sitka Pass 7 shape)
   // from any camera angle. Trees drawn from the stand's own batches use their recorded crown size instead.
   const crownSamples = new Map(); // treeId -> [x, y, z, x, y, z, ...] in scene coordinates
   // And for exact click / hover picking, the drawn crown itself: each crown primitive with the instance matrix it is drawn
@@ -2325,8 +2329,17 @@ export function createInspectionLayer(options) {
     return m;
   }
 
+  // Keep the colour, outline and trunk-only passes on the same stem joint as the stand.
+  // Each InstancedMesh owns and disposes its own Three.js morph texture.
+  function copyStemFits(meshes, stems) {
+    for (const mesh of meshes) {
+      stems.forEach((fit, i) => mesh.setMorphAt(i, fit));
+      mesh.morphTexture.needsUpdate = true;
+    }
+  }
+
   // category: 'solid', 'ghost' or 'felled' (a preview-felled competitor: a ghost with the fainter felled flag).
-  function addTreeBatches(geometry, original, matrices, colours, category, receiveShadow, idBase, isTrunk) {
+  function addTreeBatches(geometry, original, matrices, colours, category, receiveShadow, idBase, isTrunk, stems) {
     if (matrices.length === 0) return;
     if (category === 'ghost' || category === 'felled') {
       const colourMat = ghostColorMaterial(original);
@@ -2343,12 +2356,14 @@ export function createInspectionLayer(options) {
       idMesh.receiveShadow = false;
       track('mesh:ghost-id', idMesh);
       ghostIdScene.add(idMesh);
-      addTrunkPeek(geometry, idMesh, isTrunk);
+      const peek = addTrunkPeek(geometry, idMesh, isTrunk);
+      if (stems) copyStemFits([colourMesh, idMesh, peek], stems);
       ghostColorMeshes.push(colourMesh);
       ghostIdMeshes.push(idMesh);
       counts.ghostBatches += 1;
     } else {
       const mesh = addBatch(group, geometry, solidMaterial(original), matrices, colours, category);
+      if (stems) copyStemFits([mesh], stems);
       mesh.castShadow = true;
       mesh.receiveShadow = receiveShadow;
       solidMeshes.push(mesh);
@@ -2361,7 +2376,7 @@ export function createInspectionLayer(options) {
   const fadedEntries = [];
   const fadeableIds = new Set();
   let fadedIds = new Set();
-  function addFadedBatches(geometry, original, matrices, colours, ids, idBase, isTrunk) {
+  function addFadedBatches(geometry, original, matrices, colours, ids, idBase, isTrunk, stems) {
     if (matrices.length === 0) return;
     const colourMat = ghostColorMaterial(original);
     const colourMesh = addBatch(ghostScene, geometry, colourMat, matrices, colours, 'faded-colour');
@@ -2377,12 +2392,13 @@ export function createInspectionLayer(options) {
     track('mesh:faded-id', idMesh);
     ghostIdScene.add(idMesh);
     const trunkMesh = addTrunkPeek(geometry, idMesh, isTrunk);
+    if (stems) copyStemFits([colourMesh, idMesh, trunkMesh], stems);
     colourMesh.count = 0;
     idMesh.count = 0;
     colourMesh.visible = false;
     idMesh.visible = false;
     if (trunkMesh) { trunkMesh.count = 0; trunkMesh.visible = false; }
-    fadedEntries.push({ colourMesh, idMesh, trunkMesh, ids, matrices, colours });
+    fadedEntries.push({ colourMesh, idMesh, trunkMesh, ids, matrices, colours, stems });
     for (const id of ids) fadeableIds.add(id);
     counts.fadedBatches += 1;
   }
@@ -2428,8 +2444,9 @@ export function createInspectionLayer(options) {
         return new Color(c[0], c[1], c[2]);
       });
       const isTrunk = p.node === 'Trunk';
-      if (g.category === 'faded') addFadedBatches(p.geometry, p.material, matrices, colours, g.records.map((r) => r.treeId), idBase, isTrunk);
-      else addTreeBatches(p.geometry, p.material, matrices, colours, g.category, p.role !== 'foliage', idBase, isTrunk);
+      const stems = isTrunk && g.records[0].stemMorph ? g.records.map((r) => r.stemMorph) : null;
+      if (g.category === 'faded') addFadedBatches(p.geometry, p.material, matrices, colours, g.records.map((r) => r.treeId), idBase, isTrunk, stems);
+      else addTreeBatches(p.geometry, p.material, matrices, colours, g.category, p.role !== 'foliage', idBase, isTrunk, stems);
     }
     if (g.category === 'faded') continue;
     for (const r of g.records) drawnTreeIds.add(r.treeId);
@@ -2992,13 +3009,16 @@ export function createInspectionLayer(options) {
     const shown = new Set();
     for (const e of fadedEntries) {
       let n = 0;
+      const stems = e.stems ? [] : null;
       for (let i = 0; i < e.ids.length; i += 1) {
         if (!wanted.has(e.ids[i])) continue;
         e.colourMesh.setMatrixAt(n, e.matrices[i]);
         if (e.colours) e.colourMesh.setColorAt(n, tmpColour.copy(e.colours[i]));
+        if (stems) stems.push(e.stems[i]);
         shown.add(e.ids[i]);
         n += 1;
       }
+      if (stems && n) copyStemFits([e.colourMesh, e.idMesh, e.trunkMesh], stems);
       e.colourMesh.count = n;
       e.idMesh.count = n;
       e.colourMesh.visible = n > 0;

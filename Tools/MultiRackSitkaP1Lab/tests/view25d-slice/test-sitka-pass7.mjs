@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-// U27 — Sitka spruce Pass 6 in the Angled 2.5D stand view (task view25d-sitka-p6-oak-p4-20261214; supersedes Pass 5).
+// U27 — Sitka spruce Pass 7 in the Angled 2.5D stand view (task view25d-oak-p5-sitka-p7-20261214; supersedes Pass 6).
 // Fast deterministic Node checks (mock Image, fake WebGL renderer; no browser, no GPU):
-//   A. SINGLE TIER: the three locked Pass 6 GLBs (interior 27,882, edge 30,316, open 36,460 tris) decode at tier 0 with exact
+//   A. SINGLE TIER: the three Pass 7 GLBs (interior 32,655, edge 36,320, open 41,989 tris) decode at tier 0 with exact
 //      manifest pins, byte sizes, per-node triangles and measured reference dims; Pass 5 LOD1 / LOD2 / impostors are retired;
 //      all four Lambert PNGs (1k scaly bark + normal, 2k foliage + normal) are deduplicated and embedded ONCE across all 3 forms
-//      and all instances, while plate-mr and spray-mr are verified only; linear RGB COLOR_0 preserved; Beech Pass 5 pinned;
+//      and all instances, linear RGB COLOR_0 preserved; Beech Pass 5 pinned;
 //   B. all three growth forms are drawn; edge-form trees face their open side (+X) out of the rack with a bounded, varied yaw;
 //      engine heightM / dbhCm / crownBaseM / radiusM drive exact Trunk / Crown transforms;
 //   C. no LOD switching: a large tree panned partly / fully past the viewport edge keeps its tier-0 model;
 //   D. cold-mount deadwood guard: Sitka stumps / snags / logs draw from their own V2 bark / cut-end textures while TREES textures
 //      are pending, never a procedural stand-in;
-//   E. picking and diagnostics report the drawn Sitka tier (growth form, tier 0, pass6, source GLB, texture groups); MG-06 crown
+//   E. picking and diagnostics report the drawn Sitka tier (growth form, tier 0, pass7, source GLB, texture groups); MG-06 crown
 //      transparency scales Sitka 0.45 cutoff and restores 0.45 exactly;
 //   F. TREES texture failure falls back cleanly to V2 living Sitka; CORE + TREES failing restores procedural safety net;
 //   G. (Repair 1, B1) Sitka V2 deadwood gates on its own V2 textures only (unaffected by held/failing ground images).
@@ -41,24 +41,23 @@ const SITKA = 'sitka-spruce';
 const VARIANTS = ['mature', 'dominant', 'suppressed'];
 const FORM = { mature: 'interior', dominant: 'edge', suppressed: 'open' };
 
-// Sitka spruce Pass 6 locked workshop exports (exports/asset-manifest.json & exports/SHA256SUMS.txt).
+// Sitka spruce Pass 7 workshop exports (exports/asset-manifest.json & exports/SHA256SUMS.txt).
 const PINS = {
-  interior: ['exports/sitka-spruce-interior-pass6.glb', 27882, [7208, 20674], 16112772, '01465d7f935f970fe2454e9fee4149785942caac00d2c2b6ca4cbd9ec7bcbac5'],
-  edge: ['exports/sitka-spruce-edge-pass6.glb', 30316, [6652, 23664], 16318028, '8c25c94b9966b57958ae64bea1b28092252bf568cb7bfd7742635923e630c38f'],
-  open: ['exports/sitka-spruce-open-pass6.glb', 36460, [7592, 28868], 16747576, 'f08c8c91d6164e7103713772e81ec14bcf3a04362efa613c0e93459ad9718eba'],
+  edge: ['exports/sitka-spruce-edge-pass7.glb', 36320, [1608, 34712], 2118312, '02c5d8c18fc208bd4b7f12c9c7c2fe798598d34655773c0d89a20301cee0d6a7'],
+  interior: ['exports/sitka-spruce-interior-pass7.glb', 32655, [3020, 29635], 1872676, '1050c33761ba5ccf500eb4960bea82f9a4dff509d43b11a996de370b8ce4524c'],
+  open: ['exports/sitka-spruce-open-pass7.glb', 41989, [1174, 40815], 2438020, '8e3e6ffac2aa32f139c745a106469f2b25f1210f09675660b2dac1827f0625b0'],
 };
 const REF = {
-  interior: { heightM: 22.0, dbhM: 0.39222668855121967, crownBaseM: 8.454825424585316, crownRadiusM: 3.333264023972867 },
-  edge: { heightM: 22.0, dbhM: 0.4502943915347926, crownBaseM: 1.7883357260658452, crownRadiusM: 4.236278300884675 },
-  open: { heightM: 20.0, dbhM: 0.5854623345719586, crownBaseM: 0.3072122310785335, crownRadiusM: 4.98229095428533 },
+  edge: { heightM: 22.0, dbhM: 0.473, crownBaseM: 1.68, crownRadiusM: 4.29 },
+  interior: { heightM: 22.0, dbhM: 0.381, crownBaseM: 8.1, crownRadiusM: 3.42 },
+  open: { heightM: 20.0, dbhM: 0.487, crownBaseM: 0.29, crownRadiusM: 5.06 },
 };
 const TEXTURES = {
-  'sitka-spruce-bark': ['glb-image:plate-color', 2179412, 'f1107950453c2715fe00f4f8f58301ae95e19f11ecb7009c465a85ba801a3631', 'color', '1024x1024'],
-  'sitka-spruce-bark-normal': ['glb-image:plate-normal', 2507521, '3c5c5b1e870980aede9bda340624b40d9a2c930c0e13eb7e7d76e6ed631c0c33', 'normal', '1024x1024'],
-  'sitka-spruce-foliage': ['glb-image:spray-color', 4100048, '1dc64d06ca050da5dd578dd44a80de05dcada394fab0ad2dd60fb65df78861e6', 'cutout', '2048x2048'],
-  'sitka-spruce-foliage-normal': ['glb-image:spray-normal', 3693086, '7024b5fdb8f7b0d9a4f4e67f1a397dc41a4305eae7fdf8ed7206b2f07f1a3593', 'normal', '2048x2048'],
+  'sitka-spruce-bark': ['exports/textures/8669df11e68c63dd4c95.png', 1785773, '8669df11e68c63dd4c95f4191934fbdc66986c7294794b43ec47cc4f18e77325', 'color', '1024x1024'],
+  'sitka-spruce-bark-normal': ['exports/textures/d5eecc857f0f44bdc50f.png', 2418474, 'd5eecc857f0f44bdc50fe929771278d19eedba18c0a6a5bb5376fbc34ce4328d', 'normal', '1024x1024'],
+  'sitka-spruce-foliage': ['exports/textures/6920c5973e27e74fe868.png', 6649586, '6920c5973e27e74fe8683f7915175001796c42922d5f821411d30af9ab095168', 'cutout', '2048x2048'],
+  'sitka-spruce-foliage-normal': ['exports/textures/1fd0123aee98afe803bb.png', 5375112, '1fd0123aee98afe803bb783817624b279d2790899ff27986b6cdcd7e0849fc4e', 'normal', '2048x2048'],
 };
-const NOT_EMBEDDED = ['plate-mr', 'spray-mr'];
 // European beech Pass 5 digests (view25d-beech-pass5-20261214; the Pass 4 R6 pair is the packer's --beech-pass 4 fallback).
 const BEECH_BASE = {
   'beech:dominant:0': '49ec906f0c3ea953c4f85dda9931779ee9a404871a7e0ff01ddc48f1f0d46109',
@@ -134,9 +133,9 @@ const idsForVariant = (variantIndex, count, prefix) => {
   return out;
 };
 
-// ---- A. Pass 6 payload: 3 single-tier GLBs, pins, measured references, deduplicated PNGs, COLOR_0, Beech unchanged -------
+// ---- A. Pass 7 payload: 3 single-tier GLBs, pins, measured references, deduplicated PNGs, COLOR_0, Beech unchanged -------
 const trees = G.decodeTreesPayload();
-const s6 = treesProv.sitkaPass6;
+const s7 = treesProv.sitkaPass7;
 let lodChecks = 0;
 for (const [variant, form] of Object.entries(FORM)) {
   const m = trees.models[`${SITKA}:${variant}:0`];
@@ -147,14 +146,14 @@ for (const [variant, form] of Object.entries(FORM)) {
   assert.equal(m.triangles, tris, form + ' triangles');
   assert.deepEqual([stat.triangles.Trunk, stat.triangles.Crown], nodeTris, form + ' Trunk / Crown triangles');
   assert.equal(stat.bytes, bytes, form + ' bytes');
-  assert.equal(s6.forms[form].file.bytes, bytes, form + ' provenance bytes');
+  assert.equal(s7.forms[form].file.bytes, bytes, form + ' provenance bytes');
   assert.deepEqual({ ...m.reference }, REF[form], form + ' reference');
   assert.equal(m.growthForm, form, form + ' growth form');
   assert.equal(m.impostor, false, form + ' not impostor');
-  assert.equal(m.primitives.length, 2, form + ' two primitives (Trunk scales + Crown needles)');
+  assert.equal(m.primitives.length, 3, form + ' three primitives (trunk, branches and needles)');
   for (const lod of [1, 2]) assert.equal(trees.models[`${SITKA}:${variant}:${lod}`], undefined, form + ' lod' + lod + ' not shipped');
-  // Verify non-uniform linear RGB COLOR_0 preserved from VEC4 uint8 source
-  const crown = m.primitives.find((p) => p.node === 'Crown');
+  // Verify non-uniform linear RGB COLOR_0 preserved from float RGB source
+  const crown = m.primitives.find((p) => p.alpha === 'MASK');
   let cMin = Infinity, cMax = -Infinity, cSum = 0;
   for (let i = 0; i < crown.color.length; i += 1) {
     const v = crown.color[i];
@@ -169,14 +168,14 @@ for (const [variant, form] of Object.entries(FORM)) {
 ok(lodChecks === 3 && Object.keys(treesProv.source.glbSha256).filter((f) => f.includes('sitka')).length === 3 &&
   !Object.keys(treesProv.source.glbSha256).some((f) => /sitka.*lod[12]\.glb$/.test(f)) &&
   treesProv.embeddedModels.filter((m) => m.key.startsWith(SITKA)).length === 3 && !('sitkaPass5' in treesProv),
-  'the three Pass 6 single-tier Sitka GLBs decode with exact pins, bytes, per-node triangles (27,882 / 30,316 / 36,460), measured manifest references and preserved linear COLOR_0; Pass 5 LOD1 / LOD2 retired');
+  'the three Pass 7 single-tier Sitka GLBs decode with exact pins, bytes, per-node triangles (32,655 / 36,320 / 41,989), measured manifest references and preserved linear COLOR_0; Pass 5 LOD1 / LOD2 retired');
 
 ok(!Object.keys(meta.materials).some((k) => /impostor/.test(k)) && !('impostorLod' in meta.sitka) &&
-  meta.sitka.pass === 6 && meta.materials['sitka-spruce-bark'].normalScale === 1.12 &&
+  meta.sitka.pass === 7 && meta.materials['sitka-spruce-bark'].normalScale === 1.12 &&
   meta.materials['sitka-spruce-foliage'].normalScale === 0.84 && meta.materials['sitka-spruce-foliage'].alphaCutoff === 0.45 &&
   meta.materials['sitka-spruce-foliage'].doubleSided === true && !('sitka-spruce-branch' in meta.materials) &&
   VARIANTS.every((v) => meta.sitka.formOfVariant[v] === FORM[v]) && Object.keys(meta.sitka.formOfVariant).length === 3 && meta.sitka.edgeOpenSide === '+X',
-  'Pass 6 materials: sitka-spruce-bark (1.12) and sitka-spruce-foliage (MASK 0.45, double-sided, normal 0.84); no impostor material; form map and +X open side preserved');
+  'Pass 7 materials: sitka-spruce-bark (1.12) and sitka-spruce-foliage (MASK 0.45, double-sided, normal 0.84); no impostor material; form map and +X open side preserved');
 
 const sitkaTex = treesProv.embeddedTextures.filter((t) => t.key.startsWith(SITKA + '-'));
 ok(sitkaTex.length === 4 && sitkaTex.every((t) => {
@@ -185,10 +184,12 @@ ok(sitkaTex.length === 4 && sitkaTex.every((t) => {
     t.byteIdenticalToGlbImageIn === 3 && treesProv.source.textureSha256[file] === pin && trees.textureMeta[t.key].uriBytes > 0 &&
     treesBlock.split(JSON.stringify(t.key) + ': { meta:').length - 1 === 1;
 }) && new Set(treesProv.embeddedTextures.map((t) => t.sha256)).size === 12 &&
-  Object.keys(s6.glbImages).length === 6 && Object.values(s6.glbImages).every((im) => im.inFiles.length === 3) &&
-  JSON.stringify(s6.notEmbeddedImages) === JSON.stringify(NOT_EMBEDDED) &&
-  NOT_EMBEDDED.every((n) => !treesBlock.includes(s6.glbImages[n].sha256)),
-  'all four Sitka Pass 6 Lambert PNGs (1k plate-color/normal, 2k spray-color/normal; 12,480,067 B) are deduplicated and embedded ONCE across all 3 forms; plate-mr and spray-mr verified only and omitted');
+  Object.keys(s7.images).length === 4 && Object.values(s7.images).every((im) => im.referencedBy.length === 3),
+  'Four shared sitka-spruce PNGs embedded once across 3 forms');
+const locked = treesProv.sitkaPass6Fallback;
+ok(locked.contentSha256 === '0b7417224e8dcd51e3153b671abc140b323ab335befe43c55d09e086ee3d0b28' &&
+  locked.packedAt.commit === '3d5777d3fef1e70a89c59ba29d0dbd10b640d04d' && Object.keys(locked.glbSha256).length === 3,
+  'Locked sitka-pass6 fallback is pinned to the previous payload');
 
 ok(Object.entries(BEECH_BASE).every(([k, digest]) => modelDigest(trees.models[k]) === digest),
   'all 4 European beech Pass 5 TREES models decode to their pinned digests');
@@ -201,8 +202,9 @@ const reach = (m, sign) => Math.max(...m.primitives.filter((p) => p.node === 'Cr
 }));
 const edge0 = trees.models[`${SITKA}:dominant:0`];
 const interior0 = trees.models[`${SITKA}:mature:0`];
-ok(reach(edge0, 1) - reach(edge0, -1) > 1.5 && Math.abs(reach(interior0, 1) - reach(interior0, -1)) < 0.3,
-  `the Pass 6 edge model's open side is +X (crown +X reach ${reach(edge0, 1).toFixed(2)} m vs -X ${reach(edge0, -1).toFixed(2)} m; interior ${reach(interior0, 1).toFixed(2)} / ${reach(interior0, -1).toFixed(2)} m)`);
+ok(Math.abs(reach(edge0, 1) - 3.97148) < 0.001 && Math.abs(reach(edge0, -1) - 2.59882) < 0.001 &&
+  Math.abs(reach(interior0, 1) - 3.39167) < 0.001 && Math.abs(reach(interior0, -1) - 2.94311) < 0.001,
+  `the Pass 7 edge model's open side is +X (crown +X reach ${reach(edge0, 1).toFixed(2)} m vs -X ${reach(edge0, -1).toFixed(2)} m; interior ${reach(interior0, 1).toFixed(2)} / ${reach(interior0, -1).toFixed(2)} m)`);
 
 // ---- B. All three forms drawn; edge trees face +X out of the rack with bounded varied yaw; exact engine transforms -------
 const SIDE = 60;
@@ -223,9 +225,9 @@ const layer = built.assetLayer;
 const recOf = (id) => layer.records.find((r) => r.treeId === id);
 const st = layer.stats();
 ok(['interior', 'edge', 'open'].every((f) => st.tiers.some((t) => t.speciesId === SITKA && t.growthForm === f && t.trees > 0)) &&
-  built.sitka.forms.interior === 8 && built.sitka.forms.edge === 16 && built.sitka.forms.open === 8 && built.sitka.draws === 'pass6' &&
+  built.sitka.forms.interior === 8 && built.sitka.forms.edge === 16 && built.sitka.forms.open === 8 && built.sitka.draws === 'pass7' &&
   standItems.every((it) => recOf(it.treeId).growthForm === FORM[recOf(it.treeId).variant]),
-  `all three Pass 6 growth forms drawn (draws=pass6; tiers ${st.tiers.filter((t) => t.speciesId === SITKA).map((t) => t.growthForm + ':lod' + t.lod + 'x' + t.trees).join(', ')})`);
+  `all three Pass 7 growth forms drawn (draws=pass7; tiers ${st.tiers.filter((t) => t.speciesId === SITKA).map((t) => t.growthForm + ':lod' + t.lod + 'x' + t.trees).join(', ')})`);
 
 let maxErr = 0;
 for (const item of standItems) {
@@ -233,7 +235,7 @@ for (const item of standItems) {
   const dims = { heightM: item.heightM, dbhM: item.dbhCm / 100, crownRadiusM: item.radiusM, crownBaseM: item.crownBaseM, groundY: item.elevationM };
   maxErr = Math.max(maxErr, assertTreeTransform(rec.trunkMatrix, rec.crownMatrix, REF[rec.growthForm], item, dims));
 }
-ok(maxErr < 1e-5, `all 32 Sitka Pass 6 trees keep exact engine Trunk / Crown transforms across all 3 forms (max error ${maxErr.toExponential(2)})`);
+ok(maxErr < 1e-5, `all 32 Sitka Pass 7 trees keep exact engine Trunk / Crown transforms across all 3 forms (max error ${maxErr.toExponential(2)})`);
 
 const plusX = (rec) => { const m = rec.trunkMatrix; const l = Math.hypot(m[0], m[2]); return [m[0] / l, -m[2] / l]; };
 let worstDev = 0;
@@ -287,7 +289,7 @@ const viewOf = (cx, cz, halfM) => {
   }
   ok(!('updateLod' in al) && G.ASSET_TREE_LOD === 0 && al.stats().updates === updatesBefore &&
     al.meshes.every((m, i) => Array.from(m.instanceMatrix.array.slice(0, m.count * 16)).join(',') === instancesBefore[i]),
-    'no LOD switching at any zoom or pan position; tier-0 Pass 6 instances never rewritten');
+    'no LOD switching at any zoom or pan position; tier-0 Pass 7 instances never rewritten');
   panBuilt.dispose();
 }
 
@@ -301,16 +303,16 @@ const tier0 = pick ? layer.tierOf(pick.treeId) : null;
 const drawnEdge = layer.meshes.filter((m) => m.visible && m.userData.speciesId === SITKA && m.userData.growthForm === 'edge');
 ok(pick && pick.treeId === edgeId && tier0.growthForm === 'edge' && tier0.lod === 0 && tier0.impostor === false &&
   tier0.source === PINS.edge[0] && tier0.sourceSha256 === PINS.edge[4] &&
-  drawnEdge.length === 2 && drawnEdge.every((m) => m.userData.lod === 0 && m.userData.source === tier0.source && m.userData.impostor === false) &&
+  drawnEdge.length === 3 && drawnEdge.every((m) => m.userData.lod === 0 && m.userData.source === tier0.source && m.userData.impostor === false) &&
   layer.stats().sitka.byForm.edge === 16,
-  `picking an edge-form Sitka reports its drawn Pass 6 tier (edge GLB, 2 batches): ${JSON.stringify(tier0)}`);
+  `picking an edge-form Sitka reports its drawn Pass 7 tier (edge GLB, 3 batches): ${JSON.stringify(tier0)}`);
 const d = prims.assets.diagnostics();
-ok(d.trees.state === 'ready' && d.trees.sitka.draws === 'pass6' && d.trees.sitka.pass === 6 && d.livingDrawSource[SITKA] === 'trees' &&
+ok(d.trees.state === 'ready' && d.trees.sitka.draws === 'pass7' && d.trees.sitka.pass === 7 && d.livingDrawSource[SITKA] === 'trees' &&
   Object.entries(d.trees.sitka.forms).every(([form, f]) => f.model.lod === 0 && f.model.source === PINS[form][0] && f.model.sourceSha256 === PINS[form][4] &&
     f.model.triangles === PINS[form][1] && f.model.impostor === false) &&
   d.trees.sitka.textures.length === 4 && d.trees.sitka.textures.every((t) => t.group === 'trees') &&
   d.trees.sharedNormals.length === 0 && !d.trees.materials.some((m) => /impostor/.test(m.name)) && d.treeLod === 0,
-  `asset diagnostics report Sitka Pass 6 per form (pins, triangles), 4 dedicated TREES textures and no impostor material (draws=${d.trees.sitka.draws})`);
+  `asset diagnostics report Sitka Pass 7 per form (pins, triangles), 4 dedicated TREES textures and no impostor material (draws=${d.trees.sitka.draws})`);
 prims.setCrownOpacity(true);
 const sitkaLeaf = prims.assets.foliageMaterials.find((m) => m.name === 'asset-sitka-spruce-foliage');
 const reduced = Boolean(sitkaLeaf) && sitkaLeaf.transparent && sitkaLeaf.opacity < 1 && Math.abs(sitkaLeaf.alphaTest - 0.45 * sitkaLeaf.opacity) < 1e-12 && !sitkaLeaf.depthWrite;
@@ -354,14 +356,14 @@ const dwFrame = { areaId: 'MA-DW', sceneRevision: 1, mapMode: 'tree', selection:
   const readyBuilt = G1.buildStandScene(dwFrame, primsD);
   const sitkaForms = VARIANTS.map((v) => assets.modelFor(SITKA, v));
   const barkMat = sitkaForms[0].primitives.find((p) => p.node === 'Trunk').material;
-  const leafMat = sitkaForms[0].primitives.find((p) => p.node === 'Crown').material;
+  const leafMat = sitkaForms[0].primitives.find((p) => p.role === 'foliage').material;
   const texSet = new Set([barkMat.map, barkMat.normalMap, leafMat.map, leafMat.normalMap]);
-  ok(assets.treesState === 'ready' && readyBuilt.sitka.draws === 'pass6' &&
-    sitkaForms.every((m) => m.primitives.find((p) => p.node === 'Trunk').material === barkMat && m.primitives.find((p) => p.node === 'Crown').material === leafMat) &&
+  ok(assets.treesState === 'ready' && readyBuilt.sitka.draws === 'pass7' &&
+    sitkaForms.every((m) => m.primitives.filter((p) => p.role === 'bark').length === 2 && m.primitives.filter((p) => p.role === 'bark').every((p) => p.material === barkMat) && m.primitives.find((p) => p.role === 'foliage').material === leafMat) &&
     barkMat.map.name === 'asset:trees:sitka-spruce-bark' && barkMat.normalMap.name === 'asset:trees:sitka-spruce-bark-normal' &&
     leafMat.map.name === 'asset:trees:sitka-spruce-foliage' && leafMat.normalMap.name === 'asset:trees:sitka-spruce-foliage-normal' &&
     texSet.size === 4 && [...texSet].every((t) => t.image),
-    'once TREES settles: living Sitka draws Pass 6 sharing ONE bark + ONE foliage material and 4 deduplicated textures across all 3 forms');
+    'once TREES settles: living Sitka draws Pass 7 sharing ONE bark + ONE foliage material and 4 deduplicated textures across all 3 forms');
   readyBuilt.dispose();
   assets.dispose();
   shared.dispose();
@@ -421,10 +423,10 @@ const v2SitkaDeadwood = (q) => q.meshes.filter((m) => /^(stump-fresh|snag|fallen
   await mocks.release('trees');
   const q2 = A.getActiveView25dDiagnostics();
   const tier = q2.assetTierOf('MA-DW-L1');
-  ok(q2.assets.trees.state === 'ready' && q2.sitka.draws === 'pass6' && q2.assets.trees.sitka.draws === 'pass6' &&
+  ok(q2.assets.trees.state === 'ready' && q2.sitka.draws === 'pass7' && q2.assets.trees.sitka.draws === 'pass7' &&
     tier && tier.speciesId === SITKA && FORM[tier.variant] === tier.growthForm && tier.source === PINS[tier.growthForm][0] &&
     q2.counts.assetStumps === 1 && proceduralDeadwood(q2).length === 0,
-    `mounted adapter: TREES settling switches living Sitka to Pass 6 while V2 deadwood stays intact (${JSON.stringify(tier)})`);
+    `mounted adapter: TREES settling switches living Sitka to Pass 7 while V2 deadwood stays intact (${JSON.stringify(tier)})`);
   a.destroy();
   await mocks.release('packs');
   await mocks.release('paths');
@@ -454,4 +456,4 @@ hook.deregister();
 delete globalThis.window;
 delete globalThis.document;
 delete globalThis.getComputedStyle;
-console.log(`SITKA-PASS6 PASS: ${passed} assertions`);
+console.log(`SITKA-PASS7 PASS: ${passed} assertions`);
