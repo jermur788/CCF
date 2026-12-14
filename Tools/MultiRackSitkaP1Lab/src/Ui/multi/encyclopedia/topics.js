@@ -5,9 +5,11 @@
 //   technical – silvicultural detail, using only behaviour verified in the simulator's engine (see
 //               Docs/Handoffs/MultiRack-Simulation-20261205/ui-redesign-slice4/FACT-CHECK.md for the citations).
 // A depth is a list of blocks: a string is a paragraph, { h } a small heading and { list } a bulleted list.
-// The ranges quoted from the tutorial (10–12 m Crop Tree spacing, 70–100 Crop Trees per hectare, 40–55 m²/ha for an
-// unthinned Sitka stand, a 15–25 % first thinning and the 5-year review) are the owner's teaching guidance, not engine rules,
-// and the copy says so. Where the engine does not model something, the copy says that plainly instead of inventing it.
+// The ranges quoted from the tutorial (a Crop Tree framework roughly 5–7 m apart, 40–55 m²/ha for an unthinned Sitka stand,
+// about 15–20 % of basal area for a first thinning that takes two rivals per Crop Tree, and the review cycle) are the owner's
+// teaching guidance (locked first-thinning framework calibration, 2026-12-13), not engine rules, and the copy says so. The
+// candidate wording follows the engine's candidate rules (src/Core/MultiArea/CropCandidateSpacing.cs). Where the engine does
+// not model something, the copy says that plainly instead of inventing it.
 
 export const DEPTHS = Object.freeze([
   Object.freeze({ id: 'everyday', number: 1, label: 'Everyday', hint: 'The idea in plain words' }),
@@ -137,12 +139,12 @@ export const TOPICS = Object.freeze([
           'With a tree selected, the Competitors list ranks the five neighbours crowding it most.',
           'Overlays (or G) can show the simulator’s suggested Crop Tree and Habitat Tree candidates.',
         ] },
-        'Good Crop Trees are tall, straight and healthy, with full crowns. The tutorial suggests spacing them roughly 10 to 12 m apart.',
+        'Good Crop Trees are tall, straight and healthy, with full crowns. The tutorial suggests a well-spaced framework of them, roughly 5 to 7 m apart across the whole stand.',
       ],
       technical: [
         'The stem-form class is worked out by the simulator from each tree’s measurements compared with the rest of the stand: its height against the tallest trees, its crown spread, its slenderness (height ÷ diameter) against the stand median, and how crowded it is. A straight bole is Class A, a minor sweep Class B, and a fork, coarse branching or trunk cavity Class C.',
         'Crown position compares the tree’s height with the top height (the mean height of the 100 largest trees per hectare): dominant at 95 % of it or more, co-dominant from 85 %, subdominant from 70 %, otherwise suppressed. A heavily crowded or very narrow crown drops one position.',
-        'Suggested Crop Tree candidates are Class A trees in the largest fifth of the stand by diameter whose crowns are dominant or co-dominant. Suggested Habitat Tree candidates are Class C trees, or trees noted with a fork, a cavity or coarse branching.',
+        'Suggested Crop Tree candidates are the biggest, straightest trees with strong crowns, spread out so they are not bunched together. Where a patch of the stand has no tree that good, the simulator suggests the best eligible tree in that patch when one is available, so wide gaps are avoided wherever an eligible stem exists. It never suggests a poor-form Class C stem, a suppressed tree under the canopy, a Habitat Tree or a tree already in the Fell plan. Suggested Habitat Tree candidates are Class C trees, or trees noted with a fork, a cavity or coarse branching.',
         'These suggestions are a guide only. The simulator never marks a tree for you.',
       ],
     },
@@ -379,7 +381,7 @@ export const TOPICS = Object.freeze([
         { h: 'Figures this tutorial uses as a guide' },
         { list: [
           'An unthinned Sitka plantation often starts around 40–55 m²/ha, sometimes higher.',
-          'A first thinning usually aims to remove about 15–25 % of the basal area.',
+          'A first thinning usually aims to remove about 15–20 % of the basal area.',
           'After a thinning it steps down, then creeps back up as the trees grow.',
         ] },
         'These are teaching guidance, not rules the simulator enforces.',
@@ -512,23 +514,22 @@ export const TOPICS = Object.freeze([
         { h: 'Choosing them' },
         { list: [
           'Strong, straight, healthy, dominant trees with full crowns; stem-form Class A is ideal.',
-          'Spaced roughly 10 to 12 m apart, which the tutorial suggests leads to about 70–100 Crop Trees per hectare at maturity.',
+          'A well-spaced framework roughly 5 to 7 m apart, so no wide patch of the stand is left without one.',
           'Spread across both racks.',
         ] },
         { h: 'In the game' },
         { list: [
           'Choose Retain as Crop Tree in the Tree panel; the tree gets a double gold ring and a C badge.',
           'A Crop Tree cannot be added to the Fell plan unless you unmark it first, and it cannot also be a Habitat Tree.',
-          'The faint 10 m ring around a selected tree shows roughly where the next Crop Tree could go.',
           'Prune All Eligible Crop Trees, in the Work Plan, removes lower branches so the wood they grow from then on is knot-free.',
         ] },
-        'Releasing only the 1–2 strongest direct rivals around each Crop Tree keeps the stand sheltered while the Crop Tree responds.',
+        'In a first thinning, releasing each Crop Tree by removing its two strongest direct rivals usually takes about 15–20 % of the basal area; taking just one is a lighter cut and is fine too. There is no single right cut.',
       ],
       technical: [
         'Marking a Crop Tree records your intention; it does not change the tree’s growth by itself. The tree grows faster only once its rivals are actually felled and its crowding score falls.',
-        'The simulator’s suggested candidates (Overlays, Show Crop Candidates) are Class A trees in the largest fifth of the stand by diameter whose crowns are dominant or co-dominant.',
+        'The simulator’s suggested candidates (Overlays, Show Crop Candidates) start with the biggest, straightest trees with strong crowns, and leave out stems standing right beside a Crop Tree you have already marked. Where a patch of the stand has no such tree, it suggests the best eligible tree in that patch when one is available, leaving a patch uncovered if every stem in it is ineligible. It never offers a poor-form Class C stem, a suppressed tree, a Habitat Tree or a tree already queued to fell.',
         'Prune All Eligible Crop Trees leaves out Habitat Trees, Class C stems and trees outside the size range the simulator allows for pruning.',
-        'The 10 m ring is a drawing aid for spacing, not a rule: the simulator accepts any spacing you choose.',
+        'The 5 to 7 m spacing is guidance, not a rule: the simulator accepts any spacing you choose.',
       ],
     },
     related: ['crown-thinning', 'trees-lens', 'habitat-trees', 'work-plans'],
@@ -544,7 +545,7 @@ export const TOPICS = Object.freeze([
         'Crown thinning removes the trees whose crowns press hardest into your Crop Trees, so the Crop Trees get more light and room to grow. The Competitors list shows which neighbours crowd a tree most.',
       ],
       practical: [
-        'In a first crown thinning, removing the 1 or 2 strongest direct rivals around each Crop Tree usually gives a good release without opening a large, wind-prone hole.',
+        'In a first crown thinning, removing the two strongest direct rivals around each Crop Tree usually gives a good release without opening a large, wind-prone hole, and typically takes about 15–20 % of the basal area. Removing just one is a lighter cut and is fine too.',
         { h: 'Reading the Competitors list' },
         { list: [
           'The five neighbours crowding the selected tree most are numbered on the map and in the list.',

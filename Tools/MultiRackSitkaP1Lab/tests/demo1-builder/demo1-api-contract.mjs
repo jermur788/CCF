@@ -3,16 +3,29 @@
 // Starts the BUILT UI (default src/Ui/bin/Release/net8.0/sitkap1-ui.dll; override with DLL=...) on an OS-assigned 127.0.0.1
 // port with a scratch fixture copy and scratch XDG_DATA_HOME, drives api/multi/woodland/{options,preview,new} and
 // api/multi/view, feeds the real engine anchors and rack polygons into surround.js, and stops the server it started.
-// Usage: node tests/demo1-builder/demo1-api-contract.mjs   (needs dotnet; set DOTNET to override)
+// Usage: node tests/demo1-builder/demo1-api-contract.mjs   (needs dotnet; set DOTNET to override, otherwise
+// $HOME/.dotnet/dotnet when executable, otherwise dotnet on PATH)
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { accessSync, constants as fsConstants, copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const lab = fileURLToPath(new URL('../../', import.meta.url));
 const dll = process.env.DLL || join(lab, 'src/Ui/bin/Release/net8.0/sitkap1-ui.dll');
-const dotnet = process.env.DOTNET || (process.env.HOME + '/.dotnet/dotnet');
+// DOTNET resolution, in order: $DOTNET, then $HOME/.dotnet/dotnet when it is an executable file, then `dotnet` on PATH
+// (for example /usr/bin/dotnet).
+function resolveDotnet() {
+  if (process.env.DOTNET?.trim()) return process.env.DOTNET;
+  const home = process.env.HOME;
+  if (home) {
+    const homeDotnet = join(home, '.dotnet', 'dotnet');
+    try { accessSync(homeDotnet, fsConstants.X_OK); if (statSync(homeDotnet).isFile()) return homeDotnet; } catch { /* not there */ }
+  }
+  return 'dotnet';
+}
+const dotnet = resolveDotnet();
+console.log('dotnet: ' + dotnet);
 const surround = await import(new URL('../../src/Ui/multi/map/view25d/surround.js', import.meta.url).href);
 const PROTECTED_PORTS = [33767, 43649, 46593, 5187];
 

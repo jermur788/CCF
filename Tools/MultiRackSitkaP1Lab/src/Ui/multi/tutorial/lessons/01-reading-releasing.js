@@ -8,10 +8,12 @@
 // its progressive discovery and any tutorial progress already stored in a browser keep working.
 //
 // Scenario 1 is pure forestry: the starter woodland is created with Money off, so no quote, cash or contractor fee is taught
-// or checked here. Thinning guidance (owner direction for S1-50YR): remove 2–3 direct competitors around each Crop Tree in the
-// dense early cycles, easing to 0–2 later; about 20% of basal area is an upper safety guardrail for wind stability. No step
-// grades the player against one "right" cut, and clearfelling is never offered. The 10–12 m spacing, the 2–3 rivals and the
-// 20% guardrail are teaching guidance, not engine rules; checks bind only to engine facts (checks.js).
+// or checked here. Thinning guidance (locked first-thinning framework calibration, 2026-12-13): a Crop Tree framework roughly
+// 5–7 m apart across the stand; two direct competitors per Crop Tree is the standard first thinning (about 15–20% of basal
+// area), one is a valid lighter cut, easing to 0–2 later; about 20% of basal area is an upper safety guardrail for wind
+// stability. No step grades the player against one "right" cut, and clearfelling is never offered. The 5–7 m spacing, the
+// two rivals and the 20% guardrail are teaching guidance, not engine rules; checks bind only to engine facts (checks.js).
+// The candidate wording follows the engine's candidate rules (src/Core/MultiArea/CropCandidateSpacing.cs).
 // Steps with no honest read-only check are `read` steps that advance with Continue.
 //
 // Playtest UI & tutorial pass (2026-12-12): Stage 1 is now the whole Year-0 first thinning, taught in this order: the first
@@ -69,7 +71,7 @@ export const LESSON = Object.freeze({
   title: 'Stage 1: First Thinning & Habitat Trees',
   chapterLabel: 'Stage 1',
   blurb: 'Year 0 to 4. Read both racks, choose your first Crop Tree and fell its rivals by hand, keep one Habitat Tree for wildlife, then use the quick keys and Stand Inspection to thin the rest of the stand by up to about 20% of its basal area, and watch the woodland respond.',
-  intro: 'Scenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees, all planted together and now crowded. This scenario is pure forestry, so every choice here is about the trees.\n\nIn this first stage you will learn to move around the map, read the stand numbers, pick a first Crop Tree and fell the rivals crowding it by hand, and keep one tree for wildlife. Then you will learn the quick keys and Stand Inspection, work through the rest of the stand, thin it by up to about 20% of its basal area, and step forward to Year 4.\n\nAs a rough guide, conifer Crop Trees end up about 10 to 12 metres apart, which is about 12 to 16 Crop Trees here once the stand is mature. You choose the trees: there is no single right cut.',
+  intro: 'Scenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees, all planted together and now crowded. This scenario is pure forestry, so every choice here is about the trees.\n\nIn this first stage you will learn to move around the map, read the stand numbers, pick a first Crop Tree and fell the rivals crowding it by hand, and keep one tree for wildlife. Then you will learn the quick keys and Stand Inspection, work through the rest of the stand, thin it by up to about 20% of its basal area, and step forward to Year 4.\n\nAs a rough guide, aim for a well-spaced framework of Crop Trees roughly 5 to 7 metres apart across the whole stand, so no part of it is left unworked. You choose the trees: there is no single right cut.',
   starter: STARTER,
   simplify: Object.freeze({ chapter: 1 }),
   // Locked owner rule (UI Redesign Slice 2): the thinning stages show only the lenses they teach.
@@ -129,9 +131,9 @@ export const LESSON = Object.freeze({
       id: 'crop',
       kind: 'action',
       prompt: 'Pick one strong, healthy tree as your first Crop Tree.',
-      note: 'Continuous-cover forestry starts by choosing what to keep. Before you choose, open Overlays (the layers button in the lens bar) and turn on Show Crop Candidates: the engine marks the stems it suggests—Class A trees in the largest fifth of the stand by diameter, with dominant or co-dominant crowns—because those are the ones that respond best to being given room.\n\nShow Habitat Candidates is the opposite shortlist: forks, heavy branching or coarse stems that are worth keeping for wildlife instead.\n\nYou will use both in this stage, one at a time.',
+      note: 'Continuous-cover forestry starts by choosing what to keep. Before you choose, open Overlays (the layers button in the lens bar) and turn on Show Crop Candidates: halos mark the trees the game suggests—the biggest, straightest trees with strong crowns—because those are the ones that respond best to being given room.\n\nWhere a patch of the stand has no tree that good, it suggests the best eligible tree in that patch when one is available, rather than offering an unsuitable stem. It never suggests a forked or badly formed stem, a tree shaded out under the canopy, a Habitat Tree or a tree already in the Fell plan.\n\nShow Habitat Candidates is the opposite shortlist: forks, heavy branching or coarse stems that are worth keeping for wildlife instead.\n\nYou will use both in this stage, one at a time.',
       how: 'Open Overlays and switch on Show Crop Candidates, then click a suggested tree (whenever more than one is shown, press Tab to step through them) and confirm its diameter, height, stem form and crown position in the Tree panel on the right.\n\nWith a vigorous living tree selected, choose Retain as Crop Tree in that panel.',
-      why: 'Spacing conifer Crop Trees roughly 10 to 12 metres apart leads to about 70–100 well-grown Crop Trees per hectare at maturity, protects your best stems and gives every thinning a clear purpose.',
+      why: 'A well-spaced framework of Crop Trees, roughly 5 to 7 metres apart across the whole stand, protects your best stems and gives every thinning a clear purpose.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'cropTreeCountIncreased' })]) }),
       // Point at the Overlays button (#overlays-toggle) this step asks the player to open.
       spotlight: 'overlays',
@@ -144,7 +146,7 @@ export const LESSON = Object.freeze({
       id: 'competitors',
       kind: 'action',
       prompt: 'Read the neighbours crowding your Crop Tree.',
-      note: 'Your Crop Tree is still selected, so stay with it. The panel ranks the five neighbours crowding it most, numbered 1 to 5 on the map.\n\nIn these dense early thinnings, removing the 2 or 3 rivals pressing hardest into its crown usually gives a strong release without opening a wind-prone hole. Each rival\'s crowding share tells you how much of the total crowding it accounts for: the bigger and closer the neighbour, the larger its share.',
+      note: 'Your Crop Tree is still selected, so stay with it. The panel ranks the five neighbours crowding it most, numbered 1 to 5 on the map.\n\nIn this first thinning, removing the two rivals pressing hardest into its crown usually gives a strong release without opening a wind-prone hole; removing just one is a lighter release, and that is fine too. Each rival\'s crowding share tells you how much of the total crowding it accounts for: the bigger and closer the neighbour, the larger its share.',
       how: 'With your Crop Tree selected, read its ranked competitors in the panel and find each numbered neighbour on the map. Each one is labelled Strong, Moderate or Low by its crowding share.\n\nCompare how each one stands against your tree: a large trunk close by takes far more of the light than a small stem further off. You are reading, not cutting—nothing is queued yet.',
       why: 'Crown thinning removes main-canopy rivals rather than small suppressed stems, freeing light directly around your best crowns. Size and distance together are what make a neighbour costly to keep.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'competitionShownForCropTree' })]) }),
@@ -157,9 +159,9 @@ export const LESSON = Object.freeze({
     Object.freeze({
       id: 'mark',
       kind: 'action',
-      prompt: 'Propose your first release: add 2–3 rivals to the plan.',
+      prompt: 'Propose your first release: add 1 or 2 rivals to the plan.',
       note: 'Now choose which rivals should go. Look first at the larger, closer main-canopy trees pressing into your Crop Tree\'s upper crown, not the small suppressed stems beneath it, which take little of its light.\n\nNothing is cut yet—you are only drafting a Work Plan.',
-      how: 'Read each neighbour\'s crowding share as a clue, not an order to cut number 1: it combines how big a neighbour is and how close it stands.\n\nIn the Tree panel, tick the boxes of the 2 or 3 competitors you choose, then click Add to Fell plan at the foot of the Tree tab (the button shows how many you have ticked). Quicker keyboard controls come later in this stage.',
+      how: 'Read each neighbour\'s crowding share as a clue, not an order to cut number 1: it combines how big a neighbour is and how close it stands.\n\nIn the Tree panel, tick the boxes of the two competitors you choose (one is a lighter release and is fine too), then click Add to Fell plan at the foot of the Tree tab (the button shows how many you have ticked). Quicker keyboard controls come later in this stage.',
       why: 'Removing direct rivals lets your Crop Tree expand its crown. Balance that against wind shelter: avoid opening every side of it at once.\n\nKeep valuable neighbours too, such as strong straight stems and any tree you mean to keep for wildlife. There is no single right tree.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'pendingFellPresent' })]) }),
       showMe: Object.freeze({ pane: 'tree', focusId: 'add-form' }),
@@ -196,7 +198,7 @@ export const LESSON = Object.freeze({
       id: 'wave1',
       kind: 'action',
       prompt: 'Work through the rest of the stand with the quick keys.',
-      note: 'Now the quick routine, all from the map. First switch the overlay back: in Overlays, turn Show Crop Candidates on again (this switches Show Habitat Candidates off). Click the map; whenever more than one candidate is shown, press Tab to jump to the next suggested tree (Shift+Tab goes back), then right-click anywhere on the map (or press C) to make the selected tree a Crop Tree.\n\nWith it selected, press 1 to 5 to tick its strongest rivals and Spacebar to add them to the Fell Plan. Press I whenever you want a closer look, and Q or E to move between racks.\n\nKeep going across both racks until you have at least four well-spaced Crop Trees, about 10–12 m apart, each with its 2 or 3 strongest rivals in the Work Plan. Keep it gentle: about 20% of basal area is a sensible upper limit for one thinning, because taking more at once leaves tall, thin Sitka exposed to wind. The next step shows the planned figure.',
+      note: 'Now the quick routine, all from the map. First switch the overlay back: in Overlays, turn Show Crop Candidates on again (this switches Show Habitat Candidates off). Click the map; whenever more than one candidate is shown, press Tab to jump to the next suggested tree (Shift+Tab goes back), then right-click anywhere on the map (or press C) to make the selected tree a Crop Tree.\n\nWith it selected, press 1 to 5 to tick its strongest rivals and Spacebar to add them to the Fell Plan. Press I whenever you want a closer look, and Q or E to move between racks.\n\nWork across both racks towards a well-spaced framework of Crop Trees roughly 5–7 m apart. To move on from this step you need at least 4 Crop Trees and 4 fells in total.\n\nAs a guide, taking each Crop Tree\'s two strongest rivals usually removes about 15–20% of the basal area, while taking just one is a valid lighter thinning. Keep it gentle: about 20% of basal area is a sensible upper limit for one thinning, because taking more at once leaves tall, thin Sitka exposed to wind. The next step shows the planned figure.',
       how: 'Open Overlays and switch from Show Habitat Candidates back to Show Crop Candidates, click the map, then: Tab to the next suggestion, right-click (or C) to keep it, 1 to 5 to tick its rivals, Spacebar to add them (Add to Fell plan in the Tree tab does the same). A right-click that drags rotates the camera instead; Z undoes your last mark.\n\nThe number keys only tick competitors while a Crop Tree with numbered competitors is selected; to switch lens, hold Shift and press the lens number.',
       why: 'Spreading Crop Trees across both racks opens the canopy evenly. Wind finds the weakest edge, so a light, even first thinning is safer than one big hole, and the quick keys let you work a whole rack while still deciding tree by tree.',
       // Marks AND releases, in any order, in one plan or several (flow fix MULTI-2D-TUTORIAL-INTRO-FLOW-FIX-20261201). Counts
@@ -358,7 +360,7 @@ export const STAGE_2 = Object.freeze({
       id: 'wave2',
       kind: 'action',
       prompt: 'Give your crowded Crop Trees a follow-up release.',
-      note: 'Work round your Crop Trees across both racks. Where a crown is closing in, tick the 1 or 2 rivals pressing hardest (press 1 to 5) and press Spacebar to add them to the Fell Plan. Leave a Crop Tree alone if its crown still has room.\n\nIf you already have Crop Trees from Year 0, you do not need any new ones: only mark one (right-click or C) if you find a real gap about 10–12 m from the others, or if you have none yet. Keep an eye on the planned basal-area reduction in the Work Plan tab: about 20% is a safe upper limit for one thinning, and this one will usually be lighter.',
+      note: 'Work round your Crop Trees across both racks. Where a crown is closing in, tick the 1 or 2 rivals pressing hardest (press 1 to 5) and press Spacebar to add them to the Fell Plan. Leave a Crop Tree alone if its crown still has room.\n\nIf you already have Crop Trees from Year 0, you do not need any new ones: only mark one (right-click or C) if you find a real gap in your framework, with no Crop Tree within about 7 m, or if you have none yet. Keep an eye on the planned basal-area reduction in the Work Plan tab: about 20% is a safe upper limit for one thinning, and this one will usually be lighter.',
       how: 'Click the map and press Tab to step to each Crop Tree, press 1 to 5 to tick its rivals, then Spacebar. Press Q or E (or [ and ]) to move between racks. Z undoes your last mark.',
       why: 'Releasing the crowded Crop Trees again keeps their crowns growing, and a light second thinning builds a wind-firm stand, because each Crop Tree grows a wider crown and a sturdier stem as its rivals go.',
       // Counts from the stage's first step, so rivals queued (or executed) on the earlier steps count too. The Crop Tree count

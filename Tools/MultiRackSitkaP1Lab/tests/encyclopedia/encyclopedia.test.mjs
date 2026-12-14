@@ -191,10 +191,11 @@ ok('every "Why does this matter?" link points at a topic already open at that st
 // The owner's notes asked for: camera controls early; Crop Tree → its competitors → its Habitat Tree; one crowding wording;
 // one first-thinning goal of at least 15 %; and a post-advance read that points at History rather than Learn.
 const ch1Order = CHAPTER1.steps.map((s) => s.id);
-// Stage 1 playtest polish 2026-12-11: the Overlays step sits between the inspect step and the first Crop Tree. Wave 2: the
-// Stand Inspection step ('inspect') sits between reading the competitors and adding them to the Fell plan.
-assert.deepEqual(ch1Order, ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'inspect', 'mark', 'habitat', 'wave1', 'execute1',
-  'advance1', 'historyOpen', 'growthResponse', 'historyFinale']);
+// Stage 1 playtest polish 2026-12-11: the Overlays step sits between the inspect step and the first Crop Tree. Playtest UI
+// pass 2026-12-12: the hand release (crop, competitors, mark) and the Habitat Tree come first, then the fast workflow
+// (inspect: Stand Inspection; wave1: the quick keys), then the restored "up to about 20%" step (thin20) before execute.
+assert.deepEqual(ch1Order, ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat', 'inspect', 'wave1', 'thin20',
+  'execute1', 'advance1', 'historyOpen', 'growthResponse', 'historyFinale']);
 ok('Chapter 1 opens with a camera step and keeps the crop → competitors → mark → habitat order');
 
 const stepOf = (id) => CHAPTER1.steps.find((s) => s.id === id);
@@ -210,17 +211,28 @@ assert.ok(/Q or E/.test(camera.how) && /\[ and \]/.test(camera.how) && /\bM\b/.t
 const cropStep = stepOf('crop');
 assert.ok(/Show Crop Candidates/.test(cropStep.note) && /Show Habitat Candidates/.test(cropStep.note),
   'the first Crop Tree step introduces both candidate overlays');
-assert.ok(/largest fifth of the stand by diameter/.test(cropStep.note) && /Class A/.test(cropStep.note) &&
-  /forks, heavy branching/.test(cropStep.note),
-  'the candidate reason matches the engine rule (Class A, top fifth by diameter) and the habitat shortlist names forks');
+// Candidate Crop Tree coverage (engine CropCandidateSpacing): plain wording for the base rule, the patch fallback (only
+// when an eligible stem is available) and what is never offered; the old "Class A in the largest fifth" jargon is gone.
+assert.ok(/biggest, straightest trees with strong crowns/.test(cropStep.note) &&
+  /best eligible tree in that patch when one is available/.test(cropStep.note) &&
+  !/no wide gap is left unworked|covers the whole stand with no wide gaps/.test(cropStep.note) &&
+  /never suggests a forked or badly formed stem, a tree shaded out under the canopy, a Habitat Tree or a tree already in the Fell plan/.test(cropStep.note) &&
+  !/largest fifth/.test(cropStep.note) && /forks, heavy branching/.test(cropStep.note),
+  'the candidate reason matches the engine rule in plain words (best stems, patch fallback when eligible stem available, never poor form / suppressed / Habitat / fell-queued) and the habitat shortlist names forks');
+assert.ok(!/10.12 m|10 to 12 m|largest fifth/.test(CHAPTER1.intro + ' ' + CHAPTER1.steps.map((s) => [s.note, s.how, s.why].join(' ')).join(' ')),
+  'no 10–12 m spacing or "largest fifth" wording survives in Stage 1');
+assert.ok(/5 to 7 metres apart/.test(CHAPTER1.intro) && /5 to 7 metres apart/.test(cropStep.why), 'Stage 1 suggests a roughly 5 to 7 m Crop Tree framework');
 const markingStep = stepOf('mark');
 assert.ok(/crowding share/.test(markingStep.how) && !/\bCI share\b/.test(markingStep.how), 'the marking step says crowding share');
-// S1-50YR: Stage 1 teaches the release through the right-hand panel only (tick the boxes, Add to Fell plan); the 1–5 keys and
-// Spacebar arrive in Stage 2 (tests/tutorial-s1-50yr checks that stage).
+// S1-50YR: Stage 1 teaches the first release through the right-hand panel (tick the boxes, Add to Fell plan). Playtest UI pass
+// 2026-12-12: the 1–5 keys, Spacebar and right-click moved from Stage 2 into Stage 1, taught only in the quick-keys step
+// (wave1), after the hand release.
 assert.ok(/tick the boxes/.test(markingStep.how) && /Add to Fell plan/.test(markingStep.how),
   'the Stage 1 marking step names the panel route (tick boxes, Add to Fell plan)');
-assert.ok(!/Press 1 to 5|Spacebar|right-click/i.test(CHAPTER1.steps.map((s) => s.how + ' ' + s.note).join(' ')),
-  'Stage 1 teaches no release shortcut (1–5, Spacebar or right-click) yet');
+assert.deepEqual(CHAPTER1.steps.filter((s) => /Press 1 to 5|Spacebar|right-click/i.test(s.how + ' ' + s.note)).map((s) => s.id), ['wave1'],
+  'Stage 1 teaches the release shortcuts (1–5, Spacebar, right-click) only in the quick-keys step');
+assert.ok(ch1Order.indexOf('wave1') > ch1Order.indexOf('mark') && ch1Order.indexOf('wave1') > ch1Order.indexOf('habitat'),
+  'the quick keys come after the hand release and the Habitat Tree');
 // Wave 2: the middle click's only job now is opening the Stand Inspection, taught in the one 'inspect' step.
 assert.deepEqual(CHAPTER1.steps.filter((s) => /middle-click/i.test([s.prompt, s.note, s.how, s.why].join(' '))).map((s) => s.id), ['inspect'],
   'only the Stand Inspection step teaches the middle-click');
@@ -235,9 +247,17 @@ const waveStep = stepOf('wave1');
 assert.ok(!/at least 15%|15–25%|15\.0%/.test(chapter1Copy), 'no 15% thinning floor anywhere in the Stage 1 copy');
 assert.ok(/about 20%/.test(waveStep.note) && /upper limit/.test(waveStep.note) && /wind/.test(waveStep.note),
   'the release step frames about 20% as an upper limit for wind');
-assert.ok(/2 or 3/.test(waveStep.note), 'the release step suggests 2 or 3 rivals per Crop Tree');
+// Locked first-thinning framework calibration (2026-12-13): two rivals per Crop Tree is the suggested first thinning (about
+// 15–20% of basal area) and one is a valid lighter cut, distinct from the step gate (at least 4 Crop Trees and 4 fells).
+assert.ok(/1 or 2 rivals/.test(markingStep.prompt), 'the hand-release prompt allows 1 or 2 rivals (matching its lighter-cut note)');
+assert.ok(/at least 4 Crop Trees and 4 fells in total/.test(waveStep.note) && !/each with its two strongest rivals in the Work Plan/.test(waveStep.note) &&
+  /two strongest rivals/.test(waveStep.note) && /15–20% of the basal area/.test(waveStep.note) &&
+  /just one is a valid lighter thinning/.test(waveStep.note) && /5–7 m apart/.test(waveStep.note),
+  'the release step separates the 4 Crop Trees / 4 fells gate from the suggested two rivals (about 15–20%), one as a lighter cut, roughly 5–7 m apart');
 assert.ok(waveStep.progress && waveStep.progress.kind === 'cropRelease', 'the release step keeps its engine-count progress');
-assert.equal(stepOf('execute1').baselineFrom, 'wave1', 'the merged thinning step still reads wave1\'s baseline');
+assert.equal(stepOf('execute1').baselineFrom, 'crop', 'the thinning step counts every execution since the first Crop Tree step');
+assert.equal(stepOf('thin20').baselineFrom, 'crop', 'the restored ~20% step reads the same baseline');
+assert.equal(stepOf('thin20').progress.params.guardrail, 20, 'the restored ~20% step shows the 20% guardrail live');
 assert.equal(stepOf('execute1').check.all.some((part) => part.id === 'thinningReductionReached'), false,
   'the thinning step no longer checks a minimum reduction');
 assert.equal(stepOf('execute1').progress.params.guardrail, 20, 'the thinning step carries the 20% guardrail for its caution');
@@ -314,5 +334,34 @@ for (const name of ['topics', 'links']) {
   assert.ok(!/document\.|window\.|localStorage|fetch\(|=>/.test(source.replace(/^\s*\/\/.*$/gm, '')), name + '.js has no DOM, storage, network or functions');
 }
 ok('topics.js and links.js are pure data (no imports, functions, DOM, storage or network)');
+
+// ---- 9. Crop Tree copy tidy (locked first-thinning framework calibration, 2026-12-13) --------------------------------------
+// Plain wording that matches the engine's candidate coverage rules (CropCandidateSpacing): a 5–7 m framework, the patch
+// fallback, what is never offered, two rivals for the 15–20% band and one as a lighter cut. No 10–12 m spacing, no
+// "largest fifth" jargon, and no promise of the 10 m spacing ring that Wave 2 removed from the stand view.
+const topicText = (id) => DEPTHS.flatMap((d) => topicById(id).levels[d.id].map(blockText)).join(' ');
+const cropTopics = ['trees-lens', 'crop-trees', 'crown-thinning'].map(topicText).join(' ');
+assert.ok(!/10 to 12 m|10–12 m|largest fifth|70–100 Crop Trees|10 m ring/.test(cropTopics),
+  'no 10–12 m spacing, "largest fifth", 70–100 per hectare or 10 m ring copy in the Crop Tree topics');
+assert.ok(/5 to 7 m apart/.test(topicText('trees-lens')) && /5 to 7 m apart/.test(topicText('crop-trees')), 'both Crop Tree pages suggest a 5–7 m framework');
+for (const id of ['trees-lens', 'crop-trees']) {
+  const text = topicText(id);
+  assert.ok(/biggest, straightest trees with strong crowns/.test(text), id + ' names the base candidate rule plainly');
+  assert.ok(/best eligible tree in that patch when one is available/.test(text) &&
+    !/no wide gap is left unworked|covers the whole stand with no wide gaps/.test(text),
+    id + ' explains the patch fallback only when an eligible stem is available');
+  assert.ok(/Class C stem, a suppressed tree/.test(text) && /Habitat Tree or a tree already (in the Fell plan|queued to fell)/.test(text),
+    id + ' says poor-form, suppressed, Habitat and fell-queued trees are never offered');
+}
+for (const id of ['crop-trees', 'crown-thinning']) {
+  const text = topicText(id);
+  assert.ok(/two strongest direct rivals/.test(text) && /15–20 % of the basal area/.test(text) && /just one is a lighter cut/.test(text),
+    id + ' gives two rivals (about 15–20 %) and one as a lighter cut');
+}
+assert.ok(/15–20 % of the basal area/.test(topicText('basal-area')) && !/15–25\s*%/.test(allCopy),
+  'Basal Area aligns with the 15–20 % first-thinning band and no 15–25 % survives in any topic');
+assert.ok(!/\blanes?\b/i.test(TOPICS.map((t) => DEPTHS.flatMap((d) => t.levels[d.id].map(blockText)).join(' ')).join(' ')),
+  'no player-facing "lane" in any topic (extraction corridors are racks)');
+ok('Crop Tree copy: 5–7 m framework, plain candidate rule with patch fallback, two rivals for 15–20 %, one as a lighter cut, racks only');
 
 console.log('ENCYCLOPEDIA-TEST-SUMMARY checks=' + checks + ' failed=0');

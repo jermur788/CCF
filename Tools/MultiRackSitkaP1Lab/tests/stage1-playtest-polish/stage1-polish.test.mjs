@@ -31,17 +31,21 @@ function check(name, body) {
   }
 }
 
-check('P01 Stage 1 step order: the Overlays step follows the inspect step; Wave 2 adds the Stand Inspection step (15 steps)', () => {
-  assert.deepEqual(STAGE_1.steps.map((s) => s.id), ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'inspect', 'mark', 'habitat',
-    'wave1', 'execute1', 'advance1', 'historyOpen', 'growthResponse', 'historyFinale']);
+check('P01 Stage 1 step order: the Overlays step follows the inspect step; the Stand Inspection and quick keys follow the Habitat Tree; the restored ~20% step precedes execute (16 steps)', () => {
+  // Playtest UI pass 2026-12-12: hand release (crop, competitors, mark), Habitat Tree, then the fast workflow (inspect, wave1),
+  // then the restored "up to about 20%" step (thin20) before execute1.
+  assert.deepEqual(STAGE_1.steps.map((s) => s.id), ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat',
+    'inspect', 'wave1', 'thin20', 'execute1', 'advance1', 'historyOpen', 'growthResponse', 'historyFinale']);
   const overlays = stepOf(STAGE_1, 'overlays');
   assert.equal(overlays.kind, 'read', 'a Continue step (no honest read-only check for opening Overlays)');
   assert.equal('check' in overlays, false);
   assert.equal(overlays.spotlight, 'overlays');
-  // Ids of later steps are unchanged, so stored progress, baselines (wave1) and the gold cues keep working.
-  assert.equal(stepOf(STAGE_1, 'execute1').baselineFrom, 'wave1');
+  // Ids of later steps are unchanged, so stored progress and the gold cues keep working; the thinning steps count every
+  // execution since the first Crop Tree step (baselineFrom 'crop').
+  assert.equal(stepOf(STAGE_1, 'execute1').baselineFrom, 'crop');
+  assert.equal(stepOf(STAGE_1, 'thin20').baselineFrom, 'crop');
   const cues = src('main.js');
-  for (const id of ['overlays', 'mark', 'habitat', 'wave1']) assert.ok(new RegExp('\\n\\s+' + id + ': ').test(cues.slice(cues.indexOf('const NEXT_ACTION_BY_STEP'))), 'next-action cue for ' + id);
+  for (const id of ['overlays', 'mark', 'habitat', 'inspect', 'wave1', 'thin20', 'execute1']) assert.ok(new RegExp('\\n\\s+' + id + ': ').test(cues.slice(cues.indexOf('const NEXT_ACTION_BY_STEP'))), 'next-action cue for ' + id);
 });
 
 check('P02 Step 2 is three paragraphs (zoom & pan, the lens view, the top status bar) with + / - and no Woodland-lens reminder', () => {
@@ -128,11 +132,15 @@ check('P08 the paragraph sweep: no dense block left in any lesson (each paragrap
   assert.ok(paragraphs(stepOf(STAGE_5, 'long-view').note).length >= 3, 'the longest block (Stage 5 long view) is split three ways');
 });
 
-check('P09 no Prev / Next candidate stepper in any tutorial copy; Stage 2 teaches Tab as the way to step', () => {
+check('P09 no Prev / Next candidate stepper in any tutorial copy; Stage 1 teaches Tab as the way to step', () => {
   for (const lesson of [STAGE_1, STAGE_2, STAGE_3, STAGE_4, STAGE_5, TIMBER, CONTROLS]) {
     assert.ok(!/Next >|< Prev|Previous candidate|candidate stepper|stepper appears/.test(copyOf(lesson)), lesson.lessonId);
   }
-  assert.ok(/press Tab to jump to the next suggestion/.test(stepOf(STAGE_2, 'candidates').how));
+  // Playtest UI pass 2026-12-12: the candidate walk-through moved from Stage 2 into Stage 1 (Overlays step and quick keys);
+  // Stage 2 uses Tab to step through the Crop Trees already marked.
+  assert.ok(/press Tab to step through them/.test(stepOf(STAGE_1, 'overlays').how));
+  assert.ok(/press Tab to jump to the next suggested tree/.test(stepOf(STAGE_1, 'wave1').note));
+  assert.ok(/press Tab to step through your Crop Trees/.test(stepOf(STAGE_2, 'review').how));
 });
 
 check('P10 competitor strength labels: Strong / Moderate / Low classes with the exact Stand Inspection colours', () => {
@@ -153,7 +161,7 @@ check('P10 competitor strength labels: Strong / Moderate / Low classes with the 
   assert.ok(engine.includes('share < 5.0 ? "Low" : share < 10.0 ? "Moderate" : "Strong"'));
 });
 
-check('P11 tutorial card fonts are one step up (+.1rem body, +.12rem heading) and the side-tab "Next" tag sits inside the panel', () => {
+check('P11 tutorial card fonts are one step up (+.1rem body, +.12rem heading); no "Next" tag; a highlighted side tab keeps its ring inside the panel', () => {
   const css = src('multi.css');
   const want = [
     [/\.tutorial-dock \.tutorial-dock-title \{ color: var\(--s2-butter\); font-size: \.82rem;/, 'kicker .72 -> .82rem'],
@@ -169,7 +177,11 @@ check('P11 tutorial card fonts are one step up (+.1rem body, +.12rem heading) an
     [/  \.tutorial-dock \.tutorial-step-prompt \{ font-size: 1\.3rem; \}\n  \.tutorial-dock \.tutorial-step-note \{ font-size: \.9rem; line-height: 1\.45; \}/, '< 1600 px: heading 1.18 -> 1.3rem, note .8 -> .9rem'],
   ];
   for (const [pattern, label] of want) assert.match(css, pattern, label);
-  assert.match(css, /\.workspace\.fullscreen \.side \.view-tabs > \.next-action\[data-next-action\]::after \{ top: 1px; right: 2px; \}/);
+  // Playtest UI pass 2026-12-12: the gold "Next" tag (a ::after pill) is gone everywhere; the outline ring and the
+  // screen-reader cue (#next-action-cue) stay.
+  assert.ok(!/\[data-next-action\]::after|\[data-next-action\]::before/.test(css), 'no "Next" tag pseudo-element on the highlight');
+  assert.match(css, /\[data-next-action\] \{ outline: 3px solid var\(--gold-edge\) !important;/, 'the highlight keeps its gold outline');
+  assert.ok(src('multi.html').includes('<span id="next-action-cue" class="sr-only">Next tutorial action</span>'), 'screen-reader cue kept');
   assert.match(css, /\.workspace\.fullscreen \.side \.view-tabs > \[data-next-action\] \{ outline-offset: -3px; \}/);
   // A definite height cap, so a long step scrolls inside the card instead of running over the lens bar.
   assert.match(css, /\.ov-left > \.tutorial-dock \{ width: var\(--s2-card-w\); max-width: none; max-height: calc\(100vh - var\(--s2-rail-top\) - var\(--s2-foot-h\) - 2 \* var\(--s2-gap\)\);/);

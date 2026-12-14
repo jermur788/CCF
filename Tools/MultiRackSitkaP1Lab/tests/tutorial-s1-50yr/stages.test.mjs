@@ -99,7 +99,9 @@ for (const stage of STAGES) {
 // The Continue-only steps, named (no honest read-only check exists for reading, camera moves, lens or overlay choices).
 assert.deepEqual(READ_STEPS, {
   '01-reading-releasing': ['camera', 'observe', 'trees', 'overlays', 'growthResponse', 'historyFinale'],
-  's1-02-second-thinning': ['compare1', 'candidates'],
+  // Playtest UI pass 2026-12-12: Stage 2 reviews the growth of the Crop Trees the player already has ('review') instead of
+  // stepping through new candidates.
+  's1-02-second-thinning': ['compare1', 'review'],
   '02-bringing-on-next-generation': ['regen-lens', 'inspect-gap', 'inspect-young-trees', 'chapter2-complete'],
   's1-04-expanding-light': ['cycle-rhythm', 'quiet-review'],
   's1-05-fifty-year-woodland': ['long-view', 'understorey', 'compare-0-50'],
@@ -124,7 +126,7 @@ const hasAny = (spec) => Boolean(spec) && (Array.isArray(spec.any) || (Array.isA
 // Builds one engine state (and the step baseline) that makes every leaf of the spec true at once.
 function passingState(spec, branch = 0) {
   const f = { year: 0, workRevision: 3, crop: 0, habitat: 0, pending: [], events: [], cropIds: [], competition: null,
-    historyOpen: false, standInspectionOpen: false, orders: null, planted: null };
+    historyOpen: false, standInspectionOpen: false, orders: null, planted: null, approved: null };
   const base = { sessionId: 's1', workRevision: 3, annualRevision: 1, year: 0, cropTreeCount: 0, plantedIds: [], reviewTargetYear: null, seen: {} };
   for (const leaf of leaves(spec, branch)) {
     const p = leaf.params || {};
@@ -139,6 +141,8 @@ function passingState(spec, branch = 0) {
       case 'habitatTreeCountAtLeast': f.habitat = p.min; break;
       case 'fellExecutedSinceBaseline': f.workRevision = 4; f.events = [{ workRevision: 4, areas: [{ areaId: 'MA-A', fells: [fell('MA-A-0003')] }] }]; break;
       case 'workPlanEmpty': f.pending = []; break;
+      // Playtest UI pass 2026-12-12: the restored Stage 1 "up to about 20%" step completes on an approved plan holding a Fell.
+      case 'approvedFellPlanPresent': f.approved = { orders: [fell('MA-A-0004')] }; break;
       case 'historyOpened': f.historyOpen = true; break;
       // Wave 2: the Stand Inspection is open (a display-only page fact the runner reads, like History being open).
       case 'standInspectionOpened': f.standInspectionOpen = true; break;
@@ -157,7 +161,7 @@ function snapshotOf(f, over = {}) {
     source: { ecologicalYear: f.year, annualRevision: 1, workRevision: f.workRevision, areaIds: RACKS.join(',') },
     areas: RACKS.map((areaId, i) => ({ areaId, cropTreeIds: i === 0 ? f.cropIds : [], trees: [] })),
     woodlandSummary: { cropTreeCount: f.crop, habitatTreeCount: f.habitat, basalAreaM2PerHa: 48, averageDbhCm: 21, livingCount: 280 },
-    pending: f.pending, approved: null, events: f.events,
+    pending: f.pending, approved: f.approved || null, events: f.events,
   };
   const ecology = f.orders === null ? null : { pendingPlanting: f.orders, approvedPlanting: [], planted: [] };
   const wholeWoodland = f.planted === null ? null : buildWholeWoodlandEvidence(rackIdsOf(view), RACKS.map((laneId) => ({ laneId,
@@ -168,7 +172,7 @@ function snapshotOf(f, over = {}) {
 
 // Checks that never read the step baseline (the rest fail closed without one).
 const BASELINE_FREE = ['woodlandIsStarter', 'yearAtLeast', 'competitionShownForCropTree', 'pendingFellPresent', 'habitatTreeCountAtLeast',
-  'workPlanEmpty', 'historyOpened', 'standInspectionOpened', 'broadleafPlantQueued', 'cropTreeCountAtLeast'];
+  'workPlanEmpty', 'historyOpened', 'standInspectionOpened', 'broadleafPlantQueued', 'cropTreeCountAtLeast', 'approvedFellPlanPresent'];
 const EMPTY = snapshotOf(passingState({ all: [] }).facts);
 let actionSteps = 0;
 for (const stage of STAGES) {
@@ -192,8 +196,10 @@ for (const stage of STAGES) {
     }
   }
 }
-assert.equal(actionSteps, 27); // Wave 2 adds the Stage 1 Stand Inspection action step (26 before)
-ok('all 27 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
+// Wave 2 added the Stage 1 Stand Inspection action step (27). Playtest UI pass 2026-12-12: Stage 1 gains the restored
+// "up to about 20%" step (thin20) and Stage 2 drops its new-Crop-Tree steps (crop, mark), so 26.
+assert.equal(actionSteps, 26);
+ok('all 26 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
 
 // Stage-specific check behaviour.
 const stepOf = (lesson, id) => lesson.steps.find((s) => s.id === id);
@@ -237,13 +243,15 @@ assert.equal(isCheckable({ any: [{ id: 'nope' }] }), false, 'an unknown id insid
 ok('Stage 3 accepts oak or beech; Stage 4 wants a new oak (queued, or planted with the thinning); Habitat count; any fails closed');
 
 // The thinning steps carry the 20% guardrail for their caution and never a minimum; release targets are low "at least" gates.
-for (const [lesson, id] of [[STAGE_1, 'execute1'], [STAGE_2, 'execute'], [STAGE_4, 'wave3']]) {
+for (const [lesson, id] of [[STAGE_1, 'thin20'], [STAGE_1, 'execute1'], [STAGE_2, 'execute'], [STAGE_4, 'wave3']]) {
   const step = stepOf(lesson, id);
   assert.deepEqual({ ...step.progress.params }, { guardrail: 20 }, lesson.lessonId + '/' + id + ' guardrail');
   assert.ok(!checkIdsOf(step.check).includes('thinningReductionReached'));
 }
-assert.deepEqual({ ...stepOf(STAGE_1, 'wave1').progress.params }, { minCrop: 2, minFells: 2 });
-assert.deepEqual({ ...stepOf(STAGE_2, 'wave2').progress.params }, { minCrop: 4, minFells: 2 });
+// Playtest UI pass 2026-12-12: the quick-key wave moved into Stage 1 (at least four Crop Trees and four Fells, counted from the
+// first Crop Tree step); Stage 2 reviews the existing framework, so one Crop Tree (any from Year 0) and two Fells meet it.
+assert.deepEqual({ ...stepOf(STAGE_1, 'wave1').progress.params }, { minCrop: 4, minFells: 4 });
+assert.deepEqual({ ...stepOf(STAGE_2, 'wave2').progress.params }, { minCrop: 1, minFells: 2 });
 const planFigures = progressFigures('planExecution', snapshotOf(blank()), { workRevision: 3, basalAreaM2PerHa: 50 }, { guardrail: 20 });
 assert.equal(planFigures.guardrail, 20);
 assert.equal('minimum' in planFigures, false, 'no minimum is reported to the step card');
@@ -317,18 +325,20 @@ assert.ok(src('map/view25d/adapter.js').includes('deps.onInspectTree(request)') 
 assert.ok(main.includes("if (key === 'Tab')") && src('store.js').includes("['Tab / Shift + Tab', 'After clicking the map:"),
   'Tab cycling handler and its shortcut row exist');
 {
-  const candidates = stepOf(STAGE_2, 'candidates');
-  // Stage 1 playtest polish 2026-12-11: the Next > / < Prev stepper is gone, so Tab is the one way to step; the two candidate
-  // switches are one-at-a-time, and Tab also works from the open Overlays box.
-  assert.ok(/Click the map first \(or keep the Overlays box open\), then press Tab \/ Shift\+Tab to move to the next \/ previous Crop candidate while Show Crop Candidates is on/.test(candidates.note),
-    'Stage 2 teaches Tab / Shift+Tab after clicking the map or from the open Overlays box, Crop candidates first');
-  assert.ok(/the Habitat candidate while Show Habitat Candidates is on \(only one of the two is on at a time\), or, with both off, the next marked Crop Tree/.test(candidates.note),
-    'Stage 2 states the Habitat-candidate and marked-Crop-Tree fallbacks and that the switches are one-at-a-time');
-  assert.ok(/wraps round at either end/.test(candidates.note) && /Anywhere else on the page, Tab still moves between controls/.test(candidates.note),
-    'Stage 2 states wrapping and that Tab elsewhere still moves between controls');
-  assert.ok(/press Tab to jump to the next suggestion \(Shift\+Tab to go back\)/.test(candidates.how) && /click the map and press Tab again/.test(candidates.how),
-    'Stage 2 Show me how steps with Tab and says how to recover when Tab moves between buttons');
-  assert.ok(/Inspect a Crop Tree and its numbered 1–5 competitors/.test(stepOf(STAGE_2, 'competitors').note), 'competitor wording stays view-agnostic');
+  // Playtest UI pass 2026-12-12: Stage 2 no longer steps through new candidates. Tab over candidates is taught in Stage 1
+  // (Overlays step, one switch at a time, also from the open Overlays box); Stage 2 uses Tab with both switches off to step
+  // through the Crop Trees the player already marked.
+  const overlays = stepOf(STAGE_1, 'overlays');
+  assert.ok(/Only one kind of halo is shown at a time: turning on Show Crop Candidates turns Show Habitat Candidates off/.test(overlays.note) &&
+    /press Tab to step to the next one and Shift\+Tab to go back, even while the Overlays box is open/.test(overlays.note),
+    'Stage 1 teaches Tab / Shift+Tab over candidates (also from the open Overlays box) and that the switches are one-at-a-time');
+  assert.ok(/switch on Show Crop Candidates to see the halos, then press Tab to step through them/.test(overlays.how), 'Stage 1 Show me how steps with Tab');
+  const review = stepOf(STAGE_2, 'review');
+  assert.ok(/With Show Crop Candidates and Show Habitat Candidates both off, click the map and press Tab: it jumps from one of your marked Crop Trees to the next \(Shift\+Tab goes back\)/.test(review.note),
+    'Stage 2 teaches Tab / Shift+Tab over the marked Crop Trees with both candidate switches off');
+  assert.ok(/make sure both candidate switches are off, click the map, then press Tab to step through your Crop Trees/.test(review.how),
+    'Stage 2 Show me how: switches off, click the map, Tab');
+  assert.ok(/read its numbered 1–5 competitors/.test(stepOf(STAGE_2, 'competitors').note), 'competitor wording stays view-agnostic');
   const rhythm = stepOf(STAGE_4, 'cycle-rhythm');
   assert.ok(/turn the candidate overlays off, click the map and press Tab \/ Shift\+Tab: each press selects the next \/ previous marked Crop Tree/.test(rhythm.note),
     'Stage 4 teaches Tab / Shift+Tab for marked Crop Trees with candidate overlays off');
@@ -375,10 +385,10 @@ assert.ok(!/cand-prev|cand-next|stepCandidate|stepperList|candidateCursor/.test(
 assert.ok(html.includes('data-nav-cycle="crops"') && /Next crop →/.test(html) && /Next crop →/.test(stepOf(STAGE_4, 'cycle-rhythm').note), 'Navigator crop stepper');
 // Locked key map 2026-12-10: keys are dispatched through store.js shortcutAction into main.js SHORTCUT_HANDLERS.
 assert.ok(src('store.js').includes("if (key === ' ' || key === 'Spacebar') return Object.freeze({ action: 'queue' });") &&
-  /queue\(shortcut, event\) \{/.test(main) && /Spacebar/.test(stepOf(STAGE_2, 'mark').note), 'Spacebar queue exists and is taught in Stage 2');
-assert.ok(/tick\(shortcut, event\) \{/.test(main) && /press 1 to 5/.test(stepOf(STAGE_2, 'mark').note) &&
-  /hold Shift and press the lens number/.test(stepOf(STAGE_2, 'mark').how) && !/otherwise they switch lens/.test(stepOf(STAGE_2, 'mark').how),
-'1–5 ticks exist and are taught in Stage 2; Shift + the lens number is the lens switch');
+  /queue\(shortcut, event\) \{/.test(main) && /Spacebar/.test(stepOf(STAGE_1, 'wave1').note), 'Spacebar queue exists and is taught in Stage 1 (quick keys)');
+assert.ok(/tick\(shortcut, event\) \{/.test(main) && /press 1 to 5/.test(stepOf(STAGE_1, 'wave1').note) &&
+  /hold Shift and press the lens number/.test(stepOf(STAGE_1, 'wave1').how) && !/otherwise they switch lens/.test(stepOf(STAGE_1, 'wave1').how),
+'1–5 ticks exist and are taught in Stage 1 (quick keys); Shift + the lens number is the lens switch');
 assert.ok(html.includes('id="skip-review"') && html.includes('Stops early if the Work Plan is still open') && /Skip to Review/.test(STAGE_5.intro), 'Skip to Review');
 assert.ok(html.includes('id="advance"') && /Advance Year/.test(STAGE_5.intro), 'Advance Year');
 assert.ok(src('panels/time-history.js').includes("return 'No work'") && /“No work”/.test(stepOf(STAGE_4, 'quiet-review').note), 'History records No work');
@@ -402,13 +412,16 @@ ok('the oak and beech light thresholds in the copy are the engine\'s own figures
 // Honest Year 50 finale and thinning guidance.
 const finale = stepOf(STAGE_5, 'compare-0-50').note;
 assert.ok(/developing understorey/.test(finale) && /not yet great mature oaks/.test(finale), 'Year 50 broadleaves are a developing cohort');
-assert.ok(/2 or 3/.test(stepOf(STAGE_1, 'competitors').note) && /0 to 2/.test(STAGE_4.intro) && /0 to 2/.test(stepOf(STAGE_5, 'long-view').note),
-  '2–3 rivals early, easing to 0–2 later');
+// Locked first-thinning framework calibration (2026-12-13): two rivals per Crop Tree first (one is a valid lighter release).
+assert.ok(/removing the two rivals pressing hardest/.test(stepOf(STAGE_1, 'competitors').note) &&
+  /removing just one is a lighter release/.test(stepOf(STAGE_1, 'competitors').note) &&
+  /0 to 2/.test(STAGE_4.intro) && /0 to 2/.test(stepOf(STAGE_5, 'long-view').note),
+  'two rivals early (one is a lighter release), easing to 0–2 later');
 assert.ok(!/clear-?fell/i.test(s1Copy), 'clearfelling is never offered');
 assert.ok(!/correct (spot|cut|tree)|right answer is/i.test(s1Copy), 'no single right cut is graded');
 assert.ok(/storms are switched off in this scenario, but windthrow is a real risk, and later scenarios test it/.test(stepOf(STAGE_3, 'choose-planting').note),
   'wind risk stated honestly for a storms-off starter');
-ok('Year 50 finale is honest; 2–3 then 0–2 rivals; no clearfell; no graded cut; wind risk stated for a storms-off woodland');
+ok('Year 50 finale is honest; two (or one) then 0–2 rivals; no clearfell; no graded cut; wind risk stated for a storms-off woodland');
 
 // ---- curriculum ladder ---------------------------------------------------------------------------------------------------
 assert.deepEqual(SCENARIOS.map((s) => [s.scenarioId, s.status]), [['scenario-1', 'live'], ['scenario-2', 'planned'], ['scenario-3', 'planned']]);
@@ -628,8 +641,10 @@ async function startRunner(label, stored) {
   const waveBase = { sessionId: 's-now', workRevision: 5, annualRevision: 1, year: 0, cropTreeCount: 2, basalAreaM2PerHa: 50,
     cropTreeIds: [], plantedIds: [], reviewTargetYear: null, seen: {} };
   const stored = { schemaVersion: 1, opening: 'guided', activeLessonId: '01-reading-releasing', simplifyOverride: false, lessons: {
-    '01-reading-releasing': { completedStepIds: ['camera', 'observe', 'trees', 'crop', 'competitors', 'mark', 'habitat', 'wave1'], completed: false,
-      activeStepId: 'execute1', baselines: { wave1: waveBase, execute1: waveBase }, thenSnapshot: null } } };
+    // Playtest UI pass 2026-12-12: Stage 1 order is ... habitat, inspect, wave1, thin20, execute1, and the thinning steps read
+    // the first Crop Tree step's baseline (baselineFrom 'crop').
+    '01-reading-releasing': { completedStepIds: ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat', 'inspect', 'wave1', 'thin20'],
+      completed: false, activeStepId: 'execute1', baselines: { crop: waveBase, wave1: waveBase, execute1: waveBase }, thenSnapshot: null } } };
   const ctx = await startRunner('guardrail', stored);
   ctx.viewOver = { pending: [fell('MA-A-0101'), fell('MA-A-0102')] };
   const cardFor = (afterBasalArea) => {

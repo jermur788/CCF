@@ -508,14 +508,17 @@ function staticSuite() {
   assert.ok(/do not thin competitors around it/.test(habitatStep.note) && /competitor selection stays locked/.test(habitatStep.note));
   assert.ok(/cannot also be a Crop Tree/.test(habitatStep.how) && /removed from the Work Plan first/.test(habitatStep.how));
   const wave1 = ch1('wave1');
-  // S1-50YR: Stage 1 keeps to the right-hand panel; the right-click Crop Tree mark is taught in Stage 2's own marking step.
-  assert.ok(/Add to Fell plan/.test(wave1.how) && !/right-click/i.test(wave1.how));
-  const stage2Crop = STAGE_2.steps.find((s) => s.id === 'crop');
-  assert.ok(/right-click the selected tree without dragging/i.test(stage2Crop.note) && /right-click it again to remove the mark/i.test(stage2Crop.note),
-    'Stage 2 teaches how to add and remove a Crop Tree mark with a right-click');
+  // Playtest UI pass 2026-12-12: the quick keys moved from Stage 2 into Stage 1's wave1 step, so the first release is still
+  // taught through the panel (mark step) and wave1 then teaches right-click (or C) on the map, with Add to Fell plan as the
+  // panel equivalent of Spacebar. Stage 2 no longer has its own marking step; it only mentions the mark for a real gap.
+  assert.ok(/Add to Fell plan/.test(wave1.how) && /right-click \(or C\) to keep it/.test(wave1.how) &&
+    /A right-click that drags rotates the camera instead/.test(wave1.how), 'wave1 teaches the right-click mark, its drag caveat and the panel route');
+  assert.ok(/right-click anywhere on the map \(or press C\) to make the selected tree a Crop Tree/.test(wave1.note), 'wave1 note teaches the right-click Crop Tree mark');
+  assert.ok(!/right-click/i.test(ch1('mark').how + ch1('mark').note), 'the first, hand release stays on the panel route');
+  assert.equal(STAGE_2.steps.find((s) => s.id === 'crop'), undefined, 'Stage 2 has no new-Crop-Tree step');
   assert.ok(/Show Crop Candidates/.test(wave1.note) && /Overlays/.test(wave1.note));
   assert.ok(/stand overview/.test(observe.note) && /Tree tab/.test(ch1('trees').note), 'overview first, then a tree read in the Tree tab (one Woodland view)');
-  ok('Stage 1 Habitat Tree context, wave1 panel route and reminder, Stage 2 right-click, and lens purposes are present');
+  ok('Stage 1 Habitat Tree context, wave1 right-click and panel route, no Stage 2 marking step, and lens purposes are present');
 }
 
 // ---- 5. rack-switch regressions through the real runner ------------------------------------------------------------------

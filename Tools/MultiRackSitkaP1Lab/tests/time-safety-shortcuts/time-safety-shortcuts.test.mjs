@@ -321,20 +321,22 @@ const { LESSON: STAGE_1, STAGE_2 } = await import(new URL('tutorial/lessons/01-r
 const { LESSON: CONTROLS } = await import(new URL('tutorial/lessons/controls.js', multiUrl).href);
 const curriculum = await import(new URL('tutorial/curriculum.js', multiUrl).href);
 const step = (lesson, id) => lesson.steps.find((s) => s.id === id);
-check('T01 Scenario 1 fast-workflow step states that right-clicking anywhere on the map toggles Crop Tree on the selected tree, with Tab', () => {
-  const crop = step(STAGE_2, 'crop');
-  assert.match(crop.note, /right-clicking anywhere on the map toggles Crop Tree on the currently selected tree/);
-  assert.match(crop.note, /pairs cleanly with Tab \/ Shift\+Tab/);
-  assert.match(crop.how, /right-click anywhere on the map without moving the mouse \(or press C\)/);
-  assert.match(step(STAGE_2, 'wave2').how, /right-click anywhere on the map to make the selected tree a Crop Tree \(or press C/);
-  assert.match(STAGE_2.intro, /right-click anywhere on the map/);
+check('T01 Scenario 1 fast-workflow step states that right-clicking anywhere on the map marks the selected tree as a Crop Tree, with Tab', () => {
+  // Playtest UI pass 2026-12-12: the quick keys moved from Stage 2 (its crop / mark steps are gone) into Stage 1's wave1 step.
+  const wave1 = step(STAGE_1, 'wave1');
+  assert.match(wave1.note, /press Tab to jump to the next suggested tree \(Shift\+Tab goes back\), then right-click anywhere on the map \(or press C\) to make the selected tree a Crop Tree/);
+  assert.match(wave1.how, /Tab to the next suggestion, right-click \(or C\) to keep it/);
+  assert.match(wave1.how, /A right-click that drags rotates the camera instead; Z undoes your last mark/);
+  assert.equal(step(STAGE_2, 'crop'), undefined, 'Stage 2 no longer re-teaches the Crop Tree mark');
+  assert.match(step(STAGE_2, 'wave2').note, /only mark one \(right-click or C\)/);
 });
 
 check('T02 Scenario 1 teaches 1-5 as ticks only, Shift + 1-5 as lenses, Q / E for racks and keeps the 5-stage arc', () => {
-  const mark = step(STAGE_2, 'mark');
-  assert.match(mark.note, /press 1 to 5 to tick or untick/);
-  assert.match(mark.how, /hold Shift and press the lens number shown on its button/);
-  assert.ok(!/otherwise they switch lens/.test(mark.how));
+  const wave1 = step(STAGE_1, 'wave1');
+  assert.match(wave1.note, /press 1 to 5 to tick its strongest rivals and Spacebar to add them to the Fell Plan/);
+  assert.match(wave1.how, /The number keys only tick competitors while a Crop Tree with numbered competitors is selected; to switch lens, hold Shift and press the lens number/);
+  assert.ok(!/otherwise they switch lens/.test(wave1.how));
+  assert.equal(step(STAGE_2, 'mark'), undefined, 'Stage 2 has no separate marking step');
   assert.match(step(STAGE_1, 'camera').how, /Press Q or E \(or \[ and \]\)/);
   const s1 = curriculum.LESSONS.filter((lesson) => lesson.scenarioId === 'scenario-1');
   assert.deepEqual(s1.map((lesson) => lesson.stage), [1, 2, 3, 4, 5], 'the 5-stage Scenario 1 arc is intact');

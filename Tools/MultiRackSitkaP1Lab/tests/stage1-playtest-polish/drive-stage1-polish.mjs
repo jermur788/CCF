@@ -6,7 +6,8 @@
 //      viewport and clear of the right-hand panel, the status bar and the lens bar.
 //   R2/R3 Step 2: three note paragraphs, no "Make sure the Woodland lens is active"; + / = / NumpadAdd and - / NumpadSubtract
 //      press the zoom buttons; ignored while a text field has focus or with Ctrl held.
-//   R4 Step 3 / 4: the "Next" tag on the highlighted Tree tab is not clipped by any ancestor; the Overlays step follows.
+//   R4 Step 3 / 4: the highlighted Tree tab keeps its visible gold outline ring and screen-reader cue with no "Next" tag;
+//      the Overlays step follows.
 //   R5 Overlays: the × (aria-label "Close overlays") closes the card, as do Esc, an outside click on the map and Overlays
 //      again; Crop / Habitat switches are mutually exclusive (store and aria-pressed agree); no Prev / Next stepper in the
 //      page; Tab and Shift+Tab with a candidate switch on (card open, focus on the switch) step through that list only and
@@ -66,7 +67,7 @@ async function withPage(scratch, width, height, tag, url, work, out) {
       if (answer.exceptionDetails) throw new Error(answer.exceptionDetails.exception?.description || answer.exceptionDetails.text);
       return answer.result.value;
     };
-    const wait = (expression, label = expression, timeout) => until(() => js('Boolean(' + expression + ')'), label, timeout);
+    const wait = (expression, label = expression, timeout) => until(() => js('(async () => Boolean(await (' + expression + ')))()'), label, timeout);
     const idle = () => wait("!document.documentElement.classList.contains('busy')", 'UI idle', 30000);
     const press = async (point) => {
       const base = { ...point, button: 'left', clickCount: 1, pointerType: 'mouse' };
@@ -155,9 +156,32 @@ function helpers(p) {
     (current.cardSteps = current.cardSteps || []).push(fit);
     return fit;
   };
+  // Click a specific living tree on the 2.5D stand canvas using the stand renderer's own projection and hit test.
+  const selectTreeOnCanvas = async (areaId, treeId) => {
+    const pt = await until(() => js(`(async () => {
+      const d = (await import(new URL('multi/map/view25d/adapter.js', location.href).href)).getActiveView25dDiagnostics();
+      const st = await import(new URL('multi/store.js', location.href).href);
+      const canvas = document.querySelector('#view25d-host canvas');
+      const tree = st.treeIn(${S(areaId)}, ${S(treeId)});
+      if (!d || !canvas || !tree) return null;
+      for (const fraction of [0.75, 0.62, 0.86, 0.5, 0.92]) {
+        const pt = d.projectWorldToClient(tree.xm, (tree.elevationM || 0) + tree.heightM * fraction, tree.zm);
+        if (!pt) continue;
+        for (const [dx, dy] of [[0, 0], [-4, 0], [4, 0], [0, -4], [0, 4]]) {
+          const x = pt.clientX + dx, y = pt.clientY + dy;
+          if (document.elementFromPoint(x, y) !== canvas) continue;
+          const hit = d.hitTestClientPoint(x, y);
+          if (hit && hit.hitKind === 'tree' && hit.areaId === ${S(areaId)} && hit.treeId === ${S(treeId)}) return { x, y };
+        }
+      }
+      return null; })()`), 'tree ' + treeId + ' on canvas', 15000);
+    await p.press(pt);
+    await wait(`import(new URL('multi/store.js', location.href)).then((m) => m.selectedId() === ${S(treeId)})`, 'tree ' + treeId + ' selected', 15000);
+    await idle();
+  };
   // The card is measured as each step arrives (Show me how and Why closed).
   const continueStep = async (from, to) => { await waitStep(from); await click('#tutorial-continue'); await waitStep(to); await idle(); await pause(250); await cardFit(); };
-  return { cardFit, store, domStep, waitStep, highlight, key, tab, activeName, continueStep, click, idle, wait, js };
+  return { cardFit, store, domStep, waitStep, highlight, key, tab, activeName, selectTreeOnCanvas, continueStep, click, idle, wait, js };
 }
 
 // Computed font metrics of each tutorial card text element that is on screen now.
@@ -192,26 +216,27 @@ const CARD_PROBE = `(() => {
     bodyScrollW: body.scrollWidth, bodyClientW: body.clientWidth, wide };
 })()`;
 
-// The highlighted element's "Next" tag (::after): its box from the computed offsets, and every ancestor that clips it.
-const BADGE_PROBE = (selector) => `(() => {
+// The highlighted element's gold outline ring, aria-describedby cue and absence of the removed "Next" pseudo-element tag.
+const HIGHLIGHT_PROBE = (selector) => `(() => {
   const n = document.querySelector(${S(selector)});
   if (!n) return { found: false };
-  const r = n.getBoundingClientRect(); const a = getComputedStyle(n, '::after');
-  if (a.content === 'none' || a.display === 'none') return { found: true, tag: false };
-  const bl = parseFloat(getComputedStyle(n).borderLeftWidth) || 0, bt = parseFloat(getComputedStyle(n).borderTopWidth) || 0;
-  const w = parseFloat(a.width), h = parseFloat(a.height);
-  const top = r.top + bt + parseFloat(a.top), right = r.right - (parseFloat(getComputedStyle(n).borderRightWidth) || 0) - parseFloat(a.right);
-  const tag = { x: right - w, y: top, r: right, b: top + h, w, h, content: a.content };
-  const clips = [];
-  for (let p = n.parentElement; p; p = p.parentElement) {
-    const cs = getComputedStyle(p);
-    if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
-    const pr = p.getBoundingClientRect();
-    const cut = { top: Math.max(0, pr.top - tag.y), bottom: Math.max(0, tag.b - pr.bottom), left: Math.max(0, pr.left - tag.x), right: Math.max(0, tag.r - pr.right) };
-    if (cut.top > 0.5 || cut.bottom > 0.5 || cut.left > 0.5 || cut.right > 0.5) clips.push({ el: p.id || p.className, ...cut });
-  }
-  if (tag.y < 0) clips.push({ el: 'viewport', top: -tag.y });
-  return { found: true, tag, clips };
+  const r = n.getBoundingClientRect();
+  const cs = getComputedStyle(n);
+  const after = getComputedStyle(n, '::after');
+  const before = getComputedStyle(n, '::before');
+  return {
+    found: true,
+    visible: r.width > 0 && r.height > 0,
+    outlineColor: cs.outlineColor,
+    outlineStyle: cs.outlineStyle,
+    outlineWidth: cs.outlineWidth,
+    outlineOffset: cs.outlineOffset,
+    role: n.getAttribute('data-next-action'),
+    describedBy: n.getAttribute('aria-describedby') || '',
+    cue: document.getElementById('next-action-cue')?.textContent || null,
+    afterContent: after.content,
+    beforeContent: before.content,
+  };
 })()`;
 
 const COMPETITOR_PROBE = `(() => {
@@ -316,14 +341,18 @@ async function runViewport(scratch, width, height) {
       }
     }
 
-    // ---- R4 Step 3: the highlighted Tree tab's "Next" tag is not clipped ---------------------------------------------------
+    // ---- R4 Step 3: the highlighted Tree tab shows the gold outline ring and cue, with no "Next" tag ------------------------
     await h.continueStep('observe', 'trees');
     await pause(400);
     const hlTrees = await h.highlight();
-    const badge = await js(BADGE_PROBE('[data-next-action]'));
+    const badge = await js(HIGHLIGHT_PROBE('[data-next-action]'));
     info('Step 3 highlight', { hl: hlTrees, badge });
     current.badge = badge;
-    check('R4', badge.found && badge.tag !== false && badge.clips.length === 0, 'Step 3 highlight tag ("Next") is fully visible: no ancestor clips it', badge);
+    const noNextTag = (c) => (c === 'none' || c === 'normal' || c === '') && c !== '"Next"';
+    check('R4', badge.found && badge.visible && badge.outlineColor === 'rgb(241, 213, 142)' && badge.outlineStyle === 'solid' &&
+      parseFloat(badge.outlineWidth) >= 3 && badge.describedBy.split(/\s+/).includes('next-action-cue') &&
+      badge.cue === 'Next tutorial action' && noNextTag(badge.afterContent) && noNextTag(badge.beforeContent),
+    'Step 3 highlight carries a visible gold outline ring and aria-describedby cue, with no "Next" badge', badge);
     await keepShot('step3-tree-tab-tag');
 
     if (!measureOnly) {
@@ -336,7 +365,7 @@ async function runViewport(scratch, width, height) {
       check('R5', /Esc/.test(overlaysCopy) && /×/.test(overlaysCopy) && /click(ing)? outside/.test(overlaysCopy), 'Step 4 says Esc, × or clicking outside closes the box', overlaysCopy.slice(0, 120));
       const progress = await js(`document.querySelector('#learn-step .tutorial-progress')?.textContent`);
       info('Step 4 progress line', progress);
-      check('R4', /Step 4 of 14/.test(progress || ''), 'the Overlays step is Step 4 of 14', progress);
+      check('R4', /Step 4 of 16/.test(progress || ''), 'the Overlays step is Step 4 of 16', progress);
 
       // ---- R5 Overlays card: ×, Esc, outside click, Overlays again ----------------------------------------------------------
       check('R5', await js(`!document.getElementById('cand-prev') && !document.getElementById('cand-next') && !document.getElementById('cand-stepper') && !/Next >|< Prev/.test(document.getElementById('overlays-panel').textContent)`),
@@ -449,6 +478,8 @@ async function runViewport(scratch, width, height) {
       current.fonts.status = status.status || null;
     }
     await h.cardFit();
+    const firstCropId = await h.store('m.selectedId()');
+    const firstCropAreaId = await h.store('m.state.areaId');
     await wait(`!document.getElementById('crop-button').disabled && document.getElementById('crop-button').getClientRects().length`, 'crop button', 20000);
     await click('#crop-button');
     await idle();
@@ -505,7 +536,14 @@ async function runViewport(scratch, width, height) {
       await h.key('Escape', { code: 'Escape', vk: 27 });
       await click('#habitat-button');
       await idle();
+      // Live Stage 1 order: habitat -> inspect -> wave1. Re-select the Crop Tree and open Stand Inspection to complete inspect.
+      await h.waitStep('inspect', 30000);
+      await h.cardFit();
+      await h.selectTreeOnCanvas(firstCropAreaId, firstCropId);
+      await wait(`!document.getElementById('crop-inspect-open').hidden`, 'Inspect in the stand button', 15000);
+      await h.key('i', { code: 'KeyI', vk: 73 });
       await h.waitStep('wave1', 30000);
+      await h.key('Escape', { code: 'Escape', vk: 27 });
       await pause(400);
       await h.cardFit();
       const wave = await h.highlight();
