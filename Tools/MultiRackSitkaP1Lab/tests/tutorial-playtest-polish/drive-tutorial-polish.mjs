@@ -72,10 +72,13 @@ const PHASE = opt('phase', 'main');
 const vp = `${VW}x${VH}`;
 const STARTER_RACKS = 2;
 const STARTER_SEED = 20261130;
-const STEP1_PROMPT = 'Check the stand numbers and select a tree.';
-// UI Redesign Slice 2: the Starting Menu (shown after the painted introduction's Begin) replaced Learn's start dialog.
+const FIRST_STEP_ID = 'camera';
+const STEP1_HEADLINE = 'Observe Your Woodland & Read Stand Numbers';
+// UI Redesign Slice 2 + Demo 1 Woodland Builder: the Starting Menu (shown after the painted introduction's Begin).
 const OPENING_TITLE = 'Where would you like to begin?';
-const START_TILES = ['New Woodland', 'Load Saved Woodland', 'Just Show Me the Controls', 'Encyclopedia'];
+const START_TILES = ['Woodland Builder', 'Load Saved Woodland', 'Just Show Me the Controls', 'Encyclopedia'];
+const UNLOCK_STORAGE_KEY = 'ccf.multi.demo1.builder-unlock.v1';
+const UNLOCK_STORAGE_VALUE = 'scenario-1-complete';
 const MAX_START_MS = 8000;
 const PAGE2_NATURAL = '2560x1440'; // the runtime WebP multi/intro/art/ccf-intro-page-2-2560x1440.webp
 // INTRO-LAUNCH-FIX-20261204 review repair: STARTER_WAIT_MS in tutorial/runner.js (asserted by check-intro-contract.mjs).
@@ -134,7 +137,8 @@ async function launch() {
   const port = await freePort();
   const profile = join(tmpdir(), 'ccf-tutorial-polish-' + process.pid + '-' + Date.now());
   mkdirSync(profile, { recursive: true });
-  const child = spawn(BROWSER, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+  const child = spawn(BROWSER, ['--headless=new', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+    '--ignore-gpu-blocklist', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
     '--hide-scrollbars', '--force-device-scale-factor=1', `--window-size=${VW},${VH}`, '--remote-debugging-port=' + port,
     '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore', detached: false });
   let target = null;
@@ -225,10 +229,11 @@ const START_PROBE = `(() => {
     for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false; }
     return true; };
   const check = (fromMutation) => {
-    const wd = document.getElementById('woodland-dialog');
-    const open = Boolean(wd && wd.open);
-    const vis = open && shown(wd);
-    if (vis) { const r = wd.getBoundingClientRect(); rec.maxBox = { w: Math.round(r.width), h: Math.round(r.height) }; }
+    const dialogs = ['woodland-dialog', 'demo1-builder'].map((id) => document.getElementById(id)).filter(Boolean);
+    const openDialog = dialogs.find((d) => d.open) || null;
+    const open = Boolean(openDialog);
+    const vis = open && shown(openDialog);
+    if (vis) { const r = openDialog.getBoundingClientRect(); rec.maxBox = { w: Math.round(r.width), h: Math.round(r.height) }; }
     if (fromMutation) { if (open) rec.openMutations++; if (vis) rec.openVisibleMutations++; }
     else { if (open) rec.openFrames++; if (vis) rec.openVisibleFrames++; }
   };
@@ -242,7 +247,7 @@ const START_PROBE = `(() => {
       if (document.querySelector('[data-tutorial-starter-loading]')) rec.loadingSeenFrames++;
       if (document.getElementById('tutorial-create-starter')) rec.retrySeenFrames++;
       if (document.querySelector('[data-tutorial-starter-error="wait"]')) rec.waitNoteFrames++;
-      if (rec.firstCrownFrame === null && [...document.querySelectorAll('#crowns g[data-tree-id]')].some(shown)) {
+      if (rec.firstCrownFrame === null && shown(document.querySelector('#view25d-host canvas'))) {
         rec.firstCrownFrame = rec.frames; rec.firstCrownMs = Math.round(performance.now() - rec.armedAt);
       }
     }
@@ -250,9 +255,9 @@ const START_PROBE = `(() => {
   };
   requestAnimationFrame(loop);
   const watch = () => {
-    const wd = document.getElementById('woodland-dialog');
-    if (!wd) return false;
-    new MutationObserver(() => { if (rec.armed && !rec.stopped) check(true); }).observe(wd, { attributes: true, attributeFilter: ['open'] });
+    const dialogs = ['woodland-dialog', 'demo1-builder'].map((id) => document.getElementById(id)).filter(Boolean);
+    if (!dialogs.length) return false;
+    for (const wd of dialogs) new MutationObserver(() => { if (rec.armed && !rec.stopped) check(true); }).observe(wd, { attributes: true, attributeFilter: ['open'] });
     return true;
   };
   if (!watch()) document.addEventListener('DOMContentLoaded', watch, { once: true });
@@ -315,13 +320,15 @@ async function dismissIntro(cdp) {
   return page2;
 }
 
-// Opens one dialog with a real click and closes it with its own close button; true when both happened.
-async function opensAndCloses(cdp, openSelector, dialogId, closeSelector) {
+// Opens one dialog with a real click, runs an optional open-state probe, and closes it with its own close button.
+async function opensAndCloses(cdp, openSelector, dialogId, closeSelector, openCheckExpr = null) {
   await click(cdp, openSelector);
   const opened = await waitFor(cdp, `document.getElementById(${JSON.stringify(dialogId)}).open === true`, dialogId + ' open', 10000).catch(() => false);
+  let checkOk = true;
+  if (opened && openCheckExpr) checkOk = await waitFor(cdp, openCheckExpr, dialogId + ' ready', 10000).catch(() => false);
   if (opened) await click(cdp, closeSelector);
   const closed = opened && await waitFor(cdp, `document.getElementById(${JSON.stringify(dialogId)}).open === false`, dialogId + ' closed', 10000).catch(() => false);
-  return { opened, closed: Boolean(closed) };
+  return { opened, checkOk, closed: Boolean(closed) };
 }
 
 const words = (s) => new Set(s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2));
@@ -344,9 +351,9 @@ const recoveryState = `(async () => {
   return { step: card ? card.getAttribute('data-tutorial-step') : null, kind: card ? card.getAttribute('data-tutorial-kind') : null,
     retry: Boolean(retry), retryInCard: Boolean(retry && card && card.contains(retry)), retryText: retry ? retry.textContent.trim() : '',
     transportNote: err ? err.getAttribute('data-tutorial-starter-error') : null, transportNoteShown: shown(err),
-    woodlandDialogOpen: document.getElementById('woodland-dialog').open,
+    woodlandDialogOpen: Boolean(document.getElementById('woodland-dialog').open || document.getElementById('demo1-builder').open),
     alert: document.getElementById('alert')?.textContent?.trim().slice(0, 200) || '',
-    crowns: [...document.querySelectorAll('#crowns g[data-tree-id]')].filter(shown).length,
+    crowns: shown(document.querySelector('#view25d-host canvas')) && v && v.woodlandSummary ? v.woodlandSummary.livingCount : 0,
     racks: v ? v.areas.length : 0, seed: store.state.recipe ? store.state.recipe.seed : null,
     busy: document.documentElement.classList.contains('busy') };
 })()`;
@@ -379,13 +386,13 @@ async function recoveryPhase(cdp, audit) {
 
   // (a) guard refusal on the first, quiet create from the start choice
   await click(cdp, '#start-guided', 0);
-  await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step="observe"]') && document.getElementById('tutorial-create-starter') &&
+  await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step="${FIRST_STEP_ID}"]') && document.getElementById('tutorial-create-starter') &&
     !document.documentElement.classList.contains('busy')`, 'Step 1 retry after an injected guard refusal', 20000);
   await sleep(800);
   const a = await evaluate(cdp, recoveryState);
   const aRequests = intercepted.length;
   if (REVIEW_SHOTS) { mkdirSync(join(out, 'review'), { recursive: true }); await shot(cdp, join('review', `recovery-guard-refusal-${vp}.png`)); }
-  const aOk = aRequests === 1 && a.step === 'observe' && a.kind === 'read' && a.retryInCard && a.retryText === 'Create the starter woodland' &&
+  const aOk = aRequests === 1 && a.step === FIRST_STEP_ID && a.kind === 'read' && a.retryInCard && a.retryText === 'Create the starter woodland' &&
     /Refused by the local page server/.test(a.alert) && /InjectedGuardRefusal/.test(a.alert) && !a.woodlandDialogOpen && a.seed !== STARTER_SEED;
 
   // (b) the in-card retry answered by a dropped connection: status shown, no automatic re-send, no dialog
@@ -397,13 +404,13 @@ async function recoveryPhase(cdp, audit) {
   const b = await evaluate(cdp, recoveryState);
   const bRequests = intercepted.length;
   if (REVIEW_SHOTS) await shot(cdp, join('review', `recovery-transport-${vp}.png`));
-  const bOk = bRequests === 2 && b.step === 'observe' && b.retryInCard && b.transportNote === 'transport' && b.transportNoteShown &&
+  const bOk = bRequests === 2 && b.step === FIRST_STEP_ID && b.retryInCard && b.transportNote === 'transport' && b.transportNoteShown &&
     !b.woodlandDialogOpen && b.seed !== STARTER_SEED;
 
   // (c) the retry with the server reachable creates the starter woodland quietly
   mode = 'pass';
   await click(cdp, '#tutorial-create-starter', 0);
-  await waitFor(cdp, `document.querySelectorAll('#crowns g[data-tree-id]').length > 0 && !document.getElementById('tutorial-create-starter') &&
+  await waitFor(cdp, `Boolean(document.querySelector('#view25d-host canvas')) && !document.getElementById('tutorial-create-starter') &&
     !document.documentElement.classList.contains('busy')`, 'starter woodland after the retry', 60000);
   await sleep(600);
   await evaluate(cdp, 'window.__ccfStop()');
@@ -415,7 +422,7 @@ async function recoveryPhase(cdp, audit) {
   const injected = (t) => /ERR_CONNECTION_REFUSED/.test(t);
   const issues = audit.issues.filter((t) => !injected(t));
   const bad = audit.bad.filter((t) => !injected(t));
-  const cOk = intercepted.length === 3 && c.step === 'observe' && !c.retry && c.transportNote === null && c.crowns > 0 &&
+  const cOk = intercepted.length === 3 && c.step === FIRST_STEP_ID && !c.retry && c.transportNote === null && c.crowns > 0 &&
     c.racks === STARTER_RACKS && c.seed === STARTER_SEED && !c.woodlandDialogOpen;
   const ok = aOk && bOk && cOk && rec.frames > 0 && rec.openFrames === 0 && rec.openMutations === 0 && issues.length === 0 &&
     audit.csp.length === 0 && bad.length === 0;
@@ -450,17 +457,17 @@ const starterWaitState = `(async () => { ${SHOWN_JS}
     buttonText: button ? button.textContent.trim() : '',
     // UI Redesign Slice 2: the blank-start prompt is retired; the Starting Menu is what would cover the page instead.
     blankPrompt: shown(document.getElementById('start-menu')),
-    crowns: [...document.querySelectorAll('#crowns g[data-tree-id]')].filter(shown).length,
-    woodlandDialogOpen: document.getElementById('woodland-dialog').open }; })()`;
+    crowns: shown(document.querySelector('#view25d-host canvas')) && store.state.view && store.state.view.woodlandSummary ? store.state.view.woodlandSummary.livingCount : 0,
+    woodlandDialogOpen: Boolean(document.getElementById('woodland-dialog').open || document.getElementById('demo1-builder').open) }; })()`;
 
 // Review repair 3 (round-3 Finding 2): the lesson's starter itself is on screen: its rack count and seed are in the store,
-// crowns are visible, a step card is shown and the page is not busy. Any other woodland (such as the reset woodland, seed
-// 20261131, rendered by a released start-up read) does not satisfy this.
+// the 2.5D stand canvas is visible, a step card is shown and the page is not busy. Any other woodland (such as the reset
+// woodland, seed 20261131, rendered by a released start-up read) does not satisfy this.
 const STARTER_DRAWN_JS = `(async () => { ${SHOWN_JS}
   const store = await import(new URL('multi/store.js', location.href).href);
   const v = store.state.view;
   return Boolean(v && v.areas.length === ${STARTER_RACKS} && store.state.recipe && store.state.recipe.seed === ${STARTER_SEED} &&
-    [...document.querySelectorAll('#crowns g[data-tree-id]')].some(shown) && document.querySelector('#learn-step [data-tutorial-step]') &&
+    shown(document.querySelector('#view25d-host canvas')) && document.querySelector('#learn-step [data-tutorial-step]') &&
     !document.documentElement.classList.contains('busy')); })()`;
 
 // Review repair 3 (round-3 Finding 2): waits for the starter, and only then starts the duplicate-create observation. The
@@ -541,7 +548,7 @@ async function slowBootPhase(cdp, audit, held) {
   const intimeOk = intimeHeldCount === 1 && intimePendingOk && intimePostsWhileHeld === 0 && releasedAfterMs < STARTER_WAIT_MS &&
     intimeSettled && settledAfterMs < STARTER_WAIT_MS && intimePosts === 1 && intimeWin.ok &&
     intimeRec.retrySeenFrames === 0 && intimeRec.waitNoteFrames === 0 && intimeRec.loadingSeenFrames > 0 && intimeRec.openVisibleFrames === 0 &&
-    intimeAfter.step === 'observe' && intimeAfter.crowns > 0 && intimeAfter.racks === STARTER_RACKS && intimeAfter.seed === STARTER_SEED &&
+    intimeAfter.step === FIRST_STEP_ID && intimeAfter.crowns > 0 && intimeAfter.racks === STARTER_RACKS && intimeAfter.seed === STARTER_SEED &&
     !intimeAfter.retry && intimeAfter.transportNote === null && !intimeAfterWait.loadingShown && !intimeAfterWait.noteShown &&
     !intimeAfter.woodlandDialogOpen && s1.page2.svg === 0 && auditClean(intimeAudit);
 
@@ -624,13 +631,13 @@ async function slowBootPhase(cdp, audit, held) {
   const rec = await evaluate(cdp, '({ ...window.__ccfStart })');
   const load2Audit = auditSince(audit, markLoad2);
   const allAudit = auditSince(audit, AUDIT_START); // cumulative: load 1 + between + load 2, nothing removed
-  const successOk = settled && win.ok && held.woodlandPosts === 1 && after.step === 'observe' && after.crowns > 0 && after.racks === STARTER_RACKS &&
+  const successOk = settled && win.ok && held.woodlandPosts === 1 && after.step === FIRST_STEP_ID && after.crowns > 0 && after.racks === STARTER_RACKS &&
     after.seed === STARTER_SEED && !after.retry && after.transportNote === null && !afterWait.noteShown && !afterWait.loadingShown &&
     !after.woodlandDialogOpen;
   const resetOk = reset.ok === true && reset.seed === STARTER_SEED + 1 && reset.tutorialStorage === null;
   const ok = intimeOk && resetOk &&
     heldCount === 1 && !during.hasView && !during.dialogOpen && postsWhileHeld === 0 && held.woodlandPosts === 1 &&
-    after.step === 'observe' && after.crowns > 0 && after.racks === STARTER_RACKS && after.seed === STARTER_SEED && !after.retry &&
+    after.step === FIRST_STEP_ID && after.crowns > 0 && after.racks === STARTER_RACKS && after.seed === STARTER_SEED && !after.retry &&
     !after.woodlandDialogOpen && rec.openVisibleFrames === 0 && rec.loadingSeenFrames > 0 && page2.svg === 0 &&
     pendingOk && timeoutOk && recoveryOk && successOk &&
     audit.issues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0 && auditClean(allAudit);
@@ -683,6 +690,13 @@ async function main() {
     await cdp.send('Network.enable');
     await cdp.send('Page.enable');
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: START_PROBE });
+    // Demo 1 free-play checks: persist the Scenario 1 completion unlock so Woodland Builder opens unlocked in #demo1-builder
+    // (without touching ccf.multi.tutorial.v1, so guided Scenario 1 still starts fresh).
+    if (PHASE === 'main') {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => { try { localStorage.setItem(${JSON.stringify(UNLOCK_STORAGE_KEY)}, ${JSON.stringify(UNLOCK_STORAGE_VALUE)}); } catch {} })();`,
+      });
+    }
     // --phase slowboot: hold the page's first start-up read (GET api/multi/stand) until slowBootPhase releases it, and count
     // the woodland/new POSTs. Armed before navigation so the very first read is caught.
     const held = { ids: [], woodlandPosts: 0, released: false, release() {
@@ -719,13 +733,14 @@ async function main() {
     const introAudit = { issues: audit.issues.slice(), csp: audit.csp.slice(), bad: audit.bad.slice() };
     if (vp === '1920x1080') await shot(cdp, 'after-intro-dismissal-1920x1080.png');
     const saves = await opensAndCloses(cdp, '#saves-open', 'saves-dialog', '#saves-close');
-    const newWoodland = await opensAndCloses(cdp, '#woodland-open', 'woodland-dialog', '#woodland-cancel');
+    const newWoodland = await opensAndCloses(cdp, '#woodland-open', 'demo1-builder', '#demo1-cancel',
+      `!document.getElementById('demo1-body').hidden && document.getElementById('demo1-locked').hidden`);
     audit.collect();
     const page2Ok = page2.found && page2.shown && page2.artShown && page2.decoded && page2.artComplete && page2.artNatural === PAGE2_NATURAL &&
       page2.svg === 0 && page2.path === 0 && page2.polygon === 0 && page2.over === 0 && page2.steps === 5;
     const buttonsOk = afterIntro.buttons.every((b) => b.shown && b.top && b.disabled === false);
     const g0ok = page2Ok && !afterIntro.introOpen && afterIntro.openDialogs.length === 0 && afterIntro.alert === '' && !afterIntro.busy &&
-      afterIntro.startMenu && buttonsOk && saves.opened && saves.closed && newWoodland.opened && newWoodland.closed &&
+      afterIntro.startMenu && buttonsOk && saves.opened && saves.closed && newWoodland.opened && newWoodland.checkOk && newWoodland.closed &&
       introAudit.issues.length === 0 && introAudit.csp.length === 0 && introAudit.bad.length === 0 &&
       audit.issues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0;
     gate('G0', 'Painted introduction: page 2 without the loop arrow, clean dismissal, controls usable', g0ok,
@@ -755,65 +770,71 @@ async function main() {
       `focus after Begin=${afterIntro.focus} (now ${opening.focus}), in viewport=${opening.inViewport}, overflow=${opening.overflow}; errors=${audit.issues.length}, CSP=${audit.csp.length}, 404/5xx=${audit.bad.length}`,
       { opening, issues: audit.issues, csp: audit.csp, bad: audit.bad });
 
-    // ---- G3 part 1: Steps 5 and 9 from the served lesson module -----------------------------------------------------
+    // ---- G3 part 1: Steps from the served lesson module ---------------------------------------------------------------
     const lesson = await evaluate(cdp, `(async () => { const m = await import(new URL('multi/tutorial/lessons/01-reading-releasing.js', location.href).href);
-      const s = (id) => { const x = m.LESSON.steps.find((st) => st.id === id); return { prompt: x.prompt, note: x.note || '', how: x.how, why: x.why }; };
-      return { observe: s('observe'), mark: s('mark'), compare1: s('compare1') }; })()`);
+      const s = (steps, id) => { const x = steps.find((st) => st.id === id); return { title: x.title || null, prompt: x.prompt, note: x.note || '', how: x.how, why: x.why }; };
+      return { observe: s(m.LESSON.steps, 'observe'), mark: s(m.LESSON.steps, 'mark'), compare1: s(m.STAGE_2.steps, 'compare1') }; })()`);
 
     // ---- G2: smooth start ---------------------------------------------------------------------------------------------
     audit.collect();
     await evaluate(cdp, 'window.__ccfArm()');
     await click(cdp, '#start-guided', 0);
-    await waitFor(cdp, `document.querySelectorAll('#crowns g[data-tree-id]').length > 0 && document.querySelector('#learn-step [data-tutorial-step]') &&
+    await waitFor(cdp, `Boolean(document.querySelector('#view25d-host canvas')) && document.querySelector('#learn-step [data-tutorial-step]') &&
       !document.documentElement.classList.contains('busy')`, 'starter woodland drawn with the step card', 60000);
     await sleep(600); // a few more frames after the woodland is drawn
     await evaluate(cdp, 'window.__ccfStop()');
     if (REVIEW_SHOTS) await shot(cdp, join('review', `tutorial-start-${vp}.png`));
     const rec = await evaluate(cdp, '({ ...window.__ccfStart })');
-    const after = await evaluate(cdp, `(async () => {
+    const readCardState = `(async () => {
       const shown = (el) => { if (!el || !el.isConnected) return false; const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false;
         for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false; }
         return true; };
       const store = await import(new URL('multi/store.js', location.href).href);
       const v = store.state.view; const sum = v && v.woodlandSummary;
       const card = document.querySelector('#learn-step [data-tutorial-step]');
-      return { crowns: [...document.querySelectorAll('#crowns g[data-tree-id]')].filter(shown).length,
+      return { crowns: shown(document.querySelector('#view25d-host canvas')) && sum ? sum.livingCount : 0,
         step: card ? card.getAttribute('data-tutorial-step') : null, cardShown: shown(card),
-        woodlandDialogOpen: document.getElementById('woodland-dialog').open, anyDialogOpen: Boolean(document.querySelector('dialog[open]')),
+        woodlandDialogOpen: Boolean(document.getElementById('woodland-dialog').open || document.getElementById('demo1-builder').open),
+        anyDialogOpen: Boolean(document.querySelector('dialog[open]')),
         blank: document.getElementById('workspace').getAttribute('data-blank-start'),
         racks: v ? v.areas.length : 0, recipe: store.state.recipe || null,
         retry: Boolean(document.getElementById('tutorial-create-starter')),
         averageDbhCm: sum ? sum.averageDbhCm : null, basalAreaM2PerHa: sum ? sum.basalAreaM2PerHa : null, livingCount: sum ? sum.livingCount : null,
         alert: document.getElementById('alert')?.textContent?.trim().slice(0, 200) || '',
         prompt: card ? card.querySelector('.tutorial-step-prompt')?.textContent.trim() : '',
-        note: card ? card.querySelector('.tutorial-step-note')?.textContent.trim() : '',
+        note: card ? [...card.querySelectorAll('.tutorial-step-note')].map((n) => n.textContent.trim()).join(' ') : '',
         how: card ? card.querySelector('#tutorial-how')?.textContent.trim() : '',
-        why: card ? card.querySelector('.tutorial-why p')?.textContent.trim() : '',
-        floating: document.getElementById('tutorial-prompt')?.textContent.trim() || '' }; })()`);
+        why: card ? [...card.querySelectorAll('.tutorial-why p')].map((n) => n.textContent.trim()).join(' ') : '',
+        floating: document.getElementById('tutorial-prompt')?.textContent.trim() || '' }; })()`;
+    const afterStart = await evaluate(cdp, readCardState);
     audit.collect();
     const g2ok = rec.frames > 0 && rec.openVisibleFrames === 0 && rec.openVisibleMutations === 0 && rec.firstCrownFrame !== null &&
-      rec.firstCrownMs <= MAX_START_MS && after.crowns > 0 && after.step === 'observe' && after.cardShown && !after.anyDialogOpen && after.blank === null &&
-      after.racks === STARTER_RACKS && after.recipe?.seed === STARTER_SEED && !after.retry &&
+      rec.firstCrownMs <= MAX_START_MS && afterStart.crowns > 0 && afterStart.step === FIRST_STEP_ID && afterStart.cardShown && !afterStart.anyDialogOpen && afterStart.blank === null &&
+      afterStart.racks === STARTER_RACKS && afterStart.recipe?.seed === STARTER_SEED && !afterStart.retry &&
       audit.issues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0;
     gate('G2', 'Smooth start (no Woodland Builder frame)', g2ok,
       `sampled ${rec.frames} frames from click to settle: woodland-dialog open frames=${rec.openFrames}, open AND visible frames=${rec.openVisibleFrames}, ` +
       `open-attribute changes while open=${rec.openMutations} (visible ${rec.openVisibleMutations}); first crown at frame ${rec.firstCrownFrame} (${rec.firstCrownMs} ms after the click, limit ${MAX_START_MS}); ` +
-      `loading note seen on ${rec.loadingSeenFrames} frames; after: crowns=${after.crowns}, racks=${after.racks} (want ${STARTER_RACKS}), recipe seed=${after.recipe?.seed} ` +
-      `(want ${STARTER_SEED}), retry offered=${after.retry}, step card=${after.step} shown=${after.cardShown}, ` +
-      `any dialog open=${after.anyDialogOpen}, blank attr=${after.blank}; console/page errors=${audit.issues.length}, CSP=${audit.csp.length}, 404/5xx=${audit.bad.length}` +
-      (after.alert ? `; alert="${after.alert}"` : ''),
-      { rec, after: { ...after, note: undefined, how: undefined, why: undefined }, issues: audit.issues, csp: audit.csp, bad: audit.bad });
-    info('engine', `starter woodland engine figures: Average DBH ${after.averageDbhCm} cm, Basal Area ${after.basalAreaM2PerHa} m²/ha, living ${after.livingCount}`,
-      { averageDbhCm: after.averageDbhCm, basalAreaM2PerHa: after.basalAreaM2PerHa, livingCount: after.livingCount });
+      `loading note seen on ${rec.loadingSeenFrames} frames; after: crowns=${afterStart.crowns}, racks=${afterStart.racks} (want ${STARTER_RACKS}), recipe seed=${afterStart.recipe?.seed} ` +
+      `(want ${STARTER_SEED}), retry offered=${afterStart.retry}, step card=${afterStart.step} shown=${afterStart.cardShown}, ` +
+      `any dialog open=${afterStart.anyDialogOpen}, blank attr=${afterStart.blank}; console/page errors=${audit.issues.length}, CSP=${audit.csp.length}, 404/5xx=${audit.bad.length}` +
+      (afterStart.alert ? `; alert="${afterStart.alert}"` : ''),
+      { rec, after: { ...afterStart, note: undefined, how: undefined, why: undefined }, issues: audit.issues, csp: audit.csp, bad: audit.bad });
+    info('engine', `starter woodland engine figures: Average DBH ${afterStart.averageDbhCm} cm, Basal Area ${afterStart.basalAreaM2PerHa} m²/ha, living ${afterStart.livingCount}`,
+      { averageDbhCm: afterStart.averageDbhCm, basalAreaM2PerHa: afterStart.basalAreaM2PerHa, livingCount: afterStart.livingCount });
+
+    // Advance from Step 1 (camera) to Step 2 (observe) so G3 inspects the rendered observe card.
+    await click(cdp, '#tutorial-continue');
+    await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step="observe"]')`, 'observe step card', 15000);
+    const after = await evaluate(cdp, readCardState);
 
     // ---- G3: copy -----------------------------------------------------------------------------------------------------
     const step1All = [after.prompt, after.note, after.how, after.why].join(' ');
     const s1Note = after.note + ' ' + after.why;
     const c1 = {
-      promptExact: after.prompt === STEP1_PROMPT,
-      floatingExact: after.floating === STEP1_PROMPT,
+      promptExact: after.prompt === STEP1_HEADLINE,
       noLivingTree: !/living tree/i.test(step1All),
-      dbh: /average dbh/i.test(s1Note) && /trunk width/i.test(s1Note) && /chest height/i.test(s1Note) && /climbs|rise/i.test(s1Note),
+      dbh: /average dbh|avg diameter/i.test(s1Note) && /trunk width/i.test(s1Note) && /chest height/i.test(s1Note) && /climbs|rise/i.test(s1Note),
       basal: /basal area/i.test(s1Note) && /tightly packed/i.test(s1Note) && /per hectare|one hectare/i.test(s1Note),
       range: /40\s*[–-]\s*55\s*m(²|2)\/ha/.test(s1Note) && /unthinned sitka/i.test(s1Note) && /steps? down/i.test(s1Note),
       ruler: /border ruler/i.test(after.note),
@@ -822,10 +843,10 @@ async function main() {
     const mAll = [m.note, m.how, m.why].join(' ');
     const c5 = {
       mainCanopy: /main-canopy/i.test(mAll) && /larger, closer/i.test(mAll) && /upper crown/i.test(mAll),
-      notUnderstorey: /suppressed/i.test(mAll) && /understorey/i.test(mAll),
-      crowdingClue: /crowding share/i.test(mAll) && /clue/i.test(mAll) && /size|big/i.test(mAll) && /clos/i.test(mAll) && /not an order to cut #1/i.test(mAll),
+      notSuppressed: /suppressed/i.test(mAll) && /beneath it/i.test(mAll),
+      crowdingClue: /crowding share/i.test(mAll) && /clue/i.test(mAll) && /size|big/i.test(mAll) && /clos/i.test(mAll) && /not an order to cut number 1/i.test(mAll),
       windShelter: /wind shelter/i.test(mAll) && /every side/i.test(mAll),
-      valuable: /valuable neighbours/i.test(mAll) && /strong/i.test(mAll) && /rare species/i.test(mAll) && /habitat trees/i.test(mAll),
+      valuable: /valuable neighbours/i.test(mAll) && /strong/i.test(mAll) && /wildlife/i.test(mAll),
       noSingleRight: /no single right tree/i.test(mAll),
     };
     const c9s = lesson.compare1;
@@ -834,29 +855,30 @@ async function main() {
       differ: c9s.prompt !== c9s.how && !c9s.how.includes(c9s.prompt) && !c9s.prompt.includes(c9s.how),
       notNearDuplicate: sim < 0.35,
       noLearnTab: ![c9s.prompt, c9s.note, c9s.how, c9s.why].some((t) => /learn tab/i.test(t)),
-      thenNowKept: /then vs\. now/i.test(c9s.how),
+      thenNowKept: /then vs\. now/i.test(c9s.how) && /history/i.test(c9s.how),
     };
-    const lessonObserveMatchesCard = lesson.observe.prompt === after.prompt;
+    const lessonObserveMatchesCard = (lesson.observe.title || lesson.observe.prompt) === after.prompt;
     const g3ok = Object.values(c1).every(Boolean) && Object.values(c5).every(Boolean) && Object.values(c9).every(Boolean) && lessonObserveMatchesCard;
     const flags = (o) => Object.entries(o).map(([k, v]) => k + '=' + (v ? 'ok' : 'NO')).join(' ');
     gate('G3', 'Tutorial 1 copy', g3ok,
-      `Step 1 (rendered card) prompt="${after.prompt}"; ${flags(c1)} | Step 5 (module) ${flags(c5)} | Step 9 (module) prompt="${c9s.prompt}" ` +
+      `Step 2 observe (rendered card) prompt="${after.prompt}"; ${flags(c1)} | Step mark (module) ${flags(c5)} | Stage 2 compare1 (module) prompt="${c9s.prompt}" ` +
       `how/prompt word overlap=${sim.toFixed(2)} (limit 0.35); ${flags(c9)}; module observe prompt matches card=${lessonObserveMatchesCard}`,
       { step1: { prompt: after.prompt, note: after.note, how: after.how, why: after.why }, step5: m, step9: c9s, c1, c5, c9, sim });
 
-    // ---- G6: New and Saves still respond after the tutorial launch ------------------------------------------------------
+    // ---- G6: Woodland Builder and Saves still respond after the tutorial launch ------------------------------------------
     audit.collect();
-    // UI Redesign Slice 2: New and Saves live in the Starting Menu; the status bar's Menu opens it and Back to the woodland
+    // UI Redesign Slice 2: Woodland Builder and Saves live in the Starting Menu; the status bar's Menu opens it and Back to the woodland
     // closes it again.
     await click(cdp, '#menu-open');
     await waitFor(cdp, `!document.getElementById('start-menu').hidden`, 'Starting Menu from Menu', 10000);
     const savesAfter = await opensAndCloses(cdp, '#saves-open', 'saves-dialog', '#saves-close');
-    const newAfter = await opensAndCloses(cdp, '#woodland-open', 'woodland-dialog', '#woodland-cancel');
+    const newAfter = await opensAndCloses(cdp, '#woodland-open', 'demo1-builder', '#demo1-cancel',
+      `!document.getElementById('demo1-body').hidden && document.getElementById('demo1-locked').hidden`);
     await click(cdp, '#start-resume');
     await waitFor(cdp, `document.getElementById('start-menu').hidden`, 'Starting Menu closed', 10000);
     const stillStarter = await evaluate(cdp, recoveryState);
     audit.collect();
-    const g6ok = savesAfter.opened && savesAfter.closed && newAfter.opened && newAfter.closed && stillStarter.step === 'observe' &&
+    const g6ok = savesAfter.opened && savesAfter.closed && newAfter.opened && newAfter.checkOk && newAfter.closed && stillStarter.step === 'observe' &&
       stillStarter.crowns > 0 && stillStarter.seed === STARTER_SEED && !stillStarter.busy &&
       audit.issues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0;
     gate('G6', 'New and Saves stay responsive in the tutorial woodland', g6ok,

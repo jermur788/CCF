@@ -5,7 +5,7 @@
 //
 //   W1 candidate rings: with Show Crop Candidates on, the stand draws the candidate ring layer and no 10 m spacing ring
 //      (the outer dashed ring) even on the tutorial Crop Tree step that used to ask for it; screenshot for the look.
-//   W2 tutorial: competitors -> inspect -> mark advance on real actions; the inspect card fits without scrolling.
+//   W2 tutorial: mark -> habitat -> inspect -> wave1 advance on real actions; the inspect card fits without scrolling.
 //   W3 I opens Stand Inspection; nothing on the page is inert; a competitor tick and Add to Fell plan work inside it and
 //      the inspection stays open; Esc closes it with one press, the bar hiding in the same task as the key.
 //   W4 a middle click on the Crop Tree opens it again with no page scroll; one click on Close ends it at once.
@@ -66,7 +66,7 @@ async function withPage(scratch, width, height, tag, url, work, out) {
       if (answer.exceptionDetails) throw new Error(answer.exceptionDetails.exception?.description || answer.exceptionDetails.text);
       return answer.result.value;
     };
-    const wait = (expression, label = expression, timeout) => until(() => js('Boolean(' + expression + ')'), label, timeout);
+    const wait = (expression, label = expression, timeout) => until(() => js('(async () => Boolean(await (' + expression + ')))()'), label, timeout);
     const idle = () => wait("!document.documentElement.classList.contains('busy')", 'UI idle', 30000);
     const mouse = async (point, button = 'left') => {
       const buttons = { left: 1, right: 2, middle: 4 }[button];
@@ -240,19 +240,39 @@ async function runViewport(scratch, width, height, first) {
       'no outer dashed 10 m spacing ring, even on the tutorial Crop Tree step that used to ask for it', rings);
     await keepShot('candidate-rings');
 
-    // ---- W2 tutorial: mark the Crop Tree, competitors -> inspect ----------------------------------------------------------
+    // ---- W2 tutorial: mark the Crop Tree, complete hand release (mark) and Habitat Tree, then inspect -> wave1 ------------
     await wait(`!document.getElementById('crop-button').disabled && document.getElementById('crop-button').getClientRects().length`, 'crop button', 20000);
-    await click('#crop-button');
-    await idle();
-    await h.waitStep('inspect', 30000);
-    await pause(500);
     const cropId = await js(`(async () => (${STORE}).selectedId())()`);
     const areaId = await js(`(async () => (${STORE}).state.areaId)()`);
+    await click('#crop-button');
+    await idle();
+    await h.waitStep('mark', 30000);
+    await wait(`document.querySelector('#competition-content input[data-draft]:not(:disabled)')`, 'competitor ticks unlocked', 20000);
+    await click('#competition-content input[data-draft]:not(:disabled)');
+    await pause(300);
+    await click('#add-button');
+    await idle();
+    await h.waitStep('habitat', 30000);
+    await click('#overlays-toggle');
+    await click('#cand-habitat-toggle');
+    await wait(`(async () => { const m = ${STORE}; return m.state.candidateFilter.habitat && m.state.candidates &&
+      m.state.candidates.habitat.some((e) => e.treeId === m.selectedId()); })()`, 'habitat candidate selected', 20000);
+    await h.key('Escape', { code: 'Escape', vk: 27 });
+    await wait(`document.getElementById('overlays-panel').hidden`, 'Overlays closed after habitat candidate');
+    await click('#habitat-button');
+    await idle();
+    await h.waitStep('inspect', 30000);
+    // Re-select the Crop Tree on screen so Stand Inspection can open on it.
+    const cropPointForInspect = await until(() => h.treePoint(areaId, cropId), 'Crop Tree on screen for inspect', 15000);
+    await p.mouse(cropPointForInspect, 'left');
+    await wait(`(async () => (${STORE}).selectedId() === ${S(cropId)})()`, 'Crop Tree re-selected', 15000);
+    await wait(`!document.getElementById('crop-inspect-open').hidden`, 'Inspect in the stand button shown', 15000);
+    await pause(400);
     const inspectCard = await js(`document.getElementById('learn-step').textContent`);
     const inspectFit = await h.cardFit();
     const cue = await h.highlight();
     info('inspect step card', { inspectFit, cue, text: inspectCard.slice(0, 400) });
-    check('W2', /Press I, or middle-click your Crop Tree/.test(inspectCard) && /Stand Inspection/.test(inspectCard) && !/\blane\b|\barea\b/i.test(inspectCard.replace(/basal area/gi, '')),
+    check('W2', /press I, or middle-click it, to open Stand Inspection/.test(inspectCard) && /Stand Inspection/.test(inspectCard) && !/\blane\b|\barea\b/i.test(inspectCard.replace(/basal area/gi, '')),
       'the inspect step names I, the middle click and Stand Inspection, in rack terms', inspectCard.slice(0, 200));
     check('W2', inspectFit.inViewport && inspectFit.scrollsBy === 0, 'the inspect step card fits without scrolling', inspectFit);
     check('W2', cue.length === 1 && cue[0] === '#crop-inspect-open', 'the next-action cue points at Inspect in the stand', cue);
@@ -263,19 +283,12 @@ async function runViewport(scratch, width, height, first) {
     let ins = await h.inspection();
     check('W3', ins.active && ins.barShown && ins.pageOpen && ins.treeId === cropId, 'I opens the Stand Inspection on the selected Crop Tree', ins);
     check('W3', ins.inert === 0, 'nothing on the page is inert while the inspection is open', ins);
-    await h.waitStep('mark', 20000);
-    check('W2', (await h.domStep()) === 'mark', 'opening the inspection completes the inspect step (now on mark)');
+    await h.waitStep('wave1', 20000);
+    check('W2', (await h.domStep()) === 'wave1', 'opening the inspection completes the inspect step (now on wave1)');
     await keepShot('inspection-open-via-I');
+    const pendingBefore = await js(`(async () => (${STORE}).state.view.pending.length)()`);
     await click('#competition-content input[data-draft]:not(:disabled)');
     await pause(400);
-    await click('#add-button');
-    await idle();
-    await h.waitStep('habitat', 30000);
-    const pending = await js(`(async () => (${STORE}).state.view.pending.length)()`);
-    ins = await h.inspection();
-    check('W3', pending >= 1 && ins.active && ins.barShown && ins.treeId === cropId,
-      'a competitor tick and Add to Fell plan work inside the inspection, which stays open', { pending, ins });
-    check('W2', (await h.domStep()) === 'habitat', 'Add to Fell plan from the zoomed view completes the mark step (now on habitat)');
     // ---- R3 (Repair 1, F-07) the centred inspection bar covers none of the top-centre pills -------------------------------
     const overlap = await js(`(() => { const bar = document.getElementById('crop-inspect-bar').getBoundingClientRect();
       const pills = [...document.querySelectorAll('.ov-top-centre > *')].filter((n) => !n.hidden && n.getClientRects().length)
@@ -286,6 +299,13 @@ async function runViewport(scratch, width, height, first) {
     info('inspection bar vs top-centre pills', overlap);
     check('R3', overlap.pills.length > 0 && overlap.pills.every((q) => !q.hit),
       'the inspection bar overlaps none of the top-centre pills (the Reference / draft choices pill is shown)', overlap);
+    await click('#add-button');
+    await idle();
+    await wait(`(async () => (${STORE}).state.view.pending.length === ${pendingBefore + 1})()`, 'second competitor added inside inspection', 20000);
+    const pending = await js(`(async () => (${STORE}).state.view.pending.length)()`);
+    ins = await h.inspection();
+    check('W3', pending === pendingBefore + 1 && ins.active && ins.barShown && ins.treeId === cropId,
+      'a competitor tick and Add to Fell plan work inside the inspection, which stays open', { pendingBefore, pending, ins });
     await keepShot('inspection-after-add-to-fell-plan');
     await h.armExitTimer();
     await h.key('Escape', { code: 'Escape', vk: 27 });

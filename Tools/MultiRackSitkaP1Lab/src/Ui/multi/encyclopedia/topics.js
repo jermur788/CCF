@@ -144,7 +144,7 @@ export const TOPICS = Object.freeze([
       technical: [
         'The stem-form class is worked out by the simulator from each tree’s measurements compared with the rest of the stand: its height against the tallest trees, its crown spread, its slenderness (height ÷ diameter) against the stand median, and how crowded it is. A straight bole is Class A, a minor sweep Class B, and a fork, coarse branching or trunk cavity Class C.',
         'Crown position compares the tree’s height with the top height (the mean height of the 100 largest trees per hectare): dominant at 95 % of it or more, co-dominant from 85 %, subdominant from 70 %, otherwise suppressed. A heavily crowded or very narrow crown drops one position.',
-        'Suggested Crop Tree candidates are the biggest, straightest trees with strong crowns, spread out so they are not bunched together. Where a patch of the stand has no tree that good, the simulator suggests the best one that patch has, so no wide gap is left unworked. It never suggests a poor-form Class C stem, a suppressed tree under the canopy, a Habitat Tree or a tree already in the Fell plan. Suggested Habitat Tree candidates are Class C trees, or trees noted with a fork, a cavity or coarse branching.',
+        'Suggested Crop Tree candidates are the biggest, straightest trees with strong crowns, spread out so they are not bunched together. Where a patch of the stand has no tree that good, the simulator suggests the best eligible tree in that patch when one is available, so wide gaps are avoided wherever an eligible stem exists. It never suggests a poor-form Class C stem, a suppressed tree under the canopy, a Habitat Tree or a tree already in the Fell plan. Suggested Habitat Tree candidates are Class C trees, or trees noted with a fork, a cavity or coarse branching.',
         'These suggestions are a guide only. The simulator never marks a tree for you.',
       ],
     },
@@ -381,7 +381,7 @@ export const TOPICS = Object.freeze([
         { h: 'Figures this tutorial uses as a guide' },
         { list: [
           'An unthinned Sitka plantation often starts around 40–55 m²/ha, sometimes higher.',
-          'A first thinning usually aims to remove about 15–25 % of the basal area.',
+          'A first thinning usually aims to remove about 15–20 % of the basal area.',
           'After a thinning it steps down, then creeps back up as the trees grow.',
         ] },
         'These are teaching guidance, not rules the simulator enforces.',
@@ -527,7 +527,7 @@ export const TOPICS = Object.freeze([
       ],
       technical: [
         'Marking a Crop Tree records your intention; it does not change the tree’s growth by itself. The tree grows faster only once its rivals are actually felled and its crowding score falls.',
-        'The simulator’s suggested candidates (Overlays, Show Crop Candidates) start with the biggest, straightest trees with strong crowns, and leave out stems standing right beside a Crop Tree you have already marked. Where a patch of the stand has no such tree, it suggests the best eligible tree in that patch instead, so the framework covers the whole stand with no wide gaps. It never offers a poor-form Class C stem, a suppressed tree, a Habitat Tree or a tree already queued to fell.',
+        'The simulator’s suggested candidates (Overlays, Show Crop Candidates) start with the biggest, straightest trees with strong crowns, and leave out stems standing right beside a Crop Tree you have already marked. Where a patch of the stand has no such tree, it suggests the best eligible tree in that patch when one is available, leaving a patch uncovered if every stem in it is ineligible. It never offers a poor-form Class C stem, a suppressed tree, a Habitat Tree or a tree already queued to fell.',
         'Prune All Eligible Crop Trees leaves out Habitat Trees, Class C stems and trees outside the size range the simulator allows for pruning.',
         'The 5 to 7 m spacing is guidance, not a rule: the simulator accepts any spacing you choose.',
       ],

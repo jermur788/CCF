@@ -211,13 +211,14 @@ assert.ok(/Q or E/.test(camera.how) && /\[ and \]/.test(camera.how) && /\bM\b/.t
 const cropStep = stepOf('crop');
 assert.ok(/Show Crop Candidates/.test(cropStep.note) && /Show Habitat Candidates/.test(cropStep.note),
   'the first Crop Tree step introduces both candidate overlays');
-// Candidate Crop Tree coverage (engine CropCandidateSpacing): plain wording for the base rule, the patch fallback and what is
-// never offered; the old "Class A in the largest fifth" jargon is gone from the player copy.
+// Candidate Crop Tree coverage (engine CropCandidateSpacing): plain wording for the base rule, the patch fallback (only
+// when an eligible stem is available) and what is never offered; the old "Class A in the largest fifth" jargon is gone.
 assert.ok(/biggest, straightest trees with strong crowns/.test(cropStep.note) &&
-  /best tree that patch has/.test(cropStep.note) && /no wide gap/.test(cropStep.note) &&
+  /best eligible tree in that patch when one is available/.test(cropStep.note) &&
+  !/no wide gap is left unworked|covers the whole stand with no wide gaps/.test(cropStep.note) &&
   /never suggests a forked or badly formed stem, a tree shaded out under the canopy, a Habitat Tree or a tree already in the Fell plan/.test(cropStep.note) &&
   !/largest fifth/.test(cropStep.note) && /forks, heavy branching/.test(cropStep.note),
-  'the candidate reason matches the engine rule in plain words (best stems, patch fallback, never poor form / suppressed / Habitat / fell-queued) and the habitat shortlist names forks');
+  'the candidate reason matches the engine rule in plain words (best stems, patch fallback when eligible stem available, never poor form / suppressed / Habitat / fell-queued) and the habitat shortlist names forks');
 assert.ok(!/10.12 m|10 to 12 m|largest fifth/.test(CHAPTER1.intro + ' ' + CHAPTER1.steps.map((s) => [s.note, s.how, s.why].join(' ')).join(' ')),
   'no 10–12 m spacing or "largest fifth" wording survives in Stage 1');
 assert.ok(/5 to 7 metres apart/.test(CHAPTER1.intro) && /5 to 7 metres apart/.test(cropStep.why), 'Stage 1 suggests a roughly 5 to 7 m Crop Tree framework');
@@ -246,11 +247,13 @@ const waveStep = stepOf('wave1');
 assert.ok(!/at least 15%|15–25%|15\.0%/.test(chapter1Copy), 'no 15% thinning floor anywhere in the Stage 1 copy');
 assert.ok(/about 20%/.test(waveStep.note) && /upper limit/.test(waveStep.note) && /wind/.test(waveStep.note),
   'the release step frames about 20% as an upper limit for wind');
-// Locked first-thinning framework calibration (2026-12-13): two rivals per Crop Tree is the standard first thinning (about
-// 15–20% of basal area) and one is a valid lighter cut.
-assert.ok(/two strongest rivals/.test(waveStep.note) && /15–20% of the basal area/.test(waveStep.note) &&
-  /just one is a lighter thinning/.test(waveStep.note) && /5–7 m apart/.test(waveStep.note),
-  'the release step suggests two rivals per Crop Tree (about 15–20%), one as a lighter cut, Crop Trees roughly 5–7 m apart');
+// Locked first-thinning framework calibration (2026-12-13): two rivals per Crop Tree is the suggested first thinning (about
+// 15–20% of basal area) and one is a valid lighter cut, distinct from the step gate (at least 4 Crop Trees and 4 fells).
+assert.ok(/1 or 2 rivals/.test(markingStep.prompt), 'the hand-release prompt allows 1 or 2 rivals (matching its lighter-cut note)');
+assert.ok(/at least 4 Crop Trees and 4 fells in total/.test(waveStep.note) && !/each with its two strongest rivals in the Work Plan/.test(waveStep.note) &&
+  /two strongest rivals/.test(waveStep.note) && /15–20% of the basal area/.test(waveStep.note) &&
+  /just one is a valid lighter thinning/.test(waveStep.note) && /5–7 m apart/.test(waveStep.note),
+  'the release step separates the 4 Crop Trees / 4 fells gate from the suggested two rivals (about 15–20%), one as a lighter cut, roughly 5–7 m apart');
 assert.ok(waveStep.progress && waveStep.progress.kind === 'cropRelease', 'the release step keeps its engine-count progress');
 assert.equal(stepOf('execute1').baselineFrom, 'crop', 'the thinning step counts every execution since the first Crop Tree step');
 assert.equal(stepOf('thin20').baselineFrom, 'crop', 'the restored ~20% step reads the same baseline');
@@ -344,7 +347,9 @@ assert.ok(/5 to 7 m apart/.test(topicText('trees-lens')) && /5 to 7 m apart/.tes
 for (const id of ['trees-lens', 'crop-trees']) {
   const text = topicText(id);
   assert.ok(/biggest, straightest trees with strong crowns/.test(text), id + ' names the base candidate rule plainly');
-  assert.ok(/no wide gap/.test(text), id + ' explains the patch fallback');
+  assert.ok(/best eligible tree in that patch when one is available/.test(text) &&
+    !/no wide gap is left unworked|covers the whole stand with no wide gaps/.test(text),
+    id + ' explains the patch fallback only when an eligible stem is available');
   assert.ok(/Class C stem, a suppressed tree/.test(text) && /Habitat Tree or a tree already (in the Fell plan|queued to fell)/.test(text),
     id + ' says poor-form, suppressed, Habitat and fell-queued trees are never offered');
 }
@@ -353,6 +358,8 @@ for (const id of ['crop-trees', 'crown-thinning']) {
   assert.ok(/two strongest direct rivals/.test(text) && /15–20 % of the basal area/.test(text) && /just one is a lighter cut/.test(text),
     id + ' gives two rivals (about 15–20 %) and one as a lighter cut');
 }
+assert.ok(/15–20 % of the basal area/.test(topicText('basal-area')) && !/15–25\s*%/.test(allCopy),
+  'Basal Area aligns with the 15–20 % first-thinning band and no 15–25 % survives in any topic');
 assert.ok(!/\blanes?\b/i.test(TOPICS.map((t) => DEPTHS.flatMap((d) => t.levels[d.id].map(blockText)).join(' ')).join(' ')),
   'no player-facing "lane" in any topic (extraction corridors are racks)');
 ok('Crop Tree copy: 5–7 m framework, plain candidate rule with patch fallback, two rivals for 15–20 %, one as a lighter cut, racks only');

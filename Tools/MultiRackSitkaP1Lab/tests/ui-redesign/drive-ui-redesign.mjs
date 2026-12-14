@@ -3,7 +3,9 @@
 // "PASS [id] ..." / "FAIL [id] ..." gate lines plus a JSON summary. Screenshots go to --out (must be outside the repository).
 // Usage: node drive-ui-redesign.mjs --url <server>/multi --out <dir> --viewport 1920x1080 [--phases plan,history,tutorial,deadwood]
 // Environment: PLAYWRIGHT_MODULE (path to playwright's index.mjs), CHROMIUM (browser executable).
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? acc.concat([[a.slice(2), all[i + 1]]]) : acc), []));
@@ -13,7 +15,6 @@ const [W, H] = (args.viewport || '1920x1080').split('x').map(Number);
 const phases = (args.phases || 'plan,history,tutorial,deadwood').split(',');
 if (!url || !out) { console.error('usage: --url <multi url> --out <dir>'); process.exit(64); }
 mkdirSync(out, { recursive: true });
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
 const tag = W + 'x' + H;
 // Repair 1 (F-003): every console entry and every HTTP error is recorded verbatim with its time. Deliberate negative probes
 // (stale / foreign fences) open an "expected 409" window; only a 409 inside such a window is classified EXPECTED.
@@ -37,10 +38,233 @@ const gate = (id, name, ok, detail) => {
 const note = (text) => { summary.notes.push(text); console.log('INFO [' + tag + '] ' + text); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM, headless: true });
-const SEED_NONE = `(() => { try { if (localStorage.getItem('ccf.multi.tutorial.v1') === null) localStorage.setItem('ccf.multi.tutorial.v1', JSON.stringify({ schemaVersion: 1, opening: 'none', activeLessonId: null, lessons: {}, simplifyOverride: false })); } catch {} })();`;
+// Built-in Edge/Chromium CDP compatibility adapter used when PLAYWRIGHT_MODULE is not set, so this driver can also run
+// directly via Edge CDP without external packages.
+async function launchCdpBrowser(exe) {
+  const net = await import('node:net');
+  const port = await new Promise((resolve) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+  });
+  const profile = join(tmpdir(), 'ccf-ui-redesign-cdp-' + process.pid + '-' + Date.now());
+  mkdirSync(profile, { recursive: true });
+  const browserArgs = [
+    '--headless=new', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
+    '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1',
+    `--window-size=${W},${H}`, '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank',
+  ];
+  const child = spawn(exe, browserArgs, { stdio: 'ignore' });
+  let baseVersion = null;
+  for (let i = 0; i < 200 && !baseVersion; i++) {
+    await sleep(100);
+    try { baseVersion = await (await fetch('http://127.0.0.1:' + port + '/json/version')).json(); } catch { /* wait */ }
+  }
+  if (!baseVersion) throw new Error('CDP browser did not open debugging port');
+  const connectWs = async (wsUrl) => {
+    const ws = new WebSocket(wsUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true });
+      ws.addEventListener('error', () => reject(new Error('CDP websocket failed')), { once: true });
+    });
+    let seq = 0;
+    const pending = new Map();
+    const listeners = [];
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id && pending.has(msg.id)) {
+        const { resolve, reject } = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message)); else resolve(msg.result);
+      } else if (msg.method) {
+        for (const fn of listeners) fn(msg);
+      }
+    });
+    return {
+      send: (method, params = {}) => new Promise((resolve, reject) => {
+        const id = ++seq; pending.set(id, { resolve, reject });
+        ws.send(JSON.stringify({ id, method, params }));
+      }),
+      on: (fn) => listeners.push(fn),
+      close: () => { try { ws.close(); } catch { /* ignore */ } },
+    };
+  };
+  return {
+    async newContext({ viewport = { width: W, height: H }, deviceScaleFactor = 1 } = {}) {
+      const initScripts = [];
+      const pages = [];
+      return {
+        async addInitScript(src) { initScripts.push(src); },
+        async newPage() {
+          const created = await (await fetch('http://127.0.0.1:' + port + '/json/new?about:blank', { method: 'PUT' })).json();
+          const cdp = await connectWs(created.webSocketDebuggerUrl);
+          await cdp.send('Page.enable');
+          await cdp.send('Runtime.enable');
+          await cdp.send('Log.enable');
+          await cdp.send('Network.enable');
+          await cdp.send('Emulation.setDeviceMetricsOverride', { width: viewport.width, height: viewport.height, deviceScaleFactor, mobile: false });
+          for (const src of initScripts) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: src });
+          const handlers = { console: [], pageerror: [], request: [], requestfailed: [], response: [] };
+          const routes = [];
+          let currentUrl = 'about:blank';
+          const reqUrlById = new Map();
+          const syncFetch = async () => {
+            if (!routes.length) { await cdp.send('Fetch.disable').catch(() => {}); return; }
+            const patterns = routes.map((r) => ({ urlPattern: r.pattern.replace(/^\*\*/, '*'), requestStage: r.stage || 'Request' }));
+            await cdp.send('Fetch.enable', { patterns });
+          };
+          cdp.on((msg) => {
+            if (msg.method === 'Runtime.consoleAPICalled') {
+              const txt = (msg.params.args || []).map((a) => a.value ?? a.description ?? '').join(' ');
+              for (const fn of handlers.console) fn({ type: () => msg.params.type, text: () => txt });
+            } else if (msg.method === 'Runtime.exceptionThrown') {
+              const txt = msg.params.exceptionDetails?.exception?.description || msg.params.exceptionDetails?.text || 'exception';
+              for (const fn of handlers.pageerror) fn({ message: txt });
+            } else if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') {
+              const txt = msg.params.entry.text || '';
+              for (const fn of handlers.console) fn({ type: () => 'error', text: () => txt });
+            } else if (msg.method === 'Network.requestWillBeSent') {
+              reqUrlById.set(msg.params.requestId, msg.params.request.url);
+              for (const fn of handlers.request) fn({ url: () => msg.params.request.url });
+            } else if (msg.method === 'Network.responseReceived') {
+              const r = msg.params.response;
+              for (const fn of handlers.response) fn({ url: () => r.url, status: () => r.status });
+            } else if (msg.method === 'Network.loadingFailed' && !msg.params.canceled) {
+              const u = reqUrlById.get(msg.params.requestId) || '';
+              for (const fn of handlers.requestfailed) fn({ url: () => u, failure: () => ({ errorText: msg.params.errorText || 'failed' }) });
+            } else if (msg.method === 'Fetch.requestPaused') {
+              const { requestId, request, responseStatusCode, responseHeaders } = msg.params;
+              const match = routes.find((r) => r.regex.test(request.url));
+              if (!match) { cdp.send('Fetch.continueRequest', { requestId }).catch(() => {}); return; }
+              Promise.resolve(match.handler({
+                request: () => ({ url: () => request.url }),
+                abort: () => cdp.send('Fetch.failRequest', { requestId, errorReason: 'Failed' }).catch(() => {}),
+                continue: () => cdp.send(responseStatusCode ? 'Fetch.continueResponse' : 'Fetch.continueRequest', { requestId }).catch(() => {}),
+                fulfill: ({ status = responseStatusCode || 200, headers = responseHeaders || [], body = '' }) =>
+                  cdp.send('Fetch.fulfillRequest', { requestId, responseCode: status, responseHeaders: headers, body: Buffer.from(body, 'utf8').toString('base64') }).catch(() => {}),
+                responseBody: async () => {
+                  const res = await cdp.send('Fetch.getResponseBody', { requestId });
+                  return res.base64Encoded ? Buffer.from(res.body, 'base64').toString('utf8') : res.body;
+                },
+                responseHeaders: () => responseHeaders || [],
+                responseStatus: () => responseStatusCode || 200,
+              })).catch(() => cdp.send('Fetch.continueRequest', { requestId }).catch(() => {}));
+            }
+          });
+          const evalExpr = async (expression) => {
+            const r = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+            if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+            return r.result ? r.result.value : undefined;
+          };
+          const evalFn = async (fn, arg) => {
+            const src = typeof fn === 'function' ? fn.toString() : String(fn);
+            const expr = typeof fn === 'function'
+              ? `(${src})(${arg === undefined ? '' : JSON.stringify(arg)})`
+              : src;
+            return evalExpr(expr);
+          };
+          const page = {
+            on: (ev, fn) => { if (handlers[ev]) handlers[ev].push(fn); },
+            url: () => currentUrl,
+            async goto(targetUrl) {
+              currentUrl = targetUrl;
+              await cdp.send('Page.navigate', { url: targetUrl });
+              const deadline = Date.now() + 30000;
+              while (Date.now() < deadline) {
+                if (await evalExpr(`document.readyState === 'complete'`).catch(() => false)) break;
+                await sleep(100);
+              }
+              await sleep(300);
+            },
+            async waitForLoadState() { await sleep(400); },
+            evaluate: evalFn,
+            async $eval(selector, fn, arg) {
+              const expr = `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw new Error('missing ' + ${JSON.stringify(selector)}); return (${fn.toString()})(el${arg === undefined ? '' : ', ' + JSON.stringify(arg)}); })()`;
+              return evalExpr(expr);
+            },
+            async waitForFunction(fn, arg, opts = {}) {
+              const timeout = opts.timeout ?? 15000;
+              const deadline = Date.now() + timeout;
+              while (Date.now() < deadline) {
+                const v = await evalFn(fn, arg).catch(() => false);
+                if (v) return v;
+                await sleep(100);
+              }
+              throw new Error('waitForFunction timed out after ' + timeout + ' ms');
+            },
+            async click(selector) {
+              const deadline = Date.now() + 15000;
+              let pt = null;
+              while (Date.now() < deadline && !pt) {
+                pt = await evalExpr(`(() => {
+                  const el = document.querySelector(${JSON.stringify(selector)});
+                  if (!el || el.disabled) return null;
+                  el.scrollIntoView({ block: 'center', inline: 'nearest' });
+                  const r = el.getBoundingClientRect();
+                  return r.width > 0 && r.height > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+                })()`).catch(() => null);
+                if (!pt) await sleep(100);
+              }
+              if (!pt) throw new Error('cannot click ' + selector);
+              const base = { x: pt.x, y: pt.y, button: 'left', clickCount: 1, pointerType: 'mouse' };
+              await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...base, button: 'none' });
+              await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base, buttons: 1 });
+              await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base, buttons: 0 });
+              await sleep(120);
+            },
+            keyboard: {
+              async press(k) {
+                const map = { Tab: { code: 'Tab', vk: 9 }, Escape: { code: 'Escape', vk: 27 }, Enter: { code: 'Enter', vk: 13 } };
+                const info = map[k] || { code: k.length === 1 ? 'Key' + k.toUpperCase() : k, vk: k.length === 1 ? k.toUpperCase().charCodeAt(0) : 0 };
+                const text = k.length === 1 ? k : undefined;
+                const base = { key: k, code: info.code, windowsVirtualKeyCode: info.vk, nativeVirtualKeyCode: info.vk };
+                await cdp.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...base, text });
+                await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+                await sleep(60);
+              },
+            },
+            async screenshot({ path, clip } = {}) {
+              const params = { format: 'png', captureBeyondViewport: false };
+              if (clip) params.clip = { ...clip, scale: 1 };
+              const res = await cdp.send('Page.captureScreenshot', params);
+              if (path) writeFileSync(path, Buffer.from(res.data, 'base64'));
+            },
+            async route(pattern, handler, stage = 'Request') {
+              const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '.*').replace(/\*/g, '[^/]*');
+              routes.push({ pattern, regex: new RegExp(escaped), handler, stage });
+              await syncFetch();
+            },
+            async unroute(pattern) {
+              for (let i = routes.length - 1; i >= 0; i--) if (routes[i].pattern === pattern) routes.splice(i, 1);
+              await syncFetch();
+            },
+            _close: async () => { cdp.close(); await fetch('http://127.0.0.1:' + port + '/json/close/' + created.id).catch(() => {}); },
+          };
+          pages.push(page);
+          return page;
+        },
+        async close() { for (const p of pages) await p._close(); },
+      };
+    },
+    async close() {
+      try { child.kill('SIGTERM'); } catch { /* ignore */ }
+      await sleep(300);
+      try { child.kill('SIGKILL'); } catch { /* ignore */ }
+      try { rmSync(profile, { recursive: true, force: true }); } catch { /* ignore */ }
+    },
+  };
+}
 
-async function newPage(seedNone) {
+const DEFAULT_BROWSER = process.env.CHROMIUM || process.env.EDGE ||
+  (process.platform === 'win32' ? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' : '/usr/bin/chromium');
+const browser = process.env.PLAYWRIGHT_MODULE
+  ? await (await import(process.env.PLAYWRIGHT_MODULE)).chromium.launch({ executablePath: process.env.CHROMIUM, headless: true })
+  : await launchCdpBrowser(DEFAULT_BROWSER);
+const SEED_NONE = `(() => { try {
+  if (localStorage.getItem('ccf.multi.tutorial.v1') === null) localStorage.setItem('ccf.multi.tutorial.v1', JSON.stringify({ schemaVersion: 1, opening: 'none', activeLessonId: null, lessons: {}, simplifyOverride: false }));
+  localStorage.setItem('ccf.multi.demo1.builder-unlock.v1', 'scenario-1-complete');
+} catch {} })();`;
+
+async function newPage(seedNone, { scenario2 = true } = {}) {
   const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   if (seedNone) await context.addInitScript(SEED_NONE);
   const page = await context.newPage();
@@ -50,6 +274,24 @@ async function newPage(seedNone) {
   page.on('request', (r) => summary.requests.push(red(r.url())));
   page.on('requestfailed', (r) => { const t = Date.now(); const w = inWindow(t); summary.network.push({ t, url: red(r.url()), failure: r.failure() && r.failure().errorText, window: w && w.kind === 'abort' ? w.name : null }); });
   page.on('response', (r) => { if (r.status() >= 400) { const t = Date.now(); const w = inWindow(t); summary.network.push({ t, url: red(r.url()), status: r.status(), window: w && w.kind === '409' && r.status() === 409 ? w.name : null }); } });
+  // Work Plan economy, dispositions, executors and Scenario 2+ lenses belong to Scenario 2 scope; patch store.js in-flight
+  // for this test only so the product stays in Demo 1 scope unchanged.
+  if (scenario2) {
+    if (process.env.PLAYWRIGHT_MODULE) {
+      await page.route('**/multi/store.js', async (route) => {
+        const res = await route.fetch();
+        const body = (await res.text()).replace("export const ACTIVE_SCENARIO_SCOPE = 'demo1';", "export const ACTIVE_SCENARIO_SCOPE = 'scenario-2';");
+        await route.fulfill({ response: res, body });
+      });
+    } else {
+      await page.route('**/multi/store.js', async (route) => {
+        const raw = await route.responseBody();
+        const body = raw.replace("export const ACTIVE_SCENARIO_SCOPE = 'demo1';", "export const ACTIVE_SCENARIO_SCOPE = 'scenario-2';");
+        const headers = route.responseHeaders().filter((h) => h.name.toLowerCase() !== 'content-length');
+        await route.fulfill({ status: route.responseStatus(), headers, body });
+      }, 'Response');
+    }
+  }
   return { context, page };
 }
 const shot = async (page, name) => {
@@ -60,7 +302,7 @@ const shot = async (page, name) => {
 };
 // Same-origin fetch from inside the page (the server's Origin guard needs the page origin).
 const api = (page, path, body) => page.evaluate(async ([p, b]) => {
-  const r = await fetch(p, b === undefined ? { cache: 'no-store' } : { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+  const r = await fetch(p, b == null ? { cache: 'no-store' } : { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
   let payload = null; try { payload = await r.json(); } catch {}
   return { status: r.status, payload };
 }, [path, body]);
@@ -68,8 +310,28 @@ const view = async (page) => (await api(page, 'api/multi/view')).payload.view;
 const fenceOf = (v) => ({ sessionId: v.sessionId, source: v.source, planStateRevision: v.planStateRevision });
 const STORE = `(await import(new URL('multi/store.js', location.href).href))`;
 const storeEval = (page, body) => page.evaluate(new Function('return (async () => { const st = ' + STORE + '; ' + body + ' })();'));
+async function dismissIntroAndMenu(page) {
+  for (let i = 0; i < 10; i++) {
+    const done = await page.evaluate(() => {
+      const d = document.getElementById('intro-screen');
+      if (!d || !d.open) return true;
+      const b = [...d.querySelectorAll('[data-intro-next], [data-intro-begin]')].filter((x) => !x.closest('[hidden]'));
+      if (b[0]) b[0].click();
+      return false;
+    }).catch(() => true);
+    if (done) break;
+    await sleep(350);
+  }
+  await page.evaluate(() => {
+    const m = document.getElementById('start-menu');
+    const r = document.getElementById('start-resume');
+    if (m && !m.hidden && r && !r.hidden) r.click();
+  }).catch(() => {});
+  await sleep(250);
+}
 async function waitReady(page, what) {
-  await page.waitForFunction(() => document.querySelectorAll('#crowns g[data-tree-id]').length > 0 && !document.documentElement.classList.contains('busy'), null, { timeout: 45000 })
+  await dismissIntroAndMenu(page);
+  await page.waitForFunction(() => Boolean(document.querySelector('#view25d-host canvas') || document.querySelectorAll('#crowns g[data-tree-id]').length > 0) && !document.documentElement.classList.contains('busy'), null, { timeout: 45000 })
     .catch(() => { throw new Error(what + ': map not drawn'); });
   await sleep(400);
 }
@@ -110,6 +372,8 @@ async function openPlan(page) {
   await page.click('[data-pane-button="plan"]');
   await page.waitForFunction(() => document.body.getAttribute('data-plan-overlay') === 'open', null, { timeout: 10000 });
   await page.waitForFunction(() => document.querySelector('#plan-metrics [data-metric="basal"]') !== null, null, { timeout: 10000 });
+  const collapsed = await page.evaluate(() => { const d = document.querySelector('.work-plan-orders-collapse'); return Boolean(d && !d.open); });
+  if (collapsed) await page.click('#pending-orders-summary');
   await sleep(600);
 }
 
@@ -267,36 +531,142 @@ async function phasePlan() {
     gate('F005-a', 'Failed projection read retries when the Work Plan tab is shown again (once, no retry storm)', /Projection unavailable/.test(failedText) && retried === 'current' && abortedProjection <= 2,
       'after abort "' + failedText.replace(/\s+/g, ' ') + '"; aborted requests ' + abortedProjection + '; after reopen ' + retried);
     note('initial 14-order plan snapshot ' + (before.length > 0 ? 'captured' : 'missing') + '; open/close compared per action in R6-a');
-    // Keyboard shortcut W opens; R5 approve.
-    await page.keyboard.press('w');
-    await page.waitForFunction(() => document.body.getAttribute('data-plan-overlay') === 'open', null, { timeout: 5000 });
+    // Keyboard shortcut W opens; before approving, set both a non-default felling disposition (LeaveAsDeadwood) and a
+    // non-Fell Prune order with a non-default worker choice (Landowner), so both approved-to-draft paths below verify
+    // that every order, felling disposition and worker choice returns intact with zero work executed.
+    let vPre = await view(page);
+    const livingCountOf = (vw) => vw.areas.reduce((sum, a) => sum + a.trees.filter((t) => t.isLiving !== false).length, 0);
+    const plannedSet = new Set(vPre.pending.map((o) => o.areaId + '/' + o.treeId));
+    let editPruneTree = null;
+    for (const t of vPre.areas[0].trees.filter((x) => x.isLiving && !plannedSet.has(vPre.areas[0].areaId + '/' + x.treeId)).slice(0, 80)) {
+      const r = await api(page, 'api/multi/prune/add', { fence: fenceOf(vPre), areaId: vPre.areas[0].areaId, treeId: t.treeId });
+      vPre = await view(page);
+      if (r.status === 200) { editPruneTree = { areaId: vPre.areas[0].areaId, treeId: t.treeId }; break; }
+    }
+    const cropArea = vPre.areas[0];
+    let cropId = (cropArea.cropTreeIds || []).find((id) => !plannedSet.has(cropArea.areaId + '/' + id) && (!editPruneTree || id !== editPruneTree.treeId)) || null;
+    if (!cropId) {
+      const candidate = cropArea.trees.find((t) => t.isLiving && !plannedSet.has(cropArea.areaId + '/' + t.treeId) && (!editPruneTree || t.treeId !== editPruneTree.treeId));
+      if (candidate) {
+        const res = await api(page, 'api/multi/crop/mark', { fence: fenceOf(vPre), areaId: cropArea.areaId, treeId: candidate.treeId });
+        vPre = await view(page);
+        if (res.status === 200) cropId = candidate.treeId;
+      }
+    }
+    await storeEval(page, 'await st.hooks.reread(false); return true;');
+    await page.waitForFunction(() => !document.documentElement.classList.contains('busy'), null, { timeout: 15000 });
+    await openPlan(page);
+    await sleep(300);
+    const dispRow = await page.$eval('#pending-areas tr[data-plan-row]', (r) => ({ tree: r.getAttribute('data-plan-row'), area: r.getAttribute('data-area') }));
+    await page.click(`#pending-areas button[data-disposition-tree="${dispRow.tree}"][data-disposition-value="LeaveAsDeadwood"]`);
+    await page.waitForFunction((t) => { const b = document.querySelector(`button[data-disposition-tree="${t}"][data-disposition-value="LeaveAsDeadwood"]`); return b && b.getAttribute('aria-pressed') === 'true'; }, dispRow.tree, { timeout: 10000 });
+    if (editPruneTree) {
+      await page.click(`#pending-areas button[data-executor-kind="Prune"][data-executor-target="${editPruneTree.treeId}"][data-executor-value="Landowner"]`);
+      await page.waitForFunction((t) => { const b = document.querySelector(`button[data-executor-kind="Prune"][data-executor-target="${t}"][data-executor-value="Landowner"]`); return b && b.getAttribute('aria-pressed') === 'true'; }, editPruneTree.treeId, { timeout: 10000 });
+    }
+    await sleep(300);
+    const readDraftChoices = async () => {
+      const vw = await view(page);
+      const ecPayload = (await api(page, 'api/multi/economy/view')).payload;
+      const ec = ecPayload && (ecPayload.economy || ecPayload);
+      const stPrunes = await storeEval(page, 'return (st.state.stage4 && Array.isArray(st.state.stage4.pendingPrunes) ? st.state.stage4.pendingPrunes : []).map((o) => o.areaId + "/" + o.treeId).sort();');
+      const disp = (ec && Array.isArray(ec.pendingFellDispositions) ? ec.pendingFellDispositions : []).find((d) => d.areaId === dispRow.area && d.treeId === dispRow.tree);
+      const execLine = editPruneTree && ec && ec.activeQuote && Array.isArray(ec.activeQuote.nonHarvestLines)
+        ? ec.activeQuote.nonHarvestLines.find((l) => l.kind === 'Prune' && l.areaId === editPruneTree.areaId && l.targetKey === editPruneTree.treeId)
+        : null;
+      const execPending = editPruneTree && ec && Array.isArray(ec.pendingOrderExecutors)
+        ? ec.pendingOrderExecutors.find((e) => e.kind === 'Prune' && e.areaId === editPruneTree.areaId && e.targetKey === editPruneTree.treeId)
+        : null;
+      return {
+        approved: vw.approved,
+        fells: vw.pending.map((o) => o.areaId + '/' + o.treeId).sort(),
+        prunes: stPrunes,
+        disposition: disp ? disp.disposition : null,
+        executor: (execLine && execLine.executor) || (execPending && execPending.executor) || null,
+        events: vw.events.length,
+        workRevision: vw.source.workRevision,
+        year: vw.source.ecologicalYear,
+        living: livingCountOf(vw),
+      };
+    };
+    const draftSnap = await readDraftChoices();
     await page.click('#approve');
     await page.waitForFunction(() => !document.getElementById('execute').hidden, null, { timeout: 15000 }).catch(() => {});
     await sleep(500);
     const ap = await page.evaluate(() => ({ removes: document.querySelectorAll('#pane-plan [data-remove]').length, dispButtons: document.querySelectorAll('#pane-plan [data-disposition-value]').length,
-      execute: !document.getElementById('execute').hidden, cancel: !document.getElementById('cancel-approved').hidden, approveHidden: document.getElementById('approve').hidden,
+      execute: !document.getElementById('execute').hidden, edit: !document.getElementById('edit-approved').hidden, cancel: !document.getElementById('cancel-approved').hidden, approveHidden: document.getElementById('approve').hidden,
       status: document.getElementById('plan-commit-status').textContent, rows: document.querySelectorAll('#approved-areas tr[data-plan-row]').length }));
     const v3 = await view(page);
-    gate('R5-b', 'Approve locks editing; Execute and Cancel appear; quote frozen', v3.approved && ap.removes === 0 && ap.dispButtons === 0 && ap.execute && ap.cancel && ap.approveHidden && ap.rows === v3.approved.orders.length && /frozen/.test(ap.status),
+    gate('R5-b', 'Approve locks editing; Execute, Edit plan and Cancel appear; quote frozen', v3.approved && ap.removes === 0 && ap.dispButtons === 0 && ap.execute && ap.edit && ap.cancel && ap.approveHidden && ap.rows === v3.approved.orders.length && /frozen/.test(ap.status),
       JSON.stringify(ap));
     await shot(page, 'plan-overlay-approved');
+
+    // Approved-to-draft path 1: Edit plan (#edit-approved) returns the exact same orders with felling dispositions and
+    // worker choices intact, and executes no work.
+    await page.click('#edit-approved');
+    await page.waitForFunction(() => !document.documentElement.classList.contains('busy') && !document.getElementById('approve').hidden && document.getElementById('execute').hidden, null, { timeout: 30000 });
+    await sleep(400);
+    const afterEdit = await readDraftChoices();
+    const editOk = !afterEdit.approved &&
+      JSON.stringify(afterEdit.fells) === JSON.stringify(draftSnap.fells) &&
+      JSON.stringify(afterEdit.prunes) === JSON.stringify(draftSnap.prunes) &&
+      afterEdit.disposition === 'LeaveAsDeadwood' &&
+      (!editPruneTree || afterEdit.executor === 'Landowner') &&
+      afterEdit.events === draftSnap.events && afterEdit.workRevision === draftSnap.workRevision &&
+      afterEdit.year === draftSnap.year && afterEdit.living === draftSnap.living;
+    gate('R5-edit', 'Edit plan returns approved orders to draft with dispositions and worker choices intact, zero work executed', editOk,
+      JSON.stringify({ fells: afterEdit.fells.length + '/' + draftSnap.fells.length, prunes: afterEdit.prunes, disposition: afterEdit.disposition, executor: afterEdit.executor, events: afterEdit.events + '/' + draftSnap.events, workRev: afterEdit.workRevision + '/' + draftSnap.workRevision }));
+
+    // Approved-to-draft path 2: re-approve, then click a competitor checkbox on a Crop Tree -> returns the same approved
+    // orders to draft with dispositions and worker choices intact, checks the competitor in draft, and executes no work.
+    await page.click('#approve');
+    await page.waitForFunction(() => !document.getElementById('execute').hidden && !document.documentElement.classList.contains('busy'), null, { timeout: 15000 });
+    await sleep(300);
+    await page.click('[data-pane-button="tree"]');
+    await storeEval(page, `st.state.areaId = ${JSON.stringify(cropArea.areaId)}; st.state.selected[${JSON.stringify(cropArea.areaId)}] = ${JSON.stringify(cropId)}; st.state.competitionTarget = { areaId: ${JSON.stringify(cropArea.areaId)}, treeId: ${JSON.stringify(cropId)} }; await st.hooks.refreshCompetition(); st.hooks.renderAll(); return true;`);
+    await page.waitForFunction(() => Boolean(document.getElementById('competitor-plan-locked') && document.querySelector('#competition-content input[data-draft]:not(:disabled)')), null, { timeout: 20000 });
+    const tickId = await page.$eval('#competition-content input[data-draft]:not(:disabled)', (el) => el.dataset.draft);
+    await page.click(`#competition-content input[data-draft="${tickId}"]`);
+    await page.waitForFunction((id) => {
+      const box = document.querySelector(`#competition-content input[data-draft="${id}"]`);
+      return !document.documentElement.classList.contains('busy') && !document.getElementById('competitor-plan-locked') && box && box.checked;
+    }, tickId, { timeout: 30000 });
+    await sleep(400);
+    const afterTick = await readDraftChoices();
+    const tickBanner = await page.evaluate(() => Boolean(document.getElementById('competitor-plan-draft')));
+    const tickOk = !afterTick.approved && tickBanner &&
+      JSON.stringify(afterTick.fells) === JSON.stringify(draftSnap.fells) &&
+      JSON.stringify(afterTick.prunes) === JSON.stringify(draftSnap.prunes) &&
+      afterTick.disposition === 'LeaveAsDeadwood' &&
+      (!editPruneTree || afterTick.executor === 'Landowner') &&
+      afterTick.events === draftSnap.events && afterTick.workRevision === draftSnap.workRevision &&
+      afterTick.year === draftSnap.year && afterTick.living === draftSnap.living;
+    gate('R5-tick', 'Competitor checkbox from an approved plan returns orders to draft with dispositions and worker choices intact, zero work executed', tickOk,
+      JSON.stringify({ tickId, tickBanner, fells: afterTick.fells.length + '/' + draftSnap.fells.length, prunes: afterTick.prunes, disposition: afterTick.disposition, executor: afterTick.executor, events: afterTick.events + '/' + draftSnap.events, workRev: afterTick.workRevision + '/' + draftSnap.workRevision }));
+
+    // Re-approve so the Execute confirmation checks below run on an approved plan.
+    await openPlan(page);
+    await page.click('#approve');
+    await page.waitForFunction(() => !document.getElementById('execute').hidden && !document.documentElement.classList.contains('busy'), null, { timeout: 15000 });
+    await sleep(400);
+    const v3Exec = await view(page);
     // R5: Execute opens the existing confirmation dialog; Back leaves everything unchanged; Confirm executes without a year change.
-    const yearBefore = v3.source.ecologicalYear;
+    const yearBefore = v3Exec.source.ecologicalYear;
     await page.click('#execute');
     await page.waitForFunction(() => document.getElementById('execute-dialog').open, null, { timeout: 5000 });
     await shot(page, 'plan-execute-confirm');
     await page.click('#execute-back');
     await sleep(300);
     const vb = await view(page);
-    const backOk = vb.approved && vb.events.length === v3.events.length;
+    const backOk = vb.approved && vb.events.length === v3Exec.events.length;
     await page.click('#execute');
     await page.waitForFunction(() => document.getElementById('execute-dialog').open, null, { timeout: 5000 });
     await page.click('#execute-confirm');
     await page.waitForFunction((n) => true, null);
     let v4 = null;
-    for (let i = 0; i < 40; i++) { v4 = await view(page); if (v4.events.length > v3.events.length) break; await sleep(250); }
-    gate('R5-c', 'Execute uses the separate confirmation and does not advance the year', backOk && v4.events.length === v3.events.length + 1 && v4.source.ecologicalYear === yearBefore && !v4.approved,
-      'Back kept plan ' + backOk + '; events ' + v3.events.length + ' → ' + v4.events.length + '; year ' + yearBefore + ' → ' + v4.source.ecologicalYear);
+    for (let i = 0; i < 40; i++) { v4 = await view(page); if (v4.events.length > v3Exec.events.length) break; await sleep(250); }
+    gate('R5-c', 'Execute uses the separate confirmation and does not advance the year', backOk && v4.events.length === v3Exec.events.length + 1 && v4.source.ecologicalYear === yearBefore && !v4.approved,
+      'Back kept plan ' + backOk + '; events ' + v3Exec.events.length + ' → ' + v4.events.length + '; year ' + yearBefore + ' → ' + v4.source.ecologicalYear);
     // Cancel approved keeps server semantics (orders are not restored to pending).
     await page.goto(url); await waitReady(page, 'after execute');
     const queued2 = await queueFells(page, 1, 'ui-redesign check: cancel semantics');
@@ -311,7 +681,7 @@ async function phasePlan() {
     await page.goto(url); await waitReady(page, 'mixed');
     let v6 = await view(page);
     let pruned = null;
-    for (const t of v6.areas[0].trees.filter((x) => x.isLiving).slice(0, 80)) {
+    for (const t of v6.areas[0].trees.filter((x) => x.isLiving && (!editPruneTree || x.treeId !== editPruneTree.treeId)).slice(0, 80)) {
       const r = await api(page, 'api/multi/prune/add', { fence: fenceOf(v6), areaId: v6.areas[0].areaId, treeId: t.treeId });
       v6 = await view(page);
       if (r.status === 200) { pruned = t.treeId; break; }

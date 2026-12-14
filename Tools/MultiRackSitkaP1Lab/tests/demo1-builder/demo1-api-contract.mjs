@@ -7,7 +7,7 @@
 // $HOME/.dotnet/dotnet when executable, otherwise dotnet on PATH)
 import { spawn } from 'node:child_process';
 import { accessSync, constants as fsConstants, copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,9 +16,12 @@ const dll = process.env.DLL || join(lab, 'src/Ui/bin/Release/net8.0/sitkap1-ui.d
 // DOTNET resolution, in order: $DOTNET, then $HOME/.dotnet/dotnet when it is an executable file, then `dotnet` on PATH
 // (for example /usr/bin/dotnet).
 function resolveDotnet() {
-  if (process.env.DOTNET) return process.env.DOTNET;
-  const homeDotnet = join(process.env.HOME || homedir(), '.dotnet', 'dotnet');
-  try { accessSync(homeDotnet, fsConstants.X_OK); if (statSync(homeDotnet).isFile()) return homeDotnet; } catch { /* not there */ }
+  if (process.env.DOTNET?.trim()) return process.env.DOTNET;
+  const home = process.env.HOME;
+  if (home) {
+    const homeDotnet = join(home, '.dotnet', 'dotnet');
+    try { accessSync(homeDotnet, fsConstants.X_OK); if (statSync(homeDotnet).isFile()) return homeDotnet; } catch { /* not there */ }
+  }
   return 'dotnet';
 }
 const dotnet = resolveDotnet();

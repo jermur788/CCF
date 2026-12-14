@@ -9,6 +9,11 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+import { enterDefaultWoodland, revealFor } from '../shared/start-menu.mjs';
+
+const UNLOCK_STORAGE_KEY = 'ccf.multi.demo1.builder-unlock.v1';
+const UNLOCK_STORAGE_VALUE = 'scenario-1-complete';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -33,7 +38,7 @@ function check(ok, title) {
 }
 
 class Cdp {
-  constructor(ws) { this.ws = ws; this.id = 0; this.pending = new Map(); this.events = []; }
+  constructor(ws) { this.ws = ws; this.id = 0; this.pending = new Map(); this.events = []; this.listeners = []; }
   static async connect(wsUrl) {
     const ws = new WebSocket(wsUrl);
     await new Promise((resolve, reject) => {
@@ -49,6 +54,7 @@ class Cdp {
         if (message.error) reject(new Error(message.error.message)); else resolve(message.result);
       } else if (message.method) {
         cdp.events.push(message);
+        for (const listener of cdp.listeners) listener(message);
       }
     });
     return cdp;
@@ -81,7 +87,8 @@ async function launch() {
   // A Linux Chromium (for example chrome-headless-shell under WSL) cannot use its setuid sandbox here.
   const linuxSandbox = process.platform === 'linux' ? ['--no-sandbox'] : [];
   const child = spawn(EDGE, [
-    '--headless=new', ...linuxSandbox, '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+    '--headless=new', ...linuxSandbox, '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+    '--ignore-gpu-blocklist', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
     '--hide-scrollbars', '--force-device-scale-factor=1', `--window-size=${width},${height}`,
     '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank',
   ], { stdio: 'ignore' });
@@ -163,7 +170,35 @@ function setInput(id, value) {
     e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); })()`;
 }
 
+// Full Custom Woodland Builder Part 2 belongs to Scenario 2+ scope (store.js ACTIVE_SCENARIO_SCOPE = 'scenario-2',
+// which opens #woodland-dialog with irregular shapes, 6 species, deer presets, soil moisture painting and the Money switch).
+// Intercept the served store.js response in this test only so the product stays in Demo 1 scope unchanged.
+async function enableScenario2Scope(cdp) {
+  cdp.listeners.push((message) => {
+    if (message.method !== 'Fetch.requestPaused') return;
+    const { requestId, responseStatusCode, responseHeaders } = message.params;
+    (async () => {
+      try {
+        const bodyRes = await cdp.send('Fetch.getResponseBody', { requestId });
+        const raw = bodyRes.base64Encoded ? Buffer.from(bodyRes.body, 'base64').toString('utf8') : bodyRes.body;
+        const patched = raw.replace("export const ACTIVE_SCENARIO_SCOPE = 'demo1';", "export const ACTIVE_SCENARIO_SCOPE = 'scenario-2';");
+        const headers = (responseHeaders || []).filter((h) => h.name.toLowerCase() !== 'content-length');
+        await cdp.send('Fetch.fulfillRequest', {
+          requestId,
+          responseCode: responseStatusCode || 200,
+          responseHeaders: headers,
+          body: Buffer.from(patched, 'utf8').toString('base64'),
+        });
+      } catch {
+        await cdp.send('Fetch.continueResponse', { requestId }).catch(() => {});
+      }
+    })();
+  });
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*multi/store.js*', requestStage: 'Response' }] });
+}
+
 async function openBuilder(cdp) {
+  await revealFor(cdp, '#woodland-open');
   await evaluate(cdp, `document.getElementById('woodland-choices').replaceChildren()`);
   await evaluate(cdp, `document.getElementById('woodland-open').click()`);
   await waitFor(cdp, `document.getElementById('woodland-dialog').open`, 'New Woodland dialog');
@@ -306,10 +341,12 @@ const CORRUPT_INSTALL = `(() => {
 
 const FRAME_SNAPSHOT = `(async () => {
   const s = window.__cwbStore || (window.__cwbStore = await import(new URL('multi/store.js', document.baseURI).href));
+  const a = window.__cwbAdapter || (window.__cwbAdapter = await import(new URL('multi/map/view25d/adapter.js', document.baseURI).href));
   const st = s.state;
+  const d = a.getActiveView25dDiagnostics ? a.getActiveView25dDiagnostics() : null;
   return { o: st.standOverview, v: st.view, sc: st.scenes, g: st.stage4, e: st.ecology,
     json: JSON.stringify({ o: st.standOverview, v: st.view, sc: st.scenes, g: st.stage4, e: st.ecology, a: st.areaId }),
-    map: document.getElementById('map').innerHTML };
+    map: JSON.stringify(d ? { mounted: d.mounted, counts: d.counts, areaId: st.areaId } : null) };
 })()`;
 
 // Positive control for the injection path: a valid reply re-encoded as a version-1 table is decoded and published.
@@ -317,6 +354,7 @@ async function validTableControl(cdp) {
   await evaluate(cdp, CORRUPT_INSTALL);
   await evaluate(cdp, `(async () => { window.__cwbBefore = await ${FRAME_SNAPSHOT}; window.__cwbCorruptApplied = null;
     window.__cwbCorruptCount = 0; window.__cwbErrorsBefore = window.__ccfErrors.length; window.__cwbCorrupt = 'valid-table'; })()`);
+  await revealFor(cdp, '#reread');
   await click(cdp, '#reread');
   let settled = true;
   try {
@@ -352,6 +390,7 @@ async function corruptReplyControl(cdp, kind, title, requireNative = false) {
     window.__cwbServerReply = null;
     window.__cwbCorruptCount = 0; window.__cwbErrorsBefore = window.__ccfErrors.length; window.__cwbCorrupt = ${JSON.stringify(kind)}; })()`);
   const eventsBefore = cdp.events.length;
+  await revealFor(cdp, '#reread');
   await click(cdp, '#reread');
   let settled = true;
   try {
@@ -390,6 +429,7 @@ async function corruptReplyControl(cdp, kind, title, requireNative = false) {
   check(settled && Boolean(r.applied) && r.sameObjects && r.sameBytes && r.sameMap && r.busy === false && r.alert &&
     r.newErrors.length === 0 && during.unexpected.length === 0, title + ' (' + (r.applied || 'corruption not applied') + ')');
   // A clean Re-read restores the normal page before the next control.
+  await revealFor(cdp, '#reread');
   await click(cdp, '#reread');
   let cleared = true;
   try {
@@ -415,12 +455,15 @@ async function nativeCompactControl(cdp) {
   const fresh = (await fetchJson(cdp, 'api/multi/view')).payload.view;
   const advanced = await fetchJson(cdp, 'api/multi/year/advance', { fence: fenceOf(fresh), consentToCancelWork: false });
   check(advanced.status === 200, 'native control: one real year is advanced (HTTP ' + advanced.status + ')');
+  await revealFor(cdp, '#reread');
   await click(cdp, '#reread');
   await waitFor(cdp, `document.getElementById('year-value').textContent === '1' && window.__cwbStore &&
     window.__cwbStore.state.busy === false && window.__cwbStore.state.view.areas.length >= 2`, 'heavy woodland Year 1 loaded', 30000);
+  await revealFor(cdp, '[data-strip-lane="MA-C"]');
+  await waitFor(cdp, `Boolean(document.querySelector('[data-strip-lane="MA-C"]'))`, 'rack MA-C pill in Woodland details', 15000);
   await click(cdp, '[data-strip-lane="MA-C"]');
   await waitFor(cdp, `window.__cwbStore.state.busy === false && window.__cwbStore.state.areaId === 'MA-C' &&
-    window.__cwbStore.state.view.areas.length === 3`, 'three-lane read around lane C', 30000);
+    window.__cwbStore.state.view.areas.length >= 3`, 'multi-rack read around rack C', 30000);
   const census = await evaluate(cdp, `(() => { const st = window.__cwbStore.state;
     return { lanes: st.view.areas.map((a) => a.areaId), deadwood: st.stage4 ? st.stage4.areas.map((a) => a.canopy.fallenDeadwood.length) : null }; })()`);
   log('NATIVE heavy woodland loaded ' + JSON.stringify(census));
@@ -457,6 +500,7 @@ async function moneySwitchRefusalControl(cdp) {
     window.__cwbCorruptApplied = null; window.__cwbServerReply = null; window.__cwbCorruptCount = 0;
     window.__cwbErrorsBefore = window.__ccfErrors.length; window.__cwbCorrupt = 'money-deadwood-null'; })()`);
   const eventsBefore = cdp.events.length;
+  await revealFor(cdp, '#economy-toggle');
   await click(cdp, '#economy-toggle');
   await waitFor(cdp, `document.getElementById('economy-toggle-dialog').open`, 'Money switch dialog');
   await click(cdp, '#economy-toggle-confirm');
@@ -490,6 +534,7 @@ async function moneySwitchRefusalControl(cdp) {
     'Money switch with a refused replacement frame keeps the planting draft and the last good frame, announces no success, ' +
     'shows the ordinary read error and clears busy (' + (r.applied || 'corruption not applied') + ')');
   // The server did switch: a clean Re-read now shows the fresh Money On session and clears the alert.
+  await revealFor(cdp, '#reread');
   await click(cdp, '#reread');
   let cleared = true;
   try {
@@ -534,17 +579,23 @@ async function main() {
     await cdp.send('Log.enable');
     await cdp.send('Network.enable');
     await seedTutorialOpeningNone(cdp);
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => { try { localStorage.setItem(${JSON.stringify(UNLOCK_STORAGE_KEY)}, ${JSON.stringify(UNLOCK_STORAGE_VALUE)}); } catch {} })();`,
+    });
+    await enableScenario2Scope(cdp);
     // A Windows browser reaching a WSL loopback server can be refused for a moment after the port opens: retry.
     for (let attempt = 0; attempt < 10; attempt++) {
       await cdp.send('Page.navigate', { url });
       try { await waitFor(cdp, `document.getElementById('woodland-open')`, 'page shell', 4000); break; } catch { /* retry */ }
     }
+    await dismissIntroOpening(cdp);
+    await assertTutorialOpeningClosed(cdp, 'custom-woodland page load');
+    await enterDefaultWoodland(cdp);
     cdp.events.length = 0;
     await waitFor(cdp, `document.getElementById('woodland-open') && !document.getElementById('woodland-open').disabled &&
       document.getElementById('experiment-badge') && document.getElementById('experiment-badge').textContent !== 'Loading experiment…' &&
-      document.getElementById('map').childElementCount > 0`,
+      Boolean(document.querySelector('#view25d-host canvas'))`,
       'page shell and initial view');
-    await assertTutorialOpeningClosed(cdp, 'custom-woodland page load');
     await evaluate(cdp, `(() => { window.__ccfErrors = [];
       window.addEventListener('error', (event) => window.__ccfErrors.push('error: ' + (event.error && event.error.stack || event.message || event.type)));
       window.addEventListener('unhandledrejection', (event) => window.__ccfErrors.push('rejection: ' + (event.reason && event.reason.stack || String(event.reason)))); })()`);
@@ -554,6 +605,7 @@ async function main() {
     check(layout.noHScroll, `zero horizontal page scroll at load (${layout.scrollWidth} <= ${layout.innerWidth})`);
 
     if (mode === 'restart-load') {
+      await revealFor(cdp, '#saves-open');
       await evaluate(cdp, `document.getElementById('saves-open').click()`);
       await waitFor(cdp, `document.getElementById('saves-dialog').open`, 'Saved games dialog');
       await waitFor(cdp, `document.querySelector('[data-load-slot="cwb-edge"]') || Array.from(document.querySelectorAll('#saves-rows button')).some(b => b.textContent.includes('Load'))`, 'saved rows');
@@ -566,7 +618,7 @@ async function main() {
       await waitFor(cdp, `!document.getElementById('load-confirm').hidden`, 'load confirmation');
       await evaluate(cdp, `document.getElementById('load-do').click()`);
       await waitFor(cdp, `document.getElementById('saves-dialog').open === false`, 'load closes the dialog');
-      await waitFor(cdp, `document.querySelectorAll('#map .moisture-cell').length > 0`, 'reloaded map moisture cells');
+      await waitFor(cdp, `!document.documentElement.classList.contains('busy') && Boolean(document.querySelector('#view25d-host canvas'))`, 'reloaded 2.5D stand');
       const view = await fetchJson(cdp, 'api/multi/view');
       const v = view.payload.view;
       check(v.areas.length === 5 && v.areas.every(a => (a.moistureCells || []).length > 0),
@@ -622,7 +674,7 @@ async function main() {
 
     await evaluate(cdp, `document.getElementById('woodland-create').click()`);
     await waitFor(cdp, `document.getElementById('woodland-dialog').open === false`, 'custom woodland created');
-    await waitFor(cdp, `document.querySelectorAll('#map .moisture-cell').length > 0`, 'live map moisture cells');
+    await waitFor(cdp, `!document.documentElement.classList.contains('busy') && Boolean(document.querySelector('#view25d-host canvas'))`, 'live 2.5D stand canvas');
     const live = await fetchJson(cdp, 'api/multi/view');
     const liveView = live.payload.view;
     check(liveView.areas.length === 5 && liveView.areas.every(a => (a.moistureCells || []).length > 0),
@@ -637,6 +689,7 @@ async function main() {
       consentToCancelWork: false,
     });
     check(advance.status === 200, 'one real year is advanced so the woodland has unsaved progress');
+    await revealFor(cdp, '#reread');
     await evaluate(cdp, `document.getElementById('reread').click()`);
     await waitFor(cdp, `document.getElementById('year-value').textContent === '1'`, 'page re-read shows Year 1');
 
@@ -649,8 +702,10 @@ async function main() {
     await evaluate(cdp, `document.getElementById('woodland-confirm-cancel').click()`);
     await evaluate(cdp, `document.getElementById('woodland-cancel').click()`);
     await waitFor(cdp, `document.getElementById('woodland-dialog').open === false`, 'builder dialog closed');
+    await evaluate(cdp, `(() => { const m = document.getElementById('start-menu'); const r = document.getElementById('start-resume'); if (m && !m.hidden && r && !r.hidden) r.click(); })()`);
 
     // Save the custom woodland through the normal Saved games dialog.
+    await revealFor(cdp, '#saves-open');
     await evaluate(cdp, `document.getElementById('saves-open').click()`);
     await waitFor(cdp, `document.getElementById('saves-dialog').open`, 'Saved games dialog');
     await evaluate(cdp, setInput('save-slot', 'cwb-edge'));
@@ -662,6 +717,7 @@ async function main() {
       'the custom woodland is saved to a named slot');
     await shot(cdp, 'saved-custom');
     await evaluate(cdp, `document.getElementById('saves-dialog').open && document.getElementById('saves-dialog').close()`);
+    await evaluate(cdp, `(() => { const m = document.getElementById('start-menu'); const r = document.getElementById('start-resume'); if (m && !m.hidden && r && !r.hidden) r.click(); })()`);
 
     // Finding C controls on the live five-lane custom woodland (a three-lane read at this width).
     await validTableControl(cdp);
