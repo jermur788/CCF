@@ -136,10 +136,12 @@ await check('S1 I maps to the Stand Inspection (no chord); the ? card lists I, M
   assert.match(mainSrc, /inspect\(shortcut, event\) \{\n\s*event\.preventDefault\(\);\n\s*if \(!event\.repeat\) openOrFocusStandInspection\(\);/);
 });
 
-await check('S2 the right-click Crop toggle is untouched: tryQuickMark and handleQuickMark are byte-identical to the base, the button map is { 2: crop }', async () => {
-  // sha256 of each function's source at base f40a5102 (the first two-space-indented line to its closing "  }").
+await check('S2 right-click still uses the selected tree and shares the Crop handler with C', async () => {
   assert.equal(sha(functionSource(adapterSrc, 'tryQuickMark')), '5a4756cd5befb9f8224fd0095bc4ad157a291a9516448b5fe4d5490ba0051c20');
-  assert.equal(sha(functionSource(mainSrc, 'handleQuickMark')), 'a22622845fa4e91b00d8a28e8d2f38c1dbdfc54648c1f7b966a3ce46f2ea1b84');
+  const quickMark = functionSource(mainSrc, 'handleQuickMark');
+  assert.match(quickMark, /request.treeId !== treeId \|\| request.areaId !== areaId/);
+  assert.match(quickMark, /onCropRequest\(tutorialStepOnScreen\(\) === 'rack1-first-release'\)/);
+  assert.match(functionSource(mainSrc, 'markSelectedFromKey'), /handleQuickMark\(\{ action: kind, areaId: state.areaId, treeId \}\)/);
   assert.match(adapterSrc, /if \(press\.button !== 0\) \{\n\s*tryQuickMark\(press\.button, press\.travelPx\);\n\s*return;\n\s*\}/);
   const { QUICK_MARK_ACTIONS } = await import(new URL('map/view25d/adapter.js', multiUrl).href);
   assert.deepEqual({ ...QUICK_MARK_ACTIONS }, { 2: 'crop' });
@@ -277,12 +279,10 @@ const { CHECKS, evaluateCheck } = await import(new URL('tutorial/checks.js', mul
 const { TUTORIAL_TOPICS } = await import(new URL('encyclopedia/links.js', multiUrl).href);
 const stepOf = (id) => LESSON.steps.find((s) => s.id === id);
 
-await check('T1 Stage 1 order: habitat -> inspect -> wave1; inspect is an action step checked by standInspectionOpened', () => {
-  // Playtest UI pass 2026-12-12: the Stand Inspection moved from before the hand release to the start of the fast workflow,
-  // after the Habitat Tree step and before the quick keys (wave1).
+await check('T1 Stage 1 order: habitat -> inspect -> first Rack 1 release; inspection is an action step', () => {
   const ids = LESSON.steps.map((s) => s.id);
   assert.equal(ids.indexOf('inspect'), ids.indexOf('habitat') + 1);
-  assert.equal(ids.indexOf('wave1'), ids.indexOf('inspect') + 1);
+  assert.equal(ids.indexOf('rack1-first-release'), ids.indexOf('inspect') + 1);
   assert.ok(ids.indexOf('mark') < ids.indexOf('inspect'), 'the first, hand release comes before the inspection');
   const inspect = stepOf('inspect');
   assert.equal(inspect.kind, 'action');
@@ -295,32 +295,27 @@ await check('T1 Stage 1 order: habitat -> inspect -> wave1; inspect is an action
   assert.match(mainSrc, /\n\s+inspect: \(\) => \(cropInspection \? null : cropInspectTarget\(\) \? viaPane\('tree', byId\('crop-inspect-open'\)\) : viaPane\('tree', chooseTreePrompt\(\)\)\),/);
 });
 
-await check('T2 the advance condition: open Stand Inspection passes, closed or missing fails', () => {
+await check('T2 the advance condition requires an open Stand Inspection on a living tree', () => {
   const spec = { id: 'standInspectionOpened' };
-  assert.equal(evaluateCheck(spec, { standInspection: { open: true } }, null), true);
+  assert.equal(evaluateCheck(spec, { standInspection: { open: true, living: true } }, null), true);
+  assert.equal(evaluateCheck(spec, { standInspection: { open: true, living: false } }, null), false);
   assert.equal(evaluateCheck(spec, { standInspection: { open: false } }, null), false);
   assert.equal(evaluateCheck(spec, { standInspection: null }, null), false);
   assert.equal(evaluateCheck(spec, {}, null), false);
-  assert.match(src('tutorial/runner.js'), /standInspection: st\.standInspection \? \{ open: st\.standInspection\.open === true \} : null,/);
+  assert.match(src('tutorial/runner.js'), /standInspection: st\.standInspection\?\.open \? \{ open: true,\s*living: livingIn\(st.standInspection.areaId, st.standInspection.treeId\) \} : null,/);
 });
 
-await check('T3 copy: I, middle-click, Stand Inspection and Add to Fell plan from the inspection view; rack terms only; paragraph breaks; short', () => {
+await check('T3 copy teaches how to enter, use and leave Stand Inspection and release the first Rack 1 Crop Tree', () => {
   const inspect = stepOf('inspect');
   const mark = stepOf('mark');
   const text = [inspect.prompt, inspect.note, inspect.how, inspect.why].join(' ');
-  assert.match(inspect.note, /Select your Crop Tree again \(click it on the map\), then press I, or middle-click it, to open Stand Inspection/);
-  assert.match(inspect.note, /crown/);
-  assert.match(inspect.note, /competitors/);
-  assert.match(inspect.how, /Esc or Close/);
-  // The inspection now follows the hand release, so the inspect step itself says Add to Fell plan keeps working inside it.
-  assert.match(inspect.note, /every panel and button keeps working while you are in it, Add to Fell plan included/);
-  // Opening does not move the camera (renderer contract, tests/view25d-slice/test-instand-inspection.mjs), so the copy never
-  // says the view zooms in by itself; it tells the player to press + instead.
-  assert.ok(!/view zooms in/i.test(text) && /Press \+ to zoom in/.test(inspect.how));
+  assert.match(inspect.note, /Select any living tree and press I, middle-click the tree, or choose Inspect/);
+  assert.match(inspect.note, /crowns.*rivals|rivals.*crown/);
+  assert.match(inspect.how, /Esc or choose Close/);
+  assert.match(stepOf('rack1-first-release').how, /Add to Fell plan in the Tree panel/);
+  assert.match(inspect.how, /Press \+ or − to zoom/);
   assert.match(mark.how, /Add to Fell plan/);
   assert.ok(!/\blanes?\b|\bareas?\b/i.test((text + ' ' + mark.note).replace(/basal area/gi, '')), 'rack terminology: never lane or area');
-  assert.equal(inspect.note.split('\n\n').length, 2, 'two short paragraphs (runner.js paragraphsOf)');
-  assert.equal(inspect.how.split('\n\n').length, 2);
   assert.ok(inspect.prompt.length <= 60, 'prompt fits the top bar');
   // Shorter than the Overlays step (which fits at 1280 x 720) so the card does not scroll (Wave 1 O-2).
   const overlays = stepOf('overlays');

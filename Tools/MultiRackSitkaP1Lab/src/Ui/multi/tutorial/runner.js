@@ -1,7 +1,7 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
+import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
 import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOnePlan, scenarioOneReplayReady } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
@@ -324,6 +324,7 @@ function startLesson(lessonId) {
   const lesson = lessonById(lessonId);
   if (!progress || !isStartable(lesson)) return;
   ui.pausedForExtend = null;
+  state.tutorialViewReset = true;
   progress.activeLessonId = lesson.lessonId;
   const entry = lessonEntry(progress, lesson.lessonId);
   if (!entry.completed && !currentStep(lesson, entry)) {
@@ -463,23 +464,14 @@ function pictureOf(st, areaId, treeId) {
   };
 }
 
-// The focal Crop Tree: the first tree the engine lists as a Crop Tree that the step's baseline did not list.
-function newlyMarkedCrop(view, baseline) {
-  for (const area of view.areas) {
-    const before = (baseline.cropTreeIds || []).find((entry) => entry.areaId === area.areaId);
-    const known = before ? before.ids : [];
-    const fresh = area.cropTreeIds.find((id) => !known.includes(id));
-    if (fresh) return { areaId: area.areaId, treeId: fresh };
-  }
-  return null;
-}
-
 function captureThenIfNeeded(st, lesson, entry, step, snapshot) {
   if (!step.capturesThen || entry.thenSnapshot) return false;
   if (lesson.starter && !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter })) return false;
   const baseline = entry.baselines[step.id];
   if (!baseline) return false;
-  const focal = newlyMarkedCrop(st.view, baseline);
+  const rackId = step.captureThenRack ? rackIdsOf(st.view)?.[step.captureThenRack - 1] : null;
+  if (step.captureThenRack && !rackId) return false;
+  const focal = newlyMarkedCrop(st.view, baseline, rackId);
   if (!focal) return false;
   const then = pictureOf(st, focal.areaId, focal.treeId);
   if (!then.tree || !then.summary) return false;
@@ -1401,7 +1393,11 @@ export function tutorialAfterRender(st) {
       dirty = true;
     }
     let baseline = entry.baselines[step.id];
-    if (!baseline || baseline.sessionId !== st.view.sessionId) {
+    const cropRack = step.captureThenRack ? rackIdsOf(st.view)?.[step.captureThenRack - 1] : null;
+    const hasCropBaseline = Array.isArray(baseline?.cropTreeIds) &&
+      baseline.cropTreeIds.some((rack) => rack?.areaId === cropRack && Array.isArray(rack.ids));
+    const cropBaselineMissing = cropRack && !hasCropBaseline;
+    if (!baseline || baseline.sessionId !== st.view.sessionId || cropBaselineMissing) {
       // A different session (new woodland, Load): re-capture the baseline; nothing is completed by the switch itself.
       baseline = captureBaseline(snapshot);
       entry.baselines[step.id] = baseline;

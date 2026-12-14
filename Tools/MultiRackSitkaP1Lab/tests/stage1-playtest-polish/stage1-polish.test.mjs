@@ -31,21 +31,21 @@ function check(name, body) {
   }
 }
 
-check('P01 Stage 1 step order: the Overlays step follows the inspect step; the Stand Inspection and quick keys follow the Habitat Tree; the restored ~20% step precedes execute (16 steps)', () => {
-  // Playtest UI pass 2026-12-12: hand release (crop, competitors, mark), Habitat Tree, then the fast workflow (inspect, wave1),
-  // then the restored "up to about 20%" step (thin20) before execute1.
+check('P01 Stage 1 proceeds from hand release to Habitat Tree, Stand Inspection, Rack 1 and Rack 2 thinning, then Year 4', () => {
   assert.deepEqual(STAGE_1.steps.map((s) => s.id), ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat',
-    'inspect', 'wave1', 'thin20', 'execute1', 'advance1', 'historyOpen', 'growthResponse', 'historyFinale']);
+    'inspect', 'rack1-first-release', 'rack1-framework', 'rack2-thinning', 'advance1', 'historyOpen', 'growthResponse', 'historyFinale']);
   const overlays = stepOf(STAGE_1, 'overlays');
-  assert.equal(overlays.kind, 'read', 'a Continue step (no honest read-only check for opening Overlays)');
+  assert.equal(overlays.kind, 'read');
   assert.equal('check' in overlays, false);
   assert.equal(overlays.spotlight, 'overlays');
-  // Ids of later steps are unchanged, so stored progress and the gold cues keep working; the thinning steps count every
-  // execution since the first Crop Tree step (baselineFrom 'crop').
-  assert.equal(stepOf(STAGE_1, 'execute1').baselineFrom, 'crop');
-  assert.equal(stepOf(STAGE_1, 'thin20').baselineFrom, 'crop');
-  const cues = src('main.js');
-  for (const id of ['overlays', 'mark', 'habitat', 'inspect', 'wave1', 'thin20', 'execute1']) assert.ok(new RegExp('\\n\\s+' + id + ': ').test(cues.slice(cues.indexOf('const NEXT_ACTION_BY_STEP'))), 'next-action cue for ' + id);
+  for (const id of ['rack1-first-release', 'rack1-framework', 'rack2-thinning']) {
+    assert.equal(stepOf(STAGE_1, id).baselineFrom, 'crop');
+  }
+  const main = src('main.js');
+  const cues = main.slice(main.indexOf('const NEXT_ACTION_BY_STEP'));
+  for (const id of ['overlays', 'mark', 'habitat', 'inspect', "'rack1-first-release'"]) {
+    assert.ok(cues.split('\n').some((line) => line.trimStart().startsWith(id + ':')), 'next-action cue for ' + id);
+  }
 });
 
 check('P02 Step 2 is three paragraphs (zoom & pan, the lens view, the top status bar) with + / - and no Woodland-lens reminder', () => {
@@ -76,23 +76,20 @@ check('P04 Stage 1 asks for one Habitat Tree (no "1–2" / "one or two" form) an
   assert.equal(stepOf(STAGE_1, 'habitat').prompt, 'Keep one tree as a Habitat Tree.');
   assert.ok(/Mark one Habitat Tree in this stage/.test(stepOf(STAGE_1, 'habitat').note));
   assert.ok(/keep one Habitat Tree for wildlife/.test(STAGE_1.blurb) && /keep one tree for wildlife/.test(STAGE_1.intro));
-  for (const id of ['overlays', 'crop', 'habitat', 'wave1']) {
+  for (const id of ['overlays', 'crop', 'habitat', 'rack1-first-release']) {
     const step = stepOf(STAGE_1, id);
-    assert.ok(/(whenever|when) more than one (candidate|is shown)/i.test(step.note + ' ' + step.how) && /Tab/.test(step.note + ' ' + step.how), id + ' notes Tab for more than one candidate');
+    assert.match(step.note + ' ' + step.how, /press Tab/i, id + ' teaches Tab candidate navigation');
   }
   assert.equal(stepOf(STAGE_1, 'habitat').check.all[1].params.min, 1, 'the check still asks for at least one');
 });
 
-check('P05 order Crop Tree -> Habitat Tree -> remaining Crop Trees, with an explicit switch back to Crop Candidates', () => {
+check('P05 Rack 1 fast release follows the Habitat Tree step and needs no overlay switch', () => {
   const ids = STAGE_1.steps.map((s) => s.id);
-  assert.ok(ids.indexOf('crop') < ids.indexOf('habitat') && ids.indexOf('habitat') < ids.indexOf('wave1'));
-  const wave1 = stepOf(STAGE_1, 'wave1');
-  assert.ok(/First switch the overlay back: in Overlays, turn Show Crop Candidates on again \(this switches Show Habitat Candidates off\)/.test(wave1.note));
-  assert.ok(/switch from Show Habitat Candidates back to Show Crop Candidates/.test(wave1.how));
-  assert.ok(/across both racks/.test(wave1.note));
-  const main = src('main.js');
-  assert.match(main, /wave1: \(\) => \(state\.candidateFilter\.habitat\n\s*\? action\(byId\(byId\('overlays-panel'\)\.hidden \? 'overlays-toggle' : 'cand-crop-toggle'\)\) : releaseWaveControl\(\)\),/,
-    'wave1 highlights Overlays / Show Crop Candidates while Habitat candidates are still on');
+  assert.ok(ids.indexOf('crop') < ids.indexOf('habitat') && ids.indexOf('habitat') < ids.indexOf('rack1-first-release'));
+  const fast = stepOf(STAGE_1, 'rack1-first-release');
+  assert.doesNotMatch(fast.note + fast.how, /Overlays|Show Crop Candidates/);
+  assert.match(fast.note, /Focus Rack 1/);
+  assert.match(src('main.js'), /'rack1-first-release': approvingWaveControl,/);
 });
 
 check('P06 sequential release highlight: Crop Tree button, then the five-competitors list until one is ticked, then Add to Fell plan', () => {
@@ -139,7 +136,7 @@ check('P09 no Prev / Next candidate stepper in any tutorial copy; Stage 1 teache
   // Playtest UI pass 2026-12-12: the candidate walk-through moved from Stage 2 into Stage 1 (Overlays step and quick keys);
   // Stage 2 uses Tab to step through the Crop Trees already marked.
   assert.ok(/press Tab to step through them/.test(stepOf(STAGE_1, 'overlays').how));
-  assert.ok(/press Tab to jump to the next suggested tree/.test(stepOf(STAGE_1, 'wave1').note));
+  assert.match(stepOf(STAGE_1, 'rack1-first-release').note, /Press Tab to step to a candidate or a retained Crop Tree/);
   assert.ok(/press Tab to step through your Crop Trees/.test(stepOf(STAGE_2, 'review').how));
 });
 

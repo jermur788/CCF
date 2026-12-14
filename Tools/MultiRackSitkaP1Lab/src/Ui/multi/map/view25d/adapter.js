@@ -1168,7 +1168,28 @@ export function createView25dRenderer() {
     snapTimer = 0;
   }
 
-  // Smoothly tilt between the angled default and straight overhead, keeping the target, azimuth, distance and zoom.
+  function resetView() {
+    cancelSnap();
+    snapInfo = { ...snapInfo, animating: false };
+    stopKeyPan();
+    presses.cancel();
+    middleDown = null;
+    overhead = false;
+    controls.minPolarAngle = MIN_POLAR_RAD;
+    pendingFocusAreaId = null;
+    if (!currentBuild) return;
+    skipChangeDraw = true;
+    try {
+      frameBounds(currentBuild.bounds, true);
+      // Reset OrbitControls' active pan/orbit gesture at the fitted pose.
+      controls.saveState();
+      controls.reset();
+    } finally {
+      skipChangeDraw = false;
+    }
+  }
+
+  // Fit the stand when entering overhead, then tilt at that framing. Returning to the angled view keeps the current framing.
   // The animation runs on requestAnimationFrame, but its end state never depends on frame cadence: a large software-rendered
   // canvas (e.g. SwiftShader at 1920x1080) can take longer than the whole animation per frame, or frames can stop entirely
   // (hidden tab). A completion timer at the animation's duration therefore applies the final angle and ends the snap if the
@@ -1177,6 +1198,7 @@ export function createView25dRenderer() {
     if (!camera || !controls) return;
     overhead = Boolean(on);
     cancelSnap();
+    if (overhead && currentBuild) frameBounds(currentBuild.bounds, false);
     const from = polarNow().phi;
     const to = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
     // Widen the orbit limit first so the controls never clamp the animation; narrow it again once back at 40 degrees.
@@ -1239,7 +1261,7 @@ export function createView25dRenderer() {
     if (inspection && cmd.kind !== MAP_CAMERA_COMMANDS.SYNC) finishCropInspection('camera', false);
 
     if (cmd.kind === MAP_CAMERA_COMMANDS.FIT) {
-      if (currentBuild) frameBounds(currentBuild.bounds, true);
+      resetView();
       drawNow();
       return getCameraState();
     }
@@ -2261,9 +2283,13 @@ export function createView25dRenderer() {
       lastPointer = { x: event.clientX, y: event.clientY };
       refreshCursorSoon(); // also after a 'released' chord, so the cursor does not stay on grab
       if (press.kind === 'released') return;
+      if (press.button !== 0) {
+        tryQuickMark(press.button, press.travelPx);
+        return;
+      }
       // Inside inspection, a tree in another rack deliberately switches racks. A rival in this rack still previews Fell.
       if (inspection) {
-        if (press.kind === 'click' && press.button === 0) {
+        if (press.kind === 'click') {
           const hit = inspectTreeHitAt(event.clientX, event.clientY) || hitTestClientPoint(event.clientX, event.clientY);
           if (hit?.hitKind === 'tree' && hit.areaId !== lastFrame.selection?.areaId) {
             emitIntent(createMapIntent(MAP_INTENT_KINDS.SELECT_TREE, { areaId: hit.areaId, treeId: hit.treeId }));
@@ -2271,10 +2297,6 @@ export function createView25dRenderer() {
             previewFellAt(inspection, event.clientX, event.clientY);
           }
         }
-        return;
-      }
-      if (press.button !== 0) {
-        tryQuickMark(press.button, press.travelPx);
         return;
       }
       if (press.kind === 'drag') return;

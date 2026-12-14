@@ -1201,9 +1201,8 @@ export function lightRangeOf(cells) {
   return Object.freeze({ min, max, cells: cells.length });
 }
 
-// What the Inspect Stand takes from a frame: { lightCells (lightCellsFor), cropIds, habitatIds (Sets of engine candidate ids:
-// the page's candidate halos plus each drawn rack's area.inspectCandidates, read whatever the filters), key (changes when any
-// of these change, so the stand view can take the stand again when the candidate lists arrive after the inspection opened) }.
+// Crop rings follow the map overlay. The inspection also reads each drawn rack's Habitat candidates for its ring key.
+// The input key lets the adapter refresh the layer at its current camera pose when an overlay or a candidate read changes.
 export function inspectStandInputsOf(frame, model) {
   const lightCells = lightCellsFor(frame, model);
   const areas = frame && Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0 ? frame.visibleAreas : frame && frame.activeArea ? [frame.activeArea] : [];
@@ -1211,7 +1210,9 @@ export function inspectStandInputsOf(frame, model) {
     const out = new Set();
     const add = (list) => { if (Array.isArray(list)) for (const c of list) if (c && c.treeId) out.add(c.treeId); };
     add(frame && frame.candidateHalos ? frame.candidateHalos[kind] : null);
-    for (const area of areas) add(area && area.inspectCandidates ? area.inspectCandidates[kind] : null);
+    if (kind === 'habitat') {
+      for (const area of areas) add(area && area.inspectCandidates ? area.inspectCandidates.habitat : null);
+    }
     return out;
   };
   const cropIds = idsOf('crop');
@@ -2286,7 +2287,8 @@ export function createInspectionLayer(options) {
   }
 
   // ---- Real tree copies ----
-  const counts = { solidTrees: 0, ghostTrees: 0, stumps: 0, solidBatches: 0, ghostBatches: 0, fadedBatches: 0, footprints: 0, outerRings: 0, dots: 0 };
+  const counts = { solidTrees: 0, ghostTrees: 0, stumps: 0, solidBatches: 0, ghostBatches: 0, fadedBatches: 0, footprints: 0, outerRings: 0, dots: 0,
+    cropCandidateRings: 0 };
   const solidMeshes = [];
   const ghostColorMeshes = [];
   const ghostIdMeshes = [];
@@ -2691,6 +2693,7 @@ export function createInspectionLayer(options) {
       : inspectRoleOf(tree, roleContext);
     const look = role === 'ordinary' && tree.treeId !== model.crop.treeId ? 'bark-disc' : role === 'potentialCrop' || role === 'potentialHabitat' || role === 'large' ? role : null;
     if (look && look !== 'bark-disc') ringKeys.add(look);
+    if (look === 'potentialCrop' && tree.treeId !== model.crop.treeId) counts.cropCandidateRings += 1;
     const { fill, rim, dashed } = look ? lookMaterialsFor(look) : ringMaterialsFor(tree);
     const markR = look === 'bark-disc' ? barkDiscRadiusM(tree) : tree.radiusM;
     const at = placeOf(tree);

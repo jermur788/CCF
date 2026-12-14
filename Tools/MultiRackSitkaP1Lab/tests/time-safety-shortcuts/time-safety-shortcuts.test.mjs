@@ -152,11 +152,11 @@ check('K02 Shift + n switches to the n-th lens of the lens bar by event.code (US
 });
 
 check('K03 letters C H Z R Q E G X M T and [ ] map to their actions (either case); W A S D N and arrows pan; E is not pan-east', () => {
-  const expect = { c: 'crop', h: 'habitat', z: 'undo', r: 'workplan', q: 'rack', e: 'rack', g: 'rings', x: 'seeThrough', m: 'singleRack', t: 'overhead',
+  const expect = { c: 'crop', h: 'habitat', z: 'undo', r: 'resetCamera', q: 'rack', e: 'rack', g: 'rings', x: 'seeThrough', m: 'singleRack', t: 'overhead',
     '[': 'rack', ']': 'rack' };
   for (const [key, action] of Object.entries(expect)) {
     assert.equal(shortcutAction({ key }).action, action, key);
-    if (/[a-z]/.test(key)) assert.equal(shortcutAction({ key: key.toUpperCase(), shiftKey: true }).action, action, key.toUpperCase());
+    if (/[a-z]/.test(key)) assert.equal(shortcutAction({ key: key.toUpperCase(), shiftKey: true }).action, key === 'r' ? 'workplan' : action, key.toUpperCase());
   }
   assert.equal(shortcutAction({ key: 'q' }).delta, -1);
   assert.equal(shortcutAction({ key: 'e' }).delta, 1);
@@ -193,7 +193,7 @@ check('K05 no key, in any combination, maps to approve / execute / advance / ski
   }
   // Stage 1 playtest polish 2026-12-11 adds 'zoom' (+ / - press the zoom pad's own buttons; display only). Wave 2 adds 'inspect'
   // (I opens the Stand Inspection, a display-only camera state).
-  assert.deepEqual([...actions].sort(), ['crop', 'habitat', 'inspect', 'lens', 'overhead', 'pan', 'queue', 'rack', 'rings', 'seeThrough', 'singleRack', 'tick', 'undo', 'workplan', 'zoom']);
+  assert.deepEqual([...actions].sort(), ['crop', 'habitat', 'inspect', 'lens', 'overhead', 'pan', 'queue', 'rack', 'resetCamera', 'rings', 'seeThrough', 'singleRack', 'tick', 'undo', 'workplan', 'zoom']);
 });
 
 check('K05b + / = / NumpadAdd zoom in and - / NumpadSubtract zoom out; never with Ctrl / Meta / Alt (browser zoom stays the browser\'s)', () => {
@@ -284,7 +284,8 @@ check('Q01 the ? card lists the locked key map exactly', () => {
   assert.match(rows.get('H'), /Toggle Habitat Tree on the selected tree/);
   assert.match(rows.get('Z'), /Undo your last mark/);
   assert.match(rows.get('Z'), /Approved or executed work and time are never undone/);
-  assert.match(rows.get('R'), /Open or close the Work Plan/);
+  assert.match(rows.get('R'), /Reset the camera/);
+  assert.match(rows.get('Shift + R'), /Open or close the Work Plan/);
   assert.match(rows.get('Q / E'), /previous \/ next rack/);
   assert.match(rows.get('G'), /off → Crop candidates → Habitat candidates → off/);
   assert.match(rows.get('X'), /crown see-through/);
@@ -324,20 +325,22 @@ const { LESSON: CONTROLS } = await import(new URL('tutorial/lessons/controls.js'
 const curriculum = await import(new URL('tutorial/curriculum.js', multiUrl).href);
 const step = (lesson, id) => lesson.steps.find((s) => s.id === id);
 check('T01 Scenario 1 fast-workflow step states that right-clicking anywhere on the map marks the selected tree as a Crop Tree, with Tab', () => {
-  // Playtest UI pass 2026-12-12: the quick keys moved from Stage 2 (its crop / mark steps are gone) into Stage 1's wave1 step.
-  const wave1 = step(STAGE_1, 'wave1');
-  assert.match(wave1.note, /press Tab to jump to the next suggested tree \(Shift\+Tab goes back\), then right-click anywhere on the map \(or press C\) to make the selected tree a Crop Tree/);
-  assert.match(wave1.how, /Tab to the next suggestion, right-click \(or C\) to keep it/);
-  assert.match(wave1.how, /A right-click that drags rotates the camera instead; Z undoes your last mark/);
+  const fast = step(STAGE_1, 'rack1-first-release');
+  assert.match(fast.note, /Focus Rack 1.*Press Tab.*Shift\+Tab/s);
+  assert.match(fast.note, /Right-click anywhere on the map or press C to retain the selected tree/);
+  assert.match(fast.note, /If it’s already a Crop Tree, keep it selected/);
+  assert.match(rows.get('Right-drag'), /rotation and never changes a mark/);
+  assert.match(rows.get('Z'), /Undo your last mark/);
   assert.equal(step(STAGE_2, 'crop'), undefined, 'Stage 2 no longer re-teaches the Crop Tree mark');
   assert.match(step(STAGE_2, 'wave2').note, /only mark one \(right-click or C\)/);
 });
 
 check('T02 Scenario 1 teaches 1-5 as ticks only, Shift + 1-5 as lenses, Q / E for racks and keeps the 5-stage arc', () => {
-  const wave1 = step(STAGE_1, 'wave1');
-  assert.match(wave1.note, /press 1 to 5 to tick its strongest rivals and Spacebar to add them to the Fell Plan/);
-  assert.match(wave1.how, /The number keys only tick competitors while a Crop Tree with numbered competitors is selected; to switch lens, hold Shift and press the lens number/);
-  assert.ok(!/otherwise they switch lens/.test(wave1.how));
+  const fast = step(STAGE_1, 'rack1-first-release');
+  assert.match(fast.note, /Press 1–5.*rivals. Press Spacebar to add them and open the Work Plan/);
+  assert.match(rows.get('1 – 5'), /number keys never switch lens/);
+  assert.match(rows.get('Shift + 1 – 2'), /Switch lens/);
+  assert.doesNotMatch(fast.how, /otherwise they switch lens/);
   assert.equal(step(STAGE_2, 'mark'), undefined, 'Stage 2 has no separate marking step');
   assert.match(step(STAGE_1, 'camera').how, /Press Q or E \(or \[ and \]\)/);
   const s1 = curriculum.LESSONS.filter((lesson) => lesson.scenarioId === 'scenario-1');
@@ -353,7 +356,7 @@ check('T03 "Just show me the controls" names the locked keys and the right-click
   assert.match(text, /press 1 to 5/);
   assert.match(text, /hold Shift and press the lens number: Shift \+ 1 Woodland, Shift \+ 2 Regeneration/);
   assert.ok(!/Woodland and Trees/.test(text), 'no Trees lens in the controls lesson');
-  assert.match(text, /press R/);
+  assert.match(text, /press Shift\+R/);
   assert.match(text, /Q and E/);
   assert.match(text, /\bG cycles the candidate rings/);
   assert.match(text, /H toggles a Habitat Tree and Z undoes your last mark/);
@@ -432,7 +435,7 @@ check('C03 Esc cancels cleanly: native dialogs, cancel listeners clear pending s
   const sendAdvanceCalls = [...main.matchAll(/sendAdvance\(/g)].length;
   assert.equal(sendAdvanceCalls, 1, 'main.js calls sendAdvance exactly once (the consent-advance click)');
   assert.match(main, /byId\('consent-advance'\)\.addEventListener\('click', \(\) => \{ byId\('consent-dialog'\)\.close\(\); sendAdvance\(state\.consentWork\); \}\);/);
-  const keySection = main.slice(main.indexOf('function onKeyDown(event)'), main.indexOf('// ---- R: open or close the Work Plan'));
+  const keySection = main.slice(main.indexOf('function onKeyDown(event)'), main.indexOf('// ---- Shift+R: open or close the Work Plan'));
   assert.ok(keySection.length > 2000);
   assert.ok(!/onAdvance|sendAdvance|onSkipReview|onSkipCycles|confirmPendingSkip|onApprove|openExecuteDialog|onExecuteConfirmed|onWoodlandConfirmDiscard|onLoadConfirmed/.test(keySection),
     'no key handler reaches Advance, Skip, Approve, Execute, New Woodland or Load');
@@ -858,9 +861,9 @@ checkAsync('H05b Z undoes "Remove Fell Mark & Set as Crop Tree" as one mark: un-
   }
 });
 
-check('H06 R opens the Work Plan, then closes it back to the previous pane with focus on the map', () => {
+check('H06 Shift+R opens the Work Plan, then closes it back to the previous pane with focus on the map', () => {
   freshWoodland();
-  press({ key: 'r' });
+  press({ key: 'R', shiftKey: true });
   assert.deepEqual(callsOf('showPane').map(([, p]) => p), ['plan']);
   assert.equal(fakeDocument.activeElement, byIdFake('plan-heading'));
   press({ key: 'R', shiftKey: true });
@@ -1432,14 +1435,14 @@ check('W2-K03 I is ignored while typing in a field, with a dialog open, with a c
   assert.equal(callsOf('openCropInspection').length + callsOf('announce').length, 0, 'nothing ran for any of them');
 });
 
-check('W2-K04 the open inspection is not a lock: number ticks, R (Work Plan), Space and Tab reach the page; nothing is made inert', () => {
+check('W2-K04 the open inspection is not a lock: number ticks, Shift+R, Space and Tab reach the page; nothing is made inert', () => {
   freshWoodland();
   main.__setCropInspection({ areaId: 'r1', treeId: 'C1' });
   try {
     assert.ok(press({ key: '2', code: 'Digit2' }).defaultPrevented);
     assert.deepEqual(callsOf('toggleDraft').map(([, id]) => id), ['K2'], '2 ticks competitor 2 inside the inspection');
-    press({ key: 'r', code: 'KeyR' });
-    assert.equal(callsOf('closeCropInspection').length, 0, 'R does not end the inspection');
+    press({ key: 'R', code: 'KeyR', shiftKey: true });
+    assert.equal(callsOf('closeCropInspection').length, 0, 'Shift+R does not end the inspection');
     const mainSrc = srcOf('main.js');
     assert.ok(!/setAttribute\('inert'/.test(mainSrc) && !/setSurroundingsInert|inertTargetsExcept|inspectionFocusOrder|onCropInspectionKey/.test(mainSrc),
       'no inert surroundings and no inspection focus trap remain in main.js');

@@ -510,10 +510,11 @@ function staticSuite() {
   assert.ok(/cannot also be a Crop Tree/.test(habitatStep.how) && /removed from the Work Plan first/.test(habitatStep.how));
   const fastRhythm = ch1('rack1-first-release');
   assert.ok(/Add to Fell plan/.test(fastRhythm.how), 'fast rhythm gives the panel equivalent of Spacebar');
-  assert.ok(/Right-click or press C to mark the tree as a Crop Tree/.test(fastRhythm.note), 'fast rhythm teaches the right-click Crop Tree mark');
+  assert.match(fastRhythm.note, /Right-click anywhere on the map or press C to retain the selected tree/);
   assert.ok(!/right-click/i.test(ch1('mark').how + ch1('mark').note), 'the first, hand release stays on the panel route');
   assert.equal(STAGE_2.steps.find((s) => s.id === 'crop'), undefined, 'Stage 2 has no new-Crop-Tree step');
-  assert.ok(/Show Crop Candidates/.test(fastRhythm.note) && /Overlays/.test(fastRhythm.note));
+  assert.match(fastRhythm.note, /Press Tab to step to a candidate or a retained Crop Tree/);
+  assert.doesNotMatch(fastRhythm.note, /Show Crop Candidates|Overlays/);
   assert.ok(/stand overview/.test(observe.note) && /Tree tab/.test(ch1('trees').note), 'overview first, then a tree read in the Tree tab (one Woodland view)');
   ok('Stage 1 Habitat Tree context, fast-rhythm right-click and panel route, no Stage 2 marking step, and lens purposes are present');
 }

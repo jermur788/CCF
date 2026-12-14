@@ -135,7 +135,14 @@ function passingState(spec, branch = 0) {
       case 'woodlandIsStarter': break;
       case 'yearAtLeast': f.year = p.year; break;
       case 'yearReachedReviewTarget': f.year = 12; base.reviewTargetYear = 12; break;
-      case 'cropTreeCountIncreased': f.crop = Math.max(f.crop, 5); base.cropTreeCount = 4; break;
+      case 'cropTreeCountIncreased':
+        f.crop = Math.max(f.crop, 5);
+        base.cropTreeCount = 4;
+        if (p.rack) {
+          f.cropIds = ['new-crop'];
+          base.cropTreeIds = [{ areaId: RACKS[p.rack - 1], ids: [] }];
+        }
+        break;
       case 'cropTreesMarkedAndReleased': f.crop = Math.max(f.crop, p.minCrop); f.pending = Array.from({ length: p.minFells }, (_, i) => fell('MA-A-' + (10 + i))); break;
       case 'rack1CropsReleased':
         f.workRevision = 4;
