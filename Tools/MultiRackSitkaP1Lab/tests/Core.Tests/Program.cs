@@ -485,13 +485,18 @@ ElevationConventionTests.Register();
 EngineFoundationTests.Register();
 CropCandidatePocketTests.Register();
 CropCandidateCoverageTests.Register();
+QuickMarkTests.Register();
 Year0RackClearanceTests.Register();
 ExtrapolationTests.Register();
 ExtrapolationCorridorPassThroughTests.Register();
 PlantingSpotLightTests.Register();
 BrowseFormDamageTests.Register();
 Demo1ExtractionCorridorTests.Register();
-int result = T.RunAll();
+int result = args is ["--quick-mark"]
+    ? T.RunAll(name => name.StartsWith("Quick-Mark", StringComparison.Ordinal) ||
+        name.StartsWith("CPC calibration:", StringComparison.Ordinal) || name.StartsWith("CCV neighbours:", StringComparison.Ordinal) ||
+        name.StartsWith("multi MA-E01:", StringComparison.Ordinal) || name.StartsWith("extrapolation:", StringComparison.Ordinal))
+    : T.RunAll();
 Directory.Delete(scratch, recursive: true);
 return result;
 

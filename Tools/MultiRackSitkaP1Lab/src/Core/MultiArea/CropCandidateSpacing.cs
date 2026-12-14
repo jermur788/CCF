@@ -136,7 +136,7 @@ internal static class CropCandidateSpacing
                 continue;
             }
             bool inZone = designated.Any(d => d.TreeId != stem.TreeId &&
-                DistanceM(stem, d) <= CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM);
+                WithinMarkedFloor(stem.XM, stem.ZM, d.XM, d.ZM));
             if (inZone) excluded.Add(stem.TreeId);
             else pool.Add(stem);
         }
@@ -184,7 +184,7 @@ internal static class CropCandidateSpacing
             if (stem.IsQueuedForFell || IsCovered(stem, cover)) continue;
             var best = eligible.FirstOrDefault(e =>
                 DistanceM(e, stem) <= CropCandidateSpacingCalibration.CoverageRadiusM &&
-                !cover.Any(c => DistanceM(e, c) <= CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM));
+                !cover.Any(c => WithinMarkedFloor(e.XM, e.ZM, c.XM, c.ZM)));
             if (best is null) continue;
             promoted.Add(best.TreeId);
             final.Add(best.TreeId);
@@ -227,10 +227,16 @@ internal static class CropCandidateSpacing
     });
 
     /// <summary>Horizontal distance in metres between two stems (X east, Z north; one shared woodland frame).</summary>
-    internal static double DistanceM(CropCandidateStem a, CropCandidateStem b)
+    internal static double DistanceM(CropCandidateStem a, CropCandidateStem b) =>
+        DistanceM(a.XM, a.ZM, b.XM, b.ZM);
+
+    internal static bool WithinMarkedFloor(double x, double z, double markedX, double markedZ) =>
+        DistanceM(x, z, markedX, markedZ) <= CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM;
+
+    private static double DistanceM(double x, double z, double otherX, double otherZ)
     {
-        double dx = (double)a.XM - b.XM;
-        double dz = (double)a.ZM - b.ZM;
+        double dx = x - otherX;
+        double dz = z - otherZ;
         return Math.Sqrt(dx * dx + dz * dz);
     }
 
