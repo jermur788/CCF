@@ -56,49 +56,41 @@ export function portraitFor(areaId, tree, item) {
   return markup ? { speciesId, stateName, markup } : null;
 }
 
-// The portrait box at the start of the inspector header, added once. Returns null on a page without that header (or a
-// test DOM without querySelector / DOMParser), so the inspector keeps working without a portrait. The picture is
-// decorative (the title beside it names the tree), so the box is hidden from screen readers.
-function portraitBox() {
-  if (typeof document === 'undefined' || typeof document.querySelector !== 'function' || typeof DOMParser === 'undefined') return null;
+let renderNumber = 0;
+
+// Inline SVG fragment references resolve in the document. Give each mounted copy its own IDs, including any title IDs.
+function svgForRender(markup) {
+  const prefix = 'ccf-portrait-' + (++renderNumber) + '-';
+  return markup
+    .replace(/(\sid="|href="#|url\(#)([\w-]+)/g, (_, start, id) => start + prefix + id)
+    .replace(/aria-labelledby="([^"]+)"/g, (_, ids) =>
+      'aria-labelledby="' + ids.replace(/\S+/g, (id) => prefix + id) + '"');
+}
+
+// Called from renderInspector for the selected tree. Remove the slot when there is no portrait so the title can use its space.
+export function renderTreePortrait(areaId, tree, item) {
+  if (typeof document === 'undefined' || typeof document.querySelector !== 'function' || typeof DOMParser === 'undefined') return;
   const head = document.querySelector('#inspector-body .ref-head');
-  if (!head || !head.querySelector('.ref-id')) return null;
+  if (!head?.querySelector('.ref-id')) return;
   let box = document.getElementById('insp-portrait');
+  const portrait = portraitFor(areaId, tree, item);
+  if (!portrait) { box?.remove(); return; }
+  const key = portrait.speciesId + '|' + portrait.stateName;
+  if (box?.getAttribute('data-portrait') === key) return;
+  const parsed = new DOMParser().parseFromString(svgForRender(portrait.markup), 'image/svg+xml').documentElement;
+  if (parsed?.nodeName !== 'svg') { box?.remove(); return; }
+  const svg = document.importNode(parsed, true);
+  // Decorative: screen readers skip the drawing and its title, and keyboard focus never stops on it.
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
   if (!box) {
     box = document.createElement('div');
     box.id = 'insp-portrait';
     box.className = 'tree-portrait';
     box.setAttribute('aria-hidden', 'true');
-    box.hidden = true;
     head.insertBefore(box, head.firstChild);
   }
-  return box;
-}
-
-function clearPortrait(box) {
-  box.hidden = true;
-  box.replaceChildren();
-  box.removeAttribute('data-portrait');
-  box.removeAttribute('data-portrait-state');
-}
-
-// Called from renderInspector for the selected tree (or with no tree, to clear it). A tree without a picture leaves the
-// box hidden and empty, so the title keeps its full width and no earlier picture lingers.
-export function renderTreePortrait(areaId, tree, item) {
-  const box = portraitBox();
-  if (!box) return;
-  const portrait = portraitFor(areaId, tree, item);
-  if (!portrait) { clearPortrait(box); return; }
-  const key = portrait.speciesId + '|' + portrait.stateName;
-  if (box.getAttribute('data-portrait') === key && box.firstChild) { box.hidden = false; return; }
-  const parsed = new DOMParser().parseFromString(portrait.markup, 'image/svg+xml').documentElement;
-  if (!parsed || parsed.nodeName !== 'svg') { clearPortrait(box); return; }
-  const svg = document.importNode(parsed, true);
-  // Decorative: screen readers skip the drawing and its title, and keyboard focus never stops on it.
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
   box.replaceChildren(svg);
   box.setAttribute('data-portrait', key);
   box.setAttribute('data-portrait-state', portrait.stateName);
-  box.hidden = false;
 }

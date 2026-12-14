@@ -1,6 +1,7 @@
 // Inspector tree portraits (Botanical Ink & Wash): the 12 offline SVGs and the state mapping read from engine records.
 // Runs under plain Linux node with no packages: node tests/inspector-portraits/inspector-portraits.test.mjs
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const multiDir = new URL('../../src/Ui/multi/', import.meta.url);
@@ -26,6 +27,39 @@ const SPECIES = ['sitka-spruce', 'sessile-oak', 'beech'];
 const STATES = ['woodland', 'crop', 'pruned', 'habitat'];
 // Id namespace of each species' drawings (Sitka spruce and Sessile oak were renamed on extraction; beech arrived namespaced).
 const ID_PREFIX = { 'sitka-spruce': 'ccf-ti-sitka-a-', 'sessile-oak': 'ccf-ti-oak-a-', beech: 'ccf-beech-a-' };
+// Original Woodland and Pruned strings, and approved Crop and Habitat source files before inline sizing and namespacing.
+const ART_HASHES = {
+  'sitka-spruce': {
+    woodland: 'ca493743360c66b6ad7e304b964ccb148a568e3242fa4688fa71709b64a5d156',
+    pruned: '5718f8cd0d9bdfc7b4ebed560bb6df43bd3f8ea0539359c7e0241bdb17912739',
+    crop: '5b371c0729442fcf545eb988dbd0f13bfe83cddeb3a1eb86880224ff3a9e7328',
+    habitat: '087bb0122585bbe44a8d62674393a41032421bb96a16258c07f73a28cd51fe67',
+  },
+  'sessile-oak': {
+    woodland: '91ea1a530dbbce0a8c1bbbc3667406aeb6e7ee61430b6908d01526f579b17842',
+    pruned: '8b819cf41b0ec21b89ef2371a81b264a425f134b43df2c47d2d8c7d9985225a3',
+    crop: '8d4b95199a0ef993bc4cb643f85410077a76b86de5477adfa6aa606883ac9afa',
+    habitat: '710b79c5604a861948d030c2b3108a1611e99e774e527f718e0cc8bcf804ce7b',
+  },
+  beech: {
+    woodland: 'b432fca95e2cfdd97d7942f2d08b3435fb771691cd4e3c71b9f1feb47c7b30c1',
+    pruned: '3437921931ac0e16a571c6f125881ad475920eb14daca0a94205870e75a1a8be',
+    crop: '96ded1b8f2f8c750e3418eb42b95a89e430eda8b443556dbc450c1dca00bb81c',
+    habitat: '0f1653a4f5ccdbaf31f98d86a15d4e73266de27bce00fccbf460f6cea86343ad',
+  },
+};
+
+const isRevised = (role) => role === 'crop' || role === 'habitat';
+const idsOf = (svg) => [...svg.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
+
+function assertLocalReferences(svg, ids, label) {
+  const refs = [...svg.matchAll(/url\(#([^)]+)\)|href="#([^"]+)"|aria-labelledby="([^"]+)"/g)]
+    .flatMap((match) => (match[1] || match[2] || match[3]).split(/\s+/));
+  assert.ok(refs.length > 0, label + ' has references');
+  const own = new Set(ids);
+  for (const ref of refs) assert.ok(own.has(ref), label + ': unresolved reference #' + ref);
+  assert.doesNotMatch(svg, /href="(?!#)/, label + ': no external href');
+}
 
 check('exactly 12 portraits: Sitka spruce, Sessile oak and European beech, four states each', () => {
   assert.deepEqual([...ILLUSTRATION_STATES], STATES);
@@ -34,32 +68,43 @@ check('exactly 12 portraits: Sitka spruce, Sessile oak and European beech, four 
   for (const sp of SPECIES) {
     assert.deepEqual(Object.keys(TREE_ILLUSTRATIONS[sp]).sort(), [...STATES].sort(), sp);
     for (const st of STATES) {
-      assert.match(TREE_ILLUSTRATIONS[sp][st], /^<svg [^>]*viewBox="0 0 96 120"[\s\S]*<\/svg>$/, sp + ' ' + st);
-      assert.equal((TREE_ILLUSTRATIONS[sp][st].match(/<svg[\s>]/g) || []).length, 1, sp + ' ' + st + ' is one SVG');
+      const svg = TREE_ILLUSTRATIONS[sp][st];
+      assert.match(svg, /^<svg [\s\S]*<\/svg>$/, sp + ' ' + st);
+      const root = svg.slice(0, svg.indexOf('>'));
+      assert.ok(root.includes(isRevised(st) ? 'viewBox="0 0 112 132"' : 'viewBox="0 0 96 120"'), sp + ' ' + st);
+      assert.equal((svg.match(/<svg[\s>]/g) || []).length, 1, sp + ' ' + st + ' is one SVG');
       count += 1;
     }
   }
   assert.equal(count, 12);
 });
 
+for (const sp of SPECIES) {
+  for (const st of STATES) {
+    check(sp + ' ' + st + ' matches its pinned vector content', () => {
+      let markup = TREE_ILLUSTRATIONS[sp][st];
+      if (isRevised(st)) {
+        markup = markup.replaceAll(ID_PREFIX[sp] + st + '-', '')
+          .replace('viewBox="0 0 112 132"', 'width="64" height="76" viewBox="0 0 112 132"');
+      }
+      assert.equal(createHash('sha256').update(markup).digest('hex'), ART_HASHES[sp][st]);
+    });
+  }
+}
+
 check('ids are unique across all 12 SVGs and every url(#...) / href="#..." resolves inside its own SVG', () => {
   const seen = new Set();
   for (const sp of SPECIES) {
     for (const st of STATES) {
       const svg = TREE_ILLUSTRATIONS[sp][st];
-      const ids = [...svg.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+      const ids = idsOf(svg);
       assert.ok(ids.length > 0, sp + ' ' + st + ' has ids');
       for (const id of ids) {
         assert.ok(id.startsWith(ID_PREFIX[sp] + st + '-'), sp + ' ' + st + ': namespaced id ' + id);
         assert.ok(!seen.has(id), 'duplicate id ' + id);
         seen.add(id);
       }
-      const own = new Set(ids);
-      const refs = [...svg.matchAll(/url\(#([^)]+)\)/g), ...svg.matchAll(/href="#([^"]+)"/g), ...svg.matchAll(/aria-labelledby="([^"]+)"/g)]
-        .map((m) => m[1]);
-      assert.ok(refs.length > 0, sp + ' ' + st + ' has references');
-      for (const ref of refs) assert.ok(own.has(ref), sp + ' ' + st + ': unresolved reference #' + ref);
-      assert.doesNotMatch(svg, /href="(?!#)/, sp + ' ' + st + ': no external href');
+      assertLocalReferences(svg, ids, sp + ' ' + st);
     }
   }
 });
@@ -81,6 +126,15 @@ check('no trial switcher, other styles or browser storage left in the portrait m
   }
   const css = readFileSync(new URL('multi.css', multiDir), 'utf8');
   assert.doesNotMatch(css, /portrait-style/);
+});
+
+check('portrait frame uses exact Crop and Habitat tokens and a neutral default', () => {
+  const css = readFileSync(new URL('multi.css', multiDir), 'utf8');
+  assert.match(css, /\.tree-portrait\s*\{[^}]*width: 64px; height: 76px; border: 1px solid var\(--edge\); border-radius: 12px;/);
+  assert.match(css, /\.tree-portrait\[data-portrait-state="crop"\]\s*\{\s*border-color: #e4c384; outline: 1px solid #a58955aa;/);
+  assert.match(css, /\.tree-portrait\[data-portrait-state="habitat"\]\s*\{\s*border-color: #3f9b54; outline: 1px solid #6fbf73;/);
+  assert.match(css, /\.tree-portrait\s*\{\s*width: 56px; height: 66px;/);
+  assert.match(css, /#tree-panel \.ref-card\s*\{\s*border-radius: 12px;/);
 });
 
 check('state priority: Habitat Tree > Crop Tree > recorded pruning lift > standard woodland', () => {
@@ -161,13 +215,17 @@ check('renderTreePortrait is a safe no-op without a browser DOM', () => {
 
 // ---- A minimal DOM stand-in: just what tree-portrait.js touches (header, box, DOMParser, importNode). ----------------
 class FakeEl {
-  constructor(tag) { this.nodeName = tag; this.attrs = new Map(); this.children = []; this.hidden = false; this.id = ''; this.className = ''; }
+  constructor(tag) { this.nodeName = tag; this.attrs = new Map(); this.children = []; this.id = ''; this.className = ''; }
   get firstChild() { return this.children[0] || null; }
   setAttribute(k, v) { this.attrs.set(k, String(v)); }
   getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
-  removeAttribute(k) { this.attrs.delete(k); }
   replaceChildren(...nodes) { this.children = nodes; }
-  insertBefore(node, ref) { const i = ref ? this.children.indexOf(ref) : -1; this.children.splice(i < 0 ? this.children.length : i, 0, node); }
+  insertBefore(node, ref) {
+    const i = ref ? this.children.indexOf(ref) : -1;
+    this.children.splice(i < 0 ? this.children.length : i, 0, node);
+    node.parent = this;
+  }
+  remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); }
   querySelector(sel) { return sel === '.ref-id' ? this.children.find((c) => c.className === 'ref-id') || null : null; }
 }
 function withFakeDom(body) {
@@ -192,17 +250,10 @@ function withFakeDom(body) {
 }
 function assertShown(box, sp, st) {
   assert.ok(box, 'portrait box exists');
-  assert.equal(box.hidden, false, sp + ' ' + st + ' shown');
   assert.equal(box.children.length, 1, 'exactly one SVG');
-  assert.equal(box.children[0].markup, TREE_ILLUSTRATIONS[sp][st], sp + ' ' + st + ' markup');
+  assert.equal(box.firstChild.markup.replace(/ccf-portrait-\d+-/g, ''), TREE_ILLUSTRATIONS[sp][st], sp + ' ' + st + ' markup');
   assert.equal(box.getAttribute('data-portrait'), sp + '|' + st);
-}
-function assertCleared(box, label) {
-  assert.equal(box.hidden, true, label + ': box hidden');
-  assert.equal(box.children.length, 0, label + ': no stale SVG left attached');
-  assert.equal(box.firstChild, null, label + ': empty');
-  assert.equal(box.getAttribute('data-portrait'), null, label + ': no portrait key');
-  assert.equal(box.getAttribute('data-portrait-state'), null, label + ': no state');
+  assert.equal(box.getAttribute('data-portrait-state'), st);
 }
 
 check('rendered portrait is decorative: aria-hidden="true" on the box and the SVG, and the SVG is not focusable', () => {
@@ -214,6 +265,33 @@ check('rendered portrait is decorative: aria-hidden="true" on the box and the SV
     assert.equal(box.getAttribute('aria-hidden'), 'true');
     assert.equal(box.children[0].getAttribute('aria-hidden'), 'true');
     assert.equal(box.children[0].getAttribute('focusable'), 'false');
+  });
+});
+
+check('repeated mounts of every SVG use disjoint IDs and keep all fragment references local', () => {
+  const seen = new Set();
+  withFakeDom((head, boxOf) => {
+    for (const [sp, initial] of [['sitka-spruce', 'S'], ['sessile-oak', 'O'], ['beech', 'B']]) {
+      for (const [st, suffix] of [['woodland', 'plain'], ['crop', 'crop'], ['pruned', 'pruned'], ['habitat', 'hab']]) {
+        for (let mount = 0; mount < 2; mount += 1) {
+          renderTreePortrait(AREA, tree(initial + '-' + suffix), item(st === 'crop'));
+          assertShown(boxOf(), sp, st);
+          const svg = boxOf().firstChild;
+          const ids = idsOf(svg.markup);
+          assertLocalReferences(svg.markup, ids, sp + ' ' + st);
+          for (const id of ids) {
+            assert.match(id, /^ccf-portrait-\d+-/);
+            assert.ok(!seen.has(id), 'duplicate mounted ID ' + id);
+            seen.add(id);
+          }
+          assert.equal(svg.getAttribute('aria-hidden'), 'true');
+          assert.equal(svg.getAttribute('focusable'), 'false');
+          renderTreePortrait(AREA, tree(initial + '-' + suffix), item(st === 'crop'));
+          assert.equal(boxOf().firstChild, svg, 'same selection reuses the mounted SVG');
+          renderTreePortrait(AREA, null, null);
+        }
+      }
+    }
   });
 });
 
@@ -234,7 +312,8 @@ check('switching from a living Sitka spruce, Sessile oak or beech to Scots pine,
         renderTreePortrait(AREA, tree(id), it);
         assertShown(boxOf(), sp, st);
         blank();
-        assertCleared(boxOf(), id + ' -> ' + label);
+        assert.equal(boxOf(), null, id + ' -> ' + label + ': slot absent');
+        assert.equal(head.firstChild.className, 'ref-id', 'title has no leading gap');
         renderTreePortrait(AREA, tree(id), it);
         assertShown(boxOf(), sp, st);
       }
