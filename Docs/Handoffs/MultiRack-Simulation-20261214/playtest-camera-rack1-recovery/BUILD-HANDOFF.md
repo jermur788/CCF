@@ -1,14 +1,14 @@
 # Multi 2D playtest fixes
 
-Independent review and the integration decision are pending.
+Independent cross-family review completed on `review/multi-2d-playtest-camera-rack1-recovery-20261214` with `INTEGRATION DECISION`: `APPROVED` (see `REVIEW-HANDOFF.md`). Stop before merging to `integration/2d-sim` or `main`.
 
 | Ref | Commit or branch |
 | --- | --- |
 | Feature base, the live integration tip at dispatch | `f14993fea328c8273a3661e77ee08e52f12b8c66` |
 | Protected main | `bdeb6a324acaf4129c10fb0846faac8b64974360` |
 | Locked project context | `9d69b0eaee81f1d222ff6c139ecb2ab885afde1d` |
-| Feature | `fix/multi-2d-playtest-camera-rack1-recovery-20261214` |
-| Independent review | Pending on `review/multi-2d-playtest-camera-rack1-recovery-20261214` |
+| Feature | `fix/multi-2d-playtest-camera-rack1-recovery-20261214` (`9165bf6bf922f7e53d66477a5b4e870eb83ca613`) |
+| Independent review | `APPROVED` on `review/multi-2d-playtest-camera-rack1-recovery-20261214` (`REVIEW-HANDOFF.md`) |
 
 The live integration tip advanced to `7c3e9c6ba4577b96613763681d05ed12b095df43` during the build. Its two portrait commits and this feature have no common changed paths. The feature keeps the dispatch base for exact-head review.
 
@@ -26,10 +26,10 @@ The live integration tip advanced to `7c3e9c6ba4577b96613763681d05ed12b095df43` 
 | --- | --- | --- | --- | --- | --- |
 | Transport | No packet role | GPT-6.3 Astra, high | GPT-6.3 Astra, high configured | GPT-6.3 Astra, high configured | `944b60af-1ded-453e-8060-6acefd3d0e77` |
 | Coordinator | GPT-6.2 Sol, medium | GPT-6.2 Sol, medium | GPT-6.2 Sol, medium | GPT-6.2 Sol, medium configured | `thread:delegated-task:command%3Amcp%3A83cf2901-dfe6-437c-a173-43c26633e0cb%3Adelegate-task%3Aad66c650-db93-4ff7-878f-3684a9fceb63` |
-| Builder | GPT-6.2 Sol, high | GPT-6.2 Sol, high | GPT-6.2 Sol, high | GPT-6.2 Sol, high | `thread:delegated-task:command%3Amcp%3A3d03828c-05e0-48c5-9c5e-e821e9ad5c9b%3Adelegate-task%3Acf0743e8-2e1c-488b-af7c-9d663c753e41` |
-| Independent reviewer | Gemini 4 Neon, high | Pending | Pending | Pending | Pending |
+| Builder | GPT-6.2 Sol, high | GPT-6.2 Sol, high | GPT-6.2 Sol, high | GPT-6.2 Sol, high (T3 completed `executedModel` + Codex harness) | `thread:delegated-task:command%3Amcp%3A3d03828c-05e0-48c5-9c5e-e821e9ad5c9b%3Adelegate-task%3Acf0743e8-2e1c-488b-af7c-9d663c753e41` |
+| Independent reviewer | Gemini 4 Neon, high | Gemini 4 Neon, `thought_level=high` | Gemini 4 Neon, `thought_level=high` | Gemini 4 Neon (runtime metadata; executed effort explicitly unreported by T3, configured `high`, runtime notice `0.50`) | `thread:delegated-task:command%3Amcp%3A3d03828c-05e0-48c5-9c5e-e821e9ad5c9b%3Adelegate-task%3A0d0c446e-ef52-4171-b41b-d26dbad27420` |
 
-The ledger records the owner packet, T3 delegate input and accepted options, T3 executed-model fields, and builder harness metadata. The transport and coordinator have configured effort evidence and no separate execution-effort field. The builder's harness identifies the running model and effort independently of the delegate receipt.
+The ledger records the owner packet, T3 delegate input and accepted options, T3 executed-model fields, and active harness runtime metadata separately. Transport and coordinator have configured effort evidence and no separate T3 execution-effort field. Post-completion T3 metadata corroborates the builder's `executedModel` (`gpt-6.2-sol`) alongside its active Codex harness effort metadata. For the independent reviewer, T3 `recentRuns` omits `executedModel` while active and exposes no executed-effort field; Antigravity runtime metadata corroborates `gemini-4-neon`, accepted config and UI setting report `high`, and the runtime system instruction reported `EFFORT LEVEL: 0.50`.
 
 ## Verification
 
@@ -58,4 +58,4 @@ The Step D walkthrough used the completed Rack 1 treatment as a sample, executed
 
 The file fence, privacy check and `git diff --check` passed. The pinned assembly SHA-256 is `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`. Core.Tests, Phase1Save.Tests, selftest.sh, the full 2d-gate.sh, pack-trees.py and Unity were skipped as directed.
 
-Independent review, the review-branch publication, and dashboard synchronization remain pending coordination.
+Independent review is published on `review/multi-2d-playtest-camera-rack1-recovery-20261214` (`REVIEW-HANDOFF.md`) with `INTEGRATION DECISION: APPROVED`. Integration into `integration/2d-sim` and dashboard synchronization remain separate authorised steps.
