@@ -2365,11 +2365,12 @@ function failedAssetPrimitives(message, packs) {
 // Display-layer daylight albedo balance for realistic TREES materials (presentation only; packed COLOR_0 and textures stay untouched).
 // Calibrates Sitka Spruce Pass 6 and Sessile Oak Pass 4 (whose authored COLOR_0 tint was calibrated for dim overcast lighting)
 // beside European Beech Pass 4 R6 under the sunny Irish day rig, preserving vertexColors: true, matte Lambert shading, deep
-// crown structure, and distinct species hues (Sitka blue-green conifer, oak warm mid-green broadleaf, beech fresh sunlit green).
+// crown structure, distinct species hues (Sitka blue-green conifer, oak warm mid-green broadleaf, beech fresh sunlit green),
+// and p99 < 1.0 highlight headroom on sessile oak under both 1x unit tint and 2x focal selection tint.
 export const TREES_DAYLIGHT_BALANCE = Object.freeze({
   'sitka-spruce-foliage': Object.freeze([1.30, 1.46, 1.56]),
   'sitka-spruce-bark': Object.freeze([1.18, 1.18, 1.16]),
-  'sessile-oak-foliage': Object.freeze([3.40, 3.85, 2.95]),
+  'sessile-oak-foliage': Object.freeze([2.55, 2.95, 2.25]),
   'sessile-oak-branch': Object.freeze([2.10, 2.10, 2.00]),
   'sessile-oak-bark': Object.freeze([1.10, 1.10, 1.08]),
   'beech-foliage': Object.freeze([0.88, 0.90, 0.92]),
