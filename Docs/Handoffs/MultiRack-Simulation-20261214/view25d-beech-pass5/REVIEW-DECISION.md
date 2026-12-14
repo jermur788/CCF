@@ -112,3 +112,91 @@ Stand: Forest Maker `CustomSplit` `60×48 m`, 3 racks, 40 y, 650 stems/ha, oak 2
 3. Re-run `dotnet build -c Release`, `module-graph.mjs`, `view25d-slice` (30/30), `view25d-hedgerows` (both tests PASS), `view25d-tidy` (all 3 tests PASS), and confirm visually in headless Chromium that hedgerow beech branches no longer poke outside their foliage crowns.
 
 INTEGRATION DECISION: NEEDS CHANGES
+
+
+---
+
+# Fresh independent re-review — bounded repair 1 of 1
+
+**Task:** `view25d-beech-pass5-20261214` (lane `Tools/MultiRackSitkaP1Lab`)
+**Review gate:** G2 ACCEPTANCE / G3 MEASUREMENT INTEGRITY / G4 INTEGRATION READINESS (fresh independent re-review after owner-approved bounded repair 1 of 1; no merge authorised)
+**Reviewed branch:** `feat/multi-2d-beech-pass5-assets-20261214` (read-only; never edited or pushed by reviewer)
+**Reviewed feature HEAD:** `c80a53d6489f87c8d0fe5df0b01611f8a0a71b81` (repair commit `c80a53d6489f87c8d0fe5df0b01611f8a0a71b81` on top of prior reviewed feature HEAD `904bb8a03c30c74472d2ed4cc4fe71b6d2704357`)
+**Prior review SHA:** `d6987755887ce791c12ecf6a3ffd4b9a77f93efb` (`review/multi-2d-beech-pass5-assets-20261214`, preserved in full above)
+**Base (`origin/integration/2d-sim`):** `11d7467fe5ff89c5af345b418d0a4a2e293ddc67` (untouched)
+**`origin/main`:** `bdeb6a324acaf4129c10fb0846faac8b64974360` (untouched)
+**Review branch:** `review/multi-2d-beech-pass5-assets-20261214` (docs-only append commit on top of `d6987755887ce791c12ecf6a3ffd4b9a77f93efb`)
+
+## Re-reviewer provenance
+
+| Stage | Model | Thought / effort level | Notes |
+|---|---|---|---|
+| Requested (packet) | Gemini 4 Neon (`antigravity/gemini-4-neon`) | high (`thought_level: high`) | Fresh independent re-review; 0 sub-agents |
+| Selected (dispatcher) | `antigravity` / `gemini-4-neon` | `thought_level: high` | Observed in review assignment and `t3_thread_configure` |
+| Resolved (host / harness) | `antigravity` / `gemini-4-neon` (Antigravity harness via T3 Code) | `thought_level: high` | Directly observed via `t3_thread_configure` and session runtime metadata |
+| Executed (this reviewer) | `antigravity` / `gemini-4-neon` | `thought_level: high` | Independent fresh re-review; 0 delegations / 0 sub-agents |
+
+* **Fresh re-reviewer thread:** `thread:delegated-task:command%3Amcp%3Af78a3004-a828-4ea7-b57d-8ae63f2238de%3Adelegate-task%3A609207dc-f58d-4fd5-8c2c-065812f193fc`
+* **Prior reviewer thread:** `thread:delegated-task:command%3Amcp%3A85b97b30-bf46-4e00-82d9-57ec01eb8435%3Adelegate-task%3Acc614a52-572c-4290-b37b-9d380bdd4bb0`
+* **Repair builder thread (GPT-6.3 Astra medium):** `322bb3b6-bc6d-42b0-892f-4db9ec8c0df8`
+* **Initial builder thread (Claude Opus 5.5 high):** `thread:delegated-task:command%3Amcp%3Abd836cac-c69c-4331-bef8-6989928139ae%3Adelegate-task%3Ad66430a2-bef3-4046-a5ab-5a2f2c520bb9`
+* **Initial coordinator thread:** `thread:delegated-task:command%3Amcp%3Ab8b799f1-9b14-40f2-9386-c0a8f0cad158%3Adelegate-task%3A81bd58b5-40be-4a08-b8f8-a371e4dcd5c8`
+
+## Independent re-audit summary (repair delta, fence, payloads, protected files)
+
+| Check | Result | Verified details |
+|---|---|---|
+| Repair write fence (`git diff --name-status 904bb8a0..c80a53d6`) | **PASS** | Exactly 6 files modified, all within owner exceptions and approved repair scope: `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js`, `tests/view25d-hedgerows/test-hedgerow-hawthorn-oak-beech.mjs`, `tests/view25d-slice/test-beech-pass5.mjs`, `tests/view25d-tidy/test-tree-manifest.mjs`, `Docs/Handoffs/MultiRack-Simulation-20261214/view25d-beech-pass5/BUILD-HANDOFF.md`, and `routing-ledger.jsonl`. |
+| Full branch fence (`git diff --name-status 11d7467f..c80a53d6`) | **PASS** | Zero edits to `surround.js`, `adapter.js`, `turntable.js`, `tree-manifest.js`, `src/Core`, `tests/Core.Tests`, `src/Ui/wwwroot`, `Assets`, `Packages`, `ProjectSettings`, `Docs/Project`, `2D_Simulator_Strategic_Roadmap.md`, `.p0ref`, or workshop. |
+| Whitespace / patch hygiene (`git diff --check 11d7467f..c80a53d6`) | **PASS** | Exit 0, 0 issues. |
+| Privacy / host paths / personal names grep | **PASS** | 0 matches across `904bb8a0..c80a53d6` and across all non-base64 additions in `11d7467f..c80a53d6`. |
+| Unchanged packed payloads in `geometry.js` | **PASS** | Entire generated payload from `BEGIN GENERATED ASSET PAYLOAD` through EOF (69,782,780 B) is 100% SHA-256 byte-identical to `904bb8a0` (`ae91173bfdd34b8c68cfcf258625cba35341a7fcd2a7513b8164b0ce9934f47f`). All 7 non-TREES generated blocks (`ASSET`, `GROUND`, `PINE`, `HEDGEROW`, `HEDGEBANK`, `DEADWOOD`, `REGEN`) remain 100% SHA-256 byte-identical to base `11d7467f`. |
+| Pinned `.p0ref/SitkaLab.Core.dll` | **PASS** | Verified SHA-256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`; never rebuilt. |
+| Workshop `exports/SHA256SUMS.txt` | **PASS** | **7/7 OK**; workshop read-only and untouched. |
+| Non-beech hedgerow & stand invariance | **PASS** | `geometry.js:3524-3525` gates wood horizontal fitting strictly on `model.speciesId === BEECH_SPECIES_ID && prim.node === 'Trunk'`. Independent vertex/matrix probe across all 6 hedgerow models (`beech-01/02/03`, `oak`, `hawthorn-01/02`) at near/far distances and two heights confirms **0 clearance breaches**, exact uniform scale (`sx === sy === sz`) for `oak`, `hawthorn-01`, and `hawthorn-02`, exact ground Y contact, and exact beech wood max radii at 23 m (`4.087 / 4.259 / 4.284 m` against `4.98 / 5.19 / 5.22 m` limits, matching `Trunk.equals(Crown)`). No clearance limits weakened. |
+
+## Independently re-executed gates & exact counts (at `c80a53d6`)
+
+Environment: `.NET SDK 8.0.133` (pinned via `Tools/MultiRackSitkaP1Lab/global.json`), Linux Node `v26.15.0` with `NODE_OPTIONS=--no-warnings`, `python3 -I -B`, Chromium `/usr/bin/chromium` (host GPU ANGLE GL). Explicitly skipped per packet: `Core.Tests`, `Phase1Save.Tests`, `selftest.sh`, full `2d-gate.sh`, Unity. Ports `33767`, `43649`, `46593` preserved untouched; all ephemeral servers/browsers stopped cleanly.
+
+| Gate / suite | Prior (`904bb8a0`) | Repaired HEAD (`c80a53d6`) | Notes |
+|---|---|---|---|
+| `pack-trees.py --beech-workshop <workshop> --check` | PASS (13/13) | **PASS (13/13)** | TREES block `a6199bae92172b5d…` (42,308,968 B), reproducible. |
+| `pack-trees.py --check` (carry-over) | PASS (13/13) | **PASS (13/13)** | All 3 species + all 7 non-TREES blocks match pins. |
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | PASS (0w/0e) | **PASS (0 warnings, 0 errors)** | Clean Release build on SDK 8.0.133. |
+| `node build/2d-gate/module-graph.mjs` (default heap) | PASS (46) | **PASS (46 modules, acyclic, 1 script tag)** | Exact match. |
+| `SKIP_DRIVE=1 bash tests/view25d-slice/run-view25d-slice-linux.sh` | PASS (30/30; U29 29) | **PASS (30/30 passed, 0 failed; U29 30 assertions)** | U18 29, U27 19, U28 24, **U29 (`test-beech-pass5.mjs`) 30**, U30 17 assertions. |
+| `tests/view25d-hedgerows/test-hedgerow-deblob.mjs` | PASS (44) | **PASS (44)** | Unchanged. |
+| `tests/view25d-hedgerows/test-hedgerow-hawthorn-oak-beech.mjs` | FAIL (L159) | **PASS (35/35)** | **FIXED:** `hawthorn-01=4.009<=4.01`, `hawthorn-02=4.117<=4.12`, `oak=3.200<=6.87`, `beech-01=4.980<=4.98`, `beech-02=5.189<=5.19`, `beech-03=5.220<=5.22`; all 5 multi-fixture layouts `>= 1.150 m` clear. |
+| `tests/view25d-tidy/test-overlay-seam.mjs` | PASS (17) | **PASS (17)** | Unchanged. |
+| `tests/view25d-tidy/test-scene-material-guard.mjs` | PASS (7) | **PASS (7)** | Unchanged. |
+| `tests/view25d-tidy/test-tree-manifest.mjs` | FAIL (L70) | **PASS (22/22)** | **FIXED:** asserts `beech.pass === 5`, `revision === null`, `passLabel('beech') === 'pass5'`, both forms' 4 reference dimensions, and exact triangle counts (`21,710` / `31,422`). |
+
+## Focused headless Chromium visual re-verification (`c80a53d6`)
+
+Executed against the Release build on an isolated ephemeral port (`127.0.0.1:45209`, stopped cleanly on exit; none of `33767`, `43649`, `46593` used), loading `/multi?unlock=builder` at `1920×1080` with the same mixed beech + Sitka + oak stand (`CustomSplit` `60×48 m`, 3 racks, 40 y, 650 stems/ha, oak 20% / beech 20%, seed `20261202`, `standingDeadwood: true`).
+
+* **Runtime hygiene:** 0 console errors, 0 uncaught page errors, 0 failed HTTP requests, 0 WebGL errors, 0 server stderr, `overflowX: false`, `overflowY: false`.
+* **Live diagnostics:** `beech.draws === 'pass5'` (28 living stand beeches: 20 woodland `21,710` tris + 8 open-grown `31,422` tris), `hedgerowTrees.drawn === true` (119 hedgerow trees incl. 26 hedgerow beech: `beech-01: 6`, `beech-02: 9`, `beech-03: 11`), `calls: 88`, `triangles: 7,040,967` (exact structural match to pre-repair metrics).
+* **Visual inspection of previous hedgerow beech defect (normal `1920×1080` + `3.4×` close-up on western `30 m` border hedgerow beech):** confirmed resolved. The bare silvery-grey branches that previously protruded outside the horizontally narrowed foliage crowns along the western `30–40 m` woodland border and south-western field hedge are completely gone; hedgerow beech stems sit cleanly on the bank and all branches remain inside the fitted foliage envelope.
+
+## Disposition of prior findings & fresh findings
+
+1. **Prior Finding 1 [BLOCKER — hedgerow beech branch protrusion & clearance failure]: RESOLVED.**
+   * `geometry.js:3524-3527` applies `crownMatrices` to hedgerow beech `Trunk` as well as `Crown` (`fitWood = model.speciesId === BEECH_SPECIES_ID && prim.node === 'Trunk'`), leaving non-beech models, height, ground contact, stand transforms, and `surround.js` clearance limits untouched.
+   * `test-hedgerow-hawthorn-oak-beech.mjs:153` matches the drawn matrix and passes **35/35** with zero breaches.
+   * U29 (`test-beech-pass5.mjs:458-481`) restores strict clearance assertions on both `Crown` and `Trunk`, verifies `Trunk.equals(Crown)` across all 6 fitted instances (3 models × 2 heights/distances), and verifies height preservation.
+   * Visually confirmed resolved in headless Chromium (`1920×1080` normal + `3.4×` border close-up).
+2. **Prior Finding 2 [MAJOR — `test-tree-manifest.mjs` regression]: RESOLVED.**
+   * `tests/view25d-tidy/test-tree-manifest.mjs:75-92` updated under owner exception to assert Pass 5 (`pass: 5`, `revision: null`, `passLabel: 'pass5'`), both forms' 4 reference dimensions, and exact triangle counts (`21,710` / `31,422`); passes **22/22**.
+3. **Prior Finding 3 [MINOR — stand wood vs spray independent scaling]: MITIGATED BY REGRESSION GUARD (residual owner art-review note).**
+   * U29 (`test-beech-pass5.mjs:274-305`) adds a deterministic extreme-growth stress check (`6 m` and `32 m` heights, woodland and open forms, 16 crown quarters in the tilted stem frame) guarding `0.5 < wood/spray < 1.1` (recorded `0.613–0.909`; independently reproduced `0.627–0.915` under alternate yaw hashes). As accurately disclosed in `BUILD-HANDOFF.md`, this guards against gross radial detachment/over-exposure rather than certifying every possible engine dimension; owner visual sign-off remains the final art gate.
+4. **Prior Finding 4 [MINOR — stale Pass 4 R6 comments in `geometry.js`]: RESOLVED (one cosmetic nit remains).**
+   * All cited Pass 4 R6 comments and the 2 cm → 5 cm burial note in `geometry.js` were refreshed to Pass 5.
+   * **[NIT] `geometry.js:2791`:** One remaining parenthetical example comment reads `// European beech in particular (diagnostics): the packed pass from the tree manifest ('pass4') | 'v2-fallback' | 'hidden' |` (same style as oak's `'pass3'` example on line 2785). Purely cosmetic, non-blocking.
+5. **Prior Finding 5 [NIT — woodland crown-asymmetry tolerance & handoff evidence freshness]: ACCEPTED.**
+   * Asymmetry tolerance (`0.15`) remains justified by the read-only workshop GLB (`11.2%`). `BUILD-HANDOFF.md` explicitly notes its committed browser images/timings predate Repair 1; our independent Chromium re-verification above closes the post-repair visual gap.
+
+No blockers and no major findings remain. Ready for owner-authorised integration (no merge performed by this reviewer).
+
+INTEGRATION DECISION: APPROVED
