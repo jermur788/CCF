@@ -1,7 +1,7 @@
 # Sitka Spruce Pass 6 & Sessile Oak Pass 4 (+ Option (a) Scaling Fix) — Build Handoff
 
 **Task:** `view25d-sitka-p6-oak-p4-20261214`
-**Status:** IMPLEMENTED — all required browser-free gates PASS; live Edge / WebGL rendering, frame-time / overdraw profiling, independent review, and Unity checks NOT TESTED.
+**Status:** REPAIRED (Round 1) — both blocking findings from independent review `6426c6bb` fixed and all required browser-free gates PASS (including native Linux `SKIP_DRIVE=1 run-view25d-slice-linux.sh` 30/30 PASS under default Node `v22.20.0` heap); live Edge / WebGL rendering, frame-time / overdraw profiling, re-review, and Unity checks NOT TESTED.
 **Branch:** `feat/multi-2d-sitka-p6-oak-p4-assets-20261214` (pushed to `origin`; **STOPPED BEFORE MERGE**)
 **Base:** `35b967416fe14af67156080b1656db720947715b` (`origin/integration/2d-sim`, untouched; `origin/main` `bdeb6a324acaf4129c10fb0846faac8b64974360`, untouched)
 **Executed by:** `antigravity_2/gemini-4-neon/high` (authorised primary-builder backup; see `routing-ledger.jsonl`)
@@ -16,11 +16,11 @@ Paths below are repository-relative. `<sitka-workshop>` denotes the read-only lo
 | `.../view25d/assets/trees-provenance.json` | Regenerated (`sitkaPass6` and `sessileOakPass4` replace `sitkaPass5` and `sessileOakPass3`; `europeanBeechPass4` preserved) |
 | `.../view25d/assets/README.md` | Updated Sitka Pass 6 and Sessile Oak Pass 4 documentation |
 | `.../view25d/tree-manifest.js` | Added `OPEN_OAK_MAX_CROWN_STRETCH = 1.25` and optional `options.maxCrownStretch` to `treeTransforms` (Owner Ruling Option (a), display layer only) |
-| `.../view25d/geometry.js` | Regenerated `TREES` block; data-driven Sitka `passLabel` (`pass6`); authored `p.alphaCutoff` + `baseAlphaTest` for MG-06 crown opacity (`0.45` Sitka/beech/pine, `0.50` oak); consistent cutout `normalScale`; wired `OPEN_OAK_MAX_CROWN_STRETCH` only for `sessile-oak` open-grown instances |
+| `.../view25d/geometry.js` | Regenerated `TREES` block; data-driven Sitka `passLabel` (`pass6`); authored `p.alphaCutoff` + `baseAlphaTest` for MG-06 crown opacity (`0.45` Sitka/beech/pine, `0.50` oak); consistent cutout `normalScale`; wired `OPEN_OAK_MAX_CROWN_STRETCH` only for `sessile-oak` open-grown instances; **Repair 1:** carried Option (a) `drawnCrownRadiusM` into a dedicated invisible `open-oak-crown:pick-proxy` dome (`unitOpenOakCrownProxy`), hover-pill `pick.crownRadiusM`, and display bounds (`assetTrees.crownRadiusM`, contact shadow, billboard occluder, connector arc clearance) while keeping `crown:*` proxies, `oakGrowthFormAt`, `dims`, and `markerBaseR` strictly on engine `crownRadiusM` |
 | `Tools/MultiRackSitkaP1Lab/tests/view25d-slice/test-sitka-pass6.mjs` | New U27 (replaces `test-sitka-pass5.mjs`), 19 assertions |
-| `.../tests/view25d-slice/test-oak-pass4.mjs` | New U28 (replaces `test-oak-pass3.mjs`), 22 assertions (incl. `COLOR_0` preservation / `vertexColors: true` and Option (a) scaling across 6 25-year & mature scenarios + non-open controls) |
+| `.../tests/view25d-slice/test-oak-pass4.mjs` | New U28 (replaces `test-oak-pass3.mjs`), 23 assertions (incl. `COLOR_0` preservation / `vertexColors: true`, Option (a) scaling across 6 25-year & mature scenarios + non-open controls, and **Repair 1** off-axis open-grown oak crown picking regression on Year-25 `OA-Y25-G3`) |
 | `.../tests/view25d-slice/run-view25d-slice-linux.sh` | Updated U27 and U28 entries |
-| `.../tests/view25d-slice/test-realistic-trees.mjs`, `test-beech-pass4-r6.mjs`, `test-scots-pine-assets.mjs`, `test-scots-pine-adapter-readiness.mjs` | Updated TREES texture count (10 -> 12), Sitka Pass 6 / Oak Pass 4 pins, normal scales, and pass labels while retaining all Beech R6 digests |
+| `.../tests/view25d-slice/test-realistic-trees.mjs`, `test-beech-pass4-r6.mjs`, `test-scots-pine-assets.mjs`, `test-scots-pine-adapter-readiness.mjs` | Updated TREES texture count (10 -> 12), Sitka Pass 6 / Oak Pass 4 pins, normal scales, and pass labels while retaining all Beech R6 digests; **Repair 1:** isolated each of the 11 cache-isolated cases in `test-scots-pine-adapter-readiness.mjs` into its own fresh child Node process (`--case`) so all 27 assertions pass within default Node 22 heap limits |
 | `.../tests/view25d-hedgerows/test-hedgerow-hawthorn-oak-beech.mjs` | Updated hedgerow oak source GLB pin (`exports/sessile-oak-woodland-pass4.glb`) |
 | `.../tests/view25d-tidy/test-tree-manifest.mjs` | Updated Sitka/Oak pass labels (`pass6` / `pass4`) and added `treeTransforms` Option (a) assertion |
 | `.../tests/view25d-sitka-p6-oak-p4/check-sitka-p6-oak-p4-byte-identity.py` | Base (`35b96741`) vs candidate byte-identity audit confirming Beech R6 and all non-`TREES` blocks/files are byte-identical |
@@ -62,7 +62,7 @@ Not changed: `surround.js`, `turntable.js`, `adapter.js`, `MultiRoutes.cs`, `Sit
 
 - **`TREES` generated block:** `44,381,999` bytes, SHA-256 `f608761f7c8884e13e0926a7d1c698e3a77be72e25b646e91f29cdabc94a2cf2`.
 - **`TREES` binary blob:** `6,965,932` bytes (view dedup saved `2,607,986` bytes across `60` views).
-- **`geometry.js`:** `72,330,239` bytes (`cc6228d2e352c627d211f5c618f92ee3d4903949d1d3f91b6e3c38fbc1db6b4b`).
+- **`geometry.js`:** `72,332,695` bytes (`803a03318e439a80b42df33952254c407d173efda71fb1d8735e987ba2891dee`).
 - **`trees-provenance.json`:** `48,198` bytes (`1ad2531caebb67e9508ffc38909c13ce22878f2750d539c4834f7764f31d12dc`).
 - **Per-species `CARRY_SHA256`:**
   - `sitka-spruce`: `0b7417224e8dcd51e3153b671abc140b323ab335befe43c55d09e086ee3d0b28`
@@ -80,7 +80,20 @@ Implemented strictly in `tree-manifest.js` (`OPEN_OAK_MAX_CROWN_STRETCH = 1.25`,
   - At native / wide mature open oak (`H = 16, B = 3, R = 6` or `H = 18, B = 3.4, R = 8`): `sy / (R / r) <= 1.25` -> `sx = R / r` untouched.
 - Woodland oak, Sitka spruce (all 3 forms), European beech (both forms), Scots pine, and V2 fallbacks are completely untouched. Zero engine math changes.
 
-## Verification Summary (Observed Results)
+## Repair Round 1 — Independent Review (`6426c6bb`) Blocking Findings Resolved
+
+Independent cross-family review (`codex_3/gpt-6.2-sol/high`, `review/multi-2d-sitka-p6-oak-p4-assets-20261214` @ `6426c6bbad312b2a39b0b4e8b09c56af4c4f51af`) on `fa1eacc86051765603e3dc646a733188ed8d81f8` returned `NEEDS CHANGES` with 2 blocking findings. Both are fixed on this head:
+
+1. **Finding 1 — Open-grown oak picking missed widened crown wood (`geometry.js`, `test-oak-pass4.mjs`):**
+   - Computed `drawnCrownRadiusM = Math.max(crownRadiusM, ref.crownRadiusM * t.crownScale[0])` for open-grown sessile oak (`sid === 'sessile-oak' && growthForm === 'open'`) before building pick proxies and display bounds.
+   - Emitted a dedicated invisible `open-oak-crown:pick-proxy` instanced dome (`unitOpenOakCrownProxy`, `IcosahedronGeometry(1, 2)`, `userData.role = 'pick-proxy'`) for widened open-grown oaks so off-axis downward rays hitting widened crown wood outside engine `crownRadiusM` pick the tree (`76/76` on the reviewer's `OA-Y25-G3` 0.10 m grid, including exact ray `(0.3, 30, -17)`), while leaving `crown:oak:*:pick-proxy` on exact engine `crownRadiusM` (preserving U01 `test-species-geometry.mjs` vertex-envelope invariants and U04 `test-scots-pine-picking.mjs` asset-bark pick invariants).
+   - Carried `drawnCrownRadiusM` into `treePick.crownRadiusM` (for MG-04 hover-pill placement in `adapter.js`) and display bounds (`assetTrees.crownRadiusM`, contact shadows, billboard occluders, competitor arc clearance). Kept `oakGrowthFormAt` / `rackExposedEdges`, `assetTrees.dims.crownRadiusM`, `markerBaseR`, woodland oak, native/wide open oak, Sitka spruce, European beech, Scots pine, and V2 fallback pick proxies strictly unchanged.
+   - Added off-axis picking regression test in `test-oak-pass4.mjs` replicating `OA-Y25-G3` (`H = 10.79, B = 4.10, DBH = 10.9, R = 0.73`) plus woodland-oak and open-beech unchanged-proxy controls (`23` assertions).
+2. **Finding 2 — Native Linux offline runner hit V8 OOM in U06 (`test-scots-pine-adapter-readiness.mjs`):**
+   - Dispatched each of the 11 cache-isolated readiness cases (`staggered`, `pine-first`, `jpeg-fail`, `atob-fail`, `v2-fail`, `unmounted`, `remount`, `packs`, `packs-destroyed`, `paths-first`, `paths-fail`) in its own fresh child Node process (`spawnSync(process.execPath, [selfPath, '--case', name])`) so each process imports `geometry.js` once instead of retaining 11 distinct copies in one V8 heap.
+   - All 27 assertions and all 4 provenance assertions remain intact, with zero `--max-old-space-size` overrides. Verified PASS under default Linux Node `v22.20.0` (full `SKIP_DRIVE=1 run-view25d-slice-linux.sh`: **30/30 PASS**) and Linux Node `v22.22.1` (**27/27 PASS**).
+
+## Verification Summary (Observed Results — Post-Repair)
 
 Protected ports `:33767`, `:43649`, `:46593` untouched; no servers or browsers launched.
 
@@ -88,20 +101,19 @@ Protected ports `:33767`, `:43649`, `:46593` untouched; no servers or browsers l
 |---|---|---|
 | Build | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` (SDK 8.0.133) | **PASS** — 0 Warning(s), 0 Error(s) |
 | Module graph | `node build/2d-gate/module-graph.mjs` | **PASS** — 46 modules, acyclic, all reachable from `main.js`, 1 module script tag |
-| Packer `--check` (workshop rebuild) | `pack-trees.py --workshop <sitka-workshop> --oak-workshop <oak-workshop> --check` | **PASS** — 13/13 CHECK PASS (Sitka/Oak rebuilt, Beech carried byte-identical, all 7 non-TREES blocks byte-identical) |
-| Packer `--check` (all-carry) | `pack-trees.py --check` | **PASS** — 13/13 CHECK PASS |
-| Byte-identity audit | `check-sitka-p6-oak-p4-byte-identity.py 35b967416fe14af67156080b1656db720947715b --worktree` | **PASS** — 19/19 PASS (8 non-TREES blocks, 18 `assets/` + 5 `vendor/` blobs, `surround.js`, `turntable.js`, Beech 4 models / 2 materials / 4 textures / 8 provenance records / digest `b8ede77f14947e01...`) |
+| Packer `--check` (all-carry) | `pack-trees.py --check` | **PASS** — 13/13 CHECK PASS (`TREES` block `44,381,999` B / `f608761f...`, all 7 non-`TREES` blocks byte-identical) |
+| Byte-identity audit | `check-sitka-p6-oak-p4-byte-identity.py 35b967416fe14af67156080b1656db720947715b --worktree` | **PASS** — 19/19 PASS (8 non-`TREES` blocks, 18 `assets/` + 5 `vendor/` blobs, `surround.js`, `turntable.js`, Beech 4 models / 2 materials / 4 textures / 8 provenance records / digest `b8ede77f14947e01...`) |
+| **Native Linux 2.5D slice runner (`SKIP_DRIVE=1`)** | `NODE_OPTIONS=--no-warnings SKIP_DRIVE=1 bash tests/view25d-slice/run-view25d-slice-linux.sh <tmp-dir>` on Linux Node `v22.20.0` (default heap, NO `--max-old-space-size`) | **PASS — 30/30 PASS** (U01 `31`, U02 `8+5`, U03 `33`, U04 `13`, U05 `17`, **U06 `27`**, U07 `9`, U08 `35`, U09 `35`, U10 `27`, U11 `15`, U12 `9`, U13 `27`, U14 `136`, U15 `150`, U16 `41`, U17 `28`, U18 `28`, U19 `19`, U20 `26`, U21 `25`, U22 `18`, U23 `15`, U24 `48`, U25 `88`, U26 `205`, U27 `19`, **U28 `23`**, U29 `29`, U30 `17`) |
+| U06 standalone (Node `v22.22.1`) | `NODE_OPTIONS=--no-warnings node tests/view25d-slice/test-scots-pine-adapter-readiness.mjs` (default heap) | **PASS** — 27 assertions |
 | `test-realistic-trees.mjs` (U18) | Targeted Node suite | **PASS** — 28 assertions |
 | `test-beech-pass4-r6.mjs` (U29) | Targeted Node suite | **PASS** — 29 assertions |
 | `test-sitka-pass6.mjs` (U27) | Targeted Node suite | **PASS** — 19 assertions |
-| `test-oak-pass4.mjs` (U28) | Targeted Node suite | **PASS** — 22 assertions |
+| `test-oak-pass4.mjs` (U28) | Targeted Node suite | **PASS** — 23 assertions (incl. `76/76` off-axis open-oak crown-wood pick regression) |
 | `test-scene-material-reuse.mjs` (U30) | Targeted Node suite | **PASS** — 17 assertions |
-| `test-hedgerow-hawthorn-oak-beech.mjs` | Targeted Node suite | **PASS** — 35 assertions |
-| `test-hedgerow-deblob.mjs` | Targeted Node suite (Linux Node) | **PASS** — 44 assertions |
-| `test-tree-manifest.mjs` | Targeted Node suite | **PASS** — 22 assertions |
-| 2.5D slice runner (`SKIP_DRIVE=1`) | `run-view25d-slice-linux.sh` U01–U30 (28/30 Windows Node + U22 18 & U24 48 on Linux Node) | **PASS** — 30/30 units passing |
+| `test-hedgerow-hawthorn-oak-beech.mjs` | Targeted Node suite (Linux Node `v22.20.0` & Windows Node) | **PASS** — 35 assertions |
+| `test-tree-manifest.mjs` | Targeted Node suite (Linux Node `v22.20.0` & Windows Node) | **PASS** — 22 assertions |
 | `.p0ref` integrity | `SitkaLab.Core.dll` SHA-256 | **PASS** — `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` unchanged (`build-p0-core-ref.sh` never run) |
-| Workshop read-only integrity | Before/after recursive SHA-256 inventory (431 files across both workshops) | **PASS** — `5df2f5fe2114d59208203f6f13c5853cd4c63838fbf21552ddc61205b9b49cff` byte-identical |
+| Workshop read-only integrity | `exports/SHA256SUMS.txt` & file counts across both workshops | **PASS** — Sitka 4/4 (185 files), Oak 11/11 (246 files), 431 files total untouched |
 | Diff / fence / privacy | `git diff --check`, file-fence audit, privacy scan | **PASS** — clean, zero forbidden edits, zero personal names or host paths |
 
 **Explicitly skipped (per task packet):** Live browser/Edge launch, `js-reconstruct.mjs`, `Core.Tests`, `Phase1Save.Tests`, `selftest.sh`, full `2d-gate.sh`, and Unity.
@@ -109,4 +121,4 @@ Protected ports `:33767`, `:43649`, `:46593` untouched; no servers or browsers l
 ## Known Unverified Items
 
 1. Live WebGL / Edge rendering, Sitka Pass 6 alpha-cutout overdraw (`28.1×–41.2×`) in a 200–300 tree stand, normal-map tangent handling on backfaces, and visual calibration beside Oak Pass 4 and Beech Pass 4 R6 remain to be profiled/verified in Edge.
-2. Independent cross-family review has not yet run on this branch head.
+2. Independent cross-family re-review has not yet run on this repaired branch head.
