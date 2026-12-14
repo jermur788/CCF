@@ -6,9 +6,9 @@
 #      the shared opening-introduction helper, the walking path / gravel road layer, the Option 3 countryside surround,
 #      and the playtest fixes: realistic Sitka / oak / beech, earthy central rack vs outside gravel, hedge entrance, badges,
 #      plus the nav / regen slice: Regeneration light overlay, no procedural flash, strategy-game camera controls, and the
-#      Crop Tree inspection inside the stand view; U26 Hedgerow Foundation banks; U27 Sitka spruce Pass 5;
-#      U28 sessile oak Pass 3 (LOD0 interior + open forms); U29 European beech Pass 4 R6 (woodland + open-grown, one full-quality
-#      tier); U30 per-mount scene material reuse);
+#      Crop Tree inspection inside the stand view; U26 Hedgerow Foundation banks; U27 Sitka spruce Pass 6 (3 single-tier forms);
+#      U28 sessile oak Pass 4 (woodland + open-grown masters, COLOR_0 preservation, Option (a) open-grown scaling);
+#      U29 European beech Pass 4 R6 (woodland + open-grown, one full-quality tier); U30 per-mount scene material reuse);
 #   2. drive-view25d-slice.mjs (EDGE -> Chromium wrapper with --no-sandbox) at each viewport in VIEWPORTS.
 # The driver closes the Three-Page Opening Introduction through its real buttons and bootstraps a blank start through the
 # standard woodland/new path, so a fresh server no longer times out at "fresh 2D load".
@@ -78,13 +78,12 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   # Hedgerow Foundation banks (2026-12-09): HEDGEBANK payload, alpha-to-coverage foliage, bank layout through the hedgerow
   # trees, end-caps, ground contact, LOD, disposal and the adapter lifecycle.
   run_unit U26 test-hedgerow-foundation.mjs
-  # Sitka spruce Pass 5 (2026-12-10): nine LOD pins / references, growth forms and edge facing, LOD2 early-pop guard, deadwood
-  # while the TREES textures are pending, drawn-tier picking / diagnostics, TREES failure fallbacks.
-  run_unit U27 test-sitka-pass5.mjs
-  # Sessile oak Pass 3 (2026-12-12): two LOD0 pins / budgets / exact workshop references, four shared textures, interior vs
-  # open-grown form at exposed rack boundaries (adjoining racks stay interior), no LOD switching, cold-mount oak deadwood, drawn-tier
-  # picking / diagnostics (open-form diagnostics from the tree manifest), TREES failure fallback.
-  run_unit U28 test-oak-pass3.mjs
+  # Sitka spruce Pass 6 (2026-12-14): three single-tier full-detail GLBs, deduplicated 1k/2k PNGs, exact manifest refs,
+  # +X edge facing, cold-mount deadwood guard, picking / diagnostics, TREES failure fallback.
+  run_unit U27 test-sitka-pass6.mjs
+  # Sessile oak Pass 4 (2026-12-14): two single-tier master GLBs (18k / 22k; 12k ignored), deduplicated maps, COLOR_0
+  # preservation + vertexColors, Option (a) open-grown scaling fix, adjoining-racks boundary rule, cold-mount deadwood, picking / diagnostics.
+  run_unit U28 test-oak-pass4.mjs
   # European beech Pass 4 R6 (2026-12-13): the woodland and exposed open-grown GLBs at one full-quality tier (pins, measured
   # references, four shared 2048 maps embedded once), open-grown only at true exposed rack boundaries (adjoining / internal rack
   # boundaries stay woodland), engine-driven Trunk / Crown scaling, shared materials, cold-mount beech deadwood, drawn-tier picking /

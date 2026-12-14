@@ -68,16 +68,16 @@ ok(manifest.species.every((sp) => VARIANTS.every((v) => {
 })), 'the model the stand draws for every species / art variant carries exactly the registry reference');
 const sitka = manifest.entryFor('sitka-spruce'), oak = manifest.entryFor('sessile-oak'), beech = manifest.entryFor('beech');
 ok(sitka.blockKey === 'sitka' && oak.blockKey === 'oak' && beech.blockKey === 'beech' &&
-  JSON.stringify(sitka.formOfVariant) === '{"dominant":"edge","mature":"interior","suppressed":"open"}' && sitka.edgeOpenSide === '+X' && sitka.pass === 5 &&
-  JSON.stringify(Object.keys(oak.forms)) === '["interior","open"]' && oak.revision === null && oak.pass === 3 &&
+  JSON.stringify(sitka.formOfVariant) === '{"dominant":"edge","mature":"interior","suppressed":"open"}' && sitka.edgeOpenSide === '+X' && sitka.pass === 6 &&
+  JSON.stringify(Object.keys(oak.forms)) === '["interior","open"]' && oak.revision === null && oak.pass === 4 &&
   JSON.stringify(oak.formOfVariant) === '{"dominant":"interior","mature":"interior","open":"open","suppressed":"interior"}' &&
   beech.singleModel === false && JSON.stringify(Object.keys(beech.forms)) === '["interior","open"]' && JSON.stringify(beech.retiredForms) === '[]' &&
   beech.pass === 4 && beech.revision === 'R6' &&
   JSON.stringify(beech.formOfVariant) === '{"dominant":"interior","mature":"interior","open":"open","suppressed":"interior"}',
-  'form maps: Sitka mature / dominant / suppressed -> interior / edge / open; oak Pass 3 art variants -> interior, open -> open (no revision); beech Pass 4 R6 art variants -> woodland (interior), open -> open-grown');
-ok(manifest.passLabel('sessile-oak') === 'pass3' && manifest.passLabel('sitka-spruce') === 'pass5' && manifest.passLabel('beech') === 'pass4' &&
+  'form maps: Sitka Pass 6 mature / dominant / suppressed -> interior / edge / open; oak Pass 4 art variants -> woodland (interior), open -> open; beech Pass 4 R6 art variants -> woodland (interior), open -> open-grown');
+ok(manifest.passLabel('sessile-oak') === 'pass4' && manifest.passLabel('sitka-spruce') === 'pass6' && manifest.passLabel('beech') === 'pass4' &&
   manifest.passLabel('downy-birch') === null && M.createTreeManifest(null).passLabel('sessile-oak') === null,
-  'passLabel: the diagnostics pass label comes from the packed block (oak pass3, Sitka pass5, beech pass4; null without a block)');
+  'passLabel: the diagnostics pass label comes from the packed block (oak pass4, Sitka pass6, beech pass4; null without a block)');
 ok(manifest.variantForForm('sessile-oak', 'open') === G.OAK_OPEN_VARIANT && manifest.variantForForm('sessile-oak', 'interior') === 'mature' &&
   manifest.variantForForm('beech', 'open') === 'open' && manifest.variantForForm('beech', 'interior') === 'mature' && manifest.variantForForm('beech', 'edge') === null &&
   manifest.variantForForm('sitka-spruce', 'edge') === 'dominant',
@@ -99,6 +99,15 @@ const t = G.assetTreeTransforms(ref, 16, 0.5, 5, 4);
 ok(JSON.stringify(t) === JSON.stringify(M.treeTransforms(ref, 16, 0.5, 5, 4)) && JSON.stringify(t.trunkScale) === JSON.stringify(expect.trunkScale) &&
   JSON.stringify(t.crownScale) === JSON.stringify(expect.crownScale) && t.crownYOffset === 4 - ref.crownBaseM * expect.crownScale[1],
   'assetTreeTransforms = treeTransforms: trunk D/d, H/h; crown R/r and (H - B) / (h - b), lifted so the crown spans B..H');
+// Option (a) open-grown oak stretch cap: year-25 H=10.79, D=0.152, R=1.23, B=4.10 avoids ~2.5x vertical column stretch.
+const tHarm = M.treeTransforms(ref, 10.79, 0.152, 1.23, 4.10, { maxCrownStretch: M.OPEN_OAK_MAX_CROWN_STRETCH });
+const tWide = M.treeTransforms(ref, 16, 0.68, 6, 3, { maxCrownStretch: M.OPEN_OAK_MAX_CROWN_STRETCH });
+ok(M.OPEN_OAK_MAX_CROWN_STRETCH === 1.25 && G.OPEN_OAK_MAX_CROWN_STRETCH === M.OPEN_OAK_MAX_CROWN_STRETCH &&
+  Math.abs(tHarm.crownScale[1] / tHarm.crownScale[0] - M.OPEN_OAK_MAX_CROWN_STRETCH) < 1e-12 &&
+  tHarm.crownScale[0] > 1.23 / ref.crownRadiusM && tHarm.trunkScale[1] === 10.79 / ref.heightM &&
+  tHarm.crownYOffset === 4.10 - ref.crownBaseM * tHarm.crownScale[1] &&
+  tWide.crownScale[0] === 1 && tWide.crownScale[1] === 1,
+  'treeTransforms maxCrownStretch (Option (a)): caps year-25 open-grown oak stretch at 1.25 while keeping trunk H/D and crown B..H exact, and leaves wide mature open oaks untouched');
 
 // ---- D. Safe fallbacks -------------------------------------------------------------------------------------------------
 ok(manifest.entryFor('downy-birch') === null && manifest.referenceFor('downy-birch', 'mature') === null && manifest.formOfVariant('downy-birch', 'mature') === null &&

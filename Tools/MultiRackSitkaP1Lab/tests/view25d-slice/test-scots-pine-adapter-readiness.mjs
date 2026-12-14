@@ -166,15 +166,11 @@ const isAssetGround = (g) => typeof g === 'string' && g.startsWith('asset:');
 {
   const c = await mountCase('staggered');
   const cold = c.state();
-  // 27 'core'-bucket images since oak Pass 3 (2026-12-12): CORE = the 11 V2 textures (the V2 Sitka bark normal is again the V2
-  // block's own image, so the V2 deadwood never waits for another group) + 6 ground; TREES = 10 realistic textures (Sitka bark and
-  // needles, oak Pass 3 bark / bark normal / leaf atlas / leaf atlas normal, beech Pass 3 bark / bark normal / leaf atlas / leaf
-  // atlas normal; the three Sitka impostor atlases went with LOD2; the
-  // realistic Sitka bark normal is the pine lower-bark image, shared from the PINE group, never loaded twice).
+  // 29 'core'-bucket images since Sitka Pass 6 + Oak Pass 4 (2026-12-14): CORE = 11 V2 + 6 ground = 17; TREES = 12 (4 per species).
   const treesProv = JSON.parse(readFileSync(join(dir, 'assets/trees-provenance.json'), 'utf8'));
   const treesUriLens = new Set(treesProv.embeddedTextures.filter((t) => t.embedded).map((t) => ('data:' + t.mime + ';base64,').length + 4 * Math.ceil(t.bytes / 3)));
   const parkedTrees = c.parked.core.length > 0 ? c.parked.coreLens.filter((n) => treesUriLens.has(n)).length : 0;
-  ok(c.parked.core.length === 27 && parkedTrees === 10 && c.parked.pine.length === 6 && c.parked.paths.length === 6 && cold.v2 === 'hidden' && cold.pineDraw === 'hidden' &&
+  ok(c.parked.core.length === 29 && parkedTrees === 12 && c.parked.pine.length === 6 && c.parked.paths.length === 6 && cold.v2 === 'hidden' && cold.pineDraw === 'hidden' &&
     !isAssetGround(cold.ground) && cold.proceduralPineCrowns === 0 && cold.proceduralCrowns === 0 && cold.rebuilds === 0 && cold.paths === 'pending' && !cold.pathsDrawn && cold.pathsMeshes.length === 0,
     `staggered: cold mount parks 17 CORE + ${parkedTrees} TREES (in the 'core' bucket) + 6 pine + 6 paths-road images; V2 hidden (no procedural flash), ground ${cold.ground}, pine hidden, no procedural crown at all, path / road layer pending and absent`);
   const rendersBefore = renderCalls;

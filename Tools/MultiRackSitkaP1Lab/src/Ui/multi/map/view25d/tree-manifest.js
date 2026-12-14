@@ -31,14 +31,29 @@ export function isUsableReference(ref) {
   return ref.crownBaseM < ref.heightM;
 }
 
+// Display-layer aspect-stretch ceiling for open-grown sessile oak crowns (Owner Ruling Option (a), 2026-12-14).
+// Prevents an open-grown oak model (naturally broad dome, ref (h - b) / r ~ 2.17) from stretching vertically into a narrow
+// column when engine crownRadiusM is narrow relative to crown depth (H - B). Presentation only; zero flow back to the engine.
+export const OPEN_OAK_MAX_CROWN_STRETCH = 1.25;
+
 // Exact living-tree transform for a supplied model (reference dimensions h, d, r, b; authoritative engine H, D, R, B).
-// Trunk and crown are scaled independently, never uniformly: trunk [D/d, H/h, D/d]; crown [R/r, sy, R/r] with
-// sy = (H - B) / (h - b), lifted by B - b * sy in local tree space so the crown spans exactly B..H with radius R.
-export function treeTransforms(ref, H, D, R, B) {
+// Trunk and crown are scaled independently, never uniformly: trunk [D/d, H/h, D/d]; crown [sx, sy, sx] with
+// sy = (H - B) / (h - b), lifted by B - b * sy in local tree space so the crown spans exactly B..H.
+// By default sx = R / r (exact engine crown radius). When options.maxCrownStretch > 0 is supplied (open-grown oak),
+// sx = max(R / r, sy / maxCrownStretch) so vertical-to-horizontal stretch sy / sx never exceeds maxCrownStretch,
+// harmonising the crown against its manifest reference aspect ratio while keeping trunk H/D and crown B..H anchored to engine values.
+export function treeTransforms(ref, H, D, R, B, options) {
   const sy = (H - B) / (ref.heightM - ref.crownBaseM);
+  let sx = R / ref.crownRadiusM;
+  const maxStretch = options && Number.isFinite(options.maxCrownStretch) && options.maxCrownStretch > 0
+    ? options.maxCrownStretch : null;
+  if (maxStretch !== null && sy > 0) {
+    const minSx = sy / maxStretch;
+    if (minSx > sx) sx = minSx;
+  }
   return {
     trunkScale: [D / ref.dbhM, H / ref.heightM, D / ref.dbhM],
-    crownScale: [R / ref.crownRadiusM, sy, R / ref.crownRadiusM],
+    crownScale: [sx, sy, sx],
     crownYOffset: B - ref.crownBaseM * sy,
   };
 }
