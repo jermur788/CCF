@@ -32,7 +32,7 @@ export function isUsableReference(ref) {
 }
 
 // Display-layer aspect-stretch ceiling for open-grown sessile oak crowns (Owner Ruling Option (a), 2026-12-14).
-// Prevents an open-grown oak model (naturally broad dome, ref (h - b) / r ~ 2.17) from stretching vertically into a narrow
+// Prevents an open-grown oak model (naturally broad dome, ref (h - b) / r ~ 1.82) from stretching vertically into a narrow
 // column when engine crownRadiusM is narrow relative to crown depth (H - B). Presentation only; zero flow back to the engine.
 export const OPEN_OAK_MAX_CROWN_STRETCH = 1.25;
 

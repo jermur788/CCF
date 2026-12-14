@@ -8,7 +8,7 @@
 //      crownRadiusM = manifest visible crown radius, crownBaseM / dbhM measured by pack-trees.py); the three art variants alias
 //      the woodland form and beech:open is the open-grown form; tier 0 only; one bark + one leaf material (0.45 two-sided
 //      cut-out); the four shared PNGs (both GLBs reference them by URI) embedded ONCE; the Pass 4 R6 fallback is recorded with
-//      its content pin and commit; every Sitka spruce Pass 6 / oak Pass 4 model decodes exactly as pinned; the beech form uses the
+//      its content pin and commit; every Sitka spruce Pass 7 / oak Pass 5 model decodes exactly as pinned; the beech form uses the
 //      oak exposed-boundary rule (no separate beech rule);
 //   B. rack exposure: beeches whose engine crown reaches a TRUE exposed boundary of their rack draw the open-grown form, the others
 //      (interior, beside a boundary shared with an adjoining rack, at internal boundaries of five adjoining racks) the woodland
@@ -84,15 +84,15 @@ const BEECH_DIGESTS = {
 // The Pass 4 R6 fallback (pack-trees.py --beech-pass 4): its beech content pin and the commit whose geometry.js holds its bytes.
 const P4_FALLBACK = { contentSha256: 'b8ede77f14947e0147e3a63bb7406b3c76341e12819f09add29a56d86bd3bc35', commit: '11d7467fe5ff89c5af345b418d0a4a2e293ddc67',
   treesBlockSha256: 'f608761f7c8884e13e0926a7d1c698e3a77be72e25b646e91f29cdabc94a2cf2' };
-// Decoded Sitka Pass 6 and oak Pass 4 TREES models (updated by view25d-sitka-p6-oak-p4-20261214; checked in U27 / U28).
+// Decoded Sitka Pass 7 and oak Pass 5 TREES models (updated by view25d-oak-p5-sitka-p7-20261214; checked in U27 / U28).
 const OTHER_TREES = {
-  'sessile-oak:dominant:0': '4ebc6e0bbd0e77e68792734e190bb49f2822b57278c4f6ff46c9a8f6f91f65ed',
-  'sessile-oak:mature:0': '590d39db48966b3f67ba06ab83949f503634aa48b99968f53cfd424af2497b72',
-  'sessile-oak:open:0': 'fc75fe90113d8983b2d6f037cdaabd4fe5bb4fdad251a37f422be638f1947feb',
-  'sessile-oak:suppressed:0': 'ac6a6ac5d231374c567c739121dcbf3ae77002a7d77360c979ca7387c79cea77',
-  'sitka-spruce:dominant:0': '60702186fe77d0c8aa7730744ed23cd522000597e8eca4c7b5c4af16a1296526',
-  'sitka-spruce:mature:0': '226770d2ae763627bad7659dd4f3a22e1526be396d12a3dd10cc2e1df77465e3',
-  'sitka-spruce:suppressed:0': 'ba6b74dd5cd34e12ea4e5a0f7ee8653366da6cd24d6efd8ef52d63b6572c56fa',
+  'sessile-oak:dominant:0': 'af2b02bcd1742a08e7420aeb59130503b4baeaf79ea6a54d6e247045f2ec0664',
+  'sessile-oak:mature:0': 'b7133d104f85e8ceff214ca91f40e5b6e10782e6b953a936743a6d3395701825',
+  'sessile-oak:open:0': 'e521b54a745b4717cf30de9508440d162237c8fc421681425121f2fe579152ba',
+  'sessile-oak:suppressed:0': '81e827b436407acdc94736c8245a52fd256b1ed861e10d06f965e355b28168c9',
+  'sitka-spruce:dominant:0': '567355a9502a7207f21fb15c22ba33e847dee7ed615c6d04cc66e18cd4c40720',
+  'sitka-spruce:mature:0': '3b013b6e1dfa9552ff31bf4b41c08a2bd2470ee922643da9c7b81c8c120fc7e4',
+  'sitka-spruce:suppressed:0': '44c173fca1882898648d708b08bf7d9b2a146c2dabef2373eaa10e1793ac330a',
 };
 const modelDigest = (m) => {
   const h = createHash('sha256');
@@ -216,7 +216,7 @@ ok(beechTex.length === 4 && beechTex.every((t) => t.embedded && t.file === TEXTU
 const images = b5.images;
 ok(Object.keys(images).length === 4 && Object.values(images).every((im) => JSON.stringify(im.referencedBy) === JSON.stringify([PINS.interior.file, PINS.open.file]) &&
   treesProv.source.textureSha256[im.file] === im.sha256 && beechTex.some((t) => t.file === im.file && t.sha256 === im.sha256)) &&
-  !Object.keys(trees.textureMeta).some((k) => /beech.*(mr|rough|metal)/.test(k)) && Object.keys(treesProv.source.textureSha256).filter((k) => k.includes('textures/')).length === 4,
+  !Object.keys(trees.textureMeta).some((k) => /beech.*(mr|rough|metal)/.test(k)) && Object.keys(treesProv.source.textureSha256).filter((k) => k.includes('textures/')).length === 12,
   'both GLBs reference the same four PNGs by relative URI (exports/textures/); there are no metallic-roughness maps');
 const p4 = treesProv.europeanBeechPass4Fallback;
 ok(b5.status === b5.integration.status && /OWNER APPROVED/.test(b5.status) && b5.integration.date === '2026-12-14' && !('europeanBeechPass4' in treesProv) &&
@@ -229,7 +229,7 @@ ok(b5.status === b5.integration.status && /OWNER APPROVED/.test(b5.status) && b5
 ok(Object.entries(OTHER_TREES).every(([k, digest]) => modelDigest(trees.models[k]) === digest) &&
   Object.entries(BEECH_DIGESTS).every(([k, digest]) => modelDigest(trees.models[k]) === digest) &&
   Object.keys(trees.models).filter((k) => !k.startsWith('beech:')).length === 7,
-  'all 7 Sitka spruce Pass 6 and oak Pass 4 TREES models decode as pinned (unchanged), and the 4 beech Pass 5 keys decode to their pinned digests');
+  'all 7 Sitka spruce Pass 7 and oak Pass 5 TREES models decode as pinned, and the 4 beech Pass 5 keys decode to their pinned digests');
 const geometryCode = codeText;
 ok(G.beechGrowthFormAt === undefined && G.BEECH_OPEN_VARIANT === undefined && !/beechGrowthFormAt|BEECH_EDGE_|BEECH_OPEN_|BEECH_EXPOSURE|beech:edge|beech_interior/.test(geometryCode) &&
   geometryCode.includes('const exposedFormSpecies = sid === OAK_SPECIES_ID || sid === BEECH_SPECIES_ID;') &&
@@ -428,9 +428,9 @@ ok(beechMats.size === 2 && [...beechMats].map((m) => m.name).sort().join(',') ==
       JSON.stringify(f.model.materials) === JSON.stringify(modelOf(form).primitives.map((p) => (p.texture === 'beech-foliage' ? 'asset-beech-foliage' : 'asset-beech-realistic-bark')));
   }) &&
   !('singleModel' in d.trees.beech) && !('retiredForms' in d.trees.beech) && !('model' in d.trees.beech) &&
-  d.trees.beech.textures.length === 4 && d.livingDrawSource[BEECH] === 'trees' && d.trees.oak.draws === 'pass4' && d.trees.sitka.draws === 'pass6' &&
+  d.trees.beech.textures.length === 4 && d.livingDrawSource[BEECH] === 'trees' && d.trees.oak.draws === 'pass5' && d.trees.sitka.draws === 'pass7' &&
   ART.every((v) => d.trianglesPerTree[BEECH][v] === modelOf('interior').triangles),
-  'every beech of both forms shares ONE bark and ONE leaf material (zero per-tree / per-form copies); modelFor(beech, edge) is null; asset diagnostics report draws=pass5, both forms (tier-0 pin, triangles, materials, reference) and the four textures next to oak pass4 / Sitka pass6');
+  'every beech of both forms shares ONE bark and ONE leaf material (zero per-tree / per-form copies); modelFor(beech, edge) is null; asset diagnostics report draws=pass5, both forms (tier-0 pin, triangles, materials, reference) and the four textures next to oak pass5 / Sitka pass7');
 prims.setCrownOpacity(true);
 const beechFoliage = prims.assets.foliageMaterials.filter((m) => m.name === 'asset-beech-foliage');
 const reduced = beechFoliage.length === 1 && beechFoliage.every((m) => m.transparent && m.opacity < 1 && !m.depthWrite);

@@ -2,13 +2,14 @@
 # CCF Multi-2D — Angled 2.5D Stand View slice: native-Linux runner (no Windows node, no wslpath, no Edge).
 # Same server pattern as run-view25d-slice-edge.sh (scratch fixture copy, XDG_DATA_HOME per server, flat + a
 # CCF_TEST_SYNTHETIC_SLOPE server), but everything runs on the Linux node in PATH and a Chromium binary:
-#   1. the deterministic Node unit tests U01-U30 (procedural species / logs, Scots pine, workshop deadwood / regen packs,
+#   1. the deterministic Node unit tests U01-U31 (procedural species / logs, Scots pine, workshop deadwood / regen packs,
 #      the shared opening-introduction helper, the walking path / gravel road layer, the Option 3 countryside surround,
 #      and the playtest fixes: realistic Sitka / oak / beech, earthy central rack vs outside gravel, hedge entrance, badges,
 #      plus the nav / regen slice: Regeneration light overlay, no procedural flash, strategy-game camera controls, and the
-#      Crop Tree inspection inside the stand view; U26 Hedgerow Foundation banks; U27 Sitka spruce Pass 6 (3 single-tier forms);
-#      U28 sessile oak Pass 4 (woodland + open-grown masters, COLOR_0 preservation, Option (a) open-grown scaling);
-#      U29 European beech Pass 5 (woodland + open-grown, one full-quality tier); U30 per-mount scene material reuse);
+#      Crop Tree inspection inside the stand view; U26 Hedgerow Foundation banks; U27 Sitka spruce Pass 7 (3 single-tier forms);
+#      U28 sessile oak Pass 5 (woodland + open-grown masters, COLOR_0 preservation, Option (a) open-grown scaling);
+#      U29 European beech Pass 5 (woodland + open-grown, one full-quality tier); U30 per-mount scene material reuse;
+#      U31 oak and Sitka stem joints in stand and inspection copies);
 #   2. drive-view25d-slice.mjs (EDGE -> Chromium wrapper with --no-sandbox) at each viewport in VIEWPORTS.
 # The driver closes the Three-Page Opening Introduction through its real buttons and bootstraps a blank start through the
 # standard woodland/new path, so a fresh server no longer times out at "fresh 2D load".
@@ -78,12 +79,12 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   # Hedgerow Foundation banks (2026-12-09): HEDGEBANK payload, alpha-to-coverage foliage, bank layout through the hedgerow
   # trees, end-caps, ground contact, LOD, disposal and the adapter lifecycle.
   run_unit U26 test-hedgerow-foundation.mjs
-  # Sitka spruce Pass 6 (2026-12-14): three single-tier full-detail GLBs, deduplicated 1k/2k PNGs, exact manifest refs,
+  # Sitka spruce Pass 7 (2026-12-14): three single-tier full-detail GLBs, deduplicated 1k/2k PNGs, exact manifest refs,
   # +X edge facing, cold-mount deadwood guard, picking / diagnostics, TREES failure fallback.
-  run_unit U27 test-sitka-pass6.mjs
-  # Sessile oak Pass 4 (2026-12-14): two single-tier master GLBs (18k / 22k; 12k ignored), deduplicated maps, COLOR_0
+  run_unit U27 test-sitka-pass7.mjs
+  # Sessile oak Pass 5 (2026-12-14): two single-tier master GLBs (29,316 / 35,232), deduplicated maps, COLOR_0
   # preservation + vertexColors, Option (a) open-grown scaling fix, adjoining-racks boundary rule, cold-mount deadwood, picking / diagnostics.
-  run_unit U28 test-oak-pass4.mjs
+  run_unit U28 test-oak-pass5.mjs
   # European beech Pass 5 (2026-12-14; replaces the Pass 4 R6 suite, R6 stays the packer's --beech-pass 4 fallback): the woodland
   # and exposed open-grown GLBs at one full-quality tier (pins, display references, four shared PNGs embedded once, P4 fallback
   # record), open-grown only at true exposed rack boundaries (adjoining / internal rack boundaries stay woodland), engine-driven
@@ -93,6 +94,7 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   # Wave 2 Repair 2 (F-08, 2026-12-12): scene rebuilds reuse the mount's ground, rack border / grid, MG line and competitor-badge
   # materials (no WebGL program release and recompile per rebuild); mount teardown releases them exactly once.
   run_unit U30 test-scene-material-reuse.mjs
+  run_unit U31 test-oak-sitka-joints.mjs
 fi
 
 if [[ "${SKIP_DRIVE:-0}" == 1 ]]; then

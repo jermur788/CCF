@@ -1,13 +1,7 @@
 #!/usr/bin/env node
-// U28 — sessile oak Pass 4 in the Angled 2.5D stand view (task view25d-sitka-p6-oak-p4-20261214; supersedes Pass 3).
+// U28 — sessile oak Pass 5 in the Angled 2.5D stand view (task view25d-oak-p5-sitka-p7-20261214; supersedes Pass 4).
 // Fast deterministic Node checks (mock Image, fake WebGL renderer; no browser, no GPU):
-//   A. SINGLE TIER: the two locked Pass 4 master GLBs (woodland 18,000 tris, open 21,999 tris; exports/candidates/*-12k.glb
-//      ignored) decode at tier 0 with exact manifest pins, byte sizes, per-node triangles and reference dims (20/0.40/8.0/3.2
-//      and 16/0.68/3.0/6.0 m); the 4 shared Lambert maps (1k bark albedo/normal, 2k leaf albedo/normal) are deduplicated and
-//      embedded ONCE across both forms and all instances; oak_bark_mr_1k and oak_leaf_mr_1k are verified only; Beech Pass 5 pinned;
-//   A2. CRITICAL COLOR_0 PRESERVATION: oak Pass 4 uses a bright leaf atlas darkened via per-vertex COLOR_0 into calibrated overcast
-//       Irish green — verify COLOR_0 is non-stripped, non-uniform and darkened on both woodland and open crowns and crown wood, and
-//       that vertexColors: true is active on both stand and hedgerow Three.js oak crown materials;
+//   A. Check both workshop GLBs, their references, deduplicated maps, linear COLOR_0 and runtime vertex colours.
 //   B. FORM SELECTION & OPTION (a) OPEN-GROWN SCALING FIX: adjoining-racks exposed-boundary rule preserved (interior / shared
 //      boundaries stay woodland; exposed outer boundaries draw open-grown; hedgerow oaks keep woodland inside surround clearance);
 //      Option (a) prevents extreme vertical-to-horizontal crown stretch on open-grown oak instances across realistic 25-year and
@@ -16,7 +10,7 @@
 //   C. no LOD switching at any pan/zoom;
 //   D. cold-mount deadwood guard: oak stumps / snags / logs draw from their own V2 bark / cut-end textures while TREES textures
 //      are pending; shared bark / branch / foliage materials sample the 4 deduplicated oak maps;
-//   E. picking and diagnostics report pass4, tier 0, source GLB, openCrownMaxStretch; Crown Transparency scales 0.50 cutoff and
+//   E. picking and diagnostics report pass5, tier 0, source GLB, openCrownMaxStretch; Crown Transparency scales 0.50 cutoff and
 //      restores 0.50 exactly;
 //   F. TREES texture failure falls back cleanly to V2 living oak.
 import assert from 'node:assert/strict';
@@ -45,22 +39,21 @@ const treesProv = prov('trees-provenance.json');
 const OAK = 'sessile-oak';
 const ART = ['mature', 'dominant', 'suppressed'];
 
-// Sessile oak Pass 4 locked master exports (exports/asset-manifest.json & exports/SHA256SUMS.txt).
+// Sessile oak Pass 5 workshop exports (exports/asset-manifest.json & exports/SHA256SUMS.txt).
 const PINS = {
-  interior: ['exports/sessile-oak-woodland-pass4.glb', [1206, 16794], 6834176, '092cd7c69c6946dccb1e80dee7f0ac875a88632f31828c46c5962fd7b73d7e72'],
-  open: ['exports/sessile-oak-open-pass4.glb', [882, 21117], 7158204, '2da6c72a1b917932b6be45fa679ed62839b84024d1f3df3d1a6679d038f24768'],
+  interior: ['exports/sessile-oak-woodland-pass5.glb', [1632, 27684], 1563600, '5c0adf5cf002f454e5b6dcd63a16d1d342e5e20cf8a089cbc127d06c3ff9259f'],
+  open: ['exports/sessile-oak-open-pass5.glb', [1120, 34112], 1927916, '80127243d44c2cfb0bfc08e9213175e3adde2651e0a5a1a553bee949916686af'],
 };
 const REF = {
-  interior: { heightM: 20.0, dbhM: 0.4, crownBaseM: 8.0, crownRadiusM: 3.2 },
-  open: { heightM: 16.0, dbhM: 0.68, crownBaseM: 3.0, crownRadiusM: 6.0 },
+  interior: { heightM: 19.46, dbhM: 0.594, crownBaseM: 6.75, crownRadiusM: 4.262 },
+  open: { heightM: 15.67, dbhM: 0.931, crownBaseM: 1.938, crownRadiusM: 7.525 },
 };
 const TEXTURES = {
-  'sessile-oak-bark': ['glb-image:oak_bark_basecolor_1k', 371335, '35e4a3cd8abed2b3060dc33fdc678366fab84e15ae11980cd336b37878169fee', 'color', '1024x1024'],
-  'sessile-oak-bark-normal': ['glb-image:oak_bark_normal_1k', 700552, '2ba45a8c31ccf1c372060506d74910bad729f1b9fbc0e7fe4a570af8728e6997', 'normal', '1024x1024'],
-  'sessile-oak-foliage': ['glb-image:oak_leaf_basecolor_2k', 3947638, 'b9ddd1b006b12bcd0a167fccba30a5a763616397eda2794f2396f5eb6f4d1c35', 'cutout', '2048x2048'],
-  'sessile-oak-foliage-normal': ['glb-image:oak_leaf_normal_2k', 440864, 'abdc94a647565a7397f54615ba63b0845208e0fe4c5ba276ff890a05088053b5', 'normal', '2048x2048'],
+  'sessile-oak-bark': ['exports/textures/5f3565ac74e1e15eb986.png', 2693516, '5f3565ac74e1e15eb98665c99624373cfb74abbbb4d0951a63ef7d7e6e351ba6', 'color', '1280x1280'],
+  'sessile-oak-bark-normal': ['exports/textures/dd824e01068495d6b19c.png', 3511048, 'dd824e01068495d6b19c4ec43f965e01853fac0ada1166113f1dd9c9b36b5c88', 'normal', '1280x1280'],
+  'sessile-oak-foliage': ['exports/textures/8fe83c830766edbe20d6.png', 3660490, '8fe83c830766edbe20d6e84d8d3c1fe9c5983823893e4a76a3574132e787793d', 'cutout', '2048x2048'],
+  'sessile-oak-foliage-normal': ['exports/textures/0566191adb776805c3e0.png', 3954095, '0566191adb776805c3e05b02cbdcb01585d166c9ecf878f306ab6b1147ffbd22', 'normal', '2048x2048'],
 };
-const NOT_EMBEDDED = ['oak_bark_mr_1k', 'oak_leaf_mr_1k'];
 // European beech Pass 5 digests (view25d-beech-pass5-20261214).
 const BEECH_BASE = {
   'beech:dominant:0': '49ec906f0c3ea953c4f85dda9931779ee9a404871a7e0ff01ddc48f1f0d46109',
@@ -115,10 +108,10 @@ const geometryText = readFileSync(join(dir, 'geometry.js'), 'utf8');
 const geometryCode = geometryText.slice(0, geometryText.indexOf('// ==== BEGIN GENERATED ASSET PAYLOAD'));
 const metaLine = geometryText.split('\n').find((l) => l.startsWith('const TREES_PAYLOAD_META = '));
 const meta = JSON.parse(metaLine.slice('const TREES_PAYLOAD_META = '.length, -1));
-const oak4 = treesProv.sessileOakPass4;
+const oak5 = treesProv.sessileOakPass5;
 const treesBlock = geometryText.slice(geometryText.indexOf('// ==== BEGIN GENERATED TREES PAYLOAD'), geometryText.indexOf('// ==== END GENERATED TREES PAYLOAD'));
 
-// ---- A. Payload: two master GLBs, pins, budgets, exact references, deduplicated textures; 12k ignored; Beech untouched ----
+// ---- A. Payload: two GLBs, pins, display references, deduplicated textures; Beech untouched ----
 const trees = G.decodeTreesPayload();
 const keyOf = (form) => `${OAK}:${form === 'open' ? 'open' : 'mature'}:0`;
 let formChecks = 0;
@@ -131,11 +124,11 @@ for (const form of ['interior', 'open']) {
   assert.equal(treesProv.source.glbSha256[file], pin, form + ' provenance pin');
   assert.deepEqual([stat.triangles.Trunk, stat.triangles.Crown], nodeTris, form + ' Trunk / Crown triangles');
   assert.equal(m.triangles, nodeTris[0] + nodeTris[1], form + ' triangles');
-  assert.ok(m.triangles >= 12000 && m.triangles <= 24000, form + ' inside 12k-24k master budget');
+  assert.equal(m.triangles, form === 'open' ? 35232 : 29316);
   assert.equal(stat.bytes, bytes, form + ' bytes');
-  assert.equal(oak4.forms[form].file.bytes, bytes, form + ' provenance bytes');
+  assert.equal(oak5.forms[form].file.bytes, bytes, form + ' provenance bytes');
   assert.deepEqual({ ...m.reference }, REF[form], form + ' reference');
-  assert.deepEqual(oak4.forms[form].reference, REF[form], form + ' provenance reference');
+  assert.deepEqual(oak5.forms[form].reference, REF[form], form + ' provenance reference');
   assert.deepEqual(meta.oak.forms[form].reference, REF[form], form + ' packed meta reference');
   assert.equal(m.growthForm, form, form + ' growth form');
   assert.equal(m.impostor, false, form + ' not impostor');
@@ -146,13 +139,13 @@ for (const form of ['interior', 'open']) {
 const oakPinned = Object.keys(treesProv.source.glbSha256).filter((f) => f.includes('sessile-oak'));
 ok(formChecks === 2 && JSON.stringify(oakPinned.sort()) === JSON.stringify([PINS.interior[0], PINS.open[0]].sort()) &&
   !oakPinned.some((f) => /candidates|12k|lod[12]\.glb$/.test(f)) && !('sessileOakPass3' in treesProv) &&
-  JSON.stringify(meta.treeLods) === '[0]' && oak4.notPacked.length === 2,
-  'the two Oak Pass 4 master GLBs decode at tier 0 (woodland 18,000 tris / 6,834,176 B; open 21,999 tris / 7,158,204 B); exports/candidates/*-12k.glb ignored');
+  JSON.stringify(meta.treeLods) === '[0]',
+  'Oak Pass 5 woodland and open exports at full detail, no extra tiers');
 
 ok(ART.every((v) => trees.models[`${OAK}:${v}:0`].source === PINS.interior[0] && trees.models[`${OAK}:${v}:0`].growthForm === 'interior' &&
   JSON.stringify(trees.models[`${OAK}:${v}:0`].reference) === JSON.stringify(trees.models[keyOf('interior')].reference)) &&
-  meta.oak.pass === 4 && !('revision' in meta.oak) && JSON.stringify(meta.oak.formOfVariant) === '{"dominant":"interior","mature":"interior","open":"open","suppressed":"interior"}',
-  'the three art variants alias woodland Pass 4 and sessile-oak:open:0 carries open-grown Pass 4 (oak block pass 4)');
+  meta.oak.pass === 5 && !('revision' in meta.oak) && JSON.stringify(meta.oak.formOfVariant) === '{"dominant":"interior","mature":"interior","open":"open","suppressed":"interior"}',
+  'the three art variants alias woodland Pass 5 and sessile-oak:open:0 carries open-grown Pass 5 (oak block pass 5)');
 
 const manifest = G.treeManifest();
 const sameRef = (a, b) => Boolean(a && b) && ['heightM', 'dbhM', 'crownBaseM', 'crownRadiusM'].every((k) => a[k] === b[k]) && Object.keys(a).length === 4;
@@ -161,17 +154,17 @@ ok(['interior', 'open'].every((form) => {
   const r = REF[form], e = env(form);
   return sameRef(manifest.referenceFor(OAK, form === 'open' ? 'open' : 'dominant'), r) &&
     Math.abs(e.crownYMin - r.crownBaseM) <= 0.002 && Math.abs(e.crownYMax - r.heightM) <= 0.002 &&
-    Math.abs(e.crownGeometryMaxRadius - r.crownRadiusM) <= 0.002 && Math.abs(e.trunkYMin + 0.05) <= 0.002;
-}) && oak4.trunkBurialM === 0.05 && meta.oak.trunkBurialM === 0.05,
-  `the tree manifest registers exact Pass 4 references (woodland 20/0.4/8/3.2, open 16/0.68/3/6 m) matching the packed geometry envelope`);
+    Math.abs(e.crownGeometryMaxRadius - (form === 'open' ? 8.4918 : 4.8602)) <= 0.002 && Math.abs(e.trunkYMin + 0.05) <= 0.002;
+}) && oak5.trunkBurialM === 0.05 && meta.oak.trunkBurialM === 0.05,
+  'Oak Pass 5 references, measured maximum reach and 5 cm stem burial match the exports');
 
 const mats = meta.materials;
 ok(!Object.keys(mats).some((k) => /impostor/.test(k)) && !('impostorLod' in meta.oak) &&
   mats['sessile-oak-branch'].texture === 'sessile-oak-bark' && mats['sessile-oak-bark'].normalScale === 1 && mats['sessile-oak-branch'].normalScale === 1 &&
   mats['sessile-oak-bark'].alpha === 'OPAQUE' && mats['sessile-oak-foliage'].alpha === 'MASK' && mats['sessile-oak-foliage'].alphaCutoff === 0.5 &&
-  mats['sessile-oak-foliage'].doubleSided === true && mats['sessile-oak-foliage'].normalScale === 1 &&
+  mats['sessile-oak-foliage'].doubleSided === true && mats['sessile-oak-foliage'].normalScale === 0.88 &&
   JSON.stringify(Object.keys(mats).filter((k) => k.startsWith(OAK + '-')).sort()) === '["sessile-oak-bark","sessile-oak-branch","sessile-oak-foliage"]',
-  'three oak runtime materials: trunk bark and crown boughs on shared 1k bark maps (normal 1.0), foliage MASK 0.50 double-sided with 2k leaf normal (1.0)');
+  'three oak runtime materials: trunk bark and crown boughs on shared 1280px bark maps (normal 1.0), foliage MASK 0.50 double-sided with 2k leaf normal (0.88)');
 
 const oakTex = treesProv.embeddedTextures.filter((t) => t.key.startsWith(OAK + '-'));
 ok(oakTex.length === 4 && oakTex.every((t) => {
@@ -179,15 +172,17 @@ ok(oakTex.length === 4 && oakTex.every((t) => {
   return t.embedded && t.file === file && t.bytes === bytes && t.sha256 === pin && t.role === role && t.size === size &&
     t.byteIdenticalToGlbImageIn === 2 && treesProv.source.textureSha256[file] === pin && trees.textureMeta[t.key].uriBytes > 0 &&
     treesBlock.split(JSON.stringify(t.key) + ': { meta:').length - 1 === 1;
-}) && Object.keys(oak4.glbImages).length === 6 && Object.values(oak4.glbImages).every((im) => im.inFiles.length === 2) &&
-  JSON.stringify(oak4.notEmbeddedImages) === JSON.stringify(NOT_EMBEDDED) &&
-  NOT_EMBEDDED.every((n) => !treesBlock.includes(oak4.glbImages[n].sha256)),
-  'the four shared oak Lambert maps (5,460,389 B) are deduplicated and embedded ONCE across both forms; oak_bark_mr_1k and oak_leaf_mr_1k verified only and omitted');
+}) && Object.keys(oak5.images).length === 4 && Object.values(oak5.images).every((im) => im.referencedBy.length === 2),
+  'Four shared sessile-oak PNGs embedded once across 2 forms');
+const locked = treesProv.sessileOakPass4Fallback;
+ok(locked.contentSha256 === '6d23f997e5a0e8576fbab7d60698e4e498d9cab7696b5a4164d87202f0f1cd8a' &&
+  locked.packedAt.commit === '3d5777d3fef1e70a89c59ba29d0dbd10b640d04d' && Object.keys(locked.glbSha256).length === 2,
+  'Locked oak-pass4 fallback is pinned to the previous payload');
 
 ok(Object.entries(BEECH_BASE).every(([k, digest]) => modelDigest(trees.models[k]) === digest),
   'all 4 European beech Pass 5 models decode to their pinned digests');
 
-// ---- A2. CRITICAL: Oak Pass 4 COLOR_0 vertex-colour preservation & Three.js vertexColors: true ----------------------------
+// ---- A2. CRITICAL: Oak Pass 5 COLOR_0 vertex-colour preservation & Three.js vertexColors: true ----------------------------
 const prims = G.createSharedPrimitives();
 {
   const statsOf = (arr) => {
@@ -208,10 +203,10 @@ const prims = G.createSharedPrimitives();
     const boughStats = statsOf(rawBough.color);
     const geoColor = rtLeaf.geometry.getAttribute('color');
     assert.ok(geoColor && geoColor.count === rawLeaf.vertexCount && geoColor.itemSize === 3, form + ' Three.js geometry carries COLOR_0 attribute');
-    // Bright leaf atlas is darkened down to calibrated overcast Irish green via COLOR_0 (mean ~0.07-0.09, min < 0.02, max > 0.6)
-    assert.ok(leafStats.min < 0.02 && leafStats.max > 0.6 && leafStats.max - leafStats.min > 0.6 && leafStats.mean > 0.02 && leafStats.mean < 0.20,
-      form + ' oak crown foliage COLOR_0 non-uniform and darkened: ' + JSON.stringify(leafStats));
-    assert.ok(boughStats.mean < 0.15 && boughStats.max > boughStats.min + 0.05, form + ' oak crown bough COLOR_0 darkened');
+    assert.ok(leafStats.min < 0.06 && leafStats.max === 1 && leafStats.mean > 0.26 && leafStats.mean < 0.28,
+      form + ' oak leaf shading: ' + JSON.stringify(leafStats));
+    assert.ok(boughStats.mean > 0.23 && boughStats.mean < 0.26 && boughStats.max - boughStats.min > 0.32,
+      form + ' oak branch shading');
     assert.equal(rtLeaf.material.vertexColors, true, form + ' Three.js oak crown foliage material has vertexColors: true');
     assert.equal(rtBough.material.vertexColors, true, form + ' Three.js oak crown bough material has vertexColors: true');
     assert.equal(rtTrunk.material.vertexColors, true, form + ' Three.js oak trunk material has vertexColors: true');
@@ -220,7 +215,7 @@ const prims = G.createSharedPrimitives();
   const hedgeLeaf = hedgeOak.primitives.find((p) => p.role === 'foliage');
   ok(hedgeOak.source === PINS.interior[0] && Boolean(hedgeLeaf.geometry.getAttribute('color')) && hedgeLeaf.material.vertexColors === true &&
     hedgeLeaf.material.alphaTest === 0.5,
-    'CRITICAL COLOR_0: woodland & open oak crowns preserve non-stripped, non-uniform darkened vertex colours (mean < 0.20, spread > 0.60) with vertexColors: true active on both stand and hedgerow Three.js materials');
+    'CRITICAL COLOR_0: woodland & open oak crowns preserve non-uniform vertex colours (leaf mean 0.26 to 0.28) with vertexColors: true active on both stand and hedgerow Three.js materials');
 }
 
 // ---- B. Form selection, adjoining-racks boundary rule, and Owner Ruling Option (a) open-grown crown scaling --------------
@@ -283,17 +278,17 @@ ok(maxWoodlandErr < 1e-5 && maxOpenAnchorErr < 1e-5 &&
 // ---- B1b. Dedicated Owner Ruling Option (a) scaling test across realistic 25-year & mature oak + non-open species --------
 {
   const scenarios = [
-    // Year-25 open oak CI 0 (emulated engine dims from PASS4-REPORT: raw stretch 2.51x -> harmonised <= 1.25x)
+    // Year-25 open oak CI 0, harmonised to at most 1.25x.
     { id: 'OA-Y25-CI0', heightM: 10.79, dbhCm: 15.2, crownBaseM: 4.10, radiusM: 1.23, expectHarmonised: true },
-    // Year-25 open oak 3m grid (raw stretch 4.23x -> harmonised <= 1.25x)
+    // Year-25 open oak 3m grid (narrow crown -> harmonised <= 1.25x)
     { id: 'OA-Y25-G3', heightM: 10.79, dbhCm: 10.9, crownBaseM: 4.10, radiusM: 0.73, expectHarmonised: true },
     // Young promoted open oak (raw stretch > 3x -> harmonised <= 1.25x)
     { id: 'OA-Y15', heightM: 6.0, dbhCm: 9.0, crownBaseM: 2.28, radiusM: 0.50, expectHarmonised: true },
-    // Mature edge oak (raw stretch 1.50x -> harmonised <= 1.25x)
+    // Mature edge oak (narrow crown -> harmonised <= 1.25x)
     { id: 'OA-MAT-NARROW', heightM: 19.0, dbhCm: 48.0, crownBaseM: 6.0, radiusM: 4.0, expectHarmonised: true },
     // Native mature open oak (raw stretch 1.00x -> untouched)
-    { id: 'OA-MAT-NATIVE', heightM: 16.0, dbhCm: 68.0, crownBaseM: 3.0, radiusM: 6.0, expectHarmonised: false },
-    // Wide mature open oak (raw stretch 0.84x -> untouched)
+    { id: 'OA-MAT-NATIVE', heightM: 15.67, dbhCm: 93.1, crownBaseM: 1.938, radiusM: 7.525, expectHarmonised: false },
+    // Wide mature open oak (wide crown -> untouched)
     { id: 'OA-MAT-WIDE', heightM: 18.0, dbhCm: 80.0, crownBaseM: 3.4, radiusM: 8.0, expectHarmonised: false },
   ];
   const optItems = [
@@ -346,11 +341,11 @@ ok(maxWoodlandErr < 1e-5 && maxOpenAnchorErr < 1e-5 &&
 
 const st = layer.stats();
 const lod0Batches = (form) => layer.meshes.filter((m) => m.userData.speciesId === OAK && m.userData.lod === 0 && m.visible && m.userData.growthForm === form).length;
-ok(built.oak.draws === 'pass4' && built.oak.forms.open === 9 && built.oak.forms.interior === 9 && built.oak.withoutPolygon === 0 && built.oak.openSample.length > 0 &&
+ok(built.oak.draws === 'pass5' && built.oak.forms.open === 9 && built.oak.forms.interior === 9 && built.oak.withoutPolygon === 0 && built.oak.openSample.length > 0 &&
   built.oak.openRule.openCrownMaxStretch === G.OPEN_OAK_MAX_CROWN_STRETCH &&
   st.oak.trees === 18 && st.oak.byForm.open === 9 && st.oak.byForm.interior === 9 &&
   lod0Batches('interior') === 3 && lod0Batches('open') === 3 && layer.meshes.every((m) => m.userData.lod === 0),
-  `diagnostics: build oak draws=pass4, forms ${JSON.stringify(built.oak.forms)}, openCrownMaxStretch=${built.oak.openRule.openCrownMaxStretch}, 3 batches per form`);
+  `diagnostics: build oak draws=pass5, forms ${JSON.stringify(built.oak.forms)}, openCrownMaxStretch=${built.oak.openRule.openCrownMaxStretch}, 3 batches per form`);
 
 const dRev = prims.assets.diagnostics();
 ok(built.oak.openRule.variant === manifest.variantForForm(OAK, 'open') && dRev.trees.oak.openVariant === manifest.variantForForm(OAK, 'open') &&
@@ -404,7 +399,7 @@ const viewOf = (cx, cz, halfM) => {
     assert.ok(rows.every((_, k) => { const t = al.tierOf(`OAK-PAN-${k}`); return t.lod === 0 && t.impostor === false && t.growthForm === 'open' && t.source === PINS.open[0]; }));
   }
   ok(!('updateLod' in al) && al.stats().updates === updates && al.meshes.every((m, i) => Array.from(m.instanceMatrix.array.slice(0, m.count * 16)).join(',') === before[i]),
-    'large open-grown oaks keep their tier-0 Pass 4 master model across all pan/zoom positions');
+    'large open-grown oaks keep their tier-0 Pass 5 master model across all pan/zoom positions');
   panBuilt.dispose();
 }
 
@@ -416,7 +411,7 @@ const pick = hits.length ? hits[0].object.userData.lookup[hits[0].instanceId] : 
 const tierA = pick ? layer.tierOf(pick.treeId) : null;
 ok(pick && pick.treeId === 'OAK-E-0' && tierA.speciesId === OAK && tierA.growthForm === 'open' && tierA.lod === 0 && tierA.impostor === false &&
   tierA.source === PINS.open[0] && tierA.sourceSha256 === PINS.open[3],
-  `picking an edge oak reports its drawn Pass 4 open master tier: ${JSON.stringify(tierA)}`);
+  `picking an edge oak reports its drawn Pass 5 open master tier: ${JSON.stringify(tierA)}`);
 
 // ---- E1b. Off-axis picking on Option (a) widened open-grown oak crown wood + beech-through-gap regression ----------------
 {
@@ -435,8 +430,8 @@ ok(pick && pick.treeId === 'OAK-E-0' && tierA.speciesId === OAK && tierA.growthF
     return h ? { hit: h, pick: h.object.userData.lookup[h.instanceId] } : null;
   };
   const assetPickBatches = pickBuilt.pickableTreeMeshes.filter((m) => m.userData.role === 'asset');
-  // Exact off-axis ray from review: scene (0.3, 30, -17) hits open-grown crown bough outside engine R = 0.73 m (dist 1.56 m)
-  const offRay = new Raycaster(new Vector3(0.3, 30, -17), new Vector3(0, -1, 0));
+  // Pass 5 off-axis ray: scene (0.4, 30, -17.1) hits open-grown crown bough outside engine R = 0.73 m (dist 1.56 m)
+  const offRay = new Raycaster(new Vector3(0.4, 30, -17.1), new Vector3(0, -1, 0));
   const offBough = offRay.intersectObjects(boughMeshes, false);
   const offRes = resolveTreeHit(pickBuilt, offRay);
   const offPick = offRes ? offRes.pick : null;
@@ -480,14 +475,14 @@ ok(pick && pick.treeId === 'OAK-E-0' && tierA.speciesId === OAK && tierA.growthF
     `Option (a) open-grown oak picks rendered opaque crown wood (no invisible ellipsoid; ${treePickedOutsideR}/${woodOutsideR} crown-wood rays outside engine R=0.73 m; setHidden synced; hover crownRadiusM=${offPick && offPick.crownRadiusM.toFixed(4)} m, engine dims.crownRadiusM=${openRec.dims.crownRadiusM} m; woodland oak & open beech proxies unchanged)`);
   pickBuilt.dispose();
 
-  // Round 2 review regression: ray through a gap in OA-Y25-G3's open-grown crown misses all rendered oak geometry
+  // Pass 5 regression: ray through a gap in OA-Y25-G3's open-grown crown misses all rendered oak geometry
   // and must pick the neighbouring living beech behind it rather than being intercepted by an invisible oak ellipsoid.
   const gapBeech = { ...oakItem('BE-GAP-NEIGHBOUR', 3.1, 15.4, { heightM: 5.0, dbhCm: 18.0, crownBaseM: 2.0, radiusM: 0.55 }), speciesId: 'beech' };
   const gapArea = { areaId: 'MA-OGAP', extent: { minXM: 0, minZM: 0, sideM: SIDE }, polygon, groundElevations: [], planted: [], deadwoodLogs: [],
     items: [y25Open, gapBeech] };
   const gapBuilt = G.buildStandScene({ areaId: 'MA-OGAP', mapMode: 'tree', selection: null, draftIds: [], visibleAreas: [gapArea] }, prims);
   gapBuilt.rootGroup.updateMatrixWorld(true);
-  const gapRay = new Raycaster(new Vector3(-7.854451, 29.786128, -20.877226), new Vector3(0.4, -1, 0.2).normalize());
+  const gapRay = new Raycaster(new Vector3(-1.025, 30, -4.4), new Vector3(0.15, -1, -0.4).normalize());
   const allOakRendered = gapBuilt.assetLayer.meshes.filter((m) => m.userData.speciesId === OAK);
   const beechWood = gapBuilt.assetLayer.meshes.filter((m) => m.userData.speciesId === 'beech' && m.userData.primitiveRole === 'bark');
   const oakRenderedHits = gapRay.intersectObjects(allOakRendered, false);
@@ -501,18 +496,18 @@ ok(pick && pick.treeId === 'OAK-E-0' && tierA.speciesId === OAK && tierA.growthF
   gapBuilt.dispose();
 }
 const d = prims.assets.diagnostics();
-ok(d.trees.oak.draws === 'pass4' && d.trees.oak.pass === 4 && d.trees.oak.revision === null && d.trees.oak.openVariant === 'open' &&
+ok(d.trees.oak.draws === 'pass5' && d.trees.oak.pass === 5 && d.trees.oak.revision === null && d.trees.oak.openVariant === 'open' &&
   Object.entries(d.trees.oak.forms).every(([form, f]) => f.model.lod === 0 && f.model.source === PINS[form][0] && f.model.sourceSha256 === PINS[form][3] &&
     f.model.impostor === false && sameRef(f.reference, REF[form])) &&
   JSON.stringify(d.trees.oak.textures.map((t) => t.key).sort()) === JSON.stringify(Object.keys(TEXTURES).sort()) && d.livingDrawSource[OAK] === 'trees' &&
-  ART.every((v) => d.trianglesPerTree[OAK][v] === 18000),
-  'asset diagnostics report Oak Pass 4 per form (pins, references, 18,000 woodland tris), 4 deduplicated textures and draws=pass4');
+  ART.every((v) => d.trianglesPerTree[OAK][v] === 29316),
+  'asset diagnostics report Oak Pass 5 per form (pins, references, 29,316 woodland tris), 4 deduplicated textures and draws=pass5');
 prims.setCrownOpacity(true);
 const oakLeaves = prims.assets.foliageMaterials.filter((m) => m.name === 'asset-sessile-oak-foliage');
 const reduced = oakLeaves.length === 1 && oakLeaves.every((m) => m.transparent && m.opacity < 1 && Math.abs(m.alphaTest - 0.5 * m.opacity) < 1e-12 && !m.depthWrite);
 prims.setCrownOpacity(false);
 ok(reduced && oakLeaves.every((m) => !m.transparent && m.opacity === 1 && m.alphaTest === 0.5 && m.depthWrite && m.vertexColors === true),
-  'Crown Transparency toggle scales Oak Pass 4 leaf alphaTest (0.50 * opacity) and restores 0.50 exactly');
+  'Crown Transparency toggle scales Oak Pass 5 leaf alphaTest (0.50 * opacity) and restores 0.50 exactly');
 built.dispose();
 
 // ---- D. Cold-mount deadwood guard & shared materials / textures ------------------------------------------------------------
@@ -528,7 +523,7 @@ const dwFrame = { areaId: 'MA-ODW', sceneRevision: 1, mapMode: 'tree', selection
 const drawnProcedural = (b) => b.meshes.filter((m) => PROCEDURAL_DEADWOOD.has(m.name) && m.visible !== false && m.userData.role !== 'pick-proxy' && m.count > 0).map((m) => m.name);
 const oakV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen-log):sessile-oak:/.test(m.name));
 {
-  const G1 = await import(geometryUrl + '?case=oak4-cold');
+  const G1 = await import(geometryUrl + '?case=oak5-cold');
   const shared = G1.createSharedPrimitives();
   globalThis.document = {};
   const mocks = installMockImages(() => 'hold');
@@ -557,7 +552,7 @@ const oakV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen-l
   const limb = matOf(forms[0], (p) => p.node === 'Crown' && p.role === 'bark');
   const leaf = matOf(forms[0], (p) => p.role === 'foliage');
   const oakTextures = new Set([bark.map, bark.normalMap, limb.map, limb.normalMap, leaf.map, leaf.normalMap]);
-  ok(ready.oak.draws === 'pass4' && forms.every((m) => matOf(m, (p) => p.node === 'Trunk') === bark && matOf(m, (p) => p.node === 'Crown' && p.role === 'bark') === limb &&
+  ok(ready.oak.draws === 'pass5' && forms.every((m) => matOf(m, (p) => p.node === 'Trunk') === bark && matOf(m, (p) => p.node === 'Crown' && p.role === 'bark') === limb &&
     matOf(m, (p) => p.role === 'foliage') === leaf) &&
     bark.map.name === 'asset:trees:sessile-oak-bark' && bark.normalMap.name === 'asset:trees:sessile-oak-bark-normal' &&
     leaf.map.name === 'asset:trees:sessile-oak-foliage' && leaf.normalMap.name === 'asset:trees:sessile-oak-foliage-normal' &&
@@ -606,7 +601,7 @@ const oakV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen-l
   globalThis.document = { ...evt, createElement: element, getElementById: () => null };
   globalThis.getComputedStyle = (x) => x.style;
   const mocks = installMockImages(() => 'hold');
-  const A = await import(adapterUrl + '?case=oak4-adapter');
+  const A = await import(adapterUrl + '?case=oak5-adapter');
   const a = A.createView25dRenderer();
   a.mount(element(), { initialFrame: dwFrame });
   await mocks.release('core');
@@ -614,9 +609,9 @@ const oakV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen-l
   await mocks.release('trees');
   const q2 = A.getActiveView25dDiagnostics();
   const tier = q2.assetTierOf('OAK-DW-L1');
-  ok(q2.oak.draws === 'pass4' && q2.oak.forms.interior === 1 && q2.oak.forms.open === 0 && q2.oak.openRule.openCrownMaxStretch === G.OPEN_OAK_MAX_CROWN_STRETCH &&
+  ok(q2.oak.draws === 'pass5' && q2.oak.forms.interior === 1 && q2.oak.forms.open === 0 && q2.oak.openRule.openCrownMaxStretch === G.OPEN_OAK_MAX_CROWN_STRETCH &&
     tier && tier.speciesId === OAK && tier.growthForm === 'interior' && tier.lod === 0 && tier.source === PINS.interior[0],
-    `mounted adapter: diagnostics.oak reports pass4 and drawn tier ${JSON.stringify(tier)}`);
+    `mounted adapter: diagnostics.oak reports pass5 and drawn tier ${JSON.stringify(tier)}`);
   a.destroy();
   await mocks.release('packs');
   await mocks.release('paths');
@@ -627,7 +622,7 @@ const oakV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen-l
   delete globalThis.getComputedStyle;
 }
 {
-  const G2 = await import(geometryUrl + '?case=oak4-trees-fail');
+  const G2 = await import(geometryUrl + '?case=oak5-trees-fail');
   const shared = G2.createSharedPrimitives();
   globalThis.document = {};
   installMockImages((group) => (group === 'trees' ? 'fail' : group === 'packs' ? 'hold' : 'load'));
@@ -645,4 +640,4 @@ const oakV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen-l
 }
 
 prims.dispose();
-console.log(`OAK-PASS4 PASS: ${passed} assertions`);
+console.log(`OAK-PASS5 PASS: ${passed} assertions`);
