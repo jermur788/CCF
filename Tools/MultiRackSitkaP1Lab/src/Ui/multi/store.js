@@ -253,16 +253,17 @@
     ['1 – 5', 'Tick or untick competitor 1–5 of the selected Crop Tree (a number past the last listed competitor does nothing). The number keys never switch lens.'],
     lensShortcutText(),
     ['Spacebar', 'Add the ticked competitors to the Fell Plan (a Crop Tree must be selected with at least one competitor ticked). Keyboard focus stays on the map, so Tab / Shift + Tab keep cycling.'],
-    ['C', 'Toggle Crop Tree on the selected tree (the same as a right-click on the map).'],
+    ['C', 'Toggle Crop Tree on the selected tree, like right-click. During Try the Fast Rhythm on One Tree, this keeps an existing Crop Tree mark.'],
     ['H', 'Toggle Habitat Tree on the selected tree.'],
     ['Z', 'Undo your last mark: a Crop Tree or Habitat Tree change, a competitor tick, or trees you added to the Fell Plan that are still pending. Approved or executed work and time are never undone.'],
-    ['R', 'Open or close the Work Plan.'],
+    ['R', 'Reset the camera to the angled whole-stand view.'],
+    ['Shift + R', 'Open or close the Work Plan.'],
     ['Q / E', 'Focus the previous / next rack ([ and ] do the same).'],
     ['G', 'Cycle the candidate rings: off → Crop candidates → Habitat candidates → off.'],
     ['X', 'Toggle crown see-through in the 2.5D stand view (display only).'],
     ['I', 'Open the Stand Inspection on the selected living tree to look at its crown and neighbours (+ / - zoom it, arrows walk round it). Add to Fell plan, the competitor ticks and every other button keep working inside it. Esc or Close returns at once.'],
     ['M', 'Toggle single-rack focus vs all racks of the woodland'],
-    ['T', 'Snap the 2.5D Stand view between the angled view and straight overhead'],
+    ['T', 'Fit the whole stand from straight overhead. Press again to tilt back to the angled view.'],
     ['Tab / Shift + Tab', 'After clicking the map: next / previous Crop candidate when Show Crop Candidates is on; otherwise Habitat candidate when Show Habitat Candidates is on; otherwise marked Crop Tree. Cycles within the active rack and wraps at both ends. In Stand Inspection, when no candidate filter or marked Crop Trees are present, Tab steps through living trees. While a candidate switch is on, Tab also steps through the candidates from the open Overlays box (never through its buttons). Anywhere else Tab moves between controls as usual.'],
     ['History', 'Click History (top right) to open or close the Woodland History drawer. It has no keyboard shortcut.'],
     ['Advance Year', 'Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons (top right); none of them has a keyboard shortcut, and Skip to Review and both Skip cycles buttons ask you to confirm. If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map.'],
@@ -295,7 +296,7 @@
     c: Object.freeze({ action: 'crop' }),
     h: Object.freeze({ action: 'habitat' }),
     z: Object.freeze({ action: 'undo' }),
-    r: Object.freeze({ action: 'workplan' }),
+    r: Object.freeze({ action: 'resetCamera' }),
     q: Object.freeze({ action: 'rack', delta: -1 }),
     e: Object.freeze({ action: 'rack', delta: 1 }),
     g: Object.freeze({ action: 'rings' }),
@@ -321,6 +322,7 @@
     if (key === '+' || key === '=' || code === 'NumpadAdd') return ZOOM_IN;
     if (key === '-' || code === 'NumpadSubtract') return ZOOM_OUT;
     const name = key.length === 1 ? key.toLowerCase() : key;
+    if (event.shiftKey && name === 'r') return Object.freeze({ action: 'workplan' });
     if (Object.hasOwn(PAN_KEY_BUTTONS, name)) return Object.freeze({ action: 'pan', buttonId: PAN_KEY_BUTTONS[name], arrow: name.startsWith('Arrow') });
     return Object.hasOwn(LETTER_ACTIONS, name) ? LETTER_ACTIONS[name] : null;
   }
@@ -598,6 +600,7 @@
     // tutorial runner; and a count of successful New woodland / Load commits, which closes the Starting Menu behind them.
     lensLimit: null,
     sessionResets: 0,
+    tutorialViewReset: false,
     // Time-advance safety: the Skip to Review / Skip N cycles request waiting in the skip confirmation dialog, or null.
     skipPending: null, // { kind: 'review' | 'cycles', cycles, startYear, targetYear, years, sessionId }
     // Z (undo the last mark): the player's recent marks this year, newest last (recordMarkUndo / popMarkUndo below).

@@ -3,7 +3,7 @@
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
-import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, orderSpatially, screenXKeyM, settleWithin, shouldHandleTab, stepThrough, storedDraftHasTicks } from './candidate-cycling.js';
+import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, orderSpatially, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
 import { returnApprovedPlanToDraft, onBatchPruneQueue, onExtendAccept, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
@@ -33,6 +33,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   const mapRenderer = assertMapRenderer(createView25dRenderer());
   let standViewStarted = false;
   let standViewAvailable = false;
+  let cameraSessionId = null;
   // Floating panels call this to reframe the stand when their screen space changes.
   let requestReframe = () => {};
 
@@ -965,8 +966,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     };
   }
 
-  // Inspect Stand (2026-12-10): one rack's entries of the cached engine candidate lists whatever the filters, for the
-  // inspection's quiet potential Crop / Habitat markers only (the stand view's halos still follow the filters above).
+  // The inspection's Habitat ring key also uses the unfiltered engine candidates from the drawn racks.
   function inspectCandidatesIn(areaId) {
     const c = currentCandidates();
     const of = (list) => Object.freeze(c ? list.filter((e) => e.areaId === areaId) : []);
@@ -1025,12 +1025,12 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     renderAll();
     const toggleText = (on ? 'Showing ' : 'Hiding ') + (kind === 'crop' ? 'Crop' : 'Habitat') + ' candidates on the map.';
     announce(toggleText);
-    if (!on) return;
+    if (!on || cropInspection) return;
     // Remember the page as it was when the player turned the filter on: if they pick a tree, toggle again, reload or change
     // woodland while the list is still being read, the first-candidate pick below no longer applies.
     const asked = { token, pick: state.mapPick, resets: state.sessionResets, root: rootKey() };
     await read;
-    await autoSelectFirstCandidate(kind, asked, toggleText);
+    autoSelectFirstCandidate(kind, asked, toggleText);
   }
 
   // Click listeners cannot await: a failure in the read or the pick is reported in words instead of escaping as an
@@ -1045,19 +1045,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   function autoSelectStillWanted(kind, asked) {
     return Boolean(state.candidateFilter[kind] && asked.token === candidateToggleToken && state.mapPick === asked.pick &&
       state.sessionResets === asked.resets && rootKey() === asked.root && state.view && state.woodlandChosen &&
-      !state.busy && !state.batch && !state.queueRunning && !state.inspection &&
+      !state.busy && !state.lock && !state.batch && !state.queueRunning && !state.inspection && !cropInspection &&
       !document.querySelector('dialog[open]') && !isStartMenuOpen());
-  }
-
-  // Selecting another tree clears the Fell draft of its rack (chooseTree). The pick must not do that behind the player's back:
-  // it waits while the selected reference tree has ticked competitors, or while the target's rack holds ticks for a
-  // different reference. draftOf only sees a drawn rack, so for a rack that is not drawn the stored draft is read directly:
-  // this check runs before the rack is loaded, so the pick can wait before the frame (and the active rack) changes.
-  function hasUnsentTicksFor(target) {
-    if (draftOf(state.areaId).length > 0) return true;
-    if (!target) return false;
-    if (!areaView(target.areaId)) return storedDraftHasTicks(state.drafts[target.areaId], state.selected[target.areaId]);
-    return draftOf(target.areaId).length > 0 && referenceIn(target.areaId) !== target.treeId;
   }
 
   function selectedKey() {
@@ -1065,36 +1054,21 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     return treeId ? { areaId: state.areaId, treeId } : null;
   }
 
-  // Turning a candidate filter on selects and centres the first candidate of that kind in rack-by-rack spatial order, unless
-  // the selected tree is already one of them (then selection and camera stay put). Nothing happens while the list is still
-  // being read, is empty or was refused, or while the page is busy, running a batch or queue, inspecting the survey or
-  // showing a dialog: the filter and its halos still work, the player simply chooses a tree as usual. With unsent competitor
-  // ticks the pick is skipped and the page says why; nothing is marked and the draft is untouched.
-  async function autoSelectFirstCandidate(kind, asked, toggleText) {
-    const decide = () => {
-      const candidates = currentCandidates();
-      if (!candidates) return { action: 'none', entry: null, count: 0 };
-      const list = spatialOrder(candidates[kind]);
-      return { ...firstCandidatePick({ entries: list, selectedKey: selectedKey(), hasUnsentTicks: hasUnsentTicksFor(list[0]) }),
-        count: list.length };
-    };
-    const deferText = toggleText + ' Finish or clear the ticked competitors first; the selected tree stays as it is.';
+  // Offer a first candidate in the focused rack without reframing the stand or retargeting an open inspection.
+  function autoSelectFirstCandidate(kind, asked, toggleText) {
     if (!autoSelectStillWanted(kind, asked)) return;
-    let pick = decide();
-    if (pick.action === 'defer') { announce(deferText); return; }
-    if (pick.action !== 'select') return;
-    if (needsRackLoad(pick.entry.areaId)) {
-      await loadRackOf(pick.entry.areaId, 'Show candidate ' + treeLabel(pick.entry.treeId));
-      // Reading a rack takes a moment: the player may have toggled, picked a tree, ticked a competitor or started over.
-      if (!autoSelectStillWanted(kind, asked)) return;
-      // Now that the rack is drawn it is ordered by position, so its leftmost candidate is first.
-      pick = decide();
-      if (pick.action === 'defer') { announce(deferText); return; }
-      if (pick.action !== 'select') return;
+    const candidates = currentCandidates();
+    if (!candidates) return;
+    const entries = spatialOrder(candidates[kind].filter((entry) => entry.areaId === state.areaId));
+    const pick = firstCandidatePick({ entries, selectedKey: selectedKey(), hasUnsentTicks: draftOf(state.areaId).length > 0 });
+    if (pick.action === 'defer') {
+      announce(toggleText + ' Finish or clear the ticked competitors first.');
+      return;
     }
+    if (pick.action !== 'select') return;
     const target = pick.entry;
-    if (!selectAndCentreTree(target)) return;
-    announce(toggleText + ' Selected ' + (kind === 'crop' ? 'Crop' : 'Habitat') + ' candidate 1 of ' + pick.count + ': ' +
+    chooseTree(target.areaId, target.treeId, true);
+    announce(toggleText + ' Selected ' + (kind === 'crop' ? 'Crop' : 'Habitat') + ' candidate 1 of ' + entries.length + ': ' +
       treeLabel(target.treeId) + ' in ' + areaName(target.areaId) + '.');
   }
 
@@ -1104,32 +1078,13 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     if (!crop || !habitat) return;
     crop.setAttribute('aria-pressed', String(state.candidateFilter.crop));
     habitat.setAttribute('aria-pressed', String(state.candidateFilter.habitat));
-    const anyOn = state.candidateFilter.crop || state.candidateFilter.habitat;
     // A render never waits for the read; the read re-renders when it settles. The catch only stops a stray rejection.
-    if (anyOn) ensureCandidates().catch(() => {});
+    if (state.candidateFilter.crop || state.candidateFilter.habitat || cropInspection) ensureCandidates().catch(() => {});
     crop.setAttribute('title', currentCandidates() ? currentCandidates().crop.length + ' Crop candidates in the woodland' : 'Crop candidates (engine)');
     habitat.setAttribute('title', currentCandidates() ? currentCandidates().habitat.length + ' Habitat candidates in the woodland' : 'Habitat candidates (engine)');
   }
 
-  // On a stand with more racks than the map loads at once, a tree in a rack that is not drawn must have its rack read first.
-  function needsRackLoad(areaId) {
-    return !areaView(areaId) && isMultiLaneStand();
-  }
-
-  // Read the target's rack first, exactly as Find a tree does. Callers check needsRackLoad first and only await when it is
-  // true, so a loaded rack adds no wait.
-  async function loadRackOf(areaId, reason) {
-    if (!needsRackLoad(areaId)) return;
-    state.busy = true;
-    try {
-      await refreshMultiStandFrame(areaId, state.singleLaneMode, reason);
-    } finally {
-      state.busy = false;
-    }
-  }
-
-  // Select a loaded tree (opening its inspection card) and gently centre the stand view on it. Shared by Tab cycling and
-  // the first-candidate pick, so both move the view the same way.
+  // Tab selects a loaded tree and centres it in the stand view.
   // Returns false (and does nothing) when the tree is not in a loaded rack.
   function selectAndCentreTree(target) {
     if (!treeIn(target.areaId, target.treeId)) return false;
@@ -1160,12 +1115,18 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const areaId = state.areaId;
     const area = areaView(areaId);
     const candidates = currentCandidates();
+    const markedCropTrees = (area?.cropTreeIds || []).map((treeId) => ({ areaId, treeId }));
+    if (cropInspection && tutorialStepOnScreen() === 'rack1-first-release') {
+      const cropChoices = new Map([...markedCropTrees, ...(candidates?.crop || [])]
+        .filter((entry) => entry.areaId === areaId && livingIn(areaId, entry.treeId)).map((entry) => [entry.treeId, entry]));
+      if (cropChoices.size > 0) return { kind: 'living', entries: spatialOrder([...cropChoices.values()]) };
+    }
     const source = chooseTabCycleSource({
       cropOn: state.candidateFilter.crop,
       habitatOn: state.candidateFilter.habitat,
       cropCandidates: candidates?.crop,
       habitatCandidates: candidates?.habitat,
-      markedCropTrees: (area?.cropTreeIds || []).map((treeId) => ({ areaId, treeId })),
+      markedCropTrees,
     });
     const inRack = source.entries.filter((entry) => entry.areaId === areaId && livingIn(areaId, entry.treeId));
     // With no candidate filter or marked Crop Trees in this rack, an open inspection can still browse living trees.
@@ -1380,11 +1341,21 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   // marks and map coordinates are untouched and nothing is re-read.
   function toggleOverheadView() {
     if (!standViewAvailable) return;
+    closeCropInspection({ quiet: true });
     state.overheadView = !state.overheadView;
     const cam = mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.OVERHEAD, on: state.overheadView });
     renderMapControls(cam);
     renderOverheadButton();
     announce(state.overheadView ? 'Overhead view: looking straight down.' : 'Angled view restored.');
+  }
+
+  function resetStandView() {
+    if (!standViewAvailable) return;
+    const camera = mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.FIT });
+    endCropInspectionUi();
+    state.overheadView = false;
+    renderOverheadButton();
+    renderMapControls(camera);
   }
 
   function renderOverheadButton() {
@@ -1943,22 +1914,15 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     if (state.view && state.view.approved) return viaPane('plan', byId('execute'));
     return viaPane('plan', inDom(byId('approve')) ? byId('approve') : null);
   }
-  // A release wave: an approved plan goes to Execute; otherwise the inspected tree's Crop / Add, else Approve.
-  // approveInWave = true (Chapter 2 wave3, Stage 2 wave2, the controls lesson): steps that approve and execute inside the wave
-  // keep the Approve highlight while the Work Plan tab is open, exactly as before this pass.
-  // approveInWave = false (Stage 1 wave1 only; playtest UI pass 2026-12-12, Repair 1 F-02): that wave is followed by its own
-  // approve step (thin20) and its copy sends the player to the Work Plan tab to read the reduction, so pointing at Approve
-  // there invited an approval mid-wave. It leads back to the Tree tab and the tree controls instead.
-  function releaseWaveControl(approveInWave = false) {
+  // Follow the release from the selected tree to approval and execution of the Work Plan.
+  function approvingWaveControl() {
     if (state.view && state.view.approved) return planControl();
     const pane = byId('side').getAttribute('data-pane');
     const treeControl = treeReleaseControl();
-    if (approveInWave && pane === 'plan' && !state.inspectorCollapsed && inDom(byId('approve'))) return { node: byId('approve'), role: 'action' };
+    if (pane === 'plan' && !state.inspectorCollapsed && inDom(byId('approve'))) return { node: byId('approve'), role: 'action' };
     if (treeControl) return viaPane('tree', treeControl);
-    if (approveInWave) return state.view && state.view.pending.length > 0 ? planControl() : null;
-    return pane !== 'tree' && !state.inspectorCollapsed ? { node: document.querySelector('[data-pane-button="tree"]'), role: 'tab' } : null;
+    return state.view && state.view.pending.length > 0 ? planControl() : null;
   }
-  const approvingWaveControl = () => releaseWaveControl(true);
   function advanceControl() {
     const skip = byId('skip-review');
     return { node: onScreen(skip) ? skip : byId('advance'), role: 'action' };
@@ -1989,13 +1953,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     overlays: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle')),
     habitat: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-habitat-toggle')),
     'inspect-gap': inspectGapControl,
-    // Habitat candidates still on after the Habitat Tree step: first switch back to Crop candidates (the step's copy asks the
-    // same), then the usual release controls.
-    wave1: () => (state.candidateFilter.habitat
-      ? action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle')) : releaseWaveControl()),
-    // Stage 1's "up to about 20 %" step: the Work Plan tab, then Approve in it.
-    thin20: planControl,
-    execute1: planControl,
+    'rack1-first-release': approvingWaveControl,
     advance1: advanceControl,
     // Then vs. Now lives in History (the drawer): its button until the drawer is open, then the comparison itself.
     compare1: () => action(state.historyOpen && inDom(byId('history-then-now')) ? byId('history-then-now') : byId('history-open')),
@@ -2076,12 +2034,25 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     renderAlertBadge();
     renderSkipControl();
     renderModeAndOverlayControls();
+    if (state.tutorialViewReset && state.singleLaneMode) {
+      state.singleLaneMode = false;
+      if (isMultiLaneStand() && !state.busy && !state.lock) {
+        refreshMultiStandFrame(state.areaId, false, 'Show the whole stand', {
+          beforePublish: () => { state.tutorialViewReset = true; },
+        }).catch(() => {});
+      }
+    }
     // The mini-map first: the map fit keeps the rack content out from under it (repair cycle 1, F2).
     renderMinimap(showArea);
     const frame = buildMapFrame();
     renderMapKey(frame);
     if (!standViewStarted) startStandView(frame);
     else if (standViewAvailable) mapRenderer.render(frame);
+    if (state.tutorialViewReset || cameraSessionId !== state.view.sessionId) {
+      state.tutorialViewReset = false;
+      cameraSessionId = state.view.sessionId;
+      resetStandView();
+    }
     if (cropInspection) renderInspectLightChoices(); // the new frame may bring or drop the engine floor-light cells
     if (standViewAvailable && cropInspection) syncCropInspectionToSelection(frame);
     renderOverlap();
@@ -2613,11 +2584,45 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     return Boolean(item && item.status === 'PendingFell' && !item.isCrop);
   }
 
-  function onCropRequest() {
+  async function onCropRequest(retainOnly = false) {
     const areaId = state.areaId;
     const treeId = selectedId();
+    const area = areaView(areaId);
+    if (!treeId || !area || state.busy || state.batch || state.queueRunning) return;
+    if (refusedByLock('Crop Tree')) return;
+    const marked = area.cropTreeIds.includes(treeId);
+    if (retainOnly && marked) {
+      announce(treeLabel(treeId) + ' is already retained as a Crop Tree. Use 1–5 to choose its competitors.');
+      return;
+    }
+    if (!marked && tutorialStepOnScreen() === 'crop' && areaId !== allAreas()[0]?.areaId) {
+      announce('Focus Rack 1 and retain your first Crop Tree there.');
+      return;
+    }
     if (cropConflictsWithFell(areaId, treeId)) { showCropFellConflict(areaId, treeId); return; }
-    onCrop();
+    // A read started on the old fence (from a rack refresh or the recently closed inspection) must not publish
+    // over the command result. The command starts its own reads once it has the result.
+    state.laneRequest += 1;
+    const previousRead = ++state.competitionRequest;
+    await onCrop();
+    if (!state.lock && state.competitionRequest === previousRead && state.competitionTarget && !currentReport()) {
+      refreshCompetition();
+    }
+  }
+
+  async function rereadFromControls() {
+    if (state.busy) return;
+    const recovering = Boolean(state.lock);
+    if (recovering) {
+      state.laneRequest += 1;
+      state.competitionRequest += 1;
+      state.competition = null;
+      state.competitionTag = null;
+      const treeId = selectedId();
+      state.competitionTarget = treeId && livingIn(state.areaId, treeId) ? { areaId: state.areaId, treeId } : null;
+    }
+    await reread(true);
+    if (recovering && !state.lock) focusMapViewport();
   }
 
   function showCropFellConflict(areaId, treeId) {
@@ -2689,7 +2694,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       el('p', null, why)], null, { tier: 'info', id: 'quick-mark-not-sent' });
     if (state.busy) { notSent('The previous change is still being sent. Click again in a moment.'); return; }
     if (!livingIn(areaId, treeId)) { notSent('Only living trees can be marked.'); return; }
-    if (request.action === 'crop') { onCropRequest(); return; }
+    if (request.action === 'crop') { onCropRequest(tutorialStepOnScreen() === 'rack1-first-release'); return; }
     // The H key (Habitat Tree) shares these gates; the mouse has no Habitat quick mark.
     if (request.action === 'habitat') { onHabitat(); return; }
     if (request.action !== 'fell') return;
@@ -3189,7 +3194,11 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       if (event.repeat) return;
       undoLastMark().catch(() => announce('The undo could not finish. Choose Re-read and check the Work Plan.'));
     },
-    // R: open or close the Work Plan.
+    // R resets the stand camera. Shift+R opens or closes the Work Plan.
+    resetCamera(shortcut, event) {
+      event.preventDefault();
+      if (!event.repeat) resetStandView();
+    },
     workplan(shortcut, event) {
       event.preventDefault();
       if (!event.repeat) toggleWorkPlanFromKey();
@@ -3303,7 +3312,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     }
   }
 
-  // ---- R: open or close the Work Plan ------------------------------------------------------------------------------------
+  // ---- Shift+R: open or close the Work Plan ------------------------------------------------------------------------------
   let paneBeforeWorkPlan = 'tree';
   function toggleWorkPlanFromKey() {
     const side = byId('side');
@@ -3595,7 +3604,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       const btn = event.target.closest('[data-alert-action]');
       if (!btn) return;
       const action = btn.getAttribute('data-alert-action');
-      if (action === 'reread') reread(true);
+      if (action === 'reread') rereadFromControls();
       else if (action === 'plan') { showPane('plan'); byId('plan-heading').focus(); }
       else if (action === 'history') openHistoryDrawer();
       else if (action === 'results') { showPane('history'); byId('year-heading').focus(); }
@@ -3693,8 +3702,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       if (btn) chooseJuvenile(state.areaId, btn.getAttribute('data-pj-select'));
     });
     byId('overlay-select').addEventListener('change', (event) => setOverlay(event.target.value));
-    byId('crop-button').addEventListener('click', onCropRequest);
-    byId('reread').addEventListener('click', () => reread(true));
+    byId('crop-button').addEventListener('click', () => onCropRequest());
+    byId('reread').addEventListener('click', rereadFromControls);
     byId('economy-toggle').addEventListener('click', openEconomyToggleDialog);
     byId('economy-toggle-cancel').addEventListener('click', () => {
       state.economyToggleTarget = null;
@@ -3768,7 +3777,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     byId('view-plan').addEventListener('click', () => { showPane('plan'); byId('plan-heading').focus(); });
     byId('notice-provenance').addEventListener('click', () => { showPane('details'); byId('details-heading').focus(); });
     byId('inspect-close').addEventListener('click', closeInspection);
-    byId('readout-reread').addEventListener('click', () => reread(true));
+    byId('readout-reread').addEventListener('click', rereadFromControls);
     document.documentElement.addEventListener('keydown', onKeyDown);
     document.documentElement.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', () => { spaceQueuedCompetitors = false; });
@@ -3867,7 +3876,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     byId('skip-trees').addEventListener('click', () => showPane('trees'));
     byId('zoom-in').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.ZOOM, step: 1 })));
     byId('zoom-out').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.ZOOM, step: -1 })));
-    byId('zoom-fit').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.FIT })));
+    byId('zoom-fit').addEventListener('click', resetStandView);
     byId('pan-north').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: 0, south: -1 })));
     byId('pan-south').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: 0, south: 1 })));
     byId('pan-west').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: -1, south: 0 })));
@@ -3885,7 +3894,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
           if (isMultiLaneStand() && !state.singleLaneMode) {
             const wanted = visibleLaneIds(allAreas(), state.areaId, false, window.innerWidth);
             const missing = wanted.some((id) => !areaView(id));
-            if (missing && !state.busy) {
+            if (missing && !state.busy && !state.lock) {
               await refreshMultiStandFrame(state.areaId, false, 'Resize the racks shown');
               return;
             }
@@ -3919,7 +3928,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   hooks.renderAll = renderAll;
   hooks.renderPruneGate = renderPruneGate;
   hooks.renderSkipSummary = renderSkipSummary;
-  hooks.reread = reread;
+  hooks.reread = rereadFromControls;
   hooks.toggleDraft = toggleDraft;
   hooks.withdrawConfirmation = withdrawConfirmation;
   hooks.workTotals = workTotals;

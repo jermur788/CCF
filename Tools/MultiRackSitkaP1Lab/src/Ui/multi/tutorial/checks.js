@@ -267,9 +267,27 @@ function woodlandIsStarter(snapshot, params) {
 }
 
 function cropTreeCountIncreased(snapshot, params, baseline) {
+  const view = snapshot?.view;
+  if (params?.rack) {
+    const areaId = rackIdsOf(view)?.[params.rack - 1];
+    return Boolean(areaId && newlyMarkedCrop(view, baseline, areaId));
+  }
   const summary = summaryOf(snapshot);
   return Boolean(summary) && isNumber(summary.cropTreeCount) && baseline !== null && typeof baseline === 'object' &&
     isNumber(baseline.cropTreeCount) && summary.cropTreeCount > baseline.cropTreeCount;
+}
+
+// Find a mark added since this step's baseline in the same woodland, optionally within one rack.
+export function newlyMarkedCrop(view, baseline, areaId) {
+  if (!view || !Array.isArray(baseline?.cropTreeIds) || view.sessionId !== baseline.sessionId) return null;
+  for (const area of view.areas || []) {
+    if (areaId && area.areaId !== areaId) continue;
+    const before = baseline.cropTreeIds.find((entry) => entry?.areaId === area.areaId)?.ids;
+    if (!Array.isArray(before)) continue;
+    const treeId = area.cropTreeIds?.find((id) => !before.includes(id));
+    if (treeId) return { areaId: area.areaId, treeId };
+  }
+  return null;
 }
 
 function cropTreeCountAtLeast(snapshot, params) {

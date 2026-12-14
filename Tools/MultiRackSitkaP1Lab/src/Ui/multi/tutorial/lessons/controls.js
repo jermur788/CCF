@@ -42,7 +42,7 @@ export const LESSON = Object.freeze({
       id: 'review-approve',
       kind: 'action',
       prompt: 'Review the plan, then approve.',
-      how: 'Open the Work Plan tab (or press R), read the listed trees and their effect on the stand, then click Approve. Approve has no keyboard shortcut.',
+      how: 'Open the Work Plan tab (or press Shift+R), read the listed trees and their effect on the stand, then click Approve. Approve has no keyboard shortcut.',
       why: 'Approval locks the plan so you can check it before any tree comes down.',
       check: Object.freeze({ id: 'planApproved' }),
       spotlight: 'workplan',
