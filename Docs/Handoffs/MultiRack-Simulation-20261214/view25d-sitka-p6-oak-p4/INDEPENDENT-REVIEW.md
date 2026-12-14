@@ -1,53 +1,51 @@
-# Independent review of Sitka Spruce Pass 6 and Sessile Oak Pass 4
+# Independent review, Round 2
 
-- Feature `fa1eacc86051765603e3dc646a733188ed8d81f8`
-- Integration base `35b967416fe14af67156080b1656db720947715b`
-- Main `bdeb6a324acaf4129c10fb0846faac8b64974360`
+Sitka Spruce Pass 6 and Sessile Oak Pass 4, including the Option (a) open-grown crown scaling repair.
 
-All three origin refs matched after fetch. The feature diff reports 18 files, 9,610 insertions and 3,821 deletions with rename detection. The file fence passed for all 19 paths when the old and new names of the renamed test were counted separately. The review commit contains this document only.
-
-## Blocking findings
-
-1. **The displayed open-grown oak can intercept the view while the picker returns ground.** The option (a) scale at `geometry.js:7155` widens the drawn crown, but the pick proxy at `geometry.js:7125` keeps the engine radius. Only pine among the supplied living trees contributes rendered bark to the pick list. In a one-tree rack fixture with tree `OA-Y25-G3` at world `(1.5, 16)`, `H = 10.79 m`, `B = 4.10 m`, DBH `10.9 cm` and `R = 0.73 m`, the drawn crown radius before the existing axis variation is `2.4702 m`. A downward ray from scene `(0.3, 30, -17)` intersects opaque crown wood at `y = 7.2207 m`, returns zero tree hits and returns one ground hit. The same ray on the base returns zero branch hits, zero tree hits and one ground hit. On a 0.10 m grid outside the engine radius plus 0.15 m, all 76 rays that hit opaque crown wood missed the tree pick proxy. The oak test at `test-oak-pass4.mjs:411` picks down through the trunk axis and therefore passes. Carry the open oak's drawn extent into its pick geometry and display bounds where used for hover placement. Keep the exposed-rack boundary rule and simulation dimensions driven by the engine.
-2. **The native Linux offline runner now exhausts the default Node 22 heap in U06.** The required `SKIP_DRIVE=1` run with `NODE_OPTIONS=--no-warnings` finished 29 passed and 1 failed. `test-scots-pine-adapter-readiness.mjs` exited 134 from V8 heap exhaustion on Node 22.20.0. Running the exact feature test alone on Node 22.22.1 reproduced the failure near the 2 GiB limit. The pinned base passed all 27 U06 assertions under the same Node 22.20.0 defaults. The feature's module grew from 50,022,436 to 72,330,239 bytes, and the test loads a distinct copy per case to isolate its caches. The test passed all 27 assertions under Windows Node 26.13.1. The Linux runner with a 4 GiB old-space limit passed all 30 suites, including all 27 U06 assertions. This is a regression in the default verification command. Isolating the readiness cases in fresh processes would retain their cache isolation and assertions under the original heap settings.
-
-## Asset and display audit
-
-| Species and form | Trunk / crown triangles | Reference H / DBH / B / R (m) |
-| --- | ---: | --- |
-| Sitka spruce interior | 7,208 / 20,674 = 27,882 | 22.0 / 0.39222668855121967 / 8.454825424585316 / 3.333264023972867 |
-| Sitka spruce edge | 6,652 / 23,664 = 30,316 | 22.0 / 0.4502943915347926 / 1.7883357260658452 / 4.236278300884675 |
-| Sitka spruce open | 7,592 / 28,868 = 36,460 | 20.0 / 0.5854623345719586 / 0.3072122310785335 / 4.98229095428533 |
-| Sessile oak woodland | 1,206 / 16,794 = 18,000 | 20.0 / 0.40 / 8.0 / 3.2 |
-| Sessile oak open | 882 / 21,117 = 21,999 | 16.0 / 0.68 / 3.0 / 6.0 |
-
-- The five workshop masters match the registered manifest references. Each living form draws tier 0 across zooms with separate `Trunk` and `Crown` nodes. Sitka retains outward `+X` rotation on its edge form, and oak packs the two masters. Four maps are embedded once per species across its forms. Sitka uses 2K foliage and 1K bark PNGs. Oak uses a 2K leaf colour PNG and normal JPEG plus 1K bark JPEGs. The 12K candidates and metallic-roughness maps are excluded from the payload.
-- The oak `COLOR_0` test reads decoded colour values and checks independent darkening and variation thresholds, runtime geometry attributes and material flags for both stand forms and the woodland hedgerow. The assertion would fail for a white or constant-colour replacement or a disabled material flag. A separate raw GLB comparison checked all 81,816 woodland and 102,273 open RGB components against the payload and the Three.js stand attributes. The maximum absolute errors were about 0.00000656 and 0.00000668 respectively, within the uint16 quantisation tolerance. The GLB crown vertex ranges also match the registered oak vertical references.
-- Option (a) changes display transforms only. Trunk scaling uses H and DBH, and the crown is anchored to B..H along the existing tree axis. Its radial floor limits vertical stretch to 1.25 relative to the reference and the geometric mean of the radial axes. Both year-25 fixtures and narrow mature examples widen, and native or wide mature inputs retain their reference scaling. Four extra scene fixtures covered near-zero or zero radius and zero or negative input crown depth. Existing input normalisation yielded positive finite scales in all four. Woodland oak, Sitka, beech and Scots pine retain the original transform path. The adjoining-racks rule still uses engine radius and hedgerow oak uses the woodland master.
-- The byte audit confirmed 8 non-`TREES` blocks, 18 asset blobs, 5 vendor blobs, `surround.js` and `turntable.js` were identical to the base. Beech had 4 models, 2 materials, 4 textures and 8 provenance records with digest `b8ede77f14947e0147e3a63bb7406b3c76341e12819f09add29a56d86bd3bc35`. The guards for shared materials, cold-mount deadwood, `1`–`5` badges and tier diagnostics passed. The stand retains foliage alpha cutoffs of 0.45 for Sitka, beech and pine and 0.50 for oak. The hedgerow oak material also uses 0.50.
-- The committed candidate files, feature commit message, routing ledger and build handoff had zero host-path or personal-name matches on scan and inspection. The added text uses `rack` and `extraction rack`. Five older compound corridor references occur in inherited lines. A few carried code comments still refer to older art passes even though the runtime diagnostics report the current passes.
-
-## Independent verification
-
-| Command or check | Observed result |
+| Ref | Verified commit |
 | --- | --- |
-| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | PASS with SDK 8.0.133, 0 warnings, 0 errors |
-| `node build/2d-gate/module-graph.mjs` | PASS, 46 modules, acyclic, all reachable, 1 module script tag |
-| `pack-trees.py --workshop <sitka-workshop> --oak-workshop <oak-workshop> --check` | PASS, 13/13 checks |
-| `pack-trees.py --check` | PASS, 13/13 checks |
-| `check-sitka-p6-oak-p4-byte-identity.py <base> --worktree` | PASS, 19/19 checks |
+| Feature under review | `8f5102670bf388813cbfa9e003e5104b7c857d02` |
+| Feature parent | `fa1eacc86051765603e3dc646a733188ed8d81f8` |
+| Integration base | `35b967416fe14af67156080b1656db720947715b` |
+| Main | `bdeb6a324acaf4129c10fb0846faac8b64974360` |
+| Round 1 review | `6426c6bbad312b2a39b0b4e8b09c56af4c4f51af` |
+
+The four origin tips and the feature parent matched after fetch. The supplied checkout reported extensive pre-existing changes, so verification used a clean, sparse Linux checkout. The review branch tracks its existing remote branch and the review merge retains both the Round 1 history and the exact feature commit. The tree difference from the feature is this review document.
+
+## Round 1 findings
+
+1. **Open-grown oak picking is still blocking.** The original missed-wood case is fixed. An independent Three.js ray sweep picked `OA-Y25-G3` on all **76/76** rays that intersected opaque crown wood outside engine radius plus 0.15 m. The downward ray from scene `(0.3, 30, -17)` intersects opaque oak wood at `y = 7.2207 m` and now resolves to that oak. Its pick radius and asset record both report **2.4702 m**, and the asset record retains **0.73 m** in its engine dimensions. The render-side hover placement, contact shadows, and overlay occlusion use the widened display radius. Form selection still passes engine `crownRadiusM` to `oakGrowthFormAt`, which uses the existing 3 m minimum. `rackExposedEdges` still uses rack polygons and outward probes, and adjoining edge segments still stay woodland. There are no simulation-source changes. The woodland oak and open beech radius tests, Sitka picking checks, and Scots pine picking suite passed.
+
+   The added `open-oak-crown:pick-proxy` at `geometry.js:7920` is a closed ellipsoid. Both selection and hover take the nearest raw mesh hit in `adapter.js:824` and `adapter.js:897`. In a flat 60 m rack, keep the oak at world `(1.5, 16)` with `H = 10.79 m`, `B = 4.10 m`, `DBH = 10.9 cm`, and `R = 0.73 m`. Place a living beech at `(3.1, 15.4)` with `H = 5 m`, `B = 2 m`, `DBH = 18 cm`, and `R = 0.55 m`. In scene coordinates, cast from `(-7.854451, 29.786128, -20.877226)` along normalised `(0.4, -1, 0.2)`. The ray misses **every rendered oak triangle**, including foliage cards, and intersects visible beech wood at `y = 3.1796 m`. The repaired picker returns the oak because its invisible ellipsoid intersects at `y = 9.8439 m`. The exact feature parent picks the beech at `y = 3.5577 m` on the same ray. The repaired build also picks the beech when only the new proxy is omitted from the intersection list. Two additional layouts reproduced the interception on a vertical ray and an oblique ray from the other side. Require the widened pick to resolve visible oak crown wood while preserving the nearest visible neighbour through gaps.
+2. **U06 default Node 22 heap failure is resolved.** All **11** cache-isolated cases ran as serial child processes using the running Node executable and inherited `NODE_OPTIONS=--no-warnings`. A source comparison matched all **27** readiness assertion bodies to the parent after indentation normalisation. All 27 passed, and the four provenance guards for texture count, URI-length uniqueness, and collisions also ran and passed. Each child has its own import cache, and the parent checks each exit, the named receipt and the aggregate assertion count. The full offline Linux slice runner passed **30/30** with no heap override.
+
+## Additional blocking finding
+
+The unchanged module-graph checker at `build/2d-gate/module-graph.mjs:97` constructs large strings one character at a time. On native Linux Node **22.22.1** with `NODE_OPTIONS=--no-warnings`, it passes on the integration base and exhausts the default V8 heap on the repaired feature. Native Linux Node **26.13.1** also exhausts its default heap on the feature. Windows Node **26.13.1** completes on the same checked-out feature and reports **46 modules**, all reachable, acyclic, and **1 module script tag**. The Linux failure is separate from U06 and reproduces using the requested module-graph command. The source grows from **50,022,436 bytes** on the integration base to **72,332,695 bytes** on the feature. Restore the native Linux graph check under the default heap while retaining its validation coverage.
+
+## Verification
+
+| Check | Independently observed result |
+| --- | --- |
+| Release build of `src/Ui/SitkaP1.Ui.csproj` | PASS, .NET SDK 8.0.134, 0 warnings, 0 errors |
+| `node build/2d-gate/module-graph.mjs` | Windows PASS, 46 modules and 1 module script tag. Native Linux Node 22 and 26 default-heap FAIL on the feature. Linux Node 22 PASS on the integration base. |
+| `pack-trees.py --check`, workshop inputs | PASS, 13/13 |
+| `pack-trees.py --check`, carry | PASS, 13/13 |
+| Byte-identity checker, integration base versus worktree | PASS, 19/19. Includes 8 non-TREES blocks, 18 asset blobs, 5 vendor blobs, unchanged surround and turntable, and carried beech models, materials, textures and provenance. |
 | `test-realistic-trees.mjs` | PASS, 28 reported assertions |
 | `test-beech-pass4-r6.mjs` | PASS, 29 reported assertions |
 | `test-sitka-pass6.mjs` | PASS, 19 reported assertions |
-| `test-oak-pass4.mjs` | PASS, 22 reported assertions |
+| `test-oak-pass4.mjs` | PASS, 23 reported assertions |
 | `test-scene-material-reuse.mjs` | PASS, 17 reported assertions |
 | `test-hedgerow-hawthorn-oak-beech.mjs` | PASS, 35 reported assertions |
 | `test-tree-manifest.mjs` | PASS, 22 reported assertions |
-| `SKIP_DRIVE=1 run-view25d-slice-linux.sh <evidence-dir>` | 29 passed, 1 failed (U06) under Node 22.20.0 with `NODE_OPTIONS=--no-warnings`. The rerun with a 4 GiB old-space limit passed all 30 suites. |
-| `git diff --check` on feature range and worktree | PASS |
-| Workshop `exports/SHA256SUMS.txt` and recursive before/after inventory | Sitka 4/4 manifest entries and oak 11/11. All 431 workshop files byte-identical across the verification runs (185 Sitka, 246 oak) |
-| Carried `.p0ref` | The copied directory remained byte-identical across verification. DLL SHA-256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` before and after |
+| `test-scots-pine-adapter-readiness.mjs` | PASS, 27 reported assertions across 11 isolated cases, plus 4 provenance guards |
+| `SKIP_DRIVE=1 bash tests/view25d-slice/run-view25d-slice-linux.sh <evidence-dir>` | PASS, 30 passed and 0 failed on native Linux Node 22.22.1 with `NODE_OPTIONS=--no-warnings` and the default heap |
+| File fence and `git diff --check` | PASS, 19 changed paths in feature range. Two handoff paths, five view25d production paths, and twelve test paths. No whitespace errors in feature or review diff. |
+| Privacy scan | Zero personal names or host paths found in the candidate diff or this report. |
+| Workshop hashes | 4/4 Sitka and 11/11 oak export-manifest entries passed. Recursive before/after hashes matched for all 431 files, 185 Sitka and 246 oak. |
+| Pinned `.p0ref` | All three copied files match the source. DLL SHA-256 matched before and after at `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`. |
 
-Live Edge and WebGL rendering, overdraw and frame time remain unverified. Per the review packet, `js-reconstruct.mjs`, `Core.Tests`, `Phase1Save.Tests`, `selftest.sh`, the full `2d-gate.sh`, Unity and the reference generator were skipped. The review opened no server or browser and did not touch the protected ports.
+Live Edge, WebGL rendering, overdraw and frame time remain unverified. The packet excluded `js-reconstruct.mjs`, `Core.Tests`, `Phase1Save.Tests`, `selftest.sh`, the full `2d-gate.sh`, Unity, and live browser driving. Verification started no server or browser and made no requests to the protected ports.
 
 INTEGRATION DECISION: NEEDS CHANGES
