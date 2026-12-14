@@ -23,15 +23,17 @@ public static class T
         if (!EqualityComparer<TV>.Default.Equals(expected, actual)) throw new Exception($"{what}: expected {expected}, got {actual}");
     }
 
-    public static int RunAll()
+    public static int RunAll(Func<string, bool>? include = null)
     {
-        int failed = 0;
+        int failed = 0, ran = 0;
         foreach (var (name, body) in Tests)
         {
+            if (include is not null && !include(name)) continue;
+            ran++;
             try { body(); Console.WriteLine("PASS " + name); }
             catch (Exception e) { failed++; Console.WriteLine("FAIL " + name + " — " + e.Message); }
         }
-        Console.WriteLine($"{Tests.Count - failed}/{Tests.Count} passed, {failed} failed");
+        Console.WriteLine($"{ran - failed}/{ran} passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }
 }

@@ -100,13 +100,13 @@ internal static class ProposalGenerator
 
         // 5. Safeguards. Already scheduled or felled stems count toward the ceiling; removals are dropped from the last
         //    priority back until the projection fits, then until at least one living tree is left.
-        double preCutBa = stems.Sum(stem => stem.BasalAreaM2);
-        double scheduledBa = stems.Where(stem => stem.IsRemovedOrScheduled).Sum(stem => stem.BasalAreaM2);
+        var budget = RackRemovalBudget.Of(stems);
+        var (preCutBa, scheduledBa) = budget;
         double sampleCeiling = profile.TargetBasalAreaRemovalShare + ExtrapolationCalibration.SampleIntensityAllowance;
         bool capIsCeiling = ExtrapolationCalibration.BasalAreaRemovalCap <= sampleCeiling;
         double ceiling = Math.Min(ExtrapolationCalibration.BasalAreaRemovalCap, sampleCeiling);
         var skipped = new List<SkippedStem>();
-        while (removals.Count > 0 && scheduledBa + removals.Sum(removal => removal.BasalAreaM2) > ceiling * preCutBa)
+        while (removals.Count > 0 && budget.Exceeds(removals.Sum(removal => removal.BasalAreaM2), ceiling))
         {
             skipped.Add(new SkippedStem(removals[^1].TreeId,
                 capIsCeiling ? SkippedReason.BasalAreaCap : SkippedReason.SampleIntensityCeiling));
@@ -122,7 +122,7 @@ internal static class ProposalGenerator
         double removalBa = removals.Sum(removal => removal.BasalAreaM2);
         double areaHa = target.AreaHa;
         int removedStems = stems.Count(stem => stem.IsRemovedOrScheduled) + removals.Count;
-        double projectedShare = preCutBa > 0 ? (scheduledBa + removalBa) / preCutBa : 0.0;
+        double projectedShare = budget.Share(removalBa);
         double? projectedB = removedStems == 0 || projectedShare <= 0 ? null
             : removedStems / (double)stems.Count / projectedShare;
         int capReduced = skipped.Count(entry => entry.Reason == SkippedReason.BasalAreaCap);
@@ -162,7 +162,7 @@ internal static class ProposalGenerator
     // The one reason a stem is unavailable, in precedence order: this year's Fell work, then Prune orders (a pruned stem is
     // neither felled nor retained as a Habitat Tree, as the session's own Fell/Habitat guards require), then the player's
     // marks, then corridors.
-    private static ProtectedReason? ProtectionOf(ExtrapolationStem stem) => stem.State switch
+    internal static ProtectedReason? ProtectionOf(ExtrapolationStem stem) => stem.State switch
     {
         ExtrapolationStemState.FelledThisYear => ProtectedReason.FelledThisYear,
         ExtrapolationStemState.ApprovedFell => ProtectedReason.ApprovedFell,
@@ -179,4 +179,16 @@ internal static class ProposalGenerator
 
     // Half away from zero, so 2.5 is 3 on every platform.
     private static int Round(double value) => (int)Math.Round(value, MidpointRounding.AwayFromZero);
+}
+
+/// <summary>Both proposal tools count this year's harvest and outstanding Fell orders against the pre-cut rack.</summary>
+internal readonly record struct RackRemovalBudget(double PreCut, double Scheduled)
+{
+    internal static RackRemovalBudget Of(IReadOnlyList<ExtrapolationStem> stems) =>
+        new(stems.Sum(s => s.BasalAreaM2), stems.Where(s => s.IsRemovedOrScheduled).Sum(s => s.BasalAreaM2));
+
+    internal bool Exceeds(double additional, double ceiling = ExtrapolationCalibration.BasalAreaRemovalCap) =>
+        Scheduled + additional > ceiling * PreCut;
+
+    internal double Share(double additional) => PreCut > 0 ? (Scheduled + additional) / PreCut : 0.0;
 }

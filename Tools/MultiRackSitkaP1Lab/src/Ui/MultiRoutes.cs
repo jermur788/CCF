@@ -290,6 +290,7 @@ internal sealed partial class PlayerApi
         AddWoodlandInspectionRoutes();
         // Extend Treatment (extrapolation Part 2): read-only preview and one atomic Accept into Work Plan (MultiApi.ExtendTreatment.cs).
         AddExtendTreatmentRoutes();
+        AddQuickMarkRoutes();
     }
 
     private static MultiAreaCommandResult RefusableMulti(MultiSessionState state, Func<MultiAreaCommandResult> command)
