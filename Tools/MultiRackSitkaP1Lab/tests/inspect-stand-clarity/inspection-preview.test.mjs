@@ -181,14 +181,24 @@ test('Current uses the original neighbourhood even after a Branches radius chang
   assert.deepEqual(current.neighbours.map(t => t.treeId), ['9']);
 });
 
-test('Branches shares one radius across trees while Under canopy scales with tree size', () => {
-  const under = {mode: 'D', radiusM: 14};
-  assert.ok(previewRadius(focal, under) > previewRadius(rival, under));
-  for (const tree of [focal, rival]) {
-    assert.equal(previewRadius(tree, {mode: 'E'}), 14);
-    for (const radiusM of [5, 9.5, 14, 20]) {
-      assert.equal(previewRadius(tree, {mode: 'E', radiusM}), radiusM);
+test('Both comparison views start at 8 m and cap neighbours at 10 m for every tree', () => {
+  for (const tree of [focal, rival]) for (const mode of ['D', 'E']) {
+    assert.equal(previewRadius(tree, { mode }), 8);
+    for (const radiusM of [5, 8, 9.5, 10, 14, 20]) {
+      assert.equal(previewRadius(tree, { mode, radiusM }), Math.min(10, radiusM));
     }
+  }
+});
+
+test('Under canopy offers three crown guides without flattening the ranked rings or losing badge picks', () => {
+  const items = [focal, rival].map(t => ({ ...t, floor: [[0,0,1],[1,0,0],[0,0,-1]] }));
+  for (const crowns of ['plan', 'width', 'compare']) {
+    const { markup, targets } = render('D', items, { crowns, low: true });
+    assert.match(markup, new RegExp('data-crown-guide="' + crowns + '"'));
+    assert.doesNotMatch(markup, /data-footprint/);
+    const { x, y } = targets[1].badge;
+    assert.equal(nearestTreeAt(targets, x, y), 'beech');
+    assert.match(render('E', items, { crowns }).markup, /data-footprint="filled"/);
   }
 });
 

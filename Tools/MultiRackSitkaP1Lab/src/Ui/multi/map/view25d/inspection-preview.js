@@ -3,8 +3,7 @@
 
 export function previewRadius(tree, options) {
   if (options?.mode === 'current') return undefined; // Use the simulator's default neighbourhood.
-  if (options?.mode === 'E') return options.radiusM ?? 14;
-  return Math.min(20, Math.max(9.5, 5 + tree.radiusM * 1.65 + tree.heightM * 0.13));
+  return Math.min(10, Math.max(5, options?.radiusM ?? 8));
 }
 
 export function previewControls(bar, change, candidate, jump) {
@@ -32,10 +31,15 @@ export function previewControls(bar, change, candidate, jump) {
     if (radiusFrame !== null) return;
     radiusFrame = requestAnimationFrame(() => {
       radiusFrame = null;
-      if (options.mode === 'E' && !bar.hidden) change(true);
+      if (options.mode !== 'current' && !bar.hidden) change(true);
     });
   }
   radius.addEventListener('input', updateRadius);
+  find('crowns').addEventListener('change', event => {
+    options.crowns = event.target.value;
+    sync();
+    change();
+  });
 
   // Spread changes only the drawing. Reuse the current tree list and camera.
   let spreadFrame = null;
@@ -64,9 +68,11 @@ export function previewControls(bar, change, candidate, jump) {
     find('options').hidden = mode === 'current';
     const key = bar.querySelector('#stand-inspection-ring-key');
     if (key) key.hidden = mode !== 'current';
+    const alternative = mode === 'D' && options.crowns && options.crowns !== 'rings';
+    find('rings').hidden = Boolean(alternative);
     pressed(find('rings'), rings);
     find('rings').textContent = 'Crown rings ' + (rings ? 'on' : 'off');
-    find('radius-controls').hidden = mode !== 'E';
+    find('radius-controls').hidden = mode === 'current';
     find('spacing').hidden = mode !== 'E';
     find('stumps').hidden = mode === 'current';
     find('neighbours').hidden = mode === 'current';
@@ -156,6 +162,8 @@ export function previewMarks(input, layout, colours, reserved) {
   const low = preview.mode === 'D' && preview.low;
   const underCanopy = preview.mode === 'D';
   const stemView = preview.mode === 'E';
+  const style = underCanopy && !preview.gap ? preview.crowns || 'rings' : 'rings';
+  const focus = [];
   const focalTree = input.gapPivot || items[0];
   const distance = t => Math.hypot(t.x - focalTree.x, t.z - focalTree.z);
   const pointList = pts => pts.map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
@@ -165,12 +173,13 @@ export function previewMarks(input, layout, colours, reserved) {
     const candidate = !mark && t.candidate;
     const accent = mark === 'C' ? '#ffd16a' : mark ? '#73efa5' : candidate === '◇' ? '#ffeb42' : candidate ? '#62ff81' : '#ffffff';
     const colour = t.felled ? '#ffb391' : focal ? '#ffffff' : active ? colours[t.rank - 1] : accent;
+    if (active && style !== 'rings') focus.push({ tree: t, colour, label: focal ? 'F' : t.rank });
     const base = project(t.x, t.y, t.z);
     if (low && base.depth >= 1) continue;
     const top = stemView && t.felled ? base : project(t.x, t.y + t.heightM, t.z);
     // The Crop overlay keeps the same terrain-projected crown perimeter even when ordinary rings are hidden.
     const cropCrown = preview.cropOverlay && !active && candidate === '◇';
-    const rim = (active || preview.rings || cropCrown) && t.floor ? t.floor.map(p => project(...p)) : null;
+    const rim = ((style === 'rings' && (active || preview.rings)) || cropCrown) && t.floor ? t.floor.map(p => project(...p)) : null;
     if (rim && (!low || rim.every(q => q.depth < 1 && q.depth > -1))) {
       const points = pointList(rim.map(q => [q.x, q.y]));
       const strong = active || mark || candidate;
@@ -204,6 +213,7 @@ export function previewMarks(input, layout, colours, reserved) {
       w, h: active ? 24 : 20, text, at, active, colour, mark, accent, candidate, felled: t.felled });
   }
 
+  const guide = crownGuide(style, focus, input, reserved);
   const placed = layout(labels, viewport, reserved);
   const icons = [];
   for (const b of placed) {
@@ -227,7 +237,7 @@ export function previewMarks(input, layout, colours, reserved) {
       (b.text || b.candidate) + '</text></g>');
   }
   return { badges, placed, markup: rings.sort((a,b) => a.priority - b.priority).map(r => r.markup).join('') +
-    stems.join('') + icons.join('') };
+    guide + stems.join('') + icons.join('') };
 }
 
 // Terrain anchors stay at the exact proposed X/Z. Screen-size labels remain readable at low angles.
@@ -274,4 +284,67 @@ export function gapMarkers({ preview, project, groundAt, sceneZ, seedCells = [] 
       <text x="${dx}" y="${dy + 4}" text-anchor="middle" fill="#102926" stroke="none" font-size="12" font-weight="800">${label}</text></g>`);
   }
   return parts.join('');
+}
+
+// Under Canopy only. F and the ranked trees keep their original colours and click targets.
+// The camera's horizontal axis lets both the inset and the width bars follow an orbit.
+function crownGuide(style, entries, input, reserved) {
+  if (!entries.length) return '';
+  const { viewport, project, screenRight: [rx, rz] = [1, 0] } = input;
+  const ink = '#0b211f';
+  if (style === 'width') {
+    const bars = [];
+    for (const { tree: t, colour } of entries) {
+      if (t.felled || !(t.radiusM > 0)) continue;
+      // Lower the span to the stem for comparison. Its two endpoints are one recorded radius either side.
+      const end = r => project(t.x + rx * r, t.y + 0.65, t.z + rz * r);
+      const a = end(-t.radiusM), b = end(t.radiusM), centre = end(0);
+      if (centre.depth >= 1 || centre.depth < -1) continue;
+      const path = `M${a.x} 0H${b.x}M${a.x} -6v12M${b.x} -6v12`;
+      bars.push(`<g transform="translate(0 ${centre.y})" fill="none" stroke-linecap="round">
+        <path d="${path}" stroke="${ink}" stroke-width="5"/><path d="${path}" stroke="${colour}" stroke-width="2.5"/>
+        <circle cx="${centre.x}" r="4" fill="${colour}" stroke="${ink}" stroke-width="2"/></g>`);
+    }
+    return `<g data-crown-guide="width">${bars.join('')}</g>`;
+  }
+
+  const plan = style === 'plan';
+  const w = plan ? 208 : 218, h = plan ? 224 : 55 + entries.length * 25;
+  const left = viewport.width - (viewport.right || 0) - w - 12, top = (viewport.top || 0) + 10;
+  reserved.push({ left, top, w, h });
+  const parts = [`<g data-crown-guide="${style}" transform="translate(${left} ${top})" font-family="system-ui,sans-serif" font-size="12" font-weight="600" fill="#ecf7f1">
+    <rect width="${w}" height="${h}" rx="14" fill="${ink}" fill-opacity=".95" stroke="#799589"/>`];
+  if (plan) {
+    const origin = entries[0].tree;
+    const points = entries.map(({ tree: t, colour, label }) => {
+      const dx = t.x - origin.x, dz = t.z - origin.z;
+      return { x: dx * rx + dz * rz, y: dz * rx - dx * rz, r: t.radiusM, colour, label, felled: t.felled };
+    });
+    const scale = 82 / Math.max(1, ...points.map(p => Math.max(Math.abs(p.x), Math.abs(p.y)) + p.r));
+    parts.push(`<text x="12" y="20">Crown map</text><text x="196" y="20" text-anchor="end" fill="#b5cec4">↑ Ahead</text>
+      <g transform="translate(104 119)"><path d="M-92 0h184M0 -88v176" stroke="#567570" stroke-dasharray="2 4"/>`);
+    for (const p of points) {
+      parts.push(`<circle cx="${p.x * scale}" cy="${p.y * scale}" r="${p.r * scale}" stroke="${p.colour}" stroke-width="2" fill="${p.colour}"
+        fill-opacity="${p.felled ? 0 : .16}" ${p.felled ? 'stroke-dasharray="4 3"' : ''}/>`);
+    }
+    for (const p of points) {
+      parts.push(`<g transform="translate(${p.x * scale} ${p.y * scale})"><circle r="9" stroke="${p.colour}" fill="${ink}"/>
+        <text text-anchor="middle" y="4" fill="${p.colour}">${p.label}</text></g>`);
+    }
+    parts.push(`</g><path d="M13 209h${scale}" stroke="#d7e8dd" stroke-width="3"/><text x="${19 + scale}" y="213">1 m</text>`);
+  } else {
+    parts.push('<text x="13" y="20">Tree</text><text x="55" y="20">Crown radius</text><text x="204" y="20" text-anchor="end">DBH</text>');
+    const max = Math.max(1, ...entries.map(e => e.tree.radiusM));
+    entries.forEach(({ tree: t, colour, label }, i) => {
+      const y = 41 + i * 25;
+      parts.push(`<g transform="translate(0 ${y})" opacity="${t.felled ? .5 : 1}">
+        <circle cx="23" r="9" stroke="${colour}" fill="${ink}"/><text x="23" y="4" text-anchor="middle" fill="${colour}">${label}</text>
+        <rect x="46" y="-3" width="57" height="6" rx="3" fill="#35504b"/>
+        <rect x="46" y="-3" width="${57 * t.radiusM / max}" height="6" rx="3" fill="${colour}"/>
+        <text x="112" y="4">${t.radiusM.toFixed(1)} m</text>
+        <text x="204" y="4" text-anchor="end">${Number.isFinite(t.dbhCm) ? t.dbhCm.toFixed(1) + ' cm' : '–'}</text></g>`);
+    });
+    parts.push(`<text x="13" y="${h - 9}" font-size="11" fill="#b5cec4">F · focal tree    1–5 · competitors</text>`);
+  }
+  return parts.join('') + '</g>';
 }

@@ -1562,6 +1562,7 @@ export function createView25dRenderer() {
     ins.overlayResult = ins.overlay.update({
       opacity: ins.progress,
       items: ins.layer.overlayItems(),
+      screenRight: [view.matrixWorld.elements[0], view.matrixWorld.elements[2]],
       seedCells: ins.model.gap && lastFrame.overlay === 'seedlings' ?
         (lastFrame.visibleAreas?.length ? lastFrame.visibleAreas : [lastFrame.activeArea]).flatMap(a => a.overlayCells || []) : [],
       gapPivot: ins.model.gap && { x: ins.model.gap.xM, z: sceneZFromWorldZ(ins.model.gap.zM) },

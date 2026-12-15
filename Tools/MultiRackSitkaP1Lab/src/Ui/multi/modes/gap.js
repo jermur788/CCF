@@ -18,7 +18,7 @@ export function createGapInspection(renderer, { frame, insets, closeTree, focus,
   let active = false, centre = null, model = null, world = null;
   let drafts = [], nextId = 1, selected = null, moving = null, placing = false;
   let cellOutline = null, request = 0, sending = false, notice = '';
-  const settings = { mode: 'E', low: true, eyeHeight: 6, rings: false, stumpHeightM: 1, stumps: false, radius: 14 };
+  const settings = { mode: 'E', low: true, eyeHeight: 6, rings: false, stumpHeightM: 1, stumps: false, radius: byId('gap-radius').valueAsNumber };
 
   function options() {
     const pending = pendingPlantings().filter(o => o.kind === 'Plant' && Number.isFinite(o.xm) && Number.isFinite(o.zm))
