@@ -1,4 +1,5 @@
 // S0c provenance: panels/fell-draft.js [L4] — section(s) 13 from multi.js
+import { fieldTag, fieldTagData } from '../map/map-key.js';
 import { COMPETITOR_COLOURS } from '../map/contract.js';
 import { addAvailability, announce, applyPayload, call, currentFence, fenceOfView, lockCommands, mutationBudgetDetail, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
 import { el, fixed, label, listIds, plural, setIconLabel } from '../dom.js';
@@ -73,8 +74,14 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
       ? 'Competition release for retained Crop Tree ' + treeLabel(comp.report.targetTreeId) + ' (operator intent)' : '';
   }
 
-  // The engine's rival strength word (Strong / Moderate / Low, from the crowding share) picks its colour class in multi.css,
-  // the same colours the Stand Inspection uses. An unexpected word gets no colour class and stays muted.
+  // Both surfaces take the same snapshot with the engine's top-five order, independent of overlay switches.
+  export function competitorTag(area, targetId, treeId, rank) {
+    const tree = area.trees.find(t => t.treeId === treeId);
+    const focal = area.trees.find(t => t.treeId === targetId);
+    return fieldTagData(rank, tree, focal, area.cropTreeIds?.includes(treeId), area.habitatTreeIds?.includes(treeId));
+  }
+
+  // Strength is the engine's word. Colour follows rank.
   function strengthClass(strength) {
     return ['Strong', 'Moderate', 'Low'].includes(strength) ? ' strength-' + strength.toLowerCase() : '';
   }
@@ -130,17 +137,17 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
             const meta = spTag + ' · ' + fixed(n.dbhCm, 1) + ' cm · ' + fixed(n.sharePercent, 1) + '%';
             const fill = el('span', { class: 'comp-bar-fill' });
             fill.style.setProperty('--share', (maxShare > 0 && Number.isFinite(n.sharePercent) ? Math.round(1000 * n.sharePercent / maxShare) / 10 : 0) + '%');
-            const row = el('li', { class: 'comp-row' + (ticked ? ' chosen' : '') + (why ? ' blocked' : '') },
+            const row = el('li', { 'data-rank': index + 1, tabindex: why ? 0 : null, class: 'comp-row' + (ticked ? ' chosen' : '') + (why ? ' blocked' : '') },
               el('label', why ? { title: 'Competitor ' + (index + 1) + ' · ' + treeLabel(n.treeId) + ' · ' + why + ' · ' + meta } : null, input,
-                el('span', { class: 'comp-id' }, el('span', { class: 'rank' }, String(index + 1)), el('span', { class: 'mono' }, treeLabel(n.treeId))),
+                fieldTag(competitorTag(areaView(areaId), report.targetTreeId, n.treeId, index + 1)),
+                el('span', { class: 'comp-id mono' }, treeLabel(n.treeId)),
                 el('span', { class: 'comp-num comp-dist' }, fixed(n.distanceM, 2) + ' m'),
                 el('span', { class: 'comp-num comp-ci' }, fixed(n.contribution, 4), el('span', { class: 'comp-strength' + strengthClass(n.strength) }, n.strength)),
                 el('span', { class: 'comp-line' },
                   why ? el('span', { class: 'comp-why', 'aria-hidden': 'true' }, shortBlockedReason(why)) : null,
                   why ? el('span', { class: 'sr-only' }, 'Cannot be chosen: ' + why + '. ') : null,
-                  why ? el('span', { 'aria-hidden': 'true' }, ' · ') : null,
-                  el('span', { class: 'comp-meta' }, meta),
-                  el('span', { class: 'comp-bar', 'aria-hidden': 'true' }, fill))));
+                  el('span', { class: 'comp-meta' }, meta)),
+                el('span', { class: 'comp-bar', 'aria-hidden': 'true' }, fill)));
             row.style.setProperty('--rank-colour', COMPETITOR_COLOURS[index]);
             return row;
           })));

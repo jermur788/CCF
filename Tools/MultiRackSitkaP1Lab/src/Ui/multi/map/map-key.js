@@ -1,5 +1,6 @@
 // Map Key symbols, overlay swatches, shared button art and screen-reader rack captions.
 // Presentation authority (D-020): every value is read from the read-only MapFrame; zero forestry, spacing or canopy maths.
+import { COMPETITOR_COLOURS } from './contract.js';
 import { el, fixed, n3, svg } from '../dom.js';
 
 const byId = (id) => document.getElementById(id);
@@ -25,6 +26,67 @@ const EMPTY_LEGEND = Object.freeze({
 
 let lastLegendSpec = null;
 let legendSignature = null;
+
+// Style 1 field tags. Only the recorded class selects a stem. Class C alone cannot distinguish
+// coarse limbs from a fork or a cavity, so use a specific silhouette only for a matching note.
+const STEM_PATHS = {
+  straight: 'M8 16V1M5 16h6M6 2h4',
+  sweep: 'M8 16C15 9 2 9 8 1M5 16h6',
+  forked: 'M8 16V9L3 2m5 7 5-7',
+  coarse: 'M8 16V9L4 5V2m4 8 5-6V1M5 6H1m9 2h5M8 9V3',
+  cavity: 'M8 16v-4a4 4 0 1 1 0-8V1M8 4a4 4 0 0 1 0 8',
+  defect: 'M8 16v-4M8 5V1M5 6l6 5m0-5-6 5',
+  unrecorded: 'M3 9h10',
+};
+
+export function fieldTagData(rank, tree, focal, markedCrop, markedHabitat) {
+  let stem = 'unrecorded';
+  if (tree?.timberQualityClass === 'ClassA') stem = 'straight';
+  if (tree?.timberQualityClass === 'ClassB') stem = 'sweep';
+  if (tree?.timberQualityClass === 'ClassC') {
+    switch (tree.defectNote) {
+      case 'Coarse branching': stem = 'coarse'; break;
+      case 'Forked stem': stem = 'forked'; break;
+      case 'Trunk cavity': stem = 'cavity'; break;
+      default: stem = 'defect';
+    }
+  }
+  let crown = null;
+  if (Number.isFinite(tree?.heightM) && Number.isFinite(focal?.heightM)) {
+    crown = tree.heightM > focal.heightM + 1 ? 'upper' : focal.heightM > tree.heightM + 1 ? 'below' : 'level';
+  }
+  const shields = [];
+  if (markedCrop || tree?.isCropCandidate) shields.push(markedCrop ? 'Crop Tree' : 'Crop Candidate');
+  const habitat = markedHabitat || tree?.isHabitatTree;
+  if (habitat || tree?.isHabitatCandidate) shields.push(habitat ? 'Habitat Tree' : 'Habitat Candidate');
+  return Object.freeze({ rank, stem, crown, shields: Object.freeze(shields) });
+}
+
+export function fieldTag({ rank, stem, crown, shields }) {
+  const colour = COMPETITOR_COLOURS[rank - 1];
+  const body = crown ? 58 : 42;
+  const width = body + shields.length * 17;
+  const label = ['Competitor ' + rank, 'Stem form ' + stem, crown && 'Crown ' + crown + ' relative to selected tree', ...shields].filter(Boolean).join(' · ');
+  const tag = svg('svg', { class: 'field-tag', role: 'img', 'aria-label': label, width, height: 26,
+    viewBox: '0 0 ' + width + ' 26', fill: '#eef3e6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  tag.append(svg('title', {}, label),
+    svg('rect', { x: 1, y: 1, width: body - 2, height: 24, rx: 6, stroke: colour, 'stroke-width': 1.8, fill: '#081712' }),
+    svg('rect', { x: 2, y: 2, width: 19, height: 22, rx: 4, fill: colour }),
+    svg('text', { class: 'rank', x: 11.5, y: 18, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 850,
+      fill: rank === 1 ? '#fff' : '#0b1412' }, rank),
+    svg('path', { 'data-stem': stem, transform: 'translate(23 4)', d: STEM_PATHS[stem], stroke: '#eef3e6', 'stroke-width': 2, fill: 'none' }));
+  if (crown) tag.append(crown === 'level'
+    ? svg('circle', { 'data-crown': crown, cx: 47, cy: 13, r: 4.5 })
+    : svg('path', { 'data-crown': crown, d: crown === 'upper' ? 'M42 17l5-9 5 9Z' : 'M42 9h10l-5 9Z' }));
+  shields.forEach((role, i) => {
+    const shield = svg('g', { 'data-shield': role, transform: 'translate(' + (body + 1 + 17 * i) + ' 3)' });
+    shield.append(svg('path', { d: 'M8 1 15 3v7q0 5-7 9-7-4-7-9V3Z', fill: '#10231f', 'stroke-width': 1.8,
+      stroke: role.startsWith('Crop') ? '#ffc23d' : role === 'Habitat Tree' ? '#6fbf73' : '#3f9b54' }),
+      svg('text', { x: 8, y: 13, 'font-size': 10, 'font-weight': 800, 'text-anchor': 'middle' }, role[0]));
+    tag.append(shield);
+  });
+  return tag;
+}
 
 // Deterministic seeded wobble for the legend's deadwood samples (symbology only).
 function canopyHash(a, b, salt) {

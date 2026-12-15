@@ -3,7 +3,7 @@
 // Plain Node, deterministic, no browser and no WebGL. Run from Tools/MultiRackSitkaP1Lab:
 //   node tests/inspect-stand-clarity/inspect-stand-clarity.test.mjs
 // Part A asserts the pure helpers and the inspection layer in src/Ui/multi/map/view25d/turntable.js:
-//   split rival coding (strength bands from the engine share / rank, natural crowns, strength-tinted lower trunks, floor
+//   split rival coding (strength bands from the engine share / rank, natural crowns, rank-tinted lower trunks, floor
 //   lines, rank-coloured floor rings, overtopping callouts, no half-ring); persistent gold
 //   selected Crop Trees and quiet potential Crop / Habitat / large trees, ordinary trees as bark discs; the patch blow-up
 //   (1.6x default) with true-position marks; ring-dial micro-pills and DBH chips, Hover vs Ranked tags, de-overlapped above the bottom
@@ -157,7 +157,7 @@ check('rival strength uses line opacity, dashes and ring dials', () => {
   assert.ok(S.Strong.dialTurn === 1 && S.Moderate.dialTurn === 0.5 && S.Low.dialTurn === 0.25, 'ring dial: full / half / quarter');
 });
 
-check('split coding in the layer: natural crowns, strength-tinted bare lower trunks, floor lines to the Crop Tree, no half-ring', () => {
+check('split coding in the layer: natural crowns, rank-tinted bare lower trunks, floor lines to the Crop Tree, no half-ring', () => {
   const stand = standFixture();
   const layer = openLayer(stand, { blowUp: 1, ...candidates });
   layer.setProgress(1);
@@ -171,17 +171,21 @@ check('split coding in the layer: natural crowns, strength-tinted bare lower tru
     assert.equal(Boolean(link.material.isLineDashedMaterial), T.RIVAL_CODING[strength].linkDashed);
     assert.equal(link.material.opacity, T.RIVAL_CODING[strength].linkOpacity);
   }
+  const palette = ['#d94848', '#e66c37', '#f09336', '#f2b84b', '#eed268'];
+  assert.deepEqual(palette.map((_, i) => T.tagSpecOf({ role: 'rival', rank: i + 1 }).colour), palette);
   for (const rank of [1, 2, 3, 4]) {
     const key = 'competitor-' + rank;
     const ring = all.find((o) => o.material?.name === 'inspection-rim-' + key);
     const legend = T.STAND_INSPECTION_RING_LEGEND.find((entry) => entry.key === key);
     assert.equal(legend.label, 'Rival ' + rank);
+    assert.equal(legend.colour, palette[rank - 1]);
     assert.equal('#' + ring.material.color.getHexString(), legend.colour);
   }
   const sleeves = all.filter((o) => o.isMesh && /^inspection-sleeve-/.test(o.material.name));
   const byName = Object.fromEntries(sleeves.map((o) => [o.material.name, o]));
-  assert.equal(byName['inspection-sleeve-strong'].material.color.getHexString(), new Color(T.RIVAL_CODING.Strong.colour).getHexString());
-  assert.equal(byName['inspection-sleeve-moderate'].material.color.getHexString(), new Color(T.RIVAL_CODING.Moderate.colour).getHexString());
+  assert.equal(byName['inspection-sleeve-strong'].material.color.getHexString(), palette[0].slice(1));
+  assert.equal(byName['inspection-sleeve-moderate'].material.color.getHexString(), palette[1].slice(1));
+  assert.equal(byName['inspection-sleeve-low'].material.color.getHexString(), palette[3].slice(1));
   assert.ok(sleeves.every((o) => o.scale.y === 7), 'each sleeve runs from the ground to the recorded crown base (7 m)');
   const moderateLink = all.find((o) => o.isLine && o.material.name === 'inspection-link-moderate');
   const strongLink = all.find((o) => o.isLine && o.material.name === 'inspection-link-strong');
@@ -222,7 +226,7 @@ check('selected Crop Trees stay gold and solid; potential (candidate) trees get 
   const lineMat = (name) => all.find((o) => o.isLine && o.material.name === name)?.material;
   // Wave 2: candidate rims are solid (no dash), bright and unfilled (the footprint fill fades in to 0 opacity).
   const fillMat = (name) => all.find((o) => o.isMesh && o.material && o.material.name === name)?.material;
-  for (const [role, hex] of [['potentialCrop', 'ffc23d'], ['potentialHabitat', '7be89a']]) {
+  for (const [role, hex] of [['potentialCrop', 'ffc23d'], ['potentialHabitat', '6fbf73']]) {
     const rim = lineMat('inspection-rim-' + role);
     assert.ok(rim && !rim.isLineDashedMaterial && rim.color.getHexString() === hex, role + ': solid bright rim #' + hex);
     const fill = fillMat('inspection-footprint-' + role);

@@ -393,7 +393,6 @@ label { display: block; margin-bottom: .25rem; color: var(--muted); font-size: .
 .comp-rows > .comp-row > label { grid-template-rows: auto auto; row-gap: 0; }
 .comp-row input { grid-row: 1 / span 2; }
 .comp-id { display: block; grid-column: 2; grid-row: 1; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
-.comp-id .rank { margin-right: .35rem; color: var(--rank-colour); font-weight: 800; }
 .comp-dist { grid-column: 3; grid-row: 1; }
 .comp-ci { grid-column: 4; grid-row: 1 / span 2; }
 .comp-line { display: block; grid-column: 2 / span 2; grid-row: 2; min-width: 0; overflow: hidden; color: var(--muted); font-size: .72rem; white-space: nowrap; text-overflow: ellipsis; }
@@ -1731,7 +1730,6 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .workspace.fullscreen #tree-panel .comp-sub { margin-left: auto; color: var(--muted); font-family: var(--font-body); font-size: .74rem; font-weight: 500; }
 .comp-bar { display: inline-block; flex: none; width: 3.6rem; height: 5px; overflow: hidden; border-radius: 3px; background: rgba(238, 243, 230, .12); vertical-align: middle; }
 .comp-bar-fill { display: block; width: var(--share, 0%); height: 100%; border-radius: 3px; background: var(--rank-colour); }
-.comp-line .comp-bar { margin-left: .4rem; }
 /* Fixed foot of the Tree tab: Add N to Fell plan (butter), Clear and the draft note. */
 .workspace.fullscreen .add-dock { position: sticky; bottom: 0; z-index: 2; margin: .4rem -.25rem 0 -.55rem; padding: .7rem .8rem .75rem; border-top: 1px solid var(--edge); background: var(--side-bg); }
 .workspace.fullscreen .add-dock .add-form { margin: 0; padding: 0; border: 0; background: transparent; }
@@ -2548,4 +2546,57 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   .crown-space { margin-top: .35rem; padding-top: .35rem; }
   #pane-extend h2 { padding: .7rem .75rem .35rem; }
   .extend-treatment { padding: 0 .75rem .75rem; }
+}
+
+/* Style 1 field tags keep their native size in the inspector and over the canopy. */
+.field-tag { display: block; flex: none; font-family: Figtree, sans-serif; }
+.field-tags { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.field-tags button {
+  position: absolute; pointer-events: auto; width: auto; min-width: 0; min-height: 0; padding: 0;
+  border: 0; border-radius: 6px; background: #081712; box-shadow: 0 2px 5px #0009;
+}
+.field-tags button::before {
+  content: ""; position: absolute; left: 50%; top: 50%; height: 2px; width: var(--leader);
+  transform: rotate(var(--angle)); transform-origin: left center; background: #eef3e6; box-shadow: 0 0 2px #081712; z-index: -1;
+}
+.field-tags button[aria-disabled="true"] { cursor: not-allowed; }
+.field-tags button[aria-pressed="true"], .comp-row.chosen .field-tag {
+  border-radius: 6px; box-shadow: 0 0 0 2px #081712, 0 0 0 4px var(--gold);
+}
+.workspace.fullscreen .comp-row label {
+  grid-template-columns: 22px minmax(75px, max-content) minmax(0, 1fr) 3rem 3.3rem; gap: 0 5px;
+}
+.comp-row .field-tag { grid-column: 2; grid-row: 1 / span 2; }
+.comp-row .comp-bar { grid-column: 2; grid-row: 1 / span 2; align-self: end; width: 58px; height: 3px; }
+.comp-row .comp-id { grid-column: 3; white-space: nowrap; }
+.comp-row .comp-dist { grid-column: 4; }
+.comp-row .comp-ci { grid-column: 5; }
+.comp-row .comp-line { position: relative; grid-column: 3 / span 2; }
+.comp-row .comp-line .sr-only { left: 0; top: 0; }
+.comp-row.blocked .comp-meta { display: block; }
+.comp-row.blocked .comp-why { display: block; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1599px) {
+  .workspace.fullscreen #tree-panel { padding-inline: .35rem; }
+  .workspace.fullscreen #tree-panel .competition { padding-inline: 0; }
+  .workspace.fullscreen .comp-row label {
+    grid-template-columns: 22px minmax(75px, max-content) minmax(0, 1fr) 41px 50px;
+    column-gap: 4px; padding-inline: 4px;
+  }
+  .comp-row .comp-id, .comp-row .comp-num { font-size: .75rem; }
+  .comp-row .comp-line { font-size: .68rem; }
+  .comp-row .comp-bar { height: 2px; }
+}
+@media (max-height: 820px) {
+  .workspace.fullscreen #tree-panel .ref-title .chip { font-size: .7rem; padding: 1px 5px; }
+  .workspace.fullscreen #tree-panel .key-facts dt { letter-spacing: .03em; }
+  .workspace.fullscreen #tree-panel .key-facts > div { padding-inline: .3rem; }
+  .workspace.fullscreen #tree-panel .mark-actions { gap: 0 .45rem; }
+  .workspace.fullscreen #tree-panel .mark-actions .link-button { font-size: .75rem; }
+}
+#workspace:has([data-rank="1"]:is(:hover, :focus-within)) [data-rank="1"],
+#workspace:has([data-rank="2"]:is(:hover, :focus-within)) [data-rank="2"],
+#workspace:has([data-rank="3"]:is(:hover, :focus-within)) [data-rank="3"],
+#workspace:has([data-rank="4"]:is(:hover, :focus-within)) [data-rank="4"],
+#workspace:has([data-rank="5"]:is(:hover, :focus-within)) [data-rank="5"] {
+  outline: 2px solid #eef3e6; outline-offset: 1px; border-radius: 6px;
 }

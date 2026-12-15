@@ -19,7 +19,7 @@ import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js
 import { createView25dRenderer } from './map/view25d/adapter.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, STAND_INSPECTION_RING_LEGEND, buildTurntableModel, cameraKeyStep, contextCaveat, ghostOpacityOffsetOf } from './map/view25d/turntable.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
-import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
+import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, competitorTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
 import { renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, renderRack, renderExtendTreatment, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
@@ -904,8 +904,9 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const competition = report
       ? Object.freeze({
         targetTreeId: report.targetTreeId,
-        topFive: Object.freeze(report.topFive.map((entry) => Object.freeze({
+        topFive: Object.freeze(report.topFive.map((entry, index) => Object.freeze({
           treeId: entry.treeId,
+          fieldTag: competitorTag(activeRaw, report.targetTreeId, entry.treeId, index + 1),
           blockedReason: blockedReason(areaId, entry.treeId) ||
             (planLocked ? 'The plan is approved, so editing is locked' : frozenNow ? 'Please wait' :
               cropGate ? 'Mark the selected tree as a Crop Tree first' : null),

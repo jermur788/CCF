@@ -10,6 +10,7 @@ import { OrbitControls } from './vendor/OrbitControls.js';
 import { COMPETITOR_COLOURS, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
+import { fieldTag } from '../map-key.js';
 import { competitorToggleFor } from './competitor-badges.js';
 import { overlaySceneKey } from './overlays/registry.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
@@ -338,6 +339,8 @@ export function createView25dRenderer() {
   let lastOverlayMs = 0;
   // MG-04: one reusable hover pill (species-first short label), owned by this renderer and removed with it.
   let hoverEl = null;
+  let tagLayer = null;
+  let tagFrame = null;
   let hoverPending = null;
   let hoverRaf = 0;
   let hoverInfo = { visible: false, text: '', areaId: null, treeId: null, lastHideReason: 'init', rect: null, apexPx: null };
@@ -539,11 +542,76 @@ export function createView25dRenderer() {
     lastOverlayMs = performance.now() - t0;
   }
 
+  // Overhead replaces the atlas numbers with focusable SVG tags at the same projected
+  // anchors. Keep the buttons through camera moves and let the existing intent own all ticks.
+  function placeFieldTags() {
+    const badges = currentBuild?.management?.competitorBadges;
+    const mesh = badges?.length && currentBuild.rootGroup.getObjectByName('competitor-badges');
+    const show = mesh && overhead && !inspection && controls.getPolarAngle() < MIN_POLAR_RAD;
+    if (mesh) mesh.visible = !show;
+    if (!show) {
+      tagLayer?.remove();
+      tagLayer = tagFrame = null;
+      return;
+    }
+    if (!tagLayer) {
+      tagLayer = document.createElement('div');
+      tagLayer.className = 'field-tags';
+      containerEl.append(tagLayer);
+    }
+    if (tagFrame !== lastFrame) {
+      tagFrame = lastFrame;
+      tagLayer.replaceChildren(...badges.map(({ rank, treeId }) => {
+        const entry = lastFrame.competition.topFive[rank - 1];
+        const tag = fieldTag(entry.fieldTag);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.rank = rank;
+        button.dataset.focusKey = 'map-draft:' + treeId;
+        button.setAttribute('aria-pressed', String(lastFrame.draftIds.includes(treeId)));
+        button.setAttribute('aria-disabled', String(Boolean(entry.blockedReason)));
+        button.setAttribute('aria-label', tag.getAttribute('aria-label') + ' · ' + (entry.blockedReason || 'Toggle Fell draft'));
+        button.append(tag);
+        button.addEventListener('click', () => {
+          const hit = { hitKind: 'tree', areaId: lastFrame.areaId, treeId };
+          const toggle = competitorToggleFor(lastFrame, badges, hit);
+          if (toggle) emitIntent(createMapIntent(MAP_INTENT_KINDS.RANK_TOGGLE, toggle));
+        });
+        return button;
+      }));
+    }
+    const { w, h } = containerSize();
+    const matrix = new Matrix4(), point = new Vector3();
+    const placed = [];
+    // Keep nearby tags separate. A short leader joins a displaced label to its own tree.
+    for (const [i, button] of Array.from(tagLayer.children).entries()) {
+      mesh.getMatrixAt(i, matrix);
+      point.setFromMatrixPosition(matrix).project(camera);
+      button.hidden = Math.abs(point.x) > 1 || Math.abs(point.y) > 1;
+      if (button.hidden) continue;
+      const half = Number(button.firstChild.getAttribute('width')) / 2;
+      const x = Math.round((point.x + 1) * w / 2), y = Math.round((1 - point.y) * h / 2);
+      const cx = Math.max(half + 5, Math.min(w - half - 5, x));
+      let cy = Math.max(18, Math.min(h - 18, y));
+      for (let step = 1; placed.some(p => Math.abs(cx - p.cx) < half + p.half + 9 && Math.abs(cy - p.cy) < 35); step++) {
+        const shift = Math.ceil(step / 2) * 35 * (step % 2 ? -1 : 1);
+        if (Math.abs(shift) > h) break;
+        if (y + shift >= 18 && y + shift <= h - 18) cy = y + shift;
+      }
+      placed.push({ cx, cy, half });
+      button.style.left = (cx - half) + 'px';
+      button.style.top = (cy - 13) + 'px';
+      button.style.setProperty('--leader', Math.hypot(x - cx, y - cy) + 'px');
+      button.style.setProperty('--angle', Math.atan2(y - cy, x - cx) + 'rad');
+    }
+  }
+
   function drawNow() {
     if (!mounted || !renderer || !scene || !camera) return;
     const t0 = performance.now();
     updateAssetLod();
     updateOverlayPlacement();
+    placeFieldTags();
     if (inspection && inspection.layer && typeof inspection.layer.renderOffscreen === 'function') {
       inspection.layer.renderOffscreen(renderer, camera);
     }
@@ -2565,6 +2633,7 @@ export function createView25dRenderer() {
     hoverHold = null;
     hoverPick = null;
     hideHover('destroyed');
+    tagLayer = tagFrame = null;
     hoverEl = null; // removed with the host's children below
     const crownBtn = byId('view25d-crown-opacity');
     if (crownBtn) {

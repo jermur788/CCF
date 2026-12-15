@@ -1,5 +1,5 @@
 // Stage 1 playtest polish (2026-12-11): static contracts for the lesson copy, the step order, the paragraph mechanism, the
-// sequential release highlight, the competitor strength colours and the tutorial card's font step.
+// sequential release highlight, the competitor rank colours and the tutorial card's font step.
 // Plain Node, no packages. Run from Tools/MultiRackSitkaP1Lab: node tests/stage1-playtest-polish/stage1-polish.test.mjs
 // The rendered behaviour (fonts in pixels, the unclipped tag, five competitors above the fold, the keys, Tab and the ×)
 // is checked in a real browser by tests/stage1-playtest-polish/drive-stage1-polish.mjs.
@@ -150,17 +150,14 @@ check('P09 no Prev / Next candidate stepper in any tutorial copy; Stage 1 teache
   assert.ok(/press Tab to step through your Crop Trees/.test(stepOf(STAGE_2, 'review').how));
 });
 
-check('P10 competitor strength labels: Strong / Moderate / Low classes with the exact Stand Inspection colours', () => {
+check('P10 competitor strength labels keep their words and use the exact Stand Inspection rank palette', () => {
   const turntable = src('map/view25d/turntable.js');
   const css = src('multi.css');
-  const coding = {};
-  for (const name of ['Strong', 'Moderate', 'Low']) coding[name] = turntable.match(new RegExp('  ' + name + ": Object\\.freeze\\(\\{ colour: '(#[0-9a-f]{6})'"))[1];
-  assert.deepEqual(coding, { Strong: '#e2603e', Moderate: '#e9a83b', Low: '#86c3cc' }, 'RIVAL_CODING in the Stand Inspection');
-  assert.match(css, new RegExp(':root \\{ --rival-strong: ' + coding.Strong + '; --rival-moderate: ' + coding.Moderate + '; --rival-low: ' + coding.Low + '; \\}'));
-  assert.match(css, /\.comp-strength\.strength-strong \{ color: var\(--rival-strong\);/);
-  assert.match(css, /\.comp-strength\.strength-moderate \{ color: var\(--rival-moderate\);/);
-  assert.match(css, /\.comp-strength\.strength-low \{ color: var\(--rival-low\);/);
   const draft = src('panels/fell-draft.js');
+  assert.ok(src('map/contract.js').includes("COMPETITOR_COLOURS = Object.freeze(['#d94848', '#e66c37', '#f09336', '#f2b84b', '#eed268'])"));
+  assert.ok(turntable.includes('const colour = COMPETITOR_COLOURS[rival.rank - 1]'));
+  assert.ok(draft.includes("row.style.setProperty('--rank-colour', COMPETITOR_COLOURS[index])"));
+  assert.match(css, /\.comp-row \.comp-strength \{ color: var\(--rank-colour\);/);
   assert.match(draft, /el\('span', \{ class: 'comp-strength' \+ strengthClass\(n\.strength\) \}, n\.strength\)/, 'the label word stays, with its class');
   assert.match(draft, /\['Strong', 'Moderate', 'Low'\]\.includes\(strength\) \? ' strength-' \+ strength\.toLowerCase\(\) : ''/);
   // The engine's own bands match the inspection's (share < 5 Low, < 10 Moderate, else Strong).

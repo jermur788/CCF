@@ -1131,6 +1131,7 @@
   }
 
   const SHORT_BLOCKED = {
+    'Retained Habitat Tree — open it to fell': 'Retained Habitat',
     'Retained Crop — not offered for Fell': 'Retained Crop', 'Already pending Fell': 'Pending Fell',
     'In the approved plan': 'Approved plan', 'In the Prune plan': 'Prune plan', 'Reference tree': 'Reference', 'Not in this rack': 'Other rack'
   };
