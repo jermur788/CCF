@@ -1,11 +1,11 @@
 # Wave 2B Wolf Tree field tags
 
-**The bounded repair passes 94/94 unit checks on the feature branch.** The first independent review returned NEEDS CHANGES on the initial candidate. Repair review, owner acceptance and integration remain pending.
+**The independent re-review approved Wave 2B after the bounded repair.** Both legacy suites pass. The original NEEDS CHANGES verdict and the checks that resolved it are recorded below.
 
 | Reference | Revision |
 | --- | --- |
 | Feature | `feat/multi-2d-wave2b-wolf-tree-tags-and-palette-tests-20261215` |
-| Clean base and remote integration/2d-sim | `a9018ea7c48d56c1c8d33a0f5b441d29892de0ae` |
+| Approved base | `a9018ea7c48d56c1c8d33a0f5b441d29892de0ae` |
 | Context | `9d69b0eaee81f1d222ff6c139ecb2ab885afde1d` |
 | Protected remote main | `bdeb6a324acaf4129c10fb0846faac8b64974360` |
 | Initial source and tests | `390c9a24e83a36a6c8a03a4381da32e3e0dadb3d` |
@@ -120,3 +120,22 @@ The untracked reference DLL retained mode 0444 and the SHA-256 above, with uncha
 ## Routing
 
 The external routing ledger reconciled the initial builder's requested, selected and resolved route as Codex `gpt-6.3-astra` high. The host confirmed execution of `gpt-6.3-astra`. Independently confirmed executed effort remains UNKNOWN. The first reviewer requested, selected and resolved `antigravity/gemini-4-neon` medium. The coordinator's independent T3 read confirmed host execution ID `gemini-4-neon-medium`. The tracked repair record links the first review's task thread and report to the reviewed candidate. Repair attempt `CCF-MULTI-2D-WAVE2B-20261215:repair:01` used the dispatched Codex `gpt-6.3-astra` high route. Independent confirmation of repair execution remains pending at handoff.
+
+
+## Independent re-review and provenance reconciliation
+
+The published independent review at `1533ae2989f82d9452997d2c17b790af68309651` approved the exact feature head `8287db4503a2fcfeacaeb2710891ddfaac2619a2` after the single repair. The initial review at `2d2bb564c101a73c7833f42dad3fcd4e0cb97485` retains its earlier NEEDS CHANGES verdict.
+
+`INTEGRATION DECISION: APPROVED`
+
+The reviewer independently reproduced the release build with zero warnings and errors, the 46-module acyclic graph with one module script, and 94/94 unit checks including both legacy suites. The production source and Wave 2B browser driver are byte-identical across the repair, so the first independent review’s 10/10 Chromium checks at each viewport still apply. The release build, graph, six unit suites and scope audit are repeated in the clean integration lane. Evidence for the integration publication is recorded under `integration/` in the durable Wave 2B verification root.
+
+| Role and thread ID | Requested | Selected | Resolved | Executed |
+| --- | --- | --- | --- | --- |
+| Coordinator and integrator `a6713afe-2fb7-4503-89ea-faa604e4c529` | `codex/gpt-6.2-sol` (medium) | `codex/gpt-6.2-sol` (medium) | `codex/gpt-6.2-sol` (medium) | `codex/gpt-6.2-sol` (medium) |
+| Builder `01a27992-b8e5-7fd2-982c-5fe1f4e7fff4` | `codex/gpt-6.3-astra` (high) | `codex/gpt-6.3-astra` (high) | `codex/gpt-6.3-astra` (high) | `codex/gpt-6.3-astra` (UNKNOWN) |
+| First reviewer `31b14c88-563c-4e6a-9cf9-d62be45fca77` | `antigravity/gemini-4-neon` (medium) | `antigravity/gemini-4-neon` (medium) | `antigravity/gemini-4-neon` (medium) | `antigravity/gemini-4-neon` (medium) |
+| Repair builder `01a279ae-6c5c-77c1-b3ef-15ef3448a3ba` | `codex/gpt-6.3-astra` (high) | `codex/gpt-6.3-astra` (high) | `codex/gpt-6.3-astra` (high) | `codex/gpt-6.3-astra` (UNKNOWN) |
+| Re-reviewer `49824f96-9d4d-4666-bb2b-bdc90e61c02b` | `antigravity/gemini-4-neon` (medium) | `antigravity/gemini-4-neon` (medium) | `antigravity/gemini-4-neon` (medium) | `antigravity/gemini-4-neon` (medium) |
+
+The T3 host confirmed both Astra executions as `gpt-6.3-astra`. It exposed the resolved high effort and no independent execution-time effort field. T3 confirmed both Gemini executions as `gemini-4-neon-medium`. The adjacent ledger maps provider runtime thread IDs to their distinct T3 task thread IDs.
