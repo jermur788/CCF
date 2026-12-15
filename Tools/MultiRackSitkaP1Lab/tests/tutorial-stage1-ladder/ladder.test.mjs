@@ -30,8 +30,10 @@ test('A accepts a living inspected tree and persists completion after inspection
   const step = 'inspect';
   assert.equal(evaluateCheck(inspect, { standInspection: { open: true, living: false } }, null), false);
   assert.equal(evaluateCheck(inspect, { standInspection: { open: true, living: true } }, null), true);
-  markStepComplete(progress, LESSON.lessonId, step);
+  assert.equal(LESSON.steps.find(s => s.id === step).holdInspection, true);
+  assert.deepEqual(lessonEntry(progress, LESSON.lessonId).completedStepIds, []);
   assert.equal(evaluateCheck(inspect, { standInspection: { open: false, living: true } }, null), false);
+  markStepComplete(progress, LESSON.lessonId, step);
   const restored = salvageState(JSON.parse(JSON.stringify(progress)));
   assert.deepEqual(lessonEntry(restored, LESSON.lessonId).completedStepIds, [step]);
 });

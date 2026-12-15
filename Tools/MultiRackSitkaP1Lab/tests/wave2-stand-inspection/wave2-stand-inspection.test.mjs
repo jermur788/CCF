@@ -325,16 +325,17 @@ await check('T3 copy teaches how to enter, use and leave Stand Inspection and re
   const inspect = stepOf('inspect');
   const mark = stepOf('mark');
   const text = [inspect.prompt, inspect.note, inspect.how, inspect.why].join(' ');
-  assert.match(inspect.note, /Select any living tree and press I, middle-click the tree, or choose Inspect/);
-  assert.match(inspect.note, /crowns.*rivals|rivals.*crown/);
+  assert.match(inspect.note, /Select your Habitat Tree and press I, middle-click the tree, or choose Inspect/);
+  assert.match(inspect.note, /crown.*rings/);
   assert.match(inspect.how, /Esc or choose Close/);
+  assert.equal(inspect.holdInspection, true);
   assert.match(stepOf('rack1-first-release').how, /Add to Fell plan in the Tree panel/);
   assert.match(inspect.how, /Press \+ or − to zoom/);
-  assert.match(mark.how, /Add to Fell plan/);
+  assert.match(mark.note, /Add to Fell plan/);
   assert.ok(!/\blanes?\b|\bareas?\b/i.test((text + ' ' + mark.note).replace(/basal area/gi, '')), 'rack terminology: never lane or area');
   assert.ok(inspect.prompt.length <= 60, 'prompt fits the top bar');
-  // Shorter than the Overlays step (which fits at 1280 x 720) so the card does not scroll (Wave 1 O-2).
-  const overlays = stepOf('overlays');
+  // Shorter than the merged Crop step (which fits at 1280 x 720) so the card does not scroll (Wave 1 O-2).
+  const overlays = stepOf('crop');
   assert.ok(inspect.note.length < overlays.note.length && inspect.how.length < overlays.how.length, `note ${inspect.note.length} / how ${inspect.how.length} chars`);
   assert.ok(!/glide/i.test(text), 'no glide-back language: the inspection ends at once');
 });

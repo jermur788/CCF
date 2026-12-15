@@ -339,6 +339,7 @@ export function createView25dRenderer() {
   let lastOverlayMs = 0;
   // MG-04: one reusable hover pill (species-first short label), owned by this renderer and removed with it.
   let hoverEl = null;
+  let exampleMarker = null;
   let tagLayer = null;
   let tagFrame = null;
   let hoverPending = null;
@@ -606,11 +607,37 @@ export function createView25dRenderer() {
     }
   }
 
+  // The tutorial's optional pointer follows the crown through camera moves. It is
+  // outside the picking and badge layers and disappears during Stand Inspection.
+  function placeExample() {
+    const target = !inspection && lastFrame?.tutorialHalo;
+    const tree = target && lastFrame.visibleAreas.find(a => a.areaId === target.areaId)
+      ?.items.find(t => t.treeId === target.treeId);
+    if (!tree) {
+      exampleMarker?.remove();
+      exampleMarker = null;
+      return;
+    }
+    if (!exampleMarker) {
+      exampleMarker = document.createElement('span');
+      exampleMarker.className = 'tutorial-example-marker';
+      const label = document.createElement('span');
+      label.textContent = 'Good first example';
+      exampleMarker.append(label);
+      exampleMarker.setAttribute('aria-hidden', 'true');
+      containerEl.append(exampleMarker);
+    }
+    const tip = new Vector3(tree.xM, (tree.elevationM || 0) + tree.heightM, sceneZFromWorldZ(tree.zM)).project(camera);
+    exampleMarker.style.left = (tip.x + 1) * 50 + '%';
+    exampleMarker.style.top = (1 - tip.y) * 50 + '%';
+  }
+
   function drawNow() {
     if (!mounted || !renderer || !scene || !camera) return;
     const t0 = performance.now();
     updateAssetLod();
     updateOverlayPlacement();
+    placeExample();
     placeFieldTags();
     if (inspection && inspection.layer && typeof inspection.layer.renderOffscreen === 'function') {
       inspection.layer.renderOffscreen(renderer, camera);
@@ -2633,6 +2660,7 @@ export function createView25dRenderer() {
     hoverHold = null;
     hoverPick = null;
     hideHover('destroyed');
+    exampleMarker = null;
     tagLayer = tagFrame = null;
     hoverEl = null; // removed with the host's children below
     const crownBtn = byId('view25d-crown-opacity');

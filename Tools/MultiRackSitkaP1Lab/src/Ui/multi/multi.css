@@ -2600,3 +2600,32 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #workspace:has([data-rank="5"]:is(:hover, :focus-within)) [data-rank="5"] {
   outline: 2px solid #eef3e6; outline-offset: 1px; border-radius: 6px;
 }
+
+/* Tutorial controls keep their native Cut corners dimensions in every lesson. */
+.tutorial-control { display: inline-flex; gap: 2px; align-items: center; vertical-align: middle; position: relative; }
+.tutorial-control > svg { flex: none; height: 20px; }
+.tutorial-control > span:not(.sr-only) { margin-left: .15em; }
+.tutorial-example { padding: .3rem .6rem; margin-block: .4rem; border-left: 2px solid var(--s2-butter); background: #f5d57a0d; font-size: .88rem; }
+.tutorial-example .link-button { color: var(--s2-butter); font-size: inherit; }
+.tutorial-example-marker {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: none;
+  width: 27px; height: 27px; border: 2px dashed #ffe29a; border-radius: 50%; box-shadow: 0 0 0 1px #16362e88;
+  color: #ffe29a; font-size: 12px;
+}
+.tutorial-example-marker > span {
+  position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%);
+  padding: 3px 8px; border-radius: 6px; background: #10231fe6; color: #ffe29a; white-space: nowrap; font-size: 12px; font-weight: 700;
+}
+.tutorial-dock .tutorial-rank-key { font-weight: 700; font-size: .85rem; }
+.tutorial-dock .tutorial-ring-legend { font-size: .8rem; gap: .15rem .55rem; }
+
+@media (max-width: 1440px), (max-height: 780px) {
+  /* Leave the Overhead and lens controls below the scrolling card. */
+  .ov-left > .tutorial-dock { max-height: calc(100vh - var(--s2-rail-top) - 112px); }
+  .tutorial-dock .tutorial-step-actions button, .tutorial-dock .tutorial-why > summary {
+    padding-inline: .5rem; font-size: .83rem;
+  }
+  .tutorial-dock .tutorial-check-status { font-size: .8rem; }
+  .tutorial-dock .tutorial-example { padding: .2rem .4rem; margin-block: .2rem; }
+  .tutorial-dock .tutorial-example .link-button { padding: 0; min-height: 22px; }
+}

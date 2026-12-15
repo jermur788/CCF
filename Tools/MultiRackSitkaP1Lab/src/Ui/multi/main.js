@@ -23,7 +23,7 @@ import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competito
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
 import { renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, renderRack, renderExtendTreatment, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
-import { lessonById } from './tutorial/curriculum.js';
+import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { chooseOpening, chooseScenarioOne, initTutorial, scenarioOneMenuState, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
@@ -273,7 +273,10 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
 
   // The tutorial reads whether the inspection is open (checks.js standInspectionOpened); give it a render to notice.
   function refreshTutorialAfterInspection() {
-    if (state.view && state.woodlandChosen) tutorialAfterRender(state);
+    if (state.view && state.woodlandChosen) {
+      tutorialAfterRender(state);
+      syncTutorialDock();
+    }
   }
 
   // Hides the controls (the renderer has already put the stand back, or has gone away). Returns the ended inspection.
@@ -1383,6 +1386,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const cam = mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.OVERHEAD, on: true, xM: tree?.xm, zM: tree?.zm });
     renderMapControls(cam);
     renderOverheadButton();
+    refreshNextAction();
     announce(tree ? 'Overhead view centred on the selected tree.' : 'Overhead view of the whole stand.');
   }
 
@@ -1837,7 +1841,10 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const stepNode = running ? box.querySelector('[data-tutorial-step]') : null;
     const lessonName = box.querySelector('.tutorial-lesson-name');
     const key = stepNode ? (lessonName ? lessonName.textContent : '') + '/' + stepNode.getAttribute('data-tutorial-step') : null;
-    if (key !== null && key !== lastTutorialStepKey) expandInspector();
+    if (key !== null && key !== lastTutorialStepKey) {
+      box.scrollTop = 0;
+      expandInspector();
+    }
     lastTutorialStepKey = key;
     renderDockBar(dock, box);
     refreshNextAction();
@@ -1860,11 +1867,13 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     // Slice 4: while the encyclopedia is open the card shows only its strip ("Waiting while you read"), without changing the
     // player's own minimise choice; it unfolds again when the encyclopedia closes.
     const reading = isEncyclopediaOpen();
-    const folded = dockCollapsed || reading;
+    const visiting = Boolean(cropInspection && box.querySelector('#tutorial-next'));
+    const folded = (dockCollapsed && !visiting) || reading;
     const collapsed = String(folded);
     if (dock.getAttribute('data-collapsed') !== collapsed) dock.setAttribute('data-collapsed', collapsed);
     const toggle = byId('tutorial-dock-toggle');
-    toggle.setAttribute('aria-expanded', String(!dockCollapsed));
+    toggle.hidden = visiting;
+    toggle.setAttribute('aria-expanded', String(!folded));
     const toggleText = dockCollapsed ? 'Reopen' : '–';
     if (toggle.textContent !== toggleText) toggle.textContent = toggleText;
     toggle.setAttribute('aria-label', dockCollapsed ? 'Reopen the tutorial step' : 'Minimise the tutorial step');
@@ -1876,9 +1885,13 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const stepText = progress ? progress.textContent.trim() : '';
     const head = [chapter, stepText].filter(Boolean).join(' · ') || 'Tutorial';
     const title = reading ? head + ' · ' + ENCYCLOPEDIA_TEXT.dockReading
-      : dockCollapsed && prompt ? head + ' · ' + prompt.textContent.trim() : head;
+      : dockCollapsed && prompt ? head + ' · ' + (prompt.getAttribute('data-plain-title') || prompt.textContent).trim() : head;
     const titleNode = byId('tutorial-dock-title');
-    if (titleNode.textContent !== title) titleNode.textContent = title;
+    if (titleNode.getAttribute('data-plain-title') !== title) {
+      titleNode.setAttribute('data-plain-title', title);
+      titleNode.textContent = title;
+      if (folded) decorateControls(titleNode);
+    }
     renderTutorialStrip(progress);
   }
   // The segmented progress strip under the card's heading: one segment per step, done ones lighter, the current one butter.
@@ -1978,6 +1991,11 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   // Playtest controls pass: Stage 1 drafts the first thinning before it approves anything, so the drafting steps only ever
   // point at the selected tree's release control (tick rivals, Add to Fell plan) and never at Approve or Execute.
   function draftingWaveControl() {
+    if (!state.overheadView) return action(byId('view25d-overhead'));
+    if (state.candidateFilter.habitat || !state.candidateFilter.crop) {
+      return action(byId(byId('overlays-panel').hidden ? 'overlays-toggle'
+        : state.candidateFilter.habitat ? 'cand-habitat-toggle' : 'cand-crop-toggle'));
+    }
     const treeControl = treeReleaseControl();
     return treeControl ? viaPane('tree', treeControl) : null;
   }
@@ -2000,16 +2018,14 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     observe: () => action(byId('stand-chip')),
     // Unified Woodland View: inspecting a tree happens in the Woodland lens; the cue points at the Tree tab.
     trees: () => action(document.querySelector('[data-pane-button="tree"]')),
-    crop: () => viaPane('tree', cropControl()),
+    crop: () => state.candidateFilter.crop ? viaPane('tree', cropControl())
+      : action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle')),
     competitors: () => viaPane('tree', cropControl() || (inspectedLivingTree() ? byId('competition-content') : null)),
     mark: () => viaPane('tree', treeReleaseControl()),
     // Wave 2: the Stand Inspection step points at Inspect in the stand (the panel's opener) until the inspection is open.
-    // Playtest UI pass: the step now follows the Habitat Tree step, so the selected tree may be the Habitat Tree; nothing is
-    // highlighted then (never "Retain as Crop Tree" on it), and the card asks the player to select a Crop Tree.
     inspect: () => (cropInspection ? null : cropInspectTarget() ? viaPane('tree', byId('crop-inspect-open')) : viaPane('tree', chooseTreePrompt())),
-    // Stage 1 playtest polish: the Overlays step points at the Overlays button, then at Show Crop Candidates inside it.
-    overlays: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle')),
-    habitat: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-habitat-toggle')),
+    habitat: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle'
+      : state.candidateFilter.crop ? 'cand-crop-toggle' : 'cand-habitat-toggle')),
     'inspect-gap': inspectGapControl,
     'rack1-first-release': draftingWaveControl,
     'rack1-framework': draftingWaveControl,
@@ -2145,6 +2161,13 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
     tutorialAfterRender(state);
     syncTutorialDock();
+    // Keep the guided snapshot in the same vocabulary as the card. The underlying
+    // chart and metric are the Wave 2A readings, with no change to free play.
+    if (tutorialDiscoveryState()?.lessonId === '01-reading-releasing') {
+      for (const label of document.querySelectorAll('#history [data-recovery] .rack-tiles span')) {
+        if (label.textContent === 'Quadratic mean DBH gain') label.textContent = 'Mean DBH gain';
+      }
+    }
     if (focusKey) {
       const again = document.querySelector('[data-focus-key="' + CSS.escape(focusKey) + '"]');
       if (again && again !== document.activeElement) again.focus();
@@ -4009,6 +4032,9 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   hooks.experimentBadgeText = experimentBadgeText;
   hooks.fill = fill;
   hooks.fixed = fixed;
+  hooks.focusTutorialExample = (tree) => {
+    if (selectAndCentreTree(tree)) showOverheadView();
+  };
   hooks.focusMapAfterTimeStep = focusMapViewport;
   hooks.label = label;
   hooks.loadHistoryIndex = loadHistoryIndex;

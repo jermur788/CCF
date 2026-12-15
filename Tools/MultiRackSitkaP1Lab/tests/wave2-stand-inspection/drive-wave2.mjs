@@ -359,8 +359,7 @@ async function runViewport(scratch, width, height) {
     check('W0', webgl.standView && !webgl.noWebglNotice, 'the 2.5D stand view is drawn (software WebGL2)', webgl);
     await h.continueStep('camera', 'observe');
     await h.continueStep('observe', 'trees');
-    await h.continueStep('trees', 'overlays');
-    await h.continueStep('overlays', 'crop');
+    await h.continueStep('trees', 'crop');
 
     // ---- W1 candidate rings ---------------------------------------------------------------------------------------------
     await click('#overlays-toggle');
@@ -446,8 +445,8 @@ async function runViewport(scratch, width, height) {
     let ins = await h.inspection();
     check('W3', ins.active && ins.barShown && ins.pageOpen && ins.treeId === cropId, 'I opens the Stand Inspection on the selected Crop Tree', ins);
     check('W3', ins.inert === 0, 'nothing on the page is inert while the inspection is open', ins);
-    await h.waitStep('rack1-first-release', 20000);
-    check('W2', (await h.domStep()) === 'rack1-first-release', 'opening the inspection advances to the Rack 1 release step');
+    check('W2', (await h.domStep()) === 'inspect' && await js("document.querySelector('#tutorial-next')?.checkVisibility()"),
+      'opening inspection holds the visit card and enables Next');
     const key = await js(`(async () => {
       const t = await import(new URL('multi/map/view25d/turntable.js', location.href).href);
       const d = ${DIAG};

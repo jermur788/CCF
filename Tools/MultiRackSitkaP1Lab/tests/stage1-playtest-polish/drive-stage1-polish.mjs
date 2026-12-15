@@ -7,15 +7,15 @@
 //   R2/R3 Step 2: three note paragraphs, no "Make sure the Woodland lens is active"; + / = / NumpadAdd and - / NumpadSubtract
 //      press the zoom buttons; ignored while a text field has focus or with Ctrl held.
 //   R4 Step 3 / 4: the highlighted Tree tab keeps its visible gold outline ring and screen-reader cue with no "Next" tag;
-//      the Overlays step follows.
+//      the combined Crop and Overlays step follows.
 //   R5 Overlays: the × (aria-label "Close overlays") closes the card, as do Esc, an outside click on the map and Overlays
-//      again; Crop / Habitat switches are mutually exclusive (store and aria-pressed agree); no Prev / Next stepper in the
+//      again; Crop / Habitat switches are independent (store and aria-pressed agree); no Prev / Next stepper in the
 //      page; Tab and Shift+Tab with a candidate switch on (card open, focus on the switch) step through that list only and
 //      never move focus; with both switches off, Tab moves focus as before.
 //   R6 Stage 1 flow: after the Crop Tree is marked the competitor list is highlighted first, Add to Fell plan only once a
 //      competitor is ticked; after the Habitat Tree, the wave1 highlight asks for Show Crop Candidates first.
-//   R7 competitors: all five ranked competitors visible without scrolling; Strong / Moderate / Low colours equal the Stand
-//      Inspection values (map/view25d/turntable.js RIVAL_CODING).
+//   R7 competitors: all five ranked competitors visible without scrolling; Strong / Moderate / Low labels use the Stand
+//      Inspection rank palette.
 //   Zero console errors, exceptions, CSP violations, 404s or 5xx on every page.
 //
 // Usage: node tests/stage1-playtest-polish/drive-stage1-polish.mjs <evidence-dir> [measure] [WxH ...]
@@ -113,7 +113,7 @@ const viewports = (args.filter((a) => /^\d+x\d+$/.test(a)).length ? args.filter(
 const S = (value) => JSON.stringify(value);
 // Stand Inspection rival colours (src/Ui/multi/map/view25d/turntable.js RIVAL_CODING): Strong #e2603e, Moderate #e9a83b,
 // Low #86c3cc.
-const STRENGTH_RGB = { Strong: 'rgb(226, 96, 62)', Moderate: 'rgb(233, 168, 59)', Low: 'rgb(134, 195, 204)' };
+const RANK_RGB = ['rgb(217, 72, 72)', 'rgb(230, 108, 55)', 'rgb(240, 147, 54)', 'rgb(242, 184, 75)', 'rgb(238, 210, 104)'];
 
 const lines = [];
 const summary = { task: 'MULTI-2D Stage 1 playtest polish', mode: measureOnly ? 'measure' : 'full', startedUtc: new Date().toISOString(), viewports: {} };
@@ -357,15 +357,15 @@ async function runViewport(scratch, width, height) {
 
     if (!measureOnly) {
       const step3 = await js(`document.getElementById('learn-step').textContent`);
-      check('R4', /numbered 1 to 5/.test(step3) && /right-hand panel/.test(step3) && !/Show Crop Candidates/.test(step3.split('Show me how')[0]),
+      check('R4', /Match competitors numbered/.test(step3) && /right-hand panel/.test(step3) && !/Show Crop Candidates/.test(step3.split('Show me how')[0]),
         'Step 3 is about inspecting a tree, names competitors 1–5 on the map and in the right-hand panel, and no longer carries the Overlays passage');
-      await h.continueStep('trees', 'overlays');
+      await h.continueStep('trees', 'crop');
       const overlaysCopy = await js(`(() => { document.getElementById('tutorial-show-how').click(); return document.getElementById('learn-step').textContent; })()`);
-      check('R4', /Two more marks appear in the same view/.test(overlaysCopy) && /\(or press G\)/.test(overlaysCopy), 'Step 4 is the Overlays (G) and candidate-halos step');
+      check('R4', /Show Crop Candidates/.test(overlaysCopy) && /cycles candidate halos/.test(overlaysCopy), 'Step 4 is the Overlays (G) and candidate-halos step');
       check('R5', /Esc/.test(overlaysCopy) && /×/.test(overlaysCopy) && /click(ing)? outside/.test(overlaysCopy), 'Step 4 says Esc, × or clicking outside closes the box', overlaysCopy.slice(0, 120));
       const progress = await js(`document.querySelector('#learn-step .tutorial-progress')?.textContent`);
       info('Step 4 progress line', progress);
-      check('R4', /Step 4 of 16/.test(progress || ''), 'the Overlays step is Step 4 of 16', progress);
+      check('R4', /Step 4 of 14/.test(progress || ''), 'the combined Crop step is Step 4 of 14', progress);
 
       // ---- R5 Overlays card: ×, Esc, outside click, Overlays again ----------------------------------------------------------
       check('R5', await js(`!document.getElementById('cand-prev') && !document.getElementById('cand-next') && !document.getElementById('cand-stepper') && !/Next >|< Prev/.test(document.getElementById('overlays-panel').textContent)`),
@@ -400,7 +400,7 @@ async function runViewport(scratch, width, height) {
       await click('#overlays-toggle');
       check('R5', !(await open()), 'clicking Overlays again closes it');
 
-      // ---- R5 mutually exclusive switches ----------------------------------------------------------------------------------
+      // ---- R5 independent switches ----------------------------------------------------------------------------------
       await click('#overlays-toggle');
       const filterState = () => js(`import(new URL('multi/store.js', location.href)).then((m) => ({ store: { ...m.state.candidateFilter },
         crop: document.getElementById('cand-crop-toggle').getAttribute('aria-pressed'), habitat: document.getElementById('cand-habitat-toggle').getAttribute('aria-pressed') }))`);
@@ -409,10 +409,10 @@ async function runViewport(scratch, width, height) {
       check('R5', f.store.crop === true && f.store.habitat === false && f.crop === 'true' && f.habitat === 'false', 'Show Crop Candidates on: Habitat off (store and switches agree)', f);
       await click('#cand-habitat-toggle');
       f = await filterState();
-      check('R5', f.store.crop === false && f.store.habitat === true && f.crop === 'false' && f.habitat === 'true', 'Show Habitat Candidates on turns Crop off', f);
-      await click('#cand-crop-toggle');
+      check('R5', f.store.crop === true && f.store.habitat === true && f.crop === 'true' && f.habitat === 'true', 'both candidate lists can be shown at once', f);
+      await click('#cand-habitat-toggle');
       f = await filterState();
-      check('R5', f.store.crop === true && f.store.habitat === false && f.crop === 'true' && f.habitat === 'false', 'Show Crop Candidates on again turns Habitat off', f);
+      check('R5', f.store.crop === true && f.store.habitat === false && f.crop === 'true' && f.habitat === 'false', 'turning Habitat off leaves Crop on', f);
       await wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.candidates && Array.isArray(m.state.candidates.crop) && m.selectedId())`, 'candidates read and first candidate selected', 20000);
 
       // ---- R5 Tab with the card open and focus on the switch: candidates only, focus stays ------------------------------------
@@ -433,6 +433,7 @@ async function runViewport(scratch, width, height) {
       check('R5', visits.every((v) => v.inList && v.moved && v.focusAfter === '#cand-crop-toggle' && v.open), 'Tab with Crop candidates on and the card open selects the next Crop candidate each time; focus stays on the switch, the card stays open', visits);
       const back = await tabProbe(true, 'crop');
       check('R5', back.inList && back.after === visits[visits.length - 2].after && back.focusAfter === '#cand-crop-toggle', 'Shift+Tab goes back to the previous Crop candidate', back);
+      await click('#cand-crop-toggle');
       await click('#cand-habitat-toggle');
       await wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.candidateFilter.habitat)`, 'habitat on');
       await pause(400);
@@ -452,7 +453,6 @@ async function runViewport(scratch, width, height) {
       const offFocus = await h.activeName();
       check('R5', offFocus !== '#cand-crop-toggle' && (await h.store('m.selectedId()')) === selBefore, 'with both switches off, Tab moves focus on (normal behaviour) and selects nothing', { offFocus });
       await h.key('Escape', { code: 'Escape', vk: 27 });
-      await h.continueStep('overlays', 'crop');
     } else {
       await click('#tutorial-continue');
       await h.waitStep('crop');
@@ -474,12 +474,10 @@ async function runViewport(scratch, width, height) {
     await wait(`document.getElementById('overlays-panel').hidden`, 'Overlays closed');
     if (!measureOnly) {
       const status = await js(FONT_PROBE);
-      info('fonts (Step 5, action step status line)', status.status || null);
+      info('fonts (Step 4, action step status line)', status.status || null);
       current.fonts.status = status.status || null;
     }
     await h.cardFit();
-    const firstCropId = await h.store('m.selectedId()');
-    const firstCropAreaId = await h.store('m.state.areaId');
     await wait(`!document.getElementById('crop-button').disabled && document.getElementById('crop-button').getClientRects().length`, 'crop button', 20000);
     await click('#crop-button');
     await idle();
@@ -500,11 +498,11 @@ async function runViewport(scratch, width, height) {
     current.competitors = comp;
     check('R7', comp.count === 5 && comp.rows.every((r) => r.visible) && comp.scrollers.length === 0, 'all five ranked competitors are visible without scrolling', comp.rows.map((r) => [r.rank, r.top, r.bottom, r.visible]));
     if (!measureOnly) {
-      const colours = comp.rows.filter((r) => r.strength).map((r) => ({ s: r.strength, c: r.colour, want: STRENGTH_RGB[r.strength] }));
-      check('R7', colours.length === 5 && colours.every((x) => x.c === x.want), 'Strong / Moderate / Low labels use the Stand Inspection colours', colours);
-      const probe = await js(`(() => { const s = document.createElement('span'); document.body.append(s); const out = {};
-        for (const k of ['strong', 'moderate', 'low']) { s.className = 'comp-strength strength-' + k; out[k] = getComputedStyle(s).color; } s.remove(); return out; })()`);
-      check('R7', probe.strong === STRENGTH_RGB.Strong && probe.moderate === STRENGTH_RGB.Moderate && probe.low === STRENGTH_RGB.Low, 'the three strength classes resolve to #e2603e / #e9a83b / #86c3cc', probe);
+      const colours = comp.rows.map(r => r.colour);
+      check('R7', colours.length === 5 && colours.every((colour, i) => colour === RANK_RGB[i]),
+        'each strength label uses the Stand Inspection colour for its rank', colours);
+      check('R7', comp.rows.every(r => ['Strong', 'Moderate', 'Low'].includes(r.strength) &&
+        r.cls.includes('strength-' + r.strength.toLowerCase())), 'strength words and their classes agree', comp.rows);
     }
     await keepShot('competitors-panel');
 
@@ -531,26 +529,31 @@ async function runViewport(scratch, width, height) {
       check('R6', /one tree as a Habitat Tree/.test(habitatCopy) && !/1–2 Habitat|one or two/.test(habitatCopy) && /Tab/.test(habitatCopy), 'the Habitat step asks for one Habitat Tree and mentions Tab', habitatCopy.slice(0, 160));
       // Habitat candidates on, mark the selected one.
       await click('#overlays-toggle');
+      await click('#cand-crop-toggle');
       await click('#cand-habitat-toggle');
       await wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.candidateFilter.habitat && m.state.candidates && m.state.candidates.habitat.some((e) => e.treeId === m.selectedId()))`, 'habitat candidate selected', 20000);
       await h.key('Escape', { code: 'Escape', vk: 27 });
       await click('#habitat-button');
       await idle();
-      // Live Stage 1 order: habitat -> inspect -> wave1. Re-select the Crop Tree and open Stand Inspection to complete inspect.
+      // Visit the Habitat Tree and close Stand Inspection before the fast release.
       await h.waitStep('inspect', 30000);
       await h.cardFit();
-      await h.selectTreeOnCanvas(firstCropAreaId, firstCropId);
       await wait(`!document.getElementById('crop-inspect-open').hidden`, 'Inspect in the stand button', 15000);
       await h.key('i', { code: 'KeyI', vk: 73 });
-      await h.waitStep('wave1', 30000);
+      await wait("document.getElementById('tutorial-next')?.checkVisibility()", 'inspection card held');
+      await h.waitStep('inspect');
       await h.key('Escape', { code: 'Escape', vk: 27 });
+      await h.waitStep('rack1-first-release');
+      await h.key('t', { code: 'KeyT', vk: 84 });
       await pause(400);
       await h.cardFit();
       const wave = await h.highlight();
       const waveCopy = await js(`document.getElementById('learn-step').textContent`);
       check('R6', wave.length === 1 && wave[0] === '#overlays-toggle', 'wave1 with Habitat candidates still on highlights Overlays first', wave);
-      check('R6', /turn Show Crop Candidates on again/.test(waveCopy) && /switches Show Habitat Candidates off/.test(waveCopy), 'wave1 explicitly asks to switch back to Crop Candidates', waveCopy.slice(0, 200));
+      check('R6', /turn on Show Crop Candidates/.test(waveCopy) && /switch Habitat off/.test(waveCopy), 'wave1 explicitly asks to switch back to Crop Candidates', waveCopy.slice(0, 200));
       await click('#overlays-toggle');
+      await pause(250);
+      await click('#cand-habitat-toggle');
       await pause(250);
       const inside = await h.highlight();
       check('R6', inside.length === 1 && inside[0] === '#cand-crop-toggle', 'with Overlays open the highlight is on Show Crop Candidates', inside);

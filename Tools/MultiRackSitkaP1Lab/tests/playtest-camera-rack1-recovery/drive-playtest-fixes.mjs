@@ -195,6 +195,8 @@ async function lesson(p, pass) {
   const retain = (id) => p.wait(store(`m.areaView(${json(rack1)}).cropTreeIds.includes(${json(id)}) && !s.busy && !s.lock`), 'Crop mark confirmed', 30000);
   async function selectCandidateInRack(rack) {
     await p.wait(store(`s.areaId === ${json(rack)}`), 'focused rack');
+    if (!await p.js(store('s.candidateFilter.crop'))) await overlays(p, '#cand-crop-toggle');
+    await p.wait(store('s.candidates?.key === m.rootKey() && s.candidates.crop.some(e => e.treeId === m.selectedId())'), 'focused candidate');
     await p.js("document.getElementById('overlays-toggle').focus()");
     return next();
   }
@@ -207,7 +209,6 @@ async function lesson(p, pass) {
   }
 
   assert.match(await p.js("document.querySelector('[data-tutorial-step]').textContent"), /first Crop Tree in Rack 1/);
-  await overlays(p, '#cand-crop-toggle');
   await key(p, 'e');
   await selectCandidateInRack(rack2);
   await key(p, 'c');
@@ -225,22 +226,33 @@ async function lesson(p, pass) {
   await tick();
   await p.click('#add-button');
   await p.wait(stepIs('habitat'), 'Habitat Tree step');
+  await overlays(p, '#cand-crop-toggle');
   await overlays(p, '#cand-habitat-toggle');
   await p.wait(store('s.candidates?.key === m.rootKey() && s.candidates.habitat.some(e => e.treeId === m.selectedId())'), 'Habitat candidate ready', 30000);
   await key(p, 'h');
   await p.wait(stepIs('inspect'), 'Stand Inspection step');
-  // Turn off Habitat candidates. The fast-rhythm step can browse Crop choices independently of the switches.
   await overlays(p, '#cand-habitat-toggle');
   await key(p, 'i');
+  await p.wait(shown('#tutorial-next'), 'visit held until Next');
+  assert.equal(await p.js(stepIs('inspect')), true);
+  await p.click('#tutorial-next');
   await p.wait(stepIs('rack1-first-release'), 'fast-rhythm lesson');
-  await p.wait(diag("d.cropInspection.phase === 'open'"), 'inspection flight settled', 30000);
-  const card = await p.js("document.querySelector('[data-tutorial-step]').textContent");
-  assert.match(card, /Try the Fast Rhythm on One Tree/);
-  assert.doesNotMatch(card, /In Overlays, turn on Show Crop Candidates/);
-  assert.match(card, /press Tab.*Right-click.*press C.*Press 1–5.*press Spacebar to add them to the draft Work Plan/s);
+  await key(p, 't');
+  await p.wait(store('s.overheadView && !s.standInspection.open'), 'return to Overhead');
+  const card = await p.js(`(() => {
+    const node = document.querySelector('[data-tutorial-step]').cloneNode(true);
+    node.querySelectorAll('svg').forEach(icon => icon.remove());
+    return node.textContent;
+  })()`);
+  assert.match(card, /Return to Overhead/);
+  assert.match(card, /turn on Show Crop Candidates/);
+  assert.match(card, /Tab → C \/ Right-click → 1–5 → Spacebar/);
   await layout(p);
   await shot(p, 'fast-rhythm');
 
+  // Reopen solely for the inspection-specific input and recovery regressions.
+  await key(p, 'i');
+  await p.wait(diag("d.cropInspection.phase === 'open'"), 'inspection flight settled', 30000);
   // Inspect a real occupied patch and check the number of rendered, non-focal gold candidate rings, with camera equality.
   const inside = await camera(p);
   const ringCount = () => p.js(diag('d.cropInspection.layer?.cropCandidateRings'));
@@ -392,7 +404,7 @@ try {
       assert.deepEqual(p.problems(), []);
     }, output, { webgl: true, beforeNavigate: cdp => seed(cdp, entries) });
 
-    const early = { completed: false, completedStepIds: LESSON.steps.slice(0, 4).map(s => s.id),
+    const early = { completed: false, completedStepIds: LESSON.steps.slice(0, LESSON.steps.findIndex(s => s.id === 'crop')).map(s => s.id),
       activeStepId: 'crop', baselines: {}, thenSnapshot: null };
     await withPage(scratch, width, height, size + '-lesson', url, async p => {
       await lesson(p, pass);

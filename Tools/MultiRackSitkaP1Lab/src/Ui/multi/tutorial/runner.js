@@ -2,7 +2,7 @@
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
 import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
-import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOnePlan, scenarioOneReplayReady } from './curriculum.js';
+import { CHROME, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOnePlan, scenarioOneReplayReady } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
 import { el, explainTrigger, fixed } from '../dom.js';
@@ -11,8 +11,9 @@ import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { createStarterWoodland } from '../dialogs/woodland.js';
 import { setLens } from '../modes/interactive.js';
 import { currentPlanProjection, openExtendTreatment, showPane } from '../panels/work-plan.js';
+import { competitorTag } from '../panels/fell-draft.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
-import { EXPLANATIONS, byId, hooks, isMultiLaneStand, isScenarioOneReplica, livingIn, recordBuilderUnlock, resetSessionUiState, state, treeLabel } from '../store.js';
+import { EXPLANATIONS, byId, hooks, isMultiLaneStand, isScenarioOneReplica, livingIn, recordBuilderUnlock, resetSessionUiState, rootKey, state, treeLabel } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -29,6 +30,8 @@ const ui = {
   starterWaitExpired: false, // the last quiet starter-woodland create gave up waiting for the page's start-up read
   releaseBatchResult: null,
   pausedForExtend: null,
+  inspectionVisit: null,
+  exampleRead: null,
 };
 
 // ---- small helpers -------------------------------------------------------------------------------------------------
@@ -370,7 +373,6 @@ function extendFromStep(lesson, step, sessionId) {
   pauseLesson();
   window.requestAnimationFrame(() => {
     if (ui.pausedForExtend?.sessionId !== sessionId) return;
-    showPane('plan');
     openExtendTreatment();
   });
 }
@@ -754,6 +756,74 @@ function paragraphs(text, attrs) {
   return paragraphsOf(text).map((part) => el('p', attrs ? { ...attrs } : null, part));
 }
 
+// Use the very same field-tag classifications and rank order as the map and Tree tab.
+// Never recommend a shielded or suppressed rival. The starter can have no coarse rival at all.
+export function releaseExample(area, reports, pending) {
+  const queued = new Set(pending.filter(o => o.areaId === area.areaId).map(o => o.treeId));
+  const options = [];
+  for (const { targetTreeId, topFive } of reports) {
+    const tree = area.trees.find(t => t.treeId === targetTreeId);
+    if (!tree?.isLiving || queued.has(targetTreeId) || area.habitatTreeIds.includes(targetTreeId) ||
+        !(tree.isCropCandidate || area.cropTreeIds.includes(targetTreeId))) continue;
+    for (const [index, rival] of topFive.entries()) {
+      if (queued.has(rival.treeId) || !area.trees.some(t => t.treeId === rival.treeId && t.isLiving)) continue;
+      const tag = competitorTag(area, targetTreeId, rival.treeId, index + 1);
+      if (tag.shields.length || !['upper', 'level'].includes(tag.crown)) continue;
+      options.push({ areaId: area.areaId, treeId: targetTreeId, ...tag });
+    }
+  }
+  const order = ['coarse', 'forked', 'defect', 'cavity', 'sweep', 'straight', 'unrecorded'];
+  options.sort((a, b) => order.indexOf(a.stem) - order.indexOf(b.stem) ||
+    a.rank - b.rank || a.treeId.localeCompare(b.treeId));
+  return options[0] || null;
+}
+
+// A bounded, read-only search on the two-rack starter. Keep it separate from the player's
+// selection and discard results on any change of woodland, plan or tutorial step group.
+function updateReleaseExample(step, snapshot) {
+  if (!step?.releaseExample || !CHECKS.woodlandIsStarter(snapshot, { starter: activeLesson().starter })) {
+    ui.exampleRead = null;
+    return;
+  }
+  const key = rootKey();
+  if (ui.exampleRead?.key === key || state.busy || state.batch) return;
+  const area = snapshot.view.areas.find(a => a.areaId === rackIdsOf(snapshot.view)?.[0]);
+  if (!area) return;
+  // A Crop designation changes the command fence but does not change who crowds
+  // whom. Reuse those ranks until a new year or execution, rechecking live shields.
+  const source = JSON.stringify([snapshot.view.sessionId, snapshot.view.source]);
+  const reports = ui.exampleRead?.source === source ? ui.exampleRead.reports : new Map();
+  const read = { key, source, reports, example: null };
+  ui.exampleRead = read;
+  const fence = currentFence();
+  const candidates = area.trees.filter(t => t.isLiving && (t.isCropCandidate || area.cropTreeIds.includes(t.treeId)));
+  async function search() {
+    for (const tree of candidates) {
+      if (ui.exampleRead !== read || rootKey() !== key) return;
+      if (reports.has(tree.treeId)) continue;
+      const result = await readOnlyPost('api/multi/competition', { fence, areaId: area.areaId, treeId: tree.treeId });
+      if (result.kind !== 'ok' || !Array.isArray(result.payload.competition?.topFive)) break;
+      reports.set(tree.treeId, result.payload.competition);
+    }
+    if (ui.exampleRead !== read || rootKey() !== key) return;
+    read.example = releaseExample(area, reports.values(), snapshot.view.pending);
+    if (read.example) queueRender();
+  }
+  void search();
+}
+
+function exampleGuide(example) {
+  const focus = el('button', { type: 'button', class: 'link-button', id: 'tutorial-example' },
+    'Good first example · ' + treeLabel(example.treeId));
+  focus.addEventListener('click', () => {
+    if (ui.exampleRead?.key === rootKey() && !state.busy && !state.batch) hooks.focusTutorialExample(example);
+  });
+  const stem = { coarse: 'coarse branches', forked: 'forked stem', sweep: 'minor sweep', straight: 'straight stem',
+    defect: 'stem defect', cavity: 'trunk cavity', unrecorded: 'form unknown' }[example.stem];
+  return el('div', { class: 'tutorial-example' }, focus,
+    el('p', null, 'Field Tag ' + example.rank + ' · ' + stem + (example.crown === 'upper' ? ' ▲ above' : ' ● level')));
+}
+
 function renderRingLegend() {
   return el('ul', { class: 'tutorial-ring-legend', 'aria-label': CHROME.standRingKey },
     ...STAND_INSPECTION_RING_LEGEND.map(({ key, label, colour, dashed }) => {
@@ -812,7 +882,15 @@ function renderStepCard(lesson, entry, step, snapshot) {
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       ...paragraphs(step.note, { class: 'tutorial-step-note' }));
-    if (step.ringLegend) card.append(renderRingLegend());
+    if (step.releaseExample && ui.exampleRead?.key === rootKey() && ui.exampleRead?.example) card.append(exampleGuide(ui.exampleRead.example));
+    if (step.ringLegend) {
+      card.append(el('p', { class: 'tutorial-rank-key' }, 'Rivals · Red → Orange → Yellow · strongest to weakest'), renderRingLegend());
+    }
+    if (step.holdInspection && ui.inspectionVisit === snapshot.view.sessionId) {
+      const next = el('button', { type: 'button', id: 'tutorial-next', class: 'primary small' }, 'Next');
+      next.addEventListener('click', () => byId('crop-inspect-close').click());
+      card.append(el('p', { class: 'actions' }, next));
+    }
     const howBtn = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-show-how', 'data-focus-key': 'tutorial-show-how',
       'aria-expanded': String(ui.howOpenFor === key), 'aria-controls': 'tutorial-how' }, CHROME.showMeHow);
     howBtn.addEventListener('click', () => onShowMeHow(lesson, step));
@@ -870,7 +948,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
         extend.addEventListener('click', () => extendFromStep(lesson, step, snapshot.view.sessionId));
         card.append(el('p', { class: 'actions' }, extend));
       }
-      card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': status, role: 'status' }, text));
+      if (!step.holdInspection || !ui.inspectionVisit) card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': status, role: 'status' }, text));
       if (status === 'waiting' && step.progress) {
         const progressBox = renderProgress(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
         if (progressBox) card.append(progressBox);
@@ -1012,11 +1090,9 @@ function applySpotlight(lesson, entry, step) {
         btn.classList.add('tutorial-spotlight');
         if (step.id !== 'habitat') paintInlineSpotlight(btn);
       }
-    } else if (spot === 'focal-crop') {
-      const snap = thenSnapshotOf(lesson, entry);
-      if (snap) halo = { areaId: snap.areaId, treeId: snap.treeId };
     }
   }
+  if (step?.releaseExample && ui.spotlightHiddenFor !== key && ui.exampleRead?.key === rootKey()) halo = ui.exampleRead.example;
   return halo;
 }
 
@@ -1455,7 +1531,15 @@ export function tutorialAfterRender(st) {
     if (latchSeen(baseline, inherited, snapshot)) dirty = true;
     if (captureThenIfNeeded(st, lesson, entry, step, snapshot)) dirty = true;
     if (fillThenCompetition(st, entry)) dirty = true;
-    if (step.kind === 'action' && evaluateCheck(spec, snapshot, checkInputOf(entry, step, st.view.sessionId))) {
+    let ready = step.kind === 'action' && evaluateCheck(spec, snapshot, checkInputOf(entry, step, st.view.sessionId));
+    // Opening a living tree only arms Next. Both Next and Close go through the normal
+    // inspection close path. A visit never carries into another session or a reload.
+    if (step.holdInspection) {
+      if (ready) ui.inspectionVisit = st.view.sessionId;
+      ready = !snapshot.standInspection && ui.inspectionVisit === st.view.sessionId &&
+        CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter });
+    }
+    if (ready) {
       completeStep(lesson, entry, step, snapshot);
       step = currentStep(lesson, entry);
       dirty = true;
@@ -1472,16 +1556,19 @@ export function tutorialAfterRender(st) {
   const simplify = Boolean(lesson && lesson.simplify && entry && !entry.completed && !progress.simplifyOverride);
   setFlagAttribute(document.body, 'data-tutorial-simplify', simplify);
   const lensLimitChanged = applyLensLimit(lensLimitOf(lesson, entry));
+  if (!step?.holdInspection || (sessionChanged && !snapshot.standInspection)) ui.inspectionVisit = null;
+  updateReleaseExample(step, snapshot);
   const halo = applySpotlight(lesson, entry, step);
   const ring = Boolean(step && step.ringWhileSelecting);
   const mapChanged = state.tutorialRingWhileSelecting !== ring || !sameHalo(state.tutorialHalo, halo);
   state.tutorialRingWhileSelecting = ring;
   state.tutorialHalo = halo;
-  const key = JSON.stringify([progress, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
+  const key = JSON.stringify([progress, ui.inspectionVisit, ui.exampleRead?.example, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
     step?.progress?.kind === 'planExecution' ? snapshot.planProjection : null, st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;
     renderStepCard(lesson, entry, step, snapshot);
+    decorateControls(byId('learn-step'));
     renderThenNow(lesson, entry);
     renderMenu();
   }

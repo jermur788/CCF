@@ -7,7 +7,7 @@
 // menu is grouped by scenario: Scenario 1 live, Scenario 2 "Working Mixed Forest" and Scenario 3 "New Farm Woodland" as
 // slots. A lesson joins a scenario through its own `scenarioId`; the parked Timber, Costs & Woodland Habitat card already sits
 // in Scenario 2 and becomes playable by changing its own availability, with no change here or in the runner.
-import { el } from '../dom.js';
+import { el, svg } from '../dom.js';
 import { LESSON as LESSON_CONTROLS } from './lessons/controls.js';
 import { LESSON as STAGE_1, STAGE_2 } from './lessons/01-reading-releasing.js';
 import { LESSON as STAGE_3, STAGE_4, STAGE_5 } from './lessons/02-next-generation.js';
@@ -286,4 +286,96 @@ export function renderCurriculumMenu(container, progress, resetAsked, handlers) 
     parts.push(el('p', { class: 'tutorial-reset-row' }, resetBtn));
   }
   container.replaceChildren(...parts);
+}
+
+// Wave 1 tutorial-3 artwork, drawn with the same SVG primitives as the stand controls.
+// Rack and Extend Treatment use the same cut corners and inset as the four supplied buttons.
+const controlButtons = new Map([
+  ['Overlays', [86, 'M2 6 9 2l7 4-7 4ZM2 9l7 4 7-4M2 12l7 4 7-4']],
+  ['Retain as Crop Tree', [145, 'M8 2 4 8h2l-4 5h10L9 8h3zM8 13v3m4-11 2 2 3-4']],
+  ['Work Plan', [96, 'M6 4H3v12h12V4h-3M6 2h6v4H6zM6 9h6m-6 3h4']],
+  ['Advance Year', [115, 'M3 3l6 6-6 6M10 3l6 6-6 6']],
+  ['Rack', [62, 'M2 3h14v12H2zM7 3v12m4-12v12']],
+  ['Extend Treatment', [138, 'M2 3h5v12H2zM9 9h8m-4-4 4 4-4 4']],
+]);
+const gold = '#f5d57a';
+const line = (d, width, stroke = gold, fill = 'none') => svg('path', { d, stroke, 'stroke-width': width, fill,
+  'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+
+function mouseSymbol(name) {
+  const group = svg('g', { transform: 'translate(2 0)' });
+  group.append(line('M5 5 9 1h7l3 4v10l-4 4H9l-4-4Z', 1.6, gold, '#10231f'));
+  if (name.endsWith('click')) {
+    const button = svg('g', { transform: name === 'right-click' ? 'translate(24 0) scale(-1 1)' : null });
+    button.append(line('M6 5 9 2h2v7H6Z', 0, 'none', gold));
+    group.append(button);
+  }
+  group.append(line('M5 9.5h14M12 1v8.5', 1.5));
+  if (name === 'wheel') group.append(svg('rect', { x: 10.2, y: 3, width: 3.6, height: 6, rx: 1.7, fill: gold, stroke: 'none', 'stroke-width': 1 }),
+    line('M2 5v10M.9 7 2 5l1.5 2M.9 13 2 15l1.5-2', 1.5));
+  if (name === 'drag-orbit') group.append(line('M4 6C-4 11 4 15 13 15c7 0 11-2 12-5m-4 0 4-1 1 4', 1.7));
+  return group;
+}
+
+function controlSymbol(name) {
+  const button = controlButtons.get(name);
+  const mouse = ['left-click', 'right-click', 'wheel', 'drag-orbit'].includes(name);
+  const width = mouse ? 28 : button ? button[0] : name === 'Tab' ? 39 : name === 'Spacebar' ? 78 : 22;
+  const icon = svg('svg', { width, height: 20, viewBox: '0 0 ' + width + ' 20', 'aria-hidden': 'true', focusable: 'false',
+    'data-tutorial-icon': name.toLowerCase().replaceAll(' ', '-') });
+  if (mouse) {
+    icon.append(mouseSymbol(name));
+    return icon;
+  }
+  const primary = name === 'Advance Year';
+  const ink = primary ? '#12302b' : '#EEF3E6';
+  const edge = button ? 'L' + (width - 6) + ' 19' : 'l-5 5';
+  icon.append(line('M1 6 6 1H' + (width - 1) + 'V14' + edge + 'H1Z', button ? 1.5 : 1.6, gold, primary ? gold : '#16362e'));
+  if (button) {
+    const group = svg('g', { transform: 'translate(5 1)' });
+    group.append(line(button[1], 1.55, ink));
+    icon.append(group);
+  } else icon.append(line('M2 6 6 2', 2));
+  icon.append(svg('text', { x: button ? 27 : width / 2, y: button ? 14 : 14.3, fill: ink,
+    'font-family': 'Figtree, sans-serif', 'font-size': button ? 11.7 : width === 22 ? 12.5 : 12,
+    'font-weight': button ? 750 : 800, 'text-anchor': button ? 'start' : 'middle' }, name));
+  return icon;
+}
+
+// Match only controls, never a Class C stem, a rack number, a year or the article “A”.
+const references = /\b(?:W A S D|Tab|Space(?:bar)?|[GHTQE]|(?<!Class )C|1(?:–|-| to )5|(?<=Shift \+ |Shift and press )[1-5]|[Ll]eft-click|[Rr]ight-click|(?:scroll )?wheel|left mouse button|right button to orbit|Overlays|Rack(?= tab)|Retain as Crop Tree|Extend Treatment|Work Plan|Advance Year)\b/g;
+function controlNames(reference) {
+  if (reference === 'Space') return ['Spacebar'];
+  if (reference === 'W A S D') return reference.split(' ');
+  if (/^1.+5$/.test(reference)) return ['1', '2', '3', '4', '5'];
+  if (reference === 'right button to orbit') return ['drag-orbit'];
+  if (reference === 'left mouse button') return ['left-click'];
+  if (reference.endsWith('wheel')) return ['wheel'];
+  if (reference.endsWith('click')) return [reference.toLowerCase()];
+  return [reference];
+}
+
+// One pass over newly rendered dock copy includes disclosures, progress, completion and
+// later lessons. Keep the original text for assistive technology and the folded title.
+export function decorateControls(box) {
+  if (!document.createTreeWalker) return;
+  const heading = box.querySelector('.tutorial-step-prompt');
+  if (heading) heading.setAttribute('data-plain-title', heading.textContent);
+  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    if (node.parentElement.closest('svg, .tutorial-control')) continue;
+    const text = node.data;
+    const parts = [];
+    let start = 0;
+    for (const match of text.matchAll(references)) {
+      const names = controlNames(match[0]);
+      const mouse = /click|wheel|button/.test(match[0]);
+      const label = el('span', { class: mouse ? null : 'sr-only' }, match[0]);
+      parts.push(text.slice(start, match.index), el('span', { class: 'tutorial-control' }, ...names.map(controlSymbol), label));
+      start = match.index + match[0].length;
+    }
+    if (parts.length) node.replaceWith(...parts, text.slice(start));
+  }
 }

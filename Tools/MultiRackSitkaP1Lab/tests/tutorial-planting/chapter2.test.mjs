@@ -445,7 +445,7 @@ function staticSuite() {
   ok('Chapter 1 camera step names pan, orbit and zoom controls');
 
   assert.equal(ch1('crop').spotlight, 'overlays', 'the Crop Tree step spotlights Overlays');
-  assert.equal(ch1('rack1-first-release').spotlight, 'focal-crop', 'the fast-rhythm step keeps its focal Crop Tree halo');
+  assert.equal(ch1('mark').releaseExample, true, 'the first release carries the optional example');
   assert.ok(/spot === 'overlays'[\s\S]{0,120}getElementById\('overlays-toggle'\)[\s\S]{0,80}classList\.add\('tutorial-spotlight'\)/.test(runner),
     'applySpotlight lights #overlays-toggle with the tutorial-spotlight class');
   ok('Overlays spotlight case is wired and used by the crop step');
@@ -481,20 +481,14 @@ function staticSuite() {
   assert.ok(/numbered 1 to 5 around it on the map/.test(treesNote) && /right-hand panel/.test(treesNote),
     'trees note says the competitors 1–5 show around the tree on the map and in the right-hand panel');
   assert.ok(!/candidate halos|Show Crop Candidates/.test(treesNote), 'the Overlays passage is no longer in the inspect step');
-  assert.ok(/same Woodland view|one Woodland view/.test(treesNote) && !/Trees lens|Trees is the/.test(treesNote), 'trees note keeps every mark in the one Woodland view');
+  assert.ok(/Woodland view/.test(treesNote) && !/Trees lens|Trees is the/.test(treesNote), 'trees note keeps every mark in the one Woodland view');
   assert.ok(!/lens bar/.test(ch1('trees').how) && ch1('trees').spotlight === 'tree-tab', 'inspect step has no lens switch and points at the Tree tab');
-  const overlaysStep = ch1('overlays');
-  assert.equal(CHAPTER1.steps.indexOf(overlaysStep), CHAPTER1.steps.indexOf(ch1('trees')) + 1, 'the Overlays step comes right after the inspect step');
-  assert.ok(/candidate halos/.test(overlaysStep.note) && /Show Crop Candidates/.test(overlaysStep.note) && /Show Habitat Candidates/.test(overlaysStep.note) &&
-    /\(or press G\)/.test(overlaysStep.note), 'Overlays step names candidate halos, both filters and G');
-  assert.ok(/numbered competitor marks/.test(overlaysStep.note) && /Crop Tree while it is selected/.test(overlaysStep.note),
-    'Overlays step names numbered competitor marks and when they draw');
-  assert.ok(/Esc/.test(overlaysStep.how) && /×/.test(overlaysStep.how) && /click outside it on the map/.test(overlaysStep.how),
-    'Overlays step says Esc, × or a click outside closes the box');
-  assert.ok(/turning on Show Crop Candidates turns Show Habitat Candidates off/.test(overlaysStep.note) && /press Tab/.test(overlaysStep.note),
-    'Overlays step says the switches are one-at-a-time and Tab steps through the candidates');
-  assert.equal(overlaysStep.kind, 'read');
-  ok('Observe names the pan pad; the inspect step names competitors 1–5; the Overlays step names candidate halos, G, Esc / × / outside click and Tab');
+  const cropStep = ch1('crop');
+  assert.equal(CHAPTER1.steps.indexOf(cropStep), CHAPTER1.steps.indexOf(ch1('trees')) + 1);
+  assert.match(cropStep.note, /Rack tab.*Overlays.*Show Crop Candidates/);
+  assert.match(cropStep.how, /G cycles candidate halos.*press Tab.*Shift\+Tab.*Esc, × or a click outside/);
+  assert.equal(cropStep.kind, 'action');
+  ok('Step 4 covers Rack focus, candidate halos, G, Esc, ×, outside click and Tab');
 
   assert.ok(runner.includes("{ id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step))"), 'card headline uses stepHeadline');
   assert.ok(/const text = step \? step\.prompt : ''/.test(runner), 'top-bar prompt keeps rendering step.prompt');
@@ -507,15 +501,15 @@ function staticSuite() {
   ok('optional step title is the Learn-card headline, falling back to the prompt');
 
   const habitatStep = ch1('habitat');
-  assert.ok(/do not thin competitors around it/.test(habitatStep.note) && /competitor selection stays locked/.test(habitatStep.note));
+  assert.ok(/do not thin competitors around it/.test(habitatStep.how) && /competitor selection stays locked/.test(habitatStep.how));
   assert.ok(/cannot also be a Crop Tree/.test(habitatStep.how) && /removed from the Work Plan first/.test(habitatStep.how));
   const fastRhythm = ch1('rack1-first-release');
   assert.ok(/Add to Fell plan/.test(fastRhythm.how), 'fast rhythm gives the panel equivalent of Spacebar');
-  assert.match(fastRhythm.note, /Right-click anywhere on the map or press C to retain the selected tree/);
+  assert.match(fastRhythm.how, /Right-click anywhere on the map or press C to retain the selected tree/);
   assert.ok(!/right-click/i.test(ch1('mark').how + ch1('mark').note), 'the first, hand release stays on the panel route');
   assert.equal(STAGE_2.steps.find((s) => s.id === 'crop'), undefined, 'Stage 2 has no new-Crop-Tree step');
   // Playtest controls pass: Tab visits only unmarked candidates while Show Crop Candidates is on, and the step only drafts.
-  assert.match(fastRhythm.note, /With Show Crop Candidates on, press Tab to step to the next unmarked candidate/);
+  assert.match(fastRhythm.how, /With Show Crop Candidates on, press Tab to step to the next unmarked candidate/);
   assert.match(fastRhythm.note, /add them to the draft Work Plan/);
   assert.ok(/stand overview/.test(observe.note) && /Tree tab/.test(ch1('trees').note), 'overview first, then a tree read in the Tree tab (one Woodland view)');
   ok('Stage 1 Habitat Tree context, fast-rhythm right-click and panel route, no Stage 2 marking step, and lens purposes are present');

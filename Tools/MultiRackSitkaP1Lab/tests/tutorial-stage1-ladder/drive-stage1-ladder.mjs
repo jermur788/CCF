@@ -8,7 +8,7 @@ import { TUTORIAL_STORAGE_KEY } from '../shared/tutorial-opening.mjs';
 
 const [directory, ...requested] = process.argv.slice(2);
 assert.ok(directory, 'provide a directory for screenshots and browser logs');
-const output = resolve(directory);
+
 const sizes = requested.length ? requested : ['1920x1080', '1280x720'];
 // Playtest controls pass (2026-12-14): the ladder drafts the whole first thinning (B one tree, C the rest of Rack 1, D Rack 2)
 // and E approves and executes it once.
@@ -31,7 +31,42 @@ async function seedProgress(cdp) {
   });
 }
 
-async function play(p, extended, pass) {
+async function play(p, extended, pass, full, assert, output) {
+  const icons = new Set();
+  async function audit(id) {
+    await waitStep(id);
+    const result = await js(`(() => {
+      const dock = document.querySelector('#tutorial-dock');
+      const icons = Array.from(dock.querySelectorAll('svg[data-tutorial-icon]'));
+      const broken = icons.filter(i => {
+        const [,,width,height] = i.getAttribute('viewBox').split(' ').map(Number);
+        const box = i.getBoundingClientRect();
+        return i.getAttribute('aria-hidden') !== 'true' || i.getAttribute('focusable') !== 'false' ||
+          !i.parentElement.querySelector('span')?.textContent.trim() || height !== 20 ||
+          (i.checkVisibility() && (box.height !== 20 || Math.abs(box.width-width) > .01)) ||
+          i.querySelector('path')?.getAttribute('stroke') !== '#f5d57a';
+      });
+      const raw = [];
+      const walker = document.createTreeWalker(dock, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (!node.parentElement.closest('svg, .tutorial-control') &&
+          /\\b(Tab|G|(?<!Class )C|H|1–5|Spacebar|T|Q|E|W A S D|[Rr]ight-click|[Ll]eft-click|wheel|Overlays|Rack(?= tab)|Retain as Crop Tree|Extend Treatment|Work Plan|Advance Year)\\b/.test(node.data)) raw.push(node.data);
+      }
+      const overflow = [...dock.querySelectorAll('.tutorial-step, #learn-step, .tutorial-control, .tutorial-step-note')]
+        .filter(n => n.clientWidth && n.scrollWidth > n.clientWidth + 1);
+      return { raw, names: icons.map(i=>i.dataset.tutorialIcon), broken: broken.map(i=>i.outerHTML),
+        overflow: overflow.map(n=>n.className), total: +dock.querySelector('.tutorial-progress').dataset.stepTotal,
+        index: +dock.querySelector('.tutorial-progress').dataset.stepIndex };
+    })()`);
+    assert.deepEqual(result.broken, []);
+    assert.deepEqual(result.raw, []);
+    assert.deepEqual(result.overflow, []);
+    assert.equal(result.total, LESSON.steps.length);
+    assert.equal(result.index, LESSON.steps.findIndex(s=>s.id===id)+1);
+    result.names.forEach(name => icons.add(name));
+    await verifyLayout(id);
+  }
   const { click, js, wait, idle, cdp } = p;
   const step = () => js(`document.querySelector(${json(stepSelector)})?.dataset.tutorialStep`);
   const waitStep = (id) => wait(`document.querySelector(${json(stepSelector)})?.dataset.tutorialStep === ${json(id)}`, 'tutorial step ' + id, 30000);
@@ -62,13 +97,14 @@ async function play(p, extended, pass) {
   async function tab() {
     await idle();
     // The candidate list is read again after every mark; Tab steps once it is current (before that it says "Reading").
-    await wait(readStore('!(s.candidateFilter.crop || s.candidateFilter.habitat) || s.candidates?.key === m.rootKey()'), 'current candidate list', 30000);
+    await wait(readStore('!s.busy && !s.batch && !s.queueRunning && s.candidateFilter.crop && s.candidates?.key === m.rootKey()'), 'ready for candidate input', 45000);
+    await wait("document.activeElement === document.body || document.activeElement?.closest('#overlays-toggle, #overlays-panel')", 'focus on candidate controls');
     const before = await selected();
     await key('Tab');
     return until(async () => {
       const current = await selected();
       return current && current !== before ? current : null;
-    }, 'Tab selects the next candidate', 15000);
+    }, 'Tab selects the next candidate', 35000);
   }
   const overlays = () => click('#overlays-toggle');
   async function showCandidates() {
@@ -106,11 +142,79 @@ async function play(p, extended, pass) {
   for (let page = 0; page < 3; page++) await click(`[data-intro-page="${page}"] [data-intro-next]`);
   await click('[data-intro-page="3"] [data-intro-begin]');
   await click('#start-guided');
-  await waitStep(stepIds[0]);
+  await waitStep(full ? 'camera' : stepIds[0]);
   await wait(`document.querySelector('#view25d-host canvas')`, 'live stand canvas', 90000);
   await wait(readStore('s.scenarioOneWoodland && s.view.areas.length === 2'), 'two-rack starter', 40000);
   const [rack1, rack2] = await js(readStore('m.allAreas().map((rack) => rack.areaId)'));
   assert.equal(await focus(), rack1);
+  if (full) {
+    await audit('camera');
+    await click('#tutorial-show-how');
+    await screenshot('01-camera');
+    await key('t');
+    await wait(readStore('s.overheadView && !m.selectedId()'), 'whole woodland overhead');
+    for (const id of ['observe', 'trees', 'crop']) {
+      await click('#tutorial-continue');
+      await audit(id);
+      await screenshot(id);
+    }
+    await wait(shown('#tutorial-example'), 'live example');
+    await audit('crop');
+    await screenshot('crop-with-example');
+    await key('e');
+    await wait(readStore('s.areaId === ' + json(rack2)), 'Rack 2');
+    await showCandidates();
+    await key('c');
+    await wait("document.getElementById('alert').textContent.includes('Crop Tree not marked')", 'Rack 2 rejection');
+    assert.equal(await step(), 'crop');
+    assert.deepEqual(await js(readStore('s.view.areas[1].cropTreeIds')), []);
+    await screenshot('wrong-rack');
+    if (await js(shown('#alert .alert-dismiss'))) await click('#alert .alert-dismiss');
+    await key('q');
+    await wait(readStore('s.areaId === ' + json(rack1)), 'Rack 1');
+    await showCandidates();
+    await click('#tutorial-example');
+    await wait(readStore('s.overheadView && m.selectedId() && s.tutorialHalo?.treeId === m.selectedId()'), 'example centred');
+    const example = await selected();
+    assert.equal(await js(readStore('s.view.areas[0].trees.some(t=>t.treeId===m.selectedId() && t.isCropCandidate)')), true);
+    assert.equal(await js(shown('.tutorial-example-marker')), true);
+    await wait("import('./multi/map/view25d/adapter.js').then(m=>m.getActiveView25dDiagnostics().camera.elevationDeg>89.9)", 'straight overhead');
+    assert.equal(await js("document.querySelector('.tutorial-example-marker').textContent"), 'Good first example');
+    await screenshot('good-first-example');
+    await click('#overlays-toggle');
+    // Step past the candidate whose five rivals are all below it on this starter.
+    await tab();
+    const alternate = await tab();
+    await click('#overlays-close');
+    assert.notEqual(alternate, example);
+    await click('#crop-button');
+    await audit('mark');
+    await wait(shown('.field-tags button'), 'alternative Field Tags');
+    assert.equal(await selected(), alternate);
+    await wait(shown('#tutorial-example'), 'example remains optional after retaining a different tree');
+    assert.equal(await js(readStore('s.tutorialHalo.treeId')), example);
+    await screenshot('propose');
+    await click('.comp-rows input[data-draft]:not(:disabled)');
+    await click('#add-button');
+    await audit('habitat');
+    assert.equal((await pending()).length, 1);
+    assert.equal(await js(readStore('s.view.areas[0].cropTreeIds.includes('+json(alternate)+')')), true);
+    pass('Rack 2 rejected, live Rack 1 spotlight and alternate release via Tree tab');
+    await screenshot('habitat');
+    await click('#overlays-toggle');
+    await click('#cand-crop-toggle');
+    await wait(readStore('!s.candidateFilter.crop'), 'crop halos off');
+    await click('#cand-habitat-toggle');
+    await wait(readStore('s.candidateFilter.habitat && s.candidates?.habitat?.some(t=>t.treeId===m.selectedId())'), 'habitat candidate');
+    await click('#overlays-close');
+    await key('h');
+    await waitStep('inspect');
+  } else {
+    await showCandidates();
+    assert.equal(await js(readStore('m.livingIn(s.areaId, m.selectedId()) && !s.view.areas[0].cropTreeIds.includes(m.selectedId())')), true);
+  }
+  assert.equal(await js(shown('#tutorial-next')), undefined);
+  const beforeVisit = await pending();
   const legend = await js(`(async () => { const m = ${moduleAt('map/view25d/turntable.js')};
     return m.STAND_INSPECTION_RING_LEGEND.map(({ key, label, colour, dashed }) => [key, label, colour, dashed ? 'dashed' : 'solid']); })()`);
   const swatches = await js(`[...document.querySelectorAll('[data-tutorial-ring]')].map((row) => {
@@ -122,54 +226,67 @@ async function play(p, extended, pass) {
   pass(`A shows all ${legend.length} Stand Inspection swatches with exact colours and line styles`);
   await verifyLayout('A');
   await screenshot('a-ring-key');
-  await showCandidates();
-  assert.equal(await js(readStore('m.livingIn(s.areaId, m.selectedId()) && !s.view.areas[0].cropTreeIds.includes(m.selectedId())')), true);
-  if (extended) await click('#crop-inspect-open');
+  if (full) await click('#crop-inspect-open');
   else await key('i');
-  await waitStep(stepIds[1]);
+  await wait(shown('#tutorial-next'), 'Next after visiting');
+  await wait("import('./multi/map/view25d/adapter.js').then(m=>m.getActiveView25dDiagnostics().cropInspection.phase==='open')", 'inspection flight settled');
+  await audit('inspect');
   assert.equal(await inspectionOpen(), true);
-  pass('A advances after inspecting a living tree without a Crop Tree mark');
-  await verifyLayout('B');
-  await key('Escape');
-  await wait(`document.getElementById('crop-inspect-bar').hidden`, 'inspection closed for the tutorial card capture');
+  assert.match(await js("document.querySelector('.tutorial-rank-key').innerText"), /Red → Orange → Yellow/);
+  await screenshot('inspection-held');
+  assert.equal(await step(), 'inspect');
+  await click(full ? '#tutorial-next' : '#crop-inspect-close');
+  await audit(stepIds[1]);
+  assert.equal(await inspectionOpen(), false);
+  assert.deepEqual(await pending(), beforeVisit);
+  pass('Inspection holds until ' + (full ? 'Next' : 'Close') + ' without felling');
   await screenshot('b-fast-rhythm');
-  await key('i');
-  await wait(readStore('s.standInspection.open'), 'inspection reopened to practise');
-
+  if (full) await click('#view25d-overhead');
+  else await key('t');
+  await wait(readStore('s.overheadView'), 'return overhead');
+  await wait("import('./multi/map/view25d/adapter.js').then(m=>{const c=m.getActiveView25dDiagnostics().camera;return c.overhead && !c.snap.animating && c.elevationDeg>89.9})", 'settled overhead camera');
+  if (full) {
+    await click('#overlays-toggle');
+    await click('#cand-habitat-toggle');
+    await wait(readStore('!s.candidateFilter.crop && !s.candidateFilter.habitat'), 'habitat halos off');
+    await click('#overlays-close');
+    await key('g');
+    await wait(readStore('s.candidateFilter.crop && s.candidates?.key === m.rootKey() && s.candidates.crop.some(t=>t.treeId===m.selectedId())'), 'crop halos restored');
+  }
+  await click('#overlays-toggle');
   const startRevision = await rev();
   const firstCrop = await tab();
-  assert.equal(await inspectionOpen(), true);
+  await click('#overlays-close');
+  assert.equal(await inspectionOpen(), false);
   assert.equal(await focus(), rack1);
   const firstRival = await queueOneRival(rack1, firstCrop);
-  await waitStep(stepIds[2]);
-  assert.equal(await inspectionOpen(), true);
+  await audit(stepIds[2]);
+  assert.equal(await js(readStore('s.overheadView && !s.standInspection.open')), true);
   assert.equal(await rev(), startRevision, 'nothing executed');
   assert.notEqual(await js(`document.getElementById('side').dataset.pane`), 'plan', 'the Work Plan does not open after one tree');
   assert.equal(await js(`Boolean(document.querySelector('#approve.next-action, #execute.next-action'))`), false, 'nothing points at Approve or Execute');
   assert.ok((await pending()).some((order) => order.treeId === firstRival), 'the rival waits in the draft Work Plan');
-  pass('B keeps inspection open through Tab, C, rank and Spacebar, and advances on the drafted release without Approve or Execute');
-  if (await inspectionOpen()) await key('Escape');
+  pass('B stays Overhead through Tab, C, rank and Spacebar, and advances on the drafted release without Approve or Execute');
   await wait(`document.getElementById('crop-inspect-bar').hidden`, 'inspection closed');
   const saved = await js(`JSON.parse(localStorage.getItem(${json(TUTORIAL_STORAGE_KEY)})).lessons[${json(LESSON.lessonId)}]`);
   assert.ok(saved.completedStepIds.includes(stepIds[0]));
   assert.equal(await step(), stepIds[2]);
   pass('Closing inspection leaves A completed');
-  assert.equal(await progressValue('crops-queued'), 1);
+  assert.equal(await progressValue('crops-queued'), full ? 2 : 1);
   await verifyLayout('C');
   await screenshot('c-rack1-progress');
 
   // Tab with the overlay button focused uses the normal candidate navigation outside inspection.
-  for (let i = 0; i < 3; i++) {
-    await js(`document.getElementById('overlays-toggle').focus()`);
+  for (let i = 0; i < (full ? 2 : 3); i++) {
     const crop = await tab();
     await queueOneRival(rack1, crop);
   }
-  await waitStep(stepIds[3]);
+  await audit(stepIds[3]);
   assert.equal(await rev(), startRevision, 'still nothing executed');
   assert.equal((await pending()).filter((order) => order.areaId === rack1).length, 4);
   pass('C counts four distinct drafted Rack 1 Crop Trees and advances without an execution');
 
-  const choice = await js(`document.querySelector(${json(stepSelector)}).textContent`);
+  const choice = await js(`(() => {const node=document.querySelector(${json(stepSelector)}).cloneNode(true); node.querySelectorAll('svg').forEach(i=>i.remove()); return node.textContent})()`);
   assert.match(choice, /Q or E/);
   assert.match(choice, /Extend Treatment.*Rack 1 draft as a sample/);
   assert.match(choice, /same draft Work Plan/);
@@ -181,7 +298,8 @@ async function play(p, extended, pass) {
     await wait(shown('#extend-preview'), 'existing Extend Treatment panel is open');
     assert.equal(await js(`document.getElementById('extend-source').value`), rack1);
     await click('#extend-preview');
-    await wait(shown('#extend-accept'), 'Rack 2 receives a proposal', 45000);
+    await wait(readStore("s.extendTreatment?.preview && !s.extendTreatment.pending"), 'Rack 2 receives a proposal', 45000);
+    assert.equal(await js("document.getElementById('side').dataset.pane"), 'extend');
     await screenshot('d-extend-preview');
     const before = await rev();
     await click('#extend-accept');
@@ -191,10 +309,13 @@ async function play(p, extended, pass) {
     if (await js(`document.getElementById('side').dataset.pane === 'plan'`)) await key('r');
     await key('e');
     await wait(readStore(`s.areaId === ${json(rack2)}`), 'E switches to Rack 2');
-    await js(`document.getElementById('overlays-toggle').focus()`);
-    await queueOneRival(rack2, await tab());
+    await showCandidates();
+    await click('#overlays-toggle');
+    const tree = await tab();
+    await click('#overlays-close');
+    await queueOneRival(rack2, tree);
   }
-  await waitStep(stepIds[4]);
+  await audit(stepIds[4]);
   assert.equal(await rev(), startRevision, 'Rack 2 joined the same draft; nothing executed yet');
   pass(`D adds Rack 2 to the same draft via ${extended ? 'Extend Treatment' : 'manual release'} and moves to the single review step`);
 
@@ -210,32 +331,76 @@ async function play(p, extended, pass) {
   assert.deepEqual((await executedIn(rack1)).map((fell) => fell.treeId).sort(), queuedRack1, 'the one execution carried all of Rack 1');
   assert.ok((await executedIn(rack2)).length > 0, 'and Rack 2');
   pass('E approves and executes both racks once and advances to Year 4');
-  await verifyLayout('Year 4');
+  await audit('advance1');
+  await screenshot('advance');
+  if (full) {
+    await click('#advance-more');
+    await click('#skip-review');
+    await click('#skip-confirm');
+    await audit('growthResponse');
+    assert.equal(await js(readStore('s.view.source.ecologicalYear')), 4);
+    assert.equal(await js(readStore('s.historyOpen')), false);
+    await wait(shown('#history .recovery-line'), 'Results chart');
+    assert.equal(await js("document.querySelectorAll('#history .recovery-line').length"), 2);
+    const copy = await js("document.querySelector('#learn-step').innerText + document.querySelector('#history').innerText");
+    assert.match(copy, /Mean DBH gain/);
+    assert.match(copy, /Stems removed/);
+    assert.match(copy, /crown space/i);
+    assert.doesNotMatch(copy, /quadratic|MA-[AB]-/i);
+    assert.equal(await js(shown('#history-open')), true);
+    await screenshot('snapshot');
+    await click('#tutorial-continue');
+    await wait(shown('.tutorial-complete'), 'Stage 1 complete');
+    assert.equal(await js(readStore('s.historyOpen')), false);
+    assert.doesNotMatch(await js("document.querySelector('#history').innerText"), /quadratic|MA-[AB]-/i);
+    await screenshot('complete');
+    const required = 'tab g c h 1 2 3 4 5 spacebar t q e w a s d left-click right-click wheel drag-orbit overlays rack retain-as-crop-tree extend-treatment work-plan advance-year'.split(' ');
+    assert.deepEqual(required.filter(name=>!icons.has(name)), []);
+    pass('All 27 control variants, Year 4 Review Snapshot and completion without History');
+  }
   assert.deepEqual(p.problems(), []);
   pass('zero page or console errors');
 }
 
-await mkdir(output, { recursive: true });
-console.log(chromiumVersion());
-let failures = 0;
-for (const size of sizes) {
-  const [width, height] = size.split('x').map(Number);
-  assert.ok(width && height, 'expected a viewport in WIDTHxHEIGHT form');
-  const scratch = await makeScratch();
-  let passed = 0;
-  let failed = 0;
-  const pass = (message) => { passed++; console.log(`PASS [${size}] ${message}`); };
-  try {
-    await withServer(scratch, size, (url) => withPage(scratch, width, height, size, url,
-      (p) => play(p, width === 1280, pass), output, { webgl: true, beforeNavigate: seedProgress }),
-    (ok, message, detail) => { if (ok) pass(message); else { failed++; console.error(`FAIL [${size}] ${message}`, detail); } });
-  } catch (error) {
-    failed++;
-    console.error(`FAIL [${size}] ${error.stack || error}`);
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
+export async function drive(full, output = resolve(directory)) {
+  await mkdir(output, { recursive: true });
+  console.log(chromiumVersion());
+  let failures = 0;
+  const results = new Map();
+  for (const size of sizes) {
+    const [width, height] = size.split('x').map(Number);
+    assert.ok(width && height, 'expected a viewport in WIDTHxHEIGHT form');
+    const scratch = await makeScratch();
+    let assertions = 0;
+    const counted = new Proxy(assert, { get(target, name) {
+      return (...args) => { target[name](...args); assertions++; };
+    } });
+    let passed = 0;
+    let failed = 0;
+    const pass = (message) => { passed++; console.log(`PASS [${size}] ${message}`); };
+    try {
+      await withServer(scratch, size, (url) => withPage(scratch, width, height, size, url,
+        async (p) => {
+          try { await play(p, full || width === 1280, pass, full, counted, output); }
+          catch (error) {
+            await p.shot(join(output, size + '-failure.png'));
+            console.error(await p.js("document.querySelector('#learn-step').innerText"), p.problems());
+            throw error;
+          }
+        }, output, { webgl: true, beforeNavigate: full ? undefined : seedProgress }),
+      (ok, message, detail) => { if (ok) pass(message); else { failed++; console.error(`FAIL [${size}] ${message}`, detail); } });
+    } catch (error) {
+      failed++;
+      console.error(`FAIL [${size}] ${error.stack || error}`);
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+    failures += failed;
+    results.set(size, { assertions, passed, failed });
+    console.log(`${size}: ${assertions} assertions, ${passed} groups passed, ${failed} failed`);
   }
-  failures += failed;
-  console.log(`${size}: ${passed} passed, ${failed} failed`);
+  if (failures) process.exitCode = 1;
+  return results;
 }
-process.exitCode = failures ? 1 : 0;
+
+if (import.meta.main) await drive(false);

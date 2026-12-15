@@ -99,7 +99,7 @@ for (const stage of STAGES) {
 }
 // The Continue-only steps, named (no honest read-only check exists for reading, camera moves, lens or overlay choices).
 assert.deepEqual(READ_STEPS, {
-  '01-reading-releasing': ['camera', 'observe', 'trees', 'overlays', 'growthResponse', 'historyFinale'],
+  '01-reading-releasing': ['camera', 'observe', 'trees', 'growthResponse'],
   // Playtest UI pass 2026-12-12: Stage 2 reviews the growth of the Crop Trees the player already has ('review') instead of
   // stepping through new candidates.
   's1-02-second-thinning': ['compare1', 'review'],
@@ -222,8 +222,8 @@ for (const stage of STAGES) {
 }
 // The four-step ladder replaced four Stage 1 action cards; the playtest controls pass (2026-12-14) adds one more, the single
 // Review, Approve & Execute step after the three drafting steps.
-assert.equal(actionSteps, 27);
-ok('all 27 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
+assert.equal(actionSteps, 26);
+ok('all 26 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
 
 // Stage-specific check behaviour.
 const stepOf = (lesson, id) => lesson.steps.find((s) => s.id === id);
@@ -237,12 +237,13 @@ assert.equal(evaluateCheck(reviewSpec, snapshotOf(reviewFacts), reviewBaseline),
 assert.equal(evaluateCheck(reviewSpec, snapshotOf(reviewFacts, { recipe: { ...RECIPE, seed: 1 } }), reviewBaseline), false);
 assert.equal(evaluateCheck(reviewSpec, snapshotOf(reviewFacts, { economyEnabled: true }), reviewBaseline), false);
 
-for (const [stage, id] of [[STAGE_1, 'historyOpen'], [STAGE_1, 'growthResponse'], [STAGE_1, 'historyFinale'],
-  [STAGE_2, 'compare1'], [STAGE_5, 'compare-0-50']]) {
+assert.equal(STAGE_1.steps.some(step => checkIdsOf(step.check).includes('historyOpened')), false);
+for (const [stage, id] of [[STAGE_1, 'growthResponse'], [STAGE_2, 'compare1'], [STAGE_5, 'compare-0-50']]) {
   const { prompt, note, how, why } = stepOf(stage, id);
   const copy = [prompt, note, how, why].join(' ');
   assert.doesNotMatch(copy, /(?:avg\.?|average) diameter/i, id + ' uses the History metric');
-  assert.match(copy, /quadratic mean DBH/i, id + ' names the chart reading');
+  assert.match(copy, /Mean DBH/, id + ' names the chart reading');
+  assert.doesNotMatch(copy, /quadratic/i);
 }
 const plantSpec = bind(stepOf(STAGE_3, 'choose-planting').check, STAGE_3);
 for (const speciesId of ['beech', 'sessile-oak']) {
@@ -350,13 +351,11 @@ assert.ok(main.includes("if (key === 'Tab')") && src('store.js').includes("['Tab
   'Tab cycling handler and its shortcut row exist');
 {
   // Playtest UI pass 2026-12-12: Stage 2 no longer steps through new candidates. Tab over candidates is taught in Stage 1
-  // (Overlays step, one switch at a time, also from the open Overlays box); Stage 2 uses Tab with both switches off to step
+  // (combined Crop step, also from the open Overlays box); Stage 2 uses Tab with both switches off to step
   // through the Crop Trees the player already marked.
-  const overlays = stepOf(STAGE_1, 'overlays');
-  assert.ok(/Only one kind of halo is shown at a time: turning on Show Crop Candidates turns Show Habitat Candidates off/.test(overlays.note) &&
-    /press Tab to step to the next one and Shift\+Tab to go back, even while the Overlays box is open/.test(overlays.note),
-    'Stage 1 teaches Tab / Shift+Tab over candidates (also from the open Overlays box) and that the switches are one-at-a-time');
-  assert.ok(/switch on Show Crop Candidates to see the halos, then press Tab to step through them/.test(overlays.how), 'Stage 1 Show me how steps with Tab');
+  const cropStep = stepOf(STAGE_1, 'crop');
+  assert.match(cropStep.note, /Overlays and turn on Show Crop Candidates/);
+  assert.match(cropStep.how, /press Tab to step through them and Shift\+Tab to go back, even inside Overlays/);
   const review = stepOf(STAGE_2, 'review');
   assert.ok(/With Show Crop Candidates and Show Habitat Candidates both off, click the map and press Tab: it jumps from one of your marked Crop Trees to the next \(Shift\+Tab goes back\)/.test(review.note),
     'Stage 2 teaches Tab / Shift+Tab over the marked Crop Trees with both candidate switches off');
@@ -410,7 +409,7 @@ assert.ok(html.includes('data-nav-cycle="crops"') && /Next crop →/.test(html) 
 // Locked key map 2026-12-10: keys are dispatched through store.js shortcutAction into main.js SHORTCUT_HANDLERS.
 assert.ok(src('store.js').includes("if (key === ' ' || key === 'Spacebar') return Object.freeze({ action: 'queue' });") &&
   /queue\(shortcut, event\) \{/.test(main) && /Spacebar/.test(stepOf(STAGE_1, 'rack1-first-release').note), 'Spacebar queue exists and is taught in Stage 1 (quick keys)');
-assert.ok(/tick\(shortcut, event\) \{/.test(main) && /Press 1–5/.test(stepOf(STAGE_1, 'rack1-first-release').note) &&
+assert.ok(/tick\(shortcut, event\) \{/.test(main) && /Press 1–5/.test(stepOf(STAGE_1, 'rack1-first-release').how) &&
   /shortcut.action === 'lens'|lens\(shortcut, event\)/.test(main) && !/otherwise they switch lens/.test(stepOf(STAGE_1, 'rack1-first-release').how),
 '1–5 ticks exist and are taught in Stage 1 (quick keys); Shift + the lens number is the lens switch');
 assert.ok(html.includes('id="skip-review"') && html.includes('Stops early if the Work Plan is still open') && /Skip to Review/.test(STAGE_5.intro), 'Skip to Review');
@@ -437,8 +436,8 @@ ok('the oak and beech light thresholds in the copy are the engine\'s own figures
 const finale = stepOf(STAGE_5, 'compare-0-50').note;
 assert.ok(/developing understorey/.test(finale) && /not yet great mature oaks/.test(finale), 'Year 50 broadleaves are a developing cohort');
 // Locked first-thinning framework calibration (2026-12-13): two rivals per Crop Tree first (one is a valid lighter release).
-assert.ok(/removing the two rivals pressing hardest/.test(stepOf(STAGE_1, 'competitors').note) &&
-  /removing just one is a lighter release/.test(stepOf(STAGE_1, 'competitors').note) &&
+assert.ok(/two for a stronger one/.test(stepOf(STAGE_1, 'mark').how) &&
+  /one rival for a lighter release/.test(stepOf(STAGE_1, 'mark').how) &&
   /0 to 2/.test(STAGE_4.intro) && /0 to 2/.test(stepOf(STAGE_5, 'long-view').note),
   'two rivals early (one is a lighter release), easing to 0–2 later');
 assert.ok(!/clear-?fell/i.test(s1Copy), 'clearfelling is never offered');
@@ -619,7 +618,8 @@ async function startRunner(label, stored) {
   STAND_INSPECTION_RING_LEGEND.map(({ key, label, colour, dashed }) => [key, label, colour, Boolean(dashed)]));
   state.standInspection = { open: true, areaId: 'MA-A', treeId: 'MA-A-0001' };
   ctx.render(0);
-  assert.equal(ctx.stepOnCard(), 'rack1-first-release');
+  assert.equal(ctx.stepOnCard(), 'inspect');
+  assert.equal(ctx.progress().lessons[lessonId].completedStepIds.includes('inspect'), false);
   state.standInspection = { open: false };
   ctx.render(0);
   assert.ok(ctx.progress().lessons[lessonId].completedStepIds.includes('inspect'));
@@ -684,10 +684,10 @@ async function startRunner(label, stored) {
 }
 
 {
-  // The first-Crop-Tree steps (5-7) tell the page to keep new Crop Trees in Rack 1; later steps do not.
+  // Guard the first Crop Tree and the first fast release in Rack 1.
   const lessonId = STAGE_1.lessonId;
   const guarded = STAGE_1.steps.filter((step) => step.cropRackOnly === 1).map((step) => step.id);
-  assert.deepEqual(guarded, ['crop', 'competitors', 'mark']);
+  assert.deepEqual(guarded, ['crop', 'competitors', 'mark', 'rack1-first-release']);
   const completedStepIds = STAGE_1.steps.slice(0, STAGE_1.steps.findIndex((step) => step.id === 'mark')).map((step) => step.id);
   const stored = { ...oldShape, activeLessonId: lessonId, lessons: {
     [lessonId]: { completedStepIds, activeStepId: 'mark', completed: false, baselines: {}, thenSnapshot: null } } };
@@ -696,8 +696,8 @@ async function startRunner(label, stored) {
   ctx.render(0);
   const cardOf = () => findAll(ctx.nodes.get('learn-step'), (node) => node.getAttribute('data-tutorial-step') !== null)[0];
   assert.equal(ctx.stepOnCard(), 'mark');
-  assert.equal(cardOf().getAttribute('data-tutorial-crop-rack'), '1', 'step 7 carries the Rack 1 guard to the page');
-  ok('Scenario 1 steps 5-7 (crop, competitors, mark) carry the Rack 1 Crop Tree guard on their step card');
+  assert.equal(cardOf().getAttribute('data-tutorial-crop-rack'), '1', 'step 6 carries the Rack 1 guard to the page');
+  ok('Scenario 1 first release and fast marking carry the Rack 1 Crop Tree guard on their step card');
 }
 
 {
