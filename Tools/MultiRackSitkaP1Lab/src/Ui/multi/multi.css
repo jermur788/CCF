@@ -2533,20 +2533,30 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .si-row, .si-group { display: flex; align-items: center; gap: 5px; }
 .si-row { justify-content: space-between; }
 .si-options { color: #baccc6; font-size: 12px; }
-.si-modes button { flex: auto; }
-.si-modes b { margin-right: 2px; color: #f1ce85; }
-#si-scan { gap: 12px; font-size: 12px; color: #bcdfd8; }
-#si-sweep { min-width: 74px; }
-#si-band { flex: 1; height: 24px; padding: 0; margin: 0; accent-color: #84ffe0; }
-#si-band-level { min-width: 50px; color: #84ffe0; font-weight: 700; }
-body:has(#crop-inspect-bar:not([hidden]) :is([data-mode="F"],[data-mode="G"])[aria-pressed="true"])
-  :is(#view25d-tools,#map-status,#woodland-minimap),
-body:has(#crop-inspect-bar:not([hidden]) [data-mode="F"][aria-pressed="true"])
-  :is(#map-nav,#tools-rail) { visibility: hidden; }
+.si-modes button { flex: 1; }
+#si-ice { gap: 9px; color: #c8efff; }
+#si-shade {
+  appearance: none; width: clamp(110px, 13vw, 178px); height: 26px; padding: 0; margin: 0;
+  background: transparent; cursor: pointer;
+}
+#si-shade::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, #00455c, #00bfff 40%, #f5fcff); height: 7px; border-radius: 6px;
+}
+#si-shade::-moz-range-track {
+  background: linear-gradient(90deg, #00455c, #00bfff 40%, #f5fcff); height: 7px; border-radius: 6px;
+}
+#si-shade::-webkit-slider-thumb {
+  appearance: none; width: 16px; height: 16px; margin-top: -4.5px; border-radius: 50%;
+  border: 2px solid white; box-shadow: 0 0 0 1px #0e242e; background: var(--ice);
+}
+#si-shade::-moz-range-thumb {
+  width: 12px; height: 12px; border-radius: 50%; border: 2px solid white;
+  box-shadow: 0 0 0 1px #0e242e; background: var(--ice);
+}
+#si-shade-level { width: 4ch; text-align: right; font-weight: 700; }
 #crop-inspect-bar button:hover, #crop-inspect-bar select:hover { border-color: #c3d5ca; background-color: #395654; }
 #crop-inspect-bar [aria-pressed="true"] { border-color: #97c5ad; background: #264e40; color: #d2ffda; }
 #crop-inspect-bar .si-modes [aria-pressed="true"], #crop-inspect-bar [data-candidate="crop"][aria-pressed="true"] { background: #f1d795; color: #1b2b27; border-color: #f1d795; }
-.si-modes [aria-pressed="true"] b { color: inherit; }
 #crop-inspect-bar button:disabled, #crop-inspect-bar select:disabled { opacity: .48; }
 #crop-inspect-bar #crop-inspect-close { background: transparent; color: #dfebe8; }
 #crop-inspect-bar .si-extra {

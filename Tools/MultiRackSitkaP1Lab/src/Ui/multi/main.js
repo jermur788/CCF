@@ -77,7 +77,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   // (Add to Fell plan, Crop Tree marking, competitor ticks and the rest); Esc, Close or any camera move away ends it at once,
   // with no glide back and no second press. I, or a middle click on a tree, opens it (or moves it to another Crop Tree).
   const review = previewControls(byId('crop-inspect-bar'), updateComparison, toggleCandidateFilter,
-    treeId => handleInspectTreeRequest({ areaId: 'MA-B', treeId }), metres => mapRenderer.moveInspectionBand(metres));
+    treeId => handleInspectTreeRequest({ areaId: 'MA-B', treeId }));
 
   function hasReviewPair() {
     return state.recipe?.seed === 4237 && state.recipe.matureEdge && livingIn('MA-B', 'MA-B-0055') &&
@@ -85,7 +85,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   }
 
   function inspectionModel(target, frame) {
-    const radius = review.options.mode === 'base' ? undefined : previewRadius(target.item);
+    const radius = previewRadius(target.item);
     const model = buildTurntableModel(cropInspectFrameData(target, frame), target.treeId, { neighbourRadiusM: radius });
     if (model) review.modelChanged(model, hasReviewPair());
     return model;
@@ -197,8 +197,6 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const subject = model.crop.isCrop ? 'Crop Tree' : model.crop.isHabitat ? 'Habitat Tree' : 'tree';
     byId('crop-inspect-subject').textContent = subject + ' ' + model.crop.label + (model.crop.speciesLabel ? ' · ' + model.crop.speciesLabel : '');
     const n = model.counts;
-    const key = byId('stand-inspection-ring-key');
-    if (key) key.hidden = review.options.mode !== 'base';
     const parts = ['Within ' + model.neighbourRadiusM.toFixed(1) + ' m of the inspected tree are ' +
       plural(n.neighbours, 'near neighbour', 'near neighbours') + ' and ' +
       plural(n.stumps, 'stump felled in an earlier thinning', 'stumps felled in earlier thinnings') + '.'];
@@ -221,7 +219,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       key = el('ul', { id: 'stand-inspection-ring-key', class: 'ov-pill inspection-ring-key', 'aria-label': 'Ground ring colours' });
       bar.insertBefore(key, byId('crop-inspect-context'));
     }
-    key.hidden = review.options.mode !== 'base';
+    key.hidden = true; // Both inspection views draw their own footprint colours.
     const items = STAND_INSPECTION_RING_LEGEND.filter((entry) => keys.includes(entry.key));
     key.replaceChildren(...items.map(({ label, colour, dashed }) => {
       const icon = svg('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' });
@@ -311,7 +309,6 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     cropInspection = null;
     state.standInspection = { ...(state.standInspection || { opens: 0 }), open: false, areaId: null, treeId: null };
     const focusWasInBar = byId('crop-inspect-bar').contains(document.activeElement);
-    review.stopSweep();
     byId('crop-inspect-bar').hidden = true;
     syncCropInspectButton();
     renderInspectLightChoices();
@@ -3984,7 +3981,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     // The local launcher already created this stand. Reloading never replaces or marks a tree.
     if (new URLSearchParams(location.search).get('inspect') !== 'mixed' || !hasReviewPair() || state.inspection) return;
     const mode = new URLSearchParams(location.search).get('mode');
-    if (['A', 'D', 'E', 'F', 'G', 'base'].includes(mode)) review.options.mode = mode;
+    if (mode === 'D' || mode === 'E') review.options.mode = mode;
     byId('intro-screen').close();
     return handleInspectTreeRequest({ areaId: 'MA-B', treeId: 'MA-B-0055' });
   });

@@ -22,9 +22,8 @@
 //      adapter.js. Every geometry and material it creates is registered with one resource tracker and released exactly once.
 //
 // This module imports only the vendored Three.js (no OrbitControls, no renderer, no canvas).
-import { leafWindow, previewShader, sightlines, previewMarks } from './inspection-preview.js';
-import { createStudy, lineUpOverlay, scanOverlay, scanWindow } from './inspection-studies.js';
-import { AdditiveBlending, BufferGeometry, Color, CylinderGeometry, DepthFormat, DepthTexture, DirectionalLight, DoubleSide, Float32BufferAttribute, GLSL3, Group, HalfFloatType, HemisphereLight, InstancedBufferAttribute, InstancedMesh, Line, LineBasicMaterial, LineDashedMaterial, LineLoop, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, NearestFilter, NoBlending, PlaneGeometry, Quaternion, Scene, ShaderMaterial, UnsignedByteType, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget } from './vendor/three.module.min.js';
+import { iceBlue, previewMarks } from './inspection-preview.js';
+import { AdditiveBlending, BufferGeometry, Color, CylinderGeometry, DepthFormat, DepthTexture, DirectionalLight, DoubleSide, Float32BufferAttribute, GLSL3, Group, HalfFloatType, HemisphereLight, InstancedMesh, Line, LineBasicMaterial, LineDashedMaterial, LineLoop, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, NearestFilter, NoBlending, PlaneGeometry, Quaternion, Scene, ShaderMaterial, UnsignedByteType, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget } from './vendor/three.module.min.js';
 
 // ---- Display constants ---------------------------------------------------------------------------------------------------
 
@@ -804,7 +803,7 @@ function sightLineAt(view, x, y) {
 // The line runs both ways, so the first point met is simply the smallest s of all crossings.
 const TRIANGLE_EDGE_SLACK = 1e-9; // closes hairline seams between neighbouring triangles
 // Triangles first .. last - 1 of verts / index (index null: three vertices per triangle in order), line o + t * d.
-function enterTriangles(o, d, verts, index, first, last, minDistance) {
+function enterTriangles(o, d, verts, index, first, last) {
   let best = Infinity;
   for (let k = 3 * first; k < 3 * last; k += 3) {
     const ia = 3 * (index ? index[k] : k);
@@ -836,7 +835,7 @@ function enterTriangles(o, d, verts, index, first, last, minDistance) {
     const v = f * (d[0] * qx + d[1] * qy + d[2] * qz);
     if (v < -TRIANGLE_EDGE_SLACK || u + v > 1 + TRIANGLE_EDGE_SLACK) continue;
     const t = f * (e2x * qx + e2y * qy + e2z * qz);
-    if (t >= minDistance && t < best) best = t;
+    if (t < best) best = t;
   }
   return best < Infinity ? best : null;
 }
@@ -888,14 +887,14 @@ function triangleDataOf(verts, index) {
   }
   return { verts, index, count, balls, ball: ballOfAll(verts) };
 }
-function enterTriangleData(o, d, data, minDistance = -Infinity) {
+function enterTriangleData(o, d, data) {
   let best = null;
   const all = data.ball;
   if (!lineNearBall(o, d, all[0], all[1], all[2], all[3])) return null;
   const b = data.balls;
   for (let c = 0; 4 * c < b.length; c += 1) {
     if (!lineNearBall(o, d, b[4 * c], b[4 * c + 1], b[4 * c + 2], b[4 * c + 3])) continue;
-    const s = enterTriangles(o, d, data.verts, data.index, c * CHUNK_TRIANGLES, Math.min(data.count, (c + 1) * CHUNK_TRIANGLES), minDistance);
+    const s = enterTriangles(o, d, data.verts, data.index, c * CHUNK_TRIANGLES, Math.min(data.count, (c + 1) * CHUNK_TRIANGLES));
     if (s !== null && (best === null || s < best)) best = s;
   }
   return best;
@@ -992,8 +991,7 @@ function enterMeshParts(line, parts) {
     const o = toLocal(line.p);
     const ahead = toLocal([line.p[0] + line.u[0], line.p[1] + line.u[1], line.p[2] + line.u[2]]);
     const d = [ahead[0] - o[0], ahead[1] - o[1], ahead[2] - o[2]];
-    const start = part.leaf && line.leafLimit != null ? line.leafLimit : -Infinity;
-    const s = enterTriangleData(o, d, data, start);
+    const s = enterTriangleData(o, d, data);
     if (s !== null && (best === null || s < best)) best = s;
   }
   return best;
@@ -1107,7 +1105,6 @@ function closestToAxis(line, a, b) {
 function surfaceHitOf(t, x, y, touch) {
   if (!t.view) return touch.inCrown || touch.onStem ? { depth: isNumber(t.depth) ? t.depth : 0, exact: true } : null; // hand-made: recorded depth
   const line = t.perspectiveLine ? t.perspectiveLine(x, y) : sightLineAt(t.view, x, y);
-  if (t.leafWindow) line.leafLimit = t.leafWindow(t.treeId, x, y) / line.k;
   let met = Infinity;
   for (const sh of [t.crownShape, t.stemShape]) {
     const s = sh ? enterShape(line, sh) : null;
@@ -1837,6 +1834,7 @@ const GHOST_COMPOSITE_FRAGMENT = [
   'uniform float uEdgeOpacity;',
   'uniform int uOutline;',
   'uniform bool uBareWood;',
+  'uniform vec3 uIceColor;',
   'uniform float uCrownRadiusPx;',
   'uniform float uTrunkRadiusPx;',
   'uniform float uContextRadiusPx;',
@@ -1933,7 +1931,7 @@ const GHOST_COMPOSITE_FRAGMENT = [
   '  if ( uBareWood ) {',
   '    if ( !hasC ) discard;',
   '    vec3 bark = texture( uColorTex, vUv ).rgb;',
-  '    vec3 tint = mix( bark, ownOutlineColor( bark, false ), uProgress );',
+  '    vec3 tint = mix( bark, uIceColor, uProgress );',
   '    gl_FragDepth = depC;',
   '    fragColor = linearToOutputTexel( vec4( tint, edgeAlphaOf( idC ) ) );',
   '    return;',
@@ -2096,6 +2094,7 @@ export function createGhostCompositeMaterial() {
       uEdgeOpacity: { value: GHOST_EDGE.edgeOpacity[DEFAULT_GHOST_STRENGTH] },
       uOutline: { value: 0 },
       uBareWood: { value: false },
+      uIceColor: { value: new Color() },
       uCrownRadiusPx: { value: GHOST_EDGE.crownRadiusPx },
       uTrunkRadiusPx: { value: GHOST_EDGE.trunkRadiusPx },
       uContextRadiusPx: { value: GHOST_EDGE.contextRadiusPx },
@@ -2194,18 +2193,11 @@ export function createInspectionLayer(options) {
     sets.solid.delete(t.treeId);
     sets.ghost.add(t.treeId);
   }
-  const stemsOnly = mode === 'E' && !preview.branches;
-  const bareWood = mode === 'E' && !stemsOnly;
-  const targets = [model.crop, ...model.competitors.map(c => c.tree)];
-  const targetIndex = new Map(targets.map((t, i) => [t.treeId, i]));
+  const bareWood = mode === 'E';
   const drawnBases = new Map();
   if (preview) for (const rec of options.assetRecords || []) {
     if (rec.dims) drawnBases.set(rec.treeId, rec.dims.crownBaseM);
   }
-  const sight = mode === 'A' ? sightlines(targets.map(t => ({
-    ...t, x: t.xM, y: groundAt(t.xM, sceneZ(t.zM)), z: sceneZ(t.zM),
-    crownBaseM: t.crownBaseM ?? drawnBases.get(t.treeId), felled: sets.felled.has(t.treeId),
-  }))) : null;
   let ghostStrength = GHOST_OPACITY[options.ghostStrength] ? options.ghostStrength : DEFAULT_GHOST_STRENGTH;
   // Settings: Stand Inspection contrast as an opacity offset in points (ghostOpacityOffsetOf); 0 = the strength's own look.
   let ghostOffset = Number.isFinite(options.ghostOffset) ? options.ghostOffset : 0;
@@ -2389,7 +2381,7 @@ export function createInspectionLayer(options) {
   }
 
   // category: 'solid', 'ghost' or 'felled' (a preview-felled competitor: a ghost with the fainter felled flag).
-  function addTreeBatches(geometry, original, matrices, colours, category, receiveShadow, idBase, isTrunk, stems, leafIds) {
+  function addTreeBatches(geometry, original, matrices, colours, category, receiveShadow, idBase, isTrunk, stems) {
     if (matrices.length === 0) return;
     if (category === 'ghost' || category === 'felled') {
       const colourMat = ghostColorMaterial(original);
@@ -2412,15 +2404,7 @@ export function createInspectionLayer(options) {
       ghostIdMeshes.push(idMesh);
       counts.ghostBatches += 1;
     } else {
-      let material = solidMaterial(original);
-      if (sight && leafIds) {
-        material = track('material:sightlines', cloneOf(original));
-        if (material.emissive && material.map) {
-          material.emissiveMap = material.map;
-          material.emissive.setScalar(0.2);
-        }
-        previewShader(material, sight, leafIds.map(id => targetIndex.get(id)));
-      }
+      const material = solidMaterial(original);
       const mesh = addBatch(group, geometry, material, matrices, colours, category);
       if (stems) copyStemFits([mesh], stems);
       mesh.castShadow = true;
@@ -2469,11 +2453,8 @@ export function createInspectionLayer(options) {
   // (a) Asset trees from the stand's records: solid, ghost and faded trees all use the one model each stand tree has (the
   // close-up LOD0 model; the stand view no longer ships mid / far tree models).
   const assetGroups = new Map();
-  const displayRadii = new Map();
-  const study = mode === 'F' || mode === 'G' ? createStudy(mode, track, addBatch, solidMaterial, copyStemFits) : null;
   for (const rec of options.assetRecords || []) {
     const category = rec && categoryOf(rec.treeId);
-    if (study && !targetIndex.has(rec.treeId) && !(mode === 'G' && category === 'ghost')) continue;
     if (category !== 'solid' && category !== 'ghost' && category !== 'felled' && category !== 'faded') continue;
     const key = category + '|' + rec.speciesId + '|' + rec.variant;
     let g = assetGroups.get(key);
@@ -2496,27 +2477,12 @@ export function createInspectionLayer(options) {
       nextGhostTreeId += g.records.length;
     }
     for (const p of assetModel.primitives) {
-      // Stems always omits foliage, including on ghost, draft and blocking trees.
-      // With branches enabled, keep the full fitted trunk and the model's crown wood.
-      if (mode === 'E' && (p.role === 'foliage' || (stemsOnly && p.node !== 'Trunk'))) continue;
+      // Keep trunk and branch meshes across solid, ghost, draft and blocking trees.
+      if (bareWood && p.role === 'foliage') continue;
       const matrices = g.records.map((r) => shifted(new Matrix4().fromArray(p.node === 'Trunk' ? r.trunkMatrix : r.crownMatrix), r.treeId));
-      if (mode === 'F' && p.node !== 'Trunk') {
-        // A spreading branch can extend beyond the recorded radius. Reserve its full
-        // turntable width, including when a draft temporarily hides the model.
-        const pos = p.geometry.getAttribute('position');
-        g.records.forEach((r, k) => {
-          const t = targets[targetIndex.get(r.treeId)];
-          const z = sceneZ(t.zM);
-          let radius2 = (displayRadii.get(r.treeId) || 0) ** 2;
-          for (let i = 0; i < pos.count; ++i) {
-            sampleVec.fromBufferAttribute(pos, i).applyMatrix4(matrices[k]);
-            radius2 = Math.max(radius2, (sampleVec.x - t.xM) ** 2 + (sampleVec.z - z) ** 2);
-          }
-          displayRadii.set(r.treeId, Math.sqrt(radius2));
-        });
-      } else if (bareWood && g.category === 'solid' && (p.node !== 'Trunk' || branchesInTrunk)) {
+      if (bareWood && g.category === 'solid' && (p.node !== 'Trunk' || branchesInTrunk)) {
         g.records.forEach((r, k) => addCrownPart(r.treeId, p.geometry, matrices[k]));
-      } else if (mode !== 'E' && p.node !== 'Trunk' && g.category !== 'faded' && (!study || g.category === 'solid')) {
+      } else if (!bareWood && p.node !== 'Trunk' && g.category !== 'faded') {
         g.records.forEach((r, k) => {
           addCrownSamples(r.treeId, p.geometry, matrices[k]);
           addCrownPart(r.treeId, p.geometry, matrices[k], p.role === 'foliage');
@@ -2528,21 +2494,9 @@ export function createInspectionLayer(options) {
       });
       const isTrunk = p.node === 'Trunk';
       const stems = isTrunk && g.records[0].stemMorph ? g.records.map((r) => r.stemMorph) : null;
-      // Some bark meshes include the upper forks. Clip the inspection copies at
-      // their individual fitted joints, leaving the shared asset geometry untouched.
-      let geometry = p.geometry;
-      if (stemsOnly) {
-        geometry = track('geometry:inspection-stems', geometry.clone());
-        const heights = Float32Array.from(g.records, r => drawnBases.get(r.treeId) ?? 0);
-        geometry.setAttribute('stemLimit', new InstancedBufferAttribute(heights, 1));
-      }
-      if (study) {
-        if (g.category !== 'felled') g.records.forEach((r, k) => {
-          const role = r.treeId === model.crop.treeId ? 'focal' : targetIndex.has(r.treeId) ? 'rival' : 'ghost';
-          study.add(r.treeId, role, p, matrices[k], colours[k], stems?.[k]);
-        });
-      } else if (g.category === 'faded') addFadedBatches(geometry, p.material, matrices, colours, g.records.map((r) => r.treeId), idBase, isTrunk, stems);
-      else addTreeBatches(geometry, p.material, matrices, colours, g.category, p.role !== 'foliage', idBase, isTrunk, stems, p.role === 'foliage' ? g.records.map(r => r.treeId) : null);
+      const geometry = p.geometry;
+      if (g.category === 'faded') addFadedBatches(geometry, p.material, matrices, colours, g.records.map((r) => r.treeId), idBase, isTrunk, stems);
+      else addTreeBatches(geometry, p.material, matrices, colours, g.category, p.role !== 'foliage', idBase, isTrunk, stems);
     }
     if (g.category === 'faded') continue;
     for (const r of g.records) drawnTreeIds.add(r.treeId);
@@ -2552,12 +2506,12 @@ export function createInspectionLayer(options) {
 
   // (b) Every other drawn tree batch of the stand (procedural trees, stumps): copy the instances of the kept trees.
   const batchTrees = { solid: new Set(), ghost: new Set(), stump: new Set() };
-  for (const src of study ? [] : options.standBatches || []) {
+  for (const src of options.standBatches || []) {
     if (!src || !src.isInstancedMesh || !src.visible || !src.userData || !Array.isArray(src.userData.lookup)) continue;
     if (src.userData.lod !== undefined || src.userData.role === 'pick-proxy') continue;
     const isTrunk = typeof src.name === 'string' && /^trunk[:\-]/i.test(src.name);
     const isCrown = typeof src.name === 'string' && /^crown[:\-]/i.test(src.name);
-    if (mode === 'E' && isCrown) continue;
+    if (bareWood && isCrown) continue;
     const buckets = { solid: { m: [], c: [] }, ghost: { m: [], c: [] }, felled: { m: [], c: [] }, stump: { m: [], c: [] }, faded: { m: [], c: [], ids: [] } };
     for (let i = 0; i < src.count; i += 1) {
       const pick = src.userData.lookup[i];
@@ -2595,12 +2549,6 @@ export function createInspectionLayer(options) {
   for (const id of batchTrees.solid) if (!drawnTreeIds.has(id)) { drawnTreeIds.add(id); counts.solidTrees += 1; }
   for (const id of batchTrees.ghost) if (!drawnTreeIds.has(id)) { drawnTreeIds.add(id); counts.ghostTrees += 1; }
   counts.stumps = batchTrees.stump.size;
-
-  if (stemsOnly) {
-    for (const material of [...solidClones.values(), ...ghostColorClones.values()]) previewShader(material);
-    for (const mesh of ghostIdScene.children) previewShader(mesh.material);
-    for (const mesh of solidMeshes) mesh.castShadow = false;
-  }
 
   // ---- Fullscreen composite quad for the offscreen per-tree silhouette pass ----
   const compositeGeometry = track('geometry:ghost-composite', new PlaneGeometry(2, 2));
@@ -2677,7 +2625,6 @@ export function createInspectionLayer(options) {
   // tests whose stub renderer has no setRenderTarget.
   function renderOffscreen(renderer, camera) {
     if (tracker.disposed) return false;
-    if (sight) sight.update(camera);
     const any = hasVisibleGhosts();
     compositeMesh.visible = any;
     if (!any || !renderer || !camera || typeof renderer.setRenderTarget !== 'function' || typeof renderer.getDrawingBufferSize !== 'function') return false;
@@ -3072,7 +3019,6 @@ export function createInspectionLayer(options) {
     const z = sceneZ(at.zM);
     overlayList.push(Object.freeze({
       treeId: tree.treeId, label: tree.label, speciesLabel: tree.speciesLabel, role, outer,
-      displayRadius: displayRadii.get(tree.treeId),
       x, y: groundAt(x, z), z, heightM: tree.heightM, crownBaseM: tree.crownBaseM ?? drawnBases.get(tree.treeId), radiusM: tree.radiusM, dbhCm: tree.dbhCm,
       modelJoint: tree.crownBaseM == null && drawnBases.has(tree.treeId),
       floor: preview ? Array.from({ length: 48 }, (_, i) => {
@@ -3123,10 +3069,8 @@ export function createInspectionLayer(options) {
     for (const e of fadedEntries) {
       let n = 0;
       const stems = e.stems ? [] : null;
-      const limits = stemsOnly && e.colourMesh.geometry.getAttribute('stemLimit');
       for (let i = 0; i < e.ids.length; i += 1) {
         if (!wanted.has(e.ids[i])) continue;
-        if (limits) limits.setX(n, drawnBases.get(e.ids[i]) ?? 0);
         e.colourMesh.setMatrixAt(n, e.matrices[i]);
         if (e.colours) e.colourMesh.setColorAt(n, tmpColour.copy(e.colours[i]));
         if (stems) stems.push(e.stems[i]);
@@ -3134,7 +3078,6 @@ export function createInspectionLayer(options) {
         n += 1;
       }
       if (stems && n) copyStemFits([e.colourMesh, e.idMesh, e.trunkMesh], stems);
-      if (limits && n) limits.needsUpdate = true;
       e.colourMesh.count = n;
       e.idMesh.count = n;
       e.colourMesh.visible = n > 0;
@@ -3162,6 +3105,11 @@ export function createInspectionLayer(options) {
   function updatePreview(settings) {
     if (!settings) return;
     const u = compositeMaterial.uniforms;
+    if (bareWood) {
+      u.uIceColor.value.setStyle(iceBlue(settings.shade));
+      u.uFarEdge.value = 0.32;
+      return;
+    }
     u.uOutline.value = { ivory: 1, ink: 2, mist: 3 }[settings.outline];
     // Broken leaf-card edges stay quiet. A continuous outer contour is drawn from
     // the same real crown samples the inspection uses for its hit silhouettes.
@@ -3179,7 +3127,6 @@ export function createInspectionLayer(options) {
 
   return {
     group,
-    study,
     ghostScene,
     ghostIdScene,
     ghostTrunkScene,
@@ -3507,7 +3454,6 @@ function floorDiscTargetOf(it, project) {
 // viewport { width, height, top, bottom, left }, tagMode ('hover' | 'ranked'), hoverId, lightAvailable }.
 // Returns { markup, tags (laid out), targets (hover / click areas), rims, callouts, markers, readout, readoutBox }.
 export function inspectOverlayMarkup(input = {}) {
-  if (input.preview?.mode === 'F') return lineUpOverlay(input, layoutTags, TURNTABLE_COLOURS.competitors, escapeXml);
   const items = Array.isArray(input.items) ? input.items : [];
   const project = typeof input.project === 'function' ? input.project : () => ({ x: 0, y: 0 });
   const pxPerM = isNumber(input.pxPerM) && input.pxPerM > 0 ? input.pxPerM : 10;
@@ -3521,19 +3467,12 @@ export function inspectOverlayMarkup(input = {}) {
   const tagInputs = [];
   // The hovered tree's readout is laid out first, so no tag is placed under it.
   const hoveredItem = items.find((it) => it.treeId === hoverId && !it.outer) || null;
-  const scan = input.preview?.mode === 'G';
-  const readout = hoveredItem ? scan ? [
-    [hoveredItem.label, hoveredItem.speciesLabel].filter(Boolean).join(' · '),
-    hoveredItem.heightM.toFixed(1) + ' m tall · ' + (hoveredItem.dbhCm?.toFixed(1) ?? '–') + ' cm DBH',
-    'Crown radius ' + hoveredItem.radiusM.toFixed(1) + ' m',
-    hoveredItem.felled ? 'In Fell draft' : hoveredItem.sharePercent != null ? hoveredItem.sharePercent.toFixed(1) + '% of crowding' : '',
-  ].filter(Boolean) : inspectReadoutLines(hoveredItem, Boolean(input.lightAvailable)) : [];
+  const readout = hoveredItem ? inspectReadoutLines(hoveredItem, Boolean(input.lightAvailable)) : [];
   const readoutBox = readout.length > 0 ? { left: (isNumber(viewport.left) ? viewport.left : 0) + 12, top: (isNumber(viewport.top) ? viewport.top : 0) + 12,
     w: Math.ceil(20 + Math.max(...readout.map((l) => [...l].length)) * 6.1), h: 12 + readout.length * 16 } : null;
   // The camera's line-of-sight map for this frame, read once near the trees (shared by every click / hover target).
   const view = items.length > 0 ? viewOf(project, items[0].x, items[0].y, items[0].z) : null;
   const preview = input.preview;
-  const windowAt = preview?.mode === 'A' ? leafWindow(items, project, pxPerM) : null;
   const silhouettes = new Map();
   const stems = preview?.mode === 'E';
   if (!stems) for (const t of items) {
@@ -3541,14 +3480,9 @@ export function inspectOverlayMarkup(input = {}) {
   }
   // Place the badges first in the preview. Hovering a badge must never move it out from under the pointer.
   const reserved = preview ? (input.controlBox ? [input.controlBox] : []) : readoutBox ? [readoutBox] : [];
-  if (preview?.mode === 'G') svg.markers.push(scanOverlay(input, reserved));
   const marks = preview ? previewMarks(input, layoutTags, TURNTABLE_COLOURS.competitors, silhouettes, reserved, crownSilhouetteOf) : null;
   if (marks) {
-    const lens = scan && scanWindow(viewport);
-    if (lens?.enabled) {
-      svg.markers.push(`<defs><mask id="si-window"><rect width="100%" height="100%" fill="white"/>
-        <circle cx="${lens.x}" cy="${lens.y}" r="${lens.r+1}" fill="black"/></mask></defs><g mask="url(#si-window)">${marks.markup}</g>`);
-    } else svg.markers.push(marks.markup);
+    svg.markers.push(marks.markup);
     reserved.push(...marks.placed);
     if (readoutBox) {
       const x = viewport.width - (viewport.right || 0) - 12 - readoutBox.w / 2;
@@ -3566,19 +3500,19 @@ export function inspectOverlayMarkup(input = {}) {
       // Trees drawn solid (the Crop Tree, its rivals, other selected Crop Trees): the crown and stem actually drawn under the
       // pointer (exact ray test), so a solid crown in front always keeps the click from a rival behind it.
       const low = project(it.x, it.y + (it.crownBaseM || 0), it.z);
-      if ((scan || stems) && it.felled) {
+      if (stems && it.felled) {
         targets.push({ treeId: it.treeId, role: it.role, rank: it.rank, solid: true, badge: marks.badges.get(it.treeId) });
         continue;
       }
       // Gaps between bare branches must remain clickable. Never use a solid
       // crown envelope when only wood is visible.
-      const pick = scan || stems ? { ...it, crownMesh: it.crownMesh?.filter(p => !p.leaf) } : it;
-      const noCrown = (stems && !preview.branches) || ((scan || stems) && !pick.crownMesh?.length);
+      const pick = stems ? { ...it, crownMesh: it.crownMesh?.filter(p => !p.leaf) } : it;
+      const noCrown = stems && !pick.crownMesh?.length;
       const halfPx = Math.max(5, (isNumber(it.dbhCm) ? it.dbhCm / 200 : 0.15) * pxPerM + 3);
       targets.push(Object.freeze({ treeId: it.treeId, role: it.role, rank: it.rank, solid: SOLID_ROLES.has(it.role), hull: sil?.hull, depth: sil?.depth ?? base.depth,
         cx: sil?.cx ?? base.x, cy: sil?.cy ?? base.y, stem: Object.freeze({ x0: base.x, y0: base.y, x1: low.x, y1: low.y, halfPx }),
         view, crownShape: noCrown ? null : crownShapeOf(pick), stemShape: stemShapeOf(it),
-        badge: marks?.badges.get(it.treeId), perspectiveLine: input.perspectiveLine, leafWindow: windowAt }));
+        badge: marks?.badges.get(it.treeId), perspectiveLine: input.perspectiveLine }));
     } else if (!it.outer) {
       // Every see-through neighbour is hovered only on its floor disc / stump (never its crown), so its tag shows while the
       // pointer is on that disc and goes the moment it leaves.
@@ -3607,7 +3541,7 @@ export function inspectOverlayMarkup(input = {}) {
       markers.push(Object.freeze({ treeId: it.treeId, kind: mk.kind, opacity: mk.opacity }));
     }
     const hovered = it.treeId === hoverId;
-    if (!it.outer && (!scan || tagMode === 'ranked') && tagShownFor(it, tagMode, hovered)) {
+    if (!it.outer && tagShownFor(it, tagMode, hovered)) {
       const spec = tagSpecOf({ role: it.role, rank: it.rank, sharePercent: it.sharePercent, felled: it.felled, dbhCm: it.dbhCm,
         overtops: isNumber(it.overtopM) && it.overtopM > 0, speciesLabel: it.speciesLabel, candidate: it.candidate, selected: it.selected });
       tagInputs.push({ id: it.treeId, x: base.x, y: base.y, w: spec.w, h: spec.h, priority: tagPriorityOf(it.role, it.rank, hovered), spec, strength: it.strength, hovered });
