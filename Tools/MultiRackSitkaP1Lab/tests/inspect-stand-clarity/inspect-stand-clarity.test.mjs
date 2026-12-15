@@ -23,13 +23,13 @@
 //   fixture (visible foreground crown outside its sampled rim), a randomised packed-asset sweep against a real Raycaster, and
 //   a foreground crown triangle over a rival's stem band (a bare stem still selects its tree).
 // HUD cleanup (2026-12-11) adds: no controls or notes added to the page's inspection pill (the big floating HUD is gone); Ranked
-//   tags (T) only on the Crop Tree and its 1-5 competitors; every other tree tagged only while the pointer is on its floor disc /
+//   tags (Shift+T) only on the Crop Tree and its 1-5 competitors; every other tree tagged only while the pointer is on its floor disc /
 //   stump (shown on enter, gone on leave); the floor light set from the page's Overlays menu (setCropInspectionLight); 1.6x spread.
 // Part B mounts the real adapter (WebGLRenderer swapped for a stand-in, as test-instand-inspection.mjs) and drives it through
 //   its own pointer / key listeners and the controls it adds to a stand-in inspection bar: click Preview Fell sends only the
-//   page's rank-toggle intent (no engine call, no time step, the frame untouched), T toggles tags only while inspecting, the
+//   page's rank-toggle intent (no engine call, no time step, the frame untouched), Shift+T toggles tags only while inspecting, the
 //   light / tag / spread / wire controls, hover readout, and an exact restore on close (badges, overlay, controls). Click points
-//   are fixed fixture pixels independent of picking; T aimed at a text field never toggles the tags.
+//   are fixed fixture pixels independent of picking; Shift+T aimed at a text field never toggles the tags.
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -937,7 +937,7 @@ check('R3-2: stems are real solids: a stem in front takes the click, a stem behi
 
 // ---- Repair 4 (review R4-1): the real packed Sitka crown through the production layer --------------------------------------
 // The drawn rim is a ~240-vertex sample of each crown primitive (inscribed, not enclosing), so real foreground triangles reach
-// outside it. These checks run the unchanged packed TREES block (sitka-spruce:mature:0, one Crown primitive, 20,674
+// outside it. These checks run the unchanged packed TREES block (sitka-spruce:mature:0, Pass 7, two Crown primitives, 29,635
 // triangles) through the real createInspectionLayer -> inspectOverlayMarkup -> nearestTreeAt(..., { solidOnly: true }) path.
 // Every expectation is a real Three.js Raycaster cast against the layer's own crown parts (the geometry and matrix it hands
 // picking, which R3-1 checks is the matrix it draws with), each with the packed primitive's own sidedness, plus the stem
@@ -1031,23 +1031,34 @@ const R4 = (() => {
 })();
 
 check('R4-1 (a): the reviewer\'s packed Sitka fixture: the visible foreground crown F takes the click over the hidden rival A', () => {
-  assert.equal(R4.crownTriangles, 20674, 'fixture check: one packed Crown primitive, 20,674 triangles');
+  assert.equal(R4.crownPrimitives.length, 2);
+  assert.deepEqual(R4.crownPrimitives.map((p) => [p.node, p.geometry.getIndex().count / 3]), [['Crown', 8563], ['Crown', 21072]]);
+  assert.equal(R4.crownTriangles, 29635, 'fixture check: Pass 7 packed crown triangles');
   const { layer, items, meshes } = R4.layerOf([{ id: 'F', x: 0, z: 0, role: 'focal' }, { id: 'A', x: 3.16, z: 1.09, role: 'rival' }], 1.65);
   const A = items.find((it) => it.treeId === 'A');
   const F = items.find((it) => it.treeId === 'F');
   assert.ok(near(A.x, 5.214, 1e-3) && near(A.z, -1.7985, 1e-3) && near(F.x, 0) && near(F.z, 0), 'fixture check: blow-up 1.65 places A at (5.214, -1.7985), F at the origin');
-  assert.ok(F.crownMesh.length === 1 && A.crownMesh.length === 1, 'fixture check: the Crown primitive handed over for each tree');
+  for (const tree of [F, A]) {
+    assert.equal(tree.crownMesh.length, 2);
+    tree.crownMesh.forEach((part, i) => assert.equal(part.geometry, R4.crownPrimitives[i].geometry, tree.treeId + ': packed Crown part ' + i));
+  }
   const { camera, project } = R4.cameraFrom([-20.84, 58.51, 50.42]); // camera at (-20.84, 68.51, 50.42), about 43 degrees from vertical
   const out = R4.overlay(items, project);
   assert.ok(out.targets.every((t) => t.solid), 'fixture check: both drawn solid');
   const crownHits = (x, y) => R4.hitsAt(camera, x, y, meshes).filter((h) => !h.object.userData.stem);
-  const c = crownHits(663.2, 323.3);
-  assert.equal(c[0].object.userData.id, 'F', 'the Raycaster meets F first at the reviewer\'s click');
-  const cA = c.find((h) => h.object.userData.id === 'A');
-  assert.ok(cA && cA.distance - c[0].distance > 1.8, 'and A behind it (F ' + c[0].distance.toFixed(3) + ' m, A ' + (cA && cA.distance.toFixed(3)) + ' m)');
+  // The original click is now inside F's sampled rim. Keep it and also pin the Pass 7 grid pixel with
+  // the largest outside gap among Raycaster hits on F with A more than 1.8 m behind (independent of picking).
   const tF = out.targets.find((t) => t.treeId === 'F');
-  assert.ok(!insidePolygon(tF.hull, 663.2, 323.3) && R4.rimGap(tF.hull, 663.2, 323.3) > 3, 'fixture check: the click lies outside F\'s drawn (sampled) rim and its 3 px slack');
-  const centrePick = T.nearestTreeAt(out.targets, 663.2, 323.3, { solidOnly: true });
+  const assertForeground = (x, y) => {
+    const c = crownHits(x, y);
+    assert.equal(c[0].object.userData.id, 'F', 'the Raycaster meets F first at ' + [x, y]);
+    const cA = c.find((h) => h.object.userData.id === 'A');
+    assert.ok(cA && cA.distance - c[0].distance > 1.8, 'and A behind it (F ' + c[0].distance.toFixed(3) + ' m, A ' + (cA && cA.distance.toFixed(3)) + ' m)');
+    assert.equal(T.nearestTreeAt(out.targets, x, y, { solidOnly: true }), 'F', 'the visible foreground crown takes the click at ' + [x, y]);
+  };
+  assertForeground(663.2, 323.3);
+  assertForeground(671, 315);
+  assert.ok(!insidePolygon(tF.hull, 671, 315) && R4.rimGap(tF.hull, 671, 315) > 3, 'Pass 7 click is outside the sampled rim of F and its 3 px slack');
   let compared = 0;
   const wrong = [];
   for (let x = 655; x <= 671; x += 1) {
@@ -1060,8 +1071,7 @@ check('R4-1 (a): the reviewer\'s packed Sitka fixture: the visible foreground cr
       if (got !== h[0].object.userData.id) wrong.push([x, y, h[0].object.userData.id, got]);
     }
   }
-  console.log('  R4-1 (a) grid x=655..671, y=315..331: ' + wrong.length + ' wrong / ' + compared + ' rays meeting both crowns; click (663.2, 323.3) -> ' + centrePick);
-  assert.equal(centrePick, 'F', 'the click (663.2, 323.3) selects the visible foreground crown F');
+  console.log('  R4-1 (a) grid x=655..671, y=315..331: ' + wrong.length + ' wrong / ' + compared + ' rays meeting both crowns; (671, 315) rim gap ' + R4.rimGap(tF.hull, 671, 315).toFixed(3) + ' px');
   assert.ok(compared >= 100, 'compared ' + compared + ' grid pixels');
   assert.deepEqual(wrong, [], 'pick = Raycaster at every compared grid pixel (' + wrong.length + ' wrong / ' + compared + ')');
   layer.dispose();
@@ -1082,6 +1092,8 @@ check('R4-1 (b): randomised packed Sitka layouts (5 elevations incl. 43 degrees,
   const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const counts = { tested: 0, compared: 0, multi: 0, noHit: 0, seam: 0, subPixel: 0, lost: 0, interior: 0 };
   const firstHitPrimitive = R4.crownPrimitives.map(() => 0);
+  const nearbyFirst = R4.crownPrimitives.map(() => 0);
+  let nearbyTested = 0;
   const failures = [];
   for (const polar of [8, 25, 43, 62, 80]) {
     for (let L = 0; L < 10; L += 1) {
@@ -1111,6 +1123,23 @@ check('R4-1 (b): randomised packed Sitka layouts (5 elevations incl. 43 degrees,
         if (new Set(hits.map((h) => h.object.userData.id)).size >= 2) counts.multi += 1;
         const want = hits[0].object.userData.id;
         if (!hits[0].object.userData.stem) firstHitPrimitive[hits[0].object.userData.primitive] += 1;
+        // Pass 7 foliage hides most of the woody Crown. Around each random first hit on wood,
+        // also cast an 11 x 11 half-pixel grid, keeping both primitives and all three trees.
+        // Skip the centre already tested. These extra rays consume no random numbers or seam allowance.
+        if (hits[0].object.userData.primitive === 0) {
+          for (let dx = -2.5; dx <= 2.5; dx += 0.5) {
+            for (let dy = -2.5; dy <= 2.5; dy += 0.5) {
+              if (dx === 0 && dy === 0) continue;
+              nearbyTested += 1;
+              const [hit] = R4.hitsAt(camera, x + dx, y + dy, meshes);
+              if (!hit) continue;
+              const first = hit.object.userData;
+              if (!first.stem) nearbyFirst[first.primitive] += 1;
+              assert.equal(T.nearestTreeAt(out.targets, x + dx, y + dy, { solidOnly: true }), first.id,
+                'Pass 7 neighbouring ray ' + [polar, L, x + dx, y + dy]);
+            }
+          }
+        }
         if (got === want) continue;
         const own = hits.find((h) => h.object.userData.id === got);
         if (own && own.distance - hits[0].distance < 0.01) { counts.seam += 1; continue; }
@@ -1126,10 +1155,12 @@ check('R4-1 (b): randomised packed Sitka layouts (5 elevations incl. 43 degrees,
       layer.dispose();
     }
   }
-  console.log('  R4-1 (b) ' + JSON.stringify({ ...counts, firstHitPrimitive }));
+  console.log('  R4-1 (b) ' + JSON.stringify({ ...counts, firstHitPrimitive, nearbyTested, nearbyFirst }));
   assert.ok(counts.tested === 4000, counts.tested + ' pointer positions (full model)');
   assert.ok(counts.multi >= 300, 'rays meeting two or more trees: ' + counts.multi);
-  assert.ok(firstHitPrimitive.every((n) => n >= 50), 'packed Crown is seen first: ' + firstHitPrimitive.join(' / '));
+  assert.deepEqual(firstHitPrimitive, [4, 2778], 'Pass 7 first hits in the original seeded sweep');
+  assert.equal(nearbyTested, 480, '120 extra rays per exposed woody Crown hit');
+  assert.ok(nearbyFirst.every((n) => n >= 50), 'at least 50 additional first hits per packed Crown primitive: ' + nearbyFirst.join(' / '));
   assert.ok(counts.seam + counts.subPixel <= counts.compared * 0.01, 'excluded seam / sub-pixel cases stay rare: ' + (counts.seam + counts.subPixel));
   assert.deepEqual(failures, [], 'no interior wrong-tree pick and no lost hit: ' + JSON.stringify(counts));
 });
@@ -1645,35 +1676,41 @@ await checkAsync('adapter: keys 1-5 stay the page\'s; a rival ticked from its dr
   assert.equal(d().cropInspection.layer.clarity.previewFelled, 0, 'unticked: back to a standing rival');
 });
 
-check('adapter: T toggles Hover / Ranked tags only while inspecting; Ranked tags the Crop Tree and its 1-5 competitors only', () => {
-  const e = pressKey('t');
-  assert.ok(e.prevented && e.stopped && a.getCropInspectionState().tagMode === 'ranked', 'T: Ranked');
+check('adapter: Shift+T toggles Hover / Ranked tags only while inspecting; Ranked tags the Crop Tree and its 1-5 competitors only', () => {
+  for (const key of ['t', 'T']) {
+    const plain = pressKey(key);
+    assert.ok(!plain.prevented && !plain.stopped && a.getCropInspectionState().tagMode === 'hover', key + ' left to Overhead');
+  }
+  const e = pressKey('T', { shiftKey: true });
+  assert.ok(e.prevented && e.stopped && a.getCropInspectionState().tagMode === 'ranked', 'Shift+T: Ranked');
   const ov = d().cropInspection.overlay;
   const inside = 1 + bmodel.competitors.length + bmodel.neighbours.length;
   const ranked = [cropId, ...bmodel.competitors.map((c) => c.treeId)].sort();
   assert.deepEqual(ov.tagged.slice().sort(), ranked, `the Crop Tree and its ${bmodel.competitors.length} competitors tagged, not all ${inside} trees`);
   assert.ok(ov.tagsShown <= 6 && ov.tagsShown < inside && ov.tagsCrowded === 0);
   assert.ok(!pressKey('t', { ctrlKey: true }).prevented && a.getCropInspectionState().tagMode === 'ranked', 'Ctrl+T is left to the browser');
-  assert.ok(pressKey('T').prevented && a.getCropInspectionState().tagMode === 'hover', 'T again: Hover');
+  const again = pressKey('T', { shiftKey: true });
+  assert.ok(again.prevented && again.stopped && a.getCropInspectionState().tagMode === 'hover', 'Shift+T again: Hover');
   for (const key of ['c', 'h', 'z', 'r', 'q', 'e', 'g', 'x', 'Escape', '2']) assert.ok(!pressKey(key).prevented, key + ' left to the page while inspecting');
 });
 
-check('adapter: T typed into an input, textarea or editable field never toggles the tags (also when one has focus)', () => {
+check('adapter: T or Shift+T typed into an input, textarea or editable field never toggles the tags (also when one has focus)', () => {
   const node = (localName, extra = {}) => ({ nodeType: 1, localName, parentElement: null, isContentEditable: false, getAttribute: () => null, ...extra });
   const fields = [node('input'), node('textarea'), node('div', { isContentEditable: true }), node('span', { parentElement: node('div', { getAttribute: (k) => (k === 'contenteditable' ? 'true' : null) }) })];
   const before = a.getCropInspectionState().tagMode;
-  for (const target of fields) {
-    for (const key of ['t', 'T']) {
-      const e = pressKey(key, { target });
-      assert.ok(!e.prevented && !e.stopped && a.getCropInspectionState().tagMode === before, key + ' in <' + target.localName + '>: typed, not taken');
+  const assertTyped = (target) => {
+    for (const [key, shiftKey] of [['t', false], ['T', false], ['T', true]]) {
+      const e = pressKey(key, { target, shiftKey });
+      assert.ok(!e.prevented && !e.stopped && a.getCropInspectionState().tagMode === before, (shiftKey ? 'Shift+' : '') + key + ' in <' + target.localName + '>: typed, not taken');
     }
-  }
+  };
+  for (const target of fields) assertTyped(target);
   globalThis.document.activeElement = node('input');
-  const focused = pressKey('t', { target: node('div') });
+  assertTyped(node('div'));
   globalThis.document.activeElement = null;
-  assert.ok(!focused.prevented && a.getCropInspectionState().tagMode === before, 'a focused text field keeps T too');
-  assert.ok(pressKey('t', { target: node('canvas') }).prevented && a.getCropInspectionState().tagMode !== before, 'T on the stand itself still toggles');
-  pressKey('t');
+  const canvas = pressKey('T', { target: node('canvas'), shiftKey: true });
+  assert.ok(canvas.prevented && canvas.stopped && a.getCropInspectionState().tagMode !== before, 'Shift+T on the stand itself still toggles');
+  pressKey('T', { shiftKey: true });
   assert.equal(a.getCropInspectionState().tagMode, before);
 });
 
