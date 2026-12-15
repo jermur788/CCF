@@ -701,16 +701,47 @@
           </div>
         </div>
       </div>
-      <!-- Crop Tree inspection inside the 2.5D stand view (display only). main.js shows this one compact pill (what is inspected
-           and Close) while the stand camera is flown onto the selected Crop Tree; the stand view frames the trees below it, so it
-           never covers the Crop Tree or its competitors. No view toggle or control panel: the wheel zooms, T toggles the tags and
-           the floor light is chosen in Overlays. Wave 2: the panels round the map stay live (Add to Fell plan, Crop Tree marks, competitor
-           ticks); Esc or Close returns to the stand view at once. -->
+      <!-- Temporary comparison tools share the live inspection's lifetime. -->
       <section id="crop-inspect-bar" class="map-overlay ov-inspect" aria-labelledby="crop-inspect-heading" hidden>
         <div class="ov-pill crop-inspect-pill">
-          <h2 id="crop-inspect-heading" class="crop-inspect-heading">Inspecting <span id="crop-inspect-subject"></span></h2>
+          <div class="si-row">
+            <h2 id="crop-inspect-heading" class="crop-inspect-heading"><span id="crop-inspect-subject"></span></h2>
+            <div class="si-group" id="si-jump" aria-label="Review trees" hidden>
+              <button type="button" data-jump="MA-B-0055">Edge oak</button>
+              <button type="button" data-jump="MA-B-0065">Lower beech</button>
+            </div>
+            <button type="button" id="crop-inspect-close" class="crop-inspect-close" aria-keyshortcuts="Escape" aria-label="Close inspection" title="Close inspection (Esc)">Close ×</button>
+          </div>
+          <div class="si-row si-modes" role="group" aria-label="Prototype switcher">
+            <button type="button" data-mode="base" title="Current Baseline">Baseline</button>
+            <button type="button" data-mode="A" title="Soften foliage in the line of sight to another inspected tree"><b>A</b> Sightlines</button>
+            <button type="button" data-mode="B" title="Cut through the canopy from above"><b>B</b> Slice</button>
+            <button type="button" data-mode="C" title="Spread the trees around their true stem positions"><b>C</b> Spread</button>
+            <button type="button" data-mode="D" title="Look along the forest floor"><b>D</b> Under canopy</button>
+            <button type="button" data-mode="E" title="Compare the boughs and reveal one crown at a time"><b>E</b> Crown solo</button>
+          </div>
+          <div class="si-row si-options">
+            <label>Ghost outline <select id="si-ghost"><option value="ivory">Ivory</option><option value="ink">Ink</option><option value="mist">Ice blue</option></select></label>
+            <button type="button" id="si-rings" title="Toggle surrounding crown-radius rings">Crown rings</button>
+            <div class="si-group" role="group" aria-label="Show candidates">
+              <span>Candidates</span>
+              <button type="button" data-candidate="crop" title="Show Crop Candidates">Crop</button>
+              <button type="button" data-candidate="habitat" title="Show Habitat Candidates">Habitat</button>
+            </div>
+          </div>
+          <div class="si-extra" id="si-slice" hidden>
+            <output for="si-height" id="si-level"></output>
+            <input id="si-height" aria-label="Slice height in metres" type="range" min="0.5" step="0.1">
+            <button type="button" id="si-focal" title="Slice at Focal Crown">Focal crown</button>
+            <button type="button" id="si-tops" title="Slice at Rival Tops">Rival tops</button>
+          </div>
+          <div class="si-extra" id="si-camera" hidden>
+            <button type="button" id="si-low">Eye level</button>
+            <button type="button" id="si-high">Overview</button>
+          </div>
+          <div class="si-extra" id="si-solo" hidden></div>
+          <span class="si-extra" id="si-scale" hidden></span>
           <span id="crop-inspect-counts" class="sr-only"></span>
-          <button type="button" id="crop-inspect-close" class="crop-inspect-close" aria-keyshortcuts="Escape" aria-label="Close the inspection and return to the stand view (Escape)" title="Close and return to the stand view (Esc)">Close</button>
         </div>
         <p id="crop-inspect-context" class="ov-pill crop-inspect-note crop-inspect-context" hidden></p>
       </section>

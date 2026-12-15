@@ -16,6 +16,7 @@ import { ENCYCLOPEDIA_TEXT } from './encyclopedia/topics.js';
 import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFrame, createMapSelection, elevationOf } from './map/contract.js';
 import { renderMinimap } from './map/minimap.js';
 import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js';
+import { previewControls, previewRadius } from './map/view25d/inspection-preview.js';
 import { createView25dRenderer } from './map/view25d/adapter.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, STAND_INSPECTION_RING_LEGEND, buildTurntableModel, cameraKeyStep, contextCaveat, ghostOpacityOffsetOf } from './map/view25d/turntable.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
@@ -75,6 +76,28 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   // Inspection is an inspection camera state, not a modal lock. Every panel, button and page shortcut stays live while it is open
   // (Add to Fell plan, Crop Tree marking, competitor ticks and the rest); Esc, Close or any camera move away ends it at once,
   // with no glide back and no second press. I, or a middle click on a tree, opens it (or moves it to another Crop Tree).
+  const review = previewControls(byId('crop-inspect-bar'), updateComparison, toggleCandidateFilter,
+    treeId => handleInspectTreeRequest({ areaId: 'MA-B', treeId }));
+
+  function hasReviewPair() {
+    return state.recipe?.seed === 4237 && state.recipe.matureEdge && livingIn('MA-B', 'MA-B-0055') &&
+      livingIn('MA-B', 'MA-B-0065') && speciesOf('MA-B-0055') === 'sessile-oak' && speciesOf('MA-B-0065') === 'beech';
+  }
+
+  function inspectionModel(target, frame) {
+    const radius = review.options.mode === 'base' ? undefined : previewRadius(target.item);
+    const model = buildTurntableModel(cropInspectFrameData(target, frame), target.treeId, { neighbourRadiusM: radius });
+    if (model) review.modelChanged(model, mapRenderer.drawnCrownBase(target.treeId), hasReviewPair());
+    return model;
+  }
+
+  function updateComparison(modeChanged) {
+    if (!cropInspection) return;
+    const model = modeChanged ? inspectionModel(cropInspection) : null;
+    if (model) fillCropInspectBar(model);
+    mapRenderer.setInspectionPreview(model, review.options, cropInspectInsets());
+  }
+
   let cropInspection = null; // selected tree and its latest competition report while inspection is open
   // Inspection floor light ('off' | 'map' | 'shafts'), chosen in the Overlays menu. A view preference held here (never in the
   // store or the save): the next inspection opens with it, and an open inspection takes a change at once.
@@ -174,7 +197,9 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const subject = model.crop.isCrop ? 'Crop Tree' : model.crop.isHabitat ? 'Habitat Tree' : 'tree';
     byId('crop-inspect-subject').textContent = subject + ' ' + model.crop.label + (model.crop.speciesLabel ? ' · ' + model.crop.speciesLabel : '');
     const n = model.counts;
-    const parts = ['Within ' + model.neighbourRadiusM + ' m of the inspected tree are ' +
+    const key = byId('stand-inspection-ring-key');
+    if (key) key.hidden = review.options.mode !== 'base';
+    const parts = ['Within ' + model.neighbourRadiusM.toFixed(1) + ' m of the inspected tree are ' +
       plural(n.neighbours, 'near neighbour', 'near neighbours') + ' and ' +
       plural(n.stumps, 'stump felled in an earlier thinning', 'stumps felled in earlier thinnings') + '.'];
     for (const c of model.competitorsNotDrawn) {
@@ -196,6 +221,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       key = el('ul', { id: 'stand-inspection-ring-key', class: 'ov-pill inspection-ring-key', 'aria-label': 'Ground ring colours' });
       bar.insertBefore(key, byId('crop-inspect-context'));
     }
+    key.hidden = review.options.mode !== 'base';
     const items = STAND_INSPECTION_RING_LEGEND.filter((entry) => keys.includes(entry.key));
     key.replaceChildren(...items.map(({ label, colour, dashed }) => {
       const icon = svg('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' });
@@ -223,7 +249,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const bar = rectOf(byId('crop-inspect-bar'));
     const side = rectOf(byId('side'));
     const rail = rectOf(byId('tools-rail'));
-    const foot = rectOf(pane.querySelector(':scope > .ov-foot'));
+    const foot = rectOf(byId('view25d-tools'));
     const gap = 8;
     return {
       top: bar ? bar.bottom - p.top + gap : 0,
@@ -235,7 +261,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
 
 
   function openCropInspection(target) {
-    const model = buildTurntableModel(cropInspectFrameData(target), target.treeId);
+    const model = inspectionModel(target);
     if (!model) {
       announce('This tree has no recorded size or position to frame in the stand.');
       return false;
@@ -246,6 +272,9 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     bar.hidden = false;
     const opened = mapRenderer.openCropInspection({
       model,
+      preview: review.options,
+      reviewAngle: hasReviewPair() && target.areaId === 'MA-B',
+      measureInsets: cropInspectInsets,
       ghostStrength: DEFAULT_GHOST_STRENGTH,
       ghostOffset: ghostOpacityOffsetOf(displaySettings.inspectContrast),
       lightMode: inspectFloorLight,
@@ -368,7 +397,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const moved = ins.treeId !== target.treeId;
     if (!moved && !target.report) target.report = ins.report; // keep the current ranks during a re-read
     if (!moved && ins.report === target.report && ins.item === target.item) return;
-    const model = buildTurntableModel(cropInspectFrameData(target, frame), target.treeId);
+    const model = inspectionModel(target, frame);
     if (!model || !mapRenderer.retargetCropInspection(model, moved)) {
       closeCropInspection({ quiet: true, reason: 'selection' });
       return;
@@ -1076,6 +1105,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const crop = byId('cand-crop-toggle');
     const habitat = byId('cand-habitat-toggle');
     if (!crop || !habitat) return;
+    review.filters(state.candidateFilter);
     crop.setAttribute('aria-pressed', String(state.candidateFilter.crop));
     habitat.setAttribute('aria-pressed', String(state.candidateFilter.habitat));
     // A render never waits for the read; the read re-renders when it settles. The catch only stops a stray rejection.
@@ -3949,4 +3979,9 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   // the fallback system fonts at once, and stays so if a face fails to load.
   ensureBundledFonts();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
-  reread(false).then(restoreInspection);
+  reread(false).then(restoreInspection).then(() => {
+    // The local launcher already created this stand. Reloading never replaces or marks a tree.
+    if (new URLSearchParams(location.search).get('inspect') !== 'mixed' || !hasReviewPair() || state.inspection) return;
+    byId('intro-screen').close();
+    return handleInspectTreeRequest({ areaId: 'MA-B', treeId: 'MA-B-0055' });
+  });

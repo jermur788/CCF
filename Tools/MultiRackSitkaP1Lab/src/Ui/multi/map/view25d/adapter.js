@@ -5,11 +5,12 @@
 // stationary right click on the already-selected tree; the page decides and runs the real command. The middle-button Pending
 // Fell quick mark was removed (playtest 2026-12-07): the middle button does nothing on the 2.5D canvas.
 // Camera (strategy-game style): left-drag pans, right-drag orbits, wheel zooms, WASD / arrow keys glide camera-relative.
-import { Color, DirectionalLight, HemisphereLight, MOUSE, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
+import { Color, DirectionalLight, HemisphereLight, MOUSE, Matrix4, OrthographicCamera, PerspectiveCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
+import { previewSpread } from './inspection-preview.js';
 import { competitorToggleFor } from './competitor-badges.js';
 import { overlaySceneKey } from './overlays/registry.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
@@ -517,12 +518,20 @@ export function createView25dRenderer() {
   function drawNow() {
     if (!mounted || !renderer || !scene || !camera) return;
     const t0 = performance.now();
+    if (inspection?.previewOptions) {
+      const size = containerSize();
+      if (inspection.resizeKey !== size.w + ':' + size.h) {
+        inspection.resizeKey = size.w + ':' + size.h;
+        inspection.insets = inspectionInsetsOf(inspection.measureInsets());
+        inspection.overlayTopPx = null;
+        centreComparison(inspection);
+      }
+    }
     updateAssetLod();
     updateOverlayPlacement();
-    if (inspection && inspection.layer && typeof inspection.layer.renderOffscreen === 'function') {
-      inspection.layer.renderOffscreen(renderer, camera);
-    }
-    renderer.render(scene, camera);
+    const view = comparisonCamera();
+    inspection?.layer?.renderOffscreen?.(renderer, view);
+    renderer.render(scene, view);
     if (inspection) refreshInspectOverlay(inspection); // Inspect Stand markers and tags follow the camera
     lastRenderMs = performance.now() - t0;
     renderCount += 1;
@@ -1412,6 +1421,7 @@ export function createView25dRenderer() {
     ins.inputsKey = inputs.key;
     ins.layer = createInspectionLayer({
       model: ins.model,
+      preview: ins.preview,
       groundAt: (x, z) => sampleTargetGroundY(x, z),
       sceneZ: sceneZFromWorldZ,
       assetRecords: currentBuild.assetLayer ? currentBuild.assetLayer.records : [],
@@ -1427,14 +1437,19 @@ export function createView25dRenderer() {
       lightCells: inputs.lightCells,
       lightMode: ins.lightMode,
       cropCandidateIds: inputs.cropIds,
-      habitatCandidateIds: inputs.habitatIds,
+      habitatCandidateIds: ins.preview ? new Set((lastFrame.candidateHalos?.habitat || []).map(t => t.treeId)) : inputs.habitatIds,
     });
     scene.add(ins.layer.group);
     // Only the management marks fade as a whole; everything else in the stand and the countryside is kept as drawn.
     ins.fader = createMaterialFader([currentBuild.rootGroup], { keep: (obj) => !isInspectionMarkObject(obj) });
     ins.hider = createStandTreeHider({ standBatches: currentBuild.pickableTreeMeshes, assetLayer: currentBuild.assetLayer });
     // The ranked badges stay on top and follow their rivals to the blown-up places (put back exactly on detach).
-    ins.badgeShifter = createBadgeShifter(currentBuild.rootGroup.getObjectByName('competitor-badges'), (id) => ins.layer.shiftOf(id));
+    const badges = currentBuild.rootGroup.getObjectByName('competitor-badges');
+    if (badges && ins.preview) {
+      const wasVisible = badges.visible;
+      badges.visible = false;
+      ins.badgeShifter = { restore() { badges.visible = wasVisible; } };
+    } else ins.badgeShifter = createBadgeShifter(badges, id => ins.layer.shiftOf(id));
     syncInspectHud(ins);
     const ringKey = ins.layer.ringKeys.slice().sort().join('|');
     if (ins.onRingKeys && ins.ringKey !== ringKey) {
@@ -1491,6 +1506,8 @@ export function createView25dRenderer() {
       const b = bar.getBoundingClientRect();
       const c = containerEl.getBoundingClientRect();
       if (b && c && b.height > 0) top = Math.max(top, b.bottom - c.top + 8);
+      const extra = ins.preview && bar.querySelector('.si-extra:not([hidden])')?.getBoundingClientRect();
+      ins.controlBox = extra ? { left: extra.left - c.left, top: extra.top - c.top, w: extra.width, h: extra.height } : null;
     }
     ins.overlayTopPx = top;
     return top;
@@ -1502,13 +1519,21 @@ export function createView25dRenderer() {
     const { w, h } = containerSize();
     if (ins.overlaySizeKey !== w + 'x' + h) { ins.overlaySizeKey = w + 'x' + h; ins.overlayTopPx = null; } // resized: measure the bar again
     const worldHeight = (camera.top - camera.bottom) / Math.max(camera.zoom, 1e-4);
-    camera.updateMatrixWorld();
+    const view = comparisonCamera();
+    view.updateMatrixWorld();
     ins.overlayResult = ins.overlay.update({
       opacity: ins.progress,
       items: ins.layer.overlayItems(),
+      perspectiveLine: view.isPerspectiveCamera ? (x, y) => {
+        const d = new Vector3(2 * x / w - 1, 1 - 2 * y / h, 0).unproject(view).sub(view.position).normalize();
+        return { p: view.position.toArray(), u: d.toArray(), k: 1 };
+      } : null,
+      preview: ins.preview,
+      controlBox: ins.controlBox,
+      cutHeight: ins.layer.cutHeight,
       // View pixels plus depth (normalised device z: smaller is nearer the camera), so the nearest drawn crown wins a click.
       project: (x, y, z) => {
-        overlayPoint.set(x, y, z).project(camera);
+        overlayPoint.set(x, y, z).project(view);
         return { x: (overlayPoint.x + 1) * 0.5 * w, y: (1 - overlayPoint.y) * 0.5 * h, depth: overlayPoint.z };
       },
       pxPerM: h / Math.max(worldHeight, 1e-4),
@@ -1671,6 +1696,12 @@ export function createView25dRenderer() {
     setTreeCursor(false);
     const ins = {
       model: spec.model,
+      preview: spec.preview && spec.preview.mode !== 'base' ? { ...spec.preview } : null,
+      // The bar updates the preset and solo rank on retarget. Keep a separate snapshot for the current drawing.
+      previewOptions: spec.preview,
+      reviewAngle: spec.reviewAngle,
+      measureInsets: spec.measureInsets,
+      overview: null,
       ghostStrength: GHOST_OPACITY[spec.ghostStrength] ? spec.ghostStrength : DEFAULT_GHOST_STRENGTH,
       // Settings: Stand Inspection contrast as an opacity offset for the see-through trees (turntable.js ghostOpacityOffsetOf).
       ghostOffset: Number.isFinite(spec.ghostOffset) ? spec.ghostOffset : 0,
@@ -1718,6 +1749,7 @@ export function createView25dRenderer() {
       overlayResult: null,
       overlayTopPx: null,
     };
+    if (ins.preview) ins.blowUp = spreadFor(ins);
     if (ins.crownAidPaused) primitives.setCrownOpacity(false); // before the fader records and the layer clones the materials
     inspection = ins;
     // The overlay only draws over the canvas.
@@ -1741,13 +1773,110 @@ export function createView25dRenderer() {
   function flyToInspectionTree(ins, duration) {
     const from = poseNow();
     const polar = from.polarRad < MIN_POLAR_RAD * 0.5 ? undefined : from.polarRad;
-    const goal = inspectionPose(ins, ins.viewMode, from.azimuthRad, polar);
+    const first = ins.reviewAngle && ins.flights === 0;
+    const goal = comparisonPose(ins, first ? -1.08 : from.azimuthRad, first ? 0.84 : polar);
     overhead = false;
-    controls.minPolarAngle = Math.min(from.polarRad, MIN_POLAR_RAD);
+    controls.minPolarAngle = Math.min(from.polarRad, MIN_POLAR_RAD, goal.polarRad);
     flyInspection(ins, from, goal, ins.progress, 1, ins.reducedMotion ? 0 : duration, () => {
-      controls.minPolarAngle = MIN_POLAR_RAD;
+      controls.minPolarAngle = ins.preview?.mode === 'B' ? OVERHEAD_POLAR_RAD : MIN_POLAR_RAD;
       settleInspection(ins);
     });
+  }
+
+  function spreadFor(ins) {
+    if (!ins.preview) return DEFAULT_BLOW_UP;
+    return ins.preview.mode === 'C' ? previewSpread(ins.model.crop) : 1;
+  }
+
+  function specialCamera(preview) {
+    return preview?.mode === 'B' || (preview?.mode === 'D' && preview.low);
+  }
+
+  // Keep the orbit pivot on the inspected stem. Offset the orthographic frame
+  // into the space between the switcher, the inspector and the lower controls.
+  function centreComparison(ins) {
+    if (!ins.previewOptions || !camera.setViewOffset) return;
+    const { w, h } = containerSize();
+    const i = ins.insets;
+    camera.setViewOffset(w, h, (i.right - i.left) / 2, (i.bottom - inspectOverlayTop(ins)) / 2, w, h);
+  }
+
+  // The normal orbit camera continues to own navigation. Only D renders through
+  // a perspective lens placed inside the stand, at eye height above the terrain.
+  function comparisonCamera() {
+    const ins = inspection;
+    if (ins?.preview?.mode !== 'D' || !ins.preview.low) return camera;
+    const { w, h } = containerSize();
+    const eye = ins.eye ??= new PerspectiveCamera(66, w / h, 0.18, 600);
+    const p = poseNow();
+    const reach = 10;
+    const x = p.x + reach * Math.sin(p.azimuthRad);
+    const z = p.z + reach * Math.cos(p.azimuthRad);
+    eye.position.set(x, sampleTargetGroundY(x, z) + 1.65, z);
+    eye.lookAt(p.x, sampleTargetGroundY(p.x, p.z) + 2.45 + reach * (p.polarRad - EYE_POLAR), p.z);
+    eye.zoom = p.zoom / (ins.eyeZoom || p.zoom);
+    eye.setViewOffset(w, h, (ins.insets.right - ins.insets.left) / 2, (ins.insets.bottom - inspectOverlayTop(ins)) / 2, w, h);
+    eye.updateMatrixWorld();
+    return eye;
+  }
+
+  const EYE_POLAR = Math.PI * 0.463;
+  function comparisonPose(ins, azimuth, polar) {
+    if (!ins.previewOptions) return inspectionPose(ins, ins.viewMode, azimuth, polar);
+    centreComparison(ins);
+    const low = ins.preview?.mode === 'D' && ins.preview.low;
+    const slice = ins.preview?.mode === 'B';
+    controls.maxPolarAngle = low ? EYE_POLAR + 0.55 : MAX_POLAR_RAD;
+    controls.minPolarAngle = slice ? OVERHEAD_POLAR_RAD : MIN_POLAR_RAD;
+    const pose = inspectionPose(ins, ins.viewMode, azimuth, slice ? OVERHEAD_POLAR_RAD : low ? EYE_POLAR : Math.min(polar ?? DEFAULT_POLAR_RAD, MAX_POLAR_RAD));
+    const free = inspectionFreeArea(ins);
+    if (low || slice) {
+      const halfHeight = low ? 6.1 : 7.8;
+      pose.y = sampleTargetGroundY(pose.x, pose.z) + (low ? 1.65 : 0);
+      pose.zoom = Math.min(MAX_ZOOM, baseHalfHeight * free.height / (free.h * halfHeight));
+      if (low) ins.eyeZoom = pose.zoom;
+    } else {
+      const height = Math.max(ins.model.crop.heightM, ...ins.model.competitors.map(c => c.tree.heightM),
+        ...ins.model.neighbours.map(t => t.heightM));
+      const halfHeight = (height * Math.sin(pose.polarRad) + 10 * Math.cos(pose.polarRad)) / 2 + 1.6;
+      pose.y = sampleTargetGroundY(pose.x, pose.z) + height / 2;
+      pose.zoom = Math.min(MAX_ZOOM, baseHalfHeight * free.height / (free.h * halfHeight));
+    }
+    return pose;
+  }
+
+  function setInspectionPreview(model, settings, insets) {
+    const ins = inspection;
+    if (!ins || ins.phase === 'closing') return;
+    const previous = ins.preview;
+    const next = settings.mode === 'base' ? null : { ...settings };
+    const modeChanged = previous?.mode !== next?.mode;
+    if (modeChanged && !model) return;
+    const cameraChanged = specialCamera(previous) !== specialCamera(next) || (modeChanged && specialCamera(next));
+    ins.insets = inspectionInsetsOf(insets);
+    ins.preview = next;
+    ins.hoverId = null;
+    if (modeChanged) {
+      detachInspectionScene();
+      ins.model = model;
+      ins.blowUp = spreadFor(ins);
+      attachInspectionScene();
+    } else {
+      ins.layer?.updatePreview(next);
+    }
+    if (cameraChanged) {
+      if (!specialCamera(previous)) ins.overview = poseNow();
+      const from = poseNow();
+      const goal = comparisonPose(ins, from.azimuthRad, DEFAULT_POLAR_RAD);
+      if (!specialCamera(next) && ins.overview) Object.assign(goal, ins.overview);
+      cancelInspectionFlight(ins);
+      applyPose(goal, ins.distance);
+      setInspectionProgress(ins, 1);
+      settleInspection(ins);
+    } else {
+      centreComparison(ins);
+      drawNow();
+    }
   }
 
   // Swap the subject layer while keeping the open inspection, display preferences and current camera pose.
@@ -1756,6 +1885,9 @@ export function createView25dRenderer() {
     if (!ins || ins.phase === 'closing' || !model?.crop) return false;
     detachInspectionScene();
     ins.model = model;
+    if (ins.preview) ins.preview = { ...ins.previewOptions };
+    if (ins.previewOptions) ins.blowUp = spreadFor(ins);
+    if (moveCamera) ins.overview = null;
     ins.hoverId = null;
     attachInspectionScene();
     if (moveCamera) {
@@ -1790,12 +1922,14 @@ export function createView25dRenderer() {
       }
       if (assetWaits.length === 0 && assets.whenReady) assetWaits.push(assets.whenReady);
     }
-    const canCompile = Boolean(renderer && typeof renderer.compile === 'function');
+    // The preview can change layers while the builder assets are decoding.
+    // Compile on first draw so Chromium never receives a deleted, still-linking program.
+    const canCompile = !ins.previewOptions && Boolean(renderer && typeof renderer.compile === 'function');
     if (assetWaits.length === 0 && !canCompile) return null;
     // One synchronous compile request while the camera still stands at the player's view (nothing moves, so the short wait is
     // not seen); the async variant needs a WebGL extension that software renderers lack, and then throws inside Three.js.
     const warm = () => {
-      if (inspection !== ins || ins.phase !== 'preparing' || !renderer || !scene || !camera || typeof renderer.compile !== 'function') return;
+      if (!canCompile || inspection !== ins || ins.phase !== 'preparing' || !renderer || !scene || !camera) return;
       if (!ins.layer || !ins.fader) return;
       ins.fader.setAmount(0.5);
       ins.layer.setProgress(0.5);
@@ -1832,6 +1966,13 @@ export function createView25dRenderer() {
     if (camera && controls) {
       // Slide the orbit point along the sightline to the ground so the picture stays in place on close.
       const saved = ins.savedControls;
+      if (ins.previewOptions && camera.clearViewOffset) {
+        camera.clearViewOffset();
+      }
+      if (specialCamera(ins.preview)) {
+        const pose = ins.overview || inspectionPose(ins, ins.viewMode, poseNow().azimuthRad, DEFAULT_POLAR_RAD);
+        applyPose(pose, ins.distance);
+      }
       controls.enabled = saved.enabled;
       controls.maxPolarAngle = saved.maxPolarAngle;
       settleTargetOnGround();
@@ -1912,8 +2053,8 @@ export function createView25dRenderer() {
     const { w, h } = containerSize();
     const f = inspectionFraming(ins.model, ins.viewMode, w / h, base.polarRad);
     const next = applyCameraStep({ azimuthRad: base.azimuthRad, polarRad: base.polarRad, halfHeightM: baseHalfHeight / base.zoom }, step, {
-      minPolarRad: ins.savedControls.minPolarAngle,
-      maxPolarRad: ins.savedControls.maxPolarAngle,
+      minPolarRad: controls.minPolarAngle,
+      maxPolarRad: controls.maxPolarAngle,
       minHalfHeightM: Math.max(f.minHalfHeightM, baseHalfHeight / MAX_ZOOM),
       maxHalfHeightM: Math.min(Math.max(f.maxHalfHeightM, f.minHalfHeightM), baseHalfHeight / MIN_ZOOM),
     });
@@ -2801,6 +2942,8 @@ export function createView25dRenderer() {
     getDiagnostics,
     // Optional extension beyond the MapRenderer contract (the 2D renderer has none of these; main.js checks before use).
     openCropInspection,
+    drawnCrownBase(id) { return currentBuild?.assetLayer?.records.find(t => t.treeId === id)?.dims?.crownBaseM; },
+    setInspectionPreview,
     retargetCropInspection,
     closeCropInspection,
     setCropInspectionGhost,
