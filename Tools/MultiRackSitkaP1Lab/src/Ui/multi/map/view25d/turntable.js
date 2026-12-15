@@ -2591,6 +2591,12 @@ export function createInspectionLayer(options) {
       if (category === 'faded') buckets.faded.ids.push(pick.treeId);
       else batchTrees[category === 'felled' ? 'ghost' : category].add(pick.treeId);
     }
+    // Procedural stems also need a private draw range, independent of solid and draft trees.
+    let neighbourStem = src.geometry;
+    if (bareWood && (buckets.ghost.m.length || buckets.faded.m.length)) {
+      neighbourStem = track('geometry:neighbour-stem', src.geometry.clone());
+      neighbourWood.set(neighbourStem, neighbourStem);
+    }
     for (const category of ['solid', 'ghost', 'felled', 'stump']) {
       const b = buckets[category];
       let idBase = 0;
@@ -2598,13 +2604,13 @@ export function createInspectionLayer(options) {
         idBase = nextGhostTreeId;
         nextGhostTreeId += b.m.length;
       }
-      addTreeBatches(src.geometry, src.material, b.m, src.instanceColor ? b.c : null, category === 'stump' ? 'solid' : category, src.receiveShadow, idBase, isTrunk);
+      addTreeBatches(category === 'ghost' ? neighbourStem : src.geometry, src.material, b.m, src.instanceColor ? b.c : null, category === 'stump' ? 'solid' : category, src.receiveShadow, idBase, isTrunk);
     }
     const f = buckets.faded;
     if (f.m.length > 0) {
       const idBase = nextGhostTreeId;
       nextGhostTreeId += f.m.length;
-      addFadedBatches(src.geometry, src.material, f.m, src.instanceColor ? f.c : null, f.ids, idBase, isTrunk);
+      addFadedBatches(neighbourStem, src.material, f.m, src.instanceColor ? f.c : null, f.ids, idBase, isTrunk);
     }
   }
   for (const id of batchTrees.solid) if (!drawnTreeIds.has(id)) { drawnTreeIds.add(id); counts.solidTrees += 1; }
@@ -2867,6 +2873,33 @@ export function createInspectionLayer(options) {
   // One upright unit cylinder (base at 0, top at 1) shared by the trunk sleeves and the preview stumps.
   const unitCylinder = track('geometry:clarity-cylinder', new CylinderGeometry(1, 1, 1, 18));
   unitCylinder.translate(0, 0.5, 0);
+  // Display only. Keep the cut faces in the opaque scene, separate from draft felling.
+  let tallCuts;
+  const groundCuts = new Group();
+  if (bareWood && model.neighbours.length) {
+    const cut = track('material:neighbour-cut', new MeshBasicMaterial({ color: '#ffda94' }));
+    const bark = track('material:neighbour-bark', new MeshLambertMaterial({ color: '#805437' }));
+    const matrices = [];
+    for (const tree of model.neighbours) {
+      const diameter = stumpDiameterM(tree);
+      if (!diameter) continue;
+      const r = diameter / 2;
+      const at = placeOf(tree);
+      const x = at.xM, z = sceneZ(at.zM);
+      // Lift just clear of the terrain to avoid flicker on slopes.
+      const face = track('geometry:neighbour-cut', conformedDiscGeometry(x, z, r, groundAt, 0.025, 18));
+      const disc = new Mesh(face, cut);
+      disc.raycast = () => {};
+      groundCuts.add(disc);
+      matrices.push(new Matrix4().makeScale(r, 1.1, r).setPosition(x, groundAt(x, z) - 0.1, z));
+    }
+    groundCuts.name = 'ground-stumps';
+    group.add(groundCuts);
+    if (matrices.length) {
+      tallCuts = addBatch(group, unitCylinder, [bark, cut, bark], matrices, null, 'neighbour-stumps');
+      tallCuts.name = 'metre-stumps';
+    }
+  }
   function fadingMaterial(label, MaterialType, params, fullOpacity) {
     const m = track('material:' + label, new MaterialType({ ...params, transparent: true, opacity: 0 }));
     m.name = 'inspection-' + label;
@@ -3167,9 +3200,13 @@ export function createInspectionLayer(options) {
     if (!settings) return;
     const u = compositeMaterial.uniforms;
     if (bareWood) {
-      const trunks = settings.neighbourTrunks !== false;
+      const visible = settings.neighbourTrunks !== false;
+      const style = settings.neighbourStyle ?? 'ghost';
+      const trunks = visible && style === 'ghost';
+      groundCuts.visible = visible && style === 'ground';
+      if (tallCuts) tallCuts.visible = visible && style === 'metre';
       for (const geometry of neighbourWood.values()) {
-        geometry.setDrawRange(0, trunks ? geometry.index.count : 0);
+        geometry.setDrawRange(0, trunks ? (geometry.index?.count ?? geometry.attributes.position.count) : 0);
       }
       u.uIceColor.value.setStyle(iceBlue(settings.shade));
       u.uFarEdge.value = 0.32;

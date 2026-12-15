@@ -18,7 +18,7 @@ export function previewControls(bar, change, candidate, jump) {
   const shade = find('shade');
   const radius = find('radius');
   const options = { mode: 'D', outline: find('ghost').value, rings: true, low: true,
-    neighbourTrunks: true, radiusM: radius.valueAsNumber,
+    neighbourTrunks: true, neighbourStyle: find('neighbour-style').value, radiusM: radius.valueAsNumber,
     eyeHeight: eye.valueAsNumber, shade: shade.valueAsNumber };
 
   // The number follows the thumb immediately. Coalesce rapid input because
@@ -53,7 +53,7 @@ export function previewControls(bar, change, candidate, jump) {
     pressed(find('rings'), rings);
     find('rings').textContent = 'Crown rings ' + (rings ? 'on' : 'off');
     find('outline').hidden = mode !== 'D';
-    find('ice').hidden = mode !== 'E';
+    find('ice').hidden = mode !== 'E' || options.neighbourStyle !== 'ghost';
     find('neighbours').hidden = mode !== 'E';
     pressed(find('trunks'), options.neighbourTrunks);
     find('camera').hidden = mode !== 'D';
@@ -100,6 +100,12 @@ export function previewControls(bar, change, candidate, jump) {
     change();
   }
   eye.addEventListener('input', updateEyeHeight);
+  find('neighbour-style').addEventListener('change', event => {
+    options.neighbourStyle = event.target.value;
+    options.neighbourTrunks = true;
+    sync();
+    change();
+  });
   find('ghost').addEventListener('change', () => {
     options.outline = find('ghost').value;
     change();

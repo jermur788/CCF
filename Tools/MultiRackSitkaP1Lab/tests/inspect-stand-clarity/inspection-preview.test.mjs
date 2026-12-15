@@ -90,6 +90,35 @@ test('Branches keeps full wood on focal and ranked trees, and only trunks on nei
   for (const p of primitives) { p.geometry.dispose(); p.material.dispose(); }
 });
 
+test('Solid neighbour stumps follow terrain and DBH without cutting the focal tree or rivals', () => {
+  const items = [0,1,2].map(i => ({treeId: 't' + i, status: 'Living', heightM: 15, crownBaseM: 5,
+    radiusM: 2, dbhCm: 32, xM: 2*i, zM: 0 }));
+  const competition = {targetTreeId:'t0', topFive: [{treeId:'t1'}]};
+  const model = buildTurntableModel({items, competition}, 't0');
+  const layer = createInspectionLayer({model, groundAt: x => x / 2, preview: {mode: 'E'}});
+  const ground = layer.group.getObjectByName('ground-stumps');
+  const tall = layer.group.getObjectByName('metre-stumps');
+  assert.equal(ground.children.length, 1);
+  assert.equal(tall.count, 1);
+  assert.ok(!tall.visible && !ground.visible);
+  layer.updatePreview({neighbourStyle: 'ground'});
+  assert.ok(!tall.visible && ground.visible);
+  const face = ground.children[0];
+  assert.equal(face.material.transparent, false);
+  const pos = face.geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) assert.ok(Math.abs(pos.getY(i) - pos.getX(i)/2 - .025) < 1e-6);
+  layer.updatePreview({neighbourStyle: 'metre'});
+  assert.ok(tall.visible && !ground.visible);
+  assert.ok(tall.material.every(m => !m.transparent && m.opacity === 1));
+  const matrix = new Matrix4();
+  tall.getMatrixAt(0, matrix);
+  assert.ok(Math.abs(matrix.elements[0] - .16) < 1e-6);
+  assert.ok(Math.abs(matrix.elements[13] + matrix.elements[5] - 3) < 1e-6);
+  layer.updatePreview({neighbourStyle: 'metre', neighbourTrunks: false});
+  assert.ok(!tall.visible && !ground.visible);
+  layer.dispose();
+});
+
 test('Branches can pick a beech fork above the stem joint when all wood shares the trunk mesh', () => {
   const tree = { treeId: 'beech', status: 'Living', heightM: 15, crownBaseM: 4, radiusM: 2, dbhCm: 21, xM: 0, zM: 0 };
   const model = buildTurntableModel({items: [tree]}, tree.treeId);
