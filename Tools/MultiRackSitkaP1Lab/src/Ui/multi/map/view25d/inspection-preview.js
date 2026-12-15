@@ -17,8 +17,10 @@ export function previewControls(bar, change, candidate, jump) {
   const eye = find('eye');
   const shade = find('shade');
   const radius = find('radius');
+  const stumpHeight = find('stump-height');
   const options = { mode: 'D', outline: find('ghost').value, rings: true, low: true,
     neighbourTrunks: true, neighbourStyle: find('neighbour-style').value, radiusM: radius.valueAsNumber,
+    stumpHeightM: stumpHeight.valueAsNumber,
     eyeHeight: eye.valueAsNumber, shade: shade.valueAsNumber };
 
   // The number follows the thumb immediately. Coalesce rapid input because
@@ -47,12 +49,22 @@ export function previewControls(bar, change, candidate, jump) {
   readShade();
   shade.addEventListener('input', () => { readShade(); change(); });
 
+  function updateStumpHeight() {
+    options.stumpHeightM = stumpHeight.valueAsNumber;
+    find('stump-level').value = options.stumpHeightM.toFixed(1) + ' m';
+    options.neighbourTrunks = true;
+    sync();
+    change();
+  }
+  stumpHeight.addEventListener('input', updateStumpHeight);
+
   function sync() {
     const { mode, rings, low } = options;
     for (const b of bar.querySelectorAll('[data-mode]')) pressed(b, b.dataset.mode === mode);
     pressed(find('rings'), rings);
     find('rings').textContent = 'Crown rings ' + (rings ? 'on' : 'off');
     find('outline').hidden = mode !== 'D';
+    find('stumps').hidden = mode !== 'E' || options.neighbourStyle !== 'stumps';
     find('ice').hidden = mode !== 'E' || options.neighbourStyle !== 'ghost';
     find('neighbours').hidden = mode !== 'E';
     pressed(find('trunks'), options.neighbourTrunks);
@@ -74,6 +86,10 @@ export function previewControls(bar, change, candidate, jump) {
     if (b.dataset.candidate) return candidate(b.dataset.candidate);
     if (b.dataset.jump) return jump(b.dataset.jump);
     if (b === find('switch')) return toggleView();
+    if (b === find('ground') || b === find('one-metre')) {
+      stumpHeight.value = b === find('ground') ? '0' : '1';
+      return updateStumpHeight();
+    }
     if (b === find('reset-radius')) {
       radius.value = radius.defaultValue;
       return updateRadius();

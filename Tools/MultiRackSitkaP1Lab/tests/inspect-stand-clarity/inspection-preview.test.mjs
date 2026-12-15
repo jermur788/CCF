@@ -97,24 +97,30 @@ test('Solid neighbour stumps follow terrain and DBH without cutting the focal tr
   const model = buildTurntableModel({items, competition}, 't0');
   const layer = createInspectionLayer({model, groundAt: x => x / 2, preview: {mode: 'E'}});
   const ground = layer.group.getObjectByName('ground-stumps');
-  const tall = layer.group.getObjectByName('metre-stumps');
+  const tall = layer.group.getObjectByName('raised-stumps');
   assert.equal(ground.children.length, 1);
   assert.equal(tall.count, 1);
   assert.ok(!tall.visible && !ground.visible);
-  layer.updatePreview({neighbourStyle: 'ground'});
+  layer.updatePreview({neighbourStyle: 'stumps', stumpHeightM: 0});
   assert.ok(!tall.visible && ground.visible);
   const face = ground.children[0];
   assert.equal(face.material.transparent, false);
   const pos = face.geometry.attributes.position;
   for (let i = 0; i < pos.count; i++) assert.ok(Math.abs(pos.getY(i) - pos.getX(i)/2 - .025) < 1e-6);
-  layer.updatePreview({neighbourStyle: 'metre'});
+  layer.updatePreview({neighbourStyle: 'stumps'});
   assert.ok(tall.visible && !ground.visible);
   assert.ok(tall.material.every(m => !m.transparent && m.opacity === 1));
   const matrix = new Matrix4();
   tall.getMatrixAt(0, matrix);
   assert.ok(Math.abs(matrix.elements[0] - .16) < 1e-6);
   assert.ok(Math.abs(matrix.elements[13] + matrix.elements[5] - 3) < 1e-6);
-  layer.updatePreview({neighbourStyle: 'metre', neighbourTrunks: false});
+  for (const height of [0.1, 1.7, 3, 1]) {
+    layer.updatePreview({neighbourStyle: 'stumps', stumpHeightM: height});
+    tall.getMatrixAt(0, matrix);
+    assert.ok(Math.abs(matrix.elements[13] + matrix.elements[5] - (2 + height)) < 1e-6);
+    assert.ok(Math.abs(matrix.elements[0] - .16) < 1e-6);
+  }
+  layer.updatePreview({neighbourStyle: 'stumps', neighbourTrunks: false});
   assert.ok(!tall.visible && !ground.visible);
   layer.dispose();
 });

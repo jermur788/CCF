@@ -722,8 +722,7 @@
               <button type="button" id="si-trunks">Neighbours</button>
               <select id="si-neighbour-style" aria-label="Neighbour display">
                 <option value="ghost">Ghost trunks</option>
-                <option value="ground">Ground stumps</option>
-                <option value="metre">1 m stumps</option>
+                <option value="stumps">Stumps</option>
               </select>
               <label for="si-radius">Radius</label>
               <input id="si-radius" type="range" min="5" max="20" step="0.5" value="14" aria-label="Neighbour radius in metres">
@@ -733,6 +732,13 @@
           </div>
           <div class="si-row si-options">
             <label id="si-outline">Ghost outline <select id="si-ghost"><option value="ivory">Ivory</option><option value="ink">Ink</option><option value="mist">Ice blue</option></select></label>
+            <div class="si-group" id="si-stumps" hidden>
+              <label for="si-stump-height">Stump height</label>
+              <input id="si-stump-height" type="range" min="0" max="3" step="0.1" value="1" aria-label="Stump height in metres">
+              <output id="si-stump-level" for="si-stump-height">1.0 m</output>
+              <button type="button" id="si-ground">Ground</button>
+              <button type="button" id="si-one-metre">1 m</button>
+            </div>
             <div class="si-group" id="si-ice" hidden>
               <label for="si-shade">Ice blue</label>
               <input id="si-shade" type="range" min="0" max="100" value="75" aria-label="Ice blue shade for ghost trees" title="Darker to lighter ice blue">

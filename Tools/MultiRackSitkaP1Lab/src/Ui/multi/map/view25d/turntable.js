@@ -2875,6 +2875,7 @@ export function createInspectionLayer(options) {
   unitCylinder.translate(0, 0.5, 0);
   // Display only. Keep the cut faces in the opaque scene, separate from draft felling.
   let tallCuts;
+  let stumpHeightM = 1;
   const groundCuts = new Group();
   if (bareWood && model.neighbours.length) {
     const cut = track('material:neighbour-cut', new MeshBasicMaterial({ color: '#ffda94' }));
@@ -2897,7 +2898,7 @@ export function createInspectionLayer(options) {
     group.add(groundCuts);
     if (matrices.length) {
       tallCuts = addBatch(group, unitCylinder, [bark, cut, bark], matrices, null, 'neighbour-stumps');
-      tallCuts.name = 'metre-stumps';
+      tallCuts.name = 'raised-stumps';
     }
   }
   function fadingMaterial(label, MaterialType, params, fullOpacity) {
@@ -3203,8 +3204,22 @@ export function createInspectionLayer(options) {
       const visible = settings.neighbourTrunks !== false;
       const style = settings.neighbourStyle ?? 'ghost';
       const trunks = visible && style === 'ghost';
-      groundCuts.visible = visible && style === 'ground';
-      if (tallCuts) tallCuts.visible = visible && style === 'metre';
+      const stumps = visible && style === 'stumps';
+      const height = settings.stumpHeightM ?? 1;
+      groundCuts.visible = stumps && height === 0;
+      if (tallCuts) {
+        tallCuts.visible = stumps && height > 0;
+        if (tallCuts.visible && height !== stumpHeightM) {
+          // Scale only the vertical axis of each upright cylinder. Its base stays 10 cm below terrain.
+          for (let i = 0; i < tallCuts.count; i++) {
+            tallCuts.getMatrixAt(i, tmpMatrix);
+            tmpMatrix.elements[5] = height + 0.1;
+            tallCuts.setMatrixAt(i, tmpMatrix);
+          }
+          tallCuts.instanceMatrix.needsUpdate = true;
+          stumpHeightM = height;
+        }
+      }
       for (const geometry of neighbourWood.values()) {
         geometry.setDrawRange(0, trunks ? (geometry.index?.count ?? geometry.attributes.position.count) : 0);
       }
