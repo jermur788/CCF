@@ -37,6 +37,9 @@ const STARTER_CHECK = Object.freeze({ id: 'woodlandIsStarter' });
 // player who starts Stage 2 with none is told to mark one.
 const RACK1_FIRST_RELEASE = Object.freeze({ min: 1 });
 const RACK1_FRAMEWORK = Object.freeze({ min: 4 });
+// The fast-rhythm step asks for one Crop Tree whose rivals were queued during that step (not the rivals already queued in
+// "Propose your first release").
+const RACK1_FAST_RHYTHM = Object.freeze({ min: 1, newSinceStepStart: true });
 const FIRST_THINNING_DONE = Object.freeze(['execute1', 'advance1', 'historyOpen', 'growthResponse']);
 const STAGE2_RELEASE = Object.freeze({ minCrop: 1, minFells: 2 });
 // The upper safety guardrail for one thinning, in % of basal area. Shown as a caution only (runner.js); never checked.
@@ -51,8 +54,8 @@ export const LESSON = Object.freeze({
   stage: 1,
   title: 'Stage 1: First Thinning & Habitat Trees',
   chapterLabel: 'Stage 1',
-  blurb: 'Year 0 to 4. Read both racks, choose your first Crop Tree and fell its rivals by hand, keep one Habitat Tree for wildlife, then use Stand Inspection to thin Rack 1, carry the work across to Rack 2, and watch the woodland respond.',
-  intro: 'Scenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees, all planted together and now crowded. This scenario is pure forestry, so every choice here is about the trees.\n\nIn this first stage you will learn to move around the map, read the stand numbers, pick a first Crop Tree and fell the rivals crowding it by hand, and keep one tree for wildlife. Then you will learn the quick keys in Stand Inspection, thin Rack 1, carry the work across to Rack 2, and step forward to Year 4.\n\nAs a rough guide, aim for a well-spaced framework of Crop Trees roughly 5 to 7 metres apart across the whole stand, so no part of it is left unworked. You choose the trees: there is no single right cut.',
+  blurb: 'Year 0 to 4. Read both racks, choose your first Crop Tree and fell its rivals by hand, keep one Habitat Tree for wildlife, then use Stand Inspection to draft the thinning for Rack 1, carry it across to Rack 2, execute it once and watch the woodland respond.',
+  intro: 'Scenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees, all planted together and now crowded. This scenario is pure forestry, so every choice here is about the trees.\n\nIn this first stage you will learn to move around the map, read the stand numbers, pick a first Crop Tree and fell the rivals crowding it by hand, and keep one tree for wildlife. Then you will learn the quick keys in Stand Inspection, draft the thinning for Rack 1, carry it across to Rack 2, approve and execute it once, and step forward to Year 4.\n\nAs a rough guide, aim for a well-spaced framework of Crop Trees roughly 5 to 7 metres apart across the whole stand, so no part of it is left unworked. You choose the trees: there is no single right cut.',
   starter: STARTER,
   simplify: Object.freeze({ chapter: 1 }),
   tracksRackReleases: true,
@@ -124,6 +127,9 @@ export const LESSON = Object.freeze({
       ringWhileSelecting: true,
       capturesThen: true,
       captureThenRack: 1,
+      // Playtest controls pass: a new Crop Tree outside Rack 1 is refused with an in-page notice (main.js), so the
+      // first Crop Tree, its rivals and its release all stay in Rack 1 and the steps follow in order.
+      cropRackOnly: 1,
     }),
     Object.freeze({
       id: 'competitors',
@@ -138,6 +144,7 @@ export const LESSON = Object.freeze({
       explainId: 'hegyi-ci',
       // Scaffolded action-button highlight for this step only (forward-compatible metadata; not yet read by the runner).
       buttonHighlight: true,
+      cropRackOnly: 1,
     }),
     Object.freeze({
       id: 'mark',
@@ -151,6 +158,7 @@ export const LESSON = Object.freeze({
       explainId: 'work-plan-gate',
       // A second, direct way into the crowded-competition reading, beside "Show me how" (see runner.js).
       howTopic: 'crown-thinning',
+      cropRackOnly: 1,
     }),
     Object.freeze({
       id: 'habitat',
@@ -176,32 +184,34 @@ export const LESSON = Object.freeze({
       ringLegend: true,
       migrateDoneIf: Object.freeze(['wave1', ...FIRST_THINNING_DONE]),
     }),
+    // Playtest controls pass (2026-12-14): the first thinning is built in the DRAFT Work Plan in three steps (one tree, the
+    // rest of Rack 1, then Rack 2) and approved and executed once, in a fourth step. No step before the last one asks the
+    // player to approve or execute.
     Object.freeze({
       id: 'rack1-first-release',
       kind: 'action',
       title: 'Try the Fast Rhythm on One Tree',
-      prompt: 'Give one Crop Tree in Rack 1 some room.',
-      note: 'Focus Rack 1 and open Stand Inspection. Press Tab to step to a candidate or a retained Crop Tree, or Shift+Tab to go back. Stand Inspection stays open.\n\nRight-click anywhere on the map or press C to retain the selected tree. If it’s already a Crop Tree, keep it selected. Press 1–5 or click the numbered badges to pick one or two rivals. Press Spacebar to add them and open the Work Plan. Review the plan, then choose Approve and Execute.',
-      how: 'If you’re in Rack 2, press Q or E or click Rack 1 first. Keep the same tree selected while you tick its rivals. You can also use Add to Fell plan in the Tree panel, then open Work Plan to review and carry out the release.',
-      why: 'Practising on one tree lets you see what changes before you work through a whole rack.',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rack1CropsReleased', params: RACK1_FIRST_RELEASE })]) }),
+      prompt: 'Draft one Crop Tree’s release in Rack 1.',
+      note: 'Focus Rack 1 and open Stand Inspection. With Show Crop Candidates on, press Tab to step to the next unmarked candidate, or Shift+Tab to go back. Stand Inspection stays open.\n\nRight-click anywhere on the map or press C to retain the selected tree as a Crop Tree. If it’s already a Crop Tree, keep it selected. Press 1–5 or click the numbered badges to pick one or two rivals, then press Spacebar to add them to the draft Work Plan.\n\nNothing is cut yet: you will approve and execute the whole thinning once, at the end.',
+      how: 'If you’re in Rack 2, press Q or E or click Rack 1 first. Keep the same tree selected while you tick its rivals. You can also use Add to Fell plan in the Tree panel. With no candidate switch on, Tab steps through the Crop Trees you have already chosen in this rack.',
+      why: 'Practising on one tree lets you learn the rhythm before you work through a whole rack.',
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rack1CropsQueued', params: RACK1_FAST_RHYTHM })]) }),
       baselineFrom: 'crop',
       spotlight: 'focal-crop',
       showMe: Object.freeze({ pane: 'tree' }),
-      openPlanAfterRelease: true,
       migrateDoneIf: FIRST_THINNING_DONE,
     }),
     Object.freeze({
       id: 'rack1-framework',
       kind: 'action',
-      title: 'Finish Thinning Rack 1',
-      prompt: 'Spread your Crop Trees through Rack 1.',
-      note: 'Look along the whole rack. Aim for roughly 5 to 7 metres between Crop Trees. Give each one room by taking out one or two of its main rivals. Use the Work Plan to carry out the releases in one go or in smaller batches.\n\nMove on once four Crop Trees in Rack 1 have had a rival removed. Choose the trees that make sense to you.',
-      how: 'Use the 5 m marks on the map ruler to judge the gaps between Crop Trees. Check the count here as you go, and check the stand’s basal area removal before carrying out more work.',
+      title: 'Finish Rack 1',
+      prompt: 'Draft releases across the rest of Rack 1.',
+      note: 'Look along the whole rack. Aim for roughly 5 to 7 metres between Crop Trees, and give each one room by queuing one or two of its main rivals with the same rhythm: Tab, right-click or C, 1–5, Spacebar.\n\nMove on once four Crop Trees in Rack 1 have rivals in the draft Work Plan. Choose the trees that make sense to you.',
+      how: 'Use the 5 m marks on the map ruler to judge the gaps between Crop Trees, and check the count here as you go. Open the Work Plan (Shift+R) whenever you want to look over the draft, but leave Approve and Execute for the last step of this thinning.',
       why: 'Spreading the work gives more crowns room to grow and avoids leaving one big opening in the canopy.',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rack1CropsReleased', params: RACK1_FRAMEWORK })]) }),
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rack1CropsQueued', params: RACK1_FRAMEWORK })]) }),
       baselineFrom: 'crop',
-      progress: Object.freeze({ kind: 'rack1Release', params: RACK1_FRAMEWORK }),
+      progress: Object.freeze({ kind: 'rack1Draft', params: RACK1_FRAMEWORK }),
       showMe: Object.freeze({ pane: 'tree' }),
       migrateDoneIf: FIRST_THINNING_DONE,
     }),
@@ -209,15 +219,29 @@ export const LESSON = Object.freeze({
       id: 'rack2-thinning',
       kind: 'action',
       title: 'Carry Across to Rack 2',
-      prompt: 'Thin Rack 2 by hand or use Rack 1 as a sample.',
-      note: 'By hand. Press Q or E, or click Rack 2, then choose its Crop Trees and rivals yourself.\n\nExtend Treatment. Use the work you carried out in Rack 1 as a sample. Preview a matching treatment for Rack 2, then accept the suggestions into the Work Plan and review the combined plan. The lesson resumes as soon as Rack 2 is thinned.\n\nBefore you approve and execute, check how much of the stand’s basal area will come out. About 15–20% is a guide for a standard first thinning, or about 7–12% for a lighter pass.',
-      how: 'For Extend Treatment, choose Rack 1 as the sample, then choose Preview and Accept into Work Plan. Review the combined work before choosing Approve and Execute. You can return to this step through Scenario 1 in the start menu.',
-      why: 'Both choices give the trees in Rack 2 room to grow. Check the whole stand before cutting so you still leave shelter across both racks.',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rack2ThinningExecuted' })]) }),
+      prompt: 'Add Rack 2 to the same draft Work Plan.',
+      note: 'By hand. Press Q or E, or click Rack 2, then choose its Crop Trees and queue their rivals the same way.\n\nExtend Treatment. Use your Rack 1 draft as a sample. Preview a matching treatment for Rack 2, then accept the suggestions into the same draft Work Plan. The lesson resumes as soon as Rack 2 has trees in the plan.',
+      how: 'For Extend Treatment, choose Rack 1 as the sample, then choose Preview and Accept into Work Plan. Don’t approve yet: the next step reviews both racks together. You can return to this step through Scenario 1 in the start menu.',
+      why: 'Both choices give the trees in Rack 2 room to grow, and keeping both racks in one plan lets you check the whole stand before anything is cut.',
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rack2FellsQueued' })]) }),
+      baselineFrom: 'crop',
+      showMe: Object.freeze({ pane: 'plan' }),
+      extendTreatment: true,
+      migrateDoneIf: FIRST_THINNING_DONE,
+    }),
+    Object.freeze({
+      id: 'thinning-execute',
+      kind: 'action',
+      title: 'Review, Approve & Execute',
+      prompt: 'Approve and execute both racks at once.',
+      note: 'Open the Work Plan and review the combined thinning for Rack 1 and Rack 2. Check how much of the stand’s basal area will come out: about 15–20% is a guide for a standard first thinning, or about 7–12% for a lighter pass.\n\nWhen you’re happy with it, choose Approve, then Execute, once for both racks.',
+      how: 'Press Shift+R or choose Work Plan to open it. Take out any order you have second thoughts about before you approve. No key presses Approve or Execute: they are buttons only.',
+      why: 'Reviewing the whole stand in one plan shows its total effect before anything is cut and leaves shelter across both racks.',
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rack1CropsReleased', params: RACK1_FIRST_RELEASE }),
+        Object.freeze({ id: 'rack2ThinningExecuted' }), Object.freeze({ id: 'workPlanEmpty' })]) }),
       baselineFrom: 'crop',
       progress: Object.freeze({ kind: 'planExecution', params: RACK2_GUIDANCE }),
       showMe: Object.freeze({ pane: 'plan' }),
-      extendTreatment: true,
       migrateDoneIf: FIRST_THINNING_DONE,
     }),
     Object.freeze({

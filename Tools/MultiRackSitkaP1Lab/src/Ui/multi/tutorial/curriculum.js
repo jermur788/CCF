@@ -107,6 +107,8 @@ export const CHROME = Object.freeze({
   standRingKey: 'Stand Inspection ground rings',
   rack1CropsWithRivals: (count) => 'Rack 1 Crop Trees with rivals chosen or removed: ' + count,
   rack1CropsReleased: (count, target) => 'Rack 1 Crop Trees with rivals removed: ' + count + ' of ' + target,
+  rack1CropsQueued: (count, target) => 'Rack 1 Crop Trees with rivals in the draft Work Plan: ' + count + ' of ' + target,
+  rack1DraftNote: 'Nothing is cut yet: you will approve and execute both racks together at the end.',
   openExtendTreatment: 'Open Extend Treatment',
   // The basal-area figures beside a thinning step (engine projection, one decimal) and the wind-stability guardrail. The
   // guardrail is a caution shown only when a plan would take MORE than about 20 % of basal area; it never blocks Approve or

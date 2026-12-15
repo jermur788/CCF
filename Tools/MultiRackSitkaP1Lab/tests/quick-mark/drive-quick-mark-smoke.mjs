@@ -29,7 +29,7 @@ async function smoke(p, url) {
     const rows = await p.js("[...document.querySelectorAll('#quick-mark-result .quick-mark-row')].map(row => row.textContent)");
     assert.deepEqual(rows, ['Proposed Crop Trees ' + data.cropTreeIds.length, 'Strong competitors to queue ' + data.fellTreeIds.length,
       'Skipped (marked or protected) ' + data.skippedCount, 'Left out by the 40% limit ' + data.cappedCount,
-      ...data.racks.map(r => 'Rack ' + (r.rackIndex + 1) + ' ' + r.projectedRemovalPercent + '%')]);
+      ...data.racks.map(r => 'Rack ' + (r.rackIndex + 1) + ' ' + r.projectedRemovalPercent.toFixed(1) + '%')]);
     for (const rack of data.racks) if (rack.capNote) assert.ok((await p.js(text('#quick-mark-result'))).includes(rack.capNote));
     return data;
   }

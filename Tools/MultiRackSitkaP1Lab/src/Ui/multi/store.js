@@ -243,9 +243,9 @@
   }
   export const SHORTCUTS = Object.freeze([
     ['Left-drag', 'Pan across the woodland floor.'],
-    ['Right-click', 'Right-clicking anywhere on the map toggles Crop Tree on the currently selected tree (it marks an unmarked tree and unmarks a Crop Tree). It never marks the tree under the pointer, so it pairs cleanly with Tab / Shift + Tab: click the map, Tab to a tree, right-click to keep it.'],
+    ['Right-click', 'Right-clicking anywhere on the map toggles a mark on the currently selected tree, following what you are choosing: Habitat Tree while Show Habitat Candidates is on (or, with no candidate switch on, in the Habitat lens); otherwise Crop Tree. It never marks the tree under the pointer, so it pairs cleanly with Tab / Shift + Tab: click the map, Tab to a tree, right-click to keep it. C and H always toggle Crop Tree and Habitat Tree directly.'],
     ['Right-drag', 'Rotate (orbit) the 2.5D stand view. A right press that moves more than 6 px is a rotation and never changes a mark.'],
-    ['Middle-click', 'Middle-click a tree on the map to open the Stand Inspection on it (a close look at a living tree and its neighbours). Every panel and button keeps working inside it.'],
+    ['Middle-click', 'Middle-click a tree on the map to open the Stand Inspection on it (a close look at a living tree and its neighbours), or open ground to inspect the selected tree. Middle-click again to close it, like I. Every panel and button keeps working inside it.'],
     ['Mouse wheel', 'Zoom the 2.5D stand view in or out.'],
     ['+ / -', 'Zoom the 2.5D stand view in (+, also = and the number-pad +) or out (-, also the number-pad -), the same as the + and − zoom buttons.'],
     ['W A S D / Arrows', 'Pan. When the page handles the key and the matching on-screen pad button is enabled, one press steps that pad button once along the fixed map directions (up, left, down, right = west, south, east, north). While the stand view has the keys (click the view or keep the pointer over it, with no dialog open and not typing in a box), they instead glide the camera forward, left, back and right.'],
@@ -253,7 +253,7 @@
     ['1 – 5', 'Tick or untick competitor 1–5 of the selected Crop Tree (a number past the last listed competitor does nothing). The number keys never switch lens.'],
     lensShortcutText(),
     ['Spacebar', 'Add the ticked competitors to the Fell Plan (a Crop Tree must be selected with at least one competitor ticked). Keyboard focus stays on the map, so Tab / Shift + Tab keep cycling.'],
-    ['C', 'Toggle Crop Tree on the selected tree, like right-click. During Try the Fast Rhythm on One Tree, this keeps an existing Crop Tree mark.'],
+    ['C', 'Toggle Crop Tree on the selected tree. During Try the Fast Rhythm on One Tree, this keeps an existing Crop Tree mark.'],
     ['H', 'Toggle Habitat Tree on the selected tree.'],
     ['Z', 'Undo your last mark: a Crop Tree or Habitat Tree change, a competitor tick, or trees you added to the Fell Plan that are still pending. Approved or executed work and time are never undone.'],
     ['R', 'Reset the camera to the angled whole-stand view.'],
@@ -261,10 +261,10 @@
     ['Q / E', 'Focus the previous / next rack ([ and ] do the same).'],
     ['G', 'Cycle the candidate rings: off → Crop candidates → Habitat candidates → off.'],
     ['X', 'Toggle crown see-through in the 2.5D stand view (display only).'],
-    ['I', 'Open the Stand Inspection on the selected living tree to look at its crown and neighbours (+ / - zoom it, arrows walk round it). Add to Fell plan, the competitor ticks and every other button keep working inside it. Esc or Close returns at once.'],
+    ['I', 'Open the Stand Inspection on the selected living tree to look at its crown and neighbours (+ / - zoom it, arrows walk round it). It always opens on the same angled close-up. Add to Fell plan, the competitor ticks and every other button keep working inside it. I again, Esc or Close returns at once to exactly the view you left.'],
     ['M', 'Toggle single-rack focus vs all racks of the woodland'],
-    ['T', 'Fit the whole stand from straight overhead. Press again to tilt back to the angled view.'],
-    ['Tab / Shift + Tab', 'After clicking the map: next / previous Crop candidate when Show Crop Candidates is on; otherwise Habitat candidate when Show Habitat Candidates is on; otherwise marked Crop Tree. Cycles within the active rack and wraps at both ends. In Stand Inspection, when no candidate filter or marked Crop Trees are present, Tab steps through living trees. While a candidate switch is on, Tab also steps through the candidates from the open Overlays box (never through its buttons). Anywhere else Tab moves between controls as usual.'],
+    ['T', 'Look at the whole stand from straight overhead, zoomed so the woodland fills the view. Press again to tilt back to the angled view.'],
+    ['Tab / Shift + Tab', 'After clicking the map: next / previous unmarked Crop candidate when Show Crop Candidates is on (trees already kept as Crop or Habitat Trees are skipped); unmarked Habitat candidate when Show Habitat Candidates is on; otherwise your marked Crop Trees. Always within the active rack, wrapping at both ends, and the same in Stand Inspection. With one or no unmarked candidate left in the rack, Tab does nothing. While a candidate switch is on, Tab also steps through the candidates from the open Overlays box (never through its buttons). Anywhere else Tab moves between controls as usual.'],
     ['History', 'Click History (top right) to open or close the Woodland History drawer. It has no keyboard shortcut.'],
     ['Advance Year', 'Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons (top right); none of them has a keyboard shortcut, and Skip to Review and both Skip cycles buttons ask you to confirm. If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map.'],
     ['?', 'Open this keyboard shortcuts guide. Press Esc or choose Close to dismiss it.'],
@@ -355,6 +355,18 @@
     const c = context || {};
     if (!c.candidatesShown || !c.standReady || c.blocked) return false;
     return c.focus === 'page' || c.focus === 'overlays-button' || c.focus === 'overlays-card';
+  }
+
+  // ---- Playtest controls pass (2026-12-14): context-aware right-click (pure; main.js handleQuickMark is the only caller) ----
+  // Which mark a stationary right-click toggles on the selected tree. The candidate switch the player turned on is the most
+  // direct statement of what they are choosing, so it decides first; with neither switch on, the Habitat lens means Habitat
+  // Tree; otherwise Crop Tree. C and H stay direct toggles and never come through here.
+  //   context: { cropCandidatesShown, habitatCandidatesShown, lens }   Returns 'crop' | 'habitat'.
+  export function rightClickMarkKind(context) {
+    const c = context || {};
+    if (c.habitatCandidatesShown) return 'habitat';
+    if (c.cropCandidatesShown) return 'crop';
+    return c.lens === 'habitat' ? 'habitat' : 'crop';
   }
 
   // ---- Z: undo the last mark ------------------------------------------------------------------------------------------------

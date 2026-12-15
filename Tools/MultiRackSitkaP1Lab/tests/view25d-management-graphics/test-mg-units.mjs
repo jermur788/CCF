@@ -578,9 +578,14 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   ok(contract.MAP_CAMERA_COMMANDS.FOCUS === 'focus' && contract.MAP_CAMERA_COMMANDS.OVERHEAD === 'overhead' && Object.isFrozen(contract.MAP_CAMERA_COMMANDS),
     'UC-U08 camera commands include focus and overhead (frozen)');
   const snap = adapterSrc.slice(adapterSrc.indexOf('function snapOverhead('), adapterSrc.indexOf('function focusPoint('));
-  ok(/const OVERHEAD_POLAR_RAD = 1e-4;/.test(adapterSrc) && snap.length > 200 && !/controls\.target\.(set|copy)|camera\.zoom\s*=|rebuildSceneIfNeeded|emitIntent/.test(snap) &&
+  // Playtest controls pass (2026-12-14): entering overhead now also sets the zoom, once, from overheadFitZoom (the stand's
+  // footprint fills the view); the animation itself still only moves the polar angle and leaves the target and scene alone.
+  const snapZoom = snap.match(/camera\.zoom\s*=[^\n]*/g) || [];
+  ok(/const OVERHEAD_POLAR_RAD = 1e-4;/.test(adapterSrc) && snap.length > 200 && !/controls\.target\.(set|copy)|rebuildSceneIfNeeded|emitIntent/.test(snap) &&
+    snapZoom.length === 1 && /overheadFitZoom\(currentBuild\.bounds, w \/ h, polarNow\(\)\.theta, baseHalfHeight\)/.test(snapZoom[0]) &&
+    /if \(overhead && currentBuild\) \{/.test(snap) &&
     /controls\.minPolarAngle = OVERHEAD_POLAR_RAD/.test(snap) && /if \(!overhead\) controls\.minPolarAngle = MIN_POLAR_RAD/.test(snap),
-    'UC-U09 overhead snap only animates the polar angle (target, zoom and scene untouched, no intent), widening the orbit limit to a tiny non-zero angle and restoring it at 40 degrees');
+    'UC-U09 overhead snap animates only the polar angle (target and scene untouched, no intent); entering overhead sets the footprint-fit zoom once; the orbit limit widens to a tiny non-zero angle and is restored at 40 degrees');
   const mainSrc3 = readFileSync(join(here, '../../src/Ui/multi/main.js'), 'utf8');
   const kd = mainSrc3.slice(mainSrc3.indexOf('function onKeyDown('), mainSrc3.indexOf('function exactIdKey('));
   ok(kd.indexOf("if (isTypingContext(event.target)) return;") > 0 && kd.indexOf("if (document.querySelector('dialog[open]')) return;") > 0 &&

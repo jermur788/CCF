@@ -126,12 +126,13 @@ async function replay(p, pass) {
   await key(p, 't');
   await p.wait(diag('d.camera.overhead && !d.camera.snap.animating'), 'overhead snap settled');
   const overhead = await camera(p);
-  assert.equal(overhead.zoom, 1);
+  // Playtest controls pass (2026-12-14): overhead fits the stand footprint (closer than the angled fit, at most 2x).
+  assert.ok(overhead.zoom > 1 && overhead.zoom <= 2, 'overhead footprint zoom ' + overhead.zoom);
   assert.ok(overhead.polarAngleDeg < 1);
   assert.deepEqual(overhead.target, fitted.target);
   await layout(p);
   await shot(p, 'overhead-fit');
-  pass('T zooms out to the whole-stand overhead preset');
+  pass('T zooms out to the whole-stand overhead preset (footprint fit)');
 
   await key(p, 'r');
   assert.deepEqual(await camera(p), fitted);
@@ -181,14 +182,14 @@ async function lesson(p, pass) {
       return current && current !== previous ? current : null;
     }, 'Tab changed the selected tree', 20000);
   };
+  // Playtest controls pass: with Show Crop Candidates on, Tab visits only unmarked candidates, so one step is enough.
   async function nextUnmarked() {
+    if (!await p.js(store('s.candidateFilter.crop'))) await overlays(p, '#cand-crop-toggle');
     await p.wait(store('s.candidates?.key === m.rootKey()'), 'Crop choices read for the current stand');
     const [alreadyMarked] = await marks();
-    for (let i = 0; i < 25; i++) {
-      const current = await next();
-      if (!alreadyMarked.includes(current)) return current;
-    }
-    assert.fail('Tab did not reach an unmarked tree in Rack 1');
+    const current = await next();
+    assert.ok(!alreadyMarked.includes(current), 'Tab reached an unmarked candidate');
+    return current;
   }
   const retain = (id) => p.wait(store(`m.areaView(${json(rack1)}).cropTreeIds.includes(${json(id)}) && !s.busy && !s.lock`), 'Crop mark confirmed', 30000);
   async function selectCandidateInRack(rack) {
@@ -235,7 +236,7 @@ async function lesson(p, pass) {
   const card = await p.js("document.querySelector('[data-tutorial-step]').textContent");
   assert.match(card, /Try the Fast Rhythm on One Tree/);
   assert.doesNotMatch(card, /In Overlays, turn on Show Crop Candidates/);
-  assert.match(card, /Tab.*Right-click.*press C.*Press 1–5.*Press Spacebar.*Approve and Execute/s);
+  assert.match(card, /press Tab.*Right-click.*press C.*Press 1–5.*press Spacebar to add them to the draft Work Plan/s);
   await layout(p);
   await shot(p, 'fast-rhythm');
 
@@ -253,7 +254,7 @@ async function lesson(p, pass) {
   await shot(p, 'crop-rings-off');
   pass('Stand Inspection shows surrounding Crop candidate rings only while enabled, at the same camera pose');
 
-  // Walk the rack with Tab, then test keeping a retained tree via both C and the mouse.
+  // Walk the rack's Crop Trees with Tab (no candidate switch on), then test keeping a retained tree via both C and the mouse.
   await mouse(p, 'left', 0, 0);
   let focal = await selection();
   for (let i = 0; focal !== firstCrop && i < 25; i++) focal = await next();
@@ -340,16 +341,15 @@ async function lesson(p, pass) {
   pass('Banner Re-read fetches authoritative state, clears the lock, refreshes the panel and restores controls without navigation');
 
   await tick();
+  const workRevision = await p.js(store('s.view.source.workRevision'));
   await key(p, ' ');
-  await p.wait(shown('#approve'), 'Spacebar opens the Work Plan');
-  await p.click('#approve');
-  await p.click('#execute');
-  await p.click('#execute-confirm');
-  await p.wait(stepIs('rack1-framework'), 'executed first release', 40000);
-  assert.deepEqual(await p.js(store(`s.view.events.at(-1)?.areas.find(a => a.areaId === ${json(rack2)})?.fells || []`)), []);
+  // Playtest controls pass: one tree's rivals go into the DRAFT Work Plan and the lesson moves on; nothing is approved.
+  await p.wait(stepIs('rack1-framework'), 'drafted first release', 40000);
+  assert.equal(await p.js(store('s.view.source.workRevision')), workRevision, 'nothing executed');
+  assert.equal(await p.js(store('s.view.approved')), null);
   assert.deepEqual((await marks())[1], []);
   await layout(p);
-  pass('The restored 1–5, Spacebar, Approve and Execute workflow advances the lesson with Rack 2 untouched');
+  pass('The restored 1–5 and Spacebar workflow drafts the release and advances the lesson with nothing executed and Rack 2 untouched');
 }
 
 // Scenario 2's four-lens configuration is compiled into the same client. Serve that single scope constant with its

@@ -374,7 +374,8 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
       row('Skipped (marked or protected)', p.skippedCount),
       row('Left out by the 40% limit', p.cappedCount),
       el('p', null, 'Projected basal area removal'),
-      ...p.racks.map(r => row(rackName(r.areaId), r.projectedRemovalPercent + '%')),
+      // Display formatting only: the engine's per-rack percentage at one decimal (38.123456 reads 38.1%).
+      ...p.racks.map(r => row(rackName(r.areaId), fixed(r.projectedRemovalPercent, 1) + '%')),
       ...p.racks.filter(r => r.capNote).map(r => el('p', { class: 'small-note' }, r.capNote)),
       el('p', null, hasQuickMarkWork(p) ? 'Removals stay Pending until you approve the plan.' : 'Nothing new to stage in this scope'),
     ];

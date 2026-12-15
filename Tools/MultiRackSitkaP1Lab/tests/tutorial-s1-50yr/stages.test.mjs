@@ -148,12 +148,19 @@ function passingState(spec, branch = 0) {
         f.workRevision = 4;
         f.cropIds = Array.from({ length: p.min }, (_, i) => 'crop-' + i);
         base.rack1ReleaseLinks = f.cropIds.map((crop, i) => ['rival-' + i, crop]);
-        f.events = [{ workRevision: 4, areas: [{ areaId: 'MA-A', fells: base.rack1ReleaseLinks.map(([id]) => fell(id)) }] }];
+        f.events = [...f.events, { workRevision: 4, areas: [{ areaId: 'MA-A', fells: base.rack1ReleaseLinks.map(([id]) => fell(id)) }] }];
         break;
       case 'rack2ThinningExecuted':
         f.workRevision = 4;
-        f.events = [{ workRevision: 4, areas: [{ areaId: 'MA-B', fells: [{ treeId: 'rival' }] }] }];
+        f.events = [...f.events, { workRevision: 4, areas: [{ areaId: 'MA-B', fells: [{ treeId: 'rival' }] }] }];
         break;
+      // Playtest controls pass: the draft-first ladder reads queued (pending) rivals in Rack 1 and queued orders in Rack 2.
+      case 'rack1CropsQueued':
+        f.cropIds = Array.from({ length: p.min }, (_, i) => 'crop-' + i);
+        base.rack1ReleaseLinks = f.cropIds.map((crop, i) => ['rival-' + i, crop]);
+        f.pending = [...f.pending, ...base.rack1ReleaseLinks.map(([id]) => fell(id))];
+        break;
+      case 'rack2FellsQueued': f.pending = [...f.pending, { areaId: 'MA-B', treeId: 'MA-B-0007', kind: 'Fell' }]; break;
       case 'competitionShownForCropTree': f.cropIds = ['MA-A-0001']; f.competition = { areaId: 'MA-A', report: { targetTreeId: 'MA-A-0001' } }; break;
       case 'pendingFellPresent': f.pending = [fell('MA-A-0002')]; break;
       case 'habitatTreeCountAtLeast': f.habitat = p.min; break;
@@ -213,9 +220,10 @@ for (const stage of STAGES) {
     }
   }
 }
-// The four-step ladder replaces four Stage 1 action cards; the total is unchanged.
-assert.equal(actionSteps, 26);
-ok('all 26 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
+// The four-step ladder replaced four Stage 1 action cards; the playtest controls pass (2026-12-14) adds one more, the single
+// Review, Approve & Execute step after the three drafting steps.
+assert.equal(actionSteps, 27);
+ok('all 27 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
 
 // Stage-specific check behaviour.
 const stepOf = (lesson, id) => lesson.steps.find((s) => s.id === id);
@@ -259,7 +267,8 @@ assert.equal(isCheckable({ any: [{ id: 'nope' }] }), false, 'an unknown id insid
 ok('Stage 3 accepts oak or beech; Stage 4 wants a new oak (queued, or planted with the thinning); Habitat count; any fails closed');
 
 // The thinning steps carry the 20% guardrail for their caution and never a minimum; release targets are low "at least" gates.
-for (const [lesson, id] of [[STAGE_1, 'rack2-thinning'], [STAGE_2, 'execute'], [STAGE_4, 'wave3']]) {
+// Playtest controls pass: Stage 1's guardrail sits on the single Review, Approve & Execute step (the drafting steps cut nothing).
+for (const [lesson, id] of [[STAGE_1, 'thinning-execute'], [STAGE_2, 'execute'], [STAGE_4, 'wave3']]) {
   const step = stepOf(lesson, id);
   assert.equal(step.progress.params.guardrail, 20, lesson.lessonId + '/' + id + ' guardrail');
   assert.ok(!checkIdsOf(step.check).includes('thinningReductionReached'));
@@ -619,6 +628,79 @@ async function startRunner(label, stored) {
 }
 
 {
+  // Playtest controls pass (2026-12-14), through the real runner: the fast-rhythm step needs rivals queued DURING it (the
+  // rivals still queued from "Propose your first release" do not complete it), Finish Rack 1 counts drafted (not executed)
+  // releases, Carry Across completes on queued Rack 2 orders, and only Review, Approve & Execute needs the execution.
+  const lessonId = STAGE_1.lessonId;
+  const before = STAGE_1.steps.slice(0, STAGE_1.steps.findIndex((step) => step.id === 'rack1-first-release')).map((step) => step.id);
+  const crop = { sessionId: 's-now', workRevision: 5, annualRevision: 1, year: 0, cropTreeCount: 1, basalAreaM2PerHa: 50,
+    cropTreeIds: [{ areaId: 'MA-A', ids: [] }, { areaId: 'MA-B', ids: [] }], plantedIds: [], reviewTargetYear: null, seen: {},
+    rack1ReleaseLinks: [['MA-A-0002', 'MA-A-0001']] };
+  const stored = { ...oldShape, activeLessonId: lessonId, lessons: {
+    [lessonId]: { completedStepIds: before, activeStepId: 'rack1-first-release', completed: false, baselines: { crop }, thenSnapshot: null },
+  } };
+  const ctx = await startRunner('draft-first-ladder', stored);
+  const crops = ['MA-A-0001', 'MA-A-0010', 'MA-A-0020', 'MA-A-0030', 'MA-A-0040'];
+  const areasWith = (ids) => [{ areaId: 'MA-A', cropTreeIds: ids, trees: [] }, { areaId: 'MA-B', cropTreeIds: [], trees: [] }];
+  const pend = (...ids) => ids.map((treeId) => ({ areaId: treeId.slice(0, 4), treeId, kind: 'Fell' }));
+  ctx.viewOver = { areas: areasWith(crops), pending: pend('MA-A-0002') };
+  ctx.render(0);
+  ctx.flush();
+  assert.equal(ctx.stepOnCard(), 'rack1-first-release', 'the step-7 rivals still in the draft do not complete the fast rhythm');
+  assert.deepEqual(ctx.progress().lessons[lessonId].baselines['rack1-first-release'].rack1RivalsAtStart, ['MA-A-0002']);
+  const queue = (ref, ...rivals) => {
+    state.batchResult = { kind: 'competitors', areaId: 'MA-A', ref, confirmed: rivals };
+    ctx.viewOver = { ...ctx.viewOver, pending: [...ctx.viewOver.pending, ...pend(...rivals)] };
+    ctx.render(0);
+    ctx.flush();
+  };
+  queue('MA-A-0010', 'MA-A-0011');
+  assert.equal(ctx.stepOnCard(), 'rack1-framework', 'one freshly drafted release completes the fast rhythm, with nothing executed');
+  assert.equal(ctx.viewOver.pending.length, 2);
+  queue('MA-A-0020', 'MA-A-0021');
+  assert.equal(ctx.stepOnCard(), 'rack1-framework', 'three Rack 1 Crop Trees drafted: not yet four');
+  const card = ctx.nodes.get('learn-step');
+  assert.ok(/Rack 1 Crop Trees with rivals in the draft Work Plan: 3 of 4/.test(textOf(card)));
+  queue('MA-A-0030', 'MA-A-0031');
+  assert.equal(ctx.stepOnCard(), 'rack2-thinning', 'four drafted Rack 1 releases finish Rack 1 without an execution');
+  ctx.viewOver = { ...ctx.viewOver, pending: [...ctx.viewOver.pending, { areaId: 'MA-B', treeId: 'MA-B-0007', kind: 'Fell' }] };
+  ctx.render(0);
+  ctx.flush();
+  assert.equal(ctx.stepOnCard(), 'thinning-execute', 'a queued Rack 2 order carries the thinning across');
+  const executed = { workRevision: 6, areas: [
+    { areaId: 'MA-A', fells: ctx.viewOver.pending.filter((o) => o.areaId === 'MA-A').map(({ treeId }) => ({ treeId })) },
+    { areaId: 'MA-B', fells: [{ treeId: 'MA-B-0007' }] }] };
+  ctx.viewOver = { ...ctx.viewOver, approved: { orders: ctx.viewOver.pending }, pending: [] };
+  ctx.render(0);
+  ctx.flush();
+  assert.equal(ctx.stepOnCard(), 'thinning-execute', 'an approved but unexecuted plan does not finish the step');
+  ctx.viewOver = { ...ctx.viewOver, approved: null, pending: [], events: [executed],
+    source: { ecologicalYear: 0, annualRevision: 1, workRevision: 6, areaIds: RACKS.join(',') } };
+  ctx.render(0);
+  ctx.flush();
+  assert.equal(ctx.stepOnCard(), 'advance1', 'one execution of both racks completes Review, Approve & Execute');
+  state.batchResult = null;
+  ok('draft-first Stage 1 ladder: fresh fast-rhythm release, four drafted Rack 1 releases, queued Rack 2, then one execution');
+}
+
+{
+  // The first-Crop-Tree steps (5-7) tell the page to keep new Crop Trees in Rack 1; later steps do not.
+  const lessonId = STAGE_1.lessonId;
+  const guarded = STAGE_1.steps.filter((step) => step.cropRackOnly === 1).map((step) => step.id);
+  assert.deepEqual(guarded, ['crop', 'competitors', 'mark']);
+  const completedStepIds = STAGE_1.steps.slice(0, STAGE_1.steps.findIndex((step) => step.id === 'mark')).map((step) => step.id);
+  const stored = { ...oldShape, activeLessonId: lessonId, lessons: {
+    [lessonId]: { completedStepIds, activeStepId: 'mark', completed: false, baselines: {}, thenSnapshot: null } } };
+  const ctx = await startRunner('crop-rack-guard', stored);
+  ctx.viewOver = {};
+  ctx.render(0);
+  const cardOf = () => findAll(ctx.nodes.get('learn-step'), (node) => node.getAttribute('data-tutorial-step') !== null)[0];
+  assert.equal(ctx.stepOnCard(), 'mark');
+  assert.equal(cardOf().getAttribute('data-tutorial-crop-rack'), '1', 'step 7 carries the Rack 1 guard to the page');
+  ok('Scenario 1 steps 5-7 (crop, competitors, mark) carry the Rack 1 Crop Tree guard on their step card');
+}
+
+{
   // A player mid-way through the OLD Chapter 1 (removed step ids, stale active step) opens the new build.
   const ctx = await startRunner('stale', oldShape);
   ctx.render(0);
@@ -681,8 +763,8 @@ async function startRunner(label, stored) {
   const waveBase = { sessionId: 's-now', workRevision: 5, annualRevision: 1, year: 0, cropTreeCount: 2, basalAreaM2PerHa: 50,
     cropTreeIds: [], plantedIds: [], reviewTargetYear: null, seen: {} };
   const stored = { schemaVersion: 1, opening: 'guided', activeLessonId: '01-reading-releasing', simplifyOverride: false, lessons: {
-    '01-reading-releasing': { completedStepIds: ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat', 'inspect', 'rack1-first-release', 'rack1-framework'],
-      completed: false, activeStepId: 'rack2-thinning', baselines: { crop: waveBase, 'rack2-thinning': waveBase }, thenSnapshot: null } } };
+    '01-reading-releasing': { completedStepIds: ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat', 'inspect', 'rack1-first-release', 'rack1-framework',
+      'rack2-thinning'], completed: false, activeStepId: 'thinning-execute', baselines: { crop: waveBase, 'thinning-execute': waveBase }, thenSnapshot: null } } };
   const ctx = await startRunner('guardrail', stored);
   ctx.viewOver = { pending: [fell('MA-A-0101'), fell('MA-A-0102')] };
   const cardFor = (afterBasalArea) => {
@@ -694,7 +776,7 @@ async function startRunner(label, stored) {
   };
   const caution = (card) => findAll(card, (node) => node.getAttribute('data-tutorial-guardrail') !== null)[0] || null;
   let card = cardFor(39);
-  assert.equal(ctx.stepOnCard(), 'rack2-thinning');
+  assert.equal(ctx.stepOnCard(), 'thinning-execute');
   assert.ok(caution(card), 'a 22% plan shows the caution');
   assert.equal(caution(card).getAttribute('data-tutorial-guardrail'), 'plan');
   assert.equal(caution(card).getAttribute('data-tutorial-guardrail-percent'), '22.0');
@@ -704,7 +786,7 @@ async function startRunner(label, stored) {
   card = cardFor(45);
   assert.match(textOf(card), /15–20% is a guide/, 'the band is guidance');
   assert.doesNotMatch(textOf(card), /minimum|target|under the/i, 'nothing on the card asks for more cutting');
-  assert.equal(ctx.stepOnCard(), 'rack2-thinning', 'the caution never changes the step');
+  assert.equal(ctx.stepOnCard(), 'thinning-execute', 'the caution never changes the step');
   ok('the first-thinning card cautions only above the 20% guardrail and never asks for a minimum');
 }
 {
