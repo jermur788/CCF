@@ -715,27 +715,14 @@
           <div class="si-row si-modes" role="group" aria-label="Prototype switcher">
             <button type="button" data-mode="base" title="Current Baseline">Baseline</button>
             <button type="button" data-mode="A" title="Soften foliage in the line of sight to another inspected tree"><b>A</b> Sightlines</button>
-            <button type="button" data-mode="B" title="Cut through the canopy from above"><b>B</b> Slice</button>
-            <button type="button" data-mode="C" title="Spread the trees around their true stem positions"><b>C</b> Spread</button>
             <button type="button" data-mode="D" title="Look along the forest floor"><b>D</b> Under canopy</button>
-            <button type="button" data-mode="E" title="Hide every crown in this part of the stand and compare the stems"><b>E</b> Stems only</button>
+            <button type="button" data-mode="E" title="Compare stems with or without bare branches"><b>E</b> Stems</button>
             <button type="button" data-mode="F" title="Compare trees at one scale, with a plan of their actual positions"><b>F</b> Line-up</button>
             <button type="button" data-mode="G" title="Explore the model as a cloud of points. Hover for full foliage."><b>G</b> Scan</button>
-            <button type="button" data-mode="H" title="Look straight up and preview what each rival hides"><b>H</b> Sky lens</button>
           </div>
           <div class="si-row si-options">
             <label id="si-outline">Ghost outline <select id="si-ghost"><option value="ivory">Ivory</option><option value="ink">Ink</option><option value="mist">Ice blue</option></select></label>
-            <div class="si-group" id="si-sky" hidden>
-              <button type="button" id="si-reset-sky" title="Return to the starting viewpoint beside the focal tree">Reset eye</button>
-              <div id="si-treatment" class="si-group" role="group" aria-label="Sky lens appearance">
-                <button type="button" data-sky-style="natural" title="Reveal the trees behind the rival in their own colours">Natural</button>
-                <button type="button" data-sky-style="highlight" title="Show new sky in gold and newly visible trees in turquoise">Highlight</button>
-                <button type="button" data-sky-style="changes" id="si-gaps" title="Dim the parts that stay the same">Changes only</button>
-              </div>
-              <label for="si-wipe">Before</label>
-              <input id="si-wipe" type="range" min="0" max="100" step="1" value="100" aria-label="Reveal the preview from left to right" title="Drag here or across the sky to compare the two views">
-              <label for="si-wipe">Preview</label>
-            </div>
+            <button type="button" id="si-branches" aria-pressed="false" title="Show the bare branches of all trees in the inspection" hidden>Branches off</button>
             <div class="si-group" id="si-lineup" hidden>
               <button type="button" id="si-full">Full crowns</button>
               <button type="button" id="si-wood">Wood only</button>
@@ -754,13 +741,6 @@
             <output id="si-band-level" for="si-band"></output>
             <span>Hover to reveal a crown</span>
           </div>
-          <div class="si-extra" id="si-slice" hidden>
-            <output for="si-height" id="si-level"></output>
-            <input id="si-height" aria-label="Slice height in metres" type="range" min="0.5" step="0.1">
-            <button type="button" id="si-focal" title="Slice at Focal Crown">Focal crown</button>
-            <button type="button" id="si-tops" title="Slice at Rival Tops">Rival tops</button>
-          </div>
-          <span class="si-extra" id="si-scale" hidden></span>
           <span id="crop-inspect-counts" class="sr-only"></span>
         </div>
         <div class="si-extra" id="si-camera" hidden>
@@ -770,9 +750,10 @@
           </div>
           <div id="si-lift">
             <label for="si-eye">Camera height</label>
-            <output for="si-eye" id="si-eye-level">1.65 m</output>
-            <input id="si-eye" type="range" min="0.5" max="15" step="0.05" value="1.65" aria-label="Camera height above ground in metres">
-            <button type="button" id="si-reset-eye" title="Reset camera height to 1.65 m">Eye level</button>
+            <output for="si-eye" id="si-eye-level">6.00 m</output>
+            <input id="si-eye" type="range" min="0.5" max="15" step="0.05" value="6" aria-label="Camera height above ground in metres">
+            <button type="button" id="si-reset-eye">Reset to 6 m</button>
+            <button type="button" id="si-eye-preset" title="Lower the camera to 1.65 m">Eye level</button>
           </div>
         </div>
         <p id="crop-inspect-context" class="ov-pill crop-inspect-note crop-inspect-context" hidden></p>

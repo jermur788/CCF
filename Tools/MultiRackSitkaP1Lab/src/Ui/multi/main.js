@@ -87,7 +87,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   function inspectionModel(target, frame) {
     const radius = review.options.mode === 'base' ? undefined : previewRadius(target.item);
     const model = buildTurntableModel(cropInspectFrameData(target, frame), target.treeId, { neighbourRadiusM: radius });
-    if (model) review.modelChanged(model, mapRenderer.drawnCrownBase(target.treeId), hasReviewPair());
+    if (model) review.modelChanged(model, hasReviewPair());
     return model;
   }
 
@@ -3984,7 +3984,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     // The local launcher already created this stand. Reloading never replaces or marks a tree.
     if (new URLSearchParams(location.search).get('inspect') !== 'mixed' || !hasReviewPair() || state.inspection) return;
     const mode = new URLSearchParams(location.search).get('mode');
-    if (['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'base'].includes(mode)) review.options.mode = mode;
+    if (['A', 'D', 'E', 'F', 'G', 'base'].includes(mode)) review.options.mode = mode;
     byId('intro-screen').close();
     return handleInspectTreeRequest({ areaId: 'MA-B', treeId: 'MA-B-0055' });
   });

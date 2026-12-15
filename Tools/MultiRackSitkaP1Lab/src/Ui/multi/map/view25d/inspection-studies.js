@@ -305,32 +305,21 @@ export function createStudy(mode, track, addBatch, solidMaterial, copyStemFits) 
   return { add, draw };
 }
 
-// The two plan views share one north-up projection and the same footprint, badge and
-// designation renderer. Mapping an eye position back into the stand uses its inverse.
-export function groundPlan({ items, preview }, layout, colours, x, y, size, eye = null) {
+// True positions stay separate from the comparison bases. Use the same footprint and
+// designation renderer as the main view, clipped to the plan's frame.
+function locationPlan(input, layout, colours, frame, selected, escapeXml) {
+  const { items, viewport, preview } = input;
+  const { planX: x, planWidth: size, base, large } = frame;
+  const y = viewport.top + (large ? 59 : 43);
   const centre = items[0];
-  const eyeExtent = eye ? Math.max(Math.abs(eye.x - centre.x), Math.abs(eye.z - centre.z)) : 0;
-  const extent = Math.max(7, eyeExtent, ...items.filter(t => comparison(t) || t.selected || t.candidate).map(t =>
+  const extent = Math.max(7, ...items.filter(t => comparison(t) || t.selected || t.candidate).map(t =>
     Math.max(Math.abs(t.x - centre.x), Math.abs(t.z - centre.z)) + t.radiusM));
   const scale = (size / 2 - 12) / extent;
   const cx = x + size / 2, cy = y + size / 2;
   const project = (u, _, v) => ({ x: cx + (u - centre.x) * scale, y: cy + (v - centre.z) * scale });
   const box = { width: x + size, height: y + size, left: x, top: y, right: 0, bottom: 4 };
   const visible = items.filter(t => Math.abs(t.x - centre.x) <= extent && Math.abs(t.z - centre.z) <= extent);
-  const at = eye && project(eye.x, 0, eye.z);
-  const reserved = at ? [{ left: at.x - 10, top: at.y - 10, w: 20, h: 20 }] : [];
-  const marks = previewMarks({ items: visible, preview, project, viewport: box, cut: Infinity }, layout, colours, new Map(), reserved);
-  function unproject(u, v) {
-    if (Math.abs(u - cx) > size / 2 - 12 || Math.abs(v - cy) > size / 2 - 12) return null;
-    return { x: centre.x + (u - cx) / scale, z: centre.z + (v - cy) / scale };
-  }
-  return { marks, project, unproject, scale, cx, cy };
-}
-
-function locationPlan(input, layout, colours, frame, selected, escapeXml) {
-  const { planX: x, planWidth: size, base, large } = frame;
-  const y = input.viewport.top + (large ? 59 : 43);
-  const { marks, project, scale, cx, cy } = groundPlan(input, layout, colours, x, y, size);
+  const marks = previewMarks({ items: visible, preview, project, viewport: box }, layout, colours, new Map(), []);
   const anchor = project(selected.x, 0, selected.z);
   const s = large ? 14 : 12;
   const below = y + size;

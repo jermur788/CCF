@@ -10,7 +10,6 @@ import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
-import { previewSpread } from './inspection-preview.js';
 import { scanWindow } from './inspection-studies.js';
 import { competitorToggleFor } from './competitor-badges.js';
 import { overlaySceneKey } from './overlays/registry.js';
@@ -518,26 +517,6 @@ export function createView25dRenderer() {
 
   function drawStudy(ins) {
     ins.layer.study.draw(renderer, camera, inspectionViewport(ins), ins.layer.overlayItems(), ins.preview, poseNow().azimuthRad, ins.hoverId);
-  }
-
-  // The lens and its plan are both drawn on the canvas. A press started on
-  // either stays a camera gesture, even if it ends on a rival badge.
-  function moveSkyEye(ins, point) {
-    if (!point || (ins.preview.skyEye?.x === point.x && ins.preview.skyEye.z === point.z)) return;
-    ins.preview.skyEye = ins.previewOptions.skyEye = point;
-    drawStudy(ins);
-    refreshInspectOverlay(ins);
-  }
-
-  function moveSkyPointer(ins, gesture, p) {
-    const sky = ins.overlayResult.sky;
-    if (gesture === 'eye') return moveSkyEye(ins, sky.eyeAt(p.x, p.y, true));
-    const wipe = sky.wipeAt(p.x);
-    if (wipe === ins.preview.wipe) return;
-    ins.preview.wipe = ins.previewOptions.wipe = wipe;
-    byId('si-wipe').value = Math.round(wipe * 100);
-    drawStudy(ins);
-    refreshInspectOverlay(ins);
   }
 
   // Only the two point projections and the plane move. Leave the hit targets, footprint
@@ -1577,7 +1556,6 @@ export function createView25dRenderer() {
       } : null,
       preview: ins.preview,
       controlBox: ins.controlBox,
-      cutHeight: ins.layer.cutHeight,
       // View pixels plus depth (normalised device z: smaller is nearer the camera), so the nearest drawn crown wins a click.
       project: (x, y, z) => {
         overlayPoint.set(x, y, z).project(view);
@@ -1620,11 +1598,6 @@ export function createView25dRenderer() {
     setTreeCursor(Boolean(clickId) && targets.some((t) => t.treeId === clickId && t.role === 'rival') && !presses.active);
     if (id === ins.hoverId) return id;
     ins.hoverId = id;
-    // Keep a single what-if visible when the pointer leaves for the wipe slider.
-    // Once there is a draft, moving off the rival always returns to that draft.
-    if (ins.preview?.mode === 'H' && targets.some(t => t.treeId === id && t.role === 'rival')) {
-      ins.preview.skyTree = ins.previewOptions.skyTree = id;
-    }
     if (ins.layer?.study) drawNow();
     else refreshInspectOverlay(ins);
     return id;
@@ -1719,7 +1692,7 @@ export function createView25dRenderer() {
   function settleInspection(ins) {
     ins.phase = 'open';
     ins.keyGoal = null;
-    controls.enabled = ins.preview?.mode !== 'H';
+    controls.enabled = true;
     drawNow();
   }
 
@@ -1757,7 +1730,7 @@ export function createView25dRenderer() {
     const ins = {
       model: spec.model,
       preview: spec.preview && spec.preview.mode !== 'base' ? { ...spec.preview } : null,
-      // The bar updates the presets on retarget. Keep a separate snapshot for the current drawing.
+      // The bar can change its options on retarget. Keep a snapshot for the current drawing.
       previewOptions: spec.preview,
       reviewAngle: spec.reviewAngle,
       measureInsets: spec.measureInsets,
@@ -1809,7 +1782,7 @@ export function createView25dRenderer() {
       overlayResult: null,
       overlayTopPx: null,
     };
-    if (ins.preview) ins.blowUp = spreadFor(ins);
+    if (ins.preview) ins.blowUp = 1;
     if (ins.crownAidPaused) primitives.setCrownOpacity(false); // before the fader records and the layer clones the materials
     inspection = ins;
     // The overlay only draws over the canvas.
@@ -1838,18 +1811,13 @@ export function createView25dRenderer() {
     overhead = false;
     controls.minPolarAngle = Math.min(from.polarRad, MIN_POLAR_RAD, goal.polarRad);
     flyInspection(ins, from, goal, ins.progress, 1, ins.reducedMotion ? 0 : duration, () => {
-      controls.minPolarAngle = ins.preview?.mode === 'B' ? OVERHEAD_POLAR_RAD : MIN_POLAR_RAD;
+      controls.minPolarAngle = MIN_POLAR_RAD;
       settleInspection(ins);
     });
   }
 
-  function spreadFor(ins) {
-    if (!ins.preview) return DEFAULT_BLOW_UP;
-    return ins.preview.mode === 'C' ? previewSpread(ins.model.crop) : 1;
-  }
-
   function specialCamera(preview) {
-    return ['B', 'E', 'F', 'G', 'H'].includes(preview?.mode) || (preview?.mode === 'D' && preview.low);
+    return ['E', 'F', 'G'].includes(preview?.mode) || (preview?.mode === 'D' && preview.low);
   }
 
   // Keep the orbit pivot on the inspected stem. Offset the orthographic frame
@@ -1885,19 +1853,17 @@ export function createView25dRenderer() {
     if (!ins.previewOptions) return inspectionPose(ins, ins.viewMode, azimuth, polar);
     centreComparison(ins);
     const low = ins.preview?.mode === 'D' && ins.preview.low;
-    const slice = ins.preview?.mode === 'B';
     if (ins.preview?.mode === 'G') polar = 1.14;
     controls.maxPolarAngle = low ? EYE_POLAR + 0.55 : MAX_POLAR_RAD;
-    controls.minPolarAngle = slice ? OVERHEAD_POLAR_RAD : MIN_POLAR_RAD;
-    const pose = inspectionPose(ins, ins.viewMode, azimuth, slice ? OVERHEAD_POLAR_RAD : low ? EYE_POLAR : Math.min(polar ?? DEFAULT_POLAR_RAD, MAX_POLAR_RAD));
+    controls.minPolarAngle = MIN_POLAR_RAD;
+    const pose = inspectionPose(ins, ins.viewMode, azimuth, low ? EYE_POLAR : Math.min(polar ?? DEFAULT_POLAR_RAD, MAX_POLAR_RAD));
     const free = inspectionFreeArea(ins);
-    if (low || slice) {
-      const halfHeight = low ? 6.1 : 7.8;
-      pose.y = sampleTargetGroundY(pose.x, pose.z) + (low ? ins.preview.eyeHeight : 0);
-      pose.zoom = Math.min(MAX_ZOOM, baseHalfHeight * free.height / (free.h * halfHeight));
-      if (low) ins.eyeZoom = pose.zoom;
+    if (low) {
+      pose.y = sampleTargetGroundY(pose.x, pose.z) + ins.preview.eyeHeight;
+      pose.zoom = Math.min(MAX_ZOOM, baseHalfHeight * free.height / (free.h * 6.1));
+      ins.eyeZoom = pose.zoom;
     } else {
-      const height = ins.preview?.mode === 'E' && ins.layer
+      const height = ins.preview?.mode === 'E' && !ins.preview.branches && ins.layer
         ? Math.max(0, ...ins.layer.overlayItems().filter(t => !t.outer).map(t => t.crownBaseM ?? 0))
         : Math.max(ins.model.crop.heightM, ...ins.model.competitors.map(c => c.tree.heightM), ...ins.model.neighbours.map(t => t.heightM));
       const margin = ins.preview?.mode === 'G' ? .4 : 1.6;
@@ -1915,14 +1881,17 @@ export function createView25dRenderer() {
     const next = settings.mode === 'base' ? null : { ...settings };
     const modeChanged = previous?.mode !== next?.mode;
     if (modeChanged && !model) return;
-    const cameraChanged = specialCamera(previous) !== specialCamera(next) || (modeChanged && specialCamera(next));
+    // Branches need the full tree height. Keep the current viewing angle and
+    // rebuild only the inspection copies, using the same subject and draft.
+    const branchesChanged = !modeChanged && next?.mode === 'E' && previous.branches !== next.branches;
+    const cameraChanged = branchesChanged || specialCamera(previous) !== specialCamera(next) || (modeChanged && specialCamera(next));
     ins.insets = inspectionInsetsOf(insets);
     ins.preview = next;
     if (modeChanged || cameraChanged) ins.hoverId = null;
-    if (modeChanged) {
+    if (modeChanged || branchesChanged) {
       detachInspectionScene();
-      ins.model = model;
-      ins.blowUp = spreadFor(ins);
+      if (modeChanged) ins.model = model;
+      ins.blowUp = next ? 1 : DEFAULT_BLOW_UP;
       attachInspectionScene();
     } else {
       ins.layer?.updatePreview(next);
@@ -1931,7 +1900,7 @@ export function createView25dRenderer() {
       ins.overlayTopPx = null; // Switching to Overview folds away the height slider.
       if (!specialCamera(previous)) ins.overview = poseNow();
       const from = poseNow();
-      const goal = comparisonPose(ins, from.azimuthRad, DEFAULT_POLAR_RAD);
+      const goal = comparisonPose(ins, from.azimuthRad, branchesChanged ? from.polarRad : DEFAULT_POLAR_RAD);
       if (!specialCamera(next) && ins.overview) Object.assign(goal, ins.overview);
       cancelInspectionFlight(ins);
       applyPose(goal, ins.distance);
@@ -1950,7 +1919,7 @@ export function createView25dRenderer() {
     detachInspectionScene();
     ins.model = model;
     if (ins.preview) ins.preview = { ...ins.previewOptions };
-    if (ins.previewOptions) ins.blowUp = spreadFor(ins);
+    if (ins.previewOptions) ins.blowUp = ins.preview ? 1 : DEFAULT_BLOW_UP;
     if (moveCamera) ins.overview = null;
     ins.hoverId = null;
     attachInspectionScene();
@@ -2112,13 +2081,6 @@ export function createView25dRenderer() {
     if (!ins || ins.phase !== 'open') return false;
     const step = cameraKeyStep(key, modifiers);
     if (!step) return false;
-    if (ins.overlayResult?.sky) {
-      const direction = CAMERA_PAN_KEYS[key.toLowerCase()];
-      if (!direction) return false;
-      const [north, east] = direction;
-      moveSkyEye(ins, ins.overlayResult.sky.stepEye(east, -north));
-      return true;
-    }
     const now = poseNow();
     const base = ins.keyGoal || now;
     const { w, h } = containerSize();
@@ -2388,16 +2350,7 @@ export function createView25dRenderer() {
       hoverHold = null;
       hideHover('pointerdown');
       setTreeCursor(false); // let the stylesheet show grabbing while a button is held
-      const press = presses.down(event);
-      const sky = inspection?.overlayResult?.sky;
-      if (sky && press && inspection.phase === 'open') {
-        canvasEl.setPointerCapture(event.pointerId);
-        if (event.button !== 0) return;
-        const p = inspectLocalPoint(event.clientX, event.clientY);
-        if (sky.inLens(p.x, p.y)) press.skyGesture = 'wipe';
-        else if (!inspectPick(inspection, p, true) && sky.eyeAt(p.x, p.y)) press.skyGesture = 'eye';
-        if (press.skyGesture) moveSkyPointer(inspection, press.skyGesture, p);
-      }
+      presses.down(event);
     };
     onPointerMove = (event) => {
       pointerOverCanvas = true;
@@ -2406,10 +2359,6 @@ export function createView25dRenderer() {
       if (hoverHold && event.buttons === 0 && event.clientX === hoverHold.x && event.clientY === hoverHold.y) return;
       hoverHold = null;
       presses.move(event);
-      if (presses.active?.skyGesture && inspection?.overlayResult?.sky && event.pointerId === presses.active.pointerId) {
-        moveSkyPointer(inspection, presses.active.skyGesture, inspectLocalPoint(event.clientX, event.clientY));
-        return;
-      }
       // Any held button means a drag (orbit / pan) or a click in progress: no hover pill while it lasts.
       if (event.buttons !== 0) { hideHover('drag'); setTreeCursor(false); return; }
       hoverPending = { x: event.clientX, y: event.clientY };
@@ -2507,13 +2456,8 @@ export function createView25dRenderer() {
         if (start) middleInspectAt(event.clientX, event.clientY, Math.hypot(event.clientX - start.x, event.clientY - start.y));
         return;
       }
-      const skyGesture = presses.active?.skyGesture;
       const press = presses.up(event);
       if (press.kind === 'none') return;
-      if (skyGesture) {
-        if (inspection?.overlayResult?.sky) moveSkyPointer(inspection, skyGesture, inspectLocalPoint(event.clientX, event.clientY));
-        return;
-      }
       lastPointer = { x: event.clientX, y: event.clientY };
       refreshCursorSoon(); // also after a 'released' chord, so the cursor does not stay on grab
       if (press.kind === 'released') return;
@@ -3035,7 +2979,6 @@ export function createView25dRenderer() {
     getDiagnostics,
     // Optional extension beyond the MapRenderer contract (the 2D renderer has none of these; main.js checks before use).
     openCropInspection,
-    drawnCrownBase(id) { return currentBuild?.assetLayer?.records.find(t => t.treeId === id)?.dims?.crownBaseM; },
     setInspectionPreview,
     moveInspectionBand,
     retargetCropInspection,

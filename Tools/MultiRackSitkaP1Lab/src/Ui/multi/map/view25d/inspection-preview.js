@@ -6,21 +6,13 @@ export function previewRadius(tree) {
   return Math.min(20, Math.max(9.5, 5 + tree.radiusM * 1.65 + tree.heightM * 0.13));
 }
 
-export function previewSpread(tree) {
-  return Math.min(3.4, 1 + tree.radiusM * 0.56 + tree.heightM * 0.014);
-}
-
 export function previewControls(bar, change, candidate, jump, moveBand) {
   const find = id => bar.querySelector('#si-' + id);
   const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
   const eye = find('eye');
   const band = find('band');
-  const options = { mode: 'A', outline: 'ivory', rings: true, low: true, slice: null, eyeHeight: eye.valueAsNumber,
-    woodOnly: false, band: band.valueAsNumber, wipe: 1, skyStyle: 'highlight', skyEye: null, skyTree: null };
-  find('wipe').addEventListener('input', () => {
-    options.wipe = find('wipe').valueAsNumber / 100;
-    change();
-  });
+  const options = { mode: 'A', outline: 'ivory', rings: true, low: true, branches: false, eyeHeight: eye.valueAsNumber,
+    woodOnly: false, band: band.valueAsNumber };
   let sweepFrame = null;
   function stopSweep() {
     if (sweepFrame !== null) cancelAnimationFrame(sweepFrame);
@@ -51,17 +43,6 @@ export function previewControls(bar, change, candidate, jump, moveBand) {
   }
   band.addEventListener('input', () => { stopSweep(); readBand(); moveBand(options.band); });
   let subject = null;
-  let preset = 'tops';
-  let focalLevel;
-  let topsLevel;
-
-  function setLevel(metres) {
-    find('height').value = metres;
-    options.slice = Number(find('height').value);
-    find('level').value = options.slice.toFixed(1) + ' m';
-    pressed(find('focal'), preset === 'focal');
-    pressed(find('tops'), preset === 'tops');
-  }
 
   function sync() {
     const { mode, rings, low } = options;
@@ -69,15 +50,15 @@ export function previewControls(bar, change, candidate, jump, moveBand) {
     find('ghost').disabled = find('rings').disabled = mode === 'base';
     pressed(find('rings'), mode !== 'base' && rings);
     find('rings').textContent = 'Crown rings ' + (mode !== 'base' && rings ? 'on' : 'off');
-    find('slice').hidden = mode !== 'B';
-    find('scale').hidden = mode !== 'C';
+    const branches = find('branches');
+    branches.hidden = mode !== 'E';
+    pressed(branches, options.branches);
+    branches.textContent = options.branches ? 'Branches on' : 'Branches off';
     find('camera').hidden = mode !== 'D';
     find('lift').hidden = !low;
     pressed(find('low'), low);
     pressed(find('high'), !low);
-    find('outline').hidden = mode === 'F' || mode === 'H';
-    find('sky').hidden = mode !== 'H';
-    for (const b of find('treatment').children) pressed(b, b.dataset.skyStyle === options.skyStyle);
+    find('outline').hidden = mode === 'F';
     find('lineup').hidden = mode !== 'F';
     pressed(find('wood'), options.woodOnly);
     pressed(find('full'), !options.woodOnly);
@@ -85,27 +66,15 @@ export function previewControls(bar, change, candidate, jump, moveBand) {
     if (mode !== 'G') stopSweep();
   }
 
-  // The cut follows the existing model's lower crown joint if the server doesn't record a pruning height.
-  function modelChanged(model, drawnCrownBase, hasExamples) {
+  function modelChanged(model, hasExamples) {
     const tree = model.crop;
     if (subject !== tree.treeId) {
       stopSweep();
-      preset = 'tops';
       subject = tree.treeId;
-      options.skyEye = options.skyTree = null;
     }
-    const heights = model.competitors.map(c => c.tree.heightM);
-    focalLevel = tree.crownBaseM ?? drawnCrownBase ?? tree.heightM;
-    find('focal').title = tree.crownBaseM != null ? 'Slice at recorded crown base' :
-      drawnCrownBase != null ? 'Slice at the lower crown joint of the displayed model' : 'Crown base unavailable';
-    find('focal').disabled = tree.crownBaseM == null && drawnCrownBase == null;
-    topsLevel = heights.length ? Math.max(...heights) : tree.heightM;
-    find('height').max = Math.ceil(Math.max(tree.heightM, topsLevel, ...model.neighbours.map(t => t.heightM))) + 1;
-    band.max = find('height').max;
+    band.max = Math.ceil(Math.max(tree.heightM, ...model.competitors.map(c => c.tree.heightM),
+      ...model.neighbours.map(t => t.heightM))) + 1;
     readBand();
-    find('tops').disabled = !heights.length;
-    setLevel(preset === 'focal' ? focalLevel : preset === 'tops' ? topsLevel : options.slice);
-    find('scale').textContent = previewSpread(tree).toFixed(1) + '× spread · lines lead to true bases';
     find('jump').hidden = !hasExamples;
     for (const b of find('jump').children) pressed(b, b.dataset.jump === tree.treeId);
     sync();
@@ -117,19 +86,14 @@ export function previewControls(bar, change, candidate, jump, moveBand) {
     if (b.dataset.candidate) return candidate(b.dataset.candidate);
     if (b.dataset.jump) return jump(b.dataset.jump);
     if (b.dataset.mode) options.mode = b.dataset.mode;
-    else if (b === find('reset-sky')) options.skyEye = null;
-    else if (b.dataset.skyStyle) options.skyStyle = b.dataset.skyStyle;
+    else if (b === find('branches')) options.branches = !options.branches;
     else if (b === find('sweep')) return sweep();
     else if (b === find('full') || b === find('wood')) options.woodOnly = b === find('wood');
     else if (b === find('rings')) options.rings = !options.rings;
     else if (b === find('low') || b === find('high')) options.low = b === find('low');
-    else if (b === find('reset-eye')) {
-      eye.value = eye.defaultValue;
+    else if (b === find('reset-eye') || b === find('eye-preset')) {
+      eye.value = b === find('reset-eye') ? eye.defaultValue : '1.65';
       return updateEyeHeight();
-    }
-    else if (b === find('tops') || b === find('focal')) {
-      preset = b === find('tops') ? 'tops' : 'focal';
-      setLevel(preset === 'tops' ? topsLevel : focalLevel);
     } else return;
     sync();
     change(Boolean(b.dataset.mode));
@@ -140,11 +104,6 @@ export function previewControls(bar, change, candidate, jump, moveBand) {
     change();
   }
   eye.addEventListener('input', updateEyeHeight);
-  find('height').addEventListener('input', () => {
-    preset = null;
-    setLevel(find('height').value);
-    change();
-  });
   find('ghost').addEventListener('change', () => {
     options.outline = find('ghost').value;
     change();
@@ -234,33 +193,28 @@ export function leafWindow(items, project, pxPerM) {
 }
 
 // Hook only the inspection's cloned materials. Wood does not receive the sightline shader.
-// B uses a common world-space plane. E uses a different joint on each instance.
-// Both cut colour, silhouette IDs and trunk peek alike.
-export function previewShader(material, cut, sight = null, treeIndices = []) {
+// With branches off, clip colour, silhouette IDs and trunk peek at each stem's joint.
+export function previewShader(material, sight = null, treeIndices = []) {
   const original = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   const id = material.isShaderMaterial;
-  material.customProgramCacheKey = () => key + (sight ? '-window-' + treeIndices.join('-') : cut.perStem ? '-stems' : '-slice');
+  material.customProgramCacheKey = () => key + (sight ? '-window-' + treeIndices.join('-') : '-stems');
   material.onBeforeCompile = function(shader, renderer) {
     original.call(this, shader, renderer);
     const vertex = id ? 'gl_Position = projectionMatrix * modelViewMatrix * mvPosition;' : '#include <project_vertex>';
-    let declaration = sight
+    const declaration = sight
       ? 'varying vec3 vEye; flat varying int vTree;'
-      : (id ? 'out' : 'varying') + ' float vAltitude;';
-    let assign = sight
+      : (id ? 'out float vAltitude; in' : 'varying float vAltitude; attribute') + ' float stemLimit;';
+    const assign = sight
       ? 'vEye = mvPosition.xyz; vTree = int[' + treeIndices.length + '](' + treeIndices.join(',') + ')[gl_InstanceID];'
-      : 'vAltitude = (modelMatrix * ' + (id ? 'mvPosition' : 'instanceMatrix * vec4(transformed,1.0)') + ').y;';
-    if (cut?.perStem) {
-      declaration += (id ? 'in' : 'attribute') + ' float stemLimit;';
-      assign += 'vAltitude = stemLimit > 0.0 ? vAltitude - instanceMatrix[3].y - stemLimit : -1.0;';
-    }
+      : 'vAltitude = (modelMatrix * ' + (id ? 'mvPosition' : 'instanceMatrix * vec4(transformed,1.0)') + ').y;' +
+        'vAltitude = stemLimit > 0.0 ? vAltitude - instanceMatrix[3].y - stemLimit : -1.0;';
     shader.vertexShader = declaration + '\n' + shader.vertexShader.replace(vertex, vertex + '\n' + assign);
     if (sight) Object.assign(shader.uniforms, sight.uniforms);
-    else shader.uniforms.uCut = cut;
-    const prefix = sight ? windowShader : (id ? 'in' : 'varying') + ' float vAltitude; uniform float uCut;';
+    const prefix = sight ? windowShader : (id ? 'in' : 'varying') + ' float vAltitude;';
     const discard = sight
       ? 'if (fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711,0.00584)))) < otherTree() * 0.88) discard;'
-      : 'if (vAltitude > uCut) discard;';
+      : 'if (vAltitude > 0.0) discard;';
     shader.fragmentShader = prefix + '\n' + shader.fragmentShader.replace(/void main\s*\(\s*\)\s*\{/, match => match + '\n' + discard);
   };
 }
@@ -268,34 +222,34 @@ export function previewShader(material, cut, sight = null, treeIndices = []) {
 // The real terrain and the real tree meshes project through the same camera.
 // Draw the footprint edges last so the smaller footprint survives even under a solid oak.
 export function previewMarks(input, layout, colours, silhouettes, reserved, silhouetteOf) {
-  const { preview, items, project, viewport, cut } = input;
+  const { preview, items, project, viewport } = input;
   const rings = [], shells = [], labels = [], badges = new Map(), stems = [];
   const low = preview.mode === 'D' && preview.low;
   const underCanopy = preview.mode === 'D';
-  const stemsOnly = preview.mode === 'E';
+  const stemView = preview.mode === 'E';
   const scan = preview.mode === 'G';
   const focalTree = items[0];
   const distance = t => Math.hypot(t.x - focalTree.x, t.z - focalTree.z);
   const pointList = pts => pts.map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
   // Limit bright contours to the near trees. Mask the comparison crowns out
   // of this layer so a foreground ghost never stripes a solid rival.
-  const ghosts = ['F', 'G', 'H'].includes(preview.mode) ? [] : items.filter(t => !t.outer && !silhouettes.has(t.treeId) && t.crownPoints)
+  const ghosts = preview.mode === 'G' || preview.mode === 'F' ? [] : items.filter(t => !t.outer && !silhouettes.has(t.treeId) && t.crownPoints)
     .sort((a, b) => distance(a) - distance(b)).slice(0, 10);
   const [edge, halo] = { ivory: ['#ffefd0', '#352919'], ink: ['#091927', '#faf3dd'], mist: ['#9de9ff', '#112944'] }[preview.outline || 'ivory'];
   const mask = !ghosts.length ? '' : [...silhouettes.values()].map(s => '<polygon points="' + pointList(s.hull) + '" fill="black"/>').join('');
   const contours = [];
   for (const t of ghosts) {
     const stem = project(t.x, t.y, t.z);
-    const joint = project(t.x, Math.min(t.y + (t.crownBaseM || 0), cut), t.z);
+    const joint = project(t.x, t.y + (t.crownBaseM || 0), t.z);
     if (low && (stem.depth >= 1 || joint.depth >= 1)) continue;
     const path = 'M' + stem.x + ',' + stem.y + ' L' + joint.x + ',' + joint.y;
-    const hull = low || t.y + t.heightM > cut ? [] : silhouetteOf(t, project).hull;
+    const hull = low ? [] : silhouetteOf(t, project).hull;
     const d = path + (hull.length ? ' M' + pointList(hull) + ' Z' : '');
     contours.push('<path d="' + d + '" stroke="' + halo + '" stroke-width="3.1" opacity=".58"/>' +
       '<path d="' + d + '" stroke="' + edge + '" stroke-width="1.45"/>');
   }
   const ghostLayer = !ghosts.length ? '' : '<defs><mask id="si-clear"><rect width="100%" height="100%" fill="white"/>' +
-    (Number.isFinite(cut) ? '' : mask) + '</mask></defs><g mask="url(#si-clear)" fill="none" stroke-linejoin="round" opacity=".78">' +
+    mask + '</mask></defs><g mask="url(#si-clear)" fill="none" stroke-linejoin="round" opacity=".78">' +
     contours.join('') + '</g>';
   for (const t of items) {
     const focal = t.role === 'focal', active = focal || t.role === 'rival';
@@ -305,14 +259,8 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
     const colour = t.felled ? '#ffb391' : focal ? '#ffffff' : active ? colours[t.rank - 1] : accent;
     const base = project(t.x, t.y, t.z);
     if (low && base.depth >= 1) continue;
-    const tip = stemsOnly ? (t.felled ? 0 : t.crownBaseM ?? 0) : t.heightM;
-    const top = project(t.x, Math.min(t.y + tip, cut), t.z);
-    if (t.trueBase) {
-      const anchor = project(...t.trueBase);
-      stems.push('<line x1="' + anchor.x + '" y1="' + anchor.y + '" x2="' + base.x + '" y2="' + base.y +
-        '" stroke="' + colour + '" stroke-width="1.5" stroke-dasharray="4 3"/><circle cx="' + anchor.x + '" cy="' + anchor.y +
-        '" r="4" fill="none" stroke="' + colour + '" stroke-width="2"/>');
-    }
+    const tip = stemView && !preview.branches ? t.crownBaseM ?? 0 : t.heightM;
+    const top = stemView && t.felled ? base : project(t.x, t.y + tip, t.z);
     const rim = (active || preview.rings) && t.floor ? t.floor.map(p => project(...p)) : null;
     if (rim && (!low || rim.every(q => q.depth < 1 && q.depth > -1))) {
       const points = pointList(rim.map(q => [q.x, q.y]));
