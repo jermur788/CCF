@@ -853,31 +853,22 @@ check('d6 a missing or empty descriptor is never handled', () => {
   assert.equal(shouldHandleTab({ key: 'Tab' }), false);
 });
 
-// ---- (s) Stage 1 playtest polish 2026-12-11: one-at-a-time switches, Tab from the Overlays card, no Prev / Next stepper -----
+// ---- (s) Stage 1 playtest polish 2026-12-11: independent switches, Tab from the Overlays card, no Prev / Next stepper -----
 const storeModule = await import(new URL('../../src/Ui/multi/store.js', import.meta.url).href);
 const { toggledCandidateFilter, candidateTabTakesFocus } = storeModule;
 const multiSource = (path) => readFileSync(new URL('../../src/Ui/multi/' + path, import.meta.url), 'utf8');
 
-check('s1 Show Crop / Show Habitat Candidates are mutually exclusive: switching one on switches the other off', () => {
-  const off = { crop: false, habitat: false };
-  assert.deepEqual({ ...toggledCandidateFilter(off, 'crop') }, { crop: true, habitat: false });
-  assert.deepEqual({ ...toggledCandidateFilter(off, 'habitat') }, { crop: false, habitat: true });
-  assert.deepEqual({ ...toggledCandidateFilter({ crop: true, habitat: false }, 'habitat') }, { crop: false, habitat: true });
-  assert.deepEqual({ ...toggledCandidateFilter({ crop: false, habitat: true }, 'crop') }, { crop: true, habitat: false });
-  assert.deepEqual({ ...toggledCandidateFilter({ crop: true, habitat: false }, 'crop') }, off, 'switching the shown kind off leaves both off');
-  assert.deepEqual({ ...toggledCandidateFilter({ crop: false, habitat: true }, 'habitat') }, off);
-  assert.deepEqual({ ...toggledCandidateFilter({ crop: true, habitat: true }, 'habitat') }, off, 'a legacy both-on filter collapses, never stays both on');
-  assert.deepEqual({ ...toggledCandidateFilter(undefined, 'crop') }, { crop: true, habitat: false });
-  // Every reachable sequence of toggles keeps at most one switch on.
-  let f = off;
-  for (const kind of ['crop', 'habitat', 'habitat', 'crop', 'crop', 'habitat', 'crop']) {
-    f = toggledCandidateFilter(f, kind);
-    assert.ok(!(f.crop && f.habitat), 'never both on');
+check('s1 Rack and Overlays switch independently, including from both on', () => {
+  for (const crop of [false, true]) for (const habitat of [false, true]) {
+    const f = Object.freeze({ crop, habitat });
+    assert.deepEqual({ ...toggledCandidateFilter(f, 'crop') }, { crop: !crop, habitat });
+    assert.deepEqual({ ...toggledCandidateFilter(f, 'habitat') }, { crop, habitat: !habitat });
   }
+  assert.deepEqual({ ...toggledCandidateFilter(undefined, 'crop') }, { crop: true, habitat: false });
   const main = multiSource('main.js');
   const toggle = main.slice(main.indexOf('async function toggleCandidateFilter(kind)'), main.indexOf('function onCandidateToggle(kind)'));
   assert.match(toggle, /state\.candidateFilter = toggledCandidateFilter\(state\.candidateFilter, kind\);/, 'the Overlays switch goes through the pure rule');
-  assert.ok(!/state\.candidateFilter = \{ \.\.\.state\.candidateFilter, \[kind\]/.test(main), 'no independent per-switch toggle is left');
+  assert.ok(!/state\.candidateFilter = \{ \.\.\.state\.candidateFilter, \[kind\]/.test(main), 'switches use the shared rule');
 });
 
 check('s2 Tab steps candidates (not focus) from the page, the Overlays button or inside the open card, only while a switch is on', () => {

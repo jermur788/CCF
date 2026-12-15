@@ -621,7 +621,7 @@
                 <option value="seedlings">Overlay: Natural Seedlings</option>
               </select>
             </div>
-            <!-- Candidate filters: engine Crop / Habitat candidates as map halos, one kind at a time (Tab steps through them). -->
+            <!-- Candidate filters: engine Crop / Habitat candidates as independent map halos on the active rack. -->
             <div id="candidate-tools" class="pop-section candidate-tools" role="group" aria-labelledby="overlay-scout-label">
               <p id="overlay-scout-label" class="pop-label">Scouting</p>
               <button type="button" id="cand-crop-toggle" class="pop-switch cand-toggle cand-crop" aria-pressed="false"><span class="pop-switch-text">Show Crop Candidates</span><span class="pop-switch-knob" aria-hidden="true"></span></button>
@@ -720,12 +720,11 @@
   </section>
 
   <button type="button" id="inspector-toggle" class="inspector-toggle" aria-controls="side" aria-expanded="true" aria-label="Collapse the inspector">«</button>
-  <!-- UI Redesign Slice 2: one floating right-hand panel (400 px at 1920 × 1080, 320 px at 1280 × 720) with three tabs: Tree,
-       Work Plan and More. More keeps Navigator, Trees, Results and Details (and the Learn lessons list) so no feature is lost.
-       The Work Plan is a tab here, no longer a sheet over the map. -->
   <div id="side" class="side" data-pane="tree">
     <nav class="view-tabs" aria-label="Contextual side panel views">
       <button type="button" class="view-tab" data-pane-button="tree" aria-controls="pane-tree" aria-pressed="true">Tree</button>
+      <button type="button" class="view-tab" data-pane-button="rack" aria-controls="pane-rack" aria-pressed="false">Rack</button>
+      <button type="button" class="view-tab" id="extend-tab" data-pane-button="extend" aria-controls="pane-extend" aria-pressed="false">Extend</button>
       <button type="button" class="view-tab" data-pane-button="plan" aria-controls="pane-plan" aria-pressed="false">Work Plan</button>
       <button type="button" id="side-more" class="view-tab view-tab-more" aria-haspopup="menu" aria-expanded="false" aria-controls="side-more-menu" aria-pressed="false"><span id="side-more-label">More</span> <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"></path></svg></button>
       <div id="side-more-menu" class="side-more-menu" role="menu" aria-label="More views" hidden>
@@ -1022,6 +1021,32 @@
       </section>
     </div>
 
+    <section id="pane-rack" class="pane" aria-labelledby="rack-heading">
+      <div class="rack-heading"><h2 id="rack-heading">Rack</h2><span>Q / E · Switch rack</span></div>
+      <div id="rack-selector" role="group" aria-label="Active rack"></div>
+      <div id="rack-readings"></div>
+      <div class="rack-switches" role="group" aria-label="Candidate overlays on this rack">
+        <button type="button" id="rack-crop" class="cand-crop" aria-pressed="false">Crop Candidates</button>
+        <button type="button" id="rack-habitat" class="cand-habitat" aria-pressed="false">Habitat Candidates</button>
+      </div>
+    </section>
+
+    <section id="pane-extend" class="pane" aria-labelledby="extend-heading">
+      <h2 id="extend-heading">Extend Treatment</h2>
+      <div id="extend-treatment" class="extend-treatment">
+        <div class="extend-source-row"><label for="extend-source">Source sample</label><select id="extend-source"></select></div>
+        <div id="extend-result" aria-live="polite"></div>
+      </div>
+      <footer class="extend-footer">
+        <div id="extend-totals" role="status"></div>
+        <div class="extend-actions">
+          <button type="button" id="extend-preview">Preview</button>
+          <button type="button" id="extend-accept" class="primary" disabled>Apply Marks &amp; Stage Removals</button>
+          <button type="button" id="extend-dismiss" class="secondary">Dismiss</button>
+        </div>
+      </footer>
+    </section>
+
     <!-- UI Redesign Slice 2: the Work Plan is a tab of the floating right-hand panel (it used to be a sheet over the dimmed
          map). The state heading and the four stages stay at the top, the commitment bar stays fixed at the foot, and only
          .plan-sheet-body scrolls. Approve fells nothing; Execute asks for confirmation and never advances the year. -->
@@ -1105,24 +1130,6 @@
             <p class="batch-prune-actions"><button type="button" id="batch-prune-queue" class="small prune-add"><svg class="btn-icon" data-btn-icon="ccf-action-prune" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-prune" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Prune All Eligible Crop Trees</span></button></p>
             <p id="batch-prune-why" class="small-note"></p>
           </section>
-          <!-- Extend Treatment (extrapolation Part 2): optional. Treat one rack by hand, then let the simulator propose the same
-               pattern for the other racks. The preview is read-only and highlighted on the 2.5D map; Accept adds ordinary marks and
-               Pending Fell orders (never approved or executed); Dismiss clears it. Hidden while the guided tutorial runs. -->
-          <section id="extend-treatment" class="extend-treatment" aria-labelledby="extend-heading" hidden>
-            <h3 id="extend-heading">Extend Treatment</h3>
-            <p class="small-note">Copy this year's treatment of one rack to the other racks. You review every proposal before anything is added.</p>
-            <p class="extend-actions"><button type="button" id="extend-open" class="small" aria-controls="extend-body" aria-expanded="false">Extend Treatment</button></p>
-            <div id="extend-body" class="extend-body" hidden>
-              <p class="extend-source-row"><label for="extend-source">Copy from</label> <select id="extend-source"></select></p>
-              <p class="extend-actions">
-                <button type="button" id="extend-preview" class="small primary">Preview</button>
-                <button type="button" id="extend-accept" class="small" hidden>Accept into Work Plan</button>
-                <button type="button" id="extend-dismiss" class="small secondary">Dismiss</button>
-              </p>
-              <div id="extend-result" class="extend-result" role="status" aria-live="polite"></div>
-            </div>
-            <p id="extend-done" class="small-note extend-done" role="status" aria-live="polite" hidden></p>
-          </section>
           <p id="plan-scope" class="small-note"></p>
           <p class="advisory">Advancing a year is a separate action. If work remains unexecuted, explicit cancellation consent is required.</p>
           <section class="panel plan-receipt" aria-labelledby="receipt-heading">
@@ -1180,11 +1187,11 @@
 
     <div id="pane-history" class="pane">
       <section class="panel" aria-labelledby="year-heading">
-        <h2 id="year-heading" tabindex="-1">Year results per rack</h2>
+        <h2 id="year-heading" tabindex="-1">Review snapshot</h2>
+        <div id="recovery"><div id="history"></div></div>
         <div id="skip-summary" class="skip-summary" hidden></div>
         <div id="year-latest"></div>
         <p id="history-truncated-note" class="small-note" hidden></p>
-        <div id="history"></div>
       </section>
       <!-- Growth & Response: the lesson's earlier-versus-now comparison of the Crop Tree and the stand (moved here from Learn).
            tutorial/runner.js still fills #learn-then-now by id; the section only gives it a home beside the year results. -->

@@ -1467,34 +1467,6 @@ body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 152px; }
 .batch-prune h3 { margin: 0 0 .25rem; font-size: .95rem; }
 .batch-prune p { margin: .15rem 0; }
 .batch-prune-metrics strong { font-variant-numeric: tabular-nums; }
-/* Extend Treatment (extrapolation Part 2): optional section of the Work Plan tab. The three preview colours match the 2.5D
-   rings (geometry.js EXTEND_PREVIEW_COLOURS): cyan proposed Crop Tree, violet proposed Habitat Tree, coral proposed felling.
-   Every row wraps (min-width: 0), so the floating panel never scrolls sideways. */
-.extend-treatment { margin: .45rem 0 .6rem; padding: .55rem .75rem; border: 1px solid var(--line); border-left: 4px solid #2fd3e6; border-radius: 7px; background: var(--panel-2); min-width: 0; overflow-wrap: anywhere; }
-.extend-treatment h3 { margin: 0 0 .25rem; font-size: .95rem; }
-.extend-treatment p { margin: .2rem 0; }
-.extend-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
-.extend-source-row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
-.extend-source-row select { min-width: 0; max-width: 100%; }
-.extend-result { min-width: 0; }
-.extend-targets { list-style: none; margin: .35rem 0; padding: 0; display: grid; gap: .35rem; }
-.extend-target { padding: .35rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); min-width: 0; }
-.extend-target-head { display: flex; flex-wrap: wrap; gap: .4rem; align-items: baseline; }
-.extend-target-summary { font-size: .82rem; }
-.extend-class { padding: 0 .4rem; border-radius: 999px; font-size: .72rem; font-weight: 700; border: 1px solid var(--line); }
-.extend-class[data-extend-class="Comparable"] { border-color: #8fd18f; color: #b9eab9; }
-.extend-class[data-extend-class="PartiallyComparable"] { border-color: var(--pending); color: var(--pending); }
-.extend-class[data-extend-class="NotComparable"] { border-color: var(--danger-edge); color: var(--danger-edge); }
-.extend-notes { margin: .2rem 0 .1rem 1rem; padding: 0; font-size: .78rem; color: var(--muted); }
-.extend-totals { font-variant-numeric: tabular-nums; }
-.extend-key { display: flex; flex-wrap: wrap; gap: .25rem .5rem; align-items: center; font-size: .78rem; color: var(--muted); }
-.extend-key-item { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
-.extend-swatch { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%; border: 3px solid currentColor; vertical-align: middle; }
-.extend-swatch.is-crop { color: #2fd3e6; }
-.extend-swatch.is-habitat { color: #b47cff; }
-.extend-swatch.is-removal { color: #ff5c4d; }
-.extend-refusal { color: var(--notice-text); }
-.extend-done { color: var(--muted); }
 /* Scenario 1 Replica card in the Woodland Builder: one full-width row under the three presets. */
 .demo1-builder .d1-preset-replica { grid-column: 1 / -1; border-left: 4px solid #2fd3e6; }
 
@@ -1504,7 +1476,7 @@ body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 152px; }
    Bars keep the colour scheme's --ov-bg (97% for Mist & Ink) with a light 5 px blur. Presentation only. */
 :root {
   --s2-gap: 16px; --s2-bar-top: 14px; --s2-bar-h: 46px; --s2-rail-top: 76px; --s2-rail-w: 80px; --s2-card-w: 400px;
-  --s2-card-gap: 12px; --s2-panel-w: 400px; --s2-panel-r: 22px; --s2-panel-top: 72px; --s2-foot-h: 52px; --s2-strip-w: 384px;
+  --s2-card-gap: 12px; --s2-panel-w: 380px; --s2-panel-r: 22px; --s2-panel-top: 72px; --s2-foot-h: 52px; --s2-strip-w: 384px;
   --s2-minimap-w: 200px; --s2-pill-row: 2.25rem;
   --s2-butter: #F2D472; --s2-butter-ink: #12302B; --s2-butter-hover: #f6dd8a; --s2-cream: #EEF3E6; --s2-cream-ink: #12302B;
   --s2-blur: blur(5px); --s2-shadow: 0 6px 20px rgba(2, 10, 8, .38);
@@ -1724,7 +1696,7 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .ov-foot .nav-zoom .nav-btn, .ov-foot .nav-pad .nav-btn { width: 24px; height: 24px; }
 }
 
-/* ---- The right-hand panel: three tabs (Tree, Work Plan, More), a fixed foot on Tree and Work Plan ---- */
+/* ---- The right-hand panel: five tabs, a fixed foot on Tree and Work Plan ---- */
 .workspace.fullscreen .side { display: flex; flex-direction: column; overflow: hidden; }
 .workspace.fullscreen .side .view-tabs { position: relative; display: flex; flex: none; flex-wrap: nowrap; align-items: stretch; gap: 0; padding: 0 .6rem; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; background: transparent; overflow: visible; }
 .workspace.fullscreen .side .view-tabs > .view-tab { flex: none; min-height: 50px; padding: 0 .75rem; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: .92rem; font-weight: 600; }
@@ -2505,4 +2477,75 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #tree-panel .ref-id #insp-role { white-space: normal; overflow-wrap: anywhere; }
 @media (min-width: 1024px) and (max-height: 820px) {
   #tree-panel .tree-portrait { width: 56px; height: 66px; }
+}
+
+
+/* Rack, Extend and Results share the live inspector typography and surface colours. */
+.workspace.fullscreen .side .view-tabs { justify-content: space-evenly; padding: 0 4px; }
+.workspace.fullscreen .side .view-tabs > .view-tab { padding: 0 4px; white-space: nowrap; gap: 2px; margin: 0; }
+.workspace.fullscreen .side .view-tabs > .view-tab .count { margin-left: 2px; min-width: 1.15rem; padding: 0 3px; }
+.workspace.fullscreen .side[data-pane="rack"] #pane-rack { display: block; padding: 1rem; }
+.workspace.fullscreen .side[data-pane="extend"] #pane-extend { display: flex; flex-direction: column; padding: 0; overflow: hidden; gap: 0; scrollbar-gutter: auto; }
+#pane-rack h2, #pane-extend h2 { font: 500 1.8rem/1.1 var(--font-display); margin: 0; }
+#pane-extend h2 { padding: 1rem 1rem .5rem; }
+.rack-heading, .crown-space > div, .extend-source-row, .extend-key { display: flex; align-items: center; justify-content: space-between; gap: .3rem; }
+.rack-heading span, .crown-space small, .rack-tiles span, .rack-snapshot, .extend-notes { color: var(--muted); font-size: .82rem; }
+#rack-selector, .rack-switches { display: flex; gap: .3rem; margin-top: .75rem; }
+#rack-selector button, .rack-switches button { flex: 1; min-width: 0; padding: .3rem; border-radius: 12px; }
+#rack-selector button[aria-pressed="true"] { color: var(--s2-butter-ink); background: var(--s2-butter); }
+.rack-switches button { font-size: .85rem; gap: .25rem; display: flex; justify-content: center; align-items: center; }
+.rack-switches button::before { content: ''; width: .75rem; height: .75rem; border-radius: 50%; border: 2px solid #ffc23d; display: inline-block; flex: none; }
+.rack-switches .cand-habitat::before { border-color: #6fbf73; }
+.rack-switches .cand-crop[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #ffc23d; }
+.rack-switches button[aria-pressed="true"]::before { background: currentColor; }
+.rack-block, .extend-target { border-radius: 14px; padding: .9rem; margin-top: .75rem; background: var(--panel-2); border: 1px solid var(--edge); font-variant-numeric: tabular-nums; }
+.rack-block h3 { margin: 0 0 .45rem; color: var(--s2-butter); font-size: .77rem; text-transform: uppercase; letter-spacing: .08em; }
+.rack-block p, .extend-treatment p, #extend-totals p { margin: .35rem 0 0; font-size: .87rem; line-height: 1.35; }
+.rack-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+.rack-tiles strong { display: block; font: 500 1.85rem/1.15 var(--font-display); }
+.rack-tiles div + div { text-align: right; }
+.crown-space { border-top: 1px solid var(--edge); margin-top: .7rem; padding-top: .6rem; font-size: .9rem; }
+.crown-space meter { display: block; width: 100%; height: 1.3rem; }
+.crown-space meter::-webkit-meter-bar { background: #3f9b54; border: 0; }
+.crown-space meter::-webkit-meter-optimum-value { background: var(--s2-cream); }
+.extend-treatment { flex: 1; overflow-y: auto; min-height: 0; overscroll-behavior: contain; padding: 0 1rem 1rem; overflow-wrap: anywhere; }
+.extend-source-row { font-weight: 700; color: var(--s2-butter); }
+.extend-source-row select { width: 52%; min-width: 0; }
+.extend-source-row label { white-space: nowrap; }
+.extend-target input[type="checkbox"] { min-height: 18px; }
+#extend-accept { background: var(--s2-butter); color: var(--s2-butter-ink); border-color: var(--s2-butter); }
+#extend-accept:hover:enabled { background: var(--s2-butter-hover); }
+#year-latest { color: var(--muted); font-size: .82rem; margin-top: .6rem; }
+#recovery .rack-tiles { grid-template-columns: 1.25fr 1fr; }
+.rack-snapshot { line-height: 1.4; margin-top: .35rem; }
+.extend-targets { list-style: none; margin: 0; padding: 0; }
+.extend-target[data-included="true"] { border-color: var(--s2-butter); }
+.extend-target-head { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+.extend-target input { accent-color: var(--s2-butter); margin: 0; width: 18px; height: 18px; }
+.extend-class { margin-left: auto; font-size: .78rem; font-weight: 700; color: #a6e3ad; }
+.extend-class[data-extend-class="PartiallyComparable"] { color: var(--s2-butter); }
+.extend-class[data-extend-class="NotComparable"] { color: var(--muted); }
+.extend-notes { margin: .3rem 0 0; padding-left: 1rem; }
+.extend-footer { border-top: 1px solid var(--edge); padding: .8rem 1rem; }
+.extend-key { font-weight: 700; font-size: .86rem; }
+.extend-key span { display: flex; align-items: center; gap: .25rem; }
+.extend-swatch { display: inline-block; width: 1rem; height: 1rem; border: 2px dashed #ffc23d; border-radius: 50%; }
+.extend-swatch.is-habitat { border-color: #6fbf73; }
+.extend-swatch.is-removal { border: 0; color: #ff8238; font: bold 1.3rem/.7 sans-serif; }
+.extend-swatch.is-removal::before { content: '×'; }
+.extend-actions { display: grid; grid-template-columns: auto 1fr auto; gap: .35rem; margin-top: .5rem; }
+.extend-actions button { padding: .35rem; white-space: normal; font-size: .82rem; line-height: 1.2; }
+.recovery-line { display: block; width: 100%; margin: .5rem 0; }
+.recovery-line text { text-anchor: middle; fill: var(--text); font-size: 13px; font-weight: 600; }
+@media (max-width: 1599px) {
+  .workspace.fullscreen .side .view-tabs > .view-tab { font-size: .82rem; padding: 0 3px; }
+  .workspace.fullscreen .side[data-pane="rack"] #pane-rack, .extend-footer { padding: .65rem .75rem; }
+  .rack-block, .extend-target { margin-top: .5rem; padding: .6rem; }
+  .rack-tiles strong { font-size: 1.5rem; }
+  .rack-block h3 { margin-bottom: .25rem; }
+  .rack-block p, .extend-treatment p, #extend-totals p, .extend-key, .rack-switches button { font-size: .79rem; }
+  .rack-tiles span, .crown-space small, .rack-snapshot, .extend-notes { font-size: .75rem; }
+  .crown-space { margin-top: .35rem; padding-top: .35rem; }
+  #pane-extend h2 { padding: .7rem .75rem .35rem; }
+  .extend-treatment { padding: 0 .75rem .75rem; }
 }

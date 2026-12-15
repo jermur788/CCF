@@ -24,10 +24,10 @@
   export const SCOTS_PINE_SLOT_IDS = Object.freeze(['scots-pine-profile', 'soil-moisture-overlay', 'scots-pine-timber-grader', 'sensitive-wet-ground']);
   // Downy birch & Common alder Part 2 lens slots (existing slots only — no fourth column).
   export const BIRCH_ALDER_SLOT_IDS = Object.freeze(['birch-alder-profiles', 'birch-alder-planting']);
-  export const PANES = ['tree', 'navigator', 'plan', 'trees', 'history', 'details', 'learn'];
+  export const PANES = ['tree', 'rack', 'extend', 'navigator', 'plan', 'trees', 'history', 'details', 'learn'];
   // Unified Woodland View (Option 1): the old Trees lens is folded into Woodland, so the More menu's tree table is the
   // "Tree list" (it never was a lens) and only the right-hand Tree tab keeps the singular name.
-  export const PANE_NAMES = { tree: 'Tree', navigator: 'Navigator', plan: 'Work Plan', trees: 'Tree list', history: 'Results', details: 'Details', learn: 'Learn' };
+  export const PANE_NAMES = { tree: 'Tree', rack: 'Rack', extend: 'Extend', navigator: 'Navigator', plan: 'Work Plan', trees: 'Tree list', history: 'Results', details: 'Details', learn: 'Learn' };
   // Every lens the game knows, in lens-bar order. Which of them a player sees is decided by the scenario scope below
   // (Demo 1: Woodland and Regeneration; Scenario 2+: all four) and, during a guided stage, by that stage's lens limit.
   export const LENS_IDS = ['woodland', 'regeneration', 'harvesting', 'habitat'];
@@ -328,8 +328,7 @@
   }
 
   // G: the candidate rings cycle off -> Crop candidates -> Habitat candidates -> off, so only one kind of ring is on at a time.
-  // The Overlays switches are one-at-a-time as well (main.js toggleCandidateFilter); a both-on filter can no longer be made,
-  // but if one is passed in it still counts as the Crop state, matching Tab, which follows Crop first.
+  // With both switches on, G moves on from Crop, matching the first list used by Tab.
   export function nextCandidateRings(filter) {
     const f = filter || {};
     if (f.crop) return Object.freeze({ crop: false, habitat: true });
@@ -338,11 +337,9 @@
   }
 
   // ---- Stage 1 playtest polish (2026-12-11): candidate switches and Tab (pure; main.js is the only caller) ------------------
-  // Show Crop Candidates and Show Habitat Candidates are one-at-a-time: switching one on switches the other off; switching
-  // one off leaves both off. Returns the new { crop, habitat } filter.
+  // The Rack and Overlays switches are independent. G still cycles through single lists.
   export function toggledCandidateFilter(filter, kind) {
-    const on = !(filter && filter[kind]);
-    return Object.freeze({ crop: on && kind === 'crop', habitat: on && kind === 'habitat' });
+    return Object.freeze({ crop: Boolean(filter?.crop), habitat: Boolean(filter?.habitat), [kind]: !filter?.[kind] });
   }
   // Whether a Tab / Shift+Tab press should step through the shown candidates instead of moving focus. Only while a candidate
   // switch is on, the stand is drawn and nothing blocks the page's keys (a dialog, the Stand Inspection, the encyclopedia,
@@ -585,10 +582,15 @@
     // Tutorial (TUT-P1): presentation flags the runner sets and the map renderer reads (the renderer never imports it).
     tutorialRingWhileSelecting: false,
     tutorialHalo: null, // { areaId, treeId } of the focal Crop Tree while its spotlight shows, or null
-    // UI & map controls: candidate filters (map halos, one kind at a time; Tab steps through them), the engine candidate
+    // UI & map controls: candidate filters (map halos per rack; Tab steps through them), the engine candidate
     // lists keyed by the root they were read from, the inspector's growth-history cache, the batch-prune quote cache and the 2.5D overhead snap.
     // All presentation state: every list, figure and eligibility comes from the engine.
-    candidateFilter: { crop: false, habitat: false },
+    rackFilters: new Map(),
+    get candidateFilter() {
+      if (!this.rackFilters.has(this.activeRackId)) this.rackFilters.set(this.activeRackId, { crop: false, habitat: false });
+      return this.rackFilters.get(this.activeRackId);
+    },
+    set candidateFilter(value) { this.rackFilters.set(this.activeRackId, value); },
     candidates: null, // { key, crop: [{ areaId, treeId }], habitat: [...] } | { key, refusal } | { pending: key }
     candidateRequest: 0,
     treeHistory: null, // { key, history } | { key, refusal } | { pending: key }
@@ -784,6 +786,7 @@
     state.sessionResets += 1;
     state.replacedSessionId = state.view?.sessionId;
     // The next view will initialise focus from its first rack, even if it reuses the old rack IDs.
+    state.rackFilters.clear();
     state.activeRackId = null;
     state.selected = {};
     state.selectedJuvenile = null;

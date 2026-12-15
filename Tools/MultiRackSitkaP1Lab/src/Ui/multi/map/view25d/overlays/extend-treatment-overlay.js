@@ -1,10 +1,6 @@
-// Extend Treatment proposal overlay (stand-view overlay plug-in; registered in ./registry.js).
-// While the page has a current Extend Treatment preview open (main.js buildMapFrame adds frame.extendPreview), this overlay draws
-// one canopy-height ring above every proposed Crop Tree, Habitat Tree and felling on the target racks: one instanced batch per kind
-// on the shared unit candidate-ring geometry, with the three shared materials the mount creates once (createSharedPrimitives:
-// extendCropRingTop / extendHabitatRingTop / extendRemovalRingTop). It never creates, clones or disposes a material, so Dismiss /
-// Accept (the preview leaves the frame) recompiles no shader. The proposal comes from the engine; this file only decides how it
-// looks. Presentation only: no forestry or financial maths, nothing flows back to the engine.
+// Proposals reuse the mount’s dashed ring and cross geometries and its dedicated preview materials.
+// Only the instance buffers belong to this overlay.
+const COLOURS = { crop: '#ffc23d', habitat: '#6fbf73', removal: '#ff8238' };
 
 // Preview kinds, in the order the page lists them (and the order of the scene key below).
 const KINDS = Object.freeze(['crop', 'habitat', 'removal']);
@@ -62,9 +58,11 @@ export function createExtendTreatmentOverlay() {
         report[kind].push({ areaId: a.areaId, treeId: a.treeId, xM: a.xM, zM: a.zM, overheadY: y, radiusM: r });
       }
     }
-    const geometry = ctx.primitives.geometries.unitCandidateRing;
     for (const kind of DRAW_ORDER) {
-      const mesh = ctx.addOverhead(geometry, ctx.primitives.materials[MATERIAL_KEYS[kind]], rings[kind], EXTEND_RING_MESH_NAMES[kind], EXTEND_RING_RENDER_ORDER);
+      const geometry = kind === 'removal' ? ctx.primitives.geometries.unitX : ctx.primitives.geometries.unitDashedRing;
+      const material = ctx.primitives.materials[MATERIAL_KEYS[kind]];
+      material.color.set(COLOURS[kind]);
+      const mesh = ctx.addOverhead(geometry, material, rings[kind], EXTEND_RING_MESH_NAMES[kind], EXTEND_RING_RENDER_ORDER);
       if (mesh) meshes.push(mesh);
     }
     drawn = { crop: rings.crop.length, habitat: rings.habitat.length, removal: rings.removal.length };

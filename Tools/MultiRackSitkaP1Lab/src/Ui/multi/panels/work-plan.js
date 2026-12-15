@@ -1,8 +1,8 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
-import { currentFence, readOnlyPost, run } from '../api.js';
+import { announce, currentFence, readOnlyPost, run } from '../api.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
-import { actionIcon, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { svg, actionIcon, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
+import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -415,13 +415,47 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
     byId('quick-mark-stage').disabled = blocked || !mark.preview || !hasQuickMarkWork(mark.preview);
   }
 
-  // ---- Extend Treatment (extrapolation Part 2): optional, in the Work Plan tab ---------------------------------------------
-  // The player treats one rack by hand, then asks for the same pattern on the other racks. Every decision (which racks are
-  // comparable, which trees to mark or fell, the 40% basal-area safeguard) and every figure is the engine's, from POST
-  // api/multi/extend-treatment/preview; this panel only shows it, highlights it on the 2.5D map (main.js buildMapFrame) and
-  // sends Accept (commands.js onExtendAccept). A preview belongs to the root it was read from (rootKey); any change to the
-  // woodland makes it stale, so its highlights and Accept disappear until the player previews again.
+  const missing = 'Not recorded';
+  const reading = (value, places, unit = '') => Number.isFinite(value) ? fixed(value, places) + unit : missing;
+  const tile = (name, value) => el('div', null, el('strong', null, value), el('span', null, name));
+  const pairTiles = (...items) => el('div', { class: 'rack-tiles' }, ...items);
 
+  export function crownOpening(cover) {
+    return Number.isFinite(cover) ? (1 - cover) * 100 : null;
+  }
+
+  function crownSpace(area) {
+    const cover = s4Area(area.areaId)?.canopy?.geometricCoverFraction ?? area.canopy?.geometricCoverFraction;
+    const opening = crownOpening(cover);
+    return el('div', { class: 'crown-space' },
+      el('div', null, 'Crown space open now', el('strong', null, reading(opening, 1, '%'))),
+      opening === null ? null : el('meter', { min: 0, max: 100, value: opening, 'aria-label': 'Open crown space (%)' }),
+      el('small', null, 'Open share outside geometric canopy cover'));
+  }
+
+  export function renderRack() {
+    const area = overviewArea(state.activeRackId);
+    if (!area) return;
+    const stand = area.stand;
+    byId('rack-heading').textContent = rackName(area.areaId);
+    byId('rack-selector').replaceChildren(...allAreas().map((a, i) => el('button', {
+      type: 'button', 'data-rack-focus': a.areaId, 'data-focus-key': 'rack-' + i,
+      'aria-pressed': String(a.areaId === area.areaId), 'aria-label': rackName(a.areaId)
+    }, i + 1)));
+    const block = (name, ...children) => el('section', { class: 'rack-block' }, el('h3', null, name), ...children);
+    byId('rack-readings').replaceChildren(
+      block('Inventory', pairTiles(tile('Living stems', stand.livingCount ?? missing),
+        tile('Stems/ha', reading(stand.stemsPerHa, 0))),
+        el('p', null, 'Mapped service area · ' + reading(area.areaHa, 3, ' ha'))),
+      block('Stand condition', pairTiles(tile('Basal area · m²/ha', reading(stand.basalAreaM2PerHa, 1)),
+        tile('Quadratic mean DBH', reading(stand.quadraticMeanDbhCm, 1, ' cm'))), crownSpace(area)),
+      block('Marked trees', pairTiles(tile('Crop', area.cropTreeIds?.length ?? missing),
+        tile('Habitat', area.habitatTreeIds?.length ?? missing))));
+    for (const kind of ['crop', 'habitat']) byId('rack-' + kind).setAttribute('aria-pressed', String(state.candidateFilter[kind]));
+  }
+
+  // Extend is a separate inspector pane. A full preview supplies the cards, including excluded racks.
+  // Only a preview for exactly the selected targets may supply the acceptance key.
   // True while the guided tutorial runs: its step card is on screen, or a lesson is in progress on its own starter woodland.
   // The Woodland Builder's Scenario 1 Replica is free play, so a stored lesson alone does not hide the panel there.
   export function guidedTutorialActive() {
@@ -438,161 +472,190 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
     return Boolean(state.view && state.woodlandChosen && !state.inspection && allAreas().length >= 2 && !guidedTutorialActive());
   }
 
-  // The current preview (null when none, stale or hidden).
-  function currentExtendPreview() {
-    const et = state.extendTreatment;
-    return et && et.open && et.preview && et.key === rootKey() && extendTreatmentAvailable() ? et.preview : null;
+  export function selectedTargets(targets, ids) {
+    return targets.filter(t => ids.includes(t.rackId) && t.projectedBasalAreaRemovalPercent != null);
   }
 
-  // The 2.5D highlight lists for main.js buildMapFrame: { crop, habitat, removal } of { areaId, treeId }, or null.
+  export function proposalLists(targets) {
+    const of = pick => targets.flatMap(t => pick(t).map(treeId => ({ areaId: t.rackId, treeId })));
+    return {
+      crop: of(t => t.cropTreeIds),
+      habitat: of(t => t.habitatTreeIds),
+      removal: of(t => t.removals.map(r => r.treeId)),
+    };
+  }
+
   export function extendTreatmentHighlights() {
-    const p = currentExtendPreview();
-    if (!p) return null;
-    const of = (pick) => Object.freeze(p.targets.flatMap((t) => pick(t).map((treeId) => Object.freeze({ areaId: t.rackId, treeId }))));
-    return Object.freeze({
-      crop: of((t) => t.cropTreeIds),
-      habitat: of((t) => t.habitatTreeIds),
-      removal: of((t) => t.removals.map((r) => r.treeId)),
-    });
+    const et = state.extendTreatment;
+    if (!et?.open || !et.catalogue || et.key !== rootKey() || !extendTreatmentAvailable()) return null;
+    return proposalLists(et.preview?.targets ?? selectedTargets(et.catalogue.targets, et.ids));
   }
 
+  function resetExtend(sourceRackId) {
+    state.extendTreatmentRequest++;
+    state.extendTreatment = { open: true, sourceRackId, ids: [] };
+  }
+
+  // The tutorial completion action uses this entry point.
   export function openExtendTreatment() {
     if (!extendTreatmentAvailable()) return;
-    const areas = allAreas();
-    const prior = state.extendTreatment;
-    const source = prior && areas.some((a) => a.areaId === prior.sourceRackId) ? prior.sourceRackId
-      : (areas.find((a) => a.areaId === state.areaId) || areas[0]).areaId;
-    state.extendTreatment = { open: true, sourceRackId: source, pending: null, key: null, preview: null, refusal: null, done: null };
-    if (hooks.renderAll) hooks.renderAll();
-    const select = byId('extend-source');
-    if (select) select.focus();
+    showPane('extend');
+    byId('extend-source').focus();
   }
 
-  // Dismiss: forget the preview (its highlights go with it) and fold the panel. Nothing was ever sent to change the woodland.
   export function dismissExtendTreatment() {
-    state.extendTreatmentRequest += 1;
-    const prior = state.extendTreatment;
-    state.extendTreatment = { open: false, sourceRackId: prior ? prior.sourceRackId : null, pending: null, key: null, preview: null, refusal: null, done: null };
-    if (hooks.renderAll) hooks.renderAll();
-    const open = byId('extend-open');
-    if (open && !open.hidden) open.focus();
+    showPane('rack');
+    byId('rack-selector').querySelector('[aria-pressed="true"]')?.focus();
   }
 
   export function onExtendSourceChange(event) {
-    const et = state.extendTreatment;
-    if (!et || !event || !event.target) return;
-    state.extendTreatmentRequest += 1;
-    state.extendTreatment = { ...et, sourceRackId: event.target.value, pending: null, key: null, preview: null, refusal: null, done: null };
-    if (hooks.renderAll) hooks.renderAll();
+    resetExtend(event.target.value);
+    hooks.renderAll();
   }
 
-  export async function requestExtendPreview() {
-    const et = state.extendTreatment;
-    if (!et || !et.open || !state.view || !extendTreatmentAvailable() || state.busy) return;
-    const key = rootKey();
-    const req = ++state.extendTreatmentRequest;
-    state.extendTreatment = { ...et, pending: key, key: null, preview: null, refusal: null, done: null };
-    renderExtendTreatment();
-    const outcome = await readOnlyPost('api/multi/extend-treatment/preview', { fence: currentFence(), sourceRackId: et.sourceRackId });
-    if (req !== state.extendTreatmentRequest || !state.extendTreatment) return;
-    let refusal = null;
-    let preview = null;
-    if (outcome.kind === 'ok' && outcome.payload && Array.isArray(outcome.payload.targets)) preview = outcome.payload;
-    else if (outcome.kind === 'refused' && outcome.refusal) {
-      // A stale fence reads as an ordinary "the woodland changed" line; every Extend Treatment refusal is already plain English.
-      refusal = /^Player/.test(outcome.refusal.code || '') ? 'The woodland changed while it was being read. Choose Preview again.'
-        : outcome.refusal.message;
-    } else refusal = 'The preview could not be read right now. Check that the page server is running, then try again.';
-    // A reply for an older woodland state is never shown as current.
-    if (preview && rootKey() !== key) { preview = null; refusal = 'The woodland changed while it was being read. Choose Preview again.'; }
-    state.extendTreatment = { ...state.extendTreatment, pending: null, key: preview ? key : null, preview, refusal };
-    if (hooks.renderAll) hooks.renderAll();
+  function blocked() {
+    return state.lock !== null || state.batch !== null || state.queueRunning;
   }
 
-  function extendTargetNode(t) {
-    const kept = [];
-    if (t.manualCropMarksKept > 0) kept.push(plural(t.manualCropMarksKept, 'Crop Tree mark', 'Crop Tree marks'));
-    if (t.manualHabitatMarksKept > 0) kept.push(plural(t.manualHabitatMarksKept, 'Habitat Tree mark', 'Habitat Tree marks'));
-    if (t.existingOrdersKept > 0) kept.push(plural(t.existingOrdersKept, 'existing order', 'existing orders'));
-    if (t.extractionRackTreesKept > 0) kept.push(plural(t.extractionRackTreesKept, 'tree in the extraction rack', 'trees in the extraction racks'));
+  export function onExtendTargetChange(event) {
+    const et = state.extendTreatment;
+    const input = event.target;
+    if (!input.matches('[data-include-rack]') || !et?.catalogue || et.key !== rootKey() || state.busy || blocked()) return;
+    const ids = new Set(et.ids);
+    if (input.checked) ids.add(input.value);
+    else ids.delete(input.value);
+    et.ids = selectedTargets(et.catalogue.targets, [...ids]).map(t => t.rackId);
+    readProposal(et, et.ids);
+  }
+
+  export function requestExtendPreview() {
+    const et = state.extendTreatment;
+    if (!et?.open || !extendTreatmentAvailable() || state.busy || blocked()) return;
+    if (et.catalogue && et.key === rootKey()) return readProposal(et, et.ids);
+    resetExtend(et.sourceRackId);
+    return readProposal(state.extendTreatment, null);
+  }
+
+  async function readProposal(et, ids) {
+    const request = ++state.extendTreatmentRequest;
+    et.key = rootKey();
+    et.preview = null;
+    et.refusal = null;
+    et.pending = !ids || ids.length > 0;
+    hooks.renderAll();
+    if (!et.pending) return;
+    const body = { fence: currentFence(), sourceRackId: et.sourceRackId };
+    if (ids) body.targetRackIds = ids;
+    const outcome = await readOnlyPost('api/multi/extend-treatment/preview', body);
+    if (request !== state.extendTreatmentRequest || state.extendTreatment !== et) return;
+    et.pending = false;
+    const p = outcome.payload;
+    if (et.key !== rootKey() || outcome.kind !== 'ok' || !Array.isArray(p?.targets) || !p.previewKey) {
+      et.refusal = rackText(outcome.refusal?.message) || 'Preview unavailable. Choose Preview to try again.';
+    } else if (!ids) {
+      et.catalogue = p;
+      et.ids = p.targets.filter(t => t.projectedBasalAreaRemovalPercent != null).map(t => t.rackId);
+      if (et.ids.length) return readProposal(et, et.ids);
+    } else if (p.targets.length === ids.length && selectedTargets(p.targets, ids).length === ids.length) {
+      et.preview = p;
+    } else {
+      et.refusal = 'The target racks changed. Choose Preview again.';
+    }
+    hooks.renderAll();
+  }
+
+  export function onExtendAccept() {
+    const et = state.extendTreatment;
+    const p = et?.preview;
+    if (!et?.open || !p || et.key !== rootKey() || state.busy || blocked() || !extendTreatmentAvailable() ||
+        !et.ids.length || !(p.proposedCropTreeCount || p.proposedHabitatTreeCount || p.proposedRemovalCount) ||
+        (state.view.approved && p.proposedRemovalCount)) return;
+    const body = { fence: p.fence, sourceRackId: et.sourceRackId, targetRackIds: et.ids, previewKey: p.previewKey };
+    return run('api/multi/extend-treatment/accept', body, 'Apply marks and stage removals', () => {
+      if (state.extendTreatment === et) showPane('plan');
+      announce('Applied ' + p.proposedCropTreeCount + ' Crop and ' + p.proposedHabitatTreeCount + ' Habitat marks. ' +
+        p.proposedRemovalCount + ' removals pending. No trees cut.');
+    }, 'plan-heading');
+  }
+
+  function snapshot(id) {
+    const area = areaView(id) ?? overviewArea(id);
+    const mix = ecoArea(id)?.liveAdultsBySpecies;
+    const species = Object.entries(mix || {}).filter(([, count]) => count > 0)
+      .map(([key, count]) => count + ' ' + speciesLabel(key)).join(', ');
+    const classes = new Set((area.moistureCells || []).map(cell => cell.moistureClass));
+    const site = state.ecology?.scotsPine?.site ?? state.ecology?.birchAlder?.site;
+    if (!classes.size && site?.mode === 'Whole' && site.wholeClass) classes.add(site.wholeClass);
+    const moisture = [...classes].map(c => c === 'NeutralLegacy' ? 'Unclassified' : c.replace(/([a-z])([A-Z])/g, '$1 $2'));
+    return el('div', { class: 'rack-snapshot' },
+      el('div', null, 'Live mix · ' + (species || (mix ? 'No living adults' : missing))),
+      el('div', null, reading(area.stand.stemsPerHa, 0, ' stems/ha') + ' · Quadratic mean DBH ' +
+        reading(area.stand.quadraticMeanDbhCm, 1, ' cm')),
+      el('div', null, 'Soil moisture · ' + (moisture.join(', ') || missing)));
+  }
+
+  function extendTargetNode(t, et) {
+    const eligible = t.projectedBasalAreaRemovalPercent != null;
+    const included = et.ids.includes(t.rackId);
     const notes = [...t.reasons, ...t.warnings];
-    return el('li', { class: 'extend-target', 'data-extend-rack': t.rackId, 'data-extend-class': t.classification,
-      'data-extend-crop': String(t.cropTreeIds.length), 'data-extend-habitat': String(t.habitatTreeIds.length),
-      'data-extend-removal': String(t.removals.length) },
-    el('p', { class: 'extend-target-head' }, el('strong', null, t.rackLabel), ' ',
-      el('span', { class: 'extend-class', 'data-extend-class': t.classification }, t.classificationLabel)),
-    el('p', { class: 'extend-target-summary' }, t.summary),
-    notes.length === 0 ? null : el('ul', { class: 'extend-notes' }, ...notes.map((n) => el('li', null, n))),
-    t.safeguardTrimmed ? el('p', { class: 'small-note' }, plural(t.trimmedRemovalCount, 'felling was', 'fellings were') + ' left out to stay within the 40% basal-area safeguard.') : null,
-    kept.length === 0 ? null : el('p', { class: 'small-note' }, 'Kept as they are: ' + kept.join(', ') + '.'));
+    const label = el('label', { class: 'extend-target-head' },
+      eligible ? el('input', { type: 'checkbox', 'data-include-rack': t.rackId, 'data-focus-key': 'include-' + t.rackId,
+        value: t.rackId, 'aria-label': 'Include ' + t.rackLabel, checked: included, disabled: blocked() }) : null,
+      el('strong', null, t.rackLabel),
+      el('span', { class: 'extend-class', 'data-extend-class': t.classification }, t.classificationLabel));
+    return el('li', { class: 'extend-target', 'data-extend-rack': t.rackId, 'data-included': String(included) },
+      label, snapshot(t.rackId),
+      el('p', { class: 'extend-target-summary' }, t.summary),
+      notes.length ? el('ul', { class: 'extend-notes' }, ...notes.map(n => el('li', null, rackText(n)))) : null,
+      t.safeguardTrimmed ? el('p', null, t.trimmedRemovalCount + ' removals omitted under the basal area safeguard.') : null);
   }
 
   export function renderExtendTreatment() {
-    const box = byId('extend-treatment');
-    if (!box) return;
     const available = extendTreatmentAvailable();
-    box.hidden = !available;
-    if (!available) return;
-    const et = state.extendTreatment || { open: false };
-    const open = Boolean(et.open);
-    const openBtn = byId('extend-open');
-    openBtn.hidden = open;
-    openBtn.setAttribute('aria-expanded', String(open));
-    const done = byId('extend-done');
-    done.hidden = open || !et.done;
-    done.textContent = !open && et.done ? et.done : '';
-    byId('extend-body').hidden = !open;
-    if (!open) return;
-    const areas = allAreas();
+    byId('extend-tab').disabled = !available;
+    if (byId('side').dataset.pane !== 'extend') return;
+    if (!available) { showPane('rack'); return; }
+    if (!state.extendTreatment) resetExtend(state.activeRackId);
+    const et = state.extendTreatment;
     const select = byId('extend-source');
-    const wanted = areas.map((a) => a.areaId).join(',');
-    if (select.getAttribute('data-racks') !== wanted) {
-      select.replaceChildren(...areas.map((a) => el('option', { value: a.areaId }, rackName(a.areaId))));
-      select.setAttribute('data-racks', wanted);
+    const areas = allAreas();
+    const wanted = areas.map(a => a.areaId).join(',');
+    if (select.dataset.racks !== wanted) {
+      select.replaceChildren(...areas.map(a => el('option', { value: a.areaId }, rackName(a.areaId))));
+      select.dataset.racks = wanted;
     }
-    if (select.value !== et.sourceRackId) select.value = et.sourceRackId;
-    const busy = state.busy || state.lock !== null || state.batch !== null || state.queueRunning;
-    const key = rootKey();
-    const preview = currentExtendPreview();
-    const stale = Boolean(et.preview) && et.key !== key;
-    const reading = et.pending === key;
-    byId('extend-preview').disabled = busy || reading;
-    byId('extend-preview').textContent = preview || stale ? 'Preview again' : 'Preview';
-    const accept = byId('extend-accept');
-    const total = preview ? preview.proposedCropTreeCount + preview.proposedHabitatTreeCount + preview.proposedRemovalCount : 0;
-    accept.hidden = !preview || total === 0;
-    const approvedBlocks = Boolean(preview && preview.proposedRemovalCount > 0 && state.view.approved);
-    accept.disabled = busy || approvedBlocks;
+    select.value = et.sourceRackId;
+    select.disabled = blocked();
+    const stale = et.key && et.key !== rootKey();
+    const p = stale ? null : et.catalogue;
+    const lists = extendTreatmentHighlights();
+    const total = lists && lists.crop.length + lists.habitat.length + lists.removal.length;
+    const approved = lists?.removal.length && state.view.approved;
+    byId('extend-preview').disabled = blocked() || et.pending || Boolean(p && !et.ids.length);
+    byId('extend-accept').disabled = blocked() || !et.preview || !total || Boolean(approved);
+
     const result = byId('extend-result');
-    box.setAttribute('data-extend-state', reading ? 'reading' : preview ? 'ready' : et.refusal ? 'refused' : stale ? 'stale' : 'idle');
-    if (reading) { result.replaceChildren(el('p', { class: 'small-note' }, 'Reading ' + rackName(et.sourceRackId) + ' and the other racks…')); return; }
-    if (et.refusal) { result.replaceChildren(el('p', { class: 'extend-refusal' }, et.refusal)); return; }
-    if (stale) { result.replaceChildren(el('p', { class: 'small-note' }, 'The woodland changed since this preview. Choose Preview again.')); return; }
-    if (!preview) {
-      result.replaceChildren(el('p', { class: 'small-note' }, 'Choose the rack you treated this year, then Preview. Nothing changes until you accept.'));
-      return;
+    const source = p?.source;
+    const hint = stale ? 'The woodland changed. Choose Preview again.' : et.refusal ||
+      (et.pending ? 'Reading the selected racks…' : !p ? 'Choose a rack with pending or completed felling this year, then Preview.' :
+        approved ? 'Cancel the approved Work Plan before staging more removals.' :
+        !et.ids.length ? 'No target selected.' : !total ? 'No proposed changes.' : '');
+    byId('extend-treatment').dataset.extendState = stale ? 'stale' : et.pending ? 'reading' : et.refusal ? 'refused' : p ? 'ready' : 'idle';
+    const nodes = [snapshot(et.sourceRackId)];
+    if (source) {
+      nodes.push(el('p', { class: 'extend-source-summary' }, source.cropTreeCount + ' Crop · ' +
+        source.habitatTreeCount + ' Habitat · ' + source.removedTreeCount + ' removals · ' + source.windowText),
+        el('p', null, 'Sample pattern · ' + source.tendencyText));
+      if (source.sampleAboveSafeguard) nodes.push(el('p', null, 'Sample above the 40% basal area safeguard.'));
+      nodes.push(el('ul', { class: 'extend-targets' }, ...p.targets.map(t =>
+        extendTargetNode(et.preview?.targets.find(a => a.rackId === t.rackId) ?? t, et))));
     }
-    const s = preview.source;
-    const sampleLine = el('p', { class: 'extend-source-summary' }, el('strong', null, s.rackLabel + ' sample: '),
-      plural(s.cropTreeCount, 'Crop Tree', 'Crop Trees') + ' · ' + plural(s.habitatTreeCount, 'Habitat Tree', 'Habitat Trees') + ' · ' +
-      plural(s.removedTreeCount, 'tree', 'trees') + ' felled (' + s.removedBasalAreaPercent + ' of basal area), ' + s.windowText +
-      '; ' + s.tendencyText + '.');
-    // Each swatch stays on the same line as its words when the key wraps.
-    const keyItem = (kind, words) => el('span', { class: 'extend-key-item' }, el('span', { class: 'extend-swatch is-' + kind, 'aria-hidden': 'true' }), words);
-    const key2 = el('p', { class: 'extend-key', 'aria-label': 'Map key for the preview' },
-      keyItem('crop', 'Proposed Crop Tree'), keyItem('habitat', 'Proposed Habitat Tree'), keyItem('removal', 'Proposed felling'));
-    // replaceChildren would write a null child as the text "null", so the optional lines are filtered out first.
-    result.replaceChildren(...[
-      sampleLine,
-      s.sampleAboveSafeguard ? el('p', { class: 'small-note' }, 'The sample removed more than 40% of its basal area; every proposal stays within the 40% safeguard.') : null,
-      el('ul', { class: 'extend-targets' }, ...preview.targets.map(extendTargetNode)),
-      el('p', { class: 'extend-totals', 'data-extend-total': String(total) }, el('strong', null, 'Proposed: '),
-        plural(preview.proposedCropTreeCount, 'Crop Tree', 'Crop Trees') + ' · ' + plural(preview.proposedHabitatTreeCount, 'Habitat Tree', 'Habitat Trees') +
-        ' · ' + plural(preview.proposedRemovalCount, 'tree', 'trees') + ' to fell'),
-      total > 0 ? key2 : null,
-      approvedBlocks ? el('p', { class: 'small-note' }, 'The Work Plan is approved, so new fellings cannot be added. Cancel the approved plan first.') : null,
-      el('p', { class: 'small-note' }, preview.note),
-    ].filter(Boolean));
+    result.replaceChildren(...nodes);
+    const subtotal = (kind, name) => el('span', { 'data-subtotal': kind },
+      el('i', { class: 'extend-swatch is-' + kind, 'aria-hidden': 'true' }), (lists?.[kind].length ?? 0) + ' ' + name);
+    byId('extend-totals').replaceChildren(el('div', { class: 'extend-key' },
+      subtotal('crop', 'Crop'), subtotal('habitat', 'Habitat'), subtotal('removal', 'Removals')),
+      el('p', null, hint || 'Marks apply now and can be undone. Removals stay pending in Work Plan.'));
   }
 
   function metric(name, value, note, attrs) {
@@ -942,7 +1005,6 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
     syncPlanOverlay();
     if (isPlanOverlayOpen()) refreshPlanProjection();
     renderBatchPrune();
-    renderExtendTreatment();
     renderQuickMark();
     const statusBox = byId('plan-commit-status');
     const q = isEconomyEnabled() && state.economy ? state.economy.activeQuote : null;
@@ -1054,15 +1116,70 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
     byId('receipt').replaceChildren(...parts);
   }
 
-  function naturalDeathsText(year) {
-    if (year.noLivingStems) return label('MultiAreaNoLivingStems');
-    const deaths = year.naturalDeaths;
-    if (!deaths.length) return label('MultiNoNaturalDeaths');
-    const windthrown = deaths.filter(death => death.cause === 'windthrow').length;
-    const other = deaths.filter(death => death.cause !== 'windthrow')
-      .map(death => treeLabel(death.treeId) + ' (' + speciesLabel(speciesOf(death.treeId)) + ', ' + death.mechanism + ')');
-    if (windthrown) other.unshift(plural(windthrown, 'windthrown stem', 'windthrown stems'));
-    return other.join('; ');
+  // The latest recorded thinning on this rack sets both baselines. No stand reconstruction.
+  export function recoveryTrace(area, events, years, now) {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i];
+      const cut = event.areas.find(a => a.areaId === area.areaId && a.fells.length);
+      if (!cut) continue;
+      const points = [
+        { label: 'Before', value: cut.before.basalAreaM2PerHa },
+        { label: 'Post-cut', value: cut.after.basalAreaM2PerHa },
+      ];
+      for (const year of years) {
+        if (year.yearAfter <= event.ecologicalYear || year.yearAfter >= now) continue;
+        const annual = year.areas.find(a => a.areaId === area.areaId);
+        if (annual) points.push({ label: 'Year ' + year.yearAfter, value: annual.after.basalAreaM2PerHa });
+      }
+      points.push({ label: 'Now', value: area.stand.basalAreaM2PerHa });
+      const before = cut.before.quadraticMeanDbhCm;
+      const current = area.stand.quadraticMeanDbhCm;
+      return { year: event.ecologicalYear, points, removed: cut.fells.length,
+        gain: Number.isFinite(before) && Number.isFinite(current) ? current - before : null };
+    }
+    return null;
+  }
+
+  function recoveryLine(points) {
+    const values = points.map(p => p.value);
+    if (!values.every(Number.isFinite)) return el('p', null, missing);
+    const high = Math.max(...values);
+    const span = high - Math.min(...values) || 1;
+    const chart = svg('svg', { viewBox: '0 0 300 116', role: 'img', class: 'recovery-line',
+      'aria-label': 'Basal area in m²/ha. ' + points.map(p => p.label + ' ' + fixed(p.value, 2)).join(', ') });
+    const dots = points.map((point, i) => ({
+      x: i === 0 ? 26 : 112 + 162 * (i - 1) / (points.length - 2),
+      y: 29 + 44 * (high - point.value) / span,
+    }));
+    for (const y of [29, 51, 73]) chart.append(svg('line', { x1: 12, x2: 288, y1: y, y2: y, stroke: 'var(--edge)' }));
+    chart.append(svg('polyline', { points: dots.map(d => d.x + ',' + d.y).join(' '), fill: 'none',
+      stroke: 'var(--s2-butter)', 'stroke-width': 3, 'stroke-linejoin': 'round' }));
+    dots.forEach(({ x, y }, i) => {
+      const p = points[i];
+      const key = i < 2 || i === dots.length - 1;
+      const dot = svg('circle', { cx: x, cy: y, r: key ? 5 : 2, fill: 'var(--s2-cream)', 'data-value': p.value });
+      dot.append(svg('title', null, p.label + ' · ' + fixed(p.value, 2) + ' m²/ha'));
+      chart.append(dot);
+      if (key) chart.append(svg('text', { x, y: y - 11 }, fixed(p.value, 2)), svg('text', { x, y: 105 }, p.label));
+    });
+    return chart;
+  }
+
+  function recoveryCard(area) {
+    const view = state.view;
+    const history = state.standOverview ?? view;
+    const trace = recoveryTrace(area, history.events ?? view.events, history.annualHistory ?? view.annualHistory, view.source.ecologicalYear);
+    const card = el('article', { class: 'rack-block', 'data-recovery': area.areaId },
+      el('h3', null, rackName(area.areaId) + (trace ? ' · Last cut in Year ' + trace.year : '')));
+    if (!trace) {
+      card.append(el('p', null, state.historyTruncated ? 'No thinning cut in this history excerpt.' : 'No thinning cut recorded yet.'));
+      return card;
+    }
+    const gain = (trace.gain > 0 ? '+' : '') + reading(trace.gain, 2, ' cm');
+    card.append(el('p', null, 'Recovery line · Basal area (m²/ha)'),
+      recoveryLine(trace.points), pairTiles(tile('Quadratic mean DBH gain', gain), tile('Stems removed', trace.removed)),
+      crownSpace(area));
+    return card;
   }
 
   export function renderHistory() {
@@ -1081,47 +1198,11 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
       }
       truncNote.textContent = parts.join(' ');
     }
-    const latest = byId('year-latest');
-    if (years.length === 0) {
-      const hasAdvancedYear = Boolean(view.source && view.source.ecologicalYear > 0);
-      if (state.historyTruncated && hasAdvancedYear) {
-        const count = state.totalRecordedYears > 0 ? state.totalRecordedYears : (view.source.ecologicalYear + 1);
-        latest.replaceChildren(el('p', { class: 'small-note' },
-          'Compact view omits annual history rows to stay within the size limit; open History in the header to inspect all ' +
-          plural(count, 'recorded year', 'recorded years') + '.'));
-      } else if (hasAdvancedYear) {
-        const count = state.totalRecordedYears > 0 ? state.totalRecordedYears : (view.source.ecologicalYear + 1);
-        latest.replaceChildren(el('p', { class: 'small-note' },
-          'Annual history rows are not included in this view; open History in the header to inspect all ' +
-          plural(count, 'recorded year', 'recorded years') + '.'));
-      } else {
-        latest.replaceChildren(el('p', { class: 'small-note' }, 'No ecological year has been advanced in this session.'));
-      }
-    } else {
-      const record = years[years.length - 1];
-      latest.replaceChildren(
-        el('p', null, 'Latest year ' + record.yearBefore + ' → ' + record.yearAfter + (record.cancelledUnexecutedWork ?
-          ' · unexecuted work in every rack was cancelled at zero Fell.' : '.')),
-        table('Year ' + record.yearBefore + ' → ' + record.yearAfter + ' per rack', ['Rack', 'Living trees', 'Basal area (m²/ha)', 'Natural deaths'],
-          record.areas.map((year) => [areaShort(year.areaId), year.before.livingCount + ' → ' + year.after.livingCount,
-            basalAreaChange(year.before.basalAreaM2PerHa, year.after.basalAreaM2PerHa, 2),
-            naturalDeathsText(year)])));
-    }
-    const history = [];
-    if (years.length > 0) {
-      history.push(table('Every committed year, per rack', ['Year', 'Rack', 'Living trees', 'Basal area (m²/ha)', 'Natural deaths'],
-        years.flatMap((record) => record.areas.map((year) => [record.yearBefore + ' → ' + record.yearAfter, areaShort(year.areaId),
-          year.before.livingCount + ' → ' + year.after.livingCount,
-          basalAreaChange(year.before.basalAreaM2PerHa, year.after.basalAreaM2PerHa, 2),
-          year.noLivingStems ? 'no living stems' : String(year.naturalDeaths.length)]))));
-    }
-    if (view.events.length > 0) {
-      history.push(el('p', null, statusChip('completed')));
-      history.push(table('Executed work events', ['Year', 'Work revision', 'Felled per rack'],
-        view.events.map((event) => [String(event.ecologicalYear), String(event.workRevision),
-          event.areas.map((change) => rackName(change.areaId) + ': ' + (change.fells.length === 0 ? 'none' : change.fells.map((fell) => fell.treeId).join(', '))).join(' · ')])));
-    }
-    byId('history').replaceChildren(...history);
+    byId('history').replaceChildren(...allAreas().map(recoveryCard));
+    const last = years[years.length - 1];
+    byId('year-latest').textContent = last ? 'Latest year ' + last.yearBefore + ' → ' + last.yearAfter +
+      (last.cancelledUnexecutedWork ? ' · Unexecuted work cancelled.' : '') : '';
+
   }
 
   export function renderTable() {
@@ -1436,6 +1517,12 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
     // CCF-2D-FULLSCREEN R5: opening any inspector view (tree, Work Plan, Learn, …) expands a collapsed inspector.
     if (typeof hooks.expandInspector === 'function') hooks.expandInspector();
     const previous = byId('side').getAttribute('data-pane');
+    if (name === 'extend' && !extendTreatmentAvailable()) return;
+    if (name !== previous && name === 'extend') resetExtend(state.activeRackId);
+    if (name !== previous && previous === 'extend') {
+      state.extendTreatmentRequest++;
+      state.extendTreatment = null;
+    }
     if (name === 'plan' && previous !== 'plan') state.planProjectionFailedKey = null;
     byId('side').setAttribute('data-pane', name);
     syncPlanOverlay();
@@ -1448,6 +1535,7 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
     if (name === 'details' && state.view && !state.structure && !state.structureLoading && !state.lock) {
       hooks.refreshStructure();
     }
+    if (name !== previous && (name === 'extend' || previous === 'extend')) hooks.renderAll();
     if (paneChangeListener) paneChangeListener(name);
   }
 

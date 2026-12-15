@@ -4,7 +4,7 @@
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, orderSpatially, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
-import { returnApprovedPlanToDraft, onBatchPruneQueue, onExtendAccept, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
+import { returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
@@ -22,7 +22,7 @@ import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, rende
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
-import { renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, openExtendTreatment, renderExtendTreatment, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
+import { renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, renderRack, renderExtendTreatment, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
@@ -484,8 +484,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       if (selectedId()) contextual.push('selected');
       if (currentReport()) contextual.push('reference');
       if ((pendingPrunes() || []).length > 0 || (approvedPrunes() || []).length > 0) contextual.push('prune');
-      if (state.candidateFilter && state.candidateFilter.crop) contextual.push('crop-candidate');
-      if (state.candidateFilter && state.candidateFilter.habitat) contextual.push('habitat-candidate');
+      if (!state.extendTreatment?.open && state.candidateFilter && state.candidateFilter.crop) contextual.push('crop-candidate');
+      if (!state.extendTreatment?.open && state.candidateFilter && state.candidateFilter.habitat) contextual.push('habitat-candidate');
       for (const key of contextual) if (!keys.includes(key)) keys.push(key);
     }
     if (state.overlay === 'seedlings' && !keys.includes('seedlings')) keys.unshift('seedlings');
@@ -971,16 +971,14 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
 
   // ---- Candidate filters (UI & map controls) -------------------------------------------------------------------------------
   // The candidate lists are the engine's (POST api/multi/candidates, ordinal by tree ID, read for the current root). The page
-  // only shows them as halos and lets Tab step through them; it never decides which tree is a candidate. Stage 1 playtest
-  // polish (2026-12-11): the Overlays Next > / < Prev stepper was removed (Tab / Shift+Tab is the one way to step), and only
-  // one kind of halo is shown at a time (toggleCandidateFilter).
+  // only shows them as halos and lets Tab step through them.
   function currentCandidates() {
     const cached = state.candidates;
     return cached && cached.key === rootKey() && !cached.refusal && !cached.pending ? cached : null;
   }
 
   function candidateHaloLists() {
-    const c = currentCandidates();
+    const c = state.extendTreatment?.open ? null : currentCandidates();
     const active = (entry) => entry.areaId === state.activeRackId;
     return {
       crop: c && state.candidateFilter.crop ? c.crop.filter(active) : [],
@@ -990,7 +988,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
 
   // Inspection also shows potential habitat trees, only in the active rack.
   function inspectCandidatesIn(areaId) {
-    const c = currentCandidates();
+    const c = state.extendTreatment?.open ? null : currentCandidates();
     const of = (list) => Object.freeze(c && areaId === state.activeRackId ? list.filter((e) => e.areaId === areaId) : []);
     return Object.freeze({ crop: of(c ? c.crop : []), habitat: of(c ? c.habitat : []) });
   }
@@ -1037,8 +1035,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   // Raised on every filter toggle: only the latest toggle may still move the selection once the list has been read.
   let candidateToggleToken = 0;
 
-  // Show Crop Candidates and Show Habitat Candidates are mutually exclusive: turning one on turns the other off, so the map
-  // shows one kind of halo and Tab steps through one list. Turning a switch off leaves the other one off.
+  // Both panels use the same switches for the active rack.
   async function toggleCandidateFilter(kind) {
     state.candidateFilter = toggledCandidateFilter(state.candidateFilter, kind);
     const on = state.candidateFilter[kind];
@@ -1047,7 +1044,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     renderAll();
     const toggleText = (on ? 'Showing ' : 'Hiding ') + (kind === 'crop' ? 'Crop' : 'Habitat') + ' candidates on the map.';
     announce(toggleText);
-    if (!on || cropInspection) return;
+    if (!on || cropInspection || ['rack', 'extend'].includes(byId('side')?.getAttribute('data-pane'))) return;
     // Remember the page as it was when the player turned the filter on: if they pick a tree, toggle again, reload or change
     // woodland while the list is still being read, the first-candidate pick below no longer applies.
     const asked = { token, pick: state.mapPick, resets: state.sessionResets, root: rootKey() };
@@ -1065,7 +1062,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
 
   // True while the first-candidate pick asked for by this toggle still applies. Checked after every wait.
   function autoSelectStillWanted(kind, asked) {
-    return Boolean(state.candidateFilter[kind] && asked.token === candidateToggleToken && state.mapPick === asked.pick &&
+    return Boolean(!state.extendTreatment?.open && state.candidateFilter[kind] && asked.token === candidateToggleToken && state.mapPick === asked.pick &&
       state.sessionResets === asked.resets && rootKey() === asked.root && state.view && state.woodlandChosen &&
       !state.busy && !state.lock && !state.batch && !state.queueRunning && !state.inspection && !cropInspection &&
       !document.querySelector('dialog[open]') && !isStartMenuOpen());
@@ -1098,6 +1095,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const crop = byId('cand-crop-toggle');
     const habitat = byId('cand-habitat-toggle');
     if (!crop || !habitat) return;
+    crop.disabled = habitat.disabled = Boolean(state.extendTreatment?.open);
     crop.setAttribute('aria-pressed', String(state.candidateFilter.crop));
     habitat.setAttribute('aria-pressed', String(state.candidateFilter.habitat));
     // A render never waits for the read; the read re-renders when it settles. The catch only stops a stray rejection.
@@ -1142,8 +1140,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const candidates = currentCandidates();
     const cropIds = area?.cropTreeIds || [];
     const source = chooseTabCycleSource({
-      cropOn: state.candidateFilter.crop,
-      habitatOn: state.candidateFilter.habitat,
+      cropOn: !state.extendTreatment?.open && state.candidateFilter.crop,
+      habitatOn: !state.extendTreatment?.open && state.candidateFilter.habitat,
       cropCandidates: candidates?.crop,
       habitatCandidates: candidates?.habitat,
       markedCropTrees: cropIds.map((treeId) => ({ areaId, treeId })),
@@ -1271,7 +1269,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   // Tab moves between controls as usual, and with both switches off nothing here applies. G, or the switch itself, turns
   // the candidates off and gives Tab back to the card.
   // The decision itself is pure (store.js candidateTabTakesFocus, unit-tested); this only reads the page for it.
-  const candidatesShown = () => Boolean(state.candidateFilter.crop || state.candidateFilter.habitat);
+  const candidatesShown = () => !state.extendTreatment?.open && Boolean(state.candidateFilter.crop || state.candidateFilter.habitat);
   function candidateTabFocus() {
     const active = document.activeElement;
     if (!active || active === document.body || active === document.documentElement) return 'page';
@@ -1790,7 +1788,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const inMore = MORE_PANES.includes(pane);
     more.setAttribute('aria-pressed', String(inMore));
     const names = { navigator: 'Navigator', trees: 'Tree list', history: 'Results', details: 'Details', learn: 'Learn' };
-    const text = inMore ? 'More · ' + names[pane] : 'More';
+    more.setAttribute('aria-label', inMore ? 'More · ' + names[pane] : 'More');
+    const text = 'More';
     const labelNode = byId('side-more-label');
     if (labelNode.textContent !== text) labelNode.textContent = text;
   }
@@ -2126,6 +2125,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     renderCompetition();
     renderBatchResult();
     renderNavigator();
+    renderRack();
+    renderExtendTreatment();
     renderPlan();
     renderReceipt();
     renderTable();
@@ -3402,10 +3403,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   }
 
   // ---- G: candidate rings off -> Crop candidates -> Habitat candidates -> off --------------------------------------------
-  // Drives the same Show Crop Candidates / Show Habitat Candidates switches as the Overlays menu (which are one-at-a-time
-  // too), so only one kind of ring is on at a time. The kind being turned on goes through the switch's own path
-  // (announcement and first-candidate pick).
   function cycleCandidateRings() {
+    if (state.extendTreatment?.open) { announce('Leave Extend to show candidate rings.'); return; }
     const now = state.candidateFilter;
     const next = nextCandidateRings(now);
     const turnOn = next.crop && !now.crop ? 'crop' : next.habitat && !now.habitat ? 'habitat' : null;
@@ -3677,7 +3676,12 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     byId('quick-mark-rack').addEventListener('click', () => previewQuickMark('rack'));
     byId('quick-mark-stand').addEventListener('click', () => previewQuickMark('stand'));
     byId('quick-mark-stage').addEventListener('click', stageQuickMark);
-    byId('extend-open').addEventListener('click', openExtendTreatment);
+    byId('rack-selector').addEventListener('click', event => {
+      const button = event.target.closest('[data-rack-focus]');
+      if (button) showArea(button.dataset.rackFocus);
+    });
+    for (const kind of ['crop', 'habitat']) byId('rack-' + kind).addEventListener('click', () => onCandidateToggle(kind));
+    byId('extend-result').addEventListener('change', onExtendTargetChange);
     byId('extend-source').addEventListener('change', onExtendSourceChange);
     byId('extend-preview').addEventListener('click', requestExtendPreview);
     byId('extend-accept').addEventListener('click', onExtendAccept);
