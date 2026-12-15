@@ -79,3 +79,18 @@ The external coordinator ledger records `MultiRack-Simulation-20261215.wave2a-pa
 - Coordinator thread `3183b500-73dd-413d-99cd-bdf9df600745`
 - Builder thread `thread:delegated-task:command%3Amcp%3A0eeb5653-8bf0-42e7-91b1-fd58242105f1%3Adelegate-task%3Awave2a-screen-only-builder-2026-12-15T110750.977524-0000`
 - Reviewer thread `UNKNOWN`. Fresh Gemini 4 Neon High is planned. Medium is the authorized fallback. No launch or review verdict is claimed.
+
+## Final routing observations
+
+The T3 host confirmed the completed builder route and the two independent reviewer routes after the builder handoff. The High review ended for lack of memory before issuing a verdict. The authorized Medium fallback published `INTEGRATION DECISION: APPROVED` for feature HEAD `08c35da4bfe4612efc5580dd70c3ac21faecae4f` in review commit `4a6a58c143f976767305a3afdb86717c1aa601cf`. Both review attempts used fresh worktrees.
+
+| Role | Requested | Selected | Resolved | Executed |
+| --- | --- | --- | --- | --- |
+| Builder | `gpt-6.3-astra` / high | `gpt-6.3-astra` / high | `gpt-6.3-astra` / high | `gpt-6.3-astra` / high |
+| Independent review high | `gemini-4-neon` / high | `gemini-4-neon` / high | `gemini-4-neon` / high | `gemini-4-neon` / high |
+| Independent review medium | `gemini-4-neon` / medium | `gemini-4-neon` / medium | `gemini-4-neon` / medium | `gemini-4-neon` / medium |
+
+- Builder T3 thread `thread:delegated-task:command%3Amcp%3A0eeb5653-8bf0-42e7-91b1-fd58242105f1%3Adelegate-task%3Awave2a-screen-only-builder-2026-12-15T110750.977524-0000`
+- Independent review high T3 thread `thread:delegated-task:command%3Amcp%3A0eeb5653-8bf0-42e7-91b1-fd58242105f1%3Adelegate-task%3Awave2a-screen-only-review-2026-12-15T112725.313281-0000`
+- Independent review medium T3 thread `thread:delegated-task:command%3Amcp%3A0eeb5653-8bf0-42e7-91b1-fd58242105f1%3Adelegate-task%3Awave2a-screen-only-review-medium-2026-12-15T114319.267072-0000`
+- The approved reviewer also reported its provider runtime thread as `bdf50396-bee9-44d8-a1d4-458b94b85565`.
