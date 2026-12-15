@@ -15,7 +15,7 @@ export function previewControls(bar, change, candidate, jump, moveBand) {
   const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
   const eye = find('eye');
   const band = find('band');
-  const options = { mode: 'A', outline: 'ivory', rings: true, low: true, solo: 0, slice: null, eyeHeight: eye.valueAsNumber,
+  const options = { mode: 'A', outline: 'ivory', rings: true, low: true, slice: null, eyeHeight: eye.valueAsNumber,
     woodOnly: false, band: band.valueAsNumber };
   let sweepFrame = null;
   function stopSweep() {
@@ -71,14 +71,12 @@ export function previewControls(bar, change, candidate, jump, moveBand) {
     find('lift').hidden = !low;
     pressed(find('low'), low);
     pressed(find('high'), !low);
-    find('solo').hidden = mode !== 'E';
     find('outline').hidden = mode === 'F';
     find('lineup').hidden = mode !== 'F';
     pressed(find('wood'), options.woodOnly);
     pressed(find('full'), !options.woodOnly);
     find('scan').hidden = mode !== 'G';
     if (mode !== 'G') stopSweep();
-    for (const b of find('solo').children) pressed(b, Number(b.dataset.rank) === options.solo);
   }
 
   // The cut follows the existing model's lower crown joint if the server doesn't record a pruning height.
@@ -86,7 +84,6 @@ export function previewControls(bar, change, candidate, jump, moveBand) {
     const tree = model.crop;
     if (subject !== tree.treeId) {
       stopSweep();
-      options.solo = 0;
       preset = 'tops';
       subject = tree.treeId;
     }
@@ -104,16 +101,6 @@ export function previewControls(bar, change, candidate, jump, moveBand) {
     find('scale').textContent = previewSpread(tree).toFixed(1) + '× spread · lines lead to true bases';
     find('jump').hidden = !hasExamples;
     for (const b of find('jump').children) pressed(b, b.dataset.jump === tree.treeId);
-    const entries = [{ tree, rank: 0 }, ...model.competitors];
-    if (!entries.some(c => c.rank === options.solo)) options.solo = 0;
-    find('solo').replaceChildren(...entries.map(({ tree: t, rank }) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.rank = rank;
-      button.title = (t.speciesLabel || '') + ' · ' + (t.label || '');
-      button.textContent = (rank || 'F') + '  ·  ' + t.heightM.toFixed(1) + ' m  ·  ' + (t.dbhCm?.toFixed(1) ?? '–') + ' cm';
-      return button;
-    }));
     sync();
   }
 
@@ -131,7 +118,6 @@ export function previewControls(bar, change, candidate, jump, moveBand) {
       eye.value = eye.defaultValue;
       return updateEyeHeight();
     }
-    else if (b.dataset.rank) options.solo = Number(b.dataset.rank);
     else if (b === find('tops') || b === find('focal')) {
       preset = b === find('tops') ? 'tops' : 'focal';
       setLevel(preset === 'tops' ? topsLevel : focalLevel);
@@ -239,21 +225,26 @@ export function leafWindow(items, project, pxPerM) {
 }
 
 // Hook only the inspection's cloned materials. Wood does not receive the sightline shader.
-// B applies a common world-space plane to colour, silhouette IDs and trunk peek alike.
+// B uses a common world-space plane. E uses a different joint on each instance.
+// Both cut colour, silhouette IDs and trunk peek alike.
 export function previewShader(material, cut, sight = null, treeIndices = []) {
   const original = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   const id = material.isShaderMaterial;
-  material.customProgramCacheKey = () => key + (sight ? '-window-' + treeIndices.join('-') : '-slice');
+  material.customProgramCacheKey = () => key + (sight ? '-window-' + treeIndices.join('-') : cut.perStem ? '-stems' : '-slice');
   material.onBeforeCompile = function(shader, renderer) {
     original.call(this, shader, renderer);
     const vertex = id ? 'gl_Position = projectionMatrix * modelViewMatrix * mvPosition;' : '#include <project_vertex>';
-    const declaration = sight
+    let declaration = sight
       ? 'varying vec3 vEye; flat varying int vTree;'
       : (id ? 'out' : 'varying') + ' float vAltitude;';
-    const assign = sight
+    let assign = sight
       ? 'vEye = mvPosition.xyz; vTree = int[' + treeIndices.length + '](' + treeIndices.join(',') + ')[gl_InstanceID];'
       : 'vAltitude = (modelMatrix * ' + (id ? 'mvPosition' : 'instanceMatrix * vec4(transformed,1.0)') + ').y;';
+    if (cut?.perStem) {
+      declaration += (id ? 'in' : 'attribute') + ' float stemLimit;';
+      assign += 'vAltitude = stemLimit > 0.0 ? vAltitude - instanceMatrix[3].y - stemLimit : -1.0;';
+    }
     shader.vertexShader = declaration + '\n' + shader.vertexShader.replace(vertex, vertex + '\n' + assign);
     if (sight) Object.assign(shader.uniforms, sight.uniforms);
     else shader.uniforms.uCut = cut;
@@ -271,6 +262,8 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
   const { preview, items, project, viewport, cut } = input;
   const rings = [], shells = [], labels = [], badges = new Map(), stems = [];
   const low = preview.mode === 'D' && preview.low;
+  const underCanopy = preview.mode === 'D';
+  const stemsOnly = preview.mode === 'E';
   const scan = preview.mode === 'G';
   const focalTree = items[0];
   const distance = t => Math.hypot(t.x - focalTree.x, t.z - focalTree.z);
@@ -303,7 +296,8 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
     const colour = t.felled ? '#ffb391' : focal ? '#ffffff' : active ? colours[t.rank - 1] : accent;
     const base = project(t.x, t.y, t.z);
     if (low && base.depth >= 1) continue;
-    const top = project(t.x, Math.min(t.y + t.heightM, cut), t.z);
+    const tip = stemsOnly ? (t.felled ? 0 : t.crownBaseM ?? 0) : t.heightM;
+    const top = project(t.x, Math.min(t.y + tip, cut), t.z);
     if (t.trueBase) {
       const anchor = project(...t.trueBase);
       stems.push('<line x1="' + anchor.x + '" y1="' + anchor.y + '" x2="' + base.x + '" y2="' + base.y +
@@ -314,23 +308,24 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
     if (rim && (!low || rim.every(q => q.depth < 1 && q.depth > -1))) {
       const points = pointList(rim.map(q => [q.x, q.y]));
       const strong = active || mark || candidate;
-      const weight = strong ? 2 : 1.1;
-      const opacity = strong ? 1 : (low ? .22 : scan ? .42 : .72) * Math.max(.24, 1 - distance(t) / 17);
+      // Ground rings flatten into narrow ellipses at eye level. Give both sides a
+      // dark keyline and retain contrast all the way to the edge of the pocket.
+      const weight = underCanopy ? (strong ? 2.6 : 1.9) : strong ? 2 : 1.1;
+      const opacity = strong ? 1 : underCanopy ? Math.max(.68, .94 - distance(t) * .022)
+        : (scan ? .42 : .72) * Math.max(.24, 1 - distance(t) / 17);
       const filled = active && !t.felled;
       const detail = '<polygon points="' + points + '"';
       rings.push({ priority: active ? 2 : strong ? 1 : 0, markup:
         '<g data-footprint="' + (filled ? 'filled' : 'open') + '" opacity="' + opacity + '">' +
-        detail + ' fill="none" stroke="#09201c" stroke-opacity=".72" stroke-width="' + (weight + 1.6) + '"/>' +
+        detail + ' fill="none" stroke="#09201c" stroke-opacity="' + (underCanopy ? .95 : .72) + '" stroke-width="' +
+        (weight + (underCanopy ? 2.2 : 1.6)) + '"/>' +
         detail + ' fill="' + (filled ? colour : 'none') + '" fill-opacity=".19" stroke="' + colour + '" stroke-width="' + weight +
         '"' + (t.felled ? ' stroke-dasharray="4 3"' : '') + '/></g>' });
     }
-    if (focal && !t.felled && (preview.mode === 'A' || preview.mode === 'E')) {
-      const solo = preview.mode === 'E';
-      const revealed = preview.solo === 0;
+    if (focal && !t.felled && preview.mode === 'A') {
       const hull = silhouettes.get(t.treeId).hull;
       if (hull.length >= 3) shells.push('<polygon points="' + pointList(hull) + '" stroke="' + colour +
-        '" stroke-opacity="' + (solo ? .95 : .65) + '" stroke-width="' + (solo && revealed ? 2.25 : 1.15) +
-        '" fill="none"' + (solo && !revealed ? ' stroke-dasharray="5 3"' : '') + '/>');
+        '" stroke-opacity=".65" stroke-width="1.15" fill="none"/>');
     }
 
     if (!active && !mark && !candidate) continue;

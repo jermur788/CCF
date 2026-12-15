@@ -1,10 +1,10 @@
 // Small, fixed camera and mesh fixtures for picking. The live preview uses the builder's trees.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inspectOverlayMarkup, nearestTreeAt } from '../../src/Ui/multi/map/view25d/turntable.js';
-import { previewRadius, previewSpread } from '../../src/Ui/multi/map/view25d/inspection-preview.js';
+import { buildTurntableModel, createInspectionLayer, inspectOverlayMarkup, nearestTreeAt } from '../../src/Ui/multi/map/view25d/turntable.js';
+import { previewRadius, previewShader, previewSpread, sightlines } from '../../src/Ui/multi/map/view25d/inspection-preview.js';
 import { leafSamples, lineUpLayout } from '../../src/Ui/multi/map/view25d/inspection-studies.js';
-import { BoxGeometry, Matrix4 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { BoxGeometry, Matrix4, MeshLambertMaterial } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 const viewport = { width: 900, height: 600, left: 0, right: 0, top: 0, bottom: 0 };
 const side = (x, y, z) => ({ x: 450 + x * 20, y: 450 - y * 20, depth: -z / 100 });
@@ -14,7 +14,7 @@ const focal = { treeId: 'oak', role: 'focal', x: 0, y: 0, z: 2, heightM: 15, cro
   crownMesh: [part(9, 2, true)] };
 const rival = { ...focal, treeId: 'beech', role: 'rival', rank: 1, z: -2, heightM: 11, radiusM: 1, crownMesh: [part(9, -2, true)] };
 function render(mode, items, project = side, cutHeight = Infinity, rings = true) {
-  const preview = { mode, outline: 'ink', rings, solo: 1 };
+  const preview = { mode, outline: 'ink', rings };
   return inspectOverlayMarkup({ items, preview, project, cutHeight, pxPerM: 20, viewport });
 }
 
@@ -25,24 +25,70 @@ test('A lets a click pass through softened leaves only inside the window, never 
   assert.equal(pick({ ...focal, crownMesh: [...focal.crownMesh, part(9, 1, false)] }, 460), 'oak');
 });
 
-test('Sightlines and Crown solo outline only the focal crown and keep the rival badge', () => {
+test('A can compile without a cut plane when switching back from Stems only', () => {
+  const material = new MeshLambertMaterial();
+  previewShader(material, null, sightlines([focal, rival]), [0,1]);
+  const shader = {vertexShader: '#include <project_vertex>', fragmentShader: 'void main() {}', uniforms: {}};
+  material.onBeforeCompile(shader);
+  assert.match(shader.fragmentShader, /otherTree\(\)/);
+  assert.doesNotMatch(shader.vertexShader, /stemLimit/);
+  material.dispose();
+});
+
+test('Sightlines outlines only the focal crown and Stems only has no crown outlines', () => {
   for (const mode of ['A', 'E']) {
     const { markup } = render(mode, [focal, rival]);
     const outlines = markup.match(/<polygon [^>]*stroke="[^"]+"[^>]*>/g) ?? [];
-    assert.equal(outlines.length, 1, mode);
-    assert.match(outlines[0], /stroke="#ffffff"/);
+    assert.equal(outlines.length, mode === 'A' ? 1 : 0, mode);
+    if (mode === 'A') assert.match(outlines[0], /stroke="#ffffff"/);
     assert.match(markup, /data-inspect-pin="1"/);
   }
 });
 
-test('B ignores clipped geometry and E ignores hidden leaves while preserving the crown boughs', () => {
+test('B ignores clipped geometry and E picks only visible stems and badges', () => {
   const top = { ...focal, crownMesh: [part(14, 0, true), part(13, 0, false)] };
   const lower = { ...rival, crownMesh: [part(9, 0, true)] };
   const pick = cut => nearestTreeAt(render('B', [top, lower], down, cut).targets, 476, 300);
   assert.equal(pick(18), 'oak');
   assert.equal(pick(11), 'beech');
   assert.equal(pick(5), null);
-  assert.equal(nearestTreeAt(render('E', [top, lower], down).targets, 476, 300), 'oak');
+  const { targets } = render('E', [top, lower], side);
+  assert.equal(nearestTreeAt(targets, 476, 190), null);
+  assert.equal(nearestTreeAt(targets, 450, 420), 'oak');
+  assert.ok(targets.every(t => !t.hull && !t.crownShape && t.stemShape));
+  assert.equal(targets[0].badge.y, 370);
+  assert.equal(nearestTreeAt(targets, targets[1].badge.x, targets[1].badge.y), 'beech');
+});
+
+test('D keeps distant white rings unfilled with a bright stroke and dark edge at eye level', () => {
+  const neighbour = { ...rival, treeId: 'other', role: 'ordinary', x: 14, floor: [[13,0,0],[14,0,1],[15,0,0]] };
+  const { markup } = inspectOverlayMarkup({ items: [focal, neighbour], viewport, pxPerM: 20, project: down,
+    preview: { mode: 'D', low: true, rings: true, outline: 'ink' } });
+  assert.match(markup, /data-footprint="open" opacity="0.68"/);
+  assert.match(markup, /fill="none" stroke="#09201c" stroke-opacity="0.95"/);
+  assert.match(markup, /fill="none" fill-opacity=".19" stroke="#ffffff" stroke-width="1.9"/);
+});
+
+test('E hides every crown including ghost and draft trees and clips each trunk copy at its own joint', () => {
+  const items = [0,1,2,3].map(i => ({treeId: 't' + i, status: 'Living', heightM: 15, crownBaseM: 4+i,
+    radiusM: 2, dbhCm: 21, xM: 2*i, zM: 0 }));
+  const competition = {targetTreeId:'t0', topFive: [{treeId:'t1'}, {treeId:'t2'}]};
+  const model = buildTurntableModel({items, competition}, 't0');
+  const assetRecords = items.map(t => ({
+    treeId: t.treeId, dims: t, trunkMatrix: new Matrix4().makeTranslation(t.xM, 0, 0).toArray(),
+    crownMatrix: new Matrix4().toArray(), barkColor: [1,1,1], foliageColor: [1,1,1],
+  }));
+  const primitives = ['trunk','branch','foliage'].map(role => ({ role, node: role === 'trunk' ? 'Trunk' : 'Crown',
+    geometry: new BoxGeometry(1,10,1), material: new MeshLambertMaterial() }));
+  const layer = createInspectionLayer({model, assetRecords, modelFor: () => ({primitives}), proposedIds: ['t2'],
+    preview: {mode: 'E', outline: 'ink', rings: true} });
+  assert.equal(layer.coveredTreeIds().size, 4);
+  assert.ok(layer.overlayItems().every(t => !t.crownMesh && !t.crownPoints));
+  const batches = [...layer.group.children, ...layer.ghostScene.children].filter(m => m.isInstancedMesh);
+  assert.deepEqual(batches.flatMap(m => [...m.geometry.getAttribute('stemLimit').array]).sort(), [4,5,6,7]);
+  assert.ok(primitives.every(p => !p.geometry.getAttribute('stemLimit')));
+  layer.dispose();
+  assert.equal(layer.stats().failedReleases, 0);
 });
 
 test('C scales with the displayed tree, and toggling rings preserves designations and the six-tree colour rule', () => {

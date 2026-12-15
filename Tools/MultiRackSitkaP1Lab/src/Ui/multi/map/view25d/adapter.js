@@ -1824,7 +1824,7 @@ export function createView25dRenderer() {
   }
 
   function specialCamera(preview) {
-    return preview?.mode === 'B' || preview?.mode === 'F' || preview?.mode === 'G' || (preview?.mode === 'D' && preview.low);
+    return ['B', 'E', 'F', 'G'].includes(preview?.mode) || (preview?.mode === 'D' && preview.low);
   }
 
   // Keep the orbit pivot on the inspected stem. Offset the orthographic frame
@@ -1872,8 +1872,9 @@ export function createView25dRenderer() {
       pose.zoom = Math.min(MAX_ZOOM, baseHalfHeight * free.height / (free.h * halfHeight));
       if (low) ins.eyeZoom = pose.zoom;
     } else {
-      const height = Math.max(ins.model.crop.heightM, ...ins.model.competitors.map(c => c.tree.heightM),
-        ...ins.model.neighbours.map(t => t.heightM));
+      const height = ins.preview?.mode === 'E' && ins.layer
+        ? Math.max(0, ...ins.layer.overlayItems().filter(t => !t.outer).map(t => t.crownBaseM ?? 0))
+        : Math.max(ins.model.crop.heightM, ...ins.model.competitors.map(c => c.tree.heightM), ...ins.model.neighbours.map(t => t.heightM));
       const margin = ins.preview?.mode === 'G' ? .4 : 1.6;
       const halfHeight = (height * Math.sin(pose.polarRad) + 10 * Math.cos(pose.polarRad)) / 2 + margin;
       pose.y = sampleTargetGroundY(pose.x, pose.z) + height / 2;

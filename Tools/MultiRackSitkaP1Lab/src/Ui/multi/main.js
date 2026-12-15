@@ -3984,7 +3984,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     // The local launcher already created this stand. Reloading never replaces or marks a tree.
     if (new URLSearchParams(location.search).get('inspect') !== 'mixed' || !hasReviewPair() || state.inspection) return;
     const mode = new URLSearchParams(location.search).get('mode');
-    if (mode === 'F' || mode === 'G') review.options.mode = mode;
+    if (['A', 'B', 'C', 'D', 'E', 'F', 'G', 'base'].includes(mode)) review.options.mode = mode;
     byId('intro-screen').close();
     return handleInspectTreeRequest({ areaId: 'MA-B', treeId: 'MA-B-0055' });
   });
