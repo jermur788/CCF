@@ -2545,9 +2545,14 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   position: absolute; top: calc(100% + 10px); left: 0; border-radius: 13px; padding: 7px;
   background: #102121f5; border: 1px solid #6b837d; display: flex; gap: 5px; align-items: center;
 }
-#crop-inspect-bar #si-slice, #crop-inspect-bar #si-solo { flex-direction: column; }
-#si-height { writing-mode: vertical-lr; direction: rtl; height: clamp(110px,21vh,240px); width: 30px; accent-color: #f1d795; }
-#si-level, #si-scale { font-weight: 700; color: #f1d795; }
+#crop-inspect-bar :is(#si-slice, #si-solo, #si-camera) { flex-direction: column; }
+#crop-inspect-bar #si-camera {
+  position: fixed; left: var(--s2-gap); top: calc(var(--s2-panel-top) + 188px);
+  color: #eef4ed; font-variant-numeric: tabular-nums; pointer-events: auto;
+}
+#si-lift { display: grid; justify-items: center; gap: 4px; padding-top: 5px; }
+#si-height, #si-eye { writing-mode: vertical-lr; direction: rtl; height: clamp(110px,21vh,240px); width: 30px; accent-color: #f1d795; }
+#si-level, #si-scale, #si-eye-level { font-weight: 700; color: #f1d795; }
 #crop-inspect-bar #si-solo button { width: 100%; text-align: left; }
 #crop-inspect-bar .inspection-ring-key { border-radius: 12px; }
 body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: calc(var(--s2-panel-top) + 150px); }

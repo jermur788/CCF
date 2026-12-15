@@ -1802,7 +1802,7 @@ export function createView25dRenderer() {
   }
 
   // The normal orbit camera continues to own navigation. Only D renders through
-  // a perspective lens placed inside the stand, at eye height above the terrain.
+  // a perspective lens at the chosen height above the terrain under the camera.
   function comparisonCamera() {
     const ins = inspection;
     if (ins?.preview?.mode !== 'D' || !ins.preview.low) return camera;
@@ -1812,7 +1812,7 @@ export function createView25dRenderer() {
     const reach = 10;
     const x = p.x + reach * Math.sin(p.azimuthRad);
     const z = p.z + reach * Math.cos(p.azimuthRad);
-    eye.position.set(x, sampleTargetGroundY(x, z) + 1.65, z);
+    eye.position.set(x, sampleTargetGroundY(x, z) + ins.preview.eyeHeight, z);
     eye.lookAt(p.x, sampleTargetGroundY(p.x, p.z) + 2.45 + reach * (p.polarRad - EYE_POLAR), p.z);
     eye.zoom = p.zoom / (ins.eyeZoom || p.zoom);
     eye.setViewOffset(w, h, (ins.insets.right - ins.insets.left) / 2, (ins.insets.bottom - inspectOverlayTop(ins)) / 2, w, h);
@@ -1832,7 +1832,7 @@ export function createView25dRenderer() {
     const free = inspectionFreeArea(ins);
     if (low || slice) {
       const halfHeight = low ? 6.1 : 7.8;
-      pose.y = sampleTargetGroundY(pose.x, pose.z) + (low ? 1.65 : 0);
+      pose.y = sampleTargetGroundY(pose.x, pose.z) + (low ? ins.preview.eyeHeight : 0);
       pose.zoom = Math.min(MAX_ZOOM, baseHalfHeight * free.height / (free.h * halfHeight));
       if (low) ins.eyeZoom = pose.zoom;
     } else {
@@ -1865,6 +1865,7 @@ export function createView25dRenderer() {
       ins.layer?.updatePreview(next);
     }
     if (cameraChanged) {
+      ins.overlayTopPx = null; // Switching to Overview folds away the height slider.
       if (!specialCamera(previous)) ins.overview = poseNow();
       const from = poseNow();
       const goal = comparisonPose(ins, from.azimuthRad, DEFAULT_POLAR_RAD);

@@ -13,7 +13,8 @@ export function previewSpread(tree) {
 export function previewControls(bar, change, candidate, jump) {
   const find = id => bar.querySelector('#si-' + id);
   const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
-  const options = { mode: 'A', outline: 'ivory', rings: true, low: true, solo: 0, slice: null };
+  const eye = find('eye');
+  const options = { mode: 'A', outline: 'ivory', rings: true, low: true, solo: 0, slice: null, eyeHeight: eye.valueAsNumber };
   let subject = null;
   let preset = 'tops';
   let focalLevel;
@@ -36,6 +37,7 @@ export function previewControls(bar, change, candidate, jump) {
     find('slice').hidden = mode !== 'B';
     find('scale').hidden = mode !== 'C';
     find('camera').hidden = mode !== 'D';
+    find('lift').hidden = !low;
     pressed(find('low'), low);
     pressed(find('high'), !low);
     find('solo').hidden = mode !== 'E';
@@ -83,6 +85,10 @@ export function previewControls(bar, change, candidate, jump) {
     if (b.dataset.mode) options.mode = b.dataset.mode;
     else if (b === find('rings')) options.rings = !options.rings;
     else if (b === find('low') || b === find('high')) options.low = b === find('low');
+    else if (b === find('reset-eye')) {
+      eye.value = eye.defaultValue;
+      return updateEyeHeight();
+    }
     else if (b.dataset.rank) options.solo = Number(b.dataset.rank);
     else if (b === find('tops') || b === find('focal')) {
       preset = b === find('tops') ? 'tops' : 'focal';
@@ -91,6 +97,12 @@ export function previewControls(bar, change, candidate, jump) {
     sync();
     change(Boolean(b.dataset.mode));
   });
+  function updateEyeHeight() {
+    options.eyeHeight = eye.valueAsNumber;
+    find('eye-level').value = options.eyeHeight.toFixed(2) + ' m';
+    change();
+  }
+  eye.addEventListener('input', updateEyeHeight);
   find('height').addEventListener('input', () => {
     preset = null;
     setLevel(find('height').value);

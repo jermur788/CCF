@@ -735,13 +735,21 @@
             <button type="button" id="si-focal" title="Slice at Focal Crown">Focal crown</button>
             <button type="button" id="si-tops" title="Slice at Rival Tops">Rival tops</button>
           </div>
-          <div class="si-extra" id="si-camera" hidden>
-            <button type="button" id="si-low">Eye level</button>
-            <button type="button" id="si-high">Overview</button>
-          </div>
           <div class="si-extra" id="si-solo" hidden></div>
           <span class="si-extra" id="si-scale" hidden></span>
           <span id="crop-inspect-counts" class="sr-only"></span>
+        </div>
+        <div class="si-extra" id="si-camera" hidden>
+          <div class="si-group">
+            <button type="button" id="si-low">In stand</button>
+            <button type="button" id="si-high">Overview</button>
+          </div>
+          <div id="si-lift">
+            <label for="si-eye">Camera height</label>
+            <output for="si-eye" id="si-eye-level">1.65 m</output>
+            <input id="si-eye" type="range" min="0.5" max="15" step="0.05" value="1.65" aria-label="Camera height above ground in metres">
+            <button type="button" id="si-reset-eye" title="Reset camera height to 1.65 m">Eye level</button>
+          </div>
         </div>
         <p id="crop-inspect-context" class="ov-pill crop-inspect-note crop-inspect-context" hidden></p>
       </section>
