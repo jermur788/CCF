@@ -22,7 +22,7 @@
 //      adapter.js. Every geometry and material it creates is registered with one resource tracker and released exactly once.
 //
 // This module imports only the vendored Three.js (no OrbitControls, no renderer, no canvas).
-import { iceBlue, previewMarks } from './inspection-preview.js';
+import { previewMarks } from './inspection-preview.js';
 import { AdditiveBlending, BufferGeometry, Color, CylinderGeometry, DepthFormat, DepthTexture, DirectionalLight, DoubleSide, Float32BufferAttribute, GLSL3, Group, HalfFloatType, HemisphereLight, InstancedMesh, Line, LineBasicMaterial, LineDashedMaterial, LineLoop, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, NearestFilter, NoBlending, PlaneGeometry, Quaternion, Scene, ShaderMaterial, UnsignedByteType, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget } from './vendor/three.module.min.js';
 
 // ---- Display constants ---------------------------------------------------------------------------------------------------
@@ -2094,7 +2094,7 @@ export function createGhostCompositeMaterial() {
       uEdgeOpacity: { value: GHOST_EDGE.edgeOpacity[DEFAULT_GHOST_STRENGTH] },
       uOutline: { value: 0 },
       uBareWood: { value: false },
-      uIceColor: { value: new Color() },
+      uIceColor: { value: new Color('#8fe3ff') },
       uCrownRadiusPx: { value: GHOST_EDGE.crownRadiusPx },
       uTrunkRadiusPx: { value: GHOST_EDGE.trunkRadiusPx },
       uContextRadiusPx: { value: GHOST_EDGE.contextRadiusPx },
@@ -2120,55 +2120,6 @@ export function createGhostCompositeMaterial() {
   });
   m.name = 'inspection-ghost-composite';
   return m;
-}
-
-// The models store bark in different places. Beech packs all wood into Trunk,
-// while oak and spruce continue the stem in Crown above the fitted joint.
-// Group connected triangles once per source mesh, including duplicated seam
-// vertices. Only the inspection copy receives the trunk triangles.
-const trunkIndices = new WeakMap();
-function trunkIndicesOf(part, model) {
-  const source = part.geometry;
-  if (trunkIndices.has(source)) return trunkIndices.get(source);
-  const position = source.getAttribute('position');
-  const index = source.getIndex();
-  const isTrunk = part.node === 'Trunk';
-  const joint = [];
-  if (!isTrunk && model.stemJointM > 0) {
-    const stem = model.primitives.find(p => p.node === 'Trunk').geometry.getAttribute('position');
-    // Packed nodes are quantised independently. Match their shared rim within 1 mm.
-    for (let i = 0; i < stem.count; i++) {
-      if (Math.abs(stem.getY(i) - model.stemJointM) < .001) joint.push(new Vector3().fromBufferAttribute(stem, i));
-    }
-  }
-  const parents = Int32Array.from({ length: position.count }, (_, i) => i);
-  function root(i) {
-    while (parents[i] !== i) i = parents[i] = parents[parents[i]];
-    return i;
-  }
-  const seams = new Map(), seeds = [];
-  const point = new Vector3();
-  for (let i = 0; i < position.count; i++) {
-    point.fromBufferAttribute(position, i);
-    const key = point.x + ',' + point.y + ',' + point.z;
-    if (seams.has(key)) parents[i] = seams.get(key);
-    else seams.set(key, i);
-    if (isTrunk ? point.y <= 0 : Math.abs(point.y - model.stemJointM) < .001 &&
-        joint.some(v => v.distanceToSquared(point) < 1e-6)) seeds.push(i);
-  }
-  const indices = index ? index.array : Uint32Array.from({ length: position.count }, (_, i) => i);
-  for (let i = 0; i < indices.length; i += 3) {
-    const a = root(indices[i]);
-    parents[root(indices[i+1])] = a;
-    parents[root(indices[i+2])] = a;
-  }
-  const stemParts = new Set(seeds.map(root));
-  const trunks = [];
-  for (let i = 0; i < indices.length; i += 3) {
-    if (stemParts.has(root(indices[i]))) trunks.push(indices[i], indices[i+1], indices[i+2]);
-  }
-  trunkIndices.set(source, trunks);
-  return trunks;
 }
 
 function conformedDiscGeometry(x, z, r, groundAt, lift, segments) {
@@ -2496,22 +2447,16 @@ export function createInspectionLayer(options) {
   }
 
   const otherIds = new Set((model.others || []).map((t) => t.treeId));
-  const categoryOf = (treeId) => (sets.felled.has(treeId) ? 'felled' : sets.solid.has(treeId) ? 'solid' : sets.ghost.has(treeId) ? 'ghost'
-    : sets.stump.has(treeId) ? 'stump' : otherIds.has(treeId) ? 'faded' : null);
+  // Branches replaces neighbours with solid cuts and hides blockers without drawing ghost copies.
+  if (bareWood) {
+    for (const tree of model.neighbours) drawnTreeIds.add(tree.treeId);
+    for (const id of otherIds) fadeableIds.add(id);
+  }
+  const categoryOf = (treeId) => (sets.felled.has(treeId) ? 'felled' : sets.solid.has(treeId) ? 'solid' : !bareWood && sets.ghost.has(treeId) ? 'ghost'
+    : sets.stump.has(treeId) ? 'stump' : !bareWood && otherIds.has(treeId) ? 'faded' : null);
 
   // (a) Asset trees from the stand's records: solid, ghost and faded trees all use the one model each stand tree has (the
   // close-up LOD0 model; the stand view no longer ships mid / far tree models).
-  // The three ghost passes share these copies. Draft rivals keep their own
-  // geometry so hiding neighbours never hides a ranked tree or its draft.
-  const neighbourWood = new Map();
-  function neighbourGeometry(part, model) {
-    if (!neighbourWood.has(part.geometry)) {
-      const geometry = track('geometry:neighbour-wood', part.geometry.clone());
-      geometry.setIndex(trunkIndicesOf(part, model));
-      neighbourWood.set(part.geometry, geometry);
-    }
-    return neighbourWood.get(part.geometry);
-  }
   const assetGroups = new Map();
   for (const rec of options.assetRecords || []) {
     const category = rec && categoryOf(rec.treeId);
@@ -2554,8 +2499,7 @@ export function createInspectionLayer(options) {
       });
       const isTrunk = p.node === 'Trunk';
       const stems = isTrunk && g.records[0].stemMorph ? g.records.map((r) => r.stemMorph) : null;
-      const geometry = bareWood && (g.category === 'ghost' || g.category === 'faded')
-        ? neighbourGeometry(p, assetModel) : p.geometry;
+      const geometry = p.geometry;
       if (g.category === 'faded') addFadedBatches(geometry, p.material, matrices, colours, g.records.map((r) => r.treeId), idBase, isTrunk, stems);
       else addTreeBatches(geometry, p.material, matrices, colours, g.category, p.role !== 'foliage', idBase, isTrunk, stems);
     }
@@ -2591,12 +2535,6 @@ export function createInspectionLayer(options) {
       if (category === 'faded') buckets.faded.ids.push(pick.treeId);
       else batchTrees[category === 'felled' ? 'ghost' : category].add(pick.treeId);
     }
-    // Procedural stems also need a private draw range, independent of solid and draft trees.
-    let neighbourStem = src.geometry;
-    if (bareWood && (buckets.ghost.m.length || buckets.faded.m.length)) {
-      neighbourStem = track('geometry:neighbour-stem', src.geometry.clone());
-      neighbourWood.set(neighbourStem, neighbourStem);
-    }
     for (const category of ['solid', 'ghost', 'felled', 'stump']) {
       const b = buckets[category];
       let idBase = 0;
@@ -2604,13 +2542,13 @@ export function createInspectionLayer(options) {
         idBase = nextGhostTreeId;
         nextGhostTreeId += b.m.length;
       }
-      addTreeBatches(category === 'ghost' ? neighbourStem : src.geometry, src.material, b.m, src.instanceColor ? b.c : null, category === 'stump' ? 'solid' : category, src.receiveShadow, idBase, isTrunk);
+      addTreeBatches(src.geometry, src.material, b.m, src.instanceColor ? b.c : null, category === 'stump' ? 'solid' : category, src.receiveShadow, idBase, isTrunk);
     }
     const f = buckets.faded;
     if (f.m.length > 0) {
       const idBase = nextGhostTreeId;
       nextGhostTreeId += f.m.length;
-      addFadedBatches(neighbourStem, src.material, f.m, src.instanceColor ? f.c : null, f.ids, idBase, isTrunk);
+      addFadedBatches(src.geometry, src.material, f.m, src.instanceColor ? f.c : null, f.ids, idBase, isTrunk);
     }
   }
   for (const id of batchTrees.solid) if (!drawnTreeIds.has(id)) { drawnTreeIds.add(id); counts.solidTrees += 1; }
@@ -3161,6 +3099,7 @@ export function createInspectionLayer(options) {
     if (tracker.disposed) return new Set();
     const wanted = ids instanceof Set ? ids : new Set(ids || []);
     const shown = new Set();
+    if (bareWood) for (const id of wanted) if (fadeableIds.has(id)) shown.add(id);
     for (const e of fadedEntries) {
       let n = 0;
       const stems = e.stems ? [] : null;
@@ -3201,10 +3140,7 @@ export function createInspectionLayer(options) {
     if (!settings) return;
     const u = compositeMaterial.uniforms;
     if (bareWood) {
-      const visible = settings.neighbourTrunks !== false;
-      const style = settings.neighbourStyle ?? 'ghost';
-      const trunks = visible && style === 'ghost';
-      const stumps = visible && style === 'stumps';
+      const stumps = settings.showStumps !== false;
       const height = settings.stumpHeightM ?? 1;
       groundCuts.visible = stumps && height === 0;
       if (tallCuts) {
@@ -3220,10 +3156,6 @@ export function createInspectionLayer(options) {
           stumpHeightM = height;
         }
       }
-      for (const geometry of neighbourWood.values()) {
-        geometry.setDrawRange(0, trunks ? (geometry.index?.count ?? geometry.attributes.position.count) : 0);
-      }
-      u.uIceColor.value.setStyle(iceBlue(settings.shade));
       u.uFarEdge.value = 0.32;
       return;
     }

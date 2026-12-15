@@ -3119,7 +3119,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
 
     const key = event.key;
     if (isCropInspectionOpen() && key.toLowerCase() === 'v' &&
-        (!isTypingContext(event.target) || event.target.matches('#si-shade, #si-stump-height, #si-eye, #si-radius, #si-neighbour-style'))) {
+        (!isTypingContext(event.target) || event.target.matches('#si-stump-height, #si-eye, #si-radius'))) {
       event.preventDefault();
       if (!event.repeat) review.toggleView();
       return;

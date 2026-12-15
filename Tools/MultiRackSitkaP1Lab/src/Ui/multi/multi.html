@@ -719,11 +719,7 @@
               <button type="button" data-mode="E" title="Inspect trunks and branches without foliage">Branches</button>
             </div>
             <div class="si-group" id="si-neighbours" role="group" aria-label="Neighbouring trees" hidden>
-              <button type="button" id="si-trunks">Neighbours</button>
-              <select id="si-neighbour-style" aria-label="Neighbour display">
-                <option value="ghost">Ghost trunks</option>
-                <option value="stumps">Stumps</option>
-              </select>
+              <button type="button" id="si-trunks">Neighbour stumps</button>
               <label for="si-radius">Radius</label>
               <input id="si-radius" type="range" min="5" max="20" step="0.5" value="14" aria-label="Neighbour radius in metres">
               <output id="si-radius-level" for="si-radius"></output>
@@ -738,11 +734,6 @@
               <output id="si-stump-level" for="si-stump-height">1.0 m</output>
               <button type="button" id="si-ground">Ground</button>
               <button type="button" id="si-one-metre">1 m</button>
-            </div>
-            <div class="si-group" id="si-ice" hidden>
-              <label for="si-shade">Ice blue</label>
-              <input id="si-shade" type="range" min="0" max="100" value="75" aria-label="Ice blue shade for ghost trees" title="Darker to lighter ice blue">
-              <output id="si-shade-level" for="si-shade"></output>
             </div>
             <button type="button" id="si-rings" title="Toggle surrounding crown-radius rings">Crown rings</button>
             <div class="si-group" role="group" aria-label="Show candidates">

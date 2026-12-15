@@ -6,22 +6,16 @@ export function previewRadius(tree, options) {
   return Math.min(20, Math.max(9.5, 5 + tree.radiusM * 1.65 + tree.heightM * 0.13));
 }
 
-// Lightness runs from deep blue to near-white. The slider and WebGL share the same colour.
-export function iceBlue(shade = 75) {
-  return 'hsl(195,100%,' + (18 + shade * .8).toFixed(1) + '%)';
-}
-
 export function previewControls(bar, change, candidate, jump) {
   const find = id => bar.querySelector('#si-' + id);
   const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
   const eye = find('eye');
-  const shade = find('shade');
   const radius = find('radius');
   const stumpHeight = find('stump-height');
   const options = { mode: 'D', outline: find('ghost').value, rings: true, low: true,
-    neighbourTrunks: true, neighbourStyle: find('neighbour-style').value, radiusM: radius.valueAsNumber,
+    showStumps: true, radiusM: radius.valueAsNumber,
     stumpHeightM: stumpHeight.valueAsNumber,
-    eyeHeight: eye.valueAsNumber, shade: shade.valueAsNumber };
+    eyeHeight: eye.valueAsNumber };
 
   // The number follows the thumb immediately. Coalesce rapid input because
   // changing membership rebuilds the inspection layer.
@@ -41,18 +35,10 @@ export function previewControls(bar, change, candidate, jump) {
   }
   radius.addEventListener('input', updateRadius);
 
-  function readShade() {
-    options.shade = shade.valueAsNumber;
-    shade.style.setProperty('--ice', iceBlue(options.shade));
-    find('shade-level').value = options.shade + '%';
-  }
-  readShade();
-  shade.addEventListener('input', () => { readShade(); change(); });
-
   function updateStumpHeight() {
     options.stumpHeightM = stumpHeight.valueAsNumber;
     find('stump-level').value = options.stumpHeightM.toFixed(1) + ' m';
-    options.neighbourTrunks = true;
+    options.showStumps = true;
     sync();
     change();
   }
@@ -64,10 +50,9 @@ export function previewControls(bar, change, candidate, jump) {
     pressed(find('rings'), rings);
     find('rings').textContent = 'Crown rings ' + (rings ? 'on' : 'off');
     find('outline').hidden = mode !== 'D';
-    find('stumps').hidden = mode !== 'E' || options.neighbourStyle !== 'stumps';
-    find('ice').hidden = mode !== 'E' || options.neighbourStyle !== 'ghost';
+    find('stumps').hidden = mode !== 'E';
     find('neighbours').hidden = mode !== 'E';
-    pressed(find('trunks'), options.neighbourTrunks);
+    pressed(find('trunks'), options.showStumps);
     find('camera').hidden = mode !== 'D';
     find('lift').hidden = !low;
     pressed(find('low'), low);
@@ -95,7 +80,7 @@ export function previewControls(bar, change, candidate, jump) {
       return updateRadius();
     }
     if (b.dataset.mode) options.mode = b.dataset.mode;
-    else if (b === find('trunks')) options.neighbourTrunks = !options.neighbourTrunks;
+    else if (b === find('trunks')) options.showStumps = !options.showStumps;
     else if (b === find('rings')) options.rings = !options.rings;
     else if (b === find('low') || b === find('high')) options.low = b === find('low');
     else if (b === find('reset-eye') || b === find('eye-preset')) {
@@ -116,12 +101,6 @@ export function previewControls(bar, change, candidate, jump) {
     change();
   }
   eye.addEventListener('input', updateEyeHeight);
-  find('neighbour-style').addEventListener('change', event => {
-    options.neighbourStyle = event.target.value;
-    options.neighbourTrunks = true;
-    sync();
-    change();
-  });
   find('ghost').addEventListener('change', () => {
     options.outline = find('ghost').value;
     change();
