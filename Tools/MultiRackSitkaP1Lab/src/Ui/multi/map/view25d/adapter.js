@@ -1458,10 +1458,10 @@ export function createView25dRenderer() {
       ghostOffset: ins.ghostOffset,
       // Competitors the player has ticked for felling are drawn see-through, as they would be once felled. A tick changes
       // the frame's draft, which rebuilds the stand and re-attaches the inspection, so this is always current.
-      proposedIds: new Set(lastFrame && Array.isArray(lastFrame.draftIds) ? lastFrame.draftIds : []),
+      proposedIds: new Set(!ins.preview?.study && lastFrame && Array.isArray(lastFrame.draftIds) ? lastFrame.draftIds : []),
       // Inspect Stand clarity: patch blow-up, the engine light cells and candidate lists already in the frame, and light mode.
       blowUp: ins.blowUp,
-      lightCells: inputs.lightCells,
+      lightCells: ins.preview?.study?.cells ?? inputs.lightCells,
       lightMode: ins.lightMode,
       cropCandidateIds: inputs.cropIds,
       habitatCandidateIds: ins.preview ? new Set((lastFrame.candidateHalos?.habitat || []).map(t => t.treeId)) : inputs.habitatIds,
@@ -1538,6 +1538,8 @@ export function createView25dRenderer() {
       const c = containerEl.getBoundingClientRect();
       if (b && c && b.height > 0) top = Math.max(top, b.bottom - c.top + 8);
       const extra = ins.preview && bar.querySelector('.si-extra:not([hidden])')?.getBoundingClientRect();
+      const panel = ins.preview?.study && byId('study-panel')?.getBoundingClientRect();
+      ins.studyBox = panel ? { left: panel.left - c.left, top: panel.top - c.top, w: panel.width, h: panel.height } : null;
       ins.controlBox = extra ? { left: extra.left - c.left, top: extra.top - c.top, w: extra.width, h: extra.height } : null;
     }
     ins.overlayTopPx = top;
@@ -1572,7 +1574,7 @@ export function createView25dRenderer() {
         return { p: view.position.toArray(), u: d.toArray(), k: 1 };
       } : null,
       preview: ins.preview,
-      controlBox: ins.controlBox,
+      controlBox: ins.controlBox, studyBox: ins.studyBox,
       // View pixels plus depth (normalised device z: smaller is nearer the camera), so the nearest drawn crown wins a click.
       project: (x, y, z) => {
         overlayPoint.set(x, y, z).project(view);
@@ -1581,7 +1583,7 @@ export function createView25dRenderer() {
       pxPerM: h / Math.max(worldHeight, 1e-4),
       viewport,
       tagMode: ins.tagMode,
-      hoverId: ins.hoverId,
+      hoverId: ins.preview?.study ? null : ins.hoverId,
       lightAvailable: ins.layer.lightAvailable,
     });
     return ins.overlayResult;
@@ -1606,6 +1608,10 @@ export function createView25dRenderer() {
       const p = inspectLocalPoint(clientX, clientY);
       id = inspectPick(ins, p, false);
       clickId = inspectPick(ins, p, true);
+    }
+    if (ins.preview?.study) {
+      setTreeCursor(Boolean(id) && !presses.active);
+      return id;
     }
     // Pointer cursor exactly where a click would preview-fell a rival (previewFellAt uses the same rule).
     setTreeCursor(Boolean(clickId) && targets.some((t) => t.treeId === clickId && t.role === 'rival') && !presses.active);
@@ -1835,7 +1841,7 @@ export function createView25dRenderer() {
   }
 
   function comparisonSpread(preview) {
-    if (preview?.gap) return 1;
+    if (preview?.gap || preview?.study) return 1;
     if (!preview) return DEFAULT_BLOW_UP;
     return preview.mode === 'E' ? preview.spread ?? 1 : 1;
   }
@@ -1908,14 +1914,15 @@ export function createView25dRenderer() {
     if (modeChanged && !model) return;
     const cameraChanged = modeChanged || specialCamera(previous) !== specialCamera(next);
     ins.insets = inspectionInsetsOf(insets);
-    if (next?.gap) ins.overlayTopPx = null;
+    const studyChanged = next?.study !== previous?.study;
+    if (next?.gap || studyChanged) ins.overlayTopPx = null;
     ins.preview = next;
     const spread = comparisonSpread(next);
     const spreadChanged = spread !== ins.blowUp;
     ins.blowUp = spread;
     const radiusChanged = model && model.neighbourRadiusM !== ins.model.neighbourRadiusM;
     if (cameraChanged || radiusChanged || spreadChanged) ins.hoverId = null;
-    if (modeChanged || radiusChanged || spreadChanged || (model?.gap && model.cutNeighbours !== ins.model.cutNeighbours)) {
+    if (modeChanged || radiusChanged || spreadChanged || studyChanged || (model?.gap && model.cutNeighbours !== ins.model.cutNeighbours)) {
       detachInspectionScene();
       if (model) ins.model = model;
       attachInspectionScene();
@@ -1950,6 +1957,7 @@ export function createView25dRenderer() {
     detachInspectionScene();
     ins.model = model;
     ins.preview = comparisonSettings(ins.previewOptions);
+    if (ins.preview) ins.blowUp = comparisonSpread(ins.preview);
     if (moveCamera) {
       ins.overview = null;
       ins.viewFraming.clear();
@@ -2495,6 +2503,21 @@ export function createView25dRenderer() {
       lastPointer = { x: event.clientX, y: event.clientY };
       refreshCursorSoon(); // also after a 'released' chord, so the cursor does not stay on grab
       if (press.kind === 'released') return;
+      if (inspection?.preview?.study) {
+        // Study picks only change the comparison, never the active selection or a Fell checkbox.
+        if (press.button === 0 && press.kind === 'click') {
+          const id = inspectPick(inspection, inspectLocalPoint(event.clientX, event.clientY), false);
+          if (id) deps.onStudyTree?.(id);
+          else {
+            const rect = canvasEl.getBoundingClientRect();
+            ndc.set(2 * (event.clientX - rect.left) / rect.width - 1, 1 - 2 * (event.clientY - rect.top) / rect.height);
+            raycaster.setFromCamera(ndc, comparisonCamera());
+            const cell = inspection.layer?.studyCellAt(raycaster);
+            if (cell) deps.onStudyCell?.(cell);
+          }
+        }
+        return;
+      }
       if (press.button !== 0) {
         tryQuickMark(press.button, press.travelPx);
         return;

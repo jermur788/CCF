@@ -757,13 +757,14 @@
               <button type="button" data-mode="D" title="Look along the forest floor">Under canopy</button>
               <button type="button" data-mode="E" title="Inspect trunks and branches without foliage">Branches</button>
             </div>
+            <button type="button" id="si-study" aria-pressed="false" aria-controls="study-controls study-panel">Crown &amp; light</button>
             <div class="si-group" id="si-neighbours" role="group" aria-label="Neighbouring trees" hidden>
-              <button type="button" id="si-trunks">Neighbour stumps</button>
+              <button type="button" id="si-trunks" title="Toggle neighbour stumps">Stumps</button>
               <div class="si-group" id="si-radius-controls">
                 <label for="si-radius">Radius</label>
                 <input id="si-radius" type="range" min="5" max="10" step="0.5" value="8" aria-label="Neighbour radius in metres">
                 <output id="si-radius-level" for="si-radius"></output>
-                <button type="button" id="si-reset-radius">Reset to 8 m</button>
+                <button type="button" id="si-reset-radius" title="Reset to 8 m">Reset</button>
               </div>
             </div>
           </div>
@@ -788,6 +789,15 @@
               <button type="button" data-candidate="habitat" title="Show Habitat Candidates">Habitat</button>
             </div>
           </div>
+          <div class="si-row" id="study-controls" hidden>
+            <select id="study-tree" aria-label="Tree to study"></select>
+            <div class="si-group" role="group" aria-label="Crown and floor light comparison">
+              <button type="button" data-field="space">Crown space</button>
+              <button type="button" data-field="now">Light now</button>
+              <button type="button" data-field="without">Without tree</button>
+              <button type="button" data-field="gain">Light gain</button>
+            </div>
+          </div>
           <span id="crop-inspect-counts" class="sr-only"></span>
         </div>
         <div class="si-extra" id="si-camera" hidden>
@@ -810,6 +820,14 @@
             <button type="button" id="si-eye-preset" title="Lower the camera to 1.65 m">Eye level</button>
           </div>
         </div>
+        <section id="study-panel" hidden aria-label="Crown and light detail">
+          <div class="study-heading"><strong id="study-label"></strong><button type="button" id="study-zoom" aria-controls="study-plan">All cells</button></div>
+          <div class="study-heading"><span id="study-size"></span><span>↑ N</span></div>
+          <svg id="study-plan" role="group" aria-label="Crown footprint and modelled floor light" tabindex="0"></svg>
+          <div id="study-key"></div>
+          <div id="study-detail" aria-live="polite"></div>
+          <div class="study-note">1× · Draft ignored · <span id="study-hint"></span></div>
+        </section>
         <p id="crop-inspect-context" class="ov-pill crop-inspect-note crop-inspect-context" hidden></p>
       </section>
       <p id="map-note" class="sr-only"></p>

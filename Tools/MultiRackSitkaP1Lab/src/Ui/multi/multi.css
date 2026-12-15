@@ -2611,3 +2611,37 @@ body:has([data-inspect-stand] [data-readout]) #map-status { visibility: hidden; 
    and keep a click on its numbers from picking a tree through the panel. */
 body:has([data-crown-guide="plan"], [data-crown-guide="compare"]) #map-status { visibility: hidden; }
 [data-crown-guide="plan"], [data-crown-guide="compare"] { pointer-events: all; }
+
+/* Crown & light uses true positions. Keep the saved inspection controls out of the way. */
+#crop-inspect-bar #si-study { color: #ffe2a0; border-color: #9c8553; }
+#crop-inspect-bar #si-study[aria-pressed=true],
+#crop-inspect-bar #study-controls [aria-pressed=true] { color: #132520; border-color: #ffda72; background: #ffda72; }
+#crop-inspect-bar[data-study] :is(#si-options, #si-spacing, #si-trunks, #si-crowns, label[for="si-crowns"]),
+body:has(#crop-inspect-bar[data-study]:not([hidden])) #map-status { display: none; }
+#crop-inspect-bar #study-tree { min-width: 0; flex: 1; margin: 0; color-scheme: dark; }
+#study-panel {
+  position: fixed; top: calc(var(--s2-panel-top) + 132px); right: calc(var(--s2-panel-w) + 2 * var(--s2-gap) + 10px);
+  width: clamp(226px, 16vw, 282px); font-size: 13px; font-variant-numeric: tabular-nums;
+  background: #102121f7; border: 1px solid #6b837d; color: #e8f4eb; border-radius: 15px;
+  padding: 11px; pointer-events: auto; line-height: 1.45; box-shadow: 0 3px 14px #0004;
+}
+.workspace[data-inspector="collapsed"] #study-panel { right: var(--s2-gap); }
+.study-heading, .study-ticks { display: flex; justify-content: space-between; align-items: baseline; }
+.study-heading strong, #study-size, #study-key { color: #ffda72; }
+#study-plan { display: block; width: 100%; height: clamp(156px, 23vh, 244px); background: #071519; border-radius: 8px; margin: 6px 0; }
+#study-plan circle:not([data-stem]), #study-sample { pointer-events: none; }
+#study-plan:has(#study-sample) [data-cell] { cursor: crosshair; }
+#study-plan:has(#study-sample) [data-cell]:hover { stroke: white; stroke-width: .18; }
+#crop-inspect-bar #study-zoom { font-size: 11px; min-height: 21px; padding: 2px 5px; }
+#study-plan [data-stem] { cursor: pointer; pointer-events: all; }
+#study-plan [data-stem]:hover { stroke: #ffd76f; stroke-width: .3; }
+.study-scale { height: 7px; border-radius: 4px; margin: 4px 0 1px; border: 1px solid #a9c8c278; }
+.study-ticks, .study-note { color: #bad1c9; font-size: 11px; }
+#study-detail { margin-top: 5px; }
+#study-detail b { color: #fafdf8; }
+.study-note { margin-top: 5px; border-top: 1px solid #537067; padding-top: 3px; }
+@media (max-width: 1500px), (max-height: 820px) {
+  #study-panel { top: calc(var(--s2-panel-top) + 117px); font-size: 12px; padding: 9px; }
+  #crop-inspect-bar .si-views { font-size: 12px; gap: 5px; }
+  #crop-inspect-bar .si-views button { padding: 3px 5px; }
+}

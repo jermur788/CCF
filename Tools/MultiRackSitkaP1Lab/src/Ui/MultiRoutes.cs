@@ -90,6 +90,7 @@ internal sealed partial class PlayerApi
         ("multi/map/view25d/vendor/three.core.min.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.vendor.three.core.min.js")),
         ("multi/map/view25d/vendor/three.module.min.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.vendor.three.module.min.js")),
         ("multi/modes/interactive.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.modes.interactive.js")),
+        ("multi/modes/crown-light.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.modes.crown-light.js")),
         ("multi/modes/gap.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.modes.gap.js")),
         ("multi/panels/fell-draft.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.fell-draft.js")),
         ("multi/panels/inspector.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.inspector.js")),
@@ -231,6 +232,7 @@ internal sealed partial class PlayerApi
         routes.Add("api/multi/habitat/unmark", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
             (pair, request) => RefusableMulti(pair, () => pair.Session.UnmarkHabitat(request.Fence!, request.AreaId!, request.TreeId!)))));
         routes.Add("api/multi/candidates", new("POST", ReadMultiCandidatesAsync));
+        routes.Add("api/multi/tree/crown-light", new("POST", ReadCrownLightAsync));
         routes.Add("api/multi/tree/history", new("POST", ReadMultiTreeHistoryAsync));
         routes.Add("api/multi/pending/add", new("POST", context => MultiCommandAsync<MultiAddRequest>(context, MultiAddMembers,
             (pair, request) => pair.Adapter.AddPending(request.Fence!, request.AreaId!, request.TreeId!, request.Reason!))));

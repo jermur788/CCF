@@ -295,3 +295,41 @@ test('Packed tree models never draw ghost neighbours in Branches', () => {
   }
   material.dispose();
 });
+
+test('Crown & light isolates a neighbour, preserves the ranked trees and uses only one footprint in both views', () => {
+  const items = [0,1,2,3].map(i => ({treeId: 't' + i, status: 'Living', heightM: 15, crownBaseM: 5,
+    radiusM: 1 + i, dbhCm: 21, xM: 2*i, zM: 0 }));
+  const model = buildTurntableModel({items, competition: {targetTreeId:'t0', topFive: [{treeId:'t1'}]}}, 't0');
+  const matrix = new Matrix4().toArray();
+  const assetRecords = items.map(t => ({ treeId: t.treeId, dims: t, trunkMatrix: matrix, crownMatrix: matrix,
+    barkColor: [1,1,1], foliageColor: [1,1,1] }));
+  const primitives = ['trunk','foliage'].map(role => ({ role, node: role === 'trunk' ? 'Trunk' : 'Crown',
+    geometry: new BoxGeometry(1,10,1), material: new MeshLambertMaterial() }));
+  const sample = { lightIndex: .02, centreXM: 1, centreZM: 1, colour: '#142341', opacity: .94,
+    polygon: [{xm: 0, zm: 0}, {xm: 2, zm: 0}, {xm: 2, zm: 2}, {xm: 0, zm: 2}] };
+  for (const mode of ['D','E']) for (const field of ['space','now','without','gain']) {
+    const space = field === 'space', without = field === 'without';
+    const study = { treeId: 't2', field, sample: space ? null : sample, cells: space ? [] : [sample] };
+    const preview = { mode, rings: true, study, showStumps: true, stumpHeightM: 1, cropOverlay: true, crowns: 'plan' };
+    const layer = createInspectionLayer({model, preview, assetRecords, modelFor: () => ({primitives}),
+      cropCandidateIds: new Set(['t3']), lightCells: study.cells, lightMode: 'shafts'});
+    const count = part => layer.group.children.filter(m => m.geometry === primitives[part].geometry)
+      .reduce((n,m) => n + m.count, 0);
+    assert.deepEqual([count(0),count(1)], [without ? 2 : 3, space ? 1 : 0]);
+    assert.ok(layer.coveredTreeIds().has('t2'));
+    assert.equal(layer.group.getObjectByName('raised-stumps').count, 1);
+    assert.equal(layer.stats().clarity.lightVisible, !space);
+    assert.equal(layer.stats().clarity.shaftsVisible, false);
+    assert.equal(layer.studyCellAt({intersectObject: () => [{faceIndex: 1}]}), study.sample);
+    const {markup,targets} = inspectOverlayMarkup({items: layer.overlayItems(), preview, viewport,
+      project: down, groundAt: () => 0, sceneZ: z => -z, pxPerM: 20});
+    assert.equal(markup.match(/data-footprint=/g).length, 1);
+    assert.equal(markup.includes('data-floor-sample'), !space);
+    assert.doesNotMatch(markup, /data-crown-guide|#ffeb42/);
+    const b = targets.find(t => t.treeId === 't1').badge;
+    assert.equal(nearestTreeAt(targets,b.x,b.y), 't1');
+    layer.dispose();
+    assert.equal(layer.stats().failedReleases, 0);
+  }
+  for (const p of primitives) { p.geometry.dispose(); p.material.dispose(); }
+});

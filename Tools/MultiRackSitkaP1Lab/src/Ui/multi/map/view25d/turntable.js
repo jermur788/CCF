@@ -2213,7 +2213,13 @@ export function createInspectionLayer(options) {
     sets.solid.delete(t.treeId);
     sets.ghost.add(t.treeId);
   }
-  const bareWood = mode === 'E';
+  const study = preview?.study;
+  if (study) {
+    sets.ghost.delete(study.treeId);
+    if (study.field === 'without') sets.solid.delete(study.treeId);
+    else sets.solid.add(study.treeId);
+  }
+  const bareWood = mode === 'E' || Boolean(study);
   const stumpView = bareWood || mode === 'D';
   const drawnBases = new Map();
   if (preview) for (const rec of options.assetRecords || []) {
@@ -2493,6 +2499,7 @@ export function createInspectionLayer(options) {
 
   const otherIds = new Set((model.others || []).map((t) => t.treeId));
   // Both preview views replace neighbours with solid cuts and hide blockers without drawing ghost copies.
+  if (study?.field === 'without') drawnTreeIds.add(study.treeId);
   if (stumpView) {
     for (const tree of model.neighbours) drawnTreeIds.add(tree.treeId);
     for (const id of otherIds) fadeableIds.add(id);
@@ -2506,10 +2513,12 @@ export function createInspectionLayer(options) {
   for (const rec of options.assetRecords || []) {
     const category = rec && categoryOf(rec.treeId);
     if (category !== 'solid' && category !== 'ghost' && category !== 'felled' && category !== 'faded') continue;
-    const key = category + '|' + rec.speciesId + '|' + rec.variant;
+    // Keep the selected crown in its own batch even if a neighbour shares its asset.
+    const showCrown = study?.field === 'space' && study.treeId === rec.treeId;
+    const key = category + '|' + rec.speciesId + '|' + rec.variant + (showCrown ? '|crown' : '');
     let g = assetGroups.get(key);
     if (!g) {
-      g = { category, speciesId: rec.speciesId, variant: rec.variant, records: [] };
+      g = { category, showCrown, speciesId: rec.speciesId, variant: rec.variant, records: [] };
       assetGroups.set(key, g);
     }
     g.records.push(rec);
@@ -2528,7 +2537,7 @@ export function createInspectionLayer(options) {
     }
     for (const p of assetModel.primitives) {
       // Keep trunk and branch meshes across solid, ghost, draft and blocking trees.
-      if (bareWood && p.role === 'foliage') continue;
+      if (bareWood && !g.showCrown && p.role === 'foliage') continue;
       const matrices = g.records.map((r) => shifted(new Matrix4().fromArray(p.node === 'Trunk' ? r.trunkMatrix : r.crownMatrix), r.treeId));
       if (!model.gap && bareWood && g.category === 'solid' && (p.node !== 'Trunk' || branchesInTrunk)) {
         g.records.forEach((r, k) => addCrownPart(r.treeId, p.geometry, matrices[k]));
@@ -2539,6 +2548,7 @@ export function createInspectionLayer(options) {
         });
       }
       const colours = g.records.map((r) => {
+        if (g.showCrown && p.role === 'foliage') return new Color('#ffe388');
         const c = p.role === 'foliage' ? r.foliageColor : r.barkColor;
         return new Color(c[0], c[1], c[2]);
       });
@@ -2870,6 +2880,7 @@ export function createInspectionLayer(options) {
     const bark = track('material:neighbour-bark', new MeshLambertMaterial({ color: '#805437' }));
     const matrices = [];
     for (const tree of model.neighbours) {
+      if (tree.treeId === study?.treeId) continue;
       const diameter = stumpDiameterM(tree);
       if (!diameter) continue;
       const r = diameter / 2;
@@ -2952,7 +2963,7 @@ export function createInspectionLayer(options) {
   const freedFillMaterial = floorMaterial('freed-crown-fill', INSPECT_COLOURS.freed, 0.12);
   const cropAt = placeOf(model.crop || model.gap);
   const cropSceneZ = sceneZ(cropAt.zM);
-  for (const c of model.competitors) {
+  if (!study) for (const c of model.competitors) {
     const t = c.tree;
     const at = placeOf(t);
     const x = at.xM;
@@ -3007,6 +3018,8 @@ export function createInspectionLayer(options) {
       return [q.xM, groundAt(q.xM, sz) + lift, sz];
     });
   }
+  // One lookup per triangle lets a floor click select exactly the cell that was drawn.
+  const studyFaces = [];
   const lightGroup = new Group();
   lightGroup.name = 'inspection-light';
   const shaftGroup = new Group();
@@ -3020,6 +3033,7 @@ export function createInspectionLayer(options) {
       const pts = cellPointsOf(cell, LIGHT_DISPLAY.liftM);
       tmp.set(cell.colour);
       for (let i = 1; i < pts.length - 1; i += 1) {
+        if (study) studyFaces.push(cell);
         for (const p of [pts[0], pts[i], pts[i + 1]]) {
           pos.push(p[0], p[1], p[2]);
           col.push(tmp.r, tmp.g, tmp.b, cell.opacity);
@@ -3035,8 +3049,10 @@ export function createInspectionLayer(options) {
     const lightMesh = new Mesh(lg, lm);
     lightMesh.name = 'inspection-light-map';
     lightMesh.renderOrder = INSPECTION_ORDER.light;
-    lightMesh.raycast = () => {};
+    if (!study) lightMesh.raycast = () => {};
     lightGroup.add(lightMesh);
+  }
+  if (!study && lightCells.length > 0) {
     // Opened-light cue (presentation preview only): the engine cells under a preview-felled rival's crown are outlined.
     const openedMaterial = rimMaterial('opened-light', INSPECT_COLOURS.opened, 0.95);
     for (const c of model.competitors) {
@@ -3088,8 +3104,8 @@ export function createInspectionLayer(options) {
   }
 
   function syncLight() {
-    lightGroup.visible = lightMode !== 'off' && lightCells.length > 0;
-    shaftGroup.visible = lightMode === 'shafts' && lightCells.length > 0;
+    lightGroup.visible = (study || lightMode !== 'off') && lightCells.length > 0;
+    shaftGroup.visible = !study && lightMode === 'shafts' && lightCells.length > 0;
   }
   syncLight();
 
@@ -3265,6 +3281,11 @@ export function createInspectionLayer(options) {
     shiftOf(treeId) { return shifts.get(treeId) || null; },
     get lightMode() { return lightMode; },
     get lightAvailable() { return lightCells.length > 0; },
+    studyCellAt(raycaster) {
+      if (!studyFaces.length) return null;
+      const hit = raycaster.intersectObject(lightGroup, true)[0];
+      return hit ? studyFaces[hit.faceIndex] : null;
+    },
     setLightMode(mode) {
       if (tracker.disposed || !LIGHT_MODES.includes(mode)) return false;
       lightMode = mode;
@@ -3572,12 +3593,13 @@ export function inspectOverlayMarkup(input = {}) {
   const view = items.length > 0 ? viewOf(project, items[0].x, items[0].y, items[0].z) : null;
   const preview = input.preview;
   const silhouettes = new Map();
-  const stems = preview?.mode === 'E';
+  const stems = preview?.mode === 'E' || Boolean(preview?.study);
   if (!stems) for (const t of items) {
     if (!preview || t.role === 'focal' || t.role === 'rival') silhouettes.set(t.treeId, crownSilhouetteOf(t, project));
   }
   // Place the badges first in the preview. Hovering a badge must never move it out from under the pointer.
   const reserved = preview ? (input.controlBox ? [input.controlBox] : []) : readoutBox ? [readoutBox] : [];
+  if (input.studyBox) reserved.push(input.studyBox);
   const marks = preview ? previewMarks(input, layoutTags, TURNTABLE_COLOURS.competitors, reserved) : null;
   if (preview?.gap) return {
     markup: marks.markup + gapMarkers(input), tags: [], targets, rims: [], callouts, markers, readout, readoutBox,
@@ -3597,6 +3619,10 @@ export function inspectOverlayMarkup(input = {}) {
     const base = project(it.x, it.y, it.z);
     const top = project(it.x, it.y + it.heightM, it.z);
     const sil = silhouettes.get(it.treeId);
+    if (preview?.study && it.treeId === preview.study.treeId && preview.study.field === 'without') {
+      targets.push({ treeId: it.treeId, badge: marks.badges.get(it.treeId) });
+      continue;
+    }
     if (!it.outer && SOLID_ROLES.has(it.role) && !(preview && it.role === 'crop')) {
       // Trees drawn solid (the Crop Tree, its rivals, other selected Crop Trees): the crown and stem actually drawn under the
       // pointer (exact ray test), so a solid crown in front always keeps the click from a rival behind it.
@@ -3618,6 +3644,12 @@ export function inspectOverlayMarkup(input = {}) {
       // Every see-through neighbour is hovered only on its floor disc / stump (never its crown), so its tag shows while the
       // pointer is on that disc and goes the moment it leaves.
       if (!input.perspectiveLine || base.depth < 1) {
+        if (preview?.study) {
+          const tip = project(it.x, it.y + (preview.showStumps ? preview.stumpHeightM : 0), it.z);
+          targets.push({ treeId: it.treeId, depth: base.depth, badge: marks.badges.get(it.treeId),
+            stem: { x0: base.x, y0: base.y, x1: tip.x, y1: tip.y, halfPx: 7 } });
+          continue;
+        }
         const disc = floorDiscTargetOf(it, project);
         targets.push(preview ? { ...disc, solid: false } : disc);
       }

@@ -19,6 +19,7 @@ import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js
 import { previewControls, previewRadius } from './map/view25d/inspection-preview.js';
 import { createView25dRenderer } from './map/view25d/adapter.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, STAND_INSPECTION_RING_LEGEND, buildTurntableModel, cameraKeyStep, contextCaveat, ghostOpacityOffsetOf } from './map/view25d/turntable.js';
+import { createCrownLight } from './modes/crown-light.js';
 import { createGapInspection } from './modes/gap.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
@@ -61,6 +62,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       mapRenderer.mount(host, {
         onIntent: handleMapIntent,
         onQuickMark: handleQuickMark,
+        onStudyTree: id => crownLight.select(id),
+        onStudyCell: cell => crownLight.sample(cell),
         // Wave 2: a stationary middle click on a tree opens the Stand Inspection on it (handleInspectTreeRequest).
         onInspectTree: (request) => { handleInspectTreeRequest(request).catch(() => {}); },
         initialFrame,
@@ -80,6 +83,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   const review = previewControls(byId('crop-inspect-bar'), updateComparison, toggleCandidateFilter,
     treeId => handleInspectTreeRequest({ areaId: 'MA-B', treeId }));
 
+  const crownLight = createCrownLight(review.options, updateComparison, currentCandidates);
+
   function hasReviewPair() {
     return state.recipe?.seed === 4237 && state.recipe.matureEdge && livingIn('MA-B', 'MA-B-0055') &&
       livingIn('MA-B', 'MA-B-0065') && speciesOf('MA-B-0055') === 'sessile-oak' && speciesOf('MA-B-0065') === 'beech';
@@ -88,7 +93,10 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   function inspectionModel(target, frame) {
     const radius = previewRadius(target.item, review.options);
     const model = buildTurntableModel(cropInspectFrameData(target, frame), target.treeId, { neighbourRadiusM: radius });
-    if (model) review.modelChanged(model, hasReviewPair());
+    if (model) {
+      review.modelChanged(model, hasReviewPair());
+      crownLight.sync(model);
+    }
     return model;
   }
 
@@ -311,6 +319,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const ins = cropInspection;
     if (!ins) return null;
     cropInspection = null;
+    crownLight.close();
     state.standInspection = { ...(state.standInspection || { opens: 0 }), open: false, areaId: null, treeId: null };
     const focusWasInBar = byId('crop-inspect-bar').contains(document.activeElement);
     byId('crop-inspect-bar').hidden = true;
@@ -398,7 +407,10 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     }
     const moved = ins.treeId !== target.treeId;
     if (!moved && !target.report) target.report = ins.report; // keep the current ranks during a re-read
-    if (!moved && ins.report === target.report && ins.item === target.item) return;
+    if (!moved && ins.report === target.report && ins.item === target.item) {
+      crownLight.refresh();
+      return;
+    }
     const model = inspectionModel(target, frame);
     if (!model || !mapRenderer.retargetCropInspection(model, moved)) {
       closeCropInspection({ quiet: true, reason: 'selection' });
@@ -4011,6 +4023,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     if (new URLSearchParams(location.search).get('inspect') !== 'mixed' || !hasReviewPair() || state.inspection) return;
     const mode = new URLSearchParams(location.search).get('mode');
     if (mode === 'current' || mode === 'D' || mode === 'E') review.options.mode = mode;
+    if (new URLSearchParams(location.search).get('study') === '1') crownLight.enable();
     byId('intro-screen').close();
     if (mode === 'gap') {
       setLens('regeneration', false);

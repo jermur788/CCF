@@ -169,27 +169,47 @@ export function previewMarks(input, layout, colours, reserved) {
   const low = preview.mode === 'D' && preview.low;
   const underCanopy = preview.mode === 'D';
   const stemView = preview.mode === 'E';
-  const style = underCanopy && !preview.gap ? preview.crowns || 'rings' : 'rings';
+  const study = preview.study;
+  const style = underCanopy && !preview.gap && !study ? preview.crowns || 'rings' : 'rings';
   const focus = [];
   const focalTree = input.gapPivot || items[0];
   const distance = t => Math.hypot(t.x - focalTree.x, t.z - focalTree.z);
   const pointList = pts => pts.map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
+  if (study?.sample) {
+    const poly = study.sample.polygon.map(p => {
+      const z = input.sceneZ(p.zm);
+      return project(p.xm, input.groundAt(p.xm, z) + .08, z);
+    });
+    if (poly.every(p => p.depth >= -1 && p.depth <= 1)) {
+      const points = pointList(poly.map(p => [p.x, p.y]));
+      rings.push({ priority: 3, markup: `<g data-floor-sample="" fill="none">
+        <polygon points="${points}" stroke="#0f2726" stroke-width="4"/>
+        <polygon points="${points}" stroke="white" stroke-width="2"/></g>` });
+    }
+  }
   for (const t of items) {
+    if (study && t.outer) continue;
+    const chosen = study?.treeId === t.treeId;
     const focal = t.role === 'focal', active = focal || t.role === 'rival';
     const mark = t.selected === '◆' ? 'C' : t.selected ? 'H' : '';
-    const candidate = !mark && t.candidate;
+    const candidate = !study && !mark && t.candidate;
     const accent = mark === 'C' ? '#ffd16a' : mark ? '#73efa5' : candidate === '◇' ? '#ffeb42' : candidate ? '#62ff81' : '#ffffff';
-    const colour = t.felled ? '#ffb391' : focal ? '#ffffff' : active ? colours[t.rank - 1] : accent;
+    const colour = chosen ? '#ffda72' : study ? '#bfd6d2' : t.felled ? '#ffb391' : focal ? '#ffffff' : active ? colours[t.rank - 1] : accent;
     if (active && style !== 'rings') focus.push({ tree: t, colour, label: focal ? 'F' : t.rank });
     const base = project(t.x, t.y, t.z);
     if (low && base.depth >= 1) continue;
     const top = stemView && t.felled ? base : project(t.x, t.y + t.heightM, t.z);
     // The Crop overlay keeps the same terrain-projected crown perimeter even when ordinary rings are hidden.
-    const cropCrown = preview.cropOverlay && !active && candidate === '◇';
+    const cropCrown = !study && preview.cropOverlay && !active && candidate === '◇';
     // Crop has its own background preference. Leave the normal ring toggle untouched for the return trip.
     const ordinary = !active && !mark && !candidate;
     let showRim = cropCrown || (style === 'rings' && (active || preview.rings));
-    if (preview.cropOverlay && ordinary) {
+    if (study) {
+      showRim = chosen;
+      if (!active && !mark && !chosen) {
+        rings.push({ priority: 1, markup: `<circle cx="${base.x}" cy="${base.y}" r="3" fill="#d2e6df" stroke="#09201c" stroke-width="1.5"/>` });
+      }
+    } else if (preview.cropOverlay && ordinary) {
       showRim = preview.cropContext === 'all' || (preview.cropContext === 'hover' && input.hoverId === t.treeId);
       if (preview.cropContext === 'dots' && base.depth >= -1 && base.depth <= 1) {
         rings.push({ priority: 0, markup: `<circle data-neighbour-dot="" cx="${base.x}" cy="${base.y}" r="3.5"
@@ -199,13 +219,21 @@ export function previewMarks(input, layout, colours, reserved) {
     const rim = showRim && t.floor ? t.floor.map(p => project(...p)) : null;
     if (rim && (!low || rim.every(q => q.depth < 1 && q.depth > -1))) {
       const points = pointList(rim.map(q => [q.x, q.y]));
-      const strong = active || mark || candidate;
+      const strong = chosen || active || mark || candidate;
       // Ground rings flatten into narrow ellipses at eye level. Give both sides a
       // dark keyline and retain contrast all the way to the edge of the pocket.
       const weight = underCanopy ? (strong ? 2.6 : 1.9) : strong ? 2 : 1.1;
       const opacity = strong ? 1 : underCanopy ? Math.max(.68, .94 - distance(t) * .022)
         : .72 * Math.max(.24, 1 - distance(t) / 17);
-      const filled = active && !t.felled;
+      const filled = study ? study.field === 'space' : active && !t.felled;
+      if (chosen && filled && t.crownBaseM > 0) {
+        // Drop the recorded perimeter to the ground alongside the real crown.
+        for (let i = 0; i < rim.length; i += 12) {
+          const [x, , z] = t.floor[i], a = project(x, t.y + t.crownBaseM, z), b = rim[i];
+          if (a.depth > -1 && a.depth < 1) rings.push({ priority: 1, markup:
+            `<path d="M${a.x} ${a.y}L${b.x} ${b.y}" stroke="#ffda72" opacity=".8" stroke-dasharray="4 5" stroke-width="1.6"/>` });
+        }
+      }
       const detail = '<polygon points="' + points + '"';
       rings.push({ priority: active ? 2 : strong ? 1 : 0, markup:
         '<g data-footprint="' + (filled ? 'filled' : 'open') + '" opacity="' + opacity + '">' +
@@ -215,19 +243,19 @@ export function previewMarks(input, layout, colours, reserved) {
         '"' + (t.felled ? ' stroke-dasharray="4 3"' : '') + '/></g>' });
     }
     if (cropCrown) continue;
-    if (stemView && preview.cropOverlay && !active && mark === 'C') {
+    if (!study && stemView && preview.cropOverlay && !active && mark === 'C') {
       rings.push({ priority: 3, markup: markedCropRing(t, base, project, input.pxPerM || 10, accent) });
       continue;
     }
-    if (!active && !mark && !candidate) continue;
-    const at = low ? project(t.x, t.y + (active ? 1.9 : 1.1), t.z) : active ? top : base;
+    if (!active && !mark && !candidate && !chosen) continue;
+    const at = study?.field === 'without' && chosen ? base : low ? project(t.x, t.y + (active ? 1.9 : 1.1), t.z) : active ? top : base;
     if (!active && !mark && (at.x < 0 || at.x > viewport.width || at.y < 0 || at.y > viewport.height)) continue;
     const x = at.x;
     const y = Math.max(viewport.top + 16, Math.min(at.y, viewport.height - viewport.bottom - 16));
-    const text = (active ? (focal ? (mark ? '' : 'F') : t.rank) : '') + mark;
+    const text = chosen && !active && !mark ? '●' : (active ? (focal ? (mark ? '' : 'F') : t.rank) : '') + mark;
     const w = active && mark && !focal ? 37 : active ? 24 : 20;
     labels.push({ id: t.treeId, priority: active ? (t.rank || 0) : mark ? 7 : 8, x, y: y - 20,
-      w, h: active ? 24 : 20, text, at, active, colour, mark, accent, candidate, felled: t.felled });
+      w, h: active ? 24 : 20, text, at, active, chosen, colour, mark, accent, candidate, felled: t.felled });
   }
 
   const guide = crownGuide(style, focus, input, reserved);
@@ -236,21 +264,21 @@ export function previewMarks(input, layout, colours, reserved) {
   for (const b of placed) {
     const x = b.left + b.w / 2, y = b.top + b.h / 2;
     const r = b.h / 2;
-    if (b.active) badges.set(b.id, { x, y, w: b.w, h: b.h });
+    if (b.active || study) badges.set(b.id, { x, y, w: b.w, h: b.h });
     const ink = '#071a1a';
     const stroke = b.mark || b.candidate ? b.accent : b.colour;
     if (Math.hypot(x - b.at.x, y - b.at.y) > r + 1) {
       const line = '<line x1="' + x + '" y1="' + y + '" x2="' + b.at.x + '" y2="' + b.at.y + '"';
       stems.push(line + ' stroke="' + ink + '" stroke-width="3"/>' + line + ' stroke="' + stroke + '" stroke-width="1.25"/>');
     }
-    const fill = b.mark ? b.accent : ink;
+    const fill = b.chosen ? '#ffda72' : b.mark ? b.accent : ink;
     icons.push('<g transform="translate(' + x + ' ' + y + ')" data-inspect-pin="' + (b.text || 'candidate') + '">' +
       '<rect x="' + (-b.w / 2) + '" y="' + (-r) + '" width="' + b.w + '" height="' + b.h + '" rx="' + (b.mark ? 5 : r) +
       '" fill="' + fill + '" stroke="' + ink + '" stroke-width="4"/>' +
       '<rect x="' + (-b.w / 2) + '" y="' + (-r) + '" width="' + b.w + '" height="' + b.h + '" rx="' + (b.mark ? 5 : r) +
       '" fill="none" stroke="' + stroke + '" stroke-width="2"/>' +
       '<text text-anchor="middle" y="4.3" font-family="system-ui,sans-serif" font-size="13" font-weight="800" fill="' +
-      (b.mark ? ink : b.candidate ? b.accent : '#fff') + '"' + (b.felled ? ' text-decoration="line-through"' : '') + '>' +
+      (b.chosen || b.mark ? ink : b.candidate ? b.accent : '#fff') + '"' + (b.felled ? ' text-decoration="line-through"' : '') + '>' +
       (b.text || b.candidate) + '</text></g>');
   }
   return { badges, placed, markup: rings.sort((a,b) => a.priority - b.priority).map(r => r.markup).join('') +
