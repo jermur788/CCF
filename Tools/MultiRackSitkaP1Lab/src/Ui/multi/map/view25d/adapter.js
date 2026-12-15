@@ -5,7 +5,7 @@
 // stationary right click on the already-selected tree; the page decides and runs the real command. The middle-button Pending
 // Fell quick mark was removed (playtest 2026-12-07): the middle button does nothing on the 2.5D canvas.
 // Camera (strategy-game style): left-drag pans, right-drag orbits, wheel zooms, WASD / arrow keys glide camera-relative.
-import { Color, DirectionalLight, Float32BufferAttribute, HemisphereLight, MOUSE, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
+import { BufferGeometry, Color, DirectionalLight, DoubleSide, Float32BufferAttribute, HemisphereLight, MOUSE, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { COMPETITOR_COLOURS, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
@@ -157,6 +157,7 @@ export function cameraRelativePanDirection(heldKeys, azimuthRad) {
 // Pure: bounds { spanX, spanZ }, aspect = width / height, baseHalfHeightM = the angled fit's half-height.
 export const OVERHEAD_FIT_MARGIN = 1.08;
 export const OVERHEAD_MAX_ZOOM_GAIN = 2;
+// Wave 4: the T snap no longer changes the zoom (it keeps the player's zoom); this fit stays exported for its unit checks.
 export function overheadFitZoom(bounds, aspect, azimuthRad, baseHalfHeightM) {
   if (!bounds || !(baseHalfHeightM > 0)) return 1;
   const a = Number.isFinite(aspect) && aspect > 0.2 ? aspect : 1.6;
@@ -342,6 +343,11 @@ export function createView25dRenderer() {
   let exampleMarker = null;
   let tagLayer = null;
   let tagFrame = null;
+  // Wave 4: the active rack's boundary highlight (a gold band over the engine rack polygon), shown while the page asks for it
+  // (frame.rackHighlight: the Rack tab is open or the active rack has just changed). Presentation only, never picked.
+  let rackHighlightMesh = null;
+  let rackHighlightKey = null;
+  let rackHighlightMaterial = null;
   let hoverPending = null;
   let hoverRaf = 0;
   let hoverInfo = { visible: false, text: '', areaId: null, treeId: null, lastHideReason: 'init', rect: null, apexPx: null };
@@ -543,6 +549,17 @@ export function createView25dRenderer() {
     lastOverlayMs = performance.now() - t0;
   }
 
+  // Wave 4: overhead field tags have one fixed compact screen size at every zoom level (the same Style 1 artwork drawn at
+  // FIELD_TAG_MAP_HEIGHT_PX instead of 26 px) and sit exactly on their own tree's projected anchor: no collision shifting, so
+  // a tag never drifts away from its tree as the view zooms. Rank 1 is drawn on top where tags overlap.
+  const FIELD_TAG_MAP_HEIGHT_PX = 20;
+  function compactFieldTag(tag) {
+    const scale = FIELD_TAG_MAP_HEIGHT_PX / Number(tag.getAttribute('height'));
+    tag.setAttribute('width', String(Math.round(Number(tag.getAttribute('width')) * scale * 10) / 10));
+    tag.setAttribute('height', String(FIELD_TAG_MAP_HEIGHT_PX));
+    return tag;
+  }
+
   // Overhead replaces the atlas numbers with focusable SVG tags at the same projected
   // anchors. Keep the buttons through camera moves and let the existing intent own all ticks.
   function placeFieldTags() {
@@ -564,10 +581,11 @@ export function createView25dRenderer() {
       tagFrame = lastFrame;
       tagLayer.replaceChildren(...badges.map(({ rank, treeId }) => {
         const entry = lastFrame.competition.topFive[rank - 1];
-        const tag = fieldTag(entry.fieldTag);
+        const tag = compactFieldTag(fieldTag(entry.fieldTag));
         const button = document.createElement('button');
         button.type = 'button';
         button.dataset.rank = rank;
+        button.dataset.treeId = treeId;
         button.dataset.focusKey = 'map-draft:' + treeId;
         button.setAttribute('aria-pressed', String(lastFrame.draftIds.includes(treeId)));
         button.setAttribute('aria-disabled', String(Boolean(entry.blockedReason)));
@@ -583,8 +601,6 @@ export function createView25dRenderer() {
     }
     const { w, h } = containerSize();
     const matrix = new Matrix4(), point = new Vector3();
-    const placed = [];
-    // Keep nearby tags separate. A short leader joins a displaced label to its own tree.
     for (const [i, button] of Array.from(tagLayer.children).entries()) {
       mesh.getMatrixAt(i, matrix);
       point.setFromMatrixPosition(matrix).project(camera);
@@ -592,19 +608,56 @@ export function createView25dRenderer() {
       if (button.hidden) continue;
       const half = Number(button.firstChild.getAttribute('width')) / 2;
       const x = Math.round((point.x + 1) * w / 2), y = Math.round((1 - point.y) * h / 2);
-      const cx = Math.max(half + 5, Math.min(w - half - 5, x));
-      let cy = Math.max(18, Math.min(h - 18, y));
-      for (let step = 1; placed.some(p => Math.abs(cx - p.cx) < half + p.half + 9 && Math.abs(cy - p.cy) < 35); step++) {
-        const shift = Math.ceil(step / 2) * 35 * (step % 2 ? -1 : 1);
-        if (Math.abs(shift) > h) break;
-        if (y + shift >= 18 && y + shift <= h - 18) cy = y + shift;
-      }
-      placed.push({ cx, cy, half });
-      button.style.left = (cx - half) + 'px';
-      button.style.top = (cy - 13) + 'px';
-      button.style.setProperty('--leader', Math.hypot(x - cx, y - cy) + 'px');
-      button.style.setProperty('--angle', Math.atan2(y - cy, x - cx) + 'rad');
+      button.style.left = (x - half) + 'px';
+      button.style.top = (y - FIELD_TAG_MAP_HEIGHT_PX / 2) + 'px';
+      button.style.zIndex = String(10 - Number(button.dataset.rank));
+      button.dataset.anchorX = String(x);
+      button.dataset.anchorY = String(y);
     }
+  }
+
+  // Wave 4: a gold band along the active rack's own border line (the engine polygon geometry.js already draws, lifted a
+  // little), wide enough to read at any zoom. Rebuilt only when the rack or the stand build changes.
+  const RACK_HIGHLIGHT_HALF_WIDTH_M = 0.35;
+  function updateRackHighlight(frame) {
+    const areaId = frame && typeof frame.rackHighlight === 'string' ? frame.rackHighlight : null;
+    const border = areaId && currentBuild ? currentBuild.rootGroup.getObjectByName('rack-border:' + areaId) : null;
+    const key = border ? areaId + '|' + border.uuid : null;
+    if (key === rackHighlightKey) return;
+    rackHighlightKey = key;
+    if (rackHighlightMesh) {
+      scene.remove(rackHighlightMesh);
+      rackHighlightMesh.geometry.dispose();
+      rackHighlightMesh = null;
+    }
+    if (!border || !scene) return;
+    const pts = border.geometry.getAttribute('position').array;
+    const n = pts.length / 3;
+    const tri = [];
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const ax = pts[i * 3], ay = pts[i * 3 + 1] + 0.1, az = pts[i * 3 + 2];
+      const bx = pts[j * 3], by = pts[j * 3 + 1] + 0.1, bz = pts[j * 3 + 2];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 1e-6) continue;
+      const nx = -(bz - az) / len * RACK_HIGHLIGHT_HALF_WIDTH_M, nz = (bx - ax) / len * RACK_HIGHLIGHT_HALF_WIDTH_M;
+      tri.push(ax + nx, ay, az + nz, ax - nx, ay, az - nz, bx + nx, by, bz + nz,
+        bx + nx, by, bz + nz, ax - nx, ay, az - nz, bx - nx, by, bz - nz);
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new Float32BufferAttribute(tri, 3));
+    if (!rackHighlightMaterial) {
+      rackHighlightMaterial = new MeshBasicMaterial({ color: 0xf5d57a, transparent: true, opacity: 0.92, depthTest: false,
+        depthWrite: false, side: DoubleSide });
+      rackHighlightMaterial.name = 'rack-highlight';
+    }
+    rackHighlightMesh = new Mesh(geometry, rackHighlightMaterial);
+    rackHighlightMesh.name = 'rack-highlight:' + areaId;
+    rackHighlightMesh.renderOrder = 44;
+    rackHighlightMesh.frustumCulled = false;
+    rackHighlightMesh.userData = { role: 'rack-highlight', displayOnly: true, pickable: false, areaId };
+    rackHighlightMesh.raycast = () => {};
+    scene.add(rackHighlightMesh);
   }
 
   // The tutorial's optional pointer follows the crown through camera moves. It is
@@ -1365,7 +1418,8 @@ export function createView25dRenderer() {
     }
   }
 
-  // Fit the stand when entering overhead, then tilt at that framing. Returning to the angled view keeps the current framing.
+  // Wave 4: entering overhead keeps the player's exact zoom. It pans to centre on the selected tree (or the whole woodland's
+  // centre when none is selected), then tilts. Returning to the angled view keeps the current framing too.
   // The animation runs on requestAnimationFrame, but its end state never depends on frame cadence: a large software-rendered
   // canvas (e.g. SwiftShader at 1920x1080) can take longer than the whole animation per frame, or frames can stop entirely
   // (hidden tab). A completion timer at the animation's duration therefore applies the final angle and ends the snap if the
@@ -1375,18 +1429,8 @@ export function createView25dRenderer() {
     overhead = Boolean(cmd.on);
     cancelSnap();
     if (overhead && currentBuild) {
-      const { w, h } = containerSize();
-      if (Number.isFinite(cmd.xM) && Number.isFinite(cmd.zM)) {
-        focusPoint(cmd);
-        // Keep a 9 m radius in view even when the stand itself is very large.
-        camera.zoom = baseHalfHeight * Math.min(1, w / h) / 9;
-        controls.maxZoom = Math.max(MAX_ZOOM, camera.zoom);
-        controls.update();
-      } else {
-        frameBounds(currentBuild.bounds, false);
-        camera.zoom = overheadFitZoom(currentBuild.bounds, w / h, polarNow().theta, baseHalfHeight);
-      }
-      camera.updateProjectionMatrix();
+      if (Number.isFinite(cmd.xM) && Number.isFinite(cmd.zM)) focusPoint(cmd);
+      else centreOnScenePoint(currentBuild.bounds.cx, currentBuild.bounds.cy, currentBuild.bounds.cz);
     }
     const from = polarNow().phi;
     const to = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
@@ -1427,9 +1471,15 @@ export function createView25dRenderer() {
   function focusPoint(cmd) {
     if (!camera || !controls || !Number.isFinite(cmd.xM) || !Number.isFinite(cmd.zM)) return;
     const y = Number.isFinite(cmd.elevationM) ? cmd.elevationM : controls.target.y;
-    const dx = cmd.xM - controls.target.x;
-    const dy = y - controls.target.y;
-    const dz = sceneZFromWorldZ(cmd.zM) - controls.target.z;
+    centreOnScenePoint(cmd.xM, y, sceneZFromWorldZ(cmd.zM));
+  }
+
+  // Moves the orbit target (and the camera with it) to a scene point: a pure pan, so zoom and view angles are unchanged.
+  function centreOnScenePoint(x, y, z) {
+    if (!camera || !controls || !Number.isFinite(x) || !Number.isFinite(z)) return;
+    const dx = x - controls.target.x;
+    const dy = (Number.isFinite(y) ? y : controls.target.y) - controls.target.y;
+    const dz = z - controls.target.z;
     controls.target.set(controls.target.x + dx, controls.target.y + dy, controls.target.z + dz);
     camera.position.set(camera.position.x + dx, camera.position.y + dy, camera.position.z + dz);
     controls.update();
@@ -2557,6 +2607,7 @@ export function createView25dRenderer() {
     if (!mounted || !lastFrame) return;
     updateFrustum();
     rebuildSceneIfNeeded(lastFrame, false);
+    updateRackHighlight(lastFrame);
     // Inspect Stand: the page reads the engine candidate lists when the inspection opens, so they can arrive in a later frame
     // without a stand rebuild. Take the stand again (exact restore, same progress) when those inputs or the light cells change.
     if (inspection && inspection.layer && inspectStandInputsOf(lastFrame, inspection.model).key !== inspection.inputsKey) {
@@ -2662,6 +2713,9 @@ export function createView25dRenderer() {
     hideHover('destroyed');
     exampleMarker = null;
     tagLayer = tagFrame = null;
+    if (rackHighlightMesh) { rackHighlightMesh.geometry.dispose(); rackHighlightMesh = null; }
+    if (rackHighlightMaterial) { rackHighlightMaterial.dispose(); rackHighlightMaterial = null; }
+    rackHighlightKey = null;
     hoverEl = null; // removed with the host's children below
     const crownBtn = byId('view25d-crown-opacity');
     if (crownBtn) {
@@ -2788,6 +2842,8 @@ export function createView25dRenderer() {
       // Wave 2: a stationary middle click on a tree asks the page for the Stand Inspection (no quick mark, no selection here).
       middleInspect: { ...middleInspectInfo, lastRequest: middleInspectInfo.lastRequest ? { ...middleInspectInfo.lastRequest } : null },
       lastFocusArea: lastFocusArea ? { ...lastFocusArea } : null,
+      rackHighlight: rackHighlightMesh ? { areaId: rackHighlightMesh.userData.areaId, visible: rackHighlightMesh.visible && Boolean(rackHighlightMesh.parent),
+        colour: '#' + rackHighlightMaterial.color.getHexString() } : null,
       inspectionRestore: lastInspectionRestore ? { ...lastInspectionRestore } : null,
       // Strategy-game camera controls: button mapping, keyboard glide evidence and the current pan limits (scene X / Z).
       controls: controls ? {

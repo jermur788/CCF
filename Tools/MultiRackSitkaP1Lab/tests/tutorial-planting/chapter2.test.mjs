@@ -434,8 +434,8 @@ function staticSuite() {
   assert.ok(!/Make sure the Woodland lens is active/.test(observe.how + observe.note), 'Step 2 no longer asks for the Woodland lens');
   assert.ok(/Press \+ to zoom in and - to zoom out \(or roll the scroll wheel\), and use the pan pad/.test(observe.note), 'Step 2 names the zoom keys, the wheel and the pan pad');
   assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id),
-    ['observe', 'inspect', 'rack1-first-release', 'rack1-framework', 'rack2-thinning', 'thinning-execute'],
-    'Observe and the five ladder steps have titles');
+    ['observe', 'rack1-framework', 'rack2-thinning', 'thinning-execute'],
+    'Observe and the three ladder steps have titles (Wave 4 removed the inspection visit and the Return to Overhead step)');
   ok('Chapter 1 Step 1 copy: title, prompt, zoom and pan instructions; no "walk the plot"');
 
   const camera = ch1('camera').note;
@@ -503,14 +503,13 @@ function staticSuite() {
   const habitatStep = ch1('habitat');
   assert.ok(/do not thin competitors around it/.test(habitatStep.how) && /competitor selection stays locked/.test(habitatStep.how));
   assert.ok(/cannot also be a Crop Tree/.test(habitatStep.how) && /removed from the Work Plan first/.test(habitatStep.how));
-  const fastRhythm = ch1('rack1-first-release');
-  assert.ok(/Add to Fell plan/.test(fastRhythm.how), 'fast rhythm gives the panel equivalent of Spacebar');
-  assert.match(fastRhythm.how, /Right-click anywhere on the map or press C to retain the selected tree/);
+  // Wave 4: the fast rhythm is one data block (Option 1 numbered rows) on Finish Rack 1: Tab, C or right-click, 1–5, Spacebar.
+  const fastRhythm = ch1('rack1-framework').fastRhythm;
+  assert.deepEqual(fastRhythm.rows.map((row) => row.keys), [['Tab'], ['C', 'or', 'right-click'], ['1–5'], ['Spacebar']]);
+  assert.equal(fastRhythm.rows[3].action, 'Add rivals to draft Work Plan', 'the rhythm only drafts');
   assert.ok(!/right-click/i.test(ch1('mark').how + ch1('mark').note), 'the first, hand release stays on the panel route');
   assert.equal(STAGE_2.steps.find((s) => s.id === 'crop'), undefined, 'Stage 2 has no new-Crop-Tree step');
-  // Playtest controls pass: Tab visits only unmarked candidates while Show Crop Candidates is on, and the step only drafts.
-  assert.match(fastRhythm.how, /With Show Crop Candidates on, press Tab to step to the next unmarked candidate/);
-  assert.match(fastRhythm.note, /add them to the draft Work Plan/);
+  assert.match(ch1('rack1-framework').note, /Show Crop Candidates/);
   assert.ok(/stand overview/.test(observe.note) && /Tree tab/.test(ch1('trees').note), 'overview first, then a tree read in the Tree tab (one Woodland view)');
   ok('Stage 1 Habitat Tree context, fast-rhythm right-click and panel route, no Stage 2 marking step, and lens purposes are present');
 }

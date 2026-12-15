@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { LESSON as STAGE_1, STAGE_2 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
+import { FAST_RHYTHM, LESSON as STAGE_1, STAGE_2 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { LESSON as STAGE_3, STAGE_4, STAGE_5 } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
 import { LESSON as TIMBER } from '../../src/Ui/multi/tutorial/lessons/03-timber-habitat.js';
 import { LESSON as S3_OUTLINE } from '../../src/Ui/multi/tutorial/lessons/04-whole-woodland.js';
@@ -221,9 +221,10 @@ for (const stage of STAGES) {
   }
 }
 // The four-step ladder replaced four Stage 1 action cards; the playtest controls pass (2026-12-14) adds one more, the single
-// Review, Approve & Execute step after the three drafting steps.
-assert.equal(actionSteps, 26);
-ok('all 26 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
+// Review, Approve & Execute step after the three drafting steps. Wave 4 (2026-12-15) removes two Stage 1 action steps: the
+// Stand Inspection visit and the separate "Return to Overhead" first fast release (Rack 1 is finished in one step).
+assert.equal(actionSteps, 24);
+ok('all 24 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
 
 // Stage-specific check behaviour.
 const stepOf = (lesson, id) => lesson.steps.find((s) => s.id === id);
@@ -340,10 +341,11 @@ const html = src('multi.html');
 const main = src('main.js');
 // The middle-click Fell quick mark was removed in the 2026-12-07 playtest. Wave 2 (2026-12-11) gives the middle click one new
 // job, opening the Stand Inspection (adapter.js middleInspectAt -> main.js handleInspectTreeRequest), and only the Stage 1
-// Stand Inspection step may name it.
+// Stand Inspection step may name it. Wave 4 (2026-12-15) removes that step from Stage 1 (Stand Inspection stays in free play),
+// so no scenario step names the middle click now.
 const middleSteps = STAGES.flatMap((stage) => stage.steps.filter((step) => /middle[- ]click/i.test(lessonStrings({ steps: [step] }).join(' ')))
   .map((step) => stage.lessonId + '/' + step.id));
-assert.deepEqual(middleSteps, ['01-reading-releasing/inspect'], 'only the Stand Inspection step names the middle click');
+assert.deepEqual(middleSteps, [], 'no Stage step names the middle click');
 assert.ok(src('map/view25d/adapter.js').includes('deps.onInspectTree(request)') && main.includes('onInspectTree: (request) =>'),
   'the middle click is wired to the Stand Inspection');
 // Tab / Shift+Tab cycling is live (main.js onKeyDown -> candidate-cycling.js); the copy must teach it as it behaves.
@@ -408,9 +410,10 @@ assert.ok(!/cand-prev|cand-next|stepCandidate|stepperList|candidateCursor/.test(
 assert.ok(html.includes('data-nav-cycle="crops"') && /Next crop →/.test(html) && /Next crop →/.test(stepOf(STAGE_4, 'cycle-rhythm').note), 'Navigator crop stepper');
 // Locked key map 2026-12-10: keys are dispatched through store.js shortcutAction into main.js SHORTCUT_HANDLERS.
 assert.ok(src('store.js').includes("if (key === ' ' || key === 'Spacebar') return Object.freeze({ action: 'queue' });") &&
-  /queue\(shortcut, event\) \{/.test(main) && /Spacebar/.test(stepOf(STAGE_1, 'rack1-first-release').note), 'Spacebar queue exists and is taught in Stage 1 (quick keys)');
-assert.ok(/tick\(shortcut, event\) \{/.test(main) && /Press 1–5/.test(stepOf(STAGE_1, 'rack1-first-release').how) &&
-  /shortcut.action === 'lens'|lens\(shortcut, event\)/.test(main) && !/otherwise they switch lens/.test(stepOf(STAGE_1, 'rack1-first-release').how),
+  /queue\(shortcut, event\) \{/.test(main) && FAST_RHYTHM.rows[3].keys.includes('Spacebar') && stepOf(STAGE_1, 'rack1-framework').fastRhythm === FAST_RHYTHM,
+'Spacebar queue exists and is taught in Stage 1 (Wave 4: the one fast-rhythm block on Finish Rack 1)');
+assert.ok(/tick\(shortcut, event\) \{/.test(main) && FAST_RHYTHM.rows[2].keys.includes('1–5') &&
+  /shortcut.action === 'lens'|lens\(shortcut, event\)/.test(main) && !/otherwise they switch lens/.test(JSON.stringify(STAGE_1)),
 '1–5 ticks exist and are taught in Stage 1 (quick keys); Shift + the lens number is the lens switch');
 assert.ok(html.includes('id="skip-review"') && html.includes('Stops early if the Work Plan is still open') && /Skip to Review/.test(STAGE_5.intro), 'Skip to Review');
 assert.ok(html.includes('id="advance"') && /Advance Year/.test(STAGE_5.intro), 'Advance Year');
@@ -605,39 +608,37 @@ async function startRunner(label, stored) {
 }
 
 {
+  // Wave 4 (2026-12-15): Stage 1 has no Stand Inspection visit. A player stored at the removed step resumes at Finish Rack 1,
+  // whose card shows the fast-rhythm rows once (Option 1) and no Stand Inspection ring legend.
   const lessonId = STAGE_1.lessonId;
-  const completedStepIds = STAGE_1.steps.slice(0, STAGE_1.steps.findIndex((step) => step.id === 'inspect')).map((step) => step.id);
+  const completedStepIds = STAGE_1.steps.slice(0, STAGE_1.steps.findIndex((step) => step.id === 'rack1-framework')).map((step) => step.id);
   const stored = { ...oldShape, activeLessonId: lessonId, lessons: {
     [lessonId]: { completedStepIds, activeStepId: 'inspect', completed: false, baselines: {}, thenSnapshot: null },
   } };
-  const ctx = await startRunner('stand-ring-legend', stored);
+  const ctx = await startRunner('no-inspection-visit', stored);
   ctx.render(0);
-  const rows = findAll(ctx.nodes.get('learn-step'), (node) => node.hasAttribute('data-tutorial-ring'));
-  assert.deepEqual(rows.map((node) => [node.getAttribute('data-tutorial-ring'), textOf(node),
-    node.children[0].style.getPropertyValue('--tutorial-ring-colour'), node.children[0].hasAttribute('data-dashed')]),
-  STAND_INSPECTION_RING_LEGEND.map(({ key, label, colour, dashed }) => [key, label, colour, Boolean(dashed)]));
-  state.standInspection = { open: true, areaId: 'MA-A', treeId: 'MA-A-0001' };
-  ctx.render(0);
-  assert.equal(ctx.stepOnCard(), 'inspect');
-  assert.equal(ctx.progress().lessons[lessonId].completedStepIds.includes('inspect'), false);
-  state.standInspection = { open: false };
-  ctx.render(0);
-  assert.ok(ctx.progress().lessons[lessonId].completedStepIds.includes('inspect'));
-  assert.equal(ctx.stepOnCard(), 'rack1-first-release');
-  ok('Step A renders the full Stand Inspection ring legend and closing inspection leaves the next step active');
+  assert.equal(ctx.stepOnCard(), 'rack1-framework');
+  const card = ctx.nodes.get('learn-step');
+  assert.equal(findAll(card, (node) => node.hasAttribute('data-tutorial-ring')).length, 0);
+  const rows = findAll(card, (node) => node.getAttribute('data-rhythm-step') !== null);
+  assert.deepEqual(rows.map((node) => node.getAttribute('data-rhythm-step')), ['1', '2', '3', '4']);
+  assert.equal(findAll(card, (node) => node.hasAttribute('data-tutorial-rhythm')).length, 1);
+  assert.equal(STAGE_1.steps.filter((step) => step.fastRhythm).length, 1, 'the rhythm appears on one Stage 1 step only');
+  assert.ok(STAND_INSPECTION_RING_LEGEND.length > 0, 'the free-play Stand Inspection legend still exists');
+  ok('Stage 1 skips the removed Stand Inspection visit and Finish Rack 1 draws the four fast-rhythm rows once');
 }
 
 {
-  // Playtest controls pass (2026-12-14), through the real runner: the fast-rhythm step needs rivals queued DURING it (the
-  // rivals still queued from "Propose your first release" do not complete it), Finish Rack 1 counts drafted (not executed)
-  // releases, Carry Across completes on queued Rack 2 orders, and only Review, Approve & Execute needs the execution.
+  // Playtest controls pass (2026-12-14), through the real runner: Finish Rack 1 counts drafted (not executed) releases, Carry
+  // Across completes on queued Rack 2 orders, and only Review, Approve & Execute needs the execution. Wave 4: the separate
+  // fast-rhythm step is gone, so the release still drafted from "Propose your first release" counts towards the four.
   const lessonId = STAGE_1.lessonId;
-  const before = STAGE_1.steps.slice(0, STAGE_1.steps.findIndex((step) => step.id === 'rack1-first-release')).map((step) => step.id);
+  const before = STAGE_1.steps.slice(0, STAGE_1.steps.findIndex((step) => step.id === 'rack1-framework')).map((step) => step.id);
   const crop = { sessionId: 's-now', workRevision: 5, annualRevision: 1, year: 0, cropTreeCount: 1, basalAreaM2PerHa: 50,
     cropTreeIds: [{ areaId: 'MA-A', ids: [] }, { areaId: 'MA-B', ids: [] }], plantedIds: [], reviewTargetYear: null, seen: {},
     rack1ReleaseLinks: [['MA-A-0002', 'MA-A-0001']] };
   const stored = { ...oldShape, activeLessonId: lessonId, lessons: {
-    [lessonId]: { completedStepIds: before, activeStepId: 'rack1-first-release', completed: false, baselines: { crop }, thenSnapshot: null },
+    [lessonId]: { completedStepIds: before, activeStepId: 'rack1-framework', completed: false, baselines: { crop }, thenSnapshot: null },
   } };
   const ctx = await startRunner('draft-first-ladder', stored);
   const crops = ['MA-A-0001', 'MA-A-0010', 'MA-A-0020', 'MA-A-0030', 'MA-A-0040'];
@@ -646,8 +647,7 @@ async function startRunner(label, stored) {
   ctx.viewOver = { areas: areasWith(crops), pending: pend('MA-A-0002') };
   ctx.render(0);
   ctx.flush();
-  assert.equal(ctx.stepOnCard(), 'rack1-first-release', 'the step-7 rivals still in the draft do not complete the fast rhythm');
-  assert.deepEqual(ctx.progress().lessons[lessonId].baselines['rack1-first-release'].rack1RivalsAtStart, ['MA-A-0002']);
+  assert.equal(ctx.stepOnCard(), 'rack1-framework', 'one drafted release is not yet four');
   const queue = (ref, ...rivals) => {
     state.batchResult = { kind: 'competitors', areaId: 'MA-A', ref, confirmed: rivals };
     ctx.viewOver = { ...ctx.viewOver, pending: [...ctx.viewOver.pending, ...pend(...rivals)] };
@@ -655,7 +655,7 @@ async function startRunner(label, stored) {
     ctx.flush();
   };
   queue('MA-A-0010', 'MA-A-0011');
-  assert.equal(ctx.stepOnCard(), 'rack1-framework', 'one freshly drafted release completes the fast rhythm, with nothing executed');
+  assert.equal(ctx.stepOnCard(), 'rack1-framework', 'two drafted releases, nothing executed');
   assert.equal(ctx.viewOver.pending.length, 2);
   queue('MA-A-0020', 'MA-A-0021');
   assert.equal(ctx.stepOnCard(), 'rack1-framework', 'three Rack 1 Crop Trees drafted: not yet four');
@@ -680,14 +680,14 @@ async function startRunner(label, stored) {
   ctx.flush();
   assert.equal(ctx.stepOnCard(), 'advance1', 'one execution of both racks completes Review, Approve & Execute');
   state.batchResult = null;
-  ok('draft-first Stage 1 ladder: fresh fast-rhythm release, four drafted Rack 1 releases, queued Rack 2, then one execution');
+  ok('draft-first Stage 1 ladder: four drafted Rack 1 releases, queued Rack 2, then one execution');
 }
 
 {
   // Guard the first Crop Tree and the first fast release in Rack 1.
   const lessonId = STAGE_1.lessonId;
   const guarded = STAGE_1.steps.filter((step) => step.cropRackOnly === 1).map((step) => step.id);
-  assert.deepEqual(guarded, ['crop', 'competitors', 'mark', 'rack1-first-release']);
+  assert.deepEqual(guarded, ['crop', 'competitors', 'mark', 'rack1-framework']);
   const completedStepIds = STAGE_1.steps.slice(0, STAGE_1.steps.findIndex((step) => step.id === 'mark')).map((step) => step.id);
   const stored = { ...oldShape, activeLessonId: lessonId, lessons: {
     [lessonId]: { completedStepIds, activeStepId: 'mark', completed: false, baselines: {}, thenSnapshot: null } } };
@@ -763,7 +763,7 @@ async function startRunner(label, stored) {
   const waveBase = { sessionId: 's-now', workRevision: 5, annualRevision: 1, year: 0, cropTreeCount: 2, basalAreaM2PerHa: 50,
     cropTreeIds: [], plantedIds: [], reviewTargetYear: null, seen: {} };
   const stored = { schemaVersion: 1, opening: 'guided', activeLessonId: '01-reading-releasing', simplifyOverride: false, lessons: {
-    '01-reading-releasing': { completedStepIds: ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat', 'inspect', 'rack1-first-release', 'rack1-framework',
+    '01-reading-releasing': { completedStepIds: ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat', 'rack1-framework',
       'rack2-thinning'], completed: false, activeStepId: 'thinning-execute', baselines: { crop: waveBase, 'thinning-execute': waveBase }, thenSnapshot: null } } };
   const ctx = await startRunner('guardrail', stored);
   ctx.viewOver = { pending: [fell('MA-A-0101'), fell('MA-A-0102')] };

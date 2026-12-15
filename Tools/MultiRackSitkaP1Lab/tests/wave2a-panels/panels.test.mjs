@@ -4,14 +4,21 @@ import { state, resetSessionUiState, toggledCandidateFilter, nextCandidateRings 
 import { crownOpening, proposalLists, selectedTargets, recoveryTrace } from '../../src/Ui/multi/panels/work-plan.js';
 import { createExtendTreatmentOverlay } from '../../src/Ui/multi/map/view25d/overlays/extend-treatment-overlay.js';
 
-test('Rack and Overlays share both switches, G still cycles and new sessions forget rack IDs', () => {
+// Wave 4 (2026-12-15): the Rack tab copies of the switches are gone and the Overlays switches are mutually exclusive.
+test('Overlays switches are per rack and mutually exclusive, G still cycles and new sessions forget rack IDs', () => {
   state.areaId = 'a';
-  for (const kind of ['crop', 'habitat']) state.candidateFilter = toggledCandidateFilter(state.candidateFilter, kind);
+  state.candidateFilter = toggledCandidateFilter(state.candidateFilter, 'crop');
+  assert.deepEqual(state.candidateFilter, { crop: true, habitat: false });
+  state.candidateFilter = toggledCandidateFilter(state.candidateFilter, 'habitat');
+  assert.deepEqual(state.candidateFilter, { crop: false, habitat: true }, 'Habitat on turns Crop off');
+  state.candidateFilter = toggledCandidateFilter(state.candidateFilter, 'crop');
+  assert.deepEqual(state.candidateFilter, { crop: true, habitat: false }, 'Crop on turns Habitat off');
+  assert.deepEqual(toggledCandidateFilter(state.candidateFilter, 'crop'), { crop: false, habitat: false }, 'turning one off leaves both off');
   state.areaId = 'b';
   assert.deepEqual(state.candidateFilter, { crop: false, habitat: false });
   state.candidateFilter = nextCandidateRings(state.candidateFilter);
   state.activeRackId = 'a';
-  assert.deepEqual(state.candidateFilter, { crop: true, habitat: true });
+  assert.deepEqual(state.candidateFilter, { crop: true, habitat: false });
   assert.deepEqual(nextCandidateRings(state.candidateFilter), { crop: false, habitat: true });
   resetSessionUiState();
   state.areaId = 'a';

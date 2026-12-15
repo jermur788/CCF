@@ -25,17 +25,15 @@ function view({ cropTreeIds = ['crop1', 'crop2', 'crop3', 'crop4'], events = [],
 }
 const passes = (spec, frame, base) => evaluateCheck(spec, { view: frame }, base);
 
-test('A accepts a living inspected tree and persists completion after inspection closes', () => {
+// Wave 4 (2026-12-15): Stage 1 no longer visits the Stand Inspection. The engine check stays available to other lessons.
+test('A: no Stage 1 step visits the Stand Inspection; the check still reads a living inspected tree', () => {
   const progress = freshState();
-  const step = 'inspect';
+  assert.equal(LESSON.steps.some((s) => s.id === 'inspect' || s.holdInspection), false);
   assert.equal(evaluateCheck(inspect, { standInspection: { open: true, living: false } }, null), false);
   assert.equal(evaluateCheck(inspect, { standInspection: { open: true, living: true } }, null), true);
-  assert.equal(LESSON.steps.find(s => s.id === step).holdInspection, true);
-  assert.deepEqual(lessonEntry(progress, LESSON.lessonId).completedStepIds, []);
-  assert.equal(evaluateCheck(inspect, { standInspection: { open: false, living: true } }, null), false);
-  markStepComplete(progress, LESSON.lessonId, step);
+  markStepComplete(progress, LESSON.lessonId, 'habitat');
   const restored = salvageState(JSON.parse(JSON.stringify(progress)));
-  assert.deepEqual(lessonEntry(restored, LESSON.lessonId).completedStepIds, [step]);
+  assert.deepEqual(lessonEntry(restored, LESSON.lessonId).completedStepIds, ['habitat']);
 });
 
 test('B requires execution of a linked rival, regardless of the camera view', () => {
@@ -98,13 +96,13 @@ test('stale, future or different-session receipts cannot advance B–D', () => {
   assert.equal(passes(carry, view({ sessionId: 'elsewhere', events: [execution(8, B, ['rival1'])] }), base), false);
 });
 
-test('legacy executed progress reaches Year 4 while a legacy draft still starts with the new release', () => {
-  const before = LESSON.steps.slice(0, LESSON.steps.findIndex((step) => step.id === 'inspect')).map((step) => step.id);
+test('legacy executed progress reaches Year 4 while a legacy draft still starts with Finish Rack 1', () => {
+  const before = LESSON.steps.slice(0, LESSON.steps.findIndex((step) => step.id === 'rack1-framework')).map((step) => step.id);
   const draft = { completed: false, activeStepId: 'execute1', completedStepIds: [...before, 'inspect', 'wave1', 'thin20'] };
   const executed = { ...draft, activeStepId: 'advance1', completedStepIds: [...draft.completedStepIds, 'execute1'] };
   migrateLessonEntry(LESSON, draft);
-  assert.equal(draft.completedStepIds.includes('rack1-first-release'), false);
+  assert.equal(draft.completedStepIds.includes('rack1-framework'), false);
   assert.equal(migrateLessonEntry(LESSON, executed), true);
   assert.equal(executed.activeStepId, 'advance1');
-  assert.ok(['inspect', 'rack1-first-release', 'rack1-framework', 'rack2-thinning'].every((id) => executed.completedStepIds.includes(id)));
+  assert.ok(['rack1-framework', 'rack2-thinning'].every((id) => executed.completedStepIds.includes(id)));
 });

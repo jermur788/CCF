@@ -1025,10 +1025,6 @@
       <div class="rack-heading"><h2 id="rack-heading">Rack</h2><span>Q / E · Switch rack</span></div>
       <div id="rack-selector" role="group" aria-label="Active rack"></div>
       <div id="rack-readings"></div>
-      <div class="rack-switches" role="group" aria-label="Candidate overlays on this rack">
-        <button type="button" id="rack-crop" class="cand-crop" aria-pressed="false">Crop Candidates</button>
-        <button type="button" id="rack-habitat" class="cand-habitat" aria-pressed="false">Habitat Candidates</button>
-      </div>
     </section>
 
     <section id="pane-extend" class="pane" aria-labelledby="extend-heading">
@@ -1040,7 +1036,7 @@
       <footer class="extend-footer">
         <div id="extend-totals" role="status"></div>
         <div class="extend-actions">
-          <button type="button" id="extend-preview">Preview</button>
+          <button type="button" id="extend-preview" hidden>Try again</button>
           <button type="button" id="extend-accept" class="primary" disabled>Apply Marks &amp; Stage Removals</button>
           <button type="button" id="extend-dismiss" class="secondary">Dismiss</button>
         </div>
@@ -1049,7 +1045,7 @@
 
     <!-- UI Redesign Slice 2: the Work Plan is a tab of the floating right-hand panel (it used to be a sheet over the dimmed
          map). The state heading and the four stages stay at the top, the commitment bar stays fixed at the foot, and only
-         .plan-sheet-body scrolls. Approve fells nothing; Execute asks for confirmation and never advances the year. -->
+         .plan-sheet-body scrolls. Approve fells nothing; Execute carries out the approved plan (Wave 4: no second confirmation) and never advances the year. -->
     <div id="pane-plan" class="pane plan-tab" role="region" aria-labelledby="plan-heading">
       <section class="panel plan-sheet" aria-labelledby="plan-heading">
         <header class="plan-sheet-head">
@@ -1146,7 +1142,7 @@
             <button type="button" id="approve" class="primary" hidden></button>
             <button type="button" id="execute" class="execute" hidden aria-describedby="execute-note"></button>
           </div>
-          <p id="execute-note" class="small-note plan-commit-note">Execute opens an exact-ID confirmation. No automatic execution; the year does not change.</p>
+          <p id="execute-note" class="small-note plan-commit-note">Approve locks the plan; Execute then carries it out straight away. Nothing runs automatically and the year does not change.</p>
         </footer>
       </section>
     </div>
@@ -1440,18 +1436,6 @@
       </div>
     </details>
   </div>
-</dialog>
-
-<dialog id="execute-dialog" aria-labelledby="execute-title" aria-describedby="execute-text">
-  <h2 id="execute-title"></h2>
-  <p id="execute-text"></p>
-  <div id="execute-economy-summary" class="economy-exec-summary" hidden></div>
-  <div id="execute-areas"></div>
-  <div id="execute-plan" class="note"></div>
-  <p class="actions">
-    <button type="button" id="execute-back" class="secondary">Back</button>
-    <button type="button" id="execute-confirm" class="execute">Confirm felling</button>
-  </p>
 </dialog>
 
 <dialog id="consent-dialog" aria-labelledby="consent-title" aria-describedby="consent-text">

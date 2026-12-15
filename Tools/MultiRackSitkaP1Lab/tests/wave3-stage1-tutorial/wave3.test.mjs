@@ -8,8 +8,9 @@ import { releaseExample, migrateLessonEntry } from '../../src/Ui/multi/tutorial/
 import { checkIdsOf, evaluateCheck } from '../../src/Ui/multi/tutorial/checks.js';
 
 const step = id => LESSON.steps.find(s => s.id === id);
-test('14 cards, merged Rack 1 guidance and separate Habitat explanation', () => {
-  assert.equal(LESSON.steps.length, 14);
+// Wave 4 (2026-12-15): 12 cards (no Stand Inspection visit, no separate Return to Overhead step).
+test('12 cards, merged Rack 1 guidance and separate Habitat explanation', () => {
+  assert.equal(LESSON.steps.length, 12);
   assert.equal(LESSON.steps[3], step('crop'));
   assert.ok(step('crop').note.includes('Crop Candidates highlights the strongest, straightest stems in your selected rack—the trees best suited for future timber—so you can spot them without checking every tree.'));
   assert.equal(step('crop').why, 'Look for vigorous, straight stems with strong crowns—giving them room puts their growth into high-quality, profitable timber.');
@@ -55,13 +56,16 @@ test('first release requires a linked Rack 1 draft and accepts a different Crop 
   assert.equal(evaluateCheck(check, { view }, base), false);
 });
 
-test('hold on inspection, teach fast marking and carry in Overhead', () => {
-  assert.equal(step('inspect').holdInspection, true);
-  const rest = LESSON.steps.slice(LESSON.steps.indexOf(step('inspect')) + 1);
-  assert.match(rest[0].note, /Press T or click Overhead.*selected tree.*whole woodland/);
-  assert.match(rest[0].note, /Tab → C \/ Right-click → 1–5 → Spacebar/);
-  assert.ok(rest.every(s => !checkIdsOf(s.check).includes('standInspectionOpened')));
-  assert.match(step('rack2-thinning').note, /Overhead.*Q or E.*Extend Treatment tab/s);
+test('no inspection hold; teach fast marking once in Overhead and carry Rack 2 through the Extend tab', () => {
+  assert.equal(step('inspect'), undefined);
+  const rest = LESSON.steps.slice(LESSON.steps.indexOf(step('habitat')) + 1);
+  assert.equal(rest[0].id, 'rack1-framework');
+  assert.match(rest[0].note, /Press T or click Overhead/);
+  assert.equal(rest[0].fastRhythm.rows.length, 4);
+  assert.doesNotMatch(JSON.stringify(LESSON), /Tab → C/, 'the old arrow sequence is gone');
+  assert.ok(LESSON.steps.every(s => !checkIdsOf(s.check).includes('standInspectionOpened')));
+  assert.match(step('rack2-thinning').note, /Extend tab.*Rack 1.*source sample/s);
+  assert.match(step('rack2-thinning').how, /Overhead.*Q or E/s);
 });
 
 test('Snapshot replaces the History gate and old completed stages stay complete', () => {
@@ -94,8 +98,11 @@ function controls(text) {
 }
 const art = new Map(controls(LESSONS.flatMap(l => [l.intro, ...(l.steps || []).flatMap(s => [s.note, s.how, s.why])]).join('\n'))
   .map(icon => [icon.attrs['data-tutorial-icon'], icon]));
-test('all lessons share 27 styled controls without treating ordinary letters and years as keys', () => {
-  assert.equal(art.size, 27);
+// Wave 4: + and − / - zoom keys and the four arrow keys join the shared set (27 - Extend Treatment, which Stage 1 copy no
+// longer names, + 6 = 32).
+test('all lessons share 32 styled controls without treating ordinary letters and years as keys', () => {
+  assert.equal(art.size, 32);
+  for (const name of ['plus', 'minus', 'arrow-up', 'arrow-left', 'arrow-down', 'arrow-right']) assert.ok(art.has(name), name);
   assert.equal(controls('Class C • Year 1 • A crop • Rack 2 • 5 metres').length, 0);
   assert.equal(controls('Tab, Shift+Tab, W A S D, 1–5, Spacebar').length, 12);
   assert.deepEqual(controls('Shift and press 3, Enter or Space').map(icon => icon.attrs['data-tutorial-icon']), ['3', 'spacebar']);
@@ -111,7 +118,7 @@ test('all 25 supplied Cut corners originals match', { skip: !process.env.CCF_TUT
     return [[node.tag, node.attrs, node.textContent || ''], ...node.children.flatMap(shapes)];
   }
   for (const [name, icon] of art) {
-    if (['rack', 'extend-treatment'].includes(name)) continue;
+    if (['rack', 'extend-treatment', 'plus', 'minus', 'arrow-up', 'arrow-left', 'arrow-down', 'arrow-right'].includes(name)) continue;
     const source = readFileSync(join(process.env.CCF_TUTORIAL_SVG, 'tutorial-3-' + name + '.svg'), 'utf8');
     assert.ok(source.includes('viewBox="' + icon.attrs.viewBox + '"'));
     const expected = [...source.matchAll(/<(path|text|g|rect)\s+([^>]+)>([^<]*)/g)].map(([, tag, attrs, value]) => [

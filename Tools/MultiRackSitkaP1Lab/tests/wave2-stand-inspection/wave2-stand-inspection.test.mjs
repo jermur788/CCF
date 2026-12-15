@@ -147,7 +147,8 @@ await check('S2 right-click still uses the selected tree and shares the Crop / H
   assert.deepEqual(['crop', 'crop', 'habitat', 'habitat', 'crop'].map((want, i) => [want, store.rightClickMarkKind([
     {}, { cropCandidatesShown: true }, { habitatCandidatesShown: true }, { lens: 'habitat' }, { cropCandidatesShown: true, lens: 'habitat' }][i])]),
   [['crop', 'crop'], ['crop', 'crop'], ['habitat', 'habitat'], ['habitat', 'habitat'], ['crop', 'crop']]);
-  assert.match(quickMark, /onCropRequest\(tutorialStepOnScreen\(\) === 'rack1-first-release'\)/);
+  // Wave 4: the retain-only right click follows the fast rhythm onto Finish Rack 1.
+  assert.match(quickMark, /onCropRequest\(tutorialStepOnScreen\(\) === 'rack1-framework'\)/);
   assert.match(functionSource(mainSrc, 'markSelectedFromKey'), /handleQuickMark\(\{ action: kind, areaId: state.areaId, treeId \}\)/);
   assert.match(adapterSrc, /if \(press\.button !== 0\) \{\n\s*tryQuickMark\(press\.button, press\.travelPx\);\n\s*return;\n\s*\}/);
   const { QUICK_MARK_ACTIONS } = await import(new URL('map/view25d/adapter.js', multiUrl).href);
@@ -295,20 +296,16 @@ const { CHECKS, evaluateCheck } = await import(new URL('tutorial/checks.js', mul
 const { TUTORIAL_TOPICS } = await import(new URL('encyclopedia/links.js', multiUrl).href);
 const stepOf = (id) => LESSON.steps.find((s) => s.id === id);
 
-await check('T1 Stage 1 order: habitat -> inspect -> first Rack 1 release; inspection is an action step', () => {
+// Wave 4 (2026-12-15): Stand Inspection is removed from Stage 1 (it stays in free play: I, middle click, Inspect).
+await check('T1 Stage 1 order: habitat -> Finish Rack 1 in Overhead; no Stand Inspection step; the check stays for free play', () => {
   const ids = LESSON.steps.map((s) => s.id);
-  assert.equal(ids.indexOf('inspect'), ids.indexOf('habitat') + 1);
-  assert.equal(ids.indexOf('rack1-first-release'), ids.indexOf('inspect') + 1);
-  assert.ok(ids.indexOf('mark') < ids.indexOf('inspect'), 'the first, hand release comes before the inspection');
-  const inspect = stepOf('inspect');
-  assert.equal(inspect.kind, 'action');
-  assert.deepEqual(JSON.parse(JSON.stringify(inspect.check)), { all: [{ id: 'woodlandIsStarter' }, { id: 'standInspectionOpened' }] });
+  assert.equal(ids.includes('inspect'), false);
+  assert.equal(ids.indexOf('rack1-framework'), ids.indexOf('habitat') + 1);
+  assert.ok(LESSON.steps.every((s) => !JSON.stringify(s.check || {}).includes('standInspectionOpened')));
   assert.ok(Object.hasOwn(CHECKS, 'standInspectionOpened'));
   assert.equal(TUTORIAL_TOPICS['01-reading-releasing/inspect'], 'crown-thinning');
   assert.equal(TUTORIAL_TOPICS['01-reading-releasing/overlays'], 'woodland-lens');
-  // The cue now never points at "Retain as Crop Tree" (the selected tree may be the Habitat Tree); with no Crop Tree selected
-  // it asks the player to choose one.
-  assert.match(mainSrc, /\n\s+inspect: \(\) => \(cropInspection \? null : cropInspectTarget\(\) \? viaPane\('tree', byId\('crop-inspect-open'\)\) : viaPane\('tree', chooseTreePrompt\(\)\)\),/);
+  assert.doesNotMatch(mainSrc, /\n\s+inspect: \(\) =>/, 'no next-action cue for a removed step');
 });
 
 await check('T2 the advance condition requires an open Stand Inspection on a living tree', () => {
@@ -321,23 +318,12 @@ await check('T2 the advance condition requires an open Stand Inspection on a liv
   assert.match(src('tutorial/runner.js'), /standInspection: st\.standInspection\?\.open \? \{ open: true,\s*living: livingIn\(st.standInspection.areaId, st.standInspection.treeId\) \} : null,/);
 });
 
-await check('T3 copy teaches how to enter, use and leave Stand Inspection and release the first Rack 1 Crop Tree', () => {
-  const inspect = stepOf('inspect');
+await check('T3 Stage 1 copy no longer sends the player into Stand Inspection; the first release stays on the Tree panel', () => {
   const mark = stepOf('mark');
-  const text = [inspect.prompt, inspect.note, inspect.how, inspect.why].join(' ');
-  assert.match(inspect.note, /Select your Habitat Tree and press I, middle-click the tree, or choose Inspect/);
-  assert.match(inspect.note, /crown.*rings/);
-  assert.match(inspect.how, /Esc or choose Close/);
-  assert.equal(inspect.holdInspection, true);
-  assert.match(stepOf('rack1-first-release').how, /Add to Fell plan in the Tree panel/);
-  assert.match(inspect.how, /Press \+ or − to zoom/);
+  const s1 = JSON.stringify(LESSON);
+  assert.doesNotMatch(s1, /Visit your Habitat Tree|We’ll visit it in Stand Inspection|Return to Overhead/);
   assert.match(mark.note, /Add to Fell plan/);
-  assert.ok(!/\blanes?\b|\bareas?\b/i.test((text + ' ' + mark.note).replace(/basal area/gi, '')), 'rack terminology: never lane or area');
-  assert.ok(inspect.prompt.length <= 60, 'prompt fits the top bar');
-  // Shorter than the merged Crop step (which fits at 1280 x 720) so the card does not scroll (Wave 1 O-2).
-  const overlays = stepOf('crop');
-  assert.ok(inspect.note.length < overlays.note.length && inspect.how.length < overlays.how.length, `note ${inspect.note.length} / how ${inspect.how.length} chars`);
-  assert.ok(!/glide/i.test(text), 'no glide-back language: the inspection ends at once');
+  assert.ok(!/\blanes?\b|\bareas?\b/i.test(mark.note.replace(/basal area/gi, '')), 'rack terminology: never lane or area');
 });
 
 await check('T4 controls copy follows the new behaviour: M shows all racks; no 10 m spacing ring is promised', () => {

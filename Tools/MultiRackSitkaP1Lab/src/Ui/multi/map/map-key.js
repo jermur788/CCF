@@ -29,7 +29,7 @@ let legendSignature = null;
 
 // Style 1 field tags. Only the recorded class selects a stem. Class C alone cannot distinguish
 // coarse limbs from a fork or a cavity, so use a specific silhouette only for a matching note.
-const STEM_PATHS = {
+export const STEM_PATHS = Object.freeze({
   straight: 'M8 16V1M5 16h6M6 2h4',
   sweep: 'M8 16C15 9 2 9 8 1M5 16h6',
   forked: 'M8 16V9L3 2m5 7 5-7',
@@ -37,7 +37,7 @@ const STEM_PATHS = {
   cavity: 'M8 16v-4a4 4 0 1 1 0-8V1M8 4a4 4 0 0 1 0 8',
   defect: 'M8 16v-4M8 5V1M5 6l6 5m0-5-6 5',
   unrecorded: 'M3 9h10',
-};
+});
 
 export function fieldTagData(rank, tree, focal, markedCrop, markedHabitat) {
   let stem = 'unrecorded';

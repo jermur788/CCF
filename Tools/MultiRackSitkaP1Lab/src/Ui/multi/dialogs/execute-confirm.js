@@ -75,7 +75,7 @@ import { treeLabel, approvedSalvage, approvedClears, approvedPlantings, approved
   export function withdrawConfirmation(confirmation) {
     state.confirmation = null;
     const dialog = byId('execute-dialog');
-    if (dialog.open) dialog.close();
+    if (dialog && dialog.open) dialog.close();
     const unpaired = readoutState() === 'unavailable';
     const names = confirmation.orders.concat(confirmation.prunes).map((order) => treeLabel(order.treeId))
       .concat(confirmation.clears.map((c) => 'Cell(' + c.column + ',' + c.row + ')'))

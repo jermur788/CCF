@@ -358,6 +358,19 @@ export function classifyFocus(path) {
 //   mapReady           boolean  a woodland is open and drawn (state.view and state.woodlandChosen).
 //   pageBusy           boolean  a command, batch or queue is running: a step would be ignored, so the key stays the browser's.
 //   cycleLength        number   how many trees the Tab list holds; 0 means nothing to visit.
+// Wave 4 strict keyboard guard: while the map workspace is active, Tab / Shift+Tab belong to the map. They step through the
+// active candidates or Crop Trees and never walk focus into the tutorial card or the side panel. Normal Tab stays only where
+// focus needs it: a modal dialog (or the Starting Menu, Encyclopedia or History drawer) on screen, focus inside a dialog, or
+// a text field / select. The same env as shouldHandleTab; focus on the map itself, the page or any panel control all count.
+export function mapWorkspaceOwnsTab(env) {
+  const e = env || {};
+  if (e.key !== 'Tab') return false;
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (e.dialogOpen || e.encyclopediaOpen || e.startMenuOpen || e.historyOpen || e.inspection) return false;
+  if (e.typingContext || e.focusInsideDialog) return false;
+  return Boolean(e.mapReady);
+}
+
 export function shouldHandleTab(env) {
   const e = env || {};
   if (e.key !== 'Tab') return false;

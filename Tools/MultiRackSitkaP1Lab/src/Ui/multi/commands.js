@@ -1,10 +1,10 @@
 // S0c provenance: commands.js [L4] — section(s) 16 from multi.js
 import { addAvailability, announce, applyPayload, call, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, lockCommands, recoveryFor, refreshMultiStandFrame, refusedByLock, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showReadFailure, showRefusal } from './api.js';
-import { confirmationOf, confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
-import { el, fill, fixed, label, plural, technicalPlan } from './dom.js';
+import { confirmationOf } from './dialogs/execute-confirm.js';
+import { el, fill, fixed, label, plural } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition, resetReasonPicker } from './panels/fell-draft.js';
 import { pruneAvailability } from './panels/inspector.js';
-import { ecoOrderList, orderList, pruneList, renderReceipt, showPane } from './panels/work-plan.js';
+import { renderReceipt, showPane } from './panels/work-plan.js';
 import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, recordMarkUndo, referenceIn, resetSessionUiState, selectedId, state } from './store.js';
   // ---- Work Plan commands (Fell, Prune, ClearUndergrowth, Plant, Shelter, SpotClear, Crop, Approve, Cancel, Execute, Year +1) ----
 
@@ -1185,9 +1185,13 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     if (opener && opener.isConnected && !opener.closest('[hidden]') && !opener.disabled) opener.focus();
   }
 
-  export function openExecuteDialog() {
+  // Wave 4: Execute carries out the approved plan at once. Approve is the player's confirmation, so the second "Confirm felling"
+  // dialog is gone. The request is built from the plan on screen (the same frozen fence, plan ID and execution key the dialog
+  // used to send), so a plan that changed meanwhile is refused by the server's fence rather than executed.
+  export function executeApprovedPlan() {
     const view = state.view;
     if (!view || !view.approved || state.batch || state.queueRunning || refusedByLock(label('MultiExecute'))) return;
+    if (state.busy) { announce('Still waiting for the local session process. Nothing was sent.'); return; }
     if (readoutState() === 'unavailable') {
       showAlert([el('p', { class: 'alert-title' }, 'Execute needs a re-read'),
         el('p', null, 'Some readings did not arrive — choose Re-read. The approved plan could not be confirmed, so nothing was sent.'),
@@ -1195,76 +1199,6 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
       return;
     }
     const confirmation = confirmationOf(view);
-    state.confirmation = confirmation;
-    const n = confirmation.orders.length;
-    const m = confirmation.prunes.length;
-    const c = confirmation.clears.length;
-    const p = confirmation.plantings.length;
-    const s = confirmation.salvage.length;
-    const areas = new Set(confirmation.orders.map((order) => order.areaId)).size;
-    byId('execute-title').textContent = label('MultiExecute');
-    const fellText = n === 0 ? '' : fill(label(n === 1 ? 'MultiExecuteConfirmationOneTree' : 'MultiExecuteConfirmation'),
-      { n, a: areas, y: confirmation.year }) + '.';
-    const pruneText = m === 0 ? '' : n === 0 && c === 0 && p === 0 ? fill(label('MultiExecutePruneConfirmation'), { n: m, y: confirmation.year })
-      .replace('named trees', m === 1 ? 'named tree' : 'named trees') + '.'
-      : 'Prunes ' + plural(m, 'named tree', 'named trees') + ' (one lift each).';
-    const ecoParts = [];
-    if (c > 0) ecoParts.push('clears undergrowth on ' + plural(c, 'cell', 'cells') + ' (spares seedlings)');
-    if (s > 0) ecoParts.push("extracts " + plural(s, "windthrown stem", "windthrown stems"));
-    if (p > 0) ecoParts.push('commits ' + plural(p, 'planting order', 'planting orders') + ' (SpotClear → Plant → Shelter)');
-    const ecoText = ecoParts.length === 0 ? '' :
-      (n === 0 && m === 0 ? 'Atomically ' : 'Also ') + ecoParts.join(' and ') + ' in Year ' + confirmation.year + ', or refuses all.';
-    byId('execute-text').textContent = [fellText, pruneText, ecoText].filter(Boolean).join(' ');
-    const econBox = byId('execute-economy-summary');
-    if (econBox) {
-      const q = isEconomyEnabled() && state.economy ? state.economy.activeQuote : null;
-      econBox.hidden = !q;
-      if (q) {
-        const h = q.harvestJob;
-        const dispLine = h
-          ? ('Retained timber added: ' + (h.retainedTimber ? h.retainedTimber.volumeDisplay : '0.000 m³') +
-            ' · Fallen deadwood created: ' + plural(h.deadwoodIntentCount || 0, 'stem', 'stems') + '.')
-          : null;
-        econBox.replaceChildren(...[
-          el('p', null, el('strong', null, 'Frozen financial settlement: '),
-            'Upfront external cost ' + q.upfrontCashRequiredDisplay +
-            ' · Expected timber income ' + q.timberSaleRevenueDisplay +
-            ' · Net cash impact ' + q.netCashDeltaDisplay + '.'),
-          dispLine ? el('p', { class: 'small-note' }, dispLine) : null,
-          el('p', { class: 'small-note' },
-            'Landowner time: ' + q.totalOwnerHoursRequiredDisplay +
-            '. Settles atomically with physical forestry work; replaying never double-charges.'),
-        ].filter(Boolean));
-      } else {
-        econBox.replaceChildren();
-      }
-    }
-    byId('execute-confirm').textContent = (c > 0 || p > 0 || s > 0) ? 'Confirm Work Plan execution'
-      : n > 0 && m > 0 ? 'Confirm felling and pruning' : m > 0 ? 'Confirm pruning' : 'Confirm felling';
-    byId('execute-areas').replaceChildren(...allAreas().map((area) => {
-      const orders = confirmation.orders.filter((order) => order.areaId === area.areaId);
-      const prunes = confirmation.prunes.filter((order) => order.areaId === area.areaId);
-      const clears = confirmation.clears.filter((order) => order.areaId === area.areaId);
-      const plants = confirmation.plantings.filter((order) => order.areaId === area.areaId);
-      const total = orders.length + prunes.length + clears.length + plants.length;
-      return el('section', { class: 'plan-area' }, el('h3', null, areaName(area.areaId) + ' — ' + total),
-        total === 0 ? el('p', { class: 'note' }, 'No orders in this rack.') : null,
-        orders.length === 0 ? null : orderList(orders, true, false),
-        prunes.length === 0 ? null : pruneList(prunes, true, false),
-        ecoOrderList(clears, plants, true, false));
-    }), ...confirmation.salvage.map((order) => el('p', { class: 'small-note' }, order.deadwoodId + ' · ' + salvageLabel(order.choice))));
-    byId('execute-plan').replaceChildren(label('MultiLastLivingRefused') + '. The ecological year does not change. ',
-      technicalPlan(confirmation.planId, confirmation.executionKey));
-    openDialog(byId('execute-dialog'), byId('execute-back'));
-  }
-
-  export function onExecuteConfirmed() {
-    const confirmation = state.confirmation;
-    if (state.busy && confirmation) { announce('Still waiting for the local session process. Nothing was sent.'); return; }
-    state.confirmation = null;
-    byId('execute-dialog').close();
-    if (!confirmation || refusedByLock(label('MultiExecute'))) return;
-    if (!confirmationStillShown(confirmation, state.view)) { withdrawConfirmation(confirmation); return; }
     const request = {
       fence: { sessionId: confirmation.sessionId, source: confirmation.source, planStateRevision: confirmation.planStateRevision },
       planId: confirmation.planId,

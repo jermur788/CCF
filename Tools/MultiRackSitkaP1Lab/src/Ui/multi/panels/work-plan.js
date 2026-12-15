@@ -448,10 +448,9 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
         tile('Stems/ha', reading(stand.stemsPerHa, 0))),
         el('p', null, 'Mapped service area · ' + reading(area.areaHa, 3, ' ha'))),
       block('Stand condition', pairTiles(tile('Basal area · m²/ha', reading(stand.basalAreaM2PerHa, 1)),
-        tile('Quadratic mean DBH', reading(stand.quadraticMeanDbhCm, 1, ' cm'))), crownSpace(area)),
+        tile('Mean DBH', reading(stand.quadraticMeanDbhCm, 1, ' cm'))), crownSpace(area)),
       block('Marked trees', pairTiles(tile('Crop', area.cropTreeIds?.length ?? missing),
         tile('Habitat', area.habitatTreeIds?.length ?? missing))));
-    for (const kind of ['crop', 'habitat']) byId('rack-' + kind).setAttribute('aria-pressed', String(state.candidateFilter[kind]));
   }
 
   // Extend is a separate inspector pane. A full preview supplies the cards, including excluded racks.
@@ -466,10 +465,19 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     return Boolean(lesson) && Boolean(state.scenarioOneWoodland) && !isScenarioOneReplica();
   }
 
-  // Shown on every free-play stand with two or more racks (Woodland Builder stands, the replica, presets); never during the
-  // guided tutorial or a read-only survey inspection.
+  // Shown on every free-play stand with two or more racks (Woodland Builder stands, the replica, presets); never during a
+  // read-only survey inspection. During the guided tutorial only a step that teaches it (its card carries
+  // data-tutorial-extend, tutorial/runner.js) opens it, and the step card stays on screen beside it (Wave 4).
+  export function tutorialStepAllowsExtend() {
+    return document.querySelector('#learn-step [data-tutorial-step][data-tutorial-extend="true"]') !== null;
+  }
   export function extendTreatmentAvailable() {
-    return Boolean(state.view && state.woodlandChosen && !state.inspection && allAreas().length >= 2 && !guidedTutorialActive());
+    return Boolean(state.view && state.woodlandChosen && !state.inspection && allAreas().length >= 2 &&
+      (!guidedTutorialActive() || tutorialStepAllowsExtend()));
+  }
+  // Wave 4: the source sample always starts as Rack 1 (the first rack), for two-rack and larger stands alike.
+  function defaultSourceRackId() {
+    return allAreas()[0]?.areaId ?? state.activeRackId;
   }
 
   export function selectedTargets(targets, ids) {
@@ -551,7 +559,7 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     et.pending = false;
     const p = outcome.payload;
     if (et.key !== rootKey() || outcome.kind !== 'ok' || !Array.isArray(p?.targets) || !p.previewKey) {
-      et.refusal = rackText(outcome.refusal?.message) || 'Preview unavailable. Choose Preview to try again.';
+      et.refusal = rackText(outcome.refusal?.message) || 'Preview unavailable. Choose Try again.';
     } else if (!ids) {
       et.catalogue = p;
       et.ids = p.targets.filter(t => t.projectedBasalAreaRemovalPercent != null).map(t => t.rackId);
@@ -559,7 +567,7 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     } else if (p.targets.length === ids.length && selectedTargets(p.targets, ids).length === ids.length) {
       et.preview = p;
     } else {
-      et.refusal = 'The target racks changed. Choose Preview again.';
+      et.refusal = 'The target racks changed. Choose Try again.';
     }
     hooks.renderAll();
   }
@@ -589,9 +597,30 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     const moisture = [...classes].map(c => c === 'NeutralLegacy' ? 'Unclassified' : c.replace(/([a-z])([A-Z])/g, '$1 $2'));
     return el('div', { class: 'rack-snapshot' },
       el('div', null, 'Live mix · ' + (species || (mix ? 'No living adults' : missing))),
-      el('div', null, reading(area.stand.stemsPerHa, 0, ' stems/ha') + ' · Quadratic mean DBH ' +
+      el('div', null, reading(area.stand.stemsPerHa, 0, ' stems/ha') + ' · Mean DBH ' +
         reading(area.stand.quadraticMeanDbhCm, 1, ' cm')),
       el('div', null, 'Soil moisture · ' + (moisture.join(', ') || missing)));
+  }
+
+  // Wave 4: the graphical target card (Wave 2A Option 1 design). Three count tiles with the map's proposal swatches, then a
+  // basal-area bar: every figure is the engine's (proposal counts, its removal percentage text and its pre-cut and residual
+  // m²/ha); the bar only draws the engine's percentage as a width.
+  function targetFigures(t) {
+    const count = (kind, n, name) => el('div', { class: 'extend-stat', 'data-extend-stat': kind },
+      el('i', { class: 'extend-swatch is-' + kind, 'aria-hidden': 'true' }), el('strong', null, String(n)), el('span', null, name));
+    const stats = el('div', { class: 'extend-stats' }, count('crop', t.cropTreeIds.length, 'Crop'),
+      count('habitat', t.habitatTreeIds.length, 'Habitat'), count('removal', t.removals.length, 'To fell'));
+    if (t.projectedBasalAreaRemovalPercent == null) return stats;
+    const share = Math.max(0, Math.min(100, Number.parseFloat(t.projectedBasalAreaRemovalPercent) || 0));
+    const bar = svg('svg', { class: 'extend-ba-bar', viewBox: '0 0 100 8', preserveAspectRatio: 'none', 'aria-hidden': 'true', focusable: 'false' });
+    bar.append(svg('rect', { x: 0, y: 0, width: 100, height: 8, rx: 4, class: 'extend-ba-kept' }),
+      svg('rect', { x: 100 - share, y: 0, width: share, height: 8, rx: 4, class: 'extend-ba-cut' }));
+    return el('div', { class: 'extend-figures' }, stats,
+      el('div', { class: 'extend-ba', 'data-extend-ba': t.projectedBasalAreaRemovalPercent },
+        el('div', { class: 'extend-ba-head' }, el('span', null, 'Basal area removed'), el('strong', null, t.projectedBasalAreaRemovalPercent)),
+        bar,
+        el('div', { class: 'extend-ba-foot' }, el('span', null, reading(t.preCutBasalAreaM2PerHa, 1) + ' m²/ha now'),
+          el('span', null, reading(t.residualBasalAreaM2PerHa, 1) + ' m²/ha left'))));
   }
 
   function extendTargetNode(t, et) {
@@ -603,20 +632,32 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
         value: t.rackId, 'aria-label': 'Include ' + t.rackLabel, checked: included, disabled: blocked() }) : null,
       el('strong', null, t.rackLabel),
       el('span', { class: 'extend-class', 'data-extend-class': t.classification }, t.classificationLabel));
-    return el('li', { class: 'extend-target', 'data-extend-rack': t.rackId, 'data-included': String(included) },
-      label, snapshot(t.rackId),
+    return el('li', { class: 'extend-target', 'data-extend-rack': t.rackId, 'data-included': String(included), 'data-target-card': 'graphic' },
+      label, targetFigures(t), snapshot(t.rackId),
       el('p', { class: 'extend-target-summary' }, t.summary),
       notes.length ? el('ul', { class: 'extend-notes' }, ...notes.map(n => el('li', null, rackText(n)))) : null,
       t.safeguardTrimmed ? el('p', null, t.trimmedRemovalCount + ' removals omitted under the basal area safeguard.') : null);
   }
 
+  let autoPreviewQueued = false;
   export function renderExtendTreatment() {
     const available = extendTreatmentAvailable();
     byId('extend-tab').disabled = !available;
     if (byId('side').dataset.pane !== 'extend') return;
     if (!available) { showPane('rack'); return; }
-    if (!state.extendTreatment) resetExtend(state.activeRackId);
+    if (!state.extendTreatment) resetExtend(defaultSourceRackId());
     const et = state.extendTreatment;
+    // Wave 4 auto-preview: opening Extend or changing the source sample reads the engine's proposal at once, so the target
+    // cards appear without a Preview click. A refusal stops here and offers Try again (#extend-preview), so a failing read
+    // never loops; a woodland change while the tab is open reads again for the new state.
+    // The read starts after this render (never re-entering renderAll from inside it).
+    if (!et.pending && !et.refusal && (!et.key || et.key !== rootKey()) && !state.busy && !blocked() && !autoPreviewQueued) {
+      autoPreviewQueued = true;
+      queueMicrotask(() => {
+        autoPreviewQueued = false;
+        if (state.extendTreatment === et && byId('side').dataset.pane === 'extend') void requestExtendPreview();
+      });
+    }
     const select = byId('extend-source');
     const areas = allAreas();
     const wanted = areas.map(a => a.areaId).join(',');
@@ -631,13 +672,15 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     const lists = extendTreatmentHighlights();
     const total = lists && lists.crop.length + lists.habitat.length + lists.removal.length;
     const approved = lists?.removal.length && state.view.approved;
+    // Auto-preview replaces the Preview click; the button returns only as Try again after a refusal or a stale read.
+    byId('extend-preview').hidden = !(et.refusal || stale);
     byId('extend-preview').disabled = blocked() || et.pending || Boolean(p && !et.ids.length);
     byId('extend-accept').disabled = blocked() || !et.preview || !total || Boolean(approved);
 
     const result = byId('extend-result');
     const source = p?.source;
-    const hint = stale ? 'The woodland changed. Choose Preview again.' : et.refusal ||
-      (et.pending ? 'Reading the selected racks…' : !p ? 'Choose a rack with pending or completed felling this year, then Preview.' :
+    const hint = stale ? 'The woodland changed. Reading the racks again…' : et.refusal ||
+      (et.pending ? 'Reading the selected racks…' : !p ? 'Choose a rack with pending or completed felling this year.' :
         approved ? 'Cancel the approved Work Plan before staging more removals.' :
         !et.ids.length ? 'No target selected.' : !total ? 'No proposed changes.' : '');
     byId('extend-treatment').dataset.extendState = stale ? 'stale' : et.pending ? 'reading' : et.refusal ? 'refused' : p ? 'ready' : 'idle';
@@ -1177,7 +1220,7 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     }
     const gain = (trace.gain > 0 ? '+' : '') + reading(trace.gain, 2, ' cm');
     card.append(el('p', null, 'Recovery line · Basal area (m²/ha)'),
-      recoveryLine(trace.points), pairTiles(tile('Quadratic mean DBH gain', gain), tile('Stems removed', trace.removed)),
+      recoveryLine(trace.points), pairTiles(tile('Mean DBH gain', gain), tile('Stems removed', trace.removed)),
       crownSpace(area));
     return card;
   }
@@ -1518,7 +1561,7 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     if (typeof hooks.expandInspector === 'function') hooks.expandInspector();
     const previous = byId('side').getAttribute('data-pane');
     if (name === 'extend' && !extendTreatmentAvailable()) return;
-    if (name !== previous && name === 'extend') resetExtend(state.activeRackId);
+    if (name !== previous && name === 'extend') resetExtend(defaultSourceRackId());
     if (name !== previous && previous === 'extend') {
       state.extendTreatmentRequest++;
       state.extendTreatment = null;

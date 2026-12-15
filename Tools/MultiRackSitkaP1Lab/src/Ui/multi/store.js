@@ -337,9 +337,12 @@
   }
 
   // ---- Stage 1 playtest polish (2026-12-11): candidate switches and Tab (pure; main.js is the only caller) ------------------
-  // The Rack and Overlays switches are independent. G still cycles through single lists.
+  // G still cycles through single lists.
+  // Wave 4: the Overlays candidate switches are mutually exclusive. Turning one on turns the other off; turning one off
+  // leaves the other off.
   export function toggledCandidateFilter(filter, kind) {
-    return Object.freeze({ crop: Boolean(filter?.crop), habitat: Boolean(filter?.habitat), [kind]: !filter?.[kind] });
+    const on = !filter?.[kind];
+    return Object.freeze({ crop: false, habitat: false, [kind]: on });
   }
   // Whether a Tab / Shift+Tab press should step through the shown candidates instead of moving focus. Only while a candidate
   // switch is on, the stand is drawn and nothing blocks the page's keys (a dialog, the Stand Inspection, the encyclopedia,
@@ -437,12 +440,12 @@
     return { skip: 'unknown' };
   }
   export const COMMAND_IDS = ['crop-button', 'add-reference', 'insp-remove', 'approve', 'cancel-approved', 'execute',
-    'execute-confirm', 'advance', 'skip-review', 'skip-confirm', 'consent-advance', 'prune-add', 'prune-remove',
+    'advance', 'skip-review', 'skip-confirm', 'consent-advance', 'prune-add', 'prune-remove',
     'cell-clear-add', 'cell-clear-remove', 'plant-queue', 'spot-queue', 'pj-shelter-add', 'pj-shelter-remove',
     'habitat-button', 'habitat-fell-confirm', 'edit-approved'];
   // Woodland Inspection Part 2: controls that stay visibly disabled while a Year-0 survey that cannot advance time is
   // inspected (the server refuses the same actions with WoodlandInspectionReadOnly; this is only the visible half).
-  export const INSPECTION_LOCKED_IDS = ['advance', 'skip-review', 'approve', 'execute', 'execute-confirm', 'cancel-approved',
+  export const INSPECTION_LOCKED_IDS = ['advance', 'skip-review', 'approve', 'execute', 'cancel-approved',
     'consent-advance', 'economy-toggle', 'save-do', 'insp-lock-advance', 'insp-lock-skip', 'insp-lock-approve', 'insp-lock-execute'];
   const LIGHT_STOPS = [[0x7f, 0x3b, 0x4a], [0xda, 0x79, 0x6d], [0xff, 0xd9, 0xbd]];
   const LIGHT_EASE = 0.65;

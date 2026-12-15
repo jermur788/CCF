@@ -858,11 +858,13 @@ const storeModule = await import(new URL('../../src/Ui/multi/store.js', import.m
 const { toggledCandidateFilter, candidateTabTakesFocus } = storeModule;
 const multiSource = (path) => readFileSync(new URL('../../src/Ui/multi/' + path, import.meta.url), 'utf8');
 
-check('s1 Rack and Overlays switch independently, including from both on', () => {
+// Wave 4 (2026-12-15): the Overlays switches are mutually exclusive (the Rack tab copies are gone). From every state,
+// turning one on leaves only that one on; turning one off leaves both off.
+check('s1 Overlays switches are mutually exclusive from every state', () => {
   for (const crop of [false, true]) for (const habitat of [false, true]) {
     const f = Object.freeze({ crop, habitat });
-    assert.deepEqual({ ...toggledCandidateFilter(f, 'crop') }, { crop: !crop, habitat });
-    assert.deepEqual({ ...toggledCandidateFilter(f, 'habitat') }, { crop, habitat: !habitat });
+    assert.deepEqual({ ...toggledCandidateFilter(f, 'crop') }, { crop: !crop, habitat: false });
+    assert.deepEqual({ ...toggledCandidateFilter(f, 'habitat') }, { crop: false, habitat: !habitat });
   }
   assert.deepEqual({ ...toggledCandidateFilter(undefined, 'crop') }, { crop: true, habitat: false });
   const main = multiSource('main.js');

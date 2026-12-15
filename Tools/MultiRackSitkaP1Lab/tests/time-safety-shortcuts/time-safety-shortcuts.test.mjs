@@ -328,11 +328,14 @@ const { LESSON: STAGE_1, STAGE_2 } = await import(new URL('tutorial/lessons/01-r
 const { LESSON: CONTROLS } = await import(new URL('tutorial/lessons/controls.js', multiUrl).href);
 const curriculum = await import(new URL('tutorial/curriculum.js', multiUrl).href);
 const step = (lesson, id) => lesson.steps.find((s) => s.id === id);
-check('T01 Scenario 1 fast-workflow step states that right-clicking anywhere on the map marks the selected tree as a Crop Tree, with Tab', () => {
-  const fast = step(STAGE_1, 'rack1-first-release');
-  assert.match(fast.note, /Focus Rack 1.*press Tab.*Shift\+Tab/s);
-  assert.match(fast.note, /Right-click anywhere on the map or press C to retain the selected tree/);
-  assert.match(fast.note, /If it’s already a Crop Tree, keep it selected/);
+// Wave 4 (2026-12-15): the fast workflow is one Option 1 block on Finish Rack 1 (data: FAST_RHYTHM). This check and T02 were
+// already failing on the Wave 3 base (they pinned copy an earlier pass had replaced); they now pin the Wave 4 rows.
+check('T01 Scenario 1 fast-workflow rows: Tab to step, C or right-click to retain, Shift+Tab to go back', () => {
+  const fast = step(STAGE_1, 'rack1-framework').fastRhythm;
+  assert.deepEqual(fast.rows[0].keys, ['Tab']);
+  assert.deepEqual(fast.rows[1].keys, ['C', 'or', 'right-click']);
+  assert.equal(fast.rows[1].action, 'Retain as Crop Tree');
+  assert.equal(fast.back.keys, 'Shift+Tab');
   assert.match(rows.get('Right-drag'), /rotation and never changes a mark/);
   assert.match(rows.get('Z'), /Undo your last mark/);
   assert.equal(step(STAGE_2, 'crop'), undefined, 'Stage 2 no longer re-teaches the Crop Tree mark');
@@ -340,8 +343,9 @@ check('T01 Scenario 1 fast-workflow step states that right-clicking anywhere on 
 });
 
 check('T02 Scenario 1 teaches 1-5 as ticks only, Shift + 1-5 as lenses, Q / E for racks and keeps the 5-stage arc', () => {
-  const fast = step(STAGE_1, 'rack1-first-release');
-  assert.match(fast.note, /Press 1–5.*rivals, then press Spacebar to add them to the draft Work Plan/);
+  const fast = step(STAGE_1, 'rack1-framework');
+  assert.deepEqual(fast.fastRhythm.rows.slice(2).map((row) => [row.action, row.keys]),
+    [['Pick rivals to fell', ['1–5']], ['Add rivals to draft Work Plan', ['Spacebar']]]);
   assert.match(rows.get('1 – 5'), /number keys never switch lens/);
   assert.match(rows.get('Shift + 1 – 2'), /Switch lens/);
   assert.doesNotMatch(fast.how, /otherwise they switch lens/);
@@ -394,7 +398,7 @@ check('T04 no player-facing tutorial copy keeps a stale key (H History, W Work P
 const allSources = ['main.js', 'commands.js', 'panels/time-history.js', 'panels/fell-draft.js', 'dialogs/woodland.js', 'dialogs/saves.js',
   'dialogs/woodland-inspection.js', 'api.js'].map((p) => [p, srcOf(p)]);
 check('C01 every modal opens on a safe control (Cancel / Back / Keep / Close), never on the advancing or discarding one', () => {
-  const safe = new Set(['details-close', 'economy-toggle-cancel', 'habitat-fell-cancel', 'execute-back', 'consent-keep', 'skip-cancel',
+  const safe = new Set(['details-close', 'economy-toggle-cancel', 'habitat-fell-cancel', 'consent-keep', 'skip-cancel',
     'woodland-cancel', 'save-slot', 'inspect-cancel', 'shortcuts-close', 'demo1-cancel', 'demo1-locked-back']);
   const opened = [];
   for (const [path, text] of allSources) {
@@ -404,11 +408,12 @@ check('C01 every modal opens on a safe control (Cancel / Back / Keep / Close), n
   for (const [path, dialog, focus] of opened) assert.ok(safe.has(focus), path + ' opens ' + dialog + ' on ' + focus);
   assert.ok(opened.some(([, d, f]) => d === 'skip-dialog' && f === 'skip-cancel'), 'the skip dialog opens on Cancel');
   assert.ok(opened.some(([, d, f]) => d === 'consent-dialog' && f === 'consent-keep'), 'the Advance Year consent opens on Keep');
-  assert.ok(opened.some(([, d, f]) => d === 'execute-dialog' && f === 'execute-back'), 'the execute confirmation opens on Back');
+  // Wave 4: Execute has no confirmation dialog any more (Approve is the confirmation); it must never be reachable by a key.
+  assert.ok(!opened.some(([, d]) => d === 'execute-dialog'), 'no execute confirmation dialog');
 });
 
 check('C02 no code ever moves focus onto a destructive or advancing button (discard, load, restore, confirm, advance)', () => {
-  const danger = ['woodland-confirm-discard', 'load-do', 'recover-do', 'execute-confirm', 'consent-advance', 'economy-toggle-confirm',
+  const danger = ['woodland-confirm-discard', 'load-do', 'recover-do', 'execute', 'consent-advance', 'economy-toggle-confirm',
     'habitat-fell-confirm', 'skip-confirm', 'advance', 'skip-review', 'skip-cycles-2', 'skip-cycles-3', 'demo1-create', 'demo1-replace',
     'demo1-save-then-create'];
   for (const [path, text] of allSources) {
@@ -432,7 +437,9 @@ check('C03 Esc cancels cleanly: native dialogs, cancel listeners clear pending s
   assert.match(main, /byId\('skip-dialog'\)\.addEventListener\('cancel', cancelPendingSkip\);/);
   assert.match(main, /byId\('skip-cancel'\)\.addEventListener\('click', cancelPendingSkip\);/);
   assert.match(main, /byId\('skip-confirm'\)\.addEventListener\('click', confirmPendingSkip\);/);
-  assert.match(main, /byId\('execute-dialog'\)\.addEventListener\('cancel', \(\) => \{ state\.confirmation = null; \}\);/);
+  // Wave 4: Execute runs directly from its own button (no dialog); a held key cannot repeat it (TIME_CONTROL_IDS).
+  assert.match(main, /byId\('execute'\)\.addEventListener\('click', executeApprovedPlan\);/);
+  assert.match(main, /'skip-confirm', 'execute'\]\);/);
   assert.match(main, /byId\('economy-toggle-dialog'\)\.addEventListener\('cancel', \(\) => \{ state\.economyToggleTarget = null; \}\);/);
   assert.match(main, /byId\('habitat-fell-dialog'\)\.addEventListener\('cancel', \(\) => \{ state\.habitatFellPending = null; \}\);/);
   // Advance Year is sent only from the consent dialog's advance button or a clean onAdvance; never from a key handler.
@@ -441,7 +448,7 @@ check('C03 Esc cancels cleanly: native dialogs, cancel listeners clear pending s
   assert.match(main, /byId\('consent-advance'\)\.addEventListener\('click', \(\) => \{ byId\('consent-dialog'\)\.close\(\); sendAdvance\(state\.consentWork\); \}\);/);
   const keySection = main.slice(main.indexOf('function onKeyDown(event)'), main.indexOf('// ---- Shift+R: open or close the Work Plan'));
   assert.ok(keySection.length > 2000);
-  assert.ok(!/onAdvance|sendAdvance|onSkipReview|onSkipCycles|confirmPendingSkip|onApprove|openExecuteDialog|onExecuteConfirmed|onWoodlandConfirmDiscard|onLoadConfirmed/.test(keySection),
+  assert.ok(!/onAdvance|sendAdvance|onSkipReview|onSkipCycles|confirmPendingSkip|onApprove|executeApprovedPlan|onWoodlandConfirmDiscard|onLoadConfirmed/.test(keySection),
     'no key handler reaches Advance, Skip, Approve, Execute, New Woodland or Load');
 });
 
@@ -529,8 +536,7 @@ Object.assign(bindings, {
   removePending: async (...args) => { calls.push(['removePending', ...args]); },
   restorePendingFell: async (...args) => { calls.push(['restorePendingFell', ...args]); },
   onApprove: record('onApprove'),
-  openExecuteDialog: record('openExecuteDialog'),
-  onExecuteConfirmed: record('onExecuteConfirmed'),
+  executeApprovedPlan: record('executeApprovedPlan'),
   onSkipReview: record('onSkipReview'),
   confirmPendingSkip: record('confirmPendingSkip'),
   cancelPendingSkip: record('cancelPendingSkip'),
@@ -544,7 +550,7 @@ const mainStubs = new Map([
   ['./modes/interactive.js', ['setLens']],
   ['./panels/fell-draft.js', ['toggleDraft', 'competitorCropGateActive', 'refreshCompetition']],
   ['./commands.js', ['onAdd', 'onAdvance', 'sendAdvance', 'onCrop', 'onHabitat', 'sendCropMark', 'sendHabitatMark', 'removePending', 'restorePendingFell', 'onApprove',
-    'openExecuteDialog', 'onExecuteConfirmed']],
+    'executeApprovedPlan']],
   ['./panels/time-history.js', ['onSkipReview', 'confirmPendingSkip', 'cancelPendingSkip', 'openHistoryDrawer', 'closeHistoryDrawer']],
   ['./panels/work-plan.js', ['showPane']],
 ]);
@@ -733,7 +739,7 @@ checkAsync('H05 Z undoes the newest mark: a tick, a Crop Tree mark, a still-pend
   press({ key: 'z' });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(callsOf('sendCropMark').length, 0, 'a mark from before Advance Year is out of reach');
-  for (const name of ['onAdvance', 'sendAdvance', 'onApprove', 'openExecuteDialog', 'onExecuteConfirmed', 'onSkipReview', 'confirmPendingSkip']) {
+  for (const name of ['onAdvance', 'sendAdvance', 'onApprove', 'executeApprovedPlan', 'onSkipReview', 'confirmPendingSkip']) {
     assert.equal(callsOf(name).length, 0, 'Z reached ' + name);
   }
 });
@@ -858,7 +864,7 @@ checkAsync('H05b Z undoes "Remove Fell Mark & Set as Crop Tree" as one mark: un-
     press({ key: 'z' });
     await settle();
     assert.equal(callsOf('sendCropMark').length + callsOf('restorePendingFell').length, 0, 'never reaches back across time');
-    for (const name of ['onAdvance', 'sendAdvance', 'onApprove', 'openExecuteDialog', 'onExecuteConfirmed', 'onSkipReview', 'confirmPendingSkip']) {
+    for (const name of ['onAdvance', 'sendAdvance', 'onApprove', 'executeApprovedPlan', 'onSkipReview', 'confirmPendingSkip']) {
       assert.equal(callsOf(name).length, 0, 'Z reached ' + name);
     }
   } finally {

@@ -790,7 +790,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     hooks.reconcileDrafts();
     hooks.renderAll();
     const confirmation = state.confirmation;
-    if (confirmation && !byId('execute-dialog').open) state.confirmation = null;
+    if (confirmation && !byId('execute-dialog')?.open) state.confirmation = null;
     else if (confirmation && !hooks.confirmationStillShown(confirmation, state.view)) hooks.withdrawConfirmation(confirmation);
     if (refresh && !state.lock && !state.batch) hooks.refreshCompetition();
     if (prevTreeTag && nextTreeTag !== prevTreeTag && !state.lock && !state.batch && !state.queueRunning &&
@@ -1401,13 +1401,12 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
       const node = byId(id);
       if (node) node.disabled = blocked;
     }
-    if (readoutState() === 'unavailable') for (const id of ['approve', 'execute', 'execute-confirm']) byId(id).disabled = true;
+    if (readoutState() === 'unavailable') for (const id of ['approve', 'execute']) byId(id).disabled = true;
     const econBlocked = isEconomyEnabled() && (!state.economy || (state.economy.activeQuote && !state.economy.activeQuote.isEligible));
     if (econBlocked) {
       if (!planLocked) byId('approve').disabled = true;
       else {
         byId('execute').disabled = true;
-        byId('execute-confirm').disabled = true;
       }
     }
     const econToggle = byId('economy-toggle');

@@ -31,20 +31,20 @@ function check(name, body) {
   }
 }
 
-check('P01 Stage 1 proceeds from hand release to Habitat Tree, Stand Inspection, Rack 1 and Rack 2 drafts, one execution, then Year 4', () => {
-  // Playtest controls pass (2026-12-14): the first thinning is drafted (one tree, the rest of Rack 1, Rack 2) and then
-  // approved and executed once in its own step.
+check('P01 Stage 1 proceeds from hand release to Habitat Tree, Rack 1 and Rack 2 drafts, one execution, then Year 4', () => {
+  // Playtest controls pass (2026-12-14): the first thinning is drafted and then approved and executed once in its own step.
+  // Wave 4 (2026-12-15): no Stand Inspection visit and no separate "Return to Overhead" step: 12 steps.
   assert.deepEqual(STAGE_1.steps.map((s) => s.id), ['camera', 'observe', 'trees', 'crop', 'competitors', 'mark', 'habitat',
-    'inspect', 'rack1-first-release', 'rack1-framework', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
+    'rack1-framework', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
   const crop = stepOf(STAGE_1, 'crop');
   assert.equal(crop.kind, 'action');
   assert.equal(crop.spotlight, 'overlays');
-  for (const id of ['rack1-first-release', 'rack1-framework', 'rack2-thinning', 'thinning-execute']) {
+  for (const id of ['rack1-framework', 'rack2-thinning', 'thinning-execute']) {
     assert.equal(stepOf(STAGE_1, id).baselineFrom, 'crop');
   }
   const main = src('main.js');
   const cues = main.slice(main.indexOf('const NEXT_ACTION_BY_STEP'));
-  for (const id of ['crop', 'mark', 'habitat', 'inspect', "'rack1-first-release'", "'rack1-framework'", "'thinning-execute'"]) {
+  for (const id of ['crop', 'mark', 'habitat', "'rack1-framework'", "'rack2-thinning'", "'thinning-execute'"]) {
     assert.ok(cues.split('\n').some((line) => line.trimStart().startsWith(id + ':')), 'next-action cue for ' + id);
   }
 });
@@ -77,26 +77,27 @@ check('P04 Stage 1 asks for one Habitat Tree (no "1–2" / "one or two" form) an
   assert.ok(!/1[–-]2 Habitat|one or two (trees|Habitat)|Habitat Tree or two|tree or two|Mark one or two/i.test(s1), 'no 1–2 Habitat Tree form left');
   assert.equal(stepOf(STAGE_1, 'habitat').prompt, 'Keep one tree as a Habitat Tree.');
   assert.ok(/keep one Habitat Tree/.test(stepOf(STAGE_1, 'habitat').note));
-  assert.ok(/protect a Habitat Tree/.test(STAGE_1.blurb) && /look inside the stand/.test(STAGE_1.intro));
-  for (const id of ['crop', 'habitat', 'rack1-first-release']) {
+  assert.ok(/protect a Habitat Tree/.test(STAGE_1.blurb) && !/look inside the stand/.test(STAGE_1.intro), 'Wave 4: no inspection visit');
+  for (const id of ['crop', 'habitat']) {
     const step = stepOf(STAGE_1, id);
     assert.match(step.note + ' ' + step.how, /press Tab/i, id + ' teaches Tab candidate navigation');
   }
+  assert.deepEqual(stepOf(STAGE_1, 'rack1-framework').fastRhythm.rows[0].keys, ['Tab'], 'the fast rhythm starts with Tab');
   assert.equal(stepOf(STAGE_1, 'habitat').check.all[1].params.min, 1, 'the check still asks for at least one');
 });
 
-check('P05 Rack 1 fast release follows the Habitat Tree step, Tabs through unmarked Crop candidates and only drafts', () => {
+check('P05 Finish Rack 1 follows the Habitat Tree step in Overhead, names Show Crop Candidates and only drafts', () => {
   const ids = STAGE_1.steps.map((s) => s.id);
-  assert.ok(ids.indexOf('crop') < ids.indexOf('habitat') && ids.indexOf('habitat') < ids.indexOf('rack1-first-release'));
-  const fast = stepOf(STAGE_1, 'rack1-first-release');
-  // Playtest controls pass: Tab steps only through unmarked candidates while Show Crop Candidates is on (otherwise through the
-  // rack's Crop Trees), so the step names the switch.
-  assert.match(fast.note, /Focus Rack 1/);
-  assert.match(fast.how, /With Show Crop Candidates on, press Tab to step to the next unmarked candidate/);
-  assert.doesNotMatch(fast.note + fast.how, /Approve|Execute/, 'one tree never asks for Approve and Execute');
-  assert.equal('openPlanAfterRelease' in fast, false, 'the Work Plan no longer opens by itself after one tree');
+  assert.equal(ids.indexOf('rack1-framework'), ids.indexOf('habitat') + 1, 'Wave 4: straight on from the Habitat Tree');
+  const fast = stepOf(STAGE_1, 'rack1-framework');
+  // Tab steps only through unmarked candidates while Show Crop Candidates is on (otherwise through the rack's Crop Trees),
+  // so the step names the switch; the rhythm itself is the Option 1 block.
+  assert.match(fast.note, /Overhead/);
+  assert.match(fast.note, /Show Crop Candidates/);
+  assert.equal(fast.fastRhythm.back.keys, 'Shift+Tab');
+  assert.equal('openPlanAfterRelease' in fast, false, 'the Work Plan never opens by itself');
   const main = src('main.js');
-  assert.match(main, /'rack1-first-release': draftingWaveControl,/);
+  assert.match(main, /'rack1-framework': draftingWaveControl,/);
   const drafting = main.slice(main.indexOf('  function draftingWaveControl() {'), main.indexOf('  function advanceControl() {'));
   assert.doesNotMatch(drafting, /approve|execute|planControl/i, 'the drafting cue never points at Approve or Execute');
 });
@@ -145,7 +146,7 @@ check('P09 no Prev / Next candidate stepper in any tutorial copy; Stage 1 teache
   // Playtest UI pass 2026-12-12: the candidate walk-through moved from Stage 2 into Stage 1 (Overlays step and quick keys);
   // Stage 2 uses Tab to step through the Crop Trees already marked.
   assert.ok(/press Tab to step through them/.test(stepOf(STAGE_1, 'crop').how));
-  assert.match(stepOf(STAGE_1, 'rack1-first-release').how, /press Tab to step to the next unmarked candidate, or Shift\+Tab to go back/);
+  assert.equal(stepOf(STAGE_1, 'rack1-framework').fastRhythm.rows[0].action, 'Step to next candidate');
   assert.ok(/press Tab to step through your Crop Trees/.test(stepOf(STAGE_2, 'review').how));
 });
 

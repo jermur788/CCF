@@ -3,8 +3,8 @@
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
-import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, orderSpatially, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
-import { returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
+import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, mapWorkspaceOwnsTab, orderSpatially, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
+import { returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
@@ -970,7 +970,27 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     // highlight rings (geometry.js frame.extendPreview). The map contract itself is unchanged; without a preview the frame
     // is exactly the contract's frame.
     const extendPreview = extendTreatmentHighlights();
-    return extendPreview ? Object.freeze({ ...frame, extendPreview }) : frame;
+    // Wave 4: the active rack's boundary is highlighted while the Rack tab is open and for a moment after a rack switch.
+    const rackHighlight = rackHighlightWanted() ? areaId : null;
+    if (!extendPreview && !rackHighlight) return frame;
+    return Object.freeze({ ...frame, ...(extendPreview ? { extendPreview } : {}), ...(rackHighlight ? { rackHighlight } : {}) });
+  }
+
+  // ---- Wave 4: active rack boundary highlight --------------------------------------------------------------------------
+  const RACK_HIGHLIGHT_FLASH_MS = 2500;
+  let rackHighlightUntil = 0;
+  let rackHighlightTimer = 0;
+  function rackHighlightWanted() {
+    return byId('side')?.getAttribute('data-pane') === 'rack' || performance.now() < rackHighlightUntil;
+  }
+  function redrawMapOnly() {
+    if (standViewAvailable && state.view && state.woodlandChosen) mapRenderer.render(buildMapFrame({ mapOnly: true }));
+  }
+  // A deliberate rack change (Q / E, the Rack selector, the minimap) outlines the new active rack for a moment.
+  function flashRackHighlight() {
+    rackHighlightUntil = performance.now() + RACK_HIGHLIGHT_FLASH_MS;
+    clearTimeout(rackHighlightTimer);
+    rackHighlightTimer = setTimeout(redrawMapOnly, RACK_HIGHLIGHT_FLASH_MS + 50);
   }
 
   // ---- Candidate filters (UI & map controls) -------------------------------------------------------------------------------
@@ -1039,7 +1059,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   // Raised on every filter toggle: only the latest toggle may still move the selection once the list has been read.
   let candidateToggleToken = 0;
 
-  // Both panels use the same switches for the active rack.
+  // The Overlays menu holds the only candidate switches (Wave 4: the Rack tab copies are gone). They are mutually exclusive:
+  // turning one on turns the other off (store.js toggledCandidateFilter).
   async function toggleCandidateFilter(kind) {
     state.candidateFilter = toggledCandidateFilter(state.candidateFilter, kind);
     const on = state.candidateFilter[kind];
@@ -1305,6 +1326,23 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     }
     if (cycle.entries.length === 0 && !cycle.noOp) {
       announce('No candidates to step through here.');
+      return;
+    }
+    stepTabCycle(cycle, event.shiftKey ? -1 : 1).catch(() => {
+      announce('That tree could not be shown. Choose Re-read and try again.');
+    });
+  }
+
+  // Wave 4: a Tab the map workspace owns (candidate-cycling.js mapWorkspaceOwnsTab). The browser never moves focus; the active
+  // list (candidates while a switch is on, otherwise the rack's Crop Trees) steps, and the map takes focus back.
+  function onWorkspaceTab(event) {
+    event.preventDefault();
+    focusMapViewport();
+    if (state.busy || state.batch || state.queueRunning) return;
+    const cycle = tabCycleList();
+    if (cycle.entries.length === 0 && !cycle.noOp && !cycle.reading) {
+      announce(cycle.kind === 'crop' || cycle.kind === 'habitat' ? 'No candidates to step through here.'
+        : 'No Crop Trees to step through in ' + areaName(state.areaId) + '. Turn on Show Crop Candidates in Overlays to find some.');
       return;
     }
     stepTabCycle(cycle, event.shiftKey ? -1 : 1).catch(() => {
@@ -1711,7 +1749,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     // Review R5: the reverse of that last step. Shift+Tab from the control that follows the button (the Map Key button after
     // Overlays, the first control after the lens bar after the Map Key) goes back into the open card at its last control.
     document.addEventListener('keydown', (event) => {
-      if (event.key !== 'Tab' || !event.shiftKey || popup.hidden || standAside(event)) return;
+      // Wave 4: a Shift+Tab the map workspace already took (strict guard in onKeyDown) never re-enters the card.
+      if (event.key !== 'Tab' || !event.shiftKey || event.defaultPrevented || popup.hidden || standAside(event)) return;
       const page = tabbableIn(document).filter((node) => !popup.contains(node));
       const after = page[page.indexOf(toggle) + 1];
       const inside = tabbableIn(popup);
@@ -1972,10 +2011,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     if (!id) return chooseTreePrompt();
     return !(area && area.cropTreeIds.includes(id)) && inDom(byId('crop-button')) ? byId('crop-button') : null;
   }
-  // Work Plan: Approve while orders are pending, then Execute (and its confirmation) once approved.
+  // Work Plan: Approve while orders are pending, then Execute once approved (Wave 4: Execute runs directly).
   function planControl() {
-    const dialog = byId('execute-dialog');
-    if (dialog && dialog.open) return { node: byId('execute-confirm'), role: 'action' };
     if (state.view && state.view.approved) return viaPane('plan', byId('execute'));
     return viaPane('plan', inDom(byId('approve')) ? byId('approve') : null);
   }
@@ -1999,6 +2036,28 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const treeControl = treeReleaseControl();
     return treeControl ? viaPane('tree', treeControl) : null;
   }
+  // Wave 4: the Crop Tree step first asks the player to click the Rack tab (which outlines the active rack on the map), so the
+  // cue is on the Rack tab, then on Rack 1 in its selector if another rack is active. Once the Rack tab has been opened during
+  // this step (or Rack 1 is active with the Rack tab open), the cue moves on to Overlays and the candidates.
+  let rackTabSeenForStep = null;
+  function rackTabControl() {
+    const pane = byId('side').getAttribute('data-pane');
+    const rack1 = allAreas()[0]?.areaId;
+    if (pane === 'rack') rackTabSeenForStep = tutorialStepOnScreen();
+    if (pane === 'rack' && rack1 && state.areaId !== rack1) {
+      return action(byId('rack-selector').querySelector('[data-rack-focus="' + CSS.escape(rack1) + '"]'));
+    }
+    if (rackTabSeenForStep === tutorialStepOnScreen() || state.inspectorCollapsed) return null;
+    return { node: document.querySelector('[data-pane-button="rack"]'), role: 'tab' };
+  }
+  // Wave 4: the Rack 2 step points at the Extend tab until it is open, then at Apply once the target cards are ready. The
+  // manual route (Q / E and the marking rhythm) needs no cue of its own.
+  function extendTabControl() {
+    const pane = byId('side').getAttribute('data-pane');
+    if (pane !== 'extend') return { node: byId('extend-tab'), role: 'tab' };
+    const accept = byId('extend-accept');
+    return accept && !accept.disabled ? action(accept) : null;
+  }
   function advanceControl() {
     const skip = byId('skip-review');
     return { node: onScreen(skip) ? skip : byId('advance'), role: 'action' };
@@ -2018,17 +2077,15 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     observe: () => action(byId('stand-chip')),
     // Unified Woodland View: inspecting a tree happens in the Woodland lens; the cue points at the Tree tab.
     trees: () => action(document.querySelector('[data-pane-button="tree"]')),
-    crop: () => state.candidateFilter.crop ? viaPane('tree', cropControl())
-      : action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle')),
+    crop: () => rackTabControl() || (state.candidateFilter.crop ? viaPane('tree', cropControl())
+      : action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle'))),
     competitors: () => viaPane('tree', cropControl() || (inspectedLivingTree() ? byId('competition-content') : null)),
     mark: () => viaPane('tree', treeReleaseControl()),
-    // Wave 2: the Stand Inspection step points at Inspect in the stand (the panel's opener) until the inspection is open.
-    inspect: () => (cropInspection ? null : cropInspectTarget() ? viaPane('tree', byId('crop-inspect-open')) : viaPane('tree', chooseTreePrompt())),
     habitat: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle'
       : state.candidateFilter.crop ? 'cand-crop-toggle' : 'cand-habitat-toggle')),
     'inspect-gap': inspectGapControl,
-    'rack1-first-release': draftingWaveControl,
     'rack1-framework': draftingWaveControl,
+    'rack2-thinning': extendTabControl,
     'thinning-execute': planControl,
     advance1: advanceControl,
     // Then vs. Now lives in History (the drawer): its button until the drawer is open, then the comparison itself.
@@ -2161,13 +2218,6 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
     tutorialAfterRender(state);
     syncTutorialDock();
-    // Keep the guided snapshot in the same vocabulary as the card. The underlying
-    // chart and metric are the Wave 2A readings, with no change to free play.
-    if (tutorialDiscoveryState()?.lessonId === '01-reading-releasing') {
-      for (const label of document.querySelectorAll('#history [data-recovery] .rack-tiles span')) {
-        if (label.textContent === 'Quadratic mean DBH gain') label.textContent = 'Mean DBH gain';
-      }
-    }
     if (focusKey) {
       const again = document.querySelector('[data-focus-key="' + CSS.escape(focusKey) + '"]');
       if (again && again !== document.activeElement) again.focus();
@@ -2530,6 +2580,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     if (!overviewArea(areaId) || areaId === state.areaId) return;
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
     const keepCamera = Boolean(options && options.keepCamera);
+    if (!keepCamera) flashRackHighlight();
     if (isMultiLaneStand()) {
       if (state.busy) return;
       const prevAreaId = state.areaId;
@@ -2792,7 +2843,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const action = request.button === 2
       ? rightClickMarkKind({ cropCandidatesShown: state.candidateFilter.crop, habitatCandidatesShown: state.candidateFilter.habitat, lens: state.lens })
       : request.action;
-    if (action === 'crop') { onCropRequest(tutorialStepOnScreen() === 'rack1-first-release'); return; }
+    if (action === 'crop') { onCropRequest(tutorialStepOnScreen() === 'rack1-framework'); return; }
     // The H key and a context-aware right click share these gates.
     if (action === 'habitat') { onHabitat(); return; }
     if (action !== 'fell') return;
@@ -3201,11 +3252,17 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
         return;
       }
       const { cycle, env } = tabKeyContext(event);
-      if (!shouldHandleTab(env)) return;
-      event.preventDefault();
-      stepTabCycle(cycle, event.shiftKey ? -1 : 1).catch(() => {
-        announce('That tree could not be shown. Choose Re-read and try again.');
-      });
+      if (shouldHandleTab(env)) {
+        event.preventDefault();
+        stepTabCycle(cycle, event.shiftKey ? -1 : 1).catch(() => {
+          announce('That tree could not be shown. Choose Re-read and try again.');
+        });
+        return;
+      }
+      // Wave 4 strict guard: anywhere else in the workspace (a tutorial card button, a side-panel control, the page) Tab
+      // still steps the trees and focus goes back to the map, so it never walks through the card or the panel.
+      if (!mapWorkspaceOwnsTab(env)) return;
+      onWorkspaceTab(event);
       return;
     }
     // Every other key goes through the locked left-hand key map (store.js shortcutAction, unit-tested). The guards above
@@ -3217,8 +3274,9 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   }
 
   // Buttons that move time (or confirm a time move). A key repeat on one of them is dropped (onKeyDown).
+  // Wave 4: Execute now fells at once (no confirmation dialog), so a held Enter or Space can never repeat it either.
   const TIME_CONTROL_IDS = Object.freeze(['advance', 'advance-menu-year', 'skip-review', 'skip-cycles-2', 'skip-cycles-3', 'consent-advance',
-    'skip-confirm']);
+    'skip-confirm', 'execute']);
   function isTimeControl(target) {
     return Boolean(target && typeof target.id === 'string' && TIME_CONTROL_IDS.includes(target.id));
   }
@@ -3625,7 +3683,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
         closeFloatingMenus(Boolean(target.closest('#lens-dock')), true);
       });
     }
-    onPaneChange((pane) => { renderMoreTab(pane); refreshNextAction(); });
+    onPaneChange((pane) => { renderMoreTab(pane); refreshNextAction(); redrawMapOnly(); });
   }
 
   // ---- Settings & Controls: stand view brightness and Stand Inspection contrast ----------------------------------------
@@ -3704,7 +3762,6 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       const button = event.target.closest('[data-rack-focus]');
       if (button) showArea(button.dataset.rackFocus);
     });
-    for (const kind of ['crop', 'habitat']) byId('rack-' + kind).addEventListener('click', () => onCandidateToggle(kind));
     byId('extend-result').addEventListener('change', onExtendTargetChange);
     byId('extend-source').addEventListener('change', onExtendSourceChange);
     byId('extend-preview').addEventListener('click', requestExtendPreview);
@@ -3969,14 +4026,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       else if (event.target.closest('[data-edit-plan]')) editApprovedPlan();
     });
     byId('edit-approved').addEventListener('click', editApprovedPlan);
-    byId('execute').addEventListener('click', openExecuteDialog);
-    byId('execute-back').addEventListener('click', () => { state.confirmation = null; byId('execute-dialog').close(); });
-    byId('execute-confirm').addEventListener('click', onExecuteConfirmed);
-    byId('execute-dialog').addEventListener('cancel', () => { state.confirmation = null; });
-    byId('execute-dialog').addEventListener('close', () => {
-      if (!byId('execute-dialog').open) state.confirmation = null;
-      returnFocus();
-    });
+    // Wave 4: Execute carries out the approved plan directly (Approve is the confirmation; no second dialog).
+    byId('execute').addEventListener('click', executeApprovedPlan);
     byId('consent-keep').addEventListener('click', () => {
       byId('consent-dialog').close();
       announce(label('MultiNothingChanged') + ' — still year ' + state.view.source.ecologicalYear + '.');

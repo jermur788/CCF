@@ -109,7 +109,6 @@ export const CHROME = Object.freeze({
   rack1CropsReleased: (count, target) => 'Rack 1 Crop Trees with rivals removed: ' + count + ' of ' + target,
   rack1CropsQueued: (count, target) => 'Rack 1 Crop Trees with rivals in the draft Work Plan: ' + count + ' of ' + target,
   rack1DraftNote: 'Nothing is cut yet: you will approve and execute both racks together at the end.',
-  openExtendTreatment: 'Open Extend Treatment',
   // The basal-area figures beside a thinning step (engine projection, one decimal) and the wind-stability guardrail. The
   // guardrail is a caution shown only when a plan would take MORE than about 20 % of basal area; it never blocks Approve or
   // Execute or changes a check. The basal-area band in Stage 1 is guidance.
@@ -317,10 +316,14 @@ function mouseSymbol(name) {
   return group;
 }
 
+// Wave 4: keys drawn with a symbol rather than their name. The icon keeps the plain name (data-tutorial-icon) for tests.
+const keyGlyphs = new Map([['plus', '+'], ['minus', '−'], ['arrow-up', '↑'], ['arrow-left', '←'], ['arrow-down', '↓'], ['arrow-right', '→']]);
+
 function controlSymbol(name) {
   const button = controlButtons.get(name);
   const mouse = ['left-click', 'right-click', 'wheel', 'drag-orbit'].includes(name);
-  const width = mouse ? 28 : button ? button[0] : name === 'Tab' ? 39 : name === 'Spacebar' ? 78 : 22;
+  // The grouped 1–5 pill (Wave 4 fast rhythm) takes the Tab key's shape.
+  const width = mouse ? 28 : button ? button[0] : name === 'Tab' || name === '1–5' ? 39 : name === 'Spacebar' ? 78 : 22;
   const icon = svg('svg', { width, height: 20, viewBox: '0 0 ' + width + ' 20', 'aria-hidden': 'true', focusable: 'false',
     'data-tutorial-icon': name.toLowerCase().replaceAll(' ', '-') });
   if (mouse) {
@@ -338,13 +341,24 @@ function controlSymbol(name) {
   } else icon.append(line('M2 6 6 2', 2));
   icon.append(svg('text', { x: button ? 27 : width / 2, y: button ? 14 : 14.3, fill: ink,
     'font-family': 'Figtree, sans-serif', 'font-size': button ? 11.7 : width === 22 ? 12.5 : 12,
-    'font-weight': button ? 750 : 800, 'text-anchor': button ? 'start' : 'middle' }, name));
+    'font-weight': button ? 750 : 800, 'text-anchor': button ? 'start' : 'middle' }, keyGlyphs.get(name) || name));
   return icon;
 }
 
-// Match only controls, never a Class C stem, a rack number, a year or the article “A”.
-const references = /\b(?:W A S D|Tab|Space(?:bar)?|[GHTQE]|(?<!Class )C|1(?:–|-| to )5|(?<=Shift \+ |Shift and press )[1-5]|[Ll]eft-click|[Rr]ight-click|(?:scroll )?wheel|left mouse button|right button to orbit|Overlays|Rack(?= tab)|Retain as Crop Tree|Extend Treatment|Work Plan|Advance Year)\b/g;
+// One control badge with its text label, exactly as decorateControls draws it (the fast-rhythm rows reuse it).
+export function controlIcon(name) {
+  const mouse = /click|wheel|orbit/.test(name);
+  const label = name === 'right-click' ? 'Right-click' : name === 'left-click' ? 'Left-click' : name;
+  return el('span', { class: 'tutorial-control', 'data-control': name }, controlSymbol(name), el('span', { class: mouse ? null : 'sr-only' }, label));
+}
+
+// Match only controls, never a Class C stem, a rack number, a year or the article “A”. Wave 4: a free-standing + or − / -
+// (spaces around it, never Shift + n or a hyphenated word) is the zoom key, and “arrow keys” is drawn as the four arrows.
+const references = /(?<=^|[\s(])(?<!Shift )[+−-](?=[\s),]|$)|\b(?:arrow keys|W A S D|Tab|Space(?:bar)?|[GHTQE]|(?<!Class )C|1(?:–|-| to )5|(?<=Shift \+ |Shift and press )[1-5]|[Ll]eft-click|[Rr]ight-click|(?:scroll )?wheel|left mouse button|right button to orbit|Overlays|Rack(?= tab)|Retain as Crop Tree|Extend Treatment|Work Plan|Advance Year)\b/g;
 function controlNames(reference) {
+  if (reference === '+') return ['plus'];
+  if (reference === '−' || reference === '-') return ['minus'];
+  if (reference === 'arrow keys') return ['arrow-up', 'arrow-left', 'arrow-down', 'arrow-right'];
   if (reference === 'Space') return ['Spacebar'];
   if (reference === 'W A S D') return reference.split(' ');
   if (/^1.+5$/.test(reference)) return ['1', '2', '3', '4', '5'];
@@ -365,13 +379,13 @@ export function decorateControls(box) {
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const node of nodes) {
-    if (node.parentElement.closest('svg, .tutorial-control')) continue;
+    if (node.parentElement.closest('svg, .tutorial-control, [data-no-controls]')) continue;
     const text = node.data;
     const parts = [];
     let start = 0;
     for (const match of text.matchAll(references)) {
       const names = controlNames(match[0]);
-      const mouse = /click|wheel|button/.test(match[0]);
+      const mouse = /click|wheel|button|arrow/.test(match[0]);
       const label = el('span', { class: mouse ? null : 'sr-only' }, match[0]);
       parts.push(text.slice(start, match.index), el('span', { class: 'tutorial-control' }, ...names.map(controlSymbol), label));
       start = match.index + match[0].length;

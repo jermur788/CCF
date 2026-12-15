@@ -2,16 +2,18 @@
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
 import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
-import { CHROME, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOnePlan, scenarioOneReplayReady } from './curriculum.js';
+import { CHROME, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOnePlan, scenarioOneReplayReady } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
-import { el, explainTrigger, fixed } from '../dom.js';
+import { el, explainTrigger, fixed, svg } from '../dom.js';
 import { topicById, topicForTutorialStep } from '../encyclopedia/discovery.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { createStarterWoodland } from '../dialogs/woodland.js';
 import { setLens } from '../modes/interactive.js';
-import { currentPlanProjection, openExtendTreatment, showPane } from '../panels/work-plan.js';
+import { currentPlanProjection, showPane } from '../panels/work-plan.js';
 import { competitorTag } from '../panels/fell-draft.js';
+import { fieldTag, STEM_PATHS } from '../map/map-key.js';
+import { COMPETITOR_COLOURS } from '../map/contract.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
 import { EXPLANATIONS, byId, hooks, isMultiLaneStand, isScenarioOneReplica, livingIn, recordBuilderUnlock, resetSessionUiState, rootKey, state, treeLabel } from '../store.js';
 
@@ -29,7 +31,6 @@ const ui = {
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
   starterWaitExpired: false, // the last quiet starter-woodland create gave up waiting for the page's start-up read
   releaseBatchResult: null,
-  pausedForExtend: null,
   inspectionVisit: null,
   exampleRead: null,
 };
@@ -343,7 +344,6 @@ function restartFromStep(lesson, entry, owner, snapshot) {
 function startLesson(lessonId) {
   const lesson = lessonById(lessonId);
   if (!progress || !isStartable(lesson)) return;
-  ui.pausedForExtend = null;
   state.candidateFilter = { crop: false, habitat: false };
   state.tutorialViewReset = true;
   progress.activeLessonId = lesson.lessonId;
@@ -364,32 +364,6 @@ function pauseLesson() {
   ui.renderKey = null;
   persist();
   queueRender();
-}
-
-// The free-play panel can open once the tutorial dock is hidden. Keep the active step, so its normal check can resume
-// the lesson after execution, or the player can resume it from the menu if they change their mind.
-function extendFromStep(lesson, step, sessionId) {
-  ui.pausedForExtend = { lesson, step, sessionId };
-  pauseLesson();
-  window.requestAnimationFrame(() => {
-    if (ui.pausedForExtend?.sessionId !== sessionId) return;
-    openExtendTreatment();
-  });
-}
-
-function resumeAfterExtend(snapshot) {
-  const pending = ui.pausedForExtend;
-  if (!pending) return false;
-  const { lesson, step, sessionId } = pending;
-  if (snapshot.view.sessionId !== sessionId || progress.activeLessonId) {
-    ui.pausedForExtend = null;
-    return false;
-  }
-  const entry = lessonEntry(progress, lesson.lessonId);
-  if (entry.activeStepId !== step.id || !evaluateCheck(bindCheck(step.check, lesson), snapshot, checkInputOf(entry, step, sessionId))) return false;
-  ui.pausedForExtend = null;
-  progress.activeLessonId = lesson.lessonId;
-  return true;
 }
 
 // F-02: a free-play woodland (a Woodland Builder stand, including the Scenario 1 Replica) replaces a running Scenario 1
@@ -824,6 +798,62 @@ function exampleGuide(example) {
     el('p', null, 'Field Tag ' + example.rank + ' · ' + stem + (example.crown === 'upper' ? ' ▲ above' : ' ● level')));
 }
 
+// Wave 4 (owner-approved Option 1, numbered action rows): the fast marking rhythm, drawn from lesson data by this one
+// template. Each row: a number, the plain-English action on the left and its key badges grouped on the right (the same
+// cut-corner renderer as every other dock icon). All styling is in multi.css; the block carries no inline styles.
+// data-no-controls keeps decorateControls from turning "Shift+Tab" in the hint into a second Tab badge.
+export function renderFastRhythm(rhythm) {
+  const keys = (names) => el('span', { class: 'tutorial-rhythm-keys' }, ...names.map((name) =>
+    (name === 'or' ? el('span', { class: 'tutorial-rhythm-or' }, 'or') : controlIcon(name))));
+  return el('section', { class: 'tutorial-rhythm', 'data-tutorial-rhythm': '', 'data-no-controls': '', 'aria-label': 'Fast marking rhythm' },
+    el('p', { class: 'tutorial-rhythm-hint' }, el('strong', null, rhythm.title),
+      el('span', { class: 'tutorial-rhythm-back' }, rhythm.back.text + ' ', el('b', null, rhythm.back.keys))),
+    el('ol', { class: 'tutorial-rhythm-steps' }, ...rhythm.rows.map((row, index) => el('li', { class: 'tutorial-rhythm-step',
+      'data-rhythm-step': String(index + 1) },
+      el('span', { class: 'tutorial-rhythm-num', 'aria-hidden': 'true' }, String(index + 1)),
+      el('span', { class: 'tutorial-rhythm-action' }, row.action), keys(row.keys)))));
+}
+
+// Wave 4: a compact key to the field tags, drawn with the map's own tag artwork and colours (map-key.js): rank colours, stem
+// forms by timber class, crown height relative to the selected tree, and the shields that protect a candidate.
+const FIELD_TAG_STEMS = Object.freeze([['straight', 'A · straight'], ['sweep', 'B · sweep'], ['coarse', 'C · coarse wolf'],
+  ['forked', 'C · forked'], ['cavity', 'C · cavity'], ['defect', 'C · other defect']]);
+const FIELD_TAG_CROWNS = Object.freeze([['upper', 'Above'], ['level', 'Level'], ['below', 'Below']]);
+const FIELD_TAG_SHIELDS = Object.freeze([['Crop Candidate', 'Crop'], ['Habitat Candidate', 'Habitat']]);
+function keyGlyph(width, ...children) {
+  const icon = svg('svg', { width, height: 20, viewBox: '0 0 ' + width + ' 20', 'aria-hidden': 'true', focusable: 'false',
+    fill: '#eef3e6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  icon.append(...children);
+  return icon;
+}
+export function renderFieldTagKey() {
+  const ranks = el('div', { class: 'tutorial-tag-ranks', 'data-tag-key': 'rank' },
+    el('span', { class: 'tutorial-tag-label' }, 'Rank'),
+    ...COMPETITOR_COLOURS.map((colour, i) => {
+      const chip = el('span', { class: 'tutorial-tag-rank', 'aria-hidden': 'true' }, String(i + 1));
+      chip.style.setProperty('--tag-colour', colour);
+      return chip;
+    }),
+    el('span', { class: 'tutorial-tag-note' }, 'Red → Orange → Yellow · strongest to weakest'));
+  const item = (key, glyph, text) => el('li', { 'data-tag-item': key }, glyph, el('span', null, text));
+  const stems = FIELD_TAG_STEMS.map(([stem, text]) => item(stem, keyGlyph(16, svg('path', { d: STEM_PATHS[stem], transform: 'translate(0 2)',
+    stroke: '#eef3e6', 'stroke-width': 2, fill: 'none' })), text));
+  const crowns = FIELD_TAG_CROWNS.map(([crown, text]) => item(crown, keyGlyph(14, crown === 'level'
+    ? svg('circle', { cx: 7, cy: 10, r: 4.5 })
+    : svg('path', { d: crown === 'upper' ? 'M2 14l5-9 5 9Z' : 'M2 6h10l-5 9Z' })), text));
+  const shields = FIELD_TAG_SHIELDS.map(([role, text]) => item(role, keyGlyph(16,
+    svg('path', { d: 'M8 1 15 3v7q0 5-7 9-7-4-7-9V3Z', fill: '#10231f', 'stroke-width': 1.8, stroke: role.startsWith('Crop') ? '#ffc23d' : '#3f9b54' }),
+    svg('text', { x: 8, y: 13, 'font-size': 10, 'font-weight': 800, 'text-anchor': 'middle' }, role[0])), text + ' shield · leave it'));
+  const sample = fieldTag({ rank: 1, stem: 'coarse', crown: 'upper', shields: [] });
+  // data-no-controls: the class letters here are timber classes, not keys (curriculum.js decorateControls skips them).
+  return el('section', { class: 'tutorial-tag-key', 'data-tutorial-tag-key': '', 'data-no-controls': '', 'aria-label': 'Field tag key' },
+    el('p', { class: 'tutorial-tag-sample' }, sample, el('span', null, 'Rank 1 · coarse wolf · crown above: a strong first choice')),
+    ranks,
+    el('p', { class: 'tutorial-tag-label' }, 'Stem form (timber class)'), el('ul', { class: 'tutorial-tag-grid' }, ...stems),
+    el('p', { class: 'tutorial-tag-label' }, 'Crown height vs your Crop Tree'), el('ul', { class: 'tutorial-tag-grid' }, ...crowns),
+    el('p', { class: 'tutorial-tag-label' }, 'Shields'), el('ul', { class: 'tutorial-tag-grid' }, ...shields));
+}
+
 function renderRingLegend() {
   return el('ul', { class: 'tutorial-ring-legend', 'aria-label': CHROME.standRingKey },
     ...STAND_INSPECTION_RING_LEGEND.map(({ key, label, colour, dashed }) => {
@@ -877,11 +907,15 @@ function renderStepCard(lesson, entry, step, snapshot) {
     parts.push(el('p', { class: 'small-note tutorial-progress', 'data-step-index': String(index + 1),
       'data-step-total': String(lesson.steps.length) }, CHROME.stepOf(index + 1, lesson.steps.length)));
     // cropRackOnly: the page (main.js tutorialCropRackOnly) refuses a new Crop Tree outside that rack while this step shows.
+    // extendTreatment: this step lets the Extend tab open while the lesson keeps running (panels/work-plan.js reads the flag).
     const card = el('section', { class: 'tutorial-step', 'data-tutorial-step': step.id, 'data-tutorial-kind': step.kind,
       'data-tutorial-crop-rack': Number.isInteger(step.cropRackOnly) ? step.cropRackOnly : null,
+      'data-tutorial-extend': step.extendTreatment ? 'true' : null,
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       ...paragraphs(step.note, { class: 'tutorial-step-note' }));
+    if (step.fastRhythm) card.append(renderFastRhythm(step.fastRhythm));
+    if (step.fieldTagKey) card.append(renderFieldTagKey());
     if (step.releaseExample && ui.exampleRead?.key === rootKey() && ui.exampleRead?.example) card.append(exampleGuide(ui.exampleRead.example));
     if (step.ringLegend) {
       card.append(el('p', { class: 'tutorial-rank-key' }, 'Rivals · Red → Orange → Yellow · strongest to weakest'), renderRingLegend());
@@ -942,12 +976,6 @@ function renderStepCard(lesson, entry, step, snapshot) {
     } else {
       const status = stepStatus(lesson, step, snapshot);
       const text = status === 'starter' ? CHROME.starterNeeded : status === 'uncheckable' ? CHROME.cannotCheck : CHROME.waiting;
-      if (status === 'waiting' && step.extendTreatment) {
-        const extend = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-extend',
-          'data-focus-key': 'tutorial-extend' }, CHROME.openExtendTreatment);
-        extend.addEventListener('click', () => extendFromStep(lesson, step, snapshot.view.sessionId));
-        card.append(el('p', { class: 'actions' }, extend));
-      }
       if (!step.holdInspection || !ui.inspectionVisit) card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': status, role: 'status' }, text));
       if (status === 'waiting' && step.progress) {
         const progressBox = renderProgress(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
@@ -1473,7 +1501,7 @@ export function tutorialAfterRender(st) {
   ui.seenSessionId = st.view.sessionId;
   if (sessionChanged && !ui.starterLoading && !ui.pendingReplay && isFreePlayBuilderStand(st)) exitScenarioOneStage();
   const snapshot = snapshotOf(st);
-  let dirty = resumeAfterExtend(snapshot);
+  let dirty = false;
   const lesson = activeLesson();
   const entry = lesson ? lessonEntry(progress, lesson.lessonId) : null;
   let step = currentStep(lesson, entry);
