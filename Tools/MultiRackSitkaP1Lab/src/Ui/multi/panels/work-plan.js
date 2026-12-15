@@ -873,6 +873,12 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
         : justExecuted ? 'Work carried out · recorded in History' : 'Nothing marked yet';
   }
 
+  function approvedOrders(kind, orders, contents) {
+    return el('details', { class: 'work-plan-orders-collapse' },
+      el('summary', null, 'Approved ' + kind + ' orders (' + plural(orders.length, 'tree', 'trees') + ')'),
+      contents);
+  }
+
   export function renderPlan() {
     const view = state.view;
     const plan = view.approved;
@@ -926,7 +932,9 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
     approve.textContent = label('MultiApprove') + ' · ' + plural(pendingCount, 'order', 'orders');
     approve.hidden = pendingCount === 0 || plan !== null;
     byId('approved-empty').hidden = plan !== null || pendingCount > 0;
+    if (plan && byId('approved-box').hidden) byId('plan-sheet-body').scrollTop = 0;
     byId('approved-box').hidden = plan === null;
+    byId('pending-orders-summary').parentElement.hidden = Boolean(plan);
     byId('execute').hidden = plan === null;
     byId('cancel-approved').hidden = plan === null;
     byId('edit-approved').hidden = plan === null;
@@ -969,8 +977,8 @@ import { rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, t
       if (n === 0) { approvedEmpty.push(areaName(area.areaId)); continue; }
       approvedSections.push(el('section', { class: 'plan-area', 'aria-label': 'Approved in ' + areaName(area.areaId) },
         el('h4', null, areaName(area.areaId) + ' · ' + plural(n, 'order', 'orders')),
-        orders.length === 0 ? null : fellTable(area.areaId, orders, true, false),
-        prunes.length === 0 ? null : pruneList(prunes, true, false),
+        orders.length === 0 ? null : approvedOrders('felling', orders, fellTable(area.areaId, orders, true, false)),
+        prunes.length === 0 ? null : approvedOrders('pruning', prunes, pruneList(prunes, true, false)),
         ecoOrderList(clears, plants, true, false)));
     }
     if (approvedEmpty.length > 0) approvedSections.push(el('p', { class: 'small-note plan-empty-racks' }, 'No approved orders in ' + approvedEmpty.join(', ') + '.'));

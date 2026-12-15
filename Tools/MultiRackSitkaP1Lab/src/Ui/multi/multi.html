@@ -590,8 +590,9 @@
         <div class="ov-foot-pops">
           <!-- MG-06: display-only inspection aid of the 2.5D Stand view (shown by the 2.5D renderer only; opaque by default). -->
           <div id="view25d-tools" class="ov-pill view25d-tools" role="group" aria-label="2.5D Stand view display" hidden>
+            <span id="active-rack" role="status" title="Q for previous rack, E for next rack"></span>
             <button type="button" id="view25d-crown-opacity" class="stand-display-btn" aria-pressed="false" title="See the ground under dense crowns (display only)">Reduce crown opacity</button>
-            <button type="button" id="view25d-overhead" class="stand-display-btn" aria-pressed="false" aria-keyshortcuts="T" title="Tilt between the angled view and straight overhead (T)">Overhead (T)</button>
+            <button type="button" id="view25d-overhead" class="stand-display-btn" aria-pressed="false" aria-keyshortcuts="T" title="Look straight down at the selected tree or the whole stand (T)">Overhead (T)</button>
           </div>
           <!-- UI Redesign Slice 3: the Overlays menu. A floating rounded card above the lens bar (view only). Ground overlays list
                only what the current woodland and lens can draw; the hidden #overlay-select stays as the programmatic hook older
@@ -703,7 +704,7 @@
       </div>
       <!-- Crop Tree inspection inside the 2.5D stand view (display only). main.js shows this one compact pill (what is inspected
            and Close) while the stand camera is flown onto the selected Crop Tree; the stand view frames the trees below it, so it
-           never covers the Crop Tree or its competitors. No view toggle or control panel: the wheel zooms, T toggles the tags and
+           never covers the Crop Tree or its competitors. No view toggle or control panel: the wheel zooms, Shift + T toggles the tags and
            the floor light is chosen in Overlays. Wave 2: the panels round the map stay live (Add to Fell plan, Crop Tree marks, competitor
            ticks); Esc or Close returns to the stand view at once. -->
       <section id="crop-inspect-bar" class="map-overlay ov-inspect" aria-labelledby="crop-inspect-heading" hidden>

@@ -5,9 +5,9 @@
 // stationary right click on the already-selected tree; the page decides and runs the real command. The middle-button Pending
 // Fell quick mark was removed (playtest 2026-12-07): the middle button does nothing on the 2.5D canvas.
 // Camera (strategy-game style): left-drag pans, right-drag orbits, wheel zooms, WASD / arrow keys glide camera-relative.
-import { Color, DirectionalLight, HemisphereLight, MOUSE, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
+import { Color, DirectionalLight, Float32BufferAttribute, HemisphereLight, MOUSE, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
+import { COMPETITOR_COLOURS, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
@@ -22,8 +22,6 @@ const MIN_POLAR_RAD = 0.08;
 // vertical (0.006 deg). The azimuth is kept, so the screen orientation (camera up projected on the ground) does not flip.
 const OVERHEAD_POLAR_RAD = 1e-4;
 const SNAP_DURATION_MS = 420;
-// Stand Inspection always opens at this tilt (the stand's default angled view), wherever the stand camera was.
-const INSPECTION_OPEN_POLAR_RAD = DEFAULT_POLAR_RAD;
 const MAX_POLAR_RAD = Math.PI * 0.44; // ~79 deg off vertical; never clips underground
 const MIN_ZOOM = 0.45;
 const MAX_ZOOM = 8.0;
@@ -154,8 +152,8 @@ export function cameraRelativePanDirection(heldKeys, azimuthRad) {
 // Overhead snap (T) zoom, playtest controls pass 2026-12-14. The fit used for the angled view leaves room for crowns
 // projecting upwards at 40 degrees, which from straight overhead reads as a zoomed-out view of the countryside round a small
 // stand. Overhead, the zoom instead fits the stand's footprint (as turned on screen by the camera's compass direction) to
-// the view with a small margin, never closer than OVERHEAD_MAX_ZOOM_GAIN (half the distance) and never further out than the
-// angled fit. Pure: bounds { spanX, spanZ }, aspect = width / height, baseHalfHeightM = the angled fit's half-height.
+// the view with a small margin, capped at OVERHEAD_MAX_ZOOM_GAIN. An elongated rack may need more room after an orbit.
+// Pure: bounds { spanX, spanZ }, aspect = width / height, baseHalfHeightM = the angled fit's half-height.
 export const OVERHEAD_FIT_MARGIN = 1.08;
 export const OVERHEAD_MAX_ZOOM_GAIN = 2;
 export function overheadFitZoom(bounds, aspect, azimuthRad, baseHalfHeightM) {
@@ -166,7 +164,7 @@ export function overheadFitZoom(bounds, aspect, azimuthRad, baseHalfHeightM) {
   const halfVert = (bounds.spanZ * c + bounds.spanX * s) / 2;
   const halfHoriz = (bounds.spanX * c + bounds.spanZ * s) / 2;
   const need = Math.max(halfVert, halfHoriz / a, 1) * OVERHEAD_FIT_MARGIN;
-  return Math.min(OVERHEAD_MAX_ZOOM_GAIN, Math.max(1, baseHalfHeightM / need));
+  return Math.min(OVERHEAD_MAX_ZOOM_GAIN, Math.max(MIN_ZOOM, baseHalfHeightM / need));
 }
 
 // Key pan speed: about one visible half-height per second at any zoom, so the glide feels the same zoomed in or out.
@@ -583,6 +581,7 @@ export function createView25dRenderer() {
     tmpSpherical.set(dist, polar, azimuth);
     tmpOffset.setFromSpherical(tmpSpherical);
     camera.position.copy(controls.target).add(tmpOffset);
+    controls.maxZoom = MAX_ZOOM;
     camera.zoom = 1.0;
     camera.near = -Math.max(400, dist * 2);
     camera.far = Math.max(1600, dist * 6);
@@ -659,6 +658,45 @@ export function createView25dRenderer() {
     sun.updateMatrixWorld();
   }
 
+  // The scene batches rings in tree order and links in report order. Match both to the badge by ID.
+  function styleStandMarks(build, areaId) {
+    const { rootGroup, management } = build;
+    const border = rootGroup.getObjectByName('rack-border:' + areaId);
+    if (border) {
+      border.material.color.set('#eef3e6');
+      border.material.depthTest = false;
+      border.material.opacity = 0.6;
+    }
+    const colours = new Map(management.competitorBadges.map(b => [b.treeId, new Color(COMPETITOR_COLOURS[b.rank - 1])]));
+    const rings = rootGroup.getObjectByName('mg-overhead-marker-dotted');
+    if (rings) {
+      const matrix = new Matrix4();
+      management.competitors.filter(c => c.state === 'competitor').forEach((c, i) => {
+        rings.setColorAt(i, colours.get(c.treeId));
+        // Inset the dotted rank ring from the solid crop, habitat and work rings.
+        rings.getMatrixAt(i, matrix);
+        rings.setMatrixAt(i, matrix.scale(new Vector3(0.82, 1, 0.82)));
+      });
+      rings.instanceColor.needsUpdate = true;
+      rings.instanceMatrix.needsUpdate = true;
+    }
+    // A marked rival keeps its rank colour on the link and badge. Only the work mark changes colour.
+    for (const kind of ['competitor', 'marked', 'approved']) {
+      const lines = rootGroup.getObjectByName('mg-link-' + kind);
+      if (!lines) continue;
+      const rgb = [];
+      for (const link of management.competitorLinks) {
+        const bucket = ['draft', 'pending'].includes(link.state) ? 'marked' : link.state;
+        if (bucket !== kind) continue;
+        const colour = colours.get(link.treeId);
+        for (let i = 1; i < link.samples; ++i) rgb.push(colour.r, colour.g, colour.b, colour.r, colour.g, colour.b);
+      }
+      lines.geometry.setAttribute('color', new Float32BufferAttribute(rgb, 3));
+      lines.material.color.set(0xffffff);
+      lines.material.vertexColors = true;
+    }
+  }
+
   function rebuildSceneIfNeeded(frame, force) {
     if (!scene || !primitives || !frame) return;
     const key = sceneCacheKey(frame);
@@ -678,6 +716,7 @@ export function createView25dRenderer() {
     }
 
     currentBuild = buildStandScene(frame, primitives);
+    styleStandMarks(currentBuild, frame.areaId);
     scene.add(currentBuild.rootGroup);
     updateSurround(frame);
     fitSunToBounds(currentBuild.bounds);
@@ -1177,7 +1216,7 @@ export function createView25dRenderer() {
       zoom: Number(zoom.toFixed(3)),
       centre,
       isFit,
-      canZoomIn: mounted && zoom < MAX_ZOOM - 0.05,
+      canZoomIn: mounted && zoom < controls.maxZoom - 0.05,
       canZoomOut: mounted && zoom > MIN_ZOOM + 0.05,
       canPanNorth: mounted,
       canPanSouth: mounted,
@@ -1236,14 +1275,22 @@ export function createView25dRenderer() {
   // canvas (e.g. SwiftShader at 1920x1080) can take longer than the whole animation per frame, or frames can stop entirely
   // (hidden tab). A completion timer at the animation's duration therefore applies the final angle and ends the snap if the
   // frames have not done so by then; whichever finishes first wins and cancels the other.
-  function snapOverhead(on) {
+  function snapOverhead(cmd) {
     if (!camera || !controls) return;
-    overhead = Boolean(on);
+    overhead = Boolean(cmd.on);
     cancelSnap();
     if (overhead && currentBuild) {
-      frameBounds(currentBuild.bounds, false);
       const { w, h } = containerSize();
-      camera.zoom = Math.min(MAX_ZOOM, overheadFitZoom(currentBuild.bounds, w / h, polarNow().theta, baseHalfHeight));
+      if (Number.isFinite(cmd.xM) && Number.isFinite(cmd.zM)) {
+        focusPoint(cmd);
+        // Keep a 9 m radius in view even when the stand itself is very large.
+        camera.zoom = baseHalfHeight * Math.min(1, w / h) / 9;
+        controls.maxZoom = Math.max(MAX_ZOOM, camera.zoom);
+        controls.update();
+      } else {
+        frameBounds(currentBuild.bounds, false);
+        camera.zoom = overheadFitZoom(currentBuild.bounds, w / h, polarNow().theta, baseHalfHeight);
+      }
       camera.updateProjectionMatrix();
     }
     const from = polarNow().phi;
@@ -1316,7 +1363,7 @@ export function createView25dRenderer() {
     if (cmd.kind === MAP_CAMERA_COMMANDS.ZOOM) {
       const step = Number(cmd.step) || 0;
       const factor = step > 0 ? 1.25 : step < 0 ? 1 / 1.25 : 1;
-      camera.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, camera.zoom * factor));
+      camera.zoom = Math.min(controls.maxZoom, Math.max(MIN_ZOOM, camera.zoom * factor));
       camera.updateProjectionMatrix();
       drawNow();
       return getCameraState();
@@ -1341,7 +1388,7 @@ export function createView25dRenderer() {
     }
 
     if (cmd.kind === MAP_CAMERA_COMMANDS.OVERHEAD) {
-      snapOverhead(Boolean(cmd.on));
+      snapOverhead(cmd);
       return getCameraState();
     }
 
@@ -1685,19 +1732,12 @@ export function createView25dRenderer() {
     drawNow();
   }
 
-  // The stand camera the player was working in, saved when the inspection opens and put back exactly when it closes. A T snap
-  // still animating is saved at its end state, so an inspection opened mid-tilt never returns half-tilted.
+  // Save the actual position as well as the orbit angles. Reconstructing it near vertical loses precision.
   function workingCameraOf() {
-    const pose = poseNow();
-    if (snapInfo.animating) pose.polarRad = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
-    return { pose, distance: Math.max(1, camera.position.distanceTo(controls.target)), overhead, minPolarAngle: overhead ? OVERHEAD_POLAR_RAD : MIN_POLAR_RAD };
+    return { pose: poseNow(), position: camera.position.clone(), distance: camera.position.distanceTo(controls.target),
+      overhead, minPolarAngle: controls.minPolarAngle };
   }
 
-  // Playtest controls pass (2026-12-14): I, the Inspect button and a middle click always open the same angled close-up
-  // round the tree, whether the stand camera was angled, orbited low or straight overhead: the stand's default 40-degree
-  // tilt, the current compass direction (so the screen does not spin round) and the framing's own zoom. Closing puts the
-  // saved working camera back exactly (target, angles, zoom, overhead state), so nothing leaks from one inspection into
-  // the next. Returns false (and changes nothing) when there is no stand to inspect or an inspection is already open.
   function openCropInspection(spec) {
     if (!mounted || !camera || !controls || !scene || !currentBuild || inspection) return false;
     if (!spec || !spec.model || !spec.model.crop) return false;
@@ -1771,7 +1811,7 @@ export function createView25dRenderer() {
       if (inspection !== ins || ins.phase !== 'preparing') return;
       ins.phase = 'opening';
       ins.preparedMs = Number((performance.now() - ins.openedAtMs).toFixed(1));
-      flyToInspectionTree(ins, INSPECTION_DISPLAY.flightMs, INSPECTION_OPEN_POLAR_RAD);
+      flyToInspectionTree(ins, INSPECTION_DISPLAY.flightMs);
     };
     // spec.prepare === false skips the wait (Node tests only; the page never passes it).
     const waiting = spec.prepare === false ? null : prepareInspection(ins);
@@ -1780,18 +1820,11 @@ export function createView25dRenderer() {
     return true;
   }
 
-  // polarRad: the tilt to frame from (opening uses INSPECTION_OPEN_POLAR_RAD); omitted, a retarget keeps the tilt the player
-  // has orbited to inside the inspection.
-  function flyToInspectionTree(ins, duration, polarRad) {
+  // Centre on the new subject at the current orbit angles, including straight overhead.
+  function flyToInspectionTree(ins, duration) {
     const from = poseNow();
-    const polar = Number.isFinite(polarRad) ? polarRad : from.polarRad < MIN_POLAR_RAD * 0.5 ? INSPECTION_OPEN_POLAR_RAD : from.polarRad;
-    const goal = inspectionPose(ins, ins.viewMode, from.azimuthRad, polar);
-    overhead = false;
-    controls.minPolarAngle = Math.min(from.polarRad, MIN_POLAR_RAD);
-    flyInspection(ins, from, goal, ins.progress, 1, ins.reducedMotion ? 0 : duration, () => {
-      controls.minPolarAngle = MIN_POLAR_RAD;
-      settleInspection(ins);
-    });
+    const goal = inspectionPose(ins, ins.viewMode, from.azimuthRad, from.polarRad);
+    flyInspection(ins, from, goal, ins.progress, 1, ins.reducedMotion ? 0 : duration, () => settleInspection(ins));
   }
 
   // Swap the subject layer while keeping the open inspection, display preferences and current camera pose.
@@ -1882,7 +1915,14 @@ export function createView25dRenderer() {
       overhead = working.overhead;
       controls.minPolarAngle = Math.min(working.minPolarAngle, working.pose.polarRad);
       skipChangeDraw = true;
-      try { applyPose(working.pose, working.distance); } finally { skipChangeDraw = false; }
+      try {
+        controls.target.set(working.pose.x, working.pose.y, working.pose.z);
+        camera.position.copy(working.position);
+        camera.zoom = working.pose.zoom;
+        camera.updateProjectionMatrix();
+        controls.update();
+        camera.position.copy(working.position);
+      } finally { skipChangeDraw = false; }
       controls.minPolarAngle = working.minPolarAngle;
       camera.updateMatrixWorld();
       lastInspectionRestore = { ...working.pose, overhead: working.overhead };
@@ -2078,6 +2118,8 @@ export function createView25dRenderer() {
     mountStartedMs = performance.now();
     assetsReadyAfterMs = null;
     primitives = createSharedPrimitives();
+    primitives.materials.candidateHabitatHaloTop.color.set('#6fbf73');
+    primitives.materials.markerDottedTop.opacity = 1;
     surroundAssets = createSurroundAssets();
     surroundKey = null;
     const assetGeneration = mountGeneration;
@@ -2274,7 +2316,7 @@ export function createView25dRenderer() {
     // only when, cameraKeyAllowed says the 2.5D view owns them. Otherwise the event is left completely untouched.
     onKeyDown = (event) => {
       if (inspection) {
-        // The page sends the inspection its orbit / zoom keys itself. Only T is taken here, and only while inspecting:
+        // The page sends the inspection its orbit / zoom keys itself. Only Shift + T is taken here, and only while inspecting:
         // it switches the Inspect Stand tags between Hover and Ranked (the Crop Tree and its 1-5 competitors; no page
         // shortcut changes).
         const typing = isTypingTarget(event.target) || isTypingTarget(typeof document !== 'undefined' ? document.activeElement : null);
@@ -2604,6 +2646,7 @@ export function createView25dRenderer() {
       camera: camera && controls ? {
         type: camera.type,
         zoom: Number(camera.zoom.toFixed(3)),
+        visibleHeightM: (camera.top - camera.bottom) / camera.zoom,
         polarAngleDeg,
         // Camera elevation above the horizon: 50 at the angled default, ~90 when snapped overhead.
         elevationDeg: polarAngleDeg === null ? null : Number((90 - polarAngleDeg).toFixed(2)),
@@ -2617,6 +2660,28 @@ export function createView25dRenderer() {
       // MG-01..MG-13 read-only evidence: what each management graphic was drawn from, the current symbol placement, the
       // hover pill and the crown opacity aid.
       management: currentBuild ? currentBuild.management : null,
+      // Read back the live materials and instance colours for the rendered checks.
+      standMarks: () => {
+        const root = currentBuild.rootGroup;
+        const rings = root.getObjectByName('mg-overhead-marker-dotted');
+        const colour = new Color();
+        const rankRings = currentBuild.management.competitors.filter(c => c.state === 'competitor').map((c, i) => {
+          rings.getColorAt(i, colour);
+          return { treeId: c.treeId, colour: '#' + colour.getHexString() };
+        });
+        // Sample an unlettered pixel inside each disc in the badge atlas.
+        const atlas = root.getObjectByName('competitor-badges')?.material.uniforms.uMap.value.image;
+        const badges = atlas ? currentBuild.management.competitorBadges.map((_, i) => {
+          const pixel = atlas.getContext('2d').getImageData((i + 0.2) * atlas.height, atlas.height / 2, 1, 1).data;
+          return '#' + Array.from(pixel.slice(0, 3), n => n.toString(16).padStart(2, '0')).join('');
+        }) : [];
+        return {
+          rankRings, badges,
+          border: root.children.find(o => o.material?.name === 'mg-rack-border-active')?.name,
+          floor: inspection?.layer?.group.children.filter(o => o.material?.name.startsWith('inspection-rim-'))
+            .map(o => [o.material.name, '#' + o.material.color.getHexString()]) || [],
+        };
+      },
       overlay: lastOverlay ? { ...lastOverlay, placeMs: Number(lastOverlayMs.toFixed(3)) } : null,
       hover: { ...hoverInfo, held: Boolean(hoverHold), domNodes: containerEl ? containerEl.querySelectorAll('.view25d-hover').length : 0 },
       // Selection polish: the canvas cursor actually applied (computed style) and the last right / middle click outcome.

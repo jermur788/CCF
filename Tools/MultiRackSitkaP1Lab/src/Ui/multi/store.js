@@ -261,9 +261,9 @@
     ['Q / E', 'Focus the previous / next rack ([ and ] do the same).'],
     ['G', 'Cycle the candidate rings: off → Crop candidates → Habitat candidates → off.'],
     ['X', 'Toggle crown see-through in the 2.5D stand view (display only).'],
-    ['I', 'Open the Stand Inspection on the selected living tree to look at its crown and neighbours (+ / - zoom it, arrows walk round it). It always opens on the same angled close-up. Add to Fell plan, the competitor ticks and every other button keep working inside it. I again, Esc or Close returns at once to exactly the view you left.'],
+    ['I', 'Open the Stand Inspection on the selected living tree to look at its crown and neighbours (+ / - zoom it, arrows walk round it). It keeps your viewing angle. Shift + T switches between hover and ranked tags. Add to Fell plan, the competitor ticks and every other button keep working inside it. I again, Esc or Close returns at once to exactly the view you left.'],
     ['M', 'Toggle single-rack focus vs all racks of the woodland'],
-    ['T', 'Look at the whole stand from straight overhead, zoomed so the woodland fills the view. Press again to tilt back to the angled view.'],
+    ['T', 'Look straight down at the selected tree or, with nothing selected, the whole stand. R restores the angled view.'],
     ['Tab / Shift + Tab', 'After clicking the map: next / previous unmarked Crop candidate when Show Crop Candidates is on (trees already kept as Crop or Habitat Trees are skipped); unmarked Habitat candidate when Show Habitat Candidates is on; otherwise your marked Crop Trees. Always within the active rack, wrapping at both ends, and the same in Stand Inspection. With one or no unmarked candidate left in the rack, Tab does nothing. While a candidate switch is on, Tab also steps through the candidates from the open Overlays box (never through its buttons). Anywhere else Tab moves between controls as usual.'],
     ['History', 'Click History (top right) to open or close the Woodland History drawer. It has no keyboard shortcut.'],
     ['Advance Year', 'Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons (top right); none of them has a keyboard shortcut, and Skip to Review and both Skip cycles buttons ask you to confirm. If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map.'],
@@ -466,7 +466,10 @@
     labels: null,
     stage4: null,
     ecology: null,
-    areaId: null,
+    // The engine calls a rack an area. Keep one focus value for loads, rack navigation and tree picks.
+    activeRackId: null,
+    get areaId() { return this.activeRackId; },
+    set areaId(id) { this.activeRackId = id; },
     selected: {},
     selectedJuvenile: null, // { areaId, juvenileId } when inspecting a planted sapling in Select Tree mode
     drafts: {},
@@ -780,6 +783,8 @@
     state.woodlandChosen = true;
     state.sessionResets += 1;
     state.replacedSessionId = state.view?.sessionId;
+    // The next view will initialise focus from its first rack, even if it reuses the old rack IDs.
+    state.activeRackId = null;
     state.selected = {};
     state.selectedJuvenile = null;
     state.drafts = {};

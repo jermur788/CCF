@@ -22,6 +22,7 @@
 //      adapter.js. Every geometry and material it creates is registered with one resource tracker and released exactly once.
 //
 // This module imports only the vendored Three.js (no OrbitControls, no renderer, no canvas).
+import { COMPETITOR_COLOURS } from '../contract.js';
 import { AdditiveBlending, BufferGeometry, Color, CylinderGeometry, DepthFormat, DepthTexture, DirectionalLight, DoubleSide, Float32BufferAttribute, GLSL3, Group, HalfFloatType, HemisphereLight, InstancedMesh, Line, LineBasicMaterial, LineDashedMaterial, LineLoop, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, NearestFilter, NoBlending, PlaneGeometry, Quaternion, Scene, ShaderMaterial, UnsignedByteType, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget } from './vendor/three.module.min.js';
 
 // ---- Display constants ---------------------------------------------------------------------------------------------------
@@ -68,7 +69,7 @@ export const GHOST_MAX_PIXEL_RATIO = 1.5;
 export const BASE_RING_STYLES = Object.freeze({
   crop: Object.freeze({ rim: '#f5d57a', fill: '#f5d57a', fillOpacity: 0.34 }), // the page's --crop gold
   habitat: Object.freeze({ rim: '#6fbf73', fill: '#3f9b54', fillOpacity: 0.3 }), // the simulator's habitat greens
-  competitor: Object.freeze({ rims: Object.freeze(['#e07a5f', '#e9a03b', '#c9c25a', '#5fb3a1', '#86a6dc']), fillOpacity: 0.3 }),
+  competitor: Object.freeze({ rims: COMPETITOR_COLOURS, fillOpacity: 0.3 }),
   selected: Object.freeze({ rim: '#ffffff', fill: '#ffffff', fillOpacity: 0.12 }),
   ordinary: Object.freeze({ rim: '#ffffff', fill: '#ffffff', fillOpacity: 0.12 }),
 });
@@ -143,11 +144,11 @@ export const INSPECTION_DISPLAY = Object.freeze({
   minHalfHeightM: 2.5, // closest keyboard / wheel zoom (visible half-height in metres)
 });
 
-// Colours. Crop Tree gold matches the page's --crop accent; competitors get five distinct warm-to-cool tints by rank; plain
+// Colours. Crop Tree gold matches the page's --crop accent; competitors get five distinct warm tints by rank; plain
 // neighbours stay neutral. Stem-contact dots are dark bark.
 export const TURNTABLE_COLOURS = Object.freeze({
   crop: '#f5d57a',
-  competitors: Object.freeze(['#e07a5f', '#e9a03b', '#c9c25a', '#5fb3a1', '#86a6dc']),
+  competitors: COMPETITOR_COLOURS,
   neighbour: '#a9c3b0',
   bark: '#2a1f17',
 });
@@ -156,7 +157,7 @@ export const TURNTABLE_COLOURS = Object.freeze({
 // ones, sorted by renderOrder first. The stand's competitor badges use 45, so they stay on top of all of these.
 // Inspect Stand clarity (2026-12-10) adds: the floor light map under everything (light), the subtle true-position marks
 // (trueMark), the rival-to-Crop floor lines (link, with the rims), the preview-felled stumps (stump, with the stem dots), the
-// strength-tinted lower trunks (sleeve, after the see-through trees) and the sun shafts (shaft, last of the inspection layer).
+// rank-tinted lower trunks (sleeve, after the see-through trees) and the sun shafts (shaft, last of the inspection layer).
 export const INSPECTION_ORDER = Object.freeze({ light: 28, trueMark: 29, footprint: 30, rim: 31, link: 31, dot: 32, stump: 32, ghostDepth: 33,
   ghostColour: 34, sleeve: 35, shaft: 39, background: 40 });
 
@@ -428,9 +429,9 @@ export const DEFAULT_BLOW_UP = PATCH_BLOW_UP.open;
 export const RIVAL_STRENGTH_BANDS = Object.freeze({ strongFromPercent: 10, moderateFromPercent: 5 });
 export const RIVAL_STRENGTHS = Object.freeze(['Strong', 'Moderate', 'Low']);
 export const RIVAL_CODING = Object.freeze({
-  Strong: Object.freeze({ colour: '#e2603e', dialTurn: 1, linkOpacity: 0.72, linkDashed: false }),
-  Moderate: Object.freeze({ colour: '#e9a83b', dialTurn: 0.5, linkOpacity: 0.5, linkDashed: true }),
-  Low: Object.freeze({ colour: '#86c3cc', dialTurn: 0.25, linkOpacity: 0.32, linkDashed: false }),
+  Strong: Object.freeze({ dialTurn: 1, linkOpacity: 0.72, linkDashed: false }),
+  Moderate: Object.freeze({ dialTurn: 0.5, linkOpacity: 0.5, linkDashed: true }),
+  Low: Object.freeze({ dialTurn: 0.25, linkOpacity: 0.32, linkDashed: false }),
 });
 
 // Colours of the clarity marks. Selected Crop Trees keep the page's gold. Potential (engine candidate) trees match the stand
@@ -440,7 +441,7 @@ export const INSPECT_COLOURS = Object.freeze({
   crop: '#f5d57a',
   habitat: '#6fbf73',
   potentialCrop: '#ffc23d',
-  potentialHabitat: '#7be89a',
+  potentialHabitat: '#6fbf73',
   large: '#c5d6cc',
   barkDisc: '#6b5240',
   felled: '#e8742a',
@@ -476,7 +477,7 @@ export const SUN_SHAFTS = Object.freeze({ count: 6, lengthM: 18, cellRadiusShare
 export const SUN_TOWARDS = Object.freeze({ x: -0.62, y: 1.0, z: 0.38 });
 export const LIGHT_DISPLAY = Object.freeze({ liftM: 0.05, openedLiftM: 0.075 });
 
-// Tags: Hover (default; only the tree under the pointer, plus every preview-felled rival) or Ranked (T: the Crop Tree and its
+// Tags: Hover (default; only the tree under the pointer, plus every preview-felled rival) or Ranked (Shift + T: the Crop Tree and its
 // 1-5 ranked competitors, never every tree round it). In both modes any other tree shows its tag only while the pointer is
 // on its floor disc / stump (see inspectOverlayMarkup), and the tag goes the moment the pointer leaves. Sizes are estimates
 // in CSS pixels for an 11 px system font, so the layout is the same in Node tests and in the browser.
@@ -610,7 +611,7 @@ export function tagSpecOf(info) {
     }
     const w = Math.ceil(T.padPx + T.dialPx + [...body].length * T.charPx);
     return Object.freeze({ kind: 'pill', text: dial + ' ' + body, body, rank, felled: Boolean(info.felled),
-      colour: info.felled ? INSPECT_COLOURS.felled : TURNTABLE_COLOURS.competitors[rank - 1], dashed: false, w, h: T.pillHeightPx });
+      colour: TURNTABLE_COLOURS.competitors[rank - 1], dashed: false, w, h: T.pillHeightPx });
   }
   let glyph = '○';
   let label = shortSpeciesOf(info.speciesLabel) + ' ' + cmText(info.dbhCm);
@@ -1223,10 +1224,10 @@ export function inspectStandInputsOf(frame, model) {
 }
 
 // What a key does inside the Inspect Stand (the page itself keeps Esc, Tab, 1-5 and the camera keys): 'toggle-tags' for a
-// plain T outside a text field, otherwise null. Only consulted while the inspection is open, so no page shortcut changes.
+// Shift + T outside a text field, otherwise null. Only consulted while the inspection is open, so no page shortcut changes.
 export function inspectStandKeyAction(event, typing = false) {
   if (!event || typing || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return null;
-  return event.key === 't' || event.key === 'T' ? 'toggle-tags' : null;
+  return event.shiftKey && (event.key === 't' || event.key === 'T') ? 'toggle-tags' : null;
 }
 
 // ---- Which other trees stand in the way (pure; viewing geometry only, no forestry maths) ---------------------------------
@@ -2730,6 +2731,20 @@ export function createInspectionLayer(options) {
     dot.renderOrder = INSPECTION_ORDER.dot;
     dot.raycast = () => {};
     group.add(disc, ring, dot);
+    // Keep a retained tree's mark visible even when the same tree also has a rank.
+    const rank = ringContext.competitorRanks.get(tree.treeId);
+    if (tree.isCrop || (tree.isHabitat && rank)) {
+      const inner = rank ? ringMaterialsFor({ treeId: tree.treeId }).rim : rim;
+      const addRim = (scale, material) => {
+        const geometry = conformedRimGeometry(x, z, markR * scale, groundAt, D.rimLiftM, D.footprintSegments * 2);
+        const line = new LineLoop(track('geometry:rim', geometry), material);
+        line.renderOrder = INSPECTION_ORDER.rim;
+        line.raycast = () => {};
+        group.add(line);
+      };
+      if (tree.isCrop) addRim(0.92, rim);
+      if (rank) addRim(0.81, inner);
+    }
     if (outer) counts.outerRings += 1;
     else counts.footprints += 1;
     counts.dots += 1;
@@ -2795,19 +2810,21 @@ export function createInspectionLayer(options) {
     clarity.trueMarks += 1;
   }
 
-  // (b) Rivals: strength-tinted bare lower trunk (ground to the recorded crown base) and a subtle floor line to the Crop Tree;
+  // (b) Rivals: rank-tinted bare lower trunk (ground to the recorded crown base) and a subtle floor line to the Crop Tree;
   // a preview-felled rival instead gets a stump, a dashed freed-crown ring and a faint warm disc where its crown was.
   const strengthMaterials = new Map();
-  function strengthMaterialsFor(strength) {
-    let pair = strengthMaterials.get(strength);
+  function strengthMaterialsFor(rival) {
+    const strength = rivalStrengthOf(rival);
+    const colour = COMPETITOR_COLOURS[rival.rank - 1];
+    let pair = strengthMaterials.get(rival.rank);
     if (!pair) {
       const c = RIVAL_CODING[strength];
       const key = strength.toLowerCase();
       pair = {
-        sleeve: fadingMaterial('sleeve-' + key, MeshLambertMaterial, { color: new Color(c.colour) }, 1),
-        link: c.linkDashed ? dashedMaterial('link-' + key, c.colour, c.linkOpacity, 0.5, 0.35) : rimMaterial('link-' + key, c.colour, c.linkOpacity),
+        sleeve: fadingMaterial('sleeve-' + key, MeshLambertMaterial, { color: new Color(colour) }, 1),
+        link: c.linkDashed ? dashedMaterial('link-' + key, colour, c.linkOpacity, 0.5, 0.35) : rimMaterial('link-' + key, colour, c.linkOpacity),
       };
-      strengthMaterials.set(strength, pair);
+      strengthMaterials.set(rival.rank, pair);
     }
     return pair;
   }
@@ -2841,7 +2858,7 @@ export function createInspectionLayer(options) {
       clarity.previewFelled += 1;
       continue;
     }
-    const mats = strengthMaterialsFor(rivalStrengthOf(c));
+    const mats = strengthMaterialsFor(c);
     if (isNumber(t.crownBaseM) && t.crownBaseM > 0) {
       const r = Math.max(0.1, (isNumber(t.dbhCm) ? t.dbhCm / 200 : 0.1) * 1.18);
       const sleeve = new Mesh(unitCylinder, mats.sleeve);
@@ -3469,7 +3486,7 @@ export function inspectOverlayMarkup(input = {}) {
 // The Inspect Stand overlay: only the SVG layer over the stand canvas (markers, callouts, tags, hover readout). Since
 // the inspection HUD cleanup (2026-12-11) it adds NO controls or notes to the page: the large floating panel of Floor light /
 // Tags / Spread / Crop top buttons and its long key note covered the Crop Tree and its rivals, so it is gone. What is left on
-// the page is the compact "Inspecting ..." pill with its Close button (multi.html); tags are toggled with T, the floor light is
+// the page is the compact "Inspecting ..." pill with its Close button (multi.html); tags are toggled with Shift + T, the floor light is
 // chosen in the Overlays menu, and the spread is fixed at PATCH_BLOW_UP.open.
 // options: { host (the stand view container), state: { lightMode, lightAvailable, tagMode, blowUp } }. Without a DOM
 // (Node) it draws nothing but still lays the overlay out, so update() can be tested. dispose() removes everything it added.

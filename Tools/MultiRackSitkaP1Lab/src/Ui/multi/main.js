@@ -197,10 +197,11 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       bar.insertBefore(key, byId('crop-inspect-context'));
     }
     const items = STAND_INSPECTION_RING_LEGEND.filter((entry) => keys.includes(entry.key));
-    key.replaceChildren(...items.map(({ label, colour, dashed }) => {
+    key.replaceChildren(...items.map(({ key, label, colour, dashed }) => {
       const icon = svg('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' });
       icon.append(svg('circle', { cx: 6, cy: 6, r: 4.5, fill: 'none', stroke: colour, 'stroke-width': 1.5,
         'stroke-dasharray': dashed ? '3 2' : null }));
+      if (key === 'crop') icon.append(svg('circle', { cx: 6, cy: 6, r: 2.5, fill: 'none', stroke: colour }));
       return el('li', null, icon, label);
     }));
   }
@@ -980,16 +981,17 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
 
   function candidateHaloLists() {
     const c = currentCandidates();
+    const active = (entry) => entry.areaId === state.activeRackId;
     return {
-      crop: c && state.candidateFilter.crop ? c.crop : [],
-      habitat: c && state.candidateFilter.habitat ? c.habitat : [],
+      crop: c && state.candidateFilter.crop ? c.crop.filter(active) : [],
+      habitat: c && state.candidateFilter.habitat ? c.habitat.filter(active) : [],
     };
   }
 
-  // The inspection's Habitat ring key also uses the unfiltered engine candidates from the drawn racks.
+  // Inspection also shows potential habitat trees, only in the active rack.
   function inspectCandidatesIn(areaId) {
     const c = currentCandidates();
-    const of = (list) => Object.freeze(c ? list.filter((e) => e.areaId === areaId) : []);
+    const of = (list) => Object.freeze(c && areaId === state.activeRackId ? list.filter((e) => e.areaId === areaId) : []);
     return Object.freeze({ crop: of(c ? c.crop : []), habitat: of(c ? c.habitat : []) });
   }
 
@@ -1374,16 +1376,15 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   }
 
   // ---- 2.5D overhead snap (T) ---------------------------------------------------------------------------------------------
-  // Camera only: the renderer tilts between its 40-degree view and straight down; the selection, hover target, Work Plan
-  // marks and map coordinates are untouched and nothing is re-read.
-  function toggleOverheadView() {
+  function showOverheadView() {
     if (!standViewAvailable) return;
     closeCropInspection({ quiet: true });
-    state.overheadView = !state.overheadView;
-    const cam = mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.OVERHEAD, on: state.overheadView });
+    const tree = treeIn(state.areaId, selectedId());
+    state.overheadView = true;
+    const cam = mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.OVERHEAD, on: true, xM: tree?.xm, zM: tree?.zm });
     renderMapControls(cam);
     renderOverheadButton();
-    announce(state.overheadView ? 'Overhead view: looking straight down.' : 'Angled view restored.');
+    announce(tree ? 'Overhead view centred on the selected tree.' : 'Overhead view of the whole stand.');
   }
 
   function resetStandView() {
@@ -2136,6 +2137,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     renderCommandGate();
     renderMapControls(mapRenderer.getCameraState());
     renderCandidateTools();
+    byId('active-rack').textContent = 'Active ' + rackName(state.activeRackId);
     renderOverheadButton();
     renderInspection();
     // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
@@ -3291,7 +3293,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     // T: overhead snap.
     overhead(shortcut, event) {
       event.preventDefault();
-      toggleOverheadView();
+      showOverheadView();
     },
     // I: open the Stand Inspection on the selected living tree, or close it again (the same toggle as a middle click).
     inspect(shortcut, event) {
@@ -3513,6 +3515,15 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     // Top-right panel buttons.
     byId('workplan-open').addEventListener('click', () => { showPane('plan'); byId('plan-heading').focus(); });
     // Slice 4: the In-Game Encyclopedia and its ways in (top bar, Tree tab species link, tutorial deep link, explanation link).
+    // Keep the shared encyclopedia article aligned with the label in this workspace's History charts.
+    const article = byId('ency-article');
+    new MutationObserver(() => {
+      for (const paragraph of article.querySelectorAll('p')) {
+        if (/quadratic mean DBH/i.test(paragraph.textContent)) {
+          paragraph.textContent = paragraph.textContent.replace(/quadratic mean DBH/gi, 'Mean DBH');
+        }
+      }
+    }).observe(article, { childList: true, subtree: true });
     initEncyclopedia({ readTutorial: tutorialDiscoveryState, onOpenChange: onEncyclopediaOpenChange });
     byId('encyclopedia-open').addEventListener('click', openEncyclopediaFromTopBar);
     byId('insp-summary').addEventListener('click', (event) => {
@@ -3652,7 +3663,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       if (pill) showArea(pill.getAttribute('data-strip-lane'));
     });
     byId('lane-mode-toggle').addEventListener('click', toggleSingleLaneMode);
-    byId('view25d-overhead').addEventListener('click', toggleOverheadView);
+    byId('view25d-overhead').addEventListener('click', showOverheadView);
     byId('cand-crop-toggle').addEventListener('click', () => onCandidateToggle('crop'));
     byId('cand-habitat-toggle').addEventListener('click', () => onCandidateToggle('habitat'));
     makeMapFocusable();

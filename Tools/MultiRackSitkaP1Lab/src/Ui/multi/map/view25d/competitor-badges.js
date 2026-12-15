@@ -14,7 +14,7 @@
 // next draw recompiled and relinked the shader); the layer then only points its atlas uniform at its own texture and lets go
 // of it on dispose. Without options.material the layer owns a material of its own and disposes it.
 //
-// This module imports only the vendored Three.js.
+import { COMPETITOR_COLOURS } from '../contract.js';
 import { CanvasTexture, ClampToEdgeWrapping, InstancedBufferAttribute, InstancedMesh, LinearFilter, Matrix4, NoColorSpace, PlaneGeometry, ShaderMaterial, Vector2 } from './vendor/three.module.min.js';
 
 export const COMPETITOR_BADGE = Object.freeze({
@@ -23,13 +23,6 @@ export const COMPETITOR_BADGE = Object.freeze({
   tilePx: 96,
   // Height of the badge anchor above the tree's drawn top (metres): above the overhead marks and connector arcs.
   liftM: 1.6,
-  // Fill / rim / number colours per state (high contrast on canopy and on pale ground alike).
-  states: Object.freeze({
-    competitor: Object.freeze({ fill: '#10171a', rim: '#f4f1e8', text: '#ffffff' }),
-    draft: Object.freeze({ fill: '#e8742a', rim: '#ffffff', text: '#ffffff' }),
-    pending: Object.freeze({ fill: '#10171a', rim: '#f2b134', text: '#ffd36b' }),
-    approved: Object.freeze({ fill: '#10171a', rim: '#9cc7ec', text: '#d9ecff' }),
-  }),
   font: '700 {px}px system-ui, "Segoe UI", Roboto, Arial, sans-serif',
   renderOrder: 45,
 });
@@ -42,7 +35,7 @@ export function competitorBadgeRecords(competition, anchors) {
   competition.topFive.forEach((entry, index) => {
     const a = entry && anchors.get(entry.treeId);
     if (!a) return;
-    const state = COMPETITOR_BADGE.states[a.state] ? a.state : 'competitor';
+    const state = ['draft', 'pending', 'approved'].includes(a.state) ? a.state : 'competitor';
     out.push(Object.freeze({ rank: index + 1, treeId: entry.treeId, targetTreeId: competition.targetTreeId, state,
       blockedReason: entry.blockedReason || null, x: a.x, y: a.topY + COMPETITOR_BADGE.liftM, z: a.z, topY: a.topY }));
   });
@@ -76,18 +69,18 @@ function defaultCanvas(width, height) {
 }
 
 // Draws one round badge (filled disc, rim, centred bold number) into the atlas tile at column `col`.
-function drawBadge(ctx, col, rank, style) {
+function drawBadge(ctx, col, rank, state) {
   const S = COMPETITOR_BADGE.tilePx;
   const cx = col * S + S / 2, cy = S / 2, r = S / 2 - 4;
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fillStyle = style.fill;
+  ctx.fillStyle = COMPETITOR_COLOURS[rank - 1];
   ctx.fill();
   ctx.lineWidth = S * 0.085;
-  ctx.strokeStyle = style.rim;
+  ctx.strokeStyle = state === 'draft' ? '#ffffff' : '#10171a';
   ctx.stroke();
-  ctx.fillStyle = style.text;
+  ctx.fillStyle = '#10171a';
   ctx.font = COMPETITOR_BADGE.font.replace('{px}', String(Math.round(S * 0.56)));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -142,7 +135,7 @@ export function createCompetitorBadgeLayer(records, options = {}) {
   const sharedMaterial = options.material || null;
   let texture = null, geometry = null, material = null, mesh = null;
   if (ctx) {
-    recs.forEach((r, i) => drawBadge(ctx, i, r.rank, COMPETITOR_BADGE.states[r.state]));
+    recs.forEach((r, i) => drawBadge(ctx, i, r.rank, r.state));
     texture = new CanvasTexture(canvas);
     texture.colorSpace = NoColorSpace; // sRGB canvas values written straight out (same convention as the MG badge atlas)
     texture.generateMipmaps = false;

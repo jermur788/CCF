@@ -105,10 +105,10 @@ await check('R3 buildStandScene draws the candidate rings with the ring geometry
 await check('R4 inside the Stand Inspection, potential Crop / Habitat (candidate) rims are solid and unfilled in the same bright colours', () => {
   const t = src('map/view25d/turntable.js');
   assert.match(t, /potentialCrop: '#ffc23d',/);
-  assert.match(t, /potentialHabitat: '#7be89a',/);
+  assert.match(t, /potentialHabitat: '#6fbf73',/);
   assert.match(t, /\} else if \(key === 'potentialCrop' \|\| key === 'potentialHabitat'\) \{\n\s*pair = \{ fill: floorMaterial\('footprint-' \+ key, INSPECT_COLOURS\[key\], 0\), rim: rimMaterial\('rim-' \+ key, INSPECT_COLOURS\[key\], 1\), dashed: false \};/);
   assert.equal(parseInt('ffc23d', 16), g.MG_COLOURS.candidateAmber, 'same amber as the stand view');
-  assert.equal(parseInt('7be89a', 16), g.MG_COLOURS.candidateHabitatGreen, 'same green as the stand view');
+  assert.ok(src('map/view25d/adapter.js').includes("candidateHabitatHaloTop.color.set('#6fbf73')"));
 });
 
 await check('R5 (Repair 1, F-03) the Overlays candidate switches show solid, unfilled rings in the same bright colours', () => {
@@ -118,8 +118,7 @@ await check('R5 (Repair 1, F-03) the Overlays candidate switches show solid, unf
   assert.ok(crop && habitat, 'both swatch rules exist');
   assert.match(crop[1], /border: 2px solid #ffc23d;/);
   assert.equal(parseInt('ffc23d', 16), g.MG_COLOURS.candidateAmber);
-  assert.match(habitat[1], /border-color: #7be89a;/);
-  assert.equal(parseInt('7be89a', 16), g.MG_COLOURS.candidateHabitatGreen);
+  assert.match(habitat[1], /border-color: #6fbf73;/);
   assert.ok(!/dashed/.test(habitat[1]) && !/background/.test(crop[1] + habitat[1]), 'solid and unfilled');
   assert.ok(!/#f0a63a/.test(crop[1]) && !/#3f9b54/.test(habitat[1]), 'the old colours are gone from the swatches');
 });

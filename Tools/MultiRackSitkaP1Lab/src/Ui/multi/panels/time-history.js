@@ -652,8 +652,8 @@ import { showPane } from './work-plan.js';
     }
     const charts = [
       lineChart({ key: 'basal', title: 'Basal area', unit: 'm²/ha (whole woodland)', series: [{ label: 'Recorded basal area', cls: 's1', points: sawtooth('basalAreaM2PerHa') }] }),
-      lineChart({ key: 'qmd', title: t.diameterMetricLabel || 'Quadratic mean DBH', unit: 'cm', series: [{ label: 'Recorded quadratic mean DBH', cls: 's2', points: sawtooth('quadraticMeanDbhCm') }],
-        note: t.diameterMetricNote }),
+      lineChart({ key: 'qmd', title: 'Mean DBH', unit: 'cm', series: [{ label: 'Recorded Mean DBH', cls: 's2', points: sawtooth('quadraticMeanDbhCm') }],
+        note: t.diameterMetricNote?.replace(/quadratic mean DBH/gi, 'Mean DBH') }),
       lineChart({ key: 'living', title: 'Living stems', unit: 'trees', series: [{ label: 'Recorded living stems', cls: 's3', points: sawtooth('livingCount') }] }),
     ];
     if (t.years.some((yr) => typeof yr.regenerationAbundance === 'number')) {
@@ -687,7 +687,7 @@ import { showPane } from './work-plan.js';
       deadwood ? el('span', null, provPill(deadwood.provenance || 'CURRENT'), ' Deadwood now (Year ' + deadwood.asOfYear + '): ' +
         plural(deadwood.count, 'record', 'records') + (typeof deadwood.volumeM3 === 'number' ? ' · ' + fixed(deadwood.volumeM3, 2) + ' m³' : '') + '. ') : null,
       // Repair 2: the server's deadwood note talks about Money On; Demo 1 shows the whole-woodland note only.
-      (scopeShowsMoney() ? t.deadwoodNote + ' ' : '') + t.wholeWoodlandNote));
+      (scopeShowsMoney() ? t.deadwoodNote + ' ' : '') + t.wholeWoodlandNote?.replace(/quadratic mean DBH/gi, 'Mean DBH')));
     nodes.push(el('p', { class: 'small-note' }, 'Select a year in the list or click a chart to see that year. Thinning marks show executed Fell work only, not pending or approved plans.'));
     return nodes;
   }
@@ -731,7 +731,7 @@ import { showPane } from './work-plan.js';
     parts.push(el('div', { class: 'yr-grid' },
       pairedBars('Basal area', 'm²/ha', bar('basalAreaM2PerHa'), 2),
       pairedBars('Living stems', 'trees', bar('livingCount'), 0),
-      pairedBars(t.diameterMetricLabel || 'Quadratic mean DBH', 'cm', bar('quadraticMeanDbhCm'), 1)));
+      pairedBars('Mean DBH', 'cm', bar('quadraticMeanDbhCm'), 1)));
     const counts = yr.executedActions || {};
     const facts = [
       ['Work executed in Year ' + Y, formatActionSummary(counts)],

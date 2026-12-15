@@ -1,4 +1,5 @@
 // S0c provenance: panels/fell-draft.js [L4] — section(s) 13 from multi.js
+import { COMPETITOR_COLOURS } from '../map/contract.js';
 import { addAvailability, announce, applyPayload, call, currentFence, fenceOfView, lockCommands, mutationBudgetDetail, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
 import { el, fixed, label, listIds, plural, setIconLabel } from '../dom.js';
 import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, recordMarkUndo, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
@@ -129,7 +130,7 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
             const meta = spTag + ' · ' + fixed(n.dbhCm, 1) + ' cm · ' + fixed(n.sharePercent, 1) + '%';
             const fill = el('span', { class: 'comp-bar-fill' });
             fill.style.setProperty('--share', (maxShare > 0 && Number.isFinite(n.sharePercent) ? Math.round(1000 * n.sharePercent / maxShare) / 10 : 0) + '%');
-            return el('li', { class: 'comp-row' + (ticked ? ' chosen' : '') + (why ? ' blocked' : '') },
+            const row = el('li', { class: 'comp-row' + (ticked ? ' chosen' : '') + (why ? ' blocked' : '') },
               el('label', why ? { title: 'Competitor ' + (index + 1) + ' · ' + treeLabel(n.treeId) + ' · ' + why + ' · ' + meta } : null, input,
                 el('span', { class: 'comp-id' }, el('span', { class: 'rank' }, String(index + 1)), el('span', { class: 'mono' }, treeLabel(n.treeId))),
                 el('span', { class: 'comp-num comp-dist' }, fixed(n.distanceM, 2) + ' m'),
@@ -140,6 +141,8 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
                   why ? el('span', { 'aria-hidden': 'true' }, ' · ') : null,
                   el('span', { class: 'comp-meta' }, meta),
                   el('span', { class: 'comp-bar', 'aria-hidden': 'true' }, fill))));
+            row.style.setProperty('--rank-colour', COMPETITOR_COLOURS[index]);
+            return row;
           })));
       }
       more.push(el('p', { class: 'competition-totals' }, 'Current total crowding ' + fixed(report.currentTotal, 4) +

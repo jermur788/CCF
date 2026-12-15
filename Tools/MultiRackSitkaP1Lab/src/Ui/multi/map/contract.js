@@ -157,6 +157,9 @@
  * @property {() => MapCameraState} getCameraState
  */
 
+// Display order follows the engine's top five, strongest first.
+export const COMPETITOR_COLOURS = Object.freeze(['#d94848', '#e66c37', '#f09336', '#f2b84b', '#eed268']);
+
 export const MAP_RENDERER_METHODS = Object.freeze([
   'mount',
   'render',
@@ -185,7 +188,7 @@ export const MAP_CAMERA_COMMANDS = Object.freeze({
   SYNC: 'sync',
   SET: 'set',
   // UI & map controls. focus: {kind, areaId, u, v, xM, zM, elevationM} centres the view on one recorded tree position
-  // without changing the view angle. overhead: {kind, on} tilts a 3D view between its angled default and straight down
+  // without changing the view angle. overhead: {kind, on, xM?, zM?} looks down at a tree or fits the stand.
   FOCUS: 'focus',
   OVERHEAD: 'overhead',
 });

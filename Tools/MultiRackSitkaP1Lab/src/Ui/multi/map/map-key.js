@@ -365,12 +365,12 @@ function baseLegendEntries(spec) {
       ...legendCrown('sessile-oak', 1.0),
       svg('circle', { class: 'legend-habitat-ring-edge', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.42 }),
       svg('circle', { class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.28 })] },
-    { key: 'crop-candidate', name: 'Crop candidate', short: 'Crop cand.', description: 'Soft gold halo · a stem the simulator suggests (G or Overlays)', draw: () => [
+    { key: 'crop-candidate', name: 'Crop candidate', short: 'Crop cand.', description: 'Amber ring · a stem the simulator suggests (G or Overlays)', draw: () => [
       ...legendCrown('sitka-spruce', 1.0),
-      svg('circle', { class: 'legend-candidate-ring is-crop', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.22, 'stroke-dasharray': '0.45 0.3' })] },
-    { key: 'habitat-candidate', name: 'Habitat candidate', short: 'Habitat cand.', description: 'Dashed green halo · a stem worth keeping for wildlife (G or Overlays)', draw: () => [
+      svg('circle', { class: 'legend-candidate-ring is-crop', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.22 })] },
+    { key: 'habitat-candidate', name: 'Habitat candidate', short: 'Habitat cand.', description: 'Light green ring · a stem worth keeping for wildlife (G or Overlays)', draw: () => [
       ...legendCrown('sitka-spruce', 1.0),
-      svg('circle', { class: 'legend-candidate-ring is-habitat', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.22, 'stroke-dasharray': '0.45 0.3' })] },
+      svg('circle', { class: 'legend-candidate-ring is-habitat', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.22 })] },
     { key: 'reference', name: 'Reference · R / Comp. 1–5', short: 'Ref · R', description: 'Pinned reference & top 5', draw: (item, mpp) => [...legendCrown('sitka-spruce', 1.0), ...referenceMarks(item, mpp)] },
     { key: 'fell', name: 'Fell', short: 'Fell', description: 'Work Plan action: fell this tree', draw: () => legendUse('ccf-action-fell', 1.5) },
     { key: 'prune', name: 'Prune', short: 'Prune', description: 'Work Plan action: one pruning lift', draw: () => legendUse('ccf-action-prune', 1.5) },

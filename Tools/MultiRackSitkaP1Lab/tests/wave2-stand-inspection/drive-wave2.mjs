@@ -5,7 +5,7 @@
 //
 //   W1 candidate rings: with Show Crop Candidates on, the stand draws the candidate ring layer and no 10 m spacing ring
 //      (the outer dashed ring) even on the tutorial Crop Tree step that used to ask for it; screenshot for the look.
-//   W2 tutorial: mark -> habitat -> inspect -> wave1 advance on real actions; the inspect card fits without scrolling.
+//   W2 tutorial: mark -> habitat -> inspect -> first release advance on real actions; the inspect card fits without scrolling.
 //   W3 I opens Stand Inspection; nothing on the page is inert; a competitor tick and Add to Fell plan work inside it and
 //      the inspection stays open; Esc closes it with one press, the bar hiding in the same task as the key.
 //   W4 a middle click on the Crop Tree opens it again with no page scroll; one click on Close ends it at once.
@@ -386,7 +386,7 @@ async function runViewport(scratch, width, height) {
       const one = (id) => { const cs = getComputedStyle(document.querySelector('#' + id + ' .pop-switch-text'), '::before');
         return { color: cs.borderTopColor, style: cs.borderTopStyle, width: cs.borderTopWidth, fill: cs.backgroundColor }; };
       return { crop: one('cand-crop-toggle'), habitat: one('cand-habitat-toggle'),
-        expected: { crop: rgb(g.MG_COLOURS.candidateAmber), habitat: rgb(g.MG_COLOURS.candidateHabitatGreen) } }; })()`);
+        expected: { crop: rgb(g.MG_COLOURS.candidateAmber), habitat: rgb(0x6fbf73) } }; })()`);
     info('candidate switch swatches', swatches);
     const unfilled = (f) => f === 'rgba(0, 0, 0, 0)' || f === 'transparent';
     check('R1', swatches.crop.color === swatches.expected.crop && swatches.crop.style === 'solid' && unfilled(swatches.crop.fill) &&
@@ -400,7 +400,7 @@ async function runViewport(scratch, width, height) {
       'no outer dashed 10 m spacing ring, even on the tutorial Crop Tree step that used to ask for it', rings);
     await keepShot('candidate-rings');
 
-    // ---- W2 tutorial: mark the Crop Tree, complete hand release (mark) and Habitat Tree, then inspect -> wave1 ------------
+    // ---- W2 tutorial: mark the Crop Tree, complete hand release (mark) and Habitat Tree, then inspect -> first release ------------
     await wait(`!document.getElementById('crop-button').disabled && document.getElementById('crop-button').getClientRects().length`, 'crop button', 20000);
     const cropId = await js(`(async () => (${STORE}).selectedId())()`);
     const areaId = await js(`(async () => (${STORE}).state.areaId)()`);
@@ -423,17 +423,19 @@ async function runViewport(scratch, width, height) {
     await idle();
     await h.waitStep('inspect', 30000);
     const habitatId = await js(`(async () => (${STORE}).selectedId())()`);
-    // Re-select the Crop Tree on screen so Stand Inspection can open on it.
+    // At 720p the first candidate is behind the lesson card. Minimise it to make the physical pick.
+    if (width === 1280) await click('#tutorial-dock-toggle');
     const cropPointForInspect = await until(() => h.treePoint(areaId, cropId), 'Crop Tree on screen for inspect', 15000);
     await p.mouse(cropPointForInspect, 'left');
     await wait(`(async () => (${STORE}).selectedId() === ${S(cropId)})()`, 'Crop Tree re-selected', 15000);
     await wait(`!document.getElementById('crop-inspect-open').hidden`, 'Inspect in the stand button shown', 15000);
+    if (width === 1280) await click('#tutorial-dock-toggle');
     await pause(400);
     const inspectCard = await js(`document.getElementById('learn-step').textContent`);
     const inspectFit = await h.cardFit();
     const cue = await h.highlight();
     info('inspect step card', { inspectFit, cue, text: inspectCard.slice(0, 400) });
-    check('W2', /press I, or middle-click it, to open Stand Inspection/.test(inspectCard) && /Stand Inspection/.test(inspectCard) && !/\blane\b|\barea\b/i.test(inspectCard.replace(/basal area/gi, '')),
+    check('W2', /press I, middle-click the tree, or choose Inspect/.test(inspectCard) && /Stand Inspection/.test(inspectCard) && !/\blane\b|\barea\b/i.test(inspectCard.replace(/basal area/gi, '')),
       'the inspect step names I, the middle click and Stand Inspection, in rack terms', inspectCard.slice(0, 200));
     check('W2', inspectFit.inViewport && inspectFit.scrollsBy === 0, 'the inspect step card fits without scrolling', inspectFit);
     check('W2', cue.length === 1 && cue[0] === '#crop-inspect-open', 'the next-action cue points at Inspect in the stand', cue);
@@ -444,8 +446,8 @@ async function runViewport(scratch, width, height) {
     let ins = await h.inspection();
     check('W3', ins.active && ins.barShown && ins.pageOpen && ins.treeId === cropId, 'I opens the Stand Inspection on the selected Crop Tree', ins);
     check('W3', ins.inert === 0, 'nothing on the page is inert while the inspection is open', ins);
-    await h.waitStep('wave1', 20000);
-    check('W2', (await h.domStep()) === 'wave1', 'opening the inspection completes the inspect step (now on wave1)');
+    await h.waitStep('rack1-first-release', 20000);
+    check('W2', (await h.domStep()) === 'rack1-first-release', 'opening the inspection advances to the Rack 1 release step');
     const key = await js(`(async () => {
       const t = await import(new URL('multi/map/view25d/turntable.js', location.href).href);
       const d = ${DIAG};
@@ -488,6 +490,7 @@ async function runViewport(scratch, width, height) {
     check('W3', !ins.active && !ins.barShown && !ins.pageOpen && escLag !== null && escLag < 50,
       'one Esc ends the inspection at once (bar hidden within the key task, renderer inactive)', { ins, escLagMs: escLag });
 
+    if (width === 1280) await click('#tutorial-dock-toggle');
     await click('#zoom-fit');
     const habitatPoint = await until(() => h.treePoint(areaId, habitatId), 'Habitat Tree on screen', 15000);
     await p.mouse(habitatPoint, 'left');
@@ -561,6 +564,12 @@ async function runViewport(scratch, width, height) {
     const fitLag = await h.exitLagMs();
     check('W5', !ins.active && !ins.barShown && fitLag !== null && fitLag < 50, 'one click on Fit ends the inspection at once and returns to the stand view', { ins, fitLagMs: fitLag, camBefore });
 
+    // Right-click follows the active candidate type. Leave the Habitat overlay before testing Crop.
+    if (await js(`(async () => (${STORE}).state.candidateFilter.habitat)()`)) {
+      await click('#overlays-toggle');
+      await click('#cand-habitat-toggle');
+      await click('#overlays-close');
+    }
     // ---- W6 right-click Crop toggle unchanged -----------------------------------------------------------------------------
     const other = await js(`(async () => { const st = ${STORE}; const a = st.state.view.areas.find((x) => x.areaId === ${S(areaId)});
       const pend = new Set(st.state.view.pending.map((o) => o.treeId));

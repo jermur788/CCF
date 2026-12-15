@@ -126,13 +126,14 @@ async function replay(p, pass) {
   await key(p, 't');
   await p.wait(diag('d.camera.overhead && !d.camera.snap.animating'), 'overhead snap settled');
   const overhead = await camera(p);
-  // Playtest controls pass (2026-12-14): overhead fits the stand footprint (closer than the angled fit, at most 2x).
-  assert.ok(overhead.zoom > 1 && overhead.zoom <= 2, 'overhead footprint zoom ' + overhead.zoom);
+  // The earlier candidate overlay selected a tree without moving the camera.
+  const selected = await p.js(store('m.treeIn(s.areaId, m.selectedId())'));
   assert.ok(overhead.polarAngleDeg < 1);
-  assert.deepEqual(overhead.target, fitted.target);
+  assert.ok(Math.abs(overhead.target[0] - selected.xm) < 0.01 && Math.abs(overhead.target[2] + selected.zm) < 0.01);
+  assert.ok(overhead.zoom > 2);
   await layout(p);
   await shot(p, 'overhead-fit');
-  pass('T zooms out to the whole-stand overhead preset (footprint fit)');
+  pass('T centres the selected candidate overhead');
 
   await key(p, 'r');
   assert.deepEqual(await camera(p), fitted);

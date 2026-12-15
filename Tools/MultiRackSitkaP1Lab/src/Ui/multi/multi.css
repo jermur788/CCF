@@ -393,20 +393,14 @@ label { display: block; margin-bottom: .25rem; color: var(--muted); font-size: .
 .comp-rows > .comp-row > label { grid-template-rows: auto auto; row-gap: 0; }
 .comp-row input { grid-row: 1 / span 2; }
 .comp-id { display: block; grid-column: 2; grid-row: 1; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
-.comp-id .rank { margin-right: .35rem; color: var(--gold-edge); font-style: italic; font-weight: 700; }
+.comp-id .rank { margin-right: .35rem; color: var(--rank-colour); font-weight: 800; }
 .comp-dist { grid-column: 3; grid-row: 1; }
 .comp-ci { grid-column: 4; grid-row: 1 / span 2; }
 .comp-line { display: block; grid-column: 2 / span 2; grid-row: 2; min-width: 0; overflow: hidden; color: var(--muted); font-size: .72rem; white-space: nowrap; text-overflow: ellipsis; }
 .comp-why { color: var(--pending); font-weight: 600; }
 .comp-num { text-align: right; font-variant-numeric: tabular-nums; font-size: .84rem; }
 .comp-strength { display: block; color: var(--muted); font-size: .68rem; }
-/* Stage 1 playtest polish: the rival strength labels use exactly the Stand Inspection colours (map/view25d/turntable.js
-   RIVAL_CODING: Strong #e2603e, Moderate #e9a83b, Low #86c3cc), so the panel and the inspection read the same. The word is
-   always shown too, so the strength never relies on colour alone. */
-:root { --rival-strong: #e2603e; --rival-moderate: #e9a83b; --rival-low: #86c3cc; }
-.comp-strength.strength-strong { color: var(--rival-strong); font-weight: 700; }
-.comp-strength.strength-moderate { color: var(--rival-moderate); font-weight: 600; }
-.comp-strength.strength-low { color: var(--rival-low); }
+.comp-row .comp-strength { color: var(--rank-colour); font-weight: 600; }
 .add-row { display: flex; align-items: center; gap: .5rem; }
 .add-row .add-button { flex: 1 1 auto; width: auto; padding: .45rem .6rem; white-space: nowrap; }
 .add-row .link-button { flex: none; }
@@ -1416,16 +1410,17 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 /* The species-first hover pill and the display-only crown opacity and overhead controls. */
 .view25d-hover { position: absolute; z-index: 2; margin: 0; padding: .2rem .55rem; border: 1px solid rgba(241, 213, 142, .55); border-radius: 6px; background: rgba(8, 16, 26, .92); color: #f4ecd2; font-size: .82rem; font-weight: 650; white-space: nowrap; pointer-events: none; }
 .view25d-hover[hidden] { display: none; }
+#active-rack { align-self: center; padding: .3rem .6rem; border-radius: 999px; background: #12302b; color: #eef3e6; white-space: nowrap; font-size: .8rem; font-weight: 700; }
 .view25d-tools.ov-pill { display: flex; flex-wrap: nowrap; gap: 2px; padding: 3px; }
 /* Crop Tree inspection inside the 2.5D stand view (display only): one compact pill (what is inspected + Close) over the map,
    below the top pills; the stand view frames the trees below it. The panels round the map stay where they are and stay live
-   (Wave 2: nothing is made inert). No control panel or key note: the wheel zooms, T toggles tags and the floor light
+   (Wave 2: nothing is made inert). No control panel or key note: the wheel zooms, Shift+T toggles tags and the floor light
    lives in Overlays. */
 .ov-inspect { top: 58px; left: 50%; align-items: center; width: max-content; max-width: min(30rem, calc(100% - 24px)); transform: translateX(-50%); }
 .ov-inspect[hidden] { display: none; }
 /* While the inspection bar is open, the top-centre pills (Reference / draft choices, map status, tutorial prompt) drop below
-   it so the centred bar never covers them on a narrow map (1280×720). */
-body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 144px; }
+   the wrapped legend with a small gap on a narrow map (1280×720). */
+body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 152px; }
 .crop-inspect-pill { display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 8px; padding: 4px 6px 4px 12px; }
 .crop-inspect-heading { margin: 0; overflow: hidden; font-family: var(--font-display); font-size: .92rem; font-weight: 500; line-height: 1.2; white-space: nowrap; text-overflow: ellipsis; }
 .crop-inspect-close { min-height: 30px; padding: 0 .85rem; border-radius: 999px; font-weight: 700; }
@@ -1763,8 +1758,7 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .workspace.fullscreen #tree-panel #competition-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; margin: .7rem 0 .4rem; font-family: var(--font-display); font-size: 1.15rem; font-weight: 600; }
 .workspace.fullscreen #tree-panel .comp-sub { margin-left: auto; color: var(--muted); font-family: var(--font-body); font-size: .74rem; font-weight: 500; }
 .comp-bar { display: inline-block; flex: none; width: 3.6rem; height: 5px; overflow: hidden; border-radius: 3px; background: rgba(238, 243, 230, .12); vertical-align: middle; }
-.comp-bar-fill { display: block; width: var(--share, 0%); height: 100%; border-radius: 3px; background: var(--muted); }
-.comp-row.chosen .comp-bar-fill { background: var(--draft); }
+.comp-bar-fill { display: block; width: var(--share, 0%); height: 100%; border-radius: 3px; background: var(--rank-colour); }
 .comp-line .comp-bar { margin-left: .4rem; }
 /* Fixed foot of the Tree tab: Add N to Fell plan (butter), Clear and the draft note. */
 .workspace.fullscreen .add-dock { position: sticky; bottom: 0; z-index: 2; margin: .4rem -.25rem 0 -.55rem; padding: .7rem .8rem .75rem; border-top: 1px solid var(--edge); background: var(--side-bg); }
@@ -1849,6 +1843,9 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .work-plan-orders-collapse > summary:focus-visible { outline: 2px solid var(--gold-edge); outline-offset: -2px; }
 .work-plan-orders-collapse[open] > summary { margin-bottom: .35rem; }
 #pane-plan .plan-commit-bar { display: grid; flex: none; grid-template-columns: minmax(0, 1fr); gap: .35rem; margin: 0; padding: .7rem 1rem .8rem; border-top: 1px solid var(--edge); background: var(--plan-overlay-bg); }
+/* Keep approval controls fixed above the scrollable orders, with basal area in the first metric row. */
+#pane-plan .plan-sheet:has([data-plan-state="approved"]) .plan-sheet-body { order: 1; }
+#pane-plan .plan-sheet:has([data-plan-state="approved"]) [data-metric="basal"] { order: -1; }
 #pane-plan .plan-commit-actions { justify-content: stretch; }
 #pane-plan .plan-commit-actions button { flex: 1 1 auto; min-height: 44px; border-radius: 999px; font-weight: 700; }
 #pane-plan #approve { border-color: var(--approved); background: var(--approved); color: #071928; }
@@ -2061,7 +2058,7 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 /* The candidate switches carry the stand view's own candidate ring colours as a small solid, unfilled ring (Wave 2: bright
    amber Crop, bright green Habitat; geometry.js MG_COLOURS.candidateAmber / candidateHabitatGreen). */
 .ov-pop .cand-toggle .pop-switch-text::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: .5rem; border: 2px solid #ffc23d; border-radius: 50%; vertical-align: -1px; }
-.ov-pop .cand-habitat .pop-switch-text::before { border-color: #7be89a; }
+.ov-pop .cand-habitat .pop-switch-text::before { border-color: #6fbf73; }
 .ov-pop .cand-crop[aria-pressed="true"], .ov-pop .cand-habitat[aria-pressed="true"] { background: transparent; color: var(--text); box-shadow: none; }
 /* Single rack | All racks: one button (M toggles it too); aria-pressed = single-rack view. */
 .ov-pop .rack-view-toggle { display: flex; gap: 2px; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 3px; border: 1px solid var(--edge); border-radius: 999px; background: transparent; }
@@ -2480,10 +2477,10 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .d1-plan .d1-plan-dim { fill: var(--map-grid-label); stroke: var(--map-label-halo); paint-order: stroke; stroke-linejoin: round; font-family: var(--font-body); font-weight: 700; }
 /* Map Key (Unified Woodland View): Habitat Tree ring = a --panel-3 green band on a light --muted edge; Crop candidate = --crop. */
 .legend-habitat-ring-edge { fill: none; stroke: var(--muted); }
-.legend-habitat-ring { fill: none; stroke: var(--panel-3); }
+.legend-habitat-ring { fill: none; stroke: #3f9b54; }
 .legend-candidate-ring { fill: none; }
-.legend-candidate-ring.is-crop { stroke: var(--crop); }
-.legend-candidate-ring.is-habitat { stroke: var(--muted); }
+.legend-candidate-ring.is-crop { stroke: #ffc23d; }
+.legend-candidate-ring.is-habitat { stroke: #6fbf73; }
 @media (max-width: 1599px), (max-height: 900px) {
   dialog.demo1-builder { padding: 14px 18px 12px; }
   dialog.demo1-builder[open] { gap: 8px; }

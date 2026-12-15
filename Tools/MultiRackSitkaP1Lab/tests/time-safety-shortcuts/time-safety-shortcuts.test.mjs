@@ -1327,7 +1327,7 @@ check('I01 Inspect Stand open: 1-5 tick through the inspection key path, a Previ
   main.__setCropInspection({ treeId: 'C1', inerted: [] });
   try {
     for (const key of ['1', '3']) assert.ok(press({ key, code: 'Digit' + key }).defaultPrevented, key + ' ticks while the inspection is open');
-    // T inside the inspection: the stand view's capture-phase window listener takes it (Hover / Ranked tags) and stops it before
+    // Shift + T inside the inspection: the stand view's capture-phase window listener takes it (Hover / Ranked tags) and stops it before
     // the page sees it. This harness has no stand view, so only that source contract is checked here.
     const adapterSrc = srcOf('map/view25d/adapter.js');
     assert.match(adapterSrc, /if \(inspectStandKeyAction\(event, typing\) === 'toggle-tags'\) \{\n\s*event\.preventDefault\(\);\n\s*event\.stopPropagation\(\);/);
@@ -1403,7 +1403,7 @@ check('W2-K01 I is the Stand Inspection key: no Ctrl / Meta / Alt chord; the ? c
   assert.match(rows.get('Middle-click'), /Stand Inspection/);
   assert.match(rows.get('Right-click'), /^Right-clicking anywhere on the map toggles a mark on the currently selected tree/);
   assert.match(rows.get('Middle-click'), /Middle-click again to close it, like I/);
-  assert.match(rows.get('I'), /always opens on the same angled close-up/);
+  assert.match(rows.get('I'), /keeps your viewing angle/);
 });
 
 check('W2-K02 I opens inspection on an unmarked living tree and refuses an empty selection or a stump', () => {
@@ -1753,7 +1753,7 @@ checkAsync('W2-K15 bounce-out root cause: selecting a tree in another rack chang
   assert.match(adapter, /pendingFocusAreaId = keepCamera \? null : areaId;/);
 });
 
-checkAsync('W2-K16 overhead T zoom fits the stand footprint: closer than the angled fit, at most twice as close, never further out', async () => {
+checkAsync('W2-K16 overhead T zoom fits the stand footprint: up to twice as close, with room for an orbited long stand', async () => {
   const { overheadFitZoom, OVERHEAD_MAX_ZOOM_GAIN } = await import(adapterUrl);
   assert.equal(OVERHEAD_MAX_ZOOM_GAIN, 2);
   // Scenario 1 starter (40 x 40 m) and a 3-rack Builder stand (60 x 80 m) at 16:9, with the angled-fit half-heights
@@ -1767,7 +1767,8 @@ checkAsync('W2-K16 overhead T zoom fits the stand footprint: closer than the ang
   assert.ok(34.7 / s1 >= (40 * c + 40 * s) / 2, 'Scenario 1 footprint fits');
   assert.ok(61.9 / builder >= (80 * c + 60 * s) / 2, 'Builder footprint fits');
   assert.equal(overheadFitZoom({ spanX: 4, spanZ: 4 }, 16 / 9, 0, 34.7), 2, 'a tiny stand is capped at half the distance');
-  assert.equal(overheadFitZoom({ spanX: 400, spanZ: 400 }, 16 / 9, 0, 34.7), 1, 'never further out than the angled fit');
+  const longFit = overheadFitZoom({ spanX: 160, spanZ: 20 }, 16 / 9, Math.PI / 2, 75);
+  assert.ok(75 / longFit >= 80, 'a long stand turned end-on stays in the frame');
   assert.equal(overheadFitZoom(null, 1.6, 0, 30), 1);
 });
 

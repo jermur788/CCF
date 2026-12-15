@@ -335,7 +335,7 @@ export const STAGE_5 = Object.freeze({
       id: 'compare-0-50',
       kind: 'read',
       prompt: 'Compare Year 0 with Year 50.',
-      note: 'In History, compare the first recorded year with Year 50: basal area, quadratic mean DBH, living trees, and the thinnings in between. Be honest about what you see.\n\nYour Crop Trees should be far bigger, and the beech and oak you planted are a developing understorey—young trees climbing towards the middle of the canopy, not yet great mature oaks. Oak can live for centuries; at 50 years this woodland’s change is only well begun.',
+      note: 'In History, compare the first recorded year with Year 50: basal area, Mean DBH, living trees, and the thinnings in between. Be honest about what you see.\n\nYour Crop Trees should be far bigger, and the beech and oak you planted are a developing understorey—young trees climbing towards the middle of the canopy, not yet great mature oaks. Oak can live for centuries; at 50 years this woodland’s change is only well begun.',
       how: 'In History, keep Overview charts selected and read the lines from Year 0 to Year 50, then click a few recorded years to read what happened in them. Choose Finish Scenario 1 when you are ready.',
       why: 'Continuous-cover forestry is judged over decades. Seeing where the woodland started, and how slowly its next generation grows, is what sets your expectations for the decades still to come.',
       historyTip: true,

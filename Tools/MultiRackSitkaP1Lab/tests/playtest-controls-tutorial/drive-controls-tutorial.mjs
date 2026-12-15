@@ -2,8 +2,8 @@
 // Build the Release UI first. Usage:
 //   CCF_ANGLE=gl node tests/playtest-controls-tutorial/drive-controls-tutorial.mjs <external-evidence-dir> [1280x720] [1920x1080]
 // Part A, Woodland Builder mixed stand: a first click on a beech / oak outside the active rack keeps the camera; a real middle
-// click (with wheel and pointer jitter) toggles the Stand Inspection on the tree and from open ground; T fits the footprint;
-// repeated Inspect presses frame identically from angled and overhead views and close back exactly; context-aware right
+// click (with wheel and pointer jitter) toggles the Stand Inspection on the tree and from open ground; T centres the selected tree;
+// repeated Inspect presses preserve angled and overhead views and close back exactly; context-aware right
 // click; Tab visits only unmarked candidates of the active rack. Part B, guided Scenario 1: the first-Crop-Tree step refuses a
 // Rack 2 Crop Tree (C, right-click and the button) with the exact notice. Steps 10-13 run in tests/tutorial-stage1-ladder.
 import assert from 'node:assert/strict';
@@ -150,7 +150,8 @@ async function builder(p, pass, shot) {
   assert.equal(await p.js(store('m.selectedId()')), selectedId);
   assert.ok((await p.js(diag('d.middleInspect.lastTravelPx'))) > 3, 'the press drifted more than 3 px');
   const inspected = await camera(p);
-  assert.ok(Math.abs(inspected.polarAngleDeg - 40) < 0.05, 'inspection tilt is 40 degrees');
+  assert.equal(inspected.polarAngleDeg, working.polarAngleDeg);
+  assert.equal(inspected.azimuthAngleDeg, working.azimuthAngleDeg);
   await shot('a2-middle-open');
   const ground = await groundPoint(p);
   assert.ok(ground, 'an uncovered canvas point');
@@ -168,7 +169,7 @@ async function builder(p, pass, shot) {
   assert.equal(outcome.lastOutcome, 'requested');
   pass('A2 a middle click on open ground inspects the selected tree, and I closes it back to the same camera');
 
-  // ---- A3 T: overhead fits the woodland footprint, about half the full-fit distance ---------------------------------------
+  // A3 T centres the selected tree.
   await key(p, 'r');
   await settled(p);
   const fit = await camera(p);
@@ -176,22 +177,14 @@ async function builder(p, pass, shot) {
   await key(p, 't');
   await p.wait(diag('d.camera.overhead && !d.camera.snap.animating'), 'overhead settled', 20000);
   const top = await camera(p);
-  assert.ok(top.polarAngleDeg < 1 && top.zoom > 1 && top.zoom <= 2, 'overhead zoom ' + top.zoom);
-  const corners = await p.js(diag(`(() => {
-    const recs = d.assetTreeSample(100000);
-    const xs = recs.map(r => r.trunkTranslation[0]), zs = recs.map(r => -r.trunkTranslation[2]);
-    const rect = document.querySelector('#view25d-host canvas').getBoundingClientRect();
-    const pts = [[Math.min(...xs), Math.min(...zs)], [Math.min(...xs), Math.max(...zs)], [Math.max(...xs), Math.min(...zs)], [Math.max(...xs), Math.max(...zs)]]
-      .map(([x, z]) => d.projectWorldToClient(x, 0, z));
-    return { inside: pts.every(c => c.clientX >= rect.left && c.clientX <= rect.right && c.clientY >= rect.top && c.clientY <= rect.bottom),
-      spanY: Math.max(...pts.map(c => c.clientY)) - Math.min(...pts.map(c => c.clientY)), height: rect.height };
-  })()`));
-  assert.ok(corners.inside, 'every tree of the stand stays inside the view');
+  const tree = await p.js(store('m.treeIn(s.areaId, m.selectedId())'));
+  assert.ok(top.polarAngleDeg < 1 && top.zoom > 1, 'overhead zoom ' + top.zoom);
+  assert.ok(Math.abs(top.target[0] - tree.xm) < 0.01 && Math.abs(top.target[2] + tree.zm) < 0.01);
   await shot('a3-overhead');
-  pass(`A3 T: overhead zoom ${top.zoom} (full fit 1, distance x${(1 / top.zoom).toFixed(2)}); stand spans ${Math.round(corners.spanY)} of ${Math.round(corners.height)} px vertically, all inside`);
+  pass('A3 T centres the selected tree overhead');
 
-  // ---- A4 Inspect framing: identical from angled and overhead; exact restore each time ------------------------------------
-  await key(p, 't');
+  // A4 Inspect preserves the current angle and restores the working camera.
+  await key(p, 'r');
   await p.wait(diag('!d.camera.overhead && !d.camera.snap.animating'), 'angled again', 20000);
   const angled = await camera(p);
   const openAndRead = async () => {
@@ -214,12 +207,14 @@ async function builder(p, pass, shot) {
   await p.wait(diag('d.camera.overhead && !d.camera.snap.animating'), 'overhead settled', 20000);
   const overheadCam = await camera(p);
   const fromTop = await openAndRead();
-  assert.deepEqual({ ...fromTop, overhead: false }, { ...first, overhead: false }, 'the same close-up from overhead');
+  assert.equal(fromTop.polarAngleDeg, overheadCam.polarAngleDeg);
+  assert.equal(fromTop.azimuthAngleDeg, overheadCam.azimuthAngleDeg);
+  assert.equal(fromTop.overhead, true);
   await shot('a4-inspect-from-overhead');
   assert.deepEqual(await closeAndRead(), overheadCam, 'closing returns to the exact overhead view');
   assert.equal(await p.js("document.getElementById('view25d-overhead').getAttribute('aria-pressed')"), 'true');
-  pass(`A4 Inspect frames zoom ${first.zoom}, tilt ${first.polarAngleDeg}, target ${first.target.join(',')} every time (angled x2, overhead) and restores the exact view`);
-  await key(p, 't');
+  pass(`A4 Inspect preserves tilt (angled x2, overhead) and restores the exact view`);
+  await key(p, 'r');
   await p.wait(diag('!d.camera.overhead && !d.camera.snap.animating'), 'angled again', 20000);
 
   // ---- A5 / A6 Tab within the rack over unmarked candidates, and the context-aware right click ------------------------------
