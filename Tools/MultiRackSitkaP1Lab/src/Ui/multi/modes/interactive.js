@@ -78,7 +78,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     announce('Ground overlay: ' + names[value] + '.');
   }
 
-  function insidePolygon(points, u, v) {
+  export function insidePolygon(points, u, v) {
     let inside = false;
     for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
       const a = points[i], b = points[j];

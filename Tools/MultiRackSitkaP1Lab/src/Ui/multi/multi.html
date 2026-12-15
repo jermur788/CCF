@@ -527,6 +527,7 @@
           <div class="mode-switch" role="group" aria-label="Active map interaction tool (separate from lens)">
             <button type="button" id="mode-tree" class="mode-btn" data-map-mode="tree" aria-pressed="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="5.5"></circle><path d="M12 3v4M12 17v4M3 12h4M17 12h4"></path></svg><span class="btn-label">Select Tree</span></button>
             <button type="button" id="mode-cell" class="mode-btn" data-map-mode="cell" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4.5" y="4.5" width="15" height="15" rx="1.5"></rect><path d="M12 4.5v15M4.5 12h15"></path></svg><span class="btn-label">Inspect Cell</span></button>
+            <button type="button" id="mode-gap" class="mode-btn" aria-pressed="false" aria-label="Gap Inspection" title="Inspect a gap for planting" hidden><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9" stroke-dasharray="4 3"/><path d="M12 18v-6Q6 12 6 8Q12 8 12 12Q12 6 18 6Q18 12 12 12"/></svg><span class="btn-label">Inspect gap</span></button>
             <button type="button" id="mode-plant" class="mode-btn" data-map-mode="plant" aria-pressed="false" hidden><svg class="btn-icon" data-btn-icon="ccf-action-plant" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-plant" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Plant</span></button>
             <button type="button" id="mode-spot" class="mode-btn" data-map-mode="spot" aria-pressed="false" hidden><svg class="btn-icon" data-btn-icon="ccf-action-spot" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-spot" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Spot Clear</span></button>
           </div>
@@ -702,6 +703,37 @@
         </div>
       </div>
       <!-- Temporary comparison tools share the live inspection's lifetime. -->
+      <section id="gap-bar" class="map-overlay ov-inspect" aria-label="Gap Inspection" hidden>
+        <div class="crop-inspect-pill">
+          <div class="si-row">
+            <strong class="crop-inspect-heading">Gap Inspection</strong>
+            <span>1× spacing</span>
+            <label id="gap-range">Radius <input id="gap-radius" type="range" min="5" max="22" step="1" value="14"><output for="gap-radius">14 m</output></label>
+            <div class="si-group si-modes" id="gap-views">
+              <button type="button" data-gap-view="E" aria-pressed="true" title="Switch view (V)">Branches</button>
+              <button type="button" data-gap-view="D" aria-pressed="false" title="Switch view (V)">Under Canopy</button>
+            </div>
+            <button type="button" id="gap-centre">Re-centre</button>
+            <button type="button" id="gap-close">Close</button>
+          </div>
+          <div class="si-row" id="gap-settings">
+            <div class="si-group" aria-label="Ground overlays">
+              <button type="button" data-ground="light">Light</button>
+              <button type="button" data-ground="undergrowth">Undergrowth</button>
+              <button type="button" data-ground="seedlings">Seedlings</button>
+            </div>
+            <button type="button" id="gap-rings" aria-pressed="false">Crown rings</button>
+            <button type="button" id="gap-stumps" aria-pressed="false" title="Show nearby trees as stumps for visibility only">Stumps</button>
+            <label id="gap-height" hidden>Eye <input id="gap-eye" type="range" min="1" max="15" step=".5" value="6"><output for="gap-eye">6 m</output></label>
+            <label id="gap-cut" hidden>Cut <input id="gap-stump" type="range" min="0" max="2" step=".1" value="1"><output for="gap-stump">1 m</output></label>
+          </div>
+          <div class="si-row" id="gap-actions">
+            <button type="button" id="gap-read">Inspect ground</button>
+            <button type="button" id="gap-place">Place saplings</button>
+            <span id="gap-help" role="status"></span>
+          </div>
+        </div>
+      </section>
       <section id="crop-inspect-bar" class="map-overlay ov-inspect" aria-labelledby="crop-inspect-heading" hidden>
         <div class="ov-pill crop-inspect-pill">
           <div class="si-row">
@@ -834,6 +866,11 @@
         </div>
         <h2 id="plant-heading" tabindex="-1">Place a planting point</h2>
         <div id="plant-result" class="drawer-result" tabindex="-1" hidden></div>
+        <div id="gap-detail" hidden>
+          <div id="gap-cell" aria-live="polite"></div>
+          <span id="gap-display" class="small-note"></span>
+          <div id="gap-list"></div>
+        </div>
         <p id="plant-coords" class="drawer-coords">Click anywhere on the map to place a provisional Draft preview (snap OFF; zero order sent yet).</p>
         <div class="field">
           <label for="plant-species">Species (nursery juvenile · 0.6 m, age 3)</label>
@@ -853,6 +890,7 @@
         </div>
         <div class="drawer-foot">
           <p class="actions">
+            <button type="button" id="gap-queue" class="primary wide" hidden disabled>Queue to Work Plan</button>
             <button type="button" id="plant-queue" class="primary wide" disabled><svg class="btn-icon" data-btn-icon="ccf-action-plant" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-plant" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Queue to Work Plan</span></button>
             <button type="button" id="plant-clear-draft" class="link-button small-link" hidden>Clear draft point</button>
           </p>

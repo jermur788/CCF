@@ -59,6 +59,7 @@
     <EmbeddedResource Include="multi/map/view25d/vendor/three.core.min.js" LogicalName="SitkaP1.Ui.multi.map.view25d.vendor.three.core.min.js" />
     <EmbeddedResource Include="multi/map/view25d/vendor/three.module.min.js" LogicalName="SitkaP1.Ui.multi.map.view25d.vendor.three.module.min.js" />
     <EmbeddedResource Include="multi/modes/interactive.js" LogicalName="SitkaP1.Ui.multi.modes.interactive.js" />
+    <EmbeddedResource Include="multi/modes/gap.js" LogicalName="SitkaP1.Ui.multi.modes.gap.js" />
     <EmbeddedResource Include="multi/panels/fell-draft.js" LogicalName="SitkaP1.Ui.multi.panels.fell-draft.js" />
     <EmbeddedResource Include="multi/panels/inspector.js" LogicalName="SitkaP1.Ui.multi.panels.inspector.js" />
     <EmbeddedResource Include="multi/panels/time-history.js" LogicalName="SitkaP1.Ui.multi.panels.time-history.js" />

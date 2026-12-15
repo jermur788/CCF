@@ -22,7 +22,7 @@
 //      adapter.js. Every geometry and material it creates is registered with one resource tracker and released exactly once.
 //
 // This module imports only the vendored Three.js (no OrbitControls, no renderer, no canvas).
-import { previewMarks } from './inspection-preview.js';
+import { gapMarkers, previewMarks } from './inspection-preview.js';
 import { AdditiveBlending, BufferGeometry, Color, CylinderGeometry, DepthFormat, DepthTexture, DirectionalLight, DoubleSide, Float32BufferAttribute, GLSL3, Group, HalfFloatType, HemisphereLight, InstancedMesh, Line, LineBasicMaterial, LineDashedMaterial, LineLoop, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, NearestFilter, NoBlending, PlaneGeometry, Quaternion, Scene, ShaderMaterial, UnsignedByteType, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget } from './vendor/three.module.min.js';
 
 // ---- Display constants ---------------------------------------------------------------------------------------------------
@@ -390,12 +390,31 @@ export function contextCaveat(model) {
     ' are not shown, so bare floor may not be open ground.';
 }
 
+// A planting inspection has a ground pivot. No tree is selected or assigned a competition rank.
+export function buildGapModel(frame, centre, radiusM, stumps = false) {
+  const areas = frame.visibleAreas?.length ? frame.visibleAreas : [frame.activeArea];
+  const neighbours = [], others = [], seen = new Set();
+  for (const area of areas) for (const item of area?.items || []) {
+    if (!item.treeId || seen.has(item.treeId) || !isLivingItem(item) || !hasDrawableSize(item) ||
+        !isNumber(item.xM) || !isNumber(item.zM)) continue;
+    seen.add(item.treeId);
+    const inside = Math.hypot(item.xM - centre.xM, item.zM - centre.zM) <= radiusM;
+    (inside ? neighbours : others).push(treeRecord(item));
+  }
+  return { gap: centre, crop: null, competitors: [], neighbours, others, stumps: [], ringTrees: [],
+    neighbourRadiusM: radiusM, cutNeighbours: stumps };
+}
+
 // The tree ids the inspection keeps, by how they are drawn. solid: the Crop Tree, the drawn competitors and any other
 // already-selected Crop Tree nearby (so it stays unmistakable); ghost: the other near neighbours, plus any competitor the
 // player has ticked for felling (proposedIds: Preview Fell, drawn as a very faint see-through copy over its stump, as it
 // would be once felled); felled: just those ticked competitors; stump: cut stumps inside the radius. Built from the model
 // only (pure).
 export function inspectionTreeSets(model, proposedIds) {
+  if (model.gap) return {
+    solid: new Set(model.cutNeighbours ? [] : model.neighbours.map(t => t.treeId)),
+    ghost: new Set(), felled: new Set(), stump: new Set(),
+  };
   const proposed = proposedIds instanceof Set ? proposedIds : new Set(proposedIds || []);
   const ticked = model.competitors.map((c) => c.treeId).filter((id) => proposed.has(id));
   const otherCrops = model.neighbours.filter((t) => t.isCrop === true).map((t) => t.treeId);
@@ -1243,7 +1262,7 @@ export function inspectStandKeyAction(event, typing = false) {
 // radius. options: { sceneZ(zM) -> scene z, groundAt(x, sceneZ) -> ground height }. Returns a Set of model.others tree ids.
 export function blockingTreeIds(model, view, options = {}) {
   const out = new Set();
-  if (!model || !model.crop || !Array.isArray(model.others) || model.others.length === 0 || !view) return out;
+  if (!model || !(model.crop || model.gap) || !Array.isArray(model.others) || model.others.length === 0 || !view) return out;
   const sceneZ = typeof options.sceneZ === 'function' ? options.sceneZ : (zM) => -zM;
   const groundAt = typeof options.groundAt === 'function' ? options.groundAt : () => 0;
   const polar = isNumber(view.polarRad) ? clamp(view.polarRad, 0, Math.PI / 2) : INSPECTION_DISPLAY.wholeTreesPolarRad;
@@ -1257,7 +1276,7 @@ export function blockingTreeIds(model, view, options = {}) {
   const rightZ = -Math.sin(az);
 
   const points = [];
-  const crop = model.crop;
+  const crop = model.crop || model.gap;
   const cx = crop.xM;
   const cz = sceneZ(crop.zM);
   const R = groundRadiusOf(model);
@@ -1271,7 +1290,7 @@ export function blockingTreeIds(model, view, options = {}) {
       points.push([x, groundAt(x, z), z]);
     }
   }
-  for (const t of [crop, ...model.competitors.map((c) => c.tree)]) {
+  if (!model.gap) for (const t of [crop, ...model.competitors.map((c) => c.tree)]) {
     const x = t.xM;
     const z = sceneZ(t.zM);
     const g = groundAt(x, z);
@@ -1330,6 +1349,7 @@ function livingTreesOf(model) {
 
 // Radius of the floor area to show: far enough to hold every drawn footprint and stump, never smaller than the neighbour radius.
 export function groundRadiusOf(model) {
+  if (model.gap) return model.neighbourRadiusM;
   let furthest = model.neighbourRadiusM;
   for (const t of livingTreesOf(model)) {
     furthest = Math.max(furthest, Math.hypot(t.xM - model.crop.xM, t.zM - model.crop.zM) + t.radiusM);
@@ -1351,7 +1371,7 @@ export function inspectionFraming(model, viewMode, aspect, cameraPolarRad) {
   const D = INSPECTION_DISPLAY;
   const R = groundRadiusOf(model);
   const a = isNumber(aspect) && aspect > 0.3 ? aspect : 1.6;
-  const closeUp = viewMode === VIEW_MODES.floorCloseUp;
+  const closeUp = model.gap || viewMode === VIEW_MODES.floorCloseUp;
   const polarRad = isNumber(cameraPolarRad) && cameraPolarRad >= 0 && cameraPolarRad < Math.PI / 2
     ? cameraPolarRad
     : closeUp ? D.floorCloseUpPolarRad : D.wholeTreesPolarRad;
@@ -2177,7 +2197,7 @@ function conformedRimGeometry(x, z, r, groundAt, lift, segments) {
 // warmShaders, setProgress, setGhostStrength, setFaded, coveredTreeIds, stats, dispose }.
 export function createInspectionLayer(options) {
   const { model } = options || {};
-  if (!model || !model.crop) throw new Error('Inspection model missing');
+  if (!model || !(model.crop || model.gap)) throw new Error('Inspection model missing');
   const groundAt = typeof options.groundAt === 'function' ? options.groundAt : () => 0;
   const sceneZ = typeof options.sceneZ === 'function' ? options.sceneZ : (zM) => -zM;
   const modelFor = typeof options.modelFor === 'function' ? options.modelFor : () => null;
@@ -2189,7 +2209,7 @@ export function createInspectionLayer(options) {
   const preview = options.preview;
   const mode = preview?.mode;
   // A designated neighbour still has its badge, but no longer blocks the pocket with a solid crown.
-  if (preview) for (const t of model.neighbours) {
+  if (preview && !model.gap) for (const t of model.neighbours) {
     sets.solid.delete(t.treeId);
     sets.ghost.add(t.treeId);
   }
@@ -2211,11 +2231,11 @@ export function createInspectionLayer(options) {
   const blowUpEdges = blowUpEdgesOf(model, blowUp);
   const placements = blowUpPlacements(model, blowUp);
   const roleContext = Object.freeze({
-    cropTreeId: model.crop.treeId,
+    cropTreeId: model.crop?.treeId,
     competitorRanks: new Map(model.competitors.map((c) => [c.treeId, c.rank])),
     cropCandidateIds: options.cropCandidateIds instanceof Set ? options.cropCandidateIds : new Set(),
     habitatCandidateIds: options.habitatCandidateIds instanceof Set ? options.habitatCandidateIds : new Set(),
-    focalDbhCm: model.crop.dbhCm,
+    focalDbhCm: model.crop?.dbhCm,
   });
   const lightCells = Array.isArray(options.lightCells) ? options.lightCells : [];
   let lightMode = LIGHT_MODES.includes(options.lightMode) ? options.lightMode : DEFAULT_LIGHT_MODE;
@@ -2337,6 +2357,29 @@ export function createInspectionLayer(options) {
   const counts = { solidTrees: 0, ghostTrees: 0, stumps: 0, solidBatches: 0, ghostBatches: 0, fadedBatches: 0, footprints: 0, outerRings: 0, dots: 0,
     cropCandidateRings: 0 };
   const solidMeshes = [];
+  // Only the foliage between the low camera and the ground pivot is removed. Instance matrices
+  // are local copies, so the stand, tree dimensions and light readings remain untouched.
+  const gapLeaves = [];
+  const hiddenLeaf = new Matrix4().makeScale(0, 0, 0);
+  function clearGapSightline(azimuth) {
+    if (!gapLeaves.length) return false;
+    const dx = Math.sin(azimuth), dz = Math.cos(azimuth);
+    let changed = false;
+    for (const { mesh, matrices, hidden } of gapLeaves) {
+      matrices.forEach((matrix, i) => {
+        const x = matrix.elements[12] - model.gap.xM;
+        const z = matrix.elements[14] - sceneZ(model.gap.zM);
+        const along = x * dx + z * dz;
+        const hide = along > 0 && along < 14 && Math.abs(x * dz - z * dx) < 4.5;
+        if (hide === hidden[i]) return;
+        hidden[i] = hide;
+        mesh.setMatrixAt(i, hide ? hiddenLeaf : matrix);
+        mesh.instanceMatrix.needsUpdate = true;
+        changed = true;
+      });
+    }
+    return changed;
+  }
   const ghostColorMeshes = [];
   const ghostIdMeshes = [];
   const drawnTreeIds = new Set();
@@ -2412,6 +2455,7 @@ export function createInspectionLayer(options) {
       mesh.receiveShadow = receiveShadow;
       solidMeshes.push(mesh);
       counts.solidBatches += 1;
+      return mesh;
     }
   }
 
@@ -2486,9 +2530,9 @@ export function createInspectionLayer(options) {
       // Keep trunk and branch meshes across solid, ghost, draft and blocking trees.
       if (bareWood && p.role === 'foliage') continue;
       const matrices = g.records.map((r) => shifted(new Matrix4().fromArray(p.node === 'Trunk' ? r.trunkMatrix : r.crownMatrix), r.treeId));
-      if (bareWood && g.category === 'solid' && (p.node !== 'Trunk' || branchesInTrunk)) {
+      if (!model.gap && bareWood && g.category === 'solid' && (p.node !== 'Trunk' || branchesInTrunk)) {
         g.records.forEach((r, k) => addCrownPart(r.treeId, p.geometry, matrices[k]));
-      } else if (!bareWood && p.node !== 'Trunk' && g.category !== 'faded') {
+      } else if (!model.gap && !bareWood && p.node !== 'Trunk' && g.category !== 'faded') {
         g.records.forEach((r, k) => {
           addCrownSamples(r.treeId, p.geometry, matrices[k]);
           addCrownPart(r.treeId, p.geometry, matrices[k], p.role === 'foliage');
@@ -2502,7 +2546,12 @@ export function createInspectionLayer(options) {
       const stems = isTrunk && g.records[0].stemMorph ? g.records.map((r) => r.stemMorph) : null;
       const geometry = p.geometry;
       if (g.category === 'faded') addFadedBatches(geometry, p.material, matrices, colours, g.records.map((r) => r.treeId), idBase, isTrunk, stems);
-      else addTreeBatches(geometry, p.material, matrices, colours, g.category, p.role !== 'foliage', idBase, isTrunk, stems);
+      else {
+        const mesh = addTreeBatches(geometry, p.material, matrices, colours, g.category, p.role !== 'foliage', idBase, isTrunk, stems);
+        if (model.gap && mode === 'D' && p.role === 'foliage' && g.category === 'solid') {
+          gapLeaves.push({ mesh, matrices, hidden: [] });
+        }
+      }
     }
     if (g.category === 'faded') continue;
     for (const r of g.records) drawnTreeIds.add(r.treeId);
@@ -2734,7 +2783,7 @@ export function createInspectionLayer(options) {
   // ring of that style. options.ringRoleOf(tree, context) may replace the role rule (a later overlay plugs in here).
   const ringRoleOf = typeof options.ringRoleOf === 'function' ? options.ringRoleOf : baseRingRoleOf;
   const ringContext = Object.freeze({
-    cropTreeId: model.crop.treeId,
+    cropTreeId: model.crop?.treeId,
     competitorRanks: new Map(model.competitors.map((c) => [c.treeId, c.rank])),
   });
   const ringMaterials = new Map(); // style key -> { fill, rim }
@@ -2798,7 +2847,7 @@ export function createInspectionLayer(options) {
     ...(model.ringTrees || []).map((tree) => ({ tree, outer: true })),
     ...model.neighbours.map((tree) => ({ tree, outer: false })),
     ...model.competitors.map((c) => ({ tree: c.tree, outer: false })),
-    { tree: model.crop, outer: false },
+    ...(model.crop ? [{ tree: model.crop, outer: false }] : []),
   ].map((e, i) => {
     const role = ringRoleOf(e.tree, ringContext);
     return { ...e, i, order: ROLE_ORDER[role.role] ?? 0, rank: role.rank || 0 };
@@ -2816,7 +2865,7 @@ export function createInspectionLayer(options) {
   let tallCuts;
   let stumpHeightM = 1;
   const groundCuts = new Group();
-  if (stumpView && model.neighbours.length) {
+  if (stumpView && (!model.gap || model.cutNeighbours) && model.neighbours.length) {
     const cut = track('material:neighbour-cut', new MeshBasicMaterial({ color: '#ffda94' }));
     const bark = track('material:neighbour-bark', new MeshLambertMaterial({ color: '#805437' }));
     const matrices = [];
@@ -2901,7 +2950,7 @@ export function createInspectionLayer(options) {
   const stumpMaterial = fadingMaterial('preview-stump', MeshLambertMaterial, { color: new Color(INSPECT_COLOURS.stumpTop) }, 1);
   const freedRimMaterial = dashedMaterial('freed-crown', INSPECT_COLOURS.freed, 0.9, 0.4, 0.3);
   const freedFillMaterial = floorMaterial('freed-crown-fill', INSPECT_COLOURS.freed, 0.12);
-  const cropAt = placeOf(model.crop);
+  const cropAt = placeOf(model.crop || model.gap);
   const cropSceneZ = sceneZ(cropAt.zM);
   for (const c of model.competitors) {
     const t = c.tree;
@@ -3069,7 +3118,7 @@ export function createInspectionLayer(options) {
       rank: null, strength: null, sharePercent: null, felled: false, overtopM: null, ...extra,
     }));
   }
-  addOverlayItem(model.crop, 'focal', false);
+  if (model.crop) addOverlayItem(model.crop, 'focal', false);
   for (const c of model.competitors) {
     addOverlayItem(c.tree, 'rival', false, { rank: c.rank, strength: rivalStrengthOf(c), sharePercent: isNumber(c.sharePercent) ? c.sharePercent : null,
       felled: sets.felled.has(c.treeId), overtopM: c.tree.heightM - model.crop.heightM });
@@ -3180,6 +3229,7 @@ export function createInspectionLayer(options) {
     ghostTrunkScene,
     renderOffscreen,
     updatePreview,
+    clearGapSightline,
     get offscreenScale() { return lastRtScale; },
     warmShaders,
     setProgress,
@@ -3529,6 +3579,9 @@ export function inspectOverlayMarkup(input = {}) {
   // Place the badges first in the preview. Hovering a badge must never move it out from under the pointer.
   const reserved = preview ? (input.controlBox ? [input.controlBox] : []) : readoutBox ? [readoutBox] : [];
   const marks = preview ? previewMarks(input, layoutTags, TURNTABLE_COLOURS.competitors, reserved) : null;
+  if (preview?.gap) return {
+    markup: marks.markup + gapMarkers(input), tags: [], targets, rims: [], callouts, markers, readout, readoutBox,
+  };
   if (marks) {
     svg.markers.push(marks.markup);
     reserved.push(...marks.placed);

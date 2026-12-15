@@ -70,16 +70,19 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
   // Sequential fence-chained planting queue: (1) plant/add, (2) if ticked shelter/add, (3) if ticked spot-clear/add.
   // Stops immediately on step 2/3 409, surfaces exact Core refusal, and discloses earlier pending orders with one-click remove.
   export async function onPlantQueue() {
-    if (!state.view || !state.plantDraft || state.busy || state.batch || state.queueRunning) return;
+    if (!state.plantDraft) return;
+    return queuePlantPoint(state.plantDraft, byId('plant-species').value,
+      byId('plant-opt-shelter').checked, byId('plant-opt-spot').checked);
+  }
+
+  export async function queuePlantPoint(point, speciesId, wantShelter, wantSpot, { batch = false } = {}) {
+    if (!state.view || state.busy || state.batch || state.queueRunning) return;
     if (refusedByLock('Queue planting order')) return;
     if (state.view.approved) {
       showAlert([el('p', { class: 'alert-title' }, 'The plan is approved'), el('p', null, recoveryFor('WorkPlanAlreadyApproved'))]);
       return;
     }
-    const { areaId, xM, zM } = state.plantDraft;
-    const speciesId = byId('plant-species').value;
-    const wantShelter = Boolean(byId('plant-opt-shelter').checked);
-    const wantSpot = Boolean(byId('plant-opt-spot').checked);
+    const { areaId, xM, zM } = point;
     const steps = [{ kind: 'Plant', path: 'api/multi/plant/add', body: (fence) => ({ fence, areaId, speciesId, xM, zM }) }];
     if (wantShelter) steps.push({ kind: 'Shelter', path: 'api/multi/shelter/add', body: (fence) => ({ fence, areaId, xM, zM }) });
     if (wantSpot) steps.push({ kind: 'SpotClear', path: 'api/multi/spot-clear/add', body: (fence) => ({ fence, areaId, xM, zM }) });
@@ -147,6 +150,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     if (!result.refused && !result.guard && !result.unconfirmed) {
       state.plantDraft = null;
     }
+    if (batch) return result;
     state.plantResult = result;
     hooks.renderAll();
     // NB-2 polish: keep exact refusal code and Already queued Remove buttons immediately visible without scrolling.
@@ -166,6 +170,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
       }
       hooks.refreshReviewPreview();
     }
+    return result;
   }
 
   export async function onSpotQueue() {

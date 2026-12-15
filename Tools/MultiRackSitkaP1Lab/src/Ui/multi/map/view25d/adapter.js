@@ -5,10 +5,10 @@
 // stationary right click on the already-selected tree; the page decides and runs the real command. The middle-button Pending
 // Fell quick mark was removed (playtest 2026-12-07): the middle button does nothing on the 2.5D canvas.
 // Camera (strategy-game style): left-drag pans, right-drag orbits, wheel zooms, WASD / arrow keys glide camera-relative.
-import { Color, DirectionalLight, HemisphereLight, MOUSE, Matrix4, OrthographicCamera, PerspectiveCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
+import { Color, Group, Mesh, DirectionalLight, HemisphereLight, MOUSE, Matrix4, OrthographicCamera, PerspectiveCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
-import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
+import { WORKSHOP_RULES, WORKSHOP_SAPLING_MODEL, buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
 import { overlaySceneKey } from './overlays/registry.js';
@@ -838,7 +838,7 @@ export function createView25dRenderer() {
     const t0 = performance.now();
     ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-    raycaster.setFromCamera(ndc, camera);
+    raycaster.setFromCamera(ndc, comparisonCamera());
 
     const mapMode = lastFrame ? lastFrame.mapMode : 'tree';
     let result = null;
@@ -1372,8 +1372,9 @@ export function createView25dRenderer() {
   function inspectionPose(ins, viewMode, azimuthRad, polarRad) {
     const free = inspectionFreeArea(ins);
     const f = inspectionFraming(ins.model, viewMode, free.width / free.height, polarRad);
-    const x = ins.model.crop.xM;
-    const z = sceneZFromWorldZ(ins.model.crop.zM);
+    const pivot = ins.model.gap || ins.model.crop;
+    const x = pivot.xM;
+    const z = sceneZFromWorldZ(pivot.zM);
     return {
       x, y: sampleTargetGroundY(x, z) + f.targetY, z,
       zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (baseHalfHeight * free.height) / (f.halfHeightM * free.h))),
@@ -1402,6 +1403,7 @@ export function createView25dRenderer() {
     if (!force && last && Math.abs(shortestAngleDelta(last.azimuthRad, pose.azimuthRad)) < BLOCKER_REFRESH_RAD
       && Math.abs(pose.polarRad - last.polarRad) < BLOCKER_REFRESH_RAD) return false;
     ins.blockerAngles = { azimuthRad: pose.azimuthRad, polarRad: pose.polarRad };
+    if (ins.layer.clearGapSightline(pose.azimuthRad) && renderer) renderer.shadowMap.needsUpdate = true;
     const blocking = blockingTreeIds(ins.model, ins.blockerAngles, { sceneZ: sceneZFromWorldZ, groundAt: (x, z) => sampleTargetGroundY(x, z) });
     const key = [...blocking].sort().join('|');
     if (!force && key === ins.blockerKey) return false;
@@ -1411,6 +1413,31 @@ export function createView25dRenderer() {
     ins.blockerRefreshes += 1;
     if (renderer) renderer.shadowMap.needsUpdate = true;
     return true;
+  }
+
+  // The nursery meshes borrow the pack's materials and geometry. Only the group belongs to the preview.
+  function drawGapSaplings(ins) {
+    if (!ins.model.gap) return;
+    ins.saplings?.removeFromParent();
+    const pack = primitives?.assets?.regenPack;
+    if (!pack?.ready) return;
+    const group = ins.saplings = new Group();
+    for (const point of ins.preview.points) {
+      const key = WORKSHOP_SAPLING_MODEL[point.speciesId];
+      if (!key) continue; // the ground pin remains visible for species without a model
+      const x = point.xM, z = sceneZFromWorldZ(point.zM);
+      const add = (name, scale) => {
+        for (const part of pack.modelFor(name).primitives) {
+          const mesh = new Mesh(part.geometry, part.material);
+          mesh.position.set(x, sampleTargetGroundY(x, z), z);
+          mesh.scale.setScalar(scale);
+          group.add(mesh);
+        }
+      };
+      add(key, 0.6 / WORKSHOP_RULES.saplingModelHeightM);
+      if (point.shelter) add('tree-shelter-active', 1);
+    }
+    scene.add(group);
   }
 
   function attachInspectionScene() {
@@ -1440,8 +1467,10 @@ export function createView25dRenderer() {
       habitatCandidateIds: ins.preview ? new Set((lastFrame.candidateHalos?.habitat || []).map(t => t.treeId)) : inputs.habitatIds,
     });
     scene.add(ins.layer.group);
+    drawGapSaplings(ins);
     // Only the management marks fade as a whole; everything else in the stand and the countryside is kept as drawn.
-    ins.fader = createMaterialFader([currentBuild.rootGroup], { keep: (obj) => !isInspectionMarkObject(obj) });
+    ins.fader = createMaterialFader([currentBuild.rootGroup], { keep: (obj) => !isInspectionMarkObject(obj) ||
+      (ins.model.gap && /^mg-(light|undergrowth|spot-|shelter-|clear-|marker-)/.test(obj.name)) });
     ins.hider = createStandTreeHider({ standBatches: currentBuild.pickableTreeMeshes, assetLayer: currentBuild.assetLayer });
     // The ranked badges stay on top and follow their rivals to the blown-up places (put back exactly on detach).
     const badges = currentBuild.rootGroup.getObjectByName('competitor-badges');
@@ -1465,6 +1494,8 @@ export function createView25dRenderer() {
   function detachInspectionScene() {
     const ins = inspection;
     if (!ins) return;
+    ins.saplings?.removeFromParent();
+    ins.saplings = null;
     if (ins.fader) {
       ins.fader.restore();
       ins.fader = null;
@@ -1501,7 +1532,7 @@ export function createView25dRenderer() {
   function inspectOverlayTop(ins) {
     if (ins.overlayTopPx !== null && ins.overlayTopPx !== undefined) return ins.overlayTopPx;
     let top = ins.insets.top;
-    const bar = byId('crop-inspect-bar');
+    const bar = byId(ins.model.gap ? 'gap-bar' : 'crop-inspect-bar');
     if (bar && !bar.hidden && containerEl && typeof bar.getBoundingClientRect === 'function' && typeof containerEl.getBoundingClientRect === 'function') {
       const b = bar.getBoundingClientRect();
       const c = containerEl.getBoundingClientRect();
@@ -1531,6 +1562,10 @@ export function createView25dRenderer() {
     ins.overlayResult = ins.overlay.update({
       opacity: ins.progress,
       items: ins.layer.overlayItems(),
+      seedCells: ins.model.gap && lastFrame.overlay === 'seedlings' ?
+        (lastFrame.visibleAreas?.length ? lastFrame.visibleAreas : [lastFrame.activeArea]).flatMap(a => a.overlayCells || []) : [],
+      gapPivot: ins.model.gap && { x: ins.model.gap.xM, z: sceneZFromWorldZ(ins.model.gap.zM) },
+      groundAt: sampleTargetGroundY, sceneZ: sceneZFromWorldZ,
       perspectiveLine: view.isPerspectiveCamera ? (x, y) => {
         const d = new Vector3(2 * x / w - 1, 1 - 2 * y / h, 0).unproject(view).sub(view.position).normalize();
         return { p: view.position.toArray(), u: d.toArray(), k: 1 };
@@ -1694,7 +1729,7 @@ export function createView25dRenderer() {
   // Returns false (and changes nothing) when there is no stand to inspect or an inspection is already open.
   function openCropInspection(spec) {
     if (!mounted || !camera || !controls || !scene || !currentBuild || inspection) return false;
-    if (!spec || !spec.model || !spec.model.crop) return false;
+    if (!spec || !spec.model || !(spec.model.crop || spec.model.gap)) return false;
     cancelSnap();
     snapInfo = { ...snapInfo, animating: false };
     stopKeyPan();
@@ -1799,6 +1834,7 @@ export function createView25dRenderer() {
   }
 
   function comparisonSpread(preview) {
+    if (preview?.gap) return 1;
     if (!preview) return DEFAULT_BLOW_UP;
     return preview.mode === 'E' ? preview.spread ?? 1 : 1;
   }
@@ -1828,7 +1864,7 @@ export function createView25dRenderer() {
     const x = p.x + reach * Math.sin(p.azimuthRad);
     const z = p.z + reach * Math.cos(p.azimuthRad);
     eye.position.set(x, sampleTargetGroundY(x, z) + ins.preview.eyeHeight, z);
-    eye.lookAt(p.x, sampleTargetGroundY(p.x, p.z) + 2.45 + reach * (p.polarRad - EYE_POLAR), p.z);
+    eye.lookAt(p.x, sampleTargetGroundY(p.x, p.z) + (ins.model.gap ? 0.15 : 2.45) + reach * (p.polarRad - EYE_POLAR), p.z);
     eye.zoom = p.zoom / (ins.eyeZoom || p.zoom);
     eye.setViewOffset(w, h, (ins.insets.right - ins.insets.left) / 2, (ins.insets.bottom - inspectOverlayTop(ins)) / 2, w, h);
     eye.updateMatrixWorld();
@@ -1849,6 +1885,10 @@ export function createView25dRenderer() {
       pose.y = sampleTargetGroundY(pose.x, pose.z) + ins.preview.eyeHeight;
       pose.zoom = Math.min(MAX_ZOOM, baseHalfHeight * free.height / (free.h * 6.1));
       ins.eyeZoom = pose.zoom;
+    } else if (ins.model.gap) {
+      pose.polarRad = 0.24;
+      pose.y = sampleTargetGroundY(pose.x, pose.z);
+      pose.zoom = Math.min(MAX_ZOOM, baseHalfHeight * free.height / (free.h * 7.5));
     } else {
       const height = Math.max(ins.model.crop.heightM, ...ins.model.competitors.map(c => c.tree.heightM), ...ins.model.neighbours.map(t => t.heightM));
       const halfHeight = (height * Math.sin(pose.polarRad) + 10 * Math.cos(pose.polarRad)) / 2 + 1.6;
@@ -1867,18 +1907,20 @@ export function createView25dRenderer() {
     if (modeChanged && !model) return;
     const cameraChanged = modeChanged || specialCamera(previous) !== specialCamera(next);
     ins.insets = inspectionInsetsOf(insets);
+    if (next?.gap) ins.overlayTopPx = null;
     ins.preview = next;
     const spread = comparisonSpread(next);
     const spreadChanged = spread !== ins.blowUp;
     ins.blowUp = spread;
     const radiusChanged = model && model.neighbourRadiusM !== ins.model.neighbourRadiusM;
     if (cameraChanged || radiusChanged || spreadChanged) ins.hoverId = null;
-    if (modeChanged || radiusChanged || spreadChanged) {
+    if (modeChanged || radiusChanged || spreadChanged || (model?.gap && model.cutNeighbours !== ins.model.cutNeighbours)) {
       detachInspectionScene();
       if (model) ins.model = model;
       attachInspectionScene();
     } else {
       ins.layer?.updatePreview(next);
+      if (next?.gap && previous?.points !== next.points) drawGapSaplings(ins);
     }
     if (cameraChanged) {
       ins.overlayTopPx = null; // Switching to Overview folds away the height slider.
@@ -2102,7 +2144,9 @@ export function createView25dRenderer() {
       ghostStrength: ins.ghostStrength,
       ghostOffset: ins.ghostOffset,
       ghostOpacity: ins.layer ? ins.layer.ghostOpacity : null,
-      cropTreeId: ins.model.crop.treeId,
+      cropTreeId: ins.model.crop?.treeId ?? null,
+      gapCentre: ins.model.gap ?? null,
+      saplingParts: ins.saplings?.children.length ?? 0,
       preparedMs: ins.preparedMs,
       cycles: inspectionCycles,
       blowUp: ins.blowUp,
@@ -2395,7 +2439,7 @@ export function createView25dRenderer() {
         // it switches the Inspect Stand tags between Hover and Ranked (the Crop Tree and its 1-5 competitors; no page
         // shortcut changes).
         const typing = isTypingTarget(event.target) || isTypingTarget(typeof document !== 'undefined' ? document.activeElement : null);
-        if (inspectStandKeyAction(event, typing) === 'toggle-tags') {
+        if (!inspection.model.gap && inspectStandKeyAction(event, typing) === 'toggle-tags') {
           event.preventDefault();
           event.stopPropagation();
           applyInspectOption(inspection, 'tags', inspection.tagMode === 'ranked' ? 'hover' : 'ranked');
@@ -2455,7 +2499,8 @@ export function createView25dRenderer() {
         return;
       }
       // Inside inspection, a tree in another rack deliberately switches racks. A rival in this rack still previews Fell.
-      if (inspection) {
+      if (inspection?.model.gap && inspection.phase !== 'open') return;
+      if (inspection && !inspection.model.gap) {
         if (press.kind === 'click') {
           const hit = inspectTreeHitAt(event.clientX, event.clientY) || hitTestClientPoint(event.clientX, event.clientY);
           if (hit?.hitKind === 'tree' && hit.areaId !== lastFrame.selection?.areaId) {
@@ -2472,7 +2517,7 @@ export function createView25dRenderer() {
       const mapMode = lastFrame ? lastFrame.mapMode : 'tree';
       // Playtest fix: a click on a badged competitor of the selected reference toggles its checked state through the same
       // 'rank-toggle' path as the Competitors panel; the reference stays selected.
-      const toggle = competitorToggleFor(lastFrame, currentBuild && currentBuild.management ? currentBuild.management.competitorBadges : null, hit);
+      const toggle = mapMode === 'tree' && competitorToggleFor(lastFrame, currentBuild && currentBuild.management ? currentBuild.management.competitorBadges : null, hit);
       if (toggle) {
         lastCompetitorToggle = { ...toggle, atMs: Number(performance.now().toFixed(1)) };
         emitIntent(createMapIntent(MAP_INTENT_KINDS.RANK_TOGGLE, toggle));
@@ -2906,7 +2951,7 @@ export function createView25dRenderer() {
       projectWorldToClient(xM, yM, zM) {
         if (!camera || !canvasEl) return null;
         const rect = canvasEl.getBoundingClientRect();
-        const v = new Vector3(xM, yM, sceneZFromWorldZ(zM)).project(camera);
+        const v = new Vector3(xM, yM, sceneZFromWorldZ(zM)).project(comparisonCamera());
         return {
           clientX: rect.left + (v.x + 1) * 0.5 * rect.width,
           clientY: rect.top + (1 - v.y) * 0.5 * rect.height,

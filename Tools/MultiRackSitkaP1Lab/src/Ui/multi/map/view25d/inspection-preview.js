@@ -156,7 +156,7 @@ export function previewMarks(input, layout, colours, reserved) {
   const low = preview.mode === 'D' && preview.low;
   const underCanopy = preview.mode === 'D';
   const stemView = preview.mode === 'E';
-  const focalTree = items[0];
+  const focalTree = input.gapPivot || items[0];
   const distance = t => Math.hypot(t.x - focalTree.x, t.z - focalTree.z);
   const pointList = pts => pts.map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
   for (const t of items) {
@@ -228,4 +228,50 @@ export function previewMarks(input, layout, colours, reserved) {
   }
   return { badges, placed, markup: rings.sort((a,b) => a.priority - b.priority).map(r => r.markup).join('') +
     stems.join('') + icons.join('') };
+}
+
+// Terrain anchors stay at the exact proposed X/Z. Screen-size labels remain readable at low angles.
+export function gapMarkers({ preview, project, groundAt, sceneZ, seedCells = [] }) {
+  const parts = [];
+  const ground = (x, z) => project(x, groundAt(x, z), z);
+  const visible = q => q.depth >= -1 && q.depth <= 1;
+  const outline = (polygon, colour, opacity, dash) => {
+    const poly = polygon.map(p => ground(p.xm, sceneZ(p.zm)));
+    if (!poly.every(visible)) return;
+    const points = poly.map(p => p.x + ',' + p.y).join(' ');
+    parts.push(`<polygon points="${points}" fill="${colour}" fill-opacity="${opacity}" stroke="#142b25" stroke-width="3"/>`,
+      `<polygon points="${points}" fill="none" stroke="${colour}" stroke-width="1.6" stroke-dasharray="${dash}"/>`);
+  };
+  for (const cell of seedCells) outline(cell.polygon, '#9dffa4', 0.21, '4 3');
+  if (preview.cellOutline) outline(preview.cellOutline, '#ffdc85', 0.11, 'none');
+  const centre = ground(preview.gap.xM, sceneZ(preview.gap.zM));
+  if (visible(centre)) parts.push(`<g data-gap-centre="" transform="translate(${centre.x} ${centre.y})" fill="none">
+    <path d="M-14 0h9m10 0h9M0 -14v9m0 10v9" stroke="#102820" stroke-width="5"/>
+    <path d="M-14 0h9m10 0h9M0 -14v9m0 10v9" stroke="white" stroke-width="2"/></g>`);
+  const occupied = [];
+  for (const p of preview.points) {
+    const x = p.xM, z = sceneZ(p.zM), foot = ground(x, z);
+    if (!visible(foot)) continue;
+    const colour = p.pending ? '#ffda82' : p.id === preview.selected ? '#ecffab' : '#9eeaff';
+    if (p.spot) {
+      const rim = Array.from({ length: 40 }, (_, i) => ground(x + preview.spotRadius * Math.cos(i * Math.PI / 20),
+        z + preview.spotRadius * Math.sin(i * Math.PI / 20)));
+      if (rim.every(visible)) parts.push(`<polygon points="${rim.map(q => q.x + ',' + q.y).join(' ')}" fill="none" stroke="${colour}" stroke-width="2" stroke-dasharray="4 3"/>`);
+    }
+    const label = p.pending ? '✓' : p.id;
+    // Keep the anchor fixed when several labels need to fan out at the same spot.
+    let dx = 17, dy = -29;
+    for (let i = 0; i < 32; i++) {
+      if (occupied.every(q => Math.hypot(foot.x + dx - q.x, foot.y + dy - q.y) > 24)) break;
+      const radius = 34 + Math.floor(i / 8) * 24;
+      dx = Math.round(radius * Math.cos(i * Math.PI / 4));
+      dy = Math.round(radius * Math.sin(i * Math.PI / 4));
+    }
+    occupied.push({ x: foot.x + dx, y: foot.y + dy });
+    parts.push(`<g data-gap-point="${label}" transform="translate(${foot.x} ${foot.y})" stroke="#102926" stroke-width="2">
+      <path d="M0 0l${dx} ${dy}" stroke-width="4"/><path d="M0 0l${dx} ${dy}" stroke="${colour}"/>
+      <circle r="4" fill="${colour}"/><circle cx="${dx}" cy="${dy}" r="11" fill="${colour}"/>
+      <text x="${dx}" y="${dy + 4}" text-anchor="middle" fill="#102926" stroke="none" font-size="12" font-weight="800">${label}</text></g>`);
+  }
+  return parts.join('');
 }

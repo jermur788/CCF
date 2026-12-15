@@ -90,6 +90,7 @@ internal sealed partial class PlayerApi
         ("multi/map/view25d/vendor/three.core.min.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.vendor.three.core.min.js")),
         ("multi/map/view25d/vendor/three.module.min.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.vendor.three.module.min.js")),
         ("multi/modes/interactive.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.modes.interactive.js")),
+        ("multi/modes/gap.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.modes.gap.js")),
         ("multi/panels/fell-draft.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.fell-draft.js")),
         ("multi/panels/inspector.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.inspector.js")),
         ("multi/panels/time-history.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.time-history.js")),

@@ -19,6 +19,7 @@ import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js
 import { previewControls, previewRadius } from './map/view25d/inspection-preview.js';
 import { createView25dRenderer } from './map/view25d/adapter.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, STAND_INSPECTION_RING_LEGEND, buildTurntableModel, cameraKeyStep, contextCaveat, ghostOpacityOffsetOf } from './map/view25d/turntable.js';
+import { createGapInspection } from './modes/gap.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
@@ -97,6 +98,9 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     if (model) fillCropInspectBar(model);
     mapRenderer.setInspectionPreview(model, review.options, cropInspectInsets());
   }
+
+  const gap = createGapInspection(mapRenderer, { frame: buildMapFrame, insets: cropInspectInsets,
+    closeTree: closeCropInspection, focus: focusMapViewport, reducedMotion: reducedMotionPreferred });
 
   let cropInspection = null; // selected tree and its latest competition report while inspection is open
   // Inspection floor light ('off' | 'map' | 'shafts'), chosen in the Overlays menu. A view preference held here (never in the
@@ -244,7 +248,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     if (!pane) return null;
     const p = pane.getBoundingClientRect();
     const rectOf = (el) => (el && !el.hidden && el.getClientRects().length > 0 ? el.getBoundingClientRect() : null);
-    const bar = rectOf(byId('crop-inspect-bar'));
+    const bar = rectOf(byId('crop-inspect-bar')) || rectOf(byId('gap-bar'));
     const side = rectOf(byId('side'));
     const rail = rectOf(byId('tools-rail'));
     const foot = rectOf(byId('view25d-tools'));
@@ -518,6 +522,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const view = state.view;
     if (!view) return '';
     if (state.mapMode === 'cell') return 'Inspect Cell mode: click any 2.5 m cell inside the rack · Esc returns to Select Tree (draft Fell ticks kept)';
+    if (gap.active && state.mapMode === 'plant') return '';
     if (state.mapMode === 'plant') return 'Plant mode (snap OFF): click map for provisional Draft preview · Esc returns to Select Tree (draft Fell ticks kept)';
     if (state.mapMode === 'spot') return 'Spot Clear mode (snap OFF): click map for seedling-free 0.564 m Draft preview · Esc returns to Select Tree (draft Fell ticks kept)';
     if (state.batch) return 'Adding ' + (state.batch.confirmed.length + 1) + ' of ' + state.batch.ids.length + ' to the Fell plan…';
@@ -2087,6 +2092,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     renderOverlap();
     renderCellInspector();
     renderPlantDrawer();
+    gap.sync();
     renderSpotDrawer();
     renderJuvenileInspector();
     renderInspector();
@@ -2842,6 +2848,11 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const zM = intent.zM;
     if (!areaId) return;
 
+    if (gap.active) {
+      gap.pick({ areaId, u: localU, v: localV, xM, zM });
+      return;
+    }
+
     // Inspect Cell mode: click queries POST api/multi/cell cleanly without altering selection or Fell draft.
     if (state.mapMode === 'cell') {
       if (areaId !== state.areaId) { state.areaId = areaId; }
@@ -3062,6 +3073,18 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     }
     // Wave 2: the open Stand Inspection takes only Esc and the arrow keys (cropInspectionKeyHandled); every other key reaches
     // the page's key map as usual, so the panels, Tab cycling and shortcuts all keep working inside it.
+    if (gap.open && !event.ctrlKey && !event.metaKey && !event.altKey && !document.querySelector('dialog[open]')) {
+      if (event.key.toLowerCase() === 'v' && (!isTypingContext(event.target) || event.target.matches('#gap-eye, #gap-stump, #gap-radius'))) {
+        event.preventDefault();
+        if (!event.repeat) gap.toggleView();
+        return;
+      }
+      if (/^Arrow/.test(event.key) && !isTypingContext(event.target) && !arrowKeyBelongsToFocus(event.target)) {
+        event.preventDefault();
+        mapRenderer.stepCropInspectionCamera(event.key, event);
+        return;
+      }
+    }
     if (cropInspectionKeyHandled(event)) return;
     if (event.key === 'Escape') {
       if (document.querySelector('dialog[open]')) return;
@@ -3715,7 +3738,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     byId('plant-opt-shelter').addEventListener('change', () => {
       if (standViewAvailable) mapRenderer.render(buildMapFrame({ mapOnly: true }));
     });
-    byId('plant-species').addEventListener('change', () => renderPlantDrawer());
+    byId('plant-species').addEventListener('change', () => { renderPlantDrawer(); gap.sync(); });
     byId('plant-opt-spot').addEventListener('change', () => {
       if (standViewAvailable) mapRenderer.render(buildMapFrame({ mapOnly: true }));
     });
@@ -3989,5 +4012,11 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const mode = new URLSearchParams(location.search).get('mode');
     if (mode === 'current' || mode === 'D' || mode === 'E') review.options.mode = mode;
     byId('intro-screen').close();
+    if (mode === 'gap') {
+      setLens('regeneration', false);
+      const cell = s4Area('MA-A')?.ground.find(c => c.column === 6 && c.row === 13);
+      gap.start(cell && { areaId: 'MA-A', u: cell.centreU, v: cell.centreV, xM: cell.centreXM, zM: cell.centreZM });
+      return;
+    }
     return handleInspectTreeRequest({ areaId: 'MA-B', treeId: 'MA-B-0055' });
   });
