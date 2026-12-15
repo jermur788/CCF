@@ -2513,7 +2513,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 /* Live Stand Inspection comparison, confined to the unoccupied part of the map. */
 #crop-inspect-bar {
   top: var(--s2-panel-top); left: 0; right: calc(var(--s2-panel-w) + 2 * var(--s2-gap));
-  margin: auto; width: min(810px, calc(100% - var(--s2-panel-w) - 178px)); max-width: none;
+  margin: auto; width: min(918px, calc(100% - var(--s2-panel-w) - 178px)); max-width: none;
   transform: none; gap: 4px; font-size: 13px;
 }
 .workspace[data-inspector="collapsed"] #crop-inspect-bar { right: 0; }
@@ -2539,9 +2539,12 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #si-sweep { min-width: 74px; }
 #si-band { flex: 1; height: 24px; padding: 0; margin: 0; accent-color: #84ffe0; }
 #si-band-level { min-width: 50px; color: #84ffe0; font-weight: 700; }
-body:has(#crop-inspect-bar:not([hidden]) :is([data-mode="F"],[data-mode="G"])[aria-pressed="true"])
+#si-wipe { width: clamp(72px,6vw,120px); min-height: 24px; height: 24px; accent-color: #f1d795; margin: 0; padding: 0; }
+#si-treatment { margin: 0 5px; gap: 1px; border-radius: 8px; overflow: hidden; }
+#crop-inspect-bar #si-treatment button { border-radius: 0; padding-inline: 5px; }
+body:has(#crop-inspect-bar:not([hidden]) :is([data-mode="F"],[data-mode="G"],[data-mode="H"])[aria-pressed="true"])
   :is(#view25d-tools,#map-status,#woodland-minimap),
-body:has(#crop-inspect-bar:not([hidden]) [data-mode="F"][aria-pressed="true"])
+body:has(#crop-inspect-bar:not([hidden]) :is([data-mode="F"],[data-mode="H"])[aria-pressed="true"])
   :is(#map-nav,#tools-rail) { visibility: hidden; }
 #crop-inspect-bar button:hover, #crop-inspect-bar select:hover { border-color: #c3d5ca; background-color: #395654; }
 #crop-inspect-bar [aria-pressed="true"] { border-color: #97c5ad; background: #264e40; color: #d2ffda; }
@@ -2565,10 +2568,10 @@ body:has(#crop-inspect-bar:not([hidden]) [data-mode="F"][aria-pressed="true"])
 body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: calc(var(--s2-panel-top) + 150px); }
 body:has([data-inspect-stand] [data-readout]) #map-status { visibility: hidden; }
 @media (max-width: 1350px) {
-  #crop-inspect-bar { width: min(748px, calc(100% - var(--s2-panel-w) - 160px)); font-size: 12px; }
+  #crop-inspect-bar { width: min(804px, calc(100% - var(--s2-panel-w) - 160px)); font-size: 12px; }
   #crop-inspect-bar :is(button,select) { padding: 3px 6px; min-height: 26px; }
 }
-@media (max-width: 1040px) {
+@media (max-width: 1220px) {
   #crop-inspect-bar .si-row { flex-wrap: wrap; }
   #crop-inspect-bar { min-width: 365px; }
 }

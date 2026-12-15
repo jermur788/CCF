@@ -24,6 +24,7 @@
 // This module imports only the vendored Three.js (no OrbitControls, no renderer, no canvas).
 import { leafWindow, previewShader, sightlines, previewMarks } from './inspection-preview.js';
 import { createStudy, lineUpOverlay, scanOverlay, scanWindow } from './inspection-studies.js';
+import { createSkyLens, skyOverlay } from './inspection-sky.js';
 import { AdditiveBlending, BufferGeometry, Color, CylinderGeometry, DepthFormat, DepthTexture, DirectionalLight, DoubleSide, Float32BufferAttribute, GLSL3, Group, HalfFloatType, HemisphereLight, InstancedBufferAttribute, InstancedMesh, Line, LineBasicMaterial, LineDashedMaterial, LineLoop, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, NearestFilter, NoBlending, PlaneGeometry, Quaternion, Scene, ShaderMaterial, UnsignedByteType, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget } from './vendor/three.module.min.js';
 
 // ---- Display constants ---------------------------------------------------------------------------------------------------
@@ -2463,15 +2464,18 @@ export function createInspectionLayer(options) {
   // close-up LOD0 model; the stand view no longer ships mid / far tree models).
   const assetGroups = new Map();
   const displayRadii = new Map();
-  const study = mode === 'F' || mode === 'G' ? createStudy(mode, track, addBatch, solidMaterial, copyStemFits) : null;
+  const sky = mode === 'H' ? createSkyLens(track, addBatch, solidMaterial, copyStemFits, groundAt) : null;
+  const study = sky || (mode === 'F' || mode === 'G' ? createStudy(mode, track, addBatch, solidMaterial, copyStemFits) : null);
   for (const rec of options.assetRecords || []) {
     const category = rec && categoryOf(rec.treeId);
-    if (study && !targetIndex.has(rec.treeId) && !(mode === 'G' && category === 'ghost')) continue;
+    if (study && !sky && !targetIndex.has(rec.treeId) && !(mode === 'G' && category === 'ghost')) continue;
     if (category !== 'solid' && category !== 'ghost' && category !== 'felled' && category !== 'faded') continue;
-    const key = category + '|' + rec.speciesId + '|' + rec.variant;
+    // The sky view keeps each ranked rival on a separate depth layer, even in a Fell draft.
+    const rank = sky ? roleContext.competitorRanks.get(rec.treeId) || 0 : 0;
+    const key = (sky ? rank : category) + '|' + rec.speciesId + '|' + rec.variant;
     let g = assetGroups.get(key);
     if (!g) {
-      g = { category, speciesId: rec.speciesId, variant: rec.variant, records: [] };
+      g = { category, rank, speciesId: rec.speciesId, variant: rec.variant, records: [] };
       assetGroups.set(key, g);
     }
     g.records.push(rec);
@@ -2505,7 +2509,7 @@ export function createInspectionLayer(options) {
           }
           displayRadii.set(r.treeId, Math.sqrt(radius2));
         });
-      } else if (p.node !== 'Trunk' && g.category !== 'faded' && (!study || g.category === 'solid')) {
+      } else if (!sky && p.node !== 'Trunk' && g.category !== 'faded' && (!study || g.category === 'solid')) {
         g.records.forEach((r, k) => {
           addCrownSamples(r.treeId, p.geometry, matrices[k]);
           addCrownPart(r.treeId, p.geometry, matrices[k], p.role === 'foliage');
@@ -2525,7 +2529,9 @@ export function createInspectionLayer(options) {
         const heights = Float32Array.from(g.records, r => drawnBases.get(r.treeId) ?? 0);
         geometry.setAttribute('stemLimit', new InstancedBufferAttribute(heights, 1));
       }
-      if (study) {
+      if (sky) {
+        sky.batch(g.rank, p, matrices, colours, stems);
+      } else if (study) {
         if (g.category !== 'felled') g.records.forEach((r, k) => {
           const role = r.treeId === model.crop.treeId ? 'focal' : targetIndex.has(r.treeId) ? 'rival' : 'ghost';
           study.add(r.treeId, role, p, matrices[k], colours[k], stems?.[k]);
@@ -2533,7 +2539,7 @@ export function createInspectionLayer(options) {
       } else if (g.category === 'faded') addFadedBatches(geometry, p.material, matrices, colours, g.records.map((r) => r.treeId), idBase, isTrunk, stems);
       else addTreeBatches(geometry, p.material, matrices, colours, g.category, p.role !== 'foliage', idBase, isTrunk, stems, p.role === 'foliage' ? g.records.map(r => r.treeId) : null);
     }
-    if (g.category === 'faded') continue;
+    if (sky || g.category === 'faded') continue;
     for (const r of g.records) drawnTreeIds.add(r.treeId);
     if (g.category === 'solid') counts.solidTrees += g.records.length;
     else counts.ghostTrees += g.records.length;
@@ -3498,6 +3504,7 @@ function floorDiscTargetOf(it, project) {
 // viewport { width, height, top, bottom, left }, tagMode ('hover' | 'ranked'), hoverId, lightAvailable }.
 // Returns { markup, tags (laid out), targets (hover / click areas), rims, callouts, markers, readout, readoutBox }.
 export function inspectOverlayMarkup(input = {}) {
+  if (input.preview?.mode === 'H') return skyOverlay(input, layoutTags, TURNTABLE_COLOURS.competitors, escapeXml);
   if (input.preview?.mode === 'F') return lineUpOverlay(input, layoutTags, TURNTABLE_COLOURS.competitors, escapeXml);
   const items = Array.isArray(input.items) ? input.items : [];
   const project = typeof input.project === 'function' ? input.project : () => ({ x: 0, y: 0 });

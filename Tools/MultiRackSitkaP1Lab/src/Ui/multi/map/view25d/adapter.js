@@ -520,6 +520,26 @@ export function createView25dRenderer() {
     ins.layer.study.draw(renderer, camera, inspectionViewport(ins), ins.layer.overlayItems(), ins.preview, poseNow().azimuthRad, ins.hoverId);
   }
 
+  // The lens and its plan are both drawn on the canvas. A press started on
+  // either stays a camera gesture, even if it ends on a rival badge.
+  function moveSkyEye(ins, point) {
+    if (!point || (ins.preview.skyEye?.x === point.x && ins.preview.skyEye.z === point.z)) return;
+    ins.preview.skyEye = ins.previewOptions.skyEye = point;
+    drawStudy(ins);
+    refreshInspectOverlay(ins);
+  }
+
+  function moveSkyPointer(ins, gesture, p) {
+    const sky = ins.overlayResult.sky;
+    if (gesture === 'eye') return moveSkyEye(ins, sky.eyeAt(p.x, p.y, true));
+    const wipe = sky.wipeAt(p.x);
+    if (wipe === ins.preview.wipe) return;
+    ins.preview.wipe = ins.previewOptions.wipe = wipe;
+    byId('si-wipe').value = Math.round(wipe * 100);
+    drawStudy(ins);
+    refreshInspectOverlay(ins);
+  }
+
   // Only the two point projections and the plane move. Leave the hit targets, footprint
   // polygons, labels and stand batches in place during the sweep.
   function moveInspectionBand(metres) {
@@ -1600,6 +1620,11 @@ export function createView25dRenderer() {
     setTreeCursor(Boolean(clickId) && targets.some((t) => t.treeId === clickId && t.role === 'rival') && !presses.active);
     if (id === ins.hoverId) return id;
     ins.hoverId = id;
+    // Keep a single what-if visible when the pointer leaves for the wipe slider.
+    // Once there is a draft, moving off the rival always returns to that draft.
+    if (ins.preview?.mode === 'H' && targets.some(t => t.treeId === id && t.role === 'rival')) {
+      ins.preview.skyTree = ins.previewOptions.skyTree = id;
+    }
     if (ins.layer?.study) drawNow();
     else refreshInspectOverlay(ins);
     return id;
@@ -1694,7 +1719,7 @@ export function createView25dRenderer() {
   function settleInspection(ins) {
     ins.phase = 'open';
     ins.keyGoal = null;
-    controls.enabled = true;
+    controls.enabled = ins.preview?.mode !== 'H';
     drawNow();
   }
 
@@ -1732,7 +1757,7 @@ export function createView25dRenderer() {
     const ins = {
       model: spec.model,
       preview: spec.preview && spec.preview.mode !== 'base' ? { ...spec.preview } : null,
-      // The bar updates the preset and solo rank on retarget. Keep a separate snapshot for the current drawing.
+      // The bar updates the presets on retarget. Keep a separate snapshot for the current drawing.
       previewOptions: spec.preview,
       reviewAngle: spec.reviewAngle,
       measureInsets: spec.measureInsets,
@@ -1824,7 +1849,7 @@ export function createView25dRenderer() {
   }
 
   function specialCamera(preview) {
-    return ['B', 'E', 'F', 'G'].includes(preview?.mode) || (preview?.mode === 'D' && preview.low);
+    return ['B', 'E', 'F', 'G', 'H'].includes(preview?.mode) || (preview?.mode === 'D' && preview.low);
   }
 
   // Keep the orbit pivot on the inspected stem. Offset the orthographic frame
@@ -2087,6 +2112,13 @@ export function createView25dRenderer() {
     if (!ins || ins.phase !== 'open') return false;
     const step = cameraKeyStep(key, modifiers);
     if (!step) return false;
+    if (ins.overlayResult?.sky) {
+      const direction = CAMERA_PAN_KEYS[key.toLowerCase()];
+      if (!direction) return false;
+      const [north, east] = direction;
+      moveSkyEye(ins, ins.overlayResult.sky.stepEye(east, -north));
+      return true;
+    }
     const now = poseNow();
     const base = ins.keyGoal || now;
     const { w, h } = containerSize();
@@ -2356,7 +2388,16 @@ export function createView25dRenderer() {
       hoverHold = null;
       hideHover('pointerdown');
       setTreeCursor(false); // let the stylesheet show grabbing while a button is held
-      presses.down(event);
+      const press = presses.down(event);
+      const sky = inspection?.overlayResult?.sky;
+      if (sky && press && inspection.phase === 'open') {
+        canvasEl.setPointerCapture(event.pointerId);
+        if (event.button !== 0) return;
+        const p = inspectLocalPoint(event.clientX, event.clientY);
+        if (sky.inLens(p.x, p.y)) press.skyGesture = 'wipe';
+        else if (!inspectPick(inspection, p, true) && sky.eyeAt(p.x, p.y)) press.skyGesture = 'eye';
+        if (press.skyGesture) moveSkyPointer(inspection, press.skyGesture, p);
+      }
     };
     onPointerMove = (event) => {
       pointerOverCanvas = true;
@@ -2365,6 +2406,10 @@ export function createView25dRenderer() {
       if (hoverHold && event.buttons === 0 && event.clientX === hoverHold.x && event.clientY === hoverHold.y) return;
       hoverHold = null;
       presses.move(event);
+      if (presses.active?.skyGesture && inspection?.overlayResult?.sky && event.pointerId === presses.active.pointerId) {
+        moveSkyPointer(inspection, presses.active.skyGesture, inspectLocalPoint(event.clientX, event.clientY));
+        return;
+      }
       // Any held button means a drag (orbit / pan) or a click in progress: no hover pill while it lasts.
       if (event.buttons !== 0) { hideHover('drag'); setTreeCursor(false); return; }
       hoverPending = { x: event.clientX, y: event.clientY };
@@ -2462,8 +2507,13 @@ export function createView25dRenderer() {
         if (start) middleInspectAt(event.clientX, event.clientY, Math.hypot(event.clientX - start.x, event.clientY - start.y));
         return;
       }
+      const skyGesture = presses.active?.skyGesture;
       const press = presses.up(event);
       if (press.kind === 'none') return;
+      if (skyGesture) {
+        if (inspection?.overlayResult?.sky) moveSkyPointer(inspection, skyGesture, inspectLocalPoint(event.clientX, event.clientY));
+        return;
+      }
       lastPointer = { x: event.clientX, y: event.clientY };
       refreshCursorSoon(); // also after a 'released' chord, so the cursor does not stay on grab
       if (press.kind === 'released') return;

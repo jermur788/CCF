@@ -16,7 +16,11 @@ export function previewControls(bar, change, candidate, jump, moveBand) {
   const eye = find('eye');
   const band = find('band');
   const options = { mode: 'A', outline: 'ivory', rings: true, low: true, slice: null, eyeHeight: eye.valueAsNumber,
-    woodOnly: false, band: band.valueAsNumber };
+    woodOnly: false, band: band.valueAsNumber, wipe: 1, skyStyle: 'highlight', skyEye: null, skyTree: null };
+  find('wipe').addEventListener('input', () => {
+    options.wipe = find('wipe').valueAsNumber / 100;
+    change();
+  });
   let sweepFrame = null;
   function stopSweep() {
     if (sweepFrame !== null) cancelAnimationFrame(sweepFrame);
@@ -71,7 +75,9 @@ export function previewControls(bar, change, candidate, jump, moveBand) {
     find('lift').hidden = !low;
     pressed(find('low'), low);
     pressed(find('high'), !low);
-    find('outline').hidden = mode === 'F';
+    find('outline').hidden = mode === 'F' || mode === 'H';
+    find('sky').hidden = mode !== 'H';
+    for (const b of find('treatment').children) pressed(b, b.dataset.skyStyle === options.skyStyle);
     find('lineup').hidden = mode !== 'F';
     pressed(find('wood'), options.woodOnly);
     pressed(find('full'), !options.woodOnly);
@@ -86,6 +92,7 @@ export function previewControls(bar, change, candidate, jump, moveBand) {
       stopSweep();
       preset = 'tops';
       subject = tree.treeId;
+      options.skyEye = options.skyTree = null;
     }
     const heights = model.competitors.map(c => c.tree.heightM);
     focalLevel = tree.crownBaseM ?? drawnCrownBase ?? tree.heightM;
@@ -110,6 +117,8 @@ export function previewControls(bar, change, candidate, jump, moveBand) {
     if (b.dataset.candidate) return candidate(b.dataset.candidate);
     if (b.dataset.jump) return jump(b.dataset.jump);
     if (b.dataset.mode) options.mode = b.dataset.mode;
+    else if (b === find('reset-sky')) options.skyEye = null;
+    else if (b.dataset.skyStyle) options.skyStyle = b.dataset.skyStyle;
     else if (b === find('sweep')) return sweep();
     else if (b === find('full') || b === find('wood')) options.woodOnly = b === find('wood');
     else if (b === find('rings')) options.rings = !options.rings;
@@ -270,7 +279,7 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
   const pointList = pts => pts.map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
   // Limit bright contours to the near trees. Mask the comparison crowns out
   // of this layer so a foreground ghost never stripes a solid rival.
-  const ghosts = preview.mode === 'G' || preview.mode === 'F' ? [] : items.filter(t => !t.outer && !silhouettes.has(t.treeId) && t.crownPoints)
+  const ghosts = ['F', 'G', 'H'].includes(preview.mode) ? [] : items.filter(t => !t.outer && !silhouettes.has(t.treeId) && t.crownPoints)
     .sort((a, b) => distance(a) - distance(b)).slice(0, 10);
   const [edge, halo] = { ivory: ['#ffefd0', '#352919'], ink: ['#091927', '#faf3dd'], mist: ['#9de9ff', '#112944'] }[preview.outline || 'ivory'];
   const mask = !ghosts.length ? '' : [...silhouettes.values()].map(s => '<polygon points="' + pointList(s.hull) + '" fill="black"/>').join('');

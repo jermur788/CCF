@@ -4,6 +4,7 @@ import test from 'node:test';
 import { buildTurntableModel, createInspectionLayer, inspectOverlayMarkup, nearestTreeAt } from '../../src/Ui/multi/map/view25d/turntable.js';
 import { previewRadius, previewShader, previewSpread, sightlines } from '../../src/Ui/multi/map/view25d/inspection-preview.js';
 import { leafSamples, lineUpLayout } from '../../src/Ui/multi/map/view25d/inspection-studies.js';
+import { skyComparison, skyLayout } from '../../src/Ui/multi/map/view25d/inspection-sky.js';
 import { BoxGeometry, Matrix4, MeshLambertMaterial } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 const viewport = { width: 900, height: 600, left: 0, right: 0, top: 0, bottom: 0 };
@@ -145,4 +146,83 @@ test('G samples transformed model vertices without editing shared geometry or hi
   assert.equal(nearestTreeAt(overlay.targets, 460, 270), 'beech');
   assert.match(overlay.markup, /data-scan-window/);
   assert.doesNotMatch(overlay.markup, /<polygon/);
+});
+
+test('H previews an individual tree or a combination without changing the existing draft', () => {
+  const second = { ...rival, treeId: 'spruce', rank: 2, felled: true };
+  const items = [focal, rival, second];
+  const preview = { mode: 'H', skyTree: 'beech' };
+  const visibleChanges = id => skyComparison(items, preview, id).hidden.map(t => t.rank);
+  assert.deepEqual(visibleChanges(null), [2]);
+  assert.deepEqual(visibleChanges('beech'), [2,1]);
+  assert.deepEqual(visibleChanges('spruce'), [2]);
+  assert.deepEqual(visibleChanges('oak'), [2]);
+  assert.equal(second.felled, true);
+  assert.equal(rival.felled, undefined);
+  assert.deepEqual(skyComparison([focal], preview).hidden, []);
+});
+
+test('H keeps the lens clear of picks, links each card and plan badge, and steps the eye in scene axes', () => {
+  const items = [focal, ...Array.from({ length: 5 }, (_, i) =>
+    ({ ...rival, treeId: 'r' + i, rank: i+1, x: (i-2)*2, speciesLabel: '<beech>' }))];
+  const preview = { mode: 'H', skyEye: { x: 1, z: 2 }, wipe: .5, rings: true };
+  for (const [width, height, right] of [[1280,720,340], [1920,1080,415]]) {
+    const view = { ...viewport, width, height, right, top: 190 };
+    const { cards, x, y, r, planX, planY, planSize } = skyLayout(view, items);
+    const { targets, markup, sky } = inspectOverlayMarkup({ viewport: view, preview, items });
+    assert.match(markup, /&lt;beech&gt;/);
+    assert.ok(x+r < planX && y-r > view.top && y+r < height-65);
+    assert.equal(nearestTreeAt(targets, x, y), null);
+    assert.equal(sky.eyeAt(x, y), null);
+    assert.deepEqual([x-r, x, x+r].map(sky.wipeAt), [0,.5,1]);
+    const east = sky.stepEye(1,0), north = sky.stepEye(0,-1);
+    assert.ok(Math.hypot(east.x-1.5, east.z-2) < 1e-8);
+    assert.ok(Math.hypot(north.x-1, north.z-1.5) < 1e-8);
+    assert.equal(sky.eyeAt(planX+planSize/2,planY+planSize/2,true), null); // inside the focal tree
+    for (const card of cards) {
+      const { treeId } = card.tree;
+      const { badge } = targets.find(t => t.treeId === treeId);
+      assert.equal(nearestTreeAt(targets, card.x, card.y), treeId);
+      assert.equal(nearestTreeAt(targets, badge.x, badge.y), treeId);
+    }
+  }
+});
+
+test('H captures each living asset once and reuses depth on hover or wipe, including a ticked rival', () => {
+  const items = [0,2,4,8,28].map((xM,i) => ({treeId: 't'+i, status: 'Living', heightM: 15,
+    radiusM: 2, dbhCm: 21, xM, zM: 0 }));
+  const competition = {targetTreeId:'t0', topFive: [{treeId:'t1'}, {treeId:'t2'}]};
+  const model = buildTurntableModel({items, competition}, 't0');
+  const assetRecords = items.map(t => ({
+    treeId: t.treeId, dims: t, crownMatrix: new Matrix4().makeTranslation(t.xM, 0, 0).toArray(),
+    foliageColor: [1,1,1],
+  }));
+  const part = { role: 'foliage', node: 'Crown', geometry: new BoxGeometry(), material: new MeshLambertMaterial() };
+  const preview = { mode: 'H', rings: true };
+  const layer = createInspectionLayer({model, assetRecords, modelFor: () => ({primitives:[part]}), proposedIds: ['t2'], preview});
+  const captures = [];
+  let rt = null;
+  const renderer = {
+    getRenderTarget: () => rt, setRenderTarget: next => { rt = next; }, getPixelRatio: () => 1,
+    render(scene) {
+      if (!rt) return;
+      let n = 0;
+      scene.traverseVisible(mesh => { if (mesh.isInstancedMesh) n += mesh.count; });
+      captures.push(n);
+    },
+  };
+  const draw = id => layer.study.draw(renderer, null, viewport, layer.overlayItems(), preview, 0, id);
+  draw(null);
+  preview.wipe = .5;
+  draw('t1');
+  assert.deepEqual(captures, [3,1,1,0,0,0]);
+  preview.skyEye = { x: 1, z: 1 };
+  draw(null);
+  assert.equal(captures.length, 12);
+  assert.equal(rt, null);
+  layer.dispose();
+  assert.equal(layer.stats().liveResources, 0);
+  assert.equal(layer.stats().failedReleases, 0);
+  part.geometry.dispose();
+  part.material.dispose();
 });
