@@ -190,6 +190,24 @@ test('Branches preserves designations when rings are off', () => {
   assert.match(off, /data-inspect-pin="candidate"/);
 });
 
+test('Crop overlay replaces stump icons with ground rings independently of crown rings', () => {
+  const crop = { ...rival, treeId: 'crop', role: 'crop', rank: null, selected: '◆', x: 2 };
+  const candidate = { ...crop, treeId: 'possible', role: 'potentialCrop', selected: '', candidate: '◇', x: 4 };
+  const habitat = { ...crop, treeId: 'habitat', role: 'habitat', selected: '⬢', x: 6 };
+  const items = [focal, { ...rival, selected: '◆' }, crop, candidate, habitat,
+    { ...candidate, treeId: 'outer', outer: true, x: 8 }];
+  for (const rings of [false, true]) {
+    const { markup } = render('E', items, { rings, cropOverlay: true });
+    assert.match(markup, /data-crop-stump="marked" transform="translate\(490 450\)"/);
+    assert.match(markup, /data-crop-stump="candidate" transform="translate\(530 450\)"/);
+    assert.doesNotMatch(markup, /data-inspect-pin="(C|candidate)"/);
+    assert.match(markup, /data-inspect-pin="1C"/);
+    assert.match(markup, /data-inspect-pin="H"/);
+  }
+  assert.doesNotMatch(render('D', items, {cropOverlay: true}).markup, /data-crop-stump/);
+  assert.match(render('E', items, {rings: false}).markup, /data-inspect-pin="C"/);
+});
+
 test('Packed tree models never draw ghost neighbours in Branches', () => {
   const items = [0,1].map(i => ({treeId: 't' + i, status: 'Living', heightM: 15, crownBaseM: 4,
     radiusM: 2, dbhCm: 21, xM: 2*i, zM: 0 }));

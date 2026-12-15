@@ -127,9 +127,29 @@ export function previewControls(bar, change, candidate, jump) {
   return {
     options, modelChanged, toggleView,
     filters(active) {
+      const cropOverlay = Boolean(active.crop);
+      if (options.cropOverlay !== cropOverlay) {
+        options.cropOverlay = cropOverlay;
+        if (options.mode === 'E' && !bar.hidden) change();
+      }
       for (const b of bar.querySelectorAll('[data-candidate]')) pressed(b, active[b.dataset.candidate]);
     },
   };
+}
+
+// A compact ground marker, independent of crown size. Branches uses an orthographic
+// camera, so the projected ground axes give the tilt of the ring at any orbit angle.
+function cropStumpRing(t, base, project, pxPerM, marked, colour) {
+  const east = project(t.x + 1, t.y, t.z);
+  const north = project(t.x, t.y, t.z + 1);
+  const tilt = Math.hypot(east.y - base.y, north.y - base.y) / pxPerM;
+  const radius = Math.max(9, (t.dbhCm || 0) / 200 * pxPerM + 6);
+  const height = Math.max(5, radius * tilt);
+  const ellipse = (gap, stroke, weight) =>
+    '<ellipse rx="' + (radius + gap) + '" ry="' + (height + gap) + '" stroke="' + stroke + '" stroke-width="' + weight + '"/>';
+  return '<g data-crop-stump="' + (marked ? 'marked' : 'candidate') + '" transform="translate(' + base.x + ' ' + base.y + ')" fill="none">' +
+    (marked ? ellipse(4, '#09201c', 4) + ellipse(4, colour, 1.6) : '') +
+    ellipse(0, '#09201c', 4.5) + ellipse(0, colour, 2.4) + '</g>';
 }
 
 // The real terrain and the real tree meshes project through the same camera.
@@ -189,6 +209,10 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
         (weight + (underCanopy ? 2.2 : 1.6)) + '"/>' +
         detail + ' fill="' + (filled ? colour : 'none') + '" fill-opacity=".19" stroke="' + colour + '" stroke-width="' + weight +
         '"' + (t.felled ? ' stroke-dasharray="4 3"' : '') + '/></g>' });
+    }
+    if (stemView && preview.cropOverlay && !active && (mark === 'C' || candidate === '◇')) {
+      rings.push({ priority: 3, markup: cropStumpRing(t, base, project, input.pxPerM || 10, mark === 'C', accent) });
+      continue;
     }
     if (!active && !mark && !candidate) continue;
     const at = low ? project(t.x, t.y + (active ? 1.9 : 1.1), t.z) : active ? top : base;
