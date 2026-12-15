@@ -269,9 +269,9 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
         detail + ' fill="' + (filled ? colour : 'none') + '" fill-opacity=".19" stroke="' + colour + '" stroke-width="' + weight +
         '"' + (t.felled ? ' stroke-dasharray="4 3"' : '') + '/></g>' });
     }
-    if (active && !t.felled && (preview.mode === 'A' || preview.mode === 'E')) {
+    if (focal && !t.felled && (preview.mode === 'A' || preview.mode === 'E')) {
       const solo = preview.mode === 'E';
-      const revealed = (t.rank || 0) === preview.solo;
+      const revealed = preview.solo === 0;
       const hull = silhouettes.get(t.treeId).hull;
       if (hull.length >= 3) shells.push('<polygon points="' + pointList(hull) + '" stroke="' + colour +
         '" stroke-opacity="' + (solo ? .95 : .65) + '" stroke-width="' + (solo && revealed ? 2.25 : 1.15) +

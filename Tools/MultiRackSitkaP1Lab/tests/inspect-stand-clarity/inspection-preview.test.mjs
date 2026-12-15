@@ -24,6 +24,16 @@ test('A lets a click pass through softened leaves only inside the window, never 
   assert.equal(pick({ ...focal, crownMesh: [...focal.crownMesh, part(9, 1, false)] }, 460), 'oak');
 });
 
+test('Sightlines and Crown solo outline only the focal crown and keep the rival badge', () => {
+  for (const mode of ['A', 'E']) {
+    const { markup } = render(mode, [focal, rival]);
+    const outlines = markup.match(/<polygon [^>]*stroke="[^"]+"[^>]*>/g) ?? [];
+    assert.equal(outlines.length, 1, mode);
+    assert.match(outlines[0], /stroke="#ffffff"/);
+    assert.match(markup, /data-inspect-pin="1"/);
+  }
+});
+
 test('B ignores clipped geometry and E ignores hidden leaves while preserving the crown boughs', () => {
   const top = { ...focal, crownMesh: [part(14, 0, true), part(13, 0, false)] };
   const lower = { ...rival, crownMesh: [part(9, 0, true)] };
