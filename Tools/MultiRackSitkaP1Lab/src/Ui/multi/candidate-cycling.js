@@ -81,7 +81,10 @@ export function nextCycleIndex(currentIndex, length, direction) {
 }
 
 // One Tab step through an ordered list (from orderSpatially), starting from the selected tree when it is on the list.
-//   selectedKey: { areaId, treeId } of the selected tree, or null when nothing is selected.
+//   selectedKey: { areaId, treeId, zM? } of the selected tree, or null when nothing is selected. When the selected tree is
+//   not on the list (it was just marked, so it left the unmarked-candidate list) but its position zM is known and every
+//   entry of its rack is positioned, the step continues from that place in the rack instead of starting again at the first
+//   tree: forward visits the next tree along the rack, backward the previous one (wrapping at the ends).
 // Returns { index, entry, length, fromIndex } for the tree to visit (fromIndex: where the step started, -1 when the selected
 // tree was not on the list), or null for an empty list.
 export function stepThrough(entries, selectedKey, direction) {
@@ -90,8 +93,25 @@ export function stepThrough(entries, selectedKey, direction) {
   const current = selectedKey && selectedKey.treeId
     ? list.findIndex((entry) => entry.areaId === selectedKey.areaId && entry.treeId === selectedKey.treeId)
     : -1;
-  const index = nextCycleIndex(current, list.length, direction);
+  const index = current < 0 ? continueFromPlace(list, selectedKey, direction) : nextCycleIndex(current, list.length, direction);
   return { index, entry: list[index], length: list.length, fromIndex: current };
+}
+
+// Where a step starts when the selected tree is off the list: next along its rack by position (see stepThrough), else the
+// usual first / last entry.
+function continueFromPlace(list, selectedKey, direction) {
+  const fallback = nextCycleIndex(-1, list.length, direction);
+  if (!selectedKey || !hasPosition(selectedKey)) return fallback;
+  const rack = [];
+  list.forEach((entry, index) => { if (entry.areaId === selectedKey.areaId) rack.push(index); });
+  if (rack.length === 0 || !rack.every((index) => hasPosition(list[index]))) return fallback;
+  const z = selectedKey.zM;
+  if (direction < 0) {
+    const before = rack.filter((index) => list[index].zM < z);
+    return before.length > 0 ? before[before.length - 1] : rack[rack.length - 1];
+  }
+  const after = rack.find((index) => list[index].zM > z);
+  return after === undefined ? rack[0] : after;
 }
 
 // After a step lands in a rack that had to be loaded first, that rack is ordered by position instead of by tree ID (see
@@ -262,6 +282,32 @@ export function chooseTabCycleSource(input) {
   const marked = list(source.markedCropTrees);
   if (marked.length > 0) return { kind: 'marked', entries: marked };
   return { kind: 'none', entries: [] };
+}
+
+// Playtest controls pass (2026-12-14): the trees one Tab press may visit, always inside the active rack and the same in the
+// stand view and inside Stand Inspection.
+//   - Crop or Habitat candidates shown: only UNMARKED candidates (a tree already kept as a Crop or Habitat Tree is done and
+//     is skipped). With one or no unmarked candidate left in the rack, Tab is a no-op: it never falls back to marked trees
+//     or to another rack.
+//   - neither shown: the rack's existing Crop Trees (the review of trees already chosen).
+//   input: { source: chooseTabCycleSource's { kind, entries }, areaId: the active rack,
+//            isLiving(treeId), isMarked(treeId): Crop or Habitat Tree in that rack }.
+// Returns { kind, entries, noOp }: entries in the given order (main.js orders them spatially); noOp true when a candidate
+// switch is on but there is nothing (else) to step to, so the page takes the key and only says so.
+export function rackTabCycle(input) {
+  const source = (input && input.source) || { kind: 'none', entries: [] };
+  const areaId = input && input.areaId;
+  const isLiving = input && typeof input.isLiving === 'function' ? input.isLiving : () => true;
+  const isMarked = input && typeof input.isMarked === 'function' ? input.isMarked : () => false;
+  const kind = source.kind || 'none';
+  const inRack = (Array.isArray(source.entries) ? source.entries : [])
+    .filter((entry) => entry && entry.areaId === areaId && isLiving(entry.treeId));
+  if (kind === 'crop' || kind === 'habitat') {
+    const unmarked = inRack.filter((entry) => !isMarked(entry.treeId));
+    return unmarked.length <= 1 ? { kind, entries: [], noOp: true } : { kind, entries: unmarked, noOp: false };
+  }
+  if (kind === 'marked') return { kind, entries: inRack, noOp: false };
+  return { kind: 'none', entries: [], noOp: false };
 }
 
 // The stand view host contains the canvas. A pointer press there enables tree cycling while focus stays inside.

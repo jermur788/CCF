@@ -80,7 +80,7 @@ test('only Builder and free-play replica stands show Quick-Mark, never guided le
   assert.equal(hidden(), false);
 });
 
-test('This Rack uses the full stand index and Whole Stand omits it, showing exact engine figures', async t => {
+test('This Rack uses the full stand index and Whole Stand omits it, showing the engine figures (removal % at one decimal)', async t => {
   const { replies, requests, proposal, fence, result, stage } = setup(t);
   state.standOverview = { areas: state.view.areas };
   state.view = { ...state.view, areas: [state.view.areas[1]] };
@@ -89,11 +89,14 @@ test('This Rack uses the full stand index and Whole Stand omits it, showing exac
   assert.deepEqual(requests[0], { path: 'api/multi/quick-mark/preview', method: 'POST', body: { fence, scope: 'rack', rackIndex: 1 } });
   assert.match(result.textContent, /Proposed Crop Trees 1\nStrong competitors to queue 2/);
   assert.match(result.textContent, /Skipped .* 3\nLeft out by the 40% limit 1/);
-  assert.match(result.textContent, /Rack 2 38\.123456%\nThe 40% limit left out one removal/);
+  // Review F-01: the engine's 38.123456 is shown rounded to one decimal; the engine figure itself is unchanged.
+  assert.match(result.textContent, /Rack 2 38\.1%\nThe 40% limit left out one removal/);
+  assert.doesNotMatch(result.textContent, /38\.12/);
+  assert.equal(proposal.racks[0].projectedRemovalPercent, 38.123456);
   assert.equal(stage.disabled, false);
   await previewQuickMark('stand');
   assert.deepEqual(requests[1].body, { fence, scope: 'stand' });
-  assert.match(result.textContent, /Rack 1 0%\nRack 2 38\.123456%/);
+  assert.match(result.textContent, /Rack 1 0\.0%\nRack 2 38\.1%/);
 });
 
 test('empty scope cannot stage, but a proposal with only crops can', async t => {

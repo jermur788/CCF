@@ -267,6 +267,23 @@ function checkBaselineOf(entry, step, sessionId) {
   return entry.baselines[step.id];
 }
 
+// True when a step's check asks for Rack 1 work queued since the step began (checks.js rack1CropsQueued newSinceStepStart).
+function wantsFreshRack1Work(spec) {
+  if (!spec || typeof spec !== 'object') return false;
+  if (Array.isArray(spec.all)) return spec.all.some(wantsFreshRack1Work);
+  if (Array.isArray(spec.any)) return spec.any.some(wantsFreshRack1Work);
+  return spec.id === 'rack1CropsQueued' && Boolean(spec.params && spec.params.newSinceStepStart);
+}
+
+// The baseline a step's check reads: checkBaselineOf, plus (for a step that wants fresh Rack 1 work) the rivals that were
+// already paired with a Crop Tree when this step began, recorded on the step's own baseline. A copy: never written back.
+function checkInputOf(entry, step, sessionId) {
+  const base = checkBaselineOf(entry, step, sessionId);
+  const own = entry.baselines[step.id];
+  if (!base || !wantsFreshRack1Work(step.check) || !Array.isArray(own?.rack1RivalsAtStart)) return base;
+  return { ...base, rack1RivalsAtStart: own.rack1RivalsAtStart };
+}
+
 // Records latched checks (LATCHED_CHECK_IDS) that are true now. Returns true when something new was recorded.
 function latchSeen(baseline, ids, snapshot) {
   let changed = false;
@@ -367,7 +384,7 @@ function resumeAfterExtend(snapshot) {
     return false;
   }
   const entry = lessonEntry(progress, lesson.lessonId);
-  if (entry.activeStepId !== step.id || !evaluateCheck(bindCheck(step.check, lesson), snapshot, checkBaselineOf(entry, step, sessionId))) return false;
+  if (entry.activeStepId !== step.id || !evaluateCheck(bindCheck(step.check, lesson), snapshot, checkInputOf(entry, step, sessionId))) return false;
   ui.pausedForExtend = null;
   progress.activeLessonId = lesson.lessonId;
   return true;
@@ -649,7 +666,10 @@ function renderProgress(step, snapshot, baseline) {
     'data-target': target === undefined ? '' : String(target) }, text);
   let items;
   let note = null;
-  if (step.progress.kind === 'rack1Release') {
+  if (step.progress.kind === 'rack1Draft') {
+    items = [line('crops-queued', CHROME.rack1CropsQueued(figures.marked, figures.target), figures.marked, figures.target)];
+    note = CHROME.rack1DraftNote;
+  } else if (step.progress.kind === 'rack1Release') {
     items = [line('crops-with-rivals', CHROME.rack1CropsWithRivals(figures.marked), figures.marked),
       line('crops-released', CHROME.rack1CropsReleased(figures.released, figures.target), figures.released, figures.target)];
     if (figures.actual !== null) {
@@ -786,7 +806,9 @@ function renderStepCard(lesson, entry, step, snapshot) {
     const key = stepKey(lesson, step);
     parts.push(el('p', { class: 'small-note tutorial-progress', 'data-step-index': String(index + 1),
       'data-step-total': String(lesson.steps.length) }, CHROME.stepOf(index + 1, lesson.steps.length)));
+    // cropRackOnly: the page (main.js tutorialCropRackOnly) refuses a new Crop Tree outside that rack while this step shows.
     const card = el('section', { class: 'tutorial-step', 'data-tutorial-step': step.id, 'data-tutorial-kind': step.kind,
+      'data-tutorial-crop-rack': Number.isInteger(step.cropRackOnly) ? step.cropRackOnly : null,
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       ...paragraphs(step.note, { class: 'tutorial-step-note' }));
@@ -1414,9 +1436,12 @@ export function tutorialAfterRender(st) {
       dirty = true;
     }
     const checkBase = checkBaselineOf(entry, step, st.view.sessionId);
+    // Before this render's links are updated: the rivals already paired when a fresh-work step began.
+    if (lesson.tracksRackReleases && wantsFreshRack1Work(step.check) && !Array.isArray(baseline.rack1RivalsAtStart)) {
+      baseline.rack1RivalsAtStart = (entry.baselines.crop?.rack1ReleaseLinks || []).filter(Array.isArray).map((link) => link[0]);
+      dirty = true;
+    }
     if (lesson.tracksRackReleases && updateRack1ReleaseLinks(st.view, entry.baselines.crop, st.batch || finishedBatch)) dirty = true;
-    if (step.openPlanAfterRelease && finishedBatch?.kind === 'competitors' && finishedBatch.confirmed.length > 0 &&
-        finishedBatch.areaId === rackIdsOf(st.view)?.[0] && !st.lock) showPane('plan');
     // A baseline taken before the whole-woodland read arrived is completed from evidence for that same woodland state only.
     for (const pending of new Set([baseline, checkBase])) {
       const planted = completedPlantedBaseline(pending, snapshot);
@@ -1430,7 +1455,7 @@ export function tutorialAfterRender(st) {
     if (latchSeen(baseline, inherited, snapshot)) dirty = true;
     if (captureThenIfNeeded(st, lesson, entry, step, snapshot)) dirty = true;
     if (fillThenCompetition(st, entry)) dirty = true;
-    if (step.kind === 'action' && evaluateCheck(spec, snapshot, checkBase)) {
+    if (step.kind === 'action' && evaluateCheck(spec, snapshot, checkInputOf(entry, step, st.view.sessionId))) {
       completeStep(lesson, entry, step, snapshot);
       step = currentStep(lesson, entry);
       dirty = true;

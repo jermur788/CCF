@@ -22,6 +22,8 @@ const MIN_POLAR_RAD = 0.08;
 // vertical (0.006 deg). The azimuth is kept, so the screen orientation (camera up projected on the ground) does not flip.
 const OVERHEAD_POLAR_RAD = 1e-4;
 const SNAP_DURATION_MS = 420;
+// Stand Inspection always opens at this tilt (the stand's default angled view), wherever the stand camera was.
+const INSPECTION_OPEN_POLAR_RAD = DEFAULT_POLAR_RAD;
 const MAX_POLAR_RAD = Math.PI * 0.44; // ~79 deg off vertical; never clips underground
 const MIN_ZOOM = 0.45;
 const MAX_ZOOM = 8.0;
@@ -37,6 +39,9 @@ export const QUICK_MARK_ACTIONS = Object.freeze({ 2: 'crop' });
 // pixel gate can separate them; the owner chose "a drag never marks" over "every drifting click marks". The recorded
 // 7.8-8.1 px boundary fixtures in QM-U02 are deliberately classed as drags now. Do not raise this without a new decision.
 export const QUICK_MARK_TRAVEL_PX = 6;
+// A middle press never moves the camera (CAMERA_MOUSE_BUTTONS.MIDDLE does nothing), so its click allowance can be generous:
+// pressing the wheel button often nudges the mouse a few pixels (and rolls a notch, which onWheelDuringPress swallows).
+export const MIDDLE_CLICK_TRAVEL_PX = 14;
 
 // OrbitControls button mapping. Left = pan across the ground, right = orbit around the target, middle = nothing (-1 is
 // OrbitControls' own "no action": no dolly, no pan, no rotate). The wheel zooms (enableZoom).
@@ -144,6 +149,24 @@ export function cameraRelativePanDirection(heldKeys, azimuthRad) {
   const x = f * fx + r * rx, z = f * fz + r * rz;
   const len = Math.hypot(x, z) || 1;
   return { x: x / len, z: z / len };
+}
+
+// Overhead snap (T) zoom, playtest controls pass 2026-12-14. The fit used for the angled view leaves room for crowns
+// projecting upwards at 40 degrees, which from straight overhead reads as a zoomed-out view of the countryside round a small
+// stand. Overhead, the zoom instead fits the stand's footprint (as turned on screen by the camera's compass direction) to
+// the view with a small margin, never closer than OVERHEAD_MAX_ZOOM_GAIN (half the distance) and never further out than the
+// angled fit. Pure: bounds { spanX, spanZ }, aspect = width / height, baseHalfHeightM = the angled fit's half-height.
+export const OVERHEAD_FIT_MARGIN = 1.08;
+export const OVERHEAD_MAX_ZOOM_GAIN = 2;
+export function overheadFitZoom(bounds, aspect, azimuthRad, baseHalfHeightM) {
+  if (!bounds || !(baseHalfHeightM > 0)) return 1;
+  const a = Number.isFinite(aspect) && aspect > 0.2 ? aspect : 1.6;
+  const c = Math.abs(Math.cos(azimuthRad || 0));
+  const s = Math.abs(Math.sin(azimuthRad || 0));
+  const halfVert = (bounds.spanZ * c + bounds.spanX * s) / 2;
+  const halfHoriz = (bounds.spanX * c + bounds.spanZ * s) / 2;
+  const need = Math.max(halfVert, halfHoriz / a, 1) * OVERHEAD_FIT_MARGIN;
+  return Math.min(OVERHEAD_MAX_ZOOM_GAIN, Math.max(1, baseHalfHeightM / need));
 }
 
 // Key pan speed: about one visible half-height per second at any zoom, so the glide feels the same zoomed in or out.
@@ -293,6 +316,10 @@ export function createView25dRenderer() {
   let baseHalfHeight = 28;
   let hasInitialCameraFit = false;
   let pendingFocusAreaId = null;
+  // Read-only evidence of the last focusArea call: whether it framed the rack or kept the camera (tree selection).
+  let lastFocusArea = null;
+  // Read-only evidence: the working camera the last inspection close restored.
+  let lastInspectionRestore = null;
   const presses = createPressTracker(); // the button currently held on the canvas, if any
 
   let lastRenderMs = 0;
@@ -1037,27 +1064,42 @@ export function createView25dRenderer() {
     const sel = lastFrame.selection;
     if (!sel || sel.kind !== 'tree' || !sel.id) return outcome('no-selection');
     if (!deps || typeof deps.onQuickMark !== 'function') return outcome('no-handler');
-    const request = Object.freeze({ action, areaId: sel.areaId, treeId: sel.id });
+    // button: the page turns a right click into Crop or Habitat Tree from what the player is choosing (store.js
+    // rightClickMarkKind); action stays 'crop' for older callers.
+    const request = Object.freeze({ action, areaId: sel.areaId, treeId: sel.id, button });
     outcome('dispatched', request);
     deps.onQuickMark(request);
     return 'dispatched';
   }
 
-  // Wave 2: the tree under a stationary middle click (at most QUICK_MARK_TRAVEL_PX of travel), handed to the page as
-  // { areaId, treeId }; the page decides whether it can be inspected. Inside an open inspection the trees are drawn at their
-  // blown-up places, so the inspection's own screen targets are asked first. Nothing is selected or marked here.
+  // Wave 2 + playtest controls pass: a stationary middle click (at most MIDDLE_CLICK_TRAVEL_PX of travel) toggles the Stand
+  // Inspection, like I. The page decides; this only says what was under the pointer:
+  //   { inspecting: true }                              an inspection is open (the page closes it);
+  //   { areaId, treeId, hit: 'tree' }                   a tree under the pointer (the page selects it if needed, then opens);
+  //   { areaId, treeId, hit: 'ground' }                 open ground: the selected tree (ids null when nothing is selected).
+  // Nothing is selected or marked here.
   function middleInspectAt(clientX, clientY, travelPx) {
     const outcome = (why, request) => {
-      middleInspectInfo = { lastOutcome: why, requested: middleInspectInfo.requested + (request ? 1 : 0), lastRequest: request || null };
+      middleInspectInfo = { lastOutcome: why, requested: middleInspectInfo.requested + (request ? 1 : 0), lastRequest: request || null,
+        lastTravelPx: Number.isFinite(travelPx) ? Number(travelPx.toFixed(2)) : null };
       return why;
     };
-    if (!(travelPx <= QUICK_MARK_TRAVEL_PX)) return outcome('drag');
+    if (!(travelPx <= MIDDLE_CLICK_TRAVEL_PX)) return outcome('drag');
     if (!lastFrame || lastFrame.mapMode !== 'tree') return outcome('mode');
     if (!deps || typeof deps.onInspectTree !== 'function') return outcome('no-handler');
-    const hit = inspectTreeHitAt(clientX, clientY) || hitTestClientPoint(clientX, clientY);
-    if (!hit || hit.hitKind !== 'tree' || !hit.treeId || !hit.areaId) return outcome('no-tree');
-    const { areaId, treeId } = hit;
-    const request = Object.freeze({ areaId, treeId });
+    let request;
+    if (inspection) {
+      request = Object.freeze({ inspecting: true, areaId: null, treeId: null, hit: null });
+    } else {
+      const hit = hitTestClientPoint(clientX, clientY);
+      if (hit && hit.hitKind === 'tree' && hit.treeId && hit.areaId) {
+        request = Object.freeze({ inspecting: false, areaId: hit.areaId, treeId: hit.treeId, hit: 'tree' });
+      } else {
+        const sel = lastFrame.selection;
+        const selected = sel && sel.kind === 'tree' && sel.id ? sel : null;
+        request = Object.freeze({ inspecting: false, areaId: selected ? selected.areaId : null, treeId: selected ? selected.id : null, hit: 'ground' });
+      }
+    }
     outcome('requested', request);
     deps.onInspectTree(request);
     return 'requested';
@@ -1198,7 +1240,12 @@ export function createView25dRenderer() {
     if (!camera || !controls) return;
     overhead = Boolean(on);
     cancelSnap();
-    if (overhead && currentBuild) frameBounds(currentBuild.bounds, false);
+    if (overhead && currentBuild) {
+      frameBounds(currentBuild.bounds, false);
+      const { w, h } = containerSize();
+      camera.zoom = Math.min(MAX_ZOOM, overheadFitZoom(currentBuild.bounds, w / h, polarNow().theta, baseHalfHeight));
+      camera.updateProjectionMatrix();
+    }
     const from = polarNow().phi;
     const to = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
     // Widen the orbit limit first so the controls never clamp the animation; narrow it again once back at 40 degrees.
@@ -1638,29 +1685,23 @@ export function createView25dRenderer() {
     drawNow();
   }
 
-  // Slides the orbit point along the line of sight down to the ground. Orthographic: moving the camera and its target together
-  // along the view direction changes nothing on screen, and afterwards the stand view's own ground snap has nothing to move.
-  function settleTargetOnGround() {
-    if (!camera || !controls) return;
-    tmpOffset.copy(controls.target).sub(camera.position);
-    const len = tmpOffset.length();
-    if (!(len > 0)) return;
-    tmpOffset.divideScalar(len);
-    if (Math.abs(tmpOffset.y) < 0.05) return; // looking almost level: the line of sight barely meets the ground
-    for (let k = 0; k < 4; k += 1) {
-      const gy = sampleTargetGroundY(controls.target.x, controls.target.z);
-      const t = (gy - controls.target.y) / tmpOffset.y;
-      if (!Number.isFinite(t) || Math.abs(t) < 1e-4) break;
-      controls.target.addScaledVector(tmpOffset, t);
-      camera.position.addScaledVector(tmpOffset, t);
-    }
+  // The stand camera the player was working in, saved when the inspection opens and put back exactly when it closes. A T snap
+  // still animating is saved at its end state, so an inspection opened mid-tilt never returns half-tilted.
+  function workingCameraOf() {
+    const pose = poseNow();
+    if (snapInfo.animating) pose.polarRad = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
+    return { pose, distance: Math.max(1, camera.position.distanceTo(controls.target)), overhead, minPolarAngle: overhead ? OVERHEAD_POLAR_RAD : MIN_POLAR_RAD };
   }
 
-  // The inspection opens at the current stand camera position, including when it is straight overhead.
-  // Returns false (and changes nothing) when there is no stand to inspect or an inspection is already open.
+  // Playtest controls pass (2026-12-14): I, the Inspect button and a middle click always open the same angled close-up
+  // round the tree, whether the stand camera was angled, orbited low or straight overhead: the stand's default 40-degree
+  // tilt, the current compass direction (so the screen does not spin round) and the framing's own zoom. Closing puts the
+  // saved working camera back exactly (target, angles, zoom, overhead state), so nothing leaks from one inspection into
+  // the next. Returns false (and changes nothing) when there is no stand to inspect or an inspection is already open.
   function openCropInspection(spec) {
     if (!mounted || !camera || !controls || !scene || !currentBuild || inspection) return false;
     if (!spec || !spec.model || !spec.model.crop) return false;
+    const working = workingCameraOf();
     cancelSnap();
     snapInfo = { ...snapInfo, animating: false };
     stopKeyPan();
@@ -1690,6 +1731,7 @@ export function createView25dRenderer() {
       progress: 0,
       reason: null,
       distance: Math.max(1, camera.position.distanceTo(controls.target)),
+      working,
       savedControls: {
         minPolarAngle: controls.minPolarAngle,
         maxPolarAngle: controls.maxPolarAngle,
@@ -1729,7 +1771,7 @@ export function createView25dRenderer() {
       if (inspection !== ins || ins.phase !== 'preparing') return;
       ins.phase = 'opening';
       ins.preparedMs = Number((performance.now() - ins.openedAtMs).toFixed(1));
-      flyToInspectionTree(ins, INSPECTION_DISPLAY.flightMs);
+      flyToInspectionTree(ins, INSPECTION_DISPLAY.flightMs, INSPECTION_OPEN_POLAR_RAD);
     };
     // spec.prepare === false skips the wait (Node tests only; the page never passes it).
     const waiting = spec.prepare === false ? null : prepareInspection(ins);
@@ -1738,9 +1780,11 @@ export function createView25dRenderer() {
     return true;
   }
 
-  function flyToInspectionTree(ins, duration) {
+  // polarRad: the tilt to frame from (opening uses INSPECTION_OPEN_POLAR_RAD); omitted, a retarget keeps the tilt the player
+  // has orbited to inside the inspection.
+  function flyToInspectionTree(ins, duration, polarRad) {
     const from = poseNow();
-    const polar = from.polarRad < MIN_POLAR_RAD * 0.5 ? undefined : from.polarRad;
+    const polar = Number.isFinite(polarRad) ? polarRad : from.polarRad < MIN_POLAR_RAD * 0.5 ? INSPECTION_OPEN_POLAR_RAD : from.polarRad;
     const goal = inspectionPose(ins, ins.viewMode, from.azimuthRad, polar);
     overhead = false;
     controls.minPolarAngle = Math.min(from.polarRad, MIN_POLAR_RAD);
@@ -1830,16 +1874,18 @@ export function createView25dRenderer() {
     }
     if (ins.crownAidPaused && primitives && !primitives.disposed) primitives.setCrownOpacity(true);
     if (camera && controls) {
-      // Slide the orbit point along the sightline to the ground so the picture stays in place on close.
+      // Exact restore of the working stand camera saved on open (target, angles, zoom, overhead state).
       const saved = ins.savedControls;
+      const working = ins.working;
       controls.enabled = saved.enabled;
       controls.maxPolarAngle = saved.maxPolarAngle;
-      settleTargetOnGround();
-      overhead = polarNow().phi < MIN_POLAR_RAD * 0.5;
-      controls.minPolarAngle = overhead ? OVERHEAD_POLAR_RAD : MIN_POLAR_RAD;
+      overhead = working.overhead;
+      controls.minPolarAngle = Math.min(working.minPolarAngle, working.pose.polarRad);
       skipChangeDraw = true;
-      try { controls.update(); } finally { skipChangeDraw = false; }
+      try { applyPose(working.pose, working.distance); } finally { skipChangeDraw = false; }
+      controls.minPolarAngle = working.minPolarAngle;
       camera.updateMatrixWorld();
+      lastInspectionRestore = { ...working.pose, overhead: working.overhead };
     }
     inspection = null;
     inspectionCycles += 1;
@@ -2205,6 +2251,9 @@ export function createView25dRenderer() {
     // (OrbitControls already swallows contextmenu while enabled; this keeps it true regardless). Elsewhere on the page the
     // browser behaves normally because these listeners sit on the canvas only.
     onContextMenu = (event) => { event.preventDefault(); };
+    // The middle press is cancelled on mousedown (that is what stops Chromium's autoscroll; cancelling pointerdown instead
+    // would suppress the mousedown and leave autoscroll free to start), and again on mouseup / auxclick, which is where a
+    // Linux primary-selection paste would act.
     onMouseDownAux = (event) => { if (event.button === 1) event.preventDefault(); };
     onAuxClick = (event) => { if (event.button === 1) event.preventDefault(); };
     // The wheel over the canvas never scrolls the page: OrbitControls zooms when idle but returns before preventDefault while
@@ -2214,6 +2263,7 @@ export function createView25dRenderer() {
     onWheelDuringPress = (event) => { event.preventDefault(); if ((event.buttons & 4) !== 0) event.stopImmediatePropagation(); };
     canvasEl.addEventListener('contextmenu', onContextMenu);
     canvasEl.addEventListener('mousedown', onMouseDownAux);
+    canvasEl.addEventListener('mouseup', onMouseDownAux);
     canvasEl.addEventListener('auxclick', onAuxClick);
     canvasEl.addEventListener('wheel', onWheelDuringPress, { passive: false, capture: true });
     // The canvas can take keyboard focus (clicking it focuses it), so WASD / arrows also work without hovering it.
@@ -2396,8 +2446,13 @@ export function createView25dRenderer() {
     }
   }
 
+  // options.keepCamera: make areaId the active rack without moving the camera. Selecting a tree in another rack uses it, so
+  // the first click on a tree outside the active rack never re-fits the view to that rack (the playtest "bounce-out": zoom
+  // reset to 1 and the target jumping to the rack centre). Deliberate rack changes (Q / E, the rack strip, the minimap)
+  // still frame the rack they switch to.
   function focusArea(areaId, options) {
     if (!areaId || !lastFrame) return false;
+    const keepCamera = Boolean(options && options.keepCamera);
     const targetArea = (lastFrame.visibleAreas || []).find((a) => a.areaId === areaId) || null;
     const known = Boolean(targetArea || (Array.isArray(lastFrame.knownAreaIds) && lastFrame.knownAreaIds.includes(areaId)));
     if (!known) return false;
@@ -2406,15 +2461,14 @@ export function createView25dRenderer() {
       if (mounted) {
         rebuildSceneIfNeeded(lastFrame, false);
         const ab = currentBuild ? currentBuild.areaBounds.get(areaId) : null;
-        if (ab) {
-          frameBounds(ab, false);
-          pendingFocusAreaId = null;
-        }
+        if (ab && !keepCamera && !inspection) frameBounds(ab, false);
+        pendingFocusAreaId = null;
         if (!options || options.redraw !== false) drawNow();
       }
     } else {
-      pendingFocusAreaId = areaId;
+      pendingFocusAreaId = keepCamera ? null : areaId;
     }
+    lastFocusArea = { areaId, keepCamera, framed: Boolean(targetArea && !keepCamera && !inspection) };
     return true;
   }
 
@@ -2435,7 +2489,7 @@ export function createView25dRenderer() {
       if (onPointerMove) canvasEl.removeEventListener('pointermove', onPointerMove);
       if (onPointerLeave) canvasEl.removeEventListener('pointerleave', onPointerLeave);
       if (onContextMenu) canvasEl.removeEventListener('contextmenu', onContextMenu);
-      if (onMouseDownAux) canvasEl.removeEventListener('mousedown', onMouseDownAux);
+      if (onMouseDownAux) { canvasEl.removeEventListener('mousedown', onMouseDownAux); canvasEl.removeEventListener('mouseup', onMouseDownAux); }
       if (onAuxClick) canvasEl.removeEventListener('auxclick', onAuxClick);
       if (onWheelDuringPress) canvasEl.removeEventListener('wheel', onWheelDuringPress, { capture: true });
       canvasEl.style.cursor = '';
@@ -2571,6 +2625,8 @@ export function createView25dRenderer() {
         actions: { ...QUICK_MARK_ACTIONS }, middleButton: 'none (fell quick mark removed)' },
       // Wave 2: a stationary middle click on a tree asks the page for the Stand Inspection (no quick mark, no selection here).
       middleInspect: { ...middleInspectInfo, lastRequest: middleInspectInfo.lastRequest ? { ...middleInspectInfo.lastRequest } : null },
+      lastFocusArea: lastFocusArea ? { ...lastFocusArea } : null,
+      inspectionRestore: lastInspectionRestore ? { ...lastInspectionRestore } : null,
       // Strategy-game camera controls: button mapping, keyboard glide evidence and the current pan limits (scene X / Z).
       controls: controls ? {
         mouseButtons: { ...controls.mouseButtons },

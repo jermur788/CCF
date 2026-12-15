@@ -32,7 +32,7 @@ export const LESSON = Object.freeze({
       id: 'crop-and-competitors',
       kind: 'action',
       prompt: 'Mark a Crop Tree, then tick its competitors.',
-      how: 'Click a tree on the map, then choose Crop Tree in the Tree tab, press C, or right-click anywhere on the map: a right-click toggles Crop Tree on the currently selected tree, wherever the pointer is, so it pairs with Tab / Shift+Tab.\n\nTick one to three numbered competitors (or press 1 to 5) and click Add to Fell plan at the foot of the tab (or press Spacebar). H toggles a Habitat Tree and Z undoes your last mark.',
+      how: 'Click a tree on the map, then choose Crop Tree in the Tree tab, press C, or right-click anywhere on the map: a right-click toggles Crop Tree on the currently selected tree, wherever the pointer is, so it pairs with Tab / Shift+Tab. While Show Habitat Candidates is on (or in the Habitat lens) the same right-click toggles Habitat Tree instead.\n\nTick one to three numbered competitors (or press 1 to 5) and click Add to Fell plan at the foot of the tab (or press Spacebar). H toggles a Habitat Tree and Z undoes your last mark.',
       why: 'Marking records intent. Nothing is cut yet.',
       check: Object.freeze({ all: Object.freeze([Object.freeze({ id: 'cropTreeCountIncreased' }), Object.freeze({ id: 'pendingFellPresent' })]) }),
       showMe: Object.freeze({ pane: 'tree', focusId: 'crop-button' }),

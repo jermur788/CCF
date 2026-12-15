@@ -414,16 +414,23 @@ function rack1ReleaseFigures(snapshot, baseline) {
   if (!executed || !Array.isArray(crops) || !Array.isArray(view.pending)) return null;
   const queued = new Set(queuedFellsInRack(view, rackId));
   const marked = new Set();
+  const markedNew = new Set();
   const released = new Set();
   const links = Array.isArray(baseline.rack1ReleaseLinks) ? baseline.rack1ReleaseLinks : [];
+  // Rivals already paired when the current step began (runner.js checkInputOf): a step that asks for fresh work counts only
+  // Crop Trees with a rival queued since then.
+  const atStart = new Set(Array.isArray(baseline.rack1RivalsAtStart) ? baseline.rack1RivalsAtStart : []);
   for (const link of links) {
     if (!Array.isArray(link)) continue;
     const [rival, crop] = link;
     if (!crops.includes(crop)) continue;
-    if (queued.has(rival) || executed.has(rival)) marked.add(crop);
+    if (queued.has(rival) || executed.has(rival)) {
+      marked.add(crop);
+      if (!atStart.has(rival)) markedNew.add(crop);
+    }
     if (executed.has(rival)) released.add(crop);
   }
-  return { marked: marked.size, released: released.size };
+  return { marked: marked.size, markedNew: markedNew.size, released: released.size };
 }
 
 function rack1CropsReleased(snapshot, params, baseline) {
@@ -435,6 +442,26 @@ function rack2ThinningExecuted(snapshot, params, baseline) {
   const view = snapshot?.view;
   const executed = executedFellsInRack(view, rackIdsOf(view)?.[1], baseline);
   return Boolean(executed?.size);
+}
+
+// Playtest controls pass (2026-12-14): Stage 1 now builds the whole first thinning in the DRAFT Work Plan (one tree, then
+// the rest of Rack 1, then Rack 2) and approves and executes it once. These two checks read the plan, not the execution:
+// Rack 1 Crop Trees whose rivals are queued (or, for a player who executed early, already removed), and Rack 2 Fell orders
+// queued by hand or by Extend Treatment (or already executed).
+// params.newSinceStepStart: only rivals queued since the step began count (the fast-rhythm step must not pass on the
+// rivals the player already queued for the first Crop Tree in "Propose your first release").
+function rack1CropsQueued(snapshot, params, baseline) {
+  const figures = rack1ReleaseFigures(snapshot, baseline);
+  if (!figures) return false;
+  return (params?.newSinceStepStart ? figures.markedNew : figures.marked) >= params?.min;
+}
+
+function rack2FellsQueued(snapshot, params, baseline) {
+  const view = snapshot?.view;
+  const rackId = rackIdsOf(view)?.[1];
+  const executed = executedFellsInRack(view, rackId, baseline);
+  if (!executed || !Array.isArray(view.pending)) return false;
+  return queuedFellsInRack(view, rackId).length > 0 || executed.size > 0;
 }
 
 function plannedBasalAreaReduction(snapshot) {
@@ -520,7 +547,9 @@ export const CHECKS = Object.freeze({
   historyOpened,
   standInspectionOpened,
   rack1CropsReleased,
+  rack1CropsQueued,
   rack2ThinningExecuted,
+  rack2FellsQueued,
   cropTreesMarkedAndReleased,
   workPlanEmpty,
   yearReachedReviewTarget,
@@ -538,10 +567,15 @@ export function progressFigures(kind, snapshot, baseline, params) {
     const summary = summaryOf(snapshot);
     const view = snapshot && snapshot.view;
     if (!summary || !view) return null;
+    if (kind === 'rack1Draft') {
+      const figures = rack1ReleaseFigures(snapshot, baseline);
+      if (!figures) return null;
+      return { marked: figures.marked, target: params.min };
+    }
     if (kind === 'rack1Release') {
       const figures = rack1ReleaseFigures(snapshot, baseline);
       if (!figures) return null;
-      return { ...figures, target: params.min,
+      return { marked: figures.marked, released: figures.released, target: params.min,
         actual: basalAreaReduction(baseline.basalAreaM2PerHa, summary.basalAreaM2PerHa) };
     }
     if (kind === 'cropRelease') {

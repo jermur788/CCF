@@ -10,7 +10,9 @@ const [directory, ...requested] = process.argv.slice(2);
 assert.ok(directory, 'provide a directory for screenshots and browser logs');
 const output = resolve(directory);
 const sizes = requested.length ? requested : ['1920x1080', '1280x720'];
-const stepIds = ['inspect', 'rack1-first-release', 'rack1-framework', 'rack2-thinning'];
+// Playtest controls pass (2026-12-14): the ladder drafts the whole first thinning (B one tree, C the rest of Rack 1, D Rack 2)
+// and E approves and executes it once.
+const stepIds = ['inspect', 'rack1-first-release', 'rack1-framework', 'rack2-thinning', 'thinning-execute'];
 const stepSelector = '[data-tutorial-step]';
 const json = JSON.stringify;
 const moduleAt = (name) => `await import(new URL(${json('multi/' + name)}, location.href))`;
@@ -59,6 +61,8 @@ async function play(p, extended, pass) {
   }
   async function tab() {
     await idle();
+    // The candidate list is read again after every mark; Tab steps once it is current (before that it says "Reading").
+    await wait(readStore('!(s.candidateFilter.crop || s.candidateFilter.habitat) || s.candidates?.key === m.rootKey()'), 'current candidate list', 30000);
     const before = await selected();
     await key('Tab');
     return until(async () => {
@@ -132,25 +136,25 @@ async function play(p, extended, pass) {
   await key('i');
   await wait(readStore('s.standInspection.open'), 'inspection reopened to practise');
 
+  const startRevision = await rev();
   const firstCrop = await tab();
   assert.equal(await inspectionOpen(), true);
   assert.equal(await focus(), rack1);
   const firstRival = await queueOneRival(rack1, firstCrop);
-  await wait(shown('#approve'), 'Spacebar opens the Work Plan');
-  assert.equal(await inspectionOpen(), true);
-  assert.equal(await step(), stepIds[1]);
-  await approveAndExecute(async () => assert.equal(await step(), stepIds[1]));
   await waitStep(stepIds[2]);
-  assert.deepEqual((await executedIn(rack1)).map((fell) => fell.treeId), [firstRival]);
-  pass('B keeps inspection open through Tab, C, rank and Spacebar, then advances only after execution');
+  assert.equal(await inspectionOpen(), true);
+  assert.equal(await rev(), startRevision, 'nothing executed');
+  assert.notEqual(await js(`document.getElementById('side').dataset.pane`), 'plan', 'the Work Plan does not open after one tree');
+  assert.equal(await js(`Boolean(document.querySelector('#approve.next-action, #execute.next-action'))`), false, 'nothing points at Approve or Execute');
+  assert.ok((await pending()).some((order) => order.treeId === firstRival), 'the rival waits in the draft Work Plan');
+  pass('B keeps inspection open through Tab, C, rank and Spacebar, and advances on the drafted release without Approve or Execute');
   if (await inspectionOpen()) await key('Escape');
   await wait(`document.getElementById('crop-inspect-bar').hidden`, 'inspection closed');
   const saved = await js(`JSON.parse(localStorage.getItem(${json(TUTORIAL_STORAGE_KEY)})).lessons[${json(LESSON.lessonId)}]`);
   assert.ok(saved.completedStepIds.includes(stepIds[0]));
   assert.equal(await step(), stepIds[2]);
   pass('Closing inspection leaves A completed');
-  assert.equal(await progressValue('crops-released'), 1);
-  assert.ok(await progressValue('reduction') > 0);
+  assert.equal(await progressValue('crops-queued'), 1);
   await verifyLayout('C');
   await screenshot('c-rack1-progress');
 
@@ -160,19 +164,16 @@ async function play(p, extended, pass) {
     const crop = await tab();
     await queueOneRival(rack1, crop);
   }
-  assert.equal(await progressValue('crops-with-rivals'), 4);
-  assert.equal(await progressValue('crops-released'), 1);
-  assert.equal(await step(), stepIds[2]);
-  await approveAndExecute(async () => assert.equal(await step(), stepIds[2]));
   await waitStep(stepIds[3]);
-  assert.equal((await executedIn(rack1)).length, 3);
-  pass('C counts four distinct Crop Trees, keeps queued rivals separate and advances at the fourth completed release');
+  assert.equal(await rev(), startRevision, 'still nothing executed');
+  assert.equal((await pending()).filter((order) => order.areaId === rack1).length, 4);
+  pass('C counts four distinct drafted Rack 1 Crop Trees and advances without an execution');
 
   const choice = await js(`document.querySelector(${json(stepSelector)}).textContent`);
   assert.match(choice, /Q or E/);
-  assert.match(choice, /Extend Treatment.*Rack 1 as a sample/);
-  assert.match(choice, /15–20%.*7–12%/);
-  pass('D presents both choices, the sample-rack workflow and both basal area bands');
+  assert.match(choice, /Extend Treatment.*Rack 1 draft as a sample/);
+  assert.match(choice, /same draft Work Plan/);
+  pass('D presents both choices and the sample-rack workflow on the draft');
   await verifyLayout('D');
   await screenshot('d-rack2-choices');
   if (extended) {
@@ -186,19 +187,29 @@ async function play(p, extended, pass) {
     await click('#extend-accept');
     await wait(readStore(`s.view.pending.some((order) => order.areaId === ${json(rack2)})`), 'Rack 2 orders accepted', 30000);
     assert.equal(await rev(), before);
-    assert.notEqual(await step(), 'advance1');
   } else {
     if (await js(`document.getElementById('side').dataset.pane === 'plan'`)) await key('r');
     await key('e');
     await wait(readStore(`s.areaId === ${json(rack2)}`), 'E switches to Rack 2');
     await js(`document.getElementById('overlays-toggle').focus()`);
     await queueOneRival(rack2, await tab());
-    assert.equal(await step(), stepIds[3]);
   }
-  await approveAndExecute(async () => assert.notEqual(await step(), 'advance1'));
+  await waitStep(stepIds[4]);
+  assert.equal(await rev(), startRevision, 'Rack 2 joined the same draft; nothing executed yet');
+  pass(`D adds Rack 2 to the same draft via ${extended ? 'Extend Treatment' : 'manual release'} and moves to the single review step`);
+
+  const review = await js(`document.querySelector(${json(stepSelector)}).textContent`);
+  assert.match(review, /Review, Approve & Execute/);
+  assert.match(review, /15–20%.*7–12%/);
+  await verifyLayout('E');
+  await screenshot('e-review-execute');
+  const queuedRack1 = (await pending()).filter((order) => order.areaId === rack1).map((order) => order.treeId).sort();
+  await approveAndExecute(async () => assert.equal(await step(), stepIds[4]));
   await waitStep('advance1');
-  assert.ok((await executedIn(rack2)).length > 0);
-  pass(`D advances to Year 4 after executing Rack 2 via ${extended ? 'Extend Treatment' : 'manual release'}`);
+  assert.equal(await rev(), startRevision + 1, 'exactly one execution');
+  assert.deepEqual((await executedIn(rack1)).map((fell) => fell.treeId).sort(), queuedRack1, 'the one execution carried all of Rack 1');
+  assert.ok((await executedIn(rack2)).length > 0, 'and Rack 2');
+  pass('E approves and executes both racks once and advances to Year 4');
   await verifyLayout('Year 4');
   assert.deepEqual(p.problems(), []);
   pass('zero page or console errors');

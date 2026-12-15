@@ -7,7 +7,7 @@ import { registerHooks } from 'node:module';
 const moduleUrl = new URL('../../src/Ui/multi/candidate-cycling.js', import.meta.url).href;
 const {
   candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, landAfterRackLoad, nextCycleIndex, orderSpatially,
-  screenXKeyM, settleWithin, shouldHandleTab, stepThrough, storedDraftHasTicks, tabStepHeading, tabStepOutcome,
+  rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough, storedDraftHasTicks, tabStepHeading, tabStepOutcome,
 } = await import(moduleUrl);
 
 let passed = 0;
@@ -931,6 +931,56 @@ check('s3 the Prev / Next candidate stepper is gone (page, wiring, state and sty
   assert.match(main, /\['overlays-toggle', 'overlays-panel'\]/, 'Overlays is still one of the floating menus Esc and an outside click close');
   assert.match(main, /byId\('overlays-toggle'\)\.addEventListener\('click', \(\) => toggleFootPopup\('overlays-toggle', 'overlays-panel'\)\);/);
   assert.match(css, /\.ov-pop \.pop-close \{[^}]*grid-column: 3;/, 'the × sits in the header\'s right-hand column');
+});
+
+// ---- (p) playtest controls pass 2026-12-14: overlay-scoped Tab within the active rack ---------------------------------------
+const pc = (treeId, zM, areaId = 'area-1') => ({ areaId, treeId, zM });
+const rackCycle = (kind, entries, marked = [], dead = []) => rackTabCycle({ source: { kind, entries }, areaId: 'area-1',
+  isLiving: (id) => !dead.includes(id), isMarked: (id) => marked.includes(id) });
+
+check('p1 Crop candidates on: only unmarked candidates of the active rack (marked Crop / Habitat Trees, dead trees and other racks skipped)', () => {
+  const entries = [pc('C1', 1), pc('K1', 2), pc('H1', 3), pc('K2', 4), pc('D1', 5), pc('X9', 1, 'area-2')];
+  const cycle = rackCycle('crop', entries, ['C1', 'H1'], ['D1']);
+  assert.deepEqual(ids(cycle.entries), ['area-1:K1', 'area-1:K2']);
+  assert.equal(cycle.noOp, false);
+  assert.equal(cycle.kind, 'crop');
+});
+
+check('p2 one or no unmarked candidate left: Tab is a no-op, never a fallback to marked trees or another rack', () => {
+  for (const kind of ['crop', 'habitat']) {
+    const one = rackCycle(kind, [pc('C1', 1), pc('K1', 2), pc('X9', 1, 'area-2'), pc('X8', 2, 'area-2')], ['C1']);
+    assert.deepEqual(one, { kind, entries: [], noOp: true }, kind + ': one unmarked');
+    const none = rackCycle(kind, [pc('C1', 1)], ['C1']);
+    assert.deepEqual(none, { kind, entries: [], noOp: true }, kind + ': none unmarked');
+    assert.deepEqual(rackCycle(kind, []), { kind, entries: [], noOp: true }, kind + ': empty or still reading');
+  }
+});
+
+check('p3 Habitat candidates on: only unmarked Habitat candidates; neither switch: the rack\'s existing Crop Trees', () => {
+  const habitat = rackCycle('habitat', [pc('H1', 1), pc('K4', 2), pc('K5', 3)], ['H1']);
+  assert.deepEqual(ids(habitat.entries), ['area-1:K4', 'area-1:K5']);
+  const marked = chooseTabCycleSource({ markedCropTrees: [pc('C1', 1), pc('C2', 2), pc('X1', 0, 'area-2')] });
+  const cycle = rackTabCycle({ source: marked, areaId: 'area-1', isLiving: () => true, isMarked: () => true });
+  assert.deepEqual(ids(cycle.entries), ['area-1:C1', 'area-1:C2'], 'existing Crop Trees are visited (they are the review list)');
+  assert.equal(cycle.noOp, false);
+  assert.deepEqual(rackTabCycle({ source: chooseTabCycleSource({}), areaId: 'area-1' }), { kind: 'none', entries: [], noOp: false });
+});
+
+check('p4 a Tab from a tree that just left the list continues along the rack by position (both directions, wrapping)', () => {
+  const list = orderSpatially([pc('K1', 2), pc('K2', 4), pc('K3', 6)], RACKS);
+  assert.equal(stepThrough(list, { areaId: 'area-1', treeId: 'C1', zM: 3 }, 1).entry.treeId, 'K2');
+  assert.equal(stepThrough(list, { areaId: 'area-1', treeId: 'C1', zM: 3 }, -1).entry.treeId, 'K1');
+  assert.equal(stepThrough(list, { areaId: 'area-1', treeId: 'C1', zM: 9 }, 1).entry.treeId, 'K1', 'past the last: wraps to the first');
+  assert.equal(stepThrough(list, { areaId: 'area-1', treeId: 'C1', zM: 1 }, -1).entry.treeId, 'K3', 'before the first: wraps to the last');
+  assert.equal(stepThrough(list, { areaId: 'area-1', treeId: 'C1' }, 1).entry.treeId, 'K1', 'no position: the usual first tree');
+  assert.equal(stepThrough(list, { areaId: 'area-1', treeId: 'K2', zM: 4 }, 1).entry.treeId, 'K3', 'on the list: the usual next tree');
+});
+
+check('p5 the same cycle in the stand view and inside Stand Inspection: main.js builds one list for both', () => {
+  const main = readFileSync(new URL('../../src/Ui/multi/main.js', import.meta.url), 'utf8');
+  const body = main.slice(main.indexOf('  function tabCycleList() {'), main.indexOf('  function selectedCycleKey() {'));
+  assert.match(body, /rackTabCycle\(/);
+  assert.doesNotMatch(body, /cropInspection|tutorialStepOnScreen|'living'/);
 });
 
 for (const [name, body] of asyncChecks) {

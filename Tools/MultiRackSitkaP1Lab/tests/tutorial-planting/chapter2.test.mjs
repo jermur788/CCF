@@ -434,7 +434,8 @@ function staticSuite() {
   assert.ok(!/Make sure the Woodland lens is active/.test(observe.how + observe.note), 'Step 2 no longer asks for the Woodland lens');
   assert.ok(/Press \+ to zoom in and - to zoom out \(or roll the scroll wheel\), and use the pan pad/.test(observe.note), 'Step 2 names the zoom keys, the wheel and the pan pad');
   assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id),
-    ['observe', 'inspect', 'rack1-first-release', 'rack1-framework', 'rack2-thinning'], 'Observe and the four ladder steps have titles');
+    ['observe', 'inspect', 'rack1-first-release', 'rack1-framework', 'rack2-thinning', 'thinning-execute'],
+    'Observe and the five ladder steps have titles');
   ok('Chapter 1 Step 1 copy: title, prompt, zoom and pan instructions; no "walk the plot"');
 
   const camera = ch1('camera').note;
@@ -513,8 +514,9 @@ function staticSuite() {
   assert.match(fastRhythm.note, /Right-click anywhere on the map or press C to retain the selected tree/);
   assert.ok(!/right-click/i.test(ch1('mark').how + ch1('mark').note), 'the first, hand release stays on the panel route');
   assert.equal(STAGE_2.steps.find((s) => s.id === 'crop'), undefined, 'Stage 2 has no new-Crop-Tree step');
-  assert.match(fastRhythm.note, /Press Tab to step to a candidate or a retained Crop Tree/);
-  assert.doesNotMatch(fastRhythm.note, /Show Crop Candidates|Overlays/);
+  // Playtest controls pass: Tab visits only unmarked candidates while Show Crop Candidates is on, and the step only drafts.
+  assert.match(fastRhythm.note, /With Show Crop Candidates on, press Tab to step to the next unmarked candidate/);
+  assert.match(fastRhythm.note, /add them to the draft Work Plan/);
   assert.ok(/stand overview/.test(observe.note) && /Tree tab/.test(ch1('trees').note), 'overview first, then a tree read in the Tree tab (one Woodland view)');
   ok('Stage 1 Habitat Tree context, fast-rhythm right-click and panel route, no Stage 2 marking step, and lens purposes are present');
 }

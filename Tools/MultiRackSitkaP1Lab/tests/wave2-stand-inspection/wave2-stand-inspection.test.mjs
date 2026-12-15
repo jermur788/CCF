@@ -133,13 +133,21 @@ await check('S1 I maps to the Stand Inspection (no chord); the ? card lists I, M
   const rows = new Map(store.SHORTCUTS);
   assert.ok(rows.has('I') && rows.has('Middle-click'));
   assert.match(rows.get('Esc'), /Stand Inspection/);
-  assert.match(mainSrc, /inspect\(shortcut, event\) \{\n\s*event\.preventDefault\(\);\n\s*if \(!event\.repeat\) openOrFocusStandInspection\(\);/);
+  // Playtest controls pass (2026-12-14): I is a toggle (a second I closes the inspection), the same as a middle click.
+  assert.match(mainSrc, /inspect\(shortcut, event\) \{\n\s*event\.preventDefault\(\);\n\s*if \(!event\.repeat\) toggleStandInspection\(\);/);
+  assert.match(functionSource(mainSrc, 'toggleStandInspection'), /if \(cropInspection\) \{\n\s*closeCropInspection\(\);\n\s*return true;\n\s*\}\n\s*return openOrFocusStandInspection\(\);/);
 });
 
-await check('S2 right-click still uses the selected tree and shares the Crop handler with C', async () => {
-  assert.equal(sha(functionSource(adapterSrc, 'tryQuickMark')), '5a4756cd5befb9f8224fd0095bc4ad157a291a9516448b5fe4d5490ba0051c20');
+await check('S2 right-click still uses the selected tree and shares the Crop / Habitat handlers with C and H', async () => {
+  // Playtest controls pass: the request now also carries the mouse button, so the page can make a right click context-aware.
+  assert.equal(sha(functionSource(adapterSrc, 'tryQuickMark')), '0d4df53c8bc6fa3e49271ebab59b7b004ec613f08c914dea3a769161f4d38d0e');
+  assert.match(functionSource(adapterSrc, 'tryQuickMark'), /const request = Object\.freeze\(\{ action, areaId: sel\.areaId, treeId: sel\.id, button \}\);/);
   const quickMark = functionSource(mainSrc, 'handleQuickMark');
   assert.match(quickMark, /request.treeId !== treeId \|\| request.areaId !== areaId/);
+  assert.match(quickMark, /const action = request\.button === 2\n\s*\? rightClickMarkKind\(/);
+  assert.deepEqual(['crop', 'crop', 'habitat', 'habitat', 'crop'].map((want, i) => [want, store.rightClickMarkKind([
+    {}, { cropCandidatesShown: true }, { habitatCandidatesShown: true }, { lens: 'habitat' }, { cropCandidatesShown: true, lens: 'habitat' }][i])]),
+  [['crop', 'crop'], ['crop', 'crop'], ['habitat', 'habitat'], ['habitat', 'habitat'], ['crop', 'crop']]);
   assert.match(quickMark, /onCropRequest\(tutorialStepOnScreen\(\) === 'rack1-first-release'\)/);
   assert.match(functionSource(mainSrc, 'markSelectedFromKey'), /handleQuickMark\(\{ action: kind, areaId: state.areaId, treeId \}\)/);
   assert.match(adapterSrc, /if \(press\.button !== 0\) \{\n\s*tryQuickMark\(press\.button, press\.travelPx\);\n\s*return;\n\s*\}/);
@@ -151,12 +159,19 @@ await check('S3 the middle click: a stationary press on a tree asks the page for
   assert.match(adapterSrc, /if \(event\.button === 1\) \{ middleDown = \{ x: event\.clientX, y: event\.clientY \}; return; \}/);
   assert.match(adapterSrc, /if \(event\.button === 1\) \{\n\s*const start = middleDown;\n\s*middleDown = null;\n\s*if \(start\) middleInspectAt\(/);
   const mid = functionSource(adapterSrc, 'middleInspectAt');
-  assert.match(mid, /if \(!\(travelPx <= QUICK_MARK_TRAVEL_PX\)\) return outcome\('drag'\);/, 'a middle drag never opens it');
+  // Playtest controls pass: a wider middle-click allowance (a middle press never moves the camera), and the request says
+  // whether an inspection is open (the page closes it) or what was under the pointer (a tree, or open ground).
+  assert.match(mid, /if \(!\(travelPx <= MIDDLE_CLICK_TRAVEL_PX\)\) return outcome\('drag'\);/, 'a middle drag never opens it');
+  assert.match(adapterSrc, /export const MIDDLE_CLICK_TRAVEL_PX = 14;/);
   assert.match(mid, /deps\.onInspectTree\(request\);/);
+  assert.match(mid, /inspecting: true/);
+  assert.match(mid, /hit: 'ground'/);
   assert.ok(!/emitIntent|onQuickMark/.test(mid), 'no selection intent and no quick mark from the renderer');
   // Autoscroll: the canvas-only mousedown / auxclick listeners still prevent the middle button's default.
   assert.match(adapterSrc, /onMouseDownAux = \(event\) => \{ if \(event\.button === 1\) event\.preventDefault\(\); \};/);
   assert.match(adapterSrc, /canvasEl\.addEventListener\('mousedown', onMouseDownAux\);/);
+  assert.match(adapterSrc, /canvasEl\.addEventListener\('mouseup', onMouseDownAux\);/);
+  assert.match(adapterSrc, /canvasEl\.addEventListener\('auxclick', onAuxClick\);/);
   assert.match(mainSrc, /onInspectTree: \(request\) => \{ handleInspectTreeRequest\(request\)\.catch\(\(\) => \{\}\); \},/);
   const req = functionSource(mainSrc, 'handleInspectTreeRequest');
   assert.match(req, /state\.inspection \|\| state\.mapMode !== 'tree' \|\| isEncyclopediaOpen\(\) \|\| isStartMenuOpen\(\) \|\| document\.querySelector\('dialog\[open\]'\)/, 'same guards as the page keys');
@@ -206,9 +221,11 @@ await check('L3 the selected living stem opens before competition arrives; a dea
 await check('L4 cycling uses the active rack and routes through a renderer retarget in place', () => {
   const tabs = functionSource(mainSrc, 'tabCycleList');
   assert.match(tabs, /const areaId = state.areaId/);
-  assert.match(tabs, /source.entries.filter\(\(entry\) => entry.areaId === areaId && livingIn/);
+  // Playtest controls pass: the rack filter and the unmarked / no-op rules live in candidate-cycling.js rackTabCycle.
+  assert.match(tabs, /rackTabCycle\(\{ source, areaId, isLiving: \(treeId\) => livingIn\(areaId, treeId\)/);
+  assert.doesNotMatch(tabs, /cropInspection|'living'/, 'the same list in the stand view and inside Stand Inspection');
   const step = functionSource(mainSrc, 'stepTabCycle');
-  assert.match(step, /stepThrough\(cycle.entries, selectedKey\(\), direction\)/);
+  assert.match(step, /stepThrough\(cycle.entries, selectedCycleKey\(\), direction\)/);
   assert.doesNotMatch(step, /loadRackOf|showArea/);
   assert.match(functionSource(mainSrc, 'selectAndCentreTree'), /if \(item && tree && !cropInspection\)/);
   const sync = functionSource(mainSrc, 'syncCropInspectionToSelection');

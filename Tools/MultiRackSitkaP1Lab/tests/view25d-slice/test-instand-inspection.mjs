@@ -237,9 +237,12 @@ ok(d().cropInspection.layer.outerRings > 0, `floor rings reach beyond the see-th
 const cam = d().camera;
 const isFramed = (camera, tree) => Math.abs(camera.target[0] - tree.xM) < 0.02 &&
   Math.abs(camera.target[2] + tree.zM) < 0.02 && camera.target[1] > 0;
+// Playtest controls pass (2026-12-14): the inspection always opens at the stand's 40-degree tilt (whatever the stand camera's
+// tilt was) and keeps the compass direction, so the screen does not spin.
 ok(camState() !== camBefore && isFramed(cam, model.crop) &&
-  sameAngle(cam.polarAngleDeg, anglesBefore.polar) && sameAngle(cam.azimuthAngleDeg, anglesBefore.azimuth),
-  'opening frames the living subject at mid-height and keeps the viewing direction');
+  sameAngle(cam.polarAngleDeg, 40) && sameAngle(cam.azimuthAngleDeg, anglesBefore.azimuth),
+  'opening frames the living subject at mid-height, at the fixed 40-degree tilt, keeping the compass direction');
+const openedPose = JSON.stringify({ ...JSON.parse(camState()), polar: cam.polarAngleDeg, azimuth: cam.azimuthAngleDeg });
 const targetOpen = d().camera.target[0];
 
 // ---- 2. While open ---------------------------------------------------------------------------------------------------
@@ -308,17 +311,25 @@ ok(!a.getCropInspectionState().active && ended.length === 0, 'reduced motion: cl
 await flush();
 ok(ended.join() === 'closed', 'the page is told once (reason "closed")');
 {
-  // Closing does not move the camera either: same zoom and angle, and the aim only slides along the line of sight onto the
-  // ground (invisible in an orthographic view), so the picture is exactly where the player left it.
+  // Playtest controls pass (2026-12-14): closing puts back exactly the stand camera the player was working in before the
+  // inspection opened (target, position, zoom, tilt, compass direction), however the inspection camera was orbited, zoomed or
+  // retargeted meanwhile, so nothing leaks from one inspection into the next.
   const camAfter = d().camera;
-  const dir = camAtClose.target.map((v, i) => v - camAtClose.position[i]);
-  const len = Math.hypot(...dir);
-  const shift = camAfter.target.map((v, i) => v - camAtClose.target[i]);
-  const moved = camAfter.position.map((v, i) => v - camAtClose.position[i]);
-  const along = (s) => Math.hypot(s[1] * dir[2] - s[2] * dir[1], s[2] * dir[0] - s[0] * dir[2], s[0] * dir[1] - s[1] * dir[0]) / len;
-  ok(camAfter.zoom === camAtClose.zoom && sameAngle(camAfter.polarAngleDeg, camAtClose.polarAngleDeg) && sameAngle(camAfter.azimuthAngleDeg, camAtClose.azimuthAngleDeg)
-    && along(shift) < 0.02 && along(moved) < 0.02 && shift.every((v, i) => Math.abs(v - moved[i]) < 0.02), // diagnostics round to 1 cm
-    `closing leaves the picture where the player left it (aim slid ${Math.hypot(...shift).toFixed(2)} m along the line of sight only; off-line ${along(shift).toFixed(4)} / ${along(moved).toFixed(4)}; zoom ${camAtClose.zoom} -> ${camAfter.zoom}; polar ${camAtClose.polarAngleDeg} -> ${camAfter.polarAngleDeg}; az ${camAtClose.azimuthAngleDeg} -> ${camAfter.azimuthAngleDeg}; pos ${camAtClose.position} -> ${camAfter.position}; tgt ${camAtClose.target} -> ${camAfter.target})`);
+  ok(camState() === camBefore && sameAngle(camAfter.polarAngleDeg, anglesBefore.polar) && sameAngle(camAfter.azimuthAngleDeg, anglesBefore.azimuth)
+    && camState() !== JSON.stringify({ position: camAtClose.position, target: camAtClose.target, zoom: camAtClose.zoom }) && !camAfter.overhead,
+    `closing restores the working camera exactly (${camState()} vs ${camBefore}; polar ${camAfter.polarAngleDeg}, az ${camAfter.azimuthAngleDeg})`);
+  ok(d().inspectionRestore && sameAngle(d().inspectionRestore.polarRad * 180 / Math.PI, anglesBefore.polar), 'the restore is recorded for diagnostics');
+}
+{
+  // Opening again from the restored camera gives the identical close-up (numbers compared), then closes back identically.
+  a.openCropInspection(spec());
+  const again = d().camera;
+  ok(JSON.stringify({ ...JSON.parse(camState()), polar: again.polarAngleDeg, azimuth: again.azimuthAngleDeg }) === openedPose,
+    'a second Inspect press frames exactly the same close-up');
+  a.closeCropInspection({ immediate: true });
+  await flush();
+  ok(camState() === camBefore, 'and closes back to exactly the same working camera');
+  ended = [];
 }
 ok(JSON.stringify(d().cropInspection.controls) === controlsBefore, 'controls restored exactly (buttons, pan, polar limits, enabled)');
 const diff = sameAs(before);
@@ -375,12 +386,17 @@ ok(!a.getCropInspectionState().active && sameAs(before2).length === 0, 'immediat
 // ---- 5. Inspection opened while the player is already looking straight overhead ----
 a.setCamera({ kind: 'overhead', on: true });
 runFrames(performance.now() + 1000);
+const overheadCam = camState();
+const overheadAngles = { polar: d().camera.polarAngleDeg, azimuth: d().camera.azimuthAngleDeg };
 a.openCropInspection(spec());
-ok(a.getCropInspectionState().phase === 'open' && !d().camera.overhead && isFramed(d().camera, model.crop),
-  'opening from overhead tilts into an angled view of the selected living tree');
+ok(a.getCropInspectionState().phase === 'open' && !d().camera.overhead && isFramed(d().camera, model.crop) && sameAngle(d().camera.polarAngleDeg, 40),
+  'opening from overhead tilts into the same 40-degree angled close-up of the selected living tree');
 a.closeCropInspection({ immediate: true });
-ok(!a.getCropInspectionState().active && !d().camera.overhead,
-  'closing keeps the angled viewing direction');
+ok(!a.getCropInspectionState().active && d().camera.overhead && camState() === overheadCam &&
+  sameAngle(d().camera.polarAngleDeg, overheadAngles.polar) && sameAngle(d().camera.azimuthAngleDeg, overheadAngles.azimuth),
+  'closing returns to exactly the overhead view it was opened from');
+a.setCamera({ kind: 'overhead', on: false });
+runFrames(performance.now() + 1000);
 
 // ---- 6. A rebuild mid-inspection moves the inspection onto the new build ---------------------------------------------------
 const before3 = sceneSnapshot();
@@ -499,7 +515,8 @@ ok(sameAs({ ...before3, materials: shared3, visible: new Map(), children: before
   await flush();
 }
 
-// (e) Tilting out of Overhead during a 2.5D keepCamera inspection updates overhead flag and minPolarAngle on close.
+// (e) Playtest controls pass (2026-12-14): tilting the inspection camera never leaks into the stand view. Opened from
+// Overhead, the inspection closes back to exactly that overhead view (flag, tilt and orbit limit), however far it was tilted.
 {
   a.setCamera({ kind: 'overhead', on: true });
   await new Promise((r) => setTimeout(r, 470));
@@ -509,8 +526,11 @@ ok(sameAs({ ...before3, materials: shared3, visible: new Map(), children: before
   ok(d().camera.polarAngleDeg > 30, `tilted down to ${d().camera.polarAngleDeg.toFixed(1)} deg while inspecting`);
   a.closeCropInspection({ immediate: true });
   await flush();
-  ok(d().camera.overhead === false && d().cropInspection.controls.minPolarAngle > 0.05,
-    'after tilting down from overhead in 2.5D inspection, close syncs overhead=false and restores normal minPolarAngle');
+  ok(d().camera.overhead === true && d().camera.polarAngleDeg < 1 && d().cropInspection.controls.minPolarAngle < 0.01,
+    'after tilting down inside an inspection opened from overhead, close restores the overhead view and its orbit limit');
+  a.setCamera({ kind: 'overhead', on: false });
+  await new Promise((r) => setTimeout(r, 470));
+  ok(d().camera.overhead === false && d().cropInspection.controls.minPolarAngle > 0.05, 'T back to the angled view restores the normal orbit limit');
 }
 
 // ---- 7. 20 open / close cycles ----------------------------------------------------------------------------------------

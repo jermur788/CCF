@@ -149,7 +149,8 @@
  * @property {(container?: Element|null, deps?: MapRendererDeps) => void} mount
  * @property {(frame?: MapFrame) => void} render
  * @property {(selection: MapSelection, options?: {redraw?: boolean}) => void} setSelection
- * @property {(areaId: string, options?: {redraw?: boolean}) => boolean} focusArea
+ * @property {(areaId: string, options?: {redraw?: boolean, keepCamera?: boolean}) => boolean} focusArea
+ *   keepCamera: change the active rack without moving the camera (selecting a tree in another rack).
  * @property {() => void} destroy
  * @property {(clientX: number, clientY: number, target?: Element|null) => MapHitPoint|null} hitTestClientPoint
  * @property {(command: MapCameraCommand) => MapCameraState} setCamera

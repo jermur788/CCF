@@ -300,9 +300,13 @@ check('Q01 the ? card lists the locked key map exactly', () => {
   assert.ok(!/Time never moves from a key press|never moves from a key/i.test(all), 'the ? card never claims a key press cannot move time');
 });
 
-check('Q02 the ? card says right-clicking anywhere on the map toggles Crop Tree on the currently selected tree, paired with Tab', () => {
+check('Q02 the ? card says right-clicking anywhere on the map toggles a context-aware mark on the currently selected tree, paired with Tab', () => {
   const text = rows.get('Right-click');
-  assert.match(text, /Right-clicking anywhere on the map toggles Crop Tree on the currently selected tree/);
+  // Playtest controls pass (2026-12-14): Habitat Tree while Habitat candidates (or, with no switch on, the Habitat lens) are
+  // shown; otherwise Crop Tree. C and H stay direct.
+  assert.match(text, /Right-clicking anywhere on the map toggles a mark on the currently selected tree/);
+  assert.match(text, /Habitat Tree while Show Habitat Candidates is on \(or, with no candidate switch on, in the Habitat lens\); otherwise Crop Tree/);
+  assert.match(text, /C and H always toggle Crop Tree and Habitat Tree directly/);
   assert.match(text, /never marks the tree under the pointer/);
   assert.match(text, /Tab \/ Shift \+ Tab/);
   assert.match(rows.get('Right-drag'), /more than 6 px/);
@@ -326,7 +330,7 @@ const curriculum = await import(new URL('tutorial/curriculum.js', multiUrl).href
 const step = (lesson, id) => lesson.steps.find((s) => s.id === id);
 check('T01 Scenario 1 fast-workflow step states that right-clicking anywhere on the map marks the selected tree as a Crop Tree, with Tab', () => {
   const fast = step(STAGE_1, 'rack1-first-release');
-  assert.match(fast.note, /Focus Rack 1.*Press Tab.*Shift\+Tab/s);
+  assert.match(fast.note, /Focus Rack 1.*press Tab.*Shift\+Tab/s);
   assert.match(fast.note, /Right-click anywhere on the map or press C to retain the selected tree/);
   assert.match(fast.note, /If it’s already a Crop Tree, keep it selected/);
   assert.match(rows.get('Right-drag'), /rotation and never changes a mark/);
@@ -337,7 +341,7 @@ check('T01 Scenario 1 fast-workflow step states that right-clicking anywhere on 
 
 check('T02 Scenario 1 teaches 1-5 as ticks only, Shift + 1-5 as lenses, Q / E for racks and keeps the 5-stage arc', () => {
   const fast = step(STAGE_1, 'rack1-first-release');
-  assert.match(fast.note, /Press 1–5.*rivals. Press Spacebar to add them and open the Work Plan/);
+  assert.match(fast.note, /Press 1–5.*rivals, then press Spacebar to add them to the draft Work Plan/);
   assert.match(rows.get('1 – 5'), /number keys never switch lens/);
   assert.match(rows.get('Shift + 1 – 2'), /Switch lens/);
   assert.doesNotMatch(fast.how, /otherwise they switch lens/);
@@ -502,6 +506,8 @@ Object.assign(bindings, {
     ...Object.fromEntries(MAP_RENDERER_METHODS.map((method) => [method, () => {}])),
     setCamera: (command) => { calls.push(['setCamera', command]); return null; },
     getCameraState: () => null,
+    // Playtest controls pass: focusArea is recorded so the camera-keeping rack change of a tree selection can be checked.
+    focusArea: (areaId, options) => { calls.push(['focusArea', areaId, options]); return true; },
     // Wave 2: the Stand Inspection calls, recorded (the real renderer is tested in tests/inspect-stand-clarity).
     openCropInspection: (spec) => { calls.push(['openCropInspection', spec]); return true; },
     retargetCropInspection: (model, move) => { calls.push(['retargetCropInspection', model.crop.treeId, move]); return true; },
@@ -553,7 +559,7 @@ globalThis.__ccfProbe = (name, ...args) => { calls.push(['probe:' + name, ...arg
 // the engine). Every function the key map dispatches to keeps its real body.
 const PROBED = [
   ['  function renderAll() {', "  function renderAll() { __probe('renderAll'); }\n  function __realRenderAll() {"],
-  ['  async function showArea(areaId) {', "  async function showArea(areaId) { __probe('showArea', areaId); }\n  async function __realShowArea(areaId) {"],
+  ['  async function showArea(areaId, options) {', "  async function showArea(areaId, options) { __probe('showArea', areaId); }\n  async function __realShowArea(areaId, options) {"],
   ['  function ensureCandidates() {', "  function ensureCandidates() { __probe('ensureCandidates'); return Promise.resolve(); }\n  function __realEnsureCandidates() {"],
 ];
 const mainLoader = registerHooks({
@@ -574,7 +580,7 @@ const mainLoader = registerHooks({
     return { format: 'module', source: source + `
 const __probe = globalThis.__ccfProbe;
 export { onKeyDown, SHORTCUT_HANDLERS, focusMapViewport, tabKeyContext, handleQuickMark, makeMapFocusable, removeFellThenCrop, handleMapIntent, candidateHaloLists, inspectCandidatesIn, buildAreaFrame,
-  syncCropInspectionToSelection, handleInspectTreeRequest };
+  syncCropInspectionToSelection, handleInspectTreeRequest, onCropRequest };
 export function __setCropInspection(value) { cropInspection = value; }
 export function __cropInspection() { return cropInspection; }
 export function __setStandView(value) { standViewAvailable = value; }
@@ -1395,7 +1401,9 @@ check('W2-K01 I is the Stand Inspection key: no Ctrl / Meta / Alt chord; the ? c
   const rows = new Map(SHORTCUTS);
   assert.match(rows.get('I'), /Stand Inspection/);
   assert.match(rows.get('Middle-click'), /Stand Inspection/);
-  assert.match(rows.get('Right-click'), /^Right-clicking anywhere on the map toggles Crop Tree on the currently selected tree/);
+  assert.match(rows.get('Right-click'), /^Right-clicking anywhere on the map toggles a mark on the currently selected tree/);
+  assert.match(rows.get('Middle-click'), /Middle-click again to close it, like I/);
+  assert.match(rows.get('I'), /always opens on the same angled close-up/);
 });
 
 check('W2-K02 I opens inspection on an unmarked living tree and refuses an empty selection or a stump', () => {
@@ -1484,30 +1492,221 @@ check('W2-K06 arrow keys orbit the open inspection (not the pan pad) unless the 
   }
 });
 
-check('W2-K07 Tab wraps in the active rack and retargets the open inspection in both directions', () => {
+check('W2-K07 Tab steps the unmarked Crop candidates of the active rack and retargets the open inspection in both directions', () => {
+  // Playtest controls pass (2026-12-14): with Show Crop Candidates on, Tab visits only UNMARKED candidates of the active rack
+  // (C1 is already a Crop Tree; X9 is in another rack), in the stand view and inside Stand Inspection alike.
   freshWoodland();
   readyInspectionTrees();
   state.candidateFilter.crop = true;
   state.candidates = { key: store.rootKey(), crop: [
-    { areaId: 'r1', treeId: 'C1' }, { areaId: 'r1', treeId: 'K1' }, { areaId: 'r2', treeId: 'X9' },
+    { areaId: 'r1', treeId: 'C1' }, { areaId: 'r1', treeId: 'K1' }, { areaId: 'r1', treeId: 'K2' }, { areaId: 'r2', treeId: 'X9' },
   ], habitat: [] };
   press({ key: 'i', code: 'KeyI' });
   assert.equal(main.__cropInspection().treeId, 'C1');
-  assert.ok(press({ key: 'Tab', shiftKey: true }).defaultPrevented);
-  assert.equal(state.selected.r1, 'K1');
-  main.syncCropInspectionToSelection(); // the real render calls this when the selection changes
   assert.ok(press({ key: 'Tab' }).defaultPrevented);
-  assert.equal(state.selected.r1, 'C1');
+  assert.equal(state.selected.r1, 'K1', 'from the marked C1 (off the list) Tab continues along the rack to K1');
+  main.syncCropInspectionToSelection(); // the real render calls this when the selection changes
+  assert.ok(press({ key: 'Tab', shiftKey: true }).defaultPrevented);
+  assert.equal(state.selected.r1, 'K2', 'Shift+Tab wraps within the unmarked candidates');
+  main.syncCropInspectionToSelection();
+  assert.ok(press({ key: 'Tab' }).defaultPrevented);
+  assert.equal(state.selected.r1, 'K1');
   main.syncCropInspectionToSelection();
   assert.equal(state.areaId, 'r1');
-  assert.equal(state.standInspection.treeId, 'C1');
+  assert.equal(state.standInspection.treeId, 'K1');
   assert.deepEqual(callsOf('retargetCropInspection'), [
-    ['retargetCropInspection', 'K1', true], ['retargetCropInspection', 'C1', true],
+    ['retargetCropInspection', 'K1', true], ['retargetCropInspection', 'K2', true], ['retargetCropInspection', 'K1', true],
   ]);
   assert.equal(callsOf('closeCropInspection').length + callsOf('setCamera').length, 0);
   state.competition = null;
   main.syncCropInspectionToSelection();
-  assert.equal(callsOf('retargetCropInspection').length, 2, 'the same tree keeps its model during a report re-read');
+  assert.equal(callsOf('retargetCropInspection').length, 3, 'the same tree keeps its model during a report re-read');
+});
+
+check('W2-K09 with one or no unmarked candidate left in the rack Tab is a no-op (no fallback to marked trees or other racks)', () => {
+  for (const inspecting of [false, true]) {
+    freshWoodland();
+    readyInspectionTrees();
+    state.view.areas[0].cropTreeIds = ['C1', 'K3'];
+    state.candidateFilter.crop = true;
+    state.candidates = { key: store.rootKey(), crop: [
+      { areaId: 'r1', treeId: 'C1' }, { areaId: 'r1', treeId: 'K3' }, { areaId: 'r1', treeId: 'K1' }, { areaId: 'r2', treeId: 'X9' },
+    ], habitat: [] };
+    if (inspecting) press({ key: 'i', code: 'KeyI' });
+    resetCalls();
+    assert.ok(press({ key: 'Tab' }).defaultPrevented, 'the map keeps the key (focus does not walk off the map)');
+    assert.equal(state.selected.r1, 'C1', 'nothing is selected: one unmarked candidate (K1) is not a cycle');
+    assert.equal(state.areaId, 'r1');
+    assert.ok(announced().some((t) => /^No other unmarked Crop candidates to step to in /.test(t)));
+    assert.equal(callsOf('retargetCropInspection').length + callsOf('setCamera').length, 0, inspecting ? 'inside inspection' : 'stand view');
+    if (inspecting) main.__setCropInspection(null);
+  }
+  // Right after a mark the candidate list is read again: Tab keeps the key and says it is reading, never "no other".
+  freshWoodland();
+  state.candidateFilter.crop = true;
+  state.candidates = null;
+  assert.ok(press({ key: 'Tab' }).defaultPrevented);
+  assert.equal(state.selected.r1, 'C1');
+  assert.ok(announced().some((t) => /^Reading the candidates/.test(t)) && !announced().some((t) => /No other unmarked/.test(t)));
+});
+
+check('W2-K10 Habitat candidates: Tab visits only unmarked Habitat candidates; with no switch on, the rack\'s Crop Trees (same in inspection)', () => {
+  freshWoodland();
+  readyInspectionTrees();
+  state.view.areas[0].habitatTreeIds = ['K2'];
+  state.candidateFilter.habitat = true;
+  state.candidates = { key: store.rootKey(), crop: [], habitat: [
+    { areaId: 'r1', treeId: 'K2' }, { areaId: 'r1', treeId: 'K4' }, { areaId: 'r1', treeId: 'K5' }, { areaId: 'r1', treeId: 'C1' },
+  ] };
+  press({ key: 'Tab' });
+  assert.equal(state.selected.r1, 'K4', 'K2 (a Habitat Tree) and C1 (a Crop Tree) are skipped');
+  press({ key: 'Tab' });
+  assert.equal(state.selected.r1, 'K5');
+  press({ key: 'Tab' });
+  assert.equal(state.selected.r1, 'K4', 'wraps within the two unmarked Habitat candidates');
+  for (const inspecting of [false, true]) {
+    freshWoodland();
+    readyInspectionTrees();
+    state.view.areas[0].cropTreeIds = ['C1', 'K3'];
+    state.candidates = { key: store.rootKey(), crop: [{ areaId: 'r1', treeId: 'K1' }, { areaId: 'r1', treeId: 'K2' }], habitat: [] };
+    if (inspecting) press({ key: 'i', code: 'KeyI' });
+    press({ key: 'Tab' });
+    assert.equal(state.selected.r1, 'K3', 'no switch on: the next existing Crop Tree' + (inspecting ? ' inside inspection' : ''));
+    press({ key: 'Tab' });
+    assert.equal(state.selected.r1, 'C1');
+    if (inspecting) main.__setCropInspection(null);
+  }
+});
+
+check('W2-K11 I toggles the Stand Inspection: a second I closes it at once (immediate), like Esc', () => {
+  freshWoodland();
+  readyInspectionTrees();
+  press({ key: 'i', code: 'KeyI' });
+  assert.equal(main.__cropInspection().treeId, 'C1');
+  press({ key: 'i', code: 'KeyI' });
+  assert.deepEqual(callsOf('closeCropInspection').map(([, o]) => o && o.immediate), [true]);
+  assert.equal(main.__cropInspection(), null);
+  press({ key: 'i', code: 'KeyI' });
+  assert.equal(callsOf('openCropInspection').length, 2, 'the third I opens it again');
+});
+
+checkAsync('W2-K12 middle click toggles like I: closes an open inspection, inspects the selected tree from open ground', async () => {
+  freshWoodland();
+  readyInspectionTrees();
+  await main.handleInspectTreeRequest({ inspecting: false, areaId: 'r1', treeId: 'C1', hit: 'ground' });
+  assert.equal(callsOf('openCropInspection')[0][1].model.crop.treeId, 'C1', 'open ground inspects the selected tree');
+  await main.handleInspectTreeRequest({ inspecting: true, areaId: null, treeId: null, hit: null });
+  assert.deepEqual(callsOf('closeCropInspection').map(([, o]) => o && o.immediate), [true], 'a middle click inside closes it');
+  assert.equal(main.__cropInspection(), null);
+  freshWoodland();
+  readyInspectionTrees();
+  state.selected = {};
+  await main.handleInspectTreeRequest({ inspecting: false, areaId: null, treeId: null, hit: 'ground' });
+  assert.equal(callsOf('openCropInspection').length, 0);
+  assert.ok(announced().some((t) => /Select a living tree/.test(t)), 'open ground with nothing selected says what to do');
+});
+
+checkAsync('W2-K13 right-click is context-aware: Habitat candidates or the Habitat lens toggle Habitat Tree; Crop candidates or neither toggle Crop Tree; C and H stay direct', async () => {
+  const rightClick = () => main.handleQuickMark({ action: 'crop', areaId: 'r1', treeId: state.selected.r1, button: 2 });
+  const cases = [
+    [{ crop: false, habitat: false }, 'woodland', 'onCrop'],
+    [{ crop: true, habitat: false }, 'woodland', 'onCrop'],
+    [{ crop: false, habitat: true }, 'woodland', 'onHabitat'],
+    [{ crop: false, habitat: false }, 'habitat', 'onHabitat'],
+    [{ crop: true, habitat: false }, 'habitat', 'onCrop'],
+  ];
+  for (const [filter, lens, expected] of cases) {
+    freshWoodland();
+    state.selected = { r1: 'K1' };
+    state.candidateFilter = { ...filter };
+    state.lens = lens;
+    rightClick();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(callsOf('onCrop').length + callsOf('onHabitat').length, 1, JSON.stringify({ filter, lens }));
+    assert.equal(callsOf(expected).length, 1, JSON.stringify({ filter, lens }) + ' -> ' + expected);
+  }
+  freshWoodland();
+  state.selected = { r1: 'K1' };
+  state.candidateFilter = { crop: false, habitat: true };
+  press({ key: 'c', code: 'KeyC' });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(callsOf('onCrop').length, 1, 'C toggles Crop Tree even while Habitat candidates are shown');
+  press({ key: 'h', code: 'KeyH' });
+  assert.equal(callsOf('onHabitat').length, 1, 'H toggles Habitat Tree');
+  state.lens = 'woodland';
+});
+
+checkAsync('W2-K14 Scenario 1 first-Crop-Tree steps refuse a new Rack 2 Crop Tree (button, C, right-click) with the exact notice; other steps and free play do not', async () => {
+  const notice = 'For this tutorial, please select a Crop Tree in Rack 1 so we can follow the steps in order.';
+  const stepCard = new FakeEl('', 'section');
+  const showStep = (rack) => {
+    byIdFake('tutorial-dock').setAttribute('data-tutorial-active', 'true');
+    stepCard.attrs = rack === null ? { 'data-tutorial-step': 'habitat' } : { 'data-tutorial-step': 'mark', 'data-tutorial-crop-rack': String(rack) };
+    byIdFake('learn-step').querySelector = () => stepCard;
+  };
+  const inRack2 = () => {
+    freshWoodland();
+    state.view.areas[1].trees = [living('R2A', 1)];
+    state.scenes.r2 = [{ treeId: 'R2A', isCrop: false, status: 'Living' }];
+    state.areaId = 'r2';
+    state.selected = { r1: 'C1', r2: 'R2A' };
+  };
+  const routes = [
+    // The Tree panel's Crop Tree button listener is exactly onCropRequest() (asserted below).
+    ['button', async () => main.onCropRequest()],
+    ['C', async () => press({ key: 'c', code: 'KeyC' })],
+    ['right-click', async () => main.handleQuickMark({ action: 'crop', areaId: 'r2', treeId: 'R2A', button: 2 })],
+  ];
+  assert.match(srcOf('main.js'), /byId\('crop-button'\)\.addEventListener\('click', \(\) => onCropRequest\(\)\);/);
+  try {
+    for (const [route, act] of routes) {
+      inRack2();
+      showStep(1);
+      await act();
+      await Promise.resolve();
+      await Promise.resolve();
+      assert.equal(callsOf('onCrop').length, 0, route + ': no Crop mark is sent for a Rack 2 tree');
+      const alert = callsOf('showAlert').at(-1);
+      assert.ok(alert, route + ': an in-page notice is shown');
+      assert.equal(alert[1][1].children.join(''), notice, route + ': exact notice text');
+      assert.ok(announced().includes(notice), route + ': the notice is announced too');
+    }
+    inRack2();
+    showStep(1);
+    state.view.areas[1].cropTreeIds = ['R2A'];
+    state.scenes.r2[0].isCrop = true;
+    press({ key: 'c', code: 'KeyC' });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(callsOf('onCrop').length, 1, 'removing an existing Rack 2 mark is never blocked');
+    for (const rack of [null]) {
+      inRack2();
+      showStep(rack);
+      press({ key: 'c', code: 'KeyC' });
+      await Promise.resolve();
+      await Promise.resolve();
+      assert.equal(callsOf('onCrop').length, 1, 'a step without the guard marks Rack 2 freely');
+    }
+    inRack2();
+    byIdFake('tutorial-dock').setAttribute('data-tutorial-active', 'false');
+    press({ key: 'c', code: 'KeyC' });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(callsOf('onCrop').length, 1, 'free play marks Rack 2 freely');
+    inRack2();
+    showStep(1);
+    state.areaId = 'r1';
+    state.selected = { r1: 'K1' };
+    press({ key: 'c', code: 'KeyC' });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(callsOf('onCrop').length, 1, 'a Rack 1 tree is marked during the guarded step');
+  } finally {
+    byIdFake('tutorial-dock').setAttribute('data-tutorial-active', 'false');
+    byIdFake('learn-step').querySelector = () => null;
+  }
 });
 
 checkAsync('W2-K08 a middle click selects and inspects a living unmarked tree', async () => {
@@ -1517,6 +1716,59 @@ checkAsync('W2-K08 a middle click selects and inspects a living unmarked tree', 
   assert.equal(state.selected.r1, 'K3');
   assert.equal(callsOf('openCropInspection')[0][1].model.crop.treeId, 'K3');
   assert.match(announced().at(-1), /^Inspecting tree /);
+});
+
+checkAsync('W2-K15 bounce-out root cause: selecting a tree in another rack changes the active rack WITHOUT re-framing the camera', async () => {
+  // Playtest controls pass (2026-12-14). Root cause: chooseTree -> commitFocusArea -> renderer focusArea, which re-fitted the
+  // camera to the clicked tree's rack (zoom reset to 1, target jumped to the rack centre). Builder mixed stands put the mature
+  // oak and beech on the outer racks, so the first click on one of them was usually a click outside the active rack.
+  const { MAP_INTENT_KINDS } = await import(new URL('map/contract.js', multiUrl).href);
+  freshWoodland();
+  state.view.areas[1].trees = [living('R2A', 1)];
+  state.scenes.r2 = [{ treeId: 'R2A', isCrop: false, status: 'Living' }];
+  await main.handleMapIntent({ kind: MAP_INTENT_KINDS.SELECT_TREE, areaId: 'r2', treeId: 'R2A' });
+  assert.equal(state.areaId, 'r2');
+  assert.equal(state.selected.r2, 'R2A');
+  const focus = callsOf('focusArea');
+  assert.ok(focus.length >= 1, 'the renderer is told the active rack changed');
+  for (const [, areaId, options] of focus) {
+    assert.equal(areaId, 'r2');
+    assert.equal(options && options.keepCamera, true, 'a tree selection always keeps the camera');
+  }
+  assert.equal(callsOf('setCamera').length, 0, 'no camera command either');
+  freshWoodland();
+  readyInspectionTrees();
+  state.view.areas[1].trees = [living('R2A', 1)];
+  state.scenes.r2 = [{ treeId: 'R2A', isCrop: false, status: 'Living', heightM: 18, radiusM: 2.2, xM: 10, zM: 1 }];
+  Object.assign(state.view.areas[1].trees[0], { heightM: 18, xm: 10 });
+  await main.handleInspectTreeRequest({ inspecting: false, areaId: 'r2', treeId: 'R2A', hit: 'tree' });
+  assert.ok(callsOf('focusArea').length >= 1 && callsOf('focusArea').every(([, , options]) => options && options.keepCamera === true),
+    'a middle click on another rack keeps the camera too');
+  // Deliberate rack changes still frame the rack: Q / E and the rack strip call showArea without keepCamera.
+  const main_ = srcOf('main.js');
+  assert.match(main_, /function cycleLane\(delta\) \{[\s\S]{0,300}if \(next\) showArea\(next\.areaId\);/);
+  assert.match(main_, /if \(areaId !== state\.areaId\) commitFocusArea\(areaId, true\);\n\s*expandInspector\(\);/, 'chooseTree keeps the camera');
+  const adapter = srcOf('map/view25d/adapter.js');
+  assert.match(adapter, /if \(ab && !keepCamera && !inspection\) frameBounds\(ab, false\);/, 'the renderer only re-frames a deliberate rack change');
+  assert.match(adapter, /pendingFocusAreaId = keepCamera \? null : areaId;/);
+});
+
+checkAsync('W2-K16 overhead T zoom fits the stand footprint: closer than the angled fit, at most twice as close, never further out', async () => {
+  const { overheadFitZoom, OVERHEAD_MAX_ZOOM_GAIN } = await import(adapterUrl);
+  assert.equal(OVERHEAD_MAX_ZOOM_GAIN, 2);
+  // Scenario 1 starter (40 x 40 m) and a 3-rack Builder stand (60 x 80 m) at 16:9, with the angled-fit half-heights
+  // frameBounds gives them (34.7 m and 61.9 m) and the default 22-degree compass direction.
+  const az = (22 * Math.PI) / 180;
+  const s1 = overheadFitZoom({ spanX: 40, spanZ: 40 }, 16 / 9, az, 34.7);
+  const builder = overheadFitZoom({ spanX: 60, spanZ: 80 }, 16 / 9, az, 61.9);
+  for (const z of [s1, builder]) assert.ok(z > 1 && z <= 2, 'closer than the angled fit and within half the distance: ' + z);
+  // The footprint (as turned on screen) still fits: visible half-height >= the footprint's half-extent.
+  const c = Math.cos(az), s = Math.sin(az);
+  assert.ok(34.7 / s1 >= (40 * c + 40 * s) / 2, 'Scenario 1 footprint fits');
+  assert.ok(61.9 / builder >= (80 * c + 60 * s) / 2, 'Builder footprint fits');
+  assert.equal(overheadFitZoom({ spanX: 4, spanZ: 4 }, 16 / 9, 0, 34.7), 2, 'a tiny stand is capped at half the distance');
+  assert.equal(overheadFitZoom({ spanX: 400, spanZ: 400 }, 16 / 9, 0, 34.7), 1, 'never further out than the angled fit');
+  assert.equal(overheadFitZoom(null, 1.6, 0, 30), 1);
 });
 
 for (const [name, body] of asyncChecks) {
