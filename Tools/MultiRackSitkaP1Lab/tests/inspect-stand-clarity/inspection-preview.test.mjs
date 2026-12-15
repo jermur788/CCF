@@ -247,10 +247,27 @@ test('Crop candidates use their recorded crown diameter with ordinary rings on o
         .map(match => match[1].split(' ').map(pair => Number(pair.split(',')[0])))
         .map(xs => Math.max(...xs) - Math.min(...xs));
       assert.deepEqual(widths, [40, 128]);
-      assert.equal(markup.match(/data-footprint="open"/g).length, rings ? 3 : 2);
+      assert.equal(markup.match(/data-footprint="open"/g).length, 2);
       assert.doesNotMatch(markup, /data-crop-stump="candidate"|data-inspect-pin="candidate"/);
     }
     layer.dispose();
+  }
+});
+
+test('Crop separates ordinary neighbours from true candidate crowns in both views', () => {
+  const items = [focal, rival, ...['a', 'b', 'crop'].map(treeId => ({ ...rival, treeId,
+    role: 'ordinary', rank: null, candidate: treeId === 'crop' ? '◇' : '' }))]
+    .map(t => ({ ...t, floor: [[0,0,1],[1,0,0],[0,0,-1]] }));
+  for (const mode of ['D', 'E']) {
+    for (const [cropContext, hoverId, white] of [['hide', 'a', 0], ['dots', null, 0],
+      ['hover', null, 0], ['hover', 'a', 1], ['hover', 'crop', 0], ['all', null, 2]]) {
+      const { markup } = inspectOverlayMarkup({ items, project: down, viewport, hoverId,
+        preview: { mode, rings: true, cropOverlay: true, cropContext } });
+      assert.equal(markup.match(/data-footprint="open"/g).length, 1 + white);
+      assert.equal(markup.match(/data-footprint="filled"/g).length, 2);
+      assert.equal(markup.match(/stroke="#ffeb42"/g).length, 1);
+      assert.equal((markup.match(/data-neighbour-dot/g) || []).length, cropContext === 'dots' ? 2 : 0);
+    }
   }
 });
 

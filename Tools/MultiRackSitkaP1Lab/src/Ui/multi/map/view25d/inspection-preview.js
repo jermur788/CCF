@@ -12,8 +12,9 @@ export function previewControls(bar, change, candidate, jump) {
   const eye = find('eye');
   const radius = find('radius');
   const spread = find('spread');
+  const cropContext = find('crop-context');
   const stumpHeight = find('stump-height');
-  const options = { mode: 'D', rings: true, low: true,
+  const options = { mode: 'D', rings: true, low: true, cropContext: cropContext.value,
     showStumps: true, radiusM: radius.valueAsNumber, spread: spread.valueAsNumber,
     stumpHeightM: stumpHeight.valueAsNumber,
     eyeHeight: eye.valueAsNumber };
@@ -35,6 +36,10 @@ export function previewControls(bar, change, candidate, jump) {
     });
   }
   radius.addEventListener('input', updateRadius);
+  cropContext.addEventListener('change', () => {
+    options.cropContext = cropContext.value;
+    change();
+  });
   find('crowns').addEventListener('change', event => {
     options.crowns = event.target.value;
     sync();
@@ -69,7 +74,8 @@ export function previewControls(bar, change, candidate, jump) {
     const key = bar.querySelector('#stand-inspection-ring-key');
     if (key) key.hidden = mode !== 'current';
     const alternative = mode === 'D' && options.crowns && options.crowns !== 'rings';
-    find('rings').hidden = Boolean(alternative);
+    find('rings').hidden = Boolean(alternative || options.cropOverlay);
+    cropContext.hidden = !options.cropOverlay;
     pressed(find('rings'), rings);
     find('rings').textContent = 'Crown rings ' + (rings ? 'on' : 'off');
     find('radius-controls').hidden = mode === 'current';
@@ -132,6 +138,7 @@ export function previewControls(bar, change, candidate, jump) {
       const cropOverlay = Boolean(active.crop);
       if (options.cropOverlay !== cropOverlay) {
         options.cropOverlay = cropOverlay;
+        sync();
         if (options.mode !== 'current' && !bar.hidden) change();
       }
       for (const b of bar.querySelectorAll('[data-candidate]')) pressed(b, active[b.dataset.candidate]);
@@ -179,7 +186,17 @@ export function previewMarks(input, layout, colours, reserved) {
     const top = stemView && t.felled ? base : project(t.x, t.y + t.heightM, t.z);
     // The Crop overlay keeps the same terrain-projected crown perimeter even when ordinary rings are hidden.
     const cropCrown = preview.cropOverlay && !active && candidate === '◇';
-    const rim = ((style === 'rings' && (active || preview.rings)) || cropCrown) && t.floor ? t.floor.map(p => project(...p)) : null;
+    // Crop has its own background preference. Leave the normal ring toggle untouched for the return trip.
+    const ordinary = !active && !mark && !candidate;
+    let showRim = cropCrown || (style === 'rings' && (active || preview.rings));
+    if (preview.cropOverlay && ordinary) {
+      showRim = preview.cropContext === 'all' || (preview.cropContext === 'hover' && input.hoverId === t.treeId);
+      if (preview.cropContext === 'dots' && base.depth >= -1 && base.depth <= 1) {
+        rings.push({ priority: 0, markup: `<circle data-neighbour-dot="" cx="${base.x}" cy="${base.y}" r="3.5"
+          fill="#eff5f3" stroke="#09201c" stroke-width="1.8"/>` });
+      }
+    }
+    const rim = showRim && t.floor ? t.floor.map(p => project(...p)) : null;
     if (rim && (!low || rim.every(q => q.depth < 1 && q.depth > -1))) {
       const points = pointList(rim.map(q => [q.x, q.y]));
       const strong = active || mark || candidate;

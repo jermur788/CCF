@@ -2600,6 +2600,7 @@ body:has([data-inspect-stand] [data-readout]) #map-status { visibility: hidden; 
 #gap-bar #gap-settings { justify-content: flex-start; }
 #gap-bar #gap-height { margin-left: auto; }
 #gap-bar #gap-range { margin: 0 6px; }
+#crop-inspect-bar #si-crop-context { margin: 0; color-scheme: dark; }
 #crop-inspect-bar #si-crowns { margin: 0; width: 144px; color-scheme: dark; }
 #si-camera label[for="si-crowns"] { font-size: 12px; color: #b7ccc6; margin-top: 3px; }
 @media (max-height: 780px) {
