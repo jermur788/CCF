@@ -1,6 +1,6 @@
 # Wave 3 Stage 1 tutorial and controls
 
-**Implemented on the feature branch. Independent review and approved combine are pending.** The builder did not integrate.
+**Independently approved and qualified for the single-integrator combine.**
 
 | Reference | Value |
 | --- | --- |
@@ -118,3 +118,21 @@ git status --short --branch
 - Builder run `run:thread:thread%3Adelegated-task%3Acommand%253Amcp%253A53c75dc4-b5b7-4a75-bbc7-db13066e0dca%253Adelegate-task%253ACCF-MultiRack-Wave3-20261215-builder-01:ordinal:1`
 
 The external append-only ledger records the dispatch at `2026-12-15T13:16:37.303774+00:00`. The launch receipt had no executedModel. Independent host confirmation and provider authentication are UNKNOWN. The adjacent ledger records the builder only. Review provenance remains with the coordinator.
+
+## Independent review and combine record
+
+INTEGRATION DECISION: APPROVED
+
+The independent review was published at `3ebd43f8c1dd6ea682c9799a97fcf8a6bc1d0c89` on `review/multi-2d-wave3-stage1-tutorial-and-icons-20261215`. It audited the exact feature head `335ed31495e59137bd4bf1da38b874783e593ab2` and found zero blockers. The review report is preserved on the review branch.
+
+Neon reproduced the 0-warning, 0-error Release build, the acyclic 46-module graph with one module script, all 10 unit suites with 144 assertions and groups, and 225 Chromium assertions at 1920×1080 and 227 at 1280×720. Both sizes had zero console or page errors and zero horizontal overflow. The integrator repeated the build, graph, all 10 unit suites and the protected-file audit in a clean worktree fast-forwarded from the live integration base. Browser evidence applies to the identical tested code and tests. Logs are in `reviewer/` and `integration/` under the external Wave 3 verification root. The read-only reference DLL retained its pinned SHA-256. No tracked project dashboard source was present in the integration branch. External dashboard publication was not verified.
+
+| Role | Requested | Selected | Resolved | Executed |
+| --- | --- | --- | --- | --- |
+| Coordinator and integrator | codex/gpt-6.2-sol medium | codex/gpt-6.2-sol medium | codex/gpt-6.2-sol medium | codex/gpt-6.2-sol medium, active runtime |
+| Builder | codex/gpt-6.3-astra high | codex/gpt-6.3-astra high | codex/gpt-6.3-astra high | codex/gpt-6.3-astra, T3 confirmed model. High is runtime self-report. T3 does not independently report executed effort. |
+| Independent reviewer | antigravity/gemini-4-neon medium | antigravity/gemini-4-neon medium | antigravity/gemini-4-neon medium | antigravity/gemini-4-neon medium, T3 executed model `gemini-4-neon-medium` |
+
+- Coordinator T3 thread `ff97b9cb-526f-4c46-9292-d47c6248b009`
+- Builder T3 thread `thread:delegated-task:command%3Amcp%3A53c75dc4-b5b7-4a75-bbc7-db13066e0dca%3Adelegate-task%3ACCF-MultiRack-Wave3-20261215-builder-01`
+- Reviewer T3 thread `thread:delegated-task:command%3Amcp%3A53c75dc4-b5b7-4a75-bbc7-db13066e0dca%3Adelegate-task%3ACCF-MultiRack-Wave3-20261215-review-01`
