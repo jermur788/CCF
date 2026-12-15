@@ -206,7 +206,7 @@ test('Branches preserves designations when rings are off', () => {
   assert.match(off, /data-inspect-pin="candidate"/);
 });
 
-test('Crop overlay replaces stump icons with ground rings independently of crown rings', () => {
+test('Crop overlay preserves marked tree rings and rival badges independently of crown rings', () => {
   const crop = { ...rival, treeId: 'crop', role: 'crop', rank: null, selected: '◆', x: 2 };
   const candidate = { ...crop, treeId: 'possible', role: 'potentialCrop', selected: '', candidate: '◇', x: 4 };
   const habitat = { ...crop, treeId: 'habitat', role: 'habitat', selected: '⬢', x: 6 };
@@ -215,13 +215,33 @@ test('Crop overlay replaces stump icons with ground rings independently of crown
   for (const rings of [false, true]) {
     const { markup } = render('E', items, { rings, cropOverlay: true });
     assert.match(markup, /data-crop-stump="marked" transform="translate\(490 450\)"/);
-    assert.match(markup, /data-crop-stump="candidate" transform="translate\(530 450\)"/);
+    assert.doesNotMatch(markup, /data-crop-stump="candidate"/);
     assert.doesNotMatch(markup, /data-inspect-pin="(C|candidate)"/);
     assert.match(markup, /data-inspect-pin="1C"/);
     assert.match(markup, /data-inspect-pin="H"/);
   }
   assert.doesNotMatch(render('D', items, {cropOverlay: true}).markup, /data-crop-stump/);
   assert.match(render('E', items, {rings: false}).markup, /data-inspect-pin="C"/);
+});
+
+test('Crop candidates use their recorded crown diameter with ordinary rings on or off', () => {
+  const items = [0, 1, 2, 3].map(i => ({treeId: 't' + i, status: 'Living', heightM: 15,
+    dbhCm: 21, radiusM: [2, 1, 3.2, 2][i], xM: 2*i, zM: 0}));
+  const model = buildTurntableModel({items}, 't0');
+  for (const mode of ['D', 'E']) {
+    const layer = createInspectionLayer({model, preview: {mode}, cropCandidateIds: new Set(['t1','t2'])});
+    for (const rings of [false, true]) {
+      const { markup } = inspectOverlayMarkup({items: layer.overlayItems(), project: down, pxPerM: 20,
+        viewport, preview: {mode, rings, cropOverlay: true}});
+      const widths = [...markup.matchAll(/<polygon points="([^"]+)" fill="none" fill-opacity=".19" stroke="#ffeb42"/g)]
+        .map(match => match[1].split(' ').map(pair => Number(pair.split(',')[0])))
+        .map(xs => Math.max(...xs) - Math.min(...xs));
+      assert.deepEqual(widths, [40, 128]);
+      assert.equal(markup.match(/data-footprint="open"/g).length, rings ? 3 : 2);
+      assert.doesNotMatch(markup, /data-crop-stump="candidate"|data-inspect-pin="candidate"/);
+    }
+    layer.dispose();
+  }
 });
 
 test('Packed tree models never draw ghost neighbours in Branches', () => {

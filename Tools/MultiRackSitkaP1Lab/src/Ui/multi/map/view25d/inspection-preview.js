@@ -126,7 +126,7 @@ export function previewControls(bar, change, candidate, jump) {
       const cropOverlay = Boolean(active.crop);
       if (options.cropOverlay !== cropOverlay) {
         options.cropOverlay = cropOverlay;
-        if (options.mode === 'E' && !bar.hidden) change();
+        if (options.mode !== 'current' && !bar.hidden) change();
       }
       for (const b of bar.querySelectorAll('[data-candidate]')) pressed(b, active[b.dataset.candidate]);
     },
@@ -135,7 +135,7 @@ export function previewControls(bar, change, candidate, jump) {
 
 // A compact ground marker, independent of crown size. Branches uses an orthographic
 // camera, so the projected ground axes give the tilt of the ring at any orbit angle.
-function cropStumpRing(t, base, project, pxPerM, marked, colour) {
+function markedCropRing(t, base, project, pxPerM, colour) {
   const east = project(t.x + 1, t.y, t.z);
   const north = project(t.x, t.y, t.z + 1);
   const tilt = Math.hypot(east.y - base.y, north.y - base.y) / pxPerM;
@@ -143,8 +143,8 @@ function cropStumpRing(t, base, project, pxPerM, marked, colour) {
   const height = Math.max(5, radius * tilt);
   const ellipse = (gap, stroke, weight) =>
     '<ellipse rx="' + (radius + gap) + '" ry="' + (height + gap) + '" stroke="' + stroke + '" stroke-width="' + weight + '"/>';
-  return '<g data-crop-stump="' + (marked ? 'marked' : 'candidate') + '" transform="translate(' + base.x + ' ' + base.y + ')" fill="none">' +
-    (marked ? ellipse(4, '#09201c', 4) + ellipse(4, colour, 1.6) : '') +
+  return '<g data-crop-stump="marked" transform="translate(' + base.x + ' ' + base.y + ')" fill="none">' +
+    ellipse(4, '#09201c', 4) + ellipse(4, colour, 1.6) +
     ellipse(0, '#09201c', 4.5) + ellipse(0, colour, 2.4) + '</g>';
 }
 
@@ -168,7 +168,9 @@ export function previewMarks(input, layout, colours, reserved) {
     const base = project(t.x, t.y, t.z);
     if (low && base.depth >= 1) continue;
     const top = stemView && t.felled ? base : project(t.x, t.y + t.heightM, t.z);
-    const rim = (active || preview.rings) && t.floor ? t.floor.map(p => project(...p)) : null;
+    // The Crop overlay keeps the same terrain-projected crown perimeter even when ordinary rings are hidden.
+    const cropCrown = preview.cropOverlay && !active && candidate === '◇';
+    const rim = (active || preview.rings || cropCrown) && t.floor ? t.floor.map(p => project(...p)) : null;
     if (rim && (!low || rim.every(q => q.depth < 1 && q.depth > -1))) {
       const points = pointList(rim.map(q => [q.x, q.y]));
       const strong = active || mark || candidate;
@@ -186,8 +188,9 @@ export function previewMarks(input, layout, colours, reserved) {
         detail + ' fill="' + (filled ? colour : 'none') + '" fill-opacity=".19" stroke="' + colour + '" stroke-width="' + weight +
         '"' + (t.felled ? ' stroke-dasharray="4 3"' : '') + '/></g>' });
     }
-    if (stemView && preview.cropOverlay && !active && (mark === 'C' || candidate === '◇')) {
-      rings.push({ priority: 3, markup: cropStumpRing(t, base, project, input.pxPerM || 10, mark === 'C', accent) });
+    if (cropCrown) continue;
+    if (stemView && preview.cropOverlay && !active && mark === 'C') {
+      rings.push({ priority: 3, markup: markedCropRing(t, base, project, input.pxPerM || 10, accent) });
       continue;
     }
     if (!active && !mark && !candidate) continue;
