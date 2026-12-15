@@ -2125,11 +2125,11 @@ export function createGhostCompositeMaterial() {
 // The models store bark in different places. Beech packs all wood into Trunk,
 // while oak and spruce continue the stem in Crown above the fitted joint.
 // Group connected triangles once per source mesh, including duplicated seam
-// vertices. Only the inspection copy gets the reordered index and draw range.
-const woodPartitions = new WeakMap();
-function woodPartition(part, model) {
+// vertices. Only the inspection copy receives the trunk triangles.
+const trunkIndices = new WeakMap();
+function trunkIndicesOf(part, model) {
   const source = part.geometry;
-  if (woodPartitions.has(source)) return woodPartitions.get(source);
+  if (trunkIndices.has(source)) return trunkIndices.get(source);
   const position = source.getAttribute('position');
   const index = source.getIndex();
   const isTrunk = part.node === 'Trunk';
@@ -2163,14 +2163,12 @@ function woodPartition(part, model) {
     parents[root(indices[i+2])] = a;
   }
   const stemParts = new Set(seeds.map(root));
-  const trunks = [], branches = [];
+  const trunks = [];
   for (let i = 0; i < indices.length; i += 3) {
-    const list = stemParts.has(root(indices[i])) ? trunks : branches;
-    list.push(indices[i], indices[i+1], indices[i+2]);
+    if (stemParts.has(root(indices[i]))) trunks.push(indices[i], indices[i+1], indices[i+2]);
   }
-  const result = { indices: trunks.concat(branches), split: trunks.length };
-  woodPartitions.set(source, result);
-  return result;
+  trunkIndices.set(source, trunks);
+  return trunks;
 }
 
 function conformedDiscGeometry(x, z, r, groundAt, lift, segments) {
@@ -2508,12 +2506,11 @@ export function createInspectionLayer(options) {
   const neighbourWood = new Map();
   function neighbourGeometry(part, model) {
     if (!neighbourWood.has(part.geometry)) {
-      const { indices, split } = woodPartition(part, model);
       const geometry = track('geometry:neighbour-wood', part.geometry.clone());
-      geometry.setIndex(indices);
-      neighbourWood.set(part.geometry, { geometry, split });
+      geometry.setIndex(trunkIndicesOf(part, model));
+      neighbourWood.set(part.geometry, geometry);
     }
-    return neighbourWood.get(part.geometry).geometry;
+    return neighbourWood.get(part.geometry);
   }
   const assetGroups = new Map();
   for (const rec of options.assetRecords || []) {
@@ -3171,11 +3168,8 @@ export function createInspectionLayer(options) {
     const u = compositeMaterial.uniforms;
     if (bareWood) {
       const trunks = settings.neighbourTrunks !== false;
-      const branches = settings.neighbourBranches !== false;
-      for (const { geometry, split } of neighbourWood.values()) {
-        const start = trunks ? 0 : split;
-        const end = branches ? geometry.index.count : split;
-        geometry.setDrawRange(start, end - start);
+      for (const geometry of neighbourWood.values()) {
+        geometry.setDrawRange(0, trunks ? geometry.index.count : 0);
       }
       u.uIceColor.value.setStyle(iceBlue(settings.shade));
       u.uFarEdge.value = 0.32;

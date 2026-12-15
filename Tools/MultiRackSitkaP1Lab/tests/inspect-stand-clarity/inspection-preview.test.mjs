@@ -40,7 +40,7 @@ test('D keeps distant white rings unfilled with a bright stroke and dark edge at
   assert.match(markup, /fill="none" fill-opacity=".19" stroke="#ffffff" stroke-width="1.9"/);
 });
 
-test('Branches includes trunks and bare wood on the focal tree, rivals, ghosts, draft trees and blockers', () => {
+test('Branches keeps full wood on focal and ranked trees, and only trunks on neighbours and blockers', () => {
   const items = [0,1,2,3,8].map(i => ({treeId: 't' + i, status: 'Living', heightM: 15, crownBaseM: 4+i,
     radiusM: 2, dbhCm: 21, xM: 2*i, zM: 0 }));
   const competition = {targetTreeId:'t0', topFive: [{treeId:'t1'}, {treeId:'t2'}]};
@@ -61,15 +61,15 @@ test('Branches includes trunks and bare wood on the focal tree, rivals, ghosts, 
   for (const scene of [bare.ghostScene, bare.ghostIdScene]) {
     assert.deepEqual([0,1,2].map(part => count(scene, part)), [3,3,0]);
   }
-  for (const [neighbourTrunks, neighbourBranches] of [[false,true],[false,false],[true,false],[true,true]]) {
-    bare.updatePreview({ mode: 'E', neighbourTrunks, neighbourBranches });
+  for (const neighbourTrunks of [true, false, true]) {
+    bare.updatePreview({ mode: 'E', neighbourTrunks });
     bare.setFaded(new Set(['t8']));
     for (const scene of [bare.ghostScene, bare.ghostIdScene]) {
       const shown = role => scene.children.filter(m => m.geometry?.name === role && m.geometry.drawRange.count > 0)
         .reduce((n,m) => n + m.count, 0);
-      // A draft rival stays visible even when both neighbouring parts are hidden.
+      // Only the draft rival retains branches in the ghost passes.
       assert.equal(shown('trunk'), neighbourTrunks ? 3 : 1);
-      assert.equal(shown('branch'), neighbourBranches ? 3 : 1);
+      assert.equal(shown('branch'), 1);
     }
     assert.equal(bare.coveredTreeIds().size, 5);
     assert.ok(primitives.every(p => p.geometry.drawRange.count === Infinity));
@@ -149,16 +149,16 @@ test('Neighbour controls separate the packed beech forks and retain the upper oa
     const layer = createInspectionLayer({ model, assetRecords, modelFor, preview: { mode: 'E' } });
     const parts = layer.ghostScene.children.filter(m => m.isInstancedMesh).map(m => m.geometry);
     assert.equal(parts.length, primitives.length, form.source);
-    layer.updatePreview({neighbourBranches: false});
-    const splits = parts.map(g => g.drawRange.count);
-    assert.ok(splits.every(n => n > 0), form.source + ' trunk continues through each node');
-    layer.updatePreview({neighbourTrunks: false});
-    assert.ok(parts.some(g => g.drawRange.count > 0), form.source + ' has separate branches');
-    parts.forEach((g,i) => {
-      assert.equal(g.drawRange.start, splits[i]);
-      assert.equal(g.drawRange.count + splits[i], primitives[i].geometry.index.count);
-      assert.equal(primitives[i].geometry.drawRange.count, Infinity);
-    });
+    assert.ok(parts.some((g,i) => g.index.count < primitives[i].geometry.index.count),
+      form.source + ' omits neighbouring branches');
+    for (const visible of [true, false, true]) {
+      layer.updatePreview({neighbourTrunks: visible});
+      parts.forEach((g,i) => {
+        assert.ok(g.index.count > 0, form.source + ' trunk continues through each node');
+        assert.equal(g.drawRange.count, visible ? g.index.count : 0);
+        assert.equal(primitives[i].geometry.drawRange.count, Infinity);
+      });
+    }
     layer.dispose();
     for (const p of primitives) p.geometry.dispose();
   }

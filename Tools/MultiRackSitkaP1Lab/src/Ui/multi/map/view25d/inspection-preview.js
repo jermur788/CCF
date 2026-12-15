@@ -16,7 +16,7 @@ export function previewControls(bar, change, candidate, jump) {
   const eye = find('eye');
   const shade = find('shade');
   const options = { mode: 'D', outline: find('ghost').value, rings: true, low: true,
-    neighbourTrunks: true, neighbourBranches: true,
+    neighbourTrunks: true,
     eyeHeight: eye.valueAsNumber, shade: shade.valueAsNumber };
 
   function readShade() {
@@ -36,7 +36,6 @@ export function previewControls(bar, change, candidate, jump) {
     find('ice').hidden = mode !== 'E';
     find('neighbours').hidden = mode !== 'E';
     pressed(find('trunks'), options.neighbourTrunks);
-    pressed(find('boughs'), options.neighbourBranches);
     find('camera').hidden = mode !== 'D';
     find('lift').hidden = !low;
     pressed(find('low'), low);
@@ -57,7 +56,6 @@ export function previewControls(bar, change, candidate, jump) {
     if (b === find('switch')) return toggleView();
     if (b.dataset.mode) options.mode = b.dataset.mode;
     else if (b === find('trunks')) options.neighbourTrunks = !options.neighbourTrunks;
-    else if (b === find('boughs')) options.neighbourBranches = !options.neighbourBranches;
     else if (b === find('rings')) options.rings = !options.rings;
     else if (b === find('low') || b === find('high')) options.low = b === find('low');
     else if (b === find('reset-eye') || b === find('eye-preset')) {
