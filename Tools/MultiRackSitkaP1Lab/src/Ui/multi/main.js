@@ -85,15 +85,15 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   }
 
   function inspectionModel(target, frame) {
-    const radius = previewRadius(target.item);
+    const radius = previewRadius(target.item, review.options);
     const model = buildTurntableModel(cropInspectFrameData(target, frame), target.treeId, { neighbourRadiusM: radius });
     if (model) review.modelChanged(model, hasReviewPair());
     return model;
   }
 
-  function updateComparison(modeChanged) {
+  function updateComparison(refreshModel) {
     if (!cropInspection) return;
-    const model = modeChanged ? inspectionModel(cropInspection) : null;
+    const model = refreshModel ? inspectionModel(cropInspection) : null;
     if (model) fillCropInspectBar(model);
     mapRenderer.setInspectionPreview(model, review.options, cropInspectInsets());
   }
@@ -3119,7 +3119,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
 
     const key = event.key;
     if (isCropInspectionOpen() && key.toLowerCase() === 'v' &&
-        (!isTypingContext(event.target) || event.target.matches('#si-shade, #si-eye'))) {
+        (!isTypingContext(event.target) || event.target.matches('#si-shade, #si-eye, #si-radius'))) {
       event.preventDefault();
       if (!event.repeat) review.toggleView();
       return;

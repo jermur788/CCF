@@ -2537,7 +2537,10 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .si-modes, .si-modes [data-mode] { flex: 1; }
 #crop-inspect-bar #si-switch { color: #c8efff; }
 #si-neighbours { font-size: 12px; color: #baccc6; }
-#si-neighbours button::before { content: '○'; margin-right: 4px; }
+#si-neighbours label { margin-left: 6px; }
+#si-radius { width: clamp(95px, 9vw, 150px); min-height: 26px; height: 26px; margin: 0; padding: 0; accent-color: #f1d795; }
+#si-radius-level { min-width: 6ch; text-align: center; color: #f1d795; font-weight: 700; }
+#si-trunks::before { content: '○'; margin-right: 4px; }
 #crop-inspect-bar #si-neighbours [aria-pressed="true"] { background: #193e50; color: #c8efff; border-color: #83cde8; }
 #si-neighbours [aria-pressed="true"]::before { content: '✓'; }
 #si-ice { gap: 9px; color: #c8efff; }

@@ -1857,8 +1857,9 @@ export function createView25dRenderer() {
     const cameraChanged = modeChanged || specialCamera(previous) !== specialCamera(next);
     ins.insets = inspectionInsetsOf(insets);
     ins.preview = next;
-    if (cameraChanged) ins.hoverId = null;
-    if (modeChanged) {
+    const radiusChanged = model && model.neighbourRadiusM !== ins.model.neighbourRadiusM;
+    if (cameraChanged || radiusChanged) ins.hoverId = null;
+    if (modeChanged || radiusChanged) {
       detachInspectionScene();
       ins.model = model;
       attachInspectionScene();

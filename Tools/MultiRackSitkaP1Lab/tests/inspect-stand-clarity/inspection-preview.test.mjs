@@ -107,8 +107,18 @@ test('Branches can pick a beech fork above the stem joint when all wood shares t
   material.dispose();
 });
 
-test('The inspection radius scales with the tree and Branches preserves designations when rings are off', () => {
-  assert.ok(previewRadius(focal) > previewRadius(rival));
+test('Branches shares one radius across trees while Under canopy scales with tree size', () => {
+  const under = {mode: 'D', radiusM: 14};
+  assert.ok(previewRadius(focal, under) > previewRadius(rival, under));
+  for (const tree of [focal, rival]) {
+    assert.equal(previewRadius(tree, {mode: 'E'}), 14);
+    for (const radiusM of [5, 9.5, 14, 20]) {
+      assert.equal(previewRadius(tree, {mode: 'E', radiusM}), radiusM);
+    }
+  }
+});
+
+test('Branches preserves designations when rings are off', () => {
   const neighbour = { ...rival, role: 'habitat', treeId: 'habitat', selected: '⬢', rank: null };
   const items = [focal, { ...rival, selected: '◆' }, neighbour, { ...neighbour, treeId: 'candidate', selected: '', candidate: '◇' }]
     .map(t => ({ ...t, floor: [[0, 0, 1], [1, 0, 0], [0, 0, -1]] }));

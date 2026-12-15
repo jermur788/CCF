@@ -1,7 +1,8 @@
 // Temporary display experiments. All lengths below are drawing or camera settings.
 // Tree sizes, classifications and rank order come straight from the inspection model.
 
-export function previewRadius(tree) {
+export function previewRadius(tree, options) {
+  if (options?.mode === 'E') return options.radiusM ?? 14;
   return Math.min(20, Math.max(9.5, 5 + tree.radiusM * 1.65 + tree.heightM * 0.13));
 }
 
@@ -15,9 +16,28 @@ export function previewControls(bar, change, candidate, jump) {
   const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
   const eye = find('eye');
   const shade = find('shade');
+  const radius = find('radius');
   const options = { mode: 'D', outline: find('ghost').value, rings: true, low: true,
-    neighbourTrunks: true,
+    neighbourTrunks: true, radiusM: radius.valueAsNumber,
     eyeHeight: eye.valueAsNumber, shade: shade.valueAsNumber };
+
+  // The number follows the thumb immediately. Coalesce rapid input because
+  // changing membership rebuilds the inspection layer.
+  let radiusFrame = null;
+  function readRadius() {
+    options.radiusM = radius.valueAsNumber;
+    find('radius-level').value = options.radiusM + ' m';
+  }
+  readRadius();
+  function updateRadius() {
+    readRadius();
+    if (radiusFrame !== null) return;
+    radiusFrame = requestAnimationFrame(() => {
+      radiusFrame = null;
+      if (options.mode === 'E' && !bar.hidden) change(true);
+    });
+  }
+  radius.addEventListener('input', updateRadius);
 
   function readShade() {
     options.shade = shade.valueAsNumber;
@@ -54,6 +74,10 @@ export function previewControls(bar, change, candidate, jump) {
     if (b.dataset.candidate) return candidate(b.dataset.candidate);
     if (b.dataset.jump) return jump(b.dataset.jump);
     if (b === find('switch')) return toggleView();
+    if (b === find('reset-radius')) {
+      radius.value = radius.defaultValue;
+      return updateRadius();
+    }
     if (b.dataset.mode) options.mode = b.dataset.mode;
     else if (b === find('trunks')) options.neighbourTrunks = !options.neighbourTrunks;
     else if (b === find('rings')) options.rings = !options.rings;
