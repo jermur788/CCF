@@ -219,7 +219,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       key = el('ul', { id: 'stand-inspection-ring-key', class: 'ov-pill inspection-ring-key', 'aria-label': 'Ground ring colours' });
       bar.insertBefore(key, byId('crop-inspect-context'));
     }
-    key.hidden = true; // Both inspection views draw their own footprint colours.
+    key.hidden = review.options.mode !== 'current';
     const items = STAND_INSPECTION_RING_LEGEND.filter((entry) => keys.includes(entry.key));
     key.replaceChildren(...items.map(({ label, colour, dashed }) => {
       const icon = svg('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' });
@@ -3987,7 +3987,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     // The local launcher already created this stand. Reloading never replaces or marks a tree.
     if (new URLSearchParams(location.search).get('inspect') !== 'mixed' || !hasReviewPair() || state.inspection) return;
     const mode = new URLSearchParams(location.search).get('mode');
-    if (mode === 'D' || mode === 'E') review.options.mode = mode;
+    if (mode === 'current' || mode === 'D' || mode === 'E') review.options.mode = mode;
     byId('intro-screen').close();
     return handleInspectTreeRequest({ areaId: 'MA-B', treeId: 'MA-B-0055' });
   });

@@ -2533,7 +2533,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .si-row, .si-group { display: flex; align-items: center; gap: 5px; }
 .si-row { justify-content: space-between; }
 .si-options { color: #baccc6; font-size: 12px; }
-.si-views { gap: 16px; }
+.si-views { gap: 9px; flex-wrap: wrap; }
 .si-modes, .si-modes [data-mode] { flex: 1; }
 #crop-inspect-bar #si-switch { color: #c8efff; }
 #si-neighbours { flex-wrap: wrap; font-size: 12px; color: #baccc6; }

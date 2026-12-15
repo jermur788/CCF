@@ -136,6 +136,15 @@ test('Branches can pick a beech fork above the stem joint when all wood shares t
   material.dispose();
 });
 
+test('Current uses the original neighbourhood even after a Branches radius change', () => {
+  const items = [0, 9, 10].map(xM => ({treeId: String(xM), status: 'Living', heightM: 15,
+    radiusM: 2, dbhCm: 21, xM, zM: 0}));
+  const neighbourRadiusM = previewRadius(items[0], {mode: 'current', radiusM: 20});
+  const current = buildTurntableModel({items}, '0', {neighbourRadiusM});
+  assert.deepEqual(current.neighbours, buildTurntableModel({items}, '0').neighbours);
+  assert.deepEqual(current.neighbours.map(t => t.treeId), ['9']);
+});
+
 test('Branches shares one radius across trees while Under canopy scales with tree size', () => {
   const under = {mode: 'D', radiusM: 14};
   assert.ok(previewRadius(focal, under) > previewRadius(rival, under));

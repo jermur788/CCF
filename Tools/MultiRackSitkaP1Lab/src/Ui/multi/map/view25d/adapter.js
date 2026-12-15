@@ -1705,7 +1705,7 @@ export function createView25dRenderer() {
     setTreeCursor(false);
     const ins = {
       model: spec.model,
-      preview: spec.preview ? { ...spec.preview } : null,
+      preview: comparisonSettings(spec.preview),
       // The bar can change its options on retarget. Keep a snapshot for the current drawing.
       previewOptions: spec.preview,
       reviewAngle: spec.reviewAngle,
@@ -1793,6 +1793,11 @@ export function createView25dRenderer() {
     });
   }
 
+  // A null preview selects the original layer, badge shifter, picking and floor marks.
+  function comparisonSettings(options) {
+    return options && options.mode !== 'current' ? { ...options } : null;
+  }
+
   function specialCamera(preview) {
     return preview?.mode === 'E' || (preview?.mode === 'D' && preview.low);
   }
@@ -1834,6 +1839,7 @@ export function createView25dRenderer() {
     controls.minPolarAngle = MIN_POLAR_RAD;
     const pose = inspectionPose(ins, ins.viewMode, azimuth, low ? EYE_POLAR : Math.min(polar ?? DEFAULT_POLAR_RAD, MAX_POLAR_RAD));
     const free = inspectionFreeArea(ins);
+    if (!ins.preview) return pose;
     if (low) {
       pose.y = sampleTargetGroundY(pose.x, pose.z) + ins.preview.eyeHeight;
       pose.zoom = Math.min(MAX_ZOOM, baseHalfHeight * free.height / (free.h * 6.1));
@@ -1851,12 +1857,13 @@ export function createView25dRenderer() {
     const ins = inspection;
     if (!ins || ins.phase === 'closing') return;
     const previous = ins.preview;
-    const next = { ...settings };
+    const next = comparisonSettings(settings);
     const modeChanged = previous?.mode !== next?.mode;
     if (modeChanged && !model) return;
     const cameraChanged = modeChanged || specialCamera(previous) !== specialCamera(next);
     ins.insets = inspectionInsetsOf(insets);
     ins.preview = next;
+    ins.blowUp = next ? 1 : DEFAULT_BLOW_UP;
     const radiusChanged = model && model.neighbourRadiusM !== ins.model.neighbourRadiusM;
     if (cameraChanged || radiusChanged) ins.hoverId = null;
     if (modeChanged || radiusChanged) {
@@ -1872,7 +1879,7 @@ export function createView25dRenderer() {
       // made in the other view. The low camera and Overview have separate framing.
       const from = poseNow();
       if (!specialCamera(previous)) ins.overview = from;
-      const viewKey = view => specialCamera(view) ? view.mode : 'overview';
+      const viewKey = view => !view ? 'current' : specialCamera(view) ? view.mode : 'overview';
       if (ins.phase === 'open') ins.viewFraming.set(viewKey(previous), { polarRad: from.polarRad, zoom: from.zoom });
       const goal = comparisonPose(ins, from.azimuthRad, DEFAULT_POLAR_RAD);
       Object.assign(goal, ins.viewFraming.get(viewKey(next)));
@@ -1892,7 +1899,7 @@ export function createView25dRenderer() {
     if (!ins || ins.phase === 'closing' || !model?.crop) return false;
     detachInspectionScene();
     ins.model = model;
-    if (ins.preview) ins.preview = { ...ins.previewOptions };
+    ins.preview = comparisonSettings(ins.previewOptions);
     if (moveCamera) {
       ins.overview = null;
       ins.viewFraming.clear();

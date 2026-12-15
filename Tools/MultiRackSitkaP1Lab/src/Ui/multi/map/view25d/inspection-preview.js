@@ -2,6 +2,7 @@
 // Tree sizes, classifications and rank order come straight from the inspection model.
 
 export function previewRadius(tree, options) {
+  if (options?.mode === 'current') return undefined; // Use the simulator's default neighbourhood.
   if (options?.mode === 'E') return options.radiusM ?? 14;
   return Math.min(20, Math.max(9.5, 5 + tree.radiusM * 1.65 + tree.heightM * 0.13));
 }
@@ -47,6 +48,9 @@ export function previewControls(bar, change, candidate, jump) {
   function sync() {
     const { mode, rings, low } = options;
     for (const b of bar.querySelectorAll('[data-mode]')) pressed(b, b.dataset.mode === mode);
+    find('options').hidden = mode === 'current';
+    const key = bar.querySelector('#stand-inspection-ring-key');
+    if (key) key.hidden = mode !== 'current';
     pressed(find('rings'), rings);
     find('rings').textContent = 'Crown rings ' + (rings ? 'on' : 'off');
     find('outline').hidden = mode !== 'D';
@@ -91,7 +95,8 @@ export function previewControls(bar, change, candidate, jump) {
     change(Boolean(b.dataset.mode));
   });
   function toggleView() {
-    options.mode = options.mode === 'D' ? 'E' : 'D';
+    const modes = Array.from(bar.querySelectorAll('[data-mode]'), b => b.dataset.mode);
+    options.mode = modes[(modes.indexOf(options.mode) + 1) % modes.length];
     sync();
     change(true);
   }

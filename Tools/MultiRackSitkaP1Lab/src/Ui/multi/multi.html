@@ -715,6 +715,7 @@
           </div>
           <div class="si-row si-views">
             <div class="si-group si-modes" role="group" aria-label="Inspection view">
+              <button type="button" data-mode="current" title="Original Stand Inspection with full crowns">Current</button>
               <button type="button" data-mode="D" title="Look along the forest floor">Under canopy</button>
               <button type="button" data-mode="E" title="Inspect trunks and branches without foliage">Branches</button>
             </div>
@@ -726,7 +727,7 @@
               <button type="button" id="si-reset-radius">Reset to 14 m</button>
             </div>
           </div>
-          <div class="si-row si-options">
+          <div class="si-row si-options" id="si-options">
             <label id="si-outline">Ghost outline <select id="si-ghost"><option value="ivory">Ivory</option><option value="ink">Ink</option><option value="mist">Ice blue</option></select></label>
             <div class="si-group" id="si-stumps" hidden>
               <label for="si-stump-height">Stump height</label>
