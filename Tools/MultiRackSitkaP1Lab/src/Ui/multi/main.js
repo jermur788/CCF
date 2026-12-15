@@ -77,7 +77,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   // (Add to Fell plan, Crop Tree marking, competitor ticks and the rest); Esc, Close or any camera move away ends it at once,
   // with no glide back and no second press. I, or a middle click on a tree, opens it (or moves it to another Crop Tree).
   const review = previewControls(byId('crop-inspect-bar'), updateComparison, toggleCandidateFilter,
-    treeId => handleInspectTreeRequest({ areaId: 'MA-B', treeId }));
+    treeId => handleInspectTreeRequest({ areaId: 'MA-B', treeId }), metres => mapRenderer.moveInspectionBand(metres));
 
   function hasReviewPair() {
     return state.recipe?.seed === 4237 && state.recipe.matureEdge && livingIn('MA-B', 'MA-B-0055') &&
@@ -311,6 +311,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     cropInspection = null;
     state.standInspection = { ...(state.standInspection || { opens: 0 }), open: false, areaId: null, treeId: null };
     const focusWasInBar = byId('crop-inspect-bar').contains(document.activeElement);
+    review.stopSweep();
     byId('crop-inspect-bar').hidden = true;
     syncCropInspectButton();
     renderInspectLightChoices();
@@ -3982,6 +3983,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   reread(false).then(restoreInspection).then(() => {
     // The local launcher already created this stand. Reloading never replaces or marks a tree.
     if (new URLSearchParams(location.search).get('inspect') !== 'mixed' || !hasReviewPair() || state.inspection) return;
+    const mode = new URLSearchParams(location.search).get('mode');
+    if (mode === 'F' || mode === 'G') review.options.mode = mode;
     byId('intro-screen').close();
     return handleInspectTreeRequest({ areaId: 'MA-B', treeId: 'MA-B-0055' });
   });

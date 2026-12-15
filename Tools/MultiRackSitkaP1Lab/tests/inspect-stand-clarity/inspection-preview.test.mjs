@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { inspectOverlayMarkup, nearestTreeAt } from '../../src/Ui/multi/map/view25d/turntable.js';
 import { previewRadius, previewSpread } from '../../src/Ui/multi/map/view25d/inspection-preview.js';
+import { leafSamples, lineUpLayout } from '../../src/Ui/multi/map/view25d/inspection-studies.js';
 import { BoxGeometry, Matrix4 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 const viewport = { width: 900, height: 600, left: 0, right: 0, top: 0, bottom: 0 };
@@ -58,4 +59,44 @@ test('C scales with the displayed tree, and toggling rings preserves designation
   assert.match(off, /data-inspect-pin="1C"/);
   assert.match(off, /data-inspect-pin="H"/);
   assert.match(off, /data-inspect-pin="candidate"/);
+});
+
+test('F reserves the full drawn width, keeps a common scale and leaves a reversible slot in the draft', () => {
+  const trees = [{ ...focal, displayRadius: 9, label: '<oak>' },
+    ...Array.from({ length: 5 }, (_, i) => ({ ...rival, treeId: 'r' + i, rank: i + 1, x: i - 2, displayRadius: 2 }))];
+  const draft = trees.map(t => ({ ...t, felled: t.rank === 3 }));
+  for (const [width, height, right] of [[1280,720,340], [1920,1080,415]]) {
+    const view = { ...viewport, width, height, right, top: 185 };
+    const full = lineUpLayout(trees, view);
+    const after = lineUpLayout(draft, view);
+    assert.ok(full.scale > 0);
+    assert.equal(full.scale, after.scale);
+    assert.deepEqual(full.slots.map(t => t.x), after.slots.map(t => t.x));
+    const overlay = inspectOverlayMarkup({ viewport: view, preview: { mode: 'F', rings: true }, items: draft });
+    assert.ok(overlay.markup.includes('&lt;oak&gt;'));
+    assert.ok(overlay.markup.includes('In Fell draft'));
+    for (const { x, tree, width } of after.slots) {
+      assert.ok(width >= 2 * tree.displayRadius * after.scale);
+      assert.equal(nearestTreeAt(overlay.targets, x, after.base + 30), tree.treeId);
+      const { badge } = overlay.targets.find(t => t.treeId === tree.treeId);
+      assert.equal(nearestTreeAt(overlay.targets, badge.x, badge.y), tree.treeId);
+    }
+  }
+});
+
+test('G samples transformed model vertices without editing shared geometry or hiding a stem behind foliage', () => {
+  const geometry = new BoxGeometry(2, 2, 2);
+  const source = geometry.getAttribute('position').array.slice();
+  const matrix = new Matrix4().makeTranslation(3, 5, 7);
+  const samples = leafSamples(geometry, matrix, 8);
+  assert.equal(samples.length, 24);
+  samples.forEach((v, i) => assert.equal(Math.abs(v - [3, 5, 7][i % 3]), 1));
+  assert.deepEqual(leafSamples(geometry, matrix, 8), samples);
+  assert.deepEqual(geometry.getAttribute('position').array, source);
+  const behind = { ...rival, crownMesh: [part(9, -2, false)] };
+  const overlay = inspectOverlayMarkup({ items: [focal, behind], viewport, pxPerM: 20, project: side,
+    preview: { mode: 'G', band: 9, rings: true, outline: 'mist' } });
+  assert.equal(nearestTreeAt(overlay.targets, 460, 270), 'beech');
+  assert.match(overlay.markup, /data-scan-window/);
+  assert.doesNotMatch(overlay.markup, /<polygon/);
 });

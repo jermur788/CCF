@@ -10,11 +10,42 @@ export function previewSpread(tree) {
   return Math.min(3.4, 1 + tree.radiusM * 0.56 + tree.heightM * 0.014);
 }
 
-export function previewControls(bar, change, candidate, jump) {
+export function previewControls(bar, change, candidate, jump, moveBand) {
   const find = id => bar.querySelector('#si-' + id);
   const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
   const eye = find('eye');
-  const options = { mode: 'A', outline: 'ivory', rings: true, low: true, solo: 0, slice: null, eyeHeight: eye.valueAsNumber };
+  const band = find('band');
+  const options = { mode: 'A', outline: 'ivory', rings: true, low: true, solo: 0, slice: null, eyeHeight: eye.valueAsNumber,
+    woodOnly: false, band: band.valueAsNumber };
+  let sweepFrame = null;
+  function stopSweep() {
+    if (sweepFrame !== null) cancelAnimationFrame(sweepFrame);
+    sweepFrame = null;
+    find('sweep').textContent = 'Sweep';
+  }
+  function readBand() {
+    options.band = band.valueAsNumber;
+    find('band-level').value = options.band.toFixed(1) + ' m';
+  }
+  function sweep() {
+    if (sweepFrame !== null) return stopSweep();
+    find('sweep').textContent = 'Pause';
+    const start = performance.now();
+    const from = options.band;
+    // One circuit, ending at the chosen height. Motion only starts on request.
+    function advance(now) {
+      if (bar.hidden || options.mode !== 'G') return stopSweep();
+      const progress = Math.min(1, (now - start) / 8000);
+      const level = from + progress * 2 * Number(band.max);
+      band.value = Math.abs((level + Number(band.max)) % (2 * Number(band.max)) - Number(band.max));
+      readBand();
+      moveBand(options.band);
+      if (progress === 1) stopSweep();
+      else sweepFrame = requestAnimationFrame(advance);
+    }
+    sweepFrame = requestAnimationFrame(advance);
+  }
+  band.addEventListener('input', () => { stopSweep(); readBand(); moveBand(options.band); });
   let subject = null;
   let preset = 'tops';
   let focalLevel;
@@ -41,6 +72,12 @@ export function previewControls(bar, change, candidate, jump) {
     pressed(find('low'), low);
     pressed(find('high'), !low);
     find('solo').hidden = mode !== 'E';
+    find('outline').hidden = mode === 'F';
+    find('lineup').hidden = mode !== 'F';
+    pressed(find('wood'), options.woodOnly);
+    pressed(find('full'), !options.woodOnly);
+    find('scan').hidden = mode !== 'G';
+    if (mode !== 'G') stopSweep();
     for (const b of find('solo').children) pressed(b, Number(b.dataset.rank) === options.solo);
   }
 
@@ -48,6 +85,7 @@ export function previewControls(bar, change, candidate, jump) {
   function modelChanged(model, drawnCrownBase, hasExamples) {
     const tree = model.crop;
     if (subject !== tree.treeId) {
+      stopSweep();
       options.solo = 0;
       preset = 'tops';
       subject = tree.treeId;
@@ -59,6 +97,8 @@ export function previewControls(bar, change, candidate, jump) {
     find('focal').disabled = tree.crownBaseM == null && drawnCrownBase == null;
     topsLevel = heights.length ? Math.max(...heights) : tree.heightM;
     find('height').max = Math.ceil(Math.max(tree.heightM, topsLevel, ...model.neighbours.map(t => t.heightM))) + 1;
+    band.max = find('height').max;
+    readBand();
     find('tops').disabled = !heights.length;
     setLevel(preset === 'focal' ? focalLevel : preset === 'tops' ? topsLevel : options.slice);
     find('scale').textContent = previewSpread(tree).toFixed(1) + '× spread · lines lead to true bases';
@@ -83,6 +123,8 @@ export function previewControls(bar, change, candidate, jump) {
     if (b.dataset.candidate) return candidate(b.dataset.candidate);
     if (b.dataset.jump) return jump(b.dataset.jump);
     if (b.dataset.mode) options.mode = b.dataset.mode;
+    else if (b === find('sweep')) return sweep();
+    else if (b === find('full') || b === find('wood')) options.woodOnly = b === find('wood');
     else if (b === find('rings')) options.rings = !options.rings;
     else if (b === find('low') || b === find('high')) options.low = b === find('low');
     else if (b === find('reset-eye')) {
@@ -113,7 +155,7 @@ export function previewControls(bar, change, candidate, jump) {
     change();
   });
   return {
-    options, modelChanged,
+    options, modelChanged, stopSweep,
     filters(active) {
       for (const b of bar.querySelectorAll('[data-candidate]')) pressed(b, active[b.dataset.candidate]);
     },
@@ -229,15 +271,16 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
   const { preview, items, project, viewport, cut } = input;
   const rings = [], shells = [], labels = [], badges = new Map(), stems = [];
   const low = preview.mode === 'D' && preview.low;
+  const scan = preview.mode === 'G';
   const focalTree = items[0];
   const distance = t => Math.hypot(t.x - focalTree.x, t.z - focalTree.z);
   const pointList = pts => pts.map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
   // Limit bright contours to the near trees. Mask the comparison crowns out
   // of this layer so a foreground ghost never stripes a solid rival.
-  const ghosts = items.filter(t => !t.outer && !silhouettes.has(t.treeId) && t.crownPoints)
+  const ghosts = preview.mode === 'G' || preview.mode === 'F' ? [] : items.filter(t => !t.outer && !silhouettes.has(t.treeId) && t.crownPoints)
     .sort((a, b) => distance(a) - distance(b)).slice(0, 10);
-  const [edge, halo] = { ivory: ['#ffefd0', '#352919'], ink: ['#091927', '#faf3dd'], mist: ['#9de9ff', '#112944'] }[preview.outline];
-  const mask = [...silhouettes.values()].map(s => '<polygon points="' + pointList(s.hull) + '" fill="black"/>').join('');
+  const [edge, halo] = { ivory: ['#ffefd0', '#352919'], ink: ['#091927', '#faf3dd'], mist: ['#9de9ff', '#112944'] }[preview.outline || 'ivory'];
+  const mask = !ghosts.length ? '' : [...silhouettes.values()].map(s => '<polygon points="' + pointList(s.hull) + '" fill="black"/>').join('');
   const contours = [];
   for (const t of ghosts) {
     const stem = project(t.x, t.y, t.z);
@@ -249,7 +292,7 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
     contours.push('<path d="' + d + '" stroke="' + halo + '" stroke-width="3.1" opacity=".58"/>' +
       '<path d="' + d + '" stroke="' + edge + '" stroke-width="1.45"/>');
   }
-  const ghostLayer = '<defs><mask id="si-clear"><rect width="100%" height="100%" fill="white"/>' +
+  const ghostLayer = !ghosts.length ? '' : '<defs><mask id="si-clear"><rect width="100%" height="100%" fill="white"/>' +
     (Number.isFinite(cut) ? '' : mask) + '</mask></defs><g mask="url(#si-clear)" fill="none" stroke-linejoin="round" opacity=".78">' +
     contours.join('') + '</g>';
   for (const t of items) {
@@ -272,7 +315,7 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
       const points = pointList(rim.map(q => [q.x, q.y]));
       const strong = active || mark || candidate;
       const weight = strong ? 2 : 1.1;
-      const opacity = strong ? 1 : (low ? .22 : .72) * Math.max(.24, 1 - distance(t) / 17);
+      const opacity = strong ? 1 : (low ? .22 : scan ? .42 : .72) * Math.max(.24, 1 - distance(t) / 17);
       const filled = active && !t.felled;
       const detail = '<polygon points="' + points + '"';
       rings.push({ priority: active ? 2 : strong ? 1 : 0, markup:
@@ -293,7 +336,14 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
     if (!active && !mark && !candidate) continue;
     const at = low ? project(t.x, t.y + (active ? 1.9 : 1.1), t.z) : active ? top : base;
     if (!active && !mark && (at.x < 0 || at.x > viewport.width || at.y < 0 || at.y > viewport.height)) continue;
-    const x = at.x;
+    let x = at.x;
+    if (scan && t.role === 'rival') {
+      // Move the controls out of the scan so the stems can still be followed through the band.
+      const centre = project(focalTree.x, focalTree.y, focalTree.z).x;
+      const gutter = Math.min(viewport.height * .2, (viewport.width - viewport.right) * .17);
+      const side = x < centre ? -1 : 1;
+      x = centre + side * Math.max(gutter, Math.abs(x - centre) + 32);
+    }
     const y = Math.max(viewport.top + 16, Math.min(at.y, viewport.height - viewport.bottom - 16));
     const text = (active ? (focal ? (mark ? '' : 'F') : t.rank) : '') + mark;
     const w = active && mark && !focal ? 37 : active ? 24 : 20;
@@ -301,6 +351,15 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
       w, h: active ? 24 : 20, text, at, active, colour, mark, accent, candidate, felled: t.felled });
   }
 
+  if (scan) {
+    // Keep each side in height order. A cluster of similar tops otherwise stacks
+    // the numbers horizontally on top of the adjacent leader lines.
+    const centre = project(focalTree.x, focalTree.y, focalTree.z).x;
+    for (const left of [true, false]) {
+      const side = labels.filter(b => b.active && b.priority && (b.x < centre) === left).sort((a,b) => a.y - b.y);
+      for (let i = 1; i < side.length; i++) side[i].y = Math.max(side[i].y, side[i-1].y + 34);
+    }
+  }
   const placed = layout(labels, viewport, reserved);
   const icons = [];
   for (const b of placed) {
@@ -313,14 +372,15 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
       const line = '<line x1="' + x + '" y1="' + y + '" x2="' + b.at.x + '" y2="' + b.at.y + '"';
       stems.push(line + ' stroke="' + ink + '" stroke-width="3"/>' + line + ' stroke="' + stroke + '" stroke-width="1.25"/>');
     }
-    const fill = b.mark ? b.accent : ink;
+    const highlight = scan && b.id === input.hoverId;
+    const fill = b.mark ? b.accent : highlight ? b.colour : ink;
     icons.push('<g transform="translate(' + x + ' ' + y + ')" data-inspect-pin="' + (b.text || 'candidate') + '">' +
       '<rect x="' + (-b.w / 2) + '" y="' + (-r) + '" width="' + b.w + '" height="' + b.h + '" rx="' + (b.mark ? 5 : r) +
       '" fill="' + fill + '" stroke="' + ink + '" stroke-width="4"/>' +
       '<rect x="' + (-b.w / 2) + '" y="' + (-r) + '" width="' + b.w + '" height="' + b.h + '" rx="' + (b.mark ? 5 : r) +
       '" fill="none" stroke="' + stroke + '" stroke-width="2"/>' +
       '<text text-anchor="middle" y="4.3" font-family="system-ui,sans-serif" font-size="13" font-weight="800" fill="' +
-      (b.mark ? ink : b.candidate ? b.accent : '#fff') + '"' + (b.felled ? ' text-decoration="line-through"' : '') + '>' +
+      (b.mark || highlight ? ink : b.candidate ? b.accent : '#fff') + '"' + (b.felled ? ' text-decoration="line-through"' : '') + '>' +
       (b.text || b.candidate) + '</text></g>');
   }
   return { badges, placed, markup: ghostLayer + rings.sort((a,b) => a.priority - b.priority).map(r => r.markup).join('') +

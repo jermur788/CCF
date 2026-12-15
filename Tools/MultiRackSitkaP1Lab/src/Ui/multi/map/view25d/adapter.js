@@ -11,6 +11,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
 import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { previewSpread } from './inspection-preview.js';
+import { scanWindow } from './inspection-studies.js';
 import { competitorToggleFor } from './competitor-badges.js';
 import { overlaySceneKey } from './overlays/registry.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
@@ -515,6 +516,21 @@ export function createView25dRenderer() {
     lastOverlayMs = performance.now() - t0;
   }
 
+  function drawStudy(ins) {
+    ins.layer.study.draw(renderer, camera, inspectionViewport(ins), ins.layer.overlayItems(), ins.preview, poseNow().azimuthRad, ins.hoverId);
+  }
+
+  // Only the two point projections and the plane move. Leave the hit targets, footprint
+  // polygons, labels and stand batches in place during the sweep.
+  function moveInspectionBand(metres) {
+    const ins = inspection;
+    if (ins?.preview?.mode !== 'G' || !ins.layer?.study) return;
+    ins.preview.band = metres;
+    drawStudy(ins);
+    const label = containerEl.querySelector('[data-band-value]');
+    if (label) label.textContent = metres.toFixed(1) + ' m · 1 m band';
+  }
+
   function drawNow() {
     if (!mounted || !renderer || !scene || !camera) return;
     const t0 = performance.now();
@@ -530,8 +546,12 @@ export function createView25dRenderer() {
     updateAssetLod();
     updateOverlayPlacement();
     const view = comparisonCamera();
-    inspection?.layer?.renderOffscreen?.(renderer, view);
-    renderer.render(scene, view);
+    if (inspection?.layer?.study) {
+      drawStudy(inspection);
+    } else {
+      inspection?.layer?.renderOffscreen?.(renderer, view);
+      renderer.render(scene, view);
+    }
     if (inspection) refreshInspectOverlay(inspection); // Inspect Stand markers and tags follow the camera
     lastRenderMs = performance.now() - t0;
     renderCount += 1;
@@ -1063,7 +1083,7 @@ export function createView25dRenderer() {
     if (!(travelPx <= QUICK_MARK_TRAVEL_PX)) return outcome('drag');
     if (!lastFrame || lastFrame.mapMode !== 'tree') return outcome('mode');
     if (!deps || typeof deps.onInspectTree !== 'function') return outcome('no-handler');
-    const hit = inspectTreeHitAt(clientX, clientY) || hitTestClientPoint(clientX, clientY);
+    const hit = inspectTreeHitAt(clientX, clientY) || (!inspection?.layer?.study && hitTestClientPoint(clientX, clientY));
     if (!hit || hit.hitKind !== 'tree' || !hit.treeId || !hit.areaId) return outcome('no-tree');
     const { areaId, treeId } = hit;
     const request = Object.freeze({ areaId, treeId });
@@ -1075,7 +1095,7 @@ export function createView25dRenderer() {
   function inspectTreeHitAt(clientX, clientY) {
     if (!inspection) return null;
     const p = inspectLocalPoint(clientX, clientY);
-    const treeId = nearestTreeAt(inspection.overlayResult?.targets || [], p.x, p.y, { solidOnly: true });
+    const treeId = inspectPick(inspection, p, true);
     if (!treeId) return null;
     const area = (lastFrame.visibleAreas || []).find((a) => (a.items || []).some((it) => it.treeId === treeId));
     return area ? { hitKind: 'tree', areaId: area.areaId, treeId } : null;
@@ -1513,11 +1533,18 @@ export function createView25dRenderer() {
     return top;
   }
 
+  function inspectionViewport(ins) {
+    const { w, h } = containerSize();
+    if (ins.overlaySizeKey !== w + 'x' + h) { ins.overlaySizeKey = w + 'x' + h; ins.overlayTopPx = null; } // resized: measure the bar again
+    return { width: w, height: h, top: inspectOverlayTop(ins), bottom: ins.insets.bottom > 0 ? ins.insets.bottom : TAG_LAYOUT.bottomBarPx,
+      left: ins.insets.left, right: ins.insets.right };
+  }
+
   const overlayPoint = new Vector3();
   function refreshInspectOverlay(ins) {
     if (!ins || !ins.overlay || !ins.layer || !camera) return null;
-    const { w, h } = containerSize();
-    if (ins.overlaySizeKey !== w + 'x' + h) { ins.overlaySizeKey = w + 'x' + h; ins.overlayTopPx = null; } // resized: measure the bar again
+    const viewport = inspectionViewport(ins);
+    const { width: w, height: h } = viewport;
     const worldHeight = (camera.top - camera.bottom) / Math.max(camera.zoom, 1e-4);
     const view = comparisonCamera();
     view.updateMatrixWorld();
@@ -1537,8 +1564,7 @@ export function createView25dRenderer() {
         return { x: (overlayPoint.x + 1) * 0.5 * w, y: (1 - overlayPoint.y) * 0.5 * h, depth: overlayPoint.z };
       },
       pxPerM: h / Math.max(worldHeight, 1e-4),
-      viewport: { width: w, height: h, top: inspectOverlayTop(ins), bottom: ins.insets.bottom > 0 ? ins.insets.bottom : TAG_LAYOUT.bottomBarPx,
-        left: ins.insets.left, right: ins.insets.right },
+      viewport,
       tagMode: ins.tagMode,
       hoverId: ins.hoverId,
       lightAvailable: ins.layer.lightAvailable,
@@ -1552,6 +1578,14 @@ export function createView25dRenderer() {
     return { x: clientX - r.left, y: clientY - r.top };
   }
 
+  function inspectPick(ins, p, solidOnly) {
+    if (ins.preview?.mode === 'G') {
+      const lens = scanWindow(inspectionViewport(ins));
+      if (lens.enabled && Math.hypot(p.x - lens.x, p.y - lens.y) <= lens.r) return null;
+    }
+    return nearestTreeAt(ins.overlayResult?.targets || [], p.x, p.y, { solidOnly });
+  }
+
   // Hover inside the Inspect Stand: the tree under the pointer gets its tag, crown footprint and readout (pointer cursor on rivals).
   function inspectHoverAt(ins, clientX, clientY) {
     const targets = ins.overlayResult ? ins.overlayResult.targets : [];
@@ -1559,14 +1593,15 @@ export function createView25dRenderer() {
     let clickId = null;
     if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
       const p = inspectLocalPoint(clientX, clientY);
-      id = nearestTreeAt(targets, p.x, p.y);
-      clickId = nearestTreeAt(targets, p.x, p.y, { solidOnly: true });
+      id = inspectPick(ins, p, false);
+      clickId = inspectPick(ins, p, true);
     }
     // Pointer cursor exactly where a click would preview-fell a rival (previewFellAt uses the same rule).
     setTreeCursor(Boolean(clickId) && targets.some((t) => t.treeId === clickId && t.role === 'rival') && !presses.active);
     if (id === ins.hoverId) return id;
     ins.hoverId = id;
-    refreshInspectOverlay(ins);
+    if (ins.layer?.study) drawNow();
+    else refreshInspectOverlay(ins);
     return id;
   }
 
@@ -1577,7 +1612,7 @@ export function createView25dRenderer() {
     const p = inspectLocalPoint(clientX, clientY);
     const targets = ins.overlayResult ? ins.overlayResult.targets : [];
     // The nearest solid crown drawn under the pointer (see-through neighbours never block a click on the rival behind them).
-    const id = nearestTreeAt(targets, p.x, p.y, { solidOnly: true });
+    const id = inspectPick(ins, p, true);
     const target = targets.find((t) => t.treeId === id && t.role === 'rival');
     if (!target) return null;
     const entry = (lastFrame.competition.topFive || [])[target.rank - 1];
@@ -1789,7 +1824,7 @@ export function createView25dRenderer() {
   }
 
   function specialCamera(preview) {
-    return preview?.mode === 'B' || (preview?.mode === 'D' && preview.low);
+    return preview?.mode === 'B' || preview?.mode === 'F' || preview?.mode === 'G' || (preview?.mode === 'D' && preview.low);
   }
 
   // Keep the orbit pivot on the inspected stem. Offset the orthographic frame
@@ -1826,6 +1861,7 @@ export function createView25dRenderer() {
     centreComparison(ins);
     const low = ins.preview?.mode === 'D' && ins.preview.low;
     const slice = ins.preview?.mode === 'B';
+    if (ins.preview?.mode === 'G') polar = 1.14;
     controls.maxPolarAngle = low ? EYE_POLAR + 0.55 : MAX_POLAR_RAD;
     controls.minPolarAngle = slice ? OVERHEAD_POLAR_RAD : MIN_POLAR_RAD;
     const pose = inspectionPose(ins, ins.viewMode, azimuth, slice ? OVERHEAD_POLAR_RAD : low ? EYE_POLAR : Math.min(polar ?? DEFAULT_POLAR_RAD, MAX_POLAR_RAD));
@@ -1838,7 +1874,8 @@ export function createView25dRenderer() {
     } else {
       const height = Math.max(ins.model.crop.heightM, ...ins.model.competitors.map(c => c.tree.heightM),
         ...ins.model.neighbours.map(t => t.heightM));
-      const halfHeight = (height * Math.sin(pose.polarRad) + 10 * Math.cos(pose.polarRad)) / 2 + 1.6;
+      const margin = ins.preview?.mode === 'G' ? .4 : 1.6;
+      const halfHeight = (height * Math.sin(pose.polarRad) + 10 * Math.cos(pose.polarRad)) / 2 + margin;
       pose.y = sampleTargetGroundY(pose.x, pose.z) + height / 2;
       pose.zoom = Math.min(MAX_ZOOM, baseHalfHeight * free.height / (free.h * halfHeight));
     }
@@ -1855,7 +1892,7 @@ export function createView25dRenderer() {
     const cameraChanged = specialCamera(previous) !== specialCamera(next) || (modeChanged && specialCamera(next));
     ins.insets = inspectionInsetsOf(insets);
     ins.preview = next;
-    ins.hoverId = null;
+    if (modeChanged || cameraChanged) ins.hoverId = null;
     if (modeChanged) {
       detachInspectionScene();
       ins.model = model;
@@ -2339,7 +2376,11 @@ export function createView25dRenderer() {
       lastPointer = null;
       hideHover('exit');
       setTreeCursor(false);
-      if (inspection && inspection.hoverId) { inspection.hoverId = null; refreshInspectOverlay(inspection); }
+      if (inspection && inspection.hoverId) {
+        inspection.hoverId = null;
+        if (inspection.layer?.study) drawNow();
+        else refreshInspectOverlay(inspection);
+      }
       // Leaving an unfocused canvas ends the key scope: stop any glide now. A focused canvas keeps gliding.
       if (!(canvasEl && document.activeElement === canvasEl)) stopKeyPan();
     };
@@ -2432,7 +2473,7 @@ export function createView25dRenderer() {
       // Inside inspection, a tree in another rack deliberately switches racks. A rival in this rack still previews Fell.
       if (inspection) {
         if (press.kind === 'click') {
-          const hit = inspectTreeHitAt(event.clientX, event.clientY) || hitTestClientPoint(event.clientX, event.clientY);
+          const hit = inspectTreeHitAt(event.clientX, event.clientY) || (!inspection.layer?.study && hitTestClientPoint(event.clientX, event.clientY));
           if (hit?.hitKind === 'tree' && hit.areaId !== lastFrame.selection?.areaId) {
             emitIntent(createMapIntent(MAP_INTENT_KINDS.SELECT_TREE, { areaId: hit.areaId, treeId: hit.treeId }));
           } else {
@@ -2945,6 +2986,7 @@ export function createView25dRenderer() {
     openCropInspection,
     drawnCrownBase(id) { return currentBuild?.assetLayer?.records.find(t => t.treeId === id)?.dims?.crownBaseM; },
     setInspectionPreview,
+    moveInspectionBand,
     retargetCropInspection,
     closeCropInspection,
     setCropInspectionGhost,

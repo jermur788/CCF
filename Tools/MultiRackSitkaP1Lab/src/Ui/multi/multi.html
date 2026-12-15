@@ -719,15 +719,28 @@
             <button type="button" data-mode="C" title="Spread the trees around their true stem positions"><b>C</b> Spread</button>
             <button type="button" data-mode="D" title="Look along the forest floor"><b>D</b> Under canopy</button>
             <button type="button" data-mode="E" title="Compare the boughs and reveal one crown at a time"><b>E</b> Crown solo</button>
+            <button type="button" data-mode="F" title="Compare trees at one scale, with a plan of their actual positions"><b>F</b> Line-up</button>
+            <button type="button" data-mode="G" title="Explore the model as a cloud of points. Hover for full foliage."><b>G</b> Scan</button>
           </div>
           <div class="si-row si-options">
-            <label>Ghost outline <select id="si-ghost"><option value="ivory">Ivory</option><option value="ink">Ink</option><option value="mist">Ice blue</option></select></label>
+            <label id="si-outline">Ghost outline <select id="si-ghost"><option value="ivory">Ivory</option><option value="ink">Ink</option><option value="mist">Ice blue</option></select></label>
+            <div class="si-group" id="si-lineup" hidden>
+              <button type="button" id="si-full">Full crowns</button>
+              <button type="button" id="si-wood">Wood only</button>
+            </div>
             <button type="button" id="si-rings" title="Toggle surrounding crown-radius rings">Crown rings</button>
             <div class="si-group" role="group" aria-label="Show candidates">
               <span>Candidates</span>
               <button type="button" data-candidate="crop" title="Show Crop Candidates">Crop</button>
               <button type="button" data-candidate="habitat" title="Show Habitat Candidates">Habitat</button>
             </div>
+          </div>
+          <div class="si-row" id="si-scan" hidden>
+            <button type="button" id="si-sweep">Sweep</button>
+            <label for="si-band">Light band</label>
+            <input id="si-band" type="range" min="0" value="13" step="0.1" aria-label="Light band above the focal tree’s base in metres">
+            <output id="si-band-level" for="si-band"></output>
+            <span>Hover to reveal a crown</span>
           </div>
           <div class="si-extra" id="si-slice" hidden>
             <output for="si-height" id="si-level"></output>

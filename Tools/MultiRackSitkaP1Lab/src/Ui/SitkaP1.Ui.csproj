@@ -51,6 +51,7 @@
     <EmbeddedResource Include="multi/map/view25d/surround.js" LogicalName="SitkaP1.Ui.multi.map.view25d.surround.js" />
     <EmbeddedResource Include="multi/map/view25d/competitor-badges.js" LogicalName="SitkaP1.Ui.multi.map.view25d.competitor-badges.js" />
     <EmbeddedResource Include="multi/map/view25d/inspection-preview.js" LogicalName="SitkaP1.Ui.multi.map.view25d.inspection-preview.js" />
+    <EmbeddedResource Include="multi/map/view25d/inspection-studies.js" LogicalName="SitkaP1.Ui.multi.map.view25d.inspection-studies.js" />
     <EmbeddedResource Include="multi/map/view25d/turntable.js" LogicalName="SitkaP1.Ui.multi.map.view25d.turntable.js" />
     <EmbeddedResource Include="multi/map/view25d/tree-manifest.js" LogicalName="SitkaP1.Ui.multi.map.view25d.tree-manifest.js" />
     <EmbeddedResource Include="multi/map/view25d/overlays/registry.js" LogicalName="SitkaP1.Ui.multi.map.view25d.overlays.registry.js" />
