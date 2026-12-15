@@ -706,6 +706,12 @@
         <div class="ov-pill crop-inspect-pill">
           <div class="si-row">
             <h2 id="crop-inspect-heading" class="crop-inspect-heading"><span id="crop-inspect-subject"></span></h2>
+            <div class="si-group" id="si-spacing" hidden title="Visual spacing only. 1× shows true positions. Current uses 1.6×.">
+              <label for="si-spread">Spread</label>
+              <input id="si-spread" type="range" min="1" max="3" step="0.1" value="1" list="si-spread-marks">
+              <datalist id="si-spread-marks"><option value="1.6" label="Current"></option></datalist>
+              <output id="si-spread-level" for="si-spread">1.0×</output>
+            </div>
             <div class="si-group" id="si-jump" aria-label="Review trees" hidden>
               <button type="button" data-jump="MA-B-0055">Edge oak</button>
               <button type="button" data-jump="MA-B-0065">Lower beech</button>

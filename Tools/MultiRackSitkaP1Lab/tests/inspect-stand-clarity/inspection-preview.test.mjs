@@ -136,6 +136,26 @@ test('Branches can pick a beech fork above the stem joint when all wood shares t
   material.dispose();
 });
 
+test('Branches spread moves rivals, stumps and ring centres together while preserving tree data', () => {
+  const items = [0,1,2].map(xM => ({treeId: String(xM), status: 'Living', heightM: 15,
+    radiusM: 2, dbhCm: 21, xM, zM: 0}));
+  const competition = {targetTreeId:'0', topFive: [{treeId:'1'}]};
+  const model = buildTurntableModel({items, competition}, '0', {neighbourRadiusM:14});
+  for (const blowUp of [1, 1.6, 3]) {
+    const layer = createInspectionLayer({model, blowUp, preview: {mode:'E'}});
+    const [crop, rival, neighbour] = layer.overlayItems();
+    assert.equal(crop.x, 0);
+    assert.equal(rival.x, blowUp);
+    assert.equal(neighbour.x, 2 * blowUp);
+    assert.equal(neighbour.floor[0][0], neighbour.x + neighbour.radiusM);
+    const matrix = new Matrix4();
+    layer.group.getObjectByName('raised-stumps').getMatrixAt(0, matrix);
+    assert.ok(Math.abs(matrix.elements[12] - neighbour.x) < 1e-6);
+    assert.equal(model.neighbours[0].xM, 2);
+    layer.dispose();
+  }
+});
+
 test('Current uses the original neighbourhood even after a Branches radius change', () => {
   const items = [0, 9, 10].map(xM => ({treeId: String(xM), status: 'Living', heightM: 15,
     radiusM: 2, dbhCm: 21, xM, zM: 0}));

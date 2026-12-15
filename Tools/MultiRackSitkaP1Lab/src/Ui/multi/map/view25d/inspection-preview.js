@@ -12,9 +12,10 @@ export function previewControls(bar, change, candidate, jump) {
   const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
   const eye = find('eye');
   const radius = find('radius');
+  const spread = find('spread');
   const stumpHeight = find('stump-height');
   const options = { mode: 'D', outline: find('ghost').value, rings: true, low: true,
-    showStumps: true, radiusM: radius.valueAsNumber,
+    showStumps: true, radiusM: radius.valueAsNumber, spread: spread.valueAsNumber,
     stumpHeightM: stumpHeight.valueAsNumber,
     eyeHeight: eye.valueAsNumber };
 
@@ -36,6 +37,18 @@ export function previewControls(bar, change, candidate, jump) {
   }
   radius.addEventListener('input', updateRadius);
 
+  // Spread changes only the drawing. Reuse the current tree list and camera.
+  let spreadFrame = null;
+  spread.addEventListener('input', () => {
+    options.spread = spread.valueAsNumber;
+    find('spread-level').value = options.spread.toFixed(1) + '×';
+    if (spreadFrame !== null) return;
+    spreadFrame = requestAnimationFrame(() => {
+      spreadFrame = null;
+      if (options.mode === 'E' && !bar.hidden) change();
+    });
+  });
+
   function updateStumpHeight() {
     options.stumpHeightM = stumpHeight.valueAsNumber;
     find('stump-level').value = options.stumpHeightM.toFixed(1) + ' m';
@@ -54,6 +67,7 @@ export function previewControls(bar, change, candidate, jump) {
     pressed(find('rings'), rings);
     find('rings').textContent = 'Crown rings ' + (rings ? 'on' : 'off');
     find('outline').hidden = mode !== 'D';
+    find('spacing').hidden = mode !== 'E';
     find('stumps').hidden = mode !== 'E';
     find('neighbours').hidden = mode !== 'E';
     pressed(find('trunks'), options.showStumps);

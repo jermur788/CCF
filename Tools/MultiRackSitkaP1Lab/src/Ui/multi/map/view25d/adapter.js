@@ -1759,7 +1759,7 @@ export function createView25dRenderer() {
       overlayResult: null,
       overlayTopPx: null,
     };
-    if (ins.preview) ins.blowUp = 1;
+    if (ins.preview) ins.blowUp = comparisonSpread(ins.preview);
     if (ins.crownAidPaused) primitives.setCrownOpacity(false); // before the fader records and the layer clones the materials
     inspection = ins;
     // The overlay only draws over the canvas.
@@ -1796,6 +1796,11 @@ export function createView25dRenderer() {
   // A null preview selects the original layer, badge shifter, picking and floor marks.
   function comparisonSettings(options) {
     return options && options.mode !== 'current' ? { ...options } : null;
+  }
+
+  function comparisonSpread(preview) {
+    if (!preview) return DEFAULT_BLOW_UP;
+    return preview.mode === 'E' ? preview.spread ?? 1 : 1;
   }
 
   function specialCamera(preview) {
@@ -1863,12 +1868,14 @@ export function createView25dRenderer() {
     const cameraChanged = modeChanged || specialCamera(previous) !== specialCamera(next);
     ins.insets = inspectionInsetsOf(insets);
     ins.preview = next;
-    ins.blowUp = next ? 1 : DEFAULT_BLOW_UP;
+    const spread = comparisonSpread(next);
+    const spreadChanged = spread !== ins.blowUp;
+    ins.blowUp = spread;
     const radiusChanged = model && model.neighbourRadiusM !== ins.model.neighbourRadiusM;
-    if (cameraChanged || radiusChanged) ins.hoverId = null;
-    if (modeChanged || radiusChanged) {
+    if (cameraChanged || radiusChanged || spreadChanged) ins.hoverId = null;
+    if (modeChanged || radiusChanged || spreadChanged) {
       detachInspectionScene();
-      ins.model = model;
+      if (model) ins.model = model;
       attachInspectionScene();
     } else {
       ins.layer?.updatePreview(next);
