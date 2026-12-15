@@ -520,6 +520,7 @@ export function createView25dRenderer() {
     if (inspection?.previewOptions) {
       const size = containerSize();
       if (inspection.resizeKey !== size.w + ':' + size.h) {
+        inspection.viewFraming.clear();
         inspection.resizeKey = size.w + ':' + size.h;
         inspection.insets = inspectionInsetsOf(inspection.measureInsets());
         inspection.overlayTopPx = null;
@@ -1710,6 +1711,7 @@ export function createView25dRenderer() {
       reviewAngle: spec.reviewAngle,
       measureInsets: spec.measureInsets,
       overview: null,
+      viewFraming: new Map(),
       ghostStrength: GHOST_OPACITY[spec.ghostStrength] ? spec.ghostStrength : DEFAULT_GHOST_STRENGTH,
       // Settings: Stand Inspection contrast as an opacity offset for the see-through trees (turntable.js ghostOpacityOffsetOf).
       ghostOffset: Number.isFinite(spec.ghostOffset) ? spec.ghostOffset : 0,
@@ -1865,10 +1867,14 @@ export function createView25dRenderer() {
     }
     if (cameraChanged) {
       ins.overlayTopPx = null; // Switching to Overview folds away the height slider.
-      if (!specialCamera(previous)) ins.overview = poseNow();
+      // A round trip should restore the tilt and zoom without undoing an orbit
+      // made in the other view. The low camera and Overview have separate framing.
       const from = poseNow();
+      if (!specialCamera(previous)) ins.overview = from;
+      const viewKey = view => specialCamera(view) ? view.mode : 'overview';
+      if (ins.phase === 'open') ins.viewFraming.set(viewKey(previous), { polarRad: from.polarRad, zoom: from.zoom });
       const goal = comparisonPose(ins, from.azimuthRad, DEFAULT_POLAR_RAD);
-      if (!specialCamera(next) && ins.overview) Object.assign(goal, ins.overview);
+      Object.assign(goal, ins.viewFraming.get(viewKey(next)));
       cancelInspectionFlight(ins);
       applyPose(goal, ins.distance);
       setInspectionProgress(ins, 1);
@@ -1886,7 +1892,10 @@ export function createView25dRenderer() {
     detachInspectionScene();
     ins.model = model;
     if (ins.preview) ins.preview = { ...ins.previewOptions };
-    if (moveCamera) ins.overview = null;
+    if (moveCamera) {
+      ins.overview = null;
+      ins.viewFraming.clear();
+    }
     ins.hoverId = null;
     attachInspectionScene();
     if (moveCamera) {

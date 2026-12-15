@@ -16,6 +16,7 @@ export function previewControls(bar, change, candidate, jump) {
   const eye = find('eye');
   const shade = find('shade');
   const options = { mode: 'D', outline: find('ghost').value, rings: true, low: true,
+    neighbourTrunks: true, neighbourBranches: true,
     eyeHeight: eye.valueAsNumber, shade: shade.valueAsNumber };
 
   function readShade() {
@@ -33,6 +34,9 @@ export function previewControls(bar, change, candidate, jump) {
     find('rings').textContent = 'Crown rings ' + (rings ? 'on' : 'off');
     find('outline').hidden = mode !== 'D';
     find('ice').hidden = mode !== 'E';
+    find('neighbours').hidden = mode !== 'E';
+    pressed(find('trunks'), options.neighbourTrunks);
+    pressed(find('boughs'), options.neighbourBranches);
     find('camera').hidden = mode !== 'D';
     find('lift').hidden = !low;
     pressed(find('low'), low);
@@ -50,7 +54,10 @@ export function previewControls(bar, change, candidate, jump) {
     if (!b) return;
     if (b.dataset.candidate) return candidate(b.dataset.candidate);
     if (b.dataset.jump) return jump(b.dataset.jump);
+    if (b === find('switch')) return toggleView();
     if (b.dataset.mode) options.mode = b.dataset.mode;
+    else if (b === find('trunks')) options.neighbourTrunks = !options.neighbourTrunks;
+    else if (b === find('boughs')) options.neighbourBranches = !options.neighbourBranches;
     else if (b === find('rings')) options.rings = !options.rings;
     else if (b === find('low') || b === find('high')) options.low = b === find('low');
     else if (b === find('reset-eye') || b === find('eye-preset')) {
@@ -60,6 +67,11 @@ export function previewControls(bar, change, candidate, jump) {
     sync();
     change(Boolean(b.dataset.mode));
   });
+  function toggleView() {
+    options.mode = options.mode === 'D' ? 'E' : 'D';
+    sync();
+    change(true);
+  }
   function updateEyeHeight() {
     options.eyeHeight = eye.valueAsNumber;
     find('eye-level').value = options.eyeHeight.toFixed(2) + ' m';
@@ -71,7 +83,7 @@ export function previewControls(bar, change, candidate, jump) {
     change();
   });
   return {
-    options, modelChanged,
+    options, modelChanged, toggleView,
     filters(active) {
       for (const b of bar.querySelectorAll('[data-candidate]')) pressed(b, active[b.dataset.candidate]);
     },

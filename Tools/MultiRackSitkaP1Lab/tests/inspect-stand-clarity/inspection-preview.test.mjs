@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildTurntableModel, createInspectionLayer, inspectOverlayMarkup, nearestTreeAt } from '../../src/Ui/multi/map/view25d/turntable.js';
 import { previewRadius, iceBlue } from '../../src/Ui/multi/map/view25d/inspection-preview.js';
-import { BoxGeometry, Color, Matrix4, MeshLambertMaterial, SRGBColorSpace } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { decodeTreesPayload } from '../../src/Ui/multi/map/view25d/geometry.js';
+import { BoxGeometry, BufferAttribute, BufferGeometry, Color, Matrix4, MeshLambertMaterial, SRGBColorSpace } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 const viewport = { width: 900, height: 600, left: 0, right: 0, top: 0, bottom: 0 };
 const side = (x, y, z) => ({ x: 450 + x * 20, y: 450 - y * 20, depth: -z / 100 });
@@ -50,14 +51,28 @@ test('Branches includes trunks and bare wood on the focal tree, rivals, ghosts, 
   }));
   const primitives = ['trunk','branch','foliage'].map(role => ({ role, node: role === 'trunk' ? 'Trunk' : 'Crown',
     geometry: new BoxGeometry(1,10,1), material: new MeshLambertMaterial() }));
+  primitives.forEach(p => { p.geometry.name = p.role; });
   const bare = createInspectionLayer({model, assetRecords, modelFor: () => ({primitives}), proposedIds: ['t2'],
     preview: {mode: 'E', outline: 'ink', rings: true} });
   bare.setFaded(new Set(['t8']));
-  const count = (scene, part) => scene.children.filter(m => m.geometry === primitives[part].geometry)
+  const count = (scene, part) => scene.children.filter(m => m.geometry?.name === primitives[part].role)
     .reduce((n,m) => n + m.count, 0);
   assert.deepEqual([0,1,2].map(part => count(bare.group, part)), [2,2,0]);
   for (const scene of [bare.ghostScene, bare.ghostIdScene]) {
     assert.deepEqual([0,1,2].map(part => count(scene, part)), [3,3,0]);
+  }
+  for (const [neighbourTrunks, neighbourBranches] of [[false,true],[false,false],[true,false],[true,true]]) {
+    bare.updatePreview({ mode: 'E', neighbourTrunks, neighbourBranches });
+    bare.setFaded(new Set(['t8']));
+    for (const scene of [bare.ghostScene, bare.ghostIdScene]) {
+      const shown = role => scene.children.filter(m => m.geometry?.name === role && m.geometry.drawRange.count > 0)
+        .reduce((n,m) => n + m.count, 0);
+      // A draft rival stays visible even when both neighbouring parts are hidden.
+      assert.equal(shown('trunk'), neighbourTrunks ? 3 : 1);
+      assert.equal(shown('branch'), neighbourBranches ? 3 : 1);
+    }
+    assert.equal(bare.coveredTreeIds().size, 5);
+    assert.ok(primitives.every(p => p.geometry.drawRange.count === Infinity));
   }
   assert.ok(bare.overlayItems().every(t => !t.crownPoints));
   assert.equal(bare.overlayItems()[1].crownMesh[0].geometry, primitives[1].geometry);
@@ -115,4 +130,37 @@ test('Ice blue lightens continuously without shifting hue', () => {
     assert.ok(l > previous);
     previous = l;
   }
+});
+
+test('Neighbour controls separate the packed beech forks and retain the upper oak and spruce stems', () => {
+  const items = [0,1].map(i => ({treeId: 't' + i, status: 'Living', heightM: 15, crownBaseM: 4,
+    radiusM: 2, dbhCm: 21, xM: 2*i, zM: 0 }));
+  const model = buildTurntableModel({items}, 't0');
+  const matrix = new Matrix4().toArray();
+  const assetRecords = items.map(t => ({ treeId: t.treeId, dims: t, trunkMatrix: matrix, crownMatrix: matrix, barkColor: [1,1,1] }));
+  const material = new MeshLambertMaterial();
+  const forms = new Map(Object.values(decodeTreesPayload().models).map(m => [m.source,m]));
+  for (const form of forms.values()) {
+    const primitives = form.primitives.filter(p => p.alpha === 'OPAQUE').map(p => ({
+      node: p.node, role: 'bark', material, geometry: new BufferGeometry()
+        .setAttribute('position', new BufferAttribute(p.position, 3)).setIndex(new BufferAttribute(p.index, 1)),
+    }));
+    const modelFor = () => ({ primitives, stemJointM: form.stemJointM });
+    const layer = createInspectionLayer({ model, assetRecords, modelFor, preview: { mode: 'E' } });
+    const parts = layer.ghostScene.children.filter(m => m.isInstancedMesh).map(m => m.geometry);
+    assert.equal(parts.length, primitives.length, form.source);
+    layer.updatePreview({neighbourBranches: false});
+    const splits = parts.map(g => g.drawRange.count);
+    assert.ok(splits.every(n => n > 0), form.source + ' trunk continues through each node');
+    layer.updatePreview({neighbourTrunks: false});
+    assert.ok(parts.some(g => g.drawRange.count > 0), form.source + ' has separate branches');
+    parts.forEach((g,i) => {
+      assert.equal(g.drawRange.start, splits[i]);
+      assert.equal(g.drawRange.count + splits[i], primitives[i].geometry.index.count);
+      assert.equal(primitives[i].geometry.drawRange.count, Infinity);
+    });
+    layer.dispose();
+    for (const p of primitives) p.geometry.dispose();
+  }
+  material.dispose();
 });

@@ -2533,7 +2533,13 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .si-row, .si-group { display: flex; align-items: center; gap: 5px; }
 .si-row { justify-content: space-between; }
 .si-options { color: #baccc6; font-size: 12px; }
-.si-modes button { flex: 1; }
+.si-views { gap: 16px; }
+.si-modes, .si-modes [data-mode] { flex: 1; }
+#crop-inspect-bar #si-switch { color: #c8efff; }
+#si-neighbours { font-size: 12px; color: #baccc6; }
+#si-neighbours button::before { content: '○'; margin-right: 4px; }
+#crop-inspect-bar #si-neighbours [aria-pressed="true"] { background: #193e50; color: #c8efff; border-color: #83cde8; }
+#si-neighbours [aria-pressed="true"]::before { content: '✓'; }
 #si-ice { gap: 9px; color: #c8efff; }
 #si-shade {
   appearance: none; width: clamp(110px, 13vw, 178px); height: 26px; padding: 0; margin: 0;

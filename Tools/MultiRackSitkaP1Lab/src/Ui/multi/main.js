@@ -3115,10 +3115,16 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
 
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (document.querySelector('dialog[open]')) return;
-    if (isTypingContext(event.target)) return;
     if (!state.view || !state.woodlandChosen) return;
 
     const key = event.key;
+    if (isCropInspectionOpen() && key.toLowerCase() === 'v' &&
+        (!isTypingContext(event.target) || event.target.matches('#si-shade, #si-eye'))) {
+      event.preventDefault();
+      if (!event.repeat) review.toggleView();
+      return;
+    }
+    if (isTypingContext(event.target)) return;
     // Tab / Shift+Tab cycle candidates or marked Crop Trees, but only while the map itself holds focus (after a click on it).
     // The key stays the browser's (no preventDefault) when focus is on the page body, in a control, form or dialog, or when
     // there is nothing to cycle.
