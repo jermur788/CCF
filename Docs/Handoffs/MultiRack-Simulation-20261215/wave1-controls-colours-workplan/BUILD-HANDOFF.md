@@ -90,3 +90,19 @@ git ls-remote origin refs/heads/main refs/heads/integration/2d-sim "refs/heads/$
 git push origin "HEAD:refs/heads/$branch"
 git ls-remote origin refs/heads/main refs/heads/integration/2d-sim "refs/heads/$branch"
 ```
+
+## Routing reconciliation
+
+The table above records the build-time snapshot. The coordinator appended the following routing facts after the independent review. This metadata update follows the approved feature commit.
+
+| Role and thread ID | Requested | Selected | Resolved | Executed |
+| --- | --- | --- | --- | --- |
+| Coordinator `3bcb6453-8240-4861-9843-f03a594260b4` | `codex/gpt-6.2-sol` (medium) | `codex/gpt-6.2-sol` (medium) | `codex/gpt-6.2-sol` (medium) | `codex/gpt-6.2-sol` (medium) |
+| Builder `thread:delegated-task:command%3Amcp%3Add6a24c3-0f72-490b-828e-047597262866%3Adelegate-task%3ACCF-MULTI-2D-WAVE1-20261215%253Abuilder%253A02` | `codex/gpt-6.3-astra` (high) | `codex/gpt-6.3-astra` (high) | `codex/gpt-6.3-astra` (high) | `codex/gpt-6.3-astra` (UNKNOWN) |
+| Reviewer `thread:delegated-task:command%3Amcp%3Add6a24c3-0f72-490b-828e-047597262866%3Adelegate-task%3ACCF-MULTI-2D-WAVE1-20261215%253Areview%253A01` | `antigravity/gemini-4-neon` (high), medium fallback authorized | `antigravity/gemini-4-neon` (high) | `antigravity/gemini-4-neon` (high) | `antigravity/gemini-4-neon` (high) (host execution ID `gemini-4-neon-high`) |
+
+The T3 run records confirm the executed Astra model. Independent execution-time effort telemetry for Astra is unavailable. The launch resolved to high. T3 confirms the executed Gemini model and high effort for both review runs.
+
+The independent verdict is recorded in `INDEPENDENT-REVIEW.md` at review commit `4f52a7521ef2cf59bdd5303bdc8ba4488cd6696e`, which reviews feature commit `0b377eeebc9e19dc0e47c6354bad260a00bfdf44`.
+
+`INTEGRATION DECISION: APPROVED`
