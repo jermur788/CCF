@@ -14,7 +14,7 @@ export function previewControls(bar, change, candidate, jump) {
   const radius = find('radius');
   const spread = find('spread');
   const stumpHeight = find('stump-height');
-  const options = { mode: 'D', outline: find('ghost').value, rings: true, low: true,
+  const options = { mode: 'D', rings: true, low: true,
     showStumps: true, radiusM: radius.valueAsNumber, spread: spread.valueAsNumber,
     stumpHeightM: stumpHeight.valueAsNumber,
     eyeHeight: eye.valueAsNumber };
@@ -66,10 +66,10 @@ export function previewControls(bar, change, candidate, jump) {
     if (key) key.hidden = mode !== 'current';
     pressed(find('rings'), rings);
     find('rings').textContent = 'Crown rings ' + (rings ? 'on' : 'off');
-    find('outline').hidden = mode !== 'D';
+    find('radius-controls').hidden = mode !== 'E';
     find('spacing').hidden = mode !== 'E';
-    find('stumps').hidden = mode !== 'E';
-    find('neighbours').hidden = mode !== 'E';
+    find('stumps').hidden = mode === 'current';
+    find('neighbours').hidden = mode === 'current';
     pressed(find('trunks'), options.showStumps);
     find('camera').hidden = mode !== 'D';
     find('lift').hidden = !low;
@@ -120,10 +120,6 @@ export function previewControls(bar, change, candidate, jump) {
     change();
   }
   eye.addEventListener('input', updateEyeHeight);
-  find('ghost').addEventListener('change', () => {
-    options.outline = find('ghost').value;
-    change();
-  });
   return {
     options, modelChanged, toggleView,
     filters(active) {
@@ -154,7 +150,7 @@ function cropStumpRing(t, base, project, pxPerM, marked, colour) {
 
 // The real terrain and the real tree meshes project through the same camera.
 // Draw the footprint edges last so the smaller footprint survives even under a solid oak.
-export function previewMarks(input, layout, colours, silhouettes, reserved, silhouetteOf) {
+export function previewMarks(input, layout, colours, reserved) {
   const { preview, items, project, viewport } = input;
   const rings = [], labels = [], badges = new Map(), stems = [];
   const low = preview.mode === 'D' && preview.low;
@@ -163,26 +159,6 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
   const focalTree = items[0];
   const distance = t => Math.hypot(t.x - focalTree.x, t.z - focalTree.z);
   const pointList = pts => pts.map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
-  // Limit bright contours to the near trees. Mask the comparison crowns out
-  // of this layer so a foreground ghost never stripes a solid rival.
-  const ghosts = !underCanopy ? [] : items.filter(t => !t.outer && !silhouettes.has(t.treeId) && t.crownPoints)
-    .sort((a, b) => distance(a) - distance(b)).slice(0, 10);
-  const [edge, halo] = { ivory: ['#ffefd0', '#352919'], ink: ['#091927', '#faf3dd'], mist: ['#9de9ff', '#112944'] }[preview.outline || 'ivory'];
-  const mask = !ghosts.length ? '' : [...silhouettes.values()].map(s => '<polygon points="' + pointList(s.hull) + '" fill="black"/>').join('');
-  const contours = [];
-  for (const t of ghosts) {
-    const stem = project(t.x, t.y, t.z);
-    const joint = project(t.x, t.y + (t.crownBaseM || 0), t.z);
-    if (low && (stem.depth >= 1 || joint.depth >= 1)) continue;
-    const path = 'M' + stem.x + ',' + stem.y + ' L' + joint.x + ',' + joint.y;
-    const hull = low ? [] : silhouetteOf(t, project).hull;
-    const d = path + (hull.length ? ' M' + pointList(hull) + ' Z' : '');
-    contours.push('<path d="' + d + '" stroke="' + halo + '" stroke-width="3.1" opacity=".58"/>' +
-      '<path d="' + d + '" stroke="' + edge + '" stroke-width="1.45"/>');
-  }
-  const ghostLayer = !ghosts.length ? '' : '<defs><mask id="si-clear"><rect width="100%" height="100%" fill="white"/>' +
-    mask + '</mask></defs><g mask="url(#si-clear)" fill="none" stroke-linejoin="round" opacity=".78">' +
-    contours.join('') + '</g>';
   for (const t of items) {
     const focal = t.role === 'focal', active = focal || t.role === 'rival';
     const mark = t.selected === '◆' ? 'C' : t.selected ? 'H' : '';
@@ -247,6 +223,6 @@ export function previewMarks(input, layout, colours, silhouettes, reserved, silh
       (b.mark ? ink : b.candidate ? b.accent : '#fff') + '"' + (b.felled ? ' text-decoration="line-through"' : '') + '>' +
       (b.text || b.candidate) + '</text></g>');
   }
-  return { badges, placed, markup: ghostLayer + rings.sort((a,b) => a.priority - b.priority).map(r => r.markup).join('') +
+  return { badges, placed, markup: rings.sort((a,b) => a.priority - b.priority).map(r => r.markup).join('') +
     stems.join('') + icons.join('') };
 }

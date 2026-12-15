@@ -2194,6 +2194,7 @@ export function createInspectionLayer(options) {
     sets.ghost.add(t.treeId);
   }
   const bareWood = mode === 'E';
+  const stumpView = bareWood || mode === 'D';
   const drawnBases = new Map();
   if (preview) for (const rec of options.assetRecords || []) {
     if (rec.dims) drawnBases.set(rec.treeId, rec.dims.crownBaseM);
@@ -2447,13 +2448,13 @@ export function createInspectionLayer(options) {
   }
 
   const otherIds = new Set((model.others || []).map((t) => t.treeId));
-  // Branches replaces neighbours with solid cuts and hides blockers without drawing ghost copies.
-  if (bareWood) {
+  // Both preview views replace neighbours with solid cuts and hide blockers without drawing ghost copies.
+  if (stumpView) {
     for (const tree of model.neighbours) drawnTreeIds.add(tree.treeId);
     for (const id of otherIds) fadeableIds.add(id);
   }
-  const categoryOf = (treeId) => (sets.felled.has(treeId) ? 'felled' : sets.solid.has(treeId) ? 'solid' : !bareWood && sets.ghost.has(treeId) ? 'ghost'
-    : sets.stump.has(treeId) ? 'stump' : !bareWood && otherIds.has(treeId) ? 'faded' : null);
+  const categoryOf = (treeId) => (sets.felled.has(treeId) ? 'felled' : sets.solid.has(treeId) ? 'solid' : !stumpView && sets.ghost.has(treeId) ? 'ghost'
+    : sets.stump.has(treeId) ? 'stump' : !stumpView && otherIds.has(treeId) ? 'faded' : null);
 
   // (a) Asset trees from the stand's records: solid, ghost and faded trees all use the one model each stand tree has (the
   // close-up LOD0 model; the stand view no longer ships mid / far tree models).
@@ -2815,7 +2816,7 @@ export function createInspectionLayer(options) {
   let tallCuts;
   let stumpHeightM = 1;
   const groundCuts = new Group();
-  if (bareWood && model.neighbours.length) {
+  if (stumpView && model.neighbours.length) {
     const cut = track('material:neighbour-cut', new MeshBasicMaterial({ color: '#ffda94' }));
     const bark = track('material:neighbour-bark', new MeshLambertMaterial({ color: '#805437' }));
     const matrices = [];
@@ -3099,7 +3100,7 @@ export function createInspectionLayer(options) {
     if (tracker.disposed) return new Set();
     const wanted = ids instanceof Set ? ids : new Set(ids || []);
     const shown = new Set();
-    if (bareWood) for (const id of wanted) if (fadeableIds.has(id)) shown.add(id);
+    if (stumpView) for (const id of wanted) if (fadeableIds.has(id)) shown.add(id);
     for (const e of fadedEntries) {
       let n = 0;
       const stems = e.stems ? [] : null;
@@ -3139,7 +3140,7 @@ export function createInspectionLayer(options) {
   function updatePreview(settings) {
     if (!settings) return;
     const u = compositeMaterial.uniforms;
-    if (bareWood) {
+    if (stumpView) {
       const stumps = settings.showStumps !== false;
       const height = settings.stumpHeightM ?? 1;
       groundCuts.visible = stumps && height === 0;
@@ -3157,16 +3158,14 @@ export function createInspectionLayer(options) {
         }
       }
       u.uFarEdge.value = 0.32;
-      return;
     }
-    u.uOutline.value = { ivory: 1, ink: 2, mist: 3 }[settings.outline];
-    // Broken leaf-card edges stay quiet. A continuous outer contour is drawn from
-    // the same real crown samples the inspection uses for its hit silhouettes.
+    if (bareWood) return;
+    // Keep the existing ivory treatment for draft-felled rivals in Under Canopy.
+    u.uOutline.value = 1;
     u.uOutsideThreshold.value = 0.9;
     u.uCrownRadiusPx.value = 0.75;
     u.uTrunkRadiusPx.value = 1.0;
-    u.uFarEdge.value = 0.32;
-    u.uStemColor.value.set(settings.outline === 'ink' ? '#171e29' : '#f2e3bf');
+    u.uStemColor.value.set('#f2e3bf');
     u.uStemMix.value = 0.9;
     u.uStemAlpha.value = 0.46;
   }
@@ -3529,7 +3528,7 @@ export function inspectOverlayMarkup(input = {}) {
   }
   // Place the badges first in the preview. Hovering a badge must never move it out from under the pointer.
   const reserved = preview ? (input.controlBox ? [input.controlBox] : []) : readoutBox ? [readoutBox] : [];
-  const marks = preview ? previewMarks(input, layoutTags, TURNTABLE_COLOURS.competitors, silhouettes, reserved, crownSilhouetteOf) : null;
+  const marks = preview ? previewMarks(input, layoutTags, TURNTABLE_COLOURS.competitors, reserved) : null;
   if (marks) {
     svg.markers.push(marks.markup);
     reserved.push(...marks.placed);

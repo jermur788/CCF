@@ -79,6 +79,22 @@ test('Branches keeps full wood on focal and ranked trees, and hides neighbour an
   assert.equal(bare.coveredTreeIds().size, 5);
   const uniforms = bare.group.getObjectByName('inspection-ghost-composite').material.uniforms;
   assert.equal(uniforms.uBareWood.value, true);
+  const under = createInspectionLayer({model, assetRecords, modelFor: () => ({primitives}), preview: {mode: 'D'}});
+  under.setFaded(new Set(['t8']));
+  assert.deepEqual([0,1,2].map(part => count(under.group, part)), [3,3,3]);
+  assert.deepEqual([0,1,2].map(part => count(under.ghostScene, part)), [0,0,0]);
+  assert.equal(under.coveredTreeIds().size, 5);
+  const ground = under.group.getObjectByName('ground-stumps');
+  const raised = under.group.getObjectByName('raised-stumps');
+  assert.equal(raised.count, 1);
+  for (const stumpHeightM of [0, 1, 2.5]) {
+    under.updatePreview({mode: 'D', stumpHeightM});
+    assert.equal(ground.visible, stumpHeightM === 0);
+    assert.equal(raised.visible, stumpHeightM > 0);
+  }
+  under.updatePreview({mode: 'D', showStumps: false});
+  assert.ok(!raised.visible && !ground.visible);
+  under.dispose();
   bare.dispose();
   assert.equal(bare.stats().failedReleases, 0);
   for (const p of primitives) { p.geometry.dispose(); p.material.dispose(); }
