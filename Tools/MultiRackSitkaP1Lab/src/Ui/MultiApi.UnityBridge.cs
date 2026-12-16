@@ -1,0 +1,327 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using SitkaP1.Core;
+using SitkaP1.Core.WoodlandImport.Inspection;
+using SitkaP1.Core.NaturalProcesses.Deadwood;
+
+[assembly: InternalsVisibleTo("UnityBridge.Tests")]
+
+namespace SitkaP1.Ui;
+
+internal sealed partial class PlayerApi
+{
+    private const string BridgePrefix = "api/unity-bridge/";
+    private const int LeaseSeconds = 60;
+    internal TimeProvider BridgeClock { get; init; } = TimeProvider.System;
+
+    // One lock for admission, lease transitions and proposal commits. Always multiHost.SyncLock
+    // before Core's session lock. Ordinary writers stay counted across awaits, including body reads.
+    private int activeWriters;
+    private string? leaseId;
+    private long renewedAt;
+
+    private static readonly HashSet<string> BridgeReadOnlyPosts = new(StringComparer.Ordinal)
+    {
+        "api/hit", "api/competition", "api/multi/hit", "api/multi/cell", "api/multi/competition",
+        "api/multi/scots-pine/tree", "api/multi/birch-alder/tree", "api/multi/candidates",
+        "api/multi/tree/history", "api/multi/stand", "api/multi/prune/batch/quote",
+        "api/multi/history/year", "api/multi/history/timeline", "api/multi/year/preview-review",
+        "api/multi/plan/projection", "api/multi/economy/quote", "api/multi/economy/history/year",
+        "api/multi/woodland/preview", "api/multi/extend-treatment/preview", "api/multi/quick-mark/preview",
+    };
+
+    private void AddUnityBridgeRoutes()
+    {
+        foreach (var (path, route) in routes.ToArray())
+        {
+            if (BridgeReadOnlyPosts.Contains(path)) continue;
+            if (route.Method == "POST")
+                routes[path] = route with { Handle = context => GuardWriterAsync(context, route.Handle) };
+            else if (route.PostHandle is not null)
+                routes[path] = route with { PostHandle = context => GuardWriterAsync(context, route.PostHandle) };
+        }
+
+        routes.Add(BridgePrefix + "rack-snapshot", new("GET", RackSnapshotAsync));
+        routes.Add(BridgePrefix + "status", new("GET", BridgeStatusAsync));
+        routes.Add(BridgePrefix + "lock", new("POST", context => ChangeLeaseAsync(context, release: false)));
+        routes.Add(BridgePrefix + "unlock", new("POST", context => ChangeLeaseAsync(context, release: true)));
+        routes.Add(BridgePrefix + "proposals", new("POST", ProposalsAsync));
+    }
+
+    private async Task GuardWriterAsync(HttpContext context, Func<HttpContext, Task> handler)
+    {
+        int remaining;
+        lock (multiHost.SyncLock)
+        {
+            remaining = RemainingSecondsLocked();
+            if (remaining == 0) activeWriters++;
+        }
+        if (remaining > 0)
+        {
+            await BridgeRefusalAsync(context, LockedNotice(remaining));
+            return;
+        }
+        try { await handler(context); }
+        finally { lock (multiHost.SyncLock) activeWriters--; }
+    }
+
+    private int RemainingSecondsLocked()
+    {
+        if (leaseId is null) return 0;
+        var left = TimeSpan.FromSeconds(LeaseSeconds) - BridgeClock.GetElapsedTime(renewedAt);
+        if (left > TimeSpan.Zero) return (int)Math.Ceiling(left.TotalSeconds);
+        leaseId = null;
+        return 0;
+    }
+
+    private static Notice LockedNotice(int seconds) => new("UnityBridgeLocked",
+        $"The 3D view has the woodland open. Close it to edit here. The lock expires in {seconds} seconds unless renewed.");
+
+    private static readonly Notice InvalidLease = new("UnityBridgeLeaseInvalid",
+        "The 3D edit lock is missing, expired or belongs to another view. Acquire a new lock and read the rack again.");
+
+    // Page commands recognise error, while read-style and dialog callers recognise refusal.
+    private static Task BridgeRefusalAsync(HttpContext context, Notice refusal) =>
+        WriteJsonAsync(context, 409, new { error = refusal, refusal });
+
+    private Task BridgeStatusAsync(HttpContext context)
+    {
+        int remainingSeconds;
+        lock (multiHost.SyncLock) remainingSeconds = RemainingSecondsLocked();
+        return WriteJsonAsync(context, 200, new { locked = remainingSeconds > 0, remainingSeconds });
+    }
+
+    private sealed record LeaseRequest(JsonElement LeaseId = default);
+
+    private async Task ChangeLeaseAsync(HttpContext context, bool release)
+    {
+        var request = await ReadMultiRequestAsync<LeaseRequest>(context, release ? ["leaseId"] : []);
+        if (request is null) return;
+        bool acquire = request.LeaseId.ValueKind == JsonValueKind.Undefined;
+        if (!acquire && (request.LeaseId.ValueKind != JsonValueKind.String ||
+                         string.IsNullOrWhiteSpace(request.LeaseId.GetString())))
+        {
+            await WriteErrorAsync(context, 400, "BadRequest", "leaseId must be a non-empty string.");
+            return;
+        }
+
+        await BridgeWriteAsync(context, () =>
+        {
+            int left = RemainingSecondsLocked();
+            if (acquire && left > 0) return LockedNotice(left);
+            if (acquire && activeWriters != 0)
+                return new Notice("UnityBridgeBusy", "A woodland change is in progress. Try again shortly.");
+            if (!acquire && (left == 0 || request.LeaseId.GetString() != leaseId)) return InvalidLease;
+            if (release)
+            {
+                leaseId = null;
+                return new { locked = false, remainingSeconds = 0 };
+            }
+
+            if (acquire) leaseId = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            renewedAt = BridgeClock.GetTimestamp();
+            return new
+            {
+                leaseId, expiresInSeconds = LeaseSeconds, heartbeatSeconds = 15,
+                expiresAtUtc = BridgeClock.GetUtcNow().AddSeconds(LeaseSeconds),
+            };
+        });
+    }
+
+    // The body has arrived. Recheck inspection at commit, then send the response outside the lock.
+    private Task BridgeWriteAsync(HttpContext context, Func<object> writeLocked)
+    {
+        BuiltInWoodlandEntry? inspection;
+        object? payload;
+        lock (multiHost.SyncLock)
+        {
+            inspection = InspectionBlockerLocked();
+            payload = inspection is null ? writeLocked() : null;
+        }
+        if (inspection is not null) return WriteInspectionCommitRefusalAsync(context, inspection);
+        if (payload is Notice refusal) return BridgeRefusalAsync(context, refusal);
+        return WriteJsonAsync(context, 200, payload);
+    }
+
+    private Task RackSnapshotAsync(HttpContext context)
+    {
+        var query = context.Request.Query;
+        double buffer = 25;
+        if (query.Any(p => p.Key is not ("rack" or "bufferM") || p.Value.Count != 1) ||
+            !int.TryParse(query["rack"], NumberStyles.Integer, CultureInfo.InvariantCulture, out int index) ||
+            (query.ContainsKey("bufferM") && (!double.TryParse(query["bufferM"], NumberStyles.Float,
+                CultureInfo.InvariantCulture, out buffer) || !double.IsFinite(buffer))))
+            return WriteErrorAsync(context, 400, "BadRequest", "Send one integer rack index and an optional finite bufferM in metres.");
+
+        MultiAreaCompositeUiSnapshot snapshot;
+        lock (multiHost.SyncLock) snapshot = multiHost.Current.Adapter.ReadCompositeUiSnapshot();
+        var view = snapshot.View;
+        if (index < 0 || index >= view.Areas.Count)
+            return WriteErrorAsync(context, 400, "UnknownRack", $"Choose a rack from 0 to {view.Areas.Count - 1}.");
+
+        var selected = view.Areas[index];
+        double bufferM = Math.Clamp(buffer, 0, 40);
+        var bounds = BoundsOf(view.Areas.SelectMany(a => a.Polygon));
+        return WriteJsonAsync(context, 200, new
+        {
+            stand = new
+            {
+                bounds, widthM = bounds.MaxXM - bounds.MinXM, lengthM = bounds.MaxZM - bounds.MinZM,
+                rackCount = view.Areas.Count, year = view.Source.EcologicalYear, elevationM = 0,
+                coordinateFrame = "Local metres, +X east, +Z north, +Y up. Origin (0,0,0) is the experiment datum, west by minXM and south by minZM of the stand bounds.",
+            },
+            rack = new { index, selected.AreaId, bounds = BoundsOf(selected.Polygon),
+                polygon = selected.Polygon.Select(v => new { xM = v.XM, zM = v.ZM }) },
+            bufferM, fence = FenceOf(view), trees = StandingTrees(snapshot, index, bufferM),
+        });
+    }
+
+    private sealed record BridgeBounds(double MinXM, double MinZM, double MaxXM, double MaxZM);
+
+    private static BridgeBounds BoundsOf(IEnumerable<MultiAreaVertex> vertices) =>
+        new(vertices.Min(v => v.XM), vertices.Min(v => v.ZM), vertices.Max(v => v.XM), vertices.Max(v => v.ZM));
+
+    private static IEnumerable<object> StandingTrees(MultiAreaCompositeUiSnapshot snapshot, int index, double bufferM)
+    {
+        var view = snapshot.View;
+        var pending = view.Pending.Select(order => order.TreeId).ToHashSet(StringComparer.Ordinal);
+        for (int i = 0; i < view.Areas.Count; i++)
+        {
+            var area = view.Areas[i];
+            var deadwood = snapshot.Readout.Areas[i].Canopy.FallenDeadwood;
+            var snags = deadwood.Where(d => d.Life is { Posture: DeadwoodPosture.Standing,
+                    Stage: not DeadwoodDecayStage.CompleteBreakdown })
+                .Select(d => d.TreeId).ToHashSet(StringComparer.Ordinal);
+            foreach (var tree in area.Trees)
+            {
+                if (!tree.IsLiving)
+                {
+                    if (LifeStates.Of(tree) != LifeState.BiologicallyDead) continue;
+                    // Without ongoing decay, use Core's initial posture. With decay, a missing
+                    // record (e.g. extracted timber) or a completed record cannot be a snag.
+                    bool standing = snapshot.Readout.DeadwoodLifecycle is null
+                        ? DeadwoodStem.InitialPosture(DeadwoodLifecycleRules.EntryKindFor(tree.Death!.Cause)) == DeadwoodPosture.Standing
+                        : snags.Contains(tree.TreeId);
+                    if (!standing) continue;
+                }
+                if (i != index && !WithinBuffer(tree, view.Areas[index].Polygon, bufferM)) continue;
+
+                yield return new
+                {
+                    tree.TreeId, area.AreaId, rackIndex = i, inBuffer = i != index,
+                    xM = tree.XM, yM = 0, zM = tree.ZM,
+                    speciesId = snapshot.Ecology?.SpeciesByTreeId.GetValueOrDefault(tree.TreeId) ?? Phase2Species.SitkaId,
+                    tree.HeightM, tree.DbhCm, tree.CrownRadiusM, tree.IsLiving,
+                    cropTree = area.CropTreeIds.Contains(tree.TreeId),
+                    habitatTree = area.HabitatTreeIds.Contains(tree.TreeId),
+                    pendingFell = pending.Contains(tree.TreeId),
+                };
+            }
+        }
+    }
+
+    // Racks do not overlap. For an outside stem the nearest point lies on an edge
+    // (possibly its endpoint), even on the angled boundaries of the built-in experiment.
+    private static bool WithinBuffer(AnnualTree tree, IReadOnlyList<MultiAreaVertex> polygon, double metres)
+    {
+        var a = polygon[^1];
+        foreach (var b in polygon)
+        {
+            double dx = b.XM - a.XM, dz = b.ZM - a.ZM;
+            double x = tree.XM - a.XM, z = tree.ZM - a.ZM;
+            double t = Math.Clamp((x * dx + z * dz) / (dx * dx + dz * dz), 0, 1);
+            x -= t * dx;
+            z -= t * dz;
+            if (x * x + z * z <= metres * metres) return true;
+            a = b;
+        }
+        return false;
+    }
+
+    private sealed record Proposal(string TreeId, string Mark);
+    private sealed record ProposalRequest(string LeaseId, MultiAreaFence Fence, Proposal[] Proposals);
+    private sealed record ProposalResult(string TreeId, string Mark, bool Accepted, string Code, string Reason);
+
+    private async Task ProposalsAsync(HttpContext context)
+    {
+        var request = await ReadMultiRequestAsync<ProposalRequest>(context, [.. MultiFenceMembers, "leaseId", "proposals"]);
+        if (request is null) return;
+        if (string.IsNullOrWhiteSpace(request.LeaseId) || request.Proposals.Length == 0 ||
+            request.Proposals.Any(p => p is null || string.IsNullOrEmpty(p.TreeId) || p.TreeId.Length > MaxIdLength ||
+                p.TreeId.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) ||
+                p.Mark is not ("CropTree" or "HabitatTree" or "PendingFell" or "ClearMark")))
+        {
+            await WriteErrorAsync(context, 400, "BadRequest",
+                "Send a leaseId and a non-empty proposals list with a treeId and a supported mark for each tree.");
+            return;
+        }
+
+        // Reject every occurrence of a repeated ID, regardless of proposal order.
+        var duplicates = request.Proposals.GroupBy(p => p.TreeId).Where(g => g.Count() > 1)
+            .Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        await BridgeWriteAsync(context, () =>
+        {
+            if (RemainingSecondsLocked() == 0 || request.LeaseId != leaseId) return InvalidLease;
+            var active = multiHost.Current;
+            var view = active.Adapter.Read();
+            return ValidateFenceNotice(request.Fence, view) ?? ApplyProposalsLocked(active.Session, view, request, duplicates);
+        });
+    }
+
+    private object ApplyProposalsLocked(MultiAreaContinuation session, MultiAreaSessionView view,
+        ProposalRequest request, HashSet<string> duplicates)
+    {
+        var results = new List<ProposalResult>();
+        foreach (var item in request.Proposals)
+        {
+            var id = item.TreeId;
+            var area = view.Areas.FirstOrDefault(a => a.Trees.Any(t => t.TreeId == id));
+            try
+            {
+                if (duplicates.Contains(id))
+                    throw new P1Refusal("DuplicateProposal", "Send only one proposal for this tree.");
+                // Crop and Habitat commands otherwise allow changing trees outside the approved orders.
+                if (view.Approved is not null)
+                    throw new P1Refusal("WorkPlanAlreadyApproved", "Cancel the approved Work Plan before editing.");
+                if (area is null)
+                    throw new P1Refusal("UnknownTreeId", "No tree with this ID exists in the current woodland.");
+
+                bool crop = area.CropTreeIds.Contains(id);
+                bool habitat = area.HabitatTreeIds.Contains(id);
+                bool pending = view.Pending.Any(o => o.TreeId == id);
+                var fence = FenceOf(view);
+                // Unlock cannot interleave. Check monotonic expiry again at each command boundary,
+                // even if resolving a large batch took the rest of the lease.
+                if (RemainingSecondsLocked() == 0)
+                {
+                    if (results.All(r => !r.Accepted)) return InvalidLease;
+                    throw new P1Refusal(InvalidLease.Code, InvalidLease.Message);
+                }
+                (MultiAreaCommandResult command, string reason) = item.Mark switch
+                {
+                    "CropTree" => (session.MarkCrop(fence, area.AreaId, id),
+                        habitat ? "Replaced Habitat Tree with Crop Tree." : "Marked as a Crop Tree."),
+                    "HabitatTree" => (session.MarkHabitat(fence, area.AreaId, id),
+                        crop ? "Replaced Crop Tree with Habitat Tree." : "Marked as a Habitat Tree."),
+                    "PendingFell" => (session.AddPending(fence, area.AreaId, id, "Proposed in the 3D view."),
+                        "Added a pending Fell order."),
+                    "ClearMark" when crop => (session.UnmarkCrop(fence, area.AreaId, id), "Removed the Crop Tree mark."),
+                    "ClearMark" when habitat => (session.UnmarkHabitat(fence, area.AreaId, id), "Removed the Habitat Tree mark."),
+                    "ClearMark" when pending => (session.RemovePending(fence, area.AreaId, id), "Removed the pending Fell order."),
+                    _ => throw new P1Refusal("NothingToClear", "This tree has no mark or pending Fell order to clear."),
+                };
+                view = command.View;
+                results.Add(new(id, item.Mark, true, "Accepted", reason));
+            }
+            catch (P1Refusal refusal)
+            {
+                results.Add(new(id, item.Mark, false, refusal.Code, refusal.Message));
+            }
+        }
+        int accepted = results.Count(r => r.Accepted);
+        return new { fence = FenceOf(view), accepted, rejected = results.Count - accepted, results };
+    }
+}

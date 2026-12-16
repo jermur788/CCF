@@ -291,6 +291,7 @@ internal sealed partial class PlayerApi
         // Extend Treatment (extrapolation Part 2): read-only preview and one atomic Accept into Work Plan (MultiApi.ExtendTreatment.cs).
         AddExtendTreatmentRoutes();
         AddQuickMarkRoutes();
+        AddUnityBridgeRoutes(); // Keep last so the lease covers every registered POST, including single-area commands.
     }
 
     private static MultiAreaCommandResult RefusableMulti(MultiSessionState state, Func<MultiAreaCommandResult> command)
