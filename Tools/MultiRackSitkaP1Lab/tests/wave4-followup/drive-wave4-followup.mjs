@@ -62,8 +62,41 @@ async function play({ url }) {
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'F6', shiftKey, bubbles: true, cancelable: true })))), [true, true]);
     await check('browser-keeps-F6');
     await page.click('#inspector-toggle');
+    // Lose the first two readings without changing the plan, then use Woodland details → Re-read.
+    await page.evaluate(() => {
+      const native = window.fetch;
+      const attempts = window.readAttempts = { 'plan/projection': [], 'prune/batch/quote': [] };
+      window.fetch = (path, init) => {
+        const revisions = attempts[String(path).split('api/multi/')[1]];
+        if (revisions) {
+          revisions.push(JSON.parse(init.body).fence.planStateRevision);
+          if (revisions.length === 1) return Promise.reject(new Error('Cancelled reading'));
+        }
+        return native(path, init);
+      };
+      window.restoreFetch = () => { window.fetch = native; };
+    });
     await page.click('[data-pane-button="plan"]');
+    await page.waitForFunction(() => /could not be read/.test(document.querySelector('#plan-metrics').innerText) &&
+      /Quote unavailable|could not be read/.test(document.querySelector('#batch-prune-metrics').innerText));
+    await page.click('#side-more');
+    await page.click('#details-open');
+    await page.click('#reread');
+    await page.waitForSelector('[data-metric="basal"][data-projection="current"]');
+    await page.waitForSelector('#batch-prune-metrics [data-batch-count]');
     await page.waitForFunction(CURRENT_PLAN_READS);
+    const attempts = await page.evaluate(() => { restoreFetch(); return readAttempts; });
+    const revision = attempts['plan/projection'][0];
+    for (const reads of Object.values(attempts)) assert.deepEqual(reads, [revision, revision]);
+    const basal = page.locator('[data-metric="basal"][data-projection="current"]');
+    const eligible = page.locator('#batch-prune-metrics [data-batch-count]');
+    await eligible.scrollIntoViewIfNeeded();
+    for (const figure of [basal, eligible]) {
+      assert.match(await figure.innerText(), /\d/);
+      assert.ok(await figure.evaluate(el => el.checkVisibility() && el.getBoundingClientRect().top >= 0 &&
+        el.getBoundingClientRect().bottom <= innerHeight));
+    }
+    await check('reread-recovered');
     const summary = page.locator('#pending-orders-summary');
     if (await summary.isVisible() && !await page.locator('.work-plan-orders-collapse[open]').count()) await summary.click();
 
