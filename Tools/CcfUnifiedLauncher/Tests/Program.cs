@@ -61,6 +61,16 @@ try
     var next = SessionAddress.Parse(first.Replace("41234", "41111"), second.Replace("41234", "41111"))!;
     Check(prefs.Bootstrap(next).Contains("dark") && !prefs.Bootstrap(next).Contains(origin), "restore on changed port");
 
+    // Node is already used by the lab. No browser, network or package install is needed.
+    using (var script = Process.Start(new ProcessStartInfo("node", "Tests/storage.cjs") {
+        RedirectStandardInput = true, UseShellExecute = false })!)
+    {
+        script.StandardInput.Write(JsonSerializer.Serialize(new { page = next.Page, script = prefs.Bootstrap(next) }));
+        script.StandardInput.Close();
+        await script.WaitForExitAsync();
+        Check(script.ExitCode == 0, "storage bootstrap restores, observes and isolates the exact page");
+    }
+
     File.WriteAllText(app.ServerFile, $"#!/bin/sh\necho 'REFUSED PlatformUnverifiable: {token}' >&2\nexit 2\n");
     File.SetUnixFileMode(app.ServerFile, UnixFileMode.UserRead | UnixFileMode.UserExecute);
     var refused = await app.StartServerAsync();
@@ -133,10 +143,15 @@ try
     using var fresh = new HttpClient(new HttpClientHandler { UseProxy = false });
     Check((await fresh.GetStringAsync(restart.Address!.Root + "api/multi/saves")).Contains("launcher"), "saved slot survives restart");
     int restartedPid = FindServer(server);
+    File.Delete(walk);
+    var finalWalk = app.WalkAsync(new Uri("http://127.0.0.1:4040/link"));
+    for (int i = 0; i < 100 && (!File.Exists(walk) || new FileInfo(walk).Length == 0); i++) await Task.Delay(30);
+    int lastPid = int.Parse(File.ReadAllText(walk).Split(' ')[0]);
     Task<bool> intentional = app.WaitForServerExitAsync();
     await app.CloseAsync();
+    Check(await finalWalk != 0 && !app.HasSession && !app.ManagementLocked, "close ends an active walk and releases its lock");
     Check(!await intentional, "normal stop does not trigger unexpected death");
-    Check(new[] { pid, serverPid, restartedPid }.All(id => !Directory.Exists("/proc/" + id)), "zero owned children left");
+    Check(new[] { pid, lastPid, serverPid, restartedPid }.All(id => !Directory.Exists("/proc/" + id)), "zero owned children left");
 }
 catch (Exception error)
 {
