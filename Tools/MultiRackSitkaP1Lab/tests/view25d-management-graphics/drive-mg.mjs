@@ -301,7 +301,7 @@ async function run(cdp, audit) {
   const visData = { brackets: brk.map((q) => [q.overCrown, q.px]), ringGold: ring.filter(isGold).length, ring: ring.length, ringGoldOverCrown: ring.filter((q) => isGold(q) && q.overCrown).length,
     ringOverCrown: ring.filter((q) => q.overCrown).length, crownSamples: crowns.length, crownLum, ringLum, brkLum };
   telemetry.visibility = visData;
-  check(brk.filter(isWhite).length >= 3 && brk.some((q) => isWhite(q) && q.overCrown) && ring.length >= 16 && ring.filter(isGold).length >= 0.7 * ring.length &&
+  check(brk.filter(isWhite).length >= 3 && brk.some((q) => isWhite(q) && q.overCrown) && ring.length >= 16 && ring.filter(isGold).length >= 0.8 * ring.length &&
     ring.filter((q) => isGold(q) && q.overCrown).length >= 4 && crowns.length >= 8, 'MGC-02',
     `opaque crowns (crown opacity OFF): ${brk.filter(isWhite).length}/4 reticle corners read white, ${brk.filter((q) => isWhite(q) && q.overCrown).length} of them on pixels where the pick ray hits a crown; Crop ring gold on ${ring.filter(isGold).length}/${ring.length} sampled points (${visData.ringGoldOverCrown} over crowns)`, visData);
   check(brkLum >= crownLum + 60 && ringLum >= crownLum + 30, 'MGC-03',
