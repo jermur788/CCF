@@ -1,0 +1,98 @@
+# Local Unity bridge
+
+Server work on `feat/multi-2d-unity-bridge-api-20261216` from `origin/integration/2d-sim` at
+`93706cd53c87ca92263ccd4f9dbea2d29a33f069`. The bridge shares the 2D process and its live woodland.
+
+## Example session
+
+Use the server's printed `http://127.0.0.1:<port>/s/<token>/` as `page`. Every endpoint is under
+`/s/<token>/api/unity-bridge/`. Every POST requires `Content-Type: application/json` and
+`Origin: http://127.0.0.1:<port>` with the actual listener port and no trailing slash, including from Unity.
+Keep both the URL token and the lease private.
+
+This JavaScript example uses the initial MA-1 woodland and changes one Crop Tree mark. It sends the actual fence unchanged.
+
+```js
+async function bridge(page) {
+  const url = new URL("api/unity-bridge/", page)
+  async function call(path, body) {
+    const response = await fetch(new URL(path, url), body === undefined ? {} : {
+      method: "POST", headers: { Origin: url.origin, "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    })
+    const data = await response.json()
+    if (!response.ok) throw Error(data.error.message)
+    return data
+  }
+
+  const { leaseId } = await call("lock", {})
+  try {
+    console.log(await call("status")) // { locked: true, remainingSeconds: 60 }
+    const rack = await call("rack-snapshot?rack=0&bufferM=25")
+    await call("lock", { leaseId }) // heartbeat
+    return await call("proposals", {
+      leaseId, fence: rack.fence, proposals: [{ treeId: "MA-A-001", mark: "CropTree" }]
+    })
+  } finally {
+    await call("unlock", { leaseId }) // { locked: false, remainingSeconds: 0 }
+  }
+}
+```
+
+- **GET rack-snapshot** returns `stand`, `rack`, `bufferM`, `fence` and `trees`. Rack indices start at zero.
+  The example returned MA-A and 198 trees. X increases east and Z north in local metres, Y is zero.
+  The experiment origin stays fixed across racks. MA-1 spans X 2–90 and Z 0–44. Bounds use
+  `minXM/minZM/maxXM/maxZM`. Buffer distance is inclusive from the selected polygon to other stem centres,
+  defaults to 25 m and clamps to 0–40 m. Invalid inputs return 400.
+  Each tree includes `treeId`, `areaId`, `rackIndex`, `inBuffer`, `xM/yM/zM`, `speciesId`, `heightM`,
+  `dbhCm`, `crownRadiusM`, `isLiving`, `cropTree`, `habitatTree` and `pendingFell`. Core supplies initial
+  posture when decay is off and active standing records when on. Stumps and fallen stems are excluded.
+- **POST lock** returns a random 256-bit `leaseId`, `expiresAtUtc`, `expiresInSeconds` (60) and
+  `heartbeatSeconds` (15). Renew every 15 seconds. The server measures elapsed time monotonically.
+  **GET status** exposes only lock state and seconds left. **POST unlock** requires the current ID.
+  Another holder, a wrong or expired ID, or an in-flight writer gives 409. After expiry acquire again
+  and reread. While held, reads continue. Other writes, including saves and survey changes, return
+  409 with matching `error` and `refusal` objects. Survey inspection blocks bridge POSTs.
+- **POST proposals** accepts exact tree IDs anywhere in the current woodland. Bad JSON shape, missing fields,
+  duplicate or unknown members, unsupported marks and empty lists return 400. A wrong lease or stale
+  session, source or plan revision returns 409 without edits. A valid batch returns 200 with
+  `accepted`, `rejected`, `results` and the next `fence`. Check each result's `accepted`, `code` and `reason`.
+  All occurrences of a repeated ID are rejected. `CropTree` and `HabitatTree` can replace each other.
+  `PendingFell` never removes protection. `ClearMark` removes the current designation or pending Fell.
+  An approved plan blocks every item. The bridge cannot approve, execute or advance time.
+  If a lease expires between commands, earlier successes stand and no further commands run.
+- The limit is **16,384 UTF-8 bytes** (413 above it). A compact 150-item request with 64-digit IDs and
+  HabitatTree marks took 15,509 bytes on MA-1 mixed. Measure the encoded body including the fence.
+  Split larger sets under one lease and use each reply's fence for the next batch.
+
+## Verification
+
+From the lab folder with a temporary DOTNET_ROOT exposing only SDK 8.0.133 and the verified P0 reference, run
+
+```sh
+dotnet --version
+sha256sum .p0ref/SitkaLab.Core.dll
+dotnet clean tests/UnityBridge.Tests/UnityBridge.Tests.csproj -c Release
+dotnet clean src/Ui/SitkaP1.Ui.csproj -c Release
+dotnet build src/Ui/SitkaP1.Ui.csproj -c Release
+dotnet build tests/UnityBridge.Tests/UnityBridge.Tests.csproj -c Release
+dotnet run --no-build -c Release --project tests/UnityBridge.Tests
+node tests/quick-mark/quick-mark-api.mjs
+```
+
+- Both Release builds had 0 warnings and 0 errors. Bridge passed 572 checks and Quick-Mark passed 12/12.
+  A separate loopback HTTP smoke test exercised all five endpoints and a heartbeat.
+- The runner drives PlayerApi with an OS-assigned loopback port and fake clock. It inventories all 63 POSTs.
+  Malformed bodies reached parsing on 20 reads while locked and on all 40 writers after unlock.
+  Those writers returned 409 during the lease. Selected valid commands verified commits and recovery.
+  Each writer's full gameplay workflow was not exercised.
+- Covered paused writer, proposal and survey races, expiry during a batch, mixed species and geometry,
+  buffer edge, marks, protection, stale fences, approval, stumps, and 26 standing versus one fallen stem
+  at year five. Bypassing the Crop guard, removing Habitat protection and raising the clamp each failed the
+  intended test separately. All three faults were restored before the clean build.
+- **Cold P0 rebuild failed the hash check.** With SDK 8.0.133 and runtime 8.0.33 the unmodified
+  `build/build-p0-core-ref.sh` produced `50e6115ac764e83f140aa4f7a400061f09ec1d041d652c3663253d4e1286d60b`.
+  The initial mixed-runtime attempt produced `129d65ce6cc6a755b5e5b2722a82dc2c0951109db6a7857f0eb37dabc8de326f`.
+  Used the repository's documented qualified-copy fallback. Source provenance matched and the installed DLL
+  verified as `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`. No pin changed.
+  Browser, Unity and launcher tests were outside scope.
