@@ -108,7 +108,7 @@ test('owner decision: F6 / Shift+F6 cycle map → dock → inspector, skipping h
   assert.ok(keydown.indexOf("if (event.key === 'Tab' && paneTabActive())") < keydown.indexOf("if (key === 'Tab') {"), 'pane Tab comes before the Tab lock');
   assert.ok(keydown.indexOf("if (document.querySelector('dialog[open]')) return;") < f6, 'an open dialog keeps F6 and Tab');
   const onPaneSwitch = main.slice(main.indexOf('  function onPaneSwitch(event) {'), main.indexOf('  function onPaneTab(event) {'));
-  assert.match(onPaneSwitch, /^ {2}function onPaneSwitch\(event\) \{\n {4}event\.preventDefault\(\);/, 'preventDefault only once the page takes F6');
+  assert.match(onPaneSwitch, /if \(!lists\.dock\.length && !lists\.inspector\.length\) return;\n {4}event\.preventDefault\(\);/, 'preventDefault only once the page takes F6');
   assert.match(main, /if \(pane === 'dock'\) return byId\('tutorial-dock'\);/);
   assert.match(main, /if \(pane === 'inspector'\) return byId\('side'\);/);
   assert.match(main, /closest\('details:not\(\[open\]\)'\)/, 'controls inside closed <details> are excluded from pane Tab wrapping');

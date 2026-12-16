@@ -1406,8 +1406,9 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
       (pane === 'inspector' ? list.find((node) => node.matches('[data-pane-button][aria-pressed="true"]')) : null) || list[0];
   }
   function onPaneSwitch(event) {
-    event.preventDefault();
     const lists = { dock: paneFocusables('dock'), inspector: paneFocusables('inspector') };
+    if (!lists.dock.length && !lists.inspector.length) return;
+    event.preventDefault();
     const pane = nextFocusPane(currentFocusPane(), { dock: lists.dock.length > 0, inspector: lists.inspector.length > 0 }, event.shiftKey);
     paneFocusFromF6 = null;
     if (pane === 'map') {
