@@ -62,7 +62,12 @@ const evt = { addEventListener: noop, removeEventListener: noop };
 const element = (tag) => {
   if (tag === 'canvas') canvasesMade += 1;
   return {
-    ...evt, style: {}, classList: { toggle: noop, remove: noop, add: noop }, setAttribute: noop, replaceChildren: noop,
+    ...evt, style: {}, classList: { toggle: noop, remove: noop, add: noop }, dataset: {}, children: [], attributes: {},
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    getAttribute(k) { return this.attributes[k] ?? null; },
+    append(...nodes) { this.children.push(...nodes); },
+    replaceChildren(...nodes) { this.children = nodes; },
+    get firstChild() { return this.children[0]; },
     appendChild: noop, remove: noop, querySelectorAll: () => [], clientWidth: 1600, clientHeight: 900, getBoundingClientRect: () => rect,
     getContext: () => new Proxy({ createRadialGradient: () => ({ addColorStop: noop }), createLinearGradient: () => ({ addColorStop: noop }), measureText: () => ({ width: 10 }) }, { get: (o, k) => o[k] ?? noop }),
     getRootNode: () => globalThis.document, ownerDocument: globalThis.document, getClientRects: () => [rect], isConnected: true,
@@ -73,7 +78,7 @@ globalThis.window = { ...evt, devicePixelRatio: 1 };
 const crownButton = { listeners: [], pressed: 'false', addEventListener(t, f) { if (t === 'click') this.listeners.push(f); },
   removeEventListener(t, f) { this.listeners = this.listeners.filter((g) => g !== f); }, setAttribute(k, v) { if (k === 'aria-pressed') this.pressed = v; },
   click() { for (const f of [...this.listeners]) f(); } };
-globalThis.document = { ...evt, createElement: element, getElementById: (id) => (id === 'view25d-crown-opacity' ? crownButton : null), querySelector: () => null, activeElement: null };
+globalThis.document = { ...evt, createElement: element, createElementNS: (_, tag) => element(tag), getElementById: (id) => (id === 'view25d-crown-opacity' ? crownButton : null), querySelector: () => null, activeElement: null };
 globalThis.getComputedStyle = (x) => x.style;
 // Animation frames are queued and run by hand, so the test chooses where the flight is.
 const frames = new Map();
@@ -104,7 +109,8 @@ const areas = [rectArea('MA-R1', 0, r1), rectArea('MA-R2', 40, r2)];
 const cropId = 'MA-R1-0015';
 const CROP_X = 36, CROP_Z = 16;
 // Engine order on purpose not id or distance order; one competitor is on the other rack.
-const topFive = ['MA-R1-0014', 'MA-R2-0001', 'MA-R1-0010', 'MA-R1-0020'].map((treeId, i) => ({ treeId, sharePercent: 30 - i * 5, blockedReason: null }));
+const topFive = ['MA-R1-0014', 'MA-R2-0001', 'MA-R1-0010', 'MA-R1-0020'].map((treeId, i) => ({ treeId, sharePercent: 30 - i * 5, blockedReason: null,
+  fieldTag: { rank: i + 1, stem: 'straight', crown: 'level', shields: [] } }));
 const frameOf = (revision) => ({ areaId: 'MA-R1', sceneRevision: revision, mapMode: 'tree', draftIds: [], visibleAreas: areas,
   selection: { kind: 'tree', areaId: 'MA-R1', id: cropId }, competition: { targetTreeId: cropId, topFive } });
 const model = buildTurntableModel({ racks: areas.map((a) => ({ areaId: a.areaId, label: a.areaId, items: a.items })), competition: { targetTreeId: cropId, topFive } }, cropId);
@@ -237,8 +243,7 @@ ok(d().cropInspection.layer.outerRings > 0, `floor rings reach beyond the see-th
 const cam = d().camera;
 const isFramed = (camera, tree) => Math.abs(camera.target[0] - tree.xM) < 0.02 &&
   Math.abs(camera.target[2] + tree.zM) < 0.02 && camera.target[1] > 0;
-// Playtest controls pass (2026-12-14): the inspection always opens at the stand's 40-degree tilt (whatever the stand camera's
-// tilt was) and keeps the compass direction, so the screen does not spin.
+// Playtest controls pass (2026-12-14): the initial angled stand opens at 40 degrees and keeps its compass direction.
 ok(camState() !== camBefore && isFramed(cam, model.crop) &&
   sameAngle(cam.polarAngleDeg, 40) && sameAngle(cam.azimuthAngleDeg, anglesBefore.azimuth),
   'opening frames the living subject at mid-height, at the fixed 40-degree tilt, keeping the compass direction');
@@ -389,8 +394,9 @@ runFrames(performance.now() + 1000);
 const overheadCam = camState();
 const overheadAngles = { polar: d().camera.polarAngleDeg, azimuth: d().camera.azimuthAngleDeg };
 a.openCropInspection(spec());
-ok(a.getCropInspectionState().phase === 'open' && !d().camera.overhead && isFramed(d().camera, model.crop) && sameAngle(d().camera.polarAngleDeg, 40),
-  'opening from overhead tilts into the same 40-degree angled close-up of the selected living tree');
+ok(a.getCropInspectionState().phase === 'open' && d().camera.overhead && isFramed(d().camera, model.crop) &&
+  sameAngle(d().camera.polarAngleDeg, overheadAngles.polar) && sameAngle(d().camera.azimuthAngleDeg, overheadAngles.azimuth),
+  'opening from overhead frames the selected tree while keeping both overhead angles');
 a.closeCropInspection({ immediate: true });
 ok(!a.getCropInspectionState().active && d().camera.overhead && camState() === overheadCam &&
   sameAngle(d().camera.polarAngleDeg, overheadAngles.polar) && sameAngle(d().camera.azimuthAngleDeg, overheadAngles.azimuth),

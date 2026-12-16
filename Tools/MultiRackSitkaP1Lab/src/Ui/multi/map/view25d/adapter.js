@@ -5,11 +5,11 @@
 // stationary right click on the already-selected tree; the page decides and runs the real command. The middle-button Pending
 // Fell quick mark was removed (playtest 2026-12-07): the middle button does nothing on the 2.5D canvas.
 // Camera (strategy-game style): left-drag pans, right-drag orbits, wheel zooms, WASD / arrow keys glide camera-relative.
-import { BufferGeometry, Color, DirectionalLight, DoubleSide, Float32BufferAttribute, HemisphereLight, MOUSE, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
+import { Box3, BufferGeometry, Color, DirectionalLight, DoubleSide, Float32BufferAttribute, Frustum, HemisphereLight, InstancedBufferAttribute, MOUSE, Matrix3, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { COMPETITOR_COLOURS, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
-import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
+import { BANK_DRAW_OPTIONS, SURROUND_MIST, SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { fieldTag } from '../map-key.js';
 import { competitorToggleFor } from './competitor-badges.js';
 import { overlaySceneKey } from './overlays/registry.js';
@@ -286,6 +286,61 @@ export function getActiveView25dDiagnostics() {
   return activeInstance ? activeInstance.getDiagnostics() : null;
 }
 
+// Straight module ends meet on the centreline but leave a wedge on the outside of a bend. Rotate
+// both stone profiles to the same cross-section, including the across-slope rise. One bank batch
+// owns each shared module geometry. Reuse its two endpoint attributes across footprint changes.
+export function joinBankFaces(layer, plan) {
+  const joints = new Map();
+  const transform = new Matrix4();
+  for (const mesh of layer.rootGroup.children) {
+    if (mesh.userData.node !== 'Bank') continue;
+    const geo = mesh.geometry;
+    if (!geo.hasAttribute('bankFraction')) {
+      const pos = geo.getAttribute('position');
+      const fraction = new Float32BufferAttribute(new Float32Array(pos.count), 1);
+      const cap = mesh.userData.module === 'endcap';
+      for (let i = 0; i < pos.count; i++) fraction.setX(i, cap ? pos.getX(i) / 2.5 : (pos.getX(i) + 3) / 6);
+      geo.setAttribute('bankFraction', fraction);
+    }
+    const current = geo.getAttribute('bankStart');
+    if (!current || current.count < mesh.count) {
+      // Three requires releasing the old GPU buffers before growing attributes on a very large stand.
+      if (current) geo.dispose();
+      const capacity = Math.max(512, mesh.count * 2);
+      for (const name of ['bankStart', 'bankEnd']) {
+        geo.setAttribute(name, new InstancedBufferAttribute(new Float32Array(capacity * 3), 3));
+      }
+    }
+    const ends = [geo.getAttribute('bankStart'), geo.getAttribute('bankEnd')];
+    const records = plan.modules.filter(r => r.module === mesh.userData.module);
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, transform);
+      const across = new Vector3().setFromMatrixColumn(transform, 2);
+      const inverse = new Matrix3().setFromMatrix4(transform).invert();
+      records[i].joints.forEach((key, side) => {
+        ends[side].setXYZ(i, 0, 0, 0);
+        if (!key) return;
+        const apply = direction => {
+          direction.applyMatrix3(inverse);
+          ends[side].setXYZ(i, direction.x, direction.y, direction.z - 1);
+        };
+        const other = joints.get(key);
+        if (!other) {
+          joints.set(key, { across, side, apply });
+          return;
+        }
+        // Two starts (or two ends) meet when one module has been flipped.
+        const sign = other.side === side ? -1 : 1;
+        const shared = across.clone().addScaledVector(other.across, sign);
+        shared.divideScalar(Math.hypot(shared.x, shared.z) || 1);
+        other.apply(shared.clone().multiplyScalar(sign));
+        apply(shared);
+      });
+    }
+    for (const end of ends) end.needsUpdate = true;
+  }
+}
+
 export function createView25dRenderer() {
   let mounted = false;
   let containerEl = null;
@@ -305,7 +360,7 @@ export function createView25dRenderer() {
   // Realistic countryside hedgerow trees (Hawthorn Pass 2 + shared oak/beech), drawn in a sibling scene group
   // ('surround-hedgerow-trees') so 'surround' stays texture-isolated; rebuilt per stand footprint and disposed on switch/destroy.
   let hedgerowTreesBuild = null;
-  // Hedgerow Foundation banks (sod bank + shrub kit modules from the surround layout's hedgerowBanks plan), drawn in the
+  // Earth-and-stone banks (Pass 2 kit modules from the surround layout's hedgerowBanks plan), drawn in the
   // sibling scene group 'surround-hedgerow-banks'; rebuilt per stand footprint and disposed on switch/destroy.
   let hedgerowBanksBuild = null;
   let surroundKey = null;
@@ -685,10 +740,57 @@ export function createView25dRenderer() {
     exampleMarker.style.top = (1 - tip.y) * 50 + '%';
   }
 
+  // The kit and boundary trees are instanced by model across the entire countryside. Three's default
+  // culling sees only the aggregate bounds. Keep the original transforms and tints, and submit just the
+  // visible instances in the same order. No lower-detail meshes or opaque cut at the edge of the view.
+  const hedgeBatches = new WeakMap();
+  const hedgeFrustum = new Frustum();
+  function cullHedgerows() {
+    camera.updateMatrixWorld();
+    hedgeFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (const layer of [hedgerowBanksBuild, hedgerowTreesBuild]) {
+      if (!layer) continue;
+      for (const mesh of layer.rootGroup.children) {
+        let batch = hedgeBatches.get(mesh);
+        if (!batch) {
+          const transform = new Matrix4();
+          if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+          const boxes = Array.from({ length: mesh.count }, (_, i) => {
+            mesh.getMatrixAt(i, transform);
+            const box = new Box3().copy(mesh.geometry.boundingBox).applyMatrix4(transform);
+            // Allow the 1.08 m stone profile to turn about the endpoint.
+            return mesh.userData.node === 'Bank' ? box.expandByScalar(1.1) : box;
+          });
+          const attributes = [mesh.instanceMatrix, mesh.instanceColor];
+          if (mesh.userData.node === 'Bank') attributes.push(mesh.geometry.attributes.bankStart, mesh.geometry.attributes.bankEnd);
+          const sources = attributes.map(attr => attr.array.slice(0, mesh.count * attr.itemSize));
+          batch = { boxes, attributes, sources, indices: [] };
+          hedgeBatches.set(mesh, batch);
+        }
+        let count = 0, changed = false;
+        for (let i = 0; i < batch.boxes.length; i++) {
+          if (!hedgeFrustum.intersectsBox(batch.boxes[i])) continue;
+          if (batch.indices[count] !== i) {
+            for (let j = 0; j < batch.attributes.length; j++) {
+              const attr = batch.attributes[j], size = attr.itemSize;
+              attr.array.set(batch.sources[j].subarray(i * size, (i + 1) * size), count * size);
+            }
+            batch.indices[count] = i;
+            changed = true;
+          }
+          count++;
+        }
+        mesh.count = count;
+        if (changed) for (const attr of batch.attributes) attr.needsUpdate = true;
+      }
+    }
+  }
+
   function drawNow() {
     if (!mounted || !renderer || !scene || !camera) return;
     const t0 = performance.now();
     updateAssetLod();
+    cullHedgerows();
     updateOverlayPlacement();
     placeExample();
     placeFieldTags();
@@ -936,8 +1038,13 @@ export function createView25dRenderer() {
     if (!mounted || !scene || !surroundBuild || !surroundLayout) return;
     const hedgebank = primitives && primitives.hedgebank;
     if (!hedgebank || !hedgebank.ready) return;
-    const built = buildHedgerowBankLayer(surroundLayout, surroundBuild.groundAt, hedgebank);
+    const built = buildHedgerowBankLayer(surroundLayout, surroundBuild.groundAt, hedgebank, BANK_DRAW_OPTIONS);
     if (built && built.summary && built.summary.drawn) {
+      joinBankFaces(built, surroundLayout.hedgerowBanks);
+      // The generic layer reports the original Foundation skirt. Read the actual depth from the packed kit.
+      const skirtDepthM = hedgebank.modelFor('full_a', 0).reference.skirtDepthM;
+      const groundContact = Object.freeze({ ...built.summary.groundContact, skirtDepthM });
+      built.summary = Object.freeze({ ...built.summary, groundContact });
       hedgerowBanksBuild = built;
       scene.add(hedgerowBanksBuild.rootGroup);
     } else if (built) {
@@ -2263,6 +2370,33 @@ export function createView25dRenderer() {
     mountStartedMs = performance.now();
     assetsReadyAfterMs = null;
     primitives = createSharedPrimitives();
+    // Geometry's generic kit has its own default fade. Both sibling groups use the same mounted
+    // horizon as the ground, including when a material recompiles after a context restore.
+    for (const kit of [primitives.hedgerow, primitives.hedgebank]) {
+      for (const material of kit.resources().materials) {
+        // Baked occlusion on the Pass 2 cards is deep. A little diffuse sky and pasture bounce
+        // keeps the shaded face readable under the map lights without changing the atlas or COLOR_0.
+        if (material.name === 'hedgebank-foliage') {
+          material.color.multiplyScalar(1.7);
+          material.emissive.setHex(0x1d260f);
+        }
+        if (material.name === 'hedgebank-bank') material.color.multiplyScalar(1.5);
+        const compile = material.onBeforeCompile;
+        material.onBeforeCompile = function (shader, renderer) {
+          compile.call(this, shader, renderer);
+          shader.uniforms.uSurroundMistRange.value.w = SURROUND_MIST.fullM;
+          if (material.name === 'hedgebank-bank') {
+            // The bank has centred 6 m modules and 2.5 m caps starting at zero. Blend the two
+            // profile corrections along X. Multiplying by Z leaves the centreline and trunks fixed.
+            shader.vertexShader = 'attribute float bankFraction; attribute vec3 bankStart, bankEnd;\n' + shader.vertexShader.replace(
+              '#include <begin_vertex>', [
+                '#include <begin_vertex>',
+                'transformed += position.z * mix(bankStart, bankEnd, bankFraction);',
+              ].join('\n'));
+          }
+        };
+      }
+    }
     primitives.materials.candidateHabitatHaloTop.color.set('#6fbf73');
     primitives.materials.markerDottedTop.opacity = 1;
     surroundAssets = createSurroundAssets();
@@ -2314,7 +2448,7 @@ export function createView25dRenderer() {
         drawNow();
       });
     }
-    // Hedgerow Foundation banks: settle independently (after CORE); when ready, mount the sibling 'surround-hedgerow-banks'
+    // Earth-and-stone banks: settle independently (after CORE); when ready, mount the sibling 'surround-hedgerow-banks'
     // group without rebuilding the stand or the surround.
     const mountHedgebank = primitives.hedgebank;
     if (mountHedgebank && mountHedgebank.state === 'pending' && mountHedgebank.whenReady) {
@@ -2913,7 +3047,7 @@ export function createView25dRenderer() {
       },
       hedgerow: primitives && primitives.hedgerow && typeof primitives.hedgerow.diagnostics === 'function'
         ? primitives.hedgerow.diagnostics() : null,
-      // Hedgerow Foundation banks (sibling 'surround-hedgerow-banks' group; presentation only) and their shared primitives.
+      // Earth-and-stone banks (sibling 'surround-hedgerow-banks' group; presentation only) and their shared primitives.
       hedgerowBanks: hedgerowBanksBuild ? hedgerowBanksBuild.summary : {
         drawn: false,
         state: primitives && primitives.hedgebank ? primitives.hedgebank.state : 'unavailable',
@@ -2923,7 +3057,7 @@ export function createView25dRenderer() {
         simulatedTrees: 0,
       },
       hedgebank: primitives && primitives.hedgebank && typeof primitives.hedgebank.diagnostics === 'function'
-        ? primitives.hedgebank.diagnostics() : null,
+        ? { ...primitives.hedgebank.diagnostics(), lodDistancesM: BANK_DRAW_OPTIONS.lodDistancesM } : null,
       // The leaf-card alpha-to-coverage needs a multisampled (antialiased) drawing buffer: what the WebGL context reports.
       antialias: renderer && typeof renderer.getContext === 'function' && renderer.getContext() && typeof renderer.getContext().getContextAttributes === 'function'
         ? Boolean((renderer.getContext().getContextAttributes() || {}).antialias) : null,
@@ -3004,6 +3138,7 @@ export function createView25dRenderer() {
         const times = [];
         for (let i = 0; i < Math.max(1, n | 0); i++) {
           const t0 = performance.now();
+          cullHedgerows();
           renderer.render(scene, camera);
           gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
           times.push(performance.now() - t0);

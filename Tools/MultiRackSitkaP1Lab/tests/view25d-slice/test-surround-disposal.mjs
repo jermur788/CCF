@@ -208,8 +208,8 @@ const standB = [{ ...rectArea('MA-S1', 300, 100, 60), items: [item('MA-S1-0001',
   ok(d().surround.footprint.maxXM === 80 && d().surround.perimeterHedge.plants > 200 && d().surround.simulatedTrees === 0, 'mounted: summary frames the 80 x 40 m stand with the perimeter hedge, zero simulated trees');
   ok(lastScene.background.getHex() === SURROUND_PALETTE.mist && clearColours.includes(SURROUND_PALETTE.mist), 'mounted: scene background and clear colour are the surround mist colour');
   ok(HEDGEROW_MIST.colorHex === SURROUND_PALETTE.mist && HEDGEROW_MIST.nearShare === SURROUND_MIST.nearShare &&
-    HEDGEROW_MIST.hazeStartM === SURROUND_MIST.hazeStartM && HEDGEROW_MIST.hazeEndM === SURROUND_MIST.hazeEndM && HEDGEROW_MIST.fullM === SURROUND_MIST.fullM,
-    'mounted: geometry.js HEDGEROW_MIST colour and range match surround.js SURROUND_PALETTE.mist and SURROUND_MIST seamlessly');
+    HEDGEROW_MIST.hazeStartM === SURROUND_MIST.hazeStartM && HEDGEROW_MIST.hazeEndM === SURROUND_MIST.hazeEndM && SURROUND_MIST.fullM === 165,
+    'mounted: shared mist colour and near fade, with a 165 m horizon (mounted hedge uniforms checked by U26)');
   const hemiLight = lastScene.children.find((o) => o.isHemisphereLight);
   const dirLights = lastScene.children.filter((o) => o.isDirectionalLight);
   const sunLight = dirLights.find((o) => o.castShadow);
