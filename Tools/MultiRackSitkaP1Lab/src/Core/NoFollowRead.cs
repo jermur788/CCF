@@ -14,7 +14,7 @@ namespace SitkaP1.Core;
 ///   • Type, link count and size come from statx on the OPEN descriptor; only a regular single-link file of the exact
 ///     expected size is read, and at most expected+1 bytes are read so growth underneath is detected.
 ///
-/// Linux x64 only. Any other platform is refused with PlatformUnverifiable; there is no path-based fallback.
+/// Linux x64 above, Windows x64 via WindowsRead. Any other platform is refused with PlatformUnverifiable; there is no path-based fallback.
 /// Nothing here writes, creates, renames or deletes anything.
 /// </summary>
 public static class NoFollowRead
@@ -36,6 +36,13 @@ public static class NoFollowRead
 
     public static void RequireSupportedPlatform()
     {
+        if (OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64 &&
+            RuntimeInformation.OSArchitecture == Architecture.X64) return;
+        RequireLinux();
+    }
+
+    private static void RequireLinux()
+    {
         if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
             throw new P1Refusal("PlatformUnverifiable", "P1 file access is implemented for Linux x64 only");
     }
@@ -48,6 +55,8 @@ public static class NoFollowRead
             throw new P1Refusal("NameInvalid", "file name must be a single path component");
         if (expectedLength < 0 || expectedLength > int.MaxValue - 1)
             throw new P1Refusal("SizeInvalid", "expected length out of range");
+
+        if (OperatingSystem.IsWindows()) return WindowsRead.Read(directory, fileName, expectedLength);
 
         int dir = OpenDirectoryNoFollow(directory);
         try
@@ -121,7 +130,7 @@ public static class NoFollowRead
     /// </summary>
     public static void RequireStreamDescriptor(int fd)
     {
-        RequireSupportedPlatform();
+        RequireLinux();
         var (mode, _, _) = StatFd(fd);
         int type = mode & S_IFMT;
         if (type is not (0x1000 or 0x2000 or 0xC000)) // S_IFIFO, S_IFCHR, S_IFSOCK
