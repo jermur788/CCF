@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { DIAG, STORE, standTreePoint } from '../view25d-management-graphics/mg-cdp.mjs';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -433,9 +434,9 @@ async function approveAndExecute(cdp) {
   await click(cdp, '#approve');
   await waitFor(cdp, `!document.getElementById('execute').hidden && !document.getElementById('execute').disabled`, 'Execute available', 20000);
   await click(cdp, '#execute');
-  await waitFor(cdp, `document.getElementById('execute-dialog').open`, 'execute dialog');
-  await click(cdp, '#execute-confirm');
-  await waitFor(cdp, `!document.getElementById('execute-dialog').open && !document.documentElement.classList.contains('busy')`, 'execute done', 30000);
+  // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
+  await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
+  await waitFor(cdp, `!document.documentElement.classList.contains('busy')`, 'execute done', 30000);
   await sleep(300);
 }
 
@@ -497,8 +498,7 @@ async function group1(cdp, audit) {
   await waitStep(cdp, 'execute');
   await waitFor(cdp, `!document.getElementById('execute').hidden && !document.getElementById('execute').disabled`, 'Execute available', 20000);
   await click(cdp, '#execute');
-  await waitFor(cdp, `document.getElementById('execute-dialog').open`, 'execute dialog');
-  await click(cdp, '#execute-confirm');
+  await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
   await waitStep(cdp, 'advance-history');
   await click(cdp, '#advance');
   await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-state="complete"]') !== null`, 'controls lesson complete', 30000);

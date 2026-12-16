@@ -341,7 +341,7 @@ await check('F02-05 pausing keeps progress: the Scenario 1 button then offers Co
 await check('F02-06 Extend Treatment and Multi-Cycle Skip follow the free-play rule on the replica', () => {
   const wp = srcOf('panels/work-plan.js');
   assert.match(wp, /return Boolean\(lesson\) && Boolean\(state\.scenarioOneWoodland\) && !isScenarioOneReplica\(\);/);
-  assert.match(wp, /allAreas\(\)\.length >= 2 && !guidedTutorialActive\(\)/);
+  assert.match(wp, /allAreas\(\)\.length >= 2 &&\s*\(!guidedTutorialActive\(\) \|\| tutorialStepAllowsExtend\(\)\)/);
   const th = srcOf('panels/time-history.js');
   assert.match(th, /return !scenarioOneWoodland \|\| !lessonActive \|\| year >= MULTI_CYCLE_GUIDED_UNLOCK_YEAR;/);
   // state.scenarioOneWoodland is false on the replica (main.js), so neither guided gate applies there.

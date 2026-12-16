@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import { enterDefaultWoodland, revealFor } from '../shared/start-menu.mjs';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -387,10 +388,10 @@ async function main() {
 
     // 5. after Execute
     await click(cdp, '#execute');
-    await waitFor(cdp, "document.getElementById('execute-dialog').open", 'execute confirmation dialog');
-    await click(cdp, '#execute-confirm');
+    // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
+    await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
     await waitFor(cdp,
-      "!document.getElementById('execute-dialog').open && " +
+      NO_EXECUTE_MODAL + " && " +
       "document.getElementById('receipt').textContent.toLowerCase().includes('completed') && " +
       "document.getElementById('skip-review-label').textContent === 'Skip to Review · Year 4'",
       'executed plan receipt + anchored review');

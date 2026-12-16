@@ -34,6 +34,7 @@ import { tmpdir } from 'node:os';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import { closeStartMenuToWoodland, startMenuState } from '../shared/start-menu.mjs';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -1248,8 +1249,8 @@ async function runMixedSpeciesPhase(cdp, audit) {
   await clickEl(cdp, '#approve');
   await waitFor(cdp, "!document.getElementById('execute').disabled", 'mixed Execute enabled');
   await clickEl(cdp, '#execute');
-  await waitFor(cdp, "document.getElementById('execute-dialog')?.open === true", 'mixed Execute confirm dialog');
-  await clickEl(cdp, '#execute-confirm');
+  // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
+  await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
   await waitFor(cdp, `(async () => !(${STORE}).state.view.approved && (${STORE}).state.view.pending.length === 0)()`, 'mixed Work Plan executed');
   await sleep(300);
   const selectionCleared = await clearTreeSelection(cdp);
@@ -1494,8 +1495,8 @@ async function approveAndExecute(cdp) {
   await waitFor(cdp, "!document.getElementById('execute').disabled", 'Execute enabled');
   await sleep(300);
   await clickEl(cdp, '#execute');
-  await waitFor(cdp, "document.getElementById('execute-dialog')?.open === true", 'Execute confirm dialog');
-  await clickEl(cdp, '#execute-confirm');
+  // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
+  await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
   await waitFor(cdp, `(async () => !(${STORE}).state.view.approved)()`, 'Work Plan executed', 60000);
   await sleep(500);
   await closePlanOverlay(cdp);
@@ -1911,8 +1912,8 @@ async function runWorkshopPhase(cdp, audit) {
       `A12 Approve transitions Pending dashed ring to solid pale-blue Approved ring in 3D (dashed=${afterApprove.dashedRings}, solid=${afterApprove.solidRings})`);
 
     await clickEl(cdp, '#execute');
-    await waitFor(cdp, "document.getElementById('execute-dialog')?.open === true", 'Execute confirm dialog');
-    await clickEl(cdp, '#execute-confirm');
+    // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
+    await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
     await waitFor(cdp, `(async () => !(${STORE}).state.view.approved && (${STORE}).state.view.events.length === 1)()`, 'Work Plan executed');
     const afterExec = await evaluate(cdp, `(async () => {
       const d = (${ADAPTER}).getActiveView25dDiagnostics();

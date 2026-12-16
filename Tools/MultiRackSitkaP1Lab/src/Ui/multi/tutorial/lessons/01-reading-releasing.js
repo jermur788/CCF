@@ -330,7 +330,7 @@ export const STAGE_2 = Object.freeze({
       kind: 'action',
       prompt: 'Review, approve and execute the follow-up thinning.',
       note: 'Open the Work Plan and check the trees and the planned basal-area reduction. If it is above about 20%, take a few trees back out. There is no lower limit: a lighter thinning is never wrong.',
-      how: 'Open the Work Plan (top right), click Approve, then Execute and confirm.',
+      how: 'Open the Work Plan (top right), click Approve, then click Execute. Approve is your confirmation: Execute carries out the approved plan straight away.',
       why: 'Thinning lightly and often keeps the stand sheltered while the Crop Trees widen their crowns.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'fellExecutedSinceBaseline' }),
         Object.freeze({ id: 'workPlanEmpty' })]) }),

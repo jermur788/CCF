@@ -150,7 +150,8 @@ test('item 10: Extend inside the lesson: tab cue, card stays, Rack 1 source, aut
   assert.match(plan, /return allAreas\(\)\[0\]\?\.areaId \?\? state\.activeRackId;/);
   assert.match(plan, /resetExtend\(defaultSourceRackId\(\)\)/);
   assert.ok(!/resetExtend\(state\.activeRackId\)/.test(plan));
-  assert.match(plan, /if \(state\.extendTreatment === et && byId\('side'\)\.dataset\.pane === 'extend'\) void requestExtendPreview\(\);/);
+  // Review cleanup F-04: the queued read checks the latest state.extendTreatment when it runs (tests/wave4-cleanup covers it).
+  assert.match(plan, /if \(extendNeedsRead\(state\.extendTreatment, rootKey\(\), !state\.busy && !blocked\(\)\)\) void requestExtendPreview\(\);/);
   assert.match(plan, /'data-target-card': 'graphic'/);
   assert.match(src('main.js'), /'rack2-thinning': extendTabControl,/);
   assert.equal(step('rack2-thinning').extendTreatment, true);

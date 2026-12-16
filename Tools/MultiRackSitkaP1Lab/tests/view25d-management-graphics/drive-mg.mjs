@@ -18,6 +18,7 @@ import {
   ADAPTER, CANVAS, CONTRACT, DIAG, STORE, apiCommand, clickEl, clickPoint, dragPoint, evaluate, fetchJson, launchChrome,
   makeAuditor, mouseMove, newWoodland, reread, saveScreenshot, sleep, wait25DReady, waitWoodlandReady, waitFor,
 } from './mg-cdp.mjs';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => { const i = args.indexOf('--' + name); return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback; };
@@ -147,8 +148,8 @@ async function approve(cdp) {
 async function execute(cdp) {
   await clickEl(cdp, '[data-pane-button="plan"]');
   await clickEl(cdp, '#execute');
-  await waitFor(cdp, "document.getElementById('execute-dialog')?.open === true", 'Execute confirm dialog');
-  await clickEl(cdp, '#execute-confirm');
+  // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
+  await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
   await waitFor(cdp, `(async () => !(${STORE}).state.view.approved)()`, 'Work Plan executed', 60000);
   await sleep(500);
   await closePlanOverlay(cdp);

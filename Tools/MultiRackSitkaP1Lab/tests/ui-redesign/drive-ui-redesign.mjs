@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? acc.concat([[a.slice(2), all[i + 1]]]) : acc), []));
 const url = args.url;
@@ -650,23 +651,22 @@ async function phasePlan() {
     await page.waitForFunction(() => !document.getElementById('execute').hidden && !document.documentElement.classList.contains('busy'), null, { timeout: 15000 });
     await sleep(400);
     const v3Exec = await view(page);
-    // R5: Execute opens the existing confirmation dialog; Back leaves everything unchanged; Confirm executes without a year change.
+    // R5 (Wave 4: direct Execute): Approve is the confirmation, so Execute carries out the approved plan at once with no
+    // second dialog. A double click executes exactly once, and Execute never advances the year.
     const yearBefore = v3Exec.source.ecologicalYear;
-    await page.click('#execute');
-    await page.waitForFunction(() => document.getElementById('execute-dialog').open, null, { timeout: 5000 });
-    await shot(page, 'plan-execute-confirm');
-    await page.click('#execute-back');
-    await sleep(300);
-    const vb = await view(page);
-    const backOk = vb.approved && vb.events.length === v3Exec.events.length;
-    await page.click('#execute');
-    await page.waitForFunction(() => document.getElementById('execute-dialog').open, null, { timeout: 5000 });
-    await page.click('#execute-confirm');
-    await page.waitForFunction((n) => true, null);
+    const noDialogBefore = Boolean(await page.evaluate(NO_EXECUTE_MODAL));
+    const execBox = await page.locator('#execute').boundingBox();
+    await page.mouse.click(execBox.x + execBox.width / 2, execBox.y + execBox.height / 2);
+    await page.mouse.click(execBox.x + execBox.width / 2, execBox.y + execBox.height / 2);
+    const noModal = Boolean(await page.evaluate(NO_EXECUTE_MODAL));
+    await shot(page, 'plan-execute-direct');
     let v4 = null;
-    for (let i = 0; i < 40; i++) { v4 = await view(page); if (v4.events.length > v3Exec.events.length) break; await sleep(250); }
-    gate('R5-c', 'Execute uses the separate confirmation and does not advance the year', backOk && v4.events.length === v3Exec.events.length + 1 && v4.source.ecologicalYear === yearBefore && !v4.approved,
-      'Back kept plan ' + backOk + '; events ' + v3Exec.events.length + ' → ' + v4.events.length + '; year ' + yearBefore + ' → ' + v4.source.ecologicalYear);
+    for (let i = 0; i < 40; i++) { v4 = await view(page); if (v4.events.length > v3Exec.events.length && !v4.approved) break; await sleep(250); }
+    await sleep(800);
+    v4 = await view(page);
+    gate('R5-c', 'Execute runs directly (no confirmation dialog), executes once on a double click and does not advance the year',
+      noDialogBefore && noModal && v4.events.length === v3Exec.events.length + 1 && v4.source.ecologicalYear === yearBefore && !v4.approved,
+      'no dialog ' + noDialogBefore + '/' + noModal + '; events ' + v3Exec.events.length + ' → ' + v4.events.length + '; year ' + yearBefore + ' → ' + v4.source.ecologicalYear);
     // Cancel approved keeps server semantics (orders are not restored to pending).
     await page.goto(url); await waitReady(page, 'after execute');
     const queued2 = await queueFells(page, 1, 'ui-redesign check: cancel semantics');

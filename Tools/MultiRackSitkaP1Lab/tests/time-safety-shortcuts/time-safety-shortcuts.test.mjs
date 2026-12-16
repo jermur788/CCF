@@ -295,7 +295,10 @@ check('Q01 the ? card lists the locked key map exactly', () => {
   assert.match(rows.get('Advance Year'), /Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons/);
   assert.match(rows.get('Advance Year'), /none of them has a keyboard shortcut/);
   assert.match(rows.get('Advance Year'), /Skip to Review and both Skip cycles buttons ask you to confirm/);
-  assert.match(rows.get('Advance Year'), /deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map/);
+  // Wave 4 review cleanup F-03: Tab no longer walks to the time buttons (it steps trees while the map is active), so the copy
+  // describes a focused button rather than tabbing to one; the guarantee (one press, focus returns to the map) is unchanged.
+  assert.match(rows.get('Advance Year'), /If one of those buttons has keyboard focus, Enter or Space presses it once \(holding the key never repeats it\), and focus then returns to the map/);
+  assert.ok(!/deliberately Tab/.test(rows.get('Advance Year')));
   const all = SHORTCUTS.map(([k, t]) => k + ' :: ' + t).join('\n');
   assert.ok(!/Time never moves from a key press|never moves from a key/i.test(all), 'the ? card never claims a key press cannot move time');
 });
@@ -376,7 +379,8 @@ check('T03 "Just show me the controls" names the locked keys and the right-click
   assert.ok(!/Time never moves from a key press/.test(advance), 'the old overclaim is gone');
   assert.match(advance, /Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons; none of them has a keyboard shortcut/);
   assert.match(advance, /Skip 2 cycles and Skip 3 cycles, which also ask first/);
-  assert.match(advance, /If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map/);
+  assert.match(advance, /If one of those buttons has keyboard focus, Enter or Space presses it once \(holding the key never repeats it\), and focus then returns to the map/);
+  assert.ok(!/deliberately Tab/.test(advance), 'no Tab-to-advance copy (Wave 4 review cleanup F-03)');
   assert.deepEqual(CONTROLS.steps.map((s) => s.id), ['select-rack', 'lenses-tools', 'crop-and-competitors', 'review-approve', 'execute', 'advance-history'],
     'the six step ids are unchanged');
 });

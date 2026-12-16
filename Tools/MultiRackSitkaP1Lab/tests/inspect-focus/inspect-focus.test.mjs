@@ -225,7 +225,7 @@ check('outside an inspection the floor-light choice stays available (it is the p
 check('main.js re-checks light availability when an inspection opens, closes and after each stand render', () => {
   assert.ok(/renderInspectLightChoices\(\);/.test(functionSource('openCropInspection')));
   assert.ok(/renderInspectLightChoices\(\);/.test(functionSource('endCropInspectionUi')));
-  assert.ok(/mapRenderer\.render\(frame\);\n\s*if \(cropInspection\) renderInspectLightChoices\(\);/.test(mainSrc));
+  assert.ok(/mapRenderer\.render\(frame\);[\s\S]{0,260}if \(cropInspection\) renderInspectLightChoices\(\);/.test(mainSrc));
 });
 
 console.log(`inspect-focus: ${passed} checks PASS`);

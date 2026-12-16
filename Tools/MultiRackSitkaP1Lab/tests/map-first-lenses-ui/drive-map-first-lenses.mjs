@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import { enterDefaultWoodland } from '../shared/start-menu.mjs';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const STAND_CAMERA = "(await import(new URL('multi/map/view25d/adapter.js', location.href))).getActiveView25dDiagnostics().camera";
 
@@ -651,8 +652,8 @@ async function runMainPhase(cdp) {
   await waitFor(cdp, "!document.getElementById('approved-box').hidden && document.getElementById('economy-quote-badge').textContent.includes('Frozen')",
     'Work Plan approved with frozen quote');
   await click(cdp, '#execute');
-  await waitFor(cdp, "document.getElementById('execute-dialog').open", 'Execute confirmation dialog opened');
-  await click(cdp, '#execute-confirm');
+  // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
+  await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
   await waitFor(cdp, "document.getElementById('approved-box').hidden && document.getElementById('receipt').textContent.includes('Retained timber added')",
     'Execute committed with retained timber and fallen deadwood');
   await sleep(220);

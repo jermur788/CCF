@@ -28,6 +28,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const labRoot = fileURLToPath(new URL('../../', import.meta.url));
 process.env.UI_DLL ||= join(labRoot, 'src/Ui/bin/Release/net8.0/sitkap1-ui.dll');
@@ -256,9 +257,9 @@ const helpers = (p) => {
     await click('#approve');
     await wait(`!document.getElementById('execute').hidden && !document.getElementById('execute').disabled`, 'Execute available', 20000);
     await click('#execute');
-    await wait(`document.getElementById('execute-dialog').open`, 'execute dialog');
-    await click('#execute-confirm');
-    await wait(`!document.getElementById('execute-dialog').open && !document.documentElement.classList.contains('busy')`, 'execute done', 30000);
+    // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
+    await wait(NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
+    await wait(`!document.documentElement.classList.contains('busy')`, 'execute done', 30000);
     await pause(500);
   }
 
@@ -580,11 +581,9 @@ async function runViewport(scratch, width, height) {
     await pause(200);
     checkHighlight(h, await h.highlight(), ['#execute'], 'step execute1 once approved (then Execute)');
     await click('#execute');
-    await wait(`document.getElementById('execute-dialog').open`, 'execute dialog');
-    await pause(200);
-    info('highlight while the execute confirmation is open', await h.highlight());
-    await click('#execute-confirm');
-    await wait(`!document.getElementById('execute-dialog').open && !document.documentElement.classList.contains('busy')`, 'execute done', 30000);
+    // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
+    await wait(NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
+    await wait(`!document.documentElement.classList.contains('busy')`, 'execute done', 30000);
     await h.waitStep('advance1', 20000);
     await idle();
     await pause(200);

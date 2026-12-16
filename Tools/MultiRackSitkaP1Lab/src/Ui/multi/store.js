@@ -205,7 +205,7 @@
     'work-plan-gate': Object.freeze({
       title: 'Work Plan commitment gate',
       // Repair 2: the stage names follow the scope (Demo 1 Mark → Review → Approve → Execute; Scenario 2+ keeps Quote).
-      body: 'Every action follows ' + workPlanCopy().stages.join(' → ') + ' → Advance Time. Pending and approved orders change zero ecology until Execute is explicitly confirmed.',
+      body: 'Every action follows ' + workPlanCopy().stages.join(' → ') + ' → Advance Time. Pending and approved orders change zero ecology until you choose Execute on the approved plan.',
       tag: 'SAFETY GATE',
     }),
     'harvest-floor': Object.freeze({
@@ -264,9 +264,10 @@
     ['I', 'Open the Stand Inspection on the selected living tree to look at its crown and neighbours (+ / - zoom it, arrows walk round it). It keeps your viewing angle. Shift + T switches between hover and ranked tags. Add to Fell plan, the competitor ticks and every other button keep working inside it. I again, Esc or Close returns at once to exactly the view you left.'],
     ['M', 'Toggle single-rack focus vs all racks of the woodland'],
     ['T', 'Look straight down at the selected tree or, with nothing selected, the whole stand. R restores the angled view.'],
-    ['Tab / Shift + Tab', 'After clicking the map: next / previous unmarked Crop candidate when Show Crop Candidates is on (trees already kept as Crop or Habitat Trees are skipped); unmarked Habitat candidate when Show Habitat Candidates is on; otherwise your marked Crop Trees. Always within the active rack, wrapping at both ends, and the same in Stand Inspection. With one or no unmarked candidate left in the rack, Tab does nothing. While a candidate switch is on, Tab also steps through the candidates from the open Overlays box (never through its buttons). Anywhere else Tab moves between controls as usual.'],
+    ['Tab / Shift + Tab', 'After clicking the map: next / previous unmarked Crop candidate when Show Crop Candidates is on (trees already kept as Crop or Habitat Trees are skipped); unmarked Habitat candidate when Show Habitat Candidates is on; otherwise your marked Crop Trees. Always within the active rack, wrapping at both ends, and the same in Stand Inspection. With one or no unmarked candidate left in the rack, Tab does nothing. While a candidate switch is on, Tab also steps through the candidates from the open Overlays box (never through its buttons). While the map is active, Tab steps trees from anywhere on the page and keyboard focus returns to the map; it keeps its usual job in dialogs, menus and text boxes, and inside the tutorial card or right-hand panel after F6.'],
+    ['F6 / Shift + F6', 'Move keyboard focus between the map, the tutorial card (when one is shown) and the right-hand panel (when it is open): F6 goes forward, Shift + F6 goes back, and hidden panes are skipped. Inside the card or the panel, Tab and Shift + Tab move between its buttons and stay inside it; F6 back to the map (or a click on it) returns Tab to stepping through trees.'],
     ['History', 'Click History (top right) to open or close the Woodland History drawer. It has no keyboard shortcut.'],
-    ['Advance Year', 'Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons (top right); none of them has a keyboard shortcut, and Skip to Review and both Skip cycles buttons ask you to confirm. If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map.'],
+    ['Advance Year', 'Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons (top right); none of them has a keyboard shortcut, and Skip to Review and both Skip cycles buttons ask you to confirm. If one of those buttons has keyboard focus, Enter or Space presses it once (holding the key never repeats it), and focus then returns to the map.'],
     ['?', 'Open this keyboard shortcuts guide. Press Esc or choose Close to dismiss it.'],
     ['Esc', 'Dismiss topmost layer (Dialog → Open menu → Pinned explanation → Stand Inspection → Tutorial highlight → Full legend → History → Tool → Selection). A confirmation dialog opens on Cancel, and Esc cancels it: nothing advances and nothing is discarded.'],
   ]);
@@ -492,7 +493,6 @@
     batchResult: null,
     lock: null,
     lockCount: 0,
-    confirmation: null,
     consentWork: false,
     opener: null,
     lastExecution: null,
@@ -817,7 +817,6 @@
     state.plantResult = null;
     state.spotDraft = null;
     state.spotResult = null;
-    state.confirmation = null;
     state.consentWork = false;
     state.lastExecution = null;
     state.lastWasReplay = false;
@@ -1146,7 +1145,6 @@
     afterInspectionExit: null, // UI Redesign Slice 3: main.js returns to the Starting Menu after a survey opened from it
     clearCompetition: null,
     competitionTag: null,
-    confirmationStillShown: null,
     expandInspector: null, // CCF-2D-FULLSCREEN R5: main.js opens a collapsed inspector when a pane is shown
     experimentBadgeText: null,
     fill: null,
@@ -1171,7 +1169,6 @@
     reread: null,
     syncTutorialDock: null, // INTRO-LAUNCH-FIX-20261204: tutorial/runner.js shows its start-up waiting card before the first read
     toggleDraft: null,
-    withdrawConfirmation: null,
     workTotals: null,
   });
 

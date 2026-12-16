@@ -223,7 +223,9 @@ assert.equal(execute.baselineFrom, 'propose-release');
 assert.equal('baselineFrom' in advance, false, 'advance-and-review uses its own post-execution baseline');
 // The shared planExecution panel teaches a 15–25% band that contradicts this chapter's 15–20% guidance, so no step shows it.
 for (const s of LESSON.steps) assert.equal('progress' in s, false, s.id + ' has no progress panel');
-assert.ok(/Execute and confirm/.test(execute.how), 'step 6 asks the player to execute');
+// Wave 4 review cleanup F-03: Execute runs at once (Approve is the confirmation), so the copy asks for Execute and never for a
+// second confirmation.
+assert.ok(/click Execute/.test(execute.how) && !/and confirm|confirmation dialog/i.test(execute.how), 'step 6 asks the player to execute');
 assert.ok(/Advance Year menu/.test(advance.how) && /Skip to Review/.test(advance.how), 'step 7 points at the review year in the menu');
 assert.ok(/click History/.test(advance.how), 'step 7 asks the player to open History');
 ok('steps 1–3 have no check; steps 4–7 use only allowed, known, starter-bound check ids; no progress panel');

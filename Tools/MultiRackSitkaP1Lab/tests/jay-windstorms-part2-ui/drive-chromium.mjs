@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const lab = fileURLToPath(new URL('../../', import.meta.url));
 const output = resolve(process.argv[2]);
@@ -263,9 +264,10 @@ async function initial(page, tag) {
   await click('#approve');
   await wait("document.querySelector('#approved-total').textContent.includes('1 approved order')");
   check((await js(viewData)).deadwood.some(wood => wood.deadwoodId === salvage.deadwoodId), tag + ' approval leaves the stem in place');
+  // Wave 4: the approved Work Plan is the confirmation (it lists the salvage order); Execute then runs at once with no modal.
+  check(/1 approved order/.test(await js("document.querySelector('#approved-total').textContent")), tag + ' the approved plan holds the salvage order');
   await click('#execute');
-  await wait("document.querySelector('#execute-dialog').open && document.querySelector('#execute-text').textContent.includes('windthrown stem')");
-  await click('#execute-confirm');
+  await wait(NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
   await wait("(document.querySelector('#economy-retained')?.textContent || '').trim() !== '0.000 m³'", 'retained timber');
   const finalView = await js(viewData);
   check(finalView.natural.extractedStems === 1 && !finalView.deadwood.some(wood => wood.deadwoodId === salvage.deadwoodId),

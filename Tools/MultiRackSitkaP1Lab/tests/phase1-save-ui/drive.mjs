@@ -20,6 +20,7 @@ import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -277,10 +278,10 @@ async function prepareMixed(cdp) {
   check(approved.approved !== null, 'the approved plan is live after the real Approve click');
 
   await click(cdp, '#execute');
-  await waitFor(cdp, "document.getElementById('execute-dialog').open", 'the Execute confirmation dialog');
-  await shot(cdp, 'mixed-execute-confirm', 1280, 720);
-  await click(cdp, '#execute-confirm');
-  await waitFor(cdp, "document.getElementById('execute-dialog') && !document.getElementById('execute-dialog').open", 'Execute to commit');
+  // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
+  await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
+  await waitFor(cdp, "!document.documentElement.classList.contains('busy') && document.getElementById('approved-box').hidden", 'Execute to commit');
+  await shot(cdp, 'mixed-executed', 1280, 720);
   await sleep(500);
   const executed = await currentView(cdp);
   check(executed.source.workRevision === 1 && executed.approved === null,

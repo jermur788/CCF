@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -356,8 +357,8 @@ async function workPlanCycle(cdp) {
   check(await evaluate(cdp, "Boolean(document.querySelector('.wp-status-approved'))"), 'D1 Approved: Work Plan shows the APPROVED chip');
   await shot(cdp, 'approved');
   await click(cdp, '#execute');
-  await waitFor(cdp, "document.getElementById('execute-confirm') && !document.getElementById('execute-confirm').disabled && document.getElementById('execute-confirm').offsetParent !== null", 'execute dialog');
-  await click(cdp, '#execute-confirm');
+  // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
+  await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
   await waitFor(cdp, `(async () => !(${STORE}).treeIn(${JSON.stringify(st.areaId)}, ${JSON.stringify(tree.treeId)}).isLiving)()`, 'tree felled');
   const done = await evaluate(cdp, `[...document.querySelectorAll('[data-status-chip="completed"]')].map((c) => c.textContent.trim())`);
   check(done.includes('COMPLETED · HISTORY LOG'), 'D1 Completed: Work Plan identifies the executed order');

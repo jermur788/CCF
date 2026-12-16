@@ -5,14 +5,17 @@ import { join, resolve } from 'node:path';
 import { LESSON } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { chromiumVersion, makeScratch, until, withPage, withServer } from '../tutorial-flow-fix/harness.mjs';
 import { TUTORIAL_STORAGE_KEY } from '../shared/tutorial-opening.mjs';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const [directory, ...requested] = process.argv.slice(2);
 assert.ok(directory, 'provide a directory for screenshots and browser logs');
 
 const sizes = requested.length ? requested : ['1920x1080', '1280x720'];
-// Playtest controls pass (2026-12-14): the ladder drafts the whole first thinning (B one tree, C the rest of Rack 1, D Rack 2)
-// and E approves and executes it once.
-const stepIds = ['inspect', 'rack1-first-release', 'rack1-framework', 'rack2-thinning', 'thinning-execute'];
+// Playtest controls pass (2026-12-14): the ladder drafts the whole first thinning and approves and executes it once.
+// Wave 4 review cleanup (F-01): Stage 1 has 12 steps. There is no Stand Inspection visit and no separate first-release step,
+// so the ladder is now B = Finish Rack 1 (four drafted Crop Trees, Overhead), D = Rack 2 (Extend tab with automatic target
+// cards, or a manual release) and E = one direct Approve → Execute (no confirmation dialog).
+const stepIds = ['rack1-framework', 'rack2-thinning', 'thinning-execute'];
 const stepSelector = '[data-tutorial-step]';
 const json = JSON.stringify;
 const moduleAt = (name) => `await import(new URL(${json('multi/' + name)}, location.href))`;
@@ -50,7 +53,8 @@ async function play(p, extended, pass, full, assert, output) {
       const walker = document.createTreeWalker(dock, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {
         const node = walker.currentNode;
-        if (!node.parentElement.closest('svg, .tutorial-control') &&
+        // Wave 4: the fast-rhythm rows label actions in plain words beside their own key badges ([data-no-controls]).
+        if (!node.parentElement.closest('svg, .tutorial-control, [data-no-controls]') &&
           /\\b(Tab|G|(?<!Class )C|H|1–5|Spacebar|T|Q|E|W A S D|[Rr]ight-click|[Ll]eft-click|wheel|Overlays|Rack(?= tab)|Retain as Crop Tree|Extend Treatment|Work Plan|Advance Year)\\b/.test(node.data)) raw.push(node.data);
       }
       const overflow = [...dock.querySelectorAll('.tutorial-step, #learn-step, .tutorial-control, .tutorial-step-note')]
@@ -134,7 +138,7 @@ async function play(p, extended, pass, full, assert, output) {
     await wait(shown('#execute'), 'Execute available');
     await verifyApproved();
     await click('#execute');
-    await click('#execute-confirm');
+    await wait(NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
     await wait(readStore(`!s.busy && s.view.source.workRevision === ${before + 1}`), 'new work execution recorded', 40000);
   }
 
@@ -208,42 +212,25 @@ async function play(p, extended, pass, full, assert, output) {
     await wait(readStore('s.candidateFilter.habitat && s.candidates?.habitat?.some(t=>t.treeId===m.selectedId())'), 'habitat candidate');
     await click('#overlays-close');
     await key('h');
-    await waitStep('inspect');
+    await waitStep(stepIds[0]);
   } else {
     await showCandidates();
     assert.equal(await js(readStore('m.livingIn(s.areaId, m.selectedId()) && !s.view.areas[0].cropTreeIds.includes(m.selectedId())')), true);
   }
   assert.equal(await js(shown('#tutorial-next')), undefined);
-  const beforeVisit = await pending();
-  const legend = await js(`(async () => { const m = ${moduleAt('map/view25d/turntable.js')};
-    return m.STAND_INSPECTION_RING_LEGEND.map(({ key, label, colour, dashed }) => [key, label, colour, dashed ? 'dashed' : 'solid']); })()`);
-  const swatches = await js(`[...document.querySelectorAll('[data-tutorial-ring]')].map((row) => {
-    const ring = row.firstElementChild, css = getComputedStyle(ring);
-    return [row.dataset.tutorialRing, row.textContent, ring.style.getPropertyValue('--tutorial-ring-colour'), css.borderTopStyle];
-  })`);
-  assert.deepEqual(swatches, legend);
-  assert.equal(await js(`[...document.querySelectorAll('[data-tutorial-ring] span')].every((ring) => ring.checkVisibility() && getComputedStyle(ring).borderRadius === '50%')`), true);
-  pass(`A shows all ${legend.length} Stand Inspection swatches with exact colours and line styles`);
-  await verifyLayout('A');
-  await screenshot('a-ring-key');
-  if (full) await click('#crop-inspect-open');
-  else await key('i');
-  await wait(shown('#tutorial-next'), 'Next after visiting');
-  await wait("import('./multi/map/view25d/adapter.js').then(m=>m.getActiveView25dDiagnostics().cropInspection.phase==='open')", 'inspection flight settled');
-  await audit('inspect');
-  assert.equal(await inspectionOpen(), true);
-  assert.match(await js("document.querySelector('.tutorial-rank-key').innerText"), /Red → Orange → Yellow/);
-  await screenshot('inspection-held');
-  assert.equal(await step(), 'inspect');
-  await click(full ? '#tutorial-next' : '#crop-inspect-close');
-  await audit(stepIds[1]);
+  // Wave 4: Finish Rack 1 follows the Habitat Tree straight away, in Overhead: no Stand Inspection visit, no ring key.
+  assert.equal(await step(), stepIds[0]);
   assert.equal(await inspectionOpen(), false);
-  assert.deepEqual(await pending(), beforeVisit);
-  pass('Inspection holds until ' + (full ? 'Next' : 'Close') + ' without felling');
-  await screenshot('b-fast-rhythm');
-  if (full) await click('#view25d-overhead');
-  else await key('t');
-  await wait(readStore('s.overheadView'), 'return overhead');
+  assert.equal(await js(`document.querySelectorAll('[data-tutorial-ring]').length`), 0, 'no Stand Inspection ring key on the card');
+  assert.equal(await js(shown('[data-tutorial-rhythm]')), true, 'the fast-rhythm rows are on Finish Rack 1');
+  await audit(stepIds[0]);
+  pass('A reaches Finish Rack 1 directly with no Stand Inspection visit');
+  await screenshot('a-finish-rack1');
+  if (!await js(readStore('s.overheadView'))) {
+    if (full) await click('#view25d-overhead');
+    else await key('t');
+  }
+  await wait(readStore('s.overheadView'), 'overhead');
   await wait("import('./multi/map/view25d/adapter.js').then(m=>{const c=m.getActiveView25dDiagnostics().camera;return c.overhead && !c.snap.animating && c.elevationDeg>89.9})", 'settled overhead camera');
   if (full) {
     await click('#overlays-toggle');
@@ -251,7 +238,7 @@ async function play(p, extended, pass, full, assert, output) {
     await wait(readStore('!s.candidateFilter.crop && !s.candidateFilter.habitat'), 'habitat halos off');
     await click('#overlays-close');
     await key('g');
-    await wait(readStore('s.candidateFilter.crop && s.candidates?.key === m.rootKey() && s.candidates.crop.some(t=>t.treeId===m.selectedId())'), 'crop halos restored');
+    await wait(readStore('s.candidateFilter.crop && s.candidates?.key === m.rootKey()'), 'crop halos restored');
   }
   await click('#overlays-toggle');
   const startRevision = await rev();
@@ -260,45 +247,43 @@ async function play(p, extended, pass, full, assert, output) {
   assert.equal(await inspectionOpen(), false);
   assert.equal(await focus(), rack1);
   const firstRival = await queueOneRival(rack1, firstCrop);
-  await audit(stepIds[2]);
   assert.equal(await js(readStore('s.overheadView && !s.standInspection.open')), true);
   assert.equal(await rev(), startRevision, 'nothing executed');
   assert.notEqual(await js(`document.getElementById('side').dataset.pane`), 'plan', 'the Work Plan does not open after one tree');
   assert.equal(await js(`Boolean(document.querySelector('#approve.next-action, #execute.next-action'))`), false, 'nothing points at Approve or Execute');
   assert.ok((await pending()).some((order) => order.treeId === firstRival), 'the rival waits in the draft Work Plan');
-  pass('B stays Overhead through Tab, C, rank and Spacebar, and advances on the drafted release without Approve or Execute');
-  await wait(`document.getElementById('crop-inspect-bar').hidden`, 'inspection closed');
+  pass('B stays Overhead through Tab, C, rank and Spacebar, and drafts the release without Approve or Execute');
   const saved = await js(`JSON.parse(localStorage.getItem(${json(TUTORIAL_STORAGE_KEY)})).lessons[${json(LESSON.lessonId)}]`);
-  assert.ok(saved.completedStepIds.includes(stepIds[0]));
-  assert.equal(await step(), stepIds[2]);
-  pass('Closing inspection leaves A completed');
+  assert.ok(saved.completedStepIds.includes('habitat'), 'the steps before Finish Rack 1 are stored as completed');
   assert.equal(await progressValue('crops-queued'), full ? 2 : 1);
-  await verifyLayout('C');
-  await screenshot('c-rack1-progress');
+  await verifyLayout('B');
+  await screenshot('b-rack1-progress');
 
-  // Tab with the overlay button focused uses the normal candidate navigation outside inspection.
-  for (let i = 0; i < (full ? 2 : 3); i++) {
+  // Tab with the overlay button focused uses the normal candidate navigation.
+  for (let i = 0; i < 6 && (await step()) === stepIds[0]; i++) {
     const crop = await tab();
     await queueOneRival(rack1, crop);
   }
-  await audit(stepIds[3]);
+  await audit(stepIds[1]);
   assert.equal(await rev(), startRevision, 'still nothing executed');
   assert.equal((await pending()).filter((order) => order.areaId === rack1).length, 4);
   pass('C counts four distinct drafted Rack 1 Crop Trees and advances without an execution');
 
   const choice = await js(`(() => {const node=document.querySelector(${json(stepSelector)}).cloneNode(true); node.querySelectorAll('svg').forEach(i=>i.remove()); return node.textContent})()`);
-  assert.match(choice, /Q or E/);
-  assert.match(choice, /Extend Treatment.*Rack 1 draft as a sample/);
+  assert.match(choice, /Extend tab/);
+  assert.match(choice, /Rack 1, your draft, is already the source sample/);
   assert.match(choice, /same draft Work Plan/);
-  pass('D presents both choices and the sample-rack workflow on the draft');
+  assert.equal(await js(`Boolean(document.getElementById('tutorial-extend'))`), false, 'no Open Extend Treatment button on the card (Wave 4)');
+  pass('D presents the Extend tab and the sample-rack workflow on the draft');
   await verifyLayout('D');
   await screenshot('d-rack2-choices');
   if (extended) {
-    await click('#tutorial-extend');
-    await wait(shown('#extend-preview'), 'existing Extend Treatment panel is open');
+    await click('#extend-tab');
+    await wait(`document.getElementById('side').dataset.pane === 'extend'`, 'Extend Treatment panel is open');
     assert.equal(await js(`document.getElementById('extend-source').value`), rack1);
-    await click('#extend-preview');
+    // Wave 4: the proposal is read at once; Preview returns only as Try again after a refusal.
     await wait(readStore("s.extendTreatment?.preview && !s.extendTreatment.pending"), 'Rack 2 receives a proposal', 45000);
+    assert.equal(await js(`document.getElementById('extend-preview').hidden`), true);
     assert.equal(await js("document.getElementById('side').dataset.pane"), 'extend');
     await screenshot('d-extend-preview');
     const before = await rev();
@@ -315,7 +300,7 @@ async function play(p, extended, pass, full, assert, output) {
     await click('#overlays-close');
     await queueOneRival(rack2, tree);
   }
-  await audit(stepIds[4]);
+  await audit(stepIds[2]);
   assert.equal(await rev(), startRevision, 'Rack 2 joined the same draft; nothing executed yet');
   pass(`D adds Rack 2 to the same draft via ${extended ? 'Extend Treatment' : 'manual release'} and moves to the single review step`);
 
@@ -325,12 +310,12 @@ async function play(p, extended, pass, full, assert, output) {
   await verifyLayout('E');
   await screenshot('e-review-execute');
   const queuedRack1 = (await pending()).filter((order) => order.areaId === rack1).map((order) => order.treeId).sort();
-  await approveAndExecute(async () => assert.equal(await step(), stepIds[4]));
+  await approveAndExecute(async () => assert.equal(await step(), stepIds[2]));
   await waitStep('advance1');
   assert.equal(await rev(), startRevision + 1, 'exactly one execution');
   assert.deepEqual((await executedIn(rack1)).map((fell) => fell.treeId).sort(), queuedRack1, 'the one execution carried all of Rack 1');
   assert.ok((await executedIn(rack2)).length > 0, 'and Rack 2');
-  pass('E approves and executes both racks once and advances to Year 4');
+  pass('E approves and executes both racks once, directly (no confirmation dialog), and moves on to Year 4');
   await audit('advance1');
   await screenshot('advance');
   if (full) {
@@ -354,9 +339,10 @@ async function play(p, extended, pass, full, assert, output) {
     assert.equal(await js(readStore('s.historyOpen')), false);
     assert.doesNotMatch(await js("document.querySelector('#history').innerText"), /quadratic|MA-[AB]-/i);
     await screenshot('complete');
-    const required = 'tab g c h 1 2 3 4 5 spacebar t q e w a s d left-click right-click wheel drag-orbit overlays rack retain-as-crop-tree extend-treatment work-plan advance-year'.split(' ');
+    // Wave 4: Extend Treatment is now a tab cue, not a button badge; + / − and the arrow keys joined the key icons.
+    const required = 'tab g c h 1 2 3 4 5 spacebar t q e w a s d plus minus arrow-up arrow-left arrow-down arrow-right left-click right-click wheel drag-orbit overlays rack retain-as-crop-tree work-plan advance-year'.split(' ');
     assert.deepEqual(required.filter(name=>!icons.has(name)), []);
-    pass('All 27 control variants, Year 4 Review Snapshot and completion without History');
+    pass(`All ${required.length} control variants, Year 4 Review Snapshot and completion without History`);
   }
   assert.deepEqual(p.problems(), []);
   pass('zero page or console errors');

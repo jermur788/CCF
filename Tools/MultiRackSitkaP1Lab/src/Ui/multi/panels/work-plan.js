@@ -558,6 +558,12 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     if (request !== state.extendTreatmentRequest || state.extendTreatment !== et) return;
     et.pending = false;
     const p = outcome.payload;
+    // F-04: the woodland changed while this read was in flight. Its answer is for the old state, so it is dropped and the
+    // render below sees a stale key and reads once more for the current state (not a refusal the player must retry).
+    if (outcome.kind === 'ok' && et.key !== rootKey()) {
+      hooks.renderAll();
+      return;
+    }
     if (et.key !== rootKey() || outcome.kind !== 'ok' || !Array.isArray(p?.targets) || !p.previewKey) {
       et.refusal = rackText(outcome.refusal?.message) || 'Preview unavailable. Choose Try again.';
     } else if (!ids) {
@@ -639,7 +645,31 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
       t.safeguardTrimmed ? el('p', null, t.trimmedRemovalCount + ' removals omitted under the basal area safeguard.') : null);
   }
 
-  let autoPreviewQueued = false;
+  // Wave 4 review cleanup F-04: auto-preview requests coalesce without ever losing the latest one. Any number of renders in
+  // one tick queue a single read, and that read looks at state.extendTreatment as it is when it runs (never an object captured
+  // when it was queued), so a source replaced synchronously after the queueing is read, not dropped. A read already in flight
+  // marks its Extend state pending, so no second request starts; when it returns, the next render reads again only if the
+  // source or the woodland changed meanwhile. A refusal stops auto-reading until Try again, so a failing read never loops.
+  export function coalescedTask(schedule, task) {
+    let queued = false;
+    return function request() {
+      if (queued) return false;
+      queued = true;
+      schedule(() => {
+        queued = false;
+        task();
+      });
+      return true;
+    };
+  }
+  export function extendNeedsRead(et, key, idle) {
+    return Boolean(et?.open) && !et.pending && !et.refusal && (!et.key || et.key !== key) && Boolean(idle);
+  }
+  const queueExtendAutoPreview = coalescedTask((run) => queueMicrotask(run), () => {
+    if (byId('side').dataset.pane !== 'extend') return;
+    if (extendNeedsRead(state.extendTreatment, rootKey(), !state.busy && !blocked())) void requestExtendPreview();
+  });
+
   export function renderExtendTreatment() {
     const available = extendTreatmentAvailable();
     byId('extend-tab').disabled = !available;
@@ -651,13 +681,7 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     // cards appear without a Preview click. A refusal stops here and offers Try again (#extend-preview), so a failing read
     // never loops; a woodland change while the tab is open reads again for the new state.
     // The read starts after this render (never re-entering renderAll from inside it).
-    if (!et.pending && !et.refusal && (!et.key || et.key !== rootKey()) && !state.busy && !blocked() && !autoPreviewQueued) {
-      autoPreviewQueued = true;
-      queueMicrotask(() => {
-        autoPreviewQueued = false;
-        if (state.extendTreatment === et && byId('side').dataset.pane === 'extend') void requestExtendPreview();
-      });
-    }
+    if (extendNeedsRead(et, rootKey(), !state.busy && !blocked())) queueExtendAutoPreview();
     const select = byId('extend-source');
     const areas = allAreas();
     const wanted = areas.map(a => a.areaId).join(',');

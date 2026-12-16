@@ -13,6 +13,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromiumVersion, lab, makeScratch, pause, uiDll, withPage, withServer } from './harness.mjs';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const output = resolve(process.argv[2] || '/home/jer/Development/CCF-Multi-2D-TutorialFlowFix-Evidence-20261201');
 const modes = process.argv.slice(3).length ? process.argv.slice(3) : ['intro', 'single', 'multi'];
@@ -99,9 +100,9 @@ const helpers = (p) => {
     await click('#approve');
     await wait(`!document.getElementById('execute').hidden && !document.getElementById('execute').disabled`, 'Execute available', 20000);
     await click('#execute');
-    await wait(`document.getElementById('execute-dialog').open`, 'execute dialog');
-    await click('#execute-confirm');
-    await wait(`!document.getElementById('execute-dialog').open && !document.documentElement.classList.contains('busy')`, 'execute done', 30000);
+    // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
+    await wait(NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
+    await wait(`!document.documentElement.classList.contains('busy')`, 'execute done', 30000);
     await pause(500);
   }
 

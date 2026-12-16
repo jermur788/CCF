@@ -6,27 +6,21 @@
 // Tutorial "Why does this matter?" deep links: '<lessonId>/<stepId>' -> topic id. The tutorial card quotes the step's own
 // `why` text at the top of the page, so the reason is never written twice.
 export const TUTORIAL_TOPICS = Object.freeze({
-  // Chapter 1: Transforming a Small Plantation (tutorial/lessons/01-reading-releasing.js). Playtest fixes 20261207 reordered the
-  // opening: a camera step, then the stand read, Crop Tree, its competitors, its first release and its Habitat Tree, then one
-  // thinning step and one review. `compare1` and `reviewPlan` were merged away, so their keys are gone.
+  // Chapter 1: Transforming a Small Plantation (tutorial/lessons/01-reading-releasing.js). Wave 4 trimmed Stage 1 to 12
+  // steps: camera, observe, trees, crop, competitors, mark, habitat, rack1-framework, rack2-thinning, thinning-execute,
+  // advance1 and growthResponse.
   '01-reading-releasing/camera': 'woodland-lens',
   '01-reading-releasing/observe': 'basal-area',
   '01-reading-releasing/trees': 'trees-lens',
-  // Stage 1 playtest polish (Wave 1 O-1, added in Wave 2): the Overlays step reads about the Woodland view's overlays.
-  '01-reading-releasing/overlays': 'woodland-lens',
   '01-reading-releasing/crop': 'crop-trees',
   '01-reading-releasing/competitors': 'crown-thinning',
-  // Wave 2: the Stand Inspection step looks at the rivals crowding the Crop Tree's crown.
-  '01-reading-releasing/inspect': 'crown-thinning',
   '01-reading-releasing/mark': 'crown-thinning',
   '01-reading-releasing/habitat': 'habitat-trees',
-  '01-reading-releasing/wave1': 'crown-thinning',
-  '01-reading-releasing/thin20': 'basal-area',
-  '01-reading-releasing/execute1': 'work-plans',
+  '01-reading-releasing/rack1-framework': 'crop-trees',
+  '01-reading-releasing/rack2-thinning': 'crown-thinning',
+  '01-reading-releasing/thinning-execute': 'work-plans',
   '01-reading-releasing/advance1': 'basal-area',
   '01-reading-releasing/growthResponse': 'average-dbh',
-  '01-reading-releasing/historyOpen': 'ccf',
-  '01-reading-releasing/historyFinale': 'ccf',
   // Chapter 2: Bringing On the Next Generation (tutorial/lessons/02-next-generation.js)
   '02-bringing-on-next-generation/regen-lens': 'regeneration-lens',
   '02-bringing-on-next-generation/inspect-gap': 'regeneration-lens',

@@ -112,23 +112,39 @@ async function run(p, url, pass) {
       assert.ok(text.includes(String(value)), text + ' expected ' + value);
     pass(n + ' racks, width, tabs, no page overflow, selector, Q/E wrap, inventory and condition');
     const filters = async (crop, habitat) => {
-      const expected = await p.js(store(`['crop','habitat'].map((k,i)=>[${crop},${habitat}][i] ? s.candidates[k].filter(c=>c.areaId===s.areaId).map(c=>c.treeId).sort() : [])`));
-      assert.deepEqual(await p.js(marks("['crop','habitat'].map(k=>d.management.candidates[k].map(c=>c.treeId).sort())")), expected);
+      // The halos redraw after the rack switch or candidate read settles, so compare until they agree (at most ~10 s).
+      const read = async () => [await p.js(store(`['crop','habitat'].map((k,i)=>[${crop},${habitat}][i] ? s.candidates[k].filter(c=>c.areaId===s.areaId).map(c=>c.treeId).sort() : [])`)),
+        await p.js(marks("['crop','habitat'].map(k=>d.management.candidates[k].map(c=>c.treeId).sort())"))];
+      let [expected, drawn] = await read();
+      for (let i = 0; i < 50 && JSON.stringify(drawn) !== JSON.stringify(expected); i++) { await pause(200); [expected, drawn] = await read(); }
+      assert.deepEqual(drawn, expected, JSON.stringify(await p.js(store('({ filter: s.candidateFilter, active: s.activeRackId, area: s.areaId, et: Boolean(s.extendTreatment?.open), key: s.candidates?.key === m.rootKey(), pending: s.candidates?.pending })'))));
       for (const [k, on] of Object.entries({ crop, habitat })) {
-        for (const id of ['rack-' + k, 'cand-' + k + '-toggle']) assert.equal(await p.js("document.getElementById('" + id + "').getAttribute('aria-pressed')"), String(on));
+        assert.equal(await p.js("document.getElementById('cand-" + k + "-toggle').getAttribute('aria-pressed')"), String(on));
       }
     };
-    await p.click('#rack-crop');
+    // Wave 4 review cleanup (F-01): the Rack tab has no candidate switches any more. They live only in Overlays, where they
+    // are mutually exclusive (turning one on turns the other off), and the halos always follow the active rack.
+    assert.equal(await p.js("document.querySelectorAll('#rack-crop, #rack-habitat, #pane-rack button.cand-crop, #pane-rack button.cand-habitat').length"), 0);
+    await p.click('#overlays-toggle');
+    await p.click('#cand-crop-toggle');
     await p.wait(store('s.candidates?.key === m.rootKey()'), 'candidate lists');
+    await filters(true, false);
+    await p.click('#cand-habitat-toggle');
+    await p.wait(store('s.candidates?.key === m.rootKey()'), 'candidate lists');
+    await filters(false, true);
+    await p.click('#cand-crop-toggle');
+    await p.click('#overlays-close');
+    await filters(true, false);
+    // Each rack keeps its own switch state: Rack 2 starts off, its Habitat switch leaves Rack 1's Crop switch alone.
+    await key(p, 'e'); await focus(1); await filters(false, false);
     await p.click('#overlays-toggle');
     await p.click('#cand-habitat-toggle');
     await p.click('#overlays-close');
-    await filters(true, true);
-    await key(p, 'e'); await focus(1); await filters(false, false);
-    await p.click('#rack-habitat'); await filters(false, true);
-    await key(p, 'q'); await focus(0); await filters(true, true);
+    await p.wait(store('s.candidates?.key === m.rootKey()'), 'candidate lists');
+    await filters(false, true);
+    await key(p, 'q'); await focus(0); await filters(true, false);
     await shot('rack-' + n);
-    pass(n + ' racks, independent switches, Overlays sync and actual scoped halos');
+    pass(n + ' racks, per-rack exclusive Overlays switches and actual halos scoped to the active rack');
     await results();
     assert.equal(await p.js("document.querySelectorAll('[data-recovery]').length"), n);
     assert.ok(await p.js("document.querySelector('#recovery').innerText.includes('No thinning cut recorded yet')"));
@@ -140,12 +156,13 @@ async function run(p, url, pass) {
       await p.click('#extend-tab');
       assert.deepEqual(await p.js(marks('[d.management.candidates.crop.length,d.management.candidates.habitat.length]')), [0, 0]);
       assert.equal(await p.js("document.querySelector('#pane-plan #extend-treatment, #pane-extend :is(#execute, #plan-metrics, #pending-areas)')"), null);
-      await p.click('#extend-preview');
-      await p.wait(store('s.extendTreatment?.preview && !s.extendTreatment.pending'), 'selected preview');
+      // Wave 4: opening Extend reads the engine's proposal at once (no Preview click; #extend-preview is only Try again).
+      assert.equal(await p.js("document.getElementById('extend-preview').hidden"), true);
+      await p.wait(store('s.extendTreatment?.preview && !s.extendTreatment.pending'), 'automatic preview');
       await layout(p);
       assert.equal(await p.js("document.querySelectorAll('[data-extend-rack]').length"), n - 1);
       const copy = await p.js("document.querySelector('#extend-result').innerText");
-      for (const term of ['Live mix', 'stems/ha', 'Quadratic mean DBH', 'Soil moisture', 'Unclassified']) assert.ok(copy.includes(term), copy);
+      for (const term of ['Live mix', 'stems/ha', 'Mean DBH', 'Soil moisture', 'Unclassified']) assert.ok(copy.includes(term), copy);
     };
     const compare = async () => {
       await p.wait(store('!s.extendTreatment.pending'), 'keyed selection');
@@ -177,10 +194,10 @@ async function run(p, url, pass) {
         assert.ok(partial.preview[field] < initial.preview[field], field + ' reduced');
     }
     await p.click('#extend-dismiss');
-    await filters(true, true);
+    await filters(true, false);
     await preview();
     await p.click(pane('rack'));
-    await filters(true, true);
+    await filters(true, false);
     pass(n + ' racks, real proposals, totals, exclusion and candidate restoration on Dismiss and leave');
     if (n === 2) {
       await sample.advance();
@@ -207,7 +224,6 @@ async function run(p, url, pass) {
       await preview();
       await p.click(exclude);
       await p.wait(store('!s.extendTreatment.pending'), 'target deselected');
-      await p.click('#extend-preview');
       const et = await compare();
       assert.deepEqual(et.ids, partial.ids);
       await p.click('#extend-accept');

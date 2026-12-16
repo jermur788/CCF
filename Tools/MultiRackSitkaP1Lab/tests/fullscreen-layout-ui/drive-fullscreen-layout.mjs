@@ -12,6 +12,7 @@ import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import { closeStartMenuToWoodland, revealFor } from '../shared/start-menu.mjs';
 import { DIAG, standTreePoint } from '../view25d-management-graphics/mg-cdp.mjs';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 // UI Redesign Slice 2: every load opens the painted introduction, whose Begin opens the Starting Menu over the woodland. A
 // woodland created through the API before navigation is "open", so the menu offers Back to the woodland.
@@ -399,8 +400,8 @@ async function runViewport(cdp, audit, spec) {
   await waitFor(cdp, `(async () => { const st = ${STORE}; return st.state.view.approved !== null && !st.state.busy; })()`, 'approved');
   await sleep(300);
   await click(cdp, '#execute');
-  await waitFor(cdp, `document.getElementById('execute-dialog').open`, 'execute dialog');
-  await click(cdp, '#execute-confirm');
+  // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
+  await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
   await waitFor(cdp, `(async () => { const st = ${STORE}; return st.state.view.approved === null && st.state.view.pending.length === 0 && !st.state.busy; })()`, 'executed', 40000);
   const felled = await evaluate(cdp, `(async () => { const st = ${STORE}; return ${JSON.stringify(comps)}.filter((id) => (st.itemOf('${FOCUS_RACK}', id) || {}).status === 'Felled').length; })()`);
   await sleep(400);

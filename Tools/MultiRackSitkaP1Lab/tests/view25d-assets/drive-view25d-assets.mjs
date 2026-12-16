@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -524,8 +525,8 @@ async function run(cdp, audit) {
   await sleep(250);
   const mApproved = await markers();
   await clickEl(cdp, '#execute');
-  await waitFor(cdp, "document.getElementById('execute-dialog')?.open === true", 'Execute confirm dialog');
-  await clickEl(cdp, '#execute-confirm');
+  // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
+  await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
   await waitFor(cdp, `(async () => !(${STORE}).state.view.approved && (${STORE}).state.view.pending.length === 0)()`, 'Work Plan executed');
   await sleep(300);
   await clearTreeSelection(cdp);

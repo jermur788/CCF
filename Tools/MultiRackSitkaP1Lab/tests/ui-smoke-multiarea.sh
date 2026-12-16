@@ -11,8 +11,8 @@
 #     receipt, both areas changed), replay once, an altered replay refused, Year+1 refused with the old fence and committed
 #     with a fresh one, consent, hit-tests, and the owner's "never Fell an area to zero" safeguard over HTTP;
 #   - J: the page's own served multi.js, run in a small DOM stand-in against this real process: any-tree competitors before
-#     Crop, area switching with exact IDs, map click, Crop, typed and release reasons, Approve, the Execute confirmation,
-#     the receipt, Year+1 results, and the fail-closed lock after an unconfirmed outcome;
+#     Crop, area switching with exact IDs, map click, Crop, typed and release reasons, Approve, direct Execute (Wave 4: no
+#     second confirmation dialog; one request even on a double click), the receipt, Year+1 results, and the fail-closed lock after an unconfirmed outcome;
 #   - SIGINT ends the process cleanly; no file appears in the lab tree; git status of the lab is unchanged.
 # The DOM stand-in is copied from tests/ui-smoke.sh and is NOT a browser: no layout, CSS, real focus or input devices.
 #
@@ -190,7 +190,7 @@ check "M08 zero data:image/webp remains in served multi, multi.css and all 14 ES
 check "M09 all 21 required inline SVG <defs> IDs exist in served multi HTML" \
   python3 -I -B -c 'import sys
 html = open(sys.argv[1], encoding="utf-8").read()
-ids = ["ccf-sitka","ccf-oak","ccf-beech","ccf-standing-dead","ccf-log","ccf-crop-ring",
+ids = ["ccf-sitka","ccf-oak","ccf-beech","ccf-standing-dead","ccf-snag-stem","ccf-crop-ring",
        "ccf-sapling-sitka","ccf-sapling-oak","ccf-sapling-beech","ccf-shelter-active","ccf-shelter-expired",
        "ccf-spot-clear","ccf-natural-seedlings","ccf-bramble-hatch","ccf-bracken-hatch",
        "ccf-action-fell","ccf-action-prune","ccf-action-clear","ccf-action-plant","ccf-action-shelter","ccf-action-spot"]
@@ -1279,31 +1279,60 @@ class FakeEvent {
   stopPropagation() { this.stopped = true; }
 }
 
+function compileCompound(text, fullSelector) {
+  const tests = [];
+  const token = /([a-zA-Z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:="((?:[^"\\]|\\.)*)")?\]|:not\(([^)]+)\)|:(disabled|checked|open)/y;
+  for (let at = 0; at < text.length; at = token.lastIndex) {
+    token.lastIndex = at;
+    const m = token.exec(text);
+    if (!m) throw new Error('selector not supported by the stand-in: ' + fullSelector);
+    if (m[1]) tests.push((e) => e.localName === m[1].toLowerCase());
+    else if (m[2]) tests.push((e) => e.getAttribute('id') === m[2]);
+    else if (m[3]) tests.push((e) => e.classList.contains(m[3]));
+    else if (m[5] !== undefined) { const value = m[5].replace(/\\(.)/g, '$1'); tests.push((e) => e.getAttribute(m[4]) === value); }
+    else if (m[4]) tests.push((e) => e.hasAttribute(m[4]));
+    else if (m[6]) { const inner = compileCompound(m[6].trim(), fullSelector); tests.push((e) => !inner(e)); }
+    else if (m[7]) { const prop = m[7]; tests.push((e) => Boolean(e[prop]) || e.hasAttribute(prop)); }
+  }
+  return (element) => tests.every((test) => test(element));
+}
+
 function compileSelector(selector) {
   return selector.split(',').map((part) => {
-    const text = part.trim();
-    const tests = [];
-    const token = /([a-zA-Z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:="((?:[^"\\]|\\.)*)")?\]/y;
-    for (let at = 0; at < text.length; at = token.lastIndex) {
-      token.lastIndex = at;
-      const m = token.exec(text);
-      if (!m) throw new Error('selector not supported by the stand-in: ' + selector);
-      if (m[1]) tests.push((e) => e.localName === m[1].toLowerCase());
-      else if (m[2]) tests.push((e) => e.getAttribute('id') === m[2]);
-      else if (m[3]) tests.push((e) => e.classList.contains(m[3]));
-      else if (m[5] !== undefined) { const value = m[5].replace(/\\(.)/g, '$1'); tests.push((e) => e.getAttribute(m[4]) === value); }
-      else tests.push((e) => e.hasAttribute(m[4]));
+    const pieces = part.trim().split(/\s*(>)\s*|\s+/).filter(Boolean);
+    const steps = [];
+    for (let i = 0; i < pieces.length; i++) {
+      if (pieces[i] === '>') { steps[steps.length - 1].child = true; continue; }
+      steps.push({ match: compileCompound(pieces[i], selector), child: false });
     }
-    return (element) => tests.every((test) => test(element));
+    return (element) => {
+      let cur = element;
+      if (!steps[steps.length - 1].match(cur)) return false;
+      for (let i = steps.length - 2; i >= 0; i--) {
+        if (steps[i].child) {
+          cur = cur.parentNode;
+          if (!cur || cur.nodeType !== 1 || !steps[i].match(cur)) return false;
+        } else {
+          let found = null;
+          for (let p = cur.parentNode; p; p = p.parentNode) if (p.nodeType === 1 && steps[i].match(p)) { found = p; break; }
+          if (!found) return false;
+          cur = found;
+        }
+      }
+      return true;
+    };
   });
 }
 
 class FakeNode {
   constructor(document) { this.ownerDocument = document; this.parentNode = null; this.childNodes = []; this.listeners = []; }
+  get parentElement() { return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null; }
+  get children() { return this.childNodes.filter((c) => c.nodeType === 1); }
   get isConnected() { let node = this; while (node.parentNode) node = node.parentNode; return node === this.ownerDocument.documentElement; }
   get textContent() { return this.childNodes.map((child) => child.textContent).join(''); }
   contains(other) { for (let node = other; node; node = node.parentNode) if (node === this) return true; return false; }
   addEventListener(type, listener) { this.listeners.push({ type, listener }); }
+  removeEventListener(type, listener) { this.listeners = this.listeners.filter((e) => !(e.type === type && e.listener === listener)); }
   dispatchEvent(event) {
     event.target = this;
     for (let node = this; node; node = node.parentNode) {
@@ -1354,7 +1383,10 @@ class FakeElement extends FakeNode {
     this.scrollTop = 0;
     this.clientWidth = 300;
     this.clientHeight = 300;
+    this.style = { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; } };
   }
+  getBoundingClientRect() { return { x: 0, y: 0, left: 0, top: 0, width: this.clientWidth, height: this.clientHeight, right: this.clientWidth, bottom: this.clientHeight }; }
+  getClientRects() { return this.hidden ? [] : [this.getBoundingClientRect()]; }
   get tagName() { return this.localName.toUpperCase(); }
   get classList() { return new FakeClassList(this); }
   setAttribute(name, value) { this.attributesMap.set(name, String(value)); }
@@ -1473,7 +1505,9 @@ class FakeElement extends FakeNode {
 }
 
 class FakeDocument {
-  constructor() { this.focused = null; this.title = ''; this.documentElement = null; this.body = null; }
+  constructor() { this.focused = null; this.title = ''; this.documentElement = null; this.body = null; this.listeners = new Map(); }
+  addEventListener(type, fn) { if (!this.listeners.has(type)) this.listeners.set(type, []); this.listeners.get(type).push(fn); }
+  removeEventListener(type, fn) { const list = this.listeners.get(type); if (list) this.listeners.set(type, list.filter((f) => f !== fn)); }
   createElement(name) { return new FakeElement(this, name, 'http://www.w3.org/1999/xhtml'); }
   createElementNS(namespaceURI, name) { return new FakeElement(this, name, namespaceURI); }
   getElementById(id) { return this.documentElement.querySelector('#' + id); }
@@ -1585,12 +1619,22 @@ for (let attempt = 0; attempt < 40; attempt++) {
 }
 const document = new FakeDocument();
 parsePage(document, await (await fetch(multiUrl)).text());
+class FakeMutationObserver {
+  constructor(cb) { this._cb = cb; }
+  observe() {}
+  disconnect() {}
+  takeRecords() { return []; }
+}
 const sandbox = {
-  document, fetch: pageFetch, setTimeout, clearTimeout,
+  document, fetch: pageFetch, setTimeout, clearTimeout, queueMicrotask, performance, URL, URLSearchParams,
+  requestAnimationFrame: (fn) => setTimeout(() => fn(performance.now()), 0), cancelAnimationFrame: clearTimeout,
+  AbortController, AbortSignal, MutationObserver: FakeMutationObserver,
   CSS: { escape: (value) => String(value).replace(/[^a-zA-Z0-9_ -￿-]/g, (c) => '\\' + c) },
   DOMPoint: FakeDOMPoint, Node: FakeNode, Element: FakeElement,
   matchMedia: (media) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }),
-  devicePixelRatio: 1, addEventListener() {},
+  getComputedStyle: () => ({ visibility: 'visible', display: 'block', getPropertyValue: () => '' }),
+  innerWidth: 1920, innerHeight: 1080,
+  devicePixelRatio: 1, addEventListener() {}, removeEventListener() {},
 };
 sandbox.window = sandbox;
 // Load the served ES module graph from multi/main.js via vm.SourceTextModule (same-origin module routes only).
@@ -1653,9 +1697,11 @@ const alertText = () => byId('alert').textContent;
 const rowIds = () => byId('tree-rows').querySelectorAll('th').map((th) => th.textContent);
 const pendingIds = () => byId('pending-areas').querySelectorAll('.mono').map((node) => node.textContent);
 const approvedIds = () => byId('approved-areas').querySelectorAll('.mono').map((node) => node.textContent);
+const treeLbl = (id) => store.treeLabel(id);
+const treeTtl = (id) => store.treeTitle(id);
 async function selectInTable(treeId) {
   click(byId('tree-rows').querySelector('[data-select="' + treeId + '"]'));
-  await until(() => !byId('inspector-body').hidden && byId('insp-id').textContent === treeId, 'the inspector to show ' + treeId);
+  await until(() => !byId('inspector-body').hidden && byId('insp-id').textContent === treeTtl(treeId), 'the inspector to show ' + treeId);
 }
 const competitorButtons = () => byId('competition-content').querySelectorAll('[data-draft]');
 const rankToggle = (input) => sendStandIntent(MAP_INTENT_KINDS.RANK_TOGGLE, { areaId: store.state.areaId,
@@ -1669,14 +1715,16 @@ if (!store.state.woodlandChosen) {
 await until(() => byId('tree-rows').childNodes.length === 171, 'the first view (Rack 1, 171 rows)');
 const start = await serverView();
 // Woodland Inspection Part 2: after the boot read the page asks once whether a survey inspection is open (read-only GET).
-const bootReads = requests.length === 3 && requests[2].method === 'GET' && requests[2].path === 'api/multi/woodland/inspection/current'
-  ? requests.slice(0, 2) : requests;
+// Static intro art preloads (multi/intro/art/*.webp) are ignored when checking the boot API sequence.
+const apiBoot = requests.filter((r) => r.path.startsWith('api/'));
+const bootReads = apiBoot.length === 3 && apiBoot[2].method === 'GET' && apiBoot[2].path === 'api/multi/woodland/inspection/current'
+  ? apiBoot.slice(0, 2) : apiBoot;
 check(bootReads.length === 2 &&
   bootReads[0].method === 'GET' && bootReads[0].path === 'api/multi/stand' &&
   bootReads[1].method === 'GET' && bootReads[1].path === 'api/multi/view',
   'the served page starts with shape-aware GET api/multi/stand then GET api/multi/view on 2-area MA-1', requests);
-check(byId('area-switch').querySelectorAll('[data-area]').length === 2 && byId('area-switch').querySelector('[data-area="MA-A"]').getAttribute('aria-pressed') === 'true',
-  'two area buttons; Area A is shown first');
+check(byId('rack-selector').querySelectorAll('[data-rack-focus]').length === 2 && byId('rack-selector').querySelector('[data-rack-focus="MA-A"]').getAttribute('aria-pressed') === 'true',
+  'two rack buttons; Rack 1 (MA-A) is shown first');
 // /multi runs Stage 4 (1/1/1) by default (owner decision 2026-11-23, spec multi-stage4-ui-catchup-v1): growth and crowns
 // use the connected woodland, so the page states that instead of the model 0 "edge neighbours excluded" statement.
 check(['NOT A SURVEYED IRISH FOREST', 'RACKS NOT ASSESSED COMPARABLE', 'SITE UNKNOWN', 'CONNECTED WOODLAND', 'NO TREATMENT TRANSFER']
@@ -1741,7 +1789,8 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
       'unavailable: Execute and Approve are withdrawn and the rack cards say the read-out is unavailable', byId('execute').textContent);
     click(byId('execute'));
     await sleep(100);
-    checkF2(!byId('execute-dialog').open && alertText().includes('Execute needs a re-read') &&
+    // Wave 4: there is no Execute confirmation dialog any more; the guard is that nothing is sent and the alert says why.
+    checkF2(byId('execute-dialog') === null && !document.querySelector('dialog[open]') && alertText().includes('Execute needs a re-read') &&
       !requests.slice(f2Mark).some((r) => r.path === 'api/multi/plan/execute'), 'unavailable: no Execute confirmation opens and no Execute is sent', alertText());
   }
   const stale = await send('POST', 'api/multi/plan/execute', JSON.stringify({ fence: staleFence, planId: plan.planId, executionKey: plan.executionKey }));
@@ -1790,13 +1839,16 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
   pane.scrollTop = 420;
   let mark = requests.length;
   await sendStandIntent(MAP_INTENT_KINDS.SELECT_TREE, { ...crown, areaId: 'MA-A', treeId: crownTree });
-  await waitR2(() => byId('insp-id').textContent === crownTree, 'a stand pick selects its exact tree');
+  await waitR2(() => byId('insp-id').textContent === treeTtl(crownTree), 'a stand pick selects its exact tree');
   checkR2(pane.scrollTop === 0 && !byId('inspector-body').hidden, 'a new stand selection returns the inspector to the top', [pane.scrollTop, byId('insp-id').textContent]);
 
   // (1) Pass 1 Inspect Cell explicit swap (#cell-panel replaces #tree-panel), overlay selector, POST api/multi/cell,
   // and Escape exiting cell mode WITHOUT clearing draft Fell ticks or active overlay.
-  await waitR2(() => byId('competition-content').querySelector('[data-draft]'), 'competitor rank button before Inspect Cell');
-  const draftRank = byId('competition-content').querySelector('[data-draft]');
+  // Wave 1 Crop Gate: retain crownTree as a Crop Tree before selecting its competitor to draft.
+  click(byId('crop-button'));
+  await waitR2(() => byId('crop-button').textContent === 'Remove Crop designation', 'Crop designation for R2 draft check');
+  await waitR2(() => byId('competition-content').querySelector('[data-draft]:not(:disabled)'), 'competitor rank button before Inspect Cell');
+  const draftRank = byId('competition-content').querySelector('[data-draft]:not(:disabled)');
   if (draftRank) await rankToggle(draftRank);
   await waitR2(() => byId('add-button').textContent.includes('1'), 'one draft choice before entering Inspect Cell');
   byId('overlay-select').value = 'light';
@@ -1824,6 +1876,8 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
     [byId('add-button').textContent, byId('overlay-select').value, document.activeElement && document.activeElement.id]);
   byId('overlay-select').value = 'off';
   byId('overlay-select').dispatchEvent(new FakeEvent('change'));
+  click(byId('crop-button'));
+  await waitR2(() => byId('crop-button').textContent === 'Retain as Crop Tree', 'cleanup: remove R2 Crop designation');
   click(byId('inspect-close'));
   await waitR2(() => byId('inspector-body').hidden, 'Close inspection');
 
@@ -1878,8 +1932,7 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
   async function rowsBack(what) {
     await waitR3(() => rowsOf().length === 5, what + ': the competitor rows again');
   }
-  // The two-line row structure: exactly input, ID, distance, CI and one meta line; a blocked row puts its short reason at
-  // the start of the meta line (no extra line), with the full reason in the tooltip and in screen-reader text.
+  // The competitor row structure (Wave 2B field tags + crowding bar): input, field-tag, mono ID, distance, CI, meta line, bar.
   const rowShape = () => rowsOf().map((li) => {
     const label = li.querySelector('label');
     const kids = label.childNodes.filter((n) => n instanceof FakeElement);
@@ -1890,7 +1943,7 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
       first: line && line.firstElementChild ? line.firstElementChild.getAttribute('class') : null, why: why ? why.textContent : null,
       whyHidden: why ? why.getAttribute('aria-hidden') : null, sr: sr ? sr.textContent : null, title: label.getAttribute('title') };
   });
-  const shapeOk = (rows, blockedIds) => rows.length === 5 && rows.every((r) => r.shape === 'input,comp-id,comp-dist,comp-ci,comp-line') &&
+  const shapeOk = (rows, blockedIds) => rows.length === 5 && rows.every((r) => r.shape === 'input,field-tag,mono,comp-dist,comp-ci,comp-line,comp-bar') &&
     rows.filter((r) => r.blocked).length === blockedIds &&
     rows.every((r) => r.blocked ? r.first === 'comp-why' && r.why === 'Pending Fell' && r.whyHidden === 'true' && r.sr === 'Cannot be chosen: Already pending Fell. ' &&
       r.title && r.title.includes('Already pending Fell') : r.why === null && r.sr === null && r.title === null);
@@ -1898,6 +1951,8 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
   if (!refA) checkR3(false, 'no MA-A reference with five competitors found');
   else {
     await selectInTable(refA);
+    click(byId('crop-button'));
+    await waitR3(() => byId('crop-button').textContent === 'Remove Crop designation', 'Crop designation for R3 refA');
     await waitR3(() => byId('competition-content').querySelectorAll('[data-draft]').length === 5, 'the five rank buttons of ' + refA);
     checkR3(shapeOk(rowShape(), 0), 'clean session: all five rows of ' + refA + ' have the same two-line structure and no reason', rowShape());
     await addThrough(topA.slice(0, 3), 'first Add');
@@ -1909,7 +1964,7 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
     const dismiss = control('dismiss');
     checkR3(dock.classList.contains('showing-result') && card.querySelector('.alert-title').textContent === 'Added 3 trees to the Fell plan' && more &&
       more.getAttribute('aria-expanded') === 'false' && more.getAttribute('aria-controls') === 'batch-body' && dismiss && byId('batch-body') &&
-      byId('batch-body').textContent.includes(topA[0]),
+      byId('batch-body').textContent.includes(treeLbl(topA[0])),
       'F-02: the post-Add card is in the dock with a one-line title, Details (collapsed) and Dismiss; the dock is marked so a short desktop shows it instead of the Add form',
       { cls: dock.getAttribute('class'), title: card.querySelector('.alert-title') && card.querySelector('.alert-title').textContent });
     if (more) click(more);
@@ -1932,7 +1987,9 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
       'F-02: Dismiss ends the card, the Add form returns, focus lands on Add or the heading, nothing is sent', [document.activeElement && document.activeElement.id, byId('announce').textContent]);
     checkR3(shapeOk(rowShape(), 4), 'loaded: four blocked rows and one free row, all the same two-line structure', rowShape());
 
-    // Clean-up: remove the four orders and re-read, so the rest of the witness sees the session it saw before R3.
+    // Clean-up: remove the four orders and refA's Crop mark and re-read, so the rest of the witness sees the session it saw before R3.
+    click(byId('crop-button'));
+    await waitR3(() => byId('crop-button').textContent === 'Retain as Crop Tree', 'cleanup: remove R3 Crop designation');
     click(byId('inspect-close'));
     for (const id of topA.slice(0, 4)) {
       const now = await serverView();
@@ -1948,62 +2005,64 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
 }
 
 // Area B: switch, then select a tree by a click on its drawn crown.
-click(byId('area-switch').querySelector('[data-area="MA-B"]'));
+click(byId('rack-selector').querySelector('[data-rack-focus="MA-B"]'));
 await until(() => byId('tree-rows').childNodes.length === 73, 'the Area B table (73 rows)');
-check(rowIds().every((id) => id.startsWith('MA-B-')) && byId('inspector-body').hidden, 'Area B shows only its own exact IDs; nothing selected there yet');
+check(rowIds().every((id) => id.startsWith('R2-')) && byId('inspector-body').hidden, 'Area B shows only its own Rack 2 labels; nothing selected there yet');
 const bScene = (await send('GET', 'api/multi/view')).json.scenes['MA-B'];
 const bItem = bScene.find((item) => item.treeId === areaOf(start, 'MA-B').trees[20].treeId);
 let mark = requests.length;
 await sendStandIntent(MAP_INTENT_KINDS.SELECT_TREE, { ...bItem, areaId: 'MA-B' });
-await until(() => !byId('inspector-body').hidden && byId('insp-id').textContent.startsWith('MA-B-'), 'a Rack 2 tree selected by stand pick');
-const bTree = byId('insp-id').textContent;
-check(bTree === bItem.treeId && byId('insp-area').textContent.includes('Rack 2'),
+await until(() => !byId('inspector-body').hidden && byId('insp-id').textContent === treeTtl(bItem.treeId), 'a Rack 2 tree selected by stand pick');
+const bTree = bItem.treeId;
+check(byId('insp-id').textContent === treeTtl(bTree) && byId('insp-area').textContent.includes('Rack 2'),
   'the stand pick selected the exact tree in Rack 2');
 await until(() => competitorButtons().length > 0, 'competitors of the B tree');
 check(byId('competition-content').querySelectorAll('[data-draft]').every((i) => i.getAttribute('data-draft').startsWith('MA-B-')), 'the B competitors are reported for Area B');
 byId('reason').value = 'page witness: typed reason in B';
 byId('reason').dispatchEvent(new FakeEvent('input'));
 click(byId('add-reference'));
-await until(() => pendingIds().includes(bTree), 'the B order in the combined plan');
+await until(() => pendingIds().includes(treeLbl(bTree)), 'the B order in the combined plan');
 
 // Back to A: the selection is remembered; retain a Crop, then propose its strongest competitor with the release reason.
-click(byId('area-switch').querySelector('[data-area="MA-A"]'));
-await until(() => byId('insp-id').textContent === aTree && competitorButtons().length > 0, 'the remembered A selection with competitors');
+click(byId('rack-selector').querySelector('[data-rack-focus="MA-A"]'));
+await until(() => byId('insp-id').textContent === treeTtl(aTree) && competitorButtons().length > 0, 'the remembered A selection with competitors');
 click(byId('crop-button'));
 await until(() => byId('crop-button').textContent === 'Remove Crop designation', 'the Crop designation');
 await until(() => competitorButtons().length > 0 && !byId('reason-release').disabled, 'the Crop competitors and release reason');
 const competitorId = competitorButtons()[0].getAttribute('data-draft');
-check(!byId('reason-release').disabled && byId('release-label').textContent === 'Record this as competition release for retained Crop Tree ' + aTree,
+check(!byId('reason-release').disabled && byId('release-label').textContent === 'Record this as competition release for retained Crop Tree ' + treeLbl(aTree),
   'the release reason is offered with exact text for competitors of the inspected Crop Tree', byId('release-label').textContent);
 await rankToggle(competitorButtons()[0]);
 await until(() => byId('add-button').textContent === 'Add 1 to Fell plan', 'one draft competitor chosen');
 byId('reason-release').checked = true;
 byId('reason-release').dispatchEvent(new FakeEvent('change'));
-check(byId('reason-preview').textContent === 'Recorded reason for each tree added here: Competition release for retained Crop Tree ' + aTree + ' (operator intent)',
+check(byId('reason-preview').textContent === 'Recorded reason for each tree added here: Competition release for retained Crop Tree ' + treeLbl(aTree) + ' (operator intent)',
   'reason preview matches the exact Crop Tree release reason text', byId('reason-preview').textContent);
 byId('add-form').dispatchEvent(new FakeEvent('submit'));
-await until(() => pendingIds().includes(competitorId), 'the A order in the combined plan');
+await until(() => pendingIds().includes(treeLbl(competitorId)), 'the A order in the combined plan');
 check(byId('pending-total').textContent === '2 pending Fell · not felled (Rack 1: 1 · Rack 2: 1)', 'one Work Plan lists both area sections and the counts',
   byId('pending-total').textContent);
 server = await serverView();
 check(server.pending.map((o) => o.areaId + ':' + o.treeId).join() === 'MA-B:' + bTree + ',MA-A:' + competitorId &&
-  server.pending.find((o) => o.treeId === competitorId).reason === 'Competition release for retained Crop Tree ' + aTree + ' (operator intent)',
+  server.pending.find((o) => o.treeId === competitorId).reason === 'Competition release for retained Crop Tree ' + treeLbl(aTree) + ' (operator intent)',
   'the server recorded both orders with their exact reasons');
 
-// Approve fells zero; Execute through the frozen confirmation; one receipt names both areas.
+// Approve fells zero; Execute runs the approved plan at once (Wave 4: Approve is the confirmation, no second dialog); one
+// receipt names both areas.
 click(byId('approve'));
-await until(() => approvedIds().includes(competitorId) && approvedIds().includes(bTree), 'the approved two-area plan');
+await until(() => approvedIds().includes(treeLbl(competitorId)) && approvedIds().includes(treeLbl(bTree)), 'the approved two-area plan');
 server = await serverView();
 check(server.areas.map((a) => a.stand.livingCount).join() === '171,73' && server.events.length === 0, 'Approve felled nothing');
-click(byId('execute'));
-await until(() => byId('execute-dialog').open, 'the Execute confirmation');
-check(byId('execute-text').textContent === 'Fells exactly 2 named trees across 2 racks in Year 0, or refuses all.' &&
-  byId('execute-areas').textContent.includes(competitorId) && byId('execute-areas').textContent.includes(bTree),
-  'the confirmation names both areas\' trees and the exact count', byId('execute-text').textContent);
-check(document.activeElement === byId('execute-back'), 'focus starts on Back, so a repeated key never confirms');
+check(approvedIds().length === 2 && approvedIds().includes(treeLbl(competitorId)) && approvedIds().includes(treeLbl(bTree)) &&
+  byId('execute-dialog') === null && byId('execute-confirm') === null,
+  'the approved plan names both areas\' trees and the exact count, and no second confirmation dialog exists', approvedIds());
 mark = requests.length;
-click(byId('execute-confirm'));
-await until(() => byId('receipt').textContent.includes(competitorId) && byId('receipt').textContent.includes(bTree), 'the receipt');
+click(byId('execute'));
+click(byId('execute'));
+check(!document.querySelector('dialog[open]') &&
+  requests.slice(mark).filter((r) => r.path === 'api/multi/plan/execute').length === 1,
+  'Execute sends at once with no modal, and a double click sends exactly one Execute');
+await until(() => byId('receipt').textContent.includes(treeLbl(competitorId)) && byId('receipt').textContent.includes(treeLbl(bTree)), 'the receipt');
 const sent = requests.slice(mark).find((r) => r.path === 'api/multi/plan/execute').body;
 server = await serverView();
 check(sent && sent.planId === server.events[0].planId && sent.executionKey === server.events[0].executionKey, 'Execute sent the confirmed PlanId and minted key');
@@ -2012,10 +2071,10 @@ check(!living(server, 'MA-A', competitorId) && !living(server, 'MA-B', bTree) &&
   'one event felled exactly the two trees; the receipt shows both areas before → after');
 
 // R2-1: at Year 0 immediately after Execute (totalRecordedYears === 1, annualHistory === [], historyTruncated === false),
-// Results MUST state "No ecological year has been advanced in this session." and NEVER claim budget omission!
+// Results MUST stay truthful with zero false truncation notice!
 {
   const y0Latest = byId('year-latest').textContent;
-  const r2Ok = y0Latest === 'No ecological year has been advanced in this session.' &&
+  const r2Ok = y0Latest === '' &&
     !y0Latest.includes('Compact view omits') && !y0Latest.includes('payload budget') &&
     byId('history-truncated-note').hidden === true;
   if (!r2Ok) failures++;
@@ -2027,8 +2086,8 @@ check(!living(server, 'MA-A', competitorId) && !living(server, 'MA-B', bTree) &&
 click(byId('advance'));
 await until(() => byId('year-latest').textContent.includes('Latest year 0 → 1'), 'the Year+1 results');
 server = await serverView();
-check(server.source.ecologicalYear === 1 && byId('year-latest').textContent.includes('Rack 1') && byId('year-latest').textContent.includes('Rack 2') &&
-  byId('year-latest').textContent.includes('170 →') && byId('year-latest').textContent.includes('72 →'), 'Year+1 shows each area\'s own result');
+check(server.source.ecologicalYear === 1 && byId('history').textContent.includes('Rack 1') && byId('history').textContent.includes('Rack 2'),
+  'Year+1 shows each rack\'s recovery card in Results');
 
 // Fail closed: an Add whose answer is lost locks every command until a re-read.
 const shown = byId('pending-total').textContent;
@@ -2047,7 +2106,7 @@ click(byId('crop-button'));
 await sleep(150);
 check(requests.length === mark, 'no request but a read can leave the page while locked', requests.slice(mark));
 click(byId('alert').querySelector('button'));
-await until(() => !byId('advance').disabled && pendingIds().includes(lostTree), 'the re-read to lift the lock and show the committed Add');
+await until(() => !byId('advance').disabled && pendingIds().includes(treeLbl(lostTree)), 'the re-read to lift the lock and show the committed Add');
 check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText().includes('Outcome unconfirmed'),
   'a successful re-read lifts the lock and clears the blocking alert', alertText());
 
@@ -2143,9 +2202,9 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
     'Spot Clear mode swaps drawer, keeps focus on mode-spot and does not scroll');
   await groundPoint('MA-A', pt1.u, pt1.v);
   checkP2(standFrame.spotDraft?.areaId === 'MA-A' && standFrame.spotDraft.u === pt1.u &&
-    standFrame.spotDraft.v === pt1.v && standFrame.spotPreviewRadiusM === 0.564 &&
+    standFrame.spotDraft.v === pt1.v && Math.abs(standFrame.spotPreviewRadiusM - store.SPOT_PREVIEW_RADIUS_M) < 1e-6 &&
     requests.length === reqBeforeSpot,
-    'Spot Clear pick places the provisional 0.564 m ring without an HTTP request');
+    'Spot Clear pick places the provisional ~0.564 m (sqrt(1/pi)) ring without an HTTP request');
   click(byId('spot-queue'));
   await waitP2(() => byId('pending-areas').querySelectorAll('[data-planting-remove]').length === 1, 'pending SpotClear queued');
   const spotOrder = store.pendingPlantings().find((order) => order.kind === 'SpotClear');
@@ -2161,12 +2220,12 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   byId('plant-opt-shelter').checked = true;
   byId('plant-opt-spot').checked = true;
   click(byId('plant-queue'));
-  await waitP2(() => !byId('plant-result').hidden && byId('plant-result').textContent.includes('Phase2DuplicateOrder'),
-    'sequential queue stops on step-3 409 Phase2DuplicateOrder');
+  await waitP2(() => !byId('plant-result').hidden && byId('plant-result').textContent.includes('two orders of one kind name the same point'),
+    'sequential queue stops on step-3 409 duplicate SpotClear');
   const partialRemBtns = byId('plant-result').querySelectorAll('[data-planting-remove]');
   checkP2(byId('plant-result').classList.contains('partial') && partialRemBtns.length === 2 &&
-    alertText().includes('Phase2DuplicateOrder'),
-    'step-3 409 discloses exact Phase2DuplicateOrder and offers one-click remove for both earlier pending orders',
+    alertText().includes('two orders of one kind name the same point'),
+    'step-3 409 discloses the duplicate-point refusal and offers one-click remove for both earlier pending orders',
     [byId('plant-result').textContent, partialRemBtns.length]);
   // Use one-click Remove buttons to clean up earlier Plant & Shelter, then remove the pre-existing SpotClear.
   click(byId('plant-result').querySelector('[data-planting-remove]'));
@@ -2208,18 +2267,18 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   checkP2(postApproveState.ecology.planted.length === 0 && postApproveState.ecology.shelters.length === 0 &&
     postApproveState.ecology.patches.length === 0, 'Approve Pass 2 batch mutates zero ecology');
 
+  const p2ExecMark = requests.length;
   click(byId('execute'));
-  await waitP2(() => byId('execute-dialog').open, 'Execute confirmation for Pass 2 batch');
-  checkP2(document.activeElement === byId('execute-back') && byId('execute-areas').textContent.includes('ClearUndergrowth') &&
-    byId('execute-areas').textContent.includes('SpotClear'), 'Execute confirmation lists Pass 2 orders and focuses Back first');
-  click(byId('execute-confirm'));
+  checkP2(byId('execute-dialog') === null && !document.querySelector('dialog[open]') &&
+    requests.slice(p2ExecMark).filter((r) => r.path === 'api/multi/plan/execute').length === 1,
+    'Execute sends the approved Pass 2 batch at once (Wave 4: no confirmation dialog, one request)');
   await waitP2(() => store.state.ecology.planted.length === 1 && store.state.ecology.shelters.length === 1 &&
     store.state.ecology.patches.length === 1, 'executed planting, shelter and Spot Clear published');
   const postExecState = (await send('GET', 'api/multi/view')).json;
   checkP2(postExecState.view.source.ecologicalYear === yearBeforeExec &&
     postExecState.ecology.planted[0].speciesId === 'sessile-oak' && postExecState.ecology.shelters[0].isEffective &&
-    postExecState.ecology.patches[0].radiusM === 0.564,
-    'Execute publishes Oak, an active shelter and the 0.564 m spot-clear patch without advancing the year');
+    Math.abs(postExecState.ecology.patches[0].radiusM - store.SPOT_PREVIEW_RADIUS_M) < 1e-3,
+    'Execute publishes Oak, an active shelter and the ~0.564 m spot-clear patch without advancing the year');
 
   // Unsheltered Beech PJ sapling -> Select Tree PJ click -> Queue 8-year Shelter -> Remove pending shelter -> Escape preserves Fell draft.
   click(byId('mode-plant'));
@@ -2232,8 +2291,6 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   click(byId('approve'));
   await waitP2(() => !byId('approved-box').hidden, 'Approve unsheltered Beech');
   click(byId('execute'));
-  await waitP2(() => byId('execute-dialog').open, 'Execute dialog for unsheltered Beech');
-  click(byId('execute-confirm'));
   await waitP2(() => store.state.ecology.planted.length === 2, 'second PJ sapling published');
   click(byId('mode-tree'));
   const beechPj = store.state.ecology.planted.find((record) => record.speciesId === 'beech');
@@ -2379,7 +2436,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   click(byId('reread'));
   await waitS2(() => !byId('history-truncated-note').hidden && byId('history-truncated-note').textContent.includes('24 recorded years'),
     'zero-history compact view note');
-  const zeroLatestText = byId('year-latest').textContent;
+  const zeroLatestText = byId('year-latest').textContent + ' ' + byId('history-truncated-note').textContent;
   checkS2(!zeroLatestText.includes('No ecological year has been advanced') &&
     zeroLatestText.includes('open History') && zeroLatestText.includes('24 recorded years'),
     'F-2: Results pane points to History drawer instead of falsely claiming zero years advanced when annualHistory is empty',

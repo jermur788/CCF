@@ -1181,6 +1181,9 @@ button.tutorial-dock-toggle { flex: none; min-width: 0; min-height: 26px; paddin
    never replaces either button's status colour. */
 #pane-plan #approve[data-next-action] { background-color: var(--approved) !important; color: #071928; }
 #execute[data-next-action] { background-color: var(--exec) !important; color: var(--exec-text); }
+/* Wave 4 review cleanup F-02: the generic highlight's translucent gold wash turned the butter Extend button dark olive under
+   its dark ink. Keep the solid butter fill so the label stays readable (about 10:1, WCAG AA needs 4.5:1). */
+#extend-accept[data-next-action] { background-color: var(--s2-butter) !important; color: var(--s2-butter-ink); }
 body:has([data-next-action]) .tutorial-spotlight:not([data-next-action]) { outline: none !important; box-shadow: none !important; }
 @media (prefers-reduced-motion: no-preference) {
   [data-next-action] { animation: next-action-pulse 1.8s ease-in-out infinite; }

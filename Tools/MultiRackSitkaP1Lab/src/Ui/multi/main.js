@@ -3,9 +3,8 @@
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
-import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, mapWorkspaceOwnsTab, orderSpatially, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
+import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
 import { returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
-import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
 import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openDemo1Builder, openWoodlandDialog } from './dialogs/woodland.js';
@@ -1245,6 +1244,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
         ...focus,
         mapFocusFromPress: Boolean(mapPressFocus && mapPressFocus.contains(document.activeElement)),
         mapReady,
+        paneFocusFromF6: paneTabActive(),
         pageBusy: Boolean(state.busy || state.batch || state.queueRunning),
         // A candidate list with one or no unmarked tree left still takes the key (a no-op that says so), so Tab never
         // walks focus off the map while the player is stepping through candidates.
@@ -1348,6 +1348,84 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     stepTabCycle(cycle, event.shiftKey ? -1 : 1).catch(() => {
       announce('That tree could not be shown. Choose Re-read and try again.');
     });
+  }
+
+  // ---- F6 / Shift+F6: move keyboard focus between the map, the tutorial card and the inspector (Wave 4 review cleanup) -----
+  // Tab stays locked to tree cycling while the map workspace is active; F6 is the keyboard way into the tutorial card
+  // (#tutorial-dock) and the right-hand inspector (#side). candidate-cycling.js holds the order and wrap rules. Only panes
+  // with something focusable on screen are stops, so a hidden dock or a collapsed inspector is skipped. Inside a pane reached
+  // with F6, Tab is the browser's again and wraps at the pane's ends; F6 back to the map (or any focus outside the pane, such
+  // as a click on the map) ends that, and the Tab lock is back.
+  let paneFocusFromF6 = null;
+  const PANE_FOCUSABLE = 'button, [href], input, select, textarea, summary, [tabindex]';
+  function paneElement(pane) {
+    if (pane === 'dock') return byId('tutorial-dock');
+    if (pane === 'inspector') return byId('side');
+    return byId('map-pane');
+  }
+  function paneFocusables(pane) {
+    const root = paneElement(pane);
+    if (!root || root.hidden || root.getClientRects().length === 0) return [];
+    return [...root.querySelectorAll(PANE_FOCUSABLE)].filter((node) => {
+      if (node.disabled || node.tabIndex < 0 || node.closest('[hidden], [inert]')) return false;
+      // Controls inside a closed <details> (such as the "Read in the Encyclopedia" link or collapsed Work Plan orders)
+      // are skipped by browser Tab order even when content-visibility keeps layout boxes; only a direct <summary> stays tabbable.
+      for (let d = node.closest('details:not([open])'); d; d = d.parentElement?.closest('details:not([open])')) {
+        if (node.closest('summary')?.parentElement !== d) return false;
+      }
+      return node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
+    });
+  }
+  function currentFocusPane() {
+    const active = document.activeElement;
+    if (paneElement('dock')?.contains(active)) return 'dock';
+    if (paneElement('inspector')?.contains(active)) return 'inspector';
+    return 'map';
+  }
+  function paneTabActive() {
+    return paneFocusFromF6 !== null && Boolean(paneElement(paneFocusFromF6)?.contains(document.activeElement));
+  }
+  function paneSwitchEnv(event) {
+    return {
+      key: event.key,
+      defaultPrevented: event.defaultPrevented,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      altKey: event.altKey,
+      dialogOpen: Boolean(document.querySelector(TAB_DIALOG_SELECTOR)),
+      encyclopediaOpen: isEncyclopediaOpen(),
+      startMenuOpen: isStartMenuOpen(),
+      historyOpen: Boolean(state.historyOpen),
+      inspection: Boolean(state.inspection),
+      mapReady: Boolean(state.view && state.woodlandChosen),
+    };
+  }
+  // The pane's first sensible stop: the tutorial's highlighted next action, the inspector's open tab, or its first control.
+  function paneEntry(pane, list) {
+    return list.find((node) => node.hasAttribute('data-next-action')) ||
+      (pane === 'inspector' ? list.find((node) => node.matches('[data-pane-button][aria-pressed="true"]')) : null) || list[0];
+  }
+  function onPaneSwitch(event) {
+    event.preventDefault();
+    const lists = { dock: paneFocusables('dock'), inspector: paneFocusables('inspector') };
+    const pane = nextFocusPane(currentFocusPane(), { dock: lists.dock.length > 0, inspector: lists.inspector.length > 0 }, event.shiftKey);
+    paneFocusFromF6 = null;
+    if (pane === 'map') {
+      focusMapViewport();
+      return;
+    }
+    paneEntry(pane, lists[pane]).focus();
+    paneFocusFromF6 = pane;
+  }
+  function onPaneTab(event) {
+    const list = paneFocusables(paneFocusFromF6);
+    const index = paneTabWrapIndex(list.indexOf(document.activeElement), list.length, event.shiftKey);
+    if (index === -1) return;
+    event.preventDefault();
+    list[index].focus();
+  }
+  function onPaneFocusIn(event) {
+    if (paneFocusFromF6 !== null && !paneElement(paneFocusFromF6)?.contains(event.target)) paneFocusFromF6 = null;
   }
 
   // ---- UI Redesign Slice 3: the Overlays menu ------------------------------------------------------------------------------
@@ -3235,6 +3313,16 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
 
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (document.querySelector('dialog[open]')) return;
+    // Wave 4 review cleanup: F6 / Shift+F6 switch panes (from a text box too), and inside a pane reached with F6, Tab stays
+    // the browser's and wraps within that pane. Both come before the typing guard and the Tab lock below.
+    if (isPaneSwitchKey(paneSwitchEnv(event))) {
+      onPaneSwitch(event);
+      return;
+    }
+    if (event.key === 'Tab' && paneTabActive()) {
+      onPaneTab(event);
+      return;
+    }
     if (isTypingContext(event.target)) return;
     if (!state.view || !state.woodlandChosen) return;
 
@@ -3950,6 +4038,8 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     byId('inspect-close').addEventListener('click', closeInspection);
     byId('readout-reread').addEventListener('click', rereadFromControls);
     document.documentElement.addEventListener('keydown', onKeyDown);
+    // Plain-node and DOM stand-in harnesses have no document listeners; the F6 pane state then simply never clears.
+    if (typeof document.addEventListener === 'function') document.addEventListener('focusin', onPaneFocusIn);
     document.documentElement.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', () => { spaceQueuedCompetitors = false; });
     byId('legend-hide').addEventListener('click', () => setLegendExpandedState(false, true));
@@ -4079,7 +4169,6 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   // S0c P4 hook assignments
   hooks.clearCompetition = clearCompetition;
   hooks.competitionTag = competitionTag;
-  hooks.confirmationStillShown = confirmationStillShown;
   hooks.experimentBadgeText = experimentBadgeText;
   hooks.fill = fill;
   hooks.fixed = fixed;
@@ -4098,7 +4187,6 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
   hooks.renderSkipSummary = renderSkipSummary;
   hooks.reread = rereadFromControls;
   hooks.toggleDraft = toggleDraft;
-  hooks.withdrawConfirmation = withdrawConfirmation;
   hooks.workTotals = workTotals;
   hooks.expandInspector = expandInspector;
   hooks.syncTutorialDock = syncTutorialDock;

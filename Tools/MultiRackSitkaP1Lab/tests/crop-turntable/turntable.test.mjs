@@ -187,14 +187,27 @@ check('felled trees become stumps with no crown footprint fields; other dead tre
   assert.ok(!everything.includes('R1-108'), 'no position, nothing drawn');
 });
 
-check('no model when the tree is not a Crop Tree, has no matching report, or lacks a recorded size', () => {
-  assert.equal(buildTurntableModel(frameData, 'R1-040'), null, 'competition report is for another tree');
-  assert.equal(buildTurntableModel({ items, competition: null }, 'R1-001'), null);
-  assert.equal(buildTurntableModel({ items, competition: { targetTreeId: 'R1-009', topFive: [] } }, 'R1-001'), null);
+check('any living tree with recorded size builds a model (empty competitors without a matching report); dead or unsized trees return null', () => {
+  // Wave 2 Stand Inspection generalised buildTurntableModel to inspect any living tree, not only a Crop Tree with a matching
+  // competition report: a missing or other-tree report produces zero invented competitors rather than refusing the view.
+  const otherTree = buildTurntableModel(frameData, 'R1-040');
+  assert.equal(otherTree.crop.treeId, 'R1-040');
+  assert.equal(otherTree.competitors.length, 0, 'competition report for another tree adds zero competitors');
+  const noReport = buildTurntableModel({ items, competition: null }, 'R1-001');
+  assert.equal(noReport.crop.treeId, 'R1-001');
+  assert.equal(noReport.competitors.length, 0, 'null competition adds zero competitors');
+  const wrongTarget = buildTurntableModel({ items, competition: { targetTreeId: 'R1-009', topFive: [] } }, 'R1-001');
+  assert.equal(wrongTarget.competitors.length, 0, 'mismatched target adds zero competitors');
   const notCrop = items.map((i) => (i.treeId === 'R1-001' ? { ...i, isCrop: false } : i));
-  assert.equal(buildTurntableModel({ items: notCrop, competition: report }, 'R1-001'), null);
+  const livingOrdinary = buildTurntableModel({ items: notCrop, competition: report }, 'R1-001');
+  assert.equal(livingOrdinary.crop.treeId, 'R1-001');
+  assert.equal(livingOrdinary.crop.isCrop, false, 'non-crop living tree is inspectable');
+  // Trees without recorded size, non-living trees, missing trees and null frames still return null.
   const noHeight = items.map((i) => (i.treeId === 'R1-001' ? { ...i, heightM: null } : i));
   assert.equal(buildTurntableModel({ items: noHeight, competition: report }, 'R1-001'), null);
+  assert.equal(buildTurntableModel({ items, competition: report }, 'R1-105'), null, 'felled stump cannot be inspected');
+  assert.equal(buildTurntableModel({ items, competition: report }, 'R1-107'), null, 'NaturalDead cannot be inspected');
+  assert.equal(buildTurntableModel({ items, competition: report }, 'R1-MISSING'), null, 'unknown tree returns null');
   assert.equal(buildTurntableModel(null, 'R1-001'), null);
   const empty = buildTurntableModel({ items, competition: { targetTreeId: 'R1-001', topFive: [] } }, 'R1-001');
   assert.equal(empty.competitors.length, 0, 'an empty engine list gives no invented competitors');
@@ -285,17 +298,19 @@ check('one see-through strength only (25 %, owner decision); no strength buttons
   assert.ok(GHOST_MAX_PIXEL_RATIO >= 1 && GHOST_MAX_PIXEL_RATIO <= 1.5);
 });
 
-check('floor ring colours by role: Crop Trees gold, Habitat Trees green, others white, competitors by engine rank', () => {
+check('floor ring colours by role: Crop Trees gold, Habitat Trees green, selected/ordinary white, competitors by engine rank', () => {
   const ctx = { cropTreeId: 'C', competitorRanks: new Map([['K2', 2]]) };
   const style = (t) => baseRingStyleOf(baseRingRoleOf(t, ctx));
-  assert.equal(style({ treeId: 'C' }).rim, '#f5d57a', 'the inspected Crop Tree: the page --crop gold');
+  assert.equal(style({ treeId: 'C', isCrop: true }).rim, '#f5d57a', 'an inspected Crop Tree: the page --crop gold');
+  assert.equal(style({ treeId: 'C' }).rim, '#ffffff', 'an inspected non-crop tree: selected white');
   assert.equal(style({ treeId: 'X', isCrop: true }).rim, '#f5d57a', 'any other Crop Tree: gold too');
   assert.equal(style({ treeId: 'H', isHabitat: true }).rim, '#6fbf73', 'Habitat Tree: simulator habitat green');
   assert.equal(style({ treeId: 'H', isHabitat: true }).fill, '#3f9b54');
   assert.equal(style({ treeId: 'O' }).rim, '#ffffff', 'ordinary tree: clean white');
   assert.equal(style({ treeId: 'K2' }).rim, BASE_RING_STYLES.competitor.rims[1], 'competitor: its engine rank colour');
   assert.equal(style({ treeId: 'K2', isHabitat: true }).key, 'habitat', 'habitat beats competitor');
-  assert.equal(style({ treeId: 'C', isHabitat: true }).key, 'crop', 'crop beats habitat');
+  assert.equal(style({ treeId: 'C', isCrop: true, isHabitat: true }).key, 'crop', 'crop beats habitat');
+  assert.equal(style({ treeId: 'C', isHabitat: true }).key, 'habitat', 'an inspected Habitat Tree keeps its habitat ring');
   assert.equal(style(null).key, 'ordinary');
   assert.equal(baseRingStyleOf({ role: 'unknown-overlay' }).key, 'ordinary', 'an unknown role falls back to white');
   assert.equal(BASE_RING_STYLES.crop.rim, TURNTABLE_COLOURS.crop, 'same gold as the rest of the inspection');

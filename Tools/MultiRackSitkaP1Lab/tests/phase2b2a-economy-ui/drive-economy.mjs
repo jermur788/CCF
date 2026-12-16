@@ -7,6 +7,7 @@ import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -441,11 +442,12 @@ async function runSuite(cdp) {
   check(editWhileApproved.status === 409 && editWhileApproved.payload?.refusal?.code === 'WorkPlanAlreadyApproved',
     'Executor edit while approved refused with 409 WorkPlanAlreadyApproved');
 
-  // Execute via UI button -> Execute confirmation dialog -> Confirm
+  // Wave 4: Approve is the confirmation and Execute runs at once (no "Confirm felling" dialog, so no frozen summary inside
+  // one). The frozen Work Plan quote stays on screen before Execute, and the receipt below carries the settlement.
+  check(await evaluate(cdp, "!document.getElementById('economy-quote-panel').hidden && document.getElementById('economy-quote-badge').textContent.includes('Frozen') && document.getElementById('economy-quote-body').textContent.trim() !== ''"),
+    'Frozen Work Plan quote visible before Execute');
   await click(cdp, '#execute');
-  await waitFor(cdp, "document.getElementById('execute-dialog').open && !document.getElementById('execute-economy-summary').hidden",
-    'Execute confirmation dialog with frozen financial summary');
-  await click(cdp, '#execute-confirm');
+  await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
   await waitFor(cdp, "document.getElementById('approved-box').hidden && document.getElementById('receipt').textContent.includes('Financial settlement')",
     'Execute committed with atomic financial settlement');
   await sleep(180);

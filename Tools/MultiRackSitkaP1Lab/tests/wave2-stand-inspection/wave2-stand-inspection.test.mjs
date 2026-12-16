@@ -303,8 +303,10 @@ await check('T1 Stage 1 order: habitat -> Finish Rack 1 in Overhead; no Stand In
   assert.equal(ids.indexOf('rack1-framework'), ids.indexOf('habitat') + 1);
   assert.ok(LESSON.steps.every((s) => !JSON.stringify(s.check || {}).includes('standInspectionOpened')));
   assert.ok(Object.hasOwn(CHECKS, 'standInspectionOpened'));
-  assert.equal(TUTORIAL_TOPICS['01-reading-releasing/inspect'], 'crown-thinning');
-  assert.equal(TUTORIAL_TOPICS['01-reading-releasing/overlays'], 'woodland-lens');
+  assert.equal(TUTORIAL_TOPICS['01-reading-releasing/inspect'], undefined);
+  assert.equal(TUTORIAL_TOPICS['01-reading-releasing/rack1-framework'], 'crop-trees');
+  assert.equal(TUTORIAL_TOPICS['01-reading-releasing/rack2-thinning'], 'crown-thinning');
+  assert.equal(TUTORIAL_TOPICS['01-reading-releasing/thinning-execute'], 'work-plans');
   assert.doesNotMatch(mainSrc, /\n\s+inspect: \(\) =>/, 'no next-action cue for a removed step');
 });
 

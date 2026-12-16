@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const [size, output] = process.argv.slice(2);
 assert.ok(['1920x1080', '1280x720'].includes(size) && output,
@@ -251,7 +252,8 @@ try {
   await page.locator('#approve').click();
   await page.waitForFunction((id) => window.portraitTestStore.itemOf('MA-B', id)?.status === 'ApprovedFell', felled.treeId);
   await page.locator('#execute').click();
-  await page.locator('#execute-confirm').click();
+  // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); no modal may open.
+  assert.ok(await page.evaluate(NO_EXECUTE_MODAL), NO_EXECUTE_MODAL_LABEL);
   await page.waitForFunction((id) => window.portraitTestStore.itemOf('MA-B', id)?.status === 'Felled', felled.treeId);
   const living = targets[2];
   await check(`Habitat → executed Felled ${felled.treeId} → Habitat`, () => checkBlankTransition(living, felled, 'Felled'));

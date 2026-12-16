@@ -131,7 +131,7 @@ export const LESSON = Object.freeze({
       title: 'Financial Settlement & Stand Response',
       prompt: 'Execute the approved plan and settle the money.',
       note: 'Execute the approved plan to carry out the thinning and settle the money: the timber marked Sell & Extract is sold, timber marked Keep for Own Use is kept, stems marked Leave as Deadwood are left on site, and the contractor is paid.',
-      how: 'In the Work Plan, click Execute and confirm. Watch cash and basal area change in the top bar as the work is settled.',
+      how: 'In the Work Plan, click Execute: the approved plan is carried out straight away, with no second confirmation. Watch cash and basal area change in the top bar as the work is settled.',
       why: 'Executing turns the frozen quote into real money and a real change in the stand. Watching both numbers move shows what the thinning cost and how much of the stand it removed.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'fellExecutedSinceBaseline' })]) }),
       // Reads the pre-work revision captured at propose-release, so a fell executed during step 4 or 5 is still proven.

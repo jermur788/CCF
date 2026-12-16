@@ -345,7 +345,7 @@ export function classifyFocus(path) {
 //   defaultPrevented   boolean  another handler already used this key.
 //   ctrlKey, metaKey, altKey  boolean  browser / OS shortcuts (Ctrl+Tab switches browser tabs) are never taken.
 //   dialogOpen         boolean  a <dialog open> or a visible [role="dialog"] (Starting Menu, Encyclopedia, History drawer)
-//                               is on screen; includes the Work Plan Execute confirmation, which is a <dialog>.
+//                               is on screen (every confirmation, such as Skip to Review, is a <dialog>).
 //   encyclopediaOpen   boolean  the Encyclopedia panel is open (it runs its own Tab cycle).
 //   startMenuOpen      boolean  the Starting Menu covers the page.
 //   historyOpen        boolean  the Woodland History drawer is open.
@@ -368,7 +368,46 @@ export function mapWorkspaceOwnsTab(env) {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return false;
   if (e.dialogOpen || e.encyclopediaOpen || e.startMenuOpen || e.historyOpen || e.inspection) return false;
   if (e.typingContext || e.focusInsideDialog) return false;
+  // Review cleanup (owner decision): after F6 moved keyboard focus into the tutorial card or the right-hand panel, Tab is the
+  // browser's again inside that pane. A mouse click on one of its buttons does not count, so the Wave 4 lock still applies.
+  if (e.paneFocusFromF6) return false;
   return Boolean(e.mapReady);
+}
+
+// ---- F6 / Shift+F6 pane switching (Wave 4 review cleanup, owner decision) ------------------------------------------------
+// Tab stays locked to tree cycling while the map workspace is active, so F6 is the keyboard way out: it moves focus between
+// the map, the tutorial card and the right-hand inspector, forward with F6 and backward with Shift+F6, skipping any pane that
+// is not on screen. The order is fixed; main.js reports which panes are visible and where focus is now.
+export const FOCUS_PANES = Object.freeze(['map', 'dock', 'inspector']);
+
+// Whether this key press is a pane switch the page should take. Ctrl / Meta / Alt + F6 stay the browser's, as does any F6
+// while a dialog, menu, the Starting Menu, Encyclopedia, History drawer or survey inspection is on screen, or before a
+// woodland is drawn: in those cases the browser default (moving to the address bar) is left alone.
+export function isPaneSwitchKey(env) {
+  const e = env || {};
+  if (e.key !== 'F6') return false;
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (e.dialogOpen || e.encyclopediaOpen || e.startMenuOpen || e.historyOpen || e.inspection) return false;
+  return Boolean(e.mapReady);
+}
+
+// The pane F6 (backward = Shift+F6) moves to from `current`, given which panes are visible. The map is always a stop, so a
+// result always exists; a current pane that is hidden or unknown counts as the map.
+export function nextFocusPane(current, visible, backward) {
+  const shown = FOCUS_PANES.filter((pane) => pane === 'map' || (visible && visible[pane]));
+  const from = shown.indexOf(FOCUS_PANES.includes(current) ? current : 'map');
+  const index = from === -1 ? 0 : from;
+  const step = backward ? -1 : 1;
+  return shown[(index + step + shown.length) % shown.length];
+}
+
+// Inside a pane reached with F6, Tab and Shift+Tab move between that pane's buttons and wrap at its ends instead of leaving
+// it. Returns the index to focus when the browser would otherwise walk out, or -1 to let the browser move focus normally.
+export function paneTabWrapIndex(activeIndex, count, backward) {
+  if (!Number.isInteger(count) || count <= 0 || activeIndex < 0) return -1;
+  if (!backward && activeIndex === count - 1) return 0;
+  if (backward && activeIndex === 0) return count - 1;
+  return -1;
 }
 
 export function shouldHandleTab(env) {

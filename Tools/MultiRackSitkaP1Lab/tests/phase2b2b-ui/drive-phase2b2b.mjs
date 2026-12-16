@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -392,11 +393,12 @@ async function runSavePhase(cdp) {
   await waitFor(cdp, "!document.getElementById('approved-box').hidden && document.getElementById('economy-quote-badge').textContent.includes('Frozen')",
     'Re-approved Work Plan with fresh server quote');
 
-  // Execute via UI button -> confirm dialog
+  // Wave 4: Approve is the confirmation and Execute runs at once (no "Confirm felling" dialog, so no frozen summary inside
+  // one). The frozen Work Plan quote stays on screen before Execute; the receipt below shows the retained timber added.
+  check(await evaluate(cdp, "!document.getElementById('economy-quote-panel').hidden && document.getElementById('economy-quote-badge').textContent.includes('Frozen')"),
+    'Frozen Work Plan quote visible before Execute');
   await click(cdp, '#execute');
-  await waitFor(cdp, "document.getElementById('execute-dialog').open && document.getElementById('execute-economy-summary').textContent.includes('Retained timber added')",
-    'Execute confirmation dialog shows frozen retained timber & deadwood summary');
-  await click(cdp, '#execute-confirm');
+  await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
   await waitFor(cdp, "document.getElementById('approved-box').hidden && document.getElementById('receipt').textContent.includes('Retained timber added')",
     'Execute committed with retained timber & fallen deadwood');
   await sleep(220);

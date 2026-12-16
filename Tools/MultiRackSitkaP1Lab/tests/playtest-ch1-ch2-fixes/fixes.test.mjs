@@ -15,7 +15,7 @@ const geometry = source('map/view25d/geometry.js');
 const interactive = source('modes/interactive.js');
 const runner = source('tutorial/runner.js');
 
-assert.match(html, /id="plan-sheet-body"[^>]*>\s*<h3 class="plan-quote-heading">Quote and impact<\/h3>\s*<dl id="plan-metrics"[^>]*aria-label="Work Plan summary"[^>]*><\/dl>\s*<details class="work-plan-orders-collapse">\s*<summary id="pending-orders-summary">Pending Tree Orders \(0\)<\/summary>\s*<div id="pending-box">[\s\S]*?id="pending-total"[\s\S]*?id="pending-areas"[\s\S]*?<\/details>[\s\S]*?id="approved-box"[\s\S]*?id="approved-areas"/);
+assert.match(html, /id="plan-sheet-body"[^>]*>[\s\S]*?<h3 class="plan-quote-heading">Quote and impact<\/h3>\s*<dl id="plan-metrics"[^>]*aria-label="Work Plan summary"[^>]*><\/dl>\s*<details class="work-plan-orders-collapse">\s*<summary id="pending-orders-summary">Pending Tree Orders \(0\)<\/summary>\s*<div id="pending-box">[\s\S]*?id="pending-total"[\s\S]*?id="pending-areas"[\s\S]*?<\/details>[\s\S]*?id="approved-box"[\s\S]*?id="approved-areas"/);
 assert.match(plan, /const pendingCount = view\.pending\.length \+ pendingP\.length \+ pendingC\.length \+ pendingPl\.length \+ pendingS\.length;/);
 assert.match(plan, /byId\('pending-orders-summary'\)\.textContent = 'Pending Tree Orders \(' \+ pendingCount \+ '\)'/);
 assert.match(plan, /byId\(plan \? 'approved-box' : 'pending-box'\)/);
@@ -38,7 +38,7 @@ assert.ok(chapter1.steps.some((step) => step.id === 'growthResponse'));
 assert.equal(chapter1.steps.find((step) => step.id === 'habitat').spotlight, 'overlays');
 assert.match(runner, /if \(step\.id !== 'habitat'\) paintInlineSpotlight\(btn\)/);
 assert.match(css, /body:has\(\[data-next-action\]\) \.tutorial-spotlight:not\(\[data-next-action\]\) \{ outline: none/);
-assert.match(main, /habitat: \(\) => action\(byId\(byId\('overlays-panel'\)\.hidden \? 'overlays-toggle' : 'cand-habitat-toggle'\)\)/);
+assert.match(main, /habitat: \(\) => action\(byId\(byId\('overlays-panel'\)\.hidden \? 'overlays-toggle'\s*:\s*state\.candidateFilter\.crop \? 'cand-crop-toggle' : 'cand-habitat-toggle'\)\)/);
 assert.match(main, /if \(popupId === 'overlays-panel'\) refreshNextAction\(\);/);
 assert.match(main, /'inspect-gap': inspectGapControl/);
 assert.match(main, /function inspectGapControl\(\) \{\s*if \(state\.lens !== 'regeneration'\) return regenerationControl\(\);\s*if \(state\.overlay !== 'light' && state\.overlay !== 'undergrowth'\) return action\(byId\('overlays-toggle'\)\);\s*return action\(byId\('mode-cell'\)\);/);

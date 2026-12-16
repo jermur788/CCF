@@ -789,9 +789,6 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     if (refresh && !state.batch) state.competition = null;
     hooks.reconcileDrafts();
     hooks.renderAll();
-    const confirmation = state.confirmation;
-    if (confirmation && !byId('execute-dialog')?.open) state.confirmation = null;
-    else if (confirmation && !hooks.confirmationStillShown(confirmation, state.view)) hooks.withdrawConfirmation(confirmation);
     if (refresh && !state.lock && !state.batch) hooks.refreshCompetition();
     if (prevTreeTag && nextTreeTag !== prevTreeTag && !state.lock && !state.batch && !state.queueRunning &&
         byId('side').getAttribute('data-pane') === 'details') {
@@ -961,7 +958,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
           id: 'unfinished-approved',
           tier: 'attention',
           title: plural(nApproved, 'approved order', 'approved orders') + ' awaiting Execute',
-          text: 'Nothing executed yet — open Work Plan to confirm execution or cancel approval.',
+          text: 'Nothing executed yet — open Work Plan to execute or cancel approval.',
           action: { label: 'Open Work Plan', kind: 'plan' },
           dismissible: false,
         });

@@ -398,7 +398,8 @@ await check('W02 Map Key: Habitat Tree green ring always shown; stem-detail chip
   assert.ok(LENSES.woodland.legendKeys.includes('habitat-tree'));
   const key = srcOf('map/map-key.js');
   assert.match(key, /\{ key: 'habitat-tree', name: 'Retained Habitat Tree'[^\n]*\n[^\n]*\n\s*svg\('circle', \{ class: 'legend-habitat-ring-edge'[^\n]*\n\s*svg\('circle', \{ class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1\.45, 'stroke-width': 0\.28 \}\)/);
-  assert.match(srcOf('multi.css'), /\.legend-habitat-ring \{ fill: none; stroke: var\(--panel-3\); \}/);
+  // Wave 1 unified the Habitat Tree and candidate ring colours with the live 2.5D stand palette (#3f9b54 / #ffc23d / #6fbf73).
+  assert.match(srcOf('multi.css'), /\.legend-habitat-ring \{ fill: none; stroke: #3f9b54; \}/);
   assert.match(srcOf('multi.css'), /\.legend-habitat-ring-edge \{ fill: none; stroke: var\(--muted\); \}/);
   assert.match(key, /'Symbols on the map now · ' \+ spec\.lensLabel/);
   const main = srcOf('main.js');
@@ -456,8 +457,11 @@ await check('W04 Scenario 1, "Just show me the controls" and the encyclopedia: z
 // D. Owner colour rule: theme tokens and bundled fonts only (no new palette, no literal colour in new CSS / SVG / markup)
 // =========================================================================================================================
 const LITERAL_COLOUR = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\bhwb\(|\blab\(|\blch\(|\boklch\(/;
+// Bound the Demo 1 CSS slice to the Demo 1 Builder section (before the Wave 1 Map Key ring colours and later Wave 2–4 CSS).
 const css = srcOf('multi.css');
-const newCss = css.slice(css.indexOf('/* ---- Demo 1 scope (packet multi-2d-demo1-builder-unified-woodland-v1)'));
+const demo1Start = css.indexOf('/* ---- Demo 1 scope (packet multi-2d-demo1-builder-unified-woodland-v1)');
+const demo1End = css.indexOf('/* Map Key (Unified Woodland View):', demo1Start);
+const newCss = css.slice(demo1Start, demo1End);
 const htmlSrc = srcOf('multi.html');
 const builderHtml = htmlSrc.slice(htmlSrc.indexOf('<dialog id="demo1-builder"'), htmlSrc.indexOf('</dialog>', htmlSrc.indexOf('<dialog id="demo1-builder"')) + 9);
 const tileHtml = (htmlSrc.match(/<button type="button" id="woodland-open"[\s\S]*?<\/button>/) || [''])[0];
@@ -711,16 +715,16 @@ function colourOf(tokens, value, depth = 0) {
 const over = (fg, bg, alpha) => { const a = (alpha === undefined ? 1 : alpha) * fg[3]; return [0, 1, 2].map((i) => fg[i] * a + bg[i] * (1 - a)).concat(1); };
 const lum = (c) => { const f = (x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-// The token a CSS rule paints with, read from the rule itself so the check follows multi.css.
-function ruleToken(cssText, selector, prop) {
+// The colour a CSS rule paints with (theme token or unified stand-palette hex), read from the rule itself so the check follows multi.css.
+function ruleColour(cssText, selector, prop) {
   const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const m = cssText.match(new RegExp(esc + '\\s*\\{[^}]*?\\b' + prop + ':\\s*var\\((--[\\w-]+)\\)'));
-  assert.ok(m, selector + ' ' + prop + ' uses a theme token');
-  return 'var(' + m[1] + ')';
+  const m = cssText.match(new RegExp(esc + '\\s*\\{[^}]*?\\b' + prop + ':\\s*(var\\(--[\\w-]+\\)|#[0-9a-fA-F]{3,6})'));
+  assert.ok(m, selector + ' ' + prop + ' declares a colour');
+  return m[1];
 }
 export function demo1ContrastTable(cssText) {
   const themes = themeTokens(cssText);
-  const T = (sel, prop) => ruleToken(cssText, sel, prop);
+  const T = (sel, prop) => ruleColour(cssText, sel, prop);
   const rows = [];
   for (const [theme, tk] of Object.entries(themes)) {
     const c = (v) => colourOf(tk, v);

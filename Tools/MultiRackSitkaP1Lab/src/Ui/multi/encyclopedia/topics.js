@@ -203,7 +203,7 @@ export const TOPICS = Object.freeze([
         'The quote shown with the Work Plan is worked out by the simulator from each tree’s measurements: timber volume, contractor cost and timber income. The page only displays it.',
         'Commercial contractor felling carries a €2,500 minimum job fee in this game, so a very small cut on a small woodland can make a loss.',
         'Leave as Deadwood keeps the felled stem in the woodland as a fallen log; Keep for Own Use retains the graded timber without a cash sale.',
-        'The lens changes what you see and which tools are offered. Approve locks the Work Plan for review. Confirm Execute to carry out the planned work.',
+        'The lens changes what you see and which tools are offered. Approve locks the Work Plan for review and is your confirmation. Execute then carries out the planned work at once.',
       ],
     },
     related: ['work-plans', 'habitat-trees', 'crown-thinning'],
@@ -462,7 +462,7 @@ export const TOPICS = Object.freeze([
       technical: [
         'Continuous cover is a family of silvicultural systems, such as single-tree selection, group selection and irregular shelterwood, that avoid clear-felling large areas and rely on repeated thinning with regeneration under or beside the existing canopy.',
         'In this simulator each tree grows year by year from its own diameter, height and crown. A thinning lowers the crowding around the remaining neighbours, which speeds their diameter growth and lets their crowns spread over the following years. The canopy also sets the light at the forest floor, which decides how natural seedlings and planted broadleaves grow and survive.',
-        'For planned work such as felling or planting, Approve locks the Work Plan for review and Execute carries it out after confirmation. When you advance time, natural changes continue even without a plan. Trees may die in a crowded stand or fall in a windstorm if storms are enabled.',
+        'For planned work such as felling or planting, Approve locks the Work Plan for review and is your confirmation; Execute then carries it out at once. When you advance time, natural changes continue even without a plan. Trees may die in a crowded stand or fall in a windstorm if storms are enabled.',
         'Not modelled here: rutting or soil damage from machines. In the Scenario 1 woodland, site factors such as fertility are held neutral.',
       ],
     },
@@ -658,7 +658,7 @@ export const TOPICS = Object.freeze([
         'Commercial contractor felling carries a €2,500 minimum job fee in this game, so a very small cut can make a loss. Grouping work into one worthwhile visit avoids paying the minimum again and again.',
       ],
       technical: [
-        'Pending and approved orders change nothing in the woodland’s growth, light or wildlife until Execute is confirmed.',
+        'Pending and approved orders change nothing in the woodland’s growth, light or wildlife until you choose Execute.',
         'Plans cover the whole woodland, organised by rack. A tree with a Fell or Prune order cannot be designated a Habitat Tree, and a Crop Tree cannot be queued for felling unless it is unmarked first.',
         'The quote and timber figures are worked out by the simulator from each tree’s measurements; the page only displays them.',
         'Executed work is recorded in History, so you can compare the years before and after each thinning.',
