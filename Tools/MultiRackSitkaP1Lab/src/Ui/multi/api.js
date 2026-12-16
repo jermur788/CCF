@@ -789,7 +789,9 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     if (refresh && !state.batch) state.competition = null;
     hooks.reconcileDrafts();
     hooks.renderAll();
-    if (refresh && !state.lock && !state.batch) hooks.refreshCompetition();
+    // A running order queue sends its next edit straight away, which would make this read's fence stale before the server
+    // sees it. The queue asks for one read itself when it ends (commands.js refreshCompetitionAfterQueue).
+    if (refresh && !state.lock && !state.batch && !state.queueRunning) hooks.refreshCompetition();
     if (prevTreeTag && nextTreeTag !== prevTreeTag && !state.lock && !state.batch && !state.queueRunning &&
         byId('side').getAttribute('data-pane') === 'details') {
       hooks.refreshStructure();

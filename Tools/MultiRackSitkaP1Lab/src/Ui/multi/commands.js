@@ -35,6 +35,13 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     return applyPayload(payload, false);
   }
 
+  // No frame published while an order queue runs reads competition (api.js publishPayload), so each queue calls this once
+  // when it ends. It reads the selected tree again unless the reading on screen already belongs to the current woodland.
+  function refreshCompetitionAfterQueue() {
+    if (state.lock || !state.competitionTarget) return;
+    if (!state.competition || state.competitionTag !== hooks.competitionTag()) refreshCompetition();
+  }
+
   export function setSalvage(deadwoodId, choice) {
     if (!state.view || state.batch || state.queueRunning) return;
     run('api/multi/salvage/set', { fence: currentFence(), deadwoodId, choice },
@@ -136,6 +143,8 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
       // Backstop: the queue flag and busy are always handed back, even if a step throws unexpectedly.
       state.queueRunning = false;
       release();
+      // After a failed frame read the shown fence is known to be old; the Re-read that the alert offers reads competition.
+      if (!readFailed) refreshCompetitionAfterQueue();
     }
 
     if (readFailed) {
@@ -1100,17 +1109,19 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     let choicesBack = 0;
     let detail = '';
     let choicesKept = 0;
+    let readFailed = false;
     // One engine call; true when it was confirmed and its frame is on screen. Sets detail / locks commands otherwise.
     const send = async (path, body, name) => {
       const outcome = await call(path, body);
       if (outcome.kind === 'ok') {
         if (await applyOrRefreshFrame(outcome.payload, multiLane(), what)) return true;
+        readFailed = true;
         detail = 'the woodland could not be re-read after ' + name;
         return false;
       }
       if (outcome.kind === 'refused') {
         detail = outcome.payload.refusal.message;
-        await applyOrRefreshFrame(outcome.payload, multiLane(), what);
+        readFailed = !(await applyOrRefreshFrame(outcome.payload, multiLane(), what));
       } else if (outcome.kind === 'guard') {
         detail = outcome.error.message;
       } else if (outcome.kind === 'locked') {
@@ -1126,7 +1137,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
       const cancel = await call('api/multi/plan/cancel', { fence: currentFence() });
       if (cancel.kind !== 'ok') {
         if (cancel.kind === 'refused') {
-          await applyOrRefreshFrame(cancel.payload, multiLane(), what);
+          readFailed = !(await applyOrRefreshFrame(cancel.payload, multiLane(), what));
           showRefusal(what, cancel.payload.refusal);
         } else if (cancel.kind === 'guard') {
           showGuardRefusal(what, cancel.status, cancel.error);
@@ -1136,7 +1147,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
         }
         return false;
       }
-      if (!(await applyOrRefreshFrame(cancel.payload, multiLane(), what))) { stoppedAt = 0; detail = 'the woodland could not be re-read'; return false; }
+      if (!(await applyOrRefreshFrame(cancel.payload, multiLane(), what))) { readFailed = true; stoppedAt = 0; detail = 'the woodland could not be re-read'; return false; }
       for (let i = 0; i < steps.length; i++) {
         const step = steps[i];
         orderBack = false;
@@ -1166,8 +1177,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
           rereadButton()]);
       }
       if (hooks.renderAll) hooks.renderAll();
-      // Competition readings that arrived while the queue held the page busy were dropped; read the selected tree's again.
-      if (!state.lock && state.competitionTarget && state.competitionTag !== hooks.competitionTag()) refreshCompetition();
+      if (!readFailed) refreshCompetitionAfterQueue();
     }
   }
   export const PLAN_RETURNED_TEXT = 'Plan returned to draft — approve again when ready.';
