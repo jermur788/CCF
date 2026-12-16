@@ -2,7 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
 import { currentFence, fetchBirchAlderTree, fetchScotsPineTree, readOnlyPost, run } from '../../src/Ui/multi/api.js';
-import { state } from '../../src/Ui/multi/store.js';
+import { reread } from '../../src/Ui/multi/commands.js';
+import { renderPlan } from '../../src/Ui/multi/panels/work-plan.js';
+import { renderInspector } from '../../src/Ui/multi/panels/inspector.js';
+import { hooks, state } from '../../src/Ui/multi/store.js';
 import { competitionRaceRig } from './competition-rig.mjs';
 
 const read = path => readOnlyPost('api/multi/' + path, { fence: currentFence() });
@@ -68,5 +71,63 @@ test('F-01 a stuck fetch is aborted and cannot hold an edit forever', async t =>
     assert.equal((await pending).kind, 'transport');
     assert.equal(state.view.planStateRevision, before + 1);
     globalThis.fetch = server;
+  });
+});
+
+test('F-02 Re-read retries missing readings once at the same revision and ignores late failures', async t => {
+  const queue = competitionRaceRig(t);
+  await queue(async () => {
+    const server = fetch;
+    const stage4 = { models: { adultModelVersion: 1 }, areas: [], pendingPrunes: [], approvedPrunes: [] };
+    state.stage4 = stage4;
+    document.body.getAttribute = name => name === 'data-plan-overlay' ? 'open' : null;
+    const replies = {
+      'plan/projection': { sessionId: state.view.sessionId, planStateRevision: state.view.planStateRevision,
+        before: { basalAreaM2PerHa: 30 }, after: { basalAreaM2PerHa: 29 }, fellSet: 'Pending' },
+      'prune/batch/quote': { quote: { eligibleCount: 2 }, display: { excludedByReason: [] } },
+      'tree/history': { checkpoints: [{ dbhCm: 21, kind: 'Current' }] },
+    };
+    const counts = Object.fromEntries(Object.keys(replies).map(path => [path, 0]));
+    let failView = false;
+    const held = Promise.withResolvers();
+    globalThis.fetch = async (path, init) => {
+      const route = path.slice('api/multi/'.length);
+      if (route === 'view') {
+        if (failView) throw Error('offline');
+        const frame = await (await server(path, init)).json();
+        return { status: 200, json: async () => ({ ...frame, stage4 }) };
+      }
+      if (!(route in replies)) return server(path, init);
+      const n = ++counts[route];
+      if (n === 3) await held.promise;
+      if (n < 4) throw Error('cancelled');
+      return { status: 200, json: async () => replies[route] };
+    };
+    hooks.renderAll = () => { renderPlan(); renderInspector(); };
+    const check = async n => {
+      await turn();
+      for (let i = 0; i < 5; i++) hooks.renderAll();
+      await turn();
+      assert.deepEqual(Object.values(counts), [n, n, n]);
+    };
+    hooks.renderAll();
+    await check(1);
+    assert.ok(state.planProjectionFailedKey && state.batchPruneQuote.refusal && state.treeHistory.refusal);
+    failView = true;
+    await reread(true);
+    await check(1);
+    failView = false;
+    await reread(true);
+    await check(2);
+    await reread(true);
+    await check(3);
+    await reread(true);
+    held.resolve();
+    await check(4);
+    assert.equal(state.planProjection.after.basalAreaM2PerHa, 29);
+    assert.equal(state.batchPruneQuote.quote.eligibleCount, 2);
+    assert.equal(state.treeHistory.history.checkpoints[0].dbhCm, 21);
+    await reread(true);
+    await check(4);
   });
 });
