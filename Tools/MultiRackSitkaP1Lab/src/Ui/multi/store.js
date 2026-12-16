@@ -460,6 +460,11 @@
     ['MultiChipNoTransfer', 'MultiNoTransfer']];
   export const DEFAULT_REASON = 'Owner-selected felling';
 
+  // Readers requested by a render during a command wait for publication of the final frame, including a whole queue.
+  let idle = null;
+  let releaseIdle;
+  export function whenIdle() { return idle; }
+
   export const state = {
     view: null,
     inspection: null, // server payload of the inspected real-woodland survey (+ selectedTreeId), or null in normal play
@@ -480,7 +485,15 @@
     competitionTarget: null,
     competitionTag: null,
     competitionRequest: 0,
-    busy: false,
+    get busy() { return idle !== null; },
+    set busy(value) {
+      if (value && !idle) idle = new Promise(resolve => { releaseIdle = resolve; });
+      if (!value && idle) {
+        idle = null;
+        releaseIdle();
+        releaseIdle = null;
+      }
+    },
     queueRunning: false,
     mapPick: 0,
     cellPick: 0,

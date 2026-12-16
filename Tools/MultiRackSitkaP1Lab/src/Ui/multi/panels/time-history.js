@@ -68,7 +68,7 @@ import { showPane } from './work-plan.js';
   export async function refreshReviewPreview() {
     if (!state.view || state.lock) return;
     const req = ++state.previewRequest;
-    const outcome = await jsonCall('api/multi/year/preview-review', 'POST', { fence: currentFence() });
+    const outcome = await readOnlyPost('api/multi/year/preview-review', { fence: currentFence() });
     if (req !== state.previewRequest || state.lock) return;
     if (outcome.kind === 'ok' && outcome.payload && typeof outcome.payload.suggestedTargetYear === 'number') {
       state.reviewPreview = outcome.payload;

@@ -1,6 +1,6 @@
 // S0c provenance: api.js [L2] — section(s) 3, 5 from multi.js
 import { el, label, plural } from './dom.js';
-import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds } from './store.js';
+import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds, rootKey, whenIdle } from './store.js';
   // ---- talking to the local session process ---------------------------------------------------------------------------
 
   export function currentFence() {
@@ -14,12 +14,38 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     return { sessionId: view.sessionId, source: view.source, planStateRevision: view.planStateRevision };
   }
 
+  // Commands reserve busy synchronously. Reads already on the wire can finish in parallel, but the edit waits
+  // for their response headers (the server has checked the fence by then). Never replay or rebase a command.
+  const activeReads = new Map();
+  async function fencedFetch(path, init) {
+    const key = rootKey();
+    while (state.busy) await whenIdle();
+    if (key !== rootKey() || state.lock) throw new Error('Reading superseded');
+    const controller = new AbortController();
+    const cancelled = new Promise((_, reject) => {
+      controller.signal.addEventListener('abort', () => reject(new Error('Reading timed out')), { once: true });
+    });
+    const read = Promise.race([fetch(path, { ...init, signal: controller.signal }), cancelled]);
+    activeReads.set(read, controller);
+    try { return await read; }
+    finally { activeReads.delete(read); }
+  }
+
+  async function finishOlderReads() {
+    // Limit only the time an edit can be held up. A failed or stalled read must never cancel the edit.
+    const timeout = setTimeout(() => {
+      for (const controller of activeReads.values()) controller.abort();
+    }, 4000);
+    try { await Promise.allSettled(activeReads.keys()); }
+    finally { clearTimeout(timeout); }
+  }
+
   // CCF-2D-UI-REDESIGN: a read-only POST (projection / timeline) that carries the caller's fence but never returns a view.
   // It never locks the page: a refusal only means the reading is stale or unavailable.
   export async function readOnlyPost(path, body) {
     let response;
     try {
-      response = await fetch(path, { method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
+      response = await fencedFetch(path, { method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     } catch (failure) {
       return { kind: 'transport', detail: String((failure && failure.message) || failure) };
@@ -46,7 +72,9 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     }
     let response;
     try {
-      response = await fetch(path, init);
+      const reading = path === 'api/multi/competition' || path === 'api/multi/cell';
+      if (body !== undefined && !reading && activeReads.size) await finishOlderReads();
+      response = await (reading ? fencedFetch(path, init) : fetch(path, init));
     } catch (failure) {
       return { kind: 'transport', detail: String((failure && failure.message) || failure) };
     }
@@ -71,7 +99,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     if (!fence) return { kind: 'transport', detail: 'no view' };
     let response;
     try {
-      response = await fetch('api/multi/scots-pine/tree', {
+      response = await fencedFetch('api/multi/scots-pine/tree', {
         method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fence, areaId, treeId }),
       });
@@ -92,7 +120,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     if (!fence) return { kind: 'transport', detail: 'no view' };
     let response;
     try {
-      response = await fetch('api/multi/birch-alder/tree', {
+      response = await fencedFetch('api/multi/birch-alder/tree', {
         method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fence, areaId, treeId }),
       });
