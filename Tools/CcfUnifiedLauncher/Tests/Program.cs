@@ -8,7 +8,11 @@ if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
 int passed = 0;
 void Check(bool ok, string description)
 {
-    if (!ok) throw new Exception("FAIL " + description);
+    if (!ok)
+    {
+        Console.Error.WriteLine("FAIL " + description); // Descriptions are fixed text, never an address.
+        throw new Exception("Check failed");
+    }
     Console.WriteLine($"PASS {++passed} {description}");
 }
 
@@ -37,6 +41,8 @@ Check(address.AllowsResource(root + "api/multi/stand?lanes=A%2CB") && address.Is
     "encoded lane query and table skip link");
 foreach (string bad in new[] { origin, origin + "/s/other/multi", root + "../x", root + "%2e%2e/x", root + "a\\..\\b", "file:///test", "https://example.org" })
     Check(!address.AllowsResource(bad), $"blocked resource {++n}");
+foreach (string bad in new[] { "multi/other", "multiX", "multi?unlock=builder", "" })
+    Check(!address.IsPage(root + bad), $"blocked page {++n}");
 Check(SessionAddress.Failure(2, false).Contains("saved games") && SessionAddress.Failure(3, false).Contains("connection")
     && SessionAddress.Failure(64, false).Contains("match"), "distinct exit messages");
 
@@ -45,7 +51,13 @@ string install = Path.Combine(temp, "read only");
 string data = Directory.CreateDirectory(Path.Combine(temp, "my data")).FullName;
 string server = Directory.CreateDirectory(Path.Combine(install, "Server")).FullName;
 Directory.CreateDirectory(Path.Combine(install, "UnityPlayer"));
-var app = new Children(install, data, Interrupt);
+int? politeExit = null;
+var app = new Children(install, data, child =>
+{
+    // Finish well inside the four-second limit, so a timed kill cannot pass as a polite stop.
+    Interrupt(child);
+    if (child.WaitForExit(3000)) politeExit = child.ExitCode;
+});
 var prefs = new Preferences(data);
 string copy = Path.Combine(data, "preferences.json");
 try
@@ -150,6 +162,7 @@ try
     Task<bool> intentional = app.WaitForServerExitAsync();
     await app.CloseAsync();
     Check(await finalWalk != 0 && !app.HasSession && !app.ManagementLocked, "close ends an active walk and releases its lock");
+    Check(politeExit == 0, "real server stops politely when asked");
     Check(!await intentional, "normal stop does not trigger unexpected death");
     Check(new[] { pid, lastPid, serverPid, restartedPid }.All(id => !Directory.Exists("/proc/" + id)), "zero owned children left");
 }

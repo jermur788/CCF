@@ -2,6 +2,10 @@
 param([Parameter(Mandatory=$true)][string]$Folder)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+Add-Type -Namespace CcfSmoke -Name Native -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+public static extern IntPtr FindWindowW(string className, string title);
+'@
 if (Get-Process CCFSimulator -ErrorAction SilentlyContinue) { throw 'Close CCF Simulator first.' }
 $stage = Join-Path $env:TEMP ('CCF smoke ' + [guid]::NewGuid())
 $player = Join-Path $stage 'UnityPlayer'
@@ -71,7 +75,8 @@ public class SmokeWalk {
     }
 }
 '@
-    foreach ($mode in 'close','kill') {
+    # The crash check comes first, so a problem with the close dialog cannot hide its result.
+    foreach ($mode in 'kill','close') {
         $owned = @{}
         if (Test-Path $marker) { Remove-Item $marker }
         $launcher = Start-Process (Join-Path $stage 'CCFSimulator.exe') -PassThru
@@ -94,14 +99,16 @@ public class SmokeWalk {
             $launcher.Kill()
         } else {
             if (!$launcher.CloseMainWindow()) { throw 'Could not request close' }
-            $dialogTitle = [System.Windows.Automation.PropertyCondition]::new(
-                [System.Windows.Automation.AutomationElement]::NameProperty, 'Close CCF Simulator?')
             Wait-ForCondition {
-                $dialog = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst(
-                    [System.Windows.Automation.TreeScope]::Children, $dialogTitle)
-                if ($dialog -and $dialog.Current.ProcessId -eq $launcher.Id) {
-                    $yes = Find-Control $dialog '6' # Win32 IDYES
-                    if ($yes) { Invoke-Control $yes; return $true }
+                # The main window owns this message box, so UI Automation does not list it under the desktop.
+                # Find the window itself instead. #32770 is the Win32 dialog class.
+                $handle = [CcfSmoke.Native]::FindWindowW('#32770', 'Close CCF Simulator?')
+                if ($handle -ne [IntPtr]::Zero) {
+                    $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+                    if ($dialog.Current.ProcessId -eq $launcher.Id) {
+                        $yes = Find-Control $dialog '6' # Win32 IDYES
+                        if ($yes) { Invoke-Control $yes; return $true }
+                    }
                 }
             } 'close confirmation'
         }

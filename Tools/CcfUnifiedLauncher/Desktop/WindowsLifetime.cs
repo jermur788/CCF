@@ -31,6 +31,10 @@ internal static class WindowsLifetime
         new Application().Run(new Home());
     }
 
+    // Interrupt makes this process ignore Ctrl+C, and new children inherit that choice.
+    // Undo it before each server start, or a second server would ignore its polite stop.
+    public static void LetChildrenHearInterrupt() => SetConsoleCtrlHandler(0, false);
+
     // CreateNoWindow gives the console server a private, invisible console.
     // Send Ctrl+C there alone. Never broadcast to the terminal that started us.
     public static void Interrupt(Process child)

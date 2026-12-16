@@ -46,13 +46,17 @@ internal sealed class ManagementView : WebView2
         settings.IsPasswordAutosaveEnabled = false;
         settings.IsGeneralAutofillEnabled = false;
         settings.AreHostObjectsAllowed = false;
+        // Only one local page can load. Never offer its private address to SmartScreen.
+        settings.IsReputationCheckingRequired = false;
 
         web.NewWindowRequested += (_, e) => e.Handled = true;
         web.DownloadStarting += (_, e) => e.Cancel = true;
         web.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
         web.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
         web.FrameNavigationStarting += (_, e) => e.Cancel = true;
-        web.NavigationStarting += (_, e) => e.Cancel = !address.IsPage(e.Uri);
+        // A reload would also restore the settings saved when this view opened, over newer ones.
+        web.NavigationStarting += (_, e) =>
+            e.Cancel = !address.IsPage(e.Uri) || e.NavigationKind == CoreWebView2NavigationKind.Reload;
         web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
         web.WebResourceRequested += (_, e) =>
         {

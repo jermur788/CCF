@@ -8,7 +8,7 @@ public sealed class Preferences(string directory)
     private const int Limit = 1024 * 1024;
     private static readonly string[] Keys =
     [
-        "ccf.multi.tutorial.v1", "ccf.multi.demo1.builder-unlock.v1", "ccf.multi.tutorialDockCollapsed",
+        "ccf.multi.tutorial.v1", "ccf.multi.demo1.builder-unlock.v1",
         "ccf-theme", "ccf-view-brightness", "ccf-inspect-contrast", "ccf-encyclopedia-depth", "ccf-encyclopedia-seen"
     ];
 

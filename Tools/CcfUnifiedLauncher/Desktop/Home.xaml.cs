@@ -75,6 +75,7 @@ public partial class Home : Window
         {
             if (session == null)
             {
+                WindowsLifetime.LetChildrenHearInterrupt();
                 var result = await children.StartServerAsync();
                 if (closing) return;
                 if (result.Address == null)
@@ -177,6 +178,7 @@ public partial class Home : Window
             "Close CCF Simulator?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
         closing = true;
+        Title = "Closing CCF Simulator…";
         IsEnabled = false;
         // Return from WPF's Closing callback before requesting the final close.
         await Task.Yield();
