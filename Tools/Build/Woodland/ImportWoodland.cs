@@ -1,0 +1,169 @@
+#if UNITY_EDITOR
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+// Stage in an Editor folder for import only. All writes stay in the new art folder.
+public static class ImportWoodland
+{
+    const string Root = "Assets/ForestPrototype/Art/WoodlandUpgrade/";
+    const string Shared = Root + "Resources/Woodland/";
+
+    static Texture2D Map(string relative, bool normal = false, bool data = false, float cutout = 0)
+    {
+        string path = Root + relative;
+        var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+        if (!importer) throw new FileNotFoundException(path);
+        importer.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+        importer.sRGBTexture = !normal && !data;
+        importer.mipmapEnabled = true;
+        importer.wrapMode = TextureWrapMode.Repeat;
+        importer.mipMapsPreserveCoverage = cutout > 0;
+        importer.alphaIsTransparency = cutout > 0;
+        importer.alphaTestReferenceValue = cutout;
+        importer.maxTextureSize = 2048;
+        importer.anisoLevel = 8;
+        importer.filterMode = FilterMode.Trilinear;
+        importer.textureCompression = TextureImporterCompression.CompressedHQ;
+        if (AssetDatabase.WriteImportSettingsIfDirty(path)) AssetDatabase.ImportAsset(path);
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+    }
+
+    static Mesh[] Model(string relative)
+    {
+        var path = Root + relative;
+        var importer = (ModelImporter)AssetImporter.GetAtPath(path);
+        if (!importer) throw new FileNotFoundException(path);
+        importer.importAnimation = false;
+        importer.animationType = ModelImporterAnimationType.None;
+        importer.importCameras = importer.importLights = importer.addCollider = false;
+        importer.materialImportMode = ModelImporterMaterialImportMode.None;
+        importer.importNormals = ModelImporterNormals.Import;
+        importer.importTangents = ModelImporterTangents.CalculateMikk;
+        importer.bakeAxisConversion = true;
+        importer.isReadable = false;
+        if (AssetDatabase.WriteImportSettingsIfDirty(path)) AssetDatabase.ImportAsset(path);
+        var meshes = AssetDatabase.LoadAllAssetsAtPath(path).OfType<Mesh>().ToArray();
+        foreach (Mesh mesh in meshes)
+            Debug.Log($"WORKSHOP {relative} {mesh.name} {mesh.subMeshCount} submeshes " +
+                $"min={mesh.bounds.min:F3} max={mesh.bounds.max:F3} color={mesh.HasVertexAttribute(VertexAttribute.Color)}");
+        return meshes;
+    }
+
+    static Material Surface(string relative, string shaderName, Texture baseMap, Texture normal, float relief,
+        Color tint, float smoothness, float cutout = 0)
+    {
+        Shader shader = Shader.Find(shaderName);
+        if (!shader || ShaderUtil.ShaderHasError(shader)) throw new InvalidOperationException(shaderName);
+        string path = Root + relative + ".mat";
+        var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (material == null)
+        {
+            material = new Material(shader);
+            AssetDatabase.CreateAsset(material, path);
+        }
+        material.shader = shader;
+        material.enableInstancing = true;
+        material.SetColor("_BaseColor", tint);
+        material.SetTexture("_BaseMap", baseMap);
+        material.SetTexture("_BumpMap", normal);
+        material.SetFloat("_BumpScale", relief);
+        material.SetFloat("_Smoothness", smoothness);
+        material.SetFloat("_Cull", cutout > 0 ? 0 : 2);
+        material.SetFloat("_AlphaClip", cutout > 0 ? 1 : 0);
+        material.SetFloat("_Cutoff", cutout);
+        material.doubleSidedGI = cutout > 0;
+        material.SetOverrideTag("RenderType", cutout > 0 ? "TransparentCutout" : "Opaque");
+        material.renderQueue = (int)(cutout > 0 ? RenderQueue.AlphaTest : RenderQueue.Geometry);
+        if (cutout > 0) material.EnableKeyword("_ALPHATEST_ON");
+        else material.DisableKeyword("_ALPHATEST_ON");
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
+    static MeshRenderer Part(Transform parent, Mesh mesh, params Material[] materials)
+    {
+        if (mesh.subMeshCount != materials.Length || !mesh.HasVertexAttribute(VertexAttribute.Tangent))
+            throw new InvalidOperationException("Missing tangents or unexpected slots on " + mesh.name);
+        var child = new GameObject(mesh.name);
+        child.transform.SetParent(parent, false);
+        child.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var renderer = child.AddComponent<MeshRenderer>();
+        renderer.sharedMaterials = materials;
+        return renderer;
+    }
+
+    public static void Trees()
+    {
+        const string shader = "CCF/Woodland/Spruce";
+        var bark = Surface("Sitka/Bark", shader, Map("Sitka/Bark006_2K-JPG_Color.jpg"),
+            Map("Sitka/Bark006_2K-JPG_NormalGL.jpg", normal: true), .88f, new Color(1f,.96f,.9f), .38f);
+        bark.SetTexture("_Roughness", Map("Sitka/Bark006_2K-JPG_Roughness.jpg", data: true));
+        bark.SetTextureScale("_BaseMap", new Vector2(1, 1.65f));
+        var sprays = Surface("Sitka/Needles", shader, Map("Sitka/Sprays.png", cutout: .45f),
+            Map("Sitka/SpraysNormal.png", normal: true), .68f, new Color(.99f,.94f,1f), .14f, .45f);
+
+        // Horizontal sections of the original 24-sided stem tubes in metres.
+        Form("Interior", 22, 3.42f, new Keyframe(.99f,.397f), new Keyframe(1.55f,.372f),
+            new Keyframe(2.68f,.350f), new Keyframe(4.94f,.315f), new Keyframe(8.4f,.263f));
+        Form("Edge", 22, 4.29f, new Keyframe(1.08f,.485f), new Keyframe(1.81f,.459f),
+            new Keyframe(2.77f,.440f), new Keyframe(5.16f,.395f), new Keyframe(8.35f,.335f));
+        Form("Open", 20, 5.06f, new Keyframe(.97f,.5f), new Keyframe(1.30f,.490f),
+            new Keyframe(2.85f,.453f), new Keyframe(4.40f,.420f), new Keyframe(7.5f,.352f));
+        AssetDatabase.SaveAssets();
+        Debug.Log("WOODLAND_ASSETS_TREES_PASS");
+
+        void Form(string form, float height, float radius, params Keyframe[] profile)
+        {
+            string model = "Sitka/sitka-spruce-" + form.ToLowerInvariant() + "-pass7";
+            var meshes = Model(model + ".fbx");
+            var trunk = meshes.Single(m => m.name == "Trunk");
+            var crown = meshes.Single(m => m.name == "Crown");
+            if (Mathf.Abs(trunk.bounds.min.y + .05f) > .001f || Mathf.Abs(crown.bounds.max.y - height) > .001f
+                || meshes.Any(m => !m.HasVertexAttribute(VertexAttribute.Color)))
+                throw new InvalidOperationException("Check workshop units, pivots or colours for " + form);
+            var root = new GameObject("Sitka" + form);
+            try
+            {
+                var fit = root.AddComponent<WoodlandSpruce>();
+                fit.sourceHeight = height;
+                fit.sourceRadius = radius;
+                fit.stemDiameter = new AnimationCurve(profile);
+                for (int i = 0; i < profile.Length; i++)
+                {
+                    AnimationUtility.SetKeyLeftTangentMode(fit.stemDiameter, i, AnimationUtility.TangentMode.Linear);
+                    AnimationUtility.SetKeyRightTangentMode(fit.stemDiameter, i, AnimationUtility.TangentMode.Linear);
+                }
+                var parts = new List<Renderer>();
+                var group = root.AddComponent<LODGroup>();
+                LOD Level(Transform pivot, Mesh[] source, float threshold)
+                {
+                    var wood = Part(pivot, source.Single(m => m.name == "Trunk"), bark);
+                    var needles = Part(pivot, source.Single(m => m.name == "Crown"), bark, sprays);
+                    parts.Add(wood);
+                    parts.Add(needles);
+                    return new LOD(threshold, new Renderer[] { wood, needles });
+                }
+                LOD Reduced(string level, float threshold)
+                {
+                    var pivot = new GameObject(level).transform;
+                    pivot.SetParent(root.transform, false);
+                    return Level(pivot, Model(model + "-" + level + ".fbx"), threshold);
+                }
+                group.SetLODs(new[] { Level(root.transform, meshes, .80f), Reduced("mid", .32f), Reduced("far", .01f) });
+                // Keep near detail at walking height. The PC quality tier already doubles LOD bias.
+                group.localReferencePoint = Vector3.up * (height * .30f);
+                group.size = height * .48f;
+                fit.parts = parts.ToArray();
+                PrefabUtility.SaveAsPrefabAsset(root, Shared + root.name + ".prefab", out bool saved);
+                if (!saved) throw new InvalidOperationException("Failed to save " + form);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+    }
+}
+#endif

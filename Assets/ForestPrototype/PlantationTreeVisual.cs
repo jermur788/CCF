@@ -18,6 +18,7 @@ public sealed class PlantationTreeVisual : MonoBehaviour
     private Assembly assembly;
     private string assemblyKey;
     private LODGroup group;
+    private WoodlandSpruce spruce;
     private readonly List<PlantationWorldCapsule> worldContacts = new List<PlantationWorldCapsule>();
     private bool[] retained;
     private float lastScale = -1f;
@@ -54,18 +55,39 @@ public sealed class PlantationTreeVisual : MonoBehaviour
         }
         string key = catalog.GetEntityId() + ":" + baseIndex + ":" + new string(mask)
             + (RetainedBranchCount == mask.Length ? "" : healed ? ":healed" : ":recent");
-        bool changed = key != assemblyKey;
-        if (changed)
+        bool useWorkshop = Application.isPlaying && IsUnprunedYoung;
+        bool changed = useWorkshop ? spruce == null || !spruce.gameObject.activeSelf : key != assemblyKey;
+        if (useWorkshop)
         {
-            ReleaseAssembly();
-            if (!Cache.TryGetValue(key, out assembly))
+            if (spruce == null) spruce = WoodlandSpruce.Create(tree, transform);
+            if (assembly != null)
             {
-                assembly = BuildAssembly(healed);
-                Cache.Add(key, assembly);
+                group.enabled = false;
+                foreach (LOD level in group.GetLODs())
+                    foreach (Renderer part in level.renderers) part.gameObject.SetActive(false);
+                ReleaseAssembly();
             }
-            assembly.users++;
-            assemblyKey = key;
-            BindRenderers();
+            spruce.gameObject.SetActive(true);
+            spruce.Fit(tree, scale);
+        }
+        else
+        {
+            // A recorded lift must still remove entire branch systems and show
+            // the right scars. Never layer those renderers over the intact tree.
+            if (spruce != null) spruce.gameObject.SetActive(false);
+            if (key != assemblyKey)
+            {
+                ReleaseAssembly();
+                if (!Cache.TryGetValue(key, out assembly))
+                {
+                    assembly = BuildAssembly(healed);
+                    Cache.Add(key, assembly);
+                }
+                assembly.users++;
+                assemblyKey = key;
+                BindRenderers();
+                group.enabled = true;
+            }
         }
         Matrix4x4 matrix = transform.localToWorldMatrix;
         if (changed || lastScale != scale || matrix != lastMatrix || lastUnpruned != IsUnprunedYoung)
