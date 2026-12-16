@@ -134,6 +134,31 @@ async function play({ url }) {
     assert.equal(await page.locator('[data-refusal-code]:visible').count(), 0);
     await check('ordered-edits');
 
+    // A read can also finish *between* pointer down and up. Replacing the order table then loses the click.
+    await hold([projection, quote]);
+    await button(2).click();
+    await held();
+    const target = button(3);
+    await target.scrollIntoViewIfNeeded();
+    const pressed = await target.elementHandle();
+    const box = await pressed.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await release(0);
+    await release(1);
+    await page.waitForFunction(() => {
+      const { state: s, rootKey } = probe.store;
+      return s.planProjection?.planStateRevision === s.view.planStateRevision &&
+        s.batchPruneQuote?.key === rootKey() && Boolean(s.batchPruneQuote.quote);
+    });
+    const stillPressed = await pressed.evaluate(node => node.isConnected && node.matches(':active'));
+    await page.mouse.up();
+    assert.ok(stillPressed, 'read detached or moved the pressed disposition button');
+    await page.waitForFunction(() => !probe.store.state.busy);
+    assert.equal(await target.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.evaluate(path => probe.requests.filter(r => r.route === path).length, edit), 4);
+    await check('click-across-repaint');
+
     const preview = 'extend-treatment/preview';
     const ready = () => page.waitForFunction(() => {
       const { state, rootKey } = probe.store, et = state.extendTreatment;

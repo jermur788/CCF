@@ -1062,7 +1062,13 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
     if (pendingEmpty.length > 0 && pendingCount > 0) {
       pendingSections.push(el('p', { class: 'small-note plan-empty-racks' }, 'No pending orders in ' + pendingEmpty.join(', ') + '.'));
     }
-    byId('pending-areas').replaceChildren(...pendingSections);
+    // A background reading can arrive between pointer down and up. Replacing an unchanged button loses that click.
+    // Order actions are delegated to the parent, so identical sections can keep their existing controls.
+    const pending = byId('pending-areas');
+    if (pending.children.length !== pendingSections.length ||
+        pendingSections.some((section, i) => !section.isEqualNode?.(pending.children[i]))) {
+      pending.replaceChildren(...pendingSections);
+    }
     const approve = byId('approve');
     approve.textContent = label('MultiApprove') + ' · ' + plural(pendingCount, 'order', 'orders');
     approve.hidden = pendingCount === 0 || plan !== null;
