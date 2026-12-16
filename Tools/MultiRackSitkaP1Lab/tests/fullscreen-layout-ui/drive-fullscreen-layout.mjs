@@ -60,6 +60,12 @@ class Cdp {
       ws.addEventListener('error', () => reject(new Error('websocket failed')), { once: true });
     });
     const cdp = new Cdp(ws);
+    const disconnect = () => {
+      for (const { reject } of cdp.pending.values()) reject(new Error('CDP socket closed'));
+      cdp.pending.clear();
+    };
+    ws.addEventListener('close', disconnect);
+    ws.addEventListener('error', disconnect);
     ws.addEventListener('message', (event) => {
       const message = JSON.parse(event.data);
       if (message.id && cdp.pending.has(message.id)) {
@@ -71,10 +77,12 @@ class Cdp {
     return cdp;
   }
   send(method, params = {}) {
+    if (this.ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('CDP socket unavailable'));
     const id = ++this.id;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.ws.send(JSON.stringify({ id, method, params }));
+      try { this.ws.send(JSON.stringify({ id, method, params })); }
+      catch (error) { this.pending.delete(id); reject(error); }
     });
   }
   close() { try { this.ws.close(); } catch { /* ignore */ } }
@@ -93,13 +101,29 @@ async function launch(width, height) {
   mkdirSync(profile, { recursive: true });
   const child = spawn(EDGE, [...chromiumLaunchArgs(width, height), '--remote-debugging-port=' + port,
     '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore', detached: false });
-  let target = null;
-  for (let attempt = 0; attempt < 200 && !target; attempt++) {
-    await sleep(100);
-    try { target = (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()).find((t) => t.type === 'page'); } catch { /* wait */ }
+  try {
+    let target = null;
+    for (let attempt = 0; attempt < 200 && !target; attempt++) {
+      await sleep(100);
+      try { target = (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()).find((t) => t.type === 'page'); } catch { /* wait */ }
+    }
+    if (!target) throw new Error('Edge did not expose a page target');
+    return { cdp: await Cdp.connect(target.webSocketDebuggerUrl), child, profile };
+  } catch (error) {
+    await stopBrowser(child, profile);
+    throw error;
   }
-  if (!target) { try { child.kill('SIGKILL'); } catch { /* ignore */ } throw new Error('Edge did not expose a page target'); }
-  return { cdp: await Cdp.connect(target.webSocketDebuggerUrl), child, profile };
+}
+
+async function stopBrowser(child, profile) {
+  if (child.exitCode === null && child.signalCode === null) {
+    const exited = new Promise(resolve => child.once('exit', () => resolve(true)));
+    if (!await Promise.race([exited, sleep(800)])) {
+      child.kill('SIGKILL');
+      if (!await Promise.race([exited, sleep(2000)])) throw new Error('Browser did not exit');
+    }
+  }
+  rmSync(profile, { recursive: true, force: true, maxRetries: 2 });
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -560,11 +584,11 @@ async function runWithUrl() {
         `${JSON.stringify(planLeaks.slice(0, 4))}; History drawer ${historyLeaks.length} raw IDs ${JSON.stringify(historyLeaks.slice(0, 4))}`);
     } catch (error) { gate('M1', 'Demo 1 hides quote/cash UI while Money-On Work Plan and History show zero raw tree IDs', false, 'check error: ' + error.message); }
   } finally {
-    try { await cdp.send('Browser.close'); } catch { /* ignore */ }
+    // Chromium can close the socket before acknowledging Browser.close, or leave it open without a reply.
+    try { await Promise.race([cdp.send('Browser.close'), sleep(2000)]); }
+    catch (error) { info('Browser teardown: ' + error.message); }
     cdp.close();
-    await sleep(800);
-    try { child.kill(); } catch { /* ignore */ }
-    try { rmSync(profile, { recursive: true, force: true }); } catch { /* ignore */ }
+    await stopBrowser(child, profile);
   }
 }
 
