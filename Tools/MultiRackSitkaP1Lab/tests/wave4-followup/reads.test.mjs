@@ -78,7 +78,7 @@ test('F-02 Re-read retries missing readings once at the same revision and ignore
   const queue = competitionRaceRig(t);
   await queue(async () => {
     const server = fetch;
-    const stage4 = { models: { adultModelVersion: 1 }, areas: [], pendingPrunes: [], approvedPrunes: [] };
+    const stage4 = { models: { adultModelVersion: 1 }, areas: [], pruneLog: [], pendingPrunes: [], approvedPrunes: [] };
     state.stage4 = stage4;
     document.body.getAttribute = name => name === 'data-plan-overlay' ? 'open' : null;
     const replies = {
