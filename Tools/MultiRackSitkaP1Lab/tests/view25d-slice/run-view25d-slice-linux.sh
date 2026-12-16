@@ -6,7 +6,7 @@
 #      the shared opening-introduction helper, the walking path / gravel road layer, the Option 3 countryside surround,
 #      and the playtest fixes: realistic Sitka / oak / beech, earthy central rack vs outside gravel, hedge entrance, badges,
 #      plus the nav / regen slice: Regeneration light overlay, no procedural flash, strategy-game camera controls, and the
-#      Crop Tree inspection inside the stand view; U26 Hedgerow Foundation banks; U27 Sitka spruce Pass 7 (3 single-tier forms);
+#      Crop Tree inspection inside the stand view; U26 Earth-and-stone hedgerow banks; U27 Sitka spruce Pass 7 (3 single-tier forms);
 #      U28 sessile oak Pass 5 (woodland + open-grown masters, COLOR_0 preservation, Option (a) open-grown scaling);
 #      U29 European beech Pass 5 (woodland + open-grown, one full-quality tier); U30 per-mount scene material reuse;
 #      U31 oak and Sitka stem joints in stand and inspection copies);
@@ -76,8 +76,8 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   run_unit U24 test-camera-controls.mjs
   # Crop Tree inspection inside the stand view (2026-12-08): fly-in, exact fade restore, disposal over 20 cycles.
   run_unit U25 test-instand-inspection.mjs
-  # Hedgerow Foundation banks (2026-12-09): HEDGEBANK payload, alpha-to-coverage foliage, bank layout through the hedgerow
-  # trees, end-caps, ground contact, LOD, disposal and the adapter lifecycle.
+  # Earth-and-stone hedgerow banks (Pass 2): HEDGEBANK payload, alpha-to-coverage foliage, bank layout through the hedgerow
+  # trees, end-caps, ground contact, single-tier culling, disposal and the adapter lifecycle.
   run_unit U26 test-hedgerow-foundation.mjs
   # Sitka spruce Pass 7 (2026-12-14): three single-tier full-detail GLBs, deduplicated 1k/2k PNGs, exact manifest refs,
   # +X edge facing, cold-mount deadwood guard, picking / diagnostics, TREES failure fallback.

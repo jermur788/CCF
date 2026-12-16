@@ -85,9 +85,15 @@ END_MARK = '// ==== END GENERATED TREES PAYLOAD ==== //'
 VARIANTS = ('mature', 'dominant', 'suppressed')
 GLB_IMAGE_PREFIX = 'glb-image:'
 BEECH_IMAGE_PREFIX = GLB_IMAGE_PREFIX
-# Every other generated block of geometry.js and the provenance file that pins its bytes (--check proves them unchanged).
+# The Foundation hedgebank sidecar predates the locked Pass 2 workshop. Pin its replacement independently here.
+HEDGEBANK_PASS2 = {
+    'generatedBlockBytes': 4983018,
+    'generatedBlockSha256': 'f6ebdc6f2014ec06dddd25367addddb222251fdeab22d401c52a5b148766ebcf',
+}
+
+# Every other generated block of geometry.js and the source of its byte pin.
 OTHER_BLOCKS = (('ASSET', 'provenance.json'), ('GROUND', 'ground-provenance.json'), ('PINE', 'pine-provenance.json'),
-                ('HEDGEROW', 'hedgerow-provenance.json'), ('HEDGEBANK', 'hedgebank-provenance.json'),
+                ('HEDGEROW', 'hedgerow-provenance.json'), ('HEDGEBANK', 'pack-trees.py (Pass 2)'),
                 ('DEADWOOD', 'deadwood-provenance.json'), ('REGEN', 'regen-provenance.json'))
 # The one tier the block ships (lod0_only()).
 SHIPPED_LODS = (0,)
@@ -1765,14 +1771,17 @@ def block_text(text, name):
 
 
 def check_other_blocks(text):
-    """Every non-TREES generated block still matches the SHA-256 / size pinned in its own provenance file (byte-identical), and
+    """Every non-TREES generated block still matches the SHA-256 / size pinned for it (byte-identical), and
     the blocks keep their order (REGEN last)."""
     results = []
     for name, prov_file in OTHER_BLOCKS:
-        prov = json.loads(open(os.path.join(HERE, prov_file), 'rb').read())
+        if name == 'HEDGEBANK':
+            pin = HEDGEBANK_PASS2
+        else:
+            pin = json.loads(open(os.path.join(HERE, prov_file), 'rb').read())['output']
         block = block_text(text, name)
         raw = block.encode('utf-8') if block is not None else b''
-        good = block is not None and pa.sha256(raw) == prov['output']['generatedBlockSha256'] and len(raw) == prov['output']['generatedBlockBytes']
+        good = block is not None and pa.sha256(raw) == pin['generatedBlockSha256'] and len(raw) == pin['generatedBlockBytes']
         results.append((name, prov_file, good, pa.sha256(raw), len(raw)))
     order = [text.find('// ==== BEGIN GENERATED %s PAYLOAD' % n) for n in ('ASSET', 'GROUND', 'PINE', 'TREES', 'HEDGEROW', 'HEDGEBANK', 'DEADWOOD', 'REGEN')]
     ordered = all(a >= 0 for a in order) and order == sorted(order) and text.endswith('// ==== END GENERATED REGEN PAYLOAD ==== //\n')

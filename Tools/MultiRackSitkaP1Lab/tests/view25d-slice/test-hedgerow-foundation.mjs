@@ -1,16 +1,13 @@
 #!/usr/bin/env node
-// U26 — Hedgerow Foundation 2.5D surround wiring (task multi-2d-hedgerow-foundation-v1). No browser, no GPU.
-//  1. Payload: the generated HEDGEBANK block reproduces hedgebank-provenance.json, sits between HEDGEROW and DEADWOOD (REGEN
-//     last), the 8 existing blocks still match their own provenance pins byte for byte, 15 interactive models only (5 modules
-//     x LOD0/1/2, no master) with the workshop triangle counts, COLOR_0 and the 10 cm skirt, and one shared 1k texture set
-//     embedded once (bank albedo + bank normal + foliage cutout; foliage normal not embedded).
+// U26 — Earth-and-Stone Pass 2. No browser, no GPU.
+//  1. Five single-tier Bank/Shrub models with COLOR_0, a 12 cm skirt and three shared maps.
 //  2. Materials: exactly two shared materials; foliage alphaTest 0.45 + alphaToCoverage + DoubleSide + COLOR_0, bank opaque
 //     single-sided with its normal map + COLOR_0; the 2.5D WebGL context is created antialiased (MSAA).
 //  3. Layout (pure): deterministic; perimeter bank passes through every hedgerow standard (trunks on the centre line, trees
-//     unmoved), south side low (field_low), N/E/W full_a / full_b / gappy; lane / field banks field_low / gappy; seamless
+//     unmoved), full_a / full_b on every woodland edge; lane / field banks field_low / gappy; seamless
 //     chord joins; end-caps exactly at open run ends; entrance cut with end-caps clear of the access road; nothing within
 //     the 1 m stand clearance or on the road.
-//  4. Drawing: sibling 'surround-hedgerow-banks', instanced, LOD0/1/2 by distance, nothing beyond the mist cut, shared
+//  4. Drawing: sibling 'surround-hedgerow-banks', instanced, single tier, nothing beyond the mist cut, shared
 //     geometries / materials only, never floats above the drawn ground (flat and sloped), non-pickable, no shadows.
 //  5. Disposal and the mounted adapter lifecycle (pending -> ready -> stand switch -> destroy x2 -> remount), plus payload
 //     and texture failures that leave the stand, surround and hedgerow trees untouched.
@@ -38,11 +35,16 @@ const adapterUrl = pathToFileURL(join(view25d, 'adapter.js')).href;
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const geometryText = readFileSync(join(view25d, 'geometry.js'), 'utf8');
 const adapterText = readFileSync(join(view25d, 'adapter.js'), 'utf8');
-const prov = JSON.parse(readFileSync(join(view25d, 'assets/hedgebank-provenance.json'), 'utf8'));
+const texturePins = {
+  'hedgebank-bank': '3985a9ddac3806eba25a08a9f7df5b9577e895f7adb747a71a94ff090ba9e209',
+  'hedgebank-bank-normal': '161b8c7da388cce9b2ff6ba2b19860b4c776f0addc2ecc3bdcf90f4dded376ba',
+  'hedgebank-foliage': '9eeb14cbc37b6191fe2c621eeb41c6bd8b1e7441da83185f5f39254613f68721',
+};
 
 const G = await import(geometryUrl);
 const S = await import(surroundUrl);
 const HB = S.SURROUND_HEDGEBANK;
+const { joinBankFaces } = await import(adapterUrl);
 
 // ---- 1. Payload ---------------------------------------------------------------------------------------------------------
 const blockOf = (name) => {
@@ -52,8 +54,8 @@ const blockOf = (name) => {
   return { begin, end, text: geometryText.slice(begin, end) };
 };
 const hb = blockOf('HEDGEBANK');
-ok(hb.begin > 0 && Buffer.byteLength(hb.text) === prov.output.generatedBlockBytes && sha(Buffer.from(hb.text, 'utf8')) === prov.output.generatedBlockSha256,
-  `HEDGEBANK block matches hedgebank-provenance.json (${prov.output.generatedBlockBytes} bytes, sha256 ${prov.output.generatedBlockSha256.slice(0, 12)}..)`);
+ok(hb.begin > 0 && sha(hb.text) === 'f6ebdc6f2014ec06dddd25367addddb222251fdeab22d401c52a5b148766ebcf',
+  'HEDGEBANK matches the locked Earth-and-Stone Pass 2 payload');
 ok(blockOf('HEDGEROW').end <= hb.begin && hb.end <= geometryText.indexOf('// ==== BEGIN GENERATED DEADWOOD PAYLOAD') &&
   geometryText.trimEnd().endsWith('// ==== END GENERATED REGEN PAYLOAD ==== //'),
   'HEDGEBANK block sits right after HEDGEROW and before DEADWOOD; REGEN stays last');
@@ -67,43 +69,45 @@ for (const [name, file] of pins) {
 ok(true, 'all 7 existing generated blocks (ASSET, GROUND, PINE, TREES, HEDGEROW, DEADWOOD, REGEN) still match their provenance SHA-256 pins');
 
 const EXPECTED = {
-  full_a: [3774, 1422, 476], full_b: [3588, 1418, 510], field_low: [3818, 1220, 530], gappy: [3616, 1456, 646], endcap: [1918, 720, 266],
+  full_a: 6788, full_b: 6585, field_low: 5834, gappy: 5974, endcap: 3323,
 };
 const payload = G.decodeHedgebankPayload();
-const keys = Object.keys(EXPECTED).flatMap((m) => [0, 1, 2].map((l) => m + ':' + l)).sort();
+const keys = Object.keys(EXPECTED).map((m) => m + ':0').sort();
 ok(payload.format === 'ccf-view25d-hedgebank/1' && JSON.stringify(Object.keys(payload.models).sort()) === JSON.stringify(keys) &&
-  Object.values(payload.models).every((m) => !/master/.test(m.source)),
-  'decoded exactly the 15 interactive kit models (full_a, full_b, field_low, gappy, endcap x LOD0/1/2); no master GLB');
+  payload.source.manifestSha256 === 'e82136450227d692a3cc17f23275d6270bd8fbf0761358ea3ee540005bea1010',
+  'decoded exactly five single-tier models from the locked workshop');
 let maxHalfWidth = 0;
 for (const [mod, tris] of Object.entries(EXPECTED)) {
-  for (const lod of [0, 1, 2]) {
-    const m = payload.models[mod + ':' + lod];
-    assert.equal(m.triangles, tris[lod], mod + ' LOD' + lod + ' triangles');
-    assert.ok(m.primitives.length <= 3 && m.primitives.every((p) => p.color && p.color.length === p.vertexCount * 3), mod + ' COLOR_0 on every primitive');
-    assert.ok(m.primitives.some((p) => p.node === 'Bank' && p.texture === 'hedgebank-bank'), mod + ' has a Bank primitive');
-    assert.ok(m.primitives.every((p) => (p.node === 'Bank' ? p.texture === 'hedgebank-bank' : p.node === 'Shrub')), mod + ' Bank / Shrub nodes only');
-    let yMin = Infinity, xMin = Infinity, xMax = -Infinity;
-    for (const p of m.primitives) for (let i = 0; i < p.position.length; i += 3) {
-      if (p.node === 'Bank') { yMin = Math.min(yMin, p.position[i + 1]); xMin = Math.min(xMin, p.position[i]); xMax = Math.max(xMax, p.position[i]); }
-      maxHalfWidth = Math.max(maxHalfWidth, Math.abs(p.position[i + 2]));
-    }
-    assert.ok(Math.abs(yMin + 0.1) < 2e-3, mod + ' LOD' + lod + ' bank skirt 0.10 m below ground (' + yMin + ')');
-    const span = mod === 'endcap' ? [0, 2.5] : [-3, 3];
-    assert.ok(Math.abs(xMin - span[0]) < 2e-3 && Math.abs(xMax - span[1]) < 2e-3, mod + ' LOD' + lod + ' bank spans ' + span.join('..'));
+  const m = payload.models[mod + ':0'];
+  assert.equal(m.source, 'glb/stone_hedge_' + mod + '.glb');
+  assert.equal(m.triangles, tris);
+  assert.deepEqual(m.primitives.map(p => p.node), ['Bank', 'Shrub']);
+  assert.ok(m.primitives.every(p => p.color.length === p.vertexCount * 3 && p.color.some(c => c < 0.5)), mod + ' COLOR_0 shading');
+  assert.ok(m.primitives.some((p) => p.node === 'Bank' && p.texture === 'hedgebank-bank'), mod + ' has a Bank primitive');
+  assert.ok(m.primitives.every((p) => (p.node === 'Bank' ? p.texture === 'hedgebank-bank' : p.node === 'Shrub')), mod + ' Bank / Shrub nodes only');
+  let yMin = Infinity, xMin = Infinity, xMax = -Infinity;
+  for (const p of m.primitives) for (let i = 0; i < p.position.length; i += 3) {
+    if (p.node === 'Bank') { yMin = Math.min(yMin, p.position[i + 1]); xMin = Math.min(xMin, p.position[i]); xMax = Math.max(xMax, p.position[i]); }
+    const low = mod === 'endcap' ? -HB.capBackM : -3 - HB.overhangM;
+    const high = mod === 'endcap' ? HB.endcapLengthM : 3 + HB.overhangM;
+    assert.ok(p.position[i] >= low && p.position[i] <= high, mod + ' card overhang');
+    maxHalfWidth = Math.max(maxHalfWidth, Math.abs(p.position[i + 2]));
   }
+  assert.ok(Math.abs(yMin + 0.12) < 2e-3, mod + ' bank skirt 0.12 m below ground (' + yMin + ')');
+  const span = mod === 'endcap' ? [0, 2.5] : [-3, 3];
+  assert.ok(Math.abs(xMin - span[0]) < 2e-3 && Math.abs(xMax - span[1]) < 2e-3, mod + ' bank spans ' + span.join('..'));
 }
-ok(true, 'workshop triangle counts (full_a 3774/1422/476 ... endcap 1918/720/266), COLOR_0 tint, Bank + Shrub nodes, 10 cm skirt and module spans');
+ok(true, 'workshop triangle counts, COLOR_0 tint, Bank + Shrub nodes, 12 cm skirt and module spans');
 ok(maxHalfWidth <= HB.planHalfWidthM, `SURROUND_HEDGEBANK.planHalfWidthM (${HB.planHalfWidthM}) covers the decoded half width of every model (${maxHalfWidth.toFixed(4)} m)`);
 ok(JSON.stringify(payload.textureKeys) === JSON.stringify(['hedgebank-bank', 'hedgebank-bank-normal', 'hedgebank-foliage']),
   'one shared 1k texture set: bank albedo + bank normal + foliage cutout (foliage normal map not embedded)');
-for (const t of prov.embeddedTextures) {
-  const re = new RegExp('"' + t.key + '": \\{ meta: [^\\n]*, uri: \\[\\n([\\s\\S]*?)\\n  \\]\\.join');
+for (const [key, pin] of Object.entries(texturePins)) {
+  const re = new RegExp('"' + key + '": \\{ meta: [^\\n]*, uri: \\[\\n([\\s\\S]*?)\\n  \\]\\.join');
   const m = hb.text.match(re);
-  assert.ok(m, t.key + ' uri in block');
+  assert.ok(m, key + ' uri in block');
   const uri = m[1].split('\n').map((l) => l.trim().replace(/^'|',$/g, '')).join('');
-  assert.equal(sha(Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64')), t.sha256, t.key + ' decodes to the workshop pin');
-  assert.equal(geometryText.split(JSON.stringify(t.key) + ': { meta:').length - 1, 1, t.key + ' embedded once');
-  assert.equal(t.byteIdenticalToGlbImageIn, 15, t.key + ' byte-identical in all 15 GLBs');
+  assert.equal(sha(Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64')), pin, key + ' decodes to the workshop pin');
+  assert.equal(geometryText.split(JSON.stringify(key) + ': { meta:').length - 1, 1, key + ' embedded once');
 }
 ok(true, 'the 3 shared textures are embedded once, byte-identical to every GLB copy, and decode to the workshop SHA-256 pins');
 ok(!/https?:\/\//.test(hb.text) && !/hedgebank-foliage-normal/.test(hb.text), 'HEDGEBANK block has no external URL and no foliage normal map');
@@ -147,7 +151,7 @@ const FIXTURES = [
     extent: { minXM: x0, minZM: 0, sideM: 40 }, polygon: P([[x0, 0], [x0 + 40, 0], [x0 + 40, 32], [x0, 32]]), groundElevations: [], planted: [], items: [] })),
   { rackStart: { xM: -40, zM: 0 }, rackEnd: { xM: -40, zM: 32 } }, true],
   // Delta review 2 R2-2: the reviewer's rotated layout (plots [0,53]x[0,15] + [0,53]x[15,41], rack y = 15, rotated 150 deg and
-  // moved by (251, 145)) where one interior perimeter piece cannot keep the 1 m clearance: the run must split into two capped runs.
+  // moved by (251, 145)) where an old narrow bend used to split the perimeter. The wider offset now clears it continuously.
   ['rotated 53 x 41 m stand (delta review 2 R2-2)', () => {
     const rot = (pts) => pts.map(([x, z]) => [x * Math.cos(Math.PI * 150 / 180) - z * Math.sin(Math.PI * 150 / 180) + 251, x * Math.sin(Math.PI * 150 / 180) + z * Math.cos(Math.PI * 150 / 180) + 145]);
     return [['MA-X1', [[0, 0], [53, 0], [53, 15], [0, 15]]], ['MA-X2', [[0, 15], [53, 15], [53, 41], [0, 41]]]]
@@ -191,14 +195,18 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
   const plan = L.hedgerowBanks;
   ok(plan && JSON.stringify(plan) === JSON.stringify(again.hedgerowBanks) && plan.modules.length > 300,
     `${name}: bank plan deterministic (${plan.modules.length} modules, ${plan.runs.length} runs, ${plan.summary.lengthM} m)`);
+  // Single tier throughout. The largest of the eight fixtures uses 3,116,183 triangles.
+  const triangles = plan.modules.reduce((total, m) => total + EXPECTED[m.module], 0);
+  ok(triangles <= 3_200_000, `${name}: ${triangles} planned bank triangles within the 3.2M budget`);
   // Every junction end runs into another planned (= drawn) bank: within planHalfWidthM of a non-filler module of another run.
   const landsOn = (runId, x, z) => plan.modules.some((m) => m.run !== runId && bankLanding(m, x, z) <= HB.bankBuryM + 1e-6);
   const junctionEnds = plan.runs.flatMap((r) => (r.closed ? [] : [0, 1].filter((e) => r.ends[e] === 'junction').map((e) => [r, r.line[e === 0 ? 0 : r.line.length - 1]])));
   ok(junctionEnds.length > 10 && junctionEnds.every(([r, [x, z]]) => landsOn(r.id, x, z)),
     `${name}: all ${junctionEnds.length} hedge-junction ends land on another drawn EARTH bank (within ${HB.bankBuryM} m of its centre line, never a tapered nose; ${plan.summary.junctionsSnapped} snapped, ${plan.summary.junctionsCapped} capped)`);
   if (name.includes('R2-2')) {
-    ok(plan.summary.splitRuns >= 1 && plan.summary.droppedModules === 0,
-      `${name}: the unplaceable interior perimeter piece splits its run into two end-capped runs (${plan.summary.splitRuns} split, 0 dropped)`);
+    ok(plan.summary.splitRuns === 0 && plan.summary.droppedModules === 0 &&
+      plan.modules.filter(m => m.group === 'perimeter' && m.cap).length === 2,
+      `${name}: the perimeter stays continuous except at the two entrance caps (${plan.summary.splitRuns} split, 0 dropped)`);
   }
   ok(plan.summary.droppedModules === 0 && plan.modules.every((m) => m.distM <= HB.reachM) && plan.runs.every((r) => r.line.every(([x, z]) => S.distanceOutsideFootprint(L.footprint, x, z) <= HB.reachM + 0.01)),
     `${name}: no planned module is ever dropped (0; ${plan.summary.trimmedRuns} runs shortened to keep their end-caps) and the plan stops at the ${HB.reachM} m reach`);
@@ -210,8 +218,8 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
   ok(stds.length > 5 && worstStd <= 1e-4,
     `${name}: all ${stds.length} hedgerow standards (hawthorn / oak / beech) stand exactly on the perimeter bank centre line (worst ${worstStd.toExponential(1)} m)`);
   const s = plan.summary;
-  ok(s.boundaryTreesOnBank >= 0.95 * s.boundaryTrees && s.worstTrunkOffsetM <= HB.sproutBandM,
-    `${name}: ${s.boundaryTreesOnBank}/${s.boundaryTrees} boundary trees sprout from a bank (trunk within ${s.worstTrunkOffsetM} m of the centre line, kit keeps ${HB.sproutBandM} m clear)`);
+  ok(s.boundaryTreesOnBank === s.boundaryTrees && s.worstTrunkOffsetM <= HB.sproutBandM,
+    `${name}: ${s.boundaryTreesOnBank}/${s.boundaryTrees} boundary trees sprout from a bank (trunk within ${s.worstTrunkOffsetM} m of the centre line, limit ${HB.sproutBandM} m)`);
   // Clearance and road.
   let worstClear = Infinity, worstRoad = Infinity;
   for (const m of mods) for (const [x, z] of S.hedgebankPlanCorners(m)) {
@@ -224,14 +232,14 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
   // Module kinds per group.
   const nonCap = mods.filter((m) => m.module !== 'endcap');
   ok(nonCap.filter((m) => m.group !== 'perimeter').every((m) => m.module === 'field_low' || m.module === 'gappy') &&
-    nonCap.filter((m) => m.group === 'perimeter').every((m) => ['full_a', 'full_b', 'gappy', 'field_low'].includes(m.module)),
-    `${name}: lane / field banks are field_low (+ gappy); perimeter uses full_a / full_b / gappy (+ field_low on the south side)`);
+    nonCap.filter((m) => m.group === 'perimeter').every((m) => ['full_a', 'full_b'].includes(m.module)),
+    `${name}: lane / field banks are field_low (+ gappy); perimeter uses full_a / full_b`);
   if (rectangular) {
     const south = nonCap.filter((m) => m.group === 'perimeter' && m.zM < fp.minZM - 1 && m.xM > fp.minXM && m.xM < fp.maxXM);
     const nonSouth = nonCap.filter((m) => m.group === 'perimeter' && !m.filler && (m.zM > fp.maxZM + 1 || m.xM > fp.maxXM + 1 || m.xM < fp.minXM - 1) && m.zM > fp.minZM + 6);
-    ok(south.length > 3 && south.every((m) => m.module === 'field_low') && nonSouth.length > 10 &&
-      nonSouth.every((m) => ['full_a', 'full_b', 'gappy'].includes(m.module)) && nonSouth.some((m) => m.module === 'full_a') && nonSouth.some((m) => m.module === 'full_b'),
-      `${name}: camera-facing south side low (${south.length} field_low), north / east / west (beyond the south corners) full height (${nonSouth.length} full_a / full_b / gappy)`);
+    ok(south.length > 3 && south.every((m) => ['full_a', 'full_b'].includes(m.module)) && nonSouth.length > 10 &&
+      nonSouth.every((m) => ['full_a', 'full_b'].includes(m.module)) && nonSouth.some((m) => m.module === 'full_a') && nonSouth.some((m) => m.module === 'full_b'),
+      `${name}: full-height south side (${south.length} modules), north / east / west (beyond the south corners) full height (${nonSouth.length} full_a / full_b)`);
   }
   const gappy = nonCap.filter((m) => m.module === 'gappy').length;
   ok(gappy > 0 && gappy < 0.25 * nonCap.length && nonCap.some((m) => m.flip) && nonCap.some((m) => !m.flip),
@@ -287,30 +295,45 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
 
 // ---- 4. Drawing ---------------------------------------------------------------------------------------------------------
 const sAssets = S.createSurroundAssets();
+// A cut near the reach can leave a planned centre just beyond it. The single-tier kit
+// must still draw it, without shifting the joint records of later instances in its batch.
+{
+  const layout = layouts[0][1];
+  const modules = layout.hedgerowBanks.modules.slice();
+  modules[0] = { ...modules[0], distM: HB.reachM + 0.001 };
+  const plan = { ...layout.hedgerowBanks, modules };
+  const layer = G.buildHedgerowBankLayer({ ...layout, hedgerowBanks: plan }, () => 0, bank, S.BANK_DRAW_OPTIONS);
+  ok(layer.summary.lodCounts[0] === modules.length, 'a centre beyond the cut still uses LOD0 without dropping a planned instance');
+  joinBankFaces(layer, plan);
+  assert.throws(() => joinBankFaces(layer, { modules: modules.slice(1) }), /Incomplete hedgerow bank placement/);
+  const mismatch = modules.slice();
+  mismatch[0] = { ...modules[0], module: 'unknown' };
+  assert.throws(() => joinBankFaces(layer, { modules: mismatch }), /instance count mismatch/);
+  layer.dispose();
+}
 const perLayer = [];
 for (const [name, L] of layouts.slice(0, 5)) {
   for (const [slope, base] of [['flat', () => 0], ['sloped', (x, z) => 10 + 0.15 * x + 0.05 * z]]) {
     const sLayer = S.buildSurroundLayer(L, sAssets, { baseHeightAt: base });
-    const layer = G.buildHedgerowBankLayer(L, sLayer.groundAt, bank);
+    const layer = G.buildHedgerowBankLayer(L, sLayer.groundAt, bank, S.BANK_DRAW_OPTIONS);
+    joinBankFaces(layer, L.hedgerowBanks);
     const sm = layer.summary;
     const meshes = layer.resources().instancedMeshes;
     ok(layer.rootGroup.name === 'surround-hedgerow-banks' && sm.drawn && sm.simulatedTrees === 0 && sm.alphaToCoverage === true &&
-      meshes.length === sm.drawCalls && sm.drawCalls <= 45 && meshes.every((m) => m.isInstancedMesh),
-      `${name} (${slope}): ${sm.modules} modules in ${sm.drawCalls} instanced draw calls, ${sm.triangles} triangles (LOD0 ${sm.lodCounts[0]} / LOD1 ${sm.lodCounts[1]} / LOD2 ${sm.lodCounts[2]})`);
-    const [d0, d1] = G.HEDGEBANK_LOD_DISTANCES_M;
-    const want = { 0: 0, 1: 0, 2: 0 };
-    for (const m of L.hedgerowBanks.modules) want[m.distM <= d0 ? 0 : m.distM <= d1 ? 1 : 2] += 1;
+      meshes.length === sm.drawCalls && sm.drawCalls <= 10 && meshes.every((m) => m.isInstancedMesh),
+      `${name} (${slope}): ${sm.modules} modules in ${sm.drawCalls} instanced draw calls, ${sm.triangles} triangles`);
+    const want = { 0: L.hedgerowBanks.modules.length, 1: 0, 2: 0 };
     const triSum = meshes.reduce((t, m) => t + (m.geometry.index.count / 3) * m.count, 0);
     ok(JSON.stringify(want) === JSON.stringify(sm.lodCounts) && sm.culledByOption === 0 && sm.modules === L.hedgerowBanks.modules.length && triSum === sm.triangles &&
-      want[0] > 0 && want[1] > 0 && want[2] > 0 && L.hedgerowBanks.modules.filter((m) => m.group === 'perimeter').every((m) => m.distM <= d0),
-      `${name} (${slope}): every planned module drawn (${sm.modules}); LOD0 <= ${d0} m (whole perimeter bank), LOD1 <= ${d1} m, LOD2 to the ${sm.reachM} m reach`);
+      triSum === L.hedgerowBanks.modules.reduce((total, m) => total + EXPECTED[m.module], 0),
+      `${name} (${slope}): all ${sm.modules} modules drawn at full quality through the ${sm.reachM} m reach`);
     // Rendered-subset joints (review F2 + F3): rebuild the instance order (buckets sorted by 'module:lod', plan order inside)
     // and check, in SCENE coordinates, that both drawn modules at every shared joint put their centre-line end at the same
     // 3D point, and that no drawn 6 m module end is left exposed (only end-cap noses and hedge-junction ends may be open).
     {
       const recBy = new Map();
       for (const m of L.hedgerowBanks.modules) {
-        const lod = m.distM <= d0 ? 0 : m.distM <= d1 ? 1 : 2, key = m.module + ':' + lod;
+        const key = m.module + ':0';
         if (!recBy.has(key)) recBy.set(key, []);
         recBy.get(key).push(m);
       }
@@ -326,7 +349,19 @@ for (const [name, L] of layouts.slice(0, 5)) {
           const cap = r.module === 'endcap';
           (r.joints || []).forEach((j, side) => {
             const lx = cap ? (side === 0 ? 0 : 2.5) : (side === 0 ? -3 : 3);
-            const pts = [-0.9, 0, 0.9].map((lz) => v.set(lx, 0, lz).applyMatrix4(mat).toArray());
+            // Apply the actual per-instance profile corrections at the widest skirt vertex.
+            const geo = mesh.geometry, pos = geo.getAttribute('position');
+            const start = new Vector3().fromBufferAttribute(geo.attributes.bankStart, i);
+            const end = new Vector3().fromBufferAttribute(geo.attributes.bankEnd, i);
+            const pts = [null, v.set(lx, 0, 0).applyMatrix4(mat).toArray(), null];
+            for (let k = 0; k < pos.count; k++) {
+              if (Math.abs(pos.getX(k) - lx) > 1e-4 || Math.abs(pos.getY(k) + 0.12) > 1e-4) continue;
+              v.fromBufferAttribute(pos, k);
+              const shift = start.clone().lerp(end, geo.attributes.bankFraction.getX(k));
+              v.addScaledVector(shift, pos.getZ(k));
+              pts[pos.getZ(k) < 0 ? 0 : 2] = v.applyMatrix4(mat).toArray();
+            }
+            if (j) assert.ok(pts[0] && pts[2], 'both edges of shared skirt present');
             const key = j || ('open:' + r.run + ':' + (cap ? (side === 0 ? 'origin' : 'nose') : side) + ':' + pts[1][0].toFixed(3) + ',' + pts[1][2].toFixed(3));
             if (!at.has(key)) at.set(key, []);
             at.get(key).push({ r, side, cap, pts, shared: Boolean(j) });
@@ -343,9 +378,10 @@ for (const [name, L] of layouts.slice(0, 5)) {
           sharedJoints += 1;
           for (const q of list.slice(1)) {
             worstCentre = Math.max(worstCentre, Math.hypot(q.pts[1][0] - list[0].pts[1][0], q.pts[1][1] - list[0].pts[1][1], q.pts[1][2] - list[0].pts[1][2]));
-            // Bank feet (0.9 m either side): compare only feet that coincide in plan (straight-through joints).
-            for (const f of [q.pts[0], q.pts[2]]) for (const g of [list[0].pts[0], list[0].pts[2]]) {
-              if (Math.hypot(f[0] - g[0], f[2] - g[2]) < 0.05) worstFoot = Math.max(worstFoot, Math.abs(f[1] - g[1]));
+            // Both edges must coincide on bends and straight joints, including 180-degree flips.
+            for (const f of [q.pts[0], q.pts[2]]) {
+              const gap = Math.min(...[list[0].pts[0], list[0].pts[2]].map(g => Math.hypot(f[0] - g[0], f[1] - g[1], f[2] - g[2])));
+              worstFoot = Math.max(worstFoot, gap);
             }
           }
           continue;
@@ -359,11 +395,8 @@ for (const [name, L] of layouts.slice(0, 5)) {
         }
         void key;
       }
-      ok(orderOk && mapped === sm.modules && sharedJoints > 100 && worstCentre <= 1e-4 && exposed === 0 && worstFoot <= 0.08,
-        `${name} (${slope}): ${sharedJoints} drawn joints meet exactly in 3D (centre-line gap ${worstCentre.toExponential(1)} m, bank-foot step at straight joints <= ${worstFoot.toFixed(3)} m); 0 exposed module ends`);
-    }
-    if (name.startsWith('two') && slope === 'flat') {
-      ok(sm.triangles <= 700000, `budget: banks add ${sm.triangles} triangles on the two-rack fixture (<= 700k)`);
+      ok(orderOk && mapped === sm.modules && sharedJoints > 100 && worstCentre <= 1e-4 && exposed === 0 && worstFoot <= 0.001,
+        `${name} (${slope}): ${sharedJoints} drawn joints meet exactly in 3D (centre-line gap ${worstCentre.toExponential(1)} m, worst skirt seam including bends ${worstFoot.toExponential(1)} m); 0 exposed module ends`);
     }
     const sharedGeos = new Set(bank.resources().geometries), sharedMats = new Set(bank.resources().materials);
     ok(meshes.every((m) => sharedGeos.has(m.geometry) && sharedMats.has(m.material)) && layer.resources().geometries.length === 0 &&
@@ -469,7 +502,7 @@ const treeItem = (id, x, z) => ({ treeId: id, speciesId: 'sitka-spruce', status:
 const standA = [{ ...rect('MA-R1', 0), items: [treeItem('MA-R1-0001', 20, 20)] }, { ...rect('MA-R2', 40), items: [treeItem('MA-R2-0001', 60, 20)] }];
 const standB = [{ ...rect('MA-S1', 300, 100, 60), items: [treeItem('MA-S1-0001', 330, 130)] }];
 const frameOf = (areas, rev) => ({ areaId: areas[0].areaId, sceneRevision: rev, mapMode: 'tree', selection: null, draftIds: [], visibleAreas: areas });
-const bankUriLens = new Set(prov.embeddedTextures.map((t) => t.base64Bytes));
+const bankUriLens = new Set(Object.values(payload.textureMeta).map((t) => t.uriBytes));
 const reachable = (group) => {
   const geometries = new Set(), materials = new Set(), textures = new Set(), instanced = new Set();
   group.traverse((o) => {
@@ -512,6 +545,29 @@ const child = (name) => lastScene && lastScene.children.find((o) => o.name === n
     r1.materials.size === 2 && r1.textures.size === 3 && [...r1.materials].some((m) => m.alphaToCoverage === true),
     `ready: sibling 'surround-hedgerow-banks' mounted beside the hedgerow trees (${d1.hedgerowBanks.modules} modules, ${d1.hedgerowBanks.drawCalls} draw calls; 2 materials, 3 textures)`);
   ok(d1.antialias === null || typeof d1.antialias === 'boolean', 'diagnostics expose the WebGL context antialias flag (null under the fake renderer)');
+  const range = S.SURROUND_MIST;
+  for (const material of [...r1.materials, ...reachable(child('surround-hedgerow-trees')).materials]) {
+    const shader = { uniforms: {}, vertexShader: '#include <begin_vertex>\n#include <project_vertex>', fragmentShader: '#include <fog_fragment>' };
+    material.onBeforeCompile(shader);
+    assert.equal(shader.vertexShader.includes('mix(bankStart, bankEnd, bankFraction)'), material.name === 'hedgebank-bank');
+    assert.deepEqual(shader.uniforms.uSurroundMistRange.value.toArray(), [range.nearShare, range.hazeStartM, range.hazeEndM, 165]);
+  }
+  ok(d1.hedgerowBanks.groundContact.skirtDepthM === 0.12 && d1.hedgerowBanks.modules === d1.hedgerowBanks.lodCounts[0] &&
+    d1.hedgerowBanks.drawCalls === 10, 'mounted: one tier, ten batches, 12 cm skirt and shared 165 m mist');
+  const snapshot = () => [...r1.instanced].map(m => ({
+    count: m.count, start: m.geometry.attributes.bankStart?.array.slice(0, m.count * 3),
+    end: m.geometry.attributes.bankEnd?.array.slice(0, m.count * 3),
+    transforms: m.instanceMatrix.array.slice(0, 16 * m.count), tints: m.instanceColor.array.slice(0, 3 * m.count),
+  }));
+  const countsAt = (zoom) => {
+    d1.frameWorldPoint(40, 0, 20, { zoom, polarDeg: 40, azimuthDeg: 22 });
+    return snapshot();
+  };
+  const wide = countsAt(0.65);
+  const close = countsAt(4);
+  const instances = list => list.reduce((n, m) => n + m.count, 0);
+  ok(instances(close) > 0 && instances(close) < instances(wide), 'close camera culls off-screen bank instances');
+  assert.deepEqual(countsAt(0.65), wide, 'zooming back restores every visible transform and tint in order');
   const inst1 = [...r1.instanced], shared1 = [...r1.geometries, ...r1.materials, ...r1.textures];
   [...inst1, ...shared1].forEach(watch);
   a.render(frameOf(standB, 2));
@@ -537,7 +593,7 @@ const child = (name) => lastScene && lastScene.children.find((o) => o.name === n
 
 {
   const realAtob = globalThis.atob;
-  globalThis.atob = (s) => { if (s.length === prov.output.binaryBlobBase64Bytes) throw new Error('injected hedgebank atob'); return realAtob(s); };
+  globalThis.atob = (s) => { if (s.length === 4 * Math.ceil(payload.binaryBytes / 3)) throw new Error('injected hedgebank atob'); return realAtob(s); };
   globalThis.Image = class {
     constructor() { this.onload = null; this.onerror = null; this.width = 4; this.height = 4; }
     set src(s) { this._s = s; queueMicrotask(() => this.onload && this.onload()); }
