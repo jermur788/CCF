@@ -173,10 +173,12 @@ internal sealed class SaveV3Slots
     // ------------------------------------------------------------------------------------------------ internals
     // Windows x64. Keep I/O failures separate from codec failures. In particular a sharing violation
     // must never look like either a missing slot or a corrupt primary eligible for recovery.
-    private byte[]? ExistingWindows(string name)
+    private (bool Exists, byte[]? Bytes) ExistingWindows(string name)
     {
-        try { return ReadFile(name); }
-        catch (P1Refusal e) when (e.Code == "SlotMissing") { return null; }
+        try { return (true, ReadFile(name)); }
+        catch (P1Refusal e) when (e.Code == "SlotMissing") { return (false, null); }
+        // The handle was a regular single-link file, but the codec cannot accept it. Allow recovery.
+        catch (P1Refusal e) when (e.Code == "SaveTooLarge") { return (true, null); }
     }
 
     private static bool Verifies(byte[] bytes)
@@ -192,11 +194,11 @@ internal sealed class SaveV3Slots
         using var walk = WindowsRead.Anchor(Directory);
         string name = slot + Phase1SaveSlots.Extension;
         string backup = name + Phase1SaveSlots.BackupSuffix;
-        var current = ExistingWindows(name);
-        if (current != null && !replace) throw SlotExists(slot);
+        var (exists, current) = ExistingWindows(name);
+        if (exists && !replace) throw SlotExists(slot);
         _ = ExistingWindows(backup); // refuse links, directories and inaccessible targets
         bool refreshed = false;
-        PublishWindows(name, bytes, current != null, slot, hook, () =>
+        PublishWindows(name, bytes, exists, slot, hook, () =>
         {
             if (current == null) return;
             hook?.Invoke(Phase1SlotStage.BeforeBackup);
@@ -214,10 +216,10 @@ internal sealed class SaveV3Slots
         string name = slot + Phase1SaveSlots.Extension;
         var backup = ReadFile(name + Phase1SaveSlots.BackupSuffix);
         string checksum = v2Only ? Phase1SaveCodec.Decode(backup).Checksum : SaveV3Codec.DecodeAny(backup).Checksum;
-        var current = ExistingWindows(name);
+        var (exists, current) = ExistingWindows(name);
         if (current != null && Verifies(current))
             throw new P1Refusal("SlotPrimaryValid", "the primary save still verifies");
-        PublishWindows(name, backup, current != null, slot);
+        PublishWindows(name, backup, exists, slot);
         return new(slot, Phase1SlotCommitStatus.ReplacedDurabilityUnconfirmed, false, checksum, backup.Length);
     }
 
@@ -282,7 +284,8 @@ internal sealed class SaveV3Slots
             if (SetFileInformationByHandle(file, fileRenameInfo, info, info.Length)) return;
             int error = Marshal.GetLastPInvokeError();
             if (!replace && error is 80 or 183) throw SlotExists(slot);
-            if (!WindowsRead.Retry(error, attempt))
+            // A destination held open can also surface as ERROR_ACCESS_DENIED.
+            if (!WindowsRead.Retry(error, attempt, retryAccessDenied: true))
                 throw new P1Refusal("SlotRenameFailed", $"save rename failed (Windows error {error})");
         }
     }

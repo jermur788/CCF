@@ -76,18 +76,21 @@ internal sealed class WindowsRead : IDisposable
         while (ancestors.TryPop(out var handle)) handle.Dispose();
     }
 
-    internal static bool Retry(int error, int attempt)
+    internal static bool Retry(int error, int attempt, bool retryAccessDenied = false)
     {
-        if (error is not (32 or 33) || attempt >= 4) return false; // sharing or lock violation
+        bool busy = error is 32 or 33 || (retryAccessDenied && error == 5);
+        if (!busy || attempt >= 4) return false;
         Thread.Sleep(20 << attempt);
         return true;
     }
 
     private static SafeFileHandle? Open(string path, bool directory, bool allowMissing = false)
     {
+        // Rename opens the destination directory for write. Never share delete on any component.
+        var share = directory ? FileShare.ReadWrite : FileShare.Read;
         for (int attempt = 0; ; attempt++)
         {
-            var handle = CreateFileW(@"\\?\" + path, GenericRead, FileShare.Read, 0, OpenExisting,
+            var handle = CreateFileW(@"\\?\" + path, GenericRead, share, 0, OpenExisting,
                 BackupSemantics | OpenReparsePoint, 0);
             if (!handle.IsInvalid) return handle;
             int error = Marshal.GetLastPInvokeError();
