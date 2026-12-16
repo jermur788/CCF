@@ -1,4 +1,4 @@
-### CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.75)
+### CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.76)
 
 **Status:** Working Strategic Roadmap (Updated 2026-12-16)
 **Maintainer Role:** 2D Overall Strategy Manager / Delivery Manager
@@ -76,6 +76,7 @@
 ---
 
 #### 4. Changelog
+- **v1.76 (2026-12-16)** records the Wave 4 bounded follow-up build (quick Work Plan edits wait for earlier background reads, pending-order clicks survive a background redraw, Extend refreshes by itself after a change, an oversized planting reply locks until Re-read, `F6` stays with the browser when no side pane is open, and the money-display, saved-games, Crop-ring and full-screen browser checks are tightened), awaiting independent review and combine.
 - **v1.75 (2026-12-16)** records the Wave 4 review follow-up cleanup build (`F6`/`Shift+F6` pane focus escape hatch, direct-Execute confirmation cleanup and copy updates across Stages 2–4, Controls and Encyclopedia, highlighted Extend button WCAG AA contrast, Extend auto-preview coalescing, Stage 1 encyclopedia deep-link sync, and smoke/unit/browser-driver alignment), awaiting independent review and combine.
 - **v1.74 (2026-12-15)** records the Wave 4 Stage 1 playtest follow-up build (12-step Stage 1, Rack tab and boundary highlight, exclusive Overlays candidate switches, field-tag key and fixed-size map tags, Option 1 fast-rhythm rows, zoom-keeping Overhead, strict Tab guard, Extend inside the lesson, direct Execute and the Review Snapshot explanation), pending independent review and combine.
 - **v1.73 (2026-12-15)** records Waves 1, 2A and 2B on the shared 2D branch and the Wave 3 Stage 1 changes effective upon approved combine. The selected designs are Rack 2, Extend Treatment 1, Review Snapshot 1, Wolf Tree 1 and Tutorial Controls 3.
