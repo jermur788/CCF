@@ -555,7 +555,79 @@ async function phasePlan() {
     await shot(page, 'plan-overlay-money-off');
     const ovPlan = await page.evaluate(noOverflowExpr(W));
     gate('OV-plan', 'Zero horizontal overflow in Work Plan phase', ovPlan.ok, JSON.stringify(ovPlan));
+    await checkMoneyDisplay(page, settleReads);
   } finally { await context.close(); }
+}
+
+// Exercise the gated money display on this page only. Keep the unmodified Demo 1 checks above.
+async function checkMoneyDisplay(page, settleReads) {
+  await settleReads();
+  await page.route('**/multi/store.js', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace("export const ACTIVE_SCENARIO_SCOPE = 'demo1';",
+      "export const ACTIVE_SCENARIO_SCOPE = 'scenario-2';");
+    await route.fulfill({ response, body });
+  });
+  const showPlan = async () => {
+    await page.goto(url);
+    await waitReady(page, 'money display');
+    await openPlan(page);
+    await page.waitForFunction(CURRENT_PLAN_READS);
+  };
+  const metrics = () => page.evaluate(() => {
+    const box = document.getElementById('plan-metrics');
+    const shown = node => node?.checkVisibility({ visibilityProperty: true }) && node.getBoundingClientRect().height > 0;
+    const values = [...box.querySelectorAll('[data-metric] .plan-metric-value')].filter(shown)
+      .map(node => [node.parentElement.dataset.metric, node.innerText]);
+    const note = box.querySelector('[data-metric="contractor"] .plan-metric-note');
+    return { ...Object.fromEntries(values), note: shown(note) ? note.innerText : null, text: box.innerText };
+  });
+  await showPlan();
+  const off = await metrics();
+  gate('R2-c-money', 'Money Off labels all unquoted figures and shows no currency',
+    ['contractor', 'income', 'net', 'volume'].every(k => off[k] === 'Not quoted') && !/€/.test(off.text) &&
+    await page.locator('#plan-quote-details').isHidden(), JSON.stringify(off));
+  await shot(page, 'scope-money-off');
+
+  await settleReads();
+  await newWoodland(page, { choice: 'custom', recipe: STARTER_RECIPE, economyEnabled: true });
+  const orders = await queueFells(page, 7, 'Work Plan money display');
+  await showPlan();
+  async function checkQuote(id, count, previous) {
+    await page.waitForFunction(CURRENT_PLAN_READS);
+    const ui = await metrics();
+    const { payload } = await api(page, 'api/multi/economy/view');
+    const economy = payload.economy || payload;
+    const q = economy.activeQuote;
+    const floor = q.harvestJob.minimumJobFloorApplied;
+    const expected = floor ? 'Minimum fee applied (' + economy.minimumHarvestFloorDisplay + ')' : 'Minimum fee not applied';
+    gate(id + '-money', 'Visible Work Plan figures match the engine quote',
+      ui.fells === String(count) && ui.contractor === q.contractorHarvestCostDisplay &&
+      ui.income === q.timberSaleRevenueDisplay && ui.net === q.netCashDeltaDisplay &&
+      ui.volume === q.harvestJob.totalStemVolumeDisplay && (!previous || ui.income !== previous.income),
+      JSON.stringify(ui));
+    gate('R2-b-' + id, 'Minimum fee note matches the engine', typeof floor === 'boolean' && ui.note === expected, expected);
+    await shot(page, 'scope-' + id);
+    return ui;
+  }
+  const initial = await checkQuote('R2-a', 14);
+  const disposition = page.locator('button[data-disposition-tree="' + orders[0].treeId + '"][data-disposition-value="LeaveAsDeadwood"]');
+  await disposition.click();
+  await page.waitForSelector('[data-disposition-tree="' + orders[0].treeId + '"][data-disposition-value="LeaveAsDeadwood"][aria-pressed="true"]');
+  const changed = await checkQuote('R4-a', 14, initial);
+  // Remove a different, still saleable tree so the quoted income has to move again.
+  await page.click('#pending-areas button[data-remove="' + orders[1].treeId + '"]');
+  await page.waitForFunction(() => document.querySelectorAll('#pending-areas tr[data-plan-row]').length === 13);
+  const draft = await checkQuote('R4-c', 13, changed);
+  await page.click('#approve');
+  await page.waitForSelector('#execute:visible');
+  const approved = await checkQuote('R5-b', 13);
+  const status = await page.locator('#plan-commit-status').innerText();
+  gate('R5-b-frozen', 'Approved quote stays frozen', /quote frozen/.test(status) &&
+    ['contractor', 'income', 'net', 'volume'].every(k => draft[k] === approved[k]), status);
+  const overflow = await page.evaluate(noOverflowExpr(W));
+  gate('OV-money', 'No horizontal overflow with money shown', overflow.ok, JSON.stringify(overflow));
+  await settleReads();
 }
 
 // ---------------------------------------------------------------- History (R7–R10) -----------------------------------------
