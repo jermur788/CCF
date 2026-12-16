@@ -4,7 +4,7 @@
 //  2. Materials: exactly two shared materials; foliage alphaTest 0.45 + alphaToCoverage + DoubleSide + COLOR_0, bank opaque
 //     single-sided with its normal map + COLOR_0; the 2.5D WebGL context is created antialiased (MSAA).
 //  3. Layout (pure): deterministic; perimeter bank passes through every hedgerow standard (trunks on the centre line, trees
-//     unmoved), full_a / full_b on every woodland edge; lane / field banks field_low / gappy; seamless
+//     clear of stones), full_a / full_b on every woodland edge; lane / field banks field_low / gappy; seamless
 //     chord joins; end-caps exactly at open run ends; entrance cut with end-caps clear of the access road; nothing within
 //     the 1 m stand clearance or on the road.
 //  4. Drawing: sibling 'surround-hedgerow-banks', instanced, single tier, nothing beyond the mist cut, shared
@@ -18,7 +18,7 @@ import { registerHooks } from 'node:module';
 import { dirname, join } from 'node:path';
 import { setImmediate as flush } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { DoubleSide, FrontSide, InstancedMesh, Matrix4, Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { Box3, Ray, Triangle, DoubleSide, FrontSide, InstancedMesh, Matrix4, Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 let passed = 0;
 function ok(cond, msg) {
@@ -59,8 +59,10 @@ ok(hb.begin > 0 && sha(hb.text) === 'f6ebdc6f2014ec06dddd25367addddb222251fdeab2
 ok(blockOf('HEDGEROW').end <= hb.begin && hb.end <= geometryText.indexOf('// ==== BEGIN GENERATED DEADWOOD PAYLOAD') &&
   geometryText.trimEnd().endsWith('// ==== END GENERATED REGEN PAYLOAD ==== //'),
   'HEDGEBANK block sits right after HEDGEROW and before DEADWOOD; REGEN stays last');
+assert.equal(sha(Buffer.from(blockOf('HEDGEROW').text, 'utf8')),
+  '7d9b7d1a004f5d1bc5c44055e5d831ba1ab02e80f447dd470f4c2417d75bea94', 'Spring Hawthorn pin');
 const pins = [['ASSET', 'provenance.json'], ['GROUND', 'ground-provenance.json'], ['PINE', 'pine-provenance.json'], ['TREES', 'trees-provenance.json'],
-  ['HEDGEROW', 'hedgerow-provenance.json'], ['DEADWOOD', 'deadwood-provenance.json'], ['REGEN', 'regen-provenance.json']];
+  ['DEADWOOD', 'deadwood-provenance.json'], ['REGEN', 'regen-provenance.json']];
 for (const [name, file] of pins) {
   const p = JSON.parse(readFileSync(join(view25d, 'assets', file), 'utf8'));
   const b = blockOf(name);
@@ -220,6 +222,15 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
   const s = plan.summary;
   ok(s.boundaryTreesOnBank === s.boundaryTrees && s.worstTrunkOffsetM <= HB.sproutBandM,
     `${name}: ${s.boundaryTreesOnBank}/${s.boundaryTrees} boundary trees sprout from a bank (trunk within ${s.worstTrunkOffsetM} m of the centre line, limit ${HB.sproutBandM} m)`);
+  const spring = L.trees.filter(t => t.model.startsWith('hawthorn-'));
+  for (const t of spring) {
+    const spec = S.SURROUND_HEDGEROW_MODELS[t.model];
+    const radius = spec.crownEnvelopeM * t.h / spec.refHeightM;
+    assert.ok(t.h >= 4.5 && t.h <= 6.5);
+    assert.ok(S.distanceOutsideFootprint(fp, t.xM, t.zM) - radius >= S.SURROUND_DIMENSIONS.innerClearanceM);
+    if (L.accessRoad) assert.ok(roadDist(L.accessRoad, t.xM, t.zM) >= L.accessRoad.widthM / 2 + radius);
+  }
+  ok(new Set(spring.map(t => t.model)).size === 3, name + ': Spring crowns clear the racks and access road');
   // Clearance and road.
   let worstClear = Infinity, worstRoad = Infinity;
   for (const m of mods) for (const [x, z] of S.hedgebankPlanCorners(m)) {
@@ -311,8 +322,95 @@ const sAssets = S.createSurroundAssets();
   assert.throws(() => joinBankFaces(layer, { modules: mismatch }), /instance count mismatch/);
   layer.dispose();
 }
+// Test the drawn stem against the stone faces, including the shader's bend correction.
+// Earth is intentionally penetrated. The stone islands occupy the high-V band of the locked atlas.
+function crosses(a, b) {
+  const ray = new Ray(), hit = new Vector3();
+  for (const [v, w] of [[a.a, a.b], [a.b, a.c], [a.c, a.a]]) {
+    ray.origin.copy(v);
+    ray.direction.subVectors(w, v).normalize();
+    if (ray.intersectTriangle(b.a, b.b, b.c, false, hit) && v.distanceToSquared(hit) <= v.distanceToSquared(w)) return true;
+  }
+  return false;
+}
+
+function checkSpringStems(layout, groundAt, meshes) {
+  const trees = G.buildHedgerowTreesLayer(layout, groundAt, prims.hedgerow);
+  const stems = [];
+  const matrix = new Matrix4();
+  for (const mesh of trees.rootGroup.children) {
+    if (mesh.userData.species !== 'hawthorn' || mesh.userData.node !== 'Trunk') continue;
+    const pos = mesh.geometry.attributes.position, index = mesh.geometry.index;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      const origin = new Vector3().setFromMatrixPosition(matrix);
+      const faces = [], bounds = new Box3();
+      const vertices = Array.from({ length: pos.count }, (_, k) => new Vector3().fromBufferAttribute(pos, k).applyMatrix4(matrix));
+      for (let k = 0; k < index.count; k += 3) {
+        const points = [vertices[index.getX(k)], vertices[index.getX(k + 1)], vertices[index.getX(k + 2)]];
+        if (points.every(v => v.y > origin.y + 1.8)) continue;
+        const box = new Box3().setFromPoints(points);
+        bounds.union(box);
+        faces.push({ box, triangle: new Triangle(...points) });
+      }
+      stems.push({ origin, bounds, faces, model: mesh.userData.model });
+    }
+  }
+  let checks = 0;
+  const stone = new Triangle(), shift = new Vector3();
+  for (const mesh of meshes) {
+    if (mesh.userData.node !== 'Bank') continue;
+    const { index, attributes: a } = mesh.geometry;
+    const stones = [];
+    for (let k = 0; k < index.count; k += 3) {
+      const ids = [index.getX(k), index.getX(k + 1), index.getX(k + 2)];
+      if (ids.every(id => a.uv.getY(id) >= 0.69)) stones.push(ids);
+    }
+    assert.ok(stones.length > 0);
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      const nearby = stems.filter(s => Math.hypot(s.origin.x - matrix.elements[12], s.origin.z - matrix.elements[14]) <= 6);
+      if (!nearby.length) continue;
+      const start = new Vector3().fromBufferAttribute(a.bankStart, i);
+      const end = new Vector3().fromBufferAttribute(a.bankEnd, i);
+      const vertex = (v, k) => {
+        shift.lerpVectors(start, end, a.bankFraction.getX(k));
+        v.fromBufferAttribute(a.position, k).addScaledVector(shift, a.position.getZ(k)).applyMatrix4(matrix);
+      };
+      for (const [j, k, l] of stones) {
+        vertex(stone.a, j);
+        vertex(stone.b, k);
+        vertex(stone.c, l);
+        for (const stem of nearby) {
+          checks++;
+          if (!stem.bounds.intersectsTriangle(stone)) continue;
+          const hit = stem.faces.some(({ box, triangle }) => box.intersectsTriangle(stone) &&
+            (crosses(triangle, stone) || crosses(stone, triangle)));
+          assert.ok(!hit, stem.model + ' intersects ' + mesh.userData.module + ' stone at ' + stem.origin.toArray());
+        }
+      }
+    }
+  }
+  trees.dispose();
+  assert.ok(checks > 1000 && new Set(stems.map(s => s.model)).size === 3);
+  return checks;
+}
+
+// The first five fixtures also exercise the bank's full ground-contact and disposal contract.
 const perLayer = [];
-for (const [name, L] of layouts.slice(0, 5)) {
+const groundFixtures = layouts.slice(0, 5);
+for (const [name, L] of layouts.slice(groundFixtures.length)) {
+  for (const baseHeightAt of [() => 0, (x, z) => 10 + 0.15 * x + 0.05 * z]) {
+    const surround = S.buildSurroundLayer(L, sAssets, { baseHeightAt });
+    const layer = G.buildHedgerowBankLayer(L, surround.groundAt, bank, S.BANK_DRAW_OPTIONS);
+    joinBankFaces(layer, L.hedgerowBanks);
+    const checked = checkSpringStems(L, surround.groundAt, layer.rootGroup.children);
+    ok(checked > 0, name + ': ' + checked + ' Spring stem / stone checks clear');
+    layer.dispose();
+    surround.dispose();
+  }
+}
+for (const [name, L] of groundFixtures) {
   for (const [slope, base] of [['flat', () => 0], ['sloped', (x, z) => 10 + 0.15 * x + 0.05 * z]]) {
     const sLayer = S.buildSurroundLayer(L, sAssets, { baseHeightAt: base });
     const layer = G.buildHedgerowBankLayer(L, sLayer.groundAt, bank, S.BANK_DRAW_OPTIONS);
@@ -322,6 +420,8 @@ for (const [name, L] of layouts.slice(0, 5)) {
     ok(layer.rootGroup.name === 'surround-hedgerow-banks' && sm.drawn && sm.simulatedTrees === 0 && sm.alphaToCoverage === true &&
       meshes.length === sm.drawCalls && sm.drawCalls <= 10 && meshes.every((m) => m.isInstancedMesh),
       `${name} (${slope}): ${sm.modules} modules in ${sm.drawCalls} instanced draw calls, ${sm.triangles} triangles`);
+    const checked = checkSpringStems(L, sLayer.groundAt, meshes);
+    ok(checked > 0, name + ' (' + slope + '): ' + checked + ' Spring stem / stone checks clear');
     const want = { 0: L.hedgerowBanks.modules.length, 1: 0, 2: 0 };
     const triSum = meshes.reduce((t, m) => t + (m.geometry.index.count / 3) * m.count, 0);
     ok(JSON.stringify(want) === JSON.stringify(sm.lodCounts) && sm.culledByOption === 0 && sm.modules === L.hedgerowBanks.modules.length && triSum === sm.triangles &&
