@@ -40,6 +40,7 @@ Evidence is on the Files volume under `CCF/Verification/MultiRack-Wave4Cleanup-2
 | Completed, refused part-way or stopped by the host | One, at the final revision |
 | First order refused with nothing changed | None. The reading on screen is still current |
 | Commands locked because a reply was lost | None until Re-read, which then sends one |
+| A later planting reply exceeds the size limit (503) | On `bc2a52bf` a stale read can be refused and clear the target. The Wave 4 follow-up locks until Re-read, then sends one current reading |
 | The new woodland frame could not be read | None until Re-read, which then sends one |
 
 The last row changes the draft restore slightly. It used to send a reading there with a revision it already knew was old. The Fell batch, engine, server and driver gates are unchanged.

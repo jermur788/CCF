@@ -1,5 +1,5 @@
 // S0c provenance: commands.js [L4] — section(s) 16 from multi.js
-import { addAvailability, announce, applyPayload, call, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, lockCommands, recoveryFor, refreshMultiStandFrame, refusedByLock, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showReadFailure, showRefusal } from './api.js';
+import { addAvailability, announce, applyPayload, call, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, lockCommands, mutationBudgetDetail, recoveryFor, refreshMultiStandFrame, refusedByLock, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showReadFailure, showRefusal } from './api.js';
 import { confirmationOf } from './dialogs/execute-confirm.js';
 import { el, fill, fixed, label, plural } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition, resetReasonPicker } from './panels/fell-draft.js';
@@ -124,8 +124,9 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
           }
           showRefusal('Queue ' + step.kind, outcome.payload.refusal);
         } else if (outcome.kind === 'budget') {
-          result.guard = { kind: step.kind, status: 503, code: 'MultiViewPayloadBudgetExceeded', message: 'response exceeded the active size limit' };
-          showBudgetExceeded('Queue ' + step.kind, outcome.budget);
+          // The size limit is applied after the command. Only Re-read can tell us which orders committed.
+          result.unconfirmed = { kind: step.kind, detail: mutationBudgetDetail('Queue ' + step.kind) };
+          lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state', result.unconfirmed.detail);
         } else if (outcome.kind === 'guard') {
           result.guard = { kind: step.kind, status: outcome.status, code: outcome.error.code, message: outcome.error.message };
           showGuardRefusal('Queue ' + step.kind, outcome.status, outcome.error);
