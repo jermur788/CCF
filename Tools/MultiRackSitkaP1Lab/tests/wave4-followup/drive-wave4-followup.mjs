@@ -106,6 +106,13 @@ async function play({ url }) {
       await release(index);
     }
     await page.waitForFunction(CURRENT_PLAN_READS);
+    // The old pair can still match the old view until the second command publishes its rack frame.
+    await page.waitForFunction(() => {
+      const { state: s, rootKey } = probe.store;
+      const expected = probe.requests[0].rev + 2;
+      return !s.busy && s.view.planStateRevision === expected && s.planProjection?.planStateRevision === expected &&
+        s.batchPruneQuote?.key === rootKey() && Boolean(s.batchPruneQuote.quote);
+    });
     const log = await page.evaluate(([projection, quote, edit]) => {
       const { state: s, rootKey } = probe.store;
       if (s.lock || s.planProjectionError || s.batchPruneQuote.key !== rootKey() ||
