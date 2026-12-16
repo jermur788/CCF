@@ -31,10 +31,11 @@ internal static class Report
             _ => $"{e.GetType().Name} ({e.HResult:x8})"
         };
         var location = new StackTrace(e, true).GetFrames()
+            .Where(f => f.GetMethod()?.DeclaringType != typeof(Child) || f.GetMethod()?.Name == nameof(Child.ServerRoundTrip))
             .Select(f => (File: Path.GetFileName(f.GetFileName()), Line: f.GetFileLineNumber()))
             .FirstOrDefault(f => f.Line > 0 && f.File is "Program.cs" or "Child.cs" or "Fixtures.cs"
                 or "Stage5GridStudy.cs" or "Phase2Tests.cs");
-        return $"{Step} {detail} at {location.File} line {location.Line}";
+        return $"{Step} {detail.Trim()} at {location.File} line {location.Line}".TrimStart();
     }
 
     internal static void Require(bool ok, [CallerArgumentExpression(nameof(ok))] string condition = "")
