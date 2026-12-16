@@ -1,4 +1,4 @@
-### CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.76)
+### CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.77)
 
 **Status:** Working Strategic Roadmap (Updated 2026-12-16)
 **Maintainer Role:** 2D Overall Strategy Manager / Delivery Manager
@@ -17,11 +17,11 @@
 - **Locked Sunny-Day Lighting & Three-Species Daylight Balance (2026-12-14):** Present the 2.5D stand view and surrounding countryside on a **pleasant, bright sunny Irish day** (replacing the dreary overcast lighting rig) so Sitka spruce, Sessile oak, European beech, and the surrounding fields share warm, unified daylight, paired with a soft blue-gold summer distance haze.
 - **Locked First-Thinning Framework Calibration (2026-12-13):** Preserve realistic **5–7 m Crop Tree framework spacing** with local area-coverage fallback so stands have no wide empty patches. Target the **~15–20% basal area removal** band for a standard **2-competitor-per-Crop-Tree** first thinning, while keeping a **1-competitor-only** pass as a valid lighter thinning (~7–12%).
 - **Plain Language & Clean Live Screens:** Use everyday forestry terms on screen (always calling extraction corridors **racks** and **extraction racks**), keep internal calibration labels and academic caveats in documentation/specs rather than live UI clutter, never grade players on a single "right" thinning cut, and never treat provisional starting heuristics (such as **Extend Treatment** / sample-rack extrapolation) as final decision models.
-- **Subscription Capacity & Model Routing (Updated 2026-12-14):**
-  - **Active Subscriptions:** The owner holds both the **€100 Codex subscription** (expanded ChatGPT Pro Codex allowance across GPT-6.3 Astra, GPT-6.2 Sol, and GPT-6.1 Sol with no five-hour limit) and the **€100 Claude subscription** (Claude Max).
-  - **Temporary Quota Window (Through 2026-12-14):** The **€100 Claude subscription** is out of quota until tomorrow (**2026-12-15**), and DeepSeek tokens remain out until reset.
-  - **Routing Until Claude Resets Tomorrow (2026-12-15):** Use **Codex** via the €100 Codex subscription (**GPT-6.2 Sol** / **GPT-6.1 Sol** for implementation and read-only coordination; **GPT-6.3 Astra** for visual/art design exploration) with **Gemini 4 Neon** on a separate fresh read-only thread as the cross-family independent reviewer.
-  - **Normal Dual-Subscription Routing (Once Claude Resets 2026-12-15):** **Claude Opus 5.5** resumes as default primary builder (and temporary read-only coordinator until DeepSeek resets), backed by the **€100 Codex subscription** (**GPT-6.2 Sol** / **GPT-6.1 Sol** / **GPT-6.3 Astra**) for high-capacity cross-family independent reviews, visual/art design passes, and overflow building (never Claude Sonnet 5.5).
+- **Subscription Capacity & Model Routing (Updated 2026-12-16):**
+  - **Primary builder.** Use **GPT-6.3 Astra** at **high** effort by default. Extra-high effort is optional.
+  - **Backup builders.** Use **Claude Opus 5.5** at **high** effort, **GPT-6.2 Sol** or **GPT-6.1 Sol**. Never use **Claude Sonnet 5.5**.
+  - **Read-only coordinator.** Use **Claude Opus 5.5** or **GPT-6.3 Astra** at **medium** effort.
+  - **Independent reviewer.** Start a fresh, separate read-only thread with a different model family from the builder. Use **Gemini 4 Neon** or **Claude Opus 5.5** at **high** effort.
 - **Parallel Independent Lanes, Minimum Testing & Single-Integrator Combines:** Run non-overlapping lanes cleanly across engine, screen/tutorial, and offline 3D asset workshops, review on a separate fresh read-only thread before merging, use minimum necessary targeted checks, drop obsolete save-migration overhead, and bundle single-writer GitHub syncs when the roadmap updates.
 
 ---
@@ -62,10 +62,25 @@
     - **Quick-Mark tidy:** The per-rack basal-area removal figure is shown to one decimal place.
 - **Locked Offline Workshop Assets (Ready for 2.5D Wiring):**
   - **Irish Earth-and-Stone Hedgerow Banks (Pass 2 — Owner Approved & Locked 2026-12-13):** Five single-tier highest-quality modular pieces (full_a, full_b, field_low, gappy, endcap) calibrated beside Sitka spruce Pass 5 with ~4.3 m woodland-edge height on ~1.05 m mossy stone-and-earth banks, 12 cm buried skirts, zero-gap joins, and open sprout-through trunk corridors.
-- **Active & Queued Work (2026-12-15):**
-  1. **Mixed-Age Stand Inspection Visual Overhaul (Active Design — GPT-6.3 Astra Live-Simulator Prototype):** Redesigns how Stand Inspection draws a mixed-age stand (how neighbouring and competing crowns are shown, how crown spread reads on the ground, and how the canopy above is kept out of the way) as a prototype inside the live simulator before any wiring decision.
-  2. **Per-Species Tree-Bundle Split (Queued Next Housekeeping):** The single built-in tree bundle has grown to about 86 MB, below GitHub's 100 MB file ceiling but close to it. Split it into one bundle per species before adding any further high-detail species or the hedgerow banks.
-  3. **Standalone Laptop Operation & Desktop Housekeeping:** Desktop PC is offline over Tailscale; standalone laptop T3 Code runs via local CLIProxyAPI (`127.0.0.1:8317`) across the €100 Codex and €100 Claude subscriptions. Once the desktop is back online, prune finished `.t3` worktrees on Windows C: (~695 MB free) and mount the offline workshop drive to wire **Irish Earth-and-Stone Hedgerow Banks (Pass 2)**.
+- **Status update (v1.77, 2026-12-16).** Wave 3, the Wave 4 cleanup, the Pass 2 earth-and-stone hedgerow banks and Spring Hawthorn are already on the shared 2D branch. Wave 4 shows one candidate group at a time and keeps the player’s zoom in Overhead.
+- **Wave 4 follow-up repairs (2026-12-16).** The independent re-review of `7b398c97` returned **APPROVE WITH NITS**. Quick Work Plan clicks now wait their turn while an edit saves. The full-screen test waits for the selected tree’s competitors to appear before counting labels.
+- **Active & Queued Work (2026-12-16):**
+  1. **Mixed-Age Stand Inspection.** Compare all six modes of the isolated prototype in the browser. Check how clearly each shows neighbouring crowns, competition and crown spread on the ground, and how well it keeps the canopy out of the way. Choose a mode before wiring it into `origin/integration/2d-sim`.
+  2. **Split the 3D tree and hedgerow bundle.** The packed file (`geometry.js`) is 90,564,072 bytes (90.6 MB). Split it into separate modules by species now, well ahead of GitHub’s 100 MB single-file warning threshold and before adding more high-detail species for Scenario 2.
+  3. **Wave 4 follow-up.** Take the five deferred findings and the re-review notes together in a small, separate pass.
+     - **F-02 to F-06 from the first review**
+       - **F-02.** Make Re-read bring back cancelled readings, including the basal area figure and pruning quote.
+       - **F-03.** Make two browser tests wait for current Work Plan figures before checking the page.
+       - **F-04.** If the reply is too large to tell whether a Spot Clear order went through, lock the controls until Re-read.
+       - **F-05.** Stop edits overtaking a request to load a year in History.
+       - **F-06.** Give one browser test a time limit for closing and make another remove its temporary profile.
+     - **R-01, new in Repair 1.** A Work Plan click while a two-step action is saving can silently cancel its second step. Undo can leave one of two trees marked for felling, or a tree can lose its Fell mark without getting its Crop Tree mark. Let both steps finish and test both cases.
+     - **R-02 to R-05 from the re-review**
+       - **R-02.** Keep a refusal visible when the next edit succeeds and show which clicks were never sent.
+       - **R-03.** Stop waiting clicks from going to the old woodland when Money mode changes.
+       - **R-04.** Keep Remove clicks in the windthrow salvage list while an edit saves.
+       - **R-05.** In a separate document edit, replace the private path in the first review with a general reference to the evidence folder.
+  4. **Standalone Laptop Operation & Desktop Housekeeping.** Keep the laptop setup available for standalone work. When the desktop is back online, prune finished `.t3` worktrees to free space on the Windows system drive.
 
 ---
 
@@ -76,6 +91,7 @@
 ---
 
 #### 4. Changelog
+- **v1.77 (2026-12-16)** records the independent re-review of both Wave 4 repairs at `7b398c97` (**APPROVE WITH NITS**) and restores the routing ledger. It updates the team roles, confirms the hedgerow work already on the shared branch and queues the six-mode browser comparison, the tree and hedgerow bundle split and a small Wave 4 follow-up. These notes take effect on combine.
 - **v1.76 (2026-12-16)** records the Wave 4 bounded follow-up build (quick Work Plan edits wait for earlier background reads, pending-order clicks survive a background redraw, Extend refreshes by itself after a change, an oversized planting reply locks until Re-read, `F6` stays with the browser when no side pane is open, and the money-display, saved-games, Crop-ring and full-screen browser checks are tightened), awaiting independent review and combine.
 - **v1.75 (2026-12-16)** records the Wave 4 review follow-up cleanup build (`F6`/`Shift+F6` pane focus escape hatch, direct-Execute confirmation cleanup and copy updates across Stages 2–4, Controls and Encyclopedia, highlighted Extend button WCAG AA contrast, Extend auto-preview coalescing, Stage 1 encyclopedia deep-link sync, and smoke/unit/browser-driver alignment), awaiting independent review and combine.
 - **v1.74 (2026-12-15)** records the Wave 4 Stage 1 playtest follow-up build (12-step Stage 1, Rack tab and boundary highlight, exclusive Overlays candidate switches, field-tag key and fixed-size map tags, Option 1 fast-rhythm rows, zoom-keeping Overhead, strict Tab guard, Extend inside the lesson, direct Execute and the Review Snapshot explanation), pending independent review and combine.
