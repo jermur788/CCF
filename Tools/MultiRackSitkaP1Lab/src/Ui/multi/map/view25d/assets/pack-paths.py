@@ -43,6 +43,7 @@ import base64
 import importlib.util
 import json
 import os
+import runpy
 import math
 import struct
 import sys
@@ -445,7 +446,9 @@ def main():
     meta, blob_bytes, textures, stats, manifest = build(data)
     block = render_block(meta, blob_bytes, textures)
     module_path = os.path.normpath(args.module)
-    old = open(module_path, 'rb').read().decode('utf-8')
+    # Isolated Python (-I) excludes the script directory from sys.path.
+    binary = runpy.run_path(os.path.join(os.path.dirname(__file__), 'binary_packs.py'))
+    old = binary['read'](module_path)
     new = splice(old, block)
     if '\r' in new or new.startswith('﻿'):
         die('CR/BOM in output')
@@ -513,8 +516,7 @@ def main():
         print('CHECK paths-road-provenance.json matches (python/zlib ignored): %s' % ('PASS' if prov_ok else 'FAIL'))
         print('generated block sha256 %s (%d bytes)' % (provenance['output']['generatedBlockSha256'], provenance['output']['generatedBlockBytes']))
         sys.exit(0 if (ok and prov_ok) else 1)
-    with open(module_path, 'wb') as f:
-        f.write(new.encode('utf-8'))
+    binary['generate'](module_path, new)
     with open(prov_path, 'wb') as f:
         f.write(prov_text.encode('utf-8'))
     print('inputs verified: manifest + SHA256SUMS + %d GLB + %d textures + %d previews (hash only)' % (len(MODELS), len(TEXTURES), len(PREVIEWS)))
