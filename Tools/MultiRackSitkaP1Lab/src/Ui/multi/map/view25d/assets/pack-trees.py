@@ -91,9 +91,15 @@ HEDGEBANK_PASS2 = {
     'generatedBlockSha256': 'f6ebdc6f2014ec06dddd25367addddb222251fdeab22d401c52a5b148766ebcf',
 }
 
+# The historical hedgerow sidecar describes the retired Pass 2 trees.
+HAWTHORN_SPRING = {
+    'generatedBlockBytes': 6511637,
+    'generatedBlockSha256': '7d9b7d1a004f5d1bc5c44055e5d831ba1ab02e80f447dd470f4c2417d75bea94',
+}
+
 # Every other generated block of geometry.js and the source of its byte pin.
 OTHER_BLOCKS = (('ASSET', 'provenance.json'), ('GROUND', 'ground-provenance.json'), ('PINE', 'pine-provenance.json'),
-                ('HEDGEROW', 'hedgerow-provenance.json'), ('HEDGEBANK', 'pack-trees.py (Pass 2)'),
+                ('HEDGEROW', 'pack-trees.py (Spring)'), ('HEDGEBANK', 'pack-trees.py (Pass 2)'),
                 ('DEADWOOD', 'deadwood-provenance.json'), ('REGEN', 'regen-provenance.json'))
 # The one tier the block ships (lod0_only()).
 SHIPPED_LODS = (0,)
@@ -1777,6 +1783,8 @@ def check_other_blocks(text):
     for name, prov_file in OTHER_BLOCKS:
         if name == 'HEDGEBANK':
             pin = HEDGEBANK_PASS2
+        elif name == 'HEDGEROW':
+            pin = HAWTHORN_SPRING
         else:
             pin = json.loads(open(os.path.join(HERE, prov_file), 'rb').read())['output']
         block = block_text(text, name)

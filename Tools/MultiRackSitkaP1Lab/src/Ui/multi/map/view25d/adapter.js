@@ -359,7 +359,7 @@ export function createView25dRenderer() {
   let surroundAssets = null;
   let surroundBuild = null;
   let surroundLayout = null;
-  // Realistic countryside hedgerow trees (Hawthorn Pass 2 + shared oak/beech), drawn in a sibling scene group
+  // Realistic countryside hedgerow trees (Spring Hawthorn + shared oak/beech), drawn in a sibling scene group
   // ('surround-hedgerow-trees') so 'surround' stays texture-isolated; rebuilt per stand footprint and disposed on switch/destroy.
   let hedgerowTreesBuild = null;
   // Earth-and-stone banks (Pass 2 kit modules from the surround layout's hedgerowBanks plan), drawn in the
@@ -2440,7 +2440,7 @@ export function createView25dRenderer() {
         drawNow();
       });
     }
-    // Realistic countryside hedgerow trees (Hawthorn Pass 2 + shared oak/beech): settle independently after CORE; when ready,
+    // Realistic countryside hedgerow trees (Spring Hawthorn + shared oak/beech): settle independently after CORE; when ready,
     // swap the stylised broadleaf fallback off and mount the sibling 'surround-hedgerow-trees' group without rebuilding the stand.
     const mountHedgerow = primitives.hedgerow;
     if (mountHedgerow && mountHedgerow.state === 'pending' && mountHedgerow.whenReady) {

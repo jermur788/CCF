@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Targeted verification for MULTI-2D-HEDGEROW-HAWTHORN-OAK-BEECH-V1 (no browser, no GPU):
-// - Hawthorn Pass 2 payload integrity, provenance SHA-256 match, both seeds x LOD 1/2, 1 shared 1k texture set (no foliage normal);
-// - Shared materials (Lambert, COLOR_0 tint, alphaTest 0.45 cutout, DoubleSide foliage, bark normal map) & zero oak/beech texture duplication;
-// - Layout: hawthorn primary hedgerow backbone (seed-01 + seed-02), mature sessile oak + European beech interspersed,
+// - Spring Hawthorn payload integrity, SHA-256 match, all three full-detail variants, two shared 1k textures;
+// - Shared materials (Lambert, COLOR_0 tint, alphaTest 0.45 cutout, DoubleSide foliage, alpha-to-coverage) & zero oak/beech texture duplication;
+// - Layout: hawthorn primary hedgerow backbone (A, B and gnarled C), mature sessile oak + European beech interspersed,
 //   stream willows kept, fixed mature sizes, rack-entrance gap preserved, no simulation fields;
-// - Drawing: sibling group 'surround-hedgerow-trees', hawthorn LOD1 near / LOD2 far, the shared oak / beech on the stand trees'
-//   single LOD0 model at every distance (close-up only, 2026-12-11), exact ground contact (5 cm burial preserved),
+// - Drawing: sibling group 'surround-hedgerow-trees', Spring Hawthorn LOD0, the shared oak / beech on the stand trees'
+//   single LOD0 model at every distance (close-up only, 2026-12-11), exact ground contact (authored origins preserved),
 //   non-pickable / presentationOnly / displayOnly / castShadow false / zero simulated trees;
 // - Fallback on pending, payload atob failure, and hawthorn texture decode failure (stylised broadleaf trees stay visible);
 // - Mounted adapter lifecycle: stand switch disposes only per-footprint instanced meshes; destroy (x2) disposes every shared
@@ -33,7 +33,11 @@ const surroundUrl = pathToFileURL(join(view25d, 'surround.js')).href;
 const adapterUrl = pathToFileURL(join(view25d, 'adapter.js')).href;
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
-const prov = JSON.parse(readFileSync(join(view25d, 'assets/hedgerow-provenance.json'), 'utf8'));
+const springSha = '7d9b7d1a004f5d1bc5c44055e5d831ba1ab02e80f447dd470f4c2417d75bea94';
+const targets = [
+  { key: 'hawthorn-bark', sha256: '47361ceb39619ed296b23762c91a8a1d59e95d02344b02429e09056069ca48af' },
+  { key: 'hawthorn-foliage', sha256: 'c4863435eefc01857e71c5905c6dd4f6362c9e563204fd60a937481725a7ecc3' },
+];
 const geometryText = readFileSync(join(view25d, 'geometry.js'), 'utf8');
 
 const G = await import(geometryUrl);
@@ -44,29 +48,32 @@ const begin = geometryText.indexOf('// ==== BEGIN GENERATED HEDGEROW PAYLOAD');
 const endMark = '// ==== END GENERATED HEDGEROW PAYLOAD ==== //';
 const end = geometryText.indexOf(endMark, begin) + endMark.length + 1;
 const block = geometryText.slice(begin, end);
-ok(begin > 0 && Buffer.byteLength(block) === prov.output.generatedBlockBytes && sha(Buffer.from(block, 'utf8')) === prov.output.generatedBlockSha256,
-  `HEDGEROW block in geometry.js matches hedgerow-provenance.json (${prov.output.generatedBlockBytes} bytes, sha256 ${prov.output.generatedBlockSha256.slice(0, 12)}..)`);
+ok(begin > 0 && Buffer.byteLength(block) === 6511637 && sha(Buffer.from(block, 'utf8')) === springSha,
+  'HEDGEROW matches the pinned Spring payload');
 ok(geometryText.indexOf('END GENERATED TREES PAYLOAD') < begin && end <= geometryText.indexOf('BEGIN GENERATED DEADWOOD PAYLOAD') &&
   geometryText.trimEnd().endsWith('// ==== END GENERATED REGEN PAYLOAD ==== //'),
   'HEDGEROW block sits between TREES and DEADWOOD while REGEN stays last');
 
 const payload = G.decodeHedgerowPayload();
-const expectedKeys = ['hawthorn:seed-01:1', 'hawthorn:seed-01:2', 'hawthorn:seed-02:1', 'hawthorn:seed-02:2'];
-const expectedTris = { 'hawthorn:seed-01:1': 2008, 'hawthorn:seed-01:2': 700, 'hawthorn:seed-02:1': 2186, 'hawthorn:seed-02:2': 688 };
+const expectedKeys = ['hawthorn:a:0', 'hawthorn:b:0', 'hawthorn:gnarled_c:0'];
 ok(payload.format === 'ccf-view25d-hedgerow/1' && JSON.stringify(Object.keys(payload.models).sort()) === JSON.stringify(expectedKeys),
-  'decoded 4 Hawthorn Pass 2 models (seed-01 + seed-02 x LOD1 + LOD2)');
-for (const k of expectedKeys) {
+  'decoded only the three Spring variants at LOD0');
+for (const [i, k] of expectedKeys.entries()) {
   const m = payload.models[k];
-  assert.equal(m.triangles, expectedTris[k], k + ' triangles');
-  assert.equal(m.reference.trunkBaseZM, -0.05, k + ' trunk burial -0.05 m');
-  assert.ok(m.primitives.length <= 3 && m.primitives.every((p) => p.color && p.color.length === p.vertexCount * 3), k + ' <= 3 primitives with COLOR_0');
+  assert.equal(m.triangles, [13818, 13818, 13902][i]);
+  assert.equal(m.reference.trunkBaseZM, 0);
+  assert.equal(m.reference.heightM, [5.78, 6.27, 5.09][i]);
+  assert.deepEqual(m.primitives.map(p => p.node), ['Trunk', 'Crown']);
+  assert.equal(Math.min(...m.primitives[0].position.filter((_, n) => n % 3 === 1)), 0);
+  assert.equal(m.primitives[1].alpha, 'MASK');
+  assert.equal(m.primitives[1].doubleSided, true);
+  assert.ok(m.primitives.every(p => p.color.length === p.vertexCount * 3 && Math.min(...p.color) < 0.5 && Math.max(...p.color) > 0.9));
 }
-ok(true, 'all 4 hawthorn models match workshop triangle counts (2008/700, 2186/688), <= 3 primitives, COLOR_0 tint, -0.05 m burial');
-
-ok(JSON.stringify(payload.textureKeys) === JSON.stringify(['hawthorn-bark', 'hawthorn-bark-normal', 'hawthorn-foliage']) &&
-  !payload.textureKeys.includes('hawthorn-foliage-normal'),
-  'one shared 1k hawthorn texture set (bark albedo + bark normal + foliage cutout; foliage normal omitted)');
-for (const t of prov.embeddedTextures) {
+ok(true, 'workshop triangle counts, heights, ground origin, Trunk and Crown with baked shading');
+assert.deepEqual(payload.textureKeys, targets.map(t => t.key));
+for (const t of targets) {
+  assert.equal(payload.textureMeta[t.key].width, 1024);
+  assert.equal(payload.textureMeta[t.key].height, 1024);
   const re = new RegExp('"' + t.key + '": \\{ meta: [^\\n]*, uri: \\[\\n([\\s\\S]*?)\\n  \\]\\.join');
   const m = block.match(re);
   assert.ok(m, t.key + ' uri in block');
@@ -75,7 +82,7 @@ for (const t of prov.embeddedTextures) {
   assert.equal(sha(raw), t.sha256, t.key + ' decoded bytes match workshop pin');
   assert.equal(geometryText.split(JSON.stringify(t.key) + ': { meta:').length - 1, 1, t.key + ' embedded once');
 }
-ok(true, 'all 3 shared hawthorn 1k textures embedded once and decode byte-for-byte to workshop SHA-256 pins');
+ok(true, 'both shared Spring hawthorn 1k textures embedded once and decode byte-for-byte to workshop SHA-256 pins');
 ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-oak', 'beech', 'scots-pine']),
   'ASSET_SPECIES unchanged (hawthorn never enters stand simulation species)');
 
@@ -85,17 +92,16 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
   const h = primitives.hedgerow;
   ok(h && h.ready && h.state === 'ready', 'Node (no Image): primitives.hedgerow ready immediately');
 
-  const h11 = h.modelFor('hawthorn-01', 1);
-  const h12 = h.modelFor('hawthorn-01', 2);
-  const h21 = h.modelFor('hawthorn-02', 1);
-  const h22 = h.modelFor('hawthorn-02', 2);
-  const hBarkMats = new Set([h11, h12, h21, h22].flatMap((m) => m.primitives.filter((p) => p.role === 'bark').map((p) => p.material)));
-  const hFolMats = new Set([h11, h12, h21, h22].flatMap((m) => m.primitives.filter((p) => p.role === 'foliage').map((p) => p.material)));
+  const spring = ['hawthorn-01', 'hawthorn-02', 'hawthorn-03'].map(id => h.modelFor(id));
+  assert.deepEqual(spring.map(m => m.variant), ['a', 'b', 'gnarled_c']);
+  assert.ok(spring.every(m => m.lod === 0));
+  const hBarkMats = new Set(spring.flatMap((m) => m.primitives.filter((p) => p.role === 'bark').map((p) => p.material)));
+  const hFolMats = new Set(spring.flatMap((m) => m.primitives.filter((p) => p.role === 'foliage').map((p) => p.material)));
   const [hBark] = [...hBarkMats];
   const [hFol] = [...hFolMats];
-  ok(hBarkMats.size === 1 && hFolMats.size === 1 && hBark.name === 'hedgerow-hawthorn-bark' && hBark.vertexColors && hBark.normalScale.x === 1.5 &&
-    hFol.name === 'hedgerow-hawthorn-foliage' && hFol.alphaTest === 0.45 && hFol.side === DoubleSide && hFol.vertexColors && hFol.transparent === false,
-    'both hawthorn seeds x LOD1/2 share 1 bark material (normalScale 1.5, COLOR_0) and 1 foliage material (alphaTest 0.45, DoubleSide, COLOR_0)');
+  ok(hBarkMats.size === 1 && hFolMats.size === 1 && hBark.name === 'hedgerow-hawthorn-bark' && hBark.vertexColors && !hBark.normalMap &&
+    hFol.name === 'hedgerow-hawthorn-foliage' && hFol.alphaTest === 0.45 && hFol.alphaToCoverage && hFol.side === DoubleSide && hFol.vertexColors && hFol.transparent === false,
+    'all three Spring variants share 1 bark material (COLOR_0) and 1 foliage material (alphaTest 0.45, alpha-to-coverage, DoubleSide, COLOR_0)');
 
   // Oak and beech reuse the EXACT BufferGeometries from assets (no geometry copy) and stay unaffected by stand crown opacity.
   const oakH1 = h.modelFor('oak', 1);
@@ -110,8 +116,8 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
   // Close-up only: near or far, the hedgerow oak / beech draw that one LOD0 model; there is no crown shell any more.
   const oakH2 = h.modelFor('oak', 2);
   ok(oakH2 === oakH1 && h.modelFor('beech-02', 2) === beechH1 && !oakH1.primitives.some((p) => p.impostor) &&
-    !Object.keys(h.models).some((k) => /^(oak|beech-0[123]):[12]$/.test(k)) && h.modelFor('hawthorn-01', 1) !== h.modelFor('hawthorn-01', 2),
-    'the hedgerow oak / beech have one LOD0 slot (no LOD1 / LOD2, no crown shell); only the hawthorns keep their own LOD1 / LOD2');
+    Object.keys(h.models).every(k => k.endsWith(':0')) && h.modelFor('hawthorn-01', 1) === h.modelFor('hawthorn-01', 2),
+    'one full-detail slot per hedgerow tree at every distance');
   primitives.setCrownOpacity(true);
   ok(hFol.transparent === false && oakH1.primitives.find((p) => p.role === 'foliage').material.transparent === false &&
     beechH1.primitives.find((p) => p.role === 'foliage').material.transparent === false,
@@ -124,7 +130,7 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
     const spec = S.SURROUND_HEDGEROW_MODELS[modelId];
     assert.ok(spec && Number.isFinite(spec.crownEnvelopeM), modelId + ' has finite crownEnvelopeM');
     let maxR = 0;
-    for (const lod of [1, 2]) {
+    for (const lod of [0]) {
       const m = h.modelFor(modelId, lod);
       assert.ok(m, `${modelId} LOD${lod} exists`);
       // The hedgerow layer scales each model by t.h / model.reference.heightM, and the layout sizes clearance as
@@ -158,7 +164,7 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
     measuredEnvelopes[modelId] = maxR;
     assert.ok(spec.crownEnvelopeM >= maxR, `${modelId}: crownEnvelopeM (${spec.crownEnvelopeM}) >= decoded max radial envelope (${maxR.toFixed(6)})`);
   }
-  ok(true, 'every SURROUND_HEDGEROW_MODELS.crownEnvelopeM >= decoded max radial vertex envelope of every drawn slot (hawthorn LOD1 & LOD2; oak / beech LOD0), at the layout reference height (' +
+  ok(true, 'every SURROUND_HEDGEROW_MODELS.crownEnvelopeM >= decoded max radial vertex envelope of every drawn slot (all LOD0), at the layout reference height (' +
     Object.entries(measuredEnvelopes).map(([k, v]) => `${k}=${v.toFixed(3)}<=${S.SURROUND_HEDGEROW_MODELS[k].crownEnvelopeM}`).join(', ') + ')');
 
   const P2 = (pts) => pts.map(([x, z]) => ({ xm: x, zm: z }));
@@ -206,14 +212,15 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
   const entranceSpec = { rackStart: { xM: 16, zM: 80 }, rackEnd: { xM: 16, zM: 0 } };
   const layout = S.deriveSurroundLayout(areas, undefined, { entrance: entranceSpec });
   const nonWillow = layout.trees.filter((t) => t.kind !== 'willow');
-  const hawthornTrees = nonWillow.filter((t) => t.model === 'hawthorn-01' || t.model === 'hawthorn-02');
+  const hawthornTrees = nonWillow.filter((t) => t.model.startsWith('hawthorn-'));
   const hawthorn01 = nonWillow.filter((t) => t.model === 'hawthorn-01');
+  const hawthorn03 = nonWillow.filter((t) => t.model === 'hawthorn-03');
   const hawthorn02 = nonWillow.filter((t) => t.model === 'hawthorn-02');
   const oakTrees = nonWillow.filter((t) => t.model === 'oak');
   const beechTrees = nonWillow.filter((t) => /^beech-0[123]$/.test(t.model));
   const willows = layout.trees.filter((t) => t.kind === 'willow');
-  ok(hawthorn01.length > 10 && hawthorn02.length > 10 && oakTrees.length > 10 && beechTrees.length > 10 && willows.length > 10,
-    `layout mixes hawthorn-01 (${hawthorn01.length}), hawthorn-02 (${hawthorn02.length}), oak (${oakTrees.length}), beech (${beechTrees.length}) and keeps stream willows (${willows.length})`);
+  ok(hawthorn01.length > 10 && hawthorn02.length > 10 && hawthorn03.length > 10 && oakTrees.length > 10 && beechTrees.length > 10 && willows.length > 10,
+    `layout mixes hawthorn-01 (${hawthorn01.length}), hawthorn-02 (${hawthorn02.length}), hawthorn-03 (${hawthorn03.length}), oak (${oakTrees.length}), beech (${beechTrees.length}) and keeps stream willows (${willows.length})`);
   const perimeterTrees = layout.trees.filter((t) => t.kind === 'standard');
   const perimHawthorn = perimeterTrees.filter((t) => t.model.startsWith('hawthorn-'));
   ok(perimHawthorn.length > perimeterTrees.length / 2 && perimeterTrees.some((t) => t.model === 'oak') && perimeterTrees.some((t) => t.model.startsWith('beech-')),
@@ -226,12 +233,12 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
   const sLayer = S.buildSurroundLayer(layout, sAssets, {});
   const hLayer = G.buildHedgerowTreesLayer(layout, sLayer.groundAt, h);
   ok(hLayer.rootGroup.name === 'surround-hedgerow-trees' && hLayer.summary.drawn && hLayer.summary.simulatedTrees === 0 &&
-    hLayer.summary.lodCounts[1] > 0 && hLayer.summary.lodCounts[2] > 0 && hLayer.summary.lodCounts[0] === oakTrees.length + beechTrees.length &&
+    hLayer.summary.lodCounts[0] === nonWillow.length && Object.keys(hLayer.summary.lodCounts).length === 1 &&
     hLayer.summary.bySpecies.hawthorn === hawthornTrees.length && hLayer.summary.bySpecies['sessile-oak'] === oakTrees.length &&
     hLayer.summary.bySpecies.beech === beechTrees.length,
-    `hedgerow layer draws ${hLayer.summary.trees} trees (hawthorn ${hLayer.summary.lodCounts[1]} LOD1 near, ${hLayer.summary.lodCounts[2]} LOD2 far; oak / beech ${hLayer.summary.lodCounts[0]} LOD0; ${hLayer.summary.drawCalls} draw calls, ${hLayer.summary.triangles} tris, 0 simulated)`);
+    `hedgerow layer draws ${hLayer.summary.trees} trees (all LOD0; ${hLayer.summary.drawCalls} draw calls, ${hLayer.summary.triangles} tris, 0 simulated)`);
 
-  // Ground contact check: every instance Y == drawn groundAt(xM, zM) (zero lift, preserving 5 cm / 20 cm trunk burial).
+  // Ground contact check: every instance Y == drawn groundAt(xM, zM) (zero lift, preserving authored origins).
   let maxGroundErr = 0;
   let checkedInstances = 0;
   for (const mesh of hLayer.resources().instancedMeshes) {
@@ -242,7 +249,7 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
       checkedInstances += 1;
     }
   }
-  ok(checkedInstances > 0 && maxGroundErr < 1e-4, `exact ground contact across ${checkedInstances} instance matrices (max Y delta ${maxGroundErr.toExponential(2)} m; 5 cm burial preserved)`);
+  ok(checkedInstances > 0 && maxGroundErr < 1e-4, `exact ground contact across ${checkedInstances} instance matrices (max Y delta ${maxGroundErr.toExponential(2)} m; authored origins preserved)`);
 
   // Non-pickable / presentation-only / no shadows / raycast no-op.
   const objs = [];
@@ -311,8 +318,8 @@ const standA = [{ ...rectArea('MA-R1', 0), items: [treeItem('MA-R1-0001', 20, 20
 const standB = [{ ...rectArea('MA-S1', 300, 100, 60), items: [treeItem('MA-S1-0001', 330, 130)] }];
 const frameOf = (areas, rev) => ({ areaId: areas[0].areaId, sceneRevision: rev, mapMode: 'tree', selection: null, draftIds: [], visibleAreas: areas });
 
-const hawthornUriLens = new Set(prov.embeddedTextures.map((t) => t.base64Bytes));
-const hedgerowBlobB64 = prov.output.binaryBlobBase64Bytes;
+const hawthornUriLens = new Set(Object.values(payload.textureMeta).map(t => t.uriBytes));
+const hedgerowBlobB64 = 4 * Math.ceil(payload.binaryBytes / 3);
 
 const disposeCounts = new Map();
 const watch = (o) => {
@@ -377,8 +384,8 @@ const reachable = (group) => {
   // Verify shared oak/beech textures in hedgerow-trees are the exact Texture instances from the stand's assets (no duplication).
   const rH1 = reachable(gH1);
   // Close-up only (2026-12-11): the oak crown shell (LOD2) and its bake are gone with the oak LOD2.
-  ok(rH1.materials.size === 6 && rH1.textures.size === 9 && ![...rH1.materials].some((m) => /impostor/.test(m.name)),
-    `hedgerow group uses exactly 6 shared materials (bark+foliage x 3 species) and 9 shared textures (3 hawthorn + 3 oak + 3 beech); no crown-shell material`);
+  ok(rH1.materials.size === 6 && rH1.textures.size === 8 && ![...rH1.materials].some((m) => /impostor/.test(m.name)),
+    `hedgerow group uses exactly 6 shared materials (bark+foliage x 3 species) and 8 shared textures (2 hawthorn + 3 oak + 3 beech); no crown-shell material`);
   const inst1 = [...rH1.instanced];
   const shared1 = [...rH1.geometries, ...rH1.materials, ...rH1.textures];
   [...inst1, ...shared1].forEach(watch);

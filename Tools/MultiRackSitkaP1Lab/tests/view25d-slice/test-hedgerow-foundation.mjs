@@ -4,7 +4,7 @@
 //  2. Materials: exactly two shared materials; foliage alphaTest 0.45 + alphaToCoverage + DoubleSide + COLOR_0, bank opaque
 //     single-sided with its normal map + COLOR_0; the 2.5D WebGL context is created antialiased (MSAA).
 //  3. Layout (pure): deterministic; perimeter bank passes through every hedgerow standard (trunks on the centre line, trees
-//     unmoved), full_a / full_b on every woodland edge; lane / field banks field_low / gappy; seamless
+//     clear of stones), full_a / full_b on every woodland edge; lane / field banks field_low / gappy; seamless
 //     chord joins; end-caps exactly at open run ends; entrance cut with end-caps clear of the access road; nothing within
 //     the 1 m stand clearance or on the road.
 //  4. Drawing: sibling 'surround-hedgerow-banks', instanced, single tier, nothing beyond the mist cut, shared
@@ -18,7 +18,7 @@ import { registerHooks } from 'node:module';
 import { dirname, join } from 'node:path';
 import { setImmediate as flush } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { DoubleSide, FrontSide, InstancedMesh, Matrix4, Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { Box3, Ray, Triangle, DoubleSide, FrontSide, InstancedMesh, Matrix4, Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 let passed = 0;
 function ok(cond, msg) {
@@ -59,14 +59,16 @@ ok(hb.begin > 0 && sha(hb.text) === 'f6ebdc6f2014ec06dddd25367addddb222251fdeab2
 ok(blockOf('HEDGEROW').end <= hb.begin && hb.end <= geometryText.indexOf('// ==== BEGIN GENERATED DEADWOOD PAYLOAD') &&
   geometryText.trimEnd().endsWith('// ==== END GENERATED REGEN PAYLOAD ==== //'),
   'HEDGEBANK block sits right after HEDGEROW and before DEADWOOD; REGEN stays last');
+assert.equal(sha(Buffer.from(blockOf('HEDGEROW').text, 'utf8')),
+  '7d9b7d1a004f5d1bc5c44055e5d831ba1ab02e80f447dd470f4c2417d75bea94', 'Spring Hawthorn pin');
 const pins = [['ASSET', 'provenance.json'], ['GROUND', 'ground-provenance.json'], ['PINE', 'pine-provenance.json'], ['TREES', 'trees-provenance.json'],
-  ['HEDGEROW', 'hedgerow-provenance.json'], ['DEADWOOD', 'deadwood-provenance.json'], ['REGEN', 'regen-provenance.json']];
+  ['DEADWOOD', 'deadwood-provenance.json'], ['REGEN', 'regen-provenance.json']];
 for (const [name, file] of pins) {
   const p = JSON.parse(readFileSync(join(view25d, 'assets', file), 'utf8'));
   const b = blockOf(name);
   assert.equal(sha(Buffer.from(b.text, 'utf8')), p.output.generatedBlockSha256, name + ' block still matches ' + file);
 }
-ok(true, 'all 7 existing generated blocks (ASSET, GROUND, PINE, TREES, HEDGEROW, DEADWOOD, REGEN) still match their provenance SHA-256 pins');
+ok(true, 'Spring HEDGEROW matches its separate pin and six blocks match their provenance files');
 
 const EXPECTED = {
   full_a: 6788, full_b: 6585, field_low: 5834, gappy: 5974, endcap: 3323,
@@ -138,6 +140,17 @@ const rect = (id, x0, z0 = 0, side = 40) => ({ areaId: id, extent: { minXM: x0, 
   polygon: P([[x0, z0], [x0 + side, z0], [x0 + side, z0 + side], [x0, z0 + side]]), groundElevations: [], planted: [], items: [] });
 const lane = (id, x0, z0, w, l) => ({ areaId: id, extent: { minXM: x0 - 1, minZM: z0 - 1, sideM: Math.max(w, l) + 2 },
   polygon: P([[x0, z0], [x0 + w, z0], [x0 + w, z0 + l], [x0, z0 + l]]), groundElevations: [], planted: [], items: [] });
+// The paired Builder captures use a 4 m gateway at the first extraction rack.
+const builderAnchors = {
+  widthM: 60, lengthM: 80, setbackM: 2,
+  outerBoundary: [{ x: 0, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 80 }, { x: 0, y: 80 }],
+  gateway: { rackIndex: 0, corridorIndex: 0, centre: { x: 20, y: 0 }, widthM: 4 },
+  rackEnds: [10, 30, 50].map((x, rackIndex) => ({ rackIndex, south: { x, y: 0 }, north: { x, y: 80 } })),
+  extractionCorridors: [20, 40].map((x, i) => ({
+    corridorIndex: i, corridorId: 'ER-00' + (i + 1), westAreaId: ['MA-A', 'MA-B'][i], eastAreaId: ['MA-B', 'MA-C'][i],
+    centreXM: x, westXM: x - 2, eastXM: x + 2, southZM: 0, northZM: 80, widthM: 4,
+  })),
+};
 const FIXTURES = [
   ['two 40 x 40 m racks with entrance', () => [rect('MA-R1', 0), rect('MA-R2', 40)], { rackStart: { xM: 40, zM: 0 }, rackEnd: { xM: 40, zM: 40 } }, true],
   ['16 x 80 m lanes with entrance', () => [lane('MA-L1', 0, 0, 16, 80), lane('MA-L2', 16, 0, 16, 80)], { rackStart: { xM: 16, zM: 80 }, rackEnd: { xM: 16, zM: 0 } }, true],
@@ -164,6 +177,8 @@ const FIXTURES = [
   ['pentagon', () => [{ areaId: 'MA-P', extent: { minXM: 0, minZM: 0, sideM: 45 }, polygon: P([[0, 0], [40, 0], [40, 30], [20, 45], [0, 30]]), groundElevations: [], planted: [], items: [] }], null, false],
   ['irregular stand', () => [lane('MA-I1', 0, 0, 16, 80), lane('MA-I2', 16, 0, 16, 56),
     { areaId: 'MA-I3', extent: { minXM: -1, minZM: -1, sideM: 66 }, polygon: P([[32, 0], [52, 0], [60, 40], [32, 64]]), groundElevations: [], planted: [], items: [] }], null, false],
+  ['Builder 60 x 80 m', () => ['MA-A', 'MA-B', 'MA-C'].map((id, i) => lane(id, i * 20, 0, 20, 80)),
+    null, true, builderAnchors],
 ];
 const lateral = (m, x, z) => {
   const rx = x - m.xM, rz = z - m.zM, along = rx * m.dirX + rz * m.dirZ, across = -rx * m.dirZ + rz * m.dirX;
@@ -187,15 +202,15 @@ const roadDist = (road, x, z) => Math.min(...road.line.slice(1).map((b, i) => {
   return Math.hypot(x - (a[0] + dx * t), z - (a[1] + dz * t));
 }));
 const layouts = [];
-for (const [name, make, entrance, rectangular] of FIXTURES) {
-  const opts = entrance ? { entrance } : {};
+for (const [name, make, entrance, rectangular, anchors] of FIXTURES) {
+  const opts = anchors ? { anchors } : entrance ? { entrance } : {};
   const L = S.deriveSurroundLayout(make(), undefined, opts);
   const again = S.deriveSurroundLayout(make(), undefined, opts);
   layouts.push([name, L, entrance]);
   const plan = L.hedgerowBanks;
   ok(plan && JSON.stringify(plan) === JSON.stringify(again.hedgerowBanks) && plan.modules.length > 300,
     `${name}: bank plan deterministic (${plan.modules.length} modules, ${plan.runs.length} runs, ${plan.summary.lengthM} m)`);
-  // Single tier throughout. The largest of the eight fixtures uses 3,116,183 triangles.
+  // Single tier throughout.
   const triangles = plan.modules.reduce((total, m) => total + EXPECTED[m.module], 0);
   ok(triangles <= 3_200_000, `${name}: ${triangles} planned bank triangles within the 3.2M budget`);
   // Every junction end runs into another planned (= drawn) bank: within planHalfWidthM of a non-filler module of another run.
@@ -220,6 +235,24 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
   const s = plan.summary;
   ok(s.boundaryTreesOnBank === s.boundaryTrees && s.worstTrunkOffsetM <= HB.sproutBandM,
     `${name}: ${s.boundaryTreesOnBank}/${s.boundaryTrees} boundary trees sprout from a bank (trunk within ${s.worstTrunkOffsetM} m of the centre line, limit ${HB.sproutBandM} m)`);
+  const spring = L.trees.filter(t => t.model.startsWith('hawthorn-'));
+  for (const t of spring) {
+    const spec = S.SURROUND_HEDGEROW_MODELS[t.model];
+    const radius = spec.crownEnvelopeM * t.h / spec.refHeightM;
+    assert.ok(t.h >= 4.5 && t.h <= 6.5);
+    assert.ok(S.distanceOutsideFootprint(fp, t.xM, t.zM) - radius >= S.SURROUND_DIMENSIONS.innerClearanceM);
+    if (L.accessRoad) assert.ok(roadDist(L.accessRoad, t.xM, t.zM) >= L.accessRoad.widthM / 2 + radius);
+  }
+  ok(new Set(spring.map(t => t.model)).size === 3, name + ': Spring crowns clear the racks and access road');
+  // The closest non-copse Hawthorn in these fixtures is 1.72 m from its neighbour.
+  // Check final positions after sliding stems away from the bank stones.
+  for (const t of spring.filter(t => t.kind !== 'copse')) {
+    assert.ok(L.trees.every(u => t === u || Math.hypot(u.xM - t.xM, u.zM - t.zM) >= 1.7), name + ' stem spacing');
+  }
+  if (anchors) {
+    ok(L.accessRoad.widthM === 4 && L.rackStrips.length === 2 && s.boundaryTreesOnBank === 58 &&
+      s.worstTrunkOffsetM === 0 && spring.length === 52, 'Builder gateway and Spring tree placements match the captured layout');
+  }
   // Clearance and road.
   let worstClear = Infinity, worstRoad = Infinity;
   for (const m of mods) for (const [x, z] of S.hedgebankPlanCorners(m)) {
@@ -273,7 +306,7 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
   ok(unmatched === 0, `${name}: every module joint is seamless (chord ends coincide; 0 unmatched ends)`);
   ok(capsExpected > 0 && capsAtEnds === capsExpected && caps === capsExpected && worstNose < 0.3,
     `${name}: ${caps} end-caps, exactly one at each open (non-junction) run end, nose on the run end (worst ${worstNose.toFixed(3)} m)`);
-  if (entrance) {
+  if (entrance || anchors) {
     const road = L.accessRoad;
     const perim = plan.runs.filter((r) => r.group === 'perimeter');
     const entranceCaps = mods.filter((m) => m.module === 'endcap' && m.group === 'perimeter' && roadDist(road, ...ends(m)[1]) < 6);
@@ -311,8 +344,95 @@ const sAssets = S.createSurroundAssets();
   assert.throws(() => joinBankFaces(layer, { modules: mismatch }), /instance count mismatch/);
   layer.dispose();
 }
+// Test the drawn stem against the stone faces, including the shader's bend correction.
+// Earth is intentionally penetrated. The stone islands occupy the high-V band of the locked atlas.
+function crosses(a, b) {
+  const ray = new Ray(), hit = new Vector3();
+  for (const [v, w] of [[a.a, a.b], [a.b, a.c], [a.c, a.a]]) {
+    ray.origin.copy(v);
+    ray.direction.subVectors(w, v).normalize();
+    if (ray.intersectTriangle(b.a, b.b, b.c, false, hit) && v.distanceToSquared(hit) <= v.distanceToSquared(w)) return true;
+  }
+  return false;
+}
+
+function checkSpringStems(layout, groundAt, meshes) {
+  const trees = G.buildHedgerowTreesLayer(layout, groundAt, prims.hedgerow);
+  const stems = [];
+  const matrix = new Matrix4();
+  for (const mesh of trees.rootGroup.children) {
+    if (mesh.userData.species !== 'hawthorn' || mesh.userData.node !== 'Trunk') continue;
+    const pos = mesh.geometry.attributes.position, index = mesh.geometry.index;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      const origin = new Vector3().setFromMatrixPosition(matrix);
+      const faces = [], bounds = new Box3();
+      const vertices = Array.from({ length: pos.count }, (_, k) => new Vector3().fromBufferAttribute(pos, k).applyMatrix4(matrix));
+      for (let k = 0; k < index.count; k += 3) {
+        const points = [vertices[index.getX(k)], vertices[index.getX(k + 1)], vertices[index.getX(k + 2)]];
+        if (points.every(v => v.y > origin.y + 1.8)) continue;
+        const box = new Box3().setFromPoints(points);
+        bounds.union(box);
+        faces.push({ box, triangle: new Triangle(...points) });
+      }
+      stems.push({ origin, bounds, faces, model: mesh.userData.model });
+    }
+  }
+  let checks = 0;
+  const stone = new Triangle(), shift = new Vector3();
+  for (const mesh of meshes) {
+    if (mesh.userData.node !== 'Bank') continue;
+    const { index, attributes: a } = mesh.geometry;
+    const stones = [];
+    for (let k = 0; k < index.count; k += 3) {
+      const ids = [index.getX(k), index.getX(k + 1), index.getX(k + 2)];
+      if (ids.every(id => a.uv.getY(id) >= 0.69)) stones.push(ids);
+    }
+    assert.ok(stones.length > 0);
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      const nearby = stems.filter(s => Math.hypot(s.origin.x - matrix.elements[12], s.origin.z - matrix.elements[14]) <= 6);
+      if (!nearby.length) continue;
+      const start = new Vector3().fromBufferAttribute(a.bankStart, i);
+      const end = new Vector3().fromBufferAttribute(a.bankEnd, i);
+      const vertex = (v, k) => {
+        shift.lerpVectors(start, end, a.bankFraction.getX(k));
+        v.fromBufferAttribute(a.position, k).addScaledVector(shift, a.position.getZ(k)).applyMatrix4(matrix);
+      };
+      for (const [j, k, l] of stones) {
+        vertex(stone.a, j);
+        vertex(stone.b, k);
+        vertex(stone.c, l);
+        for (const stem of nearby) {
+          checks++;
+          if (!stem.bounds.intersectsTriangle(stone)) continue;
+          const hit = stem.faces.some(({ box, triangle }) => box.intersectsTriangle(stone) &&
+            (crosses(triangle, stone) || crosses(stone, triangle)));
+          assert.ok(!hit, stem.model + ' intersects ' + mesh.userData.module + ' stone at ' + stem.origin.toArray());
+        }
+      }
+    }
+  }
+  trees.dispose();
+  assert.ok(checks > 1000 && new Set(stems.map(s => s.model)).size === 3);
+  return checks;
+}
+
+// The first five fixtures also exercise the bank's full ground-contact and disposal contract.
 const perLayer = [];
-for (const [name, L] of layouts.slice(0, 5)) {
+const groundFixtures = layouts.slice(0, 5);
+for (const [name, L] of layouts.slice(groundFixtures.length)) {
+  for (const baseHeightAt of [() => 0, (x, z) => 10 + 0.15 * x + 0.05 * z]) {
+    const surround = S.buildSurroundLayer(L, sAssets, { baseHeightAt });
+    const layer = G.buildHedgerowBankLayer(L, surround.groundAt, bank, S.BANK_DRAW_OPTIONS);
+    joinBankFaces(layer, L.hedgerowBanks);
+    const checked = checkSpringStems(L, surround.groundAt, layer.rootGroup.children);
+    ok(checked > 0, name + ': ' + checked + ' Spring stem / stone checks clear');
+    layer.dispose();
+    surround.dispose();
+  }
+}
+for (const [name, L] of groundFixtures) {
   for (const [slope, base] of [['flat', () => 0], ['sloped', (x, z) => 10 + 0.15 * x + 0.05 * z]]) {
     const sLayer = S.buildSurroundLayer(L, sAssets, { baseHeightAt: base });
     const layer = G.buildHedgerowBankLayer(L, sLayer.groundAt, bank, S.BANK_DRAW_OPTIONS);
@@ -322,6 +442,8 @@ for (const [name, L] of layouts.slice(0, 5)) {
     ok(layer.rootGroup.name === 'surround-hedgerow-banks' && sm.drawn && sm.simulatedTrees === 0 && sm.alphaToCoverage === true &&
       meshes.length === sm.drawCalls && sm.drawCalls <= 10 && meshes.every((m) => m.isInstancedMesh),
       `${name} (${slope}): ${sm.modules} modules in ${sm.drawCalls} instanced draw calls, ${sm.triangles} triangles`);
+    const checked = checkSpringStems(L, sLayer.groundAt, meshes);
+    ok(checked > 0, name + ' (' + slope + '): ' + checked + ' Spring stem / stone checks clear');
     const want = { 0: L.hedgerowBanks.modules.length, 1: 0, 2: 0 };
     const triSum = meshes.reduce((t, m) => t + (m.geometry.index.count / 3) * m.count, 0);
     ok(JSON.stringify(want) === JSON.stringify(sm.lodCounts) && sm.culledByOption === 0 && sm.modules === L.hedgerowBanks.modules.length && triSum === sm.triangles &&

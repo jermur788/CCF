@@ -161,11 +161,12 @@ const HEDGE_SHARES = [0.45, 0.2, 0.25, 0.1];
 // Visual fixed-size specs for countryside hedgerow / field / copse trees (presentation only; never simulated).
 // hMin..hMax = fixed mature height range (m); refHeightM / refCrownWidthM match the authored manifest crown width so
 // sx = (h / refHeightM) * refCrownWidthM equals the manifest crown plan width in metres (sx * treePlanRadius = p95 radius).
-// crownEnvelopeM = conservative drawn plan envelope (max radial vertex distance across LOD1 and LOD2 at refHeightM),
+// crownEnvelopeM = conservative drawn plan envelope (max radial vertex distance at refHeightM),
 // used for all placement and clearance checks so no drawn twig or foliage card reaches inside innerClearanceM (1.0 m).
 export const SURROUND_HEDGEROW_MODELS = Object.freeze({
-  'hawthorn-01': Object.freeze({ refHeightM: 6.185, refCrownWidthM: 6.132, crownEnvelopeM: 4.01, hMin: 5.7, hMax: 6.6 }),
-  'hawthorn-02': Object.freeze({ refHeightM: 6.39, refCrownWidthM: 6.154, crownEnvelopeM: 4.12, hMin: 5.9, hMax: 6.8 }),
+  'hawthorn-01': Object.freeze({ refHeightM: 5.78, refCrownWidthM: 4.679, crownEnvelopeM: 3.05, hMin: 5.3, hMax: 6.1 }),
+  'hawthorn-02': Object.freeze({ refHeightM: 6.27, refCrownWidthM: 5.131, crownEnvelopeM: 3.46, hMin: 5.9, hMax: 6.5 }),
+  'hawthorn-03': Object.freeze({ refHeightM: 5.09, refCrownWidthM: 7.09, crownEnvelopeM: 4.47, hMin: 4.7, hMax: 5.4 }),
   oak: Object.freeze({ refHeightM: 20.0, refCrownWidthM: 9.4, crownEnvelopeM: 6.87, hMin: 15.0, hMax: 18.0 }),
   'beech-01': Object.freeze({ refHeightM: 23.0, refCrownWidthM: 8.2, crownEnvelopeM: 4.98, hMin: 16.5, hMax: 19.5 }),
   'beech-02': Object.freeze({ refHeightM: 23.0, refCrownWidthM: 8.2, crownEnvelopeM: 5.19, hMin: 16.5, hMax: 19.5 }),
@@ -970,7 +971,8 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
   const ENVELOPE_SAFETY_MARGIN_M = 0.15;
   const MAX_STANDARD_OFFSET_M = 8.2;
   const BEECH_MODELS = ['beech-01', 'beech-02', 'beech-03'];
-  const pickHawthorn = (k, salt) => (hash2(k, salt, 317) < 0.5 ? 'hawthorn-01' : 'hawthorn-02');
+  const hawthorns = ['hawthorn-01', 'hawthorn-02', 'hawthorn-03'];
+  const pickHawthorn = (k, salt) => hawthorns[Math.floor(hash2(k, salt, 317) * hawthorns.length)];
   const pickBeech = (k, salt) => BEECH_MODELS[Math.floor(hash2(k, salt, 319) * BEECH_MODELS.length) % BEECH_MODELS.length];
   const pickHedgerowModel = (k, salt, hawthornShare, oakShare) => {
     const r = hash2(k, salt, 323);
@@ -1010,7 +1012,8 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
       const h = r3(hCand);
       const sx = r3((h / spec.refHeightM) * spec.refCrownWidthM);
       const envR = crownEnvelopeRadius(model, h);
-      const need = envR + dims.innerClearanceM + ENVELOPE_SAFETY_MARGIN_M;
+      // Allow the spreading form to follow the bank through a bend without losing clearance.
+      const need = envR + dims.innerClearanceM + ENVELOPE_SAFETY_MARGIN_M + (model === 'hawthorn-03' ? 0.5 : 0);
       let px = x, pz = z;
       for (let step = 0; step < 3; step++) {
         const cur = outside(px, pz);
@@ -1026,8 +1029,8 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
   };
 
   // Hedgerow standards on the field side of the perimeter hedge (not the south side), crowns kept clear of the stand.
-  // Hawthorn (both seed forms) is the primary gnarled hedgerow backbone, interspersed with mature sessile oak and beech.
-  const PERIMETER_PATTERN = ['hawthorn-01', 'hawthorn-02', 'oak', 'hawthorn-01', 'hawthorn-02', 'beech', 'hawthorn-02', 'hawthorn-01'];
+  // Spring Hawthorn (A, B and gnarled C) is the primary gnarled hedgerow backbone, interspersed with mature sessile oak and beech.
+  const PERIMETER_PATTERN = ['hawthorn-01', 'hawthorn-02', 'oak', 'hawthorn-03', 'hawthorn-01', 'beech', 'hawthorn-02', 'hawthorn-03'];
   let standardIndex = 0;
   let placedStandards = 0;
   for (const line of contourLines(fp, dims.standardOffsetM, 11)) for (const [x, z] of line) {
@@ -1177,7 +1180,8 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
     const dist = outside(t.xM, t.zM);
     if (dist - treeClearRadius(t) < dims.innerClearanceM - 1e-9) continue;
     if (Math.hypot(t.xM - cxM, t.zM - czM) >= reach - 10) continue;
-    if (onRoad(t.xM, t.zM, 1.5)) continue;
+    const roadMargin = t.model.startsWith('hawthorn-') ? treeClearRadius(t) : 1.5;
+    if (onRoad(t.xM, t.zM, roadMargin)) continue;
     t.distM = r3(dist);
     keptTrees.push(t);
   }
@@ -1188,7 +1192,7 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
       && !surroundPlanOutline(p, dims.blobMaxRadius).some(([x, z]) => onRoad(x, z, 0.3))));
   // Earth-and-stone banks along the perimeter (through the standards), the lane and the field boundaries.
   const hedgerowBanks = deriveHedgerowBanks({ fp, dims, hedgeLines, keptHedges, keptTrees, planMeta,
-    road: entrance.available ? entrance.road : null });
+    road: entrance.available ? entrance.road : null, treeClearRadius, standardFits });
 
   // 5. A few cattle in the field east of the wood, and the farmstead up the lane.
   const cattle = [];
@@ -1917,6 +1921,33 @@ function deriveHedgerowBanks(ctx) {
   // Boundary trees within the planned reach (beyond it there is no bank to stand in).
   const boundaryTrees = new Set(standards);
   for (const m of planMeta.values()) if (m.tree && keptTreeSet.has(m.tree)) boundaryTrees.add(m.tree);
+  // Spring stems use the clear sections of the Pass 2 atlas meshes. Distances are local
+  // metres before length scaling. Stay behind the cap nose and out of the gappy rubble.
+  // The negative end of full_b has a top stone closer to the joint than full_a.
+  // Check scattered field trees too. A field tree can land on a bank from another run.
+  for (const t of keptTrees) {
+    if (!t.model.startsWith('hawthorn-')) continue;
+    const radius = ctx.treeClearRadius(t);
+    let best = Infinity, seat;
+    for (const m of modules) {
+      if (m.filler || m.module === 'gappy' || (t.kind === 'standard' && m.group !== 'perimeter')) continue;
+      if (Math.abs(t.xM - m.xM) > 6 || Math.abs(t.zM - m.zM) > 6) continue;
+      const along = ((t.xM - m.xM) * m.dirX + (t.zM - m.zM) * m.dirZ) / m.sx;
+      const cap = m.module === 'endcap';
+      let x = 2.45;
+      if (cap) x = 0.6;
+      else if (m.module === 'field_low') x = Math.max(-2, Math.min(2, along));
+      else if (along < 0) x = m.module === 'full_a' ? -2.45 : -1.95;
+      const px = m.xM + x * m.sx * m.dirX, pz = m.zM + x * m.sx * m.dirZ;
+      const shift = Math.hypot(px - t.xM, pz - t.zM);
+      if (shift >= best || shift > (cap ? 3.6 : 1.6)) continue;
+      if (outside(px, pz) < dims.innerClearanceM + radius || (road && roadCorridorHit(road, px, pz, radius))) continue;
+      if (t.kind === 'standard' && !ctx.standardFits(px, pz, radius, t.sx)) continue;
+      best = shift;
+      seat = { xM: px, zM: pz, distM: r3(outside(px, pz)) };
+    }
+    if (seat) Object.assign(t, seat);
+  }
   // (A tree just beyond reach - endcap length still counts when it stands on a drawn bank: see onBank below.)
   const farBoundary = new Set([...boundaryTrees].filter((t) => outside(t.xM, t.zM) > HB.reachM - HB.endcapLengthM));
   for (const t of farBoundary) boundaryTrees.delete(t);
