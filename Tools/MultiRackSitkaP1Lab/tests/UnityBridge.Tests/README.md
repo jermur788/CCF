@@ -39,14 +39,17 @@ async function bridge(page) {
 }
 ```
 
-- **GET rack-snapshot** returns `stand`, `rack`, `bufferM`, `fence` and `trees`. Rack indices start at zero.
+- **GET rack-snapshot** returns `stand`, `rack`, `bufferM`, `fence`, `workPlanApproved` and `trees`. Rack indices start at zero.
   The example returned MA-A and 198 trees. X increases east and Z north in local metres, Y is zero.
   The experiment origin stays fixed across racks. MA-1 spans X 2–90 and Z 0–44. Bounds use
   `minXM/minZM/maxXM/maxZM`. Buffer distance is inclusive from the selected polygon to other stem centres,
   defaults to 25 m and clamps to 0–40 m. Invalid inputs return 400.
   Each tree includes `treeId`, `areaId`, `rackIndex`, `inBuffer`, `xM/yM/zM`, `speciesId`, `heightM`,
-  `dbhCm`, `crownRadiusM`, `isLiving`, `cropTree`, `habitatTree` and `pendingFell`. Core supplies initial
+  `dbhCm`, `crownRadiusM`, `isLiving`, `cropTree`, `habitatTree`, `pendingFell`
+  and `approvedFell`. Approving a plan moves its orders from `pendingFell` to `approvedFell`. While
+  `workPlanApproved` is true every proposal is refused, so show the marks read-only. Core supplies initial
   posture when decay is off and active standing records when on. Stumps and fallen stems are excluded.
+  Planted saplings, natural regeneration and pending Prune orders are not in the snapshot.
 - **POST lock** returns a random 256-bit `leaseId`, `expiresAtUtc`, `expiresInSeconds` (60) and
   `heartbeatSeconds` (15). Renew every 15 seconds. The server measures elapsed time monotonically.
   **GET status** exposes only lock state and seconds left. **POST unlock** requires the current ID.
@@ -80,7 +83,7 @@ dotnet run --no-build -c Release --project tests/UnityBridge.Tests
 node tests/quick-mark/quick-mark-api.mjs
 ```
 
-- Both Release builds had 0 warnings and 0 errors. Bridge passed 572 checks and Quick-Mark passed 12/12.
+- Both Release builds had 0 warnings and 0 errors. Bridge passed 587 checks and Quick-Mark passed 12/12.
   A separate loopback HTTP smoke test exercised all five endpoints and a heartbeat.
 - The runner drives PlayerApi with an OS-assigned loopback port and fake clock. It inventories all 63 POSTs.
   Malformed bodies reached parsing on 20 reads while locked and on all 40 writers after unlock.
@@ -89,7 +92,12 @@ node tests/quick-mark/quick-mark-api.mjs
 - Covered paused writer, proposal and survey races, expiry during a batch, mixed species and geometry,
   buffer edge, marks, protection, stale fences, approval, stumps, and 26 standing versus one fallen stem
   at year five. Bypassing the Crop guard, removing Habitat protection and raising the clamp each failed the
-  intended test separately. All three faults were restored before the clean build.
+  intended test separately. So did hiding approved Fells, hiding the approved flag and ignoring north-south
+  buffer distance. All faults were restored before the clean build.
+- Not covered by these tests: storm-thrown trees with decay off. The independent review probed that case by hand
+  and found them correctly left out.
+- Known engine limit, outside this change: a Woodland Builder woodland set to Scots pine, birch or alder holds
+  Sitka in the live session, so the snapshot (like the 2D page) reports Sitka there.
 - **Cold P0 rebuild failed the hash check.** With SDK 8.0.133 and runtime 8.0.33 the unmodified
   `build/build-p0-core-ref.sh` produced `50e6115ac764e83f140aa4f7a400061f09ec1d041d652c3663253d4e1286d60b`.
   The initial mixed-runtime attempt produced `129d65ce6cc6a755b5e5b2722a82dc2c0951109db6a7857f0eb37dabc8de326f`.

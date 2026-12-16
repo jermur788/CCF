@@ -175,7 +175,7 @@ internal sealed partial class PlayerApi
             },
             rack = new { index, selected.AreaId, bounds = BoundsOf(selected.Polygon),
                 polygon = selected.Polygon.Select(v => new { xM = v.XM, zM = v.ZM }) },
-            bufferM, fence = FenceOf(view), trees = StandingTrees(snapshot, index, bufferM),
+            bufferM, fence = FenceOf(view), workPlanApproved = view.Approved is not null, trees = StandingTrees(snapshot, index, bufferM),
         });
     }
 
@@ -188,6 +188,9 @@ internal sealed partial class PlayerApi
     {
         var view = snapshot.View;
         var pending = view.Pending.Select(order => order.TreeId).ToHashSet(StringComparer.Ordinal);
+        // Approval moves the orders out of Pending, so without this an approved Fell would look unmarked.
+        var approved = (view.Approved?.Orders ?? []).Where(order => order.Action == WorkAction.Fell)
+            .Select(order => order.TreeId).ToHashSet(StringComparer.Ordinal);
         for (int i = 0; i < view.Areas.Count; i++)
         {
             var area = view.Areas[i];
@@ -217,7 +220,7 @@ internal sealed partial class PlayerApi
                     tree.HeightM, tree.DbhCm, tree.CrownRadiusM, tree.IsLiving,
                     cropTree = area.CropTreeIds.Contains(tree.TreeId),
                     habitatTree = area.HabitatTreeIds.Contains(tree.TreeId),
-                    pendingFell = pending.Contains(tree.TreeId),
+                    pendingFell = pending.Contains(tree.TreeId), approvedFell = approved.Contains(tree.TreeId),
                 };
             }
         }
@@ -318,7 +321,9 @@ internal sealed partial class PlayerApi
             }
             catch (P1Refusal refusal)
             {
-                results.Add(new(id, item.Mark, false, refusal.Code, refusal.Message));
+                // The engine uses one code for a queued Fell and a queued Prune. The snapshot shows only the Fell.
+                results.Add(new(id, item.Mark, false, refusal.Code, refusal.Code == "WorkDuplicateTreeId"
+                    ? "This tree already has a pending Fell or Prune order." : refusal.Message));
             }
         }
         int accepted = results.Count(r => r.Accepted);
