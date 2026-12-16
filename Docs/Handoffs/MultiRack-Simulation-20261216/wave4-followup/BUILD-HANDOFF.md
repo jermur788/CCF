@@ -241,3 +241,18 @@ node tests/view25d-management-graphics/drive-mg.mjs --viewport "$SIZE" --save-sc
 node tests/phase2b2b-ui/drive-phase2b2b.mjs --out "$OUT/phase2b2b"
 node tests/fullscreen-layout-ui/drive-fullscreen-layout.mjs --out "$OUT/fullscreen"
 ```
+
+## Repair 1
+
+Review F-01 reproduced on `0cc7ff13`. The pending order handler called `run()` while busy, so it silently lost clicks. Code `0047f7a2c263502d0ca4c802097b17351d0d95c8` uses the proposed handler unchanged. Waiting clicks take turns after `whenIdle()`, recheck the woodland and control, then build the current fence. Removed or already selected actions are skipped. Approve and Execute still do not queue.
+
+Logs and `runs.tsv` are under `CCF/Verification/MultiRack-Wave4Followup-20261216/repair-01/` on Files.
+
+| Run | Result |
+| --- | --- |
+| `before-build.log`, `build-release.log` | Both Release builds passed with 0 warnings and 0 errors |
+| `before-1280x720.log` | Expected failure, the only failed run. Only trees 1 and 2 of 4 were sent. The driver checks tree IDs in order at idle so the failure identifies the missing clicks directly |
+| `after-1920x1080.log`, `after-1280x720.log` | Both full follow-up runs passed. Each sent trees 1–4 once in order at revisions 8–11, all HTTP 200. Double-clicking Remove sent one `pending/remove` at revision 12, HTTP 200, with no visible refusal |
+| `extend.log`, `focus.log`, `plant.log`, `reads.log`, `wave4-cleanup.log` | Passed 1/1, 1/1, 1/1, 2/2 and 21/21 respectively |
+
+The coordinator runs the full regression separately. Review findings F-02 through F-06 remain open follow-ups.
