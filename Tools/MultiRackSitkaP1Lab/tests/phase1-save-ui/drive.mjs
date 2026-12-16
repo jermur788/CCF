@@ -601,11 +601,11 @@ async function reuse(cdp) {
   await waitFor(cdp, "document.getElementById('saves-dialog').open", 'the Saved games dialog opened by the keyboard');
   await waitFor(cdp, "document.querySelectorAll('#saves-rows tr').length > 0", 'the slot list');
   check(await evaluate(cdp, "document.getElementById('saves-dialog').contains(document.activeElement)"), 'the Saved games dialog opens from the Starting Menu with the keyboard alone');
-  // The mixed forest's slot lives in the same folder: an all-Sitka session lists it honestly (either Save v3 cross-woodland loadable or Different forest).
+  // The mixed forest's slot lives in the same folder: an all-Sitka session lists it honestly (Different forest, no Load action).
   const mixed = await evaluate(cdp, `(() => { const tr = Array.from(document.querySelectorAll('#saves-rows tr'))
     .find((r) => r.querySelector('code') && r.querySelector('code').textContent === 'edge-demo');
     return tr ? { text: tr.innerText, loadable: Boolean(tr.querySelector('[data-load]')) } : null; })()`);
-  check(mixed !== null && (/Different forest/.test(mixed.text) ? !mixed.loadable : (/Ready to load/.test(mixed.text) && mixed.loadable)),
+  check(mixed !== null && /Different forest/.test(mixed.text) && !mixed.loadable,
     'mixed forest slot listed in shared save folder (' + (mixed ? mixed.text.replace(/\s+/g, ' ') : 'missing') + ')');
   await typeInto(cdp, '#save-slot', slot);
   await click(cdp, '#save-do');
