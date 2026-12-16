@@ -127,7 +127,11 @@ async function play({ url }) {
         [[log[0].rev + offset, 200], [log[0].rev + offset + 1, 200]]);
     }
     for (const i of [0, 1]) assert.equal(await button(i).getAttribute('aria-pressed'), 'true');
-    assert.doesNotMatch(await page.locator('#pane-plan').innerText(), /not current|refused|could not be read/i);
+    const planText = await page.locator('#pane-plan').innerText();
+    // This permanent rule explains the safeguard even when no command has been refused.
+    const rule = 'A batch that would leave any populated rack with no living tree is refused as a whole.';
+    assert.doesNotMatch(planText.replace(rule, ''), /not current|refused|could not be read|quote unavailable/i);
+    assert.equal(await page.locator('[data-refusal-code]:visible').count(), 0);
     await check('ordered-edits');
 
     const preview = 'extend-treatment/preview';
@@ -194,7 +198,8 @@ async function play({ url }) {
     await release(0);
     await page.waitForSelector('#extend-treatment[data-extend-state="refused"]');
     assert.equal(await page.locator('#extend-preview').innerText(), 'Try again');
-    assert.ok(await page.locator('#extend-totals').innerText());
+    const refusal = await page.evaluate(() => probe.store.state.extendTreatment.refusal);
+    assert.ok(refusal && (await page.locator('#extend-totals').innerText()).includes(refusal));
     await page.evaluate(() => { for (let i = 0; i < 5; i++) probe.store.hooks.renderAll(); });
     await page.waitForLoadState('networkidle');
     const sent = await previews();
