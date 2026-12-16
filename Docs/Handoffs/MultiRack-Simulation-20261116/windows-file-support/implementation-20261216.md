@@ -1,6 +1,6 @@
 # Native Windows x64 file support for the 2D simulator
 
-**Implementation only. Nothing has been verified on Windows.** The first review returned NEEDS CHANGES. Native owner testing and independent re-review remain open. See [findings and dispositions](review-1-dispositions-20261216.md). No PR, merge, integration or player acceptance.
+**Source approved, and the targeted file and save checks passed on one native Windows PC.** See [the second review and Windows results](review-2-and-windows-results-20261216.md), which supersede any statement below that those are still outstanding. The first review returned NEEDS CHANGES, see [findings and dispositions](review-1-dispositions-20261216.md). No PR, merge, integration or player acceptance.
 
 Codex was the sole implementation worker on `feat/multi-2d-windows-file-support-20261216`. The branch and context started at live `origin/integration/2d-sim` commit `7b398c97b344f7810d70dbb543a5dafb56831107` after fetch. The checkout was clean. Live main coordination was inspected at `bdeb6a324acaf4129c10fb0846faac8b64974360`. The owner packet grants the narrow Core, tests and handoff paths. Git HTTPS rejected the login on dry run. The GitHub app recreated the local commits with matching tree IDs. The repair source and bundle stamp are `0a12703600d6ba29c2950e96d29c5253d2a727e2`, tree `fdd72cad750f24e0a9d5ace63b4f8d4123b0b114`. The branch was fetched and the identical tree checked before packaging from a clean checkout. Only documentation follows that commit.
 
