@@ -59,7 +59,7 @@ public sealed class Children(string install, string data, Action<Process> interr
         server = child;
 
         var ready = new TaskCompletionSource<SessionAddress?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task output = ReadAnnouncement(child.StandardOutput, ready);
+        _ = ReadAnnouncement(child.StandardOutput, ready);
         Task<bool> errors = ReadRefusal(child.StandardError);
         bool started = false;
         try
@@ -68,8 +68,7 @@ public sealed class Children(string install, string data, Action<Process> interr
             started = address != null && !child.HasExited;
             if (started) return (address, null);
             await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
-            await output;
-            return (null, SessionAddress.Failure(child.ExitCode, await errors));
+            return (null, SessionAddress.Failure(child.ExitCode, await errors.WaitAsync(TimeSpan.FromSeconds(2))));
         }
         catch (TimeoutException)
         {
@@ -96,7 +95,8 @@ public sealed class Children(string install, string data, Action<Process> interr
             ready.TrySetResult(null);
             await reader.BaseStream.CopyToAsync(Stream.Null).ConfigureAwait(false);
         }
-        catch (Exception) { ready.TrySetResult(null); }
+        catch (IOException) { ready.TrySetResult(null); }
+        catch (ObjectDisposedException) { ready.TrySetResult(null); }
     }
 
     private static async Task<bool> ReadRefusal(StreamReader reader)
@@ -108,6 +108,7 @@ public sealed class Children(string install, string data, Action<Process> interr
                 refused |= line.StartsWith("REFUSED PlatformUnverifiable:", StringComparison.Ordinal);
         }
         catch (IOException) { }
+        catch (ObjectDisposedException) { }
         return refused;
     }
 
