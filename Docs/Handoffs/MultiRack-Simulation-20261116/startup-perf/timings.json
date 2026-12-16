@@ -1,0 +1,1746 @@
+{
+  "old": {
+    "mixed1280-0": {
+      "build": 1214.5000000018626,
+      "builds": 10,
+      "render": 1808.2000000011176,
+      "draws": 14,
+      "images": 58,
+      "module": 1213,
+      "start": 1723.2999999988824,
+      "firstDraw": 271.1000000014901,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 5727,
+      "total": 6126.89999999851,
+      "finalDraw": 398.2999999988824,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 4003.7000000011176,
+      "files": [
+        [
+          "geometry.js",
+          143,
+          441,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1101,
+          1122,
+          7461507
+        ]
+      ],
+      "fetch": 979,
+      "bytes": 98025579,
+      "graph": 1070.300000000745
+    },
+    "mixed1920-0": {
+      "build": 1364.4000000040978,
+      "builds": 10,
+      "render": 1785.2000000067055,
+      "draws": 14,
+      "images": 58,
+      "module": 1182.5,
+      "start": 1689.2999999988824,
+      "firstDraw": 279.19999999925494,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 5781.199999999255,
+      "total": 6273.699999999255,
+      "finalDraw": 490.90000000037253,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 4091.9000000003725,
+      "files": [
+        [
+          "geometry.js",
+          101,
+          433,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1059,
+          1097,
+          7461507
+        ]
+      ],
+      "fetch": 996.5,
+      "bytes": 98025579,
+      "graph": 1081.7000000011176
+    },
+    "mixed1920-1": {
+      "build": 1251.1999999955297,
+      "builds": 10,
+      "render": 2013.1000000014901,
+      "draws": 14,
+      "images": 58,
+      "module": 1286.0999999996275,
+      "start": 1772.5,
+      "firstDraw": 299.19999999925494,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 5964.4000000003725,
+      "total": 6444.699999999255,
+      "finalDraw": 478.69999999925494,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 4191.9000000003725,
+      "files": [
+        [
+          "geometry.js",
+          108,
+          488,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1158,
+          1189,
+          7461507
+        ]
+      ],
+      "fetch": 1080.800000000745,
+      "bytes": 98025579,
+      "graph": 1177.9000000003725
+    },
+    "mixed1920-2": {
+      "build": 1326.6000000014901,
+      "builds": 10,
+      "render": 1854.5000000018626,
+      "draws": 14,
+      "images": 58,
+      "module": 1233.2999999988824,
+      "start": 1720.2999999988824,
+      "firstDraw": 277.7999999988824,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 5865.39999999851,
+      "total": 6361.799999998882,
+      "finalDraw": 494.69999999925494,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 4145.0999999996275,
+      "files": [
+        [
+          "geometry.js",
+          130,
+          481,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1126,
+          1147,
+          7461507
+        ]
+      ],
+      "fetch": 1017.2999999988824,
+      "bytes": 98025579,
+      "graph": 1103.2999999988824
+    },
+    "scenario1280-0": {
+      "build": 1325.1000000014901,
+      "builds": 10,
+      "render": 1655.5999999996275,
+      "draws": 14,
+      "images": 58,
+      "module": 1149.2000000011176,
+      "start": 1517.800000000745,
+      "firstDraw": 330,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 5181.800000000745,
+      "total": 5663.4000000003725,
+      "finalDraw": 480.09999999962747,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 3664,
+      "files": [
+        [
+          "geometry.js",
+          84,
+          405,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1031,
+          1064,
+          7461507
+        ]
+      ],
+      "fetch": 980.0999999996275,
+      "bytes": 98025579,
+      "graph": 1065.4000000003725
+    },
+    "scenario1920-0": {
+      "build": 1243.7000000011176,
+      "builds": 10,
+      "render": 1616.100000007078,
+      "draws": 14,
+      "images": 58,
+      "module": 1329.300000000745,
+      "start": 1794.5999999996275,
+      "firstDraw": 267.2000000011176,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 5221.4000000003725,
+      "total": 5812.5,
+      "finalDraw": 589.5999999996275,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 3426.800000000745,
+      "files": [
+        [
+          "geometry.js",
+          138,
+          479,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1211,
+          1243,
+          7461507
+        ]
+      ],
+      "fetch": 1104.800000000745,
+      "bytes": 98025579,
+      "graph": 1191.300000000745
+    },
+    "scenario1920-1": {
+      "build": 1494.7000000011176,
+      "builds": 10,
+      "render": 2828.300000000745,
+      "draws": 14,
+      "images": 58,
+      "module": 1737.5,
+      "start": 2275.2999999988824,
+      "firstDraw": 303.7999999988824,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 6305,
+      "total": 8309.699999999255,
+      "finalDraw": 2003.199999999255,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 4029.7000000011176,
+      "files": [
+        [
+          "geometry.js",
+          340,
+          836,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1554,
+          1615,
+          7461507
+        ]
+      ],
+      "fetch": 1275,
+      "bytes": 98025579,
+      "graph": 1397.5
+    },
+    "scenario1920-2": {
+      "build": 1251.5000000018626,
+      "builds": 10,
+      "render": 1602.3999999985099,
+      "draws": 14,
+      "images": 58,
+      "module": 1343.5,
+      "start": 1681.7000000011176,
+      "firstDraw": 270.5,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 5130.9000000003725,
+      "total": 5695.9000000003725,
+      "finalDraw": 563.2999999988824,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 3449.199999999255,
+      "files": [
+        [
+          "geometry.js",
+          119,
+          615,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1237,
+          1257,
+          7461507
+        ]
+      ],
+      "fetch": 1138.199999999255,
+      "bytes": 98025579,
+      "graph": 1224.3999999985099
+    }
+  },
+  "new": {
+    "mixed1280-0": {
+      "build": 603.1999999992549,
+      "builds": 1,
+      "render": 1422.199999999255,
+      "draws": 1,
+      "images": 40,
+      "module": 193.40000000037253,
+      "start": 736.0999999996275,
+      "end": 1384,
+      "firstDraw": 1422.199999999255,
+      "states": [
+        "ready",
+        "unavailable",
+        "ready",
+        "ready",
+        "ready",
+        "unavailable",
+        "unavailable"
+      ],
+      "total": 3504.199999999255,
+      "finalDraw": 1473.699999999255,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 647.9000000003725,
+      "files": [
+        [
+          "geometry.js",
+          129,
+          158,
+          646255
+        ],
+        [
+          "packs.js",
+          177,
+          181,
+          4221
+        ],
+        [
+          "paths-road.js",
+          177,
+          182,
+          65774
+        ],
+        [
+          "sessile-oak.bin",
+          642,
+          985,
+          15543621
+        ],
+        [
+          "beech.bin",
+          643,
+          920,
+          8582306
+        ],
+        [
+          "hedgerow.bin",
+          644,
+          767,
+          4869827
+        ],
+        [
+          "hedgebank.bin",
+          644,
+          772,
+          3721844
+        ],
+        [
+          "ground.bin",
+          644,
+          717,
+          2814589
+        ],
+        [
+          "asset.bin",
+          644,
+          723,
+          2475304
+        ],
+        [
+          "pathroad.bin",
+          645,
+          837,
+          5535290
+        ],
+        [
+          "sitka-spruce.bin",
+          645,
+          1118,
+          19378413
+        ]
+      ],
+      "fetch": 989.5,
+      "bytes": 63637444,
+      "graph": 64.5
+    },
+    "mixed1920-0": {
+      "build": 471.1000000014901,
+      "builds": 1,
+      "render": 967.4000000003725,
+      "draws": 1,
+      "images": 40,
+      "module": 133,
+      "start": 619.4000000003725,
+      "end": 1270.7000000011176,
+      "firstDraw": 967.4000000003725,
+      "states": [
+        "ready",
+        "unavailable",
+        "ready",
+        "ready",
+        "ready",
+        "unavailable",
+        "unavailable"
+      ],
+      "total": 2862.800000000745,
+      "finalDraw": 1087.9000000003725,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 651.3000000007451,
+      "files": [
+        [
+          "geometry.js",
+          78,
+          101,
+          646255
+        ],
+        [
+          "packs.js",
+          117,
+          122,
+          4221
+        ],
+        [
+          "paths-road.js",
+          118,
+          122,
+          65774
+        ],
+        [
+          "sessile-oak.bin",
+          543,
+          760,
+          15543621
+        ],
+        [
+          "beech.bin",
+          543,
+          736,
+          8582306
+        ],
+        [
+          "hedgerow.bin",
+          543,
+          740,
+          4869827
+        ],
+        [
+          "ground.bin",
+          543,
+          599,
+          2814589
+        ],
+        [
+          "hedgebank.bin",
+          543,
+          671,
+          3721844
+        ],
+        [
+          "asset.bin",
+          543,
+          602,
+          2475304
+        ],
+        [
+          "pathroad.bin",
+          544,
+          691,
+          5535290
+        ],
+        [
+          "sitka-spruce.bin",
+          544,
+          938,
+          19378413
+        ]
+      ],
+      "fetch": 859.9000000003725,
+      "bytes": 63637444,
+      "graph": 54.79999999888241
+    },
+    "mixed1920-1": {
+      "build": 478.1000000014901,
+      "builds": 1,
+      "render": 898,
+      "draws": 1,
+      "images": 40,
+      "module": 195.80000000074506,
+      "start": 720.9000000003725,
+      "end": 1235.4000000003725,
+      "firstDraw": 898,
+      "states": [
+        "ready",
+        "unavailable",
+        "ready",
+        "ready",
+        "ready",
+        "unavailable",
+        "unavailable"
+      ],
+      "total": 2698,
+      "finalDraw": 957.0999999996275,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 514.5,
+      "files": [
+        [
+          "geometry.js",
+          151,
+          163,
+          646255
+        ],
+        [
+          "packs.js",
+          181,
+          184,
+          4221
+        ],
+        [
+          "paths-road.js",
+          181,
+          185,
+          65774
+        ],
+        [
+          "sessile-oak.bin",
+          646,
+          921,
+          15543621
+        ],
+        [
+          "beech.bin",
+          646,
+          827,
+          8582306
+        ],
+        [
+          "hedgerow.bin",
+          646,
+          780,
+          4869827
+        ],
+        [
+          "hedgebank.bin",
+          646,
+          742,
+          3721844
+        ],
+        [
+          "ground.bin",
+          646,
+          735,
+          2814589
+        ],
+        [
+          "asset.bin",
+          646,
+          710,
+          2475304
+        ],
+        [
+          "pathroad.bin",
+          647,
+          854,
+          5535290
+        ],
+        [
+          "sitka-spruce.bin",
+          647,
+          1042,
+          19378413
+        ]
+      ],
+      "fetch": 891,
+      "bytes": 63637444,
+      "graph": 45.100000001490116
+    },
+    "mixed1920-2": {
+      "build": 629.4999999981374,
+      "builds": 1,
+      "render": 922.0999999996275,
+      "draws": 1,
+      "images": 40,
+      "module": 285.5,
+      "start": 1225.6000000014901,
+      "end": 1809.2000000011176,
+      "firstDraw": 922.0999999996275,
+      "states": [
+        "ready",
+        "unavailable",
+        "ready",
+        "ready",
+        "ready",
+        "unavailable",
+        "unavailable"
+      ],
+      "total": 3453.300000000745,
+      "finalDraw": 982.0999999996275,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 583.5999999996275,
+      "files": [
+        [
+          "geometry.js",
+          222,
+          238,
+          646255
+        ],
+        [
+          "packs.js",
+          258,
+          266,
+          4221
+        ],
+        [
+          "paths-road.js",
+          258,
+          270,
+          65774
+        ],
+        [
+          "sessile-oak.bin",
+          1028,
+          1480,
+          15543621
+        ],
+        [
+          "beech.bin",
+          1028,
+          1415,
+          8582306
+        ],
+        [
+          "hedgerow.bin",
+          1028,
+          1282,
+          4869827
+        ],
+        [
+          "hedgebank.bin",
+          1028,
+          1194,
+          3721844
+        ],
+        [
+          "ground.bin",
+          1028,
+          1264,
+          2814589
+        ],
+        [
+          "asset.bin",
+          1028,
+          1201,
+          2475304
+        ],
+        [
+          "pathroad.bin",
+          1029,
+          1314,
+          5535290
+        ],
+        [
+          "sitka-spruce.bin",
+          1032,
+          1580,
+          19378413
+        ]
+      ],
+      "fetch": 1358.0999999996275,
+      "bytes": 63637444,
+      "graph": 63.59999999962747
+    },
+    "scenario1280-0": {
+      "build": 461.19999999925494,
+      "builds": 1,
+      "render": 933.3000000007451,
+      "draws": 1,
+      "images": 40,
+      "module": 182.89999999850988,
+      "start": 586.8999999985099,
+      "end": 1132.199999999255,
+      "firstDraw": 933.2000000011176,
+      "states": [
+        "ready",
+        "unavailable",
+        "ready",
+        "ready",
+        "ready",
+        "unavailable",
+        "unavailable"
+      ],
+      "total": 2576.0999999996275,
+      "finalDraw": 952.7000000011176,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 545.3000000007451,
+      "files": [
+        [
+          "geometry.js",
+          130,
+          149,
+          646255
+        ],
+        [
+          "packs.js",
+          165,
+          169,
+          4221
+        ],
+        [
+          "paths-road.js",
+          165,
+          170,
+          65774
+        ],
+        [
+          "sessile-oak.bin",
+          515,
+          807,
+          15543621
+        ],
+        [
+          "beech.bin",
+          515,
+          735,
+          8582306
+        ],
+        [
+          "hedgerow.bin",
+          515,
+          699,
+          4869827
+        ],
+        [
+          "ground.bin",
+          516,
+          567,
+          2814589
+        ],
+        [
+          "hedgebank.bin",
+          516,
+          617,
+          3721844
+        ],
+        [
+          "asset.bin",
+          516,
+          566,
+          2475304
+        ],
+        [
+          "pathroad.bin",
+          516,
+          664,
+          5535290
+        ],
+        [
+          "sitka-spruce.bin",
+          516,
+          943,
+          19378413
+        ]
+      ],
+      "fetch": 813,
+      "bytes": 63637444,
+      "graph": 53.29999999888241
+    },
+    "scenario1920-0": {
+      "build": 490.3000000026077,
+      "builds": 1,
+      "render": 1109.199999999255,
+      "draws": 1,
+      "images": 40,
+      "module": 172.7000000011176,
+      "start": 794,
+      "end": 1574.300000000745,
+      "firstDraw": 1109.199999999255,
+      "states": [
+        "ready",
+        "unavailable",
+        "ready",
+        "ready",
+        "ready",
+        "unavailable",
+        "unavailable"
+      ],
+      "total": 3231.9000000003725,
+      "finalDraw": 1134.199999999255,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 780.3000000007451,
+      "files": [
+        [
+          "geometry.js",
+          110,
+          139,
+          646255
+        ],
+        [
+          "packs.js",
+          159,
+          162,
+          4221
+        ],
+        [
+          "paths-road.js",
+          159,
+          163,
+          65774
+        ],
+        [
+          "sessile-oak.bin",
+          468,
+          1256,
+          15543621
+        ],
+        [
+          "beech.bin",
+          468,
+          961,
+          8582306
+        ],
+        [
+          "hedgebank.bin",
+          468,
+          812,
+          3721844
+        ],
+        [
+          "hedgerow.bin",
+          468,
+          930,
+          4869827
+        ],
+        [
+          "ground.bin",
+          468,
+          814,
+          2814589
+        ],
+        [
+          "asset.bin",
+          468,
+          562,
+          2475304
+        ],
+        [
+          "pathroad.bin",
+          468,
+          1180,
+          5535290
+        ],
+        [
+          "sitka-spruce.bin",
+          468,
+          1410,
+          19378413
+        ]
+      ],
+      "fetch": 1300,
+      "bytes": 63637444,
+      "graph": 62.40000000037253
+    },
+    "scenario1920-1": {
+      "build": 439.30000000074506,
+      "builds": 1,
+      "render": 926.0999999996275,
+      "draws": 1,
+      "images": 40,
+      "module": 201.5,
+      "start": 671.8000000007451,
+      "end": 1145.4000000003725,
+      "firstDraw": 926,
+      "states": [
+        "ready",
+        "unavailable",
+        "ready",
+        "ready",
+        "ready",
+        "unavailable",
+        "unavailable"
+      ],
+      "total": 2558.199999999255,
+      "finalDraw": 945.0999999996275,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 473.59999999962747,
+      "files": [
+        [
+          "geometry.js",
+          132,
+          162,
+          646255
+        ],
+        [
+          "packs.js",
+          182,
+          188,
+          4221
+        ],
+        [
+          "paths-road.js",
+          182,
+          190,
+          65774
+        ],
+        [
+          "sessile-oak.bin",
+          540,
+          748,
+          15543621
+        ],
+        [
+          "beech.bin",
+          540,
+          853,
+          8582306
+        ],
+        [
+          "hedgebank.bin",
+          541,
+          643,
+          3721844
+        ],
+        [
+          "hedgerow.bin",
+          541,
+          650,
+          4869827
+        ],
+        [
+          "ground.bin",
+          541,
+          627,
+          2814589
+        ],
+        [
+          "asset.bin",
+          541,
+          625,
+          2475304
+        ],
+        [
+          "pathroad.bin",
+          541,
+          738,
+          5535290
+        ],
+        [
+          "sitka-spruce.bin",
+          541,
+          929,
+          19378413
+        ]
+      ],
+      "fetch": 796.6999999992549,
+      "bytes": 63637444,
+      "graph": 69.5
+    },
+    "scenario1920-2": {
+      "build": 457.5,
+      "builds": 1,
+      "render": 941.0999999996275,
+      "draws": 1,
+      "images": 40,
+      "module": 203.59999999962747,
+      "start": 619.7000000011176,
+      "end": 1133.800000000745,
+      "firstDraw": 941.0999999996275,
+      "states": [
+        "ready",
+        "unavailable",
+        "ready",
+        "ready",
+        "ready",
+        "unavailable",
+        "unavailable"
+      ],
+      "total": 2582.0999999996275,
+      "finalDraw": 960.6999999992549,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 514.0999999996275,
+      "files": [
+        [
+          "geometry.js",
+          129,
+          172,
+          646255
+        ],
+        [
+          "packs.js",
+          189,
+          193,
+          4221
+        ],
+        [
+          "paths-road.js",
+          189,
+          193,
+          65774
+        ],
+        [
+          "sessile-oak.bin",
+          541,
+          837,
+          15543621
+        ],
+        [
+          "beech.bin",
+          541,
+          703,
+          8582306
+        ],
+        [
+          "hedgebank.bin",
+          541,
+          663,
+          3721844
+        ],
+        [
+          "hedgerow.bin",
+          541,
+          705,
+          4869827
+        ],
+        [
+          "ground.bin",
+          541,
+          655,
+          2814589
+        ],
+        [
+          "asset.bin",
+          541,
+          606,
+          2475304
+        ],
+        [
+          "pathroad.bin",
+          542,
+          728,
+          5535290
+        ],
+        [
+          "sitka-spruce.bin",
+          542,
+          909,
+          19378413
+        ]
+      ],
+      "fetch": 779.6999999992549,
+      "bytes": 63637444,
+      "graph": 74.19999999925494
+    }
+  },
+  "before": {
+    "mixed1280-0": {
+      "build": 1542,
+      "builds": 10,
+      "render": 2465.39999999851,
+      "draws": 14,
+      "images": 63,
+      "module": 1519.199999999255,
+      "start": 1702.5,
+      "end": 7385.5999999996275,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "total": 7890.4000000003725,
+      "finalDraw": 469.6000000014901,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 5683.0999999996275,
+      "files": [
+        [
+          "geometry.js",
+          154,
+          664,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1373,
+          1410,
+          7461507
+        ]
+      ],
+      "fetch": 1256.5999999996275,
+      "bytes": 98025579,
+      "graph": 1365.699999999255
+    },
+    "mixed1920-0": {
+      "build": 1719.8999999985099,
+      "builds": 10,
+      "render": 2104.2000000011176,
+      "draws": 14,
+      "images": 63,
+      "module": 1647.4000000003725,
+      "start": 1864.0999999996275,
+      "end": 7365.200000001118,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "total": 7872.0999999996275,
+      "finalDraw": 475.5,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 5501.10000000149,
+      "files": [
+        [
+          "geometry.js",
+          240,
+          753,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1502,
+          1539,
+          7461507
+        ]
+      ],
+      "fetch": 1298.5,
+      "bytes": 98025579,
+      "graph": 1407
+    },
+    "mixed1920-1": {
+      "build": 1685.800000000745,
+      "builds": 10,
+      "render": 2732.1999999955297,
+      "draws": 14,
+      "images": 63,
+      "module": 1572.0999999996275,
+      "start": 1801,
+      "end": 8204.099999999627,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "total": 8705.799999998882,
+      "finalDraw": 426.8999999985099,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 6403.0999999996275,
+      "files": [
+        [
+          "geometry.js",
+          227,
+          730,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1416,
+          1457,
+          7461507
+        ]
+      ],
+      "fetch": 1230.300000000745,
+      "bytes": 98025579,
+      "graph": 1345.5
+    },
+    "mixed1920-2": {
+      "build": 1640.2999999988824,
+      "builds": 10,
+      "render": 2160.300000000745,
+      "draws": 14,
+      "images": 63,
+      "module": 1506.7999999988824,
+      "start": 1709,
+      "end": 6976.39999999851,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "total": 7515.5999999996275,
+      "finalDraw": 509.40000000037253,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 5267.39999999851,
+      "files": [
+        [
+          "geometry.js",
+          154,
+          703,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1373,
+          1401,
+          7461507
+        ]
+      ],
+      "fetch": 1247.199999999255,
+      "bytes": 98025579,
+      "graph": 1352.7999999988824
+    },
+    "scenario1280-0": {
+      "build": 1410.5000000018626,
+      "builds": 10,
+      "render": 1780.7999999988824,
+      "draws": 14,
+      "images": 63,
+      "module": 1371.300000000745,
+      "start": 1573.5,
+      "end": 5660.4000000003725,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "total": 6325.9000000003725,
+      "finalDraw": 629.5999999996275,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 4086.9000000003725,
+      "files": [
+        [
+          "geometry.js",
+          156,
+          572,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1227,
+          1258,
+          7461507
+        ]
+      ],
+      "fetch": 1101.5,
+      "bytes": 98025579,
+      "graph": 1215
+    },
+    "scenario1920-0": {
+      "build": 1269.0000000018626,
+      "builds": 10,
+      "render": 1607.0999999996275,
+      "draws": 14,
+      "images": 63,
+      "module": 1243.4000000003725,
+      "start": 1379,
+      "end": 5081.300000000745,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "total": 5663.699999999255,
+      "finalDraw": 554,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 3702.300000000745,
+      "files": [
+        [
+          "geometry.js",
+          190,
+          513,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1132,
+          1157,
+          7461507
+        ]
+      ],
+      "fetch": 967,
+      "bytes": 98025579,
+      "graph": 1053.5999999996275
+    },
+    "scenario1920-1": {
+      "build": 1429.7999999951571,
+      "builds": 10,
+      "render": 2326.8000000044703,
+      "draws": 14,
+      "images": 63,
+      "module": 1223,
+      "start": 1360.199999999255,
+      "end": 5912,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "total": 6760.39999999851,
+      "finalDraw": 809.5,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 4551.800000000745,
+      "files": [
+        [
+          "geometry.js",
+          84,
+          437,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1106,
+          1130,
+          7461507
+        ]
+      ],
+      "fetch": 1045.9000000003725,
+      "bytes": 98025579,
+      "graph": 1139.4000000003725
+    },
+    "scenario1920-2": {
+      "build": 1393.3000000044703,
+      "builds": 10,
+      "render": 1760.8000000026077,
+      "draws": 14,
+      "images": 63,
+      "module": 1307.199999999255,
+      "start": 1480.5999999996275,
+      "end": 5489.699999999255,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "total": 6126.5999999996275,
+      "finalDraw": 608.0999999996275,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 4009.0999999996275,
+      "files": [
+        [
+          "geometry.js",
+          165,
+          507,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1157,
+          1208,
+          7461507
+        ]
+      ],
+      "fetch": 1042.8999999985099,
+      "bytes": 98025579,
+      "graph": 1142.2999999988824
+    }
+  },
+  "base-final": {
+    "mixed1280-0": {
+      "build": 1355.500000005588,
+      "builds": 10,
+      "render": 2214.0000000037253,
+      "draws": 14,
+      "images": 63,
+      "module": 1250.7000000011176,
+      "start": 1359.7000000011176,
+      "firstDraw": 345.5,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 6000.4000000003725,
+      "total": 6764.4000000003725,
+      "finalDraw": 762.4000000003725,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 4640.699999999255,
+      "files": [
+        [
+          "geometry.js",
+          146,
+          523,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1145,
+          1167,
+          7461507
+        ]
+      ],
+      "fetch": 1021.0999999996275,
+      "bytes": 98025579,
+      "graph": 1104.5
+    },
+    "mixed1920-0": {
+      "build": 4195.89999999851,
+      "builds": 10,
+      "render": 12513.299999998882,
+      "draws": 14,
+      "images": 63,
+      "module": 1682,
+      "start": 1864.199999999255,
+      "firstDraw": 592.0999999996275,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 37852.5,
+      "total": 38422.59999999963,
+      "finalDraw": 568.5999999996275,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 35988.300000000745,
+      "files": [
+        [
+          "geometry.js",
+          227,
+          786,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1507,
+          1563,
+          7461507
+        ]
+      ],
+      "fetch": 1335.5,
+      "bytes": 98025579,
+      "graph": 1454.7000000011176
+    },
+    "mixed1920-1": {
+      "build": 1306,
+      "builds": 10,
+      "render": 1968.3000000044703,
+      "draws": 14,
+      "images": 63,
+      "module": 1134,
+      "start": 1255.699999999255,
+      "firstDraw": 361.7000000011176,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 6001.199999999255,
+      "total": 6482,
+      "finalDraw": 479.40000000037253,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 4745.5,
+      "files": [
+        [
+          "geometry.js",
+          65,
+          402,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1027,
+          1048,
+          7461507
+        ]
+      ],
+      "fetch": 982.9000000003725,
+      "bytes": 98025579,
+      "graph": 1068.800000000745
+    },
+    "mixed1920-2": {
+      "build": 1283.9000000003725,
+      "builds": 10,
+      "render": 1953.199999999255,
+      "draws": 14,
+      "images": 63,
+      "module": 1155.7999999988824,
+      "start": 1347.199999999255,
+      "firstDraw": 292.90000000037253,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 5981.39999999851,
+      "total": 6506.299999998882,
+      "finalDraw": 523,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 4634.199999999255,
+      "files": [
+        [
+          "geometry.js",
+          110,
+          399,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1031,
+          1063,
+          7461507
+        ]
+      ],
+      "fetch": 953.7999999988824,
+      "bytes": 98025579,
+      "graph": 1046.199999999255
+    },
+    "scenario1280-0": {
+      "build": 1350.5999999977648,
+      "builds": 10,
+      "render": 1833.8000000026077,
+      "draws": 14,
+      "images": 63,
+      "module": 1140.699999999255,
+      "start": 1255.699999999255,
+      "firstDraw": 278.7000000011176,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 5221.5999999996275,
+      "total": 5842.4000000003725,
+      "finalDraw": 619.1000000014901,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 3965.9000000003725,
+      "files": [
+        [
+          "geometry.js",
+          89,
+          411,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1034,
+          1056,
+          7461507
+        ]
+      ],
+      "fetch": 967.0999999996275,
+      "bytes": 98025579,
+      "graph": 1052.199999999255
+    },
+    "scenario1920-0": {
+      "build": 4553.399999996647,
+      "builds": 10,
+      "render": 5265.800000000745,
+      "draws": 14,
+      "images": 63,
+      "module": 1371.4000000003725,
+      "start": 1568.2000000011176,
+      "firstDraw": 333.59999999962747,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 15773.200000001118,
+      "total": 17477.400000000373,
+      "finalDraw": 1702.2999999988824,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 14205,
+      "files": [
+        [
+          "geometry.js",
+          209,
+          616,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1257,
+          1278,
+          7461507
+        ]
+      ],
+      "fetch": 1069.0999999996275,
+      "bytes": 98025579,
+      "graph": 1162.5
+    },
+    "scenario1920-1": {
+      "build": 1870.6000000014901,
+      "builds": 10,
+      "render": 1913.7999999988824,
+      "draws": 15,
+      "images": 63,
+      "module": 1170.800000000745,
+      "start": 1372.0999999996275,
+      "firstDraw": 542.1999999992549,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 12507.800000000745,
+      "total": 13074.800000000745,
+      "finalDraw": 565.5999999996275,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 11135.700000001118,
+      "files": [
+        [
+          "geometry.js",
+          142,
+          430,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1048,
+          1079,
+          7461507
+        ]
+      ],
+      "fetch": 937,
+      "bytes": 98025579,
+      "graph": 1028.7000000011176
+    },
+    "scenario1920-2": {
+      "build": 1559.8999999966472,
+      "builds": 10,
+      "render": 1738.4000000003725,
+      "draws": 14,
+      "images": 63,
+      "module": 1442.2000000011176,
+      "start": 1874.300000000745,
+      "firstDraw": 407,
+      "states": [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready"
+      ],
+      "end": 6149.200000001118,
+      "total": 6697.4000000003725,
+      "finalDraw": 546.7999999988824,
+      "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+      "decode": 4274.9000000003725,
+      "files": [
+        [
+          "geometry.js",
+          186,
+          585,
+          90564072
+        ],
+        [
+          "paths-road.js",
+          1259,
+          1338,
+          7461507
+        ]
+      ],
+      "fetch": 1152.0999999996275,
+      "bytes": 98025579,
+      "graph": 1256
+    }
+  }
+}

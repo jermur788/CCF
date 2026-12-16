@@ -9,6 +9,15 @@ const out = process.argv[2];
 await mkdir(out, { recursive: true });
 
 function inject(mode) {
+  const context = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (...args) {
+    const gl = context.apply(this, args);
+    if (args[0] === 'webgl2' && gl && !window.gpu) {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      window.gpu = gl.getParameter(ext?.UNMASKED_RENDERER_WEBGL || gl.RENDERER);
+    }
+    return gl;
+  };
   const fetchBytes = window.fetch;
   const timer = window.setTimeout;
   if (mode === 'timeout') window.setTimeout = (fn, ms, ...args) => timer(fn, ms === 30000 ? 1200 : ms, ...args);
@@ -92,6 +101,11 @@ async function check(mode, width, { baseUrl, url }) {
       assert.equal(await page.evaluate(() => packs.some(f => /^(pine|regen|deadwood)\./.test(f))), false);
       if (mode === 'switch') {
         await page.evaluate(() => {
+          const before = testView.getDiagnostics();
+          testView.setCamera({ kind: 'pan', east: 1 });
+          const after = testView.getDiagnostics();
+          if (before.camera.target[0] === after.camera.target[0]) throw Error('First pan did not move');
+          window.firstPan = [before.programs, after.programs, before.memory.textures, after.memory.textures];
           const areas = frame.visibleAreas.map(a => ({ ...a, items: a.items.map(t => ({ ...t, speciesId: 'scots-pine' })) }));
           testView.render({ ...frame, visibleAreas: areas, activeArea: areas[0], sceneRevision: 'pine' });
         });
@@ -128,7 +142,7 @@ async function check(mode, width, { baseUrl, url }) {
     }
     if (mode === 'fallback') await page.screenshot({ path: out + '/fallback.png' });
     assert.deepEqual(errors, []);
-    console.log('PASS', mode, width, await page.evaluate(() => events));
+    console.log('PASS', mode, width, await page.evaluate(() => ({ gpu: window.gpu, firstPan: window.firstPan, events })));
   } finally { await browser.close(); }
 }
 
