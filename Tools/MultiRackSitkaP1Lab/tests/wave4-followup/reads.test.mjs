@@ -131,3 +131,20 @@ test('F-02 Re-read retries missing readings once at the same revision and ignore
     await check(4);
   });
 });
+
+test('F-02 closed panels forget failed readings only on explicit Re-read', async t => {
+  const queue = competitionRaceRig(t);
+  await queue(async () => {
+    const caches = ['scotsPineTree', 'birchAlderTree', 'candidates'];
+    for (const name of caches) state[name] = { key: 'old', refusal: { code: 'Transport' } };
+    state.historyTimelineFailedKey = 'old';
+    state.historyTimelineError = 'Unavailable';
+    await reread(false);
+    for (const name of caches) assert.ok(state[name].refusal);
+    assert.equal(state.historyTimelineFailedKey, 'old');
+    await reread(true);
+    for (const name of caches) assert.equal(state[name], null);
+    assert.equal(state.historyTimelineFailedKey, null);
+    assert.equal(state.historyTimelineError, null);
+  });
+});
