@@ -68,7 +68,7 @@ for (const [name, file] of pins) {
   const b = blockOf(name);
   assert.equal(sha(Buffer.from(b.text, 'utf8')), p.output.generatedBlockSha256, name + ' block still matches ' + file);
 }
-ok(true, 'all 7 existing generated blocks (ASSET, GROUND, PINE, TREES, HEDGEROW, DEADWOOD, REGEN) still match their provenance SHA-256 pins');
+ok(true, 'Spring HEDGEROW matches its separate pin and six blocks match their provenance files');
 
 const EXPECTED = {
   full_a: 6788, full_b: 6585, field_low: 5834, gappy: 5974, endcap: 3323,
@@ -140,6 +140,17 @@ const rect = (id, x0, z0 = 0, side = 40) => ({ areaId: id, extent: { minXM: x0, 
   polygon: P([[x0, z0], [x0 + side, z0], [x0 + side, z0 + side], [x0, z0 + side]]), groundElevations: [], planted: [], items: [] });
 const lane = (id, x0, z0, w, l) => ({ areaId: id, extent: { minXM: x0 - 1, minZM: z0 - 1, sideM: Math.max(w, l) + 2 },
   polygon: P([[x0, z0], [x0 + w, z0], [x0 + w, z0 + l], [x0, z0 + l]]), groundElevations: [], planted: [], items: [] });
+// The paired Builder captures use a 4 m gateway at the first extraction rack.
+const builderAnchors = {
+  widthM: 60, lengthM: 80, setbackM: 2,
+  outerBoundary: [{ x: 0, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 80 }, { x: 0, y: 80 }],
+  gateway: { rackIndex: 0, corridorIndex: 0, centre: { x: 20, y: 0 }, widthM: 4 },
+  rackEnds: [10, 30, 50].map((x, rackIndex) => ({ rackIndex, south: { x, y: 0 }, north: { x, y: 80 } })),
+  extractionCorridors: [20, 40].map((x, i) => ({
+    corridorIndex: i, corridorId: 'ER-00' + (i + 1), westAreaId: ['MA-A', 'MA-B'][i], eastAreaId: ['MA-B', 'MA-C'][i],
+    centreXM: x, westXM: x - 2, eastXM: x + 2, southZM: 0, northZM: 80, widthM: 4,
+  })),
+};
 const FIXTURES = [
   ['two 40 x 40 m racks with entrance', () => [rect('MA-R1', 0), rect('MA-R2', 40)], { rackStart: { xM: 40, zM: 0 }, rackEnd: { xM: 40, zM: 40 } }, true],
   ['16 x 80 m lanes with entrance', () => [lane('MA-L1', 0, 0, 16, 80), lane('MA-L2', 16, 0, 16, 80)], { rackStart: { xM: 16, zM: 80 }, rackEnd: { xM: 16, zM: 0 } }, true],
@@ -166,6 +177,8 @@ const FIXTURES = [
   ['pentagon', () => [{ areaId: 'MA-P', extent: { minXM: 0, minZM: 0, sideM: 45 }, polygon: P([[0, 0], [40, 0], [40, 30], [20, 45], [0, 30]]), groundElevations: [], planted: [], items: [] }], null, false],
   ['irregular stand', () => [lane('MA-I1', 0, 0, 16, 80), lane('MA-I2', 16, 0, 16, 56),
     { areaId: 'MA-I3', extent: { minXM: -1, minZM: -1, sideM: 66 }, polygon: P([[32, 0], [52, 0], [60, 40], [32, 64]]), groundElevations: [], planted: [], items: [] }], null, false],
+  ['Builder 60 x 80 m', () => ['MA-A', 'MA-B', 'MA-C'].map((id, i) => lane(id, i * 20, 0, 20, 80)),
+    null, true, builderAnchors],
 ];
 const lateral = (m, x, z) => {
   const rx = x - m.xM, rz = z - m.zM, along = rx * m.dirX + rz * m.dirZ, across = -rx * m.dirZ + rz * m.dirX;
@@ -189,15 +202,15 @@ const roadDist = (road, x, z) => Math.min(...road.line.slice(1).map((b, i) => {
   return Math.hypot(x - (a[0] + dx * t), z - (a[1] + dz * t));
 }));
 const layouts = [];
-for (const [name, make, entrance, rectangular] of FIXTURES) {
-  const opts = entrance ? { entrance } : {};
+for (const [name, make, entrance, rectangular, anchors] of FIXTURES) {
+  const opts = anchors ? { anchors } : entrance ? { entrance } : {};
   const L = S.deriveSurroundLayout(make(), undefined, opts);
   const again = S.deriveSurroundLayout(make(), undefined, opts);
   layouts.push([name, L, entrance]);
   const plan = L.hedgerowBanks;
   ok(plan && JSON.stringify(plan) === JSON.stringify(again.hedgerowBanks) && plan.modules.length > 300,
     `${name}: bank plan deterministic (${plan.modules.length} modules, ${plan.runs.length} runs, ${plan.summary.lengthM} m)`);
-  // Single tier throughout. The largest of the eight fixtures uses 3,116,183 triangles.
+  // Single tier throughout.
   const triangles = plan.modules.reduce((total, m) => total + EXPECTED[m.module], 0);
   ok(triangles <= 3_200_000, `${name}: ${triangles} planned bank triangles within the 3.2M budget`);
   // Every junction end runs into another planned (= drawn) bank: within planHalfWidthM of a non-filler module of another run.
@@ -231,6 +244,15 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
     if (L.accessRoad) assert.ok(roadDist(L.accessRoad, t.xM, t.zM) >= L.accessRoad.widthM / 2 + radius);
   }
   ok(new Set(spring.map(t => t.model)).size === 3, name + ': Spring crowns clear the racks and access road');
+  // The closest non-copse Hawthorn in these fixtures is 1.72 m from its neighbour.
+  // Check final positions after sliding stems away from the bank stones.
+  for (const t of spring.filter(t => t.kind !== 'copse')) {
+    assert.ok(L.trees.every(u => t === u || Math.hypot(u.xM - t.xM, u.zM - t.zM) >= 1.7), name + ' stem spacing');
+  }
+  if (anchors) {
+    ok(L.accessRoad.widthM === 4 && L.rackStrips.length === 2 && s.boundaryTreesOnBank === 58 &&
+      s.worstTrunkOffsetM === 0 && spring.length === 52, 'Builder gateway and Spring tree placements match the captured layout');
+  }
   // Clearance and road.
   let worstClear = Infinity, worstRoad = Infinity;
   for (const m of mods) for (const [x, z] of S.hedgebankPlanCorners(m)) {
@@ -284,7 +306,7 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
   ok(unmatched === 0, `${name}: every module joint is seamless (chord ends coincide; 0 unmatched ends)`);
   ok(capsExpected > 0 && capsAtEnds === capsExpected && caps === capsExpected && worstNose < 0.3,
     `${name}: ${caps} end-caps, exactly one at each open (non-junction) run end, nose on the run end (worst ${worstNose.toFixed(3)} m)`);
-  if (entrance) {
+  if (entrance || anchors) {
     const road = L.accessRoad;
     const perim = plan.runs.filter((r) => r.group === 'perimeter');
     const entranceCaps = mods.filter((m) => m.module === 'endcap' && m.group === 'perimeter' && roadDist(road, ...ends(m)[1]) < 6);
