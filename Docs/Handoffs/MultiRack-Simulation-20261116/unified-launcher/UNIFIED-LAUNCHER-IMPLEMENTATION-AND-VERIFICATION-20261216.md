@@ -11,9 +11,9 @@
 ## Scope and status
 
 - Primary implementation on `feat/ccf-unified-windows-launcher-20261216`. Base and working context were live `origin/integration/2d-sim` at `927a5863589d37faa4ec0e7bf9e98c03d1811f65`. The packet supplied the file ownership. The checkout began clean. The remote branch name was free.
-- First implementation head `63871fa6e3d8ac200b4e5f1beb59940adaab6ebd`, launcher code repaired in `398e0497fbed655eee8896838ea1552d939deb06`, smoke script repaired again in the commit that follows it. This document follows in a separate commit. To identify its commit run `git log -1 --format=%H -- Docs/Handoffs/MultiRack-Simulation-20261116/unified-launcher/`.
+- First implementation head `63871fa6e3d8ac200b4e5f1beb59940adaab6ebd`, launcher code repaired in `398e0497fbed655eee8896838ea1552d939deb06`, smoke script repaired again in `b33efbe4f77f061e43e4e5125160a16d2d238cd6`. Later commits change documents only. To identify its commit run `git log -1 --format=%H -- Docs/Handoffs/MultiRack-Simulation-20261116/unified-launcher/`.
 - Implemented on the task branch, ready for independent source review. No integration, Windows verification, Unity build, acceptance or public release. The older milestone's Unity candidate gate remains with the owner.
-- All source is under `Tools/CcfUnifiedLauncher/`. Core holds the net8.0 process lifecycle, paired announcement parser, origin checks, lock and preference persistence. Desktop holds the WPF window, manifest, WebView2 host and Windows lifetime calls. Tests contains the console runner and Node storage test. The remaining files are build settings, ignore rules, README, test, packaging and PowerShell scripts. This handoff is the sole documentation change outside that directory.
+- All source is under `Tools/CcfUnifiedLauncher/`. Core holds the net8.0 process lifecycle, paired announcement parser, origin checks, lock and preference persistence. Desktop holds the WPF window, manifest, WebView2 host and Windows lifetime calls. Tests contains the console runner and Node storage test. The remaining files are build settings, ignore rules, README, test, packaging and PowerShell scripts. This handoff and the review record beside it are the only changes outside that directory.
 - No changes to tracked lab files, Unity assets or metadata, coordination, simulation rules, save formats, frozen references, project packages or settings. Only Microsoft.Web.WebView2 1.0.2792.45 was added to the new desktop project. No test packages.
 
 ## Behaviour and design
@@ -73,7 +73,7 @@ git diff --check "$base" HEAD
 
 ## Native Windows checklist · all outstanding
 
-No Windows, Wine, PowerShell, Unity, browser runtime or rendered player verification occurred here. Record Windows version, GPU, resolution, scale, build IDs, runtime version, observations and failures. Do not include capability URLs in evidence.
+No Windows, Wine, Windows PowerShell 5.1, Unity, browser runtime or rendered player verification occurred here. Record Windows version, GPU, resolution, scale, build IDs, runtime version, observations and failures. Do not include capability URLs in evidence.
 
 ### First run the standalone Unity ZIP
 
