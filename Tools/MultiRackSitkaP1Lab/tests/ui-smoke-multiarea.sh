@@ -1582,7 +1582,13 @@ async function send(method, path, body) {
   try { json = JSON.parse(text); } catch { json = null; }
   return { status: response.status, json };
 }
+let pendingPageFetches = 0;
 async function pageFetch(path, init = {}) {
+  pendingPageFetches++;
+  try { return await servePageFetch(path, init); }
+  finally { pendingPageFetches--; }
+}
+async function servePageFetch(path, init) {
   const method = init.method || 'GET';
   const parsedUrl = new URL(path, pageUrl);
   const relative = parsedUrl.pathname.replace(/^\/s\/[0-9a-f]{64}\//, '') + parsedUrl.search;
@@ -2059,6 +2065,8 @@ check(server.areas.map((a) => a.stand.livingCount).join() === '171,73' && server
 check(approvedIds().length === 2 && approvedIds().includes(treeLbl(competitorId)) && approvedIds().includes(treeLbl(bTree)) &&
   byId('execute-dialog') === null && byId('execute-confirm') === null,
   'the approved plan names both areas\' trees and the exact count, and no second confirmation dialog exists', approvedIds());
+// The immediate-send assertions start after the approval reads. The held-read driver covers clicks during reads.
+await until(() => pendingPageFetches === 0, 'approval reads before the double click');
 mark = requests.length;
 click(byId('execute'));
 click(byId('execute'));
@@ -2068,7 +2076,8 @@ check(!document.querySelector('dialog[open]') &&
 await until(() => byId('receipt').textContent.includes(treeLbl(competitorId)) && byId('receipt').textContent.includes(treeLbl(bTree)), 'the receipt');
 const sent = requests.slice(mark).find((r) => r.path === 'api/multi/plan/execute').body;
 server = await serverView();
-check(sent && sent.planId === server.events[0].planId && sent.executionKey === server.events[0].executionKey, 'Execute sent the confirmed PlanId and minted key');
+check(requests.slice(mark).filter(r => r.path === 'api/multi/plan/execute').length === 1 &&
+  sent && sent.planId === server.events[0].planId && sent.executionKey === server.events[0].executionKey, 'Execute sent the confirmed PlanId and minted key');
 check(!living(server, 'MA-A', competitorId) && !living(server, 'MA-B', bTree) && server.events.length === 1 &&
   byId('receipt').textContent.includes('171 → 170') && byId('receipt').textContent.includes('73 → 72'),
   'one event felled exactly the two trees; the receipt shows both areas before → after');
@@ -2270,6 +2279,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   checkP2(postApproveState.ecology.planted.length === 0 && postApproveState.ecology.shelters.length === 0 &&
     postApproveState.ecology.patches.length === 0, 'Approve Pass 2 batch mutates zero ecology');
 
+  await waitP2(() => pendingPageFetches === 0, 'approval reads before Pass 2 Execute');
   const p2ExecMark = requests.length;
   click(byId('execute'));
   checkP2(byId('execute-dialog') === null && !document.querySelector('dialog[open]') &&
