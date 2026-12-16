@@ -259,8 +259,8 @@ The coordinator runs the full regression separately. Review findings F-02 throug
 
 ## Repair 2
 
-Coordinator run  on  failed G5 at 1280×720 with zero competitor labels. Adding orders cleared the list while the new reading loaded. The driver sampled it after 500 ms, before the reply arrived.
+Coordinator run `fullscreen-1` on `bf46f9ce` failed G5 at 1280×720 with zero competitor labels. Adding orders cleared the list while the new reading loaded. The driver sampled it after 500 ms, before the reply arrived.
 
-Test commit  waits for an idle page, the selected tree’s report and competitor rows with the loading message gone. A missing reading still times out after 30 seconds. G5 thresholds are unchanged.
+Test commit `cec8adb5` waits for an idle page, the selected tree’s report and competitor rows with the loading message gone. A missing reading still times out after 30 seconds. G5 thresholds are unchanged.
 
-With the competition reply delayed by 1.5 seconds, G5 failed with zero labels before the fix and passed with five after it at both 1920×1080 and 1280×720. The normal driver also passed with five at both sizes. See ,  and  under  on Files.
+With the competition reply delayed by 1.5 seconds, G5 failed with zero labels before the fix and passed with five after it at both 1920×1080 and 1280×720. The normal driver also passed with five at both sizes. See `before.log`, `after.log` and `real.log` under `CCF/Verification/MultiRack-Wave4Followup-20261216/repair-02/` on Files.
