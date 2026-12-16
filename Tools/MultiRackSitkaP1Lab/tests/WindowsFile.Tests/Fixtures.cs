@@ -5,6 +5,8 @@ using SitkaP1.Core.Tests;
 
 internal static class Fixtures
 {
+    internal static System.Text.Json.JsonElement Pins() => System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "frozen-anchors.json")));
     internal static MultiAreaContinuation BuiltIn() =>
         new(MultiAreaGenerator.Generate(), MultiAreaModelSelection.Phase2);
 
