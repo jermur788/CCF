@@ -399,7 +399,12 @@ async function runViewport(cdp, audit, spec) {
   for (const id of comps) await click(cdp, `#competition-content input[data-draft="${id}"]`);
   await click(cdp, '#add-button');
   await waitFor(cdp, `(async () => { const st = ${STORE}; return st.state.view.pending.length >= ${comps.length} && !st.state.busy && !st.state.batch; })()`, 'pending fells');
-  await sleep(500);
+  await waitFor(cdp, `(async () => {
+    const st = ${STORE};
+    const box = document.getElementById('competition-content');
+    return !st.state.busy && st.currentReport()?.targetTreeId === ${JSON.stringify(pick.id)} &&
+      box?.querySelector('.comp-row') && !box.textContent.includes('Reading competition…');
+  })()`, 'competition reading after pending fells');
 
   // ---- G5 short labels (map, competitor list, inspector header, Work Plan) -------------------------------------------------
   const mapTexts = await evaluate(cdp, VISIBLE_TEXTS(`document.getElementById('map-pane')`));
