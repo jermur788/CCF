@@ -43,9 +43,17 @@ const groundEndMarker = '// ==== END GENERATED GROUND PAYLOAD ==== //';
 const groundEnd = geoSrc.indexOf(groundEndMarker);
 const groundBlock = geoSrc.slice(groundBegin, groundEnd + groundEndMarker.length) + '\n';
 const groundProv = JSON.parse(readFileSync(join(view25d, 'assets/ground-provenance.json'), 'utf8'));
-ok(groundBegin > v2End - 2 && groundEnd > groundBegin && geoSrc.endsWith(groundEndMarker + '\n') &&
+// Later passes appended further generated payload blocks (PINE, TREES, HEDGEROW, HEDGEBANK, DEADWOOD, REGEN) after GROUND;
+// verify GROUND still immediately follows V2, matches ground-provenance.json, and only generated payload blocks follow it.
+const trailingGeneratedOnly = (() => {
+  const tail = geoSrc.slice(groundEnd + groundEndMarker.length + 1);
+  const re = /\/\/ ==== BEGIN GENERATED ([A-Z]+) PAYLOAD[^\n]*\n[\s\S]*?\/\/ ==== END GENERATED \1 PAYLOAD ==== \/\/\n/g;
+  const leftover = tail.replace(re, '').trim();
+  return leftover === '';
+})();
+ok(groundBegin > v2End - 2 && groundEnd > groundBegin && trailingGeneratedOnly &&
   createHash('sha256').update(groundBlock).digest('hex') === groundProv.output.generatedBlockSha256,
-  `GR-U01 the ground block follows the V2 block, ends the file and matches ground-provenance.json (sha256 ${groundProv.output.generatedBlockSha256.slice(0, 8)}...)`);
+  `GR-U01 the ground block follows the V2 block, only generated payload blocks follow it, and it matches ground-provenance.json (sha256 ${groundProv.output.generatedBlockSha256.slice(0, 8)}...)`);
 const handwritten = geoSrc.slice(0, begin) + adapterSrc;
 ok(!/from ['"][^'"]*(store|api|commands)\.js['"]/.test(handwritten), 'geometry.js / adapter.js import nothing from store.js, api.js or commands.js');
 // Repair R1 of view25d-deadwood-regen-v1: the task packet authorises ONE year comparison in the renderer, the felling-brash
@@ -326,23 +334,31 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   ok(near(crownTop, 17, 1e-5) && pine.management.crop.length === 3 && pine.management.crop.every((c) => c.overheadY - crownTop >= 0.5 - 1e-5),
     `procedural crown apex (pine, birch, alder fallback species) = groundY + heightM (${crownTop.toFixed(5)} m); Crop halo ${(pine.management.crop[0].overheadY - crownTop).toFixed(3)} m above it`);
   pine.dispose();
-  let assetWorst = 0, assetModels = 0;
-  if (prim.assets && prim.assets.ready) {
-    for (const sp of g.ASSET_SPECIES) {
-      for (const v of g.ASSET_TREE_VARIANTS) {
-        for (const lod of [0, 1, 2]) {
-          const mdl = prim.assets.modelFor(sp, v, lod);
-          const tr = g.assetTreeTransforms(mdl.reference, 23, 0.35, 2.6, 9);
-          for (const p of mdl.primitives.filter((q) => q.node === 'Crown')) {
-            p.geometry.computeBoundingBox();
-            assetWorst = Math.max(assetWorst, tr.crownYOffset + p.geometry.boundingBox.max.y * tr.crownScale[1] - 23);
-          }
-          assetModels += 1;
-        }
-      }
+  // The runtime builds one close-up model per variant. Check all three lookup
+  // levels, and measure the actual Crown geometry independently of reference H.
+  // PINE Pass 3's irregular tips extend beyond its nominal 20 m height.
+  const pineTipsM = { mature: 20.609478, dominant: 20.297300, suppressed: 20.647964 };
+  ok(prim.assets?.ready && g.ASSET_SPECIES.length === 4 && g.ASSET_TREE_VARIANTS.length === 3,
+    'four runtime species and three variants are ready for crown measurements');
+  for (const sp of g.ASSET_SPECIES) {
+    for (const variant of g.ASSET_TREE_VARIANTS) {
+      const model = prim.assets.modelFor(sp, variant, 0);
+      const crown = model.primitives.filter((p) => p.node === 'Crown');
+      const tip = Math.max(...crown.map(({ geometry }) => {
+        geometry.computeBoundingBox();
+        return geometry.boundingBox.max.y;
+      }));
+      const tr = g.assetTreeTransforms(model.reference, 23, 0.35, 2.6, 9);
+      const height = model.reference.heightM;
+      const expectedTip = sp === 'scots-pine' ? pineTipsM[variant] : height;
+      ok(model.lod === 0 && model.key === sp + ':' + variant + ':0' &&
+        [1, 2].every((level) => prim.assets.modelFor(sp, variant, level) === model) &&
+        crown.length > 0 && crown.every((p) => p.geometry.getAttribute('position').count > 0) &&
+        (sp !== 'scots-pine' || height === 20) && near(tip, expectedTip, 1e-5) &&
+        near(tr.crownYOffset + height * tr.crownScale[1], 23, 1e-9),
+        `${sp} ${variant}: all lookups resolve to LOD0, reference height ${height} m maps to 23 m, actual tip ${tip.toFixed(6)} m`);
     }
   }
-  ok(assetModels === 27 && assetWorst < 1e-4, `asset crowns (3 species x 3 variants x 3 LODs) never rise above H (worst ${assetWorst.toExponential(1)} m)`);
 
   // Missing authoritative height is reported, never silently trusted.
   const miss = g.buildStandScene(baseFrame([area('A', 0, [tree('M-01', 10, 10, { heightM: null }), tree('M-02', 20, 20)])]), prim);
@@ -437,10 +453,14 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
     /removeEventListener\('contextmenu', onContextMenu\)/.test(adapterSrc) && /canvasEl\.addEventListener\('mousedown', onMouseDownAux\)/.test(adapterSrc),
     'SP-U13 context menu / middle autoscroll suppressed on the canvas only, and the listeners are removed on destroy');
   const mainSrc = readFileSync(join(here, '../../src/Ui/multi/main.js'), 'utf8');
-  const qm = mainSrc.slice(mainSrc.indexOf('function handleQuickMark'), mainSrc.indexOf('async function handleMapIntent'));
-  ok(qm.length > 200 && /onCrop\(\)/.test(qm) && /onAddReference\(\)/.test(qm) && /removePending\(areaId, treeId\)/.test(qm) && !/call\(|api\/multi|onApprove|openExecuteDialog|onExecute/.test(qm) &&
+  const qm = mainSrc.slice(mainSrc.indexOf('function handleQuickMark'), mainSrc.indexOf('function activeCropCompetitors'));
+  const cropReq = mainSrc.slice(mainSrc.indexOf('async function onCropRequest'), mainSrc.indexOf('function showCropFellConflict'));
+  ok(qm.length > 200 && /onCropRequest\(/.test(qm) && /await onCrop\(\)/.test(cropReq) && /onHabitat\(\)/.test(qm) &&
+    /onAddReference\(\)/.test(qm) && /removePending\(areaId, treeId\)/.test(qm) &&
+    !/call\(|api\/multi|onApprove|executeApprovedPlan|onExecute/.test(qm) &&
+    !/call\(|api\/multi|onApprove|executeApprovedPlan|onExecute/.test(cropReq) &&
     /state\.inspection/.test(qm) && /onQuickMark: handleQuickMark/.test(mainSrc),
-    'SP-U14 main.js quick marks reuse onCrop / onAddReference / removePending only (no direct API call, never Approve or Execute) and are off in survey inspection');
+    'SP-U14 main.js quick marks reuse onCropRequest->onCrop / onHabitat / onAdd / onAddReference / removePending only (no direct API call, never Approve or Execute) and are off in survey inspection');
 }
 
 {
@@ -588,10 +608,17 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
     /controls\.minPolarAngle = OVERHEAD_POLAR_RAD/.test(snap) && /if \(!overhead\) controls\.minPolarAngle = MIN_POLAR_RAD/.test(snap),
     'UC-U09 overhead snap keeps the zoom and only pans to the selected tree or the woodland centre, then animates only the polar angle (scene untouched, no intent); the orbit limit widens to a tiny non-zero angle and is restored at 40 degrees');
   const mainSrc3 = readFileSync(join(here, '../../src/Ui/multi/main.js'), 'utf8');
-  const kd = mainSrc3.slice(mainSrc3.indexOf('function onKeyDown('), mainSrc3.indexOf('function exactIdKey('));
+  const storeSrc3 = readFileSync(join(here, '../../src/Ui/multi/store.js'), 'utf8');
+  const kd = mainSrc3.slice(mainSrc3.indexOf('function onKeyDown('), mainSrc3.indexOf('const TIME_CONTROL_IDS'));
+  const handlers = mainSrc3.slice(mainSrc3.indexOf('const SHORTCUT_HANDLERS = {'), mainSrc3.indexOf('function toggleWorkPlanFromKey'));
+  // Locked key map (Wave 1+): T routes through shortcutAction (t -> 'overhead') and SHORTCUT_HANDLERS.overhead -> showOverheadView(),
+  // strictly after the open-dialog, Starting Menu, Encyclopedia, survey-inspection and typing-context guards.
   ok(kd.indexOf("if (isTypingContext(event.target)) return;") > 0 && kd.indexOf("if (document.querySelector('dialog[open]')) return;") > 0 &&
-    kd.indexOf("(key === 't' || key === 'T') && !isPlanOverlayOpen()") > kd.indexOf('if (isTypingContext(event.target)) return;'),
-    'UC-U10 the T shortcut sits after the typing / open-dialog guards and is also refused while the Work Plan overlay is open');
+    kd.indexOf('shortcutAction(event,') > kd.indexOf('if (isTypingContext(event.target)) return;') &&
+    kd.indexOf('if (isStartMenuOpen())') > 0 && kd.indexOf('if (isEncyclopediaOpen())') > 0 &&
+    /t:\s*Object\.freeze\(\{\s*action:\s*'overhead'\s*\}\)/.test(storeSrc3) &&
+    /overhead\(shortcut,\s*event\)\s*\{[\s\S]*?showOverheadView\(\);/.test(handlers),
+    'UC-U10 the T overhead shortcut routes through the locked key map strictly after typing, open-dialog, Starting Menu and Encyclopedia guards');
   const wpSrc = readFileSync(join(here, '../../src/Ui/multi/panels/work-plan.js'), 'utf8');
   const bp = wpSrc.slice(wpSrc.indexOf('function renderBatchPrune('), wpSrc.indexOf('function metric('));
   ok(bp.length > 200 && !/Cents|Minutes\s*[\/*+-]|\/\s*60|\/\s*100/.test(bp) && /d\.contractorCostDisplay/.test(bp) && /d\.landownerTimeDisplay/.test(bp),

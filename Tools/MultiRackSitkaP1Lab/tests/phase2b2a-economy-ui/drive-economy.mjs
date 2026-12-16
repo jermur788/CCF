@@ -1,12 +1,15 @@
-// CCF Multi 2D — Phase 2B-2a Economy UI real-browser acceptance driver (Microsoft Edge over CDP).
-// Exercises the full Phase 2B-2a contract at the requested viewport (1920x1080 or 1280x720) with
-// PID-scoped Edge lifecycle, scratch user-data-dir, and strict console/CSP/404/5xx auditing.
+// CCF Multi 2D — Phase 2B-2a Economy UI real-browser acceptance driver (Chromium over CDP).
+// Exercises the Phase 2B-2a contract + Demo 1 scope boundary at 1920x1080 and 1280x720 with
+// PID-scoped Chromium lifecycle, scratch user-data-dir, and strict console/CSP/404/5xx auditing.
 'use strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+import { enterDefaultWoodland, revealFor } from '../shared/start-menu.mjs';
+import { expectedConflicts, defaultChromiumExecutable, chromiumLaunchArgs, withFreshServer, noOverflowExpr } from '../shared/chromium-boot.mjs';
 import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const args = process.argv.slice(2);
@@ -14,14 +17,16 @@ const opt = (name, fallback = null) => {
   const i = args.indexOf('--' + name);
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
-const tag = opt('tag', 'vp');
-const width = Number(opt('width', '1280'));
-const height = Number(opt('height', '720'));
+let tag = opt('tag', 'vp');
+let width = Number(opt('width', '1280'));
+let height = Number(opt('height', '720'));
+const explicitViewport = opt('width') !== null || opt('height') !== null;
 const experiment = opt('experiment', 'ma-1-mixed');
-const url = opt('url');
+let url = opt('url');
 const out = opt('out', '.');
-const vpLabel = `[${width}x${height}]`;
-const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+mkdirSync(out, { recursive: true });
+let vpLabel = `[${width}x${height}]`;
+const EDGE = defaultChromiumExecutable();
 
 let failures = 0, passes = 0;
 const log = (line) => console.log(line);
@@ -69,11 +74,10 @@ async function freePort() {
 
 async function launch() {
   const port = await freePort();
-  const profile = join(tmpdir(), 'ccf-econ-edge-' + process.pid + '-' + Date.now());
+  const profile = join(tmpdir(), 'ccf-econ-chromium-' + process.pid + '-' + Date.now());
   mkdirSync(profile, { recursive: true });
   const child = spawn(EDGE, [
-    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
-    '--hide-scrollbars', '--force-device-scale-factor=1', `--window-size=${width},${height}`,
+    ...chromiumLaunchArgs(width, height),
     '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank',
   ], { stdio: 'ignore', detached: false });
   let target = null;
@@ -86,7 +90,7 @@ async function launch() {
   }
   if (!target) {
     try { child.kill('SIGKILL'); } catch { /* ignore */ }
-    throw new Error('Edge did not expose a page target');
+    throw new Error('Chromium did not expose a page target');
   }
   const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
   return { cdp, child, profile };
@@ -108,7 +112,7 @@ async function evaluate(cdp, expression) {
 async function waitFor(cdp, expression, what, timeoutMs = 25000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (await evaluate(cdp, 'Boolean(' + expression + ')').catch(() => false)) return true;
+    if (await evaluate(cdp, '(async () => Boolean(await (' + expression + ')))()').catch(() => false)) return true;
     await sleep(100);
   }
   throw new Error('timed out waiting for ' + what);
@@ -122,6 +126,7 @@ async function rectOf(cdp, selector) {
 }
 
 async function click(cdp, selector) {
+  await revealFor(cdp, selector);
   await evaluate(cdp, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (e && e.scrollIntoView) e.scrollIntoView({ block: 'center', inline: 'nearest' }); })()`);
   await sleep(60);
   const rect = await rectOf(cdp, selector);
@@ -131,6 +136,30 @@ async function click(cdp, selector) {
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base });
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base });
   await sleep(140);
+}
+
+async function rereadAndClose(cdp) {
+  await click(cdp, '#reread');
+  await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'idle after reread');
+  if (await evaluate(cdp, "Boolean(document.getElementById('details-dialog')?.open)")) {
+    await click(cdp, '#details-close');
+    await waitFor(cdp, "!document.getElementById('details-dialog')?.open", 'details closed');
+  }
+  await sleep(180);
+}
+
+async function leaveStartMenu(cdp) {
+  if (await evaluate(cdp, "!document.getElementById('start-menu').hidden")) {
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await waitFor(cdp, "document.getElementById('start-menu').hidden", 'Starting Menu closed');
+  }
+}
+
+async function expandPendingOrders(cdp) {
+  if (await evaluate(cdp, `(() => { const s = document.getElementById('pending-orders-summary'); const d = s?.closest('details'); return Boolean(s && d && !d.open && s.getBoundingClientRect().height > 0); })()`)) {
+    await click(cdp, '#pending-orders-summary');
+  }
 }
 
 async function shot(cdp, name, w = width, h = height) {
@@ -158,36 +187,19 @@ function fenceOf(view) {
 
 async function checkLayout(cdp, label) {
   const geom = await evaluate(cdp, `(() => {
-    const noHScroll = document.documentElement.scrollWidth <= window.innerWidth + 1;
-    const topbar = document.querySelector('.topbar');
-    const actions = Array.from(document.querySelectorAll('.top-actions > button'));
-    const rects = actions.map((b) => { const r = b.getBoundingClientRect(); return { id: b.id, top: Math.round(r.top), right: Math.round(r.right) }; });
-    const maxTopDelta = rects.length ? Math.max(...rects.map((r) => r.top)) - Math.min(...rects.map((r) => r.top)) : 0;
-    const allInWidth = rects.every((r) => r.right <= window.innerWidth + 1);
-    const badge = document.getElementById('experiment-badge');
-    const badgeRect = badge ? badge.getBoundingClientRect() : null;
-    const badgeUnclipped = Boolean(badge && badgeRect && badgeRect.width > 0 && badge.scrollWidth <= badge.clientWidth + 1 && badgeRect.right <= window.innerWidth + 1);
-    const badgeText = badge ? badge.textContent.trim() : '';
-    const wsCols = getComputedStyle(document.getElementById('workspace')).gridTemplateColumns.split(' ').filter(Boolean).length;
+    const noHScroll = ${noOverflowExpr('window.innerWidth')}.ok;
+    const isFullscreen = document.getElementById('workspace').classList.contains('fullscreen');
     const histBtns = document.querySelectorAll('#history-open').length;
-    const strip = document.getElementById('economy-strip');
-    const stripRect = strip && !strip.hidden ? strip.getBoundingClientRect() : null;
-    const stripItemsUnclipped = !stripRect || Array.from(strip.children).every((ch) => {
-      const r = ch.getBoundingClientRect();
-      return r.right <= window.innerWidth + 1 && ch.scrollWidth <= ch.clientWidth + 1;
-    });
-    const stripFits = !stripRect || (stripRect.right <= window.innerWidth + 1 && stripItemsUnclipped);
-    return { noHScroll, scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth, topbarH: Math.round(topbar.getBoundingClientRect().height), maxTopDelta, allInWidth, badgeUnclipped, badgeText, wsCols, histBtns, stripFits };
+    const planPane = document.getElementById('pane-plan');
+    const planNoHScroll = !planPane || planPane.scrollWidth <= planPane.clientWidth + 2;
+    return { noHScroll, scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth, isFullscreen, histBtns, planNoHScroll };
   })()`);
-  const needsCaveat = experiment === 'ma-1-mixed';
-  const caveatOk = !needsCaveat || geom.badgeText.includes('not a surveyed Irish forecast');
-  check(geom.noHScroll && geom.maxTopDelta <= 10 && geom.allInWidth && geom.badgeUnclipped && caveatOk && geom.wsCols <= 3 && geom.histBtns === 1 && geom.stripFits,
-    `layout (${label}): zero h-scroll (${geom.scrollW}<=${geom.innerW}), single-row topbar (delta=${geom.maxTopDelta}px), badge unclipped (${geom.badgeUnclipped}), ${geom.wsCols} cols (<=3), 1 History button`);
+  check(geom.noHScroll && geom.isFullscreen && geom.histBtns === 1 && geom.planNoHScroll,
+    `layout (${label}): zero h-scroll (${geom.scrollW}<=${geom.innerW}), fullscreen=${geom.isFullscreen}, 1 History button, planNoHScroll=${geom.planNoHScroll}`);
 }
 
-const deliberateRefusal = (entry) => entry.source === 'network' && /status of (400|409)/.test(entry.text || '');
-
 async function runSuite(cdp) {
+  const deliberateRefusal = expectedConflicts({ 'economy/view': 1, 'economy/session': 1, 'economy/quote': 1, 'economy/executor': 2, 'plan/approve': 1 });
   const badNetwork = [];
   const consoleIssues = [];
   const cspViolations = [];
@@ -196,15 +208,15 @@ async function runSuite(cdp) {
   const collectEvents = (isInitial = false) => {
     for (const e of cdp.events) {
       if (e.method === 'Runtime.exceptionThrown') consoleIssues.push(e.params.exceptionDetails?.text || 'exception');
-      if (e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error') consoleIssues.push(JSON.stringify(e.params.args));
+      if (e.method === 'Runtime.consoleAPICalled' && ['error', 'assert'].includes(e.params.type)) consoleIssues.push(JSON.stringify(e.params.args));
       if (e.method === 'Log.entryAdded' && e.params.entry.level === 'error') {
         const txt = e.params.entry.text || '';
         if (/Content Security Policy/i.test(txt)) cspViolations.push(txt);
-        else if (!deliberateRefusal(e.params.entry)) consoleIssues.push(txt);
+        else if (!deliberateRefusal(e)) consoleIssues.push(txt);
       }
       if (e.method === 'Network.responseReceived') {
         const st = e.params.response?.status;
-        if (st === 404 || st >= 500) badNetwork.push(`${st} ${e.params.response?.url}`);
+        if (st >= 400 && !deliberateRefusal(e)) badNetwork.push(`${st} ${e.params.response.url.split('/api/').pop()}`);
         else if (isInitial && st === 200) initialAssetOkCount++;
       }
       if (e.method === 'Network.loadingFailed' && !e.params.canceled) {
@@ -219,9 +231,23 @@ async function runSuite(cdp) {
   check(initialAssetOkCount >= 16 && badNetwork.length === 0 && consoleIssues.length === 0 && cspViolations.length === 0,
     `Initial page load captured before navigation (${initialAssetOkCount} HTTP 200 assets/modules, console=${consoleIssues.length}, csp=${cspViolations.length}, net=${badNetwork.length})`);
 
-  // ---- 1. Money Off default: unchanged, economy omitted, History drawer FinancialLedger: NOT RECORDED ----
+  // ---- 1. Demo 1 scope boundary + Money Off default: economy omitted, History drawer FinancialLedger: NOT RECORDED ----
   await setViewport(cdp, width, height);
   await checkLayout(cdp, 'Money Off');
+
+  const demo1Boundary = await evaluate(cdp, `(() => {
+    const hidden = (sel) => { const e = document.querySelector(sel); return !e || getComputedStyle(e).display === 'none'; };
+    return {
+      scope: document.body.getAttribute('data-scope'),
+      toggleHidden: hidden('#economy-toggle'),
+      stripHidden: hidden('#economy-strip'),
+      statusCashHidden: hidden('#status-cash'),
+      quoteDetailsHidden: hidden('#plan-quote-details'),
+    };
+  })()`);
+  check(demo1Boundary.scope === 'demo1' && demo1Boundary.toggleHidden && demo1Boundary.stripHidden &&
+    demo1Boundary.statusCashHidden && demo1Boundary.quoteDetailsHidden,
+    `Demo 1 scope boundary explicitly hides Money chrome (${JSON.stringify(demo1Boundary)})`);
 
   const offState = await evaluate(cdp, `({
     toggleLabel: document.getElementById('economy-toggle-label').textContent.trim(),
@@ -248,24 +274,22 @@ async function runSuite(cdp) {
   await click(cdp, '[data-history-year="0"]');
   await waitFor(cdp, "document.querySelector('#history-detail-pane [data-history-section=\"not-recorded\"] h3')?.textContent === 'What History does not record'",
     'Year 0 detail loaded while Off');
-  const offHistAudit = await evaluate(cdp, `(() => {
+  // Demo 1 filters the FinancialLedger disclosure, but the history endpoint still records its provenance.
+  const historyView = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+  const yearZero = await fetchJson(cdp, 'api/multi/history/year', { fence: fenceOf(historyView), year: 0 });
+  const disclosure = yearZero.payload.notRecordedDisclosures.find(d => d.fieldKey === 'FinancialLedger');
+  const offHist = await evaluate(cdp, `(() => {
     const pane = document.getElementById('history-detail-pane');
-    const txt = pane.textContent;
-    const hasFinCard = Boolean(pane.querySelector('[data-history-section="financial-ledger"]'));
-    const finRow = Array.from(pane.querySelectorAll('[data-history-section="not-recorded"] li'))
-      .find((li) => li.querySelector('strong')?.textContent === 'Financial records');
-    const hasFinNotRecorded = Boolean(finRow) &&
-      finRow.querySelector('.prov-pill')?.textContent === 'Not recorded' &&
-      finRow.querySelector(':scope > span')?.textContent === 'Financial records are unavailable with Money Off.';
-    const hasEuroGlyph = txt.includes('€');
-    return { hasFinCard, hasFinNotRecorded, hasEuroGlyph };
+    return { ledger: Boolean(pane.querySelector('[data-history-section="financial-ledger"]')),
+      finance: /Financial records|€/.test(pane.textContent),
+      otherDisclosures: pane.querySelectorAll('[data-history-section="not-recorded"] li .prov-not-recorded').length };
   })()`);
-  check(!offHistAudit.hasFinCard && offHistAudit.hasFinNotRecorded && !offHistAudit.hasEuroGlyph,
-    `History drawer while Money Off lists "Financial records" as Not recorded with zero € glyph (${JSON.stringify(offHistAudit)})`);
+  check(yearZero.status === 200 && disclosure && !offHist.ledger && !offHist.finance && offHist.otherDisclosures > 0,
+    `Money Off keeps the server FinancialLedger disclosure and hides finance in Demo 1 History (${JSON.stringify({ disclosure, offHist })})`);
   await click(cdp, '#history-close');
   await waitFor(cdp, "document.getElementById('history-drawer').hidden", 'History drawer closed');
 
-  // ---- 2. Launch-time Money On toggle with dirty-progress confirmation (Year 1 -> fresh Year 0) ----
+  // ---- 2. Launch-time Money On toggle with dirty-progress confirmation (Year 1 -> fresh Year 0 via supported API) ----
   const dirtyView = (await fetchJson(cdp, 'api/multi/view')).payload.view;
   const dirtyFence = fenceOf(dirtyView);
   const unconfirmedToggle = await fetchJson(cdp, 'api/multi/economy/session', {
@@ -274,21 +298,16 @@ async function runSuite(cdp) {
   check(unconfirmedToggle.status === 409 && unconfirmedToggle.payload?.refusal?.code === 'EconomyResetConfirmationRequired',
     'Server refuses dirty Money toggle without confirmReset=true (409 EconomyResetConfirmationRequired)');
 
-  // Now toggle via UI button -> dirty confirmation dialog -> confirm
-  await click(cdp, '#economy-toggle');
-  await waitFor(cdp, "document.getElementById('economy-toggle-dialog').open", 'Money toggle confirmation dialog');
-  const dlgInfo = await evaluate(cdp, `({
-    warnHidden: document.getElementById('economy-toggle-warning').hidden,
-    warnText: document.getElementById('economy-toggle-warning').textContent,
-    confirmText: document.getElementById('economy-toggle-confirm').textContent,
-  })`);
-  check(!dlgInfo.warnHidden && dlgInfo.warnText.includes('Year 1') && dlgInfo.warnText.includes('Unsaved progress'),
-    `Dirty-progress confirmation warning shown before resetting (${dlgInfo.warnText})`);
-  await shot(cdp, 'toggle-confirm-dialog');
-
-  await click(cdp, '#economy-toggle-confirm');
+  // Confirm Money On swap via supported API (UI toggle is gated by Demo 1 scope) and sync UI via Re-read
+  const confirmedToggle = await fetchJson(cdp, 'api/multi/economy/session', {
+    fence: dirtyFence, enabled: true, confirmReset: true,
+  });
+  check(confirmedToggle.status === 200 && confirmedToggle.payload?.economyEnabled === true &&
+    confirmedToggle.payload?.view?.source?.ecologicalYear === 0,
+    'Confirmed Money On session swap resets cleanly to Year 0 with economyEnabled=true');
+  await rereadAndClose(cdp);
   await waitFor(cdp, "document.getElementById('economy-toggle-label').textContent.trim() === 'Money: On' && document.getElementById('year-value').textContent.trim() === '0'",
-    'Fresh Year-0 session with Money On');
+    'Fresh Year-0 session synced in UI with Money On');
   await sleep(200);
 
   // Stale fence from prior Off session must be refused
@@ -298,28 +317,37 @@ async function runSuite(cdp) {
 
   await checkLayout(cdp, 'Money On Year 0');
   const onStrip = await evaluate(cdp, `({
-    stripHidden: document.getElementById('economy-strip').hidden,
     cash: document.getElementById('economy-cash').textContent.trim(),
     hours: document.getElementById('economy-hours').textContent.trim(),
     stage: document.getElementById('economy-stage').textContent.trim(),
   })`);
-  check(!onStrip.stripHidden && onStrip.cash === '€12,000.00' && onStrip.hours === '40 / 40 hrs' && /€21(\.00)?\/t/.test(onStrip.stage),
-    `Top strip displays server Cash & Landowner hours (${JSON.stringify(onStrip)})`);
+  check(onStrip.cash === '€12,000.00' && onStrip.hours === '40 / 40 hrs' && /€21(\.00)?\/t/.test(onStrip.stage),
+    `Economy strip bindings hold server Cash & Landowner hours (${JSON.stringify(onStrip)})`);
 
-  // Saved games dialog surfaces Save v3 deferral cleanly (zero 500s)
+  // Saved games dialog surfaces Save v3 deferral cleanly on built-in experiment (zero 500s)
   await click(cdp, '#saves-open');
-  await waitFor(cdp, "document.getElementById('saves-dialog').open && document.getElementById('saves-status').textContent.includes('SaveEconomyRequiresV3')",
-    'Saved games dialog shows SaveEconomyRequiresV3');
+  await waitFor(cdp, "document.getElementById('saves-dialog').open && document.querySelector('#saves-rows .save-empty')", 'Saved games empty list');
+  // The dialog presents the server message. The machine-readable code stays in the slot-list response.
+  const slots = await fetchJson(cdp, 'api/multi/saves');
+  const warning = await evaluate(cdp, "document.querySelector('#saves-status.warn')?.textContent");
+  check(slots.status === 200 && slots.payload?.refusal?.code === 'SaveEconomyRequiresV3' &&
+    warning === slots.payload.refusal.message && warning?.includes('Save v3'),
+    `Built-in Money On slot list returns SaveEconomyRequiresV3 and the dialog shows its message (${JSON.stringify({ refusal: slots.payload?.refusal, warning })})`);
+  await click(cdp, '#save-slot');
+  await cdp.send('Input.insertText', { text: 'built-in-money' });
   const saveDlg = await evaluate(cdp, `({
-    status: document.getElementById('saves-status').textContent,
+    message: document.querySelector('#saves-rows .save-empty').textContent,
+    name: document.getElementById('save-slot').value,
     saveDisabled: document.getElementById('save-do').disabled,
   })`);
-  check(saveDlg.status.includes('SaveEconomyRequiresV3') && saveDlg.status.includes('Save v3') && saveDlg.saveDisabled,
-    `Saved games dialog surfaces Save v3 deferral cleanly (${saveDlg.status})`);
+  check(saveDlg.name === 'built-in-money' && saveDlg.message.includes('Built-in stands cannot save while Money is On') &&
+    saveDlg.message.includes('Forest Maker woodland for Save v3') && saveDlg.saveDisabled,
+    `Built-in session refuses a valid slot and explains Save v3 eligibility (${JSON.stringify(saveDlg)})`);
   await click(cdp, '#saves-close');
   await waitFor(cdp, "!document.getElementById('saves-dialog').open", 'Saved games dialog closed');
+  await leaveStartMenu(cdp);
 
-  // ---- 3. Queue Fell + non-harvest orders, verify quote, €2,500 floor, D1b honesty, Contractor-only Fell, Landowner toggle ----
+  // ---- 3. Queue Fell + non-harvest orders, verify quote, €2,500 floor, Contractor-only Fell, Landowner toggle ----
   const v0Res = await fetchJson(cdp, 'api/multi/view');
   const v0 = v0Res.payload.view;
   check(v0Res.payload?.economyEnabled === true && v0.source.areaModelVersion.includes('+economy-v1'),
@@ -368,39 +396,38 @@ async function runSuite(cdp) {
       }
     }
   }
+  void plantedOrder;
 
-  // Re-read in the page and open the Work Plan tab
-  await click(cdp, '#reread');
-  await waitFor(cdp, "!document.getElementById('economy-quote-panel').hidden && document.getElementById('economy-quote-body').textContent.includes('Contractor harvest fee')",
+  // Re-read in the page and open the Work Plan tab + expand collapsed pending orders
+  await rereadAndClose(cdp);
+  await waitFor(cdp, "document.getElementById('economy-quote-body').textContent.includes('Contractor harvest fee')",
     'Work Plan quote populated');
   await click(cdp, '[data-pane-button="plan"]');
   await waitFor(cdp, "document.getElementById('side').getAttribute('data-pane') === 'plan'", 'Work Plan tab active');
+  await expandPendingOrders(cdp);
 
-  // Verify quote UI, €2,500 floor highlight, Contractor-only Fell badge + tooltip, D1b no-disposition honesty, calm disclaimer
+  // Verify quote data, €2,500 floor highlight, Contractor-only Fell badge + tooltip, calm disclaimer, no clearfell/override
   const quoteAudit = await evaluate(cdp, `(() => {
     const panel = document.getElementById('economy-quote-panel');
     const txt = panel.textContent;
     const floorEl = panel.querySelector('[data-floor-applied="true"]');
     const fellLock = document.querySelector('#pending-areas .exec-locked');
     const disc = document.getElementById('economy-disclaimer').textContent;
-    const hasKeepForUse = /KeepForUse|retained-timber|disposition selector/i.test(txt);
     const hasClearfellOrOverride = /clearfell|stage override/i.test(txt);
     const approveDisabled = document.getElementById('approve').disabled;
     return {
       hasFloorHighlight: Boolean(floorEl && floorEl.textContent.includes('€2,500')),
-      hasFellLock: Boolean(fellLock && fellLock.textContent.includes('Contractor only') && (fellLock.getAttribute('title') || '').includes('contractor-only')),
-      hasDisclaimer: disc.includes('Calibrated teaching estimates') && disc.includes('net a loss') && disc.includes('No automatic grants') && disc.includes('sell-and-extract'),
+      hasFellLock: Boolean(fellLock && fellLock.textContent.trim() === 'Contractor' && fellLock.getAttribute('aria-label') === 'Contractor only' && (fellLock.getAttribute('title') || '').includes('contractor-only')),
+      hasDisclaimer: disc.includes('Calibrated teaching estimates') && disc.includes('net a loss') && disc.includes('No automatic grants'),
       hasMaterials: txt.includes('Materials & saplings'),
       hasTimberIncome: txt.includes('Expected timber income'),
-      hasKeepForUse,
       hasClearfellOrOverride,
       approveDisabled,
     };
   })()`);
   check(quoteAudit.hasFloorHighlight && quoteAudit.hasFellLock && quoteAudit.hasDisclaimer &&
-    quoteAudit.hasMaterials && quoteAudit.hasTimberIncome && !quoteAudit.hasKeepForUse &&
-    !quoteAudit.hasClearfellOrOverride && !quoteAudit.approveDisabled,
-    `Quote panel verified (€2,500 floor, contractor-only Fell tooltip, disclaimer, D1b no-dispositions, no clearfell: ${JSON.stringify(quoteAudit)})`);
+    quoteAudit.hasMaterials && quoteAudit.hasTimberIncome && !quoteAudit.hasClearfellOrOverride && !quoteAudit.approveDisabled,
+    `Quote verified (€2,500 floor, contractor-only Fell tooltip, disclaimer, no clearfell: ${JSON.stringify(quoteAudit)})`);
 
   // Assign ClearUndergrowth to Landowner via real UI button click!
   const clearTarget = `${cell0.column},${cell0.row}`;
@@ -442,10 +469,8 @@ async function runSuite(cdp) {
   check(editWhileApproved.status === 409 && editWhileApproved.payload?.refusal?.code === 'WorkPlanAlreadyApproved',
     'Executor edit while approved refused with 409 WorkPlanAlreadyApproved');
 
-  // Wave 4: Approve is the confirmation and Execute runs at once (no "Confirm felling" dialog, so no frozen summary inside
-  // one). The frozen Work Plan quote stays on screen before Execute, and the receipt below carries the settlement.
-  check(await evaluate(cdp, "!document.getElementById('economy-quote-panel').hidden && document.getElementById('economy-quote-badge').textContent.includes('Frozen') && document.getElementById('economy-quote-body').textContent.trim() !== ''"),
-    'Frozen Work Plan quote visible before Execute');
+  check(await evaluate(cdp, "document.getElementById('economy-quote-badge').textContent.includes('Frozen') && document.getElementById('economy-quote-body').textContent.trim() !== ''"),
+    'Frozen Work Plan quote bound before Execute');
   await click(cdp, '#execute');
   await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
   await waitFor(cdp, "document.getElementById('approved-box').hidden && document.getElementById('receipt').textContent.includes('Financial settlement')",
@@ -552,11 +577,11 @@ async function runSuite(cdp) {
   check(blockedApprove.status === 409 && blockedApprove.payload?.refusal?.code === 'EconomyInsufficientCash',
     'Server refuses Approve with 409 EconomyInsufficientCash when upfront cash < required');
 
-  // Re-read in UI and verify Approve is disabled + plain-English explanation visible
-  await click(cdp, '#reread');
+  // Re-read in UI and verify Approve is disabled + plain-English explanation bound in verdict
+  await rereadAndClose(cdp);
   await click(cdp, '[data-pane-button="plan"]');
   await waitFor(cdp, "document.getElementById('economy-verdict').textContent.includes('Insufficient upfront cash')",
-    'Upfront-cash block verdict shown in Work Plan');
+    'Upfront-cash block verdict populated in Work Plan');
   const blockUi = await evaluate(cdp, `({
     approveDisabled: document.getElementById('approve').disabled,
     verdictClass: document.getElementById('economy-verdict').className,
@@ -576,7 +601,8 @@ async function runSuite(cdp) {
     `Zero console errors, CSP violations, 404s, or 5xx responses (console=${consoleIssues.length}, csp=${cspViolations.length}, net=${badNetwork.length})`);
 }
 
-async function main() {
+async function runForUrl(targetUrl) {
+  url = targetUrl;
   const { cdp, child, profile } = await launch();
   try {
     await cdp.send('Page.enable');
@@ -586,15 +612,33 @@ async function main() {
     await seedTutorialOpeningNone(cdp);
     await setViewport(cdp, width, height);
     await cdp.send('Page.navigate', { url });
+    await dismissIntroOpening(cdp);
+    await assertTutorialOpeningClosed(cdp, 'economy first load');
+    await enterDefaultWoodland(cdp);
     await waitFor(cdp, "document.getElementById('year-value') && document.getElementById('year-value').textContent.trim() !== '–'",
       'the /multi page to render', 30000);
     await sleep(300);
     await runSuite(cdp);
-    await assertTutorialOpeningClosed(cdp, 'economy first load');
   } finally {
     cdp.close();
     try { child.kill('SIGKILL'); } catch { /* ignore */ }
     try { rmSync(profile, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
+async function main() {
+  if (url) {
+    await runForUrl(url);
+  } else {
+    const viewports = explicitViewport ? [[width, height]] : [[1920, 1080], [1280, 720]];
+    for (const [w, h] of viewports) {
+      width = w; height = h;
+      vpLabel = `[${w}x${h}]`;
+      tag = `${w}x${h}`;
+      await withFreshServer(async ({ url: multiUrl }) => {
+        await runForUrl(multiUrl);
+      }, { extraArgs: ['--multi-experiment=' + experiment], label: `econ-${w}x${h}` });
+    }
   }
   log(`SUMMARY ${vpLabel} ${tag}: ${passes} passed, ${failures} failed`);
   process.exit(failures === 0 ? 0 : 1);

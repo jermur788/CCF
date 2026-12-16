@@ -17,6 +17,7 @@ import {
   fallenLogYawRad,
   worldXZFromMap,
 } from '../../src/Ui/multi/map/view25d/geometry.js';
+import { withoutWorkshopPacks } from '../view25d-slice/workshop-test-helpers.mjs';
 
 const EPS = 1e-6;
 let passed = 0;
@@ -28,9 +29,14 @@ function ok(cond, msg) {
 
 const primitives = createSharedPrimitives();
 assert.ok(primitives.assets.ready, 'assets ready');
+// V2 deadwood fallen-log assets cover the three headline species; Scots pine living trees use the PINE payload while pine deadwood stays procedural.
+const DEADWOOD_ASSET_SPECIES = ASSET_SPECIES.filter((sp) => Boolean(primitives.assets.deadwoodFor(sp, 'fallen-log')));
+ok(JSON.stringify(DEADWOOD_ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-oak', 'beech']) &&
+  primitives.assets.deadwoodFor('scots-pine', 'fallen-log') === null,
+  'V2 fallen-log deadwood assets cover sitka-spruce / sessile-oak / beech; scots-pine deadwood stays procedural');
 
 // 1. Asset geometry axis contract.
-for (const sp of ASSET_SPECIES) {
+for (const sp of DEADWOOD_ASSET_SPECIES) {
   const model = primitives.assets.deadwoodFor(sp, 'fallen-log');
   const ref = model.reference;
   const bark = model.primitives.find((p) => p.role === 'bark').geometry.getAttribute('position');
@@ -60,12 +66,17 @@ const area = {
 const bearings = [0, 45, 90, 135, 180, 225, 270, 315];
 const nonFinite = [null, undefined, Number.NaN, Number.POSITIVE_INFINITY];
 const logs = [];
-for (const sp of ASSET_SPECIES) {
+for (const sp of DEADWOOD_ASSET_SPECIES) {
   bearings.forEach((b, i) => logs.push({ deadwoodId: `DW-${sp}-${b}`, speciesId: sp, u: 20, v: 20, ...worldXZFromMap(area, 20, 20), dbhCm: 24 + i, heightM: 12 + i, windBearing: b, decayStageIndex: i % 5 }));
   nonFinite.forEach((b, i) => logs.push({ deadwoodId: `DW-${sp}-NF${i}`, speciesId: sp, u: 20, v: 20, ...worldXZFromMap(area, 20, 20), dbhCm: 24, heightM: 12, windBearing: b, decayStageIndex: 0 }));
 }
 area.deadwoodLogs = logs;
-const built = buildStandScene({ areaId: 'MA-A', visibleAreas: [area] }, primitives);
+const workshopBuilt = buildStandScene({ areaId: 'MA-A', visibleAreas: [area] }, primitives);
+ok(workshopBuilt.counts.workshopLogs === logs.length && workshopBuilt.counts.fallenLogs === logs.length,
+  `default build routes all ${logs.length} headline-species fallen logs through the workshop deadwood pack`);
+workshopBuilt.dispose();
+const v2Primitives = withoutWorkshopPacks(primitives);
+const built = buildStandScene({ areaId: 'MA-A', visibleAreas: [area] }, v2Primitives);
 
 function logMeshes(b, sp) {
   const out = [];
@@ -74,14 +85,14 @@ function logMeshes(b, sp) {
 }
 ok(built.counts.assetLogs === logs.length && built.counts.fallenLogs === logs.length,
   `every headline-species fallen log is drawn from the asset (${built.counts.assetLogs}/${logs.length})`);
-ok(ASSET_SPECIES.every((sp) => logMeshes(built, sp).length === 2 && logMeshes(built, sp).every((m) => !built.pickableTreeMeshes.includes(m))),
+ok(DEADWOOD_ASSET_SPECIES.every((sp) => logMeshes(built, sp).length === 2 && logMeshes(built, sp).every((m) => !built.pickableTreeMeshes.includes(m))),
   'per species: bark + cut-end batches, not pickable (fallen logs were never pickable)');
 
 const mat = new Matrix4();
 const expectedLength = (log) => Math.min(12.0, Math.max(2.2, log.heightM * 0.52));
 const expectedRadius = (log) => Math.max(0.09, (log.dbhCm / 100) * 0.48);
 let checked = 0;
-for (const sp of ASSET_SPECIES) {
+for (const sp of DEADWOOD_ASSET_SPECIES) {
   const mesh = logMeshes(built, sp).find((m) => m.userData.role === 'asset');
   const ref = primitives.assets.deadwoodFor(sp, 'fallen-log').reference;
   const spLogs = logs.filter((l) => l.speciesId === sp);
@@ -117,12 +128,12 @@ const sloped = {
     { xM: 0, zM: 40, elevationM: 12 },
     { xM: 40, zM: 40, elevationM: 18 },
   ],
-  deadwoodLogs: ASSET_SPECIES.map((sp, i) => ({ deadwoodId: 'DW-SLOPE-' + sp, speciesId: sp, u: 20, v: 20, xM: 20, zM: 20, dbhCm: 24, heightM: 12, windBearing: 0 + i * 70, decayStageIndex: 0 })),
+  deadwoodLogs: DEADWOOD_ASSET_SPECIES.map((sp, i) => ({ deadwoodId: 'DW-SLOPE-' + sp, speciesId: sp, u: 20, v: 20, xM: 20, zM: 20, dbhCm: 24, heightM: 12, windBearing: 0 + i * 70, decayStageIndex: 0 })),
 };
 const normal = createAreaElevationSampler(sloped).normal;
-const builtSloped = buildStandScene({ areaId: 'MA-A', visibleAreas: [sloped] }, primitives);
+const builtSloped = buildStandScene({ areaId: 'MA-A', visibleAreas: [sloped] }, v2Primitives);
 let maxDot = 0;
-for (const sp of ASSET_SPECIES) {
+for (const sp of DEADWOOD_ASSET_SPECIES) {
   const mesh = logMeshes(builtSloped, sp)[0];
   const ref = primitives.assets.deadwoodFor(sp, 'fallen-log').reference;
   mesh.getMatrixAt(0, mat);

@@ -13,6 +13,7 @@ import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import { closeStartMenuToWoodland, revealFor } from '../shared/start-menu.mjs';
 import { DIAG, standTreePoint } from '../view25d-management-graphics/mg-cdp.mjs';
 import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
+import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
 
 // UI Redesign Slice 2: every load opens the painted introduction, whose Begin opens the Starting Menu over the woodland. A
 // woodland created through the API before navigation is "open", so the menu offers Back to the woodland.
@@ -26,13 +27,13 @@ const opt = (name, fallback = null) => {
   const i = args.indexOf('--' + name);
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
-const url = opt('url');
+let url = opt('url');
 const out = opt('out', '.');
-const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const EDGE = defaultChromiumExecutable();
 const PRESET = 'fm-064-sitka-edge-broadleaves-v1';
 const FOCUS_RACK = 'MA-C';
-// UI Redesign Slice 2: the right-hand panel floats over a full-window map: 400 px at 1920 x 1080, 320 px at 1280 x 720.
-const VIEWPORTS = [{ w: 1920, h: 1080, panelWidth: 400 }, { w: 1280, h: 720, panelWidth: 320 }];
+// Wave 2A: the right-hand panel floats over a full-window map: 380 px at >= 1600 px (1920x1080), 320 px at 1280x720.
+const VIEWPORTS = [{ w: 1920, h: 1080, panelWidth: 380 }, { w: 1280, h: 720, panelWidth: 320 }];
 const ID_RE = /\bMA-[A-Z0-9]+-\d+\b/;
 const SPECIES = ['Sitka spruce', 'Sessile oak', 'European beech', 'Scots pine', 'Downy birch', 'Common alder'];
 const HOVER_RE = new RegExp('^(' + SPECIES.join('|') + ') · R\\d+-P?\\d+$');
@@ -90,8 +91,7 @@ async function launch(width, height) {
   const port = await freePort();
   const profile = join(tmpdir(), 'ccf-fullscreen-edge-' + process.pid + '-' + Date.now());
   mkdirSync(profile, { recursive: true });
-  const child = spawn(EDGE, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
-    '--hide-scrollbars', '--force-device-scale-factor=1', `--window-size=${width},${height}`, '--remote-debugging-port=' + port,
+  const child = spawn(EDGE, [...chromiumLaunchArgs(width, height), '--remote-debugging-port=' + port,
     '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore', detached: false });
   let target = null;
   for (let attempt = 0; attempt < 200 && !target; attempt++) {
@@ -352,11 +352,10 @@ async function runViewport(cdp, audit, spec) {
   // G7: click the crown and confirm its long label in the inspector.
   await mouseAt(cdp, pick.x, pick.y, true);
   await waitFor(cdp, `(async () => { const st = ${STORE}; return st.selectedId() === ${JSON.stringify(pick.id)} && !st.state.busy; })()`, 'selection');
-  await waitFor(cdp, `document.querySelectorAll('#competition-content input[data-draft]').length >= 2`, 'competitors', 20000);
   const sel = await evaluate(cdp, `(async () => { const st = ${STORE}; const id = st.selectedId();
     return { id, label: st.treeLabel(id), header: document.getElementById('insp-id').textContent }; })()`);
   const selectedOk = sel.id === pick.id && sel.label === pick.label && sel.header === pick.title;
-  // Crop Tree toggle (mark, then unmark, then mark again for the screenshot).
+  // Crop Tree toggle (mark, then unmark, then mark again for the screenshot; Crop Gate unlocks competitor checkboxes once marked).
   const cropState = async () => evaluate(cdp, `(async () => { const st = ${STORE}; return st.areaView('${FOCUS_RACK}').cropTreeIds.includes(st.selectedId()); })()`);
   let cropOk = false;
   const crop0 = await cropState();
@@ -369,6 +368,7 @@ async function runViewport(cdp, audit, spec) {
     await waitFor(cdp, `(async () => { const st = ${STORE}; return st.areaView('${FOCUS_RACK}').cropTreeIds.includes(st.selectedId()) && !st.state.busy; })()`, 'crop mark');
   }
   cropOk = (await cropState()) === true;
+  await waitFor(cdp, `document.querySelectorAll('#competition-content input[data-draft]:not(:disabled)').length >= 2`, 'competitors unlocked after Crop mark', 20000);
   // Mark: tick two competitors and add them to the Work Plan (multi-tree felling plan).
   const comps = await evaluate(cdp, `[...document.querySelectorAll('#competition-content input[data-draft]')].filter((i) => !i.disabled).slice(0, 2).map((i) => i.getAttribute('data-draft'))`);
   const compLabels = await evaluate(cdp, `(async () => { const st = ${STORE}; return ${JSON.stringify(comps)}.map((id) => st.treeLabel(id)); })()`);
@@ -385,6 +385,8 @@ async function runViewport(cdp, audit, spec) {
   else await shot(cdp, '1920x1080-panel-open.png');
   await click(cdp, '[data-pane-button="plan"]');
   await sleep(300);
+  const planCollapsed = await evaluate(cdp, `(() => { const d = document.querySelector('.work-plan-orders-collapse'); const s = document.getElementById('pending-orders-summary'); return Boolean(d && !d.open && s && s.getBoundingClientRect().height > 0); })()`);
+  if (planCollapsed) { await click(cdp, '#pending-orders-summary'); await sleep(250); }
   const planTexts = await evaluate(cdp, VISIBLE_TEXTS(`document.getElementById('pane-plan')`));
   const scan = { map: mapTexts, competitors: compTexts, inspectorHeader: headTexts, workPlan: planTexts };
   const hits = Object.fromEntries(Object.entries(scan).map(([k, v]) => [k, v.filter((t) => ID_RE.test(t))]));
@@ -436,8 +438,7 @@ async function runViewport(cdp, audit, spec) {
     `${g8.workLabels.length} work labels and ${g8.stumps.length} stumps in the focused rack`, g8);
 }
 
-async function main() {
-  if (!url) throw new Error('--url is required');
+async function runWithUrl() {
   mkdirSync(out, { recursive: true });
   const { cdp, child, profile } = await launch(1920, 1080);
   try {
@@ -535,11 +536,17 @@ async function main() {
       await enterWoodland(cdp);
       await waitReady(cdp, 'Money On woodland with a Fell and a Prune');
       await click(cdp, '[data-pane-button="plan"]');
-      // UI Redesign Slice 2: the detailed quote tables sit in the Work Plan's "Quote details" disclosure; open it to scan them.
-      await waitFor(cdp, `!document.getElementById('plan-quote-details').hidden`, 'Quote details disclosure');
-      if (!(await evaluate(cdp, `document.getElementById('plan-quote-details').open`))) await click(cdp, '#plan-quote-details > summary');
-      await waitFor(cdp, `(() => { const t = document.getElementById('pane-plan').innerText;
-        return /Felling dispositions/.test(t) && /Non-harvest labour/.test(t); })()`, 'Money On Work Plan quote tables');
+      await sleep(350);
+      const collapsedM1 = await evaluate(cdp, `(() => { const d = document.querySelector('.work-plan-orders-collapse'); const s = document.getElementById('pending-orders-summary'); return Boolean(d && !d.open && s && s.getBoundingClientRect().height > 0); })()`);
+      if (collapsedM1) { await click(cdp, '#pending-orders-summary'); await sleep(250); }
+      // Demo 1 scope hides #plan-quote-details and #status-cash via data-scope-hide="demo1", while the Work Plan still renders
+      // Fell + Prune rows (with short labels) and the server economy API still computes quotes.
+      const demo1MoneyBoundary = await evaluate(cdp, `(() => {
+        const q = document.getElementById('plan-quote-details');
+        const c = document.getElementById('status-cash');
+        return { quoteHidden: Boolean(q && (q.hidden || getComputedStyle(q).display === 'none')), cashHidden: Boolean(c && (c.hidden || getComputedStyle(c).display === 'none')) };
+      })()`);
+      const econQuote = (await fetchJson(cdp, 'api/multi/economy/view')).payload?.economy;
       const planTexts = await evaluate(cdp, VISIBLE_TEXTS(`document.getElementById('pane-plan')`));
       const planLeaks = planTexts.filter((t) => ID_RE.test(t));
       await click(cdp, '#history-open');
@@ -547,16 +554,28 @@ async function main() {
       await sleep(600);
       const historyLeaks = (await evaluate(cdp, VISIBLE_TEXTS(`document.getElementById('history-drawer')`))).filter((t) => ID_RE.test(t));
       await click(cdp, '#history-close');
-      gate('M1', 'Money On Work Plan and History show no raw tree IDs', Boolean(pruned && felled) && planLeaks.length === 0 && historyLeaks.length === 0,
-        `queued Prune ${pruned ? 'yes' : 'NO'} + Fell ${felled ? 'yes' : 'NO'}; #pane-plan ${planTexts.length} visible texts, ${planLeaks.length} raw IDs ` +
+      gate('M1', 'Demo 1 hides quote/cash UI while Money-On Work Plan and History show zero raw tree IDs',
+        Boolean(pruned && felled) && demo1MoneyBoundary.quoteHidden && demo1MoneyBoundary.cashHidden && Boolean(econQuote && econQuote.activeQuote) && planLeaks.length === 0 && historyLeaks.length === 0,
+        `queued Prune ${pruned ? 'yes' : 'NO'} + Fell ${felled ? 'yes' : 'NO'}; Demo 1 quoteHidden=${demo1MoneyBoundary.quoteHidden} cashHidden=${demo1MoneyBoundary.cashHidden}; server quote ready=${Boolean(econQuote && econQuote.activeQuote)}; #pane-plan ${planTexts.length} visible texts, ${planLeaks.length} raw IDs ` +
         `${JSON.stringify(planLeaks.slice(0, 4))}; History drawer ${historyLeaks.length} raw IDs ${JSON.stringify(historyLeaks.slice(0, 4))}`);
-    } catch (error) { gate('M1', 'Money On Work Plan and History show no raw tree IDs', false, 'check error: ' + error.message); }
+    } catch (error) { gate('M1', 'Demo 1 hides quote/cash UI while Money-On Work Plan and History show zero raw tree IDs', false, 'check error: ' + error.message); }
   } finally {
     try { await cdp.send('Browser.close'); } catch { /* ignore */ }
     cdp.close();
     await sleep(800);
     try { child.kill(); } catch { /* ignore */ }
     try { rmSync(profile, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
+async function main() {
+  if (url) {
+    await runWithUrl();
+  } else {
+    await withFreshServer(async ({ url: serverUrl }) => {
+      url = serverUrl;
+      await runWithUrl();
+    }, { label: 'fullscreen-layout' });
   }
   summary.finishedUtc = new Date().toISOString();
   summary.failures = failures;

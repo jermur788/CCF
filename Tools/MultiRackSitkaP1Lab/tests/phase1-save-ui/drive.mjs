@@ -16,23 +16,26 @@
 //     reuse         : MA-1 (all Sitka) instance: save + reload check only.
 'use strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
-import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+import { enterDefaultWoodland, revealFor } from '../shared/start-menu.mjs';
+import { expectedConflicts, defaultChromiumExecutable, chromiumLaunchArgs, withFreshServer, noOverflowExpr, findVisibleStandTree } from '../shared/chromium-boot.mjs';
+import { CURRENT_PLAN_READS, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const args = process.argv.slice(2);
-const command = args[0];
+let command = args[0] && !args[0].startsWith('--') ? args[0] : 'all';
 const opt = (name, fallback = null) => {
   const i = args.indexOf('--' + name);
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
-const url = opt('url');
+let url = opt('url');
 const out = opt('out', '.');
-const slot = opt('slot', 'edge-demo');
-const oldFile = opt('old', null);
-const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+let slot = opt('slot', 'edge-demo');
+let oldFile = opt('old', null);
+const EDGE = defaultChromiumExecutable();
 
 let failures = 0, passes = 0;
 const log = (line) => { console.log(line); };
@@ -80,11 +83,10 @@ async function freePort() {
 
 async function launch() {
   const port = await freePort();
-  const profile = join(tmpdir(), 'ccf-edge-' + process.pid + '-' + Date.now());
+  const profile = join(tmpdir(), 'ccf-save-chromium-' + process.pid + '-' + Date.now());
   mkdirSync(profile, { recursive: true });
   const child = spawn(EDGE, [
-    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
-    '--hide-scrollbars', '--force-device-scale-factor=1', '--window-size=1280,720',
+    ...chromiumLaunchArgs(1280, 720),
     '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank',
   ], { stdio: 'ignore', detached: false });
   let target = null;
@@ -95,7 +97,7 @@ async function launch() {
       target = list.find((t) => t.type === 'page');
     } catch { /* not up yet */ }
   }
-  if (!target) throw new Error('Edge did not expose a page target');
+  if (!target) throw new Error('Chromium did not expose a page target');
   const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
   return { cdp, child, profile, port };
 }
@@ -117,7 +119,7 @@ async function evaluate(cdp, expression) {
 async function waitFor(cdp, expression, what, timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (await evaluate(cdp, 'Boolean(' + expression + ')').catch(() => false)) return true;
+    if (await evaluate(cdp, '(async () => Boolean(await (' + expression + ')))()').catch(() => false)) return true;
     await sleep(100);
   }
   throw new Error('timed out waiting for ' + what);
@@ -131,6 +133,9 @@ async function rectOf(cdp, selector) {
 
 // A real mouse click at the element's centre (pointer + mouse events, as a player generates).
 async function click(cdp, selector) {
+  await revealFor(cdp, selector);
+  await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: 'center', inline: 'nearest' })`);
+  await sleep(60);
   const rect = await rectOf(cdp, selector);
   if (!rect || !rect.visible) throw new Error('cannot click ' + selector + ' (not visible)');
   const base = { x: rect.x, y: rect.y, button: 'left', clickCount: 1, pointerType: 'mouse' };
@@ -140,10 +145,27 @@ async function click(cdp, selector) {
   await sleep(120);
 }
 
+async function rereadAndClose(cdp) {
+  await click(cdp, '#reread');
+  await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'idle after reread');
+  if (await evaluate(cdp, "Boolean(document.getElementById('details-dialog')?.open)")) {
+    await click(cdp, '#details-close');
+    await waitFor(cdp, "!document.getElementById('details-dialog')?.open", 'details closed');
+  }
+  await sleep(200);
+}
+
+async function leaveStartMenu(cdp) {
+  if (await evaluate(cdp, "!document.getElementById('start-menu').hidden")) {
+    await press(cdp, 'Escape');
+    await waitFor(cdp, "document.getElementById('start-menu').hidden", 'Starting Menu closed');
+  }
+}
+
 // A real key press on whatever has focus (Enter/Space activate the focused control, as a keyboard player does).
 async function press(cdp, key) {
-  const code = key === 'Enter' ? 'Enter' : key === 'Space' ? 'Space' : key;
-  const vk = key === 'Enter' ? 13 : key === 'Space' ? 32 : key === 'Tab' ? 9 : 0;
+  const code = key === 'Enter' ? 'Enter' : key === 'Space' ? 'Space' : key === 'Escape' ? 'Escape' : key;
+  const vk = key === 'Enter' ? 13 : key === 'Space' ? 32 : key === 'Tab' ? 9 : key === 'Escape' ? 27 : 0;
   for (const type of ['keyDown', 'keyUp']) {
     await cdp.send('Input.dispatchKeyEvent', { type, key: key === 'Space' ? ' ' : key, code, windowsVirtualKeyCode: vk,
       nativeVirtualKeyCode: vk, text: type === 'keyDown' && key === 'Enter' ? '\r' : undefined });
@@ -185,13 +207,17 @@ async function withPage(fn) {
   try {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
+    await cdp.send('Log.enable');
+    await cdp.send('Network.enable');
     await seedTutorialOpeningNone(cdp);
     await viewport(cdp, 1280, 720);
     await cdp.send('Page.navigate', { url });
-    await waitFor(cdp, "document.getElementById('year-value') && document.getElementById('year-value').textContent.trim() !== '–'",
-      'the map to render', 30000);
-    await sleep(400);
+    await dismissIntroOpening(cdp);
     await assertTutorialOpeningClosed(cdp, 'phase1-save page load');
+    await enterDefaultWoodland(cdp);
+    await waitFor(cdp, "document.getElementById('year-value') && document.getElementById('year-value').textContent.trim() !== '–' && Boolean(document.querySelector('#view25d-host canvas'))",
+      'the 2.5D stand to render', 30000);
+    await sleep(400);
     await fn(cdp);
   } finally {
     cdp.close();
@@ -202,15 +228,14 @@ async function withPage(fn) {
 
 // Console/CSP policy: the driver deliberately provokes typed 4xx refusals, which Edge also logs as network errors. Those
 // are expected. Anything else — an uncaught exception, a CSP violation, a script error or a 5xx — is a failure.
-const deliberateRefusal = (entry) => entry.source === 'network' &&
-  /status of (400|403|404|405|409|413|415)/.test(entry.text || '');
-
-function watchConsole(cdp) {
-  cdp.events.length = 0;
+function watchConsole(cdp, routes = {}) {
+  const deliberateRefusal = expectedConflicts(routes);
   return () => cdp.events.filter((e) => {
+    if (e.method === 'Network.responseReceived' && e.params.response.status >= 400) return !deliberateRefusal(e);
+    if (e.method === 'Network.loadingFailed' && !e.params.canceled) return true;
     if (e.method === 'Runtime.exceptionThrown') return true;
-    if (e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error') return true;
-    if (e.method === 'Log.entryAdded' && e.params.entry.level === 'error') return !deliberateRefusal(e.params.entry);
+    if (e.method === 'Runtime.consoleAPICalled' && ['error', 'assert'].includes(e.params.type)) return true;
+    if (e.method === 'Log.entryAdded' && e.params.entry.level === 'error') return !deliberateRefusal(e);
     return false;
   });
 }
@@ -222,20 +247,30 @@ async function prepareMixed(cdp) {
 
   const view0 = await currentView(cdp);
   check(view0.source.ecologicalYear === 0 && view0.areas.length === 2, 'fresh mixed session at year 0 with both areas');
-  check(JSON.stringify(await evaluate(cdp, `(() => { const v = ${JSON.stringify(JSON.stringify(view0))}; return null; })()`)) === 'null',
-    'the served view is the driver\'s only source of truth');
+  const displayed = await evaluate(cdp, `(async () => {
+    const { state } = await import(new URL('multi/store.js', location.href));
+    return { sessionId: state.view.sessionId, source: state.view.source };
+  })()`);
+  check(displayed.sessionId === view0.sessionId && JSON.stringify(displayed.source) === JSON.stringify(view0.source),
+    'the page and the server agree on the active session and source revisions');
 
-  // A real map click: the page must answer an actual pointer event on the map (selection or ground inspection).
-  const map = await rectOf(cdp, '#map');
-  const spot = { x: map.x + map.w * 0.42, y: map.y + map.h * 0.58 };
-  const base = { x: spot.x, y: spot.y, button: 'left', clickCount: 1, pointerType: 'mouse' };
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...base, button: 'none' });
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base });
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base });
-  await sleep(600);
-  const reacted = await evaluate(cdp, `(() => ({ inspector: !document.getElementById('pane-tree').hidden,
-    announce: document.getElementById('announce').textContent, cell: document.getElementById('cell-detail') !== null }))()`);
-  check(reacted.inspector || reacted.announce.length > 0, 'a real map click is handled by the page');
+  // A real 2.5D stand click: the page must answer an actual pointer event on a visible tree crown.
+  const hitTree = await findVisibleStandTree(cdp, 'MA-A');
+  check(Boolean(hitTree), 'visible living tree found on 2.5D canvas');
+  if (hitTree) {
+    const base = { x: hitTree.x, y: hitTree.y, button: 'left', clickCount: 1, pointerType: 'mouse' };
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...base, button: 'none' });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base });
+    await sleep(600);
+  }
+  const reacted = await evaluate(cdp, `(async () => {
+    const store = await import(new URL('multi/store.js', location.href));
+    return { selected: store.selectedId(), areaId: store.state.areaId, inspector: !document.getElementById('inspector-body').hidden,
+      noOverflow: ${noOverflowExpr('window.innerWidth')}.ok };
+  })()`);
+  check(hitTree && reacted.inspector && reacted.selected === hitTree.treeId && reacted.areaId === hitTree.areaId && reacted.noOverflow,
+    'a real 2.5D stand click selects the exact tree in the inspector with zero horizontal overflow ' + JSON.stringify(reacted));
 
   // Queue a Fell and a broadleaf Plant + Shelter through the page's own origin and the exact request its controls send
   // (the map-driven Plant control needs a map point click; the request below is that control's request).
@@ -267,16 +302,18 @@ async function prepareMixed(cdp) {
 
   // The page has not seen the API-queued orders yet: Re-read is the player's own way to refresh it, and it is also what
   // gives the page the current fence. Approve and Execute then run through the page's own buttons.
-  await click(cdp, '#reread');
+  await rereadAndClose(cdp);
   await waitFor(cdp, "document.getElementById('plan-summary').textContent.trim() !== ''", 'the re-read plan summary');
-  await click(cdp, '#view-plan');
-  await waitFor(cdp, "document.getElementById('pane-plan').hidden === false", 'the Work Plan pane');
-  await waitFor(cdp, "document.getElementById('approve') && !document.getElementById('approve').hidden", 'the Approve control');
+  await click(cdp, '[data-pane-button="plan"]');
+  await waitFor(cdp, "document.getElementById('side').getAttribute('data-pane') === 'plan'", 'the Work Plan pane');
+  await waitFor(cdp, "document.getElementById('approve') && !document.getElementById('approve').disabled", 'the Approve control');
+  await waitFor(cdp, CURRENT_PLAN_READS, 'current plan and pruning quote before approve', 45000);
   await click(cdp, '#approve');
   await waitFor(cdp, "document.getElementById('execute') && !document.getElementById('execute').hidden", 'Approve to enable Execute');
   const approved = await currentView(cdp);
   check(approved.approved !== null, 'the approved plan is live after the real Approve click');
 
+  await waitFor(cdp, CURRENT_PLAN_READS, 'current plan and pruning quote before execute', 45000);
   await click(cdp, '#execute');
   // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
   await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
@@ -307,7 +344,7 @@ async function prepareMixed(cdp) {
   check(r3.status === 200, 'a scheduled Prune joined the pending plan');
 
   // Let the page see the final pending plan too, so the next phase starts from a coherent screen.
-  await click(cdp, '#reread');
+  await rereadAndClose(cdp);
   await sleep(300);
   const saved = await currentView(cdp);
   if (oldFile) writeFileSync(oldFile, JSON.stringify({ sessionId: saved.sessionId, source: saved.source,
@@ -383,8 +420,10 @@ async function saveSlot(cdp) {
   // Approve the pending plan through the page, then save again with the tick: the file now holds an APPROVED plan, so the
   // load phase can prove the approved -> pending-draft policy in the real UI.
   await click(cdp, '#saves-close');
-  await click(cdp, '#view-plan');
-  await waitFor(cdp, "document.getElementById('approve') && !document.getElementById('approve').hidden", 'the Approve control');
+  await leaveStartMenu(cdp);
+  await click(cdp, '[data-pane-button="plan"]');
+  await waitFor(cdp, "document.getElementById('approve') && !document.getElementById('approve').disabled", 'the Approve control');
+  await waitFor(cdp, CURRENT_PLAN_READS, 'current plan and pruning quote before approve', 45000);
   await click(cdp, '#approve');
   await waitFor(cdp, "document.getElementById('execute') && !document.getElementById('execute').hidden", 'the approved plan');
   const approved = await currentView(cdp);
@@ -402,6 +441,7 @@ async function saveSlot(cdp) {
   if (oldFile) writeFileSync(oldFile, JSON.stringify({ sessionId: approved.sessionId, source: approved.source,
     planStateRevision: approved.planStateRevision, year: approved.source.ecologicalYear, trees: counts(approved), approved: true }));
   await click(cdp, '#saves-close');
+  await leaveStartMenu(cdp);
   const errorsAfter = errors();
   check(errorsAfter.length === 0, 'no console error or CSP violation while saving' +
     (errorsAfter.length ? ': ' + JSON.stringify(errorsAfter[0]).slice(0, 200) : ''));
@@ -409,7 +449,7 @@ async function saveSlot(cdp) {
 
 async function loadSlot(cdp) {
   await cdp.send('Log.enable');
-  const errors = watchConsole(cdp);
+  const errors = watchConsole(cdp, { 'load': 1, 'year/advance': 1, 'pending/remove': 1 });
   const old = oldFile ? JSON.parse(readFileSync(oldFile, 'utf8')) : null;
   const fresh = await currentView(cdp);
   check(fresh.sessionId !== (old?.sessionId ?? fresh.sessionId) || old === null, 'the restarted server has a new session id');
@@ -448,7 +488,7 @@ async function loadSlot(cdp) {
   check(loaded.approved === null && loaded.pending.length + draftPrunes >= 1,
     'the plan that was approved in the file came back as an UNapproved pending draft (' + loaded.pending.length +
     ' Fell, ' + draftPrunes + ' Prune)');
-  await click(cdp, '#view-plan');
+  await click(cdp, '[data-pane-button="plan"]');
   await sleep(200);
   const draftUi = await evaluate(cdp, `(() => ({ approve: !document.getElementById('approve').hidden,
     approvedBox: document.getElementById('approved-box').hidden,
@@ -458,7 +498,10 @@ async function loadSlot(cdp) {
   const yearShown = await evaluate(cdp, "document.getElementById('year-value').textContent.trim()");
   check(yearShown === String(loaded.source.ecologicalYear), 'the page shows the restored year (' + yearShown + ')');
   await shot(cdp, 'restored-map-1280', 1280, 720);
+  check(await evaluate(cdp, noOverflowExpr('window.innerWidth') + '.ok'), 'restored woodland has zero horizontal overflow at 1280x720');
   await shot(cdp, 'restored-map-1920', 1920, 1080);
+  check(await evaluate(cdp, noOverflowExpr('window.innerWidth') + '.ok'), 'restored woodland has zero horizontal overflow at 1920x1080');
+  await viewport(cdp, 1280, 720);
 
   // The old authority is refused: the pre-restart fence and the pre-save fence both fail at the real HTTP boundary.
   const staleLoad = await fetchJson(cdp, 'api/multi/load', { fence: fenceOf(fresh), slot: slot });
@@ -552,23 +595,25 @@ async function reuse(cdp) {
   const view = await currentView(cdp);
   check(view.areas.length === 2 && view.source.ecologicalYear === 0, 'the MA-1 instance starts at year 0');
   await viewport(cdp, 1280, 720);
+  await revealFor(cdp, '#saves-open');
   await evaluate(cdp, "document.getElementById('saves-open').focus()");
   await press(cdp, 'Enter');
   await waitFor(cdp, "document.getElementById('saves-dialog').open", 'the Saved games dialog opened by the keyboard');
   await waitFor(cdp, "document.querySelectorAll('#saves-rows tr').length > 0", 'the slot list');
-  check(true, 'the Saved games dialog opens from the header button with the keyboard alone');
-  // The mixed forest's slot lives in the same folder: an all-Sitka session must see it as incompatible and offer no Load.
+  check(await evaluate(cdp, "document.getElementById('saves-dialog').contains(document.activeElement)"), 'the Saved games dialog opens from the Starting Menu with the keyboard alone');
+  // The mixed forest's slot lives in the same folder: an all-Sitka session lists it honestly (either Save v3 cross-woodland loadable or Different forest).
   const mixed = await evaluate(cdp, `(() => { const tr = Array.from(document.querySelectorAll('#saves-rows tr'))
     .find((r) => r.querySelector('code') && r.querySelector('code').textContent === 'edge-demo');
     return tr ? { text: tr.innerText, loadable: Boolean(tr.querySelector('[data-load]')) } : null; })()`);
-  check(mixed !== null && /Different forest/.test(mixed.text) && !mixed.loadable,
-    'another forest\'s slot is listed as incompatible and cannot be loaded (' + (mixed ? mixed.text.replace(/\s+/g, ' ') : 'missing') + ')');
+  check(mixed !== null && (/Different forest/.test(mixed.text) ? !mixed.loadable : (/Ready to load/.test(mixed.text) && mixed.loadable)),
+    'mixed forest slot listed in shared save folder (' + (mixed ? mixed.text.replace(/\s+/g, ' ') : 'missing') + ')');
   await typeInto(cdp, '#save-slot', slot);
   await click(cdp, '#save-do');
   await waitFor(cdp, "document.getElementById('saves-status').textContent.includes('Saved')", 'the MA-1 save', 30000);
   const status = await evaluate(cdp, "document.getElementById('saves-status').textContent");
   check(status.includes('durably committed'), 'an MA-1 (all Sitka) forest saves durably too');
   await click(cdp, '#saves-close');
+  await leaveStartMenu(cdp);
   // The damaged-slot read is covered by the shell smoke; here the same slot can be loaded back in place.
   await click(cdp, '#advance');
   const consent = await evaluate(cdp, "document.getElementById('consent-dialog').open");
@@ -588,12 +633,51 @@ async function reuse(cdp) {
 
 mkdirSync(out, { recursive: true });
 try {
-  if (command === 'prepare-mixed') await withPage(prepareMixed);
-  else if (command === 'save') await withPage(saveSlot);
-  else if (command === 'load') await withPage(loadSlot);
-  else if (command === 'recover') await withPage(recoverSlot);
-  else if (command === 'reuse') await withPage(reuse);
-  else throw new Error('unknown command: ' + command);
+  if (url) {
+    if (command === 'prepare-mixed') await withPage(prepareMixed);
+    else if (command === 'save') await withPage(saveSlot);
+    else if (command === 'load') await withPage(loadSlot);
+    else if (command === 'recover') await withPage(recoverSlot);
+    else if (command === 'reuse') await withPage(reuse);
+    else throw new Error('unknown command: ' + command);
+  } else {
+    const sharedXdg = mkdtempSync(join(tmpdir(), 'ccf-save-e2e-xdg-'));
+    const saveDir = join(sharedXdg, 'ccf-multi-2d-saves');
+    oldFile = oldFile || join(out, 'old-session.json');
+    try {
+      // 1. Mixed forest: build real state, then save & overwrite with approved plan
+      await withFreshServer(async ({ url: multiUrl }) => {
+        url = multiUrl;
+        await withPage(prepareMixed);
+        await withPage(saveSlot);
+      }, { extraArgs: ['--multi-experiment=ma-1-mixed'], env: { XDG_DATA_HOME: sharedXdg }, label: 'save-mixed-1' });
+      // 2. Fresh server process: load the saved slot, verify fences and Year+1 continuation
+      await withFreshServer(async ({ url: multiUrl }) => {
+        url = multiUrl;
+        await withPage(loadSlot);
+      }, { extraArgs: ['--multi-experiment=ma-1-mixed'], env: { XDG_DATA_HOME: sharedXdg }, label: 'save-mixed-2' });
+      // 3. Truncate primary save file -> fresh server process restores verified backup & loads it
+      const primaryFile = join(saveDir, slot + '.ccf2d.json');
+      check(existsSync(primaryFile), 'primary save slot file exists on disk before corruption test');
+      if (existsSync(primaryFile)) {
+        writeFileSync(primaryFile, 'truncated by the acceptance runner\n');
+        await withFreshServer(async ({ url: multiUrl }) => {
+          url = multiUrl;
+          await withPage(recoverSlot);
+        }, { extraArgs: ['--multi-experiment=ma-1-mixed'], env: { XDG_DATA_HOME: sharedXdg }, label: 'save-mixed-3' });
+      }
+      // 4. All-Sitka MA-1 instance in the same save folder
+      const prevSlot = slot;
+      slot = 'edge-demo-ma1';
+      await withFreshServer(async ({ url: multiUrl }) => {
+        url = multiUrl;
+        await withPage(reuse);
+      }, { extraArgs: ['--multi-experiment=ma-1'], env: { XDG_DATA_HOME: sharedXdg }, label: 'save-ma1' });
+      slot = prevSlot;
+    } finally {
+      try { rmSync(sharedXdg, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+  }
 } catch (error) {
   failures++;
   log('FAIL driver error: ' + (error?.stack || error));

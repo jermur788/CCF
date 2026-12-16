@@ -12,24 +12,28 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+import { closeStartMenuToWoodland, enterDefaultWoodland, startMenuState } from '../shared/start-menu.mjs';
 import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
+import { defaultAngleBackend, defaultChromiumExecutable, noOverflowExpr, withFreshServer } from '../shared/chromium-boot.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
   const i = args.indexOf('--' + name);
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
-const flatUrl = opt('url');
-const slopeUrl = opt('slope-url');
+let flatUrl = opt('url');
+let slopeUrl = opt('slope-url');
 const outDir = opt('out', '.');
 const [vpW, vpH] = opt('viewport', '1920x1080').split('x').map(Number);
 const saveShots = opt('save-screenshots', '0') === '1';
-const CHROME = opt('chrome', process.env.CHROME || '/home/jer/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome');
-const GPU = opt('gpu', 'swiftshader');
-if (!flatUrl || !slopeUrl || !Number.isFinite(vpW) || !Number.isFinite(vpH)) {
-  console.error('Usage: node drive-view25d-assets.mjs --url <flatUrl> --slope-url <slopeUrl> --out <dir> --viewport <WxH> [--save-screenshots 1]');
+const CHROME = opt('chrome', defaultChromiumExecutable());
+const GPU = opt('gpu', defaultAngleBackend());
+if (!Number.isFinite(vpW) || !Number.isFinite(vpH)) {
+  console.error('Usage: node drive-view25d-assets.mjs [--url <flatUrl> --slope-url <slopeUrl>] --out <dir> --viewport <WxH> [--save-screenshots 1]');
   process.exit(2);
 }
+mkdirSync(outDir, { recursive: true });
 
 let failures = 0;
 const vpTag = `[${vpW}x${vpH}]`;
@@ -75,13 +79,14 @@ async function freePort() {
   return new Promise((resolve) => { const srv = net.createServer(); srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); }); });
 }
 
-// Launch flags per backend. swiftshader = headless software WebGL (same backend as the R2 baseline runs).
+// Launch flags per backend. Honors CCF_ANGLE / VIEW25D_ANGLE / --gpu (default gl on Linux for real WebGL2).
 // d3d12 = headful WSLg X11 window, ANGLE over Mesa's d3d12 Gallium driver on the host GPU (needs DISPLAY + GALLIUM_DRIVER).
 export function chromeFlags(gpu, w, h) {
   const common = ['--no-first-run', '--no-default-browser-check', '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1',
-    `--window-size=${w},${h}`, '--no-sandbox'];
+    `--window-size=${w},${h}`];
   if (gpu === 'd3d12') return [...common, '--ozone-platform=x11', '--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-gpu', '--window-position=0,0'];
-  return [...common, '--headless=new', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+  const angle = process.env.CCF_ANGLE || process.env.VIEW25D_ANGLE || gpu || defaultAngleBackend();
+  return [...common, '--headless=new', '--use-gl=angle', `--use-angle=${angle}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 }
 
 async function launchChrome(w, h) {
@@ -142,6 +147,9 @@ async function fetchJson(cdp, path, body) {
 const STORE = "(await import(new URL('multi/store.js', location.href).href))";
 const ADAPTER = "(await import(new URL('multi/map/view25d/adapter.js', location.href).href))";
 const DIAG = `(${ADAPTER}).getActiveView25dDiagnostics()`;
+const inspShows = (treeId) => `(async () => document.getElementById('insp-id')?.textContent === (${STORE}).treeTitle(${JSON.stringify(treeId)}))()`;
+const INSP_TREE_ID_EXPR = `(async () => { const st = ${STORE}; const t = document.getElementById('insp-id')?.textContent || ''; const sel = st.selectedId(); return sel && st.treeTitle(sel) === t ? sel : t; })()`;
+const inspTreeId = (cdp) => evaluate(cdp, INSP_TREE_ID_EXPR);
 
 function makeAuditor(cdp) {
   const bad = [], consoleIssues = [], csp = [], view25dReqs = [], dataUris = [];
@@ -177,7 +185,16 @@ function makeAuditor(cdp) {
 }
 
 async function waitWoodlandReady(cdp, label) {
+  await dismissIntroOpening(cdp);
+  await waitFor(cdp, "(Boolean(document.querySelector('#view25d-host canvas')) || document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true') && !document.documentElement.classList.contains('busy')", label + ' (workspace)', 40000);
+  const blank = await evaluate(cdp, "document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true'");
+  if (blank) {
+    await enterDefaultWoodland(cdp, { timeoutMs: 40000 });
+  } else if ((await startMenuState(cdp)).open) {
+    await closeStartMenuToWoodland(cdp, { timeoutMs: 40000 });
+  }
   await waitFor(cdp, "Boolean(document.querySelector('#view25d-host canvas')) && !document.documentElement.classList.contains('busy')", label, 40000);
+  await sleep(250);
 }
 async function wait25DAssets(cdp, label) {
   await waitFor(cdp, "Boolean(document.querySelector('#view25d-host canvas.view25d-canvas'))", label, 20000);
@@ -291,7 +308,8 @@ async function closeupFraming(cdp, mode, zoom) {
     }
     let best = null;
     const azimuths = ${JSON.stringify(mode)} === 'sitka' ? [22, 112, 202, 292] : [22];
-    for (const c of cands) for (const azimuthDeg of azimuths) {
+    // Framing only. Stop when the centre samples clearly show the required species.
+    framing: for (const c of cands) for (const azimuthDeg of azimuths) {
       d.frameWorldPoint(c.xm, c.y, c.zm, { zoom: ${zoom}, polarDeg: 42, azimuthDeg, render: false });
       const centre = sample(0.3, 8, 5);
       const whole = sample(0.08, 10, 6);
@@ -301,6 +319,8 @@ async function closeupFraming(cdp, mode, zoom) {
         ? centre.share('sitka-spruce') * 2 + whole.share('sitka-spruce') + coverage * 0.5 - whole.share('beech') * 1.5 - (azimuthDeg === 22 ? 0 : 0.05)
         : Math.min(centre.share('sessile-oak'), centre.share('beech')) * 3 - centre.share('sitka-spruce') * 0.5 + Math.min(whole.share('sessile-oak'), whole.share('beech')) + coverage;
       if (!best || score > best.score) best = { ...c, azimuthDeg, score: Number(score.toFixed(3)), centre: centre.counts, whole: whole.counts };
+      if (${JSON.stringify(mode)} === 'sitka' ? score >= 3 && centre.counts['sitka-spruce'] >= 30 :
+        score >= 2 && centre.counts['sessile-oak'] >= 10 && centre.counts.beech >= 10) break framing;
     }
     return best ? { ...best, candidates: cands.length } : null;
   })()`);
@@ -354,7 +374,7 @@ async function run(cdp, audit) {
   const assetMeshes = d0.meshes.filter((m) => m.role === 'asset' && m.name.startsWith('asset-tree:'));
   const mats = new Set(assetMeshes.map((m) => m.material));
   const proxies = d0.meshes.filter((m) => m.role === 'pick-proxy');
-  check(['sitka-spruce', 'sessile-oak', 'beech'].every((s) => mats.has('asset-' + s + '-bark') && mats.has('asset-' + s + '-foliage')) && proxies.length > 0 &&
+  check(['sitka-spruce', 'sessile-oak', 'beech'].every((s) => (mats.has('asset-' + s + '-realistic-bark') || mats.has('asset-' + s + '-bark')) && mats.has('asset-' + s + '-foliage')) && proxies.length > 0 &&
     new Set(trio.map((s) => s.crownMeanColorHex)).size === 3,
     `V04 per-species bark/foliage asset materials (${[...mats].join(',')}), ${assetMeshes.length} asset batches, ${proxies.length} invisible pick proxies, distinct drawn foliage tones ${trio.map((s) => s.crownMeanColorHex).join('/')}`);
 
@@ -374,7 +394,8 @@ async function run(cdp, audit) {
     }
     return { checked, maxPosErr, maxDimErr, variants: [...new Set(sample.map((r) => r.variant))].sort() };
   })()`);
-  check(!pos.error && pos.checked === d0.counts.assetTrees && pos.maxPosErr < 1e-4 && pos.maxDimErr < 1e-9 && pos.variants.length === 3,
+  check(!pos.error && pos.checked === d0.counts.assetTrees && pos.maxPosErr < 1e-4 && pos.maxDimErr < 1e-9 &&
+    pos.variants.length === 4 && ['dominant', 'mature', 'open', 'suppressed'].every((v) => pos.variants.includes(v)),
     `V05 ${pos.checked} asset instances sit at authoritative xm/elevation/-zm (max ${pos.maxPosErr.toExponential(2)} m) with authoritative height/DBH (max ${pos.maxDimErr}); stable visual variants ${JSON.stringify(pos.variants)}`);
 
   // ---- V06: species-correct real clicks; picking through the proxies only (asset cards never decide a pick) ----
@@ -383,9 +404,9 @@ async function run(cdp, audit) {
     const target = await findPickableTree(cdp, s);
     if (!target) { picked.push({ s, ok: false, why: 'no unoccluded crown' }); continue; }
     await clickPoint(cdp, target.clientX, target.clientY);
-    await waitFor(cdp, `document.getElementById('insp-id')?.textContent === ${JSON.stringify(target.treeId)}`, 'inspector shows ' + s, 15000).catch(() => false);
+    await waitFor(cdp, inspShows(target.treeId), 'inspector shows ' + s, 15000).catch(() => false);
     const role = await evaluate(cdp, "document.getElementById('insp-role')?.textContent || ''");
-    const id = await evaluate(cdp, "document.getElementById('insp-id')?.textContent || ''");
+    const id = await inspTreeId(cdp);
     picked.push({ s, treeId: target.treeId, id, ok: id === target.treeId && role.includes(target.species) });
   }
   check(picked.every((p) => p.ok), `V06 real 3D clicks on a Sitka, an oak and a beech crown select the matching tree/species (${JSON.stringify(picked)})`);
@@ -443,13 +464,15 @@ async function run(cdp, audit) {
   if (saveShots) {
     await evaluate(cdp, `(async () => ${DIAG}.setCamera({ kind: 'set', zoom: 1.15 }))()`);
     await sleep(200);
-    telemetry.screenshots.overview = { ...(await saveScreenshot(cdp, 'mixed-sitka-oak-beech-overview-1920x1080.png')), lod: await lodSnapshot(cdp) };
+    telemetry.screenshots.overview = { ...(await saveScreenshot(cdp, `mixed-sitka-oak-beech-overview-${vpW}x${vpH}.png`)), lod: await lodSnapshot(cdp) };
     const sitkaSpot = await closeupFraming(cdp, 'sitka', 6);
-    if (sitkaSpot) await frameWorldPoint(cdp, sitkaSpot.xm, sitkaSpot.y, sitkaSpot.zm, { zoom: 6, polarDeg: 42, azimuthDeg: sitkaSpot.azimuthDeg });
-    telemetry.screenshots.sitka = { ...(await saveScreenshot(cdp, 'sitka-spruce-closeup-1920x1080.png')), framing: sitkaSpot, lod: await lodSnapshot(cdp) };
+    if (!sitkaSpot?.centre['sitka-spruce']) throw new Error('No visible Sitka close-up');
+    await frameWorldPoint(cdp, sitkaSpot.xm, sitkaSpot.y, sitkaSpot.zm, { zoom: 6, polarDeg: 42, azimuthDeg: sitkaSpot.azimuthDeg });
+    telemetry.screenshots.sitka = { ...(await saveScreenshot(cdp, `sitka-spruce-closeup-${vpW}x${vpH}.png`)), framing: sitkaSpot, lod: await lodSnapshot(cdp) };
     const pairSpot = await closeupFraming(cdp, 'oak-beech', 4.6);
-    if (pairSpot) await frameWorldPoint(cdp, pairSpot.xm, pairSpot.y, pairSpot.zm, { zoom: 4.6, polarDeg: 42, azimuthDeg: 22 });
-    telemetry.screenshots.oakBeech = { ...(await saveScreenshot(cdp, 'oak-and-beech-closeup-1920x1080.png')), framing: pairSpot, lod: await lodSnapshot(cdp) };
+    if (!pairSpot?.centre['sessile-oak'] || !pairSpot.centre.beech) throw new Error('Oak and beech must both be visible in the close-up');
+    await frameWorldPoint(cdp, pairSpot.xm, pairSpot.y, pairSpot.zm, { zoom: 4.6, polarDeg: 42, azimuthDeg: 22 });
+    telemetry.screenshots.oakBeech = { ...(await saveScreenshot(cdp, `oak-and-beech-closeup-${vpW}x${vpH}.png`)), framing: pairSpot, lod: await lodSnapshot(cdp) };
     await evaluate(cdp, `(async () => ${DIAG}.setCamera({ kind: 'fit' }))()`);
     for (const k of ['overview', 'sitka', 'oakBeech']) log(`SHOTINFO ${k} ${JSON.stringify({ sha256: telemetry.screenshots[k].sha256, lod: telemetry.screenshots[k].lod.lod, tris: telemetry.screenshots[k].lod.triangles, framing: telemetry.screenshots[k].framing || null })}`);
   }
@@ -465,7 +488,8 @@ async function run(cdp, audit) {
     await waitFor(cdp, `document.getElementById('year-value')?.textContent?.trim() === '${year}'`, 'advance to Year ' + year, 60000);
     await sleep(250);
     years.push(await evaluate(cdp, `(async () => { const d = ${DIAG}; return { year: ${year}, g: d.memory.geometries, t: d.memory.textures, path: d.renderPath,
-      living: d.counts.living, assetTrees: d.counts.assetTrees, snags: d.counts.snags, logs: d.counts.fallenLogs, assetSnags: d.counts.assetSnags, assetLogs: d.counts.assetLogs,
+      living: d.counts.living, assetTrees: d.counts.assetTrees, snags: d.counts.snags, logs: d.counts.fallenLogs,
+      assetSnags: (d.counts.assetSnags || 0) + (d.counts.workshopSnags || 0), assetLogs: (d.counts.assetLogs || 0) + (d.counts.workshopLogs || 0),
       maxH: Math.max(...d.assetTreeSample(100000).map((r) => r.dims.heightM)), treeLod: d.assets.treeLayer ? d.assets.treeLayer.treeLod : null,
       tierLods: d.assets.treeLayer ? [...new Set(d.assets.treeLayer.tiers.map((t) => t.lod))] : null, err: d.webglErrors }; })()`));
   }
@@ -502,14 +526,14 @@ async function run(cdp, audit) {
     return best ? { treeId: best.t.treeId, areaId: best.areaId, xm: best.t.xm, zm: best.t.zm, heightM: best.t.heightM, targetLog: targetLog ? { id: targetLog.id } : null } : null;
   })()`);
   await evaluate(cdp, `(() => { const el = document.getElementById('quick-id'); el.value = ${JSON.stringify(cropPick.treeId)}; el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
-  await waitFor(cdp, `document.getElementById('insp-id')?.textContent === ${JSON.stringify(cropPick.treeId)}`, 'crop candidate selected');
+  await waitFor(cdp, inspShows(cropPick.treeId), 'crop candidate selected');
   await clickEl(cdp, '#crop-button');
   await waitFor(cdp, `(async () => (${STORE}).state.view.areas.find((a) => a.areaId === ${JSON.stringify(cropPick.areaId)}).cropTreeIds.includes(${JSON.stringify(cropPick.treeId)}))()`, 'Crop Tree marked');
   await waitFor(cdp, "document.querySelectorAll('#competition-content [data-draft]').length > 0", 'competitor checkboxes');
   const compIds = await evaluate(cdp, "[...document.querySelectorAll('#competition-content [data-draft]')].slice(0, 5).map((e) => e.getAttribute('data-draft'))");
   const markers = async () => evaluate(cdp, `(async () => { const d = ${DIAG}; return { solid: d.counts.solidRings, dashed: d.counts.dashedRings, collars: d.counts.collars, halos: d.counts.cropHalos,
-    stumps: d.counts.stumps, assetStumps: d.counts.assetStumps, living: d.counts.living, assetTrees: d.counts.assetTrees, path: d.renderPath,
-    assetSnags: d.counts.assetSnags, assetLogs: d.counts.assetLogs, deadwoodBranches: d.counts.deadwoodBranches, webglErrors: d.webglErrors,
+    stumps: d.counts.stumps, assetStumps: (d.counts.assetStumps || 0) + (d.counts.workshopStumps || 0), living: d.counts.living, assetTrees: d.counts.assetTrees, path: d.renderPath,
+    assetSnags: (d.counts.assetSnags || 0) + (d.counts.workshopSnags || 0), assetLogs: (d.counts.assetLogs || 0) + (d.counts.workshopLogs || 0), deadwoodBranches: d.counts.deadwoodBranches, webglErrors: d.webglErrors,
     liveMeshes: d.meshes.filter((m) => m.count > 0).map((m) => m.name) }; })()`);
   const mCrop = await markers();
   for (const cid of compIds) await clickEl(cdp, `#competition-content [data-draft="${cid}"]`);
@@ -535,12 +559,11 @@ async function run(cdp, audit) {
   check(mCrop.halos >= 1 && mPending.dashed >= compIds.length && mApproved.dashed === 0 && mApproved.solid >= mPending.solid + compIds.length &&
     mExec.assetStumps >= mCrop.assetStumps + compIds.length && mExec.living === mCrop.living - compIds.length && mExec.assetTrees === mExec.living && mExec.path === 'asset',
     `V12 Crop Tree halo, pending amber dashed (${mPending.dashed}), approved pale-blue solid (${mApproved.solid}), Execute -> ${compIds.length} competitors become asset stumps (${mCrop.assetStumps} -> ${mExec.assetStumps}), living ${mCrop.living} -> ${mExec.living}`);
-  // Asset-derived equivalent of legacy E07 (whose procedural-stub sub-condition deadwoodBranches >= 1 cannot hold once the
-  // headline snags/logs are assets with modelled branches; see test-asset-geometry.mjs section 7b).
-  const live = (prefix) => mExec.liveMeshes.filter((n) => n.startsWith(prefix));
+  // Asset-derived equivalent of legacy E07 (workshop or V2 deadwood assets model their own branches, so procedural stubs = 0).
+  const live = (...prefixes) => mExec.liveMeshes.filter((n) => prefixes.some((p) => n.startsWith(p)));
   check(mExec.halos >= 1 && mExec.assetSnags >= 1 && mExec.assetLogs >= 1 && mExec.assetStumps >= compIds.length && mExec.deadwoodBranches === 0 &&
-    mExec.webglErrors === 0 && live('stump-fresh:').length > 0 && live('snag:').length > 0 && live('fallen-log:').length > 0,
-    `V12b after Execute (E07 equivalent): crop halos ${mExec.halos}, asset stumps ${mExec.assetStumps} (>= ${compIds.length}), asset snags ${mExec.assetSnags}, asset logs ${mExec.assetLogs}, procedural branch stubs ${mExec.deadwoodBranches} (asset deadwood models its own branches), webglErrors ${mExec.webglErrors}, live meshes ${JSON.stringify([...live('stump-fresh:'), ...live('snag:'), ...live('fallen-log:')])}`);
+    mExec.webglErrors === 0 && live('stump-fresh:', 'workshop-stump:').length > 0 && live('snag:', 'workshop-snag:').length > 0 && live('fallen-log:', 'workshop-log:').length > 0,
+    `V12b after Execute (E07 equivalent): crop halos ${mExec.halos}, asset stumps ${mExec.assetStumps} (>= ${compIds.length}), asset snags ${mExec.assetSnags}, asset logs ${mExec.assetLogs}, procedural branch stubs ${mExec.deadwoodBranches} (asset deadwood models its own branches), webglErrors ${mExec.webglErrors}, live meshes ${JSON.stringify([...live('stump-fresh:', 'workshop-stump:'), ...live('snag:', 'workshop-snag:'), ...live('fallen-log:', 'workshop-log:')])}`);
 
   if (saveShots) {
     await evaluate(cdp, "(() => { document.querySelectorAll('[data-alert-action=\"dismiss\"]').forEach((b) => b.click()); if (document.activeElement) document.activeElement.blur(); })()");
@@ -622,12 +645,12 @@ async function run(cdp, audit) {
         visibility: best.eval, logId: log ? log.id : null, snagId: snag ? snag.id : null, stumpIds: stumps.map((s) => s.id) };
     })()`);
     await frameWorldPoint(cdp, shot.target.xM, shot.target.y, shot.target.zM, { zoom: shot.zoom, polarDeg: shot.polarDeg, azimuthDeg: shot.azimuthDeg });
-    telemetry.screenshots.deadwood = { ...(await saveScreenshot(cdp, 'stumps-deadwood-and-crop-ring-1920x1080.png')), framing: shot, lod: await lodSnapshot(cdp) };
+    telemetry.screenshots.deadwood = { ...(await saveScreenshot(cdp, `stumps-deadwood-and-crop-ring-${vpW}x${vpH}.png`)), framing: shot, lod: await lodSnapshot(cdp) };
     log(`SHOTINFO deadwood ${JSON.stringify({ sha256: telemetry.screenshots.deadwood.sha256, framing: shot, lod: telemetry.screenshots.deadwood.lod.lod })}`);
     log(`INFO ${vpTag} deadwood capture visibility: snagPoints=${shot.visibility.snagPoints}/4 (snag ${shot.snagId}), logPoints=${shot.visibility.logPoints}/5, stumps=${shot.visibility.stumps}, groundRing=${shot.visibility.groundRing}/6, canopyHalo=${shot.visibility.canopyHaloInFrame}`);
     const shots = Object.values(telemetry.screenshots);
-    check(shots.length === 4 && shots.every((s) => s.width === 1920 && s.height === 1080 && s.size > 100000),
-      `V13 four genuine 1920x1080 browser screenshots captured (${shots.map((s) => s.path.split('/').pop() + ' ' + s.sha256.slice(0, 12)).join('; ')})`);
+    check(shots.length === 4 && shots.every((s) => s.width === vpW && s.height === vpH && s.size > 100000),
+      `V13 four genuine ${vpW}x${vpH} browser screenshots captured (${shots.map((s) => s.path.split('/').pop() + ' ' + s.sha256.slice(0, 12)).join('; ')})`);
     await evaluate(cdp, `(async () => ${DIAG}.setCamera({ kind: 'fit' }))()`);
   }
 
@@ -649,7 +672,9 @@ async function run(cdp, audit) {
   check(slope.path === 'asset' && slope.n > 0 && slope.minElev > 5 && slope.maxErr < 1e-3 && slope.err === 0,
     `V15 CCF_TEST_SYNTHETIC_SLOPE: ${slope.n} asset trees stand on their authoritative elevations (min ${slope.minElev.toFixed(2)} m, max error ${slope.maxErr.toExponential(2)} m)`);
 
-  // ---- V16: hygiene ----
+  // ---- V16: hygiene & overflow ----
+  const ov = await evaluate(cdp, noOverflowExpr(vpW));
+  check(ov.ok, `V16-OV zero horizontal overflow at ${vpTag} (${JSON.stringify(ov)})`);
   audit.collect();
   const glErr = await evaluate(cdp, `(() => { const c = document.querySelector('#view25d-host canvas.view25d-canvas'); const gl = c ? c.getContext('webgl2') : null; return gl ? gl.getError() : -1; })()`);
   const external = audit.bad.filter((b) => /EXTERNAL/.test(b));
@@ -657,7 +682,7 @@ async function run(cdp, audit) {
     `V16 gl.getError()=${glErr}, console errors/THREE warnings=${audit.consoleIssues.length} ${JSON.stringify(audit.consoleIssues.slice(0, 3))}, CSP=${audit.csp.length}, external=${external.length}, 404/5xx/load failures=${audit.bad.length}`);
 }
 
-(async () => {
+async function runAssetsDriver() {
   const { cdp, child, profile } = await launchChrome(vpW, vpH);
   try {
     await cdp.send('Runtime.enable');
@@ -673,11 +698,26 @@ async function run(cdp, audit) {
     check(false, 'driver error: ' + (err && err.stack ? err.stack.split('\n').slice(0, 4).join(' | ') : String(err)));
     try { writeFileSync(join(outDir, `asset-telemetry-${vpW}x${vpH}-${GPU}.partial.json`), JSON.stringify(telemetry, null, 2) + '\n'); } catch { /* ignore */ }
   } finally {
-    try { await cdp.send('Browser.close'); } catch { /* ignore */ }
+    // Chromium may close the socket before acknowledging Browser.close.
+    if (child.exitCode === null) child.kill('SIGTERM');
     cdp.close();
     await sleep(500);
     try { child.kill('SIGKILL'); } catch { /* ignore */ }
     try { rmSync(profile, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
+(async () => {
+  if (flatUrl && slopeUrl) {
+    await runAssetsDriver();
+  } else {
+    await withFreshServer(async ({ url: fUrl }) => {
+      await withFreshServer(async ({ url: sUrl }) => {
+        flatUrl = flatUrl || fUrl;
+        slopeUrl = slopeUrl || sUrl;
+        await runAssetsDriver();
+      }, { label: `view25d-assets-slope-${vpW}x${vpH}`, env: { CCF_TEST_SYNTHETIC_SLOPE: 'slopeX=0.15,slopeZ=0.05,base=10' } });
+    }, { label: `view25d-assets-flat-${vpW}x${vpH}` });
   }
   const code = failures === 0 ? 0 : 1;
   process.stdout.write(`ASSET-DRIVER ${vpTag}: ${code === 0 ? 'PASS' : 'FAIL'} (${failures} failed)\n`, () => process.exit(code));

@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { Group, InstancedMesh, Matrix4 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import * as R from '../../src/Ui/multi/map/view25d/overlays/registry.js';
 import * as X from '../../src/Ui/multi/map/view25d/overlays/extend-treatment-overlay.js';
-import { buildStandScene, createSharedPrimitives, EXTEND_PREVIEW_COLOURS } from '../../src/Ui/multi/map/view25d/geometry.js';
+import { buildStandScene, createSharedPrimitives } from '../../src/Ui/multi/map/view25d/geometry.js';
 
 let passed = 0;
 function ok(cond, msg) { assert.ok(cond, msg); passed += 1; console.log('PASS ' + msg); }
@@ -134,9 +134,9 @@ const crop = build.management.extendPreview.crop;
 const rec = (id) => items.find((it) => it.treeId === id);
 const markerR = (id) => Math.max(rec(id).radiusM * 1.02, 1.05);
 ok(JSON.stringify(names) === '["mg-extend-removal-ring","mg-extend-habitat-ring","mg-extend-crop-ring"]' && rings.every((c) => c.renderOrder === 33 && c.isInstancedMesh &&
-  c.userData.role === 'management-overhead' && c.geometry === mount.geometries.unitCandidateRing) &&
-  rings.map((c) => c.material.color.getHex()).join() === [EXTEND_PREVIEW_COLOURS.removal, EXTEND_PREVIEW_COLOURS.habitat, EXTEND_PREVIEW_COLOURS.crop].join(),
-  'in the stand build: removal, habitat, crop batches in that order, render order 33, canopy-height role, shared ring geometry, the three proposal colours');
+  c.userData.role === 'management-overhead' && c.geometry === (c.name === 'mg-extend-removal-ring' ? mount.geometries.unitX : mount.geometries.unitDashedRing)) &&
+  rings.map((c) => c.material.color.getHex()).join() === [0xff8238, 0x6fbf73, 0xffc23d].join(),
+  'in the stand build: removal, habitat, crop batches in that order, render order 33, canopy-height role, shared cross and dashed ring geometries, the three proposal colours');
 ok(crop.length === 2 && crop.every((e) => e.radiusM === markerR(e.treeId) * 1.8) && build.management.extendPreview.removal.length === 1 &&
   build.management.extendPreview.removal[0].radiusM === markerR('MA-B-4') * 1.35 && build.counts.extendRemovalRings === 1 && build.counts.extendCropRings === 2 &&
   build.counts.extendHabitatRings === 1 && crop.every((e) => Math.abs(e.overheadY - (15 + (Number(e.treeId.slice(5)) - 1) * 0.5 + 0.5 + 0.07)) < 1e-9),

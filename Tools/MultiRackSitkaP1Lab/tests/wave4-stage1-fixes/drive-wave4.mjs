@@ -160,6 +160,7 @@ async function play(p, check, output) {
   // ---- Retain a Rack 1 candidate (Tree tab) -> competitors -> Step 6 ----
   await click('[data-pane-button="tree"]');
   await wait(readStore('m.livingIn(s.areaId, m.selectedId())'), 'a selected Rack 1 tree');
+  await wait("Boolean(document.getElementById('tutorial-example'))", 'release example ready', 45000);
   await click('#crop-button');
   await waitStep('competitors');
   await waitStep('mark');
@@ -239,7 +240,7 @@ async function play(p, check, output) {
   await overlaysSwitch('habitat');
   await wait(readStore('s.candidateFilter.habitat && !s.candidateFilter.crop && s.candidates?.key === m.rootKey()'), 'habitat candidates');
   await click('#overlays-close');
-  await wait(readStore('s.candidates?.habitat?.some(t => t.treeId === m.selectedId()) || true'), 'habitat ready');
+  await wait(readStore('s.candidates?.key === m.rootKey() && s.candidates.habitat.length > 0'), 'habitat ready');
   if (!await js(readStore('s.candidates.habitat.some(t => t.treeId === m.selectedId())'))) await tabTo();
   await key('h');
   await waitStep('rack1-framework');
@@ -308,7 +309,8 @@ async function play(p, check, output) {
   await wait(readStore('s.candidateFilter.crop && !s.candidateFilter.habitat'), 'crop candidates on');
   const startRevision = await rev();
   for (let i = 0; i < 6 && (await step()) === 'rack1-framework'; i++) {
-    await click('#tutorial-show-how').catch(() => {});
+    await click('#tutorial-show-how');
+    assert.equal(await focusInDock(), true, 'Show me how keeps focus in the tutorial dock');
     const crop = await tabTo();
     assert.equal(await focusInDock(), false, 'Tab from the card steps the map');
     await key('c');

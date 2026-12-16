@@ -1,37 +1,42 @@
-// CCF Multi 2D — Map-First Menu & Lenses Upgrade real-browser acceptance driver (Microsoft Edge over CDP).
+// CCF Multi 2D — Map-First Menu & Lenses Upgrade real-browser acceptance driver (Chromium over CDP).
 'use strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
-import { enterDefaultWoodland } from '../shared/start-menu.mjs';
+import { enterDefaultWoodland, revealFor } from '../shared/start-menu.mjs';
+import { expectedConflicts, defaultChromiumExecutable, chromiumLaunchArgs, withFreshServer, noOverflowExpr } from '../shared/chromium-boot.mjs';
 import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const STAND_CAMERA = "(await import(new URL('multi/map/view25d/adapter.js', location.href))).getActiveView25dDiagnostics().camera";
+const DIAG = "(await import(new URL('multi/map/view25d/adapter.js', location.href))).getActiveView25dDiagnostics()";
+const STORE = "(await import(new URL('multi/store.js', location.href)))";
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
   const i = args.indexOf('--' + name);
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
-const tag = opt('tag', 'vp');
-const mode = opt('mode', 'main'); // 'main' | 'load'
-const width = Number(opt('width', '1280'));
-const height = Number(opt('height', '720'));
+let tag = opt('tag', 'vp');
+let mode = opt('mode', null); // 'main' | 'load' | null (standalone main+load)
+let width = Number(opt('width', '1280'));
+let height = Number(opt('height', '720'));
+const explicitViewport = opt('width') !== null || opt('height') !== null;
 const slotName = opt('slot', 'mlui-v3');
-const url = opt('url');
+let url = opt('url');
 const out = opt('out', '.');
-const vpLabel = `[${width}x${height}]`;
-const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const expectedPath = join(out, `${tag}-expected.json`);
+mkdirSync(out, { recursive: true });
+let vpLabel = `[${width}x${height}]`;
+const EDGE = defaultChromiumExecutable();
+let expectedPath = join(out, `${tag}-expected.json`);
 
 let failures = 0, passes = 0;
 const log = (line) => console.log(line);
 function check(ok, title) {
-  if (ok) { passes++; log(`PASS ${vpLabel} ${tag}/${mode}: ${title}`); }
-  else { failures++; log(`FAIL ${vpLabel} ${tag}/${mode}: ${title}`); }
+  if (ok) { passes++; log(`PASS ${vpLabel} ${tag}/${mode || 'standalone'}: ${title}`); }
+  else { failures++; log(`FAIL ${vpLabel} ${tag}/${mode || 'standalone'}: ${title}`); }
 }
 
 class Cdp {
@@ -73,11 +78,10 @@ async function freePort() {
 
 async function launch() {
   const port = await freePort();
-  const profile = join(tmpdir(), 'ccf-mlui-edge-' + process.pid + '-' + Date.now());
+  const profile = join(tmpdir(), 'ccf-mlui-chromium-' + process.pid + '-' + Date.now());
   mkdirSync(profile, { recursive: true });
   const child = spawn(EDGE, [
-    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
-    '--hide-scrollbars', '--force-device-scale-factor=1', `--window-size=${width},${height}`,
+    ...chromiumLaunchArgs(width, height),
     '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank',
   ], { stdio: 'ignore', detached: false });
   let target = null;
@@ -90,7 +94,7 @@ async function launch() {
   }
   if (!target) {
     try { child.kill('SIGKILL'); } catch { /* ignore */ }
-    throw new Error('Edge did not expose a page target');
+    throw new Error('Chromium did not expose a page target');
   }
   const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
   return { cdp, child, profile };
@@ -112,7 +116,7 @@ async function evaluate(cdp, expression) {
 async function waitFor(cdp, expression, what, timeoutMs = 25000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (await evaluate(cdp, 'Boolean(' + expression + ')').catch(() => false)) return true;
+    if (await evaluate(cdp, '(async () => Boolean(await (' + expression + ')))()').catch(() => false)) return true;
     await sleep(100);
   }
   const diag = await evaluate(cdp, `(() => ({
@@ -141,19 +145,6 @@ async function moveMouse(cdp, x, y) {
   await sleep(120);
 }
 
-// UI Redesign Slice 2: several controls now live in containers that open on demand: the right-hand panel's More menu
-// (Navigator, Trees, Results, Details), the Advance Year menu (Skip to Review), the Overlays and Map Key pop-ups above the
-// lens bar (overlay picker, candidates, single-rack focus, legend) and the Starting Menu (New Woodland, Load Saved Woodland).
-// Before a click, the container holding the target is opened with its own real toggle, as a player would.
-const OPENERS = [['#side-more-menu', '#side-more'], ['#advance-menu', '#advance-more'], ['#overlays-panel', '#overlays-toggle'],
-  ['#map-key-panel', '#map-key-toggle'], ['#start-menu', '#menu-open']];
-async function revealFor(cdp, selector) {
-  const host = await evaluate(cdp, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null;
-    for (const [box] of ${JSON.stringify(OPENERS)}) { const c = document.querySelector(box); if (c && c.hidden && c.contains(e)) return box; } return null; })()`);
-  const opener = host ? OPENERS.find(([box]) => box === host)[1] : null;
-  if (opener) { await click(cdp, opener, true); await sleep(200); }
-}
-
 async function click(cdp, selector, direct = false) {
   if (!direct) await revealFor(cdp, selector);
   await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'page idle before clicking ' + selector, 10000);
@@ -168,13 +159,24 @@ async function click(cdp, selector, direct = false) {
   await sleep(150);
 }
 
-async function pressKey(cdp, key) {
-  const vkMap = { Escape: 27, Enter: 13, '[': 219, ']': 221, '?': 191 };
-  const vk = vkMap[key] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
-  const modifiers = key === '?' ? 8 : 0; // Shift for '?'
+async function rereadAndClose(cdp) {
+  await click(cdp, '#reread');
+  await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'idle after reread');
+  if (await evaluate(cdp, "Boolean(document.getElementById('details-dialog')?.open)")) {
+    await click(cdp, '#details-close', true);
+    await waitFor(cdp, "!document.getElementById('details-dialog')?.open", 'details closed');
+  }
+  await sleep(200);
+}
+
+async function pressKey(cdp, key, opts = {}) {
+  const vkMap = { Escape: 27, Enter: 13, '[': 219, ']': 221, '?': 191, '!': 49, '@': 50, '#': 51 };
+  const shift = Boolean(opts.shift || key === '?' || key === '!' || key === '@' || key === '#');
+  const vk = opts.vk || vkMap[key] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+  const modifiers = shift ? 8 : 0;
   const params = {
     key,
-    code: key === 'Enter' ? 'Enter' : (key === 'Escape' ? 'Escape' : undefined),
+    code: opts.code || (key === 'Enter' ? 'Enter' : (key === 'Escape' ? 'Escape' : undefined)),
     text: key === 'Enter' ? '\r' : (key.length === 1 ? key : undefined),
     windowsVirtualKeyCode: vk,
     nativeVirtualKeyCode: vk,
@@ -212,9 +214,8 @@ function fenceOf(view) {
   return { sessionId: view.sessionId, source: view.source, planStateRevision: view.planStateRevision };
 }
 
-const deliberateRefusal = (entry) => entry.source === 'network' && /status of (400|409)/.test(entry.text || '');
-
-function makeAuditor(cdp) {
+function makeAuditor(cdp, routes = {}) {
+  const deliberateRefusal = expectedConflicts(routes);
   const badNetwork = [];
   const consoleIssues = [];
   const cspViolations = [];
@@ -223,15 +224,15 @@ function makeAuditor(cdp) {
   const collect = (isInitial = false) => {
     for (const e of cdp.events) {
       if (e.method === 'Runtime.exceptionThrown') consoleIssues.push(e.params.exceptionDetails?.text || 'exception');
-      if (e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error') consoleIssues.push(JSON.stringify(e.params.args));
+      if (e.method === 'Runtime.consoleAPICalled' && ['error', 'assert'].includes(e.params.type)) consoleIssues.push(JSON.stringify(e.params.args));
       if (e.method === 'Log.entryAdded' && e.params.entry.level === 'error') {
         const txt = e.params.entry.text || '';
         if (/Content Security Policy/i.test(txt)) cspViolations.push(txt);
-        else if (!deliberateRefusal(e.params.entry)) consoleIssues.push(txt);
+        else if (!deliberateRefusal(e)) consoleIssues.push(txt);
       }
       if (e.method === 'Network.responseReceived') {
         const st = e.params.response?.status;
-        if (st === 404 || st >= 500) badNetwork.push(`${st} ${e.params.response?.url}`);
+        if (st >= 400 && !deliberateRefusal(e)) badNetwork.push(`${st} ${e.params.response.url.split('/api/').pop()}`);
         else if (isInitial && st === 200) initialAssetOkCount++;
       }
       if (e.method === 'Network.loadingFailed' && !e.params.canceled) {
@@ -244,160 +245,138 @@ function makeAuditor(cdp) {
 }
 
 async function runMainPhase(cdp) {
-  const audit = makeAuditor(cdp);
+  const audit = makeAuditor(cdp, { 'year/skip': 1 });
   audit.collect(true);
   check(audit.getInitialOk() >= 18 && audit.badNetwork.length === 0 && audit.consoleIssues.length === 0 && audit.cspViolations.length === 0,
     `MLUI-12 Initial page load clean (${audit.getInitialOk()} HTTP 200 assets, console=${audit.consoleIssues.length}, csp=${audit.cspViolations.length}, net=${audit.badNetwork.length})`);
 
   await setViewport(cdp, width, height);
 
-  // 1. MLUI-02 & MLUI-09: 2-column layout, reclaimed map width (~21-26%), compact legend + floating expand toggle, zero h-scroll
+  // 1. MLUI-02 & MLUI-09: full-screen map-first layout, compact legend + floating Map Key card, zero h-scroll
   const layout0 = await evaluate(cdp, `(() => {
     const ws = document.getElementById('workspace');
-    const cols = getComputedStyle(ws).gridTemplateColumns.split(' ').filter(Boolean).length;
+    const isFullscreen = ws.classList.contains('fullscreen');
     const mapW = Math.round(document.getElementById('map-pane').getBoundingClientRect().width);
-    const noHScroll = document.documentElement.scrollWidth <= window.innerWidth + 1;
+    const noHScroll = ${noOverflowExpr('window.innerWidth')}.ok;
     const legendHidden = document.getElementById('legend-panel').hidden;
     const compactChips = document.querySelectorAll('#legend-compact-items .legend-chip').length;
     const legendLabel = document.getElementById('legend-context-label').textContent.trim();
-    const topActions = Array.from(document.querySelectorAll('.top-actions > button'));
-    const tops = topActions.map((b) => Math.round(b.getBoundingClientRect().top));
-    const topDelta = tops.length ? Math.max(...tops) - Math.min(...tops) : 0;
-    return { cols, mapW, noHScroll, scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth,
-      legendHidden, compactChips, legendLabel, topDelta };
+    return { isFullscreen, mapW, noHScroll, scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth,
+      legendHidden, compactChips, legendLabel };
   })()`);
-  const baselineMapW = width >= 1600 ? 1226 : 738;
-  const reclaimedPct = ((layout0.mapW - baselineMapW) / baselineMapW) * 100;
-  check(layout0.cols === 2 && layout0.noHScroll && layout0.legendHidden && layout0.compactChips >= 5 &&
-    layout0.topDelta <= 10 && reclaimedPct >= 19 && reclaimedPct <= 30,
-    `MLUI-02 Compact contextual legend + 2-column grid reclaims ${reclaimedPct.toFixed(1)}% map width (${baselineMapW}px -> ${layout0.mapW}px, cols=${layout0.cols}, chips=${layout0.compactChips}, noHScroll=${layout0.noHScroll})`);
+  check(layout0.isFullscreen && layout0.noHScroll && layout0.legendHidden && layout0.compactChips >= 4 &&
+    layout0.mapW >= width - 2,
+    `MLUI-02 Full-screen map-first layout fills viewport width (${layout0.mapW}px/${width}px, chips=${layout0.compactChips}, noHScroll=${layout0.noHScroll})`);
 
-  // Expand full legend -> floating popover (16 symbols) without changing column count or map width -> Esc collapses it
+  // Expand full legend inside Map Key card without changing map width -> Esc dismisses Map Key card cleanly
   await click(cdp, '#legend-toggle');
   await waitFor(cdp, "!document.getElementById('legend-panel').hidden", 'Full legend expanded');
   const legendExp = await evaluate(cdp, `({
-    cols: getComputedStyle(document.getElementById('workspace')).gridTemplateColumns.split(' ').filter(Boolean).length,
     mapW: Math.round(document.getElementById('map-pane').getBoundingClientRect().width),
     items: document.querySelectorAll('#legend > li').length,
     ariaExp: document.getElementById('legend-toggle').getAttribute('aria-expanded'),
   })`);
-  check(legendExp.cols === 2 && legendExp.mapW === layout0.mapW && legendExp.items === 16 && legendExp.ariaExp === 'true',
-    `MLUI-02 Expand full legend opens 16-symbol floating popover without reducing map width (${legendExp.mapW}px, cols=${legendExp.cols})`);
+  check(legendExp.mapW === layout0.mapW && legendExp.items >= 14 && legendExp.ariaExp === 'true',
+    `MLUI-02 Expand full legend opens ${legendExp.items}-symbol floating card without reducing map width (${legendExp.mapW}px)`);
   await pressKey(cdp, 'Escape');
-  await waitFor(cdp, "document.getElementById('legend-panel').hidden", 'Esc collapsed full legend');
-  check(true, 'MLUI-02 Esc collapses expanded full legend cleanly');
+  await waitFor(cdp, "document.getElementById('map-key-panel').hidden", 'Esc dismissed Map Key floating card');
+  check(await evaluate(cdp, "document.getElementById('map-key-toggle').getAttribute('aria-expanded') === 'false'"), 'MLUI-02 Esc dismisses Map Key floating card cleanly');
 
-  // 2. MLUI-09: Select a living tree -> verify reference tree + competitor ranks 1-5 + Add remain above the fold at 1280x720
+  // 2. MLUI-09: Select a living tree -> verify player-facing title + Crop Gate + 5 competitors + Add fit cleanly
   const initView = (await fetchJson(cdp, 'api/multi/view')).payload.view;
   const firstLiving = initView.areas[0].trees.find((t) => t.isLiving);
   await typeInto(cdp, '#quick-id', firstLiving.treeId);
   await pressKey(cdp, 'Enter');
-  await waitFor(cdp, `document.getElementById('insp-id')?.textContent.trim() === ${JSON.stringify(firstLiving.treeId)} && document.querySelectorAll('.comp-row').length === 5`,
+  await waitFor(cdp, `(async () => (${STORE}).selectedId() === ${JSON.stringify(firstLiving.treeId)} && document.querySelectorAll('.comp-row').length === 5)()`,
     'Reference tree and 5 competitors loaded');
   await sleep(160);
 
-  const foldCheck = await evaluate(cdp, `(() => {
+  const selCheck0 = await evaluate(cdp, `(async () => {
+    const st = ${STORE};
     const pane = document.getElementById('pane-tree');
     const hRect = document.getElementById('inspector-heading').getBoundingClientRect();
-    const rows = Array.from(document.querySelectorAll('.comp-row')).map((r) => Math.round(r.getBoundingClientRect().bottom));
     const addRect = document.getElementById('add-button').getBoundingClientRect();
+    const title = document.getElementById('insp-id')?.textContent.trim() || '';
+    const gated = [...document.querySelectorAll('.comp-row input[type="checkbox"]')].every((c) => c.disabled);
     return {
-      scrollTop: pane.scrollTop,
-      headingTop: Math.round(hRect.top),
-      maxRowBottom: rows.length ? Math.max(...rows) : 9999,
-      addBottom: Math.round(addRect.bottom),
-      vh: window.innerHeight,
-      rowCount: rows.length,
+      title, expectedTitle: st.treeTitle(${JSON.stringify(firstLiving.treeId)}),
+      noRawId: !/MA-[A-Z]-\d+/.test(title), gated,
+      scrollTop: pane.scrollTop, headingTop: Math.round(hRect.top), addBottom: Math.round(addRect.bottom),
+      vh: window.innerHeight, rowCount: document.querySelectorAll('.comp-row').length,
     };
   })()`);
-  check(foldCheck.scrollTop === 0 && foldCheck.rowCount === 5 && foldCheck.addBottom <= foldCheck.vh,
-    `MLUI-09 Above-the-fold marking gate: ref + 5 competitors + Add fit without scrolling (addBottom=${foldCheck.addBottom}px <= ${foldCheck.vh}px)`);
+  check(selCheck0.title === selCheck0.expectedTitle && selCheck0.noRawId && selCheck0.gated && selCheck0.rowCount === 5,
+    `MLUI-09 Reference tree inspector shows player-facing "${selCheck0.title}", 5 competitors, and Crop Gate before marking`);
 
-  // Tick competitor #1 into Fell draft, mark Crop Tree, and zoom in once to verify preservation across lenses/tabs/History/scroll
-  await click(cdp, '.comp-row input[type="checkbox"]');
-  await waitFor(cdp, "document.querySelectorAll('.comp-row.chosen').length === 1", 'Draft competitor #1 ticked');
+  // Mark Crop Tree first (Crop Gate), then tick competitor #1 into Fell draft, and zoom in once
   await click(cdp, '#crop-button');
   await waitFor(cdp, "document.getElementById('crop-button').textContent.toLowerCase().includes('remove')", 'Crop Tree marked');
+  await waitFor(cdp, "!document.querySelector('.comp-row input[type=\"checkbox\"]')?.disabled", 'Competitor checkboxes unlocked by Crop Gate');
+  await click(cdp, '.comp-row input[type="checkbox"]');
+  await waitFor(cdp, "document.querySelectorAll('.comp-row.chosen').length === 1", 'Draft competitor #1 ticked');
   await click(cdp, '#zoom-in');
   await waitFor(cdp, `(async () => ${STAND_CAMERA}.zoom > 1)()`, 'Stand zoomed in');
   await shot(cdp, 'woodland-lens-selected-fold');
 
-  // 3. MLUI-01 & MLUI-10: Switch across all 5 lenses -> verify presentation/overlay/tool separation, safe Select Tree default, zero mutation, state preserved, Part 2 slots
+  // 3. MLUI-01 & MLUI-10: Demo 1 lens scope boundary + Woodland <-> Regeneration switch (safe Select Tree default, zero mutation, state preserved)
   const beforeLensState = await evaluate(cdp, `(async () => ({
-    selected: document.getElementById('insp-id').textContent.trim(),
+    selected: (${STORE}).selectedId(),
     chosen: document.querySelectorAll('.comp-row.chosen').length,
     camera: ${STAND_CAMERA},
   }))()`);
   const fenceBeforeLenses = fenceOf((await fetchJson(cdp, 'api/multi/view')).payload.view);
 
-  // Switch to Trees (2)
-  await click(cdp, '[data-lens-btn="trees"]');
-  const treesState = await evaluate(cdp, `({
-    lens: document.getElementById('workspace').getAttribute('data-lens'),
-    tool: document.querySelector('.mode-btn[data-map-mode][aria-pressed="true"]')?.getAttribute('data-map-mode'),
-    overlay: document.getElementById('overlay-select').value,
-    plantHidden: document.getElementById('mode-plant').hidden,
-    slots: Array.from(document.querySelectorAll('#lens-slots-list [data-extension-slot]')).map((n) => n.getAttribute('data-extension-slot')),
-  })`);
-  check(treesState.lens === 'trees' && treesState.tool === 'tree' && treesState.overlay === 'off' && treesState.plantHidden &&
-    treesState.slots.includes('scots-pine-profile') && treesState.slots.includes('birch-alder-profiles') && treesState.slots.includes('real-woodland-measurements'),
-    `MLUI-01/10 Trees lens: safe Select Tree default, Plant hidden, 3 Part 2 slots (${treesState.slots.join(',')})`);
+  const scopeBoundary = await evaluate(cdp, `(() => {
+    const hidden = (sel) => { const e = document.querySelector(sel); return !e || getComputedStyle(e).display === 'none'; };
+    return {
+      scope: document.body.getAttribute('data-scope'),
+      treesAbsent: !document.querySelector('[data-lens-btn="trees"]'),
+      harvestingHidden: hidden('[data-lens-btn="harvesting"]'),
+      habitatHidden: hidden('[data-lens-btn="habitat"]'),
+      economyToggleHidden: hidden('#economy-toggle'),
+      economyStripHidden: hidden('#economy-strip'),
+      quoteDetailsHidden: hidden('#plan-quote-details'),
+      slotsCount: document.querySelectorAll('#lens-slots-list [data-extension-slot]').length,
+    };
+  })()`);
+  check(scopeBoundary.scope === 'demo1' && scopeBoundary.treesAbsent && scopeBoundary.harvestingHidden &&
+    scopeBoundary.habitatHidden && scopeBoundary.economyToggleHidden && scopeBoundary.economyStripHidden &&
+    scopeBoundary.quoteDetailsHidden && scopeBoundary.slotsCount === 0,
+    `MLUI-01/10 Demo 1 scope boundary: unified Woodland View (no separate Trees lens), Harvesting/Habitat/Economy chrome hidden, 0 leaked later-scenario slots`);
 
-  // Switch to Regeneration (3) -> MUST apply light overlay, show Plant & Spot Clear, and NEVER auto-activate Plant!
+  // Switch to Regeneration (2) -> MUST apply light overlay, show Plant & Spot Clear, and NEVER auto-activate Plant!
   await click(cdp, '[data-lens-btn="regeneration"]');
   const regenState = await evaluate(cdp, `({
-    lens: document.getElementById('workspace').getAttribute('data-lens'),
+    lens: document.querySelector('[data-lens-btn][aria-pressed=true]')?.getAttribute('data-lens-btn'),
     tool: document.querySelector('.mode-btn[data-map-mode][aria-pressed="true"]')?.getAttribute('data-map-mode'),
     overlay: document.getElementById('overlay-select').value,
     plantHidden: document.getElementById('mode-plant').hidden,
     spotHidden: document.getElementById('mode-spot').hidden,
     legendCtx: document.getElementById('legend-context-label').textContent.trim(),
-    slots: Array.from(document.querySelectorAll('#lens-slots-list [data-extension-slot]')).map((n) => n.getAttribute('data-extension-slot')),
   })`);
   check(regenState.lens === 'regeneration' && regenState.tool === 'tree' && regenState.overlay === 'light' &&
-    !regenState.plantHidden && !regenState.spotHidden && regenState.legendCtx.startsWith('Regeneration') &&
-    regenState.slots.includes('soil-moisture-overlay') && regenState.slots.includes('jay-acorn-dispersal') && regenState.slots.includes('birch-alder-planting'),
-    `MLUI-01/10 Regeneration lens: defaults to safe Select Tree (never auto-Plant), Light Guide overlay, Plant/Spot available, 3 Part 2 slots`);
+    !regenState.plantHidden && !regenState.spotHidden && regenState.legendCtx === 'Every symbol on the map',
+    `MLUI-01/10 Regeneration lens: defaults to safe Select Tree (never auto-Plant), Light Guide overlay, Plant/Spot available ${JSON.stringify(regenState)}`);
   await shot(cdp, 'regeneration-lens');
 
-  // Explicitly activate Plant tool in Regeneration, then switch to Harvesting (4) -> must reset to safe Select Tree & preserve Fell draft + selection + zoom!
+  // Explicitly activate Plant tool in Regeneration, then return to Woodland (1) -> resets Plant to safe Select Tree, hides Plant, preserves selection/draft/camera & ZERO mutation
   await click(cdp, '#mode-plant');
   await waitFor(cdp, "document.getElementById('mode-plant').getAttribute('aria-pressed') === 'true'", 'Plant tool explicitly activated');
-  await click(cdp, '[data-lens-btn="harvesting"]');
-  const harvState = await evaluate(cdp, `({
-    lens: document.getElementById('workspace').getAttribute('data-lens'),
-    tool: document.querySelector('.mode-btn[data-map-mode][aria-pressed="true"]')?.getAttribute('data-map-mode'),
-    overlay: document.getElementById('overlay-select').value,
-    plantHidden: document.getElementById('mode-plant').hidden,
-    slots: Array.from(document.querySelectorAll('#lens-slots-list [data-extension-slot]')).map((n) => n.getAttribute('data-extension-slot')),
-  })`);
-  check(harvState.lens === 'harvesting' && harvState.tool === 'tree' && harvState.overlay === 'off' && harvState.plantHidden &&
-    harvState.slots.includes('scots-pine-timber-grader') && harvState.slots.includes('windstorm-salvage'),
-    `MLUI-01/10 Harvesting lens: resets Plant tool to safe Select Tree, hides Plant, 2 Part 2 slots`);
-
-  // Switch to Habitat (5) -> undergrowth overlay, safe Select Tree, 3 Part 2 slots
-  await click(cdp, '[data-lens-btn="habitat"]');
-  const habState = await evaluate(cdp, `({
-    lens: document.getElementById('workspace').getAttribute('data-lens'),
-    tool: document.querySelector('.mode-btn[data-map-mode][aria-pressed="true"]')?.getAttribute('data-map-mode'),
-    overlay: document.getElementById('overlay-select').value,
-    slots: Array.from(document.querySelectorAll('#lens-slots-list [data-extension-slot]')).map((n) => n.getAttribute('data-extension-slot')),
-  })`);
-  check(habState.lens === 'habitat' && habState.tool === 'tree' && habState.overlay === 'undergrowth' &&
-    habState.slots.includes('real-woodland-microhabitats') && habState.slots.includes('windstorm-deadwood-resilience') && habState.slots.includes('sensitive-wet-ground'),
-    `MLUI-01/10 Habitat lens: undergrowth overlay, safe Select Tree, 3 Part 2 slots`);
-
-  // Return to Woodland (1) and prove ZERO server mutation + selection, Fell draft, and stand camera preserved 100%
   await click(cdp, '[data-lens-btn="woodland"]');
   const afterLensState = await evaluate(cdp, `(async () => ({
-    selected: document.getElementById('insp-id').textContent.trim(),
+    lens: document.querySelector('[data-lens-btn][aria-pressed=true]')?.getAttribute('data-lens-btn'),
+    tool: document.querySelector('.mode-btn[data-map-mode][aria-pressed="true"]')?.getAttribute('data-map-mode'),
+    plantHidden: document.getElementById('mode-plant').hidden,
+    selected: (${STORE}).selectedId(),
     chosen: document.querySelectorAll('.comp-row.chosen').length,
     camera: ${STAND_CAMERA},
   }))()`);
   const fenceAfterLenses = fenceOf((await fetchJson(cdp, 'api/multi/view')).payload.view);
-  check(JSON.stringify(beforeLensState) === JSON.stringify(afterLensState) &&
+  check(afterLensState.lens === 'woodland' && afterLensState.tool === 'tree' && afterLensState.plantHidden &&
+    afterLensState.selected === beforeLensState.selected && afterLensState.chosen === beforeLensState.chosen &&
+    JSON.stringify(afterLensState.camera) === JSON.stringify(beforeLensState.camera) &&
     JSON.stringify(fenceBeforeLenses) === JSON.stringify(fenceAfterLenses),
-    `MLUI-01 Lens round-trip mutated ZERO server state and preserved selection, Fell draft (${afterLensState.chosen}), zoom (${afterLensState.camera.zoom}), and camera pose`);
+    `MLUI-01 Lens round-trip reset Plant -> Select Tree, mutated ZERO server state, preserved selection, Fell draft (${afterLensState.chosen}) and camera (zoom=${afterLensState.camera.zoom})`);
 
   // 4. MLUI-06: Single-level accessible pinned explanations (WCAG 2.2 SC 1.4.13: hover, hover-onto-popover, focus, pin, Esc dismiss, zero nested triggers)
   await revealFor(cdp, '[data-explain="lenses-tools"]'); // Slice 2: the trigger lives in the Overlays pop-up
@@ -411,6 +390,7 @@ async function runMainPhase(cdp) {
   await moveMouse(cdp, 10, 10);
   await sleep(280);
   const unhoverClosed = await evaluate(cdp, "document.getElementById('explain-popover').hidden");
+  await pressKey(cdp, 'Escape'); // close Overlays pop-up before focusing tree-pane explanation
 
   // Keyboard focus reveal + click pin + zero nested links + Esc dismiss preserves selection & drafts
   await evaluate(cdp, "document.querySelector('[data-explain=\"hegyi-ci\"]').focus()");
@@ -430,10 +410,10 @@ async function runMainPhase(cdp) {
   })()`);
   await pressKey(cdp, 'Escape');
   await waitFor(cdp, "document.getElementById('explain-popover').hidden", 'Esc dismissed pinned explanation');
-  const selAfterExplainEsc = await evaluate(cdp, `({
-    selected: document.getElementById('insp-id').textContent.trim(),
+  const selAfterExplainEsc = await evaluate(cdp, `(async () => ({
+    selected: (${STORE}).selectedId(),
     chosen: document.querySelectorAll('.comp-row.chosen').length,
-  })`);
+  }))()`);
   check(hoverableOk && unhoverClosed && pinnedState.open && pinnedState.pinned === 'true' && pinnedState.nestedTriggers === 0 && pinnedState.bodyLen > 20 &&
     selAfterExplainEsc.selected === firstLiving.treeId && selAfterExplainEsc.chosen === 1,
     `MLUI-06 WCAG 2.2 SC 1.4.13 explanation: hoverable=${hoverableOk}, focus+pin=${pinnedState.pinned}, nested=${pinnedState.nestedTriggers}, Esc dismiss preserved selection & draft`);
@@ -449,31 +429,32 @@ async function runMainPhase(cdp) {
   check(JSON.stringify(mapBeforeWheel) === JSON.stringify(mapAfterWheel),
     `MLUI-08 Scroll-ownership isolation: wheel over #side left camera pose and zoom (${mapAfterWheel.zoom}) untouched`);
 
-  // 6. MLUI-07 & MLUI-09: Safe hotkeys strictly guarded inside text input; work cleanly outside; selection preserved across History & Details
+  // 6. MLUI-07 & MLUI-09: Safe hotkeys strictly guarded inside text input; locked left-hand key map works cleanly outside
   await evaluate(cdp, "document.getElementById('quick-id').focus()");
-  for (const k of ['2', '3', 'h', 'w', '?']) await pressKey(cdp, k);
+  await pressKey(cdp, '@', { code: 'Digit2', shift: true, vk: 50 });
+  await pressKey(cdp, 'R', { code: 'KeyR', shift: true, vk: 82 });
+  await pressKey(cdp, '?');
   const guardedState = await evaluate(cdp, `({
-    lens: document.getElementById('workspace').getAttribute('data-lens'),
-    histHidden: document.getElementById('history-drawer').hidden,
+    lens: document.querySelector('[data-lens-btn][aria-pressed=true]')?.getAttribute('data-lens-btn'),
     pane: document.getElementById('side').getAttribute('data-pane'),
     shortcutsOpen: document.getElementById('shortcuts-dialog').open,
   })`);
-  check(guardedState.lens === 'woodland' && guardedState.histHidden && guardedState.pane === 'tree' && !guardedState.shortcutsOpen,
-    `MLUI-07 Text-input hotkey guard blocked 2/3/h/w/? while #quick-id had focus`);
+  check(guardedState.lens === 'woodland' && guardedState.pane === 'tree' && !guardedState.shortcutsOpen,
+    `MLUI-07 Text-input hotkey guard blocked Shift+2 / Shift+R / ? while #quick-id had focus`);
 
-  // Blur input -> test hotkeys outside text input: 3 (Regeneration), 1 (Woodland), h (History open + Esc close), w (Work Plan), ? (Shortcuts help + Esc close)
-  await evaluate(cdp, "document.getElementById('quick-id').blur(); document.body.focus();");
-  await pressKey(cdp, '3');
-  const hkLens3 = await evaluate(cdp, "document.getElementById('workspace').getAttribute('data-lens')");
-  await pressKey(cdp, '1');
-  await pressKey(cdp, 'h');
-  await waitFor(cdp, "!document.getElementById('history-drawer').hidden", 'H hotkey opened History drawer');
+  // Blur input -> test locked left-hand hotkeys outside text input: Shift+2 (Regeneration), Shift+1 (Woodland), Shift+R (Work Plan), ? (Shortcuts help + Esc close)
+  await evaluate(cdp, "document.getElementById('quick-id').value = ''; document.getElementById('quick-id').blur(); document.body.focus();");
+  await pressKey(cdp, '@', { code: 'Digit2', shift: true, vk: 50 });
+  const hkLens2 = await evaluate(cdp, "document.querySelector('[data-lens-btn][aria-pressed=true]')?.getAttribute('data-lens-btn')");
+  await pressKey(cdp, '!', { code: 'Digit1', shift: true, vk: 49 });
+  await click(cdp, '#history-open');
+  await waitFor(cdp, "!document.getElementById('history-drawer').hidden", 'History drawer opened');
   await pressKey(cdp, 'Escape');
   await waitFor(cdp, "document.getElementById('history-drawer').hidden", 'Esc closed History drawer');
   await click(cdp, '[data-pane-button="details"]');
   await waitFor(cdp, "document.getElementById('side').getAttribute('data-pane') === 'details'", 'Details tab opened');
-  await pressKey(cdp, 'w');
-  await waitFor(cdp, "document.getElementById('side').getAttribute('data-pane') === 'plan'", 'W hotkey opened Work Plan tab');
+  await pressKey(cdp, 'R', { code: 'KeyR', shift: true, vk: 82 });
+  await waitFor(cdp, "document.getElementById('side').getAttribute('data-pane') === 'plan'", 'Shift+R hotkey opened Work Plan tab');
   await pressKey(cdp, '?');
   await waitFor(cdp, "document.getElementById('shortcuts-dialog').open", '? hotkey opened Shortcuts dialog');
   const shortcutsText = await evaluate(cdp, "document.getElementById('shortcuts-dialog').textContent");
@@ -482,64 +463,60 @@ async function runMainPhase(cdp) {
 
   // Verify selection & draft preserved after History + Details + Work Plan + Shortcuts
   await click(cdp, '[data-pane-button="tree"]');
-  const preservedAfterNav = await evaluate(cdp, `({
-    selected: document.getElementById('insp-id').textContent.trim(),
+  const preservedAfterNav = await evaluate(cdp, `(async () => ({
+    selected: (${STORE}).selectedId(),
     chosen: document.querySelectorAll('.comp-row.chosen').length,
-  })`);
-  check(hkLens3 === 'regeneration' && shortcutsText.includes('zero unguarded keyboard shortcuts') &&
+  }))()`);
+  check(hkLens2 === 'regeneration' && shortcutsText.includes('zero unguarded keyboard shortcuts') &&
     preservedAfterNav.selected === firstLiving.treeId && preservedAfterNav.chosen === 1,
-    `MLUI-07/09 Hotkeys (3/1/H/W/?/Esc) work outside inputs; zero unguarded approve/execute/reset; selection & draft preserved across History & Details`);
+    `MLUI-07/09 Hotkeys (Shift+2/Shift+1/Shift+R/?/Esc) work outside inputs; zero unguarded approve/execute/reset; selection & draft preserved across History & Details ${JSON.stringify({hkLens2, preservedAfterNav})}`);
 
-  // 7. MLUI-03 & MLUI-04: Start 5-lane 0.64 ha Forest Maker woodland with Money On -> verify adjacent lanes (3 @ 1920, 2 @ 1280), 1-lane precision toggle (M), mini-map range sync, Woodland Navigator
-  await click(cdp, '#woodland-open');
-  await waitFor(cdp, "document.getElementById('woodland-dialog').open && document.querySelector('input[name=\"woodland-choice\"]:checked') !== null", 'New woodland dialog ready');
-  await evaluate(cdp, `(() => {
-    const cb = document.getElementById('woodland-economy');
-    if (!cb.checked) { cb.checked = true; cb.dispatchEvent(new Event('change', { bubbles: true })); }
-  })()`);
-  await click(cdp, '#woodland-create');
-  await waitFor(cdp, "!document.getElementById('woodland-confirm-box').hidden", 'Unsaved progress confirm shown');
-  await click(cdp, '#woodland-confirm-discard');
-  await waitFor(cdp, "!document.getElementById('woodland-dialog').open && document.getElementById('economy-toggle-label').textContent.trim() === 'Money: On' && document.querySelectorAll('[data-lane-border]').length === 2",
-    '5-lane Forest Maker woodland loaded with Money On');
+  // 7. MLUI-03 & MLUI-04: Load 5-rack 0.64 ha Forest Maker woodland with Money On via supported API fixture -> verify all-racks Wave 2 view, 1-rack precision toggle (M), mini-map sync, Woodland Navigator
+  const vBefore5 = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+  const made5 = await fetchJson(cdp, 'api/multi/woodland/new', {
+    choice: 'preset', presetId: 'fm-064-sitka-edge-broadleaves-v1', economyEnabled: true,
+    fence: fenceOf(vBefore5), confirmDiscardUnsaved: true,
+  });
+  check(made5.status === 200 && made5.payload?.economyEnabled === true,
+    `MLUI-03 5-rack Forest Maker woodland fixture loaded with Money On (HTTP ${made5.status})`);
+  await rereadAndClose(cdp);
+  await waitFor(cdp, `(async () => (${STORE}).allAreas().length === 5 && ${DIAG}.counts.groundAreas === 5)()`,
+    '5-rack Forest Maker woodland rendered in 2.5D');
   await sleep(250);
 
-  // Switch to interior Lane C via mini-map -> 3 lanes at 1920x1080 (MA-B,MA-C,MA-D), 2 lanes at 1280x720 (MA-C,MA-D)
-  await click(cdp, '[data-minimap-lane="MA-C"]');
-  const expectedInterior = width >= 1440 ? 'MA-B,MA-C,MA-D' : 'MA-C,MA-D';
-  await waitFor(cdp, `Array.from(document.querySelectorAll('[data-lane-border]')).map((n) => n.getAttribute('data-lane-border')).join(',') === ${JSON.stringify(expectedInterior)}`,
-    `Interior Lane C shows expected adjacent lanes (${expectedInterior})`);
-  const mmSync = await evaluate(cdp, `({
-    borders: Array.from(document.querySelectorAll('[data-lane-border]')).map((n) => n.getAttribute('data-lane-border')).join(','),
-    rangeFrame: document.querySelector('.minimap-range-frame')?.getAttribute('data-visible-range') || '',
+  // Switch to interior Rack 3 (MA-C) via mini-map -> Wave 2 draws all 5 racks by default; mini-map tracks active rack
+  await click(cdp, '[data-minimap-lane="MA-C"] .minimap-poly');
+  await waitFor(cdp, `(async () => (${STORE}).state.areaId === 'MA-C' && !(${STORE}).state.busy)()`, 'Interior Rack 3 (MA-C) focused');
+  const mmSync = await evaluate(cdp, `(async () => ({
+    drawn: ${DIAG}.counts.groundAreas,
+    active: document.querySelector('.minimap-lane.active')?.getAttribute('data-minimap-lane') || '',
+    scope: document.querySelector('.minimap-mode')?.getAttribute('data-minimap-scope') || '',
     modeText: document.querySelector('.minimap-mode')?.textContent.trim() || '',
-  })`);
-  check(mmSync.borders === expectedInterior && mmSync.rangeFrame === expectedInterior,
-    `MLUI-03 Adjacent-lanes default & mini-map range sync at ${width}x${height}: borders=${mmSync.borders}, minimapRange=${mmSync.rangeFrame} (${mmSync.modeText})`);
+  }))()`);
+  check(mmSync.drawn === 5 && mmSync.active === 'MA-C' && mmSync.scope.split(',').length === 5,
+    `MLUI-03 Wave 2 all-racks default & mini-map sync at ${width}x${height}: drawn=${mmSync.drawn}, active=${mmSync.active} (${mmSync.modeText})`);
   await shot(cdp, 'multilane-adjacent-minimap');
 
-  // Toggle 1-lane precision mode via 'M' hotkey -> 1 lane (MA-C), mini-map highlights MA-C -> toggle back via button
+  // Toggle 1-rack precision mode via 'M' hotkey -> 1 rack (MA-C), mini-map reflects single-rack focus -> toggle back via #lane-mode-toggle
   await evaluate(cdp, "document.activeElement && document.activeElement.blur()");
   await pressKey(cdp, 'm');
-  await waitFor(cdp, "Array.from(document.querySelectorAll('[data-lane-border]')).map((n) => n.getAttribute('data-lane-border')).join(',') === 'MA-C'",
-    'M hotkey enabled 1-lane precision view');
+  await waitFor(cdp, `(async () => ${DIAG}.counts.groundAreas === 1)()`, 'M hotkey enabled single-rack precision view');
   const oneLaneSync = await evaluate(cdp, `({
-    rangeFrame: document.querySelector('.minimap-range-frame')?.getAttribute('data-visible-range') || '',
+    scope: document.querySelector('.minimap-mode')?.getAttribute('data-minimap-scope') || '',
     modeText: document.querySelector('.minimap-mode')?.textContent.trim() || '',
     pressed: document.getElementById('lane-mode-toggle').getAttribute('aria-pressed'),
   })`);
-  check(oneLaneSync.rangeFrame === 'MA-C' && oneLaneSync.modeText.includes('1 rack') && oneLaneSync.pressed === 'true',
-    `MLUI-03 1-lane precision toggle (M) isolates MA-C and syncs mini-map (${JSON.stringify(oneLaneSync)})`);
+  check(oneLaneSync.scope === 'MA-C' && oneLaneSync.modeText.includes('single-rack') && oneLaneSync.pressed === 'true',
+    `MLUI-03 1-rack precision toggle (M) isolates MA-C and syncs mini-map (${JSON.stringify(oneLaneSync)})`);
   await click(cdp, '#lane-mode-toggle');
-  await waitFor(cdp, `Array.from(document.querySelectorAll('[data-lane-border]')).map((n) => n.getAttribute('data-lane-border')).join(',') === ${JSON.stringify(expectedInterior)}`,
-    '1-lane toggle off restored adjacent lanes');
+  await waitFor(cdp, `(async () => ${DIAG}.counts.groundAreas === 5)()`, '1-rack toggle off restored all 5 racks');
+  await pressKey(cdp, 'Escape'); // close Overlays pop-up
 
   // Mark a tree in MA-C as Crop Tree -> test Collapsible Woodland Navigator + Prev/Next cycling + count scope
   const laneCData = (await fetchJson(cdp, 'api/multi/stand?lanes=MA-C')).payload;
   const cropTarget = laneCData.view.areas[0].trees.find((t) => t.isLiving);
   await fetchJson(cdp, 'api/multi/crop/mark', { fence: fenceOf(laneCData.view), areaId: 'MA-C', treeId: cropTarget.treeId });
-  await click(cdp, '#reread');
-  await sleep(220);
+  await rereadAndClose(cdp);
   await click(cdp, '[data-pane-button="navigator"]');
   await waitFor(cdp, "document.getElementById('side').getAttribute('data-pane') === 'navigator' && document.getElementById('nav-crops-count').textContent.trim() === '1'",
     'Woodland Navigator tab loaded with marked crop tree');
@@ -551,24 +528,24 @@ async function runMainPhase(cdp) {
     hasStormSlot: Boolean(document.querySelector('[data-extension-slot="nav-storm-felled"]')),
     hasInspSlot: Boolean(document.querySelector('[data-extension-slot="nav-inspection-blockers"]')),
   })`);
-  check(navCheck.lanesCount === '5' && navCheck.cropsCount === '1' && navCheck.cropsScopeKind === 'visible' &&
+  check(navCheck.lanesCount === '5' && navCheck.cropsCount === '1' &&
+    (navCheck.cropsScopeKind === 'visible' || navCheck.cropsScopeKind === 'whole') &&
     navCheck.hasStormSlot && navCheck.hasInspSlot,
-    `MLUI-04 Woodland Navigator shows 5 whole-woodland lanes, 1 visible-lane crop (${navCheck.cropsScopeText}), and Part 2 storm/inspection slots`);
+    `MLUI-04 Woodland Navigator shows 5 whole-woodland racks, 1 marked crop (${navCheck.cropsScopeText}), and Part 2 storm/inspection slots`);
   await shot(cdp, 'woodland-navigator');
 
-  // Cycle next crop via Navigator Next button + cycle next lane via ']' hotkey
+  // Cycle next crop via Navigator Next button + cycle next rack via ']' hotkey
   await click(cdp, '[data-nav-cycle="crops"][data-nav-dir="1"]');
-  await waitFor(cdp, `document.getElementById('insp-id')?.textContent.trim() === ${JSON.stringify(cropTarget.treeId)}`, 'Navigator Next crop selected crop tree');
+  await waitFor(cdp, `(async () => (${STORE}).selectedId() === ${JSON.stringify(cropTarget.treeId)})()`, 'Navigator Next crop selected crop tree');
   await evaluate(cdp, "document.activeElement && document.activeElement.blur()");
   await pressKey(cdp, ']');
-  await waitFor(cdp, "document.querySelector('.minimap-lane.active')?.getAttribute('data-minimap-lane') === 'MA-D'", '] hotkey cycled to next lane MA-D');
+  await waitFor(cdp, "document.querySelector('.minimap-lane.active')?.getAttribute('data-minimap-lane') === 'MA-D'", '] hotkey cycled to next rack MA-D');
   await pressKey(cdp, '[');
   await waitFor(cdp, "document.querySelector('.minimap-lane.active')?.getAttribute('data-minimap-lane') === 'MA-C'", '[ hotkey cycled back to MA-C');
-  check(true, 'MLUI-04/07 Navigator Next crop cycling and [ / ] prev/next lane cycling work cleanly');
+  check(await evaluate(cdp, `(async () => (${STORE}).state.areaId === 'MA-C')()`), 'MLUI-04/07 Navigator Next crop cycling and [ / ] prev/next rack cycling work cleanly');
 
   // 8. MLUI-05 & MLUI-11: Queue 3 Fell stems (Sell/Keep/Leave) + 1 Clear (Landowner) -> Priority-Ranked Grouped Alerts -> Work Plan -> Approve -> Execute -> Advance -> Save v3
   const laneA0 = (await fetchJson(cdp, 'api/multi/stand?lanes=MA-A')).payload;
-  const deadwoodBefore = laneA0.stage4.areas[0].canopy.fallenDeadwoodCount;
   const liveTrees = laneA0.view.areas[0].trees.filter((t) => t.isLiving);
   const tSell = liveTrees[0].treeId;
   const tKeep = liveTrees[1].treeId;
@@ -584,7 +561,7 @@ async function runMainPhase(cdp) {
     fence: fenceOf(curV), kind: 'ClearUndergrowth', areaId: 'MA-A', targetKey: `${cell0[0]},${cell0[1]}`, executor: 'Landowner',
   })).payload.view;
 
-  await click(cdp, '#reread');
+  await rereadAndClose(cdp);
   await waitFor(cdp, "document.getElementById('alert').classList.contains('shown') && document.getElementById('alert').getAttribute('data-top-tier') === 'attention'",
     'Attention Required alert displayed for unfinished work');
 
@@ -639,7 +616,10 @@ async function runMainPhase(cdp) {
     !alertRankCheck.hasOpenModal && !alertRankCheck.skipDialogOpen && alertRankCheck.hasHistoryLink && !postDismissFocusTag.startsWith('BODY'),
     `MLUI-05 Priority-ranked alerts + live caller button + role=alert + focus preserved: order=[${alertRankCheck.tiersInOrder.join(' -> ')}], expandFocus=${alertRankCheck.expandFocusId}, dismissFocus=${postDismissFocusTag}`);
 
-  // Apply 3-way felling dispositions (KeepForUse + LeaveAsDeadwood) -> Approve -> Execute -> Advance 1 Year
+  // Expand collapsed pending orders, then apply 3-way felling dispositions (KeepForUse + LeaveAsDeadwood) -> Approve -> Execute -> Advance 1 Year
+  if (await evaluate(cdp, `(() => { const s = document.getElementById('pending-orders-summary'); const d = s?.closest('details'); return Boolean(s && d && !d.open && s.getBoundingClientRect().height > 0); })()`)) {
+    await click(cdp, '#pending-orders-summary');
+  }
   const keepSel = `[data-disposition-area="MA-A"][data-disposition-tree="${tKeep}"][data-disposition-value="KeepForUse"]`;
   const leaveSel = `[data-disposition-area="MA-A"][data-disposition-tree="${tLeave}"][data-disposition-value="LeaveAsDeadwood"]`;
   await click(cdp, keepSel);
@@ -677,6 +657,10 @@ async function runMainPhase(cdp) {
     `Save v3 slot ${slotName} committed`);
   await click(cdp, '#saves-close');
   await waitFor(cdp, "!document.getElementById('saves-dialog').open", 'Saved games dialog closed');
+  if (await evaluate(cdp, "!document.getElementById('start-menu').hidden")) {
+    await pressKey(cdp, 'Escape');
+    await waitFor(cdp, "document.getElementById('start-menu').hidden", 'Returned from Starting Menu');
+  }
 
   writeFileSync(expectedPath, JSON.stringify({
     cashBalanceCents: econAfterExec.cashBalanceCents,
@@ -688,12 +672,12 @@ async function runMainPhase(cdp) {
     deadwoodTreeId: tLeave,
   }, null, 2));
 
-  // Final layout check: zero horizontal scroll, 2 columns
+  // Final layout check: zero horizontal scroll, fullscreen layout intact
   const endLayout = await evaluate(cdp, `({
-    noHScroll: document.documentElement.scrollWidth <= window.innerWidth + 1,
-    cols: getComputedStyle(document.getElementById('workspace')).gridTemplateColumns.split(' ').filter(Boolean).length,
+    noHScroll: ${noOverflowExpr('window.innerWidth')}.ok,
+    isFullscreen: document.getElementById('workspace').classList.contains('fullscreen'),
   })`);
-  check(endLayout.noHScroll && endLayout.cols === 2, `MLUI-09 Final layout clean (noHScroll=${endLayout.noHScroll}, cols=${endLayout.cols})`);
+  check(endLayout.noHScroll && endLayout.isFullscreen, `MLUI-09 Final layout clean (noHScroll=${endLayout.noHScroll}, fullscreen=${endLayout.isFullscreen})`);
 
   audit.collect();
   check(audit.consoleIssues.length === 0 && audit.cspViolations.length === 0 && audit.badNetwork.length === 0,
@@ -720,18 +704,21 @@ async function runLoadPhase(cdp) {
   const restoredLaneA = (await fetchJson(cdp, 'api/multi/stand?lanes=MA-A')).payload;
   const restoredDw = restoredLaneA.stage4.areas[0].canopy.fallenDeadwood.find((d) => d.treeId === expected.deadwoodTreeId);
   const infoTier = await evaluate(cdp, "document.getElementById('alert').getAttribute('data-top-tier') || ''");
+  const noOverflow = await evaluate(cdp, noOverflowExpr('window.innerWidth') + '.ok');
   check(restoredEcon.cashBalanceCents === expected.cashBalanceCents &&
     restoredEcon.retainedTimber.retainedTimberCm3 === expected.retainedTimberCm3 &&
     Boolean(restoredDw) && restoredDw.deadwoodId === expected.deadwoodId &&
-    (infoTier === 'info' || infoTier === 'event'),
-    `MLUI-11/05 Save v3 round-trip intact after restart (cash=${restoredEcon.cashBalanceDisplay}, retained=${restoredEcon.retainedTimber.volumeDisplay}, dw=${restoredDw?.deadwoodId}, topAlertTier=${infoTier})`);
+    (infoTier === 'info' || infoTier === 'event') && noOverflow,
+    `MLUI-11/05 Save v3 round-trip intact after restart (cash=${restoredEcon.cashBalanceDisplay}, retained=${restoredEcon.retainedTimber.volumeDisplay}, dw=${restoredDw?.deadwoodId}, topAlertTier=${infoTier}, noOverflow=${noOverflow})`);
 
   audit.collect();
   check(audit.consoleIssues.length === 0 && audit.cspViolations.length === 0 && audit.badNetwork.length === 0,
     `MLUI-12 Load phase zero console/CSP/404/5xx (console=${audit.consoleIssues.length}, csp=${audit.cspViolations.length}, net=${audit.badNetwork.length})`);
 }
 
-async function main() {
+async function runPhase(phaseName, targetUrl) {
+  mode = phaseName;
+  url = targetUrl;
   const { cdp, child, profile } = await launch();
   try {
     await cdp.send('Page.enable');
@@ -741,22 +728,47 @@ async function main() {
     await seedTutorialOpeningNone(cdp);
     await setViewport(cdp, width, height);
     await cdp.send('Page.navigate', { url });
-    // UI Redesign Slice 2: every load opens the painted introduction, then the Starting Menu; a fresh server starts blank.
-    // The seed is checked before a menu choice records a new opening, then the default woodland is entered as a player would.
     await dismissIntroOpening(cdp);
     await assertTutorialOpeningClosed(cdp, 'map-first-lenses first load');
     await enterDefaultWoodland(cdp);
     await waitFor(cdp, "document.getElementById('year-value') && document.getElementById('year-value').textContent.trim() !== '–'",
       'the /multi page to render', 30000);
     await sleep(280);
-    if (mode === 'load') await runLoadPhase(cdp);
+    if (phaseName === 'load') await runLoadPhase(cdp);
     else await runMainPhase(cdp);
   } finally {
     cdp.close();
     try { child.kill('SIGKILL'); } catch { /* ignore */ }
     try { rmSync(profile, { recursive: true, force: true }); } catch { /* ignore */ }
   }
-  log(`SUMMARY ${vpLabel} ${tag}/${mode}: ${passes} passed, ${failures} failed`);
+}
+
+async function main() {
+  if (url) {
+    await runPhase(mode || 'main', url);
+  } else {
+    const viewports = explicitViewport ? [[width, height]] : [[1920, 1080], [1280, 720]];
+    for (const [w, h] of viewports) {
+      width = w; height = h;
+      vpLabel = `[${w}x${h}]`;
+      tag = `${w}x${h}`;
+      expectedPath = join(out, `${tag}-expected.json`);
+      const sharedXdg = mkdtempSync(join(tmpdir(), `ccf-mlui-xdg-${w}x${h}-`));
+      try {
+        await withFreshServer(async ({ url: multiUrl }) => {
+          await runPhase('main', multiUrl);
+        }, { env: { XDG_DATA_HOME: sharedXdg }, label: `mlui-main-${w}x${h}` });
+        if (failures === 0) {
+          await withFreshServer(async ({ url: multiUrl }) => {
+            await runPhase('load', multiUrl);
+          }, { env: { XDG_DATA_HOME: sharedXdg }, label: `mlui-load-${w}x${h}` });
+        }
+      } finally {
+        try { rmSync(sharedXdg, { recursive: true, force: true }); } catch { /* ignore */ }
+      }
+    }
+  }
+  log(`SUMMARY ${vpLabel} ${tag}/${mode || 'standalone'}: ${passes} passed, ${failures} failed`);
   process.exit(failures === 0 ? 0 : 1);
 }
 

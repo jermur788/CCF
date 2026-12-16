@@ -3,23 +3,22 @@
 // "PASS [id] ..." / "FAIL [id] ..." gate lines plus a JSON summary. Screenshots go to --out (must be outside the repository).
 // Usage: node drive-ui-redesign.mjs --url <server>/multi --out <dir> --viewport 1920x1080 [--phases plan,history,tutorial,deadwood]
 // Environment: PLAYWRIGHT_MODULE (path to playwright's index.mjs), CHROMIUM (browser executable).
-import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
+import { CURRENT_PLAN_READS, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
+import { defaultAngleBackend, defaultChromiumExecutable, noOverflowExpr, withFreshServer } from '../shared/chromium-boot.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? acc.concat([[a.slice(2), all[i + 1]]]) : acc), []));
-const url = args.url;
-const out = args.out;
+let url = args.url || null;
+const out = args.out || process.argv[2];
 const [W, H] = (args.viewport || '1920x1080').split('x').map(Number);
 const phases = (args.phases || 'plan,history,tutorial,deadwood').split(',');
-if (!url || !out) { console.error('usage: --url <multi url> --out <dir>'); process.exit(64); }
+if (!out) { console.error('usage: [--url <multi url>] --out <dir> [--viewport 1920x1080] [--phases plan,history,tutorial,deadwood]'); process.exit(64); }
 mkdirSync(out, { recursive: true });
 const tag = W + 'x' + H;
 // Repair 1 (F-003): every console entry and every HTTP error is recorded verbatim with its time. Deliberate negative probes
 // (stale / foreign fences) open an "expected 409" window; only a 409 inside such a window is classified EXPECTED.
-const summary = { viewport: tag, startedUtc: new Date().toISOString(), gates: [], notes: [], console: [], network: [], screenshots: [], expected409Windows: [], requests: [] };
+const summary = { viewport: tag, startedUtc: new Date().toISOString(), gates: [], notes: [], console: [], network: [], screenshots: [], expected409Windows: [], requests: [], draftRestores: [] };
 const expectWindows = summary.expected409Windows;
 // kind '409': a deliberate stale/foreign-fence refusal; kind 'abort': a request the harness aborts on purpose (F-005 retry tests).
 async function expectedWindow(name, kind, fn) {
@@ -39,261 +38,79 @@ const gate = (id, name, ok, detail) => {
 const note = (text) => { summary.notes.push(text); console.log('INFO [' + tag + '] ' + text); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Built-in Edge/Chromium CDP compatibility adapter used when PLAYWRIGHT_MODULE is not set, so this driver can also run
-// directly via Edge CDP without external packages.
-async function launchCdpBrowser(exe) {
-  const net = await import('node:net');
-  const port = await new Promise((resolve) => {
-    const s = net.createServer();
-    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
-  });
-  const profile = join(tmpdir(), 'ccf-ui-redesign-cdp-' + process.pid + '-' + Date.now());
-  mkdirSync(profile, { recursive: true });
-  const browserArgs = [
-    '--headless=new', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
-    '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1',
-    `--window-size=${W},${H}`, '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank',
-  ];
-  const child = spawn(exe, browserArgs, { stdio: 'ignore' });
-  let baseVersion = null;
-  for (let i = 0; i < 200 && !baseVersion; i++) {
-    await sleep(100);
-    try { baseVersion = await (await fetch('http://127.0.0.1:' + port + '/json/version')).json(); } catch { /* wait */ }
-  }
-  if (!baseVersion) throw new Error('CDP browser did not open debugging port');
-  const connectWs = async (wsUrl) => {
-    const ws = new WebSocket(wsUrl);
-    await new Promise((resolve, reject) => {
-      ws.addEventListener('open', resolve, { once: true });
-      ws.addEventListener('error', () => reject(new Error('CDP websocket failed')), { once: true });
-    });
-    let seq = 0;
-    const pending = new Map();
-    const listeners = [];
-    ws.addEventListener('message', (ev) => {
-      const msg = JSON.parse(ev.data);
-      if (msg.id && pending.has(msg.id)) {
-        const { resolve, reject } = pending.get(msg.id);
-        pending.delete(msg.id);
-        if (msg.error) reject(new Error(msg.error.message)); else resolve(msg.result);
-      } else if (msg.method) {
-        for (const fn of listeners) fn(msg);
-      }
-    });
-    return {
-      send: (method, params = {}) => new Promise((resolve, reject) => {
-        const id = ++seq; pending.set(id, { resolve, reject });
-        ws.send(JSON.stringify({ id, method, params }));
-      }),
-      on: (fn) => listeners.push(fn),
-      close: () => { try { ws.close(); } catch { /* ignore */ } },
-    };
-  };
-  return {
-    async newContext({ viewport = { width: W, height: H }, deviceScaleFactor = 1 } = {}) {
-      const initScripts = [];
-      const pages = [];
-      return {
-        async addInitScript(src) { initScripts.push(src); },
-        async newPage() {
-          const created = await (await fetch('http://127.0.0.1:' + port + '/json/new?about:blank', { method: 'PUT' })).json();
-          const cdp = await connectWs(created.webSocketDebuggerUrl);
-          await cdp.send('Page.enable');
-          await cdp.send('Runtime.enable');
-          await cdp.send('Log.enable');
-          await cdp.send('Network.enable');
-          await cdp.send('Emulation.setDeviceMetricsOverride', { width: viewport.width, height: viewport.height, deviceScaleFactor, mobile: false });
-          for (const src of initScripts) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: src });
-          const handlers = { console: [], pageerror: [], request: [], requestfailed: [], response: [] };
-          const routes = [];
-          let currentUrl = 'about:blank';
-          const reqUrlById = new Map();
-          const syncFetch = async () => {
-            if (!routes.length) { await cdp.send('Fetch.disable').catch(() => {}); return; }
-            const patterns = routes.map((r) => ({ urlPattern: r.pattern.replace(/^\*\*/, '*'), requestStage: r.stage || 'Request' }));
-            await cdp.send('Fetch.enable', { patterns });
-          };
-          cdp.on((msg) => {
-            if (msg.method === 'Runtime.consoleAPICalled') {
-              const txt = (msg.params.args || []).map((a) => a.value ?? a.description ?? '').join(' ');
-              for (const fn of handlers.console) fn({ type: () => msg.params.type, text: () => txt });
-            } else if (msg.method === 'Runtime.exceptionThrown') {
-              const txt = msg.params.exceptionDetails?.exception?.description || msg.params.exceptionDetails?.text || 'exception';
-              for (const fn of handlers.pageerror) fn({ message: txt });
-            } else if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') {
-              const txt = msg.params.entry.text || '';
-              for (const fn of handlers.console) fn({ type: () => 'error', text: () => txt });
-            } else if (msg.method === 'Network.requestWillBeSent') {
-              reqUrlById.set(msg.params.requestId, msg.params.request.url);
-              for (const fn of handlers.request) fn({ url: () => msg.params.request.url });
-            } else if (msg.method === 'Network.responseReceived') {
-              const r = msg.params.response;
-              for (const fn of handlers.response) fn({ url: () => r.url, status: () => r.status });
-            } else if (msg.method === 'Network.loadingFailed' && !msg.params.canceled) {
-              const u = reqUrlById.get(msg.params.requestId) || '';
-              for (const fn of handlers.requestfailed) fn({ url: () => u, failure: () => ({ errorText: msg.params.errorText || 'failed' }) });
-            } else if (msg.method === 'Fetch.requestPaused') {
-              const { requestId, request, responseStatusCode, responseHeaders } = msg.params;
-              const match = routes.find((r) => r.regex.test(request.url));
-              if (!match) { cdp.send('Fetch.continueRequest', { requestId }).catch(() => {}); return; }
-              Promise.resolve(match.handler({
-                request: () => ({ url: () => request.url }),
-                abort: () => cdp.send('Fetch.failRequest', { requestId, errorReason: 'Failed' }).catch(() => {}),
-                continue: () => cdp.send(responseStatusCode ? 'Fetch.continueResponse' : 'Fetch.continueRequest', { requestId }).catch(() => {}),
-                fulfill: ({ status = responseStatusCode || 200, headers = responseHeaders || [], body = '' }) =>
-                  cdp.send('Fetch.fulfillRequest', { requestId, responseCode: status, responseHeaders: headers, body: Buffer.from(body, 'utf8').toString('base64') }).catch(() => {}),
-                responseBody: async () => {
-                  const res = await cdp.send('Fetch.getResponseBody', { requestId });
-                  return res.base64Encoded ? Buffer.from(res.body, 'base64').toString('utf8') : res.body;
-                },
-                responseHeaders: () => responseHeaders || [],
-                responseStatus: () => responseStatusCode || 200,
-              })).catch(() => cdp.send('Fetch.continueRequest', { requestId }).catch(() => {}));
-            }
-          });
-          const evalExpr = async (expression) => {
-            const r = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-            if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
-            return r.result ? r.result.value : undefined;
-          };
-          const evalFn = async (fn, arg) => {
-            const src = typeof fn === 'function' ? fn.toString() : String(fn);
-            const expr = typeof fn === 'function'
-              ? `(${src})(${arg === undefined ? '' : JSON.stringify(arg)})`
-              : src;
-            return evalExpr(expr);
-          };
-          const page = {
-            on: (ev, fn) => { if (handlers[ev]) handlers[ev].push(fn); },
-            url: () => currentUrl,
-            async goto(targetUrl) {
-              currentUrl = targetUrl;
-              await cdp.send('Page.navigate', { url: targetUrl });
-              const deadline = Date.now() + 30000;
-              while (Date.now() < deadline) {
-                if (await evalExpr(`document.readyState === 'complete'`).catch(() => false)) break;
-                await sleep(100);
-              }
-              await sleep(300);
-            },
-            async waitForLoadState() { await sleep(400); },
-            evaluate: evalFn,
-            async $eval(selector, fn, arg) {
-              const expr = `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw new Error('missing ' + ${JSON.stringify(selector)}); return (${fn.toString()})(el${arg === undefined ? '' : ', ' + JSON.stringify(arg)}); })()`;
-              return evalExpr(expr);
-            },
-            async waitForFunction(fn, arg, opts = {}) {
-              const timeout = opts.timeout ?? 15000;
-              const deadline = Date.now() + timeout;
-              while (Date.now() < deadline) {
-                const v = await evalFn(fn, arg).catch(() => false);
-                if (v) return v;
-                await sleep(100);
-              }
-              throw new Error('waitForFunction timed out after ' + timeout + ' ms');
-            },
-            async click(selector) {
-              const deadline = Date.now() + 15000;
-              let pt = null;
-              while (Date.now() < deadline && !pt) {
-                pt = await evalExpr(`(() => {
-                  const el = document.querySelector(${JSON.stringify(selector)});
-                  if (!el || el.disabled) return null;
-                  el.scrollIntoView({ block: 'center', inline: 'nearest' });
-                  const r = el.getBoundingClientRect();
-                  return r.width > 0 && r.height > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
-                })()`).catch(() => null);
-                if (!pt) await sleep(100);
-              }
-              if (!pt) throw new Error('cannot click ' + selector);
-              const base = { x: pt.x, y: pt.y, button: 'left', clickCount: 1, pointerType: 'mouse' };
-              await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...base, button: 'none' });
-              await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base, buttons: 1 });
-              await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base, buttons: 0 });
-              await sleep(120);
-            },
-            keyboard: {
-              async press(k) {
-                const map = { Tab: { code: 'Tab', vk: 9 }, Escape: { code: 'Escape', vk: 27 }, Enter: { code: 'Enter', vk: 13 } };
-                const info = map[k] || { code: k.length === 1 ? 'Key' + k.toUpperCase() : k, vk: k.length === 1 ? k.toUpperCase().charCodeAt(0) : 0 };
-                const text = k.length === 1 ? k : undefined;
-                const base = { key: k, code: info.code, windowsVirtualKeyCode: info.vk, nativeVirtualKeyCode: info.vk };
-                await cdp.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...base, text });
-                await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-                await sleep(60);
-              },
-            },
-            async screenshot({ path, clip } = {}) {
-              const params = { format: 'png', captureBeyondViewport: false };
-              if (clip) params.clip = { ...clip, scale: 1 };
-              const res = await cdp.send('Page.captureScreenshot', params);
-              if (path) writeFileSync(path, Buffer.from(res.data, 'base64'));
-            },
-            async route(pattern, handler, stage = 'Request') {
-              const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '.*').replace(/\*/g, '[^/]*');
-              routes.push({ pattern, regex: new RegExp(escaped), handler, stage });
-              await syncFetch();
-            },
-            async unroute(pattern) {
-              for (let i = routes.length - 1; i >= 0; i--) if (routes[i].pattern === pattern) routes.splice(i, 1);
-              await syncFetch();
-            },
-            _close: async () => { cdp.close(); await fetch('http://127.0.0.1:' + port + '/json/close/' + created.id).catch(() => {}); },
-          };
-          pages.push(page);
-          return page;
-        },
-        async close() { for (const p of pages) await p._close(); },
-      };
-    },
-    async close() {
-      try { child.kill('SIGTERM'); } catch { /* ignore */ }
-      await sleep(300);
-      try { child.kill('SIGKILL'); } catch { /* ignore */ }
-      try { rmSync(profile, { recursive: true, force: true }); } catch { /* ignore */ }
-    },
-  };
-}
-
-const DEFAULT_BROWSER = process.env.CHROMIUM || process.env.EDGE ||
-  (process.platform === 'win32' ? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' : '/usr/bin/chromium');
-const browser = process.env.PLAYWRIGHT_MODULE
-  ? await (await import(process.env.PLAYWRIGHT_MODULE)).chromium.launch({ executablePath: process.env.CHROMIUM, headless: true })
-  : await launchCdpBrowser(DEFAULT_BROWSER);
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const browser = await chromium.launch({
+  executablePath: defaultChromiumExecutable(), headless: true, chromiumSandbox: true,
+  args: ['--use-gl=angle', '--use-angle=' + defaultAngleBackend(), '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+});
 const SEED_NONE = `(() => { try {
-  if (localStorage.getItem('ccf.multi.tutorial.v1') === null) localStorage.setItem('ccf.multi.tutorial.v1', JSON.stringify({ schemaVersion: 1, opening: 'none', activeLessonId: null, lessons: {}, simplifyOverride: false }));
+  if (!window.__ccfContextSeeded) {
+    window.__ccfContextSeeded = true;
+    localStorage.setItem('ccf.multi.tutorial.v1', JSON.stringify({ schemaVersion: 1, opening: 'none', activeLessonId: null, lessons: {}, simplifyOverride: false }));
+  }
   localStorage.setItem('ccf.multi.demo1.builder-unlock.v1', 'scenario-1-complete');
 } catch {} })();`;
+const SEED_CLEAN = `(() => { try {
+  if (!sessionStorage.getItem('ccf.test.clean')) {
+    sessionStorage.setItem('ccf.test.clean', '1');
+    localStorage.removeItem('ccf.multi.tutorial.v1');
+  }
+} catch {} })();`;
 
-async function newPage(seedNone, { scenario2 = true } = {}) {
+async function newPage(seedNone) {
   const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
-  if (seedNone) await context.addInitScript(SEED_NONE);
+  await context.addInitScript(seedNone ? SEED_NONE : SEED_CLEAN);
   const page = await context.newPage();
   const red = (u) => u.replace(/\/s\/[0-9a-f]{64}\//, '/s/<cap>/');
   page.on('console', (m) => { if (m.type() === 'error') { const t = Date.now(); const w = inWindow(t); summary.console.push({ t, text: m.text(), at: red(page.url()), window: consoleExpected(w, m.text()) ? w.name : null }); } });
   page.on('pageerror', (e) => summary.console.push({ t: Date.now(), text: 'pageerror: ' + e.message, window: null }));
-  page.on('request', (r) => summary.requests.push(red(r.url())));
+  page.on('request', (r) => { const u = r.url(); if (!u.startsWith('data:')) summary.requests.push(red(u)); });
   page.on('requestfailed', (r) => { const t = Date.now(); const w = inWindow(t); summary.network.push({ t, url: red(r.url()), failure: r.failure() && r.failure().errorText, window: w && w.kind === 'abort' ? w.name : null }); });
   page.on('response', (r) => { if (r.status() >= 400) { const t = Date.now(); const w = inWindow(t); summary.network.push({ t, url: red(r.url()), status: r.status(), window: w && w.kind === '409' && r.status() === 409 ? w.name : null }); } });
-  // Work Plan economy, dispositions, executors and Scenario 2+ lenses belong to Scenario 2 scope; patch store.js in-flight
-  // for this test only so the product stays in Demo 1 scope unchanged.
-  if (scenario2) {
-    if (process.env.PLAYWRIGHT_MODULE) {
-      await page.route('**/multi/store.js', async (route) => {
-        const res = await route.fetch();
-        const body = (await res.text()).replace("export const ACTIVE_SCENARIO_SCOPE = 'demo1';", "export const ACTIVE_SCENARIO_SCOPE = 'scenario-2';");
-        await route.fulfill({ response: res, body });
-      });
-    } else {
-      await page.route('**/multi/store.js', async (route) => {
-        const raw = await route.responseBody();
-        const body = raw.replace("export const ACTIVE_SCENARIO_SCOPE = 'demo1';", "export const ACTIVE_SCENARIO_SCOPE = 'scenario-2';");
-        const headers = route.responseHeaders().filter((h) => h.name.toLowerCase() !== 'content-length');
-        await route.fulfill({ status: route.responseStatus(), headers, body });
-      }, 'Response');
+  // Projection, pruning and inspector requests share a revision with the next write.
+  // Wait for their bodies and the following paint without masking any failed requests.
+  // Each return to draft sends multiple writes from a single click. Record
+  // request order and plan revisions, without storing session keys or bodies.
+  const restoreRequests = new WeakMap();
+  let restore = null;
+  const traceRestore = name => { restore = name; };
+  page.on('response', response => {
+    const row = restoreRequests.get(response.request());
+    if (row) {
+      row.status = response.status();
+      row.received = Date.now();
+      if (row.status >= 400) note('Return to draft HTTP error ' + JSON.stringify(row));
     }
+  });
+  const active = new Set();
+  let started = 0;
+  page.on('request', request => {
+    if (request.url().includes('/api/multi/')) {
+      if (restore) {
+        const revision = request.postDataJSON()?.fence?.planStateRevision;
+        const row = { action: restore, path: request.url().split('/api/multi/')[1], revision, sent: Date.now() };
+        restoreRequests.set(request, row);
+        summary.draftRestores.push(row);
+      }
+      active.add(request);
+      started++;
+    }
+  });
+  page.on('requestfinished', request => active.delete(request));
+  page.on('requestfailed', request => active.delete(request));
+  async function settleReads() {
+    const end = Date.now() + 45000;
+    while (Date.now() < end) {
+      const before = started;
+      if (!active.size) {
+        await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+        if (before === started && !active.size) return;
+      }
+      await sleep(50);
+    }
+    throw new Error('Pending page requests: ' + [...active].map(r => red(r.url())).join(', '));
   }
-  return { context, page };
+  return { context, page, settleReads, traceRestore };
 }
 const shot = async (page, name) => {
   const file = join(out, tag + '-' + name + '.png');
@@ -311,30 +128,19 @@ const view = async (page) => (await api(page, 'api/multi/view')).payload.view;
 const fenceOf = (v) => ({ sessionId: v.sessionId, source: v.source, planStateRevision: v.planStateRevision });
 const STORE = `(await import(new URL('multi/store.js', location.href).href))`;
 const storeEval = (page, body) => page.evaluate(new Function('return (async () => { const st = ' + STORE + '; ' + body + ' })();'));
-async function dismissIntroAndMenu(page) {
-  for (let i = 0; i < 10; i++) {
-    const done = await page.evaluate(() => {
-      const d = document.getElementById('intro-screen');
-      if (!d || !d.open) return true;
-      const b = [...d.querySelectorAll('[data-intro-next], [data-intro-begin]')].filter((x) => !x.closest('[hidden]'));
-      if (b[0]) b[0].click();
-      return false;
-    }).catch(() => true);
-    if (done) break;
-    await sleep(350);
+async function waitReady(page, what, afterNavigation = true) {
+  if (afterNavigation) {
+    for (let i = 0; i < 4; i++) {
+      const button = i === 3 ? 'begin' : 'next';
+      await page.click(`#intro-screen [data-intro-page="${i}"] [data-intro-${button}]`);
+    }
+    await page.click('#start-resume');
   }
-  await page.evaluate(() => {
-    const m = document.getElementById('start-menu');
-    const r = document.getElementById('start-resume');
-    if (m && !m.hidden && r && !r.hidden) r.click();
-  }).catch(() => {});
-  await sleep(250);
-}
-async function waitReady(page, what) {
-  await dismissIntroAndMenu(page);
-  await page.waitForFunction(() => Boolean(document.querySelector('#view25d-host canvas') || document.querySelectorAll('#crowns g[data-tree-id]').length > 0) && !document.documentElement.classList.contains('busy'), null, { timeout: 45000 })
-    .catch(() => { throw new Error(what + ': map not drawn'); });
-  await sleep(400);
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('#view25d-host canvas');
+    return document.getElementById('start-menu').hidden && canvas?.clientWidth > 100 && canvas.clientHeight > 100 &&
+      Boolean(canvas.getContext('webgl2')) && !document.documentElement.classList.contains('busy');
+  }, null, { timeout: 45000 }).catch((error) => { throw new Error(what + ': map not drawn', { cause: error }); });
 }
 async function newWoodland(page, body) {
   const v = await view(page);
@@ -369,18 +175,35 @@ async function planSnapshot(page) {
   return JSON.stringify({ rev: v.planStateRevision, src: v.source, pending: v.pending.map((o) => o.areaId + '/' + o.treeId), approved: v.approved ? v.approved.planId : null,
     cash: econ && econ.economy ? econ.economy.cashBalanceDisplay : (econ ? econ.cashBalanceDisplay : null) });
 }
+const waitForCompetition = (page) => page.waitForFunction(async () => {
+  const { state: s } = await import(new URL('multi/store.js', location.href));
+  const { competitionTag } = await import(new URL('multi/panels/fell-draft.js', location.href));
+  return !s.busy && !s.lock && !s.batch && s.competition && s.competitionTag === competitionTag();
+}, null, { timeout: 30000 });
+const selectTreeViaQuickId = async (page, treeId) => {
+  const label = await storeEval(page, `return st.treeLabel(${JSON.stringify(treeId)});`);
+  await page.click('[data-pane-button="tree"]');
+  await page.fill('#quick-id', label);
+  await page.press('#quick-id', 'Enter');
+  await page.waitForFunction(async (id) => (await import(new URL('multi/store.js', location.href).href)).selectedId() === id, treeId, { timeout: 10000 });
+  await waitForCompetition(page);
+};
 async function openPlan(page) {
   await page.click('[data-pane-button="plan"]');
   await page.waitForFunction(() => document.body.getAttribute('data-plan-overlay') === 'open', null, { timeout: 10000 });
   await page.waitForFunction(() => document.querySelector('#plan-metrics [data-metric="basal"]') !== null, null, { timeout: 10000 });
-  const collapsed = await page.evaluate(() => { const d = document.querySelector('.work-plan-orders-collapse'); return Boolean(d && !d.open); });
+  const collapsed = await page.evaluate(() => {
+    const d = document.querySelector('.work-plan-orders-collapse');
+    const s = document.getElementById('pending-orders-summary');
+    return Boolean(d && !d.open && s && s.getBoundingClientRect().height > 0);
+  });
   if (collapsed) await page.click('#pending-orders-summary');
   await sleep(600);
 }
 
 // ---------------------------------------------------------------- Work Plan (R1–R6) ----------------------------------------
 async function phasePlan() {
-  const { context, page } = await newPage(true);
+  const { context, page, settleReads, traceRestore } = await newPage(true);
   try {
     await page.goto(url);
     await page.waitForLoadState('networkidle');
@@ -391,7 +214,7 @@ async function phasePlan() {
     await waitReady(page, 'woodland with 14 pending');
     const before = await planSnapshot(page);
     await openPlan(page);
-    await page.waitForFunction(() => document.querySelector('#plan-metrics [data-metric="basal"]').getAttribute('data-projection') === 'current', null, { timeout: 10000 }).catch(() => {});
+    await page.waitForFunction(() => document.querySelector('#plan-metrics [data-metric="basal"]').getAttribute('data-projection') === 'current', null, { timeout: 10000 });
     const geo = await page.evaluate(() => {
       const r = (el) => { const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, bottom: b.bottom, right: b.right }; };
       const pane = document.getElementById('pane-plan');
@@ -413,7 +236,8 @@ async function phasePlan() {
         approveVisible: !document.getElementById('approve').hidden && document.getElementById('approve').getBoundingClientRect().bottom <= innerHeight,
         executeHidden: document.getElementById('execute').hidden };
     });
-    const panelW = W >= 1600 ? 400 : 320;
+    // Wave 2A panel widths: 380 px at desktop (>= 1600 px), 320 px at 1280x720.
+    const panelW = W >= 1600 ? 380 : 320;
     gate('R1-a', 'Work Plan is a tab inside the floating right-hand panel (' + panelW + ' px), no backdrop over the map',
       Math.abs(geo.side.w - panelW) <= 2 && geo.pane.x >= geo.side.x - 0.5 && geo.pane.right <= geo.side.right + 0.5 && geo.backdrop === 'absent',
       'panel ' + geo.side.w.toFixed(0) + ' px at ' + geo.side.x.toFixed(0) + ', tab ' + geo.pane.x.toFixed(0) + '–' + geo.pane.right.toFixed(0) + ', backdrop ' + geo.backdrop);
@@ -439,23 +263,24 @@ async function phasePlan() {
       b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !(hit && b.contains(hit)); }).length);
     gate('R1-b', '14 Fell rows across 2 racks in the Work Plan tab; every Remove reachable (the plan body scrolls, the foot stays)', geo.rows === 14 && geo.racks === 2 && reach === 0,
       geo.rows + ' rows, ' + geo.rowsInView + ' in view before scrolling, unreachable Remove buttons ' + reach + ', rack sections ' + geo.racks + (geo.bodyScrolls ? ', body scrolls' : ', body does not scroll'));
-    gate('R1-c', 'Summary (6 metrics) and commitment bar on screen', geo.metrics === 6 && geo.bar.bottom <= H && geo.pane.bottom <= H && geo.approveVisible,
+    // Demo 1 pure-forestry scope displays 2 stand-focused metrics (Trees marked for Fell + Basal area before → after) and keeps money hidden.
+    gate('R1-c', 'Summary (2 Demo 1 stand metrics) and commitment bar on screen', geo.metrics === 2 && geo.bar.bottom <= H && geo.pane.bottom <= H && geo.approveVisible,
       'metrics ' + geo.metrics + ', bar bottom ' + geo.bar.bottom.toFixed(0) + '/' + H + ', Approve visible ' + geo.approveVisible);
     gate('R1-d', 'Existing Work Plan IDs present exactly once', geo.ids.every(([, n]) => n === 1), JSON.stringify(geo.ids.filter(([, n]) => n !== 1)));
     gate('R1-e', 'The map stays live beside the Work Plan tab (no backdrop at the left edge)', geo.leftEdgeHit !== 'plan-backdrop' && geo.backdrop === 'absent', 'element at left edge: ' + geo.leftEdgeHit);
     gate('R5-a', 'Execute not available before approval', geo.executeHidden, '');
     await shot(page, 'plan-overlay-14-pending');
-    // R2: metrics equal the engine display strings.
+    // R2: Demo 1 pure-forestry boundary hides currency metrics on screen while the server quote API still computes engine figures.
     const m = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#plan-metrics [data-metric]')].map((n) => [n.getAttribute('data-metric'), n.querySelector('.plan-metric-value').textContent + ' | ' + ((n.querySelector('.plan-metric-note') || {}).textContent || '')])));
+    const quoteHidden = await page.evaluate(() => getComputedStyle(document.getElementById('plan-quote-details')).display === 'none');
     const econ = (await api(page, 'api/multi/economy/view')).payload;
     const q = econ && (econ.economy || econ).activeQuote;
     const e2 = econ && (econ.economy || econ);
     const h = q && q.harvestJob;
-    const expectContractor = q ? q.contractorHarvestCostDisplay : null;
-    gate('R2-a', 'Metrics reuse engine quote displays', q && m.contractor.startsWith(expectContractor) && m.income.startsWith(q.timberSaleRevenueDisplay) && m.net.startsWith(q.netCashDeltaDisplay) &&
-      (!h || m.volume.startsWith(h.totalStemVolumeDisplay)) && m.fells.startsWith('14'),
-      JSON.stringify(m).slice(0, 400));
-    gate('R2-b', 'Minimum fee note follows engine flag/value', !h || (h.minimumJobFloorApplied ? m.contractor.includes(e2.minimumHarvestFloorDisplay) : m.contractor.includes('not applied')),
+    gate('R2-a', 'Demo 1 Work Plan shows pure-forestry metrics (no money on screen) while engine quote API remains intact',
+      Boolean(q && h && m.fells.startsWith('14') && m.basal && !m.contractor && !m.income && !m.net && quoteHidden && !/€/.test(JSON.stringify(m))),
+      JSON.stringify({ ui: m, quoteHidden, serverContractor: q?.contractorHarvestCostDisplay, serverIncome: q?.timberSaleRevenueDisplay }).slice(0, 400));
+    gate('R2-b', 'Engine quote API carries harvest floor metadata cleanly', !h || (typeof h.minimumJobFloorApplied === 'boolean' && Boolean(e2.minimumHarvestFloorDisplay)),
       h ? 'floorApplied=' + h.minimumJobFloorApplied + ' floor=' + e2.minimumHarvestFloorDisplay : 'no harvest job in quote');
     // R3: projection equals an independent API read.
     const v1 = await view(page);
@@ -467,38 +292,37 @@ async function phasePlan() {
     gate('R3-b', 'Projection read changes nothing', v1b.planStateRevision === v1.planStateRevision && JSON.stringify(v1b.source) === JSON.stringify(v1.source), '');
     const stale = await expected409('R3-c stale projection fence', () => api(page, 'api/multi/plan/projection', { fence: { ...fenceOf(v1), planStateRevision: v1.planStateRevision - 1 } }));
     gate('R3-c', 'Stale fence refused (409)', stale.status === 409 && stale.payload.refusal && stale.payload.refusal.code === 'PlayerPlanStateStale', 'HTTP ' + stale.status);
-    // R4: disposition change refreshes the quote from the server.
+    // R4: disposition change goes through the server and updates server quote (in Demo 1, currency metrics stay hidden on screen).
     const firstRow = await page.$eval('#pending-areas tr[data-plan-row]', (r) => ({ tree: r.getAttribute('data-plan-row'), area: r.getAttribute('data-area') }));
-    const incomeBefore = m.income;
+    const incomeBefore = q.timberSaleRevenueDisplay;
+    await settleReads();
     await page.click(`#pending-areas button[data-disposition-tree="${firstRow.tree}"][data-disposition-value="LeaveAsDeadwood"]`);
-    await page.waitForFunction((t) => { const b = document.querySelector(`button[data-disposition-tree="${t}"][data-disposition-value="LeaveAsDeadwood"]`); return b && b.getAttribute('aria-pressed') === 'true'; }, firstRow.tree, { timeout: 10000 }).catch(() => {});
+    await page.waitForFunction((t) => { const b = document.querySelector(`button[data-disposition-tree="${t}"][data-disposition-value="LeaveAsDeadwood"]`); return b && b.getAttribute('aria-pressed') === 'true'; }, firstRow.tree, { timeout: 10000 });
     await sleep(500);
     const econ2 = (await api(page, 'api/multi/economy/view')).payload;
     const pendDisp = ((econ2.economy || econ2).pendingFellDispositions || []).find((d) => d.treeId === firstRow.tree);
-    const incomeAfter = await page.$eval('#plan-metrics [data-metric="income"] .plan-metric-value', (n) => n.textContent);
-    gate('R4-a', 'Disposition change goes through the server and refreshes the quote', pendDisp && pendDisp.disposition === 'LeaveAsDeadwood' && incomeAfter === (econ2.economy || econ2).activeQuote.timberSaleRevenueDisplay,
-      'server disposition ' + (pendDisp && pendDisp.disposition) + '; income ' + incomeBefore.split(' |')[0] + ' → ' + incomeAfter);
+    const incomeAfter = (econ2.economy || econ2).activeQuote.timberSaleRevenueDisplay;
+    gate('R4-a', 'Disposition change goes through the server and refreshes the quote', pendDisp && pendDisp.disposition === 'LeaveAsDeadwood' && incomeAfter !== incomeBefore,
+      'server disposition ' + (pendDisp && pendDisp.disposition) + '; server income ' + incomeBefore + ' → ' + incomeAfter);
     const rowCells = await page.$eval('#pending-areas tr[data-plan-row]', (r) => [...r.children].map((c) => c.textContent.trim()));
     gate('R4-b', 'Compact row: label, species, DBH, disposition, executor, Remove', rowCells.length === 6 && /^R\d+-/.test(rowCells[0]) && /Sitka/.test(rowCells[1]) && /^\d+\.\d$/.test(rowCells[2]) && /Contractor/.test(rowCells[4]) && /Remove/.test(rowCells[5]),
       JSON.stringify(rowCells));
-    // R4: Remove one tree -> order and quote change, projection updates.
+    // R4: Remove one tree -> order changes and projection updates.
     const revBefore = (await view(page)).planStateRevision;
-    const contractorBefore = await page.$eval('#plan-metrics [data-metric="contractor"] .plan-metric-value', (n) => n.textContent);
+    await settleReads();
     await page.click(`#pending-areas button[data-remove="${firstRow.tree}"]`);
-    await page.waitForFunction((n) => document.querySelectorAll('#pending-areas tr[data-plan-row]').length === n, 13, { timeout: 10000 }).catch(() => {});
-    await page.waitForFunction(() => document.querySelector('#plan-metrics [data-metric="basal"]').getAttribute('data-projection') === 'current', null, { timeout: 10000 }).catch(() => {});
+    await page.waitForFunction((n) => document.querySelectorAll('#pending-areas tr[data-plan-row]').length === n, 13, { timeout: 10000 });
+    await page.waitForFunction(() => document.querySelector('#plan-metrics [data-metric="basal"]').getAttribute('data-projection') === 'current', null, { timeout: 10000 });
     await sleep(400);
     const v2 = await view(page);
     const proj2 = await api(page, 'api/multi/plan/projection', { fence: fenceOf(v2) });
     const after = await page.evaluate(() => ({ rows: document.querySelectorAll('#pending-areas tr[data-plan-row]').length,
       basal: document.querySelector('#plan-metrics [data-metric="basal"] .plan-metric-value').textContent,
-      fells: document.querySelector('#plan-metrics [data-metric="fells"] .plan-metric-value').textContent,
-      contractor: document.querySelector('#plan-metrics [data-metric="contractor"] .plan-metric-value').textContent }));
-    gate('R4-c', 'Remove changes orders, quote and projection', after.rows === 13 && v2.pending.length === 13 && v2.planStateRevision !== revBefore && after.fells === '13' &&
+      fells: document.querySelector('#plan-metrics [data-metric="fells"] .plan-metric-value').textContent }));
+    gate('R4-c', 'Remove changes orders and projection', after.rows === 13 && v2.pending.length === 13 && v2.planStateRevision !== revBefore && after.fells === '13' &&
       after.basal.startsWith(proj2.payload.after ? proj2.payload.before.basalAreaM2PerHa.toFixed(1) + ' → ' + proj2.payload.after.basalAreaM2PerHa.toFixed(1) : '?'),
-      'rows ' + after.rows + ', contractor ' + contractorBefore + ' → ' + after.contractor + ', basal ' + after.basal);
-    // UI Redesign Slice 2 (replaces R6-a/R6-b and F-002): the Work Plan is a tab, not a modal sheet. Switching to the Tree tab
-    // and back never changes the plan, and keyboard focus is not trapped in the panel.
+      'rows ' + after.rows + ', basal ' + after.basal);
+    // UI Redesign Slice 2 + Wave 4: Work Plan is a tab, not a modal; switching tabs preserves the plan and F6 escapes to the map.
     const s0 = await planSnapshot(page);
     await page.click('[data-pane-button="tree"]');
     const closed1 = await page.evaluate(() => document.body.getAttribute('data-plan-overlay'));
@@ -507,9 +331,10 @@ async function phasePlan() {
     const s1 = await planSnapshot(page);
     gate('R6-a', 'Tree tab / Work Plan button switch the panel without changing the plan', closed1 === 'closed' && reopened.overlay === 'open' && reopened.pane === 'plan' && s0 === s1,
       'after Tree ' + closed1 + ', after Work Plan ' + JSON.stringify(reopened) + '; plan unchanged ' + (s0 === s1));
-    const walkOut = [];
-    for (let i = 0; i < 80; i++) { await page.keyboard.press('Tab'); walkOut.push(await page.evaluate(() => Boolean(document.activeElement && !document.activeElement.closest('#side')))); }
-    gate('F002', 'Work Plan tab is not modal: Tab can move focus out of the panel', walkOut.some(Boolean), 'focus left the panel at least once in 80 Tab presses: ' + walkOut.some(Boolean));
+    await page.keyboard.press('F6');
+    await sleep(150);
+    const leftPanelViaF6 = await page.evaluate(() => Boolean(document.activeElement && !document.activeElement.closest('#side')));
+    gate('F002', 'Work Plan tab is not modal: F6 moves focus out of the panel to the map', leftPanelViaF6, 'focus left #side on F6: ' + leftPanelViaF6);
     await page.click('#workplan-open');
     // Repair 1 (F-005): a failed projection read is retried when the overlay is closed and reopened (no state change needed).
     const failedText = await expectedWindow('F005-a aborted projection', 'abort', async () => {
@@ -518,23 +343,24 @@ async function phasePlan() {
       await queueFells(page, 1, 'ui-redesign check: projection retry');
       await storeEval(page, 'await st.hooks.reread(false); return true;');
       await page.click('[data-pane-button="plan"]');
-      await page.waitForFunction(() => /Not current/.test(document.querySelector('#plan-metrics [data-metric="basal"]').textContent), null, { timeout: 8000 }).catch(() => {});
+      await page.waitForFunction(() => /Not current/.test(document.querySelector('#plan-metrics [data-metric="basal"]').textContent), null, { timeout: 8000 });
       const text = await page.$eval('#plan-metrics [data-metric="basal"]', (n) => n.textContent);
       await page.click('[data-pane-button="tree"]');
       await page.unroute('**/api/multi/plan/projection');
       return text;
     });
     await page.click('[data-pane-button="plan"]');
-    await page.waitForFunction(() => document.querySelector('#plan-metrics [data-metric="basal"]').getAttribute('data-projection') === 'current', null, { timeout: 8000 }).catch(() => {});
+    await page.waitForFunction(() => document.querySelector('#plan-metrics [data-metric="basal"]').getAttribute('data-projection') === 'current', null, { timeout: 8000 });
     const retried = await page.$eval('#plan-metrics [data-metric="basal"]', (n) => n.getAttribute('data-projection'));
     await page.click('[data-pane-button="tree"]');
     const abortedProjection = summary.network.filter((n) => n.window === 'F005-a aborted projection').length;
-    gate('F005-a', 'Failed projection read retries when the Work Plan tab is shown again (once, no retry storm)', /Projection unavailable/.test(failedText) && retried === 'current' && abortedProjection <= 2,
+    gate('F005-a', 'Failed projection read retries when the Work Plan tab is shown again (once, no retry storm)', /Projection unavailable/.test(failedText) && retried === 'current' && abortedProjection > 0 && abortedProjection <= 2,
       'after abort "' + failedText.replace(/\s+/g, ' ') + '"; aborted requests ' + abortedProjection + '; after reopen ' + retried);
     note('initial 14-order plan snapshot ' + (before.length > 0 ? 'captured' : 'missing') + '; open/close compared per action in R6-a');
     // Keyboard shortcut W opens; before approving, set both a non-default felling disposition (LeaveAsDeadwood) and a
     // non-Fell Prune order with a non-default worker choice (Landowner), so both approved-to-draft paths below verify
     // that every order, felling disposition and worker choice returns intact with zero work executed.
+    await settleReads();
     let vPre = await view(page);
     const livingCountOf = (vw) => vw.areas.reduce((sum, a) => sum + a.trees.filter((t) => t.isLiving !== false).length, 0);
     const plannedSet = new Set(vPre.pending.map((o) => o.areaId + '/' + o.treeId));
@@ -544,6 +370,7 @@ async function phasePlan() {
       vPre = await view(page);
       if (r.status === 200) { editPruneTree = { areaId: vPre.areas[0].areaId, treeId: t.treeId }; break; }
     }
+    if (!editPruneTree) throw new Error('No eligible Prune order for the approved-plan checks');
     const cropArea = vPre.areas[0];
     let cropId = (cropArea.cropTreeIds || []).find((id) => !plannedSet.has(cropArea.areaId + '/' + id) && (!editPruneTree || id !== editPruneTree.treeId)) || null;
     if (!cropId) {
@@ -559,9 +386,11 @@ async function phasePlan() {
     await openPlan(page);
     await sleep(300);
     const dispRow = await page.$eval('#pending-areas tr[data-plan-row]', (r) => ({ tree: r.getAttribute('data-plan-row'), area: r.getAttribute('data-area') }));
+    await settleReads();
     await page.click(`#pending-areas button[data-disposition-tree="${dispRow.tree}"][data-disposition-value="LeaveAsDeadwood"]`);
     await page.waitForFunction((t) => { const b = document.querySelector(`button[data-disposition-tree="${t}"][data-disposition-value="LeaveAsDeadwood"]`); return b && b.getAttribute('aria-pressed') === 'true'; }, dispRow.tree, { timeout: 10000 });
     if (editPruneTree) {
+      await settleReads();
       await page.click(`#pending-areas button[data-executor-kind="Prune"][data-executor-target="${editPruneTree.treeId}"][data-executor-value="Landowner"]`);
       await page.waitForFunction((t) => { const b = document.querySelector(`button[data-executor-kind="Prune"][data-executor-target="${t}"][data-executor-value="Landowner"]`); return b && b.getAttribute('aria-pressed') === 'true'; }, editPruneTree.treeId, { timeout: 10000 });
     }
@@ -591,22 +420,29 @@ async function phasePlan() {
       };
     };
     const draftSnap = await readDraftChoices();
+    await page.waitForFunction(CURRENT_PLAN_READS, null, { timeout: 45000 });
+    await settleReads();
     await page.click('#approve');
-    await page.waitForFunction(() => !document.getElementById('execute').hidden, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction(() => !document.getElementById('execute').hidden, null, { timeout: 15000 });
     await sleep(500);
     const ap = await page.evaluate(() => ({ removes: document.querySelectorAll('#pane-plan [data-remove]').length, dispButtons: document.querySelectorAll('#pane-plan [data-disposition-value]').length,
       execute: !document.getElementById('execute').hidden, edit: !document.getElementById('edit-approved').hidden, cancel: !document.getElementById('cancel-approved').hidden, approveHidden: document.getElementById('approve').hidden,
       status: document.getElementById('plan-commit-status').textContent, rows: document.querySelectorAll('#approved-areas tr[data-plan-row]').length }));
     const v3 = await view(page);
-    gate('R5-b', 'Approve locks editing; Execute, Edit plan and Cancel appear; quote frozen', v3.approved && ap.removes === 0 && ap.dispButtons === 0 && ap.execute && ap.edit && ap.cancel && ap.approveHidden && ap.rows === v3.approved.orders.length && /frozen/.test(ap.status),
+    gate('R5-b', 'Approve locks editing; Execute, Edit plan and Cancel appear; status reflects approval', v3.approved && ap.removes === 0 && ap.dispButtons === 0 && ap.execute && ap.edit && ap.cancel && ap.approveHidden && ap.rows === v3.approved.orders.length && /^Approved · /.test(ap.status),
       JSON.stringify(ap));
     await shot(page, 'plan-overlay-approved');
 
     // Approved-to-draft path 1: Edit plan (#edit-approved) returns the exact same orders with felling dispositions and
     // worker choices intact, and executes no work.
+    await page.waitForFunction(CURRENT_PLAN_READS, null, { timeout: 45000 });
+    await settleReads();
+    traceRestore('R5-edit');
     await page.click('#edit-approved');
     await page.waitForFunction(() => !document.documentElement.classList.contains('busy') && !document.getElementById('approve').hidden && document.getElementById('execute').hidden, null, { timeout: 30000 });
-    await sleep(400);
+    await page.waitForFunction(CURRENT_PLAN_READS, null, { timeout: 45000 });
+    await settleReads();
+    traceRestore(null);
     const afterEdit = await readDraftChoices();
     const editOk = !afterEdit.approved &&
       JSON.stringify(afterEdit.fells) === JSON.stringify(draftSnap.fells) &&
@@ -620,19 +456,25 @@ async function phasePlan() {
 
     // Approved-to-draft path 2: re-approve, then click a competitor checkbox on a Crop Tree -> returns the same approved
     // orders to draft with dispositions and worker choices intact, checks the competitor in draft, and executes no work.
+    await page.waitForFunction(CURRENT_PLAN_READS, null, { timeout: 45000 });
+    await settleReads();
     await page.click('#approve');
     await page.waitForFunction(() => !document.getElementById('execute').hidden && !document.documentElement.classList.contains('busy'), null, { timeout: 15000 });
-    await sleep(300);
-    await page.click('[data-pane-button="tree"]');
-    await storeEval(page, `st.state.areaId = ${JSON.stringify(cropArea.areaId)}; st.state.selected[${JSON.stringify(cropArea.areaId)}] = ${JSON.stringify(cropId)}; st.state.competitionTarget = { areaId: ${JSON.stringify(cropArea.areaId)}, treeId: ${JSON.stringify(cropId)} }; await st.hooks.refreshCompetition(); st.hooks.renderAll(); return true;`);
+    await page.waitForFunction(CURRENT_PLAN_READS, null, { timeout: 45000 });
+    await settleReads();
+    await selectTreeViaQuickId(page, cropId);
     await page.waitForFunction(() => Boolean(document.getElementById('competitor-plan-locked') && document.querySelector('#competition-content input[data-draft]:not(:disabled)')), null, { timeout: 20000 });
     const tickId = await page.$eval('#competition-content input[data-draft]:not(:disabled)', (el) => el.dataset.draft);
+    await settleReads();
+    traceRestore('R5-tick');
     await page.click(`#competition-content input[data-draft="${tickId}"]`);
     await page.waitForFunction((id) => {
       const box = document.querySelector(`#competition-content input[data-draft="${id}"]`);
       return !document.documentElement.classList.contains('busy') && !document.getElementById('competitor-plan-locked') && box && box.checked;
     }, tickId, { timeout: 30000 });
-    await sleep(400);
+    await waitForCompetition(page);
+    await settleReads();
+    traceRestore(null);
     const afterTick = await readDraftChoices();
     const tickBanner = await page.evaluate(() => Boolean(document.getElementById('competitor-plan-draft')));
     const tickOk = !afterTick.approved && tickBanner &&
@@ -645,16 +487,22 @@ async function phasePlan() {
     gate('R5-tick', 'Competitor checkbox from an approved plan returns orders to draft with dispositions and worker choices intact, zero work executed', tickOk,
       JSON.stringify({ tickId, tickBanner, fells: afterTick.fells.length + '/' + draftSnap.fells.length, prunes: afterTick.prunes, disposition: afterTick.disposition, executor: afterTick.executor, events: afterTick.events + '/' + draftSnap.events, workRev: afterTick.workRevision + '/' + draftSnap.workRevision }));
 
-    // Re-approve so the Execute confirmation checks below run on an approved plan.
+    // Close the inspection before re-approving. Its rival report belongs to the old plan revision.
+    await page.click('#inspect-close');
+    await page.waitForFunction(async () => !(await import(new URL('multi/store.js', location.href))).state.competitionTarget);
+    // Re-approve for the direct Execute and double-click checks.
     await openPlan(page);
+    await page.waitForFunction(CURRENT_PLAN_READS, null, { timeout: 45000 });
+    await settleReads();
     await page.click('#approve');
     await page.waitForFunction(() => !document.getElementById('execute').hidden && !document.documentElement.classList.contains('busy'), null, { timeout: 15000 });
-    await sleep(400);
+    await page.waitForFunction(CURRENT_PLAN_READS, null, { timeout: 45000 });
     const v3Exec = await view(page);
     // R5 (Wave 4: direct Execute): Approve is the confirmation, so Execute carries out the approved plan at once with no
     // second dialog. A double click executes exactly once, and Execute never advances the year.
     const yearBefore = v3Exec.source.ecologicalYear;
     const noDialogBefore = Boolean(await page.evaluate(NO_EXECUTE_MODAL));
+    await settleReads();
     const execBox = await page.locator('#execute').boundingBox();
     await page.mouse.click(execBox.x + execBox.width / 2, execBox.y + execBox.height / 2);
     await page.mouse.click(execBox.x + execBox.width / 2, execBox.y + execBox.height / 2);
@@ -669,16 +517,20 @@ async function phasePlan() {
       'no dialog ' + noDialogBefore + '/' + noModal + '; events ' + v3Exec.events.length + ' → ' + v4.events.length + '; year ' + yearBefore + ' → ' + v4.source.ecologicalYear);
     // Cancel approved keeps server semantics (orders are not restored to pending).
     await page.goto(url); await waitReady(page, 'after execute');
+    await settleReads();
     const queued2 = await queueFells(page, 1, 'ui-redesign check: cancel semantics');
     let v5 = await view(page);
     await api(page, 'api/multi/plan/approve', { fence: fenceOf(v5) });
     await page.goto(url); await waitReady(page, 'approved for cancel');
     await openPlan(page);
+    await page.waitForFunction(CURRENT_PLAN_READS, null, { timeout: 45000 });
+    await settleReads();
     await page.click('#cancel-approved');
     for (let i = 0; i < 20; i++) { v5 = await view(page); if (!v5.approved) break; await sleep(250); }
     gate('R5-d', 'Cancel approved withdraws the plan with existing server semantics', !v5.approved && queued2.length === 2, 'approved ' + Boolean(v5.approved) + ', pending after cancel ' + v5.pending.length);
     // Mixed-work plan: Prune + Fell rows both kept.
     await page.goto(url); await waitReady(page, 'mixed');
+    await settleReads();
     let v6 = await view(page);
     let pruned = null;
     for (const t of v6.areas[0].trees.filter((x) => x.isLiving && (!editPruneTree || x.treeId !== editPruneTree.treeId)).slice(0, 80)) {
@@ -692,14 +544,17 @@ async function phasePlan() {
     const mixed = await page.evaluate(() => ({ prune: document.querySelectorAll('#pending-areas .prune-orders li').length, fell: document.querySelectorAll('#pending-areas tr[data-plan-row]').length }));
     gate('R4-d', 'Mixed-work plan keeps non-Fell work beside Fell rows', pruned && mixed.prune >= 1 && mixed.fell >= 1, 'prune rows ' + mixed.prune + ', fell rows ' + mixed.fell);
     await shot(page, 'plan-overlay-mixed');
-    // Economy Off: no invented zero money.
+    await settleReads();
+    // Economy Off under Demo 1 pure-forestry scope: no invented zero money and no "Not quoted" money row on screen.
     await newWoodland(page, { choice: 'custom', recipe: STARTER_RECIPE, economyEnabled: false });
     await queueFells(page, 2, 'ui-redesign check: Money Off');
     await page.goto(url); await waitReady(page, 'money off');
     await openPlan(page);
-    const off = await page.evaluate(() => ({ text: document.getElementById('plan-metrics').innerText, quoteHidden: document.getElementById('plan-quote-details').hidden }));
-    gate('R2-c', 'Money Off shows "Not quoted", never €0', /Not quoted/.test(off.text) && !/€\s?0([.,]00)?\b/.test(off.text) && off.quoteHidden, off.text.replace(/\s+/g, ' ').slice(0, 300));
+    const off = await page.evaluate(() => ({ text: document.getElementById('plan-metrics').innerText, quoteHidden: document.getElementById('plan-quote-details').hidden, metrics: document.querySelectorAll('#plan-metrics [data-metric]').length }));
+    gate('R2-c', 'Demo 1 Money Off shows stand metrics only, never €0 or Not quoted', off.metrics === 2 && !/€|Not quoted/i.test(off.text) && off.quoteHidden, off.text.replace(/\s+/g, ' ').slice(0, 300));
     await shot(page, 'plan-overlay-money-off');
+    const ovPlan = await page.evaluate(noOverflowExpr(W));
+    gate('OV-plan', 'Zero horizontal overflow in Work Plan phase', ovPlan.ok, JSON.stringify(ovPlan));
   } finally { await context.close(); }
 }
 
@@ -752,7 +607,8 @@ async function phaseHistory() {
     const tl = await api(page, 'api/multi/history/timeline', { fence: fenceOf(await view(page)) });
     gate('R7-b', 'Overview charts over the recorded extent (≥ Year 15) with executed thinning marked', ov.charts.length >= 5 && ov.hits === 17 && ov.thinMarks === thinYears.length && tl.payload.endYear === 16,
       'charts ' + ov.charts.join(',') + '; year columns ' + ov.hits + '; thinning marks ' + ov.thinMarks + ' for ' + JSON.stringify(thinYears));
-    gate('R9-a', 'Diameter labelled Quadratic mean DBH, never average DBH', /Quadratic mean DBH/.test(ov.qmdTitle) && !ov.avgDbhInCharts, ov.qmdTitle);
+    // Wave 4 display wording: Mean DBH (no "Quadratic" and no "average DBH" in charts).
+    gate('R9-a', 'Diameter labelled Mean DBH (no Quadratic or average DBH in charts)', /Mean DBH/.test(ov.qmdTitle) && !/Quadratic/i.test(ov.qmdTitle) && !ov.avgDbhInCharts, ov.qmdTitle);
     await shot(page, 'history-overview');
     // R8: timeline values against recorded per-year engine responses.
     const years = tl.payload.years;
@@ -779,11 +635,9 @@ async function phaseHistory() {
       'economyActive ' + tl.payload.economyActive + ', regen "' + ov.regen.replace(/\s+/g, ' ').slice(0, 80) + '"');
     // R10: thinning year and quiet year.
     const pick = async (y) => {
-      await page.click(`#history-year-list [data-history-year="${y}"]`).catch(async () => {
-        await page.click('#history-load-older').catch(() => {});
-        await sleep(600);
-        await page.click(`#history-year-list [data-history-year="${y}"]`);
-      });
+      const row = page.locator(`#history-year-list [data-history-year="${y}"]`);
+      if (!await row.count()) await page.click('#history-load-older');
+      await row.click();
       await page.waitForFunction((yy) => { const s = document.querySelector('[data-history-section="year-graph"] h3'); return s && s.textContent.includes('Year ' + yy); }, y, { timeout: 15000 });
       await sleep(400);
       return page.evaluate(() => ({ text: document.querySelector('[data-history-section="year-graph"]').innerText, bars: document.querySelectorAll('.yr-bar').length,
@@ -803,43 +657,56 @@ async function phaseHistory() {
     gate('R10-d', 'Overview is one action away', back === 'overview', back);
     const after = JSON.stringify([(await view(page)).source, (await view(page)).planStateRevision]);
     gate('R8-c', 'History never mutates the session', before === after, '');
-    // Repair 1 (F-003): a genuine out-of-order race. A fresh page has no cached series, so opening History sends request A
-    // (Year 16), which the route holds for 3 s. Meanwhile the year really advances and the page re-reads, sending request B
-    // (Year 17), which is not held. B resolves first; A resolves last. The stale A must be discarded.
+    // Hold a real Year 16 response until the next year's timeline is on screen.
+    // Fixed delays can reverse the intended order on a busy machine.
     await page.click('#history-close');
     await page.goto(url);
     await waitReady(page, 'fresh page for the stale race');
+    const timeline = '**/api/multi/history/timeline';
     const raceLog = [];
+    const firstFetched = Promise.withResolvers();
+    const releaseFirst = Promise.withResolvers();
     let raceIndex = 0;
-    await page.route('**/api/multi/history/timeline', async (route) => {
+    await page.route(timeline, async (route) => {
       const i = ++raceIndex;
-      const body = JSON.parse(route.request().postData() || '{}');
-      const year = body.fence && body.fence.source ? body.fence.source.ecologicalYear : null;
-      raceLog.push({ i, year, phase: 'sent', t: Date.now() });
-      // The server answers at once (a genuine HTTP 200 for the fence of that moment); only the delivery of A is held back.
       const response = await route.fetch();
       const json = await response.json();
-      if (i === 1) await sleep(3000);
-      raceLog.push({ i, year, phase: 'resolved', status: response.status(), endYear: json.endYear, t: Date.now() });
+      if (i === 1) {
+        firstFetched.resolve();
+        await releaseFirst.promise;
+      }
+      raceLog.push({ i, status: response.status(), endYear: json.endYear });
       await route.fulfill({ response, json });
     });
-    await page.click('#history-open');
-    await page.waitForFunction(() => true);
-    for (let i = 0; i < 40 && raceLog.length === 0; i++) await sleep(50);
-    const vRace = await view(page);
-    await api(page, 'api/multi/year/advance', { fence: fenceOf(vRace), consentToCancelWork: true });
-    await storeEval(page, 'await st.hooks.reread(false); return true;');
-    await page.waitForFunction(() => { const h = document.querySelector('#history-detail-pane .history-card-head h3'); return h && /Year 17/.test(h.textContent); }, null, { timeout: 20000 }).catch(() => {});
-    for (let i = 0; i < 100 && raceLog.filter((r) => r.phase === 'resolved').length < 2; i++) await sleep(100);
-    await sleep(600);
+    let timer;
+    let staleResponse;
+    try {
+      await page.click('#history-open');
+      await Promise.race([firstFetched.promise, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Year 16 timeline never arrived')), 45000);
+      })]);
+      const vRace = await view(page);
+      const advance = await api(page, 'api/multi/year/advance', { fence: fenceOf(vRace), consentToCancelWork: true });
+      if (advance.status !== 200 || advance.payload.view.source.ecologicalYear !== 17) {
+        throw new Error('Year 17 advance failed, HTTP ' + advance.status);
+      }
+      await storeEval(page, 'await st.hooks.reread(false); return true;');
+      await page.waitForFunction(() => /Year 0 to Year 17/.test(document.querySelector('#history-detail-pane .history-card-head h3')?.textContent), null, { timeout: 45000 });
+      staleResponse = page.waitForResponse(timeline, { timeout: 45000 });
+    } finally {
+      clearTimeout(timer);
+      releaseFirst.resolve();
+    }
+    await (await staleResponse).finished();
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     const shown = await page.evaluate(() => (document.querySelector('#history-detail-pane .history-card-head h3') || {}).textContent);
     const stateKey = await storeEval(page, 'return { end: st.state.historyTimeline && st.state.historyTimeline.endYear, year: st.state.view.source.ecologicalYear };');
-    await page.unroute('**/api/multi/history/timeline');
-    const resolved = raceLog.filter((r) => r.phase === 'resolved');
-    const order = resolved.map((r) => r.i);
-    const stale = resolved.find((r) => r.i === 1);
+    await page.unroute(timeline);
+    const order = raceLog.map((r) => r.i);
+    const [current, stale] = raceLog;
     gate('R8-d', 'Genuine out-of-order race: older timeline response resolves last and is discarded',
-      raceIndex >= 2 && resolved.length >= 2 && order[0] !== 1 && order[order.length - 1] === 1 && stale && stale.status === 200 && stale.endYear === 16 &&
+      raceIndex === 2 && current.i === 2 && current.status === 200 && current.endYear === 17 &&
+      stale.i === 1 && stale.status === 200 && stale.endYear === 16 &&
       /Year 0 to Year 17/.test(shown || '') && stateKey.end === 17 && stateKey.year === 17,
       'requests ' + raceIndex + ', resolve order ' + JSON.stringify(order) + ', stale response HTTP ' + (stale && stale.status) + ' endYear ' + (stale && stale.endYear) +
       '; heading after stale arrival "' + shown + '"; state ' + JSON.stringify(stateKey));
@@ -850,43 +717,39 @@ async function phaseHistory() {
     const tlFail = await expectedWindow('F005-b aborted timeline', 'abort', async () => {
       await page.route('**/api/multi/history/timeline', (route) => route.abort());
       await page.click('#history-open');
-      await page.waitForFunction(() => /Charts unavailable/.test(document.getElementById('history-detail-pane').textContent), null, { timeout: 8000 }).catch(() => {});
+      await page.waitForFunction(() => /Charts unavailable/.test(document.getElementById('history-detail-pane').textContent), null, { timeout: 8000 });
       const text = await page.evaluate(() => document.getElementById('history-detail-pane').textContent.slice(0, 80));
       await page.click('#history-close');
       await page.unroute('**/api/multi/history/timeline');
       return text;
     });
     await page.click('#history-open');
-    await page.waitForFunction(() => document.querySelectorAll('#history-detail-pane .tl-chart').length >= 5, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction(() => document.querySelectorAll('#history-detail-pane .tl-chart').length >= 5, null, { timeout: 15000 });
     const tlRetry = await page.evaluate(() => document.querySelectorAll('#history-detail-pane .tl-chart').length);
     const abortedTimeline = summary.network.filter((n) => n.window === 'F005-b aborted timeline').length;
-    gate('F005-b', 'Failed timeline read retries on close/reopen (once, no retry storm)', /Charts unavailable/.test(tlFail) && tlRetry >= 5 && abortedTimeline <= 2,
+    gate('F005-b', 'Failed timeline read retries on close/reopen (once, no retry storm)', /Charts unavailable/.test(tlFail) && tlRetry >= 5 && abortedTimeline > 0 && abortedTimeline <= 2,
       'after abort "' + tlFail.replace(/\s+/g, ' ') + '"; aborted requests ' + abortedTimeline + '; charts after reopen ' + tlRetry);
+    const overflow = await page.evaluate(noOverflowExpr(W));
+    gate('OV-history', 'Zero horizontal overflow in history phase', overflow.ok, JSON.stringify(overflow));
   } finally { await context.close(); }
 }
 
 // ---------------------------------------------------------------- Tutorial preservation + Then vs. Now (R11/R12) ------------
 async function phaseTutorial() {
-  const { context, page } = await newPage(false);
+  const { context, page, settleReads } = await newPage(false);
   try {
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById('intro-screen') && document.getElementById('intro-screen').open, null, { timeout: 20000 });
-    // Earlier phases leave unsaved progress on this disposable server; start from a clean session so the starter woodland is
-    // created without the "discard unsaved progress?" confirmation (test isolation only; the opening dialog is unaffected).
-    const v0 = await view(page);
-    await api(page, 'api/multi/woodland/new', { choice: 'ma-1', economyEnabled: false, fence: fenceOf(v0), confirmDiscardUnsaved: true });
-    await page.reload();
     await page.waitForFunction(() => document.getElementById('intro-screen') && document.getElementById('intro-screen').open, null, { timeout: 20000 });
     const pages = [];
     await page.click('#intro-screen [data-intro-page="0"] [data-intro-next]'); // Continue on the opening title
     for (let i = 1; i <= 3; i++) {
-      pages.push(await page.$eval('#intro-screen [data-intro-page="' + i + '"] .title', (n) => n.textContent).catch(() => null));
+      pages.push(await page.$eval('#intro-screen [data-intro-page="' + i + '"] .title', (n) => n.textContent));
       await page.click('#intro-screen [data-intro-page="' + i + '"] ' + (i < 3 ? '[data-intro-next]' : '[data-intro-begin]'));
     }
     await page.waitForFunction(() => !document.getElementById('start-menu').hidden, null, { timeout: 10000 });
     gate('P4', 'Painted introduction (opening title + three pages) intact; Begin opens the Starting Menu', pages.every(Boolean) && pages.length === 3, pages.join('|'));
     await page.click('#start-guided');
-    await waitReady(page, 'starter woodland');
+    await waitReady(page, 'starter woodland', false);
     await page.waitForFunction(() => document.getElementById('tutorial-dock').getAttribute('data-tutorial-active') === 'true', null, { timeout: 15000 });
     const dock = await page.evaluate(() => { const b = document.getElementById('tutorial-dock').getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width }; });
     await page.click('#tutorial-dock-toggle');
@@ -894,53 +757,151 @@ async function phaseTutorial() {
     await page.click('#tutorial-dock-toggle');
     const restored = await page.evaluate(() => document.getElementById('tutorial-dock').getAttribute('data-collapsed'));
     gate('P2', 'Floating tutorial card beside the tools rail over the map; minimise and restore', dock.x < 140 && dock.y < 200 && collapsed === 'true' && restored === 'false', JSON.stringify({ dock, collapsed, restored }));
+    // Wave 4 Stage 1 starts at camera -> observe -> trees -> crop (3 Continue clicks). Verify gold highlight on observe (#stand-chip).
+    await page.click('#tutorial-continue');
+    await page.waitForFunction(() => document.querySelector('#learn-step [data-tutorial-step]')?.dataset.tutorialStep === 'observe', null, { timeout: 15000 });
     const gold = await page.evaluate(() => { const n = document.querySelector('[data-next-action]'); return n ? getComputedStyle(n).outlineColor : null; });
     gate('P3', 'Yellow-gold next-action highlight present', Boolean(gold) && /241, 213, 142/.test(gold), 'outline ' + gold);
-    // Read steps -> crop step.
-    for (let i = 0; i < 2; i++) { await page.click('#tutorial-continue').catch(() => {}); await sleep(400); }
-    // Select the largest living tree in Rack 1 by a store call (presentation selection), then mark it as Crop Tree via the UI button.
-    // Pick the largest living Rack 1 tree whose crown centre is really on screen (not under the floating card), then click it.
+    for (const nextId of ['trees', 'crop']) {
+      await page.click('#tutorial-continue');
+      await page.waitForFunction((id) => document.querySelector('#learn-step [data-tutorial-step]')?.dataset.tutorialStep === id, nextId, { timeout: 15000 });
+    }
+    // Wait for the starter's separate rival search before changing the first Crop designation.
+    await page.waitForSelector('[data-tutorial-step="crop"] #tutorial-example', { timeout: 45000 });
+    // Pick a visible living Rack 1 tree on the real 2.5D WebGL2 stand canvas (not under the floating card), then click it.
+    const findTreePoint25d = (areaId, treeId) => page.evaluate(async ([aid, tid]) => {
+      const st = await import(new URL('multi/store.js', location.href).href);
+      const ad = await import(new URL('multi/map/view25d/adapter.js', location.href).href);
+      const d = ad.getActiveView25dDiagnostics?.();
+      const canvas = document.querySelector('#view25d-host canvas');
+      const a = st.state.view?.areas?.find((x) => x.areaId === aid);
+      const t = a?.trees?.find((x) => x.treeId === tid);
+      if (!d || !canvas || !t) return null;
+      for (const f of [0.75, 0.60, 0.86, 0.48]) {
+        const pt = d.projectWorldToClient(t.xm, (t.elevationM || 0) + (t.heightM || 14) * f, t.zm);
+        if (!pt) continue;
+        for (const [dx, dy] of [[0, 0], [-4, 0], [4, 0], [0, -4], [0, 4]]) {
+          const x = pt.clientX + dx, y = pt.clientY + dy;
+          if (document.elementFromPoint(x, y) !== canvas) continue;
+          const hit = d.hitTestClientPoint(x, y);
+          if (hit && hit.hitKind === 'tree' && hit.areaId === aid && hit.treeId === tid) return { x, y };
+        }
+      }
+      return null;
+    }, [areaId, treeId]);
     const target = await page.evaluate(async () => {
       const st = await import(new URL('multi/store.js', location.href).href);
+      const ad = await import(new URL('multi/map/view25d/adapter.js', location.href).href);
+      const d = ad.getActiveView25dDiagnostics?.();
+      const canvas = document.querySelector('#view25d-host canvas');
       const a = st.state.view.areas[0];
+      if (!d || !canvas) return null;
       for (const t of a.trees.filter((x) => x.isLiving).sort((p, q) => q.dbhCm - p.dbhCm)) {
-        const c = document.querySelector(`#crowns g[data-tree-id="${t.treeId}"] circle.crown`);
-        if (!c) continue;
-        const r = c.getBoundingClientRect();
-        const x = r.x + r.width / 2, y = r.y + r.height / 2;
-        const hit = document.elementFromPoint(x, y);
-        if (hit && hit.closest('#map') && hit.closest(`g[data-tree-id="${t.treeId}"]`)) return { areaId: a.areaId, treeId: t.treeId, x, y };
+        for (const f of [0.75, 0.62, 0.86]) {
+          const pt = d.projectWorldToClient(t.xm, (t.elevationM || 0) + (t.heightM || 14) * f, t.zm);
+          if (!pt) continue;
+          if (document.elementFromPoint(pt.clientX, pt.clientY) !== canvas) continue;
+          const hit = d.hitTestClientPoint(pt.clientX, pt.clientY);
+          if (hit && hit.hitKind === 'tree' && hit.areaId === a.areaId && hit.treeId === t.treeId) {
+            return { areaId: a.areaId, treeId: t.treeId, x: pt.clientX, y: pt.clientY };
+          }
+        }
       }
       return null;
     });
-    if (!target) throw new Error('no clickable Rack 1 tree');
+    if (!target) throw new Error('no clickable Rack 1 tree on 2.5D canvas');
     await page.mouse.click(target.x, target.y);
-    await page.waitForFunction(() => !document.getElementById('inspector-body').hidden, null, { timeout: 10000 }).catch(() => {});
-    await sleep(800);
+    await page.waitForFunction(() => !document.getElementById('inspector-body').hidden, null, { timeout: 10000 });
+    await waitForCompetition(page);
     const gate1 = await page.evaluate(() => ({ gated: Boolean(document.querySelector('.comp-rows.crop-gated')) || Boolean(document.querySelector('.comp-gate-note')),
       fellSelf: !document.getElementById('add-reference-wrap').hidden, crop: document.getElementById('crop-button').textContent }));
     gate('P5/P6', 'Crop-Tree competitor gate before marking; separate "Fell this tree" button', gate1.gated && gate1.fellSelf, JSON.stringify(gate1));
+    await settleReads();
     await page.click('#crop-button');
-    await page.waitForFunction(() => document.querySelector('.comp-rows') && !document.querySelector('.comp-rows.crop-gated'), null, { timeout: 15000 }).catch(() => {});
-    await sleep(1200);
-    const ring = await page.evaluate(() => { const r = document.querySelector('use.crop-ring'); return r ? r.getAttribute('stroke-opacity') : null; });
-    await page.click('#inspect-close').catch(() => {});
-    await sleep(500);
-    const ringSoft = await page.evaluate(() => { const r = document.querySelector('use.crop-ring'); return r ? r.getAttribute('stroke-opacity') : null; });
-    gate('P8', 'Crop-Tree ring 46% when not selected, emphasised when selected', ringSoft === '0.46' && ring !== '0.46', 'selected ' + ring + ', ordinary ' + ringSoft);
+    await page.waitForFunction(() => document.querySelector('.comp-rows') && !document.querySelector('.comp-rows.crop-gated'), null, { timeout: 15000 });
+    await sleep(600);
+    const cropRingState = (tid) => page.evaluate(async (id) => {
+      const ad = await import(new URL('multi/map/view25d/adapter.js', location.href).href);
+      const d = ad.getActiveView25dDiagnostics?.();
+      const entry = (d?.management?.crop || []).find((c) => c.treeId === id);
+      return entry ? { selected: Boolean(entry.selected), opacity: entry.ringOpacity } : null;
+    }, tid);
+    const ringSel = await cropRingState(target.treeId);
+    // Select a different living tree so the Crop Tree becomes unselected and its 2.5D ring softens.
+    const otherTree = await page.evaluate(async (excludeId) => {
+      const st = await import(new URL('multi/store.js', location.href).href);
+      const ad = await import(new URL('multi/map/view25d/adapter.js', location.href).href);
+      const d = ad.getActiveView25dDiagnostics?.();
+      const canvas = document.querySelector('#view25d-host canvas');
+      const a = st.state.view.areas[0];
+      for (const t of a.trees.filter((x) => x.isLiving && x.treeId !== excludeId)) {
+        const pt = d.projectWorldToClient(t.xm, (t.elevationM || 0) + (t.heightM || 14) * 0.72, t.zm);
+        if (!pt || document.elementFromPoint(pt.clientX, pt.clientY) !== canvas) continue;
+        const hit = d.hitTestClientPoint(pt.clientX, pt.clientY);
+        if (hit && hit.hitKind === 'tree' && hit.treeId === t.treeId) return { x: pt.clientX, y: pt.clientY };
+      }
+      return null;
+    }, target.treeId);
+    if (otherTree) { await page.mouse.click(otherTree.x, otherTree.y); await sleep(500); }
+    const ringSoft = await cropRingState(target.treeId);
+    gate('P8', '2.5D Crop-Tree ring emphasised when selected and softened when unselected',
+      Boolean(ringSel && ringSoft && ringSel.selected && ringSel.opacity === 1 && !ringSoft.selected && ringSoft.opacity > 0 && ringSoft.opacity < 1),
+      'selected ' + JSON.stringify(ringSel) + ', ordinary ' + JSON.stringify(ringSoft));
     const snap = await page.evaluate(() => { const p = JSON.parse(localStorage.getItem('ccf.multi.tutorial.v1')); const e = p.lessons['01-reading-releasing']; return e && e.thenSnapshot; });
     note('Then snapshot: tree ' + (snap && snap.treeId) + ', year ' + (snap && snap.then.year) + ', competition ' + JSON.stringify(snap && snap.then.competition) + ', stand ' + JSON.stringify(snap && snap.then.stand));
-    // Thin around it, execute, advance 3 years (API), then read Then vs. Now in Learn.
+    // Drive the real Stage 1 UI steps (first release -> 1 Habitat Tree -> 3 more Rack 1 Crop Trees with rivals -> Extend Rack 2)
+    // so rack1ReleaseLinks populates genuinely and Stage 1 reaches thinning-execute, where Approve carries the gold highlight.
+    const queueOneRivalForSelectedCrop = async () => {
+      await page.waitForFunction(() => Boolean(document.querySelector('#competition-content input[data-draft]:not(:disabled)')), null, { timeout: 15000 });
+      const rivalId = await page.$eval('#competition-content input[data-draft]:not(:disabled)', (el) => el.dataset.draft);
+      await page.click(`#competition-content input[data-draft="${rivalId}"]`);
+      await page.waitForFunction((id) => document.querySelector(`#competition-content input[data-draft="${id}"]`)?.checked &&
+        !document.getElementById('add-form').hidden, rivalId, { timeout: 15000 });
+      const before = (await view(page)).pending.length;
+      await settleReads();
+      await page.click('#add-button');
+      // The report disappears briefly during refresh. A queued rival can remain in the top five as a disabled row.
+      await page.waitForFunction(async ({ id, count }) => {
+        const { state: s } = await import(new URL('multi/store.js', location.href));
+        return !s.busy && !s.batch && s.view.pending.length === count && s.view.pending.some(order => order.treeId === id);
+      }, { id: rivalId, count: before + 1 }, { timeout: 30000 });
+      await waitForCompetition(page);
+      const selectable = await page.locator(`#competition-content input[data-draft="${rivalId}"]:enabled`).count();
+      if (selectable) throw new Error('Pending rival still available to add: ' + rivalId);
+    };
+    await selectTreeViaQuickId(page, target.treeId);
+    await queueOneRivalForSelectedCrop();
+    await page.waitForFunction(() => document.querySelector('#learn-step [data-tutorial-step="habitat"]') !== null, null, { timeout: 12000 });
+    // Pick a Rack 1 living tree not marked Crop/Pending and designate as Habitat Tree via real button.
     let v = await view(page);
-    const comp = await api(page, 'api/multi/competition', { fence: fenceOf(v), areaId: target.areaId, treeId: target.treeId });
-    const competitors = comp.payload && comp.payload.competition ? comp.payload.competition.topFive.map((n) => n.treeId) : [];
-    for (const id of competitors.slice(0, 3)) { const r = await api(page, 'api/multi/pending/add', { fence: fenceOf(v), areaId: target.areaId, treeId: id, reason: 'release' }); v = r.payload.view || await view(page); }
-    // R6: with a lesson running, the Work Plan overlay sits beside the floating card and the gold highlight lands on the real Approve.
-    await page.goto(url);
-    await waitReady(page, 'tutorial with pending release');
+    const plannedSet = () => new Set(v.pending.map((o) => o.treeId));
+    const r1Living = () => v.areas[0].trees.filter((t) => t.isLiving && !v.areas[0].cropTreeIds.includes(t.treeId) && !(v.areas[0].habitatTreeIds || []).includes(t.treeId) && !plannedSet().has(t.treeId)).sort((a, b) => b.dbhCm - a.dbhCm);
+    const habCandidate = r1Living().pop();
+    await selectTreeViaQuickId(page, habCandidate.treeId);
+    await settleReads();
+    await page.click('#habitat-button');
+    await page.waitForFunction(() => !document.documentElement.classList.contains('busy') && document.querySelector('#learn-step [data-tutorial-step="rack1-framework"]') !== null, null, { timeout: 12000 });
+    // Mark 3 more Rack 1 Crop Trees and queue 1 rival each via real UI.
+    for (let k = 0; k < 3; k++) {
+      v = await view(page);
+      const nextCrop = r1Living()[0];
+      await selectTreeViaQuickId(page, nextCrop.treeId);
+      await settleReads();
+      await page.click('#crop-button');
+      await page.waitForFunction(() => !document.documentElement.classList.contains('busy'), null, { timeout: 12000 });
+      await queueOneRivalForSelectedCrop();
+    }
+    await page.waitForFunction(() => document.querySelector('#learn-step [data-tutorial-step="rack2-thinning"]') !== null, null, { timeout: 12000 });
+    // Carry across to Rack 2 via the real Extend tab.
+    await page.click('[data-pane-button="extend"]');
+    await page.waitForFunction(() => { const b = document.getElementById('extend-accept'); return Boolean(b && !b.hidden && !b.disabled); }, null, { timeout: 20000 });
+    await settleReads();
+    await page.click('#extend-accept');
+    await page.waitForFunction(() => !document.documentElement.classList.contains('busy') && document.querySelector('#learn-step [data-tutorial-step="thinning-execute"]') !== null, null, { timeout: 20000 });
+    // R6-c: with Stage 1 at thinning-execute, the Work Plan tab sits beside the floating card and the gold highlight lands on Approve.
     await page.click('[data-pane-button="plan"]');
     await page.waitForFunction(() => document.body.getAttribute('data-plan-overlay') === 'open', null, { timeout: 10000 });
-    await page.waitForFunction(() => document.getElementById('approve').hasAttribute('data-next-action'), null, { timeout: 10000 }).catch(() => {});
+    await page.waitForFunction(() => document.getElementById('approve').hasAttribute('data-next-action'), null, { timeout: 15000 });
     const tut = await page.evaluate(() => {
       const dock = document.getElementById('tutorial-dock').getBoundingClientRect();
       const pane = document.getElementById('pane-plan').getBoundingClientRect();
@@ -952,21 +913,28 @@ async function phaseTutorial() {
     await shot(page, 'tutorial-plan-tab');
     await page.click('[data-pane-button="tree"]');
     v = await view(page);
+    await settleReads();
     const ap = await api(page, 'api/multi/plan/approve', { fence: fenceOf(v) });
-    if (ap.status === 200) { v = ap.payload.view; await api(page, 'api/multi/plan/execute', { fence: fenceOf(v), planId: v.approved.planId, executionKey: v.approved.executionKey }); }
-    for (let i = 0; i < 3; i++) { v = await view(page); await api(page, 'api/multi/year/advance', { fence: fenceOf(v), consentToCancelWork: true }); }
+    if (ap.status !== 200) throw new Error('approve HTTP ' + ap.status);
+    v = ap.payload.view;
+    const receipt = await api(page, 'api/multi/plan/execute', { fence: fenceOf(v), planId: v.approved.planId, executionKey: v.approved.executionKey });
+    if (receipt.status !== 200) throw new Error('execute HTTP ' + receipt.status);
+    for (let i = 0; i < 3; i++) {
+      v = await view(page);
+      const advanced = await api(page, 'api/multi/year/advance', { fence: fenceOf(v), consentToCancelWork: true });
+      if (advanced.status !== 200 || advanced.payload.view.source.ecologicalYear !== i + 1) throw new Error('Failed to advance year ' + (i + 1));
+    }
     await page.goto(url);
     await waitReady(page, 'after 3 years');
-    await page.click('#learn-open');
-    await page.waitForFunction(() => document.querySelector('#learn-then-now [data-then-now="graph"]'), null, { timeout: 15000 }).catch(() => {});
-    // Read the focal tree's current competition so the Now bar can be shown when a genuine Then reading exists.
-    await storeEval(page, `st.state.areaId = ${JSON.stringify(target.areaId)}; return true;`);
+    // Then vs. Now lives in History (#history-then-now) and Results (#learn-then-now). Open History to verify.
+    await page.click('#history-open');
+    await page.waitForFunction(() => document.querySelector('#history-then-now [data-then-now="graph"]'), null, { timeout: 15000 });
     const tn = await page.evaluate(() => {
-      const box = document.getElementById('learn-then-now');
+      const box = document.getElementById('history-then-now');
       const val = (metric, cls) => { const n = box.querySelector(`[data-tn-metric="${metric}"] [data-tn-value="${cls}"]`); return n ? n.textContent : null; };
       return { graph: Boolean(box.querySelector('[data-then-now="graph"]')), table: Boolean(box.querySelector('[data-then-now="table"]')),
         dbhThen: val('dbh', 'tn-then'), dbhNow: val('dbh', 'tn-now'), baThen: val('basal', 'tn-then'), baNow: val('basal', 'tn-now'),
-        comp: box.querySelector('[data-tn-metric="competition"]').textContent, head: box.querySelector('.tn-head').textContent,
+        comp: box.querySelector('[data-tn-metric="competition"]')?.textContent || '', head: box.querySelector('.tn-head')?.textContent || '',
         labels: [...box.querySelectorAll('.tn-label')].map((n) => n.textContent).slice(0, 2) };
     });
     const vNow = await view(page);
@@ -975,36 +943,39 @@ async function phaseTutorial() {
       tn.labels[0] === 'Then · Yr ' + snap.then.year && tn.labels[1] === 'Now · Yr ' + vNow.source.ecologicalYear,
       JSON.stringify(tn).slice(0, 400));
     gate('R12-a', 'Competition: two genuine readings or an honest "not recorded"', snap && (snap.then.competition ? /crowding|Select/.test(tn.comp) : /Earlier competition not recorded/.test(tn.comp)), tn.comp.slice(0, 160));
-    // Select the focal Crop Tree on the map so its CURRENT competition is read, then compare in Learn (two genuine readings).
-    const focalPoint = await page.evaluate((id) => { const c = document.querySelector(`#crowns g[data-tree-id="${id}"] circle.crown`); if (!c) return null;
-      const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, target.treeId);
+    await page.click('#history-close');
+    // Select the focal Crop Tree on the 2.5D canvas so its CURRENT competition is read, then compare in History.
+    const focalPoint = await findTreePoint25d(target.areaId, target.treeId);
     if (focalPoint) await page.mouse.click(focalPoint.x, focalPoint.y);
-    await page.waitForFunction(async (id) => { const st = await import(new URL('multi/store.js', location.href).href); return st.state.competition && st.state.competition.report && st.state.competition.report.targetTreeId === id; }, target.treeId, { timeout: 15000 }).catch(() => {});
-    await page.click('#learn-open');
-    await page.waitForFunction(() => document.querySelector('#learn-then-now [data-tn-metric="competition"] [data-tn-value="tn-now"]'), null, { timeout: 10000 }).catch(() => {});
-    const two = await page.evaluate(async (t) => {
+    await page.waitForFunction(async (id) => { const st = await import(new URL('multi/store.js', location.href).href); return st.state.competition && st.state.competition.report && st.state.competition.report.targetTreeId === id; }, target.treeId, { timeout: 15000 });
+    await page.click('#history-open');
+    await page.waitForFunction(() => document.querySelector('#history-then-now [data-tn-metric="competition"] [data-tn-value="tn-now"]'), null, { timeout: 10000 });
+    const two = await page.evaluate(async () => {
       const st = await import(new URL('multi/store.js', location.href).href);
-      const box = document.getElementById('learn-then-now');
+      const box = document.getElementById('history-then-now');
       const v = (cls) => { const n = box.querySelector(`[data-tn-metric="competition"] [data-tn-value="${cls}"]`); return n ? n.textContent : null; };
       return { then: v('tn-then'), now: v('tn-now'), engineNow: st.state.competition && st.state.competition.report ? st.state.competition.report.currentTotal : null,
         hypothetical: st.state.competition && st.state.competition.report ? st.state.competition.report.hypotheticalTotal : null };
-    }, target);
+    });
     gate('R12-c', 'With the focal tree read now, two genuine current-total readings are compared', snap && snap.then.competition && two.then === snap.then.competition.currentTotal.toFixed(3) && two.now === (two.engineNow !== null ? two.engineNow.toFixed(3) : 'x'),
       JSON.stringify(two));
     await shot(page, 'tutorial-then-now');
+    await page.click('#history-close');
     // Older snapshot without competition (existing progress) still works and is honest.
     await page.evaluate(() => { const p = JSON.parse(localStorage.getItem('ccf.multi.tutorial.v1')); const e = p.lessons['01-reading-releasing']; delete e.thenSnapshot.then.competition; delete e.thenSnapshot.then.stand; localStorage.setItem('ccf.multi.tutorial.v1', JSON.stringify(p)); });
     await page.goto(url);
     await waitReady(page, 'legacy snapshot');
-    await page.click('#learn-open');
-    await page.waitForFunction(() => document.querySelector('#learn-then-now [data-tn-metric="competition"]'), null, { timeout: 15000 }).catch(() => {});
-    const legacy = await page.evaluate(() => { const n = document.querySelector('#learn-then-now [data-tn-metric="competition"]'); return n ? n.textContent : null; });
+    await page.click('#history-open');
+    await page.waitForFunction(() => document.querySelector('#history-then-now [data-tn-metric="competition"]'), null, { timeout: 15000 });
+    const legacy = await page.evaluate(() => { const n = document.querySelector('#history-then-now [data-tn-metric="competition"]'); return n ? n.textContent : null; });
     const legacyStored = await page.evaluate(() => { const p = JSON.parse(localStorage.getItem('ccf.multi.tutorial.v1')); return p.schemaVersion; });
     gate('R12-b', 'Snapshot without a competition baseline shows "Earlier competition not recorded"', /Earlier competition not recorded/.test(legacy || '') && legacyStored === 1, legacy);
+    const overflow = await page.evaluate(noOverflowExpr(W));
+    gate('OV-tutorial', 'Zero horizontal overflow in tutorial phase', overflow.ok, JSON.stringify(overflow));
   } finally { await context.close(); }
 }
 
-// ---------------------------------------------------------------- Deadwood icons (R13–R15) -----------------------------------
+// ---------------------------------------------------------------- Deadwood (R13–R15 in 2.5D stand + Map Key) ----------------
 async function phaseDeadwood() {
   const { context, page } = await newPage(true);
   try {
@@ -1019,40 +990,45 @@ async function phaseDeadwood() {
     await api(page, 'api/multi/economy/disposition', { fence: fenceOf(v), areaId: area.areaId, treeId: fellIds[0], disposition: 'LeaveAsDeadwood' });
     v = await view(page);
     const ap = await api(page, 'api/multi/plan/approve', { fence: fenceOf(v) });
-    if (ap.status === 200) { v = ap.payload.view; await api(page, 'api/multi/plan/execute', { fence: fenceOf(v), planId: v.approved.planId, executionKey: v.approved.executionKey }); }
+    if (ap.status !== 200) throw new Error('approve HTTP ' + ap.status);
+    v = ap.payload.view;
+    const receipt = await api(page, 'api/multi/plan/execute', { fence: fenceOf(v), planId: v.approved.planId, executionKey: v.approved.executionKey });
+    if (receipt.status !== 200) throw new Error('execute HTTP ' + receipt.status);
     v = await view(page);
     while (v.source.ecologicalYear < 20) { const adv = await api(page, 'api/multi/year/advance', { fence: fenceOf(v), consentToCancelWork: true }); v = adv.payload.view; }
     await page.goto(url);
     await waitReady(page, 'deadwood Year 20');
-    await sleep(2500); // async art loads (crowns, icons, the old deadwood picture) settle
-    const d = await page.evaluate(() => {
-      const snagUses = [...document.querySelectorAll('#crowns use.snag-branches')];
-      const stems = [...document.querySelectorAll('#crowns use.snag-stem')];
-      const stumps = [...document.querySelectorAll('#crowns path.dw-stump-cut')];
-      const logs = [...document.querySelectorAll('#deadwood g.log')];
+    await sleep(1500);
+    const d = await page.evaluate(async () => {
+      const ad = await import(new URL('multi/map/view25d/adapter.js', location.href).href);
+      const st = await import(new URL('multi/store.js', location.href).href);
+      const diag = ad.getActiveView25dDiagnostics?.();
       const sym = document.getElementById('ccf-standing-dead');
-      const snagSmaller = snagUses.every((u) => Number(u.getAttribute('data-snag-reach-m')) < Number(u.getAttribute('data-crown-radius-m')) || Number(u.getAttribute('data-crown-radius-m')) < 0.5);
-      const deadGroups = [...document.querySelectorAll('#crowns g.s-NaturalDead')];
-      const deadShadows = deadGroups.filter((g) => g.querySelector('circle[fill="url(#canopy-shadow)"]')).length;
-      const crossMarks = document.querySelectorAll('.stump-x').length;
-      const logDims = logs.slice(0, 5).map((g) => ({ d: g.getAttribute('data-stem-diameter-m'), l: g.getAttribute('data-length-m'), src: g.getAttribute('data-length-source'), bearing: g.getAttribute('data-wind-bearing') }));
-      const ids = logs.map((g) => g.getAttribute('data-deadwood-id'));
-      return { snags: snagUses.length, stems: stems.length, stumps: stumps.length, logs: logs.length, symbolHasImage: Boolean(sym.querySelector('image, use[href="#ccf-deadwood"]')), artSource: sym.getAttribute('data-art-source'),
-        snagSmaller, deadShadows, crossMarks, logDims, dupLogs: ids.length - new Set(ids).size,
-        stumpD: stumps.slice(0, 3).map((s) => s.getAttribute('data-stem-diameter-m')), stemD: stems.slice(0, 3).map((s) => s.getAttribute('data-stem-diameter-m')),
-        reach: snagUses.slice(0, 3).map((s) => [s.getAttribute('data-snag-reach-m'), s.getAttribute('data-crown-radius-m')]),
-        windLogs: logs.filter((g) => g.hasAttribute('data-wind-bearing')).length, decayStaged: logs.filter((g) => /dw-stage-/.test(g.getAttribute('class'))).length,
-        dimsUnavailable: document.querySelectorAll('[data-stem-dims="unavailable"]').length,
-        ringOpacity: [...document.querySelectorAll('use.crop-ring')].map((r) => r.getAttribute('stroke-opacity')) };
+      const visibleIds = new Set(st.visibleLaneIds(st.allAreas(), st.state.areaId, st.state.singleLaneMode, window.innerWidth));
+      let standing = 0, fallen = 0, broken = 0, felledCount = 0;
+      for (const a of st.state.stage4.areas) {
+        if (!visibleIds.has(a.areaId)) continue;
+        felledCount += (st.state.scenes[a.areaId] || []).filter((i) => i.status === 'Felled').length;
+        for (const r of a.canopy.fallenDeadwood) {
+          if (!r.life) continue;
+          if (r.life.stage === 'CompleteBreakdown') { broken++; continue; }
+          if (r.life.posture === 'Standing') standing++;
+          if (r.life.posture === 'Fallen') fallen++;
+        }
+      }
+      return {
+        mounted: Boolean(diag?.mounted),
+        counts: diag?.counts || null,
+        zoom: diag?.camera?.zoom || null,
+        symbolHasImage: Boolean(sym && sym.querySelector('image, use[href="#ccf-deadwood"]')),
+        artSource: sym ? sym.getAttribute('data-art-source') : null,
+        engine: { visibleRacks: visibleIds.size, felledCount, standing, fallen, broken },
+      };
     });
-    const st4 = await storeEval(page, `const s = st.state.stage4; const a = s.areas.find((x) => x.areaId === st.state.areaId); const tr = st.state.view.areas.find((x) => x.areaId === st.state.areaId).trees;
-      const byId = new Map(tr.map((t) => [t.treeId, t]));
-      const felled = st.state.scenes[st.state.areaId].filter((i) => i.status === 'Felled').map((i) => [i.treeId, byId.get(i.treeId).dbhCm]);
-      const dead = a.canopy.fallenDeadwood.map((r) => r.life ? r.life.posture + ':' + r.life.stage : 'none');
-      return { felled, standing: dead.filter((x) => x.startsWith('Standing')).length, fallen: dead.filter((x) => x.startsWith('Fallen')).length, broken: dead.filter((x) => x.endsWith('CompleteBreakdown')).length };`);
-    note('engine deadwood in focused rack: ' + JSON.stringify(st4));
-    gate('R13-a', 'Option E snag stays vector after async art load (no deadwood picture substitution)', !d.symbolHasImage && d.artSource === null && d.snags > 0, 'snags ' + d.snags + ', image in symbol ' + d.symbolHasImage);
-    // Repair 1 (F-004): the snag silhouette is measurably irregular (no near-equal angular spacing or limb lengths).
+    note('2.5D deadwood diagnostics at Year 20: ' + JSON.stringify(d));
+    gate('R13-a', 'Option E snag legend symbol stays vector (no deadwood picture substitution) and 2.5D stand draws snags',
+      !d.symbolHasImage && d.artSource === null && d.mounted && d.counts && d.counts.snags > 0, JSON.stringify({ snags: d.counts?.snags, symbolHasImage: d.symbolHasImage }));
+    // Repair 1 (F-004): the snag silhouette in the Map Key symbol sheet is measurably irregular.
     const limbs = await page.evaluate(() => [...document.querySelectorAll('#ccf-standing-dead path.snag-limb')].map((p) => {
       const nums = p.getAttribute('d').match(/-?\d+(\.\d+)?/g).map(Number); const x = nums[nums.length - 2], y = nums[nums.length - 1];
       return { angle: Math.atan2(y, x) * 180 / Math.PI, length: Math.hypot(x, y) }; }));
@@ -1069,88 +1045,67 @@ async function phaseDeadwood() {
       deadwoodSymbol: Boolean(document.getElementById('ccf-deadwood')) }));
     const pngFetches = summary.requests.filter((u) => /icons\/deadwood\.png/.test(u)).length;
     gate('F006', 'No icons/deadwood.png fetch and no #ccf-log reference', pngFetches === 0 && !legacy.ccfLog && !legacy.deadwoodSymbol, 'deadwood.png requests ' + pngFetches + ', ' + JSON.stringify(legacy));
-    gate('R14-a', 'Snag footprint smaller than the former crown, no snag shadow, no stump cross', d.snagSmaller && d.deadShadows === 0 && d.crossMarks === 0, 'reach/crown ' + JSON.stringify(d.reach) + ', shadows ' + d.deadShadows + ', crosses ' + d.crossMarks);
-    const stumpOk = st4.felled.length > 0 && d.stumps >= st4.felled.length && d.stumpD.length > 0;
-    const sample = st4.felled.length ? (st4.felled[0][1] / 100).toFixed(3) : null;
-    gate('R14-b', 'Stump width = recorded stem diameter (dbhCm/100)', stumpOk && d.stumpD.includes(sample), 'stumps ' + d.stumps + ', first felled dbh→m ' + sample + ', drawn ' + JSON.stringify(d.stumpD));
-    gate('R14-c', 'Fallen stems use recorded diameter and the disclosed height proxy; wind direction kept; no duplicates', d.logs > 0 && d.logDims.every((x) => x.d && x.l && x.src === 'height-proxy') && d.dupLogs === 0 && d.windLogs > 0,
-      'logs ' + d.logs + ', wind-rotated ' + d.windLogs + ', decay-staged ' + d.decayStaged + ', sample ' + JSON.stringify(d.logDims.slice(0, 2)));
-    // Exact set comparison over every rack drawn on the map: drawn snag tree IDs = active Standing records, drawn log IDs =
-    // active Fallen records (CompleteBreakdown excluded), each exactly once.
-    const ghost = await page.evaluate(async () => {
-      const st = await import(new URL('multi/store.js', location.href).href);
-      const drawnAreas = new Set([...document.querySelectorAll('#crowns g[data-tree-id]')].map((g) => g.getAttribute('data-area-id') || st.state.areaId));
-      const standing = new Set(); const fallen = new Set(); let broken = 0;
-      for (const a of st.state.stage4.areas) {
-        if (!drawnAreas.has(a.areaId)) continue;
-        for (const r of a.canopy.fallenDeadwood) {
-          if (!r.life) continue;
-          if (r.life.stage === 'CompleteBreakdown') { broken++; continue; }
-          if (r.life.posture === 'Standing') standing.add(r.treeId);
-          if (r.life.posture === 'Fallen') fallen.add(r.deadwoodId);
-        }
-      }
-      const snagIds = [...document.querySelectorAll('#crowns use.snag-branches')].map((u) => u.closest('g[data-tree-id]').getAttribute('data-tree-id'));
-      const logIds = [...document.querySelectorAll('#deadwood g.log')].map((g) => g.getAttribute('data-deadwood-id'));
-      const same = (arr, set) => arr.length === set.size && new Set(arr).size === arr.length && arr.every((x) => set.has(x));
-      return { racks: drawnAreas.size, standing: standing.size, fallen: fallen.size, broken, snags: snagIds.length, logs: logIds.length, snagsMatch: same(snagIds, standing), logsMatch: same(logIds, fallen) };
-    });
-    gate('R14-d', 'Snags/logs drawn exactly once per active record; fully decayed records draw nothing', ghost.snagsMatch && ghost.logsMatch && d.dimsUnavailable === 0,
-      JSON.stringify(ghost) + ', unavailable dims ' + d.dimsUnavailable);
+    gate('R14-a', '2.5D deadwood draws stumps, snags and fallen logs from engine records',
+      Boolean(d.counts && d.counts.stumps === d.engine.felledCount && d.counts.snags === d.engine.standing && d.counts.fallenLogs === d.engine.fallen && d.counts.stumps >= 3 && d.counts.fallenLogs > 0),
+      JSON.stringify({ drawn: { stumps: d.counts?.stumps, snags: d.counts?.snags, fallenLogs: d.counts?.fallenLogs }, engine: d.engine }));
     await shot(page, 'deadwood-map-fit');
-    // Zoom: world geometry scales with the map (screen length of a log grows), and zoom controls work.
-    const measure = () => page.evaluate(() => { const g = document.querySelector('#deadwood g.log path.dw-log-stem'); const s = document.querySelector('#crowns use.snag-stem');
-      return { log: g ? Math.max(g.getBoundingClientRect().width, g.getBoundingClientRect().height) : null, stem: s ? s.getBoundingClientRect().width : null }; });
-    const m0 = await measure();
-    for (let i = 0; i < 3; i++) { await page.click('#zoom-in'); await sleep(250); }
-    const m1 = await measure();
-    gate('R14-e', 'Deadwood scales with zoom (zoom controls work)', m0.log && m1.log > m0.log * 1.5 && m1.stem > m0.stem * 1.5, 'log px ' + (m0.log || 0).toFixed(1) + ' → ' + (m1.log || 0).toFixed(1) + ', stem px ' + (m0.stem || 0).toFixed(1) + ' → ' + (m1.stem || 0).toFixed(1));
-    // Zoomed inspection screenshot centred on a snag.
-    await page.evaluate(() => { const s = document.querySelector('#crowns use.snag-stem'); if (s) s.scrollIntoView(); });
+    // Zoom controls zoom the 2.5D camera over the deadwood stand cleanly.
+    const zoomBefore = d.zoom;
+    for (let i = 0; i < 3; i++) { await page.click('#zoom-in'); await sleep(200); }
+    const zoomAfter = await page.evaluate(async () => (await import(new URL('multi/map/view25d/adapter.js', location.href).href)).getActiveView25dDiagnostics?.()?.camera?.zoom || null);
+    gate('R14-e', '2.5D zoom controls increase camera zoom over the deadwood stand', Boolean(zoomBefore && zoomAfter && zoomAfter > zoomBefore * 1.2), 'zoom ' + zoomBefore + ' → ' + zoomAfter);
     await shot(page, 'deadwood-map-zoomed');
-    // Repair 1 (F-004 evidence): maximum zoom, then a 260 × 260 px crop centred on an on-screen snag.
-    for (let i = 0; i < 6; i++) { await page.click('#zoom-in').catch(() => {}); await sleep(200); }
-    const snagBox = await page.evaluate(() => {
-      for (const s of document.querySelectorAll('#crowns use.snag-branches')) {
-        const r = s.getBoundingClientRect(); const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
-        if (cx > 150 && cy > 200 && cx < innerWidth - 450 && cy < innerHeight - 200) return { cx, cy, w: r.width };
-      }
-      return null;
+    // Demo 1 scope boundary: Habitat lens is hidden by data-scope-hide="demo1", while Woodland and Regeneration keep deadwood.
+    const habitatHidden = await page.evaluate(() => {
+      const btn = document.querySelector('[data-lens-btn="habitat"]');
+      return Boolean(btn && getComputedStyle(btn).display === 'none');
     });
-    if (snagBox) {
-      const file = join(out, tag + '-deadwood-snag-detail.png');
-      await page.screenshot({ path: file, clip: { x: Math.max(0, snagBox.cx - 130), y: Math.max(0, snagBox.cy - 130), width: 260, height: 260 } });
-      summary.screenshots.push(file);
-      note('snag detail crop: branch footprint ' + snagBox.w.toFixed(0) + ' px wide at maximum zoom');
-    } else note('snag detail crop: no snag fully on screen at maximum zoom');
-    // Habitat lens still works.
-    await page.click('[data-lens-btn="habitat"]');
-    await sleep(500);
-    const habitat = await page.evaluate(() => ({ lens: document.getElementById('workspace').getAttribute('data-lens'), snags: document.querySelectorAll('#crowns use.snag-branches').length, logs: document.querySelectorAll('#deadwood g.log').length }));
-    gate('R14-f', 'Habitat lens keeps deadwood symbols', habitat.lens === 'habitat' && habitat.snags > 0 && habitat.logs > 0, JSON.stringify(habitat));
-    await shot(page, 'deadwood-habitat-lens');
+    await page.click('[data-lens-btn="regeneration"]');
+    await sleep(400);
+    const regenDeadwood = await page.evaluate(async () => {
+      const ad = await import(new URL('multi/map/view25d/adapter.js', location.href).href);
+      const c = ad.getActiveView25dDiagnostics?.()?.counts;
+      return { lens: document.querySelector('[data-lens-btn][aria-pressed=true]')?.getAttribute('data-lens-btn'), snags: c?.snags || 0, logs: c?.fallenLogs || 0 };
+    });
+    gate('R14-f', 'Demo 1 hides Habitat lens; Regeneration lens keeps 2.5D deadwood', habitatHidden && regenDeadwood.lens === 'regeneration' && regenDeadwood.snags > 0 && regenDeadwood.logs > 0, JSON.stringify({ habitatHidden, regenDeadwood }));
     await page.click('#zoom-fit');
     await page.click('[data-lens-btn="woodland"]');
-    // Single-rack focus and legend.
+    // Single-rack focus and Map Key legend.
     await page.keyboard.press('m');
-    await sleep(1500);
-    const single = await page.evaluate(() => ({ snags: document.querySelectorAll('#crowns use.snag-branches').length, stumps: document.querySelectorAll('#crowns path.dw-stump-cut').length, mode: document.getElementById('lane-mode-toggle').getAttribute('aria-pressed') }));
-    gate('R15-a', 'Single-rack and multi-rack maps both draw the new symbols', single.snags > 0 && d.snags > 0, 'multi-rack snags ' + d.snags + ', single-rack ' + JSON.stringify(single));
+    await sleep(1000);
+    const single = await page.evaluate(async () => {
+      const ad = await import(new URL('multi/map/view25d/adapter.js', location.href).href);
+      const c = ad.getActiveView25dDiagnostics?.()?.counts;
+      return { snags: c?.snags || 0, stumps: c?.stumps || 0, groundAreas: c?.groundAreas || 0, mode: document.getElementById('lane-mode-toggle').getAttribute('aria-pressed') };
+    });
+    gate('R15-a', 'Single-rack and multi-rack 2.5D maps both draw snags and stumps', single.mode === 'true' && single.groundAreas === 1 && single.stumps >= 3 && d.counts.snags > 0, JSON.stringify(single));
     await page.keyboard.press('m');
-    await sleep(1200);
+    await sleep(900);
+    if (await page.evaluate(() => document.getElementById('map-key-panel').hidden)) await page.click('#map-key-toggle');
     await page.click('#legend-toggle');
     await sleep(400);
     const legend = await page.evaluate(() => ({ snag: Boolean(document.querySelector('#legend use.snag-branches')), stump: Boolean(document.querySelector('#legend path.dw-stump-cut')), log: Boolean(document.querySelector('#legend path.dw-log-stem')) }));
-    gate('R15-b', 'Legend shows the new snag, stump and fallen-stem samples', legend.snag && legend.stump && legend.log, JSON.stringify(legend));
+    gate('R15-b', 'Map Key legend shows snag, stump and fallen-stem samples', legend.snag && legend.stump && legend.log, JSON.stringify(legend));
     await shot(page, 'deadwood-legend');
+    const ovDead = await page.evaluate(noOverflowExpr(W));
+    gate('OV-deadwood', 'Zero horizontal overflow in Deadwood phase', ovDead.ok, JSON.stringify(ovDead));
   } finally { await context.close(); }
 }
 
 const PHASES = { plan: phasePlan, history: phaseHistory, tutorial: phaseTutorial, deadwood: phaseDeadwood };
-for (const p of phases) {
-  try { await PHASES[p](); } catch (error) { gate(p + '-FATAL', 'phase ' + p + ' completed', false, String(error && error.stack || error).split('\n').slice(0, 3).join(' | ')); }
-}
-await browser.close();
+try {
+  for (const phase of phases) {
+    try {
+      if (args.url) await PHASES[phase]();
+      else await withFreshServer(async ({ url: serverUrl }) => {
+        url = serverUrl;
+        await PHASES[phase]();
+      }, { label: 'ui-redesign-' + phase + '-' + tag });
+    } catch (error) {
+      gate(phase + '-FATAL', 'phase ' + phase + ' completed', false, String(error.stack || error).split('\n').slice(0, 6).join(' | '));
+    }
+  }
+} finally { await browser.close(); }
 // Repair 1 (F-003): nothing is filtered away. Entries are classified; only unexpected ones fail the gate.
 const expectedConsole = summary.console.filter((c) => c.window);
 const unexpectedConsole = summary.console.filter((c) => !c.window);

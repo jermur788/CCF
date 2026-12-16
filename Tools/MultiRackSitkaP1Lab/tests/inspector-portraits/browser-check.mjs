@@ -198,7 +198,7 @@ async function standTrees() {
 try {
   await mkdir(output, { recursive: true });
   const address = await launchServer();
-  browser = await chromium.launch({ executablePath: process.env.BROWSER, headless: true,
+  browser = await chromium.launch({ executablePath: process.env.BROWSER, headless: true, chromiumSandbox: true,
     args: ['--use-angle=gl', '--ignore-gpu-blocklist'] });
   page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
   page.setDefaultTimeout(15000);

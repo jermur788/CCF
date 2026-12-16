@@ -1,10 +1,13 @@
-// Shared artwork, Work Plan status and rack navigation in the woodland stand view. Runs over Edge CDP.
+// Shared artwork, Work Plan status and rack navigation in the woodland stand view. Runs over Chromium CDP.
 'use strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+import { enterDefaultWoodland, closeStartMenuToWoodland, startMenuState, revealFor } from '../shared/start-menu.mjs';
+import { defaultChromiumExecutable, chromiumLaunchArgs, withFreshServer, noOverflowExpr } from '../shared/chromium-boot.mjs';
 import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const args = process.argv.slice(2);
@@ -12,22 +15,20 @@ const opt = (name, fallback = null) => {
   const i = args.indexOf('--' + name);
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
-const mode = opt('mode', 'main');
+let mode = opt('mode', null);
 const slotName = opt('slot', 'crownui-v3');
-const url = opt('url');
+let url = opt('url');
 const out = opt('out', '.');
-const gpu = opt('gpu', '0') === '1';
-// CROWNUI_HEADED=1 (repair cycle 2, F1 evidence): a normal headed Edge window instead of headless. It asks for an off-screen
-// position (CROWNUI_WINDOW_POS, default -2600,0; Edge may clamp it back onto a display) with occlusion throttling off so the
-// window keeps presenting frames. The run logs the window's real position and visibility. Used with --gpu 1.
+mkdirSync(out, { recursive: true });
+const gpu = opt('gpu', '1') !== '0';
 const headed = process.env.CROWNUI_HEADED === '1';
-const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const EDGE = defaultChromiumExecutable();
 const expectedPath = join(out, 'crownui-expected.json');
 let vpLabel = '[1920x1080]';
 let failures = 0;
 const log = (line) => console.log(line);
 function check(ok, title) {
-  log(`${ok ? 'PASS' : 'FAIL'} ${vpLabel} ${mode}: ${title}`);
+  log(`${ok ? 'PASS' : 'FAIL'} ${vpLabel} ${mode || 'standalone'}: ${title}`);
   if (!ok) failures++;
 }
 
@@ -74,21 +75,22 @@ async function freePort() {
 
 async function launch(width, height) {
   const port = await freePort();
-  const profile = join(tmpdir(), 'ccf-crownui-edge-' + process.pid + '-' + Date.now());
+  const profile = join(tmpdir(), 'ccf-crownui-chromium-' + process.pid + '-' + Date.now());
   mkdirSync(profile, { recursive: true });
-  const modeArgs = headed
-    ? ['--window-position=' + (process.env.CROWNUI_WINDOW_POS || '-2600,0'), '--disable-features=CalculateNativeWinOcclusion',
-      '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding']
-    : ['--headless=new'];
-  const child = spawn(EDGE, [...modeArgs, ...(gpu ? [] : ['--disable-gpu']), '--no-first-run', '--no-default-browser-check',
-    '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1', `--window-size=${width},${height}`,
-    '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore', detached: false });
+  const baseArgs = headed
+    ? ['--window-position=' + (process.env.CROWNUI_WINDOW_POS || '-2600,0'),
+      '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+      '--hide-scrollbars', '--force-device-scale-factor=1', `--window-size=${width},${height}`]
+    : chromiumLaunchArgs(width, height, { gpu });
+  const child = spawn(EDGE, [...baseArgs, '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank'],
+    { stdio: 'ignore', detached: false });
   let target = null;
   for (let attempt = 0; attempt < 200 && !target; attempt++) {
     await new Promise((r) => setTimeout(r, 100));
     try { target = (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()).find((t) => t.type === 'page'); } catch { /* wait */ }
   }
-  if (!target) { try { child.kill('SIGKILL'); } catch { /* ignore */ } throw new Error('Edge did not expose a page target'); }
+  if (!target) { try { child.kill('SIGKILL'); } catch { /* ignore */ } throw new Error('Chromium did not expose a page target'); }
   return { cdp: await Cdp.connect(target.webSocketDebuggerUrl), child, profile };
 }
 
@@ -116,6 +118,7 @@ async function setViewport(cdp, w, h) {
 }
 async function click(cdp, selector) {
   await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'idle before ' + selector, 15000);
+  await revealFor(cdp, selector);
   await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: 'center', inline: 'nearest' })`);
   await sleep(80);
   const rect = await evaluate(cdp, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null;
@@ -183,6 +186,16 @@ function makeAuditor(cdp) {
 }
 
 async function waitReady(cdp, what) {
+  await dismissIntroOpening(cdp);
+  await waitFor(cdp, `(Boolean(document.querySelector('#view25d-host canvas')) ||
+    document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true') &&
+    !document.documentElement.classList.contains('busy')`, what + ': workspace ready', 40000);
+  const blank = await evaluate(cdp, "document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true'");
+  if (blank) {
+    await enterDefaultWoodland(cdp);
+  } else if ((await startMenuState(cdp)).open) {
+    await closeStartMenuToWoodland(cdp);
+  }
   await waitFor(cdp, `Boolean(document.querySelector('#view25d-host canvas')) &&
     !document.documentElement.classList.contains('busy')`, what + ': map drawn', 40000);
 }
@@ -193,6 +206,10 @@ async function waitArt(cdp) {
 async function reread(cdp, what) {
   await click(cdp, '#reread');
   await waitReady(cdp, what);
+  if (await evaluate(cdp, "Boolean(document.getElementById('details-dialog')?.open)")) {
+    await click(cdp, '#details-close');
+    await waitFor(cdp, "!document.getElementById('details-dialog')?.open", 'details closed after reread');
+  }
 }
 async function navigate(cdp, what) {
   await cdp.send('Page.navigate', { url });
@@ -234,14 +251,17 @@ async function rackLayout(cdp, n, label) {
       minimapVisible: Boolean(mm && !mm.hidden && mm.getBoundingClientRect().width > 0),
       minimapRacks: mm ? mm.querySelectorAll('[data-minimap-lane]').length : 0,
       minimapLabels: mm ? [...mm.querySelectorAll('.minimap-label')].map((t) => t.textContent) : [],
-      chips: [...document.querySelectorAll('#area-switch .area-name')].map((e) => e.textContent),
+      rackButtons: [...document.querySelectorAll('#rack-selector [data-rack-focus]')].map((e) => e.getAttribute('aria-label')),
+      stripNames: [...document.querySelectorAll('#area-cards .lane-strip-name')].map((e) => e.textContent),
       toggleVisible: Boolean(toggle && !toggle.hidden), toggleText: toggle ? toggle.textContent : '',
       subtitle: document.getElementById('map-subtitle')?.textContent || '' }; })()`);
   const expectNames = Array.from({ length: n }, (_, i) => 'Rack ' + (i + 1));
   const neighboursOk = r.drawnRacks === r.vis.length && r.vis.includes(r.focused);
+  const namesOk = JSON.stringify(r.rackButtons) === JSON.stringify(expectNames) &&
+    JSON.stringify(r.stripNames) === JSON.stringify(expectNames);
   check(r.n === n && neighboursOk && r.minimapVisible && r.minimapRacks === n &&
-    JSON.stringify(r.chips) === JSON.stringify(expectNames) && r.toggleVisible === (n >= 2),
-    `D3 ${label}: ${n}-rack woodland shows the focused rack + neighbours (${JSON.stringify(r.vis)} around ${r.focusedName}), mini-map ${r.minimapRacks} racks, chips ${JSON.stringify(r.chips)}`);
+    namesOk && r.toggleVisible === (n >= 2),
+    `D3 ${label}: ${n}-rack woodland draws ${r.drawnRacks}/${r.vis.length} racks around ${r.focusedName}, mini-map ${r.minimapRacks} racks, selector ${JSON.stringify(r.rackButtons)}`);
   return r;
 }
 
@@ -251,12 +271,12 @@ async function minimapJump(cdp, areaId, label) {
   await waitReady(cdp, 'after jump');
   const r = await evaluate(cdp, `(async () => { const st = ${STORE}; return {
     focused: st.state.areaId, name: st.rackName(st.state.areaId),
-    chipPressed: document.querySelector('#area-switch [data-area="' + st.state.areaId + '"]')?.getAttribute('aria-pressed'),
+    rackPressed: document.querySelector('#rack-selector [data-rack-focus="' + st.state.areaId + '"]')?.getAttribute('aria-pressed'),
     minimapActive: document.querySelector('#woodland-minimap .minimap-lane.active')?.getAttribute('data-minimap-lane'),
     rows: document.getElementById('rows-shown')?.textContent || '' }; })()`);
-  check(r.focused === areaId && r.chipPressed === 'true' && r.minimapActive === areaId &&
+  check(r.focused === areaId && r.rackPressed === 'true' && r.minimapActive === areaId &&
     r.rows.includes(r.name),
-    `D3 ${label}: mini-map click focuses ${r.name} (chip pressed, map + mini-map + tree table in sync: "${r.rows}")`);
+    `D3 ${label}: mini-map click focuses ${r.name} (rack selector pressed, map + mini-map + tree table in sync: "${r.rows}")`);
 }
 
 async function artChecks(cdp, audit) {
@@ -326,35 +346,50 @@ async function spotAndClearChecks(cdp) {
 async function workPlanCycle(cdp) {
   const view = await currentView(cdp);
   const st = await evaluate(cdp, `(async () => { const st = ${STORE}; return { areaIdx: st.state.view.areas.findIndex((a) => a.areaId === st.state.areaId), areaId: st.state.areaId,
-    cells: st.state.ecology ? st.state.ecology.cellsCompact.filter((r) => r[7] > 0).slice(0, 3) : [] }; })()`);
+    cells: st.state.ecology ? st.state.ecology.cellsCompact : [] }; })()`);
   const area = view.areas.find((a) => a.areaId === st.areaId);
   const tree = area.trees.find((t) => t.isLiving && !t.isCrop);
   const add = await fetchJson(cdp, 'api/multi/pending/add', { fence: fenceOf(view), areaId: st.areaId, treeId: tree.treeId, reason: 'CrownUI check' });
-  const cellRow = st.cells.find((r) => r[0] === st.areaIdx);
+  const cellRow = st.cells.find((r) => r[0] === st.areaIdx && r[7] > 0) || st.cells.find((r) => r[0] === st.areaIdx);
   let clear = { status: 0 };
   if (cellRow) {
     const v2 = await currentView(cdp);
     clear = await fetchJson(cdp, 'api/multi/clear/add', { fence: fenceOf(v2), areaId: st.areaId, column: cellRow[1], row: cellRow[2] });
   }
-  check(add.status === 200, `D1 setup: a Pending Fell queued on ${tree.treeId} (HTTP ${add.status}); ClearUndergrowth on a seedling cell (HTTP ${clear.status})`);
+  check(add.status === 200 && clear.status === 200, `D1 setup: a Pending Fell queued on ${tree.treeId} (HTTP ${add.status}); ClearUndergrowth on a ground cell (HTTP ${clear.status})`);
   await reread(cdp, 'after queuing work');
-  await click(cdp, '#view-plan');
-  await sleep(300);
-  const pend = await evaluate(cdp, `(() => ({
-    pills: [...document.querySelectorAll('.wp-pill')].map((p) => ({ icon: p.getAttribute('data-action-icon'), text: p.textContent.trim() })),
-    glyphs: /[☑✂]/.test((document.getElementById('side')?.innerText || '') + (document.getElementById('map-key-panel')?.innerText || '')) }))()`);
-  const fellPill = pend.pills.find((p) => p.icon === 'ccf-action-fell');
-  check(Boolean(fellPill) && fellPill.text.includes('PENDING'),
-    `D1 Pending Fell: Work Plan row uses #ccf-action-fell + "PENDING" chip (${JSON.stringify(fellPill)})`);
-  check(!pend.glyphs, 'D1 no placeholder status glyphs (◷P / ✓A / ☑ / ✂) in the side panel, legend or map badges');
-  await actionControlIcons(cdp, 'Work Plan remove controls (Fell, Clear Undergrowth)', [
-    [`[data-remove="${tree.treeId}"]`, 'ccf-action-fell'],
-    ...(clear.status === 200 ? [['[data-clear-remove]', 'ccf-action-clear']] : []),
-  ]);
+  await click(cdp, '[data-pane-button="plan"]');
+  await sleep(250);
+  if (await evaluate(cdp, `(() => { const s = document.getElementById('pending-orders-summary'); const d = s?.closest('details'); return Boolean(s && d && !d.open && s.getBoundingClientRect().height > 0); })()`)) {
+    await click(cdp, '#pending-orders-summary');
+  }
+  await sleep(250);
+  // The compact Fell table carries the action icon and the navigator carries the order status.
+  const readOrder = (state) => evaluate(cdp, `(() => {
+    const row = document.querySelector('[data-plan-table="${state}"] [data-plan-row="${tree.treeId}"]');
+    const remove = row?.querySelector('[data-remove]');
+    return {
+      icon: row?.querySelector('.wp-${state} use')?.getAttribute('href'),
+      status: document.querySelector('#plan-commit-status')?.dataset.planState,
+      chip: document.querySelector('[data-nav-work-tree="${tree.treeId}"] .wp-${state}')?.textContent,
+      remove: remove ? { name: remove.getAttribute('aria-label'), label: remove.querySelector('.plan-remove-word')?.textContent,
+        glyph: remove.querySelector('[aria-hidden=true]')?.textContent } : null,
+      placeholders: /[☑✂]/.test(document.getElementById('side').innerText + document.getElementById('map-key-panel').innerText)
+    };
+  })()`);
+  const pend = await readOrder('pending');
+  check(pend.icon === '#ccf-action-fell' && pend.status === 'draft' && pend.chip?.includes('PENDING'),
+    `D1 Pending Fell table icon, draft status and PENDING chip ${JSON.stringify(pend)}`);
+  check(!pend.placeholders, 'D1 no placeholder status glyphs in the side panel or Map Key');
+  check(pend.remove?.name.startsWith('Remove from Work Plan: R') && pend.remove.label === 'Remove' && pend.remove.glyph === '×',
+    'F6 Fell row uses a labelled Remove button with a decorative cross');
+  await actionControlIcons(cdp, 'Clear Undergrowth remove control', [['[data-clear-remove]', 'ccf-action-clear']]);
   await shot(cdp, 'pending');
   await click(cdp, '#approve');
-  await waitFor(cdp, "[...document.querySelectorAll('.wp-pill')].some((p) => p.textContent.includes('APPROVED'))", 'approved chips');
-  check(await evaluate(cdp, "Boolean(document.querySelector('.wp-status-approved'))"), 'D1 Approved: Work Plan shows the APPROVED chip');
+  await waitFor(cdp, "document.querySelector('#plan-commit-status')?.dataset.planState === 'approved'", 'approved plan');
+  const approved = await readOrder('approved');
+  check(approved.icon === '#ccf-action-fell' && approved.chip?.includes('APPROVED') && !approved.remove,
+    `D1 Approved Fell table icon and APPROVED chip, editing locked ${JSON.stringify(approved)}`);
   await shot(cdp, 'approved');
   await click(cdp, '#execute');
   // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
@@ -366,6 +401,7 @@ async function workPlanCycle(cdp) {
 }
 
 async function syntheticRackChecks(cdp) {
+  // Wave 2: stand view draws every rack together unless single-rack focus is on (store.js visibleLaneIds).
   const r = await evaluate(cdp, `(async () => { const st = ${STORE};
     const mk = (n) => Array.from({ length: n }, (_, i) => ({ areaId: 'SYN-' + (i + 1) }));
     const ten = mk(10);
@@ -373,11 +409,12 @@ async function syntheticRackChecks(cdp) {
       tenFirst: st.visibleLaneIds(ten, 'SYN-1', false, 1920), tenMid: st.visibleLaneIds(ten, 'SYN-5', false, 1920),
       tenLast: st.visibleLaneIds(ten, 'SYN-10', false, 1920), tenMid1280: st.visibleLaneIds(ten, 'SYN-5', false, 1280),
       tenSingle: st.visibleLaneIds(ten, 'SYN-5', true, 1920) }; })()`);
+  const all10 = JSON.stringify(Array.from({ length: 10 }, (_, i) => 'SYN-' + (i + 1)));
   check(JSON.stringify(r.one) === '["SYN-1"]' && JSON.stringify(r.two) === '["SYN-1","SYN-2"]' &&
-    JSON.stringify(r.tenFirst) === '["SYN-1","SYN-2"]' && JSON.stringify(r.tenMid) === '["SYN-4","SYN-5","SYN-6"]' &&
-    JSON.stringify(r.tenLast) === '["SYN-9","SYN-10"]' && r.tenMid1280.length === 2 && r.tenMid1280.includes('SYN-5') &&
+    JSON.stringify(r.tenFirst) === all10 && JSON.stringify(r.tenMid) === all10 &&
+    JSON.stringify(r.tenLast) === all10 && JSON.stringify(r.tenMid1280) === all10 &&
     JSON.stringify(r.tenSingle) === '["SYN-5"]',
-    `D3 synthetic 1- and 10-rack layout rule (presentation-only; engine allows 2-8): ${JSON.stringify(r)}`);
+    `D3 synthetic 1- and 10-rack layout rule (Wave 2 all-racks default + single-rack focus): ${JSON.stringify(r)}`);
   // Synthetic 10-rack mini-map: draw it from a 10-polygon overview, check labels and jump callback, then reload.
   const mm = await evaluate(cdp, `(async () => { const st = ${STORE}; const mm = ${MINIMAP};
     const saved = st.state.standOverview, savedArea = st.state.areaId;
@@ -403,10 +440,10 @@ async function actionControlIcons(cdp, label, ids) {
       if (!b) { out.push({ sel, missing: true }); continue; }
       const icon = b.querySelector('svg.btn-icon'); const use = icon && icon.querySelector('use');
       out.push({ sel, sym, href: use ? use.getAttribute('href') : null, hidden: icon ? icon.getAttribute('aria-hidden') : null,
-        text: b.textContent.trim(), aria: b.getAttribute('aria-label'), first: b.firstElementChild === icon,
+        visible: b.checkVisibility(), text: b.textContent.trim(), aria: b.getAttribute('aria-label'), first: b.firstElementChild === icon,
         art: (document.getElementById(sym) || {}).getAttribute ? document.getElementById(sym).getAttribute('data-art-state') : null }); }
     return out; })()`);
-  const bad = r.filter((x) => x.missing || x.href !== '#' + x.sym || x.hidden !== 'true' || !x.first || !(x.text || x.aria) || x.art !== 'ready');
+  const bad = r.filter((x) => x.missing || x.href !== '#' + x.sym || x.hidden !== 'true' || !x.first || (x.visible && !(x.text || x.aria)) || x.art !== 'ready');
   check(bad.length === 0, `F6 ${label}: Sheet v2 icons on ${r.length} action controls (${r.map((x) => x.sel + '=' + (x.href || '?') + ' "' + (x.text || x.aria || '') + '"').join('; ')}) bad=${JSON.stringify(bad)}`);
 }
 
@@ -424,6 +461,11 @@ async function expiredShelterCheck(cdp) {
     queued.push([x, z, p.status, s.status]);
   }
   await reread(cdp, 'after queuing plant + shelter');
+  await click(cdp, '[data-pane-button="plan"]');
+  await sleep(200);
+  if (await evaluate(cdp, `(() => { const s = document.getElementById('pending-orders-summary'); const d = s?.closest('details'); return Boolean(s && d && !d.open && s.getBoundingClientRect().height > 0); })()`)) {
+    await click(cdp, '#pending-orders-summary');
+  }
   await actionControlIcons(cdp, 'Work Plan remove controls (Plant, Shelter)', [
     ['[data-planting-remove]', 'ccf-action-plant'],
   ]);
@@ -438,6 +480,8 @@ async function expiredShelterCheck(cdp) {
     if (adv.status === 200) year = adv.payload.view.source.ecologicalYear;
   }
   await reread(cdp, 'after nine years');
+  await click(cdp, '[data-lens-btn="regeneration"]');
+  await click(cdp, '[data-pane-button="tree"]');
   const sh = await evaluate(cdp, `(async () => { const st = ${STORE}; const s = (st.state.ecology.shelters || []).find((x) => !x.isEffective);
     if (!s) return null;
     st.state.selectedJuvenile = { areaId: s.areaId, juvenileId: s.juvenileId };
@@ -519,7 +563,7 @@ async function withFixture(cdp, plan, body) {
 }
 
 const SUMMARY_HEIGHTS = `(() => { const h = (sel) => { const e = document.querySelector(sel); return e ? Math.round(e.getBoundingClientRect().height) : null; };
-  return { summary: h('.summary'), card: h('.area-card'), pane: h('#map-pane'), cards: document.querySelectorAll('.area-card').length }; })()`;
+  return { pane: h('#map-pane'), noOverflow: ${noOverflowExpr('window.innerWidth')}.ok }; })()`;
 async function tenRackFixture(cdp) {
   const realOv = await realJson('api/multi/stand');
   const ids8 = realOv.areas.map((a) => a.areaId);
@@ -551,28 +595,29 @@ async function tenRackFixture(cdp) {
     await rackLayout(cdp, 10, '10-rack fixture (full page)');
     await minimapJump(cdp, 'MA-J', '10-rack fixture');
     const l10 = await rackLayout(cdp, 10, '10-rack fixture after mini-map jump to Rack 10');
-    check(JSON.stringify(l10.vis) === '["MA-I","MA-J"]' && l10.focusedName === 'Rack 10',
-      `F4 10-rack fixture: Rack 10 focused with its neighbour Rack 9 drawn (${JSON.stringify(l10.vis)}, pills ${JSON.stringify(l10.pills)})`);
+    check(l10.vis.length === 10 && l10.vis.includes('MA-I') && l10.vis.includes('MA-J') && l10.focusedName === 'Rack 10',
+      `F4 10-rack fixture: Rack 10 focused with all 10 racks drawn (${l10.vis.length} visible)`);
     await shot(cdp, 'ten-rack-fixture-rack10');
-    await click(cdp, '#area-switch [data-area="MA-E"]');
-    await waitFor(cdp, `(async () => { const st = ${STORE}; return st.state.areaId === 'MA-E' && !st.state.busy; })()`, 'chip to Rack 5');
-    await waitReady(cdp, 'chip to Rack 5');
-    const l5 = await rackLayout(cdp, 10, '10-rack fixture after the Rack 5 chip');
+    await click(cdp, '[data-pane-button="rack"]');
+    await click(cdp, '#rack-selector [data-rack-focus="MA-E"]');
+    await waitFor(cdp, `(async () => { const st = ${STORE}; return st.state.areaId === 'MA-E' && !st.state.busy; })()`, 'Rack 5 selector');
+    await waitReady(cdp, 'Rack 5 selector');
+    const l5 = await rackLayout(cdp, 10, '10-rack fixture after the Rack 5 selector');
     const rows5 = await evaluate(cdp, "document.getElementById('rows-shown')?.textContent || ''");
-    check(JSON.stringify(l5.vis) === '["MA-D","MA-E","MA-F"]' && rows5.includes('Rack 5') && l5.subtitle.startsWith('Rack 5 focused'),
-      `F4 10-rack fixture: dock chip focuses Rack 5 with neighbours (${JSON.stringify(l5.vis)}), tree table "${rows5}", subtitle "${l5.subtitle}"`);
+    check(l5.vis.length === 10 && l5.focused === 'MA-E' && rows5.includes('Rack 5') && l5.subtitle.startsWith('Rack 5 focused'),
+      `F4 10-rack fixture: Rack tab selector focuses Rack 5 (${l5.vis.length} racks drawn), tree table "${rows5}", subtitle "${l5.subtitle}"`);
     await evaluate(cdp, "document.querySelector('#woodland-minimap [data-minimap-lane=\"MA-I\"]').focus()");
     await pressKey(cdp, 'Enter', 13);
     await waitFor(cdp, `(async () => { const st = ${STORE}; return st.state.areaId === 'MA-I' && !st.state.busy; })()`, 'keyboard to Rack 9');
     await waitReady(cdp, 'keyboard to Rack 9');
     const l9 = await rackLayout(cdp, 10, '10-rack fixture after keyboard Enter on Rack 9');
-    check(JSON.stringify(l9.vis) === '["MA-H","MA-I","MA-J"]', `F4 10-rack fixture: keyboard Enter on mini-map R9 focuses Rack 9 with Racks 8 and 10 (${JSON.stringify(l9.vis)})`);
+    check(l9.focused === 'MA-I' && l9.vis.length === 10, `F4 10-rack fixture: keyboard Enter on mini-map R9 focuses Rack 9 (${l9.vis.length} racks drawn)`);
     await shot(cdp, 'ten-rack-fixture-rack9');
     await setViewport(cdp, 1280, 720);
     await waitReady(cdp, '10-rack 1280');
     await rackLayout(cdp, 10, '10-rack fixture at 1280x720');
     const h10 = await evaluate(cdp, SUMMARY_HEIGHTS);
-    check(h10.summary <= 180 && h10.pane >= 250, `F4 10-rack fixture at 1280x720: rack strip stays compact (summary ${h10.summary}px, focused card ${h10.card}px) and the map keeps ${h10.pane}px`);
+    check(h10.pane >= 500 && h10.noOverflow, `F4 10-rack fixture at 1280x720: full-screen map keeps ${h10.pane}px with zero horizontal overflow (${h10.noOverflow})`);
     await shot(cdp, 'ten-rack-fixture-rack9');
     await setViewport(cdp, 1920, 1080);
     await waitReady(cdp, '10-rack 1920');
@@ -640,6 +685,7 @@ async function mainPhase(cdp) {
   const single = await evaluate(cdp, `(async () => ({ b: ${DIAG}.counts.groundAreas, p: document.getElementById('lane-mode-toggle').getAttribute('aria-pressed') }))()`);
   await click(cdp, '#lane-mode-toggle');
   const both = await evaluate(cdp, `(async () => ({ b: ${DIAG}.counts.groundAreas, p: document.getElementById('lane-mode-toggle').getAttribute('aria-pressed') }))()`);
+  await pressKey(cdp, 'Escape', 27);
   check(single.b === 1 && single.p === 'true' && both.b === 2 && both.p === 'false',
     `D3 single-rack focus toggle is obvious and reversible (on: ${JSON.stringify(single)}, off: ${JSON.stringify(both)})`);
   // keyboard: focus the Rack 1 mini-map polygon and press Enter.
@@ -708,7 +754,7 @@ async function mainPhase(cdp) {
   await waitReady(cdp, '8-rack 1280');
   await rackLayout(cdp, 8, '8-rack custom at 1280x720');
   const h8 = await evaluate(cdp, SUMMARY_HEIGHTS);
-  check(h8.summary <= 180 && h8.pane >= 250, `F4 8-rack custom at 1280x720: rack strip stays compact (summary ${h8.summary}px, focused card ${h8.card}px) and the map keeps ${h8.pane}px`);
+  check(h8.pane >= 500 && h8.noOverflow, `F4 8-rack custom at 1280x720: full-screen map keeps ${h8.pane}px with zero horizontal overflow (${h8.noOverflow})`);
   await shot(cdp, 'eight-racks');
   await setViewport(cdp, 1920, 1080);
   await waitReady(cdp, '8-rack 1920');
@@ -725,9 +771,11 @@ async function mainPhase(cdp) {
   await setViewport(cdp, 1280, 720);
   await waitReady(cdp, '1280 MA-1');
   await rackLayout(cdp, 2, 'MA-1 at 1280x720');
+  check(await evaluate(cdp, noOverflowExpr('window.innerWidth') + '.ok'), 'D4 MA-1 at 1280x720: zero horizontal overflow');
   await shot(cdp, 'ma1-two-racks');
   await setViewport(cdp, 1920, 1080);
   await waitReady(cdp, '1920 MA-1');
+  check(await evaluate(cdp, noOverflowExpr('window.innerWidth') + '.ok'), 'D4 MA-1 at 1920x1080: zero horizontal overflow');
   await oneRackFixture(cdp);
   // F2: mini-map / legend clearance with the Work Plan alert open, at 1280x720 and 1920x1080.
   // Repair cycle 2: R1 rank controls and R3 clustered status pills, then R2 overlay clearance through zoom and pan.
@@ -750,40 +798,64 @@ async function loadPhase(cdp) {
   await navigate(cdp, 'after load');
   const now = await evaluate(cdp, `(async () => { const st = ${STORE}; return { experimentId: st.state.view.experiment.experimentId,
     year: st.state.view.source.ecologicalYear, racks: st.allAreas().map((a) => ({ id: a.areaId, name: st.rackName(a.areaId), living: a.stand.livingCount })),
-    chips: [...document.querySelectorAll('#area-switch .area-name')].map((e) => e.textContent) }; })()`);
+    rackButtons: [...document.querySelectorAll('#rack-selector [data-rack-focus]')].map((e) => e.getAttribute('aria-label')) }; })()`);
   check(now.experimentId === expected.experimentId && now.year === expected.year &&
-    JSON.stringify(now.racks) === JSON.stringify(expected.racks) && JSON.stringify(now.chips) === JSON.stringify(expected.racks.map((r) => r.name)),
-    `D4 Save -> restart -> Load restores the woodland and its rack names (${now.experimentId}, ${JSON.stringify(now.chips)})`);
+    JSON.stringify(now.racks) === JSON.stringify(expected.racks) && JSON.stringify(now.rackButtons) === JSON.stringify(expected.racks.map((r) => r.name)),
+    `D4 Save -> restart -> Load restores the woodland and its rack names (${now.experimentId}, ${JSON.stringify(now.rackButtons)})`);
   await rackLayout(cdp, 5, 'loaded 5-rack woodland');
+  check(await evaluate(cdp, noOverflowExpr('window.innerWidth') + '.ok'), 'D4 loaded 5-rack at 1920x1080: zero horizontal overflow');
   await shot(cdp, 'loaded-five-racks');
+  await setViewport(cdp, 1280, 720);
+  await waitReady(cdp, 'loaded 1280');
+  check(await evaluate(cdp, noOverflowExpr('window.innerWidth') + '.ok'), 'D4 loaded 5-rack at 1280x720: zero horizontal overflow');
   audit.collect();
   check(audit.bad.length === 0 && audit.consoleIssues.length === 0 && audit.csp.length === 0,
     `D4 load run: zero 404/5xx/external, zero console errors, zero CSP violations (net=${JSON.stringify(audit.bad)}, console=${JSON.stringify(audit.consoleIssues)})`);
 }
 
-(async () => {
+async function runPhase(phaseName, targetUrl) {
+  mode = phaseName;
+  url = targetUrl;
   const { cdp, child, profile } = await launch(1920, 1080);
-  let exitCode = 0;
   try {
     await cdp.send('Runtime.enable');
     await cdp.send('Log.enable');
     await cdp.send('Network.enable');
     await cdp.send('Page.enable');
-    // Tutorial Part 1 opens a modal on a fresh profile; start as a returning player who chose "Start without guidance".
     await seedTutorialOpeningNone(cdp);
-    if (mode === 'main') await mainPhase(cdp);
-    else if (mode === 'load') await loadPhase(cdp);
-    else throw new Error('unknown mode: ' + mode);
+    if (phaseName === 'main') await mainPhase(cdp);
+    else if (phaseName === 'load') await loadPhase(cdp);
+    else throw new Error('unknown mode: ' + phaseName);
   } catch (error) {
     check(false, 'driver error: ' + (error && error.stack ? error.stack.split('\n').slice(0, 3).join(' | ') : error));
   } finally {
-    try { await cdp.send('Browser.close'); } catch { /* ignore */ }
+    if (child.exitCode === null) child.kill('SIGTERM');
     cdp.close();
-    await sleep(600);
+    await sleep(400);
     try { child.kill('SIGKILL'); } catch { /* ignore */ }
     try { rmSync(profile, { recursive: true, force: true }); } catch { /* ignore */ }
   }
-  exitCode = failures === 0 ? 0 : 1;
-  log(`DRIVER ${mode}: ${failures === 0 ? 'PASS' : 'FAIL'} (${failures} failed)`);
+}
+
+(async () => {
+  if (url) {
+    await runPhase(mode || 'main', url);
+  } else {
+    const sharedXdg = mkdtempSync(join(tmpdir(), 'ccf-crownui-xdg-'));
+    try {
+      await withFreshServer(async ({ url: multiUrl }) => {
+        await runPhase('main', multiUrl);
+      }, { env: { XDG_DATA_HOME: sharedXdg }, label: 'crownui-main' });
+      if (failures === 0) {
+        await withFreshServer(async ({ url: multiUrl }) => {
+          await runPhase('load', multiUrl);
+        }, { env: { XDG_DATA_HOME: sharedXdg }, label: 'crownui-load' });
+      }
+    } finally {
+      try { rmSync(sharedXdg, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+  }
+  const exitCode = failures === 0 ? 0 : 1;
+  log(`DRIVER ${mode || 'standalone'}: ${failures === 0 ? 'PASS' : 'FAIL'} (${failures} failed)`);
   process.exit(exitCode);
 })();

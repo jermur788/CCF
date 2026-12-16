@@ -20,6 +20,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertTreeTransform } from './assert-tree-transform.mjs';
+import { withoutWorkshopPacks } from '../view25d-slice/workshop-test-helpers.mjs';
 import { Color, Matrix4, OrthographicCamera, Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import * as geometryModule from '../../src/Ui/multi/map/view25d/geometry.js';
 import {
@@ -236,10 +237,12 @@ ok(pend && pend.foliageColor[0] > pend.foliageColor[2] * 2 && pend.barkColor[0] 
   'PendingFell keeps the existing amber crown tint on asset foliage (bark stays neutral)');
 
 const spRow = (id) => built.species.find((s) => s.speciesId === id);
+const V2_DEADWOOD_SPECIES = ['sitka-spruce', 'sessile-oak', 'beech'];
 ok(ASSET_SPECIES.every((sp) => spRow(sp).renderPath === 'asset' && spRow(sp).crownBuilder === 'asset:' + sp + ':Crown') &&
-  ['scots-pine', 'downy-birch', 'common-alder', 'mystery-species'].every((sp) => spRow(sp).renderPath === 'procedural'),
-  'Sitka/oak/beech report the asset render path; Scots pine, Downy birch, Common alder and the unknown species keep the procedural fallback');
-ok(new Set(ASSET_SPECIES.map((sp) => spRow(sp).crownMeanColorHex)).size === 3 && new Set(ASSET_SPECIES.map((sp) => spRow(sp).assetBarkMeanHex)).size === 3,
+  ['downy-birch', 'common-alder', 'mystery-species'].every((sp) => spRow(sp).renderPath === 'procedural'),
+  'Sitka/oak/beech/Scots pine report the asset render path; Downy birch, Common alder and the unknown species keep the procedural fallback');
+ok(new Set(ASSET_SPECIES.map((sp) => spRow(sp).crownMeanColorHex)).size === ASSET_SPECIES.length &&
+  new Set(V2_DEADWOOD_SPECIES.map((sp) => spRow(sp).assetBarkMeanHex)).size === V2_DEADWOOD_SPECIES.length,
   `distinct drawn foliage / bark tones: ${ASSET_SPECIES.map((sp) => sp + '=' + spRow(sp).crownMeanColorHex + '/' + spRow(sp).assetBarkMeanHex).join(', ')}`);
 
 // ---- 4. Batches, materials, sharing ----
@@ -260,19 +263,23 @@ for (const m of assetMeshes) {
   if (m.userData.primitiveRole === 'foliage') foliage.push(m.material);
   else barkNames.add(m.material.name);
 }
-ok(foliage.every((mat) => mat.alphaTest === ASSET_FOLIAGE_ALPHA_TEST && mat.transparent === false && mat.depthWrite === true && mat.depthTest === true && mat.side === 2) &&
+ok(foliage.every((mat) => (mat.name === 'asset-sessile-oak-foliage' ? mat.alphaTest === 0.5 : mat.alphaTest === ASSET_FOLIAGE_ALPHA_TEST) &&
+    mat.alphaTest >= 0.4 && mat.alphaTest <= 0.5 && mat.transparent === false && mat.depthWrite === true && mat.depthTest === true && mat.side === 2) &&
   ASSET_FOLIAGE_ALPHA_TEST >= 0.4 && ASSET_FOLIAGE_ALPHA_TEST <= 0.5,
-  `foliage is alpha cut-out: alphaTest=${ASSET_FOLIAGE_ALPHA_TEST}, transparent=false, depthWrite=true, DoubleSide`);
+  `foliage is alpha cut-out: alphaTest=${ASSET_FOLIAGE_ALPHA_TEST} (oak Pass 5 = 0.5), transparent=false, depthWrite=true, DoubleSide`);
 const foliageNames = new Set(foliage.map((mat) => mat.name));
-ok(barkNames.size === 3 && foliageNames.size === 3 && [...barkNames].every((b) => !foliageNames.has(b)),
+ok(barkNames.size >= ASSET_SPECIES.length && foliageNames.size === ASSET_SPECIES.length && [...barkNames].every((b) => !foliageNames.has(b)),
   `distinct crown foliage vs bark materials per species (bark=${[...barkNames].join(',')}; foliage=${[...foliageNames].join(',')})`);
 const uniqueGeos = new Set(assetMeshes.map((m) => m.geometry));
 ok(uniqueGeos.size <= primitives.assets.diagnostics().uniqueGeometries, `no per-tree geometry copies (${uniqueGeos.size} geometries used by ${assetMeshes.length} batches)`);
 
 // ---- 5. Picking proxies ----
+// Sitka/oak/beech use invisible procedural pick proxies only; Scots pine also picks its curved bark trunk/branches (never foliage cards).
 ok(proxyMeshes.length > 0 && proxyMeshes.every((m) => m.visible === false && m.castShadow === false && built.pickableTreeMeshes.includes(m)) &&
-  assetMeshes.every((m) => !built.pickableTreeMeshes.includes(m)),
-  `${proxyMeshes.length} invisible procedural pick proxies are pickable; none of the ${assetMeshes.length} asset batches (foliage cards) are`);
+  assetMeshes.every((m) => m.userData.primitiveRole === 'foliage'
+    ? !built.pickableTreeMeshes.includes(m)
+    : (m.name.startsWith('asset-tree:scots-pine:') ? built.pickableTreeMeshes.includes(m) : !built.pickableTreeMeshes.includes(m))),
+  `${proxyMeshes.length} invisible procedural pick proxies are pickable; zero foliage cards or Sitka/oak/beech asset batches are pickable (Scots pine curved bark is pickable)`);
 const proxyIds = new Set();
 for (const m of proxyMeshes) for (const pk of m.userData.lookup) proxyIds.add(pk.treeId);
 ok(assetLiving.every((t) => proxyIds.has(t.treeId)), 'every asset tree ID is carried by a pick proxy (existing tree-ID / area-ID lookup)');
@@ -342,12 +349,18 @@ bigBuilt.updateLod({ viewProjection: topDown, pxPerM: 6, viewportWidthPx: 1000, 
 ok(allLod0(bigBuilt.assetLayer, 400), 'zoomed-out overview still draws every tree with the LOD0 model');
 
 // ---- 7. Deadwood + determinism ----
-ok(built.counts.assetStumps === 1 && built.counts.assetSnags === 1 && built.counts.stumps === 2 && built.counts.snags === 1,
-  `headline-species stump/snag use assets, fallback species stump stays procedural (stumps=${built.counts.stumps}, assetStumps=${built.counts.assetStumps}, snags=${built.counts.snags})`);
+// With the workshop deadwood pack active (default), Sitka / oak / Scots pine stumps and snags draw through the workshop pack;
+// with the workshop pack absent (withoutWorkshopPacks), the retained V2 asset stump/snag path still covers headline species
+// while fallback species stay procedural.
+ok(built.counts.workshopStumps === 2 && built.counts.workshopSnags === 1 && built.counts.stumps === 2 && built.counts.snags === 1,
+  `default build routes conifer/broadleaf stumps and snags through the workshop deadwood pack (stumps=${built.counts.stumps}, workshopStumps=${built.counts.workshopStumps}, workshopSnags=${built.counts.workshopSnags})`);
+const v2DeadwoodBuilt = buildStandScene(frame, withoutWorkshopPacks(primitives));
+ok(v2DeadwoodBuilt.counts.assetStumps === 1 && v2DeadwoodBuilt.counts.assetSnags === 1 && v2DeadwoodBuilt.counts.stumps === 2 && v2DeadwoodBuilt.counts.snags === 1,
+  `V2 deadwood fallback: headline-species stump/snag use V2 assets, Scots pine stump stays procedural (stumps=${v2DeadwoodBuilt.counts.stumps}, assetStumps=${v2DeadwoodBuilt.counts.assetStumps}, snags=${v2DeadwoodBuilt.counts.snags})`);
 const stumpMesh = [];
-built.rootGroup.traverse((o) => { if (o.isInstancedMesh && o.name.startsWith('stump-fresh:sessile-oak')) stumpMesh.push(o); });
-ok(stumpMesh.length === 2 && stumpMesh.every((m) => built.pickableTreeMeshes.includes(m) && m.userData.lookup[0].treeId === 'MA-A-9001'),
-  'asset stump (bark + cut end) stays pickable with the felled tree ID, like the procedural stump');
+v2DeadwoodBuilt.rootGroup.traverse((o) => { if (o.isInstancedMesh && o.name.startsWith('stump-fresh:sessile-oak')) stumpMesh.push(o); });
+ok(stumpMesh.length === 2 && stumpMesh.every((m) => v2DeadwoodBuilt.pickableTreeMeshes.includes(m) && m.userData.lookup[0].treeId === 'MA-A-9001'),
+  'V2 asset stump (bark + cut end) stays pickable with the felled tree ID, like the procedural stump');
 
 const again = buildStandScene(frame, primitives);
 const sig = (b) => b.assetLayer.records.map((r) => r.treeId + ':' + r.variant + ':' + Array.from(r.trunkMatrix).concat(Array.from(r.crownMatrix)).reduce((a, x) => a + x, 0).toFixed(6)).join('|');
@@ -357,7 +370,7 @@ ok(sig(built) === sig(again), 'rebuilding the same frame gives identical asset v
 // The headline snag / fallen-log assets carry their own lateral branch geometry (so no procedural stubs are added and
 // the procedural stub count is 0 for them), while fallback-species snags still emit procedural branch stubs.
 const lateral = [];
-for (const sp of ASSET_SPECIES) {
+for (const sp of V2_DEADWOOD_SPECIES) {
   const snag = primitives.assets.deadwoodFor(sp, 'snag');
   const sp0 = snag.primitives.find((p) => p.role === 'bark').geometry.getAttribute('position');
   let snagR = 0;
@@ -370,14 +383,15 @@ for (const sp of ASSET_SPECIES) {
 }
 ok(lateral.every((l) => l.snagR > 3 * l.snagStemR && l.logR > 2 * l.buttR),
   `headline snag / fallen-log assets model their own branches beyond the stem (${lateral.map((l) => `${l.sp}: snag ${l.snagR.toFixed(2)} m vs stem r ${l.snagStemR.toFixed(2)}, log ${l.logR.toFixed(2)} m vs butt r ${l.buttR.toFixed(2)}`).join('; ')})`);
-ok(built.counts.assetSnags === 1 && built.counts.deadwoodBranches === 0,
-  `asset snags add no procedural branch stubs (assetSnags=${built.counts.assetSnags}, deadwoodBranches=${built.counts.deadwoodBranches})`);
+ok(v2DeadwoodBuilt.counts.assetSnags === 1 && v2DeadwoodBuilt.counts.deadwoodBranches === 0,
+  `V2 asset snags add no procedural branch stubs (assetSnags=${v2DeadwoodBuilt.counts.assetSnags}, deadwoodBranches=${v2DeadwoodBuilt.counts.deadwoodBranches})`);
+v2DeadwoodBuilt.dispose();
 const fbSnagArea = { ...area, areaId: 'MA-C', deadwoodLogs: [], items: [
   { treeId: 'MA-C-0001', u: 10, v: 10, xM: 10, zM: 10, dbhCm: 26, heightM: 18, radiusM: 2, status: 'NaturalDead', standsAsSnag: true, decayStageIndex: 1, speciesId: 'scots-pine', isCrop: false },
 ] };
-const fbSnagBuilt = buildStandScene({ areaId: 'MA-C', visibleAreas: [fbSnagArea], selection: null, draftIds: [] }, primitives);
+const fbSnagBuilt = buildStandScene({ areaId: 'MA-C', visibleAreas: [fbSnagArea], selection: null, draftIds: [] }, withoutWorkshopPacks(primitives));
 ok(fbSnagBuilt.counts.snags === 1 && fbSnagBuilt.counts.assetSnags === 0 && fbSnagBuilt.counts.deadwoodBranches >= 1,
-  `fallback-species (Scots pine) snag stays procedural and still emits procedural branch stubs (deadwoodBranches=${fbSnagBuilt.counts.deadwoodBranches})`);
+  `fallback-species (Scots pine) snag without workshop pack stays procedural and still emits procedural branch stubs (deadwoodBranches=${fbSnagBuilt.counts.deadwoodBranches})`);
 fbSnagBuilt.dispose();
 
 // ---- 8. Disposal ----

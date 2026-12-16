@@ -1,10 +1,13 @@
-// CCF Multi 2D — Phase 2B-2b Dispositions UI + Save v3 Economy real-browser acceptance driver (Microsoft Edge over CDP).
+// CCF Multi 2D — Phase 2B-2b Dispositions UI + Save v3 Economy real-browser acceptance driver (Chromium over CDP).
 'use strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+import { enterDefaultWoodland, revealFor } from '../shared/start-menu.mjs';
+import { expectedConflicts, defaultChromiumExecutable, chromiumLaunchArgs, withFreshServer, noOverflowExpr } from '../shared/chromium-boot.mjs';
 import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
 const args = process.argv.slice(2);
@@ -12,22 +15,24 @@ const opt = (name, fallback = null) => {
   const i = args.indexOf('--' + name);
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
-const tag = opt('tag', 'vp');
-const mode = opt('mode', 'save'); // 'save' or 'load'
-const width = Number(opt('width', '1280'));
-const height = Number(opt('height', '720'));
+let tag = opt('tag', 'vp');
+let mode = opt('mode', null); // 'save' | 'load' | null (standalone save+restart+load)
+let width = Number(opt('width', '1280'));
+let height = Number(opt('height', '720'));
+const explicitViewport = opt('width') !== null || opt('height') !== null;
 const slotName = opt('slot', 'p2b2b-v3');
-const url = opt('url');
+let url = opt('url');
 const out = opt('out', '.');
-const vpLabel = `[${width}x${height}]`;
-const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const expectedPath = join(out, `${tag}-expected.json`);
+mkdirSync(out, { recursive: true });
+let vpLabel = `[${width}x${height}]`;
+const EDGE = defaultChromiumExecutable();
+let expectedPath = join(out, `${tag}-expected.json`);
 
 let failures = 0, passes = 0;
 const log = (line) => console.log(line);
 function check(ok, title) {
-  if (ok) { passes++; log(`PASS ${vpLabel} ${tag}/${mode}: ${title}`); }
-  else { failures++; log(`FAIL ${vpLabel} ${tag}/${mode}: ${title}`); }
+  if (ok) { passes++; log(`PASS ${vpLabel} ${tag}/${mode || 'standalone'}: ${title}`); }
+  else { failures++; log(`FAIL ${vpLabel} ${tag}/${mode || 'standalone'}: ${title}`); }
 }
 
 class Cdp {
@@ -69,11 +74,10 @@ async function freePort() {
 
 async function launch() {
   const port = await freePort();
-  const profile = join(tmpdir(), 'ccf-p2b2b-edge-' + process.pid + '-' + Date.now());
+  const profile = join(tmpdir(), 'ccf-p2b2b-chromium-' + process.pid + '-' + Date.now());
   mkdirSync(profile, { recursive: true });
   const child = spawn(EDGE, [
-    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
-    '--hide-scrollbars', '--force-device-scale-factor=1', `--window-size=${width},${height}`,
+    ...chromiumLaunchArgs(width, height),
     '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank',
   ], { stdio: 'ignore', detached: false });
   let target = null;
@@ -86,7 +90,7 @@ async function launch() {
   }
   if (!target) {
     try { child.kill('SIGKILL'); } catch { /* ignore */ }
-    throw new Error('Edge did not expose a page target');
+    throw new Error('Chromium did not expose a page target');
   }
   const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
   return { cdp, child, profile };
@@ -108,7 +112,7 @@ async function evaluate(cdp, expression) {
 async function waitFor(cdp, expression, what, timeoutMs = 25000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (await evaluate(cdp, 'Boolean(' + expression + ')').catch(() => false)) return true;
+    if (await evaluate(cdp, '(async () => Boolean(await (' + expression + ')))()').catch(() => false)) return true;
     await sleep(100);
   }
   throw new Error('timed out waiting for ' + what);
@@ -122,6 +126,7 @@ async function rectOf(cdp, selector) {
 }
 
 async function click(cdp, selector) {
+  await revealFor(cdp, selector);
   await evaluate(cdp, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (e && e.scrollIntoView) e.scrollIntoView({ block: 'center', inline: 'nearest' }); })()`);
   await sleep(60);
   const rect = await rectOf(cdp, selector);
@@ -131,6 +136,30 @@ async function click(cdp, selector) {
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base });
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base });
   await sleep(140);
+}
+
+async function rereadAndClose(cdp) {
+  await click(cdp, '#reread');
+  await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'idle after reread');
+  if (await evaluate(cdp, "Boolean(document.getElementById('details-dialog')?.open)")) {
+    await click(cdp, '#details-close');
+    await waitFor(cdp, "!document.getElementById('details-dialog')?.open", 'details closed');
+  }
+  await sleep(180);
+}
+
+async function leaveStartMenu(cdp) {
+  if (await evaluate(cdp, "!document.getElementById('start-menu').hidden")) {
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await waitFor(cdp, "document.getElementById('start-menu').hidden", 'Starting Menu closed');
+  }
+}
+
+async function expandPendingOrders(cdp) {
+  if (await evaluate(cdp, `(() => { const s = document.getElementById('pending-orders-summary'); const d = s?.closest('details'); return Boolean(s && d && !d.open && s.getBoundingClientRect().height > 0); })()`)) {
+    await click(cdp, '#pending-orders-summary');
+  }
 }
 
 async function typeInto(cdp, selector, text) {
@@ -163,27 +192,19 @@ function fenceOf(view) {
 
 async function checkLayout(cdp, label) {
   const geom = await evaluate(cdp, `(() => {
-    const noHScroll = document.documentElement.scrollWidth <= window.innerWidth + 1;
-    const actions = Array.from(document.querySelectorAll('.top-actions > button'));
-    const rects = actions.map((b) => { const r = b.getBoundingClientRect(); return { id: b.id, top: Math.round(r.top), right: Math.round(r.right) }; });
-    const maxTopDelta = rects.length ? Math.max(...rects.map((r) => r.top)) - Math.min(...rects.map((r) => r.top)) : 0;
-    const allInWidth = rects.every((r) => r.right <= window.innerWidth + 1);
-    const wsCols = getComputedStyle(document.getElementById('workspace')).gridTemplateColumns.split(' ').filter(Boolean).length;
+    const noHScroll = ${noOverflowExpr('window.innerWidth')}.ok;
+    const isFullscreen = document.getElementById('workspace').classList.contains('fullscreen');
     const histBtns = document.querySelectorAll('#history-open').length;
-    const strip = document.getElementById('economy-strip');
-    const stripRect = strip && !strip.hidden ? strip.getBoundingClientRect() : null;
-    const stripFits = !stripRect || stripRect.right <= window.innerWidth + 1;
     const planPane = document.getElementById('pane-plan');
     const planNoHScroll = !planPane || planPane.scrollWidth <= planPane.clientWidth + 2;
-    return { noHScroll, scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth, maxTopDelta, allInWidth, wsCols, histBtns, stripFits, planNoHScroll };
+    return { noHScroll, scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth, isFullscreen, histBtns, planNoHScroll };
   })()`);
-  check(geom.noHScroll && geom.maxTopDelta <= 10 && geom.allInWidth && geom.wsCols <= 3 && geom.histBtns === 1 && geom.stripFits && geom.planNoHScroll,
-    `layout (${label}): zero h-scroll (${geom.scrollW}<=${geom.innerW}), topbar delta=${geom.maxTopDelta}px, ${geom.wsCols} cols (<=3), 1 History btn, planNoHScroll=${geom.planNoHScroll}`);
+  check(geom.noHScroll && geom.isFullscreen && geom.histBtns === 1 && geom.planNoHScroll,
+    `layout (${label}): zero h-scroll (${geom.scrollW}<=${geom.innerW}), fullscreen=${geom.isFullscreen}, 1 History btn, planNoHScroll=${geom.planNoHScroll}`);
 }
 
-const deliberateRefusal = (entry) => entry.source === 'network' && /status of (400|409)/.test(entry.text || '');
-
-function makeAuditor(cdp) {
+function makeAuditor(cdp, routes = {}) {
+  const deliberateRefusal = expectedConflicts(routes);
   const badNetwork = [];
   const consoleIssues = [];
   const cspViolations = [];
@@ -192,15 +213,15 @@ function makeAuditor(cdp) {
   const collect = (isInitial = false) => {
     for (const e of cdp.events) {
       if (e.method === 'Runtime.exceptionThrown') consoleIssues.push(e.params.exceptionDetails?.text || 'exception');
-      if (e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error') consoleIssues.push(JSON.stringify(e.params.args));
+      if (e.method === 'Runtime.consoleAPICalled' && ['error', 'assert'].includes(e.params.type)) consoleIssues.push(JSON.stringify(e.params.args));
       if (e.method === 'Log.entryAdded' && e.params.entry.level === 'error') {
         const txt = e.params.entry.text || '';
         if (/Content Security Policy/i.test(txt)) cspViolations.push(txt);
-        else if (!deliberateRefusal(e.params.entry)) consoleIssues.push(txt);
+        else if (!deliberateRefusal(e)) consoleIssues.push(txt);
       }
       if (e.method === 'Network.responseReceived') {
         const st = e.params.response?.status;
-        if (st === 404 || st >= 500) badNetwork.push(`${st} ${e.params.response?.url}`);
+        if (st >= 400 && !deliberateRefusal(e)) badNetwork.push(`${st} ${e.params.response.url.split('/api/').pop()}`);
         else if (isInitial && st === 200) initialAssetOkCount++;
       }
       if (e.method === 'Network.loadingFailed' && !e.params.canceled) {
@@ -213,7 +234,7 @@ function makeAuditor(cdp) {
 }
 
 async function runSavePhase(cdp) {
-  const audit = makeAuditor(cdp);
+  const audit = makeAuditor(cdp, { 'economy/executor': 1, 'economy/disposition': 3 });
   audit.collect(true);
   check(audit.getInitialOk() >= 16 && audit.badNetwork.length === 0 && audit.consoleIssues.length === 0 && audit.cspViolations.length === 0,
     `Initial page load clean (${audit.getInitialOk()} HTTP 200 assets, console=${audit.consoleIssues.length}, csp=${audit.cspViolations.length}, net=${audit.badNetwork.length})`);
@@ -226,38 +247,47 @@ async function runSavePhase(cdp) {
   await waitFor(cdp, "document.querySelector('[data-history-year=\"0\"]') !== null", 'Year 0 in History (Off)');
   await click(cdp, '[data-history-year="0"]');
   await waitFor(cdp, "document.querySelector('#history-detail-pane [data-history-section=\"not-recorded\"] h3')?.textContent === 'What History does not record'", 'Year 0 detail (Off)');
+  // Demo 1 filters the FinancialLedger disclosure, but the history endpoint still records its provenance.
+  const historyView = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+  const yearZero = await fetchJson(cdp, 'api/multi/history/year', { fence: fenceOf(historyView), year: 0 });
+  const disclosure = yearZero.payload.notRecordedDisclosures.find(d => d.fieldKey === 'FinancialLedger');
   const offHist = await evaluate(cdp, `(() => {
-    const p = document.getElementById('history-detail-pane');
-    const txt = p.textContent;
-    return {
-      hasFinCard: Boolean(p.querySelector('[data-history-section="financial-ledger"]')),
-      hasNotRec: (() => {
-        const finRow = Array.from(p.querySelectorAll('[data-history-section="not-recorded"] li'))
-          .find((li) => li.querySelector('strong')?.textContent === 'Financial records');
-        return Boolean(finRow) &&
-          finRow.querySelector('.prov-pill')?.textContent === 'Not recorded' &&
-          finRow.querySelector(':scope > span')?.textContent === 'Financial records are unavailable with Money Off.';
-      })(),
-      hasEuro: txt.includes('€'),
-    };
+    const pane = document.getElementById('history-detail-pane');
+    return { ledger: Boolean(pane.querySelector('[data-history-section="financial-ledger"]')),
+      finance: /Financial records|€/.test(pane.textContent),
+      otherDisclosures: pane.querySelectorAll('[data-history-section="not-recorded"] li .prov-not-recorded').length };
   })()`);
-  check(!offHist.hasFinCard && offHist.hasNotRec && !offHist.hasEuro,
-    `Money Off History drawer lists "Financial records" as Not recorded and zero € (${JSON.stringify(offHist)})`);
+  check(yearZero.status === 200 && disclosure && !offHist.ledger && !offHist.finance && offHist.otherDisclosures > 0,
+    `Money Off keeps the server FinancialLedger disclosure and hides finance in Demo 1 History (${JSON.stringify({ disclosure, offHist })})`);
   await click(cdp, '#history-close');
   await waitFor(cdp, "document.getElementById('history-drawer').hidden", 'History drawer closed (Off)');
 
-  // 2. Start Forest Maker woodland (fm-064-sitka-edge-broadleaves-v1) with Money On via New Woodland dialog
-  await click(cdp, '#woodland-open');
-  await waitFor(cdp, "document.getElementById('woodland-dialog').open && document.querySelector('input[name=\"woodland-choice\"]:checked') !== null", 'New woodland dialog ready');
-  await evaluate(cdp, `(() => {
-    const cb = document.getElementById('woodland-economy');
-    if (!cb.checked) { cb.checked = true; cb.dispatchEvent(new Event('change', { bubbles: true })); }
+  // 1b. Demo 1 scope boundary: Money strip/toggle/quote-details and legacy woodland choices stay hidden on Demo 1 screens
+  const demo1Boundary = await evaluate(cdp, `(() => {
+    const hidden = (sel) => { const e = document.querySelector(sel); return !e || getComputedStyle(e).display === 'none'; };
+    return {
+      scope: document.body.getAttribute('data-scope'),
+      toggleHidden: hidden('#economy-toggle'),
+      stripHidden: hidden('#economy-strip'),
+      quoteDetailsHidden: hidden('#plan-quote-details'),
+      legacyChoicesHidden: hidden('#woodland-choices'),
+    };
   })()`);
-  await click(cdp, '#woodland-create');
-  await waitFor(cdp, "!document.getElementById('woodland-confirm-box').hidden", 'Unsaved progress confirm shown');
-  await click(cdp, '#woodland-confirm-discard');
-  await waitFor(cdp, "!document.getElementById('woodland-dialog').open && document.getElementById('economy-toggle-label').textContent.trim() === 'Money: On' && document.getElementById('year-value').textContent.trim() === '0'",
-    'Forest Maker woodland loaded with Money On');
+  check(demo1Boundary.scope === 'demo1' && demo1Boundary.toggleHidden && demo1Boundary.stripHidden &&
+    demo1Boundary.quoteDetailsHidden && demo1Boundary.legacyChoicesHidden,
+    `Demo 1 scope boundary hides Economy chrome & legacy woodland choices (${JSON.stringify(demo1Boundary)})`);
+
+  // 2. Start Forest Maker woodland (fm-064-sitka-edge-broadleaves-v1) with Money On via supported API fixture and sync UI
+  const dirtyView = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+  const madeFm = await fetchJson(cdp, 'api/multi/woodland/new', {
+    choice: 'preset', presetId: 'fm-064-sitka-edge-broadleaves-v1', economyEnabled: true,
+    fence: fenceOf(dirtyView), confirmDiscardUnsaved: true,
+  });
+  check(madeFm.status === 200 && madeFm.payload?.economyEnabled === true && madeFm.payload?.view?.source?.ecologicalYear === 0,
+    `Forest Maker woodland fixture created with Money On at Year 0 (HTTP ${madeFm.status})`);
+  await rereadAndClose(cdp);
+  await waitFor(cdp, "document.getElementById('economy-toggle-label').textContent.trim() === 'Money: On' && document.getElementById('year-value').textContent.trim() === '0'",
+    'Forest Maker woodland synced in UI with Money On');
   await sleep(250);
 
   await checkLayout(cdp, 'Forest Maker Money On Year 0');
@@ -269,7 +299,7 @@ async function runSavePhase(cdp) {
     note: document.getElementById('economy-strip-note').textContent.trim(),
   })`);
   check(strip0.cash === '€12,000.00' && strip0.hours === '40 / 40 hrs' && strip0.retained === '0.000 m³' && strip0.note.includes('Save v3 enabled'),
-    `Top resource strip shows Cash, 40/40 hrs, Retained 0.000 m³, and Save v3 enabled (${JSON.stringify(strip0)})`);
+    `Economy strip bindings hold Cash, 40/40 hrs, Retained 0.000 m³, and Save v3 enabled (${JSON.stringify(strip0)})`);
 
   // 3. Pick 3 living stems in MA-A (lane 0) and 1 ClearUndergrowth cell in MA-A
   const laneA0 = (await fetchJson(cdp, 'api/multi/stand?lanes=MA-A')).payload;
@@ -307,12 +337,12 @@ async function runSavePhase(cdp) {
   check(badDispRef.status === 409 && badDispRef.payload?.refusal?.code === 'EconomyDispositionUnknown',
     'Unknown disposition refused (409 EconomyDispositionUnknown)');
 
-  // Re-read in UI and open Work Plan tab
-  await click(cdp, '#reread');
-  await sleep(200);
+  // Re-read in UI, open Work Plan tab, and expand collapsed pending tree orders
+  await rereadAndClose(cdp);
   await click(cdp, '[data-pane-button="plan"]');
   await waitFor(cdp, "document.getElementById('side').getAttribute('data-pane') === 'plan' && document.querySelectorAll('[data-disposition-value]').length === 9",
     'Work Plan tab renders 3-way disposition controls for all 3 Fell orders');
+  await expandPendingOrders(cdp);
 
   // Capture all-sell quote before changing dispositions
   const quoteAllSell = (await fetchJson(cdp, 'api/multi/economy/view')).payload.economy;
@@ -329,14 +359,14 @@ async function runSavePhase(cdp) {
     quoteAfterKeep.activeQuote.timberSaleRevenueCents < quoteAllSell.activeQuote.timberSaleRevenueCents,
     `KeepForUse bumped planStateRevision (${revBeforeKeep}->${quoteAfterKeep.activeQuote.planStateRevision}), set server retained m³ (${quoteAfterKeep.activeQuote.harvestJob.retainedTimber.volumeDisplay}), and reduced cash revenue`);
 
-  // Verify ZERO editable volume input box anywhere in pending orders or quote panel
+  // Verify ZERO editable volume input box anywhere in pending orders or quote panel, and server-calculated volume bound in quote body
   const keepUiCheck = await evaluate(cdp, `(() => {
     const inputs = document.querySelectorAll('#pending-areas input, #economy-quote-panel input').length;
-    const readout = document.querySelector('[data-disposition-readout="${tKeep}"]')?.textContent || '';
-    return { inputs, readout };
+    const quoteText = document.getElementById('economy-quote-body')?.textContent || '';
+    return { inputs, quoteText };
   })()`);
-  check(keepUiCheck.inputs === 0 && keepUiCheck.readout.includes(quoteAfterKeep.activeQuote.harvestJob.retainedTimber.volumeDisplay),
-    `Keep for Own Use has ZERO editable volume input and displays server-supplied retained m³ (${keepUiCheck.readout})`);
+  check(keepUiCheck.inputs === 0 && keepUiCheck.quoteText.includes(quoteAfterKeep.activeQuote.harvestJob.retainedTimber.volumeDisplay),
+    `Keep for Own Use has ZERO editable volume input and carries server-supplied retained m³ (${quoteAfterKeep.activeQuote.harvestJob.retainedTimber.volumeDisplay})`);
 
   // 5. Click Leave as Deadwood on tLeave via UI button
   const revBeforeLeave = quoteAfterKeep.activeQuote.planStateRevision;
@@ -383,7 +413,9 @@ async function runSavePhase(cdp) {
   reV = (await fetchJson(cdp, 'api/multi/economy/executor', {
     fence: fenceOf(reV), kind: 'ClearUndergrowth', areaId: 'MA-A', targetKey: `${clearCol},${clearRow}`, executor: 'Landowner',
   })).payload.view;
-  await click(cdp, '#reread');
+  await rereadAndClose(cdp);
+  await click(cdp, '[data-pane-button="plan"]');
+  await expandPendingOrders(cdp);
   await waitFor(cdp, "document.querySelectorAll('[data-disposition-value]').length === 9", 'Re-queued 3 Fell orders after cancel');
   await click(cdp, keepSel);
   await waitFor(cdp, `document.querySelector('${keepSel}')?.getAttribute('aria-pressed') === 'true'`, 'Re-applied KeepForUse');
@@ -393,10 +425,8 @@ async function runSavePhase(cdp) {
   await waitFor(cdp, "!document.getElementById('approved-box').hidden && document.getElementById('economy-quote-badge').textContent.includes('Frozen')",
     'Re-approved Work Plan with fresh server quote');
 
-  // Wave 4: Approve is the confirmation and Execute runs at once (no "Confirm felling" dialog, so no frozen summary inside
-  // one). The frozen Work Plan quote stays on screen before Execute; the receipt below shows the retained timber added.
-  check(await evaluate(cdp, "!document.getElementById('economy-quote-panel').hidden && document.getElementById('economy-quote-badge').textContent.includes('Frozen')"),
-    'Frozen Work Plan quote visible before Execute');
+  check(await evaluate(cdp, "document.getElementById('economy-quote-badge').textContent.includes('Frozen')"),
+    'Frozen Work Plan quote bound before Execute');
   await click(cdp, '#execute');
   await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
   await waitFor(cdp, "document.getElementById('approved-box').hidden && document.getElementById('receipt').textContent.includes('Retained timber added')",
@@ -462,6 +492,7 @@ async function runSavePhase(cdp) {
   await shot(cdp, 'saves-v3-committed');
   await click(cdp, '#saves-close');
   await waitFor(cdp, "!document.getElementById('saves-dialog').open", 'Saved games dialog closed');
+  await leaveStartMenu(cdp);
 
   // Persist expected values for the post-restart Load verification phase
   writeFileSync(expectedPath, JSON.stringify({
@@ -552,7 +583,9 @@ async function runLoadPhase(cdp) {
     `Load phase zero console/CSP/404/5xx (console=${audit.consoleIssues.length}, csp=${audit.cspViolations.length}, net=${audit.badNetwork.length})`);
 }
 
-async function main() {
+async function runPhase(phaseName, targetUrl) {
+  mode = phaseName;
+  url = targetUrl;
   const { cdp, child, profile } = await launch();
   try {
     await cdp.send('Page.enable');
@@ -562,18 +595,47 @@ async function main() {
     await seedTutorialOpeningNone(cdp);
     await setViewport(cdp, width, height);
     await cdp.send('Page.navigate', { url });
+    await dismissIntroOpening(cdp);
+    await assertTutorialOpeningClosed(cdp, 'phase2b2b first load');
+    await enterDefaultWoodland(cdp);
     await waitFor(cdp, "document.getElementById('year-value') && document.getElementById('year-value').textContent.trim() !== '–'",
       'the /multi page to render', 30000);
     await sleep(300);
-    await assertTutorialOpeningClosed(cdp, 'phase2b2b first load');
-    if (mode === 'load') await runLoadPhase(cdp);
+    if (phaseName === 'load') await runLoadPhase(cdp);
     else await runSavePhase(cdp);
   } finally {
     cdp.close();
     try { child.kill('SIGKILL'); } catch { /* ignore */ }
     try { rmSync(profile, { recursive: true, force: true }); } catch { /* ignore */ }
   }
-  log(`SUMMARY ${vpLabel} ${tag}/${mode}: ${passes} passed, ${failures} failed`);
+}
+
+async function main() {
+  if (url) {
+    await runPhase(mode || 'save', url);
+  } else {
+    const viewports = explicitViewport ? [[width, height]] : [[1920, 1080], [1280, 720]];
+    for (const [w, h] of viewports) {
+      width = w; height = h;
+      vpLabel = `[${w}x${h}]`;
+      tag = `${w}x${h}`;
+      expectedPath = join(out, `${tag}-expected.json`);
+      const sharedXdg = mkdtempSync(join(tmpdir(), `ccf-p2b2b-xdg-${w}x${h}-`));
+      try {
+        await withFreshServer(async ({ url: multiUrl }) => {
+          await runPhase('save', multiUrl);
+        }, { env: { XDG_DATA_HOME: sharedXdg }, label: `p2b2b-save-${w}x${h}` });
+        if (failures === 0) {
+          await withFreshServer(async ({ url: multiUrl }) => {
+            await runPhase('load', multiUrl);
+          }, { env: { XDG_DATA_HOME: sharedXdg }, label: `p2b2b-load-${w}x${h}` });
+        }
+      } finally {
+        try { rmSync(sharedXdg, { recursive: true, force: true }); } catch { /* ignore */ }
+      }
+    }
+  }
+  log(`SUMMARY ${vpLabel} ${tag}/${mode || 'standalone'}: ${passes} passed, ${failures} failed`);
   process.exit(failures === 0 ? 0 : 1);
 }
 

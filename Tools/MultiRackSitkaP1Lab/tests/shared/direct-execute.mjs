@@ -21,3 +21,12 @@ export function executedAfter(receiptBefore) {
   return '(' + NO_EXECUTE_MODAL + " && !document.documentElement.classList.contains('busy') && " +
     RECEIPT_TEXT + ' !== ' + JSON.stringify(String(receiptBefore)) + ')';
 }
+
+// Approve and Execute each change the plan revision. A click while the
+// projection or pruning quote is still in flight can give that read a stale fence.
+export const CURRENT_PLAN_READS = `(async () => {
+  const { state, rootKey } = await import(new URL('multi/store.js', location.href));
+  const { currentPlanProjection } = await import(new URL('multi/panels/work-plan.js', location.href));
+  return !state.busy && !state.lock && Boolean(currentPlanProjection()) &&
+    (!state.stage4 || (state.batchPruneQuote?.key === rootKey() && Boolean(state.batchPruneQuote.quote)));
+})()`;

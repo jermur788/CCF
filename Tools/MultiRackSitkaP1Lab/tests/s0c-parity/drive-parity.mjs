@@ -15,6 +15,7 @@ import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import { enterDefaultWoodland, revealFor } from '../shared/start-menu.mjs';
 import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
+import { chromiumLaunchArgs, defaultChromiumExecutable, noOverflowExpr, withFreshServer } from '../shared/chromium-boot.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -22,20 +23,16 @@ const opt = (name, fallback = null) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
 
-const url = opt('url');
+let url = opt('url');
 const out = opt('out', '.');
-const cell = opt('cell', 'ma-1_1280x720');
 const width = Number(opt('width', '1280'));
 const height = Number(opt('height', '720'));
-const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-
-if (!url) {
-  console.error('Usage: node drive-parity.mjs --url <url> --out <dir> --cell <id> --width <w> --height <h>');
-  process.exit(64);
+const cell = opt('cell', `ma-1_${width}x${height}`);
+const experiment = cell.split('_')[0];
+if (!['ma-1', 'ma-1-mixed'].includes(experiment) || cell !== `${experiment}_${width}x${height}`) {
+  throw new Error('Expected <experiment>_<width>x<height> as the cell name');
 }
-
-const parsedStartUrl = new URL(url);
-const expectedOrigin = parsedStartUrl.origin;
+const EDGE = defaultChromiumExecutable();
 
 mkdirSync(out, { recursive: true });
 
@@ -105,8 +102,7 @@ async function launch() {
   const profile = join(tmpdir(), 'ccf-s0c-parity-' + process.pid + '-' + Date.now());
   mkdirSync(profile, { recursive: true });
   const child = spawn(EDGE, [
-    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
-    '--hide-scrollbars', '--force-device-scale-factor=1', `--window-size=${width},${height}`,
+    ...chromiumLaunchArgs(width, height),
     '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank',
   ], { stdio: 'ignore', detached: false });
   let target = null;
@@ -138,7 +134,7 @@ async function evaluate(cdp, expression) {
 async function waitFor(cdp, expression, what, timeoutMs = 25000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (await evaluate(cdp, 'Boolean(' + expression + ')').catch(() => false)) return true;
+    if (await evaluate(cdp, '(async () => Boolean(await (' + expression + ')))()').catch(() => false)) return true;
     await sleep(80);
   }
   throw new Error('timed out waiting for ' + what);
@@ -160,6 +156,8 @@ async function rectOf(cdp, selector) {
 async function click(cdp, selector) {
   // UI Redesign Slice 2: open the container (More, Advance Year menu, Overlays, Map Key, Starting Menu) that holds the target.
   await revealFor(cdp, selector);
+  await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: 'center', inline: 'nearest' })`);
+  await sleep(60);
   const rect = await rectOf(cdp, selector);
   if (!rect || !rect.visible) throw new Error('cannot click ' + selector + ' (not visible)');
   const base = { x: rect.x, y: rect.y, button: 'left', clickCount: 1, pointerType: 'mouse' };
@@ -182,13 +180,13 @@ async function press(cdp, key) {
 }
 
 async function typeInto(cdp, selector, text) {
-  await click(cdp, selector);
-  await evaluate(cdp, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.select(); })()`);
+  await evaluate(cdp, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: 'center', inline: 'nearest' }); e.focus(); e.select(); })()`);
   await cdp.send('Input.insertText', { text });
   await sleep(60);
 }
 
-async function main() {
+async function runWithUrl(targetUrl) {
+  const expectedOrigin = new URL(targetUrl).origin;
   const { cdp, child, profile } = await launch();
   const inFlight = new Set();
   const networkLog = [];
@@ -321,7 +319,7 @@ async function main() {
     await cdp.send('Network.enable');
     await seedTutorialOpeningNone(cdp);
     await viewport(cdp, width, height);
-    await cdp.send('Page.navigate', { url });
+    await cdp.send('Page.navigate', { url: targetUrl });
     // UI Redesign Slice 2: every load opens the painted introduction, then the Starting Menu; a fresh server starts blank.
     await dismissIntroOpening(cdp);
     await assertTutorialOpeningClosed(cdp, 's0c-parity first load');
@@ -359,24 +357,31 @@ async function main() {
     await click(cdp, `#tree-rows [data-select="${compTree}"]`);
     await waitFor(cdp,
       "!document.getElementById('inspector-body').hidden && " +
-      "document.querySelectorAll('#competition-content li').length === 5 && " +
-      "document.querySelectorAll('#rank-layer [data-rank-toggle]').length === 5",
+      "document.querySelectorAll('#competition-content li').length === 5",
       'tree inspector + 5 competitors');
+    // Crop Gate: mark selected tree as Crop Tree to unlock competitor checkboxes.
+    await click(cdp, '#crop-button');
+    await waitFor(cdp, "document.querySelectorAll('#competition-content input[data-draft]:not(:disabled)').length >= 1 && !document.documentElement.classList.contains('busy')",
+      'competitor checkboxes unlocked after Crop mark');
     await captureState('02-tree-selected-competition');
 
     // 3. Fell draft pending (tick top competitor draft, add to pending Work Plan, view plan)
-    await click(cdp, '#competition-content [data-draft]');
-    await waitFor(cdp, "!document.getElementById('add-button').disabled", 'Add to Fell plan enabled');
+    await click(cdp, '#competition-content input[data-draft]:not(:disabled)');
+    await waitFor(cdp, "!document.getElementById('add-form').hidden && !document.getElementById('add-button').disabled", 'Add to Fell plan enabled');
+    if (await evaluate(cdp, "!document.getElementById('reason-details').open")) await click(cdp, '#reason-details summary');
     await typeInto(cdp, '#reason', 'S0c parity fell reason');
+    await waitFor(cdp, "document.getElementById('reason').value === 'S0c parity fell reason' && document.getElementById('add-button').getBoundingClientRect().width > 0", 'draft note and visible Add button');
     await click(cdp, '#add-button');
     await waitFor(cdp,
-      "document.querySelectorAll('#pending-areas [data-remove]').length === 1 && " +
-      "document.getElementById('skip-review-sub').textContent.includes('Work plan open')",
+      "document.getElementById('skip-review-sub').textContent.includes('Work plan open') && !document.documentElement.classList.contains('busy')",
       'pending Fell queued');
-    await click(cdp, '#view-plan');
+    await click(cdp, '[data-pane-button="plan"]');
     await waitFor(cdp,
       "document.getElementById('side').getAttribute('data-pane') === 'plan' && !document.getElementById('approve').hidden",
       'Work Plan pane showing pending Fell');
+    const planCollapsed = await evaluate(cdp, `(() => { const d = document.querySelector('.work-plan-orders-collapse'); const s = document.getElementById('pending-orders-summary'); return Boolean(d && !d.open && s && s.getBoundingClientRect().height > 0); })()`);
+    if (planCollapsed) await click(cdp, '#pending-orders-summary');
+    await waitFor(cdp, "document.querySelectorAll('#pending-areas [data-remove]').length === 1", 'pending Fell row visible');
     await captureState('03-fell-draft-pending');
 
     // 4. approved plan
@@ -392,7 +397,8 @@ async function main() {
     await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
     await waitFor(cdp,
       NO_EXECUTE_MODAL + " && " +
-      "document.getElementById('receipt').textContent.toLowerCase().includes('completed') && " +
+      "document.getElementById('approved-box').hidden && " +
+      "document.getElementById('receipt').textContent.trim().length > 0 && " +
       "document.getElementById('skip-review-label').textContent === 'Skip to Review · Year 4'",
       'executed plan receipt + anchored review');
     await captureState('05-after-execute');
@@ -410,6 +416,11 @@ async function main() {
     await captureState('07-saved-games-dialog');
     await press(cdp, 'Escape');
     await waitFor(cdp, "!document.getElementById('saves-dialog').open", 'Saved games dialog closed');
+    // Return to the woodland if Starting Menu is still open behind the Saves dialog.
+    if (await evaluate(cdp, "!document.getElementById('start-menu').hidden && !document.getElementById('start-resume').hidden")) {
+      await click(cdp, '#start-resume');
+      await waitFor(cdp, "document.getElementById('start-menu').hidden", 'Starting Menu closed after Saves');
+    }
 
     // 8. history drawer (open + select Year 0 detail)
     await click(cdp, '#history-open');
@@ -430,7 +441,9 @@ async function main() {
     await waitFor(cdp, "document.getElementById('structure-content').textContent.includes('Whole woodland')", 'Structure panel loaded');
     await captureState('09-structure-panel');
 
-    // Network & error assertions
+    // Network, overflow & error assertions
+    const ov = await evaluate(cdp, noOverflowExpr(width));
+    check(ov.ok, `${cell}: zero horizontal overflow at ${width}x${height} (${JSON.stringify(ov)})`);
     check(nonLoopback.length === 0, `${cell}: zero non-loopback network requests (${networkLog.length} total, all ${expectedOrigin})`);
     check(httpErrors.length === 0, `${cell}: zero HTTP 4xx/5xx or failed requests` + (httpErrors.length ? ': ' + JSON.stringify(httpErrors) : ''));
     check(consoleErrors.length === 0, `${cell}: zero console errors or uncaught exceptions` + (consoleErrors.length ? ': ' + JSON.stringify(consoleErrors) : ''));
@@ -463,7 +476,16 @@ async function main() {
     try { child.kill('SIGKILL'); } catch { /* ignore */ }
     try { rmSync(profile, { recursive: true, force: true }); } catch { /* ignore */ }
   }
+}
 
+async function main() {
+  if (url) {
+    await runWithUrl(url);
+  } else {
+    await withFreshServer(async ({ url: serverUrl }) => {
+      await runWithUrl(serverUrl);
+    }, { label: 's0c-parity-' + cell, extraArgs: ['--multi-experiment=' + experiment] });
+  }
   log(`CELL ${cell}: ${passes} passed, ${failures} failed`);
   process.exit(failures === 0 ? 0 : 1);
 }

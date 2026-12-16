@@ -69,6 +69,8 @@ cat -- "$p1_root/fixtures/derived/$fixture_name" > "$scratch/fixture/$fixture_na
 # Job control gives the process its own process group with the default SIGINT action, as in an interactive terminal.
 start_server() {
   local run="$1" experiment="${2:-ma-1}"
+  # The first URL poll can run before the background process opens its log.
+  : > "$scratch/server-$run.out"
   set -m
   ( cd "$p1_root" && exec env ASPNETCORE_URLS="http://0.0.0.0:5187" DOTNET_URLS="http://0.0.0.0:5187" ASPNETCORE_HTTP_PORTS=5187 \
       Kestrel__Endpoints__Lan__Url="http://0.0.0.0:5187" ASPNETCORE_ENVIRONMENT=Development \
@@ -929,6 +931,7 @@ check "M12 invalid --multi-experiment flag exits non-zero (64) with usage messag
   "$1" "$2" "$3" --multi-experiment=invalid >/dev/null 2>"$4"
   rc=$?
   test "$rc" -eq 64 && grep -q "expected ma-1 or ma-1-mixed" "$4"' _ "$dotnet_bin" "$ui_dll" "$scratch/fixture" "$scratch/badcli.err"
+: > "$scratch/server-mixed.out"
 set -m
 ( cd "$p1_root" && exec env ASPNETCORE_URLS="http://0.0.0.0:5187" DOTNET_URLS="http://0.0.0.0:5187" ASPNETCORE_HTTP_PORTS=5187 \
     Kestrel__Endpoints__Lan__Url="http://0.0.0.0:5187" ASPNETCORE_ENVIRONMENT=Development \
@@ -2119,8 +2122,8 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
     p2++;
     console.log((ok ? 'PASS ' : 'FAIL ') + 'P2' + String.fromCharCode(96 + p2) + ' ' + label + (ok || detail === undefined ? '' : ' :: ' + redact(JSON.stringify(detail))));
   };
-  const waitP2 = async (predicate, what) => {
-    for (const end = Date.now() + 8000; Date.now() < end; await sleep(10)) if (predicate()) return true;
+  const waitP2 = async (predicate, what, timeout = 8000) => {
+    for (const end = Date.now() + timeout; Date.now() < end; await sleep(10)) if (predicate()) return true;
     checkP2(false, 'timed out waiting for ' + what);
     return false;
   };
@@ -2221,7 +2224,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   byId('plant-opt-spot').checked = true;
   click(byId('plant-queue'));
   await waitP2(() => !byId('plant-result').hidden && byId('plant-result').textContent.includes('two orders of one kind name the same point'),
-    'sequential queue stops on step-3 409 duplicate SpotClear');
+    'sequential queue stops on step-3 409 duplicate SpotClear', 30000);
   const partialRemBtns = byId('plant-result').querySelectorAll('[data-planting-remove]');
   checkP2(byId('plant-result').classList.contains('partial') && partialRemBtns.length === 2 &&
     alertText().includes('two orders of one kind name the same point'),

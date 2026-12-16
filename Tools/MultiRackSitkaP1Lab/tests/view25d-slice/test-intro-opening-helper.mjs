@@ -106,10 +106,13 @@ const internals = /import\s*\(|\.close\s*\(|\.click\s*\(|dispatchEvent|dataset\.
   const here = dirname(fileURLToPath(import.meta.url));
   const driver = readFileSync(join(here, 'drive-view25d-slice.mjs'), 'utf8');
   const waitWoodland = driver.slice(driver.indexOf('async function waitWoodlandReady'), driver.indexOf('async function wait25DReady'));
-  ok(/import \{ dismissIntroOpening \} from '\.\.\/shared\/intro-opening\.mjs'/.test(driver) && /await dismissIntroOpening\(cdp\)/.test(waitWoodland) &&
-    /data-blank-start/.test(waitWoodland) && /startStandardWoodlandViaNewDialog\(cdp, label\)/.test(waitWoodland) &&
-    /clickEl\(cdp, '#woodland-open'\)/.test(driver) && /clickEl\(cdp, '#woodland-create'\)/.test(driver),
-    'slice driver: waitWoodlandReady dismisses the intro and starts a blank start through the real New woodland dialog (built-in MA-1)');
+  const menu = readFileSync(join(here, '../shared/start-menu.mjs'), 'utf8');
+  const boot = menu.slice(menu.indexOf('export async function enterDefaultWoodland'));
+  ok(/import \{ dismissIntroOpening \} from '\.\.\/shared\/intro-opening\.mjs'/.test(driver) &&
+    /await dismissIntroOpening\(cdp\)/.test(waitWoodland) && /data-blank-start/.test(waitWoodland) &&
+    /await enterDefaultWoodland\(cdp,/.test(waitWoodland) && /await closeStartMenuToWoodland\(cdp\)/.test(waitWoodland) &&
+    /realClickId\(cdp, 'start-controls'\)[\s\S]+#view25d-host canvas[\s\S]+realClickId\(cdp, 'learn-open'\)[\s\S]+realClickId\(cdp, 'tutorial-menu-pause'\)/.test(boot),
+    'slice driver dismisses the introduction, starts a blank stand through Controls and pauses the lesson on the rendered map');
   const introSrc = readFileSync(join(here, '../../src/Ui/multi/intro/intro.js'), 'utf8');
   ok(!/webdriver|__test|ccf-test|skipIntro|CCF_TEST/i.test(introSrc) && /dialog\.showModal\(\)/.test(introSrc),
     'production intro module carries no test bypass and still opens the dialog on every load');

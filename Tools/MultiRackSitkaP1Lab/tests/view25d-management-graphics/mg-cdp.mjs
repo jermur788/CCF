@@ -7,6 +7,9 @@ import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { defaultAngleBackend } from '../shared/chromium-boot.mjs';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+import { closeStartMenuToWoodland, enterDefaultWoodland, startMenuState } from '../shared/start-menu.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const median = (arr) => { const s = arr.slice().sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
@@ -45,12 +48,13 @@ async function freePort() {
   return new Promise((resolve) => { const srv = net.createServer(); srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); }); });
 }
 
-// swiftshader = headless software WebGL2 (ANGLE); nowebgl = WebGL disabled (2D fallback check).
+// WebGL2 ANGLE backend (honors CCF_ANGLE / VIEW25D_ANGLE, default gl); nowebgl = WebGL disabled (unavailable notice check).
 export function chromeFlags(gpu, w, h) {
   const common = ['--no-first-run', '--no-default-browser-check', '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1',
-    `--window-size=${w},${h}`, '--no-sandbox', '--headless=new'];
+    `--window-size=${w},${h}`, '--headless=new'];
   if (gpu === 'nowebgl') return [...common, '--disable-webgl', '--disable-webgl2', '--disable-3d-apis', '--disable-gpu'];
-  return [...common, '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+  const angle = process.env.CCF_ANGLE || process.env.VIEW25D_ANGLE || (gpu && gpu !== 'default' ? gpu : defaultAngleBackend());
+  return [...common, '--use-gl=angle', `--use-angle=${angle}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 }
 
 export async function launchChrome(chrome, gpu, w, h) {
@@ -107,14 +111,15 @@ export async function clickPoint(cdp, x, y) {
   await sleep(220);
 }
 
-export async function dragPoint(cdp, x0, y0, x1, y1, steps = 8) {
+export async function dragPoint(cdp, x0, y0, x1, y1, steps = 8, button = 'left') {
+  const buttons = button === 'right' ? 2 : 1;
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0, y: y0, button: 'none', pointerType: 'mouse' });
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x0, y: y0, button: 'left', buttons: 1, clickCount: 1, pointerType: 'mouse' });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x0, y: y0, button, buttons, clickCount: 1, pointerType: 'mouse' });
   for (let i = 1; i <= steps; i++) {
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0 + ((x1 - x0) * i) / steps, y: y0 + ((y1 - y0) * i) / steps, button: 'left', buttons: 1, pointerType: 'mouse' });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0 + ((x1 - x0) * i) / steps, y: y0 + ((y1 - y0) * i) / steps, button, buttons, pointerType: 'mouse' });
     await sleep(16);
   }
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x1, y: y1, button: 'left', buttons: 0, clickCount: 1, pointerType: 'mouse' });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x1, y: y1, button, buttons: 0, clickCount: 1, pointerType: 'mouse' });
   await sleep(200);
 }
 
@@ -219,6 +224,14 @@ export async function newWoodland(cdp, url, body) {
 }
 
 export async function waitWoodlandReady(cdp, what) {
+  await dismissIntroOpening(cdp);
+  await waitFor(cdp, `(Boolean(${CANVAS}) || document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true') && !document.documentElement.classList.contains('busy')`, what + ': workspace ready', 60000);
+  const blank = await evaluate(cdp, "document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true'");
+  if (blank) {
+    await enterDefaultWoodland(cdp);
+  } else if ((await startMenuState(cdp)).open) {
+    await closeStartMenuToWoodland(cdp);
+  }
   await waitFor(cdp, `Boolean(${CANVAS}) && !document.documentElement.classList.contains('busy')`, what + ': stand drawn', 60000);
   await sleep(250);
 }

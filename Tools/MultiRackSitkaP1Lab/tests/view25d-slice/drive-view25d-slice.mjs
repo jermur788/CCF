@@ -3,7 +3,7 @@
 // flat + CCF_TEST_SYNTHETIC_SLOPE ground-pick accuracy, WebGL2 startup failure and context loss,
 // 0.64 ha / ~1,344-tree telemetry, and (asset pass v2, Phase E) a real mixed Sitka spruce + Sessile oak + European beech
 // stand with distinct per-species geometry/materials, species-correct picking, deadwood, year-advance leak checks,
-// fallback species, and 4 real 1920x1080 PNG screenshots (--save-screenshots 1). The 3 first-slice screenshots are
+// fallback species, and 4 viewport-sized PNG screenshots (--save-screenshots 1). The 3 first-slice screenshots are
 // still available with --save-legacy-screenshots 1. --only-mixed 1 runs Phase E alone (development use only).
 // Scots pine (task mrk-multi-2d-scots-pine-25d-v1): on the Scots pine + Sitka preset the driver waits until the pine
 // asset group is ready and asserts the supplied-asset pine path before E10-E14 (asset path, picking, per-LOD visuals and
@@ -22,7 +22,7 @@
 // screenshots/{a,b,c,d}-*.png. --only-playtest 1 runs Phase P alone. P08 (review round 1) clicks a competitor in the 2.5D view with
 // the reference active (toggle, reference unchanged) and checks an ordinary reference shows no badges.
 // Phase F (--perf-only 1): pan / orbit frame time on the 0.64 ha and mixed stands; VIEW25D_ANGLE=gl uses the host GPU.
-// Opening introduction + blank start: every page load opens the Three-Page Opening Introduction and a fresh server loads no
+// Opening introduction + blank start: every page load opens the title and three-page introduction and a fresh server loads no
 // woodland. waitWoodlandReady() closes the intro through its real Next / Next / Begin buttons (tests/shared/intro-opening.mjs)
 // and, on a blank start, starts the built-in MA-1 stand through the real New woodland dialog (MA-1 has no recipe, so it is
 // never resumed after a reload; recipe / preset woodlands made with woodland/new are).
@@ -33,8 +33,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
-import { closeStartMenuToWoodland, startMenuState } from '../shared/start-menu.mjs';
+import { closeStartMenuToWoodland, enterDefaultWoodland, startMenuState } from '../shared/start-menu.mjs';
 import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
+import { defaultAngleBackend, defaultChromiumExecutable, noOverflowExpr, withFreshServer } from '../shared/chromium-boot.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -42,8 +43,8 @@ const opt = (name, fallback = null) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
 
-const flatUrl = opt('url');
-const slopeUrl = opt('slope-url');
+let flatUrl = opt('url');
+let slopeUrl = opt('slope-url');
 const outDir = opt('out', '.');
 const vpArg = opt('viewport', '1920x1080');
 const saveShots = opt('save-screenshots', '0') === '1';
@@ -55,12 +56,13 @@ const onlyPlaytest = opt('only-playtest', '0') === '1';
 // --perf-only 1 runs only the pan / orbit frame-time pass (Phase F; uses only page hooks that base and head share).
 const perfOnly = opt('perf-only', '0') === '1';
 const [vpW, vpH] = vpArg.split('x').map(Number);
-const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const EDGE = defaultChromiumExecutable();
 
-if (!flatUrl || !slopeUrl || !Number.isFinite(vpW) || !Number.isFinite(vpH)) {
-  console.error('Usage: node drive-view25d-slice.mjs --url <flatUrl> --slope-url <slopeUrl> --out <dir> --viewport <WxH> [--save-screenshots 1]');
+if (!Number.isFinite(vpW) || !Number.isFinite(vpH)) {
+  console.error('Usage: node drive-view25d-slice.mjs [--url <flatUrl> --slope-url <slopeUrl>] --out <dir> --viewport <WxH> [--save-screenshots 1]');
   process.exit(2);
 }
+mkdirSync(outDir, { recursive: true });
 
 let failures = 0;
 const vpTag = `[${vpW}x${vpH}]`;
@@ -127,9 +129,8 @@ async function launchEdge(w, h) {
   const child = spawn(EDGE, [
     '--headless=new',
     '--use-gl=angle',
-    // Default: deterministic software SwiftShader. VIEW25D_ANGLE=gl (or another ANGLE backend) uses the host GPU instead,
-    // for the hardware frame-time pass (review round 1, B4).
-    '--use-angle=' + (process.env.VIEW25D_ANGLE || 'swiftshader'),
+    // Honors CCF_ANGLE / VIEW25D_ANGLE (default gl on Linux for real WebGL2; swiftshader also supported).
+    '--use-angle=' + (defaultAngleBackend()),
     '--enable-unsafe-swiftshader',
     '--ignore-gpu-blocklist',
     '--no-first-run',
@@ -280,33 +281,11 @@ function makeAuditor(cdp) {
 // Harness evidence for the opening introduction and blank-start handling (reported as H01 / H02).
 const harness = { introDismissals: 0, introLabels: [], introClicks: [], blankStartBootstraps: [] };
 
-// Blank start: a fresh page draws no woodland until the player chooses one (New / Load). A recipe woodland (custom / preset)
-// is resumed on reload, but the built-in MA-1 stand is not, so the driver starts it the way a player does: New -> the
-// built-in MA-1 choice -> Start woodland (confirming the discard prompt if one appears). Real clicks only, no reload.
-async function startStandardWoodlandViaNewDialog(cdp, label) {
-  await clickEl(cdp, '#woodland-open');
-  await waitFor(cdp, "document.getElementById('woodland-dialog')?.open === true && document.querySelector('input[name=\"woodland-choice\"][value=\"ma-1\"]')",
-    label + ': New woodland dialog with the MA-1 choice', 20000);
-  const radioId = await evaluate(cdp, "document.querySelector('input[name=\"woodland-choice\"][value=\"ma-1\"]').id");
-  await clickEl(cdp, `label[for="${radioId}"]`);
-  await waitFor(cdp, `document.getElementById(${JSON.stringify(radioId)}).checked && !document.getElementById('woodland-create').disabled`, label + ': MA-1 selected');
-  if (await evaluate(cdp, "Boolean(document.getElementById('woodland-economy')?.checked)")) await clickEl(cdp, '#woodland-economy');
-  await clickEl(cdp, '#woodland-create');
-  const deadline = Date.now() + 40000;
-  for (;;) {
-    const st = await evaluate(cdp, `({ open: document.getElementById('woodland-dialog')?.open === true,
-      confirm: !document.getElementById('woodland-confirm-box')?.hidden,
-      blank: document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true',
-      standMounted: Boolean(document.querySelector('#view25d-host canvas')), busy: document.documentElement.classList.contains('busy') })`);
-    if (st.confirm && st.open) await clickEl(cdp, '#woodland-confirm-discard');
-    else if (!st.open && !st.blank && st.standMounted && !st.busy) break;
-    if (Date.now() > deadline) throw new Error(label + ': New -> MA-1 did not draw a woodland ' + JSON.stringify(st));
-    await sleep(150);
-  }
-}
-
+// Blank start: a fresh page draws no woodland until the player chooses one. Under Demo 1 scope the old New Woodland MA-1
+// radio is hidden, so the driver enters the server's built-in MA-1 stand through the real Starting Menu ("Just Show Me the
+// Controls" -> pause the controls lesson via the Lessons List) using tests/shared/start-menu.mjs. Real clicks only.
 async function waitWoodlandReady(cdp, label) {
-  // Three-Page Opening Introduction: opened by every page load; closed here through its real buttons (no page internals).
+  // title and three-page introduction: opened by every page load; closed here through its real buttons (no page internals).
   const intro = await dismissIntroOpening(cdp);
   if (intro.shown) {
     harness.introDismissals += 1;
@@ -317,14 +296,11 @@ async function waitWoodlandReady(cdp, label) {
     label + ' (woodland or blank start)', 40000);
   const blank = await evaluate(cdp, "document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true'");
   if (blank) {
-    // The New Woodland tile lives on the Starting Menu; reopen the menu through its real Menu button if it is closed.
     if (!(await startMenuState(cdp)).open) await clickEl(cdp, '#menu-open');
-    await startStandardWoodlandViaNewDialog(cdp, label);
+    await enterDefaultWoodland(cdp, { timeoutMs: 40000 });
     harness.blankStartBootstraps.push(label);
   }
   await waitFor(cdp, "Boolean(document.querySelector('#view25d-host canvas')) && !document.documentElement.classList.contains('busy')", label, 40000);
-  // Slice 2 Starting Menu: shown after the introduction's Begin over an open woodland (and normally closed by itself after a
-  // New woodland). Close it through "Back to the woodland" so the workspace behind it takes the driver's clicks.
   if ((await startMenuState(cdp)).open) await closeStartMenuToWoodland(cdp);
 }
 
@@ -816,7 +792,7 @@ async function runPlaytestPhase(cdp) {
       `P03 grey gravel only on the outside access road (${road ? road.shape + ', ' + road.lengthM + ' m, ' + road.material : 'missing'}) through one hedge entrance at the rack end ` +
       `(clear ${e ? e.clearWidthM + '-' + e.clearWidthMaxM : '?'} m, ${e ? e.stemsInside : '?'} stems inside, rounded ends, no gate)`);
     telemetry.playtest.rackPreset.frameMs = await frameTimes(cdp);
-    log(`INFO ${vpTag} P frame time on the Scots pine + Sitka preset (SwiftShader software WebGL) median=${telemetry.playtest.rackPreset.frameMs.median} ms max=${telemetry.playtest.rackPreset.frameMs.max} ms`);
+    log(`INFO ${vpTag} P frame time on the Scots pine + Sitka preset (WebGL2, ANGLE ${defaultAngleBackend()}) median=${telemetry.playtest.rackPreset.frameMs.median} ms max=${telemetry.playtest.rackPreset.frameMs.max} ms`);
     if (saveShots && e) {
       // (b) Looking in along the rack from just outside the entrance: earthy rack inside, grey gravel road outside.
       const az = (Math.atan2(e.axis.x, -e.axis.z) * 180) / Math.PI;
@@ -840,10 +816,11 @@ async function runPlaytestPhase(cdp) {
     const sp = (id) => m.species.find((x) => x.id === id);
     const three = ['sitka-spruce', 'sessile-oak', 'beech'];
     check(three.every((id) => sp(id) && sp(id).path === 'asset' && m.lod[id] && m.lod[id].drawnBatches > 0) && m.trees.decoded &&
-      three.every((id) => m.trees.materials.includes('asset-' + id + '-realistic-bark') && m.trees.materials.includes('asset-' + id + '-foliage')) && m.webglErrors === 0,
+      three.every((id) => m.trees.materials.some((mat) => mat.name === 'asset-' + id + '-realistic-bark' && mat.texture === id + '-bark') &&
+        m.trees.materials.some((mat) => mat.name === 'asset-' + id + '-foliage' && mat.texture === id + '-foliage' && mat.alphaTest > 0)) && m.webglErrors === 0,
       `P07 realistic Sitka spruce, sessile oak and European beech all drawn from the workshop models (batches ${three.map((id) => id + '=' + (m.lod[id] ? m.lod[id].drawnBatches : 0)).join(', ')}, zero WebGL errors)`);
     telemetry.playtest.mixed.frameMs = await frameTimes(cdp);
-    log(`INFO ${vpTag} P frame time on the mixed stand (SwiftShader software WebGL) median=${telemetry.playtest.mixed.frameMs.median} ms max=${telemetry.playtest.mixed.frameMs.max} ms, calls=${m.renderInfo.calls}, tris=${m.renderInfo.triangles}`);
+    log(`INFO ${vpTag} P frame time on the mixed stand (WebGL2, ANGLE ${defaultAngleBackend()}) median=${telemetry.playtest.mixed.frameMs.median} ms max=${telemetry.playtest.mixed.frameMs.max} ms, calls=${m.renderInfo.calls}, tris=${m.renderInfo.triangles}`);
     if (saveShots) {
       // Frame the spot where an oak, a beech and a Sitka spruce stand closest together (screenshot framing only).
       const spot = await evaluate(cdp, `(async () => {
@@ -930,7 +907,7 @@ async function perfStand(cdp, label, create) {
 }
 
 async function runPerfPhase(cdp) {
-  const angle = process.env.VIEW25D_ANGLE || 'swiftshader';
+  const angle = defaultAngleBackend();
   const stands = [
     ['d01-pure-sitka-0.64ha', () => createPlot(cdp, flatUrl, { choice: 'preset', presetId: 'fm-064-pure-sitka-v1' }, 'perf 0.64 ha ~1,344-tree stand')],
     ['mixed-sitka-oak-beech', () => createPlotStrict(cdp, flatUrl, { choice: 'custom', standingDeadwood: true, recipe: { generatorId: 'ccf-2d-forest-maker', generatorVersion: 1,
@@ -1067,11 +1044,11 @@ async function runMixedSpeciesPhase(cdp, audit) {
   };
   check(telemetry.mixedStand.perf.pickMaxMs < 50,
     `E05 mixed-stand raycast picking < 50 ms (median ${telemetry.mixedStand.perf.pickMedianMs} ms, max ${telemetry.mixedStand.perf.pickMaxMs} ms over 20 picks; ` +
-    `synced frame median ${telemetry.mixedStand.perf.syncedFrameMedianMs} ms on software SwiftShader WebGL, calls=${mixedPerf.renderInfo.calls}, tris=${mixedPerf.renderInfo.triangles})`);
+    `synced frame median ${telemetry.mixedStand.perf.syncedFrameMedianMs} ms on WebGL2, ANGLE ${defaultAngleBackend()}, calls=${mixedPerf.renderInfo.calls}, tris=${mixedPerf.renderInfo.triangles})`);
 
   if (saveShots) {
     await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().setCamera({ kind: 'set', zoom: 1.15 }))()`);
-    await saveScreenshot(cdp, 'mixed-sitka-oak-beech-overview-1920x1080.png');
+    await saveScreenshot(cdp, `mixed-sitka-oak-beech-overview-${vpW}x${vpH}.png`);
     // Close-up framing: score candidate camera targets by what is actually visible there. Each candidate is framed
     // without rendering, then a grid of real raycast picks over the canvas records whose crowns are frontmost, so
     // foreground trees that would hide the subject count against a candidate. Screenshot framing only.
@@ -1122,7 +1099,8 @@ async function runMixedSpeciesPhase(cdp, audit) {
       }
       let best = null;
       const azimuths = ${JSON.stringify(mode)} === 'sitka' ? [22, 112, 202, 292] : [22];
-      for (const c of cands) {
+      // Framing only. Stop when the centre samples clearly show the required species.
+      framing: for (const c of cands) {
         for (const azimuthDeg of azimuths) {
           d.frameWorldPoint(c.xm, c.y, c.zm, { zoom: ${zoom}, polarDeg: 42, azimuthDeg, render: false });
           const centre = sample(0.3, 8, 5);
@@ -1135,6 +1113,8 @@ async function runMixedSpeciesPhase(cdp, audit) {
             : Math.min(centre.share('sessile-oak'), centre.share('beech')) * 3 - centre.share('sitka-spruce') * 0.5 +
               Math.min(whole.share('sessile-oak'), whole.share('beech')) + coverage;
           if (!best || score > best.score) best = { ...c, azimuthDeg, score: Number(score.toFixed(3)), centre: centre.counts, whole: whole.counts };
+          if (${JSON.stringify(mode)} === 'sitka' ? score >= 3 && centre.counts['sitka-spruce'] >= 30 :
+            score >= 2 && centre.counts['sessile-oak'] >= 10 && centre.counts.beech >= 10) break framing;
         }
       }
       return best ? { ...best, candidates: cands.length } : null;
@@ -1142,13 +1122,15 @@ async function runMixedSpeciesPhase(cdp, audit) {
     const closeZoom = 4.6;
     const sitkaZoom = 6; // tighter: about 30 m across, so a Sitka group fills the frame without the stand edge
     const sitkaSpot = await evaluate(cdp, closeupSearch('sitka', sitkaZoom));
-    if (sitkaSpot) await frameWorldPoint(cdp, sitkaSpot.xm, sitkaSpot.y, sitkaSpot.zm, { zoom: sitkaZoom, polarDeg: 42, azimuthDeg: sitkaSpot.azimuthDeg });
-    await saveScreenshot(cdp, 'sitka-spruce-closeup-1920x1080.png');
+    if (!sitkaSpot?.centre['sitka-spruce']) throw new Error('No visible Sitka close-up');
+    await frameWorldPoint(cdp, sitkaSpot.xm, sitkaSpot.y, sitkaSpot.zm, { zoom: sitkaZoom, polarDeg: 42, azimuthDeg: sitkaSpot.azimuthDeg });
+    await saveScreenshot(cdp, `sitka-spruce-closeup-${vpW}x${vpH}.png`);
     console.log(`SHOTINFO sitka-spruce-closeup ${JSON.stringify(sitkaSpot)}`);
     const pairSpot = await evaluate(cdp, closeupSearch('oak-beech', closeZoom));
-    if (pairSpot) await frameWorldPoint(cdp, pairSpot.xm, pairSpot.y, pairSpot.zm, { zoom: closeZoom, polarDeg: 42, azimuthDeg: 22 });
+    if (!pairSpot?.centre['sessile-oak'] || !pairSpot.centre.beech) throw new Error('Oak and beech must both be visible in the close-up');
+    await frameWorldPoint(cdp, pairSpot.xm, pairSpot.y, pairSpot.zm, { zoom: closeZoom, polarDeg: 42, azimuthDeg: 22 });
     telemetry.mixedStand.closeups = { sitkaSpot, pairSpot };
-    await saveScreenshot(cdp, 'oak-and-beech-closeup-1920x1080.png');
+    await saveScreenshot(cdp, `oak-and-beech-closeup-${vpW}x${vpH}.png`);
     console.log(`SHOTINFO oak-and-beech-closeup ${JSON.stringify(pairSpot)}`);
     await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().setCamera({ kind: 'fit' }))()`);
   }
@@ -1385,7 +1367,7 @@ async function runMixedSpeciesPhase(cdp, audit) {
         logId: log ? log.id : null, snagId: snag ? snag.id : null, stumpIds: stumps.map((s) => s.id), logPointsTotal: logPts.length };
     })()`);
     await frameWorldPoint(cdp, shot.target.xM, shot.target.y, shot.target.zM, { zoom: shot.zoom, polarDeg: shot.polarDeg, azimuthDeg: shot.azimuthDeg });
-    await saveScreenshot(cdp, 'stumps-deadwood-and-crop-ring-1920x1080.png');
+    await saveScreenshot(cdp, `stumps-deadwood-and-crop-ring-${vpW}x${vpH}.png`);
     console.log(`SHOTINFO stumps-deadwood-and-crop-ring ${JSON.stringify(shot)}`);
     telemetry.mixedStand.deadwoodShot = shot;
     telemetry.mixedStand.deadwoodScene_screen = await evaluate(cdp, `(async () => {
@@ -1696,7 +1678,7 @@ async function runWorkshopPhase(cdp, audit) {
   telemetry.workshop.diagnostics = { w1, w2: { counts: w2.counts, deadwood: w2.deadwood, regen: w2.regen, snagLod: w2.snagLod, drawn: w2.drawn }, w4, w7, w8 };
 }
 
-(async () => {
+async function runSliceDriver() {
   const { cdp, child, profile } = await launchEdge(vpW, vpH);
   try {
     await cdp.send('Runtime.enable');
@@ -1880,12 +1862,12 @@ async function runWorkshopPhase(cdp, audit) {
       inspCheck.keyText.includes(dbhStr) && inspCheck.keyText.includes(heightStr),
       `A09 3D tree click populates inspector with matching species/DBH/height (${inspCheck.id}, "${inspCheck.role}", "${inspCheck.keyText.replace(/\s+/g, ' ').trim()}")`);
 
-    // Mark Crop Tree -> double gold marker.
+    // Mark Crop Tree -> overhead gold halo + gold ring (trunk collars retired by MG-01..MG-05).
     await clickEl(cdp, '#crop-button');
     await waitFor(cdp, `(async () => { const st = ${STORE}; return st.areaView(${JSON.stringify(targetTree.areaId)}).cropTreeIds.includes(${JSON.stringify(targetTree.treeId)}); })()`, 'Crop Tree marked');
     const afterCrop = await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().counts)()`);
-    check(afterCrop.solidRings >= 2 && afterCrop.collars >= 2,
-      `A10 Mark Crop Tree adds double gold ring + collar in 3D (solidRings=${afterCrop.solidRings}, collars=${afterCrop.collars})`);
+    check(afterCrop.cropHalos >= 1 && afterCrop.cropRings >= 1 && afterCrop.collars === 0,
+      `A10 Mark Crop Tree adds overhead gold halo + ring in 3D (cropHalos=${afterCrop.cropHalos}, cropRings=${afterCrop.cropRings}, retired collars=${afterCrop.collars})`);
 
     // Wait for competition panel -> tick top competitor -> Add to Work Plan -> pending fell dashed amber marker.
     await waitFor(cdp, "document.querySelectorAll('#competition-content [data-draft]').length > 0", 'competitor checkboxes');
@@ -1908,8 +1890,8 @@ async function runWorkshopPhase(cdp, audit) {
     await clickEl(cdp, '#approve');
     await waitFor(cdp, "!document.getElementById('execute').disabled", 'Execute button enabled');
     const afterApprove = await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().counts)()`);
-    check(afterApprove.dashedRings === 0 && afterApprove.solidRings >= 3,
-      `A12 Approve transitions Pending dashed ring to solid pale-blue Approved ring in 3D (dashed=${afterApprove.dashedRings}, solid=${afterApprove.solidRings})`);
+    check(afterApprove.dashedRings === 0 && afterApprove.solidRings >= 1 && afterApprove.cropHalos >= 1 && afterApprove.cropRings >= 1,
+      `A12 Approve transitions Pending dashed ring to solid pale-blue Approved ring in 3D while keeping Crop Tree halo/ring (dashed=${afterApprove.dashedRings}, solid=${afterApprove.solidRings}, cropHalos=${afterApprove.cropHalos})`);
 
     await clickEl(cdp, '#execute');
     // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
@@ -2043,6 +2025,13 @@ async function runWorkshopPhase(cdp, audit) {
       };
     })()` });
     await cdp.send('Page.navigate', { url: flatUrl });
+    // A blank session has no Resume action. The normal Controls helper waits for a
+    // canvas, which cannot appear in this deliberately WebGL-disabled phase.
+    const unavailableIntro = await dismissIntroOpening(cdp);
+    check(unavailableIntro.dismissed && unavailableIntro.clicks === 4, 'C00 opening title and three intro pages before the no-WebGL check');
+    await waitFor(cdp, "!document.getElementById('start-menu').hidden && !document.documentElement.classList.contains('busy')", 'Starting Menu before the no-WebGL check');
+    const menu = await startMenuState(cdp);
+    await clickEl(cdp, menu.resume ? '#start-resume' : '#start-controls');
     await waitFor(cdp, "document.getElementById('view25d-notice')?.hidden === false", 'WebGL2 startup notice', 40000);
     const noticeState = () => evaluate(cdp, "(() => { const p = document.getElementById('view25d-notice'); return { text: p.textContent, inPane: p.parentElement.id === 'map-pane', canvas: !!document.querySelector('#view25d-host canvas'), toolsHidden: document.getElementById('view25d-tools').hidden }; })()");
     const unavailable = await noticeState();
@@ -2099,20 +2088,28 @@ async function runWorkshopPhase(cdp, audit) {
         pickMaxMs: Number(Math.max(...pickTimes).toFixed(3)),
         memory: fin.memory,
         renderInfo: fin.renderInfo,
+        standBatches: fin.meshes.filter((mesh) => mesh.count > 0).length,
+        surround: { drawn: fin.surround.drawn, simulatedTrees: fin.surround.simulatedTrees },
         counts: fin.counts,
         webglErrors: fin.webglErrors,
       };
     })()`);
     telemetry.largeStand = { ...bigInfo, ...bigTel };
-    check(Math.abs(bigInfo.areaHa - 0.64) < 0.01 && bigInfo.totalLiving >= 1200 && bigTel.webglErrors === 0 && bigTel.renderInfo.calls < 40,
-      `D01 0.64 ha / ${bigInfo.totalLiving}-tree (${bigInfo.racks}-rack) telemetry: visibleLiving=${bigTel.counts.living}, renderMedian=${bigTel.renderMedianMs} ms (max ${bigTel.renderMaxMs} ms), pickMedian=${bigTel.pickMedianMs} ms (max ${bigTel.pickMaxMs} ms), geos=${bigTel.memory.geometries}, calls=${bigTel.renderInfo.calls}, tris=${bigTel.renderInfo.triangles}`);
-    // GPU-synchronised frame time on the large stand (software SwiftShader WebGL here; not a hardware-GPU profile).
+    // The original stand-only limit predates the display-only surround. Keep it
+    // on the stand mesh catalogue. The December 16 hedgerow banks Pass 2
+    // handoff measures up to 77 full-scene calls at both viewport sizes.
+    check(Math.abs(bigInfo.areaHa - 0.64) < 0.01 && bigInfo.totalLiving === 1344 && bigInfo.racks === 5 &&
+      bigTel.counts.living === bigInfo.totalLiving && bigTel.webglErrors === 0 &&
+      bigTel.standBatches > 0 && bigTel.standBatches < 40 && bigTel.surround.drawn && bigTel.surround.simulatedTrees === 0 &&
+      bigTel.renderInfo.calls >= bigTel.standBatches && bigTel.renderInfo.calls <= 77,
+      `D01 0.64 ha / ${bigInfo.totalLiving}-tree (${bigInfo.racks}-rack) telemetry: visibleLiving=${bigTel.counts.living}, renderMedian=${bigTel.renderMedianMs} ms (max ${bigTel.renderMaxMs} ms), pickMedian=${bigTel.pickMedianMs} ms (max ${bigTel.pickMaxMs} ms), geos=${bigTel.memory.geometries}, standBatches=${bigTel.standBatches}, fullSceneCalls=${bigTel.renderInfo.calls}, tris=${bigTel.renderInfo.triangles}`);
+    // GPU-synchronised frame time on the large stand using the requested ANGLE backend.
     telemetry.largeStand.syncedFrameMs = await evaluate(cdp, `(async () => {
       const t = (${ADAPTER}).getActiveView25dDiagnostics().benchmarkFrames(6);
       const s = t.slice().sort((a, b) => a - b);
       return { median: Number(s[Math.floor(s.length / 2)].toFixed(2)), max: Number(s[s.length - 1].toFixed(2)), samples: t.map((x) => Number(x.toFixed(2))) };
     })()`);
-    log(`INFO ${vpTag} D01 synced frame time (SwiftShader software WebGL) median=${telemetry.largeStand.syncedFrameMs.median} ms max=${telemetry.largeStand.syncedFrameMs.max} ms`);
+    log(`INFO ${vpTag} D01 synced frame time (WebGL2, ANGLE ${defaultAngleBackend()}) median=${telemetry.largeStand.syncedFrameMs.median} ms max=${telemetry.largeStand.syncedFrameMs.max} ms`);
     }
 
     // Phase P (playtest fixes): realistic trees, earthy rack vs outside gravel, hedge entrance, ranked competitor badges.
@@ -2123,12 +2120,14 @@ async function runWorkshopPhase(cdp, audit) {
 
     // Harness: the opening introduction was closed through its real buttons after every page load (never page internals),
     // and blank starts were opened through the real New woodland dialog.
-    check(harness.introDismissals > 0 && harness.introClicks.every((n) => n === 3),
-      `H01 Three-Page Opening Introduction closed via its real Next / Next / Begin buttons after every page load (${harness.introDismissals} loads, clicks ${JSON.stringify([...new Set(harness.introClicks)])})`);
-    log(`INFO ${vpTag} H02 blank starts opened via the real New dialog (built-in MA-1): ${JSON.stringify(harness.blankStartBootstraps)}`);
+    check(harness.introDismissals > 0 && harness.introClicks.every((n) => n === 4),
+      `H01 Title and three-page introduction closed via its real Continue / Next / Next / Begin buttons after every page load (${harness.introDismissals} loads, clicks ${JSON.stringify([...new Set(harness.introClicks)])})`);
+    log(`INFO ${vpTag} H02 blank starts opened via the Starting Menu Controls lesson (built-in MA-1): ${JSON.stringify(harness.blankStartBootstraps)}`);
     telemetry.harness = harness;
 
-    // Final clean audit check.
+    // Final clean audit & overflow check.
+    const ov = await evaluate(cdp, noOverflowExpr(vpW));
+    check(ov.ok, `Z00 zero horizontal overflow at ${vpTag} (${JSON.stringify(ov)})`);
     audit.collect();
     check(audit.bad.length === 0 && audit.csp.length === 0 && audit.consoleIssues.length === 0,
       `Z01 zero 404/5xx/external/CSP/console errors across entire run (bad=${JSON.stringify(audit.bad)}, csp=${audit.csp.length}, console=${JSON.stringify(audit.consoleIssues)})`);
@@ -2137,11 +2136,26 @@ async function runWorkshopPhase(cdp, audit) {
   } catch (err) {
     check(false, 'driver error: ' + (err && err.stack ? err.stack.split('\n').slice(0, 4).join(' | ') : String(err)));
   } finally {
-    try { await cdp.send('Browser.close'); } catch { /* ignore */ }
+    // Chromium may close the socket before acknowledging Browser.close.
+    if (child.exitCode === null) child.kill('SIGTERM');
     cdp.close();
     await sleep(500);
     try { child.kill('SIGKILL'); } catch { /* ignore */ }
     try { rmSync(profile, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
+(async () => {
+  if (flatUrl && slopeUrl) {
+    await runSliceDriver();
+  } else {
+    await withFreshServer(async ({ url: fUrl }) => {
+      await withFreshServer(async ({ url: sUrl }) => {
+        flatUrl = flatUrl || fUrl;
+        slopeUrl = slopeUrl || sUrl;
+        await runSliceDriver();
+      }, { label: `view25d-slice-slope-${vpW}x${vpH}`, env: { CCF_TEST_SYNTHETIC_SLOPE: 'slopeX=0.15,slopeZ=0.05,base=10' } });
+    }, { label: `view25d-slice-flat-${vpW}x${vpH}` });
   }
   // Exit only after the summary line has been flushed: on a Windows pipe stdout writes are asynchronous, and an
   // immediate process.exit() could drop it (the PASS/FAIL lines and the exit code were never affected).

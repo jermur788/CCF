@@ -29,13 +29,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
+import { chromiumLaunchArgs, noOverflowExpr } from '../shared/chromium-boot.mjs';
 
 const labRoot = fileURLToPath(new URL('../../', import.meta.url));
 process.env.UI_DLL ||= join(labRoot, 'src/Ui/bin/Release/net8.0/sitkap1-ui.dll');
 const { chromium, chromiumVersion, makeScratch, maskUrl, pageProblems, pause, uiDll, until, withServer } = await import('../tutorial-flow-fix/harness.mjs');
 
-// Local SwiftShader WebGL2 page launcher (same pattern as drive-stage1-polish.mjs and drive-wave2.mjs) so the 2.5D stand
-// view and Stand Inspection render honestly without modifying the shared harness.
+// Local WebGL2 page launcher (honours CCF_ANGLE=gl by default; never passes --disable-gpu).
 async function connectCdp(wsUrl) {
   const socket = new WebSocket(wsUrl);
   await new Promise((done, reject) => { socket.addEventListener('open', done, { once: true }); socket.addEventListener('error', reject, { once: true }); });
@@ -56,9 +56,7 @@ async function connectCdp(wsUrl) {
 
 async function withPage(scratch, width, height, tag, url, work, out) {
   const profile = join(scratch, tag + '-profile');
-  const browser = spawn(chromium, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage',
-    '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1', '--use-gl=angle', '--use-angle=swiftshader',
-    '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', `--window-size=${width},${height}`, '--remote-debugging-port=0',
+  const browser = spawn(chromium, [...chromiumLaunchArgs(width, height), '--remote-debugging-port=0',
     '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
   const exited = new Promise((done) => browser.once('exit', done));
   let cdp;
@@ -319,7 +317,8 @@ async function runViewport(scratch, width, height) {
     await wait(`!document.getElementById('start-menu').hidden`, 'Starting Menu', 10000);
     await click('#start-guided');
     await wait(`!document.getElementById('woodland-dialog').open && !document.documentElement.classList.contains('busy') && document.getElementById('year-value').textContent === '0'`, 'starter woodland', 40000);
-    await wait(`Boolean(document.querySelector('#view25d-host canvas'))`, '2.5D stand canvas', 30000);
+    await wait(`Boolean(document.querySelector('#view25d-host canvas'))`, '2.5D stand canvas', 60000);
+    await wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.scenarioOneWoodland && !m.state.busy)`, 'two-rack starter loaded', 40000);
     await h.waitStep('camera');
     await idle();
     await pause(400);
@@ -334,13 +333,23 @@ async function runViewport(scratch, width, height) {
     await idle();
     checkHighlight(h, await h.highlight(), ['tab:tree'], 'step trees');
     await click('#tutorial-continue');
-    await h.waitStep('overlays');
-    await idle();
-    checkHighlight(h, await h.highlight(), ['#overlays-toggle'], 'step overlays');
-    await click('#tutorial-continue');
+    // Wave 4 Stage 1 (12 steps): Step 4 is crop directly (no separate overlays step). It highlights Rack tab first, then
+    // Overlays -> Show Crop Candidates, then the Tree panel / Crop Tree button once candidates are active.
     await h.waitStep('crop');
     await idle();
-    checkHighlight(h, await h.highlight(), ['#inspector-empty', 'tab:tree', '#inspector-toggle'], 'step crop with no tree selected (the Tree panel that says how to choose one, or its tab)');
+    checkHighlight(h, await h.highlight(), ['tab:rack'], 'step crop initially highlights Rack tab');
+    await click('[data-pane-button="rack"]');
+    await idle();
+    checkHighlight(h, await h.highlight(), ['#overlays-toggle'], 'step crop after Rack tab highlights Overlays');
+    await click('#overlays-toggle');
+    await idle();
+    checkHighlight(h, await h.highlight(), ['#cand-crop-toggle'], 'step crop with Overlays open highlights Show Crop Candidates');
+    await click('#cand-crop-toggle');
+    await wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.candidateFilter.crop && m.state.candidates?.key === m.rootKey())`, 'crop candidates loaded', 30000);
+    await click('#overlays-close');
+    await click('[data-pane-button="tree"]');
+    await idle();
+    checkHighlight(h, await h.highlight(), ['#inspector-empty', '#crop-button', 'tab:tree', '#inspector-toggle'], 'step crop with Crop candidates on points at the Tree panel or Crop button');
 
     // ---- G1 + G3 (locked) on an unmarked living tree --------------------------------------------------------------------
     let treeA = await h.pickNear(r1, 14, 20);
@@ -440,7 +449,7 @@ async function runViewport(scratch, width, height) {
     await pause(200);
     const maxi = await js(`(() => { const d = document.getElementById('tutorial-dock'); return { collapsed: d.getAttribute('data-collapsed'),
       stepShown: getComputedStyle(document.getElementById('learn-step')).display !== 'none', h: d.getBoundingClientRect().height }; })()`);
-    check('G1', mini.collapsed === 'true' && !mini.stepShown && mini.h < 60 && mini.expanded === 'false' && /Pick one strong, healthy tree as your first Crop Tree/.test(mini.title) &&
+    check('G1', mini.collapsed === 'true' && !mini.stepShown && mini.h < 60 && mini.expanded === 'false' && /Stage 1 · Step 4 of 12 · Pick your first Crop Tree in Rack 1\./.test(mini.title) &&
       mini.stillStep === 'crop' && mini.stored === 'true' && maxi.collapsed === 'false' && maxi.stepShown && maxi.h > mini.h + 60,
     `minimise toggle: collapsed bar ${mini.h.toFixed(0)} px shows "${mini.title}", restored card ${maxi.h.toFixed(0)} px; choice kept in sessionStorage only`, { mini, maxi });
     if (width === 1920) await keepShot('floating-tutorial-full-inspector-1920x1080.png');
@@ -491,20 +500,20 @@ async function runViewport(scratch, width, height) {
     check('G3', (await h.view()).pending.length === before.pending.length, 'per-order removal from the Work Plan still works');
     await click('[data-pane-button="tree"]');
 
-    // Tree B: locked, then marked as a Crop Tree → unlocked in the same render, Add works.
-    const treeB = await h.pickNear(r2, 30, 20, [treeA]);
+    // Tree B (in Rack 1, matching the Stage 1 Rack 1 spotlight): locked, then marked as a Crop Tree → unlocked in the same render, Add works.
+    const treeB = await h.pickNear(r1, 30, 20, [treeA]);
     await wait(`document.querySelectorAll('#competition-content input[data-draft]').length > 0`, 'competitor list B', 20000);
     await idle();
     cs = await h.competitorState();
     check('G3', cs.enabled === 0 && cs.note === GATE_TEXT, `second unmarked tree ${treeB}: list locked with the sentence before marking`, cs);
-    checkHighlight(h, await h.highlight(), ['#crop-button'], 'step crop with an unmarked tree selected');
+    checkHighlight(h, await h.highlight(), ['#crop-button'], 'step crop with an unmarked Rack 1 tree selected');
     if (width === 1920) await keepShot('crop-tree-button-highlight-1920x1080.png');
     const tMark = Date.now();
     await click('#crop-button');
     await wait(`(() => { const b = [...document.querySelectorAll('#competition-content input[data-draft]')]; return b.length > 0 && b.some((x) => !x.disabled) && !document.getElementById('competitor-crop-gate'); })()`, 'unlocked list', 20000);
     const unlockMs = Date.now() - tMark;
     cs = await h.competitorState();
-    const crops = (await h.view()).areas.find((a) => a.areaId === r2).cropTreeIds;
+    const crops = (await h.view()).areas.find((a) => a.areaId === r1).cropTreeIds;
     check('G3', crops.includes(treeB) && cs.enabled > 0 && cs.note === null && cs.describedBy === null && (await h.selected()) === treeB,
       `after marking ${treeB} as a Crop Tree the ticks unlock without reload or re-selection (${cs.enabled} of ${cs.boxes} enabled, ${unlockMs} ms incl. server round trip)`, cs);
     check('G3', !cs.fellShown, '"Fell this tree" is not offered for a retained Crop Tree (the engine refuses to fell one)', cs);
@@ -526,60 +535,69 @@ async function runViewport(scratch, width, height) {
     await wait(`fetch('api/multi/view').then((r) => r.json()).then((p) => p.view.pending.length === ${pendingBefore + 1})`, 'competitor added', 15000);
     check('G3', true, 'the unlocked competitor Add queued its pending Fell order');
 
-    // ---- G2 through habitat / inspect / wave1 / thin20 / execute1 / advance1 / history / Stage 2 compare1 / review / wave2
+    // ---- G2 through habitat / rack1-framework / rack2-thinning / thinning-execute / advance1 / growthResponse / Stage 2
     await h.waitStep('habitat', 20000);
     await idle();
     await pause(200);
     checkHighlight(h, await h.highlight(), ['#overlays-toggle'], 'step habitat before opening Overlays');
     await click('#overlays-toggle');
     await pause(200);
-    checkHighlight(h, await h.highlight(), ['#cand-habitat-toggle'], 'step habitat with Overlays open');
+    // Crop candidates are still on, so turning Habitat on (exclusive) switches them cleanly; verify highlight points at candidate toggle.
+    checkHighlight(h, await h.highlight(), ['#cand-crop-toggle', '#cand-habitat-toggle'], 'step habitat with Overlays open');
     await click('#cand-habitat-toggle');
-    await wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.candidateFilter.habitat && m.state.candidates && m.state.candidates.habitat.some((e) => e.treeId === m.selectedId()))`, 'habitat candidate selected', 20000);
+    await wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.candidateFilter.habitat && !m.state.candidateFilter.crop && m.state.candidates?.key === m.rootKey() && m.state.candidates.habitat.some((e) => e.treeId === m.selectedId()))`, 'habitat candidate selected', 30000);
     await click('#overlays-close');
     await click('#habitat-button');
     await idle();
-    await h.waitStep('inspect', 20000);
-    await h.selectTree(r2, treeB);
-    await wait(`!document.getElementById('crop-inspect-open').hidden`, 'Inspect in the stand button shown', 15000);
-    await pause(200);
-    checkHighlight(h, await h.highlight(), ['#crop-inspect-open'], 'step inspect with Crop Tree selected');
-    await click('#crop-inspect-open');
-    await h.waitStep('wave1', 20000);
-    await click('#crop-inspect-close');
+    // Wave 4 removed the Stand Inspection step from Stage 1; step 8 is rack1-framework (Finish Rack 1: 4 Crop Trees drafted).
+    await h.waitStep('rack1-framework', 20000);
     await idle();
     await pause(200);
-    // Habitat candidates are still on after Habitat Tree, so wave1 points at Overlays -> Show Crop Candidates first.
-    checkHighlight(h, await h.highlight(), ['#overlays-toggle'], 'step wave1 with Habitat candidates still on');
+    if (!await h.store('m.state.overheadView')) {
+      checkHighlight(h, await h.highlight(), ['#view25d-overhead'], 'step rack1-framework before switching to Overhead');
+      await click('#view25d-overhead');
+      await wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.overheadView)`, 'overhead active', 15000);
+    }
+    checkHighlight(h, await h.highlight(), ['#overlays-toggle'], 'step rack1-framework with Habitat candidates still on');
     await click('#overlays-toggle');
     await pause(200);
-    checkHighlight(h, await h.highlight(), ['#cand-crop-toggle'], 'step wave1 with Overlays open');
+    checkHighlight(h, await h.highlight(), ['#cand-habitat-toggle', '#cand-crop-toggle'], 'step rack1-framework with Overlays open');
     await click('#cand-crop-toggle');
+    await wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.candidateFilter.crop && !m.state.candidateFilter.habitat && m.state.candidates?.key === m.rootKey())`, 'crop candidates active', 30000);
     await click('#overlays-close');
     await pause(300);
-    const points = [[r1, 6, 8], [r2, 34, 32], [r1, 6, 32]];
+    const points = [[r1, 6, 8], [r1, 34, 32], [r1, 6, 32], [r1, 20, 10]];
     let firstWave = true;
     for (const point of points) {
+      if ((await h.domStep()) !== 'rack1-framework') break;
       const id = await h.pickNear(...point, [treeA, treeB]);
       await idle();
-      if (firstWave) { checkHighlight(h, await h.highlight(), ['#crop-button'], 'step wave1 with an unmarked tree inspected'); firstWave = false; }
+      if (firstWave) { checkHighlight(h, await h.highlight(), ['#crop-button'], 'step rack1-framework with an unmarked Rack 1 tree inspected'); firstWave = false; }
       await h.markCrop(id);
       await h.addCompetitors(1);
     }
-    await h.waitStep('thin20', 20000);
+    await h.waitStep('rack2-thinning', 20000);
     await idle();
     await pause(200);
-    checkHighlight(h, await h.highlight(), ['tab:plan'], 'step thin20 on the Tree pane (Work Plan tab first)');
+    checkHighlight(h, await h.highlight(), ['#extend-tab', 'tab:extend'], 'step rack2-thinning highlights Extend tab');
+    await click('#extend-tab');
+    await wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.extendTreatment?.preview && !m.state.extendTreatment.pending) && !document.getElementById('extend-accept').disabled`, 'Extend preview ready', 45000);
+    await pause(200);
+    checkHighlight(h, await h.highlight(), ['#extend-accept'], 'step rack2-thinning highlights Apply Marks & Stage Removals once target cards load');
+    await click('#extend-accept');
+    await h.waitStep('thinning-execute', 30000);
+    await idle();
+    await pause(200);
+    checkHighlight(h, await h.highlight(), ['tab:plan'], 'step thinning-execute highlights Work Plan tab first');
     await click('[data-pane-button="plan"]');
     await pause(200);
-    checkHighlight(h, await h.highlight(), ['#approve'], 'step thin20 on the Work Plan (then Approve)');
+    checkHighlight(h, await h.highlight(), ['#approve'], 'step thinning-execute on Work Plan highlights Approve');
     await wait(`!document.getElementById('approve').disabled`, 'Approve enabled', 20000);
     await click('#approve');
-    await h.waitStep('execute1', 20000);
     await wait(`!document.getElementById('execute').hidden && !document.getElementById('execute').disabled`, 'Execute available', 20000);
     await idle();
     await pause(200);
-    checkHighlight(h, await h.highlight(), ['#execute'], 'step execute1 once approved (then Execute)');
+    checkHighlight(h, await h.highlight(), ['#execute'], 'step thinning-execute once approved highlights Execute');
     await click('#execute');
     // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
     await wait(NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
@@ -589,16 +607,10 @@ async function runViewport(scratch, width, height) {
     await pause(200);
     checkHighlight(h, await h.highlight(), ['#advance', '#skip-review'], 'step advance1');
     const years = await h.advanceUntilStepLeaves('advance1');
-    await h.waitStep('historyOpen', 20000);
+    await h.waitStep('growthResponse', 20000);
     await idle();
     await pause(200);
     info('years advanced to reach the review', years);
-    checkHighlight(h, await h.highlight(), ['#history-open'], 'step historyOpen');
-    await click('#history-open');
-    await h.waitStep('growthResponse', 20000);
-    await click('#history-close');
-    await click('#tutorial-continue');
-    await h.waitStep('historyFinale', 20000);
     await click('#tutorial-continue');
     await wait(`Boolean(document.querySelector('#learn-step .tutorial-complete') && document.querySelector('#learn-step button.primary'))`, 'Stage 1 completion card with Start Stage 2', 20000);
     await click('#learn-step button.primary');
@@ -622,7 +634,7 @@ async function runViewport(scratch, width, height) {
     await click('#tutorial-continue');
     await idle();
     if ((await h.domStep()) === 'competitors') {
-      await h.selectTree(r2, treeB);
+      await h.selectTree(r1, treeB);
     }
     await h.waitStep('wave2', 20000);
     await idle();
@@ -642,6 +654,9 @@ async function runViewport(scratch, width, height) {
       spot: document.querySelectorAll('[aria-describedby~="next-action-cue"]').length }; })()`);
     check('G2', hl.count === 0 && paused.spot === 0 && paused.active === 'false' && paused.display === 'none',
       'after "Pause this lesson" the card hides and no highlight (class, attribute or aria cue) remains anywhere in the DOM', { hl, paused });
+
+    const ov = await js(noOverflowExpr(width));
+    check('G4', ov.ok, `zero horizontal overflow at ${vp}`, ov);
 
     // G4 page problems.
     const problems = p.problems();

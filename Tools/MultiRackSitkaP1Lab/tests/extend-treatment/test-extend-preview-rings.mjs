@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Extend Treatment (extrapolation Part 2): the 2.5D preview rings, deterministic Node assertions on buildStandScene.
 // - a frame with extendPreview draws exactly one ring per proposed Crop Tree, Habitat Tree and felling, each kind in ONE
-//   instanced batch on the shared unit candidate-ring geometry with the primitives' own shared material (never a per-tree or
-//   per-preview material), and the three kinds have three distinct colours, apart from every mark / candidate colour;
+//   instanced batch on the shared dashed-ring or cross geometry with the primitives' own shared material (never a per-tree or
+//   per-preview material), and the three kinds have three distinct colours, following the unified Map Key;
 // - a larger preview reuses exactly the same three material instances (the material set does not grow with the proposal);
 // - build disposal never disposes those shared materials (no shader recompiles after Dismiss / Accept);
 // - without extendPreview (Dismiss, Accept, stale preview) no extend ring is drawn and the scene uses no extend material;
@@ -38,6 +38,7 @@ function extendMeshes(build) {
   build.rootGroup.traverse((o) => { for (const [k, n] of Object.entries(NAMES)) if (o.name === n) out[k].push(o); });
   return out;
 }
+const shape = kind => kind === 'removal' ? mount.geometries.unitX : mount.geometries.unitDashedRing;
 const countOf = (mesh) => (mesh.isInstancedMesh ? mesh.count : 1);
 
 const mount = createSharedPrimitives();
@@ -45,6 +46,8 @@ const primitives = Object.create(mount, { badgeCanvasFactory: { value: fakeCanva
 const shared = { crop: mount.materials.extendCropRingTop, habitat: mount.materials.extendHabitatRingTop, removal: mount.materials.extendRemovalRingTop };
 ok(Object.values(shared).every((m) => m && m.isMaterial) && new Set(Object.values(shared)).size === 3,
   'the primitives own three shared Extend Treatment ring materials');
+ok(Object.entries(shared).every(([key, m]) => m.color.getHex() === EXTEND_PREVIEW_COLOURS[key]),
+  'shared materials start with the geometry module defaults before overlay sync');
 const disposed = new Map();
 for (const m of Object.values(shared)) { disposed.set(m, 0); m.addEventListener('dispose', () => disposed.set(m, disposed.get(m) + 1)); }
 
@@ -53,7 +56,7 @@ const b1 = buildStandScene({ ...baseFrame, extendPreview: small }, primitives);
 const m1 = extendMeshes(b1);
 for (const k of Object.keys(NAMES)) {
   ok(m1[k].length === 1 && countOf(m1[k][0]) === small[k].length && m1[k][0].material === shared[k] &&
-    m1[k][0].geometry === mount.geometries.unitCandidateRing,
+    m1[k][0].geometry === shape(k),
   `small preview: ${small[k].length} ${k} ring(s) in one batch on the shared ring geometry with the shared ${k} material`);
 }
 const d1 = b1.management.extendPreview;
@@ -62,12 +65,11 @@ ok(d1.crop.length === 2 && d1.habitat.length === 1 && d1.removal.length === 3 &&
 const cropRing = b1.management.crop.find((c) => c.areaId === 'MA-B' && c.treeId === id('MA-B', 1));
 ok(d1.crop.every((e) => e.radiusM > (cropRing ? cropRing.haloRadiusM : 0)), 'proposal rings are wider than a retained Crop Tree halo');
 const colours = Object.values(shared).map((m) => m.color.getHex());
-const taken = Object.values(MG_COLOURS);
-ok(new Set(colours).size === 3 && colours.every((c) => !taken.includes(c)) &&
-  colours[0] === EXTEND_PREVIEW_COLOURS.crop && colours[1] === EXTEND_PREVIEW_COLOURS.habitat && colours[2] === EXTEND_PREVIEW_COLOURS.removal,
-'three distinct proposal colours, none shared with a mark, Work Plan or candidate colour: ' + colours.map((c) => '#' + c.toString(16)).join(', '));
+ok(new Set(colours).size === 3 && colours[0] === MG_COLOURS.candidateAmber &&
+  colours[1] === 0x6fbf73 && colours[2] === 0xff8238,
+  'Map Key proposals use gold and green dashed rings plus an orange removal cross');
 ok(Object.values(shared).every((m) => m.opacity === 1 && m.depthWrite === false && m.depthTest === true),
-  'the rings are solid, depth-tested and never write depth (like the other canopy-height marks)');
+  'the proposal marks are opaque, depth-tested and never write depth (like the other canopy-height marks)');
 b1.dispose();
 ok(Object.values(shared).every((m) => disposed.get(m) === 0), 'disposing the build releases none of the shared ring materials');
 
@@ -75,7 +77,7 @@ ok(Object.values(shared).every((m) => disposed.get(m) === 0), 'disposing the bui
 const b2 = buildStandScene({ ...baseFrame, extendPreview: large }, primitives);
 const m2 = extendMeshes(b2);
 for (const k of Object.keys(NAMES)) {
-  ok(m2[k].length === 1 && countOf(m2[k][0]) === large[k].length && m2[k][0].material === shared[k],
+  ok(m2[k].length === 1 && countOf(m2[k][0]) === large[k].length && m2[k][0].material === shared[k] && m2[k][0].geometry === shape(k),
     `larger preview: ${large[k].length} ${k} ring(s), still the same shared material instance`);
 }
 const materialsIn = (build) => { const s = new Set(); build.rootGroup.traverse((o) => { if (o.material) s.add(o.material); }); return s; };
