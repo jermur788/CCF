@@ -77,7 +77,7 @@ async function play({ url }) {
         const gate = p.hold[route];
         delete p.hold[route];
         const body = JSON.parse(init?.body ?? '{}');
-        const row = { route, rev: body.fence?.planStateRevision, source: body.sourceRackId, ids: body.targetRackIds };
+        const row = { route, rev: body.fence?.planStateRevision, treeId: body.treeId, source: body.sourceRackId, ids: body.targetRackIds };
         p.requests.push(row);
         if (gate?.before) { gate.ready = true; await gate.promise; }
         const response = await native(path, init);
@@ -158,6 +158,40 @@ async function play({ url }) {
     assert.equal(await target.getAttribute('aria-pressed'), 'true');
     assert.equal(await page.evaluate(path => probe.requests.filter(r => r.route === path).length, edit), 4);
     await check('click-across-repaint');
+
+    // The second edit waits for the projection. The last two clicks arrive while that edit is busy.
+    const sell = i => page.locator('[data-disposition-tree="' + trees[i] + '"][data-disposition-value="SellAndExtract"]');
+    const edits = () => page.evaluate(path => probe.requests.filter(r => r.route === path), edit);
+    const before = (await edits()).length;
+    await hold([projection]);
+    await sell(0).click();
+    await held();
+    for (const i of [1, 2, 3]) await sell(i).click();
+    assert.equal((await edits()).length, before + 1);
+    assert.ok(await page.evaluate(() => probe.store.state.busy));
+    await release(0);
+    await page.waitForFunction(() => !probe.store.state.busy);
+    const saved = (await edits()).slice(before);
+    console.log('Clicks while saving', JSON.stringify(saved));
+    assert.deepEqual(saved.map(r => r.treeId), trees.slice(0, 4));
+    assert.deepEqual(saved.map(r => r.status), [200, 200, 200, 200]);
+    assert.deepEqual(saved.map(r => r.rev - saved[0].rev), [0, 1, 2, 3]);
+    for (const i of [0, 1, 2, 3]) assert.equal(await sell(i).getAttribute('aria-pressed'), 'true');
+    await check('clicks-while-saving');
+
+    // Keep the first removal in flight until both clicks have landed on the same button.
+    const remove = page.locator('#pending-areas [data-remove="' + trees[3] + '"]');
+    await hold(['pending/remove'], true);
+    await remove.dblclick();
+    await held();
+    await release(0);
+    await page.waitForFunction(() => !probe.store.state.busy);
+    const removals = await page.evaluate(() => probe.requests.filter(r => r.route === 'pending/remove'));
+    console.log('Double Remove', JSON.stringify(removals));
+    assert.deepEqual(removals.map(r => [r.treeId, r.status]), [[trees[3], 200]]);
+    assert.equal(await remove.count(), 0);
+    assert.equal(await page.locator('[data-refusal-code]:visible').count(), 0);
+    await check('double-remove');
 
     const preview = 'extend-treatment/preview';
     const ready = () => page.waitForFunction(() => {
