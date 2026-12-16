@@ -48,6 +48,20 @@ for (int i = 0; i < 2; i++)
             actual["speciesId"]!.ToString() == (species[Id(t)]?.ToString() ?? "sitka-spruce"), "engine fields " + Id(t));
     }
 }
+// Check the buffer against distances to densely sampled points of the angled MA-B boundary, not the server's formula.
+var corners = last["rack"]!["polygon"]!.AsArray().Select(v => (X: (double)v!["xM"]!, Z: (double)v["zM"]!)).ToArray();
+var edge = corners.SelectMany((p, i) => Enumerable.Range(0, 20000).Select(step =>
+{
+    var q = corners[(i + 1) % corners.Length];
+    return (X: p.X + (q.X - p.X) * step / 20000, Z: p.Z + (q.Z - p.Z) * step / 20000);
+})).ToArray();
+var westStems = Trees(initial["areas"]![0]!).ToDictionary(Id, t =>
+    edge.Min(p => Math.Sqrt(Math.Pow(p.X - t["xm"]!.GetValue<float>(), 2) + Math.Pow(p.Z - t["zm"]!.GetValue<float>(), 2))));
+foreach (int metres in new[] { 12, 20, 25, 30 })
+{
+    var buffered = Trees(await h.Call(snapshot + $"1&bufferM={metres}")).Where(t => (bool)t["inBuffer"]!).Select(Id).ToHashSet();
+    Check(westStems.All(s => Math.Abs(s.Value - metres) < .005 || buffered.Contains(s.Key) == s.Value < metres), $"{metres} m buffer geometry");
+}
 foreach (var query in new[] { "", "?rack=2", "?rack=-1", "?rack=0.1", "?rack=0&rack=1", "?rack=0&unknown=true",
     "?rack=0&bufferM=", "?rack=0&bufferM=no", "?rack=0&bufferM=NaN", "?rack=0&bufferM=Infinity", "?rack=0&bufferM=1e999" })
     Check((await h.Call(bridge + "rack-snapshot" + query, status: 400))["error"]!["message"] is not null, query);
@@ -185,7 +199,7 @@ Codes(await Propose(one, Mark(b, "HabitatTree"), Mark(c, "PendingFell"), Mark(d,
 Check(Code(await h.Call(submit, Body(leaseId, previous, Mark(d, "PendingFell")), 409)) == "PlayerPlanStateStale", "stale after write");
 var marked = Trees(await h.Call(snapshot + "0")).ToDictionary(Id);
 Check((bool)marked[a]["cropTree"]! && (bool)marked[b]["habitatTree"]! && (bool)marked[c]["pendingFell"]! &&
-    !(bool)marked[d]["cropTree"]!, "snapshot marks");
+    !(bool)marked[d]["cropTree"]! && !(bool)marked[c]["approvedFell"]!, "snapshot marks");
 Codes(await Propose(Mark(a, "PendingFell"), Mark(b, "PendingFell"), Mark(c, "CropTree"), Mark(d, "ClearMark")),
     "CropTreeRetained", "HabitatTreeRetained", "CropAlreadyPlannedForFell", "NothingToClear");
 Codes(await Propose(Mark(b, "ClearMark"), Mark(b, "PendingFell"), Mark(c, "HabitatTree"), Mark(d, "CropTree")),
@@ -195,6 +209,9 @@ Codes(swap, "Accepted", "Accepted");
 Check(swap.AsArray().All(r => r!["reason"]!.ToString().Contains("Replaced")), "swap disclosure");
 Codes(await Propose(Mark(a, "ClearMark"), Mark(b, "ClearMark"), Mark(c, "ClearMark")), "Accepted", "Accepted", "Accepted");
 Codes(await Propose(Mark(a, "PendingFell"), Mark(b, "HabitatTree")), "Accepted", "Accepted");
+var again = await Propose(Mark(a, "PendingFell"));
+Codes(again, "WorkDuplicateTreeId");
+Check(again[0]!["reason"]!.ToString().Contains("Fell or Prune"), "duplicate order reason");
 var after = await View();
 Check(after["approved"] is null && after["pending"]!.AsArray().Single()!["treeId"]!.ToString() == a &&
       JsonNode.DeepEquals(initial["events"], after["events"]) && JsonNode.DeepEquals(initial["source"], after["source"]) &&
@@ -212,10 +229,14 @@ leaseId = await Lock();
 Codes(await Propose(Mark(b, "ClearMark"), Mark(c, "HabitatTree"), Mark(d, "PendingFell")),
     "WorkPlanAlreadyApproved", "WorkPlanAlreadyApproved", "WorkPlanAlreadyApproved");
 Check(JsonNode.DeepEquals(Fence(await View()), fence), "approval unchanged");
+var planned = await h.Call(snapshot + "0");
+Check(!(bool)first["workPlanApproved"]! && (bool)planned["workPlanApproved"]! &&
+    Trees(planned).Where(t => (bool)t["approvedFell"]!).Select(Id).SequenceEqual([a]) &&
+    Trees(planned).All(t => !(bool)t["pendingFell"]!), "approved plan and Fell shown");
 await h.Call(release, new { leaseId });
 await h.Call("multi/plan/execute", new { fence, planId = approved["approved"]!["planId"], executionKey = approved["approved"]!["executionKey"] });
 var cut = await h.Call(snapshot + "0");
-Check(Trees(cut).All(t => Id(t) != a), "stump omitted");
+Check(Trees(cut).All(t => Id(t) != a) && !(bool)cut["workPlanApproved"]!, "stump omitted and plan finished");
 fence = cut["fence"]!;
 leaseId = await Lock();
 Codes(await Propose(Mark(a, "PendingFell")), "WorkTreeNotLive");
