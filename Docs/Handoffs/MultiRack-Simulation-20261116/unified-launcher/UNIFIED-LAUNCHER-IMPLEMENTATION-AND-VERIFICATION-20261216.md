@@ -11,7 +11,7 @@
 ## Scope and status
 
 - Primary implementation on `feat/ccf-unified-windows-launcher-20261216`. Base and working context were live `origin/integration/2d-sim` at `927a5863589d37faa4ec0e7bf9e98c03d1811f65`. The packet supplied the file ownership. The checkout began clean. The remote branch name was free.
-- Implementation head `63871fa6e3d8ac200b4e5f1beb59940adaab6ebd`. This document follows in a separate commit. To identify its commit run `git log -1 --format=%H -- Docs/Handoffs/MultiRack-Simulation-20261116/unified-launcher/`.
+- First implementation head `63871fa6e3d8ac200b4e5f1beb59940adaab6ebd`, launcher code repaired in `398e0497fbed655eee8896838ea1552d939deb06`, smoke script repaired again in the commit that follows it. This document follows in a separate commit. To identify its commit run `git log -1 --format=%H -- Docs/Handoffs/MultiRack-Simulation-20261116/unified-launcher/`.
 - Implemented on the task branch, ready for independent source review. No integration, Windows verification, Unity build, acceptance or public release. The older milestone's Unity candidate gate remains with the owner.
 - All source is under `Tools/CcfUnifiedLauncher/`. Core holds the net8.0 process lifecycle, paired announcement parser, origin checks, lock and preference persistence. Desktop holds the WPF window, manifest, WebView2 host and Windows lifetime calls. Tests contains the console runner and Node storage test. The remaining files are build settings, ignore rules, README, test, packaging and PowerShell scripts. This handoff is the sole documentation change outside that directory.
 - No changes to tracked lab files, Unity assets or metadata, coordination, simulation rules, save formats, frozen references, project packages or settings. Only Microsoft.Web.WebView2 1.0.2792.45 was added to the new desktop project. No test packages.
@@ -88,10 +88,10 @@ No Windows, Wine, PowerShell, Unity, browser runtime or rendered player verifica
 - [ ] Copy the entire tested standalone folder's contents directly into UnityPlayer so UnityPlayer\CCF.exe, UnityPlayer.dll, CCF_Data and Notices are together. Start the launcher again by double-click. Choose Walk. Use Alt+Tab to return, verify a second walk is unavailable, quit the walk normally and check for a quiet return.
 - [ ] Choose Manage on the current server. Expect a plain explanation of the Windows file limitation. Immediately launch Walk again. End only this test player in Task Manager and check for an unexpected-exit notice and enabled choices.
 - [ ] With a walk open, close the launcher. Choose No and verify the walk survives. Repeat and choose Yes. Check all owned processes exit. Repeat from a read-only install and compare the folder before and after.
-- [ ] With the launcher closed, run the following command in Windows PowerShell 5.1 from the checkout root, substituting the unpacked path. The script stages a temporary copy with a windowed stand-in and grandchild, tries management, kills the launcher alone, then confirms graceful closing on a second run. Require two PASS lines and no surviving descendants. It does not qualify Unity.
+- [ ] With the launcher closed, run the following command in Windows PowerShell 5.1 from the checkout root, substituting the unpacked path. The script stages a temporary copy with a windowed stand-in and grandchild, tries management, kills the launcher alone, then confirms graceful closing on a second run. Require two PASS lines and no surviving descendants. It does not qualify Unity. Windows blocks scripts by default, so the command allows this one run only and changes no setting.
 
 ```powershell
-.\Tools\CcfUnifiedLauncher\smoke.ps1 -Folder 'C:\CCF Test\CCFSimulator'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\CcfUnifiedLauncher\smoke.ps1 -Folder "C:\CCF Test\CCFSimulator"
 ```
 
 ### Repeat with an approved Windows-capable server

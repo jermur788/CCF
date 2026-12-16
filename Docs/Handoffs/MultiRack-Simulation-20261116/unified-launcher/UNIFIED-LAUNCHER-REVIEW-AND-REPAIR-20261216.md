@@ -14,7 +14,7 @@ The coordinating Claude Opus 5.5 thread made these repairs. It neither built nor
 
 | Finding | Repair |
 |---|---|
-| **B1, blocking.** `smoke.ps1` looked for the close dialog directly under the desktop, where UI Automation does not list owned windows. It would time out and never reach the crash test. | Finds the dialog by its Win32 class and title, then checks its process. The crash run now comes first, so a dialog problem cannot hide it. |
+| **B1, blocking.** `smoke.ps1` looked for the close dialog directly under the desktop, where UI Automation does not list owned windows. It would time out and never reach the crash test. | **First repair incomplete, see the second review.** Finds the dialog by its Win32 class and title, then checks its process. The crash run now comes first, so a dialog problem cannot hide it. |
 | **N1.** After one server stop, the launcher ignored Ctrl+C and later servers inherited that, so they were killed after four seconds. | The setting is undone before each server start. The window title says it is closing. |
 | **N2.** SmartScreen stayed on for the map view, whose address holds the private session code. | Turned off for that view, which can only load the one local page. |
 | **N3.** A page reload would restore older settings over newer ones. | Reloads are cancelled. |
@@ -28,8 +28,20 @@ Not adopted from N1: staying attached to the server's console until it exits. Th
 - `./test.sh`: **71/71 passed**, real Linux server included.
 - Loosening the page check to a plain prefix now fails at the first new page refusal. Removing the stop request now fails at "real server stops politely when asked".
 - `./package.sh`: win-x64 Release publish with warnings as errors succeeded. ZIP integrity and file-type checks passed. New ZIP SHA-256 `632ef9cf829b0975ca8007787bcf77c7287200e734c47b054f9d271587d82ff4`.
-- **Not verified:** everything that needs Windows, including the corrected smoke script, which has never been run or even parsed by PowerShell.
+- **Not verified:** everything that needs Windows, including the corrected smoke script, which has never been run.
+
+## Second review and repair
+
+A Gemini 4 Neon re-check stopped on its usage quota without a verdict. A fresh Claude Opus 5.5 thread, sharing a model with the repair author, then returned **NEEDS CHANGES** on `398e0497fbed655eee8896838ea1552d939deb06`. It confirmed N1 to N3 by reading, N4 by running and N5 as corrected. It found no defect in the application code.
+
+| Finding | Repair |
+|---|---|
+| **Blocking.** B1 was half fixed. The script found the dialog, but UI Automation called from PowerShell 5.1 is unlikely to load the support needed to press a Win32 button, so `close` would still fail. | UI Automation is no longer used for this dialog. The script checks the window's process ID, then posts the Yes command to it. |
+| **Low.** Windows blocks `.ps1` files by default, so the documented command would be refused. | The command now allows that single run. |
+| **Nit.** Stale implementation commit. | Corrected. |
+
+After this repair the script was parsed and its Win32 declarations compiled in PowerShell 7 on Linux. That is not Windows PowerShell 5.1, and the script has still never run. The launcher source and the package are unchanged by this second repair.
 
 ## Status
 
-IMPLEMENTED on the feature branch. Repair re-check pending. Not integrated, not verified on Windows, not accepted. The Linux-only server guard and the missing Unity bridge remain open, as described in the implementation handoff.
+IMPLEMENTED on the feature branch. The second repair covers only the smoke script and documents. Its check is pending. Not integrated, not verified on Windows, not accepted. The Linux-only server guard and the missing Unity bridge remain open, as described in the implementation handoff.
