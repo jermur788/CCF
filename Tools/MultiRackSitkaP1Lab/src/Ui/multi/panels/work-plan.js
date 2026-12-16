@@ -2,7 +2,7 @@
 import { announce, currentFence, readOnlyPost, run } from '../api.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { svg, actionIcon, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -533,6 +533,7 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     if (input.checked) ids.add(input.value);
     else ids.delete(input.value);
     et.ids = selectedTargets(et.catalogue.targets, [...ids]).map(t => t.rackId);
+    et.included = et.ids;
     readProposal(et, et.ids);
   }
 
@@ -541,6 +542,7 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     if (!et?.open || !extendTreatmentAvailable() || state.busy || blocked()) return;
     if (et.catalogue && et.key === rootKey()) return readProposal(et, et.ids);
     resetExtend(et.sourceRackId);
+    state.extendTreatment.included = et.included;
     return readProposal(state.extendTreatment, null);
   }
 
@@ -560,15 +562,17 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     const p = outcome.payload;
     // F-04: the woodland changed while this read was in flight. Its answer is for the old state, so it is dropped and the
     // render below sees a stale key and reads once more for the current state (not a refusal the player must retry).
-    if (outcome.kind === 'ok' && et.key !== rootKey()) {
+    if (et.key !== rootKey()) {
       hooks.renderAll();
       return;
     }
-    if (et.key !== rootKey() || outcome.kind !== 'ok' || !Array.isArray(p?.targets) || !p.previewKey) {
+    if (outcome.kind !== 'ok' || !Array.isArray(p?.targets) || !p.previewKey) {
       et.refusal = rackText(outcome.refusal?.message) || 'Preview unavailable. Choose Try again.';
     } else if (!ids) {
       et.catalogue = p;
-      et.ids = p.targets.filter(t => t.projectedBasalAreaRemovalPercent != null).map(t => t.rackId);
+      // A new catalogue may remove ineligible racks, but must not undo the player's exclusions.
+      et.ids = p.targets.filter(t => t.projectedBasalAreaRemovalPercent != null &&
+        (!et.included || et.included.includes(t.rackId))).map(t => t.rackId);
       if (et.ids.length) return readProposal(et, et.ids);
     } else if (p.targets.length === ids.length && selectedTargets(p.targets, ids).length === ids.length) {
       et.preview = p;
@@ -645,11 +649,7 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
       t.safeguardTrimmed ? el('p', null, t.trimmedRemovalCount + ' removals omitted under the basal area safeguard.') : null);
   }
 
-  // Wave 4 review cleanup F-04: auto-preview requests coalesce without ever losing the latest one. Any number of renders in
-  // one tick queue a single read, and that read looks at state.extendTreatment as it is when it runs (never an object captured
-  // when it was queued), so a source replaced synchronously after the queueing is read, not dropped. A read already in flight
-  // marks its Extend state pending, so no second request starts; when it returns, the next render reads again only if the
-  // source or the woodland changed meanwhile. A refusal stops auto-reading until Try again, so a failing read never loops.
+  // Read the latest source after rendering. Only a new woodland key can supersede a pending or refused preview.
   export function coalescedTask(schedule, task) {
     let queued = false;
     return function request() {
@@ -663,9 +663,14 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     };
   }
   export function extendNeedsRead(et, key, idle) {
-    return Boolean(et?.open) && !et.pending && !et.refusal && (!et.key || et.key !== key) && Boolean(idle);
+    if (!et?.open || !idle) return false;
+    return et.key ? et.key !== key : !et.pending && !et.refusal;
   }
-  const queueExtendAutoPreview = coalescedTask((run) => queueMicrotask(run), () => {
+  const queueExtendAutoPreview = coalescedTask(async (run) => {
+    // Publishing the new view can be the last render before the command releases busy.
+    while (state.busy) await whenIdle();
+    queueMicrotask(run);
+  }, () => {
     if (byId('side').dataset.pane !== 'extend') return;
     if (extendNeedsRead(state.extendTreatment, rootKey(), !state.busy && !blocked())) void requestExtendPreview();
   });
@@ -681,7 +686,7 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     // cards appear without a Preview click. A refusal stops here and offers Try again (#extend-preview), so a failing read
     // never loops; a woodland change while the tab is open reads again for the new state.
     // The read starts after this render (never re-entering renderAll from inside it).
-    if (extendNeedsRead(et, rootKey(), !state.busy && !blocked())) queueExtendAutoPreview();
+    if (extendNeedsRead(et, rootKey(), !blocked())) queueExtendAutoPreview();
     const select = byId('extend-source');
     const areas = allAreas();
     const wanted = areas.map(a => a.areaId).join(',');
@@ -696,8 +701,8 @@ import { ecoArea, overviewArea, s4Area, rootKey, isScenarioOneReplica, scopeShow
     const lists = extendTreatmentHighlights();
     const total = lists && lists.crop.length + lists.habitat.length + lists.removal.length;
     const approved = lists?.removal.length && state.view.approved;
-    // Auto-preview replaces the Preview click; the button returns only as Try again after a refusal or a stale read.
-    byId('extend-preview').hidden = !(et.refusal || stale);
+    // Auto-preview replaces the Preview click; the button returns only as Try again after a refusal for the current state.
+    byId('extend-preview').hidden = stale || !et.refusal;
     byId('extend-preview').disabled = blocked() || et.pending || Boolean(p && !et.ids.length);
     byId('extend-accept').disabled = blocked() || !et.preview || !total || Boolean(approved);
 
