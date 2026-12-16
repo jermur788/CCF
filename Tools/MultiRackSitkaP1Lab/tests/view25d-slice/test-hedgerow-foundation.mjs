@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// U26 ? Earth-and-Stone Pass 2. No browser, no GPU.
+// U26 — Earth-and-Stone Pass 2. No browser, no GPU.
 //  1. Five single-tier Bank/Shrub models with COLOR_0, a 12 cm skirt and three shared maps.
 //  2. Materials: exactly two shared materials; foliage alphaTest 0.45 + alphaToCoverage + DoubleSide + COLOR_0, bank opaque
 //     single-sided with its normal map + COLOR_0; the 2.5D WebGL context is created antialiased (MSAA).
@@ -195,6 +195,9 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
   const plan = L.hedgerowBanks;
   ok(plan && JSON.stringify(plan) === JSON.stringify(again.hedgerowBanks) && plan.modules.length > 300,
     `${name}: bank plan deterministic (${plan.modules.length} modules, ${plan.runs.length} runs, ${plan.summary.lengthM} m)`);
+  // Single tier throughout. The largest of the eight fixtures uses 3,116,183 triangles.
+  const triangles = plan.modules.reduce((total, m) => total + EXPECTED[m.module], 0);
+  ok(triangles <= 3_200_000, `${name}: ${triangles} planned bank triangles within the 3.2M budget`);
   // Every junction end runs into another planned (= drawn) bank: within planHalfWidthM of a non-filler module of another run.
   const landsOn = (runId, x, z) => plan.modules.some((m) => m.run !== runId && bankLanding(m, x, z) <= HB.bankBuryM + 1e-6);
   const junctionEnds = plan.runs.flatMap((r) => (r.closed ? [] : [0, 1].filter((e) => r.ends[e] === 'junction').map((e) => [r, r.line[e === 0 ? 0 : r.line.length - 1]])));
@@ -292,6 +295,22 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
 
 // ---- 4. Drawing ---------------------------------------------------------------------------------------------------------
 const sAssets = S.createSurroundAssets();
+// A cut near the reach can leave a planned centre just beyond it. The single-tier kit
+// must still draw it, without shifting the joint records of later instances in its batch.
+{
+  const layout = layouts[0][1];
+  const modules = layout.hedgerowBanks.modules.slice();
+  modules[0] = { ...modules[0], distM: HB.reachM + 0.001 };
+  const plan = { ...layout.hedgerowBanks, modules };
+  const layer = G.buildHedgerowBankLayer({ ...layout, hedgerowBanks: plan }, () => 0, bank, S.BANK_DRAW_OPTIONS);
+  ok(layer.summary.lodCounts[0] === modules.length, 'a centre beyond the cut still uses LOD0 without dropping a planned instance');
+  joinBankFaces(layer, plan);
+  assert.throws(() => joinBankFaces(layer, { modules: modules.slice(1) }), /Incomplete hedgerow bank placement/);
+  const mismatch = modules.slice();
+  mismatch[0] = { ...modules[0], module: 'unknown' };
+  assert.throws(() => joinBankFaces(layer, { modules: mismatch }), /instance count mismatch/);
+  layer.dispose();
+}
 const perLayer = [];
 for (const [name, L] of layouts.slice(0, 5)) {
   for (const [slope, base] of [['flat', () => 0], ['sloped', (x, z) => 10 + 0.15 * x + 0.05 * z]]) {
@@ -378,9 +397,6 @@ for (const [name, L] of layouts.slice(0, 5)) {
       }
       ok(orderOk && mapped === sm.modules && sharedJoints > 100 && worstCentre <= 1e-4 && exposed === 0 && worstFoot <= 0.001,
         `${name} (${slope}): ${sharedJoints} drawn joints meet exactly in 3D (centre-line gap ${worstCentre.toExponential(1)} m, worst skirt seam including bends ${worstFoot.toExponential(1)} m); 0 exposed module ends`);
-    }
-    if (name.startsWith('two') && slope === 'flat') {
-      ok(sm.triangles <= 4840000, `budget: banks add ${sm.triangles} triangles on the two-rack fixture (single-tier workshop estimate <= 4.84M)`);
     }
     const sharedGeos = new Set(bank.resources().geometries), sharedMats = new Set(bank.resources().materials);
     ok(meshes.every((m) => sharedGeos.has(m.geometry) && sharedMats.has(m.material)) && layer.resources().geometries.length === 0 &&

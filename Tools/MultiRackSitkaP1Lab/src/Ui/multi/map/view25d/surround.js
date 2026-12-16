@@ -1301,8 +1301,9 @@ export const SURROUND_HEDGEBANK = Object.freeze({
 
 const HB = SURROUND_HEDGEBANK;
 
-// Route the entire bank plan through the existing renderer's first and only populated tier.
-export const BANK_DRAW_OPTIONS = Object.freeze({ lodDistancesM: Object.freeze([HB.reachM, HB.reachM]) });
+// The planner cuts runs at reachM. Keep every planned instance on LOD0, even if its centre
+// falls beyond the cut. Use finite thresholds so diagnostics survive JSON serialization.
+export const BANK_DRAW_OPTIONS = Object.freeze({ lodDistancesM: Object.freeze([Number.MAX_VALUE, Number.MAX_VALUE]) });
 
 function polyLengths(pts, closed) {
   const n = pts.length, m = closed ? n : n - 1, S = [0];

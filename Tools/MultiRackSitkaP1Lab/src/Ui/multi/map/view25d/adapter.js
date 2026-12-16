@@ -290,10 +290,13 @@ export function getActiveView25dDiagnostics() {
 // both stone profiles to the same cross-section, including the across-slope rise. One bank batch
 // owns each shared module geometry. Reuse its two endpoint attributes across footprint changes.
 export function joinBankFaces(layer, plan) {
+  if (layer.summary.modules !== plan.modules.length) throw new Error('Incomplete hedgerow bank placement');
   const joints = new Map();
   const transform = new Matrix4();
   for (const mesh of layer.rootGroup.children) {
     if (mesh.userData.node !== 'Bank') continue;
+    const records = plan.modules.filter(r => r.module === mesh.userData.module);
+    if (records.length !== mesh.count) throw new Error('Hedgerow bank instance count mismatch for ' + mesh.userData.module);
     const geo = mesh.geometry;
     if (!geo.hasAttribute('bankFraction')) {
       const pos = geo.getAttribute('position');
@@ -312,7 +315,6 @@ export function joinBankFaces(layer, plan) {
       }
     }
     const ends = [geo.getAttribute('bankStart'), geo.getAttribute('bankEnd')];
-    const records = plan.modules.filter(r => r.module === mesh.userData.module);
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, transform);
       const across = new Vector3().setFromMatrixColumn(transform, 2);
