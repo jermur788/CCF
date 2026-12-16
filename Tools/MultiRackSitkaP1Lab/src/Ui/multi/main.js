@@ -884,7 +884,7 @@ import { rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, ra
     const draftIds = areaId ? draftOf(areaId).slice() : [];
     const sceneRevision = nextMapSceneRevision([
       state.view, state.scenes, state.ecology, state.stage4, state.standOverview,
-      areaId, state.mapMode, state.lens, state.overlay, state.lock,
+      areaId, state.mapMode, state.lens, state.overlay, state.moistureHidden, state.lock,
       report, selectedTree, reference, draftIds.join(','), visRaw.map((a) => a.areaId).join(','), dl,
     ]);
 

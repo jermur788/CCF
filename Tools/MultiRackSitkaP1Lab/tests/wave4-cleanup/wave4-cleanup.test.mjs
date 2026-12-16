@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { FOCUS_PANES, isPaneSwitchKey, mapWorkspaceOwnsTab, nextFocusPane, paneTabWrapIndex } from '../../src/Ui/multi/candidate-cycling.js';
 import { coalescedTask, extendNeedsRead } from '../../src/Ui/multi/panels/work-plan.js';
 import { SHORTCUTS } from '../../src/Ui/multi/store.js';
+import { freshState, isStorageAvailable, load, save, STORAGE_KEY } from '../../src/Ui/multi/tutorial/persistence.js';
 import { LESSON as STAGE_1, STAGE_2 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { LESSON as CONTROLS } from '../../src/Ui/multi/tutorial/lessons/controls.js';
 
@@ -225,4 +226,56 @@ test('owner decision: Step 6 stem form key matches engine timber classes A, B an
   const step6 = STAGE_1.steps.find((s) => s.id === 'mark');
   assert.equal(step6.fieldTagKey, true, 'Step 6 displays the inline field tag key');
   assert.doesNotMatch(step6.prompt + ' ' + step6.note + ' ' + step6.how, /Class D|A–D|A-D/, 'Step 6 copy has no Class D');
+});
+
+test('MG08-02: the moisture switch invalidates the map scene independently of lens changes', () => {
+  const deps = src('main.js').match(/const sceneRevision = nextMapSceneRevision\(\[([\s\S]*?)\]\);/);
+  assert.ok(deps, 'map scene revision inputs');
+  assert.match(deps[1], /\bstate\.moistureHidden\b/);
+});
+
+test('R06: reads cannot clear a failed tutorial write, and each operation can recover', (t) => {
+  const previousWindow = globalThis.window;
+  t.after(() => {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  });
+  let raw = '{';
+  let canRead = true;
+  let canWrite = false;
+  globalThis.window = { localStorage: {
+    getItem(key) {
+      if (!canRead) throw new Error('Storage blocked');
+      return key === STORAGE_KEY ? raw : null;
+    },
+    setItem(key, value) {
+      if (!canWrite) throw new Error('Quota exceeded');
+      if (key === STORAGE_KEY) raw = value;
+    },
+  } };
+
+  const progress = { ...freshState(), opening: 'controls' };
+  assert.deepEqual(load(), freshState());
+  assert.equal(isStorageAvailable(), true, 'malformed JSON alone does not mean storage is blocked');
+  save(progress);
+  assert.equal(isStorageAvailable(), false);
+  assert.equal(raw, '{');
+  for (const value of ['{', null, JSON.stringify(freshState())]) {
+    raw = value;
+    assert.deepEqual(load(), freshState());
+    assert.equal(isStorageAvailable(), false, 'reading a corrupt, missing or valid key cannot prove a save succeeded');
+  }
+  canWrite = true;
+  save(progress);
+  assert.equal(isStorageAvailable(), true);
+  assert.deepEqual(load(), progress);
+
+  canRead = false;
+  assert.deepEqual(load(), freshState());
+  assert.equal(isStorageAvailable(), false);
+  save(progress);
+  assert.equal(isStorageAvailable(), false, 'a successful write cannot unblock reads');
+  canRead = true;
+  assert.deepEqual(load(), progress);
+  assert.equal(isStorageAvailable(), true);
 });

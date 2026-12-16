@@ -13,10 +13,12 @@ export const STORAGE_KEY = 'ccf.multi.tutorial.v1';
 
 const OPENINGS = Object.freeze([null, 'guided', 'controls', 'none']);
 
-let storageAvailable = true;
+// A readable key can still be unwritable when the browser quota is full.
+let storageReadable = true;
+let storageWritable = true;
 
 export function isStorageAvailable() {
-  return storageAvailable;
+  return storageReadable && storageWritable;
 }
 
 export function freshState() {
@@ -80,9 +82,9 @@ export function load() {
   let raw = null;
   try {
     raw = window.localStorage.getItem(STORAGE_KEY);
-    storageAvailable = true;
+    storageReadable = true;
   } catch {
-    storageAvailable = false;
+    storageReadable = false;
     return freshState();
   }
   if (raw === null) return freshState();
@@ -96,10 +98,10 @@ export function load() {
 export function save(progress) {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
-    storageAvailable = true;
+    storageWritable = true;
   } catch {
     // Blocked or full storage: the tutorial keeps running in memory for this page.
-    storageAvailable = false;
+    storageWritable = false;
   }
 }
 
@@ -120,7 +122,7 @@ export function reset() {
   try {
     window.localStorage.removeItem(STORAGE_KEY);
   } catch {
-    storageAvailable = false;
+    storageWritable = false;
   }
   return freshState();
 }
