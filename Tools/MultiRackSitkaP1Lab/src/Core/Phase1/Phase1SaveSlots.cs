@@ -50,8 +50,8 @@ public sealed record Phase1SlotInspection(string SlotName, bool PrimaryExists, s
 /// save fails and the old slot is untouched. A slot that did NOT exist when the mutation started is always published
 /// no-clobber, even when <c>replaceExisting</c> is true, so a slot another writer creates meanwhile is never lost; and
 /// every mutation of one slot name is serialized inside this process (owner A0 repair NB1).</item>
-/// <item>Windows x64 uses the handle-based publisher in SaveV3Slots for both versions. It cannot confirm
-/// directory durability. The rename/fsync sequence above describes Linux x64.</item>
+/// <item>Writes are supported on Linux x64 only (the platform whose rename/fsync semantics this code relies on and that
+/// the tests run on). Anywhere else a write is refused with <c>PlatformUnverifiable</c> rather than attempted.</item>
 /// </list>
 /// This class moves bytes only. It never activates a save in a running forest; that is A1's job under the engine lock.
 /// </summary>
@@ -80,13 +80,6 @@ public sealed class Phase1SaveSlots
     {
         if (string.IsNullOrEmpty(directory) || !Path.IsPathFullyQualified(directory))
             throw new P1Refusal("SlotDirectoryInvalid", "the slot directory must be an absolute path");
-        if (OperatingSystem.IsWindows())
-        {
-            using var walk = WindowsRead.Anchor(directory);
-            Directory = Path.TrimEndingDirectorySeparator(WindowsRead.FullPath(directory));
-            this.faultHook = faultHook;
-            return;
-        }
         string full = Path.GetFullPath(directory);
         if (full.Length > 1) full = full.TrimEnd(Path.DirectorySeparatorChar);
         // Every component from the root down, not only the last: a symlinked ancestor would let the directory silently
@@ -107,22 +100,6 @@ public sealed class Phase1SaveSlots
     {
         if (string.IsNullOrEmpty(directory) || !Path.IsPathFullyQualified(directory))
             throw new P1Refusal("SlotDirectoryInvalid", "the slot directory must be an absolute path");
-        if (OperatingSystem.IsWindows())
-        {
-            // Create only one missing level at a time, with its parent already verified and pinned.
-            using var walk = new WindowsRead();
-            foreach (string path in WindowsRead.Components(directory))
-            {
-                if (!walk.Hold(path, allowMissing: true))
-                {
-                    try { System.IO.Directory.CreateDirectory(path); }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                    { throw new P1Refusal("SlotDirectoryInvalid", "cannot create the save directory"); }
-                    walk.Hold(path);
-                }
-            }
-            return new Phase1SaveSlots(directory);
-        }
         if (!System.IO.Directory.Exists(directory))
         {
             System.IO.Directory.CreateDirectory(directory);
@@ -143,7 +120,6 @@ public sealed class Phase1SaveSlots
     /// <summary>The slot names present (valid names only), in ordinal order. Backup and temp files are not slots.</summary>
     public IReadOnlyList<string> ListSlots()
     {
-        using var walk = OperatingSystem.IsWindows() ? WindowsRead.Anchor(Directory) : null;
         var names = new List<string>();
         foreach (var path in System.IO.Directory.EnumerateFiles(Directory, "*" + Extension))
         {
@@ -170,8 +146,6 @@ public sealed class Phase1SaveSlots
         NoFollowRead.RequireSupportedPlatform();
         ValidateSlotName(slotName);
         var decoded = Phase1SaveCodec.Decode(saveBytes); // never write a file that would not load
-        if (OperatingSystem.IsWindows())
-            return new Saves.SaveV3Slots(this).SaveWindows(slotName, saveBytes, decoded.Checksum, replaceExisting, faultHook);
         lock (GateFor(slotName))
         {
             string primaryName = slotName + Extension;
@@ -239,8 +213,6 @@ public sealed class Phase1SaveSlots
     {
         NoFollowRead.RequireSupportedPlatform();
         ValidateSlotName(slotName);
-        if (OperatingSystem.IsWindows())
-            return new Saves.SaveV3Slots(this).RecoverWindows(slotName, v2Only: true);
         lock (GateFor(slotName))
         {
             string primaryName = slotName + Extension;
@@ -320,7 +292,6 @@ public sealed class Phase1SaveSlots
     /// <summary>Verifies the primary and backup without changing anything, and lists leftover temp files of the slot.</summary>
     public Phase1SlotInspection Inspect(string slotName)
     {
-        using var walk = OperatingSystem.IsWindows() ? WindowsRead.Anchor(Directory) : null;
         ValidateSlotName(slotName);
         string primaryName = slotName + Extension;
         var (pExists, pSum, pErr) = Check(primaryName);
@@ -331,7 +302,6 @@ public sealed class Phase1SaveSlots
     /// <summary>Deletes temp files an interrupted save of this slot left behind. Never touches the primary or backup.</summary>
     public int RemoveLeftoverTemps(string slotName)
     {
-        using var walk = OperatingSystem.IsWindows() ? WindowsRead.Anchor(Directory) : null;
         ValidateSlotName(slotName);
         lock (GateFor(slotName))
         {
@@ -396,7 +366,6 @@ public sealed class Phase1SaveSlots
     private byte[] ReadFile(string fileName)
     {
         string path = Confined(fileName);
-        if (OperatingSystem.IsWindows()) return WindowsRead.ReadSlot(Directory, fileName, Phase1SaveFormat.MaxSaveBytes);
         var info = new FileInfo(path);
         if (info.LinkTarget is not null) throw new P1Refusal("SlotSymlinkRefused", "a slot file must not be a symbolic link");
         if (System.IO.Directory.Exists(path)) throw new P1Refusal("SlotNotAFile", "the slot path is not a regular file");

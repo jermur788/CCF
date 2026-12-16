@@ -50,7 +50,7 @@ internal sealed class WindowsRead : IDisposable
         catch { walk.Dispose(); throw; }
     }
 
-    internal static IEnumerable<string> Components(string directory)
+    private static IEnumerable<string> Components(string directory)
     {
         string full = FullPath(directory);
         string path = full[..3];
@@ -62,13 +62,11 @@ internal sealed class WindowsRead : IDisposable
         }
     }
 
-    internal bool Hold(string path, bool allowMissing = false)
+    private void Hold(string path)
     {
-        var handle = Open(path, directory: true, allowMissing);
-        if (handle == null) return false;
+        var handle = Open(path, directory: true);
         ancestors.Push(handle);
         CheckType(handle, directory: true);
-        return true;
     }
 
     public void Dispose()
@@ -84,7 +82,7 @@ internal sealed class WindowsRead : IDisposable
         return true;
     }
 
-    private static SafeFileHandle? Open(string path, bool directory, bool allowMissing = false)
+    private static SafeFileHandle Open(string path, bool directory)
     {
         // Rename opens the destination directory for write. Never share delete on any component.
         var share = directory ? FileShare.ReadWrite : FileShare.Read;
@@ -96,7 +94,6 @@ internal sealed class WindowsRead : IDisposable
             int error = Marshal.GetLastPInvokeError();
             handle.Dispose();
             if (Retry(error, attempt)) continue;
-            if (allowMissing && error is 2 or 3) return null;
             string code = directory ? "DirectoryOpenFailed" : error is 2 or 3 ? "FileMissing" : "OpenFailed";
             throw new P1Refusal(code, $"cannot open path component (Windows error {error})");
         }
@@ -106,7 +103,15 @@ internal sealed class WindowsRead : IDisposable
     {
         const int fileAttributeTagInfo = 9;
         if (!GetFileInformationByHandleEx(handle, fileAttributeTagInfo, out var info, 8))
-            throw new P1Refusal("StatFailed", $"cannot inspect path component (Windows error {Marshal.GetLastPInvokeError()})");
+        {
+            int error = Marshal.GetLastPInvokeError();
+            // FAT/exFAT may reject FileAttributeTagInfo. Without a tag, refuse every reparse point.
+            if (error != 87)
+                throw new P1Refusal("StatFailed", $"cannot inspect path component (Windows error {error})");
+            if (!GetFileInformationByHandle(handle, out var basic))
+                throw new P1Refusal("StatFailed", $"cannot inspect attributes (Windows error {Marshal.GetLastPInvokeError()})");
+            info = new AttributeTag { Attributes = (FileAttributes)basic.Attributes, Tag = NameSurrogate };
+        }
         if ((info.Attributes & FileAttributes.ReparsePoint) != 0 && (info.Tag & NameSurrogate) != 0)
             throw new P1Refusal(directory ? "DirectorySymlinkRefused" : "SymlinkRefused", "a path component redirects to another name");
         if (GetFileType(handle) != Disk || info.Attributes.HasFlag(FileAttributes.Directory) != directory)
@@ -132,7 +137,7 @@ internal sealed class WindowsRead : IDisposable
         ValidateName(name);
         string full = FullPath(directory);
         using var walk = Anchor(full);
-        using var file = Open(Path.Combine(full, name), directory: false)!;
+        using var file = Open(Path.Combine(full, name), directory: false);
         return ReadHandle(file, expected, maximum);
     }
 
@@ -159,7 +164,7 @@ internal sealed class WindowsRead : IDisposable
             }
             catch (IOException e)
             {
-                if (!Retry(e.HResult & 0xffff, attempt++)) throw new P1Refusal("ReadFailed", "file read failed");
+                if (!Retry(e.HResult & 0xffff, attempt++)) throw new P1Refusal("ReadFailed", $"file read failed (Windows error {e.HResult & 0xffff})");
             }
         }
         if (total != length) throw new P1Refusal("FileChangedDuringRead", $"read {total} bytes, expected {length}");

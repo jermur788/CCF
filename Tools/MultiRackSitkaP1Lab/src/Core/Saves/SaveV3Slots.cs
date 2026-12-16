@@ -19,12 +19,12 @@ internal sealed record MultiSlotInspection(
     string? BackupRefusal);
 
 /// <summary>
-/// Server-managed named 2D save slots supporting both frozen Save v2 (delegated byte-for-byte to
+/// Server-managed named 2D save slots supporting both frozen Save v2 (on Linux delegated byte-for-byte to
 /// <see cref="Phase1SaveSlots"/>) and Save v3 (C-V3) in the same dedicated <c>ccf-multi-2d-saves</c> folder.
 /// Preserves every durability and confinement invariant of <see cref="Phase1SaveSlots"/>: strict slot-name allowlist,
 /// no-follow descriptor reads, atomic <c>O_CREAT|O_EXCL</c> temp + <c>fsync</c> + read-back verification + prior-good
 /// backup refresh + atomic <c>rename(2)</c> / <c>renameat2(RENAME_NOREPLACE)</c> + directory <c>fsync</c>.
-/// Windows x64 uses the same checked handle-based publisher for both schemas and reports unconfirmed durability.
+/// Windows x64 uses the same checked handle-based publisher for both schemas and confirms write-through only on NTFS.
 /// Never rewrites a v2 file in place.
 /// </summary>
 internal sealed class SaveV3Slots
@@ -33,16 +33,22 @@ internal sealed class SaveV3Slots
     private static long tempSequence;
 
     private readonly Phase1SaveSlots inner;
+    private readonly Action<Phase1SlotStage>? windowsFaultHook;
 
-    internal SaveV3Slots(Phase1SaveSlots inner)
+    internal SaveV3Slots(Phase1SaveSlots inner, Action<Phase1SlotStage>? windowsFaultHook = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
         this.inner = inner;
+        this.windowsFaultHook = windowsFaultHook;
     }
 
     internal string Directory => inner.Directory;
 
-    internal IReadOnlyList<string> ListSlots() => inner.ListSlots();
+    internal IReadOnlyList<string> ListSlots()
+    {
+        using var walk = OperatingSystem.IsWindows() ? WindowsRead.Anchor(Directory) : null;
+        return inner.ListSlots();
+    }
 
     internal IDisposable LockSlot(string slotName) => inner.LockSlot(slotName);
 
@@ -62,14 +68,14 @@ internal sealed class SaveV3Slots
     {
         ArgumentNullException.ThrowIfNull(saveBytes);
         var decoded = SaveV3Codec.DecodeAny(saveBytes);
-        if (decoded.SchemaVersion == Phase1SaveFormat.SchemaVersion)
+        if (!OperatingSystem.IsWindows() && decoded.SchemaVersion == Phase1SaveFormat.SchemaVersion)
             return inner.Save(slotName, saveBytes, replaceExisting);
 
         NoFollowRead.RequireSupportedPlatform();
         Phase1SaveSlots.ValidateSlotName(slotName);
 
         if (OperatingSystem.IsWindows())
-            return SaveWindows(slotName, saveBytes, decoded.Checksum, replaceExisting, null);
+            return SaveWindows(slotName, saveBytes, decoded.Checksum, replaceExisting);
 
         using (inner.LockSlot(slotName))
         {
@@ -132,7 +138,7 @@ internal sealed class SaveV3Slots
     {
         NoFollowRead.RequireSupportedPlatform();
         Phase1SaveSlots.ValidateSlotName(slotName);
-        if (OperatingSystem.IsWindows()) return RecoverWindows(slotName, v2Only: false);
+        if (OperatingSystem.IsWindows()) return RecoverWindows(slotName);
         using (inner.LockSlot(slotName))
         {
             string primaryName = slotName + Phase1SaveSlots.Extension;
@@ -187,47 +193,53 @@ internal sealed class SaveV3Slots
         catch (P1Refusal) { return false; }
     }
 
-    internal Phase1SlotSaveResult SaveWindows(string slot, byte[] bytes, string checksum, bool replace,
-        Action<Phase1SlotStage>? hook)
+    private Phase1SlotSaveResult SaveWindows(string slot, byte[] bytes, string checksum, bool replace)
     {
         using var gate = LockSlot(slot);
         using var walk = WindowsRead.Anchor(Directory);
         string name = slot + Phase1SaveSlots.Extension;
         string backup = name + Phase1SaveSlots.BackupSuffix;
-        var (exists, current) = ExistingWindows(name);
+        bool exists = ExistingWindows(name).Exists;
         if (exists && !replace) throw SlotExists(slot);
         _ = ExistingWindows(backup); // refuse links, directories and inaccessible targets
         bool refreshed = false;
-        PublishWindows(name, bytes, exists, slot, hook, () =>
+        bool backupFlushed = true;
+        bool flushed = PublishWindows(name, bytes, exists, slot, windowsFaultHook, () =>
         {
-            if (current == null) return;
-            hook?.Invoke(Phase1SlotStage.BeforeBackup);
-            if (!Verifies(current)) return;
-            PublishWindows(backup, current, true, slot);
+            if (!exists) return;
+            windowsFaultHook?.Invoke(Phase1SlotStage.BeforeBackup);
+            // Another process may have replaced the primary while we wrote the temp.
+            var current = ExistingWindows(name).Bytes;
+            if (current == null || !Verifies(current)) return;
+            backupFlushed = PublishWindows(backup, current, true, slot);
             refreshed = true;
         });
-        return new(slot, Phase1SlotCommitStatus.ReplacedDurabilityUnconfirmed, refreshed, checksum, bytes.Length);
+        return new(slot, WindowsStatus(flushed && backupFlushed), refreshed, checksum, bytes.Length);
     }
 
-    internal Phase1SlotSaveResult RecoverWindows(string slot, bool v2Only)
+    private Phase1SlotSaveResult RecoverWindows(string slot)
     {
         using var gate = LockSlot(slot);
         using var walk = WindowsRead.Anchor(Directory);
         string name = slot + Phase1SaveSlots.Extension;
         var backup = ReadFile(name + Phase1SaveSlots.BackupSuffix);
-        string checksum = v2Only ? Phase1SaveCodec.Decode(backup).Checksum : SaveV3Codec.DecodeAny(backup).Checksum;
+        string checksum = SaveV3Codec.DecodeAny(backup).Checksum;
         var (exists, current) = ExistingWindows(name);
         if (current != null && Verifies(current))
             throw new P1Refusal("SlotPrimaryValid", "the primary save still verifies");
-        PublishWindows(name, backup, exists, slot);
-        return new(slot, Phase1SlotCommitStatus.ReplacedDurabilityUnconfirmed, false, checksum, backup.Length);
+        bool flushed = PublishWindows(name, backup, exists, slot);
+        return new(slot, WindowsStatus(flushed), false, checksum, backup.Length);
     }
 
-    private void PublishWindows(string name, byte[] bytes, bool replace, string slot,
+    private static Phase1SlotCommitStatus WindowsStatus(bool confirmed) => confirmed
+        ? Phase1SlotCommitStatus.DurablyCommitted
+        : Phase1SlotCommitStatus.ReplacedDurabilityUnconfirmed;
+
+    private bool PublishWindows(string name, byte[] bytes, bool replace, string slot,
         Action<Phase1SlotStage>? hook = null, Action? beforeReplace = null)
     {
         // CREATE_NEW and exclusive access. Keep the very same object through flush, verification and rename.
-        string temp = Confined(name + TempInfix + Guid.NewGuid().ToString("N"));
+        string temp = Confined(slot + Phase1SaveSlots.Extension + TempInfix + Guid.NewGuid().ToString("N"));
         using var file = CreateTempWindows(temp);
         bool published = false;
         try
@@ -244,6 +256,11 @@ internal sealed class SaveV3Slots
             hook?.Invoke(Phase1SlotStage.BeforeReplace);
             RenameWindows(file, Confined(name), replace, slot);
             published = true;
+            // Publication succeeded. A failed flush or unknown filesystem can only downgrade durability.
+            var fs = new StringBuilder(32);
+            return FlushFileBuffers(file) &&
+                GetVolumeInformationByHandleW(file, 0, 0, out _, out _, out _, fs, fs.Capacity) &&
+                string.Equals(fs.ToString(), "NTFS", StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -258,10 +275,10 @@ internal sealed class SaveV3Slots
 
     private static SafeFileHandle CreateTempWindows(string path)
     {
-        const uint readWriteDelete = 0xc0010000, createNew = 1;
+        const uint readWriteDelete = 0xc0010000, createNew = 1, writeThrough = 0x80000000;
         for (int attempt = 0; ; attempt++)
         {
-            var handle = CreateFileW(@"\\?\" + path, readWriteDelete, FileShare.None, 0, createNew, 0, 0);
+            var handle = CreateFileW(@"\\?\" + path, readWriteDelete, FileShare.None, 0, createNew, writeThrough, 0);
             if (!handle.IsInvalid) return handle;
             int error = Marshal.GetLastPInvokeError();
             handle.Dispose();
@@ -290,6 +307,11 @@ internal sealed class SaveV3Slots
         }
     }
 
+    [DllImport("kernel32", SetLastError = true)]
+    private static extern bool FlushFileBuffers(SafeFileHandle file);
+    [DllImport("kernel32", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool GetVolumeInformationByHandleW(SafeFileHandle file, nint label, int labelSize,
+        out uint serial, out uint componentLength, out uint flags, StringBuilder filesystem, int size);
     [DllImport("kernel32", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share, nint security,
         uint disposition, uint flags, nint template);
