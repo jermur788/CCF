@@ -499,6 +499,10 @@
 .session-copy { margin-bottom: 12px; }
 .session-card .title { margin-bottom: 10px; -unity-font-style: normal; }
 .session-action { min-height: 44px; font-size: 20px; margin-bottom: 8px; margin-right: 0; }
+/* Keep Unity theme hover and keyboard states from overriding the session colours. */
+.session-card .btn:hover { color: white; background-color: rgb(48, 77, 70); }
+.session-card .btn:focus { color: white; background-color: rgb(42, 69, 63); border-color: rgb(242, 212, 114); }
+.session-card .btn:focus:hover { color: white; background-color: rgb(54, 88, 79); }
 .startup-card { padding-top: 28px; padding-bottom: 28px; }
 .startup-column { align-items: center; }
 .startup-copy { white-space: normal; -unity-text-align: middle-center; margin-bottom: 14px; }

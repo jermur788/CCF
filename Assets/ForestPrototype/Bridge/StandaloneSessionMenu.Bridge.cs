@@ -16,7 +16,6 @@ public sealed partial class StandaloneSessionMenu
 
     void ReturnToManagement()
     {
-        quitStarted = Time.realtimeSinceStartup;
         bridge.BeginClose();
     }
 
@@ -27,15 +26,17 @@ public sealed partial class StandaloneSessionMenu
         Application.wantsToQuit += RequestReturn;
         _ = bridge.Walk(snapshot =>
         {
-            rackStand = new RackStand(bridge, deferredStand.GetComponent<ForestTreeSpawner>(), player, snapshot);
-        });
+            rackStand = new RackStand(bridge, deferredStand.GetComponent<ForestTreeSpawner>());
+            return rackStand.PlantRack(player, snapshot);
+        }, Progress);
     }
 
     bool RequestReturn()
     {
         if (bridge.Finished) return true;
         windowClose = true;
-        if (!bridge.Closing) ReturnToManagement();
+        quitStarted = Time.realtimeSinceStartup;
+        bridge.BeginClose(fromWindow: true);
         return false;
     }
 

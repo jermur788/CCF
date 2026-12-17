@@ -26,11 +26,15 @@ internal sealed class RackStand
     string message;
     float until;
 
-    public RackStand(RackSession session, ForestTreeSpawner art, ForestPlayer player, JObject snapshot)
+    public RackStand(RackSession session, ForestTreeSpawner art)
     {
         this.session = session;
         this.art = art;
         view = Camera.main;
+    }
+
+    public IEnumerator<float> PlantRack(ForestPlayer player, JObject snapshot)
+    {
         var bounds = snapshot["stand"]["bounds"];
         var rack = snapshot["rack"]["bounds"];
         var centre = Centre(rack);
@@ -38,6 +42,7 @@ internal sealed class RackStand
         float depth = Number(bounds, "maxZM") - Number(bounds, "minZM");
         if (width <= 0 || depth <= 0 || !(snapshot["trees"] is JArray trees)) throw new FormatException();
         Floor(Centre(bounds), width, depth);
+        yield return 0f;
         var ids = new HashSet<string>();
         int buffer = 0;
         foreach (JObject item in trees)
@@ -45,6 +50,7 @@ internal sealed class RackStand
             var stem = Plant(item);
             if (!ids.Add(stem.id)) throw new FormatException();
             if (stem.buffer) buffer++;
+            if (ids.Count % 32 == 0) yield return (float)ids.Count / trees.Count;
         }
         Physics.SyncTransforms();
         // Start near the rack centre, clear of stems and facing a nearby tree.

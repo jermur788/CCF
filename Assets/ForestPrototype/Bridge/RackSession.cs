@@ -26,18 +26,21 @@ internal sealed class RackSession : IDisposable
     string lease;
     int delivered;
     bool invalidLease;
+    bool windowClose;
+    bool acquiring;
     readonly System.Diagnostics.Stopwatch sinceLock = new();
     readonly System.Diagnostics.Stopwatch closingTime = new();
     const string Registration = "This walk is no longer available. Start it again from Management.";
 
-    public void BeginClose()
+    public void BeginClose(bool fromWindow = false)
     {
-        if (Closing) return;
+        if (Closing && (!fromWindow || windowClose)) return;
+        windowClose = fromWindow;
         Closing = true;
-        closingTime.Start();
-        // Only a renewal can be in flight during a walk. Do not spend the
-        // launcher's exit budget waiting for it before sending the edits.
-        if (Ready) client.CancelPendingRequests();
+        closingTime.Restart();
+        // Let acquisition return its ID so an immediate close can unlock it.
+        // A window close can also interrupt a slow menu submission.
+        if (!acquiring) client?.CancelPendingRequests();
     }
 
     JObject fence;
@@ -76,7 +79,7 @@ internal sealed class RackSession : IDisposable
         var handler = new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
         client = new HttpClient(handler) {
             BaseAddress = uri,
-            Timeout = TimeSpan.FromMilliseconds(700), MaxResponseContentBufferSize = 8 * 1024 * 1024
+            Timeout = TimeSpan.FromSeconds(5), MaxResponseContentBufferSize = 8 * 1024 * 1024
         };
         client.DefaultRequestHeaders.Add("Origin", page.Substring(0, page.IndexOf("/s/", StringComparison.Ordinal)));
         return true;
@@ -93,7 +96,8 @@ internal sealed class RackSession : IDisposable
         // Preserve the rest of the window-close budget for unlock and
         // native Player shutdown, even if Management stops responding.
         using var deadline = new System.Threading.CancellationTokenSource();
-        if (Closing) deadline.CancelAfter(500);
+        if (windowClose) deadline.CancelAfter(500);
+        else if (Closing) deadline.CancelAfter(3000);
         using var response = await client.SendAsync(request, deadline.Token);
         if ((int)response.StatusCode != 200)
         {
@@ -189,7 +193,7 @@ internal sealed class RackSession : IDisposable
         while (Pending.Count > 0)
         {
             // Reserve time for unlock even when several batches time out.
-            if (closingTime.Elapsed.TotalSeconds > .35) throw new TimeoutException();
+            if (closingTime.Elapsed.TotalSeconds > (windowClose ? .35 : 6)) throw new TimeoutException();
             var batch = new JArray();
             var body = LeaseBody();
             body["fence"] = fence;
@@ -227,7 +231,7 @@ internal sealed class RackSession : IDisposable
         }
     }
 
-    public async Task Walk(Action<JObject> plant)
+    public async Task Walk(Func<JObject, IEnumerator<float>> plant, Action<float> progress)
     {
         try
         {
@@ -238,25 +242,49 @@ internal sealed class RackSession : IDisposable
             }
             Guid registration = await ReadWalk("opening");
             if (Closing) return;
-            await Lock();
+            progress(14);
+            acquiring = true;
+            try { await Lock(); }
+            finally { acquiring = false; }
             if (Closing) return;
+            progress(20);
             if (await ReadWalk("walking") != registration)
             {
                 Problem = Registration;
                 return;
             }
             if (Closing) return;
+            progress(26);
             var snapshot = await Request($"rack-snapshot?rack={Rack}&bufferM=25");
             if (Closing) return;
             fence = ReadFence(snapshot);
             Check(snapshot["workPlanApproved"]?.Type == JTokenType.Boolean && (int)snapshot["rack"]["index"] == Rack &&
                   (float)snapshot["bufferM"] == 25);
             Approved = (bool)snapshot["workPlanApproved"];
-            plant(snapshot);
-            Ready = true;
-            // Real time, including pause and loss of focus. Serialize renewals
-            // and exit so unlock cannot race a late heartbeat.
-            await RenewUntilClosing();
+            progress(34);
+            // Renew even during a long planting. Each yield returns to Unity's
+            // main thread. Stop creating objects on close or a lost lease.
+            var renewal = RenewUntilClosing();
+            try
+            {
+                using var rack = plant(snapshot);
+                while (!Closing && !renewal.IsCompleted && rack.MoveNext())
+                {
+                    progress(39 + 47 * rack.Current);
+                    await Task.Yield();
+                }
+                Ready = !Closing && !renewal.IsCompleted;
+            }
+            catch
+            {
+                BeginClose();
+                throw;
+            }
+            finally
+            {
+                // A late renewal must never race unlock.
+                await renewal;
+            }
             if (Pending.Count > 0 && !Approved) await Submit();
         }
         catch (Exception error)
@@ -271,7 +299,6 @@ internal sealed class RackSession : IDisposable
             Ready = false;
             if (Pending.Count > 0)
             {
-                if (delivered > 0) Problem += $" Delivered {delivered}.";
                 if (invalidLease)
                     Problem += Pending.Count == 1 ? " One staged mark was not sent and was discarded." :
                         $" {Pending.Count} staged marks were not sent and were discarded.";
@@ -292,6 +319,9 @@ internal sealed class RackSession : IDisposable
                     if (!invalidLease) Problem += "\nRelease was not confirmed. Management expires inactive locks within a minute.";
                 }
             }
+            if (delivered > 0 && Problem != null)
+                Problem += delivered == 1 ? "\nOne mark was already delivered to Management." :
+                    $"\n{delivered} marks were already delivered to Management.";
             Dispose();
             Finished = true;
         }

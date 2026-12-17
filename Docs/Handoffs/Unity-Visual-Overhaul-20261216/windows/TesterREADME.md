@@ -1,4 +1,4 @@
-# CCF woodland walk · Windows x86-64
+# CCF woodland walk · B08 · Windows x86-64
 
 Build `@BUILD_ID@`
 Source `@GIT_SHA@`
@@ -7,7 +7,7 @@ Private test copy. Keep it separate from the earlier build. Extract the whole ZI
 
 ## A five-minute walk
 
-1. The landscape should appear once with “The Continuous Cover Forester” already visible. It should hold still while the stand loads and fade directly into a fresh forest. There is no menu or tutorial to go through. Walk with W A S D and look around with the mouse. Hold Shift to run. Click the forest if the pointer is free after switching windows. Report any untitled picture, dark gap or jump in scale.
+1. The landscape should appear once with “The Continuous Cover Forester” already visible and “Loading the woodland…” beneath it. The message stays still during engine startup. A gold bar then advances as the trees and forest are prepared. The picture should fade directly into a fresh forest. There is no menu or tutorial to go through. Walk with W A S D and look around with the mouse. Hold Shift to run. Click the forest if the pointer is free after switching windows. Report any untitled picture, dark gap or jump in scale.
 2. Follow the track. Look up through the spruce crowns and back toward the sky. Check for black undersides, flickering cutouts or a bright seam overhead.
 3. Approach a stem to about one metre. Look down at the bark, root flare, cones, moss and worn track. Walk into the stem. It should stop you. Nearby branches may slow travel.
 4. Aim at an unmarked trunk. Press E to read its card and E again to close it. Press X to mark it for removal and X again to clear it. Press C to mark it as a Crop Tree and C again to clear it. Look down for the removal disc at the base and check the blue crop band at trunk height.
@@ -16,7 +16,7 @@ Private test copy. Keep it separate from the earlier build. Extract the whole ZI
 
 ## Optional walk from Management
 
-In Management choose the rack and open its 3D walk through the desktop launcher. Keep the temporary link private. The launcher supplies both arguments after registering the walk. This example uses placeholders.
+In Management choose the rack and open its 3D walk through the desktop launcher. The same bar shows progress while connecting and preparing the rack. A connection notice replaces the loading picture. Keep the temporary link private. The launcher supplies both arguments after registering the walk. This example uses placeholders.
 
 ```
 CCF.exe --ccf-bridge-url=http://127.0.0.1:PORT/s/TOKEN/api/unity-bridge/ --ccf-bridge-rack=0

@@ -79,7 +79,7 @@ walk.write_text(walk.read_text().replace("Camera view = Camera.main;", """Camera
             if (rendered || !view || view.cullingMask == 0 || !cameras.Contains(view)) return;
             rendered = true; Debug.Log("BENCH first-render " + Time.realtimeSinceStartupAsDouble);
         };"""))
-walk.write_text(walk.read_text().replace('Debug.Log("BENCH dump', 'DumpStand(); Debug.Log("BENCH dump'))
+walk.write_text(walk.read_text().replace('Debug.Log("BENCH dump', 'if (!RackSession.Requested) DumpStand(); Debug.Log("BENCH dump'))
 insert(sources / 'ForestStartingStand.cs', {
     'for (int i = 0; i < coreSlots.Count; i++)\n        {\n            if (coreOmitted.Contains(i))': 'first-stem',
     'Debug.Log($"STARTING_STAND: {spawned} stems planted ({spawned / ecology.StandAreaHectares:F0} stems/ha), age {canonicalAgeYears}, Enlarged80': 'ecology-ready',
