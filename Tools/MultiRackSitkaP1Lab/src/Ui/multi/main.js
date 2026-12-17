@@ -458,6 +458,8 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
 
   function wireCropInspection() {
     const controls = byId('branch-controls');
+    // A pointer press returns Tab to candidate cycling even on an already focused slider.
+    controls.addEventListener('pointerdown', () => { paneFocusFromF6 = null; });
     let pending = null;
     function refresh() {
       updateBranchLabels();
@@ -1416,6 +1418,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   let paneFocusFromF6 = null;
   const PANE_FOCUSABLE = 'button, [href], input, select, textarea, summary, [tabindex]';
   function paneElement(pane) {
+    if (pane === 'branches') return byId('branch-controls');
     if (pane === 'dock') return byId('tutorial-dock');
     if (pane === 'inspector') return byId('side');
     return byId('map-pane');
@@ -1464,9 +1467,25 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   }
   function onPaneSwitch(event) {
     const lists = { dock: paneFocusables('dock'), inspector: paneFocusables('inspector') };
+    const current = currentFocusPane();
+    const pane = nextFocusPane(current, { dock: lists.dock.length > 0, inspector: lists.inspector.length > 0 }, event.shiftKey);
+    // Insert inspection controls immediately after the map in the usual cycle.
+    if (cropInspection) {
+      const inside = paneElement('branches').contains(document.activeElement);
+      if (!inside && (event.shiftKey ? pane === 'map' : current === 'map')) {
+        event.preventDefault();
+        byId('branch-spread').focus();
+        paneFocusFromF6 = 'branches';
+        return;
+      }
+      if (inside && (event.shiftKey || pane === 'map')) {
+        event.preventDefault();
+        focusMapViewport();
+        return;
+      }
+    }
     if (!lists.dock.length && !lists.inspector.length) return;
     event.preventDefault();
-    const pane = nextFocusPane(currentFocusPane(), { dock: lists.dock.length > 0, inspector: lists.inspector.length > 0 }, event.shiftKey);
     paneFocusFromF6 = null;
     if (pane === 'map') {
       focusMapViewport();
@@ -3378,12 +3397,18 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       return;
     }
     if (event.key === 'Tab' && paneTabActive()) {
-      onPaneTab(event);
+      // Native Tab order lets keyboard users leave the inspection controls at either end.
+      if (paneFocusFromF6 !== 'branches') onPaneTab(event);
       return;
     }
     // A range owns its navigation keys. Letters and the other page shortcuts still work.
     if (event.target.closest?.('#branch-controls')) {
-      if (/^(Arrow|Home|End|Page|Tab)/.test(event.key)) return;
+      if (event.key === 'Tab') {
+        if (candidatesShown()) onCandidateTab(event);
+        return;
+      }
+      if (event.key === ' ' && event.target.matches('button, input[type="checkbox"]')) return;
+      if (/^(Arrow|Home|End|Page)/.test(event.key)) return;
     } else if (isTypingContext(event.target)) return;
     if (!state.view || !state.woodlandChosen) return;
 

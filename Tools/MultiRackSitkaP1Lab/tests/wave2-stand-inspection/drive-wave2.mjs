@@ -466,6 +466,27 @@ async function runViewport(scratch, width, height) {
     check('T2', key.visible && key.matches && key.crop && key.rivals && key.badges.join(',') === '1,2,3,4,5' && key.outlines === 0,
       'the visible key matches the solid floor rings, the five rank badges remain, and the crown outlines are gone', key);
     await keepShot('inspection-open-via-I');
+    // Keep the lesson open while measuring the hover box, including at the narrow viewport.
+    if (width === 1280) await click('#tutorial-dock-toggle');
+    const rival = await js(`(async () => {
+      const d = ${DIAG}, st = ${STORE};
+      const t = st.treeIn(st.state.areaId, d.management.competitorBadges[0].treeId);
+      return d.projectWorldToClient(t.xm, (t.elevationM || 0) + 2.5, t.zm);
+    })()`);
+    await p.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rival.clientX, y: rival.clientY });
+    await pause(300);
+    const hoverClear = await js(`(() => {
+      const box = document.querySelector('[data-readout] rect')?.getBoundingClientRect();
+      return Boolean(box && document.querySelector('[data-readout]').textContent.includes('Rival') &&
+        box.bottom <= innerHeight && [...document.querySelectorAll('#tutorial-dock,#branch-controls,#side,#crop-inspect-bar,#stand-inspection-ring-key,#woodland-minimap,#tools-rail,.ov-top-centre > *')]
+          .every(el => {
+            const b = el.getBoundingClientRect();
+            return !b.width || !b.height || box.left >= b.right || box.right <= b.left || box.top >= b.bottom || box.bottom <= b.top;
+          }));
+    })()`);
+    check('W3', hoverClear, 'rival details clear the open lesson, controls and stand overlays');
+    await keepShot('inspection-lesson-hover');
+    if (width === 1280) await click('#tutorial-dock-toggle');
     const pendingBefore = await js(`(async () => (${STORE}).state.view.pending.length)()`);
     await click('#competition-content input[data-draft]:not(:disabled)');
     await pause(400);

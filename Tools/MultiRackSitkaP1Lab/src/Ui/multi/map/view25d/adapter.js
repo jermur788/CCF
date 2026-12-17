@@ -1861,6 +1861,9 @@ export function createView25dRenderer() {
     if (ins.overlaySizeKey !== w + 'x' + h) { ins.overlaySizeKey = w + 'x' + h; ins.overlayTopPx = null; } // resized: measure the bar again
     const worldHeight = (camera.top - camera.bottom) / Math.max(camera.zoom, 1e-4);
     camera.updateMatrixWorld();
+    const panel = ins.hoverId && byId('branch-controls')?.getBoundingClientRect?.();
+    const host = panel?.width && containerEl.getBoundingClientRect();
+    const minimap = host && byId('woodland-minimap')?.getBoundingClientRect?.();
     ins.overlayResult = ins.overlay.update({
       opacity: ins.progress,
       items: ins.layer.overlayItems(),
@@ -1871,7 +1874,9 @@ export function createView25dRenderer() {
       },
       pxPerM: h / Math.max(worldHeight, 1e-4),
       viewport: { width: w, height: h, top: inspectOverlayTop(ins), bottom: ins.insets.bottom > 0 ? ins.insets.bottom : TAG_LAYOUT.bottomBarPx,
-        left: ins.insets.left, right: ins.insets.right },
+        left: ins.insets.left, right: ins.insets.right,
+        controls: host ? { left: panel.left - host.left, bottom: panel.bottom - host.top,
+          space: minimap?.width ? minimap.left - panel.left - 8 : w - ins.insets.right - (panel.left - host.left) } : null },
       tagMode: ins.tagMode,
       hoverId: ins.hoverId,
       lightAvailable: ins.layer.lightAvailable,

@@ -896,8 +896,11 @@ function enterUprightFrustum(line, x, z, y0, r0, y1, r1) {
 // Triangle data, built once and kept while the geometry / sample array lives (the per-click work is then only the ray).
 // A drawn mesh: its own positions (decoded once) and index, in the mesh's own space.
 const meshDataCache = new WeakMap();
-function meshDataOf(geometry) {
-  if (meshDataCache.has(geometry)) return meshDataCache.get(geometry);
+function meshDataOf(part) {
+  const { geometry, fit } = part;
+  // A fitted trunk has its own joint offsets. All other instances share the original triangles.
+  const key = fit ? part : geometry;
+  if (meshDataCache.has(key)) return meshDataCache.get(key);
   let data = null;
   const pos = geometry && typeof geometry.getAttribute === 'function' ? geometry.getAttribute('position') : null;
   if (pos && pos.count >= 3) {
@@ -906,6 +909,14 @@ function meshDataOf(geometry) {
       verts[3 * i] = pos.getX(i);
       verts[3 * i + 1] = pos.getY(i);
       verts[3 * i + 2] = pos.getZ(i);
+      if (fit) {
+        for (const [j, delta] of geometry.morphAttributes.position.entries()) {
+          const weight = fit.morphTargetInfluences[j];
+          verts[3 * i] += weight * delta.getX(i);
+          verts[3 * i + 1] += weight * delta.getY(i);
+          verts[3 * i + 2] += weight * delta.getZ(i);
+        }
+      }
     }
     const idx = typeof geometry.getIndex === 'function' ? geometry.getIndex() : null;
     let index = null;
@@ -915,7 +926,7 @@ function meshDataOf(geometry) {
     }
     data = triangleDataOf(verts, index);
   }
-  meshDataCache.set(geometry, data);
+  meshDataCache.set(key, data);
   return data;
 }
 // A drawn crown mesh: every part ({ geometry, matrix }: a crown primitive and its drawn instance matrix). The line of sight is
@@ -927,7 +938,7 @@ const partInverse = new Matrix4();
 function enterMeshParts(line, parts) {
   let best = null;
   for (const part of parts) {
-    const data = part && part.matrix ? meshDataOf(part.geometry) : null;
+    const data = part && part.matrix ? meshDataOf(part) : null;
     if (!data || !(Math.abs(part.matrix.determinant()) > 1e-12)) continue;
     const e = partInverse.copy(part.matrix).invert().elements;
     const toLocal = (q) => [e[0] * q[0] + e[4] * q[1] + e[8] * q[2] + e[12], e[1] * q[0] + e[5] * q[1] + e[9] * q[2] + e[13], e[2] * q[0] + e[6] * q[1] + e[10] * q[2] + e[14]];
@@ -1831,6 +1842,11 @@ export function createInspectionLayer(options) {
   const crownSamples = new Map(); // treeId -> [x, y, z, x, y, z, ...] in scene coordinates
   // And for exact click / hover picking, the drawn crown itself: each crown primitive with the instance matrix it is drawn
   // with (references only; the triangles are read on the first pick, never copied per frame).
+  const stemParts = new Map();
+  function addStemPart(id, geometry, matrix, fit) {
+    if (!stemParts.has(id)) stemParts.set(id, []);
+    stemParts.get(id).push(Object.freeze({ geometry, matrix, fit }));
+  }
   const crownParts = new Map(); // treeId -> [{ geometry, matrix }]
   function addCrownPart(treeId, geometry, matrix) {
     if (!crownParts.has(treeId)) crownParts.set(treeId, []);
@@ -1969,6 +1985,7 @@ export function createInspectionLayer(options) {
         addCrownSamples(r.treeId, p.geometry, matrices[k]);
         addCrownPart(r.treeId, p.geometry, matrices[k]);
       });
+      if (trunk && !singleStem) records.forEach((r, k) => addStemPart(r.treeId, p.geometry, matrices[k], r.stemMorph));
       const stems = trunk && records[0].stemMorph ? records.map(r => r.stemMorph) : null;
       addTreeBatch(p.geometry, p.material, matrices, records.map(r => new Color(...r.barkColor)), category, true, stems);
       for (const r of records) woodIds.add(r.treeId);
@@ -1996,7 +2013,10 @@ export function createInspectionLayer(options) {
         colours.push(c);
       }
       if (category === 'stump') oldStumps.add(id);
-      else woodIds.add(id);
+      else {
+        woodIds.add(id);
+        addStemPart(id, src.geometry, matrix);
+      }
     }
     for (const [category, batch] of buckets) {
       addTreeBatch(src.geometry, src.material, batch.matrices, src.instanceColor ? batch.colours : null, category, src.receiveShadow);
@@ -2176,7 +2196,7 @@ export function createInspectionLayer(options) {
     const active = tree.treeId === model.crop.treeId || role === 'rival';
     const marked = tree.isCrop || tree.isHabitat;
     const cropCandidate = !marked && roleContext.cropCandidateIds.has(tree.treeId);
-    if (!active && !marked && !cropCandidate && (!crownRings || (cropOverlay && role === 'ordinary'))) return;
+    if (!active && !marked && !cropCandidate && (!crownRings || (cropOverlay && role !== 'potentialHabitat'))) return;
     const look = cropCandidate ? 'potentialCrop' : ['potentialHabitat', 'large'].includes(role) ? role : null;
     if (look) ringKeys.add(look);
     if (cropCandidate) counts.cropCandidateRings++;
@@ -2490,6 +2510,7 @@ export function createInspectionLayer(options) {
       // A selected Crop / Habitat Tree keeps its identity whatever its role here (a selected Crop Tree can be ranked 1-5).
       selected: tree.isCrop === true ? '◆' : tree.isHabitat === true ? '⬢' : '',
       crownPoints: crownSamples.has(tree.treeId) ? Object.freeze(crownSamples.get(tree.treeId).slice()) : null,
+      stemMesh: stemParts.get(tree.treeId) || null,
       crownMesh: crownParts.has(tree.treeId) ? Object.freeze(crownParts.get(tree.treeId).slice()) : null,
       lightRange: lightRangeOf(cellsUnderCrown(lightCells, tree)),
       rank: null, strength: null, sharePercent: null, felled: false, overtopM: null, ...extra,
@@ -2706,8 +2727,11 @@ function axisOfPoints(points) {
   if (!isNumber(yLo) || !isNumber(yHi) || !isNumber(sx) || !isNumber(sz)) return null;
   return [[sx / n, yLo, sz / n], [sx / n, yHi, sz / n]];
 }
-// The bare stem: an upright cylinder of the recorded DBH from the ground to the crown base.
+// Bare stems use the triangles actually drawn, even when no crown base was recorded.
+// Single-piece trees already include the trunk in their branch mesh.
 function stemShapeOf(it) {
+  if (it.stemMesh) return { kind: 'mesh', parts: it.stemMesh, axis: [[it.x, it.y, it.z], [it.x, it.y + it.heightM, it.z]] };
+  if (it.branchOnly && it.crownMesh) return null;
   const top = isNumber(it.crownBaseM) ? it.crownBaseM : 0;
   if (!(top > 0) || !isNumber(it.x) || !isNumber(it.y) || !isNumber(it.z)) return null;
   const r = Math.max(0.05, (isNumber(it.dbhCm) ? it.dbhCm : 30) / 200);
@@ -2872,6 +2896,12 @@ export function inspectOverlayMarkup(input = {}) {
   const readout = hoveredItem ? inspectReadoutLines(hoveredItem, Boolean(input.lightAvailable)) : [];
   const readoutBox = readout.length > 0 ? { left: (isNumber(viewport.left) ? viewport.left : 0) + 12, top: (isNumber(viewport.top) ? viewport.top : 0) + 12,
     w: Math.ceil(20 + Math.max(...readout.map((l) => [...l].length)) * 6.1), h: 12 + readout.length * 16 } : null;
+  if (readoutBox && viewport.controls) {
+    // Follow the panel when the lesson opens, without changing camera framing or tag bounds.
+    readoutBox.left = viewport.controls.left;
+    readoutBox.top = viewport.controls.bottom + 8;
+    if (viewport.controls.space > 0) readoutBox.w = Math.min(readoutBox.w, viewport.controls.space);
+  }
   // The camera's line-of-sight map for this frame, read once near the trees (shared by every click / hover target).
   const view = items.length > 0 ? viewOf(project, items[0].x, items[0].y, items[0].z) : null;
   for (const it of items) {
@@ -2939,7 +2969,9 @@ export function inspectOverlayMarkup(input = {}) {
     const { left, top, w, h } = readoutBox;
     svg.readout.push('<g data-readout=""><rect x="' + left + '" y="' + top + '" width="' + w + '" height="' + h + '" rx="8" fill="#0d1916" fill-opacity="0.9" stroke="#eef3e6" stroke-opacity="0.35"/>');
     readout.forEach((line, i) => {
-      svg.readout.push('<text x="' + (left + 10) + '" y="' + (top + 20 + i * 16) + '" font-size="11" font-weight="' + (i === 0 ? 700 : 500) + '" fill="#eef3e6" font-family="system-ui, sans-serif">' +
+      // A narrow gap between the lesson and minimap may need a shorter line.
+      const fit = [...line].length * 6.1 > w - 20 ? ' textLength="' + (w - 20) + '" lengthAdjust="spacingAndGlyphs"' : '';
+      svg.readout.push('<text' + fit + ' x="' + (left + 10) + '" y="' + (top + 20 + i * 16) + '" font-size="11" font-weight="' + (i === 0 ? 700 : 500) + '" fill="#eef3e6" font-family="system-ui, sans-serif">' +
         escapeXml(line) + '</text>');
     });
     svg.readout.push('</g>');

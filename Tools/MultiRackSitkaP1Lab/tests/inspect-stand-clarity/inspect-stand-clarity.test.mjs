@@ -216,7 +216,7 @@ check('overlay shows rival dials and an overtopping callout without a Crop Top W
 });
 
 // ---- Selected Crop Trees and quiet potentials ------------------------------------------------------------------------------
-check('selected Crop Trees stay gold and solid; potential (candidate) trees get a bright solid unfilled ring (Wave 2); large trees stay quiet and dashed; ordinary rings hide under Crop', () => {
+check('selected Crop Trees stay gold and solid; potential (candidate) trees get a bright solid unfilled ring (Wave 2); Crop hides ordinary and large rings', () => {
   const sets = T.inspectionTreeSets(model);
   assert.ok(sets.cuts.has('OC') && !sets.solid.has('OC') && !sets.felled.has('OC'), 'the nearby selected Crop Tree becomes a solid stump');
   const ctx = { cropTreeId: 'F', competitorRanks: new Map(model.competitors.map((c) => [c.treeId, c.rank])), ...candidates, focalDbhCm: 34 };
@@ -234,7 +234,10 @@ check('selected Crop Trees stay gold and solid; potential (candidate) trees get 
     const fill = fillMat('inspection-footprint-' + role);
     assert.ok(!fill || fill.opacity === 0, role + ': no fill inside the ring');
   }
-  assert.ok(lineMat('inspection-rim-large').isLineDashedMaterial, 'large trees keep the quiet dashed rim');
+  assert.ok(!lineMat('inspection-rim-large') && !layer.ringKeys.includes('large'), 'Crop hides large neighbours and their key');
+  const normal = openLayer(stand);
+  assert.ok(nodesOf(normal.group).some(o => o.material?.name === 'inspection-rim-large' && o.material.isLineDashedMaterial));
+  normal.dispose();
   assert.ok(!lineMat('inspection-rim-ordinary'), 'Crop hides ordinary white neighbours');
   assert.equal(lineMat('inspection-rim-crop').color.getHexString(), 'f5d57a', 'gold rings for Crop Trees');
   const out = T.inspectOverlayMarkup({ items: layer.overlayItems(), project: projectFor(1920, 1080, 22), pxPerM: 22, viewport: VP1080, tagMode: 'hover' });
@@ -957,7 +960,7 @@ const R4 = (() => {
   const crownTriangles = crownPrimitives.reduce((n, p) => n + p.geometry.getIndex().count / 3, 0);
   const ref = packed.reference;
   // trees: [{ id, x, z (map metres; scene z = -z), role: 'focal' | 'rival', scale, rotY }] -> the production layer, its overlay
-  // items and the truth meshes (crown parts as handed over, stems of the recorded DBH).
+  // items and the truth meshes (crown parts as handed over, the packed stems).
   // prims: the packed primitives the model offers (default all; a subset still goes through the same production layer).
   // Preserve the two-primitive exact ray regression independently of foliage filtering.
   // Both triangulations stand in for wood here. The real wood-only case is checked separately.
@@ -989,9 +992,12 @@ const R4 = (() => {
         mesh.userData = { id: it.treeId, primitive: crownPrimitives.indexOf(prim) };
         meshes.push(mesh);
       }
-      const r = it.dbhCm / 200;
-      const stem = new Mesh(new CylinderGeometry(r, r, it.crownBaseM, 48), new MeshBasicMaterial());
-      stem.position.set(it.x, it.y + it.crownBaseM / 2, it.z);
+      // Cast against the actual packed trunk independently of the inspection's picking data.
+      const trunk = primitives.find(p => p.node === 'Trunk');
+      const record = assetRecords.find(r => r.treeId === it.treeId);
+      const stem = new Mesh(trunk.geometry, trunk.material);
+      stem.matrixAutoUpdate = false;
+      stem.matrix.fromArray(record.trunkMatrix).setPosition(it.x, it.y, it.z);
       stem.updateMatrixWorld(true);
       stem.userData = { id: it.treeId, stem: true };
       meshes.push(stem);
@@ -1173,7 +1179,7 @@ check('R4-1 (b): randomised packed Sitka layouts (5 elevations incl. 43 degrees,
   console.log('  R4-1 (b) ' + JSON.stringify({ ...counts, firstHitPrimitive, nearbyTested, nearbyFirst }));
   assert.ok(counts.tested === 4000, counts.tested + ' pointer positions (full model)');
   assert.ok(counts.multi >= 300, 'rays meeting two or more trees: ' + counts.multi);
-  assert.deepEqual(firstHitPrimitive, [4, 2778], 'Pass 7 first hits in the original seeded sweep');
+  assert.deepEqual(firstHitPrimitive, [4, 2779], 'Pass 7 first hits with the packed trunk in the seeded sweep');
   assert.equal(nearbyTested, 480, '120 extra rays per exposed woody Crown hit');
   assert.ok(nearbyFirst.every((n) => n >= 50), 'at least 50 additional first hits per packed Crown primitive: ' + nearbyFirst.join(' / '));
   assert.ok(counts.seam + counts.subPixel <= counts.compared * 0.01, 'excluded seam / sub-pixel cases stay rare: ' + (counts.seam + counts.subPixel));

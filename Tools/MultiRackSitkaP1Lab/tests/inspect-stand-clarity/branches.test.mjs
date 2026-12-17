@@ -1,6 +1,6 @@
 // Branches uses engine records for both the wood and the marks. No browser required.
 import assert from 'node:assert/strict';
-import { buildTurntableModel, createInspectionLayer, createStandTreeHider } from '../../src/Ui/multi/map/view25d/turntable.js';
+import { buildTurntableModel, createInspectionLayer, createStandTreeHider, inspectOverlayMarkup, nearestTreeAt } from '../../src/Ui/multi/map/view25d/turntable.js';
 import { BoxGeometry, InstancedMesh, Matrix4, MeshLambertMaterial } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 const tree = (treeId, xM, extra = {}) => ({ treeId, xM, zM: 4, speciesId: 'sessile-oak', elevationM: 0,
@@ -93,3 +93,38 @@ for (const l of [spread, layer]) {
 }
 assert.equal(JSON.stringify({ frame, model }), original);
 console.log('PASS Branches wood, stumps, marks, spread, radius, rings, disposal and stand restoration');
+
+// A multi-part stem ends below two separated forks. Another stem shows through their gap.
+for (const crownBaseM of [0, null]) {
+  const trees = [tree('focus', 4), tree('front', 0, { crownBaseM }), tree('behind', 0, { zM: 6, crownBaseM })];
+  const model = buildTurntableModel({ items: trees, competition: { targetTreeId: 'focus',
+    topFive: [{ treeId: 'front' }, { treeId: 'behind' }] } }, 'focus');
+  const box = (node, x, height) => ({ node, role: 'bark', material: trunk.material,
+    geometry: new BoxGeometry(.3, height, .3).translate(x, height / 2, 0) });
+  const test = open({ model, assetRecords: trees.map(t => ({ treeId: t.treeId, speciesId: t.treeId, barkColor: [1, 1, 1],
+    trunkMatrix: new Matrix4().makeTranslation(t.xM, 0, -t.zM).toArray(),
+    crownMatrix: new Matrix4().makeTranslation(t.xM, 6, -t.zM).toArray() })),
+    modelFor: id => ({ primitives: id === 'front'
+      ? [box('Trunk', 0, 6), box('Crown', -1, 5), box('Crown', 1, 5), leaves]
+      : [box('Trunk', 0, 12), leaves] }) });
+  const project = (x, y, z) => ({ x: 300 + 30 * x, y: 500 - 30 * y, depth: -z / 100 });
+  const { targets } = inspectOverlayMarkup({ items: test.overlayItems(), project, pxPerM: 30 });
+  for (const [x, h, expected] of [[0, 1, 'front'], [0, 5, 'front'], [-1, 9, 'front'], [1, 8, 'front'], [0, 8, 'behind'], [.6, 8, null]]) {
+    const p = project(x, h, 0);
+    for (const solidOnly of [false, true]) assert.equal(nearestTreeAt(targets, p.x, p.y, { solidOnly }), expected);
+  }
+  test.dispose();
+}
+console.log('PASS picking stems and separate forks, including gaps, at zero and absent crown base');
+
+const large = buildTurntableModel({ ...frame, items: items.map(t =>
+  ['plain', 'edge'].includes(t.treeId) ? { ...t, dbhCm: 52 } : t) }, 'focus');
+assert.ok(large.neighbours.some(t => t.treeId === 'plain') && large.ringTrees.some(t => t.treeId === 'edge'));
+for (const cropOverlay of [false, true]) {
+  const view = open({ model: large, cropOverlay });
+  const rims = view.group.children.filter(o => o.material?.name === 'inspection-rim-large');
+  assert.deepEqual(rims.map(o => o.userData.treeId).sort(), cropOverlay ? [] : ['edge', 'plain']);
+  assert.equal(view.ringKeys.includes('large'), !cropOverlay);
+  view.dispose();
+}
+console.log('PASS Crop hides large rings inside and outside the radius even without a nearby candidate');
