@@ -65,7 +65,10 @@ internal sealed record ExtrapolationStem(
 }
 
 /// <summary>One rack (area) of the woodland, with its reconstructed pre-cut stems in ordinal TreeId order.</summary>
-internal sealed record ExtrapolationAreaSnapshot(string AreaId, double AreaHa, IReadOnlyList<ExtrapolationStem> Stems);
+internal sealed record ExtrapolationAreaSnapshot(string AreaId, double AreaHa, IReadOnlyList<ExtrapolationStem> Stems)
+{
+    internal bool HasEarlierFell { get; init; }
+}
 
 /// <summary>
 /// The engine's whole input: the current simulation year, the chosen source (sample) rack, any number of target racks, and

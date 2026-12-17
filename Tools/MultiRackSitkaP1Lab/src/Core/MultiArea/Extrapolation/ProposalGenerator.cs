@@ -57,18 +57,34 @@ internal static class ProposalGenerator
                 habitatAnchors.Add(stem);
             }
 
-        // 3. Competitor releases around each PROPOSED Crop Tree (a player's own Crop Trees are left to the player). The total
-        //    is round(n x mean competitors per Crop Tree), spread by cumulative rounding so it never depends on luck.
+        // 3. First thinning keeps the original proposal order and releases only new Crop Trees. Later,
+        //    sort all centres together so accepting a new mark cannot move its fractional quota on the next preview.
+        var centres = target.HasEarlierFell
+            ? allCrops.OrderBy(crop => crop.TreeId, StringComparer.Ordinal).ToArray()
+            : cropTrees.ToArray();
+        var rivals = target.HasEarlierFell && centres.Length > 0 && profile.ReleaseRadiusM > 0
+            ? LaterRivals(stems, centres, profile.ReleaseRadiusM)
+            : null;
+        int uncreditedCuts = target.HasEarlierFell ? stems.Count(stem => stem.IsRemovedOrScheduled) : 0;
         var reserved = new HashSet<string>(cropTrees.Concat(habitatTrees).Select(stem => stem.TreeId), StringComparer.Ordinal);
         var chosen = new HashSet<string>(StringComparer.Ordinal);
         var removals = new List<ProposedRemoval>();
         int deduplicated = 0;
-        for (int i = 0; i < cropTrees.Count; i++)
+        for (int i = 0; i < centres.Length; i++)
         {
-            var crop = cropTrees[i];
+            var crop = centres[i];
             int quota = Round((i + 1) * profile.MeanCompetitorsRemovedPerCrop) - Round(i * profile.MeanCompetitorsRemovedPerCrop);
+            IEnumerable<ExtrapolationStem> candidates = available;
             int taken = 0;
-            foreach (var (stem, distance) in RankCompetitors(crop, available, reserved, profile))
+            if (rivals is not null)
+            {
+                var neighbours = rivals[crop.TreeId];
+                taken = Math.Min(quota, neighbours.Count(stem => stem.IsRemovedOrScheduled));
+                uncreditedCuts -= taken;
+                candidates = neighbours.Where(stem => ProtectionOf(stem) is null);
+            }
+            if (taken >= quota) continue;
+            foreach (var (stem, distance) in RankCompetitors(crop, candidates, reserved, profile))
             {
                 if (taken >= quota) break;
                 if (chosen.Contains(stem.TreeId))
@@ -85,7 +101,8 @@ internal static class ProposalGenerator
 
         // 4. General thinning: stems whose DBH percentile is closest to the sample's general removals (ties: larger first for
         //    a crown thinning, smaller first otherwise), never a reserved, protected or already chosen stem.
-        int generalWanted = Round(profile.GeneralRemovalRate * stems.Count);
+        // Any cut not used for a release counts once toward general thinning, including extra cuts near a centre.
+        int generalWanted = Math.Max(0, Round(profile.GeneralRemovalRate * stems.Count) - uncreditedCuts);
         var generalPool = available.Where(stem => !reserved.Contains(stem.TreeId) && !chosen.Contains(stem.TreeId))
             .OrderBy(stem => Math.Abs(percentiles[stem.TreeId] - profile.MeanGeneralRemovalDbhPercentile))
             .ThenBy(stem => profile.Tendency == ThinningTendency.Crown ? -stem.DbhCm : stem.DbhCm)
@@ -143,10 +160,26 @@ internal static class ProposalGenerator
             summary);
     }
 
+    // As in the sample, associate each rival with its nearest Crop Tree. Centres are ordinal, so
+    // MinBy takes the first ID on a tie. Use the same assignment before and after Accept, even
+    // where release circles overlap, so a cut cannot fill two quotas or change centres on preview.
+    private static ILookup<string, ExtrapolationStem> LaterRivals(IReadOnlyList<ExtrapolationStem> stems,
+        ExtrapolationStem[] centres, double radius)
+    {
+        return stems.Where(stem => stem.IsRemovedOrScheduled || ProtectionOf(stem) is null)
+            .Select(stem => (Stem: stem, Crop: centres.MinBy(crop => RackMeasures.Distance(crop, stem))!))
+            .Where(pair =>
+            {
+                double distance = RackMeasures.Distance(pair.Crop, pair.Stem);
+                return distance > 0 && distance <= radius;
+            })
+            .ToLookup(pair => pair.Crop.TreeId, pair => pair.Stem, StringComparer.Ordinal);
+    }
+
     // Neighbours of one Crop Tree inside the release radius, most important first. Crown thinning (and Neutral) takes the
     // strongest rival first by the Hegyi-style pressure DBH / distance; thinning from below takes the smallest stem first.
     private static IEnumerable<(ExtrapolationStem Stem, double Distance)> RankCompetitors(ExtrapolationStem crop,
-        IReadOnlyList<ExtrapolationStem> available, HashSet<string> reserved, SampleTreatmentProfile profile)
+        IEnumerable<ExtrapolationStem> available, HashSet<string> reserved, SampleTreatmentProfile profile)
     {
         var neighbours = available
             .Where(stem => !reserved.Contains(stem.TreeId))

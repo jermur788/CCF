@@ -195,6 +195,88 @@ internal static class ExtrapolationTests
             T.Eq(1, result.EcologicalYear, "reported for Year 1");
         });
 
+        T.Add("extrapolation: only a previous year's executed Fell in this rack enables existing Crop Tree releases", () =>
+        {
+            var c = StarterSession();
+            ExtrapolationAreaSnapshot Rack(string id) =>
+                ExtrapolationSessionAdapter.FromSession(c, Rack1, new[] { Rack2 }).AreaOf(id);
+            T.True(!Rack(Rack2).HasEarlierFell, "genesis extraction clearance is not thinning");
+            var v = c.ReadView();
+            var cut = v.Areas.Single(a => a.AreaId == Rack1).Trees.First(t => t.IsLiving);
+            c.AddPending(Fence(v), Rack1, cut.TreeId, SampleReason);
+            Phase2Support.ApproveAndExecute(c);
+            T.True(!Rack(Rack1).HasEarlierFell, "same-year execution does not count");
+            c.Advance(Fence(c.ReadView()), consentToCancelWork: false);
+            T.True(Rack(Rack1).HasEarlierFell && !Rack(Rack2).HasEarlierFell, "only the executed rack has history");
+            T.Eq(0, c.ReadView().Areas.Single(a => a.AreaId == Rack1).Trees.Single(t => t.TreeId == cut.TreeId)
+                .Death!.EcologicalYear, "the felled stem retains its year");
+
+            MarkSample(c, Rack1, crops: 1, competitorsPerCrop: 2, habitat: false);
+            MarkSample(c, Rack2, crops: 1, competitorsPerCrop: 0, habitat: false);
+            v = c.ReadView();
+            var target = v.Areas.Single(a => a.AreaId == Rack2);
+            var victim = target.Trees.First(t => t.IsLiving && !target.CropTreeIds.Contains(t.TreeId));
+            foreach (string cause in new[] { LifeStates.DensitySuppression, NaturalProcesses.StormAdapter.WindthrowCause })
+            {
+                var loss = victim with { Death = new AnnualDeath(victim.TreeId, 0, cause, "hazard") };
+                var damaged = target with { Trees = target.Trees.Select(t => t == victim ? loss : t).ToArray() };
+                var view = v with { Areas = v.Areas.Select(a => a.AreaId == Rack2 ? damaged : a).ToArray() };
+                var input = ExtrapolationSessionAdapter.FromView(view, c.ReadStage4View(), c.ReadPhase2View().TreeSpecies,
+                    c.ReadSiteMoisture(), null, null, Rack1, new[] { Rack2 });
+                T.True(!input.AreaOf(Rack2).HasEarlierFell, cause + " alone is not thinning");
+                var result = ExtrapolationEngine.Build(input);
+                T.Eq(2, result.Profile!.CompetitorRemovalCount, "sample has rivals");
+                T.Eq(0, result.Targets.Single().Proposal!.Removals.Count, "first thinning leaves the manual Crop Tree alone");
+            }
+        });
+
+        T.Add("extrapolation: later releases and general cuts share this year's budget without stacking on repeat", () =>
+        {
+            // Two centres 4 m apart. Stem 02 is in both 2 m circles. The sample takes four rivals and two distant stems.
+            double[] x = { 0, 4, 2, 1, 3, 5, -0.5, 4.5, 3.5, -1.5 };
+            ExtrapolationAreaSnapshot Rack(string id, ExtrapolationStemState state)
+            {
+                var stems = Enumerable.Range(0, 30).Select(i => new ExtrapolationStem(id + i.ToString("D2"),
+                    i < x.Length ? x[i] : 2 * i, 0, 20, 15, Phase2Species.SitkaId, SiteMoistureClass.NeutralLegacy,
+                    i is 2 or 10 ? state : ExtrapolationStemState.Living, i is 0 or 1, i == 6, i == 7)
+                {
+                    PruneOrder = i == 8 ? ExtrapolationPruneOrder.Pending : ExtrapolationPruneOrder.None,
+                }).ToArray();
+                return new ExtrapolationAreaSnapshot(id, 0.03, stems) { HasEarlierFell = true };
+            }
+            var sample = Rack("S", ExtrapolationStemState.PendingFell);
+            ExtrapolationResult Preview(ExtrapolationAreaSnapshot target, bool heavy = false)
+            {
+                var source = sample with { Stems = sample.Stems.Select((stem, i) =>
+                    i is 3 or 4 or 5 or 11 || (heavy && i >= 12)
+                        ? stem with { State = ExtrapolationStemState.PendingFell } : stem).ToArray() };
+                return ExtrapolationEngine.Build(new ExtrapolationInput(5, "S", new[] { "T" }, new[] { source, target }));
+            }
+
+            foreach (var state in new[] { ExtrapolationStemState.PendingFell, ExtrapolationStemState.ApprovedFell,
+                         ExtrapolationStemState.FelledThisYear })
+            {
+                var target = Rack("T", state);
+                var result = Preview(target);
+                var p = result.Targets.Single().Proposal!;
+                RequireSafeProposal(p, target, result.Profile!);
+                T.Eq(0, p.CropTrees.Count + p.HabitatTrees.Count, "existing marks kept");
+                T.Eq(1, p.Removals.Count(r => r.ReleasedCropTreeId == "T00"), state + " shared cut credited to first centre");
+                T.Eq(2, p.Removals.Count(r => r.ReleasedCropTreeId == "T01"), "second centre still needs two");
+                T.Eq(1, p.Removals.Count(r => r.Kind == RemovalKind.GeneralThinning), "one general cut outstanding");
+                T.True(Math.Abs(p.Summary.ProjectedBasalAreaRemovalShare - 6.0 / 30) < 1e-12, "counts all six cuts");
+                var staged = target with { Stems = target.Stems.Select(stem => p.Removals.Any(r => r.TreeId == stem.TreeId)
+                    ? stem with { State = state } : stem).ToArray() };
+                T.Eq(0, Preview(staged).Targets.Single().Proposal!.Removals.Count, "both quotas met on repeat");
+
+                var heavy = Preview(target, heavy: true);
+                var limited = heavy.Targets.Single().Proposal!;
+                RequireSafeProposal(limited, target, heavy.Profile!);
+                T.True(limited.Summary.BasalAreaCapBound && limited.Removals.Count <= 10,
+                    state + " two existing cuts leave room for at most ten more under 40%");
+            }
+        });
+
         T.Add("extrapolation: Sitka sample pointed at a mixed-broadleaf rack is Not Comparable with zero cuts", () =>
         {
             var (experiment, options, _) = MultiAreaDemoExperiments.CreateMixedDemo();

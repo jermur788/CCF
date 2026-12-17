@@ -178,7 +178,9 @@ internal sealed partial class PlayerApi
             steps.AddRange(p.HabitatTrees.Select(h => new ExtendStep(ExtendStepKind.Habitat, p.TargetAreaId, h.TreeId, null)));
             steps.AddRange(p.Removals.Select(r => new ExtendStep(ExtendStepKind.Fell, p.TargetAreaId, r.TreeId,
                 r.Kind == RemovalKind.CompetitorRelease
-                    ? "Extend Treatment from " + sample + ": competitor removed to release a proposed Crop Tree"
+                    ? p.CropTrees.Any(c => c.TreeId == r.ReleasedCropTreeId)
+                        ? "Extend Treatment from " + sample + ": competitor removed to release a proposed Crop Tree"
+                        : "Extend Treatment from " + sample + ": remove a competitor to release an existing Crop Tree"
                     : "Extend Treatment from " + sample + ": thinning matching the " + sample + " sample")));
         }
         return steps;
@@ -321,7 +323,7 @@ internal sealed partial class PlayerApi
                 Count(ProtectedReason.PendingFell, ProtectedReason.ApprovedFell, ProtectedReason.PendingPrune, ProtectedReason.ApprovedPrune),
                 Count(ProtectedReason.ExtractionCorridor),
                 p?.Summary.SkippedStemCount ?? 0,
-                TargetSummary(comparability.Classification, p));
+                TargetSummary(comparability.Classification, p, outcome.Input.AreaOf(areaId).HasEarlierFell));
         }).ToArray();
 
         int crops = targets.Sum(t => t.CropTreeIds.Count), habitat = targets.Sum(t => t.HabitatTreeIds.Count),
@@ -341,10 +343,14 @@ internal sealed partial class PlayerApi
                 : "Nothing is marked or cut until you choose Accept into Work Plan. Accepted fellings stay Pending until you approve and execute them.");
     }
 
-    private static string TargetSummary(ComparabilityClass classification, ExtrapolationProposal? p)
+    private static string TargetSummary(ComparabilityClass classification, ExtrapolationProposal? p, bool hasEarlierFell)
     {
         if (classification == ComparabilityClass.NotComparable || p is null) return "No proposal: this rack is too different from the sample.";
         var s = p.Summary;
+        if (hasEarlierFell && p.CropTrees.Count == 0 && p.HabitatTrees.Count == 0 && p.Removals.Count == 0)
+            return p.Skipped.Count > 0
+                ? "No more trees can be felled within this year's thinning limits."
+                : "After counting this year's cuts and Fell orders, no more trees fit the sample pattern.";
         return string.Create(CultureInfo.InvariantCulture,
             $"{Plural(s.ProposedCropTreeCount, "Crop Tree", "Crop Trees")}, {Plural(s.ProposedHabitatTreeCount, "Habitat Tree", "Habitat Trees")}, {Plural(s.ProposedRemovalCount, "tree", "trees")} to fell · {Percent(s.ProjectedBasalAreaRemovalShare)} of basal area removed this year, {s.ResidualBasalAreaM2PerHa:0.0} m²/ha left");
     }
