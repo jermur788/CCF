@@ -34,6 +34,17 @@ internal static class WalkChecks
             RackWalk.Parse(address, address.Page, """{"ccf-theme":"dark"}""", out _) == PageMessage.Preferences,
             "preference snapshots keep their own route");
         Reject("\"home\"");
+
+        // Quit: exactly {"type":"ccf-quit-app"} from the exact page, nothing more.
+        const string quit = "{\"type\":\"ccf-quit-app\"}";
+        check(RackWalk.Parse(address, address.Page, quit, out var none) == PageMessage.Quit && none == null &&
+            RackWalk.Parse(address, address.Page + "#map", quit, out _) == PageMessage.Quit, "quit message from the page");
+        foreach (string bad in new[] { "{\"type\":\"ccf-quit-app\",\"rackIndex\":1}", "{\"type\":\"ccf-quit-app\",\"extra\":1}",
+                     "{\"type\":\"ccf-quit-app\",\"type\":\"ccf-quit-app\"}", "{\"type\":\"CCF-QUIT-APP\"}", "{\"type\":\"ccf-quit\"}",
+                     "{\"type\":true}", "{\"type\":\"ccf-quit-app \"}" })
+            check(RackWalk.Parse(address, address.Page, bad, out _) == PageMessage.Ignore, $"refuse a malformed quit {++n}");
+        foreach (string source in new[] { address.Root, address.Page + "?x", address.Page.Replace("41234", "41999") })
+            check(RackWalk.Parse(address, source, quit, out _) == PageMessage.Ignore, $"refuse quit from another page {++n}");
         foreach (int index in new[] { 0, 7, int.MaxValue })
             check(RackWalk.Parse(address, address.Page + "#map", Message(url, index), out var walk) == PageMessage.Walk &&
                 walk != null, "valid plain rack index " + index);

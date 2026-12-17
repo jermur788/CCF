@@ -44,10 +44,10 @@ internal sealed class ManagementView : WebView2
 
     // Returns once the page has loaded. Throws if it can't load, or if this view is removed first.
     public async Task OpenAsync(SessionAddress address, Preferences preferences,
-        Action<RackWalk> launch, Action failed, Action storageWarning)
+        Action<RackWalk> launch, Action failed, Action storageWarning, Action quit)
     {
         var limit = TimeSpan.FromSeconds(90);
-        Task navigating = NavigateAsync(address, preferences, launch, failed, storageWarning);
+        Task navigating = NavigateAsync(address, preferences, launch, failed, storageWarning, quit);
         await await Task.WhenAny(navigating, loaded.Task).WaitAsync(limit);
         await loaded.Task.WaitAsync(limit);
     }
@@ -59,7 +59,7 @@ internal sealed class ManagementView : WebView2
     }
 
     private async Task NavigateAsync(SessionAddress address, Preferences preferences,
-        Action<RackWalk> launch, Action failed, Action storageWarning)
+        Action<RackWalk> launch, Action failed, Action storageWarning, Action quit)
     {
         await EnsureCoreWebView2Async();
         var web = CoreWebView2;
@@ -75,6 +75,7 @@ internal sealed class ManagementView : WebView2
         settings.IsPasswordAutosaveEnabled = false;
         settings.IsGeneralAutofillEnabled = false;
         settings.AreHostObjectsAllowed = false;
+        // Ctrl + mouse wheel and Ctrl + plus / minus never zoom the page: only SizeChanged below sets ZoomFactor.
         // Only one local page can load. Never offer its private address to SmartScreen.
         settings.IsReputationCheckingRequired = false;
 
@@ -108,6 +109,9 @@ internal sealed class ManagementView : WebView2
                         break;
                     case PageMessage.Preferences:
                         if (!preferences.Store(address, source, json)) storageWarning();
+                        break;
+                    case PageMessage.Quit:
+                        quit();
                         break;
                 }
             });

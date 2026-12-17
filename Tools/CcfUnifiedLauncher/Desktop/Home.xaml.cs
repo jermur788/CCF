@@ -16,6 +16,8 @@ public partial class Home : Window
     private SessionAddress? session;
     private bool starting, closing, finished;
     private bool fullscreen = true, changingMode, f11Down, storageWarned;
+    // The page's Quit button has already asked about unsaved work, so closing skips the desktop's own question once.
+    private bool pageAskedToQuit;
     private WindowState restoreState = WindowState.Maximized;
     private WindowState windowedState = WindowState.Normal;
 
@@ -164,7 +166,11 @@ public partial class Home : Window
                 {
                     if (browser == view && address == session) _ = LaunchWalkAsync(rack);
                 },
-                () => BrowserFailed(browser), WarnAboutStorage);
+                () => BrowserFailed(browser), WarnAboutStorage,
+                () =>
+                {
+                    if (browser == view && address == session) QuitFromPage();
+                });
             if (closing || browser != view) return;
             Host.Visibility = Visibility.Visible;
             StatusView.Visibility = Visibility.Collapsed;
@@ -247,12 +253,22 @@ public partial class Home : Window
         FocusContent();
     }
 
+    // Quit on the Starting Menu or in Settings. A 3D walk that is still open gets the desktop's usual question first.
+    private void QuitFromPage()
+    {
+        if (closing) return;
+        pageAskedToQuit = !children.Playing;
+        Close();
+    }
+
     private async void ConfirmClose(object? sender, CancelEventArgs e)
     {
         if (finished) return;
         e.Cancel = true;
         if (closing) return;
-        if (children.HasSession && MessageBox.Show(this,
+        bool alreadyAsked = pageAskedToQuit;
+        pageAskedToQuit = false;
+        if (children.HasSession && !alreadyAsked && MessageBox.Show(this,
             "Closing the simulator ends the walk and closes the map. You’ll lose any unsaved changes. Close anyway?",
             "Close The Continuous Cover Forester?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
         {

@@ -4,11 +4,12 @@ using System.Text.Json;
 
 namespace Launcher;
 
-public enum PageMessage { Ignore, Preferences, Walk }
+public enum PageMessage { Ignore, Preferences, Walk, Quit }
 
 public sealed class RackWalk
 {
     private static readonly string[] Fields = ["type", "bridgeUrl", "rackIndex", "observeOnly", "walkKind"];
+    public const string QuitType = "ccf-quit-app";
 
     internal string BridgeUrl { get; }
     internal int Index { get; }
@@ -39,7 +40,13 @@ public sealed class RackWalk
             if (message.EnumerateObject().Any(field => !Fields.Contains(field.Name) || !seen.Add(field.Name)))
                 return PageMessage.Ignore;
 
-            if (!message.TryGetProperty("type", out var type) ||
+            // Quit (the Starting Menu's and Settings' Quit button) carries its type and nothing else. The page has already
+            // asked about unsaved work; the desktop still asks itself while a 3D walk is open.
+            if (message.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String &&
+                type.ValueEquals(QuitType))
+                return seen.Count == 1 ? PageMessage.Quit : PageMessage.Ignore;
+
+            if (!message.TryGetProperty("type", out type) ||
                 type.ValueKind != JsonValueKind.String || !type.ValueEquals("ccf-walk-rack-3d") ||
                 !message.TryGetProperty("bridgeUrl", out var url) || url.ValueKind != JsonValueKind.String ||
                 !message.TryGetProperty("rackIndex", out var rack) || rack.ValueKind != JsonValueKind.Number ||
