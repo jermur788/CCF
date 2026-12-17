@@ -6,7 +6,7 @@ using UnityEngine.UIElements;
 // behind Esc and F10. Pausing, input isolation and restoring the forest stay in Open() and Close().
 public sealed partial class StandaloneSessionMenu
 {
-    private const string OpeningPicture = "CcfOpeningLandscape";
+    private const string OpeningPicture = "CcfOpeningTitle";
     private const float OpeningSeconds = 2.5f;
     private const float OpeningFadeSeconds = 0.6f;
 
@@ -47,12 +47,9 @@ public sealed partial class StandaloneSessionMenu
         var picture = Resources.Load<Texture2D>(OpeningPicture);
         if (picture != null) opening.style.backgroundImage = new StyleBackground(picture);
         else Debug.LogWarning("CCF_OPENING_PICTURE_MISSING");
-        VisualElement title = UiKit.Box("opening-title");
-        UiKit.Add(title, "THE", "title", "opening-small");
-        UiKit.Add(title, "Continuous\nCover", "title", "opening-main");
-        UiKit.Add(title, "FORESTER", "title", "opening-small", "opening-last");
-        opening.Add(title);
         root.Add(opening);
+        // Keep the last splash buffer on screen until this identical cover is drawn.
+        UnityEngine.Rendering.SplashScreen.Stop(UnityEngine.Rendering.SplashScreen.StopBehavior.StopImmediate);
     }
 
     private IEnumerator PlayOpeningScreen()
