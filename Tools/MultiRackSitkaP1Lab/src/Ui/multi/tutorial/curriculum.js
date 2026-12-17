@@ -103,7 +103,7 @@ export const CHROME = Object.freeze({
   // A target of one (Stage 2: any existing Crop Tree) is shown as the count alone, so "12 of 1" never appears.
   progressCrops: (n, target) => 'Crop Trees marked: ' + n + (target > 1 ? ' of ' + target : '') + (n >= target ? ' ✓' : ''),
   progressFells: (n, target) => 'Trees chosen to fell (in the Work Plan or already felled): ' + n + ' of ' + target + (n >= target ? ' ✓' : ''),
-  progressReleaseNote: 'These counts update as you work. In these early thinnings, 2 or 3 rivals around each Crop Tree is usually enough; there is no total you have to reach.',
+  progressReleaseNote: 'Choose at least two rivals in total. You can spread them across different Crop Trees.',
   standRingKey: 'Stand Inspection ground rings',
   rack1CropsWithRivals: (count) => 'Rack 1 Crop Trees with rivals chosen or removed: ' + count,
   rack1CropsReleased: (count, target) => 'Rack 1 Crop Trees with rivals removed: ' + count + ' of ' + target,

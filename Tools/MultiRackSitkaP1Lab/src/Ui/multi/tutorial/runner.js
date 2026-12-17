@@ -15,7 +15,7 @@ import { competitorTag } from '../panels/fell-draft.js';
 import { fieldTag, STEM_PATHS } from '../map/map-key.js';
 import { COMPETITOR_COLOURS } from '../map/contract.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
-import { EXPLANATIONS, byId, hooks, isMultiLaneStand, isScenarioOneReplica, livingIn, recordBuilderUnlock, resetSessionUiState, rootKey, state, treeLabel } from '../store.js';
+import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, itemOf, livingIn, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -60,6 +60,7 @@ function snapshotOf(st) {
   return {
     view: st.view,
     competition: st.competition,
+    stage4: st.stage4,
     historyOpen: st.historyOpen,
     standInspection: st.standInspection?.open ? { open: true,
       living: livingIn(st.standInspection.areaId, st.standInspection.treeId) } : null,
@@ -262,7 +263,7 @@ function setFlagAttribute(node, name, on) {
   else node.removeAttribute(name);
 }
 
-// The baseline a step's check reads. A step with baselineFrom (execute1) reads the earlier step's baseline, so work the
+// The baseline a step's check reads. A step with baselineFrom reads the earlier step's baseline, so work the
 // player already approved and executed during that earlier step counts. It falls back to the step's own baseline when the
 // earlier one is missing or belongs to another session (new woodland, Load).
 function checkBaselineOf(entry, step, sessionId) {
@@ -344,11 +345,15 @@ function restartFromStep(lesson, entry, owner, snapshot) {
 function startLesson(lessonId) {
   const lesson = lessonById(lessonId);
   if (!progress || !isStartable(lesson)) return;
+  const entry = lessonEntry(progress, lesson.lessonId);
+  const starting = !entry.completed && !currentStep(lesson, entry);
+  // On Stage 2's first card, Tab should cycle marked Crop Trees on every rack, even after a pause or early visit.
+  const onFirstCard = starting || (!entry.completed && currentStep(lesson, entry) === lesson.steps[0]);
+  if (onFirstCard && lesson.lessonId === 's1-02-second-thinning') state.rackFilters.clear();
   state.candidateFilter = { crop: false, habitat: false };
   state.tutorialViewReset = true;
   progress.activeLessonId = lesson.lessonId;
-  const entry = lessonEntry(progress, lesson.lessonId);
-  if (!entry.completed && !currentStep(lesson, entry)) {
+  if (starting) {
     activateStep(lesson, entry, firstOpenStep(lesson, entry), state.view ? snapshotOf(state) : null);
   }
   ui.howOpenFor = null;
@@ -551,7 +556,7 @@ function showsThenNow(lesson) {
 }
 
 // Then vs. Now is drawn in two places: History (the drawer the History button opens, #history-then-now beside the recorded
-// years; playtest UI pass 2026-12-12, where Stage 2 points the player) and Results (Growth & Response, #learn-then-now, its
+// years, where Stage 3 points the player) and Results (Growth & Response, #learn-then-now, its
 // earlier home). Both copies are built from the same stored picture and the same current readings.
 const THEN_NOW_BOX_IDS = Object.freeze(['learn-then-now', 'history-then-now']);
 
@@ -908,7 +913,11 @@ function renderStepCard(lesson, entry, step, snapshot) {
       'data-step-total': String(lesson.steps.length) }, CHROME.stepOf(index + 1, lesson.steps.length)));
     // cropRackOnly: the page (main.js tutorialCropRackOnly) refuses a new Crop Tree outside that rack while this step shows.
     // extendTreatment: this step lets the Extend tab open while the lesson keeps running (panels/work-plan.js reads the flag).
-    const card = el('section', { class: 'tutorial-step', 'data-tutorial-step': step.id, 'data-tutorial-kind': step.kind,
+    // main.js maps the presentation id to its own gold cue. Use an unmapped id when this runner supplies a
+    // different cue, so there is only one outline. Progress, discovery and data-tutorial-step-id keep the real id.
+    const presentation = PAGE_CUE_OVERRIDES.includes(step.spotlight) ? 'guided-' + step.id : step.id;
+    const card = el('section', { class: 'tutorial-step', 'data-tutorial-step': presentation,
+      'data-tutorial-step-id': step.id, 'data-tutorial-kind': step.kind,
       'data-tutorial-crop-rack': Number.isInteger(step.cropRackOnly) ? step.cropRackOnly : null,
       'data-tutorial-extend': step.extendTreatment ? 'true' : null,
       'aria-labelledby': 'tutorial-step-prompt' },
@@ -946,7 +955,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
       ...paragraphs(step.why));
     if (step.explainId && EXPLANATIONS[step.explainId]) why.append(el('p', null, explainTrigger(step.explainId, CHROME.explainMore)));
     // UI Redesign Slice 4: a deep link to the step's encyclopedia page; main.js opens it with this step's reason quoted on top.
-    const topicId = topicForTutorialStep(lesson.lessonId, step.id);
+    const topicId = topicForTutorialStep(lesson.lessonId, step.id) || step.whyTopic;
     const topic = topicId ? topicById(topicId) : null;
     if (topic) {
       why.append(el('p', { class: 'tutorial-why-more' }, el('button', { type: 'button', class: 'link-button small-link tutorial-ency-link',
@@ -1071,38 +1080,107 @@ function renderLearnTab() {
   if (top) setFlagAttribute(top, 'data-news', ui.news);
 }
 
-// The Overlays spotlight is also painted inline. multi.css suppresses the outline and shadow of every spotlight without
-// data-next-action while a next-action cue is present (body:has([data-next-action]) ... outline: none !important), and the
-// Crop Tree step always carries the next-action highlight on another control, so the class alone stays invisible there. An inline
-// !important declaration outranks a stylesheet !important, which is the only way to win without editing multi.css. This is
-// a bridge until the multi.css owner changes that rule; the values are copied from multi.css .tutorial-spotlight.
-const INLINE_SPOTLIGHT_ATTR = 'data-tutorial-spotlight-inline';
-
-function paintInlineSpotlight(node) {
-  node.style.setProperty('outline', '3px solid var(--gold-edge)', 'important');
-  node.style.setProperty('outline-offset', '2px', 'important');
-  node.style.setProperty('box-shadow', '0 0 0 5px rgba(241, 213, 142, .25)', 'important');
-  node.setAttribute(INLINE_SPOTLIGHT_ATTR, '');
-}
-
-// Removes every spotlight: the shared class and any inline paint, found by its marker even if the class is already gone.
 function clearSpotlights() {
-  for (const node of document.querySelectorAll('.tutorial-spotlight')) node.classList.remove('tutorial-spotlight');
-  for (const node of document.querySelectorAll('[' + INLINE_SPOTLIGHT_ATTR + ']')) {
-    node.style.removeProperty('outline');
-    node.style.removeProperty('outline-offset');
-    node.style.removeProperty('box-shadow');
-    node.removeAttribute(INLINE_SPOTLIGHT_ATTR);
+  for (const node of document.querySelectorAll('.tutorial-spotlight')) {
+    node.classList.remove('tutorial-spotlight');
+    if (!node.hasAttribute('data-next-action')) describeCue(node, false);
   }
 }
 
-// Spotlight targets: a lens button, the Work Plan tab and summary link, the Overlays button in the lens dock, or the focal
-// Crop Tree halo on the map. Habitat uses the stylesheet spotlight so its next-action highlight can take over when Overlays opens.
-function applySpotlight(lesson, entry, step) {
+// Keep the page's screen-reader cue and any existing description (such as the Execute note).
+function describeCue(node, show) {
+  const ids = new Set((node.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean));
+  if (show) ids.add('next-action-cue');
+  else if (!ids.delete('next-action-cue')) return;
+  if (ids.size) node.setAttribute('aria-describedby', [...ids].join(' '));
+  else node.removeAttribute('aria-describedby');
+}
+
+function visible(node) {
+  return node && !node.hidden && !node.closest('[hidden]') && (!node.checkVisibility || node.checkVisibility());
+}
+
+// Pruning and young-tree inspection have no competing page cue, so keep their original card ids.
+const PAGE_CUE_OVERRIDES = ['overlays', 'advance-more', 'release', 'follow-up', 'history'];
+function hasGuidedControl(step) {
+  return PAGE_CUE_OVERRIDES.includes(step?.spotlight) || step?.spotlight === 'prune' || step?.spotlight === 'mode-tree';
+}
+
+function guidedControl(step) {
+  const spot = step.spotlight;
+  if (spot === 'advance-more' || spot === 'mode-tree') return byId(spot);
+  if (spot === 'history') return byId(byId('history-drawer').hidden ? 'history-open' : 'history-then-now');
+  if (spot === 'overlays' && !state.candidateFilter?.[step.id]) {
+    return byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-' + step.id + '-toggle');
+  }
+  if (state.inspectorCollapsed) return byId('inspector-toggle');
+  const pane = byId('side').getAttribute('data-pane');
+  const tab = (name) => document.querySelector('[data-pane-button="' + name + '"]');
+  if (spot === 'prune') {
+    if (pane !== 'plan') return tab('plan');
+    const prune = byId('batch-prune-queue');
+    // Keep the existing cue while an order change refreshes eligibility, so the list stays where the player left it.
+    const refreshing = state.batchPruneQuote?.pending && prune?.classList.contains('tutorial-spotlight');
+    return visible(prune) && (!prune.disabled || refreshing) ? prune : byId('tutorial-continue');
+  }
+
+  // Even after the minimum release count, a tick in the Tree tab still needs adding before opening the plan.
+  const list = byId('competition-content');
+  const ticked = list.querySelector('input[data-draft]:checked');
+  if (spot === 'follow-up' && !ticked) {
+    if (pane === 'plan') return byId(state.view.approved ? 'execute' : 'approve');
+    const link = byId('add-foot-view-plan');
+    return visible(link) ? link : tab('plan');
+  }
+  if (pane !== 'tree') return tab('tree');
+  const id = selectedId();
+  if (!id) return byId('inspector-empty');
+  const item = itemOf(state.areaId, id);
+  if (spot === 'overlays') {
+    // Don't direct a player to replace their first Crop Tree with a Habitat Tree while the first pick is loading.
+    if (!item || item.isCrop || item.status !== 'Living' || isHabitatTree(state.areaId, id) ||
+      (step.id === 'habitat' && pruneStatusOf(state.areaId, id)?.planState) ||
+      (step.id === 'crop' && state.areaId !== rackIdsOf(state.view)?.[0])) return tab('tree');
+    return byId(step.id + '-button');
+  }
+  if (!item?.isCrop) return byId('crop-button');
+  if (ticked) return byId('add-button');
+  return list;
+}
+
+// Pane changes, dismissing an Add result, and opening or closing a popup need not run renderAll. Watch only
+// those state attributes, never our own classes. This callback changes no lesson state and requests no renders.
+function refreshGuidedControl() {
+  const lesson = activeLesson();
+  const step = currentStep(lesson, lesson && progress.lessons[lesson.lessonId]);
+  if (hasGuidedControl(step) && ui.spotlightHiddenFor !== stepKey(lesson, step)) paintGuidedControl(step);
+}
+
+function paintGuidedControl(step) {
+  const target = guidedControl(step);
+  if (target && target.classList.contains('tutorial-spotlight') && visible(target)) return;
   clearSpotlights();
+  if (!visible(target)) return;
+  target.classList.add('tutorial-spotlight');
+  describeCue(target, true);
+  if (target.closest('#side') || target.id === 'tutorial-continue') target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function watchGuidedControls() {
+  if (typeof MutationObserver !== 'function') return;
+  const observer = new MutationObserver(refreshGuidedControl);
+  for (const id of ['side', 'workspace', 'overlays-panel', 'batch-result', 'batch-prune-queue', 'history-drawer']) {
+    observer.observe(byId(id), { attributeFilter: ['data-pane', 'data-inspector', 'hidden', 'disabled'] });
+  }
+}
+
+function applySpotlight(lesson, entry, step) {
   let halo = null;
   const key = stepKey(lesson, step);
-  if (step && step.spotlight && ui.spotlightHiddenFor !== key) {
+  const show = step?.spotlight && ui.spotlightHiddenFor !== key;
+  if (show && hasGuidedControl(step)) paintGuidedControl(step);
+  else clearSpotlights();
+  if (show && !hasGuidedControl(step)) {
     const spot = step.spotlight;
     if (spot.startsWith('lens:')) {
       const btn = document.querySelector('[data-lens-btn="' + CSS.escape(spot.slice(5)) + '"]');
@@ -1112,12 +1190,6 @@ function applySpotlight(lesson, entry, step) {
     } else if (spot === 'tree-tab') {
       // Unified Woodland View: the Stage 1 "inspect a tree" step points at the Tree tab, where a clicked tree's details appear.
       for (const node of document.querySelectorAll('[data-pane-button="tree"]')) node.classList.add('tutorial-spotlight');
-    } else if (spot === 'overlays') {
-      const btn = document.getElementById('overlays-toggle');
-      if (btn) {
-        btn.classList.add('tutorial-spotlight');
-        if (step.id !== 'habitat') paintInlineSpotlight(btn);
-      }
     }
   }
   if (step?.releaseExample && ui.spotlightHiddenFor !== key && ui.exampleRead?.key === rootKey()) halo = ui.exampleRead.example;
@@ -1290,19 +1362,29 @@ async function createStarterQuietly(starter) {
 
 // ---- public entry points (main.js) ------------------------------------------------------------------------------------
 
-// Progress stored by an older step list (playtest UI pass 2026-12-12 reordered Stage 1 and rebuilt Stage 2). Two repairs,
-// both by step id, never touching baselines or the Then picture:
-//   - a step that names `migrateDoneIf` counts as done when any of those steps was already completed (a new step inserted
-//     before work the player has finished, such as Stage 1's thin20 once the first thinning was executed);
-//   - an unfinished ACTION step before the active step becomes the active step. A step moved earlier in the list (Stage 1's
-//     mark and habitat now come before inspect, thin20 before execute1) would otherwise be skipped until the end, and the
-//     steps after it assume its work is done. Unfinished read steps before it are left for later, as before.
-// Step ids the current lesson no longer has stay in completedStepIds and are ignored. Returns true when anything changed.
+// Keep completed ids and the Then picture. Inserted optional reads must not reopen finished stages or send someone
+// back to an earlier card at the end of a stage. Required actions still resume at the earliest unfinished one.
 export function migrateLessonEntry(lesson, entry) {
   let changed = false;
-  for (const step of lesson.steps) {
-    if (entry.completedStepIds.includes(step.id) || !Array.isArray(step.migrateDoneIf)) continue;
-    if (step.migrateDoneIf.some((id) => entry.completedStepIds.includes(id))) {
+  // Stage 2 used to count releases from compare1, including any orders placed before review began. Move that
+  // baseline once, before the runner can capture a later one. Stage 3 has its own independent compare1 entry.
+  if (lesson.lessonId === 's1-02-second-thinning') {
+    if (entry.baselines?.compare1) {
+      const { compare1, review } = entry.baselines;
+      if (!review || review.sessionId === compare1.sessionId) entry.baselines.review = compare1;
+      delete entry.baselines.compare1;
+      changed = true;
+    }
+    if (entry.activeStepId === 'compare1') {
+      entry.activeStepId = 'review';
+      changed = true;
+    }
+  }
+  for (const [index, step] of lesson.steps.entries()) {
+    if (entry.completedStepIds.includes(step.id)) continue;
+    const past = step.skipIfAlreadyPast && (entry.completed || lesson.steps.slice(index + 1).some(
+      (later) => later.id === entry.activeStepId || entry.completedStepIds.includes(later.id)));
+    if (past || step.migrateDoneIf?.some((id) => entry.completedStepIds.includes(id))) {
       entry.completedStepIds.push(step.id);
       changed = true;
     }
@@ -1332,6 +1414,7 @@ export function migrateLessonEntry(lesson, entry) {
 
 export function initTutorial() {
   progress = load();
+  watchGuidedControls();
   hooks.cancelPendingReplay = () => { ui.pendingReplay = null; };
   hooks.exitGuidedTutorial = exitScenarioOneStage;
   let changed = false;
@@ -1586,11 +1669,6 @@ export function tutorialAfterRender(st) {
   const lensLimitChanged = applyLensLimit(lensLimitOf(lesson, entry));
   if (!step?.holdInspection || (sessionChanged && !snapshot.standInspection)) ui.inspectionVisit = null;
   updateReleaseExample(step, snapshot);
-  const halo = applySpotlight(lesson, entry, step);
-  const ring = Boolean(step && step.ringWhileSelecting);
-  const mapChanged = state.tutorialRingWhileSelecting !== ring || !sameHalo(state.tutorialHalo, halo);
-  state.tutorialRingWhileSelecting = ring;
-  state.tutorialHalo = halo;
   const key = JSON.stringify([progress, ui.inspectionVisit, ui.exampleRead?.example, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
     step?.progress?.kind === 'planExecution' ? snapshot.planProjection : null, st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
@@ -1600,6 +1678,11 @@ export function tutorialAfterRender(st) {
     renderThenNow(lesson, entry);
     renderMenu();
   }
+  const halo = applySpotlight(lesson, entry, step);
+  const ring = Boolean(step && step.ringWhileSelecting);
+  const mapChanged = state.tutorialRingWhileSelecting !== ring || !sameHalo(state.tutorialHalo, halo);
+  state.tutorialRingWhileSelecting = ring;
+  state.tutorialHalo = halo;
   if (mapChanged || lensLimitChanged) queueRender();
 }
 

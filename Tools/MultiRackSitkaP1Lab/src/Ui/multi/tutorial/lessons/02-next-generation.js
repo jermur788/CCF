@@ -54,13 +54,14 @@ export const LESSON = Object.freeze({
   availability: 'available',
   scenarioId: 'scenario-1',
   stage: 3,
+  thenNowFrom: '01-reading-releasing',
   starter: STARTER,
   title: 'Stage 3: Early Underplanting with Shade-Tolerant Beech',
   // Locked owner rule (UI Redesign Slice 2): Stage 3 adds the Regeneration lens; Harvesting and Habitat stay hidden in
   // Scenario 1. This limits lenses only; Plant and Spot Clear stay available.
   chapterLabel: 'Stage 3',
   lenses: LENSES,
-  blurb: 'Year 8 to 12. Read the light on the forest floor, plant a few young European beech with tree shelters in dappled pockets, and weigh up why oak waits for brighter light.',
+  blurb: 'Year 8 to 12. Review both thinnings in History, read the light on the forest floor, plant a few young European beech with tree shelters in dappled pockets, and weigh up why oak waits for brighter light.',
   intro: 'A continuous-cover woodland keeps its cover by growing the next generation underneath the old one. In this stage you will read how much light reaches the forest floor, then plant a couple of young European beech—a tree that copes with shade—with 8-year tree shelters against deer. Sessile oak needs far brighter light. You can still plant oak now if you find a bright enough spot, but opening a wide gap for it this early has real drawbacks, which this stage explains. Oak gets its own turn in Stage 4. Continue with your Scenario 1 starter woodland.',
   completion: Object.freeze({
     title: 'Stage 3 complete',
@@ -70,6 +71,18 @@ export const LESSON = Object.freeze({
     pauseLabel: 'Explore this woodland',
   }),
   steps: Object.freeze([
+    Object.freeze({
+      id: 'compare1',
+      kind: 'read',
+      prompt: 'Review thinning in History.',
+      note: 'Open History and find Then vs. Now below the recorded years. If you marked a Crop Tree in Stage 1, how has its trunk diameter changed since Year 0?',
+      how: 'Click History at the top right. On the Overview charts, gold bands mark each thinning. Follow basal area and Mean DBH through the recorded years. By Year 8, look for the effects of both thinnings. Close History when you’re done.',
+      why: 'One tree shows how a crown responded to release. The charts show how the whole woodland responded.',
+      spotlight: 'history',
+      whyTopic: 'average-dbh',
+      showMe: Object.freeze({ focusId: 'history-open' }),
+      skipIfAlreadyPast: true,
+    }),
     Object.freeze({
       id: 'regen-lens',
       kind: 'read',
@@ -86,7 +99,7 @@ export const LESSON = Object.freeze({
       kind: 'read',
       prompt: 'Read the light on the forest floor.',
       note: 'The game scores ground light with a Light Index from 0 (deep shade) to 1 (open ground); the panel calls under 0.10 Very shaded, 0.10–0.35 Low, 0.35–0.65 Moderate and 0.65 or more Bright. The two broadleaves respond very differently.\n\nYoung European beech reaches its full growth rate from an index of about 0.35, still manages about two-thirds of it at 0.2 and about a third at 0.1.\n\nYoung Sessile oak needs about 0.5 for full growth, manages only about 30% at 0.2, starts losing trees to shade below 0.2, and only grows on into a full tree where the index is at least 0.2. So dappled pockets of Low to Moderate light suit beech now; oak needs much brighter light.',
-      how: 'Open Overlays and choose the Light Guide overlay, then choose Inspect Cell in the tools rail on the left and click a few patches of ground.\n\nThe panel shows the light index, bramble and bracken cover, browse pressure and any natural seedlings. Look for dappled pockets under a break in the canopy: not the darkest ground, and not a wide-open hole.',
+      how: 'Open Overlays and choose the Light Guide overlay, then choose Inspect Cell in the tools rail on the left. Click a ground square to read one planting patch at a time.\n\nThe panel shows the light index, bramble and bracken cover, browse pressure and any natural seedlings. Look for dappled pockets under a break in the canopy: not the darkest ground, and not a wide-open hole.',
       why: 'Planting into deep shade wastes nursery stock, and planting into a wide-open gap invites bramble. Reading the ground first is cheaper than finding out years later that a sapling never had a chance.',
       showMe: Object.freeze({ lens: 'regeneration', focusId: 'mode-cell' }),
       explainId: 'modelled-light',
@@ -133,8 +146,9 @@ export const LESSON = Object.freeze({
       kind: 'read',
       prompt: 'Return and inspect your planted trees and seedlings.',
       note: 'Select a planted sapling on the map and read its species, height, age, browse record and shelter state. Then look around it: has bramble or bracken grown back, and are natural seedlings present? Broadleaves establish slowly under spruce.\n\nAdvancing time allowed your saplings to take root, but a review cycle belongs to the whole woodland. In practice, this is when a forester checks whether overstorey Crop Trees have closed their crowns and need another light release to keep both their timber growing and light feeding the young broadleaves below.',
-      how: 'Choose Select Tree in the tools rail and click the sapling to open its panel. Check whether the shelter is active or expired and when it was last browsed. Use Inspect Cell nearby to read light, bramble and bracken. To inspect a planting that died or became an adult, select its record under Planted saplings in the tree list. Then click one of your original Crop Trees on the map and look at its crown.\n\nLook at how closely neighbouring crowns press against it and consider whether another release is due.',
+      how: 'Choose Select Tree in the tools rail and click the sapling to open its panel. Check whether the shelter is active or expired and when it was last browsed. Use Inspect Cell to check light and undergrowth in a nearby planting patch. To inspect a planting that died or became an adult, select its record under Planted saplings in the tree list. Then click one of your original Crop Trees on the map and look at its crown.\n\nLook at how closely neighbouring crowns press against it and consider whether another release is due.',
       why: 'Survival is not the same as success. A sapling can be alive but repeatedly browsed, or alive but losing the race with undergrowth. Looking honestly at both tells you whether to weed, shelter, plant again—or thin again to let more light in.',
+      spotlight: 'mode-tree',
       showMe: Object.freeze({ lens: 'regeneration', focusId: 'mode-tree' }),
     }),
     Object.freeze({
@@ -184,7 +198,7 @@ export const STAGE_4 = Object.freeze({
       kind: 'action',
       prompt: 'Widen a brighter patch with a light thinning.',
       note: 'Pick one or two places where the light is already Moderate and remove a few more crowns around them, so each patch grows gradually rather than all at once.\n\nAround your Crop Trees, take out only the 0 to 2 rivals still pressing into their crowns. Keep the whole thinning under about 20% of basal area. Execute this thinning before you plant, so the light has risen when the oak goes in.',
-      how: 'Select the trees around the patch and add them to the Work Plan (Fell this tree, or a Crop Tree’s ticked rivals with Spacebar), then open the Work Plan, Approve and Execute. Afterwards check the patch again with Inspect Cell in the Regeneration lens.',
+      how: 'Select the trees around the patch and add them to the Work Plan (Fell this tree, or a Crop Tree’s ticked rivals with Spacebar), then open the Work Plan, Approve and Execute. Afterwards check the planting patch again with Inspect Cell in the Regeneration lens.',
       why: 'Light, gradual opening raises the light on the ground without exposing the stand to wind or flooding the patch with bramble.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'fellExecutedSinceBaseline' }),
         Object.freeze({ id: 'workPlanEmpty' })]) }),
@@ -197,7 +211,7 @@ export const STAGE_4 = Object.freeze({
       kind: 'action',
       prompt: 'Plant Sessile oak in its own bright spots.',
       note: 'Now plant a few Sessile oak, with 8-year shelters, in the brightest patches—ideally a light index of about 0.5 or more, where young oak grows at its full rate. Keep the oak in separate spots, away from your beech.\n\nBeech reaches its full young growth in much less light (about 0.35, against oak’s 0.5), so in a shared, half-shaded patch the beech would gain height faster, and in real mixed woods young beech readily overtops oak.',
-      how: 'In the Regeneration lens, use Inspect Cell to find a bright patch away from your beech, then choose Plant, pick Sessile oak, tick Add 8-year shelter and click Queue to Work Plan.',
+      how: 'In the Regeneration lens, use Inspect Cell to find a bright planting patch away from your beech, then choose Plant, pick Sessile oak, tick Add 8-year shelter and click Queue to Work Plan.',
       why: 'Giving oak its own light means it does not have to win a race it is built to lose in shade.',
       // An oak queued now, or one already planted since the thinning step began (planted together with the thinning).
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ any: Object.freeze([
