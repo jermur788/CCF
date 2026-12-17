@@ -345,11 +345,14 @@ function restartFromStep(lesson, entry, owner, snapshot) {
 function startLesson(lessonId) {
   const lesson = lessonById(lessonId);
   if (!progress || !isStartable(lesson)) return;
+  const entry = lessonEntry(progress, lesson.lessonId);
+  const starting = !entry.completed && !currentStep(lesson, entry);
+  // Stage 2 starts with Tab cycling marked Crop Trees on every rack, whichever rack finished Stage 1.
+  if (starting && lesson.lessonId === 's1-02-second-thinning') state.rackFilters.clear();
   state.candidateFilter = { crop: false, habitat: false };
   state.tutorialViewReset = true;
   progress.activeLessonId = lesson.lessonId;
-  const entry = lessonEntry(progress, lesson.lessonId);
-  if (!entry.completed && !currentStep(lesson, entry)) {
+  if (starting) {
     activateStep(lesson, entry, firstOpenStep(lesson, entry), state.view ? snapshotOf(state) : null);
   }
   ui.howOpenFor = null;
@@ -1115,7 +1118,9 @@ function guidedControl(step) {
   if (spot === 'prune') {
     if (pane !== 'plan') return tab('plan');
     const prune = byId('batch-prune-queue');
-    return visible(prune) && !prune.disabled ? prune : byId('tutorial-continue');
+    // Keep the existing cue while an order change refreshes eligibility, so the list stays where the player left it.
+    const refreshing = state.batchPruneQuote?.pending && prune?.classList.contains('tutorial-spotlight');
+    return visible(prune) && (!prune.disabled || refreshing) ? prune : byId('tutorial-continue');
   }
 
   // Even after the minimum release count, a tick in the Tree tab still needs adding before opening the plan.

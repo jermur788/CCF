@@ -74,9 +74,9 @@ export const LESSON = Object.freeze({
     Object.freeze({
       id: 'compare1',
       kind: 'read',
-      prompt: 'Check both thinnings in History.',
-      note: 'It’s Year 8. Open History and find Then vs. Now below the recorded years. Compare your first Crop Tree at Year 0 with the same tree after two thinnings. How much thicker is its trunk?',
-      how: 'Click History at the top right. On the Overview charts, the gold bands mark the two thinnings. Follow basal area and Mean DBH from Year 0 to Year 8. Close History when you’re done.',
+      prompt: 'Review thinning in History.',
+      note: 'Open History and find Then vs. Now below the recorded years. If you marked a Crop Tree in Stage 1, how has its trunk diameter changed since Year 0?',
+      how: 'Click History at the top right. On the Overview charts, gold bands mark each thinning. Follow basal area and Mean DBH through the recorded years. By Year 8, look for the effects of both thinnings. Close History when you’re done.',
       why: 'One tree shows how a crown responded to release. The charts show how the whole woodland responded.',
       spotlight: 'history',
       whyTopic: 'average-dbh',
