@@ -308,7 +308,7 @@ import { renderTreePortrait } from './tree-portrait.js';
     box.hidden = false;
     if (detail.pending || detail.refusal) {
       list.replaceChildren();
-      note.textContent = detail.pending ? 'Reading the engine growth record…' : 'Growth record unavailable right now.';
+      note.textContent = detail.pending ? 'Loading growth history…' : 'Growth record unavailable right now.';
       box.removeAttribute('data-growth-rows');
       return;
     }
@@ -326,8 +326,8 @@ import { renderTreePortrait } from './tree-portrait.js';
     }));
     box.setAttribute('data-growth-rows', String(rows.length));
     note.textContent = rows.some((c) => c.kind === 'PreThinning')
-      ? 'Recorded by the engine at simulation start, at each thinning (measured as the thinning began; a retained tree keeps that size through it) and now.'
-      : 'Recorded by the engine at simulation start and now. Each executed thinning adds a checkpoint here.';
+      ? 'Each thinning shows the diameter just before cutting.'
+      : '';
   }
 
   function renderPruneBox(areaId, tree, item, ps) {

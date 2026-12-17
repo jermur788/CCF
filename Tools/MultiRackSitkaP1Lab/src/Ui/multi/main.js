@@ -1190,9 +1190,9 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
 
   // Tab selects a loaded tree and centres it in the stand view.
   // Returns false (and does nothing) when the tree is not in a loaded rack.
-  function selectAndCentreTree(target) {
+  function selectAndCentreTree(target, keepScroll = false) {
     if (!treeIn(target.areaId, target.treeId)) return false;
-    chooseTree(target.areaId, target.treeId, true);
+    chooseTree(target.areaId, target.treeId, true, keepScroll);
     const item = itemOf(target.areaId, target.treeId);
     const tree = treeIn(target.areaId, target.treeId);
     if (item && tree && !cropInspection) {
@@ -1258,7 +1258,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     }
     const outcome = stepThrough(cycle.entries, selectedCycleKey(), direction);
     if (!outcome) return;
-    if (!selectAndCentreTree(outcome.entry)) {
+    if (!selectAndCentreTree(outcome.entry, true)) {
       showAlert([el('p', { class: 'alert-title' }, noun + ' not shown'), el('p', null, 'The tree ' +
         treeLabel(outcome.entry.treeId) + ' could not be read. Choose Re-read and try again.')], null,
       { tier: 'info', id: 'candidate-not-found' });
@@ -2326,6 +2326,10 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     enforceLensLimit();
     const active = document.activeElement;
     const focusKey = active && active.getAttribute ? active.getAttribute('data-focus-key') : null;
+    const treePane = byId('pane-tree');
+    // A later selection or a manual scroll takes precedence over a pending Tab restore.
+    if (tabScroll && (tabScroll.pick !== state.mapPick || tabScroll.applied !== treePane.scrollTop ||
+        state.mapMode !== 'tree' || byId('side').dataset.pane !== 'tree')) tabScroll = null;
     renderStatus();
     renderAlertStrip();
     renderAlertBadge();
@@ -2384,7 +2388,12 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     syncTutorialDock();
     if (focusKey) {
       const again = document.querySelector('[data-focus-key="' + CSS.escape(focusKey) + '"]');
-      if (again && again !== document.activeElement) again.focus();
+      if (again && again !== document.activeElement) again.focus({ preventScroll: Boolean(tabScroll) });
+    }
+    if (tabScroll) {
+      treePane.scrollTop = tabScroll.top;
+      tabScroll.applied = treePane.scrollTop;
+      if (!state.treeHistory?.pending && (!state.competitionTarget || state.competition)) tabScroll = null;
     }
   }
 
@@ -2813,10 +2822,16 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       (drafts ? ' ' + plural(drafts, 'draft choice', 'draft choices') + ' kept for this reference.' : ''));
   }
 
-  function chooseTree(areaId, treeId, fromList) {
+  // Both the history and competitor reads temporarily shorten the inspector. Remember the
+  // requested offset across those renders, even if the browser clamps it while loading.
+  let tabScroll = null;
+  function chooseTree(areaId, treeId, fromList, keepScroll = false) {
     if (!treeIn(areaId, treeId)) return;
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
+    const pane = byId('pane-tree');
+    const top = tabScroll?.pick === state.mapPick && tabScroll.applied === pane.scrollTop ? tabScroll.top : pane.scrollTop;
     state.mapPick += 1;
+    tabScroll = keepScroll ? { pick: state.mapPick, top, applied: pane.scrollTop } : null;
     state.selectedJuvenile = null;
     if (state.mapMode !== 'tree') {
       state.plantDraft = null;
@@ -2843,7 +2858,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     else clearCompetition();
     showPane('tree');
     renderAll();
-    byId('pane-tree').scrollTop = 0;
+    if (!keepScroll) pane.scrollTop = 0;
     announce('Selected tree ' + treeLabel(treeId) + ' (' + speciesLabel(speciesOf(treeId)) + ') in ' + areaName(areaId) + '.' + cleared);
     if (state.competitionTarget) refreshCompetition();
   }

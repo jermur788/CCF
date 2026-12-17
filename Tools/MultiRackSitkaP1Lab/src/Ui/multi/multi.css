@@ -1482,7 +1482,8 @@ body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 152px; }
 .chip.habitat { border-color: #6fbf73; background: #1d3221; color: #bfe8c0; }
 .habitat-action[aria-pressed="true"] { color: #9fdca2; }
 .habitat-note { margin: .1rem 0 0; }
-.insp-growth { margin: .45rem 0 0; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); }
+#tree-panel { overflow-anchor: none; }
+.insp-growth { margin: .45rem 0; padding: .4rem .6rem; border: 1px solid var(--edge); border-radius: 12px; background: var(--panel-2); }
 .insp-growth h3 { margin: 0 0 .2rem; }
 .insp-growth p { margin: .2rem 0 0; }
 .growth-list { display: grid; gap: .16rem; margin: 0; padding: 0; list-style: none; }
