@@ -1028,27 +1028,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     // highlight rings (geometry.js frame.extendPreview). The map contract itself is unchanged; without a preview the frame
     // is exactly the contract's frame.
     const extendPreview = extendTreatmentHighlights();
-    // Wave 4: the active rack's boundary is highlighted while the Rack tab is open and for a moment after a rack switch.
-    const rackHighlight = rackHighlightWanted() ? areaId : null;
-    if (!extendPreview && !rackHighlight) return frame;
-    return Object.freeze({ ...frame, ...(extendPreview ? { extendPreview } : {}), ...(rackHighlight ? { rackHighlight } : {}) });
-  }
-
-  // ---- Wave 4: active rack boundary highlight --------------------------------------------------------------------------
-  const RACK_HIGHLIGHT_FLASH_MS = 2500;
-  let rackHighlightUntil = 0;
-  let rackHighlightTimer = 0;
-  function rackHighlightWanted() {
-    return byId('side')?.getAttribute('data-pane') === 'rack' || performance.now() < rackHighlightUntil;
-  }
-  function redrawMapOnly() {
-    if (standViewAvailable && state.view && state.woodlandChosen) mapRenderer.render(buildMapFrame({ mapOnly: true }));
-  }
-  // A deliberate rack change (Q / E, the Rack selector, the minimap) outlines the new active rack for a moment.
-  function flashRackHighlight() {
-    rackHighlightUntil = performance.now() + RACK_HIGHLIGHT_FLASH_MS;
-    clearTimeout(rackHighlightTimer);
-    rackHighlightTimer = setTimeout(redrawMapOnly, RACK_HIGHLIGHT_FLASH_MS + 50);
+    return extendPreview ? Object.freeze({ ...frame, extendPreview }) : frame;
   }
 
   // ---- Candidate filters (UI & map controls) -------------------------------------------------------------------------------
@@ -2737,7 +2717,6 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (!overviewArea(areaId) || areaId === state.areaId) return;
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
     const keepCamera = Boolean(options && options.keepCamera);
-    if (!keepCamera) flashRackHighlight();
     if (isMultiLaneStand()) {
       if (state.busy) return;
       const prevAreaId = state.areaId;
@@ -3859,7 +3838,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
         closeFloatingMenus(Boolean(target.closest('#lens-dock')), true);
       });
     }
-    onPaneChange((pane) => { renderMoreTab(pane); refreshNextAction(); redrawMapOnly(); });
+    onPaneChange((pane) => { renderMoreTab(pane); refreshNextAction(); });
   }
 
   // ---- Settings & Controls: stand view brightness and Stand Inspection contrast ----------------------------------------

@@ -5,7 +5,7 @@
 // stationary right click on the already-selected tree; the page decides and runs the real command. The middle-button Pending
 // Fell quick mark was removed (playtest 2026-12-07): the middle button does nothing on the 2.5D canvas.
 // Camera (strategy-game style): left-drag pans, right-drag orbits, wheel zooms, WASD / arrow keys glide camera-relative.
-import { Box3, BufferGeometry, Color, DirectionalLight, DoubleSide, Float32BufferAttribute, Frustum, HemisphereLight, InstancedBufferAttribute, MOUSE, Matrix3, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
+import { Box3, Color, DirectionalLight, Float32BufferAttribute, Frustum, HemisphereLight, InstancedBufferAttribute, MOUSE, Matrix3, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { COMPETITOR_COLOURS, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, prepareStandPack, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
@@ -400,11 +400,6 @@ export function createView25dRenderer() {
   let exampleMarker = null;
   let tagLayer = null;
   let tagFrame = null;
-  // Wave 4: the active rack's boundary highlight (a gold band over the engine rack polygon), shown while the page asks for it
-  // (frame.rackHighlight: the Rack tab is open or the active rack has just changed). Presentation only, never picked.
-  let rackHighlightMesh = null;
-  let rackHighlightKey = null;
-  let rackHighlightMaterial = null;
   let hoverPending = null;
   let hoverRaf = 0;
   let hoverInfo = { visible: false, text: '', areaId: null, treeId: null, lastHideReason: 'init', rect: null, apexPx: null };
@@ -673,50 +668,6 @@ export function createView25dRenderer() {
     }
   }
 
-  // Wave 4: a gold band along the active rack's own border line (the engine polygon geometry.js already draws, lifted a
-  // little), wide enough to read at any zoom. Rebuilt only when the rack or the stand build changes.
-  const RACK_HIGHLIGHT_HALF_WIDTH_M = 0.35;
-  function updateRackHighlight(frame) {
-    const areaId = frame && typeof frame.rackHighlight === 'string' ? frame.rackHighlight : null;
-    const border = areaId && currentBuild ? currentBuild.rootGroup.getObjectByName('rack-border:' + areaId) : null;
-    const key = border ? areaId + '|' + border.uuid : null;
-    if (key === rackHighlightKey) return;
-    rackHighlightKey = key;
-    if (rackHighlightMesh) {
-      scene.remove(rackHighlightMesh);
-      rackHighlightMesh.geometry.dispose();
-      rackHighlightMesh = null;
-    }
-    if (!border || !scene) return;
-    const pts = border.geometry.getAttribute('position').array;
-    const n = pts.length / 3;
-    const tri = [];
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      const ax = pts[i * 3], ay = pts[i * 3 + 1] + 0.1, az = pts[i * 3 + 2];
-      const bx = pts[j * 3], by = pts[j * 3 + 1] + 0.1, bz = pts[j * 3 + 2];
-      const len = Math.hypot(bx - ax, bz - az);
-      if (len < 1e-6) continue;
-      const nx = -(bz - az) / len * RACK_HIGHLIGHT_HALF_WIDTH_M, nz = (bx - ax) / len * RACK_HIGHLIGHT_HALF_WIDTH_M;
-      tri.push(ax + nx, ay, az + nz, ax - nx, ay, az - nz, bx + nx, by, bz + nz,
-        bx + nx, by, bz + nz, ax - nx, ay, az - nz, bx - nx, by, bz - nz);
-    }
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new Float32BufferAttribute(tri, 3));
-    if (!rackHighlightMaterial) {
-      rackHighlightMaterial = new MeshBasicMaterial({ color: 0xf5d57a, transparent: true, opacity: 0.92, depthTest: false,
-        depthWrite: false, side: DoubleSide });
-      rackHighlightMaterial.name = 'rack-highlight';
-    }
-    rackHighlightMesh = new Mesh(geometry, rackHighlightMaterial);
-    rackHighlightMesh.name = 'rack-highlight:' + areaId;
-    rackHighlightMesh.renderOrder = 44;
-    rackHighlightMesh.frustumCulled = false;
-    rackHighlightMesh.userData = { role: 'rack-highlight', displayOnly: true, pickable: false, areaId };
-    rackHighlightMesh.raycast = () => {};
-    scene.add(rackHighlightMesh);
-  }
-
   // The tutorial's optional pointer follows the crown through camera moves. It is
   // outside the picking and badge layers and disappears during Stand Inspection.
   function placeExample() {
@@ -915,14 +866,8 @@ export function createView25dRenderer() {
   }
 
   // The scene batches rings in tree order and links in report order. Match both to the badge by ID.
-  function styleStandMarks(build, areaId) {
+  function styleStandMarks(build) {
     const { rootGroup, management } = build;
-    const border = rootGroup.getObjectByName('rack-border:' + areaId);
-    if (border) {
-      border.material.color.set('#eef3e6');
-      border.material.depthTest = false;
-      border.material.opacity = 0.6;
-    }
     const colours = new Map(management.competitorBadges.map(b => [b.treeId, new Color(COMPETITOR_COLOURS[b.rank - 1])]));
     const rings = rootGroup.getObjectByName('mg-overhead-marker-dotted');
     if (rings) {
@@ -972,7 +917,7 @@ export function createView25dRenderer() {
     }
 
     currentBuild = buildStandScene(frame, primitives);
-    styleStandMarks(currentBuild, frame.areaId);
+    styleStandMarks(currentBuild);
     scene.add(currentBuild.rootGroup);
     updateSurround(frame);
     fitSunToBounds(currentBuild.bounds);
@@ -2558,7 +2503,6 @@ export function createView25dRenderer() {
         camera.updateProjectionMatrix();
         pendingZoom = null;
       }
-      updateRackHighlight(lastFrame);
       renderer.compile(scene, camera);
       loading = false;
       drawNow();
@@ -2879,7 +2823,6 @@ export function createView25dRenderer() {
     for (const name of names) loadInBackground(name);
     updateFrustum();
     rebuildSceneIfNeeded(lastFrame, false);
-    updateRackHighlight(lastFrame);
     // Inspect Stand: the page reads the engine candidate lists when the inspection opens, so they can arrive in a later frame
     // without a stand rebuild. Take the stand again (exact restore, same progress) when those inputs or the light cells change.
     if (inspection && inspection.layer && inspectStandInputsOf(lastFrame, inspection.model).key !== inspection.inputsKey) {
@@ -2997,9 +2940,6 @@ export function createView25dRenderer() {
     hideHover('destroyed');
     exampleMarker = null;
     tagLayer = tagFrame = null;
-    if (rackHighlightMesh) { rackHighlightMesh.geometry.dispose(); rackHighlightMesh = null; }
-    if (rackHighlightMaterial) { rackHighlightMaterial.dispose(); rackHighlightMaterial = null; }
-    rackHighlightKey = null;
     hoverEl = null; // removed with the host's children below
     const crownBtn = byId('view25d-crown-opacity');
     if (crownBtn) {
@@ -3126,8 +3066,6 @@ export function createView25dRenderer() {
       // Wave 2: a stationary middle click on a tree asks the page for the Stand Inspection (no quick mark, no selection here).
       middleInspect: { ...middleInspectInfo, lastRequest: middleInspectInfo.lastRequest ? { ...middleInspectInfo.lastRequest } : null },
       lastFocusArea: lastFocusArea ? { ...lastFocusArea } : null,
-      rackHighlight: rackHighlightMesh ? { areaId: rackHighlightMesh.userData.areaId, visible: rackHighlightMesh.visible && Boolean(rackHighlightMesh.parent),
-        colour: '#' + rackHighlightMaterial.color.getHexString() } : null,
       inspectionRestore: lastInspectionRestore ? { ...lastInspectionRestore } : null,
       // Strategy-game camera controls: button mapping, keyboard glide evidence and the current pan limits (scene X / Z).
       controls: controls ? {

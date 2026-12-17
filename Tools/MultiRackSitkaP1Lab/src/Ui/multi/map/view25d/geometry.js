@@ -6654,15 +6654,27 @@ export function buildStandScene(frame, primitives) {
     // MG-07 true rack border: the engine polygon itself (no inset, gap or shift), lifted slightly above the ground; subtle,
     // a little brighter for the active rack.
     if (Array.isArray(area.polygon) && area.polygon.length >= 3) {
-      const borderPts = [];
-      for (const v of area.polygon) {
-        borderPts.push(v.xm, sampler.sampleY(v.xm, v.zm) + 0.05, sceneZFromWorldZ(v.zm));
-      }
       const borderGeo = new BufferGeometry();
-      borderGeo.setAttribute('position', new Float32BufferAttribute(borderPts, 3));
+      const traceBorder = () => {
+        // Follow the rendered relief after its seams have settled. LineLoop closes the last edge.
+        const heightAt = areaHeightAt.get(area.areaId) || ((x, z) => sampler.sampleY(x, z));
+        const borderPts = [];
+        for (let i = 0; i < area.polygon.length; i++) {
+          const a = area.polygon[i], b = area.polygon[(i + 1) % area.polygon.length];
+          const steps = Math.ceil(Math.hypot(b.xm - a.xm, b.zm - a.zm) / GROUND_RELIEF_GRID_M);
+          for (let j = 0; j < steps; j++) {
+            const x = a.xm + (b.xm - a.xm) * (j / steps);
+            const z = a.zm + (b.zm - a.zm) * (j / steps);
+            borderPts.push(x, heightAt(x, z) + 0.05, sceneZFromWorldZ(z));
+          }
+        }
+        borderGeo.setAttribute('position', new Float32BufferAttribute(borderPts, 3));
+      };
+      if (groundAssets) afterSeamJobs.push(traceBorder);
+      else traceBorder();
       dynamicGeometries.push(borderGeo);
       const borderMat = sceneMaterial(isFocused ? 'rack-border:focused' : 'rack-border:neighbour', () => {
-        const m = new LineBasicMaterial({ color: isFocused ? 0xe6eef4 : 0xa9bccb, transparent: true, opacity: isFocused ? 0.7 : 0.38, depthWrite: false });
+        const m = new LineBasicMaterial({ color: isFocused ? 0xe6eef4 : 0xa9bccb, transparent: true, opacity: isFocused ? 0.7 : 0.38, depthTest: true, depthWrite: false });
         m.name = isFocused ? 'mg-rack-border-active' : 'mg-rack-border';
         return m;
       });
