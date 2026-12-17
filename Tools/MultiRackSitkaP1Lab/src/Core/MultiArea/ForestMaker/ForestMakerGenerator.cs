@@ -44,12 +44,15 @@ internal sealed record ForestMakerResult(
     /// <summary>True for the Scenario 2 working mixed forest (Sitka matrix, pine/oak/beech pockets, 25/75 dry-ridge site).</summary>
     internal bool IsWorkingMixedForest => Recipe.SpeciesMix == ForestMakerSpeciesMix.WorkingMixedForest;
 
-    // The working mixed forest lists its genesis Scots pine too; without them the engine would treat those stems as Sitka.
-    internal ScotsPineGenesis? ScotsPineGenesis() => IsTwoZone || IsWorkingMixedForest
+    // Only new custom woodlands take species from the builder. Restore reads the saved blocks.
+    // Older builder saves lack those blocks and must keep the Sitka identities their trees grew with.
+    internal ScotsPineGenesis? ScotsPineGenesis(bool forNewSession = false) =>
+        IsTwoZone || IsWorkingMixedForest || (forNewSession && Custom is not null && ScotsPineTreeIds is { Count: > 0 })
         ? new ScotsPineGenesis(ScotsPineTreeIds ?? Array.Empty<string>())
         : null;
 
-    internal BirchAlderGenesis? BirchAlderGenesis() => IsWetValley
+    internal BirchAlderGenesis? BirchAlderGenesis(bool forNewSession = false) =>
+        IsWetValley || (forNewSession && Custom is not null && (BirchTreeIds is { Count: > 0 } || AlderTreeIds is { Count: > 0 }))
         ? new BirchAlderGenesis(BirchTreeIds ?? Array.Empty<string>(), AlderTreeIds ?? Array.Empty<string>())
         : null;
 
@@ -286,8 +289,8 @@ internal static class ForestMakerGenerator
             selected.IsPhase2 ? generated.Options : null,
             economy,
             genesisRecipe: generated.Recipe,
-            scotsPine: selected.IsPhase2 ? generated.ScotsPineGenesis() : null,
-            birchAlder: selected.IsPhase2 ? generated.BirchAlderGenesis() : null,
+            scotsPine: selected.IsPhase2 ? generated.ScotsPineGenesis(forNewSession: true) : null,
+            birchAlder: selected.IsPhase2 ? generated.BirchAlderGenesis(forNewSession: true) : null,
             siteMoisture: selected.IsPhase2 ? generated.ResolveSiteMoisture(siteMoisture) : null,
             customMoisture: selected.IsPhase2 ? generated.CustomMoisture : null,
             deadwoodModel: deadwoodModel,
