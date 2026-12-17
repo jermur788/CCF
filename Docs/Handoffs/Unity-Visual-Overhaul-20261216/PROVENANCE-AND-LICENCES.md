@@ -16,6 +16,8 @@ The file ledger uses portable paths below the workshop or repository root. Priva
 | UNS | [Ultimate Nature – Starter](https://assetstore.unity.com/packages/3d/environments/landscapes/ultimate-nature-starter-176906), Innerverse Interactive, 1.3.0, upload 964150. [Project manifest](../../../Tools/Build/S1B/art-pack-manifest.json). | Free [Standard Unity Asset Store EULA](https://unity.com/legal/as-terms). Pre-existing, locally acquired. Permitted as embedded content in the game subject to the EULA. No standalone assets, package files or demo HDR distributed. Six required files verified by GUID and SHA-256. All 97 pack file hashes matched the aggregate. |
 | Sitka floor | Offline `Sitka-Ground-Litter-20261203/exports/` checked against `reports/PROVENANCE-AND-LICENCES.md` and `SITKA-GROUND-REPORT.md` | Original CCF under the commercial grant. All maps and scatter meshes are procedural workshop exports. The photographic reference sheets are excluded. |
 | Track | [Existing root plate soil](../../../Assets/ForestPrototype/Art/ForestryGround/Textures/Forest_RootPlate_Soil_BaseColor.png) at the base commit | Original CCF under the commercial grant. SHA-256 `6e51ef813614bf260d596529b4d62c2867eeebad74918a89316604148047b0fe`. Used directly for worn soil. |
+| Banks | Offline `Earth-Stone-Hedgerow-Banks-20261213/exports/`, Pass 2. See the pack’s `reports/PROVENANCE-AND-LICENCES.md` and `EARTH-STONE-HEDGEROW-REPORT.md` | CCF models and assembled atlases under owner grant. The 13 CC0 inputs below were checked against the workshop records and original ZIPs. |
+| Hawthorn | Offline `Hawthorn-Hedgerow-Upgrade-20261216/seasonal/exports/`, verified against `seasonal/reports/SEASONAL-COLOUR.md` and checksums | Original CCF forms A and C and spring sprays under owner grant. Bark incorporates CC0 Bark006. No reference images or lighting environments imported. |
 
 ### Trees input files
 
@@ -48,3 +50,42 @@ The file ledger uses portable paths below the workshop or repository root. Priva
 | `Floor/sitka_needle_litter_2048_albedo.png` | `Sitka-Ground-Litter-20261203/exports/textures/sitka_needle_litter/sitka_needle_litter_2048_albedo.png` | `4bff091b4b37d605418d50ff8b707a6748acd73ffa32b91765a258941988966e` | Sitka floor |
 | `Floor/sitka_needle_litter_2048_normal.png` | `Sitka-Ground-Litter-20261203/exports/textures/sitka_needle_litter/sitka_needle_litter_2048_normal.png` | `521ec0e7afffceb0faa756617557b13243476cd842300847600bdb6a40ba8268` | Sitka floor |
 | `Floor/sitka_needle_litter_2048_roughness.png` | `Sitka-Ground-Litter-20261203/exports/textures/sitka_needle_litter/sitka_needle_litter_2048_roughness.png` | `86fbce38d9ceccc0f071ba3f1978021cd8b42fb592986584b5f55ddffb622874` | Sitka floor |
+
+### Banks input files
+
+| Unity file below `Art/WoodlandUpgrade/` | Workshop file or ZIP member | SHA-256 of input | Source ID |
+| --- | --- | --- | --- |
+| `Boundary/hawthorn_bark.png` | `Hawthorn-Hedgerow-Upgrade-20261216/seasonal/exports/textures/hawthorn_bark.png` | `47361ceb39619ed296b23762c91a8a1d59e95d02344b02429e09056069ca48af` | Hawthorn |
+| `Boundary/hawthorn_hedgerow_a_spring.fbx` | `Hawthorn-Hedgerow-Upgrade-20261216/seasonal/exports/hawthorn_hedgerow_a_spring.glb` | `94c5d501a97b049c9c74f5d81a3b6a6796bce01a9a0c8a95ca59458bfdfdd040` | Hawthorn |
+| `Boundary/hawthorn_hedgerow_gnarled_c_spring.fbx` | `Hawthorn-Hedgerow-Upgrade-20261216/seasonal/exports/hawthorn_hedgerow_gnarled_c_spring.glb` | `8dd96f4bc33dc88d31b07061e078c724620c68aec1c17b5fef23522f82178525` | Hawthorn |
+| `Boundary/hawthorn_spring.png` | `Hawthorn-Hedgerow-Upgrade-20261216/seasonal/exports/textures/hawthorn_spring.png` | `c4863435eefc01857e71c5905c6dd4f6362c9e563204fd60a937481725a7ecc3` | Hawthorn |
+| `Boundary/stone_hedge_endcap.fbx` | `Earth-Stone-Hedgerow-Banks-20261213/exports/glb/stone_hedge_endcap.glb` | `66bfd7b0e9ec3eac98165e9ce681a4ed83ef57437e557bf8d334aaa8cc90f8fd` | Banks |
+| `Boundary/stone_hedge_full_a.fbx` | `Earth-Stone-Hedgerow-Banks-20261213/exports/glb/stone_hedge_full_a.glb` | `139e8a4d1bb4025a5d83b14f874ed37b0921dc5a9bc9e5db04b86182505b9957` | Banks |
+| `Boundary/stone_hedge_full_b.fbx` | `Earth-Stone-Hedgerow-Banks-20261213/exports/glb/stone_hedge_full_b.glb` | `17893af7ab094b0edb4861faf019387dc6005fd26afeef47785bca0f03b57cae` | Banks |
+| `Boundary/stone_hedge_gappy.fbx` | `Earth-Stone-Hedgerow-Banks-20261213/exports/glb/stone_hedge_gappy.glb` | `bf447a681315561196b27fddde286c30c27feec253aec0d8b7a82b10178616d5` | Banks |
+| `Boundary/stonehedge_bank_basecolor_1k.jpg` | `Earth-Stone-Hedgerow-Banks-20261213/exports/textures/stonehedge_bank_basecolor_1k.jpg` | `3985a9ddac3806eba25a08a9f7df5b9577e895f7adb747a71a94ff090ba9e209` | Banks |
+| `Boundary/stonehedge_bank_mr_1k.jpg` | `Earth-Stone-Hedgerow-Banks-20261213/exports/textures/stonehedge_bank_mr_1k.jpg` | `ee700948408fdf5f11ce31a01e3b93acd3c643f9032e3282a7d3aaa348792310` | Banks |
+| `Boundary/stonehedge_bank_normal_1k.jpg` | `Earth-Stone-Hedgerow-Banks-20261213/exports/textures/stonehedge_bank_normal_1k.jpg` | `161b8c7da388cce9b2ff6ba2b19860b4c776f0addc2ecc3bdcf90f4dded376ba` | Banks |
+| `Boundary/stonehedge_shrub_basecolor_alpha_1k.png` | `Earth-Stone-Hedgerow-Banks-20261213/exports/textures/stonehedge_shrub_basecolor_alpha_1k.png` | `9eeb14cbc37b6191fe2c621eeb41c6bd8b1e7441da83185f5f39254613f68721` | Banks |
+| `Boundary/stonehedge_shrub_mr_1k.jpg` | `Earth-Stone-Hedgerow-Banks-20261213/exports/textures/stonehedge_shrub_mr_1k.jpg` | `3ecd431ec0c628d764c06984c1fbfe4f18ea62ef890a20b981a71ee30e8d2b63` | Banks |
+| `Boundary/stonehedge_shrub_normal_1k.jpg` | `Earth-Stone-Hedgerow-Banks-20261213/exports/textures/stonehedge_shrub_normal_1k.jpg` | `bd840ed291b56ab6438ad4c3f53027585db38f90795b868772d11283c9d81ab4` | Banks |
+
+### Components of the bank and shrub atlases
+
+All the following [ambientCG](https://docs.ambientcg.com/license/) inputs are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They came from the archived workshop, with no new art downloads. Only the derived bank and shrub atlases, hawthorn bark and the three selected Bark006 maps enter Unity.
+
+| Source | Original archive | SHA-256 | Contribution |
+| --- | --- | --- | --- |
+| [Ground085](https://ambientcg.com/view?id=Ground085) | [Ground085_2K-JPG.zip](https://ambientcg.com/get?file=Ground085_2K-JPG.zip) | `d77024923ecb39ff6f1d0683b3b0dfdbb00feb2500bb46c20b0061de5b74c75e` | dark damp earth on the faces and crest. Darkened, chroma reduced. |
+| [Ground068](https://ambientcg.com/view?id=Ground068) | [Ground068_2K-JPG.zip](https://ambientcg.com/get?file=Ground068_2K-JPG.zip) | `68762adfb880057de03a2370c20df9566842aa65f87723ebcfcd8b8f7dc8ebe8` | mossy earth patches |
+| [Moss002](https://ambientcg.com/view?id=Moss002) | [Moss002_2K-JPG.zip](https://ambientcg.com/get?file=Moss002_2K-JPG.zip) | `03fe8868a5b5618b30037fcece05fff9ea736a61227d9566291a9d4b3a2bb047` | moss flecks on the faces, moss on the crest, moss patches on the stones |
+| [Grass001](https://ambientcg.com/view?id=Grass001) | [Grass001_2K-JPG.zip](https://ambientcg.com/get?file=Grass001_2K-JPG.zip) | `a47570077b55f260a6c54890a560087caffb9eb8b2b78a84f8247ba1966d7d1d` | shaggy grass foot margin |
+| [Rock046S](https://ambientcg.com/view?id=Rock046S) | [Rock046S_2K-JPG.zip](https://ambientcg.com/get?file=Rock046S_2K-JPG.zip) | `1a643f129a66563ab5bc7d8fc19106a1b4c7c1d5f4a86209d34d9a63c3899672` | weathered grey limestone fieldstones (stone band, left half) |
+| [Rock012](https://ambientcg.com/view?id=Rock012) | [Rock012_2K-JPG.zip](https://ambientcg.com/get?file=Rock012_2K-JPG.zip) | `ad81d9d1eb54878012bb54ea20a20aeae3b8000d5e3ad5b2b25d3f8b12f476ba` | dark grey-brown shale fieldstones (stone band, right half) |
+| [Bark006](https://ambientcg.com/view?id=Bark006) | [Bark006_2K-JPG.zip](https://ambientcg.com/get?file=Bark006_2K-JPG.zip) | `7f83e28d86b8526ae52ead233311e5b8e900273b50527f06895aee917d632410` | bark strip for the thorn stems. Darkened, lichen orange reduced. |
+| [LeafSet001](https://ambientcg.com/view?id=LeafSet001) | [LeafSet001_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet001_2K-JPG.zip) | `26b43318e64ae442241f396309e78ee772dac53577bd92edc450d294b46ae9ba` | photo surface (colour, veins, normal) inside the modelled hawthorn leaf outline; blackthorn leaves |
+| [LeafSet002](https://ambientcg.com/view?id=LeafSet002) | [LeafSet002_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet002_2K-JPG.zip) | `70e4803679df2f74803feb23be1f8777f0cc590cce64f5aeddbf4c9376a3a223` | small-leaved sprigs in blackthorn spray B |
+| [LeafSet014](https://ambientcg.com/view?id=LeafSet014) | [LeafSet014_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet014_2K-JPG.zip) | `8065d616032cc3a2dfa7ff40ba716e483b7fc854ae8c8f03fa95ada2cb7fccc6` | hazel spray; bramble leaflets (palmate 3/5 compound leaves) |
+| [LeafSet017](https://ambientcg.com/view?id=LeafSet017) | [LeafSet017_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet017_2K-JPG.zip) | `33a80b2ea270fa14db3b423c59cb339eb1d52b76e889d707d5f1bfa887650f4b` | ivy clusters |
+| [LeafSet013](https://ambientcg.com/view?id=LeafSet013) | [LeafSet013_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet013_2K-JPG.zip) | `04ecfc83fc719dffda3620b47c0cc43b602efbc709106494612807df28501546` | hart's-tongue strap fronds; pinnae of the pinnate fern |
+| [Foliage001](https://ambientcg.com/view?id=Foliage001) | [Foliage001_2K-JPG.zip](https://ambientcg.com/get?file=Foliage001_2K-JPG.zip) | `3a617bfe6abd5bcb4add69fad928e48371d02b9717802ddffbd95a9c44001c7d` | grass blades (green and straw-coloured dead blades) |

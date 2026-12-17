@@ -6,9 +6,9 @@ Shader "CCF/Woodland/Spruce"
         [MainColor] _BaseColor("Tint", Color) = (1,1,1,1)
         [Normal] _BumpMap("Normal", 2D) = "bump" {}
         _BumpScale("Relief", Range(0,2)) = 1
-        _Roughness("Bark roughness", 2D) = "white" {}
+        _Roughness("Roughness (green)", 2D) = "black" {}
         _Smoothness("Smoothness", Range(0,1)) = 0.18
-        [Toggle(_ALPHATEST_ON)] _AlphaClip("Needle cutout", Float) = 0
+        [Toggle(_ALPHATEST_ON)] _AlphaClip("Foliage cutout", Float) = 0
         _Cutoff("Alpha threshold", Range(0,1)) = 0.45
         [Enum(UnityEngine.Rendering.CullMode)] _Cull("Cull", Float) = 2
         [PerRendererData] _TreeData("Stem fit, light, bark offset, warmth", Vector) = (1,1,0,0)
@@ -79,10 +79,10 @@ Shader "CCF/Woodland/Spruce"
                 surface.albedo *= tint;
                 #if defined(_ALPHATEST_ON)
                     input.normalWS *= IS_FRONT_VFACE(face, 1, -1);
-                #else
-                    half rough = SAMPLE_TEXTURE2D(_Roughness, sampler_BaseMap, input.uv).r;
-                    surface.smoothness *= 1 - rough;
                 #endif
+                // Monochrome bark and the glTF bank atlas share this channel.
+                half rough = SAMPLE_TEXTURE2D(_Roughness, sampler_BaseMap, input.uv).g;
+                surface.smoothness *= 1 - rough;
 
                 InputData lighting;
                 InitializeInputData(input, surface.normalTS, lighting);

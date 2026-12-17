@@ -219,5 +219,48 @@ public static class ImportWoodland
         }
         finally { UnityEngine.Object.DestroyImmediate(root); }
     }
+
+    public static void Borders()
+    {
+        const string shader = "CCF/Woodland/Spruce";
+        const string source = "Boundary/stonehedge_";
+        var bank = Surface("Boundary/Bank", shader, Map(source + "bank_basecolor_1k.jpg"),
+            Map(source + "bank_normal_1k.jpg", normal: true), .94f, Color.white, .9f);
+        bank.SetTexture("_Roughness", Map(source + "bank_mr_1k.jpg", data: true));
+        var hedge = Surface("Boundary/Hedge", shader, Map(source + "shrub_basecolor_alpha_1k.png", cutout: .45f),
+            Map(source + "shrub_normal_1k.jpg", normal: true), .84f, Color.white, .8f, .45f);
+        hedge.SetTexture("_Roughness", Map(source + "shrub_mr_1k.jpg", data: true));
+        var bark = Surface("Boundary/ThornBark", shader, Map("Boundary/hawthorn_bark.png"),
+            null, 0, Color.white, .07f);
+        var blossom = Surface("Boundary/Blossom", shader, Map("Boundary/hawthorn_spring.png", cutout: .45f),
+            null, 0, Color.white, .07f, .45f);
+        foreach (var material in new[] { bank, hedge, bark, blossom })
+            material.SetVector("_TreeData", new Vector4(1, 1, 0, 0));
+
+        Pair("BankA", "stone_hedge_full_a", "Bank", bank, "Shrub", hedge);
+        Pair("BankB", "stone_hedge_full_b", "Bank", bank, "Shrub", hedge);
+        Pair("BankGap", "stone_hedge_gappy", "Bank", bank, "Shrub", hedge);
+        Pair("BankEnd", "stone_hedge_endcap", "Bank", bank, "Shrub", hedge);
+        Pair("HawthornA", "hawthorn_hedgerow_a_spring", "Trunk", bark, "Crown", blossom);
+        Pair("HawthornC", "hawthorn_hedgerow_gnarled_c_spring", "Trunk", bark, "Crown", blossom);
+        AssetDatabase.SaveAssets();
+        Debug.Log("WOODLAND_ASSETS_BORDERS_PASS");
+
+        void Pair(string prefab, string model, string solid, Material first, string leaves, Material second)
+        {
+            var meshes = Model("Boundary/" + model + ".fbx");
+            if (meshes.Length != 2 || meshes.Any(m => !m.HasVertexAttribute(VertexAttribute.Color)))
+                throw new InvalidOperationException("Check colour channels in " + model);
+            var root = new GameObject(prefab);
+            try
+            {
+                Part(root.transform, meshes.Single(m => m.name == solid), first);
+                Part(root.transform, meshes.Single(m => m.name == leaves), second);
+                PrefabUtility.SaveAsPrefabAsset(root, Shared + prefab + ".prefab", out bool saved);
+                if (!saved) throw new InvalidOperationException("Failed to save " + prefab);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+    }
 }
 #endif

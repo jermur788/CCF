@@ -16,6 +16,7 @@ public sealed class WoodlandFloor : MonoBehaviour
     ScenarioOneManager scenario;
     Mesh surface;
     WoodlandScatter scatter;
+    WoodlandBanks banks;
     int approachRevision = -1;
     float width;
     bool headland;
@@ -94,6 +95,8 @@ public sealed class WoodlandFloor : MonoBehaviour
 
     void Rebuild()
     {
+        banks?.Remove();
+        banks = new WoodlandBanks(transform);
         planks.Clear();
         extent = Vector2.zero;
         Transform forecourt = null;
@@ -108,7 +111,7 @@ public sealed class WoodlandFloor : MonoBehaviour
                 extent = new Vector2(part.lossyScale.x, part.lossyScale.z) * .5f;
             }
             else if (part.name == "Approach Ground") forecourt = part;
-            else if (part != ground && part.name != "Scenario One V2 Headland") return;
+            else if (part != ground && part.name != "Scenario One V2 Headland" && !banks.Dress(part)) return;
             if (part.TryGetComponent<Renderer>(out var renderer)) renderer.forceRenderingOff = true;
         }
 
@@ -119,6 +122,10 @@ public sealed class WoodlandFloor : MonoBehaviour
             if (root.name == "Stand Approach")
                 foreach (Transform child in root.transform) Read(child);
         }
+
+        // The generated headland is parented to the scenario, unlike the path.
+        var pad = headland ? GameObject.Find("Scenario One V2 Headland") : null;
+        if (pad) Read(pad.transform);
 
         var positions = new List<Vector3>();
         var uv = new List<Vector2>();
