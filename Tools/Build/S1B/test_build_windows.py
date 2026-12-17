@@ -119,6 +119,8 @@ MOCK_UNITY = (
     "os.makedirs(os.path.join(out,'CCF_Data'),exist_ok=True)\n"
     "open(os.path.join(out,'CCF_Data','globalgamemanagers'),'w').write(seen_settings)\n"
     "if mode=='leakid': open(os.path.join(out,'CCF_Data','level0'),'wb').write(b'x'*5000000+'Mock-Account-Name'.encode('utf-16-le'))\n"
+    "if mode=='account': open(os.path.join(out,'CCF_Data','level0'),'wb').write(b'\\xff\\x00Owner: FoxGlove7\\x00')\n"
+    "if mode=='foreign': open(os.path.join(out,'CCF_Data','level0'),'wb').write(b'!'+'Q:/USERS/Example'.encode('utf-16-be'))\n"
     "if mode=='leakpath': open(os.path.join(out,'CCF_Data','level0'),'w').write('from '+proj+'/Assets')\n"
     "open(os.path.join(out,'CCF.exe'),'w').write('exe'); open(os.path.join(out,'UnityPlayer.dll'),'w').write('dll')\n"
     "os.makedirs(os.path.join(out,'CCF_BurstDebugInformation_DoNotShip'),exist_ok=True)\n"
@@ -242,6 +244,22 @@ def main():
         check(not (proj / "Assets/ForestPrototype/Editor/WindowsCandidateBuilder.cs").exists(), "staged builder removed after a failed build")
         p = build("--sequence", "B03", mode="nomarker")
         check(p.returncode != 0 and "Missing build success marker" in p.stderr, "missing success marker reported")
+        for seq, mode in (("B97", "account"), ("B98", "foreign")):
+            p = build("--sequence", seq, mode=mode, environ=dict(env, CCF_PRIVATE_TERMS="foxglove7"))
+            check(p.returncode != 0 and "account ID or local path" in p.stderr, "reject " + mode)
+        import private_ids as guard
+        import io
+        for enc in ("utf-8", "utf-16-le", "utf-16-be"):
+            for prefix in (b"", b"!"):
+                for word in ("FENNEL", "/HoMe/", "/run/media/", "/mnt/c/", "Z:\\UsErs\\", "/Users/", "/media/"):
+                    payload = prefix + b"!" * 30 + word.encode(enc)
+                    previous = guard.CHUNK
+                    try:
+                        guard.CHUNK = 32
+                        check(guard.search(io.BytesIO(payload), guard.needles({"account test": "fennel"})),
+                              "privacy boundary " + enc + " " + word)
+                    finally:
+                        guard.CHUNK = previous
         for sequence, mode, label in (("B95", "leakid", "organizationId"), ("B96", "leakpath", "local path")):
             p = build("--sequence", sequence, mode=mode)
             check(p.returncode != 0 and "account ID or local path in the Player" in p.stderr and "level0 (" + label in p.stderr

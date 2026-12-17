@@ -21,8 +21,7 @@ $CCF_ART_PACK_DIR; only the required files are installed into the gitignored
 Assets/InnerverseInteractive. The pack identity and the tooling sources are recorded in
 build-identity.json / package-manifest.json.
 
-Output defaults to ZX20 substantial-data storage:
-  /media/jer/ZX20/CCF-Builds/S1B/CCF-S1-<date>-<sequence>-<sha7>-Linux-x64/
+Output defaults to the local build store.
 """
 import argparse
 import datetime
@@ -41,8 +40,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import art_pack  # noqa: E402  (sibling module; explicit local art-pack dependency check)
 import private_ids  # noqa: E402  (sibling module; keeps account IDs and local paths out of the Player)
 
-DEFAULT_UNITY = "/media/jer/ZX20/Unity/6000.6.0f1/Editor/Unity"
-DEFAULT_OUTPUT_ROOT = "/media/jer/ZX20/CCF-Builds/S1B"
+DEFAULT_UNITY = str(Path.home() / "Unity/Hub/Editor/6000.6.0f1/Editor/Unity")
+DEFAULT_OUTPUT_ROOT = str(Path.home() / "CCF-Builds/S1B")
 STAGE = "Assets/ForestPrototype"
 BUILDER_STAGE = STAGE + "/Editor"   # Editor assembly: UnityEditor.Build types do not exist in the player assembly
 TOOLING_FILES = ["Tools/Build/S1B/build_linux.py", "Tools/Build/S1B/art_pack.py", "Tools/Build/S1B/private_ids.py",
@@ -101,7 +100,7 @@ def output_dir_for(output_root, build_id):
 
 def unity_command(unity, project, log):
     return [str(unity), "-batchmode", "-nographics", "-projectPath", str(project),
-            "-job-worker-count", "2", "-executeMethod", "LinuxPlayerBuilder.Build", "-logFile", str(log)]
+            "-job-worker-count", "2", "-desiredWorkerCount", "1", "-executeMethod", "LinuxPlayerBuilder.Build", "-logFile", str(log)]
 
 
 def validate_output(out):
@@ -134,7 +133,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--project", default=str(Path(__file__).resolve().parents[3]), help="project root (default: this repo)")
     p.add_argument("--unity", default=DEFAULT_UNITY)
-    p.add_argument("--output-root", default=DEFAULT_OUTPUT_ROOT, help="build root (default: ZX20 CCF-Builds)")
+    p.add_argument("--output-root", default=DEFAULT_OUTPUT_ROOT, help="build root (default: local CCF-Builds)")
     p.add_argument("--date", default=datetime.datetime.now(ZoneInfo("Europe/Dublin")).strftime("%Y%m%d"))
     p.add_argument("--sequence", default="L01")
     p.add_argument("--smoke", action="store_true", help="stage the diagnostic StandalonePlayerSmoke; not a tester package")
@@ -263,16 +262,16 @@ def main():
             backups.mkdir(exist_ok=True)
             shutil.move(str(folder), str(backups / folder.name))
     (out / "build-identity.json").write_text(json.dumps(identity, indent=2) + "\n")
-    leaks = private_ids.scan_folder(out, {**ids, **private_ids.paths(
+    manifest = manifest_for(out)
+    manifest["identity"] = identity
+    manifest_file = out / "package-manifest.json"
+    manifest_file.write_text(json.dumps(manifest, indent=2) + "\n")
+    leaks = private_ids.scan_folder(out, {**ids, **private_ids.local_terms(licences), **private_ids.paths(
         Path.home(), root, a.output_root, Path(shutil.which(a.unity) or a.unity).resolve().parent)})
     if leaks:
         result.update(status="FAIL", reason="account ID or local path in the Player: " + ", ".join(leaks[:20]))
         print(json.dumps(result, indent=2))
         return 1
-    manifest = manifest_for(out)
-    manifest["identity"] = identity
-    manifest_file = out / "package-manifest.json"
-    manifest_file.write_text(json.dumps(manifest, indent=2) + "\n")
     result.update(status="PASS", output=detail, files=len(manifest["files"]),
                   manifest=str(manifest_file), manifest_sha256=sha256(manifest_file),
                   binary=LINUX_BINARY, executable=os.access(out / LINUX_BINARY, os.X_OK))

@@ -3,10 +3,17 @@
 Unity copies organizationId and cloudProjectId from ProjectSettings.asset into every Player (globalgamemanagers). The
 organisation ID is made from the account holder's name. The wrappers blank both values while Unity builds and then put the
 original file back, so the tracked settings never change. No ID is written in this file or printed."""
+import argparse
+import getpass
+import io
+import os
 import re
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 SETTINGS = "ProjectSettings/ProjectSettings.asset"
-FIELDS = re.compile(rb"(?m)^(  (organizationId|cloudProjectId):[ \t]*)([^\s#][^\r\n]*?)([ \t]*\r?)$")
+FIELDS = re.compile(rb"(?m)^(  (organizationId|cloudProjectId|accountId|userId|unityProjectId):[ \t]*)([^\s#][^\r\n]*?)([ \t]*\r?)$")
 CHUNK = 4 * 1024 * 1024
 
 
@@ -32,37 +39,140 @@ def paths(*folders):
     return {"local path %d" % i: str(f) for i, f in enumerate(folders, 1) if len(str(f)) > 4}
 
 
-def needles(terms):
-    """Each term as Unity might store it: UTF-8 or UTF-16, with either slash. Lower case, like the data searched."""
-    result = {}
-    for label, text in terms.items():
-        for form in {text, text.replace("/", "\\")}:
-            result[form.lower().encode("utf-8")] = label
-            result[form.lower().encode("utf-16-le")] = label
+
+def local_terms(licences=None):
+    """No network lookups. Only identity fields, never licence keys or credentials."""
+    def git(*args):
+        return subprocess.run(["git", *args], capture_output=True, text=True).stdout.strip()
+
+    login = git("config", "user.name")
+    mail = git("config", "user.email").partition("@")[0]
+    accounts = {getpass.getuser(), Path.home().name, login, mail, os.getenv("GITHUB_ACTOR", "")}
+    accounts.update(re.findall(r"[\w-]+", login + " " + mail))
+    remote = git("remote", "get-url", "origin")
+    owner = re.search(r"github\.com[:/]([^/]+)/", remote, re.I)
+    if owner:
+        accounts.add(owner[1])
+    hosts = Path.home() / ".config/gh/hosts.yml"
+    if hosts.is_file():
+        accounts.update(re.findall(r"(?m)^\s+user:\s*([\w-]+)", hosts.read_text()))
+    accounts.discard("")
+    result = {"account %d" % i: value for i, value in enumerate(sorted(accounts))}
+    for folder in filter(None, [licences, Path.home()/".config/unity3d/Unity/licenses",
+                                Path.home()/".var/app/com.unity.UnityHub/config/unity3d/Unity/licenses"]):
+        for xml in Path(folder).glob("*.xml"):
+            for node in ET.parse(xml).iter():
+                if node.tag.split("}")[-1] in ("User", "Organization", "Project") and node.get("Id"):
+                    result["Unity ID %d" % len(result)] = node.get("Id")
+    for value in os.getenv("CCF_PRIVATE_TERMS", "").splitlines():
+        if value.strip():
+            result["extra %d" % len(result)] = value.strip()
     return result
 
 
-def search(stream, wanted):
-    """Labels of the terms found in a binary stream. Reads in pieces, with an overlap so a term cannot hide on a join."""
-    found, tail = set(), b""
-    overlap = max(map(len, wanted), default=1) - 1
-    while block := stream.read(CHUNK):
-        data = tail + block.lower()
-        found.update(label for needle, label in wanted.items() if needle in data)
-        tail = data[-overlap:] if overlap else b""
-    return found
+# Literal, terminated upstream source names. Only exempt their internal directory
+# component, never nearby bytes or a match for the actual host's identifiers.
+SOURCE_PATHS = {
+    "included-assets.txt": [f"Packages/com.unity.inputsystem/InputSystem/Runtime/Plugins/Users/{s}.cs\n"
+                            for s in ("InputUser", "InputUserAccountHandle", "InputUserSettings")],
+    "UnityPlayer.dll": ["C:\\build\\output\\unity\\unity\\Modules\\Video\\Public\\Media\\VP8\\" + s + "\0"
+                        for s in ("VP8VideoMedia.cpp", "VorbisUtils.cpp")],
+    "UnityPlayer.so": ["./Modules/Video/Public/Media/VP8/" + s + "\0"
+                       for s in ("VP8VideoMedia.cpp", "VorbisUtils.cpp")],
+}
+ROOTS = ("/home/", "/media/", "/mnt/", "/users/", "/documents and settings/", "/wsl$/", "/wsl.localhost/")
+
+
+def needles(terms):
+    result = {}
+    for label, value in list(terms.items()) + [("host path", s) for s in ROOTS]:
+        for enc in ("utf-8", "utf-16-le", "utf-16-be"):
+            result[value.lower().replace("\\", "/").encode(enc)] = (label, enc)
+    return result
+
+
+def boundary(data, at, size, before, short):
+    start = at - size if before else at
+    if start < 0 or start >= len(data):
+        return True
+    b = data[start:start+size].strip(b"\0")
+    if not b:
+        return True
+    if short and not all(c in b" \t\n\r,.;:()[]{}<>\"'=/\\-" for c in b):
+        return False
+    return not b.isalnum() and b != b"_"
+
+
+def search(stream, wanted, name=""):
+    """Overlap for complete terms, both word boundaries and exact exceptions."""
+    found = set()
+    margin = max(256, max(map(len, wanted), default=0) + 4)
+    tail = b""
+    while True:
+        block = stream.read(CHUNK)
+        raw = tail + block
+        data = raw.lower().replace(b"\\", b"/")
+        limit = len(data) - margin if block else len(data)
+        for needle, (label, enc) in wanted.items():
+            if label in found:
+                continue
+            start = 0
+            while (at := data.find(needle, start)) >= 0 and at < limit:
+                start = at + 1
+                if tail and at < len(tail) - margin:
+                    continue
+                if label.startswith("account "):
+                    width = 1 if enc == "utf-8" else 2
+                    short = len(needle) <= 4 * width
+                    # Tiny logins in packed textures can even sit between two
+                    # punctuation bytes. Require a readable neighbouring run
+                    # or a field delimiter, whitespace or stream edge.
+                    if short and width == 1 and at and at+len(needle) < len(data):
+                        sides = data[at-1:at] + data[at+len(needle):at+len(needle)+1]
+                        if not any(c in b"\0 \t\n\r" for c in sides) and not all(
+                                32 <= c <= 126 for c in data[max(0,at-4):at+len(needle)+4]):
+                            continue
+                    if not (boundary(data, at, width, True, short)
+                            and boundary(data, at+len(needle), width, False, short)):
+                        continue
+                if label == "host path" and enc == "utf-8":
+                    exempt = False
+                    for source in SOURCE_PATHS.get(name, ()):
+                        offset = source.lower().replace("\\", "/").find(needle.decode())
+                        pos = at - offset
+                        if offset >= 0 and pos >= 0 and raw.startswith(source.encode(), pos) and (
+                                not pos or raw[pos-1] in (0, 10)):
+                            print("Privacy exception: Unity source reference", name, source.rstrip("\0\n"))
+                            exempt = True
+                            break
+                    if exempt:
+                        continue
+                found.add(label)
+                break
+        if not block:
+            return found
+        tail = raw[-2*margin:]
 
 
 def scan_folder(folder, terms):
-    """["relative path (label)"] for every hit in a folder, including hits in file names."""
     wanted, hits = needles(terms), []
-    if not wanted:
-        return hits
     for path in sorted(Path(folder).rglob("*")):
-        name = str(path.relative_to(folder))
-        found = {label for needle, label in wanted.items() if needle in name.lower().encode("utf-8")}
-        if path.is_file():
+        name = path.relative_to(folder).as_posix()
+        if search(io.BytesIO(name.encode()), wanted):
+            hits.append("[private file name]")
+        elif path.is_file():
             with path.open("rb") as stream:
-                found |= search(stream, wanted)
-        hits.extend("%s (%s)" % (name, label) for label in sorted(found))
+                hits.extend("%s (%s)" % (name, label) for label in sorted(search(stream, wanted, name)))
     return hits
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    args = parser.parse_args()
+    if not args.folder.is_dir():
+        parser.error("Expected a payload directory")
+    root = Path(__file__).resolve().parents[3]
+    hits = scan_folder(args.folder, {**read((root / SETTINGS).read_bytes()), **local_terms(), **paths(root, Path.home())})
+    print("Privacy hits:", len(hits))
+    sys.exit(bool(hits))

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bounded, Unity-free tests for the Linux Player build/smoke tooling.
 
-Uses a disposable mock project + mock Unity/Player executables under ZX20/CCF-Temp.
+Uses a disposable mock project + mock Unity/Player executables under the system temporary directory.
 Never launches Unity and never fabricates a real Linux build: it only exercises the
 orchestrator's control flow, path/id generation, output validation and failure paths.
 
@@ -20,7 +20,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 S1B = Path(__file__).resolve().parent
-ROOT_STORE = Path("/media/jer/ZX20")
 checks = 0
 
 
@@ -54,7 +53,7 @@ def mock_script(path, body):
 
 
 def main():
-    scratch = Path(tempfile.mkdtemp(prefix="linux-tooling-test-", dir=ROOT_STORE / "CCF-Temp"))
+    scratch = Path(tempfile.mkdtemp(prefix="linux-tooling-test-"))
     # Unity (and the tool's preflight) need a socket-capable TMPDIR; the exFAT scratch drive is not one.
     sockdir = tempfile.mkdtemp(prefix="ccf-sock-", dir=os.environ.get("XDG_RUNTIME_DIR") or "/tmp")
     os.environ["TMPDIR"] = sockdir
@@ -113,7 +112,7 @@ def main():
             "    open(log,'w').write('error CS mock\\n'); sys.exit(7)\n"
             "out=os.environ.get('CCF_BUILD_OUTPUT','')\n"
             "if log: open(log,'w').write(('S1B_LINUX_BUILD_PASS mock\\n' if mode!='nooutput' else 'nothing\\n') + 'LICENCE_SEEN '+licence_seen+'\\n')\n"
-            "if mode in ('ok','leakid','leakpath'):\n"
+            "if mode in ('ok','leakid','leakpath','badname','media'):\n"
             "    os.makedirs(os.path.join(out,'CCF_Data'),exist_ok=True)\n"
             "    settings=os.path.join(proj,'ProjectSettings/ProjectSettings.asset')\n"
             "    seen=open(settings).read() if os.path.exists(settings) else ''\n"
@@ -123,6 +122,8 @@ def main():
             "    open(os.path.join(out,'UnityPlayer.so'),'w').write('so')\n"
             "    backup=os.path.join(out,'CCF_BackUpThisFolder_ButDontShipItWithYourGame'); os.makedirs(backup)\n"
             "    open(os.path.join(backup,'names.txt'),'w').write(proj)\n"
+            "    if mode=='badname': open(os.path.join(out,'CCF_Data','FoxGlove7.bin'),'wb').close()\n"
+            "    if mode=='media': open(os.path.join(out,'CCF_Data','code.dll'),'wb').write(b'x'+('/MeDia/fiction').encode('utf-16-le'))\n"
             "    if mode=='leakpath': open(os.path.join(out,'CCF_Data/code.dll'),'w').write(proj)\n"
             "os.makedirs(os.path.join(os.environ['XDG_CONFIG_HOME'],'unity3d'),exist_ok=True)\n"
             "sys.exit(0)\n"))
@@ -149,6 +150,10 @@ def main():
               and "Tools/Build/S1B/LinuxPlayerBuilder.cs" in ident["toolingSource"]["files"], "tooling source recorded in the build identity")
         check(ident["artPack"] == {"verified": False, "reason": "--no-art-pack-check"}, "skipped art-pack check is recorded as unverified")
 
+        for seq, mode in (("L08", "badname"), ("L09", "media")):
+            p = subprocess.run([sys.executable, str(S1B / "build_linux.py"), *base, "--sequence", seq],
+                               capture_output=True, text=True, env=dict(env, MOCK_MODE=mode, CCF_PRIVATE_TERMS="foxglove7"))
+            check(p.returncode == 1 and "account ID or local path" in p.stdout, "reject " + mode)
         seen = (built / "CCF_Data/globalgamemanagers").read_text()
         check(seen == "  cloudProjectId: \n  organizationId: \n  cloudEnabled: 0\n"
               and (proj / "ProjectSettings/ProjectSettings.asset").read_text() == settings,

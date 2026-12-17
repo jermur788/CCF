@@ -94,7 +94,7 @@ def main():
  try:
   # Unity copies these IDs into the Player. 'original' puts the tracked file back below.
   if ids:(root/private_ids.SETTINGS).write_bytes(private_ids.blank(settings))
-  code=subprocess.run([args.unity,'-batchmode','-nographics','-projectPath',str(root),'-job-worker-count','2','-executeMethod','WindowsCandidateBuilder.Build','-logFile',str(log)],cwd=root,env=env,timeout=5400).returncode
+  code=subprocess.run([args.unity,'-batchmode','-nographics','-projectPath',str(root),'-job-worker-count','2','-desiredWorkerCount','1','-executeMethod','WindowsCandidateBuilder.Build','-logFile',str(log)],cwd=root,env=env,timeout=5400).returncode
  finally:
   for f in [target,Path(str(target)+'.meta'),stamp,Path(str(stamp)+'.meta'),smoke,Path(str(smoke)+'.meta')]:f.unlink(missing_ok=True)
   changed=[rel for rel,data in original.items() if (root/rel).read_bytes()!=data]
@@ -133,10 +133,8 @@ def main():
   terms=font_notice.read_text().split('\nUnmodified source: ',1)[0].rstrip()
   (notices/font_notice.name).write_text(terms+'\n')
  (notices/'AssetCredits.txt').write_text('Ultimate Nature – Starter by Innerverse Interactive: locally licensed Unity Asset Store pack, embedded only. See RightsAudit.md and the supplied notices for artwork, fonts and runtime terms.\n')
- leaks=private_ids.scan_folder(out,{**ids,**private_ids.paths(Path.home(),root,output_root,Path(shutil.which(args.unity)).resolve().parent)})
- if leaks:raise SystemExit('STOP: account ID or local path in the Player: '+str(leaks[:20]))
  files={str(f.relative_to(out)):dict(bytes=f.stat().st_size,sha256=hashlib.sha256(f.read_bytes()).hexdigest()) for f in sorted(out.rglob('*')) if f.is_file()}
- forbidden=[p for p in files if p.endswith(('.cs','.unitypackage','.ulf','.lic','.save')) or 'forest-save' in p.lower() or 'verification' in p.lower() or any(word in p.lower() for word in ['donotship','dontship','backupthisfolder','performancetestrun']) or p.endswith('.pdb')]
+ forbidden=[p for p in files if p.endswith(('.cs','.unitypackage','.ulf','.lic','.save')) or 'forest-save' in p.lower() or 'verification' in p.lower() or any(word in p.lower() for word in ['donotship','dontship','backupthisfolder','onigwrap','collab-proxy','performancetestrun']) or p.endswith('.pdb')]
  forbidden.extend(p for p in files if p.lower().endswith('.dll') and
                   any(tag in Path(p).name.lower() for tag in ('nunit','test','smoke','diagnostic','unityeditor','codecoverage')))
  if args.strip_unused_runtime:
@@ -153,6 +151,8 @@ def main():
  if forbidden:raise SystemExit('STOP: forbidden tester payload: '+str(forbidden))
  assert (out/'CCF.exe').is_file() and (out/'UnityPlayer.dll').is_file() and (out/'CCF_Data').is_dir()
  (out/'package-manifest.json').write_text(json.dumps(dict(identity=identity,files=files,looseSourceOrSecretsOrSavesFound=False),indent=2)+'\n')
+ leaks=private_ids.scan_folder(out,{**ids,**private_ids.local_terms(licences),**private_ids.paths(Path.home(),root,output_root,Path(shutil.which(args.unity)).resolve().parent)})
+ if leaks:raise SystemExit('STOP: account ID or local path in the Player: '+str(leaks[:20]))
  archive=out.with_suffix('.zip')
  with zipfile.ZipFile(archive,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
   for f in sorted(out.rglob('*')):

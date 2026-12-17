@@ -2,6 +2,7 @@
 
 Run with Python 3.10 or later. No Unity install or extraction is required.
 """
+import io
 import argparse
 import hashlib
 import json
@@ -39,22 +40,7 @@ def sha256(stream):
     return digest.hexdigest()
 
 
-# A home, media or Windows user folder anywhere in the Player. The name after it must look like a real folder, so that
-# text such as "/users/{0}" in a library does not count. Unity records its own Windows build machines as C:\\build.
-HOST_PATH = re.compile(rb"(?<![\w.\-/])/(?:home|media|mnt|Users)/[\w.\-]{2,}/|[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[\w.\-]{2,}")
 NATIVE_PLUGINS = {"lib_burst_generated.dll"}
-
-
-def host_paths(stream):
-    """Host-looking paths in UTF-8 or UTF-16 text anywhere in a file."""
-    found, tail = set(), b""
-    while block := stream.read(private_ids.CHUNK):
-        data = tail + block
-        # Dropping NULs turns UTF-16 Latin text into plain bytes; both readings are checked.
-        for view in (data, data.replace(b"\0", b"")):
-            found.update(match.decode("latin-1") for match in HOST_PATH.findall(view))
-        tail = data[-512:]
-    return found
 
 
 def check_amd64(stream, path):
@@ -67,7 +53,7 @@ def check_amd64(stream, path):
 def verify(archive, commit=None):
     settings = ROOT / private_ids.SETTINGS
     require(settings.is_file(), "Run from a full checkout: the account IDs to search for come from " + private_ids.SETTINGS)
-    wanted = private_ids.needles({**private_ids.read(settings.read_bytes()), **private_ids.paths(Path.home(), ROOT)})
+    wanted = private_ids.needles({**private_ids.read(settings.read_bytes()), **private_ids.local_terms(), **private_ids.paths(Path.home(), ROOT)})
     with archive.open("rb") as stream:
         checksum = sha256(stream)
     sidecar = archive.with_suffix(".zip.sha256").read_text(encoding="utf-8").strip()
@@ -77,6 +63,7 @@ def verify(archive, commit=None):
         names = package.namelist()
         require(len(names) == len({n.casefold() for n in names}), "Duplicate archive path")
         for name in names:
+            require(not private_ids.search(io.BytesIO(name.encode()), wanted), "Private ZIP file name")
             require(not stat.S_ISLNK(package.getinfo(name).external_attr >> 16), "Link in ZIP " + name)
             require(name.startswith(root) and "\\" not in name and ":" not in name
                     and ".." not in PurePosixPath(name).parts and str(PurePosixPath(name)) == name,
@@ -116,15 +103,12 @@ def verify(archive, commit=None):
             with package.open(root + name) as f:
                 require(sha256(f) == info["sha256"], "SHA-256 mismatch " + name)
             with package.open(root + name) as f:
-                private = private_ids.search(f, wanted)
+                private = private_ids.search(f, wanted, name)
             require(not private, "Account ID or local path (%s) in %s" % (", ".join(sorted(private)), name))
-            with package.open(root + name) as f:
-                paths = host_paths(f)
-            require(not paths, "Local path in " + name + ": " + str(len(paths)) + " found")
             # Managed code is under Managed. Anything else here came from a package's native plug-in folder.
             if lower.startswith("ccf_data/plugins/") and path.suffix.casefold() == ".dll":
                 require(path.name in NATIVE_PLUGINS, "Unexpected native plug-in " + name)
-            require("onigwrap" not in lower, "Editor-only native library " + name)
+            require("onigwrap" not in lower and "collab-proxy" not in lower, "Editor-only native library " + name)
 
         with package.open(root + "package-manifest.json") as f:
             require(not private_ids.search(f, wanted), "Account ID or local path in package-manifest.json")
@@ -165,6 +149,7 @@ def verify(archive, commit=None):
         print(" | ".join(result))
         print("Verified", len(files), "files, including", sum(name.endswith(".dll") and
               name.startswith("CCF_Data/Managed/") for name in files), "managed assemblies")
+        print("Privacy hits: 0")
         print("WOODLAND_WINDOWS_ARCHIVE_PASS")
 
 
