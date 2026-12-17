@@ -49,6 +49,11 @@ public sealed class ForestStartingStand : MonoBehaviour
     public float PathCorridorRadiusMeters => pathCorridorRadiusMeters;
     public float ClearingRadiusMeters => clearingRadiusMeters;
 
+    // Only the opening menu opts in, before activating the scene object.
+    // Other scenes and explicit Generate calls still finish synchronously.
+    internal bool DeferOpeningPlanting { get; set; }
+    internal IEnumerator<float> OpeningPlanting { get; private set; }
+
     private void Awake()
     {
         if (GetComponent<ScenarioOneHeadlandPresentation>() == null)
@@ -67,7 +72,10 @@ public sealed class ForestStartingStand : MonoBehaviour
             ecology.StandApproachExpected = true;
             ecology.ApplyStandGeometry(StandGeometryPolicy.NewGameModelForSession);
         }
-        Generate();
+        if (DeferOpeningPlanting && ecology && ecology.StandGeometryModelVersion == StandGeometryModel.Enlarged80)
+            OpeningPlanting = GenerateEnlarged80(FindAnyObjectByType<ForestTreeSpawner>(), ecology);
+        else
+            Generate();
     }
 
     [ContextMenu("Regenerate starting stand (dev)")]
@@ -82,7 +90,8 @@ public sealed class ForestStartingStand : MonoBehaviour
         }
         if (ecology.StandGeometryModelVersion == StandGeometryModel.Enlarged80)
         {
-            GenerateEnlarged80(spawner, ecology);
+            using var planting = GenerateEnlarged80(spawner, ecology);
+            while (planting.MoveNext()) { }
             return;
         }
 
@@ -176,7 +185,7 @@ public sealed class ForestStartingStand : MonoBehaviour
     // Neighbourhood-sensitive starting DBH is evaluated against the FULL enlarged occupancy, so the former
     // +-20 m property edge leaves no artificial ring of released trees inside the stand: positions and identity
     // are preserved, obsolete edge biology is not.
-    private void GenerateEnlarged80(ForestTreeSpawner spawner, ForestEcologyController ecology)
+    private IEnumerator<float> GenerateEnlarged80(ForestTreeSpawner spawner, ForestEcologyController ecology)
     {
         int corePerAxis = Mathf.Max(2, latticePerAxis);
         int perAxis = 2 * corePerAxis - 1;
@@ -271,6 +280,10 @@ public sealed class ForestStartingStand : MonoBehaviour
         for (int i = 0; i < outerSlots.Count; i++)
             occupied[outerSlots[i].r, outerSlots[i].c] = !outerOmitted.Contains(i);
 
+        // Preserve the exact core/outer traversal and finish every stem before
+        // either ecological pass. Progress is based on occupied slots.
+        int living = coreLiving + outerSlots.Count - outerOmitted.Count;
+        const int batchSize = 128;
         int spawned = 0;
         var species = spawner.DefaultSpecies;
         for (int i = 0; i < coreSlots.Count; i++)
@@ -280,6 +293,7 @@ public sealed class ForestStartingStand : MonoBehaviour
             var slot = coreSlots[i];
             SpawnPlanted(spawner, species, slot.id, slot.position, CountNeighbours(occupied, slot.r + offset, slot.c + offset, spacing, neighbourScanRadiusMeters));
             spawned++;
+            if (spawned % batchSize == 0) yield return (float)spawned / living;
         }
         int outerSpawned = 0;
         for (int i = 0; i < outerSlots.Count; i++)
@@ -289,9 +303,11 @@ public sealed class ForestStartingStand : MonoBehaviour
             var slot = outerSlots[i];
             SpawnPlanted(spawner, species, slot.id, slot.position, CountNeighbours(occupied, slot.r, slot.c, spacing, neighbourScanRadiusMeters));
             spawned++;
+            if (spawned % batchSize == 0) yield return (float)spawned / living;
             outerSpawned++;
         }
 
+        yield return 1f;
         ecology.InvalidateCompetition();
         ecology.RecomputeCanopy();
         ecology.RecomputeSeedRain();

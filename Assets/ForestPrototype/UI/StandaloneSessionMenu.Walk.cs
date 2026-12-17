@@ -7,7 +7,6 @@ using UnityEngine.UIElements;
 public sealed partial class StandaloneSessionMenu
 {
     private const string OpeningPicture = "CcfOpeningTitle";
-    private const float OpeningSeconds = 2.5f;
     private const float OpeningFadeSeconds = 0.6f;
 
     public static readonly string[][] WalkControls =
@@ -21,11 +20,11 @@ public sealed partial class StandaloneSessionMenu
     };
 
     private VisualElement opening;
+    private VisualElement progressFill;
 
     private static GameObject deferredStand;
 
-    // Planting runs synchronously in ForestStartingStand.Awake. Hold the whole
-    // state object so its siblings still see the normal Awake / Start order.
+    // Let UI Toolkit draw before the costly stand activation and planting.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void HoldStandForTitle()
     {
@@ -52,6 +51,58 @@ public sealed partial class StandaloneSessionMenu
         else Debug.LogWarning("CCF_OPENING_PICTURE_MISSING");
         root.Add(opening);
 
+        var track = new VisualElement();
+        track.style.position = Position.Absolute;
+        track.style.backgroundColor = new Color(.035f, .07f, .06f, .85f);
+        progressFill = new VisualElement();
+        progressFill.style.backgroundColor = (Color)new Color32(242, 212, 114, 255);
+        progressFill.style.height = Length.Percent(100);
+        track.Add(progressFill);
+        opening.Add(track);
+        // Same centred scale-and-crop as the 2560 x 1440 picture.
+        opening.RegisterCallback<GeometryChangedEvent>(change =>
+        {
+            var size = change.newRect.size;
+            float scale = Mathf.Max(size.x / 2560, size.y / 1440);
+            track.style.left = size.x / 2 + (438 - 1280) * scale;
+            track.style.top = size.y / 2 + (1155 - 720) * scale;
+            track.style.width = 580 * scale;
+            track.style.height = 16 * scale;
+        });
+        Progress(4);
+    }
+
+    private void Progress(float percent)
+    {
+        progressFill.style.width = Length.Percent(percent);
+    }
+
+    private IEnumerator PlantOpeningStand()
+    {
+        var stand = deferredStand.GetComponent<ForestStartingStand>();
+        stand.DeferOpeningPlanting = true;
+        deferredStand.SetActive(true);
+        var scenario = deferredStand.GetComponent<ScenarioOneManager>();
+        var ui = deferredStand.GetComponent<ScenarioOneUiRoot>();
+        // Start takes the baseline snapshot. It must see the complete forest.
+        if (scenario) scenario.enabled = false;
+        if (ui) ui.enabled = false;
+        Progress(18);
+        yield return null;
+        using var planting = stand.OpeningPlanting;
+        while (planting != null && planting.MoveNext())
+        {
+            Progress(18 + 57 * planting.Current);
+            yield return null;
+        }
+        // The after-scene bootstrap couldn't see ecology while it was inactive.
+        if (!FindAnyObjectByType<ScenarioProtectionVisuals>())
+            new GameObject("Scenario protection visuals").AddComponent<ScenarioProtectionVisuals>();
+        Progress(81);
+        if (scenario) scenario.enabled = true;
+        yield return null;
+        Progress(87);
+        if (ui) ui.enabled = true;
     }
 
     private IEnumerator PlayOpeningScreen()
@@ -63,14 +114,16 @@ public sealed partial class StandaloneSessionMenu
                 if (root != walker.gameObject && !root.GetComponent<Light>()) root.SetActive(false);
         }
         if (walker) walker.enabled = false;
+        var saveController = FindAnyObjectByType<ForestSaveController>(FindObjectsInactive.Include);
+        bool allowSave = saveController && saveController.enabled && !RackSession.Requested;
+        if (saveController) saveController.enabled = false;
         Camera view = Camera.main;
         int layers = view ? view.cullingMask : 0;
         if (view) view.cullingMask = 0;
         yield return null;
+        Progress(8);
         yield return null;
         Debug.Log("CCF_OPENING_SCREEN_SHOWN picture=" + (opening.style.backgroundImage.value.texture != null));
-        float shown = Time.realtimeSinceStartup;
-        if (view) view.cullingMask = layers;
         if (RackSession.Requested)
         {
             player = walker;
@@ -78,26 +131,36 @@ public sealed partial class StandaloneSessionMenu
             while (!bridge.Ready) yield return null;
         }
         else if (deferredStand)
-        {
-            deferredStand.SetActive(true);
-            // The after-scene bootstrap couldn't see ecology while it was inactive.
-            if (!FindAnyObjectByType<ScenarioProtectionVisuals>())
-                new GameObject("Scenario protection visuals").AddComponent<ScenarioProtectionVisuals>();
-        }
-        if (walker) walker.enabled = true;
+            yield return PlantOpeningStand();
+        Progress(91);
         var cardScroll = document.rootVisualElement.Q<ScrollView>(className: "session-scroll");
         yield return StartCoroutine(OpenStartupWhenReady());
         if (IsOpen)
         {
-            while (Time.realtimeSinceStartup - shown < OpeningSeconds) yield return null;
+            // Open recorded our temporary input guards. Restore them only
+            // when Close hands control to the player after the fade.
+            playerWasEnabled = walker != null;
+            savesWereEnabled = allowSave;
+            Progress(96);
+            if (view) view.cullingMask = layers;
+            yield return new WaitForEndOfFrame();
+            Progress(100);
+            yield return null;
             // The card and its dimmed backdrop belong to the pause menu; only the picture should fade.
             cardScroll.style.display = DisplayStyle.None;
             document.rootVisualElement.style.backgroundColor = Color.clear;
-            for (float faded = 0f; faded < OpeningFadeSeconds; faded += Mathf.Min(Time.unscaledDeltaTime, 0.05f))
+            float start = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - start < OpeningFadeSeconds)
             {
-                opening.style.opacity = 1f - faded / OpeningFadeSeconds;
+                opening.style.opacity = 1f - (Time.realtimeSinceStartup - start) / OpeningFadeSeconds;
                 yield return null;
             }
+        }
+        else
+        {
+            if (walker) walker.enabled = true;
+            if (allowSave) saveController.enabled = true;
+            if (view) view.cullingMask = layers;
         }
         Close();
         opening.RemoveFromHierarchy();
