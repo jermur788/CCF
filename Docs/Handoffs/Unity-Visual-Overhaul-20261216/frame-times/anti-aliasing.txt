@@ -1,0 +1,35 @@
+PASS pinned Editor with graphics
+PASS normal startup
+PASS fresh walking scene
+PASS Enlarged80 with 1344 stems
+GPU NVIDIA GeForce GTX 980M Vulkan quality=PC vSync=0 target=-1
+WORLD A0E0B2A51CC9274A
+MODELS SS_Plantation_FirstThinning_02=538 SS_Plantation_Pole_02=806
+SUBJECT P0910 height=11.9738951 dbh=15.5670033 crown=2.13004065
+PASS pose FX-01-stand
+PASS pose FX-02-canopy
+PASS pose FX-03-floor
+PASS pose FX-04-edge
+PASS pose FX-05-bark
+PASS pose FX-07-interior
+PASS pose FX-11-shade
+PASS FX-path one URP camera render per measured and warmup frame
+TIMING FX-path n=180 mean=14.99ms median=13.86ms p95=23.78ms fps=66.7
+PASS FX-crowns one URP camera render per measured and warmup frame
+TIMING FX-crowns n=180 mean=12.60ms median=11.74ms p95=20.89ms fps=79.4
+PASS FX-edge one URP camera render per measured and warmup frame
+TIMING FX-edge n=180 mean=20.33ms median=18.08ms p95=31.22ms fps=49.2
+PASS pose SM-01-stand
+PASS pose SM-02-canopy
+PASS pose SM-03-floor
+PASS pose SM-04-edge
+PASS pose SM-05-bark
+PASS pose SM-07-interior
+PASS pose SM-11-shade
+PASS SM-path one URP camera render per measured and warmup frame
+TIMING SM-path n=180 mean=15.61ms median=14.31ms p95=24.03ms fps=64.1
+PASS SM-crowns one URP camera render per measured and warmup frame
+TIMING SM-crowns n=180 mean=13.10ms median=11.70ms p95=21.41ms fps=76.3
+PASS SM-edge one URP camera render per measured and warmup frame
+TIMING SM-edge n=180 mean=18.36ms median=17.35ms p95=27.52ms fps=54.5
+PASS no Play Mode errors

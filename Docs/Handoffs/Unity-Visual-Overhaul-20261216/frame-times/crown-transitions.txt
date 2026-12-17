@@ -1,0 +1,38 @@
+PASS pinned Editor with graphics
+PASS normal startup
+PASS fresh walking scene
+PASS Enlarged80 with 1344 stems
+GPU NVIDIA GeForce GTX 980M Vulkan quality=PC vSync=0 target=-1
+WORLD A0E0B2A51CC9274A
+MODELS SS_Plantation_FirstThinning_02=538 SS_Plantation_Pole_02=806
+SUBJECT P0910 height=11.9738951 dbh=15.5670033 crown=2.13004065
+Centre (-0.25, 3.59, -1.74) change at (-0.25, 1.66, -10.91) form SitkaInterior(Clone)
+PASS pose abrupt-1
+PASS pose abrupt-2
+PASS pose abrupt-3
+PASS pose abrupt-4
+PASS pose abrupt-5
+PASS pose abrupt-6
+PASS pose abrupt-7
+PASS pose abrupt-8
+PASS abrupt-path one URP camera render per measured and warmup frame
+TIMING abrupt-path n=180 mean=14.94ms median=13.89ms p95=24.06ms fps=66.9
+PASS abrupt-crowns one URP camera render per measured and warmup frame
+TIMING abrupt-crowns n=180 mean=16.54ms median=13.31ms p95=34.59ms fps=60.5
+PASS abrupt-edge one URP camera render per measured and warmup frame
+TIMING abrupt-edge n=180 mean=20.05ms median=17.84ms p95=32.38ms fps=49.9
+PASS pose fade-1
+PASS pose fade-2
+PASS pose fade-3
+PASS pose fade-4
+PASS pose fade-5
+PASS pose fade-6
+PASS pose fade-7
+PASS pose fade-8
+PASS fade-path one URP camera render per measured and warmup frame
+TIMING fade-path n=180 mean=20.68ms median=16.19ms p95=33.90ms fps=48.4
+PASS fade-crowns one URP camera render per measured and warmup frame
+TIMING fade-crowns n=180 mean=21.89ms median=23.91ms p95=36.64ms fps=45.7
+PASS fade-edge one URP camera render per measured and warmup frame
+TIMING fade-edge n=180 mean=31.96ms median=21.02ms p95=74.10ms fps=31.3
+PASS no Play Mode errors

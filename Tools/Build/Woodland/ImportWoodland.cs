@@ -6,8 +6,9 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
-// Stage in an Editor folder for import only. All writes stay in the new art folder.
+// Stage in an Editor folder for import only. Only Daylight also saves ForestTest.
 public static class ImportWoodland
 {
     const string Root = "Assets/ForestPrototype/Art/WoodlandUpgrade/";
@@ -320,6 +321,9 @@ public static class ImportWoodland
         var sky = AssetDatabase.LoadAssetAtPath<Material>(Root + "Sky/Clouds.mat");
         if (!Camera.main || !sun || !sky) throw new InvalidOperationException("ForestTest lighting inputs");
         Camera.main.clearFlags = CameraClearFlags.Skybox;
+        var view = Camera.main.GetUniversalAdditionalCameraData();
+        view.renderPostProcessing = true;
+        view.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
         RenderSettings.skybox = sky;
         RenderSettings.sun = sun;
         sun.transform.rotation = Quaternion.Euler(48, -114, 0);

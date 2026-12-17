@@ -23,6 +23,23 @@ The file ledger uses portable paths below the workshop or repository root. Priva
 | Sky | [Poly Haven, Kloofendal 48d Partly Cloudy, Pure Sky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky). [2K HDR download](https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kloofendal_48d_partly_cloudy_puresky_2k.hdr) on 17 December 2026 | [Poly Haven licence](https://polyhaven.com/license) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Commercial use permitted. No attribution required. Byte-identical `Art/WoodlandUpgrade/Sky/kloofendal_48d_partly_cloudy_puresky_2k.hdr`, SHA-256 `5244534e9cf5b606f2ff513aa00ddb161b0a4826ffd88a0d3bd03ac29247d198`. Sky only. The scenery on the horizon is in-game geometry. |
 | Moss002 | [ambientCG Moss 002](https://ambientcg.com/view?id=Moss002). See the [archived CC0 materials](#components-of-the-bank-and-shrub-atlases) below. | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The colour and OpenGL normal are byte copies of the verified ZIP members. Both the soil and cushions use them at existing moss sites. |
 
+### Starter pack and typography
+
+The following six assets are all from **UNS** in the register above. They retain the same Standard Unity Asset Store EULA. The table covers installation dependencies, including prefab inputs that may be flattened by the build. All paths start below `Assets/InnerverseInteractive/`. The locally acquired source stays outside version control.
+
+| Source path | SHA-256 | Unity GUID |
+| --- | --- | --- |
+| `Ultimate Nature – Starter/Environment/Props/Logs/Models/UNS_Stump.fbx` | `98bfc4f8b312b9cce901d15ca899d016e966370d7c826090f1dee3955d904c42` | `e019a327afd8a364a8cae984935ca573` |
+| `Ultimate Nature – Starter/Environment/Props/Logs/Prefabs/UNS_Stump.prefab` | `019a06064206d8c47093f496da776f5f97c91949053f50dcefba91bff6ca8ebc` | `3aa54be08e092174ab6b689e524fdf44` |
+| `Ultimate Nature – Starter/Environment/Shared/Palettes/Materials/UNS_Color_Palette.mat` | `c515a745ee2784ae839998bb3f83ab6934124c19c5b5017c16cfeacc424f1e3f` | `b725cacc7387b1f4e991c4bdfcd832c8` |
+| `Ultimate Nature – Starter/Environment/Shared/Palettes/Textures/UNS_Color_Palette.png` | `1c0cd97c3fdfd513686fe0e6d0d5bc7b3619f59a3c753af77f27304bf3cbbfbe` | `7a7b50c8e3f46334b94675bfece2d781` |
+| `Ultimate Nature – Starter/Environment/Vegetation/Mushrooms/Models/UNS_Mushroom_Patch.fbx` | `d4eedf5d96b5b5bdcb58e4c7e19072e7fd6fd14ee00c06c7bd9f0caf37d1fde8` | `27c3f4d36f77dde429372ccba3513837` |
+| `Ultimate Nature – Starter/Environment/Vegetation/Mushrooms/Prefabs/UNS_Mushroom_Patch.prefab` | `eec206edb25e59b64dd48dd28169dfc9207d62fae8c73aab04ec29320aea41c2` | `d0fa3c49b2c9cd84bb5a644c53ef025e` |
+
+The installed six-file set matches the [project manifest](../../../Tools/Build/S1B/art-pack-manifest.json). Its content digest is `440176a0e1c2745eb15bb7d588c7a6e76bdc31fad46d47873324ffc245e918ac`. The complete 97-file pack digest is `f3b387fecd31dba360bcbb7cbd6014af123b92b9246b9a3c95ea67df96e1f5ba`. Neither the example environment nor the demo panorama is required.
+
+The existing [Liberation Serif display font](../../../Assets/ForestPrototype/UI/Resources/Fonts/LiberationSerif-Regular.ttf) is a UI dependency, separate from the art acquisitions. [Liberation Fonts](https://github.com/liberationfonts/liberation-fonts) distributes it under the [SIL Open Font License 1.1](https://openfontlicense.org/open-font-license-official-text/). Font SHA-256 `705903ae1382f0150f115d6f10a30f5b2f3d6ade649c474afe6366c39174fb65`. Original copyright and full licence text are in [the bundled notice](../../../Assets/ForestPrototype/UI/Resources/Fonts/LiberationSerif-LICENSE.txt) and in the Windows Notices directory. There was no font change.
+
 ### Trees input files
 
 | Unity file below `Art/WoodlandUpgrade/` | Workshop file or ZIP member | SHA-256 of input | Source ID |
