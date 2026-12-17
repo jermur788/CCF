@@ -351,7 +351,7 @@ try {
     const orders = staged.pending.filter((o) => o.areaId === 'MA-B');
     ok(accepted.status === 200 && !staged.approved && staged.events.length === start.events.length &&
       orders.length === rack.removals.length && rack.removals.every((r) => orders.some((o) =>
-        o.action === 'Fell' && o.treeId === r.treeId && (year === 0 || !o.reason.includes('proposed Crop Tree')))),
+        o.action === 'Fell' && o.treeId === r.treeId && (year === 0 || o.reason.includes('existing Crop Tree')))),
     'Year ' + year + ': Accept stages only the proposed Pending Fells');
     if (year > 0) {
       const repeat = await extendPreview();
@@ -367,6 +367,23 @@ try {
       if (advanced.status !== 200) throw new Error('Advance failed: ' + advanced.text.slice(0, 300));
     }
   }
+
+  // Replay Year 5, manually retaining two trees that Extend would otherwise remove.
+  await command('api/multi/load', { slot: 'later-thinning', confirmDiscardUnsaved: true });
+  const restored = (await readView()).view;
+  fence = fenceOf(restored);
+  const sourceTrees = livingIn(restored, 'MA-A');
+  await markRivals('MA-A', sourceTrees, sourceTrees.filter((t) => first.crops.includes(t.treeId)), 2, 6);
+  const [crop, habitat] = (await extendPreview()).targets[0].removals;
+  await command('api/multi/crop/mark', { areaId: 'MA-B', treeId: crop.treeId });
+  await command('api/multi/habitat/mark', { areaId: 'MA-B', treeId: habitat.treeId });
+  const revised = await extendPreview();
+  ok(revised.proposedRemovalCount > 0 && !proposedIds(revised).includes(crop.treeId) && !proposedIds(revised).includes(habitat.treeId),
+    'later thinning excludes manually retained Crop and Habitat Trees');
+  const stagedAgain = await command('api/multi/extend-treatment/accept', { sourceRackId: 'MA-A', previewKey: revised.previewKey });
+  const retained = (await readView()).view.areas.find((a) => a.areaId === 'MA-B');
+  ok(stagedAgain.status === 200 && restored.source.ecologicalYear === 5 && retained.cropTreeIds.includes(crop.treeId) &&
+    habitatOf(retained).includes(habitat.treeId), 'later Accept preserves both manual marks');
 
   console.log(`\n${passed} passed, ${failed} failed`);
   exitCode = failed === 0 ? 0 : 1;
