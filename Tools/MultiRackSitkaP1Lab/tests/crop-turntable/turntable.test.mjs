@@ -5,7 +5,7 @@
 // Asserts on src/Ui/multi/map/view25d/turntable.js:
 // - model: competitor ranks are 1..5 in exactly the engine order (the fixture's id order and distance order both differ);
 //   an engine entry without a drawable tree is skipped without renumbering; shares pass through verbatim, absent stays absent;
-// - neighbours: the 9.5 m display radius by xM / zM; felled trees become stumps with no crown fields; a tree missing heightM or
+// - neighbours: the 8 m display radius by xM / zM; felled trees become stumps with no crown fields; a tree missing heightM or
 //   radiusM gets no record; the Crop Tree and competitors are never counted as neighbours; no report -> no model;
 // - rack completeness: racks total / loaded, contextComplete and the caveat trigger, a rack with no items not loaded;
 // - constants: ghost opacities exactly 0.25 / 0.40 / 0.55 with subtle as default; the two named view modes;
@@ -21,10 +21,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_EDGE, GHOST_STRENGTHS, INSPECTION_DISPLAY,
-  INSPECTION_ORDER, MAX_KEY_GOAL_AHEAD_RAD, NEIGHBOUR_RADIUS_M, VIEW_MODES, applyCameraStep, keyGlideAzimuth, buildTurntableModel, cameraKeyStep, contextCaveat, createGhostCompositeMaterial, createGhostIdMaterial, createInspectionLayer,
+  CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_STRENGTHS, INSPECTION_DISPLAY,
+  INSPECTION_ORDER, MAX_KEY_GOAL_AHEAD_RAD, NEIGHBOUR_RADIUS_M, VIEW_MODES, applyCameraStep, keyGlideAzimuth, buildTurntableModel, cameraKeyStep, contextCaveat, createGhostCompositeMaterial, createInspectionLayer,
   createMaterialFader, createResourceTracker, easeInOutCubic, flightPose, groundRadiusOf, inspectionFraming, inspectionTreeSets,
-  returnDurationMs, shortestAngleDelta, blockingTreeIds, createStandTreeHider, BASE_RING_EXTRA_TREES, BASE_RING_STYLES, FAR_GHOST_FACTOR,
+  returnDurationMs, shortestAngleDelta, blockingTreeIds, createStandTreeHider, BASE_RING_EXTRA_TREES, BASE_RING_STYLES,
   GHOST_MAX_PIXEL_RATIO, TURNTABLE_COLOURS, baseRingRoleOf, baseRingStyleOf, typicalSpacingOf,
 } from '../../src/Ui/multi/map/view25d/turntable.js';
 import * as TurntableModule from '../../src/Ui/multi/map/view25d/turntable.js';
@@ -64,8 +64,8 @@ const items = Object.freeze([
   tree('R1-040', -5.0, 3.0), // competitor (engine rank 1), further away than R1-009
   tree('R1-020', 0, 7.0, { heightM: null }), // competitor (engine rank 4) without a recorded height -> not drawn
   tree('R1-005', 3.0, 3.0, { status: 'PendingFell' }), // competitor (engine rank 5); still standing
-  tree('R1-100', 9.5, 0, { isHabitat: true }), // neighbour exactly on the radius -> included (a Habitat Tree)
-  tree('R1-101', 9.51, 0), // just outside -> excluded
+  tree('R1-100', 8, 0, { isHabitat: true }), // neighbour exactly on the radius -> included (a Habitat Tree)
+  tree('R1-101', 8.01, 0), // just outside -> excluded
   tree('R1-102', -2.0, -6.0, { status: 'ApprovedFell', crownBaseM: null }), // standing living neighbour
   tree('R1-103', 2.0, 2.0, { heightM: null }), // missing height -> no 3D record
   tree('R1-104', -3.0, 0, { radiusM: undefined }), // missing crown radius -> no 3D record
@@ -98,7 +98,7 @@ check('model is built for a living Crop Tree with a matching engine report, and 
   assert.equal(model.crop.heightM, 21.5);
   assert.equal(model.crop.radiusM, 2.8);
   assert.equal(model.crop.speciesLabel, 'Sitka spruce');
-  assert.equal(model.neighbourRadiusM, 9.5);
+  assert.equal(model.neighbourRadiusM, 8);
 });
 
 check('competitor ranks follow exactly the engine order (not id or distance order)', () => {
@@ -150,13 +150,13 @@ check('competitor tree records copy the frame values unchanged', () => {
 });
 
 // ---- Model: neighbours and stumps ---------------------------------------------------------------------------------------
-check('neighbours are the living trees within the 9.5 m display radius by xM / zM', () => {
+check('neighbours are the living trees within the 8 m display radius by xM / zM', () => {
   const ids = model.neighbours.map((n) => n.treeId);
   assert.deepEqual(ids, ['R1-100', 'R1-102']);
-  assert.ok(ids.includes('R1-100'), 'exactly 9.5 m is inside');
-  assert.ok(!ids.includes('R1-101'), '9.51 m is outside');
+  assert.ok(ids.includes('R1-100'), 'exactly 8 m is inside');
+  assert.ok(!ids.includes('R1-101'), '8.01 m is outside');
   assert.ok(!ids.includes('R1-200'));
-  assert.equal(NEIGHBOUR_RADIUS_M, 9.5);
+  assert.equal(NEIGHBOUR_RADIUS_M, 8);
 });
 
 check('the Crop Tree and competitors are never double-counted as neighbours', () => {
@@ -221,13 +221,13 @@ check('items from another rack in the frame: neighbours across the rack line cou
   ];
   const m = buildTurntableModel({ items: [...items, ...otherRack], competition: report }, 'R1-001');
   assert.deepEqual(m.neighbours.map((n) => n.treeId), ['R1-100', 'R1-102', 'R2-001']);
-  assert.equal(m.neighbours[0].xM, CROP.x + 9.5, 'first occurrence kept');
+  assert.equal(m.neighbours[0].xM, CROP.x + 8, 'first occurrence kept');
   assert.equal(m.crop.treeId, 'R1-001');
 });
 
 // ---- Rack completeness (repair round 2) -----------------------------------------------------------------------------------
 const rack2Items = Object.freeze([tree('R2-001', 0, -8.0), tree('R2-002', 30, 30)]);
-const rack3Items = Object.freeze([tree('R3-001', -8.0, 1.0)]);
+const rack3Items = Object.freeze([tree('R3-001', -7.9, 1.0)]);
 
 check('complete context: three racks all loaded -> contextComplete, 3 of 3, no caveat, neighbours from every rack', () => {
   const m = buildTurntableModel({ racks: [
@@ -286,15 +286,14 @@ check('one see-through strength only (25 %, owner decision); no strength buttons
   assert.equal(DEFAULT_GHOST_STRENGTH, 'subtle');
   assert.deepEqual([...GHOST_STRENGTHS], ['subtle']);
   assert.deepEqual({ ...GHOST_LABELS }, { subtle: 'See-through 25%' });
-  assert.deepEqual({ ...GHOST_EDGE.edgeOpacity }, { subtle: 0.88 });
+  assert.equal(TurntableModule.ghostOpacityOffsetOf(60), 0.1);
   const html = readFileSync(new URL('../../src/Ui/multi/multi.html', import.meta.url), 'utf8');
   assert.ok(!html.includes('crop-inspect-ghost-'), 'the Subtle / Medium / Firm buttons are gone');
   // Inspection HUD cleanup (2026-12-11): the long key / hint notes and the Whole trees / Floor close-up toggle are gone.
   assert.ok(!html.includes('crop-inspect-hint') && !html.includes('crop-inspect-key'), 'no key or hint note over the inspection');
   assert.ok(!html.includes('crop-inspect-view-whole') && !html.includes('crop-inspect-view-floor'), 'no Whole trees / Floor close-up toggle');
   assert.ok(Object.isFrozen(GHOST_OPACITY));
-  // Trees only in the way are a touch fainter than near neighbours: a subtle difference, never a second strength.
-  assert.ok(FAR_GHOST_FACTOR.interior >= 0.75 && FAR_GHOST_FACTOR.interior < 1 && FAR_GHOST_FACTOR.edge >= 0.85 && FAR_GHOST_FACTOR.edge < 1);
+  assert.equal(TurntableModule.ghostOpacityOffsetOf(100), 0.5);
   assert.ok(GHOST_MAX_PIXEL_RATIO >= 1 && GHOST_MAX_PIXEL_RATIO <= 1.5);
 });
 
@@ -714,19 +713,19 @@ function meshesOf(group) {
   return out;
 }
 
-check('tree sets: the Crop Tree and drawn competitors are solid, near neighbours are ghosts, nearby cut stumps stay', () => {
+check('tree sets: the Crop Tree and drawn competitors are solid, near neighbours are cuts, nearby cut stumps stay', () => {
   const sets = inspectionTreeSets(model);
   assert.deepEqual([...sets.solid], ['R1-001', 'R1-040', 'R1-009', 'R1-005']);
-  assert.deepEqual([...sets.ghost], ['R1-100', 'R1-102']);
+  assert.deepEqual([...sets.cuts], ['R1-100', 'R1-102']);
   assert.deepEqual([...sets.stump], ['R1-105']);
-  for (const id of ['R1-200', 'R1-101', 'R1-020', 'R1-777']) assert.ok(!sets.solid.has(id) && !sets.ghost.has(id), id + ' is not kept');
+  for (const id of ['R1-200', 'R1-101', 'R1-020', 'R1-777']) assert.ok(!sets.solid.has(id) && !sets.cuts.has(id) && !sets.felled.has(id), id + ' is not kept');
 });
 
 check('a competitor ticked for felling is drawn see-through (faintly, over a stump: Preview Fell); its ring keeps its rank colour', () => {
   const sets = inspectionTreeSets(model, new Set(['R1-009', 'R1-777']));
-  assert.ok(!sets.solid.has('R1-009') && sets.ghost.has('R1-009'), 'ticked competitor moves to the see-through copies');
+  assert.ok(!sets.solid.has('R1-009') && sets.felled.has('R1-009'), 'ticked competitor moves to the see-through copies');
   assert.ok(sets.solid.has('R1-040') && sets.solid.has('R1-001'), 'unticked competitors and the Crop Tree stay solid');
-  assert.ok(!sets.ghost.has('R1-777'), 'a ticked tree that is not a drawn competitor changes nothing');
+  assert.ok(!sets.felled.has('R1-777'), 'a ticked tree that is not a drawn competitor changes nothing');
   const stand = standFixture();
   const plain = openLayer(stand);
   const ticked = openLayer(stand, { proposedIds: new Set(['R1-009']) });
@@ -736,21 +735,21 @@ check('a competitor ticked for felling is drawn see-through (faintly, over a stu
   assert.ok(meshesOf(ticked.group).some((o) => o.isLine && o.material.name === 'inspection-rim-competitor-2'), 'rank 2 ring colour kept');
   // Inspect Stand Preview Fell (2026-12-10): the ticked competitor is the felled set, drawn with the fainter felled flag over a stump.
   assert.deepEqual([...sets.felled], ['R1-009']);
-  assert.ok(meshesOf(ticked.ghostIdScene).some((o) => o.isInstancedMesh && o.count > 0 && o.material.uniforms.uIsFar.value === 2), 'felled flag in the ID pass');
+  assert.deepEqual(meshesOf(ticked.ghostScene).filter(o => o.isInstancedMesh).map(o => o.count), [1], 'draft wood alone');
   assert.equal(ticked.stats().clarity.previewFelled, 1);
   assert.ok(meshesOf(ticked.group).some((o) => o.isMesh && o.material.name === 'inspection-preview-stump'), 'a stump where it stood');
   plain.dispose();
   ticked.dispose();
 });
 
-check('Inspect Stand clarity: other selected Crop Trees stay solid; the 1.6x blow-up moves only the inspected trees', () => {
+check('Inspect Stand clarity: other selected Crop Trees become stumps; optional spread moves only the inspected trees', () => {
   const withCrop = buildTurntableModel({ items: items.map((i) => (i.treeId === 'R1-102' ? { ...i, isCrop: true } : i)), competition: report }, 'R1-001');
   const sets = inspectionTreeSets(withCrop);
-  assert.ok(sets.solid.has('R1-102') && !sets.ghost.has('R1-102'), 'a nearby selected Crop Tree is never see-through');
-  assert.equal(TurntableModule.DEFAULT_BLOW_UP, 1.6, 'default inspection spread 1.6x');
+  assert.ok(sets.cuts.has('R1-102') && !sets.solid.has('R1-102') && !sets.felled.has('R1-102'), 'a nearby selected Crop Tree is never see-through');
+  assert.equal(TurntableModule.DEFAULT_BLOW_UP, 1, 'default inspection spread 1x');
   const stand = standFixture();
   const flat = openLayer(stand);
-  const blown = openLayer(stand, { blowUp: TurntableModule.DEFAULT_BLOW_UP });
+  const blown = openLayer(stand, { blowUp: 1.6 });
   assert.equal(flat.blowUp, 1, 'a bare layer shows true positions');
   assert.equal(flat.stats().clarity.movedTrees, 0);
   assert.ok(blown.stats().clarity.movedTrees > 0 && blown.shiftOf('R1-001') === null && blown.shiftOf('R1-040') !== null, 'the Crop Tree stays, its rivals move out');
@@ -765,26 +764,27 @@ check('the layer draws the real models: every tree on its single LOD0 model, oth
   const layer = openLayer(stand);
   const s = layer.stats();
   assert.equal(s.solidTrees, 4, 'Crop Tree + competitors 1, 2 (assets) and 5 (procedural batch)');
-  assert.equal(s.ghostTrees, 2, 'R1-100 (asset) and R1-102 (procedural batch)');
+  assert.equal(s.ghostTrees, 0);
+  assert.equal(s.neighbourStumps, 2, 'R1-100 (asset) and R1-102 (procedural batch)');
   assert.equal(s.stumps, 1, 'the cut stump inside the radius');
   assert.ok(stand.lodsAsked.length > 0 && stand.lodsAsked.every((lod) => lod === undefined),
     'solid and ghost trees alike ask for the one model of their species / variant (no LOD argument, no mid / far tier)');
   const allInstanced = [
     ...meshesOf(layer.group),
     ...meshesOf(layer.ghostScene),
-    ...meshesOf(layer.ghostIdScene),
   ].filter((o) => o.isInstancedMesh);
   for (const m of allInstanced) {
+    if (m.name === 'raised-stumps') {
+      assert.equal(m.count, 2);
+      assert.ok(m.material.every(mat => !mat.transparent && mat.depthWrite && mat.opacity === 1));
+      continue;
+    }
     assert.ok(stand.shared.geometries.includes(m.geometry), 'real stand geometry, shared, never copied');
     assert.ok(!stand.shared.materials.includes(m.material), 'materials are clones or dedicated ID shaders, never stand materials');
   }
   const counts = allInstanced.reduce((n, m) => n + m.count, 0);
-  // Solid asset batch: 3 trees x 2 primitives; ghost asset: 1 tree x 2 primitives x 2 scenes (colour + ID); procedural: 1 solid,
-  // 1 ghost x 2 scenes; stump: 1. Faded copies of far tree R1-200 (asset 2 primitives + procedural 1, 2 scenes each) start empty.
-  assert.equal(counts, 3 * 2 + 1 * 2 * 2 + 1 + 1 * 2 + 1);
-  const empty = allInstanced.filter((m) => m.count === 0);
-  assert.equal(empty.length, 6, 'faded copies wait, empty and hidden, until a tree is in the way');
-  assert.ok(empty.every((m) => m.visible === false));
+  assert.equal(counts, 3 + 1 + 2 + 1, 'three bare asset trunks, one procedural stem, two cuts, one old stump');
+  assert.ok(allInstanced.every(m => m.count > 0 && m.visible), 'no spare blocker batches');
   assert.equal(s.fadedTrees, 0);
   assert.equal(s.fadeableTrees, 1, 'R1-200 is the only other tree the stand draws');
   assert.deepEqual([...layer.coveredTreeIds()].sort(), ['R1-001', 'R1-005', 'R1-009', 'R1-040', 'R1-100', 'R1-102', 'R1-105'],
@@ -792,11 +792,10 @@ check('the layer draws the real models: every tree on its single LOD0 model, oth
   // Once R1-200 stands in the way its copies show; R1-101 has no stand copy, so it is never claimed.
   const shown = layer.setFaded(new Set(['R1-200', 'R1-101']));
   assert.deepEqual([...shown], ['R1-200']);
-  assert.equal(empty.reduce((n, m) => n + m.count, 0), 6, 'R1-200 drawn faded: 2 asset primitives + 1 procedural, colour + ID passes');
-  assert.ok(empty.every((m) => m.visible === true));
+  assert.equal(layer.ghostScene.children.filter(o => o.isInstancedMesh).length, 0, 'no blocker copies');
   assert.ok(layer.coveredTreeIds().has('R1-200') && layer.stats().fadedTrees === 1);
   layer.setFaded(new Set());
-  assert.ok(empty.every((m) => m.count === 0 && m.visible === false) && !layer.coveredTreeIds().has('R1-200'), 'and go again once out of the way');
+  assert.ok(!layer.coveredTreeIds().has('R1-200'), 'blocker returns when clear');
   layer.dispose();
 });
 
@@ -846,38 +845,25 @@ check('the stand hides only the trees handed to it and puts every instance back 
   assert.equal(hider.setHidden(new Set(['R1-005'])), 0, 'a restored hider does nothing');
 });
 
-check('ghosts use per-tree offscreen ID + lit colour + depth silhouette pass; floor marks fade in; nothing is pickable', () => {
+check('only draft wood needs a depth pass; floor marks fade in; nothing is pickable', () => {
   const stand = standFixture();
-  const layer = openLayer(stand);
+  const layer = openLayer(stand, { proposedIds: ['R1-009'] });
   const all = meshesOf(layer.group);
-  const colourMeshes = meshesOf(layer.ghostScene).filter((o) => o.isInstancedMesh);
-  const idMeshes = meshesOf(layer.ghostIdScene).filter((o) => o.isInstancedMesh);
-  assert.equal(colourMeshes.length, idMeshes.length);
-  assert.equal(colourMeshes.length, 6, 'asset bark + foliage, procedural crown; the same again for the faded copies of other trees');
-  for (const m of colourMeshes) {
-    assert.ok(m.material.transparent === false && m.material.depthWrite === true && m.material.opacity === 1, 'offscreen colour pass is opaque depth-buffered');
-    assert.ok(m.material.emissive.getHex() === 0 && m.material.color.getHex() === 0xffffff, 'each tree keeps its own stand colours');
-  }
-  // Per-tree ID pass: every tree gets a unique base ID >= 1, and asset Trunk + Crown primitives of the same group share one base ID with distinct uIsTrunk flags.
-  const idInfos = idMeshes.map((m) => ({ name: m.material.name, base: m.material.uniforms.uIdBase.value, isTrunk: m.material.uniforms.uIsTrunk.value, shader: m.material.vertexShader }));
-  assert.ok(idInfos.every((x) => x.base >= 1 && x.shader.includes('gl_InstanceID')), 'every ID shader assigns per-instance IDs via gl_InstanceID');
-  assert.equal(idInfos[0].base, idInfos[1].base, 'asset Trunk and Crown of the same ghost group share one tree ID base');
-  assert.equal(idInfos[0].isTrunk, 1, 'Trunk primitive carries the trunk flag');
-  assert.equal(idInfos[1].isTrunk, 0, 'Crown primitive carries the crown flag');
-  assert.notEqual(idInfos[0].base, idInfos[2].base, 'different ghost/faded groups never collide in ID space');
-  assert.ok(idMeshes.every((m, i) => m.instanceMatrix === colourMeshes[i].instanceMatrix), 'ID meshes share instanceMatrix buffers with colour meshes');
-
+  const colourMeshes = meshesOf(layer.ghostScene).filter(o => o.isInstancedMesh);
+  assert.equal(colourMeshes.length, 1);
+  assert.equal(colourMeshes[0].geometry, stand.shared.geometries[0]);
+  assert.ok(colourMeshes[0].material.depthWrite && !colourMeshes[0].material.transparent && colourMeshes[0].material.opacity === 1);
+  assert.equal(colourMeshes[0].material.color.getHex(), stand.bark.color.getHex());
   const composite = all.find((o) => o.renderOrder === INSPECTION_ORDER.ghostColour);
   assert.ok(composite && composite.name === 'inspection-ghost-composite' && composite.visible, 'fullscreen composite quad sits at ghostColour renderOrder');
   assert.ok(composite.material.transparent === true && composite.material.depthTest === true && composite.material.depthWrite === false, 'composite quad depth-tests against solid stand');
-  assert.ok(composite.material.fragmentShader.includes('gl_FragDepth') && composite.material.fragmentShader.includes('outsideFraction')
-    && composite.material.fragmentShader.includes('ownOutlineColor') && composite.material.fragmentShader.includes('ownInteriorColor'),
-    'composite shader uses hardware depth, pinhole-resistant per-tree silhouette, and own-colour outline / interior');
+  assert.match(composite.material.fragmentShader, /gl_FragDepth = depth/);
+  assert.doesNotMatch(composite.material.fragmentShader, /uTrunkTex|uIceColor|uIdTex/);
   assert.ok(INSPECTION_ORDER.footprint < INSPECTION_ORDER.dot && INSPECTION_ORDER.dot < INSPECTION_ORDER.ghostDepth && INSPECTION_ORDER.ghostDepth < INSPECTION_ORDER.ghostColour);
   assert.ok(INSPECTION_ORDER.ghostColour < 45, 'the stand competitor badges (render order 45) stay on top');
   // At progress 0 the copies match the stand trees pixel-for-pixel.
   assert.equal(composite.material.opacity, 1);
-  assert.equal(composite.material.uniforms.uProgress.value, 0);
+  assert.equal(composite.material.uniforms.uGhostOpacity.value, 1);
   const footprints = all.filter((o) => o.renderOrder === INSPECTION_ORDER.footprint);
   assert.equal(layer.stats().footprints, 1 + 3 + 2, 'one true crown footprint per inspected tree (Crop Tree, 3 competitors, 2 neighbours)');
   assert.ok(layer.stats().outerRings >= 1 && footprints.length === 6 + layer.stats().outerRings, 'plus a ring for each tree in the wider reach');
@@ -889,51 +875,32 @@ check('ghosts use per-tree offscreen ID + lit colour + depth silhouette pass; fl
   assert.equal(rimHex('crop'), 'f5d57a');
   assert.equal(rimHex('habitat'), new Color('#6fbf73').getHexString());
   assert.equal(rimHex('ordinary'), 'ffffff');
-  // Ticked-for-felling competitors are part of the see-through copies; trees only in the way carry the "far" flag.
-  const fadedIdMats = idMeshes.filter((m) => m.material.name.startsWith('inspection-ghost-id') && m.count === 0).map((m) => m.material);
-  assert.ok(fadedIdMats.length > 0 && fadedIdMats.every((m) => m.uniforms.uIsFar.value === 1), 'faded (in the way) copies are flagged far');
-  assert.ok(idMeshes.filter((m) => m.count > 0).every((m) => m.material.uniforms.uIsFar.value === 0), 'near neighbours are not');
-  // Stem peek: every see-through trunk also has a copy in the trunk-only scene, sharing its ID material and instance buffer.
-  const trunkMeshes = meshesOf(layer.ghostTrunkScene).filter((o) => o.isInstancedMesh);
-  assert.ok(trunkMeshes.length > 0 && trunkMeshes.every((m) => m.material.uniforms.uIsTrunk.value === 1));
-  assert.ok(trunkMeshes.every((m) => idMeshes.some((i) => i.material === m.material && i.instanceMatrix === m.instanceMatrix)));
-  assert.ok(composite.material.fragmentShader.includes('uTrunkTex') && composite.material.fragmentShader.includes('farOf'), 'composite has the stem peek and the far fade');
   assert.ok(footprints.every((o) => o.material.opacity === 0));
   layer.setProgress(1);
-  assert.equal(composite.material.opacity, GHOST_OPACITY.subtle);
-  assert.equal(composite.material.uniforms.uProgress.value, 1);
-  assert.equal(composite.material.uniforms.uGhostOpacity.value, GHOST_OPACITY.subtle);
-  assert.equal(composite.material.uniforms.uEdgeOpacity.value, GHOST_EDGE.edgeOpacity.subtle);
+  assert.equal(composite.material.opacity, 0.08);
+  assert.equal(composite.material.uniforms.uGhostOpacity.value, 0.08);
+  layer.setGhostOffset(0.1);
+  assert.equal(composite.material.uniforms.uGhostOpacity.value, 0.048);
+  layer.setGhostOffset(0);
   assert.ok(stand.foliage.onBeforeCompile.toString() === MeshLambertMaterial.prototype.onBeforeCompile.toString(), 'the stand materials themselves are never changed');
   assert.ok(footprints.some((o) => o.material.opacity === INSPECTION_DISPLAY.footprintOpacity.crop));
-  assert.ok(all.filter((o) => o.renderOrder === INSPECTION_ORDER.dot).every((o) => o.material.opacity === 1), 'dark stem dots fully in');
+  assert.ok(all.filter((o) => o.renderOrder === INSPECTION_ORDER.dot).flatMap(o => [].concat(o.material)).every((m) => m.opacity === 1), 'dark stem dots fully in');
   for (const name of GHOST_STRENGTHS) {
     assert.equal(layer.setGhostStrength(name), true);
-    assert.equal(composite.material.opacity, GHOST_OPACITY[name], name);
-    assert.equal(composite.material.uniforms.uGhostOpacity.value, GHOST_OPACITY[name], name);
-    assert.equal(composite.material.uniforms.uEdgeOpacity.value, GHOST_EDGE.edgeOpacity[name], name);
+    assert.equal(composite.material.opacity, GHOST_OPACITY[name] * 0.32);
+    assert.equal(composite.material.uniforms.uGhostOpacity.value, composite.material.opacity);
   }
   assert.equal(layer.setGhostStrength('loud'), false);
   layer.setProgress(0.5);
-  assert.equal(composite.material.opacity, GHOST_OPACITY.subtle * 0.5 + 0.5, 'half way between opaque and the see-through strength');
-  // Exported shader material helpers construct cleanly (textured foliage gets USE_ALPHA_MAP; untextured keeps uAlphaTest = 0).
-  const idMatPlain = createGhostIdMaterial(stand.foliage, 7, false);
-  assert.equal(idMatPlain.uniforms.uIdBase.value, 7);
-  assert.equal(idMatPlain.uniforms.uAlphaTest.value, 0);
-  idMatPlain.dispose();
-  const idMatTextured = createGhostIdMaterial({ name: 'foliage', map: {}, alphaTest: 0.45, side: 2 }, 11, false);
-  assert.equal(idMatTextured.uniforms.uIdBase.value, 11);
-  assert.equal(idMatTextured.uniforms.uAlphaTest.value, 0.45);
-  assert.ok('USE_ALPHA_MAP' in idMatTextured.defines);
-  idMatTextured.dispose();
+  assert.equal(composite.material.opacity, 0.54, 'half way between opaque and draft strength');
   const compMat = createGhostCompositeMaterial();
-  assert.equal(compMat.uniforms.uCrownRadiusPx.value, GHOST_EDGE.crownRadiusPx);
+  assert.equal(compMat.uniforms.uGhostOpacity.value, 1);
   compMat.dispose();
   // Solid copies stay solid: same opacity / transparency as the stand's own materials.
   const solid = all.filter((o) => o.isInstancedMesh && o.renderOrder === 0);
   assert.ok(solid.length > 0 && solid.every((m) => m.material.opacity === 1 && m.material.transparent === false));
   // Picking: every object's raycast is a no-op.
-  for (const o of [...all, ...colourMeshes, ...idMeshes].filter((x) => x.isMesh || x.isLine)) {
+  for (const o of [...all, ...colourMeshes].filter((x) => x.isMesh || x.isLine)) {
     const hits = [];
     o.raycast({}, hits);
     assert.equal(hits.length, 0);
@@ -968,7 +935,7 @@ check('20 open / close cycles: every layer geometry and material released exactl
     parent.add(layer.group);
     layer.setProgress(cycle % 2 ? 1 : 0.4);
     const owned = [];
-    const allNodes = [...meshesOf(layer.group), ...meshesOf(layer.ghostScene), ...meshesOf(layer.ghostIdScene), ...meshesOf(layer.ghostTrunkScene)];
+    const allNodes = [...meshesOf(layer.group), ...meshesOf(layer.ghostScene)];
     for (const o of allNodes) {
       if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) owned.push(m);
       if (o.geometry && !stand.shared.geometries.includes(o.geometry)) owned.push(o.geometry);
@@ -984,8 +951,8 @@ check('20 open / close cycles: every layer geometry and material released exactl
     for (const [, n] of meshCounts) assert.equal(n, 1, 'instance buffers released once');
     assert.equal(layer.group.children.length, 0);
     assert.equal(layer.ghostScene.children.length, 0);
-    assert.equal(layer.ghostIdScene.children.length, 0);
-    assert.equal(layer.ghostTrunkScene.children.length, 0);
+    assert.equal(layer.ghostScene.parent, null);
+    assert.equal(layer.renderOffscreen({}, {}), false);
     assert.equal(layer.group.parent, null, 'the layer leaves the scene');
     assert.equal(parent.children.length, 0);
     assert.equal(layer.stats().liveResources, 0);
@@ -999,7 +966,7 @@ check('20 open / close cycles: every layer geometry and material released exactl
 
 check('renderOffscreen allocates, resizes, restores renderer state, and disposes render targets and depth texture once', () => {
   const stand = standFixture();
-  const layer = openLayer(stand);
+  const layer = openLayer(stand, { proposedIds: ['R1-009'] });
   let target = null;
   let size = { x: 800, y: 600 };
   const rendered = [];
@@ -1019,20 +986,20 @@ check('renderOffscreen allocates, resizes, restores renderer state, and disposes
     render(sc) { rendered.push(sc); },
   };
   assert.equal(layer.renderOffscreen(stubRenderer, {}), true);
-  assert.deepEqual(rendered, [layer.ghostScene, layer.ghostIdScene, layer.ghostTrunkScene], 'renders colour+depth pass, ID pass, then the trunk-only pass');
+  assert.deepEqual(rendered, [layer.ghostScene], 'one draft colour and depth pass');
   assert.equal(target, null, 'restores previous render target');
   assert.equal(stubRenderer.shadowMap.enabled, true, 'restores shadowMap.enabled');
-  assert.equal(targetsSeen.length, 3, 'allocated colorRT, idRT and trunkRT');
+  assert.equal(targetsSeen.length, 1, 'allocated only colorRT');
   assert.equal(layer.offscreenScale, 0.75, 'pixel ratio 2 renders the offscreen pass at 1.5 (GHOST_MAX_PIXEL_RATIO)');
   assert.equal(targetsSeen[0].width, 600);
   assert.ok(targetsSeen[0].depthTexture, 'colorRT has a hardware depthTexture');
   // Resize updates render targets in place without allocating new ones.
   size = { x: 1200, y: 700 };
   assert.equal(layer.renderOffscreen(stubRenderer, {}), true);
-  assert.equal(targetsSeen.length, 3, 'resizes in place without creating extra render targets');
+  assert.equal(targetsSeen.length, 1, 'resizes in place without creating extra render targets');
   assert.equal(targetsSeen[0].width, 900);
-  assert.equal(targetsSeen[1].height, 525);
-  assert.equal(targetsSeen[2].width, 900);
+  assert.equal(targetsSeen[0].height, 525);
+  assert.equal(targetsSeen[0].depthTexture, layer.group.getObjectByName('inspection-ghost-composite').material.uniforms.uDepthTex.value);
   // Watch disposals on close: every offscreen render target and the depth texture must be disposed exactly once.
   const rtCounts = watchDisposals([...targetsSeen, targetsSeen[0].depthTexture]);
   layer.dispose();

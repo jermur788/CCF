@@ -230,7 +230,7 @@ await check('L4 cycling uses the active rack and routes through a renderer retar
   assert.match(functionSource(mainSrc, 'selectAndCentreTree'), /if \(item && tree && !cropInspection\)/);
   const sync = functionSource(mainSrc, 'syncCropInspectionToSelection');
   assert.match(sync, /if \(!moved && !target.report\) target.report = ins.report/);
-  assert.match(sync, /mapRenderer.retargetCropInspection\(model, moved\)/);
+  assert.match(sync, /mapRenderer.retargetCropInspection\(model, moved, display\)/);
   assert.match(mainSrc, /if \(standViewAvailable && cropInspection\) syncCropInspectionToSelection\(frame\);/);
 });
 
@@ -246,7 +246,7 @@ await check('L5 the inspection draws solid ground rings and keeps crown picking 
       items: layer.overlayItems(), tagMode: 'ranked', viewport: { width: 900, height: 600 }, pxPerM: 10,
       project: (x, y, z) => ({ x: 10 * x, y: 10 * (50 - y) + 2 * z, depth: z }),
     });
-    assert.ok(overlay.targets.some((target) => target.treeId === 'A-02' && target.solid && target.hull.length > 2));
+    assert.ok(overlay.targets.some((target) => target.treeId === 'A-02' && target.solid && target.hull === null && target.crownShape === null && target.stem));
     assert.doesNotMatch(overlay.markup, /data-rim=|stroke-dasharray=/);
     for (const key of layer.ringKeys) {
       const legend = inspection.STAND_INSPECTION_RING_LEGEND.find((entry) => entry.key === key);

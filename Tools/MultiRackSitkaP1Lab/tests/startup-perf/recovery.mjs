@@ -97,7 +97,7 @@ async function check(page, url, mode) {
       window.solids = () => {
         const list = [];
         scene.traverse(o => {
-          if (/^inspection-solid:.*foliage/.test(o.material?.name)) list.push(o.material.opacity);
+          if (/^inspection-solid:/.test(o.material?.name)) list.push(/foliage/.test(o.material.name) ? 'leaves' : o.material.opacity);
         });
         return [...new Set(list)];
       };`);

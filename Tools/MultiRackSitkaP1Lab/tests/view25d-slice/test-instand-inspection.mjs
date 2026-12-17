@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setImmediate as flush } from 'node:timers/promises';
-import { blockingTreeIds, buildTurntableModel, GHOST_OPACITY, INSPECTION_DISPLAY, INSPECTION_ORDER, VIEW_MODES, inspectionTreeSets } from '../../src/Ui/multi/map/view25d/turntable.js';
+import { blockingTreeIds, buildTurntableModel, INSPECTION_DISPLAY, INSPECTION_ORDER, VIEW_MODES, inspectionTreeSets } from '../../src/Ui/multi/map/view25d/turntable.js';
 
 let passed = 0;
 function ok(cond, msg) {
@@ -103,9 +103,11 @@ const tree = (id, x, z, extra = {}) => ({ treeId: id, label: id, speciesId: extr
 // so one competitor and one near neighbour are on Rack 2 (shared world frame). A far Rack 2 tree and the rest of Rack 1 fade.
 const r1 = [];
 for (let i = 0; i < 25; i++) r1.push(tree('MA-R1-' + String(i + 1).padStart(4, '0'), 12 + (i % 5) * 6, 4 + Math.floor(i / 5) * 6));
+r1[8].xM = r1[8].u = 31;
+r1[18].xM = r1[18].u = 31;
 r1[14] = { ...r1[14], isCrop: true, heightM: 19 }; // MA-R1-0015 at (36, 16)
 r1.push(tree('MA-R1-0026', 33, 19, { status: 'Felled', dbhCm: 30, heightM: null, radiusM: null })); // a cut stump near the Crop Tree
-const r2 = [tree('MA-R2-0001', 43, 16), tree('MA-R2-0002', 43, 10), tree('MA-R2-0003', 70, 30)];
+const r2 = [tree('MA-R2-0001', 43, 16), tree('MA-R2-0002', 41, 10), tree('MA-R2-0003', 70, 30)];
 const areas = [rectArea('MA-R1', 0, r1), rectArea('MA-R2', 40, r2)];
 const cropId = 'MA-R1-0015';
 const CROP_X = 36, CROP_Z = 16;
@@ -186,7 +188,7 @@ ok(st.active && st.phase === 'open' && st.progress === 1 && st.viewMode === VIEW
 ok(canvasesMade === canvasesBefore && renderersMade === renderersBefore, 'no second canvas and no second renderer: the inspection runs inside the stand scene');
 const layerGroup = groupNamed('crop-inspection');
 const diag = d().cropInspection;
-ok(Boolean(layerGroup) && diag.layer.solidTrees === 5 && diag.layer.ghostTrees === model.neighbours.length && diag.layer.footprints === 5 + model.neighbours.length,
+ok(Boolean(layerGroup) && diag.layer.solidTrees === 5 && diag.layer.ghostTrees === 0 && diag.layer.neighbourStumps === model.neighbours.length && diag.layer.footprints === 5 + model.neighbours.length,
   `inspection layer in the stand scene: 5 solid trees (Crop Tree + 4 competitors), ${diag.layer.ghostTrees} ghosts, ${diag.layer.footprints} floor footprints and dots`);
 ok(diag.layer.stumps === 1, 'the nearby cut stump stays visible as a solid copy');
 // Only the trees in the way fade; the rest of the stand and the countryside are drawn exactly as before.
@@ -202,7 +204,7 @@ ok(surroundObjects > 0 && surroundChanged === 0, `the countryside surround is dr
 const pose1 = d().camera;
 const blockers = blockingTreeIds(model, { azimuthRad: (pose1.azimuthAngleDeg * Math.PI) / 180, polarRad: (pose1.polarAngleDeg * Math.PI) / 180 },
   { sceneZ: (zM) => -zM, groundAt: () => 0 });
-const covered = new Set([...inspectionTreeSets(model).solid, ...inspectionTreeSets(model).ghost, ...inspectionTreeSets(model).stump, ...blockers]);
+const covered = new Set([...inspectionTreeSets(model).solid, ...inspectionTreeSets(model).cuts, ...inspectionTreeSets(model).stump, ...blockers]);
 ok(diag.layer.fadedTrees === blockers.size && diag.layer.fadeableTrees === model.others.length,
   `the trees standing in the way from this angle fade (${diag.layer.fadedTrees} of ${model.others.length} other trees: ${[...blockers].join(', ')})`);
 let floorKept = 0, floorHidden = 0, treesUntouched = 0, treesTouched = 0, hiddenRight = 0, hiddenWrong = 0, shownRight = 0, shownWrong = 0;
@@ -280,8 +282,8 @@ ok(d().camera.zoom > z1, 'plus zooms in');
 ok(a.setCropInspectionGhost('subtle') && a.setCropInspectionGhost('firm') === false && a.setCropInspectionGhost('medium') === false
   && a.getCropInspectionState().ghostStrength === 'subtle', 'one see-through strength only: 25 %');
 const composite = groupNamed('crop-inspection').children.find((o) => o.renderOrder === INSPECTION_ORDER.ghostColour);
-ok(composite && composite.visible && composite.material.opacity === GHOST_OPACITY.subtle
-  && composite.material.uniforms.uGhostOpacity.value === GHOST_OPACITY.subtle, 'see-through trees draw at 25 %');
+ok(composite && !composite.visible && layerGroup.getObjectByName('raised-stumps').material.every(m => m.opacity === 1 && !m.transparent),
+  'neighbours use opaque cuts and no translucent pass');
 const targetWhole = d().camera.target[1];
 const polarWhole = d().camera.polarAngleDeg;
 // HUD cleanup (2026-12-11): no Whole trees / Floor close-up toggle any more; the wheel / + / - zoom frames the trees.
@@ -306,7 +308,7 @@ const owned = [];
 const borrowed = [];
 groupNamed('crop-inspection').traverse((o) => {
   for (const m of [].concat(o.material || [])) owned.push(m);
-  if (o.geometry) (o.isInstancedMesh ? borrowed : owned).push(o.geometry);
+  if (o.geometry) (o.isInstancedMesh && o.name !== 'raised-stumps' ? borrowed : owned).push(o.geometry);
   if (o.isInstancedMesh) owned.push(o);
 });
 const ownedOnly = [...new Set(owned)].filter((x) => !before.materials.has(x));
@@ -458,10 +460,9 @@ ok(sameAs({ ...before3, materials: shared3, visible: new Map(), children: before
   ok(crownButton.pressed === 'true' && d().crownOpacity.reduced === true, 'Reduce crown opacity switched on before inspecting');
   const beforeAid = sceneSnapshot();
   a.openCropInspection(spec());
-  let solidCrowns = [];
-  groupNamed('crop-inspection').traverse((o) => { if (o.isInstancedMesh && o.renderOrder === 0 && /crown/.test(o.material.name)) solidCrowns.push(o.material); });
-  ok(solidCrowns.length > 0 && solidCrowns.every((m) => m.opacity === 1 && m.transparent === false && m.depthWrite === true),
-    `with the crown aid on, the ${solidCrowns.length} solid crown copies are fully opaque while inspecting`);
+  const copies = groupNamed('crop-inspection').children.filter(o => o.isInstancedMesh && o.renderOrder === 0);
+  ok(copies.length > 0 && copies.every(o => !/crown|foliage/.test(o.material.name) && o.material.opacity === 1 &&
+    o.material.transparent === false && o.material.depthWrite === true), 'the crown aid leaves bare stems opaque');
   crownButton.click();
   ok(crownButton.pressed === 'true', 'the crown aid button does nothing while inspecting');
   a.closeCropInspection();
@@ -490,19 +491,18 @@ ok(sameAs({ ...before3, materials: shared3, visible: new Map(), children: before
   ok(backwards === 0 && moved > 20, `30 fast Right Arrow repeats: ${backwards} backward frames, ${moved.toFixed(1)} degrees turned to the right`);
   a.closeCropInspection({ immediate: true });
 }
-// (c) Mid-flight the trees in the way fade gradually through the layer's copies (no sudden reveal); the stand's own trunks
-// stay opaque and are all drawn again after close.
+// (c) Mid-flight only floor marks fade in. Trunks and cuts remain opaque.
 {
   a.openCropInspection(spec({ reducedMotion: false }));
   runFrames(performance.now() + 550);
   let trunk = null;
   standRoot().traverse((o) => { if (!trunk && /^trunk:/.test(o.name) && o.visible) trunk = o; });
-  const fadingOpacities = [];
-  groupNamed('crop-inspection').traverse((o) => { if (o.renderOrder === INSPECTION_ORDER.ghostColour && o.visible) fadingOpacities.push(o.material.opacity); });
+  const group = groupNamed('crop-inspection');
   const p = a.getCropInspectionState().progress;
-  ok(trunk && trunk.material.opacity === 1 && trunk.renderOrder === 0 && fadingOpacities.length > 0 && p > 0 && p < 1
-    && fadingOpacities.every((o) => o < 1 && o > GHOST_OPACITY.subtle),
-    `mid-flight (progress ${p.toFixed(2)}): the trees in the way and the neighbours are part-faded copies (${fadingOpacities.map((o) => o.toFixed(2)).join(', ')}); the stand's own trunks stay opaque`);
+  ok(trunk && trunk.material.opacity === 1 && trunk.renderOrder === 0 && p > 0 && p < 1 &&
+    group.getObjectByName('raised-stumps').material.every(m => !m.transparent && m.opacity === 1) &&
+    group.children.some(o => o.renderOrder === INSPECTION_ORDER.rim && o.material.opacity > 0 && o.material.opacity < 1),
+    'mid-flight floor marks fade while trunks and stumps stay opaque');
   a.closeCropInspection({ immediate: true });
   let zeroed = 0;
   trunk.traverse(() => {});
@@ -610,7 +610,7 @@ ok(ended.length === 0, 'and still no late callback after destroy');
   const compiles = [];
   FakeRenderer.prototype.compile = function (scene) {
     const seen = [];
-    scene.traverse((o) => { if (o.renderOrder === 34 && o.visible) seen.push(o.material.transparent === true && o.material.opacity < 1 && o.material.opacity > 0); });
+    scene.traverse((o) => { if (o.renderOrder === INSPECTION_ORDER.rim && o.visible) seen.push(o.material.transparent === true && o.material.opacity < 1 && o.material.opacity > 0); });
     let ghosts = 0;
     scene.traverse((o) => { if (o.renderOrder === 34 && o.visible) ghosts += 1; });
     compiles.push({ seen, ghosts });
@@ -634,8 +634,8 @@ ok(ended.length === 0, 'and still no late callback after destroy');
   ok(st10.phase === 'open' && st10.progress === 1 && Number.isFinite(st10.preparedMs) && st10.preparedMs <= INSPECTION_DISPLAY.prepareMaxMs + 200,
     `the flight starts after preparing (${st10.preparedMs} ms, never more than ${INSPECTION_DISPLAY.prepareMaxMs} ms)`);
   const last = compiles[compiles.length - 1];
-  ok(compiles.length >= 1 && last.seen.length > 0 && last.seen.every(Boolean) && last.ghosts > 0,
-    'the see-through ghost and faded-tree passes were in their mid-flight state when their shaders were requested');
+  ok(compiles.length >= 1 && last.seen.length > 0 && last.seen.every(Boolean) && last.ghosts === 0,
+    'mid-flight rims and no ghost pass at shader warmup');
   a.closeCropInspection();
   await flush();
   ok(sameAs(before10).length === 0, 'and close restores the stand exactly');

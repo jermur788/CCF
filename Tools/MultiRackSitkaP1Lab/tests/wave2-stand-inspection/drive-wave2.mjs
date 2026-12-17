@@ -1,17 +1,17 @@
-// CCF Multi 2D — Wave 2 (2026-12-11): targeted rendered checks in a headless Chromium-family browser over CDP with software WebGL2
-// (ANGLE SwiftShader, so the 2.5D stand view really draws), at 1920x1080 and 1280x720. Each viewport gets a fresh
+// CCF Multi 2D — Wave 2 (2026-12-11): targeted rendered checks in a headless Chromium-family browser over CDP with WebGL2
+// (ANGLE with the requested backend), at 1920x1080 and 1280x720. Each viewport gets a fresh
 // sitkap1-ui process (own XDG_DATA_HOME, scratch fixture copy) through tests/tutorial-flow-fix/harness.mjs (imported, not
 // modified) and a fresh browser profile. The page launcher follows tests/stage1-playtest-polish/drive-stage1-polish.mjs.
 //
 //   W1 candidate rings: with Show Crop Candidates on, the stand draws the candidate ring layer and no 10 m spacing ring
 //      (the outer dashed ring) even on the tutorial Crop Tree step that used to ask for it; screenshot for the look.
-//   W2 tutorial: mark -> habitat -> inspect -> first release advance on real actions; the inspect card fits without scrolling.
+//   W2 tutorial: mark -> habitat -> Finish Rack 1 on real actions; inspection is optional.
 //   W3 I opens Stand Inspection; nothing on the page is inert; a competitor tick and Add to Fell plan work inside it and
 //      the inspection stays open; Esc closes it with one press, the bar hiding in the same task as the key.
 //   W4 a middle click on the Crop Tree opens it again with no page scroll; one click on Close ends it at once.
 //   W5 a camera button (Fit) inside the inspection ends it with one click and still runs.
 //   W6 a stationary right-click still toggles Crop Tree on the selected tree (on, then off again).
-//   W7 (first viewport only) a 4-rack woodland shows all 4 racks in the angled view.
+//   W7 a 4-rack woodland shows all 4 racks in the angled view.
 //   Zero console errors, exceptions, CSP violations, 404s or 5xx.
 //   Repair 1 (review F-02, F-03, F-07), run in every mode:
 //   R1 the Overlays candidate switches show solid, unfilled rings in the stand view's own candidate colours;
@@ -49,7 +49,7 @@ async function connect(url) {
 async function withPage(scratch, width, height, tag, url, work, out) {
   const profile = join(scratch, tag + '-profile');
   const browser = spawn(chromium, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage',
-    '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1', '--use-gl=angle', '--use-angle=' + (process.env.WAVE2_ANGLE || 'swiftshader'),
+    '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1', '--use-gl=angle', '--use-angle=' + (process.env.WAVE2_ANGLE || process.env.CCF_ANGLE || 'swiftshader'),
     '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', `--window-size=${width},${height}`, '--remote-debugging-port=0',
     '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
   const exited = new Promise((done) => browser.once('exit', done));
@@ -352,11 +352,12 @@ async function runViewport(scratch, width, height) {
     await click('#start-guided');
     await wait(`!document.documentElement.classList.contains('busy') && document.getElementById('year-value').textContent === '0'`, 'starter woodland', 60000);
     await h.waitStep('camera');
+    await wait("document.querySelector('.view25d-canvas') && !document.querySelector('.view25d-veil')", 'stand revealed', 60000);
     await idle();
     await pause(600);
     const webgl = await js(`(() => { const host = document.getElementById('view25d-host'); return { standView: Boolean(host && !host.hidden && host.querySelector('canvas')),
       noWebglNotice: /WebGL2 is required/.test(document.body.textContent) }; })()`);
-    check('W0', webgl.standView && !webgl.noWebglNotice, 'the 2.5D stand view is drawn (software WebGL2)', webgl);
+    check('W0', webgl.standView && !webgl.noWebglNotice, 'the 2.5D stand view is drawn (WebGL2)', webgl);
     await h.continueStep('camera', 'observe');
     await h.continueStep('observe', 'trees');
     await h.continueStep('trees', 'crop');
@@ -420,7 +421,14 @@ async function runViewport(scratch, width, height) {
     await wait(`document.getElementById('overlays-panel').hidden`, 'Overlays closed after habitat candidate');
     await click('#habitat-button');
     await idle();
-    await h.waitStep('inspect', 30000);
+    await h.waitStep('rack1-framework', 30000);
+    const lesson = await js("document.getElementById('learn-step').textContent");
+    const fit = await h.cardFit();
+    check('W2', /Finish Rack 1/.test(lesson) && /Overhead/.test(lesson) && !/Stand Inspection/.test(lesson) &&
+      !/\blane\b/i.test(lesson), 'Habitat goes directly to Finish Rack 1 in Overhead', lesson.slice(0, 200));
+    check('W2', fit.inViewport, 'Finish Rack 1 stays inside the viewport', fit);
+    check('W2', !(await h.inspection()).active && !(await h.highlight()).includes('#crop-inspect-open'),
+      'no inspection or inspection cue is forced on the player');
     const habitatId = await js(`(async () => (${STORE}).selectedId())()`);
     // At 720p the first candidate is behind the lesson card. Minimise it to make the physical pick.
     if (width === 1280) await click('#tutorial-dock-toggle');
@@ -428,25 +436,22 @@ async function runViewport(scratch, width, height) {
     await p.mouse(cropPointForInspect, 'left');
     await wait(`(async () => (${STORE}).selectedId() === ${S(cropId)})()`, 'Crop Tree re-selected', 15000);
     await wait(`!document.getElementById('crop-inspect-open').hidden`, 'Inspect in the stand button shown', 15000);
-    if (width === 1280) await click('#tutorial-dock-toggle');
-    await pause(400);
-    const inspectCard = await js(`document.getElementById('learn-step').textContent`);
-    const inspectFit = await h.cardFit();
-    const cue = await h.highlight();
-    info('inspect step card', { inspectFit, cue, text: inspectCard.slice(0, 400) });
-    check('W2', /press I, middle-click the tree, or choose Inspect/.test(inspectCard) && /Stand Inspection/.test(inspectCard) && !/\blane\b|\barea\b/i.test(inspectCard.replace(/basal area/gi, '')),
-      'the inspect step names I, the middle click and Stand Inspection, in rack terms', inspectCard.slice(0, 200));
-    check('W2', inspectFit.inViewport && inspectFit.scrollsBy === 0, 'the inspect step card fits without scrolling', inspectFit);
-    check('W2', cue.length === 1 && cue[0] === '#crop-inspect-open', 'the next-action cue points at Inspect in the stand', cue);
-
     // ---- W3 I opens the inspection; the page stays live --------------------------------------------------------------------
     await h.key('i', { code: 'KeyI', vk: 73 });
     await wait(`(async () => { const d = ${DIAG}; return d.cropInspection.active && d.cropInspection.phase === 'open'; })()`, 'inspection open after I', 20000);
     let ins = await h.inspection();
     check('W3', ins.active && ins.barShown && ins.pageOpen && ins.treeId === cropId, 'I opens the Stand Inspection on the selected Crop Tree', ins);
+    check('W2', await js(`(() => {
+      const c = document.getElementById('branch-controls');
+      const b = c.getBoundingClientRect(), dock = document.getElementById('tutorial-dock').getBoundingClientRect();
+      return b.width > 0 && b.bottom <= innerHeight && c.scrollHeight === c.clientHeight &&
+        (b.left >= dock.right || b.top >= dock.bottom || b.right <= dock.left);
+    })()`), 'inspection controls fit without scrolling and clear the lesson');
     check('W3', ins.inert === 0, 'nothing on the page is inert while the inspection is open', ins);
-    check('W2', (await h.domStep()) === 'inspect' && await js("document.querySelector('#tutorial-next')?.checkVisibility()"),
-      'opening inspection holds the visit card and enables Next');
+    check('W2', (await h.domStep()) === 'rack1-framework' && await js(`(async () => {
+      const ci = (${DIAG}).cropInspection;
+      return ci.blowUp === 1 && ci.layer.clarity.movedTrees === 0 && ci.neighbourRadiusM === 8;
+    })()`), 'optional inspection opens at true positions and keeps the tutorial step');
     const key = await js(`(async () => {
       const t = await import(new URL('multi/map/view25d/turntable.js', location.href).href);
       const d = ${DIAG};
@@ -489,7 +494,6 @@ async function runViewport(scratch, width, height) {
     check('W3', !ins.active && !ins.barShown && !ins.pageOpen && escLag !== null && escLag < 50,
       'one Esc ends the inspection at once (bar hidden within the key task, renderer inactive)', { ins, escLagMs: escLag });
 
-    if (width === 1280) await click('#tutorial-dock-toggle');
     await click('#zoom-fit');
     const habitatPoint = await until(() => h.treePoint(areaId, habitatId), 'Habitat Tree on screen', 15000);
     await p.mouse(habitatPoint, 'left');
@@ -569,26 +573,6 @@ async function runViewport(scratch, width, height) {
       await click('#cand-habitat-toggle');
       await click('#overlays-close');
     }
-    // ---- W6 right-click Crop toggle unchanged -----------------------------------------------------------------------------
-    const other = await js(`(async () => { const st = ${STORE}; const a = st.state.view.areas.find((x) => x.areaId === ${S(areaId)});
-      const pend = new Set(st.state.view.pending.map((o) => o.treeId));
-      return a.trees.filter((t) => t.isLiving && !a.cropTreeIds.includes(t.treeId) && !(a.habitatTreeIds || []).includes(t.treeId) && !pend.has(t.treeId) && t.heightM > 8)
-        .map((t) => t.treeId); })()`);
-    let target = null;
-    for (const id of other.slice(0, 40)) { const pt = await h.treePoint(areaId, id); if (pt) { target = { id, pt }; break; } }
-    if (check('W6', Boolean(target), 'found an unmarked tree on screen to right-click', target)) {
-      await p.mouse(target.pt, 'left');
-      await wait(`(async () => (${STORE}).selectedId() === ${S(target.id)})()`, 'tree selected', 10000);
-      await idle();
-      await p.mouse(target.pt, 'right');
-      await idle();
-      const on = await until(() => js(`(async () => { const st = ${STORE}; return st.areaView(${S(areaId)}).cropTreeIds.includes(${S(target.id)}) || null; })()`), 'crop mark on', 15000).catch(() => false);
-      await p.mouse(target.pt, 'right');
-      await idle();
-      const off = await until(() => js(`(async () => { const st = ${STORE}; return !st.areaView(${S(areaId)}).cropTreeIds.includes(${S(target.id)}) || null; })()`), 'crop mark off', 15000).catch(() => false);
-      check('W6', on === true && off === true, 'a stationary right-click toggles Crop Tree on the selected tree (on, then off)', { tree: target.id, on, off });
-    }
-
     let problems = p.problems();
     check('W0', problems.length === 0, 'zero console errors, exceptions, CSP violations, 404s or 5xx (tutorial run)', problems.slice(0, 10));
 
@@ -613,8 +597,29 @@ async function runViewport(scratch, width, height) {
         if (await js(`!document.getElementById('start-menu').hidden`).catch(() => false)) await h.key('Escape', { code: 'Escape', vk: 27 });
         await idle();
         await pause(1500);
+        await wait("document.querySelector('.view25d-canvas') && !document.querySelector('.view25d-veil')", 'all racks revealed', 60000);
         await keepShot('all-racks-4');
-
+        // Finish Rack 1 retains a Crop Tree on repeat clicks. Exercise the full toggle in free play.
+        // ---- W6 right-click Crop toggle unchanged -----------------------------------------------------------------------------
+        const areaId = await js(`(async () => (${STORE}).state.areaId)()`);
+        const other = await js(`(async () => { const st = ${STORE}; const a = st.state.view.areas.find((x) => x.areaId === ${S(areaId)});
+          const pend = new Set(st.state.view.pending.map((o) => o.treeId));
+          return a.trees.filter((t) => t.isLiving && !a.cropTreeIds.includes(t.treeId) && !(a.habitatTreeIds || []).includes(t.treeId) && !pend.has(t.treeId) && t.heightM > 8)
+            .map((t) => t.treeId); })()`);
+        let target = null;
+        for (const id of other.slice(0, 40)) { const pt = await h.treePoint(areaId, id); if (pt) { target = { id, pt }; break; } }
+        if (check('W6', Boolean(target), 'found an unmarked tree on screen to right-click', target)) {
+          await p.mouse(target.pt, 'left');
+          await wait(`(async () => (${STORE}).selectedId() === ${S(target.id)})()`, 'tree selected', 10000);
+          await idle();
+          await p.mouse(target.pt, 'right');
+          await idle();
+          const on = await until(() => js(`(async () => { const st = ${STORE}; return st.areaView(${S(areaId)}).cropTreeIds.includes(${S(target.id)}) || null; })()`), 'crop mark on', 15000).catch(() => false);
+          await p.mouse(target.pt, 'right');
+          await idle();
+          const off = await until(() => js(`(async () => { const st = ${STORE}; return !st.areaView(${S(areaId)}).cropTreeIds.includes(${S(target.id)}) || null; })()`), 'crop mark off', 15000).catch(() => false);
+          check('W6', on === true && off === true, 'a stationary right-click toggles Crop Tree on the selected tree (on, then off)', { tree: target.id, on, off });
+        }
       }
       problems = p.problems();
       check('W0', problems.length === 0, 'zero console errors, exceptions, CSP violations, 404s or 5xx (whole page life)', problems.slice(0, 10));
