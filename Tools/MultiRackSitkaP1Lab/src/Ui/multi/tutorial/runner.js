@@ -347,8 +347,9 @@ function startLesson(lessonId) {
   if (!progress || !isStartable(lesson)) return;
   const entry = lessonEntry(progress, lesson.lessonId);
   const starting = !entry.completed && !currentStep(lesson, entry);
-  // Stage 2 starts with Tab cycling marked Crop Trees on every rack, whichever rack finished Stage 1.
-  if (starting && lesson.lessonId === 's1-02-second-thinning') state.rackFilters.clear();
+  // On Stage 2's first card, Tab should cycle marked Crop Trees on every rack, even after a pause or early visit.
+  const onFirstCard = starting || (!entry.completed && currentStep(lesson, entry) === lesson.steps[0]);
+  if (onFirstCard && lesson.lessonId === 's1-02-second-thinning') state.rackFilters.clear();
   state.candidateFilter = { crop: false, habitat: false };
   state.tutorialViewReset = true;
   progress.activeLessonId = lesson.lessonId;
