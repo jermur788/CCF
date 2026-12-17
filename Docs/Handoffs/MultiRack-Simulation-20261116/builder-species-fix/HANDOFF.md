@@ -18,4 +18,4 @@ Restore still reads the saved species blocks. Older builder saves keep the speci
 
 No browser test was run. Replica UI, Unity and integrated builds were not tested. Publication and integration remain with the coordinator.
 
-independent review: pending
+Independent review: APPROVED at `ec759590629e15ecd72a9d2442c7953c552bcb19`. See [REVIEW.md](REVIEW.md).
