@@ -67,3 +67,9 @@ The initial host omitted the walk status route and produced a 404. The corrected
 - `tests/playtest-ch1-ch2-fixes/fixes.test.mjs` lines 85–88 pin “Planting year”, “Last browse” and the old expired-state assignment.
 - `tests/floating-tutorial-ux/drive-floating-tutorial.mjs` line 608 accepts only Advance Year or Skip to Review for `advance1`.
 - At 720p the newly visible growth history leaves fewer competitor rows above the sticky action bar. Older fold checks in `tests/phase1-time-history-ui/drive-step2.mjs` and `tests/tutorial-part1-ui/drive-tutorial-part1.mjs` may need review. Those suites were not run. No tests were edited.
+
+## Follow-up fix
+
+Code commit `0feb2b9202e9c58bbb020b59a5c77b12d6a4eb25` shows the server summary below Proposed Marks only when all three eligible target lists are empty. This restores the earlier-thinning explanation without repeating the figures when there are proposals. Ineligible cards are unchanged.
+
+A detached scratch merge with `89915b14483461dfb07e6963afe0bee3b9a05324` passed the Release UI build (.NET SDK 8.0.134, zero warnings or errors), Linux Node module graph and `git diff --check`. In headless Chromium at 1280×720, the Scenario 1 Replica was thinned in Year 0, advanced five years, saved and reloaded. Rack 2 showed four proposed removals without a summary. After acceptance, a repeat preview showed the cuts and Fell orders explanation once on two lines without overflow. Both screenshots were inspected. No mock data was used.
