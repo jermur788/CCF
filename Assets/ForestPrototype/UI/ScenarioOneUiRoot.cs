@@ -97,6 +97,10 @@ public sealed class ScenarioOneUiRoot : MonoBehaviour
         document.panelSettings = panelSettings;
 
         VisualElement root = document.rootVisualElement;
+        // Keep the new document out of the first layout pass until the opening
+        // menu hands over. Its lesson panels otherwise start visible for a frame.
+        if (WalkTheStand.Active && FindAnyObjectByType<StandaloneSessionMenu>()?.StartupScreenActive == true)
+            root.style.display = DisplayStyle.None;
         root.AddToClassList("root");
         UiKit.EnsureReadableFont(root);
         root.pickingMode = PickingMode.Ignore;
