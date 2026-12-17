@@ -126,3 +126,11 @@ All the following [ambientCG](https://docs.ambientcg.com/license/) inputs are [C
 | `Broadleaves/BeechBarkNormal.png` | `european-beech-pass5-browser/exports/textures/0c5d595e6079a5465edf.png` | `0c5d595e6079a5465edf7769a26fb6b44b949a9f6a1519932e4a37d2a7911f95` | Beech 5 |
 | `Broadleaves/OakBarkColour.png` | `sessile-oak-pass5-browser/exports/textures/5f3565ac74e1e15eb986.png` | `5f3565ac74e1e15eb98665c99624373cfb74abbbb4d0951a63ef7d7e6e351ba6` | Oak 5 |
 | `Broadleaves/OakBarkNormal.png` | `sessile-oak-pass5-browser/exports/textures/dd824e01068495d6b19c.png` | `dd824e01068495d6b19c4ec43f965e01853fac0ada1166113f1dd9c9b36b5c88` | Oak 5 |
+
+### Earlier and later Sitka sprays
+
+| Unity file below `Art/WoodlandUpgrade/` | Workshop file or ZIP member | SHA-256 of input | Source ID |
+| --- | --- | --- | --- |
+| `Sitka/EarlySprays.png` | `Assets/ForestPrototype/Art/Trees/Sitka_Mature_01/Textures/Sitka_Needles_Albedo.png` | `69671f60e7a2483bdbc36f8724c527a23aa33a223a655b329336efbf9e920049` | CCF |
+
+The earlier needle layout uses the byte copy above, with coverage preserved at 0.35 on its own importer. The later and pruned displays reuse the original [plantation spray sheet](../../../Assets/ForestPrototype/Art/SitkaPlantation02/Textures/Sitka_NeedleSprigs_BaseColorAlpha.png) directly, SHA-256 `596f2393bcda13d450d632b0e7840d96795ff784a9fc52942627495182d5e0c6`. This is original CCF art under the same grant. The 0.38 cutout matches its existing mip setting. The individually modelled oak and beech leaves use their existing CCF colours with Unity’s built-in white texture for full coverage.

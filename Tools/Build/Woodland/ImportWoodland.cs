@@ -342,6 +342,25 @@ public static class ImportWoodland
         Debug.Log("WOODLAND_ASSETS_LIGHT_PASS");
     }
 
+    public static void LaterFoliage()
+    {
+        const string shader = "CCF/Woodland/Spruce";
+        const string shared = "Resources/Woodland/";
+        const string original = "Assets/ForestPrototype/Art/SitkaPlantation02/Textures/Sitka_NeedleSprigs_BaseColorAlpha.png";
+        var importer = (TextureImporter)AssetImporter.GetAtPath(original);
+        if (!importer || !importer.mipmapEnabled || !importer.mipMapsPreserveCoverage
+            || !Mathf.Approximately(importer.alphaTestReferenceValue, .38f))
+            throw new InvalidOperationException("Check the locked Sitka atlas and coverage");
+        var later = Surface(shared + "LaterSprays", shader, AssetDatabase.LoadAssetAtPath<Texture2D>(original),
+            null, 0, SitkaFoliage.Tint, .08f, .38f);
+        var early = Surface(shared + "EarlySprays", shader, Map("Sitka/EarlySprays.png", cutout: .35f),
+            null, 0, new Color(.82f, .93f, .78f), .08f, .35f);
+        later.SetVector("_TreeData", new Vector4(1, 1, 0, 0));
+        early.SetVector("_TreeData", new Vector4(1, 1, 0, 0));
+        AssetDatabase.SaveAssets();
+        Debug.Log("WOODLAND_ASSETS_LATER_FOLIAGE_PASS");
+    }
+
     // Keep the existing pruning meshes and their UVs. The bark sets below
     // are separate shared materials, with no change to the locked originals.
     public static void LaterTrees()

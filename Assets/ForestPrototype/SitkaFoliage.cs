@@ -1,19 +1,17 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Darker, more natural Sitka needle colour, applied at runtime to a shared copy of the delivered needle material.
-//
-// The delivered material SS_Benchmark_Needles (Art/SitkaPlantation02 and Art/SitkaMatureBenchmark) multiplies its needle texture
-// by white; the texture averages a pale, slightly blue-grey green (about sRGB 84, 111, 86), which reads as washed out under the
-// sky light. Rather than edit the delivered assets (their bytes are pinned by the delivery manifests), one tinted copy of each
-// source material is made the first time it is needed and every renderer shares it, so the SRP Batcher and instancing still
-// group the trees exactly as before. Presentation only: no tree, ecology, save or economy state is read or written.
+// Keep the delivered originals locked. Older tree displays share one surface
+// per source, with the same instanced lighting and back-face treatment as Pass 7.
+// In Edit Mode the original Sitka preview tint still works without the new art.
 public static class SitkaFoliage
 {
     public const string NeedleMaterialName = "SS_Benchmark_Needles";
 
     // Multiplies the material's base colour (white): needles about sRGB (52, 80, 48), a dark conifer green.
     public static readonly Color Tint = new Color(0.62f, 0.72f, 0.56f, 1f);
+
+    private static readonly Dictionary<Material, Material> PreviewMaterials = new Dictionary<Material, Material>();
 
     private static readonly Dictionary<Material, Material> DisplayMaterials = new Dictionary<Material, Material>();
 
@@ -22,33 +20,48 @@ public static class SitkaFoliage
     {
         if (source == null || source.name != NeedleMaterialName)
             return source;
-        if (DisplayMaterials.TryGetValue(source, out Material copy) && copy != null)
+        if (PreviewMaterials.TryGetValue(source, out Material copy) && copy != null)
             return copy;
         copy = new Material(source) { name = source.name + " (darker foliage)" };
         Multiply(copy, "_BaseColor");
         Multiply(copy, "_Color");
-        DisplayMaterials[source] = copy;
+        PreviewMaterials[source] = copy;
         return copy;
     }
 
-    // Existing sapling, mature and pruning models have dedicated branch and
-    // scar geometry. Keep those shapes and replace only their bark surface.
+    // Existing sapling, mature and pruning models have dedicated geometry
+    // and two different spray UV layouts. Each layout has a coverage-matched map.
     internal static Material ForDisplay(Material source)
     {
         if (!Application.isPlaying || !source) return Darken(source);
+        if (DisplayMaterials.TryGetValue(source, out var cached) && cached) return cached;
         string name = source.name switch
         {
             "SS_Benchmark_Bark" or "Sitka_Bark" or "Sitka_Pole_Bark" => "LaterBark",
             "Beech_Bark" => "BeechBark",
             "Oak_Bark" => "OakBark",
+            NeedleMaterialName => "LaterSprays",
+            "Sitka_Needles" => "EarlySprays",
             _ => null
         };
-        if (name == null) return Darken(source);
-        if (DisplayMaterials.TryGetValue(source, out var cached) && cached) return cached;
-        var bark = Resources.Load<Material>("Woodland/" + name);
-        if (!bark) return source;
-        DisplayMaterials[source] = bark;
-        return bark;
+        Material surface;
+        if (name != null) surface = Resources.Load<Material>("Woodland/" + name);
+        else if (source.name.StartsWith("Oak_Leaf_", System.StringComparison.Ordinal)
+            || source.name.StartsWith("Beech_Leaf", System.StringComparison.Ordinal)
+            || source.name == "Beech_Leaves")
+        {
+            // The broadleaves have individual leaf outlines modelled in the
+            // mesh. Keep their colour variants and use a fully opaque cutout.
+            var leaf = Resources.Load<Material>("Woodland/LaterSprays");
+            if (!leaf) return source;
+            surface = new Material(leaf) { name = source.name + " (woodland)", enableInstancing = true };
+            surface.SetTexture("_BaseMap", Texture2D.whiteTexture);
+            surface.SetColor("_BaseColor", source.GetColor("_BaseColor"));
+        }
+        else return source;
+        if (!surface) return Darken(source);
+        DisplayMaterials[source] = surface;
+        return surface;
     }
 
     // Only the visual's own renderers receive the replacement materials.
@@ -71,7 +84,7 @@ public static class SitkaFoliage
             if (!tree) continue;
             for (int i = 0; i < shared.Length; i++)
                 if (shared[i] && shared[i].HasProperty("_TreeData"))
-                    WoodlandSpruce.StyleExistingBark(renderer, tree.TreeId, i);
+                    WoodlandSpruce.StyleExisting(renderer, tree.TreeId, i);
         }
     }
 

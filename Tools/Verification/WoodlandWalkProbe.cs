@@ -15,7 +15,9 @@ using UnityEngine.Rendering;
 // Stage this file only for a graphics-enabled Editor run. Never include it in a Player.
 public sealed class WoodlandWalkProbe : MonoBehaviour
 {
-    const int Width = 1280, Height = 720;
+    static bool FullHD => Environment.GetEnvironmentVariable("CCF_WALK_HD") == "1";
+    static int Width => FullHD ? 1920 : 1280;
+    static int Height => FullHD ? 1080 : 720;
     const string Method = "WoodlandWalkProbe.Begin";
     static string Output => Environment.GetEnvironmentVariable("CCF_WALK_OUTPUT");
     static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -33,7 +35,8 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
 
     public static void Begin()
     {
-        if (string.IsNullOrEmpty(Output) || !Directory.Exists(Output))
+        if (string.IsNullOrEmpty(Output) || !Directory.Exists(Output)
+            || Directory.EnumerateFiles(Output, "*.png").Any() || File.Exists(Path.Combine(Output, "report.txt")))
             throw new InvalidOperationException("Set CCF_WALK_OUTPUT to an empty evidence directory");
         EditorSceneManager.OpenScene("Assets/Scenes/ForestTest.unity");
         if (!Application.isBatchMode) GameView().Focus();
@@ -214,13 +217,46 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
             yield return Measure("path", new Vector3(1.655f, 1.662f, -9.75f), path, 21, -47, 0);
             yield return Measure("crowns", path, new Vector3(2.057f, 1.662f, .25f), -72, 81, -61);
             yield return Measure("edge", edge, edge + Vector3.forward * 6f, 82, -65, -3);
+            if (FullHD)
+                yield return Measure("north", edge, edge + Vector3.forward * 35, 0, 0, 0);
         }
         File.WriteAllLines(Path.Combine(Output, "poses.csv"), poses);
         Check(errors == 0, "no Play Mode errors");
     }
 
+    void CheckTreeSurfaces(IEnumerable<ForestTree> trees, string stage)
+    {
+        var surfaces = new HashSet<Material>();
+        foreach (var tree in trees)
+        {
+            var visual = tree.transform.Find("PolishedVisual");
+            if (!visual || !visual.gameObject.activeInHierarchy)
+                throw new InvalidOperationException("No displayed tree for " + tree.TreeId);
+            foreach (var renderer in visual.GetComponentsInChildren<MeshRenderer>())
+                foreach (var mat in renderer.sharedMaterials)
+                    surfaces.Add(mat);
+        }
+        int cutouts = 0;
+        foreach (var mat in surfaces)
+        {
+            if (!mat || !mat.enableInstancing || !mat.shader.isSupported)
+                throw new InvalidOperationException("Missing shader or instancing at " + stage + " on " + mat);
+            if (!mat.IsKeywordEnabled("_ALPHATEST_ON")) continue;
+            if (mat.GetFloat("_Cull") != 0)
+                throw new InvalidOperationException("Single-sided foliage on " + mat.name);
+            var map = mat.GetTexture("_BaseMap");
+            if (!map || map == Texture2D.whiteTexture) continue;
+            var importer = (TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(map));
+            if (!importer || !importer.mipmapEnabled || !importer.mipMapsPreserveCoverage
+                || !Mathf.Approximately(mat.GetFloat("_Cutoff"), importer.alphaTestReferenceValue))
+                throw new InvalidOperationException("Mismatched alpha coverage on " + mat.name);
+            cutouts++;
+        }
+        Check(cutouts > 0, stage + " tree instancing and alpha coverage on " + surfaces.Count + " surfaces, " + cutouts + " textured cutouts");
+    }
+
     // Exercise live display states against a captured world. Save files and
-    // reference resources are never written by this probe.
+    // reference resources are never written in this lifecycle run.
     IEnumerator Lifecycle(ForestTree[] trees, ForestEcologyController ecology)
     {
         var before = saves.CaptureData();
@@ -230,11 +266,16 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
             "floor, litter and boundary add no colliders");
         Check(scatter.GetComponent<MeshRenderer>().sharedMaterial.enableInstancing
             && scatter.scatterMaterial.enableInstancing && SystemInfo.supportsInstancing, "floor instancing enabled");
+        var bankParts = scatter.GetComponentsInChildren<MeshRenderer>();
+        Check(bankParts.Length > 10 && bankParts.All(r => r.sharedMaterials.All(m => m && m.enableInstancing && m.shader.isSupported)),
+            "ground and bank materials support instancing");
         var gate = GameObject.Find("Approach Gate Blocker");
         Check(gate && gate.GetComponent<BoxCollider>().enabled, "approach blocker remains active");
         Check(GameObject.Find("Ground").GetComponent<Collider>().enabled
             && GameObject.Find("Ground").GetComponent<Renderer>().forceRenderingOff, "physical ground retained");
+        CheckTreeSurfaces(trees, "fresh");
         var forms = new Dictionary<string, int>();
+        var fits = new List<string> { "tree,form,height_m,crown_m,dbh_cm,scale_y,scale_x,stem_fit" };
         var styles = new Dictionary<string, (Quaternion turn, Vector4 style)>();
         var block = new MaterialPropertyBlock();
         float dbhError = 0, heightError = 0, radiusError = 0, pivotError = 0;
@@ -253,6 +294,7 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
             Vector4 data = block.GetVector("_TreeData");
             styles.Add(t.TreeId, (form.transform.localRotation, data));
             Vector3 scale = form.transform.lossyScale;
+            fits.Add(FormattableString.Invariant($"{t.TreeId},{form.name},{t.Height:R},{t.CrownRadius:R},{t.Diameter:R},{scale.y:R},{scale.x:R},{data.x:R}"));
             float diameter = form.stemDiameter.Evaluate(1.3f / scale.y) * scale.x * data.x;
             dbhError = Mathf.Max(dbhError, Mathf.Abs(diameter - t.Diameter * .01f));
             heightError = Mathf.Max(heightError, Mathf.Abs(form.sourceHeight * scale.y - t.Height));
@@ -264,6 +306,7 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
                     throw new InvalidOperationException("Missing shader or instancing on " + part.name);
             }
         }
+        File.WriteAllLines(Path.Combine(Output, "fits.csv"), fits);
         Note("FORMS " + string.Join(" ", forms.OrderBy(pair => pair.Key).Select(pair => pair.Key + "=" + pair.Value)));
         Note(FormattableString.Invariant($"MAX_DELTA_METRES pivot={pivotError:R} height={heightError:R} crown={radiusError:R} profileDBH={dbhError:R}"));
         Check(forms.Count == 3 && dbhError < .0001f && heightError < .0001f && radiusError < .0001f && pivotError < .0001f,
@@ -282,6 +325,7 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
         Check(plantation && !subject.GetComponentInChildren<WoodlandSpruce>()
             && plantation.RetainedBranchCount < plantation.Base.branches.Length, "pruning shows the cut assembly only");
         ScenarioHabitatPresentationVerification.VerifyActiveSitkaVisuals();
+        CheckTreeSurfaces(new[] { subject }, "pruned");
         Shot("12-pruned", close, -59, 5);
         Check(saves.LoadData(before, false), "restore forest after pruning");
         yield return null; yield return null;
@@ -294,6 +338,7 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
             Check(ecology.StandGeometryModelVersion == StandGeometryModel.Legacy40 && !GameObject.Find("Approach Gate Blocker")
                 && scatter.GetComponent<MeshFilter>().sharedMesh.bounds.size.x == 40, "floor and boundary follow Legacy40");
             var living = FindObjectsByType<ForestTree>().Where(t => t.IsLiving).ToArray();
+            CheckTreeSurfaces(living, "year " + year);
             Note("PREVIEW " + year + " " + string.Join(" ", living.GroupBy(t => t.Species.SpeciesId)
                 .OrderBy(g => g.Key).Select(g => g.Key + "=" + g.Count())));
             Shot("reference-" + year, eye.transform.position, player.transform.eulerAngles.y, player.LookPitch);
@@ -339,10 +384,41 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
         yield return null;
     }
 
+    // A real key-held walk with the Game view rendering naturally. This
+    // supplements the fixed camera route. UI and Editor overhead differ.
+    IEnumerator HeadlandWalk()
+    {
+        Pose(new Vector3(-35.4f, 1.72f, -27.4f), 0, 0);
+        for (int i = 0; i < 20; i++) yield return null;
+        Vector3 start = player.transform.position;
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W));
+        var samples = new List<double>(180);
+        double previous = Time.realtimeSinceStartupAsDouble;
+        while (samples.Count < 180 && player.transform.position.z < 24)
+        {
+            yield return null;
+            double now = Time.realtimeSinceStartupAsDouble;
+            samples.Add((now - previous) * 1000);
+            previous = now;
+        }
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+        yield return null;
+        float metres = player.transform.position.z - start.z;
+        int batches = UnityStats.standardInstancedDrawCalls;
+        int instances = UnityStats.standardInstancedInstances;
+        Note(FormattableString.Invariant($"GAME_VIEW {Screen.width}x{Screen.height} draws={UnityStats.drawCalls} instancedDraws={batches} instances={instances} triangles={UnityStats.triangles}"));
+        Check(metres > 2 && Mathf.Abs(player.transform.position.x - start.x) < .3f, "W traverses the headland");
+        Check(batches > 0 && instances > batches, "Game view submitted instanced draws");
+        File.WriteAllLines(Path.Combine(Output, "key-walk-ms.csv"), samples.Select(v => v.ToString("F4", Invariant)));
+        samples.Sort();
+        Note(FormattableString.Invariant($"KEY_WALK {metres:F2}m n={samples.Count} mean={samples.Average():F2}ms p95={samples[(samples.Count * 95 / 100) - 1]:F2}ms"));
+    }
+
     IEnumerator Inputs(ScenarioOneUiRoot ui, StandaloneSessionMenu menu)
     {
         var game = GameView();
         game.Show();
+        if (!game.maximized) game.maximized = true;
         game.Focus();
         game.Repaint();
         for (int i = 0; i < 80 && !Application.isFocused; i++) yield return null;
@@ -351,6 +427,7 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
         keyboard = Keyboard.current ?? InputSystem.AddDevice<Keyboard>();
         eye.enabled = true;
         Cursor.lockState = CursorLockMode.Locked;
+        yield return HeadlandWalk();
         Pose(new Vector3(2.986f, 1.72f, -4.75f), 0, 0);
         yield return null; yield return null;
         Vector3 from = player.transform.position;
@@ -367,9 +444,37 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
             && hit.collider.GetComponentInParent<ForestTree>() == subject, "aim ray hits the trunk");
         yield return KeyStroke(Key.X);
         Check(subject.IsMarkedForFell && ForestTreeMarkingManager.Instance.IsMarked(subject), "X marks the aimed tree");
+        var disc = subject.transform.Find("Harvest Mark/Disc");
+        Check(disc && disc.GetComponent<Renderer>().enabled && !disc.GetComponent<Collider>(),
+            "harvest disc is visible and adds no collision");
+        player.RestoreLook(Quaternion.Euler(0, -90, 0), 47);
         yield return RecordControls("harvest-mark");
+        player.RestoreLook(Quaternion.Euler(0, -90, 0), 0);
+        yield return null;
+        // Disk verification is strictly opt-in, with a separate empty save slot.
+        string isolated = Environment.GetEnvironmentVariable("CCF_WALK_EMPTY_SAVE_DIR");
+        string savedHash = null;
+        if (!string.IsNullOrEmpty(isolated))
+        {
+            Check(Path.GetFullPath(isolated) == Path.GetFullPath(Application.persistentDataPath)
+                && !Directory.EnumerateFiles(isolated, "forest-save.json*").Any(), "isolated unused save slot");
+            savedHash = ScenarioReferenceArchive.CurrentWorldHash(saves.CaptureData());
+            yield return KeyStroke(Key.F5);
+            Check(File.Exists(Path.Combine(isolated, "forest-save.json")) && saves.CanLoad(out _),
+                "F5 wrote a loadable version " + ForestSaveData.CurrentVersion + " save");
+        }
         yield return KeyStroke(Key.X);
         Check(!subject.IsMarkedForFell, "X clears the mark");
+        if (savedHash != null)
+        {
+            string id = subject.TreeId;
+            yield return KeyStroke(Key.F9);
+            subject = FindObjectsByType<ForestTree>().Single(t => t.TreeId == id);
+            Check(subject.IsMarkedForFell && ScenarioReferenceArchive.CurrentWorldHash(saves.CaptureData()) == savedHash,
+                "F9 restored the same forest and harvest mark from disk");
+            yield return KeyStroke(Key.X);
+            Check(!subject.IsMarkedForFell, "X clears the restored mark");
+        }
         yield return KeyStroke(Key.C);
         Check(subject.IsCropTree, "C retains the aimed tree");
         yield return RecordControls("crop-mark");
@@ -382,6 +487,14 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
         yield return KeyStroke(Key.F10);
         Check(!StandaloneSessionMenu.IsOpen && Time.timeScale == 1 && player.enabled && saves.enabled && ui.enabled,
             "F10 resumes the walk");
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W));
+        double end = Time.realtimeSinceStartupAsDouble + 1.25;
+        while (Time.realtimeSinceStartupAsDouble < end) yield return null;
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+        yield return null; yield return null;
+        float stop = player.transform.position.x - subject.transform.position.x;
+        Note(FormattableString.Invariant($"W approach stopped {stop:F3}m from axis"));
+        Check(stop > body.radius - body.skinWidth - .01f && stop < .80f, "W resumes after F10 and stays on the near side of the tree");
         for (int i = 0; i < 30; i++) body.Move(new Vector3(-.06f, -.003f, 0));
         float distance = player.transform.position.x - subject.transform.position.x;
         Note(FormattableString.Invariant($"COLLISION stopped {distance:F3}m from axis, controller radius {body.radius:F3}m"));
@@ -396,6 +509,9 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
         yield return null;
         Check(felled == 1 && subject.IsStump && !subject.transform.Find("PolishedVisual").gameObject.activeSelf
             && subject.transform.Find("StumpVisual").gameObject.activeSelf, "one felling, one stump, no live crown");
+        var stump = subject.transform.Find("StumpVisual");
+        Check(stump.GetComponentsInChildren<MeshRenderer>().SelectMany(r => r.sharedMaterials)
+            .All(m => m && m.enableInstancing), "stump materials also support instancing");
         Check(saves.LoadData(original, false), "restore captured stand in memory");
         yield return null; yield return null;
         Check(ScenarioReferenceArchive.CurrentWorldHash(saves.CaptureData()) == hash, "world hash unchanged after restore");

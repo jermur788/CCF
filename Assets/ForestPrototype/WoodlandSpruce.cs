@@ -128,7 +128,7 @@ public sealed class WoodlandSpruce : MonoBehaviour
 
     // Later-stage and pruned displays retain their recorded shape. Reuse
     // the same per-tree shift and exposure without fitting their vertices.
-    public static void StyleExistingBark(Renderer part, string id, int material = -1)
+    public static void StyleExisting(Renderer part, string id, int material = -1)
     {
         SetStyle(id, 1);
         if (material < 0) part.SetPropertyBlock(parameters);

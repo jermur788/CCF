@@ -344,6 +344,7 @@ public sealed class ScenarioHabitatVisuals : MonoBehaviour
             if (prefab == null) continue;
             GameObject instance = Instantiate(prefab, authoredRoot);
             instance.name = "Planted juvenile " + juvenile.juvenileId;
+            SitkaFoliage.Apply(instance);
             instance.transform.position = juvenile.position;
             float min = float.PositiveInfinity, max = float.NegativeInfinity;
             foreach (Renderer renderer in instance.GetComponentsInChildren<Renderer>(true))
