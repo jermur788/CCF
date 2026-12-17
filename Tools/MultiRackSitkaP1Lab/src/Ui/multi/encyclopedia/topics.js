@@ -483,7 +483,7 @@ export const TOPICS = Object.freeze([
         { h: 'Reading racks on the map' },
         { list: [
           'Each rack has its own label on the map; [ and ] move the focus from one rack to the next.',
-          'Single-rack focus (M, or the Overlays menu) shows one rack on its own; otherwise the focused rack is shown with its neighbours.',
+          'Press M to show the focused rack on its own. Press M again to show all racks.',
           'The Work Plan and the counts cover the whole woodland, even when the map shows only some racks.',
         ] },
         { h: 'Why racks matter' },

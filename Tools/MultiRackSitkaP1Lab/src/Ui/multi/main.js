@@ -1538,8 +1538,6 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     const moisture = byId('overlay-moisture');
     moisture.hidden = !available.moisture;
     moisture.setAttribute('aria-pressed', String(!state.moistureHidden));
-    const lane = byId('lane-mode-toggle');
-    byId('lane-view-note').hidden = !lane.hidden;
     const count = activeOverlayCount();
     const badge = byId('overlays-badge');
     badge.hidden = count === 0;
@@ -2471,14 +2469,6 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     }
     const planEyebrow = byId('plan-card-eyebrow');
     if (planEyebrow) planEyebrow.textContent = 'Shared Work Plan · all racks';
-    const laneToggle = byId('lane-mode-toggle');
-    if (laneToggle) {
-      // Slice 3: a two-segment switch (Single rack | All racks); aria-pressed = single-rack view, which CSS highlights. Wave 2:
-      // the stand view shows every rack of the woodland together unless single-rack focus is on (store.js visibleLaneIds).
-      laneToggle.hidden = allAreas().length < 2;
-      laneToggle.setAttribute('aria-pressed', String(state.singleLaneMode));
-      laneToggle.setAttribute('title', state.singleLaneMode ? 'Showing the focused rack only (M)' : 'Showing all racks of the woodland (M)');
-    }
     const summaryEl = document.querySelector('.summary');
     if (summaryEl) summaryEl.classList.toggle('multi-lane', true);
 
@@ -3905,7 +3895,6 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       const pill = event.target.closest('[data-strip-lane]');
       if (pill) showArea(pill.getAttribute('data-strip-lane'));
     });
-    byId('lane-mode-toggle').addEventListener('click', toggleSingleLaneMode);
     byId('view25d-overhead').addEventListener('click', showOverheadView);
     byId('cand-crop-toggle').addEventListener('click', () => onCandidateToggle('crop'));
     byId('cand-habitat-toggle').addEventListener('click', () => onCandidateToggle('habitat'));
