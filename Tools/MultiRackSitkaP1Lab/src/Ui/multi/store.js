@@ -560,14 +560,14 @@
     planProjectionKey: null,
     planProjectionRequest: 0,
     planProjectionError: null,
-    planProjectionFailedKey: null, // key whose read failed; retried only when the plan is reopened (F-005)
+    planProjectionFailedKey: null, // key whose read failed; retried on Re-read or when the plan is reopened (F-005)
     historyMode: 'overview', // 'overview' | 'year'
     historyTimeline: null,
     historyTimelineKey: null,
     historyTimelineRequest: 0,
     historyTimelineLoading: false,
     historyTimelineError: null,
-    historyTimelineFailedKey: null, // key whose read failed; retried only when History is reopened (F-005)
+    historyTimelineFailedKey: null, // key whose read failed; retried on Re-read or when History is reopened (F-005)
     // Phase 2A-2 Forest Maker & Multi-Lane UI state (presentation only; all forestry data from Core).
     singleLaneMode: false,
     standOverview: null,

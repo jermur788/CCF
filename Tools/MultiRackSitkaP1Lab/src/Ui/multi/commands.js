@@ -1322,12 +1322,38 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     }
   }
 
-  function afterGoodReread(announceIt, lockCountAtStart) {
+  // Publishing a frame already starts reads for changed keys. Retry only missing readings
+  // from before the click, and supersede any late replies even if the panel is now closed.
+  function readingRequests() {
+    return ['batchPruneQuote', 'treeHistory', 'scotsPineTree', 'birchAlderTree', 'candidates',
+      'planProjection', 'historyTimeline'].map(name => {
+      const request = name === 'candidates' ? 'candidateRequest' : name + 'Request';
+      return { name, request, before: state[request] };
+    });
+  }
+
+  function afterGoodReread(announceIt, lockCountAtStart, requests) {
+    let retry = false;
+    for (const { name, request, before } of requests) {
+      if (state[request] !== before) continue;
+      if (name === 'planProjection' || name === 'historyTimeline') {
+        if (state[name] || (!state[name + 'FailedKey'] && !state[name + 'Key'])) continue;
+        state[name + 'Key'] = null;
+        state[name + 'FailedKey'] = null;
+        state[name + 'Error'] = null;
+        if (name === 'historyTimeline') state.historyTimelineLoading = false;
+      } else {
+        if (!state[name]?.pending && !state[name]?.refusal) continue;
+        state[name] = null;
+      }
+      state[request]++;
+      retry = true;
+    }
     if (state.lock && state.lockCount === lockCountAtStart) {
       state.lock = null;
       hooks.renderAll();
       if (state.competitionTarget && !state.competition) refreshCompetition();
-    }
+    } else if (retry) hooks.renderAll();
     if (announceIt && !state.lock) {
       announce('Re-read: ecological year ' + state.view.source.ecologicalYear + ', work revision ' + state.view.source.workRevision +
         ', plan-state revision ' + state.view.planStateRevision + '.');
@@ -1338,6 +1364,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
   }
 
   async function rereadBody(announceIt, lockCountAtStart, release) {
+    const requests = announceIt ? readingRequests() : [];
     // On bootstrap (state.view === null) and for >=3-area stands, attempt the C-FENCE overview + lane-filtered
     // GET api/multi/stand?lanes=... path first so >=3-area loads never fetch whole api/multi/view.
     // When the active stand has <=2 areas, refreshMultiStandFrame returns kind 'two-area' and we fall through to api/multi/view.
@@ -1347,7 +1374,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
         release();
         clearAlert();
         state.lastWasReplay = false;
-        afterGoodReread(announceIt, lockCountAtStart);
+        afterGoodReread(announceIt, lockCountAtStart, requests);
         return;
       }
       if (frame.kind === 'budget') {
@@ -1375,7 +1402,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
         // The view could not be read: nothing was published and the read-failure alert is shown.
         return;
       }
-      afterGoodReread(announceIt, lockCountAtStart);
+      afterGoodReread(announceIt, lockCountAtStart, requests);
     } else if (outcome.kind === 'budget') {
       showBudgetExceeded('Re-read', outcome.budget);
     } else if (state.lock) {
