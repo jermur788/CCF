@@ -207,7 +207,9 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
         Shot("09-gate", new Vector3(gate, 1.662f, -44.5f), 5, -12);
         Shot("10-edge-out", edge + Vector3.right * 2f, -88, -3);
         Shot("11-shade", new Vector3(-.43f, 1.662f, 5.25f), 55, -65);
-        if (Environment.GetEnvironmentVariable("CCF_WALK_SHOTS_ONLY") != "1")
+        if (Environment.GetEnvironmentVariable("CCF_WALK_LIFECYCLE") == "1")
+            yield return Lifecycle(trees, ecology);
+        else if (Environment.GetEnvironmentVariable("CCF_WALK_SHOTS_ONLY") != "1")
         {
             yield return Measure("path", new Vector3(1.655f, 1.662f, -9.75f), path, 21, -47, 0);
             yield return Measure("crowns", path, new Vector3(2.057f, 1.662f, .25f), -72, 81, -61);
@@ -215,6 +217,105 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
         }
         File.WriteAllLines(Path.Combine(Output, "poses.csv"), poses);
         Check(errors == 0, "no Play Mode errors");
+    }
+
+    // Exercise live display states against a captured world. Save files and
+    // reference resources are never written by this probe.
+    IEnumerator Lifecycle(ForestTree[] trees, ForestEcologyController ecology)
+    {
+        var before = saves.CaptureData();
+        string hash = ScenarioReferenceArchive.CurrentWorldHash(before);
+        var scatter = ecology.GetComponentInChildren<WoodlandFloor>();
+        Check(scatter && scatter.scatterMeshes.Length == 11 && scatter.GetComponentsInChildren<Collider>().Length == 0,
+            "floor, litter and boundary add no colliders");
+        Check(scatter.GetComponent<MeshRenderer>().sharedMaterial.enableInstancing
+            && scatter.scatterMaterial.enableInstancing && SystemInfo.supportsInstancing, "floor instancing enabled");
+        var gate = GameObject.Find("Approach Gate Blocker");
+        Check(gate && gate.GetComponent<BoxCollider>().enabled, "approach blocker remains active");
+        Check(GameObject.Find("Ground").GetComponent<Collider>().enabled
+            && GameObject.Find("Ground").GetComponent<Renderer>().forceRenderingOff, "physical ground retained");
+        var forms = new Dictionary<string, int>();
+        var styles = new Dictionary<string, (Quaternion turn, Vector4 style)>();
+        var block = new MaterialPropertyBlock();
+        float dbhError = 0, heightError = 0, radiusError = 0, pivotError = 0;
+        foreach (var t in trees)
+        {
+            var form = t.GetComponentInChildren<WoodlandSpruce>();
+            if (!form || form.parts.Length != 6 || form.GetComponent<LODGroup>().lodCount != 3)
+                throw new InvalidOperationException("Missing spruce or LOD on " + t.TreeId);
+            var proxy = t.transform.Find("Trunk");
+            if (!proxy.GetComponent<Collider>().enabled || form.GetComponentsInChildren<Collider>().Length != 0
+                || form.transform.parent.GetComponentsInChildren<Collider>().Length != 0)
+                throw new InvalidOperationException("Incorrect collider on " + t.TreeId);
+            if (!forms.ContainsKey(form.name)) forms[form.name] = 0;
+            forms[form.name]++;
+            form.parts[0].GetPropertyBlock(block);
+            Vector4 data = block.GetVector("_TreeData");
+            styles.Add(t.TreeId, (form.transform.localRotation, data));
+            Vector3 scale = form.transform.lossyScale;
+            float diameter = form.stemDiameter.Evaluate(1.3f / scale.y) * scale.x * data.x;
+            dbhError = Mathf.Max(dbhError, Mathf.Abs(diameter - t.Diameter * .01f));
+            heightError = Mathf.Max(heightError, Mathf.Abs(form.sourceHeight * scale.y - t.Height));
+            radiusError = Mathf.Max(radiusError, Mathf.Abs(form.sourceRadius * scale.x - t.CrownRadius));
+            foreach (Renderer part in form.parts)
+            {
+                pivotError = Mathf.Max(pivotError, Mathf.Abs(part.transform.position.y - t.transform.position.y));
+                if (part.sharedMaterials.Any(m => !m.enableInstancing || !m.shader.isSupported))
+                    throw new InvalidOperationException("Missing shader or instancing on " + part.name);
+            }
+        }
+        Note("FORMS " + string.Join(" ", forms.OrderBy(pair => pair.Key).Select(pair => pair.Key + "=" + pair.Value)));
+        Note(FormattableString.Invariant($"MAX_DELTA_METRES pivot={pivotError:R} height={heightError:R} crown={radiusError:R} profileDBH={dbhError:R}"));
+        Check(forms.Count == 3 && dbhError < .0001f && heightError < .0001f && radiusError < .0001f && pivotError < .0001f,
+            "soil pivots and configured source dimensions follow all 1344 live records");
+        Check(styles.Values.Select(v => v.style).Distinct().Count() > 1300, "tree material variation");
+        var leaves = trees[0].GetComponentInChildren<WoodlandSpruce>().parts[1].sharedMaterials[1];
+        var texture = (TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(leaves.GetTexture("_BaseMap")));
+        Check(leaves.GetFloat("_Cull") == 0 && leaves.IsKeywordEnabled("_ALPHATEST_ON") && texture.mipmapEnabled
+            && texture.mipMapsPreserveCoverage && Mathf.Approximately(leaves.GetFloat("_Cutoff"), texture.alphaTestReferenceValue),
+            "double-sided cutout and matching mip coverage threshold");
+        string id = subject.TreeId;
+        var close = subject.transform.position + new Vector3(1.02f, 1.65f, -.34f);
+        Check(subject.TryPrune(2.5f, ecology.EcologicalYear) == null, "one recorded pruning lift");
+        yield return null;
+        var plantation = subject.GetComponentInChildren<PlantationTreeVisual>();
+        Check(plantation && !subject.GetComponentInChildren<WoodlandSpruce>()
+            && plantation.RetainedBranchCount < plantation.Base.branches.Length, "pruning shows the cut assembly only");
+        ScenarioHabitatPresentationVerification.VerifyActiveSitkaVisuals();
+        Shot("12-pruned", close, -59, 5);
+        Check(saves.LoadData(before, false), "restore forest after pruning");
+        yield return null; yield return null;
+        Check(ScenarioReferenceArchive.CurrentWorldHash(saves.CaptureData()) == hash, "unchanged world after pruning restore");
+        var scenario = FindAnyObjectByType<ScenarioOneManager>();
+        foreach (int year in new[] { 20, 50, 100 })
+        {
+            Check(scenario.TryBeginReferencePreview(year), "verified reference preview " + year);
+            for (int i = 0; i < 6; i++) yield return null;
+            Check(ecology.StandGeometryModelVersion == StandGeometryModel.Legacy40 && !GameObject.Find("Approach Gate Blocker")
+                && scatter.GetComponent<MeshFilter>().sharedMesh.bounds.size.x == 40, "floor and boundary follow Legacy40");
+            var living = FindObjectsByType<ForestTree>().Where(t => t.IsLiving).ToArray();
+            Note("PREVIEW " + year + " " + string.Join(" ", living.GroupBy(t => t.Species.SpeciesId)
+                .OrderBy(g => g.Key).Select(g => g.Key + "=" + g.Count())));
+            Shot("reference-" + year, eye.transform.position, player.transform.eulerAngles.y, player.LookPitch);
+            Shot("reference-" + year + "-canopy", eye.transform.position, player.transform.eulerAngles.y, -56);
+            scenario.EndReferencePreview();
+            for (int i = 0; i < 5; i++) yield return null;
+            Check(ecology.StandGeometryModelVersion == StandGeometryModel.Enlarged80 && GameObject.Find("Approach Gate Blocker")
+                && scatter.GetComponent<MeshFilter>().sharedMesh.bounds.size.x == 80, "restored Enlarged80 floor and gate");
+            Check(ScenarioReferenceArchive.CurrentWorldHash(saves.CaptureData()) == hash, "world restored after preview " + year);
+        }
+        var restored = FindObjectsByType<ForestTree>().Where(t => t.IsLiving).ToArray();
+        foreach (var t in restored)
+        {
+            var form = t.GetComponentInChildren<WoodlandSpruce>();
+            form.parts[0].GetPropertyBlock(block);
+            var expected = styles[t.TreeId];
+            if (form.transform.localRotation != expected.turn || block.GetVector("_TreeData") != expected.style)
+                throw new InvalidOperationException("Tree style changed on restore " + t.TreeId);
+        }
+        ScenarioHabitatPresentationVerification.VerifyActiveSitkaVisuals();
+        Check(restored.Length == styles.Count && restored.Any(t => t.TreeId == id), "all tree angles and tints stable on reload");
+        Shot("13-restored", close, -59, 5);
     }
 
     static EditorWindow GameView() =>
