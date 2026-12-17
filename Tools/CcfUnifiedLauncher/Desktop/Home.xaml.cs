@@ -21,6 +21,8 @@ public partial class Home : Window
     {
         InitializeComponent();
         children = new Children(AppContext.BaseDirectory, data, WindowsLifetime.Interrupt);
+        // WPF has now centred the window F11 returns to, on the monitor with the mouse. Fill that monitor.
+        SourceInitialized += (_, _) => WindowState = WindowState.Maximized;
         // Wait for the first frame, so the opening message shows while the map starts.
         ContentRendered += async (_, _) => await OpenMapAsync();
         StateChanged += (_, _) => WindowStateChanged();

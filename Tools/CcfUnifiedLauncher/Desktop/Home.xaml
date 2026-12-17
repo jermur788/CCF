@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="The Continuous Cover Forester" Background="#10241F" Foreground="#F6F5E9"
         FontFamily="Segoe UI" FontSize="18"
-        WindowStyle="None" ResizeMode="CanMinimize" WindowState="Maximized"
+        WindowStyle="None" ResizeMode="CanMinimize"
         Width="1120" Height="640" MinWidth="570" MinHeight="390"
         UseLayoutRounding="True" WindowStartupLocation="CenterScreen">
   <Window.Resources>
