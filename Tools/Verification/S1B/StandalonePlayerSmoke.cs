@@ -3,6 +3,9 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.Rendering;
 
 // Staged only in a separate diagnostic Player, never the tester candidate.
 public sealed class S1BStandalonePlayerSmoke : MonoBehaviour
@@ -11,7 +14,8 @@ public sealed class S1BStandalonePlayerSmoke : MonoBehaviour
     private static void Bootstrap()
     {
 #if !UNITY_EDITOR
-        if (Environment.GetCommandLineArgs().Contains("--ccf-smoke-save") || Environment.GetCommandLineArgs().Contains("--ccf-smoke-load"))
+        var args = Environment.GetCommandLineArgs();
+        if (args.Contains("--ccf-smoke-save") || args.Contains("--ccf-smoke-load") || args.Contains("--ccf-woodland-walk"))
         {
             var host = new GameObject("S1-B diagnostic smoke"); DontDestroyOnLoad(host); host.AddComponent<S1BStandalonePlayerSmoke>();
         }
@@ -23,7 +27,7 @@ public sealed class S1BStandalonePlayerSmoke : MonoBehaviour
         var args = Environment.GetCommandLineArgs(); int i = Array.IndexOf(args, "--ccf-smoke-output");
         if (i < 0 || i + 1 >= args.Length) { Debug.LogError("S1B_SMOKE_FAIL missing output"); Application.Quit(1); yield break; }
         output = args[i + 1]; Directory.CreateDirectory(output);
-        var run = Run(args.Contains("--ccf-smoke-save"));
+        var run = args.Contains("--ccf-woodland-walk") ? Walk() : Run(args.Contains("--ccf-smoke-save"));
         while (true)
         {
             bool more; object current = null;
@@ -39,6 +43,95 @@ public sealed class S1BStandalonePlayerSmoke : MonoBehaviour
         yield return new WaitForEndOfFrame(); var image = ScreenCapture.CaptureScreenshotAsTexture();
         File.WriteAllBytes(Path.Combine(output,name+".png"),image.EncodeToPNG()); Destroy(image);
     }
+    // Optional on a separately stamped --smoke build. Keep the HUD and normal
+    // presentation, compare the Editor routes, then hold W for a 35 m walk.
+    private IEnumerator Walk()
+    {
+        Check(!Directory.EnumerateFileSystemEntries(output).Any(), "Empty timing directory");
+        yield return new WaitForSecondsRealtime(2);
+        var menu = FindAnyObjectByType<StandaloneSessionMenu>();
+        Check(menu && menu.StartupScreenActive && menu.BuildIdentity.buildId.EndsWith("-SMOKE"), "Diagnostic startup");
+        menu.StartNewScenario();
+        var ui = FindAnyObjectByType<ScenarioOneUiRoot>();
+        ui.Help.DismissScenarioIntroduction();
+        ui.CloseAll();
+        for (int i = 0; i < 15; i++) yield return null;
+        var player = FindAnyObjectByType<ForestPlayer>();
+        var body = player.GetComponent<CharacterController>();
+        var keyboard = Keyboard.current ?? InputSystem.AddDevice<Keyboard>();
+        var camera = Camera.main;
+        var saves = FindAnyObjectByType<ForestSaveController>();
+        string world = ScenarioReferenceArchive.CurrentWorldHash(saves.CaptureData());
+        Check(Application.isFocused && player.enabled && camera && !StandaloneSessionMenu.IsOpen, "Focused walking session");
+        Check(FindObjectsByType<ForestTree>().Count(tree => tree.IsLiving) == 1344, "Full starting stand");
+        var report = new System.Collections.Generic.List<string>
+        {
+            menu.BuildIdentity.buildId + " " + menu.BuildIdentity.gitSha,
+            $"{Application.platform} {SystemInfo.graphicsDeviceType} {SystemInfo.graphicsDeviceName}",
+            $"{Screen.width}x{Screen.height} quality={QualitySettings.names[QualitySettings.GetQualityLevel()]} " +
+                $"vSync={QualitySettings.vSyncCount} target={Application.targetFrameRate} world={world}"
+        };
+        void Pose(Vector3 position, float yaw, float pitch)
+        {
+            body.enabled = false;
+            player.transform.position = position - Vector3.up * 1.65f;
+            player.RestoreLook(Quaternion.Euler(0, yaw, 0), pitch);
+            body.enabled = true;
+        }
+
+        int renders = 0;
+        void Rendered(ScriptableRenderContext context, Camera eye) { if (eye == camera) renders++; }
+        RenderPipelineManager.endCameraRendering += Rendered;
+        Vector3 path = new Vector3(2.985939f, 1.662f, -4.75f);
+        Vector3 edge = new Vector3(-35.4f, 1.663f, -27.4f);
+        var routes = new[]
+        {
+            ("path", new Vector3(1.655f, 1.662f, -9.75f), path, 21f, -47f, 0f),
+            ("crowns", path, new Vector3(2.057f, 1.662f, .25f), -72f, 81f, -61f),
+            ("edge", edge, edge + Vector3.forward * 6f, 82f, -65f, -3f),
+            ("walk", edge, edge + Vector3.forward * 35f, 0f, 0f, 0f)
+        };
+        foreach (var (name, start, end, yaw, pan, pitch) in routes)
+        {
+            Pose(start, yaw, pitch);
+            for (int i = 0; i < 4; i++) yield return null;
+            yield return Capture(name + "-hud");
+            for (int i = 0; i < 36; i++) yield return null;
+            bool walking = name == "walk";
+            const int count = 180;
+            var samples = new System.Collections.Generic.List<double>(walking ? 2048 : count);
+            int before = renders;
+            double previous = Time.realtimeSinceStartupAsDouble;
+            if (walking) InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W));
+            for (int i = 0; i < (walking ? 3000 : count); i++)
+            {
+                if (walking && player.transform.position.z >= end.z) break;
+                if (!walking)
+                {
+                    float t = i / (count - 1f);
+                    Pose(Vector3.Lerp(start, end, t), yaw + pan * t, pitch);
+                }
+                yield return null;
+                double now = Time.realtimeSinceStartupAsDouble;
+                samples.Add((now - previous) * 1000);
+                previous = now;
+            }
+            if (walking) InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            Check(renders - before == samples.Count && Application.isFocused, name + " one render per frame");
+            Check(!walking || player.transform.position.z >= end.z, "Route completed");
+            File.WriteAllLines(Path.Combine(output, name + "-ms.csv"),
+                samples.Select(value => value.ToString("F4", System.Globalization.CultureInfo.InvariantCulture)));
+            samples.Sort();
+            double avg = samples.Average();
+            double p95 = samples[(int)Math.Ceiling(samples.Count * .95) - 1];
+            report.Add(FormattableString.Invariant($"TIMING {name} n={samples.Count} mean={avg:F2}ms p95={p95:F2}ms fps={1000/avg:F1}"));
+        }
+        RenderPipelineManager.endCameraRendering -= Rendered;
+        File.WriteAllLines(Path.Combine(output, "report.txt"), report);
+        Debug.Log("S1B_PLAYER_WALK_PASS");
+        menu.Quit();
+    }
+
     private IEnumerator Run(bool savePhase)
     {
         yield return new WaitForSecondsRealtime(3);
