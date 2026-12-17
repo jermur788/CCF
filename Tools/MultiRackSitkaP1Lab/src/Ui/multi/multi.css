@@ -2731,8 +2731,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #walk-dialog::backdrop { background: rgba(6, 24, 21, .68); }
 #walk-status { line-height: 1.5; color: var(--text); }
 #walk-banner {
-  position: absolute; z-index: 8; top: var(--s2-panel-top); left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: .75rem; width: max-content; max-width: min(33rem, 38vw);
+  display: flex; align-items: center; gap: .75rem; width: max-content; max-width: 100%;
   padding: .6rem .7rem .6rem 1rem; border-radius: 1rem; background: var(--panel); font-weight: 600;
 }
 #walk-dismiss { flex: none; min-width: 2rem; padding: 0; border-radius: 50%; font-size: 1.2rem; }

@@ -72,6 +72,15 @@ async function play({ url, baseUrl }, width, height) {
   async function returned(message, timeout) {
     await text('#walk-banner', message, timeout);
     assert.equal(await page.locator(dialog).isVisible(), false);
+    assert.ok(await page.evaluate(() => {
+      const banner = document.querySelector('#walk-banner').getBoundingClientRect();
+      return ['#map-status', '#tutorial-dock', '#side', '#inspector-toggle'].every(selector => {
+        const node = document.querySelector(selector);
+        if (!node.checkVisibility()) return true;
+        const rect = node.getBoundingClientRect();
+        return rect.right <= banner.left || rect.left >= banner.right || rect.bottom <= banner.top || rect.top >= banner.bottom;
+      });
+    }), 'walk banner clears the map status, tutorial and inspector');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'walk-rack');
     assert.equal((await api('status')).locked, false);
   }
