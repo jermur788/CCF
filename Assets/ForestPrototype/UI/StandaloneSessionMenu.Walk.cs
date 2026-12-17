@@ -31,6 +31,9 @@ public sealed partial class StandaloneSessionMenu
     {
         deferredStand = null;
         if (!WalkTheStand.Active) return;
+        // Unity starts fading to its clear colour as the scene activates.
+        // Leave the last titled buffer in place until the first UI frame.
+        UnityEngine.Rendering.SplashScreen.Stop(UnityEngine.Rendering.SplashScreen.StopBehavior.StopImmediate);
         // In a Player the loading scene is not yet the active scene here.
         // Include inactive objects explicitly, before Unity dispatches Awake.
         var stand = FindAnyObjectByType<ForestStartingStand>(FindObjectsInactive.Include);
@@ -48,8 +51,7 @@ public sealed partial class StandaloneSessionMenu
         if (picture != null) opening.style.backgroundImage = new StyleBackground(picture);
         else Debug.LogWarning("CCF_OPENING_PICTURE_MISSING");
         root.Add(opening);
-        // Keep the last splash buffer on screen until this identical cover is drawn.
-        UnityEngine.Rendering.SplashScreen.Stop(UnityEngine.Rendering.SplashScreen.StopBehavior.StopImmediate);
+
     }
 
     private IEnumerator PlayOpeningScreen()
