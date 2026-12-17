@@ -286,7 +286,7 @@ export const STAGE_2 = Object.freeze({
       kind: 'read',
       prompt: 'Check diameter growth on one or two Crop Trees.',
       note: 'Show Crop Candidates and Show Habitat Candidates start switched off because you’re checking the Crop Trees you’ve already marked.\n\nPress Tab to step through your Crop Trees. Read Diameter growth for one or two in the Tree tab. Are any numbered rivals pressing into their crowns again?',
-      how: 'With both candidate switches off in Overlays, click the map and press Tab to step through your Crop Trees. Shift+Tab goes back. Press I for a closer look in Stand Inspection.',
+      how: 'With both candidate switches off in Overlays, click the map and press Tab to step through your Crop Trees. Shift+Tab goes back.',
       why: 'A Crop Tree that grew well and still has room needs nothing this time. One whose crown is closing in again is the one to release: later thinnings are lighter and more selective than the first.',
       showMe: Object.freeze({ pane: 'tree' }),
       // Stored progress from the older Stage 2 list (which stepped through candidates instead): already past this point.

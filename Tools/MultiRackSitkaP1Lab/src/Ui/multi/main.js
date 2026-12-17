@@ -29,7 +29,7 @@ import { ensureBundledFonts } from './intro/intro.js';
 import { openingReadSettled } from './intro/intro.js';
 import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, openingWalkPending, restartScenarioOne, scenarioOneMenuState, settleStaleScenarioOne, sendFromWoodlandDialog, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, saveSetting } from './store.js';
-import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam } from './store.js';
+import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED } from './store.js';
 
   const mapRenderer = assertMapRenderer(createView25dRenderer());
   let standViewStarted = false;
@@ -101,7 +101,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     const button = byId('crop-inspect-open');
     if (!button) return;
     const target = cropInspectTarget();
-    button.hidden = !standViewAvailable || !target || Boolean(cropInspection);
+    button.hidden = !STAND_INSPECTION_ENABLED || !standViewAvailable || !target || Boolean(cropInspection);
     if (target) button.setAttribute('aria-label', 'Inspect tree ' + treeLabel(target.treeId) + ' in the stand');
   }
 
@@ -365,6 +365,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
 
   // I, the Tree Inspector button and middle-click all open the same view.
   function openOrFocusStandInspection() {
+    if (!STAND_INSPECTION_ENABLED) return false; // hidden for this build (store.js)
     if (!standViewAvailable) {
       announce('The Stand Inspection needs the woodland stand view, which is not available here.');
       return false;
@@ -391,6 +392,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // A middle click on the stand (adapter middleInspectAt): the same toggle as I. With an inspection open it closes it; on a
   // tree it selects that tree if needed and opens the inspection there; on open ground it inspects the selected tree.
   async function handleInspectTreeRequest(request) {
+    if (!STAND_INSPECTION_ENABLED) return; // hidden for this build: a middle click does nothing
     if (!request || !state.woodlandChosen || !state.view) return;
     if (state.inspection || state.mapMode !== 'tree' || isEncyclopediaOpen() || isStartMenuOpen() || document.querySelector('dialog[open]')) return;
     if (request.inspecting || cropInspection) {
@@ -2308,9 +2310,10 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // point at the selected tree's release control (tick rivals, Add to Fell plan) and never at Approve or Execute.
   function draftingWaveControl() {
     if (!state.overheadView) return action(byId('view25d-overhead'));
-    if (state.candidateFilter.habitat || !state.candidateFilter.crop) {
-      return action(byId(byId('overlays-panel').hidden ? 'overlays-toggle'
-        : state.candidateFilter.habitat ? 'cand-habitat-toggle' : 'cand-crop-toggle'));
+    // Step 8 (Finish Rack 1) always points at Show Crop Candidates, even while Show Habitat Candidates is still on from the
+    // Habitat Tree step: the switches are exclusive, so turning Crop on turns Habitat off (playtest 2026-12-17).
+    if (!state.candidateFilter.crop) {
+      return action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle'));
     }
     const treeControl = treeReleaseControl();
     return treeControl ? viaPane('tree', treeControl) : null;
@@ -3696,6 +3699,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     },
     // I: open the Stand Inspection on the selected living tree, or close it again (the same toggle as a middle click).
     inspect(shortcut, event) {
+      if (!STAND_INSPECTION_ENABLED) return; // hidden for this build: I does nothing
       event.preventDefault();
       if (!event.repeat) toggleStandInspection();
     },
@@ -4047,6 +4051,9 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   }
   function wireDisplaySettings() {
     wireDisplaySlider('brightness-range', 'brightness-value', 'brightness-reset', BRIGHTNESS_STORAGE_KEY, BRIGHTNESS, brightnessText, applyBrightness);
+    // Its setting goes with the hidden Stand Inspection (store.js STAND_INSPECTION_ENABLED).
+    byId('inspect-contrast-range').closest('.start-setting').hidden = !STAND_INSPECTION_ENABLED;
+    byId('overlay-inspect-section').hidden = !STAND_INSPECTION_ENABLED;
     wireDisplaySlider('inspect-contrast-range', 'inspect-contrast-value', 'inspect-contrast-reset', INSPECT_CONTRAST_STORAGE_KEY, INSPECT_CONTRAST,
       inspectContrastText, applyInspectContrast);
   }

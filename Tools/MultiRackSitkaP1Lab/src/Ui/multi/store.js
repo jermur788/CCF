@@ -241,7 +241,17 @@
     return [keys, 'Switch lens by its place in the lens bar: ' +
       ids.map((id, i) => 'Shift + ' + (i + 1) + ' ' + LENSES[id].label).join(', ') + '. Each lens button shows its number.'];
   }
-  export const SHORTCUTS = Object.freeze([
+  // Playtest build 2026-12-17 (owner): Stand Inspection is hidden for this build. Its code stays; this one switch hides the
+  // Inspect in the stand button, ignores I and the middle click (main.js) and leaves it out of the controls card below.
+  export const STAND_INSPECTION_ENABLED = false;
+  const STAND_INSPECTION_ROWS = Object.freeze(['Middle-click', 'I']);
+  function withoutStandInspection(rows) {
+    if (STAND_INSPECTION_ENABLED) return rows;
+    return rows.filter(([keys]) => !STAND_INSPECTION_ROWS.includes(keys)).map(([keys, text]) => [keys, text
+      .replace(', and the same in Stand Inspection', '')
+      .replace(' → Stand Inspection', '')]);
+  }
+  export const SHORTCUTS = Object.freeze(withoutStandInspection([
     ['Left-drag', 'Pan across the woodland floor.'],
     ['Right-click', 'Right-clicking anywhere on the map toggles a mark on the currently selected tree, following what you are choosing: Habitat Tree while Show Habitat Candidates is on (or, with no candidate switch on, in the Habitat lens); otherwise Crop Tree. It never marks the tree under the pointer, so it pairs cleanly with Tab / Shift + Tab: click the map, Tab to a tree, right-click to keep it. C and H always toggle Crop Tree and Habitat Tree directly.'],
     ['Right-drag', 'Rotate (orbit) the 2.5D stand view. A right press that moves more than 6 px is a rotation and never changes a mark.'],
@@ -270,7 +280,7 @@
     ['Advance Year', 'Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons (top right); none of them has a keyboard shortcut, and Skip to Review and both Skip cycles buttons ask you to confirm. If one of those buttons has keyboard focus, Enter or Space presses it once (holding the key never repeats it), and focus then returns to the map.'],
     ['?', 'Open this keyboard shortcuts guide. Press Esc or choose Close to dismiss it.'],
     ['Esc', 'Dismiss topmost layer (Dialog → Open menu → Pinned explanation → Stand Inspection → Tutorial highlight → Full legend → History → Tool → Selection). A confirmation dialog opens on Cancel, and Esc cancels it: nothing advances and nothing is discarded.'],
-  ]);
+  ]));
 
   // ---- Locked left-hand key map (pure; main.js onKeyDown is its only caller) ----------------------------------------------
   // Turns one keydown into a page action, or null. It reads only key, code and the modifier flags, so it is unit-tested in
