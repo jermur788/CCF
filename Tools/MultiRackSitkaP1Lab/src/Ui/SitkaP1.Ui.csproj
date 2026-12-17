@@ -42,6 +42,7 @@
     <EmbeddedResource Include="multi/dialogs/woodland-inspection.js" LogicalName="SitkaP1.Ui.multi.dialogs.woodland-inspection.js" />
     <EmbeddedResource Include="multi/dom.js" LogicalName="SitkaP1.Ui.multi.dom.js" />
     <EmbeddedResource Include="multi/main.js" LogicalName="SitkaP1.Ui.multi.main.js" />
+    <EmbeddedResource Include="multi/walk.js" LogicalName="SitkaP1.Ui.multi.walk.js" />
     <EmbeddedResource Include="multi/map/contract.js" LogicalName="SitkaP1.Ui.multi.map.contract.js" />
     <EmbeddedResource Include="multi/map/minimap.js" LogicalName="SitkaP1.Ui.multi.map.minimap.js" />
     <EmbeddedResource Include="multi/map/map-key.js" LogicalName="SitkaP1.Ui.multi.map.map-key.js" />

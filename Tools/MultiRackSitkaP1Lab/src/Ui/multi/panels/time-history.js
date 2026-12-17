@@ -761,6 +761,7 @@ import { showPane } from './work-plan.js';
   export function closeHistoryDrawer(returnToOpener) {
     if (!state.historyOpen) return false;
     state.historyOpen = false;
+    hooks.renderWalk?.();
     byId('history-backdrop').hidden = true;
     byId('history-drawer').hidden = true;
     byId('history-open').setAttribute('aria-expanded', 'false');

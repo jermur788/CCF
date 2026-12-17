@@ -52,6 +52,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     }
     let payload = null;
     try { payload = await response.json(); } catch { payload = null; }
+    if (payload?.refusal?.code === 'UnityBridgeLocked') hooks.checkWalk?.();
     if (response.status === 200 && payload) return { kind: 'ok', payload };
     if (response.status === 409 && payload && payload.refusal) return { kind: 'refused', refusal: payload.refusal };
     if (payload && payload.error) return { kind: 'guard', refusal: payload.error };
@@ -80,6 +81,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     }
     let payload = null;
     try { payload = await response.json(); } catch { payload = null; }
+    if (payload?.refusal?.code === 'UnityBridgeLocked') hooks.checkWalk?.();
     if (response.status === 200 && payload && payload.view) return { kind: 'ok', payload };
     if (response.status === 409 && payload && payload.view && payload.refusal) return { kind: 'refused', payload };
     if (response.status === 503 && payload && payload.code === 'MultiViewPayloadBudgetExceeded') {
@@ -1422,6 +1424,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
   }
 
   export function renderCommandGate() {
+    hooks.renderWalk?.();
     const blocked = state.lock !== null || state.batch !== null || state.queueRunning;
     const planLocked = Boolean(state.view && state.view.approved);
     for (const id of COMMAND_IDS) {

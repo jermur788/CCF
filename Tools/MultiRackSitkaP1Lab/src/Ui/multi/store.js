@@ -1155,6 +1155,8 @@
 
   // S0c P4 hooks registry
   export const hooks = Object.seal({
+    checkWalk: null,
+    renderWalk: null,
     afterInspectionExit: null, // UI Redesign Slice 3: main.js returns to the Starting Menu after a survey opened from it
     clearCompetition: null,
     competitionTag: null,

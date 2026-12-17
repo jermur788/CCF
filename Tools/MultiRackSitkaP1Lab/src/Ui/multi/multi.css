@@ -2718,3 +2718,24 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   .tutorial-rhythm-keys { gap: 4px; font-size: .75rem; }
   .tutorial-tag-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
 }
+
+/* The walk stays labelled even when the neighbouring panel buttons collapse to icons. */
+#walk-rack {
+  height: var(--s2-bar-h); padding: 0 1rem; border-radius: 999px;
+  background: #254f43; color: var(--text); border-color: #80ae91; font-weight: 700;
+}
+#walk-rack:hover:enabled { background: #346653; }
+#walk-rack:focus-visible, #walk-dialog button:focus-visible { outline: 3px solid var(--s2-butter); outline-offset: 3px; }
+#walk-dialog { width: min(30rem, 90vw); padding: 1.65rem; border-radius: 1.25rem; box-shadow: var(--s2-shadow); }
+#walk-dialog h2 { font: 500 1.65rem var(--font-display); margin: 0; }
+#walk-dialog::backdrop { background: rgba(6, 24, 21, .68); }
+#walk-status { line-height: 1.5; color: var(--text); }
+#walk-banner {
+  position: absolute; z-index: 8; top: var(--s2-panel-top); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: .75rem; width: max-content; max-width: min(33rem, 38vw);
+  padding: .6rem .7rem .6rem 1rem; border-radius: 1rem; background: var(--panel); font-weight: 600;
+}
+#walk-dismiss { flex: none; min-width: 2rem; padding: 0; border-radius: 50%; font-size: 1.2rem; }
+#walk-changes { padding: .65rem .85rem; border-left: 3px solid var(--s2-butter); background: var(--panel-2); }
+#walk-changes h3 { margin: 0; font-size: .95rem; }
+#walk-marks { margin: .4rem 0 0; padding-left: 1.2rem; max-height: 9rem; overflow: auto; font-size: .86rem; }

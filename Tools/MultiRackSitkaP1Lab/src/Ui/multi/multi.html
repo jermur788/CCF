@@ -502,6 +502,10 @@
         </defs>
       </svg>
       <div id="view25d-host" class="view25d-host" hidden></div>
+      <div id="walk-banner" class="ov-pill" hidden>
+        <span id="walk-result"></span>
+        <button type="button" id="walk-dismiss" aria-label="Dismiss walk notice">×</button>
+      </div>
       <p id="view25d-notice" class="ov-pill view25d-notice" role="status" tabindex="-1" hidden></p>
       <!-- UI Redesign Slice 2 (Fable blend): the map fills the window and everything floats over it in rounded groups. Top left:
            status bar. Top right: panel buttons and the butter Advance Year pill. Left: the tools rail and the tutorial card.
@@ -547,6 +551,8 @@
       </div>
 
       <div class="map-overlay ov-top-right">
+        <button type="button" class="ov-pill ov-btn" id="walk-rack" disabled aria-haspopup="dialog" aria-describedby="walk-reason">Walk This Rack in 3D</button>
+        <span class="sr-only" id="walk-reason"></span>
         <div class="ov-pill ov-panels" role="toolbar" aria-label="Panels">
           <button type="button" id="workplan-open" class="ov-btn panel-btn" aria-controls="pane-plan" title="Work Plan"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 3h7l4 4v14H7z"></path><path d="M14 3v4h4M10 12h5M10 16h5"></path></svg><span class="btn-title">Work Plan</span><span id="workplan-badge" class="panel-badge" hidden>0</span></button>
           <button type="button" id="history-open" class="ov-btn panel-btn history-open" aria-controls="history-drawer" aria-expanded="false" title="History"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg><span class="btn-title">History</span></button>
@@ -1085,6 +1091,10 @@
           <p><button type="button" id="readout-reread" class="small">Re-read current state</button></p>
         </div>
         <div id="plan-sheet-body" class="plan-sheet-body">
+          <section id="walk-changes" hidden>
+            <h3>Draft changes from your 3D walk</h3>
+            <ul id="walk-marks"></ul>
+          </section>
           <p id="quick-mark-done" role="status" hidden></p>
           <section id="quick-mark" aria-label="Quick-Mark preview" hidden>
             <div class="quick-mark-scopes" role="group" aria-label="Preview scope">
@@ -1791,5 +1801,14 @@
 </dialog>
 
 <noscript><p class="noscript">This page needs JavaScript to talk to the local session process.</p></noscript>
+<dialog id="walk-dialog" aria-labelledby="walk-title" aria-describedby="walk-status">
+  <h2 id="walk-title"></h2>
+  <p id="walk-status" role="status" aria-atomic="true"></p>
+  <div class="actions">
+    <button type="button" class="secondary" id="walk-back" hidden>Back to management</button>
+    <button type="button" id="walk-continue" hidden>Walk without marking</button>
+    <button type="button" id="walk-cancel">Unlock &amp; Cancel Walk</button>
+  </div>
+</dialog>
 </body>
 </html>

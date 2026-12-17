@@ -1,0 +1,243 @@
+import { announce, currentFence } from './api.js';
+import { reread } from './commands.js';
+import { byId, hooks, rackIndex, rackName, rootKey, state, treeLabel, whenIdle } from './store.js';
+
+const markNames = { CropTree: 'Crop Tree', HabitatTree: 'Habitat Tree', PendingFell: 'Pending Fell' };
+
+export function walkSummary({ state: outcome, changes }) {
+  const title = outcome === 'expired' ? 'The 3D view stopped responding' :
+    outcome === 'cancelled' ? '3D walk cancelled' : 'Returned from 3D walk';
+  if (!changes.length) return title + ' — no new marks staged';
+  const added = changes.filter(c => !c.before).length;
+  const removed = changes.filter(c => !c.after).length;
+  const swapped = changes.length - added - removed;
+  const count = n => n + (n === 1 ? ' mark' : ' marks');
+  const parts = [];
+  if (added) parts.push(count(added) + (outcome === 'returned' ? ' added to' : (added === 1 ? ' stays in' : ' stay in')));
+  if (removed) parts.push(count(removed) + ' removed from');
+  if (swapped) parts.push(count(swapped) + ' changed in');
+  return title + ' — ' + parts.map(part => part + ' your draft Work Plan').join(', ');
+}
+
+function unavailable() {
+  if (state.inspection) return 'Return to your woodland after the survey to walk a rack.';
+  if (state.historyOpen) return 'Close History to walk the current woodland.';
+  if (!state.woodlandChosen || !state.view || rackIndex(state.areaId) < 0) return 'Choose a live rack first.';
+  if (state.lock) return 'Re-read the woodland before starting a walk.';
+  if (state.batch || state.queueRunning) return 'Wait for the Work Plan changes to finish.';
+  return '';
+}
+
+export function initWalk(resumeWoodland) {
+  const button = byId('walk-rack');
+  const dialog = byId('walk-dialog');
+  const cancel = byId('walk-cancel');
+  const back = byId('walk-back');
+  const proceed = byId('walk-continue');
+  const status = byId('walk-status');
+  const title = byId('walk-title');
+  const banner = byId('walk-banner');
+  const bridgeUrl = new URL('api/unity-bridge/', location.href).href;
+  const life = new AbortController();
+  const options = { signal: life.signal };
+  let timer, openedAt, current, receiptKey;
+  let checking = false;
+  let starting = false;
+
+  async function request(path, body) {
+    const response = await fetch(bridgeUrl + path, {
+      method: body ? 'POST' : 'GET', cache: 'no-store', credentials: 'omit', redirect: 'error',
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: JSON.stringify(body), signal: AbortSignal.any([life.signal, AbortSignal.timeout(5000)]),
+    });
+    if (!response.ok) throw Error('Walk unavailable');
+    return response.json();
+  }
+
+  function notice(text) {
+    byId('walk-result').textContent = text;
+    banner.hidden = false;
+    announce(text);
+  }
+
+  hooks.renderWalk = () => {
+    const reason = unavailable();
+    button.disabled = Boolean(reason);
+    byId('walk-reason').textContent = button.title = reason || 'Walk ' + rackName(state.areaId) + ' in 3D';
+    if (receiptKey && receiptKey !== rootKey()) {
+      receiptKey = null;
+      byId('walk-changes').hidden = true;
+      banner.hidden = true;
+    }
+  };
+
+  function showChanges(changes) {
+    const rows = changes.map(({ treeId, before, after }) => {
+      const row = document.createElement('li');
+      const action = !after ? 'Removed ' + markNames[before] :
+        before ? markNames[before] + ' → ' + markNames[after] : markNames[after];
+      row.textContent = treeLabel(treeId) + ' · ' + action;
+      return row;
+    });
+    byId('walk-marks').replaceChildren(...rows);
+    byId('walk-changes').hidden = !rows.length;
+    receiptKey = rootKey();
+  }
+
+  function close() {
+    clearTimeout(timer);
+    current = null;
+    dialog.close();
+    button.focus();
+  }
+
+  async function finish(result) {
+    clearTimeout(timer);
+    current = null;
+    cancel.disabled = true;
+    status.textContent = 'Refreshing the woodland…';
+    while (state.busy) await whenIdle();
+    if (result.changes.length) state.markUndo = state.markUndo.filter(entry =>
+      !result.changes.some(c => c.treeId === entry.treeId || entry.treeIds?.includes(c.treeId)));
+    await reread(true);
+    close();
+    showChanges(result.changes);
+    notice(walkSummary(result));
+  }
+
+  function show(walk) {
+    const rack = walk.rackIndex == null ? 'the woodland' : 'Rack ' + (walk.rackIndex + 1);
+    if (walk.walkId !== current?.walkId) openedAt = Date.now();
+    current = walk;
+    back.hidden = proceed.hidden = true;
+    cancel.hidden = cancel.disabled = false;
+    const opening = walk.state === 'opening';
+    title.textContent = opening ? 'Opening ' + rack + ' in 3D…' : 'Walking ' + rack + ' in 3D…';
+    const message = !opening ? 'Press Esc (or F10) → Return to Management when finished.' :
+      Date.now() - openedAt < 20000 ? 'The 3D view is opening. You can cancel at any time.' :
+        'The 3D view has not opened yet. You can wait or cancel and try again.';
+    if (status.textContent !== message) status.textContent = message;
+    if (!dialog.open) dialog.showModal();
+    if (!dialog.contains(document.activeElement) || document.activeElement === dialog) cancel.focus();
+    clearTimeout(timer);
+    timer = setTimeout(poll, 1000);
+  }
+
+  async function poll() {
+    const asked = current;
+    try {
+      const walk = await request('walk');
+      if (!current || current !== asked || cancel.disabled) return;
+      if (walk.state === 'opening' || walk.state === 'walking') show(walk);
+      else if (walk.walkId === current.walkId) await finish(walk);
+      else {
+        close();
+        await reread(true);
+        notice('The walk changed. Check the current Work Plan.');
+      }
+    } catch {
+      if (!current || current !== asked || cancel.disabled || life.signal.aborted) return;
+      status.textContent = 'Could not check the 3D view. Retrying… You can still cancel.';
+      timer = setTimeout(poll, 1500);
+    }
+  }
+
+  async function stop() {
+    if (!current || cancel.disabled) return;
+    clearTimeout(timer);
+    cancel.disabled = true;
+    try {
+      await finish(await request('walk/cancel', { walkId: current.walkId }));
+    } catch {
+      cancel.disabled = false;
+      status.textContent = 'Could not confirm cancellation. Try again or go back. Editing may still be locked.';
+      back.hidden = false;
+      cancel.focus();
+      timer = setTimeout(poll, 3000);
+    }
+  }
+
+  // Also recover a lock acquired independently, including a refusal while a save dialog is open.
+  hooks.checkWalk = async () => {
+    if (current || checking || starting) return;
+    checking = true;
+    try {
+      const walk = await request('walk');
+      if (current || starting) return;
+      if (walk.state === 'opening' || walk.state === 'walking') {
+        resumeWoodland();
+        show(walk);
+      }
+    } catch {
+      notice('Could not check the 3D view. Try again from Walk This Rack in 3D.');
+    } finally { checking = false; }
+  };
+
+  async function start(confirmed) {
+    if (starting || current) return;
+    starting = true;
+    banner.hidden = true;
+    try {
+      while (state.busy) await whenIdle();
+      const reason = unavailable();
+      if (reason) { close(); notice(reason); return; }
+      const host = window.chrome?.webview;
+      if (typeof host?.postMessage !== 'function') {
+        notice('To walk a rack in 3D, please open the unified desktop app (CCFSimulator.exe).');
+        return;
+      }
+      if (state.view.approved && !confirmed) {
+        title.textContent = 'Your Work Plan is approved';
+        status.textContent = 'You can walk this rack, but you cannot add marks until you cancel the approved Work Plan.';
+        cancel.hidden = true;
+        back.hidden = proceed.hidden = false;
+        dialog.showModal();
+        back.focus();
+        return;
+      }
+      const index = rackIndex(state.areaId);
+      title.textContent = 'Opening ' + rackName(state.areaId) + ' in 3D…';
+      status.textContent = 'Checking the woodland…';
+      back.hidden = proceed.hidden = cancel.hidden = true;
+      if (!dialog.open) dialog.showModal();
+      const walk = await request('walk', { rackIndex: index, fence: currentFence() });
+      show(walk);
+      try {
+        host.postMessage({ type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex: index });
+      } catch {
+        await stop();
+        if (!dialog.open) notice('The desktop app could not open the 3D view. Please try again.');
+      }
+    } catch {
+      close();
+      notice('Could not start the walk. Re-read the woodland and try again.');
+      starting = false;
+      await hooks.checkWalk();
+    } finally { starting = false; }
+  }
+
+  button.addEventListener('click', () => start(false), options);
+  proceed.addEventListener('click', () => start(true), options);
+  back.addEventListener('click', close, options);
+  cancel.addEventListener('click', stop, options);
+  byId('walk-dismiss').addEventListener('click', () => { banner.hidden = true; button.focus(); }, options);
+  dialog.addEventListener('cancel', event => event.preventDefault(), options);
+  window.addEventListener('keydown', event => {
+    if (!dialog.open) return;
+    event.stopImmediatePropagation();
+    if (event.key === 'Escape' || event.key === 'F10' || (event.repeat && [' ', 'Enter'].includes(event.key))) event.preventDefault();
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      const choices = [back, proceed, cancel].filter(node => !node.hidden && !node.disabled);
+      const next = choices.indexOf(document.activeElement) + (event.shiftKey ? -1 : 1);
+      choices[(next + choices.length) % choices.length]?.focus();
+    }
+  }, { ...options, capture: true });
+  window.addEventListener('pagehide', event => {
+    clearTimeout(timer);
+    if (!event.persisted) life.abort();
+  }, options);
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) current ? poll() : hooks.checkWalk();
+  }, options);
+}

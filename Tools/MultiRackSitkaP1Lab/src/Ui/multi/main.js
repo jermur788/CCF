@@ -2,6 +2,7 @@
 // Presentation authority (D-020): this script computes zero forestry, spacing, canopy, light, RD, DBH->radius or pruning rules.
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
+import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
 import { returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
@@ -2313,7 +2314,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (!state.view || !state.labels) return;
     updateWoodlandChosen();
     syncStartMenuAfterRender();
-    if (!state.woodlandChosen) { renderBlankStart(); return; }
+    if (!state.woodlandChosen) { hooks.renderWalk(); renderBlankStart(); return; }
     setBlankStart(false);
     enforceLensLimit();
     const active = document.activeElement;
@@ -4287,6 +4288,12 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   hooks.workTotals = workTotals;
   hooks.expandInspector = expandInspector;
   hooks.syncTutorialDock = syncTutorialDock;
+  initWalk(() => {
+    // A reload during a walk resumes the live session under the modal.
+    byId('intro-screen').close();
+    closeStartMenu(false);
+    state.woodlandChosen = true;
+  });
   initSymbolArt();
   initExplainPopover();
   wire();
@@ -4297,4 +4304,4 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // the fallback system fonts at once, and stays so if a face fails to load.
   ensureBundledFonts();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
-  reread(false).then(restoreInspection);
+  reread(false).then(restoreInspection).then(() => hooks.checkWalk());

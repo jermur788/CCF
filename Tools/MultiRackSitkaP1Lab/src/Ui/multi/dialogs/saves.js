@@ -34,6 +34,7 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
     }
     let payload = null;
     try { payload = await response.json(); } catch { payload = null; }
+    if (payload?.refusal?.code === 'UnityBridgeLocked') hooks.checkWalk?.();
     const okStatus = Boolean(response.ok) || (response.status >= 200 && response.status < 300);
     if (okStatus && payload) return { kind: 'ok', status: response.status, payload };
     if (response.status === 503 && payload && payload.code === 'MultiViewPayloadBudgetExceeded') {
