@@ -1,0 +1,49 @@
+window 4194312 0.99
+before ['CCF_OPENING_SCREEN_SHOWN picture=True', 'CCF_WALK_THE_STAND_STARTED spruce=1344 edge=0 standaloneRackTarget=5']
+black 34 first picture 4.650204081000993
+before exit 0 logged token False
+window 4194312 0.97
+invalid ['CCF_OPENING_SCREEN_SHOWN picture=True', 'CCF_BRIDGE_NOTICE']
+opening {'locked': False, 'remainingSeconds': 0}
+invalid exit 0 logged token False
+
+pbefore
+probe 1 False
+probe 2 False
+probe 3 False
+probe 4 False
+probe 5 False
+probe 6 False
+probe 7 False
+probe 8 False
+probe 9 False
+probe 10 False
+probe 11 False
+probe 12 False
+probe 13 False
+probe 14 False
+probe 15 False
+probe 16 False
+mock 0 exit 0 zip 1
+mock 1 exit 0 zip 1
+pafter
+probe 1 True
+probe 2 True
+probe 3 True
+probe 4 True
+probe 5 True
+probe 6 True
+probe 7 True
+probe 8 True
+probe 9 True
+probe 10 True
+probe 11 True
+probe 12 True
+probe 13 True
+probe 14 True
+probe 15 True
+probe 16 True
+mock 0 exit 1 zip 0
+mock 1 exit 1 zip 0
+Planted README validator before WOODLAND_WINDOWS_ARCHIVE_PASS
+Planted README validator after ValueError: Account ID or local path (account 4) in README.txt

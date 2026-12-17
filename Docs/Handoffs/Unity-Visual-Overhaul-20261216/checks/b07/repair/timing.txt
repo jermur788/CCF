@@ -1,0 +1,8 @@
+cold169 187 fps 20.19 mapped 0.8367 first 0.8858 dark ['0.8367'] min after 59 mean difference 0.205 shift (0, 0) fade 7.494
+repeat169 177 fps 20.06 mapped 0.6879 first 0.737 dark ['0.6879'] min after 62 mean difference 0.205 shift (0, 0) fade 6.7829
+cold1610 197 fps 19.7 mapped 0.8855 first 0.9346 dark ['0.8855'] min after 63 mean difference 0.197 shift (0, 0) fade 7.7758
+repeat1610 182 fps 20.02 mapped 0.6878 first 0.7369 dark ['0.6878'] min after 63 mean difference 0.197 shift (0, 0) fade 6.8382
+cold43 197 fps 19.58 mapped 0.8855 first 0.9837 dark ['0.8855', '0.9346'] min after 62 mean difference 0.205 shift (0, 0) fade 7.55
+repeat43 184 fps 19.66 mapped 0.6879 first 0.737 dark ['0.6879'] min after 66 mean difference 0.205 shift (0, 0) fade 6.982
+cold219 201 fps 19.68 mapped 0.8858 first 0.984 dark ['0.8858', '0.9349'] min after 60 mean difference 0.185 shift (0, 0) fade 7.9598
+repeat219 154 fps 20.14 mapped 0.688 first 0.7861 dark ['0.688', '0.737'] min after 60 mean difference 0.185 shift (0, 0) fade 6.4508

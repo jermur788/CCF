@@ -1,0 +1,186 @@
+PASS: python compiles and imports
+PASS: --help lists the licence, art-pack, project and output options
+PASS: no checkout-specific path in the orchestrator
+PASS: no Linux target leaks into the Windows orchestrator
+PASS: success path
+PASS: windows layout, manifest and identity written
+PASS: archive contains the README
+PASS: result records the full SHA and the archive hash
+PASS: portable ZIP checksum lists this archive only
+PASS: README.txt carries the build ID and full SHA
+PASS: builder staged in the Editor folder (mock Unity enforces it) and its staged files removed afterwards
+PASS: build-rewritten settings restored byte-exactly and the diff kept
+PASS: Unity sees blank account and project IDs and every other setting unchanged
+PASS: the kept settings diff hides the IDs
+PASS: DoNotShip folders moved beside the candidate
+PASS: notices copied
+PASS: identity: SHA, platform, same-build save contract, native Windows unverified
+PASS: skipped art-pack check is recorded as unverified
+PASS: Unity is given the identity with the art-pack record and the default licence
+PASS: normal build preserves project stripping level
+PASS: release-specific guide, rights and portable font notice
+PASS: requested runtime stripping recorded and confirmed
+PASS: reject stripped Mono native startup callbacks
+PASS: reject analytics service in stripped release
+PASS: missing stripping confirmation rejected
+PASS: missing release notes rejected before building
+PASS: existing output refused cleanly
+PASS: nonzero Unity exit reported
+PASS: staged builder removed after a failed build
+PASS: missing success marker reported
+PASS: reject account
+PASS: reject foreign
+PASS: refuse shorttext without ZIP
+PASS: refuse shortfile without ZIP
+PASS: readable fixture utf-8 4
+PASS: readable fixture utf-16-le 4
+PASS: readable fixture utf-16-be 4
+PASS: readable fixture utf-8 5
+PASS: readable fixture utf-16-le 5
+PASS: readable fixture utf-16-be 5
+PASS: readable fixture utf-8 4
+PASS: readable fixture utf-16-le 4
+PASS: readable fixture utf-16-be 4
+PASS: readable fixture utf-8 5
+PASS: readable fixture utf-16-le 5
+PASS: readable fixture utf-16-be 5
+PASS: readable fixture utf-8 5
+PASS: readable fixture utf-16-le 5
+PASS: readable fixture utf-16-be 5
+PASS: readable fixture utf-8 4
+PASS: readable fixture utf-16-le 4
+PASS: readable fixture utf-16-be 4
+PASS: readable fixture utf-8 7
+PASS: readable fixture utf-16-le 7
+PASS: readable fixture utf-16-be 7
+PASS: readable fixture utf-8 13
+PASS: readable fixture utf-16-le 13
+PASS: readable fixture utf-16-be 13
+PASS: readable fixture utf-8 17
+PASS: readable fixture utf-16-le 17
+PASS: readable fixture utf-16-be 17
+PASS: readable fixture utf-8 13
+PASS: readable fixture utf-16-le 13
+PASS: readable fixture utf-16-be 13
+PASS: readable fixture utf-8 24
+PASS: readable fixture utf-16-le 24
+PASS: readable fixture utf-16-be 24
+PASS: readable fixture utf-8 14
+PASS: readable fixture utf-16-le 14
+PASS: readable fixture utf-16-be 14
+PASS: readable fixture utf-8 6
+PASS: readable fixture utf-16-le 6
+PASS: readable fixture utf-16-be 6
+PASS: readable fixture utf-8 10
+PASS: readable fixture utf-16-le 10
+PASS: readable fixture utf-16-be 10
+PASS: readable fixture utf-8 15
+PASS: readable fixture utf-16-le 15
+PASS: readable fixture utf-16-be 15
+PASS: readable fixture utf-8 11
+PASS: readable fixture utf-16-le 11
+PASS: readable fixture utf-16-be 11
+PASS: embedded short string
+PASS: embedded short string
+PASS: ID takes precedence
+PASS: ID takes precedence
+PASS: boundary fixture 86
+PASS: boundary fixture 87
+PASS: boundary fixture 88
+PASS: boundary fixture 89
+PASS: boundary fixture 90
+PASS: boundary fixture 91
+PASS: boundary fixture 92
+PASS: boundary fixture 93
+PASS: boundary fixture 94
+PASS: boundary fixture 95
+PASS: boundary fixture 96
+PASS: boundary fixture 97
+PASS: boundary fixture 98
+PASS: boundary fixture 99
+PASS: boundary fixture 100
+PASS: boundary fixture 101
+PASS: boundary fixture 102
+PASS: boundary fixture 103
+PASS: boundary fixture 104
+PASS: boundary fixture 105
+PASS: boundary fixture 106
+PASS: boundary fixture 107
+PASS: boundary fixture 108
+PASS: boundary fixture 109
+PASS: boundary fixture 110
+PASS: boundary fixture 111
+PASS: boundary fixture 112
+PASS: boundary fixture 113
+PASS: boundary fixture 114
+PASS: boundary fixture 115
+PASS: boundary fixture 116
+PASS: boundary fixture 117
+PASS: boundary fixture 118
+PASS: boundary fixture 119
+PASS: boundary fixture 120
+PASS: boundary fixture 121
+PASS: boundary fixture 122
+PASS: boundary fixture 123
+PASS: boundary fixture 124
+PASS: boundary fixture 125
+PASS: boundary fixture 126
+PASS: boundary fixture 127
+PASS: mixed case Unicode account utf-8
+PASS: mixed case Unicode account utf-16-le
+PASS: mixed case Unicode account utf-16-be
+PASS: short login inside a longer word
+PASS: reject leakid before packaging, without printing it, and restore the settings
+PASS: reject leakpath before packaging, without printing it, and restore the settings
+PASS: forbidden payload stops packaging
+PASS: reject testdll in release payload
+PASS: reject diagnostics in release payload
+PASS: missing Editor rejected before staging
+PASS: Unity executable can come from the environment
+PASS: a non-B sequence is refused
+PASS: dirty source refused
+PASS: --license-dir licence is the one Unity sees (not the stale default)
+PASS: missing --license-dir folder stops the build before any output
+PASS: an absent default licence folder no longer crashes the orchestrator (Unity reports it)
+PASS: a TMPDIR that cannot hold Unix sockets stops with the real reason
+PASS: a socket-capable TMPDIR passes the guard
+PASS: end-to-end TMPDIR guard (scratch filesystem supports sockets here; the guard itself is exercised above)
+PASS: missing pack stops the build before output/staging with a clear message
+PASS: wrong pack stops the build
+PASS: explicit --art-pack builds:
+PASS: only the required files are installed: the demo HDR is never imported, so the HDR wrapper is not needed
+PASS: installed pack is gitignored; the committed tree stays clean
+PASS: build identity + package manifest record the verified pack (version, product, checksum)
+PASS: already-installed pack is verified in place (no --art-pack needed)
+PASS: corrupted installed pack stops the build
+PASS: tester README states: @BUILD_ID@
+PASS: tester README states: @GIT_SHA@
+PASS: tester README states: Start New Scenario
+PASS: tester README states: Save version 20
+PASS: tester README states: RNG 1
+PASS: tester README states: regeneration model 2
+PASS: tester README states: growth model 2
+PASS: tester README states: Plan rack
+PASS: tester README states: Approve Work Plan
+PASS: tester README states: B in the forest
+PASS: tester README states: Stand Map
+PASS: tester README states: two management cycles
+PASS: tester README states: racks first
+PASS: tester README states: CCF.exe -logFile "%USERPROFILE%\Desktop\CCF-Player.log"
+PASS: tester README states: F5
+PASS: tester README states: F9
+PASS: tester README states: F10
+PASS: tester README states: SAME build
+PASS: tester README states: Windows protected your PC
+PASS: tester README states: WINE COMPATIBILITY SMOKE
+PASS: tester README states: unverified
+PASS: tester README no longer says: Stop after post-intervention
+PASS: tester README no longer says: outside this pilot
+PASS: tester README no longer says: Save 19
+PASS: tester README no longer says: growth 1
+PASS: tester README no longer says: Start a fresh Scenario One test and confirm
+PASS: tester README no longer says: first-cycle candidate
+PASS: tester README no longer says: one management cycle
+PASS: wrapper's Editor check names no fixed checkout
+PASS: wrapper's Editor check finds an Editor on this checkout and ignores other checkouts (also a path that is a prefix of this one)
+ALL 185 CHECKS PASS

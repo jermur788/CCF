@@ -1,0 +1,11 @@
+Privacy exception: Unity source reference UnityPlayer.dll VP8VideoMedia.cpp
+Privacy exception: Unity source reference UnityPlayer.dll VorbisUtils.cpp
+Privacy exception: Unity source reference included-assets.txt InputUser.cs
+Privacy exception: Unity source reference included-assets.txt InputUserAccountHandle.cs
+Privacy exception: Unity source reference included-assets.txt InputUserSettings.cs
+CCF-S1-20261217-B06-770b566 770b5668d4e679f5a0bfb2f232d392a6d61ec668
+ZIP SHA-256 b215b0b15c365b4b655f6057a38de01aa2a6e4a19e24f4e7cb1be0c5399eeca1
+Succeeded | Errors: 0 | Warnings: 209 | Bytes: 1332303767 | Seconds: 212.463231
+Verified 155 files, including 72 managed assemblies
+Privacy hits: 0
+WOODLAND_WINDOWS_ARCHIVE_PASS

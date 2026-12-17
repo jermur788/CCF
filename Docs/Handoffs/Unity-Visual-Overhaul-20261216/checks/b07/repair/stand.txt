@@ -1,0 +1,6 @@
+walk ['CCF_OPENING_SCREEN_SHOWN picture=True', 'CCF_WALK_THE_STAND_STARTED spruce=1344 edge=0 standaloneRackTarget=5']
+version 24 trees 1344 racks model/confirmed/records 1 False 0 crop ['P1311'] fell []
+version 24 trees 1344 racks model/confirmed/records 1 False 0 crop [] fell ['P1311']
+version 24 trees 1344 racks model/confirmed/records 1 False 0 crop [] fell ['P1311']
+walk exit 0 logged token False
+socket requests 0

@@ -1,0 +1,43 @@
+row | species | x,y,z metres | height metres | DBH cm | radius metres | maximum absolute difference
+1 | sitka-spruce | 0.793, 0.000, 0.842 | 14.648 | 20.4 | 2.098339 | 0.0000002
+2 | sitka-spruce | 3.865, 0.000, 0.860 | 15.516 | 21.8 | 2.035905 | 0.0000004
+3 | sitka-spruce | 13.867, 0.000, 0.896 | 12.106 | 16.3 | 1.603278 | 0.0000002
+100 | sitka-spruce | 1.557, 0.000, 32.038 | 12.974 | 17.7 | 1.555991 | 0.0000000
+200 | sitka-spruce | 31.044, 0.000, 23.437 | 11.734 | 15.7 | 1.225046 | 0.0000002
+approved private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+broken private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+brokencapture private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+brokenrepeat private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+busy private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+cancel private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+clear private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+cold1610 private patterns False exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+cold169 private patterns False exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+cold219 private patterns False exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+cold43 private patterns False exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+collision private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+expired private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+idle private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+lost private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+malformed private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+mid private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+missing private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+mixed private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+offline private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+old private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+race private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+refused private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+repeat1610 private patterns False exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+repeat169 private patterns False exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+repeat219 private patterns False exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+repeat43 private patterns False exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+retry private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 4 notice 0
+slow private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+stage private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+timeout private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+timeoutcapture private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+timeoutrepeat private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+unsafe private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+walk private patterns False exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+wrong private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+zero private patterns False exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0

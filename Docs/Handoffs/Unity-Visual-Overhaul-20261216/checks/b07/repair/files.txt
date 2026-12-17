@@ -1,0 +1,108 @@
+9c4530587a35d36ea22f15107c3408e6b0b1fce7 Render the titled walk opening before activating stand planting
+Assets/ForestPrototype/UI/StandaloneSessionMenu.Walk.cs
+ProjectSettings/ProjectSettings.asset
+d16bdbbaf1da42b763c8eb98e74a0cbbf8ce0f47 Use the interior Sitka at every plantation distance and retain per-tree fitting
+Assets/ForestPrototype/WoodlandSpruce.cs
+754327f336363b525b8f44d6dfdbcb52477eed40 Share account and path scanning across staged Players and the ZIP validator
+Tools/Build/S1B/build_linux.py
+Tools/Build/S1B/build_windows.py
+Tools/Build/S1B/private_ids.py
+Tools/Build/S1B/test_build_linux.py
+Tools/Build/S1B/test_build_windows.py
+Tools/Verification/S1B/privacy_selftest.py
+Tools/Verification/S1B/verify_windows_archive.py
+695923f63d0d4c71de044afc26aa135e5bcfdf5c Implement opt-in loopback rack requests, lease renewal and fenced mark delivery
+Assets/ForestPrototype/Bridge.meta
+Assets/ForestPrototype/Bridge/RackSession.cs
+Assets/ForestPrototype/Bridge/RackSession.cs.meta
+8fe9a2fc6c83fcc97aea685b04022f9edd72251c Render rack snapshots with physical stems, display models and staged tree bands
+Assets/ForestPrototype/Bridge/RackStand.cs
+Assets/ForestPrototype/Bridge/RackStand.cs.meta
+Assets/ForestPrototype/ForestTreeSpawner.cs
+49da6be976e737aae6f1ed5d1ef74e4d082137a4 Isolate bridge walks from ecology and saves and handle pause, return and failure
+Assets/ForestPrototype/Bridge/StandaloneSessionMenu.Bridge.cs
+Assets/ForestPrototype/Bridge/StandaloneSessionMenu.Bridge.cs.meta
+Assets/ForestPrototype/ForestPlayer.cs
+Assets/ForestPrototype/UI/StandaloneSessionMenu.Walk.cs
+Assets/ForestPrototype/UI/StandaloneSessionMenu.cs
+aacbc03a0971c18c7e9e51e324b57cf36bae6aff Describe the single title and management walk in the Windows tester guide
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/windows/TesterREADME.md
+52d829bddfd354e245375f3136628fd15b7bc337 Find the loading stand before scene activation and pin localhost to the management listener
+Assets/ForestPrototype/Bridge.meta
+Assets/ForestPrototype/Bridge/RackSession.cs
+Assets/ForestPrototype/UI/StandaloneSessionMenu.Walk.cs
+b5bf030bc0e0af2d7e392b6261247053b585a905 Pin upstream Linux runtime source-reference exceptions to exact payload paths and SHA-256
+Tools/Build/S1B/private_ids.py
+Tools/Verification/S1B/verify_windows_archive.py
+a51a7c4a810daff45ad99c655ed42e9671792247 Guard menu teardown on window close and reserve exit time for lease release
+Assets/ForestPrototype/Bridge/RackSession.cs
+Assets/ForestPrototype/Bridge/RackStand.cs
+Assets/ForestPrototype/Bridge/StandaloneSessionMenu.Bridge.cs
+Assets/ForestPrototype/UI/StandaloneSessionMenu.cs
+d29361cfefd5c124981fdab29cd797ae6f40e802 Cover mixed-case Unicode identities and enforce Linux release exclusions
+Tools/Build/S1B/build_linux.py
+Tools/Build/S1B/private_ids.py
+Tools/Build/S1B/test_build_windows.py
+62a9829331cc18fda730cddf94428bb944530cc9 Record B07 qualification and private Windows handoff
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/B07.md
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/SHA256SUMS
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/approved-readonly.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/archive-b06.txt
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/archive-b07.txt
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/bad-rack-first.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/busy-first.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/collision-again.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/compiler.txt
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/expired-expired.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/launch.csv
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/linux-archive.txt
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/linux-tests.txt
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/lost-lost.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/malformed-first.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/mixed-mixed.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/offline-first.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/player-events.txt
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/proof.txt
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/refused-refusal.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/runtime.txt
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/selftest.txt
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/source-files.txt
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/stage-crop.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/stage-fell.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/stage-habitat.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/stage-menu.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/stage-no-save.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/stand.txt
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/timeline.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/unsafe-first.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/walk-back.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/walk-crop.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/walk-interior.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/walk-loaded.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/walk-pause.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/walk-woodland.jpg
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/b07/windows-tests.txt
+5c7e335bc5384c5e82872b745d16ff779a004482 Share one composited title across engine startup and the stand loading cover
+Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningTitle.png
+Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningTitle.png.meta
+Assets/ForestPrototype/UI/StandaloneSessionMenu.Walk.cs
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/ART-FILES.csv
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/PROVENANCE-AND-LICENCES.md
+ProjectSettings/ProjectSettings.asset
+Tools/Build/S1B/compose_opening.sh
+9ed5b3c7e6e186ba0916bdf0a4bf7c78d5b03337 Reject readable login variants and encoded host roots across both Player builders and archive checks
+Tools/Build/S1B/private_ids.py
+Tools/Build/S1B/test_build_windows.py
+Tools/Verification/S1B/privacy_selftest.py
+eeb23bfa026fcc350838e19fd42c253ff505203f Fence linked walks on both sides of lock acquisition and bound delivery and release on quit
+Assets/ForestPrototype/Bridge/RackSession.cs
+Assets/ForestPrototype/Bridge/StandaloneSessionMenu.Bridge.cs
+Assets/ForestPrototype/UI/StandaloneSessionMenu.Walk.cs
+Docs/Handoffs/Unity-Visual-Overhaul-20261216/windows/TesterREADME.md
+18b471f8653f8bab3167ed00c3175ae07db81b7f Stop the automatic background fade before the scene activates
+Assets/ForestPrototype/UI/StandaloneSessionMenu.Walk.cs
+d8ac8da2c0e960cc54d1603d60cd775cfc3aa5d4 Clean trailing whitespace in title importer metadata
+Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningTitle.png.meta
+9d479cc5b07388b7603909be0f1584c3d87e1a4e Reserve time for native shutdown when Management withholds both exit replies
+Assets/ForestPrototype/Bridge/RackSession.cs
+Assets/ForestPrototype/Bridge/StandaloneSessionMenu.Bridge.cs
