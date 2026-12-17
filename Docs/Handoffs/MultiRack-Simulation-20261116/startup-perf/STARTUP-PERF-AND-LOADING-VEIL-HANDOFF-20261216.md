@@ -14,7 +14,7 @@ The map displays a CSS Mist & Ink veil while required assets arrive. The rendere
 
 The renderer reads visible MapFrame records, including new plantings, recruits, deadwood and the undergrowth overlay. The surround needs oak and beech even on a pure Sitka stand. The common V2 group contains the forest floor and legacy fallback assets. Scots pine, Sitka, deadwood and regeneration are requested as needed. The page retains loaded bytes and decoded images for reuse. MapFrame carries no reliable woodland identity. A scene revision, year or rack ID can change within a game or recur in another. Every later frame on this mount, even a change to another woodland, therefore uses the live map. A new mount gets the opening veil.
 
-While a group loads the map consumes the latest frame. Selection, hover, marking, overlays, camera commands and an open Crop Tree inspection keep working. New items wait with their existing pick proxies where available. Cover cells draw before their supplied patches. Once all images are decoded, the renderer uploads the new textures in separate tasks and publishes the group together. It reuses existing shared geometry, materials and textures. It still rebuilds scene-local instances from the latest frame to keep picking and overlays consistent. Explicit opaque workshop draw ordering preserves the original pixels even when materials arrive late.
+While a group loads the map consumes the latest frame. Selection, hover, marking, overlays, camera commands and an open Crop Tree inspection keep working. New items wait with their existing pick proxies where available. Cover cells draw before their supplied patches. Once all images are decoded, the renderer uploads the new textures in separate tasks and publishes the group together. It reuses existing shared geometry, materials and textures. It still rebuilds scene-local instances from the latest frame to keep picking and overlays consistent. Only workshop groups added after the initial build need an explicit opaque draw order. Applying it to every workshop group also changed the original scene fingerprints. Restricting it to late arrivals preserved both the fingerprints and the settled pixels.
 
 On first load a missing ground, common V2 or required realistic tree pack is fatal. Pine, deadwood, regeneration, hawthorn, bank and path failures degrade independently. Pine keeps proxies. Deadwood and regeneration use their existing fallback paths, the hedgerow can use stylised trees, and banks or paths can remain absent. A later failure logs its cause and leaves the view and camera alone. The failed group retries quietly after 2, 4 and 8 seconds if still needed. Persistent failure leaves the fallback until fresh demand or remount. A 30 second timeout releases the waiter even if image decoding hangs. Only complete packs enter the page cache.
 
@@ -47,13 +47,13 @@ Longest observed gap in milliseconds between 4 ms main-thread timer callbacks, o
 | Planted pine sapling | 232.7 | 715.2 | 160.5 |
 | Standing pine | 134.3 | 649.2 | 127.6 |
 
-The overlay uses the real menu. Planting supplies one new planted Scots pine in a renderer frame. This requests regeneration models. A separate frame changes one living tree to pine to exercise the pine pack itself. These are renderer timings and exclude simulation or plan execution. All three settled PNGs matched the base byte for byte. Input can still pause during synchronous scene construction and drawing. The largest observed gap was 265 ms. A trial compiling temporary instanced samples ahead of time increased the planting gap, so only texture uploads are spread out before the swap. One trial per action gives an indication of magnitude, not a distribution.
+The overlay uses the real menu. Planting supplies one new planted Scots pine in a renderer frame. This requests regeneration models. A separate frame changes one living tree to pine to exercise the pine pack itself. These are renderer timings and exclude simulation or plan execution. All three settled PNGs matched the base byte for byte. Input can still pause during synchronous scene construction and drawing. The largest observed gap was 265 ms. A trial compiling temporary instanced samples ahead of time increased the planting gap, so only texture uploads are spread out before the swap. One trial per action gives an indication of magnitude, not a distribution. The raw data also include a repeat at `6e7648e9` before narrowing the ordering rule to late arrivals. The size table includes that final 65-byte change.
 
 ## File sizes
 
 | Resource | Base bytes | Feature bytes |
 |---|---:|---:|
-| geometry.js | 90,564,072 | 648,948 |
+| geometry.js | 90,564,072 | 649,013 |
 | paths-road.js | 7,461,507 | 65,835 |
 | packs.js | 0 | 5,475 |
 | Sitka spruce | embedded | 19,378,413 |
@@ -68,7 +68,7 @@ The overlay uses the real menu. Planting supplies one new planted Scots pine in 
 | Deadwood | embedded | 3,092,799 |
 | Regeneration | embedded | 2,564,472 |
 | All packs | embedded | 72,849,554 |
-| Payload modules plus packs fetched in either stand | 98,025,579 | 63,641,452 |
+| Payload modules plus packs fetched in either stand | 98,025,579 | 63,641,517 |
 
 Both stands skipped pine, deadwood and regeneration at startup. This reduced the measured payload by 35.1% and the image count from 58 to 40. The largest changed file is the Sitka pack. The largest tracked file overall is an unchanged 26,529,708-byte FBX.
 

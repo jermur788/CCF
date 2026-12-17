@@ -2835,6 +2835,7 @@ export function createAssetPrimitives() {
         try {
           if (!pack.ready) throw new Error(pack.error || 'Incomplete ' + name);
           await upload(pack.textures);
+          pack.loadedAfterMount = true;
           if (!disposed) packs[name] = pack;
         } finally {
           if (packs[name] !== pack) pack.dispose();
@@ -8070,7 +8071,7 @@ export function buildStandScene(frame, primitives) {
         }
         mesh.userData.role = 'asset';
         // Match the original opaque pass order even when workshop materials were created after the trees.
-        if (!mesh.material.transparent) mesh.renderOrder = -1;
+        if (pack.loadedAfterMount && !mesh.material.transparent) mesh.renderOrder = -1;
         mesh.userData.workshop = category;
         meshCatalog[meshCatalog.length - 1].role = 'asset';
       }

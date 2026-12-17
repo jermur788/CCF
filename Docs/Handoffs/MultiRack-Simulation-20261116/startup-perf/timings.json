@@ -3363,5 +3363,797 @@
         "maxGap": 256.6000000014901
       }
     }
+  },
+  "repeat": {
+    "cold": {
+      "mixed1280-0": {
+        "build": 449.70000000298023,
+        "builds": 1,
+        "render": 853.1999999992549,
+        "draws": 1,
+        "images": 40,
+        "module": 110.90000000223517,
+        "start": 564.8000000007451,
+        "end": 980.3000000007451,
+        "firstDraw": 853.1999999992549,
+        "states": [
+          "ready",
+          "unavailable",
+          "ready",
+          "ready",
+          "ready",
+          "unavailable",
+          "unavailable"
+        ],
+        "total": 2350.10000000149,
+        "finalDraw": 892.8000000007451,
+        "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+        "decode": 415.5,
+        "files": [
+          [
+            "packs.js",
+            67,
+            75,
+            5475
+          ],
+          [
+            "geometry.js",
+            67,
+            77,
+            648948
+          ],
+          [
+            "paths-road.js",
+            96,
+            98,
+            65835
+          ],
+          [
+            "sessile-oak.bin",
+            467,
+            666,
+            15543621
+          ],
+          [
+            "beech.bin",
+            467,
+            621,
+            8582306
+          ],
+          [
+            "hedgerow.bin",
+            467,
+            526,
+            4869827
+          ],
+          [
+            "hedgebank.bin",
+            467,
+            525,
+            3721844
+          ],
+          [
+            "ground.bin",
+            467,
+            522,
+            2814589
+          ],
+          [
+            "asset.bin",
+            467,
+            524,
+            2475304
+          ],
+          [
+            "pathroad.bin",
+            467,
+            596,
+            5535290
+          ],
+          [
+            "sitka-spruce.bin",
+            468,
+            796,
+            19378413
+          ]
+        ],
+        "fetch": 729,
+        "bytes": 63641452,
+        "graph": 43.900000002235174
+      },
+      "mixed1920-2": {
+        "build": 471,
+        "builds": 1,
+        "render": 858,
+        "draws": 1,
+        "images": 40,
+        "module": 121.80000000074506,
+        "start": 570.8999999985099,
+        "end": 991.6999999992549,
+        "firstDraw": 858,
+        "states": [
+          "ready",
+          "unavailable",
+          "ready",
+          "ready",
+          "ready",
+          "unavailable",
+          "unavailable"
+        ],
+        "total": 2409.89999999851,
+        "finalDraw": 920,
+        "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+        "decode": 420.80000000074506,
+        "files": [
+          [
+            "packs.js",
+            73,
+            85,
+            5475
+          ],
+          [
+            "geometry.js",
+            73,
+            90,
+            648948
+          ],
+          [
+            "paths-road.js",
+            103,
+            107,
+            65835
+          ],
+          [
+            "sessile-oak.bin",
+            503,
+            745,
+            15543621
+          ],
+          [
+            "beech.bin",
+            503,
+            689,
+            8582306
+          ],
+          [
+            "hedgerow.bin",
+            504,
+            600,
+            4869827
+          ],
+          [
+            "hedgebank.bin",
+            504,
+            582,
+            3721844
+          ],
+          [
+            "ground.bin",
+            504,
+            554,
+            2814589
+          ],
+          [
+            "asset.bin",
+            504,
+            553,
+            2475304
+          ],
+          [
+            "pathroad.bin",
+            504,
+            652,
+            5535290
+          ],
+          [
+            "sitka-spruce.bin",
+            504,
+            830,
+            19378413
+          ]
+        ],
+        "fetch": 757,
+        "bytes": 63641452,
+        "graph": 48.69999999925494
+      },
+      "mixed1920-1": {
+        "build": 465,
+        "builds": 1,
+        "render": 855,
+        "draws": 1,
+        "images": 40,
+        "module": 140.70000000298023,
+        "start": 604.9000000022352,
+        "end": 998,
+        "firstDraw": 855,
+        "states": [
+          "ready",
+          "unavailable",
+          "ready",
+          "ready",
+          "ready",
+          "unavailable",
+          "unavailable"
+        ],
+        "total": 2407.5,
+        "finalDraw": 917.8999999985099,
+        "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+        "decode": 393.0999999977648,
+        "files": [
+          [
+            "packs.js",
+            100,
+            110,
+            5475
+          ],
+          [
+            "geometry.js",
+            100,
+            114,
+            648948
+          ],
+          [
+            "paths-road.js",
+            126,
+            129,
+            65835
+          ],
+          [
+            "sessile-oak.bin",
+            512,
+            774,
+            15543621
+          ],
+          [
+            "beech.bin",
+            512,
+            675,
+            8582306
+          ],
+          [
+            "hedgerow.bin",
+            512,
+            630,
+            4869827
+          ],
+          [
+            "hedgebank.bin",
+            512,
+            578,
+            3721844
+          ],
+          [
+            "ground.bin",
+            512,
+            573,
+            2814589
+          ],
+          [
+            "asset.bin",
+            512,
+            574,
+            2475304
+          ],
+          [
+            "pathroad.bin",
+            513,
+            635,
+            5535290
+          ],
+          [
+            "sitka-spruce.bin",
+            513,
+            769,
+            19378413
+          ]
+        ],
+        "fetch": 674.1000000014901,
+        "bytes": 63641452,
+        "graph": 40.900000002235174
+      },
+      "mixed1920-0": {
+        "build": 451.4000000022352,
+        "builds": 1,
+        "render": 866.1999999992549,
+        "draws": 1,
+        "images": 40,
+        "module": 114.69999999925494,
+        "start": 604.5,
+        "end": 974,
+        "firstDraw": 866.1999999992549,
+        "states": [
+          "ready",
+          "unavailable",
+          "ready",
+          "ready",
+          "ready",
+          "unavailable",
+          "unavailable"
+        ],
+        "total": 2380.89999999851,
+        "finalDraw": 928.3999999985099,
+        "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+        "decode": 369.5,
+        "files": [
+          [
+            "geometry.js",
+            67,
+            84,
+            648948
+          ],
+          [
+            "packs.js",
+            67,
+            80,
+            5475
+          ],
+          [
+            "paths-road.js",
+            98,
+            103,
+            65835
+          ],
+          [
+            "sessile-oak.bin",
+            496,
+            742,
+            15543621
+          ],
+          [
+            "beech.bin",
+            496,
+            683,
+            8582306
+          ],
+          [
+            "hedgerow.bin",
+            496,
+            569,
+            4869827
+          ],
+          [
+            "hedgebank.bin",
+            496,
+            564,
+            3721844
+          ],
+          [
+            "ground.bin",
+            496,
+            567,
+            2814589
+          ],
+          [
+            "asset.bin",
+            496,
+            566,
+            2475304
+          ],
+          [
+            "pathroad.bin",
+            496,
+            627,
+            5535290
+          ],
+          [
+            "sitka-spruce.bin",
+            497,
+            813,
+            19378413
+          ]
+        ],
+        "fetch": 746,
+        "bytes": 63641452,
+        "graph": 47.900000002235174
+      },
+      "scenario1280-0": {
+        "build": 446.79999999701977,
+        "builds": 1,
+        "render": 867.8000000007451,
+        "draws": 1,
+        "images": 40,
+        "module": 111.69999999925494,
+        "start": 445.3999999985099,
+        "end": 869.5999999977648,
+        "firstDraw": 867.8000000007451,
+        "states": [
+          "ready",
+          "unavailable",
+          "ready",
+          "ready",
+          "ready",
+          "unavailable",
+          "unavailable"
+        ],
+        "total": 2230.39999999851,
+        "finalDraw": 887.3000000007451,
+        "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+        "decode": 424.19999999925494,
+        "files": [
+          [
+            "packs.js",
+            65,
+            78,
+            5475
+          ],
+          [
+            "geometry.js",
+            65,
+            83,
+            648948
+          ],
+          [
+            "paths-road.js",
+            97,
+            100,
+            65835
+          ],
+          [
+            "sessile-oak.bin",
+            369,
+            597,
+            15543621
+          ],
+          [
+            "beech.bin",
+            369,
+            553,
+            8582306
+          ],
+          [
+            "hedgerow.bin",
+            369,
+            511,
+            4869827
+          ],
+          [
+            "hedgebank.bin",
+            369,
+            419,
+            3721844
+          ],
+          [
+            "ground.bin",
+            370,
+            422,
+            2814589
+          ],
+          [
+            "asset.bin",
+            370,
+            418,
+            2475304
+          ],
+          [
+            "pathroad.bin",
+            370,
+            514,
+            5535290
+          ],
+          [
+            "sitka-spruce.bin",
+            370,
+            716,
+            19378413
+          ]
+        ],
+        "fetch": 650.5,
+        "bytes": 63641452,
+        "graph": 46.30000000074506
+      },
+      "scenario1920-2": {
+        "build": 437.1000000014901,
+        "builds": 1,
+        "render": 875.6999999992549,
+        "draws": 1,
+        "images": 40,
+        "module": 118.30000000074506,
+        "start": 518.1999999992549,
+        "end": 915.0999999977648,
+        "firstDraw": 875.6999999992549,
+        "states": [
+          "ready",
+          "unavailable",
+          "ready",
+          "ready",
+          "ready",
+          "unavailable",
+          "unavailable"
+        ],
+        "total": 2273.800000000745,
+        "finalDraw": 894.9000000022352,
+        "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+        "decode": 396.8999999985099,
+        "files": [
+          [
+            "geometry.js",
+            73,
+            92,
+            648948
+          ],
+          [
+            "packs.js",
+            73,
+            83,
+            5475
+          ],
+          [
+            "paths-road.js",
+            102,
+            106,
+            65835
+          ],
+          [
+            "sessile-oak.bin",
+            429,
+            673,
+            15543621
+          ],
+          [
+            "beech.bin",
+            429,
+            607,
+            8582306
+          ],
+          [
+            "hedgerow.bin",
+            429,
+            542,
+            4869827
+          ],
+          [
+            "hedgebank.bin",
+            430,
+            491,
+            3721844
+          ],
+          [
+            "ground.bin",
+            430,
+            491,
+            2814589
+          ],
+          [
+            "asset.bin",
+            430,
+            490,
+            2475304
+          ],
+          [
+            "pathroad.bin",
+            430,
+            567,
+            5535290
+          ],
+          [
+            "sitka-spruce.bin",
+            430,
+            684,
+            19378413
+          ]
+        ],
+        "fetch": 611,
+        "bytes": 63641452,
+        "graph": 45.70000000298023
+      },
+      "scenario1920-1": {
+        "build": 440.90000000596046,
+        "builds": 1,
+        "render": 902.1999999992549,
+        "draws": 1,
+        "images": 40,
+        "module": 125.60000000149012,
+        "start": 577.8000000007451,
+        "end": 970.6999999992549,
+        "firstDraw": 902.1999999992549,
+        "states": [
+          "ready",
+          "unavailable",
+          "ready",
+          "ready",
+          "ready",
+          "unavailable",
+          "unavailable"
+        ],
+        "total": 2359.699999999255,
+        "finalDraw": 921.5,
+        "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+        "decode": 392.8999999985099,
+        "files": [
+          [
+            "packs.js",
+            64,
+            82,
+            5475
+          ],
+          [
+            "geometry.js",
+            64,
+            84,
+            648948
+          ],
+          [
+            "paths-road.js",
+            100,
+            106,
+            65835
+          ],
+          [
+            "sessile-oak.bin",
+            468,
+            716,
+            15543621
+          ],
+          [
+            "beech.bin",
+            469,
+            620,
+            8582306
+          ],
+          [
+            "hedgerow.bin",
+            469,
+            585,
+            4869827
+          ],
+          [
+            "ground.bin",
+            469,
+            555,
+            2814589
+          ],
+          [
+            "hedgebank.bin",
+            469,
+            561,
+            3721844
+          ],
+          [
+            "asset.bin",
+            469,
+            544,
+            2475304
+          ],
+          [
+            "pathroad.bin",
+            469,
+            627,
+            5535290
+          ],
+          [
+            "sitka-spruce.bin",
+            469,
+            829,
+            19378413
+          ]
+        ],
+        "fetch": 764.8999999985099,
+        "bytes": 63641452,
+        "graph": 62
+      },
+      "scenario1920-0": {
+        "build": 449.4000000022352,
+        "builds": 1,
+        "render": 898.8999999985099,
+        "draws": 1,
+        "images": 40,
+        "module": 152.30000000074506,
+        "start": 530.1999999992549,
+        "end": 993.1000000014901,
+        "firstDraw": 898.8999999985099,
+        "states": [
+          "ready",
+          "unavailable",
+          "ready",
+          "ready",
+          "ready",
+          "unavailable",
+          "unavailable"
+        ],
+        "total": 2387,
+        "finalDraw": 917.5,
+        "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+        "decode": 462.9000000022352,
+        "files": [
+          [
+            "geometry.js",
+            92,
+            116,
+            648948
+          ],
+          [
+            "packs.js",
+            92,
+            115,
+            5475
+          ],
+          [
+            "paths-road.js",
+            133,
+            137,
+            65835
+          ],
+          [
+            "sessile-oak.bin",
+            476,
+            788,
+            15543621
+          ],
+          [
+            "beech.bin",
+            476,
+            627,
+            8582306
+          ],
+          [
+            "hedgerow.bin",
+            476,
+            610,
+            4869827
+          ],
+          [
+            "hedgebank.bin",
+            477,
+            575,
+            3721844
+          ],
+          [
+            "ground.bin",
+            477,
+            556,
+            2814589
+          ],
+          [
+            "asset.bin",
+            477,
+            522,
+            2475304
+          ],
+          [
+            "pathroad.bin",
+            477,
+            678,
+            5535290
+          ],
+          [
+            "sitka-spruce.bin",
+            477,
+            844,
+            19378413
+          ]
+        ],
+        "fetch": 752,
+        "bytes": 63641452,
+        "graph": 60.30000000074506
+      }
+    },
+    "stalls": {
+      "pine": {
+        "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+        "tasks": [
+          121,
+          79
+        ],
+        "maxGap": 133.19999999925494
+      },
+      "plant": {
+        "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+        "tasks": [
+          132,
+          169
+        ],
+        "maxGap": 172.10000000149012
+      },
+      "undergrowth": {
+        "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL ES 3.2)",
+        "tasks": [
+          268,
+          155
+        ],
+        "maxGap": 272.1000000014901
+      }
+    },
+    "commit": "6e7648e97d662d38858061562c1f4801ccbbb71d",
+    "memoryPressure": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234899765\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=187067999\nsome avg10=0.00 avg60=0.00 avg300=0.00 total=234907989\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=187075286\nsome avg10=0.00 avg60=0.00 avg300=0.00 total=234908711\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=187076002\n"
   }
 }
