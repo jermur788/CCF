@@ -43,7 +43,7 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
         var text = Resources.Load<TextAsset>("CCFBuildIdentity");
         identity = text != null ? JsonUtility.FromJson<Identity>(text.text) : new Identity { buildId = "UNSTAMPED DEVELOPMENT BUILD", gitSha = "unknown" };
         Debug.Log($"CCF_BUILD_ID {identity.buildId} git={identity.gitSha} Unity={Application.unityVersion}");
-        Debug.Log($"CCF_DIAGNOSTICS os={SystemInfo.operatingSystem} cpu={SystemInfo.processorType} ramMB={SystemInfo.systemMemorySize} gpu={SystemInfo.graphicsDeviceName} graphics={SystemInfo.graphicsDeviceVersion} resolution={Screen.width}x{Screen.height} persistentDataPath={Application.persistentDataPath}");
+        Debug.Log($"CCF_DIAGNOSTICS os={SystemInfo.operatingSystem} cpu={SystemInfo.processorType} ramMB={SystemInfo.systemMemorySize} gpu={SystemInfo.graphicsDeviceName} graphics={SystemInfo.graphicsDeviceVersion} resolution={Screen.width}x{Screen.height}");
         settings = ScriptableObject.CreateInstance<PanelSettings>();
         settings.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");
         settings.sortingOrder = 100;
