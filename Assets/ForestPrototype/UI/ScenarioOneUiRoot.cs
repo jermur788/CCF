@@ -98,6 +98,7 @@ public sealed class ScenarioOneUiRoot : MonoBehaviour
 
         VisualElement root = document.rootVisualElement;
         root.AddToClassList("root");
+        UiKit.EnsureReadableFont(root);
         root.pickingMode = PickingMode.Ignore;
 
         // Extraction racks: the in-world tool lives on the player, the markers and layout tracker are presentation helpers.

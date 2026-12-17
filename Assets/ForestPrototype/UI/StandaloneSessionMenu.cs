@@ -54,6 +54,7 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
         var root = document.rootVisualElement;
         root.styleSheets.Add(Resources.Load<StyleSheet>("ScenarioOneUi"));
         root.AddToClassList("root");
+        UiKit.EnsureReadableFont(root);
         root.AddToClassList("session-backdrop");
         var scroll = new ScrollView(ScrollViewMode.Vertical);
         scroll.AddToClassList("session-scroll");

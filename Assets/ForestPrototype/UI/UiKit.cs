@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using UnityEngine.TextCore.LowLevel;
 using UnityEngine.UIElements;
 
 // Small element builders shared by the Scenario One screens. Styling lives in
@@ -15,6 +16,20 @@ public static class UiKit
     public static readonly UnityEngine.Color ForestryColour = new UnityEngine.Color(151f / 255f, 188f / 255f, 165f / 255f, 1f);
     public static readonly UnityEngine.Color RackColour = new UnityEngine.Color(182f / 255f, 118f / 255f, 232f / 255f, 1f);
     private static UnityEngine.Font displayFont;
+
+    // A Windows installation without a usable default face can otherwise
+    // show buttons and panels with no text. Check once per panel at startup.
+    public static void EnsureReadableFont(VisualElement root)
+    {
+        if (UnityEngine.Application.platform != UnityEngine.RuntimePlatform.WindowsPlayer) return;
+        var normal = UnityEngine.Resources.GetBuiltinResource<UnityEngine.Font>("LegacyRuntime.ttf");
+        FontEngine.InitializeFontEngine();
+        if (normal && FontEngine.LoadFontFace(normal, 16) == FontEngineError.Success) return;
+        if (displayFont == null)
+            displayFont = UnityEngine.Resources.Load<UnityEngine.Font>("Fonts/LiberationSerif-Regular");
+        if (displayFont != null)
+            root.style.unityFontDefinition = FontDefinition.FromFont(displayFont);
+    }
 
     // At 720p keep physical reading sizes useful and reflow dense screen layouts.
     public static void SetCompact(VisualElement root) => root.EnableInClassList("compact", UnityEngine.Screen.height < 900);
@@ -40,7 +55,7 @@ public static class UiKit
     {
         var label = new Label(text);
         foreach (string c in classes) label.AddToClassList(c);
-        // The reference's editorial serif belongs to major titles, never dense values/body.
+        // In a normal session only major titles use the bundled serif.
         // FontDefinition.FromFont lets UI Toolkit generate its normal dynamic font internally.
         if (Array.IndexOf(classes, "title") >= 0 && Array.IndexOf(classes, "money") < 0)
         {
