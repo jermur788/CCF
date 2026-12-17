@@ -27,7 +27,7 @@ import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { openingReadSettled } from './intro/intro.js';
-import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioOneMenuState, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
+import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioOneMenuState, sendFromWoodlandDialog, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, saveSetting } from './store.js';
 import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam } from './store.js';
 
@@ -4031,7 +4031,8 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     byId('woodland-cancel').addEventListener('click', () => byId('woodland-dialog').close());
     byId('woodland-dialog').addEventListener('close', () => {
       byId('woodland-confirm-box').hidden = true;
-      // Closed without creating anything: a Scenario 1 start that was waiting for this dialog must not resume later.
+      // Closed without creating anything: a Scenario 1 start that was waiting for this dialog must not resume later. The
+      // runner ignores this once the create has been sent.
       hooks.cancelPendingReplay?.();
       returnFocus();
     });
@@ -4048,8 +4049,8 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     });
     byId('woodland-custom-fields').addEventListener('input', onWoodlandFieldChanged);
     byId('woodland-custom-fields').addEventListener('change', onWoodlandFieldChanged);
-    byId('woodland-create').addEventListener('click', onWoodlandCreate);
-    byId('woodland-confirm-discard').addEventListener('click', onWoodlandConfirmDiscard);
+    byId('woodland-create').addEventListener('click', () => sendFromWoodlandDialog(onWoodlandCreate));
+    byId('woodland-confirm-discard').addEventListener('click', () => sendFromWoodlandDialog(onWoodlandConfirmDiscard));
     byId('woodland-confirm-cancel').addEventListener('click', onWoodlandCancelDiscard);
     wireInspection();
     byId('inspect-dialog').addEventListener('close', returnFocus);

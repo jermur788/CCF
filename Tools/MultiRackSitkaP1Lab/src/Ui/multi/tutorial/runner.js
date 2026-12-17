@@ -15,7 +15,7 @@ import { competitorTag } from '../panels/fell-draft.js';
 import { fieldTag, STEM_PATHS } from '../map/map-key.js';
 import { COMPETITOR_COLOURS } from '../map/contract.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
-import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, itemOf, livingIn, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel } from '../store.js';
+import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, itemOf, livingIn, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -30,6 +30,7 @@ const ui = {
   starterLoading: false, // a quiet starter-woodland create is waiting for the page or the server
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
   openingWalk: null, // Scenario 1's opening walk, waiting for its starter woodland to be the open one
+  startSent: false, // the New Woodland dialog has sent the create a Scenario 1 start is waiting for
   starterWaitExpired: false, // the last quiet starter-woodland create gave up waiting for the page's start-up read
   releaseBatchResult: null,
   inspectionVisit: null,
@@ -1416,7 +1417,10 @@ export function migrateLessonEntry(lesson, entry) {
 export function initTutorial() {
   progress = load();
   watchGuidedControls();
-  hooks.cancelPendingReplay = () => { ui.pendingReplay = null; ui.openingWalk = null; };
+  hooks.cancelPendingReplay = () => {
+    if (ui.startSent) return; // too late to cancel: sendFromWoodlandDialog settles it
+    ui.pendingReplay = null; ui.openingWalk = null;
+  };
   hooks.exitGuidedTutorial = exitScenarioOneStage;
   let changed = false;
   for (const [lessonId, entry] of Object.entries(progress.lessons)) {
@@ -1507,16 +1511,31 @@ export function chooseScenarioOne() {
 // in 3D. That happens once, and only when Scenario 1's own woodland is the open one. A cancelled discard, a failed create or
 // any other woodland opening instead drops the walk, so it can never turn up later.
 export function beginScenarioOne(startWalk) {
-  if (!progress) return;
+  if (!progress || ui.startSent) return; // sent already: one start is enough
   ui.openingWalk = { startWalk, fromSessionId: state.view ? state.view.sessionId : null };
   chooseScenarioOne();
   if (creatingStarter()) return;
   ui.openingWalk = null; // nothing to create: the untouched starter woodland was already open
   if (scenarioOneWoodlandOpen(state)) window.setTimeout(startWalk, 0);
 }
+// The New Woodland dialog's two send buttons. Closing the dialog does not stop a create it has sent, so a waiting Scenario 1
+// start is kept until the answer is in. A new woodland has then already been rendered, which uses the start up. Otherwise an
+// open dialog can try again, and a closed one ends the start here, before anything else can open.
+export async function sendFromWoodlandDialog(send) {
+  const { pendingReplay, openingWalk } = ui;
+  if (state.busy) return;
+  send();
+  if (!state.busy || !(pendingReplay || openingWalk)) return; // only asked its question, or no start is waiting
+  ui.startSent = true;
+  await whenIdle();
+  ui.startSent = false;
+  if (byId('woodland-dialog').open) return;
+  if (ui.pendingReplay === pendingReplay) ui.pendingReplay = null;
+  if (ui.openingWalk === openingWalk) ui.openingWalk = null;
+}
 // A create under way, or its discard question still unanswered.
 function creatingStarter() {
-  return ui.starterLoading || byId('woodland-dialog').open;
+  return ui.starterLoading || ui.startSent || byId('woodland-dialog').open;
 }
 function scenarioOneWoodlandOpen(st) {
   const lesson = activeLesson();
