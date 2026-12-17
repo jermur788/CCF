@@ -97,7 +97,13 @@ internal sealed class RackSession : IDisposable
         // Preserve the rest of the window-close budget for unlock and
         // native Player shutdown, even if Management stops responding.
         using var deadline = new System.Threading.CancellationTokenSource();
-        if (windowClose) deadline.CancelAfter(500);
+        if (windowClose)
+        {
+            // A slow frame can consume part of the window-close budget before
+            // the heartbeat hands off. Still send, leaving time for unlock.
+            int remaining = 900 - (int)closingTime.ElapsedMilliseconds;
+            deadline.CancelAfter(route == "proposals" ? Math.Clamp(remaining, 50, 500) : 500);
+        }
         else if (Closing) deadline.CancelAfter(3000);
         using var response = await client.SendAsync(request, deadline.Token);
         if ((int)response.StatusCode != 200)
@@ -191,10 +197,14 @@ internal sealed class RackSession : IDisposable
     async Task Submit()
     {
         // The server caps JSON bodies at 16 KiB. Each reply advances the fence.
+        bool firstBatch = true;
         while (Pending.Count > 0)
         {
-            // Reserve time for unlock even when several batches time out.
-            if (closingTime.Elapsed.TotalSeconds > (windowClose ? .35 : 6)) throw new TimeoutException();
+            // Never drop the first request just because shutdown started on
+            // a long frame. The cutoff applies only to additional batches.
+            if (!firstBatch && closingTime.Elapsed.TotalSeconds > (windowClose ? .35 : 6))
+                throw new TimeoutException();
+            firstBatch = false;
             var batch = new JArray();
             var body = LeaseBody();
             body["fence"] = fence;
