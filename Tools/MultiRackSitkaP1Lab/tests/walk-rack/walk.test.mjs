@@ -15,3 +15,18 @@ test('walk summary counts net changes, including cancellation and expiry', () =>
   assert.match(walkSummary({ state: 'cancelled', changes: [added] }), /cancelled.*1 mark stays in/);
   assert.match(walkSummary({ state: 'expired', changes: [swapped] }), /stopped responding.*1 mark changed/);
 });
+
+test('a refused edit or save asks the page to recover the active walk', async t => {
+  const { hooks } = await import('../../src/Ui/multi/store.js');
+  const { call } = await import('../../src/Ui/multi/api.js');
+  const { jsonCall } = await import('../../src/Ui/multi/dialogs/saves.js');
+  let checks = 0;
+  const previous = hooks.checkWalk;
+  t.after(() => { hooks.checkWalk = previous; });
+  hooks.checkWalk = () => { checks++; };
+  const error = { code: 'UnityBridgeLocked', message: 'The 3D view has the woodland open.' };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ error, refusal: error }, { status: 409 }));
+  assert.equal((await call('api/multi/crop/mark', {})).kind, 'guard');
+  assert.equal((await jsonCall('api/multi/save', 'POST', {})).kind, 'guard');
+  assert.equal(checks, 2);
+});

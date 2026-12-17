@@ -12,11 +12,15 @@ export function walkSummary({ state: outcome, changes }) {
   const removed = changes.filter(c => !c.after).length;
   const swapped = changes.length - added - removed;
   const count = n => n + (n === 1 ? ' mark' : ' marks');
+  if (!removed && !swapped) {
+    const verb = outcome === 'returned' ? ' added to' : (added === 1 ? ' stays in' : ' stay in');
+    return title + ' — ' + count(added) + verb + ' your draft Work Plan';
+  }
   const parts = [];
-  if (added) parts.push(count(added) + (outcome === 'returned' ? ' added to' : (added === 1 ? ' stays in' : ' stay in')));
-  if (removed) parts.push(count(removed) + ' removed from');
-  if (swapped) parts.push(count(swapped) + ' changed in');
-  return title + ' — ' + parts.map(part => part + ' your draft Work Plan').join(', ');
+  if (added) parts.push(count(added) + ' added');
+  if (removed) parts.push(count(removed) + ' removed');
+  if (swapped) parts.push(count(swapped) + ' changed');
+  return title + ' — ' + parts.join(', ') + ' in your draft Work Plan';
 }
 
 function unavailable() {
@@ -51,7 +55,10 @@ export function initWalk(resumeWoodland) {
       body: JSON.stringify(body), signal: AbortSignal.any([life.signal, AbortSignal.timeout(5000)]),
     });
     if (!response.ok) throw Error('Walk unavailable');
-    return response.json();
+    const walk = await response.json();
+    if (walk?.state === 'idle' || (walk?.walkId && Array.isArray(walk.changes) &&
+        ['opening', 'walking', 'returned', 'cancelled', 'expired'].includes(walk.state))) return walk;
+    throw Error('Unreadable walk status');
   }
 
   function notice(text) {
@@ -94,22 +101,36 @@ export function initWalk(resumeWoodland) {
   async function finish(result) {
     clearTimeout(timer);
     current = null;
-    cancel.disabled = true;
+    cancel.hidden = true;
+    back.hidden = false;
+    back.focus();
     status.textContent = 'Refreshing the woodland…';
-    while (state.busy) await whenIdle();
-    if (result.changes.length) state.markUndo = state.markUndo.filter(entry =>
-      !result.changes.some(c => c.treeId === entry.treeId || entry.treeIds?.includes(c.treeId)));
-    await reread(true);
-    close();
-    showChanges(result.changes);
-    notice(walkSummary(result));
+    const before = state.view;
+    try {
+      while (state.busy) await whenIdle();
+      // An old undo entry must not reverse a later decision made on the same tree in 3D.
+      if (result.changes.length) state.markUndo = state.markUndo.filter(entry =>
+        !result.changes.some(c => c.treeId === entry.treeId || entry.treeIds?.includes(c.treeId)));
+      await reread(true);
+    } finally {
+      if (dialog.open) close();
+      if (state.view !== before) {
+        showChanges(result.changes);
+        notice(walkSummary(result));
+      } else {
+        notice(walkSummary(result) + '. Re-read the woodland to refresh the map.');
+      }
+    }
   }
 
   function show(walk) {
     const rack = walk.rackIndex == null ? 'the woodland' : 'Rack ' + (walk.rackIndex + 1);
-    if (walk.walkId !== current?.walkId) openedAt = Date.now();
+    if (walk.walkId !== current?.walkId) {
+      openedAt = Date.now();
+      back.hidden = true;
+    }
     current = walk;
-    back.hidden = proceed.hidden = true;
+    proceed.hidden = true;
     cancel.hidden = cancel.disabled = false;
     const opening = walk.state === 'opening';
     title.textContent = opening ? 'Opening ' + rack + ' in 3D…' : 'Walking ' + rack + ' in 3D…';
@@ -147,8 +168,10 @@ export function initWalk(resumeWoodland) {
     clearTimeout(timer);
     cancel.disabled = true;
     try {
-      await finish(await request('walk/cancel', { walkId: current.walkId }));
+      const result = await request('walk/cancel', { walkId: current.walkId });
+      if (current) await finish(result);
     } catch {
+      if (!current || life.signal.aborted) return;
       cancel.disabled = false;
       status.textContent = 'Could not confirm cancellation. Try again or go back. Editing may still be locked.';
       back.hidden = false;
