@@ -15,38 +15,63 @@ public static class SitkaFoliage
     // Multiplies the material's base colour (white): needles about sRGB (52, 80, 48), a dark conifer green.
     public static readonly Color Tint = new Color(0.62f, 0.72f, 0.56f, 1f);
 
-    private static readonly Dictionary<Material, Material> Darkened = new Dictionary<Material, Material>();
+    private static readonly Dictionary<Material, Material> DisplayMaterials = new Dictionary<Material, Material>();
 
     // The material a needle renderer should use: a shared darkened copy for the delivered needle material, otherwise the same one.
     public static Material Darken(Material source)
     {
         if (source == null || source.name != NeedleMaterialName)
             return source;
-        if (Darkened.TryGetValue(source, out Material copy) && copy != null)
+        if (DisplayMaterials.TryGetValue(source, out Material copy) && copy != null)
             return copy;
         copy = new Material(source) { name = source.name + " (darker foliage)" };
         Multiply(copy, "_BaseColor");
         Multiply(copy, "_Color");
-        Darkened[source] = copy;
+        DisplayMaterials[source] = copy;
         return copy;
     }
 
-    // Swaps the needle material on every renderer under a visual (the mature models; the plantation model binds its own).
+    // Existing sapling, mature and pruning models have dedicated branch and
+    // scar geometry. Keep those shapes and replace only their bark surface.
+    internal static Material ForDisplay(Material source)
+    {
+        if (!Application.isPlaying || !source) return Darken(source);
+        string name = source.name switch
+        {
+            "SS_Benchmark_Bark" or "Sitka_Bark" or "Sitka_Pole_Bark" => "LaterBark",
+            "Beech_Bark" => "BeechBark",
+            "Oak_Bark" => "OakBark",
+            _ => null
+        };
+        if (name == null) return Darken(source);
+        if (DisplayMaterials.TryGetValue(source, out var cached) && cached) return cached;
+        var bark = Resources.Load<Material>("Woodland/" + name);
+        if (!bark) return source;
+        DisplayMaterials[source] = bark;
+        return bark;
+    }
+
+    // Only the visual's own renderers receive the replacement materials.
     public static void Apply(GameObject visual)
     {
         if (visual == null)
             return;
+        var tree = visual.GetComponentInParent<ForestTree>(true);
         foreach (Renderer renderer in visual.GetComponentsInChildren<Renderer>(true))
         {
             Material[] shared = renderer.sharedMaterials;
             bool changed = false;
             for (int i = 0; i < shared.Length; i++)
             {
-                Material darker = Darken(shared[i]);
-                if (darker != shared[i]) { shared[i] = darker; changed = true; }
+                Material display = ForDisplay(shared[i]);
+                if (display != shared[i]) { shared[i] = display; changed = true; }
             }
-            if (changed)
-                renderer.sharedMaterials = shared;
+            if (!changed) continue;
+            renderer.sharedMaterials = shared;
+            if (!tree) continue;
+            for (int i = 0; i < shared.Length; i++)
+                if (shared[i] && shared[i].HasProperty("_TreeData"))
+                    WoodlandSpruce.StyleExistingBark(renderer, tree.TreeId, i);
         }
     }
 

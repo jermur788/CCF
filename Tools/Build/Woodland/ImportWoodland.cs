@@ -337,5 +337,29 @@ public static class ImportWoodland
             throw new InvalidOperationException("Could not save ForestTest daylight");
         Debug.Log("WOODLAND_ASSETS_LIGHT_PASS");
     }
+
+    // Keep the existing pruning meshes and their UVs. The bark sets below
+    // are separate shared materials, with no change to the locked originals.
+    public static void LaterTrees()
+    {
+        const string shader = "CCF/Woodland/Spruce";
+        const string shared = "Resources/Woodland/";
+        foreach (string species in new[] { "Beech", "Oak" })
+        {
+            string maps = "Broadleaves/" + species + "Bark";
+            Material bark = Surface(shared + species + "Bark", shader,
+                Map(maps + "Colour.png"), Map(maps + "Normal.png", normal: true),
+                .85f, Color.white, .13f);
+            bark.SetTextureScale("_BaseMap", new Vector2(1f, 1.65f));
+            bark.SetVector("_TreeData", new Vector4(1, 1, 0, 0));
+        }
+        var original = AssetDatabase.LoadAssetAtPath<Material>(Root + "Sitka/Bark.mat");
+        var spruce = Surface(shared + "LaterBark", shader, original.GetTexture("_BaseMap"),
+            original.GetTexture("_BumpMap"), .88f, original.GetColor("_BaseColor"), .38f);
+        spruce.SetTexture("_Roughness", original.GetTexture("_Roughness"));
+        spruce.SetVector("_TreeData", new Vector4(1, 1, 0, 0));
+        AssetDatabase.SaveAssets();
+        Debug.Log("WOODLAND_ASSETS_LATER_TREES_PASS");
+    }
 }
 #endif

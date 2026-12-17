@@ -28,7 +28,7 @@ public sealed class WoodlandSpruce : MonoBehaviour
     static uint Variation(string id)
     {
         uint value = 2166136261u;
-        foreach (char c in id) value = unchecked((value ^ c) * 16777619u);
+        foreach (char c in id ?? string.Empty) value = unchecked((value ^ c) * 16777619u);
         value = unchecked((value ^ (value >> 16)) * 0x7feb352du);
         return value ^ (value >> 15);
     }
@@ -122,12 +122,26 @@ public sealed class WoodlandSpruce : MonoBehaviour
         // DBH is measured at 1.3 m in world space. A short tree intersects a
         // higher (narrower) ring of the workshop bole than a tall tree does.
         float stem = tree.Diameter * .01f / stemDiameter.Evaluate(1.3f / height);
-        uint seed = Variation(tree.TreeId);
+        SetStyle(tree.TreeId, stem / crown);
+        foreach (Renderer part in parts) part.SetPropertyBlock(parameters);
+    }
+
+    // Later-stage and pruned displays retain their recorded shape. Reuse
+    // the same per-tree shift and exposure without fitting their vertices.
+    public static void StyleExistingBark(Renderer part, string id, int material = -1)
+    {
+        SetStyle(id, 1);
+        if (material < 0) part.SetPropertyBlock(parameters);
+        else part.SetPropertyBlock(parameters, material);
+    }
+
+    static void SetStyle(string id, float fit)
+    {
+        uint seed = Variation(id);
         float light = .88f + ((seed >> 16) & 255) * (.24f / 255f);
         float offset = (seed & 255) / 255f;
         float warmth = (seed >> 24) * (.13f / 255f) - .065f;
         parameters ??= new MaterialPropertyBlock();
-        parameters.SetVector(TreeData, new Vector4(stem / crown, light, offset, warmth));
-        foreach (Renderer part in parts) part.SetPropertyBlock(parameters);
+        parameters.SetVector(TreeData, new Vector4(fit, light, offset, warmth));
     }
 }

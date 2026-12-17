@@ -183,7 +183,9 @@ public sealed class PlantationTreeVisual : MonoBehaviour
                 else
                 {
                     renderer.SetPropertyBlock(null);
-                    renderer.sharedMaterial = SitkaFoliage.Darken(catalog.materials[m]);
+                    renderer.sharedMaterial = SitkaFoliage.ForDisplay(catalog.materials[m]);
+                    if (renderer.sharedMaterial.HasProperty("_TreeData"))
+                        WoodlandSpruce.StyleExistingBark(renderer, Tree.TreeId);
                 }
                 child.gameObject.SetActive(mesh != null);
                 if (mesh != null) renderers.Add(renderer);

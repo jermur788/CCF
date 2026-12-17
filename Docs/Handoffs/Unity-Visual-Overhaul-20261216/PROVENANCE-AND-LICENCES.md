@@ -2,7 +2,7 @@
 
 ## Scope and authority
 
-The owner confirmed on 16 December 2026 that CCF owns or controls the original art and authorises commercial use in the CCF game. This covers the privately held CCF workshop art and original project art. Copyright stays with its existing holder. There is no grant to publish raw assets, relicense them or make a public release. The older [private build audit](../../Verification/S1B/RightsAudit.md) is historical evidence for a different build. The new confirmation applies only to original CCF work.
+The owner confirmed for this sprint that CCF owns or controls the original art and authorises commercial use in the CCF game. This covers the privately held CCF workshop art and original project art. Copyright stays with its existing holder. There is no grant to publish raw assets, relicense them or make a public release. The older [private build audit](../../Verification/S1B/RightsAudit.md) is historical evidence for a different build. The new confirmation applies only to original CCF work.
 
 The file ledger uses portable paths below the workshop or repository root. Private offline originals have no public URL. Each entry points to its actual pack and file. Sources are read-only. Source SHA-256 values refer to the unmodified exports or archive members, before Unity conversion. No third-party model site, share-alike or non-commercial art is used.
 
@@ -12,6 +12,8 @@ The file ledger uses portable paths below the workshop or repository root. Priva
 | --- | --- | --- |
 | CCF | Original project art at `bdeb6a324acaf4129c10fb0846faac8b64974360` in [Assets/ForestPrototype](../../../Assets/ForestPrototype/), and original workshop exports identified below | Owner-controlled. Commercial use in CCF authorised. No public asset URL or new source distribution right. |
 | Sitka 7 | Offline `sitka-spruce-pass7-browser/exports/`. Check `SHA256SUMS.txt`, `../reports/PROVENANCE-AND-LICENCES.md` and `SITKA-PASS7-REPORT.md` in that reports directory. | Original CCF. Interior, edge and open forms. The full-detail FBXs are format conversions. The two lower levels retain subsets of intact sprays with reduced supporting wood. Linear vertex colours and soil pivots retained. Shared needle colour and normal PNGs are byte copies. |
+| Oak 5 | Offline `sessile-oak-pass5-browser/exports/`. Checked against `SHA256SUMS.txt` and `../reports/PROVENANCE-AND-LICENCES.md`. | Original CCF under the commercial grant. Bark colour and normal on the existing oak models. |
+| Beech 5 | Offline `european-beech-pass5-browser/exports/`. Checked against `SHA256SUMS.txt` and `../reports/PROVENANCE-AND-LICENCES.md`. | Original CCF under the commercial grant. Bark colour and normal on the existing beech models. |
 | Bark006 | [ambientCG Bark 006](https://ambientcg.com/view?id=Bark006) from the offline bank workshop. [Original 2K JPG archive](https://ambientcg.com/get?file=Bark006_2K-JPG.zip). | [ambientCG licence](https://docs.ambientcg.com/license/) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Colour, OpenGL normal and roughness. The archived ZIP digest `7f83e28d86b8526ae52ead233311e5b8e900273b50527f06895aee917d632410` matches the bank workshop provenance. Each map matched its ZIP member. No attribution required. |
 | UNS | [Ultimate Nature – Starter](https://assetstore.unity.com/packages/3d/environments/landscapes/ultimate-nature-starter-176906), Innerverse Interactive, 1.3.0, upload 964150. [Project manifest](../../../Tools/Build/S1B/art-pack-manifest.json). | Free [Standard Unity Asset Store EULA](https://unity.com/legal/as-terms). Pre-existing, locally acquired. Permitted as embedded content in the game subject to the EULA. No standalone assets, package files or demo HDR distributed. Six required files verified by GUID and SHA-256. All 97 pack file hashes matched the aggregate. |
 | Sitka floor | Offline `Sitka-Ground-Litter-20261203/exports/` checked against `reports/PROVENANCE-AND-LICENCES.md` and `SITKA-GROUND-REPORT.md` | Original CCF under the commercial grant. All maps and scatter meshes are procedural workshop exports. The photographic reference sheets are excluded. |
@@ -74,7 +76,7 @@ The file ledger uses portable paths below the workshop or repository root. Priva
 
 ### Components of the bank and shrub atlases
 
-All the following [ambientCG](https://docs.ambientcg.com/license/) inputs are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They came from the archived workshop, with no new art downloads. Only the derived bank and shrub atlases, hawthorn bark and the three selected Bark006 maps enter Unity.
+All the following [ambientCG](https://docs.ambientcg.com/license/) inputs are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They came from the archived workshop, with no new art downloads. Only the derived bank and shrub atlases, hawthorn bark, three Bark006 maps and two Moss002 maps enter Unity.
 
 | Source | Original archive | SHA-256 | Contribution |
 | --- | --- | --- | --- |
@@ -98,3 +100,12 @@ All the following [ambientCG](https://docs.ambientcg.com/license/) inputs are [C
 | --- | --- | --- | --- |
 | `Floor/Moss002_2K-JPG_Color.jpg` | `Earth-Stone-Hedgerow-Banks-20261213/refs/downloads/Moss002/Moss002_2K-JPG.zip#Moss002_2K-JPG_Color.jpg` | `62897c8074d8bd8a2231b7a63d903ced1e6fec5718a716a069ae05d5ae0b9022` | Moss002 |
 | `Floor/Moss002_2K-JPG_NormalGL.jpg` | `Earth-Stone-Hedgerow-Banks-20261213/refs/downloads/Moss002/Moss002_2K-JPG.zip#Moss002_2K-JPG_NormalGL.jpg` | `c74daa9810de11b97702267125f061f8540bb04f915fc778e80b7d703f7e8b7a` | Moss002 |
+
+### Broadleaves input files
+
+| Unity file below `Art/WoodlandUpgrade/` | Workshop file or ZIP member | SHA-256 of input | Source ID |
+| --- | --- | --- | --- |
+| `Broadleaves/BeechBarkColour.png` | `european-beech-pass5-browser/exports/textures/dbdc4375a9546d36b6b5.png` | `dbdc4375a9546d36b6b57df870b00d7d145abe0c150c7200a0178a3422c3656d` | Beech 5 |
+| `Broadleaves/BeechBarkNormal.png` | `european-beech-pass5-browser/exports/textures/0c5d595e6079a5465edf.png` | `0c5d595e6079a5465edf7769a26fb6b44b949a9f6a1519932e4a37d2a7911f95` | Beech 5 |
+| `Broadleaves/OakBarkColour.png` | `sessile-oak-pass5-browser/exports/textures/5f3565ac74e1e15eb986.png` | `5f3565ac74e1e15eb98665c99624373cfb74abbbb4d0951a63ef7d7e6e351ba6` | Oak 5 |
+| `Broadleaves/OakBarkNormal.png` | `sessile-oak-pass5-browser/exports/textures/dd824e01068495d6b19c.png` | `dd824e01068495d6b19c4ec43f965e01853fac0ada1166113f1dd9c9b36b5c88` | Oak 5 |
