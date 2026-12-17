@@ -1,5 +1,7 @@
 # Windows launcher wording and Friday packaging
 
+See [the rack-walk handoff](TIER3-HOOK-HANDOFF.md) for the current linked arguments and behaviour. The readiness notes below describe the earlier build.
+
 Base `23da02214da56efc5811097da5a9a9d7f484e439` · implementation `4505d7fc6c47c6dc9e7405b6667f0516dc27f615` · context `9d69b0eaee81f1d222ff6c139ecb2ab885afde1d`.
 
 The management simulator owns the tutorial, map and menus. The dark launcher puts management first in reading order, Tab order and initial focus. Both choices wrap and scroll above the status text. Each exposes its label and helper to UI Automation. Updated dialogs, recovery text, README and smoke title lookups. Process handling, preferences, protocol, locks and saves are unchanged.
