@@ -620,14 +620,16 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
       el('i', { class: 'extend-swatch is-' + kind, 'aria-hidden': 'true' }), el('strong', null, String(n)), el('span', null, name));
     const stats = el('div', { class: 'extend-stats' }, count('crop', t.cropTreeIds.length, 'Crop'),
       count('habitat', t.habitatTreeIds.length, 'Habitat'), count('removal', t.removals.length, 'To fell'));
-    if (t.projectedBasalAreaRemovalPercent == null) return stats;
     const share = Math.max(0, Math.min(100, Number.parseFloat(t.projectedBasalAreaRemovalPercent) || 0));
     const bar = svg('svg', { class: 'extend-ba-bar', viewBox: '0 0 100 8', preserveAspectRatio: 'none', 'aria-hidden': 'true', focusable: 'false' });
     bar.append(svg('rect', { x: 0, y: 0, width: 100, height: 8, rx: 4, class: 'extend-ba-kept' }),
       svg('rect', { x: 100 - share, y: 0, width: share, height: 8, rx: 4, class: 'extend-ba-cut' }));
-    return el('div', { class: 'extend-figures' }, stats,
+    return el('div', { class: 'extend-figures' },
+      el('h4', null, 'Proposed Marks'), stats,
+      !t.cropTreeIds.length && !t.habitatTreeIds.length && !t.removals.length ? el('p', null, t.summary) : null,
+      el('h4', null, 'Basal Area Impact'),
       el('div', { class: 'extend-ba', 'data-extend-ba': t.projectedBasalAreaRemovalPercent },
-        el('div', { class: 'extend-ba-head' }, el('span', null, 'Basal area removed'), el('strong', null, t.projectedBasalAreaRemovalPercent)),
+        el('div', { class: 'extend-ba-head' }, el('span', null, 'Removed this year'), el('strong', null, t.projectedBasalAreaRemovalPercent)),
         bar,
         el('div', { class: 'extend-ba-foot' }, el('span', null, reading(t.preCutBasalAreaM2PerHa, 1) + ' m²/ha now'),
           el('span', null, reading(t.residualBasalAreaM2PerHa, 1) + ' m²/ha left'))));
@@ -643,8 +645,8 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
       el('strong', null, t.rackLabel),
       el('span', { class: 'extend-class', 'data-extend-class': t.classification }, t.classificationLabel));
     return el('li', { class: 'extend-target', 'data-extend-rack': t.rackId, 'data-included': String(included), 'data-target-card': 'graphic' },
-      label, targetFigures(t), snapshot(t.rackId),
-      el('p', { class: 'extend-target-summary' }, t.summary),
+      label, eligible ? targetFigures(t) : el('p', null, t.summary),
+      el('h4', null, 'Stand Snapshot'), snapshot(t.rackId),
       notes.length ? el('ul', { class: 'extend-notes' }, ...notes.map(n => el('li', null, rackText(n)))) : null,
       t.safeguardTrimmed ? el('p', null, t.trimmedRemovalCount + ' removals omitted under the basal area safeguard.') : null);
   }
