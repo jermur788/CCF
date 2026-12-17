@@ -71,6 +71,12 @@ internal sealed class WoodlandScatter
         float size = .78f + .56f * Unit();
         if (verge < -.45f && (mesh >= 6 || Unit() > .1f)) return;
         if (mesh >= 6 && verge < .12f) return;
+        if (mesh == 6)
+        {
+            // Sink the flat rim of the litter clump into the needle bed.
+            size *= .74f;
+            point.y -= .008f;
+        }
         Quaternion slope = Quaternion.FromToRotation(Vector3.up, Vector3.Cross(v, u).normalized);
         all[mesh].Add(Matrix4x4.TRS(point, slope * Quaternion.Euler(0, yaw, 0), Vector3.one * size));
     }

@@ -27,7 +27,7 @@ Shader "CCF/Woodland/Forest Floor"
             Tags { "LightMode"="UniversalForwardOnly" }
             HLSLPROGRAM
             #pragma target 3.5
-            #pragma vertex LitPassVertex
+            #pragma vertex FloorVertex
             #pragma fragment FloorFragment
             #pragma multi_compile_instancing
             #pragma shader_feature_local _ALPHATEST_ON
@@ -67,7 +67,7 @@ Shader "CCF/Woodland/Forest Floor"
                 float2 shift = (float2(macro, detail) - .46) * .10;
                 float2 a = p * .25 + shift;
                 float2 b = float2(-p.y, p.x) * .323 - shift;
-                half blend = smoothstep(.29h, .65h, macro * .65h + detail * .35h);
+                half blend = smoothstep(.35h, .58h, macro * .65h + detail * .35h);
                 half3 first = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, a).rgb;
                 half3 second = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, b).rgb;
                 half3 needles = lerp(first, second, blend);
@@ -89,7 +89,14 @@ Shader "CCF/Woodland/Forest Floor"
                 if (mask.y > 0) Moss(p * 1.15, mask.y + (detail - .46h) * .63h, surface);
             }
 
-            half4 FloorFragment(Varyings input, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target
+            Varyings FloorVertex(Attributes input, half4 colours : COLOR, out half2 cover : TEXCOORD9)
+            {
+                cover = colours.rg;
+                return LitPassVertex(input);
+            }
+
+            half4 FloorFragment(Varyings input, half2 cover : TEXCOORD9,
+                FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
@@ -100,9 +107,13 @@ Shader "CCF/Woodland/Forest Floor"
                     // The lower right quadrant of the scatter atlas holds only moss.
                     if (input.uv.x > .5 && input.uv.y < .5)
                         Moss(input.positionWS.xz * 1.15, 1, surface);
+                    else if (input.uv.x > .293 && input.uv.y < .455)
+                        surface.albedo *= half3(.34h, .32h, .29h);
                     input.normalWS *= IS_FRONT_VFACE(face, 1, -1);
                 #else
-                    Litter(input.positionWS.xz, input.uv, surface);
+                    Litter(input.positionWS.xz, float2(input.uv.x, cover.x), surface);
+                    surface.albedo *= 1 - .63h * cover.y * cover.y;
+                    surface.occlusion *= 1 - .2h * cover.y;
                 #endif
                 InputData lighting;
                 InitializeInputData(input, surface.normalTS, lighting);
