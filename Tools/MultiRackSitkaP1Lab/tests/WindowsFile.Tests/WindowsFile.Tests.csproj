@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Core/SitkaP1.Core.csproj" />
+    <!-- Run the actual frozen scenarios without invoking the Linux-only parts of Core.Tests. -->
+    <Compile Include="../Core.Tests/Model0FingerprintTests.cs;../Core.Tests/Stage4Tests.cs;../Core.Tests/Stage4BehaviourTests.cs;../Core.Tests/Stage5Tests.cs;../Core.Tests/Stage5Support.cs;../Core.Tests/Stage5GridStudy.cs;../Core.Tests/Phase2Tests.cs;../Core.Tests/Phase2Support.cs" />
+    <Compile Include="../Phase1.Save.Tests/Samples.cs" />
+    <None Include="../../fixtures/derived/*.json" CopyToOutputDirectory="PreserveNewest" Link="derived/%(Filename)%(Extension)" />
+    <None Include="../../build/2d-gate/frozen-anchors.json" CopyToOutputDirectory="PreserveNewest" Link="frozen-anchors.json" />
+  </ItemGroup>
+</Project>
