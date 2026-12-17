@@ -2,6 +2,7 @@ using Microsoft.Web.WebView2.Core;
 using System.ComponentModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Input;
 
 namespace Launcher;
 
@@ -12,63 +13,84 @@ public partial class Home : Window
     private ManagementView? view;
     private SessionAddress? session;
     private bool starting, closing, finished;
+    private bool fullscreen = true, changingMode, f11Down, storageWarned;
     private WindowState restoreState = WindowState.Maximized;
+    private WindowState windowedState = WindowState.Normal;
 
     public Home()
     {
         InitializeComponent();
         children = new Children(AppContext.BaseDirectory, data, WindowsLifetime.Interrupt);
-        Loaded += (_, _) => ManageButton.Focus();
-        StateChanged += (_, _) =>
-        {
-            if (WindowState != WindowState.Minimized) restoreState = WindowState;
-        };
+        // Wait for the first frame, so the opening message shows while the map starts.
+        ContentRendered += async (_, _) => await OpenMapAsync();
+        StateChanged += (_, _) => WindowStateChanged();
+        PreviewKeyDown += ToggleOnF11;
+        PreviewKeyUp += (_, e) => { if (e.Key == Key.F11) f11Down = false; };
+        Deactivated += (_, _) => f11Down = false;
         Closing += ConfirmClose;
     }
 
-    private void UpdateChoices()
+    private void ToggleOnF11(object sender, KeyEventArgs e)
     {
-        WalkButton.IsEnabled = !children.Playing;
-        RestartButton.IsEnabled = ManageButton.IsEnabled = !starting;
+        if (e.Key != Key.F11) return;
+        e.Handled = true;
+        // Holding the key repeats it, and repeats from the page aren't marked. Wait for its release.
+        if (f11Down) return;
+        f11Down = true;
+        // The browser waits for this handler to return. Resize it afterwards.
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!closing && WindowState != WindowState.Minimized) SetFullscreen(!fullscreen);
+        });
     }
 
-    private async void Walk(object sender, RoutedEventArgs e) => await LaunchWalkAsync(null);
+    private void SetFullscreen(bool on)
+    {
+        changingMode = true;
+        if (on) windowedState = WindowState;
+        // Windows only covers the taskbar if the borders go before the window is maximised.
+        WindowState = WindowState.Normal;
+        WindowStyle = on ? WindowStyle.None : WindowStyle.SingleBorderWindow;
+        ResizeMode = on ? ResizeMode.CanMinimize : ResizeMode.CanResize;
+        WindowState = on ? WindowState.Maximized : windowedState;
+        restoreState = WindowState;
+        fullscreen = on;
+        changingMode = false;
+    }
 
-    private async Task LaunchWalkAsync(RackWalk? rack)
+    private void WindowStateChanged()
+    {
+        if (changingMode || WindowState == WindowState.Minimized) return;
+        restoreState = WindowState;
+        // Windows shortcuts such as Win+Down can restore a fullscreen window. Give it its borders back.
+        if (fullscreen && WindowState == WindowState.Normal) Dispatcher.InvokeAsync(() =>
+        {
+            if (!fullscreen || WindowState != WindowState.Normal) return;
+            windowedState = WindowState.Normal;
+            SetFullscreen(false);
+        });
+    }
+
+    private async Task LaunchWalkAsync(RackWalk rack)
     {
         if (closing) return;
         var origin = session;
-        const string opened = "The 3D woodland opens in its own window. Use Alt+Tab to switch windows.";
-        try
+        var result = await children.WalkAsync(rack, () =>
         {
-            var walk = children.WalkAsync(rack, () =>
-            {
-                if (closing) return;
-                UpdateChoices();
-                if (rack != null) ReturnToMap(origin);
-                else if (MenuView.IsVisible) Activate();
-            });
-            UpdateChoices();
-            if (rack == null && children.Playing) Status.Text = opened;
-            var result = await walk;
-            if (closing) return;
-            if (rack == null && Status.Text == opened) Status.Text = "";
+            if (!closing) ReturnToMap(origin);
+        });
+        if (closing) return;
 
-            string? notice = result switch
-            {
-                WalkResult.Busy => "A 3D walk is already open. Use Alt+Tab to return to it, or close it before starting another walk.",
-                WalkResult.Missing => "To walk the stand, put the full 3D woodland build in the UnityPlayer folder next to CCFSimulator.exe.",
-                WalkResult.StartFailed => "The 3D woodland couldn’t open. Check that the full 3D woodland build is in the UnityPlayer folder next to CCFSimulator.exe.",
-                WalkResult.UnexpectedExit when rack != null => "The 3D woodland closed unexpectedly. Check the map before continuing.",
-                WalkResult.UnexpectedExit => "The 3D woodland closed unexpectedly. Changes since your last save may be lost.",
-                _ => null
-            };
-            if (notice == null) return;
-            if (rack != null && (origin != session || view == null)) return;
-            if (rack == null && result != WalkResult.UnexpectedExit) Status.Text = notice;
-            else MessageBox.Show(this, notice, Title);
-        }
-        finally { UpdateChoices(); }
+        string? notice = result switch
+        {
+            WalkResult.Busy => "A 3D walk is already open. Use Alt+Tab to return to it, or close it before starting another walk.",
+            WalkResult.Missing => "To walk the stand, put the full 3D woodland build in the UnityPlayer folder next to CCFSimulator.exe.",
+            WalkResult.StartFailed => "The 3D woodland couldn’t open. Check that the full 3D woodland build is in the UnityPlayer folder next to CCFSimulator.exe.",
+            WalkResult.UnexpectedExit => "The 3D woodland closed unexpectedly. Check the map before continuing.",
+            _ => null
+        };
+        if (notice == null || origin != session || view == null) return;
+        MessageBox.Show(this, notice, Title);
     }
 
     private void ReturnToMap(SessionAddress? origin)
@@ -78,28 +100,28 @@ public partial class Home : Window
         // Leave recovery or a replacement session alone if the original map failed.
         var browser = view;
         if (origin != session || browser == null) return;
-        Management.Visibility = Visibility.Visible;
-        MenuView.Visibility = Visibility.Collapsed;
-        // Give the native WebView time to become visible after returning from the choices.
+        // Give the native WebView time to become visible after the window returns.
         Dispatcher.InvokeAsync(() =>
         {
-            if (!closing && browser == view && Management.IsVisible) browser.Focus();
+            if (!closing && browser == view && Host.IsVisible) browser.Focus();
         }, System.Windows.Threading.DispatcherPriority.Input);
     }
 
-    private async void Manage(object sender, RoutedEventArgs e)
+    private async void Reopen(object sender, RoutedEventArgs e) => await OpenMapAsync();
+
+    private async Task OpenMapAsync()
     {
         if (starting || closing) return;
         if (!File.Exists(children.ServerFile))
         {
-            Status.Text = "The map files are missing. Please unpack the whole simulator folder.";
+            ShowFailure("The map files are missing. Please unpack the whole simulator folder, then try again.");
             return;
         }
         bool newSession = session == null;
         starting = true;
-        UpdateChoices();
-        RestartButton.Visibility = Visibility.Collapsed;
+        RestartButton.Visibility = Visibility.Hidden;
         Status.Text = "Opening the woodland map…";
+        ManagementView? browser = null;
         try
         {
             if (session == null)
@@ -109,7 +131,7 @@ public partial class Home : Window
                 if (closing) return;
                 if (result.Address == null)
                 {
-                    Status.Text = result.Error;
+                    ShowFailure(result.Error ?? "The map couldn’t open. Please try again.");
                     return;
                 }
                 session = result.Address;
@@ -117,72 +139,61 @@ public partial class Home : Window
                 if (session == null) return;
             }
 
-            Status.Text = "";
-            Management.Visibility = Visibility.Visible;
-            MenuView.Visibility = Visibility.Collapsed;
-            BackButton.Focus();
-            if (view == null)
-            {
-                var browser = new ManagementView(data);
-                view = browser;
-                Host.Children.Add(browser);
-                var address = session;
-                await browser.OpenAsync(address, new Preferences(data), ShowChoices,
-                    rack =>
-                    {
-                        if (browser == view && address == session) _ = LaunchWalkAsync(rack);
-                    },
-                    () => BrowserFailed(browser), () => Status.Text = "The simulator couldn’t save your tutorial progress and settings.");
-            }
-            if (Management.IsVisible) view?.Focus();
+            browser = new ManagementView(data);
+            view = browser;
+            Host.Children.Add(browser);
+            var address = session;
+            await browser.OpenAsync(address, new Preferences(data),
+                rack =>
+                {
+                    if (browser == view && address == session) _ = LaunchWalkAsync(rack);
+                },
+                () => BrowserFailed(browser), WarnAboutStorage);
+            if (closing || browser != view) return;
+            Host.Visibility = Visibility.Visible;
+            StatusView.Visibility = Visibility.Collapsed;
+            browser.Focus();
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            await StartFailed(newSession, "Install Microsoft Edge WebView2 Runtime to open the woodland map.");
+            await StartFailed(browser, newSession, "Install Microsoft Edge WebView2 Runtime to open the woodland map, then try again.");
         }
         catch (Exception)
         {
-            await StartFailed(newSession, "The map couldn’t open. Check the game files and Microsoft Edge WebView2 Runtime.");
+            await StartFailed(browser, newSession, "The map couldn’t open. Check the game files and Microsoft Edge WebView2 Runtime.");
         }
-        finally
-        {
-            starting = false;
-            UpdateChoices();
-            if (MenuView.IsVisible) ManageButton.Focus();
-        }
+        finally { starting = false; }
     }
 
-    private async Task StartFailed(bool newSession, string message)
+    private async Task StartFailed(ManagementView? browser, bool newSession, string message)
     {
-        if (closing || RestartButton.Visibility == Visibility.Visible) return;
-        ShowChoices();
+        // The browser or server handlers may have removed this view and explained why already.
+        if (closing || browser != view) return;
         RemoveBrowser();
-        Status.Text = message;
         // An existing session can outlive a failed browser. Leave it available for retry.
         if (session != null && newSession)
         {
             session = null;
-            await children.StopServerAsync();
+            try { await children.StopServerAsync(); }
+            catch (Exception) { /* Job teardown ends it with the simulator. */ }
+            if (closing) return;
         }
+        ShowFailure(message);
     }
 
     private void BrowserFailed(ManagementView browser)
     {
         if (closing || browser != view) return;
-        ShowChoices();
         RemoveBrowser();
-        Status.Text = "The map closed unexpectedly. Choose Manage the Woodland to reconnect. Some edits may be lost.";
+        ShowFailure("The map closed unexpectedly. Reopen the map to reconnect. Some edits may be lost.");
     }
 
     private async void WatchServer()
     {
         if (!await children.WaitForServerExitAsync() || closing) return;
         session = null;
-        ShowChoices();
         RemoveBrowser();
-        Status.Text = "The map closed unexpectedly. Unsaved progress was lost. Reopen the map to load a saved game or start again.";
-        RestartButton.Visibility = Visibility.Visible;
-        RestartButton.Focus();
+        ShowFailure("The map closed unexpectedly. Unsaved progress was lost. Reopen the map to load a saved game or start again.");
     }
 
     private void RemoveBrowser()
@@ -193,15 +204,23 @@ public partial class Home : Window
         old?.Dispose();
     }
 
-    private void Back(object sender, RoutedEventArgs e) => ShowChoices();
-
-    private void ShowChoices()
+    private void ShowFailure(string message)
     {
-        Management.Visibility = Visibility.Collapsed;
-        MenuView.Visibility = Visibility.Visible;
-        ManageButton.Focus();
+        starting = false;
+        Host.Visibility = Visibility.Hidden;
+        StatusView.Visibility = Visibility.Visible;
+        Status.Text = message;
+        RestartButton.Visibility = Visibility.Visible;
+        RestartButton.Focus();
     }
 
+    private void WarnAboutStorage()
+    {
+        // The page stores settings often. Say this once, not on every change.
+        if (storageWarned || closing) return;
+        storageWarned = true;
+        MessageBox.Show(this, "The simulator couldn’t save your tutorial progress and settings.", Title);
+    }
     private async void ConfirmClose(object? sender, CancelEventArgs e)
     {
         if (finished) return;

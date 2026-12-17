@@ -1,5 +1,6 @@
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
+using Microsoft.Win32;
 using System.IO;
 
 namespace Launcher;
@@ -7,6 +8,7 @@ namespace Launcher;
 internal sealed class ManagementView : WebView2
 {
     private static bool loaderConfigured;
+    private readonly TaskCompletionSource loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public ManagementView(string data)
     {
@@ -26,11 +28,37 @@ internal sealed class ManagementView : WebView2
         SizeChanged += (_, _) =>
         {
             // Reserve the page's minimum 1280 by 720 CSS viewport, including on scaled screens.
-            ZoomFactor = Math.Clamp(Math.Min(ActualWidth / 1280, ActualHeight / 720), 0.25, 1);
+            // Nine spare pixels of height stop the tutorial's second card overflowing by one.
+            // WebView2 also enlarges the page by Windows' text size, which leaves it a smaller viewport.
+            double room = Math.Min(ActualWidth / 1296, ActualHeight / 729) / WindowsTextSize();
+            ZoomFactor = Math.Clamp(room, 0.25, 1);
         };
     }
 
-    public async Task OpenAsync(SessionAddress address, Preferences preferences, Action back,
+    // Settings > Accessibility > Text size, from 1 to 2.25.
+    private static double WindowsTextSize()
+    {
+        object? percent = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Accessibility", "TextScaleFactor", 100);
+        return percent is int value ? Math.Clamp(value / 100.0, 1, 2.25) : 1;
+    }
+
+    // Returns once the page has loaded. Throws if it can't load, or if this view is removed first.
+    public async Task OpenAsync(SessionAddress address, Preferences preferences,
+        Action<RackWalk> launch, Action failed, Action storageWarning)
+    {
+        var limit = TimeSpan.FromSeconds(90);
+        Task navigating = NavigateAsync(address, preferences, launch, failed, storageWarning);
+        await await Task.WhenAny(navigating, loaded.Task).WaitAsync(limit);
+        await loaded.Task.WaitAsync(limit);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        loaded.TrySetCanceled();
+        base.Dispose(disposing);
+    }
+
+    private async Task NavigateAsync(SessionAddress address, Preferences preferences,
         Action<RackWalk> launch, Action failed, Action storageWarning)
     {
         await EnsureCoreWebView2Async();
@@ -75,9 +103,6 @@ internal sealed class ManagementView : WebView2
             {
                 switch (RackWalk.Parse(address, source, json, out var rack))
                 {
-                    case PageMessage.Home:
-                        back();
-                        break;
                     case PageMessage.Walk:
                         launch(rack!);
                         break;
@@ -88,16 +113,7 @@ internal sealed class ManagementView : WebView2
             });
         };
 
-        // The back shortcut works even when Tab is inside a page dialog. Leave F6,
-        // access keys and every other page shortcut to the simulator.
-        await web.AddScriptToExecuteOnDocumentCreatedAsync(preferences.Bootstrap(address) + """
-            window.addEventListener('keydown', event => {
-              if (event.altKey && event.key === 'Home') {
-                event.preventDefault();
-                window.chrome.webview.postMessage('home');
-              }
-            }, true);
-            """);
+        await web.AddScriptToExecuteOnDocumentCreatedAsync(preferences.Bootstrap(address));
         web.ProcessFailed += (_, e) =>
         {
             if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or
@@ -105,7 +121,8 @@ internal sealed class ManagementView : WebView2
         };
         web.NavigationCompleted += (_, e) =>
         {
-            if (!e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+            if (e.IsSuccess) loaded.TrySetResult();
+            else if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                 Dispatcher.InvokeAsync(failed);
         };
         web.Navigate(address.Page);

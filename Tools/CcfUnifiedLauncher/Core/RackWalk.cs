@@ -4,43 +4,54 @@ using System.Text.Json;
 
 namespace Launcher;
 
-public enum PageMessage { Ignore, Home, Preferences, Walk }
+public enum PageMessage { Ignore, Preferences, Walk }
 
 public sealed class RackWalk
 {
+    private static readonly string[] Fields = ["type", "bridgeUrl", "rackIndex", "observeOnly", "walkKind"];
+
     internal string BridgeUrl { get; }
     internal int Index { get; }
+    private readonly bool observeOnly;
+    private readonly string? kindArgument;
 
-    private RackWalk(SessionAddress address, int index)
+    private RackWalk(SessionAddress address, int index, bool observeOnly, string? kindArgument)
     {
         BridgeUrl = address.Root + "api/unity-bridge/";
         Index = index;
+        this.observeOnly = observeOnly;
+        this.kindArgument = kindArgument;
     }
 
     public static PageMessage Parse(SessionAddress address, string source, string json, out RackWalk? walk)
     {
         walk = null;
         if (!address.IsPage(source)) return PageMessage.Ignore;
-        if (json == "\"home\"") return PageMessage.Home;
         try
         {
             using var document = JsonDocument.Parse(json);
             var message = document.RootElement;
             if (message.ValueKind != JsonValueKind.Object) return PageMessage.Ignore;
             // Preference snapshots have none of the protocol fields. Never try to save a bad request.
-            if (!message.TryGetProperty("type", out var type) &&
-                !message.TryGetProperty("bridgeUrl", out _) && !message.TryGetProperty("rackIndex", out _))
-                return PageMessage.Preferences;
+            if (!Fields.Any(name => message.TryGetProperty(name, out _))) return PageMessage.Preferences;
 
-            // Requiring all three names and counting entries also rejects duplicate JSON keys.
-            if (message.EnumerateObject().Count() != 3 ||
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            if (message.EnumerateObject().Any(field => !Fields.Contains(field.Name) || !seen.Add(field.Name)))
+                return PageMessage.Ignore;
+
+            if (!message.TryGetProperty("type", out var type) ||
                 type.ValueKind != JsonValueKind.String || !type.ValueEquals("ccf-walk-rack-3d") ||
                 !message.TryGetProperty("bridgeUrl", out var url) || url.ValueKind != JsonValueKind.String ||
                 !message.TryGetProperty("rackIndex", out var rack) || rack.ValueKind != JsonValueKind.Number ||
                 !rack.TryGetInt32(out int index) || index < 0 || rack.GetRawText()[0] == '-')
                 return PageMessage.Ignore;
 
-            var request = new RackWalk(address, index);
+            // Only a plain false allows marking. Anything missing or malformed stays observe-only.
+            bool observeOnly = !message.TryGetProperty("observeOnly", out var observe) ||
+                observe.ValueKind != JsonValueKind.False;
+            string? kindArgument = message.TryGetProperty("walkKind", out var kind) ? KindArgument(kind) : null;
+
+            var request = new RackWalk(address, index, observeOnly, kindArgument);
             if (!url.ValueEquals(request.BridgeUrl)) return PageMessage.Ignore;
             walk = request;
             return PageMessage.Walk;
@@ -49,9 +60,20 @@ public sealed class RackWalk
         catch (InvalidOperationException) { return PageMessage.Ignore; }
     }
 
-    internal void AddArguments(ProcessStartInfo info)
+    // Text from the page never reaches the command line. Return one of our own constants, or nothing.
+    // Comparing the raw JSON also copes with strings that can't be decoded.
+    private static string? KindArgument(JsonElement kind) => kind.GetRawText() switch
+    {
+        "\"intro\"" => "--ccf-walk-kind=intro",
+        "\"rack\"" => "--ccf-walk-kind=rack",
+        _ => null
+    };
+
+    public void AddArguments(ProcessStartInfo info)
     {
         info.ArgumentList.Add("--ccf-bridge-url=" + BridgeUrl);
         info.ArgumentList.Add("--ccf-bridge-rack=" + Index.ToString(CultureInfo.InvariantCulture));
+        if (observeOnly) info.ArgumentList.Add("--observe-only");
+        if (kindArgument != null) info.ArgumentList.Add(kindArgument);
     }
 }

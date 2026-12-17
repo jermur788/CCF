@@ -26,10 +26,10 @@ internal static class WalkChecks
             check(RackWalk.Parse(address, source ?? address.Page, json, out var walk) == PageMessage.Ignore &&
                 walk == null, $"discard invalid walk without saving preferences {++n}");
 
-        check(RackWalk.Parse(address, address.Page, "\"home\"", out _) == PageMessage.Home &&
-            RackWalk.Parse(address, address.Page, "{}", out _) == PageMessage.Preferences &&
+        check(RackWalk.Parse(address, address.Page, "{}", out _) == PageMessage.Preferences &&
             RackWalk.Parse(address, address.Page, """{"ccf-theme":"dark"}""", out _) == PageMessage.Preferences,
-            "home and preference snapshots keep their own routes");
+            "preference snapshots keep their own route");
+        Reject("\"home\"");
         foreach (int index in new[] { 0, 7, int.MaxValue })
             check(RackWalk.Parse(address, address.Page + "#map", Message(url, index), out var walk) == PageMessage.Walk &&
                 walk != null, "valid plain rack index " + index);
@@ -55,8 +55,50 @@ internal static class WalkChecks
             valid.Replace("\"type\":\"ccf-walk-rack-3d\",", ""), valid.Replace("\"bridgeUrl\":\"" + url + "\",", ""),
             valid.Replace(",\"rackIndex\":7", ""), valid.Replace("rackIndex", "RackIndex"),
             valid[..^1] + ",\"extra\":1}", valid[..^1] + ",\"rackIndex\":7}",
-            valid[..^1] + ",\"type\":\"other\"}", valid[..^1] + ",\"bridgeUrl\":\"" + url + "\"}"
+            valid[..^1] + ",\"type\":\"other\"}", valid[..^1] + ",\"bridgeUrl\":\"" + url + "\"}",
+            valid[..^1] + ",\"observeOnly\":false,\"observeOnly\":false}",
+            valid[..^1] + ",\"observeOnly\":true,\"observeOnly\":false}",
+            valid[..^1] + ",\"walkKind\":\"rack\",\"walkKind\":\"intro\"}",
+            valid[..^1] + ",\"observeOnly\":false,\"observe\\u004fnly\":false}",
+            valid[..^1] + ",\"ObserveOnly\":false}", valid[..^1] + ",\"walkkind\":\"rack\"}",
+            valid[..^1] + ",\"observeOnly\":true,\"walkKind\":\"rack\",\"extra\":1}",
+            valid.Replace(",\"rackIndex\":7", ",\"observeOnly\":true"),
+            """{"observeOnly":false}""", """{"walkKind":"rack"}""", """{"ccf-theme":"dark","walkKind":"rack"}"""
         }) Reject(bad);
+        // A good optional field never excuses a bad required one.
+        Reject(Message(url + "status")[..^1] + ",\"observeOnly\":true,\"walkKind\":\"rack\"}");
+        Reject(valid[..^1] + ",\"observeOnly\":true}", address.Root);
+    }
+
+    // Compare the complete argument list, so an extra argument fails as clearly as a missing one.
+    public static void Arguments(SessionAddress address, Action<bool, string> check)
+    {
+        string url = address.Root + "api/unity-bridge/";
+        string[] plain = ["--ccf-bridge-url=" + url, "--ccf-bridge-rack=7"];
+        string[] observe = [.. plain, "--observe-only"];
+        void Expect(string optional, string[] expected, string description)
+        {
+            string json = "{\"type\":\"ccf-walk-rack-3d\",\"bridgeUrl\":\"" + url + "\",\"rackIndex\":7" + optional + "}";
+            var info = new ProcessStartInfo();
+            bool walks = RackWalk.Parse(address, address.Page, json, out var walk) == PageMessage.Walk;
+            walk?.AddArguments(info);
+            check(walks && info.Arguments == "" && info.ArgumentList.SequenceEqual(expected), description);
+        }
+
+        Expect("", observe, "original three-field message is observe-only with no walk kind");
+        Expect(",\"observeOnly\":true", observe, "explicit observe-only");
+        Expect(",\"observeOnly\":false", plain, "explicit false allows marking");
+        foreach (string odd in new[] { "null", "0", "1", "\"false\"", "\"\"", "[]", "[false]", "{}" })
+            Expect(",\"observeOnly\":" + odd, observe, "malformed observeOnly stays observe-only: " + odd);
+        foreach (string kind in new[] { "intro", "rack" })
+        {
+            Expect($",\"walkKind\":\"{kind}\"", [.. observe, "--ccf-walk-kind=" + kind], "walk kind " + kind);
+            Expect($",\"walkKind\":\"{kind}\",\"observeOnly\":false", [.. plain, "--ccf-walk-kind=" + kind],
+                "walk kind with marking allowed, " + kind);
+        }
+        foreach (string odd in new[] { "null", "true", "7", "{}", "[\"rack\"]", "\"\"", "\"Rack\"", "\"INTRO\"", "\" rack\"",
+                     "\"rack \"", "\"rack --batchmode\"", "\"rack\\\" -logFile x\"", "\"intro\\u0000\"", "\"\\ud800\"" })
+            Expect(",\"walkKind\":" + odd, observe, "unrecognised walk kind is dropped: " + odd);
     }
 
     public static async Task Lifecycle(Children app, string data, Action<bool, string> check)
@@ -87,16 +129,16 @@ internal static class WalkChecks
                 """);
 
             bool returned = false;
-            async Task<(Task<WalkResult> Exit, Process Player)> Start(bool standalone = false)
+            async Task<(Task<WalkResult> Exit, Process Player)> Start()
             {
                 File.Delete(marker);
                 File.Delete(finish);
                 returned = false;
                 int reads = server.Reads;
-                var exit = app.WalkAsync(standalone ? null : rack, () => returned = true);
+                var exit = app.WalkAsync(rack, () => returned = true);
                 for (int i = 0; i < 200; i++)
                 {
-                    if ((standalone || server.Reads > reads) && File.Exists(marker) &&
+                    if (server.Reads > reads && File.Exists(marker) &&
                         int.TryParse(File.ReadAllText(marker), out int pid))
                         return (exit, Process.GetProcessById(pid));
                     await Task.Delay(10);
@@ -142,17 +184,6 @@ internal static class WalkChecks
                 replaced.Player.Kill();
                 check(await replaced.Exit.WaitAsync(limit) == WalkResult.UnexpectedExit &&
                     server.Cancels.SequenceEqual([newer]), "exit cannot cancel a later walk on the same rack");
-            }
-
-            server.Cancels.Clear();
-            var independent = await Start(standalone: true);
-            using (independent.Player)
-            {
-                Guid blocked = server.Register();
-                check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Busy && server.Cancels.SequenceEqual([blocked]),
-                    "standalone player blocks a linked request and releases the registration");
-                File.WriteAllText(finish, "");
-                check(await independent.Exit.WaitAsync(limit) == WalkResult.Returned, "standalone player remains tracked");
             }
 
             server.Cancels.Clear();
