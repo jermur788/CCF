@@ -72,7 +72,7 @@ public sealed class Children(string install, string data, Action<Process> interr
         }
         catch (TimeoutException)
         {
-            return (null, "Management didn’t start in time. Please try again.");
+            return (null, "The map took too long to open. Please try again.");
         }
         finally
         {

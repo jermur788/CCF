@@ -1,14 +1,18 @@
-CCF Simulator  |  Private Windows 64-bit test build
+The Continuous Cover Forester
+Private test build for 64-bit Windows
 
-Unpack the whole folder. Double-click CCFSimulator.exe. Keep all folders together.
-For the 3D walk, UnityPlayer must contain the full 3D build, including CCF.exe.
-Use Alt+Tab to switch windows. The walk and the map have separate saved games.
+This copy is unsigned. Check its source before opening it.
+Unpack the whole folder, keep the folders together and open CCFSimulator.exe.
 
-Management needs Microsoft Edge WebView2 Runtime. This test server cannot yet
-open its files safely on Windows. The 3D walk can still run.
-With a compatible server, use Back or Alt+Home to keep the map open while
-you return to the choices. Save before closing the simulator.
-Map saves and settings are in %LOCALAPPDATA%\CCFSimulator.
+Choose Manage the Woodland first for the guided Scenario 1 tutorial, map
+and menus. The map needs Microsoft Edge WebView2 Runtime. From the map,
+use Back to woodland choices or Alt+Home to return without closing the map.
 
-This test build is unsigned. Check its source before opening it.
-See Notices and the 3D build's own Notices folder for credits and terms.
+Choose Walk the Stand in 3D to explore at eye level in a separate window.
+Put the full 3D woodland build, including CCF.exe, in the UnityPlayer folder
+next to CCFSimulator.exe. Use Alt+Tab to switch windows.
+
+The walk and the map have separate saved games. Save before closing the
+simulator. Map saves and settings are in %LOCALAPPDATA%\CCFSimulator.
+
+See Notices and the 3D build’s own Notices folder for credits and terms.

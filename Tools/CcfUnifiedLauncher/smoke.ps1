@@ -10,7 +10,7 @@ public static extern uint GetWindowThreadProcessId(IntPtr window, out uint proce
 [DllImport("user32.dll", ExactSpelling = true)]
 public static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 '@
-if (Get-Process CCFSimulator -ErrorAction SilentlyContinue) { throw 'Close CCF Simulator first.' }
+if (Get-Process CCFSimulator -ErrorAction SilentlyContinue) { throw 'Close The Continuous Cover Forester first.' }
 $stage = Join-Path $env:TEMP ('CCF smoke ' + [guid]::NewGuid())
 $player = Join-Path $stage 'UnityPlayer'
 $marker = Join-Path $player 'closed'
@@ -84,7 +84,7 @@ public class SmokeWalk {
         $owned = @{}
         if (Test-Path $marker) { Remove-Item $marker }
         $launcher = Start-Process (Join-Path $stage 'CCFSimulator.exe') -PassThru
-        Wait-ForCondition { $launcher.Refresh(); $launcher.MainWindowTitle -eq 'CCF Simulator' } 'opening window'
+        Wait-ForCondition { $launcher.Refresh(); $launcher.MainWindowTitle -eq 'The Continuous Cover Forester' } 'opening window'
         $main = [System.Windows.Automation.AutomationElement]::FromHandle($launcher.MainWindowHandle)
         Wait-ForCondition { Find-Control $main 'WalkButton' } 'walk button'
         Invoke-Control (Find-Control $main 'WalkButton')
@@ -106,7 +106,7 @@ public class SmokeWalk {
             Wait-ForCondition {
                 # UI Automation does not list an owned message box under the desktop, and PowerShell 5.1
                 # may not be able to press its buttons. Use Win32 instead. #32770 is the dialog class.
-                $handle = [CcfSmoke.Native]::FindWindowW('#32770', 'Close CCF Simulator?')
+                $handle = [CcfSmoke.Native]::FindWindowW('#32770', 'Close The Continuous Cover Forester?')
                 if ($handle -ne [IntPtr]::Zero) {
                     [uint32]$owner = 0
                     $null = [CcfSmoke.Native]::GetWindowThreadProcessId($handle, [ref]$owner)
