@@ -153,7 +153,13 @@ public static class ImportWoodland
                 {
                     var pivot = new GameObject(level).transform;
                     pivot.SetParent(root.transform, false);
-                    return Level(pivot, Model(model + "-" + level + ".fbx"), threshold);
+                    LOD reduced = Level(pivot, Model(model + "-" + level + ".fbx"), threshold);
+                    // Keep the near and middle tiers in the shadow map. At the
+                    // last tier only the sunlit silhouette and received shade remain.
+                    if (level == "far")
+                        foreach (var renderer in reduced.renderers)
+                            renderer.shadowCastingMode = ShadowCastingMode.Off;
+                    return reduced;
                 }
                 group.SetLODs(new[] { Level(root.transform, meshes, .80f), Reduced("mid", .32f), Reduced("far", .01f) });
                 // Keep near detail at walking height. The PC quality tier already doubles LOD bias.
@@ -373,7 +379,14 @@ public static class ImportWoodland
             Material bark = Surface(shared + species + "Bark", shader,
                 Map(maps + "Colour.png"), Map(maps + "Normal.png", normal: true),
                 .85f, Color.white, .13f);
-            bark.SetTextureScale("_BaseMap", new Vector2(1f, 1.65f));
+            if (species == "Beech")
+            {
+                bark.EnableKeyword("_PROJECT_BARK");
+                bark.SetTextureScale("_BaseMap", new Vector2(1.3f, 1.3f));
+                bark.SetColor("_BaseColor", new Color(.84f, .84f, .84f));
+                bark.SetFloat("_BumpScale", 1.36f);
+            }
+            else bark.SetTextureScale("_BaseMap", new Vector2(1f, 1.65f));
             bark.SetVector("_TreeData", new Vector4(1, 1, 0, 0));
         }
         var original = AssetDatabase.LoadAssetAtPath<Material>(Root + "Sitka/Bark.mat");

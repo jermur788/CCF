@@ -49,6 +49,7 @@ Shader "CCF/Woodland/Spruce"
             HLSLPROGRAM
             #pragma vertex SpruceVertex
             #pragma shader_feature_local_vertex _BANK_ATLAS
+            #pragma shader_feature_local_fragment _PROJECT_BARK
             #pragma fragment SpruceFragment
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
@@ -57,6 +58,28 @@ Shader "CCF/Woodland/Spruce"
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
             TEXTURE2D(_Roughness);
+
+            #if defined(_PROJECT_BARK)
+            // The older beech has very small bark UV islands. Sample the Pass 5
+            // maps in metres on three planes so the grain also follows the forks.
+            half3 BeechBark(float3 p, half3 n, inout SurfaceData surface)
+            {
+                half3 weights = n * n;
+                weights *= weights;
+                weights /= dot(weights, half3(1, 1, 1));
+                half3 x = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, p.zy).rgb;
+                half3 y = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, p.xz).rgb;
+                half3 z = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, p.xy).rgb;
+                surface.albedo = (weights.x * x + weights.y * y + weights.z * z) * _BaseColor.rgb;
+
+                half2 a = SampleNormal(p.zy, TEXTURE2D_ARGS(_BumpMap, sampler_BumpMap), _BumpScale).xy;
+                half2 b = SampleNormal(p.xz, TEXTURE2D_ARGS(_BumpMap, sampler_BumpMap), _BumpScale).xy;
+                half2 c = SampleNormal(p.xy, TEXTURE2D_ARGS(_BumpMap, sampler_BumpMap), _BumpScale).xy;
+                half3 detail = weights.x * half3(0, a.y, a.x) + weights.y * half3(b.x, 0, b.y)
+                    + weights.z * half3(c.x, c.y, 0);
+                return normalize(n + detail - n * dot(detail, n));
+            }
+            #endif
 
             Varyings SpruceVertex(Attributes input, half4 colour : COLOR, out half3 tint : TEXCOORD9)
             {
@@ -86,7 +109,6 @@ Shader "CCF/Woodland/Spruce"
                 #endif
                 SurfaceData surface;
                 InitializeStandardLitSurfaceData(input.uv, surface);
-                surface.albedo *= tint;
                 #if defined(_ALPHATEST_ON)
                     input.normalWS *= IS_FRONT_VFACE(face, 1, -1);
                 #endif
@@ -96,6 +118,11 @@ Shader "CCF/Woodland/Spruce"
 
                 InputData lighting;
                 InitializeInputData(input, surface.normalTS, lighting);
+                #if defined(_PROJECT_BARK)
+                    float3 p = input.positionWS * _BaseMap_ST.xyx;
+                    lighting.normalWS = BeechBark(p, normalize(input.normalWS), surface);
+                #endif
+                surface.albedo *= tint;
                 InitializeBakedGIData(input, lighting);
                 #if defined(_ALPHATEST_ON)
                     // Diffuse sky fill and a little sunlight through the back of a spray.
