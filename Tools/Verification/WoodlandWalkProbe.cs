@@ -329,6 +329,16 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
         yield return null; yield return null;
     }
 
+    // Capture only Unity's Game view, including the actual UI and any tree band.
+    IEnumerator RecordControls(string name)
+    {
+        yield return new WaitForEndOfFrame();
+        var image = ScreenCapture.CaptureScreenshotAsTexture();
+        try { File.WriteAllBytes(Path.Combine(Output, name + ".png"), image.EncodeToPNG()); }
+        finally { Destroy(image); }
+        yield return null;
+    }
+
     IEnumerator Inputs(ScenarioOneUiRoot ui, StandaloneSessionMenu menu)
     {
         var game = GameView();
@@ -357,15 +367,18 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
             && hit.collider.GetComponentInParent<ForestTree>() == subject, "aim ray hits the trunk");
         yield return KeyStroke(Key.X);
         Check(subject.IsMarkedForFell && ForestTreeMarkingManager.Instance.IsMarked(subject), "X marks the aimed tree");
+        yield return RecordControls("harvest-mark");
         yield return KeyStroke(Key.X);
         Check(!subject.IsMarkedForFell, "X clears the mark");
         yield return KeyStroke(Key.C);
         Check(subject.IsCropTree, "C retains the aimed tree");
+        yield return RecordControls("crop-mark");
         yield return KeyStroke(Key.C);
         Check(!subject.IsCropTree, "C clears the crop mark");
         yield return KeyStroke(Key.F10);
         Check(StandaloneSessionMenu.IsOpen && !menu.StartupScreenActive && Time.timeScale == 0 && !player.enabled
             && !saves.enabled && !ui.enabled, "F10 pauses and isolates forest input");
+        yield return RecordControls("session-menu");
         yield return KeyStroke(Key.F10);
         Check(!StandaloneSessionMenu.IsOpen && Time.timeScale == 1 && player.enabled && saves.enabled && ui.enabled,
             "F10 resumes the walk");

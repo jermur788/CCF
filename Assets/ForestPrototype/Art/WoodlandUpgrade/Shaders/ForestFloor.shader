@@ -107,8 +107,6 @@ Shader "CCF/Woodland/Forest Floor"
                     // The lower right quadrant of the scatter atlas holds only moss.
                     if (input.uv.x > .5 && input.uv.y < .5)
                         Moss(input.positionWS.xz * 1.15, 1, surface);
-                    else if (input.uv.x > .293 && input.uv.y < .455)
-                        surface.albedo *= half3(.34h, .32h, .29h);
                     input.normalWS *= IS_FRONT_VFACE(face, 1, -1);
                 #else
                     Litter(input.positionWS.xz, float2(input.uv.x, cover.x), surface);

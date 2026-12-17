@@ -140,6 +140,14 @@ public sealed class ScenarioHabitatVisuals : MonoBehaviour
             else if (prefab != null)
             {
                 authoredVertices[type] += Place(prefab, position, angle * Mathf.Rad2Deg, size);
+                // Fold a shorter whorl of fronds into the same clump. Keep the
+                // centre, height and clearance decision of the original site.
+                if (floor && (site.Kind == HabitatVisualClass.ShadeFern || site.Kind == HabitatVisualClass.BrackenType))
+                {
+                    float turn = 137f + 36f * Jitter(i, type, plant, 3);
+                    float lower = .74f + .12f * Jitter(i, type, plant, 4);
+                    authoredVertices[type] += Place(prefab, position, angle * Mathf.Rad2Deg + turn, size * lower);
+                }
                 if (type == (int)HabitatVisualClass.Grass) GrassPatchCount++;
             }
             else

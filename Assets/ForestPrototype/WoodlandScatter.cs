@@ -61,22 +61,16 @@ internal sealed class WoodlandScatter
         Vector3 point = origin + u * x + v * z;
         int choice = random.Next(100);
         int mesh;
+        // Leave the flat-edged atlas mound (slot 6) out of the scatter.
         if (choice < 25) mesh = random.Next(3);            // cones
         else if (choice < 69) mesh = 3 + random.Next(3);   // twigs
-        else if (choice < 72) mesh = 6;                    // litter
-        else if (choice < 75) mesh = 7;                    // fallen branch
+        else if (choice < 72) mesh = 7;                    // fallen branch
         else return;
 
         float yaw = 360f * Unit();
         float size = .78f + .56f * Unit();
         if (verge < -.45f && (mesh >= 6 || Unit() > .1f)) return;
         if (mesh >= 6 && verge < .12f) return;
-        if (mesh == 6)
-        {
-            // Sink the flat rim of the litter clump into the needle bed.
-            size *= .74f;
-            point.y -= .008f;
-        }
         Quaternion slope = Quaternion.FromToRotation(Vector3.up, Vector3.Cross(v, u).normalized);
         all[mesh].Add(Matrix4x4.TRS(point, slope * Quaternion.Euler(0, yaw, 0), Vector3.one * size));
     }
