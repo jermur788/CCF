@@ -1792,6 +1792,8 @@ export function createSharedPrimitives() {
     unitCandidateRing: geometryFromPositions(arcBandPositions(CANDIDATE_RING_BAND[0], CANDIDATE_RING_BAND[1], 1, 1, 72), 'mg-candidate-ring'),
     // Management graphics (MG-01..MG-10): shared unit shapes, instanced per build.
     unitThinRing: buildUnitThinRingGeometry(),
+    // At five-rack fit the removal radius is about 10 px. Keep a solid stroke near 2 px without enlarging the mark.
+    unitRemovalRing: geometryFromPositions(arcBandPositions(0.82, 1, 1, 1, 72), 'mg-removal-ring'),
     unitDottedRing: buildUnitDottedRingGeometry(),
     unitBrackets: buildUnitBracketsGeometry(),
     unitX: buildUnitXGeometry(),

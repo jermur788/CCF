@@ -1,4 +1,4 @@
-// Proposals reuse the mount’s dashed and thin ring geometries and its dedicated preview materials.
+// Proposals reuse the mount’s dashed and solid proposal rings and its dedicated preview materials.
 // Only the instance buffers belong to this overlay.
 const COLOURS = { crop: '#ffc23d', habitat: '#6fbf73', removal: '#ff8238' };
 
@@ -59,7 +59,7 @@ export function createExtendTreatmentOverlay() {
       }
     }
     for (const kind of DRAW_ORDER) {
-      const geometry = kind === 'removal' ? ctx.primitives.geometries.unitThinRing : ctx.primitives.geometries.unitDashedRing;
+      const geometry = kind === 'removal' ? ctx.primitives.geometries.unitRemovalRing : ctx.primitives.geometries.unitDashedRing;
       const material = ctx.primitives.materials[MATERIAL_KEYS[kind]];
       material.color.set(COLOURS[kind]);
       const mesh = ctx.addOverhead(geometry, material, rings[kind], EXTEND_RING_MESH_NAMES[kind], EXTEND_RING_RENDER_ORDER);
