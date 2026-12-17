@@ -60,6 +60,7 @@ function snapshotOf(st) {
   return {
     view: st.view,
     competition: st.competition,
+    stage4: st.stage4,
     historyOpen: st.historyOpen,
     standInspection: st.standInspection?.open ? { open: true,
       living: livingIn(st.standInspection.areaId, st.standInspection.treeId) } : null,
@@ -262,7 +263,7 @@ function setFlagAttribute(node, name, on) {
   else node.removeAttribute(name);
 }
 
-// The baseline a step's check reads. A step with baselineFrom (execute1) reads the earlier step's baseline, so work the
+// The baseline a step's check reads. A step with baselineFrom reads the earlier step's baseline, so work the
 // player already approved and executed during that earlier step counts. It falls back to the step's own baseline when the
 // earlier one is missing or belongs to another session (new woodland, Load).
 function checkBaselineOf(entry, step, sessionId) {
@@ -551,7 +552,7 @@ function showsThenNow(lesson) {
 }
 
 // Then vs. Now is drawn in two places: History (the drawer the History button opens, #history-then-now beside the recorded
-// years; playtest UI pass 2026-12-12, where Stage 2 points the player) and Results (Growth & Response, #learn-then-now, its
+// years, where Stage 3 points the player) and Results (Growth & Response, #learn-then-now, its
 // earlier home). Both copies are built from the same stored picture and the same current readings.
 const THEN_NOW_BOX_IDS = Object.freeze(['learn-then-now', 'history-then-now']);
 
@@ -1290,19 +1291,29 @@ async function createStarterQuietly(starter) {
 
 // ---- public entry points (main.js) ------------------------------------------------------------------------------------
 
-// Progress stored by an older step list (playtest UI pass 2026-12-12 reordered Stage 1 and rebuilt Stage 2). Two repairs,
-// both by step id, never touching baselines or the Then picture:
-//   - a step that names `migrateDoneIf` counts as done when any of those steps was already completed (a new step inserted
-//     before work the player has finished, such as Stage 1's thin20 once the first thinning was executed);
-//   - an unfinished ACTION step before the active step becomes the active step. A step moved earlier in the list (Stage 1's
-//     mark and habitat now come before inspect, thin20 before execute1) would otherwise be skipped until the end, and the
-//     steps after it assume its work is done. Unfinished read steps before it are left for later, as before.
-// Step ids the current lesson no longer has stay in completedStepIds and are ignored. Returns true when anything changed.
+// Keep completed ids and the Then picture. Inserted optional reads must not reopen finished stages or send someone
+// back to an earlier card at the end of a stage. Required actions still resume at the earliest unfinished one.
 export function migrateLessonEntry(lesson, entry) {
   let changed = false;
-  for (const step of lesson.steps) {
-    if (entry.completedStepIds.includes(step.id) || !Array.isArray(step.migrateDoneIf)) continue;
-    if (step.migrateDoneIf.some((id) => entry.completedStepIds.includes(id))) {
+  // Stage 2 used to count releases from compare1, including any orders placed before review began. Move that
+  // baseline once, before the runner can capture a later one. Stage 3 has its own independent compare1 entry.
+  if (lesson.lessonId === 's1-02-second-thinning') {
+    if (entry.baselines?.compare1) {
+      const { compare1, review } = entry.baselines;
+      if (!review || review.sessionId === compare1.sessionId) entry.baselines.review = compare1;
+      delete entry.baselines.compare1;
+      changed = true;
+    }
+    if (entry.activeStepId === 'compare1') {
+      entry.activeStepId = 'review';
+      changed = true;
+    }
+  }
+  for (const [index, step] of lesson.steps.entries()) {
+    if (entry.completedStepIds.includes(step.id)) continue;
+    const past = step.skipIfAlreadyPast && (entry.completed || lesson.steps.slice(index + 1).some(
+      (later) => later.id === entry.activeStepId || entry.completedStepIds.includes(later.id)));
+    if (past || step.migrateDoneIf?.some((id) => entry.completedStepIds.includes(id))) {
       entry.completedStepIds.push(step.id);
       changed = true;
     }

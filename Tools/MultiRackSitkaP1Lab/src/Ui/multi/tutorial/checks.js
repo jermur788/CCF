@@ -499,10 +499,14 @@ function standInspectionOpened(snapshot) {
   return snapshot?.standInspection?.open === true && snapshot.standInspection.living === true;
 }
 
-// Every chosen Fell has been carried out: no pending Fell order and no approved, unexecuted plan.
+// Pruning orders are separate from Fell orders. Count them in the plan, never in the release tally.
+function pruningOrders(snapshot) {
+  return (snapshot.stage4?.pendingPrunes?.length || 0) + (snapshot.stage4?.approvedPrunes?.length || 0);
+}
+
 function workPlanEmpty(snapshot) {
   const view = snapshot && snapshot.view;
-  return Boolean(view) && Array.isArray(view.pending) && view.pending.length === 0 &&
+  return Boolean(view) && Array.isArray(view.pending) && view.pending.length === 0 && pruningOrders(snapshot) === 0 &&
     (view.approved === null || view.approved === undefined);
 }
 
@@ -587,7 +591,7 @@ export function progressFigures(kind, snapshot, baseline, params) {
       if (!Array.isArray(view.pending)) return null;
       const approved = view.approved && Array.isArray(view.approved.orders) ? view.approved.orders.length : 0;
       const rackId = params?.rack ? rackIdsOf(view)?.[params.rack - 1] : null;
-      const waiting = view.pending.length + approved;
+      const waiting = view.pending.length + approved + pruningOrders(snapshot);
       const executedInWoodland = fellExecutedSinceBaseline(snapshot, null, baseline);
       const executed = rackId ? Boolean(executedFellsInRack(view, rackId, baseline)?.size) : executedInWoodland;
       const actual = basalAreaReduction(baseline?.basalAreaM2PerHa, summary.basalAreaM2PerHa);
