@@ -34,11 +34,8 @@ public sealed partial class StandaloneSessionMenu
     bool RequestReturn()
     {
         if (bridge.Finished) return true;
-        if (!bridge.Closing)
-        {
-            windowClose = true;
-            ReturnToManagement();
-        }
+        windowClose = true;
+        if (!bridge.Closing) ReturnToManagement();
         return false;
     }
 
@@ -83,7 +80,7 @@ public sealed partial class StandaloneSessionMenu
         UnityEngine.Cursor.visible = true;
         // A launcher window close has a four-second deadline. Keep notices
         // open for menu returns, but bound the wait for an external close.
-        if (windowClose && Time.realtimeSinceStartup - quitStarted > 2.8f)
+        if (windowClose && Time.realtimeSinceStartup - quitStarted > 1.45f)
         {
             Application.wantsToQuit -= RequestReturn;
             bridge.Dispose();

@@ -35,6 +35,9 @@ internal sealed class RackSession : IDisposable
         if (Closing) return;
         Closing = true;
         closingTime.Start();
+        // Only a renewal can be in flight during a walk. Do not spend the
+        // launcher's exit budget waiting for it before sending the edits.
+        if (Ready) client.CancelPendingRequests();
     }
 
     JObject fence;
@@ -87,7 +90,11 @@ internal sealed class RackSession : IDisposable
             request.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(body.ToString(Formatting.None)));
             request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         }
-        using var response = await client.SendAsync(request);
+        // Preserve the rest of the window-close budget for unlock and
+        // native Player shutdown, even if Management stops responding.
+        using var deadline = new System.Threading.CancellationTokenSource();
+        if (Closing) deadline.CancelAfter(500);
+        using var response = await client.SendAsync(request, deadline.Token);
         if ((int)response.StatusCode != 200)
         {
             // A rejected renewal is final. A transport exception has no response
@@ -182,7 +189,7 @@ internal sealed class RackSession : IDisposable
         while (Pending.Count > 0)
         {
             // Reserve time for unlock even when several batches time out.
-            if (closingTime.Elapsed.TotalSeconds > 1.15) throw new TimeoutException();
+            if (closingTime.Elapsed.TotalSeconds > .35) throw new TimeoutException();
             var batch = new JArray();
             var body = LeaseBody();
             body["fence"] = fence;
