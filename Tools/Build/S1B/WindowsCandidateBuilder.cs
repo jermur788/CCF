@@ -24,16 +24,47 @@ public static class WindowsCandidateBuilder
         string stamp = "Assets/ForestPrototype/UI/Resources/CCFBuildIdentity.json";
         var target = UnityEditor.Build.NamedBuildTarget.Standalone;
         var originalBackend = PlayerSettings.GetScriptingBackend(target);
+        bool stripRuntime = Environment.GetEnvironmentVariable("CCF_S1B_STRIP_UNUSED_RUNTIME") == "1";
+        var originalStripping = PlayerSettings.GetManagedStrippingLevel(target);
+        string[] originalArguments = PlayerSettings.GetAdditionalCompilerArguments(target) ?? Array.Empty<string>();
+        // Keep the original copyright notice and its GUID together. Its source
+        // annotation is local to the art workstation. The wrapper distributes
+        // the complete licence and copyright as a separate notice in the ZIP.
+        const string fontNotice = "Assets/ForestPrototype/UI/Resources/Fonts/LiberationSerif-LICENSE.txt";
+        const string stagedNotice = "Assets/ForestPrototype/Editor/CCFSourceFontNotice.txt";
+        bool movedNotice = false;
         bool originalEngineDiagnostics = UnityEditor.EngineDiagnostics.EngineDiagnosticsSettings.enabled;
         try
         {
+            if (Application.unityVersion != "6000.6.0f1") throw new Exception("Expected Unity 6000.6.0f1");
             if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64)) throw new Exception("Windows x86-64 module unavailable");
             if (string.IsNullOrEmpty(output) || string.IsNullOrEmpty(identity) || File.Exists(stamp)) throw new Exception("Missing output/identity or pre-existing identity asset");
             foreach (var path in S1BReleaseContentFilter.PerformanceResources)
                 if (File.Exists(path) || File.Exists(path + ".meta")) throw new Exception("Pre-existing performance resource: " + path);
             File.WriteAllText(stamp, identity); AssetDatabase.ImportAsset(stamp, ImportAssetOptions.ForceSynchronousImport);
+            if (File.Exists(fontNotice))
+            {
+                string problem = AssetDatabase.MoveAsset(fontNotice, stagedNotice);
+                if (!string.IsNullOrEmpty(problem)) throw new IOException(problem);
+                movedNotice = true;
+            }
+            // Portable PDBs also leave a CodeView name in the managed PE.
+            string root = Directory.GetParent(Application.dataPath).FullName;
+            PlayerSettings.SetAdditionalCompilerArguments(target,
+                originalArguments.Concat(new[] { "-pathmap:" + root + "=." }).ToArray());
             PlayerSettings.SetScriptingBackend(target, ScriptingImplementation.Mono2x);
+            if (stripRuntime)
+            {
+                // Minimal only strips Unity and framework code. Keep the project's
+                // reflected types and the developer's usual build configuration.
+                PlayerSettings.SetManagedStrippingLevel(target, ManagedStrippingLevel.Minimal);
+                if (PlayerSettings.GetManagedStrippingLevel(target) != ManagedStrippingLevel.Minimal)
+                    throw new Exception("Minimal runtime stripping unavailable");
+                Debug.Log("S1B_STRIPPING_MINIMAL");
+            }
             UnityEditor.EngineDiagnostics.EngineDiagnosticsSettings.enabled = false;
+            if (UnityEditor.EngineDiagnostics.EngineDiagnosticsSettings.enabled)
+                throw new Exception("Engine Diagnostics is still enabled");
             if (UnityEditor.Analytics.AnalyticsSettings.enabled || UnityEditor.Analytics.AnalyticsSettings.deviceStatsEnabledInBuild || CrashUploadAllowed())
                 throw new Exception("Unexpected analytics/device-stats/crash-upload setting; inspect canonical disabled settings");
             Debug.Log("S1B_PRIVACY_SETTINGS_PASS analytics=false deviceStats=false crashUpload=false");
@@ -43,7 +74,9 @@ public static class WindowsCandidateBuilder
                 locationPathName = Path.Combine(output, "CCF.exe"), options = BuildOptions.DetailedBuildReport });
             File.WriteAllLines(Path.Combine(output, "included-assets.txt"), report.packedAssets.SelectMany(p => p.contents).Select(c => c.sourceAssetPath).Where(p => !string.IsNullOrEmpty(p)).Distinct().OrderBy(p => p));
             File.WriteAllText(Path.Combine(output, "build-result.txt"), $"{report.summary.result}\nErrors: {report.summary.totalErrors}\nWarnings: {report.summary.totalWarnings}\nBytes: {report.summary.totalSize}\nSeconds: {report.summary.totalTime.TotalSeconds}\n");
-            if (UnityEditor.Analytics.AnalyticsSettings.deviceStatsEnabledInBuild || CrashUploadAllowed()) throw new Exception("Unexpected upload setting after build");
+            if (UnityEditor.EngineDiagnostics.EngineDiagnosticsSettings.enabled || UnityEditor.Analytics.AnalyticsSettings.enabled
+                || UnityEditor.Analytics.AnalyticsSettings.deviceStatsEnabledInBuild || CrashUploadAllowed())
+                throw new Exception("Unexpected upload setting after build");
             if (report.summary.result != BuildResult.Succeeded || report.summary.totalErrors != 0) throw new Exception("Windows candidate build failed");
             foreach (var file in Directory.GetFiles(Path.Combine(output, "CCF_Data/Managed"), "*.dll"))
             {
@@ -57,7 +90,14 @@ public static class WindowsCandidateBuilder
         catch (Exception e) { Debug.LogException(e); EditorApplication.Exit(1); return; }
         finally
         {
+            if (movedNotice)
+            {
+                string problem = AssetDatabase.MoveAsset(stagedNotice, fontNotice);
+                if (!string.IsNullOrEmpty(problem)) Debug.LogError(problem);
+            }
             if (File.Exists(stamp)) AssetDatabase.DeleteAsset(stamp);
+            PlayerSettings.SetAdditionalCompilerArguments(target, originalArguments);
+            if (stripRuntime) PlayerSettings.SetManagedStrippingLevel(target, originalStripping);
             PlayerSettings.SetScriptingBackend(target, originalBackend);
             UnityEditor.EngineDiagnostics.EngineDiagnosticsSettings.enabled = originalEngineDiagnostics;
         }

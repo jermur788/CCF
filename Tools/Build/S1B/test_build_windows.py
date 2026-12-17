@@ -7,7 +7,7 @@ guards it shares with build_linux.py, output/identity handling, failure paths), 
 the Editor-still-running check of the legacy HDR wrapper.
 
 Run:  python3 Tools/Build/S1B/test_build_windows.py
-Exit 0 = all checks PASS. Scratch folders go under $CCF_TEST_TMP, else ZX20/CCF-Temp when present, else the system temp folder.
+Exit 0 = all checks PASS. Scratch folders go under $CCF_TEST_TMP, else the system temp folder.
 """
 import importlib.util
 import json
@@ -52,8 +52,7 @@ def scratch_parent():
     explicit = os.environ.get("CCF_TEST_TMP")
     if explicit:
         return Path(explicit)
-    temp = Path("/media/jer/ZX20/CCF-Temp")
-    return temp if temp.is_dir() else None
+    return None
 
 
 def git_init(path):
@@ -108,6 +107,8 @@ MOCK_UNITY = (
     "    open(log,'w').write('error CS mock\\n'); sys.exit(7)\n"
     "out=os.environ['CCF_BUILD_OUTPUT']\n"
     "open(log,'w').write(('S1B_WINDOWS_BUILD_PASS mock\\n' if mode!='nomarker' else 'nothing\\n')+'LICENCE_SEEN '+seen+'\\n'+'IDENTITY_SEEN '+os.environ['CCF_BUILD_IDENTITY']+'\\n')\n"
+    "if os.environ.get('CCF_S1B_STRIP_UNUSED_RUNTIME')=='1' and mode!='nostripping':\n"
+    "    open(log,'a').write('S1B_STRIPPING_MINIMAL\\n')\n"
     "stamp=os.path.join(proj,'Assets/ForestPrototype/UI/Resources/CCFBuildIdentity.json')\n"
     "os.makedirs(os.path.dirname(stamp),exist_ok=True); open(stamp,'w').write(os.environ['CCF_BUILD_IDENTITY'])\n"
     "open(os.path.join(proj,'ProjectSettings/ProjectSettings.asset'),'w').write('rewritten by a build callback\\n')\n"
@@ -116,6 +117,8 @@ MOCK_UNITY = (
     "os.makedirs(os.path.join(out,'CCF_BurstDebugInformation_DoNotShip'),exist_ok=True)\n"
     "open(os.path.join(out,'CCF_BurstDebugInformation_DoNotShip','x.txt'),'w').write('debug')\n"
     "if mode=='forbidden': open(os.path.join(out,'leak.cs'),'w').write('class X{}')\n"
+    "if mode=='testdll': open(os.path.join(out,'CCF_Data','Unity.Collections.Tests.dll'),'w').write('test')\n"
+    "if mode=='diagnostics': open(os.path.join(out,'CCF_Data','Editor.Diagnostics.dll'),'w').write('test')\n"
     "sys.exit(0)\n")
 
 
@@ -138,7 +141,7 @@ def main():
         check(all(flag in helptext for flag in ("--license-dir", "--art-pack", "--no-art-pack-check", "--project", "--output-root", "--sequence")),
               "--help lists the licence, art-pack, project and output options")
         source = (S1B / "build_windows.py").read_text()
-        check("/home/" not in source and "/media/jer/ZX20/CCF" not in source, "no checkout-specific path in the orchestrator")
+        check("/home/" not in source and "/media/" not in source, "no checkout-specific path in the orchestrator")
         check("CCF.x86_64" not in source and "LinuxPlayerBuilder" not in source, "no Linux target leaks into the Windows orchestrator")
 
         # 2. mock project + mock Unity
@@ -169,6 +172,8 @@ def main():
         archive = outroot / (build_id + "-Windows-x64.zip")
         check(archive.is_file() and "README.txt" in " ".join(zipfile.ZipFile(archive).namelist()), "archive contains the README")
         check(f'"archive_sha256"' in p.stdout and json.loads(p.stdout)["gitSha"] == sha, "result records the full SHA and the archive hash")
+        expected_line = json.loads(p.stdout)["archive_sha256"] + "  " + archive.name + "\n"
+        check(archive.with_suffix(".zip.sha256").read_text() == expected_line, "portable ZIP checksum lists this archive only")
         readme = (built / "README.txt").read_text()
         check(build_id in readme and sha in readme and "@BUILD_ID@" not in readme and "@GIT_SHA@" not in readme, "README.txt carries the build ID and full SHA")
         check(not (proj / "Assets/ForestPrototype/Editor/WindowsCandidateBuilder.cs").exists()
@@ -189,12 +194,18 @@ def main():
         log_text = next(outroot.glob("*-build.log")).read_text()
         check('"artPack"' in log_text and "LICENCE_SEEN DEFAULT" in log_text, "Unity is given the identity with the art-pack record and the default licence")
 
-        p = build("--sequence", "B88", "--tester-notes", "Docs/Release")
+        check("managedStripping" not in ident and "S1B_STRIPPING_MINIMAL" not in log_text,
+              "normal build preserves project stripping level")
+        p = build("--sequence", "B88", "--tester-notes", "Docs/Release", "--strip-unused-runtime")
         alternate = outroot / (build_id.replace("B01", "B88") + "-Windows-x64")
         check(p.returncode == 0 and (alternate / "README.txt").read_text() == "Release " + build_id.replace("B01", "B88") + " " + sha
               and (alternate / "Notices/RightsAudit.md").read_text() == "Release rights"
               and (alternate / "Notices/LiberationSerif-LICENSE.txt").read_text() == "Full OFL text\n",
               "release-specific guide, rights and portable font notice")
+        check(json.loads((alternate / "build-identity.json").read_text())["managedStripping"] == "Minimal",
+              "requested runtime stripping recorded and confirmed")
+        p = build("--sequence", "B90", "--strip-unused-runtime", mode="nostripping")
+        check(p.returncode != 0 and "Missing minimal stripping" in p.stderr, "missing stripping confirmation rejected")
         p = build("--sequence", "B89", "--tester-notes", "Docs/Absent")
         check(p.returncode != 0 and "TesterREADME.md" in p.stderr, "missing release notes rejected before building")
 
@@ -208,6 +219,14 @@ def main():
         check(p.returncode != 0 and "Missing build success marker" in p.stderr, "missing success marker reported")
         p = build("--sequence", "B04", mode="forbidden")
         check(p.returncode != 0 and "forbidden tester payload" in p.stderr and "leak.cs" in p.stderr, "forbidden payload stops packaging")
+        for index, mode in enumerate(("testdll", "diagnostics"), 91):
+            p = build("--sequence", f"B{index}", mode=mode)
+            check(p.returncode != 0 and "forbidden tester payload" in p.stderr and ".dll" in p.stderr,
+                  "reject " + mode + " in release payload")
+        p = build("--sequence", "B93", "--unity", str(scratch / "missing-editor"))
+        check(p.returncode != 0 and "--unity or UNITY_EDITOR" in p.stderr, "missing Editor rejected before staging")
+        p = build(*base[:2], *base[4:], "--sequence", "B94", use_base=False, environ=dict(env, UNITY_EDITOR=str(mock)))
+        check(p.returncode == 0, "Unity executable can come from the environment")
         p = build("--sequence", "L01")
         check(p.returncode != 0 and "Invalid date/sequence" in p.stderr, "a non-B sequence is refused")
         (proj / "Docs/Verification/S1B/RightsAudit.md").write_text("dirty\n")
@@ -356,7 +375,7 @@ def main():
         # 9. the legacy HDR wrapper no longer depends on one checkout
         wrapper = load("hdr_wrapper", S1B / "with_demo_hdr_quarantined.py")
         pattern = wrapper.editor_pattern(Path("/work/CCF.u1"))
-        check("/home/jer" not in pattern and "CCF-s1b" not in pattern, "wrapper's Editor check names no fixed checkout")
+        check("/home/" not in pattern and "CCF-s1b" not in pattern, "wrapper's Editor check names no fixed checkout")
         fake_editor = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "/opt/Unity/Editor/Unity", "-projectPath", str(proj)])
         # the fake's command line reads "... /opt/Unity/Editor/Unity -projectPath <proj>"; give it time to exec
         for _ in range(50):

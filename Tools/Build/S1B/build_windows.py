@@ -30,7 +30,13 @@ def require_socket_capable_tmpdir():
   try:os.unlink(path)
   except OSError:pass
 def main():
- p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter);p.add_argument('--smoke',action='store_true',help='Separate diagnostic Player, never tester package');p.add_argument('--unity',default='/media/jer/ZX20/Unity/6000.6.0f1/Editor/Unity');p.add_argument('--date',default=datetime.datetime.now(ZoneInfo('Europe/Dublin')).strftime('%Y%m%d'));p.add_argument('--sequence',default='B01')
+ p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
+ default_unity=os.environ.get('UNITY_EDITOR') or shutil.which('Unity')
+ p.add_argument('--smoke',action='store_true',help='Separate diagnostic Player, never tester package')
+ p.add_argument('--unity',default=default_unity,help='Unity 6000.6.0f1 executable (default $UNITY_EDITOR or Unity on PATH)')
+ p.add_argument('--date',default=datetime.datetime.now(ZoneInfo('Europe/Dublin')).strftime('%Y%m%d'))
+ p.add_argument('--sequence',default='B01')
+ p.add_argument('--strip-unused-runtime',action='store_true',help='Use Unity minimal stripping on the engine and class libraries for this build only')
  p.add_argument('--project',default=str(ROOT),help='project root (default: this repo)');p.add_argument('--output-root',default=None,help='build root (default: <project>/Build/S1B, ignored by Git)')
  p.add_argument('--license-dir',default=None,help='folder holding the CURRENTLY VALID Unity licence (Hub-managed). Default: ~/.config/unity3d/Unity/licenses, which can be stale; Unity then stops with "No valid Unity Editor license found"')
  p.add_argument('--art-pack',default=os.environ.get('CCF_ART_PACK_DIR'),help='folder of the locally acquired Ultimate Nature - Starter pack (InnerverseInteractive, or its parent) (default: $CCF_ART_PACK_DIR; else the pack must already be installed in the project)')
@@ -44,6 +50,7 @@ def main():
  notes=(root/args.tester_notes).resolve()
  if not notes.is_relative_to(root) or not all((notes/name).is_file() for name in ('TesterREADME.md','RightsAudit.md')):
   raise SystemExit('STOP: expected a project folder with TesterREADME.md and RightsAudit.md')
+ if not args.unity or not shutil.which(args.unity):raise SystemExit('STOP: specify the Unity 6000.6.0f1 executable with --unity or UNITY_EDITOR')
  require_socket_capable_tmpdir()
  licences=Path(args.license_dir) if args.license_dir else Path.home()/'.config/unity3d/Unity/licenses'
  if args.license_dir and not licences.is_dir():raise SystemExit('STOP: --license-dir folder not found: '+str(licences))
@@ -51,6 +58,7 @@ def main():
  if args.smoke: build_id+='-SMOKE'
  out=output_root/f'{build_id}-Windows-x64'
  identity=dict(buildId=build_id,gitSha=sha,unity='6000.6.0f1',platform='Windows-x64',saveContract='same-build only',nativeWindowsVerified=False)
+ if args.strip_unused_runtime:identity['managedStripping']='Minimal'
  if args.no_art_pack_check:
   print('WARNING: --no-art-pack-check: the art pack is NOT verified (test use only)',file=sys.stderr);identity['artPack']=dict(verified=False,reason='--no-art-pack-check')
  else:
@@ -59,7 +67,9 @@ def main():
   full_content=identity['artPack'].get('fullContent')
   if isinstance(full_content,dict) and full_content.get('matchesManifest') is False:print("WARNING: the pack's whole-content checksum differs from the manifest; the required files do match",file=sys.stderr)
  target=root/'Assets/ForestPrototype/Editor/WindowsCandidateBuilder.cs';stamp=root/'Assets/ForestPrototype/UI/Resources/CCFBuildIdentity.json'
- if target.exists() or stamp.exists():raise SystemExit('STOP: pre-existing disposable build source/identity')
+ staged=[target,stamp,root/'Assets/ForestPrototype/WoodlandWalkProbe.cs',target.parent/'ImportWoodland.cs']
+ if any(path.exists() or Path(str(path)+'.meta').exists() for path in staged):
+  raise SystemExit('STOP: pre-existing disposable build source/identity or woodland probe')
  for source in (root/'Assets/ForestPrototype').glob('*Verification*.cs'):
   if not subprocess.run(['git','cat-file','-e',sha+':'+str(source.relative_to(root))],cwd=root,capture_output=True).returncode==0:raise SystemExit('STOP: disposable verification source: '+str(source))
  smoke=root/'Assets/ForestPrototype/S1BStandalonePlayerSmoke.cs'
@@ -69,6 +79,7 @@ def main():
  config=output_root/'config'
  if licences.is_dir():shutil.copytree(licences,config/'unity3d/Unity/licenses',dirs_exist_ok=True)
  env=dict(os.environ,XDG_CONFIG_HOME=str(config),CCF_BUILD_OUTPUT=str(out),CCF_BUILD_IDENTITY=json.dumps(identity))
+ env['CCF_S1B_STRIP_UNUSED_RUNTIME']='1' if args.strip_unused_runtime else '0'
  if args.smoke:smoke.write_bytes((root/'Tools/Verification/S1B/StandalonePlayerSmoke.cs').read_bytes())
  target.write_bytes((root/'Tools/Build/S1B/WindowsCandidateBuilder.cs').read_bytes());log=out.parent/(build_id+'-build.log')
  # These files are rewritten by Unity/URP build callbacks, not S1-B source edits.
@@ -89,6 +100,8 @@ def main():
 
  if code:raise SystemExit('Build failed; inspect '+str(log))
  if 'S1B_WINDOWS_BUILD_PASS' not in log.read_text(errors='replace'):raise SystemExit('Missing build success marker')
+ if args.strip_unused_runtime and 'S1B_STRIPPING_MINIMAL' not in log.read_text(errors='replace'):
+  raise SystemExit('Missing minimal stripping confirmation')
  # Retain Unity's diagnostic backups beside the candidate, never inside it.
  debug=out.parent/(build_id+'-developer-backups')
  for directory in list(out.iterdir()):
@@ -117,6 +130,8 @@ def main():
  (notices/'AssetCredits.txt').write_text('Ultimate Nature – Starter by Innerverse Interactive: locally licensed Unity Asset Store pack, embedded only. See RightsAudit.md and the supplied notices for artwork, fonts and runtime terms.\n')
  files={str(f.relative_to(out)):dict(bytes=f.stat().st_size,sha256=hashlib.sha256(f.read_bytes()).hexdigest()) for f in sorted(out.rglob('*')) if f.is_file()}
  forbidden=[p for p in files if p.endswith(('.cs','.unitypackage','.ulf','.lic','.save')) or 'forest-save' in p.lower() or 'verification' in p.lower() or any(word in p.lower() for word in ['donotship','dontship','backupthisfolder','performancetestrun']) or p.endswith('.pdb')]
+ forbidden.extend(p for p in files if p.lower().endswith('.dll') and
+                  any(tag in Path(p).name.lower() for tag in ('nunit','test','smoke','diagnostics','unityeditor','codecoverage')))
  if forbidden:raise SystemExit('STOP: forbidden tester payload: '+str(forbidden))
  assert (out/'CCF.exe').is_file() and (out/'UnityPlayer.dll').is_file() and (out/'CCF_Data').is_dir()
  (out/'package-manifest.json').write_text(json.dumps(dict(identity=identity,files=files,looseSourceOrSecretsOrSavesFound=False),indent=2)+'\n')
@@ -124,5 +139,11 @@ def main():
  with zipfile.ZipFile(archive,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
   for f in sorted(out.rglob('*')):
    if f.is_file():z.write(f,str(Path(out.name)/f.relative_to(out)))
- print(json.dumps(dict(status='PASS',buildId=build_id,gitSha=sha,path=str(out),archive=str(archive),archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest()),indent=2))
+ with archive.open('rb') as stream:
+  digest=hashlib.sha256()
+  for block in iter(lambda:stream.read(1024*1024),b''):digest.update(block)
+ checksum=digest.hexdigest()
+ with archive.with_suffix('.zip.sha256').open('x') as sidecar:
+  sidecar.write(checksum+'  '+archive.name+'\n')
+ print(json.dumps(dict(status='PASS',buildId=build_id,gitSha=sha,path=str(out),archive=str(archive),archive_sha256=checksum),indent=2))
 if __name__=='__main__':main()
