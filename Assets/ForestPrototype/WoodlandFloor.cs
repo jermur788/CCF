@@ -45,6 +45,10 @@ public sealed class WoodlandFloor : MonoBehaviour
 
     public void PlaceStem(Vector3 position, float diameter) => stems.Add((position, diameter));
 
+    // Height of the drawn floor at a point, as the moss cushions use it.
+    public float SurfaceHeight(float x, float z) =>
+        ground.position.y + ground.lossyScale.y * .5f + Rise(x, z, SignedDistance(x, z));
+
     static WoodlandFloor Create(Transform stand, Transform ground)
     {
         var source = Resources.Load<GameObject>("Woodland/ForestFloor");

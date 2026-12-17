@@ -51,6 +51,9 @@ internal sealed class RackGround
         Debug.Log(FormattableString.Invariant($"CCF_RACK_GROUND x={area.xMin:F2}..{area.xMax:F2} z={area.yMin:F2}..{area.yMax:F2}"));
     }
 
+    // The drawn floor's height, so things placed on it stand on the litter.
+    public float SurfaceHeight(float x, float z) => floor.SurfaceHeight(x, z);
+
     // Builds the floor, banks and cover in the component's next LateUpdate.
     public void Show() => floor.enabled = true;
 

@@ -59,6 +59,8 @@ internal sealed class RackStand
         var trunks = new List<(Vector3, float)>();
         foreach (var stem in stems.Values) trunks.Add((stem.root.position, stem.dbh));
         var ground = new RackGround(new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth), trunks, view);
+        // Planted saplings are scenery: not stems, so they take no marks and do not block walking.
+        RackSaplings.Plant(snapshot["plantedSaplings"], ground.SurfaceHeight, art);
         yield return .95f;
         ground.Show();
         yield return 1f;
@@ -91,7 +93,7 @@ internal sealed class RackStand
     static Vector3 Centre(JToken b) => new Vector3((Number(b, "minXM") + Number(b, "maxXM")) / 2, 0,
                                                     (Number(b, "minZM") + Number(b, "maxZM")) / 2);
 
-    static float Number(JToken item, string key)
+    internal static float Number(JToken item, string key)
     {
         var value = item[key];
         if (value == null || (value.Type != JTokenType.Float && value.Type != JTokenType.Integer) ||
@@ -99,10 +101,10 @@ internal sealed class RackStand
         return (float)value;
     }
 
-    static bool Flag(JToken item, string key) =>
+    internal static bool Flag(JToken item, string key) =>
         item[key]?.Type == JTokenType.Boolean ? (bool)item[key] : throw new FormatException();
 
-    static string Text(JToken item, string key) =>
+    internal static string Text(JToken item, string key) =>
         item[key]?.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string)item[key])
             ? (string)item[key] : throw new FormatException();
 

@@ -1,0 +1,115 @@
+using System;
+using Newtonsoft.Json.Linq;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+// Display-only planted saplings and their tree shelters, standing where
+// Management's engine holds them. Positions, heights and shelter state all come
+// from the snapshot. No colliders, marking, growth or save data.
+internal static class RackSaplings
+{
+    // A browsed plant can drop below the 0.6 m nursery height; keep it visible
+    // in the litter. Management promotes a juvenile to an adult tree at 3.5 m.
+    const float LowestShownM = .4f;
+    const float TallestShownM = 3.5f;
+    const float SinkM = .02f;        // Seat the stem base in the litter.
+    const float TubeHeightM = 1.2f;  // The shelter is a fixed product size.
+    const float TubeRadiusM = .05f;  // Just inside the 0.11 m tube wall.
+
+    public static void Plant(JToken list, Func<float, float, float> groundAt, ForestTreeSpawner art)
+    {
+        // Year 0, a standalone launch and an older Management send nothing.
+        if (list == null || list.Type == JTokenType.Null) return;
+        if (!(list is JArray saplings)) throw new FormatException();
+        if (saplings.Count == 0) return;
+
+        var catalog = SectionFiveVisualCatalog.Load();
+        // The same models the standalone game uses for planted oak and beech.
+        GameObject oak = art.GetSeedlingVisualPrefab(art.ResolveSpecies("sessile-oak"));
+        GameObject beech = catalog ? catalog.beechSapling : null;
+        var activeShelter = Resources.Load<GameObject>("Woodland/ShelterActive");
+        var expiredShelter = Resources.Load<GameObject>("Woodland/ShelterExpired");
+        if (!oak || !beech || !activeShelter || !expiredShelter) throw new InvalidOperationException("Sapling art is missing");
+
+        var parent = new GameObject("Planted saplings").transform;
+        int oaks = 0, beeches = 0, active = 0, expired = 0, skipped = 0;
+        foreach (JToken token in saplings)
+        {
+            if (!(token is JObject item)) throw new FormatException();
+            string id = RackStand.Text(item, "id"), species = RackStand.Text(item, "species");
+            float x = RackStand.Number(item, "xM"), z = RackStand.Number(item, "zM"), height = RackStand.Number(item, "heightM");
+            bool hasShelter = RackStand.Flag(item, "hasShelter"), shelterActive = RackStand.Flag(item, "shelterActive");
+            if (id.Length > 256 || height <= 0 || (shelterActive && !hasShelter)) throw new FormatException();
+            GameObject model = species == "SessileOak" ? oak : species == "EuropeanBeech" ? beech : null;
+            if (model == null)
+            {
+                // A later Management may plant other species. Draw only what this build knows.
+                skipped++;
+                continue;
+            }
+
+            float ground = groundAt(x, z);
+            float yaw = Mathf.Repeat(x * 139f + z * 71f, 360f);
+            float shown = Mathf.Clamp(height, LowestShownM, TallestShownM);
+            var sapling = Object.Instantiate(model, parent);
+            sapling.name = "Planted sapling " + id;
+            Fit(sapling, new Vector3(x, ground - SinkM, z), yaw, shown, shelterActive);
+            if (model == oak) oaks++; else beeches++;
+
+            string shelter = "none";
+            if (hasShelter)
+            {
+                var tube = Object.Instantiate(shelterActive ? activeShelter : expiredShelter, parent);
+                tube.name = "Tree shelter " + id;
+                // The model's origin is the tube centre at ground level; its base is already buried.
+                tube.transform.SetPositionAndRotation(new Vector3(x, ground, z), Quaternion.Euler(0, yaw + 90f, 0));
+                RemoveColliders(tube);
+                shelter = shelterActive ? "active" : "expired";
+                if (shelterActive) active++; else expired++;
+            }
+            Debug.Log(FormattableString.Invariant(
+                $"CCF_RACK_SAPLING id={id} species={species} x={x:F3} z={z:F3} ground={ground:F4} heightM={height:F3} shownM={shown:F3} shelter={shelter}"));
+        }
+        Debug.Log($"CCF_BRIDGE_SAPLINGS oak={oaks} beech={beeches} active={active} expired={expired} skipped={skipped}");
+    }
+
+    // Scale the model to its height and stand its lowest point on the floor.
+    // Inside an active tube the branches are drawn in until the crown clears the top.
+    static void Fit(GameObject sapling, Vector3 stemBase, float yaw, float height, bool inTube)
+    {
+        RemoveColliders(sapling);
+        SitkaFoliage.Apply(sapling);
+        var renderers = sapling.GetComponentsInChildren<Renderer>();
+        if (renderers.Length == 0) throw new InvalidOperationException(sapling.name);
+        sapling.transform.SetPositionAndRotation(Vector3.zero, Quaternion.Euler(0, yaw, 0));
+        Bounds bounds = Measure(renderers);
+        float scale = height / bounds.size.y;
+        float spread = 1;
+        if (inTube)
+        {
+            float radius = Mathf.Max(bounds.extents.x, bounds.extents.z) * scale;
+            float fit = Mathf.Min(1, TubeRadiusM / Mathf.Max(radius, .001f));
+            spread = Mathf.Lerp(fit, 1, Mathf.Clamp01((height - TubeHeightM) / TubeHeightM));
+        }
+        sapling.transform.localScale = Vector3.Scale(sapling.transform.localScale, new Vector3(scale * spread, scale, scale * spread));
+        bounds = Measure(renderers);
+        sapling.transform.position = stemBase + new Vector3(0, -bounds.min.y, 0);
+    }
+
+    static Bounds Measure(Renderer[] renderers)
+    {
+        Bounds bounds = renderers[0].bounds;
+        foreach (var part in renderers) bounds.Encapsulate(part.bounds);
+        return bounds;
+    }
+
+    static void RemoveColliders(GameObject display)
+    {
+        foreach (var collider in display.GetComponentsInChildren<Collider>(true))
+        {
+            // Off at once, so the start position search in this frame ignores it.
+            collider.enabled = false;
+            Object.Destroy(collider);
+        }
+    }
+}
