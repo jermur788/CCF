@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -11,6 +12,7 @@ internal sealed class RackStand
     sealed class Stem
     {
         public string id, species, mark;
+        public int rack;
         public float height, dbh, radius;
         public bool living, fallback, buffer;
         public Transform root;
@@ -22,12 +24,14 @@ internal sealed class RackStand
     readonly RackSession session;
     readonly ForestTreeSpawner art;
     readonly Camera view;
+    readonly ResourceRequest[] preload;
     Stem inspection;
     string message;
     float until;
 
-    public RackStand(RackSession session, ForestTreeSpawner art)
+    public RackStand(RackSession session, ForestTreeSpawner art, ResourceRequest[] preload)
     {
+        this.preload = preload;
         this.session = session;
         this.art = art;
         view = Camera.main;
@@ -41,8 +45,7 @@ internal sealed class RackStand
         float width = Number(bounds, "maxXM") - Number(bounds, "minXM");
         float depth = Number(bounds, "maxZM") - Number(bounds, "minZM");
         if (width <= 0 || depth <= 0 || !(snapshot["trees"] is JArray trees)) throw new FormatException();
-        Floor(Centre(bounds), width, depth);
-        yield return 0f;
+        while (Array.Exists(preload, request => !request.isDone)) yield return 0f;
         var ids = new HashSet<string>();
         int buffer = 0;
         foreach (JObject item in trees)
@@ -50,8 +53,15 @@ internal sealed class RackStand
             var stem = Plant(item);
             if (!ids.Add(stem.id)) throw new FormatException();
             if (stem.buffer) buffer++;
-            if (ids.Count % 32 == 0) yield return (float)ids.Count / trees.Count;
+            if (ids.Count % 32 == 0) yield return .9f * ids.Count / trees.Count;
         }
+        yield return .9f;
+        var trunks = new List<(Vector3, float)>();
+        foreach (var stem in stems.Values) trunks.Add((stem.root.position, stem.dbh));
+        var ground = new RackGround(new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth), trunks, view);
+        yield return .95f;
+        ground.Show();
+        yield return 1f;
         Physics.SyncTransforms();
         // Start near the rack centre, clear of stems and facing a nearby tree.
         Vector3 start = centre;
@@ -96,36 +106,6 @@ internal sealed class RackStand
         item[key]?.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string)item[key])
             ? (string)item[key] : throw new FormatException();
 
-    static void Floor(Vector3 centre, float width, float depth)
-    {
-        var ground = new GameObject("Management rack floor");
-        ground.transform.position = centre;
-        float x = width / 2 + 3, z = depth / 2 + 3;
-        var mesh = new Mesh {
-            vertices = new[] { new Vector3(-x,0,-z), new Vector3(-x,0,z), new Vector3(x,0,z), new Vector3(x,0,-z) },
-            triangles = new[] { 0,1,2, 0,2,3 },
-            uv = new[] { Vector2.right, Vector2.right, Vector2.right, Vector2.right },
-            colors = new[] { Color.black, Color.black, Color.black, Color.black }
-        };
-        mesh.RecalculateNormals();
-        mesh.tangents = new[] { new Vector4(1,0,0,-1), new Vector4(1,0,0,-1), new Vector4(1,0,0,-1), new Vector4(1,0,0,-1) };
-        ground.AddComponent<MeshFilter>().sharedMesh = mesh;
-        ground.AddComponent<MeshRenderer>().sharedMaterial =
-            Resources.Load<GameObject>("Woodland/ForestFloor").GetComponent<MeshRenderer>().sharedMaterial;
-        void Box(Vector3 offset, Vector3 size)
-        {
-            var box = ground.AddComponent<BoxCollider>();
-            box.center = offset;
-            box.size = size;
-        }
-        Box(Vector3.down / 2, new Vector3(2*x, 1, 2*z));
-        foreach (int side in new[] { -1, 1 })
-        {
-            Box(new Vector3(side*x, 3, 0), new Vector3(.2f, 6, 2*z));
-            Box(new Vector3(0, 3, side*z), new Vector3(2*x, 6, .2f));
-        }
-    }
-
     Stem Plant(JObject item)
     {
         var stem = new Stem {
@@ -137,6 +117,7 @@ internal sealed class RackStand
         if (stem.id.Length > 256 || stem.species.Length > 128) throw new FormatException();
         if (item["rackIndex"]?.Type != JTokenType.Integer || stem.height <= 0 || stem.dbh <= 0 ||
             stem.radius < 0 || (stem.living && stem.radius == 0)) throw new FormatException();
+        stem.rack = (int)item["rackIndex"] + 1;
         bool crop = Flag(item, "cropTree"), habitat = Flag(item, "habitatTree");
         bool pending = Flag(item, "pendingFell"), approved = Flag(item, "approvedFell");
         stem.mark = approved ? "ApprovedFell" : pending ? "PendingFell" : habitat ? "HabitatTree" : crop ? "CropTree" : "";
@@ -210,17 +191,44 @@ internal sealed class RackStand
         stem.band = Cylinder(stem, mark, colour, .25f, 1.3f, .11f);
     }
 
-    static string Label(string mark) => mark switch {
-        "CropTree" => "Crop Tree", "HabitatTree" => "Habitat Tree", "PendingFell" => "Pending Fell",
-        "ApprovedFell" => "Approved Fell", "ClearMark" => "Clear mark", _ => "Unmarked"
+    // Management's own name for a tree: the rack in its order, then the last
+    // number of the ID without zeros. A planted tree keeps its P.
+    static string Name(Stem stem)
+    {
+        var digits = Regex.Match(stem.id, @"0*([0-9]+)[^0-9]*\z");
+        string number = digits.Success ? digits.Groups[1].Value : "?";
+        return $"Rack {stem.rack} · Tree {(stem.id.StartsWith("PL-", StringComparison.Ordinal) ? "P" : "")}{number}";
+    }
+
+    static string Species(Stem stem) => stem.species switch {
+        "sitka-spruce" => "Sitka spruce", "beech" => "European beech", "sessile-oak" => "Sessile oak",
+        "scots-pine" => "Scots pine", "downy-birch" => "Downy birch", "common-alder" => "Common alder",
+        _ => "Other species"
     };
 
-    public string UpdateHud()
+    static string Label(string mark) => mark switch {
+        "CropTree" => "Crop Tree", "HabitatTree" => "Habitat", "PendingFell" => "Marked to Fell",
+        "ApprovedFell" => "Approved Fell", "ClearMark" => "Mark Removed", _ => null
+    };
+
+    // The mark the tree will have when the walk returns.
+    string Current(Stem stem)
+    {
+        string mark = session.Pending.TryGetValue(stem.id, out string staged) ? staged : stem.mark;
+        return mark == "ClearMark" ? "" : mark;
+    }
+
+    // Management declines the others until the recorded mark is removed there.
+    static bool Offered(Stem stem, string mark) => stem.living &&
+        (mark == "PendingFell" ? stem.mark != "CropTree" && stem.mark != "HabitatTree" : stem.mark != "PendingFell");
+
+    public void UpdateHud(RackWalkHud hud)
     {
         var keys = Keyboard.current;
         Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f);
         Stem target = null;
         if (hit.collider) stems.TryGetValue(hit.collider, out target);
+        bool marking = !session.Approved && !session.ObserveOnly;
         if (keys != null && Application.isFocused)
         {
             if (keys.eKey.wasPressedThisFrame) inspection = inspection == null ? target : null;
@@ -232,27 +240,58 @@ internal sealed class RackStand
             Stem selected = inspection ?? target;
             string mark = keys.cKey.wasPressedThisFrame ? "CropTree" : keys.hKey.wasPressedThisFrame ? "HabitatTree" :
                 keys.xKey.wasPressedThisFrame ? "PendingFell" : keys.backspaceKey.wasPressedThisFrame ? "ClearMark" : null;
-            if (mark != null && selected != null && !session.Approved && !session.ObserveOnly)
+            if (mark != null && selected != null && marking)
             {
+                // The key of the tree's own mark takes it off again.
+                if (mark == Current(selected)) mark = "ClearMark";
                 if (mark == selected.mark || (mark == "ClearMark" && selected.mark == "")) session.Pending.Remove(selected.id);
                 else session.Pending[selected.id] = mark;
                 Paint(selected, mark);
             }
         }
-        string status = session.ObserveOnly ? "View only" : session.Approved ? "Work Plan approved • View only" :
-            $"{session.Pending.Count} staged   •   C Crop Tree   H Habitat   X Pending Fell   Backspace Clear";
-        string text = $"Rack {session.Rack+1}   •   {status}   •   Esc Menu";
-        if (Time.unscaledTime < until) text += "\n" + message;
-        if (inspection == null) return text + (target == null ? "" : "\nE Inspect");
-        var tree = inspection;
-        string species = tree.species switch { "sitka-spruce" => "Sitka spruce", "beech" => "European beech",
-            "sessile-oak" => "Sessile oak", "scots-pine" => "Scots pine", "downy-birch" => "Downy birch",
-            "common-alder" => "Common alder", _ => "Other species" };
-        if (tree.fallback) species += " (Sitka model)";
-        if (!tree.living) species += " • Standing dead";
-        if (tree.buffer) species += " • Buffer";
-        string state = session.ObserveOnly ? "" : "   •   " +
-            (session.Pending.TryGetValue(tree.id, out string staged) ? Label(staged) + " staged" : Label(tree.mark));
-        return text + $"\n{species}{state}   •   E Close\nHeight {tree.height:F1} m   •   DBH {tree.dbh:F1} cm   •   Crown radius {tree.radius:F1} m";
+
+        Stem tree = inspection ?? target;
+        var actions = new List<(string, string)>();
+        string title, label, badge = null, kind = null;
+        bool staged = false;
+        if (tree == null)
+        {
+            title = $"Rack {session.Rack + 1}";
+            int count = session.Pending.Count;
+            label = session.ObserveOnly ? "View only" : session.Approved ? "Work Plan approved · View only" :
+                count == 0 ? "No changes staged" : count == 1 ? "1 change staged" : $"{count} changes staged";
+        }
+        else
+        {
+            title = Species(tree);
+            label = Name(tree);
+            if (!session.ObserveOnly) actions.Add(("E", inspection == null ? "Inspect" : "Close"));
+            staged = session.Pending.TryGetValue(tree.id, out kind);
+            if (!staged) kind = tree.mark;
+            badge = Label(kind);
+            if (marking)
+            {
+                string current = Current(tree);
+                foreach (var (key, mark, verb) in new[] {
+                    ("X", "PendingFell", "Mark to Fell"), ("C", "CropTree", "Crop Tree"), ("H", "HabitatTree", "Habitat") })
+                    if (mark == current) actions.Add((key, "Remove Mark"));
+                    else if (Offered(tree, mark)) actions.Add((key, verb));
+            }
+        }
+        actions.Add(("Esc", "Menu"));
+        hud.Bar(title, label, badge, kind, staged, actions);
+        hud.Notice(Time.unscaledTime < until ? message : null);
+        if (inspection == null)
+        {
+            hud.Card(null, null, null);
+            return;
+        }
+        string notes = !tree.living ? "Standing dead" : "";
+        if (tree.buffer) notes += (notes == "" ? "" : " · ") + "In the 25 m buffer around the rack";
+        if (tree.fallback) notes += (notes == "" ? "" : " · ") + "Shown with the Sitka model";
+        hud.Card($"{title} · {label}", notes, new[] {
+            ("Height", FormattableString.Invariant($"{tree.height:F1} m")),
+            ("DBH", FormattableString.Invariant($"{tree.dbh:F1} cm")),
+            ("Crown radius", FormattableString.Invariant($"{tree.radius:F1} m")) });
     }
 }

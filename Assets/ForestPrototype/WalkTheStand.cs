@@ -8,6 +8,11 @@ public static class WalkTheStand
     public static bool ObserveOnly { get; } =
         System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "--observe-only") >= 0;
 
+    // Why an observe-only walk was opened: straight after the briefing, or from a rack in Management. Anything else means a rack.
+    // It only changes wording, and nothing at all in a normal walk.
+    public static bool IntroWalk { get; } = System.Array.FindLast(System.Environment.GetCommandLineArgs(),
+        arg => arg.StartsWith("--ccf-walk-kind", System.StringComparison.Ordinal)) == "--ccf-walk-kind=intro";
+
 #if UNITY_EDITOR
     public static bool Active { get; } = !Requested("CCF_FULL_SCENARIO_UI")
         && !Requested("CCF_TEST_DIRECT_ENTRY") && !Requested("CCF_STARTUP_SCREEN");

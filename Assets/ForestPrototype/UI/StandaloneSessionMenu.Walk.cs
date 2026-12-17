@@ -77,12 +77,17 @@ public sealed partial class StandaloneSessionMenu
         progressFill.style.width = Length.Percent(percent);
     }
 
+    // Ask Unity for the same prefabs used by the floor and spawner.
+    private static ResourceRequest[] RequestWoodland()
+    {
+        string[] names = { "ForestFloor", "SitkaInterior", "BankA", "BankB", "BankGap", "BankEnd", "HawthornA", "HawthornC" };
+        return System.Array.ConvertAll(names, name => Resources.LoadAsync<GameObject>("Woodland/" + name));
+    }
+
     private IEnumerator PlantOpeningStand()
     {
-        // Ask Unity for the same prefabs used by the floor and spawner.
         // Count completed requests, never elapsed time or estimated bandwidth.
-        string[] names = { "ForestFloor", "SitkaInterior", "BankA", "BankB", "BankGap", "BankEnd", "HawthornA", "HawthornC" };
-        var requests = System.Array.ConvertAll(names, name => Resources.LoadAsync<GameObject>("Woodland/" + name));
+        var requests = RequestWoodland();
         int loaded = 0;
         while (loaded < requests.Length)
         {
@@ -182,6 +187,11 @@ public sealed partial class StandaloneSessionMenu
             if (allowSave) saveController.enabled = true;
             if (view) view.cullingMask = layers;
         }
+        if (IsOpen && Observing)
+        {
+            opening.style.display = DisplayStyle.None;
+            yield return StartCoroutine(WelcomeCard());
+        }
         Close();
         opening.RemoveFromHierarchy();
         opening = null;
@@ -200,9 +210,9 @@ public sealed partial class StandaloneSessionMenu
         VisualElement column = StartupColumn();
         StartupLabel(column, "Paused", 34, true, 18);
         Button resume = StartupButton(column, "Resume", Close, true);
-        bool observe = bridge?.ObserveOnly ?? WalkTheStand.ObserveOnly;
+        bool observe = Observing;
         StartupButton(column, "Controls", observe ? ObserveControls : bridge == null ? WalkControlsCard : RackControls, false);
-        string exit = observe ? "Continue to Management" : bridge == null ? "Quit" : "Return to Management";
+        string exit = observe && WalkTheStand.IntroWalk ? "Continue to Management" : !observe && bridge == null ? "Quit" : "Return to Management";
         StartupButton(column, exit, observe ? ContinueToManagement : bridge == null ? Quit : ReturnToManagement, false);
         StartupLabel(column, identity.buildId, 15, false, 0);
         FocusWhenReady(resume);

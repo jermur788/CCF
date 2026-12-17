@@ -8,8 +8,7 @@ public sealed partial class StandaloneSessionMenu
 {
     RackSession bridge;
     RackStand rackStand;
-    Label rackInfo;
-    VisualElement rackHud;
+    RackWalkHud rackHud;
     bool noticeShown;
     float quitStarted;
     bool windowClose;
@@ -23,10 +22,12 @@ public sealed partial class StandaloneSessionMenu
     {
         Application.runInBackground = true;
         bridge = new RackSession();
+        // Load the scenery while Management answers the first requests.
+        var preload = RequestWoodland();
         Application.wantsToQuit += RequestReturn;
         _ = bridge.Walk(snapshot =>
         {
-            rackStand = new RackStand(bridge, deferredStand.GetComponent<ForestTreeSpawner>());
+            rackStand = new RackStand(bridge, deferredStand.GetComponent<ForestTreeSpawner>(), preload);
             return rackStand.PlantRack(player, snapshot);
         }, Progress);
     }
@@ -42,22 +43,7 @@ public sealed partial class StandaloneSessionMenu
 
     void RackHud()
     {
-        rackHud = new VisualElement { pickingMode = PickingMode.Ignore };
-        var root = document.rootVisualElement;
-        root.Add(rackHud);
-        rackHud.style.position = Position.Absolute;
-        rackHud.style.left = rackHud.style.top = rackHud.style.right = rackHud.style.bottom = 0;
-        rackHud.style.alignItems = Align.Center;
-        rackHud.style.justifyContent = Justify.Center;
-        var dot = new VisualElement();
-        dot.style.width = dot.style.height = 5;
-        dot.style.backgroundColor = Color.white;
-        if (!bridge.ObserveOnly) rackHud.Add(dot);
-        rackInfo = UiKit.Add(rackHud, "", "panel", "body");
-        rackInfo.enableRichText = false;
-        rackInfo.style.position = Position.Absolute;
-        rackInfo.style.bottom = 20;
-        rackInfo.style.unityTextAlign = TextAnchor.MiddleCenter;
+        rackHud = new RackWalkHud(document.rootVisualElement, aiming: !bridge.ObserveOnly);
         ShowRackHud(true);
     }
 
@@ -67,13 +53,13 @@ public sealed partial class StandaloneSessionMenu
         root.style.display = DisplayStyle.Flex;
         root.style.backgroundColor = active ? new StyleColor(Color.clear) : new StyleColor(StyleKeyword.Null);
         root.Q<ScrollView>(className: "session-scroll").style.display = active ? DisplayStyle.None : DisplayStyle.Flex;
-        if (rackHud != null) rackHud.style.display = active ? DisplayStyle.Flex : DisplayStyle.None;
+        rackHud?.Show(active);
     }
 
     bool BridgeUpdate()
     {
-        if (bridge.Ready && !bridge.Closing && !startupScreen && !IsOpen && rackInfo != null)
-            rackInfo.text = rackStand.UpdateHud();
+        if (bridge.Ready && !bridge.Closing && !startupScreen && !IsOpen && rackHud != null)
+            rackStand.UpdateHud(rackHud);
         if (!bridge.Closing && !bridge.Finished && bridge.Problem == null) return false;
 
         player.enabled = false;
@@ -100,6 +86,7 @@ public sealed partial class StandaloneSessionMenu
         noticeShown = true;
         StopAllCoroutines();
         opening?.RemoveFromHierarchy();
+        RemoveWelcome();
         ShowRackHud(false);
         card.Clear();
         Text("Return to Management", 30);
@@ -114,9 +101,10 @@ public sealed partial class StandaloneSessionMenu
 
     void RackControls() => ShowControls(new[] {
         WalkControls[0], WalkControls[1], WalkControls[2],
-        new[] { "C / H", "Stage Crop Tree / Habitat Tree" },
-        new[] { "X", "Stage Pending Fell. Management decides what happens." },
-        new[] { "Backspace", "Clear the mark" },
+        new[] { "X", "Mark the tree for felling. X again removes the mark" },
+        new[] { "C", "Mark it as a Crop Tree to keep. C again removes the mark" },
+        new[] { "H", "Mark it as a Habitat Tree. H again removes the mark" },
+        new[] { "Backspace", "Remove any mark. Management records your changes on return" },
         new[] { "Esc", "Pause or return to Management" }
     }, PauseCard);
 }
