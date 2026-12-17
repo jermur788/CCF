@@ -60,3 +60,19 @@ sha256sum .p0ref/SitkaLab.Core.dll
 - On `78d94472`, Escape took 61.5 ms at 1080p against 50 ms. A base probe reported the two expected missing Branches checks at both sizes and Close at 82.2 and 69.7 ms. The forced timeout named oak before ground. Base veil passed 8/8. The first slice ended with status 143 after U26.
 
 Skipped by scope were Core.Tests, Phase1.Save.Tests, selftest.sh, the full 2D gate and Unity. No integration, independent review or publication is claimed.
+
+## Repair 1
+
+Reproduced on clean `d151ac14`. Repaired in main.js, adapter.js and turntable.js. Verified `f6f0a62347f52513c5d76ac40793e1c6d43d80cf` with the commands above.
+
+- F-01. Crop left 32 dashed rings on R1-3. It now hides the rings of unmarked, unranked non-candidates at any distance. Clarity and Branches check the drawn rings and key, retaining dashed rings with Crop off.
+- F-02. Only beech responded at 2.5 m on mixed R1-6. Picking now follows the rendered trunk parts, fitted joints and branches. Branches tests zero and null crown bases, forks and gaps. Replacing the reference cylinder with packed wood changed one of 4,000 rays (2778 to 2779 second-part hits). All five rivals responded at 1.5, 2.5 and 4 m at both sizes, with 1–5 undoing each tick.
+- F-03. Details partly hidden by controls now sit 8 px below them. Branches and Wave 2 check clearances with the inspector open, collapsed and beside a lesson.
+- F-04. Tab went to Habitat after clicking Crop. Branches verifies pointer use keeps candidate cycling and slider arrows, while F6 enables visible keyboard navigation through and out of the panel.
+- F-05. Space on Show stumps queued a fell. Branches checks native Space on the checkbox and Ground button with two ticks and no pending work.
+
+Release had no warnings or errors. Graph passed (47 modules, one script), Node 33/33 files (same optional skips), slice 31/31, veil 8/8 and recovery 13/13 named modes. Branches passed 4/4 with no console, page or WebGL errors. Reviewed 22 screenshots and both lesson hovers. Wave 2 passed 60/60. Stage 1 passed 94/96. The two Step 2 failures at 1280×720 matched the base log exactly (499 px in 497 px). Scope, whitespace and reference hash passed.
+
+Earlier failures included the old ring rule, missed stems, the cylinder mismatch, reversing Tab after focus had left and minimap overlap. The F6 change in `487696d8` broke an isolated focus test. Reusing the existing focusable list fixed it. Clarity, Wave 2 and Stage 1 shells exited 143 during development. The first final slice stopped after U05. The first Stage 1 and Wave 2 shells exited 143 after complete reports. A second Wave 2 wrapper did the same. The direct Wave 2 run exited 0 and the Stage 1 rerun exited 1 for the two known failures.
+
+Open by request are F-06 identical white Selected tree and Neighbour symbols, F-07 hidden blockers’ rings beyond the radius with Crop off, and F-08 first-opening graphics warnings with motion enabled on both builds. Branches ran in Chromium with reduced motion. Earlier exclusions still apply.
