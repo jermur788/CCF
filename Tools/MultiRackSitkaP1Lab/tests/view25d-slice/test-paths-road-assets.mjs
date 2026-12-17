@@ -13,6 +13,7 @@
 // - dispose: geometries, materials and textures released exactly once, also through createSharedPrimitives().dispose().
 // If the read-only workshop is present on this machine its SHA256SUMS.txt is also cross-checked, and the normal-map green
 // sign is proved from each GLB's authored TANGENT (see section 3b; both skipped otherwise).
+import { generatedSource } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -69,7 +70,7 @@ const BEND_TOL_DEG = 0.05;
 const TEXTURE_KEYS = ['ccf-path-albedo', 'ccf-path-normal', 'ccf-path-orm', 'ccf-road-albedo', 'ccf-road-normal', 'ccf-road-orm'];
 
 // 1. Payload integrity.
-const source = readFileSync(join(view25d, 'paths-road.js'), 'utf8');
+const source = generatedSource('paths-road.js');
 const prov = JSON.parse(readFileSync(join(view25d, 'assets/paths-road-provenance.json'), 'utf8'));
 const begin = source.indexOf('// ==== BEGIN GENERATED PATHS-ROAD PAYLOAD');
 const endMark = '// ==== END GENERATED PATHS-ROAD PAYLOAD ==== //\n';
@@ -122,8 +123,9 @@ const runtime = source.slice(0, begin);
 const code = runtime.split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n'); // comments may mention what is NOT used
 ok(!/\bfetch\s*\(/.test(code) && !/GLTFLoader|XMLHttpRequest/.test(code) && !/createObjectURL|objectURL|Blob\(/i.test(code) && !/\bimport\s*\(/.test(code),
   'no fetch, GLTFLoader, XMLHttpRequest, object URL or dynamic import in the paths-road.js code');
-ok(/^import \{[^}]+\} from '\.\/vendor\/three\.module\.min\.js';$/m.test(runtime) && (runtime.match(/^import /gm) || []).length === 1,
-  'paths-road.js imports only the vendored Three.js (no cycle with geometry.js)');
+ok(/^import \{[^}]+\} from '\.\/vendor\/three\.module\.min\.js';$/m.test(runtime) && /^import \{[^}]+\} from '\.\/packs\.js';$/m.test(runtime) &&
+  (runtime.match(/^import /gm) || []).length === 2 && !/^import /m.test(readFileSync(join(view25d, 'packs.js'), 'utf8')),
+  'paths-road.js imports only vendored Three.js and the dependency-free binary reader (no cycle with geometry.js)');
 
 // 2. Decode: lengths, ranges and manifest reproduction (tolerance based).
 // Unit (x, z) direction of an end row of vertices: through its two lateral extremes.

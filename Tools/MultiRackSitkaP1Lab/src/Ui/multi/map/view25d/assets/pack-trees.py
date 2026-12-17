@@ -17,6 +17,7 @@ import importlib.util
 import json
 import math
 import os
+import runpy
 import posixpath
 import struct
 import sys
@@ -2235,7 +2236,9 @@ def main():
     select_beech_pass(args.beech_pass)
 
     geometry_path = os.path.normpath(args.geometry)
-    old = open(geometry_path, 'rb').read().decode('utf-8')
+    # Isolated Python (-I) excludes the script directory from sys.path.
+    binary = runpy.run_path(os.path.join(os.path.dirname(__file__), 'binary_packs.py'))
+    old = binary['read'](geometry_path)
     prov_path = os.path.join(HERE, 'trees-provenance.json')
     committed_prov = json.loads(open(prov_path, 'rb').read())
     inputs = {'pilot': None, 'beech': None, 'oak': None}
@@ -2303,8 +2306,7 @@ def main():
         for rel, loc in archived:
             print('input %s read from archived copy %s (pinned bytes)' % (rel, loc))
         sys.exit(0 if (ok and prov_ok and others_ok) else 1)
-    with open(geometry_path, 'wb') as f:
-        f.write(new.encode('utf-8'))
+    binary['generate'](geometry_path, new)
     with open(prov_path, 'wb') as f:
         f.write(prov_text.encode('utf-8'))
     print('MODE ' + mode)

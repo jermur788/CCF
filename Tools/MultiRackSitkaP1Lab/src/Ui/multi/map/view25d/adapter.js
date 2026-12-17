@@ -8,7 +8,8 @@
 import { Box3, BufferGeometry, Color, DirectionalLight, DoubleSide, Float32BufferAttribute, Frustum, HemisphereLight, InstancedBufferAttribute, MOUSE, Matrix3, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { COMPETITOR_COLOURS, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
-import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
+import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, prepareStandPack, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
+import { cancelPack, hasPack } from './packs.js';
 import { BANK_DRAW_OPTIONS, SURROUND_MIST, SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { fieldTag } from '../map-key.js';
 import { competitorToggleFor } from './competitor-badges.js';
@@ -373,6 +374,7 @@ export function createView25dRenderer() {
   let baseHalfHeight = 28;
   let hasInitialCameraFit = false;
   let pendingFocusAreaId = null;
+  let pendingZoom = null;
   // Read-only evidence of the last focusArea call: whether it framed the rack or kept the camera (tree selection).
   let lastFocusArea = null;
   // Read-only evidence: the working camera the last inspection close restored.
@@ -389,8 +391,6 @@ export function createView25dRenderer() {
   let mountGeneration = 0;
   let mountStartedMs = 0;
   let assetsReadyAfterMs = null;
-  let assetRebuilds = 0;
-  let packRebuilds = 0; // workshop deadwood / regen pack settlements (separate from the CORE / pine assetRebuilds)
   let lodRebuckets = 0; // workshop snag LOD re-buckets (living asset trees have one model each and never re-bucket)
   const viewProjection = new Matrix4();
   let lastOverlay = null;
@@ -789,6 +789,7 @@ export function createView25dRenderer() {
   }
 
   function drawNow() {
+    if (loading || !currentBuild) return;
     if (!mounted || !renderer || !scene || !camera) return;
     const t0 = performance.now();
     updateAssetLod();
@@ -883,6 +884,9 @@ export function createView25dRenderer() {
       // V2 deadwood texture groups, one per V2 species (B1): hidden while pending, V2 when ready, procedural only after a failure.
       primitives && primitives.assets && primitives.assets.deadwoodTextureStates
         ? 'dwv2-' + Object.values(primitives.assets.deadwoodTextureStates).join(',') : '',
+      [...primitives.assets.pendingPacks].join(','),
+      primitives.hedgerow.state,
+      primitives.hedgebank.state,
       // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready').
       primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
       primitives && primitives.assets && primitives.assets.regenPack ? 'rg-' + primitives.assets.regenPack.state : '',
@@ -950,7 +954,7 @@ export function createView25dRenderer() {
   }
 
   function rebuildSceneIfNeeded(frame, force) {
-    if (!scene || !primitives || !frame) return;
+    if (!scene || !primitives || !frame || (loading && !force)) return;
     const key = sceneCacheKey(frame);
     if (!force && key === lastSceneKey && currentBuild) return;
     lastSceneKey = key;
@@ -980,7 +984,7 @@ export function createView25dRenderer() {
     if (inspection || !currentBuild) return; // the inspection owns the camera until it closes
 
     if (pendingFocusAreaId && currentBuild.areaBounds.has(pendingFocusAreaId)) {
-      frameBounds(currentBuild.areaBounds.get(pendingFocusAreaId), false);
+      frameBounds(currentBuild.areaBounds.get(pendingFocusAreaId), !hasInitialCameraFit);
       pendingFocusAreaId = null;
       hasInitialCameraFit = true;
     } else if (!hasInitialCameraFit) {
@@ -1143,7 +1147,7 @@ export function createView25dRenderer() {
   }
 
   function hitTestClientPoint(clientX, clientY) {
-    if (!mounted || !canvasEl || !camera || !currentBuild) return null;
+    if (!mounted || loading || !canvasEl || !camera || !currentBuild) return null;
     if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return null;
     const rect = canvasEl.getBoundingClientRect();
     if (!(rect.width > 0 && rect.height > 0)) return null;
@@ -1515,7 +1519,12 @@ export function createView25dRenderer() {
     overhead = false;
     controls.minPolarAngle = MIN_POLAR_RAD;
     pendingFocusAreaId = null;
-    if (!currentBuild) return;
+    if (loading) {
+      hasInitialCameraFit = false;
+      pendingZoom = null;
+      camera.zoom = 1;
+    }
+    if (!currentBuild || loading) return;
     skipChangeDraw = true;
     try {
       frameBounds(currentBuild.bounds, true);
@@ -1618,6 +1627,7 @@ export function createView25dRenderer() {
       const step = Number(cmd.step) || 0;
       const factor = step > 0 ? 1.25 : step < 0 ? 1 / 1.25 : 1;
       camera.zoom = Math.min(controls.maxZoom, Math.max(MIN_ZOOM, camera.zoom * factor));
+      if (loading) pendingZoom = camera.zoom;
       camera.updateProjectionMatrix();
       drawNow();
       return getCameraState();
@@ -2289,6 +2299,267 @@ export function createView25dRenderer() {
     });
   }
 
+  let loading = false;
+  let veil = null;
+  let loadTimer = null;
+  let revealFrame = null;
+  let gpuFence = null;
+  const installed = new Set();
+  const retries = new Map();
+  const background = new Map();
+
+  // A background tab can stop animation frames entirely. Count only visible time.
+  let remainingMs, startedMs, onDeadline;
+  function updateDeadline() {
+    if (document.hidden) {
+      if (loadTimer !== null) remainingMs -= performance.now() - startedMs;
+      clearTimeout(loadTimer);
+      loadTimer = null;
+    } else if (loadTimer === null) {
+      startedMs = performance.now();
+      loadTimer = setTimeout(onDeadline, remainingMs);
+    }
+  }
+
+  function stopDeadline() {
+    if (onDeadline) document.removeEventListener('visibilitychange', updateDeadline);
+    clearTimeout(loadTimer);
+    loadTimer = null;
+    onDeadline = null;
+  }
+
+  function startDeadline(callback) {
+    stopDeadline();
+    remainingMs = 30000;
+    onDeadline = callback;
+    document.addEventListener('visibilitychange', updateDeadline);
+    updateDeadline();
+  }
+
+  function clearVeil() {
+    stopDeadline();
+    if (revealFrame !== null) cancelAnimationFrame(revealFrame);
+    revealFrame = null;
+    if (gpuFence) renderer.getContext().deleteSync(gpuFence);
+    gpuFence = null;
+    veil?.remove();
+    veil = null;
+  }
+
+  function failLoading(error, contextLost = false) {
+    if (error) console.error('Woodland view unavailable', error);
+    // Let the page end inspection, disable controls and restore focus before the canvas disappears.
+    if (deps && typeof deps.onContextLost === 'function') deps.onContextLost();
+    if (mounted) destroy();
+    const notice = byId('view25d-notice');
+    if (notice && (!contextLost || notice.hidden)) {
+      notice.textContent = 'The woodland could not be displayed. Reload this page to try again.';
+      notice.hidden = false;
+    }
+  }
+
+  function showVeil() {
+    clearVeil();
+    veil = document.createElement('div');
+    veil.className = 'view25d-veil';
+    veil.setAttribute('role', 'status');
+    veil.textContent = 'Preparing woodland...';
+    containerEl.appendChild(veil);
+  }
+
+  function revealWhenDrawn() {
+    // The first complete draw warms the shaders, shadow map and textures. Poll a WebGL2
+    // fence without blocking input or redrawing the same frame to reveal it.
+    const gl = renderer.getContext();
+    gpuFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!gpuFence) throw new Error('Cannot track woodland render');
+    gl.flush();
+    const check = () => {
+      const result = gl.clientWaitSync(gpuFence, 0, 0);
+      if (result === gl.WAIT_FAILED || gl.isContextLost()) {
+        failLoading(new Error('WebGL fence failed'), gl.isContextLost());
+        return;
+      }
+      if (result === gl.TIMEOUT_EXPIRED) {
+        revealFrame = requestAnimationFrame(check);
+        return;
+      }
+      stopDeadline();
+      gl.deleteSync(gpuFence);
+      gpuFence = null;
+      revealFrame = null;
+      veil.setAttribute('aria-hidden', 'true');
+      veil.classList.add('is-ready');
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) clearVeil();
+      else loadTimer = setTimeout(clearVeil, 220);
+    };
+    // A submitted frame survives even if the driver never signals its fence.
+    startDeadline(clearVeil);
+    revealFrame = requestAnimationFrame(check);
+  }
+
+  function installPrimitives() {
+    primitives = createSharedPrimitives();
+    // A remount also picks up complete packs cached by a previous woodland.
+    for (const name of ['pine', 'sitka-spruce', 'deadwood', 'regen']) {
+      if (hasPack(name)) installed.add(name);
+    }
+    configureHedge(primitives.hedgerow);
+    configureHedge(primitives.hedgebank);
+    primitives.materials.candidateHabitatHaloTop.color.set('#6fbf73');
+    primitives.materials.markerDottedTop.opacity = 1;
+  }
+
+  function configureHedge(kit) {
+    // Geometry's generic kit has its own default fade. Both sibling groups use the same mounted
+    // horizon as the ground, including when a material recompiles after a context restore.
+    for (const material of kit.resources().materials) {
+      // Baked occlusion on the Pass 2 cards is deep. A little diffuse sky and pasture bounce
+      // keeps the shaded face readable under the map lights without changing the atlas or COLOR_0.
+      if (material.name === 'hedgebank-foliage') {
+        material.color.multiplyScalar(1.7);
+        material.emissive.setHex(0x1d260f);
+      }
+      if (material.name === 'hedgebank-bank') material.color.multiplyScalar(1.5);
+      const compile = material.onBeforeCompile;
+      material.onBeforeCompile = function (shader, renderer) {
+        compile.call(this, shader, renderer);
+        shader.uniforms.uSurroundMistRange.value.w = SURROUND_MIST.fullM;
+        if (material.name === 'hedgebank-bank') {
+          // The bank has centred 6 m modules and 2.5 m caps starting at zero. Blend the two
+          // profile corrections along X. Multiplying by Z leaves the centreline and trunks fixed.
+          shader.vertexShader = 'attribute float bankFraction; attribute vec3 bankStart, bankEnd;\n' + shader.vertexShader.replace(
+            '#include <begin_vertex>', [
+              '#include <begin_vertex>',
+              'transformed += position.z * mix(bankStart, bankEnd, bankFraction);',
+            ].join('\n'));
+        }
+      };
+    }
+  }
+
+  function neededPacks() {
+    const names = standPacks(lastFrame);
+    for (const [name, retry] of retries) {
+      if (!names.has(name)) {
+        clearTimeout(retry.timer);
+        retries.delete(name);
+      }
+    }
+    return [...names].filter(name => !installed.has(name) && !background.has(name) && !retries.has(name));
+  }
+
+  function scheduleRetries() {
+    // Start backoff after drawing the fallback. Stop after three retries until the group leaves the stand.
+    for (const [name, retry] of retries) {
+      if (retry.timer || retry.attempt > 3) continue;
+      retry.timer = setTimeout(() => {
+        if (standPacks(lastFrame).has(name)) loadInBackground(name);
+      }, 2000 * 2 ** (retry.attempt - 1));
+    }
+  }
+
+  function deferPack(name, error) {
+    console.error('Woodland pack unavailable: ' + name, error);
+    const attempt = (retries.get(name)?.attempt || 0) + 1;
+    retries.set(name, { attempt, timer: null });
+  }
+
+  const layers = ['hedgerow', 'hedgebank', 'pathroad'];
+
+  async function loadInBackground(name) {
+    const kit = primitives;
+    const active = () => mounted && primitives === kit;
+    // Keep an existing fallback visible on retry. Only a first request needs invisible pick proxies.
+    if (!retries.has(name)) kit.assets.pendingPacks.add(name);
+    background.set(name, setTimeout(() => cancelPack(name), 30000));
+    try {
+      await prepareStandPack(name);
+      if (!active()) return;
+      if (layers.includes(name)) {
+        kit.restoreLayer(name);
+        if (name !== 'pathroad') configureHedge(kit[name]);
+        surroundKey = null;
+      } else {
+        await kit.assets.addPack(name, async textures => {
+          for (const texture of textures) {
+            if (!active()) return;
+            renderer.initTexture(texture);
+            // Let input and drawing run between uploads, without waiting for a visible tab.
+            await new Promise(resolve => setTimeout(resolve, 0));
+          }
+        });
+      }
+      if (!active()) return;
+      if (crownOpacityReduced && !inspection?.crownAidPaused) kit.setCrownOpacity(true);
+      installed.add(name);
+      retries.delete(name);
+    } catch (error) {
+      if (!active()) return;
+      deferPack(name, error);
+    }
+    clearTimeout(background.get(name));
+    background.delete(name);
+    kit.assets.pendingPacks.delete(name);
+    if (standPacks(lastFrame).has(name)) {
+      lastSceneKey = null;
+      render(lastFrame);
+      scheduleRetries();
+    } else retries.delete(name);
+  }
+
+  async function prepareView(names) {
+    const generation = mountGeneration;
+    const active = () => mounted && generation === mountGeneration;
+    try {
+      // A stand change may arrive while another group is decoding. Always build the latest frame.
+      while (names.length) {
+        startDeadline(() => names.forEach(cancelPack));
+        await Promise.all(names.map(async name => {
+          try {
+            await prepareStandPack(name);
+            if (!active()) return;
+            installed.add(name);
+            retries.delete(name);
+          } catch (error) {
+            if (!active()) return;
+            if (!layers.includes(name) && !['pine', 'deadwood', 'regen'].includes(name)) throw error;
+            deferPack(name, error);
+          }
+        }));
+        if (!active()) return;
+        stopDeadline();
+        names = neededPacks();
+      }
+      installPrimitives();
+      const a = primitives.assets;
+      const groups = [];
+      for (const name of layers) {
+        if (installed.has(name)) groups.push(name === 'pathroad' ? primitives.pathsRoad : primitives[name]);
+      }
+      if (installed.has('deadwood')) groups.push(a.deadwoodPack);
+      if (installed.has('regen')) groups.push(a.regenPack);
+      if (!a.ready || !a.ground || a.treesState !== 'ready' || (installed.has('pine') && a.pineState !== 'ready') ||
+          groups.some(group => !group.ready)) throw new Error('Incomplete woodland assets');
+      assetsReadyAfterMs ??= Number((performance.now() - mountStartedMs).toFixed(3));
+      updateFrustum();
+      rebuildSceneIfNeeded(lastFrame, true);
+      if (pendingZoom !== null) {
+        camera.zoom = pendingZoom;
+        camera.updateProjectionMatrix();
+        pendingZoom = null;
+      }
+      updateRackHighlight(lastFrame);
+      renderer.compile(scene, camera);
+      loading = false;
+      drawNow();
+      revealWhenDrawn();
+      scheduleRetries();
+    } catch (error) {
+      if (active()) failLoading(error);
+    }
+  }
+
   function mount(container, mountDeps) {
     if (mountDeps && typeof mountDeps === 'object') {
       deps = mountDeps;
@@ -2371,158 +2642,8 @@ export function createView25dRenderer() {
     mountGeneration += 1;
     mountStartedMs = performance.now();
     assetsReadyAfterMs = null;
-    primitives = createSharedPrimitives();
-    // Geometry's generic kit has its own default fade. Both sibling groups use the same mounted
-    // horizon as the ground, including when a material recompiles after a context restore.
-    for (const kit of [primitives.hedgerow, primitives.hedgebank]) {
-      for (const material of kit.resources().materials) {
-        // Baked occlusion on the Pass 2 cards is deep. A little diffuse sky and pasture bounce
-        // keeps the shaded face readable under the map lights without changing the atlas or COLOR_0.
-        if (material.name === 'hedgebank-foliage') {
-          material.color.multiplyScalar(1.7);
-          material.emissive.setHex(0x1d260f);
-        }
-        if (material.name === 'hedgebank-bank') material.color.multiplyScalar(1.5);
-        const compile = material.onBeforeCompile;
-        material.onBeforeCompile = function (shader, renderer) {
-          compile.call(this, shader, renderer);
-          shader.uniforms.uSurroundMistRange.value.w = SURROUND_MIST.fullM;
-          if (material.name === 'hedgebank-bank') {
-            // The bank has centred 6 m modules and 2.5 m caps starting at zero. Blend the two
-            // profile corrections along X. Multiplying by Z leaves the centreline and trunks fixed.
-            shader.vertexShader = 'attribute float bankFraction; attribute vec3 bankStart, bankEnd;\n' + shader.vertexShader.replace(
-              '#include <begin_vertex>', [
-                '#include <begin_vertex>',
-                'transformed += position.z * mix(bankStart, bankEnd, bankFraction);',
-              ].join('\n'));
-          }
-        };
-      }
-    }
-    primitives.materials.candidateHabitatHaloTop.color.set('#6fbf73');
-    primitives.materials.markerDottedTop.opacity = 1;
     surroundAssets = createSurroundAssets();
     surroundKey = null;
-    const assetGeneration = mountGeneration;
-    const mountPrimitives = primitives;
-    // Textures decode asynchronously in independent groups (repair 2; Sitka Pass 5): CORE (V2 textures + ground), TREES (the
-    // realistic Sitka / oak / beech textures) and Scots pine. Meanwhile every asset species is hidden with invisible pick
-    // proxies, so no procedural tree flashes before the realistic models. Each group triggers its own rebuild
-    // from the LATEST frame (lastFrame is updated by every render()), so a slow or stalled group never delays another:
-    // CORE ready -> rebuild V2 deadwood + ground (the realistic living trees stay hidden while TREES is pending); TREES
-    // settled -> rebuild that draws them (or their V2 fallback after a failure); pine settled (ready, failed or unavailable)
-    // -> rebuild that adds or keeps hiding pine. Every callback is dropped once this mount has gone away; a rebuild only
-    // happens (and is only counted) when the scene key (which includes every readiness state) changed, so groups settling
-    // in the same tick rebuild once and there is no rebuild loop.
-    const mountAssets = primitives.assets;
-    const mountLive = () => assetGeneration === mountGeneration && mounted && primitives === mountPrimitives && !mountPrimitives.disposed;
-    const settledNow = () => (mountAssets.settled === undefined ? mountAssets.ready : mountAssets.settled);
-    // readyAfterMountMs: set once every group has settled and at least one drew from supplied assets (diagnostics).
-    const markSettled = () => {
-      if (assetsReadyAfterMs === null && settledNow() && (mountAssets.ready || mountAssets.pineState === 'ready')) {
-        assetsReadyAfterMs = Number((performance.now() - mountStartedMs).toFixed(3));
-      }
-    };
-    const rebuildForReadiness = () => {
-      if (!lastFrame || (currentBuild && sceneCacheKey(lastFrame) === lastSceneKey)) return; // already built for these states
-      assetRebuilds += 1;
-      rebuildSceneIfNeeded(lastFrame, false);
-      drawNow();
-    };
-    // The path / road layer has its own texture group: when it settles, rebuild from the latest frame (the scene key carries its
-    // state, so this adds the layer once, or keeps it absent after a texture failure).
-    const mountPathsRoad = primitives.pathsRoad;
-    if (mountPathsRoad && mountPathsRoad.state === 'pending') {
-      mountPathsRoad.whenReady.then(() => {
-        if (!mountLive() || !lastFrame) return;
-        // Not counted in assetRebuilds (that counter tracks the tree / ground texture groups only).
-        rebuildSceneIfNeeded(lastFrame, false);
-        drawNow();
-      });
-    }
-    // Realistic countryside hedgerow trees (Spring Hawthorn + shared oak/beech): settle independently after CORE; when ready,
-    // swap the stylised broadleaf fallback off and mount the sibling 'surround-hedgerow-trees' group without rebuilding the stand.
-    const mountHedgerow = primitives.hedgerow;
-    if (mountHedgerow && mountHedgerow.state === 'pending' && mountHedgerow.whenReady) {
-      mountHedgerow.whenReady.then(() => {
-        if (!mountLive()) return;
-        updateHedgerowTrees();
-        drawNow();
-      });
-    }
-    // Earth-and-stone banks: settle independently (after CORE); when ready, mount the sibling 'surround-hedgerow-banks'
-    // group without rebuilding the stand or the surround.
-    const mountHedgebank = primitives.hedgebank;
-    if (mountHedgebank && mountHedgebank.state === 'pending' && mountHedgebank.whenReady) {
-      mountHedgebank.whenReady.then(() => {
-        if (!mountLive()) return;
-        updateHedgerowBanks();
-        drawNow();
-      });
-    }
-    if (mountAssets && mountAssets.ready && settledNow()) {
-      assetsReadyAfterMs = Number((performance.now() - mountStartedMs).toFixed(3));
-    } else if (mountAssets && mountAssets.whenCoreReady && mountAssets.whenPineReady) {
-      if (!mountAssets.ready && !mountAssets.failed) {
-        mountAssets.whenCoreReady.then((ok) => {
-          if (!mountLive()) return;
-          // Ready -> the realistic models; failure -> the procedural safety net for Sitka / oak / beech (they were hidden
-          // while pending). Either way exactly one rebuild: the scene key carries the CORE state.
-          rebuildForReadiness();
-          markSettled();
-        });
-      }
-      if (mountAssets.pineState === 'pending') {
-        mountAssets.whenPineReady.then(() => {
-          if (!mountLive()) return;
-          rebuildForReadiness(); // ready -> pine drawn from assets; failed -> stays hidden with its recorded state
-          markSettled();
-        });
-      }
-      if (mountAssets.treesState === 'pending' && mountAssets.whenTreesReady) {
-        mountAssets.whenTreesReady.then(() => {
-          if (!mountLive()) return;
-          rebuildForReadiness(); // ready -> realistic Sitka / oak / beech; failed -> their V2 living fallback (once CORE is ready)
-          markSettled();
-        });
-      }
-      // V2 deadwood texture groups (B1): each V2 species' stumps / snags / logs appear as soon as their own V2 bark + cut-end
-      // images decode, even while a ground image (CORE) or TREES is still pending, stalled or failed; a genuine failure of
-      // those images switches that species' deadwood to the procedural fallback. Same scene-key dedupe as the other groups.
-      if (mountAssets.deadwoodTextureStates && mountAssets.whenDeadwoodTexturesReady) {
-        for (const [sp, state] of Object.entries(mountAssets.deadwoodTextureStates)) {
-          const when = mountAssets.whenDeadwoodTexturesReady[sp];
-          if (state !== 'pending' || !when) continue;
-          when.then(() => {
-            if (!mountLive()) return;
-            rebuildForReadiness();
-            markSettled();
-          });
-        }
-      }
-      markSettled();
-    } else if (mountAssets && mountAssets.whenReady) {
-      // Asset objects without per-group signals (failed payload stub): one settle promise, as before.
-      mountAssets.whenReady.then((ok) => {
-        if (!ok || !mountLive()) return;
-        assetsReadyAfterMs = Number((performance.now() - mountStartedMs).toFixed(3));
-        rebuildForReadiness();
-      });
-    }
-
-    // Workshop packs settle independently of CORE / pine; each settlement rebuilds from the latest frame (counted
-    // separately from assetRebuilds), and only if this mount is still live. A failed pack keeps the existing render path.
-    for (const pack of [mountAssets && mountAssets.deadwoodPack, mountAssets && mountAssets.regenPack]) {
-      if (!pack || pack.state !== 'pending' || !pack.whenReady) continue;
-      pack.whenReady.then(() => {
-        if (!mountLive()) return;
-        packRebuilds += 1;
-        if (lastFrame) {
-          rebuildSceneIfNeeded(lastFrame, false);
-          drawNow();
-        }
-      });
-    }
 
     onControlsChange = () => {
       clampControlsTarget();
@@ -2714,7 +2835,7 @@ export function createView25dRenderer() {
     onContextLost = (event) => {
       event.preventDefault();
       webglErrors += 1;
-      if (deps && typeof deps.onContextLost === 'function') deps.onContextLost();
+      failLoading(null, true);
     };
 
     canvasEl.addEventListener('pointerdown', onPointerDown);
@@ -2727,10 +2848,7 @@ export function createView25dRenderer() {
     activeInstance = api;
 
     updateFrustum();
-    if (lastFrame) {
-      rebuildSceneIfNeeded(lastFrame, true);
-      drawNow();
-    }
+    if (lastFrame) render(lastFrame);
   }
 
   function render(frame) {
@@ -2740,7 +2858,15 @@ export function createView25dRenderer() {
       if (frame.mapMode !== 'tree' && hoverInfo.visible) hideHover('mode');
       if (frame.mapMode !== 'tree') setTreeCursor(false);
     }
-    if (!mounted || !lastFrame) return;
+    if (!mounted || !lastFrame || loading) return;
+    const names = neededPacks();
+    if (!primitives) {
+      showVeil();
+      loading = true;
+      prepareView(names);
+      return;
+    }
+    for (const name of names) loadInBackground(name);
     updateFrustum();
     rebuildSceneIfNeeded(lastFrame, false);
     updateRackHighlight(lastFrame);
@@ -2782,7 +2908,11 @@ export function createView25dRenderer() {
     if (!known) return false;
     if (targetArea) {
       lastFrame = Object.freeze({ ...lastFrame, areaId, activeArea: targetArea });
-      if (mounted) {
+      if (loading && !keepCamera && !inspection) {
+        pendingFocusAreaId = areaId;
+        pendingZoom = null;
+        camera.zoom = 1;
+      } else if (mounted && !loading) {
         rebuildSceneIfNeeded(lastFrame, false);
         const ab = currentBuild ? currentBuild.areaBounds.get(areaId) : null;
         if (ab && !keepCamera && !inspection) frameBounds(ab, false);
@@ -2797,6 +2927,14 @@ export function createView25dRenderer() {
   }
 
   function destroy() {
+    clearVeil();
+    loading = false;
+    installed.clear();
+    pendingZoom = null;
+    for (const retry of retries.values()) clearTimeout(retry.timer);
+    retries.clear();
+    for (const timer of background.values()) clearTimeout(timer);
+    background.clear();
     // An open inspection is put back and released first (no onEnd: the page is already tearing this renderer down).
     if (inspection) finishCropInspection('destroyed', true);
     mountGeneration += 1; // invalidates any pending asset-ready callback
@@ -3066,11 +3204,10 @@ export function createView25dRenderer() {
       assets: primitives && primitives.assets && typeof primitives.assets.diagnostics === 'function' ? {
         ...primitives.assets.diagnostics(),
         readyAfterMountMs: assetsReadyAfterMs,
-        assetRebuilds,
+        assetRebuilds: 0, // No incremental readiness rebuilds.
         lodRebuckets,
         // The living asset tree layer: every tree on its single LOD0 model (treeLod 0), per-species / per-form counts, tiers.
         treeLayer: currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.stats() : null,
-        packRebuilds,
       } : null,
       // Workshop deadwood / regen packs: per-category counts, fallbacks, placement samples and snag LOD (read-only).
       workshop: currentBuild && typeof currentBuild.workshopDiagnostics === 'function' ? currentBuild.workshopDiagnostics() : null,

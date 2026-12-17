@@ -16,6 +16,7 @@
 //   G. (Repair 1, B1) Sitka V2 deadwood gates on its own V2 textures only (unaffected by held/failing ground images).
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { browserPacks } from '../shared/woodland-packs.mjs';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -408,29 +409,60 @@ const v2SitkaDeadwood = (q) => q.meshes.filter((m) => /^(stump-fresh|snag|fallen
 {
   const HELD_GROUND = 'sitka-rack-roughness';
   const mocks = installMockImages((group, key) => (group === 'core' && key === HELD_GROUND ? { how: 'hold', park: 'ground' } : 'hold'));
+  const io = browserPacks(FakeRenderer, { images: true, fail: ['deadwood'] });
   const A = await import(adapterUrl + '?case=s6-b1-ground-held');
   const a = A.createView25dRenderer();
   a.mount(element(), { initialFrame: dwFrame });
+  await flush();
+  ok(mocks.loadedCoreKeys.length === 17 && mocks.parked.trees.length === 12, 'all 17 CORE and 12 tree images requested');
   const q0 = A.getActiveView25dDiagnostics();
-  ok(mocks.loadedCoreKeys.length === 17 && mocks.parked.trees.length === 12 && proceduralDeadwood(q0).length === 0 &&
-    q0.counts.deadwoodPending === 3 && q0.sitka.draws === 'hidden' && q0.sitka.textureGroups.deadwood === 'pending',
-    'cold-mount adapter: parks 12 TREES images, hides living Sitka and draws no procedural Sitka deadwood while pending');
+  ok(q0.renderCount === 0 && !q0.counts && !q0.assets, 'held images leave the first frame undrawn');
   await mocks.release('core');
+  await mocks.release('pine');
+  await mocks.release('paths');
   const q1 = A.getActiveView25dDiagnostics();
-  ok(q1.assets.v2Deadwood[SITKA].state === 'ready' && v2SitkaDeadwood(q1) >= 3 && proceduralDeadwood(q1).length === 0 && q1.sitka.draws === 'hidden',
-    'cold-mount adapter: Sitka V2 deadwood draws as soon as its own V2 textures decode even with ground image held and TREES pending');
-  await mocks.release('ground', 'fail');
+  ok(q1.renderCount === 0 && !q1.counts && !q1.assets, 'no partial stand while tree images are parked');
   await mocks.release('trees');
+  ok(A.getActiveView25dDiagnostics().renderCount === 0, 'a held ground image also keeps the entire stand behind the veil');
+  await mocks.release('ground');
   const q2 = A.getActiveView25dDiagnostics();
+  ok(q2.renderCount === 1 && q2.assets.ready && q2.assets.trees.state === 'ready', 'one complete first draw');
+  ok(q2.assets.v2Deadwood[SITKA].state === 'ready' && v2SitkaDeadwood(q2) >= 3 && proceduralDeadwood(q2).length === 0,
+    'the complete draw includes all three V2 Sitka deadwood types when the workshop pack fails');
   const tier = q2.assetTierOf('MA-DW-L1');
   ok(q2.assets.trees.state === 'ready' && q2.sitka.draws === 'pass7' && q2.assets.trees.sitka.draws === 'pass7' &&
     tier && tier.speciesId === SITKA && FORM[tier.variant] === tier.growthForm && tier.source === PINS[tier.growthForm][0] &&
     q2.counts.assetStumps === 1 && proceduralDeadwood(q2).length === 0,
     `mounted adapter: TREES settling switches living Sitka to Pass 7 while V2 deadwood stays intact (${JSON.stringify(tier)})`);
   a.destroy();
+  io.restore();
   await mocks.release('packs');
   await mocks.release('paths');
   await mocks.release('pine');
+  delete globalThis.Image;
+}
+
+// Ground is required at mount. Verify V2 isolation separately at the geometry boundary.
+{
+  const G3 = await import(geometryUrl + '?case=ground-fail');
+  const shared = G3.createSharedPrimitives();
+  const mocks = installMockImages((group, key) => key === 'sitka-rack-roughness' ? { how: 'hold', park: 'ground' } :
+    group === 'packs' || group === 'trees' ? 'hold' : 'load');
+  const assets = G3.createAssetPrimitives();
+  await assets.whenDeadwoodTexturesReady[SITKA];
+  for (const phase of ['pending', 'failed']) {
+    if (phase === 'failed') {
+      await mocks.release('ground', 'fail');
+      await assets.whenCoreReady;
+    }
+    const scene = G3.buildStandScene(dwFrame, { ...shared, assets });
+    ok(scene.coreState === phase && assets.deadwoodTextureState(SITKA) === 'ready' &&
+      scene.counts.assetStumps === 1 && scene.counts.assetSnags === 1 && scene.counts.assetLogs === 1 &&
+      proceduralDeadwood(scene).length === 0, 'V2 deadwood remains intact with ground ' + phase);
+    scene.dispose();
+  }
+  assets.dispose();
+  shared.dispose();
   delete globalThis.Image;
 }
 

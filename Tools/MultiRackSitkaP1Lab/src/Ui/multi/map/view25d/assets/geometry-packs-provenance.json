@@ -1,0 +1,42 @@
+{
+  "asset.bin": {
+    "bytes": 2475304,
+    "sha256": "1475c4b8e0bdb8395897808e13d8e16c6b8b498f151d468c421f8d0799ff82b1"
+  },
+  "ground.bin": {
+    "bytes": 2814589,
+    "sha256": "7c989fd48d36d0373f2151a61fca7254f228cfc778484c47d2e1013becb1bd21"
+  },
+  "pine.bin": {
+    "bytes": 4271089,
+    "sha256": "e57437e13638207d330ac6602aba55a6f9324e2a3ef95318a88e4d6f44c8ac14"
+  },
+  "beech.bin": {
+    "bytes": 8582306,
+    "sha256": "98b422b66d6fcaaa4edecc95331299ddd8e89e8b67461dbecd56f9f6c22c57f8"
+  },
+  "sessile-oak.bin": {
+    "bytes": 15543621,
+    "sha256": "7a42061ce181c3407cfac628f54e8ae0fbefe361869b15650fa001a0e21de204"
+  },
+  "sitka-spruce.bin": {
+    "bytes": 19378413,
+    "sha256": "d83df7a4e047af81e6d6fc856e1c9f0925f471c14bed9ed5fef400de174d6f7d"
+  },
+  "hedgerow.bin": {
+    "bytes": 4869827,
+    "sha256": "10d18524570e504e6dbf732e42851603a569c363ebde3f0b49c91df6467105c8"
+  },
+  "hedgebank.bin": {
+    "bytes": 3721844,
+    "sha256": "d8a0b7a33d22ab1bd64a1ee29fd4b05bd50cd7e661019f5689b3fedce4f2d942"
+  },
+  "deadwood.bin": {
+    "bytes": 3092799,
+    "sha256": "3732477c2a0c7d3e2e10915cd505ef85e9dd36c9d56f7b2bde59a12307dd0129"
+  },
+  "regen.bin": {
+    "bytes": 2564472,
+    "sha256": "3f136675a695fa97a09ac18ef45fcf93ac75ed6714802d0da8495517d513f3a6"
+  }
+}

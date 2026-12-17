@@ -130,7 +130,7 @@ await withCase('pending-ready', () => 'hold', async ({ assets, build, release })
 });
 
 // ---- CORE genuinely fails while the pine group is still pending --------------------------------------------------------------
-await withCase('core-fail', (src) => (pineUriLens.has(src.length) ? 'hold' : 'fail'), async ({ assets, build }) => {
+await withCase('core-fail', (src) => (pineUriLens.has(src.length) ? 'hold' : 'fail'), async ({ assets, build, release }) => {
   await assets.whenCoreReady;
   ok(assets.ready === false && assets.failed === true && assets.pineState === 'pending',
     `failed: CORE decode failure recorded (failed=true) while pine is still ${assets.pineState}`);
@@ -145,12 +145,20 @@ await withCase('core-fail', (src) => (pineUriLens.has(src.length) ? 'hold' : 'fa
   ok(built.counts.contactShadows === V2.flatMap(idsOf).length + birchIds.size,
     `failed: contact shadows for the drawn procedural V2 + birch trees only (${built.counts.contactShadows})`);
   built.dispose();
+  release();
+  await assets.whenPineReady;
+  const later = build();
+  ok(later.coreState === 'failed' && V2.every(sp => species(later, sp).renderPath === 'procedural') &&
+    species(later, PINE).renderPath === 'asset' && drawState(later).assetBatches[PINE] > 0,
+    'pine recovers independently while CORE remains failed');
+  later.dispose();
 });
 
 // ---- Static guard: the scene cache key separates pending / failed / ready, so each transition rebuilds exactly once -------
 const adapterSrc = readFileSync(join(dir, 'adapter.js'), 'utf8');
 ok(/primitives\.assets\.ready \? 'assets' : primitives\.assets\.failed \? 'core-failed' : 'core-pending'/.test(adapterSrc) &&
-  /\/\/ Ready -> the realistic models; failure -> the procedural safety net/.test(adapterSrc) && !/if \(ok\) rebuildForReadiness\(\)/.test(adapterSrc),
-  'adapter: the scene key carries core-pending / core-failed / assets, and a CORE failure now rebuilds (once) instead of being ignored');
+  /await Promise\.all\(names\.map/.test(adapterSrc) && /if \(active\(\)\) failLoading\(error\)/.test(adapterSrc) &&
+  /drawNow\(\);\s+revealWhenDrawn\(\);/.test(adapterSrc) && !adapterSrc.includes('rebuildForReadiness'),
+  'adapter keeps distinct CORE states, waits for all required groups, reports failure and reveals after drawing');
 
 console.log(`TREE-READINESS-NO-FLASH PASS: ${passed} assertions`);

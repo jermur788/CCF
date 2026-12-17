@@ -30,6 +30,7 @@
 //   page's rank-toggle intent (no engine call, no time step, the frame untouched), Shift+T toggles tags only while inspecting, the
 //   light / tag / spread / wire controls, hover readout, and an exact restore on close (badges, overlay, controls). Click points
 //   are fixed fixture pixels independent of picking; Shift+T aimed at a text field never toggles the tags.
+import { browserPacks } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -1580,6 +1581,7 @@ const frameOf = (revision, extra = {}) => {
 const bmodel = T.buildTurntableModel({ racks: [{ areaId: 'MA-R1', label: 'MA-R1', items: r1 }, { areaId: 'MA-R2', label: 'MA-R2', items: r2 }],
   competition: { targetTreeId: cropId, topFive } }, cropId);
 
+browserPacks(FakeRenderer);
 const A = await import(adapterUrl);
 const a = A.createView25dRenderer();
 const intents = [];

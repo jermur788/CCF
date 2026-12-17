@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setImmediate as flush } from 'node:timers/promises';
+import { browserPacks } from '../shared/woodland-packs.mjs';
 import { registerHooks } from 'node:module';
 import { Matrix4, OrthographicCamera, Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import { assertTreeTransform } from '../view25d-assets/assert-tree-transform.mjs';
@@ -601,18 +602,27 @@ const oakV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen-l
   globalThis.document = { ...evt, createElement: element, getElementById: () => null };
   globalThis.getComputedStyle = (x) => x.style;
   const mocks = installMockImages(() => 'hold');
+  const io = browserPacks(FakeRenderer, { images: true, fail: ['deadwood'] });
   const A = await import(adapterUrl + '?case=oak5-adapter');
   const a = A.createView25dRenderer();
   a.mount(element(), { initialFrame: dwFrame });
+  await flush();
+  const q0 = A.getActiveView25dDiagnostics();
+  ok(q0.renderCount === 0 && !q0.counts && !q0.assets, 'held images leave the first frame undrawn');
   await mocks.release('core');
   await mocks.release('pine');
+  await mocks.release('paths');
+  const q1 = A.getActiveView25dDiagnostics();
+  ok(q1.renderCount === 0 && !q1.counts && !q1.assets, 'no partial stand while tree images are parked');
   await mocks.release('trees');
   const q2 = A.getActiveView25dDiagnostics();
+  ok(q2.renderCount === 1 && q2.assets.ready && q2.assets.trees.state === 'ready', 'one complete first draw');
   const tier = q2.assetTierOf('OAK-DW-L1');
   ok(q2.oak.draws === 'pass5' && q2.oak.forms.interior === 1 && q2.oak.forms.open === 0 && q2.oak.openRule.openCrownMaxStretch === G.OPEN_OAK_MAX_CROWN_STRETCH &&
     tier && tier.speciesId === OAK && tier.growthForm === 'interior' && tier.lod === 0 && tier.source === PINS.interior[0],
     `mounted adapter: diagnostics.oak reports pass5 and drawn tier ${JSON.stringify(tier)}`);
   a.destroy();
+  io.restore();
   await mocks.release('packs');
   await mocks.release('paths');
   hook.deregister();

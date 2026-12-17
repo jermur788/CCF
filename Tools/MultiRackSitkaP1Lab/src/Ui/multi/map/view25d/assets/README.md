@@ -3,20 +3,17 @@
 The Angled 2.5D Stand View draws Sitka spruce, sessile oak and European beech (living trees, fresh stumps, snags and
 fallen logs) from geometry and textures converted **offline** from the owner-supplied `CCF_Woodland_Asset_Pack_V2`.
 
-Nothing in this folder is loaded at runtime. The UI host serves only explicitly registered modules
-(`SitkaP1.Ui.csproj` embedded resources + the `MultiRoutes.cs` allow-list), so copying GLB/PNG files here would do
-nothing. Instead `pack-assets.py` writes a generated block at the end of `../geometry.js`:
+The original converters still produce canonical blocks offline. Their provenance hashes and
+carry pins describe those expanded blocks. Each converter now uses `binary_packs.py` to read
+and write them losslessly as metadata in the JS module and raw bytes in `../packs/*.bin`.
+Run `python3 -I -B binary_packs.py` here to check both modules and their
+`*-packs-provenance.json` size and SHA-256 records. The converter refuses a lossy round trip.
 
-```
-// ==== BEGIN GENERATED ASSET PAYLOAD (...) ==== //
-const ASSET_PAYLOAD_META = {...};             // models, primitives, reference dimensions, buffer views
-const ASSET_PAYLOAD_BLOB_BASE64 = [...].join('');   // one packed binary (uint16 positions/uvs, int8 normals, uint16 indices)
-const ASSET_PAYLOAD_TEXTURES = {...};         // data:image/png;base64 URIs for the textures the renderer samples
-// ==== END GENERATED ASSET PAYLOAD ==== //
-```
-
-`geometry.js` decodes the blob once per page with `atob` (no `fetch`, no object URLs, no new imports or routes) and
-decodes each texture from its `data:` URI with an `Image`. Never edit the generated block by hand.
+Each pack starts with the original mesh bytes. The generated MESH ranges are half-open offsets
+in the canonical mesh buffer. A texture descriptor gives its pack, byte offset, length and MIME
+type. The three realistic tree species have separate packs. Oak and beech also supply the
+surround. New pack names require a matching UI route and embedded resource. Older conversion
+notes below refer to the expanded offline representation and the source passes at that time.
 
 ## Stand trees: close-up LOD0 only (2026-12-11)
 

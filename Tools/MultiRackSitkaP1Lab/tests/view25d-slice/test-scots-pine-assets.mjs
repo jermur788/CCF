@@ -12,8 +12,8 @@
 // - pick proxies still cover every pine tree; pine deadwood stays procedural; rebuild is deterministic and the shared
 //   pine GPU resources are released exactly once.
 // In Node there is no Image decoder, so assets are geometry-only (untextured) and ready synchronously.
+import { failPack } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { assertTreeTransform } from '../view25d-assets/assert-tree-transform.mjs';
 import {
   ASSET_SPECIES,
@@ -122,16 +122,13 @@ ok(sitkaRealBark.name === 'asset-sitka-spruce-realistic-bark' && sitkaRealBark.v
 // The retained V2 LIVING fallback (used if the TREES block fails to decode) keeps its exact V2 materials and geometry: force
 // a TREES decode failure in a fresh module instance and check the V2 living Sitka as the original oracle did.
 {
-  const treesProv = JSON.parse(readFileSync(new URL('../../src/Ui/multi/map/view25d/assets/trees-provenance.json', import.meta.url), 'utf8'));
-  const treesB64 = 4 * Math.ceil(treesProv.output.binaryBlobBytes / 3);
-  const realAtob = globalThis.atob;
-  globalThis.atob = (s) => { if (s.length === treesB64) throw new Error('forced TREES decode failure'); return realAtob(s); };
+  const restore = failPack('sitka-spruce', 'forced TREES decode failure');
   let fb;
   try {
     const Gf = await import('../../src/Ui/multi/map/view25d/geometry.js?case=v2-living-fallback');
     fb = Gf.createAssetPrimitives();
   } finally {
-    globalThis.atob = realAtob;
+    restore();
   }
   const v2Living = fb.modelFor('sitka-spruce', 'mature');
   const v2Bark = v2Living.primitives.find((p) => p.texture === 'sitka-spruce-bark').material;
