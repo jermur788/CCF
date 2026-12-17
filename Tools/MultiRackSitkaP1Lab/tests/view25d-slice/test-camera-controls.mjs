@@ -9,6 +9,7 @@
 //      mark, middle press / drag / wheel-notch does nothing, the wheel zooms and never scrolls the page, WASD / arrows glide
 //      camera-relative and frame-rate independently, are claimed before the page's `w` only in scope, and are ignored while
 //      typing, with a modal open, with modifiers or out of scope; N / S / E / W pans clamp to the pan limits; destroy cleans up.
+import { browserPacks } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -196,6 +197,7 @@ const baseFrame = { areaId: 'MA-R', sceneRevision: 1, mapMode: 'tree', overlay: 
     groundElevations: [], planted: [], deadwoodLogs: [], items }] };
 const intents = [];
 const quickMarks = [];
+browserPacks(FakeRenderer);
 const A = await import(adapterUrl + '?mounted');
 const a = A.createView25dRenderer();
 const host = element('div');

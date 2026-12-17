@@ -7,7 +7,8 @@
 //      everything and the rebuild draws V2, ground and pine from the supplied assets;
 //   B. pine JPEG decode failure: V2 + ground still become ready (renderPath asset); pine stays hidden with the failure
 //      recorded for pine only;
-//   C. pine payload (atob) failure: V2 + ground unaffected; pine hidden, 'unavailable', error in pine diagnostics.
+//   C. pine payload (read) failure: V2 + ground unaffected; pine hidden, 'unavailable', error in pine diagnostics.
+import { failPack } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -24,7 +25,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const GEOMETRY = '../../src/Ui/multi/map/view25d/geometry.js';
 const PINE = 'scots-pine';
 const pineProv = JSON.parse(readFileSync(join(here, '../../src/Ui/multi/map/view25d/assets/pine-provenance.json'), 'utf8'));
-const PINE_BLOB_B64_LENGTH = 4 * Math.ceil(pineProv.output.binaryBlobBytes / 3);
 // Pine JPEG data: URI lengths (playtest fixes: the realistic Sitka / oak / beech bark in CORE is JPEG too, so case B fails
 // only the pine JPEGs, identified exactly as test-scots-pine-adapter-readiness.mjs does, never every JPEG).
 const PINE_JPEG_URI_LENGTHS = new Set(pineProv.embeddedTextures.filter((t) => t.mime === 'image/jpeg')
@@ -165,14 +165,10 @@ await withCase('jpeg-fail', { fail: (src) => src.startsWith('data:image/jpeg') &
   built.dispose();
 });
 
-// C. Pine payload decode throws (atob fails only for the pine blob).
-const realAtob = globalThis.atob;
-globalThis.atob = (s) => {
-  if (typeof s === 'string' && s.length === PINE_BLOB_B64_LENGTH) throw new Error('injected pine blob failure');
-  return realAtob(s);
-};
+// C. Pine payload decode throws (read fails only for the pine blob).
+const restore = failPack('pine', 'injected pine blob failure');
 try {
-  await withCase('pine-atob', {}, async ({ assets, build }) => {
+  await withCase('pine-read', {}, async ({ assets, build }) => {
     const settledOk = await assets.whenReady;
     const diag = assets.diagnostics();
     ok(settledOk === true && assets.ready && assets.settled && !assets.hasSpecies(PINE) && assets.hasSpecies('sitka-spruce'),
@@ -188,7 +184,7 @@ try {
     built.dispose();
   });
 } finally {
-  globalThis.atob = realAtob;
+  restore();
 }
 
 // D. The reverse: V2 + ground textures fail (every non-pine PNG), pine textures load. V2 and ground keep their existing

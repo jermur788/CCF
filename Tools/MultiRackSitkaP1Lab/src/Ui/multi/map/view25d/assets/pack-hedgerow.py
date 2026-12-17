@@ -10,6 +10,7 @@ import importlib.util
 import json
 import math
 import os
+import runpy
 from pathlib import Path
 import sys
 
@@ -148,7 +149,9 @@ def main():
     root = args.workshop
     block = pack(root / 'exports' if (root / 'exports').is_dir() else root).encode()
     path = Path(HERE).parent / 'geometry.js'
-    old = path.read_bytes()
+    # Isolated Python (-I) excludes the script directory from sys.path.
+    binary = runpy.run_path(os.path.join(os.path.dirname(__file__), 'binary_packs.py'))
+    old = binary['read'](path).encode()
     if old.count(BEGIN_MARK.encode()) != 1 or old.count(END_MARK.encode()) != 1:
         sys.exit('Expected exactly one HEDGEROW payload')
     start = old.index(BEGIN_MARK.encode())
@@ -157,7 +160,7 @@ def main():
     if block != old[start:end]:
         if args.check:
             sys.exit('Stale HEDGEROW payload')
-        path.write_bytes(old[:start] + block + old[end:])
+        binary['generate'](path, (old[:start] + block + old[end:]).decode())
     print('PASS')
 
 

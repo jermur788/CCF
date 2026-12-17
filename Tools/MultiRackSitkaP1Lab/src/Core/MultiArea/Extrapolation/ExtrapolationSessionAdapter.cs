@@ -71,6 +71,10 @@ internal static class ExtrapolationSessionAdapter
             || cleared.Any(strip => InStrip(strip, x, z));
 
         int year = view.Source.EcologicalYear;
+        // The saved Work Plan ledger excludes natural losses and genesis clearance. An execution can
+        // include a rack with no Fells, so only actual Fell records establish a previous thinning.
+        var previouslyThinned = view.Events.SelectMany(e => e.Areas).SelectMany(a => a.Fells)
+            .Where(fell => fell.EcologicalYear < year).Select(fell => fell.AreaId).ToHashSet(StringComparer.Ordinal);
         var areas = view.Areas.Select(area =>
         {
             var pending = FellIds(view.Pending, area.AreaId);
@@ -99,7 +103,10 @@ internal static class ExtrapolationSessionAdapter
                         : ExtrapolationPruneOrder.None,
                 })
                 .ToArray();
-            return new ExtrapolationAreaSnapshot(area.AreaId, area.AreaHa, Array.AsReadOnly(stems));
+            return new ExtrapolationAreaSnapshot(area.AreaId, area.AreaHa, Array.AsReadOnly(stems))
+            {
+                HasEarlierFell = previouslyThinned.Contains(area.AreaId),
+            };
         }).ToArray();
         return new ExtrapolationInput(year, sourceAreaId, Array.AsReadOnly(targetAreaIds.ToArray()), Array.AsReadOnly(areas));
     }

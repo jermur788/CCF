@@ -7,7 +7,7 @@ import { hooks, state } from '../../src/Ui/multi/store.js';
 // it a little after an edit sent at the same moment, which is the order that gave the unexpected 409s in the browser.
 export function competitionRaceRig(t) {
   const node = () => ({
-    value: '', checked: false, hidden: false, disabled: false, open: false, textContent: '', dataset: {}, style: { setProperty() {} },
+    children: [], childNodes: [], parentElement: {}, value: '', checked: false, hidden: false, disabled: false, open: false, textContent: '', dataset: {}, style: { setProperty() {} },
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
     append() {}, replaceChildren() {}, setAttribute() {}, removeAttribute() {}, addEventListener() {}, focus() {}, scrollIntoView() {},
     getAttribute: () => null, hasAttribute: () => false, querySelector: () => null, querySelectorAll: () => [], closest: () => null,

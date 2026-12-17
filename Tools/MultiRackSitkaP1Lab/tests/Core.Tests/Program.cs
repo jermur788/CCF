@@ -478,6 +478,7 @@ JayWindstormsPart2Tests.Register();
 Phase2A2Tests.Register(scratch);
 SenescencePart2Tests.Register();
 CustomWoodlandPart2Tests.Register();
+CustomWoodlandSpeciesTests.Register();
 CustomWoodlandRepair1Tests.Register();
 CustomWoodlandRepair2Tests.Register();
 WoodlandSummaryTests.Register();

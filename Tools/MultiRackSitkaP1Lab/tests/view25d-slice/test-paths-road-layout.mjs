@@ -29,6 +29,7 @@
 // - diagnostics (F4): pending, failed, ready-empty and fully blocked layers report drawn = false and zero drawn output,
 //   checked against the actual scene meshes; a decode-failure stub keeps the scene working; per-build / per-mount disposal.
 // Numeric checks are tolerance based where stated (float32 vertex storage: 1e-4 m).
+import { failPack } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import {
@@ -1274,12 +1275,11 @@ ok(bp.state === 'ready' && noDrawn(bp) && sceneMeshes(blockedBuild, 'paths-road:
 blockedBuild.dispose();
 
 // 11. A decode failure leaves an 'unavailable' stub: the scene still builds and trees are unaffected.
-const realAtob = globalThis.atob;
-globalThis.atob = () => { throw new Error('simulated decode failure'); };
+const restore = failPack('pathroad', 'simulated decode failure');
 // decodePathsRoadPayload is cached after its first success in this process, so exercise the stub path through a fresh import.
 const fresh = await import('../../src/Ui/multi/map/view25d/paths-road.js?decode-failure');
 const stub = fresh.createPathsRoadAssets();
-globalThis.atob = realAtob;
+restore();
 ok(!stub.available && stub.state === 'unavailable' && /simulated decode failure/.test(stub.error) && stub.diagnostics().displayOnly === true,
   `decode failure -> unavailable stub ("${stub.error}")`);
 const realPr = primitives.pathsRoad;

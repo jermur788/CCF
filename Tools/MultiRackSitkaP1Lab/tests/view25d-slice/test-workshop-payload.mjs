@@ -4,6 +4,7 @@
 // of its bytes in the whole file); decoded models match the provenance triangle counts; material semantics (OPAQUE /
 // MASK 0.45, sidedness) and the texture-set mapping (brash = deadwood limbs + brash cards) are preserved; the runtime uses no
 // fetch / object URL / loader. When the locked workshop folders are present, the pins are compared with their SHA256SUMS.
+import { generatedSource } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -21,7 +22,7 @@ function ok(cond, msg) {
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const here = dirname(fileURLToPath(import.meta.url));
 const view25d = join(here, '../../src/Ui/multi/map/view25d');
-const geometry = readFileSync(join(view25d, 'geometry.js'), 'utf8');
+const geometry = generatedSource('geometry.js');
 const prov = (f) => JSON.parse(readFileSync(join(view25d, 'assets', f), 'utf8'));
 const block = (name) => {
   const begin = geometry.indexOf('// ==== BEGIN GENERATED ' + name + ' PAYLOAD');

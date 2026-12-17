@@ -3,6 +3,7 @@
 // static checks guard the generated asset payload and the "no JS forestry / expiry maths" rule.
 // Usage: node tests/view25d-management-graphics/test-mg-units.mjs   (from Tools/MultiRackSitkaP1Lab)
 'use strict';
+import { generatedSource } from '../shared/woodland-packs.mjs';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -23,7 +24,7 @@ function ok(cond, msg) {
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 
 // ---- static guards -------------------------------------------------------------------------------------------------------
-const geoSrc = readFileSync(join(view25d, 'geometry.js'), 'utf8');
+const geoSrc = generatedSource('geometry.js');
 const adapterSrc = readFileSync(join(view25d, 'adapter.js'), 'utf8');
 const begin = geoSrc.indexOf('// ==== BEGIN GENERATED ASSET PAYLOAD');
 const endMarker = '// ==== END GENERATED ASSET PAYLOAD ==== //';

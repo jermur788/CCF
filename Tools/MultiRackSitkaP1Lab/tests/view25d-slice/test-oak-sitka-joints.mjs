@@ -69,33 +69,31 @@ for (const [speciesId, form, count] of forms) {
   checkRing(trunk, crown, 0, joint, count);
   layer.setHidden(null);
 
-  const model = buildTurntableModel({ items }, records[0].treeId);
-  const inspection = createInspectionLayer({ model, assetRecords: layer.records, modelFor: shared.assets.modelFor });
+  const topFive = [records[1], records[3]].map(r => ({ treeId: r.treeId }));
+  const model = buildTurntableModel({ items, competition: { targetTreeId: records[0].treeId, topFive } }, records[0].treeId);
+  const inspection = createInspectionLayer({ model, proposedIds: topFive.map(t => t.treeId), assetRecords: layer.records, modelFor: shared.assets.modelFor });
   inspection.setFaded([records[3].treeId]);
   const copies = (root, geometry) => root.children.filter((m) => m.geometry === geometry && m.count > 0);
   checkRing(copies(inspection.group, trunk.geometry)[0], copies(inspection.group, crown.geometry)[0], 0, joint, count);
-  const ghosts = copies(inspection.ghostScene, trunk.geometry);
-  assert.equal(ghosts.length, 2, 'near neighbour and compacted distant copy');
-  for (const root of [inspection.ghostScene, inspection.ghostIdScene, inspection.ghostTrunkScene]) {
-    const stems = copies(root, trunk.geometry);
-    assert.equal(stems.length, 2);
-    const seen = new Set();
-    for (const stem of stems) {
-      const matrix = new Matrix4();
-      stem.getMatrixAt(0, matrix);
-      const record = records.find((r) => r.trunkMatrix[14] === matrix.elements[14]);
-      assert.ok(record === records[1] || record === records[3]);
-      seen.add(record.treeId);
-      const fit = { morphTargetInfluences: [0, 0, 0] };
-      stem.getMorphAt(0, fit);
-      assert.deepEqual(fit.morphTargetInfluences, record.stemMorph.morphTargetInfluences.map(Math.fround));
-    }
-    assert.equal(seen.size, 2);
+  const [stems] = copies(inspection.ghostScene, trunk.geometry);
+  assert.equal(stems.count, 2, 'near and distant draft rivals');
+  const seen = new Set();
+  for (let i = 0; i < stems.count; i++) {
+    const matrix = new Matrix4();
+    stems.getMatrixAt(i, matrix);
+    const record = records.find(r => r.trunkMatrix[14] === matrix.elements[14]);
+    assert.ok(record === records[1] || record === records[3]);
+    seen.add(record.treeId);
+    const fit = { morphTargetInfluences: [0, 0, 0] };
+    stems.getMorphAt(i, fit);
+    assert.deepEqual(fit.morphTargetInfluences, record.stemMorph.morphTargetInfluences.map(Math.fround));
+    checkRing(stems, copies(inspection.ghostScene, crown.geometry)[0], i, joint, count);
   }
+  assert.equal(seen.size, 2);
   inspection.dispose();
 }
 assert.ok(unmorphed > 1, 'fixture detects detached stems without the fit');
-assert.equal(checks, 30);
+assert.equal(checks, 40);
 built.dispose();
 shared.dispose();
 console.log('STEM JOINTS PASS: ' + checks + ' rings, maximum gap ' + maxGap.toFixed(6) + ' m, unfitted ' + unmorphed.toFixed(3) + ' m');

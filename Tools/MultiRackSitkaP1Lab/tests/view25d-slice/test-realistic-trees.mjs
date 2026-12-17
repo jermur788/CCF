@@ -15,6 +15,7 @@
 //   DBH, crown base and crown radius exactly (per-form references for Sitka), the trunk foot sits on the drawn ground;
 // - draw calls: aliased art variants (the oak interior form) share one bucket group; each Sitka form is its own group;
 // - disposal: every realistic geometry, material and texture is released exactly once.
+import { generatedSource, failPack } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -34,7 +35,7 @@ const dir = join(here, '../../src/Ui/multi/map/view25d/');
 const GEOMETRY = '../../src/Ui/multi/map/view25d/geometry.js';
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const prov = JSON.parse(readFileSync(join(dir, 'assets/trees-provenance.json'), 'utf8'));
-const geometryText = readFileSync(join(dir, 'geometry.js'), 'utf8');
+const geometryText = generatedSource('geometry.js');
 const SPECIES = ['sitka-spruce', 'sessile-oak', 'beech'];
 const VARIANTS = ['mature', 'dominant', 'suppressed'];
 // Sitka Pass 7 per growth form (art variant): display references from manifest and stem sections.
@@ -268,13 +269,11 @@ ok(SPECIES.every((sp) => pending.speciesReady(sp) && pending.livingDrawSource(sp
 pending.dispose();
 
 // ---- 7. TREES decode failure falls back to the V2 living models -------------------------------------------------------
-const treesB64 = 4 * Math.ceil(prov.output.binaryBlobBytes / 3);
-const realAtob = globalThis.atob;
-globalThis.atob = (s) => { if (s.length === treesB64) throw new Error('injected trees atob'); return realAtob(s); };
-const G4 = await import(GEOMETRY + '?case=atob');
+const restore = failPack('sitka-spruce', 'injected trees read');
+const G4 = await import(GEOMETRY + '?case=read');
 let fallback;
-try { fallback = G4.createAssetPrimitives(); } finally { globalThis.atob = realAtob; }
-ok(fallback.diagnostics().trees.state === 'unavailable' && /injected trees atob/.test(fallback.diagnostics().trees.error) &&
+try { fallback = G4.createAssetPrimitives(); } finally { restore(); }
+ok(fallback.diagnostics().trees.state === 'unavailable' && /injected trees read/.test(fallback.diagnostics().trees.error) &&
   fallback.modelFor('sitka-spruce', 'mature').triangles === 11522 && fallback.modelFor('sitka-spruce', 'mature').lod === 0 && SPECIES.every((sp) => fallback.speciesReady(sp) && fallback.livingDrawSource(sp) === 'v2') &&
   fallback.sitkaDrawSource() === 'v2-fallback',
   'a TREES decode failure keeps the V2 living models (Sitka LOD0 11,522 triangles) and every species stays drawable');

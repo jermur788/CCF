@@ -7,9 +7,10 @@
 // - Drawing: sibling group 'surround-hedgerow-trees', Spring Hawthorn LOD0, the shared oak / beech on the stand trees'
 //   single LOD0 model at every distance (close-up only, 2026-12-11), exact ground contact (authored origins preserved),
 //   non-pickable / presentationOnly / displayOnly / castShadow false / zero simulated trees;
-// - Fallback on pending, payload atob failure, and hawthorn texture decode failure (stylised broadleaf trees stay visible);
+// - Atomic first draw, fallback on binary pack failure or hawthorn texture decode failure (stylised broadleaf trees stay visible);
 // - Mounted adapter lifecycle: stand switch disposes only per-footprint instanced meshes; destroy (x2) disposes every shared
 //   geometry / material / texture exactly once; remount -> destroy leaves zero leaks.
+import { browserPacks, generatedSource } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -38,7 +39,7 @@ const targets = [
   { key: 'hawthorn-bark', sha256: '47361ceb39619ed296b23762c91a8a1d59e95d02344b02429e09056069ca48af' },
   { key: 'hawthorn-foliage', sha256: 'c4863435eefc01857e71c5905c6dd4f6362c9e563204fd60a937481725a7ecc3' },
 ];
-const geometryText = readFileSync(join(view25d, 'geometry.js'), 'utf8');
+const geometryText = generatedSource('geometry.js');
 
 const G = await import(geometryUrl);
 const S = await import(surroundUrl);
@@ -319,7 +320,6 @@ const standB = [{ ...rectArea('MA-S1', 300, 100, 60), items: [treeItem('MA-S1-00
 const frameOf = (areas, rev) => ({ areaId: areas[0].areaId, sceneRevision: rev, mapMode: 'tree', selection: null, draftIds: [], visibleAreas: areas });
 
 const hawthornUriLens = new Set(Object.values(payload.textureMeta).map(t => t.uriBytes));
-const hedgerowBlobB64 = 4 * Math.ceil(payload.binaryBytes / 3);
 
 const disposeCounts = new Map();
 const watch = (o) => {
@@ -356,6 +356,7 @@ const reachable = (group) => {
       await flush();
     }
   };
+  const io = browserPacks(FakeRenderer, { images: true });
   const A = await import(adapterUrl + '?case=lifecycle');
   const a = A.createView25dRenderer();
   a.mount(element(), { initialFrame: frameOf(standA, 1) });
@@ -366,14 +367,13 @@ const reachable = (group) => {
   const broadleafMeshes = (g) => g.children.filter((c) => /^surround-tree-/.test(c.name));
   const willowMesh = (g) => g.children.find((c) => c.name === 'surround-willow');
 
-  ok(Boolean(surroundChild()) && !hedgerowChild() && broadleafMeshes(surroundChild()).every((m) => m.visible === true) &&
-    A.getActiveView25dDiagnostics().hedgerowTrees.drawn === false && A.getActiveView25dDiagnostics().hedgerowTrees.fallback === true,
-    'pending textures: stylised broadleaf fallback stays visible in surround, sibling hedgerow group absent (never empty)');
-
+  ok(!lastScene && A.getActiveView25dDiagnostics().renderCount === 0 && !A.getActiveView25dDiagnostics().counts,
+    'held textures leave the entire first scene undrawn');
   await drain();
   const gS1 = surroundChild();
   const gH1 = hedgerowChild();
   const d1 = A.getActiveView25dDiagnostics();
+  ok(d1.renderCount === 1 && d1.assets.ready, 'one complete draw includes the stand and both hedge layers');
   ok(Boolean(gH1) && lastScene.children.filter((o) => o.name === 'surround').length === 1 &&
     broadleafMeshes(gS1).every((m) => m.visible === false) && willowMesh(gS1).visible === true &&
     d1.hedgerowTrees.drawn === true && d1.hedgerowTrees.simulatedTrees === 0 &&
@@ -411,6 +411,7 @@ const reachable = (group) => {
 
   // Remount -> destroy (cached images attach immediately; fresh per-mount GPU resources disposed once).
   a.mount(element(), { initialFrame: frameOf(standA, 3) });
+  await flush();
   await drain();
   const gH3 = hedgerowChild();
   ok(Boolean(gH3) && gH3 !== gH2, 'remount: fresh sibling hedgerow-trees group mounted');
@@ -420,36 +421,40 @@ const reachable = (group) => {
   ok(all3.every((o) => disposeCounts.get(o) === 0), `remount: all ${all3.length} fresh GPU resources live`);
   a.destroy();
   ok(all3.every((o) => disposeCounts.get(o) === 1), `remount -> destroy: all ${all3.length} GPU resources released exactly once`);
+  io.restore();
 }
 
-// 4b. Injected HEDGEROW payload atob failure -> graceful fallback to stylised broadleaf trees, stand unaffected
+// 4b. Injected HEDGEROW binary pack failure -> graceful fallback to stylised broadleaf trees, stand unaffected
 {
-  const realAtob = globalThis.atob;
-  globalThis.atob = (s) => { if (s.length === hedgerowBlobB64) throw new Error('injected hedgerow atob'); return realAtob(s); };
+  const failed = ['hedgerow'];
+  const io = browserPacks(FakeRenderer, { fail: failed });
   globalThis.Image = class {
     constructor() { this.onload = null; this.onerror = null; this.width = 4; this.height = 4; }
     set src(s) { this._s = s; queueMicrotask(() => this.onload && this.onload()); }
     get src() { return this._s; }
     decode() { return Promise.resolve(); }
   };
-  const A = await import(adapterUrl + '?case=atob-fail');
+  const A = await import(adapterUrl + '?case=fetch-fail');
   const a = A.createView25dRenderer();
-  try {
-    a.mount(element(), { initialFrame: frameOf(standA, 1) });
-  } finally {
-    globalThis.atob = realAtob;
-  }
+  a.mount(element(), { initialFrame: frameOf(standA, 1) });
   await flush();
   await flush();
   const d = A.getActiveView25dDiagnostics();
   const gS = lastScene.children.find((o) => o.name === 'surround');
-  ok(d.hedgerow.state === 'unavailable' && /injected hedgerow atob/.test(d.hedgerow.error) &&
+  ok(d.hedgerow.state === 'unavailable' && /hedgerow.*503/.test(d.hedgerow.error) &&
     d.hedgerowTrees.drawn === false && d.hedgerowTrees.fallback === true &&
     !lastScene.children.some((o) => o.name === 'surround-hedgerow-trees') &&
     gS.children.filter((c) => /^surround-tree-/.test(c.name)).every((m) => m.visible === true) &&
     d.assets.ready === true && d.counts.living === 2,
-    'payload atob failure: hedgerow unavailable, stylised broadleaf fallback stays visible, stand + CORE unaffected');
+    'binary pack failure: hedgerow unavailable, stylised broadleaf fallback stays visible, stand + CORE unaffected');
+  failed.length = 0;
+  const end = Date.now() + 5000;
+  while (!a.getDiagnostics().hedgerowTrees.drawn && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 20));
+  const recovered = a.getDiagnostics();
+  ok(recovered.hedgerow.state === 'ready' && recovered.hedgerowTrees.drawn && recovered.assets.ready && recovered.counts.living === 2 &&
+    io.requests.filter(name => name === 'hedgerow').length === 2, 'one retry restores the supplied hedgerow and keeps the stand');
   a.destroy();
+  io.restore();
 }
 
 // 4c. Injected hawthorn texture decode failure -> graceful fallback to stylised broadleaf trees, stand unaffected
@@ -463,6 +468,7 @@ const reachable = (group) => {
     get src() { return this._s; }
     decode() { return Promise.resolve(); }
   };
+  const io = browserPacks(FakeRenderer, { images: true });
   const A = await import(adapterUrl + '?case=tex-fail');
   const a = A.createView25dRenderer();
   a.mount(element(), { initialFrame: frameOf(standA, 1) });
@@ -478,6 +484,7 @@ const reachable = (group) => {
     d.assets.ready === true && d.counts.living === 2,
     'hawthorn texture failure: hedgerow failed, stylised broadleaf fallback stays visible, stand + CORE unaffected');
   a.destroy();
+  io.restore();
 }
 
 hook.deregister();

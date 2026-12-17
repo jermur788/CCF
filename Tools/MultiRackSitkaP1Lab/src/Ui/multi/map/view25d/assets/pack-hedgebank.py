@@ -13,6 +13,7 @@ import base64
 import importlib.util
 import json
 import os
+import runpy
 import struct
 import sys
 from pathlib import Path
@@ -275,7 +276,9 @@ def main():
         root = root / 'exports'
     block = render_block(*build(*read_inputs(root))).encode('ascii')
     path = Path(HERE).parent / 'geometry.js'
-    old = path.read_bytes()
+    # Isolated Python (-I) excludes the script directory from sys.path.
+    binary = runpy.run_path(os.path.join(os.path.dirname(__file__), 'binary_packs.py'))
+    old = binary['read'](path).encode()
     if old.count(BEGIN_MARK.encode()) != 1 or old.count(END_MARK.encode()) != 1:
         die('expected a single HEDGEBANK block')
     start = old.index(BEGIN_MARK.encode())
@@ -283,7 +286,7 @@ def main():
     if old[start:end] != block:
         if args.check:
             die('geometry.js HEDGEBANK payload differs')
-        path.write_bytes(old[:start] + block + old[end:])
+        binary['generate'](path, (old[:start] + block + old[end:]).decode())
     print('PASS HEDGEBANK', len(block), 'bytes', pa.sha256(block))
 
 

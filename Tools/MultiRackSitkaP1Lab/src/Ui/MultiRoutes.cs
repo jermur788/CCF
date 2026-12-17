@@ -73,10 +73,12 @@ internal sealed partial class PlayerApi
         ("multi/dialogs/woodland-inspection.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.dialogs.woodland-inspection.js")),
         ("multi/dom.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.dom.js")),
         ("multi/main.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.main.js")),
+        ("multi/walk.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.walk.js")),
         ("multi/map/contract.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.contract.js")),
         ("multi/map/minimap.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.minimap.js")),
         ("multi/map/map-key.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.map-key.js")),
         ("multi/map/view25d/adapter.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.adapter.js")),
+        ("multi/map/view25d/packs.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.packs.js")),
         ("multi/map/view25d/geometry.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.geometry.js")),
         ("multi/map/view25d/paths-road.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.paths-road.js")),
         ("multi/map/view25d/surround.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.surround.js")),
@@ -201,6 +203,14 @@ internal sealed partial class PlayerApi
         routes.Add("multi.css", new("GET", context => WriteAssetAsync(context, MultiPageCss, "text/css; charset=utf-8")));
         foreach (var (route, asset) in MultiPageModules)
             routes.Add(route, new("GET", context => WriteAssetAsync(context, asset, "text/javascript; charset=utf-8")));
+        const string packPrefix = "SitkaP1.Ui.multi.map.view25d.packs.";
+        foreach (string resource in typeof(PlayerApi).Assembly.GetManifestResourceNames())
+        {
+            if (!resource.StartsWith(packPrefix, StringComparison.Ordinal) || !resource.EndsWith(".bin", StringComparison.Ordinal)) continue;
+            var bytes = new Lazy<byte[]>(() => MultiEmbeddedAsset(resource));
+            routes.Add("multi/map/view25d/packs/" + resource[packPrefix.Length..],
+                new("GET", context => WriteAssetAsync(context, bytes.Value, "application/octet-stream")));
+        }
         foreach (var (route, asset) in MultiArtAssets)
             routes.Add(route, new("GET", context => WriteAssetAsync(context, asset, "image/png")));
         foreach (var (route, asset, contentType) in MultiIntroAssets)
@@ -291,6 +301,7 @@ internal sealed partial class PlayerApi
         // Extend Treatment (extrapolation Part 2): read-only preview and one atomic Accept into Work Plan (MultiApi.ExtendTreatment.cs).
         AddExtendTreatmentRoutes();
         AddQuickMarkRoutes();
+        AddUnityBridgeRoutes(); // Keep last so the lease covers every registered POST, including single-area commands.
     }
 
     private static MultiAreaCommandResult RefusableMulti(MultiSessionState state, Func<MultiAreaCommandResult> command)

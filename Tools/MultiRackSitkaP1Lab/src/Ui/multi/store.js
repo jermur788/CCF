@@ -57,7 +57,7 @@
       icon: '❖',
       label: 'Regeneration',
       shortDesc: 'Light, soil moisture, seedlings, planting, shelters & undergrowth',
-      defaultOverlay: 'light',
+      defaultOverlay: 'off',
       tools: ['tree', 'cell', 'plant', 'spot'],
       legendKeys: ['seedlings', 'pine-recruit', 'native-recruit', 'moisture-zones', 'plant', 'shelter-active', 'shelter-expired', 'spot-clear', 'clear-undergrowth', 'browse'],
       extensionSlots: [
@@ -560,14 +560,14 @@
     planProjectionKey: null,
     planProjectionRequest: 0,
     planProjectionError: null,
-    planProjectionFailedKey: null, // key whose read failed; retried only when the plan is reopened (F-005)
+    planProjectionFailedKey: null, // key whose read failed; retried on Re-read or when the plan is reopened (F-005)
     historyMode: 'overview', // 'overview' | 'year'
     historyTimeline: null,
     historyTimelineKey: null,
     historyTimelineRequest: 0,
     historyTimelineLoading: false,
     historyTimelineError: null,
-    historyTimelineFailedKey: null, // key whose read failed; retried only when History is reopened (F-005)
+    historyTimelineFailedKey: null, // key whose read failed; retried on Re-read or when History is reopened (F-005)
     // Phase 2A-2 Forest Maker & Multi-Lane UI state (presentation only; all forestry data from Core).
     singleLaneMode: false,
     standOverview: null,
@@ -601,12 +601,8 @@
     // UI & map controls: candidate filters (map halos per rack; Tab steps through them), the engine candidate
     // lists keyed by the root they were read from, the inspector's growth-history cache, the batch-prune quote cache and the 2.5D overhead snap.
     // All presentation state: every list, figure and eligibility comes from the engine.
-    rackFilters: new Map(),
-    get candidateFilter() {
-      if (!this.rackFilters.has(this.activeRackId)) this.rackFilters.set(this.activeRackId, { crop: false, habitat: false });
-      return this.rackFilters.get(this.activeRackId);
-    },
-    set candidateFilter(value) { this.rackFilters.set(this.activeRackId, value); },
+    // The switches follow the player. Only the active rack supplies rings and Tab targets.
+    candidateFilter: { crop: false, habitat: false },
     candidates: null, // { key, crop: [{ areaId, treeId }], habitat: [...] } | { key, refusal } | { pending: key }
     candidateRequest: 0,
     treeHistory: null, // { key, history } | { key, refusal } | { pending: key }
@@ -802,7 +798,7 @@
     state.sessionResets += 1;
     state.replacedSessionId = state.view?.sessionId;
     // The next view will initialise focus from its first rack, even if it reuses the old rack IDs.
-    state.rackFilters.clear();
+    state.candidateFilter = { crop: false, habitat: false };
     state.activeRackId = null;
     state.selected = {};
     state.selectedJuvenile = null;
@@ -1155,6 +1151,8 @@
 
   // S0c P4 hooks registry
   export const hooks = Object.seal({
+    checkWalk: null,
+    renderWalk: null,
     afterInspectionExit: null, // UI Redesign Slice 3: main.js returns to the Starting Menu after a survey opened from it
     clearCompetition: null,
     competitionTag: null,

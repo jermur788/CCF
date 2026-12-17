@@ -547,6 +547,8 @@
       </div>
 
       <div class="map-overlay ov-top-right">
+        <button type="button" class="ov-pill ov-btn" id="walk-rack" disabled aria-haspopup="dialog" aria-describedby="walk-reason">Walk This Rack in 3D</button>
+        <span class="sr-only" id="walk-reason"></span>
         <div class="ov-pill ov-panels" role="toolbar" aria-label="Panels">
           <button type="button" id="workplan-open" class="ov-btn panel-btn" aria-controls="pane-plan" title="Work Plan"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 3h7l4 4v14H7z"></path><path d="M14 3v4h4M10 12h5M10 16h5"></path></svg><span class="btn-title">Work Plan</span><span id="workplan-badge" class="panel-badge" hidden>0</span></button>
           <button type="button" id="history-open" class="ov-btn panel-btn history-open" aria-controls="history-drawer" aria-expanded="false" title="History"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg><span class="btn-title">History</span></button>
@@ -582,6 +584,10 @@
       <div class="map-overlay ov-top-centre">
         <p id="tutorial-prompt" class="ov-pill tutorial-prompt" role="status" hidden></p>
         <div id="alert" class="alert ov-alert" role="region" aria-label="Priority-ranked woodland alerts" tabindex="-1"></div>
+        <div id="walk-banner" class="ov-pill" hidden>
+          <span id="walk-result"></span>
+          <button type="button" id="walk-dismiss" aria-label="Dismiss walk notice">×</button>
+        </div>
         <p id="map-status" class="map-status ov-pill" hidden></p>
       </div>
 
@@ -626,11 +632,6 @@
               <p id="overlay-scout-label" class="pop-label">Scouting</p>
               <button type="button" id="cand-crop-toggle" class="pop-switch cand-toggle cand-crop" aria-pressed="false"><span class="pop-switch-text">Show Crop Candidates</span><span class="pop-switch-knob" aria-hidden="true"></span></button>
               <button type="button" id="cand-habitat-toggle" class="pop-switch cand-toggle cand-habitat" aria-pressed="false"><span class="pop-switch-text">Show Habitat Candidates</span><span class="pop-switch-knob" aria-hidden="true"></span></button>
-            </div>
-            <div id="overlay-view-section" class="pop-section" role="group" aria-labelledby="overlay-view-label">
-              <p id="overlay-view-label" class="pop-label">Racks shown</p>
-              <button type="button" id="lane-mode-toggle" class="lane-mode-toggle rack-view-toggle" aria-pressed="false" aria-keyshortcuts="M" aria-label="Single-rack view" hidden><span class="lv-seg lv-single">Single rack</span><span class="lv-seg lv-adjacent">All racks</span></button>
-              <p id="lane-view-note" class="pop-empty" hidden>This woodland has one rack, so it is always shown on its own.</p>
             </div>
             <!-- Inspect in the stand: floor light under the inspected Crop Tree (main.js inspectFloorLight; view only). -->
             <div id="overlay-inspect-section" class="pop-section" role="group" aria-labelledby="overlay-inspect-label">
@@ -702,11 +703,7 @@
           </div>
         </div>
       </div>
-      <!-- Crop Tree inspection inside the 2.5D stand view (display only). main.js shows this one compact pill (what is inspected
-           and Close) while the stand camera is flown onto the selected Crop Tree; the stand view frames the trees below it, so it
-           never covers the Crop Tree or its competitors. No view toggle or control panel: the wheel zooms, Shift + T toggles the tags and
-           the floor light is chosen in Overlays. Wave 2: the panels round the map stay live (Add to Fell plan, Crop Tree marks, competitor
-           ticks); Esc or Close returns to the stand view at once. -->
+      <!-- Display controls use the live stand camera. The page still owns marking and the Fell plan. -->
       <section id="crop-inspect-bar" class="map-overlay ov-inspect" aria-labelledby="crop-inspect-heading" hidden>
         <div class="ov-pill crop-inspect-pill">
           <h2 id="crop-inspect-heading" class="crop-inspect-heading">Inspecting <span id="crop-inspect-subject"></span></h2>
@@ -714,6 +711,24 @@
           <button type="button" id="crop-inspect-close" class="crop-inspect-close" aria-keyshortcuts="Escape" aria-label="Close the inspection and return to the stand view (Escape)" title="Close and return to the stand view (Esc)">Close</button>
         </div>
         <p id="crop-inspect-context" class="ov-pill crop-inspect-note crop-inspect-context" hidden></p>
+      </section>
+      <section id="branch-controls" class="map-overlay ov-pill branch-controls" aria-label="Stand Inspection display">
+        <label for="branch-spread">Spread <output for="branch-spread" id="branch-spread-value">1.0×</output></label>
+        <input id="branch-spread" type="range" min="1" max="3" step="0.1" value="1" aria-description="1× shows the recorded positions. Spread changes only the drawing.">
+        <label for="branch-radius">Neighbour radius <output for="branch-radius" id="branch-radius-value">8 m</output></label>
+        <input id="branch-radius" type="range" min="5" max="10" step="0.5" value="8">
+        <label><input id="branch-stumps" type="checkbox" checked> Show stumps</label>
+        <label for="branch-height">Stump height <output for="branch-height" id="branch-height-value">1.0 m</output></label>
+        <input id="branch-height" type="range" min="0" max="3" step="0.1" value="1">
+        <div class="branch-presets">
+          <button type="button" class="secondary small" id="branch-ground">Ground</button>
+          <button type="button" class="secondary small" id="branch-metre">1 m</button>
+        </div>
+        <label><input id="branch-rings" type="checkbox" checked> Crown rings</label>
+        <div class="branch-presets" aria-label="Candidates" role="group">
+          <button type="button" class="secondary small" id="branch-crop" aria-pressed="false" aria-label="Show Crop candidates">Crop</button>
+          <button type="button" class="secondary small" id="branch-habitat" aria-pressed="false" aria-label="Show Habitat candidates">Habitat</button>
+        </div>
       </section>
       <p id="map-note" class="sr-only"></p>
     </div>
@@ -827,26 +842,24 @@
 
       <!-- Planted sapling (PJ) inspector in Select Tree mode: shows Queue 8-year Shelter when living and unsheltered. -->
       <section id="juvenile-panel" class="panel drawer-panel" aria-labelledby="pj-heading" hidden>
-        <div class="ref-head">
-          <div class="ref-id">
-            <p class="ref-top"><span class="eyebrow">Planted sapling (PJ)</span> <span id="pj-area" class="tag"></span></p>
-            <div class="ref-title">
-              <h2 id="pj-heading" tabindex="-1"><span id="pj-id" class="mono"></span></h2>
-            </div>
-          </div>
-          <button type="button" id="pj-close" class="close-inspect" aria-keyshortcuts="Escape" title="Close sapling inspection (Esc)"><span aria-hidden="true">×</span> Close sapling</button>
+        <div class="pj-head">
+          <span class="pj-badge">Planted Sapling · <span id="pj-area"></span></span>
+          <button type="button" id="pj-close" class="close-inspect" aria-keyshortcuts="Escape" title="Close sapling inspection (Esc)"><span aria-hidden="true">×</span> Close</button>
         </div>
-        <p id="pj-summary" class="ref-sub"></p>
-        <dl id="pj-facts" class="pairs insp-facts"></dl>
-        <div id="pj-shelter-box" class="prune-box">
-          <p class="prune-head"><span class="eyebrow">Browse shelter</span> <strong id="pj-shelter-state"></strong></p>
-          <p id="pj-shelter-detail" class="prune-status"></p>
-          <p id="pj-shelter-expired" class="shelter-state-expired" data-shelter-state="expired" hidden><svg class="btn-icon" data-btn-icon="ccf-action-shelter-expired" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-shelter-expired" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Expired Shelter</span> <span class="shelter-state-note">map state only · not an action</span></p>
+        <h2 id="pj-heading" tabindex="-1"><span id="pj-id"></span> · <span id="pj-species"></span></h2>
+        <p id="pj-summary"></p>
+        <dl id="pj-facts"></dl>
+        <dl id="pj-assessment"></dl>
+        <div id="pj-shelter-box">
+          <h3>Browse Shelter</h3>
+          <strong id="pj-shelter-state" class="pj-badge"></strong>
+          <p id="pj-shelter-detail"></p>
+          <p id="pj-shelter-note"></p>
+          <p id="pj-shelter-expired" class="shelter-state-expired" data-shelter-state="expired" hidden><svg class="btn-icon" data-btn-icon="ccf-action-shelter-expired" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-shelter-expired" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Expired Shelter</span><span class="shelter-state-note"></span></p>
           <p class="prune-actions">
             <button type="button" id="pj-shelter-add" class="primary small" hidden><svg class="btn-icon" data-btn-icon="ccf-action-shelter" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-shelter" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Queue 8-year Shelter</span></button>
             <button type="button" id="pj-shelter-remove" class="secondary small" hidden><svg class="btn-icon" data-btn-icon="ccf-action-shelter" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-shelter" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Remove pending shelter</span></button>
           </p>
-          <p id="pj-shelter-note" class="small-note"></p>
         </div>
       </section>
 
@@ -870,6 +883,12 @@
             </div>
             <p id="insp-summary" class="ref-sub"></p>
             <dl id="insp-key" class="key-facts"></dl>
+            <!-- The engine's recorded DBH checkpoints of this tree: simulation start, each thinning, now. -->
+            <section id="insp-growth" class="insp-growth" aria-labelledby="insp-growth-heading" hidden>
+              <h3 id="insp-growth-heading" class="eyebrow">Diameter growth</h3>
+              <ol id="insp-growth-list" class="growth-list"></ol>
+              <p id="insp-growth-note" class="small-note"></p>
+            </section>
             <!-- Engine marteloscope reading of the selected living tree: stem form class, crown position and defect note. -->
             <p id="insp-form" class="insp-form" hidden></p>
             <p class="mark-actions"><button type="button" id="crop-button" class="link-button small-link crop-action"></button>
@@ -916,12 +935,6 @@
               </p>
               <p id="prune-why" class="small-note prune-why"></p>
             </div>
-            <!-- The engine's recorded DBH checkpoints of this tree: simulation start, each thinning, now. -->
-            <section id="insp-growth" class="insp-growth" aria-labelledby="insp-growth-heading" hidden>
-              <h3 id="insp-growth-heading" class="eyebrow">Diameter growth</h3>
-              <ol id="insp-growth-list" class="growth-list"></ol>
-              <p id="insp-growth-note" class="small-note"></p>
-            </section>
             <p id="insp-approved-note" class="note small-note" hidden>This tree is in the approved plan. Cancel the approved plan to change it.</p>
           </section>
 
@@ -1023,6 +1036,7 @@
 
     <section id="pane-rack" class="pane" aria-labelledby="rack-heading">
       <div class="rack-heading"><h2 id="rack-heading">Rack</h2><span>Q / E · Switch rack</span></div>
+      <p class="rack-help">Rack overview &amp; 3D walk — click any tree to mark or manage it on the Tree tab</p>
       <div id="rack-selector" role="group" aria-label="Active rack"></div>
       <div id="rack-readings"></div>
     </section>
@@ -1071,6 +1085,10 @@
           <p><button type="button" id="readout-reread" class="small">Re-read current state</button></p>
         </div>
         <div id="plan-sheet-body" class="plan-sheet-body">
+          <section id="walk-changes" hidden>
+            <h3>Draft changes from your 3D walk</h3>
+            <ul id="walk-marks"></ul>
+          </section>
           <p id="quick-mark-done" role="status" hidden></p>
           <section id="quick-mark" aria-label="Quick-Mark preview" hidden>
             <div class="quick-mark-scopes" role="group" aria-label="Preview scope">
@@ -1288,7 +1306,7 @@
           <output id="inspect-contrast-value" class="setting-value" for="inspect-contrast-range">60%</output>
           <button type="button" id="inspect-contrast-reset" class="secondary small">Reset to default</button>
         </span>
-        <p id="inspect-contrast-note" class="small-note">How strongly the background trees fade in Stand Inspection, so your Crop Tree and its competitors stand out.</p>
+        <p id="inspect-contrast-note" class="small-note">How strongly a rival fades when you tick it for felling in Stand Inspection.</p>
       </div>
       <!-- Slice 3: Keyboard shortcuts (also the ? key) and, while a woodland is open, Money On / Off. The Money button opens the
            same confirmation as Woodland details: switching starts a fresh Year-0 session, and the player is asked first. -->
@@ -1777,5 +1795,14 @@
 </dialog>
 
 <noscript><p class="noscript">This page needs JavaScript to talk to the local session process.</p></noscript>
+<dialog id="walk-dialog" aria-labelledby="walk-title" aria-describedby="walk-status">
+  <h2 id="walk-title"></h2>
+  <p id="walk-status" role="status" aria-atomic="true"></p>
+  <div class="actions">
+    <button type="button" class="secondary" id="walk-back" hidden>Back to management</button>
+    <button type="button" id="walk-continue" hidden>Walk without marking</button>
+    <button type="button" id="walk-cancel">Unlock &amp; Cancel Walk</button>
+  </div>
+</dialog>
 </body>
 </html>

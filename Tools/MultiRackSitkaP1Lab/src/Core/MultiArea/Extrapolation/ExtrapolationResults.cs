@@ -147,7 +147,7 @@ internal sealed record ProposedHabitatTree(string TreeId, double DbhCm, double D
 /// <summary>What a proposed removal is for.</summary>
 internal enum RemovalKind
 {
-    /// <summary>A competitor removed within the release radius of a proposed Crop Tree.</summary>
+    /// <summary>A competitor removed within the release radius of an existing or proposed Crop Tree.</summary>
     CompetitorRelease = 0,
 
     /// <summary>A removal away from Crop Trees, matching the source's general thinning.</summary>

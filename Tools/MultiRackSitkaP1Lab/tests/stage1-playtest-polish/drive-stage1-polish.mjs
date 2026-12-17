@@ -9,7 +9,7 @@
 //   R4 Step 3 / 4: the highlighted Tree tab keeps its visible gold outline ring and screen-reader cue with no "Next" tag;
 //      the combined Crop and Overlays step follows.
 //   R5 Overlays: the × (aria-label "Close overlays") closes the card, as do Esc, an outside click on the map and Overlays
-//      again; Crop / Habitat switches are independent (store and aria-pressed agree); no Prev / Next stepper in the
+//      again; Crop / Habitat switches are exclusive (store and aria-pressed agree); no Prev / Next stepper in the
 //      page; Tab and Shift+Tab with a candidate switch on (card open, focus on the switch) step through that list only and
 //      never move focus; with both switches off, Tab moves focus as before.
 //   R6 Stage 1 flow: after the Crop Tree is marked the competitor list is highlighted first, Add to Fell plan only once a
@@ -28,7 +28,7 @@ import { join, resolve } from 'node:path';
 const { chromium, chromiumVersion, makeScratch, maskUrl, pageProblems, pause, until, withServer } = await import('../tutorial-flow-fix/harness.mjs');
 
 // The shared harness starts Chromium with --disable-gpu, so the 2.5D stand view never draws (no WebGL2) and the map, its
-// zoom buttons and Tab cycling are inert. This driver opens its page the same way but with headless software WebGL2
+// zoom buttons and Tab cycling are inert. This driver opens its page the same way but with headless WebGL2
 // (ANGLE SwiftShader, as tests/view25d-management-graphics/mg-cdp.mjs does), so the stand view is really there.
 async function connect(url) {
   const socket = new WebSocket(url);
@@ -50,7 +50,7 @@ async function connect(url) {
 async function withPage(scratch, width, height, tag, url, work, out) {
   const profile = join(scratch, tag + '-profile');
   const browser = spawn(chromium, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage',
-    '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1', '--use-gl=angle', '--use-angle=swiftshader',
+    '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1', '--use-gl=angle', '--use-angle=' + (process.env.CCF_ANGLE || 'swiftshader'),
     '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', `--window-size=${width},${height}`, '--remote-debugging-port=0',
     '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
   const exited = new Promise((done) => browser.once('exit', done));
@@ -269,13 +269,14 @@ async function runViewport(scratch, width, height) {
     await click('#start-guided');
     await wait(`!document.documentElement.classList.contains('busy') && document.getElementById('year-value').textContent === '0'`, 'starter woodland', 60000);
     await h.waitStep('camera');
+    await wait("document.querySelector('.view25d-canvas') && !document.querySelector('.view25d-veil')", 'stand revealed', 60000);
     await idle();
     await pause(600);
     await h.cardFit();
     const webgl = await js(`(() => { const host = document.getElementById('view25d-host'); return { standView: Boolean(host && !host.hidden && host.querySelector('canvas')),
       noWebglNotice: /WebGL2 is required/.test(document.body.textContent) }; })()`);
     info('stand view', webgl);
-    check('R0', webgl.standView && !webgl.noWebglNotice, 'the 2.5D stand view is drawn (software WebGL2)', webgl);
+    check('R0', webgl.standView && !webgl.noWebglNotice, 'the 2.5D stand view is drawn (WebGL2)', webgl);
     await h.continueStep('camera', 'observe');
 
     // ---- R1 fonts + card fit, on Step 2 (read step: Continue button), how and why opened for their text ---------------------
@@ -363,9 +364,10 @@ async function runViewport(scratch, width, height) {
       const overlaysCopy = await js(`(() => { document.getElementById('tutorial-show-how').click(); return document.getElementById('learn-step').textContent; })()`);
       check('R4', /Show Crop Candidates/.test(overlaysCopy) && /cycles candidate halos/.test(overlaysCopy), 'Step 4 is the Overlays (G) and candidate-halos step');
       check('R5', /Esc/.test(overlaysCopy) && /×/.test(overlaysCopy) && /click(ing)? outside/.test(overlaysCopy), 'Step 4 says Esc, × or clicking outside closes the box', overlaysCopy.slice(0, 120));
-      const progress = await js(`document.querySelector('#learn-step .tutorial-progress')?.textContent`);
+      const progress = await js(`(() => { const d = document.querySelector('#learn-step .tutorial-progress').dataset;
+        return 'Step ' + d.stepIndex + ' of ' + d.stepTotal; })()`);
       info('Step 4 progress line', progress);
-      check('R4', /Step 4 of 14/.test(progress || ''), 'the combined Crop step is Step 4 of 14', progress);
+      check('R4', /Step 4 of 12/.test(progress || ''), 'the combined Crop step is Step 4 of 12', progress);
 
       // ---- R5 Overlays card: ×, Esc, outside click, Overlays again ----------------------------------------------------------
       check('R5', await js(`!document.getElementById('cand-prev') && !document.getElementById('cand-next') && !document.getElementById('cand-stepper') && !/Next >|< Prev/.test(document.getElementById('overlays-panel').textContent)`),
@@ -400,7 +402,14 @@ async function runViewport(scratch, width, height) {
       await click('#overlays-toggle');
       check('R5', !(await open()), 'clicking Overlays again closes it');
 
-      // ---- R5 independent switches ----------------------------------------------------------------------------------
+      // The outside click can activate Rack 2. Follow the lesson back to Rack 1 for the candidate checks.
+      await click('[data-pane-button="rack"]');
+      await click('#rack-selector [data-rack-focus]');
+      await idle();
+      await click('[data-pane-button="tree"]');
+      await idle();
+
+      // ---- R5 exclusive switches ----------------------------------------------------------------------------------
       await click('#overlays-toggle');
       const filterState = () => js(`import(new URL('multi/store.js', location.href)).then((m) => ({ store: { ...m.state.candidateFilter },
         crop: document.getElementById('cand-crop-toggle').getAttribute('aria-pressed'), habitat: document.getElementById('cand-habitat-toggle').getAttribute('aria-pressed') }))`);
@@ -409,10 +418,10 @@ async function runViewport(scratch, width, height) {
       check('R5', f.store.crop === true && f.store.habitat === false && f.crop === 'true' && f.habitat === 'false', 'Show Crop Candidates on: Habitat off (store and switches agree)', f);
       await click('#cand-habitat-toggle');
       f = await filterState();
-      check('R5', f.store.crop === true && f.store.habitat === true && f.crop === 'true' && f.habitat === 'true', 'both candidate lists can be shown at once', f);
-      await click('#cand-habitat-toggle');
+      check('R5', f.store.crop === false && f.store.habitat === true && f.crop === 'false' && f.habitat === 'true', 'Habitat switches Crop off', f);
+      await click('#cand-crop-toggle');
       f = await filterState();
-      check('R5', f.store.crop === true && f.store.habitat === false && f.crop === 'true' && f.habitat === 'false', 'turning Habitat off leaves Crop on', f);
+      check('R5', f.store.crop === true && f.store.habitat === false && f.crop === 'true' && f.habitat === 'false', 'Crop switches Habitat off', f);
       await wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.candidates && Array.isArray(m.state.candidates.crop) && m.selectedId())`, 'candidates read and first candidate selected', 20000);
 
       // ---- R5 Tab with the card open and focus on the switch: candidates only, focus stays ------------------------------------
@@ -536,21 +545,22 @@ async function runViewport(scratch, width, height) {
       await click('#habitat-button');
       await idle();
       // Visit the Habitat Tree and close Stand Inspection before the fast release.
-      await h.waitStep('inspect', 30000);
+      await h.waitStep('rack1-framework', 30000);
       await h.cardFit();
       await wait(`!document.getElementById('crop-inspect-open').hidden`, 'Inspect in the stand button', 15000);
       await h.key('i', { code: 'KeyI', vk: 73 });
-      await wait("document.getElementById('tutorial-next')?.checkVisibility()", 'inspection card held');
-      await h.waitStep('inspect');
+      await wait("!document.getElementById('crop-inspect-bar').hidden", 'optional inspection');
+      await h.waitStep('rack1-framework');
       await h.key('Escape', { code: 'Escape', vk: 27 });
-      await h.waitStep('rack1-first-release');
-      await h.key('t', { code: 'KeyT', vk: 84 });
+      await h.waitStep('rack1-framework');
+      await wait("document.getElementById('crop-inspect-bar').hidden", 'inspection closed');
+      if (!(await h.store('m.state.overheadView'))) await h.key('t', { code: 'KeyT', vk: 84 });
       await pause(400);
       await h.cardFit();
       const wave = await h.highlight();
       const waveCopy = await js(`document.getElementById('learn-step').textContent`);
       check('R6', wave.length === 1 && wave[0] === '#overlays-toggle', 'wave1 with Habitat candidates still on highlights Overlays first', wave);
-      check('R6', /turn on Show Crop Candidates/.test(waveCopy) && /switch Habitat off/.test(waveCopy), 'wave1 explicitly asks to switch back to Crop Candidates', waveCopy.slice(0, 200));
+      check('R6', /turn on Show Crop Candidates/.test(waveCopy) && /Overhead/.test(waveCopy), 'Finish Rack 1 asks for Overhead and Crop candidates', waveCopy.slice(0, 200));
       await click('#overlays-toggle');
       await pause(250);
       await click('#cand-habitat-toggle');

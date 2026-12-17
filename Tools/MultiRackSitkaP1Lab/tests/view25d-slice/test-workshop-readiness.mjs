@@ -3,10 +3,11 @@
 //   A. images held: both packs 'pending', the stand keeps the existing paths; after release both 'ready' and drawn.
 //   B. deadwood texture decode failure: deadwood 'failed' (error recorded), regen / CORE / pine unaffected; stumps fall back.
 //   C. regen texture decode failure: regen 'failed', deadwood unaffected; saplings / shelters fall back.
-//   D. deadwood payload decode failure (atob): deadwood 'unavailable'; regen and CORE unaffected.
+//   D. deadwood payload decode failure (read): deadwood 'unavailable'; regen and CORE unaffected.
 //   E. disposal: every pack geometry / material / texture disposed exactly once (asset dispose called twice), a scene
 //      dispose never releases shared pack resources, and a texture completion after disposal changes nothing.
 // No case may log a console error.
+import { failPack } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -25,7 +26,6 @@ const geometryUrl = pathToFileURL(join(view25d, 'geometry.js')).href;
 const prov = (f) => JSON.parse(readFileSync(join(view25d, 'assets', f), 'utf8'));
 const deadwoodUris = new Set(prov('deadwood-provenance.json').embeddedTextures.map((t) => t.base64Bytes));
 const regenUris = new Set(prov('regen-provenance.json').embeddedTextures.map((t) => t.base64Bytes));
-const deadwoodBlobB64 = prov('deadwood-provenance.json').output.binaryBlobBase64Bytes;
 
 const consoleErrors = [];
 const realError = console.error;
@@ -62,16 +62,14 @@ const frame = { areaId: 'A', sceneRevision: 1, selection: null, draftIds: [], ov
 
 async function withCase(name, mode, run) {
   const mocks = installMockImages(mode);
-  const realAtob = globalThis.atob;
-  if (mode.atob) globalThis.atob = mode.atob(realAtob);
+  const restore = mode.fault ? failPack('deadwood', 'injected deadwood read') : () => {};
   try {
     const G = await import(geometryUrl + '?case=' + name);
     const prims = G.createSharedPrimitives();
-    globalThis.atob = realAtob;
     await run({ G, prims, release: mocks.release });
     prims.dispose();
   } finally {
-    globalThis.atob = realAtob;
+    restore();
     uninstall();
   }
 }
@@ -130,11 +128,11 @@ await withCase('regen-fail', { fail: (v) => regenUris.has(v.length) }, async ({ 
 });
 
 // D. Deadwood payload decode failure.
-await withCase('deadwood-atob', { atob: (real) => (s) => { if (s.length === deadwoodBlobB64) throw new Error('injected deadwood atob'); return real(s); } },
+await withCase('deadwood-read', { fault: true },
   async ({ G, prims }) => {
     const a = prims.assets;
     await a.whenReady;
-    ok(a.deadwoodPack.state === 'unavailable' && /injected deadwood atob/.test(a.deadwoodPack.error) && a.regenPack.state === 'ready' && a.ready === true &&
+    ok(a.deadwoodPack.state === 'unavailable' && /injected deadwood read/.test(a.deadwoodPack.error) && a.regenPack.state === 'ready' && a.ready === true &&
       a.diagnostics().deadwoodPack.state === 'unavailable',
       'D: a deadwood payload decode failure makes only that pack unavailable (diagnostics say so)');
     const b = G.buildStandScene(frame, prims);

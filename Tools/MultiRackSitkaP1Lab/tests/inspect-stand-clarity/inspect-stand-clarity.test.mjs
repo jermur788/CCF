@@ -6,7 +6,7 @@
 //   split rival coding (strength bands from the engine share / rank, natural crowns, rank-tinted lower trunks, floor
 //   lines, rank-coloured floor rings, overtopping callouts, no half-ring); persistent gold
 //   selected Crop Trees and quiet potential Crop / Habitat / large trees, ordinary trees as bark discs; the patch blow-up
-//   (1.6x default) with true-position marks; ring-dial micro-pills and DBH chips, Hover vs Ranked tags, de-overlapped above the bottom
+//   (1x default) with true-position marks; ring-dial micro-pills and DBH chips, Hover vs Ranked tags, de-overlapped above the bottom
 //   bar at 1920x1080 and 1280x720; Off / Light Map / Light + Sun Shafts drawn only from the engine light cells; Preview Fell.
 //   Repair 1 adds: the continuous blow-up edge, ranked selected Crop Trees keeping their gold marker, crown outlines from any
 //   camera angle (overhead included), click / hover on the crown actually drawn under the pointer (nearest of overlapping
@@ -24,12 +24,13 @@
 //   a foreground crown triangle over a rival's stem band (a bare stem still selects its tree).
 // HUD cleanup (2026-12-11) adds: no controls or notes added to the page's inspection pill (the big floating HUD is gone); Ranked
 //   tags (Shift+T) only on the Crop Tree and its 1-5 competitors; every other tree tagged only while the pointer is on its floor disc /
-//   stump (shown on enter, gone on leave); the floor light set from the page's Overlays menu (setCropInspectionLight); 1.6x spread.
+//   stump (shown on enter, gone on leave); the floor light set from the page's Overlays menu (setCropInspectionLight); 1x spread.
 // Part B mounts the real adapter (WebGLRenderer swapped for a stand-in, as test-instand-inspection.mjs) and drives it through
 //   its own pointer / key listeners and the controls it adds to a stand-in inspection bar: click Preview Fell sends only the
 //   page's rank-toggle intent (no engine call, no time step, the frame untouched), Shift+T toggles tags only while inspecting, the
 //   light / tag / spread / wire controls, hover readout, and an exact restore on close (badges, overlay, controls). Click points
 //   are fixed fixture pixels independent of picking; Shift+T aimed at a text field never toggles the tags.
+import { browserPacks } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -88,7 +89,8 @@ function standFixture() {
   const foliage = new MeshLambertMaterial({ name: 'asset-foliage', color: 0x3d6b4a, alphaTest: 0.45 });
   const assetModel = { primitives: [
     { geometry: barkGeo, material: bark, node: 'Trunk', role: 'bark' },
-    { geometry: crownGeo, material: foliage, node: 'Crown', role: 'foliage' },
+    { geometry: crownGeo, material: bark, node: 'Crown', role: 'bark' },
+    { geometry: new BoxGeometry(3, 3, 3), material: foliage, node: 'Crown', role: 'foliage' },
   ] };
   const rec = (treeId) => ({ treeId, speciesId: 'sitka-spruce', variant: 'mature', trunkMatrix: new Matrix4().makeTranslation(at(treeId).xM, 0, -at(treeId).zM).toArray(),
     crownMatrix: new Matrix4().makeTranslation(at(treeId).xM, 8, -at(treeId).zM).toArray(), barkColor: [0.9, 0.9, 0.9], foliageColor: [0.5, 0.7, 0.4] });
@@ -214,9 +216,9 @@ check('overlay shows rival dials and an overtopping callout without a Crop Top W
 });
 
 // ---- Selected Crop Trees and quiet potentials ------------------------------------------------------------------------------
-check('selected Crop Trees stay gold and solid; potential (candidate) trees get a bright solid unfilled ring (Wave 2); large trees stay quiet and dashed; ordinary trees are bark discs', () => {
+check('selected Crop Trees stay gold and solid; potential (candidate) trees get a bright solid unfilled ring (Wave 2); Crop hides ordinary and large rings', () => {
   const sets = T.inspectionTreeSets(model);
-  assert.ok(sets.solid.has('OC') && !sets.ghost.has('OC'), 'the nearby selected Crop Tree is drawn solid, never see-through');
+  assert.ok(sets.cuts.has('OC') && !sets.solid.has('OC') && !sets.felled.has('OC'), 'the nearby selected Crop Tree becomes a solid stump');
   const ctx = { cropTreeId: 'F', competitorRanks: new Map(model.competitors.map((c) => [c.treeId, c.rank])), ...candidates, focalDbhCm: 34 };
   assert.deepEqual(['F', 'R2', 'OC', 'HB', 'PC', 'PH', 'LG', 'OR'].map((id) => T.inspectRoleOf(at(id), ctx)),
     ['focal', 'rival', 'crop', 'habitat', 'potentialCrop', 'potentialHabitat', 'large', 'ordinary']);
@@ -232,8 +234,11 @@ check('selected Crop Trees stay gold and solid; potential (candidate) trees get 
     const fill = fillMat('inspection-footprint-' + role);
     assert.ok(!fill || fill.opacity === 0, role + ': no fill inside the ring');
   }
-  assert.ok(lineMat('inspection-rim-large').isLineDashedMaterial, 'large trees keep the quiet dashed rim');
-  assert.ok(all.some((o) => o.material && o.material.name === 'inspection-footprint-bark-disc'), 'ordinary neighbour: bark disc');
+  assert.ok(!lineMat('inspection-rim-large') && !layer.ringKeys.includes('large'), 'Crop hides large neighbours and their key');
+  const normal = openLayer(stand);
+  assert.ok(nodesOf(normal.group).some(o => o.material?.name === 'inspection-rim-large' && o.material.isLineDashedMaterial));
+  normal.dispose();
+  assert.ok(!lineMat('inspection-rim-ordinary'), 'Crop hides ordinary white neighbours');
   assert.equal(lineMat('inspection-rim-crop').color.getHexString(), 'f5d57a', 'gold rings for Crop Trees');
   const out = T.inspectOverlayMarkup({ items: layer.overlayItems(), project: projectFor(1920, 1080, 22), pxPerM: 22, viewport: VP1080, tagMode: 'hover' });
   const marker = (id) => out.markers.find((m) => m.treeId === id);
@@ -267,9 +272,9 @@ check('a selected Crop Tree that is also ranked 1-5 keeps both its gold crown ma
 
 // ---- Patch blow-up -----------------------------------------------------------------------------------------------------------
 check('patch blow-up: exactly 1.65x in the core (explicit factor), continuous and increasing through the 9.5 m edge, true at and beyond it', () => {
-  assert.equal(T.DEFAULT_BLOW_UP, 1.6, 'the default inspection spread is 1.6x');
-  assert.equal(model.neighbourRadiusM, 9.5);
-  const e = T.blowUpEdgesOf(model, 1.65);
+  assert.equal(T.DEFAULT_BLOW_UP, 1, 'the default inspection spread is 1x');
+  assert.equal(model.neighbourRadiusM, 8);
+  const e = T.blowUpEdgesOf(T.buildTurntableModel({ items, competition: report }, 'F', { neighbourRadiusM: 9.5 }), 1.65);
   // Expected values worked out by hand: the core runs to 0.75 x 9.5 = 7.125 m drawn (7.125 / 1.65 = 4.3182 m true), then a
   // straight line back to 9.5 m drawn at 9.5 m true; beyond that nothing moves.
   for (const [d, want] of [[0.5, 0.825], [2, 3.3], [4, 6.6], [4.3182, 7.125], [7, 8.3542], [9, 9.2708], [9.5, 9.5], [10, 10], [11, 11]]) {
@@ -314,9 +319,7 @@ check('layer at 1.65x: inspected trees drawn at their blown-up places with true-
   assert.equal(layer.stats().clarity.movedTrees, moved);
   // Trees in the way (beyond the radius) keep their true place; so do the outer floor rings and the racks.
   layer.setFaded(new Set(['FAR']));
-  const faded = [...nodesOf(layer.ghostScene)].filter((o) => o.isInstancedMesh && o.count > 0 && o.material.name.startsWith('inspection-ghost-colour'));
-  const fadedXs = faded.flatMap((m) => [...Array(m.count).keys()].map((i) => m.instanceMatrix.array[i * 16 + 12]));
-  assert.ok(fadedXs.includes(at('FAR').xM), 'a tree in the way is never moved');
+  assert.ok(layer.coveredTreeIds().has('FAR') && !layer.shiftOf('FAR') && !layer.stats().ghostTrees, 'blockers hidden in place');
   assert.ok(!pl.has('OUTC') && !pl.has('FAR'), 'only the inspected trees have a blown-up place');
   layer.dispose();
 });
@@ -873,9 +876,10 @@ check('R3-1: the inspection layer hands picking the drawn crown triangles (asset
   assert.ok(drawnMatrix(r1.crownMesh[0].geometry, r1.crownMesh[0].matrix), 'asset R1: the matrix it is drawn with (blown-up place included)');
   assert.equal(T.crownShapeOf(r1).kind, 'mesh');
   const r3 = layer.overlayItems().find((it) => it.treeId === 'R3');
-  assert.ok(Array.isArray(r3.crownMesh) && r3.crownMesh.length === 1 && r3.crownMesh[0].geometry === procCrown.geometry, 'procedural R3: its crown batch only');
-  assert.ok(drawnMatrix(procCrown.geometry, r3.crownMesh[0].matrix), 'procedural R3: the matrix it is drawn with');
-  assert.equal(r3.crownPoints, null, 'procedural R3 keeps its recorded-size outline');
+  assert.equal(r3.crownMesh, null, 'procedural canopy excluded from picking');
+  assert.ok(!drawn.some(m => m.geometry === procCrown.geometry), 'no procedural canopy drawn');
+  assert.ok(drawn.some(m => m.geometry === procTrunk.geometry), 'procedural stem stays');
+  assert.equal(r3.crownPoints, null);
   layer.dispose();
 });
 
@@ -956,9 +960,11 @@ const R4 = (() => {
   const crownTriangles = crownPrimitives.reduce((n, p) => n + p.geometry.getIndex().count / 3, 0);
   const ref = packed.reference;
   // trees: [{ id, x, z (map metres; scene z = -z), role: 'focal' | 'rival', scale, rotY }] -> the production layer, its overlay
-  // items and the truth meshes (crown parts as handed over, stems of the recorded DBH).
+  // items and the truth meshes (crown parts as handed over, the packed stems).
   // prims: the packed primitives the model offers (default all; a subset still goes through the same production layer).
-  const layerOf = (trees, blowUp, prims = primitives) => {
+  // Preserve the two-primitive exact ray regression independently of foliage filtering.
+  // Both triangulations stand in for wood here. The real wood-only case is checked separately.
+  const layerOf = (trees, blowUp, prims = primitives.map(p => ({ ...p, role: 'bark' }))) => {
     const items = trees.map((t) => {
       const s = t.scale || 1;
       return { treeId: t.id, label: t.id, xM: t.x, zM: t.z, speciesId: 'sitka-spruce', speciesLabel: 'Sitka spruce', elevationM: 0, heightM: ref.heightM * s,
@@ -966,7 +972,7 @@ const R4 = (() => {
     });
     const focal = trees.find((t) => t.role === 'focal').id;
     const topFive = trees.filter((t) => t.role === 'rival').map((t, i) => ({ treeId: t.id, sharePercent: 20 - i }));
-    const model = T.buildTurntableModel({ items, competition: { targetTreeId: focal, topFive } }, focal);
+    const model = T.buildTurntableModel({ items, competition: { targetTreeId: focal, topFive } }, focal, { neighbourRadiusM: 9.5 });
     const assetRecords = trees.map((t) => {
       const s = t.scale || 1;
       const m = new Matrix4().makeTranslation(t.x, 0, -t.z).multiply(new Matrix4().makeRotationY(t.rotY || 0)).multiply(new Matrix4().makeScale(s, s, s)).toArray();
@@ -986,9 +992,12 @@ const R4 = (() => {
         mesh.userData = { id: it.treeId, primitive: crownPrimitives.indexOf(prim) };
         meshes.push(mesh);
       }
-      const r = it.dbhCm / 200;
-      const stem = new Mesh(new CylinderGeometry(r, r, it.crownBaseM, 48), new MeshBasicMaterial());
-      stem.position.set(it.x, it.y + it.crownBaseM / 2, it.z);
+      // Cast against the actual packed trunk independently of the inspection's picking data.
+      const trunk = primitives.find(p => p.node === 'Trunk');
+      const record = assetRecords.find(r => r.treeId === it.treeId);
+      const stem = new Mesh(trunk.geometry, trunk.material);
+      stem.matrixAutoUpdate = false;
+      stem.matrix.fromArray(record.trunkMatrix).setPosition(it.x, it.y, it.z);
       stem.updateMatrixWorld(true);
       stem.userData = { id: it.treeId, stem: true };
       meshes.push(stem);
@@ -1029,6 +1038,18 @@ const R4 = (() => {
   const rimGap = (hull, x, y) => Math.min(...hull.map((p, i) => distSeg(x, y, { x0: p[0], y0: p[1], x1: hull[(i + 1) % hull.length][0], y1: hull[(i + 1) % hull.length][1] })));
   return { W, H, primitives, crownPrimitives, crownTriangles, ref, layerOf, cameraFrom, cameraAt, hitsAt, overlay, distSeg, rimGap };
 })();
+
+check('Packed Sitka at true position passes only real wood to drawing and picking', () => {
+  const { layer, items } = R4.layerOf([{ id: 'F', x: 0, z: 0, role: 'focal' }, { id: 'A', x: 3, z: 1, role: 'rival' }], 1, R4.primitives);
+  const wood = R4.crownPrimitives.filter(p => p.role === 'bark');
+  assert.equal(wood.length, 1);
+  for (const it of items) {
+    assert.equal(it.crownMesh.length, 1);
+    assert.equal(it.crownMesh[0].geometry, wood[0].geometry);
+  }
+  for (const p of R4.primitives) assert.equal(layer.group.children.some(o => o.geometry === p.geometry), p.role === 'bark');
+  layer.dispose();
+});
 
 check('R4-1 (a): the reviewer\'s packed Sitka fixture: the visible foreground crown F takes the click over the hidden rival A', () => {
   assert.equal(R4.crownPrimitives.length, 2);
@@ -1158,7 +1179,7 @@ check('R4-1 (b): randomised packed Sitka layouts (5 elevations incl. 43 degrees,
   console.log('  R4-1 (b) ' + JSON.stringify({ ...counts, firstHitPrimitive, nearbyTested, nearbyFirst }));
   assert.ok(counts.tested === 4000, counts.tested + ' pointer positions (full model)');
   assert.ok(counts.multi >= 300, 'rays meeting two or more trees: ' + counts.multi);
-  assert.deepEqual(firstHitPrimitive, [4, 2778], 'Pass 7 first hits in the original seeded sweep');
+  assert.deepEqual(firstHitPrimitive, [4, 2779], 'Pass 7 first hits with the packed trunk in the seeded sweep');
   assert.equal(nearbyTested, 480, '120 extra rays per exposed woody Crown hit');
   assert.ok(nearbyFirst.every((n) => n >= 50), 'at least 50 additional first hits per packed Crown primitive: ' + nearbyFirst.join(' / '));
   assert.ok(counts.seam + counts.subPixel <= counts.compared * 0.01, 'excluded seam / sub-pixel cases stay rare: ' + (counts.seam + counts.subPixel));
@@ -1261,13 +1282,13 @@ check('neighbours are hovered on their floor disc / stump only: the disc picks t
   const out = T.inspectOverlayMarkup({ items: layer.overlayItems(), project, pxPerM: 22, viewport: VP1080, tagMode: 'ranked' });
   const discs = out.targets.filter((t) => t.floorDisc);
   const items = layer.overlayItems().filter((i) => !i.outer);
-  const solid = (role) => role === 'focal' || role === 'rival' || role === 'crop';
+  const solid = (role) => role === 'focal' || role === 'rival';
   assert.equal(discs.length, items.filter((i) => !solid(i.role)).length, 'every see-through neighbour has a disc target');
   assert.ok(discs.length > 0 && out.targets.filter((t) => !t.floorDisc).every((t) => solid(t.role)), 'only the solid trees (Crop Tree, rivals, selected Crop Trees) keep crown / stem targets');
   const ordinary = items.find((i) => i.role === 'ordinary');
   const r = T.hoverDiscRadiusM(ordinary);
   assert.ok(near(r, Math.max(0.3, ordinary.dbhCm / 100)), 'ordinary tree: its bark disc radius (twice the stem diameter across)');
-  const centre = project(ordinary.x, ordinary.y, ordinary.z);
+  const centre = project(ordinary.x, ordinary.y + ordinary.cutHeight, ordinary.z);
   const onDisc = T.nearestTreeAt(discs, centre.x, centre.y);
   assert.equal(onDisc, ordinary.treeId, 'the pointer on its disc hovers it');
   const crown = project(ordinary.x, ordinary.y + ordinary.heightM * 0.8, ordinary.z);
@@ -1378,9 +1399,8 @@ check('floor light cells come only from the engine cells in the frame, whatever 
   }
   const undergrowth = { visibleAreas: [{ areaId: 'A1', overlayCells: lightCellGrid(C.x, C.z).map(({ lightIndex, colour, ...rest }) => ({ ...rest, brambleOpacity: '0.4' })) }] };
   assert.equal(T.lightCellsFor(undergrowth, model).length, 0, 'other overlays carry no light: nothing is guessed');
-  // Hand count: cell centres sit 1.25, 3.75, 6.25, 8.75 and 11.25 m either side of (50, 50); within 9.5 m are, per side of x,
-  // 4 + 3 + 3 + 1 rows on each side of z (x offsets 1.25 / 3.75 / 6.25 / 8.75): 2 x 2 x 11 = 44 of the 100.
-  assert.equal(T.lightCellsFor(lightFrame, model).length, 44);
+  // The 8 m circle contains 3 + 3 + 2 centres per quadrant.
+  assert.equal(T.lightCellsFor(lightFrame, model).length, 32);
   assert.equal(T.lightCellsFor({ visibleAreas: [] }, model).length, 0);
 });
 
@@ -1409,7 +1429,7 @@ check('Off / Light Map / Light + Sun Shafts: drawn only from the engine cells (c
   layer.setProgress(1);
   const shaftOpacities = nodesOf(layer.group).filter((o) => o.isMesh && /^inspection-sun-shaft-cell/.test(o.material.name)).map((o) => Number(o.material.opacity.toFixed(6))).sort();
   // Expected without the module's helpers: the six highest light indices of the in-patch cells, times the 0.12 beam strength.
-  const inPatch = lightCellGrid(C.x, C.z).filter((c) => Math.hypot(c.polygon[0].xm + 1.25 - C.x, c.polygon[0].zm + 1.25 - C.z) <= 9.5);
+  const inPatch = lightCellGrid(C.x, C.z).filter((c) => Math.hypot(c.polygon[0].xm + 1.25 - C.x, c.polygon[0].zm + 1.25 - C.z) <= 8);
   const want = inPatch.map((c) => c.lightIndex).sort((a, b) => b - a).slice(0, 6).map((li) => Number((0.12 * li).toFixed(6))).sort();
   assert.deepEqual(shaftOpacities, want, 'shafts stand on the brightest engine cells, strength = their engine light index');
   layer.dispose();
@@ -1434,10 +1454,11 @@ check('Preview Fell in the layer: the rival fades to a stump with a freed crown 
   assert.equal(c.links, 3, 'and no floor line');
   const all = nodesOf(layer.group);
   assert.ok(all.some((o) => o.isMesh && o.material.name === 'inspection-preview-stump') && all.some((o) => o.isLine && o.material.name === 'inspection-freed-crown'));
-  const felledIds = nodesOf(layer.ghostIdScene).filter((o) => o.isInstancedMesh && o.count > 0 && o.material.uniforms.uIsFar.value === 2);
-  assert.ok(felledIds.length > 0, 'the felled rival is drawn with the faint felled flag');
-  const composite = all.find((o) => o.name === 'inspection-ghost-composite');
-  assert.ok(composite.material.fragmentShader.includes('felledOf') && composite.material.uniforms.uFelledInterior.value < 0.5);
+  const draft = nodesOf(layer.ghostScene).filter(o => o.isInstancedMesh);
+  assert.deepEqual(draft.map(o => o.count), [1, 1], 'only wood of the ticked rival');
+  const composite = all.find(o => o.name === 'inspection-ghost-composite');
+  layer.setProgress(1);
+  assert.equal(composite.material.uniforms.uGhostOpacity.value, 0.08);
   assert.equal(layer.stats().ghostTrees, openLayer(stand, { blowUp: 1.65 }).stats().ghostTrees + 1, 'counted with the see-through copies');
   layer.dispose();
 });
@@ -1559,9 +1580,10 @@ const tr = (id, x, z, extra = {}) => ({ treeId: id, label: id, speciesId: 'downy
 const r1 = [];
 for (let i = 0; i < 25; i++) r1.push(tr('MA-R1-' + String(i + 1).padStart(4, '0'), 12 + (i % 5) * 6, 4 + Math.floor(i / 5) * 6));
 r1[14] = { ...r1[14], isCrop: true, heightM: 19 };
-r1[8] = { ...r1[8], heightM: 20.4 }; // MA-R1-0009, a near neighbour
+r1[8] = { ...r1[8], xM: 31, u: 31, heightM: 20.4 };
+r1[18] = { ...r1[18], xM: 31, u: 31 }; // MA-R1-0009, a near neighbour
 r1[13] = { ...r1[13], heightM: 21.3 }; // MA-R1-0014, competitor 1, taller than the Crop Tree
-const r2 = [tr('MA-R2-0001', 43, 16), tr('MA-R2-0002', 43, 10), tr('MA-R2-0003', 70, 30)];
+const r2 = [tr('MA-R2-0001', 43, 16), tr('MA-R2-0002', 41, 10), tr('MA-R2-0003', 70, 30)];
 const cells = lightCellGrid(36, 16);
 // As main.js builds a rack with the page overlay off and the candidate filters off: no painted overlayCells and no candidate
 // halos, but the engine light cells (inspectLightCells) and this rack's cached engine candidates (inspectCandidates).
@@ -1580,6 +1602,7 @@ const frameOf = (revision, extra = {}) => {
 const bmodel = T.buildTurntableModel({ racks: [{ areaId: 'MA-R1', label: 'MA-R1', items: r1 }, { areaId: 'MA-R2', label: 'MA-R2', items: r2 }],
   competition: { targetTreeId: cropId, topFive } }, cropId);
 
+browserPacks(FakeRenderer);
 const A = await import(adapterUrl);
 const a = A.createView25dRenderer();
 const intents = [];
@@ -1597,28 +1620,28 @@ const keyEvent = (key, extra = {}) => {
   return e;
 };
 const pressKey = (key, extra) => { const e = keyEvent(key, extra); for (const [type, fn] of windowListeners) if (type === 'keydown') fn(e); return e; };
-// Fixed pixels inside each rival crown in the 1600 x 900 fixture, independent of the picker's targets.
-const crownPoints = {
-  'MA-R1-0014': { x: 652, y: 375 },
-  'MA-R2-0001': { x: 957, y: 498 },
-  'MA-R1-0010': { x: 740, y: 563 },
-  'MA-R1-0020': { x: 860, y: 336 },
-};
+// Independent target on the recorded stem, below the missing canopy.
+function stemPoint(id) {
+  const tree = [...r1, ...r2].find(t => t.treeId === id);
+  const p = d().projectWorldToClient(tree.xM, 3, tree.zM);
+  return { x: p.clientX, y: p.clientY };
+}
 const click = (pt, pointerId) => {
   lastOf('pointerdown')({ button: 0, buttons: 1, clientX: pt.x, clientY: pt.y, pointerId });
   lastOf('pointerup')({ button: 0, buttons: 0, clientX: pt.x, clientY: pt.y, pointerId });
 };
 
-check('adapter: on normal entry (page overlay off, candidate filters off) it opens at 1.6x with the engine light cells and adds no HUD', () => {
+check('adapter: on normal entry (page overlay off, candidate filters off) it opens at 1x with the engine light cells and adds no HUD', () => {
   assert.ok(frame1.overlay === 'off' && frame1.candidateHalos.crop.length === 0 && frame1.visibleAreas.every((a) => a.overlayCells.length === 0), 'normal entry');
   const badgeBefore = badgesMesh() ? badgesMesh().instanceMatrix.array.slice() : null;
   globalThis.__badgeBefore = badgeBefore;
   assert.equal(a.openCropInspection({ model: bmodel, reducedMotion: true, prepare: false }), true);
   const st = a.getCropInspectionState();
-  assert.ok(st.phase === 'open' && st.blowUp === 1.6 && st.lightMode === 'map' && st.lightAvailable === true && st.tagMode === 'hover');
+  assert.ok(st.phase === 'open' && st.blowUp === 1 && st.lightMode === 'map' && st.lightAvailable === true && st.tagMode === 'hover');
   const ci = d().cropInspection;
-  assert.ok(ci.layer.clarity.movedTrees > 0 && ci.layer.clarity.lightCells > 0 && ci.layer.clarity.lightVisible && !ci.layer.clarity.shaftsVisible);
-  assert.ok(badgeBefore !== null && ci.badgesMoved > 0 && ci.badgesMoved === badgesMesh().count, `every ranked badge the stand draws follows its rival (${ci.badgesMoved} of ${badgesMesh().count} moved)`);
+  assert.ok(ci.layer.clarity.movedTrees === 0 && ci.layer.clarity.lightCells > 0 && ci.layer.clarity.lightVisible && !ci.layer.clarity.shaftsVisible);
+  assert.ok(badgeBefore !== null && ci.badgesMoved === 0);
+  assert.deepEqual(badgesMesh().instanceMatrix.array, badgeBefore, 'badges start at true positions');
   assert.equal(bar.nodes.length, 0, 'nothing is added to the page\'s inspection pill: no floating control panel, no key note');
   assert.ok(!bar.listeners.has('click'), 'no click listener on the pill (its only control is the page\'s own Close)');
   assert.ok(host.svg && ci.overlay.drawing && !/data-rim=/.test(host.svg.innerHTML));
@@ -1635,7 +1658,7 @@ check('adapter: a rival click previews Fell in this rack or selects the tree in 
   assert.equal(topFive.length, 4);
   for (const entry of topFive) {
     const rank = topFive.indexOf(entry) + 1;
-    const pt = crownPoints[entry.treeId];
+    const pt = stemPoint(entry.treeId);
     assert.ok(pt, 'a point inside the drawn crown of rival ' + rank);
     intents.length = 0;
     click(pt, 10 + rank);
@@ -1663,7 +1686,7 @@ await checkAsync('adapter: keys 1-5 stay the page\'s; a rival ticked from its dr
   // main.js sends both 1-5 and this rank-toggle intent to the same toggleCompetitorRank (real main.js dispatch is checked in
   // tests/time-safety-shortcuts, I01). Here the draft in the next frame comes from the adapter's own intent, not a fixture.
   intents.length = 0;
-  click(crownPoints['MA-R1-0014'], 30);
+  click(stemPoint('MA-R1-0014'), 30);
   assert.equal(intents.length, 1);
   a.render(frameOf(2, { draftIds: intents.filter((i) => i.kind === 'rank-toggle' && !i.pressed).map((i) => i.treeId) }));
   await flush();
@@ -1722,7 +1745,7 @@ check('adapter: the page\'s Overlays floor-light choice (setCropInspectionLight)
   assert.equal(a.setCropInspectionLight('nonsense'), false, 'an unknown mode is refused');
   a.setCropInspectionLight('map');
   assert.ok(a.getCropInspectionState().lightMode === 'map' && d().cropInspection.layer.clarity.lightVisible);
-  assert.ok(a.getCropInspectionState().blowUp === 1.6, 'spread stays at its default');
+  assert.ok(a.getCropInspectionState().blowUp === 1, 'spread stays at its default');
   assert.equal(bar.nodes.length, 0, 'still nothing added to the page');
 });
 
@@ -1745,7 +1768,7 @@ check('adapter: an ordinary neighbour is tagged only while the pointer is on its
 });
 
 check('adapter: hovering a tree shows its tag, crown footprint and readout (pointer cursor on rivals)', () => {
-  const pt = crownPoints['MA-R2-0001'];
+  const pt = stemPoint('MA-R2-0001');
   lastOf('pointermove')({ buttons: 0, clientX: pt.x, clientY: pt.y, pointerId: 9 });
   runFrames(performance.now());
   const st = a.getCropInspectionState();

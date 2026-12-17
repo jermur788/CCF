@@ -1,0 +1,225 @@
+// Run from the lab after a Release UI build. Supply an external screenshot directory.
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { withFreshServer, chromiumLaunchArgs, defaultChromiumExecutable } from '../shared/chromium-boot.mjs';
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const output = process.argv[2];
+assert.ok(output, 'provide a screenshot directory');
+await mkdir(output, { recursive: true });
+
+async function play({ url, baseUrl }, width, height) {
+  const bridgeUrl = baseUrl + 'api/unity-bridge/';
+  const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), args: chromiumLaunchArgs(width, height) });
+  const errors = [];
+  const page = await browser.newPage({ viewport: { width, height } });
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+  const shot = name => page.screenshot({ path: join(output, width + '-' + name + '.png') });
+  const click = selector => page.locator(selector).click();
+  const key = name => page.keyboard.press(name);
+  const text = (selector, part, timeout = 20000) => page.locator(selector).filter({ hasText: part }).waitFor({ timeout });
+  const walk = '#walk-rack';
+  const dialog = '#walk-dialog';
+  const origin = new URL(url).origin;
+  async function api(path, body, expected = 200) {
+    const response = await fetch(new URL(path, bridgeUrl), body === undefined ? {} : {
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const data = await response.json();
+    assert.equal(response.status, expected, path + ' ' + data.error?.code);
+    return data;
+  }
+  const snapshot = () => api('rack-snapshot?rack=1&bufferM=25');
+  const view = async () => (await api('../multi/view')).view;
+  async function edit(treeId) {
+    const before = await view();
+    const areaId = before.areas[1].areaId;
+    await page.evaluate(async ({ areaId, treeId }) => {
+      const commands = await import('./multi/commands.js');
+      commands.sendCropMark(areaId, treeId, true);
+    }, { areaId, treeId });
+    await page.waitForFunction(id => window.store.state.view.areas[1].cropTreeIds.includes(id), treeId);
+    assert.ok((await view()).areas[1].cropTreeIds.includes(treeId));
+  }
+  let messages = 0;
+  async function open(approved = false) {
+    if (!messages) {
+      await page.focus(walk);
+      await key('Enter');
+    } else await click(walk);
+    if (approved) {
+      await text('#walk-status', 'cannot add marks');
+      assert.equal(await page.evaluate(() => window.sent.length), messages);
+      await shot('approved');
+      await click('#walk-continue');
+    }
+    await page.waitForFunction(n => window.sent.length === n, ++messages);
+    assert.deepEqual(await page.evaluate(() => window.sent.at(-1)), { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex: 1 });
+    const registered = await api('walk');
+    assert.equal(registered.state, 'opening');
+    assert.equal(registered.rackIndex, 1);
+    assert.equal(registered.bufferM, 25);
+    await text('#walk-title', 'Opening Rack 2');
+    return registered;
+  }
+  async function lock() {
+    const { leaseId } = await api('lock', {});
+    await text('#walk-title', 'Walking Rack 2');
+    return leaseId;
+  }
+  async function returned(message, timeout) {
+    await text('#walk-banner', message, timeout);
+    assert.equal(await page.locator(dialog).isVisible(), false);
+    assert.ok(await page.evaluate(() => {
+      const banner = document.querySelector('#walk-banner').getBoundingClientRect();
+      return ['#map-status', '#tutorial-dock', '#side', '#inspector-toggle'].every(selector => {
+        const node = document.querySelector(selector);
+        if (!node.checkVisibility()) return true;
+        const rect = node.getBoundingClientRect();
+        return rect.right <= banner.left || rect.left >= banner.right || rect.bottom <= banner.top || rect.top >= banner.bottom;
+      });
+    }), 'walk banner clears the map status, tutorial and inspector');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'walk-rack');
+    assert.equal((await api('status')).locked, false);
+  }
+  const mark = async (leaseId, proposals) => {
+    const rack = await snapshot();
+    return api('proposals', { leaseId, fence: rack.fence, proposals });
+  };
+  try {
+    await page.goto(url);
+    for (let i = 0; i < 3; i++) await click('[data-intro-page="' + i + '"] [data-intro-next]');
+    await click('[data-intro-begin]');
+    await click('#start-guided');
+    await page.locator('#learn-step [data-tutorial-step="camera"]').waitFor();
+    await page.locator('#view25d-host canvas').waitFor();
+    await page.evaluate(async () => { window.store = await import('./multi/store.js'); });
+    await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 60000 });
+    await page.locator(walk).focus();
+    assert.ok(await page.evaluate(() => {
+      const bar = document.querySelector('.ov-top-right').getBoundingClientRect();
+      return document.querySelector('.ov-status').getBoundingClientRect().right < bar.left &&
+        bar.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth;
+    }), 'workspace bars fit');
+    await shot('tutorial');
+    for (const step of ['observe', 'trees', 'crop']) {
+      await click('#tutorial-continue');
+      await page.locator('#learn-step [data-tutorial-step="' + step + '"]').waitFor();
+    }
+    await click('[data-pane-button="rack"]');
+    await key('e');
+    await page.waitForFunction(() => window.store.rackIndex(window.store.state.areaId) === 1);
+    const before = await snapshot();
+    const ids = before.trees.filter(t => t.isLiving && !t.inBuffer).map(t => t.treeId);
+    await click(walk);
+    await text('#walk-banner', 'CCFSimulator.exe');
+    assert.deepEqual(await api('walk'), { state: 'idle' });
+    await shot('standalone');
+    await edit(ids[3]);
+    await click('#history-open');
+    assert.ok(await page.locator(walk).isDisabled());
+    await click('#history-close');
+    await page.evaluate(() => {
+      window.sent = [];
+      window.chrome.webview = { postMessage: value => window.sent.push(value) };
+    });
+    await open();
+    await key('Escape');
+    await key('q');
+    await key('Tab');
+    await key('Shift+Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'walk-cancel');
+    assert.equal(await page.evaluate(() => window.store.rackIndex(window.store.state.areaId)), 1);
+    await shot('opening');
+    const leaseId = await lock();
+    await shot('walking');
+    const snap = await snapshot();
+    assert.equal(snap.rack.index, 1);
+    const proposals = ['CropTree', 'HabitatTree', 'PendingFell'].map((mark, i) => ({ treeId: ids[i], mark }));
+    const result = await api('proposals', { leaseId, fence: snap.fence, proposals });
+    assert.equal(result.accepted, 3, JSON.stringify(result.results));
+    await api('unlock', { leaseId });
+    await returned('Returned from 3D walk — 3 marks added to your draft Work Plan');
+    await click('#workplan-open');
+    await text('#walk-marks', 'Crop Tree');
+    await text('#walk-marks', 'Habitat Tree');
+    await text('#walk-marks', 'Pending Fell');
+    assert.match(await page.locator('#pending-total').textContent(), /1 pending Fell/);
+    await shot('draft');
+    const live = await view();
+    assert.equal(live.approved, null);
+    assert.equal(live.source.ecologicalYear, before.stand.year);
+    assert.deepEqual(live.pending.map(o => o.treeId), [ids[2]]);
+    assert.ok(live.areas[1].cropTreeIds.includes(ids[0]) && live.areas[1].habitatTreeIds.includes(ids[1]));
+    assert.deepEqual((await snapshot()).trees.map(t => [t.treeId, t.isLiving]), before.trees.map(t => [t.treeId, t.isLiving]));
+    assert.ok(await page.evaluate(ids => {
+      const v = window.store.state.view;
+      return !v.approved && v.pending[0].treeId === ids[2] && v.areas[1].cropTreeIds.includes(ids[0]) &&
+        v.areas[1].habitatTreeIds.includes(ids[1]);
+    }, ids));
+    console.log(width, 'PASS tutorial, standalone, message, modal, three draft marks, year and living trees');
+    await open();
+    await api('unlock', { leaseId: await lock() });
+    await returned('no new marks staged');
+    await open();
+    if (width === 1280) {
+      await text('#walk-status', 'has not opened yet', 30000);
+      await shot('waiting');
+      // A broken status response must leave the independent cancellation request usable.
+      await page.route(bridgeUrl + 'walk', route => route.fulfill({ status: 200, body: '{' }), { times: 1 });
+      await text('#walk-status', 'Retrying');
+      console.log(width, 'PASS ignored launcher and unreadable status, cancel available');
+    }
+    await click('#walk-cancel');
+    await returned('3D walk cancelled');
+    await edit(ids[4]);
+    await open();
+    const old = await lock();
+    assert.equal((await mark(old, [{ treeId: ids[5], mark: 'HabitatTree' }])).accepted, 1);
+    await click('#walk-cancel');
+    await returned('1 mark stays in your draft Work Plan');
+    await api('lock', { leaseId: old }, 409);
+    await api('proposals', { leaseId: old, fence: (await snapshot()).fence, proposals }, 409);
+    await edit(ids[6]);
+    assert.ok((await view()).areas[1].habitatTreeIds.includes(ids[5]));
+    await open();
+    const swap = await lock();
+    assert.equal((await mark(swap, [{ treeId: ids[0], mark: 'HabitatTree' }, { treeId: ids[1], mark: 'ClearMark' }])).accepted, 2);
+    await api('unlock', { leaseId: swap });
+    await returned(/1 mark removed.*1 mark changed/);
+    await click('#approve');
+    await page.waitForFunction(() => Boolean(window.store.state.view.approved));
+    await open(true);
+    const approved = await lock();
+    assert.equal((await mark(approved, [{ treeId: ids[7], mark: 'CropTree' }])).results[0].code, 'WorkPlanAlreadyApproved');
+    await api('unlock', { leaseId: approved });
+    await returned('no new marks staged');
+    assert.ok((await view()).approved);
+    console.log(width, 'PASS empty return, cancel before/during, ordinary edits, old lease, swap, removal and approved plan');
+    await open(true);
+    const crash = await lock();
+    await returned('stopped responding', 75000);
+    await api('lock', { leaseId: crash }, 409);
+    await shot('expired');
+    const independent = await api('lock', {});
+    await page.reload();
+    await text('#walk-title', 'Walking the woodland');
+    await click('#walk-cancel');
+    await returned('3D walk cancelled');
+    await api('unlock', { leaseId: independent.leaseId }, 409);
+    assert.deepEqual(errors, []);
+    console.log(width, 'PASS real 60-second expiry and reload during independent lock, zero console/page errors');
+  } catch (error) {
+    await shot('failure');
+    console.error(width, errors, await page.locator('dialog[open], #walk-banner:not([hidden])').allTextContents());
+    throw error;
+  } finally { await browser.close(); }
+}
+
+const sizes = [[1280, 720], [1920, 1080]].filter(([width]) => !process.argv[3] || Number(process.argv[3]) === width);
+assert.ok(sizes.length, 'optional width must be 1280 or 1920');
+for (const [width, height] of sizes) {
+  await withFreshServer(server => play(server, width, height), { label: 'walk-' + width });
+}

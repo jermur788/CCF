@@ -380,73 +380,66 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     }
   }
 
+  // Display bands only, over the engine's 0–0.35 vegetation loss probability.
+  function groundCompetition(probability) {
+    if (!Number.isFinite(probability)) return 'Not assessed yet';
+    return probability < .10 ? 'Low' : probability < .20 ? 'Moderate' : 'High';
+  }
+
   export function renderJuvenileInspector() {
     const j = currentJuvenile();
     if (state.mapMode !== 'tree' || !j) return;
-    const spName = speciesLabel(j.speciesId);
+    const label = speciesLabel(j.speciesId);
+    const spName = label === j.speciesId ? 'Unknown species' : label;
     byId('pj-area').textContent = areaName(j.areaId);
     byId('pj-id').textContent = j.juvenileId;
-    const statusWord = j.isActive ? 'Living planted sapling' : j.promotedTreeId ? 'Promoted to adult ' + j.promotedTreeId : 'Dead (' + (j.deathCause || 'unknown') + ', year ' + j.deathYear + ')';
-    byId('pj-summary').textContent = spName + ' · ' + statusWord;
-    const facts = [
-      pair('Species', spName + ' (' + j.speciesId + ')'),
-      pair('Height', fixed(j.heightM, 2) + ' m'),
-      pair('Age', fixed(j.ageYears, 1) + ' years'),
-      pair('Planting year', String(j.plantingYear)),
-      pair('Position', 'X ' + fixed(j.xm, 2) + ' m east, Z ' + fixed(j.zm, 2) + ' m north', 'wide'),
-    ];
-    if (j.lastAssessmentYear >= 0) {
-      facts.push(pair('Last browse', (j.lastYearBrowsed ? 'Browsed' : 'Unbrowsed') + ' (p ' + pct1(j.lastBrowseProbability) + ', yr ' + j.lastAssessmentYear + ')', 'wide'));
-      facts.push(pair('Veg loss prob.', pct1(j.lastVegetationLossProbability)));
-    }
-    byId('pj-facts').replaceChildren(...facts);
+    byId('pj-species').textContent = spName;
+    const cause = { vegetation: 'ground competition', light: 'low light', browse: 'browsing' }[j.deathCause];
+    byId('pj-summary').textContent = j.isActive ? '' : j.promotedTreeId ? 'Promoted to adult tree ' + j.promotedTreeId
+      : 'Died in Year ' + j.deathYear + (cause ? ' · ' + cause : '');
+    byId('pj-facts').replaceChildren(
+      pair('Species', spName), pair('Height', fixed(j.heightM, 2) + ' m'),
+      pair('Age', fixed(j.ageYears, 1) + ' years'), pair('Planted', 'Year ' + j.plantingYear));
+    const assessed = j.lastAssessmentYear >= 0;
+    // Vegetation deaths precede the year's browse check, so the browse flag may be from an earlier year.
+    const browse = !assessed ? 'Not assessed yet' : j.deathCause === 'vegetation' ? 'Not assessed that year'
+      : j.lastYearBrowsed ? 'Browsed' : 'Unbrowsed';
+    byId('pj-assessment').replaceChildren(pair('Browse status', browse),
+      pair('Ground competition', assessed ? groundCompetition(j.lastVegetationLossProbability) : 'Not assessed yet'));
 
     const shelter = shelterForJuvenile(j);
-    const hasActiveShelter = Boolean(shelter && shelter.isEffective);
-    const pendingShelter = matchingShelterOrder(pendingPlantings(), j);
-    const approvedShelter = matchingShelterOrder(approvedPlantings(), j);
-    const planLocked = Boolean(state.view && state.view.approved);
+    const pending = matchingShelterOrder(pendingPlantings(), j);
+    const approved = matchingShelterOrder(approvedPlantings(), j);
     const addBtn = byId('pj-shelter-add');
     const remBtn = byId('pj-shelter-remove');
-    // Expired Shelter is a labelled map state, never a queueable action (repair cycle 1, F6): shown whenever this sapling's
-    // recorded shelter is no longer effective, whatever else the shelter box offers.
-    const expiredState = byId('pj-shelter-expired');
-    if (expiredState) expiredState.hidden = !(shelter && !shelter.isEffective);
-    if (hasActiveShelter) {
-      byId('pj-shelter-state').textContent = 'Active · ' + shelter.shelterId;
-      byId('pj-shelter-detail').textContent = 'Active 8-year shelter protecting ' + j.juvenileId + ' (installed year ' + shelter.installedYear + ', expires year ' + shelter.expiryYear + ').';
-      addBtn.hidden = true;
-      remBtn.hidden = true;
-      byId('pj-shelter-note').textContent = 'Protected from browsing while effective (strictly before year ' + shelter.expiryYear + ').';
-    } else if (!j.isActive) {
-      byId('pj-shelter-state').textContent = 'Not eligible';
-      byId('pj-shelter-detail').textContent = 'Only a living unpromoted planted sapling (PJ) can receive a shelter.';
-      addBtn.hidden = true;
-      remBtn.hidden = true;
-      byId('pj-shelter-note').textContent = '';
-    } else if (pendingShelter) {
-      byId('pj-shelter-state').textContent = 'Pending · ' + pendingShelter.orderId;
-      byId('pj-shelter-detail').textContent = '8-year shelter queued in Work Plan (not installed until Approved and Executed).';
-      addBtn.hidden = true;
+    addBtn.hidden = true;
+    remBtn.hidden = true;
+    const expired = byId('pj-shelter-expired');
+    expired.hidden = !shelter || shelter.isEffective;
+    if (!expired.hidden) expired.querySelector('.shelter-state-note').textContent = 'Year ' + shelter.expiryYear;
+    byId('pj-shelter-detail').textContent = shelter ? 'Installed Year ' + shelter.installedYear : '';
+    const status = byId('pj-shelter-state');
+    const note = byId('pj-shelter-note');
+    if (!j.isActive) {
+      status.textContent = 'Not eligible';
+      note.textContent = 'Only living saplings can receive a shelter.';
+    } else if (shelter?.isEffective) {
+      status.textContent = 'Active · Expires Year ' + shelter.expiryYear;
+      note.textContent = 'This shelter protects the sapling from deer browsing.';
+    } else if (pending) {
+      status.textContent = 'Pending';
+      note.textContent = 'Approve and execute the Work Plan to install the shelter.';
       remBtn.hidden = false;
-      remBtn.setAttribute('data-pj-remove-order', pendingShelter.orderId);
-      byId('pj-shelter-note').textContent = 'Queues Pending order only; zero ecology change until Execute.';
-    } else if (approvedShelter) {
-      byId('pj-shelter-state').textContent = 'Approved · ' + approvedShelter.orderId;
-      byId('pj-shelter-detail').textContent = '8-year shelter approved and awaiting Execute.';
-      addBtn.hidden = true;
-      remBtn.hidden = true;
-      byId('pj-shelter-note').textContent = 'Cancel the approved plan to change it.';
+      remBtn.setAttribute('data-pj-remove-order', pending.orderId);
+    } else if (approved) {
+      status.textContent = 'Approved';
+      note.textContent = 'Execute the Work Plan to install the shelter, or cancel the plan to make changes.';
     } else {
-      byId('pj-shelter-state').textContent = shelter ? 'Expired (' + shelter.shelterId + ')' : 'Unsheltered';
-      byId('pj-shelter-detail').textContent = shelter
-        ? 'Previous shelter expired in year ' + shelter.expiryYear + ' (map state only). This living sapling has no active shelter.'
-        : 'This living sapling has no active browse shelter.';
+      status.textContent = 'Unsheltered';
       addBtn.hidden = false;
-      remBtn.hidden = true;
-      byId('pj-shelter-note').textContent = planLocked
-        ? 'The plan is approved, so editing is locked. Cancel the approved plan to queue a shelter.'
-        : 'Queues an 8-year shelter Pending order via POST api/multi/shelter/add. Zero ecology change until Execute.';
+      note.textContent = state.view?.approved
+        ? 'Plan locked. Cancel the approved Work Plan to queue a shelter.'
+        : 'A shelter protects this sapling from deer browsing for eight years once installed.';
     }
   }
 

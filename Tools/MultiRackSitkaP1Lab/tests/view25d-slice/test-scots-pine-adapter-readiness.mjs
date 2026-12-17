@@ -1,33 +1,7 @@
-#!/usr/bin/env node
-// Deterministic mounted-adapter readiness test for Scots pine (repair 2, R2 finding 1; task mrk-multi-2d-scots-pine-25d-v1).
-// The real view25d/adapter.js is mounted with a fake WebGLRenderer (module load hook) and a mock Image whose completions
-// are parked per group: CORE (V2 / realistic trees + ground, 16 images), PINE (6 images) and PATHS (the walking path / gravel road layer,
-// 6 images; task multi-2d-view25d-paths-road-v1). Between releases NOTHING calls render() or a camera command: every switch
-// must come from the adapter's own readiness rebuilds.
-// Sitka Pass 5 (view25d-sitka-pass5-20261210): the realistic Sitka / oak / beech textures are now their own TREES group (10 since
-// oak Pass 3, view25d-oak-pass3-single-lod0-20261212; 9 in the close-up-only TREES block, 2026-12-11; 14 with beech Pass 2,
-// view25d-beech-pass2-20261211; 13 since oak Pass 2, view25d-oak-pass2-20261211; was 11 images) and CORE is the 17 V2 + ground
-// images. This test keeps both in its 'core' bucket (27 images released together; 26 before oak Pass 3, 31 with the LOD2 atlases,
-// 30 before beech Pass 2, 28 before oak Pass 2), so
-// every case below still reads "CORE + realistic trees settle at once"; the adapter counts that as ONE rebuild because the scene
-// key changes once. TREES pending after CORE (deadwood keeps drawing, Sitka hidden, one more rebuild) is covered by
-// test-sitka-pass5.mjs.
-//   staggered : CORE first -> V2 + the actual ground mesh switch to supplied assets while pine is still pending (pine
-//               hidden); then pine -> pine drawn from assets;
-//   pine-first: pine first -> pine drawn while V2 stays hidden (CORE pending) and ground procedural; then CORE -> V2 + ground;
-//   jpeg-fail : CORE first -> V2 + ground switch; pine JPEG failure -> pine stays hidden, failure recorded, no procedural pine;
-//   atob-fail : pine payload unavailable from the start (no pine image loads) -> CORE switch alone, pine hidden;
-//   v2-fail   : CORE failure rebuilds once to the procedural V2 safety net (V2 was hidden while pending); pine then switches;
-//   unmounted : destroy before any release -> later completions never rebuild or render the old mount.
-//   paths-first: the path / road layer settles first -> layer drawn, but V2 stays hidden, ground procedural, pine hidden, no tree /
-//               ground readiness rebuild; then CORE and pine switch exactly as without the layer;
-//   paths-fail: the path / road textures fail -> layer absent, failure recorded, CORE and pine unaffected.
-// The PATHS group is held (never released) through the original cases until their end, so CORE and pine are shown to switch
-// while it is still pending. The workshop deadwood / regen PACKS (12 images) are parked in their own bucket, released only by
-// the 'packs' cases (where PATHS stays parked); the 'paths' cases never release PACKS.
-// Adapted from the R2 reviewer's reproduction E (INDEPENDENT-REVIEW-R2.md).
-// Playtest 2026-12-07 (no fallback flash): while CORE is pending the V2 asset species are HIDDEN (pick proxies only), never
-// drawn procedurally; a CORE failure restores the procedural V2 trees with exactly one rebuild.
+// Mounted first-frame ordering, failure isolation and recovery with real binary packs and controlled images.
+// Each order runs in a fresh process. Geometry, picking and individual group states are also checked directly
+// by test-scots-pine-readiness.mjs and test-tree-readiness-no-flash.mjs.
+import { browserPacks } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { registerHooks } from 'node:module';
@@ -43,9 +17,6 @@ const adapterUrl = pathToFileURL(join(dir, 'adapter.js')).href;
 
 const prov = JSON.parse(readFileSync(join(dir, 'assets/pine-provenance.json'), 'utf8'));
 const pineUriLens = new Set(prov.embeddedTextures.map((t) => ('data:' + t.mime + ';base64,').length + 4 * Math.ceil(t.bytes / 3)));
-const pineBlobB64 = 4 * Math.ceil(prov.output.binaryBlobBytes / 3);
-// Workshop deadwood / regen pack textures form their own readiness groups (covered by test-workshop-readiness.mjs). Here they
-// are parked in a separate 'packs' bucket and never released, so the CORE / pine rebuild contract is checked unchanged.
 const packUriLens = new Set(['deadwood-provenance.json', 'regen-provenance.json']
   .flatMap((f) => JSON.parse(readFileSync(join(dir, 'assets', f), 'utf8')).embeddedTextures.map((t) => t.base64Bytes)));
 // Path / road textures: data: URI lengths derived from paths-road-provenance.json exactly as for pine.
@@ -56,7 +27,7 @@ const CASE_ORDER = [
   'staggered',
   'pine-first',
   'jpeg-fail',
-  'atob-fail',
+  'binary-fail',
   'v2-fail',
   'unmounted',
   'remount',
@@ -97,7 +68,7 @@ if (!requestedCase) {
     assert.ok(Number.isInteger(caseCount) && caseCount > 0, `case ${name} reported assertion count`);
     totalPassed += caseCount;
   }
-  assert.equal(totalPassed, 27, 'all 27 readiness assertions ran across isolated cases');
+  assert.equal(totalPassed, 33, 'all 33 readiness assertions ran across isolated cases');
   console.log(`SCOTS-PINE-ADAPTER-READINESS PASS: ${totalPassed} assertions`);
   process.exit(0);
 }
@@ -157,8 +128,11 @@ const frame = { areaId: 'MA-R', sceneRevision: 1, mapMode: 'tree', selection: nu
 async function mountCase(mode) {
   // coreLens: data: URI length of every image parked in the 'core' bucket (tells the CORE and TREES images apart).
   const parked = { pine: [], core: [], packs: [], paths: [], coreLens: [] };
-  const fails = (src, group) => (mode === 'jpeg-fail' && group === 'pine' && src.startsWith('data:image/jpeg')) || (mode === 'v2-fail' && group === 'core') ||
-    (mode === 'paths-fail' && group === 'paths');
+  const failed = mode === 'binary-fail' ? ['pine'] : [];
+  const io = browserPacks(FakeRenderer, { images: true, fail: failed });
+  let recovered = false;
+  const fails = (src, group) => !recovered && ((mode === 'jpeg-fail' && group === 'pine' && src.startsWith('data:image/jpeg')) || (mode === 'v2-fail' && group === 'core') ||
+    (mode === 'paths-fail' && group === 'paths'));
   globalThis.Image = class {
     set src(s) {
       const group = pineUriLens.has(s.length) ? 'pine' : pathsUriLens.has(s.length) ? 'paths' : packUriLens.has(s.length) ? 'packs' : 'core';
@@ -167,15 +141,14 @@ async function mountCase(mode) {
     }
     decode() { return Promise.resolve(); }
   };
-  const realAtob = globalThis.atob;
-  if (mode === 'atob-fail') globalThis.atob = (s) => { if (s.length === pineBlobB64) throw new Error('injected pine atob'); return realAtob(s); };
   const A = await import(adapterUrl + '?case=' + mode);
   const a = A.createView25dRenderer();
-  try {
-    a.mount(element(), { initialFrame: frame });
-  } finally {
-    globalThis.atob = realAtob;
-  }
+  const first = mode.startsWith('packs') ? { ...frame, visibleAreas: frame.visibleAreas.map(area => ({
+    ...area, planted: [{ juvenileId: 'j', speciesId: PINE(), u: 1, v: 1, heightM: 1 }],
+    items: [...area.items, { ...items[0], treeId: 'stump', status: 'Felled' }],
+  })) } : frame;
+  a.mount(element(), { initialFrame: first });
+  await flush();
   const d = () => A.getActiveView25dDiagnostics();
   const groundMap = () => {
     let out = null;
@@ -204,196 +177,134 @@ async function mountCase(mode) {
     };
   };
   const release = async (group) => { for (const f of parked[group].splice(0)) f(); await flush(); await flush(); };
-  return { a, d, state, release, parked };
+  const covered = () => renderCalls === 0 && !d().counts && !d().assets && !globalThis.__pineDrawnScene;
+  const retry = async group => {
+    recovered = true;
+    failed.length = 0;
+    const end = Date.now() + 5000;
+    while (!parked[group].length && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(parked[group].length, 'retry fetches fresh images');
+    await release(group);
+    while (renderCalls < 2 && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 20));
+  };
+  return { a, d, state, release, parked, covered, retry, requests: io.requests };
 }
 
-const isAssetGround = (g) => typeof g === 'string' && g.startsWith('asset:');
+const isAssetGround = g => typeof g === 'string' && g.startsWith('asset:');
+function complete(c) {
+  const q = c.state();
+  return q.core && !q.failed && q.v2 === 'asset' && isAssetGround(q.ground) && q.pine === 'ready' &&
+    q.pineDraw === 'asset' && q.pineAssetBatches > 0 && q.proceduralPineCrowns === 0 && q.proceduralCrowns === 0 &&
+    q.paths === 'ready' && q.pathsDrawn && q.pathsMeshes.includes('paths-road:path') && q.rebuilds === 0 && q.readyMs !== null;
+}
+
+async function order(mode, groups) {
+  const c = await mountCase(mode);
+  const treesProv = JSON.parse(readFileSync(join(dir, 'assets/trees-provenance.json'), 'utf8'));
+  const treesUriLens = new Set(treesProv.embeddedTextures.filter(t => t.embedded).map(t => ('data:' + t.mime + ';base64,').length + 4 * Math.ceil(t.bytes / 3)));
+  const trees = c.parked.coreLens.filter(n => treesUriLens.has(n)).length;
+  // The common bucket now also holds the two hawthorn and three bank images.
+  ok(c.parked.core.length === 29 + 5 && trees === 12 && c.parked.pine.length === 6 && c.parked.paths.length === 6 &&
+    c.parked.packs.length === 0 && c.covered(), mode + ': all required images parked, no unused pack or partial draw');
+  for (const group of groups.slice(0, -1)) {
+    await c.release(group);
+    ok(c.covered(), mode + ': no scene or fallback draw after ' + group);
+  }
+  await c.release(groups.at(-1));
+  ok(renderCalls === 1 && complete(c), mode + ': one complete draw with textured ground, road, path and supplied trees');
+  c.a.destroy();
+}
+
+async function pineFailure(mode) {
+  const c = await mountCase(mode);
+  const binary = mode === 'binary-fail';
+  ok(c.parked.pine.length === (binary ? 0 : 6) && c.covered(), mode + ': no partial draw on a held or unavailable pine');
+  await c.release('core');
+  await c.release('paths');
+  if (!binary) {
+    ok(c.covered(), 'no ground-only draw while pine images are held');
+    await c.release('pine');
+  }
+  const q = c.state();
+  ok(q.pine === (binary ? 'unavailable' : 'failed') && (binary ? /pine.*503/ : /scots-pine-bark/).test(q.pineError) &&
+    q.pineDraw === 'hidden' && q.proceduralPineCrowns === 0 && q.pineAssetBatches === 0,
+    mode + ': the failure is recorded and no pine cone appears');
+  ok(renderCalls === 1 && q.core && q.v2 === 'asset' && isAssetGround(q.ground) && q.pathsDrawn && q.readyMs !== null,
+    mode + ': pine alone degrades');
+  await c.retry('pine');
+  ok(renderCalls === 2 && complete(c) && c.requests.filter(n => n === 'pine').length === 2, mode + ': retry adds real pine once');
+  c.a.destroy();
+}
 
 const CASES = {
-  // staggered: CORE first, pine held.
-  async staggered() {
-    const c = await mountCase('staggered');
-    const cold = c.state();
-    // 29 'core'-bucket images with Sitka Pass 7 + Oak Pass 5 (2026-12-14): CORE = 11 V2 + 6 ground = 17; TREES = 12 (4 per species).
-    const treesProv = JSON.parse(readFileSync(join(dir, 'assets/trees-provenance.json'), 'utf8'));
-    const treesUriLens = new Set(treesProv.embeddedTextures.filter((t) => t.embedded).map((t) => ('data:' + t.mime + ';base64,').length + 4 * Math.ceil(t.bytes / 3)));
-    const parkedTrees = c.parked.core.length > 0 ? c.parked.coreLens.filter((n) => treesUriLens.has(n)).length : 0;
-    ok(c.parked.core.length === 29 && parkedTrees === 12 && c.parked.pine.length === 6 && c.parked.paths.length === 6 && cold.v2 === 'hidden' && cold.pineDraw === 'hidden' &&
-      !isAssetGround(cold.ground) && cold.proceduralPineCrowns === 0 && cold.proceduralCrowns === 0 && cold.rebuilds === 0 && cold.paths === 'pending' && !cold.pathsDrawn && cold.pathsMeshes.length === 0,
-      `staggered: cold mount parks 17 CORE + ${parkedTrees} TREES (in the 'core' bucket) + 6 pine + 6 paths-road images; V2 hidden (no procedural flash), ground ${cold.ground}, pine hidden, no procedural crown at all, path / road layer pending and absent`);
-    const rendersBefore = renderCalls;
-    await c.release('core');
-    const mid = c.state();
-    ok(mid.core === true && mid.pine === 'pending' && mid.v2 === 'asset' && isAssetGround(mid.ground) && mid.pineDraw === 'hidden' &&
-      mid.proceduralPineCrowns === 0 && mid.rebuilds === 1 && mid.readyMs === null && renderCalls > rendersBefore,
-      `staggered: CORE alone triggers the automatic rebuild (no render/camera call): V2 asset, ground ${mid.ground}, pine still hidden/pending, rebuilds=${mid.rebuilds}`);
-    ok(mid.paths === 'pending' && !mid.pathsDrawn && mid.pathsMeshes.length === 0, 'staggered: CORE switched while the path / road group is still pending (layer absent)');
-    await c.release('pine');
-    const warm = c.state();
-    ok(warm.pine === 'ready' && warm.pineDraw === 'asset' && warm.pineAssetBatches > 0 && warm.v2 === 'asset' && isAssetGround(warm.ground) &&
-      warm.rebuilds === 2 && warm.readyMs !== null && warm.proceduralPineCrowns === 0,
-      `staggered: pine settling triggers a second automatic rebuild: pine drawn from assets (${warm.pineAssetBatches} batches), rebuilds=${warm.rebuilds}, readyAfterMountMs set`);
-    ok(warm.paths === 'pending' && !warm.pathsDrawn && warm.pathsMeshes.length === 0, 'staggered: pine switched while the path / road group is still pending (layer absent)');
-    const rendersBeforePaths = renderCalls;
-    await c.release('paths');
-    const last = c.state();
-    ok(last.paths === 'ready' && last.pathsDrawn && last.pathsMeshes.includes('paths-road:path') && last.build !== warm.build && renderCalls > rendersBeforePaths &&
-      last.rebuilds === 2 && last.readyMs === warm.readyMs && last.v2 === 'asset' && isAssetGround(last.ground) && last.pineDraw === 'asset',
-      `staggered: paths-road settling last rebuilds the scene once to add the layer (${last.pathsMeshes.join(', ')}); trees / ground untouched, assetRebuilds stays ${last.rebuilds}`);
-    c.a.destroy();
-  },
+  staggered: () => order('staggered', ['core', 'pine', 'paths']),
+  'pine-first': () => order('pine-first', ['pine', 'paths', 'core']),
+  'paths-first': () => order('paths-first', ['paths', 'core', 'pine']),
+  'jpeg-fail': () => pineFailure('jpeg-fail'),
+  'binary-fail': () => pineFailure('binary-fail'),
 
-  // pine-first: pine released while CORE is held.
-  async 'pine-first'() {
-    const c = await mountCase('pine-first');
-    await c.release('pine');
-    const mid = c.state();
-    ok(mid.pineDraw === 'asset' && mid.pineAssetBatches > 0 && mid.v2 === 'hidden' && mid.proceduralCrowns === 0 && !isAssetGround(mid.ground) && mid.rebuilds === 1 && mid.readyMs === null,
-      'pine-first: pine switches to assets on its own while V2 stays hidden (no procedural crown) and the ground keeps its fallback (CORE pending)');
-    await c.release('core');
-    const warm = c.state();
-    ok(warm.v2 === 'asset' && isAssetGround(warm.ground) && warm.pineDraw === 'asset' && warm.rebuilds === 2 && warm.readyMs !== null,
-      'pine-first: CORE then switches V2 + ground automatically; pine stays on assets');
-    c.a.destroy();
-  },
-
-  // jpeg-fail: CORE first, then pine fails.
-  async 'jpeg-fail'() {
-    const c = await mountCase('jpeg-fail');
-    await c.release('core');
-    const mid = c.state();
-    ok(mid.v2 === 'asset' && isAssetGround(mid.ground) && mid.pine === 'pending' && mid.pineDraw === 'hidden' && mid.rebuilds === 1,
-      'jpeg-fail: CORE switches V2 + ground while pine is pending');
-    await c.release('pine');
-    const warm = c.state();
-    ok(warm.pine === 'failed' && /scots-pine-bark/.test(warm.pineError || '') && warm.pineDraw === 'hidden' && warm.proceduralPineCrowns === 0 &&
-      warm.v2 === 'asset' && isAssetGround(warm.ground) && warm.core === true && warm.failed === false && warm.rebuilds === 2 && warm.readyMs !== null,
-      `jpeg-fail: pine failure triggers its rebuild, pine stays hidden with "${warm.pineError}", V2 + ground unaffected`);
-    c.a.destroy();
-  },
-
-  // atob-fail: pine unavailable from the start.
-  async 'atob-fail'() {
-    const c = await mountCase('atob-fail');
-    const cold = c.state();
-    ok(c.parked.pine.length === 0 && cold.pine === 'unavailable' && /injected pine atob/.test(cold.pineError || '') && cold.pineDraw === 'hidden' && cold.proceduralPineCrowns === 0,
-      'atob-fail: pine payload unavailable, no pine image loads, pine hidden from the first frame');
-    await c.release('core');
-    const warm = c.state();
-    ok(warm.v2 === 'asset' && isAssetGround(warm.ground) && warm.pineDraw === 'hidden' && warm.rebuilds === 1 && warm.readyMs !== null,
-      'atob-fail: CORE alone switches V2 + ground; pine stays hidden; settled');
-    c.a.destroy();
-  },
-
-  // v2-fail: CORE fails (existing fallback), pine succeeds on its own.
   async 'v2-fail'() {
     const c = await mountCase('v2-fail');
     await c.release('core');
-    const mid = c.state();
-    ok(mid.core === false && mid.failed === true && mid.v2 === 'procedural' && mid.proceduralCrowns > 0 && !isAssetGround(mid.ground) && mid.rebuilds === 1 &&
-      mid.pineDraw === 'hidden' && mid.proceduralPineCrowns === 0,
-      'v2-fail: a CORE failure rebuilds once to the procedural V2 safety net (ground procedural; pine still hidden, never the cone)');
+    ok(c.d() === null && renderCalls === 0, 'fatal CORE failure tears down the mount without a procedural draw');
     await c.release('pine');
-    const warm = c.state();
-    ok(warm.pineDraw === 'asset' && warm.pineAssetBatches > 0 && warm.v2 === 'procedural' && warm.rebuilds === 2 && warm.readyMs !== null,
-      'v2-fail: pine then switches to its supplied assets on its own');
-    c.a.destroy();
+    await c.release('paths');
+    ok(c.d() === null && renderCalls === 0, 'late independent pine and path completions cannot revive the failed view');
   },
 
-  // unmounted: completions after destroy never touch the old mount.
   async unmounted() {
     const c = await mountCase('unmounted');
     c.a.destroy();
-    const rendersAfterDestroy = renderCalls;
-    await c.release('core');
-    await c.release('pine');
-    await c.release('paths');
-    ok(renderCalls === rendersAfterDestroy && c.d() === null,
-      'unmounted: CORE, pine and paths-road completions after destroy trigger no rebuild or render');
+    const before = renderCalls;
+    for (const group of ['core', 'pine', 'paths']) await c.release(group);
+    ok(renderCalls === before && c.d() === null, 'completions after destroy never touch the old mount');
   },
 
-  // remount: destroy and remount the same adapter while images are still pending. Only the NEW mount's subscriptions may
-  // rebuild: callbacks of the old mount generation are dropped (otherwise they would add extra rebuilds to the new mount).
   async remount() {
     const c = await mountCase('remount');
     c.a.destroy();
     c.a.mount(element(), { initialFrame: frame });
     await c.release('core');
-    const mid = c.state();
-    ok(mid.v2 === 'asset' && isAssetGround(mid.ground) && mid.pineDraw === 'hidden' && mid.rebuilds === 1,
-      `remount: CORE release rebuilds the new mount exactly once (rebuilds=${mid.rebuilds}); stale old-mount callbacks are dropped`);
+    await c.release('paths');
+    ok(c.covered(), 'remount also waits for all required images');
     await c.release('pine');
-    const warm = c.state();
-    ok(warm.pineDraw === 'asset' && warm.rebuilds === 2 && warm.readyMs !== null,
-      `remount: pine release adds pine with exactly one more rebuild (rebuilds=${warm.rebuilds})`);
+    ok(renderCalls === 1 && complete(c) && c.requests.length === new Set(c.requests).size, 'one shared request, only the new mount draws');
     c.a.destroy();
   },
 
-  // Workshop packs (deadwood / regen): their textures settle on their own. Releasing them after CORE and pine rebuilds the
-  // scene through the separate packRebuilds counter (assetRebuilds unchanged).
   async packs() {
     const c = await mountCase('packs');
-    ok(c.parked.packs.length === 12, `packs: 12 workshop pack images parked separately (got ${c.parked.packs.length})`);
-    await c.release('core');
-    await c.release('pine');
-    const before = c.state();
-    const q0 = c.d();
-    ok(q0.assets.deadwoodPack.state === 'pending' && q0.assets.regenPack.state === 'pending' && q0.assets.packRebuilds === 0 && before.rebuilds === 2,
-      `packs: CORE + pine settled (rebuilds=${before.rebuilds}) while both workshop packs stay pending (packRebuilds=${q0.assets.packRebuilds})`);
+    ok(c.parked.packs.length === 12, 'all 12 required workshop images parked separately');
+    for (const group of ['core', 'pine', 'paths']) await c.release(group);
+    ok(c.covered(), 'no first draw while required workshop groups are pending');
     await c.release('packs');
-    const q1 = c.d();
-    ok(q1.assets.deadwoodPack.state === 'ready' && q1.assets.regenPack.state === 'ready' && q1.assets.packRebuilds === 2 && c.state().rebuilds === 2 &&
-      q1.workshop && q1.workshop.deadwood.state === 'ready' && q1.workshop.regen.state === 'ready',
-      `packs: each pack settlement rebuilds once via packRebuilds (${q1.assets.packRebuilds}); assetRebuilds unchanged; scene built with both packs ready`);
+    const q = c.d();
+    ok(renderCalls === 1 && complete(c) && q.assets.deadwoodPack.state === 'ready' && q.assets.regenPack.state === 'ready' &&
+      q.workshop.deadwood.stumps.conifer === 1 && q.workshop.regen.saplings['sapling-pine'] === 1, 'one complete draw contains both workshop groups');
     c.a.destroy();
   },
 
-  // Workshop packs after destroy: pack completions never rebuild or render the old mount.
   async 'packs-destroyed'() {
-    const late = await mountCase('packs-destroyed');
-    await late.release('core');
-    late.a.destroy();
-    const rendersAfterDestroy = renderCalls;
-    await late.release('packs');
-    ok(renderCalls === rendersAfterDestroy && late.d() === null, 'packs: pack completions after destroy trigger no rebuild or render');
-  },
-
-  // paths-first: the path / road group settles alone while CORE and pine are held.
-  async 'paths-first'() {
-    const c = await mountCase('paths-first');
-    const cold = c.state();
-    await c.release('paths');
-    const mid = c.state();
-    ok(mid.paths === 'ready' && mid.pathsDrawn && mid.pathsMeshes.includes('paths-road:path') && mid.build !== cold.build,
-      `paths-first: the path / road group settling alone rebuilds the scene to add the layer (${mid.pathsMeshes.join(', ')})`);
-    ok(mid.v2 === 'hidden' && !isAssetGround(mid.ground) && mid.pineDraw === 'hidden' && mid.pine === 'pending' && mid.core === false &&
-      mid.proceduralPineCrowns === 0 && mid.proceduralCrowns === 0 && mid.rebuilds === 0 && mid.readyMs === null,
-      `paths-first: ...but drives no tree / ground readiness rebuild: V2 hidden, ground ${mid.ground}, pine hidden/pending, assetRebuilds=${mid.rebuilds}, not settled`);
-    await c.release('core');
-    const core = c.state();
-    ok(core.v2 === 'asset' && isAssetGround(core.ground) && core.pineDraw === 'hidden' && core.rebuilds === 1 && core.readyMs === null && core.pathsDrawn,
-      'paths-first: CORE then switches V2 + ground exactly as without the layer (rebuilds=1); layer kept');
-    await c.release('pine');
-    const warm = c.state();
-    ok(warm.pineDraw === 'asset' && warm.pineAssetBatches > 0 && warm.rebuilds === 2 && warm.readyMs !== null && warm.pathsDrawn,
-      'paths-first: pine then switches on its own (rebuilds=2, settled); layer kept');
+    const c = await mountCase('packs-destroyed');
+    for (const group of ['core', 'pine', 'paths']) await c.release(group);
     c.a.destroy();
+    const before = renderCalls;
+    await c.release('packs');
+    ok(renderCalls === before && c.d() === null, 'late pack completions trigger no rebuild or render');
   },
 
-  // paths-fail: the path / road textures fail; CORE and pine are unaffected.
   async 'paths-fail'() {
     const c = await mountCase('paths-fail');
     await c.release('paths');
-    const mid = c.state();
-    ok(mid.paths === 'failed' && /paths-road texture/.test(mid.pathsError || '') && !mid.pathsDrawn && mid.pathsMeshes.length === 0 &&
-      mid.v2 === 'hidden' && !isAssetGround(mid.ground) && mid.pineDraw === 'hidden' && mid.rebuilds === 0 && mid.readyMs === null,
-      `paths-fail: path / road failure recorded ("${mid.pathsError}"), layer absent, no tree / ground readiness rebuild (assetRebuilds=${mid.rebuilds})`);
+    ok(c.covered(), 'no stand draw on an isolated path texture failure while CORE is pending');
     await c.release('core');
     await c.release('pine');
-    const warm = c.state();
-    ok(warm.v2 === 'asset' && isAssetGround(warm.ground) && warm.pineDraw === 'asset' && warm.core === true && warm.failed === false &&
-      warm.rebuilds === 2 && warm.readyMs !== null && warm.paths === 'failed' && !warm.pathsDrawn && warm.pathsMeshes.length === 0,
-      'paths-fail: CORE and pine then switch normally (rebuilds=2, settled); the layer stays absent');
+    const q = c.state();
+    ok(q.paths === 'failed' && /paths-road texture/.test(q.pathsError) && !q.pathsDrawn && q.pathsMeshes.length === 0 &&
+      q.v2 === 'asset' && isAssetGround(q.ground) && q.pineDraw === 'asset' && q.pineAssetBatches > 0 && q.core && !q.failed &&
+      renderCalls === 1 && q.readyMs !== null, 'path failure leaves only the path and road absent');
+    await c.retry('paths');
+    ok(renderCalls === 2 && complete(c), 'retry installs the path and road without rebuilding other assets');
     c.a.destroy();
   },
 };

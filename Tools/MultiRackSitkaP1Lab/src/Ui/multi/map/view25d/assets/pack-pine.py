@@ -36,6 +36,7 @@ import importlib.util
 import json
 import math
 import os
+import runpy
 import struct
 import sys
 import zlib
@@ -348,7 +349,9 @@ def main():
     meta, blob_bytes, textures, stats, manifest = build(data)
     block = render_block(meta, blob_bytes, textures)
     geometry_path = os.path.normpath(args.geometry)
-    old = open(geometry_path, 'rb').read().decode('utf-8')
+    # Isolated Python (-I) excludes the script directory from sys.path.
+    binary = runpy.run_path(os.path.join(os.path.dirname(__file__), 'binary_packs.py'))
+    old = binary['read'](geometry_path)
     new = splice(old, block)
     if '\r' in new or new.startswith('﻿'):
         die('CR/BOM in output')
@@ -410,8 +413,7 @@ def main():
         print('CHECK pine-provenance.json matches (python/zlib/manifestAtGeneration ignored): %s' % ('PASS' if prov_ok else 'FAIL'))
         print('generated block sha256 %s (%d bytes)' % (provenance['output']['generatedBlockSha256'], provenance['output']['generatedBlockBytes']))
         sys.exit(0 if (ok and prov_ok) else 1)
-    with open(geometry_path, 'wb') as f:
-        f.write(new.encode('utf-8'))
+    binary['generate'](geometry_path, new)
     with open(prov_path, 'wb') as f:
         f.write(prov_text.encode('utf-8'))
     print('inputs verified: %d GLB + %d textures' % (len(GLB_SHA256), len(TEXTURES)))

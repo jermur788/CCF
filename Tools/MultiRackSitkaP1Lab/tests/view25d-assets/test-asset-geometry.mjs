@@ -2,7 +2,7 @@
 // Deterministic unit assertions for the realistic-assets V3 pass (asset-derived equivalents of the procedural
 // test-species-geometry.mjs checks, which stay unchanged in tests/view25d-slice/):
 // - payload integrity: embedded payload source hashes, retained manifest copy, per-model source hashes, provenance
-//   block hash == the generated block actually present in geometry.js;
+//   block hash == the original representation reconstructed from the shipped packs;
 // - Sitka spruce / sessile oak / European beech draw supplied-asset geometry (asset batches), other species stay procedural;
 // - independent trunk/crown transforms of every stand tree's single LOD0 model: shared lean, local H/B/DBH,
 //   area-preserving crown axes, exact stem anchor and crown attachment;
@@ -14,6 +14,7 @@
 // - LOD0-only contract (inspect-cleanup-closeup-trees, 2026-12-11): every living asset tree draws its one LOD0 model at
 //   every zoom, off screen and in a 400-tree stand (no projected-size LOD policy, no LOD0 budget, no LOD API);
 // - disposal: scene-local instance data disposed per build, shared asset geometry disposed exactly once.
+import { generatedSource } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -69,7 +70,7 @@ for (const m of Object.values(data.models)) {
   modelHashOk += 1;
 }
 ok(modelHashOk === 36, `all ${modelHashOk} embedded models (27 living-tree LODs + 9 deadwood) carry the manifest SHA-256 / triangles / reference dimensions of their source GLB`);
-const geometryText = readFileSync(join(view25d, 'geometry.js'), 'utf8');
+const geometryText = generatedSource('geometry.js');
 const begin = geometryText.indexOf('// ==== BEGIN GENERATED ASSET PAYLOAD');
 const endMark = '// ==== END GENERATED ASSET PAYLOAD ==== //';
 const end = geometryText.indexOf(endMark) + endMark.length + 1;
