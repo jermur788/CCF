@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
+import stat
 import struct
 import zipfile
 
@@ -40,6 +41,7 @@ def verify(archive, commit=None):
         names = package.namelist()
         require(len(names) == len({n.casefold() for n in names}), "Duplicate archive path")
         for name in names:
+            require(not stat.S_ISLNK(package.getinfo(name).external_attr >> 16), "Link in ZIP " + name)
             require(name.startswith(root) and "\\" not in name and ":" not in name
                     and ".." not in PurePosixPath(name).parts and str(PurePosixPath(name)) == name,
                     "Unexpected ZIP path " + name)
@@ -52,6 +54,7 @@ def verify(archive, commit=None):
         sha = identity["gitSha"]
         require(re.fullmatch(r"[a-f0-9]{40}", sha) and (not commit or commit == sha), "Unexpected Git revision")
         require(identity == manifest["identity"] and identity["buildId"].endswith("-" + sha[:7])
+                and re.fullmatch(r"CCF-S1-[0-9]{8}-B[0-9]+-[0-9a-f]{7}", identity["buildId"])
                 and identity["buildId"] + "-Windows-x64" == archive.stem
                 and identity["platform"] == "Windows-x64" and identity["unity"] == "6000.6.0f1"
                 and identity["artPack"]["verified"] and manifest["looseSourceOrSecretsOrSavesFound"] is False,
@@ -62,11 +65,12 @@ def verify(archive, commit=None):
         for name, info in files.items():
             path = PurePosixPath(name)
             lower = name.casefold()
-            require(not re.search(r"\.(cs|pdb|meta|unitypackage|zip|save|ulf|lic|log|fbx|glb|hdr|blend)$"
+            require(not re.search(r"\.(cs|pdb|meta|unitypackage|zip|save|ulf|lic|log|fbx|glb|hdr|blend|unity|prefab|mat|shader|psd)$"
                                   r"|forest-save|performancetestrun|dontship|donotship|backupthisfolder|woodlandwalkprobe",
                                   lower), "Forbidden file " + name)
             if path.suffix.casefold() == ".dll":
-                require(not re.search(r"nunit|test|smoke|diagnostics|unityeditor|codecoverage",
+                require(not re.search(r"nunit|test|smoke|diagnostic|unityeditor|codecoverage|analytics"
+                                      r"|crashreporting|performancereporting",
                                       path.name, re.IGNORECASE), "Non-release assembly " + name)
             require(package.getinfo(root + name).file_size == info["bytes"], "Size mismatch " + name)
             # Reading to EOF also verifies the ZIP entry's CRC.
@@ -84,15 +88,20 @@ def verify(archive, commit=None):
                     "Local path or unresolved template in " + name)
         result = read("build-result.txt").decode("utf-8-sig").splitlines()
         require(result[:2] == ["Succeeded", "Errors: 0"], "Build did not succeed cleanly")
-        scenes = [s for s in read("included-assets.txt").decode("utf-8-sig").splitlines() if s.endswith(".unity")]
+        assets = read("included-assets.txt").decode("utf-8-sig").splitlines()
+        require(not any(re.search(r"performanceTestRun|WoodlandWalkProbe|S1BStandalonePlayerSmoke"
+                                  r"|CCFIntegrationVerificationTemp", s, re.IGNORECASE) for s in assets),
+                "Disposable resource in packed source list")
+        scenes = [s for s in assets if s.endswith(".unity")]
         require(scenes == ["Assets/Scenes/ForestTest.unity"], "Unexpected scene list")
         game = read("CCF_Data/Managed/Assembly-CSharp.dll")
         for key in (b"WoodlandWalkProbe", b"ImportWoodland", b"StandalonePlayerSmoke",
-                    b"WindowsCandidateBuilder", b"ScenarioHabitatPresentationVerification",
+                    b"WindowsCandidateBuilder", b"LinuxPlayerBuilder", b"ScenarioHabitatPresentationVerification",
                     b"ScenarioOneInteractionVerification", b"RecentAssetReviewVerification"):
             require(key not in game, "Staged or Editor-only code in Player " + key.decode())
         require(b"WoodlandSpruce" in game and b"WoodlandFloor" in game, "Missing woodland runtime")
-        require(not re.search(rb"(?i)/(home|media|mnt|users)/|[A-Z]:\\Users\\", game),
+        local_path = rb"(?i)/(home|media|mnt|users)/|[A-Z]:\\Users\\"
+        require(not re.search(local_path, game) and not re.search(local_path, game.replace(b"\0", b"")),
                 "Absolute local path in game assembly")
         print(identity["buildId"], sha)
         print("ZIP SHA-256", checksum)

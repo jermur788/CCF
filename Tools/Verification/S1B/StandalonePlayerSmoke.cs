@@ -48,9 +48,12 @@ public sealed class S1BStandalonePlayerSmoke : MonoBehaviour
     private IEnumerator Walk()
     {
         Check(!Directory.EnumerateFileSystemEntries(output).Any(), "Empty timing directory");
-        yield return new WaitForSecondsRealtime(2);
+        // On a cold start the first frame alone can take several seconds.
+        // The menu accepts StartNewScenario only once it owns input.
+        for (int i = 0; i < 180 && !StandaloneSessionMenu.IsOpen; i++) yield return null;
         var menu = FindAnyObjectByType<StandaloneSessionMenu>();
-        Check(menu && menu.StartupScreenActive && menu.BuildIdentity.buildId.EndsWith("-SMOKE"), "Diagnostic startup");
+        Check(menu && menu.StartupScreenActive && StandaloneSessionMenu.IsOpen
+            && menu.BuildIdentity.buildId.EndsWith("-SMOKE"), "Diagnostic startup");
         menu.StartNewScenario();
         var ui = FindAnyObjectByType<ScenarioOneUiRoot>();
         ui.Help.DismissScenarioIntroduction();
