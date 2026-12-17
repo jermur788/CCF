@@ -1423,10 +1423,26 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 .view25d-hover[hidden] { display: none; }
 #active-rack { align-self: center; padding: .3rem .6rem; border-radius: 999px; background: #12302b; color: #eef3e6; white-space: nowrap; font-size: .8rem; font-weight: 700; }
 .view25d-tools.ov-pill { display: flex; flex-wrap: nowrap; gap: 2px; padding: 3px; }
-/* Crop Tree inspection inside the 2.5D stand view (display only): one compact pill (what is inspected + Close) over the map,
-   below the top pills; the stand view frames the trees below it. The panels round the map stay where they are and stay live
-   (Wave 2: nothing is made inert). No control panel or key note: the wheel zooms, Shift+T toggles tags and the floor light
-   lives in Overlays. */
+/* Keep display controls alongside the tool rail, clear of the subject and key. */
+.branch-controls.ov-pill {
+  top: calc(var(--s2-rail-top) + 60px);
+  left: calc(var(--s2-rail-w) + 2 * var(--s2-gap));
+  width: 184px;
+  padding: 12px;
+  gap: 6px;
+  border-radius: 14px;
+  pointer-events: auto;
+  font-size: .8rem;
+}
+#crop-inspect-bar[hidden] + .branch-controls { display: none; }
+.branch-controls label { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.branch-controls output { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--s2-butter); }
+.branch-controls input { margin: 0; accent-color: var(--s2-butter); }
+.branch-controls input[type="range"] { width: 100%; margin-bottom: 4px; cursor: pointer; }
+.branch-controls :focus-visible { outline: 3px solid var(--s2-butter); outline-offset: 2px; }
+.branch-presets { display: flex; gap: 6px; }
+.branch-presets button { flex: 1; min-height: 28px; padding: 3px; }
+.branch-presets button[aria-pressed="true"] { color: var(--s2-butter-ink); background: var(--s2-butter); }
 .ov-inspect { top: 58px; left: 50%; align-items: center; width: max-content; max-width: min(30rem, calc(100% - 24px)); transform: translateX(-50%); }
 .ov-inspect[hidden] { display: none; }
 /* While the inspection bar is open, the top-centre pills (Reference / draft choices, map status, tutorial prompt) drop below

@@ -702,11 +702,7 @@
           </div>
         </div>
       </div>
-      <!-- Crop Tree inspection inside the 2.5D stand view (display only). main.js shows this one compact pill (what is inspected
-           and Close) while the stand camera is flown onto the selected Crop Tree; the stand view frames the trees below it, so it
-           never covers the Crop Tree or its competitors. No view toggle or control panel: the wheel zooms, Shift + T toggles the tags and
-           the floor light is chosen in Overlays. Wave 2: the panels round the map stay live (Add to Fell plan, Crop Tree marks, competitor
-           ticks); Esc or Close returns to the stand view at once. -->
+      <!-- Display controls use the live stand camera. The page still owns marking and the Fell plan. -->
       <section id="crop-inspect-bar" class="map-overlay ov-inspect" aria-labelledby="crop-inspect-heading" hidden>
         <div class="ov-pill crop-inspect-pill">
           <h2 id="crop-inspect-heading" class="crop-inspect-heading">Inspecting <span id="crop-inspect-subject"></span></h2>
@@ -714,6 +710,24 @@
           <button type="button" id="crop-inspect-close" class="crop-inspect-close" aria-keyshortcuts="Escape" aria-label="Close the inspection and return to the stand view (Escape)" title="Close and return to the stand view (Esc)">Close</button>
         </div>
         <p id="crop-inspect-context" class="ov-pill crop-inspect-note crop-inspect-context" hidden></p>
+      </section>
+      <section id="branch-controls" class="map-overlay ov-pill branch-controls" aria-label="Stand Inspection display">
+        <label for="branch-spread">Spread <output for="branch-spread" id="branch-spread-value">1.0×</output></label>
+        <input id="branch-spread" type="range" min="1" max="3" step="0.1" value="1" aria-description="1× shows the recorded positions. Spread changes only the drawing.">
+        <label for="branch-radius">Neighbour radius <output for="branch-radius" id="branch-radius-value">8 m</output></label>
+        <input id="branch-radius" type="range" min="5" max="10" step="0.5" value="8">
+        <label><input id="branch-stumps" type="checkbox" checked> Show stumps</label>
+        <label for="branch-height">Stump height <output for="branch-height" id="branch-height-value">1.0 m</output></label>
+        <input id="branch-height" type="range" min="0" max="3" step="0.1" value="1">
+        <div class="branch-presets">
+          <button type="button" class="secondary small" id="branch-ground">Ground</button>
+          <button type="button" class="secondary small" id="branch-metre">1 m</button>
+        </div>
+        <label><input id="branch-rings" type="checkbox" checked> Crown rings</label>
+        <div class="branch-presets" aria-label="Candidates" role="group">
+          <button type="button" class="secondary small" id="branch-crop" aria-pressed="false" aria-label="Show Crop candidates">Crop</button>
+          <button type="button" class="secondary small" id="branch-habitat" aria-pressed="false" aria-label="Show Habitat candidates">Habitat</button>
+        </div>
       </section>
       <p id="map-note" class="sr-only"></p>
     </div>
@@ -1288,7 +1302,7 @@
           <output id="inspect-contrast-value" class="setting-value" for="inspect-contrast-range">60%</output>
           <button type="button" id="inspect-contrast-reset" class="secondary small">Reset to default</button>
         </span>
-        <p id="inspect-contrast-note" class="small-note">How strongly the background trees fade in Stand Inspection, so your Crop Tree and its competitors stand out.</p>
+        <p id="inspect-contrast-note" class="small-note">How strongly a rival fades when you tick it for felling in Stand Inspection.</p>
       </div>
       <!-- Slice 3: Keyboard shortcuts (also the ? key) and, while a woodland is open, Money On / Off. The Money button opens the
            same confirmation as Woodland details: switching starts a fresh Year-0 session, and the player is asked first. -->

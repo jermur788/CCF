@@ -240,7 +240,7 @@ export function visibleAreaKeyOf(frame) {
 }
 // The only things the inspection fades out as a whole: the management marks (rings, halos, links, symbols), which the
 // inspection's own floor footprints replace. The rest of the stand, the deadwood, the regeneration and the countryside stay
-// exactly as drawn; single trees that stand in the way fade through the inspection layer instead (blockingTreeIds).
+// exactly as drawn; trees in the way are hidden (blockingTreeIds).
 const INSPECTION_MARK_NAME = /^(mg-|crop-halo)/;
 export function isInspectionMarkObject(obj) {
   const name = obj && typeof obj.name === 'string' ? obj.name : '';
@@ -1682,7 +1682,7 @@ export function createView25dRenderer() {
   // ---- Crop Tree inspection: the stand camera flies onto one Crop Tree (display only) ----------------------------------
   // The page hands in the display model (turntable.js buildTurntableModel, from the frozen MapFrame and the engine report).
   // This renderer then: saves the player's camera, glides it in one eased flight onto the Crop Tree while the inspection layer
-  // (solid Crop Tree and competitors, ghost neighbours, floor footprints and stem dots) fades in and the rest of the stand and
+  // (solid Crop Tree and competitors, neighbour stumps, floor footprints and stem dots) fades in and the rest of the stand and
   // the countryside fade out; lets the player orbit and zoom round the tree; and on close glides back the same way and puts
   // the camera, the controls and every faded material back exactly as they were. No state, pick or command leaves here.
 
@@ -1741,8 +1741,7 @@ export function createView25dRenderer() {
     if (renderer && ((prev >= 1) !== (ins.progress >= 1) || (prev >= 0.5) !== (ins.progress >= 0.5))) renderer.shadowMap.needsUpdate = true;
   }
 
-  // Which other trees stand between the camera and the inspected trees from the current viewing angle: those fade (the
-  // layer's faded copies) and the stand stops drawing its own copies of them and of every tree the layer draws. Re-checked
+  // Which other trees stand between the camera and the inspected trees from the current viewing angle: those are hidden and the stand stops drawing its own copies of them and of every tree the layer draws. Re-checked
   // whenever the camera has turned or tilted by BLOCKER_REFRESH_RAD (zoom and aim never change it: orthographic camera).
   function refreshInspectionBlockers(ins, force) {
     if (!ins || !ins.layer || !ins.hider || !controls) return false;
@@ -1781,6 +1780,7 @@ export function createView25dRenderer() {
       // the frame's draft, which rebuilds the stand and re-attaches the inspection, so this is always current.
       proposedIds: new Set(lastFrame && Array.isArray(lastFrame.draftIds) ? lastFrame.draftIds : []),
       // Inspect Stand clarity: patch blow-up, the engine light cells and candidate lists already in the frame, and light mode.
+      ...ins.display,
       blowUp: ins.blowUp,
       lightCells: inputs.lightCells,
       lightMode: ins.lightMode,
@@ -2053,8 +2053,7 @@ export function createView25dRenderer() {
       flights: 0,
       attachments: 0,
       keyGoal: null,
-      // Inspect Stand clarity: patch blow-up (PATCH_BLOW_UP.open, 1.6x), floor light (the page's Overlays choice), tags,
-      // hovered tree and overlay.
+      display: { showStumps: spec.showStumps, stumpHeightM: spec.stumpHeightM, crownRings: spec.crownRings, cropOverlay: spec.cropOverlay },
       blowUp: Number(spec.blowUp) >= 1 ? Number(spec.blowUp) : DEFAULT_BLOW_UP,
       lightMode: LIGHT_MODES.includes(spec.lightMode) ? spec.lightMode : DEFAULT_LIGHT_MODE,
       tagMode: DEFAULT_TAG_MODE,
@@ -2092,11 +2091,15 @@ export function createView25dRenderer() {
   }
 
   // Swap the subject layer while keeping the open inspection, display preferences and current camera pose.
-  function retargetCropInspection(model, moveCamera) {
+  function retargetCropInspection(model, moveCamera, display) {
     const ins = inspection;
     if (!ins || ins.phase === 'closing' || !model?.crop) return false;
     detachInspectionScene();
     ins.model = model;
+    if (display) {
+      ins.display = display;
+      ins.blowUp = display.blowUp;
+    }
     ins.hoverId = null;
     attachInspectionScene();
     if (moveCamera) {
@@ -2288,6 +2291,7 @@ export function createView25dRenderer() {
       ghostStrength: ins.ghostStrength,
       ghostOffset: ins.ghostOffset,
       ghostOpacity: ins.layer ? ins.layer.ghostOpacity : null,
+      neighbourRadiusM: ins.model.neighbourRadiusM,
       cropTreeId: ins.model.crop.treeId,
       preparedMs: ins.preparedMs,
       cycles: inspectionCycles,
@@ -2721,7 +2725,8 @@ export function createView25dRenderer() {
         // The page sends the inspection its orbit / zoom keys itself. Only Shift + T is taken here, and only while inspecting:
         // it switches the Inspect Stand tags between Hover and Ranked (the Crop Tree and its 1-5 competitors; no page
         // shortcut changes).
-        const typing = isTypingTarget(event.target) || isTypingTarget(typeof document !== 'undefined' ? document.activeElement : null);
+        const typing = !event.target?.closest?.('#branch-controls') &&
+          (isTypingTarget(event.target) || isTypingTarget(typeof document !== 'undefined' ? document.activeElement : null));
         if (inspectStandKeyAction(event, typing) === 'toggle-tags') {
           event.preventDefault();
           event.stopPropagation();
@@ -3103,7 +3108,7 @@ export function createView25dRenderer() {
         return {
           rankRings, badges,
           border: root.children.find(o => o.material?.name === 'mg-rack-border-active')?.name,
-          floor: inspection?.layer?.group.children.filter(o => o.material?.name.startsWith('inspection-rim-'))
+          floor: inspection?.layer?.group.children.filter(o => o.material?.name?.startsWith('inspection-rim-'))
             .map(o => [o.material.name, '#' + o.material.color.getHexString()]) || [],
         };
       },

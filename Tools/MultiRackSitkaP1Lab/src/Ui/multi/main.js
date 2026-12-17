@@ -234,18 +234,47 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   }
 
 
+  // Only spread resets on open. The other controls keep their values for this page.
+  function branchDisplay() {
+    return {
+      blowUp: byId('branch-spread').valueAsNumber,
+      showStumps: byId('branch-stumps').checked,
+      stumpHeightM: byId('branch-height').valueAsNumber,
+      crownRings: byId('branch-rings').checked,
+      cropOverlay: Boolean(state.candidateFilter.crop && !state.extendTreatment?.open),
+    };
+  }
+
+  function inspectionModel(target, frame) {
+    return buildTurntableModel(cropInspectFrameData(target, frame), target.treeId,
+      { neighbourRadiusM: byId('branch-radius').valueAsNumber });
+  }
+
+  function updateBranchLabels() {
+    for (const id of ['branch-spread', 'branch-radius', 'branch-height']) {
+      const field = byId(id);
+      const text = id === 'branch-spread' ? field.valueAsNumber.toFixed(1) + '×' : field.value + ' m';
+      byId(id + '-value').value = text;
+      field.setAttribute('aria-valuetext', text);
+    }
+    for (const kind of ['crop', 'habitat']) byId('branch-' + kind).setAttribute('aria-pressed', String(state.candidateFilter[kind]));
+  }
+
   function openCropInspection(target) {
-    const model = buildTurntableModel(cropInspectFrameData(target), target.treeId);
+    byId('branch-spread').value = '1';
+    updateBranchLabels();
+    const model = inspectionModel(target);
     if (!model) {
       announce('This tree has no recorded size or position to frame in the stand.');
       return false;
     }
-    const ins = { ...target };
+    const ins = { ...target, display: branchDisplay(), radius: model.neighbourRadiusM };
     const bar = byId('crop-inspect-bar');
     fillCropInspectBar(model);
     bar.hidden = false;
     const opened = mapRenderer.openCropInspection({
       model,
+      ...ins.display,
       ghostStrength: DEFAULT_GHOST_STRENGTH,
       ghostOffset: ghostOpacityOffsetOf(displaySettings.inspectContrast),
       lightMode: inspectFloorLight,
@@ -284,7 +313,8 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (!ins) return null;
     cropInspection = null;
     state.standInspection = { ...(state.standInspection || { opens: 0 }), open: false, areaId: null, treeId: null };
-    const focusWasInBar = byId('crop-inspect-bar').contains(document.activeElement);
+    const focusWasInBar = byId('crop-inspect-bar').contains(document.activeElement) ||
+      byId('branch-controls').contains(document.activeElement);
     byId('crop-inspect-bar').hidden = true;
     syncCropInspectButton();
     renderInspectLightChoices();
@@ -390,13 +420,16 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     }
     const moved = ins.treeId !== target.treeId;
     if (!moved && !target.report) target.report = ins.report; // keep the current ranks during a re-read
-    if (!moved && ins.report === target.report && ins.item === target.item) return;
-    const model = buildTurntableModel(cropInspectFrameData(target, frame), target.treeId);
-    if (!model || !mapRenderer.retargetCropInspection(model, moved)) {
+    const display = branchDisplay();
+    const radius = byId('branch-radius').valueAsNumber;
+    if (!moved && ins.report === target.report && ins.item === target.item &&
+        ins.radius === radius && Object.keys(display).every(key => ins.display[key] === display[key])) return;
+    const model = inspectionModel(target, frame);
+    if (!model || !mapRenderer.retargetCropInspection(model, moved, display)) {
       closeCropInspection({ quiet: true, reason: 'selection' });
       return;
     }
-    Object.assign(ins, target);
+    Object.assign(ins, target, { display, radius });
     Object.assign(state.standInspection, { areaId: ins.areaId, treeId: ins.treeId });
     fillCropInspectBar(model);
     renderInspectLightChoices();
@@ -424,6 +457,29 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   }
 
   function wireCropInspection() {
+    const controls = byId('branch-controls');
+    let pending = null;
+    function refresh() {
+      updateBranchLabels();
+      // Coalesce slider events. A fresh layer keeps the pose and disposes the previous meshes.
+      if (pending !== null) return;
+      pending = requestAnimationFrame(() => {
+        pending = null;
+        syncCropInspectionToSelection();
+      });
+    }
+    controls.addEventListener('input', event => {
+      if (event.target.id === 'branch-height') byId('branch-stumps').checked = true;
+      refresh();
+    });
+    for (const [id, height] of [['branch-ground', 0], ['branch-metre', 1]]) {
+      byId(id).addEventListener('click', () => {
+        byId('branch-height').value = height;
+        byId('branch-stumps').checked = true;
+        refresh();
+      });
+    }
+    for (const kind of ['crop', 'habitat']) byId('branch-' + kind).addEventListener('click', () => onCandidateToggle(kind));
     byId('crop-inspect-open').addEventListener('click', () => { openOrFocusStandInspection(); });
     byId('crop-inspect-close').addEventListener('click', () => closeCropInspection());
     // Overlays > Stand inspection: floor light (Off / Light Map / Light + Sun Shafts).
@@ -1116,6 +1172,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   }
 
   function renderCandidateTools() {
+    if (cropInspection) updateBranchLabels();
     const crop = byId('cand-crop-toggle');
     const habitat = byId('cand-habitat-toggle');
     if (!crop || !habitat) return;
@@ -3324,7 +3381,9 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       onPaneTab(event);
       return;
     }
-    if (isTypingContext(event.target)) return;
+    // A range owns its navigation keys. Letters and the other page shortcuts still work.
+    if (isTypingContext(event.target) && (!event.target.closest?.('#branch-controls') ||
+        /^(Arrow|Home|End|Page|Tab)/.test(event.key))) return;
     if (!state.view || !state.woodlandChosen) return;
 
     const key = event.key;
