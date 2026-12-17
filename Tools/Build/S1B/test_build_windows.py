@@ -119,7 +119,11 @@ MOCK_UNITY = (
     "if mode=='forbidden': open(os.path.join(out,'leak.cs'),'w').write('class X{}')\n"
     "if mode=='testdll': open(os.path.join(out,'CCF_Data','Unity.Collections.Tests.dll'),'w').write('test')\n"
     "if mode=='diagnostics': open(os.path.join(out,'CCF_Data','Editor.Diagnostics.dll'),'w').write('test')\n"
-    "if mode=='reporting': open(os.path.join(out,'CCF_Data','UnityEngine.UnityAnalyticsModule.dll'),'w').write('test')\n"
+    "if mode=='reporting': open(os.path.join(out,'CCF_Data','Unity.Services.Analytics.dll'),'w').write('test')\n"
+    "if os.environ.get('CCF_S1B_STRIP_UNUSED_RUNTIME')=='1':\n"
+    "    os.makedirs(os.path.join(out,'CCF_Data','Managed'),exist_ok=True)\n"
+    "    startup=os.path.join(out,'CCF_Data','Managed','UnityEngine.AdaptivePerformanceModule.dll')\n"
+    "    open(startup,'w').write('RegisterDescriptor' if mode=='missinginit' else 'AutoInitializeAdaptivePerformanceManaged RegisterDescriptor')\n"
     "sys.exit(0)\n")
 
 
@@ -204,11 +208,13 @@ def main():
               and (alternate / "Notices/LiberationSerif-LICENSE.txt").read_text() == "Full OFL text\n",
               "release-specific guide, rights and portable font notice")
         stripped = json.loads((alternate / "build-identity.json").read_text())
-        check(stripped["managedStripping"] == "Minimal" and stripped["stripUnusedEngineModules"]
-              and stripped["analyticsStartup"] is False,
+        check(stripped["managedStripping"] == "Minimal" and stripped["analyticsStartup"] is False,
               "requested runtime stripping recorded and confirmed")
+        p = build("--sequence", "B86", "--strip-unused-runtime", mode="missinginit")
+        check(p.returncode != 0 and "missing Windows Mono startup methods" in p.stderr,
+              "reject stripped Mono native startup callbacks")
         p = build("--sequence", "B87", "--strip-unused-runtime", mode="reporting")
-        check(p.returncode != 0 and "forbidden tester payload" in p.stderr and "UnityAnalyticsModule.dll" in p.stderr,
+        check(p.returncode != 0 and "forbidden tester payload" in p.stderr and "Unity.Services.Analytics.dll" in p.stderr,
               "reject analytics service in stripped release")
         p = build("--sequence", "B90", "--strip-unused-runtime", mode="nostripping")
         check(p.returncode != 0 and "Missing minimal stripping" in p.stderr, "missing stripping confirmation rejected")

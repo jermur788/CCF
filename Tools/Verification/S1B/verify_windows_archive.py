@@ -12,10 +12,14 @@ import struct
 import zipfile
 
 
-# Subsystems requires these data definitions in the 6000.6.0f1 Windows Mono
-# runtime. Pin the inspected library to distinguish it from the analytics service.
-COMMON_TYPES = "CCF_Data/Managed/UnityEngine.UnityAnalyticsCommonModule.dll"
-COMMON_TYPES_SHA256 = "0f88063d84f5b903a3f4cbc37fcf8d55180de242b459fd37901d9e86dd50412b"
+# Inspected 6000.6.0f1 Windows Mono Minimal assemblies. These contain event
+# types and native callbacks. Do not admit SDKs or unstripped variants.
+UNITY_CALLBACKS = {
+    "CCF_Data/Managed/UnityEngine.UnityAnalyticsCommonModule.dll":
+        "0f88063d84f5b903a3f4cbc37fcf8d55180de242b459fd37901d9e86dd50412b",
+    "CCF_Data/Managed/UnityEngine.UnityAnalyticsModule.dll":
+        "b50461d6f5b3cbb6261cf6b20b545beaa5585f28d1b765f6b37a1eec047374e9",
+}
 
 
 def require(ok, message):
@@ -63,6 +67,7 @@ def verify(archive, commit=None):
                 and re.fullmatch(r"CCF-S1-[0-9]{8}-B[0-9]+-[0-9a-f]{7}", identity["buildId"])
                 and identity["buildId"] + "-Windows-x64" == archive.stem
                 and identity["platform"] == "Windows-x64" and identity["unity"] == "6000.6.0f1"
+                and identity.get("managedStripping") == "Minimal" and identity.get("analyticsStartup") is False
                 and identity["artPack"]["verified"] and manifest["looseSourceOrSecretsOrSavesFound"] is False,
                 "Invalid build identity or art-pack check")
         files = manifest["files"]
@@ -74,8 +79,8 @@ def verify(archive, commit=None):
             require(not re.search(r"\.(cs|pdb|meta|unitypackage|zip|save|ulf|lic|log|fbx|glb|hdr|blend|unity|prefab|mat|shader|psd)$"
                                   r"|forest-save|performancetestrun|dontship|donotship|backupthisfolder|woodlandwalkprobe",
                                   lower), "Forbidden file " + name)
-            if name == COMMON_TYPES:
-                require(info["sha256"] == COMMON_TYPES_SHA256, "Non-release assembly " + name)
+            if name in UNITY_CALLBACKS:
+                require(info["sha256"] == UNITY_CALLBACKS[name], "Non-release assembly " + name)
             elif path.suffix.casefold() == ".dll":
                 require(not re.search(r"nunit|test|smoke|diagnostic|unityeditor|codecoverage|analytics"
                                       r"|crashreporting|performancereporting",
@@ -104,6 +109,9 @@ def verify(archive, commit=None):
                 "Disposable resource in packed source list")
         scenes = [s for s in assets if s.endswith(".unity")]
         require(scenes == ["Assets/Scenes/ForestTest.unity"], "Unexpected scene list")
+        startup = read("CCF_Data/Managed/UnityEngine.AdaptivePerformanceModule.dll")
+        require(b"AutoInitializeAdaptivePerformanceManaged" in startup and b"RegisterDescriptor" in startup,
+                "Missing Windows Mono startup methods")
         game = read("CCF_Data/Managed/Assembly-CSharp.dll")
         for key in (b"WoodlandWalkProbe", b"ImportWoodland", b"StandalonePlayerSmoke",
                     b"WindowsCandidateBuilder", b"LinuxPlayerBuilder", b"ScenarioHabitatPresentationVerification",

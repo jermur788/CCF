@@ -8,25 +8,6 @@ using UnityEngine;
 
 public static class WindowsCandidateBuilder
 {
-    // On this Editor version the Mono backend's Minimal preset still includes
-    // unused engine modules, including UnityAnalytics. Ask UnityLinker to decide
-    // which modules it needs. Never remove DLLs from the finished Player.
-    private static Action StripUnusedModulesForThisBuild()
-    {
-        const System.Reflection.BindingFlags lookup = System.Reflection.BindingFlags.Public
-            | System.Reflection.BindingFlags.NonPublic;
-        var getter = typeof(Debug).GetMethod("GetDiagnosticSwitch", lookup | System.Reflection.BindingFlags.Static);
-        var option = getter?.Invoke(null, new object[] { "VMUnityLinkerAdditionalArgs" });
-        var value = option?.GetType().GetProperty("value", lookup | System.Reflection.BindingFlags.Instance);
-        if (value == null || !value.CanWrite || value.PropertyType != typeof(object) && value.PropertyType != typeof(string))
-            throw new Exception("This Editor cannot set temporary UnityLinker arguments");
-        object original = value.GetValue(option);
-        if (!string.IsNullOrEmpty(original as string))
-            throw new Exception("Unexpected existing UnityLinker arguments");
-        value.SetValue(option, "--enable-engine-module-stripping");
-        return () => value.SetValue(option, original);
-    }
-
     private static bool CrashUploadAllowed()
     {
         // Installed 6000.6 exposes upload permission internally; the legacy
@@ -44,7 +25,6 @@ public static class WindowsCandidateBuilder
         var target = UnityEditor.Build.NamedBuildTarget.Standalone;
         var originalBackend = PlayerSettings.GetScriptingBackend(target);
         bool stripRuntime = Environment.GetEnvironmentVariable("CCF_S1B_STRIP_UNUSED_RUNTIME") == "1";
-        Action restoreLinker = null;
         bool originalAnalyticsStartup = UnityEditor.Analytics.AnalyticsSettings.initializeOnStartup;
         var originalStripping = PlayerSettings.GetManagedStrippingLevel(target);
         string[] originalArguments = PlayerSettings.GetAdditionalCompilerArguments(target) ?? Array.Empty<string>();
@@ -81,7 +61,6 @@ public static class WindowsCandidateBuilder
                 PlayerSettings.SetManagedStrippingLevel(target, ManagedStrippingLevel.Minimal);
                 if (PlayerSettings.GetManagedStrippingLevel(target) != ManagedStrippingLevel.Minimal)
                     throw new Exception("Minimal runtime stripping unavailable");
-                restoreLinker = StripUnusedModulesForThisBuild();
                 UnityEditor.Analytics.AnalyticsSettings.initializeOnStartup = false;
                 if (UnityEditor.Analytics.AnalyticsSettings.initializeOnStartup)
                     throw new Exception("Analytics initialisation is still enabled");
@@ -116,7 +95,6 @@ public static class WindowsCandidateBuilder
         catch (Exception e) { Debug.LogException(e); EditorApplication.Exit(1); return; }
         finally
         {
-            restoreLinker?.Invoke();
             if (stripRuntime) UnityEditor.Analytics.AnalyticsSettings.initializeOnStartup = originalAnalyticsStartup;
             if (movedNotice)
             {
