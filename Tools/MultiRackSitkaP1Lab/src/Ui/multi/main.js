@@ -3812,9 +3812,13 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     }
     // Advance Year split menu: the main button advances one year; the arrow offers Advance Year and Skip to Review.
     // The review preview arrives asynchronously, and cycle skips can close the menu independently.
-    const timeCue = new MutationObserver(refreshNextAction);
+    const timeCue = new MutationObserver(records => {
+      // Ignore our own next-action class changes.
+      if (records.some(r => r.attributeName !== 'class' ||
+          r.target.classList.contains('blocked') !== (r.oldValue || '').split(/\s+/).includes('blocked'))) refreshNextAction();
+    });
     for (const id of ['advance-more', 'advance-menu', 'skip-review']) {
-      timeCue.observe(byId(id), { attributes: true, attributeFilter: ['hidden', 'disabled', 'class'] });
+      timeCue.observe(byId(id), { attributeOldValue: true, attributeFilter: ['hidden', 'disabled', 'class'] });
     }
     byId('advance-more').addEventListener('click', (event) => {
       event.stopPropagation();
