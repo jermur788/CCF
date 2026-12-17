@@ -100,16 +100,7 @@ try {
       if (cropList.every((o) => dist(o, t) >= 8)) cropList.push(t);
     }
     for (const c of cropList) await command('api/multi/crop/mark', { areaId, treeId: c.treeId });
-    const pending = [];
-    for (const c of cropList) {
-      const rivals = trees.filter((t) => !cropList.includes(t) && !pending.includes(t.treeId))
-        .map((t) => ({ t, d: dist(c, t) })).filter((e) => e.d > 0 && e.d <= 4)
-        .sort((a, b) => b.t.dbhCm / b.d - a.t.dbhCm / a.d || (a.t.treeId < b.t.treeId ? -1 : 1)).slice(0, rivalsPerCrop);
-      for (const { t } of rivals) {
-        await command('api/multi/pending/add', { areaId, treeId: t.treeId, reason: 'Sample release around a Crop Tree' });
-        pending.push(t.treeId);
-      }
-    }
+    const pending = await markRivals(areaId, trees, cropList, rivalsPerCrop, 4);
     let habitatId = null;
     if (habitat) {
       const h = trees.filter((t) => !cropList.includes(t) && !pending.includes(t.treeId))
@@ -118,6 +109,19 @@ try {
       habitatId = h.treeId;
     }
     return { crops: cropList.map((t) => t.treeId), pending, habitatId };
+  }
+  async function markRivals(areaId, trees, cropList, rivalsPerCrop, radius) {
+    const pending = [];
+    for (const c of cropList) {
+      const rivals = trees.filter((t) => !cropList.includes(t) && !pending.includes(t.treeId))
+        .map((t) => ({ t, d: dist(c, t) })).filter((e) => e.d > 0 && e.d <= radius)
+        .sort((a, b) => b.t.dbhCm / b.d - a.t.dbhCm / a.d || (a.t.treeId < b.t.treeId ? -1 : 1)).slice(0, rivalsPerCrop);
+      for (const { t } of rivals) {
+        await command('api/multi/pending/add', { areaId, treeId: t.treeId, reason: 'Sample release around a Crop Tree' });
+        pending.push(t.treeId);
+      }
+    }
+    return pending;
   }
   const previewBody = (sourceRackId, targetRackIds) => ({ fence, sourceRackId, ...(targetRackIds ? { targetRackIds } : {}) });
   const proposedIds = (p) => p.targets.flatMap((t) => [...t.cropTreeIds, ...t.habitatTreeIds, ...t.removals.map((r) => r.treeId)]);
@@ -302,6 +306,65 @@ try {
       ok(a.status === 200 && added.length === q.proposedRemovalCount && av.approved === null &&
         new Set(added.map((o) => o.areaId)).size >= 2 && added.every((o) => o.areaId !== src),
       name + ': Accept added ' + added.length + ' Pending orders across ' + new Set(added.map((o) => o.areaId)).size + ' target racks, none approved');
+    }
+  }
+
+  // ---- 7. Repeat the same treatment after execution, growth and a real Save/Load ----------------------------------------
+  await newWoodland({ choice: 'scenario-1-replica' });
+  const first = await markSample('MA-A', 3, 2, false);
+  const extendPreview = async () => (await http('api/multi/extend-treatment/preview', previewBody('MA-A'))).payload;
+  for (const year of [0, 5, 10]) {
+    if (year === 5) {
+      const session = fence.sessionId;
+      const slot = 'later-thinning';
+      const saved = await command('api/multi/save', { slot, replaceExisting: false });
+      const loaded = await command('api/multi/load', { slot, confirmDiscardUnsaved: true });
+      fence = fenceOf((await readView()).view);
+      ok(saved.status === 200 && loaded.status === 200 && fence.sessionId !== session, 'Year 5 restored into a new session');
+    }
+    const start = (await readView()).view;
+    const target = start.areas.find((a) => a.areaId === 'MA-B');
+    if (year > 0) {
+      const trees = livingIn(start, 'MA-A');
+      await markRivals('MA-A', trees, trees.filter((t) => first.crops.includes(t.treeId)), 2, 6);
+    }
+    const proposal = await extendPreview();
+    const rack = proposal.targets[0];
+    ok(start.source.ecologicalYear === year && proposal.source.competitorRemovalCount === 6 &&
+      rack.rackId === 'MA-B' && rack.classification === 'Comparable', 'Year ' + year + ': six sample rivals, Rack 2 comparable');
+    if (year === 0) {
+      // Recorded on 4e9f838d, including proposal order and which Crop Tree each cut releases.
+      ok(rack.cropTreeIds.join() === 'MA-B-0038,MA-B-0085,MA-B-0006' && rack.habitatTreeIds.length === 0 &&
+        rack.removals.every((r) => r.kind === 'Competitor') &&
+        rack.removals.map((r) => r.treeId + '>' + r.releasesCropTreeId).join() ===
+        'MA-B-0031>MA-B-0038,MA-B-0040>MA-B-0038,MA-B-0083>MA-B-0085,MA-B-0092>MA-B-0085,MA-B-0005>MA-B-0006,MA-B-0011>MA-B-0006',
+      'first thinning matches the recorded Crop Trees and releases');
+    } else {
+      ok(rack.cropTreeIds.length === 0 && rack.removals.length > 0 && rack.removals.every((r) =>
+        r.kind === 'Competitor' && target.cropTreeIds.includes(r.releasesCropTreeId) && !target.cropTreeIds.includes(r.treeId)),
+      'Year ' + year + ': ' + rack.removals.length + ' removals around existing Rack 2 Crop Trees');
+    }
+    ok(proposalsOutside(start, proposal, starterStrip).length === 0, 'Year ' + year + ': extraction rack protected');
+    const accepted = await command('api/multi/extend-treatment/accept', { sourceRackId: 'MA-A', previewKey: proposal.previewKey });
+    const staged = (await readView()).view;
+    fence = fenceOf(staged);
+    const orders = staged.pending.filter((o) => o.areaId === 'MA-B');
+    ok(accepted.status === 200 && !staged.approved && staged.events.length === start.events.length &&
+      orders.length === rack.removals.length && rack.removals.every((r) => orders.some((o) =>
+        o.action === 'Fell' && o.treeId === r.treeId && (year === 0 || !o.reason.includes('proposed Crop Tree')))),
+    'Year ' + year + ': Accept stages only the proposed Pending Fells');
+    if (year > 0) {
+      const repeat = await extendPreview();
+      ok(repeat.proposedRemovalCount === 0 && /this year's cuts/i.test(repeat.targets[0].summary),
+        'Year ' + year + ': repeat preview explains why no more cuts are needed');
+    }
+    if (year === 10) break;
+    const plan = (await command('api/multi/plan/approve', {})).payload.view.approved;
+    const executed = await command('api/multi/plan/execute', { planId: plan.planId, executionKey: plan.executionKey });
+    ok(executed.status === 200, 'Year ' + year + ': approved and executed');
+    for (let i = 0; i < 5; i++) {
+      const advanced = await command('api/multi/year/advance', { consentToCancelWork: false });
+      if (advanced.status !== 200) throw new Error('Advance failed: ' + advanced.text.slice(0, 300));
     }
   }
 
