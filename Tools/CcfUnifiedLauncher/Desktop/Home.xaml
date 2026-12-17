@@ -1,0 +1,109 @@
+<Window x:Class="Launcher.Home" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="The Continuous Cover Forester" Background="#10241F" Foreground="#F6F5E9"
+        FontFamily="Segoe UI" FontSize="18" WindowState="Maximized"
+        Width="1120" Height="680" MinWidth="570" MinHeight="390"
+        UseLayoutRounding="True" WindowStartupLocation="CenterScreen">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="#1B372F"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="BorderBrush" Value="#63877A"/>
+      <Setter Property="Padding" Value="20,14"/>
+      <Setter Property="BorderThickness" Value="3"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10">
+              <Border Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                <ContentPresenter VerticalAlignment="Center"/>
+              </Border>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="#2C7158"/>
+        </Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True">
+          <Setter Property="BorderBrush" Value="#FFD478"/>
+        </Trigger>
+        <Trigger Property="IsPressed" Value="True">
+          <Setter Property="Background" Value="#0B3028"/>
+        </Trigger>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Background" Value="#303C38"/>
+          <Setter Property="BorderBrush" Value="#52615B"/>
+          <Setter Property="Foreground" Value="#BDC9C4"/>
+          <Setter Property="Cursor" Value="Arrow"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="#20634B"/>
+      <Setter Property="BorderBrush" Value="#95D5AE"/>
+      <Style.Triggers>
+        <MultiTrigger>
+          <MultiTrigger.Conditions>
+            <Condition Property="IsKeyboardFocused" Value="True"/>
+            <Condition Property="IsEnabled" Value="True"/>
+          </MultiTrigger.Conditions>
+          <!-- Trade padding for a wider outline without moving the label or resizing the button. -->
+          <Setter Property="BorderThickness" Value="6"/>
+          <Setter Property="Padding" Value="17,11"/>
+          <Setter Property="BorderBrush" Value="#FFDB55"/>
+        </MultiTrigger>
+      </Style.Triggers>
+    </Style>
+  </Window.Resources>
+  <Grid>
+    <Grid x:Name="MenuView" VerticalAlignment="Center">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="*"/>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel MaxWidth="800" Margin="24,16">
+          <TextBlock Text="The Continuous Cover Forester" FontFamily="Georgia" FontSize="36" TextWrapping="Wrap"/>
+          <TextBlock Text="Manage an Irish woodland across decades, then walk the stand at eye level in 3D."
+                     Foreground="#C5D8CD" TextWrapping="Wrap" Margin="0,8,0,22"/>
+          <Button x:Name="ManageButton" Click="Manage" Style="{StaticResource Primary}"
+                  AutomationProperties.Name="Manage the Woodland" AutomationProperties.ItemStatus="Recommended first"
+                  AutomationProperties.HelpText="{Binding Text, ElementName=ManageHelp}">
+            <StackPanel>
+              <TextBlock Text="Recommended first" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock Text="Manage the Woodland" FontWeight="SemiBold" FontSize="26" TextWrapping="Wrap"/>
+              <TextBlock x:Name="ManageHelp" Margin="0,5,0,0" TextWrapping="Wrap"
+                         Text="Start the guided Scenario 1 tutorial, inspect racks, plan selective thinnings, and advance decades."/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="WalkButton" Click="Walk" Margin="0,12,0,0"
+                  AutomationProperties.Name="Walk the Stand in 3D"
+                  AutomationProperties.HelpText="{Binding Text, ElementName=WalkHelp}">
+            <StackPanel>
+              <TextBlock Text="Walk the Stand in 3D" FontWeight="SemiBold" FontSize="23" TextWrapping="Wrap"/>
+              <TextBlock x:Name="WalkHelp" Margin="0,5,0,0" TextWrapping="Wrap"
+                         Text="Explore the upgraded 3D Sitka, oak, and beech woodland at eye level with light tree marking. Press Esc (or F10) anytime to pause, view controls, or return."/>
+            </StackPanel>
+          </Button>
+          <TextBlock Text="The walk and the map have separate saved games." Foreground="#C5D8CD"
+                     TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,0"/>
+        </StackPanel>
+      </ScrollViewer>
+      <TextBlock x:Name="Status" Grid.Row="1" TextWrapping="Wrap" TextAlignment="Center" Margin="24,0,24,8"
+                 FontWeight="SemiBold" MaxWidth="800" Foreground="#FFDF9C" AutomationProperties.LiveSetting="Polite"/>
+      <Button x:Name="RestartButton" Grid.Row="2" Content="Reopen the map" Click="Manage" Visibility="Collapsed"
+              Padding="16,7" Margin="0,0,0,10" HorizontalAlignment="Center"/>
+    </Grid>
+    <DockPanel x:Name="Management" Visibility="Collapsed">
+      <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="6,3">
+        <Button x:Name="BackButton" Click="Back" Content="Back to woodland choices" Padding="12,3" FontSize="16"/>
+        <TextBlock Text="Alt+Home" VerticalAlignment="Center" Margin="12,0" FontSize="15"/>
+      </StackPanel>
+      <Grid x:Name="Host"/>
+    </DockPanel>
+  </Grid>
+</Window>

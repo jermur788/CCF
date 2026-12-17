@@ -1,0 +1,212 @@
+using Launcher;
+using System.Diagnostics;
+using System.Text.Json;
+
+internal static class WalkChecks
+{
+    public static RackWalk Request(SessionAddress session)
+    {
+        var message = JsonSerializer.Serialize(new
+        {
+            type = "ccf-walk-rack-3d", bridgeUrl = session.Root + "api/unity-bridge/", rackIndex = 7
+        });
+        if (RackWalk.Parse(session, session.Page, message, out var walk) != PageMessage.Walk || walk == null)
+            throw new Exception("Valid request rejected");
+        return walk;
+    }
+
+    public static void Messages(SessionAddress address, Action<bool, string> check)
+    {
+        string url = address.Root + "api/unity-bridge/";
+        string Message(string bridge, int rack = 7) =>
+            JsonSerializer.Serialize(new { type = "ccf-walk-rack-3d", bridgeUrl = bridge, rackIndex = rack });
+        string valid = Message(url);
+        int n = 0;
+        void Reject(string json, string? source = null) =>
+            check(RackWalk.Parse(address, source ?? address.Page, json, out var walk) == PageMessage.Ignore &&
+                walk == null, $"discard invalid walk without saving preferences {++n}");
+
+        check(RackWalk.Parse(address, address.Page, "\"home\"", out _) == PageMessage.Home &&
+            RackWalk.Parse(address, address.Page, "{}", out _) == PageMessage.Preferences &&
+            RackWalk.Parse(address, address.Page, """{"ccf-theme":"dark"}""", out _) == PageMessage.Preferences,
+            "home and preference snapshots keep their own routes");
+        foreach (int index in new[] { 0, 7, int.MaxValue })
+            check(RackWalk.Parse(address, address.Page + "#map", Message(url, index), out var walk) == PageMessage.Walk &&
+                walk != null, "valid plain rack index " + index);
+
+        Reject(valid, address.Root);
+        Reject(valid, address.Page + "?other");
+        Reject(valid, address.Page.Replace("41234", "41999"));
+        foreach (string change in new[]
+        {
+            url.Replace("http:", "https:"), url.Replace("127.0.0.1", "localhost"), url.Replace("41234", "41235"),
+            url.Replace(new string('a', 64), new string('b', 64)), url[..^1], url + "status", url + "?x", url + "#x",
+            url.Replace("//", "//user@"), url.Replace("http", "HTTP"), url.Replace("api", "API"),
+            url.Replace("/api/", "/./api/"), url + " --ccf-bridge-rack=2", url + "\" -logFile test", url + "\0"
+        }) Reject(Message(change));
+
+        foreach (string index in new[] { "-1", "-0", "7.0", "1.5", "2e0", "2147483648", "1e300", "true", "null",
+                     "{}", "[]", "\"7\"", "\"7 --other\"" })
+            Reject(valid.Replace(":7}", ":" + index + "}"));
+        foreach (string bad in new[]
+        {
+            "null", "[]", "{", JsonSerializer.Serialize(valid), valid.Replace("ccf-walk-rack-3d", "other"),
+            valid.Replace("\"ccf-walk-rack-3d\"", "3"), valid.Replace("\"" + url + "\"", "false"),
+            valid.Replace("\"type\":\"ccf-walk-rack-3d\",", ""), valid.Replace("\"bridgeUrl\":\"" + url + "\",", ""),
+            valid.Replace(",\"rackIndex\":7", ""), valid.Replace("rackIndex", "RackIndex"),
+            valid[..^1] + ",\"extra\":1}", valid[..^1] + ",\"rackIndex\":7}",
+            valid[..^1] + ",\"type\":\"other\"}", valid[..^1] + ",\"bridgeUrl\":\"" + url + "\"}"
+        }) Reject(bad);
+    }
+
+    public static async Task Lifecycle(Children app, string data, Action<bool, string> check)
+    {
+        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
+        var limit = TimeSpan.FromSeconds(4);
+        string marker = Path.Combine(data, "walk");
+        string finish = Path.Combine(data, "finish");
+        var server = new WalkServer();
+        var rack = Request(server.Address);
+        await using (server)
+        {
+            Guid missing = server.Register();
+            check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Missing &&
+                server.Cancels.SequenceEqual([missing]), "missing player cancels opening registration");
+            File.WriteAllText(app.PlayerFile, "#!/missing-interpreter\n");
+            File.SetUnixFileMode(app.PlayerFile, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Guid failed = server.Register();
+            check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.StartFailed &&
+                server.Cancels.SequenceEqual([missing, failed]), "failed process start releases its own walk");
+
+            File.WriteAllText(app.PlayerFile, """
+                #!/usr/bin/env python3
+                import os, time
+                if os.path.exists('walk'): raise SystemExit(2)
+                with open('walk', 'x') as f: print(os.getpid(), file=f)
+                while not os.path.exists('finish'): time.sleep(.01)
+                """);
+
+            bool returned = false;
+            async Task<(Task<WalkResult> Exit, Process Player)> Start(bool standalone = false)
+            {
+                File.Delete(marker);
+                File.Delete(finish);
+                returned = false;
+                int reads = server.Reads;
+                var exit = app.WalkAsync(standalone ? null : rack, () => returned = true);
+                for (int i = 0; i < 200; i++)
+                {
+                    if ((standalone || server.Reads > reads) && File.Exists(marker) &&
+                        int.TryParse(File.ReadAllText(marker), out int pid))
+                        return (exit, Process.GetProcessById(pid));
+                    await Task.Delay(10);
+                }
+                throw new TimeoutException();
+            }
+
+            server.Cancels.Clear();
+            Guid killed = server.Register("walking");
+            var first = await Start();
+            using (first.Player)
+            {
+                try
+                {
+                    check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Busy && app.Playing &&
+                        server.Cancels.IsEmpty, "duplicate message protects the running walk");
+                }
+                finally { first.Player.Kill(); }
+                check(await first.Exit.WaitAsync(limit) == WalkResult.UnexpectedExit && returned &&
+                    server.Cancels.SequenceEqual([killed]), "kill returns to host and cancels exactly the remembered walk");
+            }
+
+            server.Cancels.Clear();
+            Guid clean = server.Register();
+            var normal = await Start();
+            using (normal.Player)
+            {
+                server.Reply = JsonSerializer.Serialize(new { walkId = clean, state = "returned", rackIndex = 7 });
+                File.WriteAllText(finish, "");
+                check(await normal.Exit.WaitAsync(limit) == WalkResult.Returned && returned && server.Cancels.IsEmpty,
+                    "clean return leaves returned state alone");
+            }
+
+            server.Register();
+            var replaced = await Start();
+            using (replaced.Player)
+            {
+                Guid newer = server.Register();
+                check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Busy && app.Playing &&
+                    !replaced.Player.HasExited && server.Cancels.SequenceEqual([newer]),
+                    "another registration on the same rack is cancelled while the first player stays tracked");
+                server.Register();
+                replaced.Player.Kill();
+                check(await replaced.Exit.WaitAsync(limit) == WalkResult.UnexpectedExit &&
+                    server.Cancels.SequenceEqual([newer]), "exit cannot cancel a later walk on the same rack");
+            }
+
+            server.Cancels.Clear();
+            var independent = await Start(standalone: true);
+            using (independent.Player)
+            {
+                Guid blocked = server.Register();
+                check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Busy && server.Cancels.SequenceEqual([blocked]),
+                    "standalone player blocks a linked request and releases the registration");
+                File.WriteAllText(finish, "");
+                check(await independent.Exit.WaitAsync(limit) == WalkResult.Returned, "standalone player remains tracked");
+            }
+
+            server.Cancels.Clear();
+            server.PostStatus = 409;
+            Guid race = server.Register();
+            var zero = await Start();
+            using (zero.Player)
+            {
+                File.WriteAllText(finish, "");
+                check(await zero.Exit.WaitAsync(limit) == WalkResult.Returned && server.Cancels.SequenceEqual([race]),
+                    "exit zero still releases an active walk and tolerates a cancellation conflict");
+            }
+
+            server.Cancels.Clear();
+            server.PostStatus = 200;
+            server.Hang = true;
+            var timer = Stopwatch.StartNew();
+            var slow = await Start();
+            using (slow.Player)
+            {
+                check(timer.ElapsedMilliseconds < 900 && !slow.Player.HasExited && !slow.Exit.IsCompleted, "player runs during stalled registration read");
+                slow.Player.Kill();
+                check(await slow.Exit.WaitAsync(limit) == WalkResult.UnexpectedExit && returned && server.Cancels.IsEmpty,
+                    "stalled lookup times out without guessing a walk ID");
+            }
+            server.Hang = false;
+            File.Delete(app.PlayerFile);
+            File.Delete(marker);
+            foreach (int status in new[] { 404, 302 })
+            {
+                server.GetStatus = status;
+                check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Missing && server.Cancels.IsEmpty,
+                    "unavailable walk endpoint " + status);
+            }
+            server.GetStatus = 200;
+            foreach (string bad in new[] { "{", "null", """{"state":"idle"}""", """{"state":"walking","rackIndex":7,"walkId":"bad"}""" })
+            {
+                server.Reply = bad;
+                check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Missing && server.Cancels.IsEmpty,
+                    "ignore idle or malformed walk reply");
+            }
+            server.Register();
+            server.Reply = "{\"state\":\"returned\"," + server.Reply[1..];
+            check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Missing && server.Cancels.IsEmpty,
+                "ambiguous walk state cannot authorize cancellation");
+            server.Register(rackIndex: 2);
+            check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Missing && server.Cancels.IsEmpty,
+                "registration must match the requested rack");
+            Guid stalled = server.Register();
+            server.HangPost = true;
+            check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Missing && server.Cancels.SequenceEqual([stalled]),
+                "stalled cancellation times out");
+            check(!server.InvalidRequest, "only exact routes, origin and JSON walkId body, no redirects");
+        }
+        check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Missing, "dead server cannot prevent recovery");
+    }
+}
