@@ -51,6 +51,21 @@ This used the real Management page in headless Chromium, served by the packaged 
 - No Player log or output contained a session URL, token, `leaseId`, bridge path or walk ID. There were no page console errors. The host closed cleanly and left no server running.
 - Screenshots show the hedge, the forest floor and the "View only" bar. The screenshots stay in the builder's local evidence folder: both cards, both pause menus, the cancel notice, walk views and page states.
 
+### Repair after review
+
+The review (`10b02c36`) found that two of the builder's own checks accepted bad input. Both checks are fixed. The ZIP was not rebuilt, and its SHA-256 is still `8e2b7b56…a077a8`. No source file changed.
+
+| Check | Bad input | Before | After | Real package |
+|---|---|---|---|---|
+| End-to-end recovery | `WALKRESULT 1 UnexpectedExit playing=False`, with the page, walk and lock otherwise normal; also `Returned playing=True` | both accepted | both rejected: every exit must be exactly `Returned playing=False` | all five walks `Returned playing=False` |
+| PE kind | the server's `Microsoft.VisualBasic.dll` from the ZIP, with its CLR flags changed in memory from `0x09` to `0x0B` (32BITREQUIRED) | `anycpu` | rejected. The check now reads the CLR header flags and requires IL-only with no 32-bit requirement or preference. | 255 x64 and 155 IL-only files, none rejected |
+
+The rerun on the unchanged ZIP:
+
+- The contents check passed with the same single privacy hit.
+- The five-walk end-to-end passed with the same results as the table above.
+- No secrets appeared in the logs, and there were no page errors.
+
 ## Wording that contradicts observe-only walks (not fixed)
 
 1. `walk.js:231` and `multi.html:1803`: with an approved Work Plan the page says "You can walk this rack, but you cannot add marks until you cancel the approved Work Plan." Its button is "Walk without marking". Both suggest marking in 3D is otherwise possible.
