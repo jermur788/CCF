@@ -48,11 +48,28 @@ internal sealed class WoodlandBanks
             default: return false;
         }
 
-        Vector3 axis = alongX ? Vector3.right : Vector3.forward;
-        float bearing = alongX ? 0 : -90;
         Vector3 centre = new Vector3(wall.position.x, 0, wall.position.z);
         if (wall.name == "Approach Wall End") centre.z += .45f;
-        float length = Vector3.Dot(axis, wall.lossyScale);
+        float length = Vector3.Dot(alongX ? Vector3.right : Vector3.forward, wall.lossyScale);
+        Span(centre, alongX, length, capAtStart, capAtEnd);
+        return true;
+    }
+
+    // A closed ring around a stand without a gateway. The two metres of
+    // corner overlap match StandWorldBoundary.
+    public void Enclose(Vector3 centre, float width, float depth)
+    {
+        foreach (int side in new[] { -1, 1 })
+        {
+            Span(centre + Vector3.forward * (side * depth * .5f), true, width + 2);
+            Span(centre + Vector3.right * (side * width * .5f), false, depth);
+        }
+    }
+
+    void Span(Vector3 centre, bool alongX, float length, bool capAtStart = false, bool capAtEnd = false)
+    {
+        Vector3 axis = alongX ? Vector3.right : Vector3.forward;
+        float bearing = alongX ? 0 : -90;
         Vector3 start = centre - axis * (length * .5f);
         // Keep the 0.95 m joint profile continuous at each meeting point.
         const float cap = 2.5f;
@@ -89,6 +106,5 @@ internal sealed class WoodlandBanks
                 Quaternion.Euler(0, random.Next(360), 0), root);
             thorn.transform.localScale = Vector3.one * (.82f + (float)random.NextDouble() * .28f);
         }
-        return true;
     }
 }

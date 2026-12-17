@@ -377,7 +377,7 @@ public sealed class ScenarioHabitatVisuals : MonoBehaviour
         renderer.receiveShadows = false;
     }
 
-    private static float Jitter(int cell, int kind, int plant, int axis)
+    internal static float Jitter(int cell, int kind, int plant, int axis)
     {
         uint value = unchecked((uint)(cell * 73856093 ^ kind * 19349663 ^ plant * 83492791 ^ axis * 265443576));
         value ^= value >> 16;

@@ -23,6 +23,9 @@ public sealed class WoodlandFloor : MonoBehaviour
     readonly List<Vector2> planks = new List<Vector2>();
     Vector2 clearing, extent;
     readonly List<HabitatVegetationSite> moss = new List<HabitatVegetationSite>();
+    // The rack bridge has no ForestTree objects or gateway of its own.
+    readonly List<(Vector3 position, float diameter)> stems = new List<(Vector3, float)>();
+    bool enclosed;
     bool refreshCover;
     // The red and green vertex channels hold moss and shade at tree bases.
     Color32[] cover;
@@ -40,12 +43,30 @@ public sealed class WoodlandFloor : MonoBehaviour
         return scatterMeshes[WoodlandScatter.MossMesh(site)].vertexCount;
     }
 
-    public static void Attach(Transform stand, Transform ground)
+    public void PlaceStem(Vector3 position, float diameter) => stems.Add((position, diameter));
+
+    static WoodlandFloor Create(Transform stand, Transform ground)
     {
         var source = Resources.Load<GameObject>("Woodland/ForestFloor");
-        if (!source) return;
+        if (!source) return null;
         var floor = Instantiate(source, Vector3.zero, Quaternion.identity, stand).GetComponent<WoodlandFloor>();
         floor.ground = ground;
+        return floor;
+    }
+
+    // The same floor for a rectangular stand described by its ground box
+    // alone, with the banks closed all the way round.
+    public static WoodlandFloor Enclose(Transform ground)
+    {
+        var floor = Create(null, ground);
+        if (floor) floor.enclosed = true;
+        return floor;
+    }
+
+    public static void Attach(Transform stand, Transform ground)
+    {
+        var floor = Create(stand, ground);
+        if (!floor) return;
         floor.scenario = FindAnyObjectByType<ScenarioOneManager>();
 
         var details = GameObject.Find("Nature Detail");
@@ -94,22 +115,27 @@ public sealed class WoodlandFloor : MonoBehaviour
             foreach (var tree in FindObjectsByType<ForestTree>())
                 if (tree.IsLiving || tree.IsStump)
                 {
-                    Stamp(tree.transform.position, .52f + Mathf.Min(.46f, tree.Diameter * .011f), root: true);
+                    StampBase(tree.transform.position, tree.Diameter);
                     if (tree.IsStump) DressStump(tree);
                 }
+            foreach (var stem in stems) StampBase(stem.position, stem.diameter);
             surface.colors32 = cover;
             refreshCover = false;
         }
     }
+
+    void StampBase(Vector3 position, float diameter) =>
+        Stamp(position, .52f + Mathf.Min(.46f, diameter * .011f), root: true);
 
     void Stamp(Vector3 centre, float metres, bool root)
     {
         // Visit just the affected part of the stand grid. The separate
         // approach grid beyond the gate has no trees or habitat cells.
         int last = Mathf.RoundToInt(width * StepsPerMetre);
+        int lastRow = Mathf.RoundToInt(ground.lossyScale.z * StepsPerMetre);
         Vector3 p = (centre - ground.position + ground.lossyScale * .5f) * StepsPerMetre;
         float radius = metres * StepsPerMetre;
-        for (int z = Mathf.Max(0, Mathf.CeilToInt(p.z - radius)); z <= Mathf.Min(last, p.z + radius); z++)
+        for (int z = Mathf.Max(0, Mathf.CeilToInt(p.z - radius)); z <= Mathf.Min(lastRow, p.z + radius); z++)
         for (int x = Mathf.Max(0, Mathf.CeilToInt(p.x - radius)); x <= Mathf.Min(last, p.x + radius); x++)
         {
             int index = z * (last + 1) + x;
@@ -178,6 +204,7 @@ public sealed class WoodlandFloor : MonoBehaviour
         // The generated headland is parented to the scenario, unlike the path.
         var pad = headland ? GameObject.Find("Scenario One V2 Headland") : null;
         if (pad) Read(pad.transform);
+        if (enclosed) banks.Enclose(new Vector3(ground.position.x, 0, ground.position.z), ground.lossyScale.x, ground.lossyScale.z);
 
         var positions = new List<Vector3>();
         var groundMask = new List<Vector2>();
@@ -192,6 +219,8 @@ public sealed class WoodlandFloor : MonoBehaviour
             GetComponent<MeshFilter>().sharedMesh = surface;
         }
         surface.Clear();
+        // Management can send stands up to 120 m across.
+        surface.indexFormat = positions.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16;
         surface.SetVertices(positions);
         surface.SetUVs(0, groundMask);
         cover = new Color32[positions.Count];
@@ -205,6 +234,7 @@ public sealed class WoodlandFloor : MonoBehaviour
 
     float SignedDistance(float x, float z)
     {
+        if (enclosed) return 100; // No track or clearing.
         var p = new Vector2(x, z);
         float nearest = float.MaxValue;
         foreach (Vector2 plank in planks) nearest = Mathf.Min(nearest, (plank - p).sqrMagnitude);
