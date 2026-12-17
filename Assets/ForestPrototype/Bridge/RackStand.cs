@@ -128,6 +128,7 @@ internal sealed class RackStand
             buffer = Flag(item, "inBuffer"), living = Flag(item, "isLiving")
         };
         Text(item, "areaId");
+        if (stem.id.Length > 256 || stem.species.Length > 128) throw new FormatException();
         if (item["rackIndex"]?.Type != JTokenType.Integer || stem.height <= 0 || stem.dbh <= 0 ||
             stem.radius < 0 || (stem.living && stem.radius == 0)) throw new FormatException();
         bool crop = Flag(item, "cropTree"), habitat = Flag(item, "habitatTree");
@@ -239,7 +240,8 @@ internal sealed class RackStand
         if (inspection == null) return text + (target == null ? "" : "\nE Inspect");
         var tree = inspection;
         string species = tree.species switch { "sitka-spruce" => "Sitka spruce", "beech" => "European beech",
-            "sessile-oak" => "Sessile oak", _ => tree.species };
+            "sessile-oak" => "Sessile oak", "scots-pine" => "Scots pine", "downy-birch" => "Downy birch",
+            "common-alder" => "Common alder", _ => "Other species" };
         if (tree.fallback) species += " (Sitka model)";
         if (!tree.living) species += " • Standing dead";
         if (tree.buffer) species += " • Buffer";

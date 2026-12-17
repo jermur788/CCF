@@ -1,4 +1,3 @@
-using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
@@ -75,7 +74,7 @@ public sealed partial class StandaloneSessionMenu
         player.enabled = false;
         UnityEngine.Cursor.lockState = CursorLockMode.None;
         UnityEngine.Cursor.visible = true;
-        if (!bridge.Finished && bridge.Closing && Time.realtimeSinceStartup - quitStarted > 9)
+        if (!bridge.Finished && bridge.Closing && Time.realtimeSinceStartup - quitStarted > 12)
         {
             bridge.Dispose();
             if (!noticeShown) BridgeNotice("Management did not confirm delivery. Check staged marks there. The lock expires within a minute.");

@@ -116,8 +116,11 @@ internal sealed class RackSession : IDisposable
     async Task Submit()
     {
         // The server caps JSON bodies at 16 KiB. Each reply advances the fence.
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
         while (Pending.Count > 0)
         {
+            // Reserve time for unlock even when several batches time out.
+            if (elapsed.Elapsed.TotalSeconds > 2.5) throw new TimeoutException();
             var batch = new JArray();
             var body = LeaseBody();
             body["fence"] = fence;
@@ -145,7 +148,8 @@ internal sealed class RackSession : IDisposable
                 rejected++;
                 string reason = (string)result["reason"];
                 Check(!string.IsNullOrWhiteSpace(reason));
-                refusals.Add((string)batch[i]["treeId"] + " • " + Regex.Replace(reason, "[0-9a-fA-F]{64}", "[private]"));
+                string line = (string)batch[i]["treeId"] + " • " + reason;
+                refusals.Add(Regex.Replace(line, "[0-9a-fA-F]{64}", "[private]"));
             }
             Check((int)reply["rejected"] == rejected && (int)reply["accepted"] == batch.Count - rejected);
             foreach (var item in batch) Pending.Remove((string)item["treeId"]);
@@ -170,11 +174,11 @@ internal sealed class RackSession : IDisposable
             Check(snapshot["workPlanApproved"]?.Type == JTokenType.Boolean && (int)snapshot["rack"]["index"] == Rack &&
                   (float)snapshot["bufferM"] == 25);
             Approved = (bool)snapshot["workPlanApproved"];
+            var heartbeat = System.Diagnostics.Stopwatch.StartNew();
             plant(snapshot);
             Ready = true;
             // Real time, including pause and loss of focus. Serialize renewals
             // and exit so unlock cannot race a late heartbeat.
-            var heartbeat = System.Diagnostics.Stopwatch.StartNew();
             while (!Closing)
             {
                 while (heartbeat.Elapsed.TotalSeconds < 15 && !Closing) await Task.Delay(100);

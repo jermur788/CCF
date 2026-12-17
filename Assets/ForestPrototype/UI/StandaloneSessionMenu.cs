@@ -113,7 +113,7 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
         if (saves != null) saves.enabled = savesWereEnabled;
         if (forestUi != null) { forestUi.RootElement.style.display = DisplayStyle.Flex; forestUi.enabled = uiWasEnabled; }
         if (player != null) player.enabled = playerWasEnabled;
-        if (rackHud != null) ShowRackHud(true);
+        if (rackHud != null && document && document.rootVisualElement != null) ShowRackHud(true);
     }
     private void Text(string text, int size = 20)
     {
