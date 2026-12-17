@@ -7,7 +7,7 @@
 //   1. buildTurntableModel() and the other pure helpers (display model, camera framing, flight path, keyboard steps). No DOM,
 //      no WebGL; unit-tested in tests/crop-turntable/.
 //   2. createMaterialFader(): fades a set of scene groups by their materials and restores them exactly.
-//   3. createInspectionLayer(): the solid / ghost tree copies, floor footprints and stem dots, added to the stand scene by
+//   3. createInspectionLayer(): bare wood and stumps, floor footprints and stem dots, added to the stand scene by
 //      adapter.js. Every geometry and material it creates is registered with one resource tracker and released exactly once.
 //
 // This module imports only the vendored Three.js (no OrbitControls, no renderer, no canvas).
@@ -1082,7 +1082,7 @@ export function nearestTreeAt(targets, x, y, options = {}) {
     if (options.solidOnly && !t.solid) continue;
     const hull = Array.isArray(t.hull) && t.hull.length >= 3 ? t.hull : null;
     const s = t.stem;
-    const touch = { inCrown: Boolean(hull && (pointInPolygon(hull, x, y) || distanceToPolygon(hull, x, y) <= HIT_SLOP_PX)),
+    const touch = { inCrown: Boolean(!t.exactWood && hull && (pointInPolygon(hull, x, y) || distanceToPolygon(hull, x, y) <= HIT_SLOP_PX)),
       onStem: Boolean(s && distanceToSegment(x, y, s.x0, s.y0, s.x1, s.y1) <= s.halfPx) };
     const hit = surfaceHitOf(t, x, y, touch);
     if (!hit) continue;
@@ -1760,7 +1760,7 @@ function conformedRimGeometry(x, z, r, groundAt, lift, segments) {
 //   modelFor      (speciesId, variant) -> the tree's single (LOD0) model { primitives: [{ geometry, material, node, role }] } or null
 //   standBatches  the stand's other drawn tree batches (InstancedMesh with userData.lookup[i].treeId), e.g. procedural trees
 //                 and stumps; the asset-tree batches (userData.lod set, always 0) are skipped, their trees come from assetRecords
-//   ghostStrength 'subtle' | 'medium' | 'firm'
+//   ghostOffset   contrast setting for a rival ticked for felling
 //   tracker       optional resource tracker (tests)
 // Geometry of the real trees is shared with the stand, never copied; materials are cloned (the clones share the stand's
 // textures), so the stand's own materials stay untouched. Returns { group, ghostScene, renderOffscreen,
@@ -1854,7 +1854,7 @@ export function createInspectionLayer(options) {
   // Lit wood and depth of rivals in the Fell draft.
   const ghostScene = new Scene();
   ghostScene.name = 'crop-inspection-ghost-color';
-  // Match the stand's late-morning sun / sky / cool-fill lighting so see-through trees keep their exact stand colours.
+  // Match the stand's late-morning sun / sky / cool-fill lighting so ticked rivals keep their stand colours.
   const ghostHemi = track('light:ghost-hemi', new HemisphereLight(0xdfeaf2, 0x3b3424, 1.10));
   const ghostSun = track('light:ghost-sun', new DirectionalLight(0xfff0d6, 2.45));
   ghostSun.position.set(-0.62, 1.0, 0.38).normalize().multiplyScalar(200);
@@ -2166,8 +2166,8 @@ export function createInspectionLayer(options) {
   dotGeometry.translate(0, 0.5, 0);
 
   // outer: a ring beyond the inspection radius (counted separately; the tree itself is drawn by the stand as usual).
-  // The marks sit at the tree's drawn place (its blown-up place inside the inspection). Crop, Habitat and competitor trees
-  // keep their role-coloured crown footprint; potential trees a bright solid ring, large trees a quiet dashed one; ordinary trees a bark disc.
+  // Rings follow the drawn stem but retain the engine radius. A ranked candidate
+  // has an inner rank rim so its yellow perimeter stays at the recorded radius.
   function addFloorMarks(tree, outer = false) {
     const role = tree.treeId === model.crop.treeId
       ? inspectRoleOf(tree, { ...roleContext, cropTreeId: null, focalDbhCm: null })
@@ -2191,15 +2191,15 @@ export function createInspectionLayer(options) {
     if (dashed) ring.computeLineDistances();
     ring.renderOrder = INSPECTION_ORDER.rim;
     ring.raycast = () => {};
-    const r = Math.max(D.dotMinRadiusM, isNumber(tree.dbhCm) ? (tree.dbhCm / 200) * D.dotStemFactor : 0);
-    const dot = new Mesh(dotGeometry, barkMaterial);
-    dot.scale.set(r, D.dotHeightM, r);
-    dot.position.set(x, groundAt(x, z) - 0.02, z);
-    dot.renderOrder = INSPECTION_ORDER.dot;
-    dot.raycast = () => {};
     ring.userData.treeId = tree.treeId;
     group.add(disc, ring);
     if (active) {
+      const r = Math.max(D.dotMinRadiusM, isNumber(tree.dbhCm) ? (tree.dbhCm / 200) * D.dotStemFactor : 0);
+      const dot = new Mesh(dotGeometry, barkMaterial);
+      dot.scale.set(r, D.dotHeightM, r);
+      dot.position.set(x, groundAt(x, z) - 0.02, z);
+      dot.renderOrder = INSPECTION_ORDER.dot;
+      dot.raycast = () => {};
       group.add(dot);
       counts.dots++;
     }
@@ -2219,7 +2219,6 @@ export function createInspectionLayer(options) {
     }
     if (outer) counts.outerRings += 1;
     else counts.footprints += 1;
-
   }
   // Drawn in role order so the important rings blend on top: ordinary, habitat, competitors by rank, crop trees last.
   const ROLE_ORDER = { ordinary: 0, habitat: 1, competitor: 2, crop: 3 };
@@ -2829,7 +2828,7 @@ export function tagShownFor(item, tagMode, hovered) {
 // 0.3 m: the same rule as the drawn ordinary-tree disc) for an ordinary tree, its drawn crown footprint for the quiet
 // potential / large / selected trees (whose floor mark is that footprint).
 export function hoverDiscRadiusM(item) {
-  if (item && item.role !== 'ordinary' && isNumber(item.radiusM) && item.radiusM > 0) return item.radiusM;
+  if (item && !item.branchOnly && item.role !== 'ordinary' && isNumber(item.radiusM) && item.radiusM > 0) return item.radiusM;
   return Math.max(0.3, item && isNumber(item.dbhCm) ? item.dbhCm / 100 : 0);
 }
 
@@ -2838,7 +2837,7 @@ const HOVER_DISC_POINTS = 24;
 // of the disc centre (normalised device z when the projection gives one, else the far plane), so any solid crown nearer the
 // camera under the pointer still wins.
 function floorDiscTargetOf(it, project) {
-  const r = it.branchOnly ? Math.max(0.3, (it.dbhCm || 0) / 100) : hoverDiscRadiusM(it);
+  const r = hoverDiscRadiusM(it);
   const y = it.y + (it.cutHeight || INSPECTION_DISPLAY.footprintLiftM);
   const hull = [];
   for (let i = 0; i < HOVER_DISC_POINTS; i += 1) {
@@ -2878,13 +2877,13 @@ export function inspectOverlayMarkup(input = {}) {
     const base = project(it.x, it.y, it.z);
     const cut = it.branchOnly && !it.outer && !RANKED_TAG_ROLES.includes(it.role);
     const top = project(it.x, it.y + (cut ? it.cutHeight : it.heightM), it.z);
-    const sil = it.branchOnly ? { cx: base.x, cy: base.y, depth: base.depth } : crownSilhouetteOf(it, project);
+    const sil = it.branchOnly && !it.crownPoints ? { hull: null, cx: base.x, cy: base.y, depth: base.depth } : crownSilhouetteOf(it, project);
     if (!it.outer && SOLID_ROLES.has(it.role) && !(it.branchOnly && it.role === 'crop')) {
       // Trees drawn solid (the Crop Tree, its rivals, other selected Crop Trees): the crown and stem actually drawn under the
       // pointer (exact ray test), so a solid crown in front always keeps the click from a rival behind it.
       const low = project(it.x, it.y + (isNumber(it.crownBaseM) ? it.crownBaseM : 0), it.z);
       const halfPx = Math.max(5, (isNumber(it.dbhCm) ? it.dbhCm / 200 : 0.15) * pxPerM + 3);
-      targets.push(Object.freeze({ treeId: it.treeId, role: it.role, rank: it.rank, solid: SOLID_ROLES.has(it.role), hull: it.branchOnly ? null : sil.hull, depth: sil.depth,
+      targets.push(Object.freeze({ treeId: it.treeId, role: it.role, rank: it.rank, solid: SOLID_ROLES.has(it.role), hull: sil.hull, exactWood: it.branchOnly, depth: sil.depth,
         cx: sil.cx, cy: sil.cy, stem: Object.freeze({ x0: base.x, y0: base.y, x1: low.x, y1: low.y, halfPx }),
         view, crownShape: it.branchOnly && !it.crownMesh ? null : crownShapeOf(it), stemShape: stemShapeOf(it) }));
     } else if (!it.outer) {

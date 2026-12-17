@@ -1438,8 +1438,13 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 .branch-controls label { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .branch-controls output { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--s2-butter); }
 .branch-controls input { margin: 0; accent-color: var(--s2-butter); }
-.branch-controls input[type="range"] { width: 100%; margin-bottom: 4px; cursor: pointer; }
+.branch-controls input[type="checkbox"] { width: 17px; height: 17px; min-height: 0; }
+.branch-controls input[type="range"] { width: 100%; height: 18px; min-height: 0; padding: 0; margin-bottom: 4px; cursor: pointer; }
 .branch-controls :focus-visible { outline: 3px solid var(--s2-butter); outline-offset: 2px; }
+.workspace:has(.tutorial-dock[data-tutorial-active="true"]:not([data-collapsed="true"])) .branch-controls {
+  left: calc(var(--s2-rail-w) + var(--s2-card-w) + var(--s2-card-gap) + 2 * var(--s2-gap));
+  top: 192px;
+}
 .branch-presets { display: flex; gap: 6px; }
 .branch-presets button { flex: 1; min-height: 28px; padding: 3px; }
 .branch-presets button[aria-pressed="true"] { color: var(--s2-butter-ink); background: var(--s2-butter); }
