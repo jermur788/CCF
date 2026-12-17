@@ -7,7 +7,7 @@ const markNames = { CropTree: 'Crop Tree', HabitatTree: 'Habitat Tree', PendingF
 export function walkSummary({ state: outcome, changes }) {
   const title = outcome === 'expired' ? 'The 3D view stopped responding' :
     outcome === 'cancelled' ? '3D walk cancelled' : 'Returned from 3D walk';
-  if (!changes.length) return title + ' — no new marks staged';
+  if (!changes.length) return title;
   const added = changes.filter(c => !c.before).length;
   const removed = changes.filter(c => !c.after).length;
   const swapped = changes.length - added - removed;
@@ -32,6 +32,8 @@ function unavailable() {
   return '';
 }
 
+// resumeWoodland shows the woodland under a walk that is already live, and returns true when Scenario 1 is still at its very
+// start, so that walk is its opening one. initWalk returns the function that starts Scenario 1's opening walk.
 export function initWalk(resumeWoodland) {
   const button = byId('walk-rack');
   const dialog = byId('walk-dialog');
@@ -47,6 +49,12 @@ export function initWalk(resumeWoodland) {
   let timer, openedAt, current, receiptKey;
   let checking = false;
   let starting = false;
+  let opening = false; // Scenario 1's opening walk: it ends in Step 1 rather than back on the walk button
+
+  // Some commands set state.busy without a promise to wait for.
+  async function pageIdle() {
+    while (state.busy) await (whenIdle() || new Promise(resolve => setTimeout(resolve, 50)));
+  }
 
   async function request(path, body) {
     const response = await fetch(bridgeUrl + path, {
@@ -95,7 +103,7 @@ export function initWalk(resumeWoodland) {
     clearTimeout(timer);
     current = null;
     dialog.close();
-    button.focus();
+    (opening ? byId('map-heading') : button).focus();
   }
 
   async function finish(result) {
@@ -107,7 +115,7 @@ export function initWalk(resumeWoodland) {
     status.textContent = 'Refreshing the woodland…';
     const before = state.view;
     try {
-      while (state.busy) await whenIdle();
+      await pageIdle();
       // An old undo entry must not reverse a later decision made on the same tree in 3D.
       if (result.changes.length) state.markUndo = state.markUndo.filter(entry =>
         !result.changes.some(c => c.treeId === entry.treeId || entry.treeIds?.includes(c.treeId)));
@@ -132,11 +140,11 @@ export function initWalk(resumeWoodland) {
     current = walk;
     proceed.hidden = true;
     cancel.hidden = cancel.disabled = false;
-    const opening = walk.state === 'opening';
-    title.textContent = opening ? 'Opening ' + rack + ' in 3D…' : 'Walking ' + rack + ' in 3D…';
-    const message = !opening ? 'Press Esc (or F10) → Return to Management when finished.' :
+    const waiting = walk.state === 'opening';
+    title.textContent = waiting ? 'Opening ' + rack + ' in 3D…' : 'Walking ' + rack + ' in 3D…';
+    const message = !waiting ? 'Press Esc (or F10) → Return to Management when finished.' :
       Date.now() - openedAt < 20000 ? 'The 3D view is opening. You can cancel at any time.' :
-        'The 3D view has not opened yet. You can wait or cancel and try again.';
+        'The 3D view has not opened yet. You can wait' + (opening ? ', or cancel to start Scenario 1.' : ' or cancel and try again.');
     if (status.textContent !== message) status.textContent = message;
     if (!dialog.open) dialog.showModal();
     if (!dialog.contains(document.activeElement) || document.activeElement === dialog) cancel.focus();
@@ -188,7 +196,7 @@ export function initWalk(resumeWoodland) {
       const walk = await request('walk');
       if (current || starting) return;
       if (walk.state === 'opening' || walk.state === 'walking') {
-        resumeWoodland();
+        opening = resumeWoodland();
         show(walk);
       }
     } catch {
@@ -196,20 +204,29 @@ export function initWalk(resumeWoodland) {
     } finally { checking = false; }
   };
 
-  async function start(confirmed) {
+  // observeOnly: the player only looks round in 3D. walkKind says which walk it is: 'intro' opens Scenario 1 and always walks
+  // the first rack, 'rack' walks the rack in focus. Neither field goes to the walk route, which accepts only the rack and fence.
+  async function start(confirmed, walkKind) {
     if (starting || current) return;
+    const intro = walkKind === 'intro';
+    const sessionId = state.view?.sessionId;
+    const retry = intro ? 'You can start Scenario 1 here.' : 'Please try again.';
     starting = true;
+    opening = intro;
     banner.hidden = true;
     try {
-      while (state.busy) await whenIdle();
+      await pageIdle();
+      const host = window.chrome?.webview;
+      const attached = typeof host?.postMessage === 'function';
+      // Without the desktop app Scenario 1 simply begins. Nor does its walk ever open on another woodland.
+      if (intro && (!attached || state.view?.sessionId !== sessionId)) return;
       const reason = unavailable();
       if (reason) { close(); notice(reason); return; }
-      const host = window.chrome?.webview;
-      if (typeof host?.postMessage !== 'function') {
+      if (!attached) {
         notice('To walk a rack in 3D, please open the unified desktop app (CCFSimulator.exe).');
         return;
       }
-      if (state.view.approved && !confirmed) {
+      if (state.view.approved && !confirmed && !intro) {
         title.textContent = 'Your Work Plan is approved';
         status.textContent = 'You can walk this rack, but you cannot add marks until you cancel the approved Work Plan.';
         cancel.hidden = true;
@@ -218,29 +235,29 @@ export function initWalk(resumeWoodland) {
         back.focus();
         return;
       }
-      const index = rackIndex(state.areaId);
-      title.textContent = 'Opening ' + rackName(state.areaId) + ' in 3D…';
+      const index = intro ? 0 : rackIndex(state.areaId);
+      title.textContent = 'Opening Rack ' + (index + 1) + ' in 3D…';
       status.textContent = 'Checking the woodland…';
       back.hidden = proceed.hidden = cancel.hidden = true;
       if (!dialog.open) dialog.showModal();
       const walk = await request('walk', { rackIndex: index, fence: currentFence() });
       show(walk);
       try {
-        host.postMessage({ type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex: index });
+        host.postMessage({ type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex: index, observeOnly: true, walkKind });
       } catch {
         await stop();
-        if (!dialog.open) notice('The desktop app could not open the 3D view. Please try again.');
+        if (!dialog.open) notice('The desktop app could not open the 3D view. ' + retry);
       }
     } catch {
       close();
-      notice('Could not start the walk. Re-read the woodland and try again.');
+      notice('Could not start the walk. ' + (intro ? retry : 'Re-read the woodland and try again.'));
       starting = false;
       await hooks.checkWalk();
     } finally { starting = false; }
   }
 
-  button.addEventListener('click', () => start(false), options);
-  proceed.addEventListener('click', () => start(true), options);
+  button.addEventListener('click', () => start(false, 'rack'), options);
+  proceed.addEventListener('click', () => start(true, 'rack'), options);
   back.addEventListener('click', close, options);
   cancel.addEventListener('click', stop, options);
   byId('walk-dismiss').addEventListener('click', () => { banner.hidden = true; button.focus(); }, options);
@@ -263,4 +280,5 @@ export function initWalk(resumeWoodland) {
   window.addEventListener('pageshow', event => {
     if (event.persisted) current ? poll() : hooks.checkWalk();
   }, options);
+  return () => start(true, 'intro');
 }
