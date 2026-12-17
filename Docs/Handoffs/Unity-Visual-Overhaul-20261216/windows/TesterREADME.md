@@ -1,4 +1,4 @@
-# CCF woodland walk · B08 · Windows x86-64
+# CCF woodland walk · B09 · Windows x86-64
 
 Build `@BUILD_ID@`
 Source `@GIT_SHA@`
@@ -14,23 +14,35 @@ Private test copy. Keep it separate from the earlier build. Extract the whole ZI
 5. Walk the headland and look toward the stone bank and south approach. The entrance is scenery. The player remains inside the property.
 6. Press Esc. The forest should pause and the mouse pointer should appear. Choose Resume, or press Esc again, and check that the mouse turns your view again. F10 opens the same menu. Controls lists the keys. Quit closes the game at once and does not save.
 
-## First visit
+## Observe-only visit
 
-Run `CCF.exe --observe-only` for a first look around. Walk, look and inspect with E. This visit has no aiming dot or marking controls. F5 and F9 leave existing saves untouched. Use Esc or F10 and choose **Continue to Management** to close the walk. When started directly, this button exits the game. It does not start Management itself.
+Run `CCF.exe --observe-only` for a look around without marking. Once the forest has faded in, a short notice explains the visit. The pointer is free until you click **Start Walking** or press Space, Enter or Esc. Then walk, look and inspect with E. F5 and F9 leave existing saves untouched.
 
-The same flag works alongside the two launch arguments below. Management can also request this visit by sending `"observeOnly": true` in the rack snapshot. Both routes return without proposals.
+`--ccf-walk-kind` only chooses the wording.
+
+| Argument | Notice | Exit button behind Esc |
+| --- | --- | --- |
+| `--ccf-walk-kind=intro` | Explore the Stand (Observe Only) | Continue to Management |
+| `--ccf-walk-kind=rack`, left out or anything else | Walking This Rack (Observe Only) | Return to Management |
+
+Both buttons close the walk. When started directly, the game exits and does not start Management. The flags work alongside the two launch arguments below. Management can also request this visit by sending `"observeOnly": true` in the rack snapshot. No route returns proposals. Without observe-only the walk kind does nothing.
 
 ## Optional walk from Management
 
-In Management choose the rack and open its 3D walk through the desktop launcher. The same bar shows progress while connecting and preparing the rack. A connection notice replaces the loading picture. Keep the temporary link private. The launcher supplies both arguments after registering the walk. This example uses placeholders.
+In Management choose the rack and open its 3D walk through the desktop launcher. The launcher supplies both arguments after registering the walk. Keep the temporary link private. This example uses placeholders.
 
 ```
 CCF.exe --ccf-bridge-url=http://127.0.0.1:PORT/s/TOKEN/api/unity-bridge/ --ccf-bridge-rack=0
 ```
 
-The final slash is required. Rack numbers start at zero on the command line. Rack 1 opens with a 25 m buffer. The rack must match the opening walk. A cancelled walk cannot be reused. Aim at a trunk and press E to inspect. Press E again to release the selection. C stages Crop Tree (blue), H Habitat Tree (green), X Pending Fell (orange) and Backspace clears the mark. The last choice for each tree counts. Red shows Approved Fell. An approved Work Plan makes the entire walk view-only.
+The final slash is required. Rack numbers start at zero on the command line. The rack must match the opening walk, and a cancelled walk cannot be reused.
 
-Use Esc or F10 and choose **Return to Management**. Closing the window also sends staged proposals and releases the woodland. Read any refusals before exiting. Check Management if delivery is uncertain. Only Management can approve work or change the woodland. F5 and F9 are disabled in this mode.
+1. The floor should look like the standalone forest, with moss, cones and twigs. A stone bank with hawthorn closes the stand on all four sides. Walk, run and jump into it, including the corners. It should stop you, and the ground beyond should fade into haze. Report any gap, hole or hard edge.
+2. Aim at a trunk within four metres. The bar at the bottom names the species, the tree as Management shows it, for example Rack 1 · Tree 57, and any mark. A filled badge is recorded in Management. An outlined badge marked Staged is sent when you return.
+3. The second line shows the keys that work on this tree. X marks it to fell, C keeps it as a Crop Tree and H keeps it as Habitat. The same key again removes the mark, and so does Backspace. Management does not take a Fell mark for a tree it already keeps, or a keep mark for a tree already marked to fell, so those keys are left out until the recorded mark is removed and you have returned.
+4. Press E to read height, DBH and crown radius at the top left, and E again to close it.
+
+Red shows Approved Fell. An approved Work Plan makes the walk view-only. Use Esc or F10 and choose **Return to Management**. Closing the window also sends staged marks and releases the woodland. Read any refusals before exiting and check Management if delivery is uncertain. F5 and F9 are disabled in this mode.
 
 ## Laptop display
 
