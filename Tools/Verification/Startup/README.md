@@ -6,6 +6,8 @@ Side effects: none on the player's data. The runner gives Unity an isolated conf
 
 ## Player vs Editor policy (the distinction the gate checks)
 
+Since 17 December 2026 a Player opens in walk-the-stand mode (`Assets/ForestPrototype/WalkTheStand.cs`) and does not show this screen. The runner sets `CCF_FULL_SCENARIO_UI=1`, an Editor-only switch, so this gate still checks the older title screen. The table describes that older route.
+
 | Where | What happens at launch |
 |---|---|
 | Standalone Player (private-test build) | `StandaloneSessionMenu.Bootstrap` always creates the menu and opens the **startup screen**. There is no switch in a Player. |

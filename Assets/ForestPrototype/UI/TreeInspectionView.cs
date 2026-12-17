@@ -97,7 +97,7 @@ public sealed class TreeInspectionView
         ForestEcologyController eco = ui.Ecology;
         // Rebuild only when something visible can have changed.
         CompetitorAssessment competitors = ui.Competitors;
-        string rackPrompt = ui.Learning.RackInspectionPrompt(tree);
+        string rackPrompt = WalkTheStand.Active ? "" : ui.Learning.RackInspectionPrompt(tree);
         // MFM-08: the Treatment review's 3D side. Inspecting is what counts as the spot-check; a candidate or proposal gets its own label.
         StandMapTreatmentReview treatmentReview = ui.Map != null ? ui.Map.Review : null;
         treatmentReview?.OnInspected(tree);
@@ -153,7 +153,7 @@ public sealed class TreeInspectionView
         if (!string.IsNullOrEmpty(rackPrompt)) UiKit.Add(body, rackPrompt, "body");
         BuildDetail(tree, eco, report);
         // During the opening rack stage the card does not advertise marking; it is introduced once the racks are open.
-        string marking = ui.Manager != null && ui.Manager.RackFirstStageActive ? "" : "[X] Fell  [C] Crop Tree  ";
+        string marking = !WalkTheStand.Active && ui.Manager != null && ui.Manager.RackFirstStageActive ? "" : "[X] Fell  [C] Crop Tree  ";
         if (reviewContext != null && !string.IsNullOrEmpty(reviewContext.Hint))
             marking = reviewContext.Hint.Contains("[C]") && marking.Contains("[C] Crop Tree  ") ? marking.Replace("[C] Crop Tree  ", reviewContext.Hint + "  ") : reviewContext.Hint + "  " + marking;
 
@@ -174,7 +174,7 @@ public sealed class TreeInspectionView
             UiKit.Add(estimateBody, "Approximate stem-shape model; final grading happens when the job is resolved.", "faint");
         }
         UiKit.Add(body, tree.CanChop
-            ? marking + "[V] " + (ShowsDetail ? "Less" : "More") + " detail  [Tab] Work Plan  [E] Close"
+            ? marking + "[V] " + (ShowsDetail ? "Less" : "More") + " detail" + (WalkTheStand.Active ? "" : "  [Tab] Work Plan") + "  [E] Close"
             : "[V] " + (ShowsDetail ? "Less" : "More") + " detail  [E] Close", "inspect-hint");
     }
 
@@ -267,7 +267,8 @@ public sealed class TreeInspectionView
         else
         {
             UiKit.Line(competitorBody, "Competition now", UiKit.F(report.CompetitionNow, "0.00"));
-            UiKit.Add(competitorBody, "No neighbour is planned to fell. Mark trees with [X] and add them to the Work Plan [Tab] to see their effect here.", "muted");
+            UiKit.Add(competitorBody, WalkTheStand.Active ? "No neighbour is marked to fell. Mark trees with [X] to see their effect here."
+                : "No neighbour is planned to fell. Mark trees with [X] and add them to the Work Plan [Tab] to see their effect here.", "muted");
         }
         UiKit.Add(competitorBody, "Shares come from the size and distance of trees within 8 m. Strength describes share only; it is not advice.", "faint");
     }

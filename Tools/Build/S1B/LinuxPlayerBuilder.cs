@@ -33,6 +33,7 @@ public static class LinuxPlayerBuilder
         string stamp = "Assets/ForestPrototype/UI/Resources/CCFBuildIdentity.json";
         var target = UnityEditor.Build.NamedBuildTarget.Standalone;
         var originalBackend = PlayerSettings.GetScriptingBackend(target);
+        string[] originalArguments = PlayerSettings.GetAdditionalCompilerArguments(target) ?? Array.Empty<string>();
         bool originalEngineDiagnostics = UnityEditor.EngineDiagnostics.EngineDiagnosticsSettings.enabled;
         try
         {
@@ -43,6 +44,9 @@ public static class LinuxPlayerBuilder
             foreach (var path in LinuxReleaseContentFilter.PerformanceResources)
                 if (File.Exists(path) || File.Exists(path + ".meta")) throw new Exception("Pre-existing performance resource: " + path);
             File.WriteAllText(stamp, identity); AssetDatabase.ImportAsset(stamp, ImportAssetOptions.ForceSynchronousImport);
+            // Without this the compiler writes this project's folder into Assembly-CSharp.dll (the PDB name). Same as the Windows builder.
+            string root = Directory.GetParent(Application.dataPath).FullName;
+            PlayerSettings.SetAdditionalCompilerArguments(target, originalArguments.Concat(new[] { "-pathmap:" + root + "=." }).ToArray());
             PlayerSettings.SetScriptingBackend(target, ScriptingImplementation.Mono2x);
             UnityEditor.EngineDiagnostics.EngineDiagnosticsSettings.enabled = false;
             if (UnityEditor.Analytics.AnalyticsSettings.enabled || UnityEditor.Analytics.AnalyticsSettings.deviceStatsEnabledInBuild || CrashUploadAllowed())
@@ -69,6 +73,7 @@ public static class LinuxPlayerBuilder
         finally
         {
             if (File.Exists(stamp)) AssetDatabase.DeleteAsset(stamp);
+            PlayerSettings.SetAdditionalCompilerArguments(target, originalArguments);
             PlayerSettings.SetScriptingBackend(target, originalBackend);
             UnityEditor.EngineDiagnostics.EngineDiagnosticsSettings.enabled = originalEngineDiagnostics;
         }

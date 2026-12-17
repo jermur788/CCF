@@ -63,6 +63,9 @@ def git_init(path):
     subprocess.run(["git", "-C", str(path), "commit", "-q", "-m", "seed"], check=True)
 
 
+MOCK_SETTINGS = "original\n  cloudProjectId: 11111111-mock-project\n  organizationId: mock-account-name\n  cloudEnabled: 0\n"
+
+
 def make_project(path, manifest=None):
     """A minimal committed project with everything build_windows.py reads from the project."""
     (path / "Assets/ForestPrototype/Editor").mkdir(parents=True)     # the real project has this Editor assembly folder
@@ -70,7 +73,7 @@ def make_project(path, manifest=None):
     (path / "Assets/Scenes").mkdir(parents=True)
     (path / "Assets/Scenes/x.unity").write_text("m_Prefab: {guid: %s, type: 3}\n" % ("a" * 32))
     (path / "ProjectSettings").mkdir()
-    (path / "ProjectSettings/ProjectSettings.asset").write_text("original\n")
+    (path / "ProjectSettings/ProjectSettings.asset").write_text(MOCK_SETTINGS)
     (path / "Tools/Build/S1B/Notices").mkdir(parents=True)
     (path / "Tools/Verification/S1B").mkdir(parents=True)
     shutil.copy2(S1B / "WindowsCandidateBuilder.cs", path / "Tools/Build/S1B/WindowsCandidateBuilder.cs")
@@ -111,8 +114,12 @@ MOCK_UNITY = (
     "    open(log,'a').write('S1B_STRIPPING_MINIMAL\\n')\n"
     "stamp=os.path.join(proj,'Assets/ForestPrototype/UI/Resources/CCFBuildIdentity.json')\n"
     "os.makedirs(os.path.dirname(stamp),exist_ok=True); open(stamp,'w').write(os.environ['CCF_BUILD_IDENTITY'])\n"
+    "seen_settings=open(os.path.join(proj,'ProjectSettings/ProjectSettings.asset')).read()\n"
     "open(os.path.join(proj,'ProjectSettings/ProjectSettings.asset'),'w').write('rewritten by a build callback\\n')\n"
     "os.makedirs(os.path.join(out,'CCF_Data'),exist_ok=True)\n"
+    "open(os.path.join(out,'CCF_Data','globalgamemanagers'),'w').write(seen_settings)\n"
+    "if mode=='leakid': open(os.path.join(out,'CCF_Data','level0'),'wb').write(b'x'*5000000+'Mock-Account-Name'.encode('utf-16-le'))\n"
+    "if mode=='leakpath': open(os.path.join(out,'CCF_Data','level0'),'w').write('from '+proj+'/Assets')\n"
     "open(os.path.join(out,'CCF.exe'),'w').write('exe'); open(os.path.join(out,'UnityPlayer.dll'),'w').write('dll')\n"
     "os.makedirs(os.path.join(out,'CCF_BurstDebugInformation_DoNotShip'),exist_ok=True)\n"
     "open(os.path.join(out,'CCF_BurstDebugInformation_DoNotShip','x.txt'),'w').write('debug')\n"
@@ -184,10 +191,16 @@ def main():
         check(not (proj / "Assets/ForestPrototype/Editor/WindowsCandidateBuilder.cs").exists()
               and not (proj / "Assets/ForestPrototype/UI/Resources/CCFBuildIdentity.json").exists(),
               "builder staged in the Editor folder (mock Unity enforces it) and its staged files removed afterwards")
-        check((proj / "ProjectSettings/ProjectSettings.asset").read_text() == "original\n"
+        check((proj / "ProjectSettings/ProjectSettings.asset").read_text() == MOCK_SETTINGS
               and (outroot / (build_id + "-source-normalisation.diff")).read_text().count("rewritten by a build callback") == 1
               and subprocess.check_output(["git", "-C", str(proj), "status", "--porcelain"], text=True) == "",
               "build-rewritten settings restored byte-exactly and the diff kept")
+        player_settings = (built / "CCF_Data/globalgamemanagers").read_text()
+        check("mock-account-name" not in player_settings and "mock-project" not in player_settings
+              and "  organizationId: \n" in player_settings and "  cloudEnabled: 0\n" in player_settings,
+              "Unity sees blank account and project IDs and every other setting unchanged")
+        kept = (outroot / (build_id + "-source-normalisation.diff")).read_text()
+        check("mock-account-name" not in kept and "mock-project" not in kept, "the kept settings diff hides the IDs")
         check((outroot / (build_id + "-developer-backups/CCF_BurstDebugInformation_DoNotShip")).is_dir()
               and not (built / "CCF_BurstDebugInformation_DoNotShip").exists(), "DoNotShip folders moved beside the candidate")
         check((built / "Notices/UnityPlayer-Windows-Mono-6000.6.0f1.pdf").is_file() and (built / "Notices/com.test.pkg/LICENSE.md").is_file()
@@ -229,6 +242,12 @@ def main():
         check(not (proj / "Assets/ForestPrototype/Editor/WindowsCandidateBuilder.cs").exists(), "staged builder removed after a failed build")
         p = build("--sequence", "B03", mode="nomarker")
         check(p.returncode != 0 and "Missing build success marker" in p.stderr, "missing success marker reported")
+        for sequence, mode, label in (("B95", "leakid", "organizationId"), ("B96", "leakpath", "local path")):
+            p = build("--sequence", sequence, mode=mode)
+            check(p.returncode != 0 and "account ID or local path in the Player" in p.stderr and "level0 (" + label in p.stderr
+                  and "mock-account-name" not in p.stderr.lower() and not list(outroot.glob("*" + sequence + "*.zip"))
+                  and (proj / "ProjectSettings/ProjectSettings.asset").read_text() == MOCK_SETTINGS,
+                  "reject " + mode + " before packaging, without printing it, and restore the settings")
         p = build("--sequence", "B04", mode="forbidden")
         check(p.returncode != 0 and "forbidden tester payload" in p.stderr and "leak.cs" in p.stderr, "forbidden payload stops packaging")
         for index, mode in enumerate(("testdll", "diagnostics"), 91):

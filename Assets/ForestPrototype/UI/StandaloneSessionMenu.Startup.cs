@@ -169,7 +169,9 @@ public sealed partial class StandaloneSessionMenu
         FocusWhenReady(confirm);
     }
 
-    private void ControlsHelpCard()
+    private void ControlsHelpCard() => ShowControls(ControlRows, StartupCard);
+
+    private void ShowControls(System.Collections.Generic.IEnumerable<string[]> rows, Action back)
     {
         card.Clear();
         card.AddToClassList("startup-card");
@@ -178,7 +180,7 @@ public sealed partial class StandaloneSessionMenu
         var list = new ScrollView(ScrollViewMode.Vertical);
         list.AddToClassList("session-controls");
         column.Add(list);
-        foreach (string[] row in ControlRows)
+        foreach (string[] row in rows)
         {
             var line = UiKit.Box("session-control-row");
             Label key = UiKit.Text(row[0], "key", "session-control-key");
@@ -187,8 +189,7 @@ public sealed partial class StandaloneSessionMenu
             line.Add(what);
             list.Add(line);
         }
-        Button back = StartupButton(column, "Back", StartupCard, true);
-        FocusWhenReady(back);
+        FocusWhenReady(StartupButton(column, "Back", back, true));
     }
 
     private VisualElement StartupColumn()

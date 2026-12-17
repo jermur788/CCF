@@ -140,6 +140,10 @@ public sealed class WalkingHudView
         helpButton.pickingMode = PickingMode.Position;
         mapButton.pickingMode = PickingMode.Position;
         objectivesButton.pickingMode = PickingMode.Position;
+
+        if (WalkTheStand.Active)
+            foreach (VisualElement planning in new[] { RightColumn, waypointPanel, groundPanel, forecastPanel, hotbarBox, rackPanel })
+                planning.style.display = DisplayStyle.None;
     }
 
     // The action prompt under the reticle is centred and can be wide; while a tree is inspected the side columns are open, so the
@@ -154,7 +158,7 @@ public sealed class WalkingHudView
 
     // The minimap steps aside for the same reason, while the competitor list needs the right column's full height (the map is for
     // orientation while walking, not while studying one tree). It comes back as soon as the list closes. Presentation only.
-    public void ShowMinimap(bool show) => minimap.SetSuppressed(!show);
+    public void ShowMinimap(bool show) => minimap.SetSuppressed(!show || WalkTheStand.Active);
 
     public void Refresh()
     {
@@ -162,6 +166,11 @@ public sealed class WalkingHudView
         ForestEcologyController eco = ui.Ecology;
         ForestPlayer player = ui.Player;
         ForestTreeMarkingManager marks = ui.Marking;
+        if (WalkTheStand.Active)
+        {
+            RefreshWalk(player, marks);
+            return;
+        }
 
         minimap.Refresh();
         string phase = m.Outcome == ScenarioOneOutcome.Completed ? "objectives met"
@@ -290,6 +299,23 @@ public sealed class WalkingHudView
             forecastPanel.style.display = treatment.style.display == DisplayStyle.Flex || cropForecast.style.display == DisplayStyle.Flex
                 ? DisplayStyle.Flex : DisplayStyle.None;
         }
+    }
+
+    // Walk-the-stand mode: the aiming dot, what the tree in front of you offers, a short notice, and the marks made so far.
+    private void RefreshWalk(ForestPlayer player, ForestTreeMarkingManager marks)
+    {
+        bool locked = UnityEngine.Cursor.lockState == CursorLockMode.Locked;
+        reticle.style.display = locked ? DisplayStyle.Flex : DisplayStyle.None;
+        ForestTree aimed = locked && player != null && !player.IsInspecting ? player.AimedTree : null;
+        string marking = aimed != null && marks != null && marks.AimedTree != null ? marks.MarkPromptText() : "";
+        prompt.text = aimed == null ? "" : "[E] Inspect" + (marking == "" ? "" : "   ·   " + marking.Replace("  |  ", "   ·   "));
+        prompt.style.display = promptBox.style.display = aimed == null ? DisplayStyle.None : DisplayStyle.Flex;
+        string note = marks != null && !string.IsNullOrEmpty(marks.TransientMessage) ? marks.TransientMessage
+            : player != null ? player.TransientMessage : "";
+        message.text = note;
+        messageBox.style.display = string.IsNullOrEmpty(note) ? DisplayStyle.None : DisplayStyle.Flex;
+        int fell = marks != null ? marks.LivingMarkedCount : 0, crop = marks != null ? marks.LivingCropTreeCount : 0;
+        markSummary.text = "[Esc] Menu" + (fell + crop == 0 ? "" : $"   ·   Marked: {fell} to fell (red), {crop} Crop Tree{(crop == 1 ? "" : "s")} (blue)");
     }
 
     // The opening stage's one-line status: how far through the planned rack layout, and how to continue.

@@ -82,7 +82,7 @@ public sealed partial class ForestTreeMarkingManager
     private void UpdateRackSpray()
     {
         ScenarioOneManager scenario = RackScenario;
-        bool available = scenario != null && scenario.RackPlanningV2Active && scenario.RackPlanConfirmed;
+        bool available = !WalkTheStand.Active && scenario != null && scenario.RackPlanningV2Active && scenario.RackPlanConfirmed;
         bool locked = Cursor.lockState == CursorLockMode.Locked;
         if (!available || (inspectionPlayer != null && inspectionPlayer.IsPlantingMode)) RackSprayEquipped = false;
         if (available && locked && Keyboard.current != null && Keyboard.current.pKey.wasPressedThisFrame)

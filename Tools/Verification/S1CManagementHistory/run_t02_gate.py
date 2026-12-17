@@ -83,6 +83,7 @@ def main():
     # Keep the trailing slash: the Editor's compiler prewarmer concatenates the directory and filename.
     env['TMPDIR'] = '/tmp/'
     env.pop('CCF_TEST_DIRECT_ENTRY', None)
+    env['CCF_FULL_SCENARIO_UI'] = '1'  # the older screens; a Player opens in walk-the-stand mode
     env.pop('CCF_STAND_GEOMETRY', None)   # production default geometry; never an inherited override
     command = [str(UNITY), '-projectPath', str(root), '-logFile', str(out / 'unity.log'),
                '-executeMethod', 'AnnualReviewYearBrowsingVerification.Begin']

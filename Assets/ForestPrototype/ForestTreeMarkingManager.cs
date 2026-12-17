@@ -149,6 +149,7 @@ public sealed partial class ForestTreeMarkingManager : MonoBehaviour
         ScenarioWindthrowVisual windthrow = nearest.collider.GetComponentInParent<ScenarioWindthrowVisual>();
         if (windthrow != null)
         {
+            if (WalkTheStand.Active) return; // Salvage is a Work Plan task.
             ScenarioOneManager manager = Object.FindFirstObjectByType<ScenarioOneManager>();
             if (Keyboard.current != null && Keyboard.current.xKey.wasPressedThisFrame && manager != null)
                 manager.ToggleSalvagePlan(windthrow.TreeId);

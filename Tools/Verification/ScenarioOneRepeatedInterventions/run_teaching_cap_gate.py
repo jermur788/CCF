@@ -98,6 +98,7 @@ def main():
     env['CCF_TEST_DIRECT_ENTRY'] = '1'  # these gameplay harnesses require a live new world, not the startup title
     if args.gate in ('history', 'history-browse'):
         env.pop('CCF_TEST_DIRECT_ENTRY', None)  # S1-C's fixture exercises Start New itself
+        env['CCF_FULL_SCENARIO_UI'] = '1'  # the older screens; a Player opens in walk-the-stand mode
     for key in ('CCF_STARTUP_SCREEN', 'CCF_STARTUP_INPUT', 'CCF_STARTUP_BOUNDARY', 'CCF_RACK_VERIFY_MODEL', 'CCF_GROWTH_MODEL'):
         env.pop(key, None)
     env.pop('CCF_STAND_GEOMETRY', None)   # production default geometry; never an inherited override

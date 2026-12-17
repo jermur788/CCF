@@ -87,6 +87,9 @@ def main():
         shutil.copy2(S1B / "LinuxPlayerBuilder.cs", proj / "Tools/Build/S1B/LinuxPlayerBuilder.cs")
         shutil.copy2(ROOT / "Tools/Verification/S1B/StandalonePlayerSmoke.cs", proj / "Tools/Verification/S1B/StandalonePlayerSmoke.cs")
         (proj / "keep.txt").write_text("seed\n")
+        settings = "  cloudProjectId: 11111111-mock-project\n  organizationId: mock-account-name\n  cloudEnabled: 0\n"
+        (proj / "ProjectSettings").mkdir()
+        (proj / "ProjectSettings/ProjectSettings.asset").write_text(settings)
         subprocess.run(["git", "-C", str(proj), "init", "-q"], check=True)
         for k, v in [("user.email", "t@invalid"), ("user.name", "t"), ("commit.gpgsign", "false"), ("core.hooksPath", "/dev/null")]:
             subprocess.run(["git", "-C", str(proj), "config", k, v], check=True)
@@ -110,11 +113,17 @@ def main():
             "    open(log,'w').write('error CS mock\\n'); sys.exit(7)\n"
             "out=os.environ.get('CCF_BUILD_OUTPUT','')\n"
             "if log: open(log,'w').write(('S1B_LINUX_BUILD_PASS mock\\n' if mode!='nooutput' else 'nothing\\n') + 'LICENCE_SEEN '+licence_seen+'\\n')\n"
-            "if mode=='ok':\n"
+            "if mode in ('ok','leakid','leakpath'):\n"
             "    os.makedirs(os.path.join(out,'CCF_Data'),exist_ok=True)\n"
+            "    settings=os.path.join(proj,'ProjectSettings/ProjectSettings.asset')\n"
+            "    seen=open(settings).read() if os.path.exists(settings) else ''\n"
+            "    open(os.path.join(out,'CCF_Data/globalgamemanagers'),'w').write(seen+('mock-account-name' if mode=='leakid' else ''))\n"
             "    b=os.path.join(out,'CCF.x86_64'); open(b,'w').write('bin')\n"
             "    os.chmod(b,0o755)\n"
             "    open(os.path.join(out,'UnityPlayer.so'),'w').write('so')\n"
+            "    backup=os.path.join(out,'CCF_BackUpThisFolder_ButDontShipItWithYourGame'); os.makedirs(backup)\n"
+            "    open(os.path.join(backup,'names.txt'),'w').write(proj)\n"
+            "    if mode=='leakpath': open(os.path.join(out,'CCF_Data/code.dll'),'w').write(proj)\n"
             "os.makedirs(os.path.join(os.environ['XDG_CONFIG_HOME'],'unity3d'),exist_ok=True)\n"
             "sys.exit(0)\n"))
 
@@ -139,6 +148,20 @@ def main():
               and ident["toolingSource"]["builderStagedAt"] == "Assets/ForestPrototype/Editor/LinuxPlayerBuilder.cs"
               and "Tools/Build/S1B/LinuxPlayerBuilder.cs" in ident["toolingSource"]["files"], "tooling source recorded in the build identity")
         check(ident["artPack"] == {"verified": False, "reason": "--no-art-pack-check"}, "skipped art-pack check is recorded as unverified")
+
+        seen = (built / "CCF_Data/globalgamemanagers").read_text()
+        check(seen == "  cloudProjectId: \n  organizationId: \n  cloudEnabled: 0\n"
+              and (proj / "ProjectSettings/ProjectSettings.asset").read_text() == settings,
+              "Unity sees blank account and project IDs; the tracked settings are restored")
+        p = subprocess.run([sys.executable, str(S1B / "build_linux.py"), *base, "--sequence", "L06"],
+                           capture_output=True, text=True, env=dict(os.environ, MOCK_MODE="leakid"))
+        check(p.returncode == 1 and "globalgamemanagers (organizationId)" in p.stdout and "mock-account-name" not in p.stdout,
+              "an account ID in the Player is refused without printing it")
+        check(not list(built.glob("*DontShip*")) and (outroot / (built.name.replace("-Linux-x64", "") + "-developer-backups")
+              / "CCF_BackUpThisFolder_ButDontShipItWithYourGame/names.txt").is_file(), "Unity's DontShip folder is kept beside the Player")
+        p = subprocess.run([sys.executable, str(S1B / "build_linux.py"), *base, "--sequence", "L07"],
+                           capture_output=True, text=True, env=dict(os.environ, MOCK_MODE="leakpath"))
+        check(p.returncode == 1 and "code.dll (local path" in p.stdout, "a local path in the Player is refused")
 
         # 5. existing output refused
         p = subprocess.run([sys.executable, str(S1B / "build_linux.py"), *base], capture_output=True, text=True, env=env)

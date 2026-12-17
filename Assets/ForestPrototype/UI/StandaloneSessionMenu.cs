@@ -61,14 +61,23 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
         card = UiKit.Box("session-card", "panel");
         scroll.Add(card);
         root.Add(scroll);
+        if (WalkTheStand.Active && startupScreen)
+        {
+            BuildOpeningScreen(root);
+            yield return StartCoroutine(PlayOpeningScreen());
+            yield break;
+        }
         yield return null; yield return null;
         if (startupScreen) yield return StartCoroutine(OpenStartupWhenReady());
         else Open();
     }
     private void Update()
     {
-        // The startup screen is left only through its own buttons, never by F10.
-        if (!startupScreen && Keyboard.current != null && Keyboard.current.f10Key.wasPressedThisFrame)
+        // The startup screen is left only through its own buttons, never by F10. In walk-the-stand mode Esc does the same as F10;
+        // the older screens use Esc to step back, so there it stays theirs.
+        Keyboard keyboard = Keyboard.current;
+        if (!startupScreen && keyboard != null && (keyboard.f10Key.wasPressedThisFrame
+            || (WalkTheStand.Active && keyboard.escapeKey.wasPressedThisFrame)))
         {
             if (IsOpen) Close(); else Open();
         }
@@ -90,7 +99,9 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
         if (saves != null) saves.enabled = false;
         if (forestUi != null) { forestUi.enabled = false; forestUi.RootElement.style.display = DisplayStyle.None; }
         document.rootVisualElement.style.display = DisplayStyle.Flex;
-        if (startupScreen) StartupCard(); else MainCard();
+        if (WalkTheStand.Active) { if (!startupScreen) PauseCard(); }
+        else if (startupScreen) StartupCard();
+        else MainCard();
     }
     public void Close()
     {

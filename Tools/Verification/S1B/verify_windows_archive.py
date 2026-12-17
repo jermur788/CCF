@@ -9,7 +9,12 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import struct
+import sys
 import zipfile
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "Tools/Build/S1B"))
+import private_ids  # noqa: E402  (the same ID list and search the build wrappers use)
 
 
 # Inspected 6000.6.0f1 Windows Mono Minimal assemblies. These contain event
@@ -34,6 +39,24 @@ def sha256(stream):
     return digest.hexdigest()
 
 
+# A home, media or Windows user folder anywhere in the Player. The name after it must look like a real folder, so that
+# text such as "/users/{0}" in a library does not count. Unity records its own Windows build machines as C:\\build.
+HOST_PATH = re.compile(rb"(?<![\w.\-/])/(?:home|media|mnt|Users)/[\w.\-]{2,}/|[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[\w.\-]{2,}")
+NATIVE_PLUGINS = {"lib_burst_generated.dll"}
+
+
+def host_paths(stream):
+    """Host-looking paths in UTF-8 or UTF-16 text anywhere in a file."""
+    found, tail = set(), b""
+    while block := stream.read(private_ids.CHUNK):
+        data = tail + block
+        # Dropping NULs turns UTF-16 Latin text into plain bytes; both readings are checked.
+        for view in (data, data.replace(b"\0", b"")):
+            found.update(match.decode("latin-1") for match in HOST_PATH.findall(view))
+        tail = data[-512:]
+    return found
+
+
 def check_amd64(stream, path):
     data = stream.read(4096)
     offset = struct.unpack_from("<I", data, 60)[0]
@@ -42,6 +65,9 @@ def check_amd64(stream, path):
 
 
 def verify(archive, commit=None):
+    settings = ROOT / private_ids.SETTINGS
+    require(settings.is_file(), "Run from a full checkout: the account IDs to search for come from " + private_ids.SETTINGS)
+    wanted = private_ids.needles({**private_ids.read(settings.read_bytes()), **private_ids.paths(Path.home(), ROOT)})
     with archive.open("rb") as stream:
         checksum = sha256(stream)
     sidecar = archive.with_suffix(".zip.sha256").read_text(encoding="utf-8").strip()
@@ -89,6 +115,19 @@ def verify(archive, commit=None):
             # Reading to EOF also verifies the ZIP entry's CRC.
             with package.open(root + name) as f:
                 require(sha256(f) == info["sha256"], "SHA-256 mismatch " + name)
+            with package.open(root + name) as f:
+                private = private_ids.search(f, wanted)
+            require(not private, "Account ID or local path (%s) in %s" % (", ".join(sorted(private)), name))
+            with package.open(root + name) as f:
+                paths = host_paths(f)
+            require(not paths, "Local path in " + name + ": " + str(len(paths)) + " found")
+            # Managed code is under Managed. Anything else here came from a package's native plug-in folder.
+            if lower.startswith("ccf_data/plugins/") and path.suffix.casefold() == ".dll":
+                require(path.name in NATIVE_PLUGINS, "Unexpected native plug-in " + name)
+            require("onigwrap" not in lower, "Editor-only native library " + name)
+
+        with package.open(root + "package-manifest.json") as f:
+            require(not private_ids.search(f, wanted), "Account ID or local path in package-manifest.json")
 
         for name in ("CCF.exe", "UnityPlayer.dll", "MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll"):
             with package.open(root + name) as f:

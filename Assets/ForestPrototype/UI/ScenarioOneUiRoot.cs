@@ -139,7 +139,7 @@ public sealed class ScenarioOneUiRoot : MonoBehaviour
         root.Add(previewBanner);
         help = new MenuHelpView(this);
         root.Add(help.Root);
-        if (FindFirstObjectByType<StandaloneSessionMenu>() == null && manager != null && manager.CurrentEcologicalYear == 0 && manager.WorkOrders.Count == 0 && manager.AnnualReports.Count == 0)
+        if (!WalkTheStand.Active && FindFirstObjectByType<StandaloneSessionMenu>() == null && manager != null && manager.CurrentEcologicalYear == 0 && manager.WorkOrders.Count == 0 && manager.AnnualReports.Count == 0)
             help.ShowScenarioIntroduction();
     }
 
@@ -180,7 +180,7 @@ public sealed class ScenarioOneUiRoot : MonoBehaviour
         UiKit.SetCompact(document.rootVisualElement);
         bool preview = manager.ReferencePreviewActive;
         if (preview) CloseHelp();
-        else HandleKeys();
+        else if (!WalkTheStand.Active) HandleKeys();
 
         bool planOpen = manager.WorkPlanOpen && !preview;
         if (planOpen && screen != UiScreen.None)
@@ -204,7 +204,7 @@ public sealed class ScenarioOneUiRoot : MonoBehaviour
             Keyboard keys = Keyboard.current;
             if (keys != null && keys.vKey.wasPressedThisFrame && !help.IsOpen) inspection.ToggleDetail();
             indicator.Update(player.InspectedTree);
-            if (!help.IsOpen)
+            if (!help.IsOpen && !WalkTheStand.Active)
             {
                 learning.ObserveRackInspection(player.InspectedTree);
                 if (keys != null && keys.jKey.wasPressedThisFrame) learning.DecideRackInspection(player.InspectedTree, false);
@@ -249,7 +249,7 @@ public sealed class ScenarioOneUiRoot : MonoBehaviour
             // beside the acknowledgement button. Help [F1] still opens the full explanation on request.
             // The rack screen is opened by the rack tool itself (first B press), never by context.
             if (screen != UiScreen.Objectives && context != MenuHelpView.Menu.AnnualReview && context != MenuHelpView.Menu.Rack)
-                help.Introduce(context);
+                if (!WalkTheStand.Active) help.Introduce(context);
             manager.SetAuxiliaryPanelOpen(screen != UiScreen.None || help.IsOpen || helpClosedFrame == Time.frameCount);
         }
 
@@ -258,7 +258,7 @@ public sealed class ScenarioOneUiRoot : MonoBehaviour
         if (Time.unscaledTime >= nextModalRefresh)
         {
             nextModalRefresh = Time.unscaledTime + 0.25f;
-            if (!preview) learning.Observe();
+            if (!preview && !WalkTheStand.Active) learning.Observe();
             if (planOpen) workPlan.Refresh(false);
             if (screen == UiScreen.Review) review.Refresh(false);
             if (screen == UiScreen.Map) map.Refresh(false);

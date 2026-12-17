@@ -39,12 +39,14 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import art_pack  # noqa: E402  (sibling module; explicit local art-pack dependency check)
+import private_ids  # noqa: E402  (sibling module; keeps account IDs and local paths out of the Player)
 
 DEFAULT_UNITY = "/media/jer/ZX20/Unity/6000.6.0f1/Editor/Unity"
 DEFAULT_OUTPUT_ROOT = "/media/jer/ZX20/CCF-Builds/S1B"
 STAGE = "Assets/ForestPrototype"
 BUILDER_STAGE = STAGE + "/Editor"   # Editor assembly: UnityEditor.Build types do not exist in the player assembly
-TOOLING_FILES = ["Tools/Build/S1B/build_linux.py", "Tools/Build/S1B/art_pack.py", "Tools/Build/S1B/art-pack-manifest.json",
+TOOLING_FILES = ["Tools/Build/S1B/build_linux.py", "Tools/Build/S1B/art_pack.py", "Tools/Build/S1B/private_ids.py",
+                 "Tools/Build/S1B/art-pack-manifest.json",
                  "Tools/Build/S1B/LinuxPlayerBuilder.cs", "Tools/Verification/S1B/StandalonePlayerSmoke.cs"]
 LINUX_BINARY = "CCF.x86_64"
 LINUX_DATA_DIR = "CCF_Data"
@@ -202,10 +204,16 @@ def main():
         if (root / "Assets/ForestPrototype/Art/SectionFive").is_dir() else []
     original = {rel: (root / rel).read_bytes() for rel in preserved}
 
+    settings = original.get(private_ids.SETTINGS, b"")
+    ids = private_ids.read(settings)
+
     log = Path(a.output_root) / (build_id + "-build.log")
     collapsed = False
     start = time.monotonic()
     try:
+        # Unity copies these IDs into the Player. "original" puts the tracked file back below.
+        if ids:
+            (root / private_ids.SETTINGS).write_bytes(private_ids.blank(settings))
         shutil.copy2(root / "Tools/Build/S1B/LinuxPlayerBuilder.cs", builder_target)
         if a.smoke:
             shutil.copy2(root / "Tools/Verification/S1B/StandalonePlayerSmoke.cs", smoke_target)
@@ -220,7 +228,7 @@ def main():
         changed = [rel for rel, data in original.items() if (root / rel).read_bytes() != data]
         if changed:
             (Path(a.output_root) / (build_id + "-source-normalisation.diff")).write_bytes(
-                subprocess.check_output(["git", "diff", "--", *changed], cwd=root))
+                private_ids.redact(subprocess.check_output(["git", "diff", "--", *changed], cwd=root), ids))
             for rel in changed:
                 (root / rel).write_bytes(original[rel])
         if git("status", "--porcelain", cwd=root):
@@ -248,7 +256,19 @@ def main():
         result.update(status="FAIL", reason=detail)
         print(json.dumps(result, indent=2))
         return 1
+    # Unity's own "do not ship" folders name local folders. Keep them beside the Player, as the Windows wrapper does.
+    backups = Path(a.output_root) / (build_id + "-developer-backups")
+    for folder in list(out.iterdir()):
+        if folder.is_dir() and any(word in folder.name.lower() for word in ("donotship", "dontship")):
+            backups.mkdir(exist_ok=True)
+            shutil.move(str(folder), str(backups / folder.name))
     (out / "build-identity.json").write_text(json.dumps(identity, indent=2) + "\n")
+    leaks = private_ids.scan_folder(out, {**ids, **private_ids.paths(
+        Path.home(), root, a.output_root, Path(shutil.which(a.unity) or a.unity).resolve().parent)})
+    if leaks:
+        result.update(status="FAIL", reason="account ID or local path in the Player: " + ", ".join(leaks[:20]))
+        print(json.dumps(result, indent=2))
+        return 1
     manifest = manifest_for(out)
     manifest["identity"] = identity
     manifest_file = out / "package-manifest.json"

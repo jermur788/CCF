@@ -46,6 +46,7 @@ def main():
     env = dict(os.environ, XDG_CONFIG_HOME=str(out/'config'), DISPLAY=args.display,
                CCF_DIAG_DIR=str(evidence), CCF_ACCEPTANCE_OUTPUT=str(evidence), CCF_UI_SIZES=args.sizes)
     env.pop('CCF_TEST_DIRECT_ENTRY', None)
+    env['CCF_FULL_SCENARIO_UI'] = '1'  # the older screens; a Player opens in walk-the-stand mode
     command = [str(UNITY), '-projectPath', str(ROOT), '-logFile', str(out/'unity.log'),
                '-executeMethod', 'OnboardingVerification.Begin']
     (out/'command.json').write_text(json.dumps(command, indent=2)+'\n')

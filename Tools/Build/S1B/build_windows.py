@@ -16,6 +16,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import art_pack  # sibling module; explicit local art-pack dependency check
+import private_ids  # sibling module; keeps account IDs and local paths out of the Player
 ROOT=Path(__file__).resolve().parents[3]
 def git(*args,cwd=None): return subprocess.check_output(['git',*args],cwd=cwd or ROOT,text=True).strip()
 def require_socket_capable_tmpdir():
@@ -89,13 +90,16 @@ def main():
  preserved += [str(f.relative_to(root)) for f in (root/'Assets/ForestPrototype/Art/SectionFive').rglob('*.mat')]
  original={rel:(root/rel).read_bytes() for rel in preserved}
 
+ settings=original.get(private_ids.SETTINGS,b'');ids=private_ids.read(settings)
  try:
+  # Unity copies these IDs into the Player. 'original' puts the tracked file back below.
+  if ids:(root/private_ids.SETTINGS).write_bytes(private_ids.blank(settings))
   code=subprocess.run([args.unity,'-batchmode','-nographics','-projectPath',str(root),'-job-worker-count','2','-executeMethod','WindowsCandidateBuilder.Build','-logFile',str(log)],cwd=root,env=env,timeout=5400).returncode
  finally:
   for f in [target,Path(str(target)+'.meta'),stamp,Path(str(stamp)+'.meta'),smoke,Path(str(smoke)+'.meta')]:f.unlink(missing_ok=True)
   changed=[rel for rel,data in original.items() if (root/rel).read_bytes()!=data]
   if changed:
-   (out.parent/(build_id+'-source-normalisation.diff')).write_bytes(subprocess.check_output(['git','diff','--',*changed],cwd=root))
+   (out.parent/(build_id+'-source-normalisation.diff')).write_bytes(private_ids.redact(subprocess.check_output(['git','diff','--',*changed],cwd=root),ids))
    for rel in changed:(root/rel).write_bytes(original[rel])
   if git('status','--porcelain',cwd=root):raise SystemExit('STOP: unexpected source drift after build; inspect Git diff')
 
@@ -129,6 +133,8 @@ def main():
   terms=font_notice.read_text().split('\nUnmodified source: ',1)[0].rstrip()
   (notices/font_notice.name).write_text(terms+'\n')
  (notices/'AssetCredits.txt').write_text('Ultimate Nature – Starter by Innerverse Interactive: locally licensed Unity Asset Store pack, embedded only. See RightsAudit.md and the supplied notices for artwork, fonts and runtime terms.\n')
+ leaks=private_ids.scan_folder(out,{**ids,**private_ids.paths(Path.home(),root,output_root,Path(shutil.which(args.unity)).resolve().parent)})
+ if leaks:raise SystemExit('STOP: account ID or local path in the Player: '+str(leaks[:20]))
  files={str(f.relative_to(out)):dict(bytes=f.stat().st_size,sha256=hashlib.sha256(f.read_bytes()).hexdigest()) for f in sorted(out.rglob('*')) if f.is_file()}
  forbidden=[p for p in files if p.endswith(('.cs','.unitypackage','.ulf','.lic','.save')) or 'forest-save' in p.lower() or 'verification' in p.lower() or any(word in p.lower() for word in ['donotship','dontship','backupthisfolder','performancetestrun']) or p.endswith('.pdb')]
  forbidden.extend(p for p in files if p.lower().endswith('.dll') and

@@ -154,6 +154,7 @@ def main():
     env['TMPDIR'] = '/tmp/'
     for name in ('CCF_TEST_DIRECT_ENTRY', 'CCF_STAND_GEOMETRY', 'CCF_ACCEPTANCE_OUTPUT'):
         env.pop(name, None)
+    env['CCF_FULL_SCENARIO_UI'] = '1'  # the older screens; a Player opens in walk-the-stand mode
     command = [str(UNITY), '-projectPath', str(root), '-logFile', str(out / 'unity.log'), '-executeMethod', METHOD]
     (out / 'command.json').write_text(json.dumps({'command': command, 'root': str(root), 'head': args.expected_head,
                                                   'lock_id': args.lock_id, 'sizes': args.sizes, 'keep_focus': args.keep_focus,

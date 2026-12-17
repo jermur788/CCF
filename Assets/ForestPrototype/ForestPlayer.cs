@@ -224,7 +224,8 @@ public sealed class ForestPlayer : MonoBehaviour
         var keyboard = Keyboard.current;
         var mouse = Mouse.current;
         bool capturedThisFrame = false, pressedOnButton = false;
-        if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+        // In walk-the-stand mode Esc belongs to the pause menu, which frees and retakes the mouse itself.
+        if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame && !WalkTheStand.Active)
         {
             // Escape cancels an extraction rack (the rack tool leaves itself) without freeing the mouse, as it does for planting mode.
             if (RackTool.AnyActive || RackTool.EscapeFrame == Time.frameCount)
@@ -264,6 +265,9 @@ public sealed class ForestPlayer : MonoBehaviour
         bool plantingSlot2Pressed = keyboard != null && keyboard.digit2Key.wasPressedThisFrame;
         bool uprootHeld = keyboard != null && keyboard.uKey.isPressed;
         bool cycleRegenerationPressed = keyboard != null && keyboard.rKey.wasPressedThisFrame;
+        // Felling, planting and clearance are planned in the Work Plan, which walk-the-stand mode does not open.
+        if (WalkTheStand.Active)
+            harvestPressed = plantPressed = plantingSlot1Pressed = plantingSlot2Pressed = uprootHeld = cycleRegenerationPressed = false;
 
         if (messageTimer > 0f)
         {
@@ -462,7 +466,7 @@ public sealed class ForestPlayer : MonoBehaviour
         if (!isPlantingMode && cycleRegenerationPressed && isAimingGround && aimedRegeneration.Success
             && aimedRegeneration.Cohorts.Count > 1)
             CycleRegenerationSelection();
-        if (scenario != null && !scenario.AnyPanelOpen && !scenario.ReferencePreviewActive && !isInspecting && isAimingGround && !RackTool.AnyActive)
+        if (!WalkTheStand.Active && scenario != null && !scenario.AnyPanelOpen && !scenario.ReferencePreviewActive && !isInspecting && isAimingGround && !RackTool.AnyActive)
         {
             ForestEcologyController ecology = Object.FindFirstObjectByType<ForestEcologyController>();
             int index = ecology != null ? ecology.GetCellIndex(aimedSurfacePoint) : -1;

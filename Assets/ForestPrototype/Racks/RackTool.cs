@@ -64,7 +64,7 @@ public sealed class RackTool : MonoBehaviour
 
     private void Update()
     {
-        if (manager == null)
+        if (manager == null || WalkTheStand.Active)
             return;
         // A load can change the rack model while an old preview or first-use screen is pending.
         // V2 geometry belongs to the Stand Map; release the forest input immediately in that case.

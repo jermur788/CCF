@@ -577,7 +577,7 @@ public sealed partial class ScenarioOneManager : MonoBehaviour
 
     private void Update()
     {
-        if (StandaloneSessionMenu.IsOpen) return; // Session controls own input while open.
+        if (StandaloneSessionMenu.IsOpen || WalkTheStand.Active) return; // Session controls own input while open; walking has no Work Plan.
         Keyboard keyboard = Keyboard.current;
         if (keyboard == null)
             return;

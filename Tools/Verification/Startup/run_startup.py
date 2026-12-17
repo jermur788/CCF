@@ -47,6 +47,7 @@ log = OUT / (args.label + '.log')
 
 cmd = [args.unity, '-projectPath', str(ROOT), '-job-worker-count', '2', '-executeMethod', GATE + '.Begin', '-logFile', str(log)]
 env = dict(os.environ, XDG_CONFIG_HOME=str(config))
+env['CCF_FULL_SCENARIO_UI'] = '1'  # the older screens; a Player opens in walk-the-stand mode
 env.pop('CCF_STAND_GEOMETRY', None)
 env.pop('CCF_STARTUP_SCREEN', None)
 env.pop('CCF_STARTUP_BOUNDARY', None)
