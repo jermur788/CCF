@@ -1,4 +1,4 @@
-// Proposals reuse the mount’s dashed ring and cross geometries and its dedicated preview materials.
+// Proposals reuse the mount’s dashed and thin ring geometries and its dedicated preview materials.
 // Only the instance buffers belong to this overlay.
 const COLOURS = { crop: '#ffc23d', habitat: '#6fbf73', removal: '#ff8238' };
 
@@ -10,9 +10,9 @@ export const EXTEND_RING_MESH_NAMES = Object.freeze({ crop: 'mg-extend-crop-ring
 const MATERIAL_KEYS = Object.freeze({ crop: 'extendCropRingTop', habitat: 'extendHabitatRingTop', removal: 'extendRemovalRingTop' });
 export const EXTEND_RING_RENDER_ORDER = 33;
 // Height above the tree's canopy mark level (overheadY) and ring radius per kind, as a multiple of the tree's marker radius.
-// Wider than every Crop / Habitat / Work Plan ring of the same tree, so a proposal reads as "proposed", never as a mark or order.
+// Keep removals compact and solid, distinct from dashed proposals and the badged Work Plan orders.
 export const EXTEND_RING_LIFT_M = 0.07;
-export const EXTEND_RING_SCALE = Object.freeze({ crop: 1.8, habitat: 1.8, removal: 1.35 });
+export const EXTEND_RING_SCALE = Object.freeze({ crop: 1.8, habitat: 1.8, removal: 0.82 });
 
 // Part of the adapter's scene cache key: the scene rebuilds when the open preview changes (sceneRevision does not cover it).
 export function extendPreviewSceneKey(frame) {
@@ -59,7 +59,7 @@ export function createExtendTreatmentOverlay() {
       }
     }
     for (const kind of DRAW_ORDER) {
-      const geometry = kind === 'removal' ? ctx.primitives.geometries.unitX : ctx.primitives.geometries.unitDashedRing;
+      const geometry = kind === 'removal' ? ctx.primitives.geometries.unitThinRing : ctx.primitives.geometries.unitDashedRing;
       const material = ctx.primitives.materials[MATERIAL_KEYS[kind]];
       material.color.set(COLOURS[kind]);
       const mesh = ctx.addOverhead(geometry, material, rings[kind], EXTEND_RING_MESH_NAMES[kind], EXTEND_RING_RENDER_ORDER);
