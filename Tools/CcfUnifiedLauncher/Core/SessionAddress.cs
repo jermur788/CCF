@@ -39,7 +39,7 @@ public sealed class SessionAddress
 
     public static string Failure(int code, bool platformRefusal) => code switch
     {
-        2 when platformRefusal => "This version of the map can’t safely open its files on Windows. The 3D walk uses separate files.",
+        2 when platformRefusal => "This version of the map can’t safely open its files on Windows.",
         2 => "The map couldn’t open the woodland or its saved games. Check that you can access the game files.",
         3 => "The map couldn’t make a private connection on this computer. Please try again.",
         64 => "The map files don’t match the simulator. Please unpack a complete copy.",

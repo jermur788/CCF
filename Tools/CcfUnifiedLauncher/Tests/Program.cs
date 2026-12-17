@@ -6,7 +6,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
 int passed = 0;
 void Check(bool ok, string description)
 {
@@ -47,6 +46,15 @@ foreach (string bad in new[] { "multi/other", "multiX", "multi?unlock=builder", 
     Check(!address.IsPage(root + bad), $"blocked page {++n}");
 Check(SessionAddress.Failure(2, false).Contains("saved games") && SessionAddress.Failure(3, false).Contains("connection")
     && SessionAddress.Failure(64, false).Contains("match"), "distinct exit messages");
+WalkChecks.Messages(address, Check);
+WalkChecks.Arguments(address, Check);
+
+if (!OperatingSystem.IsLinux())
+{
+    Console.WriteLine($"{passed} message, argument and address checks passed");
+    Console.WriteLine("WARNING: SKIPPED, NOT PASSED: every player, server, preference-file and shutdown check. They need Linux. Run test.sh there.");
+    return 0;
+}
 
 string temp = Directory.CreateTempSubdirectory("launcher test ").FullName;
 string install = Path.Combine(temp, "read only");
@@ -64,7 +72,6 @@ var prefs = new Preferences(data);
 string copy = Path.Combine(data, "preferences.json");
 try
 {
-    WalkChecks.Messages(address, Check);
     await WalkChecks.Lifecycle(app, data, Check);
     Check(prefs.Load().Count == 0, "missing preferences");
     File.WriteAllText(copy, "{oops");
@@ -96,7 +103,6 @@ try
     File.WriteAllText(app.PlayerFile, """
         #!/usr/bin/env python3
         import os, sys, signal, hashlib
-        if len(sys.argv) == 1: sys.exit(0)
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         args = hashlib.sha256('\0'.join(sys.argv[1:]).encode()).hexdigest()
         with open('walk.tmp', 'w') as f: print(os.getpid(), args, file=f)
@@ -132,17 +138,16 @@ try
     var saves = Path.Combine(data, "ccf-multi-2d-saves");
     Check(Directory.GetFiles(saves, "*launcher*", SearchOption.AllDirectories).Length > 0 &&
           Directory.GetDirectories(temp).Length == 2, "save in supplied data folder");
-    Check(await app.WalkAsync().WaitAsync(TimeSpan.FromSeconds(4)) == WalkResult.Returned && !app.Playing, "ordinary player exits quietly without arguments");
 
     var linked = app.WalkAsync(WalkChecks.Request(result.Address));
     Check(app.Playing && app.HasSession, "linked walk tracked while management remains available");
-    Check(await app.WalkAsync().WaitAsync(TimeSpan.FromSeconds(4)) == WalkResult.Busy, "second player blocked");
+    Check(await app.WalkAsync(WalkChecks.Request(result.Address)).WaitAsync(TimeSpan.FromSeconds(4)) == WalkResult.Busy, "second player blocked");
     string walk = Path.Combine(data, "walk");
     for (int i = 0; i < 100 && (!File.Exists(walk) || new FileInfo(walk).Length == 0); i++) await Task.Delay(30);
     string[] info = File.ReadAllText(walk).Trim().Split(' ');
-    string expected = $"--ccf-bridge-url={result.Address.Root}api/unity-bridge/\0--ccf-bridge-rack=7";
+    string expected = $"--ccf-bridge-url={result.Address.Root}api/unity-bridge/\0--ccf-bridge-rack=7\0--observe-only";
     string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(expected))).ToLowerInvariant();
-    Check(info.Length == 2 && info[1] == digest, "exact two bridge arguments and working folder");
+    Check(info.Length == 2 && info[1] == digest, "exact bridge and observe-only arguments and working folder");
     int pid = int.Parse(info[0]);
     using (var player = Process.GetProcessById(pid))
     {

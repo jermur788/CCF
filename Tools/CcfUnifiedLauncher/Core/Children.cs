@@ -23,24 +23,24 @@ public sealed class Children(string install, string data, Action<Process> interr
         return new(file) { UseShellExecute = false, WorkingDirectory = data, CreateNoWindow = true };
     }
 
-    public async Task<WalkResult> WalkAsync(RackWalk? rack = null, Action? onExit = null)
+    public async Task<WalkResult> WalkAsync(RackWalk rack, Action? onExit = null)
     {
         if (closing) return WalkResult.StartFailed;
         if (Playing)
         {
-            if (rack != null) await new WalkRegistration(rack).ReleaseAsync(activeWalk);
+            await new WalkRegistration(rack).ReleaseAsync(activeWalk);
             return WalkResult.Busy;
         }
 
         Playing = true;
-        activeWalk = rack == null ? null : new WalkRegistration(rack);
+        var registration = activeWalk = new WalkRegistration(rack);
         try
         {
             if (!File.Exists(PlayerFile)) return WalkResult.Missing;
             try
             {
                 var info = Prepare(PlayerFile);
-                rack?.AddArguments(info);
+                rack.AddArguments(info);
                 player = Process.Start(info);
                 if (player == null) return WalkResult.StartFailed;
             }
@@ -54,14 +54,10 @@ public sealed class Children(string install, string data, Action<Process> interr
             bool started = player != null;
             player?.Dispose();
             player = null;
-            var registration = activeWalk;
             activeWalk = null;
             Playing = false;
             try { if (started) onExit?.Invoke(); }
-            finally
-            {
-                if (registration != null) await registration.ReleaseAsync();
-            }
+            finally { await registration.ReleaseAsync(); }
         }
     }
 

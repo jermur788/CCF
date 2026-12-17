@@ -5,9 +5,9 @@ unity=${1:+$(realpath "$1")}
 cd "$(dirname "$0")"
 lab=../MultiRackSitkaP1Lab
 pin=9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3
-seed=${P0_SEED:-/home/jer/Development/CCF-Recovery-20261205/p0ref-seed}
 ref=$lab/.p0ref
 if [[ ! -e $ref && ! -L $ref ]]; then
+    seed=${P0_SEED:?Set P0_SEED to the folder holding the frozen SitkaLab.Core.dll, SitkaLab.Core.dll.sha256 and provenance.txt}
     mkdir "$ref"
     cp "$seed"/{SitkaLab.Core.dll,SitkaLab.Core.dll.sha256,provenance.txt} "$ref/"
 fi
