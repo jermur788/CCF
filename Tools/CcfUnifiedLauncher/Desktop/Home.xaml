@@ -10,11 +10,12 @@
       <Setter Property="Foreground" Value="White"/>
       <Setter Property="BorderBrush" Value="#63877A"/>
       <Setter Property="Padding" Value="20,14"/>
+      <Setter Property="BorderThickness" Value="3"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="3" CornerRadius="10">
+            <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10">
               <Border Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
                 <ContentPresenter VerticalAlignment="Center"/>
               </Border>
@@ -43,6 +44,18 @@
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="Background" Value="#20634B"/>
       <Setter Property="BorderBrush" Value="#95D5AE"/>
+      <Style.Triggers>
+        <MultiTrigger>
+          <MultiTrigger.Conditions>
+            <Condition Property="IsKeyboardFocused" Value="True"/>
+            <Condition Property="IsEnabled" Value="True"/>
+          </MultiTrigger.Conditions>
+          <!-- Trade padding for a wider outline without moving the label or resizing the button. -->
+          <Setter Property="BorderThickness" Value="6"/>
+          <Setter Property="Padding" Value="17,11"/>
+          <Setter Property="BorderBrush" Value="#FFDB55"/>
+        </MultiTrigger>
+      </Style.Triggers>
     </Style>
   </Window.Resources>
   <Grid>

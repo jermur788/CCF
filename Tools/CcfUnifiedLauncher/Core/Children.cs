@@ -2,14 +2,16 @@ using System.Diagnostics;
 
 namespace Launcher;
 
-// The desktop owns both children on its UI thread. Only the pipe readers run independently.
+public enum WalkResult { Returned, UnexpectedExit, Busy, Missing, StartFailed }
+
+// The desktop owns both children on its UI thread. Pipe readers and walk cleanup can run independently.
 public sealed class Children(string install, string data, Action<Process> interruptServer)
 {
     private Process? server;
     private Process? player;
     private bool closing;
-    public bool ManagementLocked { get; private set; }
-    public bool Playing => player != null;
+    private WalkRegistration? activeWalk;
+    public bool Playing { get; private set; }
     public bool HasSession => server != null || Playing;
     public string PlayerFile => Path.Combine(install, "UnityPlayer", "CCF.exe");
     public string ServerFile => Path.Combine(install, "Server", OperatingSystem.IsWindows() ? "sitkap1-ui.exe" : "sitkap1-ui");
@@ -21,36 +23,51 @@ public sealed class Children(string install, string data, Action<Process> interr
         return new(file) { UseShellExecute = false, WorkingDirectory = data, CreateNoWindow = true };
     }
 
-    // A linked walk is reserved for a future bridge caller. Ordinary walks are independent.
-    public async Task<int> WalkAsync(Uri? bridge = null)
+    public async Task<WalkResult> WalkAsync(RackWalk? rack = null, Action? onExit = null)
     {
-        if (Playing) throw new InvalidOperationException();
-        var info = Prepare(PlayerFile);
-        if (bridge != null)
+        if (closing) return WalkResult.StartFailed;
+        if (Playing)
         {
-            if (bridge.Scheme != "http" || bridge.Host != "127.0.0.1" || bridge.UserInfo != "")
-                throw new ArgumentException("Expected a local bridge.");
-            info.ArgumentList.Add("--ccf-bridge-url=" + bridge.AbsoluteUri);
+            if (rack != null) await new WalkRegistration(rack).ReleaseAsync(activeWalk);
+            return WalkResult.Busy;
         }
 
-        using var child = Process.Start(info) ?? throw new InvalidOperationException();
-        player = child;
-        ManagementLocked = bridge != null;
+        Playing = true;
+        activeWalk = rack == null ? null : new WalkRegistration(rack);
         try
         {
-            await child.WaitForExitAsync();
-            return child.ExitCode;
+            if (!File.Exists(PlayerFile)) return WalkResult.Missing;
+            try
+            {
+                var info = Prepare(PlayerFile);
+                rack?.AddArguments(info);
+                player = Process.Start(info);
+                if (player == null) return WalkResult.StartFailed;
+            }
+            catch (Exception) { return WalkResult.StartFailed; }
+
+            await player.WaitForExitAsync();
+            return player.ExitCode == 0 ? WalkResult.Returned : WalkResult.UnexpectedExit;
         }
         finally
         {
-            ManagementLocked = false;
+            bool started = player != null;
+            player?.Dispose();
             player = null;
+            var registration = activeWalk;
+            activeWalk = null;
+            Playing = false;
+            try { if (started) onExit?.Invoke(); }
+            finally
+            {
+                if (registration != null) await registration.ReleaseAsync();
+            }
         }
     }
 
     public async Task<(SessionAddress? Address, string? Error)> StartServerAsync()
     {
-        if (server != null || ManagementLocked) throw new InvalidOperationException();
+        if (server != null) throw new InvalidOperationException();
         var info = Prepare(ServerFile);
         info.ArgumentList.Add(Path.Combine(install, "Server", "fixtures", "derived"));
         info.Environment["XDG_DATA_HOME"] = data;

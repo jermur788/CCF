@@ -2,6 +2,8 @@ using Launcher;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
@@ -45,6 +47,17 @@ foreach (string bad in new[] { "multi/other", "multiX", "multi?unlock=builder", 
     Check(!address.IsPage(root + bad), $"blocked page {++n}");
 Check(SessionAddress.Failure(2, false).Contains("saved games") && SessionAddress.Failure(3, false).Contains("connection")
     && SessionAddress.Failure(64, false).Contains("match"), "distinct exit messages");
+
+static RackWalk Request(SessionAddress session, int rack = 7)
+{
+    var message = JsonSerializer.Serialize(new
+    {
+        type = "ccf-walk-rack-3d", bridgeUrl = session.Root + "api/unity-bridge/", rackIndex = rack
+    });
+    if (RackWalk.Parse(session, session.Page, message, out var walk) != PageMessage.Walk || walk == null)
+        throw new Exception("Valid request rejected");
+    return walk;
+}
 
 string temp = Directory.CreateTempSubdirectory("launcher test ").FullName;
 string install = Path.Combine(temp, "read only");
@@ -91,10 +104,12 @@ try
     File.Delete(app.ServerFile);
     File.WriteAllText(app.PlayerFile, """
         #!/usr/bin/env python3
-        import os, sys, signal
+        import os, sys, signal, hashlib
         if len(sys.argv) == 1: sys.exit(0)
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        with open('walk', 'w') as f: print(os.getpid(), *sys.argv[1:], file=f)
+        args = hashlib.sha256('\0'.join(sys.argv[1:]).encode()).hexdigest()
+        with open('walk.tmp', 'w') as f: print(os.getpid(), args, file=f)
+        os.replace('walk.tmp', 'walk')
         signal.pause()
         """);
     File.SetUnixFileMode(app.PlayerFile, UnixFileMode.UserRead | UnixFileMode.UserExecute);
@@ -126,17 +141,17 @@ try
     var saves = Path.Combine(data, "ccf-multi-2d-saves");
     Check(Directory.GetFiles(saves, "*launcher*", SearchOption.AllDirectories).Length > 0 &&
           Directory.GetDirectories(temp).Length == 2, "save in supplied data folder");
-    Check(await app.WalkAsync() == 0 && !app.ManagementLocked && !app.Playing, "ordinary player exits quietly");
+    Check(await app.WalkAsync() == WalkResult.Returned && !app.Playing, "ordinary player exits quietly without arguments");
 
-    var linked = app.WalkAsync(new Uri("http://127.0.0.1:4040/link"));
-    Check(app.ManagementLocked && app.Playing, "linked walk locks management");
-    bool duplicate = true;
-    try { await app.WalkAsync(); } catch (InvalidOperationException) { duplicate = false; }
-    Check(!duplicate, "second player blocked");
+    var linked = app.WalkAsync(Request(result.Address));
+    Check(app.Playing && app.HasSession, "linked walk tracked while management remains available");
+    Check(await app.WalkAsync() == WalkResult.Busy, "second player blocked");
     string walk = Path.Combine(data, "walk");
     for (int i = 0; i < 100 && (!File.Exists(walk) || new FileInfo(walk).Length == 0); i++) await Task.Delay(30);
     string[] info = File.ReadAllText(walk).Trim().Split(' ');
-    Check(info.Length == 2 && info[1] == "--ccf-bridge-url=http://127.0.0.1:4040/link", "bridge argument and working folder");
+    string expected = $"--ccf-bridge-url={result.Address.Root}api/unity-bridge/\0--ccf-bridge-rack=7";
+    string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(expected))).ToLowerInvariant();
+    Check(info.Length == 2 && info[1] == digest, "exact two bridge arguments and working folder");
     int pid = int.Parse(info[0]);
     using (var player = Process.GetProcessById(pid))
     {
@@ -144,8 +159,8 @@ try
         await Children.StopAsync(player, Interrupt, 300);
         Check(timer.ElapsedMilliseconds >= 250 && player.HasExited, "ignoring interrupt forces timed kill");
     }
-    Check(await linked.WaitAsync(TimeSpan.FromSeconds(3)) != 0 && !app.ManagementLocked && !app.Playing,
-        "unexpected exit releases lock");
+    Check(await linked.WaitAsync(TimeSpan.FromSeconds(3)) == WalkResult.UnexpectedExit && !app.Playing,
+        "unexpected exit clears player tracking");
     int serverPid = FindServer(server);
     var failed = app.WaitForServerExitAsync();
     using (var running = Process.GetProcessById(serverPid)) running.Kill();
@@ -156,12 +171,12 @@ try
     Check((await fresh.GetStringAsync(restart.Address!.Root + "api/multi/saves")).Contains("launcher"), "saved slot survives restart");
     int restartedPid = FindServer(server);
     File.Delete(walk);
-    var finalWalk = app.WalkAsync(new Uri("http://127.0.0.1:4040/link"));
+    var finalWalk = app.WalkAsync(Request(restart.Address));
     for (int i = 0; i < 100 && (!File.Exists(walk) || new FileInfo(walk).Length == 0); i++) await Task.Delay(30);
     int lastPid = int.Parse(File.ReadAllText(walk).Split(' ')[0]);
     Task<bool> intentional = app.WaitForServerExitAsync();
     await app.CloseAsync();
-    Check(await finalWalk != 0 && !app.HasSession && !app.ManagementLocked, "close ends an active walk and releases its lock");
+    Check(await finalWalk == WalkResult.UnexpectedExit && !app.HasSession && !app.Playing, "close ends an active walk and clears tracking");
     Check(politeExit == 0, "real server stops politely when asked");
     Check(!await intentional, "normal stop does not trigger unexpected death");
     Check(new[] { pid, lastPid, serverPid, restartedPid }.All(id => !Directory.Exists("/proc/" + id)), "zero owned children left");
