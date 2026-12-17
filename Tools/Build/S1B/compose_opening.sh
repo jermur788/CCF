@@ -10,6 +10,7 @@ magick "$art/CcfOpeningLandscape.png" \
      -fill '#f7efd9' -pointsize 204 -kerning 0 -annotate +430+692 Continuous \
      -annotate +430+895 Cover \
      -pointsize 64 -kerning 38 -annotate +437+1012 FORESTER \
+     -pointsize 53 -kerning 0 -annotate +438+1120 "Loading the woodland…" \
      \( +clone -background '#060e0a' -shadow 88x10+0+5 \) \
      +swap -background none -layers merge +repage \) \
   -geometry -20-15 -compose over -composite -strip -define png:exclude-chunk=date,time \
