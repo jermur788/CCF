@@ -13,7 +13,7 @@ internal sealed class RackSession : IDisposable
     const string UrlFlag = "--ccf-bridge-url";
     const string RackFlag = "--ccf-bridge-rack";
     static readonly string[] Args = Environment.GetCommandLineArgs();
-    public static bool Requested => Array.Exists(Args, arg => arg == UrlFlag || arg.StartsWith(UrlFlag + "=", StringComparison.Ordinal));
+    public static bool Requested { get; } = Array.Exists(Args, arg => arg == UrlFlag || arg.StartsWith(UrlFlag + "=", StringComparison.Ordinal));
     public int Rack { get; private set; }
     public bool Approved { get; private set; }
     public readonly Dictionary<string, string> Pending = new();
@@ -57,6 +57,8 @@ internal sealed class RackSession : IDisposable
             @"\Ahttp://(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}/s/[0-9a-f]{64}/?\z",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) ||
             !Uri.TryCreate(page, UriKind.Absolute, out Uri uri) || uri.Port == 0) return false;
+        if (uri.Host == "localhost") page = new UriBuilder(uri) { Host = "127.0.0.1" }.Uri.AbsoluteUri;
+        uri = new Uri(page);
         Rack = rack ?? 0;
         var handler = new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
         client = new HttpClient(handler) {
@@ -187,6 +189,7 @@ internal sealed class RackSession : IDisposable
         }
         catch (Exception error)
         {
+            UnityEngine.Debug.Log("CCF_BRIDGE_STOP " + error.GetType().Name);
             // HTTP and JSON exceptions may contain credentials. Never print them.
             Problem ??= error is JsonException || error is FormatException ? Invalid :
                 "The connection to Management was lost. Check that it is running and reopen the woodland.";

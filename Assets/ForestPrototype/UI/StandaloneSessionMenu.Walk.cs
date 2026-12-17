@@ -1,6 +1,5 @@
 using System.Collections;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
 
 // Walk-the-stand presentation of the session menu: the opening picture shown while the stand settles, and the short pause card
@@ -32,12 +31,12 @@ public sealed partial class StandaloneSessionMenu
     {
         deferredStand = null;
         if (!WalkTheStand.Active) return;
-        foreach (GameObject root in SceneManager.GetActiveScene().GetRootGameObjects())
-        {
-            if (root.GetComponent<ForestStartingStand>()) deferredStand = root;
-            if (root == deferredStand || (RackSession.Requested && !root.GetComponent<ForestPlayer>() && !root.GetComponent<Light>()))
-                root.SetActive(false);
-        }
+        // In a Player the loading scene is not yet the active scene here.
+        // Include inactive objects explicitly, before Unity dispatches Awake.
+        var stand = FindAnyObjectByType<ForestStartingStand>(FindObjectsInactive.Include);
+        if (!stand) return;
+        deferredStand = stand.gameObject;
+        deferredStand.SetActive(false);
     }
 
     // Covers the screen from the first frame, so nothing behind it is seen until the stand is ready to walk in.
@@ -59,6 +58,11 @@ public sealed partial class StandaloneSessionMenu
     private IEnumerator PlayOpeningScreen()
     {
         var walker = FindAnyObjectByType<ForestPlayer>();
+        if (RackSession.Requested)
+        {
+            foreach (GameObject root in walker.gameObject.scene.GetRootGameObjects())
+                if (root != walker.gameObject && !root.GetComponent<Light>()) root.SetActive(false);
+        }
         if (walker) walker.enabled = false;
         Camera view = Camera.main;
         int layers = view ? view.cullingMask : 0;
