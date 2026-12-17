@@ -1,3 +1,4 @@
+# From e3f30c3, not repeated for 36a5103
 # Real W, Shift, Space, A and D keys toward every side and corner. Player capsule radius 0.3 m, wall face 0.5 m inside the hedge line.
 escape-mixed rectangle 1.45 90.11 0.0 44.0
 south walk  samples   57 x 44.17..48.29 z 0.82..3.00 y 0.03..0.03 closest to hedge line 0.82 m inside

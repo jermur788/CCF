@@ -1,0 +1,236 @@
+# Before: reviewed build, Player L21-e3f30c3 (the dead tree on its probe copy). X then C on a recorded Fell; H then X on a recorded Crop Tree; H on a standing dead tree
+seed 1 0
+NOTICE shown on return: 1
+hidden-fell exit 0 logged token False
+private URL/token/lease match False renewals 0 results ['CCF_BRIDGE_RESULTS accepted=0 rejected=1']
+fell recorded PendingFell keys xc -> returned changes [] locked False
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': ['MA-A-0068'], 'approvedFell': []}
+seed 1 0
+NOTICE shown on return: 1
+hidden-crop exit 0 logged token False
+private URL/token/lease match False renewals 0 results ['CCF_BRIDGE_RESULTS accepted=0 rejected=1']
+crop recorded CropTree keys hx -> returned changes [] locked False
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+NOTICE shown on return: 1
+hidden-dead exit 0 logged token False
+private URL/token/lease match False renewals 0 results ['CCF_BRIDGE_RESULTS accepted=0 rejected=1']
+dead recorded None keys h -> returned changes [] locked False
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 198 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+
+# After: Player L22-36a5103 (the dead tree on its probe copy), same keys
+seed 1 0
+hidden-fell exit 0 logged token False
+private URL/token/lease match False renewals 0 results ['CCF_BRIDGE_RESULTS accepted=1 rejected=0']
+fell recorded PendingFell keys xc -> returned changes [{'treeId': 'MA-A-0068', 'before': 'PendingFell', 'after': None}] locked False
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+seed 1 0
+hidden-crop exit 0 logged token False
+private URL/token/lease match False renewals 0 results ['CCF_BRIDGE_RESULTS accepted=1 rejected=0']
+crop recorded CropTree keys hx -> returned changes [{'treeId': 'MA-A-0068', 'before': 'CropTree', 'after': 'HabitatTree'}] locked False
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': ['MA-A-0068'], 'pendingFell': [], 'approvedFell': []}
+hidden-dead exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+dead recorded None keys h -> returned changes [] locked False
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 198 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+
+# Every mark state and every key, probe copy of L22-36a5103. deadmarked: a proxy reports marked trees as dead, which Management itself does not produce
+CASE living
+seed 6 0
+MA-A-0024 recorded none aimed pairs tried 16 left as CropTree
+MA-A-0029 recorded none inspected pairs tried 16 left as HabitatTree
+MA-A-0038 recorded none aimed pairs tried 16 left as PendingFell
+MA-A-0043 recorded CropTree inspected pairs tried 12 left as none
+MA-A-0051 recorded CropTree aimed pairs tried 12 left as HabitatTree
+MA-A-0057 recorded HabitatTree inspected pairs tried 12 left as none
+MA-A-0064 recorded HabitatTree aimed pairs tried 12 left as CropTree
+MA-A-0073 recorded PendingFell inspected pairs tried 8 left as none
+MA-A-0078 recorded PendingFell aimed pairs tried 8 left as PendingFell
+staged {'MA-A-0024': 'CropTree', 'MA-A-0029': 'HabitatTree', 'MA-A-0038': 'PendingFell', 'MA-A-0043': 'ClearMark', 'MA-A-0051': 'HabitatTree', 'MA-A-0057': 'ClearMark', 'MA-A-0064': 'CropTree', 'MA-A-0073': 'ClearMark'}
+keys-living exit 0 logged token False
+private URL/token/lease match False renewals 6 results ['CCF_BRIDGE_RESULTS accepted=8 rejected=0']
+recorded changes {'MA-A-0024': 'CropTree', 'MA-A-0029': 'HabitatTree', 'MA-A-0038': 'PendingFell', 'MA-A-0043': None, 'MA-A-0051': 'HabitatTree', 'MA-A-0057': None, 'MA-A-0064': 'CropTree', 'MA-A-0073': None}
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0024', 'MA-A-0064'], 'habitatTree': ['MA-A-0029', 'MA-A-0051'], 'pendingFell': ['MA-A-0038', 'MA-A-0078'], 'approvedFell': []}
+125 key presses checked
+OK living
+CASE dead
+MA-A-043 dead aimed pairs tried 4
+MA-A-073 dead inspected pairs tried 4
+exit 0 notice 0
+keys-dead exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+changes []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 198 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+OK dead
+CASE blocked
+seed 3 0
+approved MA-A-0024 badge Crop Tree keys ['E', 'Esc'] C H X Backspace: nothing
+approved MA-A-0029 badge Habitat keys ['E', 'Esc'] C H X Backspace: nothing
+approved MA-A-0038 badge Approved Fell keys ['E', 'Esc'] C H X Backspace: nothing
+approved MA-A-0043 badge - keys ['E', 'Esc'] C H X Backspace: nothing
+keys-approved exit 0 logged token False
+private URL/token/lease match False renewals 1 results []
+seed 3 0
+observe MA-A-0024 badge Crop Tree keys ['Esc'] C H X Backspace: nothing
+observe MA-A-0029 badge Habitat keys ['Esc'] C H X Backspace: nothing
+observe MA-A-0038 badge Marked to Fell keys ['Esc'] C H X Backspace: nothing
+observe MA-A-0043 badge - keys ['Esc'] C H X Backspace: nothing
+keys-observe exit 0 logged token False
+private URL/token/lease match False renewals 1 results []
+OK blocked
+CASE deadmarked
+seed 3 0
+dead with CropTree [('c', ['Inspect', 'Menu'], None), ('h', ['Inspect', 'Menu'], None), ('x', ['Inspect', 'Menu'], None), ('x', ['Inspect', 'Menu'], None), ('BackSpace', ['Inspect', 'Menu'], None), ('x', ['Inspect', 'Menu'], None), ('x', ['Inspect', 'Menu'], None)]
+dead with HabitatTree [('c', ['Inspect', 'Menu'], None), ('h', ['Inspect', 'Menu'], None), ('x', ['Inspect', 'Menu'], None), ('x', ['Inspect', 'Menu'], None), ('BackSpace', ['Inspect', 'Menu'], None), ('x', ['Inspect', 'Menu'], None), ('x', ['Inspect', 'Menu'], None)]
+dead with PendingFell [('c', ['Inspect', 'Remove Mark', 'Menu'], None), ('h', ['Inspect', 'Remove Mark', 'Menu'], None), ('x', ['Inspect', 'Remove Mark', 'Menu'], 'ClearMark'), ('x', ['Inspect', 'Mark to Fell', 'Menu'], None), ('BackSpace', ['Inspect', 'Remove Mark', 'Menu'], 'ClearMark'), ('x', ['Inspect', 'Mark to Fell', 'Menu'], None), ('x', ['Inspect', 'Remove Mark', 'Menu'], 'ClearMark')]
+keys-deadmarked exit 0 logged token False
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'proposals', 'unlock']
+private URL/token/lease match False renewals 1 results ['CCF_BRIDGE_RESULTS accepted=1 rejected=0']
+changes [{'treeId': 'MA-A-0038', 'before': 'PendingFell', 'after': None}]
+OK deadmarked
+
+# Control: the same probe copy compiled with the reviewed RackStand.cs. Both cases must fail
+CASE living
+seed 6 0
+MA-A-0024 recorded none aimed pairs tried 16 left as CropTree
+MA-A-0029 recorded none inspected pairs tried 16 left as HabitatTree
+MA-A-0038 recorded none aimed pairs tried 16 left as PendingFell
+keys-living exit 0 logged token False
+FAIL living AssertionError ('hidden key changed something', 'MA-A-0043', 'CropTree', 'CropTree', 'x', {'title': 'Sitka spruce', 'label': 'Rack 1 · Tree 43', 'badge': 'Marked to Fell · Staged', 'keys': ['E', 'X', 'C', 'H', 'Esc'], 'verbs': ['Close', 'Remove Mark', 'Crop Tree', 'Habitat', 'Menu'], 'pending': {'MA-A-0024': 'CropTree', 'MA-A-0029': 'HabitatTree', 'MA-A-0038': 'PendingFell', 'MA-A-0043': 'PendingFell'}, 'bands': {'MA-A-0024': '147AFF', 'MA-A-0029': '26F55C', 'MA-A-0038': 'FF8C14', 'MA-A-0043': 'FF8C14', 'MA-A-0051': '147AFF', 'MA-A-0057': '26F55C', 'MA-A-0064': '26F55C', 'MA-A-0073': 'FF8C14', 'MA-A-0078': 'FF8C14'}}) [('<module>', 125), ('living', 65), ('walk', 44)]
+CASE dead
+keys-dead exit 0 logged token False
+FAIL dead AssertionError ('hidden key changed something', 'MA-A-043', '', '', 'c', {'title': 'Sitka spruce', 'label': 'Rack 1 · Tree 43', 'badge': 'Crop Tree · Staged', 'keys': ['E', 'C', 'Esc'], 'verbs': ['Inspect', 'Remove Mark', 'Menu'], 'pending': {'MA-A-043': 'CropTree'}, 'bands': {'MA-A-043': '147AFF'}}) [('<module>', 125), ('dead', 82), ('walk', 44)]
+
+# Each key press. 'now' is the tree's mark before the key, the chip is what the bar showed, the arrow is the mark afterwards
+aimed     recorded none         now none         key c          chip Crop Tree          -> CropTree
+aimed     recorded none         now CropTree     key c          chip Remove Mark        -> none
+aimed     recorded none         now none         key h          chip Habitat            -> HabitatTree
+aimed     recorded none         now HabitatTree  key c          chip Crop Tree          -> CropTree
+aimed     recorded none         now CropTree     key h          chip Habitat            -> HabitatTree
+aimed     recorded none         now HabitatTree  key h          chip Remove Mark        -> none
+aimed     recorded none         now none         key x          chip Mark to Fell       -> PendingFell
+aimed     recorded none         now PendingFell  key c          chip Crop Tree          -> CropTree
+aimed     recorded none         now CropTree     key x          chip Mark to Fell       -> PendingFell
+aimed     recorded none         now PendingFell  key h          chip Habitat            -> HabitatTree
+aimed     recorded none         now HabitatTree  key x          chip Mark to Fell       -> PendingFell
+aimed     recorded none         now PendingFell  key x          chip Remove Mark        -> none
+aimed     recorded none         now none         key BackSpace  chip -                  -> nothing
+aimed     recorded none         now none         key c          chip Crop Tree          -> CropTree
+aimed     recorded none         now CropTree     key BackSpace  chip (Remove Mark key)  -> none
+aimed     recorded none         now none         key h          chip Habitat            -> HabitatTree
+aimed     recorded none         now HabitatTree  key BackSpace  chip (Remove Mark key)  -> none
+aimed     recorded none         now none         key x          chip Mark to Fell       -> PendingFell
+aimed     recorded none         now PendingFell  key BackSpace  chip (Remove Mark key)  -> none
+inspected recorded none         now none         key c          chip Crop Tree          -> CropTree
+inspected recorded none         now CropTree     key c          chip Remove Mark        -> none
+inspected recorded none         now none         key h          chip Habitat            -> HabitatTree
+inspected recorded none         now HabitatTree  key c          chip Crop Tree          -> CropTree
+inspected recorded none         now CropTree     key h          chip Habitat            -> HabitatTree
+inspected recorded none         now HabitatTree  key h          chip Remove Mark        -> none
+inspected recorded none         now none         key x          chip Mark to Fell       -> PendingFell
+inspected recorded none         now PendingFell  key c          chip Crop Tree          -> CropTree
+inspected recorded none         now CropTree     key x          chip Mark to Fell       -> PendingFell
+inspected recorded none         now PendingFell  key h          chip Habitat            -> HabitatTree
+inspected recorded none         now HabitatTree  key x          chip Mark to Fell       -> PendingFell
+inspected recorded none         now PendingFell  key x          chip Remove Mark        -> none
+inspected recorded none         now none         key BackSpace  chip -                  -> nothing
+inspected recorded none         now none         key c          chip Crop Tree          -> CropTree
+inspected recorded none         now CropTree     key BackSpace  chip (Remove Mark key)  -> none
+inspected recorded none         now none         key h          chip Habitat            -> HabitatTree
+inspected recorded none         now HabitatTree  key BackSpace  chip (Remove Mark key)  -> none
+inspected recorded none         now none         key x          chip Mark to Fell       -> PendingFell
+inspected recorded none         now PendingFell  key BackSpace  chip (Remove Mark key)  -> none
+aimed     recorded none         now none         key c          chip Crop Tree          -> CropTree
+aimed     recorded none         now CropTree     key c          chip Remove Mark        -> none
+aimed     recorded none         now none         key h          chip Habitat            -> HabitatTree
+aimed     recorded none         now HabitatTree  key c          chip Crop Tree          -> CropTree
+aimed     recorded none         now CropTree     key h          chip Habitat            -> HabitatTree
+aimed     recorded none         now HabitatTree  key h          chip Remove Mark        -> none
+aimed     recorded none         now none         key x          chip Mark to Fell       -> PendingFell
+aimed     recorded none         now PendingFell  key c          chip Crop Tree          -> CropTree
+aimed     recorded none         now CropTree     key x          chip Mark to Fell       -> PendingFell
+aimed     recorded none         now PendingFell  key h          chip Habitat            -> HabitatTree
+aimed     recorded none         now HabitatTree  key x          chip Mark to Fell       -> PendingFell
+aimed     recorded none         now PendingFell  key x          chip Remove Mark        -> none
+aimed     recorded none         now none         key BackSpace  chip -                  -> nothing
+aimed     recorded none         now none         key c          chip Crop Tree          -> CropTree
+aimed     recorded none         now CropTree     key BackSpace  chip (Remove Mark key)  -> none
+aimed     recorded none         now none         key h          chip Habitat            -> HabitatTree
+aimed     recorded none         now HabitatTree  key BackSpace  chip (Remove Mark key)  -> none
+aimed     recorded none         now none         key x          chip Mark to Fell       -> PendingFell
+aimed     recorded none         now PendingFell  key BackSpace  chip (Remove Mark key)  -> none
+inspected recorded CropTree     now CropTree     key c          chip Remove Mark        -> none
+inspected recorded CropTree     now none         key c          chip Crop Tree          -> CropTree
+inspected recorded CropTree     now CropTree     key h          chip Habitat            -> HabitatTree
+inspected recorded CropTree     now HabitatTree  key c          chip Crop Tree          -> CropTree
+inspected recorded CropTree     now CropTree     key x          chip -                  -> nothing
+inspected recorded CropTree     now CropTree     key BackSpace  chip (Remove Mark key)  -> none
+inspected recorded CropTree     now none         key h          chip Habitat            -> HabitatTree
+inspected recorded CropTree     now HabitatTree  key h          chip Remove Mark        -> none
+inspected recorded CropTree     now none         key x          chip -                  -> nothing
+inspected recorded CropTree     now none         key BackSpace  chip -                  -> nothing
+inspected recorded CropTree     now none         key h          chip Habitat            -> HabitatTree
+inspected recorded CropTree     now HabitatTree  key x          chip -                  -> nothing
+inspected recorded CropTree     now HabitatTree  key BackSpace  chip (Remove Mark key)  -> none
+aimed     recorded CropTree     now CropTree     key c          chip Remove Mark        -> none
+aimed     recorded CropTree     now none         key c          chip Crop Tree          -> CropTree
+aimed     recorded CropTree     now CropTree     key h          chip Habitat            -> HabitatTree
+aimed     recorded CropTree     now HabitatTree  key c          chip Crop Tree          -> CropTree
+aimed     recorded CropTree     now CropTree     key x          chip -                  -> nothing
+aimed     recorded CropTree     now CropTree     key BackSpace  chip (Remove Mark key)  -> none
+aimed     recorded CropTree     now none         key h          chip Habitat            -> HabitatTree
+aimed     recorded CropTree     now HabitatTree  key h          chip Remove Mark        -> none
+aimed     recorded CropTree     now none         key x          chip -                  -> nothing
+aimed     recorded CropTree     now none         key BackSpace  chip -                  -> nothing
+aimed     recorded CropTree     now none         key h          chip Habitat            -> HabitatTree
+aimed     recorded CropTree     now HabitatTree  key x          chip -                  -> nothing
+aimed     recorded CropTree     now HabitatTree  key BackSpace  chip (Remove Mark key)  -> none
+inspected recorded HabitatTree  now HabitatTree  key c          chip Crop Tree          -> CropTree
+inspected recorded HabitatTree  now CropTree     key c          chip Remove Mark        -> none
+inspected recorded HabitatTree  now none         key c          chip Crop Tree          -> CropTree
+inspected recorded HabitatTree  now CropTree     key h          chip Habitat            -> HabitatTree
+inspected recorded HabitatTree  now HabitatTree  key h          chip Remove Mark        -> none
+inspected recorded HabitatTree  now none         key h          chip Habitat            -> HabitatTree
+inspected recorded HabitatTree  now HabitatTree  key x          chip -                  -> nothing
+inspected recorded HabitatTree  now HabitatTree  key BackSpace  chip (Remove Mark key)  -> none
+inspected recorded HabitatTree  now none         key x          chip -                  -> nothing
+inspected recorded HabitatTree  now none         key BackSpace  chip -                  -> nothing
+inspected recorded HabitatTree  now none         key c          chip Crop Tree          -> CropTree
+inspected recorded HabitatTree  now CropTree     key x          chip -                  -> nothing
+inspected recorded HabitatTree  now CropTree     key BackSpace  chip (Remove Mark key)  -> none
+aimed     recorded HabitatTree  now HabitatTree  key c          chip Crop Tree          -> CropTree
+aimed     recorded HabitatTree  now CropTree     key c          chip Remove Mark        -> none
+aimed     recorded HabitatTree  now none         key c          chip Crop Tree          -> CropTree
+aimed     recorded HabitatTree  now CropTree     key h          chip Habitat            -> HabitatTree
+aimed     recorded HabitatTree  now HabitatTree  key h          chip Remove Mark        -> none
+aimed     recorded HabitatTree  now none         key h          chip Habitat            -> HabitatTree
+aimed     recorded HabitatTree  now HabitatTree  key x          chip -                  -> nothing
+aimed     recorded HabitatTree  now HabitatTree  key BackSpace  chip (Remove Mark key)  -> none
+aimed     recorded HabitatTree  now none         key x          chip -                  -> nothing
+aimed     recorded HabitatTree  now none         key BackSpace  chip -                  -> nothing
+aimed     recorded HabitatTree  now none         key c          chip Crop Tree          -> CropTree
+aimed     recorded HabitatTree  now CropTree     key x          chip -                  -> nothing
+aimed     recorded HabitatTree  now CropTree     key BackSpace  chip (Remove Mark key)  -> none
+inspected recorded PendingFell  now PendingFell  key c          chip -                  -> nothing
+inspected recorded PendingFell  now PendingFell  key h          chip -                  -> nothing
+inspected recorded PendingFell  now PendingFell  key x          chip Remove Mark        -> none
+inspected recorded PendingFell  now none         key c          chip -                  -> nothing
+inspected recorded PendingFell  now none         key h          chip -                  -> nothing
+inspected recorded PendingFell  now none         key x          chip Mark to Fell       -> PendingFell
+inspected recorded PendingFell  now PendingFell  key BackSpace  chip (Remove Mark key)  -> none
+inspected recorded PendingFell  now none         key BackSpace  chip -                  -> nothing
+aimed     recorded PendingFell  now PendingFell  key c          chip -                  -> nothing
+aimed     recorded PendingFell  now PendingFell  key h          chip -                  -> nothing
+aimed     recorded PendingFell  now PendingFell  key x          chip Remove Mark        -> none
+aimed     recorded PendingFell  now none         key c          chip -                  -> nothing
+aimed     recorded PendingFell  now none         key h          chip -                  -> nothing
+aimed     recorded PendingFell  now none         key x          chip Mark to Fell       -> PendingFell
+aimed     recorded PendingFell  now PendingFell  key BackSpace  chip (Remove Mark key)  -> none
+aimed     recorded PendingFell  now none         key BackSpace  chip -                  -> nothing
+aimed     recorded dead         now none         key c          chip -                  -> nothing
+aimed     recorded dead         now none         key h          chip -                  -> nothing
+aimed     recorded dead         now none         key x          chip -                  -> nothing
+aimed     recorded dead         now none         key BackSpace  chip -                  -> nothing
+inspected recorded dead         now none         key c          chip -                  -> nothing
+inspected recorded dead         now none         key h          chip -                  -> nothing
+inspected recorded dead         now none         key x          chip -                  -> nothing
+inspected recorded dead         now none         key BackSpace  chip -                  -> nothing

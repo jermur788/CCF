@@ -1,8 +1,13 @@
-# Observe-only notice and bar. Drift is the mean picture change out of 255 while walk, look, mark, inspect and save keys are tried behind the card.
+# Observe-only notice and bar, Player L22-36a5103. Drift is the mean picture change out of 255 while walk, look, mark, inspect and save keys are tried behind the card.
+bar-1920x1080 exit 0 logged token False
+private URL/token/lease match False renewals 1 results ['CCF_BRIDGE_RESULTS accepted=1 rejected=0']
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+bar2-1920x1080 exit 0 logged token False
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
 CASE look 1920x1080
 seed 1 0
 settled after 0
-intro card: mean picture change of 255 after walk, look, C H X Backspace E F5 F9 F10: 0.176
+intro card: mean picture change of 255 after walk, look, C H X Backspace E F5 F9 F10: 0.175
 intro same mouse move after Start Walking changes 25.835
 intro menu exit 0
 card-intro-1920x1080 exit 0 logged token False
@@ -11,40 +16,14 @@ observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'unlock']
 card-intro-1920x1080 after returned changes [] status {'locked': False, 'remainingSeconds': 0}
 seed 1 0
 settled after 0
-rack card: mean picture change of 255 after walk, look, C H X Backspace E F5 F9 F10: 0.177
-rack same mouse move after Start Walking changes 25.837
+rack card: mean picture change of 255 after walk, look, C H X Backspace E F5 F9 F10: 0.176
+rack same mouse move after Start Walking changes 25.835
 rack menu exit 0
 card-rack-1920x1080 exit 0 logged token False
 private URL/token/lease match False renewals 1 results []
 observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'unlock']
 card-rack-1920x1080 after returned changes [] status {'locked': False, 'remainingSeconds': 0}
 OK look 1920x1080
-CASE look 1280x720
-seed 1 0
-settled after 0
-intro card: mean picture change of 255 after walk, look, C H X Backspace E F5 F9 F10: 0.19
-intro same mouse move after Start Walking changes 25.339
-intro menu exit 0
-card-intro-1280x720 exit 0 logged token False
-private URL/token/lease match False renewals 1 results []
-observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'unlock']
-card-intro-1280x720 after returned changes [] status {'locked': False, 'remainingSeconds': 0}
-seed 1 0
-settled after 0
-rack card: mean picture change of 255 after walk, look, C H X Backspace E F5 F9 F10: 0.189
-rack same mouse move after Start Walking changes 25.337
-rack menu exit 0
-card-rack-1280x720 exit 0 logged token False
-private URL/token/lease match False renewals 1 results []
-observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'unlock']
-card-rack-1280x720 after returned changes [] status {'locked': False, 'remainingSeconds': 0}
-OK look 1280x720
-{"index": 2, "areaId": "MA-C", "bounds": {"minXM": 0, "minZM": 40, "maxXM": 120, "maxZM": 60}, "polygon": [{"xM": 120, "zM": 40}, {"xM": 120, "zM": 60}, {"xM": 0, "zM": 60}, {"xM": 0, "zM": 40}]} 840 {'beech', 'scots-pine', 'downy-birch', 'sessile-oak', 'sitka-spruce', 'common-alder'}
-rectangle ('-0.81', '121.19', '0.00', '120.00')
-big exit 0 logged token False
-private URL/token/lease match False renewals 1 results []
-
-# The remaining notice cases
 CASE stand 1920x1080
 stand-intro-1920x1080 ['CCF_OPENING_SCREEN_SHOWN picture=True', 'CCF_WALK_WELCOME_SHOWN kind=intro']
 standalone intro menu exit 0
@@ -55,6 +34,31 @@ standalone rack menu exit 0
 stand-rack-1920x1080 exit 0 logged token False
 private URL/token/lease match False renewals 0 results []
 OK stand 1920x1080
+bar-1280x720 exit 0 logged token False
+private URL/token/lease match False renewals 1 results ['CCF_BRIDGE_RESULTS accepted=1 rejected=0']
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+bar2-1280x720 exit 0 logged token False
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE look 1280x720
+seed 1 0
+settled after 0
+intro card: mean picture change of 255 after walk, look, C H X Backspace E F5 F9 F10: 0.191
+intro same mouse move after Start Walking changes 25.337
+intro menu exit 0
+card-intro-1280x720 exit 0 logged token False
+private URL/token/lease match False renewals 1 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'unlock']
+card-intro-1280x720 after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+seed 1 0
+settled after 0
+rack card: mean picture change of 255 after walk, look, C H X Backspace E F5 F9 F10: 0.189
+rack same mouse move after Start Walking changes 25.334
+rack menu exit 0
+card-rack-1280x720 exit 0 logged token False
+private URL/token/lease match False renewals 1 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'unlock']
+card-rack-1280x720 after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+OK look 1280x720
 CASE stand 1280x720
 stand-intro-1280x720 ['CCF_OPENING_SCREEN_SHOWN picture=True', 'CCF_WALK_WELCOME_SHOWN kind=intro']
 standalone intro menu exit 0

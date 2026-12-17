@@ -1,3 +1,4 @@
+# From e3f30c3, not repeated for 36a5103
 # Seconds from process start to the first playable frame, real bridge, 960x600, alternating B08 and B09. Bar is (seconds, percent of the track that is gold).
 B08 0 playable after 5.62 s; bar [(4.251, 4.1), (4.295, 8.3), (4.519, 14.0), (4.563, 26.0), (4.783, 38.8), (4.953, 80.6), (5.006, 90.9), (5.064, 95.9), (5.12, 100.0)] backwards False
 B09 0 playable after 3.54 s; bar [(2.338, 4.1), (2.426, 8.3), (2.687, 14.0), (2.731, 26.0), (2.777, 38.8), (2.821, 81.4), (2.866, 83.5), (2.927, 90.9), (2.989, 95.9), (3.041, 100.0)] backwards False

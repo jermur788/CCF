@@ -1,15 +1,15 @@
 Editor, full import of the B08 source and of the final commit: 0 errors, 272 distinct C# warnings each, added 0 removed 0
 
-Linux proof build CCF-S1-20261217-L21-e3f30c3
+Linux proof build CCF-S1-20261217-L22-36a5103
 Errors: 0
 Warnings: 209
-Bytes: 1358725544
-Seconds: 46.022032
+Bytes: 1358725784
+Seconds: 55.342418
 
 Windows
-CCF-S1-20261217-B09-e3f30c3 e3f30c3431f1305359f927363192ae3242a26cce
-ZIP SHA-256 a6ed7caa8b211b05bc3671a008eb59f662dabed68604ff253efd4661de3c2fea
-Succeeded | Errors: 0 | Warnings: 209 | Bytes: 1336154755 | Seconds: 1555.943005
+CCF-S1-20261217-B09-36a5103 36a51031c69ecd04a3c4870aad5ed0156e03bf31
+ZIP SHA-256 26deb8e02cd9be95cb0eb375da603ca092418adbbac7f7c79b1b3321229ade7e
+Succeeded | Errors: 0 | Warnings: 209 | Bytes: 1336154755 | Seconds: 64.546469
 Verified 156 files, including 73 managed assemblies
 Privacy hits: 0
 WOODLAND_WINDOWS_ARCHIVE_PASS
@@ -27,4 +27,5 @@ woodland-review-B07.bundle: OK
 CCF-S1-20261217-B08-01f836f-Windows-x64.zip: OK
 CCF-Simulator-20261217-B08-Windows-x64.zip: OK
 woodland-review-B08.bundle: OK
-CCF-S1-20261217-B09-e3f30c3-Windows-x64.zip: OK
+CCF-S1-20261217-B09-36a5103-Windows-x64.zip: OK
+superseded/CCF-S1-20261217-B09-e3f30c3-Windows-x64.zip: OK

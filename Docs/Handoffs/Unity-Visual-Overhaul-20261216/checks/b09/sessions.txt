@@ -1,4 +1,4 @@
-# Live bridge sessions, Player L21-e3f30c3 at 960x600 against the real Management server
+# Live bridge sessions, Player L22-36a5103 at 960x600 against the real Management server
 CASE zero
 live walking {'locked': True, 'remainingSeconds': 58}
 zero exit 0 logged token False
@@ -7,7 +7,7 @@ after returned 0 []
 server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
 CASE slow
 live walking {'locked': True, 'remainingSeconds': 58}
-WM close seconds 2.033
+WM close seconds 2.011
 slow exit 0 logged token False
 private URL/token/lease match False renewals 0 results ['CCF_BRIDGE_RESULTS accepted=1 rejected=0']
 observed ['walk', 'lock', 'walk', 'rack-snapshot', 'proposals', 'unlock']
@@ -15,7 +15,7 @@ after returned 0 [{'treeId': 'MA-A-0068', 'before': None, 'after': 'CropTree'}]
 server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
 CASE timeout
 live walking {'locked': True, 'remainingSeconds': 58}
-WM close seconds 2.471
+WM close seconds 2.475
 timeout exit 0 logged token False
 private URL/token/lease match False renewals 0 results []
 observed ['walk', 'lock', 'walk', 'rack-snapshot', 'proposals', 'unlock']
@@ -23,7 +23,7 @@ after returned 0 [{'treeId': 'MA-A-0068', 'before': None, 'after': 'CropTree'}]
 server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
 CASE broken
 live walking {'locked': True, 'remainingSeconds': 58}
-WM close seconds 2.406
+WM close seconds 2.462
 broken exit 0 logged token False
 private URL/token/lease match False renewals 0 results []
 observed ['walk', 'lock', 'walk', 'rack-snapshot', 'proposals', 'unlock']
@@ -31,7 +31,7 @@ after returned 0 []
 server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
 CASE delay
 live walking {'locked': True, 'remainingSeconds': 55}
-menu seconds including pause 2.831
+menu seconds including pause 2.786
 delay exit 0 logged token False
 private URL/token/lease match False renewals 0 results ['CCF_BRIDGE_RESULTS accepted=1 rejected=0']
 observed ['walk', 'lock', 'walk', 'rack-snapshot', 'proposals', 'unlock']
@@ -47,7 +47,7 @@ after cancelled 0 [{'treeId': 'MA-A-0068', 'before': None, 'after': 'CropTree'}]
 server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
 CASE menudelay
 live walking {'locked': True, 'remainingSeconds': 58}
-menu seconds including pause 5.284
+menu seconds including pause 5.278
 menudelay exit 0 logged token False
 private URL/token/lease match False renewals 0 results ['CCF_BRIDGE_RESULTS accepted=1 rejected=0']
 observed ['walk', 'lock', 'walk', 'rack-snapshot', 'proposals', 'unlock']
@@ -139,6 +139,7 @@ live walking {'locked': True, 'remainingSeconds': 58}
 free cursor True
 refused exit 0 logged token False
 private URL/token/lease match False renewals 0 results ['CCF_BRIDGE_RESULTS accepted=0 rejected=1']
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'proposals', 'unlock']
 after returned 0 []
 server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
 CASE clear
@@ -150,7 +151,7 @@ after returned 0 [{'treeId': 'MA-A-0068', 'before': 'CropTree', 'after': None}]
 server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
 CASE mixed
 live walking {'locked': True, 'remainingSeconds': 58}
-species {'sitka-spruce': 145, 'sessile-oak': 24, 'beech': 24}
+species {'beech': 24, 'sessile-oak': 24, 'sitka-spruce': 145}
 mixed exit 0 logged token False
 private URL/token/lease match False renewals 0 results []
 after returned 1 []
@@ -196,29 +197,29 @@ walk/status unreachable
 
 # Closing or pressing keys during loading
 CASE loadkeys
-WM close seconds 1.187
+WM close seconds 1.168
 loadkeys exit 0 logged token False
 private URL/token/lease match False renewals 0 results []
 CASE plantclose
-WM close seconds 0.841
+WM close seconds 0.868
 plantclose exit 0 logged token False
 private URL/token/lease match False renewals 0 results []
 CASE initialclose
-WM close seconds 2.16
+WM close seconds 2.262
 initialclose exit 0 logged token False
 private URL/token/lease match False renewals 0 results []
 observed ['walk']
 after opening 0 []
 server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
 CASE acquireclose
-WM close seconds 1.448
+WM close seconds 1.465
 acquireclose exit 0 logged token False
 private URL/token/lease match False renewals 0 results []
 observed ['walk', 'lock', 'unlock']
 after returned 0 []
 server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
 CASE snapshotclose
-WM close seconds 2.184
+WM close seconds 2.23
 snapshotclose exit 0 logged token False
 private URL/token/lease match False renewals 0 results []
 observed ['walk', 'lock', 'walk', 'rack-snapshot', 'unlock']
@@ -226,7 +227,7 @@ after returned 0 []
 server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
 CASE snapshotcancel
 free cursor True
-WM close seconds 1.005
+WM close seconds 1.066
 snapshotcancel exit 0 logged token False
 private URL/token/lease match False renewals 0 results []
 observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew']
@@ -265,13 +266,6 @@ after returned 0 []
 server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
 
 # Mark with C, H and X, remove one with its own key, return; second visit removes a recorded mark
-CASE old
-old ['CCF_OPENING_SCREEN_SHOWN picture=True', 'CCF_BRIDGE_STOP HttpRequestException', 'CCF_BRIDGE_NOTICE']
-free cursor True
-old exit 0 logged token False
-private URL/token/lease match False renewals 0 results []
-after walk 404
-server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
 first exit 0
 loop-first exit 0 logged token False
 private URL/token/lease match False renewals 1 results ['CCF_BRIDGE_RESULTS accepted=2 rejected=0']

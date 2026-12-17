@@ -1,3 +1,4 @@
+# From e3f30c3, not repeated for 36a5103
 # compare_stands.py: B08 against B09 (first pair), then the probe copies' own saves
 v 24 nondefault saved cells 0 raw e8f4cbe27ec5e0d671dfb639f763dc8c9f0082e2c0a0c87cb138e02672dc32fa ordered 514fedd9398c91bbbfc85a6ec303fa98bf277185c57ffd3e15ea6bd0ec2f44a9
 v 24 nondefault saved cells 0 raw 969851b56c0ac91cce0de7d817378e6c5d1b63b29b2f583739d81ebb614983ef ordered 514fedd9398c91bbbfc85a6ec303fa98bf277185c57ffd3e15ea6bd0ec2f44a9
