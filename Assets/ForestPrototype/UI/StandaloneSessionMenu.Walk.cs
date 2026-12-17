@@ -79,11 +79,27 @@ public sealed partial class StandaloneSessionMenu
 
     private IEnumerator PlantOpeningStand()
     {
+        // Ask Unity for the same prefabs used by the floor and spawner.
+        // Count completed requests, never elapsed time or estimated bandwidth.
+        string[] names = { "ForestFloor", "SitkaInterior", "BankA", "BankB", "BankGap", "BankEnd", "HawthornA", "HawthornC" };
+        var requests = System.Array.ConvertAll(names, name => Resources.LoadAsync<GameObject>("Woodland/" + name));
+        int loaded = 0;
+        while (loaded < requests.Length)
+        {
+            loaded = 0;
+            foreach (var request in requests)
+                if (request.isDone) loaded++;
+            Progress(8 + 7f * loaded / requests.Length);
+            yield return null;
+        }
         var stand = deferredStand.GetComponent<ForestStartingStand>();
         stand.DeferOpeningPlanting = true;
         deferredStand.SetActive(true);
         var scenario = deferredStand.GetComponent<ScenarioOneManager>();
         var ui = deferredStand.GetComponent<ScenarioOneUiRoot>();
+        // The floor stamps tree bases in its first LateUpdate.
+        var floor = deferredStand.GetComponentInChildren<WoodlandFloor>();
+        if (floor) floor.enabled = false;
         // Start takes the baseline snapshot. It must see the complete forest.
         if (scenario) scenario.enabled = false;
         if (ui) ui.enabled = false;
@@ -98,11 +114,15 @@ public sealed partial class StandaloneSessionMenu
         // The after-scene bootstrap couldn't see ecology while it was inactive.
         if (!FindAnyObjectByType<ScenarioProtectionVisuals>())
             new GameObject("Scenario protection visuals").AddComponent<ScenarioProtectionVisuals>();
-        Progress(81);
+        Progress(80);
+        if (floor) floor.enabled = true;
+        yield return null;
+        Progress(85);
         if (scenario) scenario.enabled = true;
         yield return null;
-        Progress(87);
+        Progress(89);
         if (ui) ui.enabled = true;
+        yield return null;
     }
 
     private IEnumerator PlayOpeningScreen()
