@@ -22,16 +22,20 @@ function inject(mode) {
   const timer = window.setTimeout;
   if (mode === 'timeout') window.setTimeout = (fn, ms, ...args) => timer(fn, ms === 30000 ? 1200 : ms, ...args);
   if (mode === 'fallback') window.createImageBitmap = undefined;
-  if (mode === 'decode') window.createImageBitmap = () => Promise.reject(new Error('forced decode failure'));
+  if (mode === 'decode') {
+    const bitmap = window.createImageBitmap;
+    // Reject only the ground atlas. Other groups must not mask this cause.
+    window.createImageBitmap = (blob, opts) => blob.size === 571879 ? Promise.reject(Error('forced decode failure')) : bitmap(blob, opts);
+  }
   window.events = [];
   window.packs = [];
   window.fetch = async (url, opts) => {
     if (String(url).endsWith('.bin')) {
       const file = String(url).split('/').pop();
       packs.push(file);
-      if (mode === 'fetch') return new Response(null, { status: 503 });
-      if (mode === 'lost' || mode === 'timeout') return new Promise(() => {});
-      if (mode === 'switch' && ['sitka-spruce.bin', 'pine.bin'].includes(file)) {
+      if (mode === 'fetch' && file === 'ground.bin') return new Response(null, { status: 503 });
+      if (mode === 'lost' || (mode === 'timeout' && file === 'ground.bin')) return new Promise(() => {});
+      if (mode === 'switch' && ['sitka-spruce.bin', 'pine.bin', 'regen.bin'].includes(file)) {
         await new Promise(resolve => { window.release = resolve; });
       }
     }
@@ -106,17 +110,62 @@ async function check(mode, width, { baseUrl, url }) {
           const after = testView.getDiagnostics();
           if (before.camera.target[0] === after.camera.target[0]) throw Error('First pan did not move');
           window.firstPan = [before.programs, after.programs, before.memory.textures, after.memory.textures];
-          const areas = frame.visibleAreas.map(a => ({ ...a, items: a.items.map(t => ({ ...t, speciesId: 'scots-pine' })) }));
-          testView.render({ ...frame, visibleAreas: areas, activeArea: areas[0], sceneRevision: 'pine' });
+          const areas = frame.visibleAreas.map((a, i) => i ? a : {
+            ...a, items: a.items.map((t, j) => j ? t : { ...t, speciesId: 'scots-pine' }),
+          });
+          window.pineFrame = { ...frame, visibleAreas: areas, activeArea: areas[0], sceneRevision: 'pine' };
+          testView.render(pineFrame);
         });
         await page.waitForFunction(() => window.release);
-        assert.equal(await veil.isVisible(), true);
+        assert.equal(await veil.count(), 0);
+        const point = await page.evaluate(() => {
+          const d = testView.getDiagnostics();
+          if (d.assets.pine.state !== 'pending' || d.species.find(s => s.speciesId === 'scots-pine').renderPath !== 'hidden') throw Error('pine stand-in');
+          const a = pineFrame.visibleAreas[0];
+          for (const t of a.items.slice(1)) {
+            const p = d.projectWorldToClient(t.xM, t.elevationM + t.heightM * 0.75, t.zM);
+            if (!p || !document.elementFromPoint(p.clientX, p.clientY)?.matches('.view25d-canvas')) continue;
+            const hit = testView.hitTestClientPoint(p.clientX, p.clientY);
+            if (hit?.treeId === t.treeId) return { x: p.clientX, y: p.clientY, id: t.treeId };
+          }
+          throw Error('no pickable tree during load');
+        });
+        await page.mouse.move(point.x, point.y);
+        await page.waitForFunction(id => testView.getDiagnostics().hover.treeId === id, point.id);
+        const camera = await page.evaluate(id => {
+          const before = testView.getDiagnostics();
+          testView.setCamera({ kind: 'zoom', step: 1 });
+          const areas = pineFrame.visibleAreas.map(a => ({ ...a, items: a.items.map(t => t.treeId === id ? { ...t, isCrop: true } : t) }));
+          testView.render({ ...pineFrame, visibleAreas: areas, activeArea: areas[0], sceneRevision: 'marked' });
+          testView.setSelection({ kind: 'tree', areaId: areas[0].areaId, id });
+          const after = testView.getDiagnostics();
+          if (before.renderCount >= after.renderCount || after.camera.zoom === before.camera.zoom ||
+              !after.management.crop.some(t => t.treeId === id && t.selected)) throw Error('camera or mark frozen');
+          return after.camera;
+        }, point.id);
         await page.evaluate(() => release());
-        await veil.waitFor({ state: 'detached' });
-        assert.deepEqual(await page.evaluate(() => events.slice(-4)), ['veil', 'gpu', 'fade', 'removed']);
-        assert.equal(await page.evaluate(() => testView.getDiagnostics().assets.treeLayer.bySpecies['scots-pine'].drawnBatches > 0), true);
-        // Exercise the first deadwood and regeneration records together. The original
-        // Sitka frame must still be usable immediately after the new packs are ready.
+        await page.waitForFunction(() => testView.getDiagnostics().assets.treeLayer.bySpecies['scots-pine']?.drawnBatches > 0);
+        assert.deepEqual(await page.evaluate(() => testView.getDiagnostics().camera), camera);
+        assert.ok(await page.evaluate(id => testView.getDiagnostics().management.crop.some(t => t.treeId === id && t.selected), point.id));
+        // The cover overlay draws immediately, even while the supplied patch models are held.
+        await page.evaluate(() => {
+          window.release = null;
+          document.querySelector('[data-overlay-choice="undergrowth"]').click();
+        });
+        await page.waitForFunction(() => window.release);
+        assert.equal(await veil.count(), 0);
+        assert.ok(await page.evaluate(() => {
+          const d = testView.getDiagnostics();
+          const cells = d.management.undergrowth;
+          const models = d.workshop.regen.undergrowth;
+          return cells.bramble + cells.bracken > 0 && models.bramble + models.bracken === 0;
+        }));
+        await page.evaluate(() => release());
+        await page.waitForFunction(() => {
+          const u = testView.getDiagnostics().workshop.regen.undergrowth;
+          return u.bramble + u.bracken > 0;
+        });
+        // The original Sitka frame must still be usable after the first deadwood and planting records.
         await page.evaluate(() => {
           const areas = frame.visibleAreas.map(a => ({
             ...a,
@@ -125,8 +174,11 @@ async function check(mode, width, { baseUrl, url }) {
           }));
           testView.render({ ...frame, visibleAreas: areas, activeArea: areas[0], sceneRevision: 'stumps' });
         });
-        await veil.waitFor({ state: 'detached' });
-        assert.deepEqual(await page.evaluate(() => events.slice(-4)), ['veil', 'gpu', 'fade', 'removed']);
+        await page.waitForFunction(() => {
+          const { deadwood, regen } = testView.getDiagnostics().workshop;
+          return deadwood.state === 'ready' && regen.state === 'ready';
+        });
+        assert.deepEqual(await page.evaluate(() => events), ['covered', 'veil', 'gpu', 'fade', 'removed']);
         assert.equal(await page.evaluate(() => {
           const { deadwood, regen } = testView.getDiagnostics().workshop;
           return deadwood.stumps.conifer > 0 && regen.saplings['sapling-beech'] > 0;
@@ -141,6 +193,9 @@ async function check(mode, width, { baseUrl, url }) {
       assert.match(await notice.textContent(), mode === 'disabled' || mode === 'lost' ? /WebGL2/ : /Reload/);
     }
     if (mode === 'fallback') await page.screenshot({ path: out + '/fallback.png' });
+    const expected = { fetch: /Woodland view unavailable.*ground.*503/, decode: /Woodland view unavailable.*forced decode failure/,
+      timeout: /Woodland view unavailable.*timed out: ground/ };
+    if (expected[mode]) assert.match(errors.shift() || '', expected[mode]);
     assert.deepEqual(errors, []);
     console.log('PASS', mode, width, await page.evaluate(() => ({ gpu: window.gpu, firstPan: window.firstPan, events })));
   } finally { await browser.close(); }

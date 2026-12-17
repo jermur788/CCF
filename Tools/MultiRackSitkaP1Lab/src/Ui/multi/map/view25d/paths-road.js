@@ -12,7 +12,7 @@
 // Every input is a MapFrame value (area order, polygon vertices, stem positions / DBH / status, ground elevations via the
 // caller's height function). No Math.random, no Date, no DOM measurement: the same frame always gives the same vertices.
 //
-import { cachedImage, loadPack, meshViews, textureUri, uriLength } from './packs.js';
+import { cachedImage, loadPack, meshViews, packFailure, textureUri, uriLength } from './packs.js';
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial, NoColorSpace, RepeatWrapping, SRGBColorSpace, Texture, Vector2 } from './vendor/three.module.min.js';
 
 // Pack facts (asserted against the decoded payload by tests/view25d-slice/test-paths-road-assets.mjs).
@@ -118,17 +118,18 @@ function loadPathsRoadImage(key) {
 }
 
 function unavailablePathsRoadAssets(message) {
+  const { state, error } = packFailure('pathroad') || { state: 'unavailable', error: message };
   return Object.freeze({
     available: false,
-    state: 'unavailable',
+    state,
     ready: false,
-    error: message,
+    error,
     textured: false,
     models: Object.freeze({}),
     materials: Object.freeze({}),
     whenReady: Promise.resolve(false),
     disposed: false,
-    diagnostics() { return { available: false, state: 'unavailable', error: message, displayOnly: true }; },
+    diagnostics() { return { available: false, state, error, displayOnly: true }; },
     dispose() {},
   });
 }

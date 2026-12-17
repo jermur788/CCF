@@ -26,7 +26,7 @@
 // (generated REGEN block, assets/pack-regen.py). Each pack has its own texture readiness group and replaces the older
 // V2 / procedural drawing of its categories only once ready; every position, size, state and decay stage still comes from
 // the MapFrame (see "Workshop packs" below for the presentation rules).
-import { cachedImage, hasPack, loadPack, meshViews, uriLength } from './packs.js';
+import { cachedImage, hasPack, loadPack, meshViews, packFailure, uriLength } from './packs.js';
 import { BufferAttribute, BufferGeometry, CanvasTexture, ClampToEdgeWrapping, Color, ConeGeometry, CylinderGeometry, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, FrontSide, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, LineBasicMaterial, LineDashedMaterial, LineLoop, LineSegments, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, NoColorSpace, Object3D, PlaneGeometry, Quaternion, RepeatWrapping, RingGeometry, SRGBColorSpace, ShaderMaterial, Texture, Vector2, Vector3, Vector4 } from './vendor/three.module.min.js';
 import { DEFAULT_ELEVATION_M, elevationOf } from '../contract.js';
 import { competitorBadgeRecords, createCompetitorBadgeLayer, createCompetitorBadgeMaterial } from './competitor-badges.js';
@@ -1805,13 +1805,13 @@ export function createSharedPrimitives() {
   const assets = createAssetPrimitives();
   // Countryside surround hedgerow tree primitives (Spring Hawthorn + shared oak/beech geometries & textures). Optional:
   // a decode or texture failure only disables realistic hedgerow trees (surround keeps its stylised broadleaf fallback).
-  const hedgerow = createHedgerowPrimitives(assets);
+  let hedgerow = createHedgerowPrimitives(assets);
   // Hedgerow Foundation bank primitives (sod bank + shrub kit, generated HEDGEBANK block). Optional and independent: a decode
   // or texture failure only leaves the banks undrawn (stand, surround and hedgerow trees unaffected).
-  const hedgebank = createHedgebankPrimitives(assets);
+  let hedgebank = createHedgebankPrimitives(assets);
   // Walking path / gravel forest road pack (paths-road.js): its own payload, materials, textures and readiness. A decode
   // failure only makes the layer absent ('unavailable'); trees, ground and the rack strip are unaffected.
-  const pathsRoad = createPathsRoadAssets();
+  let pathsRoad = createPathsRoadAssets();
   // The procedural canvas floor is only drawn when the supplied forest-floor texture is not available (yet).
   let proceduralGroundTexture = null;
 
@@ -1948,9 +1948,14 @@ export function createSharedPrimitives() {
     crownMaterials,
     trunkMaterials,
     assets,
-    hedgerow,
-    hedgebank,
-    pathsRoad,
+    get hedgerow() { return hedgerow; },
+    get hedgebank() { return hedgebank; },
+    get pathsRoad() { return pathsRoad; },
+    restoreLayer(name) {
+      if (name === 'hedgerow') hedgerow = createHedgerowPrimitives(assets);
+      if (name === 'hedgebank') hedgebank = createHedgebankPrimitives(assets);
+      if (name === 'pathroad') pathsRoad = createPathsRoadAssets();
+    },
     // Supplied forest-floor composite once decoded; otherwise the procedural canvas floor (created on first use).
     get groundTexture() {
       if (assets.ready && assets.groundTexture) return assets.groundTexture;
@@ -2378,12 +2383,16 @@ export function createAssetPrimitives() {
   const canDecodeImages = typeof Image === 'function' && typeof document !== 'undefined';
   // Workshop packs (generated DEADWOOD / REGEN blocks): each has its own decode, GPU resources and texture readiness
   // group, so a problem in one pack only disables that pack (its categories keep their existing render path).
-  const packs = {
-    deadwood: hasPack('deadwood') ? createWorkshopPack('deadwood', decodeDeadwoodPayload, () => DEADWOOD_PAYLOAD_META, canDecodeImages)
-      : unavailableWorkshopPack('deadwood', null),
-    regen: hasPack('regen') ? createWorkshopPack('regen', decodeRegenPayload, () => REGEN_PAYLOAD_META, canDecodeImages)
-      : unavailableWorkshopPack('regen', null),
-  };
+  function workshopPack(name) {
+    return name === 'deadwood'
+      ? createWorkshopPack(name, decodeDeadwoodPayload, () => DEADWOOD_PAYLOAD_META, canDecodeImages)
+      : createWorkshopPack(name, decodeRegenPayload, () => REGEN_PAYLOAD_META, canDecodeImages);
+  }
+  const packs = {};
+  for (const name of ['deadwood', 'regen']) {
+    packs[name] = hasPack(name) ? workshopPack(name) : unavailableWorkshopPack(name, null);
+  }
+  const pendingPacks = new Set();
   let data;
   try {
     data = decodeAssetPayload();
@@ -2423,29 +2432,19 @@ export function createAssetPrimitives() {
   const treesOwnKeys = treesData ? treesData.textureKeys.filter((k) => !treesShared[k]) : [];
   const textures = {}; // CORE (V2 + ground) and PINE textures by key
   const treesTextures = {}; // TREES textures by key (their own Texture objects; images under treesTextureCacheKey)
-  if (canDecodeImages) {
-    for (const key of data.textureKeys) {
+  function makeTextures(payload, keys, table) {
+    if (!canDecodeImages) return;
+    for (const key of keys) {
       const tex = new Texture();
-      configureAssetTexture(tex, key, data.textureMeta[key]);
-      textures[key] = tex;
-    }
-    for (const key of (pineData ? pineData.textureKeys : [])) {
-      const tex = new Texture();
-      configureAssetTexture(tex, key, pineData.textureMeta[key]);
-      textures[key] = tex;
-    }
-    for (const key of (groundData ? groundData.textureKeys : [])) {
-      const tex = new Texture();
-      configureAssetTexture(tex, key, groundData.textureMeta[key]);
-      textures[key] = tex;
-    }
-    for (const key of treesOwnKeys) {
-      const tex = new Texture();
-      configureAssetTexture(tex, key, treesData.textureMeta[key]);
-      tex.name = 'asset:trees:' + key;
-      treesTextures[key] = tex;
+      configureAssetTexture(tex, key, payload.textureMeta[key]);
+      if (table === treesTextures) tex.name = 'asset:trees:' + key;
+      table[key] = tex;
     }
   }
+  makeTextures(data, data.textureKeys, textures);
+  if (pineData) makeTextures(pineData, pineData.textureKeys, textures);
+  if (groundData) makeTextures(groundData, groundData.textureKeys, textures);
+  makeTextures(treesData, treesOwnKeys, treesTextures);
   const ground = groundData ? createGroundAssets(groundData, textures) : null;
 
   // V2 materials of the three TREES species (CORE textures only): the per-species bark without vertex colours used by the V2
@@ -2492,10 +2491,10 @@ export function createAssetPrimitives() {
   const treesFoliageMaterials = {};
   const treesImpostorMaterials = [];
   const manifest = treeManifest();
-  if (treesData) {
+  function addTreeMaterials() {
     for (const [key, p] of Object.entries(TREES_PAYLOAD_META.materials)) {
       const texKey = p.texture || key;
-      if (!treesData.textureKeys.includes(texKey)) continue;
+      if (treesMaterials[key] || !treesData.textureKeys.includes(texKey)) continue;
       const cutout = p.alpha === 'MASK' || p.impostor === true;
       const alphaCutoff = Number.isFinite(p.alphaCutoff) ? p.alphaCutoff : ASSET_FOLIAGE_ALPHA_TEST;
       const sp = manifest.species.find((s) => key.startsWith(s + '-'));
@@ -2527,6 +2526,8 @@ export function createAssetPrimitives() {
     }
   }
 
+  if (treesData) addTreeMaterials();
+
   // Bark material per texture key. The V2 species keep their single per-species bark material under <species>-bark. Scots
   // pine has two-tone bark: the lower plated trunk (scots-pine-bark) and ONE material shared by the upper trunk and the crown
   // branches (scots-pine-bark-upper). Pine materials multiply the GLB COLOR_0 tint (vertexColors) with the per-instance
@@ -2535,7 +2536,7 @@ export function createAssetPrimitives() {
   for (const sp of V2_ASSET_SPECIES) barkMaterialsByTexture[sp + '-bark'] = barkMaterials[sp];
   const pineMaterials = [];
   let pineFoliage = null;
-  if (pineData) {
+  function addPineMaterials() {
     const params = PINE_PAYLOAD_META.materials;
     for (const key of ['scots-pine-bark', 'scots-pine-bark-upper']) {
       const m = new MeshLambertMaterial({ color: 0xffffff, map: textures[key] || null, normalMap: textures[key + '-normal'] || null, vertexColors: true });
@@ -2558,9 +2559,10 @@ export function createAssetPrimitives() {
     pineFoliage.normalScale = new Vector2(params['scots-pine-foliage'].normalScale, params['scots-pine-foliage'].normalScale);
     pineFoliage.name = 'asset-' + PINE_SPECIES_ID + '-foliage';
   }
+  if (pineData) addPineMaterials();
   // MG-06 crown-opacity list: every alpha cut-out crown material a living asset tree can draw with (realistic and V2-fallback
   // foliage, any impostor material, and pine foliage).
-  const crownCutoutMaterials = [...Object.values(treesFoliageMaterials), ...treesImpostorMaterials, ...Object.values(v2FoliageMaterials),
+  const crownCutoutMaterials = () => [...Object.values(treesFoliageMaterials), ...treesImpostorMaterials, ...Object.values(v2FoliageMaterials),
     ...(pineFoliage ? [pineFoliage] : [])];
   const allMaterials = () => [...Object.values(barkMaterials), ...Object.values(v2FoliageMaterials), ...Object.values(treesMaterials),
     ...pineMaterials, ...(pineFoliage ? [pineFoliage] : []), cutEndMaterial];
@@ -2619,16 +2621,23 @@ export function createAssetPrimitives() {
   // PINE bytes never gets a geometry, material or table entry, so it can never be drawn or swapped in.
   const models = {};
   for (const [key, model] of Object.entries(data.models)) if (!isDroppedTier(model)) models[key] = runtimeModel(key, model, false);
-  if (pineData) for (const [key, model] of Object.entries(pineData.models)) if (!isDroppedTier(model)) models[key] = runtimeModel(key, model, false);
   const treesModels = {};
-  if (treesData) for (const [key, model] of Object.entries(treesData.models)) if (!isDroppedTier(model)) treesModels[key] = runtimeModel(key, model, true);
-  for (const model of Object.values(treesModels)) {
-    if (model.stemJointM > 0) {
-      const trunk = model.primitives.find((p) => p.node === 'Trunk');
-      prepareStemJoint(trunk.geometry, model.stemJointM);
+  const treesSpecies = new Set();
+  function addModels(payload, table) {
+    const realistic = table === treesModels;
+    for (const [key, source] of Object.entries(payload.models)) {
+      if (table[key] || isDroppedTier(source)) continue;
+      const model = runtimeModel(key, source, realistic);
+      table[key] = model;
+      if (realistic) treesSpecies.add(model.speciesId);
+      if (realistic && model.stemJointM > 0) {
+        const trunk = model.primitives.find((p) => p.node === 'Trunk');
+        prepareStemJoint(trunk.geometry, model.stemJointM);
+      }
     }
   }
-  const treesSpecies = new Set(Object.values(treesModels).map(model => model.speciesId));
+  if (pineData) addModels(pineData, models);
+  if (treesData) addModels(treesData, treesModels);
   // V2 deadwood texture keys per V2 species (B1): exactly the textures its stump / snag / fallen-log materials sample (that
   // species' V2 bark + V2 bark normal and the shared cut end). Never a ground image and never another species' bark.
   const deadwoodTextureKeys = {};
@@ -2658,8 +2667,8 @@ export function createAssetPrimitives() {
   let failed = false;
   let error = null;
   let readyAtMs = null;
-  let pineState = !pineData ? 'unavailable' : (canDecodeImages ? 'pending' : 'ready');
-  let pineTextureError = null;
+  let pineState = !pineData ? (packFailure('pine')?.state || 'unavailable') : (canDecodeImages ? 'pending' : 'ready');
+  let pineTextureError = packFailure('pine')?.error || null;
   let treesState = !treesData ? 'unavailable' : (canDecodeImages ? 'pending' : 'ready');
   let treesTextureError = null;
   let treesReadyAtMs = null;
@@ -2769,6 +2778,7 @@ export function createAssetPrimitives() {
   //   'procedural' the procedural safety net (no usable textures: CORE failed and TREES failed / unavailable),
   //   'none'       disposed, or a species without supplied assets.
   const livingDrawSource = (speciesId) => {
+    if (pendingPacks.has(speciesId)) return 'hidden';
     if (disposed || !completeSpecies.has(speciesId)) return 'none';
     if (speciesId === PINE_SPECIES_ID) return pineState === 'ready' ? 'pine' : 'hidden';
     if (treesSpecies.has(speciesId) && treesState === 'ready') return 'trees';
@@ -2805,7 +2815,7 @@ export function createAssetPrimitives() {
     get error() { return error; },
     // True once every readiness group has settled (ready or failed); the adapter waits on whenReady until then.
     get settled() { return (coreSettled && pineSettled && treesSettled && deadwoodSettled()) || disposed; },
-    get pineState() { return pineState; },
+    get pineState() { return pendingPacks.has('pine') ? 'pending' : pineState; },
     get treesState() { return treesState; },
     // Whether the supplied models of one species may be drawn now (livingDrawSource 'trees' / 'v2' / 'pine').
     speciesReady(speciesId) {
@@ -2815,10 +2825,56 @@ export function createAssetPrimitives() {
     livingDrawSource,
     sitkaDrawSource,
     textured: canDecodeImages,
-    models: Object.freeze(models),
-    treesModels: Object.freeze(treesModels),
+    pendingPacks,
+    // These packs can arrive after the first frame. Keep the mount's existing GPU objects and
+    // publish a group only after all of its new textures have been prepared.
+    async addPack(name, upload) {
+      if (name === 'regen' || name === 'deadwood') {
+        if (packs[name].ready) return;
+        const pack = workshopPack(name);
+        try {
+          if (!pack.ready) throw new Error(pack.error || 'Incomplete ' + name);
+          await upload(pack.textures);
+          if (!disposed) packs[name] = pack;
+        } finally {
+          if (packs[name] !== pack) pack.dispose();
+        }
+        return;
+      }
+
+      const pine = name === 'pine';
+      if (pine ? pineData : treesSpecies.has(name)) return;
+      const payload = pine ? decodePinePayload() : decodeTreesPayload();
+      const src = pine ? plainSource : treesSource;
+      const keys = payload.textureKeys.filter(key => !src.table[key]);
+      makeTextures(payload, keys, src.table);
+      for (const key of keys) loadAssetImage(src.cacheKey(key), src.file(key));
+      attachImages(keys, src);
+      await upload(keys.map(key => src.table[key]));
+      if (disposed) return;
+      if (pine) {
+        pineData = payload;
+        addPineMaterials();
+        addModels(payload, models);
+        completeSpecies.add(PINE_SPECIES_ID);
+        pineState = 'ready';
+        pineTextureError = null;
+        api.whenPineReady = Promise.resolve(true);
+        attachDeferredNormals();
+      } else {
+        treesData = payload;
+        addTreeMaterials();
+        addModels(payload, treesModels);
+      }
+      api.models = Object.freeze({ ...models });
+      api.treesModels = Object.freeze({ ...treesModels });
+      api.foliageMaterials = Object.freeze(crownCutoutMaterials());
+      api.species = Object.freeze([...completeSpecies]);
+    },
+    models: Object.freeze({ ...models }),
+    treesModels: Object.freeze({ ...treesModels }),
     // MG-06: every alpha cut-out crown material of the living asset trees (crown opacity inspection aid only).
-    foliageMaterials: Object.freeze(crownCutoutMaterials),
+    foliageMaterials: Object.freeze(crownCutoutMaterials()),
     whenReady,
     // Per-group readiness: CORE = V2 + ground textures, TREES = realistic Sitka / oak / beech textures, PINE = Scots pine.
     whenCoreReady: coreWhen,
@@ -2829,8 +2885,8 @@ export function createAssetPrimitives() {
     ground: ground ? ground.api : null,
     // Workshop packs: stumps / brash / snags / fallen logs, and saplings / seedlings / shelters / undergrowth. Each has its
     // own state ('pending' | 'ready' | 'failed' | 'unavailable') and whenReady; neither affects `ready` / `settled`.
-    deadwoodPack: packs.deadwood,
-    regenPack: packs.regen,
+    get deadwoodPack() { return packs.deadwood; },
+    get regenPack() { return packs.regen; },
     modelFor,
     // V2 deadwood fallbacks (stump-fresh / snag / fallen-log of the three V2 species): drawn once that species' own V2 deadwood
     // texture group is ready (deadwoodTextureState), independent of CORE's ground images.
@@ -2965,7 +3021,7 @@ export function createAssetPrimitives() {
           materials: [...pineMaterials, pineFoliage].map((m) => m.name),
           state: pineState,
           error: pineTextureError,
-        } : { state: 'unavailable', error: pineError },
+        } : { state: api.pineState, error: packFailure('pine')?.error || pineTextureError || pineError },
         ground: groundData ? {
           format: groundData.format,
           source: groundData.source,
@@ -3081,16 +3137,17 @@ function applyHedgerowMist(material, uniforms, tag) {
 }
 
 function unavailableHedgerowPrimitives(message) {
+  const { state, error } = packFailure('hedgerow') || { state: 'unavailable', error: message };
   return Object.freeze({
-    state: 'unavailable',
+    state,
     ready: false,
-    error: message,
+    error,
     whenReady: Promise.resolve(false),
     modelFor() { return null; },
     setMistBox() {},
     resources() { return { geometries: [], materials: [], textures: [] }; },
     diagnostics() {
-      return { state: 'unavailable', ready: false, error: message, models: [], textures: [], materials: [] };
+      return { state, ready: false, error, models: [], textures: [], materials: [] };
     },
     dispose() {},
     disposed: false,
@@ -3578,16 +3635,17 @@ export const HEDGEBANK_MODULES = Object.freeze(['full_a', 'full_b', 'field_low',
 export const HEDGEBANK_LOD_DISTANCES_M = Object.freeze([10, 40]);
 
 function unavailableHedgebankPrimitives(message) {
+  const { state, error } = packFailure('hedgebank') || { state: 'unavailable', error: message };
   return Object.freeze({
-    state: 'unavailable',
+    state,
     ready: false,
-    error: message,
+    error,
     whenReady: Promise.resolve(false),
     models: Object.freeze({}),
     modelFor() { return null; },
     setMistBox() {},
     resources() { return { geometries: [], materials: [], textures: [] }; },
-    diagnostics() { return { state: 'unavailable', ready: false, error: message, models: [], textures: [], materials: [] }; },
+    diagnostics() { return { state, ready: false, error, models: [], textures: [], materials: [] }; },
     dispose() {},
     disposed: false,
   });
@@ -4167,6 +4225,7 @@ export function createWorkshopPack(name, decode, metaOf, canDecodeImages) {
     modelFor(key) { return models[key] || null; },
     materials,
     modelMaterials,
+    textures: Object.values(textures),
     diagnostics() {
       return {
         name,
@@ -6721,7 +6780,9 @@ export function buildStandScene(frame, primitives) {
   // proxies), never drawn as procedural stand-ins that are replaced a moment later; once it is 'ready' they draw from the V2
   // asset pack; only a genuine decode failure of those textures ('failed') draws them procedurally. The workshop DEADWOOD pack
   // still takes precedence once ready. Asset objects without per-species groups keep the CORE rule.
+  const waitingForRegen = assetApi?.pendingPacks?.has('regen');
   const v2DeadwoodStateOf = (speciesId) => {
+    if (assetApi?.pendingPacks?.has('deadwood')) return 'pending';
     const sid = canonicalSpeciesId(speciesId);
     if (!assetApi || !V2_ASSET_SPECIES_SET.has(sid)) return 'none';
     if (typeof assetApi.deadwoodTextureState === 'function') return assetApi.deadwoodTextureState(sid);
@@ -7529,7 +7590,7 @@ export function buildStandScene(frame, primitives) {
         if (inside) workshop.regen.saplingsInsideActiveShelter += 1;
         sample(workshop.samples.saplings, { areaId: aid, juvenileId: pj.juvenileId, speciesId: canonicalSpeciesId(pj.speciesId), modelKey: saplingKey,
           xM: world.xM, zM: world.zM, groundY: round4(dy), heightM: hEngine, scale: round4(s), topY: round4(dy + hEngine), insideActiveShelter: inside });
-      } else {
+      } else if (!waitingForRegen) {
         if (regenPack) workshop.regen.saplingFallback += 1;
         saplings.push({
           x: world.xM,
@@ -7580,7 +7641,7 @@ export function buildStandScene(frame, primitives) {
         workshop.regen.seedlings[clusterGroup] += 1;
         sample(workshop.samples.seedlings, { areaId: aid, recruitId: r.recruitId, speciesId: r.speciesId, modelKey, xM: world.xM, zM: world.zM,
           groundY: round4(dy), heightM: hEngine, scale: round4(s) });
-      } else {
+      } else if (!waitingForRegen) {
         if (regenPack) workshop.regen.seedlingFallback += 1;
         saplings.push({ x: world.xM, y: sampleY(world.xM, world.zM), z: sceneZFromWorldZ(world.zM), r: Math.max(0.12, h * 0.32), h,
           colorHex: styleForSpecies(r.speciesId).crownHex });
@@ -7592,6 +7653,7 @@ export function buildStandScene(frame, primitives) {
     // MG-10 tree shelters: position and active/expired state exactly as supplied (isEffective). Expiry is never computed
     // here; a shelter is drawn only where the engine lists one.
     for (const sh of (area.shelters || [])) {
+      if (waitingForRegen) continue;
       if (!Number.isFinite(sh.u) || !Number.isFinite(sh.v)) continue;
       const world = worldXZFromMap(area, sh.u, sh.v);
       const groundY = sampleY(world.xM, world.zM);
@@ -8007,6 +8069,8 @@ export function buildStandScene(frame, primitives) {
           mesh.raycast = () => {}; // display only: picks reach the trees / ground beneath
         }
         mesh.userData.role = 'asset';
+        // Match the original opaque pass order even when workshop materials were created after the trees.
+        if (!mesh.material.transparent) mesh.renderOrder = -1;
         mesh.userData.workshop = category;
         meshCatalog[meshCatalog.length - 1].role = 'asset';
       }

@@ -9,7 +9,7 @@ import { Box3, BufferGeometry, Color, DirectionalLight, DoubleSide, Float32Buffe
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { COMPETITOR_COLOURS, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, prepareStandPack, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
-import { cancelPack } from './packs.js';
+import { cancelPack, hasPack } from './packs.js';
 import { BANK_DRAW_OPTIONS, SURROUND_MIST, SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { fieldTag } from '../map-key.js';
 import { competitorToggleFor } from './competitor-badges.js';
@@ -391,7 +391,6 @@ export function createView25dRenderer() {
   let mountGeneration = 0;
   let mountStartedMs = 0;
   let assetsReadyAfterMs = null;
-  let packRebuilds = 0;
   let lodRebuckets = 0; // workshop snag LOD re-buckets (living asset trees have one model each and never re-bucket)
   const viewProjection = new Matrix4();
   let lastOverlay = null;
@@ -885,6 +884,9 @@ export function createView25dRenderer() {
       // V2 deadwood texture groups, one per V2 species (B1): hidden while pending, V2 when ready, procedural only after a failure.
       primitives && primitives.assets && primitives.assets.deadwoodTextureStates
         ? 'dwv2-' + Object.values(primitives.assets.deadwoodTextureStates).join(',') : '',
+      [...primitives.assets.pendingPacks].join(','),
+      primitives.hedgerow.state,
+      primitives.hedgebank.state,
       // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready').
       primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
       primitives && primitives.assets && primitives.assets.regenPack ? 'rg-' + primitives.assets.regenPack.state : '',
@@ -2304,6 +2306,7 @@ export function createView25dRenderer() {
   let gpuFence = null;
   const installed = new Set();
   const retries = new Map();
+  const background = new Map();
 
   // A background tab can stop animation frames entirely. Count only visible time.
   let remainingMs, startedMs, onDeadline;
@@ -2396,43 +2399,43 @@ export function createView25dRenderer() {
   }
 
   function installPrimitives() {
-    if (primitives) {
-      detachInspectionScene();
-      disposeSurround();
-      primitives.dispose();
-      packRebuilds++;
-    }
     primitives = createSharedPrimitives();
-    // Geometry's generic kit has its own default fade. Both sibling groups use the same mounted
-    // horizon as the ground, including when a material recompiles after a context restore.
-    for (const kit of [primitives.hedgerow, primitives.hedgebank]) {
-      for (const material of kit.resources().materials) {
-        // Baked occlusion on the Pass 2 cards is deep. A little diffuse sky and pasture bounce
-        // keeps the shaded face readable under the map lights without changing the atlas or COLOR_0.
-        if (material.name === 'hedgebank-foliage') {
-          material.color.multiplyScalar(1.7);
-          material.emissive.setHex(0x1d260f);
-        }
-        if (material.name === 'hedgebank-bank') material.color.multiplyScalar(1.5);
-        const compile = material.onBeforeCompile;
-        material.onBeforeCompile = function (shader, renderer) {
-          compile.call(this, shader, renderer);
-          shader.uniforms.uSurroundMistRange.value.w = SURROUND_MIST.fullM;
-          if (material.name === 'hedgebank-bank') {
-            // The bank has centred 6 m modules and 2.5 m caps starting at zero. Blend the two
-            // profile corrections along X. Multiplying by Z leaves the centreline and trunks fixed.
-            shader.vertexShader = 'attribute float bankFraction; attribute vec3 bankStart, bankEnd;\n' + shader.vertexShader.replace(
-              '#include <begin_vertex>', [
-                '#include <begin_vertex>',
-                'transformed += position.z * mix(bankStart, bankEnd, bankFraction);',
-              ].join('\n'));
-          }
-        };
-      }
+    // A remount also picks up complete packs cached by a previous woodland.
+    for (const name of ['pine', 'sitka-spruce', 'deadwood', 'regen']) {
+      if (hasPack(name)) installed.add(name);
     }
+    configureHedge(primitives.hedgerow);
+    configureHedge(primitives.hedgebank);
     primitives.materials.candidateHabitatHaloTop.color.set('#6fbf73');
     primitives.materials.markerDottedTop.opacity = 1;
-    if (crownOpacityReduced && !inspection?.crownAidPaused) primitives.setCrownOpacity(true);
+  }
+
+  function configureHedge(kit) {
+    // Geometry's generic kit has its own default fade. Both sibling groups use the same mounted
+    // horizon as the ground, including when a material recompiles after a context restore.
+    for (const material of kit.resources().materials) {
+      // Baked occlusion on the Pass 2 cards is deep. A little diffuse sky and pasture bounce
+      // keeps the shaded face readable under the map lights without changing the atlas or COLOR_0.
+      if (material.name === 'hedgebank-foliage') {
+        material.color.multiplyScalar(1.7);
+        material.emissive.setHex(0x1d260f);
+      }
+      if (material.name === 'hedgebank-bank') material.color.multiplyScalar(1.5);
+      const compile = material.onBeforeCompile;
+      material.onBeforeCompile = function (shader, renderer) {
+        compile.call(this, shader, renderer);
+        shader.uniforms.uSurroundMistRange.value.w = SURROUND_MIST.fullM;
+        if (material.name === 'hedgebank-bank') {
+          // The bank has centred 6 m modules and 2.5 m caps starting at zero. Blend the two
+          // profile corrections along X. Multiplying by Z leaves the centreline and trunks fixed.
+          shader.vertexShader = 'attribute float bankFraction; attribute vec3 bankStart, bankEnd;\n' + shader.vertexShader.replace(
+            '#include <begin_vertex>', [
+              '#include <begin_vertex>',
+              'transformed += position.z * mix(bankStart, bankEnd, bankFraction);',
+            ].join('\n'));
+        }
+      };
+    }
   }
 
   function neededPacks() {
@@ -2443,7 +2446,7 @@ export function createView25dRenderer() {
         retries.delete(name);
       }
     }
-    return [...names].filter(name => !installed.has(name) && !retries.get(name)?.waiting);
+    return [...names].filter(name => !installed.has(name) && !background.has(name) && !retries.has(name));
   }
 
   function scheduleRetries() {
@@ -2451,16 +2454,63 @@ export function createView25dRenderer() {
     for (const [name, retry] of retries) {
       if (retry.timer || retry.attempt > 3) continue;
       retry.timer = setTimeout(() => {
-        retry.waiting = false;
-        render(lastFrame);
+        if (standPacks(lastFrame).has(name)) loadInBackground(name);
       }, 2000 * 2 ** (retry.attempt - 1));
     }
+  }
+
+  function deferPack(name, error) {
+    console.error('Woodland pack unavailable: ' + name, error);
+    const attempt = (retries.get(name)?.attempt || 0) + 1;
+    retries.set(name, { attempt, timer: null });
+  }
+
+  const layers = ['hedgerow', 'hedgebank', 'pathroad'];
+
+  async function loadInBackground(name) {
+    const kit = primitives;
+    const active = () => mounted && primitives === kit;
+    // Keep an existing fallback visible on retry. Only a first request needs invisible pick proxies.
+    if (!retries.has(name)) kit.assets.pendingPacks.add(name);
+    background.set(name, setTimeout(() => cancelPack(name), 30000));
+    try {
+      await prepareStandPack(name);
+      if (!active()) return;
+      if (layers.includes(name)) {
+        kit.restoreLayer(name);
+        if (name !== 'pathroad') configureHedge(kit[name]);
+        surroundKey = null;
+      } else {
+        await kit.assets.addPack(name, async textures => {
+          for (const texture of textures) {
+            if (!active()) return;
+            renderer.initTexture(texture);
+            // Let input and drawing run between uploads, without waiting for a visible tab.
+            await new Promise(resolve => setTimeout(resolve, 0));
+          }
+        });
+      }
+      if (!active()) return;
+      if (crownOpacityReduced && !inspection?.crownAidPaused) kit.setCrownOpacity(true);
+      installed.add(name);
+      retries.delete(name);
+    } catch (error) {
+      if (!active()) return;
+      deferPack(name, error);
+    }
+    clearTimeout(background.get(name));
+    background.delete(name);
+    kit.assets.pendingPacks.delete(name);
+    if (standPacks(lastFrame).has(name)) {
+      lastSceneKey = null;
+      render(lastFrame);
+      scheduleRetries();
+    } else retries.delete(name);
   }
 
   async function prepareView(names) {
     const generation = mountGeneration;
     const active = () => mounted && generation === mountGeneration;
-    const previousCount = installed.size;
     try {
       // A stand change may arrive while another group is decoding. Always build the latest frame.
       while (names.length) {
@@ -2473,19 +2523,20 @@ export function createView25dRenderer() {
             retries.delete(name);
           } catch (error) {
             if (!active()) return;
-            if (!['pine', 'deadwood', 'regen'].includes(name) && !primitives) throw error;
-            console.error('Woodland pack unavailable: ' + name, error);
-            const attempt = (retries.get(name)?.attempt || 0) + 1;
-            retries.set(name, { attempt, waiting: true, timer: null });
+            if (!layers.includes(name) && !['pine', 'deadwood', 'regen'].includes(name)) throw error;
+            deferPack(name, error);
           }
         }));
         if (!active()) return;
         stopDeadline();
         names = neededPacks();
       }
-      if (!primitives || installed.size !== previousCount) installPrimitives();
+      installPrimitives();
       const a = primitives.assets;
-      const groups = [primitives.pathsRoad, primitives.hedgerow, primitives.hedgebank];
+      const groups = [];
+      for (const name of layers) {
+        if (installed.has(name)) groups.push(name === 'pathroad' ? primitives.pathsRoad : primitives[name]);
+      }
       if (installed.has('deadwood')) groups.push(a.deadwoodPack);
       if (installed.has('regen')) groups.push(a.regenPack);
       if (!a.ready || !a.ground || a.treesState !== 'ready' || (installed.has('pine') && a.pineState !== 'ready') ||
@@ -2591,7 +2642,6 @@ export function createView25dRenderer() {
     mountGeneration += 1;
     mountStartedMs = performance.now();
     assetsReadyAfterMs = null;
-    packRebuilds = 0;
     surroundAssets = createSurroundAssets();
     surroundKey = null;
 
@@ -2810,12 +2860,13 @@ export function createView25dRenderer() {
     }
     if (!mounted || !lastFrame || loading) return;
     const names = neededPacks();
-    if (names.length) {
+    if (!primitives) {
       showVeil();
       loading = true;
       prepareView(names);
       return;
     }
+    for (const name of names) loadInBackground(name);
     updateFrustum();
     rebuildSceneIfNeeded(lastFrame, false);
     updateRackHighlight(lastFrame);
@@ -2882,6 +2933,8 @@ export function createView25dRenderer() {
     pendingZoom = null;
     for (const retry of retries.values()) clearTimeout(retry.timer);
     retries.clear();
+    for (const timer of background.values()) clearTimeout(timer);
+    background.clear();
     // An open inspection is put back and released first (no onEnd: the page is already tearing this renderer down).
     if (inspection) finishCropInspection('destroyed', true);
     mountGeneration += 1; // invalidates any pending asset-ready callback
@@ -3155,7 +3208,6 @@ export function createView25dRenderer() {
         lodRebuckets,
         // The living asset tree layer: every tree on its single LOD0 model (treeLod 0), per-species / per-form counts, tiers.
         treeLayer: currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.stats() : null,
-        packRebuilds,
       } : null,
       // Workshop deadwood / regen packs: per-category counts, fallbacks, placement samples and snag LOD (read-only).
       workshop: currentBuild && typeof currentBuild.workshopDiagnostics === 'function' ? currentBuild.workshopDiagnostics() : null,

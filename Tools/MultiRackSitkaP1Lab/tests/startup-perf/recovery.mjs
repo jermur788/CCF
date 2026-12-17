@@ -17,6 +17,10 @@ function inject(mode) {
   const request = window.fetch;
   const timer = window.setTimeout;
   window.attempts = 0;
+  window.veils = 0;
+  new MutationObserver(records => {
+    for (const r of records) for (const n of r.addedNodes) if (n.matches?.('.view25d-veil')) veils++;
+  }).observe(document, { childList: true, subtree: true });
   window.fetch = async (url, opts) => {
     const file = String(url).split('/').pop();
     if (file === 'ground.bin' && mode === 'hung') return new Promise(() => {});
@@ -29,6 +33,7 @@ function inject(mode) {
       return new Response(null, { status: 503 });
     }
     if (file === 'regen.bin' && ++window.attempts === 1) {
+      if (mode === 'inspection') await new Promise(resolve => { window.release = resolve; });
       if (mode === 'timeout') return new Promise(() => {});
       if (['later', 'first'].includes(mode)) return new Response(null, { status: 503 });
     }
@@ -52,7 +57,10 @@ function inject(mode) {
     };
   }
   if (mode === 'hung') window.setTimeout = (fn, ms, ...args) => timer(fn, ms === 30000 ? 1200 : ms, ...args);
-  if (mode === 'decode') window.createImageBitmap = () => Promise.reject(Error('forced decode failure'));
+  if (mode === 'decode') {
+    const bitmap = window.createImageBitmap;
+    window.createImageBitmap = (blob, opts) => blob.size === 571879 ? Promise.reject(Error('forced decode failure')) : bitmap(blob, opts);
+  }
   if (mode === 'fence') WebGL2RenderingContext.prototype.clientWaitSync = function () { return this.WAIT_FAILED; };
   if (mode === 'fallback') {
     window.createImageBitmap = undefined;
@@ -126,7 +134,15 @@ async function check(page, url, mode) {
     assert.match(errors.shift() || '', fatal[mode]);
   } else {
     assert.equal(await canvas.count(), 1, 'initial view lost');
-    if (mode === 'remount') await page.evaluate(() => release());
+    if (mode === 'remount') {
+      assert.equal(await page.evaluate(() => {
+        testView.render(change('sitka-spruce'));
+        return testView.getDiagnostics().species.find(s => s.speciesId === 'sitka-spruce').renderPath;
+      }), 'hidden');
+      await page.evaluate(() => release());
+      await page.waitForFunction(() => testView.getDiagnostics().sitka.draws === 'pass7');
+      assert.ok(await page.evaluate(() => testView.getDiagnostics().assets.treeLayer.bySpecies['sitka-spruce'].drawnBatches > 0));
+    }
     if (mode === 'draw') assert.equal(await page.evaluate(() => window.drawn), true);
     if (mode === 'camera') {
       const [actual, expected] = await page.evaluate(() => {
@@ -148,7 +164,15 @@ async function check(page, url, mode) {
       });
       assert.deepEqual(await page.evaluate(() => solids()), [1]);
       await page.evaluate(() => testView.render(change('regen')));
-      await settle();
+      await page.waitForFunction(() => window.release);
+      assert.equal(await page.locator('.view25d-veil').count(), 0);
+      assert.ok(await page.evaluate(() => {
+        const before = testView.getDiagnostics().camera.zoom;
+        testView.setCamera({ kind: 'zoom', step: 1 });
+        return testView.getCropInspectionState().active && testView.getDiagnostics().camera.zoom !== before;
+      }));
+      await page.evaluate(() => release());
+      await page.waitForFunction(() => testView.getDiagnostics().workshop.regen.state === 'ready');
       assert.deepEqual(await page.evaluate(() => solids()), [1]);
     }
     if (mode === 'stale') {
@@ -161,6 +185,7 @@ async function check(page, url, mode) {
       assert.match(errors.shift() || '', /pine/);
     }
     if (['first', 'later', 'timeout'].includes(mode)) {
+      const camera = await page.evaluate(() => testView.getDiagnostics().camera);
       if (mode !== 'first') await page.evaluate(timeout => {
         if (timeout) {
           const timer = window.setTimeout;
@@ -168,19 +193,21 @@ async function check(page, url, mode) {
         }
         testView.render(change('regen'));
       }, mode === 'timeout');
-      await settle();
+      await page.waitForFunction(() => testView.getDiagnostics().workshop.regen.state === 'unavailable');
       assert.equal(await canvas.count(), 1, 'fallback view lost');
       assert.equal(await page.evaluate(() => testView.getDiagnostics().workshop.regen.state), 'unavailable');
       assert.equal(await page.evaluate(() => {
         for (let i = 0; i < 5; i++) testView.render(change('regen'));
         return attempts;
       }), 1);
-      await page.waitForFunction(() => attempts === 2);
-      await settle();
+      await page.waitForFunction(() => attempts === 2 && testView.getDiagnostics().workshop.regen.state === 'ready');
+      assert.equal(await page.locator('#view25d-notice').isVisible(), false);
+      assert.deepEqual(await page.evaluate(() => testView.getDiagnostics().camera), camera);
       assert.ok(await page.evaluate(() => testView.getDiagnostics().workshop.regen.saplings['sapling-beech'] > 0));
       assert.match(errors.shift() || '', /regen/);
     }
   }
+  assert.equal(await page.evaluate(() => veils), mode === 'remount' ? 2 : 1);
   assert.deepEqual(errors, []);
 }
 

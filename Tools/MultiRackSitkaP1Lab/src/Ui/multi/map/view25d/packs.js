@@ -1,6 +1,11 @@
 // Page cache of original packed bytes and decoded images. GPU resources belong to the mounted renderer.
 const buffers = new Map();
 const requests = new Map();
+const failures = new Map();
+
+export function packFailure(name) {
+  return failures.get(name);
+}
 const packUrl = name => new URL('./packs/' + name + '.bin', import.meta.url);
 
 // Offline geometry tools use the same binary views synchronously from disk.
@@ -75,12 +80,20 @@ async function readPack(name, textures, unpack, signal) {
   if (bytes.length !== Math.max(...files.map(([, { file }]) => file.offset + file.bytes))) throw new Error('Incomplete pack: ' + name);
 
   // Other packs can unpack while these images decode. A remount must see all of this pack or none of it.
-  const images = await Promise.all(files.map(([key, { file }]) => decodeImage(file, key, bytes)));
+  const images = await Promise.all(files.map(async ([key, { file }]) => {
+    try {
+      return await decodeImage(file, key, bytes);
+    } catch (error) {
+      const label = name === 'pathroad' ? 'paths-road' : name;
+      throw new Error(label + ' texture ' + key + ': ' + error.message, { cause: error });
+    }
+  }));
   if (signal.aborted) {
     for (const image of images) image.close?.();
     return;
   }
   files.forEach(([, { file }], i) => { file.image = images[i]; });
+  failures.delete(name);
   buffers.set(name, bytes);
   unpack?.();
 }
@@ -92,6 +105,7 @@ export function loadPack(name, textures, unpack) {
     // Image decoding itself cannot be aborted, so also release the waiter on timeout.
     const cancelled = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
     const task = Promise.race([readPack(name, textures, unpack, signal), cancelled]).catch(error => {
+      failures.set(name, { state: error.cause ? 'failed' : 'unavailable', error: error.message });
       requests.delete(name);
       buffers.delete(name);
       throw error;
