@@ -178,7 +178,7 @@ check('P11 tutorial card fonts are one step up (+.1rem body, +.12rem heading); n
     [/\.tutorial-dock \.tutorial-check-status \{[^}]*font-size: \.9rem; \}/, 'status line .8 -> .9rem'],
     [/\.tutorial-dock \.tutorial-intro \{ margin: 0 0 \.1rem; font-size: \.9rem; \}/, 'intro .8 -> .9rem'],
     [/button\.tutorial-dock-toggle \{[^}]*font-size: \.86rem; \}/, 'dock toggle .76 -> .86rem'],
-    [/  \.tutorial-dock \.tutorial-step-prompt \{ font-size: 1\.3rem; \}\n  \.tutorial-dock \.tutorial-step-note \{ font-size: \.9rem; line-height: 1\.45; \}/, '< 1600 px: heading 1.18 -> 1.3rem, note .8 -> .9rem'],
+    [/  \.tutorial-dock \.tutorial-step-prompt \{ font-size: 1\.18rem; \}\n  \.tutorial-dock \.tutorial-step-note \{ font-size: \.85rem; line-height: 1\.45; \}/, '< 1600 px (playtest 2026-12-17: slightly smaller so a step fits the narrower card): heading 1.18rem, note .85rem'],
   ];
   for (const [pattern, label] of want) assert.match(css, pattern, label);
   // Playtest UI pass 2026-12-12: the gold "Next" tag (a ::after pill) is gone everywhere; the outline ring and the

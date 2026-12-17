@@ -1508,7 +1508,7 @@ body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 152px; }
    the right-hand panel all float over it with rounded corners. Sizes: 1920 x 1080 first, 1280 x 720 (below 1600 px) second.
    Bars keep the colour scheme's --ov-bg (97% for Mist & Ink) with a light 5 px blur. Presentation only. */
 :root {
-  --s2-gap: 16px; --s2-bar-top: 14px; --s2-bar-h: 46px; --s2-rail-top: 76px; --s2-rail-w: 80px; --s2-card-w: 400px;
+  --s2-gap: 16px; --s2-bar-top: 14px; --s2-bar-h: 46px; --s2-rail-top: 76px; --s2-rail-w: 80px; --s2-card-w: 352px;
   --s2-card-gap: 12px; --s2-panel-w: 380px; --s2-panel-r: 22px; --s2-panel-top: 72px; --s2-foot-h: 52px; --s2-strip-w: 384px;
   --s2-minimap-w: 200px; --s2-pill-row: 2.25rem;
   --s2-butter: #F2D472; --s2-butter-ink: #12302B; --s2-butter-hover: #f6dd8a; --s2-cream: #EEF3E6; --s2-cream-ink: #12302B;
@@ -1516,7 +1516,7 @@ body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 152px; }
 }
 @media (max-width: 1599px) {
   :root {
-    --s2-gap: 12px; --s2-bar-top: 10px; --s2-bar-h: 42px; --s2-rail-top: 62px; --s2-rail-w: 66px; --s2-card-w: 300px;
+    --s2-gap: 12px; --s2-bar-top: 10px; --s2-bar-h: 42px; --s2-rail-top: 62px; --s2-rail-w: 66px; --s2-card-w: 276px;
     --s2-card-gap: 8px; --s2-panel-w: 320px; --s2-panel-r: 18px; --s2-panel-top: 60px; --s2-foot-h: 46px; --s2-strip-w: 274px;
     --s2-minimap-w: 150px;
   }
@@ -1674,8 +1674,8 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .tutorial-dock .tutorial-dock-bar { padding: .55rem .55rem .15rem .85rem; }
   .tutorial-strip { padding: .3rem .85rem .1rem; }
   .tutorial-dock > .learn-step { padding: .1rem .75rem .5rem; }
-  .tutorial-dock .tutorial-step-prompt { font-size: 1.3rem; }
-  .tutorial-dock .tutorial-step-note { font-size: .9rem; line-height: 1.45; }
+  .tutorial-dock .tutorial-step-prompt { font-size: 1.18rem; }
+  .tutorial-dock .tutorial-step-note { font-size: .85rem; line-height: 1.45; }
 }
 
 /* ---- Top centre (over the free map space): tutorial prompt, 2.5D notice and alerts ---- */
@@ -2725,8 +2725,8 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .tutorial-tag-grid svg { flex: none; }
 
 @media (max-width: 1440px), (max-height: 780px) {
-  /* Leave the Overhead and lens controls below the scrolling card. */
-  .ov-left > .tutorial-dock { max-height: calc(100vh - var(--s2-rail-top) - 112px); }
+  /* Playtest fixes 2026-12-17: the card may run down to one gap above the lens bar (the same cap as on large screens), so
+     a long step at 1280 x 720 or 125-150% scaling scrolls less. The lens bar and the map controls stay below it. */
   .tutorial-dock .tutorial-step-actions button, .tutorial-dock .tutorial-why > summary {
     padding-inline: .5rem; font-size: .83rem;
   }

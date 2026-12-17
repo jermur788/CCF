@@ -244,6 +244,16 @@
   // Playtest build 2026-12-17 (owner): Stand Inspection is hidden for this build. Its code stays; this one switch hides the
   // Inspect in the stand button, ignores I and the middle click (main.js) and leaves it out of the controls card below.
   export const STAND_INSPECTION_ENABLED = false;
+
+  // Playtest fixes 2026-12-17: the browser's own page zoom (Ctrl+wheel, Ctrl and + - = 0) is blocked so the panels keep their
+  // layout. Only the Ctrl/Cmd chords count; a plain wheel or a plain + / - (map zoom) is left alone.
+  const PAGE_ZOOM_KEYS = Object.freeze(['+', '=', '-', '_', '0']);
+  export function isPageZoomKey(event) {
+    return Boolean(event && (event.ctrlKey || event.metaKey) && !event.altKey && PAGE_ZOOM_KEYS.includes(event.key));
+  }
+  export function isPageZoomWheel(event) {
+    return Boolean(event && event.ctrlKey);
+  }
   const STAND_INSPECTION_ROWS = Object.freeze(['Middle-click', 'I']);
   function withoutStandInspection(rows) {
     if (STAND_INSPECTION_ENABLED) return rows;
