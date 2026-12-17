@@ -87,12 +87,13 @@ internal sealed class RackGround
         }
     }
 
-    // A frame of mossy pasture in the floor's own material. It starts below the
-    // bank, so its inner edge is never in view, and ends far behind the fog.
+    // A frame of rough pasture. It starts below the bank, so its inner edge is
+    // never in view, and runs far behind the fog. Low hills out in the haze
+    // keep the horizon from being a ruled line.
     static void Surround(Rect area)
     {
         var offsets = new List<float> { -.5f };
-        for (float d = .5f; d < FogReach; d += Mathf.Max(1, d * .17f)) offsets.Add(d);
+        for (float d = .5f; d < FogReach; d += Mathf.Max(1, d * .1f)) offsets.Add(d);
         offsets.Add(FogReach);
 
         List<float> Axis(float from, float to)
@@ -118,13 +119,12 @@ internal sealed class RackGround
         {
             float x = xs[col], z = zs[row];
             float beyond = Mathf.Max(Mathf.Max(area.xMin - x, x - area.xMax), Mathf.Max(area.yMin - z, z - area.yMax));
-            // Gentle swells start well clear of the hedge.
-            float swell = Mathf.PerlinNoise(x * .021f + 311, z * .021f + 173) - .35f;
-            vertices.Add(new Vector3(x, -.03f + 1.5f * swell * Mathf.SmoothStep(0, 1, (beyond - 3) / 45), z));
-            float patch = Mathf.PerlinNoise(x * .13f + 57, z * .13f + 91);
-            float grass = Mathf.SmoothStep(0, 1, (beyond - .4f) / 4) * Mathf.Lerp(.45f, 1, patch);
-            float shade = .3f + .35f * Mathf.PerlinNoise(x * .047f + 19, z * .047f + 7);
-            colours.Add(new Color(grass, shade, 0, 1));
+            float swell = 1.5f * (Mathf.PerlinNoise(x * .021f + 311, z * .021f + 173) - .35f);
+            float hill = 22 * Mathf.PerlinNoise(x * .0047f + 41, z * .0047f + 67);
+            vertices.Add(new Vector3(x, -.03f + swell * Mathf.SmoothStep(0, 1, (beyond - 3) / 45)
+                + hill * Mathf.SmoothStep(0, 1, (beyond - 90) / 330), z));
+            float shade = .55f * Mathf.PerlinNoise(x * .047f + 19, z * .047f + 7);
+            colours.Add(new Color(0, shade, 0, 1));
             uv.Add(new Vector2(100, 0));
             tangents.Add(new Vector4(1, 0, 0, -1));
             if (col == 0 || row == 0) continue;
@@ -144,7 +144,13 @@ internal sealed class RackGround
         var ground = new GameObject("Ground beyond the hedge");
         ground.AddComponent<MeshFilter>().sharedMesh = mesh;
         var renderer = ground.AddComponent<MeshRenderer>();
-        renderer.sharedMaterial = Resources.Load<GameObject>("Woodland/ForestFloor").GetComponent<MeshRenderer>().sharedMaterial;
+        // The floor material again, with its moss in place of the needles. That
+        // part of the shader mixes two scales, so no tiling shows at a distance.
+        var pasture = new Material(Resources.Load<GameObject>("Woodland/ForestFloor").GetComponent<MeshRenderer>().sharedMaterial);
+        pasture.SetTexture("_BaseMap", pasture.GetTexture("_Moss"));
+        pasture.SetTexture("_BumpMap", pasture.GetTexture("_MossNormal"));
+        pasture.SetColor("_BaseColor", new Color(1.02f, .86f, .78f));
+        renderer.sharedMaterial = pasture;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
     }
 }
