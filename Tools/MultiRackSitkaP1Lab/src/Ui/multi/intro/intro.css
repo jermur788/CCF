@@ -63,27 +63,28 @@
 .pv .btn.ghost{background:rgba(8,20,18,.45);color:var(--lt);box-shadow:inset 0 0 0 .12cqw var(--ghost)}
 
 /* ---------- page 0: opening title (same tokens, cqw and button as the other pages) ----------
-   The title steps down to the right: small tracked gold "THE" with a rule, then "Continuous" and "Cover" in large cream
-   Newsreader, then tracked "FORESTER". Each line starts --step further right than the one above, and the loading label and
-   bar sit straight under FORESTER, on its left edge. intro.js splits the words and adds the loading block.
+   The title steps down to the right: small tracked gold "THE" with a rule, sitting straight over the "C" of "Continuous"
+   (owner playtest 2026-12-17: no separate far-left offset), then "Cover" and tracked "FORESTER", each a small --step further
+   right than the line above, so the stagger stays subtle. The loading label and bar sit straight under FORESTER, on its left
+   edge. intro.js splits the words and adds the loading block. The opening veil (multi.html #opening-veil) reuses these rules.
    The shade lives on the page (not the heading), follows the same diagonal and fades out before the Continue button, which
    is lifted 2.4cqw off the bottom edge on this screen only. */
-.pv .title-screen{--x:5.2cqw;--step:8.6cqw}
+.pv .title-screen{--x:11cqw;--step:4.2cqw}
 .pv .title-screen::before{content:"";position:absolute;left:-14cqw;bottom:-3cqw;width:100cqw;height:56cqw;z-index:1;pointer-events:none;
-  background:radial-gradient(ellipse 50% 39% at 50% 51%,rgba(5,14,10,.66),rgba(5,14,10,.5) 45%,rgba(5,14,10,.2) 78%,rgba(5,14,10,0));transform:rotate(14deg)}
+  background:radial-gradient(ellipse 50% 39% at 50% 51%,rgba(5,14,10,.66),rgba(5,14,10,.5) 45%,rgba(5,14,10,.2) 78%,rgba(5,14,10,0));transform:rotate(7deg)}
 .pv .title0{position:absolute;z-index:2;left:var(--x);bottom:17cqw;margin:0;
   font-family:var(--news);font-weight:500;font-variation-settings:"opsz" 72;color:#F7EFD9;white-space:nowrap;
   text-shadow:0 .08cqw .22cqw rgba(6,14,10,.6),0 .35cqw 1.8cqw rgba(6,14,10,.5)}
 .pv .title0>span{display:block}
-.pv .title0 .t-kick{display:flex;align-items:center;gap:1.3cqw;font-family:var(--fig);font-weight:600;
+.pv .title0 .t-kick{display:flex;align-items:center;gap:1.3cqw;padding-left:.3cqw;font-family:var(--fig);font-weight:600;
   font-size:1.5cqw;line-height:1.2;letter-spacing:.6em;text-transform:uppercase;color:var(--acc)}
 .pv .title0 .t-kick::after{content:"";width:16cqw;height:.13cqw;background:currentColor;opacity:.7}
 .pv .title0 .t-main{font-size:8.64cqw;line-height:.9;letter-spacing:-.022em}
-.pv .title0 .t-continuous{margin:.8cqw 0 0 var(--step)}
-.pv .title0 .t-cover{margin-left:calc(var(--step)*2)}
-.pv .title0 .t-sub{margin:1.6cqw 0 0 calc(var(--step)*3);font-family:var(--fig);font-weight:700;
+.pv .title0 .t-continuous{margin:.8cqw 0 0 0}
+.pv .title0 .t-cover{margin-left:var(--step)}
+.pv .title0 .t-sub{margin:1.6cqw 0 0 calc(var(--step)*2 + .15cqw);font-family:var(--fig);font-weight:700;
   font-size:2.55cqw;line-height:1.2;letter-spacing:.9em;text-transform:uppercase}
-.pv .title-load{position:absolute;z-index:2;left:calc(var(--x) + var(--step)*3);bottom:12.6cqw;width:29cqw;color:var(--lt);
+.pv .title-load{position:absolute;z-index:2;left:calc(var(--x) + var(--step)*2 + .3cqw);bottom:12.6cqw;width:29cqw;color:var(--lt);
   text-shadow:0 .06cqw .16cqw rgba(0,0,0,.75),0 0 .7cqw rgba(0,0,0,.6)}
 .pv .title-load label{display:block;font-size:1.15cqw;font-weight:500;line-height:1.4;white-space:nowrap}
 .pv .title-load progress{display:block;appearance:none;width:100%;height:.4cqw;margin-top:.6cqw;border:0;border-radius:99cqw;overflow:hidden;background:rgba(238,243,230,.28)}
