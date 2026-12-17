@@ -94,3 +94,8 @@
 @media (prefers-reduced-motion:reduce){.pv .title-load progress::-webkit-progress-value{transition:none}}
 .pv .foot0{justify-content:flex-end}
 .pv .title-screen .foot0{bottom:2.4cqw}
+
+/* ---------- opening veil (multi.html #opening-veil): page 0's title over the woodland while Scenario 1's 3D walk opens ---------- */
+.opening-veil{position:fixed;inset:0;z-index:70;background:#0b1412;color:var(--ink)}
+.opening-veil[hidden]{display:none}
+.pv .title-load .title-load-note{font-size:1.15cqw;font-weight:500;line-height:1.4;white-space:nowrap}

@@ -1180,6 +1180,7 @@
     reread: null,
     syncTutorialDock: null, // INTRO-LAUNCH-FIX-20261204: tutorial/runner.js shows its start-up waiting card before the first read
     toggleDraft: null,
+    walkActive: null, // walk.js: true while a 3D walk is starting, opening or open (main.js keeps the opening veil up)
     workTotals: null,
   });
 

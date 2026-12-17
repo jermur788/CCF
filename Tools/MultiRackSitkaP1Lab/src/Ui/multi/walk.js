@@ -75,6 +75,9 @@ export function initWalk(resumeWoodland) {
     announce(text);
   }
 
+  // main.js keeps Scenario 1's opening veil up while a walk is starting, opening or open.
+  hooks.walkActive = () => starting || Boolean(current) || dialog.open;
+
   hooks.renderWalk = () => {
     const reason = unavailable();
     button.disabled = Boolean(reason);

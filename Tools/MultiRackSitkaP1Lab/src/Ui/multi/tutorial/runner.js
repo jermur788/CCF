@@ -2,7 +2,7 @@
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
 import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
-import { CHROME, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOnePlan, scenarioOneReplayReady } from './curriculum.js';
+import { CHROME, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
 import { el, explainTrigger, fixed, svg } from '../dom.js';
@@ -1262,7 +1262,9 @@ function showStarterState() {
 }
 
 // starter.freshReplay (Replay only): always build a new starter, even when the open woodland already has the starter's recipe
-// at a later year. Only the listed recipe fields are ever sent, so the flag never reaches the server.
+// at a later year. starter.discardConfirmed (Restart Scenario 1 only): the player has just agreed, in the Starting Menu's own
+// question, to lose the open woodland's unsaved work, so the create is sent with that consent instead of asking again in the
+// New Woodland dialog. Only the listed recipe fields are ever sent, so neither flag reaches the server as a recipe field.
 async function createStarterQuietly(starter) {
   if (!starter || ui.starterLoading) return;
   ui.starterWaitExpired = false;
@@ -1282,7 +1284,7 @@ async function createStarterQuietly(starter) {
   }
   // The start-up read may have brought back this lesson's starter woodland already (a page reload): keep it.
   if (!starter.freshReplay && CHECKS.woodlandIsStarter(snapshotOf(state), { starter })) return;
-  if (state.hasUnsavedProgress === true) {
+  if (state.hasUnsavedProgress === true && !starter.discardConfirmed) {
     await createStarterWoodland(starter);
     return;
   }
@@ -1297,7 +1299,7 @@ async function createStarterQuietly(starter) {
     },
     builder: null,
     economyEnabled: Boolean(starter.economyEnabled),
-    confirmDiscardUnsaved: false,
+    confirmDiscardUnsaved: starter.discardConfirmed === true,
     jayAcornDispersal: Boolean(starter.jayAcornDispersal),
     nearbyOakWoodland: false,
     stormModel: starter.stormModel === 1 ? 1 : 0,
@@ -1514,6 +1516,37 @@ export function beginScenarioOne(startWalk) {
   if (creatingStarter()) return;
   ui.openingWalk = null; // nothing to create: the untouched starter woodland was already open
   if (scenarioOneWoodlandOpen(state)) window.setTimeout(startWalk, 0);
+}
+// Restart Scenario 1 (Starting Menu, after its confirmation and the briefing's Begin): the Replay plan from Stage 1 on a fresh
+// starter woodland whatever the stored progress says, then the opening walk, exactly as a first Begin. Nothing in tutorial
+// progress changes until the fresh starter session exists (completePendingReplay); a failed create keeps everything.
+export function restartScenarioOne(startWalk) {
+  if (!progress || ui.startSent) return;
+  const plan = scenarioOneRestartPlan();
+  const lesson = lessonById(plan.lessonId);
+  if (!lesson || !lesson.starter) return;
+  const fromSessionId = state.view ? state.view.sessionId : null;
+  ui.pendingReplay = Object.freeze({ plan, fromSessionId });
+  ui.openingWalk = { startWalk, fromSessionId };
+  createStarterQuietly({ ...lesson.starter, freshReplay: true, discardConfirmed: true });
+}
+// No phantom Continue (curriculum.js staleScenarioOneProgress): on 'drop' clears the Scenario 1 stage records, and the running
+// lesson if it is a Scenario 1 stage, because the woodland they belonged to was never saved. Other lessons and the Woodland
+// Builder unlock (its own storage key) are kept. Returns the verdict: 'keep', 'drop' or 'load'.
+export function settleStaleScenarioOne(context) {
+  if (!progress) return 'keep';
+  const verdict = staleScenarioOneProgress(progress, context);
+  if (verdict !== 'drop') return verdict;
+  const ids = scenarioOneLessonIds();
+  for (const id of ids) delete progress.lessons[id];
+  if (ids.includes(progress.activeLessonId)) progress.activeLessonId = null;
+  persist();
+  ui.renderKey = null;
+  return verdict;
+}
+// True while Scenario 1's opening walk is still waiting for its starter woodland (main.js keeps the opening veil up).
+export function openingWalkPending() {
+  return Boolean(ui.openingWalk) || creatingStarter() || ui.starterLoading;
 }
 // The New Woodland dialog's two send buttons. Closing the dialog does not stop a create it has sent, so a waiting Scenario 1
 // start is kept until the answer is in. A new woodland has then already been rendered, which uses the start up. Otherwise an

@@ -6,7 +6,7 @@ import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
 import { returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
-import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
+import { askLoad, askRecover, jsonCall, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
 import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openDemo1Builder, openWoodlandDialog } from './dialogs/woodland.js';
 import { closeExplain, el, explainTriggerNode, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural, svg } from './dom.js';
@@ -27,7 +27,7 @@ import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { openingReadSettled } from './intro/intro.js';
-import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioOneMenuState, sendFromWoodlandDialog, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
+import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, openingWalkPending, restartScenarioOne, scenarioOneMenuState, settleStaleScenarioOne, sendFromWoodlandDialog, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, saveSetting } from './store.js';
 import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam } from './store.js';
 
@@ -1615,6 +1615,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (resumeChecked || !state.view) return;
     resumeChecked = true;
     if (state.recipe || state.hasUnsavedProgress === true || state.view.source.ecologicalYear > 0) state.woodlandChosen = true;
+    checkStaleScenarioOne(!state.woodlandChosen);
   }
 
   function setBlankStart(blank) {
@@ -1712,9 +1713,11 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   function renderStartDemo1() {
     const s1 = scenarioOneMenuState();
     const title = byId('start-guided-title'), sub = byId('start-guided-sub');
+    const subText = s1.mode === 'continue' && scenarioOneNeedsLoad() ? s1.sub.replace(/ · .*$/, '') + ' · Load your saved woodland to continue' : s1.sub;
     if (title && title.textContent !== s1.title) title.textContent = s1.title;
-    if (sub && sub.textContent !== s1.sub) sub.textContent = s1.sub;
+    if (sub && sub.textContent !== subText) sub.textContent = subText;
     byId('start-guided').setAttribute('data-scenario-one', s1.mode);
+    byId('start-restart').hidden = s1.mode !== 'continue';
     const tile = byId('woodland-open');
     if (!tile || !isDemo1Scope()) return;
     const unlock = currentBuilderUnlock();
@@ -1750,12 +1753,140 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // Starting or replaying Scenario 1 shows its briefing first, over this menu; nothing happens until Begin Scenario 1.
   // Continue goes straight back to the running stage.
   function onScenarioOneClick() {
-    if (scenarioOneMenuState().mode === 'continue') onStartChoice('guided');
-    else byId('intro-screen').dispatchEvent(new CustomEvent('intro-briefing'));
+    restartChosen = false;
+    if (scenarioOneMenuState().mode !== 'continue') byId('intro-screen').dispatchEvent(new CustomEvent('intro-briefing'));
+    // A part-finished Scenario 1 whose woodland was never opened in this session lives in a saved game: open the saves.
+    else if (scenarioOneNeedsLoad()) openSaves();
+    else onStartChoice('guided');
   }
+  // Begin Scenario 1 (or Begin after Restart Scenario 1): the opening veil covers the woodland until the opening 3D walk has
+  // opened and closed again, so the 2D map never flashes up first (playtest 2026-12-17).
   function onBriefingBegin() {
+    const restart = restartChosen;
+    restartChosen = false;
+    showOpeningVeil();
     closeStartMenu(false);
-    beginScenarioOne(startOpeningWalk);
+    if (restart) restartScenarioOne(startOpeningWalk);
+    else beginScenarioOne(startOpeningWalk);
+  }
+
+  // ---- Playtest fixes 2026-12-17: one confirmation dialog, Quit, Restart Scenario 1, no phantom Continue, opening veil ------
+  // askToConfirm opens #app-confirm-dialog on its safe button and resolves true only for the confirm button; Cancel, Esc and
+  // closing it any other way resolve false.
+  let confirmAnswer = null;
+  function askToConfirm({ title, text, confirm, cancel = 'Cancel' }) {
+    const dialog = byId('app-confirm-dialog');
+    if (dialog.open) return Promise.resolve(false);
+    byId('app-confirm-title').textContent = title;
+    byId('app-confirm-text').textContent = text;
+    byId('app-confirm-do').textContent = confirm;
+    byId('app-confirm-cancel').textContent = cancel;
+    openDialog(dialog, byId('app-confirm-cancel'));
+    return new Promise((resolve) => { confirmAnswer = resolve; });
+  }
+  function settleConfirm(answer) {
+    const resolve = confirmAnswer;
+    confirmAnswer = null;
+    const dialog = byId('app-confirm-dialog');
+    if (dialog.open) dialog.close();
+    if (resolve) resolve(answer);
+  }
+
+  // Quit closes the desktop app (CCFSimulator.exe) through its WebView2 message bridge. A page in an ordinary browser cannot
+  // close itself, so there the buttons stay hidden and the browser's own tab controls apply.
+  function desktopHost() {
+    try {
+      const host = window.chrome && window.chrome.webview;
+      return host && typeof host.postMessage === 'function' ? host : null;
+    } catch { return null; }
+  }
+  function syncQuitButtons() {
+    const show = Boolean(desktopHost());
+    for (const id of ['start-quit', 'start-settings-quit']) byId(id).hidden = !show;
+  }
+  async function onQuitClick() {
+    const host = desktopHost();
+    if (!host) return;
+    if (state.hasUnsavedProgress === true) {
+      const quit = await askToConfirm({
+        title: 'Quit without saving?',
+        text: 'This woodland has changes that are not saved. Quitting now loses them. To keep them, choose Keep playing, then save from Load Saved Woodland on the Starting Menu.',
+        confirm: 'Quit without saving', cancel: 'Keep playing',
+      });
+      if (!quit) return;
+    }
+    try { host.postMessage({ type: 'ccf-quit-app' }); } catch { announce('The simulator could not be closed from here. Press Alt+F4 to close it.'); }
+  }
+
+  // Restart Scenario 1 asks first, then shows the Scenario 1 briefing; its Begin starts Stage 1 again on a fresh woodland with
+  // the opening walk. Back on the briefing changes nothing.
+  let restartChosen = false;
+  async function onRestartScenarioOne() {
+    const unsaved = state.hasUnsavedProgress === true;
+    const restart = await askToConfirm({
+      title: 'Restart Scenario 1?',
+      text: 'Scenario 1 starts again from Stage 1 on a fresh woodland, with its briefing and the opening look round in 3D. ' +
+        'Your Scenario 1 progress' + (unsaved ? ' and the unsaved changes in the open woodland' : '') +
+        ' will be lost when you choose Begin Scenario 1. Saved games are not changed.',
+      confirm: 'Restart Scenario 1', cancel: 'Keep playing',
+    });
+    if (!restart) return;
+    restartChosen = true;
+    byId('intro-screen').dispatchEvent(new CustomEvent('intro-briefing'));
+  }
+
+  // No phantom Continue: checked once, on the page's first woodland read (updateWoodlandChosen). Only the saved games list
+  // is read; an unreadable list leaves the progress alone.
+  let staleChecked = false;
+  let staleNeedsLoad = false;
+  function scenarioOneNeedsLoad() {
+    return staleNeedsLoad && !state.woodlandChosen && scenarioOneMenuState().mode === 'continue';
+  }
+  async function checkStaleScenarioOne(startedFresh) {
+    if (staleChecked) return;
+    staleChecked = true;
+    if (!startedFresh || scenarioOneMenuState().mode !== 'continue') return;
+    const outcome = await jsonCall('api/multi/saves', 'GET');
+    const slots = outcome.kind === 'ok' && outcome.payload && Array.isArray(outcome.payload.slots) ? outcome.payload.slots : null;
+    const verdict = settleStaleScenarioOne({ startedFresh: !state.woodlandChosen, savedGameCount: slots ? slots.length : NaN });
+    staleNeedsLoad = verdict === 'load';
+    renderStartDemo1();
+  }
+
+  // The opening veil (#opening-veil): the title screen with a short status line, over everything but the dialogs. It stays up
+  // while Scenario 1's starter woodland is created and the opening walk starts, opens and closes, and comes down by itself
+  // once neither is happening (a cancelled discard, a failed create, no desktop app, or the walk's return).
+  let veilTimer = 0;
+  let veilQuietTicks = 0;
+  function setVeilCovered(covered) {
+    for (const id of START_MENU_COVERED_IDS) {
+      const node = byId(id);
+      if (node) node.inert = covered || isStartMenuOpen();
+    }
+  }
+  function showOpeningVeil() {
+    const veil = byId('opening-veil');
+    byId('opening-veil-status').textContent = desktopHost() ? 'Opening Scenario 1 in 3D…' : 'Setting up Scenario 1…';
+    veil.hidden = false;
+    setVeilCovered(true);
+    veilQuietTicks = 0;
+    window.clearInterval(veilTimer);
+    veilTimer = window.setInterval(settleOpeningVeil, 250);
+  }
+  function hideOpeningVeil() {
+    window.clearInterval(veilTimer);
+    veilTimer = 0;
+    const veil = byId('opening-veil');
+    if (veil.hidden) return;
+    veil.hidden = true;
+    setVeilCovered(false);
+    if (!document.querySelector('dialog[open]') && byId('map-heading')) byId('map-heading').focus();
+  }
+  function settleOpeningVeil() {
+    const busy = openingWalkPending() || (typeof hooks.walkActive === 'function' && hooks.walkActive()) || state.busy;
+    veilQuietTicks = busy ? 0 : veilQuietTicks + 1;
+    // Two quiet checks in a row: the walk's start runs one task after the woodland appears.
+    if (veilQuietTicks >= 2) hideOpeningVeil();
   }
   // The menu closes by itself once a New Woodland or a Load has replaced the woodland behind it.
   function syncStartMenuAfterRender() {
@@ -3758,7 +3889,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     // The Starting Menu: after the introduction's Begin, from Menu, and from Learn's "Choose how to start" (hooks.openStartMenu).
     byId('intro-screen').addEventListener('intro-begin', openStartMenu);
     byId('intro-screen').addEventListener('briefing-begin', onBriefingBegin);
-    byId('intro-screen').addEventListener('briefing-back', () => showStartPage('main'));
+    byId('intro-screen').addEventListener('briefing-back', () => { restartChosen = false; showStartPage('main'); });
     hooks.openStartMenu = openStartMenu;
     // Demo 1: the runner stores the Woodland Builder unlock when Scenario 1 is finished; the menu card follows at once.
     hooks.onBuilderUnlockChanged = renderStartDemo1;
@@ -3775,6 +3906,14 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     byId('inspect-dialog').addEventListener('close', () => { if (!state.inspection) inspectionFromBlankStart = false; });
     hooks.afterInspectionExit = afterInspectionExit;
     byId('start-resume').addEventListener('click', () => closeStartMenu(true));
+    byId('start-quit').addEventListener('click', onQuitClick);
+    byId('start-settings-quit').addEventListener('click', onQuitClick);
+    byId('start-restart').addEventListener('click', onRestartScenarioOne);
+    byId('app-confirm-do').addEventListener('click', () => settleConfirm(true));
+    byId('app-confirm-cancel').addEventListener('click', () => settleConfirm(false));
+    byId('app-confirm-dialog').addEventListener('cancel', (event) => { event.preventDefault(); settleConfirm(false); });
+    byId('app-confirm-dialog').addEventListener('close', () => { settleConfirm(false); returnFocus(); });
+    syncQuitButtons();
     byId('start-replay-intro').addEventListener('click', () => {
       byId('start-menu').hidden = true;
       setStartMenuCovered(false);

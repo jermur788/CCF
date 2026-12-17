@@ -69,6 +69,22 @@ export function scenarioOnePlan(progress) {
   }
   return Object.freeze({ mode: 'continue-or-start', lessonId: scenarioOneTarget(progress), clearLessonIds: Object.freeze([]), freshStarter: false });
 }
+// Restart Scenario 1 (playtest 2026-12-17, Starting Menu): the Replay plan whatever the stored progress says, so Stage 1 starts
+// again on a fresh Year-0 starter woodland and the five stage records are cleared only once that woodland exists.
+export function scenarioOneRestartPlan() {
+  const ids = scenarioOneLessonIds();
+  return Object.freeze({ mode: 'replay', lessonId: ids[0], clearLessonIds: Object.freeze(ids.slice()), freshStarter: true });
+}
+// No phantom Continue (playtest 2026-12-17). Stage progress lives in browser storage (and the desktop app's preferences file),
+// but the woodland it belongs to lives only in the page server's memory until the player saves it. When the page opens on a
+// server that has no woodland of the player's yet (startedFresh) and Scenario 1 is part-way through, there is nothing to
+// continue: with no saved game at all the stage records are dropped; with saved games the progress is kept and Continue opens
+// the saved games instead. Pure. Returns 'keep', 'drop' or 'load'.
+export function staleScenarioOneProgress(progress, { startedFresh, savedGameCount }) {
+  if (!startedFresh || scenarioOneButton(progress).mode !== 'continue') return 'keep';
+  if (!Number.isInteger(savedGameCount) || savedGameCount < 0) return 'keep';
+  return savedGameCount === 0 ? 'drop' : 'load';
+}
 // Replay is pending until its fresh starter woodland exists (Repair 2, N3): the stage records are cleared only when the view
 // shows a NEW session that is the Scenario 1 starter at Year 0. Cancelling the unsaved-work guard keeps the old session, so
 // nothing is reset. Pure: the runner passes the pending record, the view and whether the view is the starter recipe.

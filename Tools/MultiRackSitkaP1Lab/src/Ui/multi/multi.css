@@ -2762,3 +2762,12 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #walk-changes { padding: .65rem .85rem; border-left: 3px solid var(--s2-butter); background: var(--panel-2); }
 #walk-changes h3 { margin: 0; font-size: .95rem; }
 #walk-marks { margin: .4rem 0 0; padding-left: 1.2rem; max-height: 9rem; overflow: auto; font-size: .86rem; }
+
+/* ---- Playtest fixes 2026-12-17 ---------------------------------------------------------------------------------------------
+   Quit on the Starting Menu (top right of its card) and in Settings; both stay hidden outside the desktop app (main.js). */
+.start-quit { position: absolute; top: 18px; right: 18px; display: inline-flex; align-items: center; gap: .4rem; min-width: 0; min-height: 36px; padding: .2rem .95rem .2rem .75rem; border: 1px solid rgba(238, 243, 230, .35); border-radius: 999px; background: rgba(11, 20, 18, .35); color: var(--s2-cream); font-size: .9rem; font-weight: 700; }
+.start-quit:hover { background: rgba(238, 243, 230, .1); }
+.start-quit .ico { width: 1.05rem; height: 1.05rem; }
+.start-quit[hidden], .start-settings-quit[hidden] { display: none; }
+.start-settings-actions { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+@media (max-width: 1599px) { .start-quit { top: 14px; right: 14px; min-height: 32px; font-size: .84rem; } }
