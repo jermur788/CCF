@@ -34,9 +34,9 @@ public sealed partial class StandaloneSessionMenu
         if (!WalkTheStand.Active) return;
         foreach (GameObject root in SceneManager.GetActiveScene().GetRootGameObjects())
         {
-            if (root.GetComponent<ForestStartingStand>() == null) continue;
-            deferredStand = root;
-            root.SetActive(false);
+            if (root.GetComponent<ForestStartingStand>()) deferredStand = root;
+            if (root == deferredStand || (RackSession.Requested && !root.GetComponent<ForestPlayer>() && !root.GetComponent<Light>()))
+                root.SetActive(false);
         }
     }
 
@@ -68,7 +68,13 @@ public sealed partial class StandaloneSessionMenu
         Debug.Log("CCF_OPENING_SCREEN_SHOWN picture=" + (opening.style.backgroundImage.value.texture != null));
         float shown = Time.realtimeSinceStartup;
         if (view) view.cullingMask = layers;
-        if (deferredStand)
+        if (RackSession.Requested)
+        {
+            player = walker;
+            StartBridge();
+            while (!bridge.Ready) yield return null;
+        }
+        else if (deferredStand)
         {
             deferredStand.SetActive(true);
             // The after-scene bootstrap couldn't see ecology while it was inactive.
@@ -95,7 +101,10 @@ public sealed partial class StandaloneSessionMenu
         opening = null;
         document.rootVisualElement.style.backgroundColor = StyleKeyword.Null;
         cardScroll.style.display = StyleKeyword.Null;
-        Debug.Log("CCF_WALK_THE_STAND_STARTED");
+        if (bridge != null) RackHud();
+        var forms = FindObjectsByType<WoodlandSpruce>();
+        int edge = System.Array.FindAll(forms, form => form.name.Contains("Edge")).Length;
+        Debug.Log($"CCF_WALK_THE_STAND_STARTED spruce={forms.Length} edge={edge} standaloneRackTarget={ScenarioOneManager.RackPlanTargetCount}");
     }
 
     private void PauseCard()
@@ -105,8 +114,8 @@ public sealed partial class StandaloneSessionMenu
         VisualElement column = StartupColumn();
         StartupLabel(column, "Paused", 34, true, 18);
         Button resume = StartupButton(column, "Resume", Close, true);
-        StartupButton(column, "Controls", WalkControlsCard, false);
-        StartupButton(column, "Quit", Quit, false);
+        StartupButton(column, "Controls", bridge == null ? WalkControlsCard : RackControls, false);
+        StartupButton(column, bridge == null ? "Quit" : "Return to Management", Quit, false);
         StartupLabel(column, identity.buildId, 15, false, 0);
         FocusWhenReady(resume);
     }

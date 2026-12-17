@@ -73,6 +73,7 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
     }
     private void Update()
     {
+        if (bridge != null && BridgeUpdate()) return;
         // The startup screen is left only through its own buttons, never by F10. In walk-the-stand mode Esc does the same as F10;
         // the older screens use Esc to step back, so there it stays theirs.
         Keyboard keyboard = Keyboard.current;
@@ -90,7 +91,8 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
         if (IsOpen || FindFirstObjectByType<ScenarioOneManager>()?.ReferencePreviewActive == true) return;
         player = FindFirstObjectByType<ForestPlayer>(); saves = FindFirstObjectByType<ForestSaveController>();
         forestUi = FindFirstObjectByType<ScenarioOneUiRoot>();
-        if (player == null || saves == null || forestUi == null || forestUi.RootElement == null) return;
+        if (player == null || (bridge == null && (saves == null || forestUi == null || forestUi.RootElement == null))) return;
+        if (bridge != null) ShowRackHud(false);
         playerWasEnabled = player != null && player.enabled; savesWereEnabled = saves != null && saves.enabled;
         uiWasEnabled = forestUi != null && forestUi.enabled;
         previousTimeScale = Time.timeScale; Time.timeScale = 0;
@@ -111,6 +113,7 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
         if (saves != null) saves.enabled = savesWereEnabled;
         if (forestUi != null) { forestUi.RootElement.style.display = DisplayStyle.Flex; forestUi.enabled = uiWasEnabled; }
         if (player != null) player.enabled = playerWasEnabled;
+        if (rackHud != null) ShowRackHud(true);
     }
     private void Text(string text, int size = 20)
     {
@@ -163,6 +166,7 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
     public void Quit() { Debug.Log("CCF_SESSION_NORMAL_QUIT"); Application.Quit(0); }
     private void OnDestroy()
     {
+        if (bridge != null) Application.wantsToQuit -= RequestReturn;
         if (IsOpen) Close();
         if (settings != null) Destroy(settings);
     }

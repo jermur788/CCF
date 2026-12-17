@@ -371,6 +371,7 @@ public sealed class ForestPlayer : MonoBehaviour
         if ((collisions & CollisionFlags.Above) != 0 && verticalSpeed > 0f)
             verticalSpeed = 0f;
 
+        if (RackSession.Requested) return;
         UpdateTreeInspection(interactPressed, harvestPressed, plantPressed, plantingSlot1Pressed,
             plantingSlot2Pressed, uprootHeld, cycleRegenerationPressed);
     }
@@ -995,6 +996,7 @@ public sealed class ForestPlayer : MonoBehaviour
 
     private void OnGUI()
     {
+        if (RackSession.Requested) return;
         // Scenario One draws its walking HUD, prompts and inspection with UI
         // Toolkit (ScenarioOneUiRoot); this IMGUI serves the other modes.
         if (Object.FindFirstObjectByType<ScenarioOneManager>() != null)
