@@ -24,9 +24,10 @@ import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from
 import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
 import { renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, renderRack, renderExtendTreatment, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { decorateControls, lessonById } from './tutorial/curriculum.js';
-import { initIntro, openingReadSettled } from './intro/intro.js';
+import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
-import { chooseOpening, chooseScenarioOne, initTutorial, scenarioOneMenuState, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
+import { openingReadSettled } from './intro/intro.js';
+import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioOneMenuState, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, saveSetting } from './store.js';
 import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam } from './store.js';
 
@@ -1763,7 +1764,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   function onStartChoice(key) {
     closeStartMenu(false);
     // Demo 1: the Scenario 1 button starts, continues or replays the guided stages (tutorial/runner.js chooseScenarioOne).
-    const lessonId = key === 'guided' ? chooseScenarioOne(startOpeningWalk) : chooseOpening(key);
+    const lessonId = key === 'guided' ? chooseScenarioOne() : chooseOpening(key);
     if (lessonId) revealForLesson(lessonId);
   }
   // Starting or replaying Scenario 1 shows its briefing first, over this menu; nothing happens until Begin Scenario 1.
@@ -1771,6 +1772,10 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   function onScenarioOneClick() {
     if (scenarioOneMenuState().mode === 'continue') onStartChoice('guided');
     else byId('intro-screen').dispatchEvent(new CustomEvent('intro-briefing'));
+  }
+  function onBriefingBegin() {
+    closeStartMenu(false);
+    beginScenarioOne(startOpeningWalk);
   }
   // The menu closes by itself once a New Woodland or a Load has replaced the woodland behind it.
   function syncStartMenuAfterRender() {
@@ -3776,7 +3781,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   function wireSlice2() {
     // The Starting Menu: after the introduction's Begin, from Menu, and from Learn's "Choose how to start" (hooks.openStartMenu).
     byId('intro-screen').addEventListener('intro-begin', openStartMenu);
-    byId('intro-screen').addEventListener('briefing-begin', () => onStartChoice('guided'));
+    byId('intro-screen').addEventListener('briefing-begin', onBriefingBegin);
     byId('intro-screen').addEventListener('briefing-back', () => showStartPage('main'));
     hooks.openStartMenu = openStartMenu;
     // Demo 1: the runner stores the Woodland Builder unlock when Scenario 1 is finished; the menu card follows at once.

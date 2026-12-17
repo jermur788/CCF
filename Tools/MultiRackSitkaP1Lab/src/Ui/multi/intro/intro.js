@@ -90,7 +90,8 @@ function loadAssets(dialog) {
   Promise.allSettled(ART.map((painting) => loadPainting(dialog, painting).finally(loadStepSettled)))
     .then((results) => noteFailures(dialog, 'art', results));
   ensureBundledFonts()
-    .then((results) => { noteFailures(dialog, 'fonts', results); loadStepSettled(); });
+    .then((results) => noteFailures(dialog, 'fonts', results));
+  ensureBundledFonts().then(loadStepSettled);
 }
 
 function make(tag, className, text) {

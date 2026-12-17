@@ -21,8 +21,11 @@ const completed = JSON.stringify({ schemaVersion: 1, opening: 'guided', activeLe
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 let checks = 0;
-const ok = (value, what) => { checks++; assert.ok(value, what); };
-const same = (actual, expected, what) => { checks++; assert.deepEqual(actual, expected, what); };
+const ok = (value, what = 'expected true') => { checks++; assert.ok(value, what); };
+const same = (actual, expected, what = `got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`) => {
+  checks++;
+  assert.deepEqual(actual, expected, what);
+};
 
 async function openGame(server, width, height, { webview = false, progress = null, query = '' } = {}) {
   const bridgeUrl = server.baseUrl + 'api/unity-bridge/';
@@ -441,12 +444,10 @@ const scenarios = {
     same([await g.session(), await g.progress()], [mine, progress], 'Cancel keeps the woodland and the progress');
     ok((await g.api('../multi/view')).view.areas[0].cropTreeIds.includes(marked), 'and the unsaved mark');
 
-    // A later Scenario 1 woodland, opened another way, must not set off the walk that was cancelled.
-    await page.evaluate(async () => {
-      const { createStarterWoodland } = await import('./multi/dialogs/woodland.js');
-      const { lessonById } = await import('./multi/tutorial/curriculum.js');
-      createStarterWoodland(lessonById('01-reading-releasing').starter);
-    });
+    // A later Scenario 1 woodland, opened another way (Stage 1 from Learn), must not set off the walk that was cancelled.
+    await g.click('#learn-open');
+    await g.click('[data-tutorial-start="01-reading-releasing"]');
+    await page.getByRole('button', { name: 'Create the starter woodland' }).click();
     await page.locator('#woodland-confirm-box').waitFor({ timeout: 30000 });
     await g.click('#woodland-confirm-discard');
     await page.waitForFunction(old => window.store.state.view.sessionId !== old && !window.store.state.busy, mine, { timeout: 60000 });

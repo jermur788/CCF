@@ -1458,7 +1458,6 @@ function openOpening() {
 export function chooseOpening(key) {
   const choice = OPENING_CHOICES.find((c) => c.key === key);
   if (!choice || !progress) return null;
-  ui.openingWalk = null;
   progress.opening = choice.key;
   persist();
   if (choice.lessonId) startLesson(choice.lessonId);
@@ -1478,28 +1477,16 @@ export function scenarioOneMenuState() {
 }
 // Starts the stage the Scenario 1 button names. Replay clears only the five Scenario 1 stage records (the Woodland Builder
 // unlock is kept in its own storage key, so it stays) and starts Stage 1 again on a fresh starter woodland.
-// startWalk (walk.js) opens Scenario 1 with a look round the woodland in 3D. It is called once, and only when a Start or a
-// Replay has its own starter woodland open; a Continue, a cancelled discard or a failed create never calls it.
-export function chooseScenarioOne(startWalk) {
+export function chooseScenarioOne() {
   if (!progress) return null;
-  ui.openingWalk = null;
-  const opening = scenarioOneButton(progress).mode !== 'continue';
   // The plan is resolved first (Replay -> Stage 1 explicitly).
   const plan = scenarioOnePlan(progress);
   const lesson = lessonById(plan.lessonId);
-  const create = (starter) => {
-    const walk = opening ? { startWalk, fromSessionId: state.view ? state.view.sessionId : null } : null;
-    ui.openingWalk = walk;
-    createStarterQuietly(starter).finally(() => {
-      // Still the old woodland: only an open discard question, or a create already under way, can bring the new one.
-      if (ui.openingWalk === walk && !ui.starterLoading && !byId('woodland-dialog').open) ui.openingWalk = null;
-    });
-  };
   if (plan.freshStarter && lesson && lesson.starter) {
     // Replay: a fresh Year-0 starter through the normal create path, whose unsaved-work guard applies. Nothing in tutorial
     // progress changes until that new starter session exists (completePendingReplay); Cancel leaves everything as it was.
     ui.pendingReplay = Object.freeze({ plan, fromSessionId: state.view ? state.view.sessionId : null });
-    create({ ...lesson.starter, freshReplay: true });
+    createStarterQuietly({ ...lesson.starter, freshReplay: true });
     return plan.lessonId;
   }
   const alreadyStarter = state.view && lesson && CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter || null });
@@ -1509,20 +1496,39 @@ export function chooseScenarioOne(startWalk) {
     // the stage is only started once the new starter session exists, exactly like Replay above. Cancel keeps the open
     // woodland in free play with nothing persisted (Repair 1, REV-03).
     ui.pendingReplay = Object.freeze({ plan, fromSessionId: state.view ? state.view.sessionId : null });
-    create(lesson.starter);
+    createStarterQuietly(lesson.starter);
     return plan.lessonId;
   }
   applyScenarioOnePlan(plan);
-  if (needsStarter) create(lesson.starter);
-  else if (opening) window.setTimeout(startWalk, 0);
+  if (needsStarter) createStarterQuietly(lesson.starter);
   return plan.lessonId;
 }
-// Runs on every tutorial render, after completePendingReplay: the first new session decides the waiting opening walk. The
-// starter woodland starts it; any other woodland (a Load, a builder stand) drops it.
+// Begin Scenario 1 (the briefing): starts or replays it as above, then calls startWalk (walk.js) for its opening look round
+// in 3D. That happens once, and only when Scenario 1's own woodland is the open one. A cancelled discard, a failed create or
+// any other woodland opening instead drops the walk, so it can never turn up later.
+export function beginScenarioOne(startWalk) {
+  if (!progress) return;
+  ui.openingWalk = { startWalk, fromSessionId: state.view ? state.view.sessionId : null };
+  chooseScenarioOne();
+  if (creatingStarter()) return;
+  ui.openingWalk = null; // nothing to create: the untouched starter woodland was already open
+  if (scenarioOneWoodlandOpen(state)) window.setTimeout(startWalk, 0);
+}
+// A create under way, or its discard question still unanswered.
+function creatingStarter() {
+  return ui.starterLoading || byId('woodland-dialog').open;
+}
+function scenarioOneWoodlandOpen(st) {
+  const lesson = activeLesson();
+  return Boolean(lesson && lesson.starter && CHECKS.woodlandIsStarter(snapshotOf(st), { starter: lesson.starter }));
+}
+// Runs on every tutorial render, after completePendingReplay.
 function settleOpeningWalk(st) {
   const walk = ui.openingWalk;
-  if (!walk || st.view.sessionId === walk.fromSessionId) return;
-  const ready = CHECKS.woodlandIsStarter(snapshotOf(st), { starter: activeLesson()?.starter });
+  if (!walk) return;
+  const sameSession = st.view.sessionId === walk.fromSessionId;
+  if (sameSession && creatingStarter()) return;
+  const ready = !sameSession && scenarioOneWoodlandOpen(st);
   // Chosen before the page's first read: that read only shows which woodland was already open.
   if (!ready && walk.fromSessionId === null) { walk.fromSessionId = st.view.sessionId; return; }
   ui.openingWalk = null;
