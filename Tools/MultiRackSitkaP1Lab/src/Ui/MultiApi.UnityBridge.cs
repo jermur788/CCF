@@ -186,6 +186,7 @@ internal sealed partial class PlayerApi
             rack = new { index, selected.AreaId, bounds = BoundsOf(selected.Polygon),
                 polygon = selected.Polygon.Select(v => new { xM = v.XM, zM = v.ZM }) },
             bufferM, fence = FenceOf(view), workPlanApproved = view.Approved is not null, trees = StandingTrees(snapshot, index, bufferM),
+            plantedSaplings = PlantedSaplings(snapshot, index, bufferM),
         });
     }
 
@@ -236,15 +237,49 @@ internal sealed partial class PlayerApi
         }
     }
 
+    // Living planted Sessile oak and European beech juveniles (not yet promoted to adult trees) in the selected rack
+    // and its edge buffer, with the shelter state Core already derived. The 3D view only draws them.
+    private static IEnumerable<object> PlantedSaplings(MultiAreaCompositeUiSnapshot snapshot, int index, double bufferM)
+    {
+        var ecology = snapshot.Ecology;
+        if (ecology is null) yield break;
+        var areas = snapshot.View.Areas;
+        var rackOf = areas.Select((area, i) => (area.AreaId, i)).ToDictionary(p => p.AreaId, p => p.i, StringComparer.Ordinal);
+        // A juvenile can be sheltered again after a shelter expires; any effective shelter wins.
+        var shelters = ecology.Shelters.GroupBy(s => s.JuvenileId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Any(s => s.IsEffective), StringComparer.Ordinal);
+        foreach (var juvenile in ecology.Planted.OrderBy(j => j.JuvenileId, StringComparer.Ordinal))
+        {
+            if (!juvenile.Alive || !juvenile.IsActive) continue;
+            string? species = juvenile.SpeciesId switch
+            {
+                Phase2Species.OakId => "SessileOak",
+                Phase2Species.BeechId => "EuropeanBeech",
+                _ => null,
+            };
+            if (species is null || !rackOf.TryGetValue(juvenile.AreaId, out int rack)) continue;
+            if (rack != index && !WithinBuffer(juvenile.XM, juvenile.ZM, areas[index].Polygon, bufferM)) continue;
+            bool hasShelter = shelters.TryGetValue(juvenile.JuvenileId, out bool active);
+            yield return new
+            {
+                id = juvenile.JuvenileId, species, xM = juvenile.XM, zM = juvenile.ZM, heightM = juvenile.HeightM,
+                hasShelter, shelterActive = hasShelter && active,
+            };
+        }
+    }
+
+    private static bool WithinBuffer(AnnualTree tree, IReadOnlyList<MultiAreaVertex> polygon, double metres) =>
+        WithinBuffer(tree.XM, tree.ZM, polygon, metres);
+
     // Racks do not overlap. For an outside stem the nearest point lies on an edge
     // (possibly its endpoint), even on the angled boundaries of the built-in experiment.
-    private static bool WithinBuffer(AnnualTree tree, IReadOnlyList<MultiAreaVertex> polygon, double metres)
+    private static bool WithinBuffer(float xM, float zM, IReadOnlyList<MultiAreaVertex> polygon, double metres)
     {
         var a = polygon[^1];
         foreach (var b in polygon)
         {
             double dx = b.XM - a.XM, dz = b.ZM - a.ZM;
-            double x = tree.XM - a.XM, z = tree.ZM - a.ZM;
+            double x = xM - a.XM, z = zM - a.ZM;
             double t = Math.Clamp((x * dx + z * dz) / (dx * dx + dz * dz), 0, 1);
             x -= t * dx;
             z -= t * dz;
