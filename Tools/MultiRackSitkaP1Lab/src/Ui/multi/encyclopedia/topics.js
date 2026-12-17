@@ -163,7 +163,7 @@ export const TOPICS = Object.freeze([
       practical: [
         { list: [
           'Shift + 2 switches to it.',
-          'It opens with the Light Guide overlay; Overlays also offers Undergrowth and Natural Seedlings.',
+          'Choose Light Guide, Undergrowth or Natural Seedlings in Overlays.',
           'Its tools are Select Tree, Inspect Cell, Plant and Spot Clear. Nothing is planted until you choose Plant yourself and the Work Plan is executed.',
           'Inspect Cell reports the light, bramble and bracken cover, browse pressure and any seedlings in that patch.',
         ] },
@@ -483,7 +483,7 @@ export const TOPICS = Object.freeze([
         { h: 'Reading racks on the map' },
         { list: [
           'Each rack has its own label on the map; [ and ] move the focus from one rack to the next.',
-          'Single-rack focus (M, or the Overlays menu) shows one rack on its own; otherwise the focused rack is shown with its neighbours.',
+          'Press M to show the focused rack on its own. Press M again to show all racks.',
           'The Work Plan and the counts cover the whole woodland, even when the map shows only some racks.',
         ] },
         { h: 'Why racks matter' },

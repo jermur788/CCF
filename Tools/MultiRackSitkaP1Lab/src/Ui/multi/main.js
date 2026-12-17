@@ -1028,27 +1028,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     // highlight rings (geometry.js frame.extendPreview). The map contract itself is unchanged; without a preview the frame
     // is exactly the contract's frame.
     const extendPreview = extendTreatmentHighlights();
-    // Wave 4: the active rack's boundary is highlighted while the Rack tab is open and for a moment after a rack switch.
-    const rackHighlight = rackHighlightWanted() ? areaId : null;
-    if (!extendPreview && !rackHighlight) return frame;
-    return Object.freeze({ ...frame, ...(extendPreview ? { extendPreview } : {}), ...(rackHighlight ? { rackHighlight } : {}) });
-  }
-
-  // ---- Wave 4: active rack boundary highlight --------------------------------------------------------------------------
-  const RACK_HIGHLIGHT_FLASH_MS = 2500;
-  let rackHighlightUntil = 0;
-  let rackHighlightTimer = 0;
-  function rackHighlightWanted() {
-    return byId('side')?.getAttribute('data-pane') === 'rack' || performance.now() < rackHighlightUntil;
-  }
-  function redrawMapOnly() {
-    if (standViewAvailable && state.view && state.woodlandChosen) mapRenderer.render(buildMapFrame({ mapOnly: true }));
-  }
-  // A deliberate rack change (Q / E, the Rack selector, the minimap) outlines the new active rack for a moment.
-  function flashRackHighlight() {
-    rackHighlightUntil = performance.now() + RACK_HIGHLIGHT_FLASH_MS;
-    clearTimeout(rackHighlightTimer);
-    rackHighlightTimer = setTimeout(redrawMapOnly, RACK_HIGHLIGHT_FLASH_MS + 50);
+    return extendPreview ? Object.freeze({ ...frame, extendPreview }) : frame;
   }
 
   // ---- Candidate filters (UI & map controls) -------------------------------------------------------------------------------
@@ -1061,7 +1041,10 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
 
   function candidateHaloLists() {
     const c = state.extendTreatment?.open ? null : currentCandidates();
-    const active = (entry) => entry.areaId === state.activeRackId;
+    const areaId = state.areaId;
+    const cropIds = areaView(areaId)?.cropTreeIds || [];
+    const active = (entry) => entry.areaId === areaId && livingIn(areaId, entry.treeId) &&
+      !cropIds.includes(entry.treeId) && !isHabitatTree(areaId, entry.treeId);
     return {
       crop: c && state.candidateFilter.crop ? c.crop.filter(active) : [],
       habitat: c && state.candidateFilter.habitat ? c.habitat.filter(active) : [],
@@ -1130,7 +1113,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (!on || cropInspection || ['rack', 'extend'].includes(byId('side')?.getAttribute('data-pane'))) return;
     // Remember the page as it was when the player turned the filter on: if they pick a tree, toggle again, reload or change
     // woodland while the list is still being read, the first-candidate pick below no longer applies.
-    const asked = { token, pick: state.mapPick, resets: state.sessionResets, root: rootKey() };
+    const asked = { token, areaId: state.areaId, pick: state.mapPick, resets: state.sessionResets, root: rootKey() };
     await read;
     autoSelectFirstCandidate(kind, asked, toggleText);
   }
@@ -1145,7 +1128,8 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
 
   // True while the first-candidate pick asked for by this toggle still applies. Checked after every wait.
   function autoSelectStillWanted(kind, asked) {
-    return Boolean(!state.extendTreatment?.open && state.candidateFilter[kind] && asked.token === candidateToggleToken && state.mapPick === asked.pick &&
+    return Boolean(!state.extendTreatment?.open && state.candidateFilter[kind] && asked.token === candidateToggleToken &&
+      state.areaId === asked.areaId && state.mapPick === asked.pick &&
       state.sessionResets === asked.resets && rootKey() === asked.root && state.view && state.woodlandChosen &&
       !state.busy && !state.lock && !state.batch && !state.queueRunning && !state.inspection && !cropInspection &&
       !document.querySelector('dialog[open]') && !isStartMenuOpen());
@@ -1159,9 +1143,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // Offer a first candidate in the focused rack without reframing the stand or retargeting an open inspection.
   function autoSelectFirstCandidate(kind, asked, toggleText) {
     if (!autoSelectStillWanted(kind, asked)) return;
-    const candidates = currentCandidates();
-    if (!candidates) return;
-    const entries = spatialOrder(candidates[kind].filter((entry) => entry.areaId === state.areaId));
+    const entries = spatialOrder(candidateHaloLists()[kind]);
     const pick = firstCandidatePick({ entries, selectedKey: selectedKey(), hasUnsentTicks: draftOf(state.areaId).length > 0 });
     if (pick.action === 'defer') {
       announce(toggleText + ' Finish or clear the ticked competitors first.');
@@ -1556,8 +1538,6 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     const moisture = byId('overlay-moisture');
     moisture.hidden = !available.moisture;
     moisture.setAttribute('aria-pressed', String(!state.moistureHidden));
-    const lane = byId('lane-mode-toggle');
-    byId('lane-view-note').hidden = !lane.hidden;
     const count = activeOverlayCount();
     const badge = byId('overlays-badge');
     badge.hidden = count === 0;
@@ -2505,14 +2485,6 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     }
     const planEyebrow = byId('plan-card-eyebrow');
     if (planEyebrow) planEyebrow.textContent = 'Shared Work Plan · all racks';
-    const laneToggle = byId('lane-mode-toggle');
-    if (laneToggle) {
-      // Slice 3: a two-segment switch (Single rack | All racks); aria-pressed = single-rack view, which CSS highlights. Wave 2:
-      // the stand view shows every rack of the woodland together unless single-rack focus is on (store.js visibleLaneIds).
-      laneToggle.hidden = allAreas().length < 2;
-      laneToggle.setAttribute('aria-pressed', String(state.singleLaneMode));
-      laneToggle.setAttribute('title', state.singleLaneMode ? 'Showing the focused rack only (M)' : 'Showing all racks of the woodland (M)');
-    }
     const summaryEl = document.querySelector('.summary');
     if (summaryEl) summaryEl.classList.toggle('multi-lane', true);
 
@@ -2753,7 +2725,6 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (!overviewArea(areaId) || areaId === state.areaId) return;
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
     const keepCamera = Boolean(options && options.keepCamera);
-    if (!keepCamera) flashRackHighlight();
     if (isMultiLaneStand()) {
       if (state.busy) return;
       const prevAreaId = state.areaId;
@@ -3172,6 +3143,11 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       return;
     }
 
+    // A ground click changes the rack under review without moving the camera or picking a tree.
+    if (areaId !== state.areaId) {
+      await showArea(areaId, { keepCamera: true });
+      return;
+    }
     announce('No tree at this point — the selection is unchanged.');
   }
 
@@ -3890,7 +3866,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
         closeFloatingMenus(Boolean(target.closest('#lens-dock')), true);
       });
     }
-    onPaneChange((pane) => { renderMoreTab(pane); refreshNextAction(); redrawMapOnly(); });
+    onPaneChange((pane) => { renderMoreTab(pane); refreshNextAction(); });
   }
 
   // ---- Settings & Controls: stand view brightness and Stand Inspection contrast ----------------------------------------
@@ -3950,7 +3926,6 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       const pill = event.target.closest('[data-strip-lane]');
       if (pill) showArea(pill.getAttribute('data-strip-lane'));
     });
-    byId('lane-mode-toggle').addEventListener('click', toggleSingleLaneMode);
     byId('view25d-overhead').addEventListener('click', showOverheadView);
     byId('cand-crop-toggle').addEventListener('click', () => onCandidateToggle('crop'));
     byId('cand-habitat-toggle').addEventListener('click', () => onCandidateToggle('habitat'));

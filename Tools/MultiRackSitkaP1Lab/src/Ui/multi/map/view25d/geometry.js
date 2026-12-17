@@ -1792,6 +1792,8 @@ export function createSharedPrimitives() {
     unitCandidateRing: geometryFromPositions(arcBandPositions(CANDIDATE_RING_BAND[0], CANDIDATE_RING_BAND[1], 1, 1, 72), 'mg-candidate-ring'),
     // Management graphics (MG-01..MG-10): shared unit shapes, instanced per build.
     unitThinRing: buildUnitThinRingGeometry(),
+    // At five-rack fit the removal radius is about 10 px. Keep a solid stroke near 2 px without enlarging the mark.
+    unitRemovalRing: geometryFromPositions(arcBandPositions(0.82, 1, 1, 1, 72), 'mg-removal-ring'),
     unitDottedRing: buildUnitDottedRingGeometry(),
     unitBrackets: buildUnitBracketsGeometry(),
     unitX: buildUnitXGeometry(),
@@ -6428,6 +6430,13 @@ export function buildStandScene(frame, primitives) {
   // Per area, the height of the floor triangles actually drawn (relief skin, or the plain ground mesh), null off them. The
   // path / road layer conforms to this, never to the fitted elevation plane.
   const areaDrawnSurface = new Map();
+  // Tracks replace parts of the floor, including the shared rack edge. Include their drawn
+  // triangles in the border height query without adding them to the picking meshes.
+  const trackTriangles = [];
+  const traceBorders = [];
+  function includeTrackSurface({ positions, index }) {
+    for (const i of index) trackTriangles.push(positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]);
+  }
   const groundScatter = new Map();
   // Repair 6 (F-R4-2): stem-contact diagnostics and floor scatter read the FINISHED skins, after the strip seam step.
   const afterSeamJobs = [];
@@ -6654,15 +6663,26 @@ export function buildStandScene(frame, primitives) {
     // MG-07 true rack border: the engine polygon itself (no inset, gap or shift), lifted slightly above the ground; subtle,
     // a little brighter for the active rack.
     if (Array.isArray(area.polygon) && area.polygon.length >= 3) {
-      const borderPts = [];
-      for (const v of area.polygon) {
-        borderPts.push(v.xm, sampler.sampleY(v.xm, v.zm) + 0.05, sceneZFromWorldZ(v.zm));
-      }
       const borderGeo = new BufferGeometry();
-      borderGeo.setAttribute('position', new Float32BufferAttribute(borderPts, 3));
+      traceBorders.push((trackHeightAt) => {
+        // Trace the finished surface after the seams and tracks are drawn. LineLoop closes the last edge.
+        const floorHeightAt = areaDrawnSurface.get(area.areaId);
+        const borderPts = [];
+        for (let i = 0; i < area.polygon.length; i++) {
+          const a = area.polygon[i], b = area.polygon[(i + 1) % area.polygon.length];
+          const steps = Math.ceil(Math.hypot(b.xm - a.xm, b.zm - a.zm) / GROUND_RELIEF_GRID_M);
+          for (let j = 0; j < steps; j++) {
+            const x = a.xm + (b.xm - a.xm) * (j / steps);
+            const z = a.zm + (b.zm - a.zm) * (j / steps);
+            const y = trackHeightAt(x, z) ?? floorHeightAt?.(x, z) ?? sampler.sampleY(x, z);
+            borderPts.push(x, y + 0.05, sceneZFromWorldZ(z));
+          }
+        }
+        borderGeo.setAttribute('position', new Float32BufferAttribute(borderPts, 3));
+      });
       dynamicGeometries.push(borderGeo);
       const borderMat = sceneMaterial(isFocused ? 'rack-border:focused' : 'rack-border:neighbour', () => {
-        const m = new LineBasicMaterial({ color: isFocused ? 0xe6eef4 : 0xa9bccb, transparent: true, opacity: isFocused ? 0.7 : 0.38, depthWrite: false });
+        const m = new LineBasicMaterial({ color: isFocused ? 0xe6eef4 : 0xa9bccb, transparent: true, opacity: isFocused ? 0.7 : 0.38, depthTest: true, depthWrite: false });
         m.name = isFocused ? 'mg-rack-border-active' : 'mg-rack-border';
         return m;
       });
@@ -8291,6 +8311,7 @@ export function buildStandScene(frame, primitives) {
         };
         const data = rackPieceGeometryData(rack, corridor.centreXM, module, m, edgeAt, interiorAt, { ...seams.pieces[n], boundaryHeightAt });
         builtPieces.push({ piece: m, data });
+        includeTrackSurface(data);
         const geo = new BufferGeometry();
         geo.setAttribute('position', new Float32BufferAttribute(data.positions, 3));
         geo.setAttribute('uv', new Float32BufferAttribute(data.uv, 2));
@@ -8448,6 +8469,8 @@ export function buildStandScene(frame, primitives) {
         return sampler ? sampler.sampleY(x, zM) : DEFAULT_ELEVATION_M;
       };
       const layer = buildPathsRoadLayer(pathsRoadLayout, pathsRoadAssets, terrainAt, dynamicGeometries);
+      includeTrackSurface(layer.buffers.road);
+      includeTrackSurface(layer.buffers.path);
       // Playtest fix: the shared-edge corridor between the two plots is the central extraction rack. It keeps the corridor
       // geometry, seams and ground contact built above, but is drawn as rack earth (ground pack overlay: humus / needle
       // litter, two wheel ruts), never with the grey gravel material; gravel is drawn only on the outside access road.
@@ -8493,6 +8516,9 @@ export function buildStandScene(frame, primitives) {
         drawnRunsM: pathsRoadLayout.road.modules.filter((m) => m.clear).map((m) => [Number(m.s0M.toFixed(3)), Number(m.s1M.toFixed(3))]) };
     }
   }
+
+  const trackHeightAt = createTriangleHeightQuery(trackTriangles);
+  for (const trace of traceBorders) trace(trackHeightAt);
 
   const billboardLayer = createBillboardLayer(billboards, occluders, primitives, rootGroup, meshCatalog, dynamicGeometries);
   // Ranked competitor badges 1-5 above the competing neighbours' crowns (never picked; disposed with this build).
