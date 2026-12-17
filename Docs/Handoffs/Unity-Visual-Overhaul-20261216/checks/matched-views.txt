@@ -1,0 +1,11 @@
+Camera poses identical to the fresh baseline.
+Eight captures identical across three initial runs and three Windows build source runs.
+Build source 4870656709b4cf89520326bc0ff90087b670e35a
+131dd23dec31d729ebb3494341aff8b6768b40ba02b5cc840c079fedc704c54f  01-stand.png
+98d246b8a5e4f5ceb8b1dd7217752eaa10ded8ad8603582e54c3f2cd22ebb572  02-canopy.png
+77f87cc22bed20dd5ad51b9c92f7fcc0e5f600d84a09e848372272c021ff608b  03-floor.png
+44d4f8bf5c1a6897942d04ad19bb431156ed7d907e60ad27ef9c4ba02565dd13  04-edge.png
+9962363caa6e40d077c8503e7870bc2af596d28c56da8880e203bfc50ae12fa7  05-bark.png
+2cafc7dbebaa4bf88fa9ffa95c27cae5886733b72c155d2200e93d341367971f  07-interior.png
+9d41cfa82f2280446c27e182d5811c7113a83b15aced8c61fde3d8be38eef2ae  09-gate.png
+0fdc6c2a8ac15d77c8bf8fdbafdb9e85ef1ea67ef060b71e6d1eafcf60539215  10-edge-out.png

@@ -1,0 +1,27 @@
+PASS pinned Editor with graphics
+PASS normal startup
+PASS fresh walking scene
+PASS Enlarged80 with 1344 stems
+GPU NVIDIA GeForce GTX 980M Vulkan quality=PC vSync=0 target=-1
+WORLD A0E0B2A51CC9274A
+MODELS SS_Plantation_FirstThinning_02=538 SS_Plantation_Pole_02=806
+SUBJECT P0910 height=11.9738951 dbh=15.5670033 crown=2.13004065
+PASS pose 01-stand
+PASS pose 02-canopy
+PASS pose 03-floor
+PASS pose 04-edge
+PASS pose 05-bark
+PASS pose 06-headland
+PASS pose 07-interior
+PASS pose 08-clearing
+PASS road to south entrance
+PASS pose 09-gate
+PASS pose 10-edge-out
+PASS pose 11-shade
+PASS path one URP camera render per measured and warmup frame
+TIMING path n=180 mean=14.08ms median=13.04ms p95=22.57ms fps=71.0
+PASS crowns one URP camera render per measured and warmup frame
+TIMING crowns n=180 mean=12.56ms median=11.56ms p95=19.32ms fps=79.6
+PASS edge one URP camera render per measured and warmup frame
+TIMING edge n=180 mean=18.26ms median=16.92ms p95=27.06ms fps=54.8
+PASS no Play Mode errors

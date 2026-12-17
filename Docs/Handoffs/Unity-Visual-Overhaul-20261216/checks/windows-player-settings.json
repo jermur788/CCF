@@ -1,0 +1,15 @@
+{
+  "Build": "CCF-S1-20261217-B05-4870656",
+  "Git": "4870656709b4cf89520326bc0ff90087b670e35a",
+  "Services": {
+    "EnableUnityConnect": false,
+    "EnablePerformanceReporting": false,
+    "EnableAnalytics": false,
+    "EnableCrashReporting": false,
+    "EnableInsights": false
+  },
+  "Development": false,
+  "AllowDebugging": false,
+  "Runtime": "mono",
+  "Ruleset": "Minimal"
+}

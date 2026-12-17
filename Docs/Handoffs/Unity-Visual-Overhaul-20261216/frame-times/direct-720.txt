@@ -1,0 +1,7 @@
+CCF-S1-20261217-L02-d14192a-SMOKE d14192aeefdc0fa664a5fc22716cb2822ebc2f83
+LinuxPlayer Vulkan NVIDIA GeForce GTX 980M
+1280x720 quality=PC vSync=0 target=-1 world=A0E0B2A51CC9274A
+TIMING path n=180 mean=15.50ms p95=22.71ms fps=64.5
+TIMING crowns n=180 mean=16.84ms p95=24.88ms fps=59.4
+TIMING edge n=180 mean=17.97ms p95=27.76ms fps=55.7
+TIMING walk n=586 mean=14.95ms p95=22.10ms fps=66.9

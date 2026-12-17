@@ -1,0 +1,14 @@
+--- a/Tools/Verification/ScenarioOnePruningVerification.cs
++++ b/Tools/Verification/ScenarioOnePruningVerification.cs
+@@ -138,7 +138,11 @@
+         legacy.version = 9;
+         legacy.regenerationModel = RegenerationModel.Legacy;
+         legacy.growthModel = GrowthModel.Legacy;
++        // A v9 save predates Scenario One (v10) and the storm model (v19).
++        legacy.scenarioOne = null;
++        legacy.stormModel = StormModel.None;
+         File.WriteAllText(savePath, JsonUtility.ToJson(legacy));
++        Check(saves.CanLoad(out string reason), "v9 fixture rejected: " + reason);
+         saves.Load();
+         yield return null;
+         Check(orderTarget.PruningLifts == 0 && orderTarget.CrownBaseHeightM == 0f,

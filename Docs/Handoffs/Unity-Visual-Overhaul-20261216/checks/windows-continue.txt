@@ -1,0 +1,18 @@
+Second launch of the unmodified Windows ZIP. Wine 9.0, OpenGL renderer via llvmpipe. No performance inference.
+PASS Initialize engine version: 6000.6.0f1 (f7f8ed4d1e24)
+PASS Forcing GfxDevice: Direct3D 11
+PASS CCF_BUILD_ID CCF-S1-20261217-B05-4870656 git=4870656709b4cf89520326bc0ff90087b670e35a
+PASS CCF_STARTUP_SCREEN_OPEN continueAvailable=True
+PASS CCF_STARTUP_CONTINUE
+PASS Input System module state changed to: Shutdown.
+PASS game process returned 0 after window close
+PASS no managed exception, missing method, font failure, shader compile error or crash marker.
+PASS unchanged save SHA-256 6358110b6255dc826fef1bf7f3d1189c80aeda4a343b379b3a525d1c75bbf0d3
+
+Original Windows Player screenshots in this handoff
+fb8d8fd0690d556fceb80bc1efc749a8a7514d7546aec9eae4904056ead20151  windows/title.png
+172715c20bbb91c5d41b5a66fe09f55870887d46d9f0af5e0e44fa310e59e55e  windows/vulkan-forest.png
+03b74973872ae39a0c28fc63885c477c4184443d3027c7fa221b40332d7327b2  windows/save.png
+20b68ef7e8030f7ae09fbb4ad33e78291f9067cd397e6fd3cbe4bf75def7a6e8  windows/f10.png
+6c49210977cc35cae9c7cd1dacf11770e9d6e15a022b44b62d6f85cffd333694  windows/opengl-continue.png
+WINDOWS_WINE_CONTINUE_PASS

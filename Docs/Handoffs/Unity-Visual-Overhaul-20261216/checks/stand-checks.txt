@@ -1,0 +1,176 @@
+Extracted Unity log markers. The original harness failures are included.
+The legacy log label "v20 Enlarged80 save" describes geometry support. The rerun asserted v24.
+
+habitat-release
+Game revision d14192aeefdc0fa664a5fc22716cb2822ebc2f83
+Harness ScenarioHabitatPresentationVerification.cs SHA-256 d22d62f71c2b3050a6b843cf6999e16a076e6893532996834bcb1a95fc383fab
+Editor exit 0
+SCENARIO_HABITAT_PRESENTATION_VERIFY_PASS
+
+headland-release
+Game revision d14192aeefdc0fa664a5fc22716cb2822ebc2f83
+Harness RackV2HeadlandQualification.cs SHA-256 cb82086c4c25f8b3245b2f52efebf29a76c6f0a741d42ed3d9a4cbcb6b07868d
+Editor exit 0
+HEADLAND_CHECK scene components exist
+HEADLAND_CHECK fresh model 1 identity
+HEADLAND_CHECK fresh model 1 has 1344 living stems
+HEADLAND_CHECK 42 qualified baseline stems absent
+HEADLAND_CHECK 42 qualified replacement stems present
+HEADLAND_CHECK all starting stems clear guarded route
+HEADLAND_CHECK model 1 route surface exists without collider
+HEADLAND_CHECK rack entrance PO0203 reachable from headland
+HEADLAND_CHECK rack entrance PO1204 reachable from headland
+HEADLAND_CHECK rack entrance PO2003 reachable from headland
+HEADLAND_CHECK rack entrance PO2803 reachable from headland
+HEADLAND_CHECK rack entrance PO3803 reachable from headland
+HEADLAND_CHECK route collider clearance 0/0
+HEADLAND_CHECK route collider clearance 0/1
+HEADLAND_CHECK route collider clearance 0/2
+HEADLAND_CHECK route collider clearance 0/3
+HEADLAND_CHECK route collider clearance 0/4
+HEADLAND_CHECK route collider clearance 0/5
+HEADLAND_CHECK route collider clearance 0/6
+HEADLAND_CHECK route collider clearance 0/7
+HEADLAND_CHECK route collider clearance 0/8
+HEADLAND_CHECK route collider clearance 0/9
+HEADLAND_CHECK route collider clearance 0/10
+HEADLAND_CHECK route collider clearance 0/11
+HEADLAND_CHECK route collider clearance 0/12
+HEADLAND_CHECK route collider clearance 0/13
+HEADLAND_CHECK route collider clearance 0/14
+HEADLAND_CHECK route collider clearance 0/15
+HEADLAND_CHECK route collider clearance 0/16
+HEADLAND_CHECK route collider clearance 0/17
+HEADLAND_CHECK route collider clearance 0/18
+HEADLAND_CHECK route collider clearance 0/19
+HEADLAND_CHECK route collider clearance 0/20
+HEADLAND_CHECK route collider clearance 0/21
+HEADLAND_CHECK route collider clearance 0/22
+HEADLAND_CHECK route collider clearance 0/23
+HEADLAND_CHECK route collider clearance 0/24
+HEADLAND_CHECK route collider clearance 0/25
+HEADLAND_CHECK route collider clearance 0/26
+HEADLAND_CHECK route collider clearance 0/27
+HEADLAND_CHECK route collider clearance 0/28
+HEADLAND_CHECK route collider clearance 0/29
+HEADLAND_CHECK route collider clearance 0/30
+HEADLAND_CHECK route collider clearance 0/31
+HEADLAND_CHECK route collider clearance 0/32
+HEADLAND_CHECK route collider clearance 0/33
+HEADLAND_CHECK route collider clearance 1/0
+HEADLAND_CHECK route collider clearance 1/1
+HEADLAND_CHECK route collider clearance 1/2
+HEADLAND_CHECK route collider clearance 1/3
+HEADLAND_CHECK route collider clearance 1/4
+HEADLAND_CHECK route collider clearance 1/5
+HEADLAND_CHECK route collider clearance 1/6
+HEADLAND_CHECK route collider clearance 1/7
+HEADLAND_CHECK route collider clearance 1/8
+HEADLAND_CHECK route collider clearance 1/9
+HEADLAND_CHECK route collider clearance 1/10
+HEADLAND_CHECK route collider clearance 1/11
+HEADLAND_CHECK route collider clearance 1/12
+HEADLAND_CHECK route collider clearance 1/13
+HEADLAND_CHECK route collider clearance 1/14
+HEADLAND_CHECK route collider clearance 1/15
+HEADLAND_CHECK route collider clearance 1/16
+HEADLAND_CHECK route collider clearance 1/17
+HEADLAND_CHECK route collider clearance 1/18
+HEADLAND_CHECK route collider clearance 1/19
+HEADLAND_CHECK route collider clearance 1/20
+HEADLAND_CHECK route collider clearance 1/21
+HEADLAND_CHECK route collider clearance 1/22
+HEADLAND_CHECK route collider clearance 1/23
+HEADLAND_CHECK route collider clearance 1/24
+HEADLAND_CHECK route collider clearance 1/25
+HEADLAND_CHECK route collider clearance 1/26
+HEADLAND_CHECK route collider clearance 1/27
+HEADLAND_CHECK route collider clearance 1/28
+HEADLAND_CHECK route collider clearance 1/29
+HEADLAND_CHECK route collider clearance 1/30
+HEADLAND_CHECK route collider clearance 1/31
+HEADLAND_CHECK route collider clearance 1/32
+HEADLAND_CHECK route collider clearance 1/33
+HEADLAND_CHECK route collider clearance 1/34
+HEADLAND_CHECK route collider clearance 1/35
+HEADLAND_CHECK route collider clearance 1/36
+HEADLAND_CHECK route collider clearance 1/37
+HEADLAND_CHECK route collider clearance 1/38
+HEADLAND_CHECK route collider clearance 1/39
+HEADLAND_CHECK route collider clearance 1/40
+HEADLAND_CHECK route collider clearance 1/41
+HEADLAND_CHECK route collider clearance 1/42
+HEADLAND_CHECK route collider clearance 1/43
+HEADLAND_CHECK route collider clearance 1/44
+HEADLAND_CHECK route collider clearance 1/45
+HEADLAND_CHECK route collider clearance 1/46
+HEADLAND_CHECK route collider clearance 1/47
+HEADLAND_CHECK route collider clearance 1/48
+HEADLAND_CHECK route collider clearance 1/49
+HEADLAND_CHECK route collider clearance 1/50
+HEADLAND_CHECK route collider clearance 1/51
+HEADLAND_CHECK route collider clearance 1/52
+HEADLAND_CHECK route collider clearance 1/53
+HEADLAND_CHECK route collider clearance 1/54
+HEADLAND_CHECK route collider clearance 1/55
+HEADLAND_CHECK route collider clearance 1/56
+HEADLAND_CHECK route collider clearance 1/57
+HEADLAND_CHECK route collider clearance 1/58
+HEADLAND_CHECK route collider clearance 1/59
+HEADLAND_CHECK route collider clearance 1/60
+HEADLAND_CHECK route collider clearance 1/61
+HEADLAND_CHECK route collider clearance 1/62
+HEADLAND_CHECK route collider clearance 1/63
+HEADLAND_CHECK route collider clearance 1/64
+HEADLAND_CHECK route collider clearance 1/65
+HEADLAND_CHECK route collider clearance 1/66
+HEADLAND_CHECK route collider clearance 1/67
+HEADLAND_CHECK route collider clearance 1/68
+HEADLAND_CHECK route collider clearance 1/69
+HEADLAND_CHECK route collider clearance 1/70
+HEADLAND_CHECK model 1 save load accepted
+HEADLAND_CHECK model 1 load retains IDs and presentation
+HEADLAND_CHECK fresh model 0 historical omission set
+HEADLAND_CHECK model 0 has no V2 surface
+HEADLAND_CHECK v20 legacy save load accepted
+HEADLAND_CHECK v20 legacy load remains historical
+HEADLAND_CHECK legacy re-save stays model 0
+HEADLAND_QUALIFICATION_PASS checks=124
+
+enlarged-release
+Game revision d14192aeefdc0fa664a5fc22716cb2822ebc2f83
+Harness Enlarged80Verification.cs SHA-256 91ef33843a319567600e4d9c9878721ab13bd18941786ecda7eea33197da9ae2
+Editor exit 1
+ENLARGED80_VERIFY_FAIL: System.InvalidOperationException: an Enlarged80 capture is v23 + geometry 1
+
+enlarged-v24-release
+Game revision d14192aeefdc0fa664a5fc22716cb2822ebc2f83
+Harness Enlarged80Verification.cs SHA-256 f64330c60f6216761937f510cacaee6fc965398f582b5b9bc54cabd6392360ae
+Editor exit 0
+ENLARGED80_CHECK policy Enlarged80, 80 x 80 m, 256 cells, ground/ridges/camera at the new property, texture density preserved
+ENLARGED80_CHECK 1,344 trees = 336 core + 1,008 outer, 2,100 stems/ha, age 20, all inside the 80 m property, clear of path/clearing/start/sites (closest pair 0.9678 m)
+ENLARGED80_CHECK core preserved: 335/336 IDs and exact positions (the track approach clears P0009 and the mortality budget restores P0600); 181 interior trees keep their DBH; 17 former edge-ring trees change DBH by mean -1.7647 cm (obsolete edge biology removed)
+ENLARGED80_CHECK deterministic enlarged starting world; ENLARGED80_START_WORLD_CURRENT_HASH 94589C749852F359
+ENLARGED80_CHECK edge bands 0.2701/0.1674/0.5625 (>8 m 0.6421); no density/spacing/DBH/competition/light step at the former +-20 m boundary
+ENLARGED80_CHECK construction sites remain unavailable: no frames, no solid colliders
+ENLARGED80_CHECK v20 Enlarged80 save: validates, loads over a Legacy40 world, restores 80 m geometry, 256 cells, 1,344 trees and the exact world
+ENLARGED80_CHECK v19 Legacy40 save into an Enlarged80 world: Legacy40 grid and ground restored, 336 trees, cell 4 at (2.5, -17.5)
+ENLARGED80_CHECK deterministic continuation across save/load; ENLARGED80_YEAR3_CURRENT_HASH 92F9635566BF6AFE
+ENLARGED80_CHECK Reference preview from Enlarged80: frozen 40 m archive at original positions; exact 80 m world restored
+ENLARGED80_CHECK Stand Map builds 256 cells; labels A-P x 1-16; waypoints map to the correct world locations
+ENLARGED80_CHECK first-cycle intervention in two separated areas: ordering concentrated > selective >= dense interior (modelled relative light 1 > 0.0073 >= 0.0048; property-edge 0.0013)
+ENLARGED80_VERIFY_PASS checks=12
+
+pruning-release
+Game revision d14192aeefdc0fa664a5fc22716cb2822ebc2f83
+Harness ScenarioOnePruningVerification.cs SHA-256 d15b70423f7fa2ca05ac6439f5bcd0e912a95c17e38cde99b233d4e5bcbc6e37
+Editor exit 1
+Save rejected before loading: a save older than version 22 cannot carry objective achievement history. The current forest was not changed.
+SCENARIO_ONE_PRUNING_VERIFY_FAIL: System.InvalidOperationException: version-9 migration kept pruning history
+
+pruning-v9-release
+Game revision d14192aeefdc0fa664a5fc22716cb2822ebc2f83
+Harness ScenarioOnePruningVerification.cs SHA-256 e8b1cfc8726ca1ca1fafe5c439142fba6b16bdf4ad9a8acefc2714019bfd66fe
+Editor exit 0
+SCENARIO_ONE_PRUNING_DETAIL tree=P0001 lifts=1 crownBefore=2.227 crownAfter=1.938 cost=975
+SCENARIO_ONE_PRUNING_VERIFY_PASS

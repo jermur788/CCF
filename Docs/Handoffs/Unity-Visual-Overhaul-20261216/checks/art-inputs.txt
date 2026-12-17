@@ -1,0 +1,10 @@
+PASS trees 14 source and copy pairs
+PASS floor 8 source and copy pairs
+PASS banks 14 source and copy pairs
+PASS moss 2 source and copy pairs
+PASS broadleaves 4 source and copy pairs
+PASS earlysprays 1 source and copy pairs
+PASS 13 CC0 archive checksums and source links
+PASS sky HDR online source and copy hash
+PASS 44 direct and converted files from 38 distinct inputs
+PASS all tree, border and floor materials support instancing and all metadata files exist

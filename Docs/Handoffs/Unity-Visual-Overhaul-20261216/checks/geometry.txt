@@ -1,0 +1,7 @@
+sitka-spruce-interior-pass7.glb 1050c33761ba5ccf500eb4960bea82f9a4dff509d43b11a996de370b8ce4524c
+sitka-spruce-edge-pass7.glb 02c5d8c18fc208bd4b7f12c9c7c2fe798598d34655773c0d89a20301cee0d6a7
+sitka-spruce-open-pass7.glb 8e3e6ffac2aa32f139c745a106469f2b25f1210f09675660b2dac1827f0625b0
+Maximum absolute errors over 1344 live records, LOD0
+Height 0.0024 mm, crown radius 0.0010 mm, mean DBH 0.6968 mm (0.363%)
+Maximum natural stem-centre offset at breast height 20.53 mm
+WOODLAND_GEOMETRY_PASS

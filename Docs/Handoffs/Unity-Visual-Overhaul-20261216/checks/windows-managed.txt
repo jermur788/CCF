@@ -1,0 +1,22 @@
+CCF-S1-20261217-B05-4870656 4870656709b4cf89520326bc0ff90087b670e35a
+72 managed assemblies. Filenames agree with identities. All references resolve.
+No test, diagnostic, Editor or reporting assembly. No direct analytics dependency in Assembly-CSharp.
+Unity data types are in UnityEngine.UnityAnalyticsCommonModule.dll
+SHA-256 0f88063d84f5b903a3f4cbc37fcf8d55180de242b459fd37901d9e86dd50412b
+36 constructors and 31 creation methods. No other methods or native imports.
+All 13 external member references are constructors.
+Referenced assemblies UnityEngine.ScriptingModule, UnityEngine.CoreModule, mscorlib
+Unity session and settings callbacks are in UnityEngine.UnityAnalyticsModule.dll
+SHA-256 b50461d6f5b3cbb6261cf6b20b545beaa5585f28d1b765f6b37a1eec047374e9
+28 methods. Constructors, settings and session callbacks and delegate management only.
+23 external member references. No native imports or methods to initialise, send events or upload reports.
+Referenced assemblies UnityEngine.ScriptingModule, Unity.Scripting, UnityEngine.CoreModule, UnityEngine.UnityAnalyticsCommonModule, mscorlib, System
+Referenced by UnityEngine
+Adaptive Performance startup and descriptor callbacks preserved.
+Four Collections test metadata entries remain in the Unity startup index. No matching DLL or managed dependency.
+Windows Mono. Standard Minimal managed stripping without any extra linker arguments.
+All five Player service flags disabled. Analytics startup disabled at build time.
+Native UnityCrashHandler64.exe present. Upload disabled in build.
+Two pre-existing project types have diagnostic or test words in their names.
+RegenerationDiagnostics and MixedSpeciesTestStand remain part of the project assembly.
+WOODLAND_MANAGED_AUDIT_PASS

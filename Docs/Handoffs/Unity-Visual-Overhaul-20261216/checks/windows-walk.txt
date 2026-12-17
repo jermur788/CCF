@@ -1,0 +1,30 @@
+Windows Player compatibility check. Wine 9.0, Linux, isolated display and save profile.
+This is not a native Windows performance measurement.
+ZIP identity CCF-S1-20261217-B05-4870656 4870656709b4cf89520326bc0ff90087b670e35a
+PASS Initialize engine version: 6000.6.0f1 (f7f8ed4d1e24)
+PASS Forcing GfxDevice: Direct3D 11
+PASS CCF_BUILD_ID CCF-S1-20261217-B05-4870656 git=4870656709b4cf89520326bc0ff90087b670e35a
+PASS CCF_STARTUP_SCREEN_OPEN continueAvailable=False
+PASS CCF_STARTUP_NEW_SCENARIO geometry=Enlarged80 year=0
+PASS CCF_SESSION_NORMAL_QUIT
+PASS Input System module state changed to: Shutdown.
+PASS no managed exception, missing method, font failure, shader compile error or crash marker.
+PASS exit code 0
+PASS all 158 extracted files still match manifest after the walk.
+PASS isolated F5 save. Year 0 format 24 trees 1344 mark P1710
+Test save SHA-256 6358110b6255dc826fef1bf7f3d1189c80aeda4a343b379b3a525d1c75bbf0d3
+Screen captures retained with private evidence
+fb8d8fd0690d556fceb80bc1efc749a8a7514d7546aec9eae4904056ead20151 startup.png
+01fa079f03b57d3b14855db6cb0149ae9e2f92b5dc63bcb2dec3c38af3f43553 start.png
+172715c20bbb91c5d41b5a66fe09f55870887d46d9f0af5e0e44fa310e59e55e forest.png
+96435ac05c64b32998b08532bacac13c086db784d35121002dfcdeb41991be0e walk.png
+d4cf588b4b5828d7ca47564cea159bb002bcc22b4e385a0171b724ce6062954e inspect.png
+a1ad4c13eec5e0cdd650c88fa5f3d837796622156dc594af0715ec3bd0398604 marked.png
+03b74973872ae39a0c28fc63885c477c4184443d3027c7fa221b40332d7327b2 saved.png
+1759f39d96a7adeef4e6956fca12376ef196caf8e5a6425954439353209f9ded crop.png
+b9e2d8a4828ef6031e41641bfd1f09f804a9933e74f3dcfb2638b1faf0350c28 reload.png
+20b68ef7e8030f7ae09fbb4ad33e78291f9067cd397e6fd3cbe4bf75def7a6e8 menu.png
+ef9214093bd4bc444108afb33a3ad31657af5b4a2cffb625e4930fc60ae1be91 resumed.png
+13032ba5d2d453d67d2b31d0cc4c067f19a4862b793e1db81958b3f894b65552 strafe.png
+8ebccd1772d7eb2564f5d5221bd24463e201bacd4255ee43c6de13e8877c13b3 menu-confirm.png
+WINDOWS_WINE_WALK_PASS

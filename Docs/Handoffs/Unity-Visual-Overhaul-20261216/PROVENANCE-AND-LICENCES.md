@@ -2,15 +2,24 @@
 
 ## Scope and authority
 
-The owner confirmed for this sprint that CCF owns or controls the original art and authorises commercial use in the CCF game. This covers the privately held CCF workshop art and original project art. Copyright stays with its existing holder. There is no grant to publish raw assets, relicense them or make a public release. The older [private build audit](../../Verification/S1B/RightsAudit.md) is historical evidence for a different build. The new confirmation applies only to original CCF work.
+The owner confirmed for this sprint that CCF owns or controls the original art and authorises commercial use in the CCF game. This covers the privately held CCF workshop art and original project art. Copyright stays with its existing holder. The grant covers use in the game. It does not authorise publishing raw assets, relicensing them or releasing this candidate to the public. The older [private build audit](../../Verification/S1B/RightsAudit.md) is historical evidence for a different build. The new confirmation applies only to original CCF work.
 
 The file ledger uses portable paths below the workshop or repository root. Private offline originals have no public URL. Each entry points to its actual pack and file. Sources are read-only. Source SHA-256 values refer to the unmodified exports or archive members, before Unity conversion. No third-party model site, share-alike or non-commercial art is used.
+
+## File register for the Windows candidate
+
+[ART-FILES.csv](ART-FILES.csv) is part of this licence log. It records every project art or UI source identified in the single-scene packing report, the six locally installed Starter assets and the inputs used by the upgrade. It gives the project path, the source IDs from this document, the byte count, the SHA-256 of the file Unity imported and whether Unity named that path in the report. An entry marked `no` can still be an import dependency, such as a prefab flattened into a scene. For the release there are 1,313 ledger rows, 1,311 of which appear by name. The two other rows cover the Starter mushroom prefab and the original font notice. The ZIP lists its own runtime payload in `package-manifest.json`.
+
+The input tables below give the original export or archive member and its checksum. Repeated GLB hashes identify distance variants from the same source. The same 38 distinct direct inputs account for 44 of the 70 files added under [WoodlandUpgrade](../../../Assets/ForestPrototype/Art/WoodlandUpgrade/). The other 26 are two shaders, fourteen materials and ten prefabs. Unity metadata accompanies these files. The sources of the combined bank atlases are listed separately.
+
+The existing [Section Five art](../../../Assets/ForestPrototype/Art/SectionFive/) and the [forestry prefabs](../../../Assets/ForestPrototype/Prefabs/Forestry/) supply the older tree forms, fern and bramble meshes, grass, herbs, cut surfaces, regeneration and decay stages under the CCF grant. The floor uses the existing soil image at track level. The HUD uses the existing Liberation Serif file under the terms below. Unity engine modules and package code retain the licences and third-party notices shipped with the Player. No other external art entered this pass.
 
 ## Source register
 
 | ID | Source and URL | Licence and use |
 | --- | --- | --- |
 | CCF | Original project art at `bdeb6a324acaf4129c10fb0846faac8b64974360` in [Assets/ForestPrototype](../../../Assets/ForestPrototype/), and original workshop exports identified below | Owner-controlled. Commercial use in CCF authorised. No public asset URL or new source distribution right. |
+| Woodland | [CCF Unity bindings and conversion tools](../../../Tools/Build/Woodland/) and [woodland shaders](../../../Assets/ForestPrototype/Art/WoodlandUpgrade/Shaders/) on this branch | CCF game integration. The materials and prefabs use the separately identified inputs. The shaders use the installed Unity URP 17.6 Lit includes. Unity package terms and notices accompany the Player. |
 | Sitka 7 | Offline `sitka-spruce-pass7-browser/exports/`. Check `SHA256SUMS.txt`, `../reports/PROVENANCE-AND-LICENCES.md` and `SITKA-PASS7-REPORT.md` in that reports directory. | Original CCF. Interior, edge and open forms. The full-detail FBXs are format conversions. The two lower levels retain subsets of intact sprays with reduced supporting wood. Linear vertex colours and soil pivots retained. Shared needle colour and normal PNGs are byte copies. |
 | Oak 5 | Offline `sessile-oak-pass5-browser/exports/`. Checked against `SHA256SUMS.txt` and `../reports/PROVENANCE-AND-LICENCES.md`. | Original CCF under the commercial grant. Bark colour and normal on the existing oak models. |
 | Beech 5 | Offline `european-beech-pass5-browser/exports/`. Checked against `SHA256SUMS.txt` and `../reports/PROVENANCE-AND-LICENCES.md`. | Original CCF under the commercial grant. Bark colour and normal on the existing beech models. |
@@ -104,11 +113,11 @@ All the following [ambientCG](https://docs.ambientcg.com/license/) inputs are [C
 | [Rock046S](https://ambientcg.com/view?id=Rock046S) | [Rock046S_2K-JPG.zip](https://ambientcg.com/get?file=Rock046S_2K-JPG.zip) | `1a643f129a66563ab5bc7d8fc19106a1b4c7c1d5f4a86209d34d9a63c3899672` | weathered grey limestone fieldstones (stone band, left half) |
 | [Rock012](https://ambientcg.com/view?id=Rock012) | [Rock012_2K-JPG.zip](https://ambientcg.com/get?file=Rock012_2K-JPG.zip) | `ad81d9d1eb54878012bb54ea20a20aeae3b8000d5e3ad5b2b25d3f8b12f476ba` | dark grey-brown shale fieldstones (stone band, right half) |
 | [Bark006](https://ambientcg.com/view?id=Bark006) | [Bark006_2K-JPG.zip](https://ambientcg.com/get?file=Bark006_2K-JPG.zip) | `7f83e28d86b8526ae52ead233311e5b8e900273b50527f06895aee917d632410` | bark strip for the thorn stems. Darkened, lichen orange reduced. |
-| [LeafSet001](https://ambientcg.com/view?id=LeafSet001) | [LeafSet001_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet001_2K-JPG.zip) | `26b43318e64ae442241f396309e78ee772dac53577bd92edc450d294b46ae9ba` | photo surface (colour, veins, normal) inside the modelled hawthorn leaf outline; blackthorn leaves |
+| [LeafSet001](https://ambientcg.com/view?id=LeafSet001) | [LeafSet001_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet001_2K-JPG.zip) | `26b43318e64ae442241f396309e78ee772dac53577bd92edc450d294b46ae9ba` | photo surface (colour, veins, normal) inside the modelled hawthorn leaf outline and on blackthorn leaves |
 | [LeafSet002](https://ambientcg.com/view?id=LeafSet002) | [LeafSet002_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet002_2K-JPG.zip) | `70e4803679df2f74803feb23be1f8777f0cc590cce64f5aeddbf4c9376a3a223` | small-leaved sprigs in blackthorn spray B |
-| [LeafSet014](https://ambientcg.com/view?id=LeafSet014) | [LeafSet014_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet014_2K-JPG.zip) | `8065d616032cc3a2dfa7ff40ba716e483b7fc854ae8c8f03fa95ada2cb7fccc6` | hazel spray; bramble leaflets (palmate 3/5 compound leaves) |
+| [LeafSet014](https://ambientcg.com/view?id=LeafSet014) | [LeafSet014_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet014_2K-JPG.zip) | `8065d616032cc3a2dfa7ff40ba716e483b7fc854ae8c8f03fa95ada2cb7fccc6` | hazel spray and bramble leaflets (palmate 3/5 compound leaves) |
 | [LeafSet017](https://ambientcg.com/view?id=LeafSet017) | [LeafSet017_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet017_2K-JPG.zip) | `33a80b2ea270fa14db3b423c59cb339eb1d52b76e889d707d5f1bfa887650f4b` | ivy clusters |
-| [LeafSet013](https://ambientcg.com/view?id=LeafSet013) | [LeafSet013_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet013_2K-JPG.zip) | `04ecfc83fc719dffda3620b47c0cc43b602efbc709106494612807df28501546` | hart's-tongue strap fronds; pinnae of the pinnate fern |
+| [LeafSet013](https://ambientcg.com/view?id=LeafSet013) | [LeafSet013_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet013_2K-JPG.zip) | `04ecfc83fc719dffda3620b47c0cc43b602efbc709106494612807df28501546` | hart's-tongue strap fronds and pinnae of the pinnate fern |
 | [Foliage001](https://ambientcg.com/view?id=Foliage001) | [Foliage001_2K-JPG.zip](https://ambientcg.com/get?file=Foliage001_2K-JPG.zip) | `3a617bfe6abd5bcb4add69fad928e48371d02b9717802ddffbd95a9c44001c7d` | grass blades (green and straw-coloured dead blades) |
 
 ### Moss input files
@@ -134,3 +143,14 @@ All the following [ambientCG](https://docs.ambientcg.com/license/) inputs are [C
 | `Sitka/EarlySprays.png` | `Assets/ForestPrototype/Art/Trees/Sitka_Mature_01/Textures/Sitka_Needles_Albedo.png` | `69671f60e7a2483bdbc36f8724c527a23aa33a223a655b329336efbf9e920049` | CCF |
 
 The earlier needle layout uses the byte copy above, with coverage preserved at 0.35 on its own importer. The later and pruned displays reuse the original [plantation spray sheet](../../../Assets/ForestPrototype/Art/SitkaPlantation02/Textures/Sitka_NeedleSprigs_BaseColorAlpha.png) directly, SHA-256 `596f2393bcda13d450d632b0e7840d96795ff784a9fc52942627495182d5e0c6`. This is original CCF art under the same grant. The 0.38 cutout matches its existing mip setting. The individually modelled oak and beech leaves use their existing CCF colours with Unity’s built-in white texture for full coverage.
+
+## Build tools and runtime notices
+
+These downloads are the build toolchain, separate from the art register. The Linux installation used the existing Unity entitlement under the [Unity Editor Software Terms](https://unity.com/legal/editor-terms-of-service/software). Both installers came from the [Unity 6000.6.0f1 release](https://unity.com/releases/editor/whats-new/6000.6.0f1), revision `f7f8ed4d1e24`. Their sizes and MD5 values matched that release's metadata.
+
+| Official component | Download size in bytes | Published MD5 |
+| --- | ---: | --- |
+| [Linux x86-64 Editor](https://download.unity3d.com/download_unity/f7f8ed4d1e24/LinuxEditorInstaller/Unity-6000.6.0f1.tar.xz) | 4,167,231,268 | `eaf2d0f5307e795a6e18f44810ab6bb4` |
+| [Windows Build Support (Mono)](https://download.unity3d.com/download_unity/f7f8ed4d1e24/MacEditorTargetInstaller/UnitySetup-Windows-Mono-Support-for-Editor-6000.6.0f1.pkg) | 377,207,377 | `11e8465649f14cba2c7b3627d1d81f70` |
+
+The Windows ZIP carries the [Unity Player notice](../../../Tools/Build/S1B/Notices/UnityPlayer-Windows-Mono-6000.6.0f1.pdf) and notices supplied by the [pinned packages](../../../Packages/packages-lock.json). The packager also keeps notices for installed Editor-only packages. A package notice does not mean that its assembly ships. Source archives, Unity installation files and the local entitlement stay outside the ZIP.
