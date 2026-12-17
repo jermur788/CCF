@@ -1,0 +1,18 @@
+Unmodified B06 ZIP under Wine 9.0, Direct3D 11 through Vulkan, private display and save profile.
+Compatibility check only. Not a native Windows or frame-rate result. Keyboard used for the menus.
+CCF-S1-20261217-B06-770b566 770b5668d4e679f5a0bfb2f232d392a6d61ec668
+PASS opening painting shown, then title, then the forest. No menu, map or tutorial.
+PASS M Tab O F1 B G P U T V J N R F pressed on foot. No older screen opened.
+PASS Esc opened the pause menu. The pointer was free and the view stayed still. Esc closed it and the mouse turned the view again.
+PASS F10 opened and closed the same menu.
+PASS X marked PO3220 for felling. F5 saved format 24 with 1344 trees and that one mark.
+PASS E opened the inspection card on PO3420 with [X] and [C] listed. V showed and hid more detail.
+PASS Esc over the card opened the menu and returned to the card.
+PASS C then X on PO3420 showed the Crop Tree band, then the felling disc. E closed the card.
+PASS Quit from the menu. CCF_SESSION_NORMAL_QUIT, exit code 0.
+PASS second launch started a fresh forest. F9 restored the saved mark. Quit, exit code 0.
+PASS save unchanged by the second launch. SHA-256 e9a2bfebad681a54cd7bcf95f549850186941fd11e98cdc06b38e07d1b6a1b2f
+PASS all 155 extracted files still match the manifest.
+PASS no exception, missing method, crash or shader compile error in the logs.
+NOT WORKING under Wine: mouse clicks on menu buttons, in B05 as well as in a B06 candidate.
+Wine logs "EnableMouseInPointer failed ... Call not implemented".

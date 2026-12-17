@@ -1,0 +1,6 @@
+Search of every file in the unpacked B06 ZIP, separate from the packaging tools.
+CCF-S1-20261217-B06-770b566 770b5668d4e679f5a0bfb2f232d392a6d61ec668
+Terms: both account and project IDs, the account name and its parts, the home, project, output and Editor folders.
+Forms: UTF-8 and UTF-16, both slash directions, any letter case. File names included.
+Files 156. Bytes 1334661971. Hits 0.
+The same search on B05 found both IDs, only in CCF_Data/globalgamemanagers, and no local paths.

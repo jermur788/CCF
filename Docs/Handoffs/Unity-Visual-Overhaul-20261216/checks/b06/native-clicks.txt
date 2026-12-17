@@ -1,0 +1,9 @@
+Native Linux Player built from the B06 source, Vulkan, private nested display and profile.
+CCF-S1-20261217-L06-770b566 770b5668d4e679f5a0bfb2f232d392a6d61ec668
+PASS the Linux build tool found no account ID or local path in the Player.
+PASS Esc opened the pause menu.
+PASS a mouse click on Controls opened the controls list. Esc went back.
+PASS a mouse click on Resume closed the menu and the mouse turned the view again.
+PASS a mouse click on Quit closed the game. CCF_SESSION_NORMAL_QUIT, exit code 0.
+NOTE on this nested display the window sometimes never appears and the game waits unseen.
+In eight launches each, that happened 7 times with the Player from d14192a, before this repair, and 6 times with a repair candidate.

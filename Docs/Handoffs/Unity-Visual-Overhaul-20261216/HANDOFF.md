@@ -1,8 +1,10 @@
 # Woodland walk · implementation handoff
 
+> **B06 replaces B05. Start with [the B06 repair note](B06-REPAIR.md).** B05 contains private account IDs and must not be shared. This page records the original art work and the B05 checks. Where it describes the title screen, the tutorial, the map or the Windows package, the repair note takes over.
+
 The biggest change is at head height. The rows have gaps between the lower branches, a shaded side you can see into, and bark with relief at arm’s length. [Compare the eight matched camera views](before-after/index.html). The same fresh stand now draws faster when looking up or across the headland. The straight track costs an extra 2.31 ms per frame in Play Mode.
 
-**Ready for private native Windows testing and independent review.** The feature and handoff are committed locally. The GitHub copy and integration are pending. Native Windows frame rates, colour and mouse input still need a Windows laptop.
+**B06 is ready for private native Windows testing and independent review.** The feature and handoff are committed locally. The GitHub copy and integration are pending. Native Windows frame rates, colour and mouse input still need a Windows laptop.
 
 | Record | Value |
 | --- | --- |
@@ -12,9 +14,9 @@ The biggest change is at head height. The rows have gaps between the lower branc
 | Base and context | `origin/main` at `bdeb6a324acaf4129c10fb0846faac8b64974360` |
 | Linux Player and first three Editor runs | `d14192aeefdc0fa664a5fc22716cb2822ebc2f83` |
 | Windows source and three further Editor runs | `4870656709b4cf89520326bc0ff90087b670e35a` |
-| Windows player | `CCF-S1-20261217-B05-4870656` · Windows x86-64, Mono, Unity 6000.6.0f1 |
-| Private deliverable | `CCF/Builds/Unity-Visual-Overhaul-20261216/CCF-S1-20261217-B05-4870656-Windows-x64.zip` plus the adjacent `.zip.sha256` |
-| ZIP SHA-256 | `37371bb038b6fa804872d1332e482e633dd75b25e0e3dce1a8195fe5a0f5e3c2` |
+| Windows player, withdrawn | `CCF-S1-20261217-B05-4870656` · Windows x86-64, Mono, Unity 6000.6.0f1 |
+| Withdrawn B05 ZIP | `CCF/Builds/Unity-Visual-Overhaul-20261216/CCF-S1-20261217-B05-4870656-Windows-x64.zip` plus the adjacent `.zip.sha256` |
+| B05 ZIP SHA-256 | `37371bb038b6fa804872d1332e482e633dd75b25e0e3dce1a8195fe5a0f5e3c2` |
 | Evidence root | `CCF/Verification/Unity-Visual-Overhaul-20261216/` on Files. The selected path-free evidence is attached here. |
 | Private review copy | `CCF/Bundles/Unity-Visual-Overhaul-20261216/woodland-review.bundle` on Files. The bundle requires the pinned base and includes the evidence revision. Keep it private. |
 | Handoff | `Docs/Handoffs/Unity-Visual-Overhaul-20261216/HANDOFF.md` · use `git log -1 --format=%H -- Docs/Handoffs/Unity-Visual-Overhaul-20261216/HANDOFF.md` for the evidence revision |
@@ -26,7 +28,7 @@ The Windows source differs from the measured game by four build or verification 
 1. Run the [ZIP check](REPRODUCE.md#verify-the-zip-first) and extract the complete package into its own folder. The ZIP is 577.6 MiB. Allow about 1.3 GiB for extraction.
 2. Follow the [five-minute walk](windows/TesterREADME.md). Check that the title, marks and F10 are readable. Compare the track, sky, needles and gate with the original PNGs at the same viewing angle. Start at 1280 × 720 for the closest match.
 3. Keep the existing forest safe. A second install can still use the same local save directory. A walk requires no save. Use an isolated profile for a save test.
-4. For an independent high-effort review, start a fresh Claude Opus 5.5 or Gemini 4 Neon thread at the handoff revision. Compare the pinned base with the build source. Prioritise trunk alignment and pruning, marks after reload, changes of detail in motion, older stand presentations, the asset register and native Windows behaviour. The reviewer should report findings against the build SHA. No independent review has been claimed.
+4. For an independent high-effort review, start a fresh thread on a model that is not Claude, because Claude made the B06 repair. Compare the pinned base with the B06 build source. Prioritise trunk alignment and pruning, marks after reload, changes of detail in motion, older stand presentations, the asset register and native Windows behaviour. The reviewer should report findings against the build SHA. No independent review has been claimed.
 
 ## What changed on the walk
 
@@ -121,13 +123,15 @@ Two additional historical scripts were already inconsistent with the pinned base
 
 ### Boundaries and storage
 
-All work is on a separate local feature branch and a dedicated worktree with its own Library. The project owner authorised temporary use of Files and an exclusive Unity lock there. Shared was used only as a read source. Existing unrelated changes in the coordination checkout were left alone. No origin branch was written by this task. No settings, packages, simulation equations, save schema, reference archives, lab files or project-context documents changed. Unity's routine importer rewrites were reviewed and restored outside the intended changes.
+All work is on a separate local feature branch and a dedicated worktree with its own Library. The project owner authorised temporary use of Files and an exclusive Unity lock there. Shared was used only as a read source. Existing unrelated changes in the coordination checkout were left alone. No origin branch was written by this task. Up to B05, no settings, packages, simulation equations, save schema, reference archives, lab files or project-context documents changed. Unity's routine importer rewrites were reviewed and restored outside the intended changes.
 
-The [handoff checksum list](SHA256SUMS) covers the original PNGs, proof files and measurements. The [guarded SHA-256 list](checks/unchanged.sha256) covers the original tree, ecology and save sources, reference data and key project files. Check from the repository root with `sha256sum --check Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/unchanged.sha256`. The intentional ForestTest Git blob change is `fdeb0f9c8f757549d3f2ae117be909b160bf565f` to `d46d300c0c9431b1ea3a43ad01c6d29984de04dd`. The scene comparison found twelve changed lighting and camera lines and the URP camera component with its reference.
+The [handoff checksum list](SHA256SUMS) covers the original PNGs, proof files and measurements. The [guarded SHA-256 list](checks/unchanged.sha256) covers the original tree, ecology and save sources, reference data and key project files. Its two package entries were updated for B06, which removed one package. Check from the repository root with `sha256sum --check Docs/Handoffs/Unity-Visual-Overhaul-20261216/checks/unchanged.sha256`. The intentional ForestTest Git blob change is `fdeb0f9c8f757549d3f2ae117be909b160bf565f` to `d46d300c0c9431b1ea3a43ad01c6d29984de04dd`. The scene comparison found twelve changed lighting and camera lines and the URP camera component with its reference.
 
 The first Editor import had an Editor Search startup exception. The isolated test profile disables indexing on startup. It is an untracked user preference. The clean baseline and final Play Mode runs had no errors. An unused URP terrain shader gave platform warnings. The ground uses the woodland shader and no Terrain component. The test scripts, generated script metadata, temporary build stamp and local save were absent from the source worktree at handoff.
 
 ## Windows package checks
+
+These are the B05 results. See [the repair note](B06-REPAIR.md#checks) for B06.
 
 [Build and archive](checks/windows-archive.txt) · [managed module audit](checks/windows-managed.txt) · [service settings](checks/windows-player-settings.json) · [Windows launch record](checks/windows-walk.txt) · [build instructions](REPRODUCE.md#standalone-timing-and-release)
 
@@ -142,7 +146,7 @@ The first Editor import had an Editor Search startup exception. The isolated tes
 
 The first Wine launch exposed empty text on panels when the default font could not load. The Windows-only fallback in [UiKit](../../../Assets/ForestPrototype/UI/UiKit.cs) reuses the already bundled Liberation Serif for the [forest interface](../../../Assets/ForestPrototype/UI/ScenarioOneUiRoot.cs) and [session menu](../../../Assets/ForestPrototype/UI/StandaloneSessionMenu.cs). B02 restored readable text.
 
-A further experiment in B03 requested engine module stripping. The archive passed static managed checks, then crashed in Mono before the title. The log identified missing Adaptive Performance initialisation and descriptor methods. The [Unity Windows Player settings](https://docs.unity.com/en-us/engine/6000.6/manual/platform-specific/windows/playersettings) distinguish IL2CPP engine stripping from managed stripping. The candidate uses **standard Minimal managed stripping**, keeps both startup methods and passes them through the build and archive checks. It has no custom linker switch. In B04 the menus were readable, but the older save notification still showed an empty box on Wine. [ForestHud](../../../Assets/ForestPrototype/ForestHud.cs) now also applies the existing fallback to the default IMGUI skin only in a Windows Player with a missing default font. Save files and the save controller are unchanged. Only B05 is for testing.
+A further experiment in B03 requested engine module stripping. The archive passed static managed checks, then crashed in Mono before the title. The log identified missing Adaptive Performance initialisation and descriptor methods. The [Unity Windows Player settings](https://docs.unity.com/en-us/engine/6000.6/manual/platform-specific/windows/playersettings) distinguish IL2CPP engine stripping from managed stripping. The candidate uses **standard Minimal managed stripping**, keeps both startup methods and passes them through the build and archive checks. It has no custom linker switch. In B04 the menus were readable, but the older save notification still showed an empty box on Wine. [ForestHud](../../../Assets/ForestPrototype/ForestHud.cs) now also applies the existing fallback to the default IMGUI skin only in a Windows Player with a missing default font. Save files and the save controller are unchanged. B05 was the candidate at the time. B06 has since replaced it.
 
 ### Walk in the delivered Windows executable
 

@@ -1,6 +1,6 @@
 # Reproduce the woodland checks
 
-Use a fresh worktree at the **build source** in [the handoff](HANDOFF.md). Give it its own Library. Reserve the machine-wide Unity lock. Use Unity 6000.6.0f1 revision `f7f8ed4d1e24` with the Windows Mono module. This project pins URP 17.6.0. No package or project settings change is required. The existing locally licensed Starter art pack remains outside Git.
+Use a fresh worktree at the **build source** in [the B06 repair note](B06-REPAIR.md). Give it its own Library. Reserve the machine-wide Unity lock. Use Unity 6000.6.0f1 revision `f7f8ed4d1e24` with the Windows Mono module. This project pins URP 17.6.0. The Unity Version Control package is no longer in the project. No further package or settings change is required. The existing locally licensed Starter art pack remains outside Git.
 
 Before opening a **new** checkout, set `CCF_ART_PACK_DIR` to the licensed copy of Ultimate Nature – Starter or its parent. The following setup verifies its manifest, then installs only the six required inputs into the ignored project folder if they are missing.
 
@@ -17,7 +17,7 @@ PY
 
 ## Fastest visual check
 
-Launch the supplied Player following [the tester guide](windows/TesterREADME.md), or open the enabled [ForestTest scene](../../../Assets/Scenes/ForestTest.unity) and press Play. Start a new Scenario One. Dismiss the three introduction pages. The original ground boxes, walls and tree previews remain in Edit Mode. The live displays follow the generated forest.
+Launch the supplied Player following [the tester guide](windows/TesterREADME.md), or open the enabled [ForestTest scene](../../../Assets/Scenes/ForestTest.unity) and press Play. The walk starts by itself after the opening painting. The original ground boxes, walls and tree previews remain in Edit Mode. The live displays follow the generated forest.
 
 1. Look along the track, tilt up into the crowns and approach a trunk. Check the sides facing away from the sun, the root flare at your feet and transitions in distant crowns. Look down at the litter as the track bends.
 2. Walk into a stem. With the crosshair on it, press X twice, then C twice. Check for an orange disc near the base and a blue band on the stem. Both must clear. Open and close F10 and confirm walking resumes.
@@ -32,11 +32,11 @@ Run these commands from the worktree root on Linux. Set `ARCHIVE` to the ZIP, `B
 python3 -B Tools/Verification/S1B/verify_windows_archive.py "$ARCHIVE" --commit "$BUILD_SHA"
 ```
 
-Expect `WOODLAND_WINDOWS_ARCHIVE_PASS`. The [validator](../../../Tools/Verification/S1B/verify_windows_archive.py) checks the ZIP checksum, file set, file sizes, CRCs, SHA-256 values, build identity, target scene, three PE32+ AMD64 headers, required runtime code and excluded payloads. The manifest lists the payload. The separate checksum also covers the manifest.
+Expect `WOODLAND_WINDOWS_ARCHIVE_PASS`. The [validator](../../../Tools/Verification/S1B/verify_windows_archive.py) checks the ZIP checksum, file set, file sizes, CRCs, SHA-256 values, build identity, target scene, three PE32+ AMD64 headers, required runtime code and excluded payloads. It also searches every file for the Unity account and project IDs and for local folder paths. The manifest lists the payload. The separate checksum also covers the manifest.
 
 ## Editor measurements
 
-Start with a clean checkout. Export `UNITY_EDITOR` for the pinned Editor, `CCF_WALK_OUTPUT` for a new folder outside the worktree and `XDG_CONFIG_HOME` for an isolated, licensed test profile. Keep Unity's temporary directory on a filesystem that supports Unix sockets. Use a graphical Vulkan session on the intended GPU. Export any optional variables from the table before running the probe. Leave direct entry and geometry overrides unset.
+Start with a clean checkout. Export `UNITY_EDITOR` for the pinned Editor, `CCF_WALK_OUTPUT` for a new folder outside the worktree and `XDG_CONFIG_HOME` for an isolated, licensed test profile. Keep Unity's temporary directory on a filesystem that supports Unix sockets. Use a graphical Vulkan session on the intended GPU. Export any optional variables from the table before running the probe. Set `CCF_FULL_SCENARIO_UI=1`, because the probe drives the older title screen. It has not been rerun since B06. Leave direct entry and geometry overrides unset.
 
 The [probe](../../../Tools/Verification/WoodlandWalkProbe.cs) is a disposable script. The following Bash procedure runs a single pass and removes only its own staged copy and generated metadata after Unity closes. Use a fresh output directory for each pass. Check Git status before and after each run. Inspect any local importer changes against the clean source before reverting them.
 
@@ -132,7 +132,7 @@ The local branch and bundle include the handoff and original matched PNGs. The b
 ```sh
 git bundle verify "$REVIEW_BUNDLE"
 git bundle list-heads "$REVIEW_BUNDLE"
-git diff --name-only 4870656709b4cf89520326bc0ff90087b670e35a..HEAD
+git diff --name-only 770b5668d4e679f5a0bfb2f232d392a6d61ec668..HEAD
 (cd Docs/Handoffs/Unity-Visual-Overhaul-20261216 && sha256sum --quiet --check SHA256SUMS)
 ```
 

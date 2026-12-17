@@ -1,0 +1,35 @@
+B05 ZIP against B06 ZIP, every member by SHA-256. Sizes in bytes.
+old 159 new 156
+removed ['CCF_Data/Plugins/x86_64/libonigwrap.dll', 'Notices/com.unity.collab-proxy@4628d2ba6ea4/LICENSE.md', 'Notices/com.unity.collab-proxy@4628d2ba6ea4/Third Party Notices.md']
+added []
+changed CCF_Data/Managed/Assembly-CSharp.dll 1317376 1322496
+changed CCF_Data/Managed/Unity.Collections.dll 441856 441856
+changed CCF_Data/Managed/Unity.InputSystem.ForUI.dll 15360 15360
+changed CCF_Data/Managed/Unity.InputSystem.dll 1092096 1092096
+changed CCF_Data/Managed/Unity.PathTracing.Runtime.dll 152064 152064
+changed CCF_Data/Managed/Unity.RenderPipeline.Universal.ShaderLibrary.dll 7168 7168
+changed CCF_Data/Managed/Unity.RenderPipelines.Core.Runtime.Shared.dll 10752 10752
+changed CCF_Data/Managed/Unity.RenderPipelines.Core.Runtime.dll 1077248 1077248
+changed CCF_Data/Managed/Unity.RenderPipelines.GPUDriven.Runtime.dll 274432 274432
+changed CCF_Data/Managed/Unity.RenderPipelines.Universal.Runtime.dll 748544 748544
+changed CCF_Data/Managed/Unity.UnifiedRayTracing.Runtime.dll 100864 100864
+changed CCF_Data/Managed/UnityEngine.CoreModule.dll 846848 847360
+changed CCF_Data/Managed/UnityEngine.UI.dll 268288 268288
+changed CCF_Data/Managed/UnityEngine.UIElementsModule.dll 1586688 1586688
+changed CCF_Data/Managed/UnityEngine.dll 103424 103424
+changed CCF_Data/Plugins/x86_64/lib_burst_generated.dll 482304 482304
+changed CCF_Data/boot.config 156 156
+changed CCF_Data/globalgamemanagers 187604 187604
+changed CCF_Data/globalgamemanagers.assets 1515560 1514984
+changed CCF_Data/globalgamemanagers.assets.resS 3553504 11816464
+changed CCF_Data/resources.assets 13699248 13701104
+changed CCF_Data/resources.assets.resS 229790736 233477136
+changed Notices/RightsAudit.md 1571 1689
+changed README.txt 2420 2675
+changed build-identity.json 1006 892
+changed build-result.txt 72 72
+changed included-assets.txt 322525 322513
+changed package-manifest.json 27688 27042
+identical 128
+
+Most changed libraries keep their size. Unity recompiled them.

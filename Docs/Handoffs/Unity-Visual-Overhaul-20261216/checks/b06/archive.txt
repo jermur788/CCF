@@ -1,0 +1,5 @@
+CCF-S1-20261217-B06-770b566 770b5668d4e679f5a0bfb2f232d392a6d61ec668
+ZIP SHA-256 b215b0b15c365b4b655f6057a38de01aa2a6e4a19e24f4e7cb1be0c5399eeca1
+Succeeded | Errors: 0 | Warnings: 209 | Bytes: 1332303767 | Seconds: 212.463231
+Verified 155 files, including 72 managed assemblies
+WOODLAND_WINDOWS_ARCHIVE_PASS
