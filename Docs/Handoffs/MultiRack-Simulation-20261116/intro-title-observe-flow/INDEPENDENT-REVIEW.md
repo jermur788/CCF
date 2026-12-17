@@ -38,4 +38,30 @@ Independent counts use `verified.log` (68/0), `expiry.log` (3/0), `retest-custom
 
 I did not run the real desktop launcher, WebView2, Unity, Core.Tests, Phase1Save.Tests, selftest, the full 2D gate, the unit suite or legacy opening drivers. The unit counts and list of outdated drivers are the builder's evidence. This review covers the local 2D candidate only.
 
-INTEGRATION DECISION: NEEDS CHANGES
+The first round returned NEEDS CHANGES for B1.
+
+## Repair re-check
+
+I checked `adebfa9a3f9a72effe6fbae3baa545530c0474f5` (code `1b904706b595d1fcf3bc1788e6b7431d1941ca28`) against the previous candidate. The detached review merge differs from the repaired candidate only by this report.
+
+**B1 fixed.** At 1280×720, all 16 combinations of Start or Replay, Escape or outer Cancel, mock host or standalone, and normal timing or a held HTTP 200 passed. The browser recorded the dialog closing while the create was busy in every case. Step 1 opened on the replacement woodland. The host received exactly one observe-only Rack 1 intro message. Standalone made no walk request and showed no walk banner. Replay cleared all five stages’ prior completion records.
+
+| Check | Result |
+|---|---|
+| Release UI build with SDK 8.0.133 | 0 warnings, 0 errors |
+| Module graph | 48 reachable modules, no cycles, one module script |
+| Builder driver | 34/34 scenarios, 867/867 checks. 429 at 1920×1080 and 438 at 1280×720, including real lease expiry |
+| Independent Chromium checks | 25/25 scenarios, 270/270 assertions across `matrix.log` (176), `extras.log` (68) and `recovery.log` (26) |
+| Scratch copy with only `main.js` and `tutorial/runner.js` restored from `de062416` | All eight B1 cases exited nonzero on missing Step 1. Repeated Begin also failed the request-count check. The separate closed-then-failed case passed all 53 checks as expected. |
+
+Cancelling before submission preserved the unsaved mark. Closing after a failure allowed a fresh Begin. Retrying in the same open dialog produced one intro walk. After closing in flight and losing the connection, creating another woodland or loading a custom or Scenario 1 save triggered no late lesson or walk. A lost reply after the server had committed also caused no walk on reload. Repeated Begin, New Woodland, reopening the dialog and trying to load a save could not start a competing replacement. Ordinary creates with and without unsaved work passed in both dialogs. Demo 1 routes the menu to Woodland Builder, so I opened the full New Woodland dialog through its exported function and used its normal controls.
+
+**Nonblocking limitation.** The existing create request has no application timeout. With the request held for 65 seconds the page remained busy and Begin ignored a second submission. A connection reset released the wait and a fresh Begin worked. Reloading during a separate stalled request also recovered. I saw no case where the new sent flag blocked Begin after the request settled.
+
+Normal Start, Replay and Continue passed. There were zero unexpected console, page, 404 or CSP errors. The counts exclude injected network faults as errors and exclude a launch attempted before the Release DLL existed. That launch stopped before the browser opened. I ran the full driver once with the Release DLL selected explicitly.
+
+All eight changed files since the base were within scope. Whitespace, personal-name and host-path scans passed. The copied reference DLL matched the SHA-256 recorded above. Ports 33767, 43649 and 46593 were free after testing.
+
+No new blocker found. This decision covers the local 2D repair only. I did not run the real launcher, WebView2, Unity, Core.Tests, Phase1Save.Tests, selftest, the full 2D gate, the unit suite or legacy three-page drivers. The launcher compatibility issue remains separate.
+
+INTEGRATION DECISION: APPROVE
