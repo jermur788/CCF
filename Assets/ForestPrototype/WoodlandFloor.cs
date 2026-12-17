@@ -1,0 +1,206 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+// Replace only the drawing of the boxes. The stand generator, controller,
+// map and rack tools continue to see the same transforms and colliders.
+[DefaultExecutionOrder(100)]
+public sealed class WoodlandFloor : MonoBehaviour
+{
+    const int StepsPerMetre = 3;
+    public Texture2D relief;
+    public Mesh[] scatterMeshes;
+    public Material scatterMaterial;
+
+    Transform ground;
+    ScenarioOneManager scenario;
+    Mesh surface;
+    WoodlandScatter scatter;
+    int approachRevision = -1;
+    float width;
+    bool headland;
+    readonly List<Vector2> planks = new List<Vector2>();
+    Vector2 clearing, extent;
+    readonly List<HabitatVegetationSite> moss = new List<HabitatVegetationSite>();
+    bool refreshMoss;
+
+    public void ClearMoss()
+    {
+        moss.Clear();
+        refreshMoss = true;
+    }
+
+    public int PlaceMoss(HabitatVegetationSite site)
+    {
+        moss.Add(site);
+        refreshMoss = true;
+        return scatterMeshes[WoodlandScatter.MossMesh(site)].vertexCount;
+    }
+
+    public static void Attach(Transform stand, Transform ground)
+    {
+        var source = Resources.Load<GameObject>("Woodland/ForestFloor");
+        if (!source) return;
+        var floor = Instantiate(source, Vector3.zero, Quaternion.identity, stand).GetComponent<WoodlandFloor>();
+        floor.ground = ground;
+        floor.scenario = FindAnyObjectByType<ScenarioOneManager>();
+
+        var details = GameObject.Find("Nature Detail");
+        if (!details) return;
+        // These decorative prefabs have a trigger on the root. Resize only
+        // their rendered children, keeping every trigger in place.
+        foreach (Transform patch in details.transform)
+        {
+            if (patch.name != "UNS_Mushroom_Patch") continue;
+            foreach (var visual in patch.GetComponentsInChildren<MeshRenderer>(true))
+                if (visual.transform != patch) visual.transform.localScale = Vector3.one * .32f;
+            if (patch.TryGetComponent<LODGroup>(out var lod)) lod.RecalculateBounds();
+        }
+    }
+
+    void LateUpdate()
+    {
+        if (!ground) return;
+        bool active = scenario && scenario.RackPlanningV2Active;
+        if (width != ground.lossyScale.x || approachRevision != StandApproachPath.Version || headland != active)
+        {
+            width = ground.lossyScale.x;
+            approachRevision = StandApproachPath.Version;
+            headland = active;
+            Rebuild();
+            refreshMoss = true;
+        }
+        if (refreshMoss)
+        {
+            scatter.ClearMoss();
+            foreach (var site in moss)
+            {
+                Vector3 p = site.Position;
+                float distance = SignedDistance(p.x, p.z);
+                p.y = ground.position.y + ground.lossyScale.y * .5f + Rise(p.x, p.z, distance);
+                scatter.AddMoss(site, p, distance);
+            }
+            refreshMoss = false;
+        }
+    }
+
+    void OnEnable() => RenderPipelineManager.beginCameraRendering += DrawScatter;
+    void OnDisable() => RenderPipelineManager.beginCameraRendering -= DrawScatter;
+
+    void DrawScatter(ScriptableRenderContext context, Camera eye)
+    {
+        if (eye.cameraType == CameraType.Game) scatter?.Draw(eye);
+    }
+
+    void Rebuild()
+    {
+        planks.Clear();
+        extent = Vector2.zero;
+        Transform forecourt = null;
+        void Read(Transform part)
+        {
+            if (part.name.StartsWith("Dirt Path ", System.StringComparison.Ordinal)
+                || part.name.StartsWith("Approach Track ", System.StringComparison.Ordinal))
+                planks.Add(new Vector2(part.position.x, part.position.z));
+            else if (part.name == "Forest Clearing")
+            {
+                clearing = new Vector2(part.position.x, part.position.z);
+                extent = new Vector2(part.lossyScale.x, part.lossyScale.z) * .5f;
+            }
+            else if (part.name == "Approach Ground") forecourt = part;
+            else if (part != ground && part.name != "Scenario One V2 Headland") return;
+            if (part.TryGetComponent<Renderer>(out var renderer)) renderer.forceRenderingOff = true;
+        }
+
+        foreach (GameObject root in gameObject.scene.GetRootGameObjects())
+        {
+            if (!root.activeSelf) continue;
+            Read(root.transform);
+            if (root.name == "Stand Approach")
+                foreach (Transform child in root.transform) Read(child);
+        }
+
+        var positions = new List<Vector3>();
+        var uv = new List<Vector2>();
+        var indices = new List<int>();
+        scatter = new WoodlandScatter(scatterMeshes, scatterMaterial);
+        AddGrid(ground, positions, uv, indices);
+        if (forecourt) AddGrid(forecourt, positions, uv, indices);
+
+        if (!surface)
+        {
+            surface = new Mesh { name = "Sitka litter and track" };
+            GetComponent<MeshFilter>().sharedMesh = surface;
+        }
+        surface.Clear();
+        surface.SetVertices(positions);
+        surface.SetUVs(0, uv);
+        surface.SetTriangles(indices, 0);
+        surface.RecalculateNormals();
+        // Map the tangent basis to east and north, independent of the trail mask.
+        var tangents = new Vector4[positions.Count];
+        for (int i = 0; i < tangents.Length; i++) tangents[i] = new Vector4(1, 0, 0, -1);
+        surface.tangents = tangents;
+    }
+
+    float SignedDistance(float x, float z)
+    {
+        var p = new Vector2(x, z);
+        float nearest = float.MaxValue;
+        foreach (Vector2 plank in planks) nearest = Mathf.Min(nearest, (plank - p).sqrMagnitude);
+        float distance = Mathf.Sqrt(nearest) - 1.3f;
+        if (extent.x > 0)
+        {
+            Vector2 delta = p - clearing;
+            var corner = new Vector2(Mathf.Abs(delta.x), Mathf.Abs(delta.y)) - extent + Vector2.one;
+            distance = Mathf.Min(distance, Vector2.Max(corner, Vector2.zero).magnitude - 1);
+        }
+        if (!headland) return distance;
+        const float west = ScenarioOneHeadlandGeometry.HeadlandX, east = ScenarioOneHeadlandGeometry.PathX;
+        const float feeder = ScenarioOneHeadlandGeometry.FeederZ, radius = ScenarioOneHeadlandGeometry.Width * .5f;
+        var vertical = new Vector2(west, Mathf.Clamp(z, ScenarioOneHeadlandGeometry.SouthZ, ScenarioOneHeadlandGeometry.NorthZ));
+        var across = new Vector2(Mathf.Clamp(x, west, east), feeder);
+        distance = Mathf.Min(distance, Mathf.Min((p - vertical).magnitude, (p - across).magnitude) - radius);
+        float pad = Mathf.Min((p - new Vector2(west, feeder)).magnitude, (p - new Vector2(east, feeder)).magnitude);
+        return Mathf.Min(distance, pad - ScenarioOneHeadlandGeometry.PadRadius);
+    }
+
+    float Rise(float x, float z, float distance)
+    {
+        // Keep the visual skin under the rack preview, with the path at
+        // the authored twelve millimetres. The physical ground stays flat.
+        float h = relief.GetPixelBilinear(x / 20, z / 20).r;
+        float rise = Mathf.Clamp((h - .464f) * .085f, -.009f, .024f);
+        return Mathf.Lerp(.012f, rise, Mathf.SmoothStep(0, 1, distance + .5f));
+    }
+
+    void AddGrid(Transform box, List<Vector3> vertices, List<Vector2> uv, List<int> triangles)
+    {
+        int cols = Mathf.RoundToInt(box.lossyScale.x * StepsPerMetre);
+        int rows = Mathf.RoundToInt(box.lossyScale.z * StepsPerMetre);
+        Vector3 bottom = box.position - .5f * box.lossyScale;
+        float soil = box.position.y + .5f * box.lossyScale.y;
+        for (int row = 0; row <= rows; row++)
+        for (int col = 0; col <= cols; col++)
+        {
+            float x = bottom.x + col / (float)StepsPerMetre;
+            float z = bottom.z + row / (float)StepsPerMetre;
+            float distance = SignedDistance(x, z);
+            float y = soil + Rise(x, z, distance);
+            int i = vertices.Count;
+            vertices.Add(new Vector3(x, y, z));
+            uv.Add(new Vector2(distance, 0));
+            if (col == 0 || row == 0) continue;
+            int left = i - 1, below = i - cols - 1, diagonal = below - 1;
+            triangles.Add(diagonal); triangles.Add(left); triangles.Add(i);
+            triangles.Add(diagonal); triangles.Add(i); triangles.Add(below);
+            if ((row & 1) == 0 && (col & 1) == 0)
+                scatter.Place(vertices[diagonal], vertices[left], vertices[below], vertices[i], distance);
+        }
+    }
+
+    void OnDestroy()
+    {
+        if (surface) Destroy(surface);
+    }
+}

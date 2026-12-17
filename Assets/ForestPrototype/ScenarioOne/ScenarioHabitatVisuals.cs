@@ -108,6 +108,8 @@ public sealed class ScenarioHabitatVisuals : MonoBehaviour
         }
 
         ScenarioOneManager clearanceOwner = GetComponent<ScenarioOneManager>();
+        WoodlandFloor floor = ecology.GetComponentInChildren<WoodlandFloor>();
+        if (floor) floor.ClearMoss();
         foreach (HabitatVegetationSite site in VegetationSites(ecology, understorey, verifiedOldWoodlandSourceConfidence))
         {
             if (site.IsRush) continue;
@@ -115,6 +117,11 @@ public sealed class ScenarioHabitatVisuals : MonoBehaviour
             int type = (int)site.Kind, i = site.CellIndex, plant = site.Plant;
             Vector3 position = site.Position;
             float angle = site.Angle, size = site.Size;
+            if (floor && site.Kind == HabitatVisualClass.MossCarpet)
+            {
+                authoredVertices[type] += floor.PlaceMoss(site);
+                continue;
+            }
             GameObject prefab = PrefabFor((HabitatVisualClass)type, i, plant);
             if (prefab != null && type == (int)HabitatVisualClass.MossCarpet && prefab.name.StartsWith("Ground_Moss_ShootMat"))
             {

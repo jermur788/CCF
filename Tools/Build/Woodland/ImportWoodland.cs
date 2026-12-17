@@ -165,5 +165,59 @@ public static class ImportWoodland
             finally { UnityEngine.Object.DestroyImmediate(root); }
         }
     }
+
+    const string Litter = "Floor/sitka_needle_litter_2048_";
+    const string Atlas = "Floor/sitka_floor_scatter_atlas_1024_";
+    const string Relief = "Floor/sitka_floor_microrelief_height.png";
+    const string Debris = "Floor/sitka_floor_scatter_pack.fbx";
+
+    public static void FloorMaps()
+    {
+        const string shader = "CCF/Woodland/Forest Floor";
+        var litter = Surface("Floor/NeedleLitter", shader, Map(Litter + "albedo.png"),
+            Map(Litter + "normal.png", normal: true), .94f, new Color(.86f,.86f,.87f), .7f);
+        litter.SetTexture("_Roughness", Map(Litter + "roughness.png", data: true));
+        var relief = Map(Relief, data: true);
+        var importer = (TextureImporter)AssetImporter.GetAtPath(Root + Relief);
+        importer.isReadable = true;
+        importer.textureCompression = TextureImporterCompression.Uncompressed;
+        if (AssetDatabase.WriteImportSettingsIfDirty(Root + Relief)) AssetDatabase.ImportAsset(Root + Relief);
+        litter.SetTexture("_Relief", relief);
+        var soil = AssetDatabase.LoadAssetAtPath<Texture2D>(
+            "Assets/ForestPrototype/Art/ForestryGround/Textures/Forest_RootPlate_Soil_BaseColor.png");
+        if (!soil || !relief || !relief.isReadable) throw new InvalidOperationException("Missing soil or readable height");
+        litter.SetTexture("_Soil", soil);
+
+        var scatter = Surface("Floor/Scatter", shader, Map(Atlas + "albedo.png", cutout: .5f),
+            Map(Atlas + "normal.png", normal: true), .75f, Color.white, .65f, .5f);
+        scatter.SetTexture("_Roughness", Map(Atlas + "roughness.png", data: true));
+        if (Model(Debris).Length != 11) throw new InvalidOperationException("Missing a scatter mesh");
+        AssetDatabase.SaveAssets();
+        Debug.Log("WOODLAND_ASSETS_FLOOR_MAPS_PASS");
+    }
+
+    public static void Floor()
+    {
+        var root = new GameObject("ForestFloor", typeof(MeshFilter), typeof(MeshRenderer));
+        try
+        {
+            var renderer = root.GetComponent<MeshRenderer>();
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Floor/NeedleLitter.mat");
+            var floor = root.AddComponent<WoodlandFloor>();
+            floor.relief = AssetDatabase.LoadAssetAtPath<Texture2D>(Root + Relief);
+            floor.scatterMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Floor/Scatter.mat");
+            var meshes = Model(Debris);
+            string[] names = { "cone_a", "cone_b", "cone_c", "twig_a", "twig_b", "twig_c",
+                "litter_clump_a", "branch_dead_a", "moss_a", "moss_b", "hummock_moss" };
+            floor.scatterMeshes = names.Select(name => meshes.Single(m => m.name == "sitka_" + name)).ToArray();
+            if (!renderer.sharedMaterial || !floor.relief || !floor.scatterMaterial)
+                throw new InvalidOperationException("Run FloorMaps before Floor");
+            PrefabUtility.SaveAsPrefabAsset(root, Shared + "ForestFloor.prefab", out bool saved);
+            if (!saved) throw new InvalidOperationException("Floor prefab");
+            Debug.Log("WOODLAND_ASSETS_FLOOR_PASS");
+        }
+        finally { UnityEngine.Object.DestroyImmediate(root); }
+    }
 }
 #endif

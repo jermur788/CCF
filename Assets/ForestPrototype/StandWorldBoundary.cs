@@ -46,6 +46,8 @@ public sealed class StandWorldBoundary : MonoBehaviour
         {
             ecology.StandGeometryApplied += Apply;
             Apply(ecology.StandGeometryModelVersion);
+            if (Application.isPlaying && authored.TryGetValue(GroundName, out Authored ground))
+                WoodlandFloor.Attach(transform, ground.Transform);
         }
     }
 
