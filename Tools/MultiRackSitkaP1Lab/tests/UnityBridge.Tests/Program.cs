@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 
 using var h = new Harness();
 const string bridge = "unity-bridge/";
+const string walk = bridge + "walk", cancel = walk + "/cancel";
 const string snapshot = bridge + "rack-snapshot?rack=";
 const string acquire = bridge + "lock", release = bridge + "unlock", status = bridge + "status", submit = bridge + "proposals";
 static string Id(JsonNode tree) => tree["treeId"]!.GetValue<string>();
@@ -74,7 +75,40 @@ await h.Call(acquire, new { }, 403, origin: false);
 foreach (string raw in new[] { "[]", "null", """{"leaseId":null}""", """{"leaseId":4}""", """{"x":0}""", """{"leaseId":"x","leaseId":"x"}""" })
     await h.Call(acquire, raw, 400);
 
+Check((string?)(await h.Call(walk))["state"] == "idle", "no walk yet");
+var registration = new { rackIndex = 1, fence };
+await h.Call(walk, registration, 403, origin: false);
+await h.Call(walk, new { fence }, 400);
+await h.Call(walk, new { rackIndex = 0 }, 400);
+await h.Call(walk, new { rackIndex = 0, fence, extra = 1 }, 400);
+await h.Call(walk, new { rackIndex = 2, fence }, 409);
+await h.Call(walk, new { rackIndex = -1, fence }, 409);
+await h.Call(cancel, new { }, 400);
+await h.Call(cancel, new { walkId = "bad" }, 400);
+var opening = await h.Call(walk, registration);
+var cancelBody = new { walkId = opening["walkId"] };
+Check((string?)opening["state"] == "opening" && (int)opening["rackIndex"]! == 1 &&
+    (int)opening["bufferM"]! == 25 && JsonNode.DeepEquals(opening, await h.Call(walk)), "registered rack");
+Check(!(bool)(await h.Call(status))["locked"]!, "registration never locks");
+await h.Call(walk, registration, 409);
+await h.Call(cancel, cancelBody, 403, origin: false);
+await h.Call(cancel, new { walkId = opening["walkId"], leaseId = "x" }, 400);
+Check((string?)(await h.Call(cancel, cancelBody))["state"] == "cancelled", "cancel before launch");
+var plainLease = await Lock();
+var plain = await h.Call(walk);
+Check(plain["rackIndex"] is null && (string?)plain["state"] == "walking" && !plain.ToString().Contains(plainLease), "plain lease");
+await h.Call(cancel, cancelBody, 409);
+Check((bool)(await h.Call(status))["locked"]!, "old cancel cannot release a new lock");
+await h.Call(cancel, new { walkId = plain["walkId"] });
+await h.Call(acquire, new { leaseId = plainLease }, 409);
+await h.Call(release, new { leaseId = plainLease }, 409);
+await h.Call(submit, Body(plainLease, fence, Mark(a, "CropTree")), 409);
+opening = await h.Call(walk, registration);
 var lease = await h.Call(acquire, new { });
+var walking = await h.Call(walk);
+Check((string?)walking["state"] == "walking" && JsonNode.DeepEquals(walking["walkId"], opening["walkId"]) &&
+    (int)walking["rackIndex"]! == 1 && !walking.ToString().Contains(lease["leaseId"]!.ToString()), "registered walk acquired");
+await h.Call(walk, registration, 409);
 var leaseId = lease["leaseId"]!.ToString();
 Check(leaseId.Length == 64 && (int)lease["heartbeatSeconds"]! == 15 && (int)lease["expiresInSeconds"]! == 60, "lease response");
 var state = await h.Call(status);
@@ -104,7 +138,7 @@ var writes = shared.Concat(shared.Concat(new[] { "save", "load", "saves/recover"
     "plant/add", "shelter/add", "spot-clear/add", "planting/remove", "economy/session", "economy/executor",
     "economy/disposition", "woodland/new", "woodland/inspection/load", "woodland/inspection/exit",
     "extend-treatment/accept", "quick-mark/stage" }).Select(p => "multi/" + p)).ToArray();
-Check(h.Posts().Order().SequenceEqual(reads.Concat(writes).Concat([acquire, release, submit]).Order()), "registered POST inventory");
+Check(h.Posts().Order().SequenceEqual(reads.Concat(writes).Concat([acquire, release, submit, walk, cancel]).Order()), "registered POST inventory");
 foreach (string path in writes)
 {
     var refusal = await h.Call(path, "{", 409);
@@ -113,6 +147,7 @@ foreach (string path in writes)
 }
 foreach (string path in reads) await h.Call(path, "{", 400);
 await h.Call(release, new { leaseId });
+Check((string?)(await h.Call(cancel, new { walkId = opening["walkId"] }))["state"] == "returned", "unlock wins");
 foreach (string path in writes) await h.Call(path, "{", 400);
 Console.WriteLine($"PASS {writes.Length} writer guards, {reads.Length} read POSTs and {h.Posts().Count()} registered POSTs");
 
@@ -120,9 +155,11 @@ var writer = new PausedBody(new { fence, areaId = "MA-A", treeId = d });
 var writing = h.Call("multi/crop/mark", writer);
 await writer.Reading.Task.WaitAsync(TimeSpan.FromSeconds(5));
 Check(Code(await h.Call(acquire, new { }, 409)) == "UnityBridgeBusy", "admitted writer");
+Check(Code(await h.Call(walk, registration, 409)) == "UnityBridgeBusy", "registration waits for writer");
 writer.Resume.SetResult();
 var written = (await writing)["view"]!;
 Check(written["areas"]![0]!["cropTreeIds"]!.AsArray().Any(id => id!.ToString() == d), "writer committed before lease");
+await h.Call(walk, registration, 409);
 fence = Fence(written);
 leaseId = await Lock();
 var delayed = new PausedBody(Body(leaseId, fence, Mark(d, "ClearMark")));
@@ -188,6 +225,8 @@ void Codes(JsonNode results, params string[] codes)
 h.Clock.SecondsPerRead = 20;
 Codes(await Propose(Mark(ids[4], "CropTree"), Mark(ids[5], "CropTree")), "Accepted", "UnityBridgeLeaseInvalid");
 h.Clock.SecondsPerRead = 0;
+var crashed = await h.Call(walk);
+Check((string?)crashed["state"] == "expired" && crashed["changes"]!.AsArray().Count == 1, "preserve pre-expiry changes");
 var partial = await h.Call(snapshot + "0");
 Check(JsonNode.DeepEquals(partial["fence"], fence) &&
     Trees(partial).Where(t => (bool)t["cropTree"]!).Select(Id).ToHashSet().SetEquals([d, ids[4]]), "no command after expiry");
@@ -223,6 +262,20 @@ Console.WriteLine($"PASS proposals, swaps, protections, clear, stale fences, str
 
 // Set up approval and a stump exclusively through the ordinary page, outside the lease.
 await h.Call(release, new { leaseId });
+var net = (await h.Call(walk))["changes"]!.AsArray().ToDictionary(t => Id(t!));
+Check(net.Count == 3 && net[a]!["before"] is null && (string?)net[a]!["after"] == "PendingFell" &&
+    (string?)net[b]!["after"] == "HabitatTree" && (string?)net[ids[4]]!["before"] == "CropTree" &&
+    net[ids[4]]!["after"] is null, "net edits across batches exclude undone changes");
+leaseId = await Lock();
+Codes(await Propose(Mark(b, "CropTree")), "Accepted");
+var stopped = await h.Call(cancel, new { walkId = (await h.Call(walk))["walkId"] });
+var change = stopped["changes"]!.AsArray().Single()!;
+Check((string?)change["before"] == "HabitatTree" && (string?)change["after"] == "CropTree" &&
+    (string?)stopped["state"] == "cancelled", "cancel preserves swap");
+leaseId = await Lock();
+Codes(await Propose(Mark(b, "HabitatTree")), "Accepted");
+await h.Call(release, new { leaseId });
+Console.WriteLine("PASS registration, plain lock, cancellation, stale identities and net edits");
 var approved = (await h.Call("multi/plan/approve", new { fence }))["view"]!;
 fence = Fence(approved);
 leaseId = await Lock();
@@ -253,6 +306,8 @@ var delayedLock = new PausedBody(new { });
 var lockResult = h.Call(acquire, delayedLock, 409);
 await delayedLock.Reading.Task.WaitAsync(TimeSpan.FromSeconds(5));
 await h.Call("multi/woodland/inspection/load", new { plotId = catalogue["entries"]![0]!["plotId"] });
+await h.Call(walk, registration, 409);
+await h.Call(cancel, cancelBody, 409);
 delayedLock.Resume.SetResult();
 Check((await lockResult)["checkpoint"]!.ToString() == "commit", "survey opens while acquiring");
 Check(Code(await h.Call(acquire, new { }, 409)) == "WoodlandInspectionReadOnly", "survey guard");

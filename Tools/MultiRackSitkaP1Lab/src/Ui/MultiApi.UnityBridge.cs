@@ -45,6 +45,8 @@ internal sealed partial class PlayerApi
         }
 
         routes.Add(BridgePrefix + "rack-snapshot", new("GET", RackSnapshotAsync));
+        routes.Add(BridgePrefix + "walk", new("GET", ReadWalkAsync, RegisterWalkAsync));
+        routes.Add(BridgePrefix + "walk/cancel", new("POST", CancelWalkAsync));
         routes.Add(BridgePrefix + "status", new("GET", BridgeStatusAsync));
         routes.Add(BridgePrefix + "lock", new("POST", context => ChangeLeaseAsync(context, release: false)));
         routes.Add(BridgePrefix + "unlock", new("POST", context => ChangeLeaseAsync(context, release: true)));
@@ -74,6 +76,7 @@ internal sealed partial class PlayerApi
         var left = TimeSpan.FromSeconds(LeaseSeconds) - BridgeClock.GetElapsedTime(renewedAt);
         if (left > TimeSpan.Zero) return (int)Math.Ceiling(left.TotalSeconds);
         leaseId = null;
+        walk!.State = "expired";
         return 0;
     }
 
@@ -118,10 +121,17 @@ internal sealed partial class PlayerApi
             if (release)
             {
                 leaseId = null;
+                walk!.State = "returned";
                 return new { locked = false, remainingSeconds = 0 };
             }
 
-            if (acquire) leaseId = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            if (acquire)
+            {
+                CheckOpeningLocked();
+                leaseId = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+                if (walk?.State != "opening") walk = new Walk(null);
+                walk.State = "walking";
+            }
             renewedAt = BridgeClock.GetTimestamp();
             return new
             {
@@ -317,6 +327,7 @@ internal sealed partial class PlayerApi
                     _ => throw new P1Refusal("NothingToClear", "This tree has no mark or pending Fell order to clear."),
                 };
                 view = command.View;
+                walk!.Record(id, crop ? "CropTree" : habitat ? "HabitatTree" : pending ? "PendingFell" : null, item.Mark);
                 results.Add(new(id, item.Mark, true, "Accepted", reason));
             }
             catch (P1Refusal refusal)
