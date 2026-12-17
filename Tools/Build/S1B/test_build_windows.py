@@ -264,6 +264,10 @@ def main():
                       "readable fixture " + encoding + " " + str(len(text)))
         for sample in (b"\xff\0zox!\0\xfe", b"\x90\x07" + "zox".encode("utf-16-le") + b"\0\x95"):
             check(guard.search(io.BytesIO(sample), wanted), "embedded short string")
+        for width in (1, 2, 4):
+            for order in ("little", "big"):
+                packed = b"\xff" + (3).to_bytes(width, order) + b"ZoX9\x89"
+                check(guard.search(io.BytesIO(packed), wanted), "length-prefixed short login")
         for terms in ({"account 1": "zox", "organizationId": "ZOX"},
                       {"organizationId": "ZOX", "account 1": "zox"}):
             check(guard.search(io.BytesIO(b"azoxb"), guard.needles(terms)), "ID takes precedence")
