@@ -29,6 +29,8 @@ internal sealed class WalkRegistration
             if (response.StatusCode != HttpStatusCode.OK) return null;
             using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false));
             var walk = document.RootElement;
+            var fields = new HashSet<string>(StringComparer.Ordinal);
+            if (walk.EnumerateObject().Any(field => !fields.Add(field.Name))) return null;
             if (walk.GetProperty("state").GetString() is not ("opening" or "walking") ||
                 walk.GetProperty("rackIndex").GetInt32() != rack.Index ||
                 !walk.GetProperty("walkId").TryGetGuid(out var id) || id == Guid.Empty)
@@ -43,11 +45,11 @@ internal sealed class WalkRegistration
         try
         {
             if (await registeredId.ConfigureAwait(false) is not Guid id) return;
-            if (running != null && running.rack.BridgeUrl == rack.BridgeUrl && running.rack.Index == rack.Index)
+            if (running != null && running.rack.BridgeUrl == rack.BridgeUrl)
             {
                 // A repeated page message must never release the player's own lease.
                 var protectedId = await running.registeredId.ConfigureAwait(false);
-                if (protectedId == null || protectedId == id) return;
+                if (protectedId == id || (protectedId == null && running.rack.Index == rack.Index)) return;
             }
             if (await ReadActiveIdAsync().ConfigureAwait(false) != id) return;
 

@@ -194,6 +194,10 @@ internal static class WalkChecks
                 check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Missing && server.Cancels.IsEmpty,
                     "ignore idle or malformed walk reply");
             }
+            server.Register();
+            server.Reply = "{\"state\":\"returned\"," + server.Reply[1..];
+            check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Missing && server.Cancels.IsEmpty,
+                "ambiguous walk state cannot authorize cancellation");
             server.Register(rackIndex: 2);
             check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Missing && server.Cancels.IsEmpty,
                 "registration must match the requested rack");

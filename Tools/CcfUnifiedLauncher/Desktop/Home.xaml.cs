@@ -64,6 +64,7 @@ public partial class Home : Window
                 _ => null
             };
             if (notice == null) return;
+            if (rack != null && (origin != session || view == null)) return;
             if (rack == null && result != WalkResult.UnexpectedExit) Status.Text = notice;
             else MessageBox.Show(this, notice, Title);
         }
@@ -75,10 +76,15 @@ public partial class Home : Window
         if (WindowState == WindowState.Minimized) WindowState = restoreState;
         Activate();
         // Leave recovery or a replacement session alone if the original map failed.
-        if (origin != session || view == null) return;
+        var browser = view;
+        if (origin != session || browser == null) return;
         Management.Visibility = Visibility.Visible;
         MenuView.Visibility = Visibility.Collapsed;
-        view.Focus();
+        // Give the native WebView time to become visible after returning from the choices.
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!closing && browser == view && Management.IsVisible) browser.Focus();
+        }, System.Windows.Threading.DispatcherPriority.Input);
     }
 
     private async void Manage(object sender, RoutedEventArgs e)
