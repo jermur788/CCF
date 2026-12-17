@@ -30,7 +30,8 @@ internal sealed class ManagementView : WebView2
         };
     }
 
-    public async Task OpenAsync(SessionAddress address, Preferences preferences, Action back, Action failed, Action storageWarning)
+    public async Task OpenAsync(SessionAddress address, Preferences preferences, Action back,
+        Action<RackWalk> launch, Action failed, Action storageWarning)
     {
         await EnsureCoreWebView2Async();
         var web = CoreWebView2;
@@ -68,9 +69,23 @@ internal sealed class ManagementView : WebView2
         };
         web.WebMessageReceived += (_, e) =>
         {
-            if (!address.IsPage(e.Source)) return;
-            if (e.WebMessageAsJson == "\"home\"") back();
-            else if (!preferences.Store(address, e.Source, e.WebMessageAsJson)) storageWarning();
+            string source = e.Source;
+            string json = e.WebMessageAsJson;
+            Dispatcher.InvokeAsync(() =>
+            {
+                switch (RackWalk.Parse(address, source, json, out var rack))
+                {
+                    case PageMessage.Home:
+                        back();
+                        break;
+                    case PageMessage.Walk:
+                        launch(rack!);
+                        break;
+                    case PageMessage.Preferences:
+                        if (!preferences.Store(address, source, json)) storageWarning();
+                        break;
+                }
+            });
         };
 
         // The back shortcut works even when Tab is inside a page dialog. Leave F6,

@@ -12,7 +12,7 @@ internal static class WindowsLifetime
         using var instance = new Mutex(false, @"Local\CCFSimulator", out bool first);
         if (!first)
         {
-            MessageBox.Show("CCF Simulator is already open. Use Alt+Tab to return to it.", "CCF Simulator");
+            MessageBox.Show("The Continuous Cover Forester is already open. Use Alt+Tab to return to it.", "The Continuous Cover Forester");
             return;
         }
 
@@ -25,7 +25,7 @@ internal static class WindowsLifetime
         if (job == 0 || !SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(limits)) ||
             !AssignProcessToJobObject(job, GetCurrentProcess()))
         {
-            MessageBox.Show("Windows couldn’t set up safe closing. Please start CCF Simulator from its unpacked folder.", "CCF Simulator");
+            MessageBox.Show("Windows couldn’t start the simulator safely. Please try again from the unpacked folder.", "The Continuous Cover Forester");
             return;
         }
         new Application().Run(new Home());

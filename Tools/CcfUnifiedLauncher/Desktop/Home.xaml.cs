@@ -12,65 +12,94 @@ public partial class Home : Window
     private ManagementView? view;
     private SessionAddress? session;
     private bool starting, closing, finished;
+    private WindowState restoreState = WindowState.Maximized;
 
     public Home()
     {
         InitializeComponent();
         children = new Children(AppContext.BaseDirectory, data, WindowsLifetime.Interrupt);
-        Loaded += (_, _) => WalkButton.Focus();
+        Loaded += (_, _) => ManageButton.Focus();
+        StateChanged += (_, _) =>
+        {
+            if (WindowState != WindowState.Minimized) restoreState = WindowState;
+        };
         Closing += ConfirmClose;
     }
 
     private void UpdateChoices()
     {
         WalkButton.IsEnabled = !children.Playing;
-        RestartButton.IsEnabled = ManageButton.IsEnabled = !starting && !children.ManagementLocked;
+        RestartButton.IsEnabled = ManageButton.IsEnabled = !starting;
     }
 
     private async void Walk(object sender, RoutedEventArgs e) => await LaunchWalkAsync(null);
 
-    // The opening screen only starts independent walks. A future rack caller supplies its URL here.
-    private async Task LaunchWalkAsync(Uri? bridge)
+    private async Task LaunchWalkAsync(RackWalk? rack)
     {
-        if (children.Playing || closing || (bridge != null && starting)) return;
-        if (!File.Exists(children.PlayerFile))
-        {
-            Status.Text = "The 3D woodland is missing. Please unpack the full 3D build into the UnityPlayer folder.";
-            return;
-        }
+        if (closing) return;
+        var origin = session;
+        const string opened = "The 3D woodland opens in its own window. Use Alt+Tab to switch windows.";
         try
         {
-            var walk = children.WalkAsync(bridge);
-            if (children.ManagementLocked) ShowChoices();
+            var walk = children.WalkAsync(rack, () =>
+            {
+                if (closing) return;
+                UpdateChoices();
+                if (rack != null) ReturnToMap(origin);
+                else if (MenuView.IsVisible) Activate();
+            });
             UpdateChoices();
-            Status.Text = "The 3D woodland opens in its own window. Use Alt+Tab to switch windows.";
-            int code = await walk;
+            if (rack == null && children.Playing) Status.Text = opened;
+            var result = await walk;
             if (closing) return;
-            if (code != 0)
-                MessageBox.Show(this, "The 3D woodland closed unexpectedly. Changes since your last save may be lost.", Title);
-            if (Status.Text.StartsWith("The 3D woodland opens", StringComparison.Ordinal)) Status.Text = "";
-            if (MenuView.IsVisible) Activate();
-        }
-        catch (Exception)
-        {
-            Status.Text = "The 3D woodland couldn’t open. Please check that the full 3D build is in the UnityPlayer folder.";
+            if (rack == null && Status.Text == opened) Status.Text = "";
+
+            string? notice = result switch
+            {
+                WalkResult.Busy => "A 3D walk is already open. Use Alt+Tab to return to it, or close it before starting another walk.",
+                WalkResult.Missing => "To walk the stand, put the full 3D woodland build in the UnityPlayer folder next to CCFSimulator.exe.",
+                WalkResult.StartFailed => "The 3D woodland couldn’t open. Check that the full 3D woodland build is in the UnityPlayer folder next to CCFSimulator.exe.",
+                WalkResult.UnexpectedExit when rack != null => "The 3D woodland closed unexpectedly. Check the map before continuing.",
+                WalkResult.UnexpectedExit => "The 3D woodland closed unexpectedly. Changes since your last save may be lost.",
+                _ => null
+            };
+            if (notice == null) return;
+            if (rack != null && (origin != session || view == null)) return;
+            if (rack == null && result != WalkResult.UnexpectedExit) Status.Text = notice;
+            else MessageBox.Show(this, notice, Title);
         }
         finally { UpdateChoices(); }
     }
 
+    private void ReturnToMap(SessionAddress? origin)
+    {
+        if (WindowState == WindowState.Minimized) WindowState = restoreState;
+        Activate();
+        // Leave recovery or a replacement session alone if the original map failed.
+        var browser = view;
+        if (origin != session || browser == null) return;
+        Management.Visibility = Visibility.Visible;
+        MenuView.Visibility = Visibility.Collapsed;
+        // Give the native WebView time to become visible after returning from the choices.
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!closing && browser == view && Management.IsVisible) browser.Focus();
+        }, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
     private async void Manage(object sender, RoutedEventArgs e)
     {
-        if (starting || closing || children.ManagementLocked) return;
+        if (starting || closing) return;
         if (!File.Exists(children.ServerFile))
         {
-            Status.Text = "The woodland management files are missing. Please unpack the complete simulator.";
+            Status.Text = "The map files are missing. Please unpack the whole simulator folder.";
             return;
         }
         bool newSession = session == null;
         starting = true;
         UpdateChoices();
         RestartButton.Visibility = Visibility.Collapsed;
-        Status.Text = "Opening woodland management…";
+        Status.Text = "Opening the woodland map…";
         try
         {
             if (session == null)
@@ -97,18 +126,23 @@ public partial class Home : Window
                 var browser = new ManagementView(data);
                 view = browser;
                 Host.Children.Add(browser);
-                await browser.OpenAsync(session, new Preferences(data), ShowChoices,
-                    () => BrowserFailed(browser), () => Status.Text = "Tutorial progress and settings couldn’t be kept for next time.");
+                var address = session;
+                await browser.OpenAsync(address, new Preferences(data), ShowChoices,
+                    rack =>
+                    {
+                        if (browser == view && address == session) _ = LaunchWalkAsync(rack);
+                    },
+                    () => BrowserFailed(browser), () => Status.Text = "The simulator couldn’t save your tutorial progress and settings.");
             }
             if (Management.IsVisible) view?.Focus();
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            await StartFailed(newSession, "Microsoft Edge WebView2 Runtime is missing. Install it to use management. The 3D walk is still available.");
+            await StartFailed(newSession, "Install Microsoft Edge WebView2 Runtime to open the woodland map.");
         }
         catch (Exception)
         {
-            await StartFailed(newSession, "Management couldn’t open. Please check the game files and Microsoft Edge WebView2 Runtime.");
+            await StartFailed(newSession, "The map couldn’t open. Check the game files and Microsoft Edge WebView2 Runtime.");
         }
         finally
         {
@@ -137,7 +171,7 @@ public partial class Home : Window
         if (closing || browser != view) return;
         ShowChoices();
         RemoveBrowser();
-        Status.Text = "The map closed unexpectedly. Choose management again to reconnect. Unfinished edits may be lost.";
+        Status.Text = "The map closed unexpectedly. Choose Manage the Woodland to reconnect. Some edits may be lost.";
     }
 
     private async void WatchServer()
@@ -146,7 +180,7 @@ public partial class Home : Window
         session = null;
         ShowChoices();
         RemoveBrowser();
-        Status.Text = "Woodland management stopped unexpectedly. Unsaved progress is gone. Restart to open a saved game or start again.";
+        Status.Text = "The map closed unexpectedly. Unsaved progress was lost. Reopen the map to load a saved game or start again.";
         RestartButton.Visibility = Visibility.Visible;
         RestartButton.Focus();
     }
@@ -174,11 +208,11 @@ public partial class Home : Window
         e.Cancel = true;
         if (closing) return;
         if (children.HasSession && MessageBox.Show(this,
-            "Closing the simulator ends both the walk and woodland management. Any unsaved changes will be lost. Close anyway?",
-            "Close CCF Simulator?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            "Closing the simulator ends the walk and closes the map. You’ll lose any unsaved changes. Close anyway?",
+            "Close The Continuous Cover Forester?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
         closing = true;
-        Title = "Closing CCF Simulator…";
+        Title = "Closing The Continuous Cover Forester…";
         IsEnabled = false;
         // Return from WPF's Closing callback before requesting the final close.
         await Task.Yield();
