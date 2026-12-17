@@ -1,8 +1,10 @@
 using Microsoft.Web.WebView2.Core;
 using System.ComponentModel;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 
 namespace Launcher;
 
@@ -77,9 +79,12 @@ public partial class Home : Window
     {
         if (closing) return;
         var origin = session;
+        // Only the walk that starts calls back, so a refused request can't replace its window mode.
+        bool wasFullscreen = fullscreen;
+        var wasState = restoreState;
         var result = await children.WalkAsync(rack, () =>
         {
-            if (!closing) ReturnToMap(origin);
+            if (!closing) ReturnToMap(origin, wasFullscreen, wasState);
         });
         if (closing) return;
 
@@ -93,12 +98,21 @@ public partial class Home : Window
         };
         if (notice == null || origin != session || view == null) return;
         MessageBox.Show(this, notice, Title);
+        FocusContent();
     }
 
-    private void ReturnToMap(SessionAddress? origin)
+    private void ReturnToMap(SessionAddress? origin, bool wasFullscreen, WindowState wasState)
     {
+        // Find any open message box first. It must keep the keyboard, or Enter and Escape do nothing.
+        nint front = GetLastActivePopup(new WindowInteropHelper(this).Handle);
         if (WindowState == WindowState.Minimized) WindowState = restoreState;
-        Activate();
+        // Leave an unchanged window alone, so it doesn't flicker.
+        if (fullscreen != wasFullscreen || WindowState != wasState)
+        {
+            if (!wasFullscreen) windowedState = wasState;
+            SetFullscreen(wasFullscreen);
+        }
+        SetForegroundWindow(front);
         // Leave recovery or a replacement session alone if the original map failed.
         var browser = view;
         if (origin != session || browser == null) return;
@@ -216,13 +230,23 @@ public partial class Home : Window
         RestartButton.Focus();
     }
 
+    // The map can fail behind a message box, which keeps the keyboard until it closes.
+    private void FocusContent()
+    {
+        if (closing) return;
+        if (RestartButton.IsVisible) RestartButton.Focus();
+        else if (Host.IsVisible) view?.Focus();
+    }
+
     private void WarnAboutStorage()
     {
         // The page stores settings often. Say this once, not on every change.
         if (storageWarned || closing) return;
         storageWarned = true;
         MessageBox.Show(this, "The simulator couldn’t save your tutorial progress and settings.", Title);
+        FocusContent();
     }
+
     private async void ConfirmClose(object? sender, CancelEventArgs e)
     {
         if (finished) return;
@@ -231,7 +255,10 @@ public partial class Home : Window
         if (children.HasSession && MessageBox.Show(this,
             "Closing the simulator ends the walk and closes the map. You’ll lose any unsaved changes. Close anyway?",
             "Close The Continuous Cover Forester?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        {
+            FocusContent();
             return;
+        }
         closing = true;
         Title = "Closing The Continuous Cover Forester…";
         IsEnabled = false;
@@ -246,4 +273,7 @@ public partial class Home : Window
         finished = true;
         Close();
     }
+
+    [DllImport("user32")] private static extern nint GetLastActivePopup(nint window);
+    [DllImport("user32")] private static extern bool SetForegroundWindow(nint window);
 }
