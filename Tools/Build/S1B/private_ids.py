@@ -123,13 +123,6 @@ def account_match(data, start, end, enc):
         left = data[max(0, start-2):start].decode(enc, errors="replace")
         right = data[end:end+2].decode(enc, errors="replace")
         return not (left.isascii() and left.isalnum()) and not (right.isascii() and right.isalnum())
-    size = end - start
-    # Short UTF-8 strings may be packed between unrelated binary fields.
-    # A one-byte length (also the low byte of a big-endian prefix) or
-    # little-endian 16/32-bit count delimits the complete field.
-    if size <= 4 and any(start >= n and data[start-n:start] == size.to_bytes(n, "little")
-                         for n in (1, 2, 4)):
-        return True
     if data[start-1:start].isalnum() or data[end:end+1].isalnum():
         return False
     if end - start > 4:
