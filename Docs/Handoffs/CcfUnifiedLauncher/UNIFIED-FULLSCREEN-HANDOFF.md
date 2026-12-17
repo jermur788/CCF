@@ -1,10 +1,10 @@
 # Launcher: straight into the simulator, fullscreen, observe-only walks
 
-Built locally and ready for independent review. Nothing was pushed, merged or packaged.
+Built locally, reviewed once and repaired. Ready for a check of the repair. Nothing was pushed, merged or packaged.
 
 - Branch `feat/ccf-unified-launcher-unified-fullscreen-20261217`
 - Base `3e21549c69e2981cefd28b75fbbf6c772e3b0b15`
-- Code commit `953c27a8a27101ade14ddaa4bd972523ce2db84f`. All evidence below belongs to this commit. Later commits change only this file.
+- Code commit `86c4c366dbc61867914d26a61f6effabcc4f6a05`. It changes only `Desktop/Home.xaml.cs` from the first reviewed code, `953c27a8a27101ade14ddaa4bd972523ce2db84f`. Later commits change only this file.
 
 ## What the player sees
 
@@ -12,7 +12,7 @@ Built locally and ready for independent review. Nothing was pushed, merged or pa
 - F11 switches between fullscreen and a normal window, including while a page dialog is open, on the message screen and during startup. Holding the key switches once. The window's size, position and maximised state survive the round trip.
 - Alt+F4 asks first if a map or walk is open, then closes everything.
 - One plain screen shows "Opening the woodland map…" during startup. If something fails it shows the reason and a focused **Reopen the map** button. It has no 3D button. A page that never finishes loading fails after 90 seconds.
-- After a 3D walk the launcher returns as it was: fullscreen, or a window with the same bounds, even if it was minimised meanwhile.
+- After a 3D walk the launcher returns as it was: fullscreen, or a window with the same bounds, even if it was minimised or switched with F11 meanwhile.
 
 ## Walk message
 
@@ -26,9 +26,36 @@ Built locally and ready for independent review. Nothing was pushed, merged or pa
 
 Any other field, or a repeated one, rejects the whole message. No page text reaches the command line. Old three-field messages still work.
 
-## Evidence on Windows 11, one 1920x1080 display at 150% (1280x720 in layout units)
+## Repair after the first review
 
-The app was the assembled B08 copy with this commit's `CCFSimulator.exe` and `Browser`. A small stand-in `CCF.exe` recorded the command lines, except where the real player is named. Keys and clicks were real input.
+1. **F11 during a walk.** The launcher used to keep the last mode used during the walk. It now remembers fullscreen, window or maximised when the walk starts, and restores that when the player exits for any reason. A refused request or a walk that never starts changes nothing. A window moved by hand during the walk keeps its new place.
+2. **Keyboard after a message box.** If the map failed behind the close prompt, the walk notice or the settings notice, closing that box left the keyboard on the window and Enter did nothing. Focus now goes to **Reopen the map**, or to the page if the map is open.
+3. **Player closing behind a message box.** The launcher took the keyboard from the open box, so it ignored keys until clicked. The box now keeps it.
+
+Evidence from the repair commit, same PC and method as below:
+
+| Check | Observed |
+|---|---|
+| Before the repair | All three problems reproduced with real keys, the first in both directions |
+| Release builds and tests | Desktop and Tests: 0 warnings, 0 errors. 139 checks passed on Windows, the Linux-only remainder was skipped |
+| Walk returns | 18 walks from fullscreen, a window and a maximised window: plain, one F11, minimised, F11 then minimised, Win+Down, and two killed players. Each restored the same mode and bounds, unlocked the rack and focused the page, and F11 still worked |
+| Unchanged mode | The window's position and borders never changed while the player closed |
+| Busy and missing player | Window unchanged, and a busy request did not replace the remembered mode |
+| Server lost during a walk, after F11 | Mode restored from all three starting modes, one of them minimised, with the reopen button focused. A map reopened before the player closed was left alone |
+| Message boxes | Focus correct after the close prompt, walk notice and settings notice |
+| F11, Win+Down, Alt+F4 | Round trips kept their bounds. Alt+F4 with a walk open exited cleanly with nothing left running |
+| `smoke.ps1` | Passed for kill and for close: 10 descendants each, none left |
+
+Two things to know:
+
+- The close prompt is a standard Windows Yes/No box, which ignores Escape. Enter or Alt+N chooses No. The review's Escape step left it open, and the next Enter closed it.
+- If the player crashes while the close prompt is open, a second notice appears on top. After that notice closes, the prompt ignores keys until clicked. The earlier build does the same, and this repair leaves it alone.
+
+## Carried over from `953c27a8`: Windows 11, one 1920x1080 display at 150% (1280x720 in layout units)
+
+Everything in this section was observed on the earlier commit. The real player, the walk message variants, the Stage 1 card and the full failure script were not rerun after the repair.
+
+The app was the assembled B08 copy with that commit's `CCFSimulator.exe` and `Browser`. A small stand-in `CCF.exe` recorded the command lines, except where the real player is named. Keys and clicks were real input.
 
 | Check | Observed |
 |---|---|
@@ -65,7 +92,7 @@ The last full run of the failure script had two failed lines out of 38, both fro
 - `package.sh` beyond its missing-seed check.
 - More than one monitor, mixed scaling, and scaling or text size other than this PC's.
 - Starting a walk from a custom woodland. The launcher treats it the same, but nobody has clicked it here.
-- The settings-can't-be-saved message.
+- A settings file that is really read-only. The message itself was seen by holding the file open.
 - This repository's own map server, which still refuses to start on Windows.
 
 ## Still needed elsewhere
