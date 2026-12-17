@@ -15,7 +15,7 @@ import { competitorTag } from '../panels/fell-draft.js';
 import { fieldTag, STEM_PATHS } from '../map/map-key.js';
 import { COMPETITOR_COLOURS } from '../map/contract.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
-import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, itemOf, livingIn, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel } from '../store.js';
+import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, itemOf, livingIn, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -29,6 +29,8 @@ const ui = {
   seenSessionId: null, // the woodland session the last render saw (a Scenario 1 Replica arriving pauses Scenario 1)
   starterLoading: false, // a quiet starter-woodland create is waiting for the page or the server
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
+  openingWalk: null, // Scenario 1's opening walk, waiting for its starter woodland to be the open one
+  startSent: false, // the New Woodland dialog has sent the create a Scenario 1 start is waiting for
   starterWaitExpired: false, // the last quiet starter-woodland create gave up waiting for the page's start-up read
   releaseBatchResult: null,
   inspectionVisit: null,
@@ -1412,7 +1414,10 @@ export function migrateLessonEntry(lesson, entry) {
 export function initTutorial() {
   progress = load();
   watchGuidedControls();
-  hooks.cancelPendingReplay = () => { ui.pendingReplay = null; };
+  hooks.cancelPendingReplay = () => {
+    if (ui.startSent) return; // too late to cancel: sendFromWoodlandDialog settles it
+    ui.pendingReplay = null; ui.openingWalk = null;
+  };
   hooks.exitGuidedTutorial = exitScenarioOneStage;
   let changed = false;
   for (const [lessonId, entry] of Object.entries(progress.lessons)) {
@@ -1439,7 +1444,7 @@ export function tutorialDiscoveryState() {
 }
 
 // ---- The start choice (UI Redesign Slice 2: the Starting Menu) ----------------------------------------------------------
-// The painted three-page introduction (intro/intro.js) explains continuous-cover forestry; its Begin opens the Starting Menu
+// The painted introduction (intro/intro.js) explains continuous-cover forestry; its Begin opens the Starting Menu
 // (main.js), which replaced the older "How would you like to start?" pop-up. The menu's lesson buttons call chooseOpening()
 // with the same keys persistence.js has always stored in `opening`, so saved tutorial progress stays valid.
 
@@ -1499,6 +1504,52 @@ export function chooseScenarioOne() {
   if (needsStarter) createStarterQuietly(lesson.starter);
   return plan.lessonId;
 }
+// Begin Scenario 1 (the briefing): starts or replays it as above, then calls startWalk (walk.js) for its opening look round
+// in 3D. That happens once, and only when Scenario 1's own woodland is the open one. A cancelled discard, a failed create or
+// any other woodland opening instead drops the walk, so it can never turn up later.
+export function beginScenarioOne(startWalk) {
+  if (!progress || ui.startSent) return; // sent already: one start is enough
+  ui.openingWalk = { startWalk, fromSessionId: state.view ? state.view.sessionId : null };
+  chooseScenarioOne();
+  if (creatingStarter()) return;
+  ui.openingWalk = null; // nothing to create: the untouched starter woodland was already open
+  if (scenarioOneWoodlandOpen(state)) window.setTimeout(startWalk, 0);
+}
+// The New Woodland dialog's two send buttons. Closing the dialog does not stop a create it has sent, so a waiting Scenario 1
+// start is kept until the answer is in. A new woodland has then already been rendered, which uses the start up. Otherwise an
+// open dialog can try again, and a closed one ends the start here, before anything else can open.
+export async function sendFromWoodlandDialog(send) {
+  const { pendingReplay, openingWalk } = ui;
+  if (state.busy) return;
+  send();
+  if (!state.busy || !(pendingReplay || openingWalk)) return; // only asked its question, or no start is waiting
+  ui.startSent = true;
+  await whenIdle();
+  ui.startSent = false;
+  if (byId('woodland-dialog').open) return;
+  if (ui.pendingReplay === pendingReplay) ui.pendingReplay = null;
+  if (ui.openingWalk === openingWalk) ui.openingWalk = null;
+}
+// A create under way, or its discard question still unanswered.
+function creatingStarter() {
+  return ui.starterLoading || ui.startSent || byId('woodland-dialog').open;
+}
+function scenarioOneWoodlandOpen(st) {
+  const lesson = activeLesson();
+  return Boolean(lesson && lesson.starter && CHECKS.woodlandIsStarter(snapshotOf(st), { starter: lesson.starter }));
+}
+// Runs on every tutorial render, after completePendingReplay.
+function settleOpeningWalk(st) {
+  const walk = ui.openingWalk;
+  if (!walk) return;
+  const sameSession = st.view.sessionId === walk.fromSessionId;
+  if (sameSession && creatingStarter()) return;
+  const ready = !sameSession && scenarioOneWoodlandOpen(st);
+  // Chosen before the page's first read: that read only shows which woodland was already open.
+  if (!ready && walk.fromSessionId === null) { walk.fromSessionId = st.view.sessionId; return; }
+  ui.openingWalk = null;
+  if (ready) window.setTimeout(walk.startWalk, 0);
+}
 // Clears the records the plan names (Replay only) and starts its lesson.
 function applyScenarioOnePlan(plan) {
   for (const id of plan.clearLessonIds) delete progress.lessons[id];
@@ -1511,6 +1562,11 @@ function applyScenarioOnePlan(plan) {
 function completePendingReplay(st) {
   const pending = ui.pendingReplay;
   if (!pending || !st.view || st.view.sessionId === pending.fromSessionId) return false;
+  // Chosen before the page's first read: that read only shows which woodland was already open.
+  if (pending.fromSessionId === null) {
+    ui.pendingReplay = Object.freeze({ ...pending, fromSessionId: st.view.sessionId });
+    return false;
+  }
   ui.pendingReplay = null; // any other new session (a Load, another woodland) also ends the pending Replay
   const lesson = lessonById(pending.plan.lessonId);
   const isStarter = Boolean(lesson && lesson.starter && CHECKS.woodlandIsStarter(snapshotOf(st), { starter: lesson.starter }));
@@ -1572,6 +1628,7 @@ function isFreePlayBuilderStand(st) {
 export function tutorialAfterRender(st) {
   if (!progress || !st.view) return;
   completePendingReplay(st);
+  settleOpeningWalk(st);
   maybeOpenOpening();
   // A free-play Woodland Builder stand that arrives as a different woodland (a Load of a replica or builder save, or a page
   // reload onto one) pauses a running Scenario 1 stage instead of running its step card there, as a builder Create does
