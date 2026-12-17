@@ -1470,11 +1470,12 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     const current = currentFocusPane();
     const pane = nextFocusPane(current, { dock: lists.dock.length > 0, inspector: lists.inspector.length > 0 }, event.shiftKey);
     // Insert inspection controls immediately after the map in the usual cycle.
-    if (cropInspection) {
+    const branches = paneFocusables('branches');
+    if (branches.length) {
       const inside = paneElement('branches').contains(document.activeElement);
       if (!inside && (event.shiftKey ? pane === 'map' : current === 'map')) {
         event.preventDefault();
-        byId('branch-spread').focus();
+        branches[0].focus();
         paneFocusFromF6 = 'branches';
         return;
       }
