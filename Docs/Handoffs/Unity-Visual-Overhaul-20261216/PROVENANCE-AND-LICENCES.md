@@ -18,6 +18,8 @@ The file ledger uses portable paths below the workshop or repository root. Priva
 | Track | [Existing root plate soil](../../../Assets/ForestPrototype/Art/ForestryGround/Textures/Forest_RootPlate_Soil_BaseColor.png) at the base commit | Original CCF under the commercial grant. SHA-256 `6e51ef813614bf260d596529b4d62c2867eeebad74918a89316604148047b0fe`. Used directly for worn soil. |
 | Banks | Offline `Earth-Stone-Hedgerow-Banks-20261213/exports/`, Pass 2. See the pack’s `reports/PROVENANCE-AND-LICENCES.md` and `EARTH-STONE-HEDGEROW-REPORT.md` | CCF models and assembled atlases under owner grant. The 13 CC0 inputs below were checked against the workshop records and original ZIPs. |
 | Hawthorn | Offline `Hawthorn-Hedgerow-Upgrade-20261216/seasonal/exports/`, verified against `seasonal/reports/SEASONAL-COLOUR.md` and checksums | Original CCF forms A and C and spring sprays under owner grant. Bark incorporates CC0 Bark006. No reference images or lighting environments imported. |
+| Sky | [Poly Haven, Kloofendal 48d Partly Cloudy, Pure Sky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky). [2K HDR download](https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kloofendal_48d_partly_cloudy_puresky_2k.hdr) on 17 December 2026 | [Poly Haven licence](https://polyhaven.com/license) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Commercial use permitted. No attribution required. Byte-identical `Art/WoodlandUpgrade/Sky/kloofendal_48d_partly_cloudy_puresky_2k.hdr`, SHA-256 `5244534e9cf5b606f2ff513aa00ddb161b0a4826ffd88a0d3bd03ac29247d198`. Sky only. The scenery on the horizon is in-game geometry. |
+| Moss002 | [ambientCG Moss 002](https://ambientcg.com/view?id=Moss002). See the [archived CC0 materials](#components-of-the-bank-and-shrub-atlases) below. | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The colour and OpenGL normal are byte copies of the verified ZIP members. Both the soil and cushions use them at existing moss sites. |
 
 ### Trees input files
 
@@ -89,3 +91,10 @@ All the following [ambientCG](https://docs.ambientcg.com/license/) inputs are [C
 | [LeafSet017](https://ambientcg.com/view?id=LeafSet017) | [LeafSet017_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet017_2K-JPG.zip) | `33a80b2ea270fa14db3b423c59cb339eb1d52b76e889d707d5f1bfa887650f4b` | ivy clusters |
 | [LeafSet013](https://ambientcg.com/view?id=LeafSet013) | [LeafSet013_2K-JPG.zip](https://ambientcg.com/get?file=LeafSet013_2K-JPG.zip) | `04ecfc83fc719dffda3620b47c0cc43b602efbc709106494612807df28501546` | hart's-tongue strap fronds; pinnae of the pinnate fern |
 | [Foliage001](https://ambientcg.com/view?id=Foliage001) | [Foliage001_2K-JPG.zip](https://ambientcg.com/get?file=Foliage001_2K-JPG.zip) | `3a617bfe6abd5bcb4add69fad928e48371d02b9717802ddffbd95a9c44001c7d` | grass blades (green and straw-coloured dead blades) |
+
+### Moss input files
+
+| Unity file below `Art/WoodlandUpgrade/` | Workshop file or ZIP member | SHA-256 of input | Source ID |
+| --- | --- | --- | --- |
+| `Floor/Moss002_2K-JPG_Color.jpg` | `Earth-Stone-Hedgerow-Banks-20261213/refs/downloads/Moss002/Moss002_2K-JPG.zip#Moss002_2K-JPG_Color.jpg` | `62897c8074d8bd8a2231b7a63d903ced1e6fec5718a716a069ae05d5ae0b9022` | Moss002 |
+| `Floor/Moss002_2K-JPG_NormalGL.jpg` | `Earth-Stone-Hedgerow-Banks-20261213/refs/downloads/Moss002/Moss002_2K-JPG.zip#Moss002_2K-JPG_NormalGL.jpg` | `c74daa9810de11b97702267125f061f8540bb04f915fc778e80b7d703f7e8b7a` | Moss002 |

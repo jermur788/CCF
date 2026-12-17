@@ -24,6 +24,8 @@ public sealed class WoodlandFloor : MonoBehaviour
     Vector2 clearing, extent;
     readonly List<HabitatVegetationSite> moss = new List<HabitatVegetationSite>();
     bool refreshMoss;
+    // UV.x stores trail distance. UV.y is local moss cover at the habitat sites.
+    readonly List<Vector2> groundMask = new List<Vector2>();
 
     public void ClearMoss()
     {
@@ -74,14 +76,36 @@ public sealed class WoodlandFloor : MonoBehaviour
         if (refreshMoss)
         {
             scatter.ClearMoss();
+            for (int i = 0; i < groundMask.Count; i++)
+                groundMask[i] = new Vector2(groundMask[i].x, 0);
             foreach (var site in moss)
             {
                 Vector3 p = site.Position;
                 float distance = SignedDistance(p.x, p.z);
                 p.y = ground.position.y + ground.lossyScale.y * .5f + Rise(p.x, p.z, distance);
-                scatter.AddMoss(site, p, distance);
+                float size = scatter.AddMoss(site, p, distance);
+                BlendCushion(p, size);
             }
+            surface.SetUVs(0, groundMask);
             refreshMoss = false;
+        }
+    }
+
+    void BlendCushion(Vector3 centre, float size)
+    {
+        // Fade into the adjacent soil. Only visit vertices under the cushion
+        // and its fringe. The second grid, beyond the gate, has no habitat cells.
+        int last = Mathf.RoundToInt(width * StepsPerMetre);
+        Vector3 p = (centre - ground.position + ground.lossyScale * .5f) * StepsPerMetre;
+        float radius = (.28f + size * .82f) * StepsPerMetre;
+        for (int z = Mathf.Max(0, Mathf.CeilToInt(p.z - radius)); z <= Mathf.Min(last, p.z + radius); z++)
+        for (int x = Mathf.Max(0, Mathf.CeilToInt(p.x - radius)); x <= Mathf.Min(last, p.x + radius); x++)
+        {
+            int index = z * (last + 1) + x;
+            float dot = (z - p.z) * (z - p.z) + (x - p.x) * (x - p.x);
+            Vector2 uv = groundMask[index];
+            uv.y = Mathf.Max(uv.y, 1 - dot / (radius * radius));
+            groundMask[index] = uv;
         }
     }
 
@@ -128,11 +152,11 @@ public sealed class WoodlandFloor : MonoBehaviour
         if (pad) Read(pad.transform);
 
         var positions = new List<Vector3>();
-        var uv = new List<Vector2>();
+        groundMask.Clear();
         var indices = new List<int>();
         scatter = new WoodlandScatter(scatterMeshes, scatterMaterial);
-        AddGrid(ground, positions, uv, indices);
-        if (forecourt) AddGrid(forecourt, positions, uv, indices);
+        AddGrid(ground, positions, groundMask, indices);
+        if (forecourt) AddGrid(forecourt, positions, groundMask, indices);
 
         if (!surface)
         {
@@ -141,7 +165,6 @@ public sealed class WoodlandFloor : MonoBehaviour
         }
         surface.Clear();
         surface.SetVertices(positions);
-        surface.SetUVs(0, uv);
         surface.SetTriangles(indices, 0);
         surface.RecalculateNormals();
         // Map the tangent basis to east and north, independent of the trail mask.

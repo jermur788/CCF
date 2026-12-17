@@ -8,6 +8,8 @@ Shader "CCF/Woodland/Forest Floor"
         _BumpScale("Relief", Range(0,2)) = 1
         _Roughness("Roughness", 2D) = "white" {}
         _Smoothness("Smoothness multiplier", Range(0,1)) = 1
+        _Moss("Moss colour", 2D) = "white" {}
+        [Normal] _MossNormal("Moss detail", 2D) = "bump" {}
         _Soil("Exposed track soil", 2D) = "white" {}
         _Relief("Hummocks and hollows", 2D) = "gray" {}
         [Toggle(_ALPHATEST_ON)] _AlphaClip("Scatter atlas", Float) = 0
@@ -36,14 +38,29 @@ Shader "CCF/Woodland/Forest Floor"
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
             #define _NORMALMAP 1
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
+            TEXTURE2D(_Moss);
+            TEXTURE2D(_MossNormal);
             TEXTURE2D(_Soil);
             TEXTURE2D(_Relief);
             SAMPLER(sampler_Relief);
             TEXTURE2D(_Roughness);
 
+            // World-space sampling keeps the fine moss pattern continuous
+            // across the low-poly cushion, its edge and the surrounding litter.
+            void Moss(float2 p, half amount, inout SurfaceData surface)
+            {
+                half3 moss = SAMPLE_TEXTURE2D(_Moss, sampler_BaseMap, p).rgb;
+                half3 mossNormal = SampleNormal(p, TEXTURE2D_ARGS(_MossNormal, sampler_BumpMap), .85h);
+                half brightness = Luminance(moss);
+                moss = lerp(moss, brightness.xxx, .21h) * half3(1.14h, .95h, .91h);
+                half coverage = smoothstep(.16h, .97h, amount + (brightness - .09h) * 2.9h);
+                surface.albedo = lerp(surface.albedo, moss, coverage);
+                surface.normalTS = normalize(lerp(surface.normalTS, mossNormal, coverage));
+            }
+
             // The grid carries signed track distance in metres. Blend two
             // differently oriented samplings of the four-metre needle bake.
-            void Litter(float2 p, float distanceToTrack, out SurfaceData surface)
+            void Litter(float2 p, float2 mask, out SurfaceData surface)
             {
                 half macro = SAMPLE_TEXTURE2D(_Relief, sampler_Relief, p / 20).r;
                 half detail = SAMPLE_TEXTURE2D(_Relief, sampler_Relief, p / 7.7).r;
@@ -56,7 +73,7 @@ Shader "CCF/Woodland/Forest Floor"
                 half3 needles = lerp(first, second, blend);
                 half3 soil = SAMPLE_TEXTURE2D(_Soil, sampler_BaseMap, p * .38 + shift).rgb;
                 half edge = (macro - .46h) * 1.15h + (detail - .46h) * .73h + (first.r - second.r) * 1.7h;
-                half worn = 1 - smoothstep(-.64h, .38h, distanceToTrack + edge);
+                half worn = 1 - smoothstep(-.64h, .38h, mask.x + edge);
                 half3 damp = lerp(half3(.52,.56,.58), half3(1.05,1,.93), smoothstep(.1h,.69h,macro));
                 half3 normalA = SampleNormal(a, TEXTURE2D_ARGS(_BumpMap, sampler_BumpMap), _BumpScale);
                 half3 normalB = SampleNormal(b, TEXTURE2D_ARGS(_BumpMap, sampler_BumpMap), _BumpScale);
@@ -69,6 +86,7 @@ Shader "CCF/Woodland/Forest Floor"
                 surface.smoothness = (1 - SAMPLE_TEXTURE2D(_Roughness, sampler_BaseMap, a).r) * _Smoothness;
                 surface.occlusion = lerp(.75h,1.0h,saturate(macro * 1.6h));
                 surface.alpha = 1;
+                if (mask.y > 0) Moss(p * 1.15, mask.y + (detail - .46h) * .63h, surface);
             }
 
             half4 FloorFragment(Varyings input, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target
@@ -79,9 +97,12 @@ Shader "CCF/Woodland/Forest Floor"
                 #if defined(_ALPHATEST_ON)
                     InitializeStandardLitSurfaceData(input.uv, surface);
                     surface.smoothness *= 1 - SAMPLE_TEXTURE2D(_Roughness, sampler_BaseMap, input.uv).r;
+                    // The lower right quadrant of the scatter atlas holds only moss.
+                    if (input.uv.x > .5 && input.uv.y < .5)
+                        Moss(input.positionWS.xz * 1.15, 1, surface);
                     input.normalWS *= IS_FRONT_VFACE(face, 1, -1);
                 #else
-                    Litter(input.positionWS.xz, input.uv.x, surface);
+                    Litter(input.positionWS.xz, input.uv, surface);
                 #endif
                 InputData lighting;
                 InitializeInputData(input, surface.normalTS, lighting);

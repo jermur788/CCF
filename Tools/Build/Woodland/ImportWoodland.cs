@@ -191,6 +191,13 @@ public static class ImportWoodland
         var scatter = Surface("Floor/Scatter", shader, Map(Atlas + "albedo.png", cutout: .5f),
             Map(Atlas + "normal.png", normal: true), .75f, Color.white, .65f, .5f);
         scatter.SetTexture("_Roughness", Map(Atlas + "roughness.png", data: true));
+        var moss = Map("Floor/Moss002_2K-JPG_Color.jpg");
+        var detail = Map("Floor/Moss002_2K-JPG_NormalGL.jpg", normal: true);
+        foreach (var material in new[] { litter, scatter })
+        {
+            material.SetTexture("_Moss", moss);
+            material.SetTexture("_MossNormal", detail);
+        }
         if (Model(Debris).Length != 11) throw new InvalidOperationException("Missing a scatter mesh");
         AssetDatabase.SaveAssets();
         Debug.Log("WOODLAND_ASSETS_FLOOR_MAPS_PASS");
@@ -230,6 +237,8 @@ public static class ImportWoodland
         var hedge = Surface("Boundary/Hedge", shader, Map(source + "shrub_basecolor_alpha_1k.png", cutout: .45f),
             Map(source + "shrub_normal_1k.jpg", normal: true), .84f, Color.white, .8f, .45f);
         hedge.SetTexture("_Roughness", Map(source + "shrub_mr_1k.jpg", data: true));
+        bank.EnableKeyword("_BANK_ATLAS");
+        hedge.EnableKeyword("_BANK_ATLAS");
         var bark = Surface("Boundary/ThornBark", shader, Map("Boundary/hawthorn_bark.png"),
             null, 0, Color.white, .07f);
         var blossom = Surface("Boundary/Blossom", shader, Map("Boundary/hawthorn_spring.png", cutout: .45f),
@@ -261,6 +270,72 @@ public static class ImportWoodland
             }
             finally { UnityEngine.Object.DestroyImmediate(root); }
         }
+    }
+
+    public static void Sky()
+    {
+        const string image = "Sky/kloofendal_48d_partly_cloudy_puresky_2k.hdr";
+        var importer = (TextureImporter)AssetImporter.GetAtPath(Root + image);
+        // Mip gradients wrap across the panorama seam and smear the sun into
+        // a white line. Sample this distant 2K sky at its native resolution.
+        importer.textureShape = TextureImporterShape.Texture2D;
+        importer.sRGBTexture = false;
+        importer.mipmapEnabled = false;
+        importer.anisoLevel = 1;
+        importer.filterMode = FilterMode.Bilinear;
+        importer.wrapModeU = TextureWrapMode.Repeat;
+        importer.wrapModeV = TextureWrapMode.Clamp;
+        importer.maxTextureSize = 2048;
+        importer.textureCompression = TextureImporterCompression.CompressedHQ;
+        if (AssetDatabase.WriteImportSettingsIfDirty(Root + image)) AssetDatabase.ImportAsset(Root + image);
+        var panorama = AssetDatabase.LoadAssetAtPath<Texture2D>(Root + image);
+        Shader shader = Shader.Find("Skybox/Panoramic");
+        if (!panorama || panorama.width != 2048 || !shader) throw new InvalidOperationException("Panoramic sky");
+        const string path = Root + "Sky/Clouds.mat";
+        var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (!material)
+        {
+            material = new Material(shader);
+            AssetDatabase.CreateAsset(material, path);
+        }
+        material.SetTexture("_MainTex", panorama);
+        material.SetFloat("_Mapping", 1);
+        material.SetFloat("_ImageType", 0);
+        // The brightest sample is at yaw 124.1°, elevation 48°. Align it with the key light.
+        material.SetFloat("_Rotation", 58.1f);
+        material.SetFloat("_Exposure", 1.04f);
+        EditorUtility.SetDirty(material);
+        AssetDatabase.SaveAssets();
+        Debug.Log("WOODLAND_ASSETS_SKY_PASS " + panorama.format);
+    }
+
+    // Keep the actual scene and build-time fog selection in agreement.
+    // Re-run this step only when intentionally updating ForestTest daylight.
+    public static void Daylight()
+    {
+        Sky();
+        const string file = "Assets/Scenes/ForestTest.unity";
+        var scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene(file);
+        var sun = GameObject.Find("Sun").GetComponent<Light>();
+        var sky = AssetDatabase.LoadAssetAtPath<Material>(Root + "Sky/Clouds.mat");
+        if (!Camera.main || !sun || !sky) throw new InvalidOperationException("ForestTest lighting inputs");
+        Camera.main.clearFlags = CameraClearFlags.Skybox;
+        RenderSettings.skybox = sky;
+        RenderSettings.sun = sun;
+        sun.transform.rotation = Quaternion.Euler(48, -114, 0);
+        sun.intensity = 2.1f;
+        sun.shadowStrength = .90f;
+        RenderSettings.ambientSkyColor = new Color(.76f, .86f, .98f);
+        RenderSettings.ambientEquatorColor = new Color(.58f, .61f, .59f);
+        RenderSettings.ambientGroundColor = new Color(.40f, .40f, .33f);
+        RenderSettings.fog = true;
+        RenderSettings.fogMode = FogMode.ExponentialSquared;
+        RenderSettings.fogColor = new Color(.67f, .75f, .81f);
+        RenderSettings.fogDensity = .0115f;
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(scene);
+        if (!UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene, file))
+            throw new InvalidOperationException("Could not save ForestTest daylight");
+        Debug.Log("WOODLAND_ASSETS_LIGHT_PASS");
     }
 }
 #endif

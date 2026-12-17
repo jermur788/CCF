@@ -42,12 +42,14 @@ internal sealed class WoodlandScatter
         lastCentre = Vector3.positiveInfinity;
     }
 
-    public void AddMoss(HabitatVegetationSite site, Vector3 centre, float verge)
+    public float AddMoss(HabitatVegetationSite site, Vector3 centre, float verge)
     {
         int mesh = MossMesh(site);
-        float size = site.Size * Mathf.Lerp(.56f, 1.36f, Mathf.SmoothStep(0, 1, verge + .65f));
+        float size = site.Size * Mathf.Lerp(.40f, 1.02f, Mathf.SmoothStep(0, 1, verge + .65f));
+        centre.y -= size * .008f;
         all[mesh].Add(Matrix4x4.TRS(centre, Quaternion.Euler(0, site.Angle * Mathf.Rad2Deg, 0),
-            new Vector3(size, size * .82f, size)));
+            new Vector3(size, size * .86f, size)));
+        return size;
     }
 
     public void Place(Vector3 origin, Vector3 north, Vector3 east, Vector3 opposite, float verge)

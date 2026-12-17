@@ -47,6 +47,7 @@ Shader "CCF/Woodland/Spruce"
             Tags { "LightMode"="UniversalForwardOnly" }
             HLSLPROGRAM
             #pragma vertex SpruceVertex
+            #pragma shader_feature_local_vertex _BANK_ATLAS
             #pragma fragment SpruceFragment
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
@@ -65,6 +66,11 @@ Shader "CCF/Woodland/Spruce"
                     input.texcoord.y += style.z;
                 #endif
                 // Keep the workshop's baked exposure and the darker root flare.
+                #if defined(_BANK_ATLAS)
+                    // The atlas and its vertex colours both bake a dark canopy.
+                    // Under real stand shadows, keep some diffuse light between the layers.
+                    colour.rgb = lerp(.35h, 1.18h, sqrt(saturate(colour.rgb)));
+                #endif
                 tint = colour.rgb * style.y * half3(1 + style.w, 1, 1 - style.w);
                 return LitPassVertex(input);
             }
