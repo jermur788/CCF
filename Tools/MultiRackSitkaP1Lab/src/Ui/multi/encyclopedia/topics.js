@@ -163,7 +163,7 @@ export const TOPICS = Object.freeze([
       practical: [
         { list: [
           'Shift + 2 switches to it.',
-          'It opens with the Light Guide overlay; Overlays also offers Undergrowth and Natural Seedlings.',
+          'Choose Light Guide, Undergrowth or Natural Seedlings in Overlays.',
           'Its tools are Select Tree, Inspect Cell, Plant and Spot Clear. Nothing is planted until you choose Plant yourself and the Work Plan is executed.',
           'Inspect Cell reports the light, bramble and bracken cover, browse pressure and any seedlings in that patch.',
         ] },

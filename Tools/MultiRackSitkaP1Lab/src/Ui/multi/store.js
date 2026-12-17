@@ -57,7 +57,7 @@
       icon: '❖',
       label: 'Regeneration',
       shortDesc: 'Light, soil moisture, seedlings, planting, shelters & undergrowth',
-      defaultOverlay: 'light',
+      defaultOverlay: 'off',
       tools: ['tree', 'cell', 'plant', 'spot'],
       legendKeys: ['seedlings', 'pine-recruit', 'native-recruit', 'moisture-zones', 'plant', 'shelter-active', 'shelter-expired', 'spot-clear', 'clear-undergrowth', 'browse'],
       extensionSlots: [
