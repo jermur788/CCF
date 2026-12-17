@@ -12,6 +12,11 @@ internal sealed class RackGround
     const float WallHeight = 12;       // The player's double jump lifts them 3.2 m.
     const float FogReach = 1500;       // The scene fog is already opaque at 250 m.
 
+    // Unity draws nearby objects first, and the player stands in the middle of
+    // both ground meshes. Draw them after trunks and leaves (2450) instead, so
+    // the costly floor shader skips every pixel those already cover.
+    const int GroundQueue = 2460;
+
     readonly WoodlandFloor floor;
 
     // Every delivered trunk stands clear inside the bank. Only a side that
@@ -39,6 +44,7 @@ internal sealed class RackGround
         floor = WoodlandFloor.Enclose(ground);
         if (!floor) throw new InvalidOperationException();
         floor.enabled = false;
+        floor.GetComponent<MeshRenderer>().material.renderQueue = GroundQueue;
         foreach (var (position, dbh) in trunks) floor.PlaceStem(position, dbh);
         Moss(area);
         view.farClipPlane = Mathf.Max(view.farClipPlane, FogReach * 1.5f);
@@ -150,6 +156,7 @@ internal sealed class RackGround
         pasture.SetTexture("_BaseMap", pasture.GetTexture("_Moss"));
         pasture.SetTexture("_BumpMap", pasture.GetTexture("_MossNormal"));
         pasture.SetColor("_BaseColor", new Color(.72f, .66f, 1.02f));
+        pasture.renderQueue = GroundQueue + 1;
         renderer.sharedMaterial = pasture;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
     }
