@@ -55,7 +55,7 @@ async function openGame(server, width, height, { webview = false, progress = nul
     return data;
   };
   const game = {
-    page, errors, posts, api, bridgeUrl, width, height,
+    page, errors, posts, api, bridgeUrl, width, height, webview,
     shot: name => page.screenshot({ path: join(output, width + '-' + name + '.png') }),
     click: selector => page.locator(selector).click(),
     visible: selector => page.locator(selector).isVisible(),
@@ -123,6 +123,48 @@ async function openGame(server, width, height, { webview = false, progress = nul
       await page.waitForFunction(tree => window.store.state.view.areas[0].cropTreeIds.includes(tree) &&
         !window.store.state.busy, id);
       return id;
+    },
+    // A woodland of the player's own from the builder, with a mark not saved yet. Returns its session.
+    async customWork(stages) {
+      await page.evaluate(([key, value]) => value ? localStorage.setItem(key, value) : localStorage.removeItem(key), [PROGRESS, stages]);
+      await game.goto();
+      await game.waitText('#intro-progress-label', 'Ready');
+      await game.passOpening();
+      await game.click('#woodland-open');
+      await page.locator('#demo1-create:enabled').waitFor({ timeout: 30000 });
+      const old = await game.session();
+      await game.click('#demo1-create');
+      if (await page.evaluate(() => window.store.state.hasUnsavedProgress)) await game.click('#demo1-replace');
+      await page.waitForFunction(id => window.store.state.view.sessionId !== id && !window.store.state.busy, old, { timeout: 60000 });
+      await game.markATree();
+      return game.session();
+    },
+    // Begin Scenario 1 over unsaved work, as far as the discard question.
+    async askToDiscard() {
+      await game.click('#menu-open');
+      await game.toBriefing();
+      await game.click('[data-briefing-begin]');
+      await page.locator('#woodland-confirm-box').waitFor({ timeout: 30000 });
+    },
+    // Agrees to discard, then closes the dialog while the answer is held back. Returns the function that lets it through.
+    async discardThenClose(leave, answer) {
+      let release, sent;
+      const held = new Promise(resolve => { release = resolve; });
+      const asked = new Promise(resolve => { sent = resolve; });
+      await page.route('**/api/multi/woodland/new', async route => {
+        const response = answer === 'created' ? await route.fetch() : null;
+        sent();
+        await held;
+        await (response ? route.fulfill({ response }) : route.abort());
+      }, { times: 1 });
+      await game.click('#woodland-confirm-discard');
+      await asked;
+      if (leave === 'Escape') await page.keyboard.press('Escape');
+      else await game.click('#woodland-cancel');
+      await page.locator('#woodland-dialog').waitFor({ state: 'hidden' });
+      await sleep(300);
+      ok(await page.evaluate(() => { window.store.hooks.renderAll(); return window.store.state.busy; }), 'the create is still on its way');
+      return release;
     },
     close: () => browser.close(),
   };
@@ -473,6 +515,57 @@ const scenarios = {
     await g.inStep1('map-heading');
   },
 
+  // The discard question closed while its create is on its way, and the create then fails: the start ends there, whatever is
+  // opened next. (closing-* below are the same with a create that succeeds.)
+  async closingFailed(g) {
+    const { page, bridgeUrl } = g;
+    await g.goto();
+    await g.passOpening();
+    await g.toBriefing();
+    await g.click('[data-briefing-begin]');
+    await g.nextMessage(0);
+    await g.returnFrom3d();
+    await g.inStep1('map-heading');
+    await g.click('#menu-open');
+    await g.click('#saves-open');
+    await page.fill('#save-slot', 'scenario-one');
+    await g.click('#save-do');
+    await g.waitText('#saves-status', 'Saved "scenario-one"');
+    for (const [stages, leave] of [[null, 'Escape'], [completed, 'Cancel']]) {
+      const what = (stages ? 'Replay' : 'Start') + ', ' + leave + ': ';
+      const mine = await g.customWork(stages);
+      const progress = await g.progress(), walks = g.count('unity-bridge/walk');
+      await g.askToDiscard();
+      (await g.discardThenClose(leave, 'failed'))();
+      await page.waitForFunction(() => !window.store.state.busy);
+      await sleep(500);
+      same([await g.session(), await g.progress()], [mine, progress], what + 'the woodland and the progress are kept');
+      same(g.errors.splice(0).filter(error => !/ERR_FAILED/.test(error)), [], 'only the request this scenario dropped');
+      await g.click('#menu-open');
+      await g.click('#saves-open');
+      await page.locator('#saves-rows').getByRole('button', { name: /^Load/ }).click();
+      await g.click('#load-confirm button:not(#load-cancel)');
+      await page.waitForFunction(id => window.store.state.view.sessionId !== id && !window.store.state.busy, mine, { timeout: 60000 });
+      await sleep(1000);
+      same(await g.text('#status-woodland-name'), 'Tutorial woodland');
+      same([await g.progress(), await g.sent(), g.count('unity-bridge/walk')], [progress, [], walks], what + 'a Scenario 1 woodland loaded later starts nothing');
+      // Nothing is stuck: closing after a failure with the question still open, then a normal Begin.
+      const again = await g.customWork(stages);
+      await g.askToDiscard();
+      await page.route('**/api/multi/woodland/new', route => route.abort(), { times: 1 });
+      await g.click('#woodland-confirm-discard');
+      await g.waitText('#woodland-status', 'Refused');
+      await g.click('#woodland-cancel');
+      same(g.errors.splice(0).filter(error => !/ERR_FAILED/.test(error)), [], 'only the request this scenario dropped');
+      same([await g.session(), await g.progress(), await g.sent()], [again, progress, []], what + 'closing after a failure drops the start');
+      await g.askToDiscard();
+      await g.click('#woodland-confirm-discard');
+      same(await g.nextMessage(0), introMessage(bridgeUrl), what + 'a later Begin works as usual');
+      await g.returnFrom3d();
+      await g.inStep1('map-heading');
+    }
+  },
+
   // The woodland cannot be created: Step 1 offers its usual retry, and that retry opens no late walk.
   async failure(g) {
     const { page } = g;
@@ -523,7 +616,46 @@ const scenarios = {
 };
 
 const options = { walk: { webview: true }, endings: { webview: true }, unsaved: { webview: true, query: '?unlock=builder' },
-  failure: { webview: true }, replay: { webview: true, progress: completed } };
+  closingFailed: { webview: true, query: '?unlock=builder' }, failure: { webview: true }, replay: { webview: true, progress: completed } };
+
+// Closing the discard question after agreeing to it does not stop the create, so Scenario 1 still starts, once. Each way of
+// closing is its own scenario, with and without the desktop app.
+async function closing(g, stages, leave, beginAgain) {
+  const { page, bridgeUrl } = g;
+  await g.goto();
+  const mine = await g.customWork(stages);
+  const creates = g.count('multi/woodland/new');
+  await g.askToDiscard();
+  const release = await g.discardThenClose(leave, 'created');
+  if (beginAgain) { // while the first one is on its way
+    await g.click('#menu-open');
+    await g.toBriefing();
+    await g.click('[data-briefing-begin]');
+  }
+  release();
+  await page.waitForFunction(id => window.store.state.view.sessionId !== id && !window.store.state.busy, mine, { timeout: 60000 });
+  await sleep(1500);
+  ok(await g.visible(STEP1), 'Step 1 arrives');
+  same([g.count('multi/woodland/new') - creates, g.count('unity-bridge/walk')], [1, g.webview ? 1 : 0], 'one create, and one walk with the app');
+  if (g.webview) {
+    same(await g.sent(), [introMessage(bridgeUrl)], 'one intro message');
+    await g.returnFrom3d();
+  } else same(await g.visible('#walk-banner'), false, 'silent without the app');
+  await g.inStep1('map-heading');
+  const progress = JSON.parse(await g.progress());
+  same([progress.activeLessonId, progress.lessons['s1-02-second-thinning']], ['01-reading-releasing', undefined], 'Stage 1 from the start');
+}
+for (const webview of [true, false]) {
+  for (const [mode, stages] of [['start', null], ['replay', completed]]) {
+    for (const leave of ['Escape', 'Cancel']) {
+      const name = ['closing', mode, leave.toLowerCase(), webview ? 'app' : 'browser'].join('-');
+      scenarios[name] = g => closing(g, stages, leave);
+      options[name] = { webview, query: '?unlock=builder' };
+    }
+  }
+}
+scenarios['closing-begin-again'] = g => closing(g, completed, 'Escape', true);
+options['closing-begin-again'] = { webview: true, query: '?unlock=builder' };
 const sizes = [[1920, 1080], [1280, 720]].filter(([width]) => !onlyWidth || Number(onlyWidth) === width);
 assert.ok(sizes.length, 'width is 1920 or 1280');
 let failed = 0;
