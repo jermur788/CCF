@@ -140,9 +140,10 @@ public sealed class ScenarioHabitatVisuals : MonoBehaviour
             else if (prefab != null)
             {
                 authoredVertices[type] += Place(prefab, position, angle * Mathf.Rad2Deg, size);
-                // Fold a shorter whorl of fronds into the same clump. Keep the
+                // Fold a shorter tier of leaves into the same clump. Keep the
                 // centre, height and clearance decision of the original site.
-                if (floor && (site.Kind == HabitatVisualClass.ShadeFern || site.Kind == HabitatVisualClass.BrackenType))
+                if (floor && (site.Kind == HabitatVisualClass.ShadeFern || site.Kind == HabitatVisualClass.BrackenType
+                    || site.Kind == HabitatVisualClass.BrambleType))
                 {
                     float turn = 137f + 36f * Jitter(i, type, plant, 3);
                     float lower = .74f + .12f * Jitter(i, type, plant, 4);
@@ -294,6 +295,8 @@ public sealed class ScenarioHabitatVisuals : MonoBehaviour
     {
         if (prefab == null) return 0;
         GameObject instance = Instantiate(prefab, authoredRoot);
+        if (catalog && (prefab == catalog.shadeFern || prefab == catalog.bracken || prefab == catalog.bramble))
+            SitkaFoliage.Apply(instance);
         instance.transform.position = position + Vector3.up * 0.012f;
         instance.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
         instance.transform.localScale = Vector3.one * scale;

@@ -48,15 +48,25 @@ public static class SitkaFoliage
         if (name != null) surface = Resources.Load<Material>("Woodland/" + name);
         else if (source.name.StartsWith("Oak_Leaf_", System.StringComparison.Ordinal)
             || source.name.StartsWith("Beech_Leaf", System.StringComparison.Ordinal)
-            || source.name == "Beech_Leaves")
+            || source.name == "Beech_Leaves" || source.name == "Fern_Leaf")
         {
-            // The broadleaves have individual leaf outlines modelled in the
-            // mesh. Keep their colour variants and use a fully opaque cutout.
+            // Geometry already supplies individual leaf outlines. Keep the
+            // existing maps and colour variants, and light both faces.
             var leaf = Resources.Load<Material>("Woodland/LaterSprays");
             if (!leaf) return source;
             surface = new Material(leaf) { name = source.name + " (woodland)", enableInstancing = true };
-            surface.SetTexture("_BaseMap", Texture2D.whiteTexture);
-            surface.SetColor("_BaseColor", source.GetColor("_BaseColor"));
+            if (source.name == "Fern_Leaf")
+            {
+                // Warm the deep green leaf bake shared by ferns and brambles.
+                surface.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
+                surface.SetColor("_BaseColor", new Color(1.63f, 1f, 1.53f));
+                surface.SetVector("_TreeData", new Vector4(1f, 1.72f, 0, .12f));
+            }
+            else
+            {
+                surface.SetTexture("_BaseMap", Texture2D.whiteTexture);
+                surface.SetColor("_BaseColor", source.GetColor("_BaseColor"));
+            }
         }
         else return source;
         if (!surface) return Darken(source);

@@ -52,7 +52,7 @@ Shader "CCF/Woodland/Forest Floor"
                 half3 moss = SAMPLE_TEXTURE2D(_Moss, sampler_BaseMap, p).rgb;
                 half3 mossNormal = SampleNormal(p, TEXTURE2D_ARGS(_MossNormal, sampler_BumpMap), .85h);
                 half brightness = Luminance(moss);
-                moss = lerp(moss, brightness.xxx, .21h) * half3(1.14h, .95h, .91h);
+                moss = lerp(moss, brightness.xxx, .28h) * half3(1.07h, .84h, .83h);
                 half coverage = smoothstep(.16h, .97h, amount + (brightness - .09h) * 2.9h);
                 surface.albedo = lerp(surface.albedo, moss, coverage);
                 surface.normalTS = normalize(lerp(surface.normalTS, mossNormal, coverage));
@@ -86,7 +86,14 @@ Shader "CCF/Woodland/Forest Floor"
                 surface.smoothness = (1 - SAMPLE_TEXTURE2D(_Roughness, sampler_BaseMap, a).r) * _Smoothness;
                 surface.occlusion = lerp(.75h,1.0h,saturate(macro * 1.6h));
                 surface.alpha = 1;
-                if (mask.y > 0) Moss(p * 1.15, mask.y + (detail - .46h) * .63h, surface);
+                if (mask.y > 0)
+                {
+                    // Show individual needles through the moss near the edge
+                    // and let the existing hollows break up each outline.
+                    half breakup = (detail - macro) * 1.06h + (first.r - second.r) * 2.4h;
+                    half density = mask.y + breakup * saturate(mask.y * 3);
+                    Moss(p * 1.15, density, surface);
+                }
             }
 
             Varyings FloorVertex(Attributes input, half4 colours : COLOR, out half2 cover : TEXCOORD9)

@@ -68,7 +68,9 @@ internal sealed class WoodlandScatter
         else return;
 
         float yaw = 360f * Unit();
-        float size = .78f + .56f * Unit();
+        // Vary the length of the single one-metre branch more than
+        // the three measured cones and twigs.
+        float size = mesh == 7 ? .30f + .55f * Unit() : .78f + .56f * Unit();
         if (verge < -.45f && (mesh >= 6 || Unit() > .1f)) return;
         if (mesh >= 6 && verge < .12f) return;
         Quaternion slope = Quaternion.FromToRotation(Vector3.up, Vector3.Cross(v, u).normalized);

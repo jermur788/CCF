@@ -83,7 +83,11 @@ public sealed class WoodlandFloor : MonoBehaviour
                 float distance = SignedDistance(p.x, p.z);
                 p.y = ground.position.y + ground.lossyScale.y * .5f + Rise(p.x, p.z, distance);
                 float size = scatter.AddMoss(site, p, distance);
-                Stamp(p, .28f + size * .82f, root: false);
+                // Follow the cushion's own orientation, with a shorter lobe on
+                // one side. The site and its clearance still come from habitat.
+                Vector3 spread = new Vector3(Mathf.Cos(site.Angle), 0, -Mathf.Sin(site.Angle));
+                Stamp(p, .21f + size * .78f, root: false);
+                Stamp(p + spread * (.66f * size), .12f + size * .48f, root: false);
             }
             // Refresh only when the stand or habitat is rebuilt. Keep the
             // visual contact patch when a living tree becomes a stump.
