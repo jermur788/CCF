@@ -128,20 +128,20 @@ public sealed class WoodlandSpruce : MonoBehaviour
 
     // Later-stage and pruned displays retain their recorded shape. Reuse
     // the same per-tree shift and exposure without fitting their vertices.
-    public static void StyleExisting(Renderer part, string id, int material = -1)
+    public static void StyleExisting(Renderer part, string id, int material = -1, float exposure = 1f)
     {
-        SetStyle(id, 1);
+        SetStyle(id, 1, exposure);
         if (material < 0) part.SetPropertyBlock(parameters);
         else part.SetPropertyBlock(parameters, material);
     }
 
-    static void SetStyle(string id, float fit)
+    static void SetStyle(string id, float fit, float exposure = 1f)
     {
         uint seed = Variation(id);
         float light = .88f + ((seed >> 16) & 255) * (.24f / 255f);
         float offset = (seed & 255) / 255f;
         float warmth = (seed >> 24) * (.13f / 255f) - .065f;
         parameters ??= new MaterialPropertyBlock();
-        parameters.SetVector(TreeData, new Vector4(fit, light, offset, warmth));
+        parameters.SetVector(TreeData, new Vector4(fit, light * exposure, offset, warmth));
     }
 }

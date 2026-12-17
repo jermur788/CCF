@@ -339,6 +339,20 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
                 && scatter.GetComponent<MeshFilter>().sharedMesh.bounds.size.x == 40, "floor and boundary follow Legacy40");
             var living = FindObjectsByType<ForestTree>().Where(t => t.IsLiving).ToArray();
             CheckTreeSurfaces(living, "year " + year);
+            if (year == 20)
+            {
+                var stumps = FindObjectsByType<ForestTree>().Where(t => t.IsStump)
+                    .Select(t => t.transform.Find("StumpVisual")).Where(t => t && t.gameObject.activeSelf).ToArray();
+                var bark = Resources.Load<Material>("Woodland/LaterBark");
+                Check(stumps.Any(t => t.GetComponentsInChildren<MeshRenderer>()
+                    .Any(r => r.sharedMaterials.Contains(bark))), "restored stump uses workshop bark");
+                var logs = FindObjectsByType<ScenarioFallenLogVisual>()
+                    .SelectMany(log => log.GetComponentsInChildren<MeshRenderer>())
+                    .SelectMany(r => r.sharedMaterials).Distinct().ToArray();
+                Check(logs.Any(m => m && m.name == "Fallen Sitka bark" && m.enableInstancing)
+                    && logs.Any(m => m && m.name == "Fresh_Endgrain")
+                    && logs.Any(m => m && m.name == "Decayed_Wood"), "fresh bark, cut faces and decayed logs coexist");
+            }
             Note("PREVIEW " + year + " " + string.Join(" ", living.GroupBy(t => t.Species.SpeciesId)
                 .OrderBy(g => g.Key).Select(g => g.Key + "=" + g.Count())));
             Shot("reference-" + year, eye.transform.position, player.transform.eulerAngles.y, player.LookPitch);
@@ -510,8 +524,13 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
         Check(felled == 1 && subject.IsStump && !subject.transform.Find("PolishedVisual").gameObject.activeSelf
             && subject.transform.Find("StumpVisual").gameObject.activeSelf, "one felling, one stump, no live crown");
         var stump = subject.transform.Find("StumpVisual");
-        Check(stump.GetComponentsInChildren<MeshRenderer>().SelectMany(r => r.sharedMaterials)
-            .All(m => m && m.enableInstancing), "stump materials also support instancing");
+        var surfaces = stump.GetComponentsInChildren<MeshRenderer>().SelectMany(r => r.sharedMaterials).ToArray();
+        Check(surfaces.All(m => m && m.enableInstancing), "stump materials also support instancing");
+        Check(surfaces.Contains(Resources.Load<Material>("Woodland/LaterBark"))
+            && surfaces.Any(m => m.name == "Fresh_Endgrain"), "new stump keeps cut face and fitted bark");
+        Pose(subject.transform.position + new Vector3(1.02f, 1.65f, -.34f), -72, 54);
+        yield return null;
+        yield return RecordControls("stump");
         Check(saves.LoadData(original, false), "restore captured stand in memory");
         yield return null; yield return null;
         Check(ScenarioReferenceArchive.CurrentWorldHash(saves.CaptureData()) == hash, "world hash unchanged after restore");

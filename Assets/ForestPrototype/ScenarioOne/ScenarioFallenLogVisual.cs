@@ -16,6 +16,7 @@ public sealed class ScenarioFallenLogVisual : MonoBehaviour
         {
             if (model != null) { model.SetActive(false); Destroy(model); }
             model = Instantiate(prefab, transform);
+            if (prefab == catalog.freshLog) SitkaFoliage.Apply(model, fallen: true);
             source = prefab;
             Bounds bounds = new Bounds();
             bool first = true;

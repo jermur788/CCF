@@ -14,6 +14,7 @@ public static class SitkaFoliage
     private static readonly Dictionary<Material, Material> PreviewMaterials = new Dictionary<Material, Material>();
 
     private static readonly Dictionary<Material, Material> DisplayMaterials = new Dictionary<Material, Material>();
+    private static Material fallenBark;
 
     // The material a needle renderer should use: a shared darkened copy for the delivered needle material, otherwise the same one.
     public static Material Darken(Material source)
@@ -74,8 +75,19 @@ public static class SitkaFoliage
         return surface;
     }
 
+    // The full length of a fallen stem occupies one UV tile. Repeat the
+    // grain along it and retain the log's existing decay tint and cut faces.
+    private static Material FallenBark(Material bark)
+    {
+        if (fallenBark) return fallenBark;
+        fallenBark = new Material(bark) { name = "Fallen Sitka bark", enableInstancing = true };
+        fallenBark.SetTextureScale("_BaseMap", new Vector2(1f, 10f));
+        fallenBark.SetVector("_TreeData", new Vector4(1f, .52f, 0f, .05f));
+        return fallenBark;
+    }
+
     // Only the visual's own renderers receive the replacement materials.
-    public static void Apply(GameObject visual)
+    public static void Apply(GameObject visual, bool fallen = false)
     {
         if (visual == null)
             return;
@@ -87,6 +99,8 @@ public static class SitkaFoliage
             for (int i = 0; i < shared.Length; i++)
             {
                 Material display = ForDisplay(shared[i]);
+                if (fallen && display != shared[i] && shared[i].name == "Sitka_Bark")
+                    display = FallenBark(display);
                 if (display != shared[i]) { shared[i] = display; changed = true; }
             }
             if (!changed) continue;
@@ -94,7 +108,7 @@ public static class SitkaFoliage
             if (!tree) continue;
             for (int i = 0; i < shared.Length; i++)
                 if (shared[i] && shared[i].HasProperty("_TreeData"))
-                    WoodlandSpruce.StyleExisting(renderer, tree.TreeId, i);
+                    WoodlandSpruce.StyleExisting(renderer, tree.TreeId, i, tree.IsStump ? .48f : 1f);
         }
     }
 

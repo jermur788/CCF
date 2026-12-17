@@ -93,7 +93,10 @@ public sealed class WoodlandFloor : MonoBehaviour
             // visual contact patch when a living tree becomes a stump.
             foreach (var tree in FindObjectsByType<ForestTree>())
                 if (tree.IsLiving || tree.IsStump)
+                {
                     Stamp(tree.transform.position, .52f + Mathf.Min(.46f, tree.Diameter * .011f), root: true);
+                    if (tree.IsStump) DressStump(tree);
+                }
             surface.colors32 = cover;
             refreshCover = false;
         }
@@ -117,8 +120,25 @@ public sealed class WoodlandFloor : MonoBehaviour
         }
     }
 
-    void OnEnable() => RenderPipelineManager.beginCameraRendering += DrawScatter;
-    void OnDisable() => RenderPipelineManager.beginCameraRendering -= DrawScatter;
+    // A cut can happen between cover rebuilds. Dress the exposed stump
+    // immediately and use the same material path for restored forests.
+    static void DressStump(ForestTree tree)
+    {
+        var stump = tree.transform.Find("StumpVisual");
+        if (stump) SitkaFoliage.Apply(stump.gameObject);
+    }
+
+    void OnEnable()
+    {
+        ForestTree.Felled += DressStump;
+        RenderPipelineManager.beginCameraRendering += DrawScatter;
+    }
+
+    void OnDisable()
+    {
+        ForestTree.Felled -= DressStump;
+        RenderPipelineManager.beginCameraRendering -= DrawScatter;
+    }
 
     void DrawScatter(ScriptableRenderContext context, Camera eye)
     {
