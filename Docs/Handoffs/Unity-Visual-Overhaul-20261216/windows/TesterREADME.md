@@ -7,12 +7,24 @@ Private test copy. Keep it separate from the earlier build. Extract the whole ZI
 
 ## A five-minute walk
 
-1. The opening picture fades into a fresh forest. There is no menu or tutorial to go through. Walk with W A S D and look around with the mouse. Hold Shift to run. Click the forest if the pointer is free after switching windows. The first launch can stay dark for several seconds while it prepares the forest.
+1. The landscape should appear once with “The Continuous Cover Forester” already visible. It should hold still while the stand loads and fade directly into a fresh forest. There is no menu or tutorial to go through. Walk with W A S D and look around with the mouse. Hold Shift to run. Click the forest if the pointer is free after switching windows. Report any untitled picture, dark gap or jump in scale.
 2. Follow the track. Look up through the spruce crowns and back toward the sky. Check for black undersides, flickering cutouts or a bright seam overhead.
 3. Approach a stem to about one metre. Look down at the bark, root flare, cones, moss and worn track. Walk into the stem. It should stop you. Nearby branches may slow travel.
 4. Aim at an unmarked trunk. Press E to read its card and E again to close it. Press X to mark it for removal and X again to clear it. Press C to mark it as a Crop Tree and C again to clear it. Look down for the removal disc at the base and check the blue crop band at trunk height.
 5. Walk the headland and look toward the stone bank and south approach. The entrance is scenery. The player remains inside the property.
 6. Press Esc. The forest should pause and the mouse pointer should appear. Choose Resume, or press Esc again, and check that the mouse turns your view again. F10 opens the same menu. Controls lists the keys. Quit closes the game at once and does not save.
+
+## Optional walk from Management
+
+Start Management first. Keep its temporary session link private. Replace SESSION_LINK with the complete local HTTP address ending in /s/ followed by the session token and a final slash.
+
+```
+CCF.exe --ccf-bridge-url=SESSION_LINK --ccf-bridge-rack=0
+```
+
+Rack numbers start at zero on the command line. Omitting the rack opens Rack 1 with a 25 m buffer. Aim at a trunk and press E to inspect. Press E again to release the selection. C stages Crop Tree (blue), H Habitat Tree (green), X Pending Fell (orange) and Backspace clears the mark. The last choice for each tree counts. Red shows Approved Fell. An approved Work Plan makes the entire walk view-only.
+
+Use Esc or F10 and choose **Return to Management**. Closing the window also sends staged proposals and releases the woodland. Read any refusals before exiting. Check Management if delivery is uncertain. Only Management can approve work or change the woodland. F5 and F9 are disabled in this mode.
 
 ## Laptop display
 
