@@ -12,6 +12,13 @@ public sealed partial class StandaloneSessionMenu
     VisualElement rackHud;
     bool noticeShown;
     float quitStarted;
+    bool windowClose;
+
+    void ReturnToManagement()
+    {
+        quitStarted = Time.realtimeSinceStartup;
+        bridge.BeginClose();
+    }
 
     void StartBridge()
     {
@@ -29,8 +36,8 @@ public sealed partial class StandaloneSessionMenu
         if (bridge.Finished) return true;
         if (!bridge.Closing)
         {
-            bridge.Closing = true;
-            quitStarted = Time.realtimeSinceStartup;
+            windowClose = true;
+            ReturnToManagement();
         }
         return false;
     }
@@ -74,15 +81,19 @@ public sealed partial class StandaloneSessionMenu
         player.enabled = false;
         UnityEngine.Cursor.lockState = CursorLockMode.None;
         UnityEngine.Cursor.visible = true;
-        if (!bridge.Finished && bridge.Closing && Time.realtimeSinceStartup - quitStarted > 12)
+        // A launcher window close has a four-second deadline. Keep notices
+        // open for menu returns, but bound the wait for an external close.
+        if (windowClose && Time.realtimeSinceStartup - quitStarted > 2.8f)
         {
+            Application.wantsToQuit -= RequestReturn;
             bridge.Dispose();
-            if (!noticeShown) BridgeNotice("Management did not confirm delivery. Check staged marks there. The lock expires within a minute.");
+            Application.Quit(0);
+            return true;
         }
         if (!bridge.Finished) return true;
-        if (bridge.Problem == null && !noticeShown) Application.Quit();
+        if (bridge.Problem == null) Application.Quit(0);
         else if (!noticeShown) BridgeNotice(bridge.Problem);
-        else if (Keyboard.current?.escapeKey.wasPressedThisFrame == true) Application.Quit();
+        else if (Keyboard.current?.escapeKey.wasPressedThisFrame == true) Application.Quit(0);
         return true;
     }
 

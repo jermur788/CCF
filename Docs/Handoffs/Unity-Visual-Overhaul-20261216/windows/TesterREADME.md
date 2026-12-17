@@ -16,13 +16,13 @@ Private test copy. Keep it separate from the earlier build. Extract the whole ZI
 
 ## Optional walk from Management
 
-Start Management first. Keep its temporary session link private. Replace SESSION_LINK with the complete local HTTP address ending in /s/ followed by the session token and a final slash.
+In Management choose the rack and open its 3D walk through the desktop launcher. Keep the temporary link private. The launcher supplies both arguments after registering the walk. This example uses placeholders.
 
 ```
-CCF.exe --ccf-bridge-url=SESSION_LINK --ccf-bridge-rack=0
+CCF.exe --ccf-bridge-url=http://127.0.0.1:PORT/s/TOKEN/api/unity-bridge/ --ccf-bridge-rack=0
 ```
 
-Rack numbers start at zero on the command line. Omitting the rack opens Rack 1 with a 25 m buffer. Aim at a trunk and press E to inspect. Press E again to release the selection. C stages Crop Tree (blue), H Habitat Tree (green), X Pending Fell (orange) and Backspace clears the mark. The last choice for each tree counts. Red shows Approved Fell. An approved Work Plan makes the entire walk view-only.
+The final slash is required. Rack numbers start at zero on the command line. Rack 1 opens with a 25 m buffer. The rack must match the opening walk. A cancelled walk cannot be reused. Aim at a trunk and press E to inspect. Press E again to release the selection. C stages Crop Tree (blue), H Habitat Tree (green), X Pending Fell (orange) and Backspace clears the mark. The last choice for each tree counts. Red shows Approved Fell. An approved Work Plan makes the entire walk view-only.
 
 Use Esc or F10 and choose **Return to Management**. Closing the window also sends staged proposals and releases the woodland. Read any refusals before exiting. Check Management if delivery is uncertain. Only Management can approve work or change the woodland. F5 and F9 are disabled in this mode.
 

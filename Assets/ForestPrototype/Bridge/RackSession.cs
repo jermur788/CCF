@@ -18,12 +18,25 @@ internal sealed class RackSession : IDisposable
     public bool Approved { get; private set; }
     public readonly Dictionary<string, string> Pending = new();
     public string Problem { get; private set; }
-    public bool Closing { get; set; }
+    public bool Closing { get; private set; }
     public bool Finished { get; private set; }
     public bool Ready { get; private set; }
 
     HttpClient client;
     string lease;
+    int delivered;
+    bool invalidLease;
+    readonly System.Diagnostics.Stopwatch sinceLock = new();
+    readonly System.Diagnostics.Stopwatch closingTime = new();
+    const string Registration = "This walk is no longer available. Start it again from Management.";
+
+    public void BeginClose()
+    {
+        if (Closing) return;
+        Closing = true;
+        closingTime.Start();
+    }
+
     JObject fence;
     readonly List<string> refusals = new();
     const string Invalid = "Management returned incomplete woodland data. Please reopen the walk from Management.";
@@ -47,40 +60,46 @@ internal sealed class RackSession : IDisposable
             }
             if (arg.StartsWith(RackFlag + "=", StringComparison.Ordinal))
             {
-                if (rack.HasValue || !int.TryParse(arg.Substring(RackFlag.Length + 1), out int value) || value < 0) return false;
+                if (rack.HasValue || !int.TryParse(arg.Substring(RackFlag.Length + 1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int value)) return false;
                 rack = value;
             }
         }
         // Validate the literal authority before URI normalisation (no userinfo,
         // alternative numeric IP spellings, query parameters or redirects).
-        if (page == null || !Regex.IsMatch(page,
-            @"\Ahttp://(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}/s/[0-9a-f]{64}/?\z",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) ||
-            !Uri.TryCreate(page, UriKind.Absolute, out Uri uri) || uri.Port == 0) return false;
-        if (uri.Host == "localhost") page = new UriBuilder(uri) { Host = "127.0.0.1" }.Uri.AbsoluteUri;
-        uri = new Uri(page);
-        Rack = rack ?? 0;
+        if (page == null || !rack.HasValue || !Regex.IsMatch(page,
+            @"\Ahttp://127\.0\.0\.1:[1-9][0-9]{0,4}/s/[0-9a-f]{64}/api/unity-bridge/\z") ||
+            !Uri.TryCreate(page, UriKind.Absolute, out Uri uri)) return false;
+        Rack = rack.Value;
         var handler = new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
         client = new HttpClient(handler) {
-            BaseAddress = new Uri(page.TrimEnd('/') + "/api/unity-bridge/"),
-            Timeout = TimeSpan.FromSeconds(3), MaxResponseContentBufferSize = 8 * 1024 * 1024
+            BaseAddress = uri,
+            Timeout = TimeSpan.FromMilliseconds(700), MaxResponseContentBufferSize = 8 * 1024 * 1024
         };
-        client.DefaultRequestHeaders.Add("Origin", uri.GetLeftPart(UriPartial.Authority));
+        client.DefaultRequestHeaders.Add("Origin", page.Substring(0, page.IndexOf("/s/", StringComparison.Ordinal)));
         return true;
     }
 
     async Task<JObject> Request(string route, JObject body = null)
     {
         using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, route);
-        if (body != null) request.Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
+        if (body != null)
+        {
+            request.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(body.ToString(Formatting.None)));
+            request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        }
         using var response = await client.SendAsync(request);
         if ((int)response.StatusCode != 200)
         {
-            if (route == "unlock") throw new HttpRequestException();
-            if ((int)response.StatusCode == 409)
-                Problem ??= lease == null ? "The woodland is busy or open in another walk. Close it there and try again."
-                    : "The edit lock has expired or the woodland has changed. Reopen it from Management.";
-            else Problem ??= "Management could not open this request. Check the rack number and start a new walk.";
+            // A rejected renewal is final. A transport exception has no response
+            // and is handled separately by RenewUntilClosing.
+            if ((int)response.StatusCode == 409 && lease != null &&
+                (route == "lock" || route == "unlock" || route == "proposals"))
+            {
+                invalidLease = true;
+                Problem ??= "Management cancelled the walk or the edit lock expired.";
+            }
+            else if (route != "unlock")
+                Problem ??= route == "walk" ? Registration : "Management could not open this walk. Please try again.";
             throw new HttpRequestException();
         }
         return JObject.Parse(await response.Content.ReadAsStringAsync(),
@@ -89,12 +108,56 @@ internal sealed class RackSession : IDisposable
 
     JObject LeaseBody() => new JObject { ["leaseId"] = lease };
 
+    async Task<Guid> ReadWalk(string state)
+    {
+        try
+        {
+            var walk = await Request("walk");
+            if ((string)walk["state"] == state && walk["rackIndex"]?.Type == JTokenType.Integer &&
+                (int)walk["rackIndex"] == Rack && Guid.TryParseExact((string)walk["walkId"], "D", out Guid id) &&
+                id != Guid.Empty) return id;
+            throw new FormatException();
+        }
+        catch
+        {
+            Problem = Registration;
+            throw;
+        }
+    }
+
+    async Task RenewUntilClosing()
+    {
+        while (!Closing)
+        {
+            while (sinceLock.Elapsed.TotalSeconds < 15 && !Closing) await Task.Delay(50);
+            if (Closing) break;
+            if (sinceLock.Elapsed.TotalSeconds >= 60)
+            {
+                invalidLease = true;
+                Problem = "The edit lock expired. Reopen this walk from Management.";
+                throw new TimeoutException();
+            }
+            try
+            {
+                await Lock();
+                UnityEngine.Debug.Log("CCF_BRIDGE_RENEWED");
+            }
+            catch (Exception error) when (Problem == null &&
+                (error is TaskCanceledException || error is HttpRequestException))
+            {
+                // Retry the same lease only. Keep the quit path responsive.
+                for (int tick = 0; tick < 20 && !Closing; tick++) await Task.Delay(50);
+            }
+        }
+    }
+
     async Task Lock()
     {
         var reply = await Request("lock", lease == null ? new JObject() : LeaseBody());
         string id = (string)reply["leaseId"];
         Check(id != null && Regex.IsMatch(id, @"\A[0-9A-Fa-f]{64}\z") && (lease == null || id == lease));
         lease = id;
+        sinceLock.Restart();
         Check((int)reply["heartbeatSeconds"] == 15 && (int)reply["expiresInSeconds"] == 60 &&
               reply["expiresAtUtc"]?.Type == JTokenType.Date);
     }
@@ -116,11 +179,10 @@ internal sealed class RackSession : IDisposable
     async Task Submit()
     {
         // The server caps JSON bodies at 16 KiB. Each reply advances the fence.
-        var elapsed = System.Diagnostics.Stopwatch.StartNew();
         while (Pending.Count > 0)
         {
             // Reserve time for unlock even when several batches time out.
-            if (elapsed.Elapsed.TotalSeconds > 2.5) throw new TimeoutException();
+            if (closingTime.Elapsed.TotalSeconds > 1.15) throw new TimeoutException();
             var batch = new JArray();
             var body = LeaseBody();
             body["fence"] = fence;
@@ -152,6 +214,7 @@ internal sealed class RackSession : IDisposable
                 refusals.Add(Regex.Replace(line, "[0-9a-fA-F]{64}", "[private]"));
             }
             Check((int)reply["rejected"] == rejected && (int)reply["accepted"] == batch.Count - rejected);
+            delivered += batch.Count - rejected;
             foreach (var item in batch) Pending.Remove((string)item["treeId"]);
             UnityEngine.Debug.Log($"CCF_BRIDGE_RESULTS accepted={batch.Count - rejected} rejected={rejected}");
         }
@@ -163,10 +226,18 @@ internal sealed class RackSession : IDisposable
         {
             if (!Configure())
             {
-                Problem = "Use the local HTTP session link from Management and a valid rack number.";
+                Problem = "Open this rack from the local Management app with its walk link and rack number.";
                 return;
             }
+            Guid registration = await ReadWalk("opening");
+            if (Closing) return;
             await Lock();
+            if (Closing) return;
+            if (await ReadWalk("walking") != registration)
+            {
+                Problem = Registration;
+                return;
+            }
             if (Closing) return;
             var snapshot = await Request($"rack-snapshot?rack={Rack}&bufferM=25");
             if (Closing) return;
@@ -174,21 +245,11 @@ internal sealed class RackSession : IDisposable
             Check(snapshot["workPlanApproved"]?.Type == JTokenType.Boolean && (int)snapshot["rack"]["index"] == Rack &&
                   (float)snapshot["bufferM"] == 25);
             Approved = (bool)snapshot["workPlanApproved"];
-            var heartbeat = System.Diagnostics.Stopwatch.StartNew();
             plant(snapshot);
             Ready = true;
             // Real time, including pause and loss of focus. Serialize renewals
             // and exit so unlock cannot race a late heartbeat.
-            while (!Closing)
-            {
-                while (heartbeat.Elapsed.TotalSeconds < 15 && !Closing) await Task.Delay(100);
-                if (!Closing)
-                {
-                    await Lock();
-                    heartbeat.Restart();
-                    UnityEngine.Debug.Log("CCF_BRIDGE_RENEWED");
-                }
-            }
+            await RenewUntilClosing();
             if (Pending.Count > 0 && !Approved) await Submit();
         }
         catch (Exception error)
@@ -201,9 +262,18 @@ internal sealed class RackSession : IDisposable
         finally
         {
             Ready = false;
-            if (Pending.Count > 0) Problem += $" Delivery of {Pending.Count} staged marks is unconfirmed. Check Management before trying again.";
-            if (refusals.Count > 0) Problem += $"\nManagement declined {refusals.Count} marks.\n" + string.Join("\n", refusals);
-            if (lease != null)
+            if (Pending.Count > 0)
+            {
+                if (delivered > 0) Problem += $" Delivered {delivered}.";
+                if (invalidLease)
+                    Problem += Pending.Count == 1 ? " One staged mark was not sent and was discarded." :
+                        $" {Pending.Count} staged marks were not sent and were discarded.";
+                else Problem += $" Unconfirmed delivery of {Pending.Count} staged {(Pending.Count == 1 ? "mark" : "marks")}. Check Management.";
+                Pending.Clear();
+            }
+            if (refusals.Count > 0)
+                Problem += $"\nManagement declined {refusals.Count} {(refusals.Count == 1 ? "mark" : "marks")}.\n" + string.Join("\n", refusals);
+            if (lease != null && !invalidLease)
             {
                 try
                 {
@@ -212,7 +282,7 @@ internal sealed class RackSession : IDisposable
                 }
                 catch
                 {
-                    Problem += "\nThe lock could not be released. It expires within a minute.";
+                    if (!invalidLease) Problem += "\nRelease was not confirmed. Management expires inactive locks within a minute.";
                 }
             }
             Dispose();

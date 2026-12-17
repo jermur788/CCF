@@ -116,7 +116,7 @@ public sealed partial class StandaloneSessionMenu
         StartupLabel(column, "Paused", 34, true, 18);
         Button resume = StartupButton(column, "Resume", Close, true);
         StartupButton(column, "Controls", bridge == null ? WalkControlsCard : RackControls, false);
-        StartupButton(column, bridge == null ? "Quit" : "Return to Management", Quit, false);
+        StartupButton(column, bridge == null ? "Quit" : "Return to Management", bridge == null ? Quit : ReturnToManagement, false);
         StartupLabel(column, identity.buildId, 15, false, 0);
         FocusWhenReady(resume);
     }
