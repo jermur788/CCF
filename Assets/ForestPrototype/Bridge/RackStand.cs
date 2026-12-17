@@ -183,7 +183,7 @@ internal sealed class RackStand
     void Paint(Stem stem, string mark)
     {
         if (stem.band) Object.Destroy(stem.band);
-        if (mark == "" || mark == "ClearMark") return;
+        if (mark == "") return;
         Color colour = mark switch {
             "CropTree" => new Color(.08f,.48f,1), "HabitatTree" => new Color(.15f,.96f,.36f),
             "ApprovedFell" => new Color(1,.08f,.12f), _ => new Color(1,.55f,.08f)
@@ -218,9 +218,25 @@ internal sealed class RackStand
         return mark == "ClearMark" ? "" : mark;
     }
 
-    // Management declines the others until the recorded mark is removed there.
-    static bool Offered(Stem stem, string mark) => stem.living &&
-        (mark == "PendingFell" ? stem.mark != "CropTree" && stem.mark != "HabitatTree" : stem.mark != "PendingFell");
+    // What a marking key does to this tree: the mark it will then have, "" for
+    // none, or null when the key does nothing. The bar shows a key exactly when
+    // this has an answer, and a key press goes through here too. Backspace
+    // passes "".
+    string Press(Stem stem, string mark)
+    {
+        if (session.Approved || session.ObserveOnly) return null;
+        string current = Current(stem);
+        // The key of the tree's own mark takes it off again.
+        string next = mark == current ? "" : mark;
+        return next != current && Accepted(stem, next) ? next : null;
+    }
+
+    // Management's rules, judged against the mark it has on record because a
+    // walk sends one change per tree. Going back to that mark sends nothing.
+    static bool Accepted(Stem stem, string next) =>
+        next == stem.mark ||
+        (next == "" ? stem.living || stem.mark == "PendingFell" :
+         stem.living && (next == "PendingFell" ? stem.mark == "" : stem.mark != "PendingFell"));
 
     public void UpdateHud(RackWalkHud hud)
     {
@@ -228,7 +244,6 @@ internal sealed class RackStand
         Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f);
         Stem target = null;
         if (hit.collider) stems.TryGetValue(hit.collider, out target);
-        bool marking = !session.Approved && !session.ObserveOnly;
         if (keys != null && Application.isFocused)
         {
             if (keys.eKey.wasPressedThisFrame) inspection = inspection == null ? target : null;
@@ -239,14 +254,13 @@ internal sealed class RackStand
             }
             Stem selected = inspection ?? target;
             string mark = keys.cKey.wasPressedThisFrame ? "CropTree" : keys.hKey.wasPressedThisFrame ? "HabitatTree" :
-                keys.xKey.wasPressedThisFrame ? "PendingFell" : keys.backspaceKey.wasPressedThisFrame ? "ClearMark" : null;
-            if (mark != null && selected != null && marking)
+                keys.xKey.wasPressedThisFrame ? "PendingFell" : keys.backspaceKey.wasPressedThisFrame ? "" : null;
+            string next = mark != null && selected != null ? Press(selected, mark) : null;
+            if (next != null)
             {
-                // The key of the tree's own mark takes it off again.
-                if (mark == Current(selected)) mark = "ClearMark";
-                if (mark == selected.mark || (mark == "ClearMark" && selected.mark == "")) session.Pending.Remove(selected.id);
-                else session.Pending[selected.id] = mark;
-                Paint(selected, mark);
+                if (next == selected.mark) session.Pending.Remove(selected.id);
+                else session.Pending[selected.id] = next == "" ? "ClearMark" : next;
+                Paint(selected, next);
             }
         }
 
@@ -269,13 +283,11 @@ internal sealed class RackStand
             staged = session.Pending.TryGetValue(tree.id, out kind);
             if (!staged) kind = tree.mark;
             badge = Label(kind);
-            if (marking)
+            foreach (var (key, mark, verb) in new[] {
+                ("X", "PendingFell", "Mark to Fell"), ("C", "CropTree", "Crop Tree"), ("H", "HabitatTree", "Habitat") })
             {
-                string current = Current(tree);
-                foreach (var (key, mark, verb) in new[] {
-                    ("X", "PendingFell", "Mark to Fell"), ("C", "CropTree", "Crop Tree"), ("H", "HabitatTree", "Habitat") })
-                    if (mark == current) actions.Add((key, "Remove Mark"));
-                    else if (Offered(tree, mark)) actions.Add((key, verb));
+                string next = Press(tree, mark);
+                if (next != null) actions.Add((key, next == "" ? "Remove Mark" : verb));
             }
         }
         actions.Add(("Esc", "Menu"));
