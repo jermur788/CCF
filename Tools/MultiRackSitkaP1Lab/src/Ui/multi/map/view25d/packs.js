@@ -32,8 +32,8 @@ export function meshViews(meta, ranges) {
   return { views, binaryBytes };
 }
 
-function textureBytes(file) {
-  return bytesOf(file.pack).subarray(file.offset, file.offset + file.bytes);
+function textureBytes(file, bytes = bytesOf(file.pack)) {
+  return bytes.subarray(file.offset, file.offset + file.bytes);
 }
 
 export function uriLength(file) {
@@ -41,54 +41,68 @@ export function uriLength(file) {
 }
 
 // CSP allows data: images only. Keep this conversion off the normal bitmap path.
-export function textureUri(file) {
-  const bytes = textureBytes(file);
+export function textureUri(file, source) {
+  const bytes = textureBytes(file, source);
   const chunks = [];
   for (let i = 0; i < bytes.length; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
   return 'data:' + file.mime + ';base64,' + btoa(chunks.join(''));
 }
 
-function decodeImage(file, key) {
+function decodeImage(file, key, source) {
   if (typeof createImageBitmap === 'function') {
     // All supplied maps use glTF UVs (flipY false) and straight alpha. Three sets sRGB only on colour maps.
-    const blob = new Blob([textureBytes(file)], { type: file.mime });
+    const blob = new Blob([textureBytes(file, source)], { type: file.mime });
     return createImageBitmap(blob, { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   }
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.decoding = 'async';
     img.onload = async () => {
-      try {
-        if (img.decode) await img.decode();
-        resolve(img);
-      } catch (error) { reject(error); }
+      // Some engines reject decode() even though load already delivered a usable image.
+      if (img.decode) await img.decode().catch(() => {});
+      resolve(img);
     };
     img.onerror = () => reject(new Error('embedded texture ' + key + ' failed to decode'));
-    img.src = textureUri(file);
+    img.src = textureUri(file, source);
   });
 }
 
-// Start image decodes as each response arrives, overlapping CPU mesh unpacking and the remaining transfers.
+async function readPack(name, textures, unpack, signal) {
+  const response = await fetch(packUrl(name), { signal });
+  if (!response.ok) throw new Error('Woodland pack failed: ' + name + ' (' + response.status + ')');
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const files = Object.entries(textures).filter(([, t]) => t.file.pack === name);
+  if (bytes.length !== Math.max(...files.map(([, { file }]) => file.offset + file.bytes))) throw new Error('Incomplete pack: ' + name);
+
+  // Other packs can unpack while these images decode. A remount must see all of this pack or none of it.
+  const images = await Promise.all(files.map(([key, { file }]) => decodeImage(file, key, bytes)));
+  if (signal.aborted) {
+    for (const image of images) image.close?.();
+    return;
+  }
+  files.forEach(([, { file }], i) => { file.image = images[i]; });
+  buffers.set(name, bytes);
+  unpack?.();
+}
+
 export function loadPack(name, textures, unpack) {
   if (!requests.has(name)) {
-    const task = fetch(packUrl(name)).then(async response => {
-      if (!response.ok) throw new Error('Woodland pack failed: ' + name);
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      const files = Object.entries(textures).filter(([, t]) => t.file.pack === name);
-      if (bytes.length !== Math.max(...files.map(([, { file }]) => file.offset + file.bytes))) throw new Error('Incomplete pack: ' + name);
-      buffers.set(name, bytes);
-      await Promise.all([
-        ...files.map(async ([key, { file }]) => { file.image = await decodeImage(file, key); }),
-        Promise.resolve().then(unpack),
-      ]);
-    }).catch(error => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    // Image decoding itself cannot be aborted, so also release the waiter on timeout.
+    const cancelled = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    const task = Promise.race([readPack(name, textures, unpack, signal), cancelled]).catch(error => {
       requests.delete(name);
       buffers.delete(name);
       throw error;
     });
-    requests.set(name, task);
+    requests.set(name, { task, controller });
   }
-  return requests.get(name);
+  return requests.get(name).task;
+}
+
+export function cancelPack(name) {
+  if (!buffers.has(name)) requests.get(name)?.controller.abort(new Error('Woodland pack timed out: ' + name));
 }
 
 export function cachedImage(cache, key, file) {

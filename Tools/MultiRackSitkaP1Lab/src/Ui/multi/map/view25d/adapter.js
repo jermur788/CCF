@@ -8,7 +8,8 @@
 import { Box3, BufferGeometry, Color, DirectionalLight, DoubleSide, Float32BufferAttribute, Frustum, HemisphereLight, InstancedBufferAttribute, MOUSE, Matrix3, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { COMPETITOR_COLOURS, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
-import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, prepareStandPacks, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
+import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, prepareStandPack, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
+import { cancelPack } from './packs.js';
 import { BANK_DRAW_OPTIONS, SURROUND_MIST, SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { fieldTag } from '../map-key.js';
 import { competitorToggleFor } from './competitor-badges.js';
@@ -373,6 +374,7 @@ export function createView25dRenderer() {
   let baseHalfHeight = 28;
   let hasInitialCameraFit = false;
   let pendingFocusAreaId = null;
+  let pendingZoom = null;
   // Read-only evidence of the last focusArea call: whether it framed the rack or kept the camera (tree selection).
   let lastFocusArea = null;
   // Read-only evidence: the working camera the last inspection close restored.
@@ -980,7 +982,7 @@ export function createView25dRenderer() {
     if (inspection || !currentBuild) return; // the inspection owns the camera until it closes
 
     if (pendingFocusAreaId && currentBuild.areaBounds.has(pendingFocusAreaId)) {
-      frameBounds(currentBuild.areaBounds.get(pendingFocusAreaId), false);
+      frameBounds(currentBuild.areaBounds.get(pendingFocusAreaId), !hasInitialCameraFit);
       pendingFocusAreaId = null;
       hasInitialCameraFit = true;
     } else if (!hasInitialCameraFit) {
@@ -1515,7 +1517,11 @@ export function createView25dRenderer() {
     overhead = false;
     controls.minPolarAngle = MIN_POLAR_RAD;
     pendingFocusAreaId = null;
-    if (loading) hasInitialCameraFit = false;
+    if (loading) {
+      hasInitialCameraFit = false;
+      pendingZoom = null;
+      camera.zoom = 1;
+    }
     if (!currentBuild || loading) return;
     skipChangeDraw = true;
     try {
@@ -1619,6 +1625,7 @@ export function createView25dRenderer() {
       const step = Number(cmd.step) || 0;
       const factor = step > 0 ? 1.25 : step < 0 ? 1 / 1.25 : 1;
       camera.zoom = Math.min(controls.maxZoom, Math.max(MIN_ZOOM, camera.zoom * factor));
+      if (loading) pendingZoom = camera.zoom;
       camera.updateProjectionMatrix();
       drawNow();
       return getCameraState();
@@ -2296,9 +2303,38 @@ export function createView25dRenderer() {
   let revealFrame = null;
   let gpuFence = null;
   const installed = new Set();
+  const retries = new Map();
+
+  // A background tab can stop animation frames entirely. Count only visible time.
+  let remainingMs, startedMs, onDeadline;
+  function updateDeadline() {
+    if (document.hidden) {
+      if (loadTimer !== null) remainingMs -= performance.now() - startedMs;
+      clearTimeout(loadTimer);
+      loadTimer = null;
+    } else if (loadTimer === null) {
+      startedMs = performance.now();
+      loadTimer = setTimeout(onDeadline, remainingMs);
+    }
+  }
+
+  function stopDeadline() {
+    if (onDeadline) document.removeEventListener('visibilitychange', updateDeadline);
+    clearTimeout(loadTimer);
+    loadTimer = null;
+    onDeadline = null;
+  }
+
+  function startDeadline(callback) {
+    stopDeadline();
+    remainingMs = 30000;
+    onDeadline = callback;
+    document.addEventListener('visibilitychange', updateDeadline);
+    updateDeadline();
+  }
 
   function clearVeil() {
-    clearTimeout(loadTimer);
+    stopDeadline();
     if (revealFrame !== null) cancelAnimationFrame(revealFrame);
     revealFrame = null;
     if (gpuFence) renderer.getContext().deleteSync(gpuFence);
@@ -2307,10 +2343,13 @@ export function createView25dRenderer() {
     veil = null;
   }
 
-  function failLoading() {
-    destroy();
+  function failLoading(error, contextLost = false) {
+    if (error) console.error('Woodland view unavailable', error);
+    // Let the page end inspection, disable controls and restore focus before the canvas disappears.
+    if (deps && typeof deps.onContextLost === 'function') deps.onContextLost();
+    if (mounted) destroy();
     const notice = byId('view25d-notice');
-    if (notice) {
+    if (notice && (!contextLost || notice.hidden)) {
       notice.textContent = 'The woodland could not be displayed. Reload this page to try again.';
       notice.hidden = false;
     }
@@ -2323,7 +2362,6 @@ export function createView25dRenderer() {
     veil.setAttribute('role', 'status');
     veil.textContent = 'Preparing woodland...';
     containerEl.appendChild(veil);
-    loadTimer = setTimeout(failLoading, 30000);
   }
 
   function revealWhenDrawn() {
@@ -2335,12 +2373,15 @@ export function createView25dRenderer() {
     gl.flush();
     const check = () => {
       const result = gl.clientWaitSync(gpuFence, 0, 0);
+      if (result === gl.WAIT_FAILED || gl.isContextLost()) {
+        failLoading(new Error('WebGL fence failed'), gl.isContextLost());
+        return;
+      }
       if (result === gl.TIMEOUT_EXPIRED) {
         revealFrame = requestAnimationFrame(check);
         return;
       }
-      if (result === gl.WAIT_FAILED || gl.isContextLost()) return failLoading();
-      clearTimeout(loadTimer);
+      stopDeadline();
       gl.deleteSync(gpuFence);
       gpuFence = null;
       revealFrame = null;
@@ -2349,6 +2390,8 @@ export function createView25dRenderer() {
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) clearVeil();
       else loadTimer = setTimeout(clearVeil, 220);
     };
+    // A submitted frame survives even if the driver never signals its fence.
+    startDeadline(clearVeil);
     revealFrame = requestAnimationFrame(check);
   }
 
@@ -2389,24 +2432,58 @@ export function createView25dRenderer() {
     }
     primitives.materials.candidateHabitatHaloTop.color.set('#6fbf73');
     primitives.materials.markerDottedTop.opacity = 1;
-    if (crownOpacityReduced) primitives.setCrownOpacity(true);
+    if (crownOpacityReduced && !inspection?.crownAidPaused) primitives.setCrownOpacity(true);
+  }
+
+  function neededPacks() {
+    const names = standPacks(lastFrame);
+    for (const [name, retry] of retries) {
+      if (!names.has(name)) {
+        clearTimeout(retry.timer);
+        retries.delete(name);
+      }
+    }
+    return [...names].filter(name => !installed.has(name) && !retries.get(name)?.waiting);
+  }
+
+  function scheduleRetries() {
+    // Start backoff after drawing the fallback. Stop after three retries until the group leaves the stand.
+    for (const [name, retry] of retries) {
+      if (retry.timer || retry.attempt > 3) continue;
+      retry.timer = setTimeout(() => {
+        retry.waiting = false;
+        render(lastFrame);
+      }, 2000 * 2 ** (retry.attempt - 1));
+    }
   }
 
   async function prepareView(names) {
-    loading = true;
     const generation = mountGeneration;
+    const active = () => mounted && generation === mountGeneration;
+    const previousCount = installed.size;
     try {
-      showVeil();
-      // Re-read the latest request after every wait. A stand switch can arrive
-      // while the first stand is still decoding, or while the renderer is closing.
-      while (true) {
-        await prepareStandPacks(names);
-        if (!mounted || generation !== mountGeneration) return;
-        for (const name of names) installed.add(name);
-        names = standPacks(lastFrame);
-        if ([...names].every(name => installed.has(name))) break;
+      // A stand change may arrive while another group is decoding. Always build the latest frame.
+      while (names.length) {
+        startDeadline(() => names.forEach(cancelPack));
+        await Promise.all(names.map(async name => {
+          try {
+            await prepareStandPack(name);
+            if (!active()) return;
+            installed.add(name);
+            retries.delete(name);
+          } catch (error) {
+            if (!active()) return;
+            if (!['pine', 'deadwood', 'regen'].includes(name) && !primitives) throw error;
+            console.error('Woodland pack unavailable: ' + name, error);
+            const attempt = (retries.get(name)?.attempt || 0) + 1;
+            retries.set(name, { attempt, waiting: true, timer: null });
+          }
+        }));
+        if (!active()) return;
+        stopDeadline();
+        names = neededPacks();
       }
-      installPrimitives();
+      if (!primitives || installed.size !== previousCount) installPrimitives();
       const a = primitives.assets;
       const groups = [primitives.pathsRoad, primitives.hedgerow, primitives.hedgebank];
       if (installed.has('deadwood')) groups.push(a.deadwoodPack);
@@ -2416,13 +2493,19 @@ export function createView25dRenderer() {
       assetsReadyAfterMs ??= Number((performance.now() - mountStartedMs).toFixed(3));
       updateFrustum();
       rebuildSceneIfNeeded(lastFrame, true);
+      if (pendingZoom !== null) {
+        camera.zoom = pendingZoom;
+        camera.updateProjectionMatrix();
+        pendingZoom = null;
+      }
       updateRackHighlight(lastFrame);
       renderer.compile(scene, camera);
       loading = false;
       drawNow();
       revealWhenDrawn();
-    } catch {
-      if (generation === mountGeneration && mounted) failLoading();
+      scheduleRetries();
+    } catch (error) {
+      if (active()) failLoading(error);
     }
   }
 
@@ -2702,9 +2785,7 @@ export function createView25dRenderer() {
     onContextLost = (event) => {
       event.preventDefault();
       webglErrors += 1;
-      clearVeil();
-      if (deps && typeof deps.onContextLost === 'function') deps.onContextLost();
-      else failLoading();
+      failLoading(null, true);
     };
 
     canvasEl.addEventListener('pointerdown', onPointerDown);
@@ -2728,8 +2809,10 @@ export function createView25dRenderer() {
       if (frame.mapMode !== 'tree') setTreeCursor(false);
     }
     if (!mounted || !lastFrame || loading) return;
-    const names = standPacks(lastFrame);
-    if ([...names].some(name => !installed.has(name))) {
+    const names = neededPacks();
+    if (names.length) {
+      showVeil();
+      loading = true;
       prepareView(names);
       return;
     }
@@ -2774,7 +2857,11 @@ export function createView25dRenderer() {
     if (!known) return false;
     if (targetArea) {
       lastFrame = Object.freeze({ ...lastFrame, areaId, activeArea: targetArea });
-      if (mounted) {
+      if (loading && !keepCamera && !inspection) {
+        pendingFocusAreaId = areaId;
+        pendingZoom = null;
+        camera.zoom = 1;
+      } else if (mounted && !loading) {
         rebuildSceneIfNeeded(lastFrame, false);
         const ab = currentBuild ? currentBuild.areaBounds.get(areaId) : null;
         if (ab && !keepCamera && !inspection) frameBounds(ab, false);
@@ -2792,6 +2879,9 @@ export function createView25dRenderer() {
     clearVeil();
     loading = false;
     installed.clear();
+    pendingZoom = null;
+    for (const retry of retries.values()) clearTimeout(retry.timer);
+    retries.clear();
     // An open inspection is put back and released first (no onEnd: the page is already tearing this renderer down).
     if (inspection) finishCropInspection('destroyed', true);
     mountGeneration += 1; // invalidates any pending asset-ready callback

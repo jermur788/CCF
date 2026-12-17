@@ -2134,7 +2134,7 @@ export function standPacks(frame) {
   return names;
 }
 
-export async function prepareStandPacks(names) {
+export function prepareStandPack(name) {
   const packs = {
     asset: [ASSET_PAYLOAD_TEXTURES, decodeAssetPayload],
     ground: [GROUND_PAYLOAD_TEXTURES, decodeGroundPayload],
@@ -2144,18 +2144,10 @@ export async function prepareStandPacks(names) {
     deadwood: [DEADWOOD_PAYLOAD_TEXTURES, decodeDeadwoodPayload],
     regen: [REGEN_PAYLOAD_TEXTURES, decodeRegenPayload],
   };
-  const trees = [...names].filter(name => TREES_PAYLOAD_MESH[name]);
-  // Once all requested species buffers have arrived, unpack their shared view table
-  // while the browser is still decoding the last images.
-  const unpackTrees = () => {
-    if (trees.every(hasPack)) decodeTreesPayload();
-  };
-  await Promise.all([...names].map(name => {
-    if (name === 'pathroad') return loadPathsRoadPack();
-    if (TREES_PAYLOAD_MESH[name]) return loadPack(name, TREES_PAYLOAD_TEXTURES, unpackTrees);
-    return loadPack(name, ...packs[name]);
-  }));
-  decodeTreesPayload();
+  if (name === 'pathroad') return loadPathsRoadPack();
+  // The tree species share one view table. createAssetPrimitives unpacks it once all requested species are ready.
+  if (TREES_PAYLOAD_MESH[name]) return loadPack(name, TREES_PAYLOAD_TEXTURES);
+  return loadPack(name, ...packs[name]);
 }
 
 // Shared decoder for the tree payload blocks. Primitives may carry an optional uint16-quantised COLOR_0 tint (pine and the
