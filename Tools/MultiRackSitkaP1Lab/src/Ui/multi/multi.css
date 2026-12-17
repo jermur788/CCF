@@ -1567,13 +1567,16 @@ body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 152px; }
 .ov-panels .panel-btn:hover, .ov-panels .panel-btn[aria-pressed="true"] { background: rgba(238, 243, 230, .1); }
 .ov-panels .ov-learn { color: var(--text); }
 .panel-badge { display: inline-grid; place-items: center; min-width: 1.35rem; height: 1.35rem; margin-left: .15rem; padding: 0 .3rem; border-radius: 999px; background: var(--pending); color: #231e11; font-size: .72rem; font-weight: 800; }
-.advance-pill { position: relative; display: flex; align-items: stretch; height: var(--s2-bar-h); padding: 0; border-color: transparent; background: var(--s2-butter); }
-.advance-pill .advance { display: inline-flex; align-items: center; justify-content: center; gap: .55rem; min-width: 0; min-height: 0; height: 100%; margin: 0; padding: 0 1.1rem 0 1.35rem; border: 0; border-radius: 999px 0 0 999px; background: transparent; color: var(--s2-butter-ink); font-size: .98rem; font-weight: 700; }
+.advance-pill { position: relative; display: flex; gap: 8px; height: var(--s2-bar-h); padding: 0; border: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
+.advance-pill > button { display: inline-flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; height: 100%; margin: 0; border: 2px solid transparent; border-radius: 999px; box-shadow: var(--s2-shadow); }
+.advance-pill .advance { gap: .55rem; padding: 0 1.1rem; background: var(--s2-butter); color: var(--s2-butter-ink); font-size: .98rem; font-weight: 700; }
 .advance-pill .advance .btn-title { white-space: nowrap; }
 .advance-pill .advance-icon { font-size: 1.05rem; line-height: 1; }
-.advance-pill .advance-more { min-width: 0; min-height: 0; width: 44px; height: 100%; padding: 0; border: 0; border-left: 1px solid rgba(18, 48, 43, .25); border-radius: 0 999px 999px 0; background: transparent; color: var(--s2-butter-ink); font-size: 1.05rem; }
-.advance-pill .advance:hover, .advance-pill .advance-more:hover { background: var(--s2-butter-hover); }
-.advance-pill .advance:disabled { border: 0; background: transparent; color: rgba(18, 48, 43, .55); }
+.advance-pill .advance-more { width: 44px; padding: 0; border-color: var(--ov-edge); background: var(--ov-bg); color: var(--text); }
+.advance-pill > button:is(:hover:enabled, :focus-visible), .advance-pill .advance-more[aria-expanded="true"] { border-color: var(--text); }
+.advance-pill .advance:hover:enabled { background: var(--s2-butter-hover); }
+.advance-pill > button:disabled { border-color: var(--line); background: var(--panel-2); color: var(--faint); }
+.advance-pill > button[data-next-action] { border-color: var(--s2-butter-ink); background: var(--s2-butter) !important; color: var(--s2-butter-ink); }
 .ov-top-right:has(#advance-menu:not([hidden])) { z-index: 7; }
 .advance-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 12; display: grid; gap: 4px; width: 19rem; padding: 6px; border: 1px solid var(--ov-edge); border-radius: 14px; background: var(--ov-bg); box-shadow: var(--s2-shadow); }
 .advance-menu-item { display: grid; justify-items: start; gap: .1rem; width: 100%; min-height: 0; padding: .5rem .75rem; border: 0; border-radius: 10px; background: transparent; color: var(--text); text-align: left; }

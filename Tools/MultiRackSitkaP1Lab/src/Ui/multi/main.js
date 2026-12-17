@@ -2217,7 +2217,11 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   }
   function advanceControl() {
     const skip = byId('skip-review');
-    return { node: onScreen(skip) ? skip : byId('advance'), role: 'action' };
+    const more = byId('advance-more');
+    const menuClosed = byId('advance-menu').hidden;
+    if (skip.hidden || skip.disabled || skip.classList.contains('blocked') ||
+        (menuClosed ? more.disabled || !onScreen(more) : !onScreen(skip))) return action(byId('advance'));
+    return action(menuClosed ? more : skip);
   }
   const action = (node) => (node ? { node, role: 'action' } : null);
   function regenerationControl() {
@@ -2258,6 +2262,9 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     'review-approve': planControl,
     execute: planControl,
     'advance-history': advanceControl,
+    'advance-regen': advanceControl,
+    'advance-and-review': advanceControl,
+    'long-view': advanceControl,
   });
 
   function clearNextAction(node) {
@@ -3804,6 +3811,11 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       }, true);
     }
     // Advance Year split menu: the main button advances one year; the arrow offers Advance Year and Skip to Review.
+    // The review preview arrives asynchronously, and cycle skips can close the menu independently.
+    const timeCue = new MutationObserver(refreshNextAction);
+    for (const id of ['advance-more', 'advance-menu', 'skip-review']) {
+      timeCue.observe(byId(id), { attributes: true, attributeFilter: ['hidden', 'disabled', 'class'] });
+    }
     byId('advance-more').addEventListener('click', (event) => {
       event.stopPropagation();
       const open = byId('advance-menu').hidden;
