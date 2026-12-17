@@ -1,6 +1,6 @@
 using System.Collections;
 using UnityEngine;
-using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
 
 // Walk-the-stand presentation of the session menu: the opening picture shown while the stand settles, and the short pause card
@@ -23,6 +23,23 @@ public sealed partial class StandaloneSessionMenu
 
     private VisualElement opening;
 
+    private static GameObject deferredStand;
+
+    // Planting runs synchronously in ForestStartingStand.Awake. Hold the whole
+    // state object so its siblings still see the normal Awake / Start order.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    private static void HoldStandForTitle()
+    {
+        deferredStand = null;
+        if (!WalkTheStand.Active) return;
+        foreach (GameObject root in SceneManager.GetActiveScene().GetRootGameObjects())
+        {
+            if (root.GetComponent<ForestStartingStand>() == null) continue;
+            deferredStand = root;
+            root.SetActive(false);
+        }
+    }
+
     // Covers the screen from the first frame, so nothing behind it is seen until the stand is ready to walk in.
     private void BuildOpeningScreen(VisualElement root)
     {
@@ -41,17 +58,24 @@ public sealed partial class StandaloneSessionMenu
 
     private IEnumerator PlayOpeningScreen()
     {
-        // The engine may still be drawing its own splash (the same picture); count the time from when this one is visible.
-        while (!SplashScreen.isFinished) yield return null;
-        // The first full view of the forest takes seconds to prepare. Let this picture reach the screen before that starts.
+        var walker = FindAnyObjectByType<ForestPlayer>();
+        if (walker) walker.enabled = false;
         Camera view = Camera.main;
-        int layers = view != null ? view.cullingMask : 0;
-        if (view != null) view.cullingMask = 0;
+        int layers = view ? view.cullingMask : 0;
+        if (view) view.cullingMask = 0;
         yield return null;
         yield return null;
-        if (view != null) view.cullingMask = layers;
         Debug.Log("CCF_OPENING_SCREEN_SHOWN picture=" + (opening.style.backgroundImage.value.texture != null));
         float shown = Time.realtimeSinceStartup;
+        if (view) view.cullingMask = layers;
+        if (deferredStand)
+        {
+            deferredStand.SetActive(true);
+            // The after-scene bootstrap couldn't see ecology while it was inactive.
+            if (!FindAnyObjectByType<ScenarioProtectionVisuals>())
+                new GameObject("Scenario protection visuals").AddComponent<ScenarioProtectionVisuals>();
+        }
+        if (walker) walker.enabled = true;
         var cardScroll = document.rootVisualElement.Q<ScrollView>(className: "session-scroll");
         yield return StartCoroutine(OpenStartupWhenReady());
         if (IsOpen)
