@@ -4,6 +4,9 @@ using System.Text.Json;
 
 internal static class WalkChecks
 {
+    private static string Extended(string url, bool observeOnly, string walkKind) =>
+        JsonSerializer.Serialize(new { type = "ccf-walk-rack-3d", bridgeUrl = url, rackIndex = 7, observeOnly, walkKind });
+
     public static RackWalk Request(SessionAddress session)
     {
         var message = JsonSerializer.Serialize(new
@@ -33,6 +36,32 @@ internal static class WalkChecks
         foreach (int index in new[] { 0, 7, int.MaxValue })
             check(RackWalk.Parse(address, address.Page + "#map", Message(url, index), out var walk) == PageMessage.Walk &&
                 walk != null, "valid plain rack index " + index);
+
+        foreach (string kind in new[] { "intro", "rack" })
+        foreach (bool observe in new[] { true, false })
+            check(RackWalk.Parse(address, address.Page, Extended(url, observe, kind), out var request) == PageMessage.Walk &&
+                request != null, $"accept {kind} walk with observeOnly={observe}");
+
+        string extended = Extended(url, true, "intro");
+        Reject(extended, address.Root);
+        Reject(Extended(url + "status", true, "rack"));
+        Reject(extended.Replace(":7,", ":-1,"));
+        foreach (string fields in new[]
+        {
+            """ "observeOnly":true """, """ "walkKind":"intro" """,
+            """ "observeOnly":"true","walkKind":"intro" """, """ "observeOnly":1,"walkKind":"rack" """,
+            """ "observeOnly":null,"walkKind":"rack" """, """ "observeOnly":true,"walkKind":null """,
+            """ "observeOnly":true,"walkKind":false """, """ "observeOnly":true,"walkKind":"Rack" """,
+            """ "observeOnly":true,"walkKind":"other" """, """ "ObserveOnly":true,"walkKind":"intro" """,
+            """ "observeOnly":true,"WalkKind":"intro" """, """ "observeOnly":true,"observeOnly":false """,
+            """ "walkKind":"intro","walkKind":"rack" """
+        }) Reject(valid[..^1] + "," + fields + "}");
+        Reject(extended[..^1] + ",\"observeOnly\":false}");
+        Reject(extended[..^1] + ",\"walkKind\":\"rack\"}");
+        Reject(extended[..^1] + ",\"extra\":1}");
+        Reject("""{"observeOnly":true}""");
+        Reject("""{"walkKind":"rack"}""");
+        Reject("""{"observeOnly":true,"walkKind":"intro","ccf-theme":"dark"}""");
 
         Reject(valid, address.Root);
         Reject(valid, address.Page + "?other");
@@ -80,20 +109,21 @@ internal static class WalkChecks
 
             File.WriteAllText(app.PlayerFile, """
                 #!/usr/bin/env python3
-                import os, time
+                import json, os, sys, time
+                with open('arguments', 'w') as f: json.dump(sys.argv[1:], f)
                 if os.path.exists('walk'): raise SystemExit(2)
                 with open('walk', 'x') as f: print(os.getpid(), file=f)
                 while not os.path.exists('finish'): time.sleep(.01)
                 """);
 
             bool returned = false;
-            async Task<(Task<WalkResult> Exit, Process Player)> Start(bool standalone = false)
+            async Task<(Task<WalkResult> Exit, Process Player)> Start(bool standalone = false, RackWalk? request = null)
             {
                 File.Delete(marker);
                 File.Delete(finish);
                 returned = false;
                 int reads = server.Reads;
-                var exit = app.WalkAsync(standalone ? null : rack, () => returned = true);
+                var exit = app.WalkAsync(standalone ? null : request ?? rack, () => returned = true);
                 for (int i = 0; i < 200; i++)
                 {
                     if ((standalone || server.Reads > reads) && File.Exists(marker) &&
@@ -102,6 +132,25 @@ internal static class WalkChecks
                     await Task.Delay(10);
                 }
                 throw new TimeoutException();
+            }
+
+            string url = server.Address.Root + "api/unity-bridge/";
+            foreach (var (observe, kind, flag) in new[] { (true, "intro", "true"), (false, "rack", "false") })
+            {
+                if (RackWalk.Parse(server.Address, server.Address.Page, Extended(url, observe, kind), out var request)
+                    != PageMessage.Walk || request == null) throw new Exception("Extended request rejected");
+                server.Register();
+                var linked = await Start(request: request);
+                using (linked.Player)
+                {
+                    File.WriteAllText(finish, "");
+                    var result = await linked.Exit.WaitAsync(limit);
+                    var args = JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(data, "arguments")));
+                    check(result == WalkResult.Returned && args != null && args.SequenceEqual([
+                        "--ccf-bridge-url=" + url, "--ccf-bridge-rack=7",
+                        "--ccf-bridge-observe-only=" + flag, "--ccf-bridge-walk-kind=" + kind
+                    ]), $"player received exact four arguments for {kind} walk");
+                }
             }
 
             server.Cancels.Clear();
