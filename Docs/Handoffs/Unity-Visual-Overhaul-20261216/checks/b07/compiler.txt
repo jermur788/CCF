@@ -1,0 +1,3 @@
+Untouched Editor compiler warnings 272 final 272 added 0 removed 0
+Final Editor errors 0
+Final by code Counter({'CS0618': 269, 'CS0414': 1, 'CS0108': 1, 'CS0219': 1})

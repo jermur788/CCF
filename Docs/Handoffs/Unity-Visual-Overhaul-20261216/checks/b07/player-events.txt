@@ -1,0 +1,75 @@
+approved
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=True
+  CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+bad-rack
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_STOP HttpRequestException
+  CCF_BRIDGE_NOTICE
+busy
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_STOP HttpRequestException
+  CCF_BRIDGE_NOTICE
+clear
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False
+  CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+  CCF_BRIDGE_RESULTS accepted=1 rejected=0
+collision
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False
+  CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+expired
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False
+  CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+  CCF_BRIDGE_STOP HttpRequestException
+  CCF_BRIDGE_NOTICE
+heartbeat
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False
+  CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+  CCF_BRIDGE_RENEWED
+  CCF_BRIDGE_RENEWED
+  CCF_BRIDGE_RENEWED
+  CCF_BRIDGE_RENEWED
+lost
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False
+  CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+  CCF_BRIDGE_STOP HttpRequestException
+  CCF_BRIDGE_NOTICE
+malformed
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_STOP JsonReaderException
+  CCF_BRIDGE_NOTICE
+mixed
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_STAND rack=1 stems=193 buffer=120 approved=False
+  CCF_WALK_THE_STAND_STARTED spruce=145 edge=0 standaloneRackTarget=5
+offline
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_STOP HttpRequestException
+  CCF_BRIDGE_NOTICE
+refused
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False
+  CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+  CCF_BRIDGE_RESULTS accepted=0 rejected=1
+  CCF_BRIDGE_NOTICE
+return
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False
+  CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+  CCF_BRIDGE_RESULTS accepted=1 rejected=0
+stage
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False
+  CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+  CCF_BRIDGE_RESULTS accepted=3 rejected=0
+unsafe
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_BRIDGE_NOTICE
+walk
+  CCF_OPENING_SCREEN_SHOWN picture=True
+  CCF_WALK_THE_STAND_STARTED spruce=1344 edge=0 standaloneRackTarget=5

@@ -1,0 +1,12 @@
+Privacy hits: 0
+CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/clean exit 0
+Privacy hits: 1
+CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/text exit 1
+Privacy hits: 1
+CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/binary exit 1
+Privacy hits: 1
+CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/wide exit 1
+Privacy hits: 1
+CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/filename exit 1
+Privacy hits: 1
+CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/boundary exit 1

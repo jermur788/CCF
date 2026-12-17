@@ -1,0 +1,29 @@
+Sample comparison with the real Scenario 1 replica, 25 m buffer
+Source row | species | position (x,y,z) m | height m | DBH cm | radius m | max absolute difference
+1 | sitka-spruce | 0.793, 0.000, 0.842 | 14.648 | 20.4 | 2.098339 | 0.0000002
+2 | sitka-spruce | 3.865, 0.000, 0.860 | 15.516 | 21.8 | 2.035905 | 0.0000004
+3 | sitka-spruce | 13.867, 0.000, 0.896 | 12.106 | 16.3 | 1.603278 | 0.0000002
+100 | sitka-spruce | 1.557, 0.000, 32.038 | 12.974 | 17.7 | 1.555991 | 0.0000000
+200 | sitka-spruce | 31.044, 0.000, 23.437 | 11.734 | 15.7 | 1.225046 | 0.0000002
+No standalone planting in bridge log. Standalone title before planting. Edge count 0 in both.
+Standalone v24 persisted P1311 after reload True
+Planting coordinates unchanged by deferred startup vs initial trial True
+81 frames, first and last seconds 0.943 9.572, average fps 9.27, longest ms 115.0
+Initially black window samples 22 first title 3.308 s minimum subsequent mean luma 59
+Byte-identical title samples before fade 37
+approved exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+bad-rack exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+busy exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+clear exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+collision exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+expired exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+heartbeat exceptions 0 shader errors 0 standalone planting 0 bridge renewals 4 notice 0
+lost exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+malformed exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+mixed exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+offline exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+refused exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+return exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+stage exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+unsafe exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+walk exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0

@@ -1,0 +1,19 @@
+Privacy exception: upstream build references in CCF_Data/Managed/Mono.Security.dll 2db021bce3f4fb7d30b465aa47d9c34d8657355f1cd4dd918459eaaeeb99dd6b
+Privacy exception: upstream build references in CCF_Data/Managed/Newtonsoft.Json.dll a56146202232958f46bd6a28b5a7da166aea123ee0d646735a46e5c341dfbf1f
+Privacy exception: upstream build references in CCF_Data/Managed/System.ServiceModel.Internals.dll 2ae5f37f6187184fe384479c1ee25f0a0efa276c94bfd7f87bd5e35ea9f7150a
+Privacy exception: upstream build references in CCF_Data/Managed/Unity.Scripting.dll 2e68e737dc33b33b013cdaf0fc40940ff320121133316a64845c2d4bb639f0b5
+Privacy exception: upstream build references in CCF_Data/Managed/Unity.VisualScripting.Flow.dll 591b7d0a2e8cee001b4761e6ff75371c30f0d19760a40907a21cae8d0d103b02
+Privacy exception: upstream build references in CCF_Data/Managed/UnityEngine.dll 86295c2cc01868da6a247700bece0f53cea4aeaf7ee80774c7f834c12977585e
+Privacy exception: upstream build references in CCF_Data/MonoBleedingEdge/x86_64/libmono-native.so a32af01f8354367e1ded025486c6d78feda6826c0418d094413c019c4f51275d
+Privacy exception: upstream build references in CCF_Data/MonoBleedingEdge/x86_64/libmonobdwgc-2.0.so ba21ad03b8c96e5d406d93f38dda9e7e12f0d8ea532a9514455f4c5e5705214e
+Privacy exception: Unity source reference UnityPlayer.so VorbisUtils.cpp
+Privacy exception: Unity source reference UnityPlayer.so VP8VideoMedia.cpp
+Privacy exception: Unity source reference included-assets.txt InputUser.cs
+Privacy exception: Unity source reference included-assets.txt InputUserAccountHandle.cs
+Privacy exception: Unity source reference included-assets.txt InputUserSettings.cs
+Privacy exception: upstream build references in libdecor-0.so.0 c624974348a9c91034a17430fa684119d8bb71d828cd8921e54198a7c9c57eef
+Succeeded
+Errors: 0
+Warnings: 209
+Bytes: 1355006840
+Seconds: 44.861323

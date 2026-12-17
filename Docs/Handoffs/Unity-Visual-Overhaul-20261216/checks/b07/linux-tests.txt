@@ -1,0 +1,54 @@
+PASS: python compiles and imports
+PASS: build id + smoke suffix
+PASS: output dir shape
+PASS: unity command
+PASS: linux target naming, no windows leak
+PASS: linux builder emits linux pass marker
+PASS: no .exe assumption in linux orchestrator
+PASS: success path PASS
+PASS: linux layout validated
+PASS: manifest + identity written
+PASS: builder staged in the Editor folder (mock Unity enforces it) and removed afterwards
+PASS: tooling source recorded in the build identity
+PASS: skipped art-pack check is recorded as unverified
+PASS: reject badname
+PASS: reject media
+PASS: Unity sees blank account and project IDs; the tracked settings are restored
+PASS: an account ID in the Player is refused without printing it
+PASS: Unity's DontShip folder is kept beside the Player
+PASS: a local path in the Player is refused
+PASS: existing output refused cleanly
+PASS: nonzero exit reported
+PASS: missing marker reported
+PASS: timeout handled
+PASS: dirty source refused
+PASS: --license-dir licence is the one Unity sees
+PASS: missing --license-dir folder stops the build
+PASS: TMPDIR socket guard (scratch filesystem supports sockets here; guard exercised by the other builds)
+PASS: manifest = GUID-reference closure only (the unreferenced file and bytes are not pinned)
+PASS: matching pack verifies; extra pack files are allowed
+PASS: wrong pack refused: reqbytes
+PASS: wrong pack refused: missing
+PASS: wrong pack refused: guid
+PASS: a change to a file the project does not need does not fail the preflight
+PASS: digest helper
+PASS: internally inconsistent manifest refused
+PASS: missing pack stops the build before output/staging with a clear message
+PASS: wrong pack stops the build
+PASS: explicit --art-pack builds
+PASS: only the required files and their .meta are installed
+PASS: installed pack is gitignored; the committed tree stays clean
+PASS: build identity + package manifest record the verified pack (version, product, checksum)
+PASS: tooling source records the committed manifest hash
+PASS: already-installed pack is verified in place (no --art-pack needed)
+PASS: corrupted installed pack stops the build
+PASS: committed manifest: pack identity and the documented prefab GUIDs
+PASS: committed manifest holds no machine-specific path
+PASS: smoke save command
+PASS: smoke load command
+PASS: SAVE and LOAD share one --ccf-smoke-output (regression vs 335d4fb)
+PASS: smoke both phases PASS (shared dir)
+PASS: stale label refused (fresh run dir, prior evidence unchanged)
+PASS: smoke fatal detected FAIL
+PASS: no DISPLAY refused
+ALL 53 CHECKS PASS
