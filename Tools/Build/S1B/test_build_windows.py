@@ -260,6 +260,12 @@ def main():
                               "privacy boundary " + enc + " " + word)
                     finally:
                         guard.CHUNK = previous
+        for encoding in ("utf-8", "utf-16-le", "utf-16-be"):
+            sample = b"!" + "FÉILE".encode(encoding)
+            check(guard.search(io.BytesIO(sample), guard.needles({"account test": "féile"})),
+                  "mixed case Unicode account " + encoding)
+        check(not guard.search(io.BytesIO(b"hazelnut"), guard.needles({"account test": "zel"})),
+              "short login inside a longer word")
         for sequence, mode, label in (("B95", "leakid", "organizationId"), ("B96", "leakpath", "local path")):
             p = build("--sequence", sequence, mode=mode)
             check(p.returncode != 0 and "account ID or local path in the Player" in p.stderr and "level0 (" + label in p.stderr

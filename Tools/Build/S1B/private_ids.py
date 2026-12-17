@@ -40,7 +40,6 @@ def paths(*folders):
     return {"local path %d" % i: str(f) for i, f in enumerate(folders, 1) if len(str(f)) > 4}
 
 
-
 def local_terms(licences=None):
     """No network lookups. Only identity fields, never licence keys or credentials."""
     def git(*args):
@@ -50,6 +49,10 @@ def local_terms(licences=None):
     mail = git("config", "user.email").partition("@")[0]
     accounts = {getpass.getuser(), Path.home().name, login, mail, os.getenv("GITHUB_ACTOR", "")}
     accounts.update(re.findall(r"[\w-]+", login + " " + mail))
+    accounts.update(os.getenv(key, "") for key in ("USER", "LOGNAME", "USERNAME", "GH_USER"))
+    if os.name == "posix":
+        import pwd
+        accounts.add(pwd.getpwuid(os.getuid()).pw_name)
     remote = git("remote", "get-url", "origin")
     owner = re.search(r"github\.com[:/]([^/]+)/", remote, re.I)
     if owner:
@@ -87,8 +90,9 @@ ROOTS = ("/home/", "/media/", "/mnt/", "/users/", "/documents and settings/", "/
 def needles(terms):
     result = {}
     for label, value in list(terms.items()) + [("host path", s) for s in ROOTS]:
+        term = value.replace("\\", "/").casefold()
         for enc in ("utf-8", "utf-16-le", "utf-16-be"):
-            result[value.lower().replace("\\", "/").encode(enc)] = (label, enc)
+            result[term.encode(enc)] = (label, enc)
     return result
 
 
@@ -116,6 +120,16 @@ def search(stream, wanted, name=""):
         limit = len(data) - margin if block else len(data)
         for needle, (label, enc) in wanted.items():
             if label in found:
+                continue
+            if not needle.isascii():
+                # bytes.lower only folds ASCII. Check both UTF-16 alignments,
+                # retaining invalid bytes as separators between text runs.
+                term = needle.decode(enc)
+                for offset in range(1 if enc == "utf-8" else 2):
+                    text = raw[offset:].decode(enc, errors="replace").casefold().replace("\\", "/")
+                    if term in text:
+                        found.add(label)
+                        break
                 continue
             start = 0
             while (at := data.find(needle, start)) >= 0 and at < limit:
@@ -187,7 +201,7 @@ def scan_folder(folder, terms):
     wanted, hits = needles(terms), []
     for path in sorted(Path(folder).rglob("*")):
         name = path.relative_to(folder).as_posix()
-        if search(io.BytesIO(name.encode()), wanted):
+        if search(io.BytesIO(("/" + name).encode()), wanted):
             hits.append("[private file name]")
         elif path.is_file():
             with path.open("rb") as stream:

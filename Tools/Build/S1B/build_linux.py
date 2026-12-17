@@ -263,6 +263,12 @@ def main():
             shutil.move(str(folder), str(backups / folder.name))
     (out / "build-identity.json").write_text(json.dumps(identity, indent=2) + "\n")
     manifest = manifest_for(out)
+    for name in manifest["files"]:
+        lower = name.casefold()
+        if (any(word in lower for word in ("dontship", "donotship", "collab-proxy", "onigwrap")) or
+                (lower.endswith(".dll") and any(word in Path(lower).name for word in
+                    ("nunit", "test", "diagnostic", "smoke", "unityeditor", "codecoverage")))):
+            raise SystemExit("STOP: forbidden Linux Player payload")
     manifest["identity"] = identity
     manifest_file = out / "package-manifest.json"
     manifest_file.write_text(json.dumps(manifest, indent=2) + "\n")
