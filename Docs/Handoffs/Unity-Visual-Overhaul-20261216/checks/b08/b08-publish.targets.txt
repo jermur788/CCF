@@ -1,0 +1,10 @@
+<Project>
+  <!-- This Kestrel server serves embedded files and JSON endpoints only. -->
+  <Target Name="SkipUnusedRazorPages" AfterTargets="ResolveRuntimePackAssets"
+          Condition="'$(AssemblyName)' == 'sitkap1-ui' and '$(RuntimeIdentifier)' == 'win-x64'">
+    <ItemGroup>
+      <RuntimePackAsset Remove="@(RuntimePackAsset)" Condition="'%(RuntimePackAsset.Filename)' == 'Microsoft.AspNetCore.Mvc.RazorPages'" />
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.Filename)' == 'Microsoft.AspNetCore.Mvc.RazorPages'" />
+    </ItemGroup>
+  </Target>
+</Project>

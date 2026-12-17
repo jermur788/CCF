@@ -1,0 +1,96 @@
+B07 cache coldfinal resident pages 0 of 331830
+B07 coldfinal playable 7.724217626993777
+B07 coldfinal 960 600 exit 0 fps 20.2 max gap 0.092 mapped 0.8355 first lit 0.9338
+B07 repeatfinal playable 6.0909956300019985
+B07 repeatfinal 960 600 exit 0 fps 20.0 max gap 0.082 mapped 0.5896 first lit 0.6877
+B07 cache coldC resident pages 0 of 331830
+B07 coldC playable 7.970919187995605
+B07 coldC 960 600 exit 0 fps 20.1 max gap 0.069 mapped 1.0349 first lit 1.0841
+B07 cache coldD resident pages 0 of 331830
+B07 coldD playable 7.702863436992629
+B07 coldD 960 600 exit 0 fps 20.3 max gap 0.076 mapped 0.8365 first lit 0.8856
+B08 cache cold1610 resident pages 0 of 331832
+B08 cold1610 playable 8.006811086001107
+B08 cold1610 960 600 exit 0 fps 20.2 max gap 0.077 mapped 1.4549 first lit 1.5532
+B08 repeat1610 playable 4.6538706949941115
+B08 repeat1610 960 600 exit 0 fps 20.1 max gap 0.08 mapped 0.5406 first lit 0.5897
+B08 wide playable 5.4598048140032915
+B08 wide 1008 432 exit 0 fps 20.3 max gap 0.057 mapped 0.8356 first lit 0.8847
+B08 classic playable 4.631023785987054
+B08 classic 848 636 exit 0 fps 20.1 max gap 0.077 mapped 0.5405 first lit 0.5896
+B08 hd playable 4.6349576950015035
+B08 hd 1024 576 exit 0 fps 20.1 max gap 0.07 mapped 0.5405 first lit 0.5896
+B08 native playable 4.741827486999682
+B08 native 1152 864 exit 0 fps 20.1 max gap 0.088 mapped 0.1968 first lit 0.6388
+B08 full playable 4.715821842008154
+B08 full 1152 864 exit 0 fps 20.0 max gap 0.085 mapped 0.1477 first lit 0.6386
+B08 cache coldC resident pages 0 of 331832
+B08 coldC playable 7.198750613009906
+B08 coldC 960 600 exit 0 fps 20.2 max gap 0.066 mapped 0.9832 first lit 1.0814
+B08 cache coldD resident pages 0 of 331832
+B08 coldD playable 6.893712509001489
+B08 coldD 960 600 exit 0 fps 20.2 max gap 0.062 mapped 0.988 first lit 1.0371
+B07 cold probe Unity realtime seconds
+before-scene 2.5201
+build-ui 2.6847
+ui-shown 3.6261
+activate 3.6264
+first-stem 4.1437
+last-stem 4.7445
+ecology-ready 4.8504
+planted 4.8517
+presentation 4.8576
+archive 5.2561
+first-render 5.716
+opened 5.7923
+fade 6.18
+playable 7.2552
+dump 7.3377
+B07 repeat probe Unity realtime seconds
+before-scene 1.6563
+build-ui 1.8572
+ui-shown 3.2562
+activate 3.2565
+first-stem 4.2204
+last-stem 4.8871
+ecology-ready 4.9944
+planted 4.9957
+presentation 5.0017
+archive 5.4186
+first-render 5.8198
+opened 5.9023
+fade 5.9024
+playable 6.987
+dump 7.1629
+B08 cold probe Unity realtime seconds
+before-scene 2.1495
+build-ui 2.3049
+ui-shown 3.174
+activate 3.538
+first-stem 3.9115
+last-stem 4.4986
+ecology-ready 4.6057
+planted 4.607
+archive 4.917
+presentation 5.2425
+opened 5.2525
+first-render 5.2681
+fade 5.2702
+playable 5.9072
+dump 5.9863
+B08 repeat probe Unity realtime seconds
+before-scene 0.7649
+build-ui 0.9196
+ui-shown 1.7797
+activate 1.9449
+first-stem 2.0709
+last-stem 2.6533
+ecology-ready 2.7599
+planted 2.7612
+archive 3.0703
+presentation 3.3927
+opened 3.4032
+first-render 3.418
+fade 3.4192
+playable 4.0791
+dump 4.1594

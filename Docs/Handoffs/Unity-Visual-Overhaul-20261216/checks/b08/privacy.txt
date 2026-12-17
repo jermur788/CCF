@@ -1,0 +1,50 @@
+Privacy hits: 0
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/clean exit 0
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/text exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/binary exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/wide exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/filename exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/boundary exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/short-file exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/short-field exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/managed exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/short-boundary exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/overlap exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/readable-0 exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/readable-1 exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/readable-2 exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/readable-3 exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/readable-4 exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/readable-5 exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/readable-6 exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/readable-7 exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/readable-8 exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/readable-9 exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/readable-10 exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/readable-11 exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/readable-12 exit 1
+Privacy hits: 1
+GH_USER=zox GITHUB_ACTOR=evergreen USERNAME=foxglove7 CCF_PRIVATE_TERMS=foxglove7 python3 -B Tools/Build/S1B/private_ids.py $scratch/readable-13 exit 1

@@ -1,0 +1,9 @@
+v 24 nondefault saved cells 0 raw 3ca69c066dccd1b29be71f3341c5b66612abda55ea71709a8d90a775866b1b48 ordered 514fedd9398c91bbbfc85a6ec303fa98bf277185c57ffd3e15ea6bd0ec2f44a9
+v 24 nondefault saved cells 0 raw 43b1e8cc0079fc47b35ecf04c0cd4192201c3558a189594bc5b3957f6f610135 ordered 514fedd9398c91bbbfc85a6ec303fa98bf277185c57ffd3e15ea6bd0ec2f44a9
+1344 interior spruce, 0 Edge. Saved records plus root and model transforms 4cb0ad26cc40743d357083a66f3ffdcd02378de8c2832598819bc065b4409db3
+1344 interior spruce, 0 Edge. Saved records plus root and model transforms 4cb0ad26cc40743d357083a66f3ffdcd02378de8c2832598819bc065b4409db3
+PASS 256 live cells including light, canopy, seed rain and cohorts a7691ff8a0a531504216b1d3d187e177498359ef176f5579f9b052b2d1896a47
+v 24 nondefault saved cells 0 raw 7ab75edfcd8b82ce70dc75f1473a64ae27192c2d3e6e9d59b95ead89d25dbe88 ordered 514fedd9398c91bbbfc85a6ec303fa98bf277185c57ffd3e15ea6bd0ec2f44a9
+v 24 nondefault saved cells 0 raw b2c1cf2787805dde6161ea630ee715283e5106811fb1992a774970d0dcdd10ad ordered 514fedd9398c91bbbfc85a6ec303fa98bf277185c57ffd3e15ea6bd0ec2f44a9
+PASS all transforms, tree data, ecology cells and complete ordered saves
+PASS negative control, one altered height detected for P0000

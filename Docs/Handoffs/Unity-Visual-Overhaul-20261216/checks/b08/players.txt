@@ -1,0 +1,59 @@
+acquireclose private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+approved private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+broken private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+busy private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+cancel private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+classic private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+clear private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+clearstall private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+cold1610 private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+coldC private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+coldD private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+collision private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+delay private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+expired private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+flag private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 1 notice 0
+fresh private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+full private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+fullcomp private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+fullcomp2 private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+hd private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+idle private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+initialclose private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+keyboard private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+linkedvisit private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 1 notice 0
+loadkeys private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+lost private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+malformed private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+menudelay private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+mid private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+missing private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+mixed private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+native private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+observe private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+observefocus private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+offline private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+old private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+packaged private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+payload private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 1 notice 0
+plantclose private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+race private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+receipt private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+refused private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+repeat1610 private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+retry private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 4 notice 0
+slow private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+snapshotcancel private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+snapshotclose private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+stage private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+timeout private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+unsafe private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+walk private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+wide private patterns 0 exceptions 0 shader errors 0 standalone planting 1 bridge renewals 0 notice 0
+wrong private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 1
+zero private patterns 0 exceptions 0 shader errors 0 standalone planting 0 bridge renewals 0 notice 0
+sample 1 sitka-spruce 0.793, 0.000, 0.842 14.648 20.4 2.098339 maximum difference 2e-07
+sample 2 sitka-spruce 3.865, 0.000, 0.860 15.516 21.8 2.035905 maximum difference 4e-07
+sample 3 sitka-spruce 13.867, 0.000, 0.896 12.106 16.3 1.603278 maximum difference 2e-07
+sample 100 sitka-spruce 1.557, 0.000, 32.038 12.974 17.7 1.555991 maximum difference 0.0
+sample 200 sitka-spruce 31.044, 0.000, 23.437 11.734 15.7 1.225046 maximum difference 2e-07

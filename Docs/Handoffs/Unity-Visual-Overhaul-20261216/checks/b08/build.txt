@@ -1,0 +1,20 @@
+Untouched Editor compiler warnings 272 final 272 added 0 removed 0
+Final Editor errors 0
+Final by code Counter({'CS0618': 269, 'CS0414': 1, 'CS0219': 1, 'CS0108': 1})
+Linux
+Succeeded
+Errors: 0
+Warnings: 3
+Bytes: 1358706088
+Seconds: 46.429769
+Windows
+CCF-S1-20261217-B08-01f836f 01f836f37c0034059ba110dec52c5fb4a27bc041
+ZIP SHA-256 4182cbbdeb919224d5db62769ce1658e1ef8967220003b38ac1d0feb3b2feb24
+Succeeded | Errors: 0 | Warnings: 209 | Bytes: 1336134531 | Seconds: 70.717814
+Verified 156 files, including 73 managed assemblies
+Privacy hits: 0
+WOODLAND_WINDOWS_ARCHIVE_PASS
+python3 -B Tools/Build/S1B/test_build_windows.py
+ALL 185 CHECKS PASS
+python3 -B Tools/Build/S1B/test_build_linux.py
+ALL 53 CHECKS PASS

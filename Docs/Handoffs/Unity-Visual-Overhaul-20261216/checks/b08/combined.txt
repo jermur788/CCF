@@ -1,0 +1,14 @@
+members 553
+scanner match CCFSimulator/Server/SitkaP1.Core.dll ['account 3']
+UnityPlayer matches 157 157 True
+links 0, forbidden folders and plugin absent
+server rack registration, cancellation, snapshot, WindowsRead and ReadSlot present
+core SHA-256 3360e7fa908ef64c4c7c1b1b8122996c448db645aa6d28b0656f3f0cea86be2d
+exact TrustTables public source URLs 2
+No matches outside exact public source URLs in Server/SitkaP1.Core.dll
+08f82d53b3ef029b95e9c60433908a78280b6e6f03eb36ef43e7850a3cac497d  CCFSimulator.zip
+packaged exit 0 logged token False
+private URL/token/lease match False renewals 0 results ['CCF_BRIDGE_RESULTS accepted=1 rejected=0']
+after returned [{'treeId': 'MA-A-0068', 'before': None, 'after': 'CropTree'}]
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+packaged UI and core loaded, Razor Pages absent

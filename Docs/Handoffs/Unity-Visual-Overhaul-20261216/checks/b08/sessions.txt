@@ -1,0 +1,309 @@
+CCF_WALK_THE_STAND_STARTED spruce=1344 edge=0 standaloneRackTarget=5
+version 24 trees 1344 racks model/confirmed/records 1 False 0 crop ['P1311'] fell []
+version 24 trees 1344 racks model/confirmed/records 1 False 0 crop [] fell ['P1311']
+version 24 trees 1344 racks model/confirmed/records 1 False 0 crop [] fell ['P1311']
+walk exit 0 logged token False
+socket requests 0
+CCF_WALK_THE_STAND_STARTED spruce=1344 edge=0 standaloneRackTarget=5
+1344
+fresh exit 0 logged token False
+CASE clearstall
+seed 1 0
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+WM close seconds 1.55
+clearstall exit 0 logged token False
+CCF_BRIDGE_RESULTS accepted=1 rejected=0
+after returned 0 [{'treeId': 'MA-A-0068', 'before': 'CropTree', 'after': None}]
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE stage
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+server: {'locked': True, 'remainingSeconds': 50} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+stage exit 0 logged token False
+CCF_BRIDGE_RESULTS accepted=3 rejected=0
+after returned 0 [{'treeId': 'MA-A-0068', 'before': None, 'after': 'CropTree'}, {'treeId': 'MA-A-0061', 'before': None, 'after': 'HabitatTree'}, {'treeId': 'MA-A-0057', 'before': None, 'after': 'PendingFell'}]
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': ['MA-A-0061'], 'pendingFell': ['MA-A-0057'], 'approvedFell': []}
+CASE zero
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+zero exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+after returned 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE slow
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+WM close seconds 1.987
+slow exit 0 logged token False
+CCF_BRIDGE_RESULTS accepted=1 rejected=0
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'proposals', 'unlock']
+after returned 0 [{'treeId': 'MA-A-0068', 'before': None, 'after': 'CropTree'}]
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE timeout
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+WM close seconds 2.409
+timeout exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'proposals', 'unlock']
+after returned 0 [{'treeId': 'MA-A-0068', 'before': None, 'after': 'CropTree'}]
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE broken
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+WM close seconds 2.362
+broken exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'proposals', 'unlock']
+after returned 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE delay
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 55}
+menu seconds including pause 2.707
+delay exit 0 logged token False
+CCF_BRIDGE_RESULTS accepted=1 rejected=0
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'proposals', 'unlock']
+after returned 0 [{'treeId': 'MA-A-0068', 'before': None, 'after': 'CropTree'}]
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE receipt
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+free cursor True
+receipt exit 0 logged token False
+CCF_BRIDGE_RESULTS accepted=1 rejected=0
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'proposals', 'unlock']
+after cancelled 0 [{'treeId': 'MA-A-0068', 'before': None, 'after': 'CropTree'}]
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE menudelay
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+menu seconds including pause 5.218
+menudelay exit 0 logged token False
+CCF_BRIDGE_RESULTS accepted=1 rejected=0
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'proposals', 'unlock']
+after returned 0 [{'treeId': 'MA-A-0068', 'before': None, 'after': 'CropTree'}]
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE missing
+CCF_BRIDGE_NOTICE
+free cursor True
+missing exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+after opening 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE cancel
+CCF_BRIDGE_NOTICE
+free cursor True
+cancel exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+after cancelled 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE race
+race read opening 0
+race read walking None
+CCF_BRIDGE_NOTICE
+free cursor True
+race exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'unlock']
+after returned None []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE wrong
+CCF_BRIDGE_NOTICE
+free cursor True
+wrong exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+after opening 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE old
+CCF_BRIDGE_NOTICE
+free cursor True
+old exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+after walk 404
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE idle
+CCF_BRIDGE_NOTICE
+free cursor True
+idle exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+after idle None []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE busy
+CCF_BRIDGE_NOTICE
+free cursor True
+busy exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+after walking None []
+server: {'locked': True, 'remainingSeconds': 55} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE malformed
+CCF_BRIDGE_NOTICE
+free cursor True
+malformed exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk']
+after opening 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE offline
+CCF_BRIDGE_NOTICE
+free cursor True
+offline exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+walk/status unreachable
+CASE unsafe
+CCF_BRIDGE_NOTICE
+free cursor True
+unsafe exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+after opening 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE approved
+seed 3 0
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=True CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+approved exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+after returned 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved True stems 252 {'cropTree': ['MA-A-0065'], 'habitatTree': ['MA-A-0061'], 'pendingFell': [], 'approvedFell': ['MA-A-0068']}
+CASE refused
+seed 1 0
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+free cursor True
+refused exit 0 logged token False
+CCF_BRIDGE_RESULTS accepted=0 rejected=1
+after returned 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': ['MA-A-0068'], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE clear
+seed 1 0
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+clear exit 0 logged token False
+CCF_BRIDGE_RESULTS accepted=1 rejected=0
+after returned 0 [{'treeId': 'MA-A-0068', 'before': 'CropTree', 'after': None}]
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE mixed
+CCF_BRIDGE_STAND rack=1 stems=193 buffer=120 approved=False CCF_WALK_THE_STAND_STARTED spruce=145 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+species {'sitka-spruce': 145, 'sessile-oak': 24, 'beech': 24}
+mixed exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+after returned 1 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 198 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE collision
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+collision exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+after returned 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE mid
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+free cursor True
+mid exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+after cancelled 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE retry
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+paused 13 {'locked': True, 'remainingSeconds': 60} 1
+paused 26 {'locked': True, 'remainingSeconds': 47} 1
+paused 39 {'locked': True, 'remainingSeconds': 49} 2
+paused 52 {'locked': True, 'remainingSeconds': 52} 3
+paused 65 {'locked': True, 'remainingSeconds': 54} 4
+retry exit 0 logged token False
+private URL/token/lease match False renewals 4 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'renew', 'renew', 'renew', 'renew', 'unlock']
+after returned 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE expired
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+free cursor True
+expired exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+after expired 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE lost
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+live walking {'locked': True, 'remainingSeconds': 58}
+free cursor True
+lost exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+walk/status unreachable
+CASE observe
+CCF_WALK_THE_STAND_STARTED spruce=1344 edge=0 standaloneRackTarget=5
+save open/write events 0 unchanged True
+Continue exited 0
+observe exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+CASE flag
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+save open/write events 0 unchanged True
+Continue exited 0
+flag exit 0 logged token False
+private URL/token/lease match False renewals 1 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'unlock']
+after returned 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE payload
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+save open/write events 0 unchanged True
+Continue exited 0
+payload exit 0 logged token False
+private URL/token/lease match False renewals 1 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'unlock']
+after returned 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE linkedvisit
+CCF_BRIDGE_STAND rack=0 stems=252 buffer=126 approved=False CCF_WALK_THE_STAND_STARTED spruce=252 edge=0 standaloneRackTarget=5
+save open/write events 0 unchanged True
+Continue exited 0
+linkedvisit exit 0 logged token False
+private URL/token/lease match False renewals 1 results []
+after returned 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE loadkeys
+WM close seconds 1.123
+loadkeys exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+CASE plantclose
+WM close seconds 0.853
+plantclose exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+CASE initialclose
+WM close seconds 2.169
+initialclose exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk']
+after opening 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE acquireclose
+WM close seconds 1.447
+acquireclose exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'unlock']
+after returned 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE snapshotclose
+WM close seconds 2.166
+snapshotclose exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'unlock']
+after returned 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+CASE snapshotcancel
+free cursor True
+WM close seconds 0.956
+snapshotcancel exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew']
+after cancelled 0 []
+server: {'locked': False, 'remainingSeconds': 0} approved False stems 252 {'cropTree': [], 'habitatTree': [], 'pendingFell': [], 'approvedFell': []}
+observefocus exit 0 logged token False
+keyboard exit 0 logged token False
+fullcomp 1024 720 exit 0 fps 20.1 max gap 0.077 mapped 0.3038 first lit 0.7451 dark [0.3038, 0.3528, 0.4018, 0.4509, 0.4999, 0.5489, 0.598, 0.6471, 0.6961]
+fullcomp2 1024 720 exit 0 fps 20.1 max gap 0.08 mapped 0.1966 first lit 0.638 dark [0.1966, 0.2456, 0.2947, 0.3437, 0.3928, 0.4419, 0.4909, 0.5399, 0.5889]

@@ -1,0 +1,17 @@
+8d4cb859a7614a4d8239232114656c89cd912191
+4e9f838d7fa9c87baae062227ccb6517e4b80547
+9611878cb7fab107264fa8a57fec8276e68958af
+3e21549c69e2981cefd28b75fbbf6c772e3b0b15
+Launcher, walk and Windows file sources match pinned revisions
+P0 seed SHA-256
+9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3
+8.0.133
+144 checks passed
+PASS 646 checks
+# pass 2
+# fail 0
+SKIP Windows namespace, ADS, separators, trailing characters and CLI guard - requires Windows
+SKIP Windows directory handle prevents rename until released - requires Windows
+SKIP Windows frozen Phase1 folder, listing, inspection and direct write refusals - requires Windows
+SKIP Windows exclusive reader blocks recovery and retries a brief lock - requires Windows
+SUMMARY 30 passed, 0 failed, 4 skipped
