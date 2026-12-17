@@ -156,9 +156,9 @@ import { showPane } from './work-plan.js';
     const years = targetYear - startYear;
     openSkipDialog({ kind: 'review', what: 'Skip to review', startYear, targetYear, years, sessionId: state.view.sessionId },
       'Skip to Review: Year ' + startYear + ' → Year ' + targetYear + ' (' + plural(years, 'year', 'years') + ')', {
-        text: 'The woodland moves on one normal year at a time, exactly as if you pressed Advance Year ' + plural(years, 'time', 'times') +
-          ': trees grow, shade and undergrowth change, young trees appear or are browsed, and some trees may die. If something stops it early, you will be told why.',
-        note: 'Nothing is marked, approved, carried out or cancelled for you. ' + REVIEW_INTERVAL_NOTE,
+        // Playtest 2026-12-17: one short line and no small print; Cancel or Skip.
+        text: 'The woodland grows on ' + plural(years, 'year', 'years') + ', one normal year at a time. If something stops it early, you will be told why.',
+        note: '',
         confirm: 'Skip ' + plural(years, 'year', 'years'),
       });
   }
@@ -172,6 +172,7 @@ import { showPane } from './work-plan.js';
     byId('skip-title').textContent = title;
     byId('skip-text').textContent = copy.text;
     byId('skip-note').textContent = copy.note;
+    byId('skip-note').hidden = !copy.note; // Skip to Review has no small print
     byId('skip-confirm').textContent = copy.confirm;
     openDialog(byId('skip-dialog'), byId('skip-cancel'));
     announce('Confirm: ' + title + '. Cancel is selected; press Esc to cancel.');
