@@ -2540,6 +2540,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .workspace.fullscreen .side[data-pane="extend"] #pane-extend { display: flex; flex-direction: column; padding: 0; overflow: hidden; gap: 0; scrollbar-gutter: auto; }
 #pane-rack h2, #pane-extend h2 { font: 500 1.8rem/1.1 var(--font-display); margin: 0; }
 #pane-extend h2 { padding: 1rem 1rem .5rem; }
+.rack-help { margin: .35rem 0 .65rem; color: var(--muted); font-size: .84rem; line-height: 1.4; }
 .rack-heading, .crown-space > div, .extend-source-row, .extend-key { display: flex; align-items: center; justify-content: space-between; gap: .3rem; }
 .rack-heading span, .crown-space small, .rack-tiles span, .rack-snapshot, .extend-notes { color: var(--muted); font-size: .82rem; }
 #rack-selector { display: flex; gap: .3rem; margin-top: .75rem; }
