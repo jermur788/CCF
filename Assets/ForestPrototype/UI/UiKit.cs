@@ -27,6 +27,9 @@ public static class UiKit
         if (normal && FontEngine.LoadFontFace(normal, 16) == FontEngineError.Success) return;
         if (displayFont == null)
             displayFont = UnityEngine.Resources.Load<UnityEngine.Font>("Fonts/LiberationSerif-Regular");
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        ForestHud.FallbackFont = displayFont;
+#endif
         if (displayFont != null)
             root.style.unityFontDefinition = FontDefinition.FromFont(displayFont);
     }
