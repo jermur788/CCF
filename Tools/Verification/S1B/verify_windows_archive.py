@@ -103,7 +103,7 @@ def verify(archive, commit=None):
             with package.open(root + name) as f:
                 require(sha256(f) == info["sha256"], "SHA-256 mismatch " + name)
             with package.open(root + name) as f:
-                private = private_ids.search(f, wanted, name)
+                private = private_ids.review_paths(f, name, wanted)
             require(not private, "Account ID or local path (%s) in %s" % (", ".join(sorted(private)), name))
             # Managed code is under Managed. Anything else here came from a package's native plug-in folder.
             if lower.startswith("ccf_data/plugins/") and path.suffix.casefold() == ".dll":

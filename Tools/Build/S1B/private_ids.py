@@ -5,6 +5,7 @@ organisation ID is made from the account holder's name. The wrappers blank both 
 original file back, so the tracked settings never change. No ID is written in this file or printed."""
 import argparse
 import getpass
+import hashlib
 import io
 import os
 import re
@@ -154,6 +155,34 @@ def search(stream, wanted, name=""):
         tail = raw[-2*margin:]
 
 
+# Upstream Linux Mono, package and engine binaries with embedded developer
+# source references. These never exempt IDs, login names or configured paths.
+VENDOR_BINARIES = {
+    "CCF_Data/Managed/Mono.Security.dll": "2db021bce3f4fb7d30b465aa47d9c34d8657355f1cd4dd918459eaaeeb99dd6b",
+    "CCF_Data/Managed/Newtonsoft.Json.dll": "a56146202232958f46bd6a28b5a7da166aea123ee0d646735a46e5c341dfbf1f",
+    "CCF_Data/Managed/System.ServiceModel.Internals.dll": "2ae5f37f6187184fe384479c1ee25f0a0efa276c94bfd7f87bd5e35ea9f7150a",
+    "CCF_Data/Managed/Unity.Scripting.dll": "2e68e737dc33b33b013cdaf0fc40940ff320121133316a64845c2d4bb639f0b5",
+    "CCF_Data/Managed/Unity.VisualScripting.Flow.dll": "591b7d0a2e8cee001b4761e6ff75371c30f0d19760a40907a21cae8d0d103b02",
+    "CCF_Data/Managed/UnityEngine.dll": "86295c2cc01868da6a247700bece0f53cea4aeaf7ee80774c7f834c12977585e",
+    "CCF_Data/MonoBleedingEdge/x86_64/libmono-native.so": "a32af01f8354367e1ded025486c6d78feda6826c0418d094413c019c4f51275d",
+    "CCF_Data/MonoBleedingEdge/x86_64/libmonobdwgc-2.0.so": "ba21ad03b8c96e5d406d93f38dda9e7e12f0d8ea532a9514455f4c5e5705214e",
+    "libdecor-0.so.0": "c624974348a9c91034a17430fa684119d8bb71d828cd8921e54198a7c9c57eef",
+}
+
+
+def review_paths(stream, name, wanted):
+    hits = search(stream, wanted, name)
+    if "host path" in hits and name in VENDOR_BINARIES:
+        stream.seek(0)
+        digest = hashlib.sha256()
+        for block in iter(lambda: stream.read(CHUNK), b""):
+            digest.update(block)
+        if digest.hexdigest() == VENDOR_BINARIES[name]:
+            print("Privacy exception: upstream build references in", name, digest.hexdigest())
+            hits.remove("host path")
+    return hits
+
+
 def scan_folder(folder, terms):
     wanted, hits = needles(terms), []
     for path in sorted(Path(folder).rglob("*")):
@@ -162,7 +191,7 @@ def scan_folder(folder, terms):
             hits.append("[private file name]")
         elif path.is_file():
             with path.open("rb") as stream:
-                hits.extend("%s (%s)" % (name, label) for label in sorted(search(stream, wanted, name)))
+                hits.extend("%s (%s)" % (name, label) for label in sorted(review_paths(stream, name, wanted)))
     return hits
 
 
