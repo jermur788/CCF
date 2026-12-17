@@ -46,6 +46,18 @@ public sealed partial class StandaloneSessionMenu
 {
     static void DumpStand()
     {
+        foreach (var cell in FindAnyObjectByType<ForestEcologyController>().Cells)
+        {
+            string row = cell.Center.ToString("R") + " " + cell.Canopy.ToString("R") + " " + cell.Light.ToString("R")
+                + " " + cell.SiteProductivity.ToString("R") + " " + cell.SoilStability.ToString("R")
+                + " " + cell.EstablishmentSuitability.ToString("R") + " " + cell.RecentOpening.ToString("R");
+            foreach (var pair in cell.SeedRainBySpecies) row += " " + pair.Key + "=" + pair.Value.ToString("R");
+            foreach (var cohort in cell.Regeneration)
+                row += " " + Newtonsoft.Json.JsonConvert.SerializeObject(new { cohort.SpeciesId, cohort.SeedRain,
+                    cohort.Density, cohort.Height, cohort.EstablishYear, cohort.Origin, cohort.OriginYear,
+                    cohort.LastBrowsedFraction, cohort.LastBrowseAssessmentYear });
+            Debug.Log("CELL " + row);
+        }
         foreach (var t in FindObjectsByType<ForestTree>())
         {
             var form = t.GetComponentInChildren<WoodlandSpruce>(true);

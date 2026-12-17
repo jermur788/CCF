@@ -20,7 +20,7 @@ def read_save(path):
     for field, key in [('trees', 'treeId'), ('buildables', 'buildId'), ('storages', 'storageId')]:
         data[field].sort(key=lambda row: row[key])
         assert len({row[key] for row in data[field]}) == len(data[field])
-    print('v', data['version'], 'cells', len(data['cells']), 'raw', hashlib.sha256(raw).hexdigest(),
+    print('v', data['version'], 'nondefault saved cells', len(data['cells']), 'raw', hashlib.sha256(raw).hexdigest(),
           'ordered', digest(data))
     return data
 
@@ -46,6 +46,10 @@ if __name__ == '__main__':
     old, new = stems(a, before), stems(c, after)
     changed = changes(old, new)
     assert not changed, changed[:10]
+    cells = [[row for row in path.read_text(errors='replace').splitlines() if row.startswith('CELL ')]
+             for path in (a, c)]
+    assert len(cells[0]) == 256 and cells[0] == cells[1]
+    print('PASS 256 live cells including light, canopy, seed rain and cohorts', digest(cells[0]))
     assert before['cells'] == after['cells']
     assert before == after, [k for k in before if before[k] != after[k]]
     for probe in probes:
