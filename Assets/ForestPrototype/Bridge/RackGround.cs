@@ -149,7 +149,7 @@ internal sealed class RackGround
         var pasture = new Material(Resources.Load<GameObject>("Woodland/ForestFloor").GetComponent<MeshRenderer>().sharedMaterial);
         pasture.SetTexture("_BaseMap", pasture.GetTexture("_Moss"));
         pasture.SetTexture("_BumpMap", pasture.GetTexture("_MossNormal"));
-        pasture.SetColor("_BaseColor", new Color(1.02f, .86f, .78f));
+        pasture.SetColor("_BaseColor", new Color(.72f, .66f, 1.02f));
         renderer.sharedMaterial = pasture;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
     }
