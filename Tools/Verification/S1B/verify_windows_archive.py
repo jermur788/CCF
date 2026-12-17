@@ -12,6 +12,12 @@ import struct
 import zipfile
 
 
+# Subsystems requires these data definitions in the 6000.6.0f1 Windows Mono
+# runtime. Pin the inspected library to distinguish it from the analytics service.
+COMMON_TYPES = "CCF_Data/Managed/UnityEngine.UnityAnalyticsCommonModule.dll"
+COMMON_TYPES_SHA256 = "0f88063d84f5b903a3f4cbc37fcf8d55180de242b459fd37901d9e86dd50412b"
+
+
 def require(ok, message):
     if not ok:
         raise ValueError(message)
@@ -68,7 +74,9 @@ def verify(archive, commit=None):
             require(not re.search(r"\.(cs|pdb|meta|unitypackage|zip|save|ulf|lic|log|fbx|glb|hdr|blend|unity|prefab|mat|shader|psd)$"
                                   r"|forest-save|performancetestrun|dontship|donotship|backupthisfolder|woodlandwalkprobe",
                                   lower), "Forbidden file " + name)
-            if path.suffix.casefold() == ".dll":
+            if name == COMMON_TYPES:
+                require(info["sha256"] == COMMON_TYPES_SHA256, "Non-release assembly " + name)
+            elif path.suffix.casefold() == ".dll":
                 require(not re.search(r"nunit|test|smoke|diagnostic|unityeditor|codecoverage|analytics"
                                       r"|crashreporting|performancereporting",
                                       path.name, re.IGNORECASE), "Non-release assembly " + name)
@@ -84,7 +92,9 @@ def verify(archive, commit=None):
                      "included-assets.txt", "Notices/RightsAudit.md", "Notices/AssetCredits.txt",
                      "Notices/LiberationSerif-LICENSE.txt"):
             text = read(name).decode("utf-8-sig")
-            require(not re.search(r"(?i)/(home|media|mnt|users|usr/share)/|(?<![A-Z])[A-Z]:[\\/]|@BUILD_ID@|@GIT_SHA@", text),
+            # Input System lists a project-relative Plugins/Users directory.
+            require(not re.search(r"(?i)(?<![\w.-])/(home|media|mnt|users|usr/share)/"
+                                  r"|(?<![A-Z])[A-Z]:[\\/]|@BUILD_ID@|@GIT_SHA@", text),
                     "Local path or unresolved template in " + name)
         result = read("build-result.txt").decode("utf-8-sig").splitlines()
         require(result[:2] == ["Succeeded", "Errors: 0"], "Build did not succeed cleanly")

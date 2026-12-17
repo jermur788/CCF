@@ -36,7 +36,7 @@ def main():
  p.add_argument('--unity',default=default_unity,help='Unity 6000.6.0f1 executable (default $UNITY_EDITOR or Unity on PATH)')
  p.add_argument('--date',default=datetime.datetime.now(ZoneInfo('Europe/Dublin')).strftime('%Y%m%d'))
  p.add_argument('--sequence',default='B01')
- p.add_argument('--strip-unused-runtime',action='store_true',help='Use Unity minimal stripping on the engine and class libraries for this build only')
+ p.add_argument('--strip-unused-runtime',action='store_true',help='Use Unity minimal stripping and remove unused engine modules for this build only')
  p.add_argument('--project',default=str(ROOT),help='project root (default: this repo)');p.add_argument('--output-root',default=None,help='build root (default: <project>/Build/S1B, ignored by Git)')
  p.add_argument('--license-dir',default=None,help='folder holding the CURRENTLY VALID Unity licence (Hub-managed). Default: ~/.config/unity3d/Unity/licenses, which can be stale; Unity then stops with "No valid Unity Editor license found"')
  p.add_argument('--art-pack',default=os.environ.get('CCF_ART_PACK_DIR'),help='folder of the locally acquired Ultimate Nature - Starter pack (InnerverseInteractive, or its parent) (default: $CCF_ART_PACK_DIR; else the pack must already be installed in the project)')
@@ -58,7 +58,8 @@ def main():
  if args.smoke: build_id+='-SMOKE'
  out=output_root/f'{build_id}-Windows-x64'
  identity=dict(buildId=build_id,gitSha=sha,unity='6000.6.0f1',platform='Windows-x64',saveContract='same-build only',nativeWindowsVerified=False)
- if args.strip_unused_runtime:identity['managedStripping']='Minimal'
+ if args.strip_unused_runtime:
+  identity.update(managedStripping='Minimal',stripUnusedEngineModules=True,analyticsStartup=False)
  if args.no_art_pack_check:
   print('WARNING: --no-art-pack-check: the art pack is NOT verified (test use only)',file=sys.stderr);identity['artPack']=dict(verified=False,reason='--no-art-pack-check')
  else:
@@ -131,7 +132,11 @@ def main():
  files={str(f.relative_to(out)):dict(bytes=f.stat().st_size,sha256=hashlib.sha256(f.read_bytes()).hexdigest()) for f in sorted(out.rglob('*')) if f.is_file()}
  forbidden=[p for p in files if p.endswith(('.cs','.unitypackage','.ulf','.lic','.save')) or 'forest-save' in p.lower() or 'verification' in p.lower() or any(word in p.lower() for word in ['donotship','dontship','backupthisfolder','performancetestrun']) or p.endswith('.pdb')]
  forbidden.extend(p for p in files if p.lower().endswith('.dll') and
-                  any(tag in Path(p).name.lower() for tag in ('nunit','test','smoke','diagnostics','unityeditor','codecoverage')))
+                  any(tag in Path(p).name.lower() for tag in ('nunit','test','smoke','diagnostic','unityeditor','codecoverage')))
+ if args.strip_unused_runtime:
+  forbidden.extend(p for p in files if p.lower().endswith('.dll') and
+                   any(tag in Path(p).name.lower() for tag in ('analytics','crashreporting','performancereporting')) and
+                   p != 'CCF_Data/Managed/UnityEngine.UnityAnalyticsCommonModule.dll')
  if forbidden:raise SystemExit('STOP: forbidden tester payload: '+str(forbidden))
  assert (out/'CCF.exe').is_file() and (out/'UnityPlayer.dll').is_file() and (out/'CCF_Data').is_dir()
  (out/'package-manifest.json').write_text(json.dumps(dict(identity=identity,files=files,looseSourceOrSecretsOrSavesFound=False),indent=2)+'\n')
