@@ -84,7 +84,7 @@ SOURCE_PATHS = {
     "UnityPlayer.so": ["./Modules/Video/Public/Media/VP8/" + s + "\0"
                        for s in ("VP8VideoMedia.cpp", "VorbisUtils.cpp")],
 }
-ROOTS = ("/home/", "/media/", "/mnt/", "/users/", "/documents and settings/", "/wsl$/", "/wsl.localhost/")
+ROOTS = ("/root/", "/home/", "/media/", "/mnt/", "/users/", "/documents and settings/", "/wsl$/", "/wsl.localhost/")
 
 
 def needles(terms):
@@ -92,20 +92,70 @@ def needles(terms):
     for label, value in list(terms.items()) + [("host path", s) for s in ROOTS]:
         term = value.replace("\\", "/").casefold()
         for enc in ("utf-8", "utf-16-le", "utf-16-be"):
-            result[term.encode(enc)] = (label, enc)
+            key = term.encode(enc)
+            # A login may also be the organisation ID. IDs match even inside words.
+            if key not in result or not label.startswith("account "):
+                result[key] = (label, enc)
     return result
 
 
-def boundary(data, at, size, before, short):
-    start = at - size if before else at
-    if start < 0 or start >= len(data):
-        return True
-    b = data[start:start+size].strip(b"\0")
-    if not b:
-        return True
-    if short and not all(c in b" \t\n\r,.;:()[]{}<>\"'=/\\-" for c in b):
+def readable_side(side, left=False):
+    # Work outwards to the first field/line boundary or the end of this
+    # (up to eight byte) sample. A short text field needs no padding.
+    sample = re.split(rb"[\0\r\n]", side, maxsplit=1)[0]
+    if left:
+        sample = sample[::-1]
+    # At most one partial UTF-8 character may straddle the outer edge.
+    if len(sample) == 8 and left:
+        while sample and 0x80 <= sample[0] < 0xc0 and len(sample) > 5:
+            sample = sample[1:]
+    try:
+        text = sample.decode("utf-8")
+    except UnicodeDecodeError as error:
+        if left or len(sample) != 8 or error.reason != "unexpected end of data":
+            return False
+        text = sample[:error.start].decode("utf-8")
+    return all(ch == "\t" or ch.isprintable() for ch in text)
+
+
+def account_match(data, start, end, enc):
+    if enc != "utf-8":
+        left = data[max(0, start-2):start].decode(enc, errors="replace")
+        right = data[end:end+2].decode(enc, errors="replace")
+        return not (left.isascii() and left.isalnum()) and not (right.isascii() and right.isalnum())
+    if data[start-1:start].isalnum() or data[end:end+1].isalnum():
         return False
-    return not b.isalnum() and b != b"_"
+    if end - start > 4:
+        return True
+    return readable_side(data[max(0, start-8):start][::-1], left=True) and readable_side(data[end:end+8])
+
+
+# Decode one layer of percent escapes in each byte order, only for the path
+# check. Match the % byte first so an odd-aligned UTF-16 string works too.
+ESCAPES = (re.compile(rb"%([a-f0-9]{2})"),
+           re.compile(rb"%\x00([a-f0-9])\x00([a-f0-9])"))
+
+
+def encoded_path(data):
+    def unquote(match):
+        return bytes([int(b"".join(match.groups()), 16)])
+
+    for pattern in ESCAPES:
+        for escape in pattern.finditer(data):
+            if unquote(escape).lower() not in b"/\\abcdefghijklmnopqrstuvwxyz .$":
+                continue
+            # Keep unrelated literal vendor references out of this check.
+            start, end = escape.span()
+            left = pattern.sub(unquote, data[max(0, start-150):start])
+            right = pattern.sub(unquote, data[end:end+150])
+            sample = (left + unquote(escape) + right).lower().replace(b"\\", b"/")
+            for key in PATH_KEYS:
+                if sample.find(key, max(0, len(left)-len(key)+1), len(left)+len(key)) >= 0:
+                    return True
+    return False
+
+
+PATH_KEYS = [root.encode(enc) for root in ROOTS for enc in ("utf-8", "utf-16-le", "utf-16-be")]
 
 
 def search(stream, wanted, name=""):
@@ -117,6 +167,8 @@ def search(stream, wanted, name=""):
         block = stream.read(CHUNK)
         raw = tail + block
         data = raw.lower().replace(b"\\", b"/")
+        if b"%" in data and encoded_path(data):
+            found.add("host path")
         limit = len(data) - margin if block else len(data)
         for needle, (label, enc) in wanted.items():
             if label in found:
@@ -136,20 +188,8 @@ def search(stream, wanted, name=""):
                 start = at + 1
                 if tail and at < len(tail) - margin:
                     continue
-                if label.startswith("account "):
-                    width = 1 if enc == "utf-8" else 2
-                    short = len(needle) <= 4 * width
-                    # Tiny logins in packed textures can even sit between two
-                    # punctuation bytes. Require a readable neighbouring run
-                    # or a field delimiter, whitespace or stream edge.
-                    if short and width == 1 and at and at+len(needle) < len(data):
-                        sides = data[at-1:at] + data[at+len(needle):at+len(needle)+1]
-                        if not any(c in b"\0 \t\n\r" for c in sides) and not all(
-                                32 <= c <= 126 for c in data[max(0,at-4):at+len(needle)+4]):
-                            continue
-                    if not (boundary(data, at, width, True, short)
-                            and boundary(data, at+len(needle), width, False, short)):
-                        continue
+                if label.startswith("account ") and not account_match(data, at, at+len(needle), enc):
+                    continue
                 if label == "host path" and enc == "utf-8":
                     exempt = False
                     for source in SOURCE_PATHS.get(name, ()):

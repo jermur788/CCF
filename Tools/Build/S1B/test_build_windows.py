@@ -120,6 +120,8 @@ MOCK_UNITY = (
     "open(os.path.join(out,'CCF_Data','globalgamemanagers'),'w').write(seen_settings)\n"
     "if mode=='leakid': open(os.path.join(out,'CCF_Data','level0'),'wb').write(b'x'*5000000+'Mock-Account-Name'.encode('utf-16-le'))\n"
     "if mode=='account': open(os.path.join(out,'CCF_Data','level0'),'wb').write(b'\\xff\\x00Owner: FoxGlove7\\x00')\n"
+    "if mode=='shorttext': open(os.path.join(out,'note'),'w').write('built by zox@workstation')\n"
+    "if mode=='shortfile': open(os.path.join(out,'cache_zox.txt'),'w').close()\n"
     "if mode=='foreign': open(os.path.join(out,'CCF_Data','level0'),'wb').write(b'!'+'Q:/USERS/Example'.encode('utf-16-be'))\n"
     "if mode=='leakpath': open(os.path.join(out,'CCF_Data','level0'),'w').write('from '+proj+'/Assets')\n"
     "open(os.path.join(out,'CCF.exe'),'w').write('exe'); open(os.path.join(out,'UnityPlayer.dll'),'w').write('dll')\n"
@@ -249,6 +251,22 @@ def main():
             check(p.returncode != 0 and "account ID or local path" in p.stderr, "reject " + mode)
         import private_ids as guard
         import io
+        for seq, mode in (("B81", "shorttext"), ("B82", "shortfile")):
+            p = build("--sequence", seq, mode=mode, environ=dict(env, GH_USER="zox"))
+            check(p.returncode == 1 and "account ID or local path" in p.stderr and
+                  not list(outroot.glob("*-" + seq + "-*.zip")), "refuse " + mode + " without ZIP")
+        wanted = guard.needles({"account short": "zox", "account long": "evergreen"})
+        for text in ("@zox", "|zox|", "~zox", "%zox%", "zox#1", "zox!", "zox_dev",
+                     "cache_zox.txt", "log_evergreen.txt", "evergreen_dev", "built by zox@workstation",
+                     "écrit par ZOX!", "/root/", "%2fHOME%2f", "C%3a%5cUsers%5c", "/%6dedia%2F"):
+            for encoding in ("utf-8", "utf-16-le", "utf-16-be"):
+                check(guard.search(io.BytesIO(text.encode(encoding)), wanted),
+                      "readable fixture " + encoding + " " + str(len(text)))
+        for sample in (b"\xff\0zox!\0\xfe", b"\x90\x07" + "zox".encode("utf-16-le") + b"\0\x95"):
+            check(guard.search(io.BytesIO(sample), wanted), "embedded short string")
+        for terms in ({"account 1": "zox", "organizationId": "ZOX"},
+                      {"organizationId": "ZOX", "account 1": "zox"}):
+            check(guard.search(io.BytesIO(b"azoxb"), guard.needles(terms)), "ID takes precedence")
         for enc in ("utf-8", "utf-16-le", "utf-16-be"):
             for prefix in (b"", b"!"):
                 for word in ("FENNEL", "/HoMe/", "/run/media/", "/mnt/c/", "Z:\\UsErs\\", "/Users/", "/media/"):
