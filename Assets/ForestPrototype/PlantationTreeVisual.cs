@@ -38,6 +38,10 @@ public sealed class PlantationTreeVisual : MonoBehaviour
         Tree = tree;
         float scale = height / Base.authoredHeight;
         transform.localScale = Vector3.one * scale;
+        bool workshop = Application.isPlaying && IsUnprunedYoung;
+        if (workshop && !spruce) spruce = WoodlandSpruce.Create(tree, transform);
+        if (spruce) spruce.gameObject.SetActive(workshop);
+        if (workshop) spruce.Fit(tree, scale);
         var mask = new char[Base.branches.Length];
         if (retained == null || retained.Length != mask.Length) retained = new bool[mask.Length];
         RetainedBranchCount = 0;
@@ -50,44 +54,36 @@ public sealed class PlantationTreeVisual : MonoBehaviour
                 || MinimumWorldY(Base.branches[i].bounds, transform.localToWorldMatrix) - groundY
                     >= tree.CrownBaseHeightM - 0.0001f;
             retained[i] = keep;
-            mask[i] = keep ? '1' : '0';
+            // Keep the entire contact registry intact. On the new unpruned
+            // forms, show the original obstructing wood within walking reach.
+            bool draw = workshop ? HasLowWood(Base.branches[i], scale) : keep;
+            mask[i] = draw ? '1' : '0';
             if (keep) RetainedBranchCount++;
         }
         string key = catalog.GetEntityId() + ":" + baseIndex + ":" + new string(mask)
-            + (RetainedBranchCount == mask.Length ? "" : healed ? ":healed" : ":recent");
-        bool useWorkshop = Application.isPlaying && IsUnprunedYoung;
-        bool changed = useWorkshop ? spruce == null || !spruce.gameObject.activeSelf : key != assemblyKey;
-        if (useWorkshop)
+            + (workshop ? ":low" : RetainedBranchCount == mask.Length ? "" : healed ? ":healed" : ":recent");
+        bool changed = key != assemblyKey;
+        if (changed)
         {
-            if (spruce == null) spruce = WoodlandSpruce.Create(tree, transform);
-            if (assembly != null)
-            {
-                group.enabled = false;
+            if (group)
                 foreach (LOD level in group.GetLODs())
-                    foreach (Renderer part in level.renderers) part.gameObject.SetActive(false);
-                ReleaseAssembly();
-            }
-            spruce.gameObject.SetActive(true);
-            spruce.Fit(tree, scale);
-        }
-        else
-        {
-            // A recorded lift must still remove entire branch systems and show
-            // the right scars. Never layer those renderers over the intact tree.
-            if (spruce != null) spruce.gameObject.SetActive(false);
-            if (key != assemblyKey)
+                    foreach (var renderer in level.renderers) renderer.gameObject.SetActive(false);
+            ReleaseAssembly();
+            if (!Cache.TryGetValue(key, out assembly))
             {
-                ReleaseAssembly();
-                if (!Cache.TryGetValue(key, out assembly))
-                {
-                    assembly = BuildAssembly(healed);
-                    Cache.Add(key, assembly);
-                }
-                assembly.users++;
-                assemblyKey = key;
-                BindRenderers();
-                group.enabled = true;
+                assembly = BuildAssembly(healed, workshop ? mask : null);
+                Cache.Add(key, assembly);
             }
+            assembly.users++;
+            assemblyKey = key;
+            BindRenderers(workshop);
+        }
+        if (workshop)
+        {
+            // Fixed world distance as the tree grows. The lower limbs fade
+            // before the detailed crown changes level.
+            group.localReferencePoint = Vector3.up / scale;
+            group.size = 2.45f / scale;
         }
         Matrix4x4 matrix = transform.localToWorldMatrix;
         if (changed || lastScale != scale || matrix != lastMatrix || lastUnpruned != IsUnprunedYoung)
@@ -111,24 +107,37 @@ public sealed class PlantationTreeVisual : MonoBehaviour
         return minimum;
     }
 
-    private Assembly BuildAssembly(bool healed)
+    private static bool HasLowWood(PlantationBranch branch, float scale)
     {
-        var result = new Assembly { meshes = new Mesh[3][] };
-        for (int lod = 0; lod < 3; lod++)
+        foreach (var section in branch.contacts)
+            if (!section.flexible && (Mathf.Min(section.start.y, section.end.y) - section.radius) * scale <= 1.94f)
+                return true;
+        return false;
+    }
+
+    private Assembly BuildAssembly(bool healed, char[] lowWood)
+    {
+        bool nearOnly = lowWood != null;
+        var result = new Assembly { meshes = new Mesh[nearOnly ? 1 : 3][] };
+        for (int lod = 0; lod < result.meshes.Length; lod++)
         {
-            var lists = new List<CombineInstance>[catalog.materials.Length];
+            var lists = new List<CombineInstance>[nearOnly ? 1 : catalog.materials.Length];
             for (int m = 0; m < lists.Length; m++) lists[m] = new List<CombineInstance>();
             void Add(PlantationLod source, Matrix4x4 matrix)
             {
                 foreach (PlantationPiece piece in source.pieces)
                     for (int sub = 0; sub < piece.materialSlots.Length; sub++)
-                        lists[piece.materialSlots[sub]].Add(new CombineInstance
-                        { mesh = piece.mesh, subMeshIndex = sub, transform = matrix });
+                    {
+                        int slot = piece.materialSlots[sub];
+                        if (nearOnly && slot != 0) continue; // Plantation02 slot zero is bark.
+                        lists[slot].Add(new CombineInstance { mesh = piece.mesh, subMeshIndex = sub, transform = matrix });
+                    }
             }
-            Add(Base.core[lod], Matrix4x4.identity);
+            if (!nearOnly) Add(Base.core[lod], Matrix4x4.identity);
             for (int branch = 0; branch < retained.Length; branch++)
-                if (retained[branch]) Add(Base.branches[branch].lods[lod], Matrix4x4.identity);
-                else Add((healed ? catalog.healedScars : catalog.recentScars)[lod],
+                if (nearOnly ? lowWood[branch] == '1' : retained[branch])
+                    Add(Base.branches[branch].lods[lod], Matrix4x4.identity);
+                else if (!nearOnly) Add((healed ? catalog.healedScars : catalog.recentScars)[lod],
                     Base.branches[branch].scarTransforms[lod]);
             result.meshes[lod] = new Mesh[lists.Length];
             for (int m = 0; m < lists.Length; m++)
@@ -144,18 +153,18 @@ public sealed class PlantationTreeVisual : MonoBehaviour
         return result;
     }
 
-    private void BindRenderers()
+    private void BindRenderers(bool nearOnly)
     {
         if (group == null)
         {
             group = gameObject.GetComponent<LODGroup>();
             if (group == null) group = gameObject.AddComponent<LODGroup>();
         }
-        var lods = new LOD[3];
-        for (int lod = 0; lod < 3; lod++)
+        var lods = new LOD[assembly.meshes.Length];
+        for (int lod = 0; lod < lods.Length; lod++)
         {
             var renderers = new List<Renderer>();
-            for (int m = 0; m < catalog.materials.Length; m++)
+            for (int m = 0; m < assembly.meshes[lod].Length; m++)
             {
                 string name = "LOD" + lod + " Material" + m;
                 Transform child = transform.Find(name);
@@ -170,13 +179,20 @@ public sealed class PlantationTreeVisual : MonoBehaviour
                 Mesh mesh = assembly.meshes[lod][m];
                 child.GetComponent<MeshFilter>().sharedMesh = mesh;
                 var renderer = child.GetComponent<MeshRenderer>();
-                renderer.sharedMaterial = SitkaFoliage.Darken(catalog.materials[m]);
+                if (nearOnly) spruce.BindLowWood(renderer);
+                else
+                {
+                    renderer.SetPropertyBlock(null);
+                    renderer.sharedMaterial = SitkaFoliage.Darken(catalog.materials[m]);
+                }
                 child.gameObject.SetActive(mesh != null);
                 if (mesh != null) renderers.Add(renderer);
             }
-            lods[lod] = new LOD(new[] { 0.55f, 0.20f, 0.025f }[lod], renderers.ToArray());
+            lods[lod] = nearOnly
+                ? new LOD(.55f, renderers.ToArray()) { fadeTransitionWidth = .48f }
+                : new LOD(new[] { 0.55f, 0.20f, 0.025f }[lod], renderers.ToArray());
         }
-        group.fadeMode = LODFadeMode.None;
+        group.fadeMode = nearOnly ? LODFadeMode.CrossFade : LODFadeMode.None;
         group.SetLODs(lods);
         group.RecalculateBounds();
     }

@@ -22,6 +22,7 @@ Shader "CCF/Woodland/Spruce"
         HLSLINCLUDE
         #pragma target 3.5
         #pragma multi_compile_instancing
+        #pragma multi_compile _ LOD_FADE_CROSSFADE
         #pragma shader_feature_local _ALPHATEST_ON
         #define _NORMALMAP 1
         #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
@@ -80,6 +81,9 @@ Shader "CCF/Woodland/Spruce"
             {
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                #if defined(LOD_FADE_CROSSFADE)
+                    LODFadeCrossFade(input.positionCS);
+                #endif
                 SurfaceData surface;
                 InitializeStandardLitSurfaceData(input.uv, surface);
                 surface.albedo *= tint;

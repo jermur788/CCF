@@ -104,6 +104,16 @@ public sealed class WoodlandSpruce : MonoBehaviour
         return instance;
     }
 
+    public void BindLowWood(Renderer wood)
+    {
+        // These are already in the plantation model's metres. No stem fit or
+        // crown yaw is applied, so the limbs coincide with the movement data.
+        wood.sharedMaterial = parts[0].sharedMaterial;
+        parameters ??= new MaterialPropertyBlock();
+        parameters.SetVector(TreeData, new Vector4(1, .26f, .4f, .02f));
+        wood.SetPropertyBlock(parameters);
+    }
+
     public void Fit(ForestTree tree, float parentScale)
     {
         float height = tree.Height / sourceHeight;

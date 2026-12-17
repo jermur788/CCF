@@ -36,6 +36,7 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
         if (string.IsNullOrEmpty(Output) || !Directory.Exists(Output))
             throw new InvalidOperationException("Set CCF_WALK_OUTPUT to an empty evidence directory");
         EditorSceneManager.OpenScene("Assets/Scenes/ForestTest.unity");
+        if (!Application.isBatchMode) GameView().Focus();
         EditorApplication.isPlaying = true;
     }
 
@@ -177,6 +178,12 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
             .OrderBy(t => (t.transform.position - new Vector3(.8f, 0, -4.75f)).sqrMagnitude)
             .ThenBy(t => t.TreeId, StringComparer.Ordinal).First();
         Note(FormattableString.Invariant($"SUBJECT {subject.TreeId} height={subject.Height:R} dbh={subject.Diameter:R} crown={subject.CrownRadius:R}"));
+        if (Environment.GetEnvironmentVariable("CCF_WALK_INPUT") == "1")
+        {
+            yield return Inputs(ui, menu);
+            Check(errors == 0, "no Play Mode errors");
+            yield break;
+        }
         RenderPipelineManager.endCameraRendering += Rendered;
         film = new RenderTexture(Width, Height, 24, RenderTextureFormat.ARGB32);
         film.Create();
@@ -207,9 +214,11 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
             yield return Measure("edge", edge, edge + Vector3.forward * 6f, 82, -65, -3);
         }
         File.WriteAllLines(Path.Combine(Output, "poses.csv"), poses);
-        if (Environment.GetEnvironmentVariable("CCF_WALK_INPUT") == "1") yield return Inputs(ui, menu);
         Check(errors == 0, "no Play Mode errors");
     }
+
+    static EditorWindow GameView() =>
+        EditorWindow.GetWindow(typeof(EditorWindow).Assembly.GetType("UnityEditor.GameView"));
 
     IEnumerator KeyStroke(Key key)
     {
@@ -221,10 +230,13 @@ public sealed class WoodlandWalkProbe : MonoBehaviour
 
     IEnumerator Inputs(ScenarioOneUiRoot ui, StandaloneSessionMenu menu)
     {
-        var game = EditorWindow.GetWindow(typeof(EditorWindow).Assembly.GetType("UnityEditor.GameView"));
+        var game = GameView();
+        game.Show();
         game.Focus();
+        game.Repaint();
         for (int i = 0; i < 80 && !Application.isFocused; i++) yield return null;
-        Check(Application.isFocused, "focused interactive Game view");
+        Note($"FOCUS focused={Application.isFocused} view={EditorWindow.focusedWindow?.GetType().Name}");
+        Check(Application.isFocused && EditorWindow.focusedWindow == game, "focused interactive Game view");
         keyboard = Keyboard.current ?? InputSystem.AddDevice<Keyboard>();
         eye.enabled = true;
         Cursor.lockState = CursorLockMode.Locked;

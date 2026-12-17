@@ -1,0 +1,25 @@
+PASS pinned Editor with graphics
+PASS normal startup
+PASS fresh walking scene
+PASS Enlarged80 with 1344 stems
+GPU NVIDIA GeForce GTX 980M Vulkan quality=PC vSync=0 target=-1
+WORLD A0E0B2A51CC9274A
+MODELS SS_Plantation_FirstThinning_02=538 SS_Plantation_Pole_02=806
+SUBJECT P0910 height=11.9738951 dbh=15.5670033 crown=2.13004065
+FOCUS focused=True view=GameView
+PASS focused interactive Game view
+INPUT focused=True cursor=Locked controller=True
+PASS W moves the walking controller
+PASS aim ray hits the trunk
+PASS X marks the aimed tree
+PASS X clears the mark
+PASS C retains the aimed tree
+PASS C clears the crop mark
+PASS F10 pauses and isolates forest input
+PASS F10 resumes the walk
+COLLISION stopped 0.408m from axis, controller radius 0.300m
+PASS physical trunk blocks the controller
+PASS one felling, one stump, no live crown
+PASS restore captured stand in memory
+PASS world hash unchanged after restore
+PASS no Play Mode errors
