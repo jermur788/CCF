@@ -48,17 +48,6 @@ foreach (string bad in new[] { "multi/other", "multiX", "multi?unlock=builder", 
 Check(SessionAddress.Failure(2, false).Contains("saved games") && SessionAddress.Failure(3, false).Contains("connection")
     && SessionAddress.Failure(64, false).Contains("match"), "distinct exit messages");
 
-static RackWalk Request(SessionAddress session, int rack = 7)
-{
-    var message = JsonSerializer.Serialize(new
-    {
-        type = "ccf-walk-rack-3d", bridgeUrl = session.Root + "api/unity-bridge/", rackIndex = rack
-    });
-    if (RackWalk.Parse(session, session.Page, message, out var walk) != PageMessage.Walk || walk == null)
-        throw new Exception("Valid request rejected");
-    return walk;
-}
-
 string temp = Directory.CreateTempSubdirectory("launcher test ").FullName;
 string install = Path.Combine(temp, "read only");
 string data = Directory.CreateDirectory(Path.Combine(temp, "my data")).FullName;
@@ -75,6 +64,8 @@ var prefs = new Preferences(data);
 string copy = Path.Combine(data, "preferences.json");
 try
 {
+    WalkChecks.Messages(address, Check);
+    await WalkChecks.Lifecycle(app, data, Check);
     Check(prefs.Load().Count == 0, "missing preferences");
     File.WriteAllText(copy, "{oops");
     Check(prefs.Load().Count == 0, "damaged preferences");
@@ -141,11 +132,11 @@ try
     var saves = Path.Combine(data, "ccf-multi-2d-saves");
     Check(Directory.GetFiles(saves, "*launcher*", SearchOption.AllDirectories).Length > 0 &&
           Directory.GetDirectories(temp).Length == 2, "save in supplied data folder");
-    Check(await app.WalkAsync() == WalkResult.Returned && !app.Playing, "ordinary player exits quietly without arguments");
+    Check(await app.WalkAsync().WaitAsync(TimeSpan.FromSeconds(4)) == WalkResult.Returned && !app.Playing, "ordinary player exits quietly without arguments");
 
-    var linked = app.WalkAsync(Request(result.Address));
+    var linked = app.WalkAsync(WalkChecks.Request(result.Address));
     Check(app.Playing && app.HasSession, "linked walk tracked while management remains available");
-    Check(await app.WalkAsync() == WalkResult.Busy, "second player blocked");
+    Check(await app.WalkAsync().WaitAsync(TimeSpan.FromSeconds(4)) == WalkResult.Busy, "second player blocked");
     string walk = Path.Combine(data, "walk");
     for (int i = 0; i < 100 && (!File.Exists(walk) || new FileInfo(walk).Length == 0); i++) await Task.Delay(30);
     string[] info = File.ReadAllText(walk).Trim().Split(' ');
@@ -171,7 +162,7 @@ try
     Check((await fresh.GetStringAsync(restart.Address!.Root + "api/multi/saves")).Contains("launcher"), "saved slot survives restart");
     int restartedPid = FindServer(server);
     File.Delete(walk);
-    var finalWalk = app.WalkAsync(Request(restart.Address));
+    var finalWalk = app.WalkAsync(WalkChecks.Request(restart.Address));
     for (int i = 0; i < 100 && (!File.Exists(walk) || new FileInfo(walk).Length == 0); i++) await Task.Delay(30);
     int lastPid = int.Parse(File.ReadAllText(walk).Split(' ')[0]);
     Task<bool> intentional = app.WaitForServerExitAsync();
