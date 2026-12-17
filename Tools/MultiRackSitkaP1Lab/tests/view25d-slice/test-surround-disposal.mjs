@@ -10,6 +10,7 @@
 //   group with a diagnostics summary; an ordinary scene rebuild keeps it (same footprint); a stand switch disposes the old
 //   layer exactly once and builds a new one; destroy() disposes the layer and the shared assets exactly once, and a second
 //   destroy() does not throw; the WebGL clear colour / scene background is the surround mist colour.
+import { browserPacks } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -187,7 +188,7 @@ globalThis.document = { ...evt, createElement: element, getElementById: () => nu
 globalThis.getComputedStyle = (x) => x.style;
 globalThis.requestAnimationFrame = () => 0;
 globalThis.cancelAnimationFrame = noop;
-// Texture decodes never complete here: the stand stays on its procedural path, which is all this test needs.
+// Supply the browser image type. The pack helper decodes images before the first draw.
 globalThis.Image = class { set src(_s) {} decode() { return Promise.resolve(); } };
 
 const item = (id, x, z) => ({ treeId: id, speciesId: 'sitka-spruce', status: 'Living', u: x, v: 40 - z, xM: x, zM: z, elevationM: 0, dbhCm: 30, heightM: 18, crownBaseM: 9, radiusM: 2.5, isCrop: false });
@@ -196,6 +197,7 @@ const standA = [{ ...rectArea('MA-R1', 0), items: [item('MA-R1-0001', 20, 20)] }
 const standB = [{ ...rectArea('MA-S1', 300, 100, 60), items: [item('MA-S1-0001', 330, 130)] }];
 
 {
+  browserPacks(FakeRenderer);
   const A = await import(adapterUrl);
   const a = A.createView25dRenderer();
   a.mount(element(), { initialFrame: frameOf(standA, 1) });
@@ -225,9 +227,12 @@ const standB = [{ ...rectArea('MA-S1', 300, 100, 60), items: [item('MA-S1-0001',
   // 'paths-road-gravel' or its plain fallback) is per layer too; its gravel TEXTURES belong to the path / road assets.
   const LAYER_GEOMETRIES = new Set(['surround-ground', 'surround-lane', 'surround-access-road']);
   const LAYER_MATERIALS = new Set(['surround-ground', 'paths-road-gravel', 'paths-road-gravel-plain']);
+  const gravel = texture => texture.name.startsWith('paths-road:');
+  const sharedGravel = [...r1.textures].filter(gravel);
+  ok(sharedGravel.length === 3, 'all three gravel textures belong to the shared road pack');
   const layer1 = [...r1.instanced, ...[...r1.geometries].filter((x) => LAYER_GEOMETRIES.has(x.name)),
-    ...[...r1.materials].filter((m) => LAYER_MATERIALS.has(m.name)), ...r1.textures];
-  const shared1 = [...[...r1.geometries].filter((x) => !LAYER_GEOMETRIES.has(x.name)), ...[...r1.materials].filter((m) => !LAYER_MATERIALS.has(m.name))];
+    ...[...r1.materials].filter((m) => LAYER_MATERIALS.has(m.name)), ...[...r1.textures].filter(t => !gravel(t))];
+  const shared1 = [...sharedGravel, ...[...r1.geometries].filter((x) => !LAYER_GEOMETRIES.has(x.name)), ...[...r1.materials].filter((m) => !LAYER_MATERIALS.has(m.name))];
   [...layer1, ...shared1].forEach(watch);
 
   // An ordinary rebuild (new scene revision, same footprint) keeps the same surround layer.
@@ -247,7 +252,7 @@ const standB = [{ ...rectArea('MA-S1', 300, 100, 60), items: [item('MA-S1-0001',
 
   const r2 = reachable(g2);
   const layer2 = [...r2.instanced, ...[...r2.geometries].filter((x) => LAYER_GEOMETRIES.has(x.name)),
-    ...[...r2.materials].filter((m) => LAYER_MATERIALS.has(m.name)), ...r2.textures];
+    ...[...r2.materials].filter((m) => LAYER_MATERIALS.has(m.name)), ...[...r2.textures].filter(t => !gravel(t))];
   layer2.forEach(watch);
   a.destroy();
   ok(countsOf(layer2).every((n) => n === 1), `destroy: the current layer's ${layer2.length} resources released exactly once`);

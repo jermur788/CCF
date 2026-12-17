@@ -12,6 +12,7 @@
 // - animated flight: Esc mid-flight glides back from where the camera is; a second Esc lands at once; nothing stays faded;
 // - a stand rebuild mid-inspection swaps the inspection onto the new build (old build restored, new one faded);
 // - 20 open / close cycles: the scene, the stand resources and the materials end as they began; destroy mid-inspection is clean.
+import { browserPacks } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -118,6 +119,7 @@ ok(model && model.competitors.length === 4 && JSON.stringify(model.neighbours.ma
   model.stumps.length === 1 && model.contextComplete,
   'display model: Crop Tree, 4 engine competitors (one on Rack 2), 3 near neighbours from both racks, 1 cut stump');
 
+browserPacks(FakeRenderer);
 const A = await import(adapterUrl);
 const a = A.createView25dRenderer();
 a.mount(element('div'), { initialFrame: frameOf(1) });
