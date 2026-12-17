@@ -14,6 +14,12 @@ Private test copy. Keep it separate from the earlier build. Extract the whole ZI
 5. Walk the headland and look toward the stone bank and south approach. The entrance is scenery. The player remains inside the property.
 6. Press Esc. The forest should pause and the mouse pointer should appear. Choose Resume, or press Esc again, and check that the mouse turns your view again. F10 opens the same menu. Controls lists the keys. Quit closes the game at once and does not save.
 
+## First visit
+
+Run `CCF.exe --observe-only` for a first look around. Walk, look and inspect with E. This visit has no aiming dot or marking controls. F5 and F9 leave existing saves untouched. Use Esc or F10 and choose **Continue to Management** to close the walk. When started directly, this button exits the game. It does not start Management itself.
+
+The same flag works alongside the two launch arguments below. Management can also request this visit by sending `"observeOnly": true` in the rack snapshot. Both routes return without proposals.
+
 ## Optional walk from Management
 
 In Management choose the rack and open its 3D walk through the desktop launcher. The same bar shows progress while connecting and preparing the rack. A connection notice replaces the loading picture. Keep the temporary link private. The launcher supplies both arguments after registering the walk. This example uses placeholders.

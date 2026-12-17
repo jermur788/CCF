@@ -232,14 +232,14 @@ internal sealed class RackStand
             Stem selected = inspection ?? target;
             string mark = keys.cKey.wasPressedThisFrame ? "CropTree" : keys.hKey.wasPressedThisFrame ? "HabitatTree" :
                 keys.xKey.wasPressedThisFrame ? "PendingFell" : keys.backspaceKey.wasPressedThisFrame ? "ClearMark" : null;
-            if (mark != null && selected != null && !session.Approved)
+            if (mark != null && selected != null && !session.Approved && !session.ObserveOnly)
             {
                 if (mark == selected.mark || (mark == "ClearMark" && selected.mark == "")) session.Pending.Remove(selected.id);
                 else session.Pending[selected.id] = mark;
                 Paint(selected, mark);
             }
         }
-        string status = session.Approved ? "Work Plan approved • View only" :
+        string status = session.ObserveOnly ? "View only" : session.Approved ? "Work Plan approved • View only" :
             $"{session.Pending.Count} staged   •   C Crop Tree   H Habitat   X Pending Fell   Backspace Clear";
         string text = $"Rack {session.Rack+1}   •   {status}   •   Esc Menu";
         if (Time.unscaledTime < until) text += "\n" + message;
@@ -251,7 +251,8 @@ internal sealed class RackStand
         if (tree.fallback) species += " (Sitka model)";
         if (!tree.living) species += " • Standing dead";
         if (tree.buffer) species += " • Buffer";
-        string state = session.Pending.TryGetValue(tree.id, out string staged) ? Label(staged) + " staged" : Label(tree.mark);
-        return text + $"\n{species}   •   {state}   •   E Close\nHeight {tree.height:F1} m   •   DBH {tree.dbh:F1} cm   •   Crown radius {tree.radius:F1} m";
+        string state = session.ObserveOnly ? "" : "   •   " +
+            (session.Pending.TryGetValue(tree.id, out string staged) ? Label(staged) + " staged" : Label(tree.mark));
+        return text + $"\n{species}{state}   •   E Close\nHeight {tree.height:F1} m   •   DBH {tree.dbh:F1} cm   •   Crown radius {tree.radius:F1} m";
     }
 }

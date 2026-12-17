@@ -52,7 +52,7 @@ public sealed partial class StandaloneSessionMenu
         var dot = new VisualElement();
         dot.style.width = dot.style.height = 5;
         dot.style.backgroundColor = Color.white;
-        rackHud.Add(dot);
+        if (!bridge.ObserveOnly) rackHud.Add(dot);
         rackInfo = UiKit.Add(rackHud, "", "panel", "body");
         rackInfo.enableRichText = false;
         rackInfo.style.position = Position.Absolute;

@@ -108,6 +108,7 @@ public sealed partial class ForestTreeMarkingManager : MonoBehaviour
 
     private void Update()
     {
+        if (WalkTheStand.ObserveOnly) return;
         UpdateMarkedSummary();
         UpdateRackSpray();
 
@@ -227,6 +228,7 @@ public sealed partial class ForestTreeMarkingManager : MonoBehaviour
 
     public void Mark(ForestTree tree, TreeMarkType type, bool feedback = true)
     {
+        if (WalkTheStand.ObserveOnly) return;
         if (tree == null || !tree.IsLiving)
             return;
         if (!restoringMarks && HasRackEntranceMark(tree))
@@ -264,6 +266,7 @@ public sealed partial class ForestTreeMarkingManager : MonoBehaviour
 
     public void Unmark(ForestTree tree, bool feedback = true)
     {
+        if (WalkTheStand.ObserveOnly) return;
         if (tree == null)
             return;
         if (HasRackEntranceMark(tree))

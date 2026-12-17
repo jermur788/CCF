@@ -15,6 +15,7 @@ internal sealed class RackSession : IDisposable
     static readonly string[] Args = Environment.GetCommandLineArgs();
     public static bool Requested { get; } = Array.Exists(Args, arg => arg == UrlFlag || arg.StartsWith(UrlFlag + "=", StringComparison.Ordinal));
     public int Rack { get; private set; }
+    public bool ObserveOnly { get; private set; } = WalkTheStand.ObserveOnly;
     public bool Approved { get; private set; }
     public readonly Dictionary<string, string> Pending = new();
     public string Problem { get; private set; }
@@ -261,6 +262,12 @@ internal sealed class RackSession : IDisposable
             Check(snapshot["workPlanApproved"]?.Type == JTokenType.Boolean && (int)snapshot["rack"]["index"] == Rack &&
                   (float)snapshot["bufferM"] == 25);
             Approved = (bool)snapshot["workPlanApproved"];
+            // Older Management versions omit this optional snapshot field.
+            if (snapshot.TryGetValue("observeOnly", out var observe))
+            {
+                Check(observe.Type == JTokenType.Boolean);
+                ObserveOnly |= (bool)observe;
+            }
             progress(34);
             // Renew even during a long planting. Each yield returns to Unity's
             // main thread. Stop creating objects on close or a lost lease.
@@ -285,7 +292,7 @@ internal sealed class RackSession : IDisposable
                 // A late renewal must never race unlock.
                 await renewal;
             }
-            if (Pending.Count > 0 && !Approved) await Submit();
+            if (Pending.Count > 0 && !Approved && !ObserveOnly) await Submit();
         }
         catch (Exception error)
         {

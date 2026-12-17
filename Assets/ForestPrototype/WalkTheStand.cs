@@ -5,6 +5,9 @@
 // them with an environment variable; that route is compiled out of Players.
 public static class WalkTheStand
 {
+    public static bool ObserveOnly { get; } =
+        System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "--observe-only") >= 0;
+
 #if UNITY_EDITOR
     public static bool Active { get; } = !Requested("CCF_FULL_SCENARIO_UI")
         && !Requested("CCF_TEST_DIRECT_ENTRY") && !Requested("CCF_STARTUP_SCREEN");

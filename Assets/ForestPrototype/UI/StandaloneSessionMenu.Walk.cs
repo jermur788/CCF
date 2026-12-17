@@ -115,7 +115,7 @@ public sealed partial class StandaloneSessionMenu
         }
         if (walker) walker.enabled = false;
         var saveController = FindAnyObjectByType<ForestSaveController>(FindObjectsInactive.Include);
-        bool allowSave = saveController && saveController.enabled && !RackSession.Requested;
+        bool allowSave = saveController && saveController.enabled && !RackSession.Requested && !WalkTheStand.ObserveOnly;
         if (saveController) saveController.enabled = false;
         Camera view = Camera.main;
         int layers = view ? view.cullingMask : 0;
@@ -180,11 +180,27 @@ public sealed partial class StandaloneSessionMenu
         VisualElement column = StartupColumn();
         StartupLabel(column, "Paused", 34, true, 18);
         Button resume = StartupButton(column, "Resume", Close, true);
-        StartupButton(column, "Controls", bridge == null ? WalkControlsCard : RackControls, false);
-        StartupButton(column, bridge == null ? "Quit" : "Return to Management", bridge == null ? Quit : ReturnToManagement, false);
+        bool observe = bridge?.ObserveOnly ?? WalkTheStand.ObserveOnly;
+        StartupButton(column, "Controls", observe ? ObserveControls : bridge == null ? WalkControlsCard : RackControls, false);
+        string exit = observe ? "Continue to Management" : bridge == null ? "Quit" : "Return to Management";
+        StartupButton(column, exit, observe ? ContinueToManagement : bridge == null ? Quit : ReturnToManagement, false);
         StartupLabel(column, identity.buildId, 15, false, 0);
         FocusWhenReady(resume);
     }
+
+    private void ContinueToManagement()
+    {
+        // Do not re-enable the walker and recapture the mouse on destruction.
+        playerWasEnabled = false;
+        UnityEngine.Cursor.lockState = CursorLockMode.None;
+        UnityEngine.Cursor.visible = true;
+        if (bridge == null) Quit();
+        else ReturnToManagement();
+    }
+
+    private void ObserveControls() => ShowControls(new[] {
+        WalkControls[0], WalkControls[1], WalkControls[2], WalkControls[5]
+    }, PauseCard);
 
     private void WalkControlsCard() => ShowControls(WalkControls, PauseCard);
 }

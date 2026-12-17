@@ -305,7 +305,8 @@ public sealed class WalkingHudView
     private void RefreshWalk(ForestPlayer player, ForestTreeMarkingManager marks)
     {
         bool locked = UnityEngine.Cursor.lockState == CursorLockMode.Locked;
-        reticle.style.display = locked ? DisplayStyle.Flex : DisplayStyle.None;
+        if (WalkTheStand.ObserveOnly) marks = null;
+        reticle.style.display = locked && !WalkTheStand.ObserveOnly ? DisplayStyle.Flex : DisplayStyle.None;
         ForestTree aimed = locked && player != null && !player.IsInspecting ? player.AimedTree : null;
         string marking = aimed != null && marks != null && marks.AimedTree != null ? marks.MarkPromptText() : "";
         prompt.text = aimed == null ? "" : "[E] Inspect" + (marking == "" ? "" : "   ·   " + marking.Replace("  |  ", "   ·   "));

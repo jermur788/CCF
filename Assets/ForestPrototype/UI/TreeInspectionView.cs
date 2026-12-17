@@ -114,7 +114,7 @@ public sealed class TreeInspectionView
         estimateBody.Clear();
         ShowsEstimate = false;
         CropTreeCompetitionReport report = competitors != null && competitors.ReportTree == tree ? competitors.Report : null;
-        bool assessing = tree.IsCropTree && !tree.IsStump && report != null;
+        bool assessing = !WalkTheStand.ObserveOnly && tree.IsCropTree && !tree.IsStump && report != null;
         ShowsCompetitors = assessing;
         if (assessing)
             BuildCompetitors(report, competitors);
@@ -127,11 +127,12 @@ public sealed class TreeInspectionView
         if (tree.IsStump) UiKit.Chip(marks, "Harvested stump");
         else if (tree.IsMarkedForFell) UiKit.Chip(marks, "■ FELL mark", "chip-fell");
         else if (tree.IsCropTree) UiKit.Chip(marks, "◆ CROP TREE", "chip-crop");
-        else UiKit.Chip(marks, "No mark");
+        else if (!WalkTheStand.ObserveOnly) UiKit.Chip(marks, "No mark");
+        if (WalkTheStand.ObserveOnly) marks.style.display = DisplayStyle.None;
         string shelter = eco != null ? RegenerationDiagnostics.ShelterLabel(eco, tree.transform.position) : "";
         if (!string.IsNullOrEmpty(shelter)) UiKit.Chip(marks, shelter);
 
-        if (reviewContext != null)
+        if (!WalkTheStand.ObserveOnly && reviewContext != null)
         {
             // Words and an outline, not a mark: a candidate or proposal is review information, never a Fell/Crop mark on the tree.
             Label chip = UiKit.Chip(UiKit.Row(body, "row"), reviewContext.Chip);
@@ -152,6 +153,11 @@ public sealed class TreeInspectionView
 
         if (!string.IsNullOrEmpty(rackPrompt)) UiKit.Add(body, rackPrompt, "body");
         BuildDetail(tree, eco, report);
+        if (WalkTheStand.ObserveOnly)
+        {
+            UiKit.Add(body, "[V] " + (ShowsDetail ? "Less" : "More") + " detail  [E] Close", "inspect-hint");
+            return;
+        }
         // During the opening rack stage the card does not advertise marking; it is introduced once the racks are open.
         string marking = !WalkTheStand.Active && ui.Manager != null && ui.Manager.RackFirstStageActive ? "" : "[X] Fell  [C] Crop Tree  ";
         if (reviewContext != null && !string.IsNullOrEmpty(reviewContext.Hint))
@@ -211,7 +217,7 @@ public sealed class TreeInspectionView
             UiKit.Add(detailBody, eco.GetStormExposureExplanation(tree), "muted");
         if (!tree.IsStump && tree.Species != null && tree.Species.SpeciesId != "sitka-spruce")
             UiKit.Add(detailBody, ScenarioOneUiFacts.SharedSpeciesRulesNote + (eco != null && eco.StormModelVersion == StormModel.None ? " Storm events are off in this forest." : " Storm events are a simplified shared model, not a species wind-tolerance band."), "muted");
-        if (!tree.IsStump && report != null && tree.IsLiving && !tree.IsCropTree)
+        if (!WalkTheStand.ObserveOnly && !tree.IsStump && report != null && tree.IsLiving && !tree.IsCropTree)
             UiKit.Add(detailBody, $"Competition here comes from {report.NeighbourCount} tree{(report.NeighbourCount == 1 ? "" : "s")} within "
                 + $"{UiKit.F(ForestEcologyController.HegyiCutoffMeters, "0")} m. To see which neighbours compete with it, mark it as a Crop Tree [C].", "muted");
     }
