@@ -200,6 +200,8 @@ public sealed class ForestTreeSpawner : MonoBehaviour
         return bases[hash % (uint)bases.Length];
     }
 
+    internal GameObject MatureDisplay(string speciesId) => FindVisualSet(ResolveSpecies(speciesId))?.matureVisualPrefab;
+
     private ForestSpeciesVisualSet FindVisualSet(TreeSpeciesDefinition species)
     {
         if (speciesVisualSets == null || species == null)
