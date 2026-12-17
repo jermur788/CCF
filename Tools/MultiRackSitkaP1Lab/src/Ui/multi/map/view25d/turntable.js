@@ -2125,8 +2125,9 @@ export function createInspectionLayer(options) {
   const lookMaterials = new Map();
   function lookMaterialsFor(key) {
     let pair = lookMaterials.get(key);
-    if (pair) return pair;
-    if (key === 'potentialCrop' || key === 'potentialHabitat') {
+    if (pair) {
+      return pair;
+    } else if (key === 'potentialCrop' || key === 'potentialHabitat') {
       pair = { fill: floorMaterial('footprint-' + key, INSPECT_COLOURS[key], 0), rim: rimMaterial('rim-' + key, INSPECT_COLOURS[key], 1), dashed: false };
     } else {
       const colour = INSPECT_COLOURS[key];

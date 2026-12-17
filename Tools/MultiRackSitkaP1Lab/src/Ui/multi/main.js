@@ -253,7 +253,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   function updateBranchLabels() {
     for (const id of ['branch-spread', 'branch-radius', 'branch-height']) {
       const field = byId(id);
-      const text = id === 'branch-spread' ? field.valueAsNumber.toFixed(1) + '×' : field.value + ' m';
+      const text = id === 'branch-spread' ? Number(field.value).toFixed(1) + '×' : field.value + ' m';
       byId(id + '-value').value = text;
       field.setAttribute('aria-valuetext', text);
     }
@@ -3382,8 +3382,9 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       return;
     }
     // A range owns its navigation keys. Letters and the other page shortcuts still work.
-    if (isTypingContext(event.target) && (!event.target.closest?.('#branch-controls') ||
-        /^(Arrow|Home|End|Page|Tab)/.test(event.key))) return;
+    if (event.target.closest?.('#branch-controls')) {
+      if (/^(Arrow|Home|End|Page|Tab)/.test(event.key)) return;
+    } else if (isTypingContext(event.target)) return;
     if (!state.view || !state.woodlandChosen) return;
 
     const key = event.key;

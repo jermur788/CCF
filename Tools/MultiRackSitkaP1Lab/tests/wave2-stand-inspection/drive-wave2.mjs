@@ -578,6 +578,10 @@ async function runViewport(scratch, width, height) {
 
     // ---- W7 all racks in the angled view, then cycle and switch racks ----------------------------------------------
     {
+      // A server-side fixture swap alone keeps the saved tutorial step and its retain-only rule.
+      await click('#learn-open');
+      await click('#tutorial-menu-pause');
+      await wait("document.getElementById('tutorial-dock').dataset.tutorialActive !== 'true'", 'lesson paused');
       const made = await createFourRackWoodland(js);
       info('4-rack woodland', made);
       await p.cdp.send('Page.navigate', { url });
