@@ -34,12 +34,16 @@ def main():
  p.add_argument('--project',default=str(ROOT),help='project root (default: this repo)');p.add_argument('--output-root',default=None,help='build root (default: <project>/Build/S1B, ignored by Git)')
  p.add_argument('--license-dir',default=None,help='folder holding the CURRENTLY VALID Unity licence (Hub-managed). Default: ~/.config/unity3d/Unity/licenses, which can be stale; Unity then stops with "No valid Unity Editor license found"')
  p.add_argument('--art-pack',default=os.environ.get('CCF_ART_PACK_DIR'),help='folder of the locally acquired Ultimate Nature - Starter pack (InnerverseInteractive, or its parent) (default: $CCF_ART_PACK_DIR; else the pack must already be installed in the project)')
+ p.add_argument('--tester-notes',default='Docs/Verification/S1B',help='project-relative folder containing TesterREADME.md and RightsAudit.md')
  p.add_argument('--no-art-pack-check',action='store_true',help='TEST ONLY (mock projects): skip the art-pack check; recorded as unverified in the build identity')
  args=p.parse_args()
  root=Path(args.project).resolve();output_root=Path(args.output_root).resolve() if args.output_root else root/'Build/S1B'
  if not (root/'Assets/ForestPrototype').is_dir():raise SystemExit('STOP: '+str(root/'Assets/ForestPrototype')+' missing; run in a full project worktree')
  if git('status','--porcelain',cwd=root):raise SystemExit('STOP: candidate source must be committed and clean')
  if not args.date.isdigit() or len(args.date)!=8 or not (args.sequence.startswith('B') and args.sequence[1:].isdigit()):raise SystemExit('Invalid date/sequence')
+ notes=(root/args.tester_notes).resolve()
+ if not notes.is_relative_to(root) or not all((notes/name).is_file() for name in ('TesterREADME.md','RightsAudit.md')):
+  raise SystemExit('STOP: expected a project folder with TesterREADME.md and RightsAudit.md')
  require_socket_capable_tmpdir()
  licences=Path(args.license_dir) if args.license_dir else Path.home()/'.config/unity3d/Unity/licenses'
  if args.license_dir and not licences.is_dir():raise SystemExit('STOP: --license-dir folder not found: '+str(licences))
@@ -91,7 +95,7 @@ def main():
   if directory.is_dir() and any(word in directory.name.lower() for word in ['donotship','dontship','backupthisfolder']):
    debug.mkdir(exist_ok=True);shutil.move(str(directory),str(debug/directory.name))
  (out/'build-identity.json').write_text(json.dumps(identity,indent=2)+'\n')
- (out/'README.txt').write_text((root/'Docs/Verification/S1B/TesterREADME.md').read_text().replace('@BUILD_ID@',build_id).replace('@GIT_SHA@',sha))
+ (out/'README.txt').write_text((notes/'TesterREADME.md').read_text().replace('@BUILD_ID@',build_id).replace('@GIT_SHA@',sha))
  if args.smoke:
   print(json.dumps(dict(status='PASS',diagnosticOnly=True,buildId=build_id,gitSha=sha,path=str(out))))
   return
@@ -104,8 +108,13 @@ def main():
   for name in ['LICENSE.md','LICENSE','Third Party Notices.md','Third Party Notices.txt']:
    source=package/name
    if source.is_file():dest=notices/package.name;dest.mkdir(exist_ok=True);shutil.copy2(source,dest/name)
- shutil.copy2(root/'Docs/Verification/S1B/RightsAudit.md',notices/'RightsAudit.md')
- (notices/'AssetCredits.txt').write_text('Ultimate Nature – Starter by Innerverse Interactive: locally licensed Unity Asset Store pack, embedded only. Project procedural/generated artwork: owner-confirmed private compiled-build rights. See RightsAudit.md and supplied notices.\n')
+ shutil.copy2(notes/'RightsAudit.md',notices/'RightsAudit.md')
+ font_notice=root/'Assets/ForestPrototype/UI/Resources/Fonts/LiberationSerif-LICENSE.txt'
+ if font_notice.is_file():
+  # The source record appends an installation path after the full OFL text.
+  terms=font_notice.read_text().split('\nUnmodified source: ',1)[0].rstrip()
+  (notices/font_notice.name).write_text(terms+'\n')
+ (notices/'AssetCredits.txt').write_text('Ultimate Nature – Starter by Innerverse Interactive: locally licensed Unity Asset Store pack, embedded only. See RightsAudit.md and the supplied notices for artwork, fonts and runtime terms.\n')
  files={str(f.relative_to(out)):dict(bytes=f.stat().st_size,sha256=hashlib.sha256(f.read_bytes()).hexdigest()) for f in sorted(out.rglob('*')) if f.is_file()}
  forbidden=[p for p in files if p.endswith(('.cs','.unitypackage','.ulf','.lic','.save')) or 'forest-save' in p.lower() or 'verification' in p.lower() or any(word in p.lower() for word in ['donotship','dontship','backupthisfolder','performancetestrun']) or p.endswith('.pdb')]
  if forbidden:raise SystemExit('STOP: forbidden tester payload: '+str(forbidden))

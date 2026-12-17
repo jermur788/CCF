@@ -79,6 +79,12 @@ def make_project(path, manifest=None):
     (path / "Docs/Verification/S1B").mkdir(parents=True)
     shutil.copy2(ROOT / "Docs/Verification/S1B/TesterREADME.md", path / "Docs/Verification/S1B/TesterREADME.md")
     (path / "Docs/Verification/S1B/RightsAudit.md").write_text("rights audit\n")
+    (path / "Docs/Release").mkdir()
+    (path / "Docs/Release/TesterREADME.md").write_text("Release @BUILD_ID@ @GIT_SHA@")
+    (path / "Docs/Release/RightsAudit.md").write_text("Release rights")
+    font_folder = path / "Assets/ForestPrototype/UI/Resources/Fonts"
+    font_folder.mkdir(parents=True)
+    (font_folder / "LiberationSerif-LICENSE.txt").write_text("Full OFL text\nUnmodified source: local-only\n")
     (path / "Library/PackageCache/com.test.pkg").mkdir(parents=True)
     (path / "Library/PackageCache/com.test.pkg/LICENSE.md").write_text("package licence\n")
     if manifest is not None:
@@ -182,6 +188,15 @@ def main():
         check(ident["artPack"] == {"verified": False, "reason": "--no-art-pack-check"}, "skipped art-pack check is recorded as unverified")
         log_text = next(outroot.glob("*-build.log")).read_text()
         check('"artPack"' in log_text and "LICENCE_SEEN DEFAULT" in log_text, "Unity is given the identity with the art-pack record and the default licence")
+
+        p = build("--sequence", "B88", "--tester-notes", "Docs/Release")
+        alternate = outroot / (build_id.replace("B01", "B88") + "-Windows-x64")
+        check(p.returncode == 0 and (alternate / "README.txt").read_text() == "Release " + build_id.replace("B01", "B88") + " " + sha
+              and (alternate / "Notices/RightsAudit.md").read_text() == "Release rights"
+              and (alternate / "Notices/LiberationSerif-LICENSE.txt").read_text() == "Full OFL text\n",
+              "release-specific guide, rights and portable font notice")
+        p = build("--sequence", "B89", "--tester-notes", "Docs/Absent")
+        check(p.returncode != 0 and "TesterREADME.md" in p.stderr, "missing release notes rejected before building")
 
         # 4. refusals and failure paths
         p = build()
