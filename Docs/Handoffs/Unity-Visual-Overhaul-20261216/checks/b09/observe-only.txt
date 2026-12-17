@@ -1,0 +1,166 @@
+# Observe-only notice and bar. Drift is the mean picture change out of 255 while walk, look, mark, inspect and save keys are tried behind the card.
+CASE look 1920x1080
+seed 1 0
+settled after 0
+intro card: mean picture change of 255 after walk, look, C H X Backspace E F5 F9 F10: 0.176
+intro same mouse move after Start Walking changes 25.835
+intro menu exit 0
+card-intro-1920x1080 exit 0 logged token False
+private URL/token/lease match False renewals 1 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'unlock']
+card-intro-1920x1080 after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+seed 1 0
+settled after 0
+rack card: mean picture change of 255 after walk, look, C H X Backspace E F5 F9 F10: 0.177
+rack same mouse move after Start Walking changes 25.837
+rack menu exit 0
+card-rack-1920x1080 exit 0 logged token False
+private URL/token/lease match False renewals 1 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'unlock']
+card-rack-1920x1080 after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+OK look 1920x1080
+CASE look 1280x720
+seed 1 0
+settled after 0
+intro card: mean picture change of 255 after walk, look, C H X Backspace E F5 F9 F10: 0.19
+intro same mouse move after Start Walking changes 25.339
+intro menu exit 0
+card-intro-1280x720 exit 0 logged token False
+private URL/token/lease match False renewals 1 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'unlock']
+card-intro-1280x720 after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+seed 1 0
+settled after 0
+rack card: mean picture change of 255 after walk, look, C H X Backspace E F5 F9 F10: 0.189
+rack same mouse move after Start Walking changes 25.337
+rack menu exit 0
+card-rack-1280x720 exit 0 logged token False
+private URL/token/lease match False renewals 1 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'unlock']
+card-rack-1280x720 after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+OK look 1280x720
+{"index": 2, "areaId": "MA-C", "bounds": {"minXM": 0, "minZM": 40, "maxXM": 120, "maxZM": 60}, "polygon": [{"xM": 120, "zM": 40}, {"xM": 120, "zM": 60}, {"xM": 0, "zM": 60}, {"xM": 0, "zM": 40}]} 840 {'beech', 'scots-pine', 'downy-birch', 'sessile-oak', 'sitka-spruce', 'common-alder'}
+rectangle ('-0.81', '121.19', '0.00', '120.00')
+big exit 0 logged token False
+private URL/token/lease match False renewals 1 results []
+
+# The remaining notice cases
+CASE stand 1920x1080
+stand-intro-1920x1080 ['CCF_OPENING_SCREEN_SHOWN picture=True', 'CCF_WALK_WELCOME_SHOWN kind=intro']
+standalone intro menu exit 0
+stand-intro-1920x1080 exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+stand-rack-1920x1080 ['CCF_OPENING_SCREEN_SHOWN picture=True', 'CCF_WALK_WELCOME_SHOWN kind=rack']
+standalone rack menu exit 0
+stand-rack-1920x1080 exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+OK stand 1920x1080
+CASE stand 1280x720
+stand-intro-1280x720 ['CCF_OPENING_SCREEN_SHOWN picture=True', 'CCF_WALK_WELCOME_SHOWN kind=intro']
+standalone intro menu exit 0
+stand-intro-1280x720 exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+stand-rack-1280x720 ['CCF_OPENING_SCREEN_SHOWN picture=True', 'CCF_WALK_WELCOME_SHOWN kind=rack']
+standalone rack menu exit 0
+stand-rack-1280x720 exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+OK stand 1280x720
+CASE held 960x600
+held space started while held False
+fresh press starts
+held-space exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+held Return started while held False
+fresh press starts
+held-Return exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+OK held 960x600
+CASE once 960x600
+card shown 1 times
+once exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'unlock']
+once after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+OK once 960x600
+CASE renew 960x600
+card open 12 {'locked': True, 'remainingSeconds': 46} renewals 0
+card open 24 {'locked': True, 'remainingSeconds': 49} renewals 1
+card open 36 {'locked': True, 'remainingSeconds': 52} renewals 2
+card open 48 {'locked': True, 'remainingSeconds': 55} renewals 3
+renew exit 0 logged token False
+private URL/token/lease match False renewals 3 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew', 'renew', 'renew', 'unlock']
+renew after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+OK renew 960x600
+CASE failure 960x600
+free cursor True
+failure exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'renew']
+failure after cancelled changes [] status {'locked': False, 'remainingSeconds': 0}
+OK failure 960x600
+CASE payload 960x600
+payload-card exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'unlock']
+payload-card after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+OK payload 960x600
+CASE wording 960x600
+kind 'bogusvalue77' ['CCF_WALK_WELCOME_SHOWN kind=rack'] value logged False
+kind-bogusvalue77 exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'unlock']
+kind-bogusvalue77 after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+kind '' ['CCF_WALK_WELCOME_SHOWN kind=rack'] value logged False
+kind-empty exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'unlock']
+kind-empty after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+normal walk with kind: card False
+normal-kind exit 0 logged token False
+seed 3 0
+approved: card False
+approved-bar exit 0 logged token False
+OK wording 960x600
+CASE keys 960x600
+click card up: cursor None True
+click still behind card, then y range after start 0.030..0.050 cursor locked Locked False
+click mouse turns the view True
+click walks afterwards True
+dismiss-click exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'unlock']
+dismiss-click after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+space card up: cursor None True
+space still behind card, then y range after start 0.030..0.050 cursor locked Locked False
+space mouse turns the view True
+space walks afterwards True
+dismiss-space exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'unlock']
+dismiss-space after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+Return card up: cursor None True
+Return still behind card, then y range after start 0.030..0.050 cursor locked Locked False
+Return mouse turns the view True
+Return walks afterwards True
+dismiss-Return exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'unlock']
+dismiss-Return after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+Escape card up: cursor None True
+Escape still behind card, then y range after start 0.030..0.050 cursor locked Locked False
+Escape mouse turns the view True
+Escape walks afterwards True
+dismiss-Escape exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'unlock']
+dismiss-Escape after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+KP_Enter card up: cursor None True
+KP_Enter still behind card, then y range after start 0.030..0.050 cursor locked Locked False
+KP_Enter mouse turns the view True
+KP_Enter walks afterwards True
+dismiss-KP_Enter exit 0 logged token False
+private URL/token/lease match False renewals 0 results []
+observed ['walk', 'lock', 'walk', 'rack-snapshot', 'unlock']
+dismiss-KP_Enter after returned changes [] status {'locked': False, 'remainingSeconds': 0}
+OK keys 960x600

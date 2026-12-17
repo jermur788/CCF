@@ -1,0 +1,26 @@
+# Seconds from process start to the first playable frame, real bridge, 960x600, alternating B08 and B09. Bar is (seconds, percent of the track that is gold).
+B08 0 playable after 5.62 s; bar [(4.251, 4.1), (4.295, 8.3), (4.519, 14.0), (4.563, 26.0), (4.783, 38.8), (4.953, 80.6), (5.006, 90.9), (5.064, 95.9), (5.12, 100.0)] backwards False
+B09 0 playable after 3.54 s; bar [(2.338, 4.1), (2.426, 8.3), (2.687, 14.0), (2.731, 26.0), (2.777, 38.8), (2.821, 81.4), (2.866, 83.5), (2.927, 90.9), (2.989, 95.9), (3.041, 100.0)] backwards False
+B09 1 playable after 3.52 s; bar [(2.246, 4.1), (2.333, 8.3), (2.604, 14.0), (2.649, 26.0), (2.695, 71.1), (2.738, 83.5), (2.783, 90.9), (2.874, 95.9), (2.934, 100.0)] backwards False
+B08 1 playable after 3.65 s; bar [(2.515, 4.1), (2.604, 8.3), (2.786, 14.0), (2.831, 26.0), (2.927, 38.8), (2.973, 80.6), (3.024, 90.9), (3.076, 95.9), (3.131, 100.0)] backwards False
+B08 2 playable after 3.41 s; bar [(2.254, 4.1), (2.298, 8.3), (2.52, 14.0), (2.563, 26.0), (2.657, 38.8), (2.704, 80.6), (2.749, 90.9), (2.805, 95.9), (2.86, 100.0)] backwards False
+B09 2 playable after 3.45 s; bar [(2.257, 4.1), (2.301, 8.3), (2.522, 14.0), (2.569, 26.0), (2.659, 81.4), (2.703, 83.5), (2.761, 90.9), (2.848, 95.9), (2.899, 100.0)] backwards False
+
+# Frame time, real bridge, 1920x1080, Intel UHD 630, same 14 s path and two turns on the spot. Each block is one process.
+B08 walk
+walk0 frames 159 mean 88.46 median 85.71 p95 118.83 p99 123.11 max 124.10 ms
+walk1 frames 158 mean 88.79 median 86.30 p95 119.44 p99 125.27 max 126.64 ms
+walk2 frames 158 mean 88.76 median 85.83 p95 118.96 p99 127.00 max 174.76 ms
+renderers 1513 visible 122
+B09 walk
+walk0 frames 136 mean 103.71 median 99.72 p95 132.36 p99 139.83 max 140.01 ms
+walk1 frames 135 mean 103.94 median 99.88 p95 133.09 p99 138.57 max 142.09 ms
+walk2 frames 135 mean 103.91 median 99.85 p95 131.71 p99 140.60 max 142.11 ms
+renderers 1592 visible 149
+B09 standalone walk, 1344 trees, for scale
+stand0 frames 92 mean 152.70 median 142.90 p95 214.23 ms
+stand1 frames 93 mean 152.32 median 142.24 p95 217.54 ms
+
+# Where the extra B09 time goes (parts switched off one after another)
+base 108.6, hedge shadows off 106.1, hawthorns off 103.5, shrubs off 99.6, banks off 100.1 ms mean
+Spread between processes on this PC was about 5 ms: B08 88.5 or 93.5, B09 103.7 or 108.8

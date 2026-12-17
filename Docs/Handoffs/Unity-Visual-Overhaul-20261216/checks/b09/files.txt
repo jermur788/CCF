@@ -1,0 +1,17 @@
+A	Assets/ForestPrototype/Bridge/RackGround.cs
+A	Assets/ForestPrototype/Bridge/RackGround.cs.meta
+M	Assets/ForestPrototype/Bridge/RackStand.cs
+A	Assets/ForestPrototype/Bridge/RackWalkHud.cs
+A	Assets/ForestPrototype/Bridge/RackWalkHud.cs.meta
+A	Assets/ForestPrototype/Bridge/Resources.meta
+A	Assets/ForestPrototype/Bridge/Resources/WalkOverlays.uss
+A	Assets/ForestPrototype/Bridge/Resources/WalkOverlays.uss.meta
+M	Assets/ForestPrototype/Bridge/StandaloneSessionMenu.Bridge.cs
+M	Assets/ForestPrototype/ScenarioOne/ScenarioHabitatVisuals.cs
+M	Assets/ForestPrototype/UI/StandaloneSessionMenu.Walk.cs
+A	Assets/ForestPrototype/UI/StandaloneSessionMenu.Welcome.cs
+A	Assets/ForestPrototype/UI/StandaloneSessionMenu.Welcome.cs.meta
+M	Assets/ForestPrototype/WalkTheStand.cs
+M	Assets/ForestPrototype/WoodlandBanks.cs
+M	Assets/ForestPrototype/WoodlandFloor.cs
+M	Docs/Handoffs/Unity-Visual-Overhaul-20261216/windows/TesterREADME.md

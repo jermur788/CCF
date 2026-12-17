@@ -1,0 +1,53 @@
+# Real W, Shift, Space, A and D keys toward every side and corner. Player capsule radius 0.3 m, wall face 0.5 m inside the hedge line.
+escape-mixed rectangle 1.45 90.11 0.0 44.0
+south walk  samples   57 x 44.17..48.29 z 0.82..3.00 y 0.03..0.03 closest to hedge line 0.82 m inside
+south run   samples   60 x 43.22..50.32 z 0.82..3.00 y 0.03..0.03 closest to hedge line 0.82 m inside
+south jump  samples  110 x 45.53..53.51 z 0.82..3.00 y 0.03..2.46 closest to hedge line 0.82 m inside
+north walk  samples   88 x 43.19..47.15 z 41.00..43.18 y 0.03..0.03 closest to hedge line 0.82 m inside
+north run   samples   91 x 41.56..48.28 z 41.00..43.18 y 0.03..0.03 closest to hedge line 0.82 m inside
+north jump  samples  130 x 38.25..45.95 z 41.00..43.18 y 0.03..2.63 closest to hedge line 0.82 m inside
+west  walk  samples   62 x 2.27..4.45 z 19.58..23.71 y 0.03..0.03 closest to hedge line 0.82 m inside
+west  run   samples   61 x 2.27..4.45 z 17.69..24.82 y 0.03..0.03 closest to hedge line 0.82 m inside
+west  jump  samples   98 x 2.27..4.45 z 14.05..22.00 y 0.03..2.43 closest to hedge line 0.82 m inside
+east  walk  samples   88 x 87.11..89.29 z 20.75..24.63 y 0.03..0.03 closest to hedge line 0.82 m inside
+east  run   samples   89 x 87.11..89.29 z 19.34..26.37 y 0.03..0.03 closest to hedge line 0.82 m inside
+east  jump  samples  132 x 87.11..89.29 z 21.86..29.54 y 0.03..2.64 closest to hedge line 0.82 m inside
+sw    walk  samples   57 x 2.27..4.45 z 0.82..3.00 y 0.03..0.03 closest to hedge line 0.82 m inside
+sw    run   samples   56 x 2.27..4.45 z 0.82..3.00 y 0.03..0.03 closest to hedge line 0.82 m inside
+sw    jump  samples   93 x 2.27..4.45 z 0.82..3.00 y 0.03..2.24 closest to hedge line 0.82 m inside
+se    walk  samples   78 x 87.11..89.29 z 0.82..3.00 y 0.03..0.03 closest to hedge line 0.82 m inside
+se    run   samples   77 x 87.11..89.29 z 0.82..3.00 y 0.03..0.03 closest to hedge line 0.82 m inside
+se    jump  samples  122 x 87.11..89.29 z 0.82..3.00 y 0.03..2.59 closest to hedge line 0.82 m inside
+nw    walk  samples   87 x 2.27..4.45 z 41.00..43.18 y 0.03..0.03 closest to hedge line 0.82 m inside
+nw    run   samples   85 x 2.27..4.45 z 41.00..43.18 y 0.03..0.03 closest to hedge line 0.82 m inside
+nw    jump  samples  139 x 2.27..4.45 z 41.00..43.18 y 0.03..2.60 closest to hedge line 0.82 m inside
+ne    walk  samples   80 x 87.11..89.29 z 41.00..43.18 y 0.03..0.03 closest to hedge line 0.82 m inside
+ne    run   samples   79 x 87.11..89.29 z 41.00..43.18 y 0.03..0.03 closest to hedge line 0.82 m inside
+ne    jump  samples  124 x 87.11..89.29 z 41.00..43.18 y 0.03..2.62 closest to hedge line 0.82 m inside
+escape-mixed attempts 24 outside 0
+escape-s1 rectangle -0.66 40.68 -0.56 40.77
+south walk  samples   79 x 18.48..22.47 z 0.26..2.44 y 0.03..0.03 closest to hedge line 0.82 m inside
+south run   samples   76 x 17.34..24.30 z 0.26..2.44 y 0.03..0.03 closest to hedge line 0.82 m inside
+south jump  samples  125 x 19.91..27.66 z 0.26..2.44 y 0.03..2.45 closest to hedge line 0.82 m inside
+north walk  samples   93 x 17.41..21.30 z 37.77..39.95 y 0.03..0.03 closest to hedge line 0.82 m inside
+north run   samples   93 x 15.54..22.43 z 37.77..39.95 y 0.03..0.03 closest to hedge line 0.82 m inside
+north jump  samples  124 x 12.30..20.01 z 37.77..39.95 y 0.03..2.50 closest to hedge line 0.82 m inside
+west  walk  samples   55 x 0.17..1.92 z 17.68..21.61 y 0.03..0.03 closest to hedge line 0.83 m inside
+west  run   samples   54 x 0.17..2.34 z 15.86..22.83 y 0.03..0.03 closest to hedge line 0.83 m inside
+west  jump  samples   92 x 0.17..2.34 z 12.65..20.45 y 0.03..2.43 closest to hedge line 0.83 m inside
+east  walk  samples   73 x 37.68..39.86 z 18.68..22.65 y 0.03..0.03 closest to hedge line 0.82 m inside
+east  run   samples   73 x 37.68..39.86 z 17.78..24.74 y 0.03..0.03 closest to hedge line 0.82 m inside
+east  jump  samples  116 x 37.68..39.86 z 19.94..27.71 y 0.03..2.77 closest to hedge line 0.82 m inside
+sw    walk  samples   66 x 0.17..2.34 z 0.27..2.44 y 0.03..0.03 closest to hedge line 0.83 m inside
+sw    run   samples   66 x 0.17..2.34 z 0.27..2.44 y 0.03..0.03 closest to hedge line 0.83 m inside
+sw    jump  samples   99 x 0.17..2.34 z 0.27..2.44 y 0.03..2.41 closest to hedge line 0.83 m inside
+se    walk  samples   83 x 37.68..39.86 z 0.27..2.44 y 0.03..0.03 closest to hedge line 0.82 m inside
+se    run   samples   84 x 37.68..39.86 z 0.27..2.44 y 0.03..0.03 closest to hedge line 0.82 m inside
+se    jump  samples  107 x 37.68..39.86 z 0.27..2.44 y 0.03..2.49 closest to hedge line 0.82 m inside
+nw    walk  samples   90 x 0.17..2.34 z 37.77..39.94 y 0.03..0.03 closest to hedge line 0.83 m inside
+nw    run   samples   91 x 0.17..2.34 z 37.77..39.94 y 0.03..0.03 closest to hedge line 0.83 m inside
+nw    jump  samples  123 x 0.17..2.34 z 37.77..39.94 y 0.03..2.51 closest to hedge line 0.83 m inside
+ne    walk  samples   76 x 37.68..39.85 z 37.77..39.95 y 0.03..0.03 closest to hedge line 0.82 m inside
+ne    run   samples   77 x 37.68..39.85 z 37.77..39.95 y 0.03..0.03 closest to hedge line 0.82 m inside
+ne    jump  samples  123 x 37.68..39.85 z 37.77..39.95 y 0.03..2.62 closest to hedge line 0.82 m inside
+escape-s1 attempts 24 outside 0
