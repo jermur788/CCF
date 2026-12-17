@@ -1041,7 +1041,10 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
 
   function candidateHaloLists() {
     const c = state.extendTreatment?.open ? null : currentCandidates();
-    const active = (entry) => entry.areaId === state.activeRackId;
+    const areaId = state.areaId;
+    const cropIds = areaView(areaId)?.cropTreeIds || [];
+    const active = (entry) => entry.areaId === areaId && livingIn(areaId, entry.treeId) &&
+      !cropIds.includes(entry.treeId) && !isHabitatTree(areaId, entry.treeId);
     return {
       crop: c && state.candidateFilter.crop ? c.crop.filter(active) : [],
       habitat: c && state.candidateFilter.habitat ? c.habitat.filter(active) : [],
@@ -1110,7 +1113,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (!on || cropInspection || ['rack', 'extend'].includes(byId('side')?.getAttribute('data-pane'))) return;
     // Remember the page as it was when the player turned the filter on: if they pick a tree, toggle again, reload or change
     // woodland while the list is still being read, the first-candidate pick below no longer applies.
-    const asked = { token, pick: state.mapPick, resets: state.sessionResets, root: rootKey() };
+    const asked = { token, areaId: state.areaId, pick: state.mapPick, resets: state.sessionResets, root: rootKey() };
     await read;
     autoSelectFirstCandidate(kind, asked, toggleText);
   }
@@ -1125,7 +1128,8 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
 
   // True while the first-candidate pick asked for by this toggle still applies. Checked after every wait.
   function autoSelectStillWanted(kind, asked) {
-    return Boolean(!state.extendTreatment?.open && state.candidateFilter[kind] && asked.token === candidateToggleToken && state.mapPick === asked.pick &&
+    return Boolean(!state.extendTreatment?.open && state.candidateFilter[kind] && asked.token === candidateToggleToken &&
+      state.areaId === asked.areaId && state.mapPick === asked.pick &&
       state.sessionResets === asked.resets && rootKey() === asked.root && state.view && state.woodlandChosen &&
       !state.busy && !state.lock && !state.batch && !state.queueRunning && !state.inspection && !cropInspection &&
       !document.querySelector('dialog[open]') && !isStartMenuOpen());
@@ -1139,9 +1143,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // Offer a first candidate in the focused rack without reframing the stand or retargeting an open inspection.
   function autoSelectFirstCandidate(kind, asked, toggleText) {
     if (!autoSelectStillWanted(kind, asked)) return;
-    const candidates = currentCandidates();
-    if (!candidates) return;
-    const entries = spatialOrder(candidates[kind].filter((entry) => entry.areaId === state.areaId));
+    const entries = spatialOrder(candidateHaloLists()[kind]);
     const pick = firstCandidatePick({ entries, selectedKey: selectedKey(), hasUnsentTicks: draftOf(state.areaId).length > 0 });
     if (pick.action === 'defer') {
       announce(toggleText + ' Finish or clear the ticked competitors first.');
@@ -3129,6 +3131,11 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       return;
     }
 
+    // A ground click changes the rack under review without moving the camera or picking a tree.
+    if (areaId !== state.areaId) {
+      await showArea(areaId, { keepCamera: true });
+      return;
+    }
     announce('No tree at this point — the selection is unchanged.');
   }
 

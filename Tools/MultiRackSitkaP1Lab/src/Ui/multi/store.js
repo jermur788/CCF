@@ -601,12 +601,8 @@
     // UI & map controls: candidate filters (map halos per rack; Tab steps through them), the engine candidate
     // lists keyed by the root they were read from, the inspector's growth-history cache, the batch-prune quote cache and the 2.5D overhead snap.
     // All presentation state: every list, figure and eligibility comes from the engine.
-    rackFilters: new Map(),
-    get candidateFilter() {
-      if (!this.rackFilters.has(this.activeRackId)) this.rackFilters.set(this.activeRackId, { crop: false, habitat: false });
-      return this.rackFilters.get(this.activeRackId);
-    },
-    set candidateFilter(value) { this.rackFilters.set(this.activeRackId, value); },
+    // The switches follow the player. Only the active rack supplies rings and Tab targets.
+    candidateFilter: { crop: false, habitat: false },
     candidates: null, // { key, crop: [{ areaId, treeId }], habitat: [...] } | { key, refusal } | { pending: key }
     candidateRequest: 0,
     treeHistory: null, // { key, history } | { key, refusal } | { pending: key }
@@ -802,7 +798,7 @@
     state.sessionResets += 1;
     state.replacedSessionId = state.view?.sessionId;
     // The next view will initialise focus from its first rack, even if it reuses the old rack IDs.
-    state.rackFilters.clear();
+    state.candidateFilter = { crop: false, habitat: false };
     state.activeRackId = null;
     state.selected = {};
     state.selectedJuvenile = null;
