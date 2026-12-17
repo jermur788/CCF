@@ -1,4 +1,4 @@
-# CCF woodland walk · B09 · Windows x86-64
+# CCF woodland walk · B10 · Windows x86-64
 
 Build `@BUILD_ID@`
 Source `@GIT_SHA@`
@@ -41,6 +41,7 @@ The final slash is required. Rack numbers start at zero on the command line. The
 2. Aim at a trunk within four metres. The bar at the bottom names the species, the tree as Management shows it, for example Rack 1 · Tree 57, and any mark. A filled badge is recorded in Management. An outlined badge marked Staged is sent when you return.
 3. The second line shows the keys that work on this tree. X marks it to fell, C keeps it as a Crop Tree and H keeps it as Habitat. The same key again removes the mark, and so does Backspace. Management does not take a Fell mark for a tree it already keeps, or a keep mark for a tree already marked to fell, so those keys are left out and do nothing until the recorded mark is removed and you have returned. A standing dead tree takes no marks.
 4. Press E to read height, DBH and crown radius at the top left, and E again to close it.
+5. Planted Sessile oak and European beech saplings stand where Management planted them, at the height Management gives. A sheltered sapling grows inside a green tube tied to a wooden stake. Once the shelter's eight years are over, the tube shows pale and split. Saplings are scenery here. They take no marks, bring up no bar and do not stop you walking. A rack with nothing planted looks as it did in B09.
 
 Red shows Approved Fell. An approved Work Plan makes the walk view-only. Use Esc or F10 and choose **Return to Management**. Closing the window also sends staged marks and releases the woodland. Read any refusals before exiting and check Management if delivery is uncertain. F5 and F9 are disabled in this mode.
 
