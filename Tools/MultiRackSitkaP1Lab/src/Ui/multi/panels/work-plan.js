@@ -626,6 +626,7 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
       svg('rect', { x: 100 - share, y: 0, width: share, height: 8, rx: 4, class: 'extend-ba-cut' }));
     return el('div', { class: 'extend-figures' },
       el('h4', null, 'Proposed Marks'), stats,
+      !t.cropTreeIds.length && !t.habitatTreeIds.length && !t.removals.length ? el('p', null, t.summary) : null,
       el('h4', null, 'Basal Area Impact'),
       el('div', { class: 'extend-ba', 'data-extend-ba': t.projectedBasalAreaRemovalPercent },
         el('div', { class: 'extend-ba-head' }, el('span', null, 'Removed this year'), el('strong', null, t.projectedBasalAreaRemovalPercent)),
