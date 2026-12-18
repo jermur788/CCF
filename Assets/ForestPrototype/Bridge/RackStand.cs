@@ -17,11 +17,12 @@ internal sealed class RackStand
         public float height, dbh, radius;
         public bool living, fallback, buffer;
         public Transform root;
-        public GameObject band;
+        public GameObject paint;
     }
 
     readonly Dictionary<Collider, Stem> stems = new();
-    readonly Dictionary<string, Material> colours = new();
+    readonly RackPaintMarks marks = new();
+    Material snagBark;
     readonly RackSession session;
     readonly ForestTreeSpawner art;
     readonly Camera view;
@@ -137,7 +138,7 @@ internal sealed class RackStand
         stems.Add(trunk, stem);
         if (!stem.living)
         {
-            Cylinder(stem, "Snag", new Color(.3f,.25f,.2f), stem.height, stem.height / 2, 0);
+            ShowSnag(stem);
         }
         else
         {
@@ -172,32 +173,21 @@ internal sealed class RackStand
         foreach (var part in renderers) WoodlandSpruce.StyleExisting(part, stem.id);
     }
 
-    GameObject Cylinder(Stem stem, string kind, Color colour, float height, float centre, float extra)
+    void ShowSnag(Stem stem)
     {
-        var band = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        band.GetComponent<Collider>().enabled = false;
-        band.transform.SetParent(stem.root, false);
-        band.transform.localPosition = Vector3.up * centre;
-        float diameter = stem.dbh / 100 + extra;
-        band.transform.localScale = new Vector3(diameter, height / 2, diameter);
-        if (!colours.TryGetValue(kind, out Material material))
-        {
-            material = new Material(art.BarkMaterial) { color = colour };
-            colours.Add(kind, material);
-        }
-        band.GetComponent<Renderer>().sharedMaterial = material;
-        return band;
+        var snag = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        snag.GetComponent<Collider>().enabled = false;
+        snag.transform.SetParent(stem.root, false);
+        snag.transform.localPosition = Vector3.up * (stem.height / 2);
+        snag.transform.localScale = new Vector3(stem.dbh / 100, stem.height / 2, stem.dbh / 100);
+        if (!snagBark) snagBark = new Material(art.BarkMaterial) { color = new Color(.3f,.25f,.2f) };
+        snag.GetComponent<Renderer>().sharedMaterial = snagBark;
     }
 
     void Paint(Stem stem, string mark)
     {
-        if (stem.band) Object.Destroy(stem.band);
-        if (mark == "") return;
-        Color colour = mark switch {
-            "CropTree" => new Color(.08f,.48f,1), "HabitatTree" => new Color(.15f,.96f,.36f),
-            "ApprovedFell" => new Color(1,.08f,.12f), _ => new Color(1,.55f,.08f)
-        };
-        stem.band = Cylinder(stem, mark, colour, .25f, 1.3f, .11f);
+        if (stem.paint) marks.Remove(stem.paint);
+        stem.paint = mark == "" ? null : marks.Apply(stem.root, stem.dbh, mark, art.BarkMaterial);
     }
 
     // Management's own name for a tree: the rack in its order, then the last
