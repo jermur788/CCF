@@ -7,9 +7,9 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 // Stage in an Editor folder for import only, then remove it with its .meta.
-// Builds five shared materials and one prefab per form for seven of the eight
+// Builds five shared materials and one prefab per form for eight
 // single-tier Sitka workshop models (18 December 2026). The FBXs come from the
-// workshop GLBs through convert_workshop.py; the four maps are the GLBs' own
+// workshop GLBs through convert_workshop.py and B13 derive.py; the four maps are the GLBs' own
 // embedded images, stored once. Run with -executeMethod ImportSitkaVariations.Run.
 public static class ImportSitkaVariations
 {
@@ -141,21 +141,24 @@ public static class ImportSitkaVariations
             (1f,.3692f), (1.6f,.3521f), (2.7f,.3433f), (5f,.3255f), (6.5f,.3116f), (8.4f,.2915f));
         Form("CropReleased", "sitka-crop-released", new[] { 2363, 6802 }, new[] { 1184, 210 },
             (1f,.4038f), (1.6f,.384f), (2.7f,.374f), (5f,.3542f), (6.5f,.3387f), (8.4f,.3162f));
-        // The forks divide above 7 m, so their sections stop at 6.5 m.
+        // B13 lowers both forks. Stop sampling below the first split at 3.87 m.
         Form("Forked", "sitka-forked", new[] { 1897, 6674 }, new[] { 1482, 506 },
-            (1f,.3924f), (1.6f,.3707f), (2.7f,.3526f), (5f,.3179f), (6.5f,.2976f));
+            (1f,.3924f), (1.6f,.3707f), (2.7f,.3526f));
         Form("Wolf", "sitka-wolf", new[] { 2756, 5720 }, new[] { 1308, 776 },
             (1f,.4808f), (1.6f,.4514f), (2.7f,.425f), (5f,.3749f), (6.5f,.3419f), (8.4f,.2996f));
         // The workshop's basal-sweep form is not imported: its curved butt sits up to
         // 0.9 m off the root axis, beside the straight trunk collider and mark band.
         Form("BrokenTop", "sitka-broken-top", new[] { 1561, 6454 }, new[] { 1020, 1252, 272 },
             (1f,.3991f), (1.6f,.3768f), (2.7f,.3587f), (5f,.3245f), (6.5f,.3017f), (8.4f,.2723f));
-        Form("CropInteriorB", "sitka-crop-interior-b", new[] { 1641, 7538 }, new[] { 1184, 196 },
+        Form("CropInteriorB", "sitka-crop-interior-b", new[] { 1641, 7538 }, new[] { 1184, 1292 },
             (1f,.3858f), (1.6f,.3663f), (2.7f,.3566f), (5f,.3374f), (6.5f,.3225f), (8.4f,.3008f));
         Form("ForkedB", "sitka-forked-b", new[] { 1699, 6766 }, new[] { 1458, 636 },
-            (1f,.4153f), (1.6f,.3931f), (2.7f,.3738f), (5f,.3366f), (6.5f,.3119f));
+            (1f,.4153f), (1.6f,.3931f), (2.7f,.3738f));
+        // The bracket shelves use the existing fracture material with vertex colours.
+        Form("Habitat", "sitka-habitat", new[] { 1608, 7582 }, new[] { 1184, 186, 1260 },
+            (1f,.3692f), (1.6f,.3521f), (2.7f,.3433f), (5f,.3255f), (6.5f,.3116f), (8.4f,.2915f));
         AssetDatabase.SaveAssets();
-        Debug.Log("SITKA_B11_IMPORT_PASS");
+        Debug.Log("SITKA_B13_IMPORT_PASS");
 
         void Form(string form, string model, int[] crownSlots, int[] trunkSlots, params (float h, float d)[] profile)
         {
@@ -185,7 +188,7 @@ public static class ImportSitkaVariations
                 PrefabUtility.SaveAsPrefabAsset(root, Shared + root.name + ".prefab", out bool saved);
                 if (!saved) throw new InvalidOperationException("Failed to save " + form);
                 Debug.Log(FormattableString.Invariant(
-                    $"SITKA_B11 {form} height={fit.sourceHeight:F3} radius={fit.sourceRadius:F3} trunkMinY={trunk.bounds.min.y:F3} size={all.size:F3} triangles={trunkSlots.Sum() + crownSlots.Sum()}"));
+                    $"SITKA_B13 {form} height={fit.sourceHeight:F3} radius={fit.sourceRadius:F3} trunkMinY={trunk.bounds.min.y:F3} size={all.size:F3} triangles={trunkSlots.Sum() + crownSlots.Sum()}"));
             }
             finally { UnityEngine.Object.DestroyImmediate(root); }
         }
