@@ -31,6 +31,8 @@ The existing [Section Five art](../../../Assets/ForestPrototype/Art/SectionFive/
 | Hawthorn | Offline `Hawthorn-Hedgerow-Upgrade-20261216/seasonal/exports/`, verified against `seasonal/reports/SEASONAL-COLOUR.md` and checksums | Original CCF forms A and C and spring sprays under owner grant. Bark incorporates CC0 Bark006. No reference images or lighting environments imported. |
 | Sky | [Poly Haven, Kloofendal 48d Partly Cloudy, Pure Sky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky). [2K HDR download](https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kloofendal_48d_partly_cloudy_puresky_2k.hdr) on 17 December 2026 | [Poly Haven licence](https://polyhaven.com/license) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Commercial use permitted. No attribution required. Byte-identical `Art/WoodlandUpgrade/Sky/kloofendal_48d_partly_cloudy_puresky_2k.hdr`, SHA-256 `5244534e9cf5b606f2ff513aa00ddb161b0a4826ffd88a0d3bd03ac29247d198`. Sky only. The scenery on the horizon is in-game geometry. |
 | Moss002 | [ambientCG Moss 002](https://ambientcg.com/view?id=Moss002). See the [archived CC0 materials](#components-of-the-bank-and-shrub-atlases) below. | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The colour and OpenGL normal are byte copies of the verified ZIP members. Both the soil and cushions use them at existing moss sites. |
+| Regen | Offline `Regen-Shelters-Undergrowth-20261204/exports/`, checked against `exports/SHA256SUMS.txt`. See the pack's `reports/PROVENANCE-AND-LICENCES.md` and `REGEN-SHELTERS-UNDERGROWTH-REPORT.md` | Original CCF under the commercial grant, owner approved and locked on 4 December 2026. B10 uses only the active and expired tree shelters and their wood atlas. The shelter look is generic, not a specific maker's product. The pack's sapling models were not imported, because the walk reuses the existing CCF oak and beech saplings. No EcoViz, commercial or AI-generated input. |
+| Rough Wood | [Poly Haven, Rough Wood](https://polyhaven.com/a/rough_wood), 2K maps downloaded on 4 December 2026 for the deadwood workshop and copied read-only into the Regen workshop | [Poly Haven licence](https://polyhaven.com/license) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). No attribution required. Regraded and resampled into the weathered-stake band of the Regen wood atlas. It is not imported as a separate file. |
 
 ### Starter pack and typography
 
@@ -143,6 +145,17 @@ All the following [ambientCG](https://docs.ambientcg.com/license/) inputs are [C
 | `Sitka/EarlySprays.png` | `Assets/ForestPrototype/Art/Trees/Sitka_Mature_01/Textures/Sitka_Needles_Albedo.png` | `69671f60e7a2483bdbc36f8724c527a23aa33a223a655b329336efbf9e920049` | CCF |
 
 The earlier needle layout uses the byte copy above, with coverage preserved at 0.35 on its own importer. The later and pruned displays reuse the original [plantation spray sheet](../../../Assets/ForestPrototype/Art/SitkaPlantation02/Textures/Sitka_NeedleSprigs_BaseColorAlpha.png) directly, SHA-256 `596f2393bcda13d450d632b0e7840d96795ff784a9fc52942627495182d5e0c6`. This is original CCF art under the same grant. The 0.38 cutout matches its existing mip setting. The individually modelled oak and beech leaves use their existing CCF colours with Unity’s built-in white texture for full coverage.
+
+### Tree shelter input files
+
+| Unity file below `Art/WoodlandUpgrade/` | Workshop file | SHA-256 of input | Source ID |
+| --- | --- | --- | --- |
+| `Shelters/tree_shelter_active.fbx` | `Regen-Shelters-Undergrowth-20261204/exports/glb/tree_shelter_active.glb` | `50e7ccb02fc845d9e28ba64f52841864bbb6dbbe2618c04fcb42c494aeb42b2b` | Regen |
+| `Shelters/tree_shelter_expired.fbx` | `Regen-Shelters-Undergrowth-20261204/exports/glb/tree_shelter_expired.glb` | `ddb68b30077dc779d9af810ad5304f58555ef75e71c979b4856f619667a8f9c3` | Regen |
+| `Shelters/ccf_regen_wood_albedo.jpg` | `Regen-Shelters-Undergrowth-20261204/exports/textures/ccf_regen_wood_albedo.jpg` | `88676ec0a653d40e70f9cc8555a67e13cd1444a1d49754772a398a7ce1d7c2d9` | Regen, Rough Wood |
+| `Shelters/ccf_regen_wood_normal.png` | `Regen-Shelters-Undergrowth-20261204/exports/textures/ccf_regen_wood_normal.png` | `636cc28be6f744e19c7b31b5a2f4648fef509b3f1970407d51eb7ebd80a0bed5` | Regen, Rough Wood |
+
+The two FBXs are format conversions made with [convert_workshop.py](../../../Tools/Build/Woodland/convert_workshop.py) in Blender 4.0.2. They keep 244 and 300 triangles. The two images are byte copies. `ShelterWood.mat` is a URP Lit material using both images with constant smoothness 0.3. The workshop's packed occlusion, roughness and metal map is not used. The prefabs `Resources/Woodland/ShelterActive.prefab` and `ShelterExpired.prefab` hold the converted meshes with no colliders. [ImportShelters.cs](../../../Tools/Build/Woodland/ImportShelters.cs) made the material and prefabs and was then removed from the project. Rough Wood source SHA-256 values are in the workshop's `textures/src/SOURCES.sha256`. The colour map is `0bd2b3195db9b54d55aa0f842801220ec5e1d389f5fc1e670b378bdaca3f8e7b` and the height map is `f41a9053cd5404e439edc6b2f901b322e9d6e43c1d775abfc7ae70439a96f522`.
 
 ### Opening painting
 

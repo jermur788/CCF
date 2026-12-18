@@ -1,0 +1,40 @@
+Year 9 of ma-1-mixed, rack 0 (Rack 1). Management state built by real engine actions:
+fell a 4 m gap, spot clear, plant and shelter 8 oak and beech, advance 8 years, plant 6 more (4 sheltered), advance 1 year.
+
+plantedSaplings in the rack snapshot (bridge 0f81f85):
+  PJ0003 SessileOak    x 19.76 z 17.84 height 2.644 m  shelter expired  (installed 1, expires 9)
+  PJ0004 EuropeanBeech x 19.65 z 16.34 height 2.956 m  shelter expired  (installed 1, expires 9)
+  PJ0010 EuropeanBeech x 22.12 z 14.22 height 0.806 m  shelter active  (installed 9, expires 17)
+  PJ0011 SessileOak    x 23.97 z 16.58 height 0.787 m  shelter none
+  PJ0012 EuropeanBeech x 22.85 z 19.36 height 0.796 m  shelter none
+  PJ0013 SessileOak    x 19.88 z 19.78 height 0.859 m  shelter active  (installed 9, expires 17)
+  PJ0014 SessileOak    x 20.05 z 12.60 height 0.683 m  shelter active  (installed 9, expires 17)
+
+Linux Player log, clean B10 build L34 (4c5d246):
+  CCF_RACK_SAPLING id=PJ0003 species=SessileOak x=19.757 z=17.840 ground=0.0055 heightM=2.644 shownM=2.644 shelter=expired
+  CCF_RACK_SAPLING id=PJ0004 species=EuropeanBeech x=19.651 z=16.344 ground=-0.0031 heightM=2.956 shownM=2.956 shelter=expired
+  CCF_RACK_SAPLING id=PJ0010 species=EuropeanBeech x=22.118 z=14.216 ground=0.0132 heightM=0.806 shownM=0.806 shelter=active
+  CCF_RACK_SAPLING id=PJ0011 species=SessileOak x=23.970 z=16.577 ground=0.0135 heightM=0.787 shownM=0.787 shelter=none
+  CCF_RACK_SAPLING id=PJ0012 species=EuropeanBeech x=22.852 z=19.360 ground=0.0139 heightM=0.796 shownM=0.796 shelter=none
+  CCF_RACK_SAPLING id=PJ0013 species=SessileOak x=19.882 z=19.784 ground=-0.0011 heightM=0.859 shownM=0.859 shelter=active
+  CCF_RACK_SAPLING id=PJ0014 species=SessileOak x=20.051 z=12.601 ground=-0.0090 heightM=0.683 shownM=0.683 shelter=active
+  CCF_BRIDGE_SAPLINGS oak=4 beech=3 active=3 expired=2 skipped=0
+
+Probe copy of B10 (diagnostic Player only), measured in the scene:
+  sapling PJ0003 stemBase 19.7573 -0.0145 17.8400 top 2.6293 width 2.5896x2.5597 tube 19.7573 0.0055 17.8400 colliders 0
+  view close clear True aimHit Management rack boundary bar [Rack 1 | No changes staged | Esc | Menu]
+  sapling PJ0004 stemBase 19.6512 -0.0231 16.3438 top 2.9326 width 1.2331x1.2708 tube 19.6512 -0.0031 16.3438 colliders 0
+  view close clear True aimHit Management rack boundary bar [Rack 1 | No changes staged | Esc | Menu]
+  sapling PJ0010 stemBase 22.1184 -0.0068 14.2162 top 0.7990 width 0.0986x0.1000 tube 22.1184 0.0132 14.2162 colliders 0
+  view close clear True aimHit Management rack boundary bar [Rack 1 | No changes staged | Esc | Menu]
+  sapling PJ0011 stemBase 23.9700 -0.0065 16.5766 top 0.7801 width 0.6046x0.6429 tube none colliders 0
+  view close clear True aimHit Management rack boundary bar [Rack 1 | No changes staged | Esc | Menu]
+  sapling PJ0012 stemBase 22.8516 -0.0061 19.3604 top 0.7901 width 0.3617x0.3633 tube none colliders 0
+  view close clear True aimHit Management rack boundary bar [Rack 1 | No changes staged | Esc | Menu]
+  sapling PJ0013 stemBase 19.8817 -0.0211 19.7838 top 0.8376 width 0.0975x0.1000 tube 19.8817 -0.0011 19.7838 colliders 0
+  view close clear True aimHit Management rack boundary bar [Rack 1 | No changes staged | Esc | Menu]
+  sapling PJ0014 stemBase 20.0514 -0.0290 12.6011 top 0.6543 width 0.1000x0.0939 tube 20.0514 -0.0090 12.6011 colliders 0
+  view close clear True aimHit Management rack boundary bar [Rack 1 | No changes staged | Esc | Menu]
+
+Stem base sits 0.02 m below the sampled floor. Height above base matches heightM. 0 colliders on every sapling and shelter.
+Every capture's aim ray hits only the floor and the bar shows no sapling entry.
