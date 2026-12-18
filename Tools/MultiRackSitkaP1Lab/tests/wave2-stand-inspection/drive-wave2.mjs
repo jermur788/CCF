@@ -3,6 +3,8 @@
 // sitkap1-ui process (own XDG_DATA_HOME, scratch fixture copy) through tests/tutorial-flow-fix/harness.mjs (imported, not
 // modified) and a fresh browser profile. The page launcher follows tests/stage1-playtest-polish/drive-stage1-polish.mjs.
 //
+//   With inspection hidden, verify that I and middle-click leave the bar closed. Keep the inspection-specific
+//   checks below for builds that expose it. The candidate, tutorial and free-play checks run in either case.
 //   W1 candidate rings: with Show Crop Candidates on, the stand draws the candidate ring layer and no 10 m spacing ring
 //      (the outer dashed ring) even on the tutorial Crop Tree step that used to ask for it; screenshot for the look.
 //   W2 tutorial: mark -> habitat -> Finish Rack 1 on real actions; inspection is optional.
@@ -129,8 +131,8 @@ const info = (label, data) => { current.info[label] = data; log(`INFO [${current
 
 function helpers(p) {
   const { cdp, js, wait, click, idle, mouse } = p;
-  const domStep = () => js(`document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') || null`);
-  const waitStep = (id, timeout = 30000) => wait(`document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') === ${S(id)}`, 'step ' + id, timeout);
+  const domStep = () => js(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') || null`);
+  const waitStep = (id, timeout = 30000) => wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === ${S(id)}`, 'step ' + id, timeout);
   const highlight = () => js(`[...document.querySelectorAll('[data-next-action]')].map((n) => n.id ? '#' + n.id
     : n.getAttribute('data-pane-button') ? 'tab:' + n.getAttribute('data-pane-button') : n.localName)`);
   async function key(keyName, { code, shift = false, vk } = {}) {
@@ -142,8 +144,8 @@ function helpers(p) {
     await pause(120);
   }
   const cardFit = () => js(`(() => { const d = document.getElementById('tutorial-dock').getBoundingClientRect(), b = document.getElementById('learn-step');
-    const step = b.querySelector('[data-tutorial-step]');
-    return { step: step && step.getAttribute('data-tutorial-step'), bottom: Math.round(d.bottom), height: Math.round(d.height),
+    const step = b.querySelector('[data-tutorial-step-id]');
+    return { step: step && step.getAttribute('data-tutorial-step-id'), bottom: Math.round(d.bottom), height: Math.round(d.height),
       scrollsBy: Math.max(0, b.scrollHeight - b.clientHeight), inViewport: d.top >= 0 && d.bottom <= innerHeight }; })()`);
   const continueStep = async (from, to) => { await waitStep(from); await click('#tutorial-continue'); await waitStep(to); await idle(); await pause(200); };
   const inspection = () => js(`(async () => { const d = ${DIAG}; const st = ${STORE}; const ci = d ? d.cropInspection : null;
@@ -187,6 +189,18 @@ async function createFourRackWoodland(js) {
   return made;
 }
 
+async function checkHiddenInspection(p, h, point) {
+  const hidden = async () => {
+    const state = await h.inspection();
+    return !state.active && !state.barShown && !state.pageOpen && await p.js("!document.getElementById('crop-inspect-open').checkVisibility()");
+  };
+  check('W3', await hidden(), 'Inspect in the stand stays hidden');
+  await h.key('i', { code: 'KeyI', vk: 73 });
+  check('W3', await hidden(), 'I keeps inspection closed');
+  await p.mouse(point, 'middle');
+  check('W4', await hidden(), 'Middle-click keeps inspection closed');
+}
+
 async function task2Checks(p, url) {
   const h = helpers(p);
   const { js, wait, click, idle } = p;
@@ -197,7 +211,7 @@ async function task2Checks(p, url) {
     'opening screen after creating the woodland', 30000);
   if (await js(`document.getElementById('intro-screen').open`)) {
     for (const selector of ['[data-intro-page="0"] [data-intro-next]', '[data-intro-page="1"] [data-intro-next]',
-      '[data-intro-page="2"] [data-intro-next]', '[data-intro-page="3"] [data-intro-begin]']) await click(selector);
+      '[data-intro-page="2"] [data-intro-begin]']) await click(selector);
   }
   if (await js(`!document.getElementById('start-menu').hidden`)) await h.key('Escape', { vk: 27 });
   await wait(`(async () => { const m = ${STORE}; return m.state.woodlandChosen && m.state.view?.areas.length === 4 && (${DIAG})?.mounted; })()`,
@@ -218,6 +232,13 @@ async function task2Checks(p, url) {
   const waitInspection = (id) => wait(`(async () => { const d = ${DIAG};
     return d.cropInspection.phase === 'open' && d.cropInspection.cropTreeId === ${S(id)}; })()`, 'inspection open on ' + id, 45000);
   const plain = await pickableTree(ids.rack);
+  if (!await js(`(async () => (${STORE}).STAND_INSPECTION_ENABLED)()`)) {
+    await p.mouse(plain.point, 'left');
+    await wait(`(async () => (${STORE}).selectedId() === ${S(plain.id)})()`, 'plain tree selected');
+    await checkHiddenInspection(p, h, plain.point);
+    check('T2', p.problems().length === 0, 'no page errors', p.problems());
+    return;
+  }
   await p.mouse(plain.point, 'middle');
   await waitInspection(plain.id);
   let ins = await h.inspection();
@@ -346,10 +367,10 @@ async function runViewport(scratch, width, height) {
     await wait(`document.getElementById('intro-screen').open`, 'painted introduction', 30000);
     await click('[data-intro-page="0"] [data-intro-next]');
     await click('[data-intro-page="1"] [data-intro-next]');
-    await click('[data-intro-page="2"] [data-intro-next]');
-    await click('[data-intro-page="3"] [data-intro-begin]');
+    await click('[data-intro-page="2"] [data-intro-begin]');
     await wait(`!document.getElementById('start-menu').hidden`, 'Starting Menu', 10000);
     await click('#start-guided');
+    await click('[data-briefing-begin]');
     await wait(`!document.documentElement.classList.contains('busy') && document.getElementById('year-value').textContent === '0'`, 'starter woodland', 60000);
     await h.waitStep('camera');
     await wait("document.querySelector('.view25d-canvas') && !document.querySelector('.view25d-veil')", 'stand revealed', 60000);
@@ -435,158 +456,166 @@ async function runViewport(scratch, width, height) {
     const cropPointForInspect = await until(() => h.treePoint(areaId, cropId), 'Crop Tree on screen for inspect', 15000);
     await p.mouse(cropPointForInspect, 'left');
     await wait(`(async () => (${STORE}).selectedId() === ${S(cropId)})()`, 'Crop Tree re-selected', 15000);
-    await wait(`!document.getElementById('crop-inspect-open').hidden`, 'Inspect in the stand button shown', 15000);
-    // ---- W3 I opens the inspection; the page stays live --------------------------------------------------------------------
-    await h.key('i', { code: 'KeyI', vk: 73 });
-    await wait(`(async () => { const d = ${DIAG}; return d.cropInspection.active && d.cropInspection.phase === 'open'; })()`, 'inspection open after I', 20000);
-    let ins = await h.inspection();
-    check('W3', ins.active && ins.barShown && ins.pageOpen && ins.treeId === cropId, 'I opens the Stand Inspection on the selected Crop Tree', ins);
-    check('W2', await js(`(() => {
-      const c = document.getElementById('branch-controls');
-      const b = c.getBoundingClientRect(), dock = document.getElementById('tutorial-dock').getBoundingClientRect();
-      return b.width > 0 && b.bottom <= innerHeight && c.scrollHeight === c.clientHeight &&
-        (b.left >= dock.right || b.top >= dock.bottom || b.right <= dock.left);
-    })()`), 'inspection controls fit without scrolling and clear the lesson');
-    check('W3', ins.inert === 0, 'nothing on the page is inert while the inspection is open', ins);
-    check('W2', (await h.domStep()) === 'rack1-framework' && await js(`(async () => {
-      const ci = (${DIAG}).cropInspection;
-      return ci.blowUp === 1 && ci.layer.clarity.movedTrees === 0 && ci.neighbourRadiusM === 8;
-    })()`), 'optional inspection opens at true positions and keeps the tutorial step');
-    const key = await js(`(async () => {
-      const t = await import(new URL('multi/map/view25d/turntable.js', location.href).href);
-      const d = ${DIAG};
-      const key = document.getElementById('stand-inspection-ring-key');
-      const b = key.getBoundingClientRect();
-      const names = [...key.querySelectorAll('li')].map((li) => ({ label: li.textContent, colour: li.querySelector('circle')?.getAttribute('stroke') }));
-      return { names, matches: names.every((n) => t.STAND_INSPECTION_RING_LEGEND.some((e) => e.label === n.label && e.colour === n.colour)),
-        visible: key.checkVisibility() && b.width > 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight,
-        crop: names.some((n) => n.label === 'Crop Tree'), rivals: names.some((n) => /^Rival /.test(n.label)),
-        badges: d.management.competitorBadges.map((r) => r.rank),
-        outlines: document.querySelectorAll('[data-rim]').length }; })()`);
-    check('T2', key.visible && key.matches && key.crop && key.rivals && key.badges.join(',') === '1,2,3,4,5' && key.outlines === 0,
-      'the visible key matches the solid floor rings, the five rank badges remain, and the crown outlines are gone', key);
-    await keepShot('inspection-open-via-I');
-    // Keep the lesson open while measuring the hover box, including at the narrow viewport.
-    if (width === 1280) await click('#tutorial-dock-toggle');
-    const rival = await js(`(async () => {
-      const d = ${DIAG}, st = ${STORE};
-      const t = st.treeIn(st.state.areaId, d.management.competitorBadges[0].treeId);
-      return d.projectWorldToClient(t.xm, (t.elevationM || 0) + 2.5, t.zm);
-    })()`);
-    await p.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rival.clientX, y: rival.clientY });
-    await pause(300);
-    const hoverClear = await js(`(() => {
-      const box = document.querySelector('[data-readout] rect')?.getBoundingClientRect();
-      return Boolean(box && document.querySelector('[data-readout]').textContent.includes('Rival') &&
-        box.bottom <= innerHeight && [...document.querySelectorAll('#tutorial-dock,#branch-controls,#side,#crop-inspect-bar,#stand-inspection-ring-key,#woodland-minimap,#tools-rail,.ov-top-centre > *')]
-          .every(el => {
-            const b = el.getBoundingClientRect();
-            return !b.width || !b.height || box.left >= b.right || box.right <= b.left || box.top >= b.bottom || box.bottom <= b.top;
-          }));
-    })()`);
-    check('W3', hoverClear, 'rival details clear the open lesson, controls and stand overlays');
-    await keepShot('inspection-lesson-hover');
-    if (width === 1280) await click('#tutorial-dock-toggle');
-    const pendingBefore = await js(`(async () => (${STORE}).state.view.pending.length)()`);
-    await click('#competition-content input[data-draft]:not(:disabled)');
-    await pause(400);
-    // ---- R3 (Repair 1, F-07) the centred inspection bar covers none of the top-centre pills -------------------------------
-    const overlap = await js(`(() => { const bar = document.getElementById('crop-inspect-bar').getBoundingClientRect();
-      const pills = [...document.querySelectorAll('.ov-top-centre > *')].filter((n) => !n.hidden && n.getClientRects().length)
-        .map((n) => { const r = n.getBoundingClientRect(); return { id: n.id || n.className, text: n.textContent.trim().slice(0, 60),
-          rect: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)],
-          hit: r.left < bar.right && r.right > bar.left && r.top < bar.bottom && r.bottom > bar.top }; });
-      return { bar: [Math.round(bar.left), Math.round(bar.top), Math.round(bar.right), Math.round(bar.bottom)], pills }; })()`);
-    info('inspection bar vs top-centre pills', overlap);
-    check('R3', overlap.pills.length > 0 && overlap.pills.every((q) => !q.hit),
-      'the inspection bar overlaps none of the top-centre pills (the Reference / draft choices pill is shown)', overlap);
-    await click('#add-button');
-    await idle();
-    await wait(`(async () => (${STORE}).state.view.pending.length === ${pendingBefore + 1})()`, 'second competitor added inside inspection', 20000);
-    const pending = await js(`(async () => (${STORE}).state.view.pending.length)()`);
-    ins = await h.inspection();
-    check('W3', pending === pendingBefore + 1 && ins.active && ins.barShown && ins.treeId === cropId,
-      'a competitor tick and Add to Fell plan work inside the inspection, which stays open', { pendingBefore, pending, ins });
-    await keepShot('inspection-after-add-to-fell-plan');
-    await h.armExitTimer();
-    await h.key('Escape', { code: 'Escape', vk: 27 });
-    ins = await h.inspection();
-    const escLag = await h.exitLagMs();
-    check('W3', !ins.active && !ins.barShown && !ins.pageOpen && escLag !== null && escLag < 50,
-      'one Esc ends the inspection at once (bar hidden within the key task, renderer inactive)', { ins, escLagMs: escLag });
-
-    await click('#zoom-fit');
-    const habitatPoint = await until(() => h.treePoint(areaId, habitatId), 'Habitat Tree on screen', 15000);
-    await p.mouse(habitatPoint, 'left');
-    await wait(`(async () => (${STORE}).selectedId() === ${S(habitatId)})()`, 'Habitat Tree selected', 15000);
-    await click('#crop-inspect-open');
-    await wait(`(async () => (${DIAG}).cropInspection.phase === 'open')()`, 'inspection open on Habitat Tree', 20000);
-    const habitat = await h.inspection();
-    check('T2', habitat.active && habitat.treeId === habitatId &&
-      await js(`document.getElementById('crop-inspect-subject').textContent.startsWith('Habitat Tree ')`),
-      'the Tree Inspector button opens Stand Inspection on the Habitat Tree', habitat);
-    await h.key('Escape', { vk: 27 });
-    await click('#zoom-fit');
-
-    // ---- R2 (Repair 1, F-02) middle click on an unselected tree that is not a Crop Tree -----------------------------------
-    const plain = await js(`(async () => { const st = ${STORE}; const a = st.state.view.areas.find((x) => x.areaId === ${S(areaId)});
-      const pend = new Set(st.state.view.pending.map((o) => o.treeId));
-      return a.trees.filter((t) => t.isLiving && t.treeId !== st.selectedId() && !a.cropTreeIds.includes(t.treeId) && !(a.habitatTreeIds || []).includes(t.treeId) && !pend.has(t.treeId) && t.heightM > 8)
-        .map((t) => t.treeId); })()`);
-    let plainTarget = null;
-    for (const id of plain.slice(0, 40)) { const pt = await h.treePoint(areaId, id); if (pt) { plainTarget = { id, pt }; break; } }
-    if (check('R2', Boolean(plainTarget), 'found an unselected tree that is not a Crop Tree on screen', plainTarget)) {
-      await p.mouse(plainTarget.pt, 'middle');
-      await wait(`(async () => (${DIAG}).cropInspection.phase === 'open')()`, 'inspection open on the unmarked tree', 20000);
-      ins = await h.inspection();
-      check('R2', ins.active && ins.barShown && ins.treeId === plainTarget.id && ins.selected === plainTarget.id,
-        'middle-click selects and inspects a living unmarked tree', ins);
-      await h.key('Escape', { vk: 27 });
+    if (!await js(`(async () => (${STORE}).STAND_INSPECTION_ENABLED)()`)) {
+      await checkHiddenInspection(p, h, cropPointForInspect);
+      if (REPAIR1_ONLY) {
+        check('W0', p.problems().length === 0, 'no page errors', p.problems());
+        return;
+      }
+    } else {
+      await wait(`!document.getElementById('crop-inspect-open').hidden`, 'Inspect in the stand button shown', 15000);
+      // ---- W3 I opens the inspection; the page stays live --------------------------------------------------------------------
       await h.key('i', { code: 'KeyI', vk: 73 });
-      await wait(`(async () => (${DIAG}).cropInspection.phase === 'open')()`, 'unmarked tree inspected with I', 20000);
+      await wait(`(async () => { const d = ${DIAG}; return d.cropInspection.active && d.cropInspection.phase === 'open'; })()`, 'inspection open after I', 20000);
+      let ins = await h.inspection();
+      check('W3', ins.active && ins.barShown && ins.pageOpen && ins.treeId === cropId, 'I opens the Stand Inspection on the selected Crop Tree', ins);
+      check('W2', await js(`(() => {
+        const c = document.getElementById('branch-controls');
+        const b = c.getBoundingClientRect(), dock = document.getElementById('tutorial-dock').getBoundingClientRect();
+        return b.width > 0 && b.bottom <= innerHeight && c.scrollHeight === c.clientHeight &&
+          (b.left >= dock.right || b.top >= dock.bottom || b.right <= dock.left);
+      })()`), 'inspection controls fit without scrolling and clear the lesson');
+      check('W3', ins.inert === 0, 'nothing on the page is inert while the inspection is open', ins);
+      check('W2', (await h.domStep()) === 'rack1-framework' && await js(`(async () => {
+        const ci = (${DIAG}).cropInspection;
+        return ci.blowUp === 1 && ci.layer.clarity.movedTrees === 0 && ci.neighbourRadiusM === 8;
+      })()`), 'optional inspection opens at true positions and keeps the tutorial step');
+      const key = await js(`(async () => {
+        const t = await import(new URL('multi/map/view25d/turntable.js', location.href).href);
+        const d = ${DIAG};
+        const key = document.getElementById('stand-inspection-ring-key');
+        const b = key.getBoundingClientRect();
+        const names = [...key.querySelectorAll('li')].map((li) => ({ label: li.textContent, colour: li.querySelector('circle')?.getAttribute('stroke') }));
+        return { names, matches: names.every((n) => t.STAND_INSPECTION_RING_LEGEND.some((e) => e.label === n.label && e.colour === n.colour)),
+          visible: key.checkVisibility() && b.width > 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight,
+          crop: names.some((n) => n.label === 'Crop Tree'), rivals: names.some((n) => /^Rival /.test(n.label)),
+          badges: d.management.competitorBadges.map((r) => r.rank),
+          outlines: document.querySelectorAll('[data-rim]').length }; })()`);
+      check('T2', key.visible && key.matches && key.crop && key.rivals && key.badges.join(',') === '1,2,3,4,5' && key.outlines === 0,
+        'the visible key matches the solid floor rings, the five rank badges remain, and the crown outlines are gone', key);
+      await keepShot('inspection-open-via-I');
+      // Keep the lesson open while measuring the hover box, including at the narrow viewport.
+      if (width === 1280) await click('#tutorial-dock-toggle');
+      const rival = await js(`(async () => {
+        const d = ${DIAG}, st = ${STORE};
+        const t = st.treeIn(st.state.areaId, d.management.competitorBadges[0].treeId);
+        return d.projectWorldToClient(t.xm, (t.elevationM || 0) + 2.5, t.zm);
+      })()`);
+      await p.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rival.clientX, y: rival.clientY });
+      await pause(300);
+      const hoverClear = await js(`(() => {
+        const box = document.querySelector('[data-readout] rect')?.getBoundingClientRect();
+        return Boolean(box && document.querySelector('[data-readout]').textContent.includes('Rival') &&
+          box.bottom <= innerHeight && [...document.querySelectorAll('#tutorial-dock,#branch-controls,#side,#crop-inspect-bar,#stand-inspection-ring-key,#woodland-minimap,#tools-rail,.ov-top-centre > *')]
+            .every(el => {
+              const b = el.getBoundingClientRect();
+              return !b.width || !b.height || box.left >= b.right || box.right <= b.left || box.top >= b.bottom || box.bottom <= b.top;
+            }));
+      })()`);
+      check('W3', hoverClear, 'rival details clear the open lesson, controls and stand overlays');
+      await keepShot('inspection-lesson-hover');
+      if (width === 1280) await click('#tutorial-dock-toggle');
+      const pendingBefore = await js(`(async () => (${STORE}).state.view.pending.length)()`);
+      await click('#competition-content input[data-draft]:not(:disabled)');
+      await pause(400);
+      // ---- R3 (Repair 1, F-07) the centred inspection bar covers none of the top-centre pills -------------------------------
+      const overlap = await js(`(() => { const bar = document.getElementById('crop-inspect-bar').getBoundingClientRect();
+        const pills = [...document.querySelectorAll('.ov-top-centre > *')].filter((n) => !n.hidden && n.getClientRects().length)
+          .map((n) => { const r = n.getBoundingClientRect(); return { id: n.id || n.className, text: n.textContent.trim().slice(0, 60),
+            rect: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)],
+            hit: r.left < bar.right && r.right > bar.left && r.top < bar.bottom && r.bottom > bar.top }; });
+        return { bar: [Math.round(bar.left), Math.round(bar.top), Math.round(bar.right), Math.round(bar.bottom)], pills }; })()`);
+      info('inspection bar vs top-centre pills', overlap);
+      check('R3', overlap.pills.length > 0 && overlap.pills.every((q) => !q.hit),
+        'the inspection bar overlaps none of the top-centre pills (the Reference / draft choices pill is shown)', overlap);
+      await click('#add-button');
+      await idle();
+      await wait(`(async () => (${STORE}).state.view.pending.length === ${pendingBefore + 1})()`, 'second competitor added inside inspection', 20000);
+      const pending = await js(`(async () => (${STORE}).state.view.pending.length)()`);
       ins = await h.inspection();
-      check('T2', ins.active && ins.treeId === plainTarget.id, 'I inspects the same unmarked tree', ins);
+      check('W3', pending === pendingBefore + 1 && ins.active && ins.barShown && ins.treeId === cropId,
+        'a competitor tick and Add to Fell plan work inside the inspection, which stays open', { pendingBefore, pending, ins });
+      await keepShot('inspection-after-add-to-fell-plan');
+      await h.armExitTimer();
+      await h.key('Escape', { code: 'Escape', vk: 27 });
+      ins = await h.inspection();
+      const escLag = await h.exitLagMs();
+      check('W3', !ins.active && !ins.barShown && !ins.pageOpen && escLag !== null && escLag < 50,
+        'one Esc ends the inspection at once (bar hidden within the key task, renderer inactive)', { ins, escLagMs: escLag });
+
+      await click('#zoom-fit');
+      const habitatPoint = await until(() => h.treePoint(areaId, habitatId), 'Habitat Tree on screen', 15000);
+      await p.mouse(habitatPoint, 'left');
+      await wait(`(async () => (${STORE}).selectedId() === ${S(habitatId)})()`, 'Habitat Tree selected', 15000);
+      await click('#crop-inspect-open');
+      await wait(`(async () => (${DIAG}).cropInspection.phase === 'open')()`, 'inspection open on Habitat Tree', 20000);
+      const habitat = await h.inspection();
+      check('T2', habitat.active && habitat.treeId === habitatId &&
+        await js(`document.getElementById('crop-inspect-subject').textContent.startsWith('Habitat Tree ')`),
+        'the Tree Inspector button opens Stand Inspection on the Habitat Tree', habitat);
       await h.key('Escape', { vk: 27 });
       await click('#zoom-fit');
-    }
-    if (REPAIR1_ONLY) {
-      const problemsR1 = p.problems();
-      check('W0', problemsR1.length === 0, 'zero console errors, exceptions, CSP violations, 404s or 5xx (repair run)', problemsR1.slice(0, 10));
-      return;
-    }
 
-    // ---- W4 middle click opens; Close ends with one click -----------------------------------------------------------------
-    const point = await until(() => h.treePoint(areaId, cropId), 'Crop Tree on screen', 15000);
-    const scrollBefore = await js(`[scrollX, scrollY, document.scrollingElement.scrollTop]`);
-    await p.mouse(point, 'middle');
-    await wait(`(async () => { const d = ${DIAG}; return d.cropInspection.active; })()`, 'inspection open after middle click', 20000);
-    ins = await h.inspection();
-    const middle = await js(`(async () => (${DIAG}).middleInspect)()`);
-    const scrollAfter = await js(`[scrollX, scrollY, document.scrollingElement.scrollTop]`);
-    check('W4', ins.active && ins.treeId === cropId && middle.lastOutcome === 'requested' && S(scrollBefore) === S(scrollAfter),
-      'a middle click on the Crop Tree opens the inspection; the page does not scroll', { ins, middle, scrollBefore, scrollAfter });
-    await keepShot('inspection-open-via-middle-click');
-    await h.armExitTimer();
-    await click('#crop-inspect-close');
-    ins = await h.inspection();
-    const closeLag = await h.exitLagMs();
-    check('W4', !ins.active && !ins.barShown && closeLag !== null && closeLag < 50, 'one click on Close ends the inspection at once', { ins, closeLagMs: closeLag });
+      // ---- R2 (Repair 1, F-02) middle click on an unselected tree that is not a Crop Tree -----------------------------------
+      const plain = await js(`(async () => { const st = ${STORE}; const a = st.state.view.areas.find((x) => x.areaId === ${S(areaId)});
+        const pend = new Set(st.state.view.pending.map((o) => o.treeId));
+        return a.trees.filter((t) => t.isLiving && t.treeId !== st.selectedId() && !a.cropTreeIds.includes(t.treeId) && !(a.habitatTreeIds || []).includes(t.treeId) && !pend.has(t.treeId) && t.heightM > 8)
+          .map((t) => t.treeId); })()`);
+      let plainTarget = null;
+      for (const id of plain.slice(0, 40)) { const pt = await h.treePoint(areaId, id); if (pt) { plainTarget = { id, pt }; break; } }
+      if (check('R2', Boolean(plainTarget), 'found an unselected tree that is not a Crop Tree on screen', plainTarget)) {
+        await p.mouse(plainTarget.pt, 'middle');
+        await wait(`(async () => (${DIAG}).cropInspection.phase === 'open')()`, 'inspection open on the unmarked tree', 20000);
+        ins = await h.inspection();
+        check('R2', ins.active && ins.barShown && ins.treeId === plainTarget.id && ins.selected === plainTarget.id,
+          'middle-click selects and inspects a living unmarked tree', ins);
+        await h.key('Escape', { vk: 27 });
+        await h.key('i', { code: 'KeyI', vk: 73 });
+        await wait(`(async () => (${DIAG}).cropInspection.phase === 'open')()`, 'unmarked tree inspected with I', 20000);
+        ins = await h.inspection();
+        check('T2', ins.active && ins.treeId === plainTarget.id, 'I inspects the same unmarked tree', ins);
+        await h.key('Escape', { vk: 27 });
+        await click('#zoom-fit');
+      }
+      if (REPAIR1_ONLY) {
+        const problemsR1 = p.problems();
+        check('W0', problemsR1.length === 0, 'zero console errors, exceptions, CSP violations, 404s or 5xx (repair run)', problemsR1.slice(0, 10));
+        return;
+      }
 
-    // ---- W5 a workspace button and a camera button inside the inspection -------------------------------------------------
-    await p.mouse(await until(() => h.treePoint(areaId, cropId), 'Crop Tree on screen after close', 15000), 'middle');
-    await wait(`(async () => (${DIAG}).cropInspection.active)()`, 'inspection open again', 20000);
-    await click('[data-pane-button="plan"]');
-    await pause(300);
-    const pane = await js(`document.getElementById('side').getAttribute('data-pane')`);
-    ins = await h.inspection();
-    check('W5', pane === 'plan' && ins.active, 'the Work Plan tab works inside the inspection and the inspection stays open', { pane, ins });
-    await click('[data-pane-button="tree"]');
-    const camBefore = await js(`(async () => (${DIAG}).camera.target)()`);
-    await h.armExitTimer();
-    await click('#zoom-fit');
-    ins = await h.inspection();
-    const fitLag = await h.exitLagMs();
-    check('W5', !ins.active && !ins.barShown && fitLag !== null && fitLag < 50, 'one click on Fit ends the inspection at once and returns to the stand view', { ins, fitLagMs: fitLag, camBefore });
+      // ---- W4 middle click opens; Close ends with one click -----------------------------------------------------------------
+      const point = await until(() => h.treePoint(areaId, cropId), 'Crop Tree on screen', 15000);
+      const scrollBefore = await js(`[scrollX, scrollY, document.scrollingElement.scrollTop]`);
+      await p.mouse(point, 'middle');
+      await wait(`(async () => { const d = ${DIAG}; return d.cropInspection.active; })()`, 'inspection open after middle click', 20000);
+      ins = await h.inspection();
+      const middle = await js(`(async () => (${DIAG}).middleInspect)()`);
+      const scrollAfter = await js(`[scrollX, scrollY, document.scrollingElement.scrollTop]`);
+      check('W4', ins.active && ins.treeId === cropId && middle.lastOutcome === 'requested' && S(scrollBefore) === S(scrollAfter),
+        'a middle click on the Crop Tree opens the inspection; the page does not scroll', { ins, middle, scrollBefore, scrollAfter });
+      await keepShot('inspection-open-via-middle-click');
+      await h.armExitTimer();
+      await click('#crop-inspect-close');
+      ins = await h.inspection();
+      const closeLag = await h.exitLagMs();
+      check('W4', !ins.active && !ins.barShown && closeLag !== null && closeLag < 50, 'one click on Close ends the inspection at once', { ins, closeLagMs: closeLag });
+
+      // ---- W5 a workspace button and a camera button inside the inspection -------------------------------------------------
+      await p.mouse(await until(() => h.treePoint(areaId, cropId), 'Crop Tree on screen after close', 15000), 'middle');
+      await wait(`(async () => (${DIAG}).cropInspection.active)()`, 'inspection open again', 20000);
+      await click('[data-pane-button="plan"]');
+      await pause(300);
+      const pane = await js(`document.getElementById('side').getAttribute('data-pane')`);
+      ins = await h.inspection();
+      check('W5', pane === 'plan' && ins.active, 'the Work Plan tab works inside the inspection and the inspection stays open', { pane, ins });
+      await click('[data-pane-button="tree"]');
+      const camBefore = await js(`(async () => (${DIAG}).camera.target)()`);
+      await h.armExitTimer();
+      await click('#zoom-fit');
+      ins = await h.inspection();
+      const fitLag = await h.exitLagMs();
+      check('W5', !ins.active && !ins.barShown && fitLag !== null && fitLag < 50, 'one click on Fit ends the inspection at once and returns to the stand view', { ins, fitLagMs: fitLag, camBefore });
+    }
 
     // Right-click follows the active candidate type. Leave the Habitat overlay before testing Crop.
     if (await js(`(async () => (${STORE}).state.candidateFilter.habitat)()`)) {
@@ -617,7 +646,7 @@ async function runViewport(scratch, width, height) {
       if (racks.loaded === 4) {
         // The reload may paint the introduction again: step through it so the screenshot shows the stand.
         if (await js(`Boolean(document.getElementById('intro-screen').open)`)) {
-          for (const sel of ['[data-intro-page="0"] [data-intro-next]', '[data-intro-page="1"] [data-intro-next]', '[data-intro-page="2"] [data-intro-next]', '[data-intro-page="3"] [data-intro-begin]']) await click(sel);
+          for (const sel of ['[data-intro-page="0"] [data-intro-next]', '[data-intro-page="1"] [data-intro-next]', '[data-intro-page="2"] [data-intro-begin]']) await click(sel);
         }
         if (await js(`!document.getElementById('start-menu').hidden`).catch(() => false)) await h.key('Escape', { code: 'Escape', vk: 27 });
         await idle();
