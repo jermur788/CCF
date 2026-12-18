@@ -60,6 +60,14 @@ async function audit(p) {
       if (id('woodland-economy').checked !== ${money}) id('woodland-economy').click();
     })()`);
     await wait("!id('woodland-create').disabled && document.querySelectorAll('.cwb-rack').length === " + (racks - 1), 'current preview');
+    const previewAligned = await js(`(() => {
+      const racks = [...document.querySelectorAll('.cwb-lane-outline')].map(e => e.getBBox());
+      return [...document.querySelectorAll('.cwb-rack')].every((e,i) => {
+        const b = e.getBBox(), y = b.y + b.height / 2;
+        return b.x === 0 && b.width === ${w} && Math.abs(b.height - 4) < 0.0001 &&
+          Math.abs(y - racks[i].y) < 0.0001 && Math.abs(y - racks[i+1].y - racks[i+1].height) < 0.0001;
+      });
+    })()`);
     await click('#woodland-create');
     if (await js("!id('woodland-confirm-box').hidden")) await click('#woodland-confirm-discard');
     await wait(`s.view.sessionId !== '${old}' && !id('woodland-dialog').open && id('start-menu').hidden && diag()?.species?.length && !document.querySelector('.view25d-veil')`, 'drawn stand', 60000);
@@ -69,17 +77,23 @@ async function audit(p) {
       const entrance = layout.perimeter.entrance;
       const outside = layout.trees.every(t=>t.xM<0 || t.zM<0 || t.xM>${w} || t.zM>${length});
       const gatewayClear = entrance.stemsInside === 0 && layout.trees.every(t=>
-        Math.abs(t.xM - a.gateway.centre.x) >= entrance.clearWidthM/2 + 0.5 || t.zM>=0 || t.zM <= -(layout.perimeter.offsetM+4));
+        Math.abs(t.zM - a.gateway.centre.y) >= entrance.clearWidthM/2 + 0.5 || t.xM>=0 || t.xM <= -(layout.perimeter.offsetM+4));
+      const gate = d.surround.perimeterHedge.entrance, strip = a.extractionCorridors[a.gateway.corridorIndex];
       return { outside, gatewayClear, species: d.species.map(t=>t.speciesId).sort(), paths:d.species.map(t=>t.renderPath),
         racks:s.view.areas.length, money:s.economyEnabled, strips:d.surround.rackStrips,
-        gate:d.surround.perimeterHedge.entrance.centre?.xM, entrance:a.gateway.centre.x,
+        aligned:gate.axis.x === -1 && gate.axis.z === 0 && gate.centre.xM < 0 && gate.centre.zM === a.gateway.centre.y &&
+          gate.rackEnd.xM === 0 && gate.rackEnd.zM === gate.centre.zM &&
+          Math.abs(gate.centre.zM - strip.southZM - 2) < 1e-8 && d.surround.rackStrips.entranceCorridor === strip.corridorId,
         bank:d.hedgerowBanks.groundContact, trees:d.hedgerowTrees.bySpecies, drawn:d.hedgerowBanks.drawn,
-        clear:a.extractionCorridors.every(c=> c.widthM === 4 && s.view.areas.every(r=>r.trees.every(t=>t.xm<c.westXM||t.xm>c.eastXM))) };
+        clear:a.extractionCorridors.every((c,i)=> c.widthM === 4 && c.westXM === 0 && c.eastXM === ${w} &&
+          Math.abs(c.southZM + 2 - Math.max(...s.view.areas[i].polygon.map(p=>p.zm))) < 1e-8 &&
+          Math.abs(c.northZM - 2 - Math.min(...s.view.areas[i+1].polygon.map(p=>p.zm))) < 1e-8 &&
+          s.view.areas.every(r=>r.trees.every(t=>t.zm<c.southZM||t.zm>c.northZM))) };
     })()`);
     console.log(JSON.stringify(result));
     check(result.racks === racks && result.money === money && JSON.stringify(result.species) === JSON.stringify(index < 0 ? [...species].sort() : [species[index]]) &&
       !result.paths.includes('hidden'), (species[index] || 'six-species mix') + ' rendered, Money ' + money);
-    check(result.strips?.strips === racks - 1 && result.strips.entranceCorridor && result.gatewayClear && result.clear && result.entrance === result.gate, racks + ' racks clear and gate aligned');
+    check(result.strips?.strips === racks - 1 && result.strips.entranceCorridor && result.gatewayClear && result.clear && result.aligned && previewAligned, racks + ' racks clear and gate aligned');
     check(result.outside && result.drawn && result.trees.hawthorn > 0 && result.bank.floatMaxM === 0 && result.bank.buryMaxM <= result.bank.skirtDepthM, 'grounded banks and hawthorn');
     check(await fits(), 'page fits');
     if (index < 0 || racks !== 3) await shot(racks + '-racks');
@@ -94,14 +108,14 @@ async function audit(p) {
     await wait('!s.busy && s.economyEnabled === ' + money);
     check(await js("s.recipe?.speciesMix === 'CustomWoodland' && diag().surround.rackStrips?.strips === 1"), '2-rack Money reset retains recipe and layout');
   }
-  for (const i of [0, 2, 3, 4, 5]) await create(i, 3, 45, 40);
+  for (const i of [0, 2, 3, 4, 5]) await create(i, 3, 45, 50);
   console.log('covered', await js('[...covered]'));
   check(await js('!flashes.length && covered.has("sitka-spruce") && covered.has("scots-pine")'), 'both lazy packs covered on every pending frame');
   for (const n of [3, 5]) {
-    await create(-1, n, n * 16, 50, n === 5);
+    await create(-1, n, n * 16, n === 5 ? 70 : 50, n === 5);
     await controls(p, n);
   }
-  await create(-1, 8, 112, 40);
+  await create(-1, 8, 40, 112);
   await click('#menu-open');
   await click('#woodland-open');
   check(await js("id('demo1-body').checkVisibility()"), 'return from 8 racks');

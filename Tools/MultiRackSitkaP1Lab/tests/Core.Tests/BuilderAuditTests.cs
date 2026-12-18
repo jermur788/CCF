@@ -12,18 +12,22 @@ internal static class BuilderAuditTests
             T.Add($"Builder seating: {racks} racks seed {seed}", () => CheckSeats(Recipe(80, racks, seed)));
         foreach (int racks in new[] { 2, 3, 5, 8 })
             T.Add($"Builder clearance: {racks} racks", () => CheckClearance(racks));
+        T.Add("Builder clearance: wide shallow racks stay planted", () =>
+            T.True(!Recipe(112, 8, 26, depth: 40).CanClearCustomRacks, "5 m deep"));
+        T.Add("Builder clearance: narrow long field qualifies", () =>
+            T.True(Recipe(40, 3, 26, depth: 120).CanClearCustomRacks, "40 m deep"));
         foreach (int racks in new[] { 3, 5 })
             T.Add($"Builder Money On: {racks} racks quote, execute and reload", () => CheckMoney(racks));
     }
 
-    private static ForestMakerRecipe Recipe(int width, int racks, int seed, bool clear = false)
+    private static ForestMakerRecipe Recipe(int width, int racks, int seed, bool clear = false, int depth = 60)
     {
         var custom = CustomWoodlandLabels.DefaultRecipe with
         {
-            Boundary = WoodlandShapeSpec.Rectangle(width, 60), LaneCount = racks, Seed = (ulong)seed,
+            Boundary = WoodlandShapeSpec.Rectangle(width, depth), LaneCount = racks, Seed = (ulong)seed,
         };
         return new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion,
-            null, width, 60, racks, custom.StartAgeYears, custom.StockingStemsPerHectare, seed,
+            null, width, depth, racks, custom.StartAgeYears, custom.StockingStemsPerHectare, seed,
             ForestMakerSpeciesMix.CustomWoodland, 0, 0)
             { CustomWoodland = custom, ClearExtractionRackCorridors = clear };
     }
@@ -44,15 +48,29 @@ internal static class BuilderAuditTests
 
     private static void CheckClearance(int racks)
     {
-        var recipe = Recipe(racks * 15, racks, 26, clear: true);
+        var recipe = Recipe(racks * 15, racks, 26, clear: true, depth: Math.Max(50, racks * 14));
         var legacy = recipe with { ClearExtractionRackCorridors = false };
         var original = ForestMakerGenerator.Generate(legacy);
         var cleared = ForestMakerGenerator.Generate(recipe);
-        var centres = Year0RackClearance.Demo1CorridorCentresMm(recipe.WidthMm, racks);
+        var strips = ExtractionCorridorReadouts.For(recipe)!;
+        T.Eq(racks - 1, strips.Count, "one strip per shared boundary");
+        var centres = new long[strips.Count];
+        for (int i = 0; i < strips.Count; i++)
+        {
+            var strip = strips[i];
+            long boundary = original.Experiment.Areas[i].PolygonMm.Max(p => p.YMm);
+            T.Eq(boundary, original.Experiment.Areas[i + 1].PolygonMm.Min(p => p.YMm), "shared edge");
+            centres[i] = boundary;
+            T.True(strip.WestXM == 0 && strip.EastXM == recipe.WidthM, "runs along entire shared edge");
+            T.True(Math.Abs(strip.SouthZM * 1000 - (boundary - 2000)) < 1e-6 &&
+                Math.Abs(strip.NorthZM * 1000 - (boundary + 2000)) < 1e-6, "2 m on each side");
+        }
         var entrance = RectangularSurroundAnchors.CreateForRecipe(recipe).MainEntrance;
-        T.True(centres.Any(x => x / 1000.0 == entrance.Centre.X), "gateway on cleared rack");
+        T.True(entrance.CorridorIndex is int index && entrance.Centre.Y == centres[index] / 1000.0 &&
+            entrance.Centre.X == 0 && entrance.OutwardUnitNormal == new RectangularSurroundPoint(-1, 0),
+            "west gateway on cleared rack");
         var expected = original.Experiment.Areas.SelectMany(a => a.Trees)
-            .Where(t => centres.All(x => Math.Abs(t.XMm - x) > 2000)).Select(t => (t.XMm, t.YMm)).ToHashSet();
+            .Where(t => centres.All(z => Math.Abs(t.YMm - z) > 2000)).Select(t => (t.XMm, t.YMm)).ToHashSet();
         T.True(expected.Count < original.TotalStems, "fixture crosses the cleared racks");
         T.Eq(expected.Count, cleared.TotalStems, "actual count");
         T.True(expected.SetEquals(cleared.Experiment.Areas.SelectMany(a => a.Trees).Select(t => (t.XMm, t.YMm))),
@@ -62,7 +80,7 @@ internal static class BuilderAuditTests
 
     private static void CheckMoney(int racks)
     {
-        var (_, session) = ForestMakerGenerator.CreateSession(Recipe(80, racks, 26, clear: true),
+        var (_, session) = ForestMakerGenerator.CreateSession(Recipe(80, racks, 26, clear: true, depth: 70),
             MultiAreaModelSelection.Phase2WithEconomy);
         var v = session.ReadView();
         string tree = v.Areas[0].Trees.First().TreeId;

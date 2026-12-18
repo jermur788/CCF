@@ -33,7 +33,7 @@ try {
       assert.deepEqual(repeat.custom, custom);
     }
     for (const laneCount of [3, 5]) {
-      const builder = { ...defaults, laneCount, clearRacks: true, seed: 26, edgeSeedTreeCount: 15 };
+      const builder = { ...defaults, depthM: 70, laneCount, clearRacks: true, seed: 26, edgeSeedTreeCount: 15 };
       const { custom } = await api('woodland/preview', { builder });
       const created = await api('woodland/new', {
         choice: 'custom', builder, fence: await current(), economyEnabled: true, confirmDiscardUnsaved: true,
@@ -43,8 +43,18 @@ try {
       check(created.economyEnabled && areas.length === laneCount && count === custom.livingStems &&
         count === custom.plantedStems + custom.edgeSeedTrees, laneCount + ' racks Money On and accurate preview');
       assert.deepEqual(created.recipe.surroundAnchors.extractionCorridors, custom.extractionCorridors);
-      check(custom.extractionCorridors.length === laneCount - 1 && custom.extractionCorridors.every(c =>
-        areas.every(a => a.trees.every(t => t.xm < c.westXM || t.xm > c.eastXM))), 'rack clearance including edge trees');
+      const strips = custom.extractionCorridors;
+      check(strips.length === laneCount - 1 && strips.every((c, i) => {
+        const z = Math.max(...custom.lanes[i].polygon.map(p => p.zm));
+        return z === Math.min(...custom.lanes[i+1].polygon.map(p => p.zm)) &&
+          c.westXM === 0 && c.eastXM === builder.widthM && Math.abs(c.southZM - z + 2) < 1e-8 &&
+          Math.abs(c.northZM - z - 2) < 1e-8 &&
+          areas.every(a => a.trees.every(t => t.zm < c.southZM || t.zm > c.northZM));
+      }), '4 m clear along each shared rack edge including edge trees');
+      const gate = created.recipe.surroundAnchors.gateway;
+      const strip = strips[gate.corridorIndex];
+      check(gate.centre.x === strip.westXM && gate.outwardDirection === 'West' &&
+        Math.abs(gate.centre.y - strip.southZM - 2) < 1e-8, 'gate opens straight onto a cleared rack');
       const { treeId } = areas[0].trees[0];
       const added = await api('pending/add', { fence: fence(created.view), areaId: areas[0].areaId, treeId, reason: 'Audit' });
       const { quote } = await api('economy/quote', { fence: fence(added.view) });
@@ -82,6 +92,11 @@ try {
       check(reload.economy.cashBalanceCents === done.economy.cashBalanceCents &&
         reload.view.areas.flatMap(a => a.trees).filter(t => !t.isLiving).length === proposal.fellTreeIds.length + 1,
         'executed Quick-Mark batch saves and reloads');
+    }
+    for (const [widthM, depthM, laneCount, expected] of [[60,40,3,0], [112,40,8,0], [40,120,3,2], [40,112,8,7]]) {
+      const builder = { ...defaults, widthM, depthM, laneCount, clearRacks: true };
+      const { custom } = await api('woodland/preview', { builder });
+      check((custom.extractionCorridors?.length ?? 0) === expected, widthM + ' × ' + depthM + ' m rack eligibility');
     }
   });
   console.log(checks, 'API checks passed');
