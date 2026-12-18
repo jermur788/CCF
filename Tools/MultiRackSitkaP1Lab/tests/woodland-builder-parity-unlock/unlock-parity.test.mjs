@@ -316,7 +316,10 @@ await check('REV03-01 Start / Continue over unsaved work persists nothing until 
   const branch = guarded.slice(0, guarded.indexOf('return plan.lessonId;') + 21);
   assert.ok(branch.length > 50, 'the unsaved-work branch exists');
   assert.ok(!/delete progress\.lessons|startLesson|persist\(\)|applyScenarioOnePlan/.test(branch), 'that branch changes no progress');
-  assert.match(branch, /ui\.pendingReplay = Object\.freeze\(\{ plan, fromSessionId: state\.view \? state\.view\.sessionId : null \}\);\n    createStarterQuietly\(lesson\.starter\);/);
+  // Playtest repair round 1 (B4): the branch passes `starter`, the lesson's starter plus freshReplay when the open starter
+  // has already moved on (runner.js starterWoodlandFresh), so a Year-4 starter is never reused as a fresh one.
+  assert.match(branch, /ui\.pendingReplay = Object\.freeze\(\{ plan, fromSessionId: state\.view \? state\.view\.sessionId : null \}\);\n    createStarterQuietly\(starter\);/);
+  assert.match(choose, /const starter = needsStarter \? \{ \.\.\.lesson\.starter, freshReplay: !reusable \} : null;/);
   assert.ok(choose.indexOf('if (needsStarter && state.hasUnsavedProgress === true)') < choose.lastIndexOf('applyScenarioOnePlan(plan);'), 'checked before the plan is applied');
   // A Start / Continue plan clears no records, so applying it later only starts the stage.
   const plan = curriculum.scenarioOnePlan(persistence.freshState());

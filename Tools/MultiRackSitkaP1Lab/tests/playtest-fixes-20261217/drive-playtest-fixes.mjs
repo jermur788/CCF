@@ -16,12 +16,23 @@
 //       and after Add to Fell plan, Tab still steps to the next tree and focus goes back to the map.
 //   I13 Stage 2 wave2: the Extend tab is enabled and opens.
 //   I4  Restart Scenario 1: confirmation (focus on Cancel), then the briefing, then Stage 1 Step 1 at Year 0.
-//   I2  with a stubbed desktop bridge: Quit and Settings → Quit the game are shown; with unsaved work Quit asks first,
-//       Cancel posts nothing, confirming posts {type:'ccf-quit-app'}.
+//   I2  with a stubbed desktop bridge: Quit and Settings → Quit the game are shown; with nothing unsaved (the server's word)
+//       Quit posts {type:'ccf-quit-app'} at once.
+// Repair round 1 (2026-12-18):
+//   B1  desktop app: Begin Scenario 1, return from the opening walk, Skip to Review on Step 1 (Year 4), Menu → Quit asks
+//       first (page and server both say unsaved), Cancel posts nothing.
+//   B4  same page: Restart Scenario 1 is offered on Step 1 after the skip, and Start Guided Tutorial → Begin opens the
+//       opening walk on a fresh Year-0 woodland, never on the Year-4 one.
+//   B2  Stage 2: Extend proposes Rack 2 removals from scheduled Rack 1 removals, and after Execute (advance2) the tab stays
+//       enabled and proposes from the executed ones, and from executed plus new pending ones (mixed).
+//   B3  the tutorial card, with Show me how and Why open, never shares pixels with the 2.5D toolbar (#view25d-tools), an
+//       open Overlays card or the lens bar: Stage 1 with Overhead on and Overlays open (Habitat Candidates on) and closed,
+//       and Stage 2 with Overlays open and closed.
 //   Zero console errors, exceptions, CSP violations, 404s or 5xx on every page.
 //
 // Usage (from Tools/MultiRackSitkaP1Lab, after a Release build of src/Ui/SitkaP1.Ui.csproj):
-//   CHROMIUM=<chromium> DOTNET=<dotnet> TMPDIR=<short path> node tests/playtest-fixes-20261217/drive-playtest-fixes.mjs <out-dir> [desktop] [WxH[@scale] ...]
+//   CHROMIUM=<chromium> DOTNET=<dotnet> TMPDIR=<short path> node tests/playtest-fixes-20261217/drive-playtest-fixes.mjs <out-dir> [desktop|repair] [WxH[@scale] ...]
+// desktop runs only the I2 desktop-app page; repair only the B1/B4 desktop-app page; with neither, everything.
 // TMPDIR must be short (Chromium's profile socket path has a length limit).
 // Default viewports: 1280x720 1920x1080 1280x720@1.5 (the last is a 150% display: 1920x1080 physical pixels).
 import { spawn } from 'node:child_process';
@@ -124,8 +135,10 @@ async function withPage(scratch, vp, url, work, out, beforeNavigate) {
 const args = process.argv.slice(2);
 const output = resolve(args[0] || '.');
 const sizes = args.filter((a) => /^\d+x\d+(@[\d.]+)?$/.test(a));
-// desktop: only the Quit checks with the stand-in bridge (a fresh page, fast); the full journey otherwise.
+// desktop: only the Quit checks with the stand-in bridge (a fresh page, fast); repair: only the B1/B4 desktop page; the full
+// journey otherwise.
 const desktopOnly = args.includes('desktop');
+const repairOnly = args.includes('repair');
 const viewports = (sizes.length ? sizes : ['1280x720', '1920x1080', '1280x720@1.5']).map((v) => {
   const [size, scale] = v.split('@');
   const [width, height] = size.split('x').map(Number);
@@ -195,6 +208,31 @@ async function settleRender(p) {
   await p.idle();
 }
 
+// Clicks one living tree on the 2.5D stand canvas (the stand renderer's own projection and hit test) and waits for it.
+async function selectOnCanvas(p, treeId) {
+  const pt = await until(() => p.js(`(async () => {
+    const d = (await import(new URL('multi/map/view25d/adapter.js', location.href).href)).getActiveView25dDiagnostics();
+    const st = await ${STORE};
+    const area = st.areaOfTree(${S(treeId)});
+    const canvas = document.querySelector('#view25d-host canvas');
+    const tree = area && st.treeIn(area.areaId, ${S(treeId)});
+    if (!d || !canvas || !tree) return null;
+    for (const fraction of [0.75, 0.62, 0.86, 0.5, 0.92]) {
+      const at = d.projectWorldToClient(tree.xm, (tree.elevationM || 0) + tree.heightM * fraction, tree.zm);
+      if (!at) continue;
+      for (const [dx, dy] of [[0, 0], [-4, 0], [4, 0], [0, -4], [0, 4]]) {
+        const x = at.clientX + dx, y = at.clientY + dy;
+        if (document.elementFromPoint(x, y) !== canvas) continue;
+        const hit = d.hitTestClientPoint(x, y);
+        if (hit && hit.hitKind === 'tree' && hit.treeId === ${S(treeId)}) return { x, y };
+      }
+    }
+    return null; })()`), 'tree ' + treeId + ' on the canvas', 20000);
+  await p.press(pt);
+  await p.wait(`${STORE}.then((s) => s.selectedId() === ${S(treeId)})`, 'tree ' + treeId + ' selected', 20000);
+  await p.idle();
+}
+
 async function selected(p) { return p.js(`${STORE}.then((s) => s.selectedId())`); }
 async function realTab(p) { await p.key('Tab', { code: 'Tab', vk: 9 }); await p.idle(); await pause(500); }
 
@@ -226,17 +264,111 @@ async function desktopQuit(scratch, vp, url) {
     check('I2', S(posted) === S([{ type: 'ccf-quit-app' }]), 'Quit posts exactly {type:"ccf-quit-app"} to the desktop app', posted);
     const problems = p.problems();
     check('PAGE', problems.length === 0, 'desktop page: no console errors, exceptions, CSP violations, 404s or 5xx', problems);
-  }, output, async (cdp) => {
-    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__posted = []; window.chrome = window.chrome || {};
-      window.chrome.webview = { postMessage: (m) => window.__posted.push(m), addEventListener() {}, removeEventListener() {} };` });
-  });
+  }, output, desktopBridge);
+}
+
+// A stand-in for the WebView2 bridge, installed before any page script runs. It only records what the page posts.
+async function desktopBridge(cdp) {
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__posted = []; window.chrome = window.chrome || {};
+    window.chrome.webview = { postMessage: (m) => window.__posted.push(m), addEventListener() {}, removeEventListener() {} };` });
+}
+
+// The opening walk in the desktop app: with no Unity behind the stand-in bridge it stays "opening", so Cancel stands in for
+// the return from 3D. Returns the woodland the walk was opened on.
+async function openingWalkThenReturn(p) {
+  await p.wait("document.getElementById('walk-dialog').open", 'opening walk dialog', 60000);
+  const walked = await p.js(`${STORE}.then((s) => ({ sessionId: s.state.view.sessionId, year: s.state.view.source.ecologicalYear,
+    title: document.getElementById('walk-title').textContent }))`);
+  await p.click('#walk-cancel', { skipIdle: true });
+  await p.wait("!document.getElementById('walk-dialog').open && document.getElementById('opening-veil').hidden && document.querySelector('#learn-step [data-tutorial-step-id]')",
+    'back from the opening walk, Stage 1 card', 60000);
+  await p.idle();
+  return walked;
+}
+
+// B1 + B4 on a fresh desktop-app page (fresh browser profile, so Scenario 1 starts from the beginning).
+async function repairDesktop(scratch, vp, url) {
+  const tag = vp.tag + '-repair';
+  await withPage(scratch, { ...vp, tag }, url, async (p) => {
+    await introThrough(p);
+    await p.click('#start-guided');
+    await p.wait("document.querySelector('#intro-screen [data-briefing-begin]')?.checkVisibility()", 'briefing', 15000);
+    await p.clickNode("document.querySelector('#intro-screen [data-briefing-begin]')", 'Begin Scenario 1', { skipIdle: true });
+    const first = await openingWalkThenReturn(p);
+    info('B4 first opening walk', first);
+    // Skip to Review straight from Stage 1 Step 1, without pressing Continue.
+    await p.click('#advance-more');
+    await p.click('#skip-review');
+    await p.wait("document.getElementById('skip-dialog').open", 'skip dialog');
+    await p.click('#skip-confirm', { skipIdle: true });
+    await p.wait(`${STORE}.then((s) => s.state.view.source.ecologicalYear === 4)`, 'Year 4', 90000);
+    await p.idle();
+    const skipped = await p.js(`${STORE}.then(async (s) => {
+      const options = await (await fetch('api/multi/woodland/options', { cache: 'no-store', credentials: 'omit' })).json();
+      return { page: s.state.hasUnsavedProgress, server: options.current.hasUnsavedProgress, sessionId: s.state.view.sessionId,
+        step: document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') || null,
+        lesson: document.getElementById('tutorial-dock-lessons').textContent };
+    })`);
+    check('B1', skipped.server === true && skipped.page === true, 'after Skip to Review the page agrees with the server: unsaved work', skipped);
+    await p.click('#menu-open');
+    await p.wait("!document.getElementById('start-menu').hidden", 'Starting Menu');
+    const menu = await p.js("({ restart: document.getElementById('start-restart').checkVisibility(), guided: document.getElementById('start-guided-title').textContent })");
+    check('B4', menu.restart, 'Restart Scenario 1 is offered on Stage 1 Step 1 after the skip (no step completed)', { ...menu, lesson: skipped.lesson });
+    await p.click('#start-quit');
+    const quitAnswer = await until(() => p.js("document.getElementById('app-confirm-dialog').open ? 'asked' : window.__posted.some((m) => m && m.type === 'ccf-quit-app') ? 'posted' : null"),
+      'Quit answer', 15000).catch(() => 'nothing');
+    check('B1', quitAnswer === 'asked', 'Year 4 after a skip: Quit asks before closing', quitAnswer);
+    if (quitAnswer === 'asked') {
+      const ask = await p.js("({ focus: document.activeElement.id, title: document.getElementById('app-confirm-title').textContent, text: document.getElementById('app-confirm-text').textContent })");
+      check('B1', ask.focus === 'app-confirm-cancel' && /not saved/.test(ask.text), 'the question names the unsaved changes and opens on Keep playing', ask);
+      await p.click('#app-confirm-cancel', { skipIdle: true });
+      await pause(300);
+    }
+    check('B1', await p.js("!window.__posted.some((m) => m && m.type === 'ccf-quit-app')"), 'Keep playing posts nothing to the desktop app');
+    // B4: Start Guided Tutorial → Begin must not reuse the Year-4 woodland for the opening walk.
+    await p.click('#start-guided');
+    await p.wait("document.querySelector('#intro-screen [data-briefing-begin]')?.checkVisibility()", 'briefing again', 15000);
+    await p.clickNode("document.querySelector('#intro-screen [data-briefing-begin]')", 'Begin Scenario 1 again', { skipIdle: true });
+    const next = await until(() => p.js("document.getElementById('walk-dialog').open ? 'walk' : document.getElementById('woodland-dialog').open && document.getElementById('woodland-confirm-discard')?.checkVisibility() ? 'discard' : null"),
+      'opening walk or the discard question', 60000);
+    info('B4 after Begin over the Year-4 woodland', next);
+    if (next === 'discard') await p.click('#woodland-confirm-discard', { skipIdle: true });
+    const second = await openingWalkThenReturn(p);
+    check('B4', second.sessionId !== skipped.sessionId && second.year === 0, 'Begin again: the opening walk is on a fresh Year-0 woodland, not the Year-4 one', { asked: next, second, year4Session: skipped.sessionId === second.sessionId });
+    const walks = await p.js("window.__posted.filter((m) => m && m.type === 'ccf-walk-rack-3d').map((m) => m.walkKind)");
+    const end = await p.js(`${STORE}.then((s) => ({ year: s.state.view.source.ecologicalYear, lesson: document.getElementById('tutorial-dock-lessons').textContent }))`);
+    check('B4', S(walks) === S(['intro', 'intro']) && end.year === 0 && /Stage 1 · Step 1/.test(end.lesson), 'two opening walks in all; Stage 1 Step 1 at Year 0', { walks, end });
+    const problems = p.problems();
+    check('PAGE', problems.length === 0, 'repair page: no console errors, exceptions, CSP violations, 404s or 5xx', problems);
+  }, output, desktopBridge);
+}
+
+// B3: the tutorial card must not share pixels with the 2.5D toolbar, an open foot card (Overlays, Map Key) or the lens bar.
+async function cardClear(p, where) {
+  const m = await p.js(`(() => {
+    const box = (n) => { if (!n || !n.checkVisibility()) return null; const b = n.getBoundingClientRect(); return b.width && b.height ? { l: b.left, t: b.top, r: b.right, b: b.bottom } : null; };
+    const dock = box(document.querySelector('.ov-left > .tutorial-dock'));
+    const others = { tools: box(document.getElementById('view25d-tools')), lens: box(document.querySelector('.lens-dock')) };
+    for (const pop of document.querySelectorAll('.ov-foot-pops > .ov-pop')) { const b = box(pop); if (b) others[pop.id] = b; }
+    const hit = (a, b) => a && b && a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
+    return { dock, others, overlaps: Object.keys(others).filter((k) => hit(dock, others[k])) };
+  })()`);
+  check('B3', Boolean(m.dock && m.others.tools) && m.overlaps.length === 0, where + ': the tutorial card clears the 2.5D toolbar, open foot cards and the lens bar', m);
+  return m;
+}
+async function openCardExtras(p) {
+  // Show me how and Why does this matter? make the card as long as the step allows.
+  if (await p.js("document.getElementById('tutorial-show-how')?.getAttribute('aria-expanded') === 'false'")) await p.click('#tutorial-show-how');
+  await p.js("document.querySelectorAll('#learn-step details.tutorial-why').forEach((d) => { d.open = true; })");
+  await pause(300);
 }
 
 async function run(scratch, vp) {
   current = vp.tag;
   await withServer(scratch, vp.tag, async (url) => {
-    if (!desktopOnly) await mainJourney(scratch, vp, url);
-    await desktopQuit(scratch, vp, url);
+    if (!desktopOnly && !repairOnly) await mainJourney(scratch, vp, url);
+    if (!repairOnly) await desktopQuit(scratch, vp, url);
+    if (!desktopOnly) await repairDesktop(scratch, vp, url);
   }, (ok, label, detail) => check('SERVER', ok, label, detail));
 }
 
@@ -304,6 +436,25 @@ async function mainJourney(scratch, vp, url) {
     check('I9', S(zoom.log) === S(['wheel:true', '=:true', '-:true']) && zoom.scale === 1 && zoom.vw === layout.vw && zoom.dpr === layout.dpr,
       'Ctrl+wheel, Ctrl+= and Ctrl+- are taken from the browser; the page keeps its size', zoom);
     await p.shot('stage1-card');
+
+    // ---- B3 Stage 1: the long card beside the 2.5D toolbar (Overhead on), with Overlays open (Habitat Candidates on) and shut
+    await openCardExtras(p);
+    await p.click('#view25d-overhead');
+    await p.wait("document.getElementById('view25d-overhead').getAttribute('aria-pressed') === 'true'", 'Overhead on');
+    await p.click('#overlays-toggle');
+    await p.wait("!document.getElementById('overlays-panel').hidden", 'Overlays open');
+    await p.click('#cand-habitat-toggle');
+    await p.wait(`${STORE}.then((s) => s.state.candidateFilter.habitat)`, 'Habitat Candidates on');
+    await cardClear(p, 'Stage 1, Overhead on, Overlays open');
+    await p.shot('b3-stage1-overlays');
+    await p.click('#cand-habitat-toggle');
+    await p.wait(`${STORE}.then((s) => !s.state.candidateFilter.habitat)`, 'Habitat Candidates off');
+    if (!(await p.js("document.getElementById('overlays-panel').hidden"))) await p.click('#overlays-toggle');
+    await p.wait("document.getElementById('overlays-panel').hidden", 'Overlays closed');
+    await cardClear(p, 'Stage 1, Overhead on, Overlays shut');
+    // Overhead is one-way; Fit (the zoom pill) returns the normal stand view.
+    await p.click('#zoom-fit');
+    await p.wait("document.getElementById('view25d-overhead').getAttribute('aria-pressed') === 'false'", 'Overhead off');
 
     // ---- Stage 2: I10, I12, I13 ---------------------------------------------------------------------------------------------
     await p.click('button.tutorial-dock-lessons');
@@ -380,6 +531,70 @@ async function mainJourney(scratch, vp, url) {
     await p.wait("document.getElementById('side').dataset.pane === 'extend'", 'Extend pane open');
     check('I13', true, 'Stage 2: the Extend tab opens');
     await p.shot('stage2-extend');
+
+    // ---- B2: Extend from scheduled, executed and mixed Rack 1 work, before the year moves on ------------------------------
+    const readExtend = async (label) => {
+      await until(async () => ['ready', 'refused'].includes(await p.js("document.getElementById('extend-treatment').dataset.extendState")) || (await settleRender(p), false), label + ': Extend read', 90000);
+      return p.js(`${STORE}.then((s) => { const et = s.state.extendTreatment; const src = et && et.catalogue && et.catalogue.source;
+        return { state: document.getElementById('extend-treatment').dataset.extendState, refusal: et && et.refusal || null,
+          source: src ? { removed: src.removedTreeCount, crop: src.cropTreeCount, window: src.windowText } : null,
+          removals: Number((document.querySelector('#extend-totals [data-subtotal="removal"]')?.textContent || '0').trim().split(' ')[0]),
+          pending: s.state.view.pending.length, approved: Boolean(s.state.view.approved), year: s.state.view.source.ecologicalYear }; })`);
+    };
+    // As in the review's repro: two competitors in Rack 1 (Stage 2's wave2 asks for two), so the card moves on to execute.
+    // The first Crop Tree marked for I12 still holds a ticked rival in its draft; add it (or tick one) to the Fell plan.
+    await p.click('[data-pane-button="tree"]');
+    await selectOnCanvas(p, c2);
+    if (!(await p.js("Boolean(document.querySelector('#competition-content input[type=checkbox]:checked'))"))) {
+      await p.clickNode("document.querySelector('#competition-content input[type=checkbox]:not(:checked):not(:disabled)')", 'second competitor tick box');
+    }
+    await p.click('#add-button');
+    await p.wait(`${STORE}.then((s) => s.state.view.pending.filter((o) => o.areaId === s.allAreas()[0].areaId).length >= 2)`, 'two Rack 1 removals in the plan', 60000);
+    await until(async () => (await stepNow()) === 'execute' || (await settleRender(p), false), 'execute step', 60000);
+    await p.click('#extend-tab');
+    await p.wait("document.getElementById('side').dataset.pane === 'extend'", 'Extend pane open (scheduled)');
+    const scheduled = await readExtend('scheduled');
+    check('B2', scheduled.state === 'ready' && scheduled.source && scheduled.source.removed > 0 && scheduled.removals > 0, 'scheduled Rack 1 removals: Extend proposes Rack 2 removals', scheduled);
+    await p.click('[data-pane-button="plan"]');
+    await p.click('#approve');
+    await p.wait(`${STORE}.then((s) => Boolean(s.state.view.approved))`, 'plan approved', 60000);
+    await p.click('#execute');
+    await p.wait(`${STORE}.then((s) => !s.state.view.approved && s.state.view.pending.length === 0 && Boolean(s.state.lastExecution))`, 'plan executed', 90000);
+    await settleRender(p);
+    await until(async () => (await stepNow()) === 'advance2' || (await settleRender(p), false), 'advance2 step after Execute', 60000);
+    const afterExec = await p.js("({ step: document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id'), flag: Boolean(document.querySelector('#learn-step [data-tutorial-extend=\"true\"]')), disabled: document.getElementById('extend-tab').disabled })");
+    check('B2', afterExec.step === 'advance2' && afterExec.flag && !afterExec.disabled, 'after Execute (advance2, still Year 4) the Extend tab stays enabled', afterExec);
+    await p.click('#extend-tab');
+    await p.wait("document.getElementById('side').dataset.pane === 'extend'", 'Extend pane open after Execute');
+    const executed = await readExtend('executed');
+    check('B2', executed.state === 'ready' && executed.year === 4 && executed.pending === 0 && executed.source && executed.source.removed > 0 && executed.removals > 0,
+      'executed Rack 1 removals: Extend proposes Rack 2 removals', executed);
+    // Mixed: one more Rack 1 rival waits in the plan beside the executed ones. The Crop Trees marked for I12 are picked on the
+    // stand canvas with the renderer's own projection and hit test (a real click).
+    await p.click('[data-pane-button="tree"]');
+    for (const cropId of [t1, c2]) {
+      await selectOnCanvas(p, cropId);
+      if (await p.js("Boolean(document.querySelector('#competition-content input[type=checkbox]:not(:checked):not(:disabled)'))")) break;
+    }
+    info('B2 mixed: selected Crop Tree', await selected(p));
+    await p.clickNode("document.querySelector('#competition-content input[type=checkbox]:not(:checked):not(:disabled)')", 'mixed: competitor tick box');
+    await p.click('#add-button');
+    await p.wait(`${STORE}.then((s) => s.state.view.pending.length > 0)`, 'mixed: a new pending removal', 60000);
+    await p.click('#extend-tab');
+    await p.wait("document.getElementById('side').dataset.pane === 'extend'", 'Extend pane open (mixed)');
+    const mixed = await readExtend('mixed');
+    check('B2', mixed.state === 'ready' && mixed.pending > 0 && mixed.source && mixed.source.removed >= executed.source.removed && mixed.removals > 0,
+      'executed plus new pending Rack 1 removals: Extend proposes Rack 2 removals', mixed);
+
+    // ---- B3 Stage 2: the long card with Overlays open and shut --------------------------------------------------------------
+    await openCardExtras(p);
+    await p.click('#overlays-toggle');
+    await p.wait("!document.getElementById('overlays-panel').hidden", 'Overlays open (Stage 2)');
+    await cardClear(p, 'Stage 2, Overlays open');
+    await p.shot('b3-stage2-overlays');
+    await p.click('#overlays-toggle');
+    await p.wait("document.getElementById('overlays-panel').hidden", 'Overlays closed (Stage 2)');
+    await cardClear(p, 'Stage 2, Overlays shut');
 
     // ---- I4 Restart Scenario 1 ----------------------------------------------------------------------------------------------
     await p.click('#menu-open');

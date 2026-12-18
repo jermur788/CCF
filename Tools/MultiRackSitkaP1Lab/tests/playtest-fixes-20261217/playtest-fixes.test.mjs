@@ -17,6 +17,7 @@ const curriculum = await import(multi('tutorial/curriculum.js').href);
 const store = await import(multi('store.js').href);
 const cycling = await import(multi('candidate-cycling.js').href);
 const lessons = await import(multi('tutorial/lessons/01-reading-releasing.js').href);
+const runner = await import(multi('tutorial/runner.js').href);
 
 const record = (done, completed = false) => ({ completedStepIds: done, completed, activeStepId: null, baselines: {}, thenSnapshot: null });
 const progressWith = (lessonsById) => ({ schemaVersion: 1, opening: 'guided', activeLessonId: null, lessons: lessonsById, simplifyOverride: false });
@@ -37,7 +38,7 @@ await check('I2 Quit: hidden without the desktop app, asks only with unsaved wor
   assert.match(html, /<button type="button" id="start-quit"[^>]*hidden/);
   assert.match(html, /id="start-settings-quit"[^>]*hidden>Quit the game</);
   assert.match(main, /type: 'ccf-quit-app'/);
-  assert.match(main, /state\.hasUnsavedProgress === true/);
+  assert.match(main, /if \(unsaved !== false\) \{/, 'asks unless the server says nothing is unsaved');
   const walk = readFileSync(new URL('../../../CcfUnifiedLauncher/Core/RackWalk.cs', import.meta.url), 'utf8');
   assert.match(walk, /public const string QuitType = "ccf-quit-app";/);
 });
@@ -156,6 +157,57 @@ await check('I13 Stage 2 keeps Extend Treatment available while marking and exec
   assert.equal(lessons.LESSON.steps.find((s) => s.id === 'rack2-thinning').extendTreatment, true, 'Stage 1 unchanged');
   const main = src('main.js');
   assert.match(main, /tutorialAfterRender\(state\);\n {4}syncTutorialDock\(\);\n(?: {4}\/\/.*\n)+ {4}if \(byId\('extend-tab'\)\.disabled === extendTreatmentAvailable\(\)\) renderExtendTreatment\(\);/);
+});
+
+// ---- Repair round 1 (2026-12-18) --------------------------------------------------------------------------------------------
+await check('B1 Skip to Review replies carry the unsaved-work flag; Quit asks the page server before it closes', () => {
+  const history = readFileSync(new URL('../../src/Ui/MultiApi.History.cs', import.meta.url), 'utf8');
+  const skip = history.slice(history.indexOf('private async Task SkipMultiYearsAsync'), history.indexOf('private Task ReadMultiHistoryIndexAsync'));
+  assert.match(skip, /hasUnsavedProgress = active\.HasUnsavedProgress;/);
+  assert.equal((skip.match(/frame\.PruneLogTruncated, hasUnsavedProgress\), ResponseJson\)/g) || []).length, 2, 'both the refusal and the normal reply');
+  assert.match(history, /private sealed record MultiSkipPayload\([\s\S]*?bool PruneLogTruncated = false,\n {8}bool HasUnsavedProgress = false\);/);
+  const main = src('main.js');
+  const quit = main.slice(main.indexOf('async function unsavedProgressNow'), main.indexOf('// Restart Scenario 1 asks first'));
+  assert.match(quit, /jsonCall\('api\/multi\/woodland\/options', 'GET'\)/);
+  assert.match(quit, /if \(unsaved !== false\) \{/);
+  assert.ok(quit.indexOf('await unsavedProgressNow()') < quit.indexOf("host.postMessage({ type: 'ccf-quit-app' })"));
+});
+
+await check('B2 Extend stays available on advance2, after the Rack 1 plan is executed and before the year moves on', () => {
+  const byId = Object.fromEntries(lessons.STAGE_2.steps.map((s) => [s.id, s]));
+  assert.equal(byId.advance2.extendTreatment, true);
+  assert.match(byId.advance2.how, /open the Extend tab on the right/);
+  // Eligibility stays Core's: the page only opens the tab; the preview and accept routes are unchanged.
+  assert.match(src('panels/work-plan.js'), /\(!guidedTutorialActive\(\) \|\| tutorialStepAllowsExtend\(\)\)\);/);
+});
+
+await check('B3 the 2.5D toolbar slides right of the tools rail and tutorial card when centring would cover the card', () => {
+  const css = src('multi.css');
+  assert.match(css, /\.ov-foot-pops \{ container-type: inline-size; \}/);
+  assert.match(css, /\.ov-foot-pops > \.view25d-tools \{ translate: max\(0px, calc\(var\(--s2-rail-w\) \+ 2 \* var\(--s2-card-gap\) \+ var\(--s2-card-w\) - 50cqw \+ 50%\)\) 0; \}/);
+});
+
+await check('B4 a Scenario 1 starter that has moved on is not fresh: Restart is offered and Start builds a new one', () => {
+  const fresh = runner.starterWoodlandFresh;
+  assert.equal(fresh({ view: { source: { ecologicalYear: 0 } }, hasUnsavedProgress: false }), true);
+  assert.equal(fresh({ view: { source: { ecologicalYear: 4 } }, hasUnsavedProgress: false }), false, 'a later year');
+  assert.equal(fresh({ view: { source: { ecologicalYear: 0 } }, hasUnsavedProgress: true }), false, 'unsaved marks at Year 0');
+  assert.equal(fresh({ view: null, hasUnsavedProgress: false }), false);
+  const runnerSrc = src('tutorial/runner.js');
+  assert.match(runnerSrc, /const reusable = !starting \|\| starterWoodlandFresh\(state\);/);
+  assert.match(runnerSrc, /const starter = needsStarter \? \{ \.\.\.lesson\.starter, freshReplay: !reusable \} : null;/);
+  assert.match(src('main.js'), /byId\('start-restart'\)\.hidden = !\(s1\.mode === 'continue' \|\| scenarioOneUnderWay\(\)\);/);
+});
+
+await check('N2 only loadable or recoverable saves count against a phantom Continue', () => {
+  assert.match(src('main.js'), /slots\.filter\(\(slot\) => slot && \(slot\.canLoad === true \|\| slot\.recoverable === true\)\)\.length/);
+});
+
+await check('N3 Stage 2 says Spacebar adds from the map; a focused tick box keeps its own Spacebar', () => {
+  const wave2 = lessons.STAGE_2.steps.find((s) => s.id === 'wave2');
+  assert.match(wave2.note, /click Add to Fell plan/);
+  assert.doesNotMatch(wave2.note, /press Spacebar/);
+  assert.match(wave2.how, /From the map, press 1 to 5 to tick rivals, then Spacebar to add them\. \(When a tick box has focus, Spacebar ticks or unticks it\.\)/);
 });
 
 console.log('playtest-fixes-20261217: ' + passed + ' passed, ' + failed + ' failed');
