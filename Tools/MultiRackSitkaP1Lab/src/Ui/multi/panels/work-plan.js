@@ -296,7 +296,7 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
   // Quick-Mark keeps the exact request with its preview. A newer request, closing the panel or switching
   // woodlands replaces this object, so a late reply can never enable staging for a different scope.
   function quickMarkAvailable() {
-    return Boolean(state.woodlandChosen && currentPlanSession() && (state.recipe?.demo1Rectangular || isScenarioOneReplica()) &&
+    return Boolean(state.woodlandChosen && currentPlanSession() && (state.recipe?.demo1Rectangular || state.recipe?.speciesMix === 'CustomWoodland' || isScenarioOneReplica()) &&
       !guidedTutorialActive() && !(state.inspection && !state.inspection.entry.canAdvanceTime));
   }
 

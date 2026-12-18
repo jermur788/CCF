@@ -1711,7 +1711,7 @@ function applyLensLimit(limit) {
 // The Scenario 1 Replica, or a Demo 1 rectangular builder stand (the server's recipe echo marks those; the Scenario 1
 // starter never carries the mark). Presentation only.
 function isFreePlayBuilderStand(st) {
-  return isScenarioOneReplica() || Boolean(st.recipe && st.recipe.demo1Rectangular === true);
+  return isScenarioOneReplica() || st.recipe?.speciesMix === 'CustomWoodland' || Boolean(st.recipe && st.recipe.demo1Rectangular === true);
 }
 
 export function tutorialAfterRender(st) {

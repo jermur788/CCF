@@ -837,6 +837,7 @@ dialog .actions { justify-content: flex-end; margin-top: 1rem; }
 .woodland-choice input[type="radio"] { width: auto; min-height: 0; margin-top: .22rem; flex: none; }
 .woodland-choice-text { display: grid; gap: .1rem; min-width: 0; }
 .woodland-custom { margin: .5rem 0; padding: .55rem .7rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); }
+.cwb-rack { fill: var(--map-rack-outline); fill-opacity: .65; pointer-events: none; }
 .woodland-custom legend { padding: 0 .35rem; font-size: .82rem; font-weight: 650; color: var(--text); }
 .woodland-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem .6rem; }
 .woodland-span-2 { grid-column: span 2; }
@@ -2492,7 +2493,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .demo1-builder .d1-unsaved[hidden] { display: none; }
 .demo1-builder .d1-unsaved p { margin: 0; }
 .demo1-builder .d1-unsaved-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem !important; }
-.demo1-builder .d1-actions { display: flex; justify-content: flex-end; gap: .6rem; margin: 0; }
+.demo1-builder .d1-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; margin: 0; }
 /* Bird's-eye plan: the same tokens the map uses for its surround, woodland floor, rack outlines, rack pills and labels. */
 .d1-plan .d1-plan-ground { fill: var(--map-legend-exterior); }
 .d1-plan .d1-plan-floor { fill: var(--interior); stroke: var(--map-area-outline); }

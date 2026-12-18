@@ -148,6 +148,7 @@ function readShapeValues() {
   const values = {};
   const option = selectedTemplateOption();
   for (const field of (option && option.fields) || []) {
+    if (!byId('cwb-shape-' + field)) continue;
     values[field] = numberValue('cwb-shape-' + field);
   }
   return values;
@@ -157,7 +158,7 @@ function renderShapeFields() {
   const host = byId('cwb-shape-fields');
   if (!host) return;
   const option = selectedTemplateOption();
-  const previous = Object.assign({}, builderState.shapeValues, readShapeValues());
+  const previous = builderState.shapeValues;
   const rows = [];
   for (const field of (option && option.fields) || []) {
     const input = el('input', {
@@ -174,7 +175,6 @@ function renderShapeFields() {
     rows.push(el('div', { class: 'field' }, el('label', { for: 'cwb-shape-' + field }, SHAPE_LABELS[field] || field), input));
   }
   host.replaceChildren(...rows);
-  builderState.shapeValues = previous;
 }
 
 function readCustomRecipeInput() {
@@ -182,6 +182,7 @@ function readCustomRecipeInput() {
   const shape = readShapeValues();
   const values = {
     template: option ? option.value : null,
+    clearRacks: true,
     widthM: shape.widthM ?? null,
     depthM: shape.depthM ?? null,
     armWidthM: shape.armWidthM ?? null,
@@ -319,6 +320,9 @@ function renderPreviewBox(preview, refusal, builtIn, staticCard) {
       el('p', { class: 'small-note' },
         'Planted ' + preview.plantedStems + ' · edge seed ' + preview.edgeSeedTrees +
         ' · cap ' + preview.livingTreeCap + (preview.nearSafetyCap ? ' — near the living-tree cap' : '')),
+      el('p', { class: 'small-note' }, preview.extractionCorridors?.length
+        ? 'Cleared extraction racks are shown on the plan. Tree counts exclude these strips.'
+        : 'No cleared extraction racks. Use a whole-metre rectangle with square corners and wider racks to include them.'),
       el('p', { class: 'small-note' }, 'Site: ' + preview.siteLabel + ' · Deer: ' + preview.deerLabel),
       el('p', { class: 'small-note' },
         preview.habitatCaution
@@ -392,6 +396,13 @@ function drawBuilderMap(preview) {
       'data-cell-z': cell.cellZ,
     }));
   }
+  for (const rack of preview.extractionCorridors || []) {
+    nodes.push(make('polygon', {
+      class: 'cwb-rack',
+      points: [[rack.westXM, rack.southZM], [rack.eastXM, rack.southZM], [rack.eastXM, rack.northZM],
+        [rack.westXM, rack.northZM]].map(([x, z]) => x + ',' + yOf(z)).join(' '),
+    }));
+  }
   // Lane outlines last, so the 2.5 m cells never hide the clipped lane boundaries.
   for (const points of lanePoints) nodes.push(make('polygon', { class: 'cwb-lane-outline', points }));
   map.replaceChildren(...nodes);
@@ -451,6 +462,8 @@ export async function requestWoodlandPreview() {
 }
 
 export function onWoodlandFieldChanged() {
+  previewSeq++;
+  byId('woodland-create').disabled = true;
   starterRecipe = null;
   builderState.shapeValues = Object.assign({}, builderState.shapeValues, readShapeValues());
   const scenario2 = isScenario2Selected();
@@ -570,7 +583,7 @@ function populateBuilderUi(builder) {
   byId('cwb-preview-map').onclick = onBuilderMapClick;
 }
 
-function populateOptionsUi(opts) {
+function populateOptionsUi(opts, customOnly) {
   state.woodlandOptions = opts;
   const list = byId('woodland-choices');
   const rows = [];
@@ -588,6 +601,7 @@ function populateOptionsUi(opts) {
     'Choose an Irish field shape, racks, moisture pattern and paint, deer browsing, and a six-species mix (validated by Core)',
     false, 'woodland-choice');
   list.replaceChildren(...rows);
+  if (customOnly) list.querySelector('[value="custom"]').checked = true;
 
   const site = byId('woodland-site-moisture');
   if (site) {
@@ -611,20 +625,29 @@ function populateOptionsUi(opts) {
   renderCustomVisibility();
 }
 
-export async function openWoodlandDialog() {
+export async function openWoodlandDialog(customOnly = false) {
   if (!state.view || state.busy || state.batch || state.queueRunning) return;
   setWoodlandStatus('', null);
   byId('woodland-confirm-box').hidden = true;
   pendingCreate = null;
   starterRecipe = null;
+  window.clearTimeout(previewTimer);
+  const opening = ++previewSeq;
+  byId('woodland-create').disabled = true;
+  byId('woodland-title').textContent = customOnly ? 'Custom Woodland Builder' : 'New woodland';
+  for (const node of [byId('woodland-custom-fields'), byId('woodland-economy').closest('label')]) {
+    node.dataset.scopeHide = customOnly ? '' : 'demo1';
+  }
+  byId('woodland-custom-fields').hidden = true;
   openDialog(byId('woodland-dialog'), byId('woodland-cancel'));
   const outcome = await jsonCall('api/multi/woodland/options', 'GET');
+  if (opening !== previewSeq || !byId('woodland-dialog').open) return;
   if (outcome.kind !== 'ok' || !outcome.payload) {
     const notice = noticeOf(outcome);
     setWoodlandStatus('Could not load woodland options: ' + notice.message, 'bad');
     return;
   }
-  populateOptionsUi(outcome.payload);
+  populateOptionsUi(outcome.payload, customOnly);
   await requestWoodlandPreview();
 }
 
@@ -658,6 +681,7 @@ async function submitNewWoodland(confirmDiscardUnsaved) {
 
   if (outcome.kind === 'ok' && outcome.payload && outcome.payload.view) {
     const useLaneReads = outcome.payload.view.areas && outcome.payload.view.areas.length >= 3;
+    if (body.builder) hooks.exitGuidedTutorial?.();
     resetSessionUiState();
     clearAlert();
     starterRecipe = null;
@@ -1445,6 +1469,11 @@ function wireDemo1Builder() {
   byId('demo1-presets').addEventListener('click', onDemo1PresetClick);
   byId('demo1-randomise').addEventListener('click', onDemo1Randomise);
   byId('demo1-create').addEventListener('click', onDemo1Create);
+  byId('demo1-custom').addEventListener('click', () => {
+    if (byId('demo1-body').hidden || state.busy) return;
+    dialog.close();
+    openWoodlandDialog(true);
+  });
   byId('demo1-cancel').addEventListener('click', () => dialog.close());
   byId('demo1-locked-back').addEventListener('click', () => dialog.close());
   byId('demo1-replace').addEventListener('click', () => { byId('demo1-unsaved').hidden = true; submitDemo1(true); });

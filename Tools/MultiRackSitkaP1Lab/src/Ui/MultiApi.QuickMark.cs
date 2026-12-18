@@ -17,7 +17,8 @@ internal sealed partial class PlayerApi
 
     private static void RequireQuickMarkWoodland(MultiSessionState active)
     {
-        if (active.Recipe?.RectangularBoundaryCellOwnership != true && !IsScenarioOneReplicaState(active))
+        if (active.Recipe?.RectangularBoundaryCellOwnership != true && active.Recipe?.CustomWoodland is null &&
+            !IsScenarioOneReplicaState(active))
             throw new P1Refusal("QuickMarkUnavailable", "Quick-Mark is available in Woodland Builder free-play woodlands only.");
     }
 

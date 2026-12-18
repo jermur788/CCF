@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { rm } from 'node:fs/promises';
+import { makeScratch, withServer } from '../tutorial-flow-fix/harness.mjs';
+
+const scratch = await makeScratch();
+let checks = 0;
+function check(condition, name) {
+  assert.ok(condition, name);
+  console.log('PASS', name);
+  checks++;
+}
+try {
+  await withServer(scratch, 'builder-api', async url => {
+    const { origin, port } = new URL(url);
+    assert(![33767,43649,46593].includes(Number(port)));
+    const api = async (path, body) => {
+      const r = await fetch(new URL('api/multi/' + path, url), {
+        method: body ? 'POST' : 'GET', headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await r.json();
+      assert.equal(r.status, 200, path + ' ' + JSON.stringify(data.refusal || data.error));
+      return data;
+    };
+    const defaults = (await api('woodland/options')).builder.defaultRecipe;
+    const fence = ({ sessionId, source, planStateRevision }) => ({ sessionId, source, planStateRevision });
+    const current = async () => fence((await api('view')).view);
+    for (const [laneCount, seed] of [[3, 26], [8, 9]]) {
+      const builder = { ...defaults, laneCount, seed };
+      const { custom } = await api('woodland/preview', { builder });
+      check(custom.livingStems === 720 && !custom.extractionCorridors, laneCount + ' racks legacy seating');
+      const repeat = await api('woodland/preview', { builder });
+      assert.deepEqual(repeat.custom, custom);
+    }
+    for (const laneCount of [3, 5]) {
+      const builder = { ...defaults, laneCount, clearRacks: true, seed: 26, edgeSeedTreeCount: 15 };
+      const { custom } = await api('woodland/preview', { builder });
+      const created = await api('woodland/new', {
+        choice: 'custom', builder, fence: await current(), economyEnabled: true, confirmDiscardUnsaved: true,
+      });
+      const areas = created.view.areas;
+      const count = areas.reduce((total, area) => total + area.trees.length, 0);
+      check(created.economyEnabled && areas.length === laneCount && count === custom.livingStems &&
+        count === custom.plantedStems + custom.edgeSeedTrees, laneCount + ' racks Money On and accurate preview');
+      assert.deepEqual(created.recipe.surroundAnchors.extractionCorridors, custom.extractionCorridors);
+      check(custom.extractionCorridors.length === laneCount - 1 && custom.extractionCorridors.every(c =>
+        areas.every(a => a.trees.every(t => t.xm < c.westXM || t.xm > c.eastXM))), 'rack clearance including edge trees');
+      const { treeId } = areas[0].trees[0];
+      const added = await api('pending/add', { fence: fence(created.view), areaId: areas[0].areaId, treeId, reason: 'Audit' });
+      const { quote } = await api('economy/quote', { fence: fence(added.view) });
+      check(quote.isEligible && quote.totalExternalCostCents > 0 && added.view.pending.length === 1, 'eligible Work Plan quote');
+      const approved = await api('plan/approve', { fence: fence(added.view) });
+      const { planId, executionKey } = approved.view.approved;
+      const executed = await api('plan/execute', { fence: fence(approved.view), planId, executionKey });
+      const cash = created.economy.cashBalanceCents + quote.netCashDeltaCents;
+      const settled = data => data.economyEnabled && data.economy.cashBalanceCents === cash &&
+        !data.view.approved && !data.view.pending.length &&
+        data.view.areas.flatMap(a => a.trees).filter(t => !t.isLiving).map(t => t.treeId).join() === treeId;
+      check(settled(executed), 'one fell and exact cash settlement');
+      const slot = 'audit-' + laneCount;
+      const saved = await api('save', { fence: fence(executed.view), slot, replaceExisting: false });
+      check(saved.saved.slot === slot, 'saved');
+      const off = await api('economy/session', { fence: fence(executed.view), enabled: false, confirmReset: true });
+      check(!off.economyEnabled && off.view.areas.every(a => a.trees.every(t => t.isLiving)), 'Money Off fresh session');
+      const loaded = await api('load', { fence: fence(off.view), slot, confirmDiscardUnsaved: true });
+      assert.deepEqual(loaded.recipe, created.recipe);
+      check(settled(loaded), 'Money On, cleared racks, cash and fell restored');
+    }
+  });
+  console.log(checks, 'API checks passed');
+} finally { await rm(scratch, { recursive: true, force: true }); }

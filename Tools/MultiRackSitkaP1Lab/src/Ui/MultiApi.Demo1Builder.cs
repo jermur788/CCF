@@ -236,7 +236,7 @@ internal sealed partial class PlayerApi
     private static MultiSurroundAnchorsDto? SurroundAnchorsFor(ForestMakerRecipe recipe, out string? note)
     {
         note = null;
-        if (!recipe.RectangularBoundaryCellOwnership) return null;
+        if (!recipe.RectangularBoundaryCellOwnership && !recipe.ClearExtractionRackCorridors) return null;
         RectangularSurroundAnchors? anchors = null;
         foreach (double gatewayWidth in Demo1GatewayWidthLadderMetres)
         {
