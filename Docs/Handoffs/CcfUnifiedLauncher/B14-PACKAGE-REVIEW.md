@@ -1,5 +1,7 @@
 # B13 Windows package: independent review
 
+> **Renamed B13 → B14 by the owner after approval (2026-12-18).** The package is now `CCF-Simulator-20261218-B14-Windows-x64.zip` in the B14 build folder. Its bytes and SHA-256 (`a94b82fac56c226cc3ddeb31d1294d0ee26fe23a9c47816536660a1986a604fd`) are unchanged. The text below is as built and reviewed, under the B13 name.
+
 Reviewed on Linux on 2026-12-18 by a fresh reviewer from a different model family from the builder. This was a review only. The package, the B13 build folder, the stage commit and all product files were left unchanged. Nothing was pushed, merged, tagged, uploaded or written to an external drive.
 
 **Result: no blocking findings.** The package matches its source and inputs. An independent rebuild reproduced all 500 files byte for byte. The B11 playtest fixes are present in the shipped server and work when it runs.
