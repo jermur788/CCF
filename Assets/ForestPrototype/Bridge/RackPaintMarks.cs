@@ -19,7 +19,7 @@ internal sealed class RackPaintMarks
         public readonly Vector3[] points;
         public readonly int[] indices;
 
-        public Bark(Mesh mesh, int part)
+        public Bark(Mesh mesh, int part, bool broadleaf)
         {
             int stream = mesh.GetVertexAttributeStream(VertexAttribute.Position);
             int stride = mesh.GetVertexBufferStride(stream) / sizeof(float);
@@ -47,6 +47,53 @@ internal sealed class RackPaintMarks
                 int index = section.indexStart + i;
                 indices[i] = section.baseVertex + (mesh.indexFormat == IndexFormat.UInt16 ? small[index] : large[index]);
             }
+            if (broadleaf) indices = TrunkOnly();
+        }
+
+        // Oak and beech pack thousands of disconnected twigs into the bark
+        // submesh. In each mature model the trunk is the largest connected
+        // piece. Join coincident positions across UV seams before counting.
+        int[] TrunkOnly()
+        {
+            var parent = new int[points.Length];
+            var size = new int[points.Length];
+            int Root(int i)
+            {
+                while (parent[i] != i)
+                {
+                    parent[i] = parent[parent[i]];
+                    i = parent[i];
+                }
+                return i;
+            }
+
+            var first = new Dictionary<Vector3, int>();
+            for (int i = 0; i < points.Length; i++)
+            {
+                if (first.TryGetValue(points[i], out int same)) parent[i] = same;
+                else
+                {
+                    first.Add(points[i], i);
+                    parent[i] = i;
+                    size[i] = 1;
+                }
+            }
+
+            int trunk = 0;
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                int a = Root(indices[i]);
+                for (int j = 1; j <= 2; j++)
+                {
+                    int b = Root(indices[i + j]);
+                    if (a == b) continue;
+                    if (size[a] < size[b]) (a, b) = (b, a);
+                    parent[b] = a;
+                    size[a] += size[b];
+                }
+                if (size[a] > size[trunk]) trunk = a;
+            }
+            return System.Array.FindAll(indices, i => Root(i) == trunk);
         }
     }
 
@@ -68,7 +115,7 @@ internal sealed class RackPaintMarks
 
             var key = (filter.sharedMesh, part);
             if (!surfaces.TryGetValue(key, out var bark))
-                surfaces.Add(key, bark = new Bark(filter.sharedMesh, part));
+                surfaces.Add(key, bark = new Bark(filter.sharedMesh, part, materials[part].name is "BeechBark" or "OakBark"));
             var style = new MaterialPropertyBlock();
             wood.GetPropertyBlock(style);
             float fit = filter.name == "Trunk" ? style.GetVector("_TreeData").x : 1f;
@@ -134,6 +181,16 @@ internal sealed class RackPaintMarks
             vertices.Add(p);
         }
 
+        // Centre the pattern on this section of the leaning trunk.
+        Vector3 min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
+        void Section(Vector3 a, Vector3 b)
+        {
+            if ((a.y < height) == (b.y < height)) return;
+            Vector3 hit = Vector3.Lerp(a, b, (height - a.y) / (b.y - a.y));
+            min = Vector3.Min(min, hit);
+            max = Vector3.Max(max, hit);
+        }
+
         var indices = bark.indices;
         for (int i = 0; i < indices.Length; i += 3)
         {
@@ -142,26 +199,31 @@ internal sealed class RackPaintMarks
             var c = Fitted(indices[i + 2]);
             if (Mathf.Min(a.y, Mathf.Min(b.y, c.y)) > height + PatchHeight / 2 ||
                 Mathf.Max(a.y, Mathf.Max(b.y, c.y)) < height - PatchHeight / 2) continue;
-            Vector3 normal = Vector3.Cross(b - a, c - a).normalized;
+            Section(a, b);
+            Section(b, c);
+            Section(c, a);
+            Vector3 normal = Vector3.Cross((b - a) * 100, (c - a) * 100).normalized;
             Add(a, normal);
             Add(b, normal);
             Add(c, normal);
         }
-        if (vertices.Count == 0) return null;
+        if (!float.IsFinite(min.x)) return null;
+        Vector3 centre = (min + max) / 2;
+        float lift = Mathf.Clamp((max.x - min.x) * .03f, .0012f, Lift);
 
         var normals = new List<Vector3>();
         float reference = 0;
         for (int i = 0; i < vertices.Count; i++)
         {
             Vector3 p = vertices[i];
-            float angle = Mathf.Atan2(p.z, p.x) * Mathf.Rad2Deg;
+            float angle = Mathf.Atan2(p.z - centre.z, p.x - centre.x) * Mathf.Rad2Deg;
             // Keep each triangle continuous where the angle wraps around.
             if (i % 3 == 0) reference = angle;
             angle = reference + Mathf.DeltaAngle(reference, angle);
             uv.Add(new Vector2(angle * repeats / 360, .5f + (p.y - height) / PatchHeight));
             Vector3 outward = directions[p].normalized;
             normals.Add(outward);
-            vertices[i] = p + outward * Lift;
+            vertices[i] = p + outward * lift;
         }
         var mesh = new Mesh { name = "Fitted bark paint" };
         mesh.SetVertices(vertices);
