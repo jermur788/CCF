@@ -322,7 +322,7 @@ function renderPreviewBox(preview, refusal, builtIn, staticCard) {
         ' · cap ' + preview.livingTreeCap + (preview.nearSafetyCap ? ' — near the living-tree cap' : '')),
       el('p', { class: 'small-note' }, preview.extractionCorridors?.length
         ? 'Cleared extraction racks are shown on the plan. Tree counts exclude these strips.'
-        : 'No cleared extraction racks. Use a whole-metre rectangle with square corners and wider racks to include them.'),
+        : 'No cleared extraction racks. Use a whole-metre rectangle with square corners and a deeper field or fewer racks to include them.'),
       el('p', { class: 'small-note' }, 'Site: ' + preview.siteLabel + ' · Deer: ' + preview.deerLabel),
       el('p', { class: 'small-note' },
         preview.habitatCaution
