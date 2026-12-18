@@ -38,3 +38,16 @@ node tests/woodland-builder-audit-20261218/browser.mjs 1366x768
 ```
 
 From the repository root run `git diff --check origin/integration/2d-sim..HEAD` and inspect `git diff --name-only 21487877..HEAD`. Only the lab's Core, Ui/multi, Ui API, tests and this handoff are in scope. No push, merge or pull request by the builder.
+
+## Repair 1
+
+B-1 supersedes the earlier custom clearance and gate observations above. On `79be0a99a2cf94140d0e6248ad67092d408f956d`, a default preview with `clearRacks: true`, 60 × 40 m and 3 racks split the field at z 13.333 and 26.667 m but cleared x 18–22 and 38–42 m. It also cleared 112 × 40 m with 8 racks and left 40 × 120 m with 3 racks uncut. I ran the new regression tests against 79be0a99 before changing production code. They failed as follows.
+
+* Core with `--builder-audit` passed 4 of 10. All four 2, 3, 5 and 8 rack checks failed on the full shared edge. Both depth eligibility checks failed.
+* The API failed on the shared edge and tree clearance check for 3 racks. Chromium at 1366 × 768 failed on the 2-rack clearance and gate check. Test commit `f2e7df21` records these cases.
+
+Repair `92816e85` uses the custom rack depth to apply the existing 14 m minimum. A 60 × 40 m field with 3 racks therefore gets no strips. Try 48 × 50 m with 3 racks to see two 4 m strips at z 16.667 and 33.333 m. Core reads the clipped boundaries, rounds them like the rack polygons and passes those offsets to the Year 0 generator facing west. The west gate opens onto the middle strip, choosing the southern one of the middle two on a tie. The readout supplies the south and north rack IDs and the strip centre Z. The renderer follows those bounds and the engine gateway for the verge opening, track and wheel ruts. Demo 1 keeps its own placement and south entrance. No changes to simulation rules, random draws, preset recipes or save encoding. The Phase 1 validator change is comment only.
+
+Pre-branch custom saves have no clearance opt-in and retain their original placements. As authorised, there is no compatibility path for custom clearance saves made only on the unreleased build. Older save compatibility evidence includes the independent review's cross-build exercise. I did not repeat that exact external save transfer. The browser checks the preview outlines, rendered gate axis and opening, rack count, tree positions, surrounding trunks, bank contact and hawthorn presence on sampled stands. These are Year 0 checks. No Unity or native launcher run.
+
+Development checks passed 10/10 focused Core, 26 API, 77 laptop browser checks and 47 Demo 1 checks. Repeat the commands above on the handoff tip, plus `node tests/demo1-builder/demo1-builder.test.mjs`, `node tests/demo1-builder/demo1-api-contract.mjs` and both `tests/view25d-hedgerows/test-*.mjs` scripts. Set SHOTS for the optional eight-rack overhead capture. The final tip rerun and hash comparison are reported to the coordinator separately. Local commits only, awaiting independent re-review and integration.
