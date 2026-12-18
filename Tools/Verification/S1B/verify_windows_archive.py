@@ -42,6 +42,9 @@ def sha256(stream):
 
 NATIVE_PLUGINS = {"lib_burst_generated.dll"}
 
+# The one picture the Player loads for its splash and loading screens.
+OPENING_IMAGE = "Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningTitle.png"
+
 
 def check_amd64(stream, path):
     data = stream.read(4096)
@@ -132,6 +135,11 @@ def verify(archive, commit=None):
                 "Disposable resource in packed source list")
         scenes = [s for s in assets if s.endswith(".unity")]
         require(scenes == ["Assets/Scenes/ForestTest.unity"], "Unexpected scene list")
+        # Only the titled painting is shown at startup and while loading. Any other opening,
+        # splash or intro image in the Player is unused art that must stay out of the package.
+        opening = sorted(s for s in assets if re.search(r"(?i)\.(png|jpe?g|webp|tga|psd|exr|tiff?|bmp|gif|hdr)$", s)
+                         and re.search(r"(?i)/splash/|opening|intro|title|loading|landscape", s))
+        require(opening == [OPENING_IMAGE], "Unexpected opening images in Player: " + ", ".join(opening))
         startup = read("CCF_Data/Managed/UnityEngine.AdaptivePerformanceModule.dll")
         require(b"AutoInitializeAdaptivePerformanceManaged" in startup and b"RegisterDescriptor" in startup,
                 "Missing Windows Mono startup methods")
