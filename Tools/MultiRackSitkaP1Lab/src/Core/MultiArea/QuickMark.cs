@@ -137,7 +137,9 @@ internal sealed partial class MultiAreaContinuation
             root = root with
             {
                 Areas = Array.AsReadOnly(updated), Pending = pending.AsReadOnly(),
-                PlanStateRevision = checked(root.PlanStateRevision + 1),
+                // Save validation counts each Crop Tree mark and Fell order. Publish once, but
+                // advance the fence as far as the equivalent individual commands would.
+                PlanStateRevision = checked(root.PlanStateRevision + proposal.CropTreeIds.Length + proposal.FellTreeIds.Length),
             };
             return WithView(null, null);
         }

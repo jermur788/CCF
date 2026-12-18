@@ -65,6 +65,22 @@ try {
       const loaded = await api('load', { fence: fence(off.view), slot, confirmDiscardUnsaved: true });
       assert.deepEqual(loaded.recipe, created.recipe);
       check(settled(loaded), 'Money On, cleared racks, cash and fell restored');
+
+      const request = { fence: fence(loaded.view), scope: 'rack', rackIndex: 0 };
+      const proposal = await api('quick-mark/preview', request);
+      const countStaged = proposal.cropTreeIds.length + proposal.fellTreeIds.length;
+      assert(countStaged > 1 && proposal.fellTreeIds.length > 0);
+      const staged = await api('quick-mark/stage', { ...request, previewKey: proposal.previewKey });
+      const draft = await api('save', { fence: fence(staged.view), slot: slot + '-draft', replaceExisting: false });
+      check(draft.saved && staged.view.planStateRevision === request.fence.planStateRevision + countStaged,
+        'Quick-Mark draft saves with one revision per staged change');
+      const plan = (await api('plan/approve', { fence: fence(staged.view) })).view;
+      const done = await api('plan/execute', { fence: fence(plan), planId: plan.approved.planId, executionKey: plan.approved.executionKey });
+      const batch = await api('save', { fence: fence(done.view), slot: slot + '-batch', replaceExisting: false });
+      const reload = await api('load', { fence: fence(done.view), slot: batch.saved.slot, confirmDiscardUnsaved: true });
+      check(reload.economy.cashBalanceCents === done.economy.cashBalanceCents &&
+        reload.view.areas.flatMap(a => a.trees).filter(t => !t.isLiving).length === proposal.fellTreeIds.length + 1,
+        'executed Quick-Mark batch saves and reloads');
     }
   });
   console.log(checks, 'API checks passed');
