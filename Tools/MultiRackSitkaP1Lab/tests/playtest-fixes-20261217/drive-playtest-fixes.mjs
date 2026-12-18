@@ -21,7 +21,8 @@
 //   Zero console errors, exceptions, CSP violations, 404s or 5xx on every page.
 //
 // Usage (from Tools/MultiRackSitkaP1Lab, after a Release build of src/Ui/SitkaP1.Ui.csproj):
-//   CHROMIUM=<chromium> DOTNET=<dotnet> TMPDIR=<short path> node tests/playtest-fixes-20261217/drive-playtest-fixes.mjs <out-dir> [WxH[@scale] ...]
+//   CHROMIUM=<chromium> DOTNET=<dotnet> TMPDIR=<short path> node tests/playtest-fixes-20261217/drive-playtest-fixes.mjs <out-dir> [desktop] [WxH[@scale] ...]
+// TMPDIR must be short (Chromium's profile socket path has a length limit).
 // Default viewports: 1280x720 1920x1080 1280x720@1.5 (the last is a 150% display: 1920x1080 physical pixels).
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -87,7 +88,7 @@ async function withPage(scratch, vp, url, work, out, beforeNavigate) {
       if (!r.width || !r.height) return null;
       const x = r.x + r.width / 2, y = r.y + r.height / 2, hit = document.elementFromPoint(x, y);
       // A click must land on the control itself, not on something drawn over it.
-      if (!hit || !(hit === node || node.contains(hit))) { window.__covered = (hit && (hit.id || hit.className || hit.localName)) || 'nothing'; return null; }
+      if (!hit || !(hit === node || node.contains(hit))) { window.__covered = hit ? (hit.id || hit.className || hit.localName) + ' in #' + (hit.closest('[id]')?.id || '?') : 'nothing'; return null; }
       return { x, y };
     })()`);
     const clickNode = async (selectorExpr, label, { skipIdle = false } = {}) => {
@@ -123,6 +124,8 @@ async function withPage(scratch, vp, url, work, out, beforeNavigate) {
 const args = process.argv.slice(2);
 const output = resolve(args[0] || '.');
 const sizes = args.filter((a) => /^\d+x\d+(@[\d.]+)?$/.test(a));
+// desktop: only the Quit checks with the stand-in bridge (a fresh page, fast); the full journey otherwise.
+const desktopOnly = args.includes('desktop');
 const viewports = (sizes.length ? sizes : ['1280x720', '1920x1080', '1280x720@1.5']).map((v) => {
   const [size, scale] = v.split('@');
   const [width, height] = size.split('x').map(Number);
@@ -154,7 +157,7 @@ async function introThrough(p) {
   const title = await p.js(`(() => {
     const first = (sel) => { const n = document.querySelector('#intro-screen ' + sel); const t = n && [...n.childNodes].find((c) => c.nodeType === 3 && c.textContent.trim());
       if (!t) return null; const r = document.createRange(); const i = t.textContent.search(/\\S/); r.setStart(t, i); r.setEnd(t, i + 1); const b = r.getBoundingClientRect(); return { left: b.left, top: b.top }; };
-    return { the: first('.t-kick'), c: first('.t-continuous') };
+    return { the: first('.t-kick'), c: first('.t-continuous'), vw: innerWidth };
   })()`);
   for (let guard = 0; guard < 8; guard++) {
     const open = await p.js("document.getElementById('intro-screen')?.open === true");
@@ -195,14 +198,56 @@ async function settleRender(p) {
 async function selected(p) { return p.js(`${STORE}.then((s) => s.selectedId())`); }
 async function realTab(p) { await p.key('Tab', { code: 'Tab', vk: 9 }); await p.idle(); await pause(500); }
 
+// I2 in the desktop app: a second, fresh page on the same server with a stand-in for the WebView2 bridge installed before any
+// page script runs (a reload of the first page is too slow under software WebGL). The stand-in only records messages.
+async function desktopQuit(scratch, vp, url) {
+  const tag = vp.tag + '-desktop';
+  await withPage(scratch, { ...vp, tag }, url, async (p) => {
+    await introThrough(p);
+    check('I2', await p.js("document.getElementById('start-quit').checkVisibility()"), 'desktop app: the Starting Menu shows Quit');
+    await p.click('#start-settings');
+    check('I2', await p.js("document.getElementById('start-settings-quit').checkVisibility()"), 'desktop app: Settings shows Quit the game');
+    await p.clickNode("document.querySelector('#start-settings-panel [data-start-back], #start-settings-back, #start-menu .start-back')", 'Settings back');
+    const unsaved = await p.js(`${STORE}.then((s) => s.state.hasUnsavedProgress === true)`);
+    info('I2 unsaved work before Quit', unsaved);
+    await p.click('#start-quit');
+    if (unsaved) {
+      await p.wait("document.getElementById('app-confirm-dialog').open", 'quit confirmation');
+      check('I2', await p.js("document.activeElement.id === 'app-confirm-cancel'"), 'unsaved work: Quit asks first, on Cancel');
+      await p.click('#app-confirm-cancel', { skipIdle: true });
+      await pause(300);
+      check('I2', await p.js("!window.__posted.some((m) => m && m.type === 'ccf-quit-app')"), 'Cancel posts nothing');
+      await p.click('#start-quit');
+      await p.wait("document.getElementById('app-confirm-dialog').open", 'quit confirmation again');
+      await p.click('#app-confirm-do', { skipIdle: true });
+    }
+    await pause(300);
+    const posted = await p.js("window.__posted.filter((m) => m && m.type === 'ccf-quit-app')");
+    check('I2', S(posted) === S([{ type: 'ccf-quit-app' }]), 'Quit posts exactly {type:"ccf-quit-app"} to the desktop app', posted);
+    const problems = p.problems();
+    check('PAGE', problems.length === 0, 'desktop page: no console errors, exceptions, CSP violations, 404s or 5xx', problems);
+  }, output, async (cdp) => {
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__posted = []; window.chrome = window.chrome || {};
+      window.chrome.webview = { postMessage: (m) => window.__posted.push(m), addEventListener() {}, removeEventListener() {} };` });
+  });
+}
+
 async function run(scratch, vp) {
   current = vp.tag;
-  await withServer(scratch, vp.tag, async (url) => withPage(scratch, vp, url, async (p) => {
+  await withServer(scratch, vp.tag, async (url) => {
+    if (!desktopOnly) await mainJourney(scratch, vp, url);
+    await desktopQuit(scratch, vp, url);
+  }, (ok, label, detail) => check('SERVER', ok, label, detail));
+}
+
+async function mainJourney(scratch, vp, url) {
+  await withPage(scratch, vp, url, async (p) => {
     // ---- I3 + I1 + I2(browser) -------------------------------------------------------------------------------------------
     const title = await introThrough(p);
     info('I1 first-glyph boxes (THE, C)', title);
-    check('I1', title.the && title.c && Math.abs(title.the.left - title.c.left) <= 6 && title.the.top < title.c.top,
-      'THE starts over the C of Continuous (within 6 px)', title);
+    // The lockup is sized in container units, so the allowance is too: half of 1% of the width (6.4 px at 1280).
+    check('I1', title.the && title.c && Math.abs(title.the.left - title.c.left) <= title.vw * 0.005 && title.the.top < title.c.top,
+      'THE starts over the C of Continuous (within 0.5% of the width)', title);
     const menu = await p.js(`(() => { let stored = null; try { stored = JSON.parse(localStorage.getItem('ccf.multi.tutorial.v1')); } catch {}
       const vis = (id) => { const n = document.getElementById(id); return Boolean(n && !n.hidden && n.checkVisibility()); };
       return { guided: document.getElementById('start-guided').textContent.replace(/\\s+/g, ' ').trim(), restart: vis('start-restart'),
@@ -351,44 +396,12 @@ async function run(scratch, vp) {
     const again = await p.js(`${STORE}.then((s) => ({ year: s.state.view.source.ecologicalYear, lesson: document.getElementById('tutorial-dock-lessons').textContent }))`);
     check('I4', veil2.menuClosedUnderVeil === true && again.year === 0 && /Stage 1 · Step 1/.test(again.lesson), 'Restart: briefing, veil, then Stage 1 Step 1 at Year 0', { veil2, again });
 
-    // ---- I2 with a stubbed desktop bridge -----------------------------------------------------------------------------------
-    await p.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__posted = []; window.chrome = window.chrome || {};
-      window.chrome.webview = { postMessage: (m) => window.__posted.push(m), addEventListener() {}, removeEventListener() {} };` });
-    await p.cdp.send('Page.reload', {});
-    await pause(1500);
-    if (await p.js("document.getElementById('intro-screen')?.open === true")) await introThrough(p);
-    // With a woodland still open on the server the page may come back on the map; the Menu button opens the Starting Menu.
-    await p.wait("document.readyState === 'complete' && document.getElementById('start-menu')", 'page after reload', 30000);
-    await pause(1500);
-    if (await p.js("document.getElementById('start-menu').hidden")) await p.click('#menu-open');
-    await p.wait("!document.getElementById('start-menu').hidden", 'Starting Menu after reload', 30000);
-    check('I2', await p.js("document.getElementById('start-quit').checkVisibility()"), 'desktop app: the Starting Menu shows Quit');
-    await p.click('#start-settings');
-    check('I2', await p.js("document.getElementById('start-settings-quit').checkVisibility()"), 'desktop app: Settings shows Quit the game');
-    await p.clickNode("document.querySelector('#start-settings-panel [data-start-back], #start-settings-back, #start-menu .start-back')", 'Settings back');
-    const unsaved = await p.js(`${STORE}.then((s) => s.state.hasUnsavedProgress === true)`);
-    await p.click('#start-quit');
-    if (unsaved) {
-      await p.wait("document.getElementById('app-confirm-dialog').open", 'quit confirmation');
-      check('I2', await p.js("document.activeElement.id === 'app-confirm-cancel'"), 'unsaved work: Quit asks first, on Cancel');
-      await p.click('#app-confirm-cancel', { skipIdle: true });
-      await pause(300);
-      check('I2', await p.js("!window.__posted.some((m) => m && m.type === 'ccf-quit-app')"), 'Cancel posts nothing');
-      await p.click('#start-quit');
-      await p.wait("document.getElementById('app-confirm-dialog').open", 'quit confirmation again');
-      await p.click('#app-confirm-do', { skipIdle: true });
-    }
-    await pause(300);
-    const posted = await p.js("window.__posted.filter((m) => m && m.type === 'ccf-quit-app')");
-    info('I2 unsaved work before Quit', unsaved);
-    check('I2', S(posted) === S([{ type: 'ccf-quit-app' }]), 'Quit posts exactly {type:"ccf-quit-app"} to the desktop app', posted);
-
     const problems = p.problems();
     check('PAGE', problems.length === 0, 'no console errors, exceptions, CSP violations, 404s or 5xx', problems);
   }, output, async (cdp) => {
     const value = JSON.stringify(JSON.stringify(STALE_PROGRESS));
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { try { if (localStorage.getItem('ccf.multi.tutorial.v1') === null) localStorage.setItem('ccf.multi.tutorial.v1', ${value}); } catch {} })();` });
-  }), (ok, label, detail) => check('SERVER', ok, label, detail));
+  });
 }
 
 await mkdir(output, { recursive: true });
