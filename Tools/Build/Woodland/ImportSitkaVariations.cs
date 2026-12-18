@@ -42,6 +42,7 @@ public static class ImportSitkaVariations
     }
 
     // glTF colour factors are linear. Material colours are given in sRGB.
+    // Values above 1 are deliberate brightening factors for the shader's multiply.
     static Color Linear(float r, float g, float b) => new Color(r, g, b).gamma;
 
     static Material Surface(string name, Texture baseMap, Texture normal, float relief, Color tint,
@@ -73,7 +74,8 @@ public static class ImportSitkaVariations
         material.renderQueue = (int)(cutout > 0 ? RenderQueue.AlphaTest : RenderQueue.Geometry);
         if (cutout > 0) material.EnableKeyword("_ALPHATEST_ON");
         else material.DisableKeyword("_ALPHATEST_ON");
-        if (normal) material.EnableKeyword("_NORMALMAP");
+        // The Spruce shader always defines _NORMALMAP; a material keyword would only be noise.
+        material.DisableKeyword("_NORMALMAP");
         material.SetVector("_TreeData", new Vector4(1, 1, 0, 0));
         EditorUtility.SetDirty(material);
         return material;
@@ -119,13 +121,20 @@ public static class ImportSitkaVariations
         Texture2D barkNormal = Map("sitka_bark_nor_gl_1k.jpg", normal: true);
         Texture2D needles = Map("sitka_foliage_albedo_1k.png", normal: false, cutout: .45f);
         Texture2D needleNormal = Map("sitka_foliage_normal_1k.png", normal: true);
-        // Factors and normal strengths are the workshop's glTF values. It has no
-        // roughness map: smoothness is one minus its constant roughness factor.
-        var bark = Surface("SitkaB11Bark", barkColour, barkNormal, 3.2f, Color.white, .15f);
-        var branch = Surface("SitkaB11Branch", barkColour, barkNormal, 2f, Linear(.62f, .6076f, .5952f), .15f);
-        var deadwood = Surface("SitkaB11Deadwood", barkColour, barkNormal, 2f, Linear(.55f, .539f, .528f), .15f);
+        // Normal strengths, colour factors and the cutoff are the workshop's glTF values.
+        // The workshop renders its trees at +0.5 EV under AgX. Under B10's overcast
+        // light the same maps drew trunks about 2.9 and crowns about 2.2 times darker than
+        // B10's Sitka at the same cameras, so each colour factor is multiplied by a linear
+        // calibration: 2.4 for bark and branches, 2.0 for needles and deadwood. The
+        // workshop has no roughness map. Wood smoothness is one minus its constant
+        // roughness (0.15); needles use B10's tuned 0.14, because 0.45 laid a grey
+        // sky sheen over the crowns.
+        const float Wood = 2.4f, Needles = 2f, Dead = 2f;
+        var bark = Surface("SitkaB11Bark", barkColour, barkNormal, 3.2f, Linear(Wood, Wood, Wood), .15f);
+        var branch = Surface("SitkaB11Branch", barkColour, barkNormal, 2f, Linear(.62f * Wood, .6076f * Wood, .5952f * Wood), .15f);
+        var deadwood = Surface("SitkaB11Deadwood", barkColour, barkNormal, 2f, Linear(.55f * Dead, .539f * Dead, .528f * Dead), .15f);
         var fracture = Surface("SitkaB11Fracture", null, barkNormal, .53f, Linear(.48f, .326f, .191f), .08f);
-        var foliage = Surface("SitkaB11Foliage", needles, needleNormal, .8f, Color.white, .45f, .45f);
+        var foliage = Surface("SitkaB11Foliage", needles, needleNormal, .8f, Linear(Needles, Needles, Needles), .14f, .45f);
 
         // Main stem sections, horizontal cuts of the bark slot in metres (see measure_stems.py).
         Form("CropInterior", "sitka-crop-interior", new[] { 1608, 7582 }, new[] { 1184, 186 },
