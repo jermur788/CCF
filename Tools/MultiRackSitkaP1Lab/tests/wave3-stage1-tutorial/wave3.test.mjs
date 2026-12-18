@@ -19,7 +19,7 @@ test('12 cards, merged Rack 1 guidance and separate Habitat explanation', () => 
   assert.match(step('camera').note, /Press T or click Overhead.*selected tree.*none selected.*whole woodland/);
 });
 
-const tree = (treeId, extra) => ({ treeId, isLiving: true, heightM: 15, timberQualityClass: 'ClassA', ...extra });
+const tree = (treeId, extra) => ({ treeId, isLiving: true, dbhCm: 25, heightM: 15, timberQualityClass: 'ClassA', ...extra });
 const coarse = { timberQualityClass: 'ClassC', defectNote: 'Coarse branching' };
 const area = { areaId: 'one', cropTreeIds: ['retained'], habitatTreeIds: ['protected'], trees: [
   tree('candidate', { isCropCandidate: true }), tree('retained'), tree('sweep', { timberQualityClass: 'ClassB' }),
@@ -27,7 +27,7 @@ const area = { areaId: 'one', cropTreeIds: ['retained'], habitatTreeIds: ['prote
   tree('protected', coarse), tree('habitat', { ...coarse, isHabitatCandidate: true }),
   tree('crop', { ...coarse, isCropCandidate: true }), tree('dead', { ...coarse, isLiving: false }),
 ] };
-const report = (targetTreeId, ...ids) => ({ targetTreeId, topFive: ids.map(treeId => ({ treeId })) });
+const report = (targetTreeId, ...ids) => ({ targetTreeId, neighbours: ids.map(treeId => ({ treeId, dbhCm: 22 })), topFive: ids.map(treeId => ({ treeId })) });
 
 test('stable live candidate choice prefers coarse upper rivals and preserves engine rank', () => {
   const reports = [report('retained', 'sweep'), report('candidate', 'low', 'wolf')];

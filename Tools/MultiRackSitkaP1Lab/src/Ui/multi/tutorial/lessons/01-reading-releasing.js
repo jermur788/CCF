@@ -66,7 +66,7 @@ export const LESSON = Object.freeze({
   title: 'Stage 1: First Thinning & Habitat Trees',
   chapterLabel: 'Stage 1',
   blurb: 'Year 0 to 4. Choose Crop Trees, protect a Habitat Tree and thin both racks in one Work Plan. Read the woodland’s response in the Review Snapshot.',
-  intro: 'Follow this 0.16-hectare Sitka spruce plantation for 50 years in five stages. Start with two crowded racks of trees planted together.\n\nChoose what to keep, then draft the remaining releases from Overhead. Aim for Crop Trees roughly 5 to 7 metres apart. You choose the trees.',
+  intro: 'Follow this 0.16-hectare Sitka spruce plantation for 50 years in five stages. Start with two racks of a uniform, even-aged plantation whose trees compete for space and light.\n\nChoose what to keep, then draft the remaining releases from Overhead. Aim for Crop Trees roughly 5 to 7 metres apart. You choose the trees.',
   starter: STARTER,
   simplify: Object.freeze({ chapter: 1 }),
   tracksRackReleases: true,
@@ -148,7 +148,7 @@ export const LESSON = Object.freeze({
       id: 'mark',
       kind: 'action',
       prompt: 'Propose your first release',
-      note: '1. Read the field tags around your Rack 1 Crop Tree. Look for a wolf tree (the big bad wolf). This large, poorly formed tree often stands as tall as its neighbours or taller (● level or ▲ above). Its spreading crown crowds out better stems. Removing it gives your Crop Tree room to grow.\n\n2. Spare shielded Crop and Habitat candidates and small stems underneath (▼). Tick a rival and choose Add 1 to Fell plan.',
+      note: '1. Read the field tags around your Rack 1 Crop Tree. Look for a wolf tree (the big bad wolf). This large, poorly formed tree often stands as tall as its neighbours or taller (● level or ▲ above). Its spreading crown crowds out better stems. Removing it gives your Crop Tree room to grow.\n\n2. Spare shielded Crop and Habitat candidates and suppressed stems. A slightly shorter rival (▼) can still crowd the crown. Tick a rival and choose Add 1 to Fell plan.',
       how: 'Press T or click Overhead to centre straight above the selected tree, or frame the whole woodland if none is selected.\n\nCompare the ranked tags with the Tree tab. Choose one rival for a lighter release or two for a stronger one. Your Work Plan stays in draft.',
       why: 'Give the retained crown room while keeping its valuable neighbours and wind shelter. The highest rank alone does not tell you what to cut.',
       releaseExample: true,
@@ -209,6 +209,7 @@ export const LESSON = Object.freeze({
     }),
     Object.freeze({
       id: 'prune',
+      extendTreatment: true,
       kind: 'read',
       prompt: 'Optional pruning in the Work Plan',
       note: 'Open the Work Plan. Removing lower branches helps retained Crop Trees grow cleaner, knot-free timber of higher quality over time.\n\nChoose Prune All Eligible Crop Trees to add pruning to this plan. Click Continue when you’re ready, even if the button is unavailable or you skip pruning.',
@@ -222,6 +223,7 @@ export const LESSON = Object.freeze({
     }),
     Object.freeze({
       id: 'thinning-execute',
+      extendTreatment: true,
       kind: 'action',
       title: 'Review, Approve & Execute',
       prompt: 'Approve and execute both racks at once.',
@@ -237,9 +239,10 @@ export const LESSON = Object.freeze({
     }),
     Object.freeze({
       id: 'advance1',
+      extendTreatment: true,
       kind: 'action',
       prompt: 'Advance to Year 4 to let the woodland respond.',
-      note: 'Click the small drop-down arrow beside Advance Year. Choose Skip to Review · Year 4 and confirm to jump forward 4 years in one go.\n\nYour released Crop Trees now have time to put on diameter and spread their crowns.',
+      note: 'Click the small drop-down arrow beside Advance Year. Choose Skip to Review · Year 4 and confirm to jump forward 4 years in one go. At Year 4 the review panel opens automatically on the right.\n\nYour released Crop Trees now have time to put on diameter and spread their crowns.',
       how: 'The arrow opens More time choices. Skip to Review takes you to the suggested review year. Finish any outstanding Work Plan orders first.',
       why: 'Returning on a regular review cycle lets crowns grow into the new space and shows how stand density recovers before the next thinning.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearAtLeast', params: Object.freeze({ year: 4 }) })]) }),
@@ -248,10 +251,11 @@ export const LESSON = Object.freeze({
     }),
     Object.freeze({
       id: 'growthResponse',
+      extendTreatment: true,
       kind: 'read',
       prompt: 'Read the Visual Review Snapshot.',
-      note: 'Open Results and find the Review Snapshot for each rack. Follow the Recovery Line chart from before the cut through the drop in basal area to Year 4.\n\nCompare Mean DBH gain and stems removed. How much crown space has opened up?',
-      how: 'Choose More, then Results. Read the crown-space bar alongside the chart. History stays in the top bar. Compare trends there after two or three cycles.',
+      note: 'The review panel has opened automatically on the right, with a Review Snapshot for each rack. Follow the Recovery Line chart from before the cut through the drop in basal area to Year 4.\n\nCompare Mean DBH gain and stems removed. How much crown space has opened up?',
+      how: 'If you closed the panel, choose More, then Results. Read the crown-space bar alongside the chart. History stays in the top bar. Compare trends there after two or three cycles.',
       why: 'Recovery Line (before cut → low point → now): the drop from before the cut to the low point shows how heavy your thinning was. A steady rise since then shows the remaining trees growing into the space. A flat line means the stand is still recovering; a line climbing back near its pre-cut level means the crowns are closing again.\n\nMean DBH gain (+cm): the surviving trunks thickening as the released crowns get more light. Removing smaller stems also nudges the mean up at the moment of the cut, so look for the gain that builds up in the years after it.\n\nCrown-space opening and stems removed: how much canopy room you opened and how many trees came out. Together they tell you whether the stand is ready for another light thinning or needs more growing seasons first.',
       continueLabel: 'Finish Stage 1',
       showMe: Object.freeze({ pane: 'history', focusId: 'year-heading' }),
@@ -266,6 +270,7 @@ export const STAGE_2 = Object.freeze({
   availability: 'available',
   scenarioId: 'scenario-1',
   stage: 2,
+  extendTreatment: true,
   title: 'Stage 2: Growth Review & Follow-up Thinning',
   chapterLabel: 'Stage 2',
   blurb: 'Year 4 to 8. Check how your Crop Trees have grown and give crowded crowns a little more room.',
@@ -286,7 +291,7 @@ export const STAGE_2 = Object.freeze({
       kind: 'read',
       prompt: 'Check diameter growth on one or two Crop Trees.',
       note: 'Show Crop Candidates and Show Habitat Candidates start switched off because you’re checking the Crop Trees you’ve already marked.\n\nPress Tab to step through your Crop Trees. Read Diameter growth for one or two in the Tree tab. Are any numbered rivals pressing into their crowns again?',
-      how: 'With both candidate switches off in Overlays, click the map and press Tab to step through your Crop Trees. Shift+Tab goes back. Press I for a closer look in Stand Inspection.',
+      how: 'With both candidate switches off in Overlays, click the map and press Tab to step through your Crop Trees. Shift+Tab goes back.',
       why: 'A Crop Tree that grew well and still has room needs nothing this time. One whose crown is closing in again is the one to release: later thinnings are lighter and more selective than the first.',
       showMe: Object.freeze({ pane: 'tree' }),
       // Stored progress from the older Stage 2 list (which stepped through candidates instead): already past this point.
@@ -307,8 +312,8 @@ export const STAGE_2 = Object.freeze({
       id: 'wave2',
       kind: 'action',
       prompt: 'Give your crowded Crop Trees a follow-up release.',
-      note: 'Check both racks. Where a crown is crowded again, tick one or two rivals in the Tree tab and press Spacebar to add them to the Fell plan. Leave crowns with plenty of room alone.\n\nYou can turn Show Crop Candidates back on in Overlays. It’s only a guide. It can flag standalone candidates and existing Crop Trees. Check the rivals to see which crowns are under pressure again. You can still mark a Crop Tree in an open gap even if it has no halo.',
-      how: 'With candidates off, press Tab for marked Crop Trees. With Show Crop Candidates on, Tab visits unmarked candidates. Press C or right-click to retain a new Crop Tree.\n\nPress 1 to 5 to tick rivals, then Spacebar to add them. Press Q or E to switch racks. Z undoes your last mark.',
+      note: 'Check both racks. Where a crown is crowded again, tick one or two rivals in the Tree tab and click Add to Fell plan. Leave crowns with plenty of room alone.\n\nYou can turn Show Crop Candidates back on in Overlays. It’s only a guide. It can flag standalone candidates and existing Crop Trees. Check the rivals to see which crowns are under pressure again. You can still mark a Crop Tree in an open gap even if it has no halo.',
+      how: 'With candidates off, press Tab for marked Crop Trees. With Show Crop Candidates on, Tab visits unmarked candidates. Once none remain in this rack, it visits your marked Crop Trees. Press C or right-click to retain a new Crop Tree.\n\nFrom the map, press 1 to 5 to tick rivals, then Spacebar to add them. (When a tick box has focus, Spacebar ticks or unticks it.) Press Q or E to switch racks. Z undoes your last mark.\n\nTo carry a Rack 1 release across to Rack 2, open the Extend tab on the right.',
       why: 'Releasing the crowded Crop Trees again keeps their crowns growing, and a light second thinning builds a wind-firm stand, because each Crop Tree grows a wider crown and a sturdier stem as its rivals go.',
       // Counts from the stage's first step, so rivals queued (or executed) on the earlier steps count too. The Crop Tree count
       // is whole-woodland and only needs one: any framework from Year 0 meets it, so no new Crop Tree is required.
@@ -320,6 +325,8 @@ export const STAGE_2 = Object.freeze({
       explainId: 'work-plan-gate',
       howTopic: 'crown-thinning',
       ringWhileSelecting: true,
+      // Playtest 2026-12-17: Extend stays available in Stage 2 (panels/work-plan.js extendTreatmentAvailable reads this flag).
+      extendTreatment: true,
     }),
     Object.freeze({
       id: 'execute',
@@ -334,17 +341,21 @@ export const STAGE_2 = Object.freeze({
       progress: Object.freeze({ kind: 'planExecution', params: GUARDRAIL }),
       spotlight: 'follow-up',
       showMe: Object.freeze({ pane: 'plan' }),
+      extendTreatment: true,
       explainId: 'work-plan-gate',
     }),
     Object.freeze({
       id: 'advance2',
       kind: 'action',
       prompt: 'Advance to Year 8.',
-      note: 'Step forward to the next review at Year 8 and let the released crowns spread.',
-      how: 'Click Advance Year at the top right, or open More time choices (the arrow beside it), choose Skip to Review and confirm.',
-      why: 'Four years is long enough for crowns to respond and short enough to catch the canopy before it closes again.',
+      note: 'Step forward to the next review at Year 8 and let the released crowns spread. The review panel opens automatically on the right.',
+      how: 'Click Advance Year at the top right, or open More time choices (the arrow beside it), choose Skip to Review and confirm.\n\nTo carry your Rack 1 release across to Rack 2 first, open the Extend tab on the right.',
+      why: 'Four years is long enough for crowns to respond and short enough to catch them before they crowd each other again.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearAtLeast', params: Object.freeze({ year: 8 }) })]) }),
       showMe: Object.freeze({ focusId: 'advance' }),
+      // Repair round 1 (B2): after the Rack 1 plan is executed the card moves here, and Extend must stay open so that the
+      // executed Rack 1 release can still be carried across to Rack 2 before the year moves on. Core decides what qualifies.
+      extendTreatment: true,
     }),
   ]),
 });

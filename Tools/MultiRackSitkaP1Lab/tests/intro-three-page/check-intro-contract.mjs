@@ -130,7 +130,7 @@ const wording = [
   'Review and repeat', 'Observe the response, adapt decisions and repeat management over many years.',
   'Retained trees, regeneration and varied ages and sizes build a continuously covered forest over time.',
   'SCENARIO ONE', 'Scenario One — Transforming a Sitka Plantation',
-  'You begin with an even-aged Sitka plantation. Your task is to retain the best Sitka, create the conditions for change, and work out how to establish both Oak and Beech so that the future forest contains all three.',
+  'You begin with a uniform, even-aged Sitka spruce plantation whose trees compete for space and light. Your task is to retain the best Sitka, create the conditions for change, and work out how to establish both Oak and Beech so that the future forest contains all three.',
   'REPEATED SELECTIVE MANAGEMENT', 'Over many years',
   '<b>INITIAL STATE</b><span class="sub">Even-aged Sitka plantation</span>',
   '<b>LONG-TERM GOAL</b><span class="sub">Sitka, Oak and Beech under continuous cover</span>',

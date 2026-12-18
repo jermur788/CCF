@@ -49,7 +49,16 @@ async function bridge(page) {
   and `approvedFell`. Approving a plan moves its orders from `pendingFell` to `approvedFell`. While
   `workPlanApproved` is true every proposal is refused, so show the marks read-only. Core supplies initial
   posture when decay is off and active standing records when on. Stumps and fallen stems are excluded.
-  Planted saplings, natural regeneration and pending Prune orders are not in the snapshot.
+  Natural regeneration and pending Prune orders are not in the snapshot.
+- **stumps** is an optional array after `plantedSaplings` for harvested stems in the same rack and buffer.
+  Each entry carries `treeId`, `areaId`, `rackIndex`, `inBuffer`, `xM/yM/zM`, `dbhCm` and `fellYear`.
+  Treat a missing array as empty. These markers cannot be selected or marked.
+- **plantedSaplings** (additive, after `trees`; empty when nothing is planted) lists each living planted
+  Sessile oak or European beech juvenile not yet promoted to an adult tree, in the selected rack and the same
+  edge buffer as `trees`. Each item has `id` (Core juvenile ID), `species` (`SessileOak` or `EuropeanBeech`),
+  `xM`, `zM`, `heightM`, `hasShelter` and `shelterActive`. Core sets the 8-year shelter expiry; an expired
+  shelter keeps `hasShelter` true with `shelterActive` false. Pending planting orders and other planted species
+  are not listed. Every earlier field keeps its name, order and value.
 - **POST lock** returns a random 256-bit `leaseId`, `expiresAtUtc`, `expiresInSeconds` (60) and
   `heartbeatSeconds` (15). Renew every 15 seconds. The server measures elapsed time monotonically.
   **GET status** exposes only lock state and seconds left. **POST unlock** requires the current ID.

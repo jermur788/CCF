@@ -246,7 +246,7 @@ export const TOPICS = Object.freeze([
     levels: {
       everyday: [
         'Sitka spruce is a tall, fast-growing evergreen conifer, and the most widely planted conifer in Irish and British forestry. It fills the Scenario 1 plantation.',
-        'Its dense crowns cast deep shade, so little grows underneath a crowded Sitka stand.',
+        'Planted close together and all the same age, the trees compete for space and light, so a crowded, unthinned stand has little growing beneath it.',
       ],
       practical: [
         { h: 'Where it comes from' },
@@ -255,7 +255,7 @@ export const TOPICS = Object.freeze([
         { list: [
           'Dense, unthinned stands grow tall, thin stems with small crowns.',
           'A sudden heavy thinning can leave such slender trees exposed to wind.',
-          'Its seedlings need light: few survive under a closed canopy, but they can appear in gaps near mature, seed-bearing trees.',
+          'Its seedlings need light: few survive beneath crowded, unthinned crowns, but they can appear in gaps near mature, seed-bearing trees.',
         ] },
         { h: 'In this scenario' },
         'The starter plot is a 25-year-old, unthinned plantation with about 1,800 stems per hectare, so the crowns are crowded and basal area is high.',

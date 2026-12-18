@@ -130,10 +130,15 @@ await check('S1 I maps to the Stand Inspection (no chord); the ? card lists I, M
   assert.deepEqual({ ...store.shortcutAction({ key: 'i', code: 'KeyI' }) }, { action: 'inspect' });
   for (const mod of ['ctrlKey', 'metaKey', 'altKey']) assert.equal(store.shortcutAction({ key: 'i', code: 'KeyI', [mod]: true }), null);
   const rows = new Map(store.SHORTCUTS);
-  assert.ok(rows.has('I') && rows.has('Middle-click'));
-  assert.match(rows.get('Esc'), /Stand Inspection/);
+  if (store.STAND_INSPECTION_ENABLED) {
+    assert.ok(rows.has('I') && rows.has('Middle-click'));
+    assert.match(rows.get('Esc'), /Stand Inspection/);
+  } else { // playtest fixes 2026-12-17: hidden for this build, so the ? card leaves it out
+    assert.ok(!rows.has('I') && !rows.has('Middle-click'));
+    assert.doesNotMatch(rows.get('Esc'), /Stand Inspection/);
+  }
   // Playtest controls pass (2026-12-14): I is a toggle (a second I closes the inspection), the same as a middle click.
-  assert.match(mainSrc, /inspect\(shortcut, event\) \{\n\s*event\.preventDefault\(\);\n\s*if \(!event\.repeat\) toggleStandInspection\(\);/);
+  assert.match(mainSrc, /inspect\(shortcut, event\) \{\n(?:\s*if \(!STAND_INSPECTION_ENABLED\) return;.*\n)?\s*event\.preventDefault\(\);\n\s*if \(!event\.repeat\) toggleStandInspection\(\);/);
   assert.match(functionSource(mainSrc, 'toggleStandInspection'), /if \(cropInspection\) \{\n\s*closeCropInspection\(\);\n\s*return true;\n\s*\}\n\s*return openOrFocusStandInspection\(\);/);
 });
 

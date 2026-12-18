@@ -1404,7 +1404,27 @@ function readyInspectionTrees() {
   }
 }
 
-check('W2-K01 I is the Stand Inspection key: no Ctrl / Meta / Alt chord; the ? card lists I and Middle-click; the right-click row is unchanged', () => {
+// Playtest fixes 2026-12-17: Stand Inspection is hidden for this build (store.js STAND_INSPECTION_ENABLED). The checks that
+// open an inspection run only while it is enabled; while it is hidden they print SKIP and W2-K00 checks that it stays shut.
+const inspectionOn = store.STAND_INSPECTION_ENABLED === true;
+const inspectionCheck = (name, body) => (inspectionOn ? check(name, body) : console.log('SKIP ' + name + ' (Stand Inspection hidden for this build)'));
+const inspectionCheckAsync = (name, body) => (inspectionOn ? checkAsync(name, body) : console.log('SKIP ' + name + ' (Stand Inspection hidden for this build)'));
+if (!inspectionOn) {
+  checkAsync('W2-K00 Stand Inspection hidden for this build: I and a middle click do nothing; the ? card has no I or Middle-click row', async () => {
+    const rows = new Map(SHORTCUTS);
+    assert.ok(!rows.has('I') && !rows.has('Middle-click'));
+    assert.ok(![...rows.values()].some((text) => /Stand Inspection/.test(text)));
+    freshWoodland();
+    readyInspectionTrees();
+    state.selected = { r1: 'K1' };
+    assert.equal(press({ key: 'i', code: 'KeyI' }).defaultPrevented, false, 'I is left alone');
+    await main.handleInspectTreeRequest({ areaId: 'r1', treeId: 'K3' });
+    assert.equal(callsOf('openCropInspection').length, 0, 'no inspection opens');
+    assert.equal(state.selected.r1, 'K1', 'a middle click does not even select');
+  });
+}
+
+inspectionCheck('W2-K01 I is the Stand Inspection key: no Ctrl / Meta / Alt chord; the ? card lists I and Middle-click; the right-click row is unchanged', () => {
   assert.deepEqual({ ...shortcutAction({ key: 'i', code: 'KeyI' }) }, { action: 'inspect' });
   assert.deepEqual({ ...shortcutAction({ key: 'I', code: 'KeyI', shiftKey: true }) }, { action: 'inspect' });
   for (const mod of ['ctrlKey', 'metaKey', 'altKey']) assert.equal(shortcutAction({ key: 'i', code: 'KeyI', [mod]: true }), null, mod);
@@ -1416,7 +1436,7 @@ check('W2-K01 I is the Stand Inspection key: no Ctrl / Meta / Alt chord; the ? c
   assert.match(rows.get('I'), /keeps your viewing angle/);
 });
 
-check('W2-K02 I opens inspection on an unmarked living tree and refuses an empty selection or a stump', () => {
+inspectionCheck('W2-K02 I opens inspection on an unmarked living tree and refuses an empty selection or a stump', () => {
   freshWoodland();
   state.selected = {};
   assert.ok(press({ key: 'i', code: 'KeyI' }).defaultPrevented);
@@ -1502,7 +1522,7 @@ check('W2-K06 arrow keys orbit the open inspection (not the pan pad) unless the 
   }
 });
 
-check('W2-K07 Tab steps the unmarked Crop candidates of the active rack and retargets the open inspection in both directions', () => {
+inspectionCheck('W2-K07 Tab steps the unmarked Crop candidates of the active rack and retargets the open inspection in both directions', () => {
   // Playtest controls pass (2026-12-14): with Show Crop Candidates on, Tab visits only UNMARKED candidates of the active rack
   // (C1 is already a Crop Tree; X9 is in another rack), in the stand view and inside Stand Inspection alike.
   freshWoodland();
@@ -1588,7 +1608,7 @@ check('W2-K10 Habitat candidates: Tab visits only unmarked Habitat candidates; w
   }
 });
 
-check('W2-K11 I toggles the Stand Inspection: a second I closes it at once (immediate), like Esc', () => {
+inspectionCheck('W2-K11 I toggles the Stand Inspection: a second I closes it at once (immediate), like Esc', () => {
   freshWoodland();
   readyInspectionTrees();
   press({ key: 'i', code: 'KeyI' });
@@ -1600,7 +1620,7 @@ check('W2-K11 I toggles the Stand Inspection: a second I closes it at once (imme
   assert.equal(callsOf('openCropInspection').length, 2, 'the third I opens it again');
 });
 
-checkAsync('W2-K12 middle click toggles like I: closes an open inspection, inspects the selected tree from open ground', async () => {
+inspectionCheckAsync('W2-K12 middle click toggles like I: closes an open inspection, inspects the selected tree from open ground', async () => {
   freshWoodland();
   readyInspectionTrees();
   await main.handleInspectTreeRequest({ inspecting: false, areaId: 'r1', treeId: 'C1', hit: 'ground' });
@@ -1719,7 +1739,7 @@ checkAsync('W2-K14 Scenario 1 first-Crop-Tree steps refuse a new Rack 2 Crop Tre
   }
 });
 
-checkAsync('W2-K08 a middle click selects and inspects a living unmarked tree', async () => {
+inspectionCheckAsync('W2-K08 a middle click selects and inspects a living unmarked tree', async () => {
   freshWoodland();
   readyInspectionTrees();
   await main.handleInspectTreeRequest({ areaId: 'r1', treeId: 'K3' });
@@ -1746,14 +1766,16 @@ checkAsync('W2-K15 bounce-out root cause: selecting a tree in another rack chang
     assert.equal(options && options.keepCamera, true, 'a tree selection always keeps the camera');
   }
   assert.equal(callsOf('setCamera').length, 0, 'no camera command either');
-  freshWoodland();
-  readyInspectionTrees();
-  state.view.areas[1].trees = [living('R2A', 1)];
-  state.scenes.r2 = [{ treeId: 'R2A', isCrop: false, status: 'Living', heightM: 18, radiusM: 2.2, xM: 10, zM: 1 }];
-  Object.assign(state.view.areas[1].trees[0], { heightM: 18, xm: 10 });
-  await main.handleInspectTreeRequest({ inspecting: false, areaId: 'r2', treeId: 'R2A', hit: 'tree' });
-  assert.ok(callsOf('focusArea').length >= 1 && callsOf('focusArea').every(([, , options]) => options && options.keepCamera === true),
-    'a middle click on another rack keeps the camera too');
+  if (inspectionOn) { // a middle click opens Stand Inspection, hidden for this build (W2-K00)
+    freshWoodland();
+    readyInspectionTrees();
+    state.view.areas[1].trees = [living('R2A', 1)];
+    state.scenes.r2 = [{ treeId: 'R2A', isCrop: false, status: 'Living', heightM: 18, radiusM: 2.2, xM: 10, zM: 1 }];
+    Object.assign(state.view.areas[1].trees[0], { heightM: 18, xm: 10 });
+    await main.handleInspectTreeRequest({ inspecting: false, areaId: 'r2', treeId: 'R2A', hit: 'tree' });
+    assert.ok(callsOf('focusArea').length >= 1 && callsOf('focusArea').every(([, , options]) => options && options.keepCamera === true),
+      'a middle click on another rack keeps the camera too');
+  }
   // Deliberate rack changes still frame the rack: Q / E and the rack strip call showArea without keepCamera.
   const main_ = srcOf('main.js');
   assert.match(main_, /function cycleLane\(delta\) \{[\s\S]{0,300}if \(next\) showArea\(next\.areaId\);/);

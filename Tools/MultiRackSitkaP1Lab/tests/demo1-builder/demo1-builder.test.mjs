@@ -526,10 +526,12 @@ await check('R1 Replay resolves to Stage 1 with a fresh starter, never the still
   assert.deepEqual([cont.lessonId, cont.freshStarter, cont.clearLessonIds.length], [ids[2], false, 0]);
   const runner = srcOf('tutorial/runner.js');
   assert.match(runner, /const lesson = lessonById\(plan\.lessonId\);/);
-  assert.match(runner, /createStarterQuietly\(\{ \.\.\.lesson\.starter, freshReplay: true \}\);/);
+  // Playtest repair round 2 (Q4): Replay also passes the player's Begin answer (discardConfirmed) to the quiet create.
+  assert.match(runner, /createStarterQuietly\(\{ \.\.\.lesson\.starter, freshReplay: true, discardConfirmed \}\);/);
   assert.match(runner, /if \(!starter\.freshReplay && CHECKS\.woodlandIsStarter\(snapshotOf\(state\), \{ starter \}\)\) return;/, 'Replay skips the same-recipe early return');
   assert.ok(!/freshReplay[^\n]*body|body[^\n]*freshReplay/.test(runner), 'the flag is never posted');
-  assert.match(runner, /if \(state\.hasUnsavedProgress === true\) \{\n    await createStarterWoodland\(starter\);/, 'the unsaved-work guard still applies');
+  // Playtest fixes 2026-12-17: Restart Scenario 1 asks its own question first (discardConfirmed); every other start keeps the guard.
+  assert.match(runner, /if \(state\.hasUnsavedProgress === true && !starter\.discardConfirmed\) \{\n    await createStarterWoodland\(starter\);/, 'the unsaved-work guard still applies');
 });
 
 await check('R2 Demo 1 shows no money: no quote stage, quote heading, contractor cost, rate, income, cash or € with Money off', () => {
@@ -768,7 +770,7 @@ await check('R9 Replay changes no tutorial progress until the fresh starter sess
   assert.equal(curriculum.scenarioOneReplayReady(pending, { sessionId: 'new', source: { ecologicalYear: 3 } }, true), false, 'not Year 0: never apply');
   assert.equal(curriculum.scenarioOneReplayReady(null, { sessionId: 'new', source: { ecologicalYear: 0 } }, true), false);
   const runner = srcOf('tutorial/runner.js');
-  const choose = runner.slice(runner.indexOf('export function chooseScenarioOne() {'), runner.indexOf('// Clears the records the plan names'));
+  const choose = runner.slice(runner.indexOf('export function chooseScenarioOne('), runner.indexOf('// Clears the records the plan names'));
   const replayBranch = choose.slice(choose.indexOf('if (plan.freshStarter && lesson && lesson.starter) {'), choose.indexOf('return plan.lessonId;') + 21);
   assert.ok(replayBranch.length > 50 && !/delete progress\.lessons|startLesson|persist\(\)|applyScenarioOnePlan/.test(replayBranch), 'the Replay branch itself changes no progress');
   assert.match(replayBranch, /ui\.pendingReplay = Object\.freeze\(\{ plan, fromSessionId: state\.view \? state\.view\.sessionId : null \}\);/);

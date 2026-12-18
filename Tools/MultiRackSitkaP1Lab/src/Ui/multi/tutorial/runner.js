@@ -1,8 +1,8 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
-import { CHROME, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOnePlan, scenarioOneReplayReady } from './curriculum.js';
+import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
+import { CHROME, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
 import { el, explainTrigger, fixed, svg } from '../dom.js';
@@ -344,9 +344,19 @@ function restartFromStep(lesson, entry, owner, snapshot) {
   ui.renderKey = null;
 }
 
+// The lesson list, completion card and stored progress must respect the same review.
+function stageFourWait(lesson) {
+  if (lesson?.scenarioId !== 'scenario-1' || lesson.stage !== 4) return '';
+  const baseline = progress.lessons['02-bringing-on-next-generation']?.baselines?.['advance-regen'];
+  const year = stageFourYear(baseline?.sessionId === state.view?.sessionId ? baseline : null);
+  return state.view?.source?.ecologicalYear >= year ? '' : 'Advance to Year ' + year + ' to start Stage 4.';
+}
+
 function startLesson(lessonId) {
   const lesson = lessonById(lessonId);
   if (!progress || !isStartable(lesson)) return;
+  const wait = stageFourWait(lesson);
+  if (wait) { announce(wait); return; }
   const entry = lessonEntry(progress, lesson.lessonId);
   const starting = !entry.completed && !currentStep(lesson, entry);
   state.candidateFilter = { crop: false, habitat: false };
@@ -739,14 +749,19 @@ function paragraphs(text, attrs) {
 export function releaseExample(area, reports, pending) {
   const queued = new Set(pending.filter(o => o.areaId === area.areaId).map(o => o.treeId));
   const options = [];
-  for (const { targetTreeId, topFive } of reports) {
+  for (const { targetTreeId, topFive, neighbours } of reports) {
     const tree = area.trees.find(t => t.treeId === targetTreeId);
     if (!tree?.isLiving || queued.has(targetTreeId) || area.habitatTreeIds.includes(targetTreeId) ||
         !(tree.isCropCandidate || area.cropTreeIds.includes(targetTreeId))) continue;
+    // Gameplay calibration for the first demonstration: at least 5% thicker than every
+    // living stem in the competition report (8 m), including rivals outside the top five.
+    if (!neighbours?.length || !neighbours.every(n => tree.dbhCm >= 1.05 * n.dbhCm)) continue;
     for (const [index, rival] of topFive.entries()) {
-      if (queued.has(rival.treeId) || !area.trees.some(t => t.treeId === rival.treeId && t.isLiving)) continue;
+      const other = area.trees.find(t => t.treeId === rival.treeId);
+      if (queued.has(rival.treeId) || !other?.isLiving || other.crownVigor === 'Suppressed') continue;
       const tag = competitorTag(area, targetTreeId, rival.treeId, index + 1);
-      if (tag.shields.length || !['upper', 'level'].includes(tag.crown)) continue;
+      if (tag.shields.length || !tag.crown) continue;
+      if (tag.crown === 'below' && !['Dominant', 'CoDominant'].includes(other.crownVigor)) continue;
       options.push({ areaId: area.areaId, treeId: targetTreeId, ...tag });
     }
   }
@@ -799,7 +814,7 @@ function exampleGuide(example) {
   const stem = { coarse: 'coarse branches', forked: 'forked stem', sweep: 'minor sweep', straight: 'straight stem',
     defect: 'stem defect', cavity: 'trunk cavity', unrecorded: 'form unknown' }[example.stem];
   return el('div', { class: 'tutorial-example' }, focus,
-    el('p', null, 'Field Tag ' + example.rank + ' · ' + stem + (example.crown === 'upper' ? ' ▲ above' : ' ● level')));
+    el('p', null, 'Field Tag ' + example.rank + ' · ' + stem + (example.crown === 'below' ? ' ▼ below' : example.crown === 'upper' ? ' ▲ above' : ' ● level')));
 }
 
 // Wave 4 (owner-approved Option 1, numbered action rows): the fast marking rhythm, drawn from lesson data by this one
@@ -891,13 +906,16 @@ function renderStepCard(lesson, entry, step, snapshot) {
     const actions = [];
     if (isStartable(nextLesson)) {
       const next = el('button', { type: 'button', class: 'primary small' }, completion.nextLabel);
+      const wait = stageFourWait(nextLesson);
+      if (wait) { next.disabled = true; next.textContent = wait; }
       next.addEventListener('click', () => startLesson(nextLesson.lessonId));
       actions.push(next, ' ');
     }
     const explore = el('button', { type: 'button', class: 'secondary small' }, completion.pauseLabel);
     explore.addEventListener('click', pauseLesson);
     actions.push(explore);
-    box.replaceChildren(...parts, el('section', { class: 'tutorial-step', 'data-tutorial-state': 'complete' },
+    box.replaceChildren(...parts, el('section', { class: 'tutorial-step', 'data-tutorial-state': 'complete',
+      'data-tutorial-extend': lesson.scenarioId === 'scenario-1' ? 'true' : null },
       el('h3', { class: 'tutorial-step-prompt tutorial-complete' }, completion.title),
       ...paragraphs(completion.note, { class: 'tutorial-step-note' }),
       el('p', { class: 'actions' }, ...actions)));
@@ -916,9 +934,9 @@ function renderStepCard(lesson, entry, step, snapshot) {
     // different cue, so there is only one outline. Progress, discovery and data-tutorial-step-id keep the real id.
     const presentation = PAGE_CUE_OVERRIDES.includes(step.spotlight) ? 'guided-' + step.id : step.id;
     const card = el('section', { class: 'tutorial-step', 'data-tutorial-step': presentation,
+      'data-tutorial-extend': lesson.extendTreatment || step.extendTreatment ? 'true' : null,
       'data-tutorial-step-id': step.id, 'data-tutorial-kind': step.kind,
       'data-tutorial-crop-rack': Number.isInteger(step.cropRackOnly) ? step.cropRackOnly : null,
-      'data-tutorial-extend': step.extendTreatment ? 'true' : null,
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       ...paragraphs(step.note, { class: 'tutorial-step-note' }));
@@ -1035,6 +1053,7 @@ function renderMenu() {
     onShowAll: () => onSimplifyOverride(true),
     onSimplifyAgain: () => onSimplifyOverride(false),
     onStart: startLesson,
+    waitReason: stageFourWait,
     onOpenIntro: openOpening,
     onAskReset: () => { ui.resetAsked = true; ui.renderKey = null; queueRender(); },
     onCancelReset: () => { ui.resetAsked = false; ui.renderKey = null; queueRender(); },
@@ -1262,7 +1281,9 @@ function showStarterState() {
 }
 
 // starter.freshReplay (Replay only): always build a new starter, even when the open woodland already has the starter's recipe
-// at a later year. Only the listed recipe fields are ever sent, so the flag never reaches the server.
+// at a later year. starter.discardConfirmed (Restart Scenario 1 only): the player has just agreed, in the Starting Menu's own
+// question, to lose the open woodland's unsaved work, so the create is sent with that consent instead of asking again in the
+// New Woodland dialog. Only the listed recipe fields are ever sent, so neither flag reaches the server as a recipe field.
 async function createStarterQuietly(starter) {
   if (!starter || ui.starterLoading) return;
   ui.starterWaitExpired = false;
@@ -1282,7 +1303,7 @@ async function createStarterQuietly(starter) {
   }
   // The start-up read may have brought back this lesson's starter woodland already (a page reload): keep it.
   if (!starter.freshReplay && CHECKS.woodlandIsStarter(snapshotOf(state), { starter })) return;
-  if (state.hasUnsavedProgress === true) {
+  if (state.hasUnsavedProgress === true && !starter.discardConfirmed) {
     await createStarterWoodland(starter);
     return;
   }
@@ -1297,7 +1318,7 @@ async function createStarterQuietly(starter) {
     },
     builder: null,
     economyEnabled: Boolean(starter.economyEnabled),
-    confirmDiscardUnsaved: false,
+    confirmDiscardUnsaved: starter.discardConfirmed === true,
     jayAcornDispersal: Boolean(starter.jayAcornDispersal),
     nearbyOakWoodland: false,
     stormModel: starter.stormModel === 1 ? 1 : 0,
@@ -1478,8 +1499,11 @@ export function scenarioOneMenuState() {
 }
 // Starts the stage the Scenario 1 button names. Replay clears only the five Scenario 1 stage records (the Woodland Builder
 // unlock is kept in its own storage key, so it stays) and starts Stage 1 again on a fresh starter woodland.
-export function chooseScenarioOne() {
+// options.discardConfirmed: the player has already agreed, in the Scenario 1 question main.js asks at Begin (repair round 2,
+// owner decision Q4), to lose the open Scenario 1 woodland's unsaved progress, so the New Woodland question is not asked again.
+export function chooseScenarioOne(options = {}) {
   if (!progress) return null;
+  const discardConfirmed = options.discardConfirmed === true;
   // The plan is resolved first (Replay -> Stage 1 explicitly).
   const plan = scenarioOnePlan(progress);
   const lesson = lessonById(plan.lessonId);
@@ -1487,33 +1511,98 @@ export function chooseScenarioOne() {
     // Replay: a fresh Year-0 starter through the normal create path, whose unsaved-work guard applies. Nothing in tutorial
     // progress changes until that new starter session exists (completePendingReplay); Cancel leaves everything as it was.
     ui.pendingReplay = Object.freeze({ plan, fromSessionId: state.view ? state.view.sessionId : null });
-    createStarterQuietly({ ...lesson.starter, freshReplay: true });
+    createStarterQuietly({ ...lesson.starter, freshReplay: true, discardConfirmed });
     return plan.lessonId;
   }
-  const alreadyStarter = state.view && lesson && CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter || null });
+  // Start (no stage step done yet) means Stage 1 on a fresh Year-0 woodland: an open starter that has moved on (Repair round
+  // 1, B4: Skip to Review on Step 1) is not reused as if it were fresh. Continue keeps the running woodland as before.
+  const starting = scenarioOneButton(progress).mode === 'start';
+  const reusable = !starting || starterWoodlandFresh(state);
+  const alreadyStarter = state.view && lesson && reusable && CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter || null });
   const needsStarter = Boolean(lesson && lesson.starter && !alreadyStarter);
+  const starter = needsStarter ? { ...lesson.starter, freshReplay: !reusable, discardConfirmed } : null;
   if (needsStarter && state.hasUnsavedProgress === true) {
     // Start / Continue over unsaved work (for example an open Scenario 1 Replica): the create asks before discarding it, so
     // the stage is only started once the new starter session exists, exactly like Replay above. Cancel keeps the open
     // woodland in free play with nothing persisted (Repair 1, REV-03).
     ui.pendingReplay = Object.freeze({ plan, fromSessionId: state.view ? state.view.sessionId : null });
-    createStarterQuietly(lesson.starter);
+    createStarterQuietly(starter);
     return plan.lessonId;
   }
   applyScenarioOnePlan(plan);
-  if (needsStarter) createStarterQuietly(lesson.starter);
+  if (needsStarter) createStarterQuietly(starter);
   return plan.lessonId;
+}
+// The open woodland is untouched since it was made (repair round 2, F2): Year 0, every engine revision still at its starting
+// value of 0 (a year step raises annualRevision, an executed plan workRevision, and any mark or plan change
+// planStateRevision), no pending or approved work, no history events, and nothing unsaved. A woodland edited and then saved
+// is not fresh, so Start never reuses it as if it were.
+export function starterWoodlandFresh(st) {
+  const view = st && st.view;
+  const source = view && view.source;
+  if (!source || source.ecologicalYear !== 0 || st.hasUnsavedProgress === true) return false;
+  return source.annualRevision === 0 && source.workRevision === 0 && view.planStateRevision === 0 &&
+    Array.isArray(view.pending) && view.pending.length === 0 && !view.approved &&
+    (!Array.isArray(view.events) || view.events.length === 0);
+}
+// Begin over unsaved Scenario 1 progress (repair round 2, owner decision Q4): the year the player would lose when Begin
+// replaces the open Scenario 1 starter woodland with a fresh one; null when Begin keeps it, nothing is unsaved, or the open
+// woodland is not Scenario 1's own (then the New Woodland question still guards it).
+export function scenarioOneBeginDiscard() {
+  if (!progress || !state.view || state.hasUnsavedProgress !== true) return null;
+  const plan = scenarioOnePlan(progress);
+  const lesson = lessonById(plan.lessonId);
+  if (!lesson || !lesson.starter || !CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter })) return null;
+  const replaces = plan.freshStarter || scenarioOneButton(progress).mode === 'start';
+  return replaces ? Object.freeze({ year: state.view.source.ecologicalYear }) : null;
+}
+// Scenario 1 is under way in the open woodland: a Scenario 1 stage is running on its starter woodland and that woodland has
+// moved on, even if no stage step has been completed yet (Repair round 1, B4). main.js then offers Restart Scenario 1.
+export function scenarioOneUnderWay() {
+  if (!progress || !scenarioOneLessonIds().includes(progress.activeLessonId)) return false;
+  return scenarioOneWoodlandOpen(state) && !starterWoodlandFresh(state);
 }
 // Begin Scenario 1 (the briefing): starts or replays it as above, then calls startWalk (walk.js) for its opening look round
 // in 3D. That happens once, and only when Scenario 1's own woodland is the open one. A cancelled discard, a failed create or
 // any other woodland opening instead drops the walk, so it can never turn up later.
-export function beginScenarioOne(startWalk) {
+export function beginScenarioOne(startWalk, options = {}) {
   if (!progress || ui.startSent) return; // sent already: one start is enough
   ui.openingWalk = { startWalk, fromSessionId: state.view ? state.view.sessionId : null };
-  chooseScenarioOne();
+  chooseScenarioOne(options);
   if (creatingStarter()) return;
   ui.openingWalk = null; // nothing to create: the untouched starter woodland was already open
   if (scenarioOneWoodlandOpen(state)) window.setTimeout(startWalk, 0);
+}
+// Restart Scenario 1 (Starting Menu, after its confirmation and the briefing's Begin): the Replay plan from Stage 1 on a fresh
+// starter woodland whatever the stored progress says, then the opening walk, exactly as a first Begin. Nothing in tutorial
+// progress changes until the fresh starter session exists (completePendingReplay); a failed create keeps everything.
+export function restartScenarioOne(startWalk) {
+  if (!progress || ui.startSent) return;
+  const plan = scenarioOneRestartPlan();
+  const lesson = lessonById(plan.lessonId);
+  if (!lesson || !lesson.starter) return;
+  const fromSessionId = state.view ? state.view.sessionId : null;
+  ui.pendingReplay = Object.freeze({ plan, fromSessionId });
+  ui.openingWalk = { startWalk, fromSessionId };
+  createStarterQuietly({ ...lesson.starter, freshReplay: true, discardConfirmed: true });
+}
+// No phantom Continue (curriculum.js staleScenarioOneProgress): on 'drop' clears the Scenario 1 stage records, and the running
+// lesson if it is a Scenario 1 stage, because the woodland they belonged to was never saved. Other lessons and the Woodland
+// Builder unlock (its own storage key) are kept. Returns the verdict: 'keep', 'drop' or 'load'.
+export function settleStaleScenarioOne(context) {
+  if (!progress) return 'keep';
+  const verdict = staleScenarioOneProgress(progress, context);
+  if (verdict !== 'drop') return verdict;
+  const ids = scenarioOneLessonIds();
+  for (const id of ids) delete progress.lessons[id];
+  if (ids.includes(progress.activeLessonId)) progress.activeLessonId = null;
+  persist();
+  ui.renderKey = null;
+  return verdict;
+}
+// True while Scenario 1's opening walk is still waiting for its starter woodland (main.js keeps the opening veil up).
+export function openingWalkPending() {
+  return Boolean(ui.openingWalk) || creatingStarter() || ui.starterLoading;
 }
 // The New Woodland dialog's two send buttons. Closing the dialog does not stop a create it has sent, so a waiting Scenario 1
 // start is kept until the answer is in. A new woodland has then already been rendered, which uses the start up. Otherwise an
@@ -1637,6 +1726,8 @@ export function tutorialAfterRender(st) {
   const sessionChanged = ui.seenSessionId !== st.view.sessionId;
   ui.seenSessionId = st.view.sessionId;
   if (sessionChanged && !ui.starterLoading && !ui.pendingReplay && isFreePlayBuilderStand(st)) exitScenarioOneStage();
+  const wait = stageFourWait(activeLesson());
+  if (wait) { pauseLesson(); announce(wait); }
   const snapshot = snapshotOf(st);
   let dirty = false;
   const lesson = activeLesson();

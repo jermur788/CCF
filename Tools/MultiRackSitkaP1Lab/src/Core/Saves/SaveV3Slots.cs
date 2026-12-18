@@ -1,3 +1,5 @@
+using Microsoft.Win32.SafeHandles;
+using System.Text;
 using System.Runtime.InteropServices;
 using SitkaP1.Core;
 using SitkaP1.Core.Phase1;
@@ -17,11 +19,12 @@ internal sealed record MultiSlotInspection(
     string? BackupRefusal);
 
 /// <summary>
-/// Server-managed named 2D save slots supporting both frozen Save v2 (delegated byte-for-byte to
+/// Server-managed named 2D save slots supporting both frozen Save v2 (on Linux delegated byte-for-byte to
 /// <see cref="Phase1SaveSlots"/>) and Save v3 (C-V3) in the same dedicated <c>ccf-multi-2d-saves</c> folder.
 /// Preserves every durability and confinement invariant of <see cref="Phase1SaveSlots"/>: strict slot-name allowlist,
 /// no-follow descriptor reads, atomic <c>O_CREAT|O_EXCL</c> temp + <c>fsync</c> + read-back verification + prior-good
 /// backup refresh + atomic <c>rename(2)</c> / <c>renameat2(RENAME_NOREPLACE)</c> + directory <c>fsync</c>.
+/// Windows x64 uses the same checked handle-based publisher for both schemas and confirms write-through only on NTFS.
 /// Never rewrites a v2 file in place.
 /// </summary>
 internal sealed class SaveV3Slots
@@ -30,16 +33,22 @@ internal sealed class SaveV3Slots
     private static long tempSequence;
 
     private readonly Phase1SaveSlots inner;
+    private readonly Action<Phase1SlotStage>? windowsFaultHook;
 
-    internal SaveV3Slots(Phase1SaveSlots inner)
+    internal SaveV3Slots(Phase1SaveSlots inner, Action<Phase1SlotStage>? windowsFaultHook = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
         this.inner = inner;
+        this.windowsFaultHook = windowsFaultHook;
     }
 
     internal string Directory => inner.Directory;
 
-    internal IReadOnlyList<string> ListSlots() => inner.ListSlots();
+    internal IReadOnlyList<string> ListSlots()
+    {
+        using var walk = OperatingSystem.IsWindows() ? WindowsRead.Anchor(Directory) : null;
+        return inner.ListSlots();
+    }
 
     internal IDisposable LockSlot(string slotName) => inner.LockSlot(slotName);
 
@@ -59,11 +68,14 @@ internal sealed class SaveV3Slots
     {
         ArgumentNullException.ThrowIfNull(saveBytes);
         var decoded = SaveV3Codec.DecodeAny(saveBytes);
-        if (decoded.SchemaVersion == Phase1SaveFormat.SchemaVersion)
+        if (!OperatingSystem.IsWindows() && decoded.SchemaVersion == Phase1SaveFormat.SchemaVersion)
             return inner.Save(slotName, saveBytes, replaceExisting);
 
         NoFollowRead.RequireSupportedPlatform();
         Phase1SaveSlots.ValidateSlotName(slotName);
+
+        if (OperatingSystem.IsWindows())
+            return SaveWindows(slotName, saveBytes, decoded.Checksum, replaceExisting);
 
         using (inner.LockSlot(slotName))
         {
@@ -126,6 +138,7 @@ internal sealed class SaveV3Slots
     {
         NoFollowRead.RequireSupportedPlatform();
         Phase1SaveSlots.ValidateSlotName(slotName);
+        if (OperatingSystem.IsWindows()) return RecoverWindows(slotName);
         using (inner.LockSlot(slotName))
         {
             string primaryName = slotName + Phase1SaveSlots.Extension;
@@ -164,9 +177,160 @@ internal sealed class SaveV3Slots
     }
 
     // ------------------------------------------------------------------------------------------------ internals
+    // Windows x64. Keep I/O failures separate from codec failures. In particular a sharing violation
+    // must never look like either a missing slot or a corrupt primary eligible for recovery.
+    private (bool Exists, byte[]? Bytes) ExistingWindows(string name)
+    {
+        try { return (true, ReadFile(name)); }
+        catch (P1Refusal e) when (e.Code == "SlotMissing") { return (false, null); }
+        // The handle was a regular single-link file, but the codec cannot accept it. Allow recovery.
+        catch (P1Refusal e) when (e.Code == "SaveTooLarge") { return (true, null); }
+    }
+
+    private static bool Verifies(byte[] bytes)
+    {
+        try { SaveV3Codec.DecodeAny(bytes); return true; }
+        catch (P1Refusal) { return false; }
+    }
+
+    private Phase1SlotSaveResult SaveWindows(string slot, byte[] bytes, string checksum, bool replace)
+    {
+        using var gate = LockSlot(slot);
+        using var walk = WindowsRead.Anchor(Directory);
+        string name = slot + Phase1SaveSlots.Extension;
+        string backup = name + Phase1SaveSlots.BackupSuffix;
+        bool exists = ExistingWindows(name).Exists;
+        if (exists && !replace) throw SlotExists(slot);
+        _ = ExistingWindows(backup); // refuse links, directories and inaccessible targets
+        bool refreshed = false;
+        bool backupFlushed = true;
+        bool flushed = PublishWindows(name, bytes, exists, slot, windowsFaultHook, () =>
+        {
+            if (!exists) return;
+            windowsFaultHook?.Invoke(Phase1SlotStage.BeforeBackup);
+            // Another process may have replaced the primary while we wrote the temp.
+            var current = ExistingWindows(name).Bytes;
+            if (current == null || !Verifies(current)) return;
+            backupFlushed = PublishWindows(backup, current, true, slot);
+            refreshed = true;
+        });
+        return new(slot, WindowsStatus(flushed && backupFlushed), refreshed, checksum, bytes.Length);
+    }
+
+    private Phase1SlotSaveResult RecoverWindows(string slot)
+    {
+        using var gate = LockSlot(slot);
+        using var walk = WindowsRead.Anchor(Directory);
+        string name = slot + Phase1SaveSlots.Extension;
+        var backup = ReadFile(name + Phase1SaveSlots.BackupSuffix);
+        string checksum = SaveV3Codec.DecodeAny(backup).Checksum;
+        var (exists, current) = ExistingWindows(name);
+        if (current != null && Verifies(current))
+            throw new P1Refusal("SlotPrimaryValid", "the primary save still verifies");
+        bool flushed = PublishWindows(name, backup, exists, slot);
+        return new(slot, WindowsStatus(flushed), false, checksum, backup.Length);
+    }
+
+    private static Phase1SlotCommitStatus WindowsStatus(bool confirmed) => confirmed
+        ? Phase1SlotCommitStatus.DurablyCommitted
+        : Phase1SlotCommitStatus.ReplacedDurabilityUnconfirmed;
+
+    private bool PublishWindows(string name, byte[] bytes, bool replace, string slot,
+        Action<Phase1SlotStage>? hook = null, Action? beforeReplace = null)
+    {
+        // CREATE_NEW and exclusive access. Keep the very same object through flush, verification and rename.
+        string temp = Confined(slot + Phase1SaveSlots.Extension + TempInfix + Guid.NewGuid().ToString("N"));
+        using var file = CreateTempWindows(temp);
+        bool published = false;
+        try
+        {
+            hook?.Invoke(Phase1SlotStage.TempCreated);
+            RandomAccess.Write(file, bytes, 0);
+            hook?.Invoke(Phase1SlotStage.TempWritten);
+            RandomAccess.FlushToDisk(file);
+            hook?.Invoke(Phase1SlotStage.TempFlushed);
+            var back = WindowsRead.ReadHandle(file, bytes.Length, SaveV3Format.MaxSaveBytes);
+            if (!back.AsSpan().SequenceEqual(bytes))
+                throw new P1Refusal("SlotWriteVerifyFailed", "the written temp file does not match the save bytes");
+            beforeReplace?.Invoke();
+            hook?.Invoke(Phase1SlotStage.BeforeReplace);
+            RenameWindows(file, Confined(name), replace, slot);
+            published = true;
+            // Publication succeeded. A failed flush or unknown filesystem can only downgrade durability.
+            var fs = new StringBuilder(32);
+            return FlushFileBuffers(file) &&
+                GetVolumeInformationByHandleW(file, 0, 0, out _, out _, out _, fs, fs.Capacity) &&
+                string.Equals(fs.ToString(), "NTFS", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new P1Refusal("SlotWriteVerifyFailed", $"save write failed (Windows error {e.HResult & 0xffff})");
+        }
+        finally
+        {
+            // FileDispositionInfo deletes only our own unpublished temp on close, never a colliding name.
+            if (!published) SetFileInformationByHandle(file, 4, new byte[] { 1 }, 1);
+        }
+    }
+
+    private static SafeFileHandle CreateTempWindows(string path)
+    {
+        const uint readWriteDelete = 0xc0010000, createNew = 1, writeThrough = 0x80000000;
+        for (int attempt = 0; ; attempt++)
+        {
+            var handle = CreateFileW(@"\\?\" + path, readWriteDelete, FileShare.None, 0, createNew, writeThrough, 0);
+            if (!handle.IsInvalid) return handle;
+            int error = Marshal.GetLastPInvokeError();
+            handle.Dispose();
+            if (!WindowsRead.Retry(error, attempt))
+                throw new P1Refusal("OpenFailed", $"cannot create save temp (Windows error {error})");
+        }
+    }
+
+    private static void RenameWindows(SafeFileHandle file, string destination, bool replace, string slot)
+    {
+        // FILE_RENAME_INFO on x64: BOOLEAN at 0, null root handle at 8, byte count at 16, UTF-16 at 20.
+        const int fileRenameInfo = 3;
+        byte[] path = Encoding.Unicode.GetBytes(@"\\?\" + destination);
+        byte[] info = new byte[24 + path.Length];
+        info[0] = replace ? (byte)1 : (byte)0;
+        BitConverter.TryWriteBytes(info.AsSpan(16), path.Length);
+        path.CopyTo(info, 20);
+        for (int attempt = 0; ; attempt++)
+        {
+            if (SetFileInformationByHandle(file, fileRenameInfo, info, info.Length)) return;
+            int error = Marshal.GetLastPInvokeError();
+            if (!replace && error is 80 or 183) throw SlotExists(slot);
+            // A destination held open can also surface as ERROR_ACCESS_DENIED.
+            if (!WindowsRead.Retry(error, attempt, retryAccessDenied: true))
+                throw new P1Refusal("SlotRenameFailed", $"save rename failed (Windows error {error})");
+        }
+    }
+
+    [DllImport("kernel32", SetLastError = true)]
+    private static extern bool FlushFileBuffers(SafeFileHandle file);
+    [DllImport("kernel32", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool GetVolumeInformationByHandleW(SafeFileHandle file, nint label, int labelSize,
+        out uint serial, out uint componentLength, out uint flags, StringBuilder filesystem, int size);
+    [DllImport("kernel32", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share, nint security,
+        uint disposition, uint flags, nint template);
+    [DllImport("kernel32", SetLastError = true)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle file, int kind, byte[] info, int size);
+
 
     private (bool Exists, int? SchemaVersion, string? Checksum, string? Refusal) Check(string fileName)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                var save = SaveV3Codec.DecodeAny(ReadFile(fileName));
+                return (true, save.SchemaVersion, save.Checksum, null);
+            }
+            catch (P1Refusal e) when (e.Code == "SlotMissing") { return (false, null, null, null); }
+            catch (P1Refusal e) { return (true, null, null, e.Code); }
+        }
         string path = Confined(fileName);
         if (System.IO.Directory.Exists(path) && new FileInfo(path).LinkTarget is null)
             return (true, null, null, "SlotNotAFile");
@@ -213,6 +377,7 @@ internal sealed class SaveV3Slots
     private byte[] ReadFile(string fileName)
     {
         string path = Confined(fileName);
+        if (OperatingSystem.IsWindows()) return WindowsRead.ReadSlot(Directory, fileName, SaveV3Format.MaxSaveBytes);
         var info = new FileInfo(path);
         if (info.LinkTarget is not null)
             throw new P1Refusal("SlotSymlinkRefused", "a slot file must not be a symbolic link");

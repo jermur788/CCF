@@ -75,6 +75,9 @@ export function initWalk(resumeWoodland) {
     announce(text);
   }
 
+  // main.js keeps Scenario 1's opening veil up while a walk is starting, opening or open.
+  hooks.walkActive = () => starting || Boolean(current) || dialog.open;
+
   hooks.renderWalk = () => {
     const reason = unavailable();
     button.disabled = Boolean(reason);
@@ -131,6 +134,10 @@ export function initWalk(resumeWoodland) {
     }
   }
 
+  function openingTitle(index) {
+    return opening ? 'Opening the woodland in 3D…' : 'Opening ' + (index == null ? 'the woodland' : 'Rack ' + (index + 1)) + ' in 3D…';
+  }
+
   function show(walk) {
     const rack = walk.rackIndex == null ? 'the woodland' : 'Rack ' + (walk.rackIndex + 1);
     if (walk.walkId !== current?.walkId) {
@@ -141,7 +148,7 @@ export function initWalk(resumeWoodland) {
     proceed.hidden = true;
     cancel.hidden = cancel.disabled = false;
     const waiting = walk.state === 'opening';
-    title.textContent = waiting ? 'Opening ' + rack + ' in 3D…' : 'Walking ' + rack + ' in 3D…';
+    title.textContent = waiting ? openingTitle(walk.rackIndex) : 'Walking ' + (opening ? 'the woodland' : rack) + ' in 3D…';
     const message = !waiting ? 'Press Esc (or F10) → Return to Management when finished.' :
       Date.now() - openedAt < 20000 ? 'The 3D view is opening. You can cancel at any time.' :
         'The 3D view has not opened yet. You can wait' + (opening ? ', or cancel to start Scenario 1.' : ' or cancel and try again.');
@@ -236,7 +243,7 @@ export function initWalk(resumeWoodland) {
         return;
       }
       const index = intro ? 0 : rackIndex(state.areaId);
-      title.textContent = 'Opening Rack ' + (index + 1) + ' in 3D…';
+      title.textContent = openingTitle(index);
       status.textContent = 'Checking the woodland…';
       back.hidden = proceed.hidden = cancel.hidden = true;
       if (!dialog.open) dialog.showModal();

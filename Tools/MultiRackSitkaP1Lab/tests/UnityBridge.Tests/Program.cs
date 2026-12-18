@@ -289,7 +289,12 @@ Check(!(bool)first["workPlanApproved"]! && (bool)planned["workPlanApproved"]! &&
 await h.Call(release, new { leaseId });
 await h.Call("multi/plan/execute", new { fence, planId = approved["approved"]!["planId"], executionKey = approved["approved"]!["executionKey"] });
 var cut = await h.Call(snapshot + "0");
-Check(Trees(cut).All(t => Id(t) != a) && !(bool)cut["workPlanApproved"]!, "stump omitted and plan finished");
+Check(Trees(cut).All(t => Id(t) != a) && !(bool)cut["workPlanApproved"]!, "stump excluded from standing trees and plan finished");
+var stump = cut["stumps"]!.AsArray().Single()!;
+Check(planned["stumps"]!.AsArray().Count == 0 && Id(stump) == a && (int)stump["fellYear"]! == 0 &&
+    !(bool)stump["inBuffer"]! && new[] { "xM", "zM", "dbhCm" }.All(key =>
+        JsonNode.DeepEquals(stump[key], Trees(first).Single(t => Id(t) == a)[key])), "harvest stump after execution");
+Check((await h.Call(snapshot + "1&bufferM=0"))["stumps"]!.AsArray().Count == 0, "stump respects buffer");
 fence = cut["fence"]!;
 leaseId = await Lock();
 Codes(await Propose(Mark(a, "PendingFell")), "WorkTreeNotLive");
@@ -313,6 +318,117 @@ Check((await lockResult)["checkpoint"]!.ToString() == "commit", "survey opens wh
 Check(Code(await h.Call(acquire, new { }, 409)) == "WoodlandInspectionReadOnly", "survey guard");
 await h.Call("multi/woodland/inspection/exit", new { });
 Console.WriteLine("PASS approved plan, stump, dead tree and survey guard");
+
+// Planted saplings: real Plant, Shelter, Approve, Execute and year advances. The snapshot must mirror Core's juveniles
+// and shelter state, and every field the B09 client reads must keep its name and order.
+string[] rackKeys = ["stand", "rack", "bufferM", "fence", "workPlanApproved", "trees", "plantedSaplings", "stumps"];
+string[] treeKeys = ["treeId", "areaId", "rackIndex", "inBuffer", "xM", "yM", "zM", "speciesId", "heightM", "dbhCm",
+    "crownRadiusM", "isLiving", "cropTree", "habitatTree", "pendingFell", "approvedFell"];
+string[] saplingKeys = ["id", "species", "xM", "zM", "heightM", "hasShelter", "shelterActive"];
+static JsonNode[] Saplings(JsonNode rack) => rack["plantedSaplings"]!.AsArray().OfType<JsonNode>().ToArray();
+void Shape(JsonNode rack, string label)
+{
+    Check(rack.AsObject().Select(p => p.Key).SequenceEqual(rackKeys), label + " rack keys in order");
+    Check(Trees(rack).All(t => t.AsObject().Select(p => p.Key).SequenceEqual(treeKeys)), label + " tree keys in order");
+    Check(Saplings(rack).All(t => t.AsObject().Select(p => p.Key).SequenceEqual(saplingKeys)), label + " sapling keys in order");
+}
+static JsonNode WithoutSaplings(JsonNode rack)
+{
+    var copy = rack.DeepClone().AsObject();
+    copy.Remove("plantedSaplings");
+    return copy;
+}
+var bare = await h.Call(snapshot + "0");
+Shape(bare, "no saplings");
+Check(Saplings(bare).Length == 0, "empty when nothing is planted");
+fence = bare["fence"]!;
+// Choose open points well clear of every stem (the engine refuses Plant within 0.7 m of a living adult).
+var everyStem = Trees(await h.Call(snapshot + "0&bufferM=40")).Concat(Trees(await h.Call(snapshot + "1&bufferM=40")))
+    .Select(t => (X: (double)t["xM"]!.GetValue<float>(), Z: (double)t["zM"]!.GetValue<float>())).ToArray();
+var used = new List<(double X, double Z)>();
+(double X, double Z) Open(double fromX, double toX)
+{
+    for (double z = 4; z <= 40; z += .5)
+        for (double x = fromX; x <= toX; x += .5)
+            if (everyStem.All(t => Math.Pow(t.X - x, 2) + Math.Pow(t.Z - z, 2) > 2.25) && !used.Any(u => Math.Abs(u.X - x) + Math.Abs(u.Z - z) < 3))
+            {
+                used.Add((x, z));
+                return (x, z);
+            }
+    throw new Exception("no open planting point");
+}
+var areaA = initial["areas"]![0]!["areaId"]!.ToString();
+var areaB = initial["areas"]![1]!["areaId"]!.ToString();
+var plan = new (string Area, string Species, bool Shelter, (double X, double Z) At)[]
+{
+    (areaA, "sessile-oak", true, Open(6, 34)), (areaA, "sessile-oak", false, Open(6, 34)),
+    (areaA, "beech", true, Open(6, 34)), (areaA, "beech", false, Open(6, 34)),
+    (areaB, "beech", true, Open(42, 50)), (areaB, "sessile-oak", false, Open(74, 80)),
+};
+foreach (var item in plan)
+{
+    fence = Fence((await h.Call("multi/plant/add", new { fence, areaId = item.Area, speciesId = item.Species, xM = item.At.X, zM = item.At.Z }))["view"]!);
+    if (item.Shelter)
+        fence = Fence((await h.Call("multi/shelter/add", new { fence, areaId = item.Area, xM = item.At.X, zM = item.At.Z }))["view"]!);
+}
+var queued = await h.Call(snapshot + "0");
+Check(Saplings(queued).Length == 0 && JsonNode.DeepEquals(WithoutSaplings(queued)["trees"], bare["trees"]),
+    "pending planting orders draw nothing");
+var plantingApproved = (await h.Call("multi/plan/approve", new { fence }))["view"]!;
+fence = Fence(plantingApproved);
+var executed = await h.Call("multi/plan/execute", new { fence, planId = plantingApproved["approved"]!["planId"],
+    executionKey = plantingApproved["approved"]!["executionKey"] });
+fence = Fence(executed["view"]!);
+
+bool sawActive = false, sawExpired = false, sawBufferOnly = false;
+for (int step = 0; step <= 10; step++)
+{
+    var frameNow = await h.Call("multi/view");
+    var ecology = frameNow["ecology"]!;
+    var planted = ecology["planted"]!.AsArray().OfType<JsonNode>().ToDictionary(j => j["juvenileId"]!.ToString());
+    var effective = ecology["shelters"]!.AsArray().OfType<JsonNode>().GroupBy(s => s["juvenileId"]!.ToString())
+        .ToDictionary(g => g.Key, g => g.Any(s => (bool)s["isEffective"]!));
+    var near = await h.Call(snapshot + "0");
+    var wide = await h.Call(snapshot + "0&bufferM=40");
+    Shape(near, $"year step {step}");
+    Check(near["rack"]!["areaId"]!.ToString() == areaA, "rack A selected");
+    var nearIds = Saplings(near).Select(s => s["id"]!.ToString()).ToHashSet();
+    foreach (var sapling in Saplings(wide))
+    {
+        var id = sapling["id"]!.ToString();
+        var j = planted[id];
+        string expectedSpecies = j["speciesId"]!.ToString() == "sessile-oak" ? "SessileOak" : "EuropeanBeech";
+        bool hasShelter = effective.TryGetValue(id, out bool active);
+        Check((bool)j["alive"]! && (bool)j["isActive"]! && j["promotedTreeId"] is null &&
+            sapling["species"]!.ToString() == expectedSpecies &&
+            JsonNode.DeepEquals(sapling["xM"], j["xm"]) && JsonNode.DeepEquals(sapling["zM"], j["zm"]) &&
+            JsonNode.DeepEquals(sapling["heightM"], j["heightM"]) &&
+            (bool)sapling["hasShelter"]! == hasShelter && (bool)sapling["shelterActive"]! == (hasShelter && active),
+            $"sapling {id} mirrors Core at step {step}");
+        sawActive |= hasShelter && active;
+        sawExpired |= hasShelter && !active;
+        if (!nearIds.Contains(id)) sawBufferOnly = true;
+    }
+    // Every living oak or beech juvenile in rack A is listed; none of them is drawn as an adult tree.
+    var livingA = planted.Values.Where(j => (bool)j["alive"]! && (bool)j["isActive"]! && j["areaId"]!.ToString() == areaA).Select(j => j["juvenileId"]!.ToString());
+    Check(livingA.All(nearIds.Contains), "all living rack A saplings listed");
+    Check(Trees(near).All(t => !planted.ContainsKey(Id(t))), "saplings are never adult trees");
+    if (step == 0)
+    {
+        var listed = Saplings(near).ToDictionary(s => s["id"]!.ToString());
+        Check(listed.Values.Count(s => s["species"]!.ToString() == "SessileOak" && (bool)s["shelterActive"]!) == 1 &&
+              listed.Values.Count(s => s["species"]!.ToString() == "SessileOak" && !(bool)s["hasShelter"]!) == 1 &&
+              listed.Values.Count(s => s["species"]!.ToString() == "EuropeanBeech" && (bool)s["shelterActive"]!) >= 1 &&
+              listed.Values.Count(s => s["species"]!.ToString() == "EuropeanBeech" && !(bool)s["hasShelter"]!) == 1,
+              "sheltered and unsheltered oak and beech after Execute");
+        Check(Saplings(near).Length == 5 && Saplings(wide).Length == 6, "edge buffer includes the near rack B beech only");
+        Check(Saplings(near).All(s => Math.Abs(s["heightM"]!.GetValue<float>() - 0.6f) < 1e-6), "nursery height at planting");
+    }
+    var advanced = await h.Call("multi/year/advance", new { fence, consentToCancelWork = false });
+    fence = Fence(advanced["view"]!);
+}
+Check(sawActive && sawExpired && sawBufferOnly, "active shelter, expired shelter and buffer-only sapling observed");
+Console.WriteLine("PASS planted saplings, shelters and unchanged B09 fields");
 
 await h.Call("multi/woodland/new", new
 {

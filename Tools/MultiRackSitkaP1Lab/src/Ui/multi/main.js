@@ -4,9 +4,9 @@
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
-import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
+import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
 import { returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
-import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
+import { askLoad, askRecover, jsonCall, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
 import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openDemo1Builder, openWoodlandDialog } from './dialogs/woodland.js';
 import { closeExplain, el, explainTriggerNode, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural, svg } from './dom.js';
@@ -22,14 +22,14 @@ import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, rende
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, competitorTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
-import { renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, renderRack, renderExtendTreatment, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
+import { renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, renderRack, renderExtendTreatment, extendTreatmentAvailable, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { openingReadSettled } from './intro/intro.js';
-import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioOneMenuState, sendFromWoodlandDialog, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
+import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, openingWalkPending, restartScenarioOne, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, saveSetting } from './store.js';
-import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam } from './store.js';
+import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
   const mapRenderer = assertMapRenderer(createView25dRenderer());
   let standViewStarted = false;
@@ -101,7 +101,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     const button = byId('crop-inspect-open');
     if (!button) return;
     const target = cropInspectTarget();
-    button.hidden = !standViewAvailable || !target || Boolean(cropInspection);
+    button.hidden = !STAND_INSPECTION_ENABLED || !standViewAvailable || !target || Boolean(cropInspection);
     if (target) button.setAttribute('aria-label', 'Inspect tree ' + treeLabel(target.treeId) + ' in the stand');
   }
 
@@ -365,6 +365,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
 
   // I, the Tree Inspector button and middle-click all open the same view.
   function openOrFocusStandInspection() {
+    if (!STAND_INSPECTION_ENABLED) return false; // hidden for this build (store.js)
     if (!standViewAvailable) {
       announce('The Stand Inspection needs the woodland stand view, which is not available here.');
       return false;
@@ -391,6 +392,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // A middle click on the stand (adapter middleInspectAt): the same toggle as I. With an inspection open it closes it; on a
   // tree it selects that tree if needed and opens the inspection there; on open ground it inspects the selected tree.
   async function handleInspectTreeRequest(request) {
+    if (!STAND_INSPECTION_ENABLED) return; // hidden for this build: a middle click does nothing
     if (!request || !state.woodlandChosen || !state.view) return;
     if (state.inspection || state.mapMode !== 'tree' || isEncyclopediaOpen() || isStartMenuOpen() || document.querySelector('dialog[open]')) return;
     if (request.inspecting || cropInspection) {
@@ -1199,24 +1201,24 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   }
 
   // Playtest controls pass: the same list in the stand view and inside Stand Inspection, always within the active rack
-  // (candidate-cycling.js rackTabCycle): unmarked Crop or Habitat candidates while that switch is on (a no-op with one or
-  // none left), otherwise the rack's Crop Trees.
+  // (candidate-cycling.js rackTabCycle). Exhausting the Crop list returns to the marked trees.
   function tabCycleList() {
     const areaId = state.areaId;
     const area = areaView(areaId);
     const candidates = currentCandidates();
     const cropIds = area?.cropTreeIds || [];
+    const markedCropTrees = cropIds.map((treeId) => ({ areaId, treeId }));
     const source = chooseTabCycleSource({
       cropOn: !state.extendTreatment?.open && state.candidateFilter.crop,
       habitatOn: !state.extendTreatment?.open && state.candidateFilter.habitat,
       cropCandidates: candidates?.crop,
       habitatCandidates: candidates?.habitat,
-      markedCropTrees: cropIds.map((treeId) => ({ areaId, treeId })),
+      markedCropTrees,
     });
     // A candidate switch is on but the list for this woodland state is still being read (it is read again after every
     // mark): Tab waits and says so rather than reporting "no other candidates".
     if ((source.kind === 'crop' || source.kind === 'habitat') && !candidates) return { kind: source.kind, entries: [], noOp: false, reading: true };
-    const cycle = rackTabCycle({ source, areaId, isLiving: (treeId) => livingIn(areaId, treeId),
+    const cycle = rackTabCycle({ source, areaId, markedCropTrees, isLiving: (treeId) => livingIn(areaId, treeId),
       isMarked: (treeId) => cropIds.includes(treeId) || isHabitatTree(areaId, treeId) });
     return { kind: cycle.kind, entries: spatialOrder(cycle.entries), noOp: cycle.noOp, reading: false };
   }
@@ -1283,7 +1285,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
         startMenuOpen: isStartMenuOpen(),
         historyOpen: Boolean(state.historyOpen),
         inspection: Boolean(state.inspection),
-        typingContext: isTypingContext(event.target),
+        typingContext: isTextEntryContext(event.target),
         ...focus,
         mapFocusFromPress: Boolean(mapPressFocus && mapPressFocus.contains(document.activeElement)),
         mapReady,
@@ -1353,7 +1355,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       standReady: Boolean(standViewAvailable && state.view && state.woodlandChosen),
       blocked: Boolean(event.ctrlKey || event.metaKey || event.altKey || isEncyclopediaOpen() ||
         isStartMenuOpen() || state.inspection || state.historyOpen || document.querySelector(TAB_DIALOG_SELECTOR) ||
-        isTypingContext(event.target)),
+        isTextEntryContext(event.target)),
       focus: candidateTabFocus(),
     });
   }
@@ -1615,6 +1617,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (resumeChecked || !state.view) return;
     resumeChecked = true;
     if (state.recipe || state.hasUnsavedProgress === true || state.view.source.ecologicalYear > 0) state.woodlandChosen = true;
+    checkStaleScenarioOne(!state.woodlandChosen);
   }
 
   function setBlankStart(blank) {
@@ -1659,6 +1662,9 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // a lesson choice, a successful New Woodland or Load (state.sessionResets moves), or "Back to the woodland".
   let startMenuOpener = null;
   let startMenuResets = 0;
+  // Quit's unsaved-work check in flight ({ id, controller }), if any (repair rounds 2 and 3; see onQuitClick below).
+  let quitCheck = null;
+  let quitCheckSerial = 0;
   const isStartMenuOpen = () => !byId('start-menu').hidden;
   // Review R2: the menu is modal, so while it covers the woodland the covered page is made `inert` (the browser's built-in
   // way to take a region out of the Tab order and ignore clicks on it). The live announcer and the map heading stay outside
@@ -1712,9 +1718,13 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   function renderStartDemo1() {
     const s1 = scenarioOneMenuState();
     const title = byId('start-guided-title'), sub = byId('start-guided-sub');
+    const subText = s1.mode === 'continue' && scenarioOneNeedsLoad() ? s1.sub.replace(/ · .*$/, '') + ' · Load your saved woodland to continue' : s1.sub;
     if (title && title.textContent !== s1.title) title.textContent = s1.title;
-    if (sub && sub.textContent !== s1.sub) sub.textContent = s1.sub;
+    if (sub && sub.textContent !== subText) sub.textContent = subText;
     byId('start-guided').setAttribute('data-scenario-one', s1.mode);
+    // Restart Scenario 1 whenever Scenario 1 is part-way through: stored stage progress, or (Repair round 1, B4) its starter
+    // woodland open and already moved on before any step was completed.
+    byId('start-restart').hidden = !(s1.mode === 'continue' || scenarioOneUnderWay());
     const tile = byId('woodland-open');
     if (!tile || !isDemo1Scope()) return;
     const unlock = currentBuilderUnlock();
@@ -1728,9 +1738,17 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (isDemo1Scope()) openDemo1Builder(currentBuilderUnlock());
     else openWoodlandDialog();
   }
+  // Repair round 3 (G1): both Quit buttons live in the Starting Menu, so leaving it abandons a Quit whose check is still out.
+  // The check is aborted and forgotten; its reply then counts as superseded and never quits, even if the menu has been
+  // opened again by the time it arrives.
+  function cancelQuitCheck() {
+    if (quitCheck) quitCheck.controller.abort();
+    quitCheck = null;
+  }
   function closeStartMenu(restoreFocus) {
     const menu = byId('start-menu');
     if (menu.hidden) return false;
+    cancelQuitCheck();
     menu.hidden = true;
     setStartMenuCovered(false);
     const opener = startMenuOpener;
@@ -1750,12 +1768,184 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // Starting or replaying Scenario 1 shows its briefing first, over this menu; nothing happens until Begin Scenario 1.
   // Continue goes straight back to the running stage.
   function onScenarioOneClick() {
-    if (scenarioOneMenuState().mode === 'continue') onStartChoice('guided');
-    else byId('intro-screen').dispatchEvent(new CustomEvent('intro-briefing'));
+    restartChosen = false;
+    if (scenarioOneMenuState().mode !== 'continue') byId('intro-screen').dispatchEvent(new CustomEvent('intro-briefing'));
+    // A part-finished Scenario 1 whose woodland was never opened in this session lives in a saved game: open the saves.
+    else if (scenarioOneNeedsLoad()) openSaves();
+    else onStartChoice('guided');
   }
-  function onBriefingBegin() {
+  // Begin Scenario 1 (or Begin after Restart Scenario 1): the opening veil covers the woodland until the opening 3D walk has
+  // opened and closed again, so the 2D map never flashes up first (playtest 2026-12-17).
+  // Repair round 2 (owner decision Q4): when Begin would replace the open Scenario 1 woodland and lose its unsaved progress,
+  // it asks in Scenario 1's own words (Cancel first); Cancel keeps the woodland and the Starting Menu as they were.
+  async function onBriefingBegin() {
+    const restart = restartChosen;
+    restartChosen = false;
+    const discard = restart ? null : scenarioOneBeginDiscard();
+    if (discard && !(await askToConfirm(scenarioOneDiscardQuestion(discard.year)))) return;
+    showOpeningVeil();
     closeStartMenu(false);
-    beginScenarioOne(startOpeningWalk);
+    if (restart) restartScenarioOne(startOpeningWalk);
+    else beginScenarioOne(startOpeningWalk, { discardConfirmed: Boolean(discard) });
+  }
+  function scenarioOneDiscardQuestion(year) {
+    return { title: 'Restart Scenario 1?', text: 'Your unsaved progress (Year ' + year + ') will be lost.', confirm: 'Restart Scenario 1' };
+  }
+
+  // ---- Playtest fixes 2026-12-17: one confirmation dialog, Quit, Restart Scenario 1, no phantom Continue, opening veil ------
+  // askToConfirm opens #app-confirm-dialog on its safe button and resolves true only for the confirm button; Cancel, Esc and
+  // closing it any other way resolve false.
+  let confirmAnswer = null;
+  function askToConfirm({ title, text, confirm, cancel = 'Cancel' }) {
+    const dialog = byId('app-confirm-dialog');
+    if (dialog.open) return Promise.resolve(false);
+    byId('app-confirm-title').textContent = title;
+    byId('app-confirm-text').textContent = text;
+    byId('app-confirm-do').textContent = confirm;
+    byId('app-confirm-cancel').textContent = cancel;
+    openDialog(dialog, byId('app-confirm-cancel'));
+    return new Promise((resolve) => { confirmAnswer = resolve; });
+  }
+  function settleConfirm(answer) {
+    const resolve = confirmAnswer;
+    confirmAnswer = null;
+    const dialog = byId('app-confirm-dialog');
+    if (dialog.open) dialog.close();
+    if (resolve) resolve(answer);
+  }
+
+  // Quit closes the desktop app (CCFSimulator.exe) through its WebView2 message bridge. A page in an ordinary browser cannot
+  // close itself, so there the buttons stay hidden and the browser's own tab controls apply.
+  function desktopHost() {
+    try {
+      const host = window.chrome && window.chrome.webview;
+      return host && typeof host.postMessage === 'function' ? host : null;
+    } catch { return null; }
+  }
+  function syncQuitButtons() {
+    const show = Boolean(desktopHost());
+    for (const id of ['start-quit', 'start-settings-quit']) byId(id).hidden = !show;
+  }
+  // Repair round 1 (B1): the page's copy of the unsaved-work flag can be out of date (a reply that leaves it out keeps the
+  // older value), and the desktop app does not ask again once the page has. So Quit asks the page server first, and asks the
+  // player whenever the server says there is unsaved work or cannot say.
+  // Repair round 2 (F1): the check is bounded (QUIT_CHECK_MS covers the headers and the body), a newer Quit cancels an older
+  // check, and a reply counts only for the Quit that asked and only if the woodland is still the one it described (the same
+  // session and revisions: any mark, plan change or year step changes them). A superseded reply is dropped. A reply about an
+  // older woodland never closes the app: Quit asks instead if the Starting Menu is still open, and otherwise does nothing.
+  // A timeout or failure also asks. The reply never writes the page's own unsaved-work flag.
+  // Repair round 3 (G1): closing the Starting Menu cancels the check (cancelQuitCheck), and a reply that arrives while the
+  // menu is shut is dropped (store.js quitDecision).
+  const QUIT_CHECK_MS = 5000;
+  async function unsavedProgressNow() {
+    if (quitCheck) quitCheck.controller.abort();
+    const check = { id: ++quitCheckSerial, controller: new AbortController() };
+    quitCheck = check;
+    const fenceBefore = JSON.stringify(currentFence());
+    const timer = window.setTimeout(() => check.controller.abort(), QUIT_CHECK_MS);
+    let serverUnsaved = null;
+    try {
+      const response = await fetch('api/multi/woodland/options', { method: 'GET', cache: 'no-store', credentials: 'omit',
+        redirect: 'error', signal: check.controller.signal });
+      const payload = response.ok ? await response.json() : null;
+      const current = payload && payload.current;
+      if (current && typeof current.hasUnsavedProgress === 'boolean') serverUnsaved = current.hasUnsavedProgress;
+    } catch { serverUnsaved = null; } finally { window.clearTimeout(timer); }
+    const superseded = quitCheck !== check;
+    if (!superseded) quitCheck = null;
+    return { superseded, woodlandChanged: JSON.stringify(currentFence()) !== fenceBefore, busy: Boolean(state.busy),
+      menuOpen: isStartMenuOpen(), serverUnsaved, pageUnsaved: state.hasUnsavedProgress === true };
+  }
+  async function onQuitClick() {
+    const host = desktopHost();
+    if (!host) return;
+    const facts = await unsavedProgressNow();
+    const decision = quitDecision(facts);
+    if (decision === 'drop') return;
+    if (decision === 'ask') {
+      const known = facts.serverUnsaved === true || facts.pageUnsaved;
+      const quit = await askToConfirm({
+        title: 'Quit without saving?',
+        text: (known ? 'This woodland has changes that are not saved.' : 'The simulator could not check for unsaved changes.') +
+          ' Quitting now loses them. To keep them, choose Keep playing, then save from Load Saved Woodland on the Starting Menu.',
+        confirm: 'Quit without saving', cancel: 'Keep playing',
+      });
+      if (!quit) return;
+    }
+    try { host.postMessage({ type: 'ccf-quit-app' }); } catch { announce('The simulator could not be closed from here. Press Alt+F4 to close it.'); }
+  }
+
+  // Restart Scenario 1 asks first, then shows the Scenario 1 briefing; its Begin starts Stage 1 again on a fresh woodland with
+  // the opening walk. Back on the briefing changes nothing.
+  let restartChosen = false;
+  async function onRestartScenarioOne() {
+    const unsaved = state.hasUnsavedProgress === true && state.view && state.view.source;
+    const restart = await askToConfirm(unsaved ? scenarioOneDiscardQuestion(state.view.source.ecologicalYear) : {
+      title: 'Restart Scenario 1?',
+      text: 'Scenario 1 starts again from Stage 1 on a fresh woodland. Saved games are not changed.',
+      confirm: 'Restart Scenario 1',
+    });
+    if (!restart) return;
+    restartChosen = true;
+    byId('intro-screen').dispatchEvent(new CustomEvent('intro-briefing'));
+  }
+
+  // No phantom Continue: checked once, on the page's first woodland read (updateWoodlandChosen). Only the saved games list
+  // is read; an unreadable list leaves the progress alone.
+  let staleChecked = false;
+  let staleNeedsLoad = false;
+  function scenarioOneNeedsLoad() {
+    return staleNeedsLoad && !state.woodlandChosen && scenarioOneMenuState().mode === 'continue';
+  }
+  async function checkStaleScenarioOne(startedFresh) {
+    if (staleChecked) return;
+    staleChecked = true;
+    if (!startedFresh || scenarioOneMenuState().mode !== 'continue') return;
+    const outcome = await jsonCall('api/multi/saves', 'GET');
+    const slots = outcome.kind === 'ok' && outcome.payload && Array.isArray(outcome.payload.slots) ? outcome.payload.slots : null;
+    // Repair round 1 (N2): only a save that can be loaded (or recovered from its backup) can continue anything, so corrupt,
+    // incompatible and missing entries do not count. The list does not say which woodland a save holds, so a loadable
+    // Woodland Builder save still counts; Continue then opens the saved games and the player chooses.
+    const usable = slots ? slots.filter((slot) => slot && (slot.canLoad === true || slot.recoverable === true)).length : NaN;
+    const verdict = settleStaleScenarioOne({ startedFresh: !state.woodlandChosen, savedGameCount: usable });
+    staleNeedsLoad = verdict === 'load';
+    renderStartDemo1();
+  }
+
+  // The opening veil (#opening-veil): the title screen with a short status line, over everything but the dialogs. It stays up
+  // while Scenario 1's starter woodland is created and the opening walk starts, opens and closes, and comes down by itself
+  // once neither is happening (a cancelled discard, a failed create, no desktop app, or the walk's return).
+  let veilTimer = 0;
+  let veilQuietTicks = 0;
+  function setVeilCovered(covered) {
+    for (const id of START_MENU_COVERED_IDS) {
+      const node = byId(id);
+      if (node) node.inert = covered || isStartMenuOpen();
+    }
+  }
+  function showOpeningVeil() {
+    const veil = byId('opening-veil');
+    byId('opening-veil-status').textContent = desktopHost() ? 'Opening the woodland in 3D…' : 'Setting up the woodland…';
+    veil.hidden = false;
+    setVeilCovered(true);
+    veilQuietTicks = 0;
+    window.clearInterval(veilTimer);
+    veilTimer = window.setInterval(settleOpeningVeil, 250);
+  }
+  function hideOpeningVeil() {
+    window.clearInterval(veilTimer);
+    veilTimer = 0;
+    const veil = byId('opening-veil');
+    if (veil.hidden) return;
+    veil.hidden = true;
+    setVeilCovered(false);
+    if (!document.querySelector('dialog[open]') && byId('map-heading')) byId('map-heading').focus();
+  }
+  function settleOpeningVeil() {
+    const busy = openingWalkPending() || (typeof hooks.walkActive === 'function' && hooks.walkActive()) || state.busy;
+    veilQuietTicks = busy ? 0 : veilQuietTicks + 1;
+    // Two quiet checks in a row: the walk's start runs one task after the woodland appears.
+    if (veilQuietTicks >= 2) hideOpeningVeil();
   }
   // The menu closes by itself once a New Woodland or a Load has replaced the woodland behind it.
   function syncStartMenuAfterRender() {
@@ -2177,9 +2367,10 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // point at the selected tree's release control (tick rivals, Add to Fell plan) and never at Approve or Execute.
   function draftingWaveControl() {
     if (!state.overheadView) return action(byId('view25d-overhead'));
-    if (state.candidateFilter.habitat || !state.candidateFilter.crop) {
-      return action(byId(byId('overlays-panel').hidden ? 'overlays-toggle'
-        : state.candidateFilter.habitat ? 'cand-habitat-toggle' : 'cand-crop-toggle'));
+    // Step 8 (Finish Rack 1) always points at Show Crop Candidates, even while Show Habitat Candidates is still on from the
+    // Habitat Tree step: the switches are exclusive, so turning Crop on turns Habitat off (playtest 2026-12-17).
+    if (!state.candidateFilter.crop) {
+      return action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle'));
     }
     const treeControl = treeReleaseControl();
     return treeControl ? viaPane('tree', treeControl) : null;
@@ -2377,6 +2568,9 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
     tutorialAfterRender(state);
     syncTutorialDock();
+    // Playtest fixes 2026-12-17: the step card drawn just above decides whether a guided lesson may use Extend (its
+    // data-tutorial-extend flag), so the Extend tab follows that card in this same render, not one render later.
+    if (byId('extend-tab').disabled === extendTreatmentAvailable()) renderExtendTreatment();
     if (focusKey) {
       const again = document.querySelector('[data-focus-key="' + CSS.escape(focusKey) + '"]');
       if (again && again !== document.activeElement) again.focus({ preventScroll: Boolean(tabScroll) });
@@ -3194,6 +3388,17 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     return Boolean(target.closest && target.closest('input, textarea, select, [contenteditable]'));
   }
 
+  // Playtest fixes 2026-12-17: for Tab only, a focused tick box, radio button or slider is not typing (candidate-cycling.js
+  // keepsTabForTyping), so Tab keeps stepping through the trees after a click on a competitor's tick box. Every other key
+  // still treats them as form controls (Space ticks the box).
+  function isTextEntryContext(target) {
+    if (!isTypingContext(target)) return false;
+    if (target.isContentEditable) return true;
+    const field = target.closest ? target.closest('input, textarea, select, [contenteditable]') : target;
+    return keepsTabForTyping({ tag: field && field.localName, type: field && field.getAttribute ? field.getAttribute('type') : null,
+      editable: Boolean(field && field.isContentEditable) });
+  }
+
   async function toggleSingleLaneMode() {
     if (!state.view || state.busy || state.batch || state.queueRunning) return;
     if (allAreas().length < 2) {
@@ -3420,7 +3625,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       }
       if (event.key === ' ' && event.target.matches('button, input[type="checkbox"]')) return;
       if (/^(Arrow|Home|End|Page)/.test(event.key)) return;
-    } else if (isTypingContext(event.target)) return;
+    } else if (isTypingContext(event.target) && !(event.key === 'Tab' && !isTextEntryContext(event.target))) return;
     if (!state.view || !state.woodlandChosen) return;
 
     const key = event.key;
@@ -3565,6 +3770,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     },
     // I: open the Stand Inspection on the selected living tree, or close it again (the same toggle as a middle click).
     inspect(shortcut, event) {
+      if (!STAND_INSPECTION_ENABLED) return; // hidden for this build: I does nothing
       event.preventDefault();
       if (!event.repeat) toggleStandInspection();
     },
@@ -3758,7 +3964,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     // The Starting Menu: after the introduction's Begin, from Menu, and from Learn's "Choose how to start" (hooks.openStartMenu).
     byId('intro-screen').addEventListener('intro-begin', openStartMenu);
     byId('intro-screen').addEventListener('briefing-begin', onBriefingBegin);
-    byId('intro-screen').addEventListener('briefing-back', () => showStartPage('main'));
+    byId('intro-screen').addEventListener('briefing-back', () => { restartChosen = false; showStartPage('main'); });
     hooks.openStartMenu = openStartMenu;
     // Demo 1: the runner stores the Woodland Builder unlock when Scenario 1 is finished; the menu card follows at once.
     hooks.onBuilderUnlockChanged = renderStartDemo1;
@@ -3775,7 +3981,16 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     byId('inspect-dialog').addEventListener('close', () => { if (!state.inspection) inspectionFromBlankStart = false; });
     hooks.afterInspectionExit = afterInspectionExit;
     byId('start-resume').addEventListener('click', () => closeStartMenu(true));
+    byId('start-quit').addEventListener('click', onQuitClick);
+    byId('start-settings-quit').addEventListener('click', onQuitClick);
+    byId('start-restart').addEventListener('click', onRestartScenarioOne);
+    byId('app-confirm-do').addEventListener('click', () => settleConfirm(true));
+    byId('app-confirm-cancel').addEventListener('click', () => settleConfirm(false));
+    byId('app-confirm-dialog').addEventListener('cancel', (event) => { event.preventDefault(); settleConfirm(false); });
+    byId('app-confirm-dialog').addEventListener('close', () => { settleConfirm(false); returnFocus(); });
+    syncQuitButtons();
     byId('start-replay-intro').addEventListener('click', () => {
+      cancelQuitCheck();
       byId('start-menu').hidden = true;
       setStartMenuCovered(false);
       byId('intro-screen').dispatchEvent(new CustomEvent('intro-replay'));
@@ -3908,6 +4123,9 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   }
   function wireDisplaySettings() {
     wireDisplaySlider('brightness-range', 'brightness-value', 'brightness-reset', BRIGHTNESS_STORAGE_KEY, BRIGHTNESS, brightnessText, applyBrightness);
+    // Its setting goes with the hidden Stand Inspection (store.js STAND_INSPECTION_ENABLED).
+    byId('inspect-contrast-range').closest('.start-setting').hidden = !STAND_INSPECTION_ENABLED;
+    byId('overlay-inspect-section').hidden = !STAND_INSPECTION_ENABLED;
     wireDisplaySlider('inspect-contrast-range', 'inspect-contrast-value', 'inspect-contrast-reset', INSPECT_CONTRAST_STORAGE_KEY, INSPECT_CONTRAST,
       inspectContrastText, applyInspectContrast);
   }
@@ -4148,6 +4366,12 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     byId('inspect-close').addEventListener('click', closeInspection);
     byId('readout-reread').addEventListener('click', rereadFromControls);
     document.documentElement.addEventListener('keydown', onKeyDown);
+    // Playtest fixes 2026-12-17: Ctrl+wheel and Ctrl +/-/0 never zoom the page, so the panels keep their size at 100% and at
+    // 125-150% display scaling (the Windows launcher also turns its own zoom off). The map's own wheel zoom is untouched.
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('wheel', (event) => { if (isPageZoomWheel(event)) event.preventDefault(); }, { capture: true, passive: false });
+      window.addEventListener('keydown', (event) => { if (isPageZoomKey(event)) event.preventDefault(); }, { capture: true });
+    }
     // Plain-node and DOM stand-in harnesses have no document listeners; the F6 pane state then simply never clears.
     if (typeof document.addEventListener === 'function') document.addEventListener('focusin', onPaneFocusIn);
     document.documentElement.addEventListener('keyup', onKeyUp);

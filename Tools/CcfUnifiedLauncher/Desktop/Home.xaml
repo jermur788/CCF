@@ -1,0 +1,83 @@
+<Window x:Class="Launcher.Home" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="The Continuous Cover Forester" Background="#10241F" Foreground="#F6F5E9"
+        FontFamily="Segoe UI" FontSize="18"
+        WindowStyle="None" ResizeMode="CanMinimize"
+        Width="1120" Height="640" MinWidth="570" MinHeight="390"
+        UseLayoutRounding="True" WindowStartupLocation="CenterScreen">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="#1B372F"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="BorderBrush" Value="#63877A"/>
+      <Setter Property="Padding" Value="20,14"/>
+      <Setter Property="BorderThickness" Value="3"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10">
+              <Border Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                <ContentPresenter VerticalAlignment="Center"/>
+              </Border>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="#2C7158"/>
+        </Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True">
+          <Setter Property="BorderBrush" Value="#FFD478"/>
+        </Trigger>
+        <Trigger Property="IsPressed" Value="True">
+          <Setter Property="Background" Value="#0B3028"/>
+        </Trigger>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Background" Value="#303C38"/>
+          <Setter Property="BorderBrush" Value="#52615B"/>
+          <Setter Property="Foreground" Value="#BDC9C4"/>
+          <Setter Property="Cursor" Value="Arrow"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="#20634B"/>
+      <Setter Property="BorderBrush" Value="#95D5AE"/>
+      <Style.Triggers>
+        <MultiTrigger>
+          <MultiTrigger.Conditions>
+            <Condition Property="IsKeyboardFocused" Value="True"/>
+            <Condition Property="IsEnabled" Value="True"/>
+          </MultiTrigger.Conditions>
+          <!-- Trade padding for a wider outline without moving the label or resizing the button. -->
+          <Setter Property="BorderThickness" Value="6"/>
+          <Setter Property="Padding" Value="17,11"/>
+          <Setter Property="BorderBrush" Value="#FFDB55"/>
+        </MultiTrigger>
+      </Style.Triggers>
+    </Style>
+  </Window.Resources>
+  <Grid>
+    <!-- Hidden rather than collapsed, so the page can load at its real size behind the message. -->
+    <Grid x:Name="Host" Visibility="Hidden"/>
+    <ScrollViewer x:Name="StatusView" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <StackPanel MaxWidth="800" Margin="24,16" VerticalAlignment="Center">
+        <!-- The same lockup as the map's title screen: THE straight over the C of Continuous, then a small, even step
+             right for Cover and FORESTER. -->
+        <StackPanel HorizontalAlignment="Center">
+          <TextBlock Text="THE" FontFamily="Segoe UI" FontSize="15" FontWeight="SemiBold" Foreground="#F2D472"
+                     Margin="3,0,0,0"/>
+          <TextBlock Text="Continuous" FontFamily="Georgia" FontSize="44" Margin="0,2,0,0"/>
+          <TextBlock Text="Cover" FontFamily="Georgia" FontSize="44" Margin="24,0,0,0"/>
+          <TextBlock Text="FORESTER" FontFamily="Segoe UI" FontSize="18" FontWeight="Bold" Margin="49,6,0,0"/>
+        </StackPanel>
+        <TextBlock x:Name="Status" Text="Opening the woodland map…" TextWrapping="Wrap" TextAlignment="Center"
+                   Margin="0,20,0,24" FontWeight="SemiBold" Foreground="#FFDF9C" AutomationProperties.LiveSetting="Polite"/>
+        <Button x:Name="RestartButton" Content="Reopen the map" Click="Reopen" Style="{StaticResource Primary}"
+                Visibility="Hidden" HorizontalAlignment="Center"/>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</Window>

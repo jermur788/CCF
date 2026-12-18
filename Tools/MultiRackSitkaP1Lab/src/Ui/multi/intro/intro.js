@@ -121,6 +121,26 @@ function prepareMarkup(dialog) {
   loading.append(label, bar);
   page(0).querySelector('.title0').after(loading);
 
+  // Reuse the prepared title for the opening walk. Its duration is unknown, so
+  // leave the progress bar indeterminate and keep the walk controls separate.
+  const veil = document.querySelector('#opening-veil .intro-stage');
+  if (veil) {
+    const screen = page(0).cloneNode(true);
+    screen.removeAttribute('data-intro-page');
+    screen.querySelector('.foot').remove();
+    const art = screen.querySelector('.art');
+    art.removeAttribute('data-intro-art');
+    art.dataset.introArtCopy = '0';
+    const note = screen.querySelector('label');
+    note.id = 'opening-veil-status';
+    note.htmlFor = 'opening-progress';
+    note.setAttribute('role', 'status');
+    const progress = screen.querySelector('progress');
+    progress.id = note.htmlFor;
+    progress.removeAttribute('value');
+    veil.replaceChildren(screen);
+  }
+
   // Two counted pages. The dots stay decorative (aria-hidden); the count is real text.
   for (const number of [1, 2]) {
     const dots = page(number).querySelector('.pips');

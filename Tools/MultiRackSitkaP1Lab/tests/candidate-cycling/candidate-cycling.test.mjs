@@ -899,7 +899,8 @@ check('s2 Tab steps candidates (not focus) from the page, the Overlays button or
   assert.equal((foot.match(/standAside\(event\)/g) || []).length, 3, 'all three foot-card Tab listeners use the stand-aside rule');
   const owns = main.slice(main.indexOf('  function candidateTabFocus() {'), main.indexOf('  function onCandidateTab(event) {'));
   assert.match(owns, /card && !card\.hidden && card\.contains\(active\)/, 'only an OPEN Overlays card counts');
-  assert.match(owns, /isTypingContext\(event\.target\)/, 'typing in a field is never taken');
+  // Playtest fixes 2026-12-17: a focused tick box is not typing for Tab (isTextEntryContext); a text field still is.
+  assert.match(owns, /isTextEntryContext\(event\.target\)/, 'typing in a field is never taken');
 });
 
 check('s3 the Prev / Next candidate stepper is gone (page, wiring, state and styles); the Overlays card has a × close button', () => {
@@ -939,10 +940,10 @@ check('p1 Crop candidates on: only unmarked candidates of the active rack (marke
   assert.equal(cycle.kind, 'crop');
 });
 
-check('p2 one or no unmarked candidate left: Tab is a no-op, never a fallback to marked trees or another rack', () => {
+check('p2 single Crop candidate remains reachable, Habitat stays separate and no step crosses racks', () => {
   for (const kind of ['crop', 'habitat']) {
     const one = rackCycle(kind, [pc('C1', 1), pc('K1', 2), pc('X9', 1, 'area-2'), pc('X8', 2, 'area-2')], ['C1']);
-    assert.deepEqual(one, { kind, entries: [], noOp: true }, kind + ': one unmarked');
+    assert.deepEqual(one, kind === 'crop' ? { kind, entries: [pc('K1', 2)], noOp: false } : { kind, entries: [], noOp: true });
     const none = rackCycle(kind, [pc('C1', 1)], ['C1']);
     assert.deepEqual(none, { kind, entries: [], noOp: true }, kind + ': none unmarked');
     assert.deepEqual(rackCycle(kind, []), { kind, entries: [], noOp: true }, kind + ': empty or still reading');

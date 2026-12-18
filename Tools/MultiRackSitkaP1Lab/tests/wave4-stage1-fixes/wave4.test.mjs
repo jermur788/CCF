@@ -145,7 +145,7 @@ test('item 10: Extend inside the lesson: tab cue, card stays, Rack 1 source, aut
   const plan = src('panels/work-plan.js');
   const runner = src('tutorial/runner.js');
   assert.ok(!/id: 'tutorial-extend'|openExtendTreatment|extendFromStep|pausedForExtend/.test(runner), 'no Open Extend Treatment button or lesson pause');
-  assert.match(runner, /'data-tutorial-extend': step\.extendTreatment \? 'true' : null,/);
+  assert.match(runner, /'data-tutorial-extend': lesson\.extendTreatment \|\| step\.extendTreatment \? 'true' : null,/);
   assert.match(plan, /\(!guidedTutorialActive\(\) \|\| tutorialStepAllowsExtend\(\)\)/);
   assert.match(plan, /return allAreas\(\)\[0\]\?\.areaId \?\? state\.activeRackId;/);
   assert.match(plan, /resetExtend\(defaultSourceRackId\(\)\)/);

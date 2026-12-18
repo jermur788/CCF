@@ -1,0 +1,71 @@
+# B11 playtest fixes
+
+Local builder branch `fix/multi-2d-b11-playtest-fixes-20261218` starts at `c1644af1fa058caaa3bd10611155dd40a9be7514`. After fetch, HEAD matched `origin/stage/ccf-unified-windows-b11-20261218` exactly. The checkout was clean. All lab paths below are relative to `Tools/MultiRackSitkaP1Lab`. Only the coordinator may publish this branch. Independent review, Unity work, Windows qualification and integration remain outstanding. No package was created or replaced.
+
+## Owner findings
+
+1. **Opening the woodland.** In `src/Ui/multi/walk.js`, both the initial request and its poll used the rack number even on an introductory walk. The opening now says “Opening the woodland in 3D…” and regular walks keep their rack identity. The old veil duplicated the heading in `multi.html` and the centred walk dialog covered it. `intro/intro.js` reuses the prepared title, art and loading layout with unique control IDs and an indeterminate bar during the walk. `main.js` sets the label. `intro/intro.css` moves cancel and recovery controls clear of the title. Chromium checks the visible heading count, identical heading markup, progress, copy, control bounds and cancellation. The packaged game has another screen, detailed below.
+2. **Good first example.** The guide spans the crop, competitors and mark cards. On B11, `tutorial/runner.js` ranked the rival’s form and rank without checking the focal stem. It chose MA-A-0118. The guide now requires at least 5% more diameter at breast height (DBH) than every living neighbour in the full 8 m competition report from `PlayerCompetitionDiagnostics`. It can show a shorter dominant or co-dominant rival, keeping the shields and excluding suppressed trees. The Below field tag and Stage 1 guidance reflect that choice. On the actual 40 × 40 m, two-rack starter, MA-A-0099 measures 26.2 cm versus 24.8 cm maximum across all neighbours within 8 m, checked independently from coordinates. No ID is hardcoded in selection.
+3. **Working Mixed Forest.** The guided Scenario 2 chapter is parked. The real stand is the `working-mixed-forest-v1` preset in `dialogs/woodland.js`. Earlier changes addressed other problems. `62d5b05e` capped candidate pockets and cleared designated-tree zones. `92868d35` adjusted spacing, excluded queued stems and added a coverage fallback in `src/Core/MultiArea/CropCandidateSpacing.cs` and `Marteloscope.cs`. Neither screened every adjacent living non-candidate for larger DBH. The B10/B11 launcher changes and `33c432b5` did not add that test. B11 showed 96 candidates, including MA-A-0019 (24 vs 26.6 cm) and MA-A-0176 (28 vs 31.2 cm). `MultiApi.Habitat.cs` and `MultiApi.View.cs` now omit suggestions with a living neighbour at least 10% thicker within 3 m, including other species and racks. The candidates response and tree flags agree for all 94 remaining suggestions across 720 stems and three racks. These and the starter margins are gameplay calibration. The filter is specific to the mixed preset. It leaves manual choice, Core eligibility, Quick-Mark and Extend’s separate extrapolation algorithm unchanged.
+4. **Harvest markers.** The desktop Walk action launches a Unity Player. The 2.5D map is separate. `MultiApi.UnityBridge.cs` projected only living stems and standing deadwood. Harvested stems were missing entirely. The optional sibling array `stumps` after `plantedSaplings` includes only Core FelledStump records in the same polygon buffer, with treeId, areaId, rackIndex, inBuffer, xM, yM, zM, dbhCm and fellYear. Existing trees and their selection semantics are unchanged. `tests/UnityBridge.Tests` covers approval versus execution and buffer exclusion. The new starter test executes a cut, advances four years and checks the retained crop, absence of the cut stem in trees, and exact stump position, size, year and neighbouring buffer entry. No save change.
+5. **Tab.** `87ec987d` fixed checkbox focus. The remaining failure was in the common rack list. `candidate-cycling.js` discarded every list with zero or one unmarked entry after filtering. Its result varied with rack, year and marks, so even a remaining candidate could be unreachable from a marked stem. `main.js` now passes the rack’s marks. After a successful candidate read, a single candidate stays reachable and zero falls back to living marked Crop Trees in that rack, in the same spatial order both ways. Habitat and pending reads stay separate. This uses the existing review list. Core has no universal per-tree “needs thinning” flag and manual felling orders lack a reliable focal tree. The player judges which crowns need work. Chromium exhausted the real lists and sent both key directions at Years 4 and 12.
+6. **Extend.** `88d58881` enabled specific Stage 2 cards. The card permission vanished on the next lesson or completion. The two lesson data files under `tutorial/lessons`, `tutorial/runner.js` and `panels/work-plan.js` carry permission from the first Rack 2 exercise onward, including completion and later cycles. The engine still needs current-year sample work. Chromium completed Stage 2, started Stage 3 from its completion card and opened a ready preview from two manual Rack 1 orders at Years 8 and 12.
+7. **Third thinning and time.** B11 already introduces beech in Stage 3 and oak in Stage 4. The first Stage 3 headline now calls for the third thinning, with instructions through Execute. Cutting remains a judgement call. A suggested review can refer to an earlier cut and the lessons list used to bypass it altogether. `02-next-generation.js`, `tutorial/checks.js`, `curriculum.js` and `runner.js` now use committed ecological years. Stage 4 requires at least Year 12 and four full years from entry to the post-planting advance step when its baseline belongs to this session. Direct starts without a baseline use Year 12. The menu, completion button and active progress use the same guard. Chromium executed a planting, checked the lock at Years 8 and 11 and entered Stage 4 at 12. A late planting and short review preview are covered in Node.
+
+## Required Unity follow-up
+
+Read-only inspection used the actual packaged Unity source `3daea9204de2598168f05d3a993af18bd0d46c20`. Its files differ from this server branch. No Unity files were edited.
+
+- The second screen is baked into `Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningTitle.png`. The image reads “Loading the woodland…” and uses an older stacked title. Its GUID is also the landscape splash in `ProjectSettings/ProjectSettings.asset`. Replace the image in place with a 2560 × 1440 export of the updated page-zero title on the same painting, preserving its sprite metadata. Match the web walk wording and omit the button and live progress fill. In `Assets/ForestPrototype/UI/StandaloneSessionMenu.Walk.cs`, align the progress track in `BuildOpeningScreen` with that export instead of hardcoded (438, 1155), 580 × 16. Keep the existing scaling and `PlayOpeningScreen` readiness/fade sequence. Verify no position jump or double text across the native splash and first UI Toolkit frame.
+- In `Assets/ForestPrototype/Bridge/RackStand.cs`, inside `PlantRack` beside `RackSaplings.Plant`, read the optional array as scenery. Missing or empty should be a no-op. Place a short upright bark cylinder with a contrasting pale cut face at each xM/zM on `ground.SurfaceHeight`, scaling diameter from dbhCm / 100 and leaving roughly 0.3 m visible above the litter. This height is a visual proposal. Use shared URP materials, no selection colliders, marks or entries in the standing-stem dictionary. Verify the Year 4 walk, blue crop ring, buffer edge and an older snapshot without stumps. B11’s existing executable ignores the new field. Visible 3D stumps and a matching native title require a new Player.
+
+## Verification
+
+The untouched baseline passed the graph check. `build/build-p0-core-ref.sh` built the qualified source but yielded SHA-256 `bcbdbf05d1f36334fbbf113da70355272952bd9dc9046a9bb78e858e61d697b0`. The unconfigured build correctly refused it. No generated reference was edited. Both the clean base and follow-up builds used an existing read-only seed via an external MSBuild targets file. The unchanged Core verifier and checksums of the UI, Core test and bridge test output DLLs confirmed the required `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`. Baseline then built with 0 warnings and 0 errors. Reproduction requires the pinned seed. Set `CustomAfterMicrosoftCommonTargets` to an external file with the following content and `P0_SEED` to the directory containing the pinned DLL.
+
+```xml
+<Project>
+  <PropertyGroup><P0CorePath>$(P0_SEED)/SitkaLab.Core.dll</P0CorePath></PropertyGroup>
+  <ItemGroup><Reference Update="SitkaLab.Core"><HintPath>$(P0CorePath)</HintPath></Reference></ItemGroup>
+</Project>
+```
+
+Linux, SDK 8.0.134, Node 22.22.1. Export `DOTNET=$(command -v dotnet)`, `CHROMIUM=$(command -v chromium-browser)`, `CCF_ANGLE=gl`, a short writable `TMPDIR` and `PLAYWRIGHT_MODULE` pointing to an existing Playwright module. Run one Chromium process at a time. An early concurrent attempt exhausted available memory and timed out. The final drivers run sequentially. The legacy walk driver now allows 90 seconds to close after rebuilding a marked stand. Its first 20-second wait expired even though the captured frame showed the returned marks.
+
+| Command from the lab | Result |
+|---|---|
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | 0 warnings, 0 errors with the pinned seed |
+| `node build/2d-gate/module-graph.mjs` | 48 modules, reachable and acyclic, one module script |
+| `node --test tests/b11-playtest-fixes-20261218/*.test.mjs` | 9/9. All nine failed against archived base modules and the untouched baseline UI DLL using `UI_DLL` |
+| `node tests/b11-playtest-fixes-20261218/drive.mjs` | 1280 × 720, seven checkpoints passed, no page problems. Uses fenced API setup, a desktop message stub, actual UI and CDP keys |
+| `node tests/candidate-cycling/candidate-cycling.test.mjs` | 81/81 |
+| `node tests/playtest-fixes-20261217/playtest-fixes.test.mjs` | 25/25 |
+| `node tests/extend-treatment/extend-treatment-api.mjs` | 89/89 |
+| `dotnet run -c Release --project tests/Core.Tests -- --quick-mark` | 28/28 including spacing and extrapolation |
+| `dotnet run -c Release --project tests/UnityBridge.Tests` | 809 checks passed |
+| `node tests/intro-scen1-order/drive-intro-scen1-order.mjs "$TMPDIR/final/shots" 1280 walk` | 31/31, including return with marks |
+
+### Existing failures
+
+The same commands ran against untouched base files or a `git archive` of the base UI and tests. The old assertions below were already failing before this work.
+
+| Command | B11 and candidate comparison |
+|---|---|
+| `node tests/wave3-stage1-tutorial/wave3.test.mjs` | Base 5 passed, 2 failed, 1 skipped. Candidate 6 passed, 1 failed, 1 skipped. Both expect 12 cards where B11 has 13. The existing shared-icon count now passes. Optional SVG originals unavailable. |
+| `node tests/wave4-stage1-fixes/wave4.test.mjs` | Both 7 passed, 3 failed. Same items 2/3 (rack switches), 5 (field tag geometry), 6 (old 12-step list). |
+| `node tests/tutorial-planting/chapter2.test.mjs` | Both stop at line 57 expecting 7 steps, actual 8. |
+| `CHAPTER2_REGRESSIONS_ONLY=1 node tests/tutorial-planting/chapter2.test.mjs` | Both cases on both versions expect regen-lens before the existing guided-compare1 card. The new browser test uses the real order. |
+| `node tests/extend-treatment/test-extend-preview-rings.mjs` | Both fail at the small preview’s three removal rings sharing one material. No renderer change in this task. |
+
+Repository checks from the root use `base=c1644af1fa058caaa3bd10611155dd40a9be7514`, `git diff --check "$base"..HEAD`, `git diff --name-only "$base"..HEAD` and inspection of `git diff -U0 "$base"..HEAD` for personal identifiers, addresses and machine paths. Only permitted files changed. The required commit trailer is outside the file diff. No Core, P0, archive, package, dependency, save schema or Unity changes.
+
+## Manual review
+
+1. Launch the candidate with the unified desktop host. Continue from the title, choose Start Guided Tutorial and begin Scenario 1. Check that the painting, staggered heading and loading bar match, Cancel is clear of the type and no rack number appears during opening. The existing Unity title will still differ until the separate Player work lands.
+2. On the first Crop Tree card in Rack 1, select Good first example. Expect R1-99 at 26.2 cm. Inspect the nearest rivals, retain the tree and queue a release. Complete the first thinning, record the cut position and advance to Year 4. Check the bridge snapshot and, once the new Player exists, look for a short stump there and a blue ring on the retained tree.
+3. At the second review turn on Show Crop Candidates. Mark candidates until none remain in the active rack. Tab, Tab, Shift+Tab should select two different retained trees and return to the first. Leave one candidate in a different rack and confirm it stays reachable there. Repeat during Stage 4.
+4. Execute the second thinning, reach Year 8 and choose Start Stage 3. Check the prominent third-thinning instruction. Queue two individual Rack 1 cuts, open Extend and inspect its source count and Rack 2 preview. Dismiss, approve and execute. Repeat on a later review before advancing again.
+5. Plant beech as directed and execute at Year 8. Open Learn and check Stage 4 is unavailable. Advance one year three times. It must remain unavailable. After the fourth committed year, inspect the young trees, finish Stage 3 and start Stage 4. Repeat with a late planting to check the four-year interval.
+6. In a build exposing the Working Mixed Forest preset, create it with its default switches and inspect all three racks with Show Crop Candidates enabled. Expect 94 suggestions, excluding MA-A-0019 and MA-A-0176. The current guided chapter is unavailable, so the automated stand check creates the preset through the real new-woodland route.
+
+Windows, native rendering, long multi-size browser runs, full Core qualification and owner playtesting were outside this run. The two Unity changes require separate authorization. No additional decision is needed for the web changes.

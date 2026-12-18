@@ -466,10 +466,10 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
   }
 
   // Shown on every free-play stand with two or more racks (Woodland Builder stands, the replica, presets); never during a
-  // read-only survey inspection. During the guided tutorial only a step that teaches it (its card carries
+  // read-only survey inspection. During the guided tutorial a lesson or step that allows it (its card carries
   // data-tutorial-extend, tutorial/runner.js) opens it, and the step card stays on screen beside it (Wave 4).
   export function tutorialStepAllowsExtend() {
-    return document.querySelector('#learn-step [data-tutorial-step][data-tutorial-extend="true"]') !== null;
+    return document.querySelector('#learn-step [data-tutorial-extend="true"]') !== null;
   }
   export function extendTreatmentAvailable() {
     return Boolean(state.view && state.woodlandChosen && !state.inspection && allAreas().length >= 2 &&
