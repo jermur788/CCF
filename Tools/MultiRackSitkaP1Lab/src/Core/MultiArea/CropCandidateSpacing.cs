@@ -7,7 +7,7 @@ namespace SitkaP1.Core;
 /// <summary>The calibration of <see cref="CropCandidateSpacing"/>. Every value is a [GAMEPLAY CALIBRATION].</summary>
 internal static class CropCandidateSpacingCalibration
 {
-    /// <summary>[GAMEPLAY CALIBRATION] Compare immediate neighbours within this horizontal distance, inclusive.</summary>
+    /// <summary>[GAMEPLAY CALIBRATION] Stop at 3.2 m inclusive to favour stronger neighbours without losing rack coverage.</summary>
     internal const double LocalRadiusM = 3.2;
 
     /// <summary>[GAMEPLAY CALIBRATION] At least 15% smaller in diameter than a clean, healthy neighbour.</summary>
@@ -16,10 +16,10 @@ internal static class CropCandidateSpacingCalibration
     /// <summary>[GAMEPLAY CALIBRATION] Eight living, non-Fell stems in Z order on one rack need a choice.</summary>
     internal const int EmptyRunLength = 8;
 
-    // [GAMEPLAY CALIBRATION] Prefer a gap choice that the Working Mixed Forest guide can show.
-    // The guide checks every living stem, even a defective one. This preference can never promote the defect.
-    internal const double GuideRadiusM = 3.0;
-    internal const float GuideDbhFactor = 1.10f;
+    // [GAMEPLAY CALIBRATION] Prefer gap choices clear of larger stems.
+    // Spacing deliberately counts all stems here, even defects the display guide ignores.
+    internal const double GuideRadiusM = CropCandidateDisplay.RadiusM;
+    internal const float GuideDbhFactor = CropCandidateDisplay.DbhFactor;
 
     /// <summary>[GAMEPLAY CALIBRATION] Prefer the central three or four positions of a run, then expand outwards.</summary>
     internal const double MiddleBandHalfWidth = 1.5;
@@ -101,7 +101,12 @@ internal sealed record CropCandidateSelection(
 /// <summary>The crop-candidate spacing rules (see the file header). Pure and order-independent.</summary>
 internal static class CropCandidateSpacing
 {
-    /// <summary>Living stems only. A designated Crop Tree retains its base flag and always counts as cover.</summary>
+    /// <summary>
+    /// 1. Rank living stems by diameter and ID, then find stronger eligible neighbours across racks.
+    /// 2. Protect designated Crop Trees, exclude Habitat and pending Fell choices and cap each pocket.
+    /// 3. Fill radial gaps, preferring stronger neighbours. Designated trees always count as cover.
+    /// 4. Split long unrepresented runs along each rack and return the selected IDs in ordinal order.
+    /// </summary>
     internal static CropCandidateSelection Select(IReadOnlyList<CropCandidateStem> stems)
     {
         ArgumentNullException.ThrowIfNull(stems);

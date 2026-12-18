@@ -142,24 +142,8 @@ internal sealed partial class PlayerApi
         await WriteJsonAsync(context, status, payload);
     }
 
-    // Gameplay calibration for the Working Mixed Forest guide. Check all living neighbours,
-    // including other species and stems across a rack boundary. Manual marks remain unrestricted.
-    private static MarteloscopeStandAssessment DisplayCandidates(MultiAreaSessionView view, MarteloscopeStandAssessment assessment)
-    {
-        if (view.Experiment.ExperimentId != "mad-fm-working-mixed-forest-v1") return assessment;
-        var living = view.Areas.SelectMany(area => area.Trees).Where(t => t.IsLiving).ToDictionary(t => t.TreeId);
-        bool Overshadowed(MarteloscopeTreeAssessment row)
-        {
-            var tree = living[row.TreeId];
-            return living.Values.Any(n => n.DbhCm >= 1.10f * tree.DbhCm &&
-                Math.Pow(n.XM - tree.XM, 2) + Math.Pow(n.ZM - tree.ZM, 2) <= 3 * 3);
-        }
-        var rows = assessment.Trees.Select(row => row.IsCropCandidate && Overshadowed(row)
-            ? row with { IsCropCandidate = false } : row).ToArray();
-        return new MarteloscopeStandAssessment(assessment.LivingCount, assessment.TopHeightM, assessment.TopHeightStemCount,
-            assessment.MedianCompetitionIndex, assessment.MedianSlendernessRatio, assessment.MedianCrownSpreadRatio,
-            assessment.CropCandidateMinDbhCm, Array.AsReadOnly(rows));
-    }
+    private static MarteloscopeStandAssessment DisplayCandidates(MultiAreaSessionView view, MarteloscopeStandAssessment assessment) =>
+        CropCandidateDisplay.Filter(view, assessment);
 
     private static MultiCandidateDto CandidateDto(MarteloscopeTreeAssessment a) =>
         new(a.AreaId, a.TreeId, a.Quality, a.Vigor, a.DefectNote);

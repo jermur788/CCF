@@ -47,7 +47,7 @@ test('starter guide beats every competitor by 5% DBH, including those outside th
     console.log(tree.treeId, tree.dbhCm, 'cm vs max', Math.max(...neighbours.map(t => t.dbhCm)), 'cm');
   }));
 
-test('Working Mixed Forest proposals and map flags agree across all racks and avoid larger neighbours', () =>
+test('Working Mixed Forest proposals and map flags agree across all racks and avoid larger clean neighbours', () =>
   stand({ choice: 'preset', presetId: 'working-mixed-forest-v1', economyEnabled: true, standingDeadwood: true,
     jayAcornDispersal: true, nearbyOakWoodland: false, stormModel: 0 }, ({ view, crop }) => {
     const trees = view.areas.flatMap(a => a.trees);
@@ -55,10 +55,41 @@ test('Working Mixed Forest proposals and map flags agree across all racks and av
     assert.equal(new Set(crop.map(t => t.areaId)).size, 3);
     const proposed = trees.filter(t => t.isCropCandidate);
     assert.deepEqual(proposed.map(t => t.treeId).sort(), crop.map(t => t.treeId).sort());
-    const bad = proposed.filter(t => trees.some(n => n.isLiving && n.dbhCm >= 1.1 * t.dbhCm &&
+    const bad = proposed.filter(t => trees.some(n => n.isLiving && !n.isHabitatTree &&
+      !n.isHabitatCandidate && n.defectNote === 'Straight bole' && n.dbhCm >= 1.1 * t.dbhCm &&
       Math.hypot(n.xm - t.xm, n.zm - t.zm) <= 3));
     assert.deepEqual(bad.map(t => t.treeId), []);
     console.log(proposed.length, 'proposals checked');
+  }));
+
+test('Working Mixed Forest shows sound choices by defective stems and preserves Rack A gaps', () =>
+  stand({ choice: 'preset', presetId: 'working-mixed-forest-v1', economyEnabled: true, standingDeadwood: true,
+    jayAcornDispersal: true, nearbyOakWoodland: false, stormModel: 0 }, async ({ view, api, fenceOf }) => {
+    const gaps = area => {
+      const runs = [[]];
+      const living = area.trees.filter(t => t.isLiving).sort((a, b) => a.zm - b.zm || a.treeId.localeCompare(b.treeId));
+      for (const tree of living) {
+        if (tree.isCropCandidate) runs.push([]);
+        else runs.at(-1).push(tree.treeId);
+      }
+      return runs.filter(run => run.length >= 8).map(run => [run[0], run.at(-1), run.length]);
+    };
+    for (const year of [0, 5, 10]) {
+      while (view.source.ecologicalYear < year) {
+        view = (await api('year/advance', { fence: fenceOf(view), consentToCancelWork: false })).view;
+      }
+      const { crop } = await api('candidates', { fence: fenceOf(view) });
+      const ids = crop.map(t => t.treeId);
+      assert.deepEqual(view.areas.flatMap(a => a.trees.filter(t => t.isCropCandidate).map(t => t.treeId)).sort(), ids.sort());
+      assert.equal(ids.length, [141, 115, 100][year / 5]);
+      assert.deepEqual(gaps(view.areas[0]), year === 0 ? [
+        ['MA-A-0039', 'MA-A-0047', 9], ['MA-A-0098', 'MA-A-0106', 9], ['MA-A-0217', 'MA-A-0226', 10],
+      ] : [[year === 5 ? 'MA-A-0183' : 'MA-A-0181', 'MA-A-0192', 8]]);
+      assert.deepEqual(gaps(view.areas[2]), []);
+      assert.ok(ids.includes(year === 0 ? 'MA-A-0019' : 'MA-C-0234'));
+      assert.ok(!ids.includes(year === 0 ? 'MA-A-0013' : 'MA-C-0240'));
+      console.log('Year', year, ids.length, 'displayed, Rack A gaps preserved, no long Rack C gap');
+    }
   }));
 
 test('Year 4 walk snapshot keeps a harvested stump and the retained crop, with no phantom standing stem', () =>

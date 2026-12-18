@@ -45,6 +45,49 @@ internal static class CropCandidateBalanceTests
             });
         }
 
+        T.Add("Balance: local comparison ends at 3.2 m", () =>
+        {
+            // The pocket leader covers N but cannot cover S. Only a nearby N can replace S.
+            var leader = new CropCandidateStem("L", 0, 0, 32, CrownVigor.Dominant, true, false);
+            var neighbour = new CropCandidateStem("N", 5, 0, 26, CrownVigor.CoDominant, true, false);
+            var small = new CropCandidateStem("S", 8.199f, 0, 20, CrownVigor.Dominant, false, false);
+            string Picks(float x) => string.Join(",", CropCandidateSpacing.Select(
+                new[] { small with { XM = x }, neighbour, leader }).CandidateIds);
+            T.Eq("L,N", Picks(8.199f), "3.199 m");
+            T.Eq("L,S", Picks(8.201f), "3.201 m");
+        });
+
+        T.Add("Balance: retain close alternatives and cover a separate patch", () =>
+        {
+            var leader = new CropCandidateStem("Oak", 0, 0, 30, CrownVigor.Dominant, true, false);
+            var stems = new[] { leader, leader with { TreeId = "Birch", XM = 2, DbhCm = 29 },
+                leader with { TreeId = "Spruce", XM = 1, DbhCm = 20 },
+                leader with { TreeId = "Beech", XM = 16, DbhCm = 21, IsBaseEligible = false },
+                leader with { TreeId = "Habitat", XM = 17, DbhCm = 36, IsHabitat = true } };
+            T.Eq("Beech,Birch,Oak", string.Join(",", CropCandidateSpacing.Select(stems).CandidateIds), "exact choices");
+        });
+
+        T.Add("Display: only a clean larger neighbour can hide a sound candidate", () =>
+        {
+            var c = WorkingMixedForestPreset.CreateSession().Session;
+            var view = c.ReadView();
+            var original = c.ReadMarteloscope();
+            var clean = original.Find("MA-A-0013")! with { Quality = TimberQualityClass.ClassA,
+                DefectNote = DefectNotes.StraightBole, IsHabitatCandidate = false };
+            bool Shown(MarteloscopeTreeAssessment neighbour)
+            {
+                var rows = original.Trees.Select(row => row.TreeId == neighbour.TreeId ? neighbour : row).ToArray();
+                return CropCandidateDisplay.Filter(view, original with { Trees = rows }).Find("MA-A-0019")!.IsCropCandidate;
+            }
+            T.True(Shown(original.Find(clean.TreeId)!), "larger defective Habitat candidate");
+            T.True(!Shown(clean), "same neighbour with a straight bole");
+            T.True(!Shown(clean with { IsCropCandidate = true }), "a clean candidate still competes");
+            T.True(Shown(clean with { Quality = TimberQualityClass.ClassC }), "Class C");
+            T.True(Shown(clean with { DefectNote = DefectNotes.MinorSweep }), "defect note");
+            T.True(Shown(clean with { IsHabitatCandidate = true }), "Habitat candidate");
+            T.True(Shown(clean with { IsHabitatTree = true }), "Habitat mark");
+        });
+
         T.Add("Balance: a dropped local winner replaces a weaker fallback even across racks", () =>
         {
             var leader = new CropCandidateStem("L", 0, 0, 32, CrownVigor.Dominant, true, false);
