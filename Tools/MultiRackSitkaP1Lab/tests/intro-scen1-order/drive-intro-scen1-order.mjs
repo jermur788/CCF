@@ -100,7 +100,8 @@ async function openGame(server, width, height, { webview = false, progress = nul
       if (focus) same(await game.focused(), focus, 'focus in Step 1');
       ok(await page.locator('#tutorial-continue').isEnabled());
     },
-    async walkClosed() { await page.locator('#walk-dialog').waitFor({ state: 'hidden', timeout: 20000 }); },
+    // A walk returning marks rebuilds the stand before closing, as on first entry.
+    async walkClosed() { await page.locator('#walk-dialog').waitFor({ state: 'hidden', timeout: 90000 }); },
     async returnFrom3d() {
       const { leaseId } = await api('lock', {});
       await page.waitForFunction(() => document.querySelector('#walk-title').textContent.startsWith('Walking '));

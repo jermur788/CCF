@@ -25,7 +25,7 @@ test('Stage 4 can still reach the last candidate from a marked tree', () => {
 });
 const stage = n => LESSONS.find(l => l.scenarioId === 'scenario-1' && l.stage === n);
 test('manual tending can use Extend throughout the second and later reviews', () => {
-  for (const n of [2, 3, 4, 5]) assert.ok(stage(n).extendTreatment || stage(n).steps.every(s => s.extendTreatment), 'Stage ' + n);
+  for (const n of [3, 4, 5, 2]) assert.ok(stage(n).extendTreatment || stage(n).steps.every(s => s.extendTreatment), 'Stage ' + n);
 });
 test('a short review preview cannot finish Stage 3 before four committed years', () => {
   const check = stage(3).steps.find(s => s.id === 'advance-regen').check.all[1];
