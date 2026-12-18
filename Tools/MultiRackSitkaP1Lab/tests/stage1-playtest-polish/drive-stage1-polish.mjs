@@ -130,8 +130,8 @@ const info = (label, data) => { current.info[label] = data; log(`INFO [${current
 function helpers(p) {
   const { cdp, js, wait, click, idle } = p;
   const store = (expr) => js(`import(new URL('multi/store.js', location.href)).then((m) => ${expr})`);
-  const domStep = () => js(`document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') || null`);
-  const waitStep = (id, timeout = 30000) => wait(`document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') === ${S(id)}`, 'step ' + id, timeout);
+  const domStep = () => js(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') || null`);
+  const waitStep = (id, timeout = 30000) => wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === ${S(id)}`, 'step ' + id, timeout);
   const highlight = () => js(`[...document.querySelectorAll('[data-next-action]')].map((n) => n.id ? '#' + n.id
     : n.getAttribute('data-pane-button') ? 'tab:' + n.getAttribute('data-pane-button') : n.localName)`);
   // A real key press through the browser's input pipeline (so Tab really moves focus when the page does not take it).
@@ -149,8 +149,8 @@ function helpers(p) {
   const cardFit = async () => {
     const fit = await js(`(() => { const d = document.getElementById('tutorial-dock').getBoundingClientRect(), b = document.getElementById('learn-step');
       const lens = document.getElementById('lens-dock').getBoundingClientRect(), side = document.getElementById('side').getBoundingClientRect();
-      const step = b.querySelector('[data-tutorial-step]');
-      return { step: step && step.getAttribute('data-tutorial-step'), top: Math.round(d.top), bottom: Math.round(d.bottom), height: Math.round(d.height),
+      const step = b.querySelector('[data-tutorial-step-id]');
+      return { step: step && step.getAttribute('data-tutorial-step-id'), top: Math.round(d.top), bottom: Math.round(d.bottom), height: Math.round(d.height),
         scrollsBy: Math.max(0, b.scrollHeight - b.clientHeight), clearOfLensBar: d.bottom <= lens.top || d.right <= lens.left, clearOfPanel: d.right <= side.left,
         inViewport: d.top >= 0 && d.bottom <= innerHeight }; })()`);
     (current.cardSteps = current.cardSteps || []).push(fit);
@@ -263,10 +263,10 @@ async function runViewport(scratch, width, height) {
     await wait(`document.getElementById('intro-screen').open`, 'painted introduction', 30000);
     await click('[data-intro-page="0"] [data-intro-next]');
     await click('[data-intro-page="1"] [data-intro-next]');
-    await click('[data-intro-page="2"] [data-intro-next]');
-    await click('[data-intro-page="3"] [data-intro-begin]');
+    await click('[data-intro-page="2"] [data-intro-begin]');
     await wait(`!document.getElementById('start-menu').hidden`, 'Starting Menu', 10000);
     await click('#start-guided');
+    await click('[data-briefing-begin]');
     await wait(`!document.documentElement.classList.contains('busy') && document.getElementById('year-value').textContent === '0'`, 'starter woodland', 60000);
     await h.waitStep('camera');
     await wait("document.querySelector('.view25d-canvas') && !document.querySelector('.view25d-veil')", 'stand revealed', 60000);
@@ -367,7 +367,7 @@ async function runViewport(scratch, width, height) {
       const progress = await js(`(() => { const d = document.querySelector('#learn-step .tutorial-progress').dataset;
         return 'Step ' + d.stepIndex + ' of ' + d.stepTotal; })()`);
       info('Step 4 progress line', progress);
-      check('R4', /Step 4 of 12/.test(progress || ''), 'the combined Crop step is Step 4 of 12', progress);
+      check('R4', /Step 4 of 13/.test(progress || ''), 'the combined Crop step is Step 4 of 13', progress);
 
       // ---- R5 Overlays card: ×, Esc, outside click, Overlays again ----------------------------------------------------------
       check('R5', await js(`!document.getElementById('cand-prev') && !document.getElementById('cand-next') && !document.getElementById('cand-stepper') && !/Next >|< Prev/.test(document.getElementById('overlays-panel').textContent)`),
@@ -495,7 +495,7 @@ async function runViewport(scratch, width, height) {
     const step = await h.domStep();
     info('step after the Crop mark', step);
     if (step === 'competitors') {
-      await wait(`document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') === 'mark'`, 'mark step', 15000).catch(() => null);
+      await wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === 'mark'`, 'mark step', 15000).catch(() => null);
     }
     await pause(400);
 
@@ -521,7 +521,7 @@ async function runViewport(scratch, width, height) {
       const first = await h.highlight();
       check('R6', ['competitors', 'mark'].includes(stepNow) && first.length === 1 && first[0] === '#competition-content', 'right after the Crop mark the five-competitors list is highlighted (not Add)', { stepNow, first });
       if (stepNow === 'competitors') {
-        await wait(`document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') === 'mark'`, 'mark step', 15000);
+        await wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === 'mark'`, 'mark step', 15000);
         const onMark = await h.highlight();
         check('R6', onMark.length === 1 && onMark[0] === '#competition-content', 'on the mark step, before any tick, the list keeps the highlight', onMark);
       }
@@ -544,16 +544,13 @@ async function runViewport(scratch, width, height) {
       await h.key('Escape', { code: 'Escape', vk: 27 });
       await click('#habitat-button');
       await idle();
-      // Visit the Habitat Tree and close Stand Inspection before the fast release.
+      // The fast release stays on the map with Stand Inspection disabled.
       await h.waitStep('rack1-framework', 30000);
       await h.cardFit();
-      await wait(`!document.getElementById('crop-inspect-open').hidden`, 'Inspect in the stand button', 15000);
       await h.key('i', { code: 'KeyI', vk: 73 });
-      await wait("!document.getElementById('crop-inspect-bar').hidden", 'optional inspection');
       await h.waitStep('rack1-framework');
-      await h.key('Escape', { code: 'Escape', vk: 27 });
-      await h.waitStep('rack1-framework');
-      await wait("document.getElementById('crop-inspect-bar').hidden", 'inspection closed');
+      check('R6', await js("!document.getElementById('crop-inspect-open').checkVisibility() && document.getElementById('crop-inspect-bar').hidden"),
+        'Stand Inspection stays hidden on the Habitat Tree');
       if (!(await h.store('m.state.overheadView'))) await h.key('t', { code: 'KeyT', vk: 84 });
       await pause(400);
       await h.cardFit();
