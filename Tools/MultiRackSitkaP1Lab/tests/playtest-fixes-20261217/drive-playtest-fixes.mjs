@@ -37,12 +37,16 @@
 //   F3  (B2 mixed) the preview counts the executed removals plus the new pending one and says it read both.
 //   F4  (B4) Begin over the unsaved Year-4 woodland stops at Scenario 1's own question; Cancel keeps the woodland; accepting
 //       gives a fresh starter.
+// Repair round 3 (2026-12-18):
+//   G1  desktop app, clean woodland, each check reply held back and released inside the 5 s timeout: Quit then back to the
+//       woodland closes and asks nothing; so does Quit, back, menu opened again; two quick Quit clicks close exactly once.
+//   G2  (B4) the second Begin, after Cancel, must ask the same question again before the driver accepts it.
 //   Zero console errors, exceptions, CSP violations, 404s or 5xx on every page.
 //
 // Usage (from Tools/MultiRackSitkaP1Lab, after a Release build of src/Ui/SitkaP1.Ui.csproj):
-//   CHROMIUM=<chromium> DOTNET=<dotnet> TMPDIR=<short path> node tests/playtest-fixes-20261217/drive-playtest-fixes.mjs <out-dir> [desktop|repair] [WxH[@scale] ...]
+//   CHROMIUM=<chromium> DOTNET=<dotnet> TMPDIR=<short path> node tests/playtest-fixes-20261217/drive-playtest-fixes.mjs <out-dir> [desktop|repair|round2|round3] [WxH[@scale] ...]
 // desktop runs only the I2 desktop-app page; repair only the B1/B4 desktop-app page; round2 only the F1/F2 desktop-app page;
-// with none of them, everything.
+// round3 only the G1 desktop-app page; with none of them, everything. <out-dir> comes first and must be given.
 // TMPDIR must be short (Chromium's profile socket path has a length limit).
 // Default viewports: 1280x720 1920x1080 1280x720@1.5 (the last is a 150% display: 1920x1080 physical pixels).
 import { spawn } from 'node:child_process';
@@ -50,7 +54,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 const { chromium, makeScratch, maskUrl, pageProblems, pause, until, withServer } = await import('../tutorial-flow-fix/harness.mjs');
-const { beginOverUnsavedAsked, cancelKeptWoodland, extendMixedOk, freshStarterWalk, quitStayedSafe } = await import('./predicates.mjs');
+const { beginCancelBeginAsked, beginOverUnsavedAsked, cancelKeptWoodland, extendMixedOk, freshStarterWalk, quitAbandoned, quitNotStacked, quitStayedSafe } = await import('./predicates.mjs');
 
 async function connect(url) {
   const socket = new WebSocket(url);
@@ -151,6 +155,7 @@ const sizes = args.filter((a) => /^\d+x\d+(@[\d.]+)?$/.test(a));
 const desktopOnly = args.includes('desktop');
 const repairOnly = args.includes('repair');
 const round2Only = args.includes('round2');
+const round3Only = args.includes('round3');
 const viewports = (sizes.length ? sizes : ['1280x720', '1920x1080', '1280x720@1.5']).map((v) => {
   const [size, scale] = v.split('@');
   const [width, height] = size.split('x').map(Number);
@@ -351,6 +356,8 @@ async function repairDesktop(scratch, vp, url) {
         menu: !document.getElementById('start-menu').hidden }))`);
       check('B4', cancelKeptWoodland(before4, kept) && kept.menu, 'Cancel keeps the Year-4 woodland, its session and the Starting Menu; no walk opens', { before4, kept });
       const again = await beginFromMenu(p, 'Begin again, accepting');
+      // Repair round 3 (G2): the second Begin must ask again before anything is accepted; a walk here is a silent discard.
+      check('B4', beginCancelBeginAsked(next, again), 'after Cancel, the second Begin asks the same Scenario 1 question again', { next, again, question: await confirmText(p) });
       if (again === 'discard') await p.click('#app-confirm-do', { skipIdle: true });
     } else if (next === 'generic') {
       await p.click('#woodland-confirm-discard', { skipIdle: true });
@@ -392,6 +399,95 @@ const woodlandNow = (p) => p.js(`${STORE}.then(async (s) => {
 })`);
 // Waits up to `ms` for the shared question dialog; returns its title and text, or null.
 const askedWithin = (p, ms) => until(() => confirmText(p), 'a question', ms).catch(() => null);
+
+// Repair round 3 (G1) on a fresh desktop-app page with a clean Scenario 1 woodland. Each Quit's check reply is held back,
+// the player leaves the Starting Menu (and, in the second case, comes back), and the reply is released well inside the 5 s
+// timeout. Nothing may close or ask. Then two quick Quit clicks with both replies released: at most one close.
+async function round3Desktop(scratch, vp, url) {
+  const tag = vp.tag + '-round3';
+  await withPage(scratch, { ...vp, tag }, url, async (p) => {
+    await introThrough(p);
+    const first = await beginFromMenu(p, 'first Begin (G1)');
+    if (first !== 'walk') throw new Error('round3: the first Begin did not open the walk: ' + first);
+    await openingWalkThenReturn(p);
+    const clean = await woodlandNow(p);
+    check('G1', clean.page === false && clean.server === false && clean.quitPosts === 0, 'a clean Scenario 1 woodland to quit from', clean);
+    const held = [];
+    const released = [];
+    const watcher = setInterval(() => {
+      for (const e of p.cdp.events) if (e.method === 'Fetch.requestPaused' && !e.__seen) { e.__seen = true; held.push(e.params.requestId); }
+    }, 25);
+    const release = async () => {
+      let count = 0;
+      for (const id of held.splice(0)) {
+        released.push(id);
+        const ok = await p.cdp.send('Fetch.continueResponse', { requestId: id }).then(() => true,
+          () => p.cdp.send('Fetch.continueRequest', { requestId: id }).then(() => true, () => false));
+        if (ok) count += 1;
+      }
+      return count;
+    };
+    // While replies are held, read only the page itself: any options fetch from the driver would be held too and never
+    // return. Quit's own request is the one held after the click (the menu may make requests of its own when it opens).
+    const clickQuit = async () => {
+      const seen = held.length + released.length;
+      await p.js("document.getElementById('start-quit').click()");
+      await until(() => held.length + released.length > seen || null, 'held Quit check reply', 3000);
+    };
+    // Each case counts only the closes posted since it began.
+    let postsBefore = 0;
+    const outcome = async () => {
+      const now = await p.js("({ posts: window.__posted.filter((m) => m && m.type === 'ccf-quit-app').length, dialog: document.getElementById('app-confirm-dialog').open })");
+      const result = { quitPosts: now.posts - postsBefore, dialog: now.dialog };
+      postsBefore = now.posts;
+      return result;
+    };
+    const openMenu = async (label) => {
+      await p.js("document.getElementById('menu-open').click()");
+      await p.wait("!document.getElementById('start-menu').hidden", 'Starting Menu (' + label + ')');
+    };
+    await p.cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*api/multi/woodland/options*', requestStage: 'Response' }] });
+    try {
+      // Case 1: Quit, back to the woodland, release.
+      await openMenu('G1 close');
+      await clickQuit();
+      const t0 = Date.now();
+      await p.js("document.getElementById('start-resume').click()");
+      await p.wait("document.getElementById('start-menu').hidden", 'back to the woodland (G1)');
+      await pause(360);
+      const released1 = await release();
+      const ms1 = Date.now() - t0;
+      await pause(1500);
+      const after1 = await outcome();
+      check('G1', quitAbandoned(after1) && ms1 < 4000, 'Quit, then back to the woodland, then the clean reply arrives: nothing closes, nothing asks', { after1, released1, ms1 });
+      // Case 2: Quit, back to the woodland, open the menu again, release.
+      await openMenu('G1 close-reopen');
+      await clickQuit();
+      const t1 = Date.now();
+      await p.js("document.getElementById('start-resume').click()");
+      await p.wait("document.getElementById('start-menu').hidden", 'back to the woodland (G1 reopen)');
+      await openMenu('G1 reopened');
+      const released2 = await release();
+      const ms2 = Date.now() - t1;
+      await pause(1500);
+      const after2 = await outcome();
+      check('G1', quitAbandoned(after2) && ms2 < 4000, 'Quit, back to the woodland, menu opened again, then the reply arrives: nothing closes, nothing asks', { after2, released2, ms2 });
+      // Case 3: two quick Quit clicks while both replies are held, then release both. The older check must not add a close.
+      await clickQuit();
+      await clickQuit();
+      const released3 = await release();
+      await pause(1500);
+      const after3 = await outcome();
+      check('G1', quitNotStacked(after3) && after3.quitPosts === 1, 'two quick Quit clicks, both replies released: exactly one close, from the newer click', { after3, released3 });
+    } finally {
+      clearInterval(watcher);
+      await release().catch(() => 0);
+      await p.cdp.send('Fetch.disable').catch(() => {});
+    }
+    const problems = p.problems();
+    check('PAGE', problems.length === 0, 'round 3 page: no console errors, exceptions, CSP violations, 404s or 5xx', problems);
+  }, output, desktopBridge);
+}
 
 // F1 + F2 on a fresh desktop-app page.
 async function round2Desktop(scratch, vp, url) {
@@ -505,11 +601,12 @@ async function openCardExtras(p) {
 async function run(scratch, vp) {
   current = vp.tag;
   await withServer(scratch, vp.tag, async (url) => {
-    const only = desktopOnly || repairOnly || round2Only;
+    const only = desktopOnly || repairOnly || round2Only || round3Only;
     if (!only) await mainJourney(scratch, vp, url);
     if (!only || desktopOnly) await desktopQuit(scratch, vp, url);
     if (!only || repairOnly) await repairDesktop(scratch, vp, url);
     if (!only || round2Only) await round2Desktop(scratch, vp, url);
+    if (!only || round3Only) await round3Desktop(scratch, vp, url);
   }, (ok, label, detail) => check('SERVER', ok, label, detail));
 }
 

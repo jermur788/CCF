@@ -291,5 +291,40 @@ await check('F4 the Begin-over-unsaved rule fails on a silent discard and on a C
   assert.doesNotMatch(driver, /mixed\.source\.removed >= executed\.source\.removed/);
 });
 
+// ---- Repair round 3 (2026-12-18) --------------------------------------------------------------------------------------------
+await check('G1 Quit: leaving the Starting Menu cancels the check; a reply after that never closes the app, even after the menu reopens', () => {
+  const d = store.quitDecision;
+  const clean = { superseded: false, woodlandChanged: false, busy: false, menuOpen: true, serverUnsaved: false, pageUnsaved: false };
+  assert.equal(d(clean), 'quit');
+  assert.equal(d({ ...clean, menuOpen: false }), 'drop', 'a clean reply arriving after the player left the menu');
+  assert.equal(d({ ...clean, superseded: true }), 'drop', 'menu closed and opened again: the check was cancelled on close');
+  assert.equal(d({ ...clean, menuOpen: false, serverUnsaved: true }), 'drop', 'no question pops up over the woodland either');
+  const main = src('main.js');
+  const close = main.slice(main.indexOf('function closeStartMenu('), main.indexOf('// A lesson choice from the menu'));
+  assert.match(close, /if \(menu\.hidden\) return false;\n {4}cancelQuitCheck\(\);/, 'closing the menu cancels a pending Quit check');
+  const cancel = main.slice(main.indexOf('function cancelQuitCheck('), main.indexOf('function closeStartMenu('));
+  assert.match(cancel, /if \(quitCheck\) quitCheck\.controller\.abort\(\);\n {4}quitCheck = null;/, 'abort it and forget it, so its reply is superseded');
+  assert.ok(main.indexOf('let quitCheck = null;') < main.indexOf('function closeStartMenu('), 'declared before the menu code uses it');
+  assert.match(main, /byId\('start-replay-intro'\)\.addEventListener\('click', \(\) => \{\n {6}cancelQuitCheck\(\);\n {6}byId\('start-menu'\)\.hidden = true;/,
+    'Replay Intro hides the menu directly, so it cancels too');
+  assert.match(main, /const superseded = quitCheck !== check;/);
+});
+
+await check('G2 the B4 path fails when the second Begin (after Cancel) discards silently', () => {
+  assert.equal(rules.beginCancelBeginAsked('discard', 'discard'), true);
+  assert.equal(rules.beginCancelBeginAsked('discard', 'walk'), false, 'discard, Cancel, then a silent discard');
+  assert.equal(rules.beginCancelBeginAsked('discard', 'generic'), false);
+  assert.equal(rules.beginCancelBeginAsked('walk', 'discard'), false);
+  const driver = readFileSync(new URL('./drive-playtest-fixes.mjs', import.meta.url), 'utf8');
+  const b4 = driver.slice(driver.indexOf("const again = await beginFromMenu(p, 'Begin again, accepting');"));
+  const asked = b4.indexOf("check('B4', beginCancelBeginAsked(next, again)");
+  const accept = b4.indexOf("if (again === 'discard') await p.click('#app-confirm-do'");
+  assert.ok(asked > 0 && asked < accept, 'the second question is checked before it is accepted');
+  assert.ok(rules.quitAbandoned({ quitPosts: 0, dialog: false }));
+  assert.equal(rules.quitAbandoned({ quitPosts: 1, dialog: false }), false, 'the reviewed failure: an obsolete check closed the app');
+  assert.equal(rules.quitAbandoned({ quitPosts: 0, dialog: true }), false);
+  assert.equal(rules.quitNotStacked({ quitPosts: 2, dialog: false }), false, 'stacked closes');
+});
+
 console.log('playtest-fixes-20261217: ' + passed + ' passed, ' + failed + ' failed');
 process.exitCode = failed === 0 ? 0 : 1;

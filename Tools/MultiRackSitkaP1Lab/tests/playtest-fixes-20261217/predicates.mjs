@@ -19,6 +19,11 @@ export function extendMixedOk(executed, mixed, added) {
 export function beginOverUnsavedAsked(next) {
   return next === 'discard';
 }
+// Repair round 3 (G2): the whole B4 path. The first Begin and the second Begin (after Cancel) must each stop at that question
+// before the driver accepts it. 'discard' then Cancel then 'walk' is a silent discard on the second Begin and fails.
+export function beginCancelBeginAsked(first, again) {
+  return beginOverUnsavedAsked(first) && beginOverUnsavedAsked(again);
+}
 // Cancel on that question keeps the woodland: same session, same year, still unsaved, and no further opening walk.
 export function cancelKeptWoodland(before, after) {
   return Boolean(before && after) && after.sessionId === before.sessionId && after.year === before.year &&
@@ -33,4 +38,14 @@ export function freshStarterWalk(before, walked) {
 // the app and the page must still know the woodland is unsaved (as the server does).
 export function quitStayedSafe(after) {
   return Boolean(after) && after.quitPosts === 0 && after.page === true && after.server === true;
+}
+
+// Repair round 3 (G1): a Quit whose check reply arrives after the player has left the Starting Menu (whether or not the menu
+// has been reopened since) closes nothing and asks nothing. Two quick Quit clicks with both replies released post at most
+// one close: the older check never stacks a second.
+export function quitAbandoned(after) {
+  return Boolean(after) && after.quitPosts === 0 && after.dialog === false;
+}
+export function quitNotStacked(after) {
+  return Boolean(after) && after.quitPosts <= 1 && after.dialog === false;
 }
