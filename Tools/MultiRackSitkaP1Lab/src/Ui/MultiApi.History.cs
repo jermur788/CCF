@@ -62,6 +62,7 @@ internal sealed partial class PlayerApi
         bool economyEnabled;
         MultiEconomySnapshotDto? economy;
         int genesisStems;
+        bool hasUnsavedProgress;
         Core.WoodlandImport.Inspection.BuiltInWoodlandEntry? inspectionBlock;
         lock (multiHost.SyncLock)
         {
@@ -111,6 +112,9 @@ internal sealed partial class PlayerApi
             economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
             economy = TryBuildEconomySnapshot(active.Session, snapshot.View);
             genesisStems = active.Session.GenesisStemCount;
+            // Playtest repair 2026-12-18 (B1): a skip changes the woodland, so its reply carries the unsaved-work flag too;
+            // without it the page kept the value from before the skip and Quit closed without asking.
+            hasUnsavedProgress = active.HasUnsavedProgress;
         }
         if (inspectionBlock is not null)
         {
@@ -131,7 +135,7 @@ internal sealed partial class PlayerApi
                     frame.View, frame.Scenes, frame.Stage4, frame.Ecology,
                     refusalNotice, frame.HistoryTruncated, totalRecordedYears,
                     frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded, economyEnabled, economy,
-                    frame.PruneLogTruncated), ResponseJson));
+                    frame.PruneLogTruncated, hasUnsavedProgress), ResponseJson));
             await WriteBoundedBytesAsync(context, StatusCodes.Status409Conflict, refusalBytes, budget, refusalBounded.PayloadBudgetExceeded);
             return;
         }
@@ -156,7 +160,7 @@ internal sealed partial class PlayerApi
                 frame.View, frame.Scenes, frame.Stage4, frame.Ecology,
                 notice, frame.HistoryTruncated, totalRecordedYears,
                 frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded, economyEnabled, economy,
-                frame.PruneLogTruncated), ResponseJson));
+                frame.PruneLogTruncated, hasUnsavedProgress), ResponseJson));
         await WriteBoundedBytesAsync(context, status, rawBytes, budget, bounded.PayloadBudgetExceeded);
     }
 
@@ -777,7 +781,8 @@ internal sealed partial class PlayerApi
         bool PayloadBudgetExceeded = false,
         bool EconomyEnabled = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiEconomySnapshotDto? Economy = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PruneLogTruncated = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PruneLogTruncated = false,
+        bool HasUnsavedProgress = false);
 
     private sealed record MultiHistoryYearRefusalPayload(
         MultiAreaFence Fence,

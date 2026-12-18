@@ -27,7 +27,7 @@ import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { openingReadSettled } from './intro/intro.js';
-import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, openingWalkPending, restartScenarioOne, scenarioOneMenuState, settleStaleScenarioOne, sendFromWoodlandDialog, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
+import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, openingWalkPending, restartScenarioOne, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, saveSetting } from './store.js';
 import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel } from './store.js';
 
@@ -1719,7 +1719,9 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (title && title.textContent !== s1.title) title.textContent = s1.title;
     if (sub && sub.textContent !== subText) sub.textContent = subText;
     byId('start-guided').setAttribute('data-scenario-one', s1.mode);
-    byId('start-restart').hidden = s1.mode !== 'continue';
+    // Restart Scenario 1 whenever Scenario 1 is part-way through: stored stage progress, or (Repair round 1, B4) its starter
+    // woodland open and already moved on before any step was completed.
+    byId('start-restart').hidden = !(s1.mode === 'continue' || scenarioOneUnderWay());
     const tile = byId('woodland-open');
     if (!tile || !isDemo1Scope()) return;
     const unlock = currentBuilderUnlock();
@@ -1806,13 +1808,28 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     const show = Boolean(desktopHost());
     for (const id of ['start-quit', 'start-settings-quit']) byId(id).hidden = !show;
   }
+  // Repair round 1 (B1): the page's copy of the unsaved-work flag can be out of date (a reply that leaves it out keeps the
+  // older value), and the desktop app does not ask again once the page has. So Quit asks the page server first, and asks the
+  // player whenever the server says there is unsaved work or cannot say.
+  async function unsavedProgressNow() {
+    const outcome = await jsonCall('api/multi/woodland/options', 'GET');
+    const current = outcome.kind === 'ok' && outcome.payload ? outcome.payload.current : null;
+    if (!current || typeof current.hasUnsavedProgress !== 'boolean') return null;
+    state.hasUnsavedProgress = current.hasUnsavedProgress;
+    return current.hasUnsavedProgress;
+  }
+  let quitting = false;
   async function onQuitClick() {
     const host = desktopHost();
-    if (!host) return;
-    if (state.hasUnsavedProgress === true) {
+    if (!host || quitting) return;
+    quitting = true;
+    let unsaved;
+    try { unsaved = await unsavedProgressNow(); } finally { quitting = false; }
+    if (unsaved !== false) {
       const quit = await askToConfirm({
         title: 'Quit without saving?',
-        text: 'This woodland has changes that are not saved. Quitting now loses them. To keep them, choose Keep playing, then save from Load Saved Woodland on the Starting Menu.',
+        text: (unsaved ? 'This woodland has changes that are not saved.' : 'The simulator could not check for unsaved changes.') +
+          ' Quitting now loses them. To keep them, choose Keep playing, then save from Load Saved Woodland on the Starting Menu.',
         confirm: 'Quit without saving', cancel: 'Keep playing',
       });
       if (!quit) return;
@@ -1850,7 +1867,11 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (!startedFresh || scenarioOneMenuState().mode !== 'continue') return;
     const outcome = await jsonCall('api/multi/saves', 'GET');
     const slots = outcome.kind === 'ok' && outcome.payload && Array.isArray(outcome.payload.slots) ? outcome.payload.slots : null;
-    const verdict = settleStaleScenarioOne({ startedFresh: !state.woodlandChosen, savedGameCount: slots ? slots.length : NaN });
+    // Repair round 1 (N2): only a save that can be loaded (or recovered from its backup) can continue anything, so corrupt,
+    // incompatible and missing entries do not count. The list does not say which woodland a save holds, so a loadable
+    // Woodland Builder save still counts; Continue then opens the saved games and the player chooses.
+    const usable = slots ? slots.filter((slot) => slot && (slot.canLoad === true || slot.recoverable === true)).length : NaN;
+    const verdict = settleStaleScenarioOne({ startedFresh: !state.woodlandChosen, savedGameCount: usable });
     staleNeedsLoad = verdict === 'load';
     renderStartDemo1();
   }
