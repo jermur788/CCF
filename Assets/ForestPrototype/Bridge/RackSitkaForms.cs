@@ -1,38 +1,39 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Display only: which of eight single-tier Sitka workshop forms stands for a
-// living Sitka in the live rack walk. Management sends no stem-form, damage or
-// role field. Its crop and habitat flags are marks the player can change in this
-// walk, so they do not choose a form: a tree never changes shape because it was
-// marked. The pick comes from the tree ID alone. These forms are visual cues
-// only; none of them carries a timber grade or habitat value.
+// Display only. Choose once from the walk snapshot. Staged marks only change the band.
 internal static class RackSitkaForms
 {
-    // Wolf and released-crop crowns grow with open space on one side. They stand
-    // only within this distance of the stand's outer boundary, never in the
-    // closed interior.
-    public const float EdgeBandM = 4f;
-
-    // Shares out of 100. A visual calibration for readability, not stand statistics.
-    // The workshop's basal-sweep form is not used: its curved butt leaves the
-    // straight trunk collider and mark band beside the visible wood.
+    // Shares out of 100 among unmarked interior Sitkas. The last nine buckets
+    // now use clean stems so the other B13 interior picks stay stable.
     static readonly (string form, int share)[] Interior = {
         ("CropInterior", 35), ("CropInteriorB", 29), ("Forked", 12),
-        ("ForkedB", 9), ("BrokenTop", 6), ("Habitat", 9) };
-    static readonly (string form, int share)[] Edge = {
-        ("CropReleased", 40), ("Wolf", 30), ("CropInterior", 30) };
+        ("ForkedB", 9), ("BrokenTop", 6), ("CropInterior", 9) };
 
     static readonly Dictionary<string, WoodlandSpruce> prefabs = new();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ClearCache() => prefabs.Clear();
 
-    public static string Pick(string id, bool edge)
+    static string Pick(string id, bool habitatTree, bool cropTree)
     {
+        if (habitatTree) return "Habitat";
+        if (cropTree) return "CropInterior";
+
+        // Match view25d geometry.js visualHash and the Sitka manifest. Rack
+        // geometry affects facing there, not which trees get edge/open crowns.
+        // WoodlandSpruce.Variation adds a final mix that visualHash omits.
+        uint hash = 2166136261u;
+        foreach (char c in id) hash = unchecked((hash ^ c) * 16777619u);
+        switch (hash % 3u)
+        {
+            case 1: return "CropReleased"; // dominant -> edge
+            case 2: return "Wolf";         // suppressed -> open
+        }
+
         // A separate hash from the yaw and tone, so the form does not follow them.
         int bucket = (int)(WoodlandSpruce.Variation(id + "/form") % 100u);
-        foreach (var (form, share) in edge ? Edge : Interior)
+        foreach (var (form, share) in Interior)
         {
             if (bucket < share) return form;
             bucket -= share;
@@ -40,9 +41,9 @@ internal static class RackSitkaForms
         return "CropInterior";
     }
 
-    public static WoodlandSpruce Create(string id, Transform parent, bool edge, out string form)
+    public static WoodlandSpruce Create(string id, Transform parent, bool habitatTree, bool cropTree, out string form)
     {
-        form = Pick(id, edge);
+        form = Pick(id, habitatTree, cropTree);
         if (!prefabs.TryGetValue(form, out WoodlandSpruce prefab))
         {
             prefab = Resources.Load<GameObject>("SitkaB11/Sitka" + form).GetComponent<WoodlandSpruce>();

@@ -26,7 +26,6 @@ internal sealed class RackStand
     readonly ForestTreeSpawner art;
     readonly Camera view;
     readonly ResourceRequest[] preload;
-    Rect stand;
     Stem inspection;
     string message;
     float until;
@@ -47,7 +46,6 @@ internal sealed class RackStand
         float width = Number(bounds, "maxXM") - Number(bounds, "minXM");
         float depth = Number(bounds, "maxZM") - Number(bounds, "minZM");
         if (width <= 0 || depth <= 0 || !(snapshot["trees"] is JArray trees)) throw new FormatException();
-        stand = new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth);
         while (Array.Exists(preload, request => !request.isDone)) yield return 0f;
         var ids = new HashSet<string>();
         int buffer = 0;
@@ -150,7 +148,7 @@ internal sealed class RackStand
                 stem.fallback = stem.species != "sitka-spruce";
                 // A Sitka takes one of the eight workshop forms; any other species keeps the B10 interior model.
                 var spruce = stem.fallback ? WoodlandSpruce.Create(stem.id, stem.root)
-                    : RackSitkaForms.Create(stem.id, stem.root, NearStandEdge(stem.root.position), out stem.form);
+                    : RackSitkaForms.Create(stem.id, stem.root, habitat, crop, out stem.form);
                 spruce.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
             }
         }
@@ -159,11 +157,6 @@ internal sealed class RackStand
             Debug.Log(FormattableString.Invariant($"CCF_RACK_SAMPLE n={stems.Count} {stem.species} position={stem.root.position:F3} height={trunk.height} dbh={trunk.radius * 200} radius={stem.radius}"));
         return stem;
     }
-
-    // Within the open-side band of the stand's outer boundary, where wolf and released forms may stand.
-    bool NearStandEdge(Vector3 p) =>
-        Mathf.Min(Mathf.Min(p.x - stand.xMin, stand.xMax - p.x), Mathf.Min(p.z - stand.yMin, stand.yMax - p.z))
-            < RackSitkaForms.EdgeBandM;
 
     static void Broadleaf(Stem stem, GameObject prefab)
     {
