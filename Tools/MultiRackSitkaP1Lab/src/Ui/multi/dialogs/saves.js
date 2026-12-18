@@ -54,7 +54,7 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
   }
 
   export async function openSaves() {
-    byId('saves-title').textContent = label('MultiSavesTitle') || 'Saved games';
+    byId('saves-title').textContent = label('MultiSavesOpen') || 'Saved games';
     byId('saves-intro').textContent = label('MultiSavesIntro');
     byId('save-slot-hint').textContent = label('MultiSavesNameHint');
     byId('save-overwrite-text').textContent = label('MultiSavesOverwrite');

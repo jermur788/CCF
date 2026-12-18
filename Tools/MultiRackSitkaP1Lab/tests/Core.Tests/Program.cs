@@ -479,6 +479,7 @@ Phase2A2Tests.Register(scratch);
 SenescencePart2Tests.Register();
 CustomWoodlandPart2Tests.Register();
 CustomWoodlandSpeciesTests.Register();
+BuilderAuditTests.Register();
 CustomWoodlandRepair1Tests.Register();
 CustomWoodlandRepair2Tests.Register();
 WoodlandSummaryTests.Register();
@@ -494,7 +495,8 @@ ExtrapolationCorridorPassThroughTests.Register();
 PlantingSpotLightTests.Register();
 BrowseFormDamageTests.Register();
 Demo1ExtractionCorridorTests.Register();
-int result = args is ["--quick-mark"]
+int result = args is ["--builder-audit"] ? T.RunAll(name => name.StartsWith("Builder ", StringComparison.Ordinal)) :
+    args is ["--quick-mark"]
     ? T.RunAll(name => name.StartsWith("Quick-Mark", StringComparison.Ordinal) ||
         name.StartsWith("CPC calibration:", StringComparison.Ordinal) || name.StartsWith("CCV neighbours:", StringComparison.Ordinal) ||
         name.StartsWith("multi MA-E01:", StringComparison.Ordinal) || name.StartsWith("extrapolation:", StringComparison.Ordinal))

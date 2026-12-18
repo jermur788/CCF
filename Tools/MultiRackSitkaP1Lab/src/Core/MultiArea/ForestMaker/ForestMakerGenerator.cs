@@ -333,6 +333,8 @@ internal static class ForestMakerGenerator
         double shiftX = -build.Boundary.MinX;
         double shiftZ = -build.Boundary.MinZ;
 
+        var layout = Year0RackClearance.LayoutFor(recipe);
+        var retained = layout is null ? null : new List<GeneratedTree>();
         var areas = new MultiAreaDefinition[build.Lanes.LaneCount];
         var laneSummaries = new ForestMakerLaneSummary[build.Lanes.LaneCount];
         var genesisSpecies = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -365,7 +367,11 @@ internal static class ForestMakerGenerator
                     : tree.SpeciesId;
                 var (dbhMm, heightMm) = CohortStartingSize(recipe.Seed, laneIndex, tree.Index, tree.AgeYears);
                 (long xMm, long yMm) = Seat(polygon, used, tree.Position, shiftX, shiftZ, areaId, tree.Index);
-                stems.Add(new PlacedStem(xMm, yMm, tree.AgeYears, dbhMm, heightMm, speciesId));
+                var stem = new PlacedStem(xMm, yMm, tree.AgeYears, dbhMm, heightMm, speciesId);
+                // Apply the same Year 0 rule to the final millimetre positions, including edge seed trees.
+                if (layout is not null && Year0RackClearance.IsCleared(layout, stem)) continue;
+                retained?.Add(tree);
+                stems.Add(stem);
             }
 
             var (trees, sitka, oak, beech, pine, birch, alder) =
@@ -378,6 +384,21 @@ internal static class ForestMakerGenerator
                 LaneSeeds(recipe.Seed, build.Lanes.LaneCount)[laneIndex], trees);
             laneSummaries[laneIndex] = new ForestMakerLaneSummary(areaId, label, areas[laneIndex].AreaHa, trees.Count,
                 sitka, oak, beech, pine, birch, alder);
+        }
+
+        if (retained is not null)
+        {
+            // Keep the original indices used for sizing and report the actual planted and edge counts in previews.
+            retained.Sort((a, b) => a.Index.CompareTo(b.Index));
+            int edges = retained.Count(tree => tree.IsEdgeSeedTree);
+            int planted = retained.Count - edges;
+            var stand = build.Stand with
+            {
+                Trees = retained.AsReadOnly(), PlantedStemCount = planted, EdgeSeedTreeCount = edges,
+                StemsPerHectareAchieved = planted / build.Boundary.AreaHectares,
+                NearSafetyCap = retained.Count >= CustomWoodlandStandGenerator.NearSafetyCapThreshold,
+            };
+            build = new CustomWoodlandBuild(custom, build.Boundary, build.Lanes, build.Moisture, build.Deer, stand);
         }
 
         double totalAreaHa = areas.Sum(area => (double)area.AreaHa);
@@ -419,6 +440,18 @@ internal static class ForestMakerGenerator
             var candidate = new MillimetrePoint(candidateX, candidateY);
             if (MultiAreaGeometry.StrictlyInsideSimple(polygon, candidate) && used.Add((candidateX, candidateY)))
                 return (candidateX, candidateY);
+        }
+
+        // Preserve every previously successful seat. Rounding can put a point on any edge, including
+        // one where moving east never enters the polygon. Try the nearest millimetre rings in fixed order.
+        for (int radius = 1; radius <= 63; radius++)
+        for (int dx = -radius; dx <= radius; dx++)
+        for (int dy = -radius; dy <= radius; dy++)
+        {
+            if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
+            var candidate = new MillimetrePoint(x + dx, y + dy);
+            if (MultiAreaGeometry.StrictlyInsideSimple(polygon, candidate) && used.Add((candidate.XMm, candidate.YMm)))
+                return (candidate.XMm, candidate.YMm);
         }
 
         throw new P1Refusal("CustomWoodlandInvalid",

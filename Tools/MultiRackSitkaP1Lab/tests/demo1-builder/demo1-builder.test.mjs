@@ -335,8 +335,8 @@ await check('S04 the API passes Core\'s RectangularSurroundAnchors through read-
   // Entrance gate / visible racks packet: CreateForRecipe aligns the gateway with Core's chosen extraction corridor.
   assert.match(csharp, /anchors = RectangularSurroundAnchors\.CreateForRecipe\(recipe,\s*\n\s*RectangularSurroundAnchors\.DefaultSetbackMetres, gatewayWidth\);/);
   assert.ok(!/RectangularSurroundAnchors\.Create\(/.test(csharp), 'the rack-centre overload is no longer used');
-  assert.match(csharp, /if \(!recipe\.RectangularBoundaryCellOwnership\) return null;/);
-  assert.match(uiSrc('MultiApi.Woodland.cs'), /SurroundAnchorsFor\(r\)\);/, 'every recipe projection carries the anchors (Demo 1 only)');
+  assert.match(csharp, /if \(!recipe\.RectangularBoundaryCellOwnership && !recipe\.ClearExtractionRackCorridors\) return null;/);
+  assert.match(uiSrc('MultiApi.Woodland.cs'), /SurroundAnchorsFor\(r\)\);/, 'eligible rectangles carry the anchors');
   assert.match(uiSrc('MultiApi.Woodland.cs'), /"demo1" => MultiSessionHost\.BuildForestMaker\(\s*\n\s*BuildDemo1Recipe\(/);
   // geometry.js packed asset blocks are untouched by this packet (their bytes are pinned by pack-trees.py --check).
   assert.ok(!srcOf('map/view25d/geometry.js').includes('surroundAnchors'));
@@ -424,7 +424,7 @@ await check('W03 a ground overlay the player switched on stays on across lens sw
   store.state.lens = 'woodland';
   store.state.overlay = 'off';
   setLens('regeneration', false);
-  assert.equal(store.state.overlay, 'light', 'no overlay on: the lens default (Light Guide) applies');
+  assert.equal(store.state.overlay, 'off', 'Light Guide stays off until chosen');
   store.state.overlay = 'undergrowth'; // the player picks Undergrowth
   setLens('woodland', false);
   assert.equal(store.state.overlay, 'undergrowth', 'kept when returning to Woodland');
@@ -1286,7 +1286,9 @@ await check('G09 view25d draws every corridor between the displayed racks for N 
   const src = srcOf('map/view25d/surround.js');
   const filters = src.match(/corridors?\.filter\(/g) || [];
   assert.equal(filters.length, 1, 'one corridor filter in surroundOptionsFromAnchors');
-  assert.match(src, /corridors: Object\.freeze\(corridors\.filter\(\(c\) => shownIds\.has\(c\.westAreaId\) && shownIds\.has\(c\.eastAreaId\)\)\)/);
+  assert.match(src, /const firstId = c => c\.southAreaId \?\? c\.westAreaId;/);
+  assert.match(src, /const nextId = c => c\.northAreaId \?\? c\.eastAreaId;/);
+  assert.match(src, /corridors: Object\.freeze\(corridors\.filter\(\(c\) => shownIds\.has\(firstId\(c\)\) && shownIds\.has\(nextId\(c\)\)\)\)/);
   assert.match(src, /return list\.filter\(\(c\) => c && Number\.isInteger\(c\.corridorIndex\) && finite\(c\) && c\.eastXM > c\.westXM && c\.northZM > c\.southZM\);/);
   assert.match(src, /const rackStrips = anchored \? anchored\.corridors\.map\(\(c\) => rackStripOf\(c, anchored\.gateCorridor\)\) : \[\];/);
   assert.ok(!/corridors?\s*\[\s*0\s*\]|corridors?\.slice\(|extractionCorridors\s*\[|rackStrips\s*\[\s*0\s*\]\s*\]/.test(src.replace(/surface: strips\[0\]\.surface/, '')),

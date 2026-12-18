@@ -40,6 +40,9 @@ internal sealed partial class PlayerApi
         {
             CustomWoodland = custom,
         };
+        // Only new requests from the full builder opt in. Older clients and saves keep their original stand.
+        if (input.ClearRacks && recipe.CanClearCustomRacks)
+            recipe = recipe with { ClearExtractionRackCorridors = true };
         return recipe.RequireValid();
     }
 
@@ -184,7 +187,7 @@ internal sealed partial class PlayerApi
             CustomWoodlandLabels.Disclosure,
             new MultiCustomBoundsDto(minX, minZ, maxX, maxZ),
             Array.AsReadOnly(lanes),
-            Array.AsReadOnly(cells.ToArray()));
+            Array.AsReadOnly(cells.ToArray()), ExtractionCorridorsFor(recipe));
     }
 
     private static MultiCustomWoodlandInput ProjectCustomRecipe(CustomWoodlandRecipe recipe)
@@ -280,7 +283,8 @@ internal sealed partial class PlayerApi
         int? StartAgeYears,
         int? StockingStemsPerHectare,
         int? EdgeSeedTreeCount,
-        long? Seed);
+        long? Seed,
+        bool ClearRacks = false);
 
     private sealed record MultiCustomPaintInput(int? CellX, int? CellZ, string? Moisture);
 
@@ -331,7 +335,9 @@ internal sealed partial class PlayerApi
         string Disclosure,
         MultiCustomBoundsDto Bounds,
         IReadOnlyList<MultiCustomPreviewLaneDto> Lanes,
-        IReadOnlyList<MultiCustomPreviewCellDto> Cells);
+        IReadOnlyList<MultiCustomPreviewCellDto> Cells,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        IReadOnlyList<MultiAreaExtractionCorridor>? ExtractionCorridors);
 
     private sealed record MultiCustomBoundsDto(double MinX, double MinZ, double MaxX, double MaxZ);
 

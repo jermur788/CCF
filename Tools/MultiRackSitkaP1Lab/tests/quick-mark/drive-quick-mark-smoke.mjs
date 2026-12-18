@@ -35,10 +35,12 @@ async function smoke(p, url) {
   }
 
   await p.wait("document.getElementById('intro-screen').open", 'opening introduction');
-  for (let i = 0; i < 3; i++) await p.click(`[data-intro-page="${i}"] [data-intro-next]`);
-  await p.click('[data-intro-page="3"] [data-intro-begin]');
+  for (let i = 0; i < 2; i++) await p.click(`[data-intro-page="${i}"] [data-intro-next]`);
+  await p.click('[data-intro-page="2"] [data-intro-begin]');
   await p.click('#start-guided');
+  await p.click('[data-briefing-begin]');
   await p.wait("document.querySelector('#tutorial-dock[data-tutorial-active=true] [data-tutorial-step]')", 'guided Scenario 1');
+  await p.wait("document.getElementById('opening-veil').hidden && !document.querySelector('.view25d-veil')", 'stand and controls ready', 60000);
   await p.click('#workplan-open');
   await p.wait(shown('#pane-plan'));
   assert.equal(await p.js("document.getElementById('quick-mark-open').hidden"), true);
@@ -83,7 +85,7 @@ async function smoke(p, url) {
   const after = await view();
   assert.deepEqual(after.pending.map(o => o.treeId), stand.fellTreeIds);
   assert.deepEqual(after.areas.flatMap(a => a.cropTreeIds), stand.cropTreeIds);
-  assert.equal(after.planStateRevision, before.planStateRevision + 1);
+  assert.equal(after.planStateRevision, before.planStateRevision + stand.cropTreeIds.length + stand.fellTreeIds.length);
   assert.equal(after.approved, null);
   assert.deepEqual(after.events, before.events);
   assert.deepEqual(after.source, before.source);

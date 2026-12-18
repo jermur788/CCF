@@ -140,8 +140,9 @@
   export function scopedExtensionSlots(lens, scopeId) {
     return lens && scenarioScope(scopeId).extensionSlots ? (lens.extensionSlots || []) : [];
   }
-  // Whether the screen may show money at all (quotes, costs, rates, currency). Demo 1: never, even as "Not quoted".
+  // Whether the screen may show money at all (quotes, costs, rates, currency). Money is opt-in in the full builder. Demo 1 presets keep their scope.
   export function scopeShowsMoney(scopeId) {
+    if (!scopeId && state.recipe?.speciesMix === 'CustomWoodland') return isEconomyEnabled();
     return scenarioScope(scopeId).money !== false;
   }
   // Work Plan wording: Demo 1 has no quote stage, so its second stage reads Review; Scenario 2+ keeps Mark -> Quote ->
@@ -205,7 +206,7 @@
     'work-plan-gate': Object.freeze({
       title: 'Work Plan commitment gate',
       // Repair 2: the stage names follow the scope (Demo 1 Mark → Review → Approve → Execute; Scenario 2+ keeps Quote).
-      body: 'Every action follows ' + workPlanCopy().stages.join(' → ') + ' → Advance Time. Pending and approved orders change zero ecology until you choose Execute on the approved plan.',
+      body: 'Every action follows ' + workPlanCopy(ACTIVE_SCENARIO_SCOPE).stages.join(' → ') + ' → Advance Time. Pending and approved orders change zero ecology until you choose Execute on the approved plan.',
       tag: 'SAFETY GATE',
     }),
     'harvest-floor': Object.freeze({

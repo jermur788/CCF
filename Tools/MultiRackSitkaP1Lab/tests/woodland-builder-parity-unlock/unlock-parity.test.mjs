@@ -301,7 +301,7 @@ await check('F02-04 a Woodland Builder create pauses a running Scenario 1 stage 
 
 await check('REV02-01 a loaded or reloaded builder stand (not only the replica) pauses a running Scenario 1 stage', () => {
   const runner = srcOf('tutorial/runner.js');
-  assert.match(runner, /function isFreePlayBuilderStand\(st\) \{\n  return isScenarioOneReplica\(\) \|\| Boolean\(st\.recipe && st\.recipe\.demo1Rectangular === true\);\n\}/);
+  assert.match(runner, /function isFreePlayBuilderStand\(st\) \{\n  return isScenarioOneReplica\(\) \|\| st\.recipe\?\.speciesMix === 'CustomWoodland' \|\| Boolean\(st\.recipe && st\.recipe\.demo1Rectangular === true\);\n\}/);
   // The server marks Demo 1 rectangular recipes (and only those) in its recipe echo.
   assert.match(uiSrc('MultiApi.Woodland.cs'), /bool\? Demo1Rectangular = null,/);
   // The Scenario 1 starter is a legacy Forest Maker rectangle, never a Demo 1 rectangular recipe.

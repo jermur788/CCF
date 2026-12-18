@@ -555,7 +555,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (state.overlay === 'seedlings' && !keys.includes('seedlings')) keys.unshift('seedlings');
     if (state.overlay === 'undergrowth' && !keys.includes('clear-undergrowth')) keys.push('clear-undergrowth');
     if (state.overlay === 'undergrowth' && !keys.includes('undergrowth')) keys.unshift('undergrowth');
-    const customMoistureClasses = [...new Set((allAreas() || []).flatMap((a) => a.moistureCells || []).map((c) => c.moistureClass))];
+    const customMoistureClasses = [...new Set((state.view?.areas || []).flatMap((a) => a.moistureCells || []).map((c) => c.moistureClass))];
     return Object.freeze({
       lensId: lens.id,
       lensLabel: lens.label,
@@ -1498,7 +1498,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // drawn only by the lenses that show it and only when the woodland carries moisture data.
   const MOISTURE_LENSES = ['woodland', 'regeneration', 'habitat'];
   function woodlandHasMoisture() {
-    if ((allAreas() || []).some((a) => Array.isArray(a.moistureCells) && a.moistureCells.length > 0)) return true;
+    if ((state.view?.areas || []).some((a) => Array.isArray(a.moistureCells) && a.moistureCells.length > 0)) return true;
     return Boolean(state.ecology && currentMoistureSite());
   }
   function overlayAvailability() {
@@ -1730,7 +1730,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     const unlock = currentBuilderUnlock();
     tile.setAttribute('data-locked', String(!unlock.unlocked));
     byId('woodland-open-lock').hidden = unlock.unlocked;
-    byId('woodland-open-sub').textContent = unlock.unlocked ? 'Your own rectangular woodland' : 'Finish Scenario 1 once to unlock for good';
+    byId('woodland-open-sub').textContent = unlock.unlocked ? 'Presets or a custom woodland' : 'Finish Scenario 1 once to unlock for good';
   }
   // New Woodland in Demo 1 is the Woodland Builder (a locked card opens the lock explanation); later scopes keep the full
   // New Woodland dialog.
@@ -2631,6 +2631,10 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (nameNode.textContent !== woodlandName) nameNode.textContent = woodlandName;
     nameNode.setAttribute('title', badgeText);
     renderStandChip(view);
+    const custom = state.recipe?.speciesMix === 'CustomWoodland';
+    for (const id of ['status-cash', 'start-money', 'economy-strip', 'economy-toggle', 'plan-quote-details']) {
+      byId(id).dataset.scopeHide = custom ? '' : 'demo1';
+    }
     const econOn = isEconomyEnabled();
     const econ = state.economy;
     const econToggle = byId('economy-toggle');

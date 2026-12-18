@@ -296,7 +296,7 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
   // Quick-Mark keeps the exact request with its preview. A newer request, closing the panel or switching
   // woodlands replaces this object, so a late reply can never enable staging for a different scope.
   function quickMarkAvailable() {
-    return Boolean(state.woodlandChosen && currentPlanSession() && (state.recipe?.demo1Rectangular || isScenarioOneReplica()) &&
+    return Boolean(state.woodlandChosen && currentPlanSession() && (state.recipe?.demo1Rectangular || state.recipe?.speciesMix === 'CustomWoodland' || isScenarioOneReplica()) &&
       !guidedTutorialActive() && !(state.inspection && !state.inspection.entry.canAdvanceTime));
   }
 
@@ -1037,7 +1037,8 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
       order.deadwoodId + ' · ' + salvageLabel(order.choice) + (approvedS.length ? ' · approved' : ' · pending'),
       approvedS.length ? null : el('button', { type: 'button', class: 'secondary small', 'data-salvage-remove': order.deadwoodId }, 'Remove'))));
     renderPlanStages(plan, pendingCount, pendingP.length + pendingC.length + pendingPl.length + pendingS.length);
-    byId('plan-scope').textContent = label('MultiOnePlan') + '. ' + label('MultiLastLivingRefused') + '.';
+    const planScope = allAreas().length > 2 ? 'One Work Plan covers all racks' : label('MultiOnePlan');
+    byId('plan-scope').textContent = planScope + '. ' + label('MultiLastLivingRefused') + '.';
     byId('readout-unavailable').hidden = readoutState() !== 'unavailable';
     renderEconomyQuote();
     byId('pending-total').textContent = pendingCount === 0 ? 'No pending orders' : pendingS.length > 0 ?

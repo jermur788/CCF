@@ -116,6 +116,7 @@ internal sealed partial class PlayerApi
         bool economyEnabled;
         MultiEconomySnapshotDto? economy;
         bool hasUnsavedProgress;
+        MultiWoodlandRecipeDto? recipe;
         int genesisStems;
         Notice? refusal = null;
         Core.WoodlandImport.Inspection.BuiltInWoodlandEntry? inspectionBlock;
@@ -162,6 +163,8 @@ internal sealed partial class PlayerApi
             economy = TryBuildEconomySnapshot(active.Session, outSnap.View);
             hasUnsavedProgress = active.HasUnsavedProgress;
             genesisStems = active.Session.GenesisStemCount;
+            // Two-rack resets publish this response directly, without a follow-up stand read.
+            recipe = active.Recipe is null ? null : ProjectRecipeDto(active.Recipe);
         }
         if (inspectionBlock is not null)
         {
@@ -175,7 +178,7 @@ internal sealed partial class PlayerApi
                 frame.View, frame.Scenes, MultiLabels, frame.Stage4, frame.Ecology,
                 refusal, frame.HistoryTruncated, totalRecordedYears, reviewPreview,
                 frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded, economyEnabled, economy,
-                hasUnsavedProgress, frame.PruneLogTruncated), ResponseJson));
+                hasUnsavedProgress, frame.PruneLogTruncated, recipe), ResponseJson));
         await WriteBoundedBytesAsync(context, StatusOf(refusal?.Code), rawBytes, budget, bounded.PayloadBudgetExceeded);
     }
 
@@ -273,7 +276,8 @@ internal sealed partial class PlayerApi
         bool EconomyEnabled = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiEconomySnapshotDto? Economy = null,
         bool HasUnsavedProgress = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PruneLogTruncated = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PruneLogTruncated = false,
+        MultiWoodlandRecipeDto? Recipe = null);
 
     private sealed record MultiEconomyQuotePayload(
         MultiEconomyQuoteDto? Quote,

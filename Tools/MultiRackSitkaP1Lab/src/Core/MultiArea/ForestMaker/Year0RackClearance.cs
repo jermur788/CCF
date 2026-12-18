@@ -1,12 +1,13 @@
 using System.Globalization;
+using SitkaP1.Core.CustomWoodlandBuilder;
 using SitkaP1.Core.Corridors;
 using SitkaP1.Core.Corridors.Year0;
 
 namespace SitkaP1.Core;
 
 /// <summary>
-/// Year-0 unplanted extraction corridors (extraction racks) for two kinds of woodland. Both are a gameplay and management
-/// representation of extraction racks left unplanted at creation, not an ecological claim, and both are applied only behind a
+/// Year-0 unplanted extraction corridors (extraction racks) for rectangular woodlands. These are a gameplay and management
+/// representation of extraction racks left unplanted at creation, not an ecological claim, and are applied only behind a
 /// persisted recipe opt-in, so a save made before the opt-in existed still regenerates its original genesis.
 /// <para>
 /// Scenario 1 tutorial starter (<see cref="ForestMakerRecipe.ClearYear0RackCorridor"/>): the Year-0 unplanted extraction
@@ -112,16 +113,34 @@ internal static class Year0RackClearance
 
     /// <summary>
     /// The unplanted rack layout a recipe asks for, or null when it asks for none. The Scenario 1 starter opt-in gives the
-    /// one starter strip; the Demo 1 opt-in gives a corridor on every shared rack boundary; every other recipe gives null.
+    /// one starter strip; the rectangular opt-in gives a corridor on every shared rack boundary; every other recipe gives null.
     /// </summary>
     internal static Year0RackLayoutResult? LayoutFor(ForestMakerRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(recipe);
         if (recipe.ClearYear0RackCorridor)
             return BuildLayout(recipe);
-        if (recipe.ClearExtractionRackCorridors)
+        if (!recipe.ClearExtractionRackCorridors) return null;
+        if (recipe.CustomWoodland is null)
             return BuildDemo1Layout(recipe.WidthM, recipe.LengthM, recipe.LaneCount);
-        return null;
+
+        // Heading west makes the generator measure offsets north from the southern edge.
+        return Generate(recipe.WidthM, recipe.LengthM, new Year0RackLayoutRequest
+        {
+            OrientationDegrees = 270.0,
+            WidthM = Demo1CorridorWidthM,
+            SpacingM = (double)recipe.LengthM / recipe.LaneCount,
+            CentrelineOffsetsM = Array.ConvertAll(CustomCorridorCentresMm(recipe), z => z / 1000.0),
+            Year = 0,
+        });
+    }
+
+    // Match the clipped rack polygons, including their rounding to whole millimetres in GenerateCustom.
+    internal static long[] CustomCorridorCentresMm(ForestMakerRecipe recipe)
+    {
+        var boundary = WoodlandPolygon.FromShape(recipe.CustomWoodland!.Boundary);
+        var plan = LaneClipper.Clip(boundary, recipe.LaneCount);
+        return plan.Lanes.Skip(1).Select(rack => (long)Math.Round((rack.MinZ - boundary.MinZ) * 1000)).ToArray();
     }
 
     /// <summary>

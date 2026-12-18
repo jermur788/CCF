@@ -132,14 +132,21 @@ internal sealed record ForestMakerRecipe(
     internal bool RectangularBoundaryCellOwnership { get; init; }
 
     /// <summary>
-    /// Persisted Demo 1 opt-in: leave a 4.0 m Year-0 extraction corridor without stems on every shared boundary between two
-    /// adjacent racks (<see cref="Year0RackClearance.BuildDemo1Layout"/>). A gameplay and management representation of
-    /// extraction racks, not an ecological claim. Valid only with <see cref="RectangularBoundaryCellOwnership"/>, so only on
+    /// Persisted rectangular woodland opt-in: leave a 4.0 m Year-0 extraction corridor without stems on every shared boundary between two
+    /// adjacent racks (<see cref="Year0RackClearance.LayoutFor"/>). A gameplay and management representation of
+    /// extraction racks, not an ecological claim. Valid for eligible custom rectangles and
     /// Demo 1 rectangular recipes; <see cref="Demo1RectangularWoodland.CreateRecipe"/> sets it for every new recipe. False on
     /// every existing recipe, including a Demo 1 recipe saved before the opt-in existed, so their canonical bytes, hashes and
     /// regenerated genesis are unchanged; the canonical key is appended (last) only when true.
     /// </summary>
     internal bool ClearExtractionRackCorridors { get; init; }
+
+    // The existing rectangular layout uses whole metres and straight, full-length racks. Never
+    // project that layout onto a clipped field or infer an opt-in when restoring an older recipe.
+    internal bool CanClearCustomRacks =>
+        CustomWoodland?.Boundary is { Template: WoodlandBoundaryTemplate.Rectangle } shape &&
+        !shape.Corners.IsAny && shape.WidthM == WidthM && shape.DepthM == LengthM &&
+        LengthM >= LaneCount * Year0RackClearance.Demo1MinManagementRackWidthM;
 
     private static readonly string[] LegacyCanonicalKeys =
     {
@@ -201,11 +208,9 @@ internal sealed record ForestMakerRecipe(
             throw new P1Refusal("ForestMakerRackClearanceInvalid",
                 "clearYear0RackCorridor is only valid on the exact Scenario 1 tutorial starter recipe");
 
-        // The Demo 1 corridors follow the Demo 1 rack boundaries, so they need the Demo 1 boundary ownership rule (which is
-        // itself only valid on a rectangular CustomSplit recipe, never on a preset or custom woodland).
-        if (ClearExtractionRackCorridors && !RectangularBoundaryCellOwnership)
+        if (ClearExtractionRackCorridors && !RectangularBoundaryCellOwnership && !CanClearCustomRacks)
             throw new P1Refusal("ForestMakerRackClearanceInvalid",
-                "clearExtractionRackCorridors is only valid on a Demo 1 rectangular recipe (rectangularBoundaryCellOwnership)");
+                "cleared extraction racks require an eligible rectangular woodland");
 
         if (CustomWoodland is { } custom)
         {
