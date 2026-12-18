@@ -2,11 +2,13 @@
 
 **Branch:** `feat/ccf-mgmt-launcher-playtest-fixes-20261217`
 **Built from:** `e563786a` (the Management/Launcher staging tip). Nothing has been pushed or merged.
-**Checked at:** `1dc93a05` (the last code and test commit after repair round 2; this handoff is the commit after it).
+**Checked at:** `f4060971` (the last code and test commit after repair round 3; this handoff is the commit after it).
 **Repair round 1:** an independent review of `b8e5b455` found four blocking problems and three notes. They are fixed
 below; see *Repair round 1* for how each was reproduced and proved.
 **Repair round 2:** a review of `45162c0c` found four more blocking problems (F1–F4). The owner approved one final, bounded
 round for exactly those. See *Repair round 2*.
+**Repair round 3:** a re-review of `02451df6` found two more (G1, G2). The owner approved one more tiny repair for those
+two only. See *Repair round 3*.
 
 This note is written for the owner. Each item says what changed, how to see it in the app and what nobody has checked
 yet. "Browser check" means the new headless Chromium driver (see *Check results*). The Windows desktop app, WebView2
@@ -37,7 +39,10 @@ and Unity were **not** run for this pass.
 | `45162c0c` | This handoff, updated for repair round 1 |
 | `39b111a8` | Repair round 2 (F1, F2, Q4): Quit's check is bounded and fenced; Begin never reuses an edited Year 0 starter and asks in Scenario 1 words |
 | `1dc93a05` | Repair round 2 (F3, F4): strict browser rules in `predicates.mjs`, unit proofs, driver mode `round2`; two older tests follow the new signature |
-| (next) | This handoff, updated for repair round 2 |
+| `02451df6` | This handoff, updated for repair round 2 |
+| `2809578a` | Repair round 3 (G1): leaving the Starting Menu cancels a pending Quit check |
+| `f4060971` | Repair round 3 (G1, G2): driver mode `round3`, the second-Begin check in B4, unit checks |
+| (next) | This handoff, updated for repair round 3 |
 
 To try it: build `Tools/MultiRackSitkaP1Lab/src/Ui/SitkaP1.Ui.csproj` (Release), start the UI server with
 `fixtures/derived`, open the printed `/multi` address. For the desktop behaviour (Quit, the 3D walk) the launcher has to
@@ -70,10 +75,10 @@ task outside this pass. If you want the 3D load to show the same title, that nee
 
 **What changed**
 - Page: a Quit pill at the top right of the Starting Menu (`multi.html:1264`) and *Quit the game* in Settings
-  (`multi.html:1325`). Both stay hidden unless the page runs inside the desktop app (`main.js:1814 syncQuitButtons`).
-  Quit first asks the page server whether there is unsaved work (`main.js:1829 unsavedProgressNow`, repair round 1, B1;
-  bounded to 5 s and fenced since repair round 2, F1). If there is, or the server cannot say in time, it asks in a plain
-  dialog that opens on Keep playing (`multi.html:1488`, `main.js:1848 onQuitClick`), then posts `{type:'ccf-quit-app'}`.
+  (`multi.html:1325`). Both stay hidden unless the page runs inside the desktop app (`main.js:1825 syncQuitButtons`).
+  Quit first asks the page server whether there is unsaved work (`main.js:1840 unsavedProgressNow`, repair round 1, B1;
+  bounded to 5 s and fenced since repair round 2, F1; cancelled when the Starting Menu closes since round 3, G1). If there is, or the server cannot say in time, it asks in a plain
+  dialog that opens on Keep playing (`multi.html:1488`, `main.js:1859 onQuitClick`), then posts `{type:'ccf-quit-app'}`.
 - Launcher: `Core/RackWalk.cs:12` accepts exactly that message (nothing else in it, only from the map page) as
   `PageMessage.Quit`. `Desktop/ManagementView.cs:113` passes it on, and `Desktop/Home.xaml.cs:257 QuitFromPage` closes the
   window. The window's own "close while a 3D walk is open?" question still applies, but it no longer asks a second time
@@ -326,7 +331,7 @@ checks. "After" means `1dc93a05`.
 
 | Finding | Reproduced (before) | Fixed in | Proof (after) |
 |---|---|---|---|
-| **F1** Quit timing: a slow or late unsaved-work reply could quit, or clear the page's unsaved flag | Driver `round2` page, 1280×720, desktop stand-in bridge. The options reply was held at the response stage. Quit asked nothing (twice). Then a Crop Tree was marked, and the held reply was released. The page flag went from `true` to `false` (server still `true`), and `ccf-quit-app` was posted. Unit check F1 fails on the old source (`quitDecision` missing). The old Quit code wrote the reply into `state.hasUnsavedProgress` (`main.js:1818` at `45162c0c`). | `main.js:1826–1864`: one 5 s timer aborts the request, covering both the headers and the body. A newer Quit aborts the older check. The reply never writes the page flag. `store.js:261 quitDecision` takes the facts and decides: a superseded check is dropped. If the woodland or plan changed while waiting, Quit asks (or does nothing if the menu has closed). A timeout, failure, busy page or any unsaved signal asks. Quit happens only when this check is current and nothing is unsaved. | Same steps: each Quit asked *"The simulator could not check for unsaved changes…"* (focus on Keep playing). Two held requests; the second Quit aborted the first. After the late release: page and server both `true`, nothing posted, no dialog. An ordinary Quit with unsaved work still asks. Unit check F1 has a full decision table and the source pins. |
+| **F1** Quit timing: a slow or late unsaved-work reply could quit, or clear the page's unsaved flag | Driver `round2` page, 1280×720, desktop stand-in bridge. The options reply was held at the response stage. Quit asked nothing (twice). Then a Crop Tree was marked, and the held reply was released. The page flag went from `true` to `false` (server still `true`), and `ccf-quit-app` was posted. Unit check F1 fails on the old source (`quitDecision` missing). The old Quit code wrote the reply into `state.hasUnsavedProgress` (`main.js:1818` at `45162c0c`). | `main.js:1826–1864`: one 5 s timer aborts the request, covering both the headers and the body. A newer Quit aborts the older check. The reply never writes the page flag. `store.js:261 quitDecision` takes the facts and decides: a superseded check is dropped. If the woodland or plan changed while waiting, Quit asks (or does nothing if the menu has closed). A timeout, failure, busy page or any unsaved signal asks. Quit happens only when this check is current and nothing is unsaved. | Same steps: each Quit asked *"The simulator could not check for unsaved changes…"* (focus on Keep playing). Two held requests. (Corrected in round 3: this driver waits for the first check to time out before the second Quit, so it does not prove that a second click cancels an outstanding first check. Round 3's case 3 does.) After the late release: page and server both `true`, nothing posted, no dialog. An ordinary Quit with unsaved work still asks. Unit check F1 has a full decision table and the source pins. |
 | **F2** Begin reused an edited Year 0 woodland after it was saved | Driver `round2`: Begin opened the walk on the starter. Back on the map, a Crop Tree was marked, and the woodland was saved as `f2-edited` (so nothing unsaved). Then Restart was **not** offered, and Begin reused the **same** session with the mark still in it. Unit check F2 fails on the old source (`starterWoodlandFresh` said `true`). | `tutorial/runner.js:1521 starterWoodlandFresh`: fresh only when Year 0, nothing unsaved, annual, work and plan revisions all 0, nothing pending or approved, and no history (all read from the view; no Core change). Unsaved Scenario 1 progress: `runner.js:1532 scenarioOneBeginDiscard`. `main.js:1770 onBriefingBegin` asks before the veil goes up. Owner answer Q4: `main.js:1780` reads *"Restart Scenario 1?"* / *"Your unsaved progress (Year N) will be lost."*, and Cancel is the default. Restart uses the same words (`main.js:1872`). | The first Begin of a fresh launch goes straight to the opening walk with no question. Over the edited saved woodland, Restart is offered. Begin goes straight to the walk on a **new** session at Year 0 with no marks. The `f2-edited` save is still listed, loadable, at Year 0. Unit check F2 covers each kind of edit. |
 | **F3** The B2 mixed check was too lenient (`mixed removed >= executed removed`) | Unit check F3 runs the old expression on a made-up "pending ignored" preview (executed 2 removed, mixed still 2, window only "already felled"). The old rule accepts it. | `tests/playtest-fixes-20261217/predicates.mjs:8 extendMixedOk`. Both previews are ready, in the same year, with no pending removal in the executed one. The mixed preview has exactly one more pending removal **and** exactly one more source removal. Its window names both "marked to fell" and "already felled", and it proposes Rack 2 removals. The driver uses it at `drive-playtest-fixes.mjs:727`. | The new rule rejects "pending ignored", "executed dropped", "counted twice" and "no proposal", and accepts the real shape. Browser B2 mixed (1280×720): see *Check results*. |
 | **F4** The B4 check was too lenient (any new Year 0 session passed) | Driver `round2` mode with the old UI: Begin over Year-4 unsaved work showed only the generic New Woodland question (`next` = `generic`). The strict check failed. Unit check F4 shows the old rule accepts a silent discard. | `predicates.mjs:19–31`: `next` must be `discard` (the Scenario 1 question). After Cancel, the woodland must still be the same Year-4 session, still unsaved, with no new walk. After accepting, there must be a new session at Year 0 with no plan. Driver `drive-playtest-fixes.mjs:344` onward. | Browser (1280×720): the question read *"Restart Scenario 1?"* / *"Your unsaved progress (Year 4) will be lost."*, with focus on Cancel. Cancel kept the Year-4 session and the menu open. Accepting then opened the walk on a new session at Year 0, plan 0. Unit check F4 rejects silent discard, `generic`, `walk` and a Cancel that loses the woodland. |
@@ -340,7 +345,34 @@ final 1280×720 run.
 
 ---
 
+## Repair round 3 (2026-12-18)
+
+A re-review of `02451df6` found two more blocking problems. The owner approved one more tiny repair for exactly those two.
+"Before" means the UI built from `02451df6` (its DLL, run through the harness's `UI_DLL` setting), or that commit's
+source and driver for unit checks. "After" means `f4060971`.
+
+| Finding | Reproduced (before) | Fixed in | Proof (after) |
+|---|---|---|---|
+| **G1** A Quit check survived closing the Starting Menu | New driver mode `round3`, 1280×720, desktop stand-in bridge, clean Scenario 1 woodland, each check reply held back. Case 1: Quit, *Back to the woodland*, reply released after 373 ms → `ccf-quit-app` posted, no question. Case 2: Quit, Back, menu opened again, reply released after 15 ms → posted again. Driver: **4 passed, 2 failed**. Unit check G1 fails on the old source (`quitDecision` returned `quit` with the menu shut). | `main.js:1744 cancelQuitCheck`, called from `closeStartMenu` (`main.js:1751`) and from Replay Intro, which hides the menu directly (`main.js:3993`): the check is aborted and forgotten, so its reply counts as superseded even if the menu has been opened again. `store.js:262 quitDecision` also drops any reply that arrives while the menu is shut (both Quit buttons are in the menu). The check state moved up to `main.js:1666` so the menu code can reach it. | Same cases: nothing posted, no question (cases 1 and 2 at 373 ms and 19 ms). The page had already cancelled the request when the menu closed, so no reply was left to release (`released 0`). The separate rule that drops a reply arriving while the menu is shut is covered only by the unit check. Case 3 (two quick Quit clicks, both replies released) posts exactly one close, before and after. That answers the reviewer's note: the round 2 code already cancelled an older check on a second click, and only this case proves it. Unit check G1 pins the decision and each cancel point. |
+| **G2** The B4 driver accepted a silent discard on the second Begin | Unit check G2 run against `02451df6`'s driver: no check of the second Begin before *Restart Scenario 1* is clicked, so discard, Cancel, then an immediate walk would pass. | `predicates.mjs:24 beginCancelBeginAsked` needs both Begins to stop at the Scenario 1 question. The driver checks it before it clicks confirm (`drive-playtest-fixes.mjs:360`). | Unit check G2: `discard, walk`, `discard, generic` and `walk, discard` are rejected. The check sits before the click. Browser B4 (repair page, 1280×720): see *Check results*. |
+
+Unit checks against the old source: **23 passed, 2 failed** (G1, G2). The before logs are kept outside the repository.
+
+---
+
 ## Check results
+
+### Repair round 3 (targeted, at `f4060971`)
+
+| # | Check | Command | Result |
+|---|---|---|---|
+| T1 | UI Release build | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | 0 warnings, 0 errors |
+| T2 | New unit checks | `node tests/playtest-fixes-20261217/playtest-fixes.test.mjs` | **25 passed, 0 failed** (23 earlier + G1, G2). Against `02451df6`'s source and driver: 23 passed, 2 failed (G1, G2). |
+| T3 | Browser: the four desktop-app pages, 1280×720 only | `CHROMIUM=/usr/bin/chromium-browser DOTNET=<dotnet> TMPDIR=<short> node tests/playtest-fixes-20261217/drive-playtest-fixes.mjs <out> desktop repair round2 round3 1280x720` | **33 passed, 0 failed**, exit 0. The pages: desktop (I2, 3), repair (B1 ×4, B4 ×6, including the new second-Begin check: both Begins asked *"Restart Scenario 1?"* / *"Your unsaved progress (Year 4) will be lost."*), round2 (F1 ×5, F2 ×6) and round3 (G1 ×4). Each page had a clean page-problem check, and the server stopped cleanly. |
+| T4 | Scope, Core, privacy, P0 reference | as rows 6–8 below | Only allowed paths; round 3 touched only `main.js`, `store.js` and the three files in `tests/playtest-fixes-20261217`. `src/Core` diff 0 lines. Privacy grep 0 hits (re-run after this handoff). `.p0ref` hash unchanged. |
+
+Not run in round 3: the main journey (Extend and layout are untouched), other sizes, the launcher, the other test files,
+Windows and Unity.
 
 ### Repair round 2 (targeted, at `1dc93a05`)
 
@@ -436,6 +468,8 @@ browser driver was run in this pass.
 - Repair round 2: no browser run covers a Quit reply that arrives late but **within** the 5 s timeout, after the woodland
   changed; only the `quitDecision` unit table covers it. Begin over an edited starter was checked only with a Crop Tree
   mark (unit checks cover the other kinds of edit). Round 2 ran at 1280×720 only.
+- Repair round 3: Quit while a check is out, then leaving the menu by other routes (Escape, a lesson choice, Load) was not
+  driven in the browser. They all go through `closeStartMenu`, which the unit check pins; Replay Intro has its own pin.
 
 ## Owner answers (recorded 2026-12-18)
 
