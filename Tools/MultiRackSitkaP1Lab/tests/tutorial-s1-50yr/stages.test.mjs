@@ -99,11 +99,11 @@ for (const stage of STAGES) {
 }
 // The Continue-only steps, named (no honest read-only check exists for reading, camera moves, lens or overlay choices).
 assert.deepEqual(READ_STEPS, {
-  '01-reading-releasing': ['camera', 'observe', 'trees', 'growthResponse'],
+  '01-reading-releasing': ['camera', 'observe', 'trees', 'prune', 'growthResponse'],
   // Playtest UI pass 2026-12-12: Stage 2 reviews the growth of the Crop Trees the player already has ('review') instead of
   // stepping through new candidates.
-  's1-02-second-thinning': ['compare1', 'review'],
-  '02-bringing-on-next-generation': ['regen-lens', 'inspect-gap', 'inspect-young-trees', 'chapter2-complete'],
+  's1-02-second-thinning': ['review'],
+  '02-bringing-on-next-generation': ['compare1', 'regen-lens', 'inspect-gap', 'inspect-young-trees', 'chapter2-complete'],
   's1-04-expanding-light': ['cycle-rhythm', 'quiet-review'],
   's1-05-fifty-year-woodland': ['long-view', 'understorey', 'compare-0-50'],
 });
@@ -134,7 +134,7 @@ function passingState(spec, branch = 0) {
     switch (leaf.id) {
       case 'woodlandIsStarter': break;
       case 'yearAtLeast': f.year = p.year; break;
-      case 'yearReachedReviewTarget': f.year = 12; base.reviewTargetYear = 12; break;
+      case 'stageThreeReviewComplete': f.year = 12; base.year = 8; break;
       case 'cropTreeCountIncreased':
         f.crop = Math.max(f.crop, 5);
         base.cropTreeCount = 4;
@@ -239,7 +239,7 @@ assert.equal(evaluateCheck(reviewSpec, snapshotOf(reviewFacts, { recipe: { ...RE
 assert.equal(evaluateCheck(reviewSpec, snapshotOf(reviewFacts, { economyEnabled: true }), reviewBaseline), false);
 
 assert.equal(STAGE_1.steps.some(step => checkIdsOf(step.check).includes('historyOpened')), false);
-for (const [stage, id] of [[STAGE_1, 'growthResponse'], [STAGE_2, 'compare1'], [STAGE_5, 'compare-0-50']]) {
+for (const [stage, id] of [[STAGE_1, 'growthResponse'], [STAGE_3, 'compare1'], [STAGE_5, 'compare-0-50']]) {
   const { prompt, note, how, why } = stepOf(stage, id);
   const copy = [prompt, note, how, why].join(' ');
   assert.doesNotMatch(copy, /(?:avg\.?|average) diameter/i, id + ' uses the History metric');
@@ -359,9 +359,9 @@ assert.ok(main.includes("if (key === 'Tab')") && src('store.js').includes("['Tab
   assert.match(cropStep.note, /Overlays and turn on Show Crop Candidates/);
   assert.match(cropStep.how, /press Tab to step through them and Shift\+Tab to go back, even inside Overlays/);
   const review = stepOf(STAGE_2, 'review');
-  assert.ok(/With Show Crop Candidates and Show Habitat Candidates both off, click the map and press Tab: it jumps from one of your marked Crop Trees to the next \(Shift\+Tab goes back\)/.test(review.note),
+  assert.ok(/Show Crop Candidates and Show Habitat Candidates start switched off[\s\S]*Press Tab to step through your Crop Trees/.test(review.note),
     'Stage 2 teaches Tab / Shift+Tab over the marked Crop Trees with both candidate switches off');
-  assert.ok(/make sure both candidate switches are off, click the map, then press Tab to step through your Crop Trees/.test(review.how),
+  assert.ok(/With both candidate switches off in Overlays, click the map and press Tab to step through your Crop Trees\. Shift\+Tab goes back/.test(review.how),
     'Stage 2 Show me how: switches off, click the map, Tab');
   assert.ok(/read its numbered 1–5 competitors/.test(stepOf(STAGE_2, 'competitors').note), 'competitor wording stays view-agnostic');
   const rhythm = stepOf(STAGE_4, 'cycle-rhythm');
@@ -602,7 +602,7 @@ async function startRunner(label, stored) {
   hooks.renderAll = () => ctx.render(state.view ? state.view.source.ecologicalYear : 4);
   ctx.flush = () => { for (let i = 0; i < 5 && rafQueue.length; i++) rafQueue.splice(0).forEach((cb) => cb()); };
   ctx.progress = () => JSON.parse(memory.get(STORAGE_KEY));
-  ctx.stepOnCard = () => { const card = findAll(nodes.get('learn-step'), (node) => node.getAttribute('data-tutorial-step') !== null)[0]; return card ? card.getAttribute('data-tutorial-step') : null; };
+  ctx.stepOnCard = () => { const card = findAll(nodes.get('learn-step'), (node) => node.getAttribute('data-tutorial-step-id') !== null)[0]; return card ? card.getAttribute('data-tutorial-step-id') : null; };
   runner.initTutorial();
   return ctx;
 }
@@ -666,6 +666,11 @@ async function startRunner(label, stored) {
   ctx.viewOver = { ...ctx.viewOver, pending: [...ctx.viewOver.pending, { areaId: 'MA-B', treeId: 'MA-B-0007', kind: 'Fell' }] };
   ctx.render(0);
   ctx.flush();
+  assert.equal(ctx.stepOnCard(), 'prune', 'the optional prune card follows Rack 2');
+  const next = findAll(card, (node) => node.getAttribute('id') === 'tutorial-continue');
+  assert.equal(next.length, 1);
+  next[0].listeners.get('click')[0]();
+  ctx.flush();
   assert.equal(ctx.stepOnCard(), 'thinning-execute', 'a queued Rack 2 order carries the thinning across');
   const executed = { workRevision: 6, areas: [
     { areaId: 'MA-A', fells: ctx.viewOver.pending.filter((o) => o.areaId === 'MA-A').map(({ treeId }) => ({ treeId })) },
@@ -694,7 +699,7 @@ async function startRunner(label, stored) {
   const ctx = await startRunner('crop-rack-guard', stored);
   ctx.viewOver = {};
   ctx.render(0);
-  const cardOf = () => findAll(ctx.nodes.get('learn-step'), (node) => node.getAttribute('data-tutorial-step') !== null)[0];
+  const cardOf = () => findAll(ctx.nodes.get('learn-step'), (node) => node.getAttribute('data-tutorial-step-id') !== null)[0];
   assert.equal(ctx.stepOnCard(), 'mark');
   assert.equal(cardOf().getAttribute('data-tutorial-crop-rack'), '1', 'step 6 carries the Rack 1 guard to the page');
   ok('Scenario 1 first release and fast marking carry the Rack 1 Crop Tree guard on their step card');
@@ -732,31 +737,31 @@ async function startRunner(label, stored) {
   ok('legacy completion resumes at Habitat Trees and preserves previous progress and the Then snapshot');
 }
 {
-  // Stage 2 shows Stage 1's Then picture of the first Crop Tree (thenNowFrom); the menu is grouped by scenario.
-  const stored = { schemaVersion: 1, opening: 'guided', activeLessonId: 's1-02-second-thinning', simplifyOverride: false, lessons: {
+  // Stage 3 shows Stage 1's Then picture of the first Crop Tree (thenNowFrom); the menu is grouped by scenario.
+  const stored = { schemaVersion: 1, opening: 'guided', activeLessonId: '02-bringing-on-next-generation', simplifyOverride: false, lessons: {
     '01-reading-releasing': { completedStepIds: STAGE_1.steps.map((s) => s.id), completed: true, activeStepId: null, baselines: {},
       thenSnapshot: { identity: { experimentId: 'starter', manifestContentHash: 'hash-1', sessionId: 's-now' }, areaId: 'MA-A', treeId: 'MA-A-0001',
         then: { year: 0, tree: { status: 'Living', dbhCm: 19, heightM: 15, crownRadiusM: 1.6 }, summary: { averageDbhCm: 18, basalAreaM2PerHa: 52, livingCount: 288, cropTreeCount: 1 } } } } } };
   const ctx = await startRunner('then-now', stored);
-  ctx.render(4);
+  ctx.render(8);
   ctx.flush();
   assert.equal(ctx.stepOnCard(), 'compare1');
   const box = ctx.nodes.get('learn-then-now');
-  assert.equal(box.hidden, false, 'Then vs. Now is shown in Stage 2');
+  assert.equal(box.hidden, false, 'Then vs. Now is shown in Stage 3');
   assert.equal(findAll(box, (node) => node.getAttribute('data-then-now') === 'graph').length, 1, 'with Stage 1\'s picture');
   assert.ok(/19\.0 cm/.test(textOf(box)) && /24\.0 cm/.test(textOf(box)), 'Then 19.0 cm beside Now 24.0 cm');
-  assert.equal(ctx.progress().lessons['s1-02-second-thinning'].thenSnapshot, null, 'reading it creates no copy in Stage 2');
+  assert.equal(ctx.progress().lessons['02-bringing-on-next-generation'].thenSnapshot, null, 'reading it creates no copy in Stage 3');
   const menu = ctx.nodes.get('learn-menu');
   const groups = findAll(menu, (node) => node.getAttribute('data-tutorial-scenario') !== null).map((node) => node.getAttribute('data-tutorial-scenario'));
   assert.deepEqual(groups, ['quick-start', 'scenario-1', 'scenario-2', 'scenario-3']);
   const rows = findAll(menu, (node) => node.getAttribute('data-tutorial-lesson') !== null);
   assert.deepEqual(rows.map((r) => r.getAttribute('data-tutorial-lesson')), LESSONS.map((l) => l.lessonId));
   const startButtons = findAll(menu, (node) => node.getAttribute('data-tutorial-start') !== null).map((b) => b.getAttribute('data-tutorial-start'));
-  assert.deepEqual(startButtons, ['controls', '01-reading-releasing', '02-bringing-on-next-generation', 's1-04-expanding-light', 's1-05-fifty-year-woodland'],
+  assert.deepEqual(startButtons, ['controls', '01-reading-releasing', 's1-02-second-thinning', 's1-04-expanding-light', 's1-05-fifty-year-woodland'],
     'every stage but the running one can be started; parked and outline cards have no Start button');
   assert.ok(/Parked — returns with this scenario/.test(textOf(rows.find((r) => r.getAttribute('data-tutorial-lesson') === '03-timber-habitat'))));
   assert.equal(findAll(menu, (node) => node.getAttribute('id') === 'tutorial-menu-show-all').length, 1, 'Show all controls stays available');
-  ok('Stage 2 shows Stage 1\'s Then picture; the menu groups Quick start and Scenarios 1–3, with no locked stage');
+  ok('Stage 3 shows Stage 1\'s Then picture; the menu groups Quick start and Scenarios 1–3, with no locked stage');
 }
 {
   // The 20% guardrail caution on the first-thinning card: shown only ABOVE 20%, never a minimum, never blocking.
@@ -764,7 +769,7 @@ async function startRunner(label, stored) {
     cropTreeIds: [], plantedIds: [], reviewTargetYear: null, seen: {} };
   const stored = { schemaVersion: 1, opening: 'guided', activeLessonId: '01-reading-releasing', simplifyOverride: false, lessons: {
     '01-reading-releasing': { completedStepIds: ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat', 'rack1-framework',
-      'rack2-thinning'], completed: false, activeStepId: 'thinning-execute', baselines: { crop: waveBase, 'thinning-execute': waveBase }, thenSnapshot: null } } };
+      'rack2-thinning', 'prune'], completed: false, activeStepId: 'thinning-execute', baselines: { crop: waveBase, 'thinning-execute': waveBase }, thenSnapshot: null } } };
   const ctx = await startRunner('guardrail', stored);
   ctx.viewOver = { pending: [fell('MA-A-0101'), fell('MA-A-0102')] };
   const cardFor = (afterBasalArea) => {

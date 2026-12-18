@@ -227,7 +227,7 @@ await check('L4 cycling uses the active rack and routes through a renderer retar
   const tabs = functionSource(mainSrc, 'tabCycleList');
   assert.match(tabs, /const areaId = state.areaId/);
   // Playtest controls pass: the rack filter and the unmarked / no-op rules live in candidate-cycling.js rackTabCycle.
-  assert.match(tabs, /rackTabCycle\(\{ source, areaId, isLiving: \(treeId\) => livingIn\(areaId, treeId\)/);
+  assert.match(tabs, /rackTabCycle\(\{ source, areaId, markedCropTrees, isLiving: \(treeId\) => livingIn\(areaId, treeId\)/);
   assert.doesNotMatch(tabs, /cropInspection|'living'/, 'the same list in the stand view and inside Stand Inspection');
   const step = functionSource(mainSrc, 'stepTabCycle');
   assert.match(step, /stepThrough\(cycle.entries, selectedCycleKey\(\), direction\)/);
@@ -292,7 +292,8 @@ await check('V2 buildMapFrame and the C-FENCE lane read both use visibleLaneIds;
   assert.match(src('api.js'), /const lanesList = visibleLaneIds\(overview\.areas, activeAreaId, Boolean\(singleLaneMode\), window\.innerWidth\);/);
   const gen = readFileSync(new URL('src/Core/CustomWoodlandBuilder/CustomWoodlandStandGenerator.cs', labUrl), 'utf8');
   assert.match(gen, /public const int LivingTreeSafetyCap = 3000;/);
-  assert.match(src('multi.html'), /<span class="lv-seg lv-adjacent">All racks<\/span>/);
+  assert.doesNotMatch(src('multi.html'), /lv-adjacent/);
+  assert.match(mainSrc, /Single-rack focus off: all racks are shown/);
 });
 
 // ---- T: tutorial ------------------------------------------------------------------------------------------------------------
@@ -329,7 +330,7 @@ await check('T3 Stage 1 copy no longer sends the player into Stand Inspection; t
   const mark = stepOf('mark');
   const s1 = JSON.stringify(LESSON);
   assert.doesNotMatch(s1, /Visit your Habitat Tree|We’ll visit it in Stand Inspection|Return to Overhead/);
-  assert.match(mark.note, /Add to Fell plan/);
+  assert.match(mark.note, /Add 1 to Fell plan/);
   assert.ok(!/\blanes?\b|\bareas?\b/i.test(mark.note.replace(/basal area/gi, '')), 'rack terminology: never lane or area');
 });
 

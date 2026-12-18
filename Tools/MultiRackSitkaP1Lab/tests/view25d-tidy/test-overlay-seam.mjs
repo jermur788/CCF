@@ -134,13 +134,13 @@ const crop = build.management.extendPreview.crop;
 const rec = (id) => items.find((it) => it.treeId === id);
 const markerR = (id) => Math.max(rec(id).radiusM * 1.02, 1.05);
 ok(JSON.stringify(names) === '["mg-extend-removal-ring","mg-extend-habitat-ring","mg-extend-crop-ring"]' && rings.every((c) => c.renderOrder === 33 && c.isInstancedMesh &&
-  c.userData.role === 'management-overhead' && c.geometry === (c.name === 'mg-extend-removal-ring' ? mount.geometries.unitX : mount.geometries.unitDashedRing)) &&
+  c.userData.role === 'management-overhead' && c.geometry === (c.name === 'mg-extend-removal-ring' ? mount.geometries.unitRemovalRing : mount.geometries.unitDashedRing)) &&
   rings.map((c) => c.material.color.getHex()).join() === [0xff8238, 0x6fbf73, 0xffc23d].join(),
-  'in the stand build: removal, habitat, crop batches in that order, render order 33, canopy-height role, shared cross and dashed ring geometries, the three proposal colours');
+  'in the stand build: removal, habitat, crop batches in that order, render order 33, canopy-height role, shared solid and dashed ring geometries, the three proposal colours');
 ok(crop.length === 2 && crop.every((e) => e.radiusM === markerR(e.treeId) * 1.8) && build.management.extendPreview.removal.length === 1 &&
-  build.management.extendPreview.removal[0].radiusM === markerR('MA-B-4') * 1.35 && build.counts.extendRemovalRings === 1 && build.counts.extendCropRings === 2 &&
+  build.management.extendPreview.removal[0].radiusM === markerR('MA-B-4') * 0.82 && build.counts.extendRemovalRings === 1 && build.counts.extendCropRings === 2 &&
   build.counts.extendHabitatRings === 1 && crop.every((e) => Math.abs(e.overheadY - (15 + (Number(e.treeId.slice(5)) - 1) * 0.5 + 0.5 + 0.07)) < 1e-9),
-  'ring radius 1.8 x (1.35 x for a felling) the mark radius, 0.07 m above the canopy mark level; the felled tree gets no ring; counts as before');
+  'ring radius 1.8 x (0.82 x for a felling) the mark radius, 0.07 m above the canopy mark level; the felled tree gets no ring; counts as before');
 ok(JSON.stringify(build.overlays.names) === '["extend-treatment"]' && build.overlays.stats()['extend-treatment'].meshes === 3 && build.overlays.stats()['extend-treatment'].syncs === 1,
   'the build exposes its overlays (names, read-only stats)');
 const overheadNames = build.overheadObjects.map((o) => o.name);

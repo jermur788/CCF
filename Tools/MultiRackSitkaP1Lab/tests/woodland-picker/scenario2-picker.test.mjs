@@ -9,7 +9,7 @@ const multiRoot = new URL('../../src/Ui/multi/', import.meta.url).href;
 
 class FakeNode {
   constructor(tag) {
-    this.tag = tag; this.children = []; this.attrs = {}; this.open = false; this.disabled = false; this.hidden = false;
+    this.dataset = {}; this.tag = tag; this.children = []; this.attrs = {}; this.open = false; this.disabled = false; this.hidden = false;
     this.checked = false; this.className = ''; this.ownText = ''; this.handlers = {}; this.ownValue = undefined;
   }
   get textContent() { return this.ownText + this.children.map((c) => (typeof c === 'string' ? c : c.textContent)).join(''); }

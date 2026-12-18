@@ -8,14 +8,14 @@ import { releaseExample, migrateLessonEntry } from '../../src/Ui/multi/tutorial/
 import { checkIdsOf, evaluateCheck } from '../../src/Ui/multi/tutorial/checks.js';
 
 const step = id => LESSON.steps.find(s => s.id === id);
-// Wave 4 (2026-12-15): 12 cards (no Stand Inspection visit, no separate Return to Overhead step).
-test('12 cards, merged Rack 1 guidance and separate Habitat explanation', () => {
-  assert.equal(LESSON.steps.length, 12);
+// Pruning adds a thirteenth card (no Stand Inspection visit, no separate Return to Overhead step).
+test('13 cards, merged Rack 1 guidance and separate Habitat explanation', () => {
+  assert.equal(LESSON.steps.length, 13);
   assert.equal(LESSON.steps[3], step('crop'));
-  assert.ok(step('crop').note.includes('Crop Candidates highlights the strongest, straightest stems in your selected rack—the trees best suited for future timber—so you can spot them without checking every tree.'));
+  assert.ok(step('crop').note.includes('Open Overlays and turn on Show Crop Candidates.'));
   assert.equal(step('crop').why, 'Look for vigorous, straight stems with strong crowns—giving them room puts their growth into high-quality, profitable timber.');
   assert.doesNotMatch(step('crop').note, /Habitat/);
-  assert.ok(step('habitat').note.startsWith('Habitat Candidates highlights wildlife-rich trees to protect in your selected rack so you can spot them without checking every tree.'));
+  assert.ok(step('habitat').note.startsWith('Open Overlays and turn on Show Habitat Candidates. Show Crop Candidates switches off.'));
   assert.match(step('camera').note, /Press T or click Overhead.*selected tree.*none selected.*whole woodland/);
 });
 

@@ -342,7 +342,7 @@ check('T01 Scenario 1 fast-workflow rows: Tab to step, C or right-click to retai
   assert.match(rows.get('Right-drag'), /rotation and never changes a mark/);
   assert.match(rows.get('Z'), /Undo your last mark/);
   assert.equal(step(STAGE_2, 'crop'), undefined, 'Stage 2 no longer re-teaches the Crop Tree mark');
-  assert.match(step(STAGE_2, 'wave2').note, /only mark one \(right-click or C\)/);
+  assert.match(step(STAGE_2, 'wave2').note, /still mark a Crop Tree in an open gap even if it has no halo/);
 });
 
 check('T02 Scenario 1 teaches 1-5 as ticks only, Shift + 1-5 as lenses, Q / E for racks and keeps the 5-stage arc', () => {
@@ -388,7 +388,7 @@ check('T03 "Just show me the controls" names the locked keys and the right-click
 check('T04 no player-facing tutorial copy keeps a stale key (H History, W Work Plan, E pan, bare-number lens, flat 2D)', () => {
   const lessonText = curriculum.LESSONS.flatMap((lesson) => [lesson.title, lesson.blurb, lesson.intro,
     ...(lesson.steps || []).flatMap((s) => [s.prompt, s.note, s.how, s.why])]).filter(Boolean).join('\n');
-  const stale = [/press H\b/i, /\bH\b (opens|toggles|for) (the )?(Woodland )?History/i, /History \(H\)/, /press W\b/i, /\bW\b (opens|for) (the )?Work Plan/i,
+  const stale = [/press H\b(?! or click Designate as Habitat Tree)/i, /\bH\b (opens|toggles|for) (the )?(Woodland )?History/i, /History \(H\)/, /press W\b/i, /\bW\b (opens|for) (the )?Work Plan/i,
     /Work Plan \(W\)/, /W, N, S and E/, /\bE\b (pans|for) east/i, /or press [1-5]\b(?! to 5)/, /press [1-5] while/, /otherwise they switch lens/,
     /flat 2D|2D map|switch to 2D/i, /\[ or \]/];
   for (const pattern of stale) assert.ok(!pattern.test(lessonText), 'stale copy matches ' + pattern);
@@ -1553,7 +1553,7 @@ inspectionCheck('W2-K07 Tab steps the unmarked Crop candidates of the active rac
   assert.equal(callsOf('retargetCropInspection').length, 3, 'the same tree keeps its model during a report re-read');
 });
 
-check('W2-K09 with one or no unmarked candidate left in the rack Tab is a no-op (no fallback to marked trees or other racks)', () => {
+check('W2-K09 Tab selects the last unmarked candidate on the active rack and stays there', () => {
   for (const inspecting of [false, true]) {
     freshWoodland();
     readyInspectionTrees();
@@ -1565,10 +1565,12 @@ check('W2-K09 with one or no unmarked candidate left in the rack Tab is a no-op 
     if (inspecting) press({ key: 'i', code: 'KeyI' });
     resetCalls();
     assert.ok(press({ key: 'Tab' }).defaultPrevented, 'the map keeps the key (focus does not walk off the map)');
-    assert.equal(state.selected.r1, 'C1', 'nothing is selected: one unmarked candidate (K1) is not a cycle');
+    assert.equal(state.selected.r1, 'K1', 'Tab selects the only remaining candidate');
+    assert.ok(press({ key: 'Tab' }).defaultPrevented);
+    assert.equal(state.selected.r1, 'K1', 'another Tab stays on that candidate');
     assert.equal(state.areaId, 'r1');
-    assert.ok(announced().some((t) => /^No other unmarked Crop candidates to step to in /.test(t)));
-    assert.equal(callsOf('retargetCropInspection').length + callsOf('setCamera').length, 0, inspecting ? 'inside inspection' : 'stand view');
+    assert.equal(announced().filter((t) => /^Crop candidate 1 of 1: .* in /.test(t)).length, 2);
+    assert.equal(callsOf('retargetCropInspection').length + callsOf('setCamera').length, 2, inspecting ? 'inside inspection' : 'stand view');
     if (inspecting) main.__setCropInspection(null);
   }
   // Right after a mark the candidate list is read again: Tab keeps the key and says it is reading, never "no other".
