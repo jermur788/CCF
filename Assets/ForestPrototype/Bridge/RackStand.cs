@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -11,7 +12,7 @@ internal sealed class RackStand
 {
     sealed class Stem
     {
-        public string id, species, mark;
+        public string id, species, mark, form;
         public int rack;
         public float height, dbh, radius;
         public bool living, fallback, buffer;
@@ -25,6 +26,7 @@ internal sealed class RackStand
     readonly ForestTreeSpawner art;
     readonly Camera view;
     readonly ResourceRequest[] preload;
+    Rect stand;
     Stem inspection;
     string message;
     float until;
@@ -45,6 +47,7 @@ internal sealed class RackStand
         float width = Number(bounds, "maxXM") - Number(bounds, "minXM");
         float depth = Number(bounds, "maxZM") - Number(bounds, "minZM");
         if (width <= 0 || depth <= 0 || !(snapshot["trees"] is JArray trees)) throw new FormatException();
+        stand = new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth);
         while (Array.Exists(preload, request => !request.isDone)) yield return 0f;
         var ids = new HashSet<string>();
         int buffer = 0;
@@ -56,6 +59,10 @@ internal sealed class RackStand
             if (ids.Count % 32 == 0) yield return .9f * ids.Count / trees.Count;
         }
         yield return .9f;
+        var forms = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var stem in stems.Values)
+            if (stem.form != null) forms[stem.form] = forms.TryGetValue(stem.form, out int n) ? n + 1 : 1;
+        Debug.Log("CCF_RACK_SITKA_FORMS " + string.Join(" ", forms.Select(pair => pair.Key + "=" + pair.Value)));
         var trunks = new List<(Vector3, float)>();
         foreach (var stem in stems.Values) trunks.Add((stem.root.position, stem.dbh));
         var ground = new RackGround(new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth), trunks, view);
@@ -141,7 +148,9 @@ internal sealed class RackStand
             else
             {
                 stem.fallback = stem.species != "sitka-spruce";
-                var spruce = WoodlandSpruce.Create(stem.id, stem.root);
+                // A Sitka takes one of the eight workshop forms; any other species keeps the B10 interior model.
+                var spruce = stem.fallback ? WoodlandSpruce.Create(stem.id, stem.root)
+                    : RackSitkaForms.Create(stem.id, stem.root, NearStandEdge(stem.root.position), out stem.form);
                 spruce.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
             }
         }
@@ -150,6 +159,11 @@ internal sealed class RackStand
             Debug.Log(FormattableString.Invariant($"CCF_RACK_SAMPLE n={stems.Count} {stem.species} position={stem.root.position:F3} height={trunk.height} dbh={trunk.radius * 200} radius={stem.radius}"));
         return stem;
     }
+
+    // Within the open-side band of the stand's outer boundary, where wolf and released forms may stand.
+    bool NearStandEdge(Vector3 p) =>
+        Mathf.Min(Mathf.Min(p.x - stand.xMin, stand.xMax - p.x), Mathf.Min(p.z - stand.yMin, stand.yMax - p.z))
+            < RackSitkaForms.EdgeBandM;
 
     static void Broadleaf(Stem stem, GameObject prefab)
     {

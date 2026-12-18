@@ -19,7 +19,7 @@ public sealed class WoodlandSpruce : MonoBehaviour
         parameters = null;
     }
 
-    static uint Variation(string id)
+    internal static uint Variation(string id)
     {
         uint value = 2166136261u;
         foreach (char c in id ?? string.Empty) value = unchecked((value ^ c) * 16777619u);
