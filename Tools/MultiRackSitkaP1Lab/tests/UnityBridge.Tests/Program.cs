@@ -289,7 +289,12 @@ Check(!(bool)first["workPlanApproved"]! && (bool)planned["workPlanApproved"]! &&
 await h.Call(release, new { leaseId });
 await h.Call("multi/plan/execute", new { fence, planId = approved["approved"]!["planId"], executionKey = approved["approved"]!["executionKey"] });
 var cut = await h.Call(snapshot + "0");
-Check(Trees(cut).All(t => Id(t) != a) && !(bool)cut["workPlanApproved"]!, "stump omitted and plan finished");
+Check(Trees(cut).All(t => Id(t) != a) && !(bool)cut["workPlanApproved"]!, "stump excluded from standing trees and plan finished");
+var stump = cut["stumps"]!.AsArray().Single()!;
+Check(planned["stumps"]!.AsArray().Count == 0 && Id(stump) == a && (int)stump["fellYear"]! == 0 &&
+    !(bool)stump["inBuffer"]! && new[] { "xM", "zM", "dbhCm" }.All(key =>
+        JsonNode.DeepEquals(stump[key], Trees(first).Single(t => Id(t) == a)[key])), "harvest stump after execution");
+Check((await h.Call(snapshot + "1&bufferM=0"))["stumps"]!.AsArray().Count == 0, "stump respects buffer");
 fence = cut["fence"]!;
 leaseId = await Lock();
 Codes(await Propose(Mark(a, "PendingFell")), "WorkTreeNotLive");
@@ -316,7 +321,7 @@ Console.WriteLine("PASS approved plan, stump, dead tree and survey guard");
 
 // Planted saplings: real Plant, Shelter, Approve, Execute and year advances. The snapshot must mirror Core's juveniles
 // and shelter state, and every field the B09 client reads must keep its name and order.
-string[] rackKeys = ["stand", "rack", "bufferM", "fence", "workPlanApproved", "trees", "plantedSaplings"];
+string[] rackKeys = ["stand", "rack", "bufferM", "fence", "workPlanApproved", "trees", "plantedSaplings", "stumps"];
 string[] treeKeys = ["treeId", "areaId", "rackIndex", "inBuffer", "xM", "yM", "zM", "speciesId", "heightM", "dbhCm",
     "crownRadiusM", "isLiving", "cropTree", "habitatTree", "pendingFell", "approvedFell"];
 string[] saplingKeys = ["id", "species", "xM", "zM", "heightM", "hasShelter", "shelterActive"];

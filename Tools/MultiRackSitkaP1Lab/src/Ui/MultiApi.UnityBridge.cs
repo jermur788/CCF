@@ -187,6 +187,7 @@ internal sealed partial class PlayerApi
                 polygon = selected.Polygon.Select(v => new { xM = v.XM, zM = v.ZM }) },
             bufferM, fence = FenceOf(view), workPlanApproved = view.Approved is not null, trees = StandingTrees(snapshot, index, bufferM),
             plantedSaplings = PlantedSaplings(snapshot, index, bufferM),
+            stumps = HarvestStumps(view, index, bufferM),
         });
     }
 
@@ -232,6 +233,25 @@ internal sealed partial class PlayerApi
                     cropTree = area.CropTreeIds.Contains(tree.TreeId),
                     habitatTree = area.HabitatTreeIds.Contains(tree.TreeId),
                     pendingFell = pending.Contains(tree.TreeId), approvedFell = approved.Contains(tree.TreeId),
+                };
+            }
+        }
+    }
+
+    // Keep scenery out of trees: older players treat every entry there as a standing stem.
+    private static IEnumerable<object> HarvestStumps(MultiAreaSessionView view, int index, double bufferM)
+    {
+        for (int i = 0; i < view.Areas.Count; i++)
+        {
+            var area = view.Areas[i];
+            foreach (var tree in area.Trees)
+            {
+                if (LifeStates.Of(tree) != LifeState.FelledStump) continue;
+                if (i != index && !WithinBuffer(tree, view.Areas[index].Polygon, bufferM)) continue;
+                yield return new
+                {
+                    tree.TreeId, area.AreaId, rackIndex = i, inBuffer = i != index,
+                    xM = tree.XM, yM = 0, zM = tree.ZM, tree.DbhCm, fellYear = tree.Death!.EcologicalYear,
                 };
             }
         }

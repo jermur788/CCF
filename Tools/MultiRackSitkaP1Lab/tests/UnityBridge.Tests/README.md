@@ -50,6 +50,9 @@ async function bridge(page) {
   `workPlanApproved` is true every proposal is refused, so show the marks read-only. Core supplies initial
   posture when decay is off and active standing records when on. Stumps and fallen stems are excluded.
   Natural regeneration and pending Prune orders are not in the snapshot.
+- **stumps** is an optional array after `plantedSaplings` for harvested stems in the same rack and buffer.
+  Each entry carries `treeId`, `areaId`, `rackIndex`, `inBuffer`, `xM/yM/zM`, `dbhCm` and `fellYear`.
+  Treat a missing array as empty. These markers cannot be selected or marked.
 - **plantedSaplings** (additive, after `trees`; empty when nothing is planted) lists each living planted
   Sessile oak or European beech juvenile not yet promoted to an adult tree, in the selected rack and the same
   edge buffer as `trees`. Each item has `id` (Core juvenile ID), `species` (`SessileOak` or `EuropeanBeech`),

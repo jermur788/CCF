@@ -19,14 +19,14 @@ export async function woodland(url, options) {
   const { view } = await api('view');
   const fence = fenceOf(view);
   const { crop } = await api('candidates', { fence });
-  return { view, crop, competition: async ({ areaId, treeId }) =>
+  return { view, crop, api, fenceOf, competition: async ({ areaId, treeId }) =>
     (await api('competition', { fence, areaId, treeId })).competition };
 }
 
 async function stand(options, check) {
   const scratch = await makeScratch();
   try {
-    await withServer(scratch, 'stand', async url => check(await woodland(url, options)));
+    await withServer(scratch, 'stand', async url => check(await woodland(url, options), url));
   } finally { await rm(scratch, { recursive: true }); }
 }
 
@@ -59,4 +59,29 @@ test('Working Mixed Forest proposals and map flags agree across all racks and av
       Math.hypot(n.xm - t.xm, n.zm - t.zm) <= 3));
     assert.deepEqual(bad.map(t => t.treeId), []);
     console.log(proposed.length, 'proposals checked');
+  }));
+
+test('Year 4 walk snapshot keeps a harvested stump and the retained crop, with no phantom standing stem', () =>
+  stand({ choice: 'custom', recipe, economyEnabled: false, siteMoisture: 'NeutralLegacy' }, async (stand, url) => {
+    let { view } = stand;
+    const command = async (path, body = {}) => {
+      view = (await stand.api(path, { fence: stand.fenceOf(view), ...body })).view;
+    };
+    const { areaId, trees } = view.areas[0];
+    const [cut, kept] = trees;
+    await command('crop/mark', { areaId, treeId: kept.treeId });
+    await command('pending/add', { areaId, treeId: cut.treeId, reason: 'Release' });
+    await command('plan/approve');
+    const { planId, executionKey } = view.approved;
+    await command('plan/execute', { planId, executionKey });
+    for (let year = 1; year <= 4; year++) await command('year/advance', { consentToCancelWork: false });
+    const read = rack => fetch(new URL('api/unity-bridge/rack-snapshot?rack=' + rack, url)).then(r => r.json());
+    const snapshot = await read(0);
+    assert.equal(snapshot.stand.year, 4);
+    assert.ok(snapshot.trees.some(t => t.treeId === kept.treeId && t.cropTree));
+    assert.ok(!snapshot.trees.some(t => t.treeId === cut.treeId));
+    const stump = { treeId: cut.treeId, areaId, rackIndex: 0, inBuffer: false, xM: cut.xm, yM: 0, zM: cut.zm,
+      dbhCm: cut.dbhCm, fellYear: 0 };
+    assert.deepEqual(snapshot.stumps, [stump]);
+    assert.deepEqual((await read(1)).stumps, [{ ...stump, inBuffer: true }]);
   }));
