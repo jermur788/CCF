@@ -24,7 +24,24 @@ async function checkControls(page, mixed, shot) {
     }
   }, id);
   await page.mouse.click(point.clientX, point.clientY);
-  await page.waitForFunction(id => store.selectedId() === id && !document.querySelector('#crop-inspect-open').hidden, id);
+  await page.waitForFunction(id => store.selectedId() === id, id);
+  if (!await page.evaluate(() => store.STAND_INSPECTION_ENABLED)) {
+    const assertClosed = async () => {
+      assert.equal(await selected(), id);
+      assert.equal(await page.locator('#crop-inspect-open').isVisible(), false);
+      assert.equal(await page.locator('#branch-controls').isVisible(), false);
+      assert.equal(await page.evaluate(() => Boolean(currentInspection() || store.state.standInspection.open || diag().cropInspection.active)), false);
+      assert.equal(await page.evaluate(() => glError()), 0);
+    };
+    await assertClosed();
+    await key('i');
+    await assertClosed();
+    await page.mouse.click(point.clientX, point.clientY, { button: 'middle' });
+    await assertClosed();
+    await shot('inspection-hidden');
+    return;
+  }
+  await page.waitForSelector('#crop-inspect-open');
   if (mixed) {
     await page.click('#crop-button');
     await page.waitForSelector('#competition-content input[data-draft]:not(:disabled)');
@@ -168,6 +185,12 @@ async function run(browser, url, mixed, width) {
     };
     await enter();
     await checkControls(page, mixed, shot);
+    // Keep the inspection-specific mesh and keyboard tests for builds exposing the feature.
+    if (!await page.evaluate(() => store.STAND_INSPECTION_ENABLED)) {
+      assert.deepEqual(errors, []);
+      console.log('PASS', name, 'inspection disabled');
+      return;
+    }
     await enter();
     await key('g');
     await wait(() => store.state.candidates?.crop?.length && store.selectedId());
