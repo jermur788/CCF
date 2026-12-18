@@ -126,3 +126,42 @@ For the inventory, `node --input-type=module` took an in-memory probe on standar
 Repository checks from the root use `git diff --check 4a8786bad1482feb60e3abf364122dad0ccfc4a5..HEAD`, `git diff --name-only 4a8786ba..HEAD` and the packet's privacy scan. Only added-file hunk headers are expected to match the scan.
 
 No browser playthrough, Unity run, independent review or integration was performed. A qualifying example would require a change to the starter or the requirements, which needs a separate owner decision.
+
+## Owner decision: light rewording
+
+The owner chose to keep the starter and selection rules and change the first paragraph of the Stage 1 `mark` note. This supersedes the earlier stop for wording only. The existing fix branch was already checked out in its clean builder worktree at `deda9266f0e4f61c117737ecab04534ff42dfe54`, matching the remote. Implementation and test commit `aad64e15f478e1f8b544ad6efd0d1432e56588e0` uses the proposed wording verbatim.
+
+**Before**
+
+> 1. Read the field tags around your Rack 1 Crop Tree. Look for a wolf tree (the big bad wolf). This large, poorly formed tree often stands as tall as its neighbours or taller (● level or ▲ above). Its spreading crown crowds out better stems. Removing it gives your Crop Tree room to grow.
+
+**After**
+
+> 1. Read the field tags around your Rack 1 Crop Tree. If you see a wolf tree (the big bad wolf), it is usually the first rival to remove. This large, poorly formed tree often stands as tall as its neighbours or taller (● level or ▲ above), and its spreading crown crowds out better stems. This young plantation has very few wolf trees, so most rivals here are straight neighbours of a similar size. Choose the one whose crown presses hardest on your Crop Tree.
+
+### Starter data check
+
+The Rack 1 catalogue above records one coarse tree among 126. A fresh Year-0 run also checked Rack 2, which the original catalogue did not cover. Using the inventory procedure above, count `competitorTag` stems marked `coarse` across both racks, then pass the Rack 1 reports to `releaseExample`. The in-memory probe ran before the change and again with the rebuilt UI.
+
+- Rack 1 had 1 of 126 (MA-A-0122). Rack 2 had 0 of 126.
+- MA-A-0099 remained the guided Crop Tree. Its five rivals in rank order were MA-A-0093, MA-A-0095, MA-A-0096, MA-A-0101 and MA-A-0103. Four were straight Class A and the fourth had Class B minor sweep. All five crowns were below the Crop Tree. Field Tag 1 remained MA-A-0093, a straight, unshielded rival.
+
+### Checks for the wording change
+
+The new test pins both paragraphs and the blank line. It reads the import-free lesson from Git at `4a8786bad1482feb60e3abf364122dad0ccfc4a5` into memory and compares all Stage 1 steps after substituting just the first paragraph in a copy. This needs the base commit locally and avoids a duplicate lesson fixture or temporary file. Both checks failed on the old wording and passed on the new wording.
+
+Run from `Tools/MultiRackSitkaP1Lab` with the external seed and scratch settings above.
+
+| Command | Result |
+|---|---|
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | Passed, 0 warnings, 0 errors |
+| `node build/2d-gate/module-graph.mjs` | Passed, 48 modules, acyclic, all reachable, 1 module script tag |
+| `node --test tests/s1-starter-wolf-tree-20261218/mark-wording.test.mjs` | 2 passed, 0 failed, 0 skipped |
+| `node --test tests/wave3-stage1-tutorial/wave3.test.mjs` | 6 passed, 1 failed, 1 skipped. Same 13 cards versus 12 expected. SVG input absent. |
+| `node --test tests/tutorial-planting/chapter2.test.mjs` | 0 passed, 1 failed, 0 skipped. Same 8 steps versus 7 expected. Later assertions did not run. |
+| `node --test tests/b11-playtest-fixes-20261218/stands.test.mjs` | 3 passed, 0 failed, 0 skipped. MA-A-0099 measured 26.2 cm versus 24.8 cm maximum neighbour. |
+| `git grep -niE 'Look for a wolf tree\|[.] Its spreading crown crowds out\|Removing it gives your Crop Tree room to grow' -- tests/` | 0 matches, exit 1. No further tests assert the old sentences. |
+
+From the repository root, `git diff --check 4a8786bad1482feb60e3abf364122dad0ccfc4a5..HEAD` passed. `git diff --name-only 4a8786ba..HEAD` listed only the lesson, the new test, this handoff and the routing ledger. A byte comparison against the base lesson confirmed the exact paragraph replacement with every other byte unchanged. The privacy scan of `git diff 4a8786ba..HEAD` found no home paths, personal names or email addresses.
+
+Ready for independent review on the fix branch. No browser playthrough, Unity run, PR or merge. Dashboard publication remains unverified.
