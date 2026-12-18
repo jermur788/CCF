@@ -19,10 +19,9 @@ internal static class CropCandidatePocketTests
     private const double ExclusionRadiusM = 5.5;
     private const double CoverageRadiusM = 7.0;
 
-    // Scenario 1 starter counts. "Before" is the base rule only. "After" is the spaced result with the 5.5 m floor and the
-    // 7 m coverage fallback (measured; it was 17/14 at Year 0 and 19/14 at Year 5 with the earlier 8 m zone and no fallback).
-    private const int StarterBeforeA = 26, StarterBeforeB = 25, StarterAfterA = 19, StarterAfterB = 15;
-    private const int StarterYear5BeforeA = 26, StarterYear5BeforeB = 23, StarterYear5AfterA = 20, StarterYear5AfterB = 15;
+    // Scenario 1 starter counts before spacing (base rule) and after both stages.
+    private const int StarterBeforeA = 26, StarterBeforeB = 25, StarterAfterA = 28, StarterAfterB = 25;
+    private const int StarterYear5BeforeA = 26, StarterYear5BeforeB = 23, StarterYear5AfterA = 28, StarterYear5AfterB = 25;
 
     // ------------------------------------------------------------------ oracle (naive, O(n²))
     // The pocket and floor logic below is an independent, deliberately naive re-implementation. The two coverage-fallback
@@ -30,7 +29,7 @@ internal static class CropCandidatePocketTests
     // against regressions but are not an independent derivation; CropCandidateCoverageTests checks coverage separately.
 
     internal readonly record struct OracleStem(string Id, float X, float Z, float Dbh, CrownVigor Vigor, bool Base, bool Designated,
-        TimberQualityClass Quality = TimberQualityClass.ClassA, bool Queued = false, bool Habitat = false);
+        TimberQualityClass Quality = TimberQualityClass.ClassA, bool Queued = false, bool Habitat = false, string Rack = "");
 
     private static double Dist(OracleStem a, OracleStem b)
     {
@@ -38,21 +37,21 @@ internal static class CropCandidatePocketTests
         return Math.Sqrt(dx * dx + dz * dz);
     }
 
-    /// <summary>
-    /// A naive re-implementation of the specified selection (independent for the pocket logic only; the fallback passes
-    /// mirror the engine's rule): designated stems keep their base flag; queued
-    /// stems and others in a designated stem's 5.5 m floor are dropped; then, repeatedly, the best remaining stem leads a 5 m
-    /// pocket and keeps up to two closely matched members (DBH ≥ 0.90 × leader, vigor no worse), and the whole pocket leaves
-    /// the pool. Last, in "best of a bad bunch" order, each fallback-eligible stem with no designated stem or candidate within
-    /// 7 m is added, and then each stem still uncovered adds the best eligible stem within 7 m of it that keeps the 5.5 m floor.
-    /// </summary>
+    /// <summary>Compute local winners by exhaustive search, cap pockets, cover radial holes and rescan rack gaps.</summary>
     internal static HashSet<string> Oracle(IReadOnlyList<OracleStem> stems)
     {
         var final = new HashSet<string>(StringComparer.Ordinal);
         foreach (var s in stems)
             if (s.Base && s.Designated) final.Add(s.Id);
-        var remaining = stems.Where(s => s.Base && !s.Designated && !s.Queued &&
-            !stems.Any(d => d.Designated && d.Id != s.Id && Dist(s, d) <= ExclusionRadiusM)).ToList();
+        var available = stems.Where(s => !s.Designated && !s.Queued && !s.Habitat &&
+            s.Quality != TimberQualityClass.ClassC && s.Vigor != CrownVigor.Suppressed &&
+            !stems.Any(d => d.Designated && Dist(s, d) <= ExclusionRadiusM)).ToList();
+        var preferred = new Dictionary<string, OracleStem>();
+        foreach (var s in available)
+            preferred[s.Id] = available.Where(n => n.Quality == TimberQualityClass.ClassA &&
+                    n.Vigor <= CrownVigor.CoDominant && s.Dbh <= 0.85 * n.Dbh && Dist(s, n) <= 3.2)
+                .OrderByDescending(n => n.Dbh).ThenBy(n => n.Id, StringComparer.Ordinal).FirstOrDefault(s);
+        var remaining = available.Where(s => s.Base && preferred[s.Id] == s).ToList();
         while (remaining.Count > 0)
         {
             var leader = remaining.OrderByDescending(s => s.Dbh).ThenBy(s => s.Id, StringComparer.Ordinal).First();
@@ -72,15 +71,16 @@ internal static class CropCandidatePocketTests
             remaining.RemoveAll(s => pocket.Any(p => p.Id == s.Id));
         }
         var cover = stems.Where(s => s.Designated || final.Contains(s.Id)).ToList();
-        var fallback = stems.Where(s => !s.Designated && !s.Queued && !s.Habitat && s.Quality != TimberQualityClass.ClassC &&
-                s.Vigor != CrownVigor.Suppressed)
-            .OrderBy(s => (int)s.Quality).ThenBy(s => (int)s.Vigor).ThenByDescending(s => s.Dbh).ThenBy(s => s.Id, StringComparer.Ordinal);
-        var eligible = fallback.ToList();
-        foreach (var s in eligible)
+        var fallback = available.OrderBy(s => s.Quality).ThenBy(s => s.Vigor).ThenByDescending(s => s.Dbh)
+            .ThenBy(s => s.Id, StringComparer.Ordinal);
+        var eligible = fallback.Where(s => preferred[s.Id] == s).ToList();
+        foreach (var s in fallback)
         {
             if (cover.Any(c => Dist(s, c) <= CoverageRadiusM)) continue;
-            final.Add(s.Id);
-            cover.Add(s);
+            var best = preferred[s.Id];
+            if (!eligible.Contains(best)) continue;
+            final.Add(best.Id);
+            cover.Add(best);
         }
         // Pass 2: each still-uncovered, unqueued stem (score order) takes the best eligible stem within 7 m of it that keeps
         // 5.5 m from every designated stem and candidate.
@@ -92,6 +92,33 @@ internal static class CropCandidatePocketTests
             if (best is null) continue;
             final.Add(best.Value.Id);
             cover.Add(best.Value);
+        }
+        // Find gaps afresh after each promotion, independently of the recursive split in Core.
+        foreach (var rack in stems.Where(t => !t.Queued).GroupBy(t => t.Rack))
+        {
+            var line = rack.OrderBy(t => t.Z).ThenBy(t => t.Id, StringComparer.Ordinal).ToList();
+            var options = eligible.Where(t => t.Rack == rack.Key && t.Quality == TimberQualityClass.ClassA &&
+                !stems.Any(d => d.Designated && Dist(t, d) <= 8.0)).ToList();
+            int start = 0;
+            while (start < line.Count)
+            {
+                int end = line.FindIndex(start, t => t.Designated || final.Contains(t.Id));
+                if (end < 0) end = line.Count;
+                if (end - start >= 8)
+                {
+                    var gap = line.GetRange(start, end - start);
+                    var pick = options.Where(gap.Contains)
+                        .OrderBy(t => stems.Any(n => n.Dbh >= 1.10f * t.Dbh && Dist(t, n) <= 3.0))
+                        .ThenBy(t => Math.Max(0, Math.Abs(2 * gap.IndexOf(t) + 1 - gap.Count) - 3))
+                        .Cast<OracleStem?>().FirstOrDefault();
+                    if (pick.HasValue)
+                    {
+                        final.Add(pick.Value.Id);
+                        continue;
+                    }
+                }
+                start = end + 1;
+            }
         }
         return final;
     }
@@ -110,7 +137,7 @@ internal static class CropCandidatePocketTests
             .Where(o => o.Action == WorkAction.Fell).Select(o => o.TreeId).ToHashSet(StringComparer.Ordinal);
         return m.Trees.Select(row => new OracleStem(row.TreeId, trees[row.TreeId].XM, trees[row.TreeId].ZM, row.DbhCm, row.Vigor,
             BaseRule(row, cut), designated.Contains(row.TreeId), row.Quality, queued.Contains(row.TreeId),
-            habitat.Contains(row.TreeId) || row.IsHabitatCandidate)).ToArray();
+            habitat.Contains(row.TreeId) || row.IsHabitatCandidate, row.AreaId)).ToArray();
     }
 
     internal static bool BaseRule(MarteloscopeTreeAssessment row, float cut) =>
@@ -166,7 +193,7 @@ internal static class CropCandidatePocketTests
         foreach (var s in eligible)
         {
             (s.Area == "MA-A" ? a : b).Add(Tree(s.Id, s.X, s.Z, s.Dbh));
-            overrides[s.Id] = new MarteloscopeOverride(Quality: TimberQualityClass.ClassA, Vigor: s.Vigor);
+            overrides[s.Id] = new MarteloscopeOverride(Quality: TimberQualityClass.ClassA, DefectNote: DefectNotes.StraightBole, Vigor: s.Vigor);
         }
         int filler = 0;
         for (int i = 0; i < 6; i++)
@@ -198,7 +225,7 @@ internal static class CropCandidatePocketTests
         OakPercent: 0,
         BeechPercent: 0);
 
-    private static MultiAreaContinuation Starter() => ForestMakerGenerator.CreateSession(StarterRecipe()).Session;
+    internal static MultiAreaContinuation Starter() => ForestMakerGenerator.CreateSession(StarterRecipe()).Session;
 
     private static Dictionary<string, AnnualTree> Positions(MultiAreaSessionView v) =>
         v.Areas.SelectMany(a => a.Trees).Where(t => t.IsLiving).ToDictionary(t => t.TreeId, StringComparer.Ordinal);
@@ -392,7 +419,7 @@ internal static class CropCandidatePocketTests
             T.Eq("D", Authored(after), "candidate list");
             var (habitat, o3) = Synthetic(stems);
             habitat[0] = habitat[0] with { HabitatTreeIds = new[] { "D" } };
-            T.Eq("D,S", Authored(MarteloscopeRules.Assess(habitat, o3)), "a Habitat mark has no effect on base crop candidates");
+            T.Eq("S", Authored(MarteloscopeRules.Assess(habitat, o3)), "a Habitat mark excludes a base crop candidate");
         });
 
         // ------------------------------------------------------------------ 5. mark → clear, unmark → restore (real session)
@@ -401,8 +428,10 @@ internal static class CropCandidatePocketTests
             var c = Starter();
             var pos = Positions(c.ReadView());
             var before = CandidateIds(c);
-            // The candidate with the most other candidates inside its zone (ties by ordinal ID), so the clear is visible.
+            // Only a base choice retains its flag after marking. Pick one with neighbours so the clear is visible.
+            float cut = IndependentCut(c.ReadView());
             var target = c.GetCropTreeCandidates()
+                .Where(r => BaseRule(r, cut))
                 .Select(r => (Row: r, Near: before.Count(id => id != r.TreeId && Dist(pos[id], pos[r.TreeId]) <= ExclusionRadiusM)))
                 .OrderByDescending(x => x.Near).ThenBy(x => x.Row.TreeId, StringComparer.Ordinal).First();
             T.True(target.Near > 0, "the starter has a candidate with another candidate inside 5.5 m");

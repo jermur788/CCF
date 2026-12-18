@@ -190,11 +190,8 @@ internal static class MarteloscopeRules
     /// median); else Straight bole. Quality: Straight bole → ClassA, Minor sweep → ClassB, the other three → ClassC.</item>
     /// <item>Crop candidate, base eligibility: DBH ≥ the DBH of the ceil(0.20·n)-th largest stem (inclusive), vigor Dominant
     /// or CoDominant and ClassA. The final flag then goes through <see cref="CropCandidateSpacing.Select"/>: a designated Crop
-    /// Tree keeps its base flag; stems queued for felling or inside a designated Crop Tree's 5.5 m hard floor lose it; each tight
-    /// 5 m pocket keeps its leader and at most two closely matched contenders; then any stem with no designated Crop Tree or
-    /// candidate within 7 m makes the best eligible stem of that patch a candidate (not ClassC, not Suppressed, not a Habitat
-    /// Tree or Habitat candidate, not queued for felling; a promotion beside an already-covered stem also keeps 5.5 m from
-    /// every Crop Tree and candidate). Habitat candidate (location-blind): ClassC, or a fork, cavity or
+    /// Tree keeps its base flag. Exclude Fell and Habitat stems, protect marked spacing and prefer stronger local stems.
+    /// Cap the best pockets, then cover radial gaps and empty runs along each rack. Habitat candidate (location-blind): ClassC, or a fork, cavity or
     /// coarse-branching note.</item>
     /// </list>
     /// All thresholds are [GAMEPLAY CALIBRATION] (see <see cref="MarteloscopeCalibration"/> and
@@ -290,11 +287,10 @@ internal static class MarteloscopeRules
             result[i] = new MarteloscopeTreeAssessment(areaId, tree.TreeId, tree.DbhCm, tree.HeightM, tree.AgeYears, relH,
                 spread[i], slender[i], ci[i], rank[i] + 1, vigor, quality, note, isCrop, isHabitat, cropEligible, habitatCandidate);
             cropStems[i] = new CropCandidateStem(tree.TreeId, tree.XM, tree.ZM, tree.DbhCm, vigor, cropEligible, isCrop,
-                quality, fellQueued.Contains(tree.TreeId), isHabitat || habitatCandidate);
+                quality, fellQueued.Contains(tree.TreeId), isHabitat || habitatCandidate, areaId);
         }
 
-        // The row flag itself carries the spaced result, so every reader of IsCropCandidate (map halos, the candidate list,
-        // the stepper) sees the same set. Spacing can clear a base flag or (coverage fallback) set one.
+        // Store the final Core advice on each row. The Working Mixed Forest guide also filters for display.
         var selection = CropCandidateSpacing.Select(cropStems);
         for (int i = 0; i < n; i++)
         {

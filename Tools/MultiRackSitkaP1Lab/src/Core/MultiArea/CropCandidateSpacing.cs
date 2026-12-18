@@ -1,23 +1,36 @@
 namespace SitkaP1.Core;
 
-// Crop Tree candidate spacing (R3 refinement): turns the base-eligible stems (top-20 % DBH, Dominant/CoDominant, ClassA) into
-// the candidate set the player sees. Four steps, in this order:
-//   1. Queued-for-felling stems are never offered (a tree already in the Fell plan cannot also be a Crop Tree).
-//   2. Hard spacing floor: a stem inside the small floor radius of an already-designated (marked) Crop Tree is not offered.
-//   3. Pocket capping: a tight bunch of candidates keeps only its leader and up to two closely matched contenders.
-//   4. Coverage fallback: any living stem still left with no designated Crop Tree or candidate within the coverage radius
-//      promotes the best available stem near it ("best of a bad bunch"), so no patch of the stand is left without a choice.
-//      Pass 1 promotes uncovered eligible stems, best first; pass 2 closes any gap left beside an already-covered stem.
-// Steps 1–3 can only REMOVE a base flag; step 4 is the only one that ADDS a flag, and only to a stem that passes the
-// fallback safety minimums (see CropCandidateSpacing.IsFallbackEligible).
-// These are decision-support rules for the map and candidate list. They are [GAMEPLAY CALIBRATION], not measured
-// silvicultural or timber-grading rules, and nothing here touches growth, mortality, saves or any other simulation state.
-// Pure: positions, DBH, vigor, quality, marks and IDs in; candidate IDs out. No RNG, clock, I/O, area order or hash order;
-// ties by ordinal ID.
+// Read-only advice for living stems. Stage A caps pockets of strong base candidates. Stage B fills radial gaps
+// and long runs along each rack. Both stages protect marks and prefer stronger local stems across rack boundaries.
+// All thresholds are [GAMEPLAY CALIBRATION]. No simulation state, randomness or input ordering affects tie breaks.
 
 /// <summary>The calibration of <see cref="CropCandidateSpacing"/>. Every value is a [GAMEPLAY CALIBRATION].</summary>
 internal static class CropCandidateSpacingCalibration
 {
+    /// <summary>[GAMEPLAY CALIBRATION] Compare immediate neighbours within this horizontal distance, inclusive.</summary>
+    internal const double LocalRadiusM = 3.2;
+
+    /// <summary>[GAMEPLAY CALIBRATION] At least 15% smaller in diameter than a clean, healthy neighbour.</summary>
+    internal const double WeakerDbhRatio = 0.85;
+
+    /// <summary>[GAMEPLAY CALIBRATION] Eight living, non-Fell stems in Z order on one rack need a choice.</summary>
+    internal const int EmptyRunLength = 8;
+
+    // [GAMEPLAY CALIBRATION] Prefer a gap choice that the Working Mixed Forest guide can show.
+    // The guide checks every living stem, even a defective one. This preference can never promote the defect.
+    internal const double GuideRadiusM = 3.0;
+    internal const float GuideDbhFactor = 1.10f;
+
+    /// <summary>[GAMEPLAY CALIBRATION] Prefer the central three or four positions of a run, then expand outwards.</summary>
+    internal const double MiddleBandHalfWidth = 1.5;
+
+    /// <summary>
+    /// [GAMEPLAY CALIBRATION] Extra rack suggestions alone need 8 m from marks. Repeatedly refilling beside marks
+    /// at 5.5 m drove the starter's unguarded two-competitor sweep above 25% basal area. Base and radial choices
+    /// retain the 5.5 m hard floor.
+    /// </summary>
+    internal const double RackGapClearanceM = 8.0;
+
     /// <summary>[GAMEPLAY CALIBRATION] Candidates within 5 m (inclusive) of a pocket leader count as one bunched pocket.</summary>
     internal const double PocketRadiusM = 5.0;
 
@@ -47,12 +60,13 @@ internal static class CropCandidateSpacingCalibration
 /// <summary>One living assessed stem as the spacing rules see it.</summary>
 /// <param name="IsBaseEligible">Meets the unchanged base rule (DBH cut, Dominant/CoDominant, ClassA).</param>
 /// <param name="IsDesignated">Already marked as a Crop Tree in its area.</param>
-/// <param name="Quality">The stem's timber quality class (used only to rank coverage-fallback stems).</param>
+/// <param name="Quality">The stem's timber quality class.</param>
 /// <param name="IsQueuedForFell">In the pending or approved Fell plan: never a candidate and never needs covering.</param>
-/// <param name="IsHabitat">Marked as a Habitat Tree or on the Habitat candidate shortlist: never promoted by the fallback.</param>
+/// <param name="IsHabitat">Marked as a Habitat Tree or on the Habitat candidate shortlist: excluded from both stages.</param>
+/// <param name="RackId">The source area for the rack sequence. Synthetic single-rack inputs can omit it.</param>
 internal sealed record CropCandidateStem(string TreeId, float XM, float ZM, float DbhCm, CrownVigor Vigor, bool IsBaseEligible,
     bool IsDesignated, TimberQualityClass Quality = TimberQualityClass.ClassA, bool IsQueuedForFell = false,
-    bool IsHabitat = false);
+    bool IsHabitat = false, string RackId = "");
 
 /// <summary>One capped pocket: its leader, the stems it kept (leader first, then score order) and the stems it dropped.</summary>
 internal sealed record CropCandidatePocket(string LeaderId, IReadOnlyList<string> KeptIds, IReadOnlyList<string> DroppedIds);
@@ -73,7 +87,7 @@ internal sealed record CropCandidateSelection(
     /// <summary>Base-eligible stems that are not candidates because they are queued for felling (ordinal).</summary>
     internal IReadOnlyList<string> FellQueuedIds { get; init; } = Array.Empty<string>();
 
-    /// <summary>Stems promoted by the coverage fallback, in the order they were promoted (pass 1, then pass 2).</summary>
+    /// <summary>Stems promoted by the coverage fallback, in the order they were promoted.</summary>
     internal IReadOnlyList<string> CoveragePromotedIds { get; init; } = Array.Empty<string>();
 
     /// <summary>True when <paramref name="treeId"/> is a final crop candidate.</summary>
@@ -87,30 +101,7 @@ internal sealed record CropCandidateSelection(
 /// <summary>The crop-candidate spacing rules (see the file header). Pure and order-independent.</summary>
 internal static class CropCandidateSpacing
 {
-    /// <summary>
-    /// Final crop candidates = base eligibility → fell-queue and hard-floor exclusion → pocket capping → coverage fallback.
-    /// <list type="bullet">
-    /// <item>A designated Crop Tree keeps its own base flag and takes no part in exclusion or pockets. It always counts as
-    /// cover, base-eligible or not.</item>
-    /// <item>A base-eligible stem queued for felling is not a candidate.</item>
-    /// <item>Hard floor: a base-eligible, undesignated stem within <see cref="CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM"/>
-    /// (horizontal, inclusive) of any other designated stem in <paramref name="stems"/> (any area) is not a candidate.</item>
-    /// <item>Pocket capping over the remaining pool, in score order (DBH descending, then ordinal ID): the first unassigned stem
-    /// leads a pocket of every unassigned pool stem within <see cref="CropCandidateSpacingCalibration.PocketRadiusM"/> of it
-    /// (inclusive). The leader is kept, then the first <c>MaxContendersPerPocket − 1</c> other members (score order) whose DBH is
-    /// ≥ <see cref="CropCandidateSpacingCalibration.CloseMatchMinDbhRatio"/> × the leader's and whose vigor is the same or
-    /// better. Every member is then assigned; the rest lose the flag.</item>
-    /// <item>Coverage fallback, pass 1: the fallback-eligible stems (<see cref="IsFallbackEligible"/>) are taken in fallback
-    /// order (quality class, then vigor, then DBH descending, then ordinal ID). Each one with no designated stem or candidate
-    /// within <see cref="CropCandidateSpacingCalibration.CoverageRadiusM"/> (inclusive) is promoted, and then covers its own
-    /// neighbourhood. So the best stem of every uncovered patch is offered.</item>
-    /// <item>Coverage fallback, pass 2: each stem (score order, not queued) still uncovered promotes the first stem in fallback
-    /// order that is within the coverage radius of it and more than
-    /// <see cref="CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM"/> from every designated stem and candidate. A stem
-    /// whose whole neighbourhood fails the safety minimums stays uncovered.</item>
-    /// </list>
-    /// <paramref name="stems"/> must be the living stems only (a designated ID that is not living is simply absent).
-    /// </summary>
+    /// <summary>Living stems only. A designated Crop Tree retains its base flag and always counts as cover.</summary>
     internal static CropCandidateSelection Select(IReadOnlyList<CropCandidateStem> stems)
     {
         ArgumentNullException.ThrowIfNull(stems);
@@ -118,6 +109,13 @@ internal static class CropCandidateSpacing
         var ordered = stems.OrderByDescending(s => s.DbhCm).ThenBy(s => s.TreeId, StringComparer.Ordinal).ToArray();
         var designated = ordered.Where(s => s.IsDesignated).ToArray();
 
+        // The global cut and pocket cap can hide the strongest neighbour. Compare against all available healthy
+        // stems, including those just below the cut. Only IDs are looked up, never iterated in hash order.
+        var available = ordered.Where(s => IsFallbackEligible(s) &&
+            !designated.Any(d => WithinMarkedFloor(s.XM, s.ZM, d.XM, d.ZM))).ToArray();
+        var stronger = StrongestNeighbours(available);
+
+        // Stage A. Keep the highest-ranked leader and up to two close alternatives per pocket.
         var final = new List<string>();
         var excluded = new List<string>();
         var queued = new List<string>();
@@ -135,6 +133,7 @@ internal static class CropCandidateSpacing
                 queued.Add(stem.TreeId);
                 continue;
             }
+            if (stem.IsHabitat) continue;
             bool inZone = designated.Any(d => d.TreeId != stem.TreeId &&
                 WithinMarkedFloor(stem.XM, stem.ZM, d.XM, d.ZM));
             if (inZone) excluded.Add(stem.TreeId);
@@ -148,6 +147,7 @@ internal static class CropCandidateSpacing
         {
             if (assigned[leaderIndex]) continue;
             var leader = pool[leaderIndex];
+            if (stronger.ContainsKey(leader.TreeId)) continue;
             assigned[leaderIndex] = true;
             var kept = new List<CropCandidateStem> { leader };
             var dropped = new List<string>();
@@ -156,7 +156,8 @@ internal static class CropCandidateSpacing
             {
                 if (assigned[i] || DistanceM(pool[i], leader) > CropCandidateSpacingCalibration.PocketRadiusM) continue;
                 assigned[i] = true;
-                if (kept.Count < CropCandidateSpacingCalibration.MaxContendersPerPocket && IsCloseMatch(pool[i], leader))
+                if (!stronger.ContainsKey(pool[i].TreeId) &&
+                    kept.Count < CropCandidateSpacingCalibration.MaxContendersPerPocket && IsCloseMatch(pool[i], leader))
                     kept.Add(pool[i]);
                 else
                     dropped.Add(pool[i].TreeId);
@@ -166,30 +167,36 @@ internal static class CropCandidateSpacing
             cover.AddRange(kept);
         }
 
-        // Coverage fallback, pass 1: best eligible stem first, so each uncovered patch is claimed by the best stem it has.
-        var eligible = ordered.Where(IsFallbackEligible).OrderBy(s => s, FallbackOrder).ToArray();
+        // Stage B. Cover radial holes first. If the uncovered stem is weaker, offer its strongest neighbour
+        // even when that neighbour already has cover. A marked tree's exclusion remains absolute.
         var promoted = new List<string>();
-        foreach (var stem in eligible)
+        void Promote(CropCandidateStem stem)
         {
-            if (IsCovered(stem, cover)) continue;
             promoted.Add(stem.TreeId);
             final.Add(stem.TreeId);
             cover.Add(stem);
         }
 
-        // Pass 2: a stem can still be uncovered when every eligible stem near it was itself already covered. Promote the best
-        // eligible stem within the coverage radius of it that keeps the hard floor from every Crop Tree and candidate.
+        var ranked = available.OrderBy(s => s, FallbackOrder).ToArray();
+        foreach (var stem in ranked)
+        {
+            if (IsCovered(stem, cover)) continue;
+            var best = stronger.GetValueOrDefault(stem.TreeId, stem);
+            if (!stronger.ContainsKey(best.TreeId)) Promote(best);
+        }
+
+        // An unsafe stem can still be uncovered even when every safe stem nearby has cover.
+        var eligible = ranked.Where(s => !stronger.ContainsKey(s.TreeId)).ToArray();
         foreach (var stem in ordered)
         {
             if (stem.IsQueuedForFell || IsCovered(stem, cover)) continue;
             var best = eligible.FirstOrDefault(e =>
                 DistanceM(e, stem) <= CropCandidateSpacingCalibration.CoverageRadiusM &&
                 !cover.Any(c => WithinMarkedFloor(e.XM, e.ZM, c.XM, c.ZM)));
-            if (best is null) continue;
-            promoted.Add(best.TreeId);
-            final.Add(best.TreeId);
-            cover.Add(best);
+            if (best is not null) Promote(best);
         }
+
+        FillRackGaps(ordered, designated, eligible, cover, Promote);
 
         return new CropCandidateSelection(
             Ordinal(ordered.Where(s => s.IsBaseEligible).Select(s => s.TreeId)),
@@ -200,6 +207,66 @@ internal static class CropCandidateSpacing
             FellQueuedIds = Ordinal(queued),
             CoveragePromotedIds = promoted.AsReadOnly(),
         };
+    }
+
+    private static Dictionary<string, CropCandidateStem> StrongestNeighbours(CropCandidateStem[] available)
+    {
+        // Both arrays are in descending DBH and ordinal ID order. The first qualifying neighbour wins.
+        var healthy = available.Where(s => s.Quality == TimberQualityClass.ClassA &&
+            s.Vigor is CrownVigor.Dominant or CrownVigor.CoDominant).ToArray();
+        var stronger = new Dictionary<string, CropCandidateStem>(StringComparer.Ordinal);
+        foreach (var stem in available)
+        {
+            foreach (var neighbour in healthy)
+            {
+                if (stem.DbhCm > CropCandidateSpacingCalibration.WeakerDbhRatio * neighbour.DbhCm) break;
+                if (DistanceM(stem, neighbour) > CropCandidateSpacingCalibration.LocalRadiusM) continue;
+                stronger.Add(stem.TreeId, neighbour);
+                break;
+            }
+        }
+        return stronger;
+    }
+
+    private static void FillRackGaps(CropCandidateStem[] ordered, CropCandidateStem[] designated,
+        CropCandidateStem[] eligible, List<CropCandidateStem> cover, Action<CropCandidateStem> promote)
+    {
+        // A disc can reach across a rack boundary and still leave a long run empty in navigation order.
+        // Split each empty run at the best available straight stem near its middle, then check both remaining runs.
+        var represented = cover.Select(s => s.TreeId).ToHashSet(StringComparer.Ordinal);
+        var choices = eligible.Where(s => s.Quality == TimberQualityClass.ClassA &&
+            !designated.Any(d => DistanceM(s, d) <= CropCandidateSpacingCalibration.RackGapClearanceM))
+            .Select(s => s.TreeId).ToHashSet(StringComparer.Ordinal);
+        bool HiddenByGuide(CropCandidateStem stem) => ordered.Any(n =>
+            n.DbhCm >= CropCandidateSpacingCalibration.GuideDbhFactor * stem.DbhCm &&
+            DistanceM(n, stem) <= CropCandidateSpacingCalibration.GuideRadiusM);
+
+        foreach (var rack in ordered.Where(s => !s.IsQueuedForFell).GroupBy(s => s.RackId, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var line = rack.OrderBy(s => s.ZM).ThenBy(s => s.TreeId, StringComparer.Ordinal).ToArray();
+            int start = 0;
+            for (int i = 0; i <= line.Length; i++)
+            {
+                if (i < line.Length && !represented.Contains(line[i].TreeId)) continue;
+                FillRun(start, i);
+                start = i + 1;
+            }
+
+            void FillRun(int first, int end)
+            {
+                if (end - first < CropCandidateSpacingCalibration.EmptyRunLength) return;
+                double middle = (first + end - 1) / 2.0;
+                int pick = Enumerable.Range(first, end - first).Where(i => choices.Contains(line[i].TreeId))
+                    .OrderBy(i => HiddenByGuide(line[i]))
+                    .ThenBy(i => Math.Max(0, Math.Abs(i - middle) - CropCandidateSpacingCalibration.MiddleBandHalfWidth))
+                    .ThenBy(i => line[i], FallbackOrder).FirstOrDefault(-1);
+                if (pick < 0) return;
+                promote(line[pick]);
+                FillRun(first, pick);
+                FillRun(pick + 1, end);
+            }
+        }
     }
 
     /// <summary>
