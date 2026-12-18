@@ -396,8 +396,8 @@ async function runViewport(scratch, width, height) {
         selected: document.getElementById('insp-id').textContent.trim() };
     })()`);
     info('G1 layout', layout);
-    // UI Redesign Slice 2: 400 px at 1920 x 1080, 300 px at 1280 x 720.
-    const wantW = width >= 1600 ? [398, 402] : [298, 302];
+    // UI Redesign Slice 2: 400 px at 1920 x 1080, 300 px at 1280 x 720. Playtest fixes 2026-12-17: narrower, 352 / 276 px.
+    const wantW = width >= 1600 ? [350, 354] : [274, 278];
     check('G1', layout.step === 'crop' && layout.selected !== '' && layout.inMap && !layout.inSide && layout.sideTutorialChildren === 0,
       `Tutorial 1 running (step crop) with tree ${layout.selected} selected: the card is inside the map pane and #side holds no tutorial child`, layout);
     check('G1', layout.dock.r <= layout.side.x + 0.5 && layout.overlapSide === 0 && layout.overlapTree === 0 && layout.overlapBody === 0,
