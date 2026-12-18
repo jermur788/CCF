@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Display only: which of the eight single-tier Sitka workshop forms stands for a
+// Display only: which of seven single-tier Sitka workshop forms stands for a
 // living Sitka in the live rack walk. Management sends no stem-form, damage or
 // role field. Its crop and habitat flags are marks the player can change in this
 // walk, so they do not choose a form: a tree never changes shape because it was
@@ -15,9 +15,11 @@ internal static class RackSitkaForms
     public const float EdgeBandM = 4f;
 
     // Shares out of 100. A visual calibration for readability, not stand statistics.
+    // The workshop's basal-sweep form is not used: its curved butt leaves the
+    // straight trunk collider and mark band beside the visible wood.
     static readonly (string form, int share)[] Interior = {
-        ("CropInterior", 30), ("CropInteriorB", 25), ("BasalSweep", 15),
-        ("Forked", 10), ("ForkedB", 8), ("BrokenTop", 12) };
+        ("CropInterior", 35), ("CropInteriorB", 29), ("Forked", 12),
+        ("ForkedB", 9), ("BrokenTop", 15) };
     static readonly (string form, int share)[] Edge = {
         ("CropReleased", 40), ("Wolf", 30), ("CropInterior", 30) };
 

@@ -7,7 +7,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 // Stage in an Editor folder for import only, then remove it with its .meta.
-// Builds five shared materials and one prefab per form for the eight
+// Builds five shared materials and one prefab per form for seven of the eight
 // single-tier Sitka workshop models (18 December 2026). The FBXs come from the
 // workshop GLBs through convert_workshop.py; the four maps are the GLBs' own
 // embedded images, stored once. Run with -executeMethod ImportSitkaVariations.Run.
@@ -146,8 +146,8 @@ public static class ImportSitkaVariations
             (1f,.3924f), (1.6f,.3707f), (2.7f,.3526f), (5f,.3179f), (6.5f,.2976f));
         Form("Wolf", "sitka-wolf", new[] { 2756, 5720 }, new[] { 1308, 776 },
             (1f,.4808f), (1.6f,.4514f), (2.7f,.425f), (5f,.3749f), (6.5f,.3419f), (8.4f,.2996f));
-        Form("BasalSweep", "sitka-basal-sweep", new[] { 2044, 6692 }, new[] { 1184, 639 },
-            (1f,.3829f), (1.6f,.3597f), (2.7f,.3415f), (5f,.308f), (6.5f,.2857f), (8.4f,.257f));
+        // The workshop's basal-sweep form is not imported: its curved butt sits up to
+        // 0.9 m off the root axis, beside the straight trunk collider and mark band.
         Form("BrokenTop", "sitka-broken-top", new[] { 1561, 6454 }, new[] { 1020, 1252, 272 },
             (1f,.3991f), (1.6f,.3768f), (2.7f,.3587f), (5f,.3245f), (6.5f,.3017f), (8.4f,.2723f));
         Form("CropInteriorB", "sitka-crop-interior-b", new[] { 1641, 7538 }, new[] { 1184, 196 },
