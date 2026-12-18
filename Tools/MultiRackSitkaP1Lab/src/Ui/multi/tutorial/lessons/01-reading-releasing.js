@@ -307,8 +307,8 @@ export const STAGE_2 = Object.freeze({
       id: 'wave2',
       kind: 'action',
       prompt: 'Give your crowded Crop Trees a follow-up release.',
-      note: 'Check both racks. Where a crown is crowded again, tick one or two rivals in the Tree tab and press Spacebar to add them to the Fell plan. Leave crowns with plenty of room alone.\n\nYou can turn Show Crop Candidates back on in Overlays. It’s only a guide. It can flag standalone candidates and existing Crop Trees. Check the rivals to see which crowns are under pressure again. You can still mark a Crop Tree in an open gap even if it has no halo.',
-      how: 'With candidates off, press Tab for marked Crop Trees. With Show Crop Candidates on, Tab visits unmarked candidates. Press C or right-click to retain a new Crop Tree.\n\nPress 1 to 5 to tick rivals, then Spacebar to add them. Press Q or E to switch racks. Z undoes your last mark.\n\nTo carry a Rack 1 release across to Rack 2, open the Extend tab on the right.',
+      note: 'Check both racks. Where a crown is crowded again, tick one or two rivals in the Tree tab and click Add to Fell plan. Leave crowns with plenty of room alone.\n\nYou can turn Show Crop Candidates back on in Overlays. It’s only a guide. It can flag standalone candidates and existing Crop Trees. Check the rivals to see which crowns are under pressure again. You can still mark a Crop Tree in an open gap even if it has no halo.',
+      how: 'With candidates off, press Tab for marked Crop Trees. With Show Crop Candidates on, Tab visits unmarked candidates. Press C or right-click to retain a new Crop Tree.\n\nFrom the map, press 1 to 5 to tick rivals, then Spacebar to add them. (When a tick box has focus, Spacebar ticks or unticks it.) Press Q or E to switch racks. Z undoes your last mark.\n\nTo carry a Rack 1 release across to Rack 2, open the Extend tab on the right.',
       why: 'Releasing the crowded Crop Trees again keeps their crowns growing, and a light second thinning builds a wind-firm stand, because each Crop Tree grows a wider crown and a sturdier stem as its rivals go.',
       // Counts from the stage's first step, so rivals queued (or executed) on the earlier steps count too. The Crop Tree count
       // is whole-woodland and only needs one: any framework from Year 0 meets it, so no new Crop Tree is required.
@@ -344,10 +344,13 @@ export const STAGE_2 = Object.freeze({
       kind: 'action',
       prompt: 'Advance to Year 8.',
       note: 'Step forward to the next review at Year 8 and let the released crowns spread. The review panel opens automatically on the right.',
-      how: 'Click Advance Year at the top right, or open More time choices (the arrow beside it), choose Skip to Review and confirm.',
+      how: 'Click Advance Year at the top right, or open More time choices (the arrow beside it), choose Skip to Review and confirm.\n\nTo carry your Rack 1 release across to Rack 2 first, open the Extend tab on the right.',
       why: 'Four years is long enough for crowns to respond and short enough to catch them before they crowd each other again.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearAtLeast', params: Object.freeze({ year: 8 }) })]) }),
       showMe: Object.freeze({ focusId: 'advance' }),
+      // Repair round 1 (B2): after the Rack 1 plan is executed the card moves here, and Extend must stay open so that the
+      // executed Rack 1 release can still be carried across to Rack 2 before the year moves on. Core decides what qualifies.
+      extendTreatment: true,
     }),
   ]),
 });
