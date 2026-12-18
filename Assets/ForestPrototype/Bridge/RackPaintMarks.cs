@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -11,6 +12,7 @@ internal sealed class RackPaintMarks
     const float PatchHeight = .28f;
     readonly Dictionary<(Mesh, int), Bark> surfaces = new();
     readonly Dictionary<string, Material> paints = new();
+    readonly HashSet<string> reportedFailures = new();
 
     // Imported models discard their CPU copy. Read each shared bark surface
     // once, on first use, without changing import settings for the whole forest.
@@ -21,15 +23,28 @@ internal sealed class RackPaintMarks
 
         public Bark(Mesh mesh, int part, bool broadleaf)
         {
+            if (!mesh.HasVertexAttribute(VertexAttribute.Position) ||
+                mesh.GetVertexAttributeFormat(VertexAttribute.Position) != VertexAttributeFormat.Float32 ||
+                mesh.GetVertexAttributeDimension(VertexAttribute.Position) < 3)
+                throw new InvalidOperationException("Bark needs Float32 XYZ positions.");
             int stream = mesh.GetVertexAttributeStream(VertexAttribute.Position);
-            int stride = mesh.GetVertexBufferStride(stream) / sizeof(float);
-            int offset = mesh.GetVertexAttributeOffset(VertexAttribute.Position) / sizeof(float);
+            int stride = mesh.GetVertexBufferStride(stream);
+            int offset = mesh.GetVertexAttributeOffset(VertexAttribute.Position);
+            if (stride % sizeof(float) != 0 || offset % sizeof(float) != 0 ||
+                offset < 0 || offset + 3 * sizeof(float) > stride)
+                throw new InvalidOperationException("Unsupported bark vertex layout.");
+            stride /= sizeof(float);
+            offset /= sizeof(float);
+            if (part >= mesh.subMeshCount || mesh.GetTopology(part) != MeshTopology.Triangles)
+                throw new InvalidOperationException("Missing bark triangles.");
             using var vertices = mesh.GetVertexBuffer(stream);
             using var triangles = mesh.GetIndexBuffer();
             var positions = AsyncGPUReadback.Request(vertices);
             var faces = AsyncGPUReadback.Request(triangles);
             positions.WaitForCompletion();
             faces.WaitForCompletion();
+            if (positions.hasError || faces.hasError)
+                throw new InvalidOperationException("Bark GPU readback failed.");
             var data = positions.GetData<float>();
             points = new Vector3[mesh.vertexCount];
             for (int i = 0; i < points.Length; i++)
@@ -99,20 +114,50 @@ internal sealed class RackPaintMarks
 
     public GameObject Apply(Transform root, float dbhCm, string mark, Material template)
     {
+        // Painting is optional. A failed model (including any of its LODs)
+        // must leave the walk and the staged mark intact.
+        GameObject paint = null;
+        try
+        {
+            if (!SystemInfo.supportsAsyncGPUReadback)
+                return Skip("GPU readback is unsupported.");
+            paint = new GameObject("Bark paint");
+            paint.transform.SetParent(root, false);
+            Fit(paint.transform, root, dbhCm, mark, template);
+            if (paint.transform.childCount == 0)
+                throw new InvalidOperationException("No bark renderer found.");
+            return paint;
+        }
+        catch (Exception error)
+        {
+            if (paint) Remove(paint);
+            return Skip(error.Message);
+        }
+    }
+
+    GameObject Skip(string reason)
+    {
+        if (reportedFailures.Add(reason))
+            Debug.LogWarning($"Skipping bark paint. {reason} The tree mark still applies.");
+        return null;
+    }
+
+    void Fit(Transform paint, Transform root, float dbhCm, string mark, Material template)
+    {
         bool triangle = mark == "HabitatTree";
         float height = triangle ? 1.5f : 2f;
         int repeats = triangle && dbhCm < 30 ? 3 : 4;
-        var paint = new GameObject("Bark paint");
-        paint.transform.SetParent(root, false);
         foreach (var filter in root.GetComponentsInChildren<MeshFilter>())
         {
             var wood = filter.GetComponent<MeshRenderer>();
-            if (!wood) continue;
+            if (!wood) throw new InvalidOperationException("Missing mesh renderer.");
             var materials = wood.sharedMaterials;
             int part = filter.name == "Trunk" || filter.name == "Cylinder" ? 0 :
                 System.Array.FindIndex(materials, m => m && (m.name == "BeechBark" || m.name == "OakBark"));
             if (part < 0) continue;
 
+            if (!filter.sharedMesh || part >= materials.Length || !materials[part])
+                throw new InvalidOperationException("Missing bark mesh or material.");
             var key = (filter.sharedMesh, part);
             if (!surfaces.TryGetValue(key, out var bark))
                 surfaces.Add(key, bark = new Bark(filter.sharedMesh, part, materials[part].name is "BeechBark" or "OakBark"));
@@ -120,16 +165,15 @@ internal sealed class RackPaintMarks
             wood.GetPropertyBlock(style);
             float fit = filter.name == "Trunk" ? style.GetVector("_TreeData").x : 1f;
             var mesh = Patch(bark, root.worldToLocalMatrix * filter.transform.localToWorldMatrix, fit, height, repeats);
-            if (!mesh) continue;
+            if (!mesh) throw new InvalidOperationException("No trunk surface at marking height.");
             var patch = new GameObject(mark);
-            patch.transform.SetParent(paint.transform, false);
+            patch.transform.SetParent(paint, false);
             patch.AddComponent<MeshFilter>().sharedMesh = mesh;
             var display = patch.AddComponent<MeshRenderer>();
             display.shadowCastingMode = ShadowCastingMode.Off;
             display.sharedMaterial = Pigment(mark, template);
             MatchLod(wood, display);
         }
-        return paint;
     }
 
     // Some older models swap trunks at distance. Swap the matching patch too.
