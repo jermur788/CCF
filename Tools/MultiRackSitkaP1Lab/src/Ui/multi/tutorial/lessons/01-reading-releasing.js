@@ -308,7 +308,7 @@ export const STAGE_2 = Object.freeze({
       kind: 'action',
       prompt: 'Give your crowded Crop Trees a follow-up release.',
       note: 'Check both racks. Where a crown is crowded again, tick one or two rivals in the Tree tab and press Spacebar to add them to the Fell plan. Leave crowns with plenty of room alone.\n\nYou can turn Show Crop Candidates back on in Overlays. It’s only a guide. It can flag standalone candidates and existing Crop Trees. Check the rivals to see which crowns are under pressure again. You can still mark a Crop Tree in an open gap even if it has no halo.',
-      how: 'With candidates off, press Tab for marked Crop Trees. With Show Crop Candidates on, Tab visits unmarked candidates. Press C or right-click to retain a new Crop Tree.\n\nPress 1 to 5 to tick rivals, then Spacebar to add them. Press Q or E to switch racks. Z undoes your last mark.',
+      how: 'With candidates off, press Tab for marked Crop Trees. With Show Crop Candidates on, Tab visits unmarked candidates. Press C or right-click to retain a new Crop Tree.\n\nPress 1 to 5 to tick rivals, then Spacebar to add them. Press Q or E to switch racks. Z undoes your last mark.\n\nTo carry a Rack 1 release across to Rack 2, open the Extend tab on the right.',
       why: 'Releasing the crowded Crop Trees again keeps their crowns growing, and a light second thinning builds a wind-firm stand, because each Crop Tree grows a wider crown and a sturdier stem as its rivals go.',
       // Counts from the stage's first step, so rivals queued (or executed) on the earlier steps count too. The Crop Tree count
       // is whole-woodland and only needs one: any framework from Year 0 meets it, so no new Crop Tree is required.
@@ -320,6 +320,8 @@ export const STAGE_2 = Object.freeze({
       explainId: 'work-plan-gate',
       howTopic: 'crown-thinning',
       ringWhileSelecting: true,
+      // Playtest 2026-12-17: Extend stays available in Stage 2 (panels/work-plan.js extendTreatmentAvailable reads this flag).
+      extendTreatment: true,
     }),
     Object.freeze({
       id: 'execute',
@@ -334,6 +336,7 @@ export const STAGE_2 = Object.freeze({
       progress: Object.freeze({ kind: 'planExecution', params: GUARDRAIL }),
       spotlight: 'follow-up',
       showMe: Object.freeze({ pane: 'plan' }),
+      extendTreatment: true,
       explainId: 'work-plan-gate',
     }),
     Object.freeze({

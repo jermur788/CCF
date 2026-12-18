@@ -337,6 +337,21 @@ export function classifyFocus(path) {
   };
 }
 
+// Playtest fixes 2026-12-17: which focused field keeps Tab for itself. Text boxes, text areas, selects and editable text do,
+// so a player typing a tree number can Tab on as usual. A checkbox, radio button, slider or button-like input does not:
+// after a click on a competitor's tick box, focus comes back to that box when the panel redraws, and Tab must still step
+// through the trees instead of walking into the panel.
+//   field: { tag: lower-case local name of the field, type: its type attribute (inputs only), editable: isContentEditable }
+const NON_TEXT_INPUT_TYPES = Object.freeze(['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color', 'file', 'image']);
+export function keepsTabForTyping(field) {
+  const f = field || {};
+  if (f.editable) return true;
+  const tag = String(f.tag || '').toLowerCase();
+  if (tag === 'textarea' || tag === 'select' || tag === 'option') return true;
+  if (tag !== 'input') return false;
+  return !NON_TEXT_INPUT_TYPES.includes(String(f.type || 'text').toLowerCase());
+}
+
 // Whether a key press is a Tab / Shift+Tab the map should take (and so preventDefault). Everything that is not clearly "the
 // player is on the map and Tab will do something" keeps normal browser focus navigation, so Tab can never trap keyboard users
 // in a dialog, a form or a control group, and a Tab is never swallowed without visible effect.

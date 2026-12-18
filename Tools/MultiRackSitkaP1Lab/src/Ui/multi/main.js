@@ -4,7 +4,7 @@
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
-import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
+import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
 import { returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
 import { askLoad, askRecover, jsonCall, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
@@ -22,7 +22,7 @@ import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, rende
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, competitorTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
-import { renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, renderRack, renderExtendTreatment, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
+import { renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, renderRack, renderExtendTreatment, extendTreatmentAvailable, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
@@ -1285,7 +1285,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
         startMenuOpen: isStartMenuOpen(),
         historyOpen: Boolean(state.historyOpen),
         inspection: Boolean(state.inspection),
-        typingContext: isTypingContext(event.target),
+        typingContext: isTextEntryContext(event.target),
         ...focus,
         mapFocusFromPress: Boolean(mapPressFocus && mapPressFocus.contains(document.activeElement)),
         mapReady,
@@ -1355,7 +1355,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       standReady: Boolean(standViewAvailable && state.view && state.woodlandChosen),
       blocked: Boolean(event.ctrlKey || event.metaKey || event.altKey || isEncyclopediaOpen() ||
         isStartMenuOpen() || state.inspection || state.historyOpen || document.querySelector(TAB_DIALOG_SELECTOR) ||
-        isTypingContext(event.target)),
+        isTextEntryContext(event.target)),
       focus: candidateTabFocus(),
     });
   }
@@ -2511,6 +2511,9 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
     tutorialAfterRender(state);
     syncTutorialDock();
+    // Playtest fixes 2026-12-17: the step card drawn just above decides whether a guided lesson may use Extend (its
+    // data-tutorial-extend flag), so the Extend tab follows that card in this same render, not one render later.
+    if (byId('extend-tab').disabled === extendTreatmentAvailable()) renderExtendTreatment();
     if (focusKey) {
       const again = document.querySelector('[data-focus-key="' + CSS.escape(focusKey) + '"]');
       if (again && again !== document.activeElement) again.focus({ preventScroll: Boolean(tabScroll) });
@@ -3328,6 +3331,17 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     return Boolean(target.closest && target.closest('input, textarea, select, [contenteditable]'));
   }
 
+  // Playtest fixes 2026-12-17: for Tab only, a focused tick box, radio button or slider is not typing (candidate-cycling.js
+  // keepsTabForTyping), so Tab keeps stepping through the trees after a click on a competitor's tick box. Every other key
+  // still treats them as form controls (Space ticks the box).
+  function isTextEntryContext(target) {
+    if (!isTypingContext(target)) return false;
+    if (target.isContentEditable) return true;
+    const field = target.closest ? target.closest('input, textarea, select, [contenteditable]') : target;
+    return keepsTabForTyping({ tag: field && field.localName, type: field && field.getAttribute ? field.getAttribute('type') : null,
+      editable: Boolean(field && field.isContentEditable) });
+  }
+
   async function toggleSingleLaneMode() {
     if (!state.view || state.busy || state.batch || state.queueRunning) return;
     if (allAreas().length < 2) {
@@ -3554,7 +3568,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       }
       if (event.key === ' ' && event.target.matches('button, input[type="checkbox"]')) return;
       if (/^(Arrow|Home|End|Page)/.test(event.key)) return;
-    } else if (isTypingContext(event.target)) return;
+    } else if (isTypingContext(event.target) && !(event.key === 'Tab' && !isTextEntryContext(event.target))) return;
     if (!state.view || !state.woodlandChosen) return;
 
     const key = event.key;

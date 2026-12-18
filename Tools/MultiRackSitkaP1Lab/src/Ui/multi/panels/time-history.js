@@ -157,7 +157,7 @@ import { showPane } from './work-plan.js';
     openSkipDialog({ kind: 'review', what: 'Skip to review', startYear, targetYear, years, sessionId: state.view.sessionId },
       'Skip to Review: Year ' + startYear + ' → Year ' + targetYear + ' (' + plural(years, 'year', 'years') + ')', {
         // Playtest 2026-12-17: one short line and no small print; Cancel or Skip.
-        text: 'The woodland grows on ' + plural(years, 'year', 'years') + ', one normal year at a time. If something stops it early, you will be told why.',
+        text: 'The woodland moves on ' + plural(years, 'year', 'years') + ', one normal year at a time. If something stops it early, you will be told why.',
         note: '',
         confirm: 'Skip ' + plural(years, 'year', 'years'),
       });
