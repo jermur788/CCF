@@ -8,7 +8,7 @@ using Object = UnityEngine.Object;
 internal sealed class RackPaintMarks
 {
     const float Lift = .003f;
-    const float PatchHeight = .32f;
+    const float PatchHeight = .28f;
     readonly Dictionary<(Mesh, int), Bark> surfaces = new();
     readonly Dictionary<string, Material> paints = new();
 
@@ -123,14 +123,15 @@ internal sealed class RackPaintMarks
         var vertices = new List<Vector3>();
         var uv = new List<Vector2>();
         var faces = new List<int>();
-        void Add(Vector3 p, float reference)
+        // A radial lift can point into the bark on a lean or near a fork.
+        // Average by position so that even split UV seams stay joined.
+        var directions = new Dictionary<Vector3, Vector3>();
+        void Add(Vector3 p, Vector3 normal)
         {
-            var radial = new Vector3(p.x, 0, p.z);
-            // Unwrap across the angular seam within this triangle.
-            float angle = reference + Mathf.DeltaAngle(reference, Mathf.Atan2(p.z, p.x) * Mathf.Rad2Deg);
-            uv.Add(new Vector2(angle * repeats / 360, .5f + (p.y - height) / PatchHeight));
+            directions.TryGetValue(p, out var sum);
+            directions[p] = sum + normal;
             faces.Add(vertices.Count);
-            vertices.Add(p + radial.normalized * Lift);
+            vertices.Add(p);
         }
 
         var indices = bark.indices;
@@ -141,17 +142,32 @@ internal sealed class RackPaintMarks
             var c = Fitted(indices[i + 2]);
             if (Mathf.Min(a.y, Mathf.Min(b.y, c.y)) > height + PatchHeight / 2 ||
                 Mathf.Max(a.y, Mathf.Max(b.y, c.y)) < height - PatchHeight / 2) continue;
-            float reference = Mathf.Atan2(a.z, a.x) * Mathf.Rad2Deg;
-            Add(a, reference);
-            Add(b, reference);
-            Add(c, reference);
+            Vector3 normal = Vector3.Cross(b - a, c - a).normalized;
+            Add(a, normal);
+            Add(b, normal);
+            Add(c, normal);
         }
         if (vertices.Count == 0) return null;
+
+        var normals = new List<Vector3>();
+        float reference = 0;
+        for (int i = 0; i < vertices.Count; i++)
+        {
+            Vector3 p = vertices[i];
+            float angle = Mathf.Atan2(p.z, p.x) * Mathf.Rad2Deg;
+            // Keep each triangle continuous where the angle wraps around.
+            if (i % 3 == 0) reference = angle;
+            angle = reference + Mathf.DeltaAngle(reference, angle);
+            uv.Add(new Vector2(angle * repeats / 360, .5f + (p.y - height) / PatchHeight));
+            Vector3 outward = directions[p].normalized;
+            normals.Add(outward);
+            vertices[i] = p + outward * Lift;
+        }
         var mesh = new Mesh { name = "Fitted bark paint" };
         mesh.SetVertices(vertices);
         mesh.SetUVs(0, uv);
         mesh.SetTriangles(faces, 0);
-        mesh.RecalculateNormals();
+        mesh.SetNormals(normals);
         return mesh;
     }
 
@@ -189,7 +205,8 @@ internal sealed class RackPaintMarks
         };
         Vector2 left = new(-.35f, -.31f), right = new(.35f, -.31f), peak = new(0, .34f);
         var pixels = new Color32[size * size];
-        for (int y = 0; y < size; y++)
+        // Leave a clear border for the clamp and distant mip levels.
+        for (int y = 5; y < size - 5; y++)
         for (int x = 0; x < size; x++)
         {
             Vector2 p = new Vector2(x, y) / size - Vector2.one * .5f;
