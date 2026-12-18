@@ -79,7 +79,12 @@ async function audit(p) {
       const gatewayClear = entrance.stemsInside === 0 && layout.trees.every(t=>
         Math.abs(t.zM - a.gateway.centre.y) >= entrance.clearWidthM/2 + 0.5 || t.xM>=0 || t.xM <= -(layout.perimeter.offsetM+4));
       const gate = d.surround.perimeterHedge.entrance, strip = a.extractionCorridors[a.gateway.corridorIndex];
-      return { outside, gatewayClear, species: d.species.map(t=>t.speciesId).sort(), paths:d.species.map(t=>t.renderPath),
+      const bankPoints = layout.hedgerowBanks.runs.filter(r => r.group === 'perimeter').flatMap(r => r.line);
+      const wrapped = a.rackEnds.every(r => r.west && r.east && bankPoints.some(([x,z]) => x < 0 && Math.abs(z-r.west.y) < 2) &&
+        bankPoints.some(([x,z]) => x > a.widthM && Math.abs(z-r.east.y) < 2)) &&
+        bankPoints.some(([x,z]) => z < 0 && Math.abs(x-a.widthM/2) < 2) &&
+        bankPoints.some(([x,z]) => z > a.lengthM && Math.abs(x-a.widthM/2) < 2);
+      return { outside, gatewayClear, wrapped, species: d.species.map(t=>t.speciesId).sort(), paths:d.species.map(t=>t.renderPath),
         racks:s.view.areas.length, money:s.economyEnabled, strips:d.surround.rackStrips,
         aligned:gate.axis.x === -1 && gate.axis.z === 0 && gate.centre.xM < 0 && gate.centre.zM === a.gateway.centre.y &&
           gate.rackEnd.xM === 0 && gate.rackEnd.zM === gate.centre.zM &&
@@ -94,6 +99,7 @@ async function audit(p) {
     check(result.racks === racks && result.money === money && JSON.stringify(result.species) === JSON.stringify(index < 0 ? [...species].sort() : [species[index]]) &&
       !result.paths.includes('hidden'), (species[index] || 'six-species mix') + ' rendered, Money ' + money);
     check(result.strips?.strips === racks - 1 && result.strips.entranceCorridor && result.gatewayClear && result.clear && result.aligned && previewAligned, racks + ' racks clear and gate aligned');
+    check(result.wrapped, 'perimeter bank at both ends of every rack and on north and south edges');
     check(result.outside && result.drawn && result.trees.hawthorn > 0 && result.bank.floatMaxM === 0 && result.bank.buryMaxM <= result.bank.skirtDepthM, 'grounded banks and hawthorn');
     check(await fits(), 'page fits');
     if (index < 0 || racks !== 3) await shot(racks + '-racks');

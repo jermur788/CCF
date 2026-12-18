@@ -55,6 +55,9 @@ export const SURROUND_DIMENSIONS = Object.freeze({
   textureSize: 512,
 });
 
+// Maximum distance of a perimeter tree from the woodland, also used to clear the access road.
+const MAX_STANDARD_OFFSET_M = 8.2;
+
 // Woodland entrance (playtest fix, view25d-playtest-fixes-20261205), used only when the caller passes the central rack line
 // (deriveSurroundLayout options.entrance): a clean opening in the perimeter hedge exactly where a straight grey crushed-stone
 // access road from the farm lane meets the woodland, in line with the central extraction rack. clearWidthM is the clear
@@ -592,7 +595,7 @@ function collinear(line) {
 
 // Woodland entrance: the central rack end nearer the farm lane is joined to the lane by a grey crushed-stone access road. The
 // road leaves the woodland straight out along the rack line (so the entrance is in line with the central rack) to a contour
-// SURROUND_ENTRANCE.roadContourOffsetM outside the stand, then reaches the lane by a straight southward drop when that drop
+// outside the bank, then reaches the lane by a straight southward drop when that drop
 // stays clear of the stand, or by following the contour round the outside first (never crossing the woodland). Where the
 // road crosses the perimeter hedge line, every perimeter plant whose plan outline reaches into the opening is removed and one
 // round, slightly lower plant closes each side, its nominal outline ending exactly at half the clear width (tidy rounded
@@ -674,7 +677,12 @@ function deriveEntrance(fp, hedgeLines, perimeter, laneZ, spec, dims) {
   // road contour round the outside of the woodland (shorter way first) to the first point whose drop is clear. So the
   // approach never crosses the stand, whatever the footprint's shape.
   const halfRoad = roadWidthSpecM / 2;
-  const roadLoops = contourLines(fp, E.roadContourOffsetM, 1.0);
+  // A west approach turns south alongside the bank. Leave space for the bank at its
+  // outermost tree, including the end overhang, so only the gateway cuts the hedge.
+  const turnOffsetM = spec.westGate
+    ? MAX_STANDARD_OFFSET_M + HB.planHalfWidthM + HB.overhangM + halfRoad + HB.roadSideMarginM
+    : E.roadContourOffsetM;
+  const roadLoops = contourLines(fp, turnOffsetM, 1.0);
   const dropClear = (x, z) => {
     const zl = laneZ(x);
     if (!(zl < z)) return true; // already at (or past) the lane
@@ -976,7 +984,6 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
   // Clearance uses the conservative drawn radial envelope (crownEnvelopeM * h / refHeightM) plus a small explicit
   // safety margin so no twig or leaf card ever enters innerClearanceM (1.0 m); sx stays the manifest crown width.
   const ENVELOPE_SAFETY_MARGIN_M = 0.15;
-  const MAX_STANDARD_OFFSET_M = 8.2;
   const BEECH_MODELS = ['beech-01', 'beech-02', 'beech-03'];
   const hawthorns = ['hawthorn-01', 'hawthorn-02', 'hawthorn-03'];
   const pickHawthorn = (k, salt) => hawthorns[Math.floor(hash2(k, salt, 317) * hawthorns.length)];
