@@ -5,9 +5,11 @@ This copy is unsigned. Check its source before opening it.
 Unpack the whole folder, keep the folders together and open CCFSimulator.exe.
 
 The simulator opens straight away and fills the screen. Press F11 to switch
-between full screen and a normal window. Press Alt+F4 to close it. The map
-needs Microsoft Edge WebView2 Runtime, which Windows 11 includes. If it can’t
-open or stops, a message explains why. Choose Reopen the map to try again.
+between full screen and a normal window. To close it, choose Quit on the
+Starting Menu or Quit the game in Settings, or press Alt+F4. If you have
+unsaved work, it asks first. The map needs Microsoft Edge WebView2 Runtime,
+which Windows 11 includes. If it can’t open or stops, a message explains why.
+Choose Reopen the map to try again.
 
 Enter the 3D woodland from inside the simulator: choose Walk This Rack in 3D
 in Scenario 1, or in a woodland you made yourself. The walk opens in its own
