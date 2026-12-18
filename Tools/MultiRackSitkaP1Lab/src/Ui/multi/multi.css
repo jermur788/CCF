@@ -2131,6 +2131,12 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
     align-self: flex-start; margin-left: max(var(--pop-clear), calc((100% - var(--pop-w)) / 2));
     max-width: calc(100% + var(--s2-gap) - var(--pop-clear) - var(--s2-minimap-w) - var(--s2-card-gap));
   }
+  /* Repair round 1 (B3): the 2.5D display toolbar (#view25d-tools: Active Rack, Reduce crown opacity, Overhead) stays
+     centred where that clears the tools rail and tutorial card, and otherwise slides right until its left edge starts just
+     past them, the same edge the cards above use. At 1280 x 720 (and 150% scaling) it used to sit over the card's text.
+     translate's percentage is the toolbar's own width and 50cqw half the pop-up column's, so no width is hard-coded. */
+  .ov-foot-pops { container-type: inline-size; }
+  .ov-foot-pops > .view25d-tools { translate: max(0px, calc(var(--s2-rail-w) + 2 * var(--s2-card-gap) + var(--s2-card-w) - 50cqw + 50%)) 0; }
 }
 /* Review R10: below 1152 px the band between the tutorial card and the right-hand panel is too narrow for a card and the
    mini-map side by side (the cards fell to 128 px at 1024 and clipped their labels). While a card is open the mini-map steps
