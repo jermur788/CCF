@@ -25,8 +25,8 @@ async function key(p, name) {
 async function run(p, pass) {
   const shot = name => p.shot(join(out, p.tag + '-' + name + '.png'));
   await p.wait("document.getElementById('intro-screen').open");
-  for (let i = 0; i < 3; i++) await p.click('[data-intro-page="' + i + '"] [data-intro-next]');
-  await p.click('[data-intro-page="3"] [data-intro-begin]');
+  for (let i = 0; i < 2; i++) await p.click('[data-intro-page="' + i + '"] [data-intro-next]');
+  await p.click('[data-intro-page="2"] [data-intro-begin]');
   await p.wait(store('s.view && !s.busy'), 'start menu ready');
   await pause(900);
   await p.click('#woodland-open');
@@ -34,7 +34,7 @@ async function run(p, pass) {
   await p.click('#demo1-create');
   await p.wait(store('m.isScenarioOneReplica() && !s.busy'), 'free play', 90000);
   await p.wait(marks('Boolean(d?.mounted && d.camera)'), 'stand mounted', 90000);
-  await pause(550);
+  await p.wait("!document.querySelector('.view25d-veil')", 'uncovered replica', 60000);
   const select = async id => {
     await p.click(pane('tree'));
     await p.click('#quick-id');
@@ -87,7 +87,7 @@ async function run(p, pass) {
           shields:shields.map(g=>[g.dataset.shield,g.querySelector('path').getAttribute('stroke'),g.textContent]),
           stroke:+stem.getAttribute('stroke-width'), ordered:parts.every((el,i)=>!i ||
             el.getBoundingClientRect().left>parts[i-1].getBoundingClientRect().right),
-          shown:node.contains(hit)&&r.height===26&&r.top>0&&r.bottom<innerHeight,
+          shown:node.contains(hit)&&r.height===${surface === map ? 20 : 26}&&r.top>0&&r.bottom<innerHeight,
           box:[r.left,r.top,r.right,r.bottom]};
       })`);
       assert.deepEqual(tags.map(t=>t.rank), ranks);
@@ -120,6 +120,9 @@ async function run(p, pass) {
     return live;
   };
   const overhead = async () => {
+    // T preserves zoom. Use a working scale at which all five tree anchors have room for a tag.
+    await p.click('#zoom-fit');
+    for (let i = 0; i < 6; i++) await p.click('#zoom-in');
     await key(p, 't');
     await p.wait(marks('d.camera.overhead && !d.camera.snap.animating && d.camera.elevationDeg > 89.9'), 'Overhead T');
     await p.wait("document.querySelectorAll('.field-tags button').length===5", 'five map tags');
@@ -201,6 +204,11 @@ async function run(p, pass) {
     await draft([]);
   }
   pass('retained C and H shields, greyscale captures and protected drafts');
+  // Extend now auto-previews on entry. Supply a real sample release after testing the protected marks.
+  await p.click(at(map, 3));
+  await draft([3]);
+  await p.click('#add-button');
+  await p.wait(store(`s.view.pending.length === 1 && s.view.pending[0].treeId === ${JSON.stringify(retained[2].id)} && !s.busy`), 'sample release');
   await p.click(pane('rack'));
   await layout();
   assert.equal(await p.js("document.querySelectorAll('#rack-selector button').length"), 2);
