@@ -1,0 +1,19 @@
+## included-assets.txt
+488:Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningLandscape.png
+489:Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningTitle.png
+## resources.assets (case-insensitive byte counts)
+ccfopeninglandscape 2
+ccfopeningtitle 2
+## Assembly-CSharp.dll (UTF-16LE and UTF-8)
+CcfOpeningLandscape utf16 0 utf8 0
+CcfOpeningTitle utf16 2 utf8 0
+## git grep (source 4c5d246)
+4c5d2467c:Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningLandscape.png.meta:2:guid: 0c293b7c9049b4368ab0272bc845dfae
+4c5d2467c:Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningLandscape.png.meta:7:    second: CcfOpeningLandscape_0
+4c5d2467c:Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningLandscape.png.meta:105:      name: CcfOpeningLandscape_0
+4c5d2467c:Tools/Build/S1B/compose_opening.sh:7:magick "$art/CcfOpeningLandscape.png" \
+## title GUID users
+guid: 8dee801396634ef2b0233b1ade2d01ac
+Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningTitle.png.meta:2:guid: 8dee801396634ef2b0233b1ade2d01ac
+ProjectSettings/ProjectSettings.asset:807:  splashScreenBackgroundSourceLandscape: {fileID: 21300000, guid: 8dee801396634ef2b0233b1ade2d01ac, type: 3}
+Assets/ForestPrototype/UI/StandaloneSessionMenu.Walk.cs:9:    private const string OpeningPicture = "CcfOpeningTitle";

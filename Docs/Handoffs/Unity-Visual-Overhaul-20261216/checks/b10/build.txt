@@ -1,26 +1,27 @@
-Editor build of B09 (8e17753, L30) and of the build source (4c5d246, L34): 0 errors, 90 distinct project C# warnings each, added 0 removed 0
+Repair 1 build source 3daea9204de2598168f05d3a993af18bd0d46c20
 
-Linux proof build CCF-S1-20261217-L34-4c5d246
-S1B_LINUX_BUILD_PASS, privacy hits 0, no package or source drift
+Editor build of B09 (8e17753, L30) and of the first B10 source (4c5d246, L34): 0 errors, 90 distinct project C# warnings each, added 0 removed 0
+Linux proof build CCF-S1-20261217-L35-3daea92: S1B_LINUX_BUILD_PASS, 0 errors, only Editor scripts recompiled (5 warnings, all among B09's 90), privacy hits 0, no package or source drift
 
 Windows
-CCF-S1-20261217-B10-4c5d246 4c5d2467cf6443d8440246c04e3336abf8f717ff
-ZIP SHA-256 9212a0b4a6ba002c031da82c69f1978476d636bfb24baf81d6f74663a97816ce
-ZIP bytes 618909643
-Succeeded | Errors: 0 | Warnings: 209 | Bytes: 1338982892 | Seconds: 199.735589
+CCF-S1-20261217-B10-3daea92 3daea9204de2598168f05d3a993af18bd0d46c20
+ZIP SHA-256 cfc5862892570f0e2f0fc213767c8f6f7dadc8d0ef595a35208f4867dee9d4df
+ZIP bytes 615906142
+Succeeded | Errors: 0 | Warnings: 209 | Bytes: 1335295436 | Seconds: 214.529313
 Verified 156 files, including 73 managed assemblies
 Privacy hits: 0
 WOODLAND_WINDOWS_ARCHIVE_PASS
+Archive check run with the full Git identity, dropping only the generic words CCF and agent
+Opening images in the Player: CcfOpeningTitle.png only (enforced by the archive check)
 libonigwrap.dll or DontShip entries in the ZIP: 0
 Test probe strings in the Windows game assembly: 0
-ZIP file list: identical to B09 36a5103 (157 entries)
-Packed assets against B09: adds the two shelter prefabs, two shelter meshes, wood colour and normal maps, ShelterWood.mat, RackSaplings.cs and one Input System package script. No other image
-Opening images in the build report: CcfOpeningLandscape.png and CcfOpeningTitle.png only
-Extended scan of the unpacked ZIP with extra host, account, drive and Windows-profile terms: 0 hits
+ZIP file list: identical to the first B10 ZIP and to B09 36a5103 (157 entries)
+Extended scan, unpacked ZIP CCF-S1-20261217-B10-3daea92, 156 payload files
+Dropped only the generic Git tokens: 3 | account terms kept (full Git name, login, email local part): 3 | extra host/name/drive/Windows-profile terms: 11 | plus Unity IDs, path terms and scanner roots
+Privacy hits: 0
 
 test_build_windows.py: ALL 185 CHECKS PASS
 test_build_linux.py: ALL 53 CHECKS PASS
 privacy_selftest.py: exit 0, output identical to checks/b08/privacy.txt
 
-The build, archive check and both test suites ran with the Git name and email replaced for those processes only.
-See B10.md, Decisions to review.
+The first B10 ZIP, CCF-S1-20261217-B10-4c5d246 (SHA-256 9212a0b4a6ba002c031da82c69f1978476d636bfb24baf81d6f74663a97816ce), is superseded and kept with the verification records.

@@ -1,0 +1,30 @@
+## included-assets.txt
+488:Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningTitle.png
+## resources.assets (case-insensitive byte counts)
+ccfopeninglandscape 0
+ccfopeningtitle 2
+## all packed data files
+ccfopeninglandscape occurrences across CCF_Data: 0
+## Assembly-CSharp.dll
+CcfOpeningLandscape utf16 0 utf8 0
+CcfOpeningTitle utf16 2 utf8 0
+## ZIP file list against the superseded ZIP
+identical
+## packed source list against the superseded ZIP
+488d487
+< Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningLandscape.png
+1937d1935
+< Packages/com.unity.inputsystem/InputSystem/Runtime/Plugins/XInput/XInputControllerWindows.cs
+## probe strings in game assembly
+0
+
+## Tightened archive check (verify_windows_archive.py)
+First B10 ZIP, 4c5d246: exit 1
+ValueError: Unexpected opening images in Player: Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningLandscape.png, Assets/ForestPrototype/Art/WoodlandUpgrade/Splash/Resources/CcfOpeningTitle.png
+Repaired B10 ZIP, 3daea92: exit 0
+Verified 156 files, including 73 managed assemblies
+Privacy hits: 0
+WOODLAND_WINDOWS_ARCHIVE_PASS
+
+## Linux Player L35 (3daea92) packed data
+resources.assets ccfopeninglandscape 0, ccfopeningtitle 2
