@@ -218,12 +218,14 @@ async function main() {
 
     const blank = await evaluate(cdp, "document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true'");
     if (blank) {
-      if (!(await startMenuState(cdp)).open) await clickEl(cdp, '#menu-open');
-      await clickEl(cdp, '#woodland-open');
+      // The Demo 1 menu opens a different picker. Use the full picker for this MA-1 fixture.
+      await waitFor(cdp, "import(new URL('multi/store.js', location.href)).then(m => m.state.view && !m.state.busy)", 'initial view');
+      await evaluate(cdp, "import(new URL('multi/dialogs/woodland.js', location.href)).then(m => m.openWoodlandDialog())");
       await waitFor(cdp, "document.getElementById('woodland-dialog')?.open === true && document.querySelector('input[name=\"woodland-choice\"][value=\"ma-1\"]')", 'MA-1 radio');
-      const radioId = await evaluate(cdp, "document.querySelector('input[name=\"woodland-choice\"][value=\"ma-1\"]').id");
-      await clickEl(cdp, `label[for="${radioId}"]`);
-      if (await evaluate(cdp, "Boolean(document.getElementById('woodland-economy')?.checked)")) await clickEl(cdp, '#woodland-economy');
+      // The reference options are hidden in Demo 1. Dispatch the normal change through the fixture radio.
+      await evaluate(cdp, "document.querySelector('input[name=woodland-choice][value=ma-1]').click()");
+      await evaluate(cdp, "if (document.getElementById('woodland-economy').checked) document.getElementById('woodland-economy').click()");
+      await waitFor(cdp, "document.querySelector('input[name=woodland-choice][value=ma-1]').checked && !document.getElementById('woodland-create').disabled", 'MA-1 preview');
       await clickEl(cdp, '#woodland-create');
       await waitFor(cdp, "Boolean(document.querySelector('#view25d-host canvas')) && !document.documentElement.classList.contains('busy')", 'MA-1 woodland loaded', 40000);
     }
