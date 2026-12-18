@@ -2255,6 +2255,7 @@ export function createView25dRenderer() {
 
   let loading = false;
   let veil = null;
+  let switchingSpecies = false;
   let loadTimer = null;
   let revealFrame = null;
   let gpuFence = null;
@@ -2291,6 +2292,7 @@ export function createView25dRenderer() {
   }
 
   function clearVeil() {
+    switchingSpecies = false;
     stopDeadline();
     if (revealFrame !== null) cancelAnimationFrame(revealFrame);
     revealFrame = null;
@@ -2821,6 +2823,15 @@ export function createView25dRenderer() {
       return;
     }
     for (const name of names) loadInBackground(name);
+    // The first request hides living trees until their textures are ready. Cover only those frames,
+    // including switches during a pending load. Scenery and retry loads can still run unobtrusively.
+    const pending = primitives.assets.pendingPacks;
+    const waiting = pending.size && [...standPacks(lastFrame)].some(name =>
+      (name === 'pine' || name === 'sitka-spruce') && pending.has(name));
+    if (waiting && !switchingSpecies) {
+      showVeil();
+      switchingSpecies = true;
+    }
     updateFrustum();
     rebuildSceneIfNeeded(lastFrame, false);
     // Inspect Stand: the page reads the engine candidate lists when the inspection opens, so they can arrive in a later frame
@@ -2830,6 +2841,10 @@ export function createView25dRenderer() {
       attachInspectionScene();
     }
     drawNow();
+    if (switchingSpecies && !waiting) {
+      switchingSpecies = false;
+      revealWhenDrawn();
+    }
   }
 
   function setSelection(selection, options) {
