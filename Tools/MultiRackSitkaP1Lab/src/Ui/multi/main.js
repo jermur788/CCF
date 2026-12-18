@@ -27,9 +27,9 @@ import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { openingReadSettled } from './intro/intro.js';
-import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, openingWalkPending, restartScenarioOne, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
+import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, openingWalkPending, restartScenarioOne, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, saveSetting } from './store.js';
-import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel } from './store.js';
+import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
   const mapRenderer = assertMapRenderer(createView25dRenderer());
   let standViewStarted = false;
@@ -1765,13 +1765,20 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   }
   // Begin Scenario 1 (or Begin after Restart Scenario 1): the opening veil covers the woodland until the opening 3D walk has
   // opened and closed again, so the 2D map never flashes up first (playtest 2026-12-17).
-  function onBriefingBegin() {
+  // Repair round 2 (owner decision Q4): when Begin would replace the open Scenario 1 woodland and lose its unsaved progress,
+  // it asks in Scenario 1's own words (Cancel first); Cancel keeps the woodland and the Starting Menu as they were.
+  async function onBriefingBegin() {
     const restart = restartChosen;
     restartChosen = false;
+    const discard = restart ? null : scenarioOneBeginDiscard();
+    if (discard && !(await askToConfirm(scenarioOneDiscardQuestion(discard.year)))) return;
     showOpeningVeil();
     closeStartMenu(false);
     if (restart) restartScenarioOne(startOpeningWalk);
-    else beginScenarioOne(startOpeningWalk);
+    else beginScenarioOne(startOpeningWalk, { discardConfirmed: Boolean(discard) });
+  }
+  function scenarioOneDiscardQuestion(year) {
+    return { title: 'Restart Scenario 1?', text: 'Your unsaved progress (Year ' + year + ') will be lost.', confirm: 'Restart Scenario 1' };
   }
 
   // ---- Playtest fixes 2026-12-17: one confirmation dialog, Quit, Restart Scenario 1, no phantom Continue, opening veil ------
@@ -1811,24 +1818,44 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // Repair round 1 (B1): the page's copy of the unsaved-work flag can be out of date (a reply that leaves it out keeps the
   // older value), and the desktop app does not ask again once the page has. So Quit asks the page server first, and asks the
   // player whenever the server says there is unsaved work or cannot say.
+  // Repair round 2 (F1): the check is bounded (QUIT_CHECK_MS covers the headers and the body), a newer Quit cancels an older
+  // check, and a reply counts only for the Quit that asked and only if the woodland is still the one it described (the same
+  // session and revisions: any mark, plan change or year step changes them). A superseded reply is dropped. A reply about an
+  // older woodland never closes the app: Quit asks instead if the Starting Menu is still open, and otherwise does nothing.
+  // A timeout or failure also asks. The reply never writes the page's own unsaved-work flag.
+  const QUIT_CHECK_MS = 5000;
+  let quitCheck = null; // { id, controller } of the Quit whose check is in flight
+  let quitCheckSerial = 0;
   async function unsavedProgressNow() {
-    const outcome = await jsonCall('api/multi/woodland/options', 'GET');
-    const current = outcome.kind === 'ok' && outcome.payload ? outcome.payload.current : null;
-    if (!current || typeof current.hasUnsavedProgress !== 'boolean') return null;
-    state.hasUnsavedProgress = current.hasUnsavedProgress;
-    return current.hasUnsavedProgress;
+    if (quitCheck) quitCheck.controller.abort();
+    const check = { id: ++quitCheckSerial, controller: new AbortController() };
+    quitCheck = check;
+    const fenceBefore = JSON.stringify(currentFence());
+    const timer = window.setTimeout(() => check.controller.abort(), QUIT_CHECK_MS);
+    let serverUnsaved = null;
+    try {
+      const response = await fetch('api/multi/woodland/options', { method: 'GET', cache: 'no-store', credentials: 'omit',
+        redirect: 'error', signal: check.controller.signal });
+      const payload = response.ok ? await response.json() : null;
+      const current = payload && payload.current;
+      if (current && typeof current.hasUnsavedProgress === 'boolean') serverUnsaved = current.hasUnsavedProgress;
+    } catch { serverUnsaved = null; } finally { window.clearTimeout(timer); }
+    const superseded = quitCheck !== check;
+    if (!superseded) quitCheck = null;
+    return { superseded, woodlandChanged: JSON.stringify(currentFence()) !== fenceBefore, busy: Boolean(state.busy),
+      menuOpen: isStartMenuOpen(), serverUnsaved, pageUnsaved: state.hasUnsavedProgress === true };
   }
-  let quitting = false;
   async function onQuitClick() {
     const host = desktopHost();
-    if (!host || quitting) return;
-    quitting = true;
-    let unsaved;
-    try { unsaved = await unsavedProgressNow(); } finally { quitting = false; }
-    if (unsaved !== false) {
+    if (!host) return;
+    const facts = await unsavedProgressNow();
+    const decision = quitDecision(facts);
+    if (decision === 'drop') return;
+    if (decision === 'ask') {
+      const known = facts.serverUnsaved === true || facts.pageUnsaved;
       const quit = await askToConfirm({
         title: 'Quit without saving?',
-        text: (unsaved ? 'This woodland has changes that are not saved.' : 'The simulator could not check for unsaved changes.') +
+        text: (known ? 'This woodland has changes that are not saved.' : 'The simulator could not check for unsaved changes.') +
           ' Quitting now loses them. To keep them, choose Keep playing, then save from Load Saved Woodland on the Starting Menu.',
         confirm: 'Quit without saving', cancel: 'Keep playing',
       });
@@ -1841,13 +1868,11 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // the opening walk. Back on the briefing changes nothing.
   let restartChosen = false;
   async function onRestartScenarioOne() {
-    const unsaved = state.hasUnsavedProgress === true;
-    const restart = await askToConfirm({
+    const unsaved = state.hasUnsavedProgress === true && state.view && state.view.source;
+    const restart = await askToConfirm(unsaved ? scenarioOneDiscardQuestion(state.view.source.ecologicalYear) : {
       title: 'Restart Scenario 1?',
-      text: 'Scenario 1 starts again from Stage 1 on a fresh woodland, with its briefing and the opening look round in 3D. ' +
-        'Your Scenario 1 progress' + (unsaved ? ' and the unsaved changes in the open woodland' : '') +
-        ' will be lost when you choose Begin Scenario 1. Saved games are not changed.',
-      confirm: 'Restart Scenario 1', cancel: 'Keep playing',
+      text: 'Scenario 1 starts again from Stage 1 on a fresh woodland. Saved games are not changed.',
+      confirm: 'Restart Scenario 1',
     });
     if (!restart) return;
     restartChosen = true;

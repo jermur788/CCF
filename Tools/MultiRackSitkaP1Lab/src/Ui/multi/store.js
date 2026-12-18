@@ -254,6 +254,16 @@
   export function isPageZoomWheel(event) {
     return Boolean(event && event.ctrlKey);
   }
+  // Quit (playtest repair round 2, F1). What one Quit click does once its unsaved-work check has settled. 'drop': a newer Quit
+  // took over, or the woodland changed and the player has left the Starting Menu. 'ask': anything uncertain (no answer,
+  // a timeout, a changed woodland while the menu is open, a busy page, or unsaved work on either side). 'quit': only when the
+  // server answered for this woodland that nothing is unsaved and the page agrees. Pure.
+  export function quitDecision({ superseded, woodlandChanged, busy, menuOpen, serverUnsaved, pageUnsaved }) {
+    if (superseded) return 'drop';
+    if (woodlandChanged) return menuOpen ? 'ask' : 'drop';
+    if (busy || serverUnsaved !== false || pageUnsaved === true) return 'ask';
+    return 'quit';
+  }
   const STAND_INSPECTION_ROWS = Object.freeze(['Middle-click', 'I']);
   function withoutStandInspection(rows) {
     if (STAND_INSPECTION_ENABLED) return rows;

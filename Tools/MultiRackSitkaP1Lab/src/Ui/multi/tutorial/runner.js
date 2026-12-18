@@ -1480,8 +1480,11 @@ export function scenarioOneMenuState() {
 }
 // Starts the stage the Scenario 1 button names. Replay clears only the five Scenario 1 stage records (the Woodland Builder
 // unlock is kept in its own storage key, so it stays) and starts Stage 1 again on a fresh starter woodland.
-export function chooseScenarioOne() {
+// options.discardConfirmed: the player has already agreed, in the Scenario 1 question main.js asks at Begin (repair round 2,
+// owner decision Q4), to lose the open Scenario 1 woodland's unsaved progress, so the New Woodland question is not asked again.
+export function chooseScenarioOne(options = {}) {
   if (!progress) return null;
+  const discardConfirmed = options.discardConfirmed === true;
   // The plan is resolved first (Replay -> Stage 1 explicitly).
   const plan = scenarioOnePlan(progress);
   const lesson = lessonById(plan.lessonId);
@@ -1489,7 +1492,7 @@ export function chooseScenarioOne() {
     // Replay: a fresh Year-0 starter through the normal create path, whose unsaved-work guard applies. Nothing in tutorial
     // progress changes until that new starter session exists (completePendingReplay); Cancel leaves everything as it was.
     ui.pendingReplay = Object.freeze({ plan, fromSessionId: state.view ? state.view.sessionId : null });
-    createStarterQuietly({ ...lesson.starter, freshReplay: true });
+    createStarterQuietly({ ...lesson.starter, freshReplay: true, discardConfirmed });
     return plan.lessonId;
   }
   // Start (no stage step done yet) means Stage 1 on a fresh Year-0 woodland: an open starter that has moved on (Repair round
@@ -1498,7 +1501,7 @@ export function chooseScenarioOne() {
   const reusable = !starting || starterWoodlandFresh(state);
   const alreadyStarter = state.view && lesson && reusable && CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter || null });
   const needsStarter = Boolean(lesson && lesson.starter && !alreadyStarter);
-  const starter = needsStarter ? { ...lesson.starter, freshReplay: !reusable } : null;
+  const starter = needsStarter ? { ...lesson.starter, freshReplay: !reusable, discardConfirmed } : null;
   if (needsStarter && state.hasUnsavedProgress === true) {
     // Start / Continue over unsaved work (for example an open Scenario 1 Replica): the create asks before discarding it, so
     // the stage is only started once the new starter session exists, exactly like Replay above. Cancel keeps the open
@@ -1511,9 +1514,28 @@ export function chooseScenarioOne() {
   if (needsStarter) createStarterQuietly(starter);
   return plan.lessonId;
 }
-// The open woodland is still at its very start: Year 0 with nothing unsaved (a mark, a plan or a skipped year all count).
+// The open woodland is untouched since it was made (repair round 2, F2): Year 0, every engine revision still at its starting
+// value of 0 (a year step raises annualRevision, an executed plan workRevision, and any mark or plan change
+// planStateRevision), no pending or approved work, no history events, and nothing unsaved. A woodland edited and then saved
+// is not fresh, so Start never reuses it as if it were.
 export function starterWoodlandFresh(st) {
-  return Boolean(st && st.view && st.view.source && st.view.source.ecologicalYear === 0) && st.hasUnsavedProgress !== true;
+  const view = st && st.view;
+  const source = view && view.source;
+  if (!source || source.ecologicalYear !== 0 || st.hasUnsavedProgress === true) return false;
+  return source.annualRevision === 0 && source.workRevision === 0 && view.planStateRevision === 0 &&
+    Array.isArray(view.pending) && view.pending.length === 0 && !view.approved &&
+    (!Array.isArray(view.events) || view.events.length === 0);
+}
+// Begin over unsaved Scenario 1 progress (repair round 2, owner decision Q4): the year the player would lose when Begin
+// replaces the open Scenario 1 starter woodland with a fresh one; null when Begin keeps it, nothing is unsaved, or the open
+// woodland is not Scenario 1's own (then the New Woodland question still guards it).
+export function scenarioOneBeginDiscard() {
+  if (!progress || !state.view || state.hasUnsavedProgress !== true) return null;
+  const plan = scenarioOnePlan(progress);
+  const lesson = lessonById(plan.lessonId);
+  if (!lesson || !lesson.starter || !CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter })) return null;
+  const replaces = plan.freshStarter || scenarioOneButton(progress).mode === 'start';
+  return replaces ? Object.freeze({ year: state.view.source.ecologicalYear }) : null;
 }
 // Scenario 1 is under way in the open woodland: a Scenario 1 stage is running on its starter woodland and that woodland has
 // moved on, even if no stage step has been completed yet (Repair round 1, B4). main.js then offers Restart Scenario 1.
@@ -1524,10 +1546,10 @@ export function scenarioOneUnderWay() {
 // Begin Scenario 1 (the briefing): starts or replays it as above, then calls startWalk (walk.js) for its opening look round
 // in 3D. That happens once, and only when Scenario 1's own woodland is the open one. A cancelled discard, a failed create or
 // any other woodland opening instead drops the walk, so it can never turn up later.
-export function beginScenarioOne(startWalk) {
+export function beginScenarioOne(startWalk, options = {}) {
   if (!progress || ui.startSent) return; // sent already: one start is enough
   ui.openingWalk = { startWalk, fromSessionId: state.view ? state.view.sessionId : null };
-  chooseScenarioOne();
+  chooseScenarioOne(options);
   if (creatingStarter()) return;
   ui.openingWalk = null; // nothing to create: the untouched starter woodland was already open
   if (scenarioOneWoodlandOpen(state)) window.setTimeout(startWalk, 0);
