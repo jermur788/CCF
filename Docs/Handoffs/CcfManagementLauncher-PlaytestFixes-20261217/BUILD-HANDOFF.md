@@ -2,7 +2,9 @@
 
 **Branch:** `feat/ccf-mgmt-launcher-playtest-fixes-20261217`
 **Built from:** `e563786a` (the Management/Launcher staging tip). Nothing has been pushed or merged.
-**Checked at:** `1124a981` (the last code and test commit; this handoff is the commit after it).
+**Checked at:** `1691f1e1` (the last code and test commit after repair round 1; this handoff is the commit after it).
+**Repair round 1:** an independent review of `b8e5b455` found four blocking problems and three notes. They are fixed
+below; see *Repair round 1* for how each was reproduced and proved.
 
 This note is written for the owner. Each item says what changed, how to see it in the app and what nobody has checked
 yet. "Browser check" means the new headless Chromium driver (see *Check results*). The Windows desktop app, WebView2
@@ -24,6 +26,13 @@ and Unity were **not** run for this pass.
 | `1634a69d` | New unit checks and Chromium driver; older checks aligned with the deliberate changes |
 | `8249f43d` | Older floating-tutorial driver expects the narrower card |
 | `1124a981` | Driver: desktop Quit checks on a fresh page; title allowance scales with width |
+| `b8e5b455` | This handoff (first version) |
+| `99291362` | Repair round 1 (B1, N2): Quit asks the page server about unsaved work; skip replies carry the flag; only usable saves count |
+| `d8f82394` | Repair round 1 (B4): Start never reuses a Scenario 1 starter that has moved on; Restart sees it |
+| `88d58881` | Repair round 1 (B2, N3): Stage 2 keeps Extend after Execute; Spacebar wording matches tick boxes |
+| `ecec6cb3` | Repair round 1 (B3): the 2.5D toolbar slides clear of the tools rail and tutorial card |
+| `1691f1e1` | Repair round 1: unit and Chromium checks for B1–B4, N2, N3; `unlock-parity` follows B4 |
+| (next) | This handoff, updated for repair round 1 |
 
 To try it: build `Tools/MultiRackSitkaP1Lab/src/Ui/SitkaP1.Ui.csproj` (Release), start the UI server with
 `fixtures/derived`, open the printed `/multi` address. For the desktop behaviour (Quit, the 3D walk) the launcher has to
@@ -57,8 +66,9 @@ task outside this pass. If you want the 3D load to show the same title, that nee
 **What changed**
 - Page: a Quit pill at the top right of the Starting Menu (`multi.html:1264`) and *Quit the game* in Settings
   (`multi.html:1325`). Both stay hidden unless the page runs inside the desktop app (`main.js:1805 syncQuitButtons`).
-  With unsaved work, Quit asks first in a plain dialog that opens on Cancel (`multi.html:1488`, `main.js:1809
-  onQuitClick`), then posts `{type:'ccf-quit-app'}` (`main.js:1820`).
+  Quit first asks the page server whether there is unsaved work (`main.js:1814 unsavedProgressNow`, repair round 1, B1).
+  If there is, or the server cannot say, it asks in a plain dialog that opens on Keep playing (`multi.html:1488`,
+  `main.js:1822 onQuitClick`), then posts `{type:'ccf-quit-app'}`.
 - Launcher: `Core/RackWalk.cs:12` accepts exactly that message (nothing else in it, only from the map page) as
   `PageMessage.Quit`. `Desktop/ManagementView.cs:113` passes it on, and `Desktop/Home.xaml.cs:257 QuitFromPage` closes the
   window. The window's own "close while a 3D walk is open?" question still applies, but it no longer asks a second time
@@ -71,9 +81,8 @@ it closes at once. Settings → *Quit the game* does the same. In an ordinary br
 page cannot close its own tab.
 
 **Browser check** Driver: in a plain browser both buttons stay hidden. With a stand-in for the desktop bridge both are
-shown, and Quit on a page with nothing unsaved posts exactly `{type:"ccf-quit-app"}`. The unsaved-work path was checked
-by hand in an earlier preview session with the same stand-in, not by the driver: Quit asked first, Cancel posted
-nothing, and confirming posted the quit message. Launcher message parsing: new checks in
+shown, and Quit on a page with nothing unsaved posts exactly `{type:"ccf-quit-app"}`. Since repair round 1 the driver also
+covers unsaved work after a real Skip to Review: Quit asks, Keep playing posts nothing (B1 below). Launcher message parsing: new checks in
 `Tests/WalkChecks.cs` (accepted from the page and `page#map`; refused with extra fields, wrong case, wrong type, root
 URL or another port).
 **Not verified** The real WebView2 → WPF close on Windows.
@@ -88,6 +97,11 @@ asks the server for the saved-game list once (`main.js:1847 checkStaleScenarioOn
   clicking it opens Load (`main.js:1718`, `main.js:1757 onScenarioOneClick`);
 - a woodland still open in this session keeps Continue as before.
 
+Repair round 1 (N2): only saves that can be loaded or recovered count (`main.js:1873`). Corrupt, incompatible and missing
+entries no longer count. The save list does not say which woodland a save holds, so a loadable Woodland Builder save
+still counts, and Continue then opens the saved games for the player to choose. Narrowing further would need the server
+to report each save's recipe, a server change left for later.
+
 **How to test** Play into Stage 2, close the simulator without saving, start it again: the menu says *Start Guided
 Tutorial*. Save once, close and reopen: *Continue Scenario 1 · Load your saved woodland to continue* opens Load.
 
@@ -99,7 +113,8 @@ this pass (not in the driver).
 ## 4. Restart Scenario 1
 
 **What changed** *↺ Restart Scenario 1* on the Starting Menu (`multi.html:1282`), shown only while Scenario 1 is under way
-(`main.js:1722`). It asks *Restart Scenario 1?* (opens on Cancel; `main.js:1826`), then shows the briefing again. Begin
+(`main.js:1724`): with stored stage progress, or (repair round 1, B4) with its starter woodland open and already moved on
+past Year 0 or holding unsaved work, even before any step is completed (`tutorial/runner.js:1520 scenarioOneUnderWay`). It asks *Restart Scenario 1?* (opens on Cancel; `main.js:1826`), then shows the briefing again. Begin
 makes a fresh Stage 1 woodland and starts the opening 3D walk (`tutorial/runner.js:1523 restartScenarioOne`,
 `curriculum.js:74 scenarioOneRestartPlan`). Your answer to the question counts as the unsaved-work answer, so it is not
 asked twice (`runner.js:1287`).
@@ -168,6 +183,9 @@ exclusive, so turning Crop on turns Habitat off.
 - Narrower card: 352 px on large screens, 276 px below 1600 px wide (was 400 / 300) (`:1511`, `:1519`).
 - Its height limit now reaches one gap above the lens bar on small screens too, instead of stopping 112 px short (`:2728`).
 - Slightly smaller text below 1600 px: heading 1.18 rem, note 0.85 rem (`:1677`).
+- Repair round 1 (B3): the 2.5D toolbar (Active Rack, Reduce crown opacity, Overhead) stays centred above the lens bar
+  only where that clears the tools rail and the card. Otherwise it slides right to start just past them, the same edge the
+  Overlays and Map Key cards use (`multi.css:2138–2139`). At 1280×720 it used to cover the card's lower lines.
 - Ctrl+wheel and Ctrl + / − / = / 0 no longer zoom the page (`store.js:251`, `main.js:4314`). The launcher already turns
   WebView2 zoom off. The map's own wheel zoom still works.
 
@@ -210,8 +228,9 @@ focus returns to the map. The same happens after *Add to Fell plan*. After Skip 
 Candidates: Tab steps through them.
 
 **Browser check** All three behaved as described: after a tick, after Add to Fell plan, and after the 4-year advance.
-**Note** Pressing Space while focus is on a tick box ticks or unticks it (normal browser behaviour). It does not add the
-rivals to the Fell plan, which the Stage 2 card suggests. See *Questions*.
+**Note** Pressing Space while focus is on a tick box ticks or unticks it (normal browser behaviour), and that is kept.
+Repair round 1 (N3) fixed the Stage 2 card instead: it now says to click *Add to Fell plan*, and that Spacebar adds from the
+map, while a focused tick box keeps its own Spacebar (`01-reading-releasing.js:310–311`).
 
 ## 13. Stage 2 Extend Treatment
 
@@ -223,52 +242,78 @@ Only Stage 1's *Carry Across to Rack 2* step had the flag, so Extend was off for
 A second, smaller cause: `renderAll` updated the Extend tab *before* the tutorial card was redrawn. So when a step that
 allows Extend first appeared, the tab could stay disabled until something else caused a redraw.
 
-**What changed** Stage 2 *wave2* and *execute* carry `extendTreatment: true` (`01-reading-releasing.js:324`, `:339`). The
+**What changed** Stage 2 *wave2*, *execute* and (repair round 1, B2) *advance2* carry `extendTreatment: true`
+(`01-reading-releasing.js:324`, `:339`, `:353`). *advance2* is where the card goes once the Rack 1 plan is executed, so
+Extend stays open until the year moves on, and its "how" text mentions it. What may be extended is still decided by the
+engine's preview and accept routes, which are unchanged. The
 *wave2* "how" text mentions the Extend tab. `main.js:2516` refreshes the Extend tab straight after the card is drawn.
 Regression checks are in `tests/playtest-fixes-20261217/playtest-fixes.test.mjs` (I13) and the browser driver.
 
 **How to test** Stage 2, at the *Give your crowded Crop Trees a follow-up release* step: the Extend tab on the right is
 enabled and opens with Rack 1 as the source.
-**Browser check** At *wave2* the step card carried the flag, the tab was enabled, and it opened.
+**Browser check** At *wave2* the step card carried the flag, the tab was enabled, and it opened. Since repair round 1 the
+driver also previews Extend from scheduled, executed, and executed-plus-pending Rack 1 removals (B2 below).
 
 ## 14. Diagnostic only: second review and the 3D walk
 
-No code was changed for this item. The walk could not be reproduced here (no Windows, no Unity). From reading the code,
-the most likely causes, in order:
+No code was changed for this item. The problem could not be reproduced here (no Windows, no Unity), and nothing on hand
+shows which cause it is. Below are **hypotheses only**, rewritten in repair round 1 after review (N1). None is confirmed, and
+the bridge should not be changed until the evidence listed after them exists.
 
-1. **The 60-second lease runs out while Unity is busy.** Unity holds an edit lease that it must renew every 15 s
-   (`src/Ui/MultiApi.UnityBridge.cs:17` `LeaseSeconds = 60`, `:138` `heartbeatSeconds = 15`). If no renewal arrives for 60 s,
-   `RemainingSecondsLocked` (`:73–81`) marks the walk `expired`. The page then reports "The 3D view stopped responding"
-   (`multi/walk.js:8`) while Unity is still open, and Unity's later renewals are refused as an invalid lease (`:86–87`).
-   After the second review the stand is older and fuller, so a Unity load or frame long enough to miss four renewals is
-   more likely.
-2. **The woodland changes between asking for the walk and Unity taking the lease.** The page registers an `opening` walk
-   with the current fence (`MultiApi.Walk.cs:58–75`). When Unity acquires the lease, `CheckOpeningLocked` (`:39–44`)
-   cancels that walk if the woodland changed in the meantime, and the acquire then starts a new walk with no rack
-   (`UnityBridge.cs:132`). The page sees a different walk id and says "The walk changed. Check the current Work Plan."
-   (`walk.js:164–169`). Any write in that window, such as finishing a review step or the Work Plan, could cause it.
-3. **Leaving the walk.** On exit the launcher cancels a walk that is still `opening` or `walking`. The page re-reads the
-   woodland in `finish()` (`walk.js:112–135`). If that re-read fails, it shows "Re-read the woodland to refresh the map".
+1. **The lease runs out after Unity has taken it.** Unity's edit lease lasts 60 s and Unity is told to renew it every 15 s
+   (`src/Ui/MultiApi.UnityBridge.cs:17` `LeaseSeconds = 60`; `:138` `heartbeatSeconds = 15`). With no renewal for 60 s the
+   walk is marked `expired` (`:73–81`) and later renewals are refused as an invalid lease (`:86–87`, `:120`). The page then says
+   "The 3D view stopped responding" (`multi/walk.js:8`). This only covers time *after* Unity acquires the lease: registering
+   the walk from the page holds no lease (`MultiApi.UnityBridge.cs:127–138` creates the lease only on acquire;
+   `Tools/CcfUnifiedLauncher/Core/WalkRegistration.cs` only registers and cancels walk ids), so a longer lease while the walk
+   is `opening` would not cover the time before acquisition. Whether the stand at Year 8 makes Unity slower is **not
+   verified**.
+2. **The woodland changes between the page's walk request and Unity's acquire.** On acquire, `CheckOpeningLocked`
+   (`MultiApi.Walk.cs:39–44`) cancels the `opening` walk if the woodland changed, and the acquire starts a new walk with no
+   rack (`MultiApi.UnityBridge.cs:132`, `new Walk(null)`). The page does **not** reliably say so: `poll()` adopts any walk
+   that is `opening` or `walking` through `show(walk)` before it compares walk ids (`multi/walk.js:163–168`), so the
+   "The walk changed" message (`:166–168`) appears only when the replacement is already finished. The player may instead see
+   "Walking the woodland in 3D…" with no rack.
+3. **Leaving the walk.** On exit the launcher cancels a walk that is still registered, but only as a best effort
+   (`WalkRegistration.cs` `ReleaseAsync`: any error is swallowed and the lease is left to expire). The page re-reads the woodland
+   in `finish()` (`multi/walk.js:112–135`); if that read fails it shows "Re-read the woodland to refresh the map".
 
-**To reproduce** In the desktop app, play to Year 8 (second review), open Walk This Rack in 3D and note:
-- the exact message the map shows;
-- how long Unity took to open;
-- whether the launcher log has lease or "UnityBridgeLeaseInvalid" lines.
+**Evidence needed before any bridge change.** The launcher writes no log today, so none of this exists yet:
+- the exact text the map showed, and the walk dialog title (Rack N or "the woodland");
+- from the page server, for the failing walk: the walk id, rack index and state at registration, at Unity's acquire and at
+  the end; the time between registration and acquire; whether `CheckOpeningLocked` cancelled it (and which fence field
+  changed); the time of each heartbeat and of the last accepted one; any `UnityBridgeLeaseInvalid` refusal;
+- from the launcher: when it posted the walk to Unity, when Unity's window opened, and whether `ReleaseAsync` ran and failed;
+- from Unity's player log: load time of the stand and any frame or load longer than 15 s.
 
-A first look in the launcher log will tell (1) and (2) apart.
+A small read-only trace of those fields in the page server (behind a switch) would be the first step. It would touch
+`src/Ui` C# only, but it is still a bridge change, so it needs your go-ahead.
 
-**Proposed fix, once confirmed**
-- For (1): Unity renews on a timer that keeps running during loads, or the server gives a longer lease while the walk is
-  `opening`.
-- For (2): do not register the walk until the page is idle, and keep the rack on the new walk instead of `Walk(null)`.
+---
 
-Both fixes touch `src/Ui` C# and Unity, so they need your go-ahead.
+## Repair round 1 (2026-12-18)
+
+An independent read-only review of `b8e5b455` returned NEEDS CHANGES. Each blocking finding was first reproduced as a failing
+automated check on the unfixed code, then fixed, then shown passing. "Before" means the UI built from `b8e5b455` (kept aside and
+run through the harness's `UI_DLL` setting), or that commit's source for unit checks. "After" means `1691f1e1`.
+
+| Finding | Reproduced (before) | Fixed in | Proof (after) |
+|---|---|---|---|
+| **B1** Quit could skip the unsaved-work question | Driver `repair` page, 1280×720: Begin, back from the opening walk, Skip to Review on Step 1 (Year 4). The page said `hasUnsavedProgress: false` while the server said `true`, and Quit posted `ccf-quit-app` at once. 3 B1 checks failed. Unit check B1 failed. | The skip reply now carries the flag, in both its normal and refusal forms (`src/Ui/MultiApi.History.cs:117`, `:138`, `:163`, `:785`). Quit asks the page server before closing and asks the player unless the server says nothing is unsaved (`main.js:1814 unsavedProgressNow`, `:1822 onQuitClick`). Every other state-changing reply already carries the flag (they all go through `MultiCommandAsync`), so skip was the only gap. The launcher is unchanged: it trusts the page's question, which is now always asked when it should be. | Same driver steps: page and server agree (`true`), Quit asks (*Quit without saving?*, focus on Keep playing), Keep playing posts nothing. Unit check B1 passes. Passed at all three sizes. |
+| **B2** Extend disabled right after executing Rack 1 | Unit check B2 failed (`advance2` had no Extend flag). Browser: driver main journey, 1280×720: scheduled preview fine, then after Approve and Execute the card was on *advance2* with no Extend flag and the tab disabled (`{"step":"advance2","flag":false,"disabled":true}`); the run then stopped at the disabled tab. | `advance2` carries `extendTreatment: true`, and its "how" text points to the Extend tab (`01-reading-releasing.js:347`, `:353`). Core still decides what qualifies: the preview and accept routes are unchanged. | Driver, Stage 2: Extend proposes Rack 2 removals from scheduled Rack 1 removals, then after Approve and Execute (card on *advance2*, still Year 4) from the executed ones, then from executed plus a new pending one (mixed). Passed at all three sizes: 2, 2 and 3 Rack 2 removals proposed; source read "from the trees marked to fell", "already felled this year", and both. |
+| **B3** The 2.5D toolbar covered the compact card | Driver, 1280×720, Stage 1 with Show me how and Why open, Overhead on, Overlays open with Habitat Candidates on: the toolbar spanned x 288–648 over the card at x 86–362. Overlap with Overlays open and with Overlays shut: 2 checks failed. Unit check B3 failed. | `multi.css:2138–2139`: the toolbar keeps its centred place where that clears the rail and card, and otherwise slides right to start just past them. The edge is the same one the Overlays and Map Key cards already use. No width is hard-coded: the CSS `translate` percentage is the toolbar's own width and `cqw` is the pop-up column's. | Toolbar at x 370–729 at 1280×720, clear of the card (to 362), the Overlays card and the lens bar. Checked in Stage 1 (Overhead on, Overlays open and shut) and Stage 2 (Overlays open and shut), at all three sizes. At 1920×1080 the toolbar keeps its centred place (x 557–950; card to 460). |
+| **B4** Restart hidden on Step 1; Begin reused the Year-4 woodland | Driver `repair` page: after the skip on Step 1, Restart was hidden. Start Guided Tutorial → Begin opened the opening walk on the **same** Year-4 session. 3 B4 checks failed. Unit check B4 failed. | `tutorial/runner.js:1515 starterWoodlandFresh` (Year 0 and nothing unsaved) and `:1520 scenarioOneUnderWay`. Restart shows when stage progress exists **or** the Scenario 1 starter is open and has moved on (`main.js:1724`). Start no longer reuses an open starter that has moved on: it builds a fresh one (`runner.js:1497–1501`). With unsaved work the usual discard question is asked first. Continue still keeps the running woodland. | Same driver steps: Restart offered. Begin asks the discard question, then the opening walk opens on a new session at Year 0. Two opening walks in all, ending at Stage 1 Step 1, Year 0. Unit check B4 passes. |
+| **N1** Item 14 overstated | Review notes | Item 14 rewritten as hypotheses, with the evidence needed before any bridge change | Docs only |
+| **N2** Phantom-Continue counted every save slot | Unit check N2 failed | Only loadable or recoverable saves count (`main.js:1873`). Builder saves cannot be told apart without a server change, so they still count (documented under item 3). | Unit check N2 passes |
+| **N3** Stage 2 said Space adds rivals while a tick box has focus | Unit check N3 failed | The card says to click *Add to Fell plan*; its "how" says Spacebar adds from the map, and a focused tick box keeps its own Spacebar (`01-reading-releasing.js:310–311`). Native tick-box behaviour kept. | Unit check N3 passes |
+
+Logs kept outside the repository: the before runs (`repair` page and the main journey) and the after runs, per size.
 
 ---
 
 ## Check results
 
-Checked at `1124a981`.
+Checked at `1691f1e1` (repair round 1). The first round was checked at `1124a981` with the same commands.
 
 Commands ran from `Tools/MultiRackSitkaP1Lab` unless noted, with .NET SDK 8.0.134 and Node 22.22.1. `TMPDIR` was a short
 folder outside the repository.
@@ -281,10 +326,10 @@ folder outside the repository.
 | 4a | Unity bridge | `dotnet build tests/UnityBridge.Tests -c Release`; `dotnet run --no-build -c Release --project tests/UnityBridge.Tests` | **646 checks** PASS, exit 0 |
 | 4b | Saves | `dotnet run --project tests/Phase1.Save.Tests -c Release` | **104/104 passed** |
 | 4c | Windows file checks (Linux run) | `dotnet run --project tests/WindowsFile.Tests -c Release` | **30 passed, 0 failed, 4 skipped** |
-| 4d | New unit checks | `node tests/playtest-fixes-20261217/playtest-fixes.test.mjs` | **13 passed, 0 failed** |
-| 4e | All `tests/*/*.test.mjs` (36 files) | `node <file>` each | 22 files pass. The 14 failing files fail exactly as on the base, with the same check names and first errors (list below). Nothing new fails. |
+| 4d | New unit checks | `node tests/playtest-fixes-20261217/playtest-fixes.test.mjs` | **19 passed, 0 failed** (13 items + B1–B4, N2, N3). Against `b8e5b455`'s source the six repair checks and the updated I2 fail. |
+| 4e | All `tests/*/*.test.mjs` (35 files: 34 on the base plus the new one) | `node <file>` each | **23 files pass, 12 fail**. The 12 fail exactly as on the base, with the same check names and first errors (list below). Nothing new fails. (The first version of this handoff said "36 files, 14 failing"; that was a miscount.) |
 | 4f | Intro contract | `node tests/intro-three-page/check-intro-contract.mjs` | 145 checks, 2 failed, both failing on the base too |
-| 5 | Browser checks | `CHROMIUM=/usr/bin/chromium-browser DOTNET=<dotnet> TMPDIR=<short> node tests/playtest-fixes-20261217/drive-playtest-fixes.mjs <out> 1280x720 1920x1080 1280x720@1.5` | **102 passed, 0 failed**, exit 0: 34 checks each at 1280×720, 1920×1080 and 1280×720 at 150% (`--force-device-scale-factor=1.5`), main journey plus the desktop Quit page. Each size has its own page-events file with no console errors, exceptions, CSP violations, 404s or 5xx. The "animation frames starved" fallback below was logged 3 times. |
+| 5 | Browser checks | `CHROMIUM=/usr/bin/chromium-browser DOTNET=<dotnet> TMPDIR=<short> node tests/playtest-fixes-20261217/drive-playtest-fixes.mjs <out> 1280x720 1920x1080 1280x720@1.5` | **150 passed, 0 failed**, exit 0: 50 checks each at 1280×720, 1920×1080 and 1280×720 at 150% (`--force-device-scale-factor=1.5`). Three pages per size: the main journey (now with B2 and B3), the desktop Quit page, and the repair page (B1, B4). Each page has its own events file with no console errors, exceptions, CSP violations, 404s or 5xx. The "animation frames starved" fallback below was logged 3 times. |
 | 6 | Scope | `git diff --name-only e563786a..HEAD` | Only `src/Ui/multi/**`, `tests/**`, the launcher's `Core`, `Desktop`, `Tests` and `README.txt`, and this folder. `src/Core` diff: **0 lines** |
 | 7 | Privacy | The brief's privacy grep over `git diff e563786a..HEAD` (home-folder paths, Windows user folders, account and mail names) | **0 hits**, re-run after this handoff was committed |
 | 8 | Pinned P0 reference | `sha256sum Tools/MultiRackSitkaP1Lab/.p0ref/SitkaLab.Core.dll` | `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`, unchanged |
@@ -293,7 +338,7 @@ folder outside the repository.
 takes about 25 minutes. In the Year-4 stand a frame can take seconds, so the tutorial's queued redraw (an animation frame)
 can wait longer than a check does. When that happens the driver runs the page's own `renderAll` once and logs it
 ("animation frames starved"). It never changes the woodland or the tutorial itself. On a real GPU this does not arise.
-The Quit checks with the stand-in desktop bridge run on a second, fresh page (`desktop` mode runs only those).
+The Quit checks with the stand-in desktop bridge run on a second, fresh page (`desktop` mode runs only those), and B1/B4 on a third (`repair` mode runs only that one). With no Unity behind the stand-in bridge, the opening walk stays "opening"; the driver presses Cancel in the walk dialog to stand in for the return from 3D.
 
 ### Older tests that already failed on the base commit
 
@@ -323,21 +368,29 @@ browser driver was run in this pass.
 - `wave2-stand-inspection` S1, `wave4-cleanup` 2, `candidate-cycling` s2 and `demo1-builder` R1 follow the new code
   patterns.
 - `stage1-polish` P11 expects the smaller compact text, and `floating-tutorial-ux` expects the 352 / 276 px card.
+- Repair round 1: `woodland-builder-parity-unlock` REV03-01 now expects `createStarterQuietly(starter)` (the lesson's starter
+  plus `freshReplay` when the open starter has moved on) and pins how `starter` is built. The branch still changes no
+  progress before the new starter exists, which the check keeps testing.
 
 ## What was not tested
 
 - Anything on Windows: the WPF title, the Quit close path through WebView2, and real display scaling.
 - Unity: the opening walk under the veil, the Restart walk, item 14.
 - Step 8's spotlight (item 8) in a running browser; a unit check covers the code.
-- The Space-on-tick-box behaviour noted under item 12 (unchanged).
+- The Space-on-tick-box behaviour noted under item 12 (unchanged; only the card's wording changed).
+- B2's engine safeguards: the driver shows the preview working from scheduled, executed and mixed Rack 1 work. It does not
+  try a source rack holding only Crop or Habitat marks, because no Core or Extend route code changed in this pass.
 - `tests/floating-tutorial-ux/drive-floating-tutorial.mjs` was updated for the narrower card but not run. No other older
   browser driver was run.
 
 ## Questions for the owner
 
-1. Item 12: in Stage 2, should Space add the ticked rivals even while focus is on a tick box? Today the browser ticks or
-   unticks the box instead. Changing it would mean Space no longer ticks boxes from the keyboard.
-2. Item 14: may the next pass change the walk lease or registration (`src/Ui` C#, possibly Unity) once a launcher log
-   from a failing walk is available?
+1. Item 12: the Stage 2 card now matches today's behaviour (Space on a focused tick box ticks it). Do you still want
+   Space to add the rivals from a focused tick box instead? That would mean Space no longer ticks boxes from the keyboard.
+2. Item 14: may the next pass add a read-only walk trace in the page server (behind a switch) to collect the evidence
+   listed under item 14? Changing the lease or registration should wait for that evidence.
 3. Item 1: do you want the Unity player's own splash replaced by the CCF title? That is a separate Unity /
    ProjectSettings task.
+4. Restart and Start over a changed Scenario 1 woodland (B4): when the open starter has moved on and holds unsaved work,
+   Begin now shows the New Woodland "discard unsaved work?" question before making a fresh one. Is that question
+   acceptable there, or should the briefing ask in its own words?
