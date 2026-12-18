@@ -3,7 +3,7 @@ using SitkaP1.Core;
 
 namespace SitkaP1.Ui;
 
-// MULTI-2D UI & map controls: Habitat Tree marks, the location-blind Crop / Habitat candidate lists, the "Prune All Eligible
+// MULTI-2D UI & map controls: Habitat Tree marks, the displayed Crop / Habitat candidate lists, the "Prune All Eligible
 // Crop Trees" quote, and one tree's growth history, exposed to the /multi page. Every value is the engine's own; the page
 // renders them and sends fenced commands. The routes themselves are registered in MultiRoutes.cs with their neighbours.
 internal sealed partial class PlayerApi
@@ -112,7 +112,7 @@ internal sealed partial class PlayerApi
         await WriteJsonAsync(context, status, payload);
     }
 
-    // POST api/multi/candidates — every location-blind Crop and Habitat candidate of the whole woodland, ordinal by tree ID,
+    // POST api/multi/candidates — every displayed Crop and Habitat candidate of the whole woodland, ordinal by tree ID,
     // from one marteloscope assessment (one engine lock) of the committed root. Changes nothing.
     private async Task ReadMultiCandidatesAsync(HttpContext context)
     {
@@ -132,7 +132,7 @@ internal sealed partial class PlayerApi
             }
             else
             {
-                var assessment = active.Session.ReadMarteloscope();
+                var assessment = DisplayCandidates(view, active.Session.ReadMarteloscope());
                 status = StatusCodes.Status200OK;
                 payload = new MultiCandidatesPayload(FenceOf(view),
                     Array.AsReadOnly(assessment.CropCandidates.Select(CandidateDto).ToArray()),
@@ -140,6 +140,25 @@ internal sealed partial class PlayerApi
             }
         }
         await WriteJsonAsync(context, status, payload);
+    }
+
+    // Gameplay calibration for the Working Mixed Forest guide. Check all living neighbours,
+    // including other species and stems across a rack boundary. Manual marks remain unrestricted.
+    private static MarteloscopeStandAssessment DisplayCandidates(MultiAreaSessionView view, MarteloscopeStandAssessment assessment)
+    {
+        if (view.Experiment.ExperimentId != "mad-fm-working-mixed-forest-v1") return assessment;
+        var living = view.Areas.SelectMany(area => area.Trees).Where(t => t.IsLiving).ToDictionary(t => t.TreeId);
+        bool Overshadowed(MarteloscopeTreeAssessment row)
+        {
+            var tree = living[row.TreeId];
+            return living.Values.Any(n => n.DbhCm >= 1.10f * tree.DbhCm &&
+                Math.Pow(n.XM - tree.XM, 2) + Math.Pow(n.ZM - tree.ZM, 2) <= 3 * 3);
+        }
+        var rows = assessment.Trees.Select(row => row.IsCropCandidate && Overshadowed(row)
+            ? row with { IsCropCandidate = false } : row).ToArray();
+        return new MarteloscopeStandAssessment(assessment.LivingCount, assessment.TopHeightM, assessment.TopHeightStemCount,
+            assessment.MedianCompetitionIndex, assessment.MedianSlendernessRatio, assessment.MedianCrownSpreadRatio,
+            assessment.CropCandidateMinDbhCm, Array.AsReadOnly(rows));
     }
 
     private static MultiCandidateDto CandidateDto(MarteloscopeTreeAssessment a) =>

@@ -739,14 +739,19 @@ function paragraphs(text, attrs) {
 export function releaseExample(area, reports, pending) {
   const queued = new Set(pending.filter(o => o.areaId === area.areaId).map(o => o.treeId));
   const options = [];
-  for (const { targetTreeId, topFive } of reports) {
+  for (const { targetTreeId, topFive, neighbours } of reports) {
     const tree = area.trees.find(t => t.treeId === targetTreeId);
     if (!tree?.isLiving || queued.has(targetTreeId) || area.habitatTreeIds.includes(targetTreeId) ||
         !(tree.isCropCandidate || area.cropTreeIds.includes(targetTreeId))) continue;
+    // Gameplay calibration for the first demonstration: at least 5% thicker than every
+    // living stem in the competition report (8 m), including rivals outside the top five.
+    if (!neighbours?.length || !neighbours.every(n => tree.dbhCm >= 1.05 * n.dbhCm)) continue;
     for (const [index, rival] of topFive.entries()) {
-      if (queued.has(rival.treeId) || !area.trees.some(t => t.treeId === rival.treeId && t.isLiving)) continue;
+      const other = area.trees.find(t => t.treeId === rival.treeId);
+      if (queued.has(rival.treeId) || !other?.isLiving || other.crownVigor === 'Suppressed') continue;
       const tag = competitorTag(area, targetTreeId, rival.treeId, index + 1);
-      if (tag.shields.length || !['upper', 'level'].includes(tag.crown)) continue;
+      if (tag.shields.length || !tag.crown) continue;
+      if (tag.crown === 'below' && !['Dominant', 'CoDominant'].includes(other.crownVigor)) continue;
       options.push({ areaId: area.areaId, treeId: targetTreeId, ...tag });
     }
   }
@@ -799,7 +804,7 @@ function exampleGuide(example) {
   const stem = { coarse: 'coarse branches', forked: 'forked stem', sweep: 'minor sweep', straight: 'straight stem',
     defect: 'stem defect', cavity: 'trunk cavity', unrecorded: 'form unknown' }[example.stem];
   return el('div', { class: 'tutorial-example' }, focus,
-    el('p', null, 'Field Tag ' + example.rank + ' · ' + stem + (example.crown === 'upper' ? ' ▲ above' : ' ● level')));
+    el('p', null, 'Field Tag ' + example.rank + ' · ' + stem + (example.crown === 'below' ? ' ▼ below' : example.crown === 'upper' ? ' ▲ above' : ' ● level')));
 }
 
 // Wave 4 (owner-approved Option 1, numbered action rows): the fast marking rhythm, drawn from lesson data by this one

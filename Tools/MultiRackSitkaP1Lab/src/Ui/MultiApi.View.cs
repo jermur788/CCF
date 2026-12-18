@@ -370,7 +370,7 @@ internal sealed partial class PlayerApi
                 labels[root.Areas[i].AreaId] = "Rack " + (i + 1).ToString(CultureInfo.InvariantCulture);
         }
         return new WoodlandViewExtras(MultiAreaContinuation.StandSummaryOf(root), labels,
-            MarteloscopeRules.Assess(MultiAreaContinuation.MarteloscopeInputsOf(root)),
+            DisplayCandidates(root, MarteloscopeRules.Assess(MultiAreaContinuation.MarteloscopeInputsOf(root))),
             root.StandRecords?.ThinningBaselines.Count ?? 0);
     }
 
