@@ -1397,6 +1397,7 @@ class FakeElement extends FakeNode {
   hasAttribute(name) { return this.attributesMap.has(name); }
   removeAttribute(name) { this.attributesMap.delete(name); }
   get id() { return this.getAttribute('id') || ''; }
+  set id(value) { this.setAttribute('id', value); }
   // Standard HTMLElement.dataset: each data-* attribute under its camelCase name (data-intro-active <-> introActive), read
   // and written through the same attribute map as getAttribute/setAttribute. The page uses it in intro/intro.js,
   // tutorial/runner.js and store.js (document.documentElement.dataset.theme). Without it initIntro() threw and stopped
@@ -1445,6 +1446,24 @@ class FakeElement extends FakeNode {
     this.childNodes = [];
     this.append(...items);
   }
+  // The introduction splits the title, inserts page counters and clones the loading screen for walks.
+  cloneNode(deep) {
+    const copy = new FakeElement(this.ownerDocument, this.localName, this.namespaceURI);
+    copy.attributesMap = new Map(this.attributesMap);
+    if (deep) copy.append(...this.childNodes.map(n => n.nodeType === 1 ? n.cloneNode(true) : n.textContent));
+    return copy;
+  }
+  spliceSiblings(offset, count, nodes) {
+    const parent = this.parentNode;
+    if (!parent) return;
+    const children = [...parent.childNodes];
+    children.splice(children.indexOf(this) + offset, count, ...nodes);
+    parent.replaceChildren(...children);
+  }
+  remove() { this.spliceSiblings(0, 1, []); }
+  before(...items) { this.spliceSiblings(0, 0, items); }
+  after(...items) { this.spliceSiblings(1, 0, items); }
+  replaceWith(...items) { this.spliceSiblings(0, 1, items); }
   // Standard Element.prepend / firstElementChild / scrollIntoView, which the owner UX repair R2 page uses to keep the
   // ground panel below the inspector's primary block (the stand-in has no layout, so scrollIntoView does nothing).
   prepend(...items) {
@@ -1635,7 +1654,7 @@ class FakeMutationObserver {
   takeRecords() { return []; }
 }
 const sandbox = {
-  document, fetch: pageFetch, setTimeout, clearTimeout, queueMicrotask, performance, URL, URLSearchParams,
+  document, location: new URL("multi", pageUrl), fetch: pageFetch, setTimeout, clearTimeout, queueMicrotask, performance, URL, URLSearchParams,
   requestAnimationFrame: (fn) => setTimeout(() => fn(performance.now()), 0), cancelAnimationFrame: clearTimeout,
   AbortController, AbortSignal, MutationObserver: FakeMutationObserver,
   CSS: { escape: (value) => String(value).replace(/[^a-zA-Z0-9_ -￿-]/g, (c) => '\\' + c) },
@@ -1664,7 +1683,7 @@ async function loadServedModule(specifier, parentUrl) {
     const resp = await fetch(resolved, { redirect: 'error' });
     if (resp.status !== 200) throw new Error('module fetch failed (' + resp.status + '): ' + resolved.pathname);
     const source = await resp.text();
-    return new vm.SourceTextModule(source, { identifier: resolved.href, context: vmContext });
+    return new vm.SourceTextModule(source, { identifier: resolved.href, context: vmContext, initializeImportMeta(meta) { meta.url = resolved.href; } });
   })();
   moduleCache.set(key, pending);
   return pending;
@@ -1723,15 +1742,12 @@ if (!store.state.woodlandChosen) {
 }
 await until(() => byId('tree-rows').childNodes.length === 171, 'the first view (Rack 1, 171 rows)');
 const start = await serverView();
-// Woodland Inspection Part 2: after the boot read the page asks once whether a survey inspection is open (read-only GET).
-// Static intro art preloads (multi/intro/art/*.webp) are ignored when checking the boot API sequence.
-const apiBoot = requests.filter((r) => r.path.startsWith('api/'));
-const bootReads = apiBoot.length === 3 && apiBoot[2].method === 'GET' && apiBoot[2].path === 'api/multi/woodland/inspection/current'
-  ? apiBoot.slice(0, 2) : apiBoot;
-check(bootReads.length === 2 &&
-  bootReads[0].method === 'GET' && bootReads[0].path === 'api/multi/stand' &&
-  bootReads[1].method === 'GET' && bootReads[1].path === 'api/multi/view',
-  'the served page starts with shape-aware GET api/multi/stand then GET api/multi/view on 2-area MA-1', requests);
+// The served page restores a possible survey and then checks for a live walk after reading the stand.
+await until(() => requests.some(r => r.path === 'api/unity-bridge/walk'), 'walk recovery check after reading the stand');
+const apiBoot = requests.filter(r => r.path.startsWith('api/'));
+const expectedBoot = ['api/multi/stand', 'api/multi/view', 'api/multi/woodland/inspection/current', 'api/unity-bridge/walk'];
+check(apiBoot.length === expectedBoot.length && apiBoot.every((r, i) => r.method === 'GET' && r.path === expectedBoot[i]),
+  'MA-1 reads the stand, view, current inspection and walk in order', apiBoot);
 check(byId('rack-selector').querySelectorAll('[data-rack-focus]').length === 2 && byId('rack-selector').querySelector('[data-rack-focus="MA-A"]').getAttribute('aria-pressed') === 'true',
   'two rack buttons; Rack 1 (MA-A) is shown first');
 // /multi runs Stage 4 (1/1/1) by default (owner decision 2026-11-23, spec multi-stage4-ui-catchup-v1): growth and crowns
