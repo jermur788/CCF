@@ -1,6 +1,6 @@
-### CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.77)
+### CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.78)
 
-**Status:** Working Strategic Roadmap (Updated 2026-12-16)
+**Status:** Working Strategic Roadmap (Updated 2026-12-18)
 **Maintainer Role:** 2D Overall Strategy Manager / Delivery Manager
 **Audience & Tone:** Plain, everyday forestry language with clear descriptive task names; exact file paths, SHAs, and code details belong in developer handoffs and integration records.
 
@@ -15,6 +15,7 @@
   - Build and refine **one model at a time** in isolated offline workshops against the strongest locked species benchmark so all effort goes into bark, branching, natural sunny-day Irish colour harmony, and deep internal crown shadows.
   - Only revisit multi-tier distance downgrades much later if genuinely higher-detail close-up models are created or if live testing on large stands shows real frame-rate trouble on integrated graphics.
 - **Locked Sunny-Day Lighting & Three-Species Daylight Balance (2026-12-14):** Present the 2.5D stand view and surrounding countryside on a **pleasant, bright sunny Irish day** (replacing the dreary overcast lighting rig) so Sitka spruce, Sessile oak, European beech, and the surrounding fields share warm, unified daylight, paired with a soft blue-gold summer distance haze.
+- **Locked Visual-First Tree Readability Rule (2026-12-18):** Judge every tree model and stand-view change first by how clearly a player can read each tree in the live stand view (its species, its Crop Tree or Habitat role, and its condition) before adding further detail or effects.
 - **Locked First-Thinning Framework Calibration (2026-12-13):** Preserve realistic **5–7 m Crop Tree framework spacing** with local area-coverage fallback so stands have no wide empty patches. Target the **~15–20% basal area removal** band for a standard **2-competitor-per-Crop-Tree** first thinning, while keeping a **1-competitor-only** pass as a valid lighter thinning (~7–12%).
 - **Plain Language & Clean Live Screens:** Use everyday forestry terms on screen (always calling extraction corridors **racks** and **extraction racks**), keep internal calibration labels and academic caveats in documentation/specs rather than live UI clutter, never grade players on a single "right" thinning cut, and never treat provisional starting heuristics (such as **Extend Treatment** / sample-rack extrapolation) as final decision models.
 - **Subscription Capacity & Model Routing (Updated 2026-12-16):**
@@ -64,33 +65,41 @@
   - **Irish Earth-and-Stone Hedgerow Banks (Pass 2 — Owner Approved & Locked 2026-12-13):** Five single-tier highest-quality modular pieces (full_a, full_b, field_low, gappy, endcap) calibrated beside Sitka spruce Pass 5 with ~4.3 m woodland-edge height on ~1.05 m mossy stone-and-earth banks, 12 cm buried skirts, zero-gap joins, and open sprout-through trunk corridors.
 - **Status update (v1.77, 2026-12-16).** Wave 3, the Wave 4 cleanup, the Pass 2 earth-and-stone hedgerow banks and Spring Hawthorn are already on the shared 2D branch. Wave 4 shows one candidate group at a time and keeps the player’s zoom in Overhead.
 - **Wave 4 follow-up repairs (2026-12-16).** The independent re-review of `7b398c97` returned **APPROVE WITH NITS**. Quick Work Plan clicks now wait their turn while an edit saves. The full-screen test waits for the selected tree’s competitors to appear before counting labels.
-- **Active & Queued Work (2026-12-16):**
-  1. **Mixed-Age Stand Inspection.** Compare all six modes of the isolated prototype in the browser. Check how clearly each shows neighbouring crowns, competition and crown spread on the ground, and how well it keeps the canopy out of the way. Choose a mode before wiring it into `origin/integration/2d-sim`.
-  2. **Split the 3D tree and hedgerow bundle.** The packed file (`geometry.js`) is 90,564,072 bytes (90.6 MB). Split it into separate modules by species now, well ahead of GitHub’s 100 MB single-file warning threshold and before adding more high-detail species for Scenario 2.
-  3. **Wave 4 follow-up.** Take the five deferred findings and the re-review notes together in a small, separate pass.
-     - **F-02 to F-06 from the first review**
-       - **F-02.** Make Re-read bring back cancelled readings, including the basal area figure and pruning quote.
-       - **F-03.** Make two browser tests wait for current Work Plan figures before checking the page.
-       - **F-04.** If the reply is too large to tell whether a Spot Clear order went through, lock the controls until Re-read.
-       - **F-05.** Stop edits overtaking a request to load a year in History.
-       - **F-06.** Give one browser test a time limit for closing and make another remove its temporary profile.
-     - **R-01, new in Repair 1.** A Work Plan click while a two-step action is saving can silently cancel its second step. Undo can leave one of two trees marked for felling, or a tree can lose its Fell mark without getting its Crop Tree mark. Let both steps finish and test both cases.
-     - **R-02 to R-05 from the re-review**
-       - **R-02.** Keep a refusal visible when the next edit succeeds and show which clicks were never sent.
-       - **R-03.** Stop waiting clicks from going to the old woodland when Money mode changes.
-       - **R-04.** Keep Remove clicks in the windthrow salvage list while an edit saves.
-       - **R-05.** In a separate document edit, replace the private path in the first review with a general reference to the evidence folder.
-  4. **Standalone Laptop Operation & Desktop Housekeeping.** Keep the laptop setup available for standalone work. When the desktop is back online, prune finished `.t3` worktrees to free space on the Windows system drive.
-
+- **Status update (v1.78, 2026-12-18).**
+  - **Unity Fellowship submission sent.** The entry uses the **B14** Windows build, an Unlisted gameplay video and a 4-page Game Design Document & Roadmap PDF. The submitted links stay frozen until judging in early 2027.
+  - **Woodland Builder species fix combined.** Custom woodland species now pass into new sessions, and older saves still load.
+  - **Crop Tree candidate balance combined.** Crop Tree suggestions are spread more evenly along each rack. Habitat marks exclude a tree from Crop candidates, and the higher candidate counts were accepted. A small Scenario 2 rack C display follow-up is parked.
+  - **Sitka visual-readability & Habitat variations.** GPT-6.3 Astra completed 8 offline Sitka spruce readability and Habitat Tree variations. They are workshop results only and are not wired into the stand view.
+- **Active Priority Queue (2026-12-18):**
+  1. **Custom Woodland Builder end-to-end audit & repair.** Six species and mixes without visual flashes, Money on and off, recipes refused with "cannot seat tree", 2–8 rack layouts with hedgerow wrapping, and the way back to the Woodland Builder from a running stand.
+  2. **European beech & Sessile oak visual-readability & Habitat variations,** following the Sitka variations.
+  3. **Authentic CCF forestry marking paint in 3D.**
+  4. **Christmas-week 2D polish.**
+  5. **Interactive 3D marking + spatial woodland audio.**
+  6. **`geometry.js` per-species split & Mixed-Age Stand Inspection port.** The packed file is 90.6 MB, below GitHub's 100 MB single-file warning. Split it by species before adding more high-detail species, then port the chosen Mixed-Age Stand Inspection mode.
 ---
 
 #### 3. Parked & Future Roadmap Items
 1. **Countryside Hedgerow & Detail Polish:** After the per-species tree-bundle split, wire the locked **Irish Earth-and-Stone Hedgerow Banks (Pass 2)** and upgrade hedgerow trees (such as Hawthorn) calibrated to the new sunny-day lighting.
-2. **Later Scenarios & Systems:** Scenario 2 (*Working Mixed Forest*), Scenario 3 (*New Farm Woodland*), upload UI/save wiring, community tutorial/language packs, Drone-to-Field Living Marteloscope pipeline, and future 2D/3D convergence.
+2. **Wave 4 follow-up (moved from the active list in v1.78).** Take the five deferred findings and the re-review notes together in a small, separate pass.
+   - **F-02 to F-06 from the first review**
+     - **F-02.** Make Re-read bring back cancelled readings, including the basal area figure and pruning quote.
+     - **F-03.** Make two browser tests wait for current Work Plan figures before checking the page.
+     - **F-04.** If the reply is too large to tell whether a Spot Clear order went through, lock the controls until Re-read.
+     - **F-05.** Stop edits overtaking a request to load a year in History.
+     - **F-06.** Give one browser test a time limit for closing and make another remove its temporary profile.
+   - **R-01, new in Repair 1.** A Work Plan click while a two-step action is saving can silently cancel its second step. Undo can leave one of two trees marked for felling, or a tree can lose its Fell mark without getting its Crop Tree mark. Let both steps finish and test both cases.
+   - **R-02 to R-05 from the re-review**
+     - **R-02.** Keep a refusal visible when the next edit succeeds and show which clicks were never sent.
+     - **R-03.** Stop waiting clicks from going to the old woodland when Money mode changes.
+     - **R-04.** Keep Remove clicks in the windthrow salvage list while an edit saves.
+     - **R-05.** In a separate document edit, replace the private path in the first review with a general reference to the evidence folder.
+3. **Later Scenarios & Systems:** Scenario 2 (*Working Mixed Forest*), Scenario 3 (*New Farm Woodland*), upload UI/save wiring, community tutorial/language packs, Drone-to-Field Living Marteloscope pipeline, and future 2D/3D convergence.
 
 ---
 
 #### 4. Changelog
+- **v1.78 (2026-12-18)** records the Unity Fellowship submission (B14, Unlisted gameplay video, 4-page Game Design Document & Roadmap PDF; links frozen until early-2027 judging), the combined Woodland Builder species fix and Crop Tree candidate balance, and GPT-6.3 Astra’s 8 offline Sitka visual-readability & Habitat variations. It locks the Visual-First Tree Readability rule, sets the new six-item Active Priority Queue and parks the remaining Wave 4 follow-up findings.
 - **v1.77 (2026-12-16)** records the independent re-review of both Wave 4 repairs at `7b398c97` (**APPROVE WITH NITS**) and restores the routing ledger. It updates the team roles, confirms the hedgerow work already on the shared branch and queues the six-mode browser comparison, the tree and hedgerow bundle split and a small Wave 4 follow-up. These notes take effect on combine.
 - **v1.76 (2026-12-16)** records the Wave 4 bounded follow-up build (quick Work Plan edits wait for earlier background reads, pending-order clicks survive a background redraw, Extend refreshes by itself after a change, an oversized planting reply locks until Re-read, `F6` stays with the browser when no side pane is open, and the money-display, saved-games, Crop-ring and full-screen browser checks are tightened), awaiting independent review and combine.
 - **v1.75 (2026-12-16)** records the Wave 4 review follow-up cleanup build (`F6`/`Shift+F6` pane focus escape hatch, direct-Execute confirmation cleanup and copy updates across Stages 2–4, Controls and Encyclopedia, highlighted Extend button WCAG AA contrast, Extend auto-preview coalescing, Stage 1 encyclopedia deep-link sync, and smoke/unit/browser-driver alignment), awaiting independent review and combine.
