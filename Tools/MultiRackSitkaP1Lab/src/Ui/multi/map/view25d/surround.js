@@ -607,7 +607,9 @@ function deriveEntrance(fp, hedgeLines, perimeter, laneZ, spec, dims) {
   if (!ok(spec.rackStart) || !ok(spec.rackEnd)) return none('no central rack line');
   const ends = [spec.rackStart, spec.rackEnd];
   const laneGap = (p) => p.zM - laneZ(p.xM);
-  const end = laneGap(ends[1]) < laneGap(ends[0]) - 1e-9 ? ends[1] : ends[0];
+  // The farm road runs south of the stand. A west gateway must keep Core's chosen end
+  // even when a bend in that road happens to be closer to the opposite end.
+  const end = (spec.westGate || laneGap(ends[1]) < laneGap(ends[0]) - 1e-9) ? ends[1] : ends[0];
   const other = end === ends[0] ? ends[1] : ends[0];
   const len = Math.hypot(end.xM - other.xM, end.zM - other.zM);
   if (!(len > 1e-6)) return none('no central rack line');
@@ -757,12 +759,12 @@ function deriveEntrance(fp, hedgeLines, perimeter, laneZ, spec, dims) {
 // ---------------------------------------------------------------------------------------------------------------
 // Multi-size rectangular anchors (packet multi-2d-demo1-builder-unified-woodland-v1). A Demo 1 rectangular woodland carries
 // Core's RectangularSurroundAnchors (api/multi/** recipe.surroundAnchors): the outer boundary, the hedgerow setback outline,
-// the gateway (rack, centre, width, outward direction) and every rack's south / north end, in flat local metres (X east,
+// the gateway (rack, centre, width, outward direction) and every rack's two ends, in flat local metres (X east,
 // Y north; the same frame as the rack polygons, so Y is this module's zM). With them, the surround no longer guesses:
 //   - footprint: Core's outer boundary when every rack is displayed (otherwise the displayed racks, as before);
 //   - perimeter hedge line: Core's setback plus SURROUND_ANCHOR_HEDGE_MARGIN_M (2 m + 0.8 m = the frozen 2.8 m), so the hedge
 //     and the hedgerow trees grow with the setback for every plot size;
-//   - entrance: the gateway rack's own end line (south end = Core's gateway centre), a clear opening of the gateway width
+//   - entrance: the gateway rack's own end line (south or west edge), a clear opening of the gateway width
 //     plus SURROUND_ANCHOR_GATEWAY_EASE_M and a gravel path exactly the gateway width.
 // Presentation only: these numbers are read, never recomputed; without anchors nothing changes.
 // ---------------------------------------------------------------------------------------------------------------
@@ -789,7 +791,10 @@ export function normaliseSurroundAnchors(anchors) {
   const g = a.gateway;
   if (!g || !finitePoint(g.centre) || !(g.widthM > 0)) return null;
   const rack = a.rackEnds.find((r) => r && r.rackIndex === g.rackIndex);
-  if (!rack || !finitePoint(rack.south) || !finitePoint(rack.north)) return null;
+  if (!rack) return null;
+  if (g.outwardDirection === 'West') {
+    if (!finitePoint(rack.west) || !finitePoint(rack.east)) return null;
+  } else if (!finitePoint(rack.south) || !finitePoint(rack.north)) return null;
   return a;
 }
 
@@ -807,24 +812,27 @@ export function surroundOptionsFromAnchors(anchors, areas) {
   // Cleared racks are drawn only where both neighbouring racks are displayed (a strip never hangs over a hidden rack).
   const shownIds = new Set((areas || []).map((area) => area && area.areaId));
   const corridors = surroundCorridorsFromAnchors(a);
+  const westGate = g.outwardDirection === 'West';
+  const firstId = c => c.southAreaId ?? c.westAreaId;
+  const nextId = c => c.northAreaId ?? c.eastAreaId;
   const gateCorridor = Number.isInteger(g.corridorIndex) ? corridors.find((c) => c.corridorIndex === g.corridorIndex) || null : null;
   return Object.freeze({
     footprintAreas: coversBoundary ? [boundaryArea] : areas,
     footprintSource: coversBoundary ? 'engine outer boundary' : 'displayed racks (not every rack is displayed)',
     hedgeOffsetM: a.setbackM + SURROUND_ANCHOR_HEDGE_MARGIN_M,
-    // The entrance line runs due north from Core's gateway centre to the stand's north end (Core's rack end), so the track
-    // follows whatever Core chose: the cleared extraction corridor on a Demo 1 woodland, otherwise the rack centre line.
+    // Follow Core's gateway line to the opposite edge.
     entrance: Object.freeze({
-      rackStart: Object.freeze({ xM: g.centre.x, zM: rack.north.y }),
+      westGate,
+      rackStart: Object.freeze(westGate ? { xM: rack.east.x, zM: g.centre.y } : { xM: g.centre.x, zM: rack.north.y }),
       rackEnd: Object.freeze({ xM: g.centre.x, zM: g.centre.y }),
       clearWidthM: g.widthM + SURROUND_ANCHOR_GATEWAY_EASE_M,
       roadWidthM: g.widthM,
       gate: true,
       alignedWith: gateCorridor
-        ? 'engine gateway: extraction rack ' + gateCorridor.corridorId + ' between ' + gateCorridor.westAreaId + ' and ' + gateCorridor.eastAreaId + ' (RectangularSurroundAnchors)'
+        ? 'engine gateway: extraction rack ' + gateCorridor.corridorId + ' between ' + firstId(gateCorridor) + ' and ' + nextId(gateCorridor) + ' (RectangularSurroundAnchors)'
         : 'engine gateway: rack ' + (g.rackIndex + 1) + ' of ' + a.rackEnds.length + ' (RectangularSurroundAnchors)',
     }),
-    corridors: Object.freeze(corridors.filter((c) => shownIds.has(c.westAreaId) && shownIds.has(c.eastAreaId))),
+    corridors: Object.freeze(corridors.filter((c) => shownIds.has(firstId(c)) && shownIds.has(nextId(c)))),
     gateCorridor,
     summary: Object.freeze({
       source: a.source || 'engine:RectangularSurroundAnchors',
@@ -862,8 +870,7 @@ function deriveEntryGate(entrance, road) {
 // One cleared rack strip, read straight from a Core corridor record (no rack geometry is computed here).
 function rackStripOf(c, gateCorridor) {
   return Object.freeze({
-    corridorIndex: c.corridorIndex, corridorId: c.corridorId, westAreaId: c.westAreaId, eastAreaId: c.eastAreaId,
-    centreXM: c.centreXM, westXM: c.westXM, eastXM: c.eastXM, southZM: c.southZM, northZM: c.northZM, widthM: c.widthM,
+    ...c,
     entrance: Boolean(gateCorridor && gateCorridor.corridorIndex === c.corridorIndex),
     surface: 'compacted needles and earth with wheel ruts',
   });
@@ -2546,32 +2553,38 @@ function buildEntryGate(gate, groundAt, material, rootGroup, ownGeometries) {
     openAngleDeg: gate.openAngleDeg, look: gate.look, triangles: geo.attributes.position.count / 3 });
 }
 
-// Across profile of a cleared rack: [x, height offset, colour] from the west edge to the east edge. The edges and centre
+// Across profile of a cleared rack: [position, height offset, colour] across the narrow axis. The edges and centre
 // line are Core's; the two ruts sit rutHalfGaugeM either side of Core's centre line when the strip is wide enough.
-function rackStripProfile(strip) {
+function rackStripProfile(low, c, high) {
   const R = SURROUND_RACK_STRIP;
   const floor = rgbOf(R.floorColour), edge = rgbOf(R.edgeColour), rut = rgbOf(R.rutColour);
-  const c = strip.centreXM, g = R.rutHalfGaugeM, w = R.rutWidthM / 2;
-  if (!(strip.westXM < c - g - w && c + g + w < strip.eastXM)) return [[strip.westXM, 0, edge], [c, 0, floor], [strip.eastXM, 0, edge]];
-  return [[strip.westXM, 0, edge], [c - g - w, 0, floor], [c - g, -R.rutDepthM, rut], [c - g + w, 0, floor], [c, 0, floor],
-    [c + g - w, 0, floor], [c + g, -R.rutDepthM, rut], [c + g + w, 0, floor], [strip.eastXM, 0, edge]];
+  const g = R.rutHalfGaugeM, w = R.rutWidthM / 2;
+  if (!(low < c - g - w && c + g + w < high)) return [[low, 0, edge], [c, 0, floor], [high, 0, edge]];
+  return [[low, 0, edge], [c - g - w, 0, floor], [c - g, -R.rutDepthM, rut], [c - g + w, 0, floor], [c, 0, floor],
+    [c + g - w, 0, floor], [c + g, -R.rutDepthM, rut], [c + g + w, 0, floor], [high, 0, edge]];
 }
 
-// Every cleared rack as one vertex-coloured geometry on the stand floor (baseAt). Each strip runs over Core's full south to
-// north extent at liftM above the floor. Over its last endEaseM at each end it eases towards the drawn field ground at the
+// Every cleared rack as one vertex-coloured geometry on the stand floor (baseAt). Each strip spans Core's full
+// extent at liftM above the floor. Over its last endEaseM at each end it eases towards the drawn field ground at the
 // stand edge (where the access track runs on into the gateway's cleared rack), but only upwards: it never sinks below the
 // floor lift, and the very ends get endLiftM more, so a strip end never dips under the stand floor or the terrain.
 function buildRackStrips(strips, baseAt, groundAt, material, rootGroup, ownGeometries) {
   const R = SURROUND_RACK_STRIP;
   const pos = [], col = [], idx = [];
   for (const strip of strips) {
-    const profile = rackStripProfile(strip);
-    const rows = Math.max(1, Math.ceil((strip.northZM - strip.southZM) / R.rowStepM));
+    const eastWest = Number.isFinite(strip.centreZM);
+    const start = eastWest ? strip.westXM : strip.southZM;
+    const end = eastWest ? strip.eastXM : strip.northZM;
+    // Reverse the cross-section for rows travelling east so the same triangles still face up.
+    const profile = eastWest ? rackStripProfile(strip.southZM, strip.centreZM, strip.northZM).reverse()
+      : rackStripProfile(strip.westXM, strip.centreXM, strip.eastXM);
+    const rows = Math.max(1, Math.ceil((end - start) / R.rowStepM));
     const first = pos.length / 3;
     for (let j = 0; j <= rows; j++) {
-      const z = j === rows ? strip.northZM : strip.southZM + j * R.rowStepM;
-      const ease = sstep(0, R.endEaseM, Math.min(z - strip.southZM, strip.northZM - z));
-      for (const [x, dy, colour] of profile) {
+      const along = j === rows ? end : start + j * R.rowStepM;
+      const ease = sstep(0, R.endEaseM, Math.min(along - start, end - along));
+      for (const [across, dy, colour] of profile) {
+        const x = eastWest ? along : across, z = eastWest ? across : along;
         const onFloor = baseAt(x, z) + R.liftM, atEdge = groundAt(x, z) + 0.035; // 0.035: the access track's own lift
         const shade = 1 + (fbm(x / 1.7, z / 1.7, 911, 2) - 0.5) * 0.2;
         const eased = atEdge + (onFloor - atEdge) * ease;

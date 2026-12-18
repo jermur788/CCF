@@ -132,8 +132,8 @@ internal sealed record ForestMakerRecipe(
     internal bool RectangularBoundaryCellOwnership { get; init; }
 
     /// <summary>
-    /// Persisted Demo 1 opt-in: leave a 4.0 m Year-0 extraction corridor without stems on every shared boundary between two
-    /// adjacent racks (<see cref="Year0RackClearance.BuildDemo1Layout"/>). A gameplay and management representation of
+    /// Persisted rectangular woodland opt-in: leave a 4.0 m Year-0 extraction corridor without stems on every shared boundary between two
+    /// adjacent racks (<see cref="Year0RackClearance.LayoutFor"/>). A gameplay and management representation of
     /// extraction racks, not an ecological claim. Valid for eligible custom rectangles and
     /// Demo 1 rectangular recipes; <see cref="Demo1RectangularWoodland.CreateRecipe"/> sets it for every new recipe. False on
     /// every existing recipe, including a Demo 1 recipe saved before the opt-in existed, so their canonical bytes, hashes and
@@ -146,7 +146,7 @@ internal sealed record ForestMakerRecipe(
     internal bool CanClearCustomRacks =>
         CustomWoodland?.Boundary is { Template: WoodlandBoundaryTemplate.Rectangle } shape &&
         !shape.Corners.IsAny && shape.WidthM == WidthM && shape.DepthM == LengthM &&
-        WidthM >= LaneCount * Year0RackClearance.Demo1MinManagementRackWidthM;
+        LengthM >= LaneCount * Year0RackClearance.Demo1MinManagementRackWidthM;
 
     private static readonly string[] LegacyCanonicalKeys =
     {

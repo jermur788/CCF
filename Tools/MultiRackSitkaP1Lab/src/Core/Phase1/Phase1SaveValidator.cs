@@ -276,7 +276,8 @@ public static class Phase1SaveValidator
         RequirePlanStateRevision(s);
     }
 
-    // PlanStateRevision (F4d). The engine only ever INCREMENTS it, by exactly 1, in: AddPending/AddPrune/AddClearUndergrowth/
+    // PlanStateRevision (F4d). Quick-Mark adds one per staged mark or order. Single increments come from
+    // AddPending/AddPrune/AddClearUndergrowth/
     // AddPlant/AddShelter/AddSpotClear, RemovePending/RemovePrune/RemoveClearUndergrowth/RemovePlanting, MarkCrop/UnmarkCrop,
     // Approve, CancelApproved, Execute, and Advance when it cancels unexecuted work or clears a lost Crop mark. Removes and
     // unmarks make any upper bound impossible, so the derivable invariant is a LOWER bound counting the increments the saved

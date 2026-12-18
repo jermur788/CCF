@@ -1286,7 +1286,9 @@ await check('G09 view25d draws every corridor between the displayed racks for N 
   const src = srcOf('map/view25d/surround.js');
   const filters = src.match(/corridors?\.filter\(/g) || [];
   assert.equal(filters.length, 1, 'one corridor filter in surroundOptionsFromAnchors');
-  assert.match(src, /corridors: Object\.freeze\(corridors\.filter\(\(c\) => shownIds\.has\(c\.westAreaId\) && shownIds\.has\(c\.eastAreaId\)\)\)/);
+  assert.match(src, /const firstId = c => c\.southAreaId \?\? c\.westAreaId;/);
+  assert.match(src, /const nextId = c => c\.northAreaId \?\? c\.eastAreaId;/);
+  assert.match(src, /corridors: Object\.freeze\(corridors\.filter\(\(c\) => shownIds\.has\(firstId\(c\)\) && shownIds\.has\(nextId\(c\)\)\)\)/);
   assert.match(src, /return list\.filter\(\(c\) => c && Number\.isInteger\(c\.corridorIndex\) && finite\(c\) && c\.eastXM > c\.westXM && c\.northZM > c\.southZM\);/);
   assert.match(src, /const rackStrips = anchored \? anchored\.corridors\.map\(\(c\) => rackStripOf\(c, anchored\.gateCorridor\)\) : \[\];/);
   assert.ok(!/corridors?\s*\[\s*0\s*\]|corridors?\.slice\(|extractionCorridors\s*\[|rackStrips\s*\[\s*0\s*\]\s*\]/.test(src.replace(/surface: strips\[0\]\.surface/, '')),

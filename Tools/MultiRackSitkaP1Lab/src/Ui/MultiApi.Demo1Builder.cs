@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using SitkaP1.Core;
 
 namespace SitkaP1.Ui;
@@ -275,7 +276,9 @@ internal sealed partial class PlayerApi
             new MultiSurroundGatewayDto(entrance.RackIndex, P(entrance.Centre), entrance.WidthMetres, entrance.DepthMetres,
                 entrance.OutwardDirection, P(entrance.OutwardUnitNormal), entrance.CorridorIndex),
             Array.AsReadOnly(anchors.RackEndAlignmentPoints
-                .Select(r => new MultiSurroundRackEndsDto(r.RackIndex, P(r.South), P(r.North))).ToArray()),
+                .Select(r => new MultiSurroundRackEndsDto(r.RackIndex,
+                    r.South is { } south ? P(south) : null, r.North is { } north ? P(north) : null,
+                    r.West is { } west ? P(west) : null, r.East is { } east ? P(east) : null)).ToArray()),
             ExtractionCorridorsFor(recipe));
     }
 
@@ -360,12 +363,16 @@ internal sealed partial class PlayerApi
 
     private sealed record MultiSurroundPointDto(double X, double Y);
 
-    // CorridorIndex: the extraction corridor the gateway opens onto (zero-based, west to east); omitted when it opens onto a rack.
+    // CorridorIndex: the extraction corridor the gateway opens onto (zero-based, in rack order); omitted when it opens onto a rack.
     private sealed record MultiSurroundGatewayDto(int RackIndex, MultiSurroundPointDto Centre, double WidthM, double DepthM,
         string OutwardDirection, MultiSurroundPointDto OutwardUnitNormal,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? CorridorIndex = null);
 
-    private sealed record MultiSurroundRackEndsDto(int RackIndex, MultiSurroundPointDto South, MultiSurroundPointDto North);
+    private sealed record MultiSurroundRackEndsDto(int RackIndex,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiSurroundPointDto? South,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiSurroundPointDto? North,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiSurroundPointDto? West,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiSurroundPointDto? East);
 
     private sealed record MultiSurroundAnchorsDto(
         string Source,

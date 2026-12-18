@@ -116,6 +116,13 @@ async function audit(p) {
     await controls(p, n);
   }
   await create(-1, 8, 40, 112);
+  if (process.env.SHOTS) {
+    await click('#view25d-overhead');
+    await click('#view25d-crown-opacity');
+    await wait("id('view25d-overhead').getAttribute('aria-pressed') === 'true'");
+    await pause(500);
+    await shot('8-racks-overhead');
+  }
   await click('#menu-open');
   await click('#woodland-open');
   check(await js("id('demo1-body').checkVisibility()"), 'return from 8 racks');

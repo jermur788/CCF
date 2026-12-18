@@ -47,6 +47,7 @@ try {
       check(strips.length === laneCount - 1 && strips.every((c, i) => {
         const z = Math.max(...custom.lanes[i].polygon.map(p => p.zm));
         return z === Math.min(...custom.lanes[i+1].polygon.map(p => p.zm)) &&
+          c.centreZM === z && c.southAreaId === areas[i].areaId && c.northAreaId === areas[i+1].areaId &&
           c.westXM === 0 && c.eastXM === builder.widthM && Math.abs(c.southZM - z + 2) < 1e-8 &&
           Math.abs(c.northZM - z - 2) < 1e-8 &&
           areas.every(a => a.trees.every(t => t.zm < c.southZM || t.zm > c.northZM));

@@ -262,33 +262,36 @@ internal sealed record MultiAreaUiArea(string AreaId, MultiAreaCanopySummary Can
 /// One Year-0 extraction corridor (an unplanted extraction rack strip, a gameplay and management representation, not an
 /// ecological claim) in stand metres in the engine frame: X east from the western stand edge, Z north from the southern stand
 /// edge, the same frame as every tree's XM / ZM. The corridor is the rectangle WestXM..EastXM by SouthZM..NorthZM, centred on
-/// CentreXM, between racks WestAreaId and EastAreaId. Every value is read from the engine's corridor geometry, so a renderer
+/// CentreXM between west/east racks, or CentreZM between south/north custom racks. A renderer
 /// draws the strip without computing any geometry itself.
 /// </summary>
 internal sealed record MultiAreaExtractionCorridor(
     int CorridorIndex,
     string CorridorId,
-    string WestAreaId,
-    string EastAreaId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WestAreaId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EastAreaId,
     double CentreXM,
     double WestXM,
     double EastXM,
     double SouthZM,
     double NorthZM,
-    double WidthM);
+    double WidthM,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? CentreZM = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SouthAreaId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NorthAreaId = null);
 
 /// <summary>Builds the extraction corridor read-out of a woodland from its genesis recipe. Pure; keeps no state.</summary>
 internal static class ExtractionCorridorReadouts
 {
     /// <summary>
-    /// The Demo 1 extraction corridors (<see cref="ForestMakerRecipe.ClearExtractionRackCorridors"/>), west to east, or null
+    /// Extraction racks in rack order (west to east for Demo 1, south to north for custom), or null
     /// for every other woodland (no recipe, no opt-in, or the Scenario 1 starter strip), so their read-out payload is
     /// byte-for-byte unchanged.
     /// </summary>
     internal static IReadOnlyList<MultiAreaExtractionCorridor>? For(ForestMakerRecipe? recipe)
     {
         if (recipe is null || !recipe.ClearExtractionRackCorridors) return null;
-        var layout = Year0RackClearance.BuildDemo1Layout(recipe.WidthM, recipe.LengthM, recipe.LaneCount);
+        var layout = Year0RackClearance.LayoutFor(recipe)!;
         var corridors = new MultiAreaExtractionCorridor[layout.Records.Count];
         for (int i = 0; i < corridors.Length; i++)
         {
@@ -296,7 +299,17 @@ internal static class ExtractionCorridorReadouts
             var centreline = record.Geometry.Centreline;
             double centreX = centreline[0].X;
             double half = record.Geometry.HalfWidthM;
-            corridors[i] = new MultiAreaExtractionCorridor(i, record.Id, "MA-" + (char)('A' + i), "MA-" + (char)('A' + i + 1),
+            string first = "MA-" + (char)('A' + i), next = "MA-" + (char)('A' + i + 1);
+            if (recipe.CustomWoodland is not null)
+            {
+                double z = centreline[0].Z;
+                double west = Math.Min(centreline[0].X, centreline[^1].X);
+                double east = Math.Max(centreline[0].X, centreline[^1].X);
+                corridors[i] = new MultiAreaExtractionCorridor(i, record.Id, null, null, (west + east) / 2,
+                    west, east, z - half, z + half, record.Geometry.WidthM, z, first, next);
+                continue;
+            }
+            corridors[i] = new MultiAreaExtractionCorridor(i, record.Id, first, next,
                 centreX, centreX - half, centreX + half, Math.Min(centreline[0].Z, centreline[^1].Z),
                 Math.Max(centreline[0].Z, centreline[^1].Z), record.Geometry.WidthM);
         }
