@@ -226,10 +226,10 @@ internal sealed partial class PlayerApi
     private static readonly double[] Demo1GatewayWidthLadderMetres =
         { RectangularSurroundAnchors.DefaultGatewayWidthMetres, 3.5, 3.0, 2.5, 2.0 };
 
-    // Read-only projection of Core's RectangularSurroundAnchors for a Demo 1 rectangular recipe (null for every other
+    // Read-only projection of Core's RectangularSurroundAnchors for a Demo 1 or cleared custom rectangle (null for every other
     // woodland, which keeps its existing surround). When a narrower gateway was needed, the note says so in player words;
     // when Core refuses every width, the anchors are omitted and the note says the plan has no gateway.
-    // CreateForRecipe puts the gateway on Core's chosen extraction corridor when the recipe clears corridors (Demo 1), so the
+    // CreateForRecipe puts the gateway on Core's chosen extraction corridor when the recipe clears racks, so the
     // entrance and its track line up with a cleared rack instead of a planted rack centre. The anchors also carry Core's own
     // extraction corridor read-out (ExtractionCorridorReadouts.For, the same values as stage4.extractionCorridors) so the 2.5D
     // view can draw the cleared racks without computing any rack geometry.

@@ -140,7 +140,7 @@
   export function scopedExtensionSlots(lens, scopeId) {
     return lens && scenarioScope(scopeId).extensionSlots ? (lens.extensionSlots || []) : [];
   }
-  // Whether the screen may show money at all (quotes, costs, rates, currency). Demo 1: never, even as "Not quoted".
+  // Whether the screen may show money at all (quotes, costs, rates, currency). Money is opt-in in the full builder. Demo 1 presets keep their scope.
   export function scopeShowsMoney(scopeId) {
     if (!scopeId && state.recipe?.speciesMix === 'CustomWoodland') return isEconomyEnabled();
     return scenarioScope(scopeId).money !== false;

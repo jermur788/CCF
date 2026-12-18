@@ -40,6 +40,7 @@ async function smoke(p, url) {
   await p.click('#start-guided');
   await p.click('[data-briefing-begin]');
   await p.wait("document.querySelector('#tutorial-dock[data-tutorial-active=true] [data-tutorial-step]')", 'guided Scenario 1');
+  await p.wait("document.getElementById('opening-veil').hidden && !document.querySelector('.view25d-veil')", 'stand and controls ready', 60000);
   await p.click('#workplan-open');
   await p.wait(shown('#pane-plan'));
   assert.equal(await p.js("document.getElementById('quick-mark-open').hidden"), true);

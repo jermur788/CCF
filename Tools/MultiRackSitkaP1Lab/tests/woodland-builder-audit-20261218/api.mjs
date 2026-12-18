@@ -61,6 +61,7 @@ try {
       const saved = await api('save', { fence: fence(executed.view), slot, replaceExisting: false });
       check(saved.saved.slot === slot, 'saved');
       const off = await api('economy/session', { fence: fence(executed.view), enabled: false, confirmReset: true });
+      assert.deepEqual(off.recipe, created.recipe);
       check(!off.economyEnabled && off.view.areas.every(a => a.trees.every(t => t.isLiving)), 'Money Off fresh session');
       const loaded = await api('load', { fence: fence(off.view), slot, confirmDiscardUnsaved: true });
       assert.deepEqual(loaded.recipe, created.recipe);

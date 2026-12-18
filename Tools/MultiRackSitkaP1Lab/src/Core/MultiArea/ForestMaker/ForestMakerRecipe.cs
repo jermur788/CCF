@@ -146,7 +146,7 @@ internal sealed record ForestMakerRecipe(
     internal bool CanClearCustomRacks =>
         CustomWoodland?.Boundary is { Template: WoodlandBoundaryTemplate.Rectangle } shape &&
         !shape.Corners.IsAny && shape.WidthM == WidthM && shape.DepthM == LengthM &&
-        LaneCount <= Year0RackClearance.MaxValidRacks(WidthM);
+        WidthM >= LaneCount * Year0RackClearance.Demo1MinManagementRackWidthM;
 
     private static readonly string[] LegacyCanonicalKeys =
     {
