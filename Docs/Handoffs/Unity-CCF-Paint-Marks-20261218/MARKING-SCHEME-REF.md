@@ -32,3 +32,9 @@ Page 87 also describes covering an obsolete route mark in orange or pink and mar
 These heights replace the initial blanket suggestion of 1.3–1.5 m. The two 2 m placements follow the source. The triangle height is an eye-level gameplay choice. The 30 cm diameter at breast height (DBH) split is a simplified display rule to give each outline room on smaller stems. It has no biological or selection significance.
 
 The owner chose one of the source colours for each purpose. Exact hues, stroke dimensions, spacing, surface clearance and weathering are visual calibration for the game. The hover bar carries approval status. Only these four bridge values request paint.
+
+## Rendering on narrow stems
+
+Both felling states use two to four slashes around the trunk. At 2 m the renderer estimates the circumference from the fitted bark, allows about 22 cm per repeat and rounds to a whole count. On narrow stems it also shortens the strokes to keep them near 45° from vertical on the unwrapped surface. Thick stems retain four repeats and the existing 28 cm texture height. This is display calibration to distinguish selected removal from vertical extraction stripes. Ring and triangle placement and counts stay unchanged.
+
+If a tree cannot be fitted, its paint is omitted and the walk logs one warning per cause. The hover bar and staged marks remain available.

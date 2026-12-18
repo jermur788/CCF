@@ -146,6 +146,7 @@ internal sealed class RackPaintMarks
     {
         bool triangle = mark == "HabitatTree";
         float height = triangle ? 1.5f : 2f;
+        bool slash = mark is "PendingFell" or "ApprovedFell";
         int repeats = triangle && dbhCm < 30 ? 3 : 4;
         foreach (var filter in root.GetComponentsInChildren<MeshFilter>())
         {
@@ -164,7 +165,7 @@ internal sealed class RackPaintMarks
             var style = new MaterialPropertyBlock();
             wood.GetPropertyBlock(style);
             float fit = filter.name == "Trunk" ? style.GetVector("_TreeData").x : 1f;
-            var mesh = Patch(bark, root.worldToLocalMatrix * filter.transform.localToWorldMatrix, fit, height, repeats);
+            var mesh = Patch(bark, root.worldToLocalMatrix * filter.transform.localToWorldMatrix, fit, height, repeats, slash);
             if (!mesh) throw new InvalidOperationException("No trunk surface at marking height.");
             var patch = new GameObject(mark);
             patch.transform.SetParent(paint, false);
@@ -200,7 +201,7 @@ internal sealed class RackPaintMarks
         Object.Destroy(paint);
     }
 
-    static Mesh Patch(Bark bark, Matrix4x4 toStem, float fit, float height, int repeats)
+    static Mesh Patch(Bark bark, Matrix4x4 toStem, float fit, float height, int repeats, bool slash)
     {
         // Match Spruce.shader FitStem before applying the model's yaw and scale.
         Vector3 Fitted(int index)
@@ -255,6 +256,18 @@ internal sealed class RackPaintMarks
         Vector3 centre = (min + max) / 2;
         float lift = Mathf.Clamp((max.x - min.x) * .03f, .0012f, Lift);
 
+        float patternHeight = PatchHeight;
+        if (slash)
+        {
+            // Estimate circumference at the paint, where a sapling can be much
+            // narrower than at breast height. Whole repeats keep the seam closed.
+            float circumference = Mathf.PI * ((max.x - min.x + max.z - min.z) * .5f + 2 * lift);
+            repeats = Mathf.Clamp(Mathf.RoundToInt(circumference / .22f), 2, 4);
+            // The stroke spans 70% of a tile across and 62% up. Nearly square
+            // tiles keep it diagonal even when only two short slashes fit.
+            patternHeight = Mathf.Min(PatchHeight, 1.1f * circumference / repeats);
+        }
+
         var normals = new List<Vector3>();
         float reference = 0;
         for (int i = 0; i < vertices.Count; i++)
@@ -264,7 +277,7 @@ internal sealed class RackPaintMarks
             // Keep each triangle continuous where the angle wraps around.
             if (i % 3 == 0) reference = angle;
             angle = reference + Mathf.DeltaAngle(reference, angle);
-            uv.Add(new Vector2(angle * repeats / 360, .5f + (p.y - height) / PatchHeight));
+            uv.Add(new Vector2(angle * repeats / 360, .5f + (p.y - height) / patternHeight));
             Vector3 outward = directions[p].normalized;
             normals.Add(outward);
             vertices[i] = p + outward * lift;
