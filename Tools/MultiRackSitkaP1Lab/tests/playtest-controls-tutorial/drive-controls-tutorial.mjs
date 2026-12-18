@@ -1,17 +1,13 @@
 // Playtest controls & tutorial repairs (2026-12-14): Chromium smoke over CDP (tests/tutorial-flow-fix/harness.mjs).
 // Build the Release UI first. Usage:
 //   CCF_ANGLE=gl node tests/playtest-controls-tutorial/drive-controls-tutorial.mjs <external-evidence-dir> [1280x720] [1920x1080]
-// Part A, Woodland Builder mixed stand: a first click on a beech / oak outside the active rack keeps the camera; a real middle
-// click (with wheel and pointer jitter) toggles the Stand Inspection on the tree and from open ground; T centres the selected tree;
-// repeated Inspect presses preserve angled and overhead views and close back exactly; context-aware right
-// click; Tab visits only unmarked candidates of the active rack. Part B, guided Scenario 1: the first-Crop-Tree step refuses a
+// Part A checks camera stability across racks, middle-click and I with Stand Inspection hidden, T,
+// context-aware right-click and Tab through unmarked candidates. In guided Scenario 1, the first Crop Tree step refuses a
 // Rack 2 Crop Tree (C, right-click and the button) with the exact notice. Steps 10-13 run in tests/tutorial-stage1-ladder.
 import assert from 'node:assert/strict';
 import { mkdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { LESSON } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { chromiumVersion, makeScratch, pause, until, withPage, withServer } from '../tutorial-flow-fix/harness.mjs';
-import { TUTORIAL_STORAGE_KEY } from '../shared/tutorial-opening.mjs';
 
 process.env.CCF_ANGLE ??= 'gl';
 const [directory, ...requested] = process.argv.slice(2);
@@ -22,7 +18,7 @@ const json = JSON.stringify;
 const store = (e) => `import('./multi/store.js').then(m => { const s = m.state; return ${e}; })`;
 const diag = (e) => `import('./multi/map/view25d/adapter.js').then(m => { const d = m.getActiveView25dDiagnostics(); return ${e}; })`;
 const shown = (selector) => `document.querySelector(${json(selector)})?.checkVisibility()`;
-const stepIs = (id) => `document.querySelector('[data-tutorial-step]')?.dataset.tutorialStep === ${json(id)}`;
+const stepIs = (id) => `document.querySelector('[data-tutorial-step-id]')?.dataset.tutorialStepId === ${json(id)}`;
 const NOTICE = 'For this tutorial, please select a Crop Tree in Rack 1 so we can follow the steps in order.';
 
 const camera = (p) => p.js(diag('(({ position, target, azimuthAngleDeg, polarAngleDeg, zoom, overhead }) => ({ position, target, azimuthAngleDeg, polarAngleDeg, zoom, overhead }))(d.camera)'));
@@ -91,8 +87,8 @@ async function groundPoint(p) {
 
 async function builder(p, pass, shot) {
   await p.wait("document.getElementById('intro-screen').open", 'opening introduction');
-  for (let i = 0; i < 3; i++) await p.click(`[data-intro-page="${i}"] [data-intro-next]`);
-  await p.click('[data-intro-page="3"] [data-intro-begin]');
+  for (let i = 0; i < 2; i++) await p.click(`[data-intro-page="${i}"] [data-intro-next]`);
+  await p.click('[data-intro-page="2"] [data-intro-begin]');
   await p.click('#start-controls');
   await p.wait(diag('Boolean(d?.mounted && d.camera)'), 'mounted stand', 90000);
   await p.click('#menu-open');
@@ -133,41 +129,25 @@ async function builder(p, pass, shot) {
   await shot('a1-after-broadleaf-click');
   await layout(p);
 
-  // ---- A2 a real middle click toggles the Stand Inspection, with wheel and pointer jitter -----------------------------------
+  // ---- A2 a real middle click keeps Stand Inspection hidden, with wheel and pointer jitter -----------------------------------
   const clickedId = await p.js(store('m.selectedId()'));
   const clickedRec = recs.find((r) => r.treeId === clickedId);
   const working = await camera(p);
   const onTree = await until(() => treePoint(p, clickedRec), 'selected tree on screen', 5000);
   await click(p, 'middle', onTree, { wheel: 40, dx: 3, dy: -2 });
-  await p.wait(store('s.standInspection.open'), 'middle click opened the inspection', 20000);
   await settled(p);
-  assert.equal(await p.js(diag('d.cropInspection.active')), true);
-  // The tree under the pointer is inspected (a nearer crown may cover the one aimed at) and becomes the selection.
-  const request = await p.js(diag('d.middleInspect.lastRequest'));
-  assert.equal(request.hit, 'tree');
-  const selectedId = request.treeId;
-  assert.equal(await p.js(store('s.standInspection.treeId')), selectedId);
-  assert.equal(await p.js(store('m.selectedId()')), selectedId);
-  assert.ok((await p.js(diag('d.middleInspect.lastTravelPx'))) > 3, 'the press drifted more than 3 px');
-  const inspected = await camera(p);
-  assert.equal(inspected.polarAngleDeg, working.polarAngleDeg);
-  assert.equal(inspected.azimuthAngleDeg, working.azimuthAngleDeg);
-  await shot('a2-middle-open');
+  assert.equal(await p.js(store('m.STAND_INSPECTION_ENABLED')), false);
+  assert.equal(await p.js(diag('d.cropInspection.active')), false);
+  assert.equal(await p.js(store('s.standInspection.open')), false);
+  assert.equal(await p.js(shown('#crop-inspect-open')), false);
   const ground = await groundPoint(p);
   assert.ok(ground, 'an uncovered canvas point');
-  await click(p, 'middle', ground, { wheel: -40, dx: -2, dy: 2 });
-  await p.wait(store('!s.standInspection.open'), 'middle click closed the inspection', 20000);
-  assert.deepEqual(await camera(p), working, 'closing restored the exact working camera');
-  pass('A2 a middle click with a wheel notch and 3 px of drift opens the inspection on the tree; a second one closes it to the exact camera');
   await click(p, 'middle', ground);
-  await p.wait(store(`s.standInspection.open && s.standInspection.treeId === ${json(selectedId)}`), 'middle click on open ground inspects the selected tree', 20000);
-  await settled(p);
   await key(p, 'i');
-  await p.wait(store('!s.standInspection.open'), 'I closes it');
+  assert.equal(await p.js(store('s.standInspection.open')), false);
+  assert.equal(await p.js(store('m.selectedId()')), clickedId);
   assert.deepEqual(await camera(p), working);
-  const outcome = await p.js(diag('d.middleInspect'));
-  assert.equal(outcome.lastOutcome, 'requested');
-  pass('A2 a middle click on open ground inspects the selected tree, and I closes it back to the same camera');
+  pass('A2 Stand Inspection stays hidden on a tree, on open ground and with I');
 
   // A3 T centres the selected tree.
   await key(p, 'r');
@@ -178,44 +158,20 @@ async function builder(p, pass, shot) {
   await p.wait(diag('d.camera.overhead && !d.camera.snap.animating'), 'overhead settled', 20000);
   const top = await camera(p);
   const tree = await p.js(store('m.treeIn(s.areaId, m.selectedId())'));
-  assert.ok(top.polarAngleDeg < 1 && top.zoom > 1, 'overhead zoom ' + top.zoom);
+  assert.ok(top.polarAngleDeg < 1 && top.zoom === fit.zoom, 'overhead zoom ' + top.zoom);
   assert.ok(Math.abs(top.target[0] - tree.xm) < 0.01 && Math.abs(top.target[2] + tree.zm) < 0.01);
   await shot('a3-overhead');
   pass('A3 T centres the selected tree overhead');
 
-  // A4 Inspect preserves the current angle and restores the working camera.
-  await key(p, 'r');
-  await p.wait(diag('!d.camera.overhead && !d.camera.snap.animating'), 'angled again', 20000);
-  const angled = await camera(p);
-  const openAndRead = async () => {
+  // Check that neither camera pose is disturbed by the retired shortcut.
+  for (const pose of [top, fit]) {
+    if (pose === fit) { await key(p, 'r'); await settled(p); }
     await key(p, 'i');
-    await p.wait(store('s.standInspection.open'), 'inspection open', 20000);
     await settled(p);
-    return camera(p);
-  };
-  const closeAndRead = async () => {
-    await key(p, 'i');
-    await p.wait(store('!s.standInspection.open'), 'inspection closed', 20000);
-    return camera(p);
-  };
-  const first = await openAndRead();
-  assert.deepEqual(await closeAndRead(), angled);
-  const second = await openAndRead();
-  assert.deepEqual(second, first, 'the second Inspect press frames the same close-up');
-  assert.deepEqual(await closeAndRead(), angled);
-  await key(p, 't');
-  await p.wait(diag('d.camera.overhead && !d.camera.snap.animating'), 'overhead settled', 20000);
-  const overheadCam = await camera(p);
-  const fromTop = await openAndRead();
-  assert.equal(fromTop.polarAngleDeg, overheadCam.polarAngleDeg);
-  assert.equal(fromTop.azimuthAngleDeg, overheadCam.azimuthAngleDeg);
-  assert.equal(fromTop.overhead, true);
-  await shot('a4-inspect-from-overhead');
-  assert.deepEqual(await closeAndRead(), overheadCam, 'closing returns to the exact overhead view');
-  assert.equal(await p.js("document.getElementById('view25d-overhead').getAttribute('aria-pressed')"), 'true');
-  pass(`A4 Inspect preserves tilt (angled x2, overhead) and restores the exact view`);
-  await key(p, 'r');
-  await p.wait(diag('!d.camera.overhead && !d.camera.snap.animating'), 'angled again', 20000);
+    assert.deepEqual(await camera(p), pose);
+    assert.equal(await p.js(diag('d.cropInspection.active')), false);
+  }
+  pass('A4 I preserves overhead and angled views with inspection hidden');
 
   // ---- A5 / A6 Tab within the rack over unmarked candidates, and the context-aware right click ------------------------------
   const marked = (id) => store(`m.areaView(s.areaId).cropTreeIds.includes(${json(id)}) || m.isHabitatTree(s.areaId, ${json(id)})`);
@@ -262,14 +218,20 @@ async function builder(p, pass, shot) {
 
 async function guided(p, pass, shot) {
   await p.wait("document.getElementById('intro-screen').open", 'opening introduction');
-  for (let i = 0; i < 3; i++) await p.click(`[data-intro-page="${i}"] [data-intro-next]`);
-  await p.click('[data-intro-page="3"] [data-intro-begin]');
+  for (let i = 0; i < 2; i++) await p.click(`[data-intro-page="${i}"] [data-intro-next]`);
+  await p.click('[data-intro-page="2"] [data-intro-begin]');
   await p.click('#start-guided');
+  await p.click('[data-briefing-begin]');
+  await p.wait("document.querySelector('#view25d-host canvas') && !document.querySelector('.view25d-veil') && document.getElementById('opening-veil').hidden", 'uncovered starter', 60000);
+  for (const id of ['camera', 'observe', 'trees']) {
+    await p.wait(stepIs(id), id);
+    await p.click('#tutorial-continue');
+  }
   await p.wait(stepIs('crop'), 'first Crop Tree step', 60000);
   await p.wait(diag('Boolean(d?.mounted && d.camera)'), 'mounted stand', 90000);
   await p.wait(store('s.scenarioOneWoodland && s.view.areas.length === 2 && !s.busy'), 'two-rack starter', 40000);
   const [rack1, rack2] = await p.js(store('m.allAreas().map(a => a.areaId)'));
-  assert.equal(await p.js("document.querySelector('[data-tutorial-step]').dataset.tutorialCropRack"), '1');
+  assert.equal(await p.js("document.querySelector('[data-tutorial-step-id]').dataset.tutorialCropRack"), '1');
   const marks = () => p.js(store('s.view.areas.map(a => a.cropTreeIds.slice())'));
   const before = await marks();
   await overlays(p, '#cand-crop-toggle');
@@ -303,18 +265,10 @@ async function guided(p, pass, shot) {
   await key(p, 'c');
   await p.wait(store(`m.areaView(${json(rack1)}).cropTreeIds.includes(${json(rack1Pick)})`), 'Rack 1 Crop Tree marked', 20000);
   await p.wait(`!(${stepIs('crop')})`, 'the step moves on', 30000);
-  assert.equal(await p.js("document.querySelector('[data-tutorial-step]').dataset.tutorialCropRack"), '1', 'later guarded steps keep the Rack 1 rule');
+  assert.equal(await p.js("document.querySelector('[data-tutorial-step-id]').dataset.tutorialCropRack"), '1', 'later guarded steps keep the Rack 1 rule');
   pass(`B a Rack 1 Crop Tree (${rack1Pick}) is accepted and the lesson moves on`);
   assert.deepEqual(p.problems(), []);
   pass('B zero page or console errors and no horizontal overflow');
-}
-
-async function seedCrop(cdp) {
-  const seed = { schemaVersion: 1, opening: 'guided', activeLessonId: null, simplifyOverride: false, lessons: {
-    [LESSON.lessonId]: { completedStepIds: LESSON.steps.slice(0, LESSON.steps.findIndex((s) => s.id === 'crop')).map((s) => s.id),
-      completed: false, activeStepId: 'crop', baselines: {}, thenSnapshot: null } } };
-  const k = json(TUTORIAL_STORAGE_KEY);
-  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `if (!localStorage.getItem(${k})) localStorage.setItem(${k}, ${json(json(seed))});` });
 }
 
 await mkdir(output, { recursive: true });
@@ -336,7 +290,7 @@ for (const size of sizes) {
         (p) => builder(p, pass, (name) => p.shot(join(output, size + '-' + name + '.png'))), output, { webgl: true });
     }, report);
     await withServer(scratch, size + '-guided', (url) => withPage(scratch, width, height, size + '-guided', url,
-      (p) => guided(p, pass, (name) => p.shot(join(output, size + '-' + name + '.png'))), output, { webgl: true, beforeNavigate: seedCrop }), report);
+      (p) => guided(p, pass, (name) => p.shot(join(output, size + '-' + name + '.png'))), output, { webgl: true }), report);
   } catch (error) {
     failed++;
     console.error(`FAIL [${size}] ${error.stack || error}`);
