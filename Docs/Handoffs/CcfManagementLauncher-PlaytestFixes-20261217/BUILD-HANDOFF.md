@@ -2,9 +2,11 @@
 
 **Branch:** `feat/ccf-mgmt-launcher-playtest-fixes-20261217`
 **Built from:** `e563786a` (the Management/Launcher staging tip). Nothing has been pushed or merged.
-**Checked at:** `1691f1e1` (the last code and test commit after repair round 1; this handoff is the commit after it).
+**Checked at:** `1dc93a05` (the last code and test commit after repair round 2; this handoff is the commit after it).
 **Repair round 1:** an independent review of `b8e5b455` found four blocking problems and three notes. They are fixed
 below; see *Repair round 1* for how each was reproduced and proved.
+**Repair round 2:** a review of `45162c0c` found four more blocking problems (F1–F4). The owner approved one final, bounded
+round for exactly those. See *Repair round 2*.
 
 This note is written for the owner. Each item says what changed, how to see it in the app and what nobody has checked
 yet. "Browser check" means the new headless Chromium driver (see *Check results*). The Windows desktop app, WebView2
@@ -32,7 +34,10 @@ and Unity were **not** run for this pass.
 | `88d58881` | Repair round 1 (B2, N3): Stage 2 keeps Extend after Execute; Spacebar wording matches tick boxes |
 | `ecec6cb3` | Repair round 1 (B3): the 2.5D toolbar slides clear of the tools rail and tutorial card |
 | `1691f1e1` | Repair round 1: unit and Chromium checks for B1–B4, N2, N3; `unlock-parity` follows B4 |
-| (next) | This handoff, updated for repair round 1 |
+| `45162c0c` | This handoff, updated for repair round 1 |
+| `39b111a8` | Repair round 2 (F1, F2, Q4): Quit's check is bounded and fenced; Begin never reuses an edited Year 0 starter and asks in Scenario 1 words |
+| `1dc93a05` | Repair round 2 (F3, F4): strict browser rules in `predicates.mjs`, unit proofs, driver mode `round2`; two older tests follow the new signature |
+| (next) | This handoff, updated for repair round 2 |
 
 To try it: build `Tools/MultiRackSitkaP1Lab/src/Ui/SitkaP1.Ui.csproj` (Release), start the UI server with
 `fixtures/derived`, open the printed `/multi` address. For the desktop behaviour (Quit, the 3D walk) the launcher has to
@@ -65,10 +70,10 @@ task outside this pass. If you want the 3D load to show the same title, that nee
 
 **What changed**
 - Page: a Quit pill at the top right of the Starting Menu (`multi.html:1264`) and *Quit the game* in Settings
-  (`multi.html:1325`). Both stay hidden unless the page runs inside the desktop app (`main.js:1805 syncQuitButtons`).
-  Quit first asks the page server whether there is unsaved work (`main.js:1814 unsavedProgressNow`, repair round 1, B1).
-  If there is, or the server cannot say, it asks in a plain dialog that opens on Keep playing (`multi.html:1488`,
-  `main.js:1822 onQuitClick`), then posts `{type:'ccf-quit-app'}`.
+  (`multi.html:1325`). Both stay hidden unless the page runs inside the desktop app (`main.js:1814 syncQuitButtons`).
+  Quit first asks the page server whether there is unsaved work (`main.js:1829 unsavedProgressNow`, repair round 1, B1;
+  bounded to 5 s and fenced since repair round 2, F1). If there is, or the server cannot say in time, it asks in a plain
+  dialog that opens on Keep playing (`multi.html:1488`, `main.js:1848 onQuitClick`), then posts `{type:'ccf-quit-app'}`.
 - Launcher: `Core/RackWalk.cs:12` accepts exactly that message (nothing else in it, only from the map page) as
   `PageMessage.Quit`. `Desktop/ManagementView.cs:113` passes it on, and `Desktop/Home.xaml.cs:257 QuitFromPage` closes the
   window. The window's own "close while a 3D walk is open?" question still applies, but it no longer asks a second time
@@ -113,9 +118,11 @@ this pass (not in the driver).
 ## 4. Restart Scenario 1
 
 **What changed** *↺ Restart Scenario 1* on the Starting Menu (`multi.html:1282`), shown only while Scenario 1 is under way
-(`main.js:1724`): with stored stage progress, or (repair round 1, B4) with its starter woodland open and already moved on
-past Year 0 or holding unsaved work, even before any step is completed (`tutorial/runner.js:1520 scenarioOneUnderWay`). It asks *Restart Scenario 1?* (opens on Cancel; `main.js:1826`), then shows the briefing again. Begin
-makes a fresh Stage 1 woodland and starts the opening 3D walk (`tutorial/runner.js:1523 restartScenarioOne`,
+(`main.js:1724`): with stored stage progress, or (repair rounds 1 and 2, B4/F2) with its starter woodland open and changed
+in any way, saved or not, even before any step is completed (`tutorial/runner.js:1542 scenarioOneUnderWay`). It asks
+*Restart Scenario 1?* (opens on Cancel; `main.js:1872`; with unsaved work: *Your unsaved progress (Year N) will be lost.*),
+then shows the briefing again. Begin
+makes a fresh Stage 1 woodland and starts the opening 3D walk (`tutorial/runner.js:1560 restartScenarioOne`,
 `curriculum.js:74 scenarioOneRestartPlan`). Your answer to the question counts as the unsaved-work answer, so it is not
 asked twice (`runner.js:1287`).
 
@@ -311,7 +318,49 @@ Logs kept outside the repository: the before runs (`repair` page and the main jo
 
 ---
 
+## Repair round 2 (2026-12-18)
+
+A review of `45162c0c` returned four blocking findings. The owner approved one final, bounded round for those four only.
+"Before" means the UI built from `45162c0c` (run through the harness's `UI_DLL` setting), or that commit's source for unit
+checks. "After" means `1dc93a05`.
+
+| Finding | Reproduced (before) | Fixed in | Proof (after) |
+|---|---|---|---|
+| **F1** Quit timing: a slow or late unsaved-work reply could quit, or clear the page's unsaved flag | Driver `round2` page, 1280×720, desktop stand-in bridge. The options reply was held at the response stage. Quit asked nothing (twice). Then a Crop Tree was marked, and the held reply was released. The page flag went from `true` to `false` (server still `true`), and `ccf-quit-app` was posted. Unit check F1 fails on the old source (`quitDecision` missing). The old Quit code wrote the reply into `state.hasUnsavedProgress` (`main.js:1818` at `45162c0c`). | `main.js:1826–1864`: one 5 s timer aborts the request, covering both the headers and the body. A newer Quit aborts the older check. The reply never writes the page flag. `store.js:261 quitDecision` takes the facts and decides: a superseded check is dropped. If the woodland or plan changed while waiting, Quit asks (or does nothing if the menu has closed). A timeout, failure, busy page or any unsaved signal asks. Quit happens only when this check is current and nothing is unsaved. | Same steps: each Quit asked *"The simulator could not check for unsaved changes…"* (focus on Keep playing). Two held requests; the second Quit aborted the first. After the late release: page and server both `true`, nothing posted, no dialog. An ordinary Quit with unsaved work still asks. Unit check F1 has a full decision table and the source pins. |
+| **F2** Begin reused an edited Year 0 woodland after it was saved | Driver `round2`: Begin opened the walk on the starter. Back on the map, a Crop Tree was marked, and the woodland was saved as `f2-edited` (so nothing unsaved). Then Restart was **not** offered, and Begin reused the **same** session with the mark still in it. Unit check F2 fails on the old source (`starterWoodlandFresh` said `true`). | `tutorial/runner.js:1521 starterWoodlandFresh`: fresh only when Year 0, nothing unsaved, annual, work and plan revisions all 0, nothing pending or approved, and no history (all read from the view; no Core change). Unsaved Scenario 1 progress: `runner.js:1532 scenarioOneBeginDiscard`. `main.js:1770 onBriefingBegin` asks before the veil goes up. Owner answer Q4: `main.js:1780` reads *"Restart Scenario 1?"* / *"Your unsaved progress (Year N) will be lost."*, and Cancel is the default. Restart uses the same words (`main.js:1872`). | The first Begin of a fresh launch goes straight to the opening walk with no question. Over the edited saved woodland, Restart is offered. Begin goes straight to the walk on a **new** session at Year 0 with no marks. The `f2-edited` save is still listed, loadable, at Year 0. Unit check F2 covers each kind of edit. |
+| **F3** The B2 mixed check was too lenient (`mixed removed >= executed removed`) | Unit check F3 runs the old expression on a made-up "pending ignored" preview (executed 2 removed, mixed still 2, window only "already felled"). The old rule accepts it. | `tests/playtest-fixes-20261217/predicates.mjs:8 extendMixedOk`. Both previews are ready, in the same year, with no pending removal in the executed one. The mixed preview has exactly one more pending removal **and** exactly one more source removal. Its window names both "marked to fell" and "already felled", and it proposes Rack 2 removals. The driver uses it at `drive-playtest-fixes.mjs:727`. | The new rule rejects "pending ignored", "executed dropped", "counted twice" and "no proposal", and accepts the real shape. Browser B2 mixed (1280×720): see *Check results*. |
+| **F4** The B4 check was too lenient (any new Year 0 session passed) | Driver `round2` mode with the old UI: Begin over Year-4 unsaved work showed only the generic New Woodland question (`next` = `generic`). The strict check failed. Unit check F4 shows the old rule accepts a silent discard. | `predicates.mjs:19–31`: `next` must be `discard` (the Scenario 1 question). After Cancel, the woodland must still be the same Year-4 session, still unsaved, with no new walk. After accepting, there must be a new session at Year 0 with no plan. Driver `drive-playtest-fixes.mjs:344` onward. | Browser (1280×720): the question read *"Restart Scenario 1?"* / *"Your unsaved progress (Year 4) will be lost."*, with focus on Cancel. Cancel kept the Year-4 session and the menu open. Accepting then opened the walk on a new session at Year 0, plan 0. Unit check F4 rejects silent discard, `generic`, `walk` and a Cancel that loses the woodland. |
+
+Not covered by a browser run: a reply that arrives late but **before** the 5 s timeout, after the woodland changed. The held
+reply in the driver arrives after the timeout. That path is covered only by the `quitDecision` unit table
+(`woodlandChanged` → ask, or drop once the menu has closed) and the fence comparison in `unsavedProgressNow`.
+
+Logs kept outside the repository: the `round2` before and after runs, the unit checks against `45162c0c`'s source, and the
+final 1280×720 run.
+
+---
+
 ## Check results
+
+### Repair round 2 (targeted, at `1dc93a05`)
+
+As the owner asked, only the checks needed for F1–F4 were re-run. The launcher, the Unity bridge, the save tests and
+the full set of older tests were not re-run, because round 2 changed none of their code (round 2 touched only
+`src/Ui/multi/main.js`, `store.js`, `tutorial/runner.js` and tests).
+
+| # | Check | Command | Result |
+|---|---|---|---|
+| R1 | UI Release build | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | 0 warnings, 0 errors |
+| R2 | New unit checks | `node tests/playtest-fixes-20261217/playtest-fixes.test.mjs` | **23 passed, 0 failed** (19 earlier + F1–F4). Against `45162c0c`'s source: **18 passed, 5 failed** (F1, F2, and I2, B1, B4, which now pin the new code). F3 and F4 check the browser rules themselves; each also shows the old rule accepted the bad input. |
+| R3 | Starter checks the change touches | `node tests/woodland-builder-parity-unlock/unlock-parity.test.mjs`; `node tests/demo1-builder/demo1-builder.test.mjs` | 21 passed, 0 failed; 46 passed, 1 failed (W03, failing on the base as before). Both now expect `chooseScenarioOne(options)` and `discardConfirmed`. |
+| R4 | Browser, 1280×720 only | `CHROMIUM=/usr/bin/chromium-browser DOTNET=<dotnet> TMPDIR=<short> node tests/playtest-fixes-20261217/drive-playtest-fixes.mjs 1280x720` | The run was stopped by a 30-minute limit during its last page (`round2`). By then the main journey, desktop Quit and repair pages had finished: **55 passed, 0 failed**, including the strict B2 mixed check (Extend), B1 (Quit after a skip), B4 (Begin over Year 4: asked, Cancel kept it, accepting gave a fresh Year 0) and 3 clean page-problem checks. The unfinished `round2` page was re-run on its own (R5). |
+| R5 | `round2` mode, before and after | same driver with `repair round2 1280x720` (before and the first after run), then `round2 1280x720` alone after the last commit; before with `UI_DLL` pointing at the `45162c0c` build | Before: **14 passed, 8 failed**: F1 ×4, F2 ×2, B4 ×2. One of the B4 failures ("accepted") came from a driver slip: the result had no `plan` field. That was fixed before the after run, so only the B4 question check counts as reproduction. After (`repair round2`, before the commits): **23 passed, 0 failed**. After the last commit (`round2` alone): **13 passed, 0 failed**, exit 0 (F1 ×5, F2 ×6, clean page and server logs). |
+| R6 | Scope, Core, privacy, P0 reference | as rows 6–8 below | Only allowed paths. `src/Core` diff 0 lines. Privacy grep 0 hits (re-run after this handoff). `.p0ref` hash unchanged. |
+
+Not run in round 2: 1920×1080 and 150% (no layout or CSS changed), the launcher builds and `test.sh` (the launcher is
+unchanged), the Unity bridge, save and Windows-file tests, the other `tests/*/*.test.mjs` files, and the intro contract.
+
+### Repair round 1 (full)
 
 Checked at `1691f1e1` (repair round 1). The first round was checked at `1124a981` with the same commands.
 
@@ -368,6 +417,8 @@ browser driver was run in this pass.
 - `wave2-stand-inspection` S1, `wave4-cleanup` 2, `candidate-cycling` s2 and `demo1-builder` R1 follow the new code
   patterns.
 - `stage1-polish` P11 expects the smaller compact text, and `floating-tutorial-ux` expects the 352 / 276 px card.
+- Repair round 2: `woodland-builder-parity-unlock` and `demo1-builder` R1 follow the new `chooseScenarioOne(options)`
+  signature and the `discardConfirmed` starter field.
 - Repair round 1: `woodland-builder-parity-unlock` REV03-01 now expects `createStarterQuietly(starter)` (the lesson's starter
   plus `freshReplay` when the open starter has moved on) and pins how `starter` is built. The branch still changes no
   progress before the new starter exists, which the check keeps testing.
@@ -382,15 +433,21 @@ browser driver was run in this pass.
   try a source rack holding only Crop or Habitat marks, because no Core or Extend route code changed in this pass.
 - `tests/floating-tutorial-ux/drive-floating-tutorial.mjs` was updated for the narrower card but not run. No other older
   browser driver was run.
+- Repair round 2: no browser run covers a Quit reply that arrives late but **within** the 5 s timeout, after the woodland
+  changed; only the `quitDecision` unit table covers it. Begin over an edited starter was checked only with a Crop Tree
+  mark (unit checks cover the other kinds of edit). Round 2 ran at 1280×720 only.
 
-## Questions for the owner
+## Owner answers (recorded 2026-12-18)
 
-1. Item 12: the Stage 2 card now matches today's behaviour (Space on a focused tick box ticks it). Do you still want
-   Space to add the rivals from a focused tick box instead? That would mean Space no longer ticks boxes from the keyboard.
-2. Item 14: may the next pass add a read-only walk trace in the page server (behind a switch) to collect the evidence
-   listed under item 14? Changing the lease or registration should wait for that evidence.
-3. Item 1: do you want the Unity player's own splash replaced by the CCF title? That is a separate Unity /
-   ProjectSettings task.
-4. Restart and Start over a changed Scenario 1 woodland (B4): when the open starter has moved on and holds unsaved work,
-   Begin now shows the New Woodland "discard unsaved work?" question before making a fresh one. Is that question
-   acceptable there, or should the briefing ask in its own words?
+The four questions from repair round 1 are answered. Only Q4 was in scope for repair round 2; the others are recorded
+here for follow-up and were **not** implemented.
+
+1. **Q1, item 12: yes.** Spacebar on a focused competitor tick box should add the rivals to the Fell plan. *Future task.*
+   The Stage 2 card wording (repair round 1, N3) will need to change with it.
+2. **Q2, item 14: yes.** Add a read-only walk trace in the page server, behind a switch that is off by default, to collect
+   the evidence listed under item 14. *Future task.* Changing the lease or registration still waits for that evidence.
+3. **Q3, item 1: no.** Keep Unity's own splash, then the CCF title, one after the other. No Unity or ProjectSettings
+   change.
+4. **Q4, B4: Scenario 1's own words.** Done in repair round 2 (F2). When Begin or Restart would lose unsaved Scenario 1
+   progress, the question is *"Restart Scenario 1?"* / *"Your unsaved progress (Year N) will be lost."*, with Cancel as
+   the default.
