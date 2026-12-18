@@ -517,6 +517,16 @@ function yearReachedReviewTarget(snapshot, params, baseline) {
     source.ecologicalYear >= baseline.reviewTargetYear;
 }
 
+// A review preview can point at an earlier thinning. Only committed years count.
+// Without a Stage 3 baseline (direct lesson choice), use the Scenario 1 calendar.
+export function stageFourYear(baseline) {
+  return isCount(baseline?.year) ? Math.max(12, baseline.year + 4) : 12;
+}
+
+function stageThreeReviewComplete(snapshot, params, baseline) {
+  return isCount(baseline?.year) && yearAtLeast(snapshot, { year: stageFourYear(baseline) });
+}
+
 function yearAdvancedSinceBaseline(snapshot, params, baseline) {
   const source = sourceOf(snapshot);
   return Boolean(source) && Boolean(baseline) && isNumber(baseline.year) && source.ecologicalYear > baseline.year;
@@ -557,6 +567,7 @@ export const CHECKS = Object.freeze({
   cropTreesMarkedAndReleased,
   workPlanEmpty,
   yearReachedReviewTarget,
+  stageThreeReviewComplete,
   yearAdvancedSinceBaseline,
   yearAtLeast,
   habitatTreeCountAtLeast,

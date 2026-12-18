@@ -6,8 +6,8 @@
 // original lessonId and step ids (formerly Chapter 2), so the encyclopedia deep links, its progressive discovery and any
 // stored progress keep working. Stages 4 and 5 are the extra named exports below.
 //
-// Stages 3 to 5 use the same Scenario 1 woodland as Stages 1 and 2. Stage 3 still uses the engine's suggested review
-// year and leaves the Regeneration lens, Plant and Spot Clear visible.
+// Stages 3 to 5 use the same Scenario 1 woodland as Stages 1 and 2. Stage 3 requires a full review interval
+// and leaves the Regeneration lens, Plant and Spot Clear visible.
 //
 // Engine facts the copy relies on (src/Core/MultiArea/Phase2Models.cs, Phase2Rules.cs; the encyclopedia quotes the same):
 // - Light Index 0 (deep shade) to 1 (open ground); the panel's words are < 0.10 Very shaded, 0.10–0.35 Low, 0.35–0.65
@@ -54,6 +54,7 @@ export const LESSON = Object.freeze({
   availability: 'available',
   scenarioId: 'scenario-1',
   stage: 3,
+  extendTreatment: true,
   thenNowFrom: '01-reading-releasing',
   starter: STARTER,
   title: 'Stage 3: Early Underplanting with Shade-Tolerant Beech',
@@ -74,8 +75,8 @@ export const LESSON = Object.freeze({
     Object.freeze({
       id: 'compare1',
       kind: 'read',
-      prompt: 'Review thinning in History.',
-      note: 'Open History and find Then vs. Now below the recorded years. If you marked a Crop Tree in Stage 1, how has its trunk diameter changed since Year 0?',
+      prompt: 'Carry out the third thinning before planting.',
+      note: 'Review both thinnings in History. Then check your Crop Trees with Tab. Where crowns are crowded, tick the rivals to remove and add them to the Work Plan. Use Extend Treatment for the other rack if appropriate. Approve and Execute before you check the light for planting.',
       how: 'Click History at the top right. On the Overview charts, gold bands mark each thinning. Follow basal area and Mean DBH through the recorded years. By Year 8, look for the effects of both thinnings. Close History when you’re done.',
       why: 'One tree shows how a crown responded to release. The charts show how the whole woodland responded.',
       spotlight: 'history',
@@ -133,12 +134,12 @@ export const LESSON = Object.freeze({
     Object.freeze({
       id: 'advance-regen',
       kind: 'action',
-      prompt: 'Advance to the next review, around Year 12.',
-      note: 'Young broadleaves respond over years, not days. Step forward to the review year the game suggests—4 years after your last thinning, so around Year 12—and let the saplings settle in.',
+      prompt: 'Advance four full years before Stage 4.',
+      note: 'Advance from Year 8 to Year 12. If you planted later, allow four years from planting. If Skip to Review stops early, use Advance Year to finish.',
       how: 'Click Advance Year at the top right once for each year, or open More time choices (the arrow beside it) and choose Skip to Review, then confirm. Skip to Review stops early if the Work Plan still has orders in it.',
       why: 'A review cycle shows whether the young trees survived, grew and stayed protected. Checking too soon tells you very little; waiting too long lets competition close over them.',
-      // The engine's own suggested review year, captured when the step opens (no year arithmetic in the browser).
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearReachedReviewTarget' })]) }),
+      // A suggested review can be fewer than four years away.
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'stageThreeReviewComplete' })]) }),
       showMe: Object.freeze({ focusId: 'advance' }),
     }),
     Object.freeze({
@@ -171,6 +172,7 @@ export const STAGE_4 = Object.freeze({
   availability: 'available',
   scenarioId: 'scenario-1',
   stage: 4,
+  extendTreatment: true,
   title: 'Stage 4: Expanding Light & Introducing Oak',
   chapterLabel: 'Stage 4',
   lenses: LENSES,
@@ -283,6 +285,7 @@ export const STAGE_5 = Object.freeze({
   availability: 'available',
   scenarioId: 'scenario-1',
   stage: 5,
+  extendTreatment: true,
   title: 'Stage 5: Reaching the 50-Year Woodland',
   chapterLabel: 'Stage 5',
   lenses: LENSES,

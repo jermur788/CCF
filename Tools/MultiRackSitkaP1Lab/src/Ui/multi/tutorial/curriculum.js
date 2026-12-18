@@ -6,7 +6,7 @@
 // S1-50YR: Scenario 1 is one 5-stage, 50-year pure-forestry journey on the 0.16 ha, 2-rack Sitka starter (Money off). The
 // menu is grouped by scenario: Scenario 1 live, Scenario 2 "Working Mixed Forest" and Scenario 3 "New Farm Woodland" as
 // slots. A lesson joins a scenario through its own `scenarioId`; the parked Timber, Costs & Woodland Habitat card already sits
-// in Scenario 2 and becomes playable by changing its own availability, with no change here or in the runner.
+// in Scenario 2 and becomes playable by changing its own availability.
 import { el, svg } from '../dom.js';
 import { LESSON as LESSON_CONTROLS } from './lessons/controls.js';
 import { LESSON as STAGE_1, STAGE_2 } from './lessons/01-reading-releasing.js';
@@ -14,8 +14,8 @@ import { LESSON as STAGE_3, STAGE_4, STAGE_5 } from './lessons/02-next-generatio
 import { LESSON as LESSON_TIMBER_HABITAT } from './lessons/03-timber-habitat.js';
 import { LESSON as SCENARIO_3_OUTLINE } from './lessons/04-whole-woodland.js';
 
-// The controls fast path, the five Scenario 1 stages in order, then the cards of the later scenarios. No lesson is locked
-// behind another: every startable stage can be started from the menu at any time.
+// The controls fast path, the five Scenario 1 stages in order, then the cards of the later scenarios. The runner supplies the current
+// review requirement for Stage 4.
 export const LESSONS = Object.freeze([LESSON_CONTROLS, STAGE_1, STAGE_2, STAGE_3, STAGE_4, STAGE_5, LESSON_TIMBER_HABITAT,
   SCENARIO_3_OUTLINE]);
 
@@ -241,6 +241,8 @@ function lessonRow(lesson, progress, handlers) {
     ? el('button', { type: 'button', class: 'secondary small', 'data-tutorial-start': lesson.lessonId,
       'data-focus-key': 'tutorial-start:' + lesson.lessonId }, buttonText)
     : null;
+  const wait = handlers.waitReason?.(lesson);
+  if (button && wait) { button.disabled = true; button.textContent = wait; }
   if (button) button.addEventListener('click', () => handlers.onStart(lesson.lessonId));
   return el('li', { class: 'tutorial-lesson' + (startable ? '' : ' outline'), 'data-tutorial-lesson': lesson.lessonId,
     'data-availability': lesson.availability },

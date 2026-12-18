@@ -1,7 +1,7 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
+import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
 import { CHROME, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
@@ -344,9 +344,19 @@ function restartFromStep(lesson, entry, owner, snapshot) {
   ui.renderKey = null;
 }
 
+// The lesson list, completion card and stored progress must respect the same review.
+function stageFourWait(lesson) {
+  if (lesson?.scenarioId !== 'scenario-1' || lesson.stage !== 4) return '';
+  const baseline = progress.lessons['02-bringing-on-next-generation']?.baselines?.['advance-regen'];
+  const year = stageFourYear(baseline?.sessionId === state.view?.sessionId ? baseline : null);
+  return state.view?.source?.ecologicalYear >= year ? '' : 'Advance to Year ' + year + ' to start Stage 4.';
+}
+
 function startLesson(lessonId) {
   const lesson = lessonById(lessonId);
   if (!progress || !isStartable(lesson)) return;
+  const wait = stageFourWait(lesson);
+  if (wait) { announce(wait); return; }
   const entry = lessonEntry(progress, lesson.lessonId);
   const starting = !entry.completed && !currentStep(lesson, entry);
   state.candidateFilter = { crop: false, habitat: false };
@@ -896,13 +906,16 @@ function renderStepCard(lesson, entry, step, snapshot) {
     const actions = [];
     if (isStartable(nextLesson)) {
       const next = el('button', { type: 'button', class: 'primary small' }, completion.nextLabel);
+      const wait = stageFourWait(nextLesson);
+      if (wait) { next.disabled = true; next.textContent = wait; }
       next.addEventListener('click', () => startLesson(nextLesson.lessonId));
       actions.push(next, ' ');
     }
     const explore = el('button', { type: 'button', class: 'secondary small' }, completion.pauseLabel);
     explore.addEventListener('click', pauseLesson);
     actions.push(explore);
-    box.replaceChildren(...parts, el('section', { class: 'tutorial-step', 'data-tutorial-state': 'complete' },
+    box.replaceChildren(...parts, el('section', { class: 'tutorial-step', 'data-tutorial-state': 'complete',
+      'data-tutorial-extend': lesson.scenarioId === 'scenario-1' ? 'true' : null },
       el('h3', { class: 'tutorial-step-prompt tutorial-complete' }, completion.title),
       ...paragraphs(completion.note, { class: 'tutorial-step-note' }),
       el('p', { class: 'actions' }, ...actions)));
@@ -921,9 +934,9 @@ function renderStepCard(lesson, entry, step, snapshot) {
     // different cue, so there is only one outline. Progress, discovery and data-tutorial-step-id keep the real id.
     const presentation = PAGE_CUE_OVERRIDES.includes(step.spotlight) ? 'guided-' + step.id : step.id;
     const card = el('section', { class: 'tutorial-step', 'data-tutorial-step': presentation,
+      'data-tutorial-extend': lesson.extendTreatment || step.extendTreatment ? 'true' : null,
       'data-tutorial-step-id': step.id, 'data-tutorial-kind': step.kind,
       'data-tutorial-crop-rack': Number.isInteger(step.cropRackOnly) ? step.cropRackOnly : null,
-      'data-tutorial-extend': step.extendTreatment ? 'true' : null,
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       ...paragraphs(step.note, { class: 'tutorial-step-note' }));
@@ -935,6 +948,8 @@ function renderStepCard(lesson, entry, step, snapshot) {
     }
     if (step.holdInspection && ui.inspectionVisit === snapshot.view.sessionId) {
       const next = el('button', { type: 'button', id: 'tutorial-next', class: 'primary small' }, 'Next');
+      const wait = stageFourWait(nextLesson);
+      if (wait) { next.disabled = true; next.textContent = wait; }
       next.addEventListener('click', () => byId('crop-inspect-close').click());
       card.append(el('p', { class: 'actions' }, next));
     }
@@ -1040,6 +1055,7 @@ function renderMenu() {
     onShowAll: () => onSimplifyOverride(true),
     onSimplifyAgain: () => onSimplifyOverride(false),
     onStart: startLesson,
+    waitReason: stageFourWait,
     onOpenIntro: openOpening,
     onAskReset: () => { ui.resetAsked = true; ui.renderKey = null; queueRender(); },
     onCancelReset: () => { ui.resetAsked = false; ui.renderKey = null; queueRender(); },
@@ -1712,6 +1728,8 @@ export function tutorialAfterRender(st) {
   const sessionChanged = ui.seenSessionId !== st.view.sessionId;
   ui.seenSessionId = st.view.sessionId;
   if (sessionChanged && !ui.starterLoading && !ui.pendingReplay && isFreePlayBuilderStand(st)) exitScenarioOneStage();
+  const wait = stageFourWait(activeLesson());
+  if (wait) { pauseLesson(); announce(wait); }
   const snapshot = snapshotOf(st);
   let dirty = false;
   const lesson = activeLesson();

@@ -209,6 +209,7 @@ export const LESSON = Object.freeze({
     }),
     Object.freeze({
       id: 'prune',
+      extendTreatment: true,
       kind: 'read',
       prompt: 'Optional pruning in the Work Plan',
       note: 'Open the Work Plan. Removing lower branches helps retained Crop Trees grow cleaner, knot-free timber of higher quality over time.\n\nChoose Prune All Eligible Crop Trees to add pruning to this plan. Click Continue when you’re ready, even if the button is unavailable or you skip pruning.',
@@ -222,6 +223,7 @@ export const LESSON = Object.freeze({
     }),
     Object.freeze({
       id: 'thinning-execute',
+      extendTreatment: true,
       kind: 'action',
       title: 'Review, Approve & Execute',
       prompt: 'Approve and execute both racks at once.',
@@ -237,6 +239,7 @@ export const LESSON = Object.freeze({
     }),
     Object.freeze({
       id: 'advance1',
+      extendTreatment: true,
       kind: 'action',
       prompt: 'Advance to Year 4 to let the woodland respond.',
       note: 'Click the small drop-down arrow beside Advance Year. Choose Skip to Review · Year 4 and confirm to jump forward 4 years in one go. At Year 4 the review panel opens automatically on the right.\n\nYour released Crop Trees now have time to put on diameter and spread their crowns.',
@@ -248,6 +251,7 @@ export const LESSON = Object.freeze({
     }),
     Object.freeze({
       id: 'growthResponse',
+      extendTreatment: true,
       kind: 'read',
       prompt: 'Read the Visual Review Snapshot.',
       note: 'The review panel has opened automatically on the right, with a Review Snapshot for each rack. Follow the Recovery Line chart from before the cut through the drop in basal area to Year 4.\n\nCompare Mean DBH gain and stems removed. How much crown space has opened up?',
@@ -266,6 +270,7 @@ export const STAGE_2 = Object.freeze({
   availability: 'available',
   scenarioId: 'scenario-1',
   stage: 2,
+  extendTreatment: true,
   title: 'Stage 2: Growth Review & Follow-up Thinning',
   chapterLabel: 'Stage 2',
   blurb: 'Year 4 to 8. Check how your Crop Trees have grown and give crowded crowns a little more room.',
