@@ -148,7 +148,7 @@ export const LESSON = Object.freeze({
       id: 'mark',
       kind: 'action',
       prompt: 'Propose your first release',
-      note: '1. Read the field tags around your Rack 1 Crop Tree. Look for a wolf tree (the big bad wolf). This large, poorly formed tree often stands as tall as its neighbours or taller (● level or ▲ above). Its spreading crown crowds out better stems. Removing it gives your Crop Tree room to grow.\n\n2. Spare shielded Crop and Habitat candidates and suppressed stems. A slightly shorter rival (▼) can still crowd the crown. Tick a rival and choose Add 1 to Fell plan.',
+      note: '1. Read the field tags around your Rack 1 Crop Tree. If you see a wolf tree (the big bad wolf), it is usually the first rival to remove. This large, poorly formed tree often stands as tall as its neighbours or taller (● level or ▲ above), and its spreading crown crowds out better stems. This young plantation has very few wolf trees, so most rivals here are straight neighbours of a similar size. Choose the one whose crown presses hardest on your Crop Tree.\n\n2. Spare shielded Crop and Habitat candidates and suppressed stems. A slightly shorter rival (▼) can still crowd the crown. Tick a rival and choose Add 1 to Fell plan.',
       how: 'Press T or click Overhead to centre straight above the selected tree, or frame the whole woodland if none is selected.\n\nCompare the ranked tags with the Tree tab. Choose one rival for a lighter release or two for a stronger one. Your Work Plan stays in draft.',
       why: 'Give the retained crown room while keeping its valuable neighbours and wind shelter. The highest rank alone does not tell you what to cut.',
       releaseExample: true,
