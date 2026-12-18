@@ -18,8 +18,16 @@ const store = await import(multi('store.js').href);
 const cycling = await import(multi('candidate-cycling.js').href);
 const lessons = await import(multi('tutorial/lessons/01-reading-releasing.js').href);
 const runner = await import(multi('tutorial/runner.js').href);
+const rules = await import(new URL('./predicates.mjs', import.meta.url).href);
 
 const record = (done, completed = false) => ({ completedStepIds: done, completed, activeStepId: null, baselines: {}, thenSnapshot: null });
+// A view exactly as a new session reports it (all engine revisions 0, no work, no history), optionally changed.
+const untouched = (change = {}) => {
+  const view = { sessionId: 's1', planStateRevision: 0, pending: [], approved: null, events: [], ...change.view,
+    source: { ecologicalYear: 0, annualRevision: 0, workRevision: 0, ...change.source } };
+  if ('planStateRevision' in change) view.planStateRevision = change.planStateRevision;
+  return { view, hasUnsavedProgress: false };
+};
 const progressWith = (lessonsById) => ({ schemaVersion: 1, opening: 'guided', activeLessonId: null, lessons: lessonsById, simplifyOverride: false });
 
 await check('I1 the map title puts THE over the C of Continuous with the tighter stagger; the launcher title matches', () => {
@@ -38,7 +46,7 @@ await check('I2 Quit: hidden without the desktop app, asks only with unsaved wor
   assert.match(html, /<button type="button" id="start-quit"[^>]*hidden/);
   assert.match(html, /id="start-settings-quit"[^>]*hidden>Quit the game</);
   assert.match(main, /type: 'ccf-quit-app'/);
-  assert.match(main, /if \(unsaved !== false\) \{/, 'asks unless the server says nothing is unsaved');
+  assert.match(main, /const decision = quitDecision\(facts\);\n {4}if \(decision === 'drop'\) return;\n {4}if \(decision === 'ask'\) \{/, 'asks unless the server says nothing is unsaved (repair round 2: quitDecision)');
   const walk = readFileSync(new URL('../../../CcfUnifiedLauncher/Core/RackWalk.cs', import.meta.url), 'utf8');
   assert.match(walk, /public const string QuitType = "ccf-quit-app";/);
 });
@@ -168,8 +176,7 @@ await check('B1 Skip to Review replies carry the unsaved-work flag; Quit asks th
   assert.match(history, /private sealed record MultiSkipPayload\([\s\S]*?bool PruneLogTruncated = false,\n {8}bool HasUnsavedProgress = false\);/);
   const main = src('main.js');
   const quit = main.slice(main.indexOf('async function unsavedProgressNow'), main.indexOf('// Restart Scenario 1 asks first'));
-  assert.match(quit, /jsonCall\('api\/multi\/woodland\/options', 'GET'\)/);
-  assert.match(quit, /if \(unsaved !== false\) \{/);
+  assert.match(quit, /fetch\('api\/multi\/woodland\/options', \{ method: 'GET'/);
   assert.ok(quit.indexOf('await unsavedProgressNow()') < quit.indexOf("host.postMessage({ type: 'ccf-quit-app' })"));
 });
 
@@ -189,13 +196,13 @@ await check('B3 the 2.5D toolbar slides right of the tools rail and tutorial car
 
 await check('B4 a Scenario 1 starter that has moved on is not fresh: Restart is offered and Start builds a new one', () => {
   const fresh = runner.starterWoodlandFresh;
-  assert.equal(fresh({ view: { source: { ecologicalYear: 0 } }, hasUnsavedProgress: false }), true);
-  assert.equal(fresh({ view: { source: { ecologicalYear: 4 } }, hasUnsavedProgress: false }), false, 'a later year');
-  assert.equal(fresh({ view: { source: { ecologicalYear: 0 } }, hasUnsavedProgress: true }), false, 'unsaved marks at Year 0');
+  assert.equal(fresh(untouched()), true);
+  assert.equal(fresh(untouched({ source: { ecologicalYear: 4, annualRevision: 4 } })), false, 'a later year');
+  assert.equal(fresh({ ...untouched(), hasUnsavedProgress: true }), false, 'unsaved marks at Year 0');
   assert.equal(fresh({ view: null, hasUnsavedProgress: false }), false);
   const runnerSrc = src('tutorial/runner.js');
   assert.match(runnerSrc, /const reusable = !starting \|\| starterWoodlandFresh\(state\);/);
-  assert.match(runnerSrc, /const starter = needsStarter \? \{ \.\.\.lesson\.starter, freshReplay: !reusable \} : null;/);
+  assert.match(runnerSrc, /const starter = needsStarter \? \{ \.\.\.lesson\.starter, freshReplay: !reusable, discardConfirmed \} : null;/);
   assert.match(src('main.js'), /byId\('start-restart'\)\.hidden = !\(s1\.mode === 'continue' \|\| scenarioOneUnderWay\(\)\);/);
 });
 
@@ -208,6 +215,80 @@ await check('N3 Stage 2 says Spacebar adds from the map; a focused tick box keep
   assert.match(wave2.note, /click Add to Fell plan/);
   assert.doesNotMatch(wave2.note, /press Spacebar/);
   assert.match(wave2.how, /From the map, press 1 to 5 to tick rivals, then Spacebar to add them\. \(When a tick box has focus, Spacebar ticks or unticks it\.\)/);
+});
+
+// ---- Repair round 2 (2026-12-18) --------------------------------------------------------------------------------------------
+await check('F1 Quit: a timed-out, superseded or out-of-date check never closes the app; only a current "nothing unsaved" does', () => {
+  const d = store.quitDecision;
+  const base = { superseded: false, woodlandChanged: false, busy: false, menuOpen: true, serverUnsaved: false, pageUnsaved: false };
+  assert.equal(d(base), 'quit', 'current answer, nothing unsaved anywhere');
+  assert.equal(d({ ...base, serverUnsaved: null }), 'ask', 'timeout or failure: ask');
+  assert.equal(d({ ...base, serverUnsaved: true }), 'ask');
+  assert.equal(d({ ...base, pageUnsaved: true }), 'ask', 'the page knows of unsaved work the old answer missed');
+  assert.equal(d({ ...base, busy: true }), 'ask');
+  assert.equal(d({ ...base, superseded: true }), 'drop', 'a newer Quit took over');
+  assert.equal(d({ ...base, woodlandChanged: true }), 'ask', 'answer about an older woodland, menu still open');
+  assert.equal(d({ ...base, woodlandChanged: true, menuOpen: false }), 'drop', 'answer about an older woodland, player gone');
+  for (const facts of [{ ...base, superseded: true }, { ...base, woodlandChanged: true }, { ...base, woodlandChanged: true, menuOpen: false },
+    { ...base, serverUnsaved: null }, { ...base, busy: true }]) assert.notEqual(d(facts), 'quit', JSON.stringify(facts));
+  const main = src('main.js');
+  const quit = main.slice(main.indexOf('async function unsavedProgressNow'), main.indexOf('// Restart Scenario 1 asks first'));
+  assert.match(main, /const QUIT_CHECK_MS = 5000;/);
+  assert.match(quit, /if \(quitCheck\) quitCheck\.controller\.abort\(\);/, 'a newer Quit cancels the older check');
+  assert.match(quit, /const timer = window\.setTimeout\(\(\) => check\.controller\.abort\(\), QUIT_CHECK_MS\);[\s\S]*signal: check\.controller\.signal[\s\S]*await response\.json\(\)[\s\S]*finally \{ window\.clearTimeout\(timer\); \}/,
+    'one timer covers the headers and the body');
+  assert.doesNotMatch(quit, /state\.hasUnsavedProgress\s*=(?!=)/, 'the check never writes the page flag');
+  assert.ok(rules.quitStayedSafe({ quitPosts: 0, page: true, server: true }));
+  assert.equal(rules.quitStayedSafe({ quitPosts: 1, page: false, server: true }), false, 'the reviewed failure: flag cleared and quit posted');
+});
+
+await check('F2 a Year-0 starter is fresh only when untouched: an edited (even saved) woodland is not; Begin asks in Scenario 1 words', () => {
+  const fresh = runner.starterWoodlandFresh;
+  assert.equal(fresh(untouched()), true, 'a new session');
+  assert.equal(fresh(untouched({ planStateRevision: 1 })), false, 'a Crop Tree marked and saved: plan revision 1, nothing unsaved');
+  assert.equal(fresh(untouched({ source: { workRevision: 1 } })), false, 'an executed plan');
+  assert.equal(fresh(untouched({ source: { annualRevision: 1 } })), false, 'a year stepped');
+  assert.equal(fresh(untouched({ view: { pending: [{ treeId: 'x' }] } })), false, 'pending work');
+  assert.equal(fresh(untouched({ view: { approved: { orders: [] } } })), false, 'an approved plan');
+  assert.equal(fresh(untouched({ view: { events: [{}] } })), false, 'history');
+  const main = src('main.js');
+  assert.match(main, /return \{ title: 'Restart Scenario 1\?', text: 'Your unsaved progress \(Year ' \+ year \+ '\) will be lost\.', confirm: 'Restart Scenario 1' \};/);
+  assert.match(main, /const discard = restart \? null : scenarioOneBeginDiscard\(\);\n {4}if \(discard && !\(await askToConfirm\(scenarioOneDiscardQuestion\(discard\.year\)\)\)\) return;\n {4}showOpeningVeil\(\);/,
+    'asked before the veil goes up; Cancel changes nothing');
+  assert.match(main, /beginScenarioOne\(startOpeningWalk, \{ discardConfirmed: Boolean\(discard\) \}\)/);
+  assert.match(main, /askToConfirm\(unsaved \? scenarioOneDiscardQuestion\(state\.view\.source\.ecologicalYear\) :/, 'Restart uses the same words');
+});
+
+await check('F3 the mixed Extend rule fails when the preview ignores the new pending removal', () => {
+  const executed = { state: 'ready', year: 4, pending: 0, removals: 2, source: { removed: 2, window: 'read from the trees already felled this year' } };
+  const good = { state: 'ready', year: 4, pending: 1, removals: 3, source: { removed: 3, window: 'read from the trees marked to fell and the trees already felled this year' } };
+  assert.equal(rules.extendMixedOk(executed, good, 1), true, 'the real run');
+  const ignored = { ...good, removals: 2, source: { removed: 2, window: 'read from the trees already felled this year' } };
+  assert.equal(rules.extendMixedOk(executed, ignored, 1), false, 'pending ignored');
+  // The round-1 rule accepted exactly this input:
+  const oldRule = (e, m) => m.state === 'ready' && m.pending > 0 && m.source && m.source.removed >= e.source.removed && m.removals > 0;
+  assert.equal(oldRule(executed, ignored), true, 'the old rule was lenient');
+  assert.equal(rules.extendMixedOk(executed, { ...good, source: { ...good.source, window: 'read from the trees marked to fell' } }, 1), false, 'executed removals dropped');
+  assert.equal(rules.extendMixedOk(executed, { ...good, source: { ...good.source, removed: 4 } }, 1), false, 'counted twice');
+  assert.equal(rules.extendMixedOk(executed, { ...good, removals: 0 }, 1), false, 'no Rack 2 proposal');
+});
+
+await check('F4 the Begin-over-unsaved rule fails on a silent discard and on a Cancel that loses the woodland', () => {
+  assert.equal(rules.beginOverUnsavedAsked('discard'), true);
+  for (const next of ['walk', 'generic', null]) assert.equal(rules.beginOverUnsavedAsked(next), false, String(next));
+  const before = { sessionId: 'y4', year: 4, walks: 1 };
+  // The round-1 rule passed a silent discard (walk at once, new session at Year 0):
+  const oldRule = (second) => second.sessionId !== before.sessionId && second.year === 0;
+  assert.equal(oldRule({ sessionId: 'new', year: 0 }), true, 'the old rule was lenient');
+  assert.equal(rules.cancelKeptWoodland(before, { sessionId: 'y4', year: 4, unsaved: true, walks: 1, walkOpen: false }), true);
+  assert.equal(rules.cancelKeptWoodland(before, { sessionId: 'new', year: 0, unsaved: false, walks: 1, walkOpen: false }), false, 'Cancel replaced the woodland');
+  assert.equal(rules.cancelKeptWoodland(before, { sessionId: 'y4', year: 4, unsaved: true, walks: 2, walkOpen: true }), false, 'Cancel still opened a walk');
+  assert.equal(rules.freshStarterWalk(before, { sessionId: 'new', year: 0, plan: 0 }), true);
+  assert.equal(rules.freshStarterWalk(before, { sessionId: 'y4', year: 0, plan: 1 }), false, 'the same, edited woodland reused');
+  const driver = readFileSync(new URL('./drive-playtest-fixes.mjs', import.meta.url), 'utf8');
+  assert.match(driver, /check\('B4', beginOverUnsavedAsked\(next\)/);
+  assert.match(driver, /check\('B2', extendMixedOk\(executed, mixed, 1\)/);
+  assert.doesNotMatch(driver, /mixed\.source\.removed >= executed\.source\.removed/);
 });
 
 console.log('playtest-fixes-20261217: ' + passed + ' passed, ' + failed + ' failed');

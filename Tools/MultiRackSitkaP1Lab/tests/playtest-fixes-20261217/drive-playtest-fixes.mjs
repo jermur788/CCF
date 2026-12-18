@@ -28,11 +28,21 @@
 //   B3  the tutorial card, with Show me how and Why open, never shares pixels with the 2.5D toolbar (#view25d-tools), an
 //       open Overlays card or the lens bar: Stage 1 with Overhead on and Overlays open (Habitat Candidates on) and closed,
 //       and Stage 2 with Overlays open and closed.
+// Repair round 2 (2026-12-18; pass rules in predicates.mjs, proved by playtest-fixes.test.mjs):
+//   F1  desktop app, clean woodland: Quit while the unsaved-work check's reply is held back asks within 16 s (the check
+//       times out), and so does a second Quit; after an edit (a Crop Tree) the held replies are released and nothing closes
+//       the app or clears the page's unsaved flag; an ordinary Quit then asks.
+//   F2  the same page: the edited woodland is saved to a named slot; Restart is offered; Start → Begin builds a fresh,
+//       untouched starter (new session, Year 0, plan revision 0) with no question, and the named save stays loadable.
+//   F3  (B2 mixed) the preview counts the executed removals plus the new pending one and says it read both.
+//   F4  (B4) Begin over the unsaved Year-4 woodland stops at Scenario 1's own question; Cancel keeps the woodland; accepting
+//       gives a fresh starter.
 //   Zero console errors, exceptions, CSP violations, 404s or 5xx on every page.
 //
 // Usage (from Tools/MultiRackSitkaP1Lab, after a Release build of src/Ui/SitkaP1.Ui.csproj):
 //   CHROMIUM=<chromium> DOTNET=<dotnet> TMPDIR=<short path> node tests/playtest-fixes-20261217/drive-playtest-fixes.mjs <out-dir> [desktop|repair] [WxH[@scale] ...]
-// desktop runs only the I2 desktop-app page; repair only the B1/B4 desktop-app page; with neither, everything.
+// desktop runs only the I2 desktop-app page; repair only the B1/B4 desktop-app page; round2 only the F1/F2 desktop-app page;
+// with none of them, everything.
 // TMPDIR must be short (Chromium's profile socket path has a length limit).
 // Default viewports: 1280x720 1920x1080 1280x720@1.5 (the last is a 150% display: 1920x1080 physical pixels).
 import { spawn } from 'node:child_process';
@@ -40,6 +50,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 const { chromium, makeScratch, maskUrl, pageProblems, pause, until, withServer } = await import('../tutorial-flow-fix/harness.mjs');
+const { beginOverUnsavedAsked, cancelKeptWoodland, extendMixedOk, freshStarterWalk, quitStayedSafe } = await import('./predicates.mjs');
 
 async function connect(url) {
   const socket = new WebSocket(url);
@@ -139,6 +150,7 @@ const sizes = args.filter((a) => /^\d+x\d+(@[\d.]+)?$/.test(a));
 // journey otherwise.
 const desktopOnly = args.includes('desktop');
 const repairOnly = args.includes('repair');
+const round2Only = args.includes('round2');
 const viewports = (sizes.length ? sizes : ['1280x720', '1920x1080', '1280x720@1.5']).map((v) => {
   const [size, scale] = v.split('@');
   const [width, height] = size.split('x').map(Number);
@@ -278,7 +290,7 @@ async function desktopBridge(cdp) {
 async function openingWalkThenReturn(p) {
   await p.wait("document.getElementById('walk-dialog').open", 'opening walk dialog', 60000);
   const walked = await p.js(`${STORE}.then((s) => ({ sessionId: s.state.view.sessionId, year: s.state.view.source.ecologicalYear,
-    title: document.getElementById('walk-title').textContent }))`);
+    plan: s.state.view.planStateRevision, title: document.getElementById('walk-title').textContent }))`);
   await p.click('#walk-cancel', { skipIdle: true });
   await p.wait("!document.getElementById('walk-dialog').open && document.getElementById('opening-veil').hidden && document.querySelector('#learn-step [data-tutorial-step-id]')",
     'back from the opening walk, Stage 1 card', 60000);
@@ -325,21 +337,148 @@ async function repairDesktop(scratch, vp, url) {
       await pause(300);
     }
     check('B1', await p.js("!window.__posted.some((m) => m && m.type === 'ccf-quit-app')"), 'Keep playing posts nothing to the desktop app');
-    // B4: Start Guided Tutorial → Begin must not reuse the Year-4 woodland for the opening walk.
-    await p.click('#start-guided');
-    await p.wait("document.querySelector('#intro-screen [data-briefing-begin]')?.checkVisibility()", 'briefing again', 15000);
-    await p.clickNode("document.querySelector('#intro-screen [data-briefing-begin]')", 'Begin Scenario 1 again', { skipIdle: true });
-    const next = await until(() => p.js("document.getElementById('walk-dialog').open ? 'walk' : document.getElementById('woodland-dialog').open && document.getElementById('woodland-confirm-discard')?.checkVisibility() ? 'discard' : null"),
-      'opening walk or the discard question', 60000);
-    info('B4 after Begin over the Year-4 woodland', next);
-    if (next === 'discard') await p.click('#woodland-confirm-discard', { skipIdle: true });
+    // B4 / F4: Start Guided Tutorial → Begin over the unsaved Year-4 woodland must stop at Scenario 1's own question. Cancel
+    // keeps the woodland; accepting gives the opening walk on a fresh Year-0 starter.
+    const before4 = { sessionId: skipped.sessionId, year: 4, walks: await walkCount(p) };
+    const next = await beginFromMenu(p, 'Begin over the Year-4 woodland');
+    check('B4', beginOverUnsavedAsked(next), 'Begin over unsaved Year-4 progress asks first, in Scenario 1\'s words', { next, question: await confirmText(p) });
+    if (next === 'discard') {
+      await p.click('#app-confirm-cancel', { skipIdle: true });
+      await pause(1500);
+      await p.idle();
+      const kept = await p.js(`${STORE}.then((s) => ({ sessionId: s.state.view.sessionId, year: s.state.view.source.ecologicalYear, unsaved: s.state.hasUnsavedProgress,
+        walks: window.__posted.filter((m) => m && m.type === 'ccf-walk-rack-3d').length, walkOpen: document.getElementById('walk-dialog').open,
+        menu: !document.getElementById('start-menu').hidden }))`);
+      check('B4', cancelKeptWoodland(before4, kept) && kept.menu, 'Cancel keeps the Year-4 woodland, its session and the Starting Menu; no walk opens', { before4, kept });
+      const again = await beginFromMenu(p, 'Begin again, accepting');
+      if (again === 'discard') await p.click('#app-confirm-do', { skipIdle: true });
+    } else if (next === 'generic') {
+      await p.click('#woodland-confirm-discard', { skipIdle: true });
+    }
     const second = await openingWalkThenReturn(p);
-    check('B4', second.sessionId !== skipped.sessionId && second.year === 0, 'Begin again: the opening walk is on a fresh Year-0 woodland, not the Year-4 one', { asked: next, second, year4Session: skipped.sessionId === second.sessionId });
+    check('B4', freshStarterWalk(before4, second), 'accepted: the opening walk is on a fresh, untouched Year-0 starter, not the Year-4 one', { second, before4 });
     const walks = await p.js("window.__posted.filter((m) => m && m.type === 'ccf-walk-rack-3d').map((m) => m.walkKind)");
     const end = await p.js(`${STORE}.then((s) => ({ year: s.state.view.source.ecologicalYear, lesson: document.getElementById('tutorial-dock-lessons').textContent }))`);
     check('B4', S(walks) === S(['intro', 'intro']) && end.year === 0 && /Stage 1 · Step 1/.test(end.lesson), 'two opening walks in all; Stage 1 Step 1 at Year 0', { walks, end });
     const problems = p.problems();
     check('PAGE', problems.length === 0, 'repair page: no console errors, exceptions, CSP violations, 404s or 5xx', problems);
+  }, output, desktopBridge);
+}
+
+// Start Guided Tutorial → briefing → Begin, from the open Starting Menu. Returns what Begin led to: 'walk' (the opening walk
+// opened at once), 'discard' (Scenario 1's own "Restart Scenario 1? … unsaved progress (Year N)" question) or 'generic'
+// (the New Woodland discard question).
+async function beginFromMenu(p, label) {
+  if (await p.js("document.getElementById('start-menu').hidden")) {
+    await p.click('#menu-open');
+    await p.wait("!document.getElementById('start-menu').hidden", 'Starting Menu (' + label + ')');
+  }
+  await p.click('#start-guided');
+  await p.wait("document.querySelector('#intro-screen [data-briefing-begin]')?.checkVisibility()", 'briefing (' + label + ')', 15000);
+  await p.clickNode("document.querySelector('#intro-screen [data-briefing-begin]')", label, { skipIdle: true });
+  return until(() => p.js(`document.getElementById('walk-dialog').open ? 'walk'
+    : document.getElementById('app-confirm-dialog').open && /^Restart Scenario 1\\?$/.test(document.getElementById('app-confirm-title').textContent)
+      && /^Your unsaved progress \\(Year \\d+\\) will be lost\\.$/.test(document.getElementById('app-confirm-text').textContent) ? 'discard'
+    : document.getElementById('woodland-dialog').open && document.getElementById('woodland-confirm-discard')?.checkVisibility() ? 'generic' : null`),
+  label + ': walk or a question', 60000);
+}
+const walkCount = (p) => p.js("window.__posted.filter((m) => m && m.type === 'ccf-walk-rack-3d').length");
+const confirmText = (p) => p.js("document.getElementById('app-confirm-dialog').open ? { title: document.getElementById('app-confirm-title').textContent, text: document.getElementById('app-confirm-text').textContent, focus: document.activeElement.id } : null");
+const woodlandNow = (p) => p.js(`${STORE}.then(async (s) => {
+  const options = await (await fetch('api/multi/woodland/options', { cache: 'no-store', credentials: 'omit' })).json();
+  return { sessionId: s.state.view.sessionId, year: s.state.view.source.ecologicalYear, plan: s.state.view.planStateRevision,
+    page: s.state.hasUnsavedProgress === true, server: options.current.hasUnsavedProgress,
+    quitPosts: window.__posted.filter((m) => m && m.type === 'ccf-quit-app').length };
+})`);
+// Waits up to `ms` for the shared question dialog; returns its title and text, or null.
+const askedWithin = (p, ms) => until(() => confirmText(p), 'a question', ms).catch(() => null);
+
+// F1 + F2 on a fresh desktop-app page.
+async function round2Desktop(scratch, vp, url) {
+  const tag = vp.tag + '-round2';
+  await withPage(scratch, { ...vp, tag }, url, async (p) => {
+    await introThrough(p);
+    const first = await beginFromMenu(p, 'first Begin');
+    check('F2', first === 'walk', 'a first Begin goes straight to the opening walk, with no question', first);
+    const s0 = await openingWalkThenReturn(p);
+    // ---- F1: hold every unsaved-work check reply until the end ----------------------------------------------------------
+    const held = [];
+    const watcher = setInterval(() => {
+      for (const e of p.cdp.events) if (e.method === 'Fetch.requestPaused' && !e.__seen) { e.__seen = true; held.push(e.params.requestId); }
+    }, 100);
+    // Response stage: the server answers at once (the woodland is clean), and that answer is held back from the page.
+    await p.cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*api/multi/woodland/options*', requestStage: 'Response' }] });
+    try {
+      await p.click('#menu-open');
+      await p.wait("!document.getElementById('start-menu').hidden", 'Starting Menu (F1)');
+      await p.click('#start-quit');
+      const ask1 = await askedWithin(p, 16000);
+      check('F1', Boolean(ask1) && /could not check/.test(ask1.text) && ask1.focus === 'app-confirm-cancel', 'Quit with the check reply held back: asks within 16 s (the check times out), on Keep playing', { ask1, held: held.length });
+      if (ask1) await p.click('#app-confirm-cancel', { skipIdle: true });
+      await p.click('#start-quit');
+      const ask2 = await askedWithin(p, 16000);
+      check('F1', Boolean(ask2), 'a second Quit with its reply held back asks too', { ask2, held: held.length });
+      if (ask2) await p.click('#app-confirm-cancel', { skipIdle: true });
+    } finally { /* the held replies are released below, after the edit */ }
+    // Back to the woodland; mark a Crop Tree so the woodland now has unsaved work.
+    await p.click('#start-resume');
+    await p.wait("document.getElementById('start-menu').hidden", 'back to the woodland');
+    await p.click('#overlays-toggle');
+    await p.click('#cand-crop-toggle');
+    await p.wait(`${STORE}.then((s) => s.state.candidateFilter.crop)`, 'crop candidates on (F1)');
+    await realTab(p);
+    await p.click('#crop-button');
+    await p.wait(`${STORE}.then((s) => s.state.hasUnsavedProgress === true && s.state.view.planStateRevision > 0)`, 'Crop Tree marked (F1)', 60000);
+    if (!(await p.js("document.getElementById('overlays-panel').hidden"))) await p.click('#overlays-toggle');
+    // Release the held replies (they describe the clean woodland), then stop holding.
+    let released = 0;
+    for (const id of held) {
+      const ok = await p.cdp.send('Fetch.continueResponse', { requestId: id }).then(() => true,
+        () => p.cdp.send('Fetch.continueRequest', { requestId: id }).then(() => true, () => false));
+      if (ok) released += 1;
+    }
+    info('F1 held replies / released (a reply the page already gave up on cannot be released)', { held: held.length, released });
+    await p.cdp.send('Fetch.disable');
+    clearInterval(watcher);
+    await pause(3000);
+    const afterRelease = await woodlandNow(p);
+    check('F1', quitStayedSafe(afterRelease) && !(await p.js("document.getElementById('app-confirm-dialog').open")),
+      'after an edit, the released old replies close nothing and leave the page and server both saying unsaved', { afterRelease, held: held.length });
+    await p.click('#menu-open');
+    await p.wait("!document.getElementById('start-menu').hidden", 'Starting Menu (F1 end)');
+    await p.click('#start-quit');
+    const ask3 = await askedWithin(p, 16000);
+    check('F1', Boolean(ask3) && /not saved/.test(ask3.text), 'an ordinary Quit with unsaved work asks', ask3);
+    if (ask3) await p.click('#app-confirm-cancel', { skipIdle: true });
+    check('F1', (await woodlandNow(p)).quitPosts === 0, 'Keep playing: still nothing posted to close the app');
+    // ---- F2: save the edited Year-0 woodland under a name, then Begin again ---------------------------------------------
+    await p.click('#saves-open');
+    await p.wait("document.getElementById('saves-dialog').open", 'saved games');
+    await p.click('#save-slot', { skipIdle: true });
+    await p.cdp.send('Input.insertText', { text: 'f2-edited' });
+    await p.click('#save-do', { skipIdle: true });
+    await p.wait("/Saved .f2-edited./.test(document.getElementById('saves-status').textContent)", 'saved f2-edited', 30000);
+    await p.click('#saves-close', { skipIdle: true });
+    const edited = await woodlandNow(p);
+    info('F2 edited and saved', edited);
+    check('F2', edited.sessionId === s0.sessionId && edited.year === 0 && edited.plan > 0 && edited.page === false && edited.server === false,
+      'the edited Year-0 woodland is saved: nothing unsaved, plan revision above 0', edited);
+    if (!(await p.js("document.getElementById('start-menu').hidden"))) await p.click('#start-resume');
+    await p.click('#menu-open');
+    await p.wait("!document.getElementById('start-menu').hidden", 'Starting Menu (F2)');
+    check('F2', await p.js("document.getElementById('start-restart').checkVisibility()"), 'Restart Scenario 1 is offered for the edited, saved Year-0 woodland');
+    const next = await beginFromMenu(p, 'Begin over the edited, saved woodland');
+    check('F2', next === 'walk', 'nothing unsaved, so Begin asks nothing', next);
+    if (next === 'discard') await p.click('#app-confirm-do', { skipIdle: true });
+    if (next === 'generic') await p.click('#woodland-confirm-discard', { skipIdle: true });
+    await p.wait("document.getElementById('walk-dialog').open", 'opening walk (F2)', 60000);
+    const walked = await woodlandNow(p);
+    check('F2', freshStarterWalk(edited, walked), 'Begin builds a fresh, untouched starter (new session, Year 0, plan revision 0) for the opening walk', { edited, walked });
+    await openingWalkThenReturn(p);
+    const saves = await p.js("fetch('api/multi/saves', { cache: 'no-store', credentials: 'omit' }).then((r) => r.json()).then((j) => j.slots.filter((x) => x.slot === 'f2-edited').map((x) => ({ canLoad: x.canLoad, year: x.ecologicalYear })))");
+    check('F2', S(saves) === S([{ canLoad: true, year: 0 }]), 'the named save is still there and loadable', saves);
+    const problems = p.problems();
+    check('PAGE', problems.length === 0, 'round 2 page: no console errors, exceptions, CSP violations, 404s or 5xx', problems);
   }, output, desktopBridge);
 }
 
@@ -366,9 +505,11 @@ async function openCardExtras(p) {
 async function run(scratch, vp) {
   current = vp.tag;
   await withServer(scratch, vp.tag, async (url) => {
-    if (!desktopOnly && !repairOnly) await mainJourney(scratch, vp, url);
-    if (!repairOnly) await desktopQuit(scratch, vp, url);
-    if (!desktopOnly) await repairDesktop(scratch, vp, url);
+    const only = desktopOnly || repairOnly || round2Only;
+    if (!only) await mainJourney(scratch, vp, url);
+    if (!only || desktopOnly) await desktopQuit(scratch, vp, url);
+    if (!only || repairOnly) await repairDesktop(scratch, vp, url);
+    if (!only || round2Only) await round2Desktop(scratch, vp, url);
   }, (ok, label, detail) => check('SERVER', ok, label, detail));
 }
 
@@ -579,12 +720,12 @@ async function mainJourney(scratch, vp, url) {
     info('B2 mixed: selected Crop Tree', await selected(p));
     await p.clickNode("document.querySelector('#competition-content input[type=checkbox]:not(:checked):not(:disabled)')", 'mixed: competitor tick box');
     await p.click('#add-button');
-    await p.wait(`${STORE}.then((s) => s.state.view.pending.length > 0)`, 'mixed: a new pending removal', 60000);
+    await p.wait(`${STORE}.then((s) => s.state.view.pending.length === 1)`, 'mixed: exactly one new pending removal', 60000);
     await p.click('#extend-tab');
     await p.wait("document.getElementById('side').dataset.pane === 'extend'", 'Extend pane open (mixed)');
     const mixed = await readExtend('mixed');
-    check('B2', mixed.state === 'ready' && mixed.pending > 0 && mixed.source && mixed.source.removed >= executed.source.removed && mixed.removals > 0,
-      'executed plus new pending Rack 1 removals: Extend proposes Rack 2 removals', mixed);
+    check('B2', extendMixedOk(executed, mixed, 1),
+      'executed plus one new pending Rack 1 removal: the source counts both (one more than executed), reads both kinds, and Extend proposes Rack 2 removals', { executed, mixed });
 
     // ---- B3 Stage 2: the long card with Overlays open and shut --------------------------------------------------------------
     await openCardExtras(p);
