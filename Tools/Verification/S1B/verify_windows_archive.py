@@ -44,7 +44,8 @@ NATIVE_PLUGINS = {"lib_burst_generated.dll"}
 
 IMAGE_FILE = r"(?i)\.(png|jpe?g|webp|tga|psd|exr|tiff?|bmp|gif|hdr)$"
 
-# Every image the reviewed B10 build (3daea92) packs; review and update this deliberately for each release.
+# Every image the reviewed B10 build (3daea92) packs, plus the four maps of the B11 Sitka forms;
+# review and update this deliberately for each release.
 PACKED_IMAGES = frozenset({
     "Assets/ForestPrototype/Art/CropTreePruning/Textures/Beech_Bark_Albedo.png",
     "Assets/ForestPrototype/Art/CropTreePruning/Textures/Oak_Bark_Albedo.png",
@@ -106,6 +107,10 @@ PACKED_IMAGES = frozenset({
     "Assets/ForestPrototype/Art/SitkaPlantation02/Textures/Sitka_Bark_Normal_v2.png",
     "Assets/ForestPrototype/Art/SitkaPlantation02/Textures/Sitka_CutWood_BaseColor.png",
     "Assets/ForestPrototype/Art/SitkaPlantation02/Textures/Sitka_NeedleSprigs_BaseColorAlpha.png",
+    "Assets/ForestPrototype/Art/SitkaVariationsB11/Textures/sitka_bark_albedo_1k.jpg",
+    "Assets/ForestPrototype/Art/SitkaVariationsB11/Textures/sitka_bark_nor_gl_1k.jpg",
+    "Assets/ForestPrototype/Art/SitkaVariationsB11/Textures/sitka_foliage_albedo_1k.png",
+    "Assets/ForestPrototype/Art/SitkaVariationsB11/Textures/sitka_foliage_normal_1k.png",
     "Assets/ForestPrototype/Art/Trees/Beech_Mature_01/Textures/Beech_Bark_Albedo.png",
     "Assets/ForestPrototype/Art/Trees/Sessile_Oak_Three_Stages/Textures/Oak_Bark_Albedo.png",
     "Assets/ForestPrototype/Art/Trees/Sitka_Mature_01/Textures/Sitka_Needles_Albedo.png",
