@@ -142,6 +142,7 @@ const INSPECT = (pageNumber) => `(() => {
     plan3: page ? Boolean(page.querySelector('.plan3')) : false,
     lnHeight: ln ? ln.getBoundingClientRect().height : 0,
     buttons: page ? [...page.querySelectorAll('button')].map((button) => button.textContent.trim()) : [],
+    pageCount: page?.querySelector('.page-count')?.textContent || '',
     pips: page ? [...page.querySelectorAll('.pips i')].map((pip) => pip.classList.contains('on')) : [],
     fontChecks: {
       newsreader: document.fonts.check('500 40px Newsreader'),
@@ -156,7 +157,7 @@ const INSPECT = (pageNumber) => `(() => {
     bodyFamily: body ? getComputedStyle(body).fontFamily : null,
     scrOpsz: page ? getComputedStyle(page).fontVariationSettings : null,
     activeIs: active ? (active.hasAttribute('data-intro-next') ? 'next' : active.hasAttribute('data-intro-back') ? 'back'
-      : active.hasAttribute('data-intro-begin') ? 'begin' : active.id || active.tagName) : null,
+      : active.hasAttribute('data-briefing-begin') ? 'briefing' : active.hasAttribute('data-intro-begin') ? 'begin' : active.id || active.tagName) : null,
     modalCount: document.querySelectorAll('dialog[open]').length,
     tutorialOpen: Boolean(document.getElementById('tutorial-opening') && document.getElementById('tutorial-opening').open),
   };
@@ -180,9 +181,9 @@ function paintingChecks(label, s, n) {
   check(`${label}: only page ${n} is visible`, s.visiblePages.length === 1 && s.visiblePages[0] === String(n), s.visiblePages);
   check(`${label}: painting ${n} is a loaded data:image/webp 2560x1440`,
     s.art && s.art.complete && s.art.naturalWidth === 2560 && s.art.naturalHeight === 1440 && s.art.src.startsWith('data:image/webp'), s.art);
-  // The opening title has no pips; pages 1-3 keep their three.
-  if (n === 0) check(`${label}: the opening title has no pips`, s.pips.length === 0, s.pips);
-  else check(`${label}: pips match page ${n}`, s.pips.length === 3 && s.pips.every((on, index) => on === (index === n - 1)), s.pips);
+  // Only the two introduction pages carry the counter.
+  if (n === 0 || n === 3) check(`${label}: no page counter`, !s.pageCount && s.pips.length === 0, s.pips);
+  else check(`${label}: pips match page ${n}`, s.pageCount === n + ' of 2' && s.pips.length === 2 && s.pips.every((on, index) => on === (index === n - 1)), s.pips);
 }
 
 // Page 0: the live title lockup (owner-chosen option 3), stacked down the left, Continue alone at the lower right.
@@ -191,25 +192,25 @@ function titleScreenChecks(label, s) {
   const t = s.titleRect;
   check(`${label}: the live title reads "The Continuous Cover Forester" in a <h2 class="title0">`,
     s.titleText === 'The Continuous Cover Forester' && s.titleTag === 'H2' && s.titleClass === 'title0', { text: s.titleText, tag: s.titleTag, cls: s.titleClass });
-  // V3b (owner-approved 2026-12-11): the lockup and its shade moved up 2cqw (were 12cqw and 2.25cqw).
-  check(`${label}: the title is stacked down the left (left 5.2cqw, bottom 14cqw above the stage bottom, inside the left 60%, below the top 25%)`,
-    t && Math.abs(t.x - st.x - st.width * 0.052) <= 2 && Math.abs(st.bottom - st.width * 0.14 - t.bottom) <= 2 &&
+  check(`${label}: the title is stacked down the left (left 11cqw, bottom 17cqw above the stage bottom, inside the left 60%, below the top 25%)`,
+    t && Math.abs(t.x - st.x - st.width * 0.11) <= 2 && Math.abs(st.bottom - st.width * 0.17 - t.bottom) <= 2 &&
     t.y >= st.y + st.height * 0.25 && t.right <= st.x + st.width * 0.6, { title: t, stage: st });
   const parts = s.titleParts || [];
-  check(`${label}: the title is a three-part lockup: "THE" and "FORESTER" in tracked Figtree capitals around "Continuous Cover" in Newsreader`,
-    parts.map((p) => p.cls).join() === 't-kick,t-main,t-sub' && /Figtree/.test(parts[0].family) && parts[0].upper &&
-    /Newsreader/.test(parts[1].family) && !parts[1].upper && /Figtree/.test(parts[2].family) && parts[2].upper, parts);
+  check(`${label}: the title is a four-part lockup: "THE" and "FORESTER" in tracked Figtree capitals around "Continuous Cover" in Newsreader`,
+    parts.map((p) => p.cls).join() === 't-kick,t-main t-continuous,t-main t-cover,t-sub' && /Figtree/.test(parts[0].family) && parts[0].upper &&
+    /Newsreader/.test(parts[1].family) && !parts[1].upper && /Newsreader/.test(parts[2].family) && !parts[2].upper &&
+    /Figtree/.test(parts[3].family) && parts[3].upper && Math.abs(parts[2].rect.x - parts[1].rect.x - st.width * 0.042) <= 2, parts);
   // 8.64cqw is the owner's "about 10% smaller" (was 9.6cqw). Two lines at line-height .9 is 15.55cqw and the whole
   // lockup is about 22.8cqw; the old size (17.28 / 24.5cqw) falls outside both bounds.
   check(`${label}: "Continuous Cover" is two lines at 8.64cqw (line-height .9) and the lockup is about 23cqw tall`,
-    parts[1] && parts[1].rect.height > st.width * 0.0864 * 0.9 * 1.9 && parts[1].rect.height < st.width * 0.0864 * 0.9 * 2.1 &&
+    parts.length === 4 && parts.slice(1, 3).every(p => Math.abs(p.rect.height - st.width * 0.0864 * 0.9) <= 2) &&
     t && t.height > st.width * 0.21 && t.height < st.width * 0.24, { main: parts[1] && parts[1].rect, title: t });
   check(`${label}: the title does not overflow its box`, s.titleOverflow && s.titleOverflow.scrollWidth <= s.titleOverflow.clientWidth + 1, s.titleOverflow);
   const b = s.buttonRects[0];
   check(`${label}: only Continue is offered, it has focus, and there is no subtitle or tagline`,
     s.buttons.join() === 'Continue' && s.activeIs === 'next' && s.paragraphs === 0, { buttons: s.buttons, active: s.activeIs, paragraphs: s.paragraphs });
-  check(`${label}: the title shade sits 4.25cqw above the stage bottom`,
-    s.shadeBottom !== null && Math.abs(s.shadeBottom - st.width * 0.0425) <= 2, { shadeBottom: s.shadeBottom, expected: st.width * 0.0425 });
+  check(`${label}: the title shade sits 3cqw below the stage bottom`,
+    s.shadeBottom !== null && Math.abs(s.shadeBottom - st.width * -0.03) <= 2, { shadeBottom: s.shadeBottom, expected: st.width * -0.03 });
   // V3b: on page 0 only, the 6cqw foot bar is lifted 2.4cqw, so Continue is centred 5.4cqw above the stage bottom and
   // its bottom edge is about 3.7cqw clear (about 1.3cqw before). Pages 1-3 are checked in sharedFooterChecks.
   const f = s.feet[0];
@@ -394,7 +395,7 @@ async function main() {
       paintingChecks(`${tag} page 2`, s, 2);
       check(`${tag} page 2: five numbered steps`, s.stepCount === 5, s.stepCount);
       check(`${tag} page 2: no dotted loop line or return arrow (zero svg/path/polygon)`, s.loopShapes === 0, { shapes: s.loopShapes });
-      check(`${tag} page 2: Back and Next offered, Next has focus`, s.buttons.join() === 'Back,Next' && s.activeIs === 'next', { buttons: s.buttons, active: s.activeIs });
+      check(`${tag} page 2: Back and Continue offered, Continue has focus`, s.buttons.join() === 'Back,Continue' && s.activeIs === 'begin', { buttons: s.buttons, active: s.activeIs });
       sharedFooterChecks(`${tag} page 2`, s, page0Button);
       stageChecks(`${tag} page 2`, s, width, height);
       fontChecks(`${tag} page 2`, s, 2);
@@ -404,21 +405,10 @@ async function main() {
       s = await inspect(1);
       check(`${tag}: Back returns to page 1`, s.open && s.visiblePages.join() === '1', s.visiblePages);
 
-      // page 3
       await click(visibleSelector('[data-intro-next]'));
-      await click(visibleSelector('[data-intro-next]'));
-      s = await inspect(3);
-      paintingChecks(`${tag} page 3`, s, 3);
-      check(`${tag} page 3: .plan3 present and the .ln arrow has height`, s.plan3 && s.lnHeight > 0, { plan3: s.plan3, ln: s.lnHeight });
-      check(`${tag} page 3: Back and Begin offered, Begin has focus`, s.buttons.join() === 'Back,Begin' && s.activeIs === 'begin', { buttons: s.buttons, active: s.activeIs });
-      sharedFooterChecks(`${tag} page 3`, s, page0Button);
-      stageChecks(`${tag} page 3`, s, width, height);
-      fontChecks(`${tag} page 3`, s, 3);
-      await shot(`intro-${tag}-page-3.png`);
-      pagesChecked += 1;
       await escape();
-      s = await inspect(2);
-      check(`${tag} page 3: Escape goes Back to page 2`, s.open && s.visiblePages.join() === '2', s.visiblePages);
+      s = await inspect(1);
+      check(`${tag} page 2: Escape goes Back to page 1`, s.open && s.visiblePages.join() === '1', s.visiblePages);
       await click(visibleSelector('[data-intro-next]'));
 
       // Begin: the intro only hides itself
@@ -456,19 +446,33 @@ async function main() {
         s.blankStart === blankBefore, { before: blankBefore, after: s.blankStart });
       console.log(`${tag}: data-blank-start on #workspace before/after Begin = ${blankBefore}/${s.blankStart}`);
 
-      // Reopen from the Starting Menu ("Replay the introduction"), then go through all four screens by keyboard alone.
+      // The briefing opens only on choosing Scenario 1.
+      await click('#start-guided');
+      s = await inspect(3);
+      paintingChecks(`${tag} page 3`, s, 3);
+      check(`${tag} page 3: .plan3 present and the .ln arrow has height`, s.plan3 && s.lnHeight > 0, { plan3: s.plan3, ln: s.lnHeight });
+      check(`${tag} page 3: Back and Begin offered, Begin has focus`, s.buttons.join() === 'Back,Begin Scenario 1' && s.activeIs === 'briefing', { buttons: s.buttons, active: s.activeIs });
+      sharedFooterChecks(`${tag} page 3`, s, page0Button);
+      stageChecks(`${tag} page 3`, s, width, height);
+      fontChecks(`${tag} page 3`, s, 3);
+      await shot(`intro-${tag}-page-3.png`);
+      pagesChecked += 1;
+      await escape();
+      await waitFor("!document.getElementById('intro-screen').open && document.activeElement.id === 'start-guided'", 'briefing returns focus to menu');
+
+      // Replay the opening by keyboard alone.
       await click('#start-replay-intro');
       s = await inspect(0);
       check(`${tag} replay: the introduction reopens on the opening title with Continue focused`,
         s.open && s.introActive === 'true' && s.visiblePages.join() === '0' && s.activeIs === 'next' && s.modalCount === 1, s);
       const keyed = [];
-      for (let step = 0; step < 3; step++) {
+      for (let step = 0; step < 2; step++) {
         await enter();
         const k = await inspect(step + 1);
         keyed.push({ page: k.visiblePages.join(), active: k.activeIs });
       }
-      check(`${tag} keyboard: Enter moves 0 -> 1 -> 2 -> 3 with the primary button focused on each page`,
-        JSON.stringify(keyed) === JSON.stringify([{ page: '1', active: 'next' }, { page: '2', active: 'next' }, { page: '3', active: 'begin' }]), keyed);
+      check(`${tag} keyboard: Enter moves 0 -> 1 -> 2 with the primary button focused on each page`,
+        JSON.stringify(keyed) === JSON.stringify([{ page: '1', active: 'next' }, { page: '2', active: 'begin' }]), keyed);
       await enter();
       await pause(400);
       s = await js(`(() => {
