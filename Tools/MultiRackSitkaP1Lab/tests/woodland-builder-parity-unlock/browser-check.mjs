@@ -270,6 +270,8 @@ try {
   // ---- F: F-02 running guided tutorial -> Scenario 1 Replica ----------------------------------------------------------------
   await openMenu();
   await evaluate("document.getElementById('start-guided').click()");
+  ok(await waitFor("document.querySelector('[data-briefing-begin]')?.getClientRects().length", 5000), 'F Scenario 1 briefing shown');
+  await evaluate("document.querySelector('[data-briefing-begin]').click()");
   if (await waitFor("!document.getElementById('woodland-confirm-box').hidden", 4000)) await evaluate("document.getElementById('woodland-confirm-discard').click()");
   ok(await waitFor(`(async () => { const s = (${STORE}).state; return Boolean(s.view && s.scenarioOneWoodland) && document.getElementById('tutorial-dock').getAttribute('data-tutorial-active') === 'true'; })()`, 60000),
     'F guided Scenario 1 running on the tutorial woodland (step card on screen)');
