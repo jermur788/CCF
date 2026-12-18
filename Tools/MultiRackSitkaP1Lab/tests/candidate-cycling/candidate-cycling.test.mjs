@@ -899,7 +899,8 @@ check('s2 Tab steps candidates (not focus) from the page, the Overlays button or
   assert.equal((foot.match(/standAside\(event\)/g) || []).length, 3, 'all three foot-card Tab listeners use the stand-aside rule');
   const owns = main.slice(main.indexOf('  function candidateTabFocus() {'), main.indexOf('  function onCandidateTab(event) {'));
   assert.match(owns, /card && !card\.hidden && card\.contains\(active\)/, 'only an OPEN Overlays card counts');
-  assert.match(owns, /isTypingContext\(event\.target\)/, 'typing in a field is never taken');
+  // Playtest fixes 2026-12-17: a focused tick box is not typing for Tab (isTextEntryContext); a text field still is.
+  assert.match(owns, /isTextEntryContext\(event\.target\)/, 'typing in a field is never taken');
 });
 
 check('s3 the Prev / Next candidate stepper is gone (page, wiring, state and styles); the Overlays card has a × close button', () => {

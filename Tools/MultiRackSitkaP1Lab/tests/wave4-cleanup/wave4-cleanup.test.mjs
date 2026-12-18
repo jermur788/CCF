@@ -104,7 +104,8 @@ test('owner decision: F6 / Shift+F6 cycle map → dock → inspector, skipping h
   const main = src('main.js');
   const keydown = main.slice(main.indexOf('  function onKeyDown(event) {'), main.indexOf('  // Buttons that move time'));
   const f6 = keydown.indexOf('isPaneSwitchKey(paneSwitchEnv(event))');
-  assert.ok(f6 > 0 && f6 < keydown.indexOf('if (isTypingContext(event.target)) return;'), 'F6 works from a text box too');
+  // Playtest fixes 2026-12-17: the typing guard now lets Tab through from a tick box (isTextEntryContext); F6 still comes first.
+  assert.ok(f6 > 0 && f6 < keydown.indexOf('} else if (isTypingContext(event.target)'), 'F6 works from a text box too');
   assert.ok(keydown.indexOf("if (event.key === 'Tab' && paneTabActive())") < keydown.indexOf("if (key === 'Tab') {"), 'pane Tab comes before the Tab lock');
   assert.ok(keydown.indexOf("if (document.querySelector('dialog[open]')) return;") < f6, 'an open dialog keeps F6 and Tab');
   const onPaneSwitch = main.slice(main.indexOf('  function onPaneSwitch(event) {'), main.indexOf('  function onPaneTab(event) {'));

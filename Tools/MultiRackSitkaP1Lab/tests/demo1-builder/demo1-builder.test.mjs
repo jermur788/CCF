@@ -529,7 +529,8 @@ await check('R1 Replay resolves to Stage 1 with a fresh starter, never the still
   assert.match(runner, /createStarterQuietly\(\{ \.\.\.lesson\.starter, freshReplay: true \}\);/);
   assert.match(runner, /if \(!starter\.freshReplay && CHECKS\.woodlandIsStarter\(snapshotOf\(state\), \{ starter \}\)\) return;/, 'Replay skips the same-recipe early return');
   assert.ok(!/freshReplay[^\n]*body|body[^\n]*freshReplay/.test(runner), 'the flag is never posted');
-  assert.match(runner, /if \(state\.hasUnsavedProgress === true\) \{\n    await createStarterWoodland\(starter\);/, 'the unsaved-work guard still applies');
+  // Playtest fixes 2026-12-17: Restart Scenario 1 asks its own question first (discardConfirmed); every other start keeps the guard.
+  assert.match(runner, /if \(state\.hasUnsavedProgress === true && !starter\.discardConfirmed\) \{\n    await createStarterWoodland\(starter\);/, 'the unsaved-work guard still applies');
 });
 
 await check('R2 Demo 1 shows no money: no quote stage, quote heading, contractor cost, rate, income, cash or € with Money off', () => {

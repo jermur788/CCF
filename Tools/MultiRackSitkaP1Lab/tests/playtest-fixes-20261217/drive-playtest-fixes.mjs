@@ -1,0 +1,402 @@
+// CCF Management/Launcher playtest fix pass (2026-12-17): rendered checks in headless Chromium over CDP.
+// Each viewport gets a fresh sitkap1-ui process (own XDG_DATA_HOME, scratch fixture copy, shared tests/tutorial-flow-fix
+// harness) and a fresh browser profile. The 2.5D stand view is drawn with ANGLE SwiftShader so Tab cycling is real.
+//
+//   I1  title: THE starts over the C of Continuous on the opening title screen.
+//   I3  stale Scenario 1 progress with no saved game: the Starting Menu offers Start Guided Tutorial (no phantom Continue,
+//       no Restart link) and drops only the Scenario 1 records.
+//   I2  no desktop app: both Quit buttons stay hidden.
+//   I6  the briefing describes a uniform, even-aged plantation, with no "dark" or "closed canopy".
+//   I5  Begin Scenario 1: the opening veil is up before the Starting Menu closes, so the 2D map never flashes.
+//   I7  Stand Inspection hidden: no Inspect button, no Stand Inspection rows in the controls card, I does nothing.
+//   I9  tutorial card: narrower (276 / 352 px), its height cap ends above the lens bar, compact text; Ctrl+wheel and
+//       Ctrl+= are taken from the browser (no page zoom).
+//   I10 Skip to Review asks in one short line, no small print, focus on Cancel.
+//   I12 Stage 2: after Skip to Review (4 years) Show Crop Candidates steps with Tab; after a click on a competitor tick box,
+//       and after Add to Fell plan, Tab still steps to the next tree and focus goes back to the map.
+//   I13 Stage 2 wave2: the Extend tab is enabled and opens.
+//   I4  Restart Scenario 1: confirmation (focus on Cancel), then the briefing, then Stage 1 Step 1 at Year 0.
+//   I2  with a stubbed desktop bridge: Quit and Settings → Quit the game are shown; with unsaved work Quit asks first,
+//       Cancel posts nothing, confirming posts {type:'ccf-quit-app'}.
+//   Zero console errors, exceptions, CSP violations, 404s or 5xx on every page.
+//
+// Usage (from Tools/MultiRackSitkaP1Lab, after a Release build of src/Ui/SitkaP1.Ui.csproj):
+//   CHROMIUM=<chromium> DOTNET=<dotnet> TMPDIR=<short path> node tests/playtest-fixes-20261217/drive-playtest-fixes.mjs <out-dir> [WxH[@scale] ...]
+// Default viewports: 1280x720 1920x1080 1280x720@1.5 (the last is a 150% display: 1920x1080 physical pixels).
+import { spawn } from 'node:child_process';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+
+const { chromium, makeScratch, maskUrl, pageProblems, pause, until, withServer } = await import('../tutorial-flow-fix/harness.mjs');
+
+async function connect(url) {
+  const socket = new WebSocket(url);
+  await new Promise((done, reject) => { socket.addEventListener('open', done, { once: true }); socket.addEventListener('error', reject, { once: true }); });
+  let sequence = 0;
+  const replies = new Map();
+  const events = [];
+  socket.addEventListener('message', ({ data }) => {
+    const packet = JSON.parse(data);
+    if (packet.id === undefined) { events.push(packet); return; }
+    const reply = replies.get(packet.id);
+    replies.delete(packet.id);
+    if (packet.error) reply.reject(new Error(packet.error.message)); else reply.done(packet.result);
+  });
+  return { events, close: () => socket.close(), send: (method, params = {}) => new Promise((done, reject) => {
+    const id = ++sequence; replies.set(id, { done, reject }); socket.send(JSON.stringify({ id, method, params }));
+  }) };
+}
+
+async function withPage(scratch, vp, url, work, out, beforeNavigate) {
+  const { width, height, scale, tag } = vp;
+  const profile = join(scratch, tag + '-profile');
+  const browser = spawn(chromium, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage',
+    '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=' + scale,
+    '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--use-gl=angle',
+    '--use-angle=' + (process.env.CCF_ANGLE || 'swiftshader'), '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
+    `--window-size=${width},${height}`, '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
+  const exited = new Promise((done) => browser.once('exit', done));
+  let cdp;
+  try {
+    const file = await until(() => readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => null), 'Chromium CDP', 20000);
+    const tabs = await (await fetch('http://127.0.0.1:' + file.split('\n')[0] + '/json/list')).json();
+    cdp = await connect(tabs.find((t) => t.type === 'page').webSocketDebuggerUrl);
+    for (const domain of ['Page', 'Runtime', 'Log', 'Network']) await cdp.send(domain + '.enable');
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
+    if (beforeNavigate) await beforeNavigate(cdp);
+    await cdp.send('Page.navigate', { url });
+    const js = async (expression) => {
+      const answer = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+      if (answer.exceptionDetails) throw new Error(answer.exceptionDetails.exception?.description || answer.exceptionDetails.text);
+      return answer.result.value;
+    };
+    const wait = (expression, label = expression, timeout = 25000) => until(() => js('(async () => Boolean(await (' + expression + ')))()'), label, timeout);
+    const idle = () => wait("!document.documentElement.classList.contains('busy')", 'UI idle', 30000);
+    const press = async (point, modifiers = 0) => {
+      const base = { ...point, button: 'left', clickCount: 1, pointerType: 'mouse', modifiers };
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...base, button: 'none' });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base });
+      await pause(160);
+    };
+    const pointOf = (selectorExpr) => js(`(() => {
+      const node = ${selectorExpr};
+      if (!node || node.disabled || !node.checkVisibility({ visibilityProperty: true })) return null;
+      node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const r = node.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      const x = r.x + r.width / 2, y = r.y + r.height / 2, hit = document.elementFromPoint(x, y);
+      // A click must land on the control itself, not on something drawn over it.
+      if (!hit || !(hit === node || node.contains(hit))) { window.__covered = (hit && (hit.id || hit.className || hit.localName)) || 'nothing'; return null; }
+      return { x, y };
+    })()`);
+    const clickNode = async (selectorExpr, label, { skipIdle = false } = {}) => {
+      if (!skipIdle) await idle();
+      const point = await until(() => pointOf(selectorExpr), label + ' visible and usable', 20000)
+        .catch(async (error) => { throw new Error(error.message + ' (covered by ' + await js('window.__covered || null') + ')'); });
+      await press(point);
+    };
+    const click = (selector, options) => clickNode(`document.querySelector(${JSON.stringify(selector)})`, selector, options);
+    const key = async (keyName, { code, vk, modifiers = 0, text } = {}) => {
+      const base = { key: keyName, code: code || keyName, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers };
+      await cdp.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...base, ...(text ? { text } : {}) });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+      await pause(160);
+    };
+    const shot = async (name) => {
+      await pause(250);
+      const image = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+      await writeFile(join(out, tag + '-' + name + '.png'), Buffer.from(image.data, 'base64'));
+    };
+    return await work({ cdp, js, wait, idle, press, click, clickNode, key, shot, problems: () => pageProblems(cdp.events) });
+  } finally {
+    if (cdp) {
+      await writeFile(join(out, tag + '-events.json'), maskUrl(JSON.stringify(pageProblems(cdp.events), null, 2)) + '\n').catch(() => {});
+      cdp.close();
+    }
+    browser.kill('SIGTERM');
+    await Promise.race([exited, pause(8000)]);
+    if (browser.exitCode === null) browser.kill('SIGKILL');
+  }
+}
+
+const args = process.argv.slice(2);
+const output = resolve(args[0] || '.');
+const sizes = args.filter((a) => /^\d+x\d+(@[\d.]+)?$/.test(a));
+const viewports = (sizes.length ? sizes : ['1280x720', '1920x1080', '1280x720@1.5']).map((v) => {
+  const [size, scale] = v.split('@');
+  const [width, height] = size.split('x').map(Number);
+  return { width, height, scale: Number(scale || 1), tag: v.replace('@', '-at-') };
+});
+const S = (value) => JSON.stringify(value);
+const lines = [];
+let current = null;
+const totals = { pass: 0, fail: 0 };
+const log = (line) => { console.log(line); lines.push(line); };
+function check(gate, ok, label, detail) {
+  totals[ok ? 'pass' : 'fail'] += 1;
+  log(`${ok ? 'PASS' : 'FAIL'} [${current}] ${gate} ${label}${detail === undefined ? '' : ' | ' + S(detail).slice(0, 600)}`);
+  return ok;
+}
+const info = (label, data) => log(`INFO [${current}] ${label}: ${S(data).slice(0, 800)}`);
+
+const STORE = "import(new URL('multi/store.js', location.href))";
+const S1_IDS = ['01-reading-releasing', 's1-02-second-thinning', '02-bringing-on-next-generation', 's1-04-expanding-light', 's1-05-fifty-year-woodland'];
+const lesson = (done, completed = false) => ({ completedStepIds: done, completed, activeStepId: null, baselines: {}, thenSnapshot: null });
+// Stage 1 finished and Stage 2 under way, left over from an earlier session; the controls lesson is not Scenario 1 and stays.
+const STALE_PROGRESS = { schemaVersion: 1, opening: 'guided', activeLessonId: 's1-02-second-thinning', simplifyOverride: false,
+  lessons: { '01-reading-releasing': lesson(['camera'], true), 's1-02-second-thinning': lesson(['review']), controls: lesson(['pan']) } };
+
+async function introThrough(p) {
+  // The painted introduction: Next on each page, then Begin. Returns the title alignment measured on the first page.
+  await p.wait("document.getElementById('intro-screen')?.open", 'intro open', 30000);
+  await pause(600);
+  const title = await p.js(`(() => {
+    const first = (sel) => { const n = document.querySelector('#intro-screen ' + sel); const t = n && [...n.childNodes].find((c) => c.nodeType === 3 && c.textContent.trim());
+      if (!t) return null; const r = document.createRange(); const i = t.textContent.search(/\\S/); r.setStart(t, i); r.setEnd(t, i + 1); const b = r.getBoundingClientRect(); return { left: b.left, top: b.top }; };
+    return { the: first('.t-kick'), c: first('.t-continuous') };
+  })()`);
+  for (let guard = 0; guard < 8; guard++) {
+    const open = await p.js("document.getElementById('intro-screen')?.open === true");
+    if (!open) break;
+    await p.clickNode(`[...document.querySelectorAll('#intro-screen [data-intro-page]')].find((n) => !n.hidden)?.querySelector('[data-intro-begin], [data-intro-next]')`, 'intro button', { skipIdle: true });
+    await pause(500);
+  }
+  await p.wait("document.getElementById('intro-screen')?.open !== true && !document.getElementById('start-menu').hidden", 'Starting Menu after the intro', 30000);
+  return title;
+}
+
+async function beginScenarioOne(p) {
+  // Records, at the moment the Starting Menu closes, whether the opening veil was already up (item 5: no 2D flash).
+  await p.js(`(() => { window.__veil = { seen: false, menuClosedUnderVeil: null };
+    const veil = document.getElementById('opening-veil'), menu = document.getElementById('start-menu');
+    new MutationObserver(() => { if (!veil.hidden) window.__veil.seen = true; }).observe(veil, { attributes: true });
+    new MutationObserver(() => { if (menu.hidden && window.__veil.menuClosedUnderVeil === null) window.__veil.menuClosedUnderVeil = !veil.hidden; })
+      .observe(menu, { attributes: true }); })()`);
+  await p.clickNode("document.querySelector('#intro-screen [data-briefing-begin]')", 'Begin Scenario 1', { skipIdle: true });
+  await p.wait("document.querySelector('#learn-step [data-tutorial-step-id]') && document.getElementById('opening-veil').hidden", 'Stage 1 card, veil down', 60000);
+  await p.idle();
+  return p.js('window.__veil');
+}
+
+// Headless Chromium draws the 2.5D stand with ANGLE SwiftShader on the CPU. On a busy machine a frame of the Year-4 stand
+// can take several seconds, so requestAnimationFrame callbacks (the tutorial's queued redraw, runner.js queueRender) can
+// starve for longer than a check waits. When a queued frame has not run within 3 s, the driver runs the page's own
+// renderAll once, as that frame would. It never changes woodland or tutorial state itself.
+async function settleRender(p) {
+  const frame = await p.js(`Promise.race([new Promise((r) => requestAnimationFrame(() => r('frame'))), new Promise((r) => setTimeout(() => r('starved'), 3000))])`);
+  if (frame === 'starved') {
+    info('animation frames starved (software WebGL); ran the queued renderAll once', true);
+    await p.js(`${STORE}.then((s) => { s.hooks.renderAll(); return true; })`);
+  }
+  await p.idle();
+}
+
+async function selected(p) { return p.js(`${STORE}.then((s) => s.selectedId())`); }
+async function realTab(p) { await p.key('Tab', { code: 'Tab', vk: 9 }); await p.idle(); await pause(500); }
+
+async function run(scratch, vp) {
+  current = vp.tag;
+  await withServer(scratch, vp.tag, async (url) => withPage(scratch, vp, url, async (p) => {
+    // ---- I3 + I1 + I2(browser) -------------------------------------------------------------------------------------------
+    const title = await introThrough(p);
+    info('I1 first-glyph boxes (THE, C)', title);
+    check('I1', title.the && title.c && Math.abs(title.the.left - title.c.left) <= 6 && title.the.top < title.c.top,
+      'THE starts over the C of Continuous (within 6 px)', title);
+    const menu = await p.js(`(() => { let stored = null; try { stored = JSON.parse(localStorage.getItem('ccf.multi.tutorial.v1')); } catch {}
+      const vis = (id) => { const n = document.getElementById(id); return Boolean(n && !n.hidden && n.checkVisibility()); };
+      return { guided: document.getElementById('start-guided').textContent.replace(/\\s+/g, ' ').trim(), restart: vis('start-restart'),
+        quit: vis('start-quit'), lessons: Object.keys(stored?.lessons || {}) }; })()`);
+    check('I3', /^Start Guided Tutorial/.test(menu.guided) && !/Continue/.test(menu.guided), 'stale progress, no save: Start Guided Tutorial, no Continue', menu.guided);
+    check('I3', !menu.restart, 'no Restart Scenario 1 link without a Scenario 1 woodland');
+    check('I3', S1_IDS.every((id) => !menu.lessons.includes(id)) && menu.lessons.includes('controls'), 'only the Scenario 1 records were dropped', menu.lessons);
+    check('I2', !menu.quit, 'plain browser: the Starting Menu Quit button stays hidden');
+    await p.click('#start-settings');
+    check('I2', !(await p.js("document.getElementById('start-settings-quit').checkVisibility()")), 'plain browser: Settings Quit the game stays hidden');
+    await p.clickNode("document.querySelector('#start-settings-panel [data-start-back], #start-settings-back, #start-menu .start-back')", 'Settings back');
+
+    // ---- I6 + I5 -----------------------------------------------------------------------------------------------------------
+    await p.click('#start-guided');
+    await p.wait("document.querySelector('#intro-screen [data-briefing-begin]')?.checkVisibility()", 'briefing', 15000);
+    const briefing = await p.js("[...document.querySelectorAll('#intro-screen [data-intro-page]')].find((n) => !n.hidden)?.innerText || ''");
+    check('I6', /uniform, even-aged Sitka spruce plantation whose trees compete for space and light/.test(briefing) && !/\bdark\b|closed canopy/i.test(briefing),
+      'briefing: uniform, even-aged plantation; no "dark" or "closed canopy"');
+    const veil = await beginScenarioOne(p);
+    check('I5', veil.seen && veil.menuClosedUnderVeil === true, 'the opening veil was up before the Starting Menu closed (no 2D map flash)', veil);
+    const s1 = await p.js(`${STORE}.then((s) => ({ year: s.state.view.source.ecologicalYear, lesson: document.getElementById('tutorial-dock-lessons').textContent }))`);
+    check('I5', s1.year === 0 && /Stage 1 · Step 1/.test(s1.lesson), 'Stage 1 Step 1 at Year 0', s1);
+
+    // ---- I7 ----------------------------------------------------------------------------------------------------------------
+    const shortcuts = await p.js(`${STORE}.then((s) => ({ flag: s.STAND_INSPECTION_ENABLED, rows: s.SHORTCUTS.filter(([k, t]) => /Stand Inspection/.test(k + t) || k === 'I' || k === 'Middle-click').length }))`);
+    check('I7', shortcuts.flag === false && shortcuts.rows === 0, 'controls card has no Stand Inspection rows; flag off', shortcuts);
+    check('I7', await p.js("document.getElementById('overlay-inspect-section').hidden && document.getElementById('inspect-contrast-range').closest('.start-setting').hidden"),
+      'Overlays and Settings hide the Stand Inspection controls');
+
+    // ---- I9 ----------------------------------------------------------------------------------------------------------------
+    const layout = await p.js(`(() => {
+      const r = (s) => { const n = document.querySelector(s); if (!n || !n.getClientRects().length) return null; const b = n.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+      const dock = document.querySelector('.ov-left > .tutorial-dock');
+      return { vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio, dock: r('.ov-left > .tutorial-dock'), lens: r('.lens-dock'), zoom: r('.zoom-stack'),
+        maxH: parseFloat(getComputedStyle(dock).maxHeight), prompt: parseFloat(getComputedStyle(document.querySelector('#learn-step .tutorial-step-prompt')).fontSize),
+        note: parseFloat(getComputedStyle(document.querySelector('#learn-step .tutorial-step-note')).fontSize),
+        scroll: [document.getElementById('learn-step').scrollHeight, document.getElementById('learn-step').clientHeight] };
+    })()`);
+    info('I9 layout', layout);
+    const compact = layout.vw < 1600;
+    check('I9', Math.round(layout.dock.r - layout.dock.l) === (compact ? 276 : 352), 'card width ' + (compact ? 276 : 352) + ' px');
+    check('I9', layout.dock.t + layout.maxH <= layout.lens.t - 8 && layout.dock.b <= layout.lens.t - 8, 'card and its height cap end above the lens bar');
+    check('I9', layout.dock.r < layout.lens.l || layout.dock.b < layout.lens.t, 'card clear of the lens bar');
+    check('I9', layout.dock.r < layout.zoom.l, 'card clear of the zoom buttons');
+    check('I9', compact ? Math.abs(layout.prompt - 18.88) < 0.1 && Math.abs(layout.note - 13.6) < 0.1 : layout.prompt > 24, 'card text size for this viewport', { prompt: layout.prompt, note: layout.note });
+    await p.js(`window.__zoom = []; window.addEventListener('wheel', (e) => { if (e.ctrlKey) window.__zoom.push('wheel:' + e.defaultPrevented); }, { passive: false });
+      window.addEventListener('keydown', (e) => { if (e.ctrlKey) window.__zoom.push(e.key + ':' + e.defaultPrevented); });`);
+    const dockMid = { x: (layout.dock.l + layout.dock.r) / 2, y: layout.dock.t + 40 };
+    await p.cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...dockMid, deltaX: 0, deltaY: -120, modifiers: 2 });
+    await p.key('=', { code: 'Equal', vk: 187, modifiers: 2 });
+    await p.key('-', { code: 'Minus', vk: 189, modifiers: 2 });
+    await pause(400);
+    const zoom = await p.js('({ log: window.__zoom, scale: visualViewport.scale, vw: innerWidth, dpr: devicePixelRatio })');
+    check('I9', S(zoom.log) === S(['wheel:true', '=:true', '-:true']) && zoom.scale === 1 && zoom.vw === layout.vw && zoom.dpr === layout.dpr,
+      'Ctrl+wheel, Ctrl+= and Ctrl+- are taken from the browser; the page keeps its size', zoom);
+    await p.shot('stage1-card');
+
+    // ---- Stage 2: I10, I12, I13 ---------------------------------------------------------------------------------------------
+    await p.click('button.tutorial-dock-lessons');
+    await p.click('[data-tutorial-start="s1-02-second-thinning"]');
+    await p.wait("/Stage 2 · Step 1/.test(document.getElementById('tutorial-dock-lessons').textContent) && document.querySelector('#learn-step [data-tutorial-step-id=\"review\"]')", 'Stage 2 review step', 60000);
+    await p.idle();
+    // I10: Skip to Review asks in one line.
+    await p.click('#advance-more');
+    await p.click('#skip-review');
+    await p.wait("document.getElementById('skip-dialog').open", 'skip dialog');
+    const skip = await p.js(`({ text: document.getElementById('skip-text').textContent, noteHidden: document.getElementById('skip-note').hidden,
+      noteVisible: document.getElementById('skip-note').checkVisibility(), focus: document.activeElement.id, confirm: document.getElementById('skip-confirm').textContent,
+      buttons: [...document.querySelectorAll('#skip-dialog button')].filter((b) => b.checkVisibility()).map((b) => b.textContent) })`);
+    check('I10', skip.noteHidden && !skip.noteVisible && skip.text.length < 120 && !/game setting|Nothing is marked/.test(skip.text), 'one short line, no small print', skip);
+    check('I10', skip.focus === 'skip-cancel' && S(skip.buttons) === S(['Cancel', 'Skip 4 years']), 'Cancel (focused) and Skip 4 years only', skip);
+    await p.shot('skip-dialog');
+    await p.click('#skip-confirm', { skipIdle: true });
+    await p.wait(`${STORE}.then((s) => s.state.view.source.ecologicalYear === 4)`, 'Year 4', 90000);
+    await p.idle();
+    const results = await p.js("document.getElementById('side').dataset.pane");
+    check('I11', results === 'history', 'after the skip the review panel (Results) is open on the right', results);
+    // I12: Show Crop Candidates after the 4-year advance, then Tab.
+    await p.click('#overlays-toggle');
+    await p.click('#cand-crop-toggle');
+    await p.wait(`${STORE}.then((s) => s.state.candidateFilter.crop)`, 'crop candidates on');
+    const c0 = await selected(p);
+    await realTab(p);
+    const c1 = await selected(p);
+    await realTab(p);
+    const c2 = await selected(p);
+    check('I12', c1 && c2 && c1 !== c0 && c2 !== c1, 'Year 4: Show Crop Candidates on, Tab steps through candidates', { c0, c1, c2 });
+    // Mark this one and tick a rival (a real click), then Tab.
+    await p.click('#crop-button');
+    await p.wait("/Remove Crop/.test(document.getElementById('crop-button').textContent)", 'Crop Tree marked');
+    // An outside click (here on Retain as Crop Tree) already closes the Overlays card; close it only if it is still open.
+    if (!(await p.js("document.getElementById('overlays-panel').hidden"))) await p.click('#overlays-toggle');
+    await p.wait("document.getElementById('overlays-panel').hidden", 'Overlays closed');
+    await p.click('[data-pane-button="tree"]');
+    await p.clickNode("document.querySelector('#competition-content input[type=checkbox]:not(:checked):not(:disabled)')", 'first competitor tick box');
+    await p.idle();
+    const ticked = await p.js("({ key: document.activeElement?.getAttribute('data-focus-key'), checked: document.activeElement?.checked })");
+    info('I12 focus after the tick', ticked);
+    const t0 = await selected(p);
+    await realTab(p);
+    const t1 = await selected(p);
+    const inMap = await p.js("document.getElementById('view25d-host').contains(document.activeElement)");
+    check('I12', /^draft:/.test(ticked.key || '') && t1 && t1 !== t0 && inMap, 'after a click on a competitor tick box, Tab steps to the next tree and focus returns to the map', { ticked, t0, t1, inMap });
+    // Mark, tick, Add to Fell plan, then Tab.
+    await p.click('#crop-button');
+    await p.wait("/Remove Crop/.test(document.getElementById('crop-button').textContent)", 'second Crop Tree marked');
+    await p.clickNode("document.querySelector('#competition-content input[type=checkbox]:not(:checked):not(:disabled)')", 'competitor tick box');
+    await p.click('#add-button');
+    await p.idle();
+    await pause(400);
+    const a0 = await selected(p);
+    await realTab(p);
+    const a1 = await selected(p);
+    check('I12', a1 && a1 !== a0, 'after Add to Fell plan, Tab steps to the next tree', { a0, a1 });
+    // I13: Continue past review; mark a Crop Tree (competitors step), then wave2 has Extend.
+    await p.click('#tutorial-continue');
+    await settleRender(p);
+    const stepNow = () => p.js("document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') || null");
+    await until(async () => ['competitors', 'wave2', 'execute'].includes(await stepNow()) || (await settleRender(p), false), 'competitors, wave2 or execute step', 60000);
+    if (await p.js("Boolean(document.querySelector('#learn-step [data-tutorial-step-id=\"competitors\"]'))")) {
+      await p.click('#crop-button');
+      await p.click('[data-pane-button="tree"]');
+    }
+    // The rivals already added above may meet wave2's own check, so the card can be on wave2 or execute; both teach Extend.
+    await until(async () => ['wave2', 'execute'].includes(await stepNow()) || (await settleRender(p), false), 'wave2 or execute step', 60000);
+    info('I13 Stage 2 step', await stepNow());
+    const extend = await p.js("({ flag: Boolean(document.querySelector('#learn-step [data-tutorial-extend=\"true\"]')), disabled: document.getElementById('extend-tab').disabled })");
+    check('I13', extend.flag && !extend.disabled, 'Stage 2 (wave2 / execute): the Extend tab is enabled', extend);
+    await p.click('#extend-tab');
+    await p.wait("document.getElementById('side').dataset.pane === 'extend'", 'Extend pane open');
+    check('I13', true, 'Stage 2: the Extend tab opens');
+    await p.shot('stage2-extend');
+
+    // ---- I4 Restart Scenario 1 ----------------------------------------------------------------------------------------------
+    await p.click('#menu-open');
+    await p.wait("!document.getElementById('start-menu').hidden", 'Starting Menu');
+    const restartShown = await p.js("document.getElementById('start-restart').checkVisibility()");
+    check('I4', restartShown, 'Restart Scenario 1 is offered while Scenario 1 is under way');
+    await p.click('#start-restart');
+    await p.wait("document.getElementById('app-confirm-dialog').open", 'restart confirmation');
+    const confirm = await p.js("({ focus: document.activeElement.id, title: document.getElementById('app-confirm-title').textContent, do: document.getElementById('app-confirm-do').textContent })");
+    check('I4', confirm.focus === 'app-confirm-cancel', 'the confirmation opens on Cancel', confirm);
+    await p.click('#app-confirm-do', { skipIdle: true });
+    await p.wait("document.querySelector('#intro-screen [data-briefing-begin]')?.checkVisibility()", 'briefing after Restart', 15000);
+    const veil2 = await beginScenarioOne(p);
+    const again = await p.js(`${STORE}.then((s) => ({ year: s.state.view.source.ecologicalYear, lesson: document.getElementById('tutorial-dock-lessons').textContent }))`);
+    check('I4', veil2.menuClosedUnderVeil === true && again.year === 0 && /Stage 1 · Step 1/.test(again.lesson), 'Restart: briefing, veil, then Stage 1 Step 1 at Year 0', { veil2, again });
+
+    // ---- I2 with a stubbed desktop bridge -----------------------------------------------------------------------------------
+    await p.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__posted = []; window.chrome = window.chrome || {};
+      window.chrome.webview = { postMessage: (m) => window.__posted.push(m), addEventListener() {}, removeEventListener() {} };` });
+    await p.cdp.send('Page.reload', {});
+    await pause(1500);
+    if (await p.js("document.getElementById('intro-screen')?.open === true")) await introThrough(p);
+    // With a woodland still open on the server the page may come back on the map; the Menu button opens the Starting Menu.
+    await p.wait("document.readyState === 'complete' && document.getElementById('start-menu')", 'page after reload', 30000);
+    await pause(1500);
+    if (await p.js("document.getElementById('start-menu').hidden")) await p.click('#menu-open');
+    await p.wait("!document.getElementById('start-menu').hidden", 'Starting Menu after reload', 30000);
+    check('I2', await p.js("document.getElementById('start-quit').checkVisibility()"), 'desktop app: the Starting Menu shows Quit');
+    await p.click('#start-settings');
+    check('I2', await p.js("document.getElementById('start-settings-quit').checkVisibility()"), 'desktop app: Settings shows Quit the game');
+    await p.clickNode("document.querySelector('#start-settings-panel [data-start-back], #start-settings-back, #start-menu .start-back')", 'Settings back');
+    const unsaved = await p.js(`${STORE}.then((s) => s.state.hasUnsavedProgress === true)`);
+    await p.click('#start-quit');
+    if (unsaved) {
+      await p.wait("document.getElementById('app-confirm-dialog').open", 'quit confirmation');
+      check('I2', await p.js("document.activeElement.id === 'app-confirm-cancel'"), 'unsaved work: Quit asks first, on Cancel');
+      await p.click('#app-confirm-cancel', { skipIdle: true });
+      await pause(300);
+      check('I2', await p.js("!window.__posted.some((m) => m && m.type === 'ccf-quit-app')"), 'Cancel posts nothing');
+      await p.click('#start-quit');
+      await p.wait("document.getElementById('app-confirm-dialog').open", 'quit confirmation again');
+      await p.click('#app-confirm-do', { skipIdle: true });
+    }
+    await pause(300);
+    const posted = await p.js("window.__posted.filter((m) => m && m.type === 'ccf-quit-app')");
+    info('I2 unsaved work before Quit', unsaved);
+    check('I2', S(posted) === S([{ type: 'ccf-quit-app' }]), 'Quit posts exactly {type:"ccf-quit-app"} to the desktop app', posted);
+
+    const problems = p.problems();
+    check('PAGE', problems.length === 0, 'no console errors, exceptions, CSP violations, 404s or 5xx', problems);
+  }, output, async (cdp) => {
+    const value = JSON.stringify(JSON.stringify(STALE_PROGRESS));
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { try { if (localStorage.getItem('ccf.multi.tutorial.v1') === null) localStorage.setItem('ccf.multi.tutorial.v1', ${value}); } catch {} })();` });
+  }), (ok, label, detail) => check('SERVER', ok, label, detail));
+}
+
+await mkdir(output, { recursive: true });
+for (const vp of viewports) {
+  const scratch = await makeScratch();
+  try { await run(scratch, vp); } catch (error) { check('FATAL', false, String(error && error.stack || error).split('\n').slice(0, 3).join(' / ')); }
+  finally { await rm(scratch, { recursive: true, force: true }).catch(() => {}); }
+}
+log(`playtest-fixes-20261217 driver: ${totals.pass} passed, ${totals.fail} failed`);
+await writeFile(join(output, 'results.txt'), maskUrl(lines.join('\n')) + '\n');
+process.exitCode = totals.fail === 0 ? 0 : 1;
