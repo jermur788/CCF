@@ -63,10 +63,11 @@ async function run(p, pass) {
     assert.ok(Math.abs(cam.target[0] - tree.xm) < .01 && Math.abs(cam.target[2] + tree.zm) < .01, JSON.stringify([cam, tree.xm, tree.zm]));
   };
   await p.wait("document.getElementById('intro-screen').open");
-  for (let i = 0; i < 3; i++) await p.click(`[data-intro-page="${i}"] [data-intro-next]`);
-  await p.click('[data-intro-page="3"] [data-intro-begin]');
+  for (let i = 0; i < 2; i++) await p.click(`[data-intro-page="${i}"] [data-intro-next]`);
+  await p.click('[data-intro-page="2"] [data-intro-begin]');
   await p.click('#start-controls');
   await p.wait(diag('Boolean(d?.mounted && d.camera)'), 'stand mounted', 90000);
+  await p.wait("!document.querySelector('.view25d-veil')", 'uncovered stand', 60000);
   await key(p, 'e');
   await p.wait(store('s.activeRackId === m.allAreas()[1]?.areaId && !s.busy'), 'focus second rack before loading');
   await p.click('#menu-open');
@@ -74,7 +75,7 @@ async function run(p, pass) {
   await p.click('[data-d1-preset="scenario-1-replica"]');
   await p.click('#demo1-create');
   await p.wait(store('m.isScenarioOneReplica() && !s.busy'), 'Scenario 1 replica', 60000);
-  await pause(900);
+  await p.wait("!document.querySelector('.view25d-veil')", 'uncovered replica', 60000);
   const racks = await p.js(store('m.allAreas().map(a => a.areaId)'));
   assert.equal(await selected(), null);
   const focus = async (index, kind) => {
@@ -145,11 +146,10 @@ async function run(p, pass) {
   await settled(p);
   const top = await camera(p);
   await centre(top);
-  assert.ok(top.overhead && top.polarAngleDeg < 1 && top.zoom > full.zoom);
-  const height = await p.js(diag('d.camera.visibleHeightM'));
-  assert.ok(height >= 16 && height <= 20, 'working height ' + height);
-  pass('Overhead button centres the selected tree at a ' + height / 2 + ' m radius');
-  const readPalette = async inspecting => {
+  assert.ok(top.overhead && top.polarAngleDeg < 1);
+  assert.equal(top.zoom, full.zoom);
+  pass('Overhead button centres the selected tree at the current zoom');
+  const readPalette = async () => {
     const marks = await p.js(diag('d.standMarks()'));
     const badges = await p.js(diag('d.management.competitorBadges'));
     assert.deepEqual(marks.badges, palette);
@@ -158,16 +158,10 @@ async function run(p, pass) {
       const style = getComputedStyle(row.querySelector(sel));
       return '#' + (sel === '.comp-bar-fill' ? style.backgroundColor : style.color).match(/[0-9]+/g).map(n => (+n).toString(16).padStart(2, '0')).join('');
     }))`);
-    assert.deepEqual(rows, palette.map(c => [c,c,c]));
-    if (inspecting) {
-      const floor = Object.fromEntries(marks.floor);
-      assert.deepEqual(palette.map((_, i) => floor['inspection-rim-competitor-' + (i + 1)]), palette);
-      assert.equal(floor['inspection-rim-crop'], '#f5d57a');
-      assert.deepEqual(await p.js(`[...document.querySelectorAll('#stand-inspection-ring-key li')].filter(n => n.innerText.startsWith('Rival')).map(n => n.querySelector('circle').getAttribute('stroke'))`), palette);
-    }
-    pass('Exact ranks 1–5 on ' + (inspecting ? 'inspection rings, badges, legend and panel' : 'overhead rings, badges and panel'));
+    assert.deepEqual(rows, palette.map(c => ['#eef3e6', c, c]));
+    pass('Exact ranks 1–5 on overhead rings, badges and panel');
   };
-  await readPalette(false);
+  await readPalette();
   await shot('ranks');
   for (const angle of ['overhead', 'orbited']) {
     if (angle === 'orbited') {
@@ -177,42 +171,20 @@ async function run(p, pass) {
       assert.notEqual(orbited.polarAngleDeg, fit.polarAngleDeg);
       assert.notEqual(orbited.azimuthAngleDeg, fit.azimuthAngleDeg);
     }
-    for (const control of ['I', 'Inspect', 'middle']) {
-      const before = await camera(p);
-      if (control === 'I') await key(p, 'i');
-      else if (control === 'Inspect') await p.click('#crop-inspect-open');
-      else await mouse(p, 'middle', await treePoint(p, racks[0], (await selected()).treeId));
-      await p.wait(diag('d.cropInspection.active'), control + ' opened');
-      await settled(p);
-      const inside = await camera(p);
-      assert.equal(inside.polarAngleDeg, before.polarAngleDeg);
-      assert.equal(inside.azimuthAngleDeg, before.azimuthAngleDeg);
-      await centre(inside);
-      if (control === 'I') {
-        await readPalette(true);
-        await shot('inspect-' + angle);
-      }
-      await layout(p);
-      if (control === 'middle') await mouse(p, 'middle', { x: p.width * .45, y: p.height / 2 });
-      else if (control === 'Inspect') await p.click('#crop-inspect-close');
-      else await key(p, 'i');
-      await p.wait(diag('!d.cropInspection.active'), 'inspection closed');
-      assert.deepEqual(await camera(p), before);
-      await pause(500);
-      assert.deepEqual(await camera(p), before);
-      pass(control + ' preserves ' + angle + ' angles, retargets and restores the exact camera without bounce');
-    }
+    const before = await camera(p);
+    assert.equal(await p.js("document.getElementById('crop-inspect-open').checkVisibility()"), false);
+    await key(p, 'i');
+    await mouse(p, 'middle', await treePoint(p, racks[0], (await selected()).treeId));
+    await settled(p);
+    assert.equal(await p.js(diag('d.cropInspection.active')), false);
+    assert.deepEqual(await camera(p), before);
+    pass('Inspection remains disabled at the ' + angle + ' angle');
   }
-  await key(p, 'i');
-  await p.wait(diag('d.cropInspection.phase === "open"'));
-  await key(p, 'T', true);
-  assert.equal(await p.js(diag('d.cropInspection.tagMode')), 'ranked');
   await key(p, 't');
   await settled(p);
-  assert.equal(await p.js(diag('d.cropInspection.active')), false);
   await centre(await camera(p));
   assert.ok((await camera(p)).polarAngleDeg < 1);
-  pass('Shift+T toggles tags and T centres the selected tree overhead from inspection');
+  pass('T centres the selected tree overhead from the orbited view');
 
   await p.click('#history-open');
   await p.wait("document.querySelector('[data-chart=qmd]')");
