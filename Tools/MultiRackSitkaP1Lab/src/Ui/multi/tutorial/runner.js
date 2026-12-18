@@ -948,8 +948,6 @@ function renderStepCard(lesson, entry, step, snapshot) {
     }
     if (step.holdInspection && ui.inspectionVisit === snapshot.view.sessionId) {
       const next = el('button', { type: 'button', id: 'tutorial-next', class: 'primary small' }, 'Next');
-      const wait = stageFourWait(nextLesson);
-      if (wait) { next.disabled = true; next.textContent = wait; }
       next.addEventListener('click', () => byId('crop-inspect-close').click());
       card.append(el('p', { class: 'actions' }, next));
     }

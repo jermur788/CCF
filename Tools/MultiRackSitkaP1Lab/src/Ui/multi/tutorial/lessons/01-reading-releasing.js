@@ -148,7 +148,7 @@ export const LESSON = Object.freeze({
       id: 'mark',
       kind: 'action',
       prompt: 'Propose your first release',
-      note: '1. Read the field tags around your Rack 1 Crop Tree. Look for a wolf tree (the big bad wolf). This large, poorly formed tree often stands as tall as its neighbours or taller (● level or ▲ above). Its spreading crown crowds out better stems. Removing it gives your Crop Tree room to grow.\n\n2. Spare shielded Crop and Habitat candidates and small stems underneath (▼). Tick a rival and choose Add 1 to Fell plan.',
+      note: '1. Read the field tags around your Rack 1 Crop Tree. Look for a wolf tree (the big bad wolf). This large, poorly formed tree often stands as tall as its neighbours or taller (● level or ▲ above). Its spreading crown crowds out better stems. Removing it gives your Crop Tree room to grow.\n\n2. Spare shielded Crop and Habitat candidates and suppressed stems. A slightly shorter rival (▼) can still crowd the crown. Tick a rival and choose Add 1 to Fell plan.',
       how: 'Press T or click Overhead to centre straight above the selected tree, or frame the whole woodland if none is selected.\n\nCompare the ranked tags with the Tree tab. Choose one rival for a lighter release or two for a stronger one. Your Work Plan stays in draft.',
       why: 'Give the retained crown room while keeping its valuable neighbours and wind shelter. The highest rank alone does not tell you what to cut.',
       releaseExample: true,
@@ -313,7 +313,7 @@ export const STAGE_2 = Object.freeze({
       kind: 'action',
       prompt: 'Give your crowded Crop Trees a follow-up release.',
       note: 'Check both racks. Where a crown is crowded again, tick one or two rivals in the Tree tab and click Add to Fell plan. Leave crowns with plenty of room alone.\n\nYou can turn Show Crop Candidates back on in Overlays. It’s only a guide. It can flag standalone candidates and existing Crop Trees. Check the rivals to see which crowns are under pressure again. You can still mark a Crop Tree in an open gap even if it has no halo.',
-      how: 'With candidates off, press Tab for marked Crop Trees. With Show Crop Candidates on, Tab visits unmarked candidates. Press C or right-click to retain a new Crop Tree.\n\nFrom the map, press 1 to 5 to tick rivals, then Spacebar to add them. (When a tick box has focus, Spacebar ticks or unticks it.) Press Q or E to switch racks. Z undoes your last mark.\n\nTo carry a Rack 1 release across to Rack 2, open the Extend tab on the right.',
+      how: 'With candidates off, press Tab for marked Crop Trees. With Show Crop Candidates on, Tab visits unmarked candidates. Once none remain in this rack, it visits your marked Crop Trees. Press C or right-click to retain a new Crop Tree.\n\nFrom the map, press 1 to 5 to tick rivals, then Spacebar to add them. (When a tick box has focus, Spacebar ticks or unticks it.) Press Q or E to switch racks. Z undoes your last mark.\n\nTo carry a Rack 1 release across to Rack 2, open the Extend tab on the right.',
       why: 'Releasing the crowded Crop Trees again keeps their crowns growing, and a light second thinning builds a wind-firm stand, because each Crop Tree grows a wider crown and a sturdier stem as its rivals go.',
       // Counts from the stage's first step, so rivals queued (or executed) on the earlier steps count too. The Crop Tree count
       // is whole-woodland and only needs one: any framework from Year 0 meets it, so no new Crop Tree is required.

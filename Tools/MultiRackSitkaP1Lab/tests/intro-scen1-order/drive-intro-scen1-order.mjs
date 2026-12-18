@@ -103,7 +103,7 @@ async function openGame(server, width, height, { webview = false, progress = nul
     async walkClosed() { await page.locator('#walk-dialog').waitFor({ state: 'hidden', timeout: 20000 }); },
     async returnFrom3d() {
       const { leaseId } = await api('lock', {});
-      await game.waitText('#walk-title', 'Walking Rack');
+      await page.waitForFunction(() => document.querySelector('#walk-title').textContent.startsWith('Walking '));
       await api('unlock', { leaseId });
       await game.walkClosed();
     },
@@ -329,7 +329,7 @@ const scenarios = {
     same([open.recipe.widthM, open.recipe.laneCount, open.recipe.seed], [40, 2, 20261130]);
     const registered = await api('walk');
     same([registered.state, registered.rackIndex], ['opening', 0]);
-    await g.waitText('#walk-title', 'Opening Rack 1 in 3D');
+    await g.waitText('#opening-veil-status', 'Opening the woodland in 3D');
     ok(await page.locator('#walk-cancel').isEnabled(), 'the walk can be cancelled while it opens');
     await g.shot('intro-walk-opening');
     await g.returnFrom3d();
@@ -403,10 +403,10 @@ const scenarios = {
     await begin();
     same(await g.nextMessage(1), introMessage(bridgeUrl), 'always the first rack');
     const lease = await api('lock', {});
-    await g.waitText('#walk-title', 'Walking Rack 1');
+    await page.waitForFunction(() => document.querySelector('#walk-title').textContent.startsWith('Walking the woodland'));
     await page.reload();
     await page.evaluate(async () => { window.store = await import('./multi/store.js'); });
-    await g.waitText('#walk-title', 'Walking Rack 1');
+    await page.waitForFunction(() => document.querySelector('#walk-title').textContent.startsWith('Walking the woodland'));
     same(await page.evaluate(() => document.querySelector('#intro-screen').open), false);
     await api('unlock', { leaseId: lease.leaseId });
     await g.walkClosed();
