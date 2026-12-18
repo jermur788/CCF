@@ -58,10 +58,8 @@ internal sealed class RackStand
             if (ids.Count % 32 == 0) yield return .9f * ids.Count / trees.Count;
         }
         yield return .9f;
-        var forms = new SortedDictionary<string, int>(StringComparer.Ordinal);
-        foreach (var stem in stems.Values)
-            if (stem.form != null) forms[stem.form] = forms.TryGetValue(stem.form, out int n) ? n + 1 : 1;
-        Debug.Log("CCF_RACK_SITKA_FORMS " + string.Join(" ", forms.Select(pair => pair.Key + "=" + pair.Value)));
+        Debug.Log("CCF_RACK_SITKA_FORMS " + Forms(stem => stem.species == "sitka-spruce"));
+        Debug.Log("CCF_RACK_BROADLEAF_FORMS " + Forms(stem => stem.species != "sitka-spruce"));
         var trunks = new List<(Vector3, float)>();
         foreach (var stem in stems.Values) trunks.Add((stem.root.position, stem.dbh));
         var ground = new RackGround(new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth), trunks, view);
@@ -94,6 +92,14 @@ internal sealed class RackStand
         }
         if (nearest != null) player.LookToward(nearest.root.position + Vector3.up * 1.4f);
         Debug.Log($"CCF_BRIDGE_STAND rack={session.Rack} stems={stems.Count} buffer={buffer} approved={session.Approved}");
+    }
+
+    string Forms(Func<Stem, bool> include)
+    {
+        var forms = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var stem in stems.Values)
+            if (stem.form != null && include(stem)) forms[stem.form] = forms.TryGetValue(stem.form, out int n) ? n + 1 : 1;
+        return string.Join(" ", forms.Select(pair => pair.Key + "=" + pair.Value));
     }
 
     static Vector3 Centre(JToken b) => new Vector3((Number(b, "minXM") + Number(b, "maxXM")) / 2, 0,
@@ -139,6 +145,17 @@ internal sealed class RackStand
         if (!stem.living)
         {
             ShowSnag(stem);
+        }
+        else if (RackBroadleafForms.Shows(stem.species, stem.id))
+        {
+            var tree = RackBroadleafForms.Create(stem.id, stem.species, stem.root, habitat, crop, out stem.form);
+            tree.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
+            // Swept and forked stems leave the soil pivot's axis. Centre the
+            // aiming capsule on the visible bark at eye height.
+            var style = new MaterialPropertyBlock();
+            tree.parts[0].GetPropertyBlock(style);
+            var bark = tree.GetComponent<RackBroadleafStem>().Centre(1.5f, style.GetVector("_TreeData").x);
+            trunk.center = new Vector3(bark.x, trunk.center.y, bark.z);
         }
         else
         {

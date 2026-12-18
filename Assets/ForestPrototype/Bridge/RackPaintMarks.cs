@@ -10,6 +10,8 @@ internal sealed class RackPaintMarks
 {
     const float Lift = .003f;
     const float PatchHeight = .28f;
+    // Keep strokes this far below the top of a trunk piece, and no lower than this.
+    const float TopClearance = .04f, LowestMark = .6f;
     readonly Dictionary<(Mesh, int), Bark> surfaces = new();
     readonly Dictionary<string, Material> paints = new();
     readonly HashSet<string> reportedFailures = new();
@@ -20,6 +22,7 @@ internal sealed class RackPaintMarks
     {
         public readonly Vector3[] points;
         public readonly int[] indices;
+        public readonly bool broadleaf;
 
         public Bark(Mesh mesh, int part, bool broadleaf)
         {
@@ -62,12 +65,15 @@ internal sealed class RackPaintMarks
                 int index = section.indexStart + i;
                 indices[i] = section.baseVertex + (mesh.indexFormat == IndexFormat.UInt16 ? small[index] : large[index]);
             }
+            this.broadleaf = broadleaf;
             if (broadleaf) indices = TrunkOnly();
         }
 
         // Oak and beech pack thousands of disconnected twigs into the bark
         // submesh. In each mature model the trunk is the largest connected
         // piece. Join coincident positions across UV seams before counting.
+        // The workshop variants keep root flares, bracket fungi and broken
+        // limbs as separate pieces of their Trunk, so the same rule drops them.
         int[] TrunkOnly()
         {
             var parent = new int[points.Length];
@@ -161,7 +167,8 @@ internal sealed class RackPaintMarks
                 throw new InvalidOperationException("Missing bark mesh or material.");
             var key = (filter.sharedMesh, part);
             if (!surfaces.TryGetValue(key, out var bark))
-                surfaces.Add(key, bark = new Bark(filter.sharedMesh, part, materials[part].name is "BeechBark" or "OakBark"));
+                surfaces.Add(key, bark = new Bark(filter.sharedMesh, part, materials[part].name is
+                    "BeechBark" or "OakBark" or "SessileOakP5Bark" or "BeechP5Bark"));
             var style = new MaterialPropertyBlock();
             wood.GetPropertyBlock(style);
             float fit = filter.name == "Trunk" ? style.GetVector("_TreeData").x : 1f;
@@ -212,6 +219,15 @@ internal sealed class RackPaintMarks
             return toStem.MultiplyPoint3x4(new Vector3(p.x * scale, p.y, p.z * scale));
         }
 
+        // Low-crowned oaks end the trunk piece just under the crown base, where
+        // the limbs continue inside the crown model (Oak_wolf at 1.97 m before
+        // scaling). Lower the whole stroke onto the upper trunk instead of
+        // losing the mark. Taller trunks keep the requested height.
+        float top = float.NegativeInfinity;
+        foreach (int index in bark.indices) top = Mathf.Max(top, Fitted(index).y);
+        height = Mathf.Min(height, top - PatchHeight / 2 - TopClearance);
+        if (height < LowestMark) return null;
+
         var vertices = new List<Vector3>();
         var uv = new List<Vector2>();
         var faces = new List<int>();
@@ -237,6 +253,7 @@ internal sealed class RackPaintMarks
         }
 
         var indices = bark.indices;
+        var band = new List<(Vector3 a, Vector3 b, Vector3 c)>();
         for (int i = 0; i < indices.Length; i += 3)
         {
             var a = Fitted(indices[i]);
@@ -247,13 +264,21 @@ internal sealed class RackPaintMarks
             Section(a, b);
             Section(b, c);
             Section(c, a);
+            band.Add((a, b, c));
+        }
+        if (!float.IsFinite(min.x)) return null;
+        Vector3 centre = (min + max) / 2;
+        foreach (var (a, b, c) in band)
+        {
             Vector3 normal = Vector3.Cross((b - a) * 100, (c - a) * 100).normalized;
+            // The walls inside an oak cavity face the stem axis. Paint the outer bark only.
+            Vector3 outward = (a + b + c) / 3 - centre;
+            if (bark.broadleaf && normal.x * outward.x + normal.z * outward.z < 0) continue;
             Add(a, normal);
             Add(b, normal);
             Add(c, normal);
         }
-        if (!float.IsFinite(min.x)) return null;
-        Vector3 centre = (min + max) / 2;
+        if (vertices.Count == 0) return null;
         float lift = Mathf.Clamp((max.x - min.x) * .03f, .0012f, Lift);
 
         float patternHeight = PatchHeight;
