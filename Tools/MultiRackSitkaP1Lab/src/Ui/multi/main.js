@@ -1662,6 +1662,9 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // a lesson choice, a successful New Woodland or Load (state.sessionResets moves), or "Back to the woodland".
   let startMenuOpener = null;
   let startMenuResets = 0;
+  // Quit's unsaved-work check in flight ({ id, controller }), if any (repair rounds 2 and 3; see onQuitClick below).
+  let quitCheck = null;
+  let quitCheckSerial = 0;
   const isStartMenuOpen = () => !byId('start-menu').hidden;
   // Review R2: the menu is modal, so while it covers the woodland the covered page is made `inert` (the browser's built-in
   // way to take a region out of the Tab order and ignore clicks on it). The live announcer and the map heading stay outside
@@ -1735,9 +1738,17 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (isDemo1Scope()) openDemo1Builder(currentBuilderUnlock());
     else openWoodlandDialog();
   }
+  // Repair round 3 (G1): both Quit buttons live in the Starting Menu, so leaving it abandons a Quit whose check is still out.
+  // The check is aborted and forgotten; its reply then counts as superseded and never quits, even if the menu has been
+  // opened again by the time it arrives.
+  function cancelQuitCheck() {
+    if (quitCheck) quitCheck.controller.abort();
+    quitCheck = null;
+  }
   function closeStartMenu(restoreFocus) {
     const menu = byId('start-menu');
     if (menu.hidden) return false;
+    cancelQuitCheck();
     menu.hidden = true;
     setStartMenuCovered(false);
     const opener = startMenuOpener;
@@ -1823,9 +1834,9 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // session and revisions: any mark, plan change or year step changes them). A superseded reply is dropped. A reply about an
   // older woodland never closes the app: Quit asks instead if the Starting Menu is still open, and otherwise does nothing.
   // A timeout or failure also asks. The reply never writes the page's own unsaved-work flag.
+  // Repair round 3 (G1): closing the Starting Menu cancels the check (cancelQuitCheck), and a reply that arrives while the
+  // menu is shut is dropped (store.js quitDecision).
   const QUIT_CHECK_MS = 5000;
-  let quitCheck = null; // { id, controller } of the Quit whose check is in flight
-  let quitCheckSerial = 0;
   async function unsavedProgressNow() {
     if (quitCheck) quitCheck.controller.abort();
     const check = { id: ++quitCheckSerial, controller: new AbortController() };
@@ -3979,6 +3990,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     byId('app-confirm-dialog').addEventListener('close', () => { settleConfirm(false); returnFocus(); });
     syncQuitButtons();
     byId('start-replay-intro').addEventListener('click', () => {
+      cancelQuitCheck();
       byId('start-menu').hidden = true;
       setStartMenuCovered(false);
       byId('intro-screen').dispatchEvent(new CustomEvent('intro-replay'));
