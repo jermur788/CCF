@@ -1,5 +1,7 @@
 # Windows package B13 — Management playtest fixes and the unchanged 3daea92 game
 
+> **Renamed B13 → B14 by the owner after approval (2026-12-18).** The package is now `CCF-Simulator-20261218-B14-Windows-x64.zip` in the B14 build folder. Its bytes and SHA-256 (`a94b82fac56c226cc3ddeb31d1294d0ee26fe23a9c47816536660a1986a604fd`) are unchanged. The text below is as built and reviewed, under the B13 name.
+
 Built locally on Linux on 2026-12-18. **The Management page has the updated opening title and wording. The Unity splash title change (item 1, Unity portion) and visible 3D stumps (item 4) are absent.** The server sends harvested-stump data to the walk. The bundled Unity game is the same one as B11.
 
 The only tracked change on local branch `stage/ccf-unified-windows-b13-20261218` above the source commit is this handoff. No cherry-picks, push, merge, tag, upload or external-drive writes. Independent package review, remote publication and dashboard synchronization remain pending.
