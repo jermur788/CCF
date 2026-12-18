@@ -56,7 +56,7 @@ async function play({ url, baseUrl }, width, height) {
       await click('#walk-continue');
     }
     await page.waitForFunction(n => window.sent.length === n, ++messages);
-    assert.deepEqual(await page.evaluate(() => window.sent.at(-1)), { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex: 1 });
+    assert.deepEqual(await page.evaluate(() => window.sent.at(-1)), { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex: 1, observeOnly: true, walkKind: 'rack' });
     const registered = await api('walk');
     assert.equal(registered.state, 'opening');
     assert.equal(registered.rackIndex, 1);
@@ -90,10 +90,11 @@ async function play({ url, baseUrl }, width, height) {
   };
   try {
     await page.goto(url);
-    for (let i = 0; i < 3; i++) await click('[data-intro-page="' + i + '"] [data-intro-next]');
+    for (let i = 0; i < 2; i++) await click('[data-intro-page="' + i + '"] [data-intro-next]');
     await click('[data-intro-begin]');
     await click('#start-guided');
-    await page.locator('#learn-step [data-tutorial-step="camera"]').waitFor();
+    await click('[data-briefing-begin]');
+    await page.locator('#learn-step [data-tutorial-step-id="camera"]').waitFor();
     await page.locator('#view25d-host canvas').waitFor();
     await page.evaluate(async () => { window.store = await import('./multi/store.js'); });
     await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 60000 });
@@ -106,7 +107,7 @@ async function play({ url, baseUrl }, width, height) {
     await shot('tutorial');
     for (const step of ['observe', 'trees', 'crop']) {
       await click('#tutorial-continue');
-      await page.locator('#learn-step [data-tutorial-step="' + step + '"]').waitFor();
+      await page.locator('#learn-step [data-tutorial-step-id="' + step + '"]').waitFor();
     }
     await click('[data-pane-button="rack"]');
     await key('e');
@@ -162,7 +163,8 @@ async function play({ url, baseUrl }, width, height) {
     console.log(width, 'PASS tutorial, standalone, message, modal, three draft marks, year and living trees');
     await open();
     await api('unlock', { leaseId: await lock() });
-    await returned('no new marks staged');
+    await returned('Returned from 3D walk');
+    assert.equal(await page.locator('#walk-result').textContent(), 'Returned from 3D walk');
     await open();
     if (width === 1280) {
       await text('#walk-status', 'has not opened yet', 30000);
@@ -195,7 +197,8 @@ async function play({ url, baseUrl }, width, height) {
     const approved = await lock();
     assert.equal((await mark(approved, [{ treeId: ids[7], mark: 'CropTree' }])).results[0].code, 'WorkPlanAlreadyApproved');
     await api('unlock', { leaseId: approved });
-    await returned('no new marks staged');
+    await returned('Returned from 3D walk');
+    assert.equal(await page.locator('#walk-result').textContent(), 'Returned from 3D walk');
     assert.ok((await view()).approved);
     console.log(width, 'PASS empty return, cancel before/during, ordinary edits, old lease, swap, removal and approved plan');
     await open(true);
