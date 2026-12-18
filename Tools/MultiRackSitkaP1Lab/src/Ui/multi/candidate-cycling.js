@@ -269,8 +269,7 @@ export function firstCandidatePick(input) {
 //     candidates stay visible and reachable from the on-screen stepper.
 //   - otherwise Show Habitat Candidates on: Habitat candidates.
 //   - otherwise marked Crop Trees (the Cycles 2-5 review of trees already chosen).
-// A filter that is on never falls through to the next source, even while its list is empty, still reading or refused:
-// the player asked to see those candidates, so Tab must not start visiting something else.
+// The adapter waits for a successful read before rackTabCycle checks for exhaustion.
 //   input: { cropOn, habitatOn, cropCandidates, habitatCandidates, markedCropTrees } (lists of { areaId, treeId, ... }).
 // Returns { kind: 'crop' | 'habitat' | 'marked' | 'none', entries }. kind 'none' (and any empty entries) means Tab does
 // nothing and keeps its browser job.
@@ -284,16 +283,8 @@ export function chooseTabCycleSource(input) {
   return { kind: 'none', entries: [] };
 }
 
-// Playtest controls pass (2026-12-14): the trees one Tab press may visit, always inside the active rack and the same in the
-// stand view and inside Stand Inspection.
-//   - Crop or Habitat candidates shown: only UNMARKED candidates (a tree already kept as a Crop or Habitat Tree is done and
-//     is skipped). With one or no unmarked candidate left in the rack, Tab is a no-op: it never falls back to marked trees
-//     or to another rack.
-//   - neither shown: the rack's existing Crop Trees (the review of trees already chosen).
-//   input: { source: chooseTabCycleSource's { kind, entries }, areaId: the active rack,
-//            isLiving(treeId), isMarked(treeId): Crop or Habitat Tree in that rack }.
-// Returns { kind, entries, noOp }: entries in the given order (main.js orders them spatially); noOp true when a candidate
-// switch is on but there is nothing (else) to step to, so the page takes the key and only says so.
+// Filter in the active rack before testing exhaustion. A single remaining Crop
+// candidate is still reachable from a just-marked tree. Habitat keeps its own list.
 export function rackTabCycle(input) {
   const source = (input && input.source) || { kind: 'none', entries: [] };
   const areaId = input && input.areaId;
@@ -304,6 +295,11 @@ export function rackTabCycle(input) {
     .filter((entry) => entry && entry.areaId === areaId && isLiving(entry.treeId));
   if (kind === 'crop' || kind === 'habitat') {
     const unmarked = inRack.filter((entry) => !isMarked(entry.treeId));
+    if (kind === 'crop' && unmarked.length) return { kind, entries: unmarked, noOp: false };
+    if (kind === 'crop' && input.markedCropTrees) {
+      const marked = input.markedCropTrees.filter(entry => entry.areaId === areaId && isLiving(entry.treeId));
+      if (marked.length) return { kind: 'marked', entries: marked, noOp: false };
+    }
     return unmarked.length <= 1 ? { kind, entries: [], noOp: true } : { kind, entries: unmarked, noOp: false };
   }
   if (kind === 'marked') return { kind, entries: inRack, noOp: false };

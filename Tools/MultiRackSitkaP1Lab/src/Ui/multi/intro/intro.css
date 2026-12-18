@@ -66,7 +66,7 @@
    The title steps down to the right: small tracked gold "THE" with a rule, sitting straight over the "C" of "Continuous"
    (owner playtest 2026-12-17: no separate far-left offset), then "Cover" and tracked "FORESTER", each a small --step further
    right than the line above, so the stagger stays subtle. The loading label and bar sit straight under FORESTER, on its left
-   edge. intro.js splits the words and adds the loading block. The opening veil (multi.html #opening-veil) reuses these rules.
+   edge. intro.js prepares the title and reuses it for the opening walk.
    The shade lives on the page (not the heading), follows the same diagonal and fades out before the Continue button, which
    is lifted 2.4cqw off the bottom edge on this screen only. */
 .pv .title-screen{--x:11cqw;--step:4.2cqw}
@@ -98,4 +98,12 @@
 /* ---------- opening veil (multi.html #opening-veil): page 0's title over the woodland while Scenario 1's 3D walk opens ---------- */
 .opening-veil{position:fixed;inset:0;z-index:70;background:#0b1412;color:var(--ink)}
 .opening-veil[hidden]{display:none}
-.pv .title-load .title-load-note{font-size:1.15cqw;font-weight:500;line-height:1.4;white-space:nowrap}
+/* Keep Cancel and recovery messages clear of the title while the desktop walk starts. */
+body:has(#opening-veil:not([hidden])) #walk-dialog {
+  margin: auto 3vw 3vh auto;
+  width: min(30rem, 34vw);
+  max-height: 90vh;
+  overflow: auto;
+}
+body:has(#opening-veil:not([hidden])) #walk-dialog::backdrop { background: transparent; }
+body:has(#opening-veil:not([hidden])) #walk-title { display: none; }

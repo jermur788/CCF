@@ -940,10 +940,10 @@ check('p1 Crop candidates on: only unmarked candidates of the active rack (marke
   assert.equal(cycle.kind, 'crop');
 });
 
-check('p2 one or no unmarked candidate left: Tab is a no-op, never a fallback to marked trees or another rack', () => {
+check('p2 single Crop candidate remains reachable, Habitat stays separate and no step crosses racks', () => {
   for (const kind of ['crop', 'habitat']) {
     const one = rackCycle(kind, [pc('C1', 1), pc('K1', 2), pc('X9', 1, 'area-2'), pc('X8', 2, 'area-2')], ['C1']);
-    assert.deepEqual(one, { kind, entries: [], noOp: true }, kind + ': one unmarked');
+    assert.deepEqual(one, kind === 'crop' ? { kind, entries: [pc('K1', 2)], noOp: false } : { kind, entries: [], noOp: true });
     const none = rackCycle(kind, [pc('C1', 1)], ['C1']);
     assert.deepEqual(none, { kind, entries: [], noOp: true }, kind + ': none unmarked');
     assert.deepEqual(rackCycle(kind, []), { kind, entries: [], noOp: true }, kind + ': empty or still reading');

@@ -1201,24 +1201,24 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   }
 
   // Playtest controls pass: the same list in the stand view and inside Stand Inspection, always within the active rack
-  // (candidate-cycling.js rackTabCycle): unmarked Crop or Habitat candidates while that switch is on (a no-op with one or
-  // none left), otherwise the rack's Crop Trees.
+  // (candidate-cycling.js rackTabCycle). Exhausting the Crop list returns to the marked trees.
   function tabCycleList() {
     const areaId = state.areaId;
     const area = areaView(areaId);
     const candidates = currentCandidates();
     const cropIds = area?.cropTreeIds || [];
+    const markedCropTrees = cropIds.map((treeId) => ({ areaId, treeId }));
     const source = chooseTabCycleSource({
       cropOn: !state.extendTreatment?.open && state.candidateFilter.crop,
       habitatOn: !state.extendTreatment?.open && state.candidateFilter.habitat,
       cropCandidates: candidates?.crop,
       habitatCandidates: candidates?.habitat,
-      markedCropTrees: cropIds.map((treeId) => ({ areaId, treeId })),
+      markedCropTrees,
     });
     // A candidate switch is on but the list for this woodland state is still being read (it is read again after every
     // mark): Tab waits and says so rather than reporting "no other candidates".
     if ((source.kind === 'crop' || source.kind === 'habitat') && !candidates) return { kind: source.kind, entries: [], noOp: false, reading: true };
-    const cycle = rackTabCycle({ source, areaId, isLiving: (treeId) => livingIn(areaId, treeId),
+    const cycle = rackTabCycle({ source, areaId, markedCropTrees, isLiving: (treeId) => livingIn(areaId, treeId),
       isMarked: (treeId) => cropIds.includes(treeId) || isHabitatTree(areaId, treeId) });
     return { kind: cycle.kind, entries: spatialOrder(cycle.entries), noOp: cycle.noOp, reading: false };
   }
@@ -1925,7 +1925,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   }
   function showOpeningVeil() {
     const veil = byId('opening-veil');
-    byId('opening-veil-status').textContent = desktopHost() ? 'Opening Scenario 1 in 3D…' : 'Setting up Scenario 1…';
+    byId('opening-veil-status').textContent = desktopHost() ? 'Opening the woodland in 3D…' : 'Setting up the woodland…';
     veil.hidden = false;
     setVeilCovered(true);
     veilQuietTicks = 0;
