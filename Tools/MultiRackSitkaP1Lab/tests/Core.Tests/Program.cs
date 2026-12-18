@@ -484,6 +484,7 @@ CustomWoodlandRepair2Tests.Register();
 WoodlandSummaryTests.Register();
 ElevationConventionTests.Register();
 EngineFoundationTests.Register();
+CropCandidateBalanceTests.Register();
 CropCandidatePocketTests.Register();
 CropCandidateCoverageTests.Register();
 QuickMarkTests.Register();

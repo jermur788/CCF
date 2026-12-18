@@ -265,13 +265,14 @@ internal static class EngineFoundationTests
                 var crop = c.GetCropTreeCandidates();
                 var habitat = c.GetHabitatTreeCandidates();
                 T.True(crop.Count > 0 && habitat.Count > 0, "both candidate lists are non-empty");
-                T.True(crop.Count <= Math.Ceiling(0.2 * living.Length) + living.Count(t => t.DbhCm == cut), "at most the top 20 % (+ ties)");
                 // The base rule stays exact (checked against the engine's own base-eligible set); the final flag is then the
                 // spaced result, checked against the independent naive oracle in CropCandidatePocketTests.
                 var view = c.ReadView();
                 var selection = MarteloscopeRules.AssessWithCropSelection(MultiAreaContinuation.MarteloscopeInputsOf(view))
                     .CropSelection;
                 var baseIds = selection.BaseEligibleIds.ToHashSet(StringComparer.Ordinal);
+                T.True(baseIds.Count <= Math.Ceiling(0.2 * living.Length) + living.Count(t => t.DbhCm == cut),
+                    "at most the top 20 % (+ ties) before coverage promotions");
                 var promoted = selection.CoveragePromotedIds.ToHashSet(StringComparer.Ordinal);
                 var queued = view.Pending.Concat(view.Approved?.Orders ?? Array.Empty<MultiAreaWorkOrder>())
                     .Where(o => o.Action == WorkAction.Fell).Select(o => o.TreeId).ToHashSet(StringComparer.Ordinal);
@@ -301,7 +302,7 @@ internal static class EngineFoundationTests
             T.True(sawLargeClassB, "negative case: a top-20 % ClassB stem is not a crop candidate");
         });
 
-        T.Add("EF-R3 candidates: independent of reads and area order; a Crop mark clears its 5.5 m floor, a Habitat mark on a base candidate changes nothing", () =>
+        T.Add("EF-R3 candidates: independent of reads and area order; a Crop mark clears its 5.5 m floor, a Habitat mark excludes a base candidate", () =>
         {
             var c = Ma1Stage4();
             var before = c.GetCropTreeCandidates().Select(r => r.TreeId).ToArray();
@@ -326,14 +327,12 @@ internal static class EngineFoundationTests
                 CropCandidatePocketTests.IndependentCut(v)));
             T.Eq(string.Join(",", oracle.Order(StringComparer.Ordinal)), string.Join(",", after.Select(r => r.TreeId)),
                 "candidate set after the mark equals the oracle");
-            // A Habitat mark on another base-eligible candidate changes no crop candidate. (A Habitat mark does keep a tree out
-            // of the coverage fallback; that case is covered in CropCandidateCoverageTests.)
             var baseIds = MarteloscopeRules.AssessWithCropSelection(MultiAreaContinuation.MarteloscopeInputsOf(v))
                 .CropSelection.BaseEligibleIds.ToHashSet(StringComparer.Ordinal);
             var other = after.First(r => r.TreeId != first.TreeId && baseIds.Contains(r.TreeId));
             v = c.MarkHabitat(Fence(v), other.AreaId, other.TreeId).View;
-            T.True(after.Select(r => r.TreeId).SequenceEqual(c.GetCropTreeCandidates().Select(r => r.TreeId)),
-                "a Habitat mark does not change the crop candidate set");
+            T.True(v.Areas.Any(a => a.HabitatTreeIds.Contains(other.TreeId)) &&
+                c.GetCropTreeCandidates().All(r => r.TreeId != other.TreeId), "the Habitat mark removes that candidate");
             // Rebuilding the inputs with the areas in reverse order gives the same result (no area-order dependence).
             var inputs = MultiAreaContinuation.MarteloscopeInputsOf(c.ReadView());
             var reversed = MarteloscopeRules.Assess(inputs.Reverse().ToArray());

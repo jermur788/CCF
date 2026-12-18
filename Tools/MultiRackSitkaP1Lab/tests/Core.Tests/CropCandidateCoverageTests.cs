@@ -262,12 +262,15 @@ internal static class CropCandidateCoverageTests
             T.Eq("D,N6,N9", Ids(s.CandidateIds), "the unfelled neighbours outside the floor stay candidates");
         });
 
-        T.Add("CCV neighbours: on the starter, designating a candidate and queuing its 2 top competitors keeps every unfelled candidate beyond 5.5 m", () =>
+        T.Add("CCV neighbours: on the starter, designating a candidate and queuing its 2 top competitors keeps unfelled pocket choices in the 5.5–8 m band", () =>
         {
             var c = Starter();
             var v = c.ReadView();
             var pos = Living(v);
-            var before = c.GetCropTreeCandidates().Select(r => r.TreeId).ToArray();
+            // Gap promotions move when a Fell order changes the rack sequence. Check pocket choices for stability
+            // and compare the entire recomputed set (including promotions) against the oracle below.
+            var before = MarteloscopeRules.AssessWithCropSelection(MultiAreaContinuation.MarteloscopeInputsOf(v))
+                .CropSelection.Pockets.SelectMany(p => p.KeptIds).ToArray();
             // The candidate with the most other candidates in the (5.5 m, 8 m] band that the old 8 m zone used to hide.
             var target = c.GetCropTreeCandidates()
                 .Select(r => (Row: r, Band: before.Where(id => id != r.TreeId && Dist(pos[id], pos[r.TreeId]) > FloorM &&
@@ -313,6 +316,7 @@ internal static class CropCandidateCoverageTests
             }
             // Without the guardrail, the starter's candidate supply itself runs out near 20 % (no runaway 25–30 % cut).
             var exhaustive = FirstThinning(Starter(), respectGuardrail: false);
+            Console.WriteLine($"INFO CCV exhaustive starter {exhaustive.BaPercent:F2} % ({exhaustive.Crops} Crop Trees, {exhaustive.Fells} Fells)");
             T.True(exhaustive.BaPercent >= BandLowPercent && exhaustive.BaPercent <= ExhaustiveCeilingPercent,
                 $"starter: exhaustive sweep {exhaustive.BaPercent:F2} % BA ({exhaustive.Crops} Crop Trees, {exhaustive.Fells} Fells)");
         });

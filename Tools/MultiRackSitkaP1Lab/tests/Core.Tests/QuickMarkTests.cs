@@ -95,7 +95,7 @@ internal static class QuickMarkTests
                 var habitat = first.CropTreeIds.First(id => c.GetCropTreeCandidates().Any(t =>
                     t.TreeId == id && t.Quality == TimberQualityClass.ClassA));
                 v = c.MarkHabitat(Fence(v), first.AreaId, habitat).View;
-                T.True(c.GetCropTreeCandidates().Any(t => t.TreeId == habitat), "Habitat remains a base candidate");
+                T.True(c.GetCropTreeCandidates().All(t => t.TreeId != habitat), "Habitat is excluded from crop advice");
                 v = c.MarkCrop(Fence(v), first.AreaId, first.CropTreeIds.First(id => id != habitat)).View;
                 var marked = c.PreviewQuickMark(Fence(v), "stand", null);
                 Check(marked);
