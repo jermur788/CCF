@@ -4888,16 +4888,21 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
     const barkColor = new InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     const foliageColor = new InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     // lookup[i] = pick record of the tree drawn at instance i (rewritten with the instances by setHidden).
-    // morphMeshes: the batches whose geometry carries stem-fit morph targets (the Pass 7 / oak shared trunk; every primitive
-    // of a Sitka display form). Each takes the tree's stemMorph influences.
+    // morphMeshes: the batches that own the per-instance stem-fit influences (the Pass 7 / oak shared trunk; the first
+    // primitive of a Sitka display form). The other primitives of a form carry the same single FitStem target with the same
+    // per-tree influence, so they share that batch's morph texture (one per form, like the shared instance matrices).
     const bucket = { lod: ASSET_TREE_LOD, model, count: 0, trunkMatrix, crownMatrix, barkColor, foliageColor, meshes: [], lookup: [], pickMeshes: [], morphMeshes: [] };
     for (const p of model.primitives) {
       const mesh = new InstancedMesh(p.geometry, p.material, cap);
       mesh.instanceMatrix = p.node === 'Trunk' ? trunkMatrix : crownMatrix;
-      if (p.geometry.morphAttributes.position) {
+      const targets = p.geometry.morphAttributes.position ? p.geometry.morphAttributes.position.length : 0;
+      const owner = model.fit ? bucket.morphMeshes[0] : null;
+      if (targets > 0 && owner && owner.geometry.morphAttributes.position.length === targets) {
+        mesh.morphTexture = owner.morphTexture;
+      } else if (targets > 0) {
         bucket.morphMeshes.push(mesh);
         // Three allocates this texture using mesh.count, before inspection can hide any trees.
-        mesh.setMorphAt(0, { morphTargetInfluences: p.geometry.morphAttributes.position.map(() => 0) });
+        mesh.setMorphAt(0, { morphTargetInfluences: new Array(targets).fill(0) });
       }
       mesh.instanceColor = p.role === 'foliage' ? foliageColor : barkColor;
       mesh.count = 0;
