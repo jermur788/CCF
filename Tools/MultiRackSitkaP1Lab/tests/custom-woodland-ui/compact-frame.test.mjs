@@ -548,6 +548,55 @@ await check('CWB-R3-C8 the advertised row count is bounded and every run must ad
   await assertRereadFailsCleanly('advertised count larger than the explicit columns', cases['advertised count larger than the explicit columns']);
 });
 
+// Weekend fix: whole-number step runs ({a: [start, step, count, ...]}) and numeric row tables ({$rows: 1, ...}), the two
+// lossless forms the server added so dense Forest Maker reads fit the 512 KiB soft target.
+const ROW_B = [1, 0, 3.75, 1.25, 3.75, 8.75, 6.25, 0.25, 0.5, 1, 2.5, 7.5, 5, 7.5, 5, 10];
+function withStepAndRowForms(body) {
+  const trees = body.view.areas[0].trees;
+  trees.$data[0] = { a: [3, 1, 8] };                       // string indexes 3..10 as one step run
+  body.scenes['MA-B'].$data[1] = { a: [0, 1, 8] };         // paintOrder 0..7
+  const rows = [GROUND_ROW.slice(), ROW_B.slice(), ...Array.from({ length: 6 }, () => GROUND_ROW.slice())];
+  const width = Math.max(...rows.map((r) => r.length));
+  body.stage4.areas[0].groundCompact = {
+    $rows: 1, $n: rows.length, $len: rows.map((r) => r.length),
+    $data: Array.from({ length: width }, (_, c) => rows.map((r) => (c < r.length ? r[c] : null))),
+  };
+  return rows;
+}
+
+await check('WBP-C1 step runs and numeric row tables decode to exactly the plain values', async () => {
+  const reference = compactLanes();
+  api.expandCompactLanePayload(reference);
+  const body = compactLanes();
+  const rows = withStepAndRowForms(body);
+  api.expandCompactLanePayload(body);
+  assert.deepEqual(body.view.areas[0].trees, reference.view.areas[0].trees, 'step-run string column decodes as before');
+  assert.deepEqual(body.scenes['MA-B'], reference.scenes['MA-B'], 'step-run number column decodes as before');
+  assert.deepEqual(body.stage4.areas[0].groundCompact, rows, 'row table gives back every row with its own length');
+  assert.equal(body.stage4.areas[0].ground.length, 8, 'ground cells expanded from the decoded rows');
+  assert.deepEqual(body.stage4.areas[0].ground[1].polygon.map((p) => [p.u, p.v]), [[2.5, 7.5], [5, 7.5], [5, 10]], 'short row polygon');
+});
+
+await check('WBP-C2 malformed step runs and row tables are refused cleanly with no mutation', async () => {
+  const step = (b, a) => { b.view.areas[0].trees.$data[0] = { a }; };
+  const cases = {
+    'step run list not in threes': (b) => step(b, [3, 1, 8, 1]),
+    'step runs shorter than the row count': (b) => step(b, [3, 1, 7]),
+    'step run longer than the row count': (b) => step(b, [3, 1, 9]),
+    'fractional step': (b) => step(b, [3, 0.5, 8]),
+    'step run beyond the safe whole numbers': (b) => step(b, [Number.MAX_SAFE_INTEGER, 1, 8]),
+    'step run string index out of range': (b) => step(b, [400, 1, 8]),
+    'row table unknown version': (b) => { withStepAndRowForms(b); b.stage4.areas[0].groundCompact.$rows = 2; },
+    'row table column shorter than the row count': (b) => { withStepAndRowForms(b); b.stage4.areas[0].groundCompact.$data[0].pop(); },
+    'row table value beyond its row length': (b) => { withStepAndRowForms(b); b.stage4.areas[0].groundCompact.$data[17][1] = 4; },
+    'row table missing value inside its row': (b) => { withStepAndRowForms(b); b.stage4.areas[0].groundCompact.$data[3][0] = null; },
+    'row table text value': (b) => { withStepAndRowForms(b); b.stage4.areas[0].groundCompact.$data[3][0] = '1.25'; },
+    'row table row length too large': (b) => { withStepAndRowForms(b); b.stage4.areas[0].groundCompact.$len[0] = 19; },
+    'row table count above the table ceiling': (b) => { withStepAndRowForms(b); b.stage4.areas[0].groundCompact.$n = 100001; },
+  };
+  for (const [what, malform] of Object.entries(cases)) await assertRefusedWithoutMutation(what, malform);
+});
+
 if (negativeControl) {
   skipped++;
   console.log('SKIP CWB-R3-C9 (negative control: the pre-fix decoder would try to allocate two billion values)');

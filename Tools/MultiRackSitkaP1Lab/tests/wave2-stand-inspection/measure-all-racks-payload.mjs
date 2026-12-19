@@ -57,7 +57,8 @@ await withServer(scratch, 'payload', async (pageUrl) => {
       encoding = { projectionCompacted: p.projectionCompacted ?? null, stage4Compacted: p.stage4Compacted ?? null };
       const areas = (p.view && p.view.areas) || [];
       living = areas.reduce((n, a) => n + (Array.isArray(a.trees) ? a.trees.filter((t) => t.isLiving).length : 0), 0) || null;
-      if (living === null) living = overview.areas.reduce((n, a) => n + (a.livingTreeCount ?? a.livingCount ?? 0), 0) || null;
+      // A column-table reply (tablesCompacted) has no plain tree arrays; the overview's per-rack stand counts cover every rack.
+      if (living === null) living = overview.areas.reduce((n, a) => n + (a.stand?.livingCount ?? 0), 0) || null;
     } catch { /* reported through status/bytes */ }
     const ok = ov.status === 200 && ln.status === 200 && ln.bytes <= SOFT_TARGET_BYTES;
     if (!ok) failed += 1;

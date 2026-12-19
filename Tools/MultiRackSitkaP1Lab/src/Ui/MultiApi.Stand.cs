@@ -184,6 +184,7 @@ internal sealed partial class PlayerApi
         bool hasUnsavedProgress;
         MultiWoodlandRecipeDto? recipeDto;
         bool customWoodland;
+        bool recipeWoodland;
         Notice? refusal = null;
 
         lock (multiHost.SyncLock)
@@ -197,6 +198,7 @@ internal sealed partial class PlayerApi
             hasUnsavedProgress = active.HasUnsavedProgress;
             recipeDto = active.Recipe is null ? null : ProjectRecipeDto(active.Recipe);
             customWoodland = active.Recipe?.CustomWoodland is not null;
+            recipeWoodland = active.Recipe is not null;
 
             // Fence check under the exact same snapshot lock (C-FENCE).
             if (fullFence is not null)
@@ -218,6 +220,10 @@ internal sealed partial class PlayerApi
 
         // A custom woodland's lane read keeps the unscaled 512 KiB soft target and may use the lossless column tables.
         var budget = customWoodland ? ActiveCustomLaneBudget() : ActiveLaneBudget(snap.View.Areas.Count, genesisStems);
+        // Every player-made (recipe) woodland, Forest Maker included, switches to the lossless column tables once its plain
+        // lane reply is over the unscaled 512 KiB soft target. Only the encoding changes: history and the prune log are still
+        // trimmed against the woodland's own budget above, so a Forest Maker read never loses anything it carried before.
+        int? tableThresholdBytes = recipeWoodland ? ActiveCustomLaneBudget().MaxViewBytes : null;
         if (refusal is not null)
         {
             return WriteBoundedJsonAsync(context, StatusCodes.Status409Conflict,
@@ -244,7 +250,7 @@ internal sealed partial class PlayerApi
         var (bytes, exceeded) = SerializeBoundedLaneStand(
             FenceOf(snap.View), requestedLanes, filteredView, filteredStage4, filteredEcology,
             totalRecordedYears, economyEnabled, economy, hasUnsavedProgress, recipeDto, budget,
-            WoodlandExtrasOf(snap.View), tableCompaction: customWoodland);
+            WoodlandExtrasOf(snap.View), tableThresholdBytes);
 
         return WriteBoundedBytesAsync(context, StatusCodes.Status200OK, bytes, budget, exceeded);
     }
@@ -365,7 +371,7 @@ internal sealed partial class PlayerApi
         MultiWoodlandRecipeDto? recipeDto,
         MultiViewBudgetLimit budget,
         WoodlandViewExtras rootExtras,
-        bool tableCompaction = false)
+        int? tableThresholdBytes = null)
     {
         var fullScenes = ScenesOf(filteredView);
         var projEco = ProjectEcologyForView(filteredEcology, filteredView);
@@ -396,16 +402,17 @@ internal sealed partial class PlayerApi
                 }, rootExtras);
 
         var projScenes = ProjectScenesForBudget(fullScenes);
-        if (tableCompaction)
+        if (tableThresholdBytes is int tableThreshold)
         {
-            // Custom woodland only: when the full-history reply is over the soft target, every later attempt (and the final
-            // over-budget reply) uses the lossless column tables, so history or the prune log is trimmed only if the tables
-            // alone still do not fit. A reply that already fits is returned exactly as before.
+            // Recipe woodlands only: when the full-history reply is over the table threshold (and for a custom woodland its
+            // soft target), every later attempt (and the final over-budget reply) uses the lossless column tables, so history
+            // or the prune log is trimmed only if the tables alone still do not fit. A reply that already fits is returned
+            // exactly as before.
             var s4All = ProjectStage4CompactRows(filteredStage4, hasEcology: compactEco is not null,
                 pruneLogCap: filteredStage4.PruneLog.Count);
             byte[] plain = Build(MakeView(filteredView.Events.Count, filteredView.AnnualHistory.Count), projScenes, s4All,
                 compactEco, reasonTable, histTrunc: false, projCompact: true, s4Compact: true, pruneTrunc: false);
-            if (plain.Length <= budget.MaxViewBytes)
+            if (plain.Length <= Math.Min(tableThreshold, budget.MaxViewBytes))
                 return (plain, false);
             useTables = true;
         }

@@ -135,9 +135,10 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     return { kind: 'transport', detail: 'HTTP ' + response.status };
   }
 
-  // Custom woodland lane reads may arrive as lossless column tables (server MultiLaneTableCompaction). This only reshapes
-  // them back into the original objects: run lists are repeated, string indexes are looked up, a null entry is an absent
-  // property. No value is calculated here.
+  // Recipe woodland lane reads may arrive as lossless column tables (server MultiLaneTableCompaction). This only reshapes
+  // them back into the original objects: run lists are repeated, whole-number step runs are counted out, string indexes are
+  // looked up, a null entry is an absent property, and numeric row tables are turned back into their arrays of rows. No
+  // forestry or geometry value is calculated here.
   //
   // The whole frame is checked before anything is published. An unknown table version, a bad run descriptor or any
   // other malformed table throws, and the caller reports an ordinary read failure while keeping the last good frame.
@@ -155,6 +156,53 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
   const MAX_TABLE_ROWS = 100000;
   const MAX_FRAME_ROWS = 1000000;
 
+  // Checks one encoded column (plain list, {r: equal-value runs} or {a: whole-number step runs}) against the advertised
+  // row count and returns it as a plain list. Every run is checked before any value is produced.
+  function columnValues(column, rows, name) {
+    if (Array.isArray(column)) {
+      if (column.length !== rows) unreadableLaneData('column ' + name + ' does not have one value per row');
+      return column;
+    }
+    const isObject = column && typeof column === 'object';
+    const runs = isObject ? column.r : undefined;
+    const steps = isObject ? column.a : undefined;
+    if (Array.isArray(runs)) {
+      if (runs.length % 2 !== 0) unreadableLaneData('invalid run descriptor in column ' + name);
+      let total = 0;
+      for (let i = 1; i < runs.length; i += 2) {
+        const count = runs[i];
+        if (!Number.isInteger(count) || count < 1 || count > rows - total) unreadableLaneData('invalid run length in column ' + name);
+        total += count;
+      }
+      if (total !== rows) unreadableLaneData('column ' + name + ' does not have one value per row');
+      const values = [];
+      for (let i = 0; i < runs.length; i += 2) {
+        for (let k = 0; k < runs[i + 1]; k++) values.push(runs[i]);
+      }
+      return values;
+    }
+    if (Array.isArray(steps)) {
+      if (steps.length % 3 !== 0) unreadableLaneData('invalid step descriptor in column ' + name);
+      let total = 0;
+      for (let i = 0; i < steps.length; i += 3) {
+        const start = steps[i];
+        const step = steps[i + 1];
+        const count = steps[i + 2];
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(step)) unreadableLaneData('invalid step run in column ' + name);
+        if (!Number.isInteger(count) || count < 1 || count > rows - total) unreadableLaneData('invalid run length in column ' + name);
+        if (!Number.isSafeInteger(start + step * (count - 1))) unreadableLaneData('step run out of range in column ' + name);
+        total += count;
+      }
+      if (total !== rows) unreadableLaneData('column ' + name + ' does not have one value per row');
+      const values = [];
+      for (let i = 0; i < steps.length; i += 3) {
+        for (let k = 0; k < steps[i + 2]; k++) values.push(steps[i] + steps[i + 1] * k);
+      }
+      return values;
+    }
+    return unreadableLaneData('invalid run descriptor in column ' + name);
+  }
+
   // Checks one column table in full and returns its plain column arrays, with string indexes already looked up.
   // budget.rows counts the rows decoded so far in this frame.
   function tableColumns(node, strings, budget) {
@@ -167,55 +215,65 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     if (budget.rows > MAX_FRAME_ROWS) unreadableLaneData('too many table rows in the frame');
     if (!Array.isArray(node.$data) || node.$data.length !== names.length) unreadableLaneData('table data does not match its columns');
     // Every column must describe exactly the advertised row count before any run is expanded.
-    node.$data.forEach((column, c) => {
-      if (Array.isArray(column)) {
-        if (column.length !== rows) unreadableLaneData('column ' + names[c] + ' does not have one value per row');
-        return;
-      }
-      const runs = column && typeof column === 'object' ? column.r : undefined;
-      if (!Array.isArray(runs) || runs.length % 2 !== 0) unreadableLaneData('invalid run descriptor in column ' + names[c]);
-      let total = 0;
-      for (let i = 1; i < runs.length; i += 2) {
-        const count = runs[i];
-        if (!Number.isInteger(count) || count < 1 || count > rows - total) unreadableLaneData('invalid run length in column ' + names[c]);
-        total += count;
-      }
-      if (total !== rows) unreadableLaneData('column ' + names[c] + ' does not have one value per row');
-    });
+    const columns = node.$data.map((column, c) => columnValues(column, rows, names[c]));
     const stringList = node.$s === undefined ? [] : node.$s;
     if (!Array.isArray(stringList) || !stringList.every((c) => isIndex(c, names.length))) {
       unreadableLaneData('invalid table string columns');
     }
-    if (node.$keys !== undefined &&
-        (!Array.isArray(node.$keys) || node.$keys.length !== rows || !node.$keys.every((k) => isIndex(k, strings.length)))) {
-      unreadableLaneData('invalid table dictionary keys');
+    if (node.$keys !== undefined) {
+      const keys = node.$keys !== null && typeof node.$keys === 'object' ? columnValues(node.$keys, rows, 'keys') : null;
+      if (!keys || !keys.every((k) => isIndex(k, strings.length))) unreadableLaneData('invalid table dictionary keys');
+      node = { ...node, $keys: keys };
     }
     const stringColumns = new Set(stringList);
-    return node.$data.map((column, c) => {
-      let values = column;
-      if (!Array.isArray(column)) {
-        // Run lengths were already checked to add up to exactly the advertised row count.
-        const runs = column.r;
-        values = [];
-        for (let i = 0; i < runs.length; i += 2) {
-          for (let k = 0; k < runs[i + 1]; k++) values.push(runs[i]);
-        }
-      }
-      if (!stringColumns.has(c)) return values;
-      return values.map((v) => {
+    const values = columns.map((column, c) => {
+      if (!stringColumns.has(c)) return column;
+      return column.map((v) => {
         if (v === null) return null;
         if (!isIndex(v, strings.length)) unreadableLaneData('string index out of range in column ' + names[c]);
         return strings[v];
       });
     });
+    return { values, keys: node.$keys };
+  }
+
+  // A numeric row table ({$rows: 1, $n, $len, $data}) back to its array of number rows: row i has $len[i] values, taken from
+  // the first $len[i] columns; every later column must be null for that row.
+  const MAX_ROW_WIDTH = 4096;
+  function numericRows(node, budget) {
+    if (node.$rows !== 1) unreadableLaneData('unsupported row table version ' + JSON.stringify(node.$rows));
+    const rows = node.$n;
+    if (!Number.isInteger(rows) || rows < 0 || rows > MAX_TABLE_ROWS) unreadableLaneData('invalid row table count');
+    budget.rows += rows;
+    if (budget.rows > MAX_FRAME_ROWS) unreadableLaneData('too many table rows in the frame');
+    if (!Array.isArray(node.$data) || node.$data.length > MAX_ROW_WIDTH) unreadableLaneData('invalid row table columns');
+    const lengths = columnValues(node.$len, rows, 'row lengths');
+    if (!lengths.every((n) => Number.isInteger(n) && n >= 0 && n <= node.$data.length)) unreadableLaneData('invalid row length');
+    const columns = node.$data.map((column, c) => columnValues(column, rows, 'row element ' + c));
+    const out = new Array(rows);
+    for (let i = 0; i < rows; i++) {
+      const row = new Array(lengths[i]);
+      for (let c = 0; c < columns.length; c++) {
+        const v = columns[c][i];
+        if (c < lengths[i]) {
+          if (!isNumber(v)) unreadableLaneData('row element ' + c + ' is not a number');
+          row[c] = v;
+        } else if (v !== null) {
+          unreadableLaneData('row element ' + c + ' is beyond its row length');
+        }
+      }
+      out[i] = row;
+    }
+    return out;
   }
 
   // Returns a decoded copy; the input is only read, so a failure part-way leaves nothing half-decoded.
   function expandColumnTables(node, strings, budget) {
     if (Array.isArray(node)) return node.map((item) => expandColumnTables(item, strings, budget));
     if (!node || typeof node !== 'object') return node;
+    if (Object.prototype.hasOwnProperty.call(node, '$rows')) return numericRows(node, budget);
     if (Object.prototype.hasOwnProperty.call(node, '$t')) {
-      const columns = tableColumns(node, strings, budget);
+      const { values: columns, keys } = tableColumns(node, strings, budget);
       const items = new Array(node.$n);
       for (let i = 0; i < node.$n; i++) {
         const entries = [];
@@ -225,7 +283,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
         }
         items[i] = Object.fromEntries(entries);
       }
-      if (Array.isArray(node.$keys)) return Object.fromEntries(node.$keys.map((key, i) => [strings[key], items[i]]));
+      if (Array.isArray(keys)) return Object.fromEntries(keys.map((key, i) => [strings[key], items[i]]));
       return items;
     }
     return Object.fromEntries(Object.keys(node).map((key) => [key, expandColumnTables(node[key], strings, budget)]));
