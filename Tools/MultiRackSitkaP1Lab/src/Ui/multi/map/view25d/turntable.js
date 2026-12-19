@@ -1986,7 +1986,8 @@ export function createInspectionLayer(options) {
         addCrownPart(r.treeId, p.geometry, matrices[k]);
       });
       if (trunk && !singleStem) records.forEach((r, k) => addStemPart(r.treeId, p.geometry, matrices[k], r.stemMorph));
-      const stems = trunk && records[0].stemMorph ? records.map(r => r.stemMorph) : null;
+      // Stem-fit morphs: the Pass 7 / oak shared trunk, and every wood part of a Sitka display form.
+      const stems = records[0].stemMorph && p.geometry.morphAttributes?.position ? records.map(r => r.stemMorph) : null;
       addTreeBatch(p.geometry, p.material, matrices, records.map(r => new Color(...r.barkColor)), category, true, stems);
       for (const r of records) woodIds.add(r.treeId);
     }
