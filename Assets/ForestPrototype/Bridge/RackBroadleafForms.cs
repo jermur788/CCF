@@ -41,12 +41,19 @@ internal static class RackBroadleafForms
         return prefab;
     }
 
-    // Model heights scale with the stem (WoodlandSpruce.Fit), so the trunk
-    // piece's top scales by height / sourceHeight.
+    // Model heights scale with the stem (WoodlandSpruce.Fit), so the top of the
+    // trunk's main piece, where paint stops, scales by height / sourceHeight.
+    // Without GPU readback no paint is drawn at all; the mesh bounds then stand in.
     static bool Readable(string form, float height)
     {
         var prefab = Prefab(form);
-        float top = prefab.transform.Find("Trunk").GetComponent<MeshFilter>().sharedMesh.bounds.max.y;
+        var trunk = prefab.transform.Find("Trunk").GetComponent<MeshFilter>().sharedMesh;
+        float top = trunk.bounds.max.y;
+        if (SystemInfo.supportsAsyncGPUReadback)
+        {
+            try { top = RackPaintMarks.TrunkTop(trunk); }
+            catch (InvalidOperationException) { }
+        }
         return RackPaintMarks.HighestMark(top * height / prefab.sourceHeight) >= ReadableMark;
     }
 

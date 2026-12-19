@@ -21,6 +21,11 @@ internal sealed class RackStand
     }
 
     readonly Dictionary<Collider, Stem> stems = new();
+    // Extra aimable bark of a stem (a young oak's leader inside its crown).
+    readonly Dictionary<Collider, Stem> branches = new();
+    // Bark above the soil that a raised aim can still pick out: marks go on at
+    // 1.5–2 m, and the crown's higher branches stay out of the way.
+    const float AimedBranchHeight = 2.5f;
     readonly RackPaintMarks marks = new();
     Material snagBark;
     readonly RackSession session;
@@ -153,12 +158,17 @@ internal sealed class RackStand
             tree.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
             // Swept, forked and thin young stems leave the soil pivot's axis, so
             // aim at (and walk into) the visible trunk rather than a vertical capsule.
-            var bark = tree.GetComponent<RackBroadleafStem>().TrunkCollider();
+            var shape = tree.GetComponent<RackBroadleafStem>();
+            var bark = shape.TrunkCollider();
             if (bark)
             {
                 stems.Remove(trunk);
                 Object.Destroy(trunk);
                 stems.Add(bark, stem);
+                // On a young oak the trunk model ends near 1.2 m and the stem goes
+                // on inside the crown, so its bark is aimable up to marking height.
+                var leader = shape.BranchCollider(AimedBranchHeight);
+                if (leader) branches.Add(leader, stem);
             }
         }
         else
@@ -263,7 +273,8 @@ internal sealed class RackStand
         var keys = Keyboard.current;
         Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f);
         Stem target = null;
-        if (hit.collider) stems.TryGetValue(hit.collider, out target);
+        if (hit.collider && !stems.TryGetValue(hit.collider, out target))
+            branches.TryGetValue(hit.collider, out target);
         if (keys != null && Application.isFocused)
         {
             if (keys.eKey.wasPressedThisFrame) inspection = inspection == null ? target : null;

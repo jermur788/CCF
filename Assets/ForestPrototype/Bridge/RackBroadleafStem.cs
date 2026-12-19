@@ -6,7 +6,9 @@ using UnityEngine.Rendering;
 // Swept and forked stems leave the soil pivot's axis, and thin young stems
 // leave it by more than their own width, so a vertical capsule cannot follow
 // them. The tree is aimed at and walked into through a collider made from its
-// own visible trunk instead.
+// own visible trunk instead. A young oak's stem continues inside its Crown
+// model (oak crowns carry their branches in a bark slot), so the crown's bark
+// within reach is aimable too.
 public sealed class RackBroadleafStem : MonoBehaviour
 {
     // Centre of the main trunk's cross-section (model X and Z) by model height
@@ -14,43 +16,73 @@ public sealed class RackBroadleafStem : MonoBehaviour
     // record of each form's lean; aiming uses the trunk itself.
     public AnimationCurve centreX, centreZ;
 
-    // One GPU read per imported trunk mesh, shared by every tree of that form.
-    static readonly Dictionary<Mesh, (Vector3[] points, int[] indices)> trunks = new();
-    Mesh fitted;
+    // One GPU read per imported bark surface, shared by every tree of that form.
+    static readonly Dictionary<(Mesh, int), (Vector3[] points, int[] indices)> surfaces = new();
+    readonly List<Mesh> fitted = new();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ClearCache() => trunks.Clear();
+    static void ClearCache() => surfaces.Clear();
 
-    // Call after WoodlandSpruce.Fit. Returns a collider on the Trunk that matches
-    // the drawn bark (the shader narrows the stem; this applies the same fit),
-    // or null where the trunk cannot be read back from the GPU.
-    public MeshCollider TrunkCollider()
+    // A collider on one part (Trunk or Crown) from the bark faces that start
+    // below a model height, fitted to the stem as the shader draws them.
+    MeshCollider Collider(string part, bool crown, float belowModelY)
     {
-        var trunk = transform.Find("Trunk");
-        var filter = trunk ? trunk.GetComponent<MeshFilter>() : null;
+        var child = transform.Find(part);
+        var filter = child ? child.GetComponent<MeshFilter>() : null;
         if (!filter || !filter.sharedMesh || !SystemInfo.supportsAsyncGPUReadback) return null;
-        if (!trunks.TryGetValue(filter.sharedMesh, out var source))
+        var renderer = filter.GetComponent<Renderer>();
+        int slot = crown ? System.Array.FindIndex(renderer.sharedMaterials, m => m && m.name.EndsWith("Bark")) : 0;
+        if (slot < 0) return null;
+        var key = (filter.sharedMesh, slot);
+        if (!surfaces.TryGetValue(key, out var source))
         {
-            try { source = RackPaintMarks.Read(filter.sharedMesh, 0); }
+            try { source = RackPaintMarks.Read(filter.sharedMesh, slot); }
             catch (System.InvalidOperationException) { return null; }
-            trunks.Add(filter.sharedMesh, source);
+            surfaces.Add(key, source);
         }
 
         var style = new MaterialPropertyBlock();
-        filter.GetComponent<Renderer>().GetPropertyBlock(style);
+        renderer.GetPropertyBlock(style);
         float fit = style.GetVector("_TreeData").x;
-        var points = new Vector3[source.points.Length];
-        for (int i = 0; i < points.Length; i++) points[i] = RackPaintMarks.FitStem(source.points[i], fit);
-        fitted = new Mesh { name = "Aimed trunk", indexFormat = IndexFormat.UInt32 };
-        fitted.vertices = points;
-        fitted.triangles = source.indices;
-        var collider = trunk.gameObject.AddComponent<MeshCollider>();
-        collider.sharedMesh = fitted;
+        var points = new List<Vector3>();
+        var faces = new List<int>();
+        var used = new Dictionary<int, int>();
+        int Use(int index)
+        {
+            if (used.TryGetValue(index, out int at)) return at;
+            used.Add(index, points.Count);
+            points.Add(RackPaintMarks.FitStem(source.points[index], fit));
+            return points.Count - 1;
+        }
+        var indices = source.indices;
+        for (int i = 0; i < indices.Length; i += 3)
+        {
+            if (Mathf.Min(source.points[indices[i]].y, source.points[indices[i + 1]].y, source.points[indices[i + 2]].y) > belowModelY)
+                continue;
+            faces.Add(Use(indices[i]));
+            faces.Add(Use(indices[i + 1]));
+            faces.Add(Use(indices[i + 2]));
+        }
+        if (faces.Count == 0) return null;
+        var mesh = new Mesh { name = "Aimed " + part, indexFormat = IndexFormat.UInt32 };
+        mesh.SetVertices(points);
+        mesh.SetTriangles(faces, 0);
+        fitted.Add(mesh);
+        var collider = child.gameObject.AddComponent<MeshCollider>();
+        collider.sharedMesh = mesh;
         return collider;
     }
 
+    // Call after WoodlandSpruce.Fit. The whole visible trunk, or null where it
+    // cannot be read back from the GPU.
+    public MeshCollider TrunkCollider() => Collider("Trunk", false, float.PositiveInfinity);
+
+    // Call after WoodlandSpruce.Fit. The crown's bark up to a height above the
+    // soil (in the parent's space), or null if the crown has no bark there.
+    public MeshCollider BranchCollider(float reach) => Collider("Crown", true, reach / transform.localScale.y);
+
     void OnDestroy()
     {
-        if (fitted) Destroy(fitted);
+        foreach (var mesh in fitted) Destroy(mesh);
     }
 }

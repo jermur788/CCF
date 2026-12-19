@@ -72,6 +72,73 @@ internal sealed class RackPaintMarks
     // The highest band centre a trunk piece of this height can carry.
     internal static float HighestMark(float trunkTop) => trunkTop - PatchHeight / 2 - TopClearance;
 
+    // Oak and beech pack thousands of disconnected twigs into the bark
+    // submesh. In each mature model the trunk is the largest connected
+    // piece. Join coincident positions across UV seams before counting.
+    // The workshop variants keep root flares, bracket fungi and broken
+    // limbs as separate pieces of their Trunk, so the same rule drops them.
+    internal static int[] MainPiece(Vector3[] points, int[] indices)
+    {
+        var parent = new int[points.Length];
+        var size = new int[points.Length];
+        int Root(int i)
+        {
+            while (parent[i] != i)
+            {
+                parent[i] = parent[parent[i]];
+                i = parent[i];
+            }
+            return i;
+        }
+
+        var first = new Dictionary<Vector3, int>();
+        for (int i = 0; i < points.Length; i++)
+        {
+            if (first.TryGetValue(points[i], out int same)) parent[i] = same;
+            else
+            {
+                first.Add(points[i], i);
+                parent[i] = i;
+                size[i] = 1;
+            }
+        }
+
+        int trunk = 0;
+        for (int i = 0; i < indices.Length; i += 3)
+        {
+            int a = Root(indices[i]);
+            for (int j = 1; j <= 2; j++)
+            {
+                int b = Root(indices[i + j]);
+                if (a == b) continue;
+                if (size[a] < size[b]) (a, b) = (b, a);
+                parent[b] = a;
+                size[a] += size[b];
+            }
+            if (size[a] > size[trunk]) trunk = a;
+        }
+        return System.Array.FindAll(indices, i => Root(i) == trunk);
+    }
+
+    static readonly Dictionary<Mesh, float> trunkTops = new();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ClearTops() => trunkTops.Clear();
+
+    // The top of an oak or beech trunk's main piece in model metres: where Patch
+    // stops a band. Read once per trunk mesh.
+    internal static float TrunkTop(Mesh trunk)
+    {
+        if (!trunkTops.TryGetValue(trunk, out float top))
+        {
+            var (points, indices) = Read(trunk, 0);
+            top = float.NegativeInfinity;
+            foreach (int index in MainPiece(points, indices)) top = Mathf.Max(top, points[index].y);
+            trunkTops.Add(trunk, top);
+        }
+        return top;
+    }
+
     // Each shared bark surface is read once, on first use.
     sealed class Bark
     {
@@ -83,55 +150,7 @@ internal sealed class RackPaintMarks
         {
             (points, indices) = Read(mesh, part);
             this.broadleaf = broadleaf;
-            if (broadleaf) indices = TrunkOnly();
-        }
-
-        // Oak and beech pack thousands of disconnected twigs into the bark
-        // submesh. In each mature model the trunk is the largest connected
-        // piece. Join coincident positions across UV seams before counting.
-        // The workshop variants keep root flares, bracket fungi and broken
-        // limbs as separate pieces of their Trunk, so the same rule drops them.
-        int[] TrunkOnly()
-        {
-            var parent = new int[points.Length];
-            var size = new int[points.Length];
-            int Root(int i)
-            {
-                while (parent[i] != i)
-                {
-                    parent[i] = parent[parent[i]];
-                    i = parent[i];
-                }
-                return i;
-            }
-
-            var first = new Dictionary<Vector3, int>();
-            for (int i = 0; i < points.Length; i++)
-            {
-                if (first.TryGetValue(points[i], out int same)) parent[i] = same;
-                else
-                {
-                    first.Add(points[i], i);
-                    parent[i] = i;
-                    size[i] = 1;
-                }
-            }
-
-            int trunk = 0;
-            for (int i = 0; i < indices.Length; i += 3)
-            {
-                int a = Root(indices[i]);
-                for (int j = 1; j <= 2; j++)
-                {
-                    int b = Root(indices[i + j]);
-                    if (a == b) continue;
-                    if (size[a] < size[b]) (a, b) = (b, a);
-                    parent[b] = a;
-                    size[a] += size[b];
-                }
-                if (size[a] > size[trunk]) trunk = a;
-            }
-            return System.Array.FindAll(indices, i => Root(i) == trunk);
+            if (broadleaf) indices = MainPiece(points, indices);
         }
     }
 
