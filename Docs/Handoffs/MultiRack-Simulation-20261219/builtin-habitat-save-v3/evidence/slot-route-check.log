@@ -1,0 +1,17 @@
+start: experiment mad-ma1-mixed-demo-v1
+marked Habitat MA-A-001; habitat now [MA-A-001]
+save: schemaVersion=3 status=durablyCommitted
+  slots[builtin] status=valid canLoad=true schemaVersion=3 economyEnabled=false refusal= experimentId=mad-ma1-mixed-demo-v1 top=
+load into matching stand: refusal=none habitat [MA-A-001]
+opened ma-1 economy=False: experiment mad-sitka-ma1-two-area-v1
+  slots[builtin] status=incompatible canLoad=false schemaVersion=3 economyEnabled= refusal=SaveBuiltInStandMismatch experimentId= top=
+load into MA-1: refusal=SaveBuiltInStandMismatch; experiment still mad-sitka-ma1-two-area-v1
+opened scenario-1-replica economy=False: experiment mad-fm-custom-b4ea73cf62b3056b
+  slots[builtin] status=incompatible canLoad=false schemaVersion=3 economyEnabled= refusal=SaveBuiltInStandMismatch experimentId= top=
+opened ma-1-mixed economy=True: experiment mad-ma1-mixed-demo-v1
+  slots[builtin] status=incompatible canLoad=false schemaVersion=3 economyEnabled= refusal=SaveEconomyRequiresV3 experimentId= top=SaveEconomyRequiresV3
+save with Money On on a built-in stand: refused (409)
+opened ma-1-mixed economy=False: experiment mad-ma1-mixed-demo-v1
+  slots[builtin] status=valid canLoad=true schemaVersion=3 economyEnabled=false refusal= experimentId=mad-ma1-mixed-demo-v1 top=
+load after switching back: habitat [MA-A-001]
+SLOT CHECK PASS (40 checks)
