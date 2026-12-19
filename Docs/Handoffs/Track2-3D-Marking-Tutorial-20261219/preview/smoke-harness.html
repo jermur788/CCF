@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<!-- Smoke harness for the storyboard prototype (index.html in this folder). Not shipped, not game code.
+     Run headless from this folder, e.g.: msedge --headless --allow-file-access-from-files --virtual-time-budget=15000 --dump-dom <file URL of this page>
+     Prints RESULTS ... END into the page; every line should read PASS and ERRORS: none. -->
+<html><head><meta charset="utf-8"><title>harness</title></head><body>
+<pre id="out">RUNNING</pre>
+<iframe id="f" style="width:1600px;height:1000px"></iframe>
+<script>
+var out = [], errors = [];
+function log(ok, msg) { out.push((ok ? 'PASS ' : 'FAIL ') + msg); }
+function done() { document.getElementById('out').textContent = 'RESULTS\n' + out.join('\n') + '\nERRORS: ' + (errors.length ? errors.join(' | ') : 'none') + '\nEND'; }
+var f = document.getElementById('f');
+f.onload = function () {
+  var w = f.contentWindow, d = w.document;
+  w.addEventListener('error', function (e) { errors.push(e.message); });
+  var S = w.__ccfStoryboard;
+  function st() { return S.state(); }
+  function q(id) { return d.getElementById(id); }
+  var steps = [];
+  function then(ms, fn) { steps.push([ms, fn]); }
+  then(50, function () {
+    log(!!S, 'storyboard loaded');
+    log(q('side').textContent.indexOf('Mark Rack 1 at Eye Level') >= 0, 'Flow A Management card shows walk-mark step');
+    log(q('chrome').textContent.indexOf('PROTOTYPE MOCK') >= 0 && q('frame').textContent.indexOf('PROTOTYPE MOCK') >= 0, 'mock labels visible');
+    q('walkBtn').click();
+  });
+  then(1500, function () {
+    log(st().screen === 'walk', 'walk screen opened');
+    log(q('scene').querySelectorAll('g.tree').length === 8, '8 interactive trees drawn');
+    log(!q('welcome').hidden, 'welcome card shown');
+    q('welStart').click();
+    S.setAim('T14');
+    log(q('bar').textContent.indexOf('Straight bole') >= 0 && q('bar').textContent.indexOf('[C]') >= 0, 'hover bar line 1 traits + line 2 keys');
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'c', bubbles: true }));
+  });
+  then(400, function () {
+    log(st().marks.T14 === 'CropTree', 'C key marks Crop Tree via mock engine');
+    log(q('paint-T14').childNodes.length > 0, 'blue ring painted on T14');
+    S.setAim('T07');
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'h', bubbles: true }));
+  });
+  then(400, function () {
+    log(st().marks.T07 === 'HabitatTree', 'H key marks Habitat Tree');
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+  });
+  then(400, function () {
+    log(st().marks.T07 === 'HabitatTree', 'X on Habitat Tree refused (mark kept)');
+    log(!q('toast').hidden && q('toast').textContent.indexOf('Habitat Trees are protected') >= 0, 'refusal toast shown');
+    S.setAim('T19');
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+  });
+  then(400, function () {
+    log(st().marks.T19 === 'PendingFell', 'X marks rival to fell');
+    log((st().reasons.T19 || '').indexOf('Competitor of Rack 1') === 0 && st().reasons.T19.indexOf('(marked in 3D)') > 0, 'fell reason links rival to Crop Tree');
+    log(q('obj').textContent.indexOf('Return to Management') >= 0, 'objective card shows Esc -> Return to Management');
+    log(q('obj').textContent.indexOf('Competitors marked: 1/2') >= 0, 'objective progress 1/2 competitors');
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+  });
+  then(400, function () {
+    log(!st().marks.T19, 'Backspace clears mark');
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'u', bubbles: true }));
+  });
+  then(400, function () {
+    log(!st().marks.T19 && q('toast').textContent.indexOf('no mark to clear') >= 0, 'U on unmarked tree -> NothingToClear toast');
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+  });
+  then(400, function () {
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    log(!q('pause').hidden, 'Esc opens pause card');
+    S.returnToManagement();
+    log(st().screen === 'mgmt' && st().step === 'walk-review', 'return advances tutorial to walk-review');
+    var plan = q('plan');
+    log(!plan.hidden && plan.textContent.indexOf('awaiting your approval') >= 0 && plan.textContent.indexOf('Tree 19') >= 0 && plan.textContent.indexOf('Tree 14') >= 0 && plan.textContent.indexOf('Tree 7') >= 0, 'Work Plan lists staged marks awaiting approval');
+    log(q('receipt').textContent.indexOf('3 marks staged') >= 0, 'receipt counts 3 net marks');
+    q('res720').click();
+    log(q('frame').className === 'r720', '1280x720 viewport toggle');
+    q('res1080').click();
+    q('desktop').click();
+    log(st().desktop === false, 'desktop checkbox off');
+    q('restart').click();
+    q('walkBtn').click();
+    log(!q('noDesk').hidden, 'no desktop app -> fallback dialog');
+    q('noDeskMark').click();
+    log(q('side').textContent.indexOf('Overhead marking') >= 0, '2D overhead marking route shown');
+    q('flowB').click();
+    log(st().flow === 'B' && !q('briefing').hidden, 'Flow B shows briefing');
+  });
+  var i = 0;
+  function run() { if (i >= steps.length) { done(); return; } var s = steps[i++]; setTimeout(function () { try { s[1](); } catch (e) { errors.push('harness: ' + e.message); } run(); }, s[0]); }
+  run();
+};
+f.src = 'index.html';
+</script></body></html>

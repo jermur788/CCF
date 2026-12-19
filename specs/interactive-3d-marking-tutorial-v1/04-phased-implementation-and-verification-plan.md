@@ -108,7 +108,7 @@ powershell -ExecutionPolicy Bypass -File Tools/CcfUnifiedLauncher/smoke.ps1
 dotnet build tests/Core.Tests/SitkaP1.Core.Tests.csproj
 dotnet tests/Core.Tests/bin/Debug/net8.0/SitkaP1.Core.Tests.dll   # as build/2d-gate.sh G2 runs it (lines 599-602)
 ```
-Privacy check: `git grep -n "github.com/" -- Tools/MultiRackSitkaP1Lab/src Tools/CcfUnifiedLauncher` lists only third-party
+Privacy check: `git grep -n "github[.]com/" -- Tools/MultiRackSitkaP1Lab/src Tools/CcfUnifiedLauncher` lists only third-party
 credit files (`OFL-*.txt`, three.js `provenance.json`).
 
 **Rollback:** revert; launcher protocol is unchanged, so no cross-lane effect.

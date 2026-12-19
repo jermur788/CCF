@@ -60,9 +60,9 @@ installed in the authoring environment, so no JavaScript test was executed eithe
 9. **The CLI flags named by the owner are real.** `--ccf-bridge-url=`, `--ccf-bridge-rack=`, `--observe-only`,
    `--ccf-walk-kind=intro|rack` (`Launcher/Core/RackWalk.cs:72-85`). **VERIFIED.**
 10. **The "two leftover GitHub account links" are not in the launcher.** They are two distinct account-bearing URLs (a
-    `github.com/<owner>/CCF/blob/review/...661...` review link and a `github.com/<owner>/CCF/blob/docs/...641-661...`
+    GitHub blob link on the owner account, path `<owner>/CCF/blob/review/...661...`, and a sibling `<owner>/CCF/blob/docs/...641-661...`
     acceptance link) repeated in `Core/TrustTables.cs` lines 59-60, 65-66, 71-72, 105-106, and pinned by
-    `Lab/tests/Core.Tests/Program.cs:192-193`. **VERIFIED.** `Launcher/**` contains no `github.com` string. **VERIFIED (NOT FOUND in launcher).**
+    `Lab/tests/Core.Tests/Program.cs:192-193`. **VERIFIED.** `Launcher/**` contains no `github` string. **VERIFIED (NOT FOUND in launcher).**
 
 ---
 
@@ -209,8 +209,8 @@ without `=` and duplicates (`RackSession.cs:62-72`).
 ### 2.4 The "two leftover GitHub account links" — located
 
 - **NOT FOUND** anywhere under `Tools/CcfUnifiedLauncher/**` (grep for `github` at 300d6796 returns nothing).
-- **FOUND** two distinct account-bearing URLs (shape: `https://github.com/<owner>/CCF/blob/review/multi-p1-661-…/…md` and
-  `https://github.com/<owner>/CCF/blob/docs/multi-p1-641-661-…/…md`) in:
+- **FOUND** two distinct account-bearing URLs (GitHub blob links on the owner account; path shapes `<owner>/CCF/blob/review/multi-p1-661-…/…md` and
+  `<owner>/CCF/blob/docs/multi-p1-641-661-…/…md`) in:
   - `Tools/MultiRackSitkaP1Lab/src/Core/TrustTables.cs` lines **59, 60, 65, 66, 71, 72, 105, 106** (fields `ReviewRef` and
     `ManagerAcceptanceRef` of four trust records);
   - `Tools/MultiRackSitkaP1Lab/tests/Core.Tests/Program.cs` lines **192-193** (constants `Review661`, `Verdict641`, asserted at
@@ -218,7 +218,7 @@ without `=` and duplicates (`RackSession.cs:62-72`).
 - They are not shown in the player UI; they feed `OriginalTrustTable.Digest()` / `DerivedCatalog.Digest()`
   (`TrustTables.cs:79-88`, `:113-120`), printed only by the CLI (`Lab/src/Cli/Program.cs:44`, `:53`). **VERIFIED.** Scrubbing
   them changes those two digests; no save or source token reads them (grep). **INFERRED (no save impact).**
-- Other `github.com` strings in the Ui tree are third-party licence/provenance credits (font OFL files, three.js provenance) and
+- Other GitHub-host strings in the Ui tree are third-party licence/provenance credits (font OFL files, three.js provenance) and
   must stay. **VERIFIED.**
 - Interpretation recorded as an open decision: the owner's "launcher" wording may mean "the shipped Windows package", which
   embeds the Core assembly. Lane B is given the scrub; see spec 04.
