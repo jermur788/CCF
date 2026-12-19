@@ -40,10 +40,10 @@ const helpers = (p) => {
   const view = () => js(`fetch('api/multi/view', { cache: 'no-store' }).then((r) => r.json())`);
   const stored = () => js(`(() => { try { return JSON.parse(localStorage.getItem('ccf.multi.tutorial.v1')); } catch { return 'ERR'; } })()`);
   const chapter = async () => (await stored())?.lessons?.[LESSON] || null;
-  const domStep = () => js(`document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') || null`);
+  const domStep = () => js(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') || null`);
   const pane = () => js(`document.getElementById('side').getAttribute('data-pane')`);
   const openLearn = async () => { if ((await pane()) !== 'learn') await click('#learn-open'); };
-  const waitStep = (id, timeout = 30000) => wait(`document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') === ${S(id)}`, 'step ' + id, timeout);
+  const waitStep = (id, timeout = 30000) => wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === ${S(id)}`, 'step ' + id, timeout);
   const progressLines = () => js(`Object.fromEntries([...document.querySelectorAll('[data-tutorial-progress] [data-progress-key]')]
     .map((n) => [n.dataset.progressKey, { value: Number(n.dataset.value), target: n.dataset.target === '' ? null : Number(n.dataset.target), text: n.textContent }]))`);
   const progressKind = () => js(`document.querySelector('[data-tutorial-progress]')?.getAttribute('data-tutorial-progress') || null`);
@@ -171,7 +171,6 @@ async function beginFromIntro(p) {
   await waitIntro(p);
   await p.click(NEXT); // Continue on the opening title
   await p.click(NEXT);
-  await p.click(NEXT);
   await p.click(BEGIN);
   await waitMenu(p);
 }
@@ -188,15 +187,16 @@ async function runIntro(p, vp, width) {
   await p.click(BACK);
   check(await introPage(p) === '1', `${vp}: Back returns to page 1`);
   await p.click(NEXT);
-  await p.click(NEXT);
-  check(await introPage(p) === '3' && (await h.stored())?.activeLessonId == null,
-    `${vp}: page 3 opens before any lesson starts`);
-  await p.click(BACK);
-  check(await introPage(p) === '2', `${vp}: Back from page 3 returns to page 2`);
-  await p.click(NEXT);
+  check(await introPage(p) === '2' && (await h.stored())?.activeLessonId == null,
+    `${vp}: page 2 opens before any lesson starts`);
   await p.click(BEGIN);
   await waitMenu(p);
-  check((await h.stored())?.activeLessonId == null, `${vp}: Begin opens the Starting Menu before any lesson starts`);
+  check((await h.stored())?.activeLessonId == null, `${vp}: Continue opens the Starting Menu before any lesson starts`);
+  await p.click('#start-guided');
+  check(await introPage(p) === '3' && (await h.stored())?.activeLessonId == null, `${vp}: Scenario 1 briefing precedes the lesson`);
+  await p.click('[data-briefing-back]');
+  await waitMenu(p);
+  check(!(await introPage(p)) && (await h.stored())?.activeLessonId == null, `${vp}: briefing Back returns to the menu without starting a lesson`);
   await p.click('#start-replay-intro');
   await waitIntro(p);
   check(await introPage(p) === '0', `${vp}: replay starts on the opening title (page 0)`);
@@ -208,6 +208,8 @@ async function startGuided(p, vp) {
   await beginFromIntro(p);
   check((await h.stored())?.activeLessonId == null, `${vp}: the guided tutorial waits for the menu choice`);
   await p.click('#start-guided');
+  await p.click('[data-briefing-begin]');
+  await p.wait("document.getElementById('opening-veil').hidden && !document.querySelector('.view25d-veil')", 'starter revealed', 60000);
   await p.wait(`!document.getElementById('woodland-dialog').open && !document.documentElement.classList.contains('busy') && document.getElementById('year-value').textContent === '0'`, 'starter woodland', 40000);
   await p.wait(`Boolean(document.querySelector('#view25d-host canvas'))`, '2.5D stand canvas', 60000);
   await p.wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.scenarioOneWoodland && !m.state.busy)`, 'two-rack starter loaded', 40000);
@@ -221,7 +223,7 @@ async function startGuided(p, vp) {
   await p.click('#tutorial-continue');
   await h.waitStep('crop');
   // The starter searches rival reports on the current fence before offering its first example.
-  await p.wait("Boolean(document.querySelector('[data-tutorial-step=crop] #tutorial-example'))", 'release example ready before marking', 45000);
+  await p.wait("Boolean(document.querySelector('[data-tutorial-step-id=crop] #tutorial-example'))", 'release example ready before marking', 45000);
   return v.areas.map((a) => a.areaId);
 }
 
@@ -280,6 +282,8 @@ async function runSingle(p, vp, width) {
   await p.wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.extendTreatment?.preview && !m.state.extendTreatment.pending && !document.getElementById('extend-accept').disabled)`, 'Extend preview ready', 45000);
   await h.waitCompetition();
   await p.click('#extend-accept');
+  await h.waitStep('prune', 30000);
+  await p.click('#tutorial-continue');
   await h.waitStep('thinning-execute', 30000);
   check(await h.progressKind() === 'planExecution', `${vp}: thinning-execute shows Work Plan progress`);
   const waiting = await h.progressLines();
@@ -292,7 +296,7 @@ async function runSingle(p, vp, width) {
   const after = (await h.view()).view;
   const done = await h.chapter();
   check(after.pending.length === 0 && after.approved === null && after.source.workRevision === before.source.workRevision + 1 &&
-    ['habitat', 'rack1-framework', 'rack2-thinning', 'thinning-execute'].every((id) => done.completedStepIds.includes(id)) && done.activeStepId === 'advance1',
+    ['habitat', 'rack1-framework', 'rack2-thinning', 'prune', 'thinning-execute'].every((id) => done.completedStepIds.includes(id)) && done.activeStepId === 'advance1',
   `${vp}: single-batch direct execution advances past rack1-framework, rack2-thinning and thinning-execute to advance1`, done.completedStepIds);
   await learnPaneClean(p, vp, 'after the single-batch advance');
   if (width === 1920) {
@@ -352,12 +356,14 @@ async function runMulti(p, vp) {
   await p.wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.extendTreatment?.preview && !m.state.extendTreatment.pending && !document.getElementById('extend-accept').disabled)`, 'Extend preview after executed Rack 1', 45000);
   await h.waitCompetition();
   await p.click('#extend-accept');
+  await h.waitStep('prune', 30000);
+  await p.click('#tutorial-continue');
   await h.waitStep('thinning-execute', 30000);
   await h.approveAndExecute();
   await h.waitStep('advance1', 25000);
   const done = await h.chapter();
   const now = (await h.view()).view;
-  check(['habitat', 'rack1-framework', 'rack2-thinning', 'thinning-execute'].every((id) => done.completedStepIds.includes(id)) &&
+  check(['habitat', 'rack1-framework', 'rack2-thinning', 'prune', 'thinning-execute'].every((id) => done.completedStepIds.includes(id)) &&
     done.activeStepId === 'advance1' && now.source.workRevision === startRevision + 3 && now.pending.length === 0 && now.areas.find((a) => a.areaId === r2).trees.some((t) => !t.isLiving),
   `${vp}: multi-batch execution across 3 batches reaches advance1 with both racks thinned`, done.completedStepIds);
   await learnPaneClean(p, vp, 'after the multi-batch advance');
