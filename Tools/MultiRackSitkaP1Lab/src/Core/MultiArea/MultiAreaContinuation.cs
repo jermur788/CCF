@@ -146,7 +146,7 @@ internal sealed record MultiAreaRoot(
     SiteMoistureSetting? SiteMoisture = null,
     bool WriteLegacyPineBlock = false,
     MultiAreaDeadwoodLifecycleState? DeadwoodLifecycle = null, // standing deadwood & decay (opt-in); null is the Disabled default
-    MultiAreaStandRecordsState? StandRecords = null) // session-only habitat marks, thinning baselines, growth checkpoints; never saved
+    MultiAreaStandRecordsState? StandRecords = null) // habitat marks (saved by Save v3 only), session-only thinning baselines and growth checkpoints
 {
     /// <summary>The session-only stand records, or the empty set on a root built without them (tests, raw restores).</summary>
     internal MultiAreaStandRecordsState Records => StandRecords ?? MultiAreaStandRecordsState.Empty;
@@ -1035,8 +1035,16 @@ internal sealed partial class MultiAreaContinuation
             }
             var candidate = WithSavedApprovalAsDraft(candidateRoot, savedApproval);
             RequireLegalRestoredOrders(candidate);
-            // Session-only stand records are never saved: the loaded forest starts a fresh set (its own start checkpoint).
-            root = candidate with { StandRecords = MultiAreaStandRecordsState.Start(candidate) };
+            HabitatTreesFeatureBlockCodec.RequireConsistent(candidate);
+            // Baselines and growth checkpoints are session-only: the loaded forest starts a fresh set (its own start
+            // checkpoint). Habitat Tree marks are the one saved part (Save v3 habitatTrees block) and are carried over.
+            root = candidate with
+            {
+                StandRecords = MultiAreaStandRecordsState.Start(candidate) with
+                {
+                    HabitatTreeIdsByArea = candidate.Records.HabitatTreeIdsByArea,
+                },
+            };
             sessionId = NewSessionId();
             canopyCache.Clear();
             groundCache = null;
