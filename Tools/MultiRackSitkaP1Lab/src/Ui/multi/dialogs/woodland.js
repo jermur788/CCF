@@ -244,7 +244,7 @@ function siteLock() {
   const opts = state.woodlandOptions;
   const { choice, presetId } = parseChoiceValue(selectedChoice());
   if (choice === 'custom') return 'Custom woodlands use their own painted 2.5 m moisture grid.';
-  if (choice === 'ma-1' || choice === 'ma-1-mixed') return 'Built-in stands keep NeutralLegacy (frozen Save v2 has no moisture class).';
+  if (choice === 'ma-1' || choice === 'ma-1-mixed') return 'Built-in stands keep NeutralLegacy (they have no moisture class).';
   if (choice === 'preset') {
     if (presetId === SCENARIO2.presetId) return SCENARIO2.siteNote;
     const preset = opts && (opts.presets || []).find((p) => p.presetId === presetId);
@@ -295,7 +295,7 @@ function renderPreviewBox(preview, refusal, builtIn, staticCard) {
     box.replaceChildren(
       el('p', { class: 'woodland-preview-title' }, rackText(builtIn.title)),
       el('p', { class: 'small-note' }, rackText(builtIn.badge)),
-      el('p', { class: 'small-note' }, 'Built-in 2-rack stand. Saves use frozen Save v2 when Money is Off.'));
+      el('p', { class: 'small-note' }, 'Built-in 2-rack stand. Saves work when Money is Off.'));
     return;
   }
   if (refusal) {

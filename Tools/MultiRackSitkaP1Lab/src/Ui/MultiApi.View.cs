@@ -731,7 +731,7 @@ internal sealed partial class PlayerApi
         "Keep for Own Use adds engine-graded stem volume to retained timber (non-cash), and Leave as Deadwood creates fallen deadwood on site.";
 
     private const string EconomyBuiltInSaveBlockedNote =
-        "Built-in stands (MA-1 / MA-1-MIXED) use frozen Save v2 and cannot be saved while Money is On. Start a Forest Maker woodland for Save v3, or switch Money Off for Save v2.";
+        "Built-in stands (MA-1 / MA-1-MIXED) cannot be saved while Money is On. Start a Forest Maker woodland to save with Money On (Save v3), or switch Money Off to save this stand.";
 
     private const string EconomyFellContractorTooltip =
         "Commercial production felling is contractor-only — not ordinary owner DIY. " +
