@@ -55,9 +55,10 @@ await withServer(scratch, 'payload', async (pageUrl) => {
     try {
       const p = JSON.parse(ln.text);
       encoding = { projectionCompacted: p.projectionCompacted ?? null, stage4Compacted: p.stage4Compacted ?? null };
-      const areas = (p.view && p.view.areas) || [];
+      // A column-table reply (tablesCompacted) may carry view.areas itself as a table, and has no plain tree arrays.
+      const areas = Array.isArray(p.view?.areas) ? p.view.areas : [];
       living = areas.reduce((n, a) => n + (Array.isArray(a.trees) ? a.trees.filter((t) => t.isLiving).length : 0), 0) || null;
-      // A column-table reply (tablesCompacted) has no plain tree arrays; the overview's per-rack stand counts cover every rack.
+      // Then the overview's per-rack stand counts, which cover every rack, give the living count instead.
       if (living === null) living = overview.areas.reduce((n, a) => n + (a.stand?.livingCount ?? 0), 0) || null;
     } catch { /* reported through status/bytes */ }
     const ok = ov.status === 200 && ln.status === 200 && ln.bytes <= SOFT_TARGET_BYTES;
