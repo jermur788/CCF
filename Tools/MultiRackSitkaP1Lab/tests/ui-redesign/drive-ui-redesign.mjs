@@ -130,8 +130,8 @@ const STORE = `(await import(new URL('multi/store.js', location.href).href))`;
 const storeEval = (page, body) => page.evaluate(new Function('return (async () => { const st = ' + STORE + '; ' + body + ' })();'));
 async function waitReady(page, what, afterNavigation = true) {
   if (afterNavigation) {
-    for (let i = 0; i < 4; i++) {
-      const button = i === 3 ? 'begin' : 'next';
+    for (let i = 0; i < 3; i++) {
+      const button = i === 2 ? 'begin' : 'next';
       await page.click(`#intro-screen [data-intro-page="${i}"] [data-intro-${button}]`);
     }
     await page.click('#start-resume');
@@ -814,13 +814,14 @@ async function phaseTutorial() {
     await page.waitForFunction(() => document.getElementById('intro-screen') && document.getElementById('intro-screen').open, null, { timeout: 20000 });
     const pages = [];
     await page.click('#intro-screen [data-intro-page="0"] [data-intro-next]'); // Continue on the opening title
-    for (let i = 1; i <= 3; i++) {
+    for (let i = 1; i <= 2; i++) {
       pages.push(await page.$eval('#intro-screen [data-intro-page="' + i + '"] .title', (n) => n.textContent));
-      await page.click('#intro-screen [data-intro-page="' + i + '"] ' + (i < 3 ? '[data-intro-next]' : '[data-intro-begin]'));
+      await page.click('#intro-screen [data-intro-page="' + i + '"] ' + (i < 2 ? '[data-intro-next]' : '[data-intro-begin]'));
     }
     await page.waitForFunction(() => !document.getElementById('start-menu').hidden, null, { timeout: 10000 });
-    gate('P4', 'Painted introduction (opening title + three pages) intact; Begin opens the Starting Menu', pages.every(Boolean) && pages.length === 3, pages.join('|'));
+    gate('P4', 'Painted title and two introduction pages lead to Starting Menu', pages.every(Boolean) && pages.length === 2 && await page.locator('#intro-screen .page-count').count() === 2, pages.join('|'));
     await page.click('#start-guided');
+    await page.click('[data-briefing-begin]');
     await waitReady(page, 'starter woodland', false);
     await page.waitForFunction(() => document.getElementById('tutorial-dock').getAttribute('data-tutorial-active') === 'true', null, { timeout: 15000 });
     const dock = await page.evaluate(() => { const b = document.getElementById('tutorial-dock').getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width }; });
@@ -831,15 +832,15 @@ async function phaseTutorial() {
     gate('P2', 'Floating tutorial card beside the tools rail over the map; minimise and restore', dock.x < 140 && dock.y < 200 && collapsed === 'true' && restored === 'false', JSON.stringify({ dock, collapsed, restored }));
     // Wave 4 Stage 1 starts at camera -> observe -> trees -> crop (3 Continue clicks). Verify gold highlight on observe (#stand-chip).
     await page.click('#tutorial-continue');
-    await page.waitForFunction(() => document.querySelector('#learn-step [data-tutorial-step]')?.dataset.tutorialStep === 'observe', null, { timeout: 15000 });
+    await page.waitForFunction(() => document.querySelector('#learn-step [data-tutorial-step-id]')?.dataset.tutorialStepId === 'observe', null, { timeout: 15000 });
     const gold = await page.evaluate(() => { const n = document.querySelector('[data-next-action]'); return n ? getComputedStyle(n).outlineColor : null; });
     gate('P3', 'Yellow-gold next-action highlight present', Boolean(gold) && /241, 213, 142/.test(gold), 'outline ' + gold);
     for (const nextId of ['trees', 'crop']) {
       await page.click('#tutorial-continue');
-      await page.waitForFunction((id) => document.querySelector('#learn-step [data-tutorial-step]')?.dataset.tutorialStep === id, nextId, { timeout: 15000 });
+      await page.waitForFunction((id) => document.querySelector('#learn-step [data-tutorial-step-id]')?.dataset.tutorialStepId === id, nextId, { timeout: 15000 });
     }
     // Wait for the starter's separate rival search before changing the first Crop designation.
-    await page.waitForSelector('[data-tutorial-step="crop"] #tutorial-example', { timeout: 45000 });
+    await page.waitForSelector('[data-tutorial-step-id="crop"] #tutorial-example', { timeout: 45000 });
     // Pick a visible living Rack 1 tree on the real 2.5D WebGL2 stand canvas (not under the floating card), then click it.
     const findTreePoint25d = (areaId, treeId) => page.evaluate(async ([aid, tid]) => {
       const st = await import(new URL('multi/store.js', location.href).href);
@@ -943,7 +944,7 @@ async function phaseTutorial() {
     };
     await selectTreeViaQuickId(page, target.treeId);
     await queueOneRivalForSelectedCrop();
-    await page.waitForFunction(() => document.querySelector('#learn-step [data-tutorial-step="habitat"]') !== null, null, { timeout: 12000 });
+    await page.waitForFunction(() => document.querySelector('#learn-step [data-tutorial-step-id="habitat"]') !== null, null, { timeout: 12000 });
     // Pick a Rack 1 living tree not marked Crop/Pending and designate as Habitat Tree via real button.
     let v = await view(page);
     const plannedSet = () => new Set(v.pending.map((o) => o.treeId));
@@ -952,7 +953,7 @@ async function phaseTutorial() {
     await selectTreeViaQuickId(page, habCandidate.treeId);
     await settleReads();
     await page.click('#habitat-button');
-    await page.waitForFunction(() => !document.documentElement.classList.contains('busy') && document.querySelector('#learn-step [data-tutorial-step="rack1-framework"]') !== null, null, { timeout: 12000 });
+    await page.waitForFunction(() => !document.documentElement.classList.contains('busy') && document.querySelector('#learn-step [data-tutorial-step-id="rack1-framework"]') !== null, null, { timeout: 12000 });
     // Mark 3 more Rack 1 Crop Trees and queue 1 rival each via real UI.
     for (let k = 0; k < 3; k++) {
       v = await view(page);
@@ -963,13 +964,15 @@ async function phaseTutorial() {
       await page.waitForFunction(() => !document.documentElement.classList.contains('busy'), null, { timeout: 12000 });
       await queueOneRivalForSelectedCrop();
     }
-    await page.waitForFunction(() => document.querySelector('#learn-step [data-tutorial-step="rack2-thinning"]') !== null, null, { timeout: 12000 });
+    await page.waitForFunction(() => document.querySelector('#learn-step [data-tutorial-step-id="rack2-thinning"]') !== null, null, { timeout: 12000 });
     // Carry across to Rack 2 via the real Extend tab.
     await page.click('[data-pane-button="extend"]');
     await page.waitForFunction(() => { const b = document.getElementById('extend-accept'); return Boolean(b && !b.hidden && !b.disabled); }, null, { timeout: 20000 });
     await settleReads();
     await page.click('#extend-accept');
-    await page.waitForFunction(() => !document.documentElement.classList.contains('busy') && document.querySelector('#learn-step [data-tutorial-step="thinning-execute"]') !== null, null, { timeout: 20000 });
+    await page.waitForSelector('#learn-step [data-tutorial-step-id="prune"]');
+    await page.click('#tutorial-continue');
+    await page.waitForFunction(() => !document.documentElement.classList.contains('busy') && document.querySelector('#learn-step [data-tutorial-step-id="thinning-execute"]') !== null, null, { timeout: 20000 });
     // R6-c: with Stage 1 at thinning-execute, the Work Plan tab sits beside the floating card and the gold highlight lands on Approve.
     await page.click('[data-pane-button="plan"]');
     await page.waitForFunction(() => document.body.getAttribute('data-plan-overlay') === 'open', null, { timeout: 10000 });
@@ -978,7 +981,7 @@ async function phaseTutorial() {
       const dock = document.getElementById('tutorial-dock').getBoundingClientRect();
       const pane = document.getElementById('pane-plan').getBoundingClientRect();
       const hit = document.elementFromPoint(dock.x + dock.width / 2, dock.y + 12);
-      return { approveHighlighted: document.getElementById('approve').hasAttribute('data-next-action'), step: (document.querySelector('#learn-step [data-tutorial-step]') || {}).getAttribute?.('data-tutorial-step'),
+      return { approveHighlighted: document.getElementById('approve').hasAttribute('data-next-action'), step: (document.querySelector('#learn-step [data-tutorial-step-id]') || {}).getAttribute?.('data-tutorial-step-id'),
         cardOnTop: Boolean(hit && hit.closest('#tutorial-dock')), overlap: dock.right > pane.left, paneLeft: Math.round(pane.left), dockRight: Math.round(dock.right) };
     });
     gate('R6-c', 'Tutorial: Work Plan tab clear of the floating card; gold highlight on the real Approve', tut.approveHighlighted && tut.cardOnTop && !tut.overlap, JSON.stringify(tut));
@@ -1148,9 +1151,9 @@ async function phaseDeadwood() {
     const single = await page.evaluate(async () => {
       const ad = await import(new URL('multi/map/view25d/adapter.js', location.href).href);
       const c = ad.getActiveView25dDiagnostics?.()?.counts;
-      return { snags: c?.snags || 0, stumps: c?.stumps || 0, groundAreas: c?.groundAreas || 0, mode: document.getElementById('lane-mode-toggle').getAttribute('aria-pressed') };
+      return { snags: c?.snags || 0, stumps: c?.stumps || 0, groundAreas: c?.groundAreas || 0, mode: (await import(new URL('multi/store.js', location.href).href)).state.singleLaneMode };
     });
-    gate('R15-a', 'Single-rack and multi-rack 2.5D maps both draw snags and stumps', single.mode === 'true' && single.groundAreas === 1 && single.stumps >= 3 && d.counts.snags > 0, JSON.stringify(single));
+    gate('R15-a', 'Single-rack and multi-rack 2.5D maps both draw snags and stumps', single.mode === true && single.groundAreas === 1 && single.stumps >= 3 && d.counts.snags > 0, JSON.stringify(single));
     await page.keyboard.press('m');
     await sleep(900);
     if (await page.evaluate(() => document.getElementById('map-key-panel').hidden)) await page.click('#map-key-toggle');
