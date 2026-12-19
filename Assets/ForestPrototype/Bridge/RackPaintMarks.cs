@@ -12,8 +12,11 @@ internal sealed class RackPaintMarks
     const float PatchHeight = .28f;
     // Keep strokes this far below the top of a trunk piece, and no lower than this.
     const float TopClearance = .04f, LowestMark = .6f;
-    // Keep the top of the stroke this far under the tree's lowest leaf.
-    const float LeafClearance = .1f;
+    // Keep the top of the stroke this far under the tree's lowest leaf or fork crotch.
+    const float Clearance = .1f;
+    // Under a low fork the stroke may drop below the readable 0.9 m, but its
+    // centre stays this high: the bottom of the stroke clears the ground.
+    const float LowestForkMark = .2f;
     // The lowest band centre that still reads as a deliberate mark at eye level.
     internal const float ReadableMark = .9f;
     readonly Dictionary<(Mesh, int), Bark> surfaces = new();
@@ -77,7 +80,7 @@ internal sealed class RackPaintMarks
     internal static float HighestMark(float trunkTop) => trunkTop - PatchHeight / 2 - TopClearance;
 
     // The highest band centre whose whole stroke stays clear under the lowest leaf.
-    internal static float BelowLeaves(float lowestLeaf) => lowestLeaf - PatchHeight / 2 - LeafClearance;
+    internal static float BelowLeaves(float lowestLeaf) => lowestLeaf - PatchHeight / 2 - Clearance;
 
     // Height of the lowest oak or beech workshop leaf, in the space of `space`;
     // infinity for any other tree. Imported submesh bounds survive without a
@@ -108,7 +111,12 @@ internal sealed class RackPaintMarks
     // piece. Join coincident positions across UV seams before counting.
     // The workshop variants keep root flares, bracket fungi and broken
     // limbs as separate pieces of their Trunk, so the same rule drops them.
-    internal static int[] MainPiece(Vector3[] points, int[] indices)
+    // A forked model's second leg is a separate piece too (leg, else null).
+    // Unlike limbs, twigs and root flares it is a co-leader: at least half as
+    // long as the main piece and ending within 15% of that length of its top.
+    // Of the workshop models only the forked oak, the forked beech and the
+    // rot-fungi beech (built on the forked beech) have one.
+    internal static (int[] main, int[] leg) Pieces(Vector3[] points, int[] indices)
     {
         var parent = new int[points.Length];
         var size = new int[points.Length];
@@ -148,40 +156,65 @@ internal sealed class RackPaintMarks
             }
             if (size[a] > size[trunk]) trunk = a;
         }
-        return System.Array.FindAll(indices, i => Root(i) == trunk);
+
+        // The height range of every piece.
+        var low = new Dictionary<int, float>();
+        var high = new Dictionary<int, float>();
+        foreach (int index in indices)
+        {
+            int piece = Root(index);
+            float y = points[index].y;
+            low[piece] = low.TryGetValue(piece, out float l) ? Mathf.Min(l, y) : y;
+            high[piece] = high.TryGetValue(piece, out float h) ? Mathf.Max(h, y) : y;
+        }
+        float length = high[trunk] - low[trunk];
+        int leg = -1;
+        foreach (int piece in low.Keys)
+            if (piece != trunk && high[piece] - low[piece] >= length / 2 &&
+                Mathf.Abs(high[piece] - high[trunk]) <= .15f * length)
+                leg = piece;
+        var main = System.Array.FindAll(indices, i => Root(i) == trunk);
+        return (main, leg < 0 ? null : System.Array.FindAll(indices, i => Root(i) == leg));
     }
 
-    static readonly Dictionary<Mesh, float> trunkTops = new();
+    static readonly Dictionary<Mesh, (float top, bool forked)> trunks = new();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ClearTops() => trunkTops.Clear();
+    static void ClearTrunks() => trunks.Clear();
 
-    // The top of an oak or beech trunk's main piece in model metres: where Patch
-    // stops a band. Read once per trunk mesh.
-    internal static float TrunkTop(Mesh trunk)
+    // The top of an oak or beech trunk's main piece in model metres (where
+    // Patch stops a band), and whether it has a second leg. Read once per trunk mesh.
+    static (float top, bool forked) Trunk(Mesh trunk)
     {
-        if (!trunkTops.TryGetValue(trunk, out float top))
+        if (!trunks.TryGetValue(trunk, out var shape))
         {
             var (points, indices) = Read(trunk, 0);
-            top = float.NegativeInfinity;
-            foreach (int index in MainPiece(points, indices)) top = Mathf.Max(top, points[index].y);
-            trunkTops.Add(trunk, top);
+            var (main, leg) = Pieces(points, indices);
+            float top = float.NegativeInfinity;
+            foreach (int index in main) top = Mathf.Max(top, points[index].y);
+            trunks.Add(trunk, shape = (top, leg != null));
         }
-        return top;
+        return shape;
     }
+
+    internal static float TrunkTop(Mesh trunk) => Trunk(trunk).top;
+
+    internal static bool Forked(Mesh trunk) => Trunk(trunk).forked;
 
     // Each shared bark surface is read once, on first use.
     sealed class Bark
     {
         public readonly Vector3[] points;
         public readonly int[] indices;
+        // A forked trunk's second leg, else null.
+        public readonly int[] leg;
         public readonly bool broadleaf;
 
         public Bark(Mesh mesh, int part, bool broadleaf)
         {
             (points, indices) = Read(mesh, part);
             this.broadleaf = broadleaf;
-            if (broadleaf) indices = MainPiece(points, indices);
+            if (broadleaf) (indices, leg) = Pieces(points, indices);
         }
     }
 
@@ -221,8 +254,9 @@ internal sealed class RackPaintMarks
         // Source heights from Irish CCF practice: Crop and Fell at about 2 m,
         // Habitat at about 1.5 m. Deliberate display deviation for small oak and
         // beech only: where the tree's own leaves hang lower, drop the stroke to
-        // clear bark under them (never below the readable 0.9 m). Taller trees,
-        // Sitka and other models keep the source heights.
+        // clear bark under them (never below the readable 0.9 m). Patch also keeps
+        // the stroke under a fork. Taller trees, Sitka and other models keep the
+        // source heights.
         float height = triangle ? 1.5f : 2f;
         float leaves = LowestLeaf(root, root);
         if (float.IsFinite(leaves)) height = Mathf.Min(height, Mathf.Max(BelowLeaves(leaves), ReadableMark));
@@ -282,6 +316,101 @@ internal sealed class RackPaintMarks
         Object.Destroy(paint);
     }
 
+    // The lowest height at which a forked trunk's second leg shows outside the
+    // main piece, in the fitted stem space. The leg's own lowest point can sit
+    // buried inside the main stem: the forked oak's leg starts 0.8 m (model)
+    // below where it breaks the bark. The stem fit changes the girth, so this
+    // is found per tree. Sweep up the leg in 5 cm steps, then refine by 5 mm.
+    static float Crotch(Bark bark, Func<int, Vector3> fitted)
+    {
+        var leg = new Vector3[bark.leg.Length];
+        float low = float.PositiveInfinity, high = float.NegativeInfinity;
+        for (int i = 0; i < leg.Length; i++)
+        {
+            leg[i] = fitted(bark.leg[i]);
+            low = Mathf.Min(low, leg[i].y);
+            high = Mathf.Max(high, leg[i].y);
+        }
+        var stem = new List<Vector3>();
+        for (int i = 0; i < bark.indices.Length; i += 3)
+        {
+            Vector3 a = fitted(bark.indices[i]), b = fitted(bark.indices[i + 1]), c = fitted(bark.indices[i + 2]);
+            if (Mathf.Max(a.y, Mathf.Max(b.y, c.y)) < low || Mathf.Min(a.y, Mathf.Min(b.y, c.y)) > high) continue;
+            stem.Add(a);
+            stem.Add(b);
+            stem.Add(c);
+        }
+
+        for (float y = low; y < high; y += .05f)
+        {
+            if (!LegShows(stem, leg, y)) continue;
+            for (float fine = Mathf.Max(low, y - .05f); fine < y; fine += .005f)
+                if (LegShows(stem, leg, fine)) return fine;
+            return y;
+        }
+        return high;
+    }
+
+    // Whether any of the leg's section at this height lies more than 5 mm
+    // outside the main piece's section, measured out from the main section's centre.
+    static bool LegShows(List<Vector3> stem, Vector3[] leg, float y)
+    {
+        var edges = new List<(Vector2 a, Vector2 b)>();
+        Vector2 centre = Vector2.zero;
+        for (int i = 0; i < stem.Count; i += 3)
+            if (Cut(stem[i], stem[i + 1], stem[i + 2], y, out var a, out var b))
+            {
+                edges.Add((a, b));
+                centre += a + b;
+            }
+        if (edges.Count == 0) return false;
+        centre /= 2 * edges.Count;
+
+        bool Outside(Vector2 point)
+        {
+            Vector2 offset = point - centre;
+            float distance = offset.magnitude;
+            if (distance < 1e-5f) return false;
+            Vector2 along = offset / distance;
+            // How far the main bark reaches in this direction.
+            float reach = 0;
+            foreach (var (from, to) in edges)
+            {
+                Vector2 edge = to - from, start = from - centre;
+                float across = along.x * edge.y - along.y * edge.x;
+                if (Mathf.Abs(across) < 1e-9f) continue;
+                float t = (start.x * edge.y - start.y * edge.x) / across;
+                float s = (start.x * along.y - start.y * along.x) / across;
+                if (s >= 0 && s <= 1 && t > reach) reach = t;
+            }
+            return distance > reach + .005f;
+        }
+
+        for (int i = 0; i < leg.Length; i += 3)
+            if (Cut(leg[i], leg[i + 1], leg[i + 2], y, out var a, out var b) && (Outside(a) || Outside(b)))
+                return true;
+        return false;
+    }
+
+    // Where a triangle crosses the horizontal plane at y, as a segment in XZ.
+    static bool Cut(Vector3 a, Vector3 b, Vector3 c, float y, out Vector2 p, out Vector2 q)
+    {
+        Span<Vector2> hits = stackalloc Vector2[3];
+        int count = 0;
+        if ((a.y < y) != (b.y < y)) hits[count++] = Across(a, b, y);
+        if ((b.y < y) != (c.y < y)) hits[count++] = Across(b, c, y);
+        if ((c.y < y) != (a.y < y)) hits[count++] = Across(c, a, y);
+        p = hits[0];
+        q = hits[1];
+        return count >= 2;
+    }
+
+    static Vector2 Across(Vector3 u, Vector3 v, float y)
+    {
+        Vector3 hit = Vector3.Lerp(u, v, (y - u.y) / (v.y - u.y));
+        return new Vector2(hit.x, hit.z);
+    }
+
     static Mesh Patch(Bark bark, Matrix4x4 toStem, float fit, float height, int repeats, bool slash)
     {
         // Fit the stem as the shader does, then apply the model's yaw and scale.
@@ -294,7 +423,16 @@ internal sealed class RackPaintMarks
         float top = float.NegativeInfinity;
         foreach (int index in bark.indices) top = Mathf.Max(top, Fitted(index).y);
         height = Mathf.Min(height, HighestMark(top));
-        if (height < LowestMark) return null;
+        if (bark.leg != null)
+        {
+            // The main piece of a forked trunk runs up one leg. Keep the whole
+            // stroke under the crotch at every height. On a young tree forking
+            // below 1 m that is lower than the readable 0.9 m: still mark the
+            // single stem rather than one leg.
+            float crotch = Crotch(bark, Fitted);
+            height = Mathf.Max(Mathf.Min(height, crotch - PatchHeight / 2 - Clearance), LowestForkMark);
+        }
+        else if (height < LowestMark) return null;
 
         var vertices = new List<Vector3>();
         var uv = new List<Vector2>();

@@ -22,6 +22,8 @@ internal static class RackBroadleafForms
     // below about 5 m (natural regeneration joins the walk at about 3.5 m).
     // They take the next form in the list instead. Crop and Habitat forms
     // follow the management role; at 3.5 m their bands still sit 0.9 m up or higher.
+    // A forked stem stays forked at every height: its band always goes under
+    // the crotch, which is lower than its leaves, even below 0.9 m on a young tree.
 
     static readonly Dictionary<string, WoodlandSpruce> prefabs = new();
 
@@ -53,7 +55,11 @@ internal static class RackBroadleafForms
         float top = trunk.bounds.max.y;
         if (SystemInfo.supportsAsyncGPUReadback)
         {
-            try { top = RackPaintMarks.TrunkTop(trunk); }
+            try
+            {
+                if (RackPaintMarks.Forked(trunk)) return true;
+                top = RackPaintMarks.TrunkTop(trunk);
+            }
             catch (InvalidOperationException) { }
         }
         float scale = height / prefab.sourceHeight;
