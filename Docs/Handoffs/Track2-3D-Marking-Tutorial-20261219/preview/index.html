@@ -1009,6 +1009,11 @@
 
   function returnToManagement() {
     state.paused = false;
+    state.controls = false;
+    state.welcome = false;
+    // render() only redraws the walk HUD while the walk screen is showing, so close its dialogs here.
+    byId('pause').hidden = true;
+    byId('welcome').hidden = true;
     state.screen = 'mgmt';
     var rows = [], n = 0, verb;
     for (var id in state.changes) {
@@ -1085,6 +1090,8 @@
     byId('openDlg').hidden = true;
     byId('noDesk').hidden = true;
     byId('briefing').hidden = true;
+    byId('welcome').hidden = true;
+    byId('pause').hidden = true;
     state = freshState();
     if (state.flow === 'B') byId('briefing').hidden = false;
     render();
