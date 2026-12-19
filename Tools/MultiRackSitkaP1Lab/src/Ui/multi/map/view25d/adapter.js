@@ -906,6 +906,7 @@ export function createView25dRenderer() {
     hoverHold = null;
     hideHover('invalidated'); // the hovered record may no longer exist after a rebuild
     refreshCursorSoon(); // the tree under a still pointer may have changed (or gone)
+    reapplyHoverSoon(); // name the tree under a still pointer again once the new build is in place (next frame)
 
     // An open inspection lets go of the old build (exact restore) and takes hold of the new one at the same progress, so a
     // late texture decode or other rebuild never leaves a stand faded or the inspection pointing at disposed objects.
@@ -1262,6 +1263,25 @@ export function createView25dRenderer() {
     if (!cursorRaf && typeof requestAnimationFrame === 'function') cursorRaf = requestAnimationFrame(runCursor);
   }
 
+  // During a T snap the held tree's pill follows its crown; any other camera move hides the pill (anchored to a crown that
+  // just moved on screen), ends the hold and names whatever is now under a still pointer.
+  function followCameraMoveWithHover() {
+    if (hoverHold && snapInfo.animating) { showHoverFor(hoverHold.pick); return; }
+    hoverHold = null;
+    hideHover('camera');
+    reapplyHoverSoon();
+  }
+
+  // Any other camera move under a still pointer (rack focus, centring on a selection, key panning, zoom, R): the named crown
+  // has moved, so the pill was hidden; name whatever is under the pointer now, once per frame, as a pointer move would. Not
+  // during a drag, an inspection, a T snap (it keeps its own hold) or while anything covers the canvas at the pointer.
+  function reapplyHoverSoon() {
+    if (!pointerOverCanvas || !treeCursorAllowed() || snapInfo.animating) return;
+    if (document.elementFromPoint(lastPointer.x, lastPointer.y) !== canvasEl) return;
+    hoverPending = { x: lastPointer.x, y: lastPointer.y };
+    if (!hoverRaf && typeof requestAnimationFrame === 'function') hoverRaf = requestAnimationFrame(runHover);
+  }
+
   function runHover() {
     hoverRaf = 0;
     const p = hoverPending;
@@ -1491,19 +1511,21 @@ export function createView25dRenderer() {
     if (!camera || !controls) return;
     overhead = Boolean(cmd.on);
     cancelSnap();
+    // Keep the hovered tree (if any) for the whole snap; a hover pick queued before the snap must not replace it. The hold
+    // and the animating flag are set before the re-centre below: that pan is part of the snap, and its camera change would
+    // otherwise hide the pill (reason "camera") before the hold could be taken.
+    if (!hoverHold && hoverInfo.visible && hoverPick && lastPointer) hoverHold = { pick: hoverPick, x: lastPointer.x, y: lastPointer.y };
+    hoverPending = null;
+    const from = polarNow().phi; // a re-centre is a pure pan, so it never changes this angle
+    const to = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
+    snapInfo = { snaps: snapInfo.snaps + 1, lastFromDeg: Number(((from * 180) / Math.PI).toFixed(2)),
+      lastToDeg: Number(((to * 180) / Math.PI).toFixed(2)), animating: true };
     if (overhead && currentBuild) {
       if (Number.isFinite(cmd.xM) && Number.isFinite(cmd.zM)) focusPoint(cmd);
       else centreOnScenePoint(currentBuild.bounds.cx, currentBuild.bounds.cy, currentBuild.bounds.cz);
     }
-    const from = polarNow().phi;
-    const to = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
     // Widen the orbit limit first so the controls never clamp the animation; narrow it again once back at 40 degrees.
     controls.minPolarAngle = OVERHEAD_POLAR_RAD;
-    // Keep the hovered tree (if any) for the whole snap; a hover pick queued before the snap must not replace it.
-    if (!hoverHold && hoverInfo.visible && hoverPick && lastPointer) hoverHold = { pick: hoverPick, x: lastPointer.x, y: lastPointer.y };
-    hoverPending = null;
-    snapInfo = { snaps: snapInfo.snaps + 1, lastFromDeg: Number(((from * 180) / Math.PI).toFixed(2)),
-      lastToDeg: Number(((to * 180) / Math.PI).toFixed(2)), animating: true };
     const started = performance.now();
     const generation = mountGeneration;
     const alive = () => mounted && generation === mountGeneration && camera && controls;
@@ -1574,6 +1596,9 @@ export function createView25dRenderer() {
       camera.zoom = Math.min(controls.maxZoom, Math.max(MIN_ZOOM, camera.zoom * factor));
       if (loading) pendingZoom = camera.zoom;
       camera.updateProjectionMatrix();
+      // A zoom does not go through the controls, so it fires no 'change': follow it here (pill and tree cursor).
+      followCameraMoveWithHover();
+      refreshCursorSoon();
       drawNow();
       return getCameraState();
     }
@@ -1611,6 +1636,8 @@ export function createView25dRenderer() {
       if (Number.isFinite(cmd.zoom) && cmd.zoom > 0) {
         camera.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, cmd.zoom));
         camera.updateProjectionMatrix();
+        followCameraMoveWithHover();
+        refreshCursorSoon();
       }
       if (cmd.centre === null && currentBuild) {
         frameBounds(currentBuild.bounds, true);
@@ -2603,10 +2630,7 @@ export function createView25dRenderer() {
     onControlsChange = () => {
       clampControlsTarget();
       if (inspection) refreshInspectionBlockers(inspection, false); // walking round: other trees come into / leave the way
-      // During a T snap the held tree's pill follows its crown; any other camera move hides the pill (anchored to a crown
-      // that just moved on screen) and ends the hold.
-      if (hoverHold && snapInfo.animating) showHoverFor(hoverHold.pick);
-      else { hoverHold = null; hideHover('camera'); }
+      followCameraMoveWithHover();
       if (presses.active) setTreeCursor(false); // pan / orbit drag in progress: the stylesheet's grabbing cursor
       else refreshCursorSoon(); // wheel zoom or a programmatic move under a still pointer
       if (!skipChangeDraw) drawNow();

@@ -11,14 +11,14 @@
 // Prints INTRO-RACE PASS checks=<n> on success.
 import { spawn } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const lab = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const uiDll = join(lab, 'src/Ui/bin/Release/net8.0/sitkap1-ui.dll');
-const dotnet = process.env.DOTNET || join(process.env.DOTNET_ROOT || '/home/jer/.dotnet', 'dotnet');
-const chrome = process.env.CHROME || '/home/jer/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome';
+const dotnet = process.env.DOTNET || join(process.env.DOTNET_ROOT || join(homedir(), '.dotnet'), 'dotnet');
+const chrome = process.env.CHROME || join(homedir(), '.cache/ms-playwright/chromium-1255/chrome-linux64/chrome');
 const evidenceDir = resolve(process.argv[2] || process.env.EVIDENCE_DIR || '/tmp/intro-three-page-evidence');
 const FIXTURE = 'p1d-30m-sitka-adult-v1.sitkap1fx.json';
 const STAND_PATTERN = '*api/multi/stand*';

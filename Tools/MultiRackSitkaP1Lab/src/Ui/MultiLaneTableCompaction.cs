@@ -11,8 +11,13 @@ namespace SitkaP1.Ui;
 /// <item>An array of at least <see cref="MinTableRows"/> objects (or an object whose values are all such objects, such
 /// as a per-tree dictionary) becomes one column table: <c>{"$t":1,"$cols":[names],"$n":count,"$s":[string columns],
 /// "$data":[column...],"$keys":[dictionary keys]}</c>.</item>
-/// <item>Each column is either the plain list of its values or, when shorter, <c>{"r":[value,count,value,count,...]}</c>
-/// runs of equal primitive values. A <c>null</c> entry means that item does not have that property.</item>
+/// <item>Each column is the shortest of: the plain list of its values; <c>{"r":[value,count,value,count,...]}</c> runs of
+/// equal primitive values; or, for a column of whole numbers only, <c>{"a":[start,step,count,...]}</c> runs of whole-number
+/// steps (each run holds start, start + step, ... for count values). A <c>null</c> entry means that item does not have that
+/// property. Dictionary keys use the same column forms.</item>
+/// <item>An array of at least <see cref="MinTableRows"/> arrays of plain numbers (such as the compact ground and moisture
+/// cell rows) becomes one numeric row table: <c>{"$rows":1,"$n":count,"$len":[row lengths],"$data":[column...]}</c>. Column
+/// <c>c</c> holds element <c>c</c> of every row, or <c>null</c> where that row is shorter.</item>
 /// <item>Every string in a string column, and every dictionary key, is an index into the payload's <c>$strings</c> list.</item>
 /// </list>
 /// Numbers are copied as their exact JSON text and nothing is rounded or dropped, so <c>multi/api.js</c> restores the
@@ -71,6 +76,9 @@ internal static class MultiLaneTableCompaction
                 return null;
             case JsonArray array:
             {
+                JsonObject? rowTable = TryNumericRowTable(array);
+                if (rowTable is not null)
+                    return rowTable;
                 var items = array.Select(item => Encode(item, strings)).ToList();
                 return (JsonNode?)TryTable(items, keys: null, strings) ?? new JsonArray(items.ToArray());
             }
@@ -153,14 +161,117 @@ internal static class MultiLaneTableCompaction
             ["$data"] = data,
         };
         if (keys is not null)
-            table["$keys"] = new JsonArray(keys.Select(key => (JsonNode?)JsonValue.Create(strings.IndexOf(key))).ToArray());
+            table["$keys"] = EncodeColumn(keys.Select(key => (JsonNode?)JsonValue.Create(strings.IndexOf(key))).ToList());
         return table;
+    }
+
+    // An array of at least MinTableRows arrays whose every element is a JSON number becomes a numeric row table, but only
+    // when that is shorter than the plain array. Anything else (objects, strings, nulls, nested arrays) is left to Encode.
+    private static JsonObject? TryNumericRowTable(JsonArray array)
+    {
+        if (array.Count < MinTableRows)
+            return null;
+        int width = 0;
+        foreach (JsonNode? item in array)
+        {
+            if (item is not JsonArray row)
+                return null;
+            foreach (JsonNode? cell in row)
+                if (cell is not JsonValue value || value.GetValueKind() != JsonValueKind.Number)
+                    return null;
+            width = Math.Max(width, row.Count);
+        }
+
+        var lengths = array.Select(item => (JsonNode?)JsonValue.Create(((JsonArray)item!).Count)).ToList();
+        var data = new JsonArray();
+        for (int c = 0; c < width; c++)
+        {
+            int column = c;
+            data.Add(EncodeColumn(array.Select(item =>
+            {
+                var row = (JsonArray)item!;
+                return column < row.Count ? row[column]!.DeepClone() : null;
+            }).ToList()));
+        }
+        var table = new JsonObject
+        {
+            ["$rows"] = 1,
+            ["$n"] = array.Count,
+            ["$len"] = EncodeColumn(lengths),
+            ["$data"] = data,
+        };
+        return table.ToJsonString().Length < array.ToJsonString().Length ? table : null;
     }
 
     private static bool IsString(JsonNode node) => node is JsonValue value && value.GetValueKind() == JsonValueKind.String;
 
-    // The plain list, or runs of equal primitive values when that is shorter. Objects and arrays never join a run.
+    // The shortest of the plain list, runs of equal primitive values and (whole numbers only) runs of whole-number steps.
+    // Objects and arrays never join a run.
     private static JsonNode EncodeColumn(List<JsonNode?> cells)
+    {
+        JsonNode best = EncodeEqualRunsOrPlain(cells);
+        JsonObject? steps = TryStepRuns(cells);
+        if (steps is not null && steps.ToJsonString().Length < best.ToJsonString().Length)
+            return steps;
+        return best;
+    }
+
+    // JavaScript reads JSON numbers as doubles, so only whole numbers within +/- 2^53 are rebuilt exactly by repeated adds.
+    private const long MaxExactWholeNumber = 9_007_199_254_740_991;
+
+    private static bool TryWholeNumber(JsonNode? cell, out long value)
+    {
+        value = 0;
+        if (cell is not JsonValue json || json.GetValueKind() != JsonValueKind.Number)
+            return false;
+        string text = json.ToJsonString();
+        // Only the plain integer spelling: "3.0" or "3e0" must come back with its own text, so it is never re-derived.
+        for (int i = 0; i < text.Length; i++)
+            if (!(char.IsAsciiDigit(text[i]) || (i == 0 && text[i] == '-' && text.Length > 1)))
+                return false;
+        if (text == "-0" || !long.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign,
+                System.Globalization.CultureInfo.InvariantCulture, out value))
+            return false;
+        return value >= -MaxExactWholeNumber && value <= MaxExactWholeNumber;
+    }
+
+    // {"a":[start,step,count,...]}: greedy runs in which each value is the previous one plus the run's step. Every start
+    // and every value is a whole number within +/- 2^53, so the page rebuilds each value exactly. null when any cell is not.
+    private static JsonObject? TryStepRuns(List<JsonNode?> cells)
+    {
+        if (cells.Count == 0)
+            return null;
+        var values = new long[cells.Count];
+        for (int i = 0; i < cells.Count; i++)
+            if (!TryWholeNumber(cells[i], out values[i]))
+                return null;
+
+        var flat = new JsonArray();
+        int start = 0;
+        while (start < values.Length)
+        {
+            int end = start + 1;
+            long step = 0;
+            if (end < values.Length)
+            {
+                step = values[end] - values[start];
+                if (Math.Abs(step) > MaxExactWholeNumber)
+                    step = 0;
+                else
+                    while (end < values.Length && values[end] - values[end - 1] == step)
+                        end++;
+            }
+            if (end == start + 1)
+                step = 0;
+            flat.Add(values[start]);
+            flat.Add(step);
+            flat.Add(end - start);
+            start = end;
+        }
+        return new JsonObject { ["a"] = flat };
+    }
+
+    private static JsonNode EncodeEqualRunsOrPlain(List<JsonNode?> cells)
     {
         var texts = cells.Select(cell => cell?.ToJsonString() ?? "null").ToArray();
         long plainLength = texts.Sum(text => (long)text.Length + 1);

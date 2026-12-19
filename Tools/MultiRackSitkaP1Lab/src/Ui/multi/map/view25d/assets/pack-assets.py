@@ -20,7 +20,7 @@ What it does
 Usage (run from anywhere; WSL/Linux python3):
   python3 -I pack-assets.py --zip /path/CCF_Woodland_Asset_Pack_V2.zip            # regenerate in place
   python3 -I pack-assets.py --zip /path/CCF_Woodland_Asset_Pack_V2.zip --check    # verify geometry.js is reproducible
-  python3 -I pack-assets.py --zip ... --stage-out /home/jer/.ccf-orch/staging/ccf-woodland-v2   # also stage models/textures
+  python3 -I pack-assets.py --zip ... --stage-out ~/.ccf-orch/staging/ccf-woodland-v2   # also stage models/textures
 """
 import argparse
 import base64

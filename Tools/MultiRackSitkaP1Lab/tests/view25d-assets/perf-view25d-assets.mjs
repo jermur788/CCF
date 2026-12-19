@@ -11,7 +11,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 
 const args = process.argv.slice(2);
@@ -21,7 +21,7 @@ const label = opt('label', 'run');
 const GPU = opt('gpu', 'swiftshader');
 const outDir = opt('out', '.');
 const [vpW, vpH] = opt('viewport', '1920x1080').split('x').map(Number);
-const CHROME = opt('chrome', process.env.CHROME || '/home/jer/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome');
+const CHROME = opt('chrome', process.env.CHROME || join(homedir(), '.cache/ms-playwright/chromium-1255/chrome-linux64/chrome'));
 const FRAMES = Number(opt('frames', '30'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const stats = (a) => { const s = a.slice().sort((x, y) => x - y); const q = (p) => s[Math.min(s.length - 1, Math.floor(s.length * p))];
