@@ -160,8 +160,9 @@ Work Plan. Read the woodland's response in the Review Snapshot."
   "On the ground you see what a map can't: a fork high in the crown, a heavy side branch, a crown pushed to one side. Foresters
   mark at eye level so that the harvesting crew can read the decision from any side of the tree."
 - **Gate (NEW check, mode-agnostic):** `rackMarksSinceBaseline{ rack: 1, crop: 1, habitat: 1, rivals: 1 }` — in Rack 1, since
-  this step began: at least 1 newly retained Crop Tree, at least 1 Habitat Tree present (new or kept), at least 1 newly pending
-  Fell. Targets shown as `1 · 1 · 2` (GC). Reads `view.areas[].cropTreeIds`, `habitatTreeIds`, `view.pending` (ENGINE FACT,
+  this step began: at least 1 newly retained Crop Tree, at least 1 newly designated Habitat Tree, at least 1 newly pending
+  Fell. Targets shown as `1 · 1 · 2` (GC). The in-stand objective card counts the same three things from the walk's net
+  changes (spec 02 SST-4), so the two numbers agree. Reads `view.areas[].cropTreeIds`, `habitatTreeIds`, `view.pending` (ENGINE FACT,
   `MultiAreaContinuation.cs:1448-1455`).
 - **Progress line (card):** `Crop Trees marked: n/1 · Habitat Trees: n/1 · Competitors marked: n/2`.
 - **Spotlight / Show me:** `focusId: 'walk-rack'`.

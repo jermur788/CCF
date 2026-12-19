@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE MOCK - Track 2 3D Tree Marking storyboard (not the game)</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0b0f0d; color: #e7ece8;
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+  button { font: inherit; cursor: pointer; }
+  #chrome { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 8px 14px;
+    background: #2a1c06; border-bottom: 3px solid #f0a020; font-size: 14px; }
+  #chrome .mock { font-weight: 700; color: #ffd27a; letter-spacing: .02em; }
+  #chrome .group { display: flex; align-items: center; gap: 6px; }
+  #chrome .seg button { background: #3b2a0c; color: #ffe3ad; border: 1px solid #a8741e; padding: 4px 10px; border-radius: 4px; }
+  #chrome .seg button[aria-pressed="true"] { background: #f0a020; color: #1d1404; font-weight: 700; }
+  #chrome label { display: flex; align-items: center; gap: 5px; color: #ffe3ad; }
+  #chrome .reset { background: transparent; color: #ffe3ad; border: 1px solid #a8741e; padding: 4px 10px; border-radius: 4px; }
+  #chrome .hint { color: #d9b77a; font-size: 12px; flex-basis: 100%; }
+  #stage { position: relative; padding: 10px; }
+  #scaler { position: relative; }
+  #frame { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; background: #121a16;
+    outline: 2px dashed #f0a020; }
+  #frame.r1080 { width: 1920px; height: 1080px; font-size: 19px; }
+  #frame.r720 { width: 1280px; height: 720px; font-size: 13px; }
+  .watermark { position: absolute; right: .6em; top: .4em; z-index: 90; font-size: .75em; color: #ffd27a;
+    background: rgba(42, 28, 6, .85); border: 1px solid #a8741e; padding: .15em .5em; border-radius: .3em; pointer-events: none; }
+  .screen { position: absolute; inset: 0; display: none; }
+  .screen.on { display: block; }
+
+  /* ---------- Management (Overhead) mock ---------- */
+  .topbar { position: absolute; left: 0; right: 0; top: 0; height: 2.6em; display: flex; align-items: center; gap: 1.4em;
+    padding: 0 1em; background: #18221d; border-bottom: 1px solid #2d3b33; font-size: .9em; }
+  .topbar b { color: #fff; }
+  .topbar .chip { background: #223029; padding: .2em .6em; border-radius: 1em; }
+  .mapwrap { position: absolute; left: 0; top: 2.9em; bottom: 0; width: 58%; }
+  .mapwrap svg { width: 100%; height: 100%; display: block; }
+  .mapbtns { position: absolute; left: 1em; top: 1em; display: flex; gap: .6em; }
+  .pill { background: #24352c; color: #e7ece8; border: 1px solid #4b6b59; padding: .45em .9em; border-radius: 2em; }
+  .pill.primary { background: #2f6f4a; border-color: #5fb487; color: #fff; font-weight: 600; }
+  .pill:focus-visible, .btn:focus-visible, .key:focus-visible { outline: 3px solid #ffd27a; outline-offset: 2px; }
+  .side { position: absolute; right: 0; top: 2.6em; bottom: 0; width: 42%; background: #141d18; border-left: 1px solid #2d3b33;
+    overflow: auto; padding: 1em 1.2em; }
+  .card { background: #1b2620; border: 1px solid #33473c; border-radius: .5em; padding: .9em 1em; margin-bottom: .9em; }
+  .card h2 { margin: .1em 0 .4em; font-size: 1.15em; }
+  .card h3 { margin: .6em 0 .3em; font-size: .95em; color: #b9d7c3; text-transform: uppercase; letter-spacing: .05em; }
+  .prompt { font-weight: 600; color: #fff; margin: .2em 0 .5em; }
+  .notes p { margin: .35em 0; line-height: 1.4; }
+  .badge { display: inline-block; font-size: .7em; font-weight: 700; padding: .1em .5em; border-radius: .3em; margin-right: .4em;
+    vertical-align: middle; }
+  .badge.new { background: #ffd27a; color: #241a05; }
+  .badge.amended { background: #8fc3ff; color: #071a2e; }
+  .badge.unchanged { background: #3a4a41; color: #cfe0d5; }
+  .btnrow { display: flex; flex-wrap: wrap; gap: .5em; margin-top: .6em; }
+  .btn { background: #26372e; color: #e7ece8; border: 1px solid #4b6b59; padding: .4em .8em; border-radius: .35em; }
+  .btn.primary { background: #2f6f4a; border-color: #5fb487; color: #fff; font-weight: 600; }
+  .btn[disabled] { opacity: .45; cursor: not-allowed; }
+  .reveal { background: #142019; border-left: 3px solid #5fb487; padding: .4em .7em; margin-top: .5em; }
+  .progress { margin-top: .5em; padding: .4em .6em; background: #10251a; border-radius: .3em; font-size: .9em; }
+  .done { color: #8fe3a8; font-weight: 700; }
+  .path ol { margin: .3em 0 0 1.2em; padding: 0; font-size: .85em; }
+  .path li { margin: .15em 0; }
+  .path li.cur { color: #ffd27a; font-weight: 700; }
+  .path li.ok { color: #8fb79c; }
+  .receipt { position: absolute; left: 1em; bottom: 1em; max-width: 52%; background: #1d3a28; border: 1px solid #5fb487;
+    border-radius: .5em; padding: .7em 1em; z-index: 5; }
+  .receipt ul { margin: .3em 0 0 1.1em; padding: 0; font-size: .9em; }
+  .plan { position: absolute; left: 1em; top: 4em; width: 54%; max-height: 80%; overflow: auto; background: #18241e;
+    border: 1px solid #5fb487; border-radius: .5em; padding: .9em 1.1em; z-index: 6; box-shadow: 0 .4em 1.4em rgba(0,0,0,.5); }
+  .plan h2 { margin: 0 0 .2em; font-size: 1.1em; }
+  .staged { color: #ffd27a; font-weight: 700; }
+  .plan table { width: 100%; border-collapse: collapse; font-size: .88em; margin-top: .3em; }
+  .plan td, .plan th { text-align: left; padding: .3em .4em; border-bottom: 1px solid #2d3b33; vertical-align: top; }
+  .sym { display: inline-block; width: 1.4em; text-align: center; font-weight: 700; }
+  .sym.crop { color: #3d9bff; } .sym.hab { color: #f4f1e6; } .sym.fell { color: #ff7a1a; }
+  .fallback table { width: 100%; border-collapse: collapse; font-size: .82em; }
+  .fallback td { padding: .25em .3em; border-bottom: 1px solid #2d3b33; }
+  .fallback .mini { padding: .15em .45em; font-size: .9em; }
+  .modal { position: absolute; inset: 0; background: rgba(5, 9, 7, .72); display: flex; align-items: center; justify-content: center; z-index: 50; }
+  .modal .box { width: 34em; max-width: 90%; background: #1b2620; border: 1px solid #5fb487; border-radius: .6em; padding: 1.2em 1.4em; }
+  .modal h2 { margin: 0 0 .5em; }
+  .briefing .box { width: 40em; }
+
+  /* ---------- 3D walk mock ---------- */
+  #scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+  #scene .tree { cursor: crosshair; }
+  #scene .tree.aimed .trunk { stroke: #f6ffd9; stroke-width: 3; }
+  .hud { position: absolute; inset: 0; pointer-events: none; }
+  .hud .interactive { pointer-events: auto; }
+  .obj { position: absolute; left: 1.2em; top: 1.2em; min-width: 19em; background: rgba(12, 20, 16, .88);
+    border: 1px solid #5fb487; border-radius: .5em; padding: .6em .9em; }
+  .obj .head { display: flex; justify-content: space-between; align-items: center; font-size: .72em; letter-spacing: .08em;
+    color: #9fd3b2; text-transform: uppercase; }
+  .obj .title { font-weight: 700; margin: .2em 0 .35em; }
+  .obj ul { list-style: none; margin: 0; padding: 0; font-size: .92em; }
+  .obj li { margin: .15em 0; }
+  .obj li.met { color: #8fe3a8; }
+  .obj .ret { margin-top: .45em; padding: .3em .5em; background: #ffd27a; color: #1e1604; font-weight: 700; border-radius: .3em; }
+  .obj .oneline { font-size: .9em; }
+  .obj.collapsed { min-width: 0; }
+  .collapse { background: transparent; color: #9fd3b2; border: 1px solid #5fb487; border-radius: .3em; padding: 0 .45em; font-size: 1em; }
+  .inspect { position: absolute; left: 1.2em; top: 1.2em; width: 22em; background: rgba(12, 20, 16, .92); border: 1px solid #8fa99a;
+    border-radius: .5em; padding: .7em .9em; font-size: .9em; }
+  .inspect .stats { display: flex; gap: 1.2em; margin-top: .4em; }
+  .inspect .stats b { display: block; font-size: 1.1em; }
+  .inspect .note { color: #c8b58a; font-size: .85em; margin-top: .4em; }
+  .bar { position: absolute; left: 50%; bottom: 1.4em; transform: translateX(-50%); min-width: 46em; max-width: 92%;
+    background: rgba(10, 16, 13, .9); border: 1px solid #44604f; border-radius: .5em; padding: .45em .9em; }
+  .bar .l1 { display: flex; align-items: center; gap: .6em; flex-wrap: wrap; }
+  .bar .name { font-weight: 700; }
+  .bar .traits { color: #cfe0d5; }
+  .bar .mark { margin-left: auto; padding: .1em .55em; border-radius: .3em; font-size: .85em; font-weight: 700; border: 2px solid; }
+  .bar .mark.crop { border-color: #3d9bff; color: #9fceff; }
+  .bar .mark.hab { border-color: #f4f1e6; color: #f4f1e6; }
+  .bar .mark.fell { border-color: #ff7a1a; color: #ffb27a; }
+  .bar .mark.filled.crop { background: #1d4f86; } .bar .mark.filled.hab { background: #4b4a44; } .bar .mark.filled.fell { background: #7a3708; }
+  .bar .l2 { margin-top: .35em; display: flex; gap: .35em; flex-wrap: wrap; }
+  .key { background: #26372e; color: #e7ece8; border: 1px solid #5a7a68; border-radius: .3em; padding: .12em .5em; font-size: .85em; }
+  .key kbd { font-family: inherit; font-weight: 700; color: #ffd27a; margin-right: .25em; }
+  .toast { position: absolute; left: 50%; bottom: 7.2em; transform: translateX(-50%); max-width: 40em; background: rgba(24, 20, 12, .95);
+    border-left: .3em solid #f0a020; padding: .5em .9em; border-radius: .3em; font-size: .92em; }
+  .reticle { position: absolute; width: .5em; height: .5em; border-radius: 50%; background: rgba(255,255,255,.85);
+    box-shadow: 0 0 0 .12em rgba(0,0,0,.6); transform: translate(-50%, -50%); }
+  .reticle.ring { width: 1.3em; height: 1.3em; background: transparent; border: .12em solid rgba(255,255,255,.85); }
+  .help { position: absolute; right: 1em; top: 2.2em; font-size: .75em; color: #b9cfc1; background: rgba(10,16,13,.75);
+    padding: .3em .6em; border-radius: .3em; max-width: 24em; }
+  .pause .box table { width: 100%; border-collapse: collapse; font-size: .88em; }
+  .pause .box td { padding: .25em .4em; border-bottom: 1px solid #2d3b33; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  #frame.r720 .obj { min-width: 0; }
+  #frame.r720 .bar { min-width: 0; }
+</style>
+</head>
+<body>
+<div id="chrome" role="region" aria-label="Prototype controls">
+  <span class="mock">PROTOTYPE MOCK - not the game</span>
+  <div class="group seg" role="group" aria-label="Tutorial flow">
+    <span>Flow:</span>
+    <button type="button" id="flowA" aria-pressed="true">A - Hybrid (recommended)</button>
+    <button type="button" id="flowB" aria-pressed="false">B - 3D-first</button>
+  </div>
+  <div class="group seg" role="group" aria-label="Viewport">
+    <span>Viewport:</span>
+    <button type="button" id="res1080" aria-pressed="true">1920 x 1080</button>
+    <button type="button" id="res720" aria-pressed="false">1280 x 720</button>
+  </div>
+  <label><input type="checkbox" id="desktop" checked> Desktop app + Unity available</label>
+  <button type="button" class="reset" id="restart">Restart storyboard</button>
+  <span class="hint">Offline storyboard for the Track 2 DRAFT spec. Trees, rules and copy are mocked in this page only: no engine, no
+    Unity, no save, no network. In the game you aim with the centre dot; here you point with the mouse (or use the Left/Right
+    arrow keys) and press C, H, X, Backspace or U, or use the on-screen keys.</span>
+</div>
+<div id="stage"><div id="scaler"><div id="frame" class="r1080">
+  <div class="watermark">PROTOTYPE MOCK - not the game</div>
+
+  <!-- Management / Overhead -->
+  <section class="screen" id="scrMgmt" aria-label="Management, Overhead view (mock)">
+    <div class="topbar" id="topbar"></div>
+    <div class="mapwrap">
+      <svg id="map" viewBox="0 0 600 640" role="img" aria-label="Overhead map of Rack 1 and Rack 2 (mock)"></svg>
+      <div class="mapbtns">
+        <button type="button" class="pill primary" id="walkBtn">Walk This Rack in 3D</button>
+        <button type="button" class="pill" id="planBtn" aria-expanded="false">Work Plan (Shift+R)</button>
+      </div>
+      <div class="receipt" id="receipt" hidden></div>
+      <div class="plan" id="plan" hidden></div>
+    </div>
+    <div class="side" id="side"></div>
+    <div class="modal" id="openDlg" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="openTitle">
+      <h2 id="openTitle">Opening Rack 1 in 3D...</h2>
+      <p id="openText">Your marks are saved to the draft Work Plan as you spray them.</p>
+      <div class="btnrow"><button type="button" class="btn" id="openCancel">Cancel</button></div>
+    </div></div>
+    <div class="modal" id="noDesk" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="noDeskTitle">
+      <h2 id="noDeskTitle">The 3D walk isn't available here</h2>
+      <p>To walk a rack in 3D, please open the unified desktop app (CCFSimulator.exe).</p>
+      <p>Mark the same trees in Overhead: the step completes the same way.</p>
+      <div class="btnrow"><button type="button" class="btn primary" id="noDeskMark">Mark in Overhead</button>
+        <button type="button" class="btn" id="noDeskClose">Close</button></div>
+    </div></div>
+    <div class="modal briefing" id="briefing" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="briefTitle">
+      <h2 id="briefTitle">Scenario 1 - Transforming a Sitka Plantation</h2>
+      <p id="briefText"></p>
+      <div class="btnrow"><button type="button" class="btn primary" id="beginBtn">Begin Scenario 1</button></div>
+    </div></div>
+  </section>
+
+  <!-- 3D rack walk -->
+  <section class="screen" id="scrWalk" aria-label="3D rack walk (mock)">
+    <svg id="scene" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" role="img"
+      aria-label="Eye-level view along Rack 1 (stylised mock)"></svg>
+    <div class="hud" id="hud">
+      <div class="reticle" id="reticle" hidden></div>
+      <div class="obj interactive" id="obj" hidden></div>
+      <div class="inspect" id="inspect" hidden></div>
+      <div class="help">Mock aiming: point at a trunk, or press Left/Right. Click a trunk to keep it aimed.</div>
+      <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+      <div class="bar interactive" id="bar"></div>
+    </div>
+    <div class="modal" id="welcome" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="welTitle">
+      <h2 id="welTitle"></h2><p id="welText"></p>
+      <div class="btnrow"><button type="button" class="btn primary" id="welStart">Start Walking</button></div>
+    </div></div>
+    <div class="modal pause" id="pause" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+      <h2 id="pauseTitle">Paused</h2>
+      <div id="pauseBody"></div>
+    </div></div>
+  </section>
+  <div class="sr" id="live" aria-live="polite"></div>
+</div></div></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ------------------------------------------------------------------ mock data (illustration only, not engine output)
+  // Words reuse the engine vocabulary (Marteloscope.cs). Positions, sizes and ranks are invented for the storyboard.
+  var TREES = [
+    { id: 'T16', num: 16, defect: 'Straight bole', cls: 'Class A', vigor: 'Co-dominant', dbh: 24, h: 16.9, crown: 1.9,
+      sx: 90, base: 700, ppm: 52, sweep: 0, fork: 0, coarse: false, fungi: false, mx: 120, my: 470 },
+    { id: 'T22', num: 22, defect: 'Straight bole', cls: 'Class A', vigor: 'Suppressed', dbh: 12, h: 11.2, crown: 0.9,
+      sx: 1530, base: 690, ppm: 48, sweep: 0, fork: 0, coarse: false, fungi: false, mx: 250, my: 560 },
+    { id: 'T05', num: 5, defect: 'Minor sweep', cls: 'Class B', vigor: 'Co-dominant', dbh: 23, h: 16.4, crown: 1.8,
+      sx: 1690, base: 800, ppm: 92, sweep: 0.5, fork: 0, coarse: false, fungi: false, mx: 205, my: 175 },
+    { id: 'T03', num: 3, defect: 'Straight bole', cls: 'Class A', vigor: 'Dominant', dbh: 29, h: 18.1, crown: 2.3,
+      sx: 1390, base: 785, ppm: 84, sweep: 0, fork: 0, coarse: false, fungi: false, mx: 150, my: 130 },
+    { id: 'T07', num: 7, defect: 'Forked stem', cls: 'Class C', vigor: 'Co-dominant', dbh: 30, h: 16.6, crown: 2.4,
+      sx: 340, base: 835, ppm: 100, sweep: 0, fork: 5.2, coarse: false, fungi: true, mx: 85, my: 300 },
+    { id: 'T11', num: 11, defect: 'Minor sweep', cls: 'Class B', vigor: 'Co-dominant', dbh: 24, h: 16.7, crown: 1.9,
+      sx: 620, base: 870, ppm: 122, sweep: -0.7, fork: 0, coarse: false, fungi: false, mx: 165, my: 385 },
+    { id: 'T19', num: 19, defect: 'Coarse branching', cls: 'Class C', vigor: 'Dominant', dbh: 34, h: 17.6, crown: 2.9,
+      sx: 1210, base: 955, ppm: 165, sweep: 0, fork: 0, coarse: true, fungi: false, mx: 255, my: 400 },
+    { id: 'T14', num: 14, defect: 'Straight bole', cls: 'Class A', vigor: 'Dominant', dbh: 31, h: 18.4, crown: 2.5,
+      sx: 905, base: 1010, ppm: 190, sweep: 0, fork: 0, coarse: false, fungi: false, mx: 205, my: 330 }
+  ];
+  // The engine's ranked competitors of each Crop Tree (spec 02 rivalsOf). Mock values.
+  var RIVALS = { T14: ['T19', 'T11', 'T16'], T03: ['T05', 'T16'] };
+  var MARK_WORD = { CropTree: 'Crop Tree', HabitatTree: 'Habitat Tree', PendingFell: 'Marked to Fell' };
+  var MARK_CLASS = { CropTree: 'crop', HabitatTree: 'hab', PendingFell: 'fell' };
+  var MARK_SYM = { CropTree: '\u25CB', HabitatTree: '\u25B3', PendingFell: '/' };
+  // Player sentences for engine refusal codes (spec 03 section 4).
+  var REFUSAL = {
+    HabitatTreeRetained: 'Habitat Trees are protected from felling. Remove the white triangle first if you really mean to fell it.',
+    CropTreeRetained: 'This is a Crop Tree. Remove the blue ring first if you want to fell it.',
+    CropAlreadyPlannedForFell: 'This tree is marked to fell. Clear the orange slashes first.',
+    HabitatAlreadyPlannedForFell: 'This tree is marked to fell. Clear the orange slashes first.',
+    NothingToClear: 'This tree has no mark to clear.'
+  };
+
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  var byId = function (id) { return document.getElementById(id); };
+  var state;
+
+  function treeById(id) {
+    for (var i = 0; i < TREES.length; i++) if (TREES[i].id === id) return TREES[i];
+    return null;
+  }
+  function treeName(id) { return 'Rack 1 \u00B7 Tree ' + treeById(id).num; }
+
+  function freshState() {
+    var flow = state ? state.flow : 'A';
+    var s = {
+      flow: flow, res: state ? state.res : '1080', desktop: state ? state.desktop : true,
+      screen: 'mgmt', step: flow === 'A' ? 'walk-mark' : 'brief', marks: {}, reasons: {}, baseline: {},
+      changes: {}, walking: false, aim: null, locked: false, paused: false, controls: false, inspect: false,
+      collapsed: false, welcome: false, planOpen: false, how: false, why: false, overhead: false, receipt: null,
+      toast: null, toastTimer: null, staged: {}, walkSource: false, walkDone: false, mouse: null
+    };
+    if (flow === 'A') {
+      // Stage 1 steps 4-7 were done on the map before this step (mock): a Crop Tree, one rival and a Habitat Tree in Rack 2.
+      s.marks.T03 = 'CropTree';
+      s.marks.T05 = 'PendingFell';
+      s.reasons.T05 = 'Competitor of Rack 1 \u00B7 Tree 3';
+    }
+    s.baseline = copyMarks(s.marks);
+    return s;
+  }
+  function copyMarks(marks) {
+    var out = {};
+    for (var k in marks) if (Object.prototype.hasOwnProperty.call(marks, k)) out[k] = marks[k];
+    return out;
+  }
+
+  // ------------------------------------------------------------------ mock engine (mirrors the documented Core rules)
+  // Core/MultiArea/MultiAreaContinuation.Commands.{Crop,Habitat,Fell}.cs and the bridge's ClearMark priority.
+  function engineApply(id, mark) {
+    var cur = state.marks[id] || '';
+    var next;
+    if (mark === 'CropTree') {
+      if (cur === 'PendingFell') return refuse('CropAlreadyPlannedForFell');
+      next = 'CropTree';
+    } else if (mark === 'HabitatTree') {
+      if (cur === 'PendingFell') return refuse('HabitatAlreadyPlannedForFell');
+      next = 'HabitatTree';
+    } else if (mark === 'PendingFell') {
+      if (cur === 'HabitatTree') return refuse('HabitatTreeRetained');
+      if (cur === 'CropTree') return refuse('CropTreeRetained');
+      next = 'PendingFell';
+    } else {
+      if (!cur) return refuse('NothingToClear');
+      next = '';
+    }
+    if (next === 'PendingFell') state.reasons[id] = fellReason(id);
+    if (next === '') delete state.reasons[id];
+    state.marks[id] = next;
+    if (!next) delete state.marks[id];
+    return { accepted: true, before: cur, after: next };
+  }
+  function refuse(code) { return { accepted: false, code: code, reason: REFUSAL[code] || code }; }
+  function fellReason(id) {
+    var where = state.screen === 'walk' ? ' (marked in 3D)' : '';
+    for (var crop in RIVALS) {
+      if (!Object.prototype.hasOwnProperty.call(RIVALS, crop)) continue;
+      if (state.marks[crop] === 'CropTree' && RIVALS[crop].indexOf(id) >= 0) return 'Competitor of ' + treeName(crop) + where;
+    }
+    return state.screen === 'walk' ? 'Proposed in the 3D view.' : 'Chosen on the map.';
+  }
+  // Net change per tree, like MultiApi.Walk.cs Walk.Record: marking then clearing leaves no change.
+  function record(id, before, after) {
+    var prev = state.changes[id];
+    if (prev) before = prev.before;
+    if (before === after) delete state.changes[id];
+    else state.changes[id] = { before: before, after: after };
+  }
+  function walkProgress() {
+    var p = { CropTree: 0, HabitatTree: 0, PendingFell: 0 };
+    for (var id in state.changes) {
+      if (!Object.prototype.hasOwnProperty.call(state.changes, id)) continue;
+      var after = state.changes[id].after;
+      if (p.hasOwnProperty(after)) p[after]++;
+    }
+    p.complete = p.CropTree >= 1 && p.HabitatTree >= 1 && p.PendingFell >= 1;
+    return p;
+  }
+  // The mode-agnostic tutorial gate (spec 01 rackMarksSinceBaseline): engine marks new since the step began.
+  function sinceBaseline() {
+    var p = { CropTree: 0, HabitatTree: 0, PendingFell: 0 };
+    for (var i = 0; i < TREES.length; i++) {
+      var id = TREES[i].id, now = state.marks[id], was = state.baseline[id];
+      if (now && now !== was && p.hasOwnProperty(now)) p[now]++;
+    }
+    p.complete = p.CropTree >= 1 && p.HabitatTree >= 1 && p.PendingFell >= 1;
+    return p;
+  }
+  function counts() {
+    var c = { CropTree: 0, HabitatTree: 0, PendingFell: 0 };
+    for (var id in state.marks) if (Object.prototype.hasOwnProperty.call(state.marks, id)) c[state.marks[id]]++;
+    return c;
+  }
+
+  // ------------------------------------------------------------------ helpers
+  function el(tag, attrs, text) {
+    var node = document.createElement(tag);
+    if (attrs) for (var k in attrs) if (Object.prototype.hasOwnProperty.call(attrs, k)) node.setAttribute(k, attrs[k]);
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+  function svg(tag, attrs) {
+    var node = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) if (Object.prototype.hasOwnProperty.call(attrs, k)) node.setAttribute(k, attrs[k]);
+    return node;
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  function announce(text) { byId('live').textContent = text; }
+  function para(parent, text) {
+    var parts = text.split('\n\n');
+    for (var i = 0; i < parts.length; i++) parent.appendChild(el('p', null, parts[i]));
+  }
+  function button(text, cls, onClick, attrs) {
+    var b = el('button', attrs || null, text);
+    b.type = 'button';
+    b.className = cls;
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  // ------------------------------------------------------------------ tutorial copy (from spec 01)
+  var STEPS_A = [
+    ['camera', 'Learn to move around the woodland.', 'unchanged'],
+    ['observe', 'Check the stand numbers and select a tree.', 'unchanged'],
+    ['trees', 'Inspect a tree up close.', 'unchanged'],
+    ['crop', 'Pick your first Crop Tree in Rack 1.', 'unchanged'],
+    ['competitors', 'Read the neighbours crowding your Crop Tree.', 'unchanged'],
+    ['mark', 'Propose your first release', 'unchanged'],
+    ['habitat', 'Keep one tree as a Habitat Tree.', 'amended'],
+    ['walk-mark', 'Walk Rack 1 in 3D and spray your marks.', 'new'],
+    ['walk-review', 'Check the marks you sprayed in the Work Plan.', 'new'],
+    ['rack1-framework', 'Draft releases across the rest of Rack 1.', 'amended'],
+    ['rack2-thinning', 'Add Rack 2 to the same draft Work Plan.', 'unchanged'],
+    ['prune', 'Optional pruning in the Work Plan', 'unchanged'],
+    ['thinning-execute', 'Approve and execute both racks at once.', 'amended'],
+    ['advance1', 'Advance to Year 4 to let the woodland respond.', 'unchanged'],
+    ['growthResponse', 'Read the Visual Review Snapshot.', 'unchanged']
+  ];
+  var COPY = {
+    'walk-mark': {
+      badge: 'new', title: 'Mark Rack 1 at Eye Level', prompt: 'Walk Rack 1 in 3D and spray your marks.',
+      notes: 'Choose Walk This Rack in 3D with Rack 1 selected. Walk slowly and look at each stem from trunk to crown.\n\n' +
+        'Spray a blue ring on one straight, vigorous stem with a full crown: a Crop Tree. Spray a white triangle on a forked or ' +
+        'heavily branched stem: a Habitat Tree. Then find one or two neighbours pressing into your Crop Tree\u2019s crown and spray ' +
+        'orange slashes on them.\n\nEach mark goes straight into your draft Work Plan as staged \u2014 awaiting your approval. Nothing is cut.',
+      how: 'Aim the dot at a trunk within about 4 metres. The bar at the bottom names the tree and its stem form. Press C for Crop ' +
+        'Tree, H for Habitat Tree, X to mark to fell, and Backspace or U to clear. Press the same key again to take the mark off. ' +
+        'Press E for a closer look. When the card says you\u2019re done, press Esc and choose Return to Management.\n\nPrefer the map? ' +
+        'Do the same here in Overhead: retain one Crop Tree, designate one Habitat Tree and add one or two of its rivals to the ' +
+        'Work Plan in Rack 1.',
+      why: 'On the ground you see what a map can\u2019t: a fork high in the crown, a heavy side branch, a crown pushed to one side. ' +
+        'Foresters mark at eye level so that the harvesting crew can read the decision from any side of the tree.'
+    },
+    'walk-review': {
+      badge: 'new', title: 'Read Your Marks in the Work Plan', prompt: 'Check the marks you sprayed in the Work Plan.',
+      notes: 'Open the Work Plan. The trees you marked in 3D are listed under Pending Tree Orders with their reason, and your Crop ' +
+        'and Habitat Trees show their marks on the map.\n\nEverything here is staged \u2014 awaiting your approval. You can take any ' +
+        'order back out before you approve.',
+      how: 'Press Shift+R or choose Work Plan. Select a tree on the map to see its mark in the Tree tab.',
+      why: 'Marking and approving are separate decisions. Reviewing the whole plan before approval is where you check the basal ' +
+        'area you\u2019re taking out and keep shelter across the rack.'
+    },
+    'rack1-framework': {
+      badge: 'amended', title: 'Finish Rack 1', prompt: 'Draft releases across the rest of Rack 1.',
+      notes: 'Press T or click Overhead and stay there. In Overlays, turn on Show Crop Candidates. (Unchanged copy continues.)\n\n' +
+        'NEW: Rivals you marked in 3D count here too. You can finish in Overhead, or walk Rack 1 again.',
+      how: 'Unchanged.', why: 'Unchanged.'
+    },
+    'brief': {
+      badge: 'amended', title: 'Flow B: Begin with an interactive opening walk',
+      prompt: 'Begin Scenario 1, then spray your first marks in 3D.',
+      notes: 'Flow B (not recommended): the opening walk becomes interactive, before any 2D tool is taught. Compare with Flow A ' +
+        'using the toggle above.', how: '', why: ''
+    },
+    'b-review': {
+      badge: 'new', title: 'Here\u2019s What You Marked', prompt: 'Check the marks from your opening walk in the Work Plan.',
+      notes: 'Flow B: the 2D steps (candidate halos, ranked Field Tags, Tree tab) now become a check of what you sprayed by eye.\n\n' +
+        'Everything in the Work Plan is staged \u2014 awaiting your approval.',
+      how: 'Press Shift+R or choose Work Plan.', why: 'A second script is needed for players without the desktop app (see spec 01 section 2).'
+    },
+    'b-fallback': {
+      badge: 'new', title: 'Mark Rack 1 in Overhead (no desktop app)', prompt: 'Retain a Crop Tree, a Habitat Tree and a rival on the map.',
+      notes: 'Flow B without the desktop app: the opening walk is skipped, so Stage 1 needs its own 2D-first script variant.',
+      how: 'Use the Overhead marking list below.', why: 'This duplicated branch is the main maintenance cost of Flow B.'
+    },
+    'end': {
+      badge: 'unchanged', title: 'Storyboard ends here', prompt: 'The rest of Stage 1 continues as today.',
+      notes: 'In the game the next steps are Finish Rack 1 (counts your 3D rivals), Carry Across to Rack 2, optional pruning, then ' +
+        'Review, Approve & Execute in Management. Nothing in this storyboard approved or cut anything.', how: '', why: ''
+    }
+  };
+
+  // ------------------------------------------------------------------ management rendering
+  function renderTopbar() {
+    var c = counts(), bar = byId('topbar');
+    clear(bar);
+    bar.appendChild(el('span', null, 'Scenario 1 \u00B7 Stage 1 \u00B7 Year 0'));
+    bar.appendChild(el('span', { 'class': 'chip' }, 'Rack 1 selected'));
+    bar.appendChild(el('span', null, 'Crop Trees: ' + c.CropTree));
+    bar.appendChild(el('span', null, 'Habitat Trees: ' + c.HabitatTree));
+    bar.appendChild(el('span', null, 'Pending Fell orders: ' + c.PendingFell));
+    bar.appendChild(el('span', { 'class': 'chip' }, 'Work Plan: draft (not approved)'));
+  }
+
+  function renderMap() {
+    var map = byId('map');
+    clear(map);
+    map.appendChild(svg('rect', { x: 0, y: 0, width: 600, height: 640, fill: '#16211b' }));
+    map.appendChild(svg('rect', { x: 40, y: 40, width: 260, height: 560, fill: '#1d2c23', stroke: '#5fb487', 'stroke-width': 2 }));
+    map.appendChild(svg('rect', { x: 320, y: 40, width: 240, height: 560, fill: '#18241e', stroke: '#33473c', 'stroke-width': 2 }));
+    var t1 = svg('text', { x: 52, y: 66, fill: '#9fd3b2', 'font-size': 18 }); t1.textContent = 'Rack 1'; map.appendChild(t1);
+    var t2 = svg('text', { x: 332, y: 66, fill: '#6f8f7c', 'font-size': 18 }); t2.textContent = 'Rack 2'; map.appendChild(t2);
+    for (var j = 0; j < 22; j++) {
+      map.appendChild(svg('circle', { cx: 345 + (j * 53) % 200, cy: 100 + Math.floor(j / 4) * 92 + (j % 3) * 14, r: 9,
+        fill: '#24402f', stroke: '#2f5a40' }));
+    }
+    for (var i = 0; i < TREES.length; i++) {
+      var t = TREES[i], m = state.marks[t.id];
+      var g = svg('g', { tabindex: state.overhead ? 0 : -1, role: state.overhead ? 'button' : 'img',
+        'aria-label': treeName(t.id) + ', ' + t.defect + (m ? ', ' + MARK_WORD[m] : '') });
+      g.appendChild(svg('circle', { cx: t.mx, cy: t.my, r: 6 + t.dbh / 3, fill: '#2f5a40', stroke: '#6fae86', 'stroke-width': 1.5 }));
+      if (m === 'CropTree') g.appendChild(svg('circle', { cx: t.mx, cy: t.my, r: 10 + t.dbh / 3, fill: 'none', stroke: '#3d9bff', 'stroke-width': 4 }));
+      if (m === 'HabitatTree') g.appendChild(svg('path', { d: 'M' + t.mx + ' ' + (t.my - 22) + ' l 13 22 l -26 0 z', fill: 'none',
+        stroke: '#f4f1e6', 'stroke-width': 3, transform: 'translate(0 -4)' }));
+      if (m === 'PendingFell') g.appendChild(svg('path', { d: 'M' + (t.mx - 12) + ' ' + (t.my + 12) + ' L' + (t.mx + 12) + ' ' + (t.my - 12),
+        stroke: '#ff7a1a', 'stroke-width': 5 }));
+      var label = svg('text', { x: t.mx + 16, y: t.my + 5, fill: '#cfe0d5', 'font-size': 14 });
+      label.textContent = String(t.num);
+      g.appendChild(label);
+      map.appendChild(g);
+    }
+  }
+
+  function renderSide() {
+    var side = byId('side');
+    clear(side);
+    var step = state.step, copy = COPY[step];
+    var card = el('div', { 'class': 'card', role: 'region', 'aria-label': 'Forester\u2019s Field Notes' });
+    var h = el('h2');
+    h.appendChild(el('span', { 'class': 'badge ' + copy.badge }, copy.badge.toUpperCase()));
+    h.appendChild(document.createTextNode(copy.title));
+    card.appendChild(h);
+    card.appendChild(el('div', { 'class': 'prompt' }, 'Top bar: ' + copy.prompt));
+    card.appendChild(el('h3', null, 'Forester\u2019s Field Notes'));
+    var notes = el('div', { 'class': 'notes' });
+    para(notes, copy.notes);
+    card.appendChild(notes);
+    if (step === 'walk-mark' || step === 'b-fallback') {
+      var p = sinceBaseline();
+      var line = el('div', { 'class': 'progress' }, 'Crop Trees marked: ' + p.CropTree + '/1 \u00B7 Habitat Trees: ' +
+        p.HabitatTree + '/1 \u00B7 Competitors marked: ' + p.PendingFell + '/2');
+      card.appendChild(line);
+    }
+    var row = el('div', { 'class': 'btnrow' });
+    if (copy.how) row.appendChild(button('Show me how', 'btn', function () { state.how = !state.how; render(); },
+      { 'aria-expanded': String(state.how) }));
+    if (copy.why) row.appendChild(button('Why does this matter?', 'btn', function () { state.why = !state.why; render(); },
+      { 'aria-expanded': String(state.why) }));
+    card.appendChild(row);
+    if (state.how && copy.how) { var hw = el('div', { 'class': 'reveal notes' }); para(hw, copy.how); card.appendChild(hw); }
+    if (state.why && copy.why) { var wy = el('div', { 'class': 'reveal notes' }); para(wy, copy.why); card.appendChild(wy); }
+    var act = el('div', { 'class': 'btnrow' });
+    if (step === 'walk-mark') {
+      act.appendChild(button('Walk This Rack in 3D', 'btn primary', startWalk));
+      act.appendChild(button('Prefer the map? Mark in Overhead', 'btn', function () { state.overhead = true; render(); }));
+    } else if (step === 'walk-review' || step === 'b-review') {
+      act.appendChild(button(state.planOpen ? 'Work Plan is open' : 'Open the Work Plan', 'btn', function () { state.planOpen = true; render(); }));
+      act.appendChild(button('Continue', 'btn primary', function () { setStep('end'); }));
+    } else if (step === 'brief') {
+      act.appendChild(button('Show the Scenario 1 briefing', 'btn primary', function () { byId('briefing').hidden = false; render(); }));
+    }
+    card.appendChild(act);
+    side.appendChild(card);
+    if (state.overhead || step === 'b-fallback') side.appendChild(renderOverheadList());
+    if (state.flow === 'A') {
+      var path = el('div', { 'class': 'card path' });
+      path.appendChild(el('h3', null, 'Stage 1 path (Flow A)'));
+      var ol = el('ol');
+      var reached = true;
+      for (var i = 0; i < STEPS_A.length; i++) {
+        var s = STEPS_A[i], cur = s[0] === step || (step === 'end' && s[0] === 'rack1-framework');
+        if (cur) reached = false;
+        var li = el('li', { 'class': cur ? 'cur' : (reached ? 'ok' : '') });
+        li.appendChild(el('span', { 'class': 'badge ' + s[2] }, s[2].toUpperCase()));
+        li.appendChild(document.createTextNode((reached && !cur ? '\u2713 ' : '') + s[0] + ' \u2014 ' + s[1]));
+        ol.appendChild(li);
+      }
+      path.appendChild(ol);
+      side.appendChild(path);
+    }
+  }
+
+  function renderOverheadList() {
+    var box = el('div', { 'class': 'card fallback' });
+    box.appendChild(el('h3', null, 'Overhead marking (2D route, same gate)'));
+    var table = el('table');
+    for (var i = 0; i < TREES.length; i++) {
+      (function (t) {
+        var tr = el('tr');
+        var m = state.marks[t.id];
+        tr.appendChild(el('td', null, 'Tree ' + t.num));
+        tr.appendChild(el('td', null, t.defect + ' \u00B7 ' + t.cls + ' \u00B7 ' + t.vigor));
+        tr.appendChild(el('td', null, m ? MARK_WORD[m] : '\u2014'));
+        var td = el('td');
+        td.appendChild(button('Crop', 'btn mini', function () { press2d(t.id, 'CropTree'); }));
+        td.appendChild(button('Habitat', 'btn mini', function () { press2d(t.id, 'HabitatTree'); }));
+        td.appendChild(button('Fell', 'btn mini', function () { press2d(t.id, 'PendingFell'); }));
+        td.appendChild(button('Clear', 'btn mini', function () { press2d(t.id, 'ClearMark'); }));
+        tr.appendChild(td);
+        table.appendChild(tr);
+      })(TREES[i]);
+    }
+    box.appendChild(table);
+    if (state.overheadNote) box.appendChild(el('div', { 'class': 'progress' }, state.overheadNote));
+    return box;
+  }
+
+  function press2d(id, mark) {
+    var cur = state.marks[id] || '';
+    var intent = mark !== 'ClearMark' && cur === mark ? 'ClearMark' : mark;
+    var r = engineApply(id, intent);
+    state.overheadNote = r.accepted ? treeName(id) + ': ' + (r.after ? MARK_WORD[r.after] : 'mark cleared') + ' (staged in the draft Work Plan).'
+      : treeName(id) + ': ' + r.reason;
+    announce(state.overheadNote);
+    checkGate();
+    render();
+  }
+
+  function renderPlan() {
+    var plan = byId('plan');
+    plan.hidden = !state.planOpen;
+    byId('planBtn').setAttribute('aria-expanded', String(state.planOpen));
+    if (!state.planOpen) return;
+    clear(plan);
+    plan.appendChild(el('h2', null, 'Draft Work Plan'));
+    plan.appendChild(el('div', { 'class': 'staged' }, 'Staged \u2014 awaiting your approval. Nothing has been approved or cut.'));
+    var t = el('table');
+    var head = el('tr');
+    head.appendChild(el('th', null, ''));
+    head.appendChild(el('th', null, 'Order / mark'));
+    head.appendChild(el('th', null, 'Tree'));
+    head.appendChild(el('th', null, 'Reason'));
+    head.appendChild(el('th', null, 'Status'));
+    t.appendChild(head);
+    var rows = 0;
+    var order = ['PendingFell', 'CropTree', 'HabitatTree'];
+    for (var o = 0; o < order.length; o++) {
+      for (var i = 0; i < TREES.length; i++) {
+        var id = TREES[i].id;
+        if (state.marks[id] !== order[o]) continue;
+        rows++;
+        var tr = el('tr');
+        tr.appendChild(el('td', null, '')).appendChild(el('span', { 'class': 'sym ' + MARK_CLASS[order[o]] }, MARK_SYM[order[o]]));
+        tr.appendChild(el('td', null, order[o] === 'PendingFell' ? 'Pending Fell order' : MARK_WORD[order[o]] + ' (retained)'));
+        tr.appendChild(el('td', null, treeName(id)));
+        tr.appendChild(el('td', null, order[o] === 'PendingFell' ? state.reasons[id] : '\u2014'));
+        tr.appendChild(el('td', { 'class': 'staged' }, 'staged \u2014 awaiting your approval'));
+        t.appendChild(tr);
+      }
+    }
+    if (!rows) { var none = el('tr'); none.appendChild(el('td', { colspan: 5 }, 'No orders or marks yet.')); t.appendChild(none); }
+    plan.appendChild(t);
+    plan.appendChild(el('p', null, 'Rack 2: no orders yet (you carry the release across with Extend in a later step). ' +
+      'Basal-area figures come from the engine in the game; this mock shows none.'));
+    var row = el('div', { 'class': 'btnrow' });
+    row.appendChild(button('Approve', 'btn', function () {
+      showToastMgmt('Prototype: Approve is always your decision, in Management only. Nothing was approved.');
+    }));
+    var ex = button('Execute', 'btn', function () {});
+    ex.disabled = true;
+    row.appendChild(ex);
+    row.appendChild(button('Close', 'btn', function () { state.planOpen = false; render(); }));
+    plan.appendChild(row);
+    if (state.mgmtNote) plan.appendChild(el('div', { 'class': 'progress' }, state.mgmtNote));
+  }
+  function showToastMgmt(text) { state.mgmtNote = text; announce(text); render(); }
+
+  function renderReceipt() {
+    var r = byId('receipt');
+    r.hidden = !state.receipt;
+    if (!state.receipt) return;
+    clear(r);
+    r.appendChild(el('strong', null, state.receipt.title));
+    var ul = el('ul');
+    for (var i = 0; i < state.receipt.rows.length; i++) ul.appendChild(el('li', null, state.receipt.rows[i]));
+    r.appendChild(ul);
+    r.appendChild(button('Dismiss', 'btn', function () { state.receipt = null; render(); }));
+  }
+
+  // ------------------------------------------------------------------ 3D scene
+  function widthAt(t, hM) {
+    var w = t.dbh / 100 * t.ppm * Math.max(0.3, 1 - 0.03 * hM);
+    if (hM < 0.4) w *= 1 + (0.4 - hM) * 0.9;
+    return w;
+  }
+  function centreAt(t, hM) { return t.sx + t.sweep * t.ppm * Math.pow(hM / 6, 2); }
+  function yAt(t, hM) { return t.base - hM * t.ppm; }
+  function trunkPath(t, from, to, offset, scale) {
+    var left = [], right = [], step = 0.25;
+    for (var h = from; h <= to + 0.001; h += step) {
+      var spread = offset * Math.max(0, h - from) * t.ppm * 0.18;
+      var c = centreAt(t, h) + spread, w = widthAt(t, h) * scale / 2;
+      left.push((c - w).toFixed(1) + ' ' + yAt(t, h).toFixed(1));
+      right.unshift((c + w).toFixed(1) + ' ' + yAt(t, h).toFixed(1));
+    }
+    return 'M' + left.join(' L') + ' L' + right.join(' L') + ' Z';
+  }
+  function topVisible(t) { return t.base / t.ppm + 0.6; }
+
+  function buildScene() {
+    var scene = byId('scene');
+    clear(scene);
+    var defs = svg('defs', {});
+    var sky = svg('linearGradient', { id: 'sky', x1: 0, y1: 0, x2: 0, y2: 1 });
+    sky.appendChild(svg('stop', { offset: '0', 'stop-color': '#3d4a3c' }));
+    sky.appendChild(svg('stop', { offset: '0.55', 'stop-color': '#5d6b55' }));
+    sky.appendChild(svg('stop', { offset: '1', 'stop-color': '#2c3527' }));
+    defs.appendChild(sky);
+    var ground = svg('linearGradient', { id: 'ground', x1: 0, y1: 0, x2: 0, y2: 1 });
+    ground.appendChild(svg('stop', { offset: '0', 'stop-color': '#3b3424' }));
+    ground.appendChild(svg('stop', { offset: '1', 'stop-color': '#231d13' }));
+    defs.appendChild(ground);
+    var bark = svg('linearGradient', { id: 'bark', x1: 0, y1: 0, x2: 1, y2: 0 });
+    bark.appendChild(svg('stop', { offset: '0', 'stop-color': '#3a2f25' }));
+    bark.appendChild(svg('stop', { offset: '0.45', 'stop-color': '#7a6855' }));
+    bark.appendChild(svg('stop', { offset: '1', 'stop-color': '#2b231b' }));
+    defs.appendChild(bark);
+    scene.appendChild(defs);
+    scene.appendChild(svg('rect', { x: 0, y: 0, width: 1920, height: 1080, fill: 'url(#sky)' }));
+    scene.appendChild(svg('rect', { x: 0, y: 640, width: 1920, height: 440, fill: 'url(#ground)' }));
+    scene.appendChild(svg('path', { d: 'M820 1080 L930 660 L990 660 L1100 1080 Z', fill: '#4a4130', opacity: 0.7 }));
+    for (var b = 0; b < 46; b++) {
+      var x = (b * 137) % 1920, w = 6 + (b * 7) % 9;
+      scene.appendChild(svg('rect', { x: x, y: 120, width: w, height: 530 + (b % 5) * 8, fill: '#2a2620', opacity: 0.55 }));
+    }
+    for (var c = 0; c < 18; c++) {
+      scene.appendChild(svg('ellipse', { cx: (c * 131) % 1920, cy: 40 + (c % 3) * 30, rx: 260, ry: 120, fill: '#1f2d1f', opacity: 0.85 }));
+    }
+    var order = TREES.slice().sort(function (a, z) { return a.base - z.base; });
+    for (var i = 0; i < order.length; i++) scene.appendChild(buildTree(order[i]));
+  }
+
+  function buildTree(t) {
+    var g = svg('g', { 'class': 'tree', id: 'tree-' + t.id, 'data-id': t.id });
+    var top = topVisible(t);
+    var clip = svg('clipPath', { id: 'clip-' + t.id });
+    clip.appendChild(svg('path', { d: trunkPath(t, 0, Math.min(top, t.fork || top), 0, 1) }));
+    g.appendChild(clip);
+    // Dead lower branch stubs (typical of a closed Sitka stand) on every stem; living coarse limbs on the wolf-like tree.
+    for (var h = 2.4; h < top; h += 0.65) {
+      var side = Math.round(h * 10) % 2 === 0 ? 1 : -1;
+      var cx = centreAt(t, h), y = yAt(t, h), len = (0.5 + (h % 0.7)) * t.ppm;
+      g.appendChild(svg('line', { x1: cx, y1: y, x2: cx + side * len, y2: y + 0.12 * t.ppm, stroke: '#4d4236',
+        'stroke-width': Math.max(1, 0.02 * t.ppm) }));
+    }
+    if (t.coarse) {
+      var limbs = [[2.7, 1], [3.3, -1], [4.0, 1], [4.6, -1]];
+      for (var l = 0; l < limbs.length; l++) {
+        var lh = limbs[l][0], s2 = limbs[l][1], lx = centreAt(t, lh), ly = yAt(t, lh);
+        g.appendChild(svg('path', { d: 'M' + lx + ' ' + ly + ' q ' + (s2 * 1.1 * t.ppm) + ' ' + (-0.5 * t.ppm) + ' ' +
+          (s2 * 2.4 * t.ppm) + ' ' + (-0.9 * t.ppm), stroke: '#4a3a2c', fill: 'none', 'stroke-width': 0.11 * t.ppm,
+          'stroke-linecap': 'round' }));
+        g.appendChild(svg('ellipse', { cx: lx + s2 * 2.3 * t.ppm, cy: ly - 1.0 * t.ppm, rx: 0.9 * t.ppm, ry: 0.45 * t.ppm,
+          fill: '#26412a' }));
+      }
+    }
+    g.appendChild(svg('path', { 'class': 'trunk', d: trunkPath(t, 0, Math.min(top, t.fork || top), 0, 1), fill: 'url(#bark)' }));
+    if (t.fork && t.fork < top) {
+      g.appendChild(svg('path', { 'class': 'trunk', d: trunkPath(t, t.fork - 0.1, top, -1, 0.7), fill: 'url(#bark)' }));
+      g.appendChild(svg('path', { 'class': 'trunk', d: trunkPath(t, t.fork - 0.1, top, 1, 0.66), fill: 'url(#bark)' }));
+    }
+    if (t.fungi) {
+      var spots = [[0.9, 1], [1.15, 1], [2.7, -1]];
+      for (var f = 0; f < spots.length; f++) {
+        var fh = spots[f][0], fs = spots[f][1], fx = centreAt(t, fh) + fs * widthAt(t, fh) / 2, fy = yAt(t, fh);
+        g.appendChild(svg('ellipse', { cx: fx + fs * 0.06 * t.ppm, cy: fy, rx: 0.12 * t.ppm, ry: 0.045 * t.ppm, fill: '#b89a62',
+          stroke: '#6e5530', 'stroke-width': 1 }));
+      }
+    }
+    g.appendChild(svg('g', { id: 'paint-' + t.id, 'clip-path': 'url(#clip-' + t.id + ')' }));
+    // A wider invisible hit area so thin far stems are easy to aim at.
+    var hitW = Math.max(widthAt(t, 1.5), 26);
+    g.appendChild(svg('rect', { x: t.sx - hitW / 2, y: yAt(t, Math.min(top, 6)), width: hitW, height: t.base - yAt(t, Math.min(top, 6)),
+      fill: 'transparent' }));
+    g.addEventListener('mouseenter', function () { if (!state.locked) setAim(t.id); });
+    g.addEventListener('mouseleave', function () { if (!state.locked) setAim(null); });
+    g.addEventListener('click', function (e) { e.stopPropagation(); state.locked = true; setAim(t.id); });
+    return g;
+  }
+
+  // Paint geometry per spec 03 / MARKING-SCHEME-REF: ring 2 m, triangle 1.5 m, slashes 2 m (about 45 degrees).
+  function paintTree(id) {
+    var t = treeById(id), layer = byId('paint-' + id);
+    if (!layer) return;
+    clear(layer);
+    var staged = state.staged[id];
+    var mark = staged ? staged.mark : (state.marks[id] || '');
+    if (!mark) return;
+    var opacity = staged ? 0.55 : 1;
+    var u = t.ppm;
+    if (mark === 'CropTree') {
+      var y = yAt(t, 2.0), w = widthAt(t, 2.0) + 4, c = centreAt(t, 2.0), bh = 0.1 * u, curve = 0.06 * w;
+      layer.appendChild(svg('path', { d: 'M' + (c - w / 2) + ' ' + y + ' Q ' + c + ' ' + (y + curve) + ' ' + (c + w / 2) + ' ' + y +
+        ' L ' + (c + w / 2) + ' ' + (y + bh) + ' Q ' + c + ' ' + (y + bh + curve) + ' ' + (c - w / 2) + ' ' + (y + bh) + ' Z',
+        fill: '#1f86ff', opacity: opacity }));
+    } else if (mark === 'HabitatTree') {
+      var ty = yAt(t, 1.5), tc = centreAt(t, 1.5), size = Math.min(0.34 * u, widthAt(t, 1.5) * 0.8);
+      layer.appendChild(svg('path', { d: 'M' + tc + ' ' + (ty - size * 0.55) + ' L ' + (tc + size / 2) + ' ' + (ty + size * 0.45) +
+        ' L ' + (tc - size / 2) + ' ' + (ty + size * 0.45) + ' Z', fill: 'none', stroke: '#f7f4ea',
+        'stroke-width': Math.max(2, 0.035 * u), opacity: opacity }));
+      // Edges of the neighbouring triangles, wrapping round the trunk.
+      layer.appendChild(svg('path', { d: 'M' + (tc - widthAt(t, 1.5) / 2) + ' ' + (ty + size * 0.45) + ' l ' + (size * 0.18) + ' ' +
+        (-size * 0.35), stroke: '#f7f4ea', 'stroke-width': Math.max(2, 0.035 * u), opacity: opacity * 0.8, fill: 'none' }));
+      layer.appendChild(svg('path', { d: 'M' + (tc + widthAt(t, 1.5) / 2) + ' ' + (ty + size * 0.45) + ' l ' + (-size * 0.18) + ' ' +
+        (-size * 0.35), stroke: '#f7f4ea', 'stroke-width': Math.max(2, 0.035 * u), opacity: opacity * 0.8, fill: 'none' }));
+    } else {
+      var sy = yAt(t, 2.0), sc = centreAt(t, 2.0), sw = widthAt(t, 2.0), d = 0.16 * u;
+      var xs = [sc - sw * 0.25, sc + sw * 0.25];
+      for (var i = 0; i < xs.length; i++) {
+        layer.appendChild(svg('line', { x1: xs[i] - d / 2, y1: sy + d / 2, x2: xs[i] + d / 2, y2: sy - d / 2, stroke: '#ff6a0a',
+          'stroke-width': Math.max(3, 0.05 * u), 'stroke-linecap': 'round', opacity: opacity }));
+      }
+    }
+  }
+  function paintAll() { for (var i = 0; i < TREES.length; i++) paintTree(TREES[i].id); }
+
+  function setAim(id) {
+    state.aim = id;
+    for (var i = 0; i < TREES.length; i++) {
+      var g = byId('tree-' + TREES[i].id);
+      if (g) g.setAttribute('class', 'tree' + (TREES[i].id === id ? ' aimed' : ''));
+    }
+    renderHud();
+  }
+
+  // One press = one proposal (spec 02 section 3): optimistic staged paint, then the mock engine confirms or refuses.
+  function press(mark) {
+    if (state.paused || state.welcome || state.screen !== 'walk') return;
+    var id = state.aim;
+    if (!id) { toast('Aim at a trunk first.'); return; }
+    var cur = state.marks[id] || '';
+    var intent = mark !== 'ClearMark' && cur === mark ? 'ClearMark' : mark;
+    var seq = (state.seq = (state.seq || 0) + 1);
+    state.staged[id] = { mark: intent === 'ClearMark' ? '' : intent, seq: seq };
+    paintTree(id);
+    renderHud();
+    window.setTimeout(function () {
+      if (!state.staged[id] || state.staged[id].seq !== seq) return;
+      delete state.staged[id];
+      var r = engineApply(id, intent);
+      if (r.accepted) {
+        record(id, r.before, r.after);
+        announce(treeName(id) + ': ' + (r.after ? MARK_WORD[r.after] + ' confirmed' : 'mark cleared'));
+      } else {
+        toast(r.reason);
+      }
+      paintTree(id);
+      renderHud();
+    }, 220);
+  }
+
+  function toast(text) {
+    state.toast = text;
+    announce(text);
+    if (state.toastTimer) window.clearTimeout(state.toastTimer);
+    state.toastTimer = window.setTimeout(function () { state.toast = null; renderHud(); }, 3500);
+    renderHud();
+  }
+
+  function rivalNote(id) {
+    for (var crop in RIVALS) {
+      if (!Object.prototype.hasOwnProperty.call(RIVALS, crop)) continue;
+      var rank = RIVALS[crop].indexOf(id);
+      if (rank >= 0 && state.marks[crop] === 'CropTree') return 'Rival #' + (rank + 1) + ' of Tree ' + treeById(crop).num;
+    }
+    return '';
+  }
+
+  function renderHud() {
+    if (state.screen !== 'walk') return;
+    var compact = state.res === '720';
+    var p = walkProgress();
+    // Objective card
+    var obj = byId('obj');
+    obj.hidden = state.inspect && !!state.aim;
+    clear(obj);
+    obj.className = 'obj interactive' + (state.collapsed ? ' collapsed' : '');
+    var head = el('div', { 'class': 'head' });
+    head.appendChild(el('span', null, (state.flow === 'A' ? 'Stage 1' : 'Opening walk') + ' \u00B7 Objective' + (p.complete ? ' \u00B7 Done' : '')));
+    head.appendChild(button(state.collapsed ? '+' : '\u2013', 'collapse', function () { state.collapsed = !state.collapsed; renderHud(); },
+      { 'aria-label': state.collapsed ? 'Expand objective' : 'Collapse objective' }));
+    obj.appendChild(head);
+    var met = (p.CropTree >= 1 ? 1 : 0) + (p.HabitatTree >= 1 ? 1 : 0) + (p.PendingFell >= 2 ? 1 : 0);
+    if (state.collapsed) {
+      obj.appendChild(el('div', { 'class': 'oneline' }, 'Objective ' + met + '/3'));
+    } else {
+      obj.appendChild(el('div', { 'class': 'title' }, 'Mark Rack 1 at Eye Level'));
+      var items = [['Crop Trees marked', p.CropTree, 1], ['Habitat Trees', p.HabitatTree, 1], ['Competitors marked', p.PendingFell, 2]];
+      if (compact) {
+        var parts = [];
+        for (var k = 0; k < items.length; k++) parts.push(items[k][0] + ': ' + items[k][1] + '/' + items[k][2] + (items[k][1] >= items[k][2] ? ' \u2713' : ''));
+        obj.appendChild(el('div', { 'class': 'oneline' }, parts.join(' \u00B7 ')));
+      } else {
+        var ul = el('ul');
+        for (var j = 0; j < items.length; j++) {
+          var ok = items[j][1] >= items[j][2];
+          ul.appendChild(el('li', { 'class': ok ? 'met' : '' }, (ok ? '\u2713 ' : '\u25CF ') + items[j][0] + ': ' + items[j][1] + '/' + items[j][2]));
+        }
+        obj.appendChild(ul);
+      }
+      if (p.complete) obj.appendChild(el('div', { 'class': 'ret' }, 'Esc \u2192 Return to Management'));
+    }
+    // Inspection card (E)
+    var insp = byId('inspect');
+    insp.hidden = !(state.inspect && state.aim);
+    if (!insp.hidden) {
+      var t = treeById(state.aim);
+      clear(insp);
+      insp.appendChild(el('strong', null, 'Sitka spruce \u00B7 ' + treeName(t.id)));
+      insp.appendChild(el('div', null, t.defect + ' \u00B7 ' + t.cls + ' \u00B7 Crown ' + t.vigor));
+      var stats = el('div', { 'class': 'stats' });
+      var vals = [['Height', t.h.toFixed(1) + ' m'], ['DBH', t.dbh.toFixed(1) + ' cm'], ['Crown radius', t.crown.toFixed(1) + ' m']];
+      for (var v = 0; v < vals.length; v++) { var d = el('div', null, vals[v][0]); d.appendChild(el('b', null, vals[v][1])); stats.appendChild(d); }
+      insp.appendChild(stats);
+      if (t.fungi) insp.appendChild(el('div', { 'class': 'note' }, 'Mock art: the bracket fungi are display only. The engine has no fungi state, ' +
+        'and reports a trunk cavity only on stems at least 60 years old and 40 cm DBH (ASSUMPTION \u2014 NEEDS RESEARCH for any fungi copy).'));
+      insp.appendChild(el('div', { 'class': 'note' }, 'Mock figures, not engine output. E closes this card.'));
+    }
+    // Toast
+    var ts = byId('toast');
+    ts.hidden = !state.toast;
+    ts.textContent = state.toast || '';
+    // Reticle follows the mouse in this mock; a ring shows when a trunk is aimed.
+    var ret = byId('reticle');
+    ret.hidden = !state.mouse;
+    if (state.mouse) {
+      ret.style.left = state.mouse.x + 'px';
+      ret.style.top = state.mouse.y + 'px';
+      ret.className = 'reticle' + (state.aim ? ' ring' : '');
+    }
+    // Two-line hover bar
+    var bar = byId('bar');
+    clear(bar);
+    var l1 = el('div', { 'class': 'l1' });
+    var l2 = el('div', { 'class': 'l2' });
+    if (!state.aim) {
+      var n = 0;
+      for (var cid in state.changes) if (Object.prototype.hasOwnProperty.call(state.changes, cid)) n++;
+      l1.appendChild(el('span', { 'class': 'name' }, 'Rack 1'));
+      l1.appendChild(el('span', { 'class': 'traits' }, n === 1 ? '1 mark in your draft Work Plan' : n + ' marks in your draft Work Plan'));
+    } else {
+      var tr = treeById(state.aim);
+      var staged = state.staged[tr.id];
+      var mark = staged ? staged.mark : (state.marks[tr.id] || '');
+      l1.appendChild(el('span', { 'class': 'name' }, 'Sitka spruce \u00B7 ' + treeName(tr.id)));
+      var rn = rivalNote(tr.id);
+      l1.appendChild(el('span', { 'class': 'traits' }, '\u2014 ' + tr.defect + ' \u00B7 ' + tr.cls + ' \u00B7 ' + tr.vigor + (rn ? ' \u00B7 ' + rn : '')));
+      if (mark) l1.appendChild(el('span', { 'class': 'mark ' + MARK_CLASS[mark] + (staged ? '' : ' filled') },
+        MARK_WORD[mark] + (staged ? ' \u00B7 Staged' : '')));
+    }
+    var cur = state.aim ? (state.marks[state.aim] || '') : '';
+    var keys = [['C', cur === 'CropTree' ? 'Remove Crop' : 'Crop', function () { press('CropTree'); }],
+      ['H', cur === 'HabitatTree' ? 'Remove Habitat' : 'Habitat', function () { press('HabitatTree'); }],
+      ['X', cur === 'PendingFell' ? 'Remove Fell' : 'Fell', function () { press('PendingFell'); }],
+      ['Backspace/U', 'Clear', function () { press('ClearMark'); }],
+      ['E', state.inspect ? 'Close' : 'Inspect', function () { state.inspect = !state.inspect; renderHud(); }],
+      ['Esc', 'Menu', openPause]];
+    for (var q = 0; q < keys.length; q++) {
+      var kb = button('', 'key', keys[q][2], { 'aria-label': keys[q][0] + ': ' + keys[q][1] });
+      kb.appendChild(el('kbd', null, '[' + keys[q][0] + ']'));
+      kb.appendChild(document.createTextNode(keys[q][1]));
+      l2.appendChild(kb);
+    }
+    bar.appendChild(l1);
+    bar.appendChild(l2);
+    // Welcome card
+    byId('welcome').hidden = !state.welcome;
+    renderPause();
+  }
+
+  function renderPause() {
+    var box = byId('pause');
+    box.hidden = !state.paused;
+    if (!state.paused) return;
+    var body = byId('pauseBody');
+    clear(body);
+    if (state.controls) {
+      byId('pauseTitle').textContent = 'Controls';
+      var rows = [['W A S D', 'Walk. Hold Shift to run, Space to jump'], ['Mouse', 'Look around'],
+        ['E', 'Inspect the tree you are looking at. E again closes the card'],
+        ['C', 'Retain as Crop Tree (blue ring). C again removes it'],
+        ['H', 'Designate as Habitat Tree (white triangle). H again removes it'],
+        ['X', 'Mark to fell (orange slashes). X again removes it'], ['Backspace or U', 'Clear any mark'],
+        ['Tab', 'Collapse or expand the objective card'], ['Esc or F10', 'Pause, controls, Return to Management']];
+      var table = el('table');
+      for (var i = 0; i < rows.length; i++) {
+        var tr = el('tr');
+        tr.appendChild(el('td', null, rows[i][0]));
+        tr.appendChild(el('td', null, rows[i][1]));
+        table.appendChild(tr);
+      }
+      body.appendChild(table);
+      body.appendChild(el('p', null, 'Marks go straight into your draft Work Plan, staged \u2014 awaiting your approval in Management.'));
+      var back = el('div', { 'class': 'btnrow' });
+      back.appendChild(button('Back', 'btn primary', function () { state.controls = false; renderPause(); }));
+      body.appendChild(back);
+    } else {
+      byId('pauseTitle').textContent = 'Paused';
+      var row = el('div', { 'class': 'btnrow' });
+      var resume = button('Resume', 'btn primary', closePause);
+      row.appendChild(resume);
+      row.appendChild(button('Controls', 'btn', function () { state.controls = true; renderPause(); }));
+      row.appendChild(button('Return to Management', 'btn', returnToManagement));
+      body.appendChild(row);
+      window.setTimeout(function () { resume.focus(); }, 0);
+    }
+  }
+  function openPause() { state.paused = true; state.controls = false; renderHud(); }
+  function closePause() { state.paused = false; state.controls = false; renderHud(); byId('scene').focus(); }
+
+  // ------------------------------------------------------------------ flow control
+  function startWalk() {
+    if (!state.desktop) { byId('noDesk').hidden = false; byId('noDeskMark').focus(); return; }
+    var dlg = byId('openDlg');
+    byId('openTitle').textContent = state.flow === 'A' ? 'Opening Rack 1 in 3D\u2026' : 'Opening the woodland in 3D\u2026';
+    dlg.hidden = false;
+    byId('openCancel').focus();
+    state.opening = window.setTimeout(function () {
+      dlg.hidden = true;
+      state.screen = 'walk';
+      state.changes = {};
+      state.staged = {};
+      state.aim = null;
+      state.locked = false;
+      state.paused = false;
+      state.inspect = false;
+      state.welcome = true;
+      byId('welTitle').textContent = state.flow === 'A' ? 'Walking Rack 1 \u2014 Mark Mode' : 'Explore and Mark \u2014 Opening Walk';
+      byId('welText').textContent = 'Aim the dot at a trunk. C sprays a blue Crop Tree ring, H a white Habitat Tree triangle, X orange ' +
+        'felling slashes; Backspace or U clears. Each mark goes straight into your draft Work Plan, staged \u2014 awaiting your approval. ' +
+        'Press Esc and choose Return to Management when you are done.';
+      render();
+      buildScene();
+      paintAll();
+      renderHud();
+      byId('welStart').focus();
+    }, 1200);
+  }
+
+  function returnToManagement() {
+    state.paused = false;
+    state.screen = 'mgmt';
+    var rows = [], n = 0, verb;
+    for (var id in state.changes) {
+      if (!Object.prototype.hasOwnProperty.call(state.changes, id)) continue;
+      var ch = state.changes[id];
+      n++;
+      verb = !ch.after ? 'Removed ' + MARK_WORD[ch.before] : (ch.before ? MARK_WORD[ch.before] + ' \u2192 ' + MARK_WORD[ch.after] : MARK_WORD[ch.after]);
+      rows.push(treeName(id) + ' \u00B7 ' + verb);
+    }
+    var where = state.flow === 'A' ? 'Rack 1' : 'the woodland';
+    state.receipt = { title: 'Back from ' + where + ' \u2014 ' + n + (n === 1 ? ' mark' : ' marks') +
+      ' staged in your draft Work Plan, awaiting your approval.', rows: rows.length ? rows : ['No new marks.'] };
+    if (state.flow === 'B' && state.step === 'brief') {
+      state.step = 'b-review';
+      state.planOpen = true;
+    } else {
+      checkGate();
+      if (state.step === 'walk-review') state.planOpen = true;
+    }
+    render();
+    byId('walkBtn').focus();
+  }
+
+  function checkGate() {
+    if (state.step === 'walk-mark' && sinceBaseline().complete) setStep('walk-review', true);
+    else if (state.step === 'b-fallback' && sinceBaseline().complete) setStep('b-review', true);
+  }
+  function setStep(step, quiet) {
+    state.step = step;
+    state.how = false;
+    state.why = false;
+    if (step !== 'walk-mark' && step !== 'b-fallback') state.overhead = false;
+    if (!quiet) render();
+  }
+
+  function render() {
+    var frame = byId('frame');
+    frame.className = state.res === '720' ? 'r720' : 'r1080';
+    byId('scrMgmt').className = 'screen' + (state.screen === 'mgmt' ? ' on' : '');
+    byId('scrWalk').className = 'screen' + (state.screen === 'walk' ? ' on' : '');
+    byId('flowA').setAttribute('aria-pressed', String(state.flow === 'A'));
+    byId('flowB').setAttribute('aria-pressed', String(state.flow === 'B'));
+    byId('res1080').setAttribute('aria-pressed', String(state.res === '1080'));
+    byId('res720').setAttribute('aria-pressed', String(state.res === '720'));
+    byId('desktop').checked = state.desktop;
+    if (state.screen === 'mgmt') {
+      renderTopbar();
+      renderMap();
+      renderSide();
+      renderPlan();
+      renderReceipt();
+      byId('briefText').textContent = 'Follow this 0.16-hectare Sitka spruce plantation for 50 years in five stages. In Flow B your ' +
+        'opening walk is interactive: spray a Crop Tree, a Habitat Tree and two rivals before learning the map tools.';
+    } else {
+      renderHud();
+    }
+    fit();
+  }
+
+  function fit() {
+    var frame = byId('frame'), scaler = byId('scaler');
+    var w = state.res === '720' ? 1280 : 1920, h = state.res === '720' ? 720 : 1080;
+    var availW = Math.max(320, window.innerWidth - 20);
+    var availH = Math.max(240, window.innerHeight - byId('chrome').offsetHeight - 24);
+    var scale = Math.min(availW / w, availH / h, 1);
+    frame.style.transform = 'scale(' + scale + ')';
+    scaler.style.width = (w * scale) + 'px';
+    scaler.style.height = (h * scale) + 'px';
+    state.scale = scale;
+  }
+
+  function restart() {
+    if (state && state.opening) window.clearTimeout(state.opening);
+    byId('openDlg').hidden = true;
+    byId('noDesk').hidden = true;
+    byId('briefing').hidden = true;
+    state = freshState();
+    if (state.flow === 'B') byId('briefing').hidden = false;
+    render();
+  }
+
+  // ------------------------------------------------------------------ wiring
+  function wire() {
+    byId('flowA').addEventListener('click', function () { state.flow = 'A'; restart(); });
+    byId('flowB').addEventListener('click', function () { state.flow = 'B'; restart(); });
+    byId('res1080').addEventListener('click', function () { state.res = '1080'; render(); });
+    byId('res720').addEventListener('click', function () { state.res = '720'; render(); });
+    byId('desktop').addEventListener('change', function (e) { state.desktop = e.target.checked; render(); });
+    byId('restart').addEventListener('click', restart);
+    byId('walkBtn').addEventListener('click', function () {
+      if (state.step === 'brief') { byId('briefing').hidden = false; return; }
+      startWalk();
+    });
+    byId('planBtn').addEventListener('click', function () { state.planOpen = !state.planOpen; state.mgmtNote = null; render(); });
+    byId('openCancel').addEventListener('click', function () {
+      window.clearTimeout(state.opening);
+      byId('openDlg').hidden = true;
+      state.receipt = { title: '3D walk cancelled \u2014 nothing changed.', rows: ['You can start the walk again or mark in Overhead.'] };
+      render();
+    });
+    byId('noDeskClose').addEventListener('click', function () { byId('noDesk').hidden = true; });
+    byId('noDeskMark').addEventListener('click', function () {
+      byId('noDesk').hidden = true;
+      if (state.flow === 'B' && state.step === 'brief') setStep('b-fallback', true);
+      state.overhead = true;
+      render();
+    });
+    byId('beginBtn').addEventListener('click', function () {
+      byId('briefing').hidden = true;
+      if (state.desktop) startWalk();
+      else { setStep('b-fallback', true); state.overhead = true; render(); }
+    });
+    byId('welStart').addEventListener('click', function () { state.welcome = false; renderHud(); byId('scene').focus(); });
+    var scene = byId('scene');
+    scene.setAttribute('tabindex', '0');
+    scene.addEventListener('click', function () { state.locked = false; setAim(null); });
+    byId('scrWalk').addEventListener('mousemove', function (e) {
+      var rect = byId('frame').getBoundingClientRect();
+      state.mouse = { x: (e.clientX - rect.left) / state.scale, y: (e.clientY - rect.top) / state.scale };
+      var ret = byId('reticle');
+      ret.hidden = false;
+      ret.style.left = state.mouse.x + 'px';
+      ret.style.top = state.mouse.y + 'px';
+    });
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', fit);
+  }
+
+  function cycleAim(dir) {
+    var order = TREES.slice().sort(function (a, z) { return a.sx - z.sx; });
+    var idx = -1;
+    for (var i = 0; i < order.length; i++) if (order[i].id === state.aim) idx = i;
+    idx = (idx + dir + order.length) % order.length;
+    state.locked = true;
+    setAim(order[idx].id);
+  }
+
+  function onKey(e) {
+    var key = e.key;
+    if (state.screen === 'mgmt') {
+      if (key === 'R' && e.shiftKey) { state.planOpen = !state.planOpen; render(); e.preventDefault(); }
+      return;
+    }
+    if (state.welcome) {
+      if (key === 'Enter' || key === 'Escape' || key === ' ') { state.welcome = false; renderHud(); e.preventDefault(); }
+      return;
+    }
+    if (key === 'Escape' || key === 'F10') {
+      e.preventDefault();
+      if (state.paused) closePause(); else openPause();
+      return;
+    }
+    if (state.paused) return;
+    var lower = key.length === 1 ? key.toLowerCase() : key;
+    if (lower === 'c') press('CropTree');
+    else if (lower === 'h') press('HabitatTree');
+    else if (lower === 'x') press('PendingFell');
+    else if (lower === 'u' || key === 'Backspace') { e.preventDefault(); press('ClearMark'); }
+    else if (lower === 'e') { state.inspect = !state.inspect; renderHud(); }
+    else if (key === 'Tab') { e.preventDefault(); state.collapsed = !state.collapsed; renderHud(); }
+    else if (key === 'ArrowRight') { e.preventDefault(); cycleAim(1); }
+    else if (key === 'ArrowLeft') { e.preventDefault(); cycleAim(-1); }
+  }
+
+  state = null;
+  state = freshState();
+  wire();
+  render();
+  window.__ccfStoryboard = { state: function () { return state; }, press: press, setAim: setAim, startWalk: startWalk,
+    returnToManagement: returnToManagement, restart: restart };
+})();
+</script>
+</body>
+</html>
