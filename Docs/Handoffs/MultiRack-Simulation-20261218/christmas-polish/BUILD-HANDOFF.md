@@ -8,6 +8,7 @@ Branch `feat/multi-2d-christmas-polish-20261218` starts at `300d6796ea990a0dd991
 - The Stage 1 mark note describes straight rivals close to the Crop Tree's size or a little smaller. The player checks shields and stem form before choosing the crown that crowds the retained crown most. Only the first paragraph changed in the lesson module.
 - Core now owns the Working Mixed Forest display rule. A clean living neighbour at least 1.10 times as thick within 3 m still suppresses a suggestion, including across racks and when the neighbour is also a candidate. Class C, an actual defect, Habitat candidacy and a Habitat mark each disqualify that neighbour as a suppressor. Clean stems carry the explicit Straight bole note. Habitat exclusions and the underlying selection and Quick-Mark logic are unchanged.
 - The 3.2 m association with a larger neighbour is marked as gameplay calibration and tested on both sides. A separate hand-picked fixture asserts literal IDs. No extra candidate spacing rule was introduced.
+- The save concurrency check NB1c passed in preparation but failed on a repeat run. It read a generation under the slot lock, then wrote unrelated fixture generations. Which writer ran first changed the result. The test now encodes the generation it reads, waits for both writers, checks consecutive numbers and reads the final slot back. No save implementation or fixture changed.
 
 ## Measurements
 
