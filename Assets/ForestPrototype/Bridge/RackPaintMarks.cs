@@ -16,8 +16,63 @@ internal sealed class RackPaintMarks
     readonly Dictionary<string, Material> paints = new();
     readonly HashSet<string> reportedFailures = new();
 
-    // Imported models discard their CPU copy. Read each shared bark surface
-    // once, on first use, without changing import settings for the whole forest.
+    // Imported models discard their CPU copy. Read one bark surface back from
+    // the GPU without changing import settings for the whole forest.
+    internal static (Vector3[] points, int[] indices) Read(Mesh mesh, int part)
+    {
+        if (!mesh.HasVertexAttribute(VertexAttribute.Position) ||
+            mesh.GetVertexAttributeFormat(VertexAttribute.Position) != VertexAttributeFormat.Float32 ||
+            mesh.GetVertexAttributeDimension(VertexAttribute.Position) < 3)
+            throw new InvalidOperationException("Bark needs Float32 XYZ positions.");
+        int stream = mesh.GetVertexAttributeStream(VertexAttribute.Position);
+        int stride = mesh.GetVertexBufferStride(stream);
+        int offset = mesh.GetVertexAttributeOffset(VertexAttribute.Position);
+        if (stride % sizeof(float) != 0 || offset % sizeof(float) != 0 ||
+            offset < 0 || offset + 3 * sizeof(float) > stride)
+            throw new InvalidOperationException("Unsupported bark vertex layout.");
+        stride /= sizeof(float);
+        offset /= sizeof(float);
+        if (part >= mesh.subMeshCount || mesh.GetTopology(part) != MeshTopology.Triangles)
+            throw new InvalidOperationException("Missing bark triangles.");
+        using var vertices = mesh.GetVertexBuffer(stream);
+        using var triangles = mesh.GetIndexBuffer();
+        var positions = AsyncGPUReadback.Request(vertices);
+        var faces = AsyncGPUReadback.Request(triangles);
+        positions.WaitForCompletion();
+        faces.WaitForCompletion();
+        if (positions.hasError || faces.hasError)
+            throw new InvalidOperationException("Bark GPU readback failed.");
+        var data = positions.GetData<float>();
+        var points = new Vector3[mesh.vertexCount];
+        for (int i = 0; i < points.Length; i++)
+        {
+            int start = i * stride + offset;
+            points[i] = new Vector3(data[start], data[start + 1], data[start + 2]);
+        }
+
+        var section = mesh.GetSubMesh(part);
+        var indices = new int[section.indexCount];
+        var small = faces.GetData<ushort>();
+        var large = faces.GetData<int>();
+        for (int i = 0; i < indices.Length; i++)
+        {
+            int index = section.indexStart + i;
+            indices[i] = section.baseVertex + (mesh.indexFormat == IndexFormat.UInt16 ? small[index] : large[index]);
+        }
+        return (points, indices);
+    }
+
+    // Match Spruce.shader FitStem: the stem fit narrows the trunk near its axis.
+    internal static Vector3 FitStem(Vector3 p, float fit)
+    {
+        float scale = Mathf.SmoothStep(fit, 1, (new Vector2(p.x, p.z).magnitude - .35f) / .8f);
+        return new Vector3(p.x * scale, p.y, p.z * scale);
+    }
+
+    // The highest band centre a trunk piece of this height can carry.
+    internal static float HighestMark(float trunkTop) => trunkTop - PatchHeight / 2 - TopClearance;
+
+    // Each shared bark surface is read once, on first use.
     sealed class Bark
     {
         public readonly Vector3[] points;
@@ -26,45 +81,7 @@ internal sealed class RackPaintMarks
 
         public Bark(Mesh mesh, int part, bool broadleaf)
         {
-            if (!mesh.HasVertexAttribute(VertexAttribute.Position) ||
-                mesh.GetVertexAttributeFormat(VertexAttribute.Position) != VertexAttributeFormat.Float32 ||
-                mesh.GetVertexAttributeDimension(VertexAttribute.Position) < 3)
-                throw new InvalidOperationException("Bark needs Float32 XYZ positions.");
-            int stream = mesh.GetVertexAttributeStream(VertexAttribute.Position);
-            int stride = mesh.GetVertexBufferStride(stream);
-            int offset = mesh.GetVertexAttributeOffset(VertexAttribute.Position);
-            if (stride % sizeof(float) != 0 || offset % sizeof(float) != 0 ||
-                offset < 0 || offset + 3 * sizeof(float) > stride)
-                throw new InvalidOperationException("Unsupported bark vertex layout.");
-            stride /= sizeof(float);
-            offset /= sizeof(float);
-            if (part >= mesh.subMeshCount || mesh.GetTopology(part) != MeshTopology.Triangles)
-                throw new InvalidOperationException("Missing bark triangles.");
-            using var vertices = mesh.GetVertexBuffer(stream);
-            using var triangles = mesh.GetIndexBuffer();
-            var positions = AsyncGPUReadback.Request(vertices);
-            var faces = AsyncGPUReadback.Request(triangles);
-            positions.WaitForCompletion();
-            faces.WaitForCompletion();
-            if (positions.hasError || faces.hasError)
-                throw new InvalidOperationException("Bark GPU readback failed.");
-            var data = positions.GetData<float>();
-            points = new Vector3[mesh.vertexCount];
-            for (int i = 0; i < points.Length; i++)
-            {
-                int start = i * stride + offset;
-                points[i] = new Vector3(data[start], data[start + 1], data[start + 2]);
-            }
-
-            var section = mesh.GetSubMesh(part);
-            indices = new int[section.indexCount];
-            var small = faces.GetData<ushort>();
-            var large = faces.GetData<int>();
-            for (int i = 0; i < indices.Length; i++)
-            {
-                int index = section.indexStart + i;
-                indices[i] = section.baseVertex + (mesh.indexFormat == IndexFormat.UInt16 ? small[index] : large[index]);
-            }
+            (points, indices) = Read(mesh, part);
             this.broadleaf = broadleaf;
             if (broadleaf) indices = TrunkOnly();
         }
@@ -210,14 +227,8 @@ internal sealed class RackPaintMarks
 
     static Mesh Patch(Bark bark, Matrix4x4 toStem, float fit, float height, int repeats, bool slash)
     {
-        // Match Spruce.shader FitStem before applying the model's yaw and scale.
-        Vector3 Fitted(int index)
-        {
-            Vector3 p = bark.points[index];
-            float radius = new Vector2(p.x, p.z).magnitude;
-            float scale = Mathf.SmoothStep(fit, 1, (radius - .35f) / .8f);
-            return toStem.MultiplyPoint3x4(new Vector3(p.x * scale, p.y, p.z * scale));
-        }
+        // Fit the stem as the shader does, then apply the model's yaw and scale.
+        Vector3 Fitted(int index) => toStem.MultiplyPoint3x4(FitStem(bark.points[index], fit));
 
         // Low-crowned oaks end the trunk piece just under the crown base, where
         // the limbs continue inside the crown model (Oak_wolf at 1.97 m before
@@ -225,7 +236,7 @@ internal sealed class RackPaintMarks
         // losing the mark. Taller trunks keep the requested height.
         float top = float.NegativeInfinity;
         foreach (int index in bark.indices) top = Mathf.Max(top, Fitted(index).y);
-        height = Mathf.Min(height, top - PatchHeight / 2 - TopClearance);
+        height = Mathf.Min(height, HighestMark(top));
         if (height < LowestMark) return null;
 
         var vertices = new List<Vector3>();

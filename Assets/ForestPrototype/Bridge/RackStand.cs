@@ -148,14 +148,18 @@ internal sealed class RackStand
         }
         else if (RackBroadleafForms.Shows(stem.species, stem.id))
         {
-            var tree = RackBroadleafForms.Create(stem.id, stem.species, stem.root, habitat, crop, out stem.form);
+            var tree = RackBroadleafForms.Create(stem.id, stem.species, stem.height, stem.root, habitat, crop,
+                out stem.form);
             tree.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
-            // Swept and forked stems leave the soil pivot's axis. Centre the
-            // aiming capsule on the visible bark at eye height.
-            var style = new MaterialPropertyBlock();
-            tree.parts[0].GetPropertyBlock(style);
-            var bark = tree.GetComponent<RackBroadleafStem>().Centre(1.5f, style.GetVector("_TreeData").x);
-            trunk.center = new Vector3(bark.x, trunk.center.y, bark.z);
+            // Swept, forked and thin young stems leave the soil pivot's axis, so
+            // aim at (and walk into) the visible trunk rather than a vertical capsule.
+            var bark = tree.GetComponent<RackBroadleafStem>().TrunkCollider();
+            if (bark)
+            {
+                stems.Remove(trunk);
+                Object.Destroy(trunk);
+                stems.Add(bark, stem);
+            }
         }
         else
         {

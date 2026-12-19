@@ -14,6 +14,14 @@ internal static class RackBroadleafForms
     static readonly (string form, int share)[] Unmarked = {
         ("CropA", 30), ("CropB", 25), ("Forked", 17), ("Swept", 16), ("Wolf", 12) };
 
+    // An unmarked stem only takes a form whose trunk, scaled to this stem, can
+    // carry a later Crop, Fell or Habitat band at least this high. A wolf oak's
+    // trunk ends just under its low crown, so an oak below about 8.5 m cannot
+    // be a wolf (natural regeneration joins the walk at about 3.5 m) and takes
+    // the next form in the list instead. Crop and Habitat forms follow the
+    // management role; at 3.5 m their bands still sit 1 m up or higher.
+    const float ReadableMark = .9f;
+
     static readonly Dictionary<string, WoodlandSpruce> prefabs = new();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -23,33 +31,49 @@ internal static class RackBroadleafForms
     public static bool Shows(string species, string id) =>
         (species == "sessile-oak" || species == "beech") && !id.StartsWith("PL-", StringComparison.Ordinal);
 
-    static string Pick(bool oak, string id, bool habitatTree, bool cropTree)
+    static WoodlandSpruce Prefab(string form)
     {
-        // A separate hash from the yaw and tone, so the form does not follow them.
-        uint hash = WoodlandSpruce.Variation(id + "/form");
-        bool other = ((hash >> 16) & 1) == 1;
-        if (habitatTree) return other ? "HabitatBroken" : oak ? "HabitatCavity" : "HabitatRotFungi";
-        if (cropTree) return other ? "CropB" : "CropA";
-        int bucket = (int)(hash % 100u);
-        foreach (var (form, share) in Unmarked)
-        {
-            if (bucket < share) return form;
-            bucket -= share;
-        }
-        return "CropA";
-    }
-
-    public static WoodlandSpruce Create(string id, string species, Transform parent, bool habitatTree, bool cropTree,
-        out string form)
-    {
-        string prefix = species == "sessile-oak" ? "Oak" : "Beech";
-        form = prefix + Pick(prefix == "Oak", id, habitatTree, cropTree);
         if (!prefabs.TryGetValue(form, out WoodlandSpruce prefab))
         {
             prefab = Resources.Load<GameObject>("OakBeechP5/" + form).GetComponent<WoodlandSpruce>();
             prefabs.Add(form, prefab);
         }
-        var instance = Object.Instantiate(prefab, parent, false);
+        return prefab;
+    }
+
+    // Model heights scale with the stem (WoodlandSpruce.Fit), so the trunk
+    // piece's top scales by height / sourceHeight.
+    static bool Readable(string form, float height)
+    {
+        var prefab = Prefab(form);
+        float top = prefab.transform.Find("Trunk").GetComponent<MeshFilter>().sharedMesh.bounds.max.y;
+        return RackPaintMarks.HighestMark(top * height / prefab.sourceHeight) >= ReadableMark;
+    }
+
+    static string Pick(string prefix, string id, float height, bool habitatTree, bool cropTree)
+    {
+        bool oak = prefix == "Oak";
+        // A separate hash from the yaw and tone, so the form does not follow them.
+        uint hash = WoodlandSpruce.Variation(id + "/form");
+        bool other = ((hash >> 16) & 1) == 1;
+        if (habitatTree) return other ? "HabitatBroken" : oak ? "HabitatCavity" : "HabitatRotFungi";
+        if (cropTree) return other ? "CropB" : "CropA";
+        int bucket = (int)(hash % 100u), first = 0;
+        while (bucket >= Unmarked[first].share) bucket -= Unmarked[first++].share;
+        for (int i = 0; i < Unmarked.Length; i++)
+        {
+            string form = Unmarked[(first + i) % Unmarked.Length].form;
+            if (Readable(prefix + form, height)) return form;
+        }
+        return "CropA";
+    }
+
+    public static WoodlandSpruce Create(string id, string species, float height, Transform parent, bool habitatTree,
+        bool cropTree, out string form)
+    {
+        string prefix = species == "sessile-oak" ? "Oak" : "Beech";
+        form = prefix + Pick(prefix, id, height, habitatTree, cropTree);
+        var instance = Object.Instantiate(Prefab(form), parent, false);
         // The same per-tree yaw as the Sitka forms.
         float turn = ((WoodlandSpruce.Variation(id) >> 8) & 255) / 255f;
         instance.transform.localRotation = Quaternion.Euler(0, turn * 360f, 0);
