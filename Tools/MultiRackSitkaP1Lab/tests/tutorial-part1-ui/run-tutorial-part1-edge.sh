@@ -12,7 +12,7 @@ node_win="${NODE_WIN:-/mnt/c/Program Files/nodejs/node.exe}"
 ui_dll="${UI_DLL:-$p1_root/src/Ui/bin/Release/net8.0/sitkap1-ui.dll}"
 fixture_name="p1d-30m-sitka-adult-v1.sitkap1fx.json"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-evidence="${1:-/mnt/c/Users/hp/AppData/Local/Temp/ccf-tutorial-part1-edge-$stamp}"
+evidence="${1:-/mnt/c/Users/$USER/AppData/Local/Temp/ccf-tutorial-part1-edge-$stamp}"
 shift || true
 modes=("$@")
 [[ ${#modes[@]} -gt 0 ]] || modes=(group1 group2 group3 group4)

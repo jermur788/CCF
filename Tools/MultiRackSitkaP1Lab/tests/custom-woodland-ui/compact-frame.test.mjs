@@ -13,7 +13,8 @@
 // to allocate two billion values (it would exhaust memory instead of failing an assertion).
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
 
 const negativeControl = process.env.CWB_NEGATIVE_CONTROL === '1';
 const multiRoot = process.env.CWB_MULTI_ROOT
@@ -980,7 +981,7 @@ await check('CWB-R5-C19 Spot Clear: a refused replacement frame keeps the Spot C
 
 // The Cycle 4 reviewer's 270 captured valid frames (MA-1, MA-1 Mixed, custom 2-5 lanes, Money On/Off, Years 0-8, plain
 // and natively compact). Every one must still be accepted by the stricter schema; NOT RUN when the captures are absent.
-const matrixDir = process.env.CWB_MATRIX_DIR || '/home/jer/.ccf-orch/evidence/custom-woodland-part2-delta-review4-20261130';
+const matrixDir = process.env.CWB_MATRIX_DIR || join(homedir(), '.ccf-orch/evidence/custom-woodland-part2-delta-review4-20261130');
 const { existsSync, readdirSync, readFileSync } = await import('node:fs');
 const matrixFiles = existsSync(matrixDir)
   ? readdirSync(matrixDir).filter((file) => /^matrix-.*(-view|lanes-\d-\d)\.json$/.test(file)).sort() : [];

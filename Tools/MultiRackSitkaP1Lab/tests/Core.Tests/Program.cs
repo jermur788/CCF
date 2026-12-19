@@ -189,8 +189,8 @@ T.Add("derived: altered bytes, wrong IDs and original IDs refused", () =>
 T.Add("original: trust records match pinned P0 blobs and P0's own snapshot hash (not MANIFEST.sha256)", () =>
 {
     // #662: exactly the four individually approved records are Accepted, citing the #661 review and the #641 verdict.
-    const string Review661 = "https://github.com/jermur788/CCF/blob/review/multi-p1-661-four-record-trust-evidence-20261116-v1/Docs/Handoffs/MultiRack-Simulation-20261116/Multi-2D-SITKA-P1-661-FOUR-RECORD-TRUST-EVIDENCE-INDEPENDENT-REVIEW-RESULT-20261116.md";
-    const string Verdict641 = "https://github.com/jermur788/CCF/blob/docs/multi-p1-641-661-manager-acceptance-and-662-dispatch-20261117-v1/Docs/Handoffs/MultiRack-Simulation-20261116/Multi-2D-SITKA-P1-641-661-FOUR-RECORD-MANAGER-VERDICT-20261117.md";
+    const string Review661 = "Docs/Handoffs/MultiRack-Simulation-20261116/Multi-2D-SITKA-P1-661-FOUR-RECORD-TRUST-EVIDENCE-INDEPENDENT-REVIEW-RESULT-20261116.md@review/multi-p1-661-four-record-trust-evidence-20261116-v1";
+    const string Verdict641 = "Docs/Handoffs/MultiRack-Simulation-20261116/Multi-2D-SITKA-P1-641-661-FOUR-RECORD-MANAGER-VERDICT-20261117.md@docs/multi-p1-641-661-manager-acceptance-and-662-dispatch-20261117-v1";
     foreach (var r in OriginalTrustTable.Records)
     {
         var blob = Fx.Git(repoRoot, $"cat-file blob {OriginalTrustTable.P0QualifiedCommit}:Tools/MultiRackSitkaLab/fixtures/synthetic/{r.FileName}");
@@ -205,6 +205,13 @@ T.Add("original: trust records match pinned P0 blobs and P0's own snapshot hash 
     T.Eq(ReviewStatus.Accepted, derivedRec.Status, "derived status");
     T.Eq(Review661, derivedRec.ReviewRef, "derived review ref");
     T.Eq(Verdict641, derivedRec.ManagerAcceptanceRef, "derived manager ref");
+    // Digests over the repository-internal references (no host or account in any cited string).
+    T.Eq("06dfa0040bf8d7a7862a35bbd3ccc1212ca622c260ebd61fabf930c099f99132", OriginalTrustTable.Digest(), "original trust table digest");
+    T.Eq("39be896fea20e6e0caaef887e36340023d686842d7aa70f9cb543489ed69aea8", DerivedCatalog.Digest(), "derived catalog digest");
+    foreach (var cited in OriginalTrustTable.Records.SelectMany(r => new[] { r.ReviewRef, r.ManagerAcceptanceRef })
+                 .Concat(new[] { derivedRec.ReviewRef, derivedRec.ManagerAcceptanceRef }))
+        T.True(cited is not null && !cited.Contains("://") && cited.StartsWith("Docs/Handoffs/", StringComparison.Ordinal),
+            "trust reference is repository-internal: " + cited);
     T.Eq(OriginalTrustTable.P0QualifiedTree, Encoding.ASCII.GetString(Fx.Git(repoRoot, "rev-parse HEAD:Tools/MultiRackSitkaLab")).Trim(), "P0 tree at HEAD");
 });
 T.Add("original: pending trust refuses real inspection before opening any file; accepted record inspects", () =>

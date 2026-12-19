@@ -21,7 +21,7 @@ What it embeds (one block, decoded once per page with atob / Image; no fetch, no
 Cones and twigs are not embedded (sub-pixel at stand scale; see NOT_EMBEDDED).
 
 Usage (WSL/Linux python3):
-  python3 -I pack-ground.py --exports /mnt/c/Users/hp/CCF-Asset-Workshop/Sitka-Ground-Litter-20261203/exports
+  python3 -I pack-ground.py --exports <workshop>/Sitka-Ground-Litter-20261203/exports
   python3 -I pack-ground.py --exports <dir> --check     # verify geometry.js / ground-provenance.json are reproducible
 """
 import argparse

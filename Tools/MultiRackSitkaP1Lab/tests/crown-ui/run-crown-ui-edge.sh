@@ -11,7 +11,7 @@ dotnet_bin="${DOTNET:-$HOME/.dotnet/dotnet}"
 node_win="${NODE_WIN:-/mnt/c/Program Files/nodejs/node.exe}"
 ui_dll="$p1_root/src/Ui/bin/Debug/net8.0/sitkap1-ui.dll"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-evidence="${1:-/mnt/c/Users/hp/AppData/Local/Temp/ccf-crownui-edge-$stamp}"
+evidence="${1:-/mnt/c/Users/$USER/AppData/Local/Temp/ccf-crownui-edge-$stamp}"
 
 [[ -x "$dotnet_bin" ]] || { echo "STOP: $dotnet_bin is not executable (set DOTNET)" >&2; exit 2; }
 [[ -x "$node_win" ]] || { echo "STOP: Windows node not found at $node_win (set NODE_WIN)" >&2; exit 2; }
