@@ -2121,6 +2121,17 @@ export function decodeHedgerowPayload() {
   return decodedHedgerowPayload;
 }
 
+let decodedSitkaFormsPayload = null;
+
+// The eight owner-approved Sitka spruce display forms (generated SITKAFORMS block, view25d/assets/pack-sitka-forms.py): one
+// LOD0 model per form and one shared bark / needle texture set. A separate optional pack: the TREES block (Pass 7) stays byte-
+// identical and remains the fallback when this pack is missing or fails.
+export function decodeSitkaFormsPayload() {
+  if (decodedSitkaFormsPayload) return decodedSitkaFormsPayload;
+  decodedSitkaFormsPayload = decodeModelPayload(SITKAFORMS_PAYLOAD_META, SITKAFORMS_PAYLOAD_MESH, SITKAFORMS_PAYLOAD_TEXTURES);
+  return decodedSitkaFormsPayload;
+}
+
 // The surrounding hedges use the same oak and beech models as the stand.
 export function standPacks(frame) {
   const names = new Set(['sessile-oak', 'beech', 'hedgerow', 'hedgebank', 'ground', 'asset', 'pathroad']);
@@ -2130,7 +2141,10 @@ export function standPacks(frame) {
       if (item.status === 'Felled' || item.status === 'NaturalDead') names.add('deadwood');
       else {
         const species = canonicalSpeciesId(item.speciesId);
-        if (species === SITKA_SPECIES_ID) names.add(species);
+        if (species === SITKA_SPECIES_ID) {
+          names.add(species);
+          names.add('sitkaforms');
+        }
         if (species === PINE_SPECIES_ID) names.add('pine');
       }
     }
@@ -2150,6 +2164,7 @@ export function prepareStandPack(name) {
     hedgebank: [HEDGEBANK_PAYLOAD_TEXTURES, decodeHedgebankPayload],
     deadwood: [DEADWOOD_PAYLOAD_TEXTURES, decodeDeadwoodPayload],
     regen: [REGEN_PAYLOAD_TEXTURES, decodeRegenPayload],
+    sitkaforms: [SITKAFORMS_PAYLOAD_TEXTURES, decodeSitkaFormsPayload],
   };
   if (name === 'pathroad') return loadPathsRoadPack();
   // The tree species share one view table. createAssetPrimitives unpacks it once all requested species are ready.
@@ -2427,6 +2442,14 @@ export function createAssetPrimitives() {
   } catch (err) {
     treesError = 'trees payload decode failed: ' + String(err && err.message ? err.message : err);
   }
+  // The eight Sitka display forms (SITKAFORMS block): optional. Missing or failed, living Sitka keeps the Pass 7 models.
+  let formsData = null;
+  let formsError = null;
+  try {
+    if (hasPack('sitkaforms')) formsData = decodeSitkaFormsPayload();
+  } catch (err) {
+    formsError = 'sitka forms payload decode failed: ' + String(err && err.message ? err.message : err);
+  }
   // TREES texture key -> the other block's key it shares (never loaded under its own key).
   const treesShared = treesData
     ? Object.fromEntries(treesData.textureKeys.filter((k) => treesData.textureMeta[k].sharedWith).map((k) => [k, treesData.textureMeta[k].sharedWith]))
@@ -2434,6 +2457,7 @@ export function createAssetPrimitives() {
   const treesOwnKeys = treesData ? treesData.textureKeys.filter((k) => !treesShared[k]) : [];
   const textures = {}; // CORE (V2 + ground) and PINE textures by key
   const treesTextures = {}; // TREES textures by key (their own Texture objects; images under treesTextureCacheKey)
+  const formsTextures = {}; // SITKAFORMS textures by key (images under 'sitkaforms:' + key)
   function makeTextures(payload, keys, table) {
     if (!canDecodeImages) return;
     for (const key of keys) {
@@ -2447,6 +2471,7 @@ export function createAssetPrimitives() {
   if (pineData) makeTextures(pineData, pineData.textureKeys, textures);
   if (groundData) makeTextures(groundData, groundData.textureKeys, textures);
   makeTextures(treesData, treesOwnKeys, treesTextures);
+  if (formsData) makeTextures(formsData, formsData.textureKeys, formsTextures);
   const ground = groundData ? createGroundAssets(groundData, textures) : null;
 
   // V2 materials of the three TREES species (CORE textures only): the per-species bark without vertex colours used by the V2
@@ -2562,12 +2587,35 @@ export function createAssetPrimitives() {
     pineFoliage.name = 'asset-' + PINE_SPECIES_ID + '-foliage';
   }
   if (pineData) addPineMaterials();
+  // Sitka display form materials, one per packed material key, shared by all eight forms: bark (stem), deadwood (dead lower
+  // whorls), fracture (broken top / habitat wound; no colour map), branch (crown boughs) and the needle cut-out (MASK at the
+  // packed alphaCutoff, double-sided). Every one multiplies the packed COLOR_0 tint (vertexColors) and the per-instance colour.
+  const formsMaterials = {};
+  let formsFoliage = null;
+  function addFormsMaterials() {
+    for (const [key, p] of Object.entries(SITKAFORMS_PAYLOAD_META.materials)) {
+      const cutout = p.alpha === 'MASK';
+      const m = new MeshLambertMaterial({ color: 0xffffff, map: (p.map && formsTextures[p.map]) || null,
+        normalMap: (p.normal && formsTextures[p.normal]) || null, vertexColors: true,
+        ...(cutout ? { alphaTest: p.alphaCutoff, transparent: false, depthWrite: true, depthTest: true } : {}),
+        side: p.doubleSided ? DoubleSide : FrontSide });
+      m.normalScale = new Vector2(p.normalScale, p.normalScale);
+      const balance = SITKA_FORMS_DAYLIGHT_BALANCE[cutout ? 'foliage' : 'wood'];
+      m.color.setRGB(p.colorFactor[0] * balance[0], p.colorFactor[1] * balance[1], p.colorFactor[2] * balance[2]);
+      m.userData.baseAlphaTest = cutout ? p.alphaCutoff : 0;
+      m.userData.textureKey = p.map || null;
+      m.name = 'asset-' + SITKA_SPECIES_ID + '-' + key; // asset-sitka-spruce-sitkaforms-<part>
+      formsMaterials[key] = m;
+      if (cutout) formsFoliage = m;
+    }
+  }
+  if (formsData) addFormsMaterials();
   // MG-06 crown-opacity list: every alpha cut-out crown material a living asset tree can draw with (realistic and V2-fallback
   // foliage, any impostor material, and pine foliage).
   const crownCutoutMaterials = () => [...Object.values(treesFoliageMaterials), ...treesImpostorMaterials, ...Object.values(v2FoliageMaterials),
-    ...(pineFoliage ? [pineFoliage] : [])];
+    ...(pineFoliage ? [pineFoliage] : []), ...(formsFoliage ? [formsFoliage] : [])];
   const allMaterials = () => [...Object.values(barkMaterials), ...Object.values(v2FoliageMaterials), ...Object.values(treesMaterials),
-    ...pineMaterials, ...(pineFoliage ? [pineFoliage] : []), cutEndMaterial];
+    ...pineMaterials, ...(pineFoliage ? [pineFoliage] : []), cutEndMaterial, ...Object.values(formsMaterials)];
 
   const geometryCache = new Map();
   const geometryFor = (p) => {
@@ -2640,6 +2688,50 @@ export function createAssetPrimitives() {
   }
   if (pineData) addModels(pineData, models);
   if (treesData) addModels(treesData, treesModels);
+  // Sitka display form models (key sitka-spruce:form:<Form>, variant form:<Form>). Their geometries live in their own cache:
+  // the payload view indices of different blocks overlap. Every primitive carries the one FitStem morph target.
+  const formsGeometries = new Map();
+  const formsModels = {};
+  function addFormsModels() {
+    for (const [key, model] of Object.entries(formsData.models)) {
+      formsModels[key] = Object.freeze({
+        key,
+        kind: model.kind,
+        speciesId: model.speciesId,
+        variant: model.variant,
+        lod: model.lod,
+        growthForm: model.growthForm,
+        impostor: false,
+        source: model.source,
+        sourceSha256: model.sourceSha256 || null,
+        reference: model.reference,
+        stemJointM: 0,
+        triangles: model.triangles,
+        // Unity fit data of this form (source height / radius, stem diameter profile).
+        fit: SITKAFORMS_PAYLOAD_META.fit[model.growthForm],
+        primitives: Object.freeze(model.primitives.map((p, i) => {
+          let geometry = formsGeometries.get(p.geometryKey);
+          if (!geometry) {
+            geometry = new BufferGeometry();
+            geometry.setAttribute('position', new BufferAttribute(p.position, 3));
+            geometry.setAttribute('normal', new BufferAttribute(p.normal, 3, true));
+            geometry.setAttribute('uv', new BufferAttribute(p.uv, 2));
+            geometry.setAttribute('color', new BufferAttribute(p.color, 3));
+            geometry.setIndex(new BufferAttribute(p.index, 1));
+            addSitkaFormStemFit(geometry);
+            geometry.computeBoundingBox();
+            geometry.computeBoundingSphere();
+            geometry.name = 'sitka-form-geometry-' + formsGeometries.size;
+            formsGeometries.set(p.geometryKey, geometry);
+          }
+          const material = formsMaterials[p.material];
+          return Object.freeze({ index: i, node: p.node, texture: p.texture || p.material, impostor: false,
+            role: material === formsFoliage ? 'foliage' : 'bark', geometry, material, triangles: p.indexCount / 3 });
+        })),
+      });
+    }
+  }
+  if (formsData) addFormsModels();
   // V2 deadwood texture keys per V2 species (B1): exactly the textures its stump / snag / fallen-log materials sample (that
   // species' V2 bark + V2 bark normal and the shared cut end). Never a ground image and never another species' bark.
   const deadwoodTextureKeys = {};
@@ -2672,6 +2764,9 @@ export function createAssetPrimitives() {
   let pineState = !pineData ? (packFailure('pine')?.state || 'unavailable') : (canDecodeImages ? 'pending' : 'ready');
   let pineTextureError = packFailure('pine')?.error || null;
   let treesState = !treesData ? 'unavailable' : (canDecodeImages ? 'pending' : 'ready');
+  // SITKAFORMS texture group: 'pending' | 'ready' | 'failed' | 'unavailable'. Living Sitka draws the forms only once 'ready'.
+  let formsState = !formsData ? (packFailure('sitkaforms')?.state || 'unavailable') : (canDecodeImages ? 'pending' : 'ready');
+  let formsTextureError = packFailure('sitkaforms')?.error || formsError;
   let treesTextureError = null;
   let treesReadyAtMs = null;
   let coreSettled = !canDecodeImages;
@@ -2682,6 +2777,7 @@ export function createAssetPrimitives() {
   // Which table / cache namespace a group's keys use: CORE and PINE images under their texture key, TREES under its own.
   const treesSource = { table: treesTextures, cacheKey: treesTextureCacheKey, file: (key) => TREES_PAYLOAD_TEXTURES[key].file };
   const plainSource = { table: textures, cacheKey: (key) => key, file: () => undefined };
+  const formsSource = { table: formsTextures, cacheKey: (key) => 'sitkaforms:' + key, file: (key) => SITKAFORMS_PAYLOAD_TEXTURES[key].file };
   const attachImages = (keys, src) => {
     for (const key of keys) {
       const entry = assetImageCache.get(src.cacheKey(key));
@@ -2720,6 +2816,7 @@ export function createAssetPrimitives() {
   let coreWhen = Promise.resolve(true);
   let pineWhen = Promise.resolve(Boolean(pineData));
   let treesWhen = Promise.resolve(Boolean(treesData));
+  let formsWhen = Promise.resolve(Boolean(formsData));
   // V2 deadwood texture groups (B1), one per V2 species over deadwoodTextureKeys: a subset of CORE sharing its decoded images
   // (one decode per key), but settling on their own, so a slow, stalled or failed ground image (or another species' bark) never
   // holds or downgrades that species' V2 stumps, snags and fallen logs. State: 'pending' | 'ready' | 'failed' | 'none' (no V2
@@ -2758,14 +2855,22 @@ export function createAssetPrimitives() {
         () => { treesState = 'ready'; treesReadyAtMs = nowMs(); treesSettled = true; },
         (msg) => { treesState = 'failed'; treesTextureError = msg; treesSettled = true; });
     }
+    if (formsData) {
+      formsWhen = loadGroup(formsData.textureKeys, formsSource,
+        () => { formsState = 'ready'; },
+        (msg) => { formsState = 'failed'; formsTextureError = msg; });
+    }
   }
-  const whenReady = Promise.all([coreWhen, pineWhen, treesWhen, ...Object.values(deadwoodWhens)]).then(([coreOk, pineOk]) => !disposed && (coreOk || pineOk));
+  const whenReady = Promise.all([coreWhen, pineWhen, treesWhen, formsWhen, ...Object.values(deadwoodWhens)]).then(([coreOk, pineOk]) => !disposed && (coreOk || pineOk));
 
   // Living trees of the TREES species draw the realistic models while the TREES group is usable, else the V2 models. Each
   // species / art variant has exactly one model (LOD0); there is no level-of-detail argument.
   const treesUsable = () => Boolean(treesData) && treesState !== 'failed';
   const modelFor = (speciesId, variant) => {
     const key = assetTreeModelKey(speciesId, variant);
+    if (typeof variant === 'string' && variant.startsWith(SITKA_FORM_VARIANT_PREFIX)) {
+      return speciesId === SITKA_SPECIES_ID && formsState === 'ready' ? formsModels[speciesId + ':' + variant] || null : null;
+    }
     if (treesSpecies.has(speciesId) && treesUsable() && treesModels[key]) return treesModels[key];
     return models[key] || null;
   };
@@ -2783,6 +2888,9 @@ export function createAssetPrimitives() {
     if (pendingPacks.has(speciesId)) return 'hidden';
     if (disposed || !completeSpecies.has(speciesId)) return 'none';
     if (speciesId === PINE_SPECIES_ID) return pineState === 'ready' ? 'pine' : 'hidden';
+    // Sitka: the eight display forms once their pack is ready; Pass 7 (below) when the pack is missing or failed.
+    if (speciesId === SITKA_SPECIES_ID && (pendingPacks.has('sitkaforms') || formsState === 'pending')) return 'hidden';
+    if (speciesId === SITKA_SPECIES_ID && formsState === 'ready') return 'forms';
     if (treesSpecies.has(speciesId) && treesState === 'ready') return 'trees';
     if (treesSpecies.has(speciesId) && treesState === 'pending') return 'hidden';
     if (ready && !failed) return 'v2';
@@ -2792,6 +2900,7 @@ export function createAssetPrimitives() {
   // 'procedural' | 'none'.
   const sitkaDrawSource = () => {
     const s = livingDrawSource(SITKA_SPECIES_ID);
+    if (s === 'forms') return 'sitka-forms';
     return s === 'trees' ? (manifest.passLabel(SITKA_SPECIES_ID) || 'trees') : s === 'v2' ? 'v2-fallback' : s;
   };
   // Sessile oak in particular (diagnostics): the packed pass from the tree manifest ('pass5') | 'v2-fallback' | 'hidden' |
@@ -2806,6 +2915,20 @@ export function createAssetPrimitives() {
     const s = livingDrawSource(BEECH_SPECIES_ID);
     return s === 'trees' ? (manifest.passLabel(BEECH_SPECIES_ID) || 'trees') : s === 'v2' ? 'v2-fallback' : s;
   };
+  // The Sitka display forms pack: state, bytes, the per-form model (source FBX, pin, triangles, materials) and its textures.
+  const sitkaFormsDiagnostics = () => (formsData ? {
+    state: api.sitkaFormsState,
+    error: formsTextureError,
+    format: formsData.format,
+    source: formsData.source,
+    binaryBytes: formsData.binaryBytes,
+    decodeMs: formsData.decodeMs,
+    forms: Object.fromEntries(Object.values(formsModels).map((m) => [m.growthForm, { key: m.key, variant: m.variant, source: m.source,
+      sourceSha256: m.sourceSha256, triangles: m.triangles, reference: { ...m.reference }, materials: m.primitives.map((p) => p.material.name) }])),
+    uniqueGeometries: formsGeometries.size,
+    materials: Object.values(formsMaterials).map((m) => m.name),
+    textures: formsData.textureKeys.map((k) => ({ key: k, ...formsData.textureMeta[k], decoded: Boolean(formsTextures[k] && formsTextures[k].image) })),
+  } : { state: api.sitkaFormsState, error: formsTextureError });
   const textureDecoded = (key) => {
     if (treesShared[key]) return Boolean(textures[treesShared[key]] && textures[treesShared[key]].image);
     return Boolean(treesTextures[key] && treesTextures[key].image);
@@ -2816,13 +2939,14 @@ export function createAssetPrimitives() {
     get failed() { return failed; },
     get error() { return error; },
     // True once every readiness group has settled (ready or failed); the adapter waits on whenReady until then.
-    get settled() { return (coreSettled && pineSettled && treesSettled && deadwoodSettled()) || disposed; },
+    get settled() { return (coreSettled && pineSettled && treesSettled && formsState !== 'pending' && deadwoodSettled()) || disposed; },
     get pineState() { return pendingPacks.has('pine') ? 'pending' : pineState; },
     get treesState() { return treesState; },
-    // Whether the supplied models of one species may be drawn now (livingDrawSource 'trees' / 'v2' / 'pine').
+    get sitkaFormsState() { return pendingPacks.has('sitkaforms') ? 'pending' : formsState; },
+    // Whether the supplied models of one species may be drawn now (livingDrawSource 'forms' / 'trees' / 'v2' / 'pine').
     speciesReady(speciesId) {
       const s = livingDrawSource(speciesId);
-      return s === 'trees' || s === 'v2' || s === 'pine';
+      return s === 'forms' || s === 'trees' || s === 'v2' || s === 'pine';
     },
     livingDrawSource,
     sitkaDrawSource,
@@ -2845,6 +2969,22 @@ export function createAssetPrimitives() {
         return;
       }
 
+      if (name === 'sitkaforms') {
+        if (formsData) return;
+        const payload = decodeSitkaFormsPayload();
+        makeTextures(payload, payload.textureKeys, formsTextures);
+        for (const key of payload.textureKeys) loadAssetImage(formsSource.cacheKey(key), formsSource.file(key));
+        attachImages(payload.textureKeys, formsSource);
+        await upload(payload.textureKeys.map(key => formsTextures[key]));
+        if (disposed) return;
+        formsData = payload;
+        addFormsMaterials();
+        addFormsModels();
+        formsState = 'ready';
+        formsTextureError = null;
+        api.foliageMaterials = Object.freeze(crownCutoutMaterials());
+        return;
+      }
       const pine = name === 'pine';
       if (pine ? pineData : treesSpecies.has(name)) return;
       const payload = pine ? decodePinePayload() : decodeTreesPayload();
@@ -2883,6 +3023,7 @@ export function createAssetPrimitives() {
     whenCoreReady: coreWhen,
     whenTreesReady: treesWhen,
     whenPineReady: pineWhen,
+    whenSitkaFormsReady: formsWhen,
     get groundTexture() { return textures['forest-floor'] || null; },
     // Sitka floor + extraction rack pack (null when absent): ground tiles, scatter props, relief maps and rack strip.
     ground: ground ? ground.api : null,
@@ -2985,6 +3126,7 @@ export function createAssetPrimitives() {
             textures: treesData.textureKeys.filter((k) => k.startsWith(SITKA_SPECIES_ID + '-')).map((k) => ({ key: k, decoded: textureDecoded(k),
               group: treesShared[k] ? 'pine' : 'trees' })),
             v2FallbackTriangles: ASSET_TREE_VARIANTS.map((v) => (models[assetTreeModelKey(SITKA_SPECIES_ID, v)] ? models[assetTreeModelKey(SITKA_SPECIES_ID, v)].triangles : null)),
+            displayForms: sitkaFormsDiagnostics(),
           },
           // Sessile oak (Pass 5): what living oak draws now, the variant key -> growth form map (the art variants draw the
           // interior form; the open-grown variant comes from the tree manifest), every form's LOD0 model and the state of each
@@ -3014,7 +3156,7 @@ export function createAssetPrimitives() {
               variant: f.variant, reference: { ...f.reference }, model: formModel(BEECH_SPECIES_ID, f.variant) }])) : null,
             textures: treesData.textureKeys.filter((k) => k.startsWith(BEECH_SPECIES_ID + '-')).map((k) => ({ key: k, decoded: textureDecoded(k), group: 'trees' })),
           },
-        } : { state: 'unavailable', error: treesError, sitka: { draws: sitkaDrawSource() }, oak: { draws: oakDrawSource() }, beech: { draws: beechDrawSource() } },
+        } : { state: 'unavailable', error: treesError, sitka: { draws: sitkaDrawSource(), displayForms: sitkaFormsDiagnostics() }, oak: { draws: oakDrawSource() }, beech: { draws: beechDrawSource() } },
         pine: pineData ? {
           format: pineData.format,
           source: pineData.source,
@@ -3053,6 +3195,9 @@ export function createAssetPrimitives() {
       if (ground) ground.dispose();
       for (const t of Object.values(textures)) t.dispose();
       for (const t of Object.values(treesTextures)) t.dispose();
+      for (const g of formsGeometries.values()) g.dispose();
+      formsGeometries.clear();
+      for (const t of Object.values(formsTextures)) t.dispose();
       packs.deadwood.dispose();
       packs.regen.dispose();
     },
@@ -4459,6 +4604,95 @@ export function assetTreeTransforms(ref, H, D, R, B, options) {
   return treeTransforms(ref, H, D, R, B, options);
 }
 
+// ---- Sitka spruce display forms (presentation only) ------------------------------------------------------------------------
+// The eight approved forms (SITKAFORMS block) are chosen per tree exactly as the Unity rack stand does (RackSitkaForms.Pick at
+// the pinned Unity commit): Habitat Tree -> Habitat, Crop Tree -> CropInterior, otherwise visualHash(id) % 3 picks
+// CropReleased (1) or Wolf (2), and the rest share the interior forms by WoodlandSpruce.Variation(id + '/form') % 100. The
+// flags are the frame's existing isHabitat / isCrop; nothing here is an ecological class and nothing flows back to the engine.
+// The selection table is read from the packed metadata (pack-sitka-forms.py checks it against the C# source).
+export const SITKA_FORM_VARIANT_PREFIX = 'form:';
+
+// WoodlandSpruce.Variation: 32-bit FNV-1a over the UTF-16 code units, then a final xorshift-multiply mix (unsigned 32-bit).
+export function sitkaFormVariation(id) {
+  let v = visualHash(id === undefined || id === null ? '' : id);
+  v = Math.imul(v ^ (v >>> 16), 0x7feb352d) >>> 0;
+  return (v ^ (v >>> 15)) >>> 0;
+}
+
+// The form name of one living Sitka (RackSitkaForms.Pick).
+export function pickSitkaForm(treeId, habitatTree, cropTree) {
+  const sel = SITKAFORMS_PAYLOAD_META.selection;
+  if (habitatTree) return sel.habitat;
+  if (cropTree) return sel.crop;
+  const byHash = sel.variantForms[String(visualHash(treeId) % 3)];
+  if (byHash) return byHash;
+  let bucket = sitkaFormVariation(String(treeId) + sel.formSalt) % 100;
+  for (const [form, share] of sel.interiorShares) {
+    if (bucket < share) return form;
+    bucket -= share;
+  }
+  return sel.interiorFallback;
+}
+
+// Unity yaw of a form (degrees about +Y): ((Variation(id) >> 8) & 255) / 255 of a turn, as RackSitkaForms.Create.
+export function sitkaFormUnityYawDeg(treeId) {
+  return (((sitkaFormVariation(treeId) >>> 8) & 255) / 255) * 360;
+}
+
+// The same yaw in this scene. Unity imports the FBX with X mirrored and places the stand at world (xM, yM, zM), while this
+// scene draws the raw model axes at (xM, y, -zM): a Unity yaw theta is the three.js yaw (pi - theta) about +Y here.
+export function sitkaFormYawRad(treeId) {
+  return Math.PI - (sitkaFormUnityYawDeg(treeId) * Math.PI) / 180;
+}
+
+// The form's stem diameter (m) at a model height (m): piecewise linear between the packed keys, clamped at the end keys
+// (the Unity AnimationCurve built with linear tangents by ImportSitkaVariations).
+function sitkaFormStemDiameterM(profile, yM) {
+  if (yM <= profile[0][0]) return profile[0][1];
+  for (let i = 1; i < profile.length; i++) {
+    const [x1, d1] = profile[i];
+    if (yM <= x1) {
+      const [x0, d0] = profile[i - 1];
+      return d0 + ((yM - x0) / (x1 - x0)) * (d1 - d0);
+    }
+  }
+  return profile[profile.length - 1][1];
+}
+
+// WoodlandSpruce.Fit: one matrix for Trunk and Crown, scaled (crown, height, crown) about the soil pivot, with
+// height = H / sourceHeight and crown = max(0.001, R / sourceRadius). The engine crown base is not used (as in Unity). The
+// stem keeps the engine DBH at 1.3 m: fit = (dbh / stemDiameter(1.3 / height)) / crown, applied by the shader's FitStem
+// (xz *= lerp(fit, 1, smoothstep(0.35, 1.15, |xz|))), here one relative morph target with influence 1 - fit.
+export function sitkaFormFit(fit, heightM, dbhCm, crownRadiusM) {
+  const heightScale = heightM / fit.sourceHeightM;
+  const crownScale = Math.max(0.001, crownRadiusM / fit.sourceRadiusM);
+  const profileM = sitkaFormStemDiameterM(fit.stemProfile, 1.3 / heightScale);
+  const stemScale = profileM > 0 ? (dbhCm * 0.01) / profileM : crownScale;
+  const stemFit = stemScale / crownScale;
+  return { heightScale, crownScale, stemScale, stemFit, influence: 1 - stemFit };
+}
+
+// FitStem as a relative morph target: offset = (-x (1 - b), 0, -z (1 - b)), b = smoothstep(0.35, 1.15, |xz|) in model metres.
+function addSitkaFormStemFit(geometry) {
+  const pos = geometry.getAttribute('position');
+  const offsets = new BufferAttribute(new Float32Array(pos.count * 3), 3);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const t = Math.min(1, Math.max(0, (Math.hypot(x, z) - 0.35) / 0.8));
+    const keep = 1 - t * t * (3 - 2 * t);
+    offsets.setXYZ(i, -x * keep, 0, -z * keep);
+  }
+  geometry.morphTargetsRelative = true;
+  geometry.morphAttributes.position = [offsets];
+}
+
+// Linear daylight multipliers of the form materials under the stand's sunny rig (on top of the packed glTF colour factors).
+export const SITKA_FORMS_DAYLIGHT_BALANCE = Object.freeze({
+  foliage: Object.freeze([1.30, 1.46, 1.56]),
+  wood: Object.freeze([1.18, 1.18, 1.16]),
+});
+
 // ---- Sitka spruce Pass 7 growth forms (presentation only) ------------------------------------------------------------------
 // The TREES block maps each art variant to one approved growth-form model (mature = interior, dominant = edge, suppressed =
 // open-grown); the art variant itself comes from the tree ID's display hash exactly as for every other asset species, and the
@@ -4654,14 +4888,16 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
     const barkColor = new InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     const foliageColor = new InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     // lookup[i] = pick record of the tree drawn at instance i (rewritten with the instances by setHidden).
-    const bucket = { lod: ASSET_TREE_LOD, model, count: 0, trunkMatrix, crownMatrix, barkColor, foliageColor, meshes: [], lookup: [], pickMeshes: [] };
+    // morphMeshes: the batches whose geometry carries stem-fit morph targets (the Pass 7 / oak shared trunk; every primitive
+    // of a Sitka display form). Each takes the tree's stemMorph influences.
+    const bucket = { lod: ASSET_TREE_LOD, model, count: 0, trunkMatrix, crownMatrix, barkColor, foliageColor, meshes: [], lookup: [], pickMeshes: [], morphMeshes: [] };
     for (const p of model.primitives) {
       const mesh = new InstancedMesh(p.geometry, p.material, cap);
       mesh.instanceMatrix = p.node === 'Trunk' ? trunkMatrix : crownMatrix;
       if (p.geometry.morphAttributes.position) {
-        bucket.stem = mesh;
+        bucket.morphMeshes.push(mesh);
         // Three allocates this texture using mesh.count, before inspection can hide any trees.
-        mesh.setMorphAt(0, { morphTargetInfluences: [0, 0, 0] });
+        mesh.setMorphAt(0, { morphTargetInfluences: p.geometry.morphAttributes.position.map(() => 0) });
       }
       mesh.instanceColor = p.role === 'foliage' ? foliageColor : barkColor;
       mesh.count = 0;
@@ -4674,9 +4910,12 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
       // growthForm / source: the drawn tier (Sitka Pass 7 / oak / beech forms; null for the other species).
       mesh.userData = { role: 'asset', speciesId: g.speciesId, variant: g.variant, lod: ASSET_TREE_LOD, node: p.node, primitiveRole: p.role,
         trianglesPerInstance: p.triangles, growthForm: model.growthForm || null, impostor: Boolean(p.impostor), source: model.source || null };
+      // Sitka display forms: their wood (stem, dead whorls, fracture, crown boughs) is a pick target too, since a form's
+      // drawn crown follows the Unity fit rather than the engine crown base the pick proxy uses.
       const pickableAssetBark = p.role === 'bark' && (
         PICKABLE_ASSET_BARK_SPECIES.has(g.speciesId) ||
-        (g.speciesId === OAK_SPECIES_ID && model.growthForm === 'open' && p.node === 'Crown')
+        (g.speciesId === OAK_SPECIES_ID && model.growthForm === 'open' && p.node === 'Crown') ||
+        (g.speciesId === SITKA_SPECIES_ID && Boolean(model.fit))
       );
       if (pickableAssetBark) {
         // Same hit contract as the procedural tree batches: userData.hitKind 'tree' + lookup[hit.instanceId].
@@ -4707,14 +4946,14 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
         if (hidden && hidden.has(rec.treeId)) continue;
         const n = b.count;
         b.lookup.push(rec.pick);
-        if (b.stem) b.stem.setMorphAt(n, rec.stemMorph);
+        if (rec.stemMorph) for (const mesh of b.morphMeshes) mesh.setMorphAt(n, rec.stemMorph);
         b.trunkMatrix.array.set(rec.trunkMatrix, n * 16);
         b.crownMatrix.array.set(rec.crownMatrix, n * 16);
         b.barkColor.array.set(rec.barkColor, n * 3);
         b.foliageColor.array.set(rec.foliageColor, n * 3);
         b.count = n + 1;
       }
-      if (b.stem) b.stem.morphTexture.needsUpdate = true;
+      for (const mesh of b.morphMeshes) mesh.morphTexture.needsUpdate = true;
       for (const attr of [b.trunkMatrix, b.crownMatrix, b.barkColor, b.foliageColor]) {
         attr.clearUpdateRanges();
         attr.addUpdateRange(0, Math.max(1, b.count) * attr.itemSize);
@@ -6780,7 +7019,7 @@ export function buildStandScene(frame, primitives) {
     const sid = canonicalSpeciesId(speciesId);
     if (!ASSET_SPECIES_SET.has(sid)) return false;
     const s = livingSourceOf(sid);
-    return s === 'trees' || s === 'v2' || s === 'pine';
+    return s === 'forms' || s === 'trees' || s === 'v2' || s === 'pine';
   };
   const treeAssets = assetApi && ASSET_SPECIES.some((sp) => usesAssets(sp)) ? assetApi : null;
   // Scots pine is supplied-asset only: while its assets are pending, failed or unavailable a standing pine is hidden (its
@@ -6818,7 +7057,7 @@ export function buildStandScene(frame, primitives) {
   const snagProxies = [];
   let hiddenLogs = 0;
   // Living Sitka by growth form, with sampled edge facings.
-  const sitkaBuild = { forms: { interior: 0, edge: 0, open: 0 }, edgeFacing: [], edgeWithoutPolygon: 0 };
+  const sitkaBuild = { forms: { interior: 0, edge: 0, open: 0 }, edgeFacing: [], edgeWithoutPolygon: 0, displayForms: {}, displaySample: [] };
   // Sessile oak build diagnostics: living oaks per growth form (realistic TREES models only), a sample of open-form oaks with their
   // rack-boundary distance, and oaks without a rack polygon (interior).
   const oakBuild = { forms: { interior: 0, open: 0 }, openSample: [], withoutPolygon: 0,
@@ -7233,6 +7472,10 @@ export function buildStandScene(frame, primitives) {
           const exposedForm = openVariant && treeAssets.modelFor(sid, openVariant)
             ? oakGrowthFormAt(area.polygon, world.xM, world.zM, crownRadiusM, rackExposedEdgesOf(area)) : null;
           if (exposedForm && exposedForm.form === 'open') assetVariant = openVariant;
+          // Sitka display forms (their pack ready): the Unity rack stand's form choice from the frame's Habitat / Crop flags.
+          const displayForm = sid === SITKA_SPECIES_ID && livingSourceOf(sid) === 'forms'
+            ? pickSitkaForm(item.treeId, Boolean(item.isHabitat), Boolean(item.isCrop)) : null;
+          if (displayForm) assetVariant = SITKA_FORM_VARIANT_PREFIX + displayForm;
           const oakForm = sid === OAK_SPECIES_ID ? exposedForm : null;
           const beechForm = sid === BEECH_SPECIES_ID ? exposedForm : null;
           const model0 = treeAssets.modelFor(sid, assetVariant); // the tree's single (LOD0) model
@@ -7245,7 +7488,7 @@ export function buildStandScene(frame, primitives) {
           // into narrow columns. Woodland oak, Sitka spruce and European beech keep exact un-clamped engine transforms.
           const transformOpts = sid === OAK_SPECIES_ID && growthForm === 'open'
             ? { maxCrownStretch: OPEN_OAK_MAX_CROWN_STRETCH } : undefined;
-          const t = assetTreeTransforms(ref, heightM, dbhM, crownRadiusM, crownBaseM, transformOpts);
+          const t = model0.fit ? null : assetTreeTransforms(ref, heightM, dbhM, crownRadiusM, crownBaseM, transformOpts);
           if (transformOpts && ref && Number.isFinite(ref.crownRadiusM) && ref.crownRadiusM > 0) {
             drawnCrownRadiusM = Math.max(crownRadiusM, ref.crownRadiusM * t.crownScale[0]);
           }
@@ -7278,8 +7521,15 @@ export function buildStandScene(frame, primitives) {
         }
         if (assetBuild) {
           const { assetVariant, oakForm, beechForm, model0, growthForm, t } = assetBuild;
-          const edgeFacing = growthForm !== 'edge' ? null : sitkaEdgeFacing(area.polygon, world.xM, world.zM, vh);
-          const assetYaw = edgeFacing ? edgeFacing.yaw : yaw;
+          const formFit = model0.fit ? sitkaFormFit(model0.fit, heightM, dbhCm, crownRadiusM) : null;
+          const edgeFacing = formFit || growthForm !== 'edge' ? null : sitkaEdgeFacing(area.polygon, world.xM, world.zM, vh);
+          const assetYaw = formFit ? sitkaFormYawRad(item.treeId) : edgeFacing ? edgeFacing.yaw : yaw;
+          if (formFit) {
+            sitkaBuild.displayForms[growthForm] = (sitkaBuild.displayForms[growthForm] || 0) + 1;
+            sample(sitkaBuild.displaySample, { areaId: aid, treeId: item.treeId, form: growthForm, habitat: Boolean(item.isHabitat),
+              crop: Boolean(item.isCrop), unityYawDeg: round4(sitkaFormUnityYawDeg(item.treeId)), yawRad: round4(assetYaw),
+              heightScale: round4(formFit.heightScale), crownScale: round4(formFit.crownScale), stemFit: round4(formFit.stemFit) });
+          }
           if (sid === SITKA_SPECIES_ID && growthForm && sitkaBuild.forms[growthForm] !== undefined) sitkaBuild.forms[growthForm] += 1;
           if (oakForm) {
             oakBuild.forms[oakForm.form] += 1;
@@ -7297,26 +7547,37 @@ export function buildStandScene(frame, primitives) {
           if (growthForm === 'edge' && !edgeFacing) sitkaBuild.edgeWithoutPolygon += 1;
           if (edgeFacing && sid === SITKA_SPECIES_ID) sample(sitkaBuild.edgeFacing, { areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, normal: edgeFacing.normal.map(round4),
             outwardYawRad: round4(edgeFacing.outwardYaw), jitterRad: round4(edgeFacing.jitterRad), yawRad: round4(edgeFacing.yaw), edgeDistanceM: round4(edgeFacing.distanceM) });
-          // Lean the visible asset about the stem foot. Pick proxies and overlay envelopes remain upright.
-          assetLeanAxis.set(Math.cos(variation.leanAxisRad), 0, Math.sin(variation.leanAxisRad));
-          assetLean.setFromAxisAngle(assetLeanAxis, variation.leanRad);
-          assetQuat.setFromAxisAngle(UP, assetYaw).premultiply(assetLean);
-          assetPos.set(world.xM, groundY, sceneZ);
-          assetScale.fromArray(t.trunkScale);
           const trunkMatrix = new Float32Array(16);
-          assetMatrix.compose(assetPos, assetQuat, assetScale).toArray(trunkMatrix);
-          // The asset crown origin is offset along the same tilted axis as the trunk.
-          assetCrownOffset.set(0, t.crownYOffset, 0).applyQuaternion(assetQuat);
-          assetPos.add(assetCrownOffset);
-          assetScale.set(t.crownScale[0] * variation.scaleX, t.crownScale[1], t.crownScale[2] * variation.scaleZ);
           const crownMatrix = new Float32Array(16);
-          assetMatrix.compose(assetPos, assetQuat, assetScale).toArray(crownMatrix);
-          const joint = model0.stemJointM;
-          const stemMorph = joint > 0 ? { morphTargetInfluences: [
-            assetScale.x / t.trunkScale[0] - 1,
-            (t.crownYOffset + joint * assetScale.y) / (joint * t.trunkScale[1]) - 1,
-            assetScale.z / t.trunkScale[2] - 1,
-          ] } : null;
+          let stemMorph = null;
+          if (formFit) {
+            // Sitka display form (WoodlandSpruce.Fit): upright, soil pivot, one matrix for Trunk and Crown, no lean or stretch.
+            assetQuat.setFromAxisAngle(UP, assetYaw);
+            assetPos.set(world.xM, groundY, sceneZ);
+            assetScale.set(formFit.crownScale, formFit.heightScale, formFit.crownScale);
+            assetMatrix.compose(assetPos, assetQuat, assetScale).toArray(trunkMatrix);
+            crownMatrix.set(trunkMatrix);
+            stemMorph = { morphTargetInfluences: [formFit.influence] };
+          } else {
+            // Lean the visible asset about the stem foot. Pick proxies and overlay envelopes remain upright.
+            assetLeanAxis.set(Math.cos(variation.leanAxisRad), 0, Math.sin(variation.leanAxisRad));
+            assetLean.setFromAxisAngle(assetLeanAxis, variation.leanRad);
+            assetQuat.setFromAxisAngle(UP, assetYaw).premultiply(assetLean);
+            assetPos.set(world.xM, groundY, sceneZ);
+            assetScale.fromArray(t.trunkScale);
+            assetMatrix.compose(assetPos, assetQuat, assetScale).toArray(trunkMatrix);
+            // The asset crown origin is offset along the same tilted axis as the trunk.
+            assetCrownOffset.set(0, t.crownYOffset, 0).applyQuaternion(assetQuat);
+            assetPos.add(assetCrownOffset);
+            assetScale.set(t.crownScale[0] * variation.scaleX, t.crownScale[1], t.crownScale[2] * variation.scaleZ);
+            assetMatrix.compose(assetPos, assetQuat, assetScale).toArray(crownMatrix);
+            const joint = model0.stemJointM;
+            stemMorph = joint > 0 ? { morphTargetInfluences: [
+              assetScale.x / t.trunkScale[0] - 1,
+              (t.crownYOffset + joint * assetScale.y) / (joint * t.trunkScale[1]) - 1,
+              assetScale.z / t.trunkScale[2] - 1,
+            ] } : null;
+          }
           assetTrees.push({
             treeId: item.treeId,
             areaId: aid,
@@ -8627,6 +8888,7 @@ export function buildStandScene(frame, primitives) {
   // tree (always its single LOD0 model) lives in assetLayer.stats().tiers / tierOf(treeId).
   const sitkaDraws = (() => {
     const s = livingSourceOf(SITKA_SPECIES_ID);
+    if (s === 'forms') return 'sitka-forms';
     return s === 'trees' ? (treeManifest().passLabel(SITKA_SPECIES_ID) || 'trees') : s === 'v2' ? 'v2-fallback' : s;
   })();
   const sitkaDiag = Object.freeze({
@@ -8637,6 +8899,10 @@ export function buildStandScene(frame, primitives) {
     edgeFacing: Object.freeze(sitkaBuild.edgeFacing.slice()),
     edgeWithoutPolygon: sitkaBuild.edgeWithoutPolygon,
     edgeYawJitterRad: SITKA_EDGE_YAW_JITTER_RAD,
+    // Sitka display forms (draws 'sitka-forms'): living Sitka per form and a capped sample of per-tree choices and fits.
+    displayForms: Object.freeze({ ...sitkaBuild.displayForms }),
+    displaySample: Object.freeze(sitkaBuild.displaySample.slice()),
+    formsState: assetApi && assetApi.sitkaFormsState ? assetApi.sitkaFormsState : 'unavailable',
   });
   // Sessile oak Pass 5: the source living oak was drawn from (the tree manifest's pass label, 'pass5' = the realistic Pass 5 TREES
   // models), its texture groups, the growth forms drawn (open-grown for oaks whose crown reaches an exposed rack boundary) and a
