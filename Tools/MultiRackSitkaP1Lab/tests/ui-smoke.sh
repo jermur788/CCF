@@ -264,8 +264,13 @@ if what == "columns":
     banned = [(s, n, v) for s, n, v in grid if n in ("grid-template", "grid", "grid-auto-flow", "columns", "column-count", "flex-direction")]
     placement = [(s, n, v) for q, sels, d in applied for s in sels for n, v in d
                  if n in ("grid-column", "grid-column-start", "grid-column-end", "grid-area", "grid-template-areas", "float")]
+    # The compass is an isolated grid inside the map. Only its five controls may place columns.
+    compass = [(s, "grid-column", col) for s, col in [
+        (".map-dpad .d-c", "2"), ("#pan-north", "2"), ("#pan-west", "1"), ("#pan-east", "3"), ("#pan-south", "2")]]
+    dpad = dict((n, v) for q, sels, d in applied if ".map-dpad" in sels for n, v in d)
+    isolated = dpad.get("display") == "grid" and dpad.get("position") == "absolute" and tracks(dpad.get("grid-template-columns", "")) == 3
     print(f"at {width:g} CSS px: page grid {templates}, display {displays}, other column properties {banned}, placements {placement}")
-    ok = templates and all(tracks(v) == 1 for s, v in templates) and displays and all(v == "grid" for v in displays) and not banned and not placement
+    ok = templates and all(tracks(v) == 1 for s, v in templates) and displays and all(v == "grid" for v in displays) and not banned and isolated and sorted(placement) == sorted(compass)
     sys.exit(0 if ok else 1)
 
 # #874 (Manager #863 grant): the one media query allowed to touch the page layout, and the widths where it must not apply.
@@ -952,6 +957,7 @@ class FakeElement extends FakeNode {
     setTimeout(() => this.dispatchEvent(new FakeEvent('close', { bubbles: false })), 0);
   }
   // The stand-in has no layout, so client coordinates are map metres (an identity screen transform).
+  getBoundingClientRect() { return { left: 0, top: 0, width: 600, height: 600, right: 600, bottom: 600 }; }
   getScreenCTM() {
     const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, inverse: () => identity };
     return identity;
@@ -1105,22 +1111,22 @@ const living0 = start.frame.trees.filter((tree) => tree.isLiving).map((tree) => 
 const [treeA, treeB, treeC] = living0.slice(-3); // trees the API checks above did not use
 check(requests.length === 1 && requests[0].method === 'GET' && requests[0].path === 'api/view' && byId('tree-rows').childNodes.length === 100,
   `J01 the served page starts with one GET api/view and lists 100 trees (year ${start.frame.ecologicalYear}); trees used: ${treeA}, ${treeB}, ${treeC}`);
-check(byId('map').getAttribute('width') === String(38 * 64) && byId('map-scale').textContent.includes('44.8 px across (at least 44 px)'),
-  'J02 one-column default: the map is drawn at 64 px per metre and states that the smallest drawn item (a stump) is 44.8 px across',
-  { width: byId('map').getAttribute('width'), note: byId('map-scale').textContent });
+const [, , mapW, mapH] = byId('map').getAttribute('viewBox').split(' ').map(Number);
+check(Math.abs(mapW - 38 / (5 ** 0.9)) < 1e-8 && Math.abs(mapH - 37.6 / (5 ** 0.9)) < 1e-8 &&
+  byId('map-scale').textContent === '4.26× Fit · 67.2 px/m · smallest target 47.0 px · 5 m grid; use Trees for small targets.',
+  'J02 the 600 px square chooses the zoom level closest to 64 px/m and keeps the smallest target above 44 px',
+  { mapW, mapH, note: byId('map-scale').textContent });
 
 // #882 N1 repair: this is the DOM stand-in, not real-browser/native-input evidence.
 await selectInTable(treeA);
-await until(() => document.querySelector('[data-competitor]') !== null && byId('competition-content').textContent.includes('not a Crop Tree'), 'competitors of a non-Crop tree before any Crop designation (#882 G2)');
+await until(() => document.querySelector('[data-competitor]') !== null && byId('competition-content').textContent.includes('Reference tree ' + treeA), 'competitors of a non-Crop tree before any Crop designation (#882 G2)');
+byId('crop-button').focus();
 click(byId('crop-button'));
 await until(() => byId('crop-button').textContent === 'Remove Crop designation', 'retained Crop');
-await until(() => document.querySelector('[data-competitor]') !== null, 'automatic Crop competitor report');
-let inspectCompetition = document.querySelector('[data-inspect-competition]');
-inspectCompetition.focus();
-click(inspectCompetition);
-await until(() => document.querySelector('[data-competitor]') !== null, 'competitor report');
-check(document.activeElement.getAttribute('data-focus-key') === 'competition-inspect',
-  'BFOCUS1 Inspect retains focus across asynchronous competition redraw');
+await until(() => document.querySelector('[data-competitor]') !== null &&
+  byId('competition-content').textContent.includes('Retained Crop reference ' + treeA), 'automatic Crop competitor report');
+check(document.activeElement === byId('crop-button') && !document.querySelector('[data-inspect-competition]'),
+  'BFOCUS1 the mark button keeps focus and the selected reference needs no redundant Inspect button');
 let competitor = document.querySelector('[data-competitor]');
 const competitorId = competitor.getAttribute('data-competitor');
 competitor.focus();
@@ -1131,8 +1137,8 @@ check(document.activeElement.getAttribute('data-focus-key') === 'competition-tre
 let returnToCrop = document.querySelector('[data-competitor="' + treeA + '"]');
 returnToCrop.focus();
 click(returnToCrop);
-check(document.activeElement.getAttribute('data-focus-key') === 'competition-inspect' && byId('insp-id').textContent === treeA,
-  'BFOCUS3 Return to target lands on enabled Inspect control');
+check(document.activeElement === byId('inspector-heading') && byId('insp-id').textContent === treeA,
+  'BFOCUS3 Return to reference lands on the inspector heading');
 click(byId('crop-button'));
 await until(() => byId('crop-button').textContent === 'Retain as Crop Tree', 'Crop cleanup before original page guards');
 

@@ -3,13 +3,11 @@
 //   SP-01..SP-04  pointer cursor over a selectable tree; reset over ground, during a drag and in Inspect Cell mode;
 //   SP-05..SP-09  stationary right-click quick mark: nothing with no tree selected; with a tree selected a right-click
 //                 anywhere on the canvas (over another tree or bare ground) toggles Crop Tree on the SELECTED tree through
-//                 the side panel's own command (owner decision 2026-12-03); right-drag pans without toggling;
-//   SP-10..SP-14  stationary middle-click quick mark: nothing on an unselected tree; left-click then middle-click adds and
-//                 removes Pending Fell (never approved, never executed); middle-drag never toggles; Crop Tree / Pending Fell
-//                 mutual exclusion surfaces the existing feedback;
+//                 the side panel's own command (owner decision 2026-12-03); right-drag orbits without toggling;
+//   SP-10..SP-14  the middle button is inert. Verify explicit Fell, undo and Crop and Fell exclusion separately.
 //   SP-15..SP-17  focal vs competitor crown shading read back from the GL buffer (luminance = the greyscale value) and the
 //                 two required 1920x1080 opaque captures (colour + CSS greyscale), written outside the repository.
-//   SP-20..SP-24  physical-mouse quick marks (CCF-2D-25D-QUICKMARK-20261202): right / middle clicks that drift 6-9 px while
+//   SP-20..SP-24  physical-mouse quick marks (CCF-2D-25D-QUICKMARK-20261202): right clicks that drift up to 6 px while
 //                 held still toggle; a wheel notch during a middle press is swallowed; 20 px+ drags never toggle; Linux
 //                 contextmenu-on-mousedown / auxclick ordering gives exactly one toggle per click; a reversed-release chord
 //                 restores the pointer cursor. (CDP input; the same gestures under real X11 input: real-input-xdotool.mjs.)
@@ -213,7 +211,7 @@ async function run(cdp, audit) {
   check(c0 && !c0.onTree && c0.computed === 'grab' && cTree.onTree && cTree.inline === 'pointer' && cTree.computed === 'pointer' &&
     !cGround.onTree && cGround.inline === '' && cGround.computed === 'grab', 'SP-01',
     `Select Tree: hovering crown of ${T.label} sets the canvas cursor to pointer (computed "${cTree.computed}"); moving onto bare ground restores the stylesheet "${cGround.computed}" immediately`, { c0, cTree, cGround });
-  // Drag that starts on the tree: no stuck pointer while orbiting, and pointer again once the button is up over a tree.
+  // Drag that starts on the tree: no stuck pointer while panning, and pointer again once the button is up over a tree.
   await hoverSettled(cdp, pT.x, pT.y);
   const camBeforeDrag = await cameraNow(cdp);
   const cMid = await dragButton(cdp, pT.x, pT.y, pT.x + 70, pT.y + 6, 'left', 10, () => cursorNow(cdp));
@@ -222,9 +220,9 @@ async function run(cdp, audit) {
   const pT2 = await pointFor(cdp, T.areaId, T.treeId);
   await hoverSettled(cdp, pT2.x, pT2.y);
   const cBack = await cursorNow(cdp);
-  check(cMid && !cMid.onTree && cMid.inline === '' && cMid.computed !== 'pointer' && camAfterDrag.az !== camBeforeDrag.az && cBack.onTree && cBack.computed === 'pointer' &&
+  check(cMid && !cMid.onTree && cMid.inline === '' && cMid.computed !== 'pointer' && camAfterDrag.az === camBeforeDrag.az && JSON.stringify(camAfterDrag.target) !== JSON.stringify(camBeforeDrag.target) && cBack.onTree && cBack.computed === 'pointer' &&
     (await evaluate(cdp, `(async () => (${STORE}).selectedId())()`)) === null, 'SP-02',
-    `during a left-drag orbit that starts on a crown the inline cursor is cleared (computed "${cMid && cMid.computed}", azimuth ${camBeforeDrag.az} -> ${camAfterDrag.az}), nothing is selected, and hovering a crown afterwards shows pointer again (after release: "${cAfterDrag.computed}")`, { cMid, cAfterDrag, cBack });
+    `during a left-drag pan that starts on a crown the inline cursor is cleared (computed "${cMid && cMid.computed}", azimuth ${camBeforeDrag.az} -> ${camAfterDrag.az}), nothing is selected, and hovering a crown afterwards shows pointer again (after release: "${cAfterDrag.computed}")`, { cMid, cAfterDrag, cBack });
   // Inspect Cell mode: no pointer over trees; back in Select Tree the pointer returns.
   const pT3 = await pointFor(cdp, T.areaId, T.treeId); // found in Select Tree mode (Inspect Cell never picks trees)
   await hoverSettled(cdp, pT3.x, pT3.y);
@@ -311,7 +309,7 @@ async function run(cdp, audit) {
     on.selected === T.treeId && off.selected === T.treeId && on.pendingCount === before.pendingCount && off.pendingCount === before.pendingCount && !on.approved && !off.approved &&
     on.year === before.year && off.year === before.year && on.status === 'Living' && off.status === 'Living', 'SP-07',
     `left-click then stationary right-click on ${T.label} marks it a Crop Tree (side-panel button now "${btnOn}"); a second right-click removes the designation; selection kept, Work Plan pending count ${before.pendingCount} unchanged, no approval, year ${before.year}`, { before, on, off, qOn });
-  // Right-drag beyond 15 px on the selected tree pans the camera without toggling.
+  // Right-drag beyond 15 px on the selected tree orbits the camera without toggling.
   const pSel3 = await pointFor(cdp, T.areaId, T.treeId);
   const camR0 = await cameraNow(cdp);
   const fR0 = await treeFacts(cdp, T.areaId, T.treeId);
@@ -320,9 +318,9 @@ async function run(cdp, audit) {
   const camR1 = await cameraNow(cdp);
   const fR1 = await treeFacts(cdp, T.areaId, T.treeId);
   const qR = await quickNow(cdp);
-  const moved = JSON.stringify(camR0.target) !== JSON.stringify(camR1.target);
+  const moved = camR0.az !== camR1.az && JSON.stringify(camR0.target) === JSON.stringify(camR1.target);
   check(moved && qR.lastButton === 2 && qR.lastOutcome === 'drag' && qR.lastTravelPx > 15 && fR1.crop === fR0.crop && fR1.planRev === fR0.planRev && fR1.selected === T.treeId, 'SP-08',
-    `right-drag of ${qR.lastTravelPx} px on the selected tree pans the camera (target ${JSON.stringify(camR0.target)} -> ${JSON.stringify(camR1.target)}) and never toggles Crop ("${qR.lastOutcome}")`, { camR0, camR1, qR });
+    `right-drag of ${qR.lastTravelPx} px on the selected tree orbits the camera (target ${JSON.stringify(camR0.target)} -> ${JSON.stringify(camR1.target)}) and never toggles Crop ("${qR.lastOutcome}")`, { camR0, camR1, qR });
   // A drag that strays and comes back to its start is still a drag (travel is the maximum excursion, not the end offset).
   const pSel4 = await pointFor(cdp, T.areaId, T.treeId);
   const fB0 = await treeFacts(cdp, T.areaId, T.treeId);
@@ -337,10 +335,11 @@ async function run(cdp, audit) {
   check(qB.lastOutcome === 'drag' && qB.lastTravelPx >= 11.5 && fB1.crop === fB0.crop && fB1.planRev === fB0.planRev, 'SP-09',
     `a right press that travels ${qB.lastTravelPx} px and returns to its start point is treated as a drag, not a click (no Crop toggle)`, qB);
 
-  // ---- SP-10..14 middle-click quick mark (Pending Fell) ----------------------------------------------------------------
+  // ---- SP-10..14 inert middle button and explicit Pending Fell ----------------------------------------------------------------
   await clearSelection(cdp);
   await frameOn(cdp, T.areaId, T.treeId, 2.0);
   const m0p = await pointFor(cdp, T.areaId, T.treeId);
+  const qm0 = await quickNow(cdp);
   const m0 = await treeFacts(cdp, T.areaId, T.treeId);
   await evaluate(cdp, '(() => { window.__spEvents.length = 0; return true; })()');
   await clickButton(cdp, m0p.x, m0p.y, 'middle');
@@ -348,28 +347,32 @@ async function run(cdp, audit) {
   const m1 = await treeFacts(cdp, T.areaId, T.treeId);
   const qm1 = await quickNow(cdp);
   const md = await evaluate(cdp, '(() => window.__spEvents.filter((e) => e.button === 1 && (e.type === "mousedown" || e.type === "auxclick")))()');
-  check(m1.selected === null && m1.status === 'Living' && m1.pendingCount === m0.pendingCount && m1.planRev === m0.planRev && qm1.lastButton === 1 && qm1.lastOutcome === 'no-selection' &&
+  check(m1.selected === null && m1.status === 'Living' && m1.pendingCount === m0.pendingCount && m1.planRev === m0.planRev && JSON.stringify(qm1) === JSON.stringify(qm0) &&
     md.some((e) => e.type === 'mousedown') && md.every((e) => e.prevented && e.onCanvas), 'SP-10',
     `middle-click on UNSELECTED tree ${T.label}: nothing happens (status ${m1.status}, pending ${m1.pendingCount}, outcome "${qm1.lastOutcome}"); middle mousedown default (autoscroll) is prevented on the canvas`, { m0, m1, qm1, md });
-  // Left-click, then stationary middle-click: Pending Fell added (Work Plan only); again: removed.
+  // Only the explicit side-panel actions add and remove the Pending Fell.
   const mSel = await selectByClick(cdp, T.areaId, T.treeId);
   const mb = await treeFacts(cdp, T.areaId, T.treeId);
   await clickButton(cdp, mSel.x, mSel.y, 'middle');
-  await waitFor(cdp, `(async () => (${STORE}).itemOf(${JSON.stringify(T.areaId)}, ${JSON.stringify(T.treeId)}).status === 'PendingFell')()`, 'Pending Fell by middle-click', 15000).catch(() => false);
+  await idle(cdp);
+  const middle = await treeFacts(cdp, T.areaId, T.treeId);
+  check(middle.selected === T.treeId && middle.planRev === mb.planRev && middle.pendingCount === mb.pendingCount &&
+    middle.status === 'Living' && !(await diag(cdp, 'd.cropInspection.active')), 'SP-11a', 'middle-click leaves the selection and plan alone');
+  await clickEl(cdp, '#add-reference');
+  await waitFor(cdp, `(async () => (${STORE}).itemOf(${JSON.stringify(T.areaId)}, ${JSON.stringify(T.treeId)}).status === 'PendingFell')()`, 'Pending Fell by panel button', 15000).catch(() => false);
   await idle(cdp);
   const mOn = await treeFacts(cdp, T.areaId, T.treeId);
   const qmOn = await quickNow(cdp);
   const planRow = await evaluate(cdp, `(async () => { const st = ${STORE}; return st.state.view.pending.some((o) => o.treeId === ${JSON.stringify(T.treeId)} && (o.areaId === undefined || o.areaId === ${JSON.stringify(T.areaId)})); })()`);
-  const mSel2 = await pointFor(cdp, T.areaId, T.treeId);
-  await clickButton(cdp, mSel2.x, mSel2.y, 'middle');
-  await waitFor(cdp, `(async () => (${STORE}).itemOf(${JSON.stringify(T.areaId)}, ${JSON.stringify(T.treeId)}).status === 'Living')()`, 'Pending Fell removed by middle-click', 15000).catch(() => false);
+  await clickEl(cdp, '#insp-remove');
+  await waitFor(cdp, `(async () => (${STORE}).itemOf(${JSON.stringify(T.areaId)}, ${JSON.stringify(T.treeId)}).status === 'Living')()`, 'Pending Fell removed by panel button', 15000).catch(() => false);
   await idle(cdp);
   const mOff = await treeFacts(cdp, T.areaId, T.treeId);
   check(mb.status === 'Living' && mOn.status === 'PendingFell' && planRow && mOn.pendingCount === mb.pendingCount + 1 && !mOn.approved && mOn.living && mOn.year === mb.year &&
-    mOff.status === 'Living' && mOff.pendingCount === mb.pendingCount && !mOff.approved && mOff.living && mOff.year === mb.year && qmOn.lastRequest && qmOn.lastRequest.action === 'fell' &&
+    mOff.status === 'Living' && mOff.pendingCount === mb.pendingCount && !mOff.approved && mOff.living && mOff.year === mb.year && qmOn.dispatched === qm0.dispatched &&
     mOn.selected === T.treeId && mOff.selected === T.treeId, 'SP-11',
-    `left-click then stationary middle-click on ${T.label} adds ONE Pending Fell to the Work Plan (pending ${mb.pendingCount} -> ${mOn.pendingCount}, not approved, tree still living, year ${mOn.year}); a second middle-click removes it (pending ${mOff.pendingCount}); nothing executed`, { mb, mOn, mOff, qmOn });
-  // Middle-drag beyond 15 px on the selected tree never toggles (it dollies the camera).
+    `Fell this tree on ${T.label} adds ONE Pending Fell to the Work Plan (pending ${mb.pendingCount} -> ${mOn.pendingCount}, not approved, tree still living, year ${mOn.year}); Remove from Fell Plan removes it (pending ${mOff.pendingCount}); nothing executed`, { mb, mOn, mOff, qmOn });
+  // Middle-drag beyond 15 px on the selected tree leaves the plan and the camera alone.
   const mSel3 = await pointFor(cdp, T.areaId, T.treeId);
   const camM0 = await cameraNow(cdp);
   const fM0 = await treeFacts(cdp, T.areaId, T.treeId);
@@ -378,9 +381,9 @@ async function run(cdp, audit) {
   const camM1 = await cameraNow(cdp);
   const fM1 = await treeFacts(cdp, T.areaId, T.treeId);
   const qM = await quickNow(cdp);
-  check(qM.lastButton === 1 && qM.lastOutcome === 'drag' && qM.lastTravelPx > 15 && fM1.status === fM0.status && fM1.pendingCount === fM0.pendingCount && fM1.planRev === fM0.planRev, 'SP-12',
-    `middle-drag of ${qM.lastTravelPx} px on the selected tree never toggles Pending Fell ("${qM.lastOutcome}"; camera zoom ${camM0.zoom} -> ${camM1.zoom})`, { camM0, camM1, qM });
-  // Mutual exclusion 1: a Crop Tree cannot be proposed for Fell -> the existing recovery text, nothing queued.
+  check(JSON.stringify(qM) === JSON.stringify(qmOn) && JSON.stringify(camM0) === JSON.stringify(camM1) && fM1.status === fM0.status && fM1.pendingCount === fM0.pendingCount && fM1.planRev === fM0.planRev, 'SP-12',
+    `middle-drag of 40 px on the selected tree never toggles Pending Fell ("${qM.lastOutcome}"; camera zoom ${camM0.zoom} -> ${camM1.zoom})`, { camM0, camM1, qM });
+  // The inspector hides Fell on a Crop Tree.
   await dismissAlert(cdp);
   const x0 = await pointFor(cdp, T.areaId, T.treeId);
   await clickButton(cdp, x0.x, x0.y, 'right');
@@ -391,16 +394,16 @@ async function run(cdp, audit) {
   await clickButton(cdp, x1p.x, x1p.y, 'middle');
   await idle(cdp);
   const xf = await treeFacts(cdp, T.areaId, T.treeId);
-  check(xc.crop && xf.crop && xf.status === 'Living' && xf.pendingCount === xc.pendingCount && xf.planRev === xc.planRev && /Remove the Crop designation before proposing this tree for Fell/.test(xf.alert), 'SP-13',
-    `middle-click on a selected Crop Tree queues nothing (pending ${xc.pendingCount} -> ${xf.pendingCount}) and shows the existing recovery text: "${xf.alert.slice(0, 140)}"`, { xc, xf });
-  // Mutual exclusion 2: a Pending Fell tree cannot be designated Crop -> the engine's own refusal, shown honestly.
+  check(xc.crop && xf.crop && xf.status === 'Living' && xf.pendingCount === xc.pendingCount && xf.planRev === xc.planRev &&
+    await evaluate(cdp, "document.getElementById('add-reference-wrap').hidden") && xf.alert === xc.alert, 'SP-13',
+    'Fell is hidden and middle-click leaves the Crop Tree untouched', { xc, xf });
+  // Right-clicking a pending removal refuses the Crop mark.
   await dismissAlert(cdp);
   const y0p = await pointFor(cdp, T.areaId, T.treeId);
   await clickButton(cdp, y0p.x, y0p.y, 'right'); // Crop off again
   await waitFor(cdp, `(async () => !(${STORE}).state.view.areas.find((a) => a.areaId === ${JSON.stringify(T.areaId)}).cropTreeIds.includes(${JSON.stringify(T.treeId)}))()`, 'Crop off for exclusion test', 15000).catch(() => false);
   await idle(cdp);
-  const y1p = await pointFor(cdp, T.areaId, T.treeId);
-  await clickButton(cdp, y1p.x, y1p.y, 'middle'); // Pending Fell on
+  await clickEl(cdp, '#add-reference');
   await waitFor(cdp, `(async () => (${STORE}).itemOf(${JSON.stringify(T.areaId)}, ${JSON.stringify(T.treeId)}).status === 'PendingFell')()`, 'Pending Fell for exclusion test', 15000).catch(() => false);
   await idle(cdp);
   await dismissAlert(cdp);
@@ -410,14 +413,14 @@ async function run(cdp, audit) {
   await idle(cdp);
   await sleep(300);
   const yr = await treeFacts(cdp, T.areaId, T.treeId);
-  const y3p = await pointFor(cdp, T.areaId, T.treeId);
-  await clickButton(cdp, y3p.x, y3p.y, 'middle'); // clean up: remove the Pending Fell
+  await clickEl(cdp, '#insp-remove');
   await waitFor(cdp, `(async () => (${STORE}).itemOf(${JSON.stringify(T.areaId)}, ${JSON.stringify(T.treeId)}).status === 'Living')()`, 'cleanup Pending Fell', 15000).catch(() => false);
   await idle(cdp);
   const yEnd = await treeFacts(cdp, T.areaId, T.treeId);
-  check(yp.status === 'PendingFell' && !yr.crop && yr.status === 'PendingFell' && /Refused|refused|Remove the pending Fell|not|cannot/i.test(yr.alert) && yr.alert.length > 0 &&
-    yEnd.status === 'Living' && !yEnd.crop && yEnd.pendingCount === mb.pendingCount, 'SP-14',
-    `right-click on a selected Pending Fell tree is answered by the engine/command, not faked: no Crop designation, Pending Fell kept, alert "${yr.alert.slice(0, 160)}"`, { yp, yr, yEnd });
+  check(yp.status === 'PendingFell' && !yp.crop && !yr.crop && yr.status === 'PendingFell' && yr.pendingCount === yp.pendingCount &&
+    yr.planRev === yp.planRev && yr.alert.includes('This tree is already in your Fell Plan.') && yr.alert.includes('cannot also be kept as a Crop Tree') &&
+    yEnd.status === 'Living' && !yEnd.crop && yEnd.pendingCount === mb.pendingCount && !yEnd.approved, 'SP-14',
+    'right-click refuses Crop on a pending removal and leaves the plan untouched until explicit undo', { yp, yr, yEnd });
   // Inspect Cell mode: quick marks are off (mode gate) even on the selected tree.
   await dismissAlert(cdp);
   const zp = await pointFor(cdp, T.areaId, T.treeId);
@@ -464,18 +467,18 @@ async function run(cdp, audit) {
     await sleep(300);
     await idle(cdp);
   }
-  await evaluate(cdp, `(() => { window.__spWheel = []; ${CANVAS}.addEventListener('wheel', (e) => { setTimeout(() => window.__spWheel.push({ prevented: e.defaultPrevented, buttons: e.buttons }), 0); }); return true; })()`);
+  await evaluate(cdp, `(() => { window.__spWheel = []; document.addEventListener('wheel', (e) => { setTimeout(() => window.__spWheel.push({ prevented: e.defaultPrevented, buttons: e.buttons }), 0); }, true); return true; })()`);
   if ((await treeFacts(cdp, T.areaId, T.treeId)).selected !== T.treeId) { await pm(); await selectByClick(cdp, T.areaId, T.treeId); }
   const d0 = await treeFacts(cdp, T.areaId, T.treeId);
   let pp = await pm();
-  await pressWithDrift(pp.x, pp.y, 'right', [[3, 1], [6, 3], [7, 4], [6, 4]]);
+  await pressWithDrift(pp.x, pp.y, 'right', [[3, 1], [5, 2], [6, 0]]);
   const dOn = await treeFacts(cdp, T.areaId, T.treeId);
   const qdOn = await quickNow(cdp);
   pp = await pm();
-  await pressWithDrift(pp.x, pp.y, 'right', [[-2, 3], [-5, 6], [-4, 6]]);
+  await pressWithDrift(pp.x, pp.y, 'right', [[-2, 3], [-5, 3], [-4, 4]]);
   const dOff = await treeFacts(cdp, T.areaId, T.treeId);
   const qdOff = await quickNow(cdp);
-  check(!d0.crop && dOn.crop && !dOff.crop && [qdOn, qdOff].every((q) => q.lastButton === 2 && q.lastOutcome === 'dispatched' && q.lastTravelPx > 5 && q.lastTravelPx <= 10) &&
+  check(!d0.crop && dOn.crop && !dOff.crop && [qdOn, qdOff].every((q) => q.lastButton === 2 && q.lastOutcome === 'dispatched' && q.lastTravelPx > 5 && q.lastTravelPx <= 6) &&
     dOn.status === 'Living' && dOff.pendingCount === d0.pendingCount && !dOff.approved, 'SP-20',
     `right-clicks that drift ${qdOn.lastTravelPx} px and ${qdOff.lastTravelPx} px while held still toggle Crop Tree on and off on the selected tree (picked at ${qdOn.pickedAt} / ${qdOff.pickedAt})`, { d0, dOn, dOff, qdOn, qdOff });
   pp = await pm();
@@ -490,12 +493,12 @@ async function run(cdp, audit) {
   const qfOff = await quickNow(cdp);
   const zoomW1 = (await cameraNow(cdp)).zoom;
   const wheels = await evaluate(cdp, '(() => window.__spWheel.slice())()');
-  check(fOn.status === 'PendingFell' && fOff.status === 'Living' && [qfOn, qfOff].every((q) => q.lastButton === 1 && q.lastOutcome === 'dispatched' && q.lastTravelPx > 5 && q.lastTravelPx <= 10) &&
-    !fOn.approved && fOn.year === d0.year && fOff.pendingCount === d0.pendingCount, 'SP-21',
-    `middle-clicks that drift ${qfOn.lastTravelPx} px and ${qfOff.lastTravelPx} px (the second with a wheel notch mid-press) add then remove Pending Fell; never approved`, { fOn, fOff, qfOn, qfOff });
+  check([fOn, fOff].every(f => f.status === 'Living' && f.pendingCount === dOff.pendingCount && f.planRev === dOff.planRev && !f.approved && f.year === d0.year) &&
+    [qfOn, qfOff].every(q => JSON.stringify(q) === JSON.stringify(qdOff)), 'SP-21',
+    'middle-click drift with or without a wheel notch dispatches nothing and leaves the plan alone', { fOn, fOff, qfOn, qfOff });
   check(wheels.length >= 1 && wheels.every((w) => w.prevented && w.buttons === 4) && Math.abs(zoomW1 - zoomW0) / zoomW0 < 0.01, 'SP-21w',
     `a wheel notch during a middle press is swallowed on the canvas (${wheels.length} wheel event(s), prevented): no wheel zoom (${zoomW0} -> ${zoomW1})`, { wheels, zoomW0, zoomW1 });
-  // Genuine drags of 20 px or more still pan / dolly and never toggle.
+  // Right drags orbit, middle drags do nothing.
   pp = await pm();
   const g0 = await treeFacts(cdp, T.areaId, T.treeId);
   const camG0 = await cameraNow(cdp);
@@ -509,8 +512,8 @@ async function run(cdp, audit) {
   const camG3 = await cameraNow(cdp);
   const g1 = await treeFacts(cdp, T.areaId, T.treeId);
   check(qG1.lastOutcome === 'drag' && qG1.lastTravelPx >= 20 && qG2.lastOutcome === 'drag' && qG2.lastTravelPx >= 20 && qG2.dispatched === qfOff.dispatched &&
-    JSON.stringify(camG1.target) !== JSON.stringify(camG0.target) && camG3.zoom !== camG2.zoom && g1.crop === g0.crop && g1.status === g0.status && g1.planRev === g0.planRev, 'SP-22',
-    `right-drag ${qG1.lastTravelPx} px pans and middle-drag ${qG2.lastTravelPx} px dollies (zoom ${camG2.zoom} -> ${camG3.zoom}); neither toggles (dispatch count unchanged)`, { qG1, qG2, camG0, camG1, camG2, camG3 });
+    camG1.az !== camG0.az && JSON.stringify(camG2) === JSON.stringify(camG3) && JSON.stringify(qG1) === JSON.stringify(qG2) && g1.crop === g0.crop && g1.status === g0.status && g1.planRev === g0.planRev, 'SP-22',
+    `right-drag ${qG1.lastTravelPx} px orbits and middle-drag leaves the camera still (zoom ${camG2.zoom} -> ${camG3.zoom}); neither toggles (dispatch count unchanged)`, { qG1, qG2, camG0, camG1, camG2, camG3 });
   // Linux ordering: contextmenu fires on mousedown (before the release) and auxclick after the release. Exactly one toggle each.
   pp = await pm();
   await evaluate(cdp, '(() => { window.__spEvents.length = 0; return true; })()');

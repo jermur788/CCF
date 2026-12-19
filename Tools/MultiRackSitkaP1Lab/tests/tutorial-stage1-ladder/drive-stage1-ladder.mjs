@@ -4,6 +4,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { LESSON } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { chromiumVersion, makeScratch, until, withPage, withServer } from '../tutorial-flow-fix/harness.mjs';
+import { prepareStarter } from '../shared/starter-session.mjs';
 import { TUTORIAL_STORAGE_KEY } from '../shared/tutorial-opening.mjs';
 import { NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL } from '../shared/direct-execute.mjs';
 
@@ -12,16 +13,16 @@ assert.ok(directory, 'provide a directory for screenshots and browser logs');
 
 const sizes = requested.length ? requested : ['1920x1080', '1280x720'];
 // Playtest controls pass (2026-12-14): the ladder drafts the whole first thinning and approves and executes it once.
-// Wave 4 review cleanup (F-01): Stage 1 has 12 steps. There is no Stand Inspection visit and no separate first-release step,
+// Wave 4 review cleanup (F-01): Stage 1 has 13 steps. There is no Stand Inspection visit and no separate first-release step,
 // so the ladder is now B = Finish Rack 1 (four drafted Crop Trees, Overhead), D = Rack 2 (Extend tab with automatic target
 // cards, or a manual release) and E = one direct Approve → Execute (no confirmation dialog).
 const stepIds = ['rack1-framework', 'rack2-thinning', 'thinning-execute'];
-const stepSelector = '[data-tutorial-step]';
+const stepSelector = '[data-tutorial-step-id]';
 const json = JSON.stringify;
 const moduleAt = (name) => `await import(new URL(${json('multi/' + name)}, location.href))`;
 const readStore = (body) => `(async () => { const m = ${moduleAt('store.js')}; const s = m.state; return ${body}; })()`;
 
-// Start at the ladder using the exact persisted shape for a returning player. All four steps then use the real session
+// Start at the ladder using the exact persisted shape for a returning player. The resumed steps use the real session
 // and UI, through the Scenario 1 menu entry. Earlier lesson work is outside this focused fixture.
 async function seedProgress(cdp) {
   const seed = { schemaVersion: 1, opening: 'guided', activeLessonId: null, simplifyOverride: false, lessons: {
@@ -72,8 +73,8 @@ async function play(p, extended, pass, full, assert, output) {
     await verifyLayout(id);
   }
   const { click, js, wait, idle, cdp } = p;
-  const step = () => js(`document.querySelector(${json(stepSelector)})?.dataset.tutorialStep`);
-  const waitStep = (id) => wait(`document.querySelector(${json(stepSelector)})?.dataset.tutorialStep === ${json(id)}`, 'tutorial step ' + id, 30000);
+  const step = () => js(`document.querySelector(${json(stepSelector)})?.dataset.tutorialStepId`);
+  const waitStep = (id) => wait(`document.querySelector(${json(stepSelector)})?.dataset.tutorialStepId === ${json(id)}`, 'tutorial step ' + id, 30000);
   const shown = (selector) => `document.querySelector(${json(selector)})?.checkVisibility()`;
   const inspectionOpen = () => js(readStore('s.standInspection.open'));
   const focus = () => js(readStore('s.areaId'));
@@ -113,8 +114,10 @@ async function play(p, extended, pass, full, assert, output) {
   const overlays = () => click('#overlays-toggle');
   async function showCandidates() {
     await overlays();
-    await click('#cand-crop-toggle');
-    await wait(readStore('s.candidateFilter.crop && Boolean(m.selectedId()) && s.candidates?.key === m.rootKey()'), 'crop candidates ready', 35000);
+    if (!await js(readStore('s.candidateFilter.crop'))) await click('#cand-crop-toggle');
+    await wait(readStore('s.candidateFilter.crop && s.candidates?.key === m.rootKey()'), 'crop candidates ready', 35000);
+    if (!await selected()) await tab();
+    assert.ok(await js(readStore('s.candidates.crop.some(c => c.areaId === s.areaId && c.treeId === m.selectedId())')));
     await click('#overlays-close');
   }
   async function queueOneRival(rack, tree) {
@@ -143,11 +146,13 @@ async function play(p, extended, pass, full, assert, output) {
   }
 
   await wait(`document.getElementById('intro-screen').open`, 'opening introduction');
-  for (let page = 0; page < 3; page++) await click(`[data-intro-page="${page}"] [data-intro-next]`);
-  await click('[data-intro-page="3"] [data-intro-begin]');
+  for (let page = 0; page < 2; page++) await click(`[data-intro-page="${page}"] [data-intro-next]`);
+  await click('[data-intro-page="2"] [data-intro-begin]');
   await click('#start-guided');
+  if (full) await click('[data-briefing-begin]');
   await waitStep(full ? 'camera' : stepIds[0]);
   await wait(`document.querySelector('#view25d-host canvas')`, 'live stand canvas', 90000);
+  await wait("!document.querySelector('.view25d-veil') && document.getElementById('opening-veil').hidden", 'uncovered stand', 60000);
   await wait(readStore('s.scenarioOneWoodland && s.view.areas.length === 2'), 'two-rack starter', 40000);
   const [rack1, rack2] = await js(readStore('m.allAreas().map((rack) => rack.areaId)'));
   assert.equal(await focus(), rack1);
@@ -164,6 +169,8 @@ async function play(p, extended, pass, full, assert, output) {
     }
     await wait(shown('#tutorial-example'), 'live example');
     await audit('crop');
+    assert.equal(await js("document.getElementById('active-rack').innerText"), 'Active Rack 1');
+    assert.equal(await js("document.querySelector('.tutorial-spotlight').id"), 'overlays-toggle');
     await screenshot('crop-with-example');
     await key('e');
     await wait(readStore('s.areaId === ' + json(rack2)), 'Rack 2');
@@ -300,6 +307,10 @@ async function play(p, extended, pass, full, assert, output) {
     await click('#overlays-close');
     await queueOneRival(rack2, tree);
   }
+  await audit('prune');
+  assert.equal(await js("document.querySelector('.tutorial-why .tutorial-ency-link').dataset.encyclopediaTopic"), 'crop-trees');
+  assert.equal(await rev(), startRevision, 'the optional prune step leaves execution to the player');
+  await click('#tutorial-continue');
   await audit(stepIds[2]);
   assert.equal(await rev(), startRevision, 'Rack 2 joined the same draft; nothing executed yet');
   pass(`D adds Rack 2 to the same draft via ${extended ? 'Extend Treatment' : 'manual release'} and moves to the single review step`);
@@ -339,8 +350,8 @@ async function play(p, extended, pass, full, assert, output) {
     assert.equal(await js(readStore('s.historyOpen')), false);
     assert.doesNotMatch(await js("document.querySelector('#history').innerText"), /quadratic|MA-[AB]-/i);
     await screenshot('complete');
-    // Wave 4: Extend Treatment is now a tab cue, not a button badge; + / − and the arrow keys joined the key icons.
-    const required = 'tab g c h 1 2 3 4 5 spacebar t q e w a s d plus minus arrow-up arrow-left arrow-down arrow-right left-click right-click wheel drag-orbit overlays rack retain-as-crop-tree work-plan advance-year'.split(' ');
+    // Rack 1 is named in the instructions. The spotlight points straight to Overlays. Check the key and action icons in the cards separately.
+    const required = 'tab g c h 1 2 3 4 5 spacebar t q e w a s d plus minus arrow-up arrow-left arrow-down arrow-right left-click right-click wheel drag-orbit overlays retain-as-crop-tree work-plan advance-year'.split(' ');
     assert.deepEqual(required.filter(name=>!icons.has(name)), []);
     pass(`All ${required.length} control variants, Year 4 Review Snapshot and completion without History`);
   }
@@ -365,15 +376,17 @@ export async function drive(full, output = resolve(directory)) {
     let failed = 0;
     const pass = (message) => { passed++; console.log(`PASS [${size}] ${message}`); };
     try {
-      await withServer(scratch, size, (url) => withPage(scratch, width, height, size, url,
-        async (p) => {
+      await withServer(scratch, size, async (url) => {
+        if (!full) await prepareStarter(url);
+        return withPage(scratch, width, height, size, url, async (p) => {
           try { await play(p, full || width === 1280, pass, full, counted, output); }
           catch (error) {
             await p.shot(join(output, size + '-failure.png'));
             console.error(await p.js("document.querySelector('#learn-step').innerText"), p.problems());
             throw error;
           }
-        }, output, { webgl: true, beforeNavigate: full ? undefined : seedProgress }),
+        }, output, { webgl: true, beforeNavigate: full ? undefined : seedProgress });
+      },
       (ok, message, detail) => { if (ok) pass(message); else { failed++; console.error(`FAIL [${size}] ${message}`, detail); } });
     } catch (error) {
       failed++;

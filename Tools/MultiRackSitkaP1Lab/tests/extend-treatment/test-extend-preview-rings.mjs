@@ -38,7 +38,7 @@ function extendMeshes(build) {
   build.rootGroup.traverse((o) => { for (const [k, n] of Object.entries(NAMES)) if (o.name === n) out[k].push(o); });
   return out;
 }
-const shape = kind => kind === 'removal' ? mount.geometries.unitX : mount.geometries.unitDashedRing;
+const shape = kind => kind === 'removal' ? mount.geometries.unitRemovalRing : mount.geometries.unitDashedRing;
 const countOf = (mesh) => (mesh.isInstancedMesh ? mesh.count : 1);
 
 const mount = createSharedPrimitives();
@@ -67,7 +67,7 @@ ok(d1.crop.every((e) => e.radiusM > (cropRing ? cropRing.haloRadiusM : 0)), 'pro
 const colours = Object.values(shared).map((m) => m.color.getHex());
 ok(new Set(colours).size === 3 && colours[0] === MG_COLOURS.candidateAmber &&
   colours[1] === 0x6fbf73 && colours[2] === 0xff8238,
-  'Map Key proposals use gold and green dashed rings plus an orange removal cross');
+  'Map Key proposals use gold and green dashed rings plus an solid orange removal ring');
 ok(Object.values(shared).every((m) => m.opacity === 1 && m.depthWrite === false && m.depthTest === true),
   'the proposal marks are opaque, depth-tested and never write depth (like the other canopy-height marks)');
 b1.dispose();

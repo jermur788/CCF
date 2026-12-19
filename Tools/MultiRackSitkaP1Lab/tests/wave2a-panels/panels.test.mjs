@@ -5,7 +5,7 @@ import { crownOpening, proposalLists, selectedTargets, recoveryTrace } from '../
 import { createExtendTreatmentOverlay } from '../../src/Ui/multi/map/view25d/overlays/extend-treatment-overlay.js';
 
 // Wave 4 (2026-12-15): the Rack tab copies of the switches are gone and the Overlays switches are mutually exclusive.
-test('Overlays switches are per rack and mutually exclusive, G still cycles and new sessions forget rack IDs', () => {
+test('Overlays switches follow the active rack, remain exclusive, cycle with G and reset on a new session', () => {
   state.areaId = 'a';
   state.candidateFilter = toggledCandidateFilter(state.candidateFilter, 'crop');
   assert.deepEqual(state.candidateFilter, { crop: true, habitat: false });
@@ -15,11 +15,11 @@ test('Overlays switches are per rack and mutually exclusive, G still cycles and 
   assert.deepEqual(state.candidateFilter, { crop: true, habitat: false }, 'Crop on turns Habitat off');
   assert.deepEqual(toggledCandidateFilter(state.candidateFilter, 'crop'), { crop: false, habitat: false }, 'turning one off leaves both off');
   state.areaId = 'b';
-  assert.deepEqual(state.candidateFilter, { crop: false, habitat: false });
+  assert.deepEqual(state.candidateFilter, { crop: true, habitat: false });
   state.candidateFilter = nextCandidateRings(state.candidateFilter);
   state.activeRackId = 'a';
-  assert.deepEqual(state.candidateFilter, { crop: true, habitat: false });
-  assert.deepEqual(nextCandidateRings(state.candidateFilter), { crop: false, habitat: true });
+  assert.deepEqual(state.candidateFilter, { crop: false, habitat: true });
+  assert.deepEqual(nextCandidateRings(state.candidateFilter), { crop: false, habitat: false });
   resetSessionUiState();
   state.areaId = 'a';
   assert.deepEqual(state.candidateFilter, { crop: false, habitat: false });
@@ -49,7 +49,7 @@ test('three through eight racks keep engine order and exclude targets without pr
   }
 });
 
-test('proposal plug-in uses shared dashed rings, green and gold, and an orange cross', () => {
+test('proposal plug-in uses shared dashed rings, green and gold, and a solid orange ring', () => {
   const overlay = createExtendTreatmentOverlay();
   const materials = {};
   const anchors = [];
@@ -60,9 +60,9 @@ test('proposal plug-in uses shared dashed rings, green and gold, and an orange c
     extendPreview[kind] = [{ areaId: 'a', treeId: kind }];
   }
   const batches = [];
-  overlay.sync({ frame: { extendPreview }, anchors, primitives: { materials, geometries: { unitDashedRing: 'dash', unitX: 'cross' } },
+  overlay.sync({ frame: { extendPreview }, anchors, primitives: { materials, geometries: { unitDashedRing: 'dash', unitRemovalRing: 'solid' } },
     addOverhead(g, m, rows) { batches.push([g, m.color.value, rows.length]); } });
-  assert.deepEqual(batches, [['cross', '#ff8238', 1], ['dash', '#6fbf73', 1], ['dash', '#ffc23d', 1]]);
+  assert.deepEqual(batches, [['solid', '#ff8238', 1], ['dash', '#6fbf73', 1], ['dash', '#ffc23d', 1]]);
   overlay.dispose();
   assert.equal(overlay.stats().disposed, true);
 });

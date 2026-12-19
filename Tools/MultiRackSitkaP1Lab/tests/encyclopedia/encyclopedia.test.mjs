@@ -117,9 +117,11 @@ ok('every pinned explanation (' + explanationKeys.length + ') maps to an existin
 assert.equal(topicForTutorialStep('01-reading-releasing', 'rack1-framework'), 'crop-trees', 'Finish Rack 1 links to Crop trees');
 assert.equal(topicForTutorialStep('01-reading-releasing', 'rack2-thinning'), 'crown-thinning', 'Carry Across to Rack 2 links to Crown thinning');
 assert.equal(topicForTutorialStep('01-reading-releasing', 'thinning-execute'), 'work-plans', 'Review, Approve & Execute links to Work plans');
+assert.equal(CHAPTER1.steps.find(s => s.id === 'prune').whyTopic, 'crop-trees');
+assert.equal(CHAPTER2.steps.find(s => s.id === 'compare1').whyTopic, 'average-dbh');
 for (const lesson of [CHAPTER1, CHAPTER2, CONTROLS]) {
   for (const step of lesson.steps) {
-    const topicId = topicForTutorialStep(lesson.lessonId, step.id);
+    const topicId = topicForTutorialStep(lesson.lessonId, step.id) || step.whyTopic;
     assert.ok(topicId && topicById(topicId), lesson.lessonId + '/' + step.id + ' has a "Why does this matter?" topic');
     assert.ok(typeof step.why === 'string' && step.why.trim(), lesson.lessonId + '/' + step.id + ' has a reason to quote');
   }
@@ -182,19 +184,19 @@ ok('Chapter 2 adds Regeneration lens, Sessile oak, European beech, Planting & Sh
 for (const lesson of [CHAPTER1, CHAPTER2]) {
   for (const step of lesson.steps) {
     const open = guidedTopicIds(atStep(lesson.lessonId, lesson.steps.map((s) => s.id), step.id));
-    assert.ok(open.includes(topicForTutorialStep(lesson.lessonId, step.id)), lesson.lessonId + '/' + step.id + ' deep-links only to an opened topic');
+    assert.ok(open.includes(topicForTutorialStep(lesson.lessonId, step.id) || step.whyTopic), lesson.lessonId + '/' + step.id + ' deep-links only to an opened topic');
   }
 }
 ok('every "Why does this matter?" link points at a topic already open at that step');
 
-// ---- 6b. Stage 1 flow and copy (Wave 4 12-step Stage 1) ------------------------------------------------------------------
+// ---- 6b. Stage 1 flow and copy (13-step Stage 1) ------------------------------------------------------------------
 // Camera controls early; Crop Tree → its competitors → its first release → its Habitat Tree; Finish Rack 1 with the fast
 // marking rhythm; Carry Across to Rack 2; Review, Approve & Execute once for both racks; Advance to Year 4; Read the Visual
 // Review Snapshot.
 const ch1Order = CHAPTER1.steps.map((s) => s.id);
 assert.deepEqual(ch1Order, ['camera', 'observe', 'trees', 'crop', 'competitors', 'mark', 'habitat',
-  'rack1-framework', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
-ok('Stage 1 opens with a camera step and keeps the 12-step Wave 4 order (crop → competitors → mark → habitat → rack1 → rack2 → execute)');
+  'rack1-framework', 'rack2-thinning', 'prune', 'thinning-execute', 'advance1', 'growthResponse']);
+ok('Stage 1 opens with a camera step and keeps the 13-step order (crop → competitors → mark → habitat → rack1 → rack2 → prune → execute)');
 
 const stepOf = (id) => CHAPTER1.steps.find((s) => s.id === id);
 const camera = stepOf('camera');
@@ -211,8 +213,8 @@ assert.ok(!/10.12 m|10 to 12 m|largest fifth/.test(CHAPTER1.intro + ' ' + CHAPTE
   'no 10–12 m spacing or "largest fifth" wording survives in Stage 1');
 assert.ok(/5 to 7 metres apart/.test(CHAPTER1.intro) && /5 to 7 metres/.test(stepOf('rack1-framework').note), 'Stage 1 suggests a roughly 5 to 7 m Crop Tree framework');
 const markingStep = stepOf('mark');
-assert.ok(/Tick a rival/.test(markingStep.note) && /Add to Fell plan/.test(markingStep.note),
-  'the Stage 1 marking step names the panel route (Tick a rival, Add to Fell plan)');
+assert.ok(/Tick a rival/.test(markingStep.note) && /Add 1 to Fell plan/.test(markingStep.note),
+  'the Stage 1 marking step names the panel route (Tick a rival, Add 1 to Fell plan)');
 assert.equal(markingStep.fieldTagKey, true, 'Step 6 shows the inline field tag key');
 assert.ok(stepOf('rack1-framework').fastRhythm, 'Finish Rack 1 shows the fast marking rhythm');
 assert.deepEqual(CHAPTER1.steps.filter((s) => s.fastRhythm).map((s) => s.id), ['rack1-framework'],
@@ -235,7 +237,7 @@ assert.equal(execStep.check.all.some((part) => part.id === 'thinningReductionRea
   'the thinning step no longer checks a minimum reduction');
 assert.equal(execStep.progress.params.guardrail, 20, 'the thinning step carries the 20% guardrail for its caution');
 const growth = stepOf('growthResponse');
-assert.ok(/Results/.test(growth.note) && /History/.test(growth.how) && !/Then vs\. Now/.test(growth.note + growth.how + growth.why),
+assert.ok(/Review Snapshot/.test(growth.note) && /More, then Results/.test(growth.how) && /History/.test(growth.how) && !/Then vs\. Now/.test(growth.note + growth.how + growth.why),
   'the post-advance read points at Results and History, not at Learn\'s Then vs. Now');
 for (const step of CHAPTER1.steps) {
   if (!step.howTopic) continue;

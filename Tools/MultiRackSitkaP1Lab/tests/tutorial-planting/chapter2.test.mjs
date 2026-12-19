@@ -36,7 +36,7 @@ const R4_ONLY = process.env.CHAPTER2_R4_ONLY === '1';
 let n = 0;
 const ok = (name) => { n++; console.log('ok - ' + name); };
 
-const EXPECTED_STEPS = ['regen-lens', 'inspect-gap', 'choose-planting', 'review-plant-plan', 'advance-regen',
+const EXPECTED_STEPS = ['compare1', 'regen-lens', 'inspect-gap', 'choose-planting', 'review-plant-plan', 'advance-regen',
   'inspect-young-trees', 'chapter2-complete'];
 const MAX_PROMPT = 55;
 const RACKS = ['MA-A', 'MA-B', 'MA-C'];
@@ -54,9 +54,9 @@ function staticSuite() {
   assert.equal(LESSON.stage, 3);
   ok('lesson identity, schema, availability and its place as Scenario 1 Stage 3');
 
-  assert.equal(LESSON.steps.length, 7);
+  assert.equal(LESSON.steps.length, 8);
   assert.deepEqual(LESSON.steps.map((step) => step.id), EXPECTED_STEPS);
-  ok('exactly seven steps in the agreed order');
+  ok('exactly eight steps in the agreed order');
 
   for (const step of LESSON.steps) {
     assert.equal(typeof step.prompt, 'string');
@@ -74,7 +74,7 @@ function staticSuite() {
   ok('every step has complete plain-language copy and a short top-bar prompt');
 
   assert.deepEqual(LESSON.steps.map((step) => step.kind),
-    ['read', 'read', 'action', 'action', 'action', 'read', 'read']);
+    ['read', 'read', 'read', 'action', 'action', 'action', 'read', 'read']);
   ok('step kinds: reading, planning, executing and advancing are actions');
 
   // S1-50YR Stage 3: early underplanting with shade-tolerant beech in dappled pockets, with the early-oak trade-off stated
@@ -128,7 +128,7 @@ function staticSuite() {
   assert.equal(review.check.all[1].id, 'plantingCompletedSinceBaseline');
   assert.equal(review.baselineFrom, 'choose-planting');
   assert.equal(review.progress.kind, 'plantExecution');
-  assert.equal(advance.check.all[1].id, 'yearReachedReviewTarget');
+  assert.equal(advance.check.all[1].id, 'stageThreeReviewComplete');
   ok('planting, execution and review checks use engine-backed check ids');
 
   // ---- 3. check behaviour on synthetic engine snapshots ----------------------------------------------------------------
@@ -306,9 +306,9 @@ function staticSuite() {
   assert.equal(evaluateCheck(bindStarter(choose.check), snapshotOf({ pendingPlanting: [{ kind: 'Plant', speciesId: 'beech' }] }), null), true);
   assert.equal(evaluateCheck(bindStarter(review.check), executed(), stepBaseline), true);
   assert.equal(evaluateCheck(bindStarter(advance.check), snapshotOf(null, { source: { ecologicalYear: 45, annualRevision: 2, workRevision: 4 } }),
-    { reviewTargetYear: 45 }), true);
+    { year: 41, reviewTargetYear: 42 }), true);
   assert.equal(evaluateCheck(bindStarter(advance.check), snapshotOf(null, { source: { ecologicalYear: 41, annualRevision: 2, workRevision: 4 } }),
-    { reviewTargetYear: 45 }), false);
+    { year: 41, reviewTargetYear: 42 }), false);
   ok('the chapter check specs pass only on the intended engine state');
 
   // ---- 3b. R3: baseline provenance, plan-only edits, the engine's executed-planting record ---------------------------------
@@ -446,31 +446,16 @@ function staticSuite() {
 
   assert.equal(ch1('crop').spotlight, 'overlays', 'the Crop Tree step spotlights Overlays');
   assert.equal(ch1('mark').releaseExample, true, 'the first release carries the optional example');
-  assert.ok(/spot === 'overlays'[\s\S]{0,120}getElementById\('overlays-toggle'\)[\s\S]{0,80}classList\.add\('tutorial-spotlight'\)/.test(runner),
-    'applySpotlight lights #overlays-toggle with the tutorial-spotlight class');
-  ok('Overlays spotlight case is wired and used by the crop step');
-
-  // Review B1 (REPAIR 2): multi.css suppresses non-next-action spotlights while a Next cue exists, so the Overlays case also
-  // paints the outline inline with !important, and one shared clear path undoes it for applySpotlight and Escape.
-  assert.ok(/spot === 'overlays'[\s\S]{0,200}paintInlineSpotlight\(btn\)/.test(runner), 'overlays case paints the inline spotlight');
-  const paintSrc = runner.match(/function paintInlineSpotlight\(node\) \{([\s\S]*?)\n\}/);
-  assert.ok(paintSrc, 'paintInlineSpotlight is defined');
-  assert.ok(paintSrc[1].includes("setProperty('outline', '3px solid var(--gold-edge)', 'important')"), 'inline outline is important');
-  assert.ok(paintSrc[1].includes("setProperty('outline-offset', '2px', 'important')"), 'inline outline-offset');
-  assert.ok(paintSrc[1].includes("setProperty('box-shadow', '0 0 0 5px rgba(241, 213, 142, .25)', 'important')"), 'inline box-shadow matches multi.css');
-  assert.ok(paintSrc[1].includes('setAttribute(INLINE_SPOTLIGHT_ATTR'), 'painted node is marked for the clear path');
-  const clearSrc = runner.match(/function clearSpotlights\(\) \{([\s\S]*?)\n\}/);
-  assert.ok(clearSrc, 'clearSpotlights is defined');
-  for (const prop of ['outline', 'outline-offset', 'box-shadow']) {
-    assert.ok(clearSrc[1].includes("removeProperty('" + prop + "')"), 'clear path removes inline ' + prop);
-  }
-  assert.ok(clearSrc[1].includes("classList.remove('tutorial-spotlight')") && clearSrc[1].includes('removeAttribute(INLINE_SPOTLIGHT_ATTR)'),
-    'clear path removes the class and the inline marker');
-  const applySrc = runner.match(/function applySpotlight\(lesson, entry, step\) \{\n([\s\S]*?)\n\}/);
-  assert.ok(applySrc && /^\s*clearSpotlights\(\);/.test(applySrc[1]), 'applySpotlight starts with the shared clear path');
+  // The guided control follows the player from the closed panel to the correct switch.
+  assert.match(runner, /spot === 'overlays' && !state\.candidateFilter\?\.\[step\.id\][\s\S]{0,80}byId\('overlays-panel'\)\.hidden \? 'overlays-toggle' : 'cand-' \+ step\.id \+ '-toggle'/);
+  assert.match(runner, /if \(show && hasGuidedControl\(step\)\) paintGuidedControl\(step\);\s*else clearSpotlights\(\);/);
+  assert.match(runner, /const target = guidedControl\(step\);[\s\S]{0,200}clearSpotlights\(\);\s*if \(!visible\(target\)\) return;\s*target\.classList\.add\('tutorial-spotlight'\);\s*describeCue\(target, true\);/);
+  assert.match(runner, /function clearSpotlights\(\)[\s\S]{0,120}node\.classList\.remove\('tutorial-spotlight'\);\s*if \(!node\.hasAttribute\('data-next-action'\)\) describeCue\(node, false\);/);
+  const css = readFileSync(new URL('../../src/Ui/multi/multi.css', import.meta.url), 'utf8');
+  assert.match(css, /\.tutorial-spotlight \{ outline: 3px solid var\(--gold-edge\) !important; outline-offset: 2px; box-shadow: 0 0 0 5px rgba\(241, 213, 142, \.25\);/);
   const escapeSrc = runner.match(/export function tutorialEscape\(\) \{\n([\s\S]*?)\n\}/);
   assert.ok(escapeSrc && escapeSrc[1].includes('clearSpotlights();'), 'tutorialEscape uses the shared clear path');
-  ok('Overlays spotlight survives the next-action suppression inline and Escape clears it');
+  ok('Overlays spotlight tracks the guided control and Escape clears it');
 
   // Locked key map 2026-12-10: E is "next rack" now, so the copy names the pan pad and W A S D instead of a W/N/S/E key list.
   assert.ok(/use the pan pad \(or W A S D\) to look around both racks\./i.test(observe.how),
@@ -485,7 +470,7 @@ function staticSuite() {
   assert.ok(!/lens bar/.test(ch1('trees').how) && ch1('trees').spotlight === 'tree-tab', 'inspect step has no lens switch and points at the Tree tab');
   const cropStep = ch1('crop');
   assert.equal(CHAPTER1.steps.indexOf(cropStep), CHAPTER1.steps.indexOf(ch1('trees')) + 1);
-  assert.match(cropStep.note, /Rack tab.*Overlays.*Show Crop Candidates/);
+  assert.match(cropStep.note, /Rack 1 is already active.*press Q to return.*Overlays.*Show Crop Candidates/);
   assert.match(cropStep.how, /G cycles candidate halos.*press Tab.*Shift\+Tab.*Esc, × or a click outside/);
   assert.equal(cropStep.kind, 'action');
   ok('Step 4 covers Rack focus, candidate halos, G, Esc, ×, outside click and Tab');
@@ -828,8 +813,8 @@ async function startCase(label, lessons = {}) {
   };
   ctx.show = async (racks) => { ctx.shown = racks; ctx.render(); await ctx.settle(); };
   ctx.step = () => {
-    const card = findNode(globalThis.document.getElementById('learn-step'), (node) => node.getAttribute('data-tutorial-step') !== null);
-    return card ? card.getAttribute('data-tutorial-step') : null;
+    const card = findNode(globalThis.document.getElementById('learn-step'), (node) => node.getAttribute('data-tutorial-step-id') !== null);
+    return card ? card.getAttribute('data-tutorial-step-id') : null;
   };
   ctx.progress = () => JSON.parse(browser.memory.get(STORAGE_KEY));
   ctx.continue = async () => {
@@ -842,15 +827,18 @@ async function startCase(label, lessons = {}) {
   return ctx;
 }
 
-// The player reads steps 1-2 with `rack` on display and reaches "plan oak or beech planting".
+async function readPlantingIntro(ctx) {
+  for (const step of ['compare1', 'regen-lens', 'inspect-gap']) {
+    assert.equal(ctx.step(), step);
+    await ctx.continue();
+  }
+  assert.equal(ctx.step(), 'choose-planting');
+}
+
 async function reachChoosePlanting(label, rack = 'MA-A') {
   const ctx = await startCase(label);
   await ctx.show([rack]);
-  assert.equal(ctx.step(), 'regen-lens');
-  await ctx.continue();
-  assert.equal(ctx.step(), 'inspect-gap');
-  await ctx.continue();
-  assert.equal(ctx.step(), 'choose-planting');
+  await readPlantingIntro(ctx);
   return ctx;
 }
 
@@ -910,7 +898,7 @@ async function regressions() {
     await ctx.show(['MA-B']);
     await ctx.show(['MA-A']);
     assert.equal(ctx.step(), 'advance-regen', 'the chapter stays on its next step');
-    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['regen-lens', 'inspect-gap', 'choose-planting', 'review-plant-plan']);
+    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['compare1', 'regen-lens', 'inspect-gap', 'choose-planting', 'review-plant-plan']);
   });
 }
 
@@ -935,10 +923,7 @@ async function evidenceTimingCases() {
     const { world } = ctx;
     world.failNext.add('MA-B'); // the first whole-woodland read fails: no evidence when the baseline is captured
     await ctx.show(['MA-A']);
-    assert.equal(ctx.step(), 'regen-lens');
-    await ctx.continue();
-    await ctx.continue();
-    assert.equal(ctx.step(), 'choose-planting');
+    await readPlantingIntro(ctx);
     const baseline = ctx.progress().lessons[LESSON.lessonId].baselines['choose-planting'];
     assert.equal(baseline.plantedIds, null, 'incomplete evidence is stored as unknown, not as an empty list');
     world.queue('Plant', 'MA-A', 'beech');
@@ -958,8 +943,7 @@ async function evidenceTimingCases() {
     const { world } = ctx;
     for (const lane of RACKS) world.failNext.add(lane);
     await ctx.show(['MA-A']);
-    await ctx.continue();
-    await ctx.continue();
+    await readPlantingIntro(ctx);
     assert.equal(ctx.step(), 'choose-planting');
     world.queue('Plant', 'MA-A', 'beech');
     world.approve();
@@ -991,7 +975,7 @@ async function r3Regressions() {
   // queues and approves a beech, cancels, then executes Spot Clear alone. Nothing was planted.
   await regressionCase('Chapter 2 R3: a stored R1 baseline cannot credit an older oak on another rack after a cancelled plan and a Spot Clear-only execution', async () => {
     const ctx = await startCase('r3-stale-r1-baseline',
-      storedProgress(['regen-lens', 'inspect-gap'], 'choose-planting', { 'choose-planting': r1BaselineOnRackB() }));
+      storedProgress(['compare1', 'regen-lens', 'inspect-gap'], 'choose-planting', { 'choose-planting': r1BaselineOnRackB() }));
     const { world } = ctx;
     world.historyAvailable = true;
     await ctx.show(['MA-B']); // rack B on display; the older oak PJ0001 is on rack A
@@ -1017,7 +1001,7 @@ async function r3Regressions() {
     assert.equal(baseline.annualRevision, 1, 'the stored R1 baseline was replaced by a whole-woodland capture');
     assert.equal(baseline.workRevision, 3, 'the replacement was taken before any work was executed');
     assert.deepEqual(baseline.plantedIds, ['PJ0001'], 'the pre-work saplings of the WHOLE woodland, including the older oak on rack A');
-    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['regen-lens', 'inspect-gap', 'choose-planting']);
+    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['compare1', 'regen-lens', 'inspect-gap', 'choose-planting']);
     assert.equal(world.historyRequests.length, 0, 'a complete pre-work baseline needs no execution-record read');
   });
 
@@ -1031,8 +1015,7 @@ async function r3Regressions() {
     world.historyAvailable = true;
     const release = world.hold('MA-A'); // the first whole-woodland read is slow
     await ctx.show(['MA-B']); // the older oak PJ0001 is on rack A; the display is rack B
-    await ctx.continue();
-    await ctx.continue();
+    await readPlantingIntro(ctx);
     assert.equal(ctx.step(), 'choose-planting');
     world.queue('Plant', 'MA-A', 'beech'); // a normal plan edit while the first read is still on its way
     await ctx.show(['MA-B']);
@@ -1048,7 +1031,7 @@ async function r3Regressions() {
     assert.ok(world.reads.length >= 3 && world.reads.every((read) => read.workRevision === 4), 'no pre-work read ever succeeded');
     assert.equal(baselineOf(ctx, 'choose-planting').plantedIds, null, 'the pre-work saplings were never known, and were not guessed');
     assert.ok(world.historyRequests.length >= 1, 'the engine execution record was read');
-    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['regen-lens', 'inspect-gap', 'choose-planting', 'review-plant-plan']);
+    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['compare1', 'regen-lens', 'inspect-gap', 'choose-planting', 'review-plant-plan']);
     await ctx.show(['MA-A']);
     assert.equal(ctx.step(), 'advance-regen', 'the chapter stays on its next step');
   });
@@ -1062,8 +1045,7 @@ async function r3ExtraCases() {
     const { world } = ctx;
     const release = world.hold('MA-A');
     await ctx.show(['MA-B']);
-    await ctx.continue();
-    await ctx.continue();
+    await readPlantingIntro(ctx);
     world.queue('Plant', 'MA-A', 'beech'); // planStateRevision 0 -> 1 while the read is on its way
     await ctx.show(['MA-B']);
     release();
@@ -1086,8 +1068,7 @@ async function r3ExtraCases() {
     world.historyAvailable = true;
     const release = world.hold('MA-A');
     await ctx.show(['MA-B']);
-    await ctx.continue();
-    await ctx.continue();
+    await readPlantingIntro(ctx);
     world.queue('Plant', 'MA-B', 'beech');
     await ctx.show(['MA-B']);
     assert.equal(ctx.step(), 'review-plant-plan');
@@ -1111,7 +1092,7 @@ async function r3ExtraCases() {
 
   // A stored R1 baseline noticed later in the chapter restarts the planting steps (the earliest step whose baseline is read).
   await regressionCase('Chapter 2 R3: a stored R1 baseline met at the execution step restarts the planting steps instead of being trusted', async () => {
-    const ctx = await startCase('r3-stale-mid-chapter', storedProgress(['regen-lens', 'inspect-gap', 'choose-planting'], 'review-plant-plan',
+    const ctx = await startCase('r3-stale-mid-chapter', storedProgress(['compare1', 'regen-lens', 'inspect-gap', 'choose-planting'], 'review-plant-plan',
       { 'choose-planting': r1BaselineOnRackB(), 'review-plant-plan': { ...r1BaselineOnRackB() } }));
     const { world } = ctx;
     world.queue('Plant', 'MA-B', 'beech'); // already queued under the old build
@@ -1131,11 +1112,11 @@ async function r3ExtraCases() {
   // The same stale baseline with nothing queued (the old build's planting is already behind the player): the planning step is
   // offered again and is no longer recorded as complete, and the step before it keeps its completion.
   await regressionCase('Chapter 2 R3: a stored R1 baseline with nothing queued sends the player back to the planning step', async () => {
-    const ctx = await startCase('r3-stale-restart-empty', storedProgress(['regen-lens', 'inspect-gap', 'choose-planting'], 'review-plant-plan',
+    const ctx = await startCase('r3-stale-restart-empty', storedProgress(['compare1', 'regen-lens', 'inspect-gap', 'choose-planting'], 'review-plant-plan',
       { 'choose-planting': r1BaselineOnRackB(), 'review-plant-plan': { ...r1BaselineOnRackB() } }));
     await ctx.show(['MA-B']);
     assert.equal(ctx.step(), 'choose-planting');
-    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['regen-lens', 'inspect-gap']);
+    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['compare1', 'regen-lens', 'inspect-gap']);
     assert.equal(typeof baselineOf(ctx, 'choose-planting').annualRevision, 'number', 'the planning step holds a whole-woodland baseline');
   });
 
@@ -1340,8 +1321,7 @@ async function spotClearOnlyThenRestore(label, model, hook) {
   world.historyModel = model;
   const release = world.hold('MA-A'); // the first whole-woodland read is slow: the pre-work saplings stay unknown
   await ctx.show(['MA-B']); // the older oak PJ0001 stands on rack A; the display is rack B
-  await ctx.continue();
-  await ctx.continue();
+  await readPlantingIntro(ctx);
   world.queue('Plant', 'MA-B', 'beech');
   await ctx.show(['MA-B']);
   assert.equal(ctx.step(), 'review-plant-plan');
@@ -1418,7 +1398,7 @@ async function r4Cases() {
     for (const wait of [1000, 2500, 5000]) await ctx.runTimers(wait); // the remaining quick retries meet the same refusal
     assert.ok(world.historyResults.length >= 3 && world.historyResults.slice(1).every((status) => status === 409), 'refused every time: ' + world.historyResults);
     assert.equal(ctx.step(), 'review-plant-plan', 'retries never turn the replacement root into credit');
-    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['regen-lens', 'inspect-gap', 'choose-planting']);
+    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['compare1', 'regen-lens', 'inspect-gap', 'choose-planting']);
   });
 
   await regressionCase('Chapter 2 R4: restore lands after the history request was answered, the answer describes the original root and the Spot Clear-only action stays uncredited', async () => {
@@ -1427,7 +1407,7 @@ async function r4Cases() {
     assert.equal(world.sessionId, 'session-restored', 'the restore landed after the answer');
     assert.deepEqual(world.historyResults.slice(0, 2), [503, 200], 'the retry was answered 200 with the original root\'s record (its fence was valid at the time)');
     assert.equal(ctx.step(), 'review-plant-plan', 'the original root\'s record holds a SpotClear row and an older Plant row, neither is new planting');
-    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['regen-lens', 'inspect-gap', 'choose-planting']);
+    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['compare1', 'regen-lens', 'inspect-gap', 'choose-planting']);
   });
 
   // Genuine planting on the same root, with the pre-work saplings unknown, through the real fallback and the atomic route, for
@@ -1440,8 +1420,7 @@ async function r4Cases() {
       assert.equal(world.historyModel, 'atomic');
       const release = world.hold('MA-A'); // the pre-work read is slow and will be refused after the work moved on
       await ctx.show(['MA-B']);
-      await ctx.continue();
-      await ctx.continue();
+      await readPlantingIntro(ctx);
       assert.equal(ctx.step(), 'choose-planting');
       world.queue('Plant', 'MA-A', species);
       await ctx.show(['MA-B']);
@@ -1453,7 +1432,7 @@ async function r4Cases() {
       await ctx.show(['MA-B']);
       assert.equal(ctx.step(), 'advance-regen', 'the engine\'s execution record credits the genuine sapling');
       assert.ok(world.historyResults.length >= 1 && world.historyResults.every((status) => status === 200), 'production-shaped success: ' + world.historyResults);
-      assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['regen-lens', 'inspect-gap', 'choose-planting', 'review-plant-plan']);
+      assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['compare1', 'regen-lens', 'inspect-gap', 'choose-planting', 'review-plant-plan']);
       await ctx.show(['MA-A']);
       await ctx.show(['MA-C']);
       assert.equal(ctx.step(), 'advance-regen', 'and it stays on the next step');

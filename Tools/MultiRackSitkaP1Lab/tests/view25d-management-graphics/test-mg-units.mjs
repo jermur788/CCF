@@ -614,8 +614,8 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   const handlers = mainSrc3.slice(mainSrc3.indexOf('const SHORTCUT_HANDLERS = {'), mainSrc3.indexOf('function toggleWorkPlanFromKey'));
   // Locked key map (Wave 1+): T routes through shortcutAction (t -> 'overhead') and SHORTCUT_HANDLERS.overhead -> showOverheadView(),
   // strictly after the open-dialog, Starting Menu, Encyclopedia, survey-inspection and typing-context guards.
-  ok(kd.indexOf("if (isTypingContext(event.target)) return;") > 0 && kd.indexOf("if (document.querySelector('dialog[open]')) return;") > 0 &&
-    kd.indexOf('shortcutAction(event,') > kd.indexOf('if (isTypingContext(event.target)) return;') &&
+  ok(kd.indexOf("if (isTypingContext(event.target) && !(event.key === 'Tab' && !isTextEntryContext(event.target))) return;") > 0 && kd.indexOf("if (document.querySelector('dialog[open]')) return;") > 0 &&
+    kd.indexOf('shortcutAction(event,') > kd.indexOf("if (isTypingContext(event.target) && !(event.key === 'Tab' && !isTextEntryContext(event.target))) return;") &&
     kd.indexOf('if (isStartMenuOpen())') > 0 && kd.indexOf('if (isEncyclopediaOpen())') > 0 &&
     /t:\s*Object\.freeze\(\{\s*action:\s*'overhead'\s*\}\)/.test(storeSrc3) &&
     /overhead\(shortcut,\s*event\)\s*\{[\s\S]*?showOverheadView\(\);/.test(handlers),

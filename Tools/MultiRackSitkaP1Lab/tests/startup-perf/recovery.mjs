@@ -139,7 +139,9 @@ async function check(page, url, mode) {
         testView.render(change('sitka-spruce'));
         return testView.getDiagnostics().species.find(s => s.speciesId === 'sitka-spruce').renderPath;
       }), 'hidden');
+      assert.equal(await page.locator('.view25d-veil').count(), 1, 'cover missing Sitka foliage');
       await page.evaluate(() => release());
+      await settle();
       await page.waitForFunction(() => testView.getDiagnostics().sitka.draws === 'pass7');
       assert.ok(await page.evaluate(() => testView.getDiagnostics().assets.treeLayer.bySpecies['sitka-spruce'].drawnBatches > 0));
     }
@@ -178,6 +180,7 @@ async function check(page, url, mode) {
     if (mode === 'stale') {
       await page.evaluate(() => testView.render(change('scots-pine')));
       await page.waitForFunction(() => window.release);
+      assert.equal(await page.locator('.view25d-veil').count(), 1, 'cover pending pine');
       await page.evaluate(() => { testView.render(frame); release(); });
       await settle();
       assert.equal(await canvas.count(), 1, 'return to Sitka lost');
@@ -207,7 +210,10 @@ async function check(page, url, mode) {
       assert.match(errors.shift() || '', /regen/);
     }
   }
-  assert.equal(await page.evaluate(() => veils), mode === 'remount' ? 2 : 1);
+  // A new living species gets one extra cover. Optional packs keep the stand visible.
+  const mounts = mode === 'remount' ? 2 : 1;
+  const switches = mode === 'remount' || mode === 'stale' ? 1 : 0;
+  assert.equal(await page.evaluate(() => veils), mounts + switches);
   assert.deepEqual(errors, []);
 }
 

@@ -206,8 +206,8 @@ try {
   page.on('pageerror', (error) => pageErrors.push(error.message));
   page.on('response', (response) => { if (response.status() >= 400) badResponses.push(`${response.status()} ${new URL(response.url()).pathname}`); });
   await page.goto(address);
-  for (let step = 0; step < 3; step += 1) await page.locator('[data-intro-next]:visible').click();
-  await page.locator('[data-intro-begin]').click();
+  for (let step = 0; step < 2; step += 1) await page.locator(`[data-intro-page="${step}"] [data-intro-next]`).click();
+  await page.locator('[data-intro-page="2"] [data-intro-begin]').click();
   await page.locator('#start-controls').click();
   await page.evaluate(async () => {
     const main = document.querySelector('script[type="module"]').src;
@@ -217,6 +217,8 @@ try {
     const { state } = window.portraitTestStore;
     return state.woodlandChosen && state.view?.areas.some((area) => area.areaId === 'MA-B') && Boolean(state.ecology?.speciesByTreeId);
   });
+  await page.locator('#view25d-host canvas').waitFor();
+  await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 60000 });
   const trees = await standTrees();
   const targets = species.map((sp) => trees.find((tree) => tree.isLiving && tree.status === 'Living' && tree.species === sp));
   assert.ok(targets.every(Boolean), 'MA-B has a living tree of each species');

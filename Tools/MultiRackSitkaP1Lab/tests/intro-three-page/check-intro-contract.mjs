@@ -88,19 +88,17 @@ check('the title shade is decorative only and the "THE" / "FORESTER" parts are t
   cssRule('.pv .title-screen::before').includes('pointer-events:none') &&
   ['.pv .title0 .t-kick', '.pv .title0 .t-sub'].every((sel) => cssRule(sel).includes('font-family:var(--fig)') && cssRule(sel).includes('text-transform:uppercase')) &&
   !cssRule('.pv .title0 .t-main').includes('text-transform'));
-check('intro.css carries the page 0 title lockup (owner-chosen option 3) and the shade behind it',
-  css.includes('.pv .title0{position:absolute;z-index:2;left:5.2cqw;bottom:14cqw;margin:0;display:flex;flex-direction:column;align-items:flex-start;') &&
-  css.includes('font-family:var(--news);font-weight:500;font-variation-settings:"opsz" 72;color:#F7EFD9;white-space:nowrap;') &&
-  css.includes('.pv .title0 .t-main{font-size:8.64cqw;line-height:.9;letter-spacing:-.022em;margin-top:.8cqw;white-space:normal;width:min-content}') && css.includes('.pv .title0 .t-kick{') && css.includes('.pv .title0 .t-sub{') &&
-  css.includes('.pv .title-screen::before{content:"";position:absolute;') && css.includes('pointer-events:none') &&
+check('page 0 title steps in from the left with two separate Newsreader lines',
+  cssRule('.pv .title-screen').includes('--x:11cqw;--step:4.2cqw') &&
+  cssRule('.pv .title0').includes('position:absolute;z-index:2;left:var(--x);bottom:17cqw;margin:0;') &&
+  cssRule('.pv .title0').includes('font-family:var(--news);font-weight:500;font-variation-settings:"opsz" 72;color:#F7EFD9;white-space:nowrap;') &&
+  cssRule('.pv .title0 .t-main').includes('font-size:8.64cqw;line-height:.9;letter-spacing:-.022em') &&
+  cssRule('.pv .title0 .t-cover').includes('margin-left:var(--step)') &&
+  js.includes("words.replaceWith(make('span', 't-main t-continuous', 'Continuous '), make('span', 't-main t-cover', 'Cover '))") &&
   css.includes('.pv .foot0{justify-content:flex-end}'));
-// V3b (owner-approved 2026-12-11): the title lockup and its shade sit 2cqw higher, and Continue is lifted 2.4cqw on page 0
-// only. The old values (12cqw, 2.25cqw, Continue flush with the bottom) must not survive behind an override.
-check('page 0 title lockup sits at bottom:14cqw and its shade at bottom:4.25cqw (were 12cqw and 2.25cqw; no old value left)',
-  cssRule('.pv .title0').includes('bottom:14cqw') && cssRule('.pv .title-screen::before').includes('bottom:4.25cqw') &&
-  !/bottom:12cqw|bottom:2\.25cqw/.test(cssBare) &&
-  !/\.title0\{[^}]*bottom:(?!14cqw)/.test(cssBare) && !/\.title-screen::before\{[^}]*bottom:(?!4\.25cqw)/.test(cssBare),
-  `title0: ${cssRule('.pv .title0').match(/bottom:[^;]*/)} / shade: ${cssRule('.pv .title-screen::before').match(/bottom:[^;]*/)}`);
+check('page 0 title and shade have a single bottom position each',
+  cssRule('.pv .title-screen::before').includes('content:"";position:absolute;left:-14cqw;bottom:-3cqw;') &&
+  count(cssBare, /\.title0\{[^}]*bottom:/g) === 1 && count(cssBare, /\.title-screen::before\{[^}]*bottom:/g) === 1);
 check('page 0 only: the Continue bar is lifted 2.4cqw (.pv .title-screen .foot0{bottom:2.4cqw})',
   cssRule('.pv .title-screen .foot0') === '.pv .title-screen .foot0{bottom:2.4cqw}' && count(cssBare, /\.foot0\b[^{]*\{/g) === 2,
   cssRule('.pv .title-screen .foot0') || 'rule missing');
@@ -159,7 +157,7 @@ check('pips: page 1/2/3 each have the matching dot on',
   dialog.includes('<span class="pips" aria-hidden="true"><i class="on"></i><i></i><i></i></span>') &&
   dialog.includes('<span class="pips" aria-hidden="true"><i></i><i class="on"></i><i></i></span>') &&
   dialog.includes('<span class="pips" aria-hidden="true"><i></i><i></i><i class="on"></i></span>'));
-check('Continue on page 0, Next on pages 1-2, Back on pages 2-3, Begin on page 3',
+check('source buttons before prepareMarkup reassigns the briefing and Continue controls',
   count(dialog, /data-intro-next>Continue<\/button>/g) === 1 &&
   count(dialog, /data-intro-next>Next<\/button>/g) === 2 && count(dialog, /data-intro-back>Back<\/button>/g) === 2 &&
   count(dialog, /data-intro-begin>Begin<\/button>/g) === 1 && count(dialog, /data-intro-next/g) === 3);

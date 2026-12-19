@@ -75,8 +75,8 @@ async function run(p, url, pass) {
     await layout(p);
   };
   await p.wait("document.getElementById('intro-screen').open");
-  for (let i = 0; i < 3; i++) await p.click('[data-intro-page="' + i + '"] [data-intro-next]');
-  await p.click('[data-intro-page="3"] [data-intro-begin]');
+  for (let i = 0; i < 2; i++) await p.click('[data-intro-page="' + i + '"] [data-intro-next]');
+  await p.click('[data-intro-page="2"] [data-intro-begin]');
   await p.wait(store('s.view && !s.busy'), 'start menu ready');
   await pause(900);
   for (const n of [2, 5]) {
@@ -88,7 +88,7 @@ async function run(p, url, pass) {
     if (n > 2) await p.click('#demo1-replace');
     await p.wait(store((n === 2 ? 'm.isScenarioOneReplica()' : 'm.allAreas().length === 5') + ' && !s.busy'), preset, 90000);
     await p.wait(marks('Boolean(d?.mounted && d.camera)'), 'stand mounted', 90000);
-    await pause(550);
+    await p.wait("!document.querySelector('.view25d-veil')", 'uncovered stand', 60000);
     const ids = await p.js(store('m.allAreas().map(a=>a.areaId)'));
     assert.equal(ids.length, n);
     await p.click(pane('rack'));
@@ -135,16 +135,20 @@ async function run(p, url, pass) {
     await p.click('#cand-crop-toggle');
     await p.click('#overlays-close');
     await filters(true, false);
-    // Each rack keeps its own switch state: Rack 2 starts off, its Habitat switch leaves Rack 1's Crop switch alone.
-    await key(p, 'e'); await focus(1); await filters(false, false);
+    // The switches follow the player across racks. Only the active rack gets the selected rings.
+    await key(p, 'e'); await focus(1); await filters(true, false);
     await p.click('#overlays-toggle');
     await p.click('#cand-habitat-toggle');
     await p.click('#overlays-close');
     await p.wait(store('s.candidates?.key === m.rootKey()'), 'candidate lists');
     await filters(false, true);
-    await key(p, 'q'); await focus(0); await filters(true, false);
+    await key(p, 'q'); await focus(0); await filters(false, true);
+    await p.click('#overlays-toggle');
+    await p.click('#cand-crop-toggle');
+    await p.click('#overlays-close');
+    await filters(true, false);
     await shot('rack-' + n);
-    pass(n + ' racks, per-rack exclusive Overlays switches and actual halos scoped to the active rack');
+    pass(n + ' racks, shared exclusive Overlays switches and actual halos scoped to the active rack');
     await results();
     assert.equal(await p.js("document.querySelectorAll('[data-recovery]').length"), n);
     assert.ok(await p.js("document.querySelector('#recovery').innerText.includes('No thinning cut recorded yet')"));

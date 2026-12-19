@@ -16,7 +16,7 @@ const json = JSON.stringify;
 const store = (expression) => `import('./multi/store.js').then(m => { const s = m.state; return ${expression}; })`;
 const diag = (expression) => `import('./multi/map/view25d/adapter.js').then(m => { const d = m.getActiveView25dDiagnostics(); return ${expression}; })`;
 const shown = (selector) => `document.querySelector(${json(selector)})?.checkVisibility()`;
-const stepIs = (id) => `document.querySelector('[data-tutorial-step]')?.dataset.tutorialStep === ${json(id)}`;
+const stepIs = (id) => `document.querySelector('[data-tutorial-step-id]')?.dataset.tutorialStepId === ${json(id)}`;
 const nav = 'window.playtestNavigation';
 const pausePaint = () => pause(260);
 const shot = (p, name) => p.shot(join(output, size + '-' + name + '.png'));
@@ -31,10 +31,11 @@ async function seed(cdp, entries) {
 
 async function begin(p, selector) {
   await p.wait("document.getElementById('intro-screen').open", 'opening introduction');
-  for (let i = 0; i < 3; i++) await p.click(`[data-intro-page="${i}"] [data-intro-next]`);
-  await p.click('[data-intro-page="3"] [data-intro-begin]');
+  for (let i = 0; i < 2; i++) await p.click(`[data-intro-page="${i}"] [data-intro-next]`);
+  await p.click('[data-intro-page="2"] [data-intro-begin]');
   await p.click(selector);
   await p.wait(diag('Boolean(d?.mounted && d.camera)'), 'mounted stand', 90000);
+  await p.wait("!document.querySelector('.view25d-veil')", 'uncovered stand', 60000);
 }
 
 async function key(p, name, shift = false) {
@@ -139,21 +140,24 @@ async function replay(p, pass) {
   assert.deepEqual(await camera(p), fitted);
   await mouse(p, 'left', -72, -28);
   await mouse(p, 'left', 0, 0);
-  // A candidate selection gives the inspection a subject even when that floor point misses a crown.
+  // Press I with a selected tree to check that the Builder keeps inspection hidden.
   await overlays(p, '#cand-crop-toggle');
   await p.wait(store('Boolean(m.selectedId() && s.competition)'), 'selected Builder tree', 30000);
   await key(p, 'i');
-  await p.wait(store('s.standInspection.open'), 'Builder inspection open');
+  assert.equal(await p.js(store('m.STAND_INSPECTION_ENABLED || s.standInspection.open')), false);
+  assert.equal(await p.js(shown('#crop-inspect-open')), false);
   await p.click('#menu-open');
   assert.equal(await p.js("document.getElementById('start-guided').dataset.scenarioOne"), 'replay');
   await p.click('#start-guided');
+  await p.click('[data-briefing-begin]');
+  await p.wait("document.querySelector('#view25d-host canvas') && !document.querySelector('.view25d-veil') && document.getElementById('opening-veil').hidden", 'uncovered starter', 60000);
   await p.wait(store('s.scenarioOneWoodland && !m.isScenarioOneReplica() && !s.standInspection.open'), 'Scenario 1 replay', 50000);
   await p.wait(stepIs('camera'), 'replayed first tutorial step');
   assert.deepEqual(await camera(p), fitted);
   assert.equal(await p.js(diag('d.cropInspection.active')), false);
   await layout(p);
   await shot(p, 'scenario-1-restart');
-  pass('Builder to Replay Scenario 1 resets a panned, inspected camera to the default overview');
+  pass('Builder to Replay Scenario 1 resets a panned camera to the default overview');
   const displaced = await camera(p);
   await p.click('#pan-east');
   assert.notDeepEqual(await camera(p), displaced);
@@ -161,6 +165,9 @@ async function replay(p, pass) {
   assert.ok(await p.js(store('s.singleLaneMode')));
   await p.click('#menu-open');
   await p.click('#start-guided');
+  assert.equal(await p.js("document.getElementById('start-guided').dataset.scenarioOne"), 'start');
+  await p.click('[data-briefing-begin]');
+  await p.wait("document.getElementById('intro-screen').open === false && document.getElementById('opening-veil').hidden", 'briefing finished');
   await p.wait(stepIs('camera'), 'resumed first tutorial step');
   assert.deepEqual(await camera(p), fitted);
   assert.equal(await p.js(store('s.singleLaneMode')), false);
@@ -196,9 +203,11 @@ async function lesson(p, pass) {
   async function selectCandidateInRack(rack) {
     await p.wait(store(`s.areaId === ${json(rack)}`), 'focused rack');
     if (!await p.js(store('s.candidateFilter.crop'))) await overlays(p, '#cand-crop-toggle');
-    await p.wait(store('s.candidates?.key === m.rootKey() && s.candidates.crop.some(e => e.treeId === m.selectedId())'), 'focused candidate');
+    await p.wait(store('s.candidates?.key === m.rootKey()'), 'candidates on focused rack');
     await p.js("document.getElementById('overlays-toggle').focus()");
-    return next();
+    const id = await next();
+    assert.ok(await p.js(store(`s.candidates.crop.some(e => e.areaId === ${json(rack)} && e.treeId === ${json(id)})`)));
+    return id;
   }
   async function tick() {
     await p.wait(`Boolean(document.querySelector(${json(rankSelector)}))`, 'enabled rival input');
@@ -208,7 +217,7 @@ async function lesson(p, pass) {
     await p.wait("Boolean(document.querySelector('.comp-rows input[data-draft]:checked'))", 'rival checked');
   }
 
-  assert.match(await p.js("document.querySelector('[data-tutorial-step]').textContent"), /first Crop Tree in Rack 1/);
+  assert.match(await p.js("document.querySelector('[data-tutorial-step-id]').textContent"), /first Crop Tree in Rack 1/);
   await key(p, 'e');
   await selectCandidateInRack(rack2);
   await key(p, 'c');
@@ -230,42 +239,33 @@ async function lesson(p, pass) {
   await overlays(p, '#cand-habitat-toggle');
   await p.wait(store('s.candidates?.key === m.rootKey() && s.candidates.habitat.some(e => e.treeId === m.selectedId())'), 'Habitat candidate ready', 30000);
   await key(p, 'h');
-  await p.wait(stepIs('inspect'), 'Stand Inspection step');
+  await p.wait(stepIs('rack1-framework'), 'fast-rhythm lesson');
   await overlays(p, '#cand-habitat-toggle');
-  await key(p, 'i');
-  await p.wait(shown('#tutorial-next'), 'visit held until Next');
-  assert.equal(await p.js(stepIs('inspect')), true);
-  await p.click('#tutorial-next');
-  await p.wait(stepIs('rack1-first-release'), 'fast-rhythm lesson');
   await key(p, 't');
   await p.wait(store('s.overheadView && !s.standInspection.open'), 'return to Overhead');
   const card = await p.js(`(() => {
-    const node = document.querySelector('[data-tutorial-step]').cloneNode(true);
+    const node = document.querySelector('[data-tutorial-step-id]').cloneNode(true);
     node.querySelectorAll('svg').forEach(icon => icon.remove());
     return node.textContent;
   })()`);
-  assert.match(card, /Return to Overhead/);
+  assert.match(card, /Press T or click Overhead/);
   assert.match(card, /turn on Show Crop Candidates/);
-  assert.match(card, /Tab → C \/ Right-click → 1–5 → Spacebar/);
+  assert.deepEqual(await p.js("[...document.querySelectorAll('.tutorial-rhythm-action')].map(n => n.textContent)"),
+    ['Step to next candidate', 'Retain as Crop Tree', 'Pick rivals to fell', 'Add rivals to draft Work Plan']);
   await layout(p);
   await shot(p, 'fast-rhythm');
 
-  // Reopen solely for the inspection-specific input and recovery regressions.
   await key(p, 'i');
-  await p.wait(diag("d.cropInspection.phase === 'open'"), 'inspection flight settled', 30000);
-  // Inspect a real occupied patch and check the number of rendered, non-focal gold candidate rings, with camera equality.
-  const inside = await camera(p);
-  const ringCount = () => p.js(diag('d.cropInspection.layer?.cropCandidateRings'));
+  assert.equal(await p.js(diag('d.cropInspection.active')), false);
+  const ringCount = () => p.js(diag('d.management.candidates.crop.length'));
   assert.equal(await ringCount(), 0);
   await overlays(p, '#cand-crop-toggle');
-  await p.wait(diag('d.cropInspection.layer?.cropCandidateRings > 0'), 'surrounding crop rings on', 25000);
-  assert.deepEqual(await camera(p), inside);
+  await p.wait(diag('d.management.candidates.crop.length > 0'), 'overhead crop rings on', 25000);
   await shot(p, 'crop-rings-on');
   await overlays(p, '#cand-crop-toggle');
   assert.equal(await ringCount(), 0);
-  assert.deepEqual(await camera(p), inside);
   await shot(p, 'crop-rings-off');
-  pass('Stand Inspection shows surrounding Crop candidate rings only while enabled, at the same camera pose');
+  pass('Overhead shows Crop candidate rings only while enabled');
 
   // Walk the rack's Crop Trees with Tab (no candidate switch on), then test keeping a retained tree via both C and the mouse.
   await mouse(p, 'left', 0, 0);
@@ -281,10 +281,11 @@ async function lesson(p, pass) {
   const rightClicked = await nextUnmarked();
   await mouse(p, 'right', 0, 0);
   await retain(rightClicked);
-  assert.equal(await p.js(store('s.standInspection.open')), true);
-  pass('Fast Rhythm has the new copy, C and right-click keep an existing mark, and right-click retains an unmarked tree in inspection');
+  assert.equal(await p.js(store('s.standInspection.open')), false);
+  pass('Fast Rhythm has the new copy, C and right-click keep an existing mark, and right-click retains an unmarked tree overhead');
 
-  // Select an unmarked tree, leave immediately, and use C while its original competitor read is still in flight.
+  // With inspection hidden, Escape on the bare map deselects. Close Overlays with it instead and
+  // immediately use C while the original competitor read is still in flight.
   // Fetch instrumentation preserves the server's real results and delays only the first matching read.
   await p.js(`(() => {
     const real = window.fetch;
@@ -304,9 +305,12 @@ async function lesson(p, pass) {
       return response;
     };
   })()`);
+  await p.click('#overlays-toggle');
   const unmarked = await nextUnmarked();
   await p.wait('window.playtestReads.held', 'pre-mark reading held');
   await key(p, 'Escape');
+  assert.equal(await selection(), unmarked);
+  assert.equal(await p.js(shown('#overlays-panel')), false);
   await key(p, 'c');
   await retain(unmarked);
   await p.js('window.playtestReads.released = true; window.releasePlaytestRead?.()');
@@ -318,7 +322,7 @@ async function lesson(p, pass) {
   pass('Immediate C after Escape sends one mark and refreshes the selected tree with an older competition read in flight');
 
   // Discard one real confirmed mutation response. Recovery must discover the engine's committed mark by reading it back.
-  await key(p, 'i');
+  await p.click('#overlays-toggle');
   const recovered = await nextUnmarked();
   await p.js(`(() => {
     const real = window.fetch;
@@ -332,6 +336,8 @@ async function lesson(p, pass) {
     };
   })()`);
   await key(p, 'Escape');
+  assert.equal(await selection(), recovered);
+  assert.equal(await p.js(shown('#overlays-panel')), false);
   await mouse(p, 'right', 0, 0);
   await p.wait(store('Boolean(s.lock && !s.busy)'), 'unconfirmed command lock');
   assert.equal(await p.js('window.playtestLostStatus'), 200);

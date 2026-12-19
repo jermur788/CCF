@@ -16,13 +16,13 @@ const json = JSON.stringify;
 const moduleAt = (name) => `await import(new URL(${json('multi/' + name)}, location.href))`;
 const readStore = (body) => `(async () => { const m = ${moduleAt('store.js')}; const s = m.state; return ${body}; })()`;
 const diag = (body) => `(async () => { const a = ${moduleAt('map/view25d/adapter.js')}; const d = a.getActiveView25dDiagnostics(); return ${body}; })()`;
-const stepSelector = '#learn-step [data-tutorial-step]';
+const stepSelector = '#learn-step [data-tutorial-step-id]';
 
 async function play(p, check, output) {
   const { click, js, wait, idle, cdp } = p;
   const shot = (label) => p.shot(join(output, p.tag + '-' + label + '.png'));
-  const step = () => js(`document.querySelector(${json(stepSelector)})?.dataset.tutorialStep`);
-  const waitStep = (id) => wait(`document.querySelector(${json(stepSelector)})?.dataset.tutorialStep === ${json(id)}`, 'tutorial step ' + id, 40000);
+  const step = () => js(`document.querySelector(${json(stepSelector)})?.dataset.tutorialStepId`);
+  const waitStep = (id) => wait(`document.querySelector(${json(stepSelector)})?.dataset.tutorialStepId === ${json(id)}`, 'tutorial step ' + id, 40000);
   const shown = (selector) => `Boolean(document.querySelector(${json(selector)})?.checkVisibility())`;
   const selected = () => js(readStore('m.selectedId()'));
   const pending = () => js(readStore('s.view.pending'));
@@ -76,18 +76,20 @@ async function play(p, check, output) {
 
   // ---- opening screen -> Stage 1 ----
   await wait(`document.getElementById('intro-screen').open`, 'opening introduction');
-  for (let page = 0; page < 3; page++) await click(`[data-intro-page="${page}"] [data-intro-next]`);
-  await click('[data-intro-page="3"] [data-intro-begin]');
+  for (let page = 0; page < 2; page++) await click(`[data-intro-page="${page}"] [data-intro-next]`);
+  await click('[data-intro-page="2"] [data-intro-begin]');
   await click('#start-guided');
+  await click('[data-briefing-begin]');
   await waitStep('camera');
   await wait(`document.querySelector('#view25d-host canvas')`, 'live stand canvas', 90000);
+  await wait("!document.querySelector('.view25d-veil') && document.getElementById('opening-veil').hidden", 'uncovered stand', 60000);
   await wait(readStore('s.scenarioOneWoodland && s.view.areas.length === 2'), 'two-rack starter', 40000);
   const [rack1, rack2] = await js(readStore('m.allAreas().map((rack) => rack.areaId)'));
 
-  // ---- 1. Step 1 + / − icons; zero missing icons; 12 steps ----
+  // ---- 1. Step 1 + / − icons; zero missing icons; 13 steps ----
   const total = await js(`+document.querySelector('#learn-step .tutorial-progress').dataset.stepTotal`);
-  assert.equal(total, 12);
-  assert.equal(LESSON.steps.length, 12);
+  assert.equal(total, 13);
+  assert.equal(LESSON.steps.length, 13);
   const step1 = await auditIcons('Step 1');
   for (const name of ['plus', 'minus', 'arrow-up', 'arrow-left', 'arrow-down', 'arrow-right', 'w', 'a', 's', 'd', 't', 'q', 'e']) {
     assert.ok(step1.includes(name), 'Step 1 draws the ' + name + ' key');
@@ -97,7 +99,7 @@ async function play(p, check, output) {
   assert.match(await js(`document.querySelector('#tutorial-dock svg[data-tutorial-icon="plus"] path').getAttribute('d')`), /^M1 6 6 1H/, 'cut-corner outline');
   await noOverflow('Step 1');
   await shot('1-step1-icons');
-  check('1 Step 1 draws + and − (and the arrow keys) as cut-corner key icons; zero missing or undecorated icons; 12 steps');
+  check('1 Step 1 draws + and − (and the arrow keys) as cut-corner key icons; zero missing or undecorated icons; 13 steps');
   const allNames = new Set(step1);
   for (const id of ['observe', 'trees', 'crop']) {
     await click('#tutorial-continue');
@@ -105,23 +107,28 @@ async function play(p, check, output) {
     (await auditIcons(id)).forEach((n) => allNames.add(n));
   }
 
-  // ---- 2. Rack tab cue, active-rack boundary, no Rack-tab switches, exclusive Overlays switches ----
-  await wait(`document.querySelector('[data-pane-button="rack"]')?.dataset.nextAction === 'tab'`, 'Rack tab carries the cue');
+  // ---- 2. Overlays cue, active-rack label and border, no Rack-tab switches, exclusive Overlays switches ----
+  await wait(`document.querySelector('#overlays-toggle.tutorial-spotlight')`, 'Overlays carries the Crop cue');
+  assert.equal(await js("document.querySelectorAll('.tutorial-spotlight').length"), 1);
   assert.equal(await js(`document.querySelector('[data-pane-button="tree"]').matches('.next-action, .tutorial-spotlight')`), false, 'Tree tab is not highlighted');
-  await shot('2a-rack-tab-cue');
+  await shot('2a-overlays-cue');
   await click('[data-pane-button="rack"]');
-  await wait(diag(`d.rackHighlight?.areaId === ${json(rack1)} && d.rackHighlight.visible`), 'Rack 1 boundary highlighted');
-  assert.equal(await js(diag('d.rackHighlight.colour')), '#f5d57a');
+  async function checkRack(id, number) {
+    await wait(diag(`d.standMarks().border === 'rack-border:' + ${json(id)}`), 'active rack border');
+    assert.equal(await js("document.getElementById('active-rack').innerText"), 'Active Rack ' + number);
+    assert.equal(await js("document.querySelector('#rack-selector [aria-pressed=true]').dataset.rackFocus"), id);
+  }
+  await checkRack(rack1, 1);
   assert.equal(await js(`document.querySelectorAll('#pane-rack button.cand-crop, #pane-rack button.cand-habitat, #rack-crop, #rack-habitat').length`), 0, 'no candidate switches in the Rack tab');
   assert.doesNotMatch(await js(`document.getElementById('pane-rack').innerText`), /Crop Candidates|Habitat Candidates/);
   await shot('2b-rack1-boundary');
   await key('e');
   await wait(readStore('s.areaId === ' + json(rack2)), 'Rack 2 active');
-  await wait(diag(`d.rackHighlight?.areaId === ${json(rack2)}`), 'Rack 2 boundary highlighted after the switch');
+  await checkRack(rack2, 2);
   await shot('2c-rack2-boundary');
   await key('q');
   await wait(readStore('s.areaId === ' + json(rack1)) , 'Rack 1 again');
-  await wait(diag(`d.rackHighlight?.areaId === ${json(rack1)}`), 'Rack 1 boundary again');
+  await checkRack(rack1, 1);
   await overlaysSwitch('crop');
   await wait(readStore('s.candidateFilter.crop && !s.candidateFilter.habitat'), 'crop on');
   await click('#cand-habitat-toggle');
@@ -132,7 +139,7 @@ async function play(p, check, output) {
   await wait(readStore('s.candidateFilter.crop && !s.candidateFilter.habitat && s.candidates?.key === m.rootKey()'), 'Crop on turns Habitat off');
   assert.equal(await js(`document.getElementById('cand-habitat-toggle').getAttribute('aria-pressed')`), 'false');
   await click('#overlays-close');
-  check('2 Rack tab (not Tree) cued; Rack 1 and Rack 2 boundaries highlighted; no Rack-tab switches; Overlays Crop/Habitat exclusive');
+  check('2 Overlays cued; Rack 1 and Rack 2 labels, selectors and borders agree; no Rack-tab switches; Overlays Crop/Habitat exclusive');
 
   // ---- 4b. Strict Tab guard: from a tutorial button, Tab steps trees and never focuses dock or panel controls ----
   await click('#tutorial-show-how');
@@ -244,7 +251,7 @@ async function play(p, check, output) {
   if (!await js(readStore('s.candidates.habitat.some(t => t.treeId === m.selectedId())'))) await tabTo();
   await key('h');
   await waitStep('rack1-framework');
-  assert.equal(await js(`+document.querySelector('#learn-step .tutorial-progress').dataset.stepIndex`), 8, 'Finish Rack 1 is Step 8 of 12');
+  assert.equal(await js(`+document.querySelector('#learn-step .tutorial-progress').dataset.stepIndex`), 8, 'Finish Rack 1 is Step 8 of 13');
   assert.equal(await js(readStore('s.standInspection?.open || false')), false, 'no Stand Inspection on the way');
 
   // ---- 7. Fast rhythm: Option 1 numbered rows, once ----
@@ -350,6 +357,8 @@ async function play(p, check, output) {
   await wait(`document.getElementById('extend-accept').dataset.nextAction === 'action'`, 'Apply carries the cue');
   await click('#extend-accept');
   await wait(readStore(`s.view.pending.some((o) => o.areaId === ${json(rack2)})`), 'Rack 2 orders accepted', 30000);
+  await waitStep('prune');
+  await click('#tutorial-continue');
   await waitStep('thinning-execute');
   (await auditIcons('thinning-execute')).forEach((n) => allNames.add(n));
   assert.equal(await rev(), startRevision, 'Extend only drafts');

@@ -6,14 +6,14 @@
 // The window is sized exactly with Emulation.setDeviceMetricsOverride (1920x1080 or 1280x720).
 //
 // Checks, per viewport:
-//   G  guided Scenario 1 tutorial (Start menu -> Scenario 1): the tutorial step card runs and Extend Treatment stays hidden;
+//   G  guided Scenario 1 tutorial (Start menu -> Scenario 1): the tutorial step card runs and Extend is disabled at the opening step;
 //   R  Woodland Builder -> Scenario 1 Replica card: fixed controls, Core preview 252 trees / 2 racks / 1 cleared extraction rack;
 //      Create -> free play (no tutorial step card), status name "Scenario 1 Replica", 252 living trees, Extend Treatment shown;
 //   P  sample in Rack 1 (test rule) -> Extend Treatment -> Preview: Rack 2 Comparable with proposals; the 2.5D view draws one
 //      ring per proposed tree on the drawn racks with the three shared ring materials (scene material count +3 at most);
 //      no horizontal scroll on the page or in the right-hand panel;
 //   D  Dismiss: rings gone, scene material count back to its value before the preview, woodland state byte-identical;
-//   A  Preview again -> Accept into Work Plan: the proposed fellings are Pending (not approved), rings gone, done note shown;
+//   A  Preview again -> Accept into Work Plan: the proposed fellings are Pending (not approved), rings gone, completion announced;
 //   M  5-Rack Sitka Plantation and 3-Rack Mixed Showcase: preview from a sample rack covers every other rack, no proposed
 //      tree inside any cleared extraction rack, rings only on drawn racks;
 //   whole run: zero console errors / exceptions (CSP violations are console errors), zero HTTP 404 / 5xx responses.
@@ -140,8 +140,10 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 1, mobile: false });
   await boot();
 
-  // ---- G: guided Scenario 1 tutorial keeps Extend Treatment hidden -------------------------------------------------------
+  // ---- G: guided Scenario 1 tutorial starts with Extend disabled -------------------------------------------------------
   await evaluate("document.getElementById('start-guided').click()");
+  ok(await waitFor("document.querySelector('[data-briefing-begin]')?.checkVisibility()"), 'G separate Scenario 1 briefing');
+  await evaluate("document.querySelector('[data-briefing-begin]').click()");
   // A server reused from an earlier run may hold unsaved work: the tutorial's starter then waits on the ordinary guard.
   if (await waitFor("!document.getElementById('woodland-confirm-box').hidden", 4000)) await evaluate("document.getElementById('woodland-confirm-discard').click()");
   const guidedUp = await waitFor(`(async () => { const s = (${STORE}).state; return Boolean(s.view && s.woodlandChosen && s.scenarioOneWoodland) &&
@@ -150,9 +152,9 @@ try {
   await sleep(1500);
   await openPlan();
   await sleep(400);
-  const g = await evaluate(`(async () => ({ hidden: document.getElementById('extend-treatment').hidden, name: document.getElementById('status-woodland-name').textContent,
+  const g = await evaluate(`(async () => ({ disabled: document.getElementById('extend-tab').disabled, visible: document.getElementById('pane-extend').checkVisibility(), name: document.getElementById('status-woodland-name').textContent,
     racks: (${STORE}).state.view.areas.length }))()`);
-  ok(g.hidden === true && g.name === 'Tutorial woodland' && g.racks === 2, 'G Work Plan tab during the guided tutorial: Extend Treatment hidden (' + JSON.stringify(g) + ')');
+  ok(g.disabled && !g.visible && g.name === 'Tutorial woodland' && g.racks === 2, 'G Work Plan tab during the guided tutorial: Extend disabled (' + JSON.stringify(g) + ')');
   if (vw === 1920) await shot('extend-g-guided-hidden');
 
   // Fresh page for free play (no stored tutorial progress). The first player build ships with the Woodland Builder locked
@@ -181,7 +183,7 @@ try {
   ok(r.tutorial !== 'true' && r.steps === 0, 'R free play: no tutorial step card (data-tutorial-active ' + r.tutorial + ', ' + r.steps + ' steps)');
   await openPlan();
   await sleep(400);
-  ok(await evaluate("!document.getElementById('extend-treatment').hidden && !document.getElementById('extend-open').hidden"), 'R Extend Treatment is offered on the replica');
+  ok(await evaluate("document.getElementById('extend-tab').checkVisibility() && !document.getElementById('extend-tab').disabled"), 'R Extend Treatment is offered on the replica');
 
   // ---- P: preview Rack 1 -> Rack 2 ---------------------------------------------------------------------------------------
   const sample = await markSample('MA-A');
@@ -190,23 +192,23 @@ try {
   await sleep(1500);
   const before = await viewKey();
   const ringsBefore = await settleRings((x) => x.crop === 0);
-  await evaluate("document.getElementById('extend-open').click()");
+  await evaluate("document.getElementById('extend-tab').click()");
   await sleep(200);
   const src = await evaluate("document.getElementById('extend-source').value");
-  await evaluate("document.getElementById('extend-preview').click()");
   ok(await waitFor("document.getElementById('extend-treatment').getAttribute('data-extend-state') === 'ready'", 30000), 'P preview ready (source ' + src + ')');
   const pv = await evaluate(`(async () => { const p = (${STORE}).state.extendTreatment.preview; return { targets: p.targets.map((t) => ({ rack: t.rackId, cls: t.classification, crop: t.cropTreeIds.length, habitat: t.habitatTreeIds.length, removal: t.removals.length })),
-    total: Number(document.querySelector('.extend-totals').getAttribute('data-extend-total')), accept: !document.getElementById('extend-accept').hidden && !document.getElementById('extend-accept').disabled }; })()`);
+    totals: [...document.querySelectorAll('#extend-totals [data-subtotal]')].map(n => parseInt(n.textContent, 10)), accept: !document.getElementById('extend-accept').hidden && !document.getElementById('extend-accept').disabled }; })()`);
   const t2 = pv.targets[0] || {};
   ok(src === 'MA-A' && pv.targets.length === 1 && t2.rack === 'MA-B' && t2.cls === 'Comparable' && t2.crop > 0 && t2.removal > 0 && pv.accept,
     'P panel: Rack 2 Comparable with ' + t2.crop + ' Crop / ' + t2.habitat + ' Habitat / ' + t2.removal + ' fellings; Accept offered');
+  ok(JSON.stringify(pv.totals) === JSON.stringify([t2.crop, t2.habitat, t2.removal]), 'P subtotals match all three proposal counts');
   const rings = await settleRings((x) => x.crop === t2.crop && x.removal === t2.removal);
   ok(rings.crop === t2.crop && rings.habitat === t2.habitat && rings.removal === t2.removal,
     'P 2.5D: one ring per proposed tree (crop ' + rings.crop + ', habitat ' + rings.habitat + ', felling ' + rings.removal + ')');
   ok(ringsBefore.materials > 0 && rings.materials - ringsBefore.materials <= 3 && rings.materials - ringsBefore.materials >= 1,
     'P shared materials: scene materials ' + ringsBefore.materials + ' -> ' + rings.materials + ' (at most +3 shared ring materials), programs ' + ringsBefore.programs + ' -> ' + rings.programs);
   const text = await panelText();
-  ok(plainCopy(text) && /Rack 1 sample/.test(text) && /Rack 2/.test(text), 'P panel copy says "rack", never "lane" / "area" / [E] / [C]');
+  ok(plainCopy(text) && /Rack 1/.test(text) && /Rack 2/.test(text), 'P panel copy says "rack", never "lane" / "area" / [E] / [C]');
   const hs = await noHorizontalScroll();
   ok(hs.page && hs.side && hs.box, 'P no horizontal scroll: page ' + hs.pageW + ', panel ' + hs.sideW);
   ok(await viewKey() === before, 'P the preview changed nothing in the woodland (view + Stage 4 read-out byte-identical)');
@@ -225,21 +227,20 @@ try {
   const ringsAfterDismiss = await settleRings((x) => x.crop === 0 && x.removal === 0);
   ok(ringsAfterDismiss.crop === 0 && ringsAfterDismiss.habitat === 0 && ringsAfterDismiss.removal === 0, 'D Dismiss clears every ring');
   ok(ringsAfterDismiss.materials === ringsBefore.materials, 'D scene material count back to ' + ringsAfterDismiss.materials + ' (before the preview ' + ringsBefore.materials + ')');
-  ok(await viewKey() === before && await evaluate("!document.getElementById('extend-open').hidden && document.getElementById('extend-body').hidden"),
+  ok(await viewKey() === before && await evaluate("document.getElementById('side').dataset.pane === 'rack' && !document.getElementById('pane-extend').checkVisibility()"),
     'D Dismiss leaves the woodland untouched and folds the panel');
 
   // ---- A: Accept into Work Plan ------------------------------------------------------------------------------------------
   const pendingBefore = await evaluate(`(async () => (${STORE}).state.view.pending.length)()`);
-  await evaluate("document.getElementById('extend-open').click()");
+  await evaluate("document.getElementById('extend-tab').click()");
   await sleep(200);
-  await evaluate("document.getElementById('extend-preview').click()");
   await waitFor("document.getElementById('extend-treatment').getAttribute('data-extend-state') === 'ready'", 30000);
   await evaluate("document.getElementById('extend-accept').click()");
-  ok(await waitFor("!document.getElementById('extend-done').hidden", 30000), 'A Accept answered');
-  const a = await evaluate(`(async () => { const s = (${STORE}).state; return { pending: s.view.pending.length, approved: s.view.approved, done: document.getElementById('extend-done').textContent,
+  ok(await waitFor("document.getElementById('announce').textContent.endsWith('removals pending. No trees cut.')", 30000), 'A Accept answered');
+  const a = await evaluate(`(async () => { const s = (${STORE}).state; return { pending: s.view.pending.length, approved: s.view.approved, done: document.getElementById('announce').textContent,
     rack2: s.view.pending.filter((o) => o.areaId === 'MA-B').length }; })()`);
   ok(a.pending === pendingBefore + t2.removal && a.rack2 === t2.removal && a.approved === null, 'A ' + t2.removal + ' Pending fellings added in Rack 2, nothing approved (' + a.pending + ' pending in all)');
-  ok(/Nothing is cut until you approve and execute\./.test(a.done) && plainCopy(a.done), 'A done note: "' + a.done + '"');
+  ok(a.done === 'Applied ' + t2.crop + ' Crop and ' + t2.habitat + ' Habitat marks. ' + t2.removal + ' removals pending. No trees cut.' && plainCopy(a.done), 'A done note: "' + a.done + '"');
   const ringsAfterAccept = await settleRings((x) => x.crop === 0 && x.removal === 0);
   ok(ringsAfterAccept.crop === 0 && ringsAfterAccept.removal === 0 && ringsAfterAccept.habitat === 0, 'A the preview rings are cleared after Accept');
   if (vw === 1920) await shot('extend-a-accepted');
@@ -253,11 +254,15 @@ try {
     await openPlan();
     await sleep(1500);
     const pre = await viewKey();
-    await evaluate("document.getElementById('extend-open').click()");
-    await sleep(200);
-    await evaluate("(() => { const s = document.getElementById('extend-source'); s.value = '" + source + "'; s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()");
-    await sleep(200);
-    await evaluate("document.getElementById('extend-preview').click()");
+    // Set the source in the opening task so automatic preview reads only the marked sample.
+    await evaluate(`(() => {
+      document.getElementById('extend-tab').click();
+      const select = document.getElementById('extend-source');
+      if (select.value !== '${source}') {
+        select.value = '${source}';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    })()`);
     ok(await waitFor("document.getElementById('extend-treatment').getAttribute('data-extend-state') === 'ready'", 40000), T + ' preview ready from ' + source);
     const m = await evaluate(`(async () => { const s = (${STORE}).state; const p = s.extendTreatment.preview;
       // The full API read (the page's own stage4 is a compacted lane read on 3+ rack stands).

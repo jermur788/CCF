@@ -31,11 +31,11 @@ function check(name, body) {
   }
 }
 
-check('P01 Stage 1 proceeds from hand release to Habitat Tree, Rack 1 and Rack 2 drafts, one execution, then Year 4', () => {
+check('P01 Stage 1 proceeds from hand release to Habitat Tree, Rack 1 and Rack 2 drafts, pruning, one execution, then Year 4', () => {
   // Playtest controls pass (2026-12-14): the first thinning is drafted and then approved and executed once in its own step.
-  // Wave 4 (2026-12-15): no Stand Inspection visit and no separate "Return to Overhead" step: 12 steps.
+  // The pruning card now comes just before execution.
   assert.deepEqual(STAGE_1.steps.map((s) => s.id), ['camera', 'observe', 'trees', 'crop', 'competitors', 'mark', 'habitat',
-    'rack1-framework', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
+    'rack1-framework', 'rack2-thinning', 'prune', 'thinning-execute', 'advance1', 'growthResponse']);
   const crop = stepOf(STAGE_1, 'crop');
   assert.equal(crop.kind, 'action');
   assert.equal(crop.spotlight, 'overlays');

@@ -344,7 +344,7 @@ async function runMainPhase(cdp) {
     scopeBoundary.quoteDetailsHidden && scopeBoundary.slotsCount === 0,
     `MLUI-01/10 Demo 1 scope boundary: unified Woodland View (no separate Trees lens), Harvesting/Habitat/Economy chrome hidden, 0 leaked later-scenario slots`);
 
-  // Switch to Regeneration (2) -> MUST apply light overlay, show Plant & Spot Clear, and NEVER auto-activate Plant!
+  // Switch to Regeneration (2) -> leave light overlay off, show Plant & Spot Clear, and NEVER auto-activate Plant!
   await click(cdp, '[data-lens-btn="regeneration"]');
   const regenState = await evaluate(cdp, `({
     lens: document.querySelector('[data-lens-btn][aria-pressed=true]')?.getAttribute('data-lens-btn'),
@@ -354,9 +354,14 @@ async function runMainPhase(cdp) {
     spotHidden: document.getElementById('mode-spot').hidden,
     legendCtx: document.getElementById('legend-context-label').textContent.trim(),
   })`);
-  check(regenState.lens === 'regeneration' && regenState.tool === 'tree' && regenState.overlay === 'light' &&
+  check(regenState.lens === 'regeneration' && regenState.tool === 'tree' && regenState.overlay === 'off' &&
     !regenState.plantHidden && !regenState.spotHidden && regenState.legendCtx === 'Every symbol on the map',
-    `MLUI-01/10 Regeneration lens: defaults to safe Select Tree (never auto-Plant), Light Guide overlay, Plant/Spot available ${JSON.stringify(regenState)}`);
+    `MLUI-01/10 Regeneration lens: defaults to safe Select Tree (never auto-Plant), Light Guide initially off, Plant/Spot available ${JSON.stringify(regenState)}`);
+  await click(cdp, '#overlays-toggle');
+  await click(cdp, '[data-overlay-choice="light"]');
+  await waitFor(cdp, `document.querySelector('[data-overlay-choice="light"]').getAttribute('aria-checked') === 'true' &&
+    document.getElementById('overlay-select').value === 'light'`, 'explicit Light Guide selection');
+  await pressKey(cdp, 'Escape');
   await shot(cdp, 'regeneration-lens');
 
   // Explicitly activate Plant tool in Regeneration, then return to Woodland (1) -> resets Plant to safe Select Tree, hides Plant, preserves selection/draft/camera & ZERO mutation
@@ -497,20 +502,23 @@ async function runMainPhase(cdp) {
     `MLUI-03 Wave 2 all-racks default & mini-map sync at ${width}x${height}: drawn=${mmSync.drawn}, active=${mmSync.active} (${mmSync.modeText})`);
   await shot(cdp, 'multilane-adjacent-minimap');
 
-  // Toggle 1-rack precision mode via 'M' hotkey -> 1 rack (MA-C), mini-map reflects single-rack focus -> toggle back via #lane-mode-toggle
+  // Toggle 1-rack precision mode via 'M' hotkey -> 1 rack (MA-C), mini-map reflects single-rack focus -> toggle back via M
   await evaluate(cdp, "document.activeElement && document.activeElement.blur()");
   await pressKey(cdp, 'm');
   await waitFor(cdp, `(async () => ${DIAG}.counts.groundAreas === 1)()`, 'M hotkey enabled single-rack precision view');
   const oneLaneSync = await evaluate(cdp, `({
     scope: document.querySelector('.minimap-mode')?.getAttribute('data-minimap-scope') || '',
     modeText: document.querySelector('.minimap-mode')?.textContent.trim() || '',
-    pressed: document.getElementById('lane-mode-toggle').getAttribute('aria-pressed'),
+    active: document.querySelector('.minimap-lane.active')?.getAttribute('data-minimap-lane'),
+    retiredToggle: Boolean(document.getElementById('lane-mode-toggle')),
   })`);
-  check(oneLaneSync.scope === 'MA-C' && oneLaneSync.modeText.includes('single-rack') && oneLaneSync.pressed === 'true',
+  check(oneLaneSync.scope === 'MA-C' && oneLaneSync.modeText.includes('single-rack') && oneLaneSync.active === 'MA-C' && !oneLaneSync.retiredToggle,
     `MLUI-03 1-rack precision toggle (M) isolates MA-C and syncs mini-map (${JSON.stringify(oneLaneSync)})`);
-  await click(cdp, '#lane-mode-toggle');
+  await pressKey(cdp, 'm');
   await waitFor(cdp, `(async () => ${DIAG}.counts.groundAreas === 5)()`, '1-rack toggle off restored all 5 racks');
-  await pressKey(cdp, 'Escape'); // close Overlays pop-up
+  check(await evaluate(cdp, `(async () => { const m = ${STORE}; return !m.state.singleLaneMode &&
+    m.state.areaId === 'MA-C' && document.querySelector('.minimap-mode').dataset.minimapScope.split(',').length === 5; })()`),
+    'MLUI-03 M returns to all five racks while keeping Rack 3 active');
 
   // Mark a tree in MA-C as Crop Tree -> test Collapsible Woodland Navigator + Prev/Next cycling + count scope
   const laneCData = (await fetchJson(cdp, 'api/multi/stand?lanes=MA-C')).payload;

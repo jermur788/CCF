@@ -22,8 +22,8 @@
 // screenshots/{a,b,c,d}-*.png. --only-playtest 1 runs Phase P alone. P08 (review round 1) clicks a competitor in the 2.5D view with
 // the reference active (toggle, reference unchanged) and checks an ordinary reference shows no badges.
 // Phase F (--perf-only 1): pan / orbit frame time on the 0.64 ha and mixed stands; VIEW25D_ANGLE=gl uses the host GPU.
-// Opening introduction + blank start: every page load opens the title and three-page introduction and a fresh server loads no
-// woodland. waitWoodlandReady() closes the intro through its real Next / Next / Begin buttons (tests/shared/intro-opening.mjs)
+// Opening introduction + blank start: every page load opens the title and two-page introduction and a fresh server loads no
+// woodland. waitWoodlandReady() closes the intro through its real Continue / Next / Continue buttons (tests/shared/intro-opening.mjs)
 // and, on a blank start, starts the built-in MA-1 stand through the real New woodland dialog (MA-1 has no recipe, so it is
 // never resumed after a reload; recipe / preset woodlands made with woodland/new are).
 'use strict';
@@ -285,7 +285,7 @@ const harness = { introDismissals: 0, introLabels: [], introClicks: [], blankSta
 // radio is hidden, so the driver enters the server's built-in MA-1 stand through the real Starting Menu ("Just Show Me the
 // Controls" -> pause the controls lesson via the Lessons List) using tests/shared/start-menu.mjs. Real clicks only.
 async function waitWoodlandReady(cdp, label) {
-  // title and three-page introduction: opened by every page load; closed here through its real buttons (no page internals).
+  // title and two-page introduction: opened by every page load; closed here through its real buttons (no page internals).
   const intro = await dismissIntroOpening(cdp);
   if (intro.shown) {
     harness.introDismissals += 1;
@@ -1563,15 +1563,24 @@ async function runWorkshopPhase(cdp, audit) {
       if (hit) drawn[hit[2]] = { count: m.count, material: m.material };
     }
     return { counts: d.counts, deadwood: wk.deadwood, regen: wk.regen, snagLod: wk.snagLod, drawn,
-      stumpIds: wk.samples.stumps.map((s) => s.treeId), brash: wk.samples.brash, brashOmitted: wk.samples.brashOmitted, saplings: wk.samples.saplings,
+      stumpIds: d.deadwood.stumps.map(s => s.id), workshopIds: wk.samples.stumps.map(s => s.treeId),
+      brash: wk.samples.brash, brashOmitted: wk.samples.brashOmitted, saplings: wk.samples.saplings,
       shelters: wk.samples.shelters, shelterMg: d.management.shelters.map((s) => ({ id: s.shelterId, eff: s.effective })), areaId: st.state.areaId };
   })()`);
   const felledSet = new Set(engine.felled);
   const coniferFelled = plan.fell.filter((f) => f.speciesId === 'sitka-spruce' || f.speciesId === 'scots-pine').length;
-  check(engine.felled.length === plan.fell.length && w2.counts.workshopStumps >= plan.fell.length && plan.fell.every((f) => w2.stumpIds.includes(f.treeId)) &&
-    w2.stumpIds.every((id) => felledSet.has(id) || !id.startsWith(plan.areaId)) && w2.brash.length + w2.deadwood.brashSkipped >= coniferFelled &&
+  // The six picks now include a birch and an alder, which use the fallback stump.
+  // Check every ID against the full geometry and the workshop subset at both ages.
+  const workshopIds = ['MA-A-0001', 'MA-A-0014', 'MA-A-0040', 'MA-A-0066'];
+  const fallbackIds = ['MA-A-0027', 'MA-A-0053'];
+  const allStumps = scene => scene.counts.stumps === 6 && scene.stumpIds.length === 6 &&
+    scene.counts.workshopStumps === 4 && scene.workshopIds.length === 4 && scene.deadwood.stumpFallback === 2 &&
+    workshopIds.every(id => scene.workshopIds.includes(id)) && fallbackIds.every(id => !scene.workshopIds.includes(id)) &&
+    [...workshopIds, ...fallbackIds].every(id => felledSet.has(id) && scene.stumpIds.includes(id));
+  check(engine.felled.length === 6 && plan.fell.length === 6 && plan.fell.every(f => felledSet.has(f.treeId)) &&
+    allStumps(w2) && w2.brash.length + w2.deadwood.brashSkipped >= coniferFelled &&
     w2.brash.every((b) => felledSet.has(b.treeId) && b.distanceM >= 1.2 && b.distanceM <= 1.8),
-    `W02 every engine Felled stem draws a workshop stump (${w2.counts.workshopStumps}: ${JSON.stringify(w2.deadwood.stumps)}), conifer stems get a brash mat beside them (${w2.brash.length} mats, ${w2.deadwood.brashSkipped} skipped; ${JSON.stringify(w2.deadwood.brash)})`);
+    `W02 all six felled stems draw stumps, including two fallback models (workshop ${w2.counts.workshopStumps}: ${JSON.stringify(w2.deadwood.stumps)}), conifer stems get a brash mat beside them (${w2.brash.length} mats, ${w2.deadwood.brashSkipped} skipped; ${JSON.stringify(w2.deadwood.brash)})`);
   const freshOk = coniferFelled > 0 && w2.brash.length > 0 && w2.deadwood.brashHistorical === 0 && w2.counts.brashMats === w2.brash.length &&
     w2.brash.every((b) => Number.isFinite(b.deathYear) && b.deathYear === engine.felledYears[b.treeId] && b.deathYear >= engine.ecologicalYear - 1);
   check(freshOk,
@@ -1641,12 +1650,13 @@ async function runWorkshopPhase(cdp, audit) {
     const st = ${STORE};
     const d = (${ADAPTER}).getActiveView25dDiagnostics();
     return { year: st.state.view.source.ecologicalYear, counts: d.counts, deadwood: d.workshop.deadwood, brash: d.workshop.samples.brash,
-      omitted: d.workshop.samples.brashOmitted, stumpIds: d.workshop.samples.stumps.map((s) => s.treeId), webglErrors: d.webglErrors };
+      omitted: d.workshop.samples.brashOmitted, stumpIds: d.deadwood.stumps.map(s => s.id),
+      workshopIds: d.workshop.samples.stumps.map(s => s.treeId), webglErrors: d.webglErrors };
   })()`);
   const plannedConifers = plan.fell.filter((f) => f.speciesId === 'sitka-spruce' || f.speciesId === 'scots-pine').map((f) => f.treeId);
   check(Number.isFinite(lastFelling) && w7.year === targetYear && w7.counts.brashMats === 0 && w7.brash.length === 0 && w7.deadwood.brashHistorical >= plannedConifers.length &&
     plannedConifers.every((id) => w7.omitted.some((o) => o.treeId === id && o.reason === 'historical' && o.deathYear === engine.felledYears[id] && o.deathYear <= w7.year - 2)) &&
-    plan.fell.every((f) => w7.stumpIds.includes(f.treeId)) && w7.webglErrors === 0,
+    allStumps(w7) && w7.webglErrors === 0,
     `W07 historical fellings draw no brash: at Year ${w7.year} (fellings in Year ${lastFelling}) brash mats ${w7.counts.brashMats}, ${w7.deadwood.brashHistorical} omitted as historical (${JSON.stringify(w7.omitted.slice(0, 6).map((o) => [o.treeId, o.deathYear, o.reason]))}); all ${plan.fell.length} stumps still drawn`);
 
   // W08: production frames filter complete-breakdown logs upstream, so a real-browser synthetic frame (the page's own
@@ -1897,6 +1907,11 @@ async function runSliceDriver() {
     // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.
     await waitFor(cdp, NO_EXECUTE_MODAL, NO_EXECUTE_MODAL_LABEL);
     await waitFor(cdp, `(async () => !(${STORE}).state.view.approved && (${STORE}).state.view.events.length === 1)()`, 'Work Plan executed');
+    // The first executed order requests the deadwood pack after the engine event.
+    await waitFor(cdp, `(async () => {
+      const d = (${ADAPTER}).getActiveView25dDiagnostics();
+      return d?.assets?.deadwoodPack?.state === 'ready' && d.workshop?.deadwood?.state === 'ready';
+    })()`, 'deadwood ready after Execute', 30000);
     const afterExec = await evaluate(cdp, `(async () => {
       const d = (${ADAPTER}).getActiveView25dDiagnostics();
       const st = ${STORE};
@@ -2028,7 +2043,7 @@ async function runSliceDriver() {
     // A blank session has no Resume action. The normal Controls helper waits for a
     // canvas, which cannot appear in this deliberately WebGL-disabled phase.
     const unavailableIntro = await dismissIntroOpening(cdp);
-    check(unavailableIntro.dismissed && unavailableIntro.clicks === 4, 'C00 opening title and three intro pages before the no-WebGL check');
+    check(unavailableIntro.dismissed && unavailableIntro.clicks === 3, 'C00 opening title and two intro pages before the no-WebGL check');
     await waitFor(cdp, "!document.getElementById('start-menu').hidden && !document.documentElement.classList.contains('busy')", 'Starting Menu before the no-WebGL check');
     const menu = await startMenuState(cdp);
     await clickEl(cdp, menu.resume ? '#start-resume' : '#start-controls');
@@ -2120,8 +2135,8 @@ async function runSliceDriver() {
 
     // Harness: the opening introduction was closed through its real buttons after every page load (never page internals),
     // and blank starts were opened through the real New woodland dialog.
-    check(harness.introDismissals > 0 && harness.introClicks.every((n) => n === 4),
-      `H01 Title and three-page introduction closed via its real Continue / Next / Next / Begin buttons after every page load (${harness.introDismissals} loads, clicks ${JSON.stringify([...new Set(harness.introClicks)])})`);
+    check(harness.introDismissals > 0 && harness.introClicks.every((n) => n === 3),
+      `H01 Title and two-page introduction closed via its real Continue / Next / Continue buttons after every page load (${harness.introDismissals} loads, clicks ${JSON.stringify([...new Set(harness.introClicks)])})`);
     log(`INFO ${vpTag} H02 blank starts opened via the Starting Menu Controls lesson (built-in MA-1): ${JSON.stringify(harness.blankStartBootstraps)}`);
     telemetry.harness = harness;
 

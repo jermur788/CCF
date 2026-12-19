@@ -380,18 +380,20 @@ async function runViewport(cdp, audit, spec) {
     return { id, label: st.treeLabel(id), header: document.getElementById('insp-id').textContent }; })()`);
   const selectedOk = sel.id === pick.id && sel.label === pick.label && sel.header === pick.title;
   // Crop Tree toggle (mark, then unmark, then mark again for the screenshot; Crop Gate unlocks competitor checkboxes once marked).
-  const cropState = async () => evaluate(cdp, `(async () => { const st = ${STORE}; return st.areaView('${FOCUS_RACK}').cropTreeIds.includes(st.selectedId()); })()`);
-  let cropOk = false;
+  // The competition panel is rebuilt after each mark. Wait for the selected tree's report and the live button
+  // before the next physical click, including when a crop removal moves the controls in a short panel.
+  const cropState = async () => evaluate(cdp, `(async () => { const st = ${STORE}; return st.areaView('${FOCUS_RACK}').cropTreeIds.includes(${JSON.stringify(pick.id)}); })()`);
+  const readyForMark = `(async () => { const st = ${STORE}; return st.selectedId() === ${JSON.stringify(pick.id)} &&
+    st.currentReport()?.targetTreeId === st.selectedId() && !st.state.busy && !st.state.queueRunning && !st.state.batch &&
+    !document.getElementById('crop-button').disabled; })()`;
   const crop0 = await cropState();
-  await click(cdp, '#crop-button');
-  await waitFor(cdp, `(async () => { const st = ${STORE}; return st.areaView('${FOCUS_RACK}').cropTreeIds.includes(st.selectedId()) === ${!crop0} && !st.state.busy; })()`, 'crop toggle');
-  await click(cdp, '#crop-button');
-  await waitFor(cdp, `(async () => { const st = ${STORE}; return st.areaView('${FOCUS_RACK}').cropTreeIds.includes(st.selectedId()) === ${crop0} && !st.state.busy; })()`, 'crop toggle back');
-  if (!crop0) {
+  for (const marked of (crop0 ? [false, true] : [true, false, true])) {
+    await waitFor(cdp, readyForMark, 'settled inspector before crop toggle');
     await click(cdp, '#crop-button');
-    await waitFor(cdp, `(async () => { const st = ${STORE}; return st.areaView('${FOCUS_RACK}').cropTreeIds.includes(st.selectedId()) && !st.state.busy; })()`, 'crop mark');
+    await waitFor(cdp, `(async () => { const st = ${STORE}; return st.selectedId() === ${JSON.stringify(pick.id)} &&
+      st.areaView('${FOCUS_RACK}').cropTreeIds.includes(st.selectedId()) === ${marked} && !st.state.busy; })()`, 'crop toggle to ' + marked);
   }
-  cropOk = (await cropState()) === true;
+  const cropOk = await cropState();
   await waitFor(cdp, `document.querySelectorAll('#competition-content input[data-draft]:not(:disabled)').length >= 2`, 'competitors unlocked after Crop mark', 20000);
   // Mark: tick two competitors and add them to the Work Plan (multi-tree felling plan).
   const comps = await evaluate(cdp, `[...document.querySelectorAll('#competition-content input[data-draft]')].filter((i) => !i.disabled).slice(0, 2).map((i) => i.getAttribute('data-draft'))`);
@@ -494,16 +496,12 @@ async function runWithUrl() {
       }
       audit.issues.length = 0; audit.csp.length = 0; audit.bad.length = 0;
     }
-    // Single-rack focus (M): only the focused rack is drawn with its ruler, and a real crown click
-    // still selects exactly that tree. (The engine's woodland builder needs at least two racks, so a one-rack woodland cannot be
-    // created here; single-rack focus is the one-rack view a player can reach.) Reported, not one of the 8 gates.
+    // Focus now leaves all five racks visible. The ruler and selection still belong to the focused rack.
     try {
-      await click(cdp, '#lane-mode-toggle');
-      await waitFor(cdp, `(async () => { const st = ${STORE}; return st.state.singleLaneMode && !st.state.busy; })()`, 'single-rack focus on');
-      await waitReady(cdp, 'single-rack focus');
+      await waitReady(cdp, 'focused rack');
       // R5: collapse the inspector first; the crown click below must expand it again.
       await setInspector(cdp, false);
-      await waitReady(cdp, 'single-rack focus, inspector collapsed');
+      await waitReady(cdp, 'focused rack, inspector collapsed');
       const one = await evaluate(cdp, `(async () => { const st = ${STORE};
         const d = ${DIAG};
         const pointFor = (${standTreePoint});
@@ -518,18 +516,17 @@ async function runWithUrl() {
       let selected = null;
       if (one.pickId) {
         await mouseAt(cdp, one.x, one.y, true);
-        await waitFor(cdp, `(async () => { const st = ${STORE}; return st.selectedId() !== null && !st.state.busy; })()`, 'one-rack selection');
+        await waitFor(cdp, `(async () => { const st = ${STORE}; return st.selectedId() !== null && !st.state.busy; })()`, 'focused rack selection');
         selected = await evaluate(cdp, `(async () => { const st = ${STORE}; return st.treeLabel(st.selectedId()); })()`);
       }
       const treeExpands = await evaluate(cdp, `document.getElementById('workspace').getAttribute('data-inspector') === 'open'`);
-      await click(cdp, '#lane-mode-toggle');
-      await waitFor(cdp, `(async () => { const st = ${STORE}; return !st.state.singleLaneMode && !st.state.busy; })()`, 'single-rack focus off');
       audit.collect();
-      info(`single-rack focus: ${one.racks} rack drawn, ` +
+      gate('Focus', 'Focused rack selection', one.racks === 5 && one.labels.length === 9 && selected === one.pickLabel && treeExpands,
+        `focused rack: ${one.racks} racks drawn, ` +
         `ruler ${one.labels.join(', ')}; with the inspector collapsed, clicked ${one.pickLabel} → selected ${selected}, inspector re-expanded: ${treeExpands}; page errors ${audit.issues.length}`);
       summary.treeClickExpandsInspector = treeExpands;
-      summary.singleRackFocus = { ...one, selected, pageErrors: audit.issues.slice(0, 3) };
-    } catch (error) { info('single-rack focus check error: ' + error.message); }
+      summary.focusedRack = { ...one, selected, pageErrors: audit.issues.slice(0, 3) };
+    } catch (error) { gate('Focus', 'Focused rack selection', false, error.message); }
     // Money On check (R2: Cash and Landowner hours appear only when Money is On). Reported, not one of the 8 gates.
     try {
       const view = (await fetchJson(cdp, 'api/multi/view')).payload.view;

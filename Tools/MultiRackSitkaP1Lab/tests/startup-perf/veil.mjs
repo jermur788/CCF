@@ -117,21 +117,24 @@ async function check(mode, width, { baseUrl, url }) {
           testView.render(pineFrame);
         });
         await page.waitForFunction(() => window.release);
-        assert.equal(await veil.count(), 0);
-        const point = await page.evaluate(() => {
+        assert.equal(await veil.count(), 1);
+        assert.equal(await veil.getAttribute('role'), 'status');
+        assert.equal(await veil.textContent(), 'Preparing woodland...');
+        const pick = covered => page.evaluate(covered => {
           const d = testView.getDiagnostics();
-          if (d.assets.pine.state !== 'pending' || d.species.find(s => s.speciesId === 'scots-pine').renderPath !== 'hidden') throw Error('pine stand-in');
+          if (covered && (d.assets.pine.state !== 'pending' || d.species.find(s => s.speciesId === 'scots-pine').renderPath !== 'hidden')) throw Error('pine exposed before loading');
           const a = pineFrame.visibleAreas[0];
           for (const t of a.items.slice(1)) {
             const p = d.projectWorldToClient(t.xM, t.elevationM + t.heightM * 0.75, t.zM);
-            if (!p || !document.elementFromPoint(p.clientX, p.clientY)?.matches('.view25d-canvas')) continue;
+            if (!p || !document.elementFromPoint(p.clientX, p.clientY)?.matches(covered ? '.view25d-veil' : '.view25d-canvas')) continue;
             const hit = testView.hitTestClientPoint(p.clientX, p.clientY);
             if (hit?.treeId === t.treeId) return { x: p.clientX, y: p.clientY, id: t.treeId };
           }
-          throw Error('no pickable tree during load');
-        });
+          throw Error('no tree under the expected surface');
+        }, covered);
+        const point = await pick(true);
         await page.mouse.move(point.x, point.y);
-        await page.waitForFunction(id => testView.getDiagnostics().hover.treeId === id, point.id);
+        assert.ok(await page.evaluate(() => !testView.getDiagnostics().hover.treeId));
         const camera = await page.evaluate(id => {
           const before = testView.getDiagnostics();
           testView.setCamera({ kind: 'zoom', step: 1 });
@@ -145,6 +148,12 @@ async function check(mode, width, { baseUrl, url }) {
         }, point.id);
         await page.evaluate(() => release());
         await page.waitForFunction(() => testView.getDiagnostics().assets.treeLayer.bySpecies['scots-pine']?.drawnBatches > 0);
+        await veil.waitFor({ state: 'detached' });
+        const draws = ['covered', 'veil', 'gpu', 'fade', 'removed', 'veil', 'gpu', 'fade', 'removed'];
+        assert.deepEqual(await page.evaluate(() => events), draws);
+        const exposed = await pick(false);
+        await page.mouse.move(exposed.x, exposed.y);
+        await page.waitForFunction(id => testView.getDiagnostics().hover.treeId === id, exposed.id);
         assert.deepEqual(await page.evaluate(() => testView.getDiagnostics().camera), camera);
         assert.ok(await page.evaluate(id => testView.getDiagnostics().management.crop.some(t => t.treeId === id && t.selected), point.id));
         // The cover overlay draws immediately, even while the supplied patch models are held.
@@ -178,7 +187,7 @@ async function check(mode, width, { baseUrl, url }) {
           const { deadwood, regen } = testView.getDiagnostics().workshop;
           return deadwood.state === 'ready' && regen.state === 'ready';
         });
-        assert.deepEqual(await page.evaluate(() => events), ['covered', 'veil', 'gpu', 'fade', 'removed']);
+        assert.deepEqual(await page.evaluate(() => events), draws);
         assert.equal(await page.evaluate(() => {
           const { deadwood, regen } = testView.getDiagnostics().workshop;
           return deadwood.stumps.conifer > 0 && regen.saplings['sapling-beech'] > 0;

@@ -7,12 +7,8 @@
 //      entirely left of #side, zero pixel overlap with #tree-panel / #inspector-body; #side holds no tutorial child; the Tree
 //      pane fills the whole panel height; elementFromPoint outside the card still hits the map, and a real click there
 //      selects a tree; the minimise toggle works and keeps the step visible in its bar.
-//   G2 Yellow-gold highlight — one highlight at a time, gold outline ring, data-next-action + aria-describedby, no "Next" tag:
-//      observe → #stand-chip, trees → Tree tab, overlays → Overlays, crop → #crop-button, mark → #competition-content →
-//      #add-button, habitat → Overlays / Show Habitat Candidates, inspect → #crop-inspect-open, wave1 → Overlays / Crop /
-//      competitors / Add, thin20 → Work Plan tab → Approve, execute1 → Execute, advance1 → Advance Year, historyOpen → History,
-//      Stage 2 compare1 → History → #history-then-now, wave2 → a release control; nothing highlighted before a lesson starts or
-//      after it is paused.
+//   G2 One visible gold outline and its accessible cue through the guided controls, from Crop and Habitat overlays
+//      to Work Plan, advance and Stage 2 comparison. No highlight before starting or after pausing.
 //   G3 Crop Tree competitor gate — an unmarked living tree: every competitor tick and the competitor Add are disabled, the
 //      exact sentence sits above the list, ticking (list or numbered map button) does nothing, "Fell this tree" is enabled and
 //      queues exactly one pending Fell order (nothing felled, no plan approved); after marking a tree as a Crop Tree the
@@ -138,13 +134,15 @@ const helpers = (p) => {
   const view = () => js(`fetch('api/multi/view', { cache: 'no-store' }).then((r) => r.json()).then((p) => p.view)`);
   const store = (expr) => js(`import(new URL('multi/store.js', location.href)).then((m) => ${expr})`);
   const selected = () => store('m.selectedId()');
-  const domStep = () => js(`document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') || null`);
-  const waitStep = (id, timeout = 30000) => wait(`document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') === ${S(id)}`, 'step ' + id, timeout);
+  const domStep = () => js(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') || null`);
+  const waitStep = (id, timeout = 30000) => wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === ${S(id)}`, 'step ' + id, timeout);
   const pane = () => js(`document.getElementById('side').getAttribute('data-pane')`);
 
   // The highlight as the player sees it: every highlighted element, and the computed style of the first one.
   const highlight = () => js(`(() => {
-    const nodes = [...document.querySelectorAll('[data-next-action], .next-action')];
+    // A page cue suppresses the lesson outline in CSS. Count every visible outline from either source.
+    const nodes = [...document.querySelectorAll('[data-next-action], .next-action, .tutorial-spotlight')]
+      .filter(n => n.matches('[data-next-action], .next-action') || getComputedStyle(n).outlineStyle !== 'none');
     const name = (n) => n.id ? '#' + n.id : n.getAttribute('data-pane-button') ? 'tab:' + n.getAttribute('data-pane-button')
       : n.getAttribute('data-batch') ? 'batch:' + n.getAttribute('data-batch')
       : n.getAttribute('data-lens-btn') ? 'lens:' + n.getAttribute('data-lens-btn') : n.localName;
@@ -154,6 +152,7 @@ const helpers = (p) => {
       const cs = getComputedStyle(first); const after = getComputedStyle(first, '::after'); const before = getComputedStyle(first, '::before'); const r = first.getBoundingClientRect();
       style = { outlineColor: cs.outlineColor, outlineWidth: cs.outlineWidth, outlineStyle: cs.outlineStyle, background: cs.backgroundColor,
         boxShadow: cs.boxShadow.slice(0, 120), tag: after.content, beforeTag: before.content, tagBg: after.backgroundColor, cls: first.classList.contains('next-action'),
+        guided: first.classList.contains('tutorial-spotlight') && !first.hasAttribute('data-next-action'),
         role: first.getAttribute('data-next-action'), describedBy: first.getAttribute('aria-describedby') || '',
         cue: document.getElementById('next-action-cue')?.textContent || null, visible: r.width > 0 && r.height > 0,
         animation: cs.animationName };
@@ -284,10 +283,10 @@ const helpers = (p) => {
 function checkHighlight(h, state, expected, label) {
   const s = state.style;
   const noNextTag = (c) => (c === 'none' || c === 'normal' || c === '') && c !== '"Next"';
-  const ok = state.count === 1 && expected.includes(state.names[0]) && s && s.cls && s.visible && s.outlineColor === GOLD_EDGE &&
+  const ok = state.count === 1 && expected.includes(state.names[0]) && s && (s.guided || (s.cls && ['action', 'tab'].includes(s.role))) && s.visible && s.outlineColor === GOLD_EDGE &&
     s.outlineStyle === 'solid' && parseFloat(s.outlineWidth) >= 3 && /rgba?\(/.test(s.background) &&
     noNextTag(s.tag) && noNextTag(s.beforeTag) &&
-    s.describedBy.split(/\s+/).includes('next-action-cue') && s.cue === 'Next tutorial action' && ['action', 'tab'].includes(s.role);
+    s.describedBy.split(/\s+/).includes('next-action-cue') && s.cue === 'Next tutorial action';
   return check('G2', ok, `${label}: highlight on ${expected.join(' or ')} (gold ${GOLD_EDGE} outline ring, aria-describedby cue, no "Next" tag)`,
     { got: state.names, style: s });
 }
@@ -312,10 +311,11 @@ async function runViewport(scratch, width, height) {
     // UI Redesign Slice 2: start Tutorial 1 through the painted introduction and the Starting Menu.
     await click('[data-intro-page="0"] [data-intro-next]'); // Continue on the opening title
     await click('[data-intro-page="1"] [data-intro-next]');
-    await click('[data-intro-page="2"] [data-intro-next]');
-    await click('[data-intro-page="3"] [data-intro-begin]');
+    await click('[data-intro-page="2"] [data-intro-begin]');
     await wait(`!document.getElementById('start-menu').hidden`, 'Starting Menu', 10000);
     await click('#start-guided');
+    await click('[data-briefing-begin]');
+    await wait("document.getElementById('opening-veil').hidden && !document.querySelector('.view25d-veil')", 'starter revealed', 60000);
     await wait(`!document.getElementById('woodland-dialog').open && !document.documentElement.classList.contains('busy') && document.getElementById('year-value').textContent === '0'`, 'starter woodland', 40000);
     await wait(`Boolean(document.querySelector('#view25d-host canvas'))`, '2.5D stand canvas', 60000);
     await wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.scenarioOneWoodland && !m.state.busy)`, 'two-rack starter loaded', 40000);
@@ -333,11 +333,10 @@ async function runViewport(scratch, width, height) {
     await idle();
     checkHighlight(h, await h.highlight(), ['tab:tree'], 'step trees');
     await click('#tutorial-continue');
-    // Wave 4 Stage 1 (12 steps): Step 4 is crop directly (no separate overlays step). It highlights Rack tab first, then
-    // Overlays -> Show Crop Candidates, then the Tree panel / Crop Tree button once candidates are active.
+    // Crop starts at Overlays, even if the player changes the inspector tab.
     await h.waitStep('crop');
     await idle();
-    checkHighlight(h, await h.highlight(), ['tab:rack'], 'step crop initially highlights Rack tab');
+    checkHighlight(h, await h.highlight(), ['#overlays-toggle'], 'step crop initially highlights Overlays');
     await click('[data-pane-button="rack"]');
     await idle();
     checkHighlight(h, await h.highlight(), ['#overlays-toggle'], 'step crop after Rack tab highlights Overlays');
@@ -385,14 +384,14 @@ async function runViewport(scratch, width, height) {
       const wrapperPE = getComputedStyle(wrapper).pointerEvents, cardPE = getComputedStyle(dock).pointerEvents;
       return { dock: d, side: s, map: m, tabs: t, paneTree: pt, treePanel: tp, inspectorBody: ib, available, padTop, padBottom, gap,
         overlapTree: meet(d, tp), overlapBody: meet(d, ib), overlapSide: meet(d, s), inSide: side.contains(dock),
-        sideTutorialChildren: side.querySelectorAll('.tutorial-dock, #learn-step, [data-tutorial-step]').length,
+        sideTutorialChildren: side.querySelectorAll('.tutorial-dock, #learn-step, [data-tutorial-step-id]').length,
         inMap: map.contains(dock), belowActionBar: d.y >= actionBar.b - 0.5, leftAligned: d.x > rail.r && d.x - rail.r <= 16 && Math.abs(d.y - rail.y) <= 2,
         fitsViewport: d.x >= 0 && d.y >= 0 && d.r <= innerWidth && d.b <= innerHeight,
         oldSplitDockHeight: Math.min(innerHeight * 0.42, 24 * parseFloat(getComputedStyle(document.documentElement).fontSize)),
         paneScroll: { client: paneTree.clientHeight, scroll: paneTree.scrollHeight },
         hits, insideHit: Boolean(inside && dock.contains(inside)), wrapperPE, cardPE,
         toggle: (() => { const tg = document.getElementById('inspector-toggle'); const b = box(tg); const e = document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2); return { reachable: Boolean(e && tg.contains(e)), overlapCard: meet(d, b) }; })(),
-        step: document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step'),
+        step: document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id'),
         selected: document.getElementById('insp-id').textContent.trim() };
     })()`);
     info('G1 layout', layout);
@@ -443,13 +442,13 @@ async function runViewport(scratch, width, height) {
     const mini = await js(`(() => { const d = document.getElementById('tutorial-dock'); const s = document.getElementById('learn-step');
       return { collapsed: d.getAttribute('data-collapsed'), stepShown: getComputedStyle(s).display !== 'none', h: d.getBoundingClientRect().height,
         title: document.getElementById('tutorial-dock-title').textContent, expanded: document.getElementById('tutorial-dock-toggle').getAttribute('aria-expanded'),
-        stillStep: document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') || null,
+        stillStep: document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') || null,
         stored: (() => { try { return sessionStorage.getItem('ccf.multi.tutorialDockCollapsed'); } catch { return 'ERR'; } })() }; })()`);
     await click('#tutorial-dock-toggle');
     await pause(200);
     const maxi = await js(`(() => { const d = document.getElementById('tutorial-dock'); return { collapsed: d.getAttribute('data-collapsed'),
       stepShown: getComputedStyle(document.getElementById('learn-step')).display !== 'none', h: d.getBoundingClientRect().height }; })()`);
-    check('G1', mini.collapsed === 'true' && !mini.stepShown && mini.h < 60 && mini.expanded === 'false' && /Stage 1 · Step 4 of 12 · Pick your first Crop Tree in Rack 1\./.test(mini.title) &&
+    check('G1', mini.collapsed === 'true' && !mini.stepShown && mini.h < 60 && mini.expanded === 'false' && /Stage 1 · Step 4 of 13 · Pick your first Crop Tree in Rack 1\./.test(mini.title) &&
       mini.stillStep === 'crop' && mini.stored === 'true' && maxi.collapsed === 'false' && maxi.stepShown && maxi.h > mini.h + 60,
     `minimise toggle: collapsed bar ${mini.h.toFixed(0)} px shows "${mini.title}", restored card ${maxi.h.toFixed(0)} px; choice kept in sessionStorage only`, { mini, maxi });
     if (width === 1920) await keepShot('floating-tutorial-full-inspector-1920x1080.png');
@@ -543,7 +542,7 @@ async function runViewport(scratch, width, height) {
     await click('#overlays-toggle');
     await pause(200);
     // Crop candidates are still on, so turning Habitat on (exclusive) switches them cleanly; verify highlight points at candidate toggle.
-    checkHighlight(h, await h.highlight(), ['#cand-crop-toggle', '#cand-habitat-toggle'], 'step habitat with Overlays open');
+    checkHighlight(h, await h.highlight(), ['#cand-habitat-toggle'], 'step habitat with Overlays open');
     await click('#cand-habitat-toggle');
     await wait(`import(new URL('multi/store.js', location.href)).then((m) => m.state.candidateFilter.habitat && !m.state.candidateFilter.crop && m.state.candidates?.key === m.rootKey() && m.state.candidates.habitat.some((e) => e.treeId === m.selectedId()))`, 'habitat candidate selected', 30000);
     await click('#overlays-close');
@@ -585,10 +584,15 @@ async function runViewport(scratch, width, height) {
     await pause(200);
     checkHighlight(h, await h.highlight(), ['#extend-accept'], 'step rack2-thinning highlights Apply Marks & Stage Removals once target cards load');
     await click('#extend-accept');
+    await h.waitStep('prune', 30000);
+    await click('#tutorial-continue');
     await h.waitStep('thinning-execute', 30000);
     await idle();
     await pause(200);
-    checkHighlight(h, await h.highlight(), ['tab:plan'], 'step thinning-execute highlights Work Plan tab first');
+    checkHighlight(h, await h.highlight(), ['#approve'], 'step thinning-execute opens on Approve after pruning');
+    await click('[data-pane-button="tree"]');
+    await idle();
+    checkHighlight(h, await h.highlight(), ['tab:plan'], 'step thinning-execute guides the player back to Work Plan');
     await click('[data-pane-button="plan"]');
     await pause(200);
     checkHighlight(h, await h.highlight(), ['#approve'], 'step thinning-execute on Work Plan highlights Approve');
@@ -605,7 +609,7 @@ async function runViewport(scratch, width, height) {
     await h.waitStep('advance1', 20000);
     await idle();
     await pause(200);
-    checkHighlight(h, await h.highlight(), ['#advance', '#skip-review'], 'step advance1');
+    checkHighlight(h, await h.highlight(), ['#advance-more'], 'step advance1');
     const years = await h.advanceUntilStepLeaves('advance1');
     await h.waitStep('growthResponse', 20000);
     await idle();
@@ -614,22 +618,6 @@ async function runViewport(scratch, width, height) {
     await click('#tutorial-continue');
     await wait(`Boolean(document.querySelector('#learn-step .tutorial-complete') && document.querySelector('#learn-step button.primary'))`, 'Stage 1 completion card with Start Stage 2', 20000);
     await click('#learn-step button.primary');
-    await h.waitStep('compare1', 20000);
-    await idle();
-    await pause(200);
-    checkHighlight(h, await h.highlight(), ['#history-open'], 'Stage 2 step compare1 before opening History');
-    await click('#history-open');
-    await wait(`!document.getElementById('history-then-now').hidden`, 'History Then vs. Now shown', 20000);
-    await pause(300);
-    const historyThenNow = await js(`(() => { const box = document.getElementById('history-then-now');
-      return { visible: Boolean(box && !box.hidden && box.getBoundingClientRect().height > 0),
-        graphs: box ? box.querySelectorAll('[data-then-now="graph"]').length : 0,
-        text: box ? box.textContent.trim().slice(0, 240) : '' }; })()`);
-    check('G2', historyThenNow.visible && historyThenNow.graphs === 1 && /Then|Year 0/i.test(historyThenNow.text) && /cm/.test(historyThenNow.text),
-      'Stage 2 compare1 renders Then vs. Now inside History', historyThenNow);
-    checkHighlight(h, await h.highlight(), ['#history-then-now'], 'Stage 2 step compare1 with History open (Then vs. Now)');
-    await click('#history-close');
-    await click('#tutorial-continue');
     await h.waitStep('review', 20000);
     await click('#tutorial-continue');
     await idle();
@@ -641,6 +629,31 @@ async function runViewport(scratch, width, height) {
     await pause(200);
     checkHighlight(h, await h.highlight(), ['#inspector-empty', '#crop-button', '#competition-content', '#add-button', 'tab:tree', 'tab:plan', '#approve', '#inspector-toggle'],
       'step wave2 (a release control or the tab that opens it)');
+
+    // The History comparison now follows a second thinning, at the beginning of Stage 3.
+    if ((await h.selected()) !== treeB) await h.selectTree(r1, treeB);
+    await h.addCompetitors(2);
+    await h.waitStep('execute');
+    await h.approveAndExecute();
+    await h.waitStep('advance2');
+    check('G2', await h.advanceUntilStepLeaves('advance2') === 4, 'second thinning reaches the Year 8 review');
+    await wait("document.querySelector('#learn-step .tutorial-complete') && document.querySelector('#learn-step button.primary')", 'Stage 2 complete');
+    await click('#learn-step button.primary');
+    await h.waitStep('compare1', 20000);
+    await idle();
+    await pause(200);
+    checkHighlight(h, await h.highlight(), ['#history-open'], 'Stage 3 step compare1 before opening History');
+    await click('#history-open');
+    await wait(`!document.getElementById('history-then-now').hidden`, 'History Then vs. Now shown', 20000);
+    await pause(300);
+    const historyThenNow = await js(`(() => { const box = document.getElementById('history-then-now');
+      return { visible: Boolean(box && !box.hidden && box.getBoundingClientRect().height > 0),
+        graphs: box ? box.querySelectorAll('[data-then-now="graph"]').length : 0,
+        text: box ? box.textContent.trim().slice(0, 240) : '' }; })()`);
+    check('G2', historyThenNow.visible && historyThenNow.graphs === 1 && /Then|Year 0/i.test(historyThenNow.text) && /cm/.test(historyThenNow.text),
+      'Stage 3 compare1 renders Then vs. Now inside History', historyThenNow);
+    checkHighlight(h, await h.highlight(), ['#history-then-now'], 'Stage 3 step compare1 with History open (Then vs. Now)');
+    await click('#history-close');
 
     // Pause the lesson: the card hides and every highlight clears.
     // UI Redesign Slice 2: Pause this lesson moved from the card to the Lessons List (top-bar Learn).

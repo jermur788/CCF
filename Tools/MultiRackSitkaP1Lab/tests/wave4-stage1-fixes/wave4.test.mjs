@@ -45,14 +45,14 @@ test('item 1: + and − / - and the arrow keys are drawn as cut-corner keys; Shi
   }
 });
 
-test('item 2/3: Rack tab cue, active-rack highlight, no Rack-tab switches, exclusive Overlays switches', () => {
+test('item 2/3: Rack tab cue, active-rack label, no Rack-tab switches, exclusive Overlays switches', () => {
   const main = src('main.js');
   const html = src('multi.html');
   assert.match(main, /crop: \(\) => rackTabControl\(\) \|\|/);
   assert.match(main, /return \{ node: document\.querySelector\('\[data-pane-button="rack"\]'\), role: 'tab' \};/);
-  assert.match(main, /const rackHighlight = rackHighlightWanted\(\) \? areaId : null;/);
-  assert.match(main, /if \(!keepCamera\) flashRackHighlight\(\);/);
-  assert.match(src('map/view25d/adapter.js'), /function updateRackHighlight\(frame\) \{/);
+  assert.ok(main.includes("byId('active-rack').textContent = 'Active ' + rackName(state.activeRackId)"));
+  assert.match(html, /id="active-rack"/);
+  assert.doesNotMatch(main + src('map/view25d/adapter.js'), /flashRackHighlight|updateRackHighlight/);
   assert.ok(!/id="rack-crop"|id="rack-habitat"|rack-switches/.test(html), 'no candidate switches in the Rack tab');
   assert.ok(!/rack-crop|rack-habitat/.test(main + src('panels/work-plan.js')));
   for (const crop of [false, true]) for (const habitat of [false, true]) {
@@ -79,7 +79,7 @@ test('item 4: Step 6 says "field tags" (no internal style label) and carries the
 
 test('item 5: overhead field tags have one compact size and no collision displacement', () => {
   const adapter = src('map/view25d/adapter.js');
-  const place = adapter.slice(adapter.indexOf('  function placeFieldTags() {'), adapter.indexOf('  function updateRackHighlight('));
+  const place = adapter.slice(adapter.indexOf('  function placeFieldTags() {'), adapter.indexOf('  function placeExample('));
   assert.match(adapter, /const FIELD_TAG_MAP_HEIGHT_PX = 20;/);
   assert.match(place, /compactFieldTag\(fieldTag\(entry\.fieldTag\)\)/);
   assert.doesNotMatch(place, /placed\.some|--leader|shift/, 'no displacement or leader lines');
@@ -87,10 +87,10 @@ test('item 5: overhead field tags have one compact size and no collision displac
   assert.doesNotMatch(src('multi.css'), /width: var\(--leader\)/);
 });
 
-test('item 6: Stand Inspection removed from Stage 1; 12 steps; Rack 1 continues in Overhead', () => {
-  assert.equal(LESSON.steps.length, 12);
+test('item 6: Stand Inspection removed from Stage 1; 13 steps; Rack 1 continues in Overhead', () => {
+  assert.equal(LESSON.steps.length, 13);
   assert.deepEqual(LESSON.steps.map((s) => s.id), ['camera', 'observe', 'trees', 'crop', 'competitors', 'mark', 'habitat',
-    'rack1-framework', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
+    'rack1-framework', 'rack2-thinning', 'prune', 'thinning-execute', 'advance1', 'growthResponse']);
   assert.ok(LESSON.steps.every((s) => !s.holdInspection && !s.ringLegend && !JSON.stringify(s.check || {}).includes('standInspectionOpened')));
   assert.doesNotMatch(JSON.stringify(LESSON), /Visit your Habitat Tree|Return to Overhead|visit it in Stand Inspection/);
   assert.match(step('rack1-framework').note, /Overhead/);

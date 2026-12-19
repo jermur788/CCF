@@ -5,16 +5,8 @@
 //   G2 Always-visible tutorial — after "Guide me…" the step card stays rendered through a tree click (Tree inspector), Crop Tree
 //      marking, Work Plan and Close Inspection, never overlapping inspector controls; a collapsed inspector re-expands when the
 //      next step starts; the tutorial's own "Pause this lesson" still hides it.
-//   G3 Tidy-ups — zero literal "null" text nodes, no overlap/clipping in the status pill (Money On), quick-search hint in the short
-//      R<n>-<num> form with zero "MA-", and zero console errors / CSP violations / 404s. Repair 1 (F1) adds the whole defect
-//      class: every DOM insert that is handed a null child (replaceChildren / append / prepend, recorded from document start)
-//      must land in a container the main.js safety net watches; each watched container must really drop a "null" text node;
-//      and the windthrow salvage box (panels/inspector.js) is rendered with Money On / not approved and must pass no null child.
-//   --flow learn (repair 1, F2/F3), on its own fresh session:
-//   G4 Learn -> Lesson 1 — dismiss the opening dialog (still blank), open Learn, Start "Transforming a Small Plantation": the
-//      lesson's starter woodland is drawn (crowns, racks, stand metrics, lens bar incl. Trees) with the running step card (step 1)
-//      visible in the dock, and a tree click keeps it visible. Nothing is drawn before the Start click.
-//   G5 Learn folds away — on the blank start, the open Learn column can be collapsed back to the empty canvas and re-expanded.
+//   G3 Money off in the starter, real short-label search, no stray null text, all guarded containers and Money On salvage.
+//   --flow learn checks G4 and G5: backing out of the briefing keeps the menu blank, Begin draws the real starter.
 // Needs a FRESH server session per flow (the runner starts one per flow and viewport). The capability URL is never printed.
 // Usage: EDGE=/usr/bin/chromium node drive-screen-polish.mjs --url <capability>/multi --out <dir> --viewport 1280x720 [--flow main|learn]
 'use strict';
@@ -141,15 +133,8 @@ async function shot(cdp, name) {
   log('SHOT ' + name);
   summary.screenshots = (summary.screenshots || []).concat(name);
 }
-async function fetchJson(cdp, path, body) {
-  return evaluate(cdp, `(async () => { const r = await fetch(${JSON.stringify(path)}, ${body === undefined
-    ? `{ method: 'GET', cache: 'no-store' }`
-    : `{ method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }`});
-    const raw = await r.text(); let p = null; try { p = JSON.parse(raw); } catch {} return { status: r.status, payload: p }; })()`);
-}
 // Containers whose stray "null" text main.js removes (NULL_TEXT_CONTAINERS there); a null child handed to any other element fails G3.
 const GUARDED = ['learn-step', 'learn-then-now', 'woodland-preview', 'inspection-tree', 'salvage-inspector'];
-const fenceOf = (v) => ({ sessionId: v.sessionId, source: v.source, planStateRevision: v.planStateRevision });
 const STORE = "(await import(new URL('multi/store.js', location.href).href))";
 
 function makeAuditor(cdp) {
@@ -204,8 +189,8 @@ const BLANK_PROBE = `(() => {
   const nullCount = () => { let n = 0; const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode())) if (t.nodeValue.trim() === 'null') n++; return n; };
   const sample = () => {
     if (rec.stopped || !document.body) return;
-    const crowns = [...document.querySelectorAll('#crowns g[data-tree-id]')].filter(shown).length;
-    const rackParts = [...document.querySelectorAll('#lane-borders > *, #lane-labels > *, #ground > *, #woodland-minimap [data-minimap-lane]')].filter(shown).length;
+    const crowns = [...document.querySelectorAll('#view25d-host canvas')].filter(shown).length;
+    const rackParts = [...document.querySelectorAll('#woodland-minimap [data-minimap-lane], #area-cards .lane-strip-pill')].filter(shown).length;
     const metricHits = METRICS.filter((s) => [...document.querySelectorAll(s)].some(shown));
     rec.frames++;
     if (rec.firstFrame === null) rec.firstFrame = { t: Math.round(performance.now()), crowns, rackParts, metrics: metricHits.length, readyState: document.readyState };
@@ -219,7 +204,7 @@ const BLANK_PROBE = `(() => {
   new MutationObserver((records) => {
     if (rec.stopped) return;
     for (const r of records) for (const n of r.addedNodes) {
-      if (n.nodeType === 1 && (n.matches?.('g[data-tree-id]') || n.querySelector?.('g[data-tree-id]')) && n.closest?.('#crowns')) rec.mutationsWithTrees++;
+      if (n.nodeType === 1 && (n.matches('canvas') && n.closest('#view25d-host') || n.querySelector('#view25d-host canvas'))) rec.mutationsWithTrees++;
     }
   }).observe(document, { childList: true, subtree: true });
 })();`;
@@ -246,17 +231,17 @@ async function dockState(cdp, controls) {
     return { visible: vis, box: d, text: promptEl ? promptEl.textContent.trim() : '', hit, controls: ctl,
       overlapsMap: Boolean(d && mapBox && meet(d, mapBox) > 0), insideViewport: Boolean(d && d.x >= 0 && d.y >= 0 && d.r <= innerWidth && d.b <= innerHeight),
       pane: side.getAttribute('data-pane'), inspector: document.getElementById('workspace').getAttribute('data-inspector'),
-      step: document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') || null,
+      step: document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') || null,
       active: dock.getAttribute('data-tutorial-active') }; })()`);
 }
-const dockOk = (s) => s.visible && s.box && s.box.w > 0 && s.box.h > 0 && s.text.length > 0 && s.hit && !s.overlapsMap && s.insideViewport &&
+const dockOk = (s) => s.visible && s.box && s.box.w > 0 && s.box.h > 0 && s.text.length > 0 && s.hit && s.overlapsMap && s.insideViewport &&
   s.controls.every((c) => !c.shown || c.overlap === 0);
 const dockText = (s) => `dock ${s.visible ? `${s.box.w}x${s.box.h}@${s.box.x},${s.box.y}` : 'NOT visible'}, step=${s.step}, text="${s.text.slice(0, 60)}", ` +
   `hit=${s.hit}, overMap=${s.overlapsMap}, controls ${s.controls.filter((c) => c.shown).map((c) => c.s + ':' + c.overlap).join(' ') || 'none shown'}, pane=${s.pane}, inspector=${s.inspector}`;
 
 const INTRO_TO_MENU = async (cdp) => {
   await waitFor(cdp, `document.getElementById('intro-screen')?.open === true`, 'painted introduction', 30000);
-  for (const [page, btn] of [[0, 'next'], [1, 'next'], [2, 'next'], [3, 'begin']]) { // Continue on the opening title first
+  for (const [page, btn] of [[0, 'next'], [1, 'next'], [2, 'begin']]) { // Continue on the opening title first
     await click(cdp, `#intro-screen [data-intro-page="${page}"] [data-intro-${btn}]`);
     await sleep(300);
   }
@@ -269,8 +254,8 @@ async function blankSnapshot(cdp) {
     const prompt = document.getElementById('start-menu');
     const buttons = ['woodland-open', 'saves-open', 'start-guided'].map((id) => { const e = document.getElementById(id); if (!shown(e)) return { id, ok: false };
       const b = box(e); const t = document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2); return { id, ok: Boolean(t && e.contains(t)) }; });
-    return { rec: rec ? { ...rec } : null, crownsNow: document.querySelectorAll('#crowns g[data-tree-id]').length,
-      lanesNow: document.querySelectorAll('#lane-borders > *, #lane-labels > *').length,
+    return { rec: rec ? { ...rec } : null, crownsNow: document.querySelectorAll('#view25d-host canvas').length,
+      lanesNow: document.querySelectorAll('#woodland-minimap [data-minimap-lane], #area-cards .lane-strip-pill').length,
       blankAttr: document.getElementById('workspace').getAttribute('data-blank-start'),
       prompt: { shown: shown(prompt), text: document.getElementById('start-menu-title') ? document.getElementById('start-menu-title').textContent : null }, buttons,
       dialogOpen: Boolean(document.querySelector('dialog[open]')), legacyOpeningPresent: Boolean(document.getElementById('tutorial-opening')) }; })()`);
@@ -284,89 +269,66 @@ async function nullScan(cdp) {
     return found; })()`);
 }
 
-async function pickCrown(cdp, avoidId) {
-  return evaluate(cdp, `(() => {
-    for (const g of document.querySelectorAll('#crowns g[data-tree-id]')) {
-      if (g.getAttribute('data-tree-id') === ${JSON.stringify(avoidId || '')}) continue;
-      const c = g.querySelector('circle.crown') || g; const r = c.getBoundingClientRect();
-      if (r.width < 12) continue;
-      const x = r.left + r.width / 2, y = r.top + r.height / 2; const top = document.elementFromPoint(x, y);
-      if (top && top.closest('g[data-tree-id]') === g) return { id: g.getAttribute('data-tree-id'), x, y };
+async function pickCrown(cdp, wantedId) {
+  return evaluate(cdp, `(async () => {
+    const d = (await import(new URL('multi/map/view25d/adapter.js', location.href))).getActiveView25dDiagnostics();
+    const canvas = document.querySelector('#view25d-host canvas');
+    for (const t of (${STORE}).state.view.areas[0].trees) {
+      if (${Boolean(wantedId)} && t.treeId !== ${JSON.stringify(wantedId || '')}) continue;
+      for (const f of [.8, .6, .9]) {
+        const p = d.projectWorldToClient(t.xm, (t.elevationM || 0) + t.heightM * f, t.zm);
+        if (!p || document.elementFromPoint(p.clientX, p.clientY) !== canvas) continue;
+        if (d.hitTestClientPoint(p.clientX, p.clientY)?.treeId === t.treeId)
+          return { id: t.treeId, x: p.clientX, y: p.clientY };
+      }
     }
-    return null; })()`);
+    return null;
+  })()`);
 }
-async function selectCrown(cdp, avoidId) {
-  const pick = await pickCrown(cdp, avoidId);
+async function selectCrown(cdp, wantedId) {
+  const pick = await pickCrown(cdp, wantedId);
   if (!pick) throw new Error('no hit-testable crown on the map');
   await mouseAt(cdp, pick.x, pick.y);
-  await waitFor(cdp, `(async () => { const st = ${STORE}; return st.selectedId() !== null && !st.state.busy; })()`, 'tree selection');
+  await waitFor(cdp, `(async () => { const st = ${STORE}; return st.selectedId() === ${JSON.stringify(pick.id)} && !st.state.busy; })()`, 'tree selection');
   await waitFor(cdp, `!document.getElementById('inspector-body').hidden && document.getElementById('side').getAttribute('data-pane') === 'tree'`, 'tree inspector');
   await sleep(300);
   return evaluate(cdp, `(async () => { const st = ${STORE}; return { id: st.selectedId(), label: st.treeLabel(st.selectedId()) }; })()`);
 }
-const stepIdOf = (cdp) => evaluate(cdp, `document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') || null`);
+const stepIdOf = (cdp) => evaluate(cdp, `document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') || null`);
 
 const TREE_CONTROLS = ['#inspect-close', '#crop-button', '#insp-id', '#insp-key', '#inspector-heading', '#quick-id'];
 const PLAN_CONTROLS = ['#plan-heading', '#approve', '#execute', '#plan-card-eyebrow'];
 
-// ---- Learn flow (repair 1, F2/F3): its own fresh session -----------------------------------------------------------------
-// The player dismisses the opening dialog, follows the blank-start prompt to Learn and starts Lesson 1 from the lesson list.
-const LESSON_1 = '01-reading-releasing';
 async function learnFlow(cdp, audit) {
   await cdp.send('Page.navigate', { url });
   await waitFor(cdp, `window.__ccfBlank && window.__ccfBlank.frames > 0`, 'first frame', 15000);
   await INTRO_TO_MENU(cdp);
   await sleep(1500);
   const dismissed = await blankSnapshot(cdp);
-  // UI Redesign Slice 2: Learn is behind the Starting Menu until a choice is made, so this flow is not reachable as written.
-  // Its fold check (G5) belonged to the old blank canvas; the Starting Menu replaced that canvas.
-  await click(cdp, '#learn-open');
-  await waitFor(cdp, `document.getElementById('side').getAttribute('data-pane') === 'learn' && document.querySelector('[data-tutorial-start="${LESSON_1}"]') !== null`, 'Learn lesson list');
-  await sleep(400);
-  // G5 (F3): the open Learn column folds away to the empty canvas and comes back, all on the blank start.
-  const sideState = () => evaluate(cdp, `(() => { ${SHOWN_JS}
-    const t = document.getElementById('inspector-toggle'); const tv = shown(t); let hit = false;
-    if (tv) { const b = box(t); const top = document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2); hit = Boolean(top && t.contains(top)); }
-    return { side: shown(document.getElementById('side')), pane: document.getElementById('side').getAttribute('data-pane'), toggle: tv, hit,
-      inspector: document.getElementById('workspace').getAttribute('data-inspector'), blank: document.getElementById('workspace').getAttribute('data-blank-start'),
-      prompt: shown(document.getElementById('start-menu')), crowns: document.querySelectorAll('#crowns g[data-tree-id]').length }; })()`);
-  const learnOpen = await sideState();
-  let folded = null, unfolded = null, foldError = null;
-  try {
-    await click(cdp, '#inspector-toggle');
-    await waitFor(cdp, `document.getElementById('workspace').getAttribute('data-inspector') === 'collapsed'`, 'Learn column collapsed', 5000);
-    await sleep(300);
-    folded = await sideState();
-    await click(cdp, '#inspector-toggle');
-    await waitFor(cdp, `document.getElementById('workspace').getAttribute('data-inspector') === 'open'`, 'Learn column expanded', 5000);
-    await sleep(300);
-    unfolded = await sideState();
-  } catch (error) { foldError = error.message; }
-  const g5ok = learnOpen.side && learnOpen.pane === 'learn' && learnOpen.toggle && learnOpen.hit && !foldError &&
-    folded && !folded.side && folded.toggle && folded.hit && folded.blank === 'true' && folded.prompt && folded.crowns === 0 &&
-    unfolded && unfolded.side && unfolded.pane === 'learn' && unfolded.blank === 'true';
-  const sideText = (s) => s ? `side=${s.side} pane=${s.pane} toggle=${s.toggle}/hit=${s.hit} inspector=${s.inspector} blank=${s.blank} prompt=${s.prompt} crowns=${s.crowns}` : 'n/a';
-  gate('G5', 'Learn folds away on the blank start', g5ok,
-    `Learn open: ${sideText(learnOpen)} | collapsed: ${sideText(folded)} | expanded again: ${sideText(unfolded)}${foldError ? ' | ERROR ' + foldError : ''}`,
-    { learnOpen, folded, unfolded, foldError });
-  // G4 (F2): Start Lesson 1 from the lesson list. Nothing may be drawn before this click.
+  await click(cdp, '#start-guided');
+  await click(cdp, '[data-briefing-back]');
+  const back = await blankSnapshot(cdp);
+  await click(cdp, '#start-guided');
   const preStart = await blankSnapshot(cdp);
-  await evaluate(cdp, `window.__ccfChoice()`);
-  await click(cdp, `[data-tutorial-start="${LESSON_1}"]`);
+  gate('G5', 'Back from the briefing keeps the menu blank',
+    back.blankAttr === 'true' && back.prompt.shown && back.buttons.every(b => b.ok) && !back.dialogOpen &&
+    preStart.dialogOpen && preStart.rec.mutationsWithTrees === 0, JSON.stringify(back));
+  await evaluate(cdp, 'window.__ccfChoice()');
+  await click(cdp, '[data-briefing-begin]');
   let drawn = true;
   try {
-    await waitFor(cdp, `document.querySelectorAll('#crowns g[data-tree-id]').length > 0 && !document.querySelector('dialog[open]') && !document.documentElement.classList.contains('busy')`, 'lesson woodland drawn', 60000);
-    await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step]') !== null`, 'tutorial step card');
+    await waitFor(cdp, `document.querySelectorAll('#view25d-host canvas').length > 0 && !document.querySelector('dialog[open]') && !document.documentElement.classList.contains('busy')`, 'lesson woodland drawn', 60000);
+    await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step-id]') !== null`, 'tutorial step card');
   } catch (error) { drawn = false; info('learnWait', 'wait failed: ' + error.message); }
   await sleep(800);
   const started = await evaluate(cdp, `(async () => { ${SHOWN_JS} const st = ${STORE};
-    const crowns = [...document.querySelectorAll('#crowns g[data-tree-id]')].filter(shown).length;
-    const racks = [...document.querySelectorAll('#lane-borders > *, #lane-labels > *')].filter(shown).length;
+    const crowns = shown(document.querySelector('#view25d-host canvas')) ? st.state.view.woodlandSummary.livingCount : 0;
+    const racks = [...document.querySelectorAll('#woodland-minimap [data-minimap-lane], #area-cards .lane-strip-pill')].filter(shown).length;
     const v = st.state.view;
     return { crowns, racks, blank: document.getElementById('workspace').getAttribute('data-blank-start'),
-      stand: shown(document.getElementById('stand-chip')), standText: (document.getElementById('stand-chip')?.textContent || '').replace(/\s+/g, ' ').trim(),
-      lensBar: shown(document.getElementById('lens-bar')), treesLens: shown(document.querySelector('[data-lens-btn="trees"]')),
-      starter: Boolean(st.state.recipe), areas: v ? v.areas.length : 0, dialogOpen: Boolean(document.querySelector('dialog[open]')),
+      stand: shown(document.getElementById('stand-chip')), standText: (document.getElementById('stand-chip')?.textContent || '').replace(/\\s+/g, ' ').trim(),
+      lensBar: shown(document.getElementById('lens-bar')), woodlandLens: shown(document.querySelector('[data-lens-btn="woodland"][aria-pressed="true"]')),
+      starter: st.state.recipe?.seed === 20261130, areas: v ? v.areas.length : 0, dialogOpen: Boolean(document.querySelector('dialog[open]')),
       createStarterButton: Boolean(document.getElementById('tutorial-create-starter')) }; })()`);
   const s1 = await dockState(cdp, []);
   await shot(cdp, `learn-lesson1-start-${vp}.png`);
@@ -379,13 +341,13 @@ async function learnFlow(cdp, audit) {
   const pre = preStart.rec;
   const g4ok = dismissed.blankAttr === 'true' && dismissed.prompt.shown && dismissed.crownsNow === 0 &&
     pre.maxCrowns === 0 && pre.maxRackParts === 0 && pre.maxMetrics === 0 && pre.mutationsWithTrees === 0 && preStart.crownsNow === 0 &&
-    drawn && started.blank === null && started.crowns > 0 && started.racks > 0 && started.stand && started.lensBar && started.treesLens &&
-    started.starter && !started.dialogOpen && s1.step === 'observe' && dockOk(s1) &&
+    drawn && started.blank === null && started.crowns === 252 && started.areas === 2 && started.racks === 2 && started.stand && started.lensBar && started.woodlandLens &&
+    started.starter && !started.dialogOpen && s1.step === 'camera' && dockOk(s1) &&
     !treeErr && treeStep && dockOk(treeStep.dock) && treeStep.dock.pane === 'tree' &&
     audit.issues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0;
-  gate('G4', 'Learn -> Lesson 1 starts on a drawn woodland', g4ok,
+  gate('G4', 'Briefing -> Lesson 1 starts on a drawn woodland', g4ok,
     `after dismiss blank=${dismissed.blankAttr} prompt=${dismissed.prompt.shown} crowns=${dismissed.crownsNow}; before Start over ${pre.frames} frames max crowns=${pre.maxCrowns} rackParts=${pre.maxRackParts} metrics=${pre.maxMetrics} treeMutations=${pre.mutationsWithTrees}; ` +
-    `after Start: blank attr=${started.blank}, crowns=${started.crowns}, rack parts=${started.racks}, racks in view=${started.areas}, starter recipe=${started.starter}, stand chip=${started.stand} "${started.standText.slice(0, 50)}", lens bar=${started.lensBar} Trees lens=${started.treesLens}, ` +
+    `after Start: blank attr=${started.blank}, crowns=${started.crowns}, rack parts=${started.racks}, racks in view=${started.areas}, starter recipe=${started.starter}, stand chip=${started.stand} "${started.standText.slice(0, 50)}", lens bar=${started.lensBar} Woodland lens=${started.woodlandLens}, ` +
     `create-starter button=${started.createStarterButton}; step card: ${dockText(s1)} | tree click ${treeStep ? treeStep.label + ': ' + dockText(treeStep.dock) : 'FAILED ' + treeErr}; ` +
     `console errors ${audit.issues.length}, CSP ${audit.csp.length}, 404/5xx ${audit.bad.length}`,
     { dismissed: { blankAttr: dismissed.blankAttr, prompt: dismissed.prompt }, preStart: pre, started, step1: s1, treeStep, issues: audit.issues.slice(0, 5), bad: audit.bad.slice(0, 5) });
@@ -440,12 +402,14 @@ async function main() {
       audit.collect();
 
       // ---- G2 Always-visible tutorial ---------------------------------------------------------------------------------------
-      // "Guide me through transforming a small woodland" starts Tutorial 1 and creates its starter woodland (Money On).
+      // "Guide me through transforming a small woodland" starts Tutorial 1 and creates its starter woodland (Money off).
       await evaluate(cdp, `window.__ccfChoice()`);
       await click(cdp, '#start-guided');
-      await waitFor(cdp, `document.querySelectorAll('#crowns g[data-tree-id]').length > 0 && !document.querySelector('dialog[open]') && !document.documentElement.classList.contains('busy')`, 'starter woodland drawn', 60000);
-      await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step]') !== null`, 'tutorial step card');
+      await click(cdp, '[data-briefing-begin]');
+      await waitFor(cdp, `document.querySelectorAll('#view25d-host canvas').length > 0 && !document.querySelector('dialog[open]') && !document.documentElement.classList.contains('busy')`, 'starter woodland drawn', 60000);
+      await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step-id]') !== null`, 'tutorial step card');
       await sleep(600);
+      await waitFor(cdp, "!document.querySelector('.view25d-veil') && document.getElementById('opening-veil').hidden", 'uncovered starter');
       const g2 = {};
       g2.start = await dockState(cdp, []);
       const tree1 = await selectCrown(cdp);
@@ -456,11 +420,16 @@ async function main() {
         const step = await stepIdOf(cdp);
         if (step === 'crop' || step === null) break;
         await click(cdp, '#tutorial-continue');
-        await waitFor(cdp, `(document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') || null) !== ${JSON.stringify(step)}`, 'step after ' + step);
+        await waitFor(cdp, `(document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') || null) !== ${JSON.stringify(step)}`, 'step after ' + step);
       }
       g2.beforeCrop = await stepIdOf(cdp);
+      await click(cdp, '#overlays-toggle');
+      await click(cdp, '#cand-crop-toggle');
+      await waitFor(cdp, `(async () => { const m = ${STORE}; return m.state.candidates.crop.some(t => t.treeId === m.selectedId()); })()`, 'candidate selected');
+      await click(cdp, '#overlays-toggle');
+      const candidate = await evaluate(cdp, `(async () => (${STORE}).selectedId())()`);
       await click(cdp, '#crop-button');
-      await waitFor(cdp, `(async () => { const st = ${STORE}; return !st.state.busy && st.state.view.areas.some((a) => a.cropTreeIds.includes(${JSON.stringify(tree1.id)})); })()`, 'Crop Tree marked');
+      await waitFor(cdp, `(async () => { const st = ${STORE}; return !st.state.busy && st.state.view.areas.some((a) => a.cropTreeIds.includes(${JSON.stringify(candidate)})); })()`, 'Crop Tree marked');
       await sleep(800);
       g2.crop = await dockState(cdp, TREE_CONTROLS);
       await click(cdp, '[data-pane-button="plan"]');
@@ -489,30 +458,26 @@ async function main() {
       let autoExpand = { reached: false };
       try {
         if ((await stepIdOf(cdp)) === 'competitors') {
-          const crop = await evaluate(cdp, `(() => { const g = document.querySelector('#crowns g[data-tree-id="${tree1.id}"]'); const c = g && (g.querySelector('circle.crown') || g);
-            if (!c) return null; const r = c.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+          const crop = await pickCrown(cdp, candidate);
           if (crop) {
             await mouseAt(cdp, crop.x, crop.y);
-            await waitFor(cdp, `(document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') || null) !== 'competitors'`, 'competitors step done', 20000);
+            await waitFor(cdp, `(document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') || null) !== 'competitors'`, 'competitors step done', 20000);
           }
         }
         const stepBefore = await stepIdOf(cdp);
         if (stepBefore === 'mark') {
+          await selectCrown(cdp, candidate);
+          const rival = '.comp-rows input[data-draft]:not(:disabled)';
+          await waitFor(cdp, `document.querySelector('${rival}')`, 'eligible rival');
+          await click(cdp, rival);
+          const queued = await evaluate(cdp, "document.querySelector('.comp-rows input[data-draft]:checked').dataset.draft");
           await click(cdp, '#inspector-toggle');
           await waitFor(cdp, `document.getElementById('workspace').getAttribute('data-inspector') === 'collapsed'`, 'inspector collapsed');
           const collapsed = await dockState(cdp, []);
-          const view = (await fetchJson(cdp, 'api/multi/view')).payload.view;
-          const areaId = await evaluate(cdp, `(async () => { const st = ${STORE}; return st.state.areaId; })()`);
-          const trees = view.areas.find((a) => a.areaId === areaId).trees.filter((t) => t.isLiving !== false && !view.areas.find((a) => a.areaId === areaId).cropTreeIds.includes(t.treeId));
-          let queued = null;
-          let v = view;
-          for (const t of trees.slice(0, 40)) {
-            const r = await fetchJson(cdp, 'api/multi/pending/add', { fence: fenceOf(v), areaId, treeId: t.treeId, reason: 'screen-polish gate: next tutorial step' });
-            v = (await fetchJson(cdp, 'api/multi/view')).payload.view;
-            if (r.status === 200) { queued = t.treeId; break; }
-          }
-          await evaluate(cdp, `(async () => { const st = ${STORE}; await st.hooks.reread(false); return true; })()`);
-          await waitFor(cdp, `(document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') || null) !== 'mark'`, 'mark step done', 20000);
+          // Invoke the live draft action while the inspector is collapsed. Only a linked rival advances this step.
+          await evaluate(cdp, "document.getElementById('add-button').click()");
+          await waitFor(cdp, `(async () => { const m = ${STORE}; return !m.state.busy && m.state.view.pending.some(p =>
+            p.treeId === ${JSON.stringify(queued)}) && document.querySelector('#learn-step [data-tutorial-step-id="habitat"]'); })()`, 'mark step done', 20000);
           await sleep(500);
           const after = await dockState(cdp, TREE_CONTROLS);
           autoExpand = { reached: true, collapsedBefore: collapsed.inspector === 'collapsed', queued: Boolean(queued), stepBefore, stepAfter: after.step,
@@ -535,7 +500,7 @@ async function main() {
         pause = { checked: true, hiddenAfterPause: !paused.visible && paused.active === 'false', hiddenAfterTreeClick: !pausedTree.visible };
       } catch (error) { pause = { checked: false, why: error.message }; }
       const g2ok = dockOk(g2.start) && dockOk(g2.tree) && g2.tree.pane === 'tree' && dockOk(g2.crop) && dockOk(g2.plan) && g2.plan.pane === 'plan' &&
-        dockOk(g2.closed) && closedNotLearn && dockOk(g2.learn) && (!autoExpand.reached || (autoExpand.collapsedBefore && autoExpand.expanded && autoExpand.dockVisible)) &&
+        dockOk(g2.closed) && closedNotLearn && dockOk(g2.learn) && autoExpand.reached && autoExpand.queued && autoExpand.collapsedBefore && autoExpand.expanded && autoExpand.dockVisible &&
         pause.checked && pause.hiddenAfterPause && pause.hiddenAfterTreeClick;
       gate('G2', 'Always-visible tutorial step', g2ok,
         `start: ${dockText(g2.start)} | tree click ${tree1.label}: ${dockText(g2.tree)} | crop marked (from step ${g2.beforeCrop}): ${dockText(g2.crop)} | ` +
@@ -548,7 +513,7 @@ async function main() {
       // ---- G3 Tidy-ups --------------------------------------------------------------------------------------------------------
       // 1. Literal "null": the Learn-pane scan above (Then vs. Now filled), the Tree pane now, and the probe's pre-choice maximum.
       const nullTree = await nullScan(cdp);
-      // 2. Status pill with Money On (the Tutorial 1 starter is a Money On woodland). A search miss raises an alert so the badge shows.
+      // 2. Status pill on the Money off starter. A search miss raises an alert so the badge shows.
       await click(cdp, '#quick-id');
       await evaluate(cdp, `(() => { const i = document.getElementById('quick-id'); i.value = 'R9-9999'; return true; })()`);
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
@@ -568,7 +533,7 @@ async function main() {
         const map = box(document.querySelector('.map-panel'));
         return { pill: pb, items, overlaps, clipped, others, inMap: pb.x >= map.x && pb.r <= map.r && pb.y >= map.y, inViewport: pb.x >= 0 && pb.r <= innerWidth,
           money: !document.getElementById('status-cash').hidden && !document.getElementById('status-hours').hidden }; })()`);
-      await shot(cdp, `money-on-pill-${vp}.png`);
+      await shot(cdp, `starter-pill-${vp}.png`);
       const allItems = pill.items.filter((i) => i.vis).length;
       // 3. Quick-search hint in the short tree-label form, with zero raw "MA-" hints.
       const hint = await evaluate(cdp, `(() => { const q = document.getElementById('quick-id'), t = document.getElementById('tree-search');
@@ -633,9 +598,9 @@ async function main() {
       audit.collect();
       const probe = settled.rec;
       const nullTotal = nullLearn.length + nullTree.length + nullAfter.length + probe.maxNull + reloadSettled.rec.maxNull;
-      const g3ok = nullTotal === 0 && salvageOk && netOk && unguarded.length === 0 && thenNow.table && pill.money && allItems >= 4 && pill.overlaps.length === 0 && pill.clipped.length === 0 && pill.others.length === 0 &&
+      const g3ok = nullTotal === 0 && salvageOk && netOk && unguarded.length === 0 && thenNow.table && !pill.money && ['year', 'stand', 'alert'].every(k => pill.items.some(i => i.k === k && i.vis)) && !pill.items.some(i => ['cash', 'hours'].includes(i.k) && i.vis) && pill.overlaps.length === 0 && pill.clipped.length === 0 && pill.others.length === 0 &&
         pill.inMap && pill.inViewport && hintOk && typedOk && audit.issues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0;
-      gate('G3', 'Tidy-ups (null text, Money On pill, quick-search hint, clean console)', g3ok,
+      gate('G3', 'Tidy-ups (null text, starter status pill, quick-search hint, clean console)', g3ok,
         `null text nodes: Learn pane ${nullLearn.length} (Then vs. Now table shown=${thenNow.table}), Tree pane ${nullTree.length}, end ${nullAfter.length}, pre-choice probe max ${probe.maxNull}/${reloadSettled.rec.maxNull}; ` +
         `null-child DOM inserts ${inserts.length} (unguarded ${unguarded.length}${unguarded.length ? ' [' + unguarded.map((r) => r.where + ' ' + r.method).join(', ') + ']' : ''}; guarded in ${[...new Set(inserts.filter((r) => r.guarded).map((r) => r.where))].join(',') || 'none'}); ` +
         `salvage box Money On/not approved: ${salvage.ran ? `shown=${salvage.shown} select=${salvage.select} null children=${salvage.nullChildren} null inserts=${salvage.inserts}` : 'NOT RUN (' + salvage.why + ')'}; ` +

@@ -36,7 +36,8 @@ assert.match(css, /@media \(max-width: 68rem\) \{[\s\S]*?height: var\(--history-
 assert.ok(chapter1.steps.some((step) => step.id === 'growthResponse'));
 
 assert.equal(chapter1.steps.find((step) => step.id === 'habitat').spotlight, 'overlays');
-assert.match(runner, /if \(step\.id !== 'habitat'\) paintInlineSpotlight\(btn\)/);
+assert.match(runner, /const PAGE_CUE_OVERRIDES = \['overlays'/);
+assert.match(runner, /if \(show && hasGuidedControl\(step\)\) paintGuidedControl\(step\)/);
 assert.match(css, /body:has\(\[data-next-action\]\) \.tutorial-spotlight:not\(\[data-next-action\]\) \{ outline: none/);
 assert.match(main, /habitat: \(\) => action\(byId\(byId\('overlays-panel'\)\.hidden \? 'overlays-toggle'\s*:\s*state\.candidateFilter\.crop \? 'cand-crop-toggle' : 'cand-habitat-toggle'\)\)/);
 assert.match(main, /if \(popupId === 'overlays-panel'\) refreshNextAction\(\);/);
@@ -82,9 +83,9 @@ assert.match(adapter, /hit\.hitKind === 'juvenile' && mapMode === 'tree'\) \{\s*
 assert.match(main, /intent\.kind === MAP_INTENT_KINDS\.JUVENILE_PICK\) \{\s*chooseJuvenile\(intent\.areaId, intent\.juvenileId\);/);
 assert.match(main, /const btn = event\.target\.closest\('\[data-pj-select\]'\);\s*if \(btn\) chooseJuvenile/);
 assert.match(plan, /const pjs = plantedIn\(area\.areaId\);[\s\S]*?j\.promotedTreeId \? 'Promoted '[\s\S]*?data-pj-select/);
-for (const label of ['Species', 'Height', 'Age', 'Planting year', 'Last browse']) {
+for (const label of ['Species', 'Height', 'Age', 'Planted', 'Browse status']) {
   assert.ok(interactive.includes("pair('" + label + "',"), label);
 }
-assert.match(interactive, /byId\('pj-shelter-state'\)\.textContent = shelter \? 'Expired/);
+assert.match(interactive, /const status = byId\('pj-shelter-state'\);[\s\S]*?status\.textContent = 'Active · Expires Year ' \+ shelter\.expiryYear;[\s\S]*?status\.textContent = 'Unsheltered'/);
 
 console.log('PASS — Chapter 1–2 playtest static contracts (2.1–2.6)');

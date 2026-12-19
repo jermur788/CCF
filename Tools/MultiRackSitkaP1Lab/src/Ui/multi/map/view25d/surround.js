@@ -1206,7 +1206,7 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
       && !surroundPlanOutline(p, dims.blobMaxRadius).some(([x, z]) => onRoad(x, z, 0.3))));
   // Earth-and-stone banks along the perimeter (through the standards), the lane and the field boundaries.
   const hedgerowBanks = deriveHedgerowBanks({ fp, dims, hedgeLines, keptHedges, keptTrees, planMeta,
-    road: entrance.available ? entrance.road : null, treeClearRadius, standardFits });
+    road: entrance.available ? entrance.road : null, westApproach: anchored?.entrance.westGate, treeClearRadius, standardFits });
 
   // 5. A few cattle in the field east of the wood, and the farmstead up the lane.
   const cattle = [];
@@ -1591,6 +1591,20 @@ function deriveHedgerowBanks(ctx) {
         else if (!run.closed) cur.ends[1] = null;
         if (cur.pts.length >= 2) cutRuns.push(cur);
         cur = null;
+      }
+    }
+  }
+
+  // At a custom west entrance, leave a proper field gateway instead of a short island
+  // of bank beside the gravel. Do this before joins so neighbouring ends still get caps.
+  if (ctx.westApproach && road) {
+    for (let i = cutRuns.length - 1; i >= 0; i--) {
+      const run = cutRuns[i];
+      if (run.group !== 'field' || polyLengths(run.pts, false).at(-1) >= 2 * HB.moduleLengthM ||
+          !run.pts.some(([x, z]) => roadDist(x, z) < road.widthM / 2 + HB.moduleLengthM)) continue;
+      cutRuns.splice(i, 1);
+      for (const tree of run.fixed) {
+        if (tree && keptTreeSet.delete(tree)) keptTrees.splice(keptTrees.indexOf(tree), 1);
       }
     }
   }
@@ -2358,6 +2372,7 @@ function paintGround(layout, size) {
     const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, o = j * RN + i;
     return (reliefGrid[o] * (1 - u) + reliefGrid[o + 1] * u) * (1 - v) + (reliefGrid[o + RN] * (1 - u) + reliefGrid[o + RN + 1] * u) * v;
   };
+  const approach = layout.anchors?.gateway.outward === 'West' ? layout.accessRoad : null;
   const fieldColour = (id) => {
     let look = looks.get(id);
     if (!look) { look = layout.fieldLook(id); look.c = scale3(P(look.use), look.tone); looks.set(id, look); }
@@ -2381,6 +2396,12 @@ function paintGround(layout, size) {
     // Rough grass verge right round the hedge and under the footprint (hidden there by the stand floor).
     const dFp = distanceOutsideFootprint(fp, x, z);
     if (dFp < 7) blend(c, 'edge', 1 - sstep(1.5, 7, dFp));
+    // Mask crop stripes under both legs and the bend. Extend the verge beyond the
+    // gravel by a texel so filtering at the edges cannot bring the field back through.
+    if (approach && x < fp.minXM + approach.widthM) {
+      const edge = distanceToPolyline(approach.line, x, z) - approach.widthM / 2;
+      if (edge < px + 1.5) blend(c, 'verge', 1 - sstep(px, px + 1.5, edge));
+    }
     return c;
   };
   const put = (i, j, col) => {

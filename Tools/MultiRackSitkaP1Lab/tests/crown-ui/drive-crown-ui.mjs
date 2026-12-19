@@ -196,8 +196,9 @@ async function waitReady(cdp, what) {
   } else if ((await startMenuState(cdp)).open) {
     await closeStartMenuToWoodland(cdp);
   }
-  await waitFor(cdp, `Boolean(document.querySelector('#view25d-host canvas')) &&
-    !document.documentElement.classList.contains('busy')`, what + ': map drawn', 40000);
+  await waitFor(cdp, `(async () => { const d = ${DIAG};
+    return d?.counts?.groundAreas > 0 && !document.querySelector('.view25d-veil') &&
+      !document.documentElement.classList.contains('busy'); })()`, what + ': racks drawn', 40000);
 }
 async function waitArt(cdp) {
   await waitFor(cdp, `document.querySelectorAll('symbol[data-art-state="ready"][data-art]').length >= 22 ||
@@ -260,7 +261,7 @@ async function rackLayout(cdp, n, label) {
   const namesOk = JSON.stringify(r.rackButtons) === JSON.stringify(expectNames) &&
     JSON.stringify(r.stripNames) === JSON.stringify(expectNames);
   check(r.n === n && neighboursOk && r.minimapVisible && r.minimapRacks === n &&
-    namesOk && r.toggleVisible === (n >= 2),
+    namesOk && !r.toggleVisible && r.drawnRacks === n,
     `D3 ${label}: ${n}-rack woodland draws ${r.drawnRacks}/${r.vis.length} racks around ${r.focusedName}, mini-map ${r.minimapRacks} racks, selector ${JSON.stringify(r.rackButtons)}`);
   return r;
 }
@@ -681,13 +682,9 @@ async function mainPhase(cdp) {
   const words2 = await evaluate(cdp, WORDING_AUDIT);
   check(words2.length === 0, `D3 wording audit (2 racks): no player-facing "lane"/"area" (${JSON.stringify(words2.slice(0, 12))})`);
   await minimapJump(cdp, 'MA-B', 'MA-1');
-  await click(cdp, '#lane-mode-toggle');
-  const single = await evaluate(cdp, `(async () => ({ b: ${DIAG}.counts.groundAreas, p: document.getElementById('lane-mode-toggle').getAttribute('aria-pressed') }))()`);
-  await click(cdp, '#lane-mode-toggle');
-  const both = await evaluate(cdp, `(async () => ({ b: ${DIAG}.counts.groundAreas, p: document.getElementById('lane-mode-toggle').getAttribute('aria-pressed') }))()`);
-  await pressKey(cdp, 'Escape', 27);
-  check(single.b === 1 && single.p === 'true' && both.b === 2 && both.p === 'false',
-    `D3 single-rack focus toggle is obvious and reversible (on: ${JSON.stringify(single)}, off: ${JSON.stringify(both)})`);
+  const second = await rackLayout(cdp, 2, 'Rack 2 focused');
+  check(second.focused === 'MA-B' && second.drawnRacks === 2 && !second.toggleVisible,
+    'D3 changing focus keeps both racks drawn without the retired single-rack switch');
   // keyboard: focus the Rack 1 mini-map polygon and press Enter.
   await evaluate(cdp, "document.querySelector('#woodland-minimap [data-minimap-lane=\"MA-A\"]').focus()");
   await pressKey(cdp, 'Enter', 13);

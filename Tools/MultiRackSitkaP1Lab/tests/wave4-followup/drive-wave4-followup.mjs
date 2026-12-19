@@ -52,10 +52,11 @@ async function play({ url }) {
       return ids;
     });
     await page.goto(url);
-    for (let i = 0; i < 3; i++) await page.click('[data-intro-page="' + i + '"] [data-intro-next]');
-    await page.click('[data-intro-page="3"] [data-intro-begin]');
+    for (let i = 0; i < 2; i++) await page.click('[data-intro-page="' + i + '"] [data-intro-next]');
+    await page.click('[data-intro-page="2"] [data-intro-begin]');
     await page.click('#start-resume');
     await page.waitForSelector('#view25d-host canvas');
+    await page.waitForSelector('.view25d-veil', { state: 'hidden', timeout: 60000 });
     await page.click('#inspector-toggle');
     await page.waitForSelector('#workspace[data-inspector="collapsed"]', { state: 'attached' });
     assert.deepEqual(await page.evaluate(() => [false, true].map(shiftKey =>

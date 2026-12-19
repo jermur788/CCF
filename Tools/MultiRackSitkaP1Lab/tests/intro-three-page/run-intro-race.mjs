@@ -3,7 +3,7 @@
 //   node tests/intro-three-page/run-intro-race.mjs [evidenceDir]
 // The painted intro opens before the simulator's first render. If the player presses Begin before that render arrives
 // (a slow api/multi/stand), the older #tutorial-opening dialog must NOT open and steal focus afterwards. This test holds
-// the stand request with CDP Fetch, runs Continue -> Next -> Next -> Begin while it is held, releases it, and checks the older opening
+// the stand request with CDP Fetch, runs Continue -> Next -> Continue while it is held, releases it, and checks the older opening
 // stayed closed. It then checks the explicit Learn route still opens the tutorial introduction.
 // Needs the built UI (dotnet build src/Ui/SitkaP1.Ui.csproj -c Release; this test never builds) and the Playwright
 // Chromium on this machine (override with CHROME). Starts the built DLL on an OS-assigned loopback port from a scratch
@@ -178,14 +178,13 @@ async function main() {
       /api\/multi\/stand/.test(held.params.request.url), maskUrl(held.params.request.url));
     await waitFor("document.querySelector('[data-intro-art=\"0\"]').src.startsWith('data:image/webp') && document.querySelector('[data-intro-art=\"0\"]').complete", 'opening title painting loaded', 30000);
 
-    // Continue -> Next -> Next -> Begin while the first render is still outstanding.
+    // Continue -> Next -> Continue while the first render is still outstanding.
     const open = await js(SNAPSHOT);
     check('intro is open with introActive=true and introShown=true while the stand request is held',
       open.introOpen && open.introActive === 'true' && open.introShown === 'true', open);
     await click(visibleSelector('[data-intro-next]')); // Continue on the opening title
     await click(visibleSelector('[data-intro-next]'));
-    await click(visibleSelector('[data-intro-next]'));
-    await click(visibleSelector('[data-intro-begin]'));
+    await click('[data-intro-page="2"] [data-intro-begin]');
     await pause(600);
     const before = await js(SNAPSHOT);
     await shot('intro-race-before-release.png');

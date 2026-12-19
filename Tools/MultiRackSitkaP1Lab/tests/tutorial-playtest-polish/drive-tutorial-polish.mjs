@@ -15,7 +15,7 @@
 //      every change of its open attribute) until the starter woodland is drawn, #woodland-dialog is never open-and-visible; the
 //      step card appears, the woodland has crowns, it IS the lesson's starter woodland (2 racks, seed 20261130), the Step 1
 //      card offers no retry, and there are zero console errors / CSP violations / 404 / 5xx responses.
-//   G3 Copy — Step 1 read from the rendered step card; Steps 5 and 9 read from the served lesson module (dynamic import).
+//   G3 Copy — Step 1 read from the rendered step card; the marking and comparison steps read from the served lesson module (dynamic import).
 //   G6 Still responsive — after the tutorial launch, Saves and New each open their dialog and close again (real clicks).
 // --phase slowboot (INTRO-LAUNCH-FIX-20261204) runs instead:
 //   G5 Start during a slow start-up read — CDP Fetch holds the page's first GET api/multi/stand; while it is held the player
@@ -314,8 +314,7 @@ async function dismissIntro(cdp) {
     'page 2 painting', 15000).then(() => true, () => false);
   const page2 = { ...(await evaluate(cdp, introPage2)), decoded };
   if (vp === '1920x1080') await shot(cdp, 'intro-page2-no-loop-arrow-1920x1080.png');
-  await click(cdp, '#intro-screen [data-intro-page="2"] [data-intro-next]');
-  await click(cdp, '#intro-screen [data-intro-page="3"] [data-intro-begin]');
+  await click(cdp, '#intro-screen [data-intro-page="2"] [data-intro-begin]');
   await waitFor(cdp, `document.getElementById('intro-screen').open === false`, 'painted introduction closed', 5000);
   return page2;
 }
@@ -345,10 +344,10 @@ const recoveryState = `(async () => {
     return true; };
   const store = await import(new URL('multi/store.js', location.href).href);
   const v = store.state.view;
-  const card = document.querySelector('#learn-step [data-tutorial-step]');
+  const card = document.querySelector('#learn-step [data-tutorial-step-id]');
   const retry = document.getElementById('tutorial-create-starter');
   const err = document.querySelector('[data-tutorial-starter-error]');
-  return { step: card ? card.getAttribute('data-tutorial-step') : null, kind: card ? card.getAttribute('data-tutorial-kind') : null,
+  return { step: card ? card.getAttribute('data-tutorial-step-id') : null, kind: card ? card.getAttribute('data-tutorial-kind') : null,
     retry: Boolean(retry), retryInCard: Boolean(retry && card && card.contains(retry)), retryText: retry ? retry.textContent.trim() : '',
     transportNote: err ? err.getAttribute('data-tutorial-starter-error') : null, transportNoteShown: shown(err),
     woodlandDialogOpen: Boolean(document.getElementById('woodland-dialog').open || document.getElementById('demo1-builder').open),
@@ -386,14 +385,15 @@ async function recoveryPhase(cdp, audit) {
 
   // (a) guard refusal on the first, quiet create from the start choice
   await click(cdp, '#start-guided', 0);
-  await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step="${FIRST_STEP_ID}"]') && document.getElementById('tutorial-create-starter') &&
+  await click(cdp, '[data-briefing-begin]', 0);
+  await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step-id="${FIRST_STEP_ID}"]') && document.getElementById('tutorial-create-starter') &&
     !document.documentElement.classList.contains('busy')`, 'Step 1 retry after an injected guard refusal', 20000);
   await sleep(800);
   const a = await evaluate(cdp, recoveryState);
   const aRequests = intercepted.length;
   if (REVIEW_SHOTS) { mkdirSync(join(out, 'review'), { recursive: true }); await shot(cdp, join('review', `recovery-guard-refusal-${vp}.png`)); }
   const aOk = aRequests === 1 && a.step === FIRST_STEP_ID && a.kind === 'read' && a.retryInCard && a.retryText === 'Create the starter woodland' &&
-    /Refused by the local page server/.test(a.alert) && /InjectedGuardRefusal/.test(a.alert) && !a.woodlandDialogOpen && a.seed !== STARTER_SEED;
+    /Refused by the local page server/.test(a.alert) && /injected by the tutorial-polish recovery test \(HTTP 409\)/.test(a.alert) && /The request did not reach the engine\./.test(a.alert) && !a.woodlandDialogOpen && a.seed !== STARTER_SEED;
 
   // (b) the in-card retry answered by a dropped connection: status shown, no automatic re-send, no dialog
   mode = 'transport';
@@ -448,8 +448,10 @@ const starterWaitState = `(async () => { ${SHOWN_JS}
   const note = document.querySelector('#learn-step [data-tutorial-starter-error="wait"]');
   const button = document.getElementById('tutorial-create-starter');
   const card = document.querySelector('#learn-step [data-tutorial-starter-wait]');
+  const veil = document.getElementById('opening-veil-status');
   return { hasView: Boolean(store.state.view), busy: store.state.busy, dialogOpen: !document.getElementById('start-menu').hidden,
     dockActive: dock ? dock.getAttribute('data-tutorial-active') : null, card: card ? card.getAttribute('data-tutorial-starter-wait') : null,
+    veilTop: top(veil) && veil.textContent === 'Setting up the woodland…',
     loadingShown: shown(loading), loadingTop: top(loading), loadingText: loading ? loading.textContent.trim() : '',
     loadingRole: loading ? loading.getAttribute('role') : null,
     noteShown: shown(note), noteText: note ? note.textContent.trim() : '', noteRole: note ? note.getAttribute('role') : null,
@@ -467,7 +469,7 @@ const STARTER_DRAWN_JS = `(async () => { ${SHOWN_JS}
   const store = await import(new URL('multi/store.js', location.href).href);
   const v = store.state.view;
   return Boolean(v && v.areas.length === ${STARTER_RACKS} && store.state.recipe && store.state.recipe.seed === ${STARTER_SEED} &&
-    shown(document.querySelector('#view25d-host canvas')) && document.querySelector('#learn-step [data-tutorial-step]') &&
+    shown(document.querySelector('#view25d-host canvas')) && document.querySelector('#learn-step [data-tutorial-step-id]') &&
     !document.documentElement.classList.contains('busy')); })()`;
 
 // Review repair 3 (round-3 Finding 2): waits for the starter, and only then starts the duplicate-create observation. The
@@ -495,7 +497,7 @@ const windowText = (w) => `starter observed=${w.drawn}; no-second-create window 
 
 // The pending state 1.5 s after the choice, read still held: the wait is visible and nothing has been posted.
 const pendingOkOf = (s, posts) => !s.hasView && !s.dialogOpen && s.dockActive === 'true' && s.card === 'pending' &&
-  s.loadingShown && s.loadingTop && s.loadingText === STARTER_LOADING_TEXT && s.loadingRole === 'status' &&
+  s.loadingShown && s.veilTop && !s.loadingTop && s.loadingText === STARTER_LOADING_TEXT && s.loadingRole === 'status' &&
   !s.noteShown && !s.buttonShown && posts === 0;
 
 // One held-read start on the current page load: painted introduction, Learn, "Start Guided Tutorial", then the pending sample.
@@ -505,6 +507,7 @@ async function slowBootStart(cdp, held, shotName) {
   await evaluate(cdp, 'window.__ccfArm()');
   const clickedAt = Date.now();
   await click(cdp, '#start-guided', 0);
+  await click(cdp, '[data-briefing-begin]', 0);
   await sleep(1500);
   const during = await evaluate(cdp, starterWaitState);
   const postsPending = held.woodlandPosts;
@@ -620,6 +623,12 @@ async function slowBootPhase(cdp, audit, held) {
   const heldCount = held.ids.length;
   const postsWhileHeld = held.woodlandPosts;
   held.release();
+  // Keep the timeout hit test mandatory. If blocked, also measure whether a late read exposes a usable retry.
+  if (timeout.buttonShown && !timeout.buttonTop) {
+    await waitFor(cdp, "document.getElementById('opening-veil').hidden && !document.documentElement.classList.contains('busy')", 'late read released', 15000);
+    const late = await evaluate(cdp, starterWaitState);
+    if (late.buttonShown && late.buttonEnabled) await click(cdp, '#tutorial-create-starter', 0);
+  }
   // A timeout here is recorded (settled=false, a G5 failure) so the pending and timeout results above are still reported.
   // The released read may first render the reset woodland (seed 20261131); the duplicate-create window starts only when the
   // lesson's starter itself is observed and lasts a full 2 s from then (review repair 3, round-3 Finding 2).
@@ -773,13 +782,15 @@ async function main() {
     // ---- G3 part 1: Steps from the served lesson module ---------------------------------------------------------------
     const lesson = await evaluate(cdp, `(async () => { const m = await import(new URL('multi/tutorial/lessons/01-reading-releasing.js', location.href).href);
       const s = (steps, id) => { const x = steps.find((st) => st.id === id); return { title: x.title || null, prompt: x.prompt, note: x.note || '', how: x.how, why: x.why }; };
-      return { observe: s(m.LESSON.steps, 'observe'), mark: s(m.LESSON.steps, 'mark'), compare1: s(m.STAGE_2.steps, 'compare1') }; })()`);
+      const planting = await import(new URL('multi/tutorial/lessons/02-next-generation.js', location.href).href);
+      return { observe: s(m.LESSON.steps, 'observe'), mark: s(m.LESSON.steps, 'mark'), compare1: s(planting.LESSON.steps, 'compare1') }; })()`);
 
     // ---- G2: smooth start ---------------------------------------------------------------------------------------------
     audit.collect();
     await evaluate(cdp, 'window.__ccfArm()');
     await click(cdp, '#start-guided', 0);
-    await waitFor(cdp, `Boolean(document.querySelector('#view25d-host canvas')) && document.querySelector('#learn-step [data-tutorial-step]') &&
+    await click(cdp, '[data-briefing-begin]', 0);
+    await waitFor(cdp, `Boolean(document.querySelector('#view25d-host canvas')) && document.querySelector('#learn-step [data-tutorial-step-id]') &&
       !document.documentElement.classList.contains('busy')`, 'starter woodland drawn with the step card', 60000);
     await sleep(600); // a few more frames after the woodland is drawn
     await evaluate(cdp, 'window.__ccfStop()');
@@ -791,9 +802,9 @@ async function main() {
         return true; };
       const store = await import(new URL('multi/store.js', location.href).href);
       const v = store.state.view; const sum = v && v.woodlandSummary;
-      const card = document.querySelector('#learn-step [data-tutorial-step]');
+      const card = document.querySelector('#learn-step [data-tutorial-step-id]');
       return { crowns: shown(document.querySelector('#view25d-host canvas')) && sum ? sum.livingCount : 0,
-        step: card ? card.getAttribute('data-tutorial-step') : null, cardShown: shown(card),
+        step: card ? card.getAttribute('data-tutorial-step-id') : null, cardShown: shown(card),
         woodlandDialogOpen: Boolean(document.getElementById('woodland-dialog').open || document.getElementById('demo1-builder').open),
         anyDialogOpen: Boolean(document.querySelector('dialog[open]')),
         blank: document.getElementById('workspace').getAttribute('data-blank-start'),
@@ -824,8 +835,9 @@ async function main() {
       { averageDbhCm: afterStart.averageDbhCm, basalAreaM2PerHa: afterStart.basalAreaM2PerHa, livingCount: afterStart.livingCount });
 
     // Advance from Step 1 (camera) to Step 2 (observe) so G3 inspects the rendered observe card.
+    await waitFor(cdp, `!document.querySelector('.view25d-veil') && document.getElementById('opening-veil').hidden`, 'uncovered starter', 60000);
     await click(cdp, '#tutorial-continue');
-    await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step="observe"]')`, 'observe step card', 15000);
+    await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step-id="observe"]')`, 'observe step card', 15000);
     const after = await evaluate(cdp, readCardState);
 
     // ---- G3: copy -----------------------------------------------------------------------------------------------------
@@ -840,14 +852,13 @@ async function main() {
       ruler: /border ruler/i.test(after.note),
     };
     const m = lesson.mark;
-    const mAll = [m.note, m.how, m.why].join(' ');
     const c5 = {
-      mainCanopy: /main-canopy/i.test(mAll) && /larger, closer/i.test(mAll) && /upper crown/i.test(mAll),
-      notSuppressed: /suppressed/i.test(mAll) && /beneath it/i.test(mAll),
-      crowdingClue: /crowding share/i.test(mAll) && /clue/i.test(mAll) && /size|big/i.test(mAll) && /clos/i.test(mAll) && /not an order to cut number 1/i.test(mAll),
-      windShelter: /wind shelter/i.test(mAll) && /every side/i.test(mAll),
-      valuable: /valuable neighbours/i.test(mAll) && /strong/i.test(mAll) && /wildlife/i.test(mAll),
-      noSingleRight: /no single right tree/i.test(mAll),
+      wolf: /wolf tree/.test(m.note) && /poor stem/.test(m.note) && /broad crown/.test(m.note),
+      smaller: /close to its size or a little smaller/.test(m.note) && /slightly shorter rival/.test(m.note),
+      crowns: /crowds your Crop Tree’s crown the most/.test(m.note) && /highest rank alone does not tell/.test(m.why),
+      shields: /Check shields and stem form/.test(m.note) && /Spare shielded Crop and Habitat candidates and suppressed stems/.test(m.note),
+      shelter: /valuable neighbours and wind shelter/.test(m.why),
+      choice: /one rival for a lighter release or two for a stronger one/.test(m.how) && /Add 1 to Fell plan/.test(m.note),
     };
     const c9s = lesson.compare1;
     const sim = jaccard(c9s.prompt, c9s.how);
@@ -855,13 +866,13 @@ async function main() {
       differ: c9s.prompt !== c9s.how && !c9s.how.includes(c9s.prompt) && !c9s.prompt.includes(c9s.how),
       notNearDuplicate: sim < 0.35,
       noLearnTab: ![c9s.prompt, c9s.note, c9s.how, c9s.why].some((t) => /learn tab/i.test(t)),
-      thenNowKept: /then vs\. now/i.test(c9s.how) && /history/i.test(c9s.how),
+      history: /History/.test(c9s.how) && /both thinnings/.test(c9s.how) && /third thinning before planting/.test(c9s.prompt),
     };
     const lessonObserveMatchesCard = (lesson.observe.title || lesson.observe.prompt) === after.prompt;
     const g3ok = Object.values(c1).every(Boolean) && Object.values(c5).every(Boolean) && Object.values(c9).every(Boolean) && lessonObserveMatchesCard;
     const flags = (o) => Object.entries(o).map(([k, v]) => k + '=' + (v ? 'ok' : 'NO')).join(' ');
     gate('G3', 'Tutorial 1 copy', g3ok,
-      `Step 2 observe (rendered card) prompt="${after.prompt}"; ${flags(c1)} | Step mark (module) ${flags(c5)} | Stage 2 compare1 (module) prompt="${c9s.prompt}" ` +
+      `Step 2 observe (rendered card) prompt="${after.prompt}"; ${flags(c1)} | Step mark (module) ${flags(c5)} | Stage 3 compare1 (module) prompt="${c9s.prompt}" ` +
       `how/prompt word overlap=${sim.toFixed(2)} (limit 0.35); ${flags(c9)}; module observe prompt matches card=${lessonObserveMatchesCard}`,
       { step1: { prompt: after.prompt, note: after.note, how: after.how, why: after.why }, step5: m, step9: c9s, c1, c5, c9, sim });
 

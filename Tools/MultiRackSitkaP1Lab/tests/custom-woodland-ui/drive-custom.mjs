@@ -637,11 +637,13 @@ async function main() {
     await fillBuilder(cdp);
     await waitFor(cdp, `document.querySelectorAll('#cwb-preview-map polygon.cwb-lane').length === 5`, 'five clipped preview lanes');
     await waitFor(cdp, `document.querySelectorAll('#cwb-preview-map rect.cwb-cell').length > 0`, 'preview 2.5 m cells');
+    await waitFor(cdp, "document.querySelector('#woodland-preview.ok')?.textContent.includes('5 racks')", 'accepted five-rack preview');
     const summary = await evaluate(cdp, `document.getElementById('woodland-preview').textContent`);
-    check(summary.includes('lanes') && summary.includes('living stems') && summary.includes('ground cells'),
-      'server preview reports lanes, living stems and ground cells');
+    check(summary.includes('5 racks') && summary.includes('living stems') && summary.includes('ground cells'),
+      'server preview reports five racks, living stems and ground cells');
     check(!summary.includes('[E]') && !summary.includes('GAMEPLAY CALIBRATION'),
       'live preview copy carries no [E] or GAMEPLAY CALIBRATION tag');
+    check(summary.includes('with square corners and a deeper field or fewer racks to include them.'), 'narrow-field hint explains the extraction rack spacing');
     check(summary.includes('Habitat protection caution'),
       'the wetland hollow pattern raises the habitat-protection caution');
     const deer = await evaluate(cdp, `Array.from(document.querySelectorAll('input[name="cwb-deer"]')).map(i => i.value)`);

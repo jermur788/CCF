@@ -682,11 +682,11 @@ T.Add("NB1c: a generation read and written inside the slot scope is unique per s
     // (Phase1SaveSlots.LockSlot) is re-entrant and is what makes the read and the write one critical section.
     string dir = NewSlotDir();
     var slots = new Phase1SaveSlots(dir);
-    slots.Save("gen", approvedBytes, replaceExisting: false); // next generation is 2
+    slots.Save("gen", approvedBytes, replaceExisting: false);
     var generations = new List<long>();
     var faults = new List<Exception>();
     using var start = new Barrier(2);
-    void Writer(byte[] bytes) => new Thread(() =>
+    Thread Writer(Phase1SaveEnvelope sample) => new Thread(() =>
     {
         start.SignalAndWait();
         try
@@ -696,17 +696,23 @@ T.Add("NB1c: a generation read and written inside the slot scope is unique per s
                 var (_, generation) = slots.NextGeneration("gen");
                 lock (generations) generations.Add(generation);
                 Thread.Sleep(40); // widen the window that used to let two saves record one number
-                slots.Save("gen", bytes, replaceExisting: true);
+                // Each fixture has its own generation. Persist the one just read under the slot lock.
+                var save = sample with { Header = sample.Header with { SaveGeneration = generation } };
+                slots.Save("gen", Phase1SaveCodec.Encode(save), replaceExisting: true);
             }
         }
         catch (Exception e) { lock (faults) faults.Add(e); }
-    }).Start();
-    Writer(model0Bytes);
-    Writer(pendingBytes);
-    for (int i = 0; i < 400 && (generations.Count < 2 || faults.Count > 0); i++) Thread.Sleep(10);
+    });
+    var first = Writer(model0Save);
+    var second = Writer(pendingSave);
+    first.Start();
+    second.Start();
+    T.True(first.Join(4000) && second.Join(4000), "both scoped saves finished");
     T.Eq(0, faults.Count, "no scoped save failed" + (faults.Count == 0 ? "" : ": " + faults[0].Message));
     T.Eq(2, generations.Count, "both scoped saves ran");
     generations.Sort();
+    T.Eq(approvedSave.Header.SaveGeneration + 1, generations[0], "the first save follows the existing slot");
+    T.Eq(generations[1], slots.Load("gen", expectation: null).Envelope.Header.SaveGeneration, "last generation persisted");
     T.True(generations[0] != generations[1], "the two saves recorded different generations (" + string.Join(",", generations) + ")");
     T.Eq(1L, generations[1] - generations[0], "the second save carries the next generation after the first");
 });

@@ -14,7 +14,7 @@ assert.ok(output, 'provide a screenshot directory');
 await mkdir(output, { recursive: true });
 
 const PROGRESS = 'ccf.multi.tutorial.v1';
-const STEP1 = '#learn-step [data-tutorial-step="camera"]';
+const STEP1 = '#learn-step [data-tutorial-step-id="camera"]';
 const completed = JSON.stringify({ schemaVersion: 1, opening: 'guided', activeLessonId: null, simplifyOverride: false,
   lessons: Object.fromEntries(scenarioOneLessonIds().map(id => [id, { completed: true, activeStepId: null, baselines: {},
     thenSnapshot: null, completedStepIds: lessonById(id).steps.map(step => step.id) }])) });
@@ -184,7 +184,7 @@ const scenarios = {
     await g.goto();
     const titleBoxes = () => page.evaluate(() => {
       const box = node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().toJSON(); };
-      return { lines: [...document.querySelectorAll('.title0 > span')].map(node => ({ text: node.textContent.trim(), ...box(node) })),
+      return { lines: [...document.querySelectorAll('#intro-screen .title0 > span')].map(node => ({ text: node.textContent.trim(), ...box(node) })),
         label: document.querySelector('#intro-progress-label').getBoundingClientRect().toJSON(),
         bar: document.querySelector('#intro-progress').getBoundingClientRect().toJSON(),
         next: document.querySelector('.foot0 button').getBoundingClientRect().toJSON() };
@@ -198,12 +198,15 @@ const scenarios = {
     await sleep(500);
     await g.shot('title-loading');
     same(loading.lines.map(line => line.text), ['The', 'Continuous', 'Cover', 'Forester']);
-    for (let i = 1; i < 4; i++) {
-      ok(loading.lines[i].left - loading.lines[i - 1].left > g.width * 0.04, loading.lines[i].text + ' starts clearly further right');
-      ok(loading.lines[i].top > loading.lines[i - 1].top, loading.lines[i].text + ' is on a lower line');
+    // THE has a small inset. The 4.2% staircase starts at Continuous.
+    const offsets = [0.113, 0.11, 0.152, 0.1955];
+    for (const [i, line] of loading.lines.entries()) {
+      ok(Math.abs(line.left - g.width * offsets[i]) < 2, line.text + ' starts at its intended position');
+      if (i) ok(line.top > loading.lines[i - 1].top, line.text + ' is on a lower line');
     }
     const last = loading.lines[3];
-    ok(Math.abs(loading.label.left - last.left) < 2 && Math.abs(loading.bar.left - last.left) < 2, 'label and bar start on FORESTER');
+    const labelLeft = last.left + g.width * 0.0015;
+    ok(Math.abs(loading.label.left - labelLeft) < 2 && Math.abs(loading.bar.left - labelLeft) < 2, 'label and bar align under FORESTER');
     ok(loading.label.top >= last.bottom && loading.label.top - last.bottom < g.height * 0.06, 'label straight under FORESTER');
     ok(loading.bar.top >= loading.label.bottom && loading.bar.bottom < loading.next.top && loading.bar.right < loading.next.left);
     ok(loading.lines.every(line => line.left >= 0 && line.right < g.width && line.top >= 0), 'nothing clipped');
@@ -293,11 +296,11 @@ const scenarios = {
     await g.click('#start-resume');
     await g.inStep1();
     await g.click('#tutorial-continue');
-    await page.locator('#learn-step [data-tutorial-step="observe"]').waitFor();
+    await page.locator('#learn-step [data-tutorial-step-id="observe"]').waitFor();
     await g.click('#menu-open');
     same(await page.locator('#start-guided').getAttribute('data-scenario-one'), 'continue');
     await g.click('#start-guided');
-    ok(!(await g.briefingOpen()) && await g.visible('#learn-step [data-tutorial-step="observe"]'), 'Continue resumes directly');
+    ok(!(await g.briefingOpen()) && await g.visible('#learn-step [data-tutorial-step-id="observe"]'), 'Continue resumes directly');
     same(g.count('multi/woodland/new'), 1);
   },
 

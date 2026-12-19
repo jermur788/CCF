@@ -319,6 +319,9 @@ async function reload(page, tag, previous) {
   await click('#load-do');
   await wait("!document.querySelector('#saves-dialog').open && document.querySelector('#year-value').textContent === '1'", 'saved woodland reloaded');
   const data = await js(viewData);
+  // The new year is published before its fallen-log meshes finish loading.
+  await wait(`(async () => { const d = ${DIAG}; return d?.assets?.ready && !document.querySelector('.view25d-veil') &&
+    d.counts.fallenLogs > 0; })()`, 'restored stand and deadwood meshes');
   const logs1 = await js(standLogs);
   check(JSON.stringify(data.natural) === JSON.stringify(previous.natural) &&
     JSON.stringify(data.deadwood) === JSON.stringify(previous.deadwood), tag + ' Save v3 restores settings, events, deadwood, and exposure');

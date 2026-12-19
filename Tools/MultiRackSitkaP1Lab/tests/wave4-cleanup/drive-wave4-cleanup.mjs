@@ -10,6 +10,7 @@
 //   F-02   The highlighted "Apply Marks & Stage Removals" label against its own background is at least 4.5:1 (WCAG AA).
 //   Exec   Approve → Execute runs directly: no modal, and a double click executes exactly once.
 // Plus zero page or console errors and no horizontal overflow. Screenshots and logs go to OUT (outside the repository).
+import { prepareStarter } from '../shared/starter-session.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -24,7 +25,7 @@ const sizes = requested.length ? requested : ['1920x1080', '1280x720'];
 const json = JSON.stringify;
 const moduleAt = (name) => `await import(new URL(${json('multi/' + name)}, location.href))`;
 const readStore = (body) => `(async () => { const m = ${moduleAt('store.js')}; const s = m.state; return ${body}; })()`;
-const stepSelector = '#learn-step [data-tutorial-step]';
+const stepSelector = '#learn-step [data-tutorial-step-id]';
 const START = 'rack1-framework';
 
 async function seedProgress(cdp) {
@@ -62,8 +63,8 @@ const CONTRAST = (selector) => `(() => {
 async function play(p, check, output) {
   const { click, js, wait, idle, cdp } = p;
   const shot = (label) => p.shot(join(output, p.tag + '-' + label + '.png'));
-  const step = () => js(`document.querySelector(${json(stepSelector)})?.dataset.tutorialStep`);
-  const waitStep = (id) => wait(`document.querySelector(${json(stepSelector)})?.dataset.tutorialStep === ${json(id)}`, 'tutorial step ' + id, 40000);
+  const step = () => js(`document.querySelector(${json(stepSelector)})?.dataset.tutorialStepId`);
+  const waitStep = (id) => wait(`document.querySelector(${json(stepSelector)})?.dataset.tutorialStepId === ${json(id)}`, 'tutorial step ' + id, 40000);
   const selected = () => js(readStore('m.selectedId()'));
   const pending = () => js(readStore('s.view.pending'));
   const rev = () => js(readStore('s.view.source.workRevision'));
@@ -111,11 +112,12 @@ async function play(p, check, output) {
 
   // ---- open the stored Stage 1 at Finish Rack 1 ----
   await wait(`document.getElementById('intro-screen').open`, 'opening introduction');
-  for (let page = 0; page < 3; page++) await click(`[data-intro-page="${page}"] [data-intro-next]`);
-  await click('[data-intro-page="3"] [data-intro-begin]');
+  for (let page = 0; page < 2; page++) await click(`[data-intro-page="${page}"] [data-intro-next]`);
+  await click('[data-intro-page="2"] [data-intro-begin]');
   await click('#start-guided');
   await waitStep(START);
   await wait(`document.querySelector('#view25d-host canvas')`, 'live stand canvas', 90000);
+  await wait("!document.querySelector('.view25d-veil') && document.getElementById('opening-veil').hidden", 'uncovered stand', 60000);
   await wait(readStore('s.scenarioOneWoodland && s.view.areas.length === 2'), 'two-rack starter', 40000);
   const [rack1, rack2] = await js(readStore('m.allAreas().map((rack) => rack.areaId)'));
   if (!await js(readStore('s.overheadView'))) await key('t');
@@ -207,6 +209,9 @@ async function play(p, check, output) {
 
   // ---- draft four Rack 1 Crop Trees (the step's goal) ----
   await p.press(host);
+  // A centre click can pick a tree across the rack boundary. The lesson only accepts Rack 1.
+  if (await js(readStore(`s.areaId === ${json(rack2)}`))) await key('q');
+  await wait(readStore(`s.areaId === ${json(rack1)}`), 'drafting on Rack 1');
   const startRevision = await rev();
   for (let i = 0; i < 6 && (await step()) === START; i++) await draftOne();
   await waitStep('rack2-thinning');
@@ -275,6 +280,8 @@ async function play(p, check, output) {
   // ---- direct Execute: no modal, a double click executes once ----
   await click('#extend-accept');
   await wait(readStore(`s.view.pending.some((o) => o.areaId === ${json(rack2)})`), 'Rack 2 orders accepted', 30000);
+  await waitStep('prune');
+  await click('#tutorial-continue');
   await waitStep('thinning-execute');
   if (!await js(`document.getElementById('approve')?.checkVisibility()`)) await click('#workplan-open');
   await click('#approve');
@@ -315,14 +322,17 @@ for (const size of sizes) {
   let passed = 0;
   const check = (label) => console.log(`PASS [${size}] ${++passed} ${label}`);
   try {
-    await withServer(scratch, size, (url) => withPage(scratch, width, height, size, url, async (p) => {
-      try { await play(p, check, resolve(directory)); }
-      catch (error) {
-        await p.shot(join(resolve(directory), size + '-failure.png'));
-        console.error(p.problems());
-        throw error;
-      }
-    }, resolve(directory), { webgl: true, beforeNavigate: seedProgress }),
+    await withServer(scratch, size, async (url) => {
+      await prepareStarter(url);
+      return withPage(scratch, width, height, size, url, async (p) => {
+        try { await play(p, check, resolve(directory)); }
+        catch (error) {
+          await p.shot(join(resolve(directory), size + '-failure.png'));
+          console.error(p.problems());
+          throw error;
+        }
+      }, resolve(directory), { webgl: true, beforeNavigate: seedProgress });
+    },
     (ok, label, detail) => { if (ok) check(label); else { failures++; console.error(`FAIL [${size}] ${label}`, detail); } });
   } catch (error) {
     failures++;
