@@ -118,6 +118,11 @@ counts. New refusals: `WalkIntroObserveOnly`, `BadRequest` for malformed objecti
   snags. No Core change required.
 - `rivalsOf` lists, for each **Crop Tree in the selected rack**, the engine's ranked top-5 competitors (the existing competition
   report used by `api/multi/competition`). Read-only.
+- **Where the page reads `rivalsOf`, including browser-only play.** The page calls `GET api/unity-bridge/rack-snapshot?rack=<index>`
+  itself. It reads it when the `rack1-framework` step starts and again after each map mark, as well as after a walk returns. No
+  walk, lease or desktop app is needed: the Lab server always registers the bridge routes (`MultiRoutes.cs:304`), and the writer
+  guard wraps only POSTs (`MultiApi.UnityBridge.cs:40-45`, `:47`, `:159`; VERIFIED at `300d6796`). So BR-1 does not depend on a
+  3D walk. The page MUST NOT compute competition itself.
 - `progress` counts the walk's **net** changes by resulting mark (`after`), so marking then clearing counts 0.
 
 #### `POST proposals` — live form

@@ -130,6 +130,8 @@ folder). Unity work needs an exclusive Unity lease per `Docs/Project/AgentWorkfl
 - `Assets/ForestPrototype/Bridge/StandaloneSessionMenu.Bridge.cs`
 - `Assets/ForestPrototype/Bridge/Resources/WalkOverlays.uss` (+ its `.meta` untouched)
 - `Assets/ForestPrototype/UI/StandaloneSessionMenu.Welcome.cs` (welcome copy only)
+- `Assets/ForestPrototype/UI/StandaloneSessionMenu.Walk.cs` (`PauseCard` only: the pause card and AX-3 text scale in spec 03 §5
+  and §6; path VERIFIED at `2e156ee5`)
 - `Assets/InputSystem_Actions.inputactions` **or** one new `Assets/ForestPrototype/Bridge/RackMarking.inputactions` (+ new
   `.meta`) — single-writer
 - Disposable probes under `Tools/Verification/` per the copy/run/remove rule (`Tools/Verification/WoodlandWalkProbe.cs` exists
@@ -173,8 +175,9 @@ all `*.cs`; `persistence.js` (no storage shape change; new step ids are ordinary
 
 **Work items:** M-1 mark-mode request rules; send `walkKind`/`mode`/`objective` on registration; receipt wording "awaiting your
 approval"; new steps `walk-mark`, `walk-review`; new check `rackMarksSinceBaseline`; widen `rack1ReleaseFigures` link source
-with `rivalsOf` (spec 01 §4.1 step 10) — the link data comes from the snapshot-equivalent read the page performs after return
-(Lane A exposes it; D does not compute competition); habitat copy BR-5; intro welcome copy is Lane C, not D.
+with `rivalsOf` (spec 01 §4.1 step 10). The link data comes from the page's own `GET api/unity-bridge/rack-snapshot?rack=<index>`
+read, which also works in browser-only play with no walk (spec 02 §3.3; Lane A exposes it; D does not compute competition);
+habitat copy BR-5; intro welcome copy is Lane C, not D.
 
 **Gates (from `Lab/`)**
 ```sh
