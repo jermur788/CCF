@@ -27,7 +27,7 @@ import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { openingReadSettled } from './intro/intro.js';
-import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, openingWalkPending, restartScenarioOne, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
+import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, openingWalkPending, restartScenarioOne, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, saveSetting } from './store.js';
 import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
@@ -1932,16 +1932,20 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     window.clearInterval(veilTimer);
     veilTimer = window.setInterval(settleOpeningVeil, 250);
   }
-  function hideOpeningVeil() {
+  function hideOpeningVeil(focusId = 'map-heading') {
     window.clearInterval(veilTimer);
     veilTimer = 0;
     const veil = byId('opening-veil');
     if (veil.hidden) return;
     veil.hidden = true;
     setVeilCovered(false);
-    if (!document.querySelector('dialog[open]') && byId('map-heading')) byId('map-heading').focus();
+    const focusTarget = byId(focusId) || byId('map-heading');
+    if (!document.querySelector('dialog[open]') && focusTarget) focusTarget.focus();
   }
   function settleOpeningVeil() {
+    // A slow start-up read keeps the page busy past the tutorial's 30 s starter wait: its step card then asks the player to
+    // create the starter woodland, so the veil comes down at once and the button is reachable (weekend fix 2026-12-19).
+    if (starterNeedsPlayer()) { hideOpeningVeil('tutorial-create-starter'); return; }
     const busy = openingWalkPending() || (typeof hooks.walkActive === 'function' && hooks.walkActive()) || state.busy;
     veilQuietTicks = busy ? 0 : veilQuietTicks + 1;
     // Two quiet checks in a row: the walk's start runs one task after the woodland appears.

@@ -1604,6 +1604,12 @@ export function settleStaleScenarioOne(context) {
 export function openingWalkPending() {
   return Boolean(ui.openingWalk) || creatingStarter() || ui.starterLoading;
 }
+// True while the tutorial's starter woodland is waiting on the player: the wait for the page's start-up read ran out, or the
+// create lost its connection. The step card then offers "Create the starter woodland", so main.js lowers the opening veil
+// (which would otherwise stay up for as long as that read is still in flight) instead of covering the button.
+export function starterNeedsPlayer() {
+  return Boolean(ui.starterWaitExpired || ui.starterTransportLost) && !ui.starterLoading;
+}
 // The New Woodland dialog's two send buttons. Closing the dialog does not stop a create it has sent, so a waiting Scenario 1
 // start is kept until the answer is in. A new woodland has then already been rendered, which uses the start up. Otherwise an
 // open dialog can try again, and a closed one ends the start here, before anything else can open.
