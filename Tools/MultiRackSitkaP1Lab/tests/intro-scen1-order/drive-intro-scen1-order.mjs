@@ -14,7 +14,7 @@ assert.ok(output, 'provide a screenshot directory');
 await mkdir(output, { recursive: true });
 
 const PROGRESS = 'ccf.multi.tutorial.v1';
-const STEP1 = '#learn-step [data-tutorial-step="camera"]';
+const STEP1 = '#learn-step [data-tutorial-step-id="camera"]';
 const completed = JSON.stringify({ schemaVersion: 1, opening: 'guided', activeLessonId: null, simplifyOverride: false,
   lessons: Object.fromEntries(scenarioOneLessonIds().map(id => [id, { completed: true, activeStepId: null, baselines: {},
     thenSnapshot: null, completedStepIds: lessonById(id).steps.map(step => step.id) }])) });
@@ -184,7 +184,7 @@ const scenarios = {
     await g.goto();
     const titleBoxes = () => page.evaluate(() => {
       const box = node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().toJSON(); };
-      return { lines: [...document.querySelectorAll('.title0 > span')].map(node => ({ text: node.textContent.trim(), ...box(node) })),
+      return { lines: [...document.querySelectorAll('#intro-screen .title0 > span')].map(node => ({ text: node.textContent.trim(), ...box(node) })),
         label: document.querySelector('#intro-progress-label').getBoundingClientRect().toJSON(),
         bar: document.querySelector('#intro-progress').getBoundingClientRect().toJSON(),
         next: document.querySelector('.foot0 button').getBoundingClientRect().toJSON() };
@@ -293,11 +293,11 @@ const scenarios = {
     await g.click('#start-resume');
     await g.inStep1();
     await g.click('#tutorial-continue');
-    await page.locator('#learn-step [data-tutorial-step="observe"]').waitFor();
+    await page.locator('#learn-step [data-tutorial-step-id="observe"]').waitFor();
     await g.click('#menu-open');
     same(await page.locator('#start-guided').getAttribute('data-scenario-one'), 'continue');
     await g.click('#start-guided');
-    ok(!(await g.briefingOpen()) && await g.visible('#learn-step [data-tutorial-step="observe"]'), 'Continue resumes directly');
+    ok(!(await g.briefingOpen()) && await g.visible('#learn-step [data-tutorial-step-id="observe"]'), 'Continue resumes directly');
     same(g.count('multi/woodland/new'), 1);
   },
 
