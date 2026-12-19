@@ -222,7 +222,8 @@ PLAYWRIGHT_MODULE=<path-to-playwright> node tests/walk-rack/drive-walk.mjs <exte
 Tools/MultiRackSitkaP1Lab/build/2d-gate.sh --browser <external-evidence-dir>   # from repo root
 ```
 New assertions: browser-only playthrough of Stage 1 with `window.chrome.webview` absent reaches `thinning-execute` using 2D
-marks only; `walk-mark` passes from engine state regardless of source; stored progress at every old Stage 1 step id loads and
+marks only; `walk-mark` passes from engine state regardless of source, at 1 Crop Tree, 1 Habitat Tree and 2 pending Fells
+(1 pending Fell does not pass); stored progress at every old Stage 1 step id loads and
 lands on the right step; players with `FIRST_THINNING_DONE` skip both new steps.
 
 **Rollback:** revert; with D reverted the page sends observe-only, so A and C are inert for players.
@@ -254,8 +255,10 @@ Run on the packaged desktop app (`CCFSimulator.exe` + `UnityPlayer/CCF.exe`) at 
 4. Aim a straight Class A Dominant stem (hover bar says so) → C → blue ring at ~2 m, badge "Crop Tree".
 5. Aim a forked/coarse stem → H → white triangle at ~1.5 m.
 6. Press X on that Habitat Tree → refusal toast "Habitat Trees are protected…", triangle intact.
-7. Aim a rival beside the Crop Tree → X → orange slashes; card `Competitors marked: 1/2`; card shows `Esc → Return to Management`.
-8. Backspace on the rival → slashes gone, count back to 0/2; X again → 1/2.
+7. Aim a rival beside the Crop Tree → X → orange slashes; card `Competitors marked: 1/2`; no `Esc → Return to Management`
+   line yet (one competitor does not complete the step).
+8. Backspace on the rival → slashes gone, count back to 0/2; X again → 1/2. Aim a second rival → X → `Competitors marked:
+   2/2 ✓`; card shows `Esc → Return to Management`.
 8a. Mouse marking (spec 03 §2.1), with a physical mouse:
     - Look at open ground and press C: the bar reads `○ Spray: Crop (blue)`. Left-click a second straight stem: blue ring.
     - Right-click it: the ring is gone.
@@ -269,7 +272,7 @@ Run on the packaged desktop app (`CCFSimulator.exe` + `UnityPlayer/CCF.exe`) at 
     - The objective card and the Work Plan counts match the marks on the bark.
     - The browser-only page and its 2D right-click are unchanged.
 9. Esc → Return to Management → map refocused; receipt "… marks staged in your draft Work Plan, awaiting your approval".
-10. `walk-review`: Work Plan lists the rival "Competitor of Rack 1 · Tree N (marked in 3D)"; nothing approved.
+10. `walk-review`: Work Plan lists both rivals "Competitor of Rack 1 · Tree N (marked in 3D)"; nothing approved.
 11. Complete Stage 1 (Rack 1 framework counts the 3D rival, Extend, Approve, Execute) → Year 4.
 12. Crash test: start another rack walk, mark one tree, kill `CCF.exe` in Task Manager → launcher message; the confirmed mark is
     in the draft Work Plan.

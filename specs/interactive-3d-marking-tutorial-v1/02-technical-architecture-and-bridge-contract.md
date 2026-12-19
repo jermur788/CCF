@@ -91,7 +91,7 @@ All routes under `/s/<cap>/api/unity-bridge/`, same guards (Host, capability, Or
   "walkKind": "rack", "mode": "mark",
   "objective": { "id": "s1-walk-mark", "title": "Mark Rack 1 at Eye Level",
                  "targets": { "CropTree": 1, "HabitatTree": 1, "PendingFell": 2 },
-                 "completeAt": { "CropTree": 1, "HabitatTree": 1, "PendingFell": 1 } } }
+                 "completeAt": { "CropTree": 1, "HabitatTree": 1, "PendingFell": 2 } } }
 ```
 Reply (adds `walkKind`, `mode`, `objective`, optional `notice`):
 ```json
@@ -136,7 +136,7 @@ Reply (adds `requestId`, `tree`, `progress`, `code` stays):
   "results": [ { "treeId": "MA-A-019", "mark": "PendingFell", "accepted": true, "code": "Accepted",
                  "reason": "Added a pending Fell order.",
                  "tree": { "cropTree": false, "habitatTree": false, "pendingFell": true, "approvedFell": false } } ],
-  "progress": { "CropTree": 1, "HabitatTree": 1, "PendingFell": 1, "complete": true } }
+  "progress": { "CropTree": 1, "HabitatTree": 1, "PendingFell": 1, "complete": false } }
 ```
 - `walkId` (new, optional for legacy): must equal the current walk and state `walking`, else `WalkChanged` (stale-session
   protection, §5).
