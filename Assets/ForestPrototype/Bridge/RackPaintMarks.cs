@@ -15,8 +15,11 @@ internal sealed class RackPaintMarks
     // Keep the top of the stroke this far under the tree's lowest leaf or fork crotch.
     const float Clearance = .1f;
     // Under a low fork the stroke may drop below the readable 0.9 m, but its
-    // centre stays this high: the bottom of the stroke clears the ground.
-    const float LowestForkMark = .2f;
+    // bottom stays this far above the ground.
+    const float ForkGroundClearance = .06f;
+    // On a stem forking very low, both clearances shrink to this share of the
+    // crotch height, leaving the middle half of the single stem for the stroke.
+    const float SmallForkShare = .25f;
     // The lowest band centre that still reads as a deliberate mark at eye level.
     internal const float ReadableMark = .9f;
     readonly Dictionary<(Mesh, int), Bark> surfaces = new();
@@ -176,30 +179,6 @@ internal sealed class RackPaintMarks
         var main = System.Array.FindAll(indices, i => Root(i) == trunk);
         return (main, leg < 0 ? null : System.Array.FindAll(indices, i => Root(i) == leg));
     }
-
-    static readonly Dictionary<Mesh, (float top, bool forked)> trunks = new();
-
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ClearTrunks() => trunks.Clear();
-
-    // The top of an oak or beech trunk's main piece in model metres (where
-    // Patch stops a band), and whether it has a second leg. Read once per trunk mesh.
-    static (float top, bool forked) Trunk(Mesh trunk)
-    {
-        if (!trunks.TryGetValue(trunk, out var shape))
-        {
-            var (points, indices) = Read(trunk, 0);
-            var (main, leg) = Pieces(points, indices);
-            float top = float.NegativeInfinity;
-            foreach (int index in main) top = Mathf.Max(top, points[index].y);
-            trunks.Add(trunk, shape = (top, leg != null));
-        }
-        return shape;
-    }
-
-    internal static float TrunkTop(Mesh trunk) => Trunk(trunk).top;
-
-    internal static bool Forked(Mesh trunk) => Trunk(trunk).forked;
 
     // Each shared bark surface is read once, on first use.
     sealed class Bark
@@ -425,14 +404,20 @@ internal sealed class RackPaintMarks
         float top = float.NegativeInfinity;
         foreach (int index in bark.indices) top = Mathf.Max(top, Fitted(index).y);
         height = Mathf.Min(height, HighestMark(top));
+        // The tallest pigment tile this stem can carry.
+        float tile = PatchHeight;
         if (bark.leg != null)
         {
             // The main piece of a forked trunk runs up one leg. Keep the whole
-            // stroke under the crotch at every height. On a young tree forking
-            // below 1 m that is lower than the readable 0.9 m: still mark the
-            // single stem rather than one leg.
+            // stroke on the single stem under the crotch at every height. On a
+            // young tree forking below 1 m that is lower than the readable
+            // 0.9 m. Where even the normal stroke does not fit (crotch under
+            // about 0.44 m), shrink the clearances and then the stroke itself.
             float crotch = Crotch(bark, Fitted);
-            height = Mathf.Max(Mathf.Min(height, crotch - PatchHeight / 2 - Clearance), LowestForkMark);
+            float below = Mathf.Min(Clearance, SmallForkShare * crotch);
+            float ground = Mathf.Min(ForkGroundClearance, SmallForkShare * crotch);
+            tile = Mathf.Min(PatchHeight, crotch - below - ground);
+            height = Mathf.Min(height, crotch - below - tile / 2);
         }
         else if (height < LowestMark) return null;
 
@@ -467,8 +452,8 @@ internal sealed class RackPaintMarks
             var a = Fitted(indices[i]);
             var b = Fitted(indices[i + 1]);
             var c = Fitted(indices[i + 2]);
-            if (Mathf.Min(a.y, Mathf.Min(b.y, c.y)) > height + PatchHeight / 2 ||
-                Mathf.Max(a.y, Mathf.Max(b.y, c.y)) < height - PatchHeight / 2) continue;
+            if (Mathf.Min(a.y, Mathf.Min(b.y, c.y)) > height + tile / 2 ||
+                Mathf.Max(a.y, Mathf.Max(b.y, c.y)) < height - tile / 2) continue;
             Section(a, b);
             Section(b, c);
             Section(c, a);
@@ -489,7 +474,7 @@ internal sealed class RackPaintMarks
         if (vertices.Count == 0) return null;
         float lift = Mathf.Clamp((max.x - min.x) * .03f, .0012f, Lift);
 
-        float patternHeight = PatchHeight;
+        float patternHeight = tile;
         if (slash)
         {
             // Estimate circumference at the paint, where a sapling can be much
@@ -498,7 +483,7 @@ internal sealed class RackPaintMarks
             repeats = Mathf.Clamp(Mathf.RoundToInt(circumference / .22f), 2, 4);
             // The stroke spans 70% of a tile across and 62% up. Nearly square
             // tiles keep it diagonal even when only two short slashes fit.
-            patternHeight = Mathf.Min(PatchHeight, 1.1f * circumference / repeats);
+            patternHeight = Mathf.Min(tile, 1.1f * circumference / repeats);
         }
 
         var normals = new List<Vector3>();

@@ -45,23 +45,17 @@ internal static class RackBroadleafForms
     }
 
     // Model heights scale with the stem (WoodlandSpruce.Fit), so the top of the
-    // trunk's main piece, where paint stops, and the lowest leaf scale by
-    // height / sourceHeight. Without GPU readback no paint is drawn at all;
-    // the mesh bounds then stand in for the trunk.
+    // trunk, where paint stops, and the lowest leaf scale by height / sourceHeight.
+    // Only CPU-side mesh bounds are used, never a GPU readback, so every machine
+    // picks the same form whether or not readback works. For the unmarked oak
+    // forms the trunk mesh's top is its main piece's top; beech trunk meshes
+    // reach higher twigs, but their leaves always set the limit first.
     static bool Readable(string form, float height)
     {
+        // A forked stem stays forked at every height: its band goes under the crotch.
+        if (form.EndsWith("Forked", StringComparison.Ordinal)) return true;
         var prefab = Prefab(form);
-        var trunk = prefab.transform.Find("Trunk").GetComponent<MeshFilter>().sharedMesh;
-        float top = trunk.bounds.max.y;
-        if (SystemInfo.supportsAsyncGPUReadback)
-        {
-            try
-            {
-                if (RackPaintMarks.Forked(trunk)) return true;
-                top = RackPaintMarks.TrunkTop(trunk);
-            }
-            catch (InvalidOperationException) { }
-        }
+        float top = prefab.transform.Find("Trunk").GetComponent<MeshFilter>().sharedMesh.bounds.max.y;
         float scale = height / prefab.sourceHeight;
         float leaves = RackPaintMarks.LowestLeaf(prefab.transform, prefab.transform);
         return Mathf.Min(RackPaintMarks.HighestMark(top * scale), RackPaintMarks.BelowLeaves(leaves * scale))
