@@ -1806,6 +1806,21 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .workspace.fullscreen .add-dock { padding: .3rem .8rem .35rem; }
   .workspace.fullscreen #add-button { min-height: 34px; }
   .workspace.fullscreen .add-dock .draft-line { margin-top: .1rem; }
+  /* Weekend fix (2026-12-19): the portrait and the Diameter growth card added since the polish above pushed ranks 4 and 5
+     under the Add foot at 1280 x 720. Close up the growth card, the list heading and the rows (the 26 px field tag still
+     fits), and stop the Clear link (44 px elsewhere) from making the foot taller than its button. The two mark links share
+     one line when they fit (in the max-height: 820px block below; longer labels still wrap), which leaves room for two
+     Retained rivals' three-line rows. Nothing is hidden. */
+  .workspace.fullscreen #tree-panel { margin-top: .15rem; padding-top: .3rem; }
+  .workspace.fullscreen #tree-panel .insp-growth { margin: .25rem 0; padding: .25rem .6rem; }
+  .workspace.fullscreen #tree-panel .insp-growth h3 { margin: 0 0 .1rem; }
+  .workspace.fullscreen #tree-panel .growth-list { gap: 0; }
+  .workspace.fullscreen #tree-panel #competition-heading { margin: .2rem 0 .05rem; }
+  .workspace.fullscreen #tree-panel .comp-head { margin-top: .15rem; }
+  .workspace.fullscreen .comp-rows { gap: .1rem; }
+  .workspace.fullscreen .comp-row label { min-height: 28px; padding-block: 0; }
+  .workspace.fullscreen .add-row .link-button { min-height: 34px; }
+  .workspace.fullscreen .add-dock .draft-line { line-height: 1.25; }
 }
 
 /* Work Plan tab: state heading, four stages, the marked trees, the quote, then the fixed commitment foot. */
@@ -2661,8 +2676,9 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   .workspace.fullscreen #tree-panel .ref-title .chip { font-size: .7rem; padding: 1px 5px; }
   .workspace.fullscreen #tree-panel .key-facts dt { letter-spacing: .03em; }
   .workspace.fullscreen #tree-panel .key-facts > div { padding-inline: .3rem; }
-  .workspace.fullscreen #tree-panel .mark-actions { gap: 0 .45rem; }
-  .workspace.fullscreen #tree-panel .mark-actions .link-button { font-size: .75rem; }
+  /* Weekend fix (2026-12-19): both mark links fit on one line over the card's full inner width; a longer pair still wraps. */
+  .workspace.fullscreen #tree-panel .mark-actions { gap: 0 .3rem; margin-inline: -.3rem; }
+  .workspace.fullscreen #tree-panel .mark-actions .link-button { font-size: .7rem; padding: 0 .1rem; white-space: nowrap; }
 }
 #workspace:has([data-rank="1"]:is(:hover, :focus-within)) [data-rank="1"],
 #workspace:has([data-rank="2"]:is(:hover, :focus-within)) [data-rank="2"],
@@ -2748,6 +2764,22 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   .tutorial-rhythm-num { width: 20px; height: 20px; font-size: .75rem; }
   .tutorial-rhythm-keys { gap: 4px; font-size: .75rem; }
   .tutorial-tag-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+}
+/* Weekend fix (2026-12-19): on short screens (1280 x 720, 125-150% scaling) a read step such as Step 2 fitted only by
+   scrolling its card, with Continue below the fold. The card width and height caps stay; its vertical rhythm closes up
+   (bar and strip padding, heading and note line spacing, the button rows) so the text and Continue fit. */
+@media (max-height: 780px) {
+  .tutorial-dock .tutorial-dock-bar { padding-top: .4rem; padding-bottom: .1rem; }
+  .tutorial-strip { padding-top: .2rem; padding-bottom: .05rem; }
+  .tutorial-dock > .learn-step { padding-bottom: .35rem; }
+  .tutorial-dock .tutorial-intro { margin: 0; line-height: 1.3; }
+  .tutorial-dock .tutorial-step-prompt { margin: .1rem 0 .2rem; line-height: 1.15; }
+  .tutorial-dock .tutorial-step-note { line-height: 1.35; }
+  .tutorial-dock .tutorial-step-note + .tutorial-step-note { margin-top: .2rem; }
+  .tutorial-dock .tutorial-step-actions { margin-block: .15rem .1rem; }
+  .tutorial-dock .tutorial-why { margin-block: .15rem .1rem; }
+  .tutorial-dock .tutorial-step-actions button, .tutorial-dock .tutorial-why > summary { min-height: 28px; padding-block: .15rem; }
+  .tutorial-dock .tutorial-step .actions:not(.tutorial-step-actions) button { min-height: 30px; }
 }
 
 /* The walk stays labelled even when the neighbouring panel buttons collapse to icons. */
