@@ -10,6 +10,6 @@
 bin/
 obj/
 TestResults/
-# Local evidence scratch (durable evidence lives off-repo under /media/jer/Files/CCF/Verification)
+# Local evidence scratch (durable evidence lives in off-repo verification storage)
 evidence/*
 !evidence/README.md
