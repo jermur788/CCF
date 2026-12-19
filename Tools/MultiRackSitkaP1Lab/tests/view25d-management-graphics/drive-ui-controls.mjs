@@ -47,12 +47,12 @@
 //   UC-09  with Show Crop Candidates on, Tab / Shift+Tab from the Overlays button steps through the Crop candidates (the
 //          < Prev | Next > stepper was removed in the Stage 1 playtest polish), selects each, centres the camera on it and
 //          opens its inspection card;
-//   UC-10  the Work Plan shows the engine batch quote (count, contractor cost, landowner hours) and one click queues exactly
+//   UC-10  Demo 1 shows the exact engine batch count without prices or hours and one click queues exactly
 //          the quoted stems as pending Prune orders;
-//   UC-11  T snaps the 2.5D camera to ~90 degrees (each sample waits for the snap's documented end, snap.animating false) and back to ~40 degrees with the same selected tree, the same Work Plan
-//          marks, the same camera target and no page reload or view re-read; T does nothing while typing or in a modal;
+//   UC-11  T snaps the 2.5D camera to ~90 degrees (each sample waits for the snap's documented end, snap.animating false) and R resets to ~40 degrees with the same selected tree, the same Work Plan
+//          marks, selected stem then original fit and no page reload or view re-read; T does nothing while typing or in a modal;
 //   UC-11c with the pointer still over a tree whose pixel shows a different tree overhead, the hover pill names the same
-//          tree before, during and after both snaps; real pointer movement resumes hit-based hover;
+//          tree before, during and after T; real pointer movement resumes hit-based hover;
 //   UC-12  after an executed thinning the header pill shows the engine delta "(+x.x cm since Thinning 1)" and the inspector
 //          growth record gains its thinning checkpoint.
 //   Stage B (Sitka floor + extraction rack pack, pure-Sitka Forest Maker woodland):
@@ -155,6 +155,14 @@ const facts = (cdp, areaId, treeId) => evaluate(cdp, `(async () => {
 // The whole alert region text (facts() keeps only its first 300 characters).
 const alertText = (cdp) => evaluate(cdp, `(document.getElementById('alert')?.textContent || '').replace(/\\s+/g, ' ').trim()`);
 
+async function resetCamera(cdp) {
+  const started = Date.now();
+  await key(cdp, 'r', 'KeyR');
+  await waitFor(cdp, `(async () => { const d = ${DIAG}; return !d.camera.overhead && Math.abs(d.camera.polarAngleDeg - 40) < 0.5 &&
+    !d.camera.snap.animating && d.camera.zoom === 1; })()`, 'R fits the racks');
+  return Date.now() - started;
+}
+
 // Press T and wait for that snap to reach its documented end state (d.camera.snap.animating === false after the snap count
 // moved on), bounded; returns the milliseconds it took, or null if it did not complete in time. The sample afterwards is the end state, not whatever a fixed sleep happened to catch.
 async function snapT(cdp, timeoutMs = 5000) {
@@ -246,15 +254,18 @@ async function run(cdp, audit) {
   await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.management.candidates.habitat.length > 0 && d.management.candidates.crop.length === 0; })()`, 'stand Habitat candidate rings', 15000);
   const pressed = await evaluate(cdp, `['cand-crop-toggle', 'cand-habitat-toggle'].map((id) => document.getElementById(id).getAttribute('aria-pressed'))`);
   const mgHab = await diag(cdp, '({ habitat: d.management.candidates.habitat.map((c) => c.areaId + ":" + c.treeId), crop: d.management.candidates.crop.length, habitatRings: d.management.habitat.map((c) => c.treeId), meshes: d.meshes.filter((m) => /candidate|habitat-ring/.test(m.name)).map((m) => ({ name: m.name, count: m.count, material: m.material })) })');
-  const shownAreas = await evaluate(cdp, `(async () => { const st = ${STORE}; return st.state.view.areas.map((a) => a.areaId); })()`);
-  const expCrop = cropC.filter((c) => shownAreas.includes(c.areaId)).map((c) => c.areaId + ':' + c.treeId).sort();
-  const expHab = habC.filter((c) => shownAreas.includes(c.areaId)).map((c) => c.areaId + ':' + c.treeId).sort();
+  // The halo switches follow the active rack. Re-read after the Habitat mark changed eligibility.
+  const current = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+  const assessed = (await fetchJson(cdp, 'api/multi/candidates', { fence: fenceOf(current) })).payload;
+  const rackIds = list => list.filter(c => c.areaId === activeArea && c.treeId !== H.treeId).map(c => c.areaId + ':' + c.treeId).sort();
+  const expCrop = rackIds(assessed.crop);
+  const expHab = rackIds(assessed.habitat);
   check(mgCrop.crop.length > 0 && J(mgCrop.crop.slice().sort()) === J(expCrop) && mgCrop.habitat === 0 &&
     mgCrop.meshes.some((m) => m.name === 'mg-candidate-crop-halo' && /candidate-crop/.test(m.material)) &&
     mgHab.habitat.length > 0 && J(mgHab.habitat.slice().sort()) === J(expHab) && mgHab.crop === 0 &&
     mgHab.meshes.some((m) => m.name === 'mg-candidate-habitat-halo' && /candidate-habitat/.test(m.material)) &&
     mgHab.habitatRings.includes(H.treeId) && J(pressed) === J(['false', 'true']), 'UC-08b',
-    `2.5D: ${mgCrop.crop.length} amber Crop candidate rings, then (switching to Habitat turns Crop off) ${mgHab.habitat.length} green Habitat rings = exactly the engine candidates of the racks shown; ${H.treeId} carries the Habitat ring; aria-pressed ${J(pressed)}`, { mgCrop, mgHab, pressed });
+    `2.5D: ${mgCrop.crop.length} amber Crop candidate rings, then (switching to Habitat turns Crop off) ${mgHab.habitat.length} green Habitat rings = exactly the engine candidates of the active rack excluding the marked stem; ${H.treeId} carries the Habitat ring; aria-pressed ${J(pressed)}`, { mgCrop, mgHab, pressed });
   await openOverlays(cdp);
   await clickEl(cdp, '#cand-crop-toggle');
   await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.management.candidates.crop.length > 0; })()`, 'Crop candidate rings again', 15000);
@@ -406,7 +417,7 @@ async function run(cdp, audit) {
       .slice(0, 5).map((t) => ({ areaId: a.areaId, treeId: t.treeId })); })()`);
   for (const t of pruneWindow) await apiCommand(cdp, 'api/multi/crop/mark', t);
   await reread(cdp);
-  await key(cdp, 'w', 'KeyW');
+  await clickEl(cdp, '#workplan-open');
   await waitFor(cdp, `document.getElementById('batch-prune').getAttribute('data-eligible') !== null`, 'batch quote shown', 15000).catch(async (err) => {
     const why = await evaluate(cdp, `(async () => { const st = ${STORE}; return { pane: document.getElementById('side').getAttribute('data-pane'),
       overlay: document.body.getAttribute('data-plan-overlay'), active: document.activeElement && (document.activeElement.id || document.activeElement.localName),
@@ -420,9 +431,10 @@ async function run(cdp, audit) {
     cost: b.querySelector('[data-batch-cost]')?.getAttribute('data-batch-cost'), hours: b.querySelector('[data-batch-hours]')?.getAttribute('data-batch-hours'),
     text: document.getElementById('batch-prune-metrics').textContent, excluded: document.getElementById('batch-prune-excluded').textContent,
     disabled: document.getElementById('batch-prune-queue').disabled }; })()`);
-  check(!shownQ.hidden && Number(shownQ.count) === q.quote.eligibleCount && shownQ.cost === q.display.contractorCostDisplay && shownQ.hours === q.display.landownerTimeDisplay &&
+  check(!shownQ.hidden && Number(shownQ.count) === q.quote.eligibleCount && shownQ.cost === undefined && shownQ.hours === undefined &&
+    shownQ.text === q.quote.eligibleCount + ' eligible Crop Trees' && q.display.contractorCostDisplay && q.display.landownerTimeDisplay &&
     q.quote.eligibleCount > 0 && !shownQ.disabled, 'UC-10a',
-    `Work Plan shows the engine batch quote: "${shownQ.text}" (engine ${q.quote.eligibleCount} eligible, ${q.display.contractorCostDisplay}, landowner ${q.display.landownerTimeDisplay}); ${shownQ.excluded}`, { shownQ, quote: { eligible: q.quote.eligibleCount, cents: q.quote.contractorCostCents, landownerMinutes: q.quote.landownerMinutes, blocked: q.quote.blockedCode } });
+    `Demo 1 shows the eligible count without prices or hours: "${shownQ.text}" (engine ${q.quote.eligibleCount} eligible, ${q.display.contractorCostDisplay}, landowner ${q.display.landownerTimeDisplay}); ${shownQ.excluded}`, { shownQ, quote: { eligible: q.quote.eligibleCount, cents: q.quote.contractorCostCents, landownerMinutes: q.quote.landownerMinutes, blocked: q.quote.blockedCode } });
   const prunesBefore = await evaluate(cdp, `(async () => (${STORE}).state.stage4.pendingPrunes.map((o) => o.treeId))()`);
   await clickEl(cdp, '#batch-prune-queue');
   await idle(cdp);
@@ -432,7 +444,7 @@ async function run(cdp, audit) {
   const habitatIds = await evaluate(cdp, `(async () => (${STORE}).state.view.areas.flatMap((a) => a.habitatTreeIds))()`);
   check(prunesBefore.length === 0 && J(prunesAfter.slice().sort()) === J(expected) && !prunesAfter.some((k) => habitatIds.includes(k.split(':')[1])), 'UC-10b',
     `one click on Prune All Eligible Crop Trees queued exactly the ${expected.length} quoted stems as pending Prune orders (no Habitat Tree among them)`, { expected, prunesAfter });
-  await key(cdp, 'Escape', 'Escape');
+  await clickEl(cdp, '[data-pane-button="tree"]');
   await sleep(300);
 
   // ---- UC-11 overhead snap ---------------------------------------------------------------------------------------------------
@@ -441,38 +453,41 @@ async function run(cdp, audit) {
   audit.collect();
   const viewReads = () => evaluate(cdp, `performance.getEntriesByType('resource').filter((e) => /api\\/multi\\/(view|stand)/.test(e.name)).length`);
   const reads0 = await viewReads();
+  await resetCamera(cdp);
+  const selected = await evaluate(cdp, `(async () => { const m = ${STORE}; const t = m.treeIn(m.state.areaId, m.selectedId()); return [t.xm, -t.zm]; })()`);
   const cam0 = await diag(cdp, '({ el: d.camera.elevationDeg, polar: d.camera.polarAngleDeg, target: d.camera.target, rings: d.management.workRings.length, overhead: d.camera.overhead })');
   const snapMs1 = await snapT(cdp);
   const cam1 = await diag(cdp, '({ el: d.camera.elevationDeg, polar: d.camera.polarAngleDeg, target: d.camera.target, rings: d.management.workRings.length, overhead: d.camera.overhead, snap: d.camera.snap })');
   const sel1 = await evaluate(cdp, `(async () => (${STORE}).selectedId())()`);
   const pressed1 = await evaluate(cdp, `document.getElementById('view25d-overhead').getAttribute('aria-pressed')`);
   if (outDir) telemetry.overheadShot = await saveScreenshot(cdp, outDir, `uc-overhead-${vp}.png`);
-  const snapMs2 = await snapT(cdp);
+  const snapMs2 = await resetCamera(cdp);
   const cam2 = await diag(cdp, '({ el: d.camera.elevationDeg, polar: d.camera.polarAngleDeg, target: d.camera.target, rings: d.management.workRings.length, overhead: d.camera.overhead })');
   const sel2 = await evaluate(cdp, `(async () => (${STORE}).selectedId())()`);
   const reads1 = await viewReads();
   const noReload = await evaluate(cdp, 'window.__ucNoReload === 1');
   const sameTarget = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.05);
   check(snapMs1 !== null && snapMs2 !== null && cam1.el >= 89.9 && cam1.overhead && pressed1 === 'true' && Math.abs(cam2.polar - 40) < 0.5 && !cam2.overhead && sel1 === S.treeId && sel2 === S.treeId &&
-    cam1.rings === cam0.rings && cam2.rings === cam0.rings && sameTarget(cam1.target, cam0.target) && sameTarget(cam2.target, cam0.target) && reads1 === reads0 && noReload,
-    'UC-11', `T snaps to overhead (elevation ${cam0.el} -> ${cam1.el} deg) and back (polar ${cam2.polar} deg) with ${S.treeId} still selected, ${cam0.rings} Work Plan rings kept, camera target unchanged, ${reads1 - reads0} view re-reads, no reload`, { cam0, cam1, cam2, sel1, sel2, reads0, reads1, snapMs1, snapMs2 });
-  // T is ignored while typing and while the Work Plan overlay (a modal) is open.
+    cam1.rings === cam0.rings && cam2.rings === cam0.rings && sameTarget(selected, [cam1.target[0], cam1.target[2]]) && sameTarget(cam2.target, cam0.target) && reads1 === reads0 && noReload,
+    'UC-11', `T snaps to overhead (elevation ${cam0.el} -> ${cam1.el} deg) and R resets (polar ${cam2.polar} deg) with ${S.treeId} still selected, ${cam0.rings} Work Plan rings kept, selected target then fit restored, ${reads1 - reads0} view re-reads, no reload`, { cam0, cam1, cam2, sel1, sel2, reads0, reads1, snapMs1, snapMs2 });
+  // T is ignored while typing and while the start menu is open.
   await evaluate(cdp, `(() => { const i = document.getElementById('quick-id'); i.focus(); return true; })()`);
   await key(cdp, 't', 'KeyT');
   await sleep(600);
   const typed = await diag(cdp, 'd.camera.overhead');
   await blurActive(cdp);
-  await key(cdp, 'w', 'KeyW');
+  await clickEl(cdp, '#menu-open');
+  await waitFor(cdp, "!document.getElementById('start-menu').hidden", 'modal menu');
   await sleep(300);
   await key(cdp, 't', 'KeyT');
   await sleep(600);
   const modal = await diag(cdp, 'd.camera.overhead');
-  await key(cdp, 'Escape', 'Escape');
+  await clickEl(cdp, '#start-resume');
   await evaluate(cdp, `(() => { const i = document.getElementById('quick-id'); i.value = ''; return true; })()`);
-  check(typed === false && modal === false, 'UC-11b', 'T does nothing while typing in the tree-label box or while the Work Plan overlay owns focus', { typed, modal });
+  check(typed === false && modal === false, 'UC-11b', 'T does nothing while typing in the tree-label box or while the start menu owns focus', { typed, modal });
 
   // UC-11c (A5-01): find a pixel over a tree in the angled view whose overhead pixel shows a different tree (or none), hover
-  // that tree with a real pointer move, then snap there and back without moving the pointer.
+  // that tree with a real pointer move, snap without moving the pointer, move to release the hold, then reset.
   await blurActive(cdp);
   const hoverPts = await evaluate(cdp, `(async () => { const d = ${DIAG}; const canvas = ${CANVAS}; const rect = canvas.getBoundingClientRect(); const out = [];
     for (let gy = 0.25; gy <= 0.8 && out.length < 60; gy += 0.05) for (let gx = 0.2; gx <= 0.8 && out.length < 60; gx += 0.04) {
@@ -482,7 +497,7 @@ async function run(cdp, audit) {
     return out; })()`);
   await snapT(cdp);
   const overIds = await evaluate(cdp, `(async () => { const d = ${DIAG}; return ${J(hoverPts)}.map((p) => { const h = d.hitTestClientPoint(p.x, p.y); return h && h.hitKind === 'tree' ? h.treeId : null; }); })()`);
-  await snapT(cdp);
+  await resetCamera(cdp);
   const hp = hoverPts.find((p, i) => overIds[i] !== p.treeId) || null;
   let hb = null, ho = null, ha = null, hm = null;
   if (hp) {
@@ -499,15 +514,15 @@ async function run(cdp, audit) {
     ho = await diag(cdp, '({ hover: d.hover, el: d.camera.elevationDeg, under: (() => { const h = d.hitTestClientPoint(' + hp.x + ', ' + hp.y + '); return h && h.hitKind === "tree" ? h.treeId : null; })() })');
     ho.mid = mid;
     ho.completed = overheadDone;
-    ho.returnMs = await snapT(cdp);
-    ha = await diag(cdp, '({ hover: d.hover, polar: d.camera.polarAngleDeg })');
     await mouseMove(cdp, hp.x + 3, hp.y + 3);
     await sleep(350);
     hm = await diag(cdp, 'd.hover');
+    ho.returnMs = await resetCamera(cdp);
+    ha = await diag(cdp, '({ hover: d.hover, polar: d.camera.polarAngleDeg })');
   }
   check(hp !== null && ho.completed === true && ho.returnMs !== null && hb.visible && hb.treeId === hp.treeId && ho.hover.visible && ho.hover.treeId === hp.treeId && ho.hover.held && ho.el >= 89.9 &&
-    ho.under !== hp.treeId && ho.mid.hover.treeId === hp.treeId && ha.hover.visible && ha.hover.treeId === hp.treeId && Math.abs(ha.polar - 40) < 0.5 && !hm.held,
-    'UC-11c', `pointer fixed at (${hp && hp.x}, ${hp && hp.y}): hovered ${hb && hb.treeId} before T, ${ho && ho.hover.treeId} overhead (the pixel now shows ${ho && ho.under}), ${ha && ha.hover.treeId} back at 40 deg; a real pointer move ends the hold (held=${hm && hm.held})`,
+    ho.under !== hp.treeId && ho.mid.hover.treeId === hp.treeId && !ha.hover.held && Math.abs(ha.polar - 40) < 0.5 && !hm.held,
+    'UC-11c', `pointer fixed at (${hp && hp.x}, ${hp && hp.y}): hovered ${hb && hb.treeId} before T, visible=${ho && ho.hover.visible}, held=${ho && ho.hover.held} overhead (pixel now shows ${ho && ho.under}, last hide reason=${ho && ho.hover.lastHideReason}), held after movement=${hm && hm.held}, R resets to polar ${ha && ha.polar}`,
     { hp, hb, ho, ha, hm });
 
   // ---- UC-12 header delta after a thinning -----------------------------------------------------------------------------------
@@ -844,7 +859,7 @@ async function run(cdp, audit) {
   const ri = await runFellBudget(Ib, {}, 'UC-07i');
   check(budgetHonest(ri) && ri.seq.subst.realStatus === 200 && ri.enginePendingFell && !ri.engineApprovedFell && JSON.stringify(ri.enginePendingReasons) === J([CUSTOM_REASON]) &&
     ri.outcome.fellPresent === 'Pending' && ri.outcome.attribution === 'Unconfirmed' && !ri.page.locked && ri.page.reason === '' &&
-    /pending in the Work Plan/.test(ri.alert) && /payload budget/.test(ri.alert) && /cannot confirm whether its own request added/.test(ri.alert) && /Check the Work Plan/.test(ri.alert) &&
+    /pending in the Work Plan/.test(ri.alert) && /exceeded the active size limit/.test(ri.alert) && /cannot confirm whether its own request added/.test(ri.alert) && /Check the Work Plan/.test(ri.alert) &&
     /cannot confirm/.test(ri.page.batchText), 'UC-07i',
     budgetText(ri, '(R4-2/R5-1) the engine committed the Fell; a fresh read shows it pending, reported without attribution, reason picker reset'), ri);
   await cleanBudget(Ib, ri);
@@ -1159,16 +1174,20 @@ async function stageB(cdp, audit) {
   const p1 = await fellPhase('(t) => Math.abs(t.xm - 20) - t.dbhCm / 200 < 1.75', 'UC-23 extraction rack (3.5 m band)');
   const p2 = await fellPhase(`(t) => { const dx = Math.max(Math.abs(t.xm - 20) - 2, 0); const dz = Math.max(0 - t.zm, 0, t.zm - 47.5); const r = t.dbhCm / 200; return dx * dx + dz * dz <= r * r; }`,
     'UC-23 extraction rack (4.0 m strip)');
-  const rectsOk = (p) => (p.strip.meshRects || []).length === p.drawn.length && (p.strip.meshRects || []).every((r) => Math.abs(r.minX - 18) < 1e-3 && Math.abs(r.maxX - 22) < 1e-3);
+  const rectsOk = (p) => (p.strip.meshRects || []).length === p.strip.modules && (p.strip.meshRects || []).every((r) => Math.abs(r.minX - 18) < 1e-3 && Math.abs(r.maxX - 22) < 1e-3);
   check(p1.felled > 0 && p1.refused === 0 && p1.executed && p1.overlaps.length === 0 && p1.inside.length === 0 && p1.strip.modules === p1.drawn.length && rectsOk(p1), 'UC-23a',
     `after the review's 3.5 m band clearance (${p1.felled} trunks felled) ${p1.drawn.length} module(s) are drawn (${p1.drawn.map((m) => m.z0M + '-' + m.z1M).join(', ') || 'none'}); actual mesh rectangle vs standing trunk overlaps = ${p1.overlaps.length} over ${p1.standing} standing stems; withheld: ${p1.corridor.modules.filter((m) => !m.clear).map((m) => m.index + ' (' + m.blockingTreeIds.join(' ') + ')').join(', ') || 'none'}`,
     { felled: p1.felled, drawn: p1.drawn.map((m) => [m.z0M, m.z1M]), rects: p1.strip.meshRects, overlaps: p1.overlaps, withheld: p1.corridor.modules.filter((m) => !m.clear) });
   const c1 = p2.corridor;
   const drawn = p2.drawn;
   const g1 = { strip: p2.strip, meshes: p2.meshes };
-  check(p2.refused === 0 && p2.executed && drawn.length > 0 && p2.overlaps.length === 0 && p2.inside.length === 0 && g1.strip.modules === drawn.length && g1.meshes.length === drawn.length && rectsOk(p2) &&
+  // Crossings occupy z = 8..12 m and 40..44 m. Match every retained piece, including both ends.
+  const pieces = p2.strip.meshRects.map(r => [r.module, r.minZ, r.maxZ]);
+  const expectedPieces = [[0, 0, 8], [0, 12, 20], [1, 20, 40], [2, 44, 47.5]];
+  check(p2.refused === 0 && p2.executed && drawn.length === 3 && p2.overlaps.length === 0 && p2.inside.length === 0 && J(pieces) === J(expectedPieces) &&
+    J(g1.meshes) === J(['rack-strip:0.0', 'rack-strip:0.1', 'rack-strip:1', 'rack-strip:2.0']) && rectsOk(p2) &&
     c1.centreXM === 20 && c1.widthM === 4 && c1.gaugeM === 2 && JSON.stringify(c1.rutCentresM) === '[-1,1]', 'UC-23',
-    `after the remaining ${p2.felled} living trunks touching the 4.0 m footprint were felled, ${g1.strip.modules} strip module(s) are drawn on x = ${c1 && c1.centreXM} m (mesh x ${(p2.strip.meshRects || []).map((r) => r.minX.toFixed(3) + '..' + r.maxX.toFixed(3)).join(', ')}, ruts at -1 / +1 m = 2.0 m gauge along Z, ${g1.strip.triangles} triangles); actual mesh rectangle vs standing trunk overlaps = ${p2.overlaps.length}, ${p2.inside.length} stems inside a drawn module (inclusive edge)`,
+    `after the remaining ${p2.felled} living trunks touching the 4.0 m footprint were felled, ${g1.strip.modules} strip pieces are drawn on x = ${c1 && c1.centreXM} m (mesh x ${(p2.strip.meshRects || []).map((r) => r.minX.toFixed(3) + '..' + r.maxX.toFixed(3)).join(', ')}, ruts at -1 / +1 m = 2.0 m gauge along Z, ${g1.strip.triangles} triangles); actual mesh rectangle vs standing trunk overlaps = ${p2.overlaps.length}, ${p2.inside.length} stems inside a drawn module (inclusive edge)`,
     { felled: p2.felled, drawn: drawn.map((m) => [m.z0M, m.z1M]), rects: p2.strip.meshRects, overlaps: p2.overlaps, inside: p2.inside, withheld: c1.modules.filter((m) => !m.clear), nearest: c1.nearestTrunkSurfaceM });
   if (outDir && drawn.length > 0) {
     await evaluate(cdp, `(async () => { const d = ${DIAG}; return d.frameWorldPoint(20, 0, ${(drawn[0].z0M + drawn[0].z1M) / 2}, { zoom: 2.4, polarDeg: 40, azimuthDeg: 22 }); })()`);
