@@ -23,6 +23,10 @@
     "bytes": 19378413,
     "sha256": "d83df7a4e047af81e6d6fc856e1c9f0925f471c14bed9ed5fef400de174d6f7d"
   },
+  "sitkaforms.bin": {
+    "bytes": 5715274,
+    "sha256": "ef7632b183505e8969e95b296c87d1dba333de71b1d87ff0868d2566bde33dd3"
+  },
   "hedgerow.bin": {
     "bytes": 4869827,
     "sha256": "10d18524570e504e6dbf732e42851603a569c363ebde3f0b49c91df6467105c8"
