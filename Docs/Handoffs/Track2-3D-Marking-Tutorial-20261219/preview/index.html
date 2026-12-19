@@ -350,7 +350,7 @@
       var after = state.changes[id].after;
       if (p.hasOwnProperty(after)) p[after]++;
     }
-    p.complete = p.CropTree >= 1 && p.HabitatTree >= 1 && p.PendingFell >= 1;
+    p.complete = p.CropTree >= 1 && p.HabitatTree >= 1 && p.PendingFell >= 2;
     return p;
   }
   // The mode-agnostic tutorial gate (spec 01 rackMarksSinceBaseline): engine marks new since the step began.
@@ -360,7 +360,7 @@
       var id = TREES[i].id, now = state.marks[id], was = state.baseline[id];
       if (now && now !== was && p.hasOwnProperty(now)) p[now]++;
     }
-    p.complete = p.CropTree >= 1 && p.HabitatTree >= 1 && p.PendingFell >= 1;
+    p.complete = p.CropTree >= 1 && p.HabitatTree >= 1 && p.PendingFell >= 2;
     return p;
   }
   function counts() {
@@ -418,13 +418,13 @@
       badge: 'new', title: 'Mark Rack 1 at Eye Level', prompt: 'Walk Rack 1 in 3D and spray your marks.',
       notes: 'Choose Walk This Rack in 3D with Rack 1 selected. Walk slowly and look at each stem from trunk to crown.\n\n' +
         'Spray a blue ring on one straight, vigorous stem with a full crown: a Crop Tree. Spray a white triangle on a forked or ' +
-        'heavily branched stem: a Habitat Tree. Then find one or two neighbours pressing into your Crop Tree\u2019s crown and spray ' +
+        'heavily branched stem: a Habitat Tree. Then find two neighbours pressing into your Crop Tree\u2019s crown and spray ' +
         'orange slashes on them.\n\nEach mark goes straight into your draft Work Plan as staged \u2014 awaiting your approval. Nothing is cut.',
       how: 'Aim the dot at a trunk within about 4 metres. The bar at the bottom names the tree and its stem form. Press C for Crop ' +
         'Tree, H for Habitat Tree, X to mark to fell, and Backspace or U to clear. Press the same key again to take the mark off. ' +
         'Or use the mouse: the key you pressed last is your spray colour, so aim at another trunk and left-click to spray it, and ' +
         'right-click a trunk to clear its mark. Press E for a closer look. When the card says you\u2019re done, press Esc and choose Return to Management.\n\nPrefer the map? ' +
-        'Do the same here in Overhead: retain one Crop Tree, designate one Habitat Tree and add one or two of its rivals to the ' +
+        'Do the same here in Overhead: retain one Crop Tree, designate one Habitat Tree and add two of its rivals to the ' +
         'Work Plan in Rack 1.',
       why: 'On the ground you see what a map can\u2019t: a fork high in the crown, a heavy side branch, a crown pushed to one side. ' +
         'Foresters mark at eye level so that the harvesting crew can read the decision from any side of the tree.'
@@ -457,7 +457,7 @@
       how: 'Press Shift+R or choose Work Plan.', why: 'A second script is needed for players without the desktop app (see spec 01 section 2).'
     },
     'b-fallback': {
-      badge: 'new', title: 'Mark Rack 1 in Overhead (no desktop app)', prompt: 'Retain a Crop Tree, a Habitat Tree and a rival on the map.',
+      badge: 'new', title: 'Mark Rack 1 in Overhead (no desktop app)', prompt: 'Retain a Crop Tree, a Habitat Tree and two rivals on the map.',
       notes: 'Flow B without the desktop app: the opening walk is skipped, so Stage 1 needs its own 2D-first script variant.',
       how: 'Use the Overhead marking list below.', why: 'This duplicated branch is the main maintenance cost of Flow B.'
     },

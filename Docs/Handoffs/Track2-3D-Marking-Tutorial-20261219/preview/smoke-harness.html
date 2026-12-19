@@ -95,8 +95,8 @@ f.onload = function () {
   then(400, function () {
     log(st().marks.T19 === 'PendingFell', 'X marks rival to fell');
     log((st().reasons.T19 || '').indexOf('Competitor of Rack 1') === 0 && st().reasons.T19.indexOf('(marked in 3D)') > 0, 'fell reason links rival to Crop Tree');
-    log(q('obj').textContent.indexOf('Return to Management') >= 0, 'objective card shows Esc -> Return to Management');
     log(q('obj').textContent.indexOf('Competitors marked: 1/2') >= 0, 'objective progress 1/2 competitors');
+    log(q('obj').textContent.indexOf('Return to Management') < 0 && q('obj').textContent.indexOf('Objective \u00B7 Done') < 0, '1 competitor does NOT complete the objective (no Done, no Return line)');
     d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
   });
   then(400, function () {
@@ -108,6 +108,14 @@ f.onload = function () {
     d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'x', bubbles: true }));
   });
   then(400, function () {
+    log(st().marks.T19 === 'PendingFell' && q('obj').textContent.indexOf('Competitors marked: 1/2') >= 0 && q('obj').textContent.indexOf('Return to Management') < 0, 'X again -> 1/2, still not complete');
+    S.setAim('T11');
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+  });
+  then(400, function () {
+    log(st().marks.T11 === 'PendingFell' && (st().reasons.T11 || '').indexOf('Competitor of Rack 1') === 0, 'X marks a second rival (Tree 11) to fell');
+    log(q('obj').textContent.indexOf('Competitors marked: 2/2') >= 0, 'objective progress 2/2 competitors');
+    log(q('obj').textContent.indexOf('Return to Management') >= 0 && q('obj').textContent.indexOf('Objective \u00B7 Done') >= 0, '2 competitors complete the objective: Done + Esc -> Return to Management');
     d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     log(!q('pause').hidden, 'Esc opens pause card');
     expectModals('walk paused', ['pause']);
@@ -117,8 +125,8 @@ f.onload = function () {
     log(st().screen === 'mgmt' && st().step === 'walk-review', 'return advances tutorial to walk-review');
     expectModals('Management after Return', []);
     var plan = q('plan');
-    log(!plan.hidden && drawn(plan) && plan.textContent.indexOf('awaiting your approval') >= 0 && plan.textContent.indexOf('Tree 19') >= 0 && plan.textContent.indexOf('Tree 14') >= 0 && plan.textContent.indexOf('Tree 7') >= 0, 'Work Plan lists staged marks awaiting approval');
-    log(q('receipt').textContent.indexOf('3 marks staged') >= 0, 'receipt counts 3 net marks');
+    log(!plan.hidden && drawn(plan) && plan.textContent.indexOf('awaiting your approval') >= 0 && plan.textContent.indexOf('Tree 19') >= 0 && plan.textContent.indexOf('Tree 14') >= 0 && plan.textContent.indexOf('Tree 7') >= 0 && plan.textContent.indexOf('Tree 11') >= 0, 'Work Plan lists staged marks awaiting approval');
+    log(q('receipt').textContent.indexOf('4 marks staged') >= 0, 'receipt counts 4 net marks');
     expectClickable('Management after Return', buttonByText(plan, 'Approve'), 'Approve');
     expectClickable('Management after Return', q('walkBtn'), 'Walk This Rack in 3D');
     q('res720').click();
@@ -139,6 +147,20 @@ f.onload = function () {
     q('noDeskMark').click();
     expectModals('after Mark in Overhead', []);
     log(q('side').textContent.indexOf('Overhead marking') >= 0, '2D overhead marking route shown');
+    // Browser-only route: the same gate, fed by Overhead marks. One rival must not complete the step; a second one does.
+    function overheadPress(num, label) {
+      var rows = Array.prototype.filter.call(q('side').querySelectorAll('tr'), function (tr) {
+        var td = tr.querySelector('td'); return td && td.textContent === 'Tree ' + num;
+      });
+      var b = rows.length ? buttonByText(rows[0], label) : null;
+      if (b) b.click(); else log(false, 'overhead button ' + label + ' for Tree ' + num + ' exists');
+    }
+    overheadPress(14, 'Crop');
+    overheadPress(7, 'Habitat');
+    overheadPress(19, 'Fell');
+    log(st().step === 'walk-mark' && q('side').textContent.indexOf('Competitors marked: 1/2') >= 0, 'browser-only: Crop + Habitat + 1 rival does NOT complete walk-mark (1/2)');
+    overheadPress(11, 'Fell');
+    log(st().marks.T11 === 'PendingFell' && st().step === 'walk-review', 'browser-only: a second rival completes walk-mark (advances to walk-review)');
 
     // ---------- Flow B, desktop available
     q('desktop').click();
