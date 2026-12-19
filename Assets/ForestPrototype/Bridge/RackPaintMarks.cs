@@ -320,7 +320,8 @@ internal sealed class RackPaintMarks
     // main piece, in the fitted stem space. The leg's own lowest point can sit
     // buried inside the main stem: the forked oak's leg starts 0.8 m (model)
     // below where it breaks the bark. The stem fit changes the girth, so this
-    // is found per tree. Sweep up the leg in 5 cm steps, then refine by 5 mm.
+    // is found per tree. Sweep up the leg in 5 cm steps, then return the
+    // highest 5 mm step below the first sighting where the leg is still hidden.
     static float Crotch(Bark bark, Func<int, Vector3> fitted)
     {
         var leg = new Vector3[bark.leg.Length];
@@ -344,15 +345,16 @@ internal sealed class RackPaintMarks
         for (float y = low; y < high; y += .05f)
         {
             if (!LegShows(stem, leg, y)) continue;
-            for (float fine = Mathf.Max(low, y - .05f); fine < y; fine += .005f)
-                if (LegShows(stem, leg, fine)) return fine;
-            return y;
+            float hidden = Mathf.Max(low, y - .05f);
+            while (hidden + .005f < y && !LegShows(stem, leg, hidden + .005f)) hidden += .005f;
+            return hidden;
         }
         return high;
     }
 
-    // Whether any of the leg's section at this height lies more than 5 mm
-    // outside the main piece's section, measured out from the main section's centre.
+    // Whether any of the leg's section at this height lies outside the main
+    // piece's section by more than the paint's lift, measured out from the
+    // main section's centre. A leg any closer stays under the paint.
     static bool LegShows(List<Vector3> stem, Vector3[] leg, float y)
     {
         var edges = new List<(Vector2 a, Vector2 b)>();
@@ -383,7 +385,7 @@ internal sealed class RackPaintMarks
                 float s = (start.x * along.y - start.y * along.x) / across;
                 if (s >= 0 && s <= 1 && t > reach) reach = t;
             }
-            return distance > reach + .005f;
+            return distance > reach + Lift;
         }
 
         for (int i = 0; i < leg.Length; i += 3)
