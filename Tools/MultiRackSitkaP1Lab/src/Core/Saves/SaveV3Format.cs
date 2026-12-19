@@ -47,6 +47,12 @@ internal static class SaveV3Format
     /// </summary>
     internal const string StemFormDamageBlockKey = "stemFormDamage";
 
+    /// <summary>
+    /// Habitat Tree marks per area. Written only when at least one tree is marked, so every other save is byte-identical.
+    /// Its legality is checked after every block has decoded (species blocks restore their own trees), not in key order.
+    /// </summary>
+    internal const string HabitatTreesBlockKey = "habitatTrees";
+
     /// <summary>Species blocks from this version onwards refer to the one woodland site block.</summary>
     internal const int SpeciesBlockVersionWithoutSite = 2;
 

@@ -7,10 +7,10 @@ internal sealed partial class MultiAreaContinuation
     // ------------------------------------------------------------------------------------------------ Habitat marks (R2)
 
     /// <summary>
-    /// Retain one living tree of one area as a Habitat Tree (session-only; never saved). Mutually exclusive with Crop: a
-    /// retained Crop mark on the same tree is cleared in the same publish. A tree that is in the pending or approved Work Plan
-    /// (Fell or Prune) is refused, so a Habitat Tree is never felled or pruned by a plan made before it was marked.
-    /// One PlanStateRevision bump; nothing biological changes.
+    /// Retain one living tree of one area as a Habitat Tree (kept by a Save v3 file; a Save v2 file cannot carry it).
+    /// Mutually exclusive with Crop: a retained Crop mark on the same tree is cleared in the same publish. A tree that is in
+    /// the pending or approved Work Plan (Fell or Prune) is refused, so a Habitat Tree is never felled or pruned by a plan
+    /// made before it was marked. One PlanStateRevision bump; nothing biological changes.
     /// </summary>
     internal MultiAreaCommandResult MarkHabitat(MultiAreaFence fence, string areaId, string treeId)
     {

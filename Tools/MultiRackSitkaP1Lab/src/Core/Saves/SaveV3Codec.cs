@@ -189,6 +189,16 @@ internal static class SaveV3Codec
             encodedBlocks.Add(formCodec.BlockKey, new SaveV3Block(formCodec.CurrentBlockVersion, formCodec.Encode(root)));
         }
 
+        // Habitat Tree marks: written only when some tree is marked, so a save with none is byte-identical to one written
+        // before this block. A save the load would refuse is never written.
+        if (HabitatTreesFeatureBlockCodec.HasState(root))
+        {
+            if (!reg.TryGetCodec(SaveV3Format.HabitatTreesBlockKey, out var habitatCodec) || habitatCodec is null)
+                throw new P1Refusal("SaveRequiredBlockMissing", "habitatTrees codec is not registered");
+            HabitatTreesFeatureBlockCodec.RequireConsistent(root);
+            encodedBlocks.Add(habitatCodec.BlockKey, new SaveV3Block(habitatCodec.CurrentBlockVersion, habitatCodec.Encode(root)));
+        }
+
         string blocksJson = EncodeBlocksJson(encodedBlocks);
         string prefixWithoutChecksum = BuildPrefixWithoutChecksum(headerJson, payloadJson, blocksJson);
         string checksum = Sha256Hex(prefixWithoutChecksum);
@@ -312,6 +322,9 @@ internal static class SaveV3Codec
 
             decodedBlocks.Add(key, new SaveV3Block(blockVersion, rawDataJson));
         }
+
+        // Habitat Tree marks are checked once every block has restored its trees (and with the saved approved orders).
+        HabitatTreesFeatureBlockCodec.RequireConsistent(restoredBase, restored.SavedApproval);
 
         // Canonical byte equality over the entire v3 file BEFORE accepting checksum.
         string canonicalBlocks = EncodeBlocksJson(decodedBlocks);

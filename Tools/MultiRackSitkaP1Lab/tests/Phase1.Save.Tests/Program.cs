@@ -870,6 +870,8 @@ SenescenceSaveTests.Register();
 // ------------------------------------------------------------------ Custom woodland builder Part 2, Repair Cycle 1 (deer preset)
 CustomWoodlandSaveTests.Register(NewSlotDir);
 CustomWoodlandRepair2SaveTests.Register(NewSlotDir);
+// ------------------------------------------------------------------ Habitat Tree marks (Save v3 habitatTrees block)
+HabitatTreesSaveTests.Register(NewSlotDir);
 
 int exit;
 try

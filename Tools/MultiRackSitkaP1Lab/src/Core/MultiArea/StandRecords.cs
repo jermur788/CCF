@@ -1,8 +1,9 @@
 namespace SitkaP1.Core;
 
-// MULTI-2D-ENGINE-FOUNDATION-V1 R2/R5: session-only stand records. They live in the one commit root (so a reader never sees
-// a thinning without its baseline), but they are NEVER saved, hashed, put in a source token or read by the annual pipeline.
-// A Load starts a fresh record set from the loaded forest (see MultiAreaStandRecordsState.Start).
+// MULTI-2D-ENGINE-FOUNDATION-V1 R2/R5: stand records. They live in the one commit root (so a reader never sees a thinning
+// without its baseline), but they are never hashed, put in a source token or read by the annual pipeline. Baselines and
+// growth checkpoints are session-only: a Load starts a fresh set from the loaded forest (see MultiAreaStandRecordsState.Start).
+// Habitat Tree marks are the one saved part: Save v3 carries them in its habitatTrees block (Save v2 cannot carry them).
 
 /// <summary>Which moment a per-tree growth checkpoint describes.</summary>
 public enum TreeGrowthCheckpointKind
