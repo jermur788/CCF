@@ -287,6 +287,9 @@ f.onload = function () {
     then(300, function () {
       var m = st().marks;
       log(m.T07 === 'HabitatTree' && !q('toast').hidden && q('toast').textContent.indexOf('Habitat Trees are protected') >= 0, tag + ': Habitat Tree refuses Fell by click, same refusal toast, triangle kept');
+      // The toast has pointer-events: none, so compare boxes rather than hit-test it.
+      var tb = q('toast').getBoundingClientRect(), bb = q('bar').getBoundingClientRect();
+      log(tb.height > 0 && tb.bottom <= bb.top + 1, tag + ': refusal toast drawn above the hover bar, not under it');
       log(!m.T16 && q('paint-T16').childNodes.length === 0, tag + ': right-click cleared Tree 16');
       log(m.T14 === 'CropTree' && m.T19 === 'PendingFell' && !m.T22, tag + ': other marks unchanged');
       key('Escape');

@@ -824,7 +824,7 @@
       hint(state.spray ? sprayText(state.spray) + ' \u2014 aim at a trunk and left-click to spray.' : 'Spray can put away.');
       return;
     }
-    if (mark !== 'ClearMark') state.spray = mark;
+    if (mark !== 'ClearMark' && state.spray !== mark) { state.spray = mark; state.hint = null; }
     var cur = state.marks[id] || '';
     // The key of the tree's own mark takes it off again (toggle, spec 02 section 3.5).
     propose(id, mark !== 'ClearMark' && cur === mark ? 'ClearMark' : mark);
@@ -1009,6 +1009,8 @@
     if (state.hint) l1.appendChild(el('span', { 'class': 'hint', id: 'hint' }, state.hint));
     bar.appendChild(l1);
     bar.appendChild(l2);
+    // The bar can wrap to three lines at 1280x720; keep the toast just above it so the bar never covers a refusal.
+    if (!ts.hidden) ts.style.bottom = (parseFloat(window.getComputedStyle(bar).bottom) + bar.offsetHeight + 8) + 'px';
     // Welcome card
     byId('welcome').hidden = !state.welcome;
     renderPause();
