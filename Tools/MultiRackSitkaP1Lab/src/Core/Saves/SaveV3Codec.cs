@@ -420,9 +420,8 @@ internal static class SaveV3Codec
         if (recipe is not null)
             throw new P1Refusal("SaveInconsistent",
                 "this save names both a Forest Maker recipe and built-in stand '" + stand.StandId + "'; a save names exactly one");
-        string? experimentId = BuiltInStands.ExperimentIdFor(stand.StandId)
-            ?? throw new P1Refusal("SaveBuiltInStandUnknown",
-                "this save belongs to built-in stand '" + stand.StandId + "', which this build does not have; nothing is substituted");
+        // An unknown stand key is refused by the block decoder (SaveBuiltInStandUnknown); here it can only mismatch.
+        string? experimentId = BuiltInStands.ExperimentIdFor(stand.StandId);
         if (!string.Equals(experimentId, header.Genesis.ExperimentId, StringComparison.Ordinal))
             throw new P1Refusal("SaveInconsistent",
                 "built-in stand '" + stand.StandId + "' disagrees with the save header's experiment '" + header.Genesis.ExperimentId + "'");

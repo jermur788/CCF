@@ -872,6 +872,8 @@ CustomWoodlandSaveTests.Register(NewSlotDir);
 CustomWoodlandRepair2SaveTests.Register(NewSlotDir);
 // ------------------------------------------------------------------ Habitat Tree marks (Save v3 habitatTrees block)
 HabitatTreesSaveTests.Register(NewSlotDir);
+// ------------------------------------------------------------------ Built-in stands in Save v3 (builtInStand identity block)
+BuiltInHabitatSaveV3Tests.Register(NewSlotDir);
 
 int exit;
 try

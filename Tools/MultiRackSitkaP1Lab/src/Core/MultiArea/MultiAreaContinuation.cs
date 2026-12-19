@@ -972,10 +972,7 @@ internal sealed partial class MultiAreaContinuation
             if (models.IsEconomyEnabled || root.Economy is not null)
                 throw new P1Refusal("SaveEconomyRequiresV3",
                     "a built-in stand save cannot be loaded while Economy is on; switch Money Off on this stand, then load it");
-            var vector = Phase1RootMapping.VectorOf(models);
-            if (stand.Models != vector)
-                throw new P1Refusal("SaveModelMismatch", "this save was made with model vector " + stand.Models +
-                    " and cannot be loaded into a " + vector + " session; saves are never upgraded or migrated between models");
+            // The block's model vector equals the header's (checked on decode); the header must be exactly this session's.
             Phase1SaveCodec.RequireExpected(decoded.Envelope.Header, SaveExpectation());
         }
     }

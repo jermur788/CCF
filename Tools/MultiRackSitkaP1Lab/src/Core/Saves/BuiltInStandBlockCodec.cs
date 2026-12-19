@@ -38,7 +38,8 @@ internal static class BuiltInStands
 /// <c>blocks.genesisRecipe</c>. It changes no state; it says which built-in stand the file belongs to and under which model
 /// settings, so the load can require the matching open stand. A Forest Maker save never has this block, so its bytes are
 /// unchanged. Canonical data: <c>{"standId":"ma-1","models":{"adult":1,…,"species":1},"economyEnabled":false}</c>.
-/// Fail-closed: unknown stand, unsupported model vector, Economy on, wrong key order or any non-canonical spelling refuses.
+/// Fail-closed: unknown stand, unsupported model vector, wrong key order or any non-canonical spelling refuses here; Economy
+/// on, a recipe beside it, or disagreement with the header refuses in <see cref="SaveV3Codec"/>.
 /// </summary>
 internal sealed class BuiltInStandBlockCodec : IFeatureBlockCodec
 {
@@ -101,12 +102,10 @@ internal sealed class BuiltInStandBlockCodec : IFeatureBlockCodec
         if (!models.IsSupported)
             throw new P1Refusal("SaveModelUnsupported", "the built-in stand save names model vector " + models + ", which the engine does not accept");
 
+        // Economy on is refused by SaveV3Codec with the header checks, which every decode and encode runs.
         bool economyEnabled = map["economyEnabled"] is JBool flag
             ? flag.Value
             : throw new P1Refusal("SchemaInvalid", "blocks.builtInStand.data.economyEnabled must be a boolean");
-        if (economyEnabled)
-            throw new P1Refusal("SaveEconomyRequiresV3",
-                "built-in stands cannot be saved or loaded with Economy on; Economy needs a Forest Maker woodland");
 
         var identity = new BuiltInStandIdentity(standId, models, economyEnabled);
         if (!string.Equals(EncodeIdentity(identity), canonicalBlockJson, StringComparison.Ordinal))

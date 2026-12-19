@@ -108,8 +108,9 @@ internal static class BirchAlderSaveTests
             var session = new MultiAreaContinuation(mixedExp, MultiAreaModelSelection.Phase2, null, null, mixedP2);
             Advance(session);
             var v = session.ReadView();
-            var (schema, bytes) = session.CaptureSaveBytes(FenceOf(v), "v2 mixed", 1);
-            T.Eq(2, schema, "built-in stand saves as Version 2");
+            // An old Version 2 file, as built-in stands wrote before they moved to Save v3.
+            var bytes = Phase1SaveCodec.Encode(session.CaptureSave(FenceOf(v), "v2 mixed", 1));
+            T.Eq(2, SaveV3Codec.DecodeAny(bytes).SchemaVersion, "the old built-in file is Version 2");
             string slotDir = newSlotDir();
             var slots = new SaveV3Slots(new Phase1SaveSlots(slotDir));
             slots.Save("v2-mixed", bytes, replaceExisting: false);
