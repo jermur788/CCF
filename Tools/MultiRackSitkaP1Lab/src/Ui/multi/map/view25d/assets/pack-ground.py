@@ -21,7 +21,8 @@ What it embeds (one block, decoded once per page with atob / Image; no fetch, no
 Cones and twigs are not embedded (sub-pixel at stand scale; see NOT_EMBEDDED).
 
 Usage (WSL/Linux python3):
-  python3 -I pack-ground.py --exports <workshop>/Sitka-Ground-Litter-20261203/exports
+  python3 -I pack-ground.py --exports "$CCF_WORKSHOP_DIR/Sitka-Ground-Litter-20261203/exports"
+  (provenance records the folder as <asset-workshop>/..., never the local path)
   python3 -I pack-ground.py --exports <dir> --check     # verify geometry.js / ground-provenance.json are reproducible
 """
 import argparse
@@ -404,7 +405,7 @@ def main():
         'command': 'python3 -I Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-ground.py --exports <Sitka-Ground-Litter-20261203/exports>',
         'source': {
             'pack': 'Sitka-Ground-Litter-20261203 (owner asset workshop; extraction rack approved 2026-12-04, sheets 06 / 07)',
-            'exportsPath': 'C:\\Users\\hp\\CCF-Asset-Workshop\\Sitka-Ground-Litter-20261203\\exports (owner workstation)',
+            'exportsPath': '<asset-workshop>/Sitka-Ground-Litter-20261203/exports',
             'inputs': {k: v for k, v in sorted(INPUTS.items())},
             'inputBytes': source_bytes,
             'licenceNote': 'Original procedural work generated in Blender 4.5.17 LTS + numpy by the workshop scripts; no '

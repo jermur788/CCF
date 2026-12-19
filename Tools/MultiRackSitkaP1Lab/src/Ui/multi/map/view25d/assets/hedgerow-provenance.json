@@ -238,7 +238,7 @@
       "textures/hawthorn_foliage_albedo.png": "1ce1664366b5d7a6be8d8c513ee6e198c7950ae804552af8a8316f076dae8327"
     },
     "workshop": "Native-Hedgerow-Trees-20261206 (owner asset workshop; Hawthorn Pass 2 OWNER APPROVED + LOCKED 2026-12-08; read-only input)",
-    "workshopPath": "/media/jer/Videos/ZX20-Backup-20261207/data/CCF-Asset-Workshop/Native-Hedgerow-Trees-20261206"
+    "workshopPath": "<asset-workshop>/Native-Hedgerow-Trees-20261206"
   },
   "zlib": "1.3"
 }

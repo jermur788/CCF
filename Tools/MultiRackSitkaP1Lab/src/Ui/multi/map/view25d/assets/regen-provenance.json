@@ -491,7 +491,7 @@
   "python": "3.12.3",
   "source": {
     "ecologyBoundary": "Art assets only. No growth, survival, browsing, shelter life, cover or competition rule is implied; the CCF engine supplies sapling heights, positions, shelter state and undergrowth placement.",
-    "exportsPath": "/media/jer/ZX20/CCF-Asset-Workshop/Regen-Shelters-Undergrowth-20261204/exports",
+    "exportsPath": "<asset-workshop>/Regen-Shelters-Undergrowth-20261204/exports",
     "glbSha256": {
       "glb/sapling_beech.glb": "79a6e8cc361d43ebe5af5904407b59ad1cb34a9fb2ded8799572bc709e02c618",
       "glb/sapling_oak.glb": "be287b1b5b16a70a6c40c55e8191ace8ef9ac65fdc28564e54fe522df46eb82f",

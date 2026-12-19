@@ -465,7 +465,7 @@
   "python": "3.12.3",
   "source": {
     "ecologyBoundary": "Visual assets only. Shapes, decay looks and brash colours are art approximations; decay-stage timing, brash browning rate, snag fall and log decay rules belong to the forestry engine, not to these files.",
-    "exportsPath": "/media/jer/ZX20/CCF-Asset-Workshop/Deadwood-Stumps-Brash-20261204/exports",
+    "exportsPath": "<asset-workshop>/Deadwood-Stumps-Brash-20261204/exports",
     "glbSha256": {
       "glb/brash_patch_conifer_01.glb": "a3252d8d6cb218aff86f1a9de93a1d95f9d8841c275d86652ecd949b56057732",
       "glb/brash_patch_conifer_02.glb": "a6e37a23d2ed6f2c8e2578e827acf0396faac369e79a1f31a9bd365e375f1373",

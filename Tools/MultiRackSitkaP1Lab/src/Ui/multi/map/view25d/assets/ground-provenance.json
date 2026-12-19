@@ -161,7 +161,7 @@
   },
   "scatterCalibration": "Per-prop densities are visual calibration from workshop render 01u (not measured, not simulated).",
   "source": {
-    "exportsPath": "C:\\Users\\hp\\CCF-Asset-Workshop\\Sitka-Ground-Litter-20261203\\exports (owner workstation)",
+    "exportsPath": "<asset-workshop>/Sitka-Ground-Litter-20261203/exports",
     "inputBytes": {
       "asset-manifest.json": 29822,
       "glb/sitka_extraction_rack_strip.glb": 6153200,

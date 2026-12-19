@@ -208,7 +208,7 @@
       "no path-road junction, end caps or footbridge ramp/step pieces",
       "interior variation fixed per GLB (repeats every 4 m)"
     ],
-    "exportsPath": "/media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/exports",
+    "exportsPath": "<asset-workshop>/Paths-And-Road-20261204/exports",
     "glbSha256": {
       "glb/forest_road_bend_30deg.glb": "16c02b29a273e4a625769e3ab4ecc57224f2125152c7bc0d0c126eb0414ea224",
       "glb/forest_road_straight_4m.glb": "f12205841f78ece857b918417db15f97a394763ea8c80f6355ff3bac962e2a87",
@@ -256,7 +256,7 @@
         "rock_ground_02",
         "rocky_trail"
       ],
-      "reference": "/media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/reports/PROVENANCE-AND-LICENCES.md"
+      "reference": "<asset-workshop>/Paths-And-Road-20261204/reports/PROVENANCE-AND-LICENCES.md"
     }
   },
   "zlib": "1.3"
