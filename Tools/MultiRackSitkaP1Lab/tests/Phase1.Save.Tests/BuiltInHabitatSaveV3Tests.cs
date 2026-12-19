@@ -235,6 +235,12 @@ internal static class BuiltInHabitatSaveV3Tests
             byte[] both = Reseal(ValidMa1Save(), body => ReplaceOnce(body, block,
                 block + ",\"genesisRecipe\":{\"blockVersion\":1,\"data\":" + recipeData + "}"));
             RefusedLiveUnchanged(live, "SaveInconsistent", () => live.RestoreBuiltInV3(FenceOf(live), SaveV3Codec.Decode(both)), "names both");
+            // Even a decoded save built by hand with both identities is refused by the load, live unchanged.
+            var handBuilt = SaveV3Codec.Decode(ValidMa1Save()) with
+            {
+                GenesisRecipe = SaveV3Codec.Decode(starter.CaptureSaveBytes(FenceOf(starter), "recipe", 1).Bytes).GenesisRecipe,
+            };
+            RefusedLiveUnchanged(live, "SaveInconsistent", () => live.RestoreBuiltInV3(FenceOf(live), handBuilt), "both");
             // The encoder never writes such a file either.
             var capture = starter.CaptureSave(FenceOf(starter), "both", 1);
             RefusedLiveUnchanged(starter, "SaveInconsistent", () => SaveV3Codec.Encode(capture, Root(starter), null,
@@ -249,6 +255,11 @@ internal static class BuiltInHabitatSaveV3Tests
             RefusedLiveUnchanged(mixed, "SaveBuiltInStandMismatch", () => mixed.RestoreBuiltInV3(FenceOf(mixed), decoded));
             var forestMaker = ForestMakerStarterWithHabitat();
             RefusedLiveUnchanged(forestMaker, "SaveBuiltInStandMismatch", () => forestMaker.RestoreBuiltInV3(FenceOf(forestMaker), decoded));
+            // A known stand key that is not the stand in the file's own header is refused on decode.
+            byte[] otherStand = Reseal(ValidMa1Save(), body => ReplaceOnce(body, BuiltInBlock(IdentityJson("ma-1")),
+                BuiltInBlock(IdentityJson(MultiAreaDemoExperiments.Ma1MixedKey))));
+            RefusedLiveUnchanged(mixed, "SaveInconsistent", () => mixed.RestoreBuiltInV3(FenceOf(mixed), SaveV3Codec.Decode(otherStand)),
+                "disagrees with the save header's experiment");
             // The slot list's check gives the same answer without loading.
             T.Refuses("SaveBuiltInStandMismatch", () => mixed.RequireBuiltInV3Loadable(decoded));
             var live = LiveMa1WithMark();
