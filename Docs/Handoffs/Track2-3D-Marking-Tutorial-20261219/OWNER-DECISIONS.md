@@ -140,6 +140,34 @@ optional Stage 5 3D step."
 - **These numbers are gameplay calibration approved by the owner, not a forestry rule.** Tutorial copy must not present
   "two competitors per Crop Tree" or any of these counts as a silvicultural standard.
 
+### Decision 4 follow-up — completion gate now requires 2 competitors (2026-12-19)
+
+**Mismatch found:** the step-8 objective card targeted 2 competitors (`Competitors marked: n/2`), but spec 01's completion gate
+`rackMarksSinceBaseline{ ..., rivals: 1 }`, spec 02's objective `completeAt.PendingFell: 1` and the prototype all completed the
+step with 1. A player could finish the step while the card still read `1/2`.
+
+**Owner's words (2026-12-19):** "Go with requiring 2 competitors so the 3D progress card and the completion check in
+`specs/interactive-3d-marking-tutorial-v1/01-product-design-and-tutorial-flow.md` agree (matching Decision 4: 1 Crop Tree,
+1 Habitat Tree, and 2 competitors). Have a writer update Spec 01 (and the matching check note in `OWNER-DECISIONS.md` if
+referenced) in fast mode on Opus 5.5, run a quick verification check, and push to `docs/track2-3d-marking-tutorial-spec-20261219`
+— then close out Track 2 specs cleanly so the branch is ready once the weekend itch.io build ships."
+
+**Resolution:** the gate and the card now both require **1 Crop Tree, 1 Habitat Tree and 2 competitors**. The bullet above
+("The gate's minimums and the displayed targets are unchanged by this decision") is superseded for the competitor minimum: it
+is now 2, not 1. The predicate is otherwise unchanged (in Rack 1, newly pending Fells since the step began, any source).
+
+**Lines changed:** spec 01 Flow A item 3 ("1–2" → "2" crown rivals), Step 8 Field Notes and Overhead copy ("one or two" →
+"two"), Step 8 gate (`rivals: 1` → `rivals: 2`; "at least 1 newly pending Fell" → "at least 2 newly pending Fells"), example
+receipt ("3 marks" → "4 marks"); spec 02 objective `completeAt.PendingFell` 1 → 2 and the single-proposal reply example
+`complete: true` → `false`; spec 04 playthrough steps 7, 8 and 10 and the Lane D `walk-mark` assertion; prototype gate
+(`PendingFell >= 1` → `>= 2` in both counters) and copy, with harness checks that 1 competitor does not complete the step.
+
+**Open note for Lane D (not a new rule):** the gate counts any newly pending Fell in Rack 1, so it can always reach 2 while the
+rack has two unmarked trees the engine accepts for Fell; it does not require the Fells to appear in `rivalsOf`. The copy,
+though, asks for "two of its rivals". Spec 01 has no rule for a Crop Tree that the engine ranks with fewer than 2 competitors
+(spec 02 `rivalsOf` lists up to the top 5). Lane D checks on live Rack 1 data whether every plausible Crop candidate has at
+least 2 `rivalsOf` entries and reports the result; if one does not, the owner decides the copy or rule. This is unverified.
+
 ## Decision 5 — "Minor sweep" stand-in model
 
 **Owner's words:** "Decision 5 — \"Minor sweep\" stand-in model: Accept falling back to the closest clean tree model for
@@ -231,3 +259,6 @@ in the lane handoff, not silently re-pointed.
 
 This file records decisions. No Unity, dotnet, test suite, launcher or browser was run for it. The only check run was the
 `git grep -c` count in Decision 2.
+
+For the Decision 4 follow-up, the only check run was the prototype smoke harness in headless Edge (229 PASS, 0 FAIL, ERRORS
+none). Synthetic browser events only; no Unity, dotnet, repository test suite, launcher or physical mouse.
