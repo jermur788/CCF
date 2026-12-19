@@ -198,12 +198,15 @@ const scenarios = {
     await sleep(500);
     await g.shot('title-loading');
     same(loading.lines.map(line => line.text), ['The', 'Continuous', 'Cover', 'Forester']);
-    for (let i = 1; i < 4; i++) {
-      ok(loading.lines[i].left - loading.lines[i - 1].left > g.width * 0.04, loading.lines[i].text + ' starts clearly further right');
-      ok(loading.lines[i].top > loading.lines[i - 1].top, loading.lines[i].text + ' is on a lower line');
+    // THE has a small inset. The 4.2% staircase starts at Continuous.
+    const offsets = [0.113, 0.11, 0.152, 0.1955];
+    for (const [i, line] of loading.lines.entries()) {
+      ok(Math.abs(line.left - g.width * offsets[i]) < 2, line.text + ' starts at its intended position');
+      if (i) ok(line.top > loading.lines[i - 1].top, line.text + ' is on a lower line');
     }
     const last = loading.lines[3];
-    ok(Math.abs(loading.label.left - last.left) < 2 && Math.abs(loading.bar.left - last.left) < 2, 'label and bar start on FORESTER');
+    const labelLeft = last.left + g.width * 0.0015;
+    ok(Math.abs(loading.label.left - labelLeft) < 2 && Math.abs(loading.bar.left - labelLeft) < 2, 'label and bar align under FORESTER');
     ok(loading.label.top >= last.bottom && loading.label.top - last.bottom < g.height * 0.06, 'label straight under FORESTER');
     ok(loading.bar.top >= loading.label.bottom && loading.bar.bottom < loading.next.top && loading.bar.right < loading.next.left);
     ok(loading.lines.every(line => line.left >= 0 && line.right < g.width && line.top >= 0), 'nothing clipped');
