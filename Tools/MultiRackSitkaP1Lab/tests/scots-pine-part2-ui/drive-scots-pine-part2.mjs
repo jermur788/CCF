@@ -97,6 +97,9 @@ async function runMainPhase(cdp) {
   check(sp.timber.sawlogEurPerTonne === 68 && sp.timber.smallRoundwoodEurPerTonne === 45 &&
     sp.timber.pulpChipEurPerTonne === 38 && sp.timber.greenDensityTPerM3 === 1.02, 'SP2-UI-13 pine grade prices and green density');
   check(!sp.site.habitatCaution && sp.pineDeadwood === 0, 'SP2-UI-14 no bog caution or initial pine deadwood');
+  // Compare finished scenes. The mounting screen has its own temporary listener.
+  await waitFor(cdp, `(async () => { const d = ${DIAG}; return d?.assets?.ready &&
+    !document.querySelector('.view25d-veil') && document.getElementById('opening-veil').hidden; })()`, 'settled pine stand');
   const listenersBefore = await listenerCount(cdp);
   let slowest = 0;
   for (const lens of ['regeneration', 'woodland', 'regeneration', 'woodland']) {
