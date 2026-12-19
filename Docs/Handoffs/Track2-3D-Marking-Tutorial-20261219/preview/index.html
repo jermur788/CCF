@@ -6,6 +6,9 @@
 <title>PROTOTYPE MOCK - Track 2 3D Tree Marking storyboard (not the game)</title>
 <style>
   * { box-sizing: border-box; }
+  /* Author rules such as .modal { display: flex } beat the browser's own [hidden] rule, so restate it here.
+     Every dialog, card, toast and the reticle is shown and hidden through the hidden attribute. */
+  [hidden] { display: none !important; }
   html, body { margin: 0; height: 100%; background: #0b0f0d; color: #e7ece8;
     font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
   button { font: inherit; cursor: pointer; }
