@@ -1,14 +1,21 @@
 <!DOCTYPE html>
 <!-- Smoke harness for the storyboard prototype (index.html in this folder). Not shipped, not game code.
-     Run headless from this folder, e.g.: msedge --headless --allow-file-access-from-files --virtual-time-budget=15000 --dump-dom <file URL of this page>
-     Prints RESULTS ... END into the page; every line should read PASS and ERRORS: none. -->
+     Run headless from this folder, e.g.: msedge --headless=new --allow-file-access-from-files --virtual-time-budget=20000 --dump-dom <file URL of this page>
+     Prints RESULTS ... END into the page; every line should read PASS and ERRORS: none.
+     Besides the page state, it checks what is drawn and what the mouse can reach: the computed display of every dialog in each
+     state, and document.elementFromPoint at the centre of the buttons a player must click. -->
 <html><head><meta charset="utf-8"><title>harness</title></head><body>
 <pre id="out">RUNNING</pre>
 <iframe id="f" style="width:1600px;height:1000px"></iframe>
 <script>
 var out = [], errors = [];
+var MODALS = ['openDlg', 'noDesk', 'briefing', 'welcome', 'pause'];
 function log(ok, msg) { out.push((ok ? 'PASS ' : 'FAIL ') + msg); }
-function done() { document.getElementById('out').textContent = 'RESULTS\n' + out.join('\n') + '\nERRORS: ' + (errors.length ? errors.join(' | ') : 'none') + '\nEND'; }
+function done() {
+  var fails = out.filter(function (l) { return l.indexOf('FAIL') === 0; }).length;
+  document.getElementById('out').textContent = 'RESULTS\n' + out.join('\n') + '\nTOTAL ' + (out.length - fails) + ' PASS, ' + fails +
+    ' FAIL\nERRORS: ' + (errors.length ? errors.join(' | ') : 'none') + '\nEND';
+}
 var f = document.getElementById('f');
 f.onload = function () {
   var w = f.contentWindow, d = w.document;
@@ -16,21 +23,56 @@ f.onload = function () {
   var S = w.__ccfStoryboard;
   function st() { return S.state(); }
   function q(id) { return d.getElementById(id); }
+  function drawn(e) { var cs = w.getComputedStyle(e); return cs.display !== 'none' && cs.visibility !== 'hidden'; }
+  // Exactly the dialogs in `shown` are drawn; every other dialog has display none (not just the hidden property).
+  function expectModals(tag, shown) {
+    var bad = [];
+    MODALS.forEach(function (id) {
+      var want = shown.indexOf(id) >= 0, e = q(id);
+      if (drawn(e) !== want || e.hidden === want) bad.push('#' + id + ' hidden=' + e.hidden + ' display=' + w.getComputedStyle(e).display);
+    });
+    log(!bad.length, tag + ': dialogs drawn = [' + shown.join(', ') + '] only' + (bad.length ? ' -- wrong: ' + bad.join('; ') : ''));
+  }
+  // The topmost element at the centre of `el` is `el` or one of its children, so a mouse click lands on it.
+  function expectClickable(tag, el, label) {
+    if (!el) { log(false, tag + ': ' + label + ' exists'); return; }
+    var r = el.getBoundingClientRect();
+    var x = r.left + r.width / 2, y = r.top + r.height / 2;
+    var inView = r.width > 0 && r.height > 0 && x >= 0 && y >= 0 && x <= w.innerWidth && y <= w.innerHeight;
+    var hit = inView ? d.elementFromPoint(x, y) : null;
+    var owner = hit ? (hit.closest('[id]') || hit) : null;
+    log(inView && !!hit && (hit === el || el.contains(hit)), tag + ': mouse reaches ' + label +
+      (inView ? (hit === el || (hit && el.contains(hit)) ? '' : ' -- topmost is ' + (hit ? hit.tagName + ' in #' + owner.id : 'nothing')) : ' -- not in view'));
+  }
+  function buttonByText(root, text) {
+    return Array.prototype.filter.call(root.querySelectorAll('button'), function (b) { return b.textContent === text; })[0];
+  }
   var steps = [];
   function then(ms, fn) { steps.push([ms, fn]); }
+
+  // ---------- Flow A, desktop available
   then(50, function () {
     log(!!S, 'storyboard loaded');
     log(q('side').textContent.indexOf('Mark Rack 1 at Eye Level') >= 0, 'Flow A Management card shows walk-mark step');
     log(q('chrome').textContent.indexOf('PROTOTYPE MOCK') >= 0 && q('frame').textContent.indexOf('PROTOTYPE MOCK') >= 0, 'mock labels visible');
+    expectModals('Flow A first load', []);
+    expectClickable('Flow A first load', q('walkBtn'), 'Walk This Rack in 3D');
+    expectClickable('Flow A first load', q('planBtn'), 'Work Plan');
     q('walkBtn').click();
+    expectModals('opening', ['openDlg']);
+    expectClickable('opening', q('openCancel'), 'Cancel');
   });
   then(1500, function () {
     log(st().screen === 'walk', 'walk screen opened');
     log(q('scene').querySelectorAll('g.tree').length === 8, '8 interactive trees drawn');
     log(!q('welcome').hidden, 'welcome card shown');
+    expectModals('walk welcome', ['welcome']);
+    expectClickable('walk welcome', q('welStart'), 'Start Walking');
     q('welStart').click();
+    expectModals('walk after Start Walking', []);
     S.setAim('T14');
     log(q('bar').textContent.indexOf('Straight bole') >= 0 && q('bar').textContent.indexOf('[C]') >= 0, 'hover bar line 1 traits + line 2 keys');
+    expectClickable('walk after Start Walking', q('bar').querySelector('button.key'), 'hover bar key [C]');
     d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'c', bubbles: true }));
   });
   then(400, function () {
@@ -45,7 +87,7 @@ f.onload = function () {
   });
   then(400, function () {
     log(st().marks.T07 === 'HabitatTree', 'X on Habitat Tree refused (mark kept)');
-    log(!q('toast').hidden && q('toast').textContent.indexOf('Habitat Trees are protected') >= 0, 'refusal toast shown');
+    log(!q('toast').hidden && drawn(q('toast')) && q('toast').textContent.indexOf('Habitat Trees are protected') >= 0, 'refusal toast shown');
     S.setAim('T19');
     d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'x', bubbles: true }));
   });
@@ -67,23 +109,58 @@ f.onload = function () {
   then(400, function () {
     d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     log(!q('pause').hidden, 'Esc opens pause card');
-    S.returnToManagement();
+    expectModals('walk paused', ['pause']);
+    var ret = buttonByText(q('pause'), 'Return to Management');
+    expectClickable('walk paused', ret, 'Return to Management');
+    ret.click();
     log(st().screen === 'mgmt' && st().step === 'walk-review', 'return advances tutorial to walk-review');
+    expectModals('Management after Return', []);
     var plan = q('plan');
-    log(!plan.hidden && plan.textContent.indexOf('awaiting your approval') >= 0 && plan.textContent.indexOf('Tree 19') >= 0 && plan.textContent.indexOf('Tree 14') >= 0 && plan.textContent.indexOf('Tree 7') >= 0, 'Work Plan lists staged marks awaiting approval');
+    log(!plan.hidden && drawn(plan) && plan.textContent.indexOf('awaiting your approval') >= 0 && plan.textContent.indexOf('Tree 19') >= 0 && plan.textContent.indexOf('Tree 14') >= 0 && plan.textContent.indexOf('Tree 7') >= 0, 'Work Plan lists staged marks awaiting approval');
     log(q('receipt').textContent.indexOf('3 marks staged') >= 0, 'receipt counts 3 net marks');
+    expectClickable('Management after Return', buttonByText(plan, 'Approve'), 'Approve');
+    expectClickable('Management after Return', q('walkBtn'), 'Walk This Rack in 3D');
     q('res720').click();
     log(q('frame').className === 'r720', '1280x720 viewport toggle');
+    expectModals('Management after Return, 1280x720', []);
+    expectClickable('Management after Return, 1280x720', buttonByText(q('plan'), 'Approve'), 'Approve');
     q('res1080').click();
+
+    // ---------- No desktop app
     q('desktop').click();
     log(st().desktop === false, 'desktop checkbox off');
     q('restart').click();
+    expectModals('restart', []);
     q('walkBtn').click();
     log(!q('noDesk').hidden, 'no desktop app -> fallback dialog');
+    expectModals('no desktop app', ['noDesk']);
+    expectClickable('no desktop app', q('noDeskMark'), 'Mark in Overhead');
     q('noDeskMark').click();
+    expectModals('after Mark in Overhead', []);
     log(q('side').textContent.indexOf('Overhead marking') >= 0, '2D overhead marking route shown');
+
+    // ---------- Flow B, desktop available
+    q('desktop').click();
+    log(st().desktop === true, 'desktop checkbox back on');
     q('flowB').click();
     log(st().flow === 'B' && !q('briefing').hidden, 'Flow B shows briefing');
+    expectModals('Flow B first load', ['briefing']);
+    expectClickable('Flow B first load', q('beginBtn'), 'Begin Scenario 1');
+    q('beginBtn').click();
+    expectModals('Flow B opening', ['openDlg']);
+  });
+  then(1500, function () {
+    log(st().screen === 'walk', 'Flow B walk screen opened');
+    expectModals('Flow B walk welcome', ['welcome']);
+    expectClickable('Flow B walk welcome', q('welStart'), 'Start Walking');
+    q('welStart').click();
+    expectModals('Flow B walk after Start Walking', []);
+    S.setAim('T14');
+    expectClickable('Flow B walk after Start Walking', q('bar').querySelector('button.key'), 'hover bar key [C]');
+    S.returnToManagement();
+    log(st().screen === 'mgmt' && st().step === 'b-review', 'Flow B return advances to b-review');
+    expectModals('Flow B Management after Return', []);
+    expectClickable('Flow B Management after Return', buttonByText(q('plan'), 'Approve'), 'Approve');
   });
   var i = 0;
   function run() { if (i >= steps.length) { done(); return; } var s = steps[i++]; setTimeout(function () { try { s[1](); } catch (e) { errors.push('harness: ' + e.message); } run(); }, s[0]); }
