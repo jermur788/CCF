@@ -276,7 +276,7 @@ async function waitIdle(cdp) {
 // Guide me: starter woodland created through the real dialog path (T-07/T-08 check).
 async function groupGuidedSmoke(cdp, audit) {
   await openStartMenu(cdp);
-  await click(cdp, '#start-guided');
+  await beginGuided(cdp);
   await waitFor(cdp, `document.getElementById('year-value').textContent === '0'`, 'year 0', 40000);
   await waitFor(cdp, `Boolean(document.querySelector('#view25d-host canvas')) && !document.getElementById('woodland-dialog').open && !document.documentElement.classList.contains('busy')`, 'starter stand ready', 60000);
   const p = await viewOf(cdp);
@@ -301,7 +301,7 @@ const menuChoices = (cdp) => evaluate(cdp, `['start-guided', 'woodland-open', 's
 // The painted introduction (if it is showing) is walked to its Begin, which opens the Starting Menu.
 async function openStartMenu(cdp) {
   await waitFor(cdp, "document.getElementById('intro-screen').open || !document.getElementById('start-menu').hidden", 'introduction or Starting Menu');
-  for (const [page, btn] of [[0, 'next'], [1, 'next'], [2, 'next'], [3, 'begin']]) { // Continue on the opening title first
+  for (const [page, btn] of [[0, 'next'], [1, 'next'], [2, 'begin']]) { // Continue on the opening title first
     if (!(await evaluate(cdp, "document.getElementById('intro-screen').open"))) break;
     await click(cdp, '#intro-screen [data-intro-page="' + page + '"] [data-intro-' + btn + ']');
     await sleep(300);
@@ -356,11 +356,11 @@ async function openDetailsDialog(cdp) {
   await click(cdp, '#details-open');
   await waitFor(cdp, "document.getElementById('details-dialog').open", 'Woodland details dialog');
 }
-const stepIdOf = (cdp) => evaluate(cdp, `document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') || null`);
+const stepIdOf = (cdp) => evaluate(cdp, `document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') || null`);
 const selectedTree = (cdp) => evaluate(cdp, `import(new URL('multi/store.js', location.href)).then((m) => m.selectedId())`);
 
 async function waitStep(cdp, stepId, timeoutMs = 30000) {
-  await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') === ${S(stepId)}`, 'tutorial step ' + stepId, timeoutMs);
+  await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === ${S(stepId)}`, 'tutorial step ' + stepId, timeoutMs);
 }
 
 // UI Redesign Slice 2: Learn is the top-bar button (the panel's Learn view sits behind its More tab).
@@ -525,15 +525,21 @@ async function group1(cdp, audit) {
   await click(cdp, '#tutorial-reset-do');
   await reload(cdp);
   await openStartMenu(cdp);
-  await click(cdp, '#start-guided');
+  await beginGuided(cdp);
   await waitFor(cdp, `document.getElementById('woodland-dialog').open && !document.getElementById('woodland-confirm-box').hidden`, 'discard confirmation', 20000);
   check(await evaluate(cdp, "document.getElementById('woodland-confirm-cancel').getBoundingClientRect().width > 0"), 'R08 Guide me with unsaved progress shows the existing discard confirmation');
   await click(cdp, '#woodland-confirm-cancel');
   await click(cdp, '#woodland-cancel');
   await leaveMenu(cdp);
+  await waitFor(cdp, "document.getElementById('opening-veil').hidden && !document.querySelector('.view25d-veil')", 'existing woodland restored', 60000);
   const declined = (await viewOf(cdp)).view;
   check(declined.sessionId === after.sessionId && declined.source.ecologicalYear === after.source.ecologicalYear,
     'R08 declining the discard leaves the active woodland untouched');
+  await waitFor(cdp, `(() => {
+    const button = document.getElementById('learn-open');
+    const r = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  })()`, 'Learn reachable after closing the discard dialog');
   await openLearn(cdp);
   if ((await progressOf(cdp))?.activeLessonId !== '01-reading-releasing') {
     await click(cdp, '[data-tutorial-start="01-reading-releasing"]');
@@ -612,7 +618,7 @@ async function rackRuler(cdp, rack) {
 
 async function group2(cdp, audit) {
   await openStartMenu(cdp);
-  await click(cdp, '#start-guided');
+  await beginGuided(cdp);
   await waitIdle(cdp);
   const p = await viewOf(cdp);
   const [rack1, rack2] = p.view.areas;
@@ -706,7 +712,7 @@ const escapeLayers = (cdp) => evaluate(cdp, `({
 
 const CHAPTER = '01-reading-releasing';
 const CHAPTER_STEPS = ['camera', 'observe', 'trees', 'crop', 'competitors', 'mark', 'habitat',
-  'rack1-framework', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse'];
+  'rack1-framework', 'rack2-thinning', 'prune', 'thinning-execute', 'advance1', 'growthResponse'];
 
 const chapter = (cdp) => progressOf(cdp).then((p) => p?.lessons?.[CHAPTER]);
 const storedStep = (cdp) => chapter(cdp).then((entry) => entry?.activeStepId);
@@ -753,16 +759,15 @@ async function treeFold(cdp) {
   })()`);
 }
 
-// UI Redesign Slice 2: the painted introduction's Begin opens the Starting Menu, whose main button starts the guided tutorial.
-async function openGuided(cdp) {
-  await waitFor(cdp, "document.getElementById('intro-screen').open || !document.getElementById('start-menu').hidden", 'introduction or Starting Menu');
-  for (const [page, btn] of [[0, 'next'], [1, 'next'], [2, 'next'], [3, 'begin']]) { // Continue on the opening title first
-    if (!(await evaluate(cdp, "document.getElementById('intro-screen').open"))) break;
-    await click(cdp, '#intro-screen [data-intro-page="' + page + '"] [data-intro-' + btn + ']');
-    await sleep(300);
-  }
-  await waitFor(cdp, "!document.getElementById('start-menu').hidden", 'Starting Menu');
+async function beginGuided(cdp) {
   await click(cdp, '#start-guided');
+  await click(cdp, '[data-briefing-begin]');
+  await waitFor(cdp, "document.getElementById('woodland-dialog').open || (document.getElementById('opening-veil').hidden && !document.querySelector('.view25d-veil'))", 'briefing finished', 60000);
+}
+
+async function openGuided(cdp) {
+  await openStartMenu(cdp);
+  await beginGuided(cdp);
   await waitIdle(cdp);
   await waitFor(cdp, `Boolean(document.querySelector('#view25d-host canvas'))`, '2.5D stand canvas', 60000);
   await waitStep(cdp, 'camera');
@@ -1044,7 +1049,7 @@ async function group3(cdp, audit) {
   await showHow(cdp, 'competitors');
   await evaluate(cdp, 'window.releaseTutorialCompetition?.()');
   // If Show me how cleared or skipped the held read, re-clicking the focal tree ensures the live competition report arrives cleanly.
-  const reachedMark = await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') === 'mark'`, 'tutorial step mark', 8000).catch(() => false);
+  const reachedMark = await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === 'mark'`, 'tutorial step mark', 8000).catch(() => false);
   if (!reachedMark) {
     await clickCrown(cdp, focal);
     await waitStep(cdp, 'mark', 20000);
@@ -1069,6 +1074,8 @@ async function group3(cdp, audit) {
   await click(cdp, '#extend-tab');
   await waitFor(cdp, `import(new URL('multi/store.js', location.href)).then((m) => m.state.extendTreatment?.preview && !m.state.extendTreatment.pending) && !document.getElementById('extend-accept').disabled`, 'Extend preview ready', 45000);
   await click(cdp, '#extend-accept');
+  await waitStep(cdp, 'prune', 30000);
+  await continueStep(cdp, 'prune');
   await waitStep(cdp, 'thinning-execute', 30000);
   await approveAndExecute(cdp);
   await waitStep(cdp, 'advance1', 25000);
@@ -1087,7 +1094,7 @@ async function group3(cdp, audit) {
   await waitFor(cdp, `Boolean(document.querySelector('#learn-step .tutorial-complete'))`, 'Stage 1 completion card', 20000);
   const complete = await chapter(cdp);
   check(complete.completed && JSON.stringify(complete.completedStepIds) === JSON.stringify(CHAPTER_STEPS),
-    'R20 completed Stage 1 through all 12 Wave 4 steps', complete.completedStepIds);
+    'R20 completed Stage 1 through all 13 steps', complete.completedStepIds);
   await click(cdp, '#history-open');
   await waitFor(cdp, "document.querySelector('#history-year-list [data-history-year]')", 'recorded history');
   const firstYear = '#history-year-list [data-history-year="0"]';
@@ -1358,7 +1365,7 @@ async function group4(cdp, audit) {
   await click(cdp, '#tutorial-reset-do');
   await reload(cdp);
   await openStartMenu(cdp);
-  await click(cdp, '#start-guided');
+  await beginGuided(cdp);
   await waitFor(cdp, "document.getElementById('woodland-dialog').open && !document.getElementById('woodland-confirm-box').hidden", 'guided discard');
   await click(cdp, '#woodland-confirm-discard');
   await waitIdle(cdp);
