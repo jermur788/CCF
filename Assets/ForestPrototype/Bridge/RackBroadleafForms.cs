@@ -15,12 +15,13 @@ internal static class RackBroadleafForms
         ("CropA", 30), ("CropB", 25), ("Forked", 17), ("Swept", 16), ("Wolf", 12) };
 
     // An unmarked stem only takes a form whose trunk, scaled to this stem, can
-    // carry a later Crop, Fell or Habitat band at least this high. A wolf oak's
-    // trunk ends just under its low crown, so an oak below about 8.5 m cannot
-    // be a wolf (natural regeneration joins the walk at about 3.5 m) and takes
-    // the next form in the list instead. Crop and Habitat forms follow the
-    // management role; at 3.5 m their bands still sit 1 m up or higher.
-    const float ReadableMark = .9f;
+    // carry a later Crop, Fell or Habitat band at least 0.9 m up, on bark and
+    // clear under its own leaves. A wolf oak's trunk ends just under its low
+    // crown, so an oak below about 8.5 m cannot be a wolf; a wolf beech's
+    // leaves hang to under a quarter of its height, so neither can a beech
+    // below about 5 m (natural regeneration joins the walk at about 3.5 m).
+    // They take the next form in the list instead. Crop and Habitat forms
+    // follow the management role; at 3.5 m their bands still sit 0.9 m up or higher.
 
     static readonly Dictionary<string, WoodlandSpruce> prefabs = new();
 
@@ -42,8 +43,9 @@ internal static class RackBroadleafForms
     }
 
     // Model heights scale with the stem (WoodlandSpruce.Fit), so the top of the
-    // trunk's main piece, where paint stops, scales by height / sourceHeight.
-    // Without GPU readback no paint is drawn at all; the mesh bounds then stand in.
+    // trunk's main piece, where paint stops, and the lowest leaf scale by
+    // height / sourceHeight. Without GPU readback no paint is drawn at all;
+    // the mesh bounds then stand in for the trunk.
     static bool Readable(string form, float height)
     {
         var prefab = Prefab(form);
@@ -54,7 +56,10 @@ internal static class RackBroadleafForms
             try { top = RackPaintMarks.TrunkTop(trunk); }
             catch (InvalidOperationException) { }
         }
-        return RackPaintMarks.HighestMark(top * height / prefab.sourceHeight) >= ReadableMark;
+        float scale = height / prefab.sourceHeight;
+        float leaves = RackPaintMarks.LowestLeaf(prefab.transform, prefab.transform);
+        return Mathf.Min(RackPaintMarks.HighestMark(top * scale), RackPaintMarks.BelowLeaves(leaves * scale))
+            >= RackPaintMarks.ReadableMark;
     }
 
     static string Pick(string prefix, string id, float height, bool habitatTree, bool cropTree)

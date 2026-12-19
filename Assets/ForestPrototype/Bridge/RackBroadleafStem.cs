@@ -68,7 +68,12 @@ public sealed class RackBroadleafStem : MonoBehaviour
         mesh.SetVertices(points);
         mesh.SetTriangles(faces, 0);
         fitted.Add(mesh);
-        var collider = child.gameObject.AddComponent<MeshCollider>();
+        // On a GameObject with a MeshFilter, a new MeshCollider first tries to
+        // cook that unreadable imported mesh and logs an error. A plain child
+        // in the same place takes only the fitted mesh.
+        var holder = new GameObject("Aimed " + part) { layer = child.gameObject.layer };
+        holder.transform.SetParent(child, false);
+        var collider = holder.AddComponent<MeshCollider>();
         collider.sharedMesh = mesh;
         return collider;
     }

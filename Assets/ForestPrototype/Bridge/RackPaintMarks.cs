@@ -12,6 +12,10 @@ internal sealed class RackPaintMarks
     const float PatchHeight = .28f;
     // Keep strokes this far below the top of a trunk piece, and no lower than this.
     const float TopClearance = .04f, LowestMark = .6f;
+    // Keep the top of the stroke this far under the tree's lowest leaf.
+    const float LeafClearance = .1f;
+    // The lowest band centre that still reads as a deliberate mark at eye level.
+    internal const float ReadableMark = .9f;
     readonly Dictionary<(Mesh, int), Bark> surfaces = new();
     readonly Dictionary<string, Material> paints = new();
     readonly HashSet<string> reportedFailures = new();
@@ -71,6 +75,33 @@ internal sealed class RackPaintMarks
 
     // The highest band centre a trunk piece of this height can carry.
     internal static float HighestMark(float trunkTop) => trunkTop - PatchHeight / 2 - TopClearance;
+
+    // The highest band centre whose whole stroke stays clear under the lowest leaf.
+    internal static float BelowLeaves(float lowestLeaf) => lowestLeaf - PatchHeight / 2 - LeafClearance;
+
+    // Height of the lowest oak or beech workshop leaf, in the space of `space`;
+    // infinity for any other tree. Imported submesh bounds survive without a
+    // CPU copy of the mesh. The models only turn about Y, so height alone carries over.
+    internal static float LowestLeaf(Transform space, Transform tree)
+    {
+        float lowest = float.PositiveInfinity;
+        foreach (var filter in tree.GetComponentsInChildren<MeshFilter>())
+        {
+            var renderer = filter.GetComponent<MeshRenderer>();
+            var mesh = filter.sharedMesh;
+            if (!renderer || !mesh) continue;
+            var materials = renderer.sharedMaterials;
+            var toSpace = space.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+            for (int i = 0; i < materials.Length && i < mesh.subMeshCount; i++)
+            {
+                if (!materials[i] || materials[i].name is not ("SessileOakP5Foliage" or "BeechP5Foliage")) continue;
+                var bounds = mesh.GetSubMesh(i).bounds;
+                if (bounds.size == Vector3.zero) bounds = mesh.bounds;
+                lowest = Mathf.Min(lowest, toSpace.MultiplyPoint3x4(new Vector3(0, bounds.min.y, 0)).y);
+            }
+        }
+        return lowest;
+    }
 
     // Oak and beech pack thousands of disconnected twigs into the bark
     // submesh. In each mature model the trunk is the largest connected
@@ -187,7 +218,14 @@ internal sealed class RackPaintMarks
     void Fit(Transform paint, Transform root, float dbhCm, string mark, Material template)
     {
         bool triangle = mark == "HabitatTree";
+        // Source heights from Irish CCF practice: Crop and Fell at about 2 m,
+        // Habitat at about 1.5 m. Deliberate display deviation for small oak and
+        // beech only: where the tree's own leaves hang lower, drop the stroke to
+        // clear bark under them (never below the readable 0.9 m). Taller trees,
+        // Sitka and other models keep the source heights.
         float height = triangle ? 1.5f : 2f;
+        float leaves = LowestLeaf(root, root);
+        if (float.IsFinite(leaves)) height = Mathf.Min(height, Mathf.Max(BelowLeaves(leaves), ReadableMark));
         bool slash = mark is "PendingFell" or "ApprovedFell";
         int repeats = triangle && dbhCm < 30 ? 3 : 4;
         foreach (var filter in root.GetComponentsInChildren<MeshFilter>())
