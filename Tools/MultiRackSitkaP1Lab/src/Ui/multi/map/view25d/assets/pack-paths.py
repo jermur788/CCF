@@ -35,7 +35,8 @@ What it does
 No routing, pathfinding, load-bearing or cost data exists in the pack or is derived here.
 
 Usage (Linux python3):
-  python3 -I pack-paths.py --exports /media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/exports
+  python3 -I pack-paths.py --exports "$CCF_WORKSHOP_DIR/Paths-And-Road-20261204/exports"
+  (provenance records the folder as <asset-workshop>/..., never the local path)
   python3 -I pack-paths.py --exports <dir> --check     # verify paths-road.js / paths-road-provenance.json are reproducible
 """
 import argparse
@@ -460,7 +461,7 @@ def main():
         'source': {
             'pack': 'Walking Path & Gravel Forest Road Pack (Stage 1 / Scenario 3 landscape features, Pack 2); owner approved and '
                     'locked 2026-12-04 (candidate 2, grey gravel)',
-            'exportsPath': '/media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/exports',
+            'exportsPath': '<asset-workshop>/Paths-And-Road-20261204/exports',
             'manifest': {'file': MANIFEST, 'bytes': MANIFEST_BYTES, 'sha256': MANIFEST_SHA256, 'status': manifest.get('status')},
             'sha256Sums': {'file': SUMS, 'sha256': SUMS_SHA256, 'entries': 14},
             'glbSha256': {f: h for f, h, _ in sorted(MODELS.values())},
@@ -474,7 +475,7 @@ def main():
                            'and textures/src/SOURCES.sha256 (not copied here). Publication and production licensing acceptance '
                            'remain separate owner gates.',
             'thirdPartyCc0Sources': {
-                'reference': '/media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/reports/PROVENANCE-AND-LICENCES.md',
+                'reference': '<asset-workshop>/Paths-And-Road-20261204/reports/PROVENANCE-AND-LICENCES.md',
                 'polyHaven': ['forest_ground_04', 'forrest_ground_01', 'gravel_floor_02', 'leafy_grass', 'mud_forest',
                               'pebble_ground_01', 'rock_ground_02', 'rocky_trail'],
                 'ambientCG': ['Moss002'],

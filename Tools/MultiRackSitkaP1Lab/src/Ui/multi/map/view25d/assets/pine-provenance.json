@@ -373,7 +373,7 @@
       "textures/pine/pine_foliage_normal_1k.png": "70292c2aba593e30dc8bd1b3274b098b9203f16e7f36ca427563ccb3de98a3db"
     },
     "workshop": "Realistic-Tree-Pilot-20261202 (owner asset workshop; Scots pine polish pass 3, exports/ + textures/pine/)",
-    "workshopPath": "/media/jer/ZX20/CCF-Asset-Workshop/Realistic-Tree-Pilot-20261202"
+    "workshopPath": "<asset-workshop>/Realistic-Tree-Pilot-20261202"
   },
   "zlib": "1.3"
 }

@@ -38,7 +38,8 @@ function ok(cond, msg) {
 const here = dirname(fileURLToPath(import.meta.url));
 const view25d = join(here, '../../src/Ui/multi/map/view25d');
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
-const WORKSHOP = '/media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/exports';
+// Optional read-only workshop root from $CCF_WORKSHOP_DIR; without it the placeholder folder is absent and the checks skip.
+const WORKSHOP = join(process.env.CCF_WORKSHOP_DIR || '<asset-workshop>', 'Paths-And-Road-20261204', 'exports');
 
 // Workshop facts (exports/asset-manifest.json, owner approved and locked 2026-12-04).
 const MANIFEST_SHA256 = 'b0e100947bea168d2f2fcc962ec988e1417d1efb8aabedf795c867d247e74c22';

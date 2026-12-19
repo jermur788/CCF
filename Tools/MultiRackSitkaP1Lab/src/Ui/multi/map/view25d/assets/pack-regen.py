@@ -13,7 +13,8 @@ Inputs (each pinned by SHA-256 below; any mismatch stops the run; the workshop f
   - exports/asset-manifest.json (read, not pinned): triangle counts, hashes and reference dimensions are cross-checked.
 
 Usage (Linux python3):
-  python3 -I -B pack-regen.py [--workshop /media/jer/ZX20/CCF-Asset-Workshop/Regen-Shelters-Undergrowth-20261204/exports]
+  python3 -I -B pack-regen.py [--workshop <exports>]   # default: $CCF_WORKSHOP_DIR/Regen-Shelters-Undergrowth-20261204/exports
+  (provenance records the folder as <asset-workshop>/..., never the local path)
   python3 -I -B pack-regen.py --check     # verify geometry.js / regen-provenance.json are reproducible
 Run pack-deadwood.py before pack-regen.py when both blocks are generated from scratch (blocks are appended in run order).
 """
@@ -111,7 +112,7 @@ PACK = {
     'endMark': '// ==== END GENERATED REGEN PAYLOAD ==== //',
     'provenanceFile': 'regen-provenance.json',
     'workshopName': 'Regen-Shelters-Undergrowth-20261204',
-    'defaultExports': '/media/jer/ZX20/CCF-Asset-Workshop/Regen-Shelters-Undergrowth-20261204/exports',
+    'defaultExports': '<asset-workshop>/Regen-Shelters-Undergrowth-20261204/exports',
     'textureSets': TEXTURE_SETS,
     'materials': MATERIALS,
     'glbs': GLBS,
@@ -137,4 +138,8 @@ PACK = {
 }
 
 if __name__ == '__main__':
+    # pack-workshop-common.py records defaultExports in the provenance, so it stays a placeholder; the real folder
+    # comes from --workshop or, when that is not given, from $CCF_WORKSHOP_DIR.
+    if os.environ.get('CCF_WORKSHOP_DIR') and not any(a.split('=')[0] in ('--workshop', '--exports') for a in sys.argv[1:]):
+        sys.argv[1:1] = ['--workshop', os.path.join(os.environ['CCF_WORKSHOP_DIR'], PACK['workshopName'], 'exports')]
     common.run(PACK)

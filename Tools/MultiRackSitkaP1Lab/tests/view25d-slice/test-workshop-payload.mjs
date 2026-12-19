@@ -31,11 +31,13 @@ const block = (name) => {
   return begin < 0 || end < 0 ? null : geometry.slice(begin, end + endMark.length) + '\n';
 };
 
+// Optional read-only workshop root from $CCF_WORKSHOP_DIR; without it the placeholder folder is absent and the checks skip.
+const WORKSHOP_ROOT = process.env.CCF_WORKSHOP_DIR || '<asset-workshop>';
 const packs = [
   { name: 'DEADWOOD', file: 'deadwood-provenance.json', decode: decodeDeadwoodPayload, sets: ['deadwood', 'brash'],
-    workshop: '/media/jer/ZX20/CCF-Asset-Workshop/Deadwood-Stumps-Brash-20261204/exports' },
+    workshop: join(WORKSHOP_ROOT, 'Deadwood-Stumps-Brash-20261204', 'exports') },
   { name: 'REGEN', file: 'regen-provenance.json', decode: decodeRegenPayload, sets: ['regen-wood', 'regen-foliage'],
-    workshop: '/media/jer/ZX20/CCF-Asset-Workshop/Regen-Shelters-Undergrowth-20261204/exports' },
+    workshop: join(WORKSHOP_ROOT, 'Regen-Shelters-Undergrowth-20261204', 'exports') },
 ];
 
 // 1. Block identity + the existing blocks untouched.

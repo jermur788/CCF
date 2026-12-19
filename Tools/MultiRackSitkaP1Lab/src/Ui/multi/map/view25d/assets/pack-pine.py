@@ -27,7 +27,8 @@ What it does
      pine-provenance.json next to this script.
 
 Usage (Linux python3; --workshop is the workshop root, --exports is accepted as an alias):
-  python3 -I pack-pine.py --workshop /media/jer/ZX20/CCF-Asset-Workshop/Realistic-Tree-Pilot-20261202
+  python3 -I pack-pine.py --workshop "$CCF_WORKSHOP_DIR/Realistic-Tree-Pilot-20261202"
+  (provenance records the folder as <asset-workshop>/..., never the local path)
   python3 -I pack-pine.py --workshop <root> --check     # verify geometry.js / pine-provenance.json are reproducible
 """
 import argparse
@@ -363,7 +364,7 @@ def main():
         'command': 'python3 -I Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-pine.py --workshop <Realistic-Tree-Pilot-20261202>',
         'source': {
             'workshop': 'Realistic-Tree-Pilot-20261202 (owner asset workshop; Scots pine polish pass 3, exports/ + textures/pine/)',
-            'workshopPath': '/media/jer/ZX20/CCF-Asset-Workshop/Realistic-Tree-Pilot-20261202',
+            'workshopPath': '<asset-workshop>/Realistic-Tree-Pilot-20261202',
             'glbSha256': {k: v for k, v in sorted(GLB_SHA256.items())},
             'textureSha256': {f: h for f, h, _, _ in sorted(TEXTURES.values())},
             'referenceDimensions': dict(REFERENCE),
