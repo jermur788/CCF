@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { LESSON } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 
-const first = '1. Read the field tags around your Rack 1 Crop Tree. A wolf tree (the big bad wolf) is usually the first rival to remove. Look for a poor stem and a broad crown level with (●) or above (▲) its neighbours. Wolf trees are rare here. Most rivals are straight neighbours close to its size or a little smaller. Check shields and stem form, then choose the rival whose crown crowds your Crop Tree’s crown the most.';
+const first = '1. Read the field tags around your Rack 1 Crop Tree. Do not just take the top-ranked rival: look for a wolf tree (the big bad wolf), a coarse, aggressive rival with a poor stem and a broad crown level with (●) or above (▲) its neighbours. Wolf trees are rare here; most rivals are straight neighbours near its size. Check shields and stem form, then choose the rival whose crown crowds your Crop Tree’s crown the most.';
 const second = '2. Spare shielded Crop and Habitat candidates and suppressed stems. A slightly shorter rival (▼) can still crowd the crown. Tick a rival and choose Add 1 to Fell plan.';
 
 test('mark gives a choice when no wolf is present and keeps the shield guidance', () => {
