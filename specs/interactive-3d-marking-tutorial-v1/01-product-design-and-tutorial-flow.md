@@ -56,7 +56,7 @@ is **ASSUMPTION — NEEDS RESEARCH** and is not used in the script below.
 1. **Begin Scenario 1 → opening walk stays observe-only** (unchanged mechanism; new welcome copy that promises marking later).
 2. Stage 1 teaches Crop Tree, competitor reading, first release and Habitat Tree on the 2D map (unchanged steps).
 3. New step **"Mark Rack 1 at Eye Level"**: **Walk This Rack in 3D** with live marking for about **1 Crop Tree, 1 Habitat
-   Tree and 1–2 crown rivals** (GAMEPLAY CALIBRATION).
+   Tree and 2 crown rivals** (GAMEPLAY CALIBRATION).
 4. New step **"Read Your Marks in the Work Plan"**: back in Overhead, the staged marks are already in the draft Work Plan.
 5. Continue with the existing Rack 1 framework, Extend to Rack 2, approve and execute (gates amended to count 3D rivals).
 
@@ -145,7 +145,7 @@ Work Plan. Read the woodland's response in the Review Snapshot."
   "Choose **Walk This Rack in 3D** with Rack 1 selected. Walk slowly and look at each stem from trunk to crown.
 
   Spray a **blue ring** on one straight, vigorous stem with a full crown: a Crop Tree. Spray a **white triangle** on a forked or
-  heavily branched stem: a Habitat Tree. Then find one or two neighbours pressing into your Crop Tree's crown and spray
+  heavily branched stem: a Habitat Tree. Then find two neighbours pressing into your Crop Tree's crown and spray
   **orange slashes** on them.
 
   Each mark goes straight into your draft Work Plan as staged — awaiting your approval. Nothing is cut."
@@ -155,21 +155,22 @@ Work Plan. Read the woodland's response in the Review Snapshot."
   mark off. Or use the mouse: the key you pressed last is your spray colour, so **aim and left-click** another trunk to spray
   it, and **right-click** a trunk to clear its mark. Press **E** for a closer look. When the card says you're done, press **Esc** and choose **Return to Management**.
 
-  Prefer the map? Do the same here in Overhead: retain one Crop Tree, designate one Habitat Tree and add one or two of its rivals
+  Prefer the map? Do the same here in Overhead: retain one Crop Tree, designate one Habitat Tree and add two of its rivals
   to the Work Plan in Rack 1."
 - **Why does this matter?**
   "On the ground you see what a map can't: a fork high in the crown, a heavy side branch, a crown pushed to one side. Foresters
   mark at eye level so that the harvesting crew can read the decision from any side of the tree."
-- **Gate (NEW check, mode-agnostic):** `rackMarksSinceBaseline{ rack: 1, crop: 1, habitat: 1, rivals: 1 }` — in Rack 1, since
-  this step began: at least 1 newly retained Crop Tree, at least 1 newly designated Habitat Tree, at least 1 newly pending
-  Fell. Targets shown as `1 · 1 · 2` (GC). The in-stand objective card counts the same three things from the walk's net
-  changes (spec 02 SST-4), so the two numbers agree. Reads `view.areas[].cropTreeIds`, `habitatTreeIds`, `view.pending` (ENGINE FACT,
+- **Gate (NEW check, mode-agnostic):** `rackMarksSinceBaseline{ rack: 1, crop: 1, habitat: 1, rivals: 2 }` — in Rack 1, since
+  this step began: at least 1 newly retained Crop Tree, at least 1 newly designated Habitat Tree, at least 2 newly pending
+  Fells. Targets shown as `1 · 1 · 2` (GC). The in-stand objective card counts the same three things from the walk's net
+  changes (spec 02 SST-4), so the two numbers agree: the card and this gate both complete at `1 · 1 · 2` (owner follow-up to
+  Decision 4, 2026-12-19). Reads `view.areas[].cropTreeIds`, `habitatTreeIds`, `view.pending` (ENGINE FACT,
   `MultiAreaContinuation.cs:1448-1455`).
 - **Progress line (card):** `Crop Trees marked: n/1 · Habitat Trees: n/1 · Competitors marked: n/2`.
 - **Spotlight / Show me:** `focusId: 'walk-rack'`.
 - **2D → 3D handoff (Walk dialog while opening):** "Opening Rack 1 in 3D… Your marks are saved to the draft Work Plan as you
   spray them."
-- **3D → 2D handoff (receipt banner on return):** "Back from Rack 1 — 3 marks staged in your draft Work Plan, awaiting your
+- **3D → 2D handoff (receipt banner on return):** "Back from Rack 1 — 4 marks staged in your draft Work Plan, awaiting your
   approval." (existing `walkSummary` wording family, `walk.js:7-24`, with "awaiting your approval" added).
 - **Fallback copy (no desktop app / walk failed):** "The 3D walk isn't available here. Mark the same trees in Overhead: the step
   completes the same way."
