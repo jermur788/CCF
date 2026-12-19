@@ -141,9 +141,29 @@ folder). Unity work needs an exclusive Unity lease per `Docs/Project/AgentWorkfl
 `ProjectSettings/**`, `Packages/**`, `Assets/ForestPrototype/ForestPlayer.cs` (no change needed), Lanes A/B/D files, frozen
 Scenario One Reference Future v1 assets.
 
+`ForestPlayer.cs` stays forbidden after the mouse-marking decision (spec 03 §2.1), because the spray needs no change there
+(VERIFIED at `2e156ee5`, SP-9 and SP-17):
+- in a bridge walk, `ForestPlayer.Update` returns before its click-to-inspect path (`ForestPlayer.cs:374`, `RackSession.Requested`);
+- the left press there only captures the mouse (`:240-255`), which SP-15 relies on;
+- `RackTool` and the rack-entrance spray are inactive in walk-the-stand mode (`Racks/RackTool.cs:67`,
+  `ForestTreeMarkingManager.RackEntrances.cs:85`).
+
+Mouse marking is read in `RackStand.UpdateHud` (`RackStand.cs:246-264`), inside this fence. If Lane C finds that a click
+in the walk does reach `ForestPlayer`'s inspect path after a rebase, it stops and reports (§7); it does not widen the fence on
+its own.
+
 **Work items:** live per-press proposals with requestId/walkId (spec 02 §3); staged vs confirmed paint; refusal toast mapping
 (spec 03 §4); remove `Accepted` rule mirror in live mode; always-on key chips; U as Clear; objective card; form-driven
-`RackSitkaForms.Pick` (spec 02 RD-2); bark-cache pre-warm; Input System action map; welcome copy (spec 01 §4.0).
+`RackSitkaForms.Pick` (spec 02 RD-2); bark-cache pre-warm; Input System action map (including `SprayMark` and
+`ClearAimedMark`, spec 03 AX-6); welcome copy (spec 01 §4.0). Mouse marking, all in spec 03 §2.1:
+- the spray colour and its chip, and the hint line HB-3;
+- left-click spray, which never removes a mark;
+- right-click clear;
+- the capture-click rule SP-15, with a `lockedLastFrame` flag as in `RackEntrances.cs:90-93`;
+- pause, card and notice ownership of the pointer (SP-16);
+- no spray in observe-only or approved walks (SP-18);
+- the toast placed above a wrapped bar;
+- the pause-card spray line and the new controls rows (spec 03 §5).
 
 **Gates**
 - Compile + Editor run with no new console errors; existing Unity verification harnesses relevant to the walk
@@ -154,6 +174,21 @@ Scenario One Reference Future v1 assets.
 - Rendered review per spec 03 §7 at both resolutions, colour and grayscale.
 - Against a real Lane A server: Habitat → X refused with toast; Crop → X refused; clear works; crash (kill CCF.exe) loses at most
   the in-flight press.
+- Mouse marking in the Editor and the Player, at 1920×1080 and 1280×720, against a real Lane A server, with a **physical
+  mouse**:
+  1. Spray each colour by left-click.
+  2. Left-click with the colour a tree already has: nothing is sent (check the server log or the request count), and the
+     hint shows.
+  3. Right-click clears a mark.
+  4. Right-click on an unmarked tree, or on empty ground, sends nothing.
+  5. Fell by left-click on a Habitat Tree is refused with the same toast.
+  6. The capture click after Start Walking, after Resume and after alt-tab never sprays. Record the request count before
+     and after each.
+  7. While the pause card, the controls overlay or the welcome card is up, a click sprays nothing.
+  8. An observe-only intro walk shows no spray chip; there C, H and X choose nothing and clicks never mark.
+  9. The keyboard-only route (C, H, X, Backspace and U) still completes `walk-mark`.
+
+  Also check that a mouse-button rebind (`SprayMark`, `ClearAimedMark`) shows on the chips.
 
 **Rollback:** revert Unity commits; the server still serves contract 1 clients; page stays observe-only unless D enables mark mode.
 
@@ -211,8 +246,9 @@ lands on the right step; players with `FIRST_THINNING_DONE` skip both new steps.
 
 Run on the packaged desktop app (`CCFSimulator.exe` + `UnityPlayer/CCF.exe`) at 1920×1080 and again at 1280×720 windowed.
 
-1. Start Guided Tutorial → Begin Scenario 1 → intro walk opens, welcome says "Look Only", no reticle, X/C/H do nothing; Esc →
-   Continue to Management returns to the map focused.
+1. Start Guided Tutorial → Begin Scenario 1 → intro walk opens, welcome says "Look Only", no reticle, X/C/H do nothing, no
+   spray chip, left-click only takes the mouse, right-click does nothing; Esc → Continue to Management returns to the map
+   focused.
 2. Stage 1 steps 1-7 in 2D as today.
 3. `walk-mark`: Walk This Rack in 3D on Rack 1 → mark mode, objective card shows `0/1 · 0/1 · 0/2`.
 4. Aim a straight Class A Dominant stem (hover bar says so) → C → blue ring at ~2 m, badge "Crop Tree".
@@ -220,6 +256,18 @@ Run on the packaged desktop app (`CCFSimulator.exe` + `UnityPlayer/CCF.exe`) at 
 6. Press X on that Habitat Tree → refusal toast "Habitat Trees are protected…", triangle intact.
 7. Aim a rival beside the Crop Tree → X → orange slashes; card `Competitors marked: 1/2`; card shows `Esc → Return to Management`.
 8. Backspace on the rival → slashes gone, count back to 0/2; X again → 1/2.
+8a. Mouse marking (spec 03 §2.1), with a physical mouse:
+    - Look at open ground and press C: the bar reads `○ Spray: Crop (blue)`. Left-click a second straight stem: blue ring.
+    - Right-click it: the ring is gone.
+    - Press X with nothing aimed, then left-click the Habitat Tree: the "Habitat Trees are protected…" toast shows and the
+      triangle stays.
+    - Left-click a stem already marked to fell: the hint reads "Already marked Fell." and nothing changes.
+    - Right-click empty ground: nothing happens.
+    - Esc: the pause card says the can is still in hand. Click over a tree while paused: nothing is marked.
+    - Resume. The first click only takes the mouse. The next left-click sprays orange slashes.
+    - Press X with nothing aimed: `Spray: none`. A left-click then marks nothing.
+    - The objective card and the Work Plan counts match the marks on the bark.
+    - The browser-only page and its 2D right-click are unchanged.
 9. Esc → Return to Management → map refocused; receipt "… marks staged in your draft Work Plan, awaiting your approval".
 10. `walk-review`: Work Plan lists the rival "Competitor of Rack 1 · Tree N (marked in 3D)"; nothing approved.
 11. Complete Stage 1 (Rack 1 framework counts the 3D rival, Extend, Approve, Execute) → Year 4.

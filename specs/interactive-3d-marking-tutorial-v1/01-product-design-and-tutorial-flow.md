@@ -152,7 +152,8 @@ Work Plan. Read the woodland's response in the Review Snapshot."
 - **Show me how:**
   "Aim the dot at a trunk within about 4 metres. The bar at the bottom names the tree and its stem form. Press **C** for Crop
   Tree, **H** for Habitat Tree, **X** to mark to fell, and **Backspace** or **U** to clear. Press the same key again to take the
-  mark off. Press **E** for a closer look. When the card says you're done, press **Esc** and choose **Return to Management**.
+  mark off. Or use the mouse: the key you pressed last is your spray colour, so **aim and left-click** another trunk to spray
+  it, and **right-click** a trunk to clear its mark. Press **E** for a closer look. When the card says you're done, press **Esc** and choose **Return to Management**.
 
   Prefer the map? Do the same here in Overhead: retain one Crop Tree, designate one Habitat Tree and add one or two of its rivals
   to the Work Plan in Rack 1."

@@ -172,6 +172,10 @@ included. The page uses this after return and on reload recovery.
 
 - `Backspace` and `U` send `ClearMark` (engine priority Crop → Habitat → Pending Fell, `UnityBridge.cs:379-382`).
 - Pressing a tree's own mark key again sends `ClearMark` (toggle, as today `RackStand.cs:229`).
+- Mouse marking (spray left-click and clear right-click, spec 03 §2.1) maps onto the **same** single-item `proposals` requests
+  as the keys. A left-click sends the chosen `CropTree` / `HabitatTree` / `PendingFell` and never `ClearMark`; a right-click
+  sends `ClearMark`. Each click is one logical press with its own `requestId`, and LM-1…LM-5 and §3.4 apply unchanged. There is
+  **no new wire field, route or refusal code**: the server cannot tell a click from a key press.
 - No server "undo" endpoint is added. A future Ctrl+Z (OD, not V1) would send the inverse proposal for the last confirmed
   change, as a normal request.
 - Page-side undo stack: on return the page already drops undo entries for trees changed in 3D (`walk.js:123-124`); unchanged.
