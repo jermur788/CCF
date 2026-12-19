@@ -121,6 +121,14 @@
   .bar .l2 { margin-top: .35em; display: flex; gap: .35em; flex-wrap: wrap; }
   .key { background: #26372e; color: #e7ece8; border: 1px solid #5a7a68; border-radius: .3em; padding: .12em .5em; font-size: .85em; }
   .key kbd { font-family: inherit; font-weight: 700; color: #ffd27a; margin-right: .25em; }
+  /* Mouse-button hints look like key chips but are not buttons: the mouse acts on the forest, not on the bar. */
+  .key.mouse { background: transparent; border-style: dashed; }
+  .spray { display: inline-flex; align-items: center; gap: .35em; padding: .12em .55em; border-radius: .3em; font-size: .85em;
+    font-weight: 700; border: 2px solid #5a7a68; color: #cfe0d5; }
+  .spray .icon { display: inline-block; min-width: 1.2em; text-align: center; font-weight: 700; }
+  .spray.crop { border-color: #3d9bff; color: #9fceff; } .spray.hab { border-color: #f4f1e6; color: #f4f1e6; }
+  .spray.fell { border-color: #ff7a1a; color: #ffb27a; }
+  .bar .hint { color: #c8d6cd; font-style: italic; font-size: .85em; }
   .toast { position: absolute; left: 50%; bottom: 7.2em; transform: translateX(-50%); max-width: 40em; background: rgba(24, 20, 12, .95);
     border-left: .3em solid #f0a020; padding: .5em .9em; border-radius: .3em; font-size: .92em; }
   .reticle { position: absolute; width: .5em; height: .5em; border-radius: 50%; background: rgba(255,255,255,.85);
@@ -152,7 +160,9 @@
   <button type="button" class="reset" id="restart">Restart storyboard</button>
   <span class="hint">Offline storyboard for the Track 2 DRAFT spec. Trees, rules and copy are mocked in this page only: no engine, no
     Unity, no save, no network. In the game you aim with the centre dot; here you point with the mouse (or use the Left/Right
-    arrow keys) and press C, H, X, Backspace or U, or use the on-screen keys.</span>
+    arrow keys) and press C, H, X, Backspace or U, or use the on-screen keys. C, H or X also picks the spray colour: then
+    left-click a trunk to spray it, and right-click a trunk to clear its mark. The first click after Start Walking or Resume
+    only takes the mouse, as in the game.</span>
 </div>
 <div id="stage"><div id="scaler"><div id="frame" class="r1080">
   <div class="watermark">PROTOTYPE MOCK - not the game</div>
@@ -197,7 +207,8 @@
       <div class="reticle" id="reticle" hidden></div>
       <div class="obj interactive" id="obj" hidden></div>
       <div class="inspect" id="inspect" hidden></div>
-      <div class="help">Mock aiming: point at a trunk, or press Left/Right. Click a trunk to keep it aimed.</div>
+      <div class="help">Mock aiming: point at a trunk, or press Left/Right. Click a trunk to keep it aimed. Pick a spray colour with
+        C, H or X, then left-click a trunk to spray; right-click a trunk clears it.</div>
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
       <div class="bar interactive" id="bar"></div>
     </div>
@@ -242,6 +253,10 @@
   var MARK_WORD = { CropTree: 'Crop Tree', HabitatTree: 'Habitat Tree', PendingFell: 'Marked to Fell' };
   var MARK_CLASS = { CropTree: 'crop', HabitatTree: 'hab', PendingFell: 'fell' };
   var MARK_SYM = { CropTree: '\u25CB', HabitatTree: '\u25B3', PendingFell: '/' };
+  // Spray colour shown as words plus a shape, never colour alone (spec 03 AX-2).
+  var SPRAY = { CropTree: { word: 'Crop', colour: 'blue', icon: '\u25CB' }, HabitatTree: { word: 'Habitat', colour: 'white', icon: '\u25B3' },
+    PendingFell: { word: 'Fell', colour: 'orange', icon: '//' } };
+  function sprayText(mark) { return mark ? 'Spray: ' + SPRAY[mark].word + ' (' + SPRAY[mark].colour + ')' : 'Spray: none'; }
   // Player sentences for engine refusal codes (spec 03 section 4).
   var REFUSAL = {
     HabitatTreeRetained: 'Habitat Trees are protected from felling. Remove the white triangle first if you really mean to fell it.',
@@ -268,7 +283,9 @@
       screen: 'mgmt', step: flow === 'A' ? 'walk-mark' : 'brief', marks: {}, reasons: {}, baseline: {},
       changes: {}, walking: false, aim: null, locked: false, paused: false, controls: false, inspect: false,
       collapsed: false, welcome: false, planOpen: false, how: false, why: false, overhead: false, receipt: null,
-      toast: null, toastTimer: null, staged: {}, walkSource: false, walkDone: false, mouse: null
+      toast: null, toastTimer: null, staged: {}, walkSource: false, walkDone: false, mouse: null,
+      // Spray can (spec 03 section 2.1): the colour a left-click sprays, or null. captured stands for the game's locked mouse.
+      spray: null, captured: false, hint: null, hintTimer: null
     };
     if (flow === 'A') {
       // Stage 1 steps 4-7 were done on the map before this step (mock): a Crop Tree, one rival and a Habitat Tree in Rack 2.
@@ -405,7 +422,8 @@
         'orange slashes on them.\n\nEach mark goes straight into your draft Work Plan as staged \u2014 awaiting your approval. Nothing is cut.',
       how: 'Aim the dot at a trunk within about 4 metres. The bar at the bottom names the tree and its stem form. Press C for Crop ' +
         'Tree, H for Habitat Tree, X to mark to fell, and Backspace or U to clear. Press the same key again to take the mark off. ' +
-        'Press E for a closer look. When the card says you\u2019re done, press Esc and choose Return to Management.\n\nPrefer the map? ' +
+        'Or use the mouse: the key you pressed last is your spray colour, so aim at another trunk and left-click to spray it, and ' +
+        'right-click a trunk to clear its mark. Press E for a closer look. When the card says you\u2019re done, press Esc and choose Return to Management.\n\nPrefer the map? ' +
         'Do the same here in Overhead: retain one Crop Tree, designate one Habitat Tree and add one or two of its rivals to the ' +
         'Work Plan in Rack 1.',
       why: 'On the ground you see what a map can\u2019t: a fork high in the crown, a heavy side branch, a crown pushed to one side. ' +
@@ -793,13 +811,56 @@
     renderHud();
   }
 
-  // One press = one proposal (spec 02 section 3): optimistic staged paint, then the mock engine confirms or refuses.
+  function walkInputOpen() { return state.screen === 'walk' && !state.paused && !state.welcome; }
+
+  // A key press (C, H, X, Backspace, U or a hover-bar key). C, H and X also choose the spray colour (spec 03 section 2.1).
   function press(mark) {
-    if (state.paused || state.welcome || state.screen !== 'walk') return;
+    if (!walkInputOpen()) return;
     var id = state.aim;
-    if (!id) { toast('Aim at a trunk first.'); return; }
+    if (!id) {
+      if (mark === 'ClearMark') { toast('Aim at a trunk first.'); return; }
+      // No tree aimed: the key only picks the colour; the colour already in hand puts the can away (DEFAULT, owner may change).
+      state.spray = state.spray === mark ? null : mark;
+      hint(state.spray ? sprayText(state.spray) + ' \u2014 aim at a trunk and left-click to spray.' : 'Spray can put away.');
+      return;
+    }
+    if (mark !== 'ClearMark') state.spray = mark;
     var cur = state.marks[id] || '';
-    var intent = mark !== 'ClearMark' && cur === mark ? 'ClearMark' : mark;
+    // The key of the tree's own mark takes it off again (toggle, spec 02 section 3.5).
+    propose(id, mark !== 'ClearMark' && cur === mark ? 'ClearMark' : mark);
+  }
+
+  // The mark a tree shows now: a staged press if one is in flight, else the engine's mark.
+  function shownMark(id) { return state.staged[id] ? state.staged[id].mark : (state.marks[id] || ''); }
+
+  // Left-click on a trunk with a colour in hand. It never removes or toggles a mark (spec 03 section 2.1).
+  function sprayClick(id) {
+    if (!walkInputOpen() || !state.spray) return;
+    setAim(id);
+    if (shownMark(id) === state.spray) { hint('Already marked ' + SPRAY[state.spray].word + '.'); return; }
+    propose(id, state.spray);
+  }
+
+  // Right-click on a trunk: the same ClearMark request as Backspace or U, but an unmarked tree sends nothing.
+  function clearClick(id) {
+    if (!walkInputOpen()) return;
+    setAim(id);
+    if (!shownMark(id)) { hint('No mark to clear.'); return; }
+    propose(id, 'ClearMark');
+  }
+
+  // A short neutral line in the hover bar. Refusals from the engine use the toast instead.
+  function hint(text) {
+    state.hint = text;
+    announce(text);
+    if (state.hintTimer) window.clearTimeout(state.hintTimer);
+    state.hintTimer = window.setTimeout(function () { state.hint = null; renderHud(); }, 1800);
+    renderHud();
+  }
+
+  // One request = one proposal (spec 02 section 3): optimistic staged paint, then the mock engine confirms or refuses.
+  // Keys and mouse buttons both end here, so they send exactly the same requests.
+  function propose(id, intent) {
     var seq = (state.seq = (state.seq || 0) + 1);
     state.staged[id] = { mark: intent === 'ClearMark' ? '' : intent, seq: seq };
     paintTree(id);
@@ -925,12 +986,27 @@
       ['Backspace/U', 'Clear', function () { press('ClearMark'); }],
       ['E', state.inspect ? 'Close' : 'Inspect', function () { state.inspect = !state.inspect; renderHud(); }],
       ['Esc', 'Menu', openPause]];
+    // Spray colour first, as words plus a shape (spec 03 section 2.1 and AX-2).
+    var sp = el('span', { 'class': 'spray' + (state.spray ? ' ' + MARK_CLASS[state.spray] : ''), id: 'spray',
+      'aria-label': sprayText(state.spray) });
+    if (state.spray) sp.appendChild(el('span', { 'class': 'icon', 'aria-hidden': 'true' }, SPRAY[state.spray].icon));
+    sp.appendChild(document.createTextNode(sprayText(state.spray)));
+    l2.appendChild(sp);
     for (var q = 0; q < keys.length; q++) {
       var kb = button('', 'key', keys[q][2], { 'aria-label': keys[q][0] + ': ' + keys[q][1] });
       kb.appendChild(el('kbd', null, '[' + keys[q][0] + ']'));
       kb.appendChild(document.createTextNode(keys[q][1]));
       l2.appendChild(kb);
     }
+    // Mouse buttons act on the aimed trunk, so these are labels, not buttons.
+    var mice = [['Left-click', state.spray ? 'Spray ' + SPRAY[state.spray].word : 'Pick C, H or X to spray'], ['Right-click', 'Clear']];
+    for (var mi = 0; mi < mice.length; mi++) {
+      var mk = el('span', { 'class': 'key mouse' });
+      mk.appendChild(el('kbd', null, '[' + mice[mi][0] + ']'));
+      mk.appendChild(document.createTextNode(mice[mi][1]));
+      l2.appendChild(mk);
+    }
+    if (state.hint) l1.appendChild(el('span', { 'class': 'hint', id: 'hint' }, state.hint));
     bar.appendChild(l1);
     bar.appendChild(l2);
     // Welcome card
@@ -951,6 +1027,9 @@
         ['C', 'Retain as Crop Tree (blue ring). C again removes it'],
         ['H', 'Designate as Habitat Tree (white triangle). H again removes it'],
         ['X', 'Mark to fell (orange slashes). X again removes it'], ['Backspace or U', 'Clear any mark'],
+        ['C, H or X', 'Also picks the spray colour. With no tree aimed it only picks the colour; the same key again puts the can away'],
+        ['Left-click', 'Spray the chosen colour on the tree you are looking at. It never removes a mark'],
+        ['Right-click', 'Clear the mark of the tree you are looking at'],
         ['Tab', 'Collapse or expand the objective card'], ['Esc or F10', 'Pause, controls, Return to Management']];
       var table = el('table');
       for (var i = 0; i < rows.length; i++) {
@@ -966,6 +1045,10 @@
       body.appendChild(back);
     } else {
       byId('pauseTitle').textContent = 'Paused';
+      // Pausing keeps the spray can in hand and says so (never dropped silently).
+      body.appendChild(el('p', { id: 'pauseSpray' }, state.spray
+        ? sprayText(state.spray) + ' \u2014 still in your hand. After Resume, the first click only takes the mouse.'
+        : 'Spray: none. After Resume, the first click only takes the mouse.'));
       var row = el('div', { 'class': 'btnrow' });
       var resume = button('Resume', 'btn primary', closePause);
       row.appendChild(resume);
@@ -975,7 +1058,8 @@
       window.setTimeout(function () { resume.focus(); }, 0);
     }
   }
-  function openPause() { state.paused = true; state.controls = false; renderHud(); }
+  // The pause card frees the mouse, as the game does (StandaloneSessionMenu.cs:86).
+  function openPause() { state.paused = true; state.controls = false; state.captured = false; renderHud(); }
   function closePause() { state.paused = false; state.controls = false; renderHud(); byId('scene').focus(); }
 
   // ------------------------------------------------------------------ flow control
@@ -994,10 +1078,14 @@
       state.locked = false;
       state.paused = false;
       state.inspect = false;
+      state.spray = null;
+      state.captured = false;
+      state.hint = null;
       state.welcome = true;
       byId('welTitle').textContent = state.flow === 'A' ? 'Walking Rack 1 \u2014 Mark Mode' : 'Explore and Mark \u2014 Opening Walk';
       byId('welText').textContent = 'Aim the dot at a trunk. C sprays a blue Crop Tree ring, H a white Habitat Tree triangle, X orange ' +
-        'felling slashes; Backspace or U clears. Each mark goes straight into your draft Work Plan, staged \u2014 awaiting your approval. ' +
+        'felling slashes; Backspace or U clears. The key you press also picks your spray colour: left-click a trunk to spray it, ' +
+        'right-click to clear. Each mark goes straight into your draft Work Plan, staged \u2014 awaiting your approval. ' +
         'Press Esc and choose Return to Management when you are done.';
       render();
       buildScene();
@@ -1132,6 +1220,27 @@
     var scene = byId('scene');
     scene.setAttribute('tabindex', '0');
     scene.addEventListener('click', function () { state.locked = false; setAim(null); });
+    // Mouse marking acts on the press, as the game reads wasPressedThisFrame. Only the scene receives these: the pause card,
+    // the welcome card and the hover-bar buttons sit above it, so a click on them never reaches a tree.
+    scene.addEventListener('mousedown', function (e) {
+      if (!walkInputOpen()) return;
+      var g = e.target && e.target.closest ? e.target.closest('g.tree') : null;
+      var id = g ? g.getAttribute('data-id') : null;
+      if (e.button === 0) {
+        // The capture click: it takes the mouse and never sprays (as RackEntrances.cs:90-92, locked last frame).
+        if (!state.captured) {
+          state.captured = true;
+          if (state.spray) hint('Mouse taken. Click again to spray.');
+          return;
+        }
+        if (id) sprayClick(id);
+      } else if (e.button === 2) {
+        // Right-click clears only with the mouse taken and a trunk aimed; on empty ground it does nothing.
+        if (state.captured && id) clearClick(id);
+      }
+    });
+    // Suppress the browser menu inside the walk scene only, where right-click means Clear.
+    byId('scrWalk').addEventListener('contextmenu', function (e) { if (state.screen === 'walk') e.preventDefault(); });
     byId('scrWalk').addEventListener('mousemove', function (e) {
       var rect = byId('frame').getBoundingClientRect();
       state.mouse = { x: (e.clientX - rect.left) / state.scale, y: (e.clientY - rect.top) / state.scale };

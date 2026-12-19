@@ -3,8 +3,9 @@
      Run headless from this folder, e.g.: msedge --headless=new --allow-file-access-from-files --virtual-time-budget=20000 --dump-dom <file URL of this page>
      Prints RESULTS ... END into the page; every line should read PASS and ERRORS: none.
      Besides the page state, it checks what is drawn and what the mouse can reach: the computed display of every dialog in each
-     state, and document.elementFromPoint at the centre of the buttons a player must click. -->
-<html><head><meta charset="utf-8"><title>harness</title></head><body>
+     state, and document.elementFromPoint at the centre of the buttons a player must click.
+     The mouse-marking suites (both flows, 1920x1080 and 1280x720) dispatch MouseEvents with button 0 and 2 to the element found
+     by elementFromPoint at a trunk point: synthetic events, not a physical mouse. --><html><head><meta charset="utf-8"><title>harness</title></head><body>
 <pre id="out">RUNNING</pre>
 <iframe id="f" style="width:1600px;height:1000px"></iframe>
 <script>
@@ -162,6 +163,174 @@ f.onload = function () {
     expectModals('Flow B Management after Return', []);
     expectClickable('Flow B Management after Return', buttonByText(q('plan'), 'Approve'), 'Approve');
   });
+
+  // ---------- Mouse marking (owner decision: left-click sprays, right-click clears)
+  // These checks dispatch real MouseEvents (mousedown, mouseup, click / contextmenu) to whatever element
+  // document.elementFromPoint finds at the point, never to a chosen element and never through the storyboard API. They are
+  // still synthetic events in a headless browser, not a physical mouse.
+  function trunkPoint(id) {
+    var g = q('tree-' + id), trunk = g && g.querySelector('.trunk');
+    if (!trunk) return null;
+    var r = trunk.getBoundingClientRect(), fr = [0.5, 0.75, 0.85, 0.65, 0.4, 0.9, 0.3];
+    for (var k = 0; k < fr.length; k++) {
+      var x = r.left + r.width / 2, y = r.top + r.height * fr[k];
+      if (y < 0 || y > w.innerHeight || x < 0 || x > w.innerWidth) continue;
+      var hit = d.elementFromPoint(x, y);
+      if (hit && hit.closest('g.tree') === g) return { x: x, y: y };
+    }
+    return null;
+  }
+  function emptyPoint() {
+    var r = q('scene').getBoundingClientRect();
+    for (var gy = 0.35; gy < 0.95; gy += 0.05) for (var gx = 0.03; gx < 0.97; gx += 0.04) {
+      var x = r.left + r.width * gx, y = r.top + r.height * gy;
+      if (x > w.innerWidth || y > w.innerHeight) continue;
+      var hit = d.elementFromPoint(x, y);
+      if (hit && q('scene').contains(hit) && !hit.closest('g.tree')) return { x: x, y: y };
+    }
+    return null;
+  }
+  // One real click: press and release on the topmost element at (x, y), then click (left) or contextmenu (right).
+  function mouseAt(p, button) {
+    var hit = d.elementFromPoint(p.x, p.y), init = { bubbles: true, cancelable: true, view: w, clientX: p.x, clientY: p.y,
+      button: button, buttons: button === 2 ? 2 : 1 };
+    hit.dispatchEvent(new w.MouseEvent('mousedown', init));
+    init.buttons = 0;
+    hit.dispatchEvent(new w.MouseEvent('mouseup', init));
+    var last = new w.MouseEvent(button === 2 ? 'contextmenu' : 'click', init);
+    hit.dispatchEvent(last);
+    return { hit: hit, prevented: last.defaultPrevented };
+  }
+  function clickTree(tag, id, button) {
+    var p = trunkPoint(id);
+    if (!p) { log(false, tag + ': a visible point on Tree ' + id.slice(1) + ' trunk'); return null; }
+    return mouseAt(p, button);
+  }
+  function clickEl(el) { var r = el.getBoundingClientRect(); return mouseAt({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, 0); }
+  function key(k) { d.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true })); }
+  function sprayShown() { return q('spray') ? q('spray').textContent : '(no spray chip)'; }
+  function planRows() {
+    var rows = Array.prototype.slice.call(q('plan').querySelectorAll('tr'), 1), outRows = [], allStaged = true;
+    rows.forEach(function (tr) {
+      var td = tr.querySelectorAll('td');
+      if (td.length < 5) return;
+      outRows.push(td[2].textContent.replace(/^.*Tree /, 'T') + ' ' + td[1].textContent);
+      if (td[4].textContent.indexOf('staged') !== 0) allStaged = false;
+    });
+    return { list: outRows.sort().join(', '), allStaged: allStaged };
+  }
+
+  function mouseSuite(flow, res) {
+    var tag = 'mouse ' + flow + ' ' + (res === '720' ? '1280x720' : '1920x1080');
+    var empty, t22;
+    var want = flow === 'A'
+      ? 'T14 Crop Tree (retained), T19 Pending Fell order, T22 Pending Fell order, T3 Crop Tree (retained), T5 Pending Fell order, T7 Habitat Tree (retained)'
+      : 'T14 Crop Tree (retained), T19 Pending Fell order, T22 Pending Fell order, T7 Habitat Tree (retained)';
+    then(50, function () {
+      f.style.width = res === '720' ? '1280px' : '1920px';
+      f.style.height = res === '720' ? '720px' : '1080px';
+    });
+    then(100, function () {
+      q(flow === 'A' ? 'flowA' : 'flowB').click();
+      q(res === '720' ? 'res720' : 'res1080').click();
+      clickEl(flow === 'A' ? q('walkBtn') : q('beginBtn'));
+      log(!q('openDlg').hidden, tag + ': walk opening by pointer');
+    });
+    then(1300, function () {
+      clickEl(q('welStart'));
+      expectModals(tag + ' after Start Walking', []);
+      log(sprayShown() === 'Spray: none', tag + ': hover bar shows "Spray: none" at start (' + sprayShown() + ')');
+      var before = JSON.stringify(st().marks);
+      clickTree(tag, 'T14', 0);
+      log(!st().staged.T14 && JSON.stringify(st().marks) === before && st().captured, tag + ': capture click on a trunk takes the mouse and marks nothing');
+      clickTree(tag, 'T14', 0);
+      log(!st().staged.T14 && JSON.stringify(st().marks) === before, tag + ': no colour chosen -> left-click on a trunk does not mark');
+      empty = emptyPoint();
+      log(!!empty, tag + ': found empty ground by hit-test');
+      if (!empty) return;
+      var rc = mouseAt(empty, 2);
+      log(JSON.stringify(st().marks) === before && !Object.keys(st().staged).length && q('toast').hidden, tag + ': right-click on empty ground does nothing');
+      log(rc.prevented, tag + ': browser context menu suppressed inside the walk');
+      mouseAt(empty, 0);
+      log(st().aim === null, tag + ': left-click on empty ground leaves no tree aimed');
+      key('c');
+      log(sprayShown().indexOf('Spray: Crop (blue)') >= 0 && q('spray').textContent.indexOf('\u25CB') === 0, tag + ': C with no tree aimed picks Crop, shown as text + ring icon (' + sprayShown() + ')');
+      log(JSON.stringify(st().marks) === before && !Object.keys(st().staged).length, tag + ': picking a colour marks nothing');
+      clickTree(tag, 'T14', 0);
+      clickTree(tag, 'T16', 0);
+      mouseAt(empty, 0);
+      key('h');
+      log(sprayShown().indexOf('Spray: Habitat (white)') >= 0, tag + ': H picks Habitat (' + sprayShown() + ')');
+      clickTree(tag, 'T07', 0);
+      mouseAt(empty, 0);
+      key('x');
+      log(sprayShown().indexOf('Spray: Fell (orange)') >= 0, tag + ': X picks Fell (' + sprayShown() + ')');
+      clickTree(tag, 'T19', 0);
+      log(st().staged.T14 && st().staged.T07 && st().staged.T19 && st().staged.T16, tag + ': left-clicks staged paint on Trees 14, 16, 7, 19');
+    });
+    then(300, function () {
+      var m = st().marks;
+      log(m.T14 === 'CropTree' && m.T16 === 'CropTree', tag + ': left-click sprays Crop (Trees 14 and 16)');
+      log(m.T07 === 'HabitatTree', tag + ': left-click sprays Habitat (Tree 7)');
+      log(m.T19 === 'PendingFell' && (st().reasons.T19 || '').indexOf('Competitor of Rack 1') === 0, tag + ': left-click sprays Fell (Tree 19, rival reason kept)');
+      log(q('paint-T14').childNodes.length > 0 && q('paint-T07').childNodes.length > 0 && q('paint-T19').childNodes.length > 0, tag + ': paint drawn for clicked trees');
+      clickTree(tag, 'T19', 0);
+      log(!st().staged.T19 && st().marks.T19 === 'PendingFell' && q('hint') && q('hint').textContent.indexOf('Already marked Fell') >= 0, tag + ': same-colour left-click is a no-op with "Already marked Fell" hint');
+      clickTree(tag, 'T07', 0);
+      log(st().staged.T07 && st().staged.T07.mark === 'PendingFell', tag + ': Fell click on Habitat Tree sends the proposal (staged)');
+      clickTree(tag, 'T16', 2);
+      log(st().staged.T16 && st().staged.T16.mark === '', tag + ': right-click on Tree 16 sends a clear (staged)');
+      clickTree(tag, 'T22', 2);
+      log(!st().staged.T22 && !st().marks.T22 && q('hint') && q('hint').textContent.indexOf('No mark to clear') >= 0, tag + ': right-click on unmarked tree sends nothing, hint "No mark to clear"');
+      t22 = trunkPoint('T22');
+    });
+    then(300, function () {
+      var m = st().marks;
+      log(m.T07 === 'HabitatTree' && !q('toast').hidden && q('toast').textContent.indexOf('Habitat Trees are protected') >= 0, tag + ': Habitat Tree refuses Fell by click, same refusal toast, triangle kept');
+      log(!m.T16 && q('paint-T16').childNodes.length === 0, tag + ': right-click cleared Tree 16');
+      log(m.T14 === 'CropTree' && m.T19 === 'PendingFell' && !m.T22, tag + ': other marks unchanged');
+      key('Escape');
+      expectModals(tag + ' paused', ['pause']);
+      log(q('pauseSpray') && q('pauseSpray').textContent.indexOf('Spray: Fell (orange)') === 0, tag + ': pause card says the spray can is still in hand');
+      if (t22) {
+        var r = mouseAt(t22, 0);
+        log(!!r.hit.closest('#pause') && !st().staged.T22 && !st().marks.T22, tag + ': while paused the pause card owns the pointer; a click over Tree 22 sprays nothing');
+      }
+      clickEl(buttonByText(q('pause'), 'Resume'));
+      log(!st().paused && sprayShown().indexOf('Spray: Fell (orange)') >= 0, tag + ': Resume by pointer keeps the spray colour');
+      clickTree(tag, 'T22', 0);
+      log(!st().staged.T22 && !st().marks.T22 && st().captured, tag + ': first click after Resume only takes the mouse (never sprays)');
+      clickTree(tag, 'T22', 0);
+      log(st().staged.T22 && st().staged.T22.mark === 'PendingFell', tag + ': next left-click sprays Tree 22');
+    });
+    then(300, function () {
+      log(st().marks.T22 === 'PendingFell', tag + ': Tree 22 marked to fell by click');
+      mouseAt(empty, 0);
+      key('x');
+      log(sprayShown() === 'Spray: none', tag + ': same colour key with no tree aimed puts the can away (DEFAULT)');
+      var before = JSON.stringify(st().marks);
+      clickTree(tag, 'T11', 0);
+      log(!st().staged.T11 && JSON.stringify(st().marks) === before, tag + ': with the can away a left-click marks nothing');
+      key('Escape');
+      clickEl(buttonByText(q('pause'), 'Return to Management'));
+      log(st().screen === 'mgmt' && st().step === (flow === 'A' ? 'walk-review' : 'b-review'), tag + ': Return by pointer advances the tutorial (' + st().step + ')');
+      expectModals(tag + ' Management after Return', []);
+      var pr = planRows();
+      log(!q('plan').hidden && pr.list === want, tag + ': Work Plan lists exactly the staged marks [' + pr.list + ']');
+      log(pr.allStaged && q('topbar').textContent.indexOf('Work Plan: draft (not approved)') >= 0, tag + ': every row staged, plan not approved');
+      var marksBefore = JSON.stringify(st().marks);
+      clickEl(buttonByText(q('plan'), 'Approve'));
+      log(JSON.stringify(st().marks) === marksBefore && q('plan').textContent.indexOf('Nothing was approved') >= 0 && q('topbar').textContent.indexOf('not approved') >= 0, tag + ': Approve by pointer approves nothing');
+      var ctx = new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+      q('map').dispatchEvent(ctx);
+      log(!ctx.defaultPrevented, tag + ': browser context menu not suppressed in Management');
+    });
+  }
+  mouseSuite('A', '1080');
+  mouseSuite('B', '1080');
+  mouseSuite('A', '720');
+  mouseSuite('B', '720');
+
   var i = 0;
   function run() { if (i >= steps.length) { done(); return; } var s = steps[i++]; setTimeout(function () { try { s[1](); } catch (e) { errors.push('harness: ' + e.message); } run(); }, s[0]); }
   run();
