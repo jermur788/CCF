@@ -208,9 +208,37 @@ ok(recOf(asCrop, target.treeId).growthForm === 'CropInterior' && recOf(asHabitat
 for (const b of [asCrop, asHabitat, older]) b.dispose();
 const after = prims.assets.diagnostics();
 const sitkaMats = new Set(built.assetLayer.meshes.filter((m) => m.userData.speciesId === SITKA).map((m) => m.material));
-ok(after.trees.sitka.displayForms.uniqueGeometries === before.trees.sitka.displayForms.uniqueGeometries && sitkaMats.size === 5 &&
+ok(after.trees.sitka.displayForms.uniqueGeometries === before.trees.sitka.displayForms.uniqueGeometries && sitkaMats.size === 4 &&
   [...sitkaMats].every((m) => after.trees.sitka.displayForms.materials.includes(m.name)) && after.trees.sitka.displayForms.textures.length === 4,
-  `rebuilds reuse the mount's ${after.trees.sitka.displayForms.uniqueGeometries} form geometries, 5 form materials and 4 textures (no per-build or per-tree copies)`);
+  `rebuilds reuse the mount's ${after.trees.sitka.displayForms.uniqueGeometries} form geometries, 4 form draw materials and 4 textures (no per-build or per-tree copies)`);
+
+// Draw-call budget: branch + deadwood (same bark map, bark normal, normal scale, sidedness) draw as ONE batch per form, their
+// packed colour factors moved into the vertex colours. Material colour x vertex colour is unchanged for every vertex.
+const WOOD = G.SITKA_FORMS_DAYLIGHT_BALANCE.wood;
+const MATS = prov.materials; // the packed material table (same values as the SITKAFORMS META)
+let worstColour = 0;
+const merged = FORMS.every((f) => {
+  const packed = forms.models[`${SITKA}:form:${f}`].primitives;
+  const drawn = prims.assets.modelFor(SITKA, 'form:' + f).primitives;
+  const joined = drawn.find((p) => p.material.name === 'asset-sitka-spruce-sitkaforms-branch+deadwood');
+  if (!joined || drawn.length !== packed.length - 1) return false;
+  const parts = packed.filter((p) => p.material === 'sitkaforms-deadwood' || p.material === 'sitkaforms-branch');
+  const col = joined.geometry.getAttribute('color').array;
+  let v = 0;
+  for (const p of parts) {
+    const factor = MATS[p.material].colorFactor;
+    for (let k = 0; k < p.color.length; k++) {
+      const before = WOOD[k % 3] * factor[k % 3] * p.color[k];
+      const now = joined.material.color.toArray()[k % 3] * col[v * 3 + k];
+      worstColour = Math.max(worstColour, Math.abs(before - now));
+    }
+    v += p.position.length / 3;
+  }
+  return joined.triangles === parts.reduce((n, p) => n + p.indexCount / 3, 0) && v === joined.geometry.getAttribute('position').count &&
+    joined.role === 'bark' && drawn.reduce((n, p) => n + p.triangles, 0) === TRIS[f];
+});
+ok(merged && worstColour < 1e-6,
+  `branch + deadwood draw as one batch per form (3 batches, 4 with a fracture slot); shaded colour unchanged (max |delta| ${worstColour.toExponential(1)})`);
 
 // The in-stand inspection model resolves every form through modelFor.
 ok(FORMS.every((f) => prims.assets.modelFor(SITKA, 'form:' + f).growthForm === f) &&

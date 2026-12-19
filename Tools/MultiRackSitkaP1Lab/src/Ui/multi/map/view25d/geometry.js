@@ -2587,13 +2587,26 @@ export function createAssetPrimitives() {
     pineFoliage.name = 'asset-' + PINE_SPECIES_ID + '-foliage';
   }
   if (pineData) addPineMaterials();
-  // Sitka display form materials, one per packed material key, shared by all eight forms: bark (stem), deadwood (dead lower
+  // Sitka display form materials, shared by all eight forms, from the packed material keys: bark (stem), deadwood (dead lower
   // whorls), fracture (broken top / habitat wound; no colour map), branch (crown boughs) and the needle cut-out (MASK at the
   // packed alphaCutoff, double-sided). Every one multiplies the packed COLOR_0 tint (vertexColors) and the per-instance colour.
+  // Draw-call budget: packed materials that differ ONLY in their colour factor (branch and deadwood: same bark map, bark normal,
+  // normal scale and sidedness) share one draw material, and a form draws their primitives as one batch. Each packed colour
+  // factor is multiplied into that primitive's vertex colours (COLOR_0 x factor), so the shaded result is the same as two
+  // materials; every draw material keeps colour factor 1 x the daylight balance.
   const formsMaterials = {};
+  const formsDrawMaterialKey = {}; // packed material key -> draw material key
   let formsFoliage = null;
   function addFormsMaterials() {
+    const groups = new Map();
     for (const [key, p] of Object.entries(SITKAFORMS_PAYLOAD_META.materials)) {
+      const same = JSON.stringify([p.map, p.normal, p.normalScale, p.alpha, p.alphaCutoff, p.doubleSided]);
+      if (!groups.has(same)) groups.set(same, []);
+      groups.get(same).push(key);
+    }
+    for (const keys of groups.values()) {
+      const p = SITKAFORMS_PAYLOAD_META.materials[keys[0]];
+      const drawKey = keys[0] + keys.slice(1).map((k) => '+' + k.replace(/^sitkaforms-/, '')).join('');
       const cutout = p.alpha === 'MASK';
       const m = new MeshLambertMaterial({ color: 0xffffff, map: (p.map && formsTextures[p.map]) || null,
         normalMap: (p.normal && formsTextures[p.normal]) || null, vertexColors: true,
@@ -2601,11 +2614,12 @@ export function createAssetPrimitives() {
         side: p.doubleSided ? DoubleSide : FrontSide });
       m.normalScale = new Vector2(p.normalScale, p.normalScale);
       const balance = SITKA_FORMS_DAYLIGHT_BALANCE[cutout ? 'foliage' : 'wood'];
-      m.color.setRGB(p.colorFactor[0] * balance[0], p.colorFactor[1] * balance[1], p.colorFactor[2] * balance[2]);
+      m.color.setRGB(balance[0], balance[1], balance[2]);
       m.userData.baseAlphaTest = cutout ? p.alphaCutoff : 0;
       m.userData.textureKey = p.map || null;
-      m.name = 'asset-' + SITKA_SPECIES_ID + '-' + key; // asset-sitka-spruce-sitkaforms-<part>
-      formsMaterials[key] = m;
+      m.name = 'asset-' + SITKA_SPECIES_ID + '-' + drawKey; // asset-sitka-spruce-sitkaforms-<part>[+<part>]
+      formsMaterials[drawKey] = m;
+      for (const k of keys) formsDrawMaterialKey[k] = drawKey;
       if (cutout) formsFoliage = m;
     }
   }
@@ -2689,11 +2703,54 @@ export function createAssetPrimitives() {
   if (pineData) addModels(pineData, models);
   if (treesData) addModels(treesData, treesModels);
   // Sitka display form models (key sitka-spruce:form:<Form>, variant form:<Form>). Their geometries live in their own cache:
-  // the payload view indices of different blocks overlap. Every primitive carries the one FitStem morph target.
+  // the payload view indices of different blocks overlap. Every draw geometry carries the one FitStem morph target.
   const formsGeometries = new Map();
   const formsModels = {};
+  // One geometry per draw material of a form: its packed primitives in pack order, each vertex colour times that primitive's
+  // packed colour factor (see formsDrawMaterialKey), indices offset into the joined vertex range.
+  function formsDrawGeometry(parts) {
+    const geometryKey = parts.map((p) => p.geometryKey).join('+');
+    let geometry = formsGeometries.get(geometryKey);
+    if (geometry) return geometry;
+    const vertices = parts.reduce((n, p) => n + p.position.length / 3, 0);
+    const indices = parts.reduce((n, p) => n + p.index.length, 0);
+    const position = new Float32Array(vertices * 3);
+    const normal = new Int8Array(vertices * 3);
+    const uv = new Float32Array(vertices * 2);
+    const color = new Float32Array(vertices * 3);
+    const index = vertices > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
+    let v = 0, i = 0;
+    for (const p of parts) {
+      const factor = SITKAFORMS_PAYLOAD_META.materials[p.material].colorFactor;
+      position.set(p.position, v * 3);
+      normal.set(p.normal, v * 3);
+      uv.set(p.uv, v * 2);
+      for (let k = 0; k < p.color.length; k++) color[v * 3 + k] = p.color[k] * factor[k % 3];
+      for (let k = 0; k < p.index.length; k++) index[i + k] = p.index[k] + v;
+      v += p.position.length / 3;
+      i += p.index.length;
+    }
+    geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(position, 3));
+    geometry.setAttribute('normal', new BufferAttribute(normal, 3, true));
+    geometry.setAttribute('uv', new BufferAttribute(uv, 2));
+    geometry.setAttribute('color', new BufferAttribute(color, 3));
+    geometry.setIndex(new BufferAttribute(index, 1));
+    addSitkaFormStemFit(geometry);
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    geometry.name = 'sitka-form-geometry-' + formsGeometries.size;
+    formsGeometries.set(geometryKey, geometry);
+    return geometry;
+  }
   function addFormsModels() {
     for (const [key, model] of Object.entries(formsData.models)) {
+      const draws = new Map(); // draw material key -> packed primitives, in pack order
+      for (const p of model.primitives) {
+        const drawKey = formsDrawMaterialKey[p.material];
+        if (!draws.has(drawKey)) draws.set(drawKey, []);
+        draws.get(drawKey).push(p);
+      }
       formsModels[key] = Object.freeze({
         key,
         kind: model.kind,
@@ -2709,24 +2766,12 @@ export function createAssetPrimitives() {
         triangles: model.triangles,
         // Unity fit data of this form (source height / radius, stem diameter profile).
         fit: SITKAFORMS_PAYLOAD_META.fit[model.growthForm],
-        primitives: Object.freeze(model.primitives.map((p, i) => {
-          let geometry = formsGeometries.get(p.geometryKey);
-          if (!geometry) {
-            geometry = new BufferGeometry();
-            geometry.setAttribute('position', new BufferAttribute(p.position, 3));
-            geometry.setAttribute('normal', new BufferAttribute(p.normal, 3, true));
-            geometry.setAttribute('uv', new BufferAttribute(p.uv, 2));
-            geometry.setAttribute('color', new BufferAttribute(p.color, 3));
-            geometry.setIndex(new BufferAttribute(p.index, 1));
-            addSitkaFormStemFit(geometry);
-            geometry.computeBoundingBox();
-            geometry.computeBoundingSphere();
-            geometry.name = 'sitka-form-geometry-' + formsGeometries.size;
-            formsGeometries.set(p.geometryKey, geometry);
-          }
-          const material = formsMaterials[p.material];
-          return Object.freeze({ index: i, node: p.node, texture: p.texture || p.material, impostor: false,
-            role: material === formsFoliage ? 'foliage' : 'bark', geometry, material, triangles: p.indexCount / 3 });
+        // Trunk and crown share one matrix in a form (Unity Fit), so a joined bark-role batch may span both nodes.
+        primitives: Object.freeze([...draws].map(([drawKey, parts], i) => {
+          const material = formsMaterials[drawKey];
+          return Object.freeze({ index: i, node: parts[0].node, texture: parts[0].texture || parts[0].material, impostor: false,
+            role: material === formsFoliage ? 'foliage' : 'bark', geometry: formsDrawGeometry(parts), material,
+            triangles: parts.reduce((n, p) => n + p.indexCount / 3, 0) });
         })),
       });
     }
