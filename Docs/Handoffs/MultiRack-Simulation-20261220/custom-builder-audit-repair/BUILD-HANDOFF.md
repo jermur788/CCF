@@ -5,8 +5,10 @@
 - Branch: `feat/multi-2d-custom-builder-audit-repair-20261220`, started at `04d98d117fdd85c71f767c7abbb0830246081281`
   (= `origin/integration/2d-sim`)
 - Date: 2026-12-20
-- Status: **ready for review. Not merged.** Only the feature branch was pushed. Nothing went to `integration/2d-sim` or
-  `main`.
+- Status: **repair round 1 done, ready for re-review. Not merged.** Only the feature branch was pushed. Nothing went to
+  `integration/2d-sim` or `main`. The independent review of `02b04989` returned NEEDS CHANGES with five blocking
+  findings; all five are addressed in [Repair round 1](#repair-round-1) at the end. Where that section differs from the
+  suite description and check counts above, it supersedes them.
 - Audit: [AUDIT-REPORT.md](AUDIT-REPORT.md) (Phase 1, committed before any Phase 2 change)
 
 ## Outcome in one paragraph
@@ -183,10 +185,186 @@ follows changes no code; checks 6–9 were re-run after it.
 - Windows, WebView2, the native desktop launcher (`CCFSimulator.exe`) and Unity: not available on this Linux host.
   Nothing here claims behaviour there.
 - The desktop "Walk this rack in 3D" path: the browser has no host, so Scenario 1 starts without its opening walk.
-- Earning the builder unlock by playing Scenario 1 to the end. CWB-07 seeds the exact value the completion code writes
-  (`tutorial/runner.js` `recordBuilderUnlock`) and checks that the page honours it after a restart. It does not play
-  the scenario through.
+- Earning the builder unlock by playing Scenario 1 to the end. Since repair round 1, CWB-07 stores completed Scenario 1
+  lesson records only (never the unlock record) and requires the page's own runner to write the unlock after a reload.
+  The five 50-year stages are not played through.
 - The 9 frozen anchors were not re-hashed separately. `src/**` is unchanged, and the Core.Tests run (532/532) includes
   the pinned anchor and digest tests.
 - The audit's 4× CPU-throttled switching run was not repeated with the suite's new pixel rule.
 - Real GPUs other than this host's GL driver through ANGLE (`CCF_ANGLE=gl`).
+
+## Repair round 1
+
+The independent review (GPT-6.3 Astra, high) of `02b049891fc2332c8fe57a83eef508bae08f2b64` returned
+`INTEGRATION DECISION: NEEDS CHANGES`. The report is `REVIEW.md` on `review/multi-2d-custom-builder-audit-repair-20261220`
+at `22e2aaed`; that branch was read, not merged. All five blocking findings were about tests that could pass while
+the thing they check was broken. No product file changed in this round either: `src/**` is still byte-identical to
+`04d98d11`.
+
+Commits (oldest first):
+
+| Commit | Finding | What |
+|---|---|---|
+| `b17353fb` | 5 | Bounded CDP evaluations in `custom-woodland-ui/drive-custom.mjs` and `woodland-builder-parity-unlock/browser-check.mjs`, plus a unit check |
+| `9827eccd` | 1–4 | E2E suite: real occlusion test, overflow at open dialogs and panes, five-rack controls, runner-written unlock, three veil controls, a dialog-overflow control, and the `CWB_E2E_FAULTS` fault switch |
+| `48f21e40` | 5 (follow-up) | `drive-custom.mjs`: the Re-read wait now states its real budget (150 s); the driver deletes its browser profile |
+| (this commit) | — | This section, the routing-ledger line |
+
+Reproduction **before** means on `02b04989` (unless stated otherwise). **After** means on `48f21e40`, all at
+1280×720 with `CCF_ANGLE=gl`. Every "after" fault run exits non-zero; the clean run passes.
+
+### Finding 1: an invisible loading veil hid flashes from both detectors
+
+- **Before.** I ran the review's own script (veil kept in the page but `display:none`, intercepted clicks, wide child in the
+  save dialog) on `02b04989`. An independent observer counted **60 frames over 972 ms** with Scots pine hidden and the
+  canvas on top. The suite still reported **61 passed, 0 failed, exit 0**: the frames counted as "covered" just because
+  a veil node existed, and `veilFrames` counted the node, not what it painted.
+- **Fix.** A frame is covered only where an element really paints over the canvas. The sampler walks
+  `document.elementsFromPoint` at nine points from the top down to the canvas, looks through transparent layers, and
+  takes the first element that is visible, has an opaque background of its own and has an effective opacity (its own
+  times every ancestor's) of at least 0.98. `veilFrames` now counts frames where the veil itself is that element at all
+  nine points. The node-removal control is kept, and two new controls run, each on its own fresh server: veil
+  `display:none`, and veil transparent (`opacity:0`, no transition).
+- **After.**
+  - `CWB_E2E_FAULTS=invisible-veil`: **FAIL, exit 1** (113 passed, 4 failed). CWB-02 on the Scots pine switch reported
+    58 hidden-pine frames and an odd run of 58; on Sitka, 18 hidden frames; on oak, an odd run of 17; and the
+    "pine pack covered by the veil" check found 0 covering frames.
+  - Clean run: real switches show 0 hidden frames and 0 odd frames at both viewports. The real veil covers 61–62 frames
+    while the pine pack is held 900 ms.
+  - Controls (final run): veil removed caught 56 / 56 hidden-pine frames at 1920 / 1280; `display:none` caught 58 / 56;
+    transparent caught 56 / 58. Each control also reports an odd run equal to its hidden-frame count.
+- Limits: the rule reads computed `visibility`, `opacity` and `background-color`. A veil drawn only by a background image
+  over a transparent colour, or hidden by `filter: opacity()`, would count as see-through. That errs strict: the frame is
+  treated as visible and sampled.
+
+### Finding 2: dialog and pane overflow went unasserted
+
+- **Before.** In the same review script on `02b04989`, the suite's own overflow check returned `ok: false` with the save
+  dialog **1 208 px** wider inside than its box, while the page itself was 1 280 px wide. The run still passed 61/61
+  (exit 0), because nothing checked fit while the dialog was open.
+- **Fix.**
+  - `NO_OVERFLOW` measures the page, every open `<dialog>`, every shown side pane (`[id^="pane-"]`), the Quick-Mark card
+    and the tutorial dock.
+  - Fit is asserted at every builder preview (each `createCustom`), the reopened builder, Quick-Mark open, Extend open, the
+    Work Plan open and approved, the save dialog open and after saving, the load dialog, the load confirmation, the
+    builder over the loaded stand, and each stand.
+  - A new control overflows the open save dialog while the page itself fits; it must fail the check. Every checkpoint goes
+    through `check()`, so any FAIL makes the run end with exit 1.
+- **After.**
+  - `CWB_E2E_FAULTS=dialog-overflow`: **FAIL, exit 1** (113 passed, 4 failed). The save dialog open, the save dialog listing
+    the new slot, the load dialog and the load confirmation each report `saves-dialog` over by 1 208 px, with the page
+    at 1 280 = innerWidth.
+  - Clean run: every checkpoint passes. The dialog control reports `ok: false` with the page fitting, at both viewports.
+
+### Finding 3: the mixed-stand controls were missing
+
+- **Before.** With clicks on `#overlay-moisture` and `#extend-tab` swallowed, the `02b04989` suite passed 61/61, exit 0.
+  The five-rack layout's gate, cleared strips and bank were never checked.
+- **Fix.** Five racks (75 × 85 m) are now in the CWB-03 layouts, so the gate, the four cleared strips, the bank wrap,
+  grounding and hawthorn are checked. CWB-05/06 run on a five-rack stand (75 × 85 m, seed 73517, mix
+  23/18/17/15/14/13, Money On):
+  - CWB-06a/b: Soil Moisture off (custom cells 0, hidden) and back on (cells > 0).
+  - CWB-06c/d: a real crown click selects the tree, and "Inspect in the stand" stays hidden (`STAND_INSPECTION_ENABLED`
+    false, per the owner decision of 2026-12-18; nothing unhidden).
+  - CWB-06e: right-click Crop Tree, with no Fell added.
+  - CWB-06f–h: Quick-Mark staged; the Extend pane opens ready; Extend Treatment stages work and crop marks in other
+    racks.
+  - CWB-06i/j: the Money On quote is shown; approve and execute fell trees in more than one rack.
+  - CWB-06k: Save v3.
+  - Each wait is a `waitCheck`, which turns a timeout into a FAIL rather than a hang.
+- **After.**
+  - `CWB_E2E_FAULTS=intercept-controls`: **FAIL, exit 1** (113 passed, 4 failed).
+    - CWB-06a: the cells stayed at 1 020, not hidden.
+    - CWB-06g: the Extend pane never opened.
+    - CWB-06h: work staged in MA-A only.
+    - CWB-06j: felling happened in 1 rack.
+  - Clean run: all CWB-06 checks and five-rack CWB-03a–c pass at both viewports.
+
+### Finding 4: the tutorial unlock test supplied its own result
+
+- **Before.** `02b04989` lines 560–567 put the unlock record into the fresh profile with
+  `Page.addScriptToEvaluateOnNewDocument` before any page script ran. CWB-07a then read back the value the test had
+  written. If `recordScenarioOneUnlock` (`tutorial/runner.js`) never wrote it, the test would still pass. Code read;
+  the review also demonstrated it.
+- **Fix.** Page B starts from a fresh profile with no unlock record and no `?unlock`:
+  - CWB-07a: the tile is locked.
+  - CWB-07b/c: the test stores completed Scenario 1 lesson records only, the same shape as the parity driver: every real
+    step id, through the page's own `curriculum.js`. The unlock record is still absent.
+  - CWB-07d: after a reload, the page itself must write `scenario-1-complete`.
+  - CWB-07e: the tile unlocks.
+  - CWB-07f/g: Load restores the save signature, which now also covers crop marks, every tree id, position and living
+    flag.
+  - CWB-07h/i: the builder opens "Unlocked for good" from the loaded stand, and Cancel returns to it unchanged.
+- **After.** `CWB_E2E_FAULTS=no-runner-unlock` blocks the page from storing the unlock record: **FAIL, exit 1** (114
+  passed, 3 failed). CWB-07d, CWB-07e and CWB-07h fail; the builder showed its lock card. Clean run: CWB-07a–i pass at
+  both viewports.
+
+### Finding 5: two builder drivers could wait forever on a lost DevTools reply
+
+- **Before.** A lost-reply probe lifts each driver's own `send`/`evaluate` code and gives it a silent socket, with
+  `CDP_EVALUATE_TIMEOUT_MS=30`. On the `02b04989` drivers, both evaluations were **still pending at 250 ms**, with 1
+  pending entry left each.
+- **Fix.** Both drivers route `Runtime.evaluate` through `boundedCdpCall`, delete the pending entry on timeout, and bound
+  each poll of their waits by the time left. In `browser-check.mjs` the wait is now time-based, not an iteration count.
+  The new `tests/shared/cdp-builder-drivers-bounded.test.mjs` makes the probe a repeatable check.
+- **After.**
+  - The probe: both evaluations reject with "CDP evaluate timed out after 30 ms: Runtime.evaluate `1`", 0 pending entries.
+  - The unit check passes (2/2). Run against the `02b04989` drivers it fails (exit 1, "still pending").
+- **Follow-up found while running the drivers.**
+  - With bounded evaluations, `run-custom-edge.sh` failed one check at both viewports: "money-deadwood-null: a clean
+    Re-read clears the alert…".
+  - The base driver passed it 42/42 twice. Instrumented, the base driver showed the page answering normally for about 1.6 s
+    after that Re-read click, then its main thread stalling; the "15 s" wait ended **108 s** after the click. The old
+    driver only passed because one unbounded evaluation sat out the stall, so its 15 s budget was never enforced.
+  - The wait now states a 150 s budget, with the measurement in a comment.
+  - The stall happens under this driver's software WebGL (ANGLE SwiftShader). I did not establish whether it also happens
+    on a GPU; it is recorded for the owner, not repaired (product files are outside this task's fence).
+- **Also fixed:** the driver left its ~100 MB browser profile in the RAM-backed `/tmp` after every run. Repeated runs
+  filled it to 80%, and one UI server aborted with "unknown error, write". The driver now deletes its profile. I deleted
+  only the profiles and scratch folders my own runs created today; older temp folders from other sessions were left
+  alone.
+
+### Acceptance checks after the last code commit (`48f21e40`)
+
+All commands run in `Tools/MultiRackSitkaP1Lab`, one at a time, with
+`NODE_OPTIONS=--no-warnings CCF_ANGLE=gl DOTNET=<dotnet on PATH>`, with `CHROMIUM` and `BROWSER` set to
+`/usr/bin/chromium-browser`.
+
+| Check | Command | Result |
+|---|---|---|
+| Release build, solution | `dotnet build MultiRackSitkaP1Lab.sln -c Release --no-incremental` | **0 warnings, 0 errors** |
+| Release build, UI | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release --no-incremental` | **0 warnings, 0 errors** |
+| Debug build, UI (for `run-custom-edge.sh`) | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Debug` | 0 warnings, 0 errors |
+| Module graph | `node build/2d-gate/module-graph.mjs` | **PASS**, 48 modules |
+| CDP timeout unit checks | `node tests/shared/cdp-evaluate-timeout.test.mjs` | **5 passed** |
+| Builder-driver bound checks | `node tests/shared/cdp-builder-drivers-bounded.test.mjs` | **2 passed** |
+| New E2E suite, 1920×1080 | `bash tests/custom-woodland-builder-e2e/run.sh` | **117 passed, 0 failed**: 0 page/console/WebGL errors, 0 overflow |
+| New E2E suite, 1280×720 | (same run) | **117 passed, 0 failed**: 0 page/console/WebGL errors, 0 overflow |
+| UI controls driver, 1920×1080 | `drive-ui-controls.mjs` on a fresh Release server | **39 passed, 0 failed**; UC-11c PASS, UC-07i PASS |
+| UI controls driver, 1280×720 | same | **39 passed, 0 failed**; UC-11c PASS, UC-07i PASS |
+| Parity/unlock driver (finding 5), 1920×1080 | `node tests/woodland-builder-parity-unlock/browser-check.mjs <dir> 1920x1080` | **54 passed, 0 failed** |
+| Parity/unlock driver, 1280×720 | same, `1280x720` | **54 passed, 0 failed** |
+| Custom builder driver (finding 5), both viewports | `NODE=<linux node> EDGE=/usr/bin/chromium-browser bash tests/custom-woodland-ui/run-custom-edge.sh <dir>` | **83 passed, 0 failed** (full and restart-load, 1920×1080 and 1280×720). Ran on the file content committed as `48f21e40` |
+| `tests/ui-smoke-multiarea.sh` | not run | Not required: `src/Ui/multi/**` and `MultiRoutes.cs` untouched |
+| Core.Tests / Phase1Save.Tests | not re-run this round | No `src/**` or Core.Tests change since the last run (532/532 and 123/123 on `ffef7bd6`) |
+| Whitespace, fence, privacy, `.p0ref`, processes | see the final checks after the docs commit | all clean (below) |
+
+Fault runs (`CWB_E2E_FAULTS=<fault> node tests/custom-woodland-builder-e2e/e2e.mjs 1280x720` on `9827eccd`, whose suite
+is identical to `48f21e40`):
+
+| Fault | Result |
+|---|---|
+| `invisible-veil` | FAIL, exit 1: 113 passed, 4 failed (CWB-02 ×3 and the veil-cover check) |
+| `intercept-controls` | FAIL, exit 1: 113 passed, 4 failed (CWB-06a, g, h, j) |
+| `dialog-overflow` | FAIL, exit 1: 113 passed, 4 failed (save, save-listed, load, load-confirm fit) |
+| `no-runner-unlock` | FAIL, exit 1: 114 passed, 3 failed (CWB-07d, e, h) |
+
+### Not verified in this round
+
+- Whether the ~90 s main-thread stall after the `drive-custom` Re-read also happens with GPU WebGL, or only under
+  SwiftShader. It is not a regression from this branch; the base driver shows it too.
+- The review's exact fault script was re-run only on `02b04989`, the "before". Its line-number splices no longer fit the
+  restructured suite, so the "after" uses the equivalent built-in `CWB_E2E_FAULTS` switch.
+- Fault runs were done at 1280×720 only; clean runs at both viewports.
+- Everything listed under "What was not verified" above still applies: Windows, WebView2, the launcher, Unity, playing
+  Scenario 1 through, and GPUs other than this host's GL driver through ANGLE.
