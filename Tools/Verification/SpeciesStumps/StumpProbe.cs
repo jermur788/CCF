@@ -14,7 +14,11 @@ public sealed class StumpProbe : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
     {
-        if (!string.IsNullOrEmpty(Output)) new GameObject("Stump probe").AddComponent<StumpProbe>();
+        if (string.IsNullOrEmpty(Output)) return;
+        // The linked walk disables the opening scene's other root objects.
+        var host = new GameObject("Stump probe");
+        DontDestroyOnLoad(host);
+        host.AddComponent<StumpProbe>();
     }
 
     IEnumerator Start()
