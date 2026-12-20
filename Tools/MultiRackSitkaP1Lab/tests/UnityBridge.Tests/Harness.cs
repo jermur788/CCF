@@ -44,6 +44,7 @@ sealed class Harness : IDisposable
     private readonly DirectoryInfo scratch = Directory.CreateTempSubdirectory("bridge-tests-");
     private readonly TcpListener listener = new(IPAddress.Loopback, 0);
     private readonly PlayerApi api;
+    private readonly Phase1SaveSlots slots;
     private readonly string token = new('a', 64);
     private readonly string host;
     public readonly Clock Clock = new();
@@ -55,7 +56,7 @@ sealed class Harness : IDisposable
         var open = typeof(UiProcess).GetMethod("OpenMultiExperiment", BindingFlags.Static | BindingFlags.NonPublic)!;
         var pair = (ITuple)open.Invoke(null, ["ma-1-mixed"])!;
         var player = PlayerWorkPlanAdapter.Open(Path.GetFullPath("fixtures/derived"));
-        var slots = Phase1SaveSlots.OpenOrCreate(Path.Combine(scratch.FullName, "slots"));
+        slots = Phase1SaveSlots.OpenOrCreate(Path.Combine(scratch.FullName, "slots"));
         api = (PlayerApi)Activator.CreateInstance(typeof(PlayerApi), BindingFlags.Instance | BindingFlags.NonPublic,
             null, [player, pair[0], pair[1], slots, token, null], null)!;
         typeof(PlayerApi).GetProperty("BridgeClock", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(api, Clock);
@@ -75,6 +76,20 @@ sealed class Harness : IDisposable
                 route.GetType().GetProperty("PostHandle")!.GetValue(route) is not null)
                 yield return ((string)entry.Key)["api/".Length..];
         }
+    }
+
+    // The Save route always writes Save v3 for this built-in stand. Write the live session as frozen Save v2 directly into
+    // a slot, exactly as an older build left it, so the ordinary Load route can restore it.
+    public void WriteSaveV2(string slot, string label)
+    {
+        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        var host = typeof(PlayerApi).GetField("multiHost", hidden)!.GetValue(api)!;
+        var current = host.GetType().GetProperty("Current", hidden)!.GetValue(host)!;
+        var session = current.GetType().GetProperty("Session")!.GetValue(current)!;
+        var view = session.GetType().GetMethod("ReadView", hidden)!.Invoke(session, null);
+        var fence = typeof(PlayerApi).GetMethod("FenceOf", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [view]);
+        var envelope = (Phase1SaveEnvelope)session.GetType().GetMethod("CaptureSave", hidden)!.Invoke(session, [fence, label, 1L])!;
+        slots.Save(slot, Phase1SaveCodec.Encode(envelope), replaceExisting: false);
     }
 
     public void Check(bool condition, string label)
