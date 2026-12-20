@@ -833,6 +833,7 @@ export function createView25dRenderer() {
       // Realistic Sitka (Pass 5) / oak / beech textures: their own group (hidden while pending, V2 fallback after a failure).
       primitives && primitives.assets && primitives.assets.treesState ? 'trees-' + primitives.assets.treesState : '',
       primitives && primitives.assets && primitives.assets.sitkaFormsState ? 'sitkaforms-' + primitives.assets.sitkaFormsState : '',
+      primitives?.assets?.broadleafFormsKey || '',
       // V2 deadwood texture groups, one per V2 species (B1): hidden while pending, V2 when ready, procedural only after a failure.
       primitives && primitives.assets && primitives.assets.deadwoodTextureStates
         ? 'dwv2-' + Object.values(primitives.assets.deadwoodTextureStates).join(',') : '',
@@ -2385,7 +2386,7 @@ export function createView25dRenderer() {
   function installPrimitives() {
     primitives = createSharedPrimitives();
     // A remount also picks up complete packs cached by a previous woodland.
-    for (const name of ['pine', 'sitka-spruce', 'sitkaforms', 'deadwood', 'regen']) {
+    for (const name of ['pine', 'sitka-spruce', 'sitkaforms', 'oakforms', 'beechforms', 'deadwood', 'regen']) {
       if (hasPack(name)) installed.add(name);
     }
     configureHedge(primitives.hedgerow);
@@ -2507,8 +2508,8 @@ export function createView25dRenderer() {
             retries.delete(name);
           } catch (error) {
             if (!active()) return;
-            // The Sitka display forms are optional: without them living Sitka keeps the Pass 7 models.
-            if (!layers.includes(name) && !['pine', 'deadwood', 'regen', 'sitkaforms'].includes(name)) throw error;
+            // Optional display forms fall back to the existing species models.
+            if (!layers.includes(name) && !['pine', 'deadwood', 'regen', 'sitkaforms', 'oakforms', 'beechforms'].includes(name)) throw error;
             deferPack(name, error);
           }
         }));
@@ -2853,7 +2854,7 @@ export function createView25dRenderer() {
     // including switches during a pending load. Scenery and retry loads can still run unobtrusively.
     const pending = primitives.assets.pendingPacks;
     const waiting = pending.size && [...standPacks(lastFrame)].some(name =>
-      (name === 'pine' || name === 'sitka-spruce' || name === 'sitkaforms') && pending.has(name));
+      (name === 'pine' || name === 'sitka-spruce' || name === 'sitkaforms' || name === 'oakforms' || name === 'beechforms') && pending.has(name));
     if (waiting && !switchingSpecies) {
       showVeil();
       switchingSpecies = true;
