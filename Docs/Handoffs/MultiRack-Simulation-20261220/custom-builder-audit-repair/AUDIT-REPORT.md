@@ -248,7 +248,7 @@ seeded storage value).
 |---|---|---|
 | 1 Six-species counts and rendering | OK | no |
 | 2 Stand-switch bare-ground flash | OK — not reproduced (0 in 6 switches × 2 viewports, pine held 900 ms; detectors proven by a control) | no; preloading proposal deferred to owner |
-| 3 "cannot seat tree" | OK on base — repaired earlier by `1e596e84`; 0 refusals in 70 226 valid recipes; pre-fix code refuses 204 / 2 578 | no (regression tests to be added) |
+| 3 "cannot seat tree" | OK on base — repaired earlier by `1e596e84`; 0 refusals in 70 226 valid recipes; pre-fix code refuses 204 / 2 578 | no (regression tests added in Phase 2, `4e1ac454`) |
 | 4 Money / racks / gate / bank / hawthorn | OK | no |
 | 5 Return to builder, controls, Save v3 restart | OK; Stand Inspection hidden by owner decision | no |
 
