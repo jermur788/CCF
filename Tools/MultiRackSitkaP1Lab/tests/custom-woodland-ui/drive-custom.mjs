@@ -5,7 +5,7 @@
 // controls (the last good frame must survive) and a Money-switch caller-refusal control.
 'use strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
@@ -540,13 +540,16 @@ async function moneySwitchRefusalControl(cdp) {
     'Money switch with a refused replacement frame keeps the planting draft and the last good frame, announces no success, ' +
     'shows the ordinary read error and clears busy (' + (r.applied || 'corruption not applied') + ')');
   // The server did switch: a clean Re-read now shows the fresh Money On session and clears the alert.
+  // Budget 150 s: under this driver's software WebGL (ANGLE SwiftShader) the page's main thread stalls after this Re-read
+  // (measured 2026-12-20: the wait ended about 108 s after the click). The former 15 s limit was never enforced, because an
+  // unbounded page evaluation simply waited out the stall; with bounded evaluations the real budget has to be stated.
   await revealFor(cdp, '#reread');
   await click(cdp, '#reread');
   let cleared = true;
   try {
     await waitFor(cdp, `window.__cwbStore.state.busy === false &&
       !document.getElementById('alert').textContent.includes('did not answer the read') &&
-      window.__cwbStore.state.economyEnabled === true`, 'clean re-read after the Money switch', 15000);
+      window.__cwbStore.state.economyEnabled === true`, 'clean re-read after the Money switch', 150000);
   } catch { cleared = false; }
   check(cleared, "money-deadwood-null: a clean Re-read clears the alert and shows the server's Money On session");
 }
@@ -745,6 +748,8 @@ async function main() {
       await Promise.race([exited, sleep(30000)]);
       if (child.exitCode === null && child.signalCode === null) { try { child.kill('SIGKILL'); } catch { /* ignore */ } }
     }
+    // The throwaway browser profile (about 100 MB) used to be left in the temp folder after every run.
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 3 }); } catch { /* best effort */ }
   }
 }
 
