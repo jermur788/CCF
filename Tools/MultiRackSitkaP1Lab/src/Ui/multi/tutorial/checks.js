@@ -370,6 +370,32 @@ function cropTreesMarkedAndReleased(snapshot, params, baseline) {
     isNumber(params.minFells) && fells !== null && summary.cropTreeCount >= params.minCrop && fells.size >= params.minFells;
 }
 
+// view.pending contains Fell orders only. The other kinds of work have separate engine lists.
+function rackMarks(view, rack) {
+  const areaId = rackIdsOf(view)?.[rack - 1];
+  const area = view?.areas?.find(a => a.areaId === areaId);
+  if (!areaId || !Array.isArray(area?.cropTreeIds) || !Array.isArray(area.habitatTreeIds) || !Array.isArray(view.pending)) return null;
+  return { areaId, crop: [...area.cropTreeIds], habitat: [...area.habitatTreeIds],
+    rivals: view.pending.filter(order => order.areaId === areaId).map(order => order.treeId) };
+}
+
+function rackMarkFigures(view, baseline, params) {
+  const before = baseline?.rackMarks;
+  const now = rackMarks(view, params?.rack);
+  if (!now || before?.areaId !== now.areaId || baseline.sessionId !== view.sessionId) return null;
+  const counts = {};
+  for (const key of ['crop', 'habitat', 'rivals']) {
+    if (!Array.isArray(before[key])) return null;
+    counts[key] = new Set(now[key].filter(id => !before[key].includes(id))).size;
+  }
+  return counts;
+}
+
+function rackMarksSinceBaseline(snapshot, params, baseline) {
+  const counts = rackMarkFigures(snapshot?.view, baseline, params);
+  return Boolean(counts && counts.crop >= params.crop && counts.habitat >= params.habitat && counts.rivals >= params.rivals);
+}
+
 function executedFellsInRack(view, rackId, baseline) {
   if (!rackId || !baseline || baseline.sessionId !== view?.sessionId || !isNumber(baseline.workRevision) ||
       !Array.isArray(view.events)) return null;
@@ -560,6 +586,7 @@ export const CHECKS = Object.freeze({
   fellExecutedSinceBaseline,
   historyOpened,
   standInspectionOpened,
+  rackMarksSinceBaseline,
   rack1CropsReleased,
   rack1CropsQueued,
   rack2ThinningExecuted,
@@ -582,6 +609,7 @@ export function progressFigures(kind, snapshot, baseline, params) {
     const summary = summaryOf(snapshot);
     const view = snapshot && snapshot.view;
     if (!summary || !view) return null;
+    if (kind === 'rackMarks') return rackMarkFigures(view, baseline, params);
     if (kind === 'rack1Draft') {
       const figures = rack1ReleaseFigures(snapshot, baseline);
       if (!figures) return null;
@@ -665,7 +693,7 @@ export function isCheckable(spec) {
 }
 
 // Copies engine values verbatim when a step becomes active. No arithmetic.
-export function captureBaseline(snapshot) {
+export function captureBaseline(snapshot, stepId) {
   const view = snapshot && snapshot.view;
   const summary = summaryOf(snapshot);
   const preview = snapshot && snapshot.reviewPreview;
@@ -682,6 +710,7 @@ export function captureBaseline(snapshot) {
     cropTreeCount: summary ? summary.cropTreeCount : null,
     basalAreaM2PerHa: isNumber(summary?.basalAreaM2PerHa) ? summary.basalAreaM2PerHa : null,
     cropTreeIds: view && Array.isArray(view.areas) ? view.areas.map((a) => ({ areaId: a.areaId, ids: a.cropTreeIds.slice() })) : [],
+    ...(stepId === 'walk-mark' ? { rackMarks: rackMarks(view, 1) } : {}),
     plantedIds,
     reviewTargetYear: reviewTargetOf(preview, year),
     seen: {},

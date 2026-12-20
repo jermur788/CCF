@@ -310,7 +310,7 @@ function activateStep(lesson, entry, step, snapshot) {
     entry.completed = true;
     return;
   }
-  if (snapshot && snapshot.view) entry.baselines[step.id] = captureBaseline(snapshot);
+  if (snapshot && snapshot.view) entry.baselines[step.id] = captureBaseline(snapshot, step.id);
 }
 
 // ---- stored planting baselines of an older shape (Chapter 2) -------------------------------------------------------------
@@ -656,7 +656,12 @@ function renderProgress(step, snapshot, baseline) {
     'data-target': target === undefined ? '' : String(target) }, text);
   let items;
   let note = null;
-  if (step.progress.kind === 'rack1Draft') {
+  if (step.progress.kind === 'rackMarks') {
+    const target = step.progress.params;
+    const text = 'Crop Trees marked: ' + figures.crop + '/' + target.crop + ' · Habitat Trees: ' + figures.habitat +
+      '/' + target.habitat + ' · Competitors marked: ' + figures.rivals + '/' + target.rivals;
+    return el('p', { role: 'status', 'data-progress-key': 'rack-marks' }, text);
+  } else if (step.progress.kind === 'rack1Draft') {
     items = [line('crops-queued', CHROME.rack1CropsQueued(figures.marked, figures.target), figures.marked, figures.target)];
     note = CHROME.rack1DraftNote;
   } else if (step.progress.kind === 'rack1Release') {
@@ -925,6 +930,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
     parts.push(el('p', { class: 'tutorial-complete', 'data-tutorial-state': 'complete' }, CHROME.lessonComplete));
   } else {
     const index = lesson.steps.indexOf(step);
+    step = walkCard(step, snapshot.view);
     const key = stepKey(lesson, step);
     parts.push(el('p', { class: 'small-note tutorial-progress', 'data-step-index': String(index + 1),
       'data-step-total': String(lesson.steps.length) }, CHROME.stepOf(index + 1, lesson.steps.length)));
@@ -1068,6 +1074,16 @@ function renderMenu() {
     },
   });
   byId('learn-storage-note').hidden = isStorageAvailable();
+}
+
+export function walkCard(step, view) {
+  if (step?.overhead && (typeof globalThis.window?.chrome?.webview?.postMessage !== 'function' || view.approved || hooks.walkUnavailable?.())) {
+    return { ...step, ...step.overhead };
+  }
+  if (step?.walkNote && view.pending?.some(order => order.reason?.includes('3D'))) {
+    return { ...step, note: step.note + '\n\n' + step.walkNote };
+  }
+  return step;
 }
 
 // Playtest polish 20261207: a step may carry an optional `title`, shown as the Learn-card headline; the floating top-bar
@@ -1760,7 +1776,7 @@ export function tutorialAfterRender(st) {
     const cropBaselineMissing = cropRack && !hasCropBaseline;
     if (!baseline || baseline.sessionId !== st.view.sessionId || cropBaselineMissing) {
       // A different session (new woodland, Load): re-capture the baseline; nothing is completed by the switch itself.
-      baseline = captureBaseline(snapshot);
+      baseline = captureBaseline(snapshot, step.id);
       entry.baselines[step.id] = baseline;
       dirty = true;
     } else if (baseline.reviewTargetYear === null) {
@@ -1812,14 +1828,15 @@ export function tutorialAfterRender(st) {
   recordScenarioOneUnlock();
 
   // Chrome follows the active step.
-  renderPrompt(step);
+  const card = walkCard(step, st.view);
+  renderPrompt(card);
   renderLearnTab();
   const simplify = Boolean(lesson && lesson.simplify && entry && !entry.completed && !progress.simplifyOverride);
   setFlagAttribute(document.body, 'data-tutorial-simplify', simplify);
   const lensLimitChanged = applyLensLimit(lensLimitOf(lesson, entry));
   if (!step?.holdInspection || (sessionChanged && !snapshot.standInspection)) ui.inspectionVisit = null;
   updateReleaseExample(step, snapshot);
-  const key = JSON.stringify([progress, ui.inspectionVisit, ui.exampleRead?.example, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
+  const key = JSON.stringify([progress, card?.prompt, ui.inspectionVisit, ui.exampleRead?.example, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
     step?.progress?.kind === 'planExecution' ? snapshot.planProjection : null, st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;
