@@ -106,8 +106,9 @@ internal sealed partial class PlayerApi
             }
             bool primaryVerifies = inspection.PrimaryExists && inspection.PrimaryRefusal is null;
             bool backupLoadable = inspection.BackupExists && inspection.BackupRefusal is null;
+            bool recoverable = !primaryVerifies && backupLoadable && !IsUnknownBuiltInStand(inspection);
             slots.Add(new MultiSlotInfo(slot, label, year, savedUtc, models, status, status == "valid",
-                inspection.BackupExists, backupLoadable, !primaryVerifies && backupLoadable, refusal,
+                inspection.BackupExists, backupLoadable, recoverable, refusal,
                 schemaVersion, experimentId, slotEconomyEnabled));
         }
         Notice? topRefusal = economyEnabled && !isForestMaker
@@ -308,7 +309,15 @@ internal sealed partial class PlayerApi
                 // Commit-time survey check (the body is already read); the slot file changes only inside this lock.
                 // Lock order: multiHost.SyncLock, then RecoverFromBackup takes the slot lock — the same order as Save.
                 inspectionBlock = InspectionBlockerLocked();
-                if (inspectionBlock is null) result = saveV3Slots.RecoverFromBackup(request.Slot!);
+                if (inspectionBlock is null)
+                {
+                    // Save also holds multiHost.SyncLock, so the primary cannot change between this check and the restore.
+                    if (IsUnknownBuiltInStand(saveV3Slots.Inspect(request.Slot!)))
+                        throw new P1Refusal("SlotPrimaryIncompatible", "slot '" + request.Slot +
+                            "' holds a save of a built-in stand this build does not have, most likely from a newer build; " +
+                            "restoring its backup would overwrite that save, so nothing was changed");
+                    result = saveV3Slots.RecoverFromBackup(request.Slot!);
+                }
             }
             if (inspectionBlock is not null)
             {
@@ -324,6 +333,12 @@ internal sealed partial class PlayerApi
                 new MultiRecoverPayload(request.Slot!, null, null, new Notice(refusal.Code, refusal.Message)));
         }
     }
+
+    // A primary naming a built-in stand this build does not have is listed "incompatible", not damaged: it is most likely a
+    // newer build's save. Restoring the backup over it would destroy that save, so the restore is neither offered nor
+    // performed (refusing leaves both files on disk). Damaged primaries (any other refusal) stay recoverable as before.
+    private static bool IsUnknownBuiltInStand(MultiSlotInspection inspection) =>
+        inspection.PrimaryExists && inspection.PrimaryRefusal == "SaveBuiltInStandUnknown";
 
     private static bool IsIdentityRefusal(string code) =>
         code is "SaveModelMismatch" or "SaveGenesisMismatch" or "SaveLineageMismatch"

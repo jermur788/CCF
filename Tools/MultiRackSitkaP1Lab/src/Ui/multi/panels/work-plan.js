@@ -1,7 +1,7 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
 import { announce, currentFence, readOnlyPost, run } from '../api.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
-import { svg, actionIcon, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
+import { svg, actionIcon, approvePlanLabel, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
 import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
@@ -1073,7 +1073,7 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
       pending.replaceChildren(...pendingSections);
     }
     const approve = byId('approve');
-    approve.textContent = label('MultiApprove') + ' · ' + plural(pendingCount, 'order', 'orders');
+    approve.textContent = approvePlanLabel() + ' · ' + plural(pendingCount, 'order', 'orders');
     approve.hidden = pendingCount === 0 || plan !== null;
     byId('approved-empty').hidden = plan !== null || pendingCount > 0;
     if (plan && byId('approved-box').hidden) byId('plan-sheet-body').scrollTop = 0;

@@ -443,7 +443,7 @@ internal static class PlantingSpotLightTests
     private static (Phase1DecodedSave Raw, byte[] Canonical) CanonicalSave(MultiAreaContinuation c)
     {
         var (schema, bytes) = c.CaptureSaveBytes(CrownC2Tests.Fence(c.ReadView()), "psl", 1);
-        T.Eq(Phase1SaveFormat.SchemaVersion, schema, "built-in mixed stand saves as Save v2");
+        T.Eq(Phase1SaveFormat.SchemaVersion, schema, "recipe-less test mixed stand (not a known built-in stand) saves as Save v2");
         var decoded = Phase1SaveCodec.Decode(bytes);
         T.True(bytes.AsSpan().SequenceEqual(Phase1SaveCodec.Encode(decoded.Envelope)), "decode then encode reproduces the captured bytes");
         var fixedHeader = decoded.Envelope.Header with { SavedUtc = "2026-01-01T00:00:00Z" };

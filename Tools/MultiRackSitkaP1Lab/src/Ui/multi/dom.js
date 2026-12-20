@@ -1,5 +1,5 @@
 // S0c provenance: dom.js [L1] — section(s) 1 from multi.js
-import { EXPLANATIONS, SVG_NS, byId, rackText, state } from './store.js';
+import { EXPLANATIONS, SVG_NS, allAreas, byId, rackText, state } from './store.js';
 import { topicForExplanation } from './encyclopedia/discovery.js';
   // ---- small DOM helpers ----------------------------------------------------------------------------------------------
 
@@ -58,6 +58,16 @@ import { topicForExplanation } from './encyclopedia/discovery.js';
   // Fixed page text from Core, shown in the page's rack wording (see rackText in store.js).
   export function label(name) {
     return state.labels && typeof state.labels[name] === 'string' ? rackText(state.labels[name]) : '';
+  }
+
+  // Core's MultiApprove label always says "two-area" (shown as "two-rack"), which is only true on a two-rack stand. The
+  // approve button, its busy text and its announcement name the real rack count instead; the rest of the label is kept.
+  export function approvePlanLabel() {
+    const text = label('MultiApprove');
+    const racks = allAreas().length;
+    if (racks === 2 || racks === 0) return text;
+    const phrase = racks === 1 ? 'Approve whole Work Plan' : 'Approve whole ' + racks + '-rack Work Plan';
+    return text.replace(/^Approve whole two-rack Work Plan/, phrase);
   }
 
   export function fill(template, values) {

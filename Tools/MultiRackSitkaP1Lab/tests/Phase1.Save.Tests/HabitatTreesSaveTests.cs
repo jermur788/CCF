@@ -268,7 +268,7 @@ internal static class HabitatTreesSaveTests
                 SaveV3Format.HabitatTreesBlockKey), "a legal rewritten block decodes");
         });
 
-        T.Add("HT-9 v2 habitat: a built-in Save v2 woodland is unchanged — marks are not written and a load has none", () =>
+        T.Add("HT-9 v2 habitat: an old-format built-in Save v2 file is unchanged — marks are not written and a load has none", () =>
         {
             var (mixedExp, mixedP2, _) = MultiAreaDemoExperiments.CreateMixedDemo();
             var builtIn = new MultiAreaContinuation(mixedExp, MultiAreaModelSelection.Phase2, null, null, mixedP2);

@@ -9,7 +9,7 @@ import { Box3, Color, DirectionalLight, Float32BufferAttribute, Frustum, Hemisph
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { COMPETITOR_COLOURS, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, prepareStandPack, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
-import { cancelPack, hasPack } from './packs.js';
+import { cancelPack, hasPack, packFailure } from './packs.js';
 import { BANK_DRAW_OPTIONS, SURROUND_MIST, SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { fieldTag } from '../map-key.js';
 import { competitorToggleFor } from './competitor-badges.js';
@@ -2291,6 +2291,14 @@ export function createView25dRenderer() {
   const installed = new Set();
   const retries = new Map();
   const background = new Map();
+  // Scots pine and Sitka spruce packs that the shown stand does not draw are loaded in idle time a few seconds after it
+  // appears, one at a time, so a later switch to a pine or Sitka stand draws at once instead of behind the loading veil.
+  // Each is tried once per mount; a failure leaves the normal on-demand load (veil, retries) to the stand that needs it.
+  const PRELOAD_PACKS = ['pine', 'sitka-spruce', 'sitkaforms'];
+  const PRELOAD_DELAY_MS = 3000;
+  const preloadTried = new Set();
+  let preloadTimer = null;
+  let preloadIdle = null;
 
   // A background tab can stop animation frames entirely. Count only visible time.
   let remainingMs, startedMs, onDeadline;
@@ -2377,10 +2385,43 @@ export function createView25dRenderer() {
       veil.classList.add('is-ready');
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) clearVeil();
       else loadTimer = setTimeout(clearVeil, 220);
+      schedulePreload(PRELOAD_DELAY_MS);
     };
     // A submitted frame survives even if the driver never signals its fence.
     startDeadline(clearVeil);
     revealFrame = requestAnimationFrame(check);
+  }
+
+  function stopPreload() {
+    clearTimeout(preloadTimer);
+    preloadTimer = null;
+    if (preloadIdle !== null) cancelIdleCallback(preloadIdle);
+    preloadIdle = null;
+  }
+
+  // Without idle callbacks (offline tools, fake test hosts) the packs simply load on demand as before.
+  function schedulePreload(delayMs) {
+    if (typeof requestIdleCallback !== 'function' || preloadTimer !== null || preloadIdle !== null) return;
+    preloadTimer = setTimeout(() => {
+      preloadTimer = null;
+      preloadIdle = requestIdleCallback(preloadNext, { timeout: 2000 });
+    }, delayMs);
+  }
+
+  function preloadNext() {
+    preloadIdle = null;
+    if (!mounted || !primitives) return;
+    // Never compete with a first load, a covered species switch or one of these packs already loading for the stand.
+    if (loading || veil || PRELOAD_PACKS.some(name => background.has(name))) {
+      schedulePreload(PRELOAD_DELAY_MS);
+      return;
+    }
+    const name = PRELOAD_PACKS.find(n => !preloadTried.has(n) && !installed.has(n) && !retries.has(n) && !packFailure(n));
+    if (!name) return;
+    preloadTried.add(name);
+    const kit = primitives;
+    const next = () => { if (mounted && primitives === kit) schedulePreload(0); };
+    loadInBackground(name).then(next, next);
   }
 
   function installPrimitives() {
@@ -2923,6 +2964,8 @@ export function createView25dRenderer() {
 
   function destroy() {
     clearVeil();
+    stopPreload();
+    preloadTried.clear();
     loading = false;
     installed.clear();
     pendingZoom = null;

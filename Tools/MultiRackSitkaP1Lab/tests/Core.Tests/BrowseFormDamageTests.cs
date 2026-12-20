@@ -422,7 +422,7 @@ internal static class BrowseFormDamageTests
                 .SequenceEqual(phase2.BrowseForkedTrees.OrderBy(kv => kv.Key, StringComparer.Ordinal)), "recruit forks restored");
         });
 
-        T.Add("stem-form BFD-06d: Version 2 saves are untouched: a browsed built-in woodland still saves the frozen v2 format with no stem-form field", () =>
+        T.Add("stem-form BFD-06d: Version 2 saves are untouched: a browsed recipe-less test woodland (not a known built-in stand) still saves the frozen v2 format with no stem-form field", () =>
         {
             var c = MixedSession(Stage5Options.Default with { BackgroundBrowsePressure = 1f });
             var points = new List<(float X, float Z)>();
@@ -436,7 +436,7 @@ internal static class BrowseFormDamageTests
             for (int y = 0; y < 3; y++) Advance(c, consent: true);
             T.True(Root(c).Phase2!.Juveniles.Any(j => !j.BrowseHistory.IsUnbrowsed), "the live session recorded browsing");
             var (schema, bytes) = c.CaptureSaveBytes(Fence(c.ReadView()), "v2", 1);
-            T.Eq(2, schema, "built-in woodland: Version 2");
+            T.Eq(2, schema, "recipe-less test woodland: Version 2");
             string text = Encoding.UTF8.GetString(bytes);
             T.True(!text.Contains("yearsBrowsed", StringComparison.Ordinal) && !text.Contains("stemFormDamage", StringComparison.Ordinal) &&
                 !text.Contains("forkHeight", StringComparison.Ordinal), "no stem-form field in the v2 file");
