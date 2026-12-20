@@ -1,4 +1,4 @@
-### CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.79)
+### CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.80)
 
 **Status:** Working Strategic Roadmap (Updated 2026-12-20)
 **Maintainer Role:** 2D Overall Strategy Manager / Delivery Manager
@@ -88,13 +88,18 @@
     - **Commercial texture licence sign-off.**
     - **Minor 2D polish notes.** A stale "Save v2" code comment; the "Execute approved two-rack plan" label still says two-rack on stands with three or more racks; optional beech form preloading; and a server-side Money switch of about 300 ms on five-rack stands, mostly spent sending the ~1.1 MB economy and session data.
   - **Routing.** Claude Opus 5.5 runs with fast mode (coordinator at medium effort, builder at high). GPT-6.3 Astra runs at standard speed and high effort, without fast mode. Every build gets an independent review from the other model family.
-- **Active Priority Queue (2026-12-18):**
-  1. **Custom Woodland Builder end-to-end audit & repair.** Six species and mixes without visual flashes, Money on and off, recipes refused with "cannot seat tree", 2–8 rack layouts with hedgerow wrapping, and the way back to the Woodland Builder from a running stand.
-  2. **European beech & Sessile oak visual-readability & Habitat variations,** following the Sitka variations.
-  3. **Authentic CCF forestry marking paint in 3D.**
-  4. **Christmas-week 2D polish.**
-  5. **Interactive 3D marking + spatial woodland audio.**
-  6. **`geometry.js` per-species split & Mixed-Age Stand Inspection port.** The packed file is 90.6 MB, below GitHub's 100 MB single-file warning. Split it by species before adding more high-detail species, then port the chosen Mixed-Age Stand Inspection mode.
+- **Status update (v1.80, 2026-12-20).**
+  - **Combined and live on the shared 2D branch: Track 2 Lane A — Live 3D Tree-Marking Bridge.** During a live 3D walk the player can mark a tree as a Crop Tree, a Habitat Tree or Pending Fell, or clear a mark, and the shared engine accepts or refuses each one. Intro and observe-only walks never accept marks, trees outside the walk's own rack are refused, a repeated request is never applied twice, and the walk's progress counts only the marks that still stand. The bridge never approves or executes the Work Plan, and saves are unchanged.
+  - **Independent review.** GPT-6.3 Astra asked for two repairs: border-strip trees belonging to a neighbouring rack could be marked and complete the Rack 1 objective, and one test could pass even when the server ignored what was sent. Both were repaired, and the re-review approved the combine.
+  - **Carry forward to Lane C.** During live walks, Unity should not offer marking on a neighbouring rack's border-strip trees. Otherwise the player sees the general refusal "Only living trees in this woodland can be marked.", which is misleading for those trees.
+- **Active Priority Queue (2026-12-20):**
+  1. **Track 2 remaining lanes for Scenario 1 3D marking.**
+     - **Lane B — Unified Launcher interactive walk flags.**
+     - **Lane C — Unity 3D live marking,** using the owner-picked 3D UI concept and the `inBuffer` guard for neighbouring-rack border-strip trees.
+     - **Lane D — Revised Scenario 1 Flow A tutorial and Work Plan return receipt.**
+  2. **Optional live mixed-rack 3D stump check** (`CCF_BRIDGE_STUMPS ... fallback=0`).
+  3. **Unified Windows packaging (when requested).** Keep builds B06–B15 untouched, keep save folders separate from B14 (N2), and leave `evidence/README.md` and `.gitignore` out of the package.
+  4. **Larger queued tracks.** Local Survey & Drone-LiDAR screen wiring, the Pure-Engine Realism pass, the Offline 3D Species Workshop (Scots pine, birch and alder), Mixed-Age Stand Inspection wiring and Scenario 2.
 ---
 
 #### 3. Parked & Future Roadmap Items
@@ -117,6 +122,7 @@
 ---
 
 #### 4. Changelog
+- **v1.80 (2026-12-20)** records Track 2 Lane A (Live 3D Tree-Marking Bridge) as combined and live on the shared 2D branch (merge `55e5322b`, approved feature head `165f954a`; GPT-6.3 Astra delta re-review `33ee2e36` resolved blockers B1 and B2 with INTEGRATION DECISION: APPROVE). It carries the `inBuffer` border-strip guard forward to Lane C and replaces the 2026-12-18 Active Priority Queue with the owner's 2026-12-20 queue: the remaining Track 2 lanes (B, C and D), an optional live mixed-rack 3D stump check, Unified Windows packaging when requested, and the larger queued tracks.
 - **v1.79 (2026-12-20)** records the 2026-12-19 and 2026-12-20 combines on the shared 2D branch: Sitka spruce 2.5D variations, Built-in stands Save v3 (with the N2 packaging carry-forward), the Custom Woodland Builder end-to-end suite and browser-harness hardening, sessile oak and European beech 2.5D variations, felled-tree species in the 3D walk bridge and the 2D Polish Sweep. It notes Track 2 Lane A (Live 3D Tree-Marking Bridge) as in flight, lists the three approved 3D branches awaiting merge (bark paint marks, oak and beech variations, species stumps), parks 3D spatial woodland audio, texture licence sign-off and four minor 2D polish notes, and records the current model routing.
 - **v1.78 (2026-12-18)** records the Unity Fellowship submission (B14, Unlisted gameplay video, 4-page Game Design Document & Roadmap PDF; links frozen until early-2027 judging), the combined Woodland Builder species fix and Crop Tree candidate balance, and GPT-6.3 Astra’s 8 offline Sitka visual-readability & Habitat variations. It locks the Visual-First Tree Readability rule, sets the new six-item Active Priority Queue and parks the remaining Wave 4 follow-up findings.
 - **v1.77 (2026-12-16)** records the independent re-review of both Wave 4 repairs at `7b398c97` (**APPROVE WITH NITS**) and restores the routing ledger. It updates the team roles, confirms the hedgerow work already on the shared branch and queues the six-mode browser comparison, the tree and hedgerow bundle split and a small Wave 4 follow-up. These notes take effect on combine.
