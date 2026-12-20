@@ -53,10 +53,11 @@ public sealed class StumpProbe : MonoBehaviour
             Debug.Log($"STUMP_CHECK {id} {mesh.name} dbh={dbh} ground={ground:F4} bottom={renderer.bounds.min.y:F4} scale={scale.ToString("F4")} yaw={yaw:F4}");
             if (mesh.name != $"Stump_{species}_{state}" || stump.GetComponentInChildren<Collider>() ||
                 Vector3.Distance(stump.position, new Vector3(x, ground, z)) > .0001f ||
-                renderer.bounds.min.y > ground - .05f || renderer.bounds.max.y < ground + .2f ||
+                renderer.bounds.min.y > ground - .05f || renderer.bounds.min.y < ground - .08f ||
+                renderer.bounds.max.y < ground + .2f ||
                 Mathf.Abs(width-scale.x) > .0001f || width != scale.z || scale.y < .74f || scale.y > 1.14f ||
                 renderer.sharedMaterials.Any(m => !m.enableInstancing || !m.shader.isSupported ||
-                    m.GetFloat("_Smoothness") < .04f || m.GetFloat("_Smoothness") > .18f))
+                    m.GetFloat("_Smoothness") < .04f || m.GetFloat("_Smoothness") > .16f))
                 throw new InvalidDataException(id);
         }
 

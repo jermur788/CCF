@@ -20,24 +20,19 @@ public static class ImportStumps
             AssetDatabase.CreateAsset(material, path);
         }
         material.enableInstancing = true;
-        material.SetFloat("_Smoothness", name == "Moss" ? .06f : .12f);
+        material.SetFloat("_Smoothness", name.Contains("Mossy") ? .06f : .10f);
+        var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(Root + "Textures/" + name + ".png");
+        if (!texture || texture.mipmapCount < 2) throw new InvalidDataException(name);
+        material.SetTexture("_BaseMap", texture);
+        material.SetColor("_BaseColor", Color.white);
         if (bark != null)
         {
             var standing = AssetDatabase.LoadAssetAtPath<Material>(Art + bark + ".mat");
-            foreach (string key in new[] { "_BaseMap", "_BumpMap" })
-            {
-                if (!standing.GetTexture(key)) throw new InvalidDataException(bark);
-                material.SetTexture(key, standing.GetTexture(key));
-            }
-            material.SetColor("_BaseColor", standing.GetColor("_BaseColor"));
-            material.SetFloat("_BumpScale", standing.GetFloat("_BumpScale"));
+            var normal = standing.GetTexture("_BumpMap");
+            if (!normal) throw new InvalidDataException(bark);
+            material.SetTexture("_BumpMap", normal);
+            material.SetFloat("_BumpScale", name.StartsWith("Sitka") ? 1.65f : 1.1f);
             material.EnableKeyword("_NORMALMAP");
-        }
-        else
-        {
-            var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(Root + "Textures/" + name + ".png");
-            if (!texture || texture.mipmapCount < 2) throw new InvalidDataException(name);
-            material.SetTexture("_BaseMap", texture);
         }
         EditorUtility.SetDirty(material);
         return material;
@@ -45,13 +40,11 @@ public static class ImportStumps
 
     public static void Run()
     {
-        var moss = Surface("Moss");
         foreach (var (species, source) in new[] {
             ("Sitka", "SitkaVariationsB11/Materials/SitkaB11Bark"),
             ("Oak", "OakBeechVariations/Materials/SessileOakP5Bark"),
             ("Beech", "OakBeechVariations/Materials/BeechP5Bark") })
         {
-            var bark = Surface(species + "Bark", source);
             foreach (string state in new[] { "Clean", "Mossy" })
             {
                 string name = "Stump_" + species + "_" + state;
@@ -72,18 +65,18 @@ public static class ImportStumps
                 var points = mesh.vertices;
                 var normals = mesh.normals;
                 var materials = new Material[mesh.subMeshCount];
+                var bark = Surface(species + "Bark" + (state == "Mossy" ? "Mossy" : ""), source);
                 var grain = Surface(name);
                 int triangles = mesh.triangles.Length / 3;
                 Debug.Log($"STUMP_IMPORT {name} triangles={triangles} bounds={mesh.bounds.ToString("F4")} parts={materials.Length}");
-                if (triangles < 600 || triangles > 1600 || materials.Length != (state == "Clean" ? 2 : 3)
+                if (triangles < 1400 || triangles > 2400 || materials.Length != 2
                     || Mathf.Abs(mesh.bounds.min.y + .07f) > .001f || mesh.bounds.max.y < .28f || mesh.bounds.max.y > .36f)
                     throw new InvalidDataException(name);
                 for (int i = 0; i < materials.Length; i++)
                 {
                     var indices = mesh.GetTriangles(i);
                     // FBX import may order slots by first occurrence.
-                    materials[i] = indices.All(k => points[k].y > .27f) ? grain :
-                        indices.Any(k => points[k].y < -.05f) ? bark : moss;
+                    materials[i] = indices.Any(k => points[k].y < -.05f) ? bark : grain;
                     for (int j = 0; j < indices.Length; j += 3)
                     {
                         int a = indices[j], b = indices[j+1], c = indices[j+2];
