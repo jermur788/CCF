@@ -218,7 +218,7 @@ internal sealed class RackStand
     void Paint(Stem stem, string mark)
     {
         if (stem.paint) marks.Remove(stem.paint);
-        stem.paint = mark == "" ? null : marks.Apply(stem.root, stem.dbh, mark, art.BarkMaterial);
+        stem.paint = mark == "" ? null : marks.Apply(stem.root, stem.height, stem.dbh, mark, art.BarkMaterial);
     }
 
     // Management's own name for a tree: the rack in its order, then the last

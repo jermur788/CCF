@@ -14,16 +14,16 @@ internal static class RackBroadleafForms
     static readonly (string form, int share)[] Unmarked = {
         ("CropA", 30), ("CropB", 25), ("Forked", 17), ("Swept", 16), ("Wolf", 12) };
 
-    // An unmarked stem only takes a form whose trunk, scaled to this stem, can
-    // carry a later Crop, Fell or Habitat band at least 0.9 m up, on bark and
-    // clear under its own leaves. A wolf oak's trunk ends just under its low
-    // crown, so an oak below about 8.5 m cannot be a wolf; a wolf beech's
-    // leaves hang to under a quarter of its height, so neither can a beech
-    // below about 5 m (natural regeneration joins the walk at about 3.5 m).
-    // They take the next form in the list instead. Crop and Habitat forms
-    // follow the management role; at 3.5 m their bands still sit 0.9 m up or higher.
-    // A forked stem stays forked at every height: its band always goes under
-    // the crotch, which is lower than its leaves, even below 0.9 m on a young tree.
+    // The form follows the management role (Crop and Habitat forms) or else
+    // the tree ID's bucket above, at every height, so a tree keeps one form as
+    // it grows. Paint never chooses the form: where no mark fits a small stem,
+    // RackPaintMarks skips the stroke and the staged mark still applies.
+    //
+    // Owner-approved minimum-height rule for the wolf form (not a paint fit):
+    // a wolf oak's trunk ends just under its low crown and a wolf beech's leaves hang to under a quarter of its
+    // height, so an oak below about 8.5 m and a beech below about 5 m in the
+    // wolf bucket show CropA instead, as the approved build did. Both
+    // thresholds come from the models' CPU-side bounds, never a GPU readback.
 
     static readonly Dictionary<string, WoodlandSpruce> prefabs = new();
 
@@ -44,17 +44,14 @@ internal static class RackBroadleafForms
         return prefab;
     }
 
-    // Model heights scale with the stem (WoodlandSpruce.Fit), so the top of the
-    // trunk, where paint stops, and the lowest leaf scale by height / sourceHeight.
-    // Only CPU-side mesh bounds are used, never a GPU readback, so every machine
-    // picks the same form whether or not readback works. For the unmarked oak
-    // forms the trunk mesh's top is its main piece's top; beech trunk meshes
-    // reach higher twigs, but their leaves always set the limit first.
-    static bool Readable(string form, float height)
+    // Whether a wolf model at this height keeps a band centre at least 0.9 m
+    // up on its trunk and under its leaves. Model heights scale with the stem
+    // (WoodlandSpruce.Fit), so the trunk top and lowest leaf scale by
+    // height / sourceHeight. Only CPU-side mesh and submesh bounds are used, so
+    // every machine picks the same form whether or not readback works.
+    static bool WolfFits(string prefix, float height)
     {
-        // A forked stem stays forked at every height: its band goes under the crotch.
-        if (form.EndsWith("Forked", StringComparison.Ordinal)) return true;
-        var prefab = Prefab(form);
+        var prefab = Prefab(prefix + "Wolf");
         float top = prefab.transform.Find("Trunk").GetComponent<MeshFilter>().sharedMesh.bounds.max.y;
         float scale = height / prefab.sourceHeight;
         float leaves = RackPaintMarks.LowestLeaf(prefab.transform, prefab.transform);
@@ -70,14 +67,11 @@ internal static class RackBroadleafForms
         bool other = ((hash >> 16) & 1) == 1;
         if (habitatTree) return other ? "HabitatBroken" : oak ? "HabitatCavity" : "HabitatRotFungi";
         if (cropTree) return other ? "CropB" : "CropA";
-        int bucket = (int)(hash % 100u), first = 0;
-        while (bucket >= Unmarked[first].share) bucket -= Unmarked[first++].share;
-        for (int i = 0; i < Unmarked.Length; i++)
-        {
-            string form = Unmarked[(first + i) % Unmarked.Length].form;
-            if (Readable(prefix + form, height)) return form;
-        }
-        return "CropA";
+        int bucket = (int)(hash % 100u), index = 0;
+        while (bucket >= Unmarked[index].share) bucket -= Unmarked[index++].share;
+        string form = Unmarked[index].form;
+        if (form == "Wolf" && !WolfFits(prefix, height)) return "CropA";
+        return form;
     }
 
     public static WoodlandSpruce Create(string id, string species, float height, Transform parent, bool habitatTree,

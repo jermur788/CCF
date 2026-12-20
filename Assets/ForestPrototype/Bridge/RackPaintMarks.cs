@@ -22,6 +22,13 @@ internal sealed class RackPaintMarks
     const float SmallForkShare = .25f;
     // The lowest band centre that still reads as a deliberate mark at eye level.
     internal const float ReadableMark = .9f;
+    // Owner rule: a stem shorter than this carries no bark paint. The mark is
+    // still staged and shown in the hover bar; only the stroke is skipped.
+    internal const float MinimumMarkableStem = .8f;
+    // The shortest pigment tile still drawn. A stem with less room on its
+    // single-stem bark above the soil skips the stroke the same way.
+    const float MinimumStroke = .05f;
+    const string NoRoom = "No room for a whole stroke on single-stem bark clear of the soil.";
     readonly Dictionary<(Mesh, int), Bark> surfaces = new();
     readonly Dictionary<string, Material> paints = new();
     readonly HashSet<string> reportedFailures = new();
@@ -197,10 +204,12 @@ internal sealed class RackPaintMarks
         }
     }
 
-    public GameObject Apply(Transform root, float dbhCm, string mark, Material template)
+    public GameObject Apply(Transform root, float heightM, float dbhCm, string mark, Material template)
     {
         // Painting is optional. A failed model (including any of its LODs)
         // must leave the walk and the staged mark intact.
+        if (heightM < MinimumMarkableStem)
+            return Skip($"Stem is below the {MinimumMarkableStem:0.0} m minimum markable height.");
         GameObject paint = null;
         try
         {
@@ -259,8 +268,9 @@ internal sealed class RackPaintMarks
             var style = new MaterialPropertyBlock();
             wood.GetPropertyBlock(style);
             float fit = filter.name == "Trunk" ? style.GetVector("_TreeData").x : 1f;
-            var mesh = Patch(bark, root.worldToLocalMatrix * filter.transform.localToWorldMatrix, fit, height, repeats, slash);
-            if (!mesh) throw new InvalidOperationException("No trunk surface at marking height.");
+            var mesh = Patch(bark, root.worldToLocalMatrix * filter.transform.localToWorldMatrix, fit, height, repeats, slash,
+                out string unfit);
+            if (!mesh) throw new InvalidOperationException(unfit);
             var patch = new GameObject(mark);
             patch.transform.SetParent(paint, false);
             patch.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -392,20 +402,17 @@ internal sealed class RackPaintMarks
         return new Vector2(hit.x, hit.z);
     }
 
-    static Mesh Patch(Bark bark, Matrix4x4 toStem, float fit, float height, int repeats, bool slash)
+    static Mesh Patch(Bark bark, Matrix4x4 toStem, float fit, float height, int repeats, bool slash, out string unfit)
     {
+        unfit = "No trunk surface at marking height.";
         // Fit the stem as the shader does, then apply the model's yaw and scale.
         Vector3 Fitted(int index) => toStem.MultiplyPoint3x4(FitStem(bark.points[index], fit));
 
-        // Low-crowned oaks end the trunk piece just under the crown base, where
-        // the limbs continue inside the crown model (Oak_wolf at 1.97 m before
-        // scaling). Lower the whole stroke onto the upper trunk instead of
-        // losing the mark. Taller trunks keep the requested height.
         float top = float.NegativeInfinity;
         foreach (int index in bark.indices) top = Mathf.Max(top, Fitted(index).y);
-        height = Mathf.Min(height, HighestMark(top));
-        // The tallest pigment tile this stem can carry.
-        float tile = PatchHeight;
+        // The tallest pigment tile this stem can carry, and the lowest centre
+        // that keeps the whole tile on single-stem bark above the soil.
+        float tile = PatchHeight, lowest = LowestMark;
         if (bark.leg != null)
         {
             // The main piece of a forked trunk runs up one leg. Keep the whole
@@ -418,8 +425,21 @@ internal sealed class RackPaintMarks
             float ground = Mathf.Min(ForkGroundClearance, SmallForkShare * crotch);
             tile = Mathf.Min(PatchHeight, crotch - below - ground);
             height = Mathf.Min(height, crotch - below - tile / 2);
+            lowest = ground + tile / 2;
         }
-        else if (height < LowestMark) return null;
+        // Low-crowned oaks end the trunk piece just under the crown base, where
+        // the limbs continue inside the crown model (Oak_wolf at 1.97 m before
+        // scaling). Lower the whole stroke onto the upper trunk instead of
+        // losing the mark. Taller trunks keep the requested height.
+        height = Mathf.Min(height, top - tile / 2 - TopClearance);
+        // Explicit minimum: never squeeze a stroke onto the soil, a leg or
+        // nothing. The small tolerance only absorbs rounding where the fork
+        // rule puts the centre exactly on its lowest allowed height.
+        if (tile < MinimumStroke || height < lowest - 1e-5f)
+        {
+            unfit = NoRoom;
+            return null;
+        }
 
         var vertices = new List<Vector3>();
         var uv = new List<Vector2>();
