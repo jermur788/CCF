@@ -1,6 +1,6 @@
 """Minimal reader for binary FBX 7.x meshes (standard library only; offline packers only, never in the browser).
 
-It reads what the Sitka forms packer needs from the project-owned Unity FBXs: each Geometry's vertices, triangle corners,
+It reads what the tree form packers need from the project-owned Unity FBXs: each Geometry's vertices, triangle corners,
 per-corner normals / UVs / colours, per-triangle material slot, the Model it belongs to and that Model's material names in
 slot order. Anything it does not understand (non-triangle polygons, unexpected mapping modes, node transforms, a unit scale
 other than the one the caller expects) raises FbxError instead of guessing.
@@ -135,6 +135,11 @@ def read_meshes(data, unit_scale=None):
     parents = {}
     material_links = {}
     for c in top['Connections'][2]:
+        # Broadleaf FBXs also bind textures to material properties. The importer assigns
+        # shared maps by slot, so never follow embedded texture paths.
+        if (c[1][0] == 'OP' and objects[c[1][1]][0] == 'Texture' and objects[c[1][2]][0] == 'Material'
+                and c[1][3] in ('DiffuseColor', 'TransparencyFactor', 'NormalMap')):
+            continue
         if c[1][0] != 'OO':
             raise FbxError('unexpected connection type ' + str(c[1][0]))
         child, parent = c[1][1], c[1][2]
