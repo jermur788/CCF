@@ -7,29 +7,38 @@
 //   CWB-02 stand switching with a frame sampler on every animation frame: custom oak -> Scots pine (its pack held back
 //          900 ms) -> Sitka spruce -> downy birch -> Scenario 1 -> beech. No uncovered frame may hide a living species,
 //          and no run of 2+ uncovered frames may differ from both the previous and the settled stand ("bare ground").
-//          It runs first so the Scots pine and Sitka packs are still unloaded.
+//          A frame is covered only where an opaque, visible element really paints over the canvas (see PAGE_HELPERS), so
+//          a veil that is present but invisible does not count. It runs first so the Scots pine and Sitka packs are unloaded.
 //   CWB-01 six-species mix (5 racks, Money On): engine species counts = the server preview for the same input, each within
 //          3 points of the mix; all six species drawn (four asset models, birch and alder procedural), none hidden.
-//   CWB-03 Money Off and On stands, 3, 4, 6, 7 and 8 racks on varied plot sizes: rack count, 4 m cleared racks, west gate on
-//          a cleared rack, Earth-and-Stone bank round the plot and at both ends of every rack, grounded banks, hawthorn.
+//   CWB-03 Money Off and On stands, 3, 4, 5, 6, 7 and 8 racks on varied plot sizes: rack count, 4 m cleared racks, west gate
+//          on a cleared rack, Earth-and-Stone bank round the plot and at both ends of every rack, grounded banks, hawthorn.
 //   CWB-04 the three recipes the pre-1e596e84 seat search refused ("cannot seat tree") create and draw every stem. The
 //          builder always asks for cleared racks: 2942 (too short to clear) and 2963 (cleared) are the refused recipes
 //          exactly; 2976 is drawn with cleared racks here, and its refused uncleared form is pinned in Core.Tests.
-//   CWB-05 return to the Woodland Builder from a running custom stand and back, the stand unchanged.
-//   CWB-06 Save v3 of a 4-rack six-species stand with Money On after a Quick-Mark thinning was executed.
-// Server 1 again (same data folder, after a real stop), page B (unlock earned by finishing Scenario 1, no ?unlock):
-//   CWB-07 the builder tile is unlocked "for good"; Load restores Money, cash, recipe, felled trees and species; the
-//          stand draws with no hidden species; return to the builder works.
-// Server 2 (fresh), page C, negative controls that prove the checks above can fail: the loading veil is removed by the test
-//          as soon as it appears and the Scots pine pack is held back, and both CWB-02 detectors must report the flash;
-//          a page made 400 px too wide must fail the overflow check.
-// Every page: zero console errors, exceptions, 404/5xx, failed loads, CSP violations, WebGL warnings or context losses,
-// and no horizontal overflow (page, builder dialogs) at each checkpoint. The harness's bounded evaluate (fix A) is checked
-// live. --control-only runs page C alone.
+//   CWB-05 return to the Woodland Builder from a running five-rack custom stand and back, the stand unchanged.
+//   CWB-06 on that stand: Soil Moisture off (cells gone) and on (cells back); a crown click selects a tree and Inspect stays
+//          hidden (owner decision); right-click Crop Tree; Quick-Mark; Extend Treatment stages work in other racks; Work
+//          Plan quote (Money On); approve and execute fell in several racks; Save v3.
+// Server 1 again (same data folder, after a real stop), page B, a fresh profile with no unlock record and no ?unlock:
+//   CWB-07 the builder tile is locked; the test stores completed Scenario 1 lessons only and reloads; the page's own tutorial
+//          runner must write the unlock record and unlock the tile; Load restores Money, cash, recipe, crop marks, tree ids,
+//          positions, felled trees and species; the builder opens "Unlocked for good" from the loaded stand and Cancel
+//          returns to it unchanged.
+// Servers 2-4 (each fresh), negative controls that prove the checks above can fail: with the Scots pine pack held back the
+//          loading veil is removed, set display:none, or made transparent, and both CWB-02 detectors must report the flash
+//          each time; a page 400 px too wide, and on its own an open dialog wider inside than its box, must fail the
+//          overflow check.
+// Every page: zero console errors, exceptions, 404/5xx, failed loads, CSP violations, WebGL warnings or context losses.
+// Horizontal overflow (page, every open dialog, shown side panes and the Quick-Mark card) is checked at each checkpoint,
+// including every builder preview, the save, load and load-confirm dialogs, Quick-Mark, Extend and the Work Plan. Any
+// failed checkpoint makes the run FAIL with exit code 1. The harness's bounded evaluate (fix A) is checked live.
+// --control-only runs the controls alone. CWB_E2E_FAULTS injects known faults to prove the suite fails (see FAULTS).
 import assert from 'node:assert/strict';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { makeScratch, maskUrl, pause, withPage, withServer } from '../tutorial-flow-fix/harness.mjs';
+import { standTreePoint } from '../view25d-management-graphics/mg-cdp.mjs';
 
 const [width, height] = (process.argv[2] || '1920x1080').split('x').map(Number);
 const tag = width + 'x' + height;
@@ -49,6 +58,27 @@ const CELL_DIFF = 60;
 const ODD_CELLS = 12;
 const ODD_RUN = 2; // consecutive uncovered odd frames that count as a flash
 
+// Test-only fault injection (CWB_E2E_FAULTS=a,b), used to prove the checks fail against the bugs they guard. Each fault is
+// installed before any page script on pages A and B; a run with any fault must end FAIL with a non-zero exit code.
+//   invisible-veil      the loading veil stays in the page but is display:none (a player sees the bare stand)
+//   intercept-controls  clicks on Soil Moisture and the Extend tab are swallowed
+//   dialog-overflow     the save/load dialog gets a child 2000 px wide when it opens
+//   no-runner-unlock    the page can never store the builder unlock (as if the tutorial runner did not write it)
+const FAULTS = (process.env.CWB_E2E_FAULTS || '').split(',').map((x) => x.trim()).filter(Boolean);
+const KNOWN_FAULTS = ['invisible-veil', 'intercept-controls', 'dialog-overflow', 'no-runner-unlock'];
+assert(FAULTS.every((f) => KNOWN_FAULTS.includes(f)), 'unknown fault in CWB_E2E_FAULTS: ' + FAULTS.join());
+const FAULT_SCRIPT = [
+  FAULTS.includes('invisible-veil') && `new MutationObserver(() => document.querySelectorAll('.view25d-veil').forEach((v) => {
+    v.style.display = 'none'; })).observe(document, { childList: true, subtree: true });`,
+  FAULTS.includes('intercept-controls') && `document.addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('#overlay-moisture, #extend-tab')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);`,
+  FAULTS.includes('dialog-overflow') && `new MutationObserver(() => { const d = document.getElementById('saves-dialog');
+    if (d && d.open && !d.querySelector('.cwb-fault-wide')) { const x = document.createElement('div'); x.className = 'cwb-fault-wide';
+    x.style.cssText = 'width:2000px;height:4px'; d.append(x); } }).observe(document, { attributes: true, attributeFilter: ['open'], subtree: true });`,
+  FAULTS.includes('no-runner-unlock') && `{ const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) { if (k === ${JSON.stringify('ccf.multi.demo1.builder-unlock.v1')}) return; return set.call(this, k, v); }; }`,
+].filter(Boolean).join('\n');
+
 const scratch = await makeScratch();
 const output = process.env.CWB_E2E_OUT || join(scratch, 'out');
 await mkdir(output, { recursive: true });
@@ -65,8 +95,13 @@ const BEFORE_NAVIGATE = `window.csp = []; addEventListener('securitypolicyviolat
   window.glLost = 0; addEventListener('webglcontextlost', () => { glLost++; }, true);`;
 
 // Page helpers and the frame sampler. The sampler runs on every animation frame; it keeps the last visible canvas
-// signature and, while recording, one entry per frame: covered (no canvas pixel reachable at any of nine points or the
-// opaque veil up), the veil state, the species the stand draws as 'hidden', and the canvas signature when visible.
+// signature and, while recording, one entry per frame: covered, veilCovers, the veil's presence, the species the stand
+// draws as 'hidden', and the canvas signature when visible.
+// A frame is covered only when, at each of nine points over the canvas, the element on top really paints over it: it is
+// hit-testable (so not display:none, visibility:hidden or zero-sized there), its effective opacity (its own and every
+// ancestor's) is at least 0.98, and it has an opaque background of its own; transparent layers above it are looked through. A veil that is in the
+// page but invisible, transparent, shrunk or removed therefore leaves the frame visible, and the canvas is sampled.
+// veilCovers: the veil itself is that opaque element at all nine points.
 const PAGE_HELPERS = `(async () => {
   window.id = (n) => document.getElementById(n);
   window.store = await import('./multi/store.js');
@@ -86,16 +121,39 @@ const PAGE_HELPERS = `(async () => {
   };
   const small = document.createElement('canvas'); small.width = 32; small.height = 18;
   const ctx = small.getContext('2d', { willReadFrequently: true });
+  const alpha = (colour) => {
+    const m = /rgba?\(([^)]+)\)/.exec(colour || '');
+    if (!m) return 0;
+    const parts = m[1].split(/[ ,\/]+/).filter(Boolean);
+    return parts.length > 3 ? Number(parts[3]) : 1;
+  };
+  // The element painting at (x, y) over canvas c hides it, or null when the canvas shows through. Walks the hit-test stack
+  // from the top down to the canvas: transparent layers (labels, overlays) are looked through; the first element with an
+  // opaque background of its own, visible, at an effective opacity of at least 0.98, hides the canvas there.
+  function occluder(c, x, y) {
+    for (const el of document.elementsFromPoint(x, y)) {
+      if (el === c) return null;
+      if (el.contains(c)) continue;
+      const own = getComputedStyle(el);
+      if (alpha(own.backgroundColor) < 0.98) continue;
+      let opacity = 1, visible = own.visibility === 'visible';
+      for (let up = el; up && up.nodeType === 1; up = up.parentElement) opacity *= Number(getComputedStyle(up).opacity);
+      if (visible && opacity >= 0.98) return el;
+    }
+    return null;
+  }
+  window.cwbOccluder = occluder;
   function tick() {
     const c = document.querySelector('#view25d-host canvas.view25d-canvas');
     const v = document.querySelector('.view25d-veil');
-    const veil = !v ? 'none' : v.classList.contains('is-ready') ? 'fading' : 'cover';
-    let covered = true, sig = null;
-    if (c && veil !== 'cover') {
+    const veil = v ? 'present' : 'none';
+    let covered = true, veilCovers = Boolean(v), sig = null;
+    if (c) {
       const r = c.getBoundingClientRect();
       for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.15, 0.5, 0.85]) {
-        const top = document.elementFromPoint(r.x + r.width * fx, r.y + r.height * fy);
-        if (top === c || (top && top.classList && top.classList.contains('view25d-hover'))) covered = false;
+        const over = occluder(c, r.x + r.width * fx, r.y + r.height * fy);
+        if (!over) covered = false;
+        if (!over || !v || !v.contains(over)) veilCovers = false;
       }
       if (!covered) {
         ctx.drawImage(c, 0, 0, 32, 18);
@@ -108,7 +166,7 @@ const PAGE_HELPERS = `(async () => {
     if (cwb.recording) {
       const d = diag && diag();
       const hidden = d && d.species ? d.species.filter((x) => x.renderPath === 'hidden').map((x) => x.speciesId) : [];
-      cwb.frames.push({ t: Math.round(performance.now()), covered, veil, hidden, sig, sess: s.view ? s.view.sessionId : null });
+      cwb.frames.push({ t: Math.round(performance.now()), covered, veilCovers, veil, hidden, sig, sess: s.view ? s.view.sessionId : null });
     }
     requestAnimationFrame(tick);
   }
@@ -116,11 +174,14 @@ const PAGE_HELPERS = `(async () => {
   return true;
 })()`;
 
+// Horizontal overflow of the page, every open dialog and every shown side pane / Quick-Mark card (wider inside than its box).
 const NO_OVERFLOW = `(() => {
   const doc = document.documentElement, body = document.body;
-  const dialogs = [...document.querySelectorAll('dialog[open]')].map((d) => ({ id: d.id, over: d.scrollWidth - d.clientWidth }));
-  return { ok: doc.scrollWidth <= innerWidth && body.scrollWidth <= innerWidth && scrollX === 0 && dialogs.every((d) => d.over <= 1),
-    innerWidth, doc: doc.scrollWidth, body: body.scrollWidth, scrollX, dialogs };
+  const boxes = [...document.querySelectorAll('dialog[open], [id^="pane-"], #quick-mark, #tutorial-dock')]
+    .filter((d) => d.checkVisibility({ visibilityProperty: true }))
+    .map((d) => ({ id: d.id || d.tagName, over: d.scrollWidth - d.clientWidth }));
+  return { ok: doc.scrollWidth <= innerWidth && body.scrollWidth <= innerWidth && scrollX === 0 && boxes.every((d) => d.over <= 1),
+    innerWidth, doc: doc.scrollWidth, body: body.scrollWidth, scrollX, boxes };
 })()`;
 
 function cellsDiffering(a, b) {
@@ -144,7 +205,8 @@ function analyseSwitch(frames, before) {
     else run = 0;
   }
   return {
-    frames: frames.length, shown: shown.length, veilFrames: frames.filter((f) => f.veil !== 'none').length,
+    frames: frames.length, shown: shown.length, veilFrames: frames.filter((f) => f.veilCovers).length,
+    veilPresentFrames: frames.filter((f) => f.veil !== 'none').length,
     hiddenShown: hiddenShown.length, hiddenSpecies: [...new Set(hiddenShown.flatMap((f) => f.hidden))],
     oddFrames, longestOddRun: longest, maxOddCells,
   };
@@ -193,6 +255,13 @@ async function pageHealth(p, label) {
 async function fits(p, label) {
   const r = await p.js(NO_OVERFLOW);
   return check(r.ok, label + ': no horizontal overflow', r);
+}
+
+// A check that waits for its condition: false (a FAIL, never a hang) if it is not met in time.
+async function waitCheck(p, expression, label, timeout = 15000, detail = null) {
+  let ok = true;
+  try { await p.wait(expression, label, timeout); } catch { ok = false; }
+  return check(ok, label, ok ? undefined : (detail ? await p.js(detail).catch((e) => e.message) : { expression }));
 }
 
 async function dismissIntro(p) {
@@ -245,7 +314,7 @@ async function createCustom(p, spec) {
   })()`);
   await wait(`!id('woodland-create').disabled && document.querySelectorAll('#cwb-preview-map .cwb-lane-outline').length === ${spec.racks}`,
     'builder preview for ' + spec.label, 60000);
-  if (spec.checkDialog) await fits(p, spec.label + ' builder dialog open');
+  await fits(p, spec.label + ': builder dialog with its preview');
   // The server's answer to exactly the input on screen (earlier, superseded previews are skipped).
   const preview = await js(`(() => {
     const want = ${JSON.stringify({ racks: spec.racks, stocking: spec.stocking ?? 800, ...spec.dims })};
@@ -324,7 +393,8 @@ const sixMix = [50, 20, 10, 10, 5, 5];
 const only = (i) => SPECIES.map((_, k) => (k === i ? 100 : 0));
 let savedSignature = null;
 const SIGNATURE = `JSON.stringify([s.economyEnabled, s.economy && s.economy.cashBalanceCents, s.recipe,
-  s.view.areas.map((a) => [a.areaId, a.trees.length]), s.view.areas.flatMap((a) => a.trees.filter((t) => !t.isLiving).map((t) => t.treeId)).sort(),
+  s.view.areas.map((a) => [a.areaId, a.cropTreeIds, a.trees.map((t) => [t.treeId, t.xm, t.zm, t.isLiving])]),
+  s.view.areas.flatMap((a) => a.trees.filter((t) => !t.isLiving).map((t) => t.treeId)).sort(),
   s.ecology && s.ecology.speciesByTreeId])`;
 const SLOT = 'cwb-e2e-' + tag;
 
@@ -372,7 +442,7 @@ async function journeyA(p) {
 
   // CWB-01 six-species mix.
   const preview = await createCustom(p, { label: 'six-species 5 racks', dims: { widthM: 80, depthM: 70 }, racks: 5, stocking: 1500,
-    mix: sixMix, money: true, checkDialog: true });
+    mix: sixMix, money: true });
   await settled(p, 'six-species stand');
   const six = await js(STAND_SUMMARY);
   const lanes = preview && preview.data && preview.data.custom ? preview.data.custom.lanes : [];
@@ -396,10 +466,10 @@ async function journeyA(p) {
   await p.shot(join(output, tag + '-six-species.png'));
 
   // CWB-03 Money Off / On and 3-8 rack layouts on varied plots.
-  const layouts = [[48, 42, 3, false], [64, 60, 4, true], [96, 90, 6, false], [100, 98, 7, true], [40, 112, 8, false]];
+  const layouts = [[48, 42, 3, false], [64, 60, 4, true], [75, 85, 5, false], [96, 90, 6, true], [100, 98, 7, false], [40, 112, 8, true]];
   for (const [w, l, racks, money] of layouts) {
     await createCustom(p, { label: `${racks} racks ${w}x${l}`, dims: { widthM: w, depthM: l }, racks, stocking: 1200,
-      mix: sixMix, money, checkDialog: racks === 8 });
+      mix: sixMix, money });
     await settled(p, `${racks}-rack stand`);
     const sum = await js(STAND_SUMMARY);
     const geo = await js(RACK_GEOMETRY(w, l));
@@ -434,9 +504,10 @@ async function journeyA(p) {
       { living: sum.living, stems, drawnLiving: sum.drawnLiving, refusal: pre && pre.data && pre.data.refusal });
   }
 
-  // CWB-05 return to the builder from a running custom stand, and back.
-  await createCustom(p, { label: 'return stand', dims: { widthM: 64, depthM: 70 }, racks: 4, mix: sixMix, money: true, seed: 4242 });
-  await settled(p, 'return stand');
+  // CWB-05 return to the builder from a running five-rack custom stand, and back.
+  await createCustom(p, { label: 'five-rack stand', dims: { widthM: 75, depthM: 85 }, racks: 5, mix: [23, 18, 17, 15, 14, 13],
+    money: true, stocking: 1500, seed: 73517 });
+  await settled(p, 'five-rack stand');
   const session = await js('s.view.sessionId');
   await click('#menu-open');
   await click('#woodland-open');
@@ -450,84 +521,161 @@ async function journeyA(p) {
   check(await js(`s.view.sessionId === ${JSON.stringify(session)} && id('start-menu').hidden && !id('demo1-builder').open`),
     'CWB-05b Cancel and Back to the woodland return to the same custom stand');
 
-  // CWB-06 Quick-Mark thinning, execute, Save v3.
+  // CWB-06 the stand's own controls on the five-rack stand, then thinning, Save v3.
+  await click('#overlays-toggle');
+  await click('#overlay-moisture');
+  await waitCheck(p, 'diag().management.moisture.customCells === 0 && s.moistureHidden && !s.busy',
+    'CWB-06a Soil Moisture off: its cells leave the stand', 8000, '({ cells: diag().management.moisture.customCells, hidden: s.moistureHidden })');
+  await click('#overlay-moisture');
+  await waitCheck(p, 'diag().management.moisture.customCells > 0 && !s.moistureHidden && !s.busy',
+    'CWB-06b Soil Moisture back on: its cells are drawn again', 8000, '({ cells: diag().management.moisture.customCells, hidden: s.moistureHidden })');
+  await click('#overlays-toggle');
+  const pick = await js(`(() => {
+    const a = store.currentArea(), d = diag();
+    for (const tree of a.trees) {
+      const point = (${standTreePoint})(d, a.areaId, tree, document);
+      if (point) return { point, treeId: tree.treeId };
+    }
+    return null;
+  })()`);
+  assert(pick, 'a tree crown to click on the five-rack stand');
+  await p.press(pick.point);
+  await waitCheck(p, `store.selectedId() === ${JSON.stringify(pick.treeId)} && !s.busy`, 'CWB-06c clicking a crown selects that tree');
+  check(await js("!store.STAND_INSPECTION_ENABLED && id('crop-inspect-open').hidden"),
+    'CWB-06d Inspect in the stand stays hidden after selecting a tree (owner decision 2026-12-18)');
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await p.cdp.send('Input.dispatchMouseEvent', { type, ...pick.point, button: 'right', clickCount: 1 });
+  }
+  await waitCheck(p, `store.currentArea().cropTreeIds.includes(${JSON.stringify(pick.treeId)}) && !s.busy && !s.view.pending.length`,
+    'CWB-06e right-click marks the selected tree as a Crop Tree without felling');
   await click('#workplan-open');
   await click('#quick-mark-open');
+  await fits(p, 'Quick-Mark card open');
   await click('#quick-mark-stage');
-  await wait('s.view.pending.length && !s.busy', 'Quick-Mark staged');
+  await waitCheck(p, 's.view.pending.length > 0 && !s.view.approved && !s.busy', 'CWB-06f Quick-Mark staged a thinning in the active rack');
+  await click('#extend-tab');
+  await fits(p, 'Extend Treatment pane open');
+  await waitCheck(p, "id('pane-extend').checkVisibility() && !id('extend-accept').disabled", 'CWB-06g Extend Treatment opens ready to apply', 8000,
+    "({ pane: id('pane-extend').checkVisibility(), accept: id('extend-accept').disabled })");
+  if (!await js("id('extend-accept').disabled || !id('extend-accept').checkVisibility()")) await click('#extend-accept');
+  await waitCheck(p, 'new Set(s.view.pending.map((x) => x.areaId)).size > 1 && s.view.areas.filter((a) => a.cropTreeIds.length).length > 1 && !s.busy',
+    'CWB-06h Extend Treatment staged work in other racks', 15000,
+    '({ racks: [...new Set(s.view.pending.map((x) => x.areaId))], crop: s.view.areas.map((a) => a.cropTreeIds.length) })');
   await click('[data-pane-button="plan"]');
+  await fits(p, 'Work Plan pane open');
+  check(await js("id('plan-quote-details').hidden !== s.economyEnabled && s.economyEnabled"), 'CWB-06i Money On: the Work Plan shows its quote');
   await click('#approve');
   await wait('s.view.approved && !s.busy', 'approved');
+  await fits(p, 'approved Work Plan');
   await click('#execute');
   await wait('!s.view.approved && !s.busy', 'executed');
   const felled = await js('s.view.areas.flatMap((a) => a.trees.filter((t) => !t.isLiving)).length');
-  check(felled > 0, 'CWB-06a Quick-Mark thinning executed on the 4-rack six-species stand', { felled });
+  const felledRacks = await js('s.view.areas.filter((a) => a.trees.some((t) => !t.isLiving)).length');
+  check(felled > 0 && felledRacks > 1, 'CWB-06j Execute felled the approved trees in more than one rack', { felled, felledRacks });
   savedSignature = await js(SIGNATURE);
   await click('#menu-open');
   await click('#saves-open');
+  await fits(p, 'save dialog open');
   await js(`input('save-slot', ${JSON.stringify(SLOT)})`);
   await click('#save-do');
   await wait(`!!document.querySelector('[data-load="${SLOT}"]') && !s.busy`, 'saved slot listed');
+  await fits(p, 'save dialog listing the new slot');
   const listed = await js(`(async () => (await (await fetch('api/multi/saves')).json()).slots.find((x) => x.slot === ${JSON.stringify(SLOT)}))()`);
   check(listed && listed.schemaVersion === 3 && listed.canLoad && listed.economyEnabled === true,
-    'CWB-06b saved as a loadable Save v3 slot with Money On', listed);
+    'CWB-06k saved as a loadable Save v3 slot with Money On', listed);
   await pageHealth(p, 'page A');
 }
+
+// The page's own record of Scenario 1 progress: every Scenario 1 stage complete with every real step id (what the runner
+// stores at the end of Stage 5). Five 50-year stages cannot be played here. The unlock record is never written by the test.
+const SEED_SCENARIO_ONE_COMPLETE = `(async () => {
+  const c = await import('./multi/tutorial/curriculum.js');
+  const ids = c.scenarioOneLessonIds();
+  const lessons = Object.fromEntries(ids.map((lessonId) => [lessonId, { completed: true,
+    completedStepIds: c.lessonById(lessonId).steps.map((step) => step.id), activeStepId: null, baselines: {}, thenSnapshot: null }]));
+  localStorage.setItem('ccf.multi.tutorial.v1', JSON.stringify({ schemaVersion: 1, opening: 'guided', activeLessonId: null, lessons,
+    simplifyOverride: false }));
+  return ids.length;
+})()`;
 
 async function journeyB(p) {
   const { js, wait, click } = p;
   await dismissIntro(p);
-  check(await js(`localStorage.getItem(${JSON.stringify(UNLOCK_KEY)}) === ${JSON.stringify(UNLOCK_EARNED)} &&
-    id('woodland-open').getAttribute('data-locked') === 'false' && id('woodland-open-lock').hidden && !location.search.includes('unlock')`),
-    'CWB-07a after a real server restart, the unlock earned by finishing Scenario 1 opens the builder tile (no ?unlock)');
+  check(await js(`localStorage.getItem(${JSON.stringify(UNLOCK_KEY)}) === null && id('woodland-open').getAttribute('data-locked') === 'true' &&
+    !id('woodland-open-lock').hidden && !location.search.includes('unlock')`),
+    'CWB-07a a fresh profile after the restart starts with no unlock record and a locked builder tile');
+  check(await js(SEED_SCENARIO_ONE_COMPLETE) === 5, 'CWB-07b stored tutorial progress: the five Scenario 1 stages complete (no unlock record)');
+  check(await js(`localStorage.getItem(${JSON.stringify(UNLOCK_KEY)}) === null`), 'CWB-07c the unlock record is still absent before the reload');
+  await p.cdp.send('Page.reload', { ignoreCache: false });
+  await pause(800);
+  await dismissIntro(p);
+  await waitCheck(p, `localStorage.getItem(${JSON.stringify(UNLOCK_KEY)}) === ${JSON.stringify(UNLOCK_EARNED)}`,
+    'CWB-07d after the reload the page itself wrote the unlock record for the completed Scenario 1', 15000);
+  await waitCheck(p, "id('woodland-open').getAttribute('data-locked') === 'false' && id('woodland-open-lock').hidden",
+    'CWB-07e the builder tile is unlocked without ?unlock', 8000);
   await click('#saves-open');
   await wait(`!!document.querySelector('[data-load="${SLOT}"]')`, 'slot listed after restart');
+  await fits(p, 'load dialog open');
   const before = await js('s.view.sessionId');
   await click(`[data-load="${SLOT}"]`);
+  await fits(p, 'load confirmation open');
   await click('#load-do');
   await wait(`s.view.sessionId !== ${JSON.stringify(before)} && !s.busy && !id('saves-dialog').open && id('start-menu').hidden`,
     'loaded', 90000);
   await settled(p, 'loaded stand');
-  check(await js(SIGNATURE) === savedSignature, 'CWB-07b Load restores Money, cash, recipe, rack trees, felled trees and every species');
+  check(await js(SIGNATURE) === savedSignature,
+    'CWB-07f Load restores Money, cash, recipe, rack trees, crop marks, felled trees and every species');
   const sum = await js(STAND_SUMMARY);
-  check(sum.racks === 4 && !sum.drawn.some(([, path]) => path === 'hidden') && sum.drawn.length === 6 && sum.cashShown,
-    'CWB-07c the loaded stand draws all six species, none hidden, cash shown', sum);
+  check(sum.racks === 5 && !sum.drawn.some(([, path]) => path === 'hidden') && sum.drawn.length === 6 && sum.cashShown,
+    'CWB-07g the loaded stand draws all six species, none hidden, cash shown', sum);
   const session = await js('s.view.sessionId');
   await click('#menu-open');
   await click('#woodland-open');
-  await wait("id('demo1-builder').open && id('demo1-body').checkVisibility()", 'builder from loaded stand');
-  check(await js("id('demo1-locked').hidden && id('demo1-unlock-chip').textContent === 'Unlocked for good'"),
-    'CWB-07d return to the builder from the loaded custom stand ("Unlocked for good")');
-  await click('#demo1-cancel');
+  await waitCheck(p, "id('demo1-builder').open && id('demo1-body').checkVisibility() && id('demo1-locked').hidden && id('demo1-unlock-chip').textContent === 'Unlocked for good'",
+    'CWB-07h the builder opens from the loaded custom stand ("Unlocked for good")', 8000,
+    "({ open: id('demo1-builder').open, locked: !id('demo1-locked').hidden, chip: id('demo1-unlock-chip').textContent })");
+  await fits(p, 'builder open over the loaded stand');
+  if (await js("id('demo1-builder').open && !id('demo1-locked').hidden")) await click('#demo1-locked-back');
+  else await click('#demo1-cancel');
   await click('#start-resume');
   await settled(p, 'loaded stand again');
-  check(await js(`s.view.sessionId === ${JSON.stringify(session)}`), 'CWB-07e Cancel returns to the loaded stand unchanged');
+  check(await js(`s.view.sessionId === ${JSON.stringify(session)}`) && await js(SIGNATURE) === savedSignature,
+    'CWB-07i Cancel returns to the loaded stand unchanged');
   await fits(p, 'loaded stand');
   await pageHealth(p, 'page B');
 }
 
-// Negative control: with the veil removed as soon as it appears and the pine pack held back, the sampler must catch the
-// frames in which Scots pine is hidden on screen. If it did not, CWB-02 could pass while the bug it guards is present.
-async function journeyC(p) {
+// Negative controls (each on its own fresh server, so the Scots pine pack is not loaded yet). The loading veil is defeated
+// in one of three ways while the pine pack is held back; both CWB-02 detectors must report the frames in which Scots pine
+// is hidden on screen. If they did not, CWB-02 could pass while the bug it guards is present.
+const VEIL_DEFEATS = {
+  removed: "v.remove()",
+  'display-none': "v.style.display = 'none'",
+  transparent: "v.style.transition = 'none'; v.style.opacity = '0'",
+};
+async function journeyC(p, defeat) {
   await dismissIntro(p);
   await createCustom(p, { label: 'control oak', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(1) });
   await settled(p, 'control oak');
   await p.js(`(() => {
     const host = id('view25d-host');
-    window.cwbVeilRemover = new MutationObserver(() => host.querySelectorAll('.view25d-veil').forEach((v) => v.remove()));
-    cwbVeilRemover.observe(host, { childList: true });
+    window.cwbVeilDefeat = new MutationObserver(() => host.querySelectorAll('.view25d-veil').forEach((v) => { ${VEIL_DEFEATS[defeat]}; }));
+    cwbVeilDefeat.observe(host, { childList: true });
     return true;
   })()`);
   const pine = holdPinePack(p.cdp);
   await pine.start();
-  const r = await standSwitch(p, 'control pine', () => createCustom(p, { label: 'control pine', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(3) }));
+  const r = await standSwitch(p, 'control pine ' + defeat, () => createCustom(p, { label: 'control pine', dims: { widthM: 45, depthM: 50 },
+    racks: 3, mix: only(3) }));
   r.held = await pine.stop();
-  console.log(`  [${tag}] control: ${JSON.stringify(r)}`);
-  await p.js('cwbVeilRemover.disconnect(); true');
-  check(r.hiddenShown > 0 && r.hiddenSpecies.includes('scots-pine'),
-    'CONTROL the sampler reports visible frames with Scots pine hidden when the veil is removed', r);
-  check(r.longestOddRun >= ODD_RUN, 'CONTROL the pixel check reports a bare-ground run when the veil is removed', r);
-  // The overflow check must see a page that is wider than the window.
+  console.log(`  [${tag}] control (veil ${defeat}): ${JSON.stringify(r)}`);
+  await p.js('cwbVeilDefeat.disconnect(); true');
+  check(r.held >= 1 && r.hiddenShown > 0 && r.hiddenSpecies.includes('scots-pine') && r.veilFrames === 0,
+    `CONTROL veil ${defeat}: the sampler reports visible frames with Scots pine hidden and no covering veil`, r);
+  check(r.longestOddRun >= ODD_RUN, `CONTROL veil ${defeat}: the pixel check reports a bare-ground run`, r);
+  if (defeat !== 'removed') { await pageHealth(p, `control page (veil ${defeat})`); return; }
+
+  // The overflow check must see a page wider than the window, and on its own an open dialog wider inside than its box.
   const wide = await p.js(`(() => {
     const extra = document.createElement('div');
     extra.style.cssText = 'width:' + (innerWidth + 400) + 'px;height:4px';
@@ -537,8 +685,22 @@ async function journeyC(p) {
     return r;
   })()`);
   check(!wide.ok, 'CONTROL the overflow check reports a page 400 px wider than the window', wide);
-  await fits(p, 'control page after the wide element is removed');
-  await pageHealth(p, 'page C (control)');
+  await p.click('#menu-open');
+  await p.click('#saves-open');
+  await fits(p, 'control save dialog open');
+  const dialog = await p.js(`(() => {
+    const extra = document.createElement('div');
+    extra.style.cssText = 'width:2000px;height:4px';
+    id('saves-dialog').append(extra);
+    const r = ${NO_OVERFLOW};
+    extra.remove();
+    return r;
+  })()`);
+  check(!dialog.ok && dialog.doc <= dialog.innerWidth && dialog.body <= dialog.innerWidth &&
+    dialog.boxes.some((b) => b.id === 'saves-dialog' && b.over > 1),
+    'CONTROL the overflow check reports an open dialog wider inside than its box while the page itself fits', dialog);
+  await fits(p, 'control save dialog after the wide child is removed');
+  await pageHealth(p, 'control page (veil removed)');
 }
 
 const setup = (extra = '') => ({
@@ -548,32 +710,34 @@ const setup = (extra = '') => ({
 
 let fatal = null;
 try {
-  // --control-only runs just the negative control (page C, below): a quick check of the flash detectors.
+  if (FAULTS.length) console.log(`FAULTS INJECTED [${tag}]: ${FAULTS.join(', ')} (this run must FAIL)`);
+  // --control-only runs just the negative controls (below): a quick check of the detectors.
   const full = !process.argv.includes('--control-only');
   if (full) await withServer(scratch, 'cwb', async (url) => {
     assert(!PROTECTED_PORTS.includes(Number(new URL(url).port)), 'protected port');
     await withPage(scratch, width, height, tag + '-a', url + '?unlock=builder', async (p) => {
       try { await journeyA(p); }
       catch (error) { await p.shot(join(output, tag + '-a-failure.png')).catch(() => {}); throw error; }
-    }, output, setup());
+    }, output, setup(FAULT_SCRIPT));
   }, check);
+  // The same data folder after a real stop, a fresh browser profile with no unlock record and no ?unlock.
   if (full) await withServer(scratch, 'cwb', async (url) => {
     assert(!PROTECTED_PORTS.includes(Number(new URL(url).port)), 'protected port');
-    // The value Scenario 1 completion writes (tutorial/runner.js recordBuilderUnlock), never the testing parameter.
-    const earned = `try { localStorage.setItem(${JSON.stringify(UNLOCK_KEY)}, ${JSON.stringify(UNLOCK_EARNED)}); } catch {}`;
     await withPage(scratch, width, height, tag + '-b', url, async (p) => {
       try { await journeyB(p); }
       catch (error) { await p.shot(join(output, tag + '-b-failure.png')).catch(() => {}); throw error; }
-    }, output, setup(earned));
+    }, output, setup(FAULT_SCRIPT));
   }, check);
-  // Its own fresh server: a restarted server reopens the last woodland, whose Scots pine would already be loaded.
-  await withServer(scratch, 'control', async (url) => {
-    assert(!PROTECTED_PORTS.includes(Number(new URL(url).port)), 'protected port');
-    await withPage(scratch, width, height, tag + '-c', url + '?unlock=builder', async (p) => {
-      try { await journeyC(p); }
-      catch (error) { await p.shot(join(output, tag + '-c-failure.png')).catch(() => {}); throw error; }
-    }, output, setup());
-  }, check);
+  // Each control on its own fresh server: a restarted server reopens the last woodland, whose Scots pine would be loaded.
+  for (const defeat of Object.keys(VEIL_DEFEATS)) {
+    await withServer(scratch, 'control-' + defeat, async (url) => {
+      assert(!PROTECTED_PORTS.includes(Number(new URL(url).port)), 'protected port');
+      await withPage(scratch, width, height, tag + '-c-' + defeat, url + '?unlock=builder', async (p) => {
+        try { await journeyC(p, defeat); }
+        catch (error) { await p.shot(join(output, tag + '-c-' + defeat + '-failure.png')).catch(() => {}); throw error; }
+      }, output, setup());
+    }, check);
+  }
 } catch (error) {
   fatal = error;
   console.log(`FAIL [${tag}] fatal: ${maskUrl(error.stack || error.message).slice(0, 1200)}`);
