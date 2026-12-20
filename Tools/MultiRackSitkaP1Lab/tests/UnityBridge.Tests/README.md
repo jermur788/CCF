@@ -51,8 +51,12 @@ async function bridge(page) {
   posture when decay is off and active standing records when on. Stumps and fallen stems are excluded.
   Natural regeneration and pending Prune orders are not in the snapshot.
 - **stumps** is an optional array after `plantedSaplings` for harvested stems in the same rack and buffer.
-  Each entry carries `treeId`, `areaId`, `rackIndex`, `inBuffer`, `xM/yM/zM`, `dbhCm` and `fellYear`.
-  Treat a missing array as empty. These markers cannot be selected or marked.
+  Each entry carries `treeId`, `areaId`, `rackIndex`, `inBuffer`, `xM/yM/zM`, `dbhCm`, `fellYear` and
+  `speciesId`. `speciesId` (appended last) comes from the same Core species map as `trees`, so it uses the same
+  IDs (`sitka-spruce`, `sessile-oak`, `beech`, and `scots-pine`, `downy-birch` or `common-alder` where those
+  species exist); a tree missing from the map is `sitka-spruce`. It survives Save v3 and Save v2 reloads.
+  Treat a missing array as empty, and a missing `speciesId` (older servers) as Sitka spruce. These markers
+  cannot be selected or marked.
 - **plantedSaplings** (additive, after `trees`; empty when nothing is planted) lists each living planted
   Sessile oak or European beech juvenile not yet promoted to an adult tree, in the selected rack and the same
   edge buffer as `trees`. Each item has `id` (Core juvenile ID), `species` (`SessileOak` or `EuropeanBeech`),

@@ -187,7 +187,7 @@ internal sealed partial class PlayerApi
                 polygon = selected.Polygon.Select(v => new { xM = v.XM, zM = v.ZM }) },
             bufferM, fence = FenceOf(view), workPlanApproved = view.Approved is not null, trees = StandingTrees(snapshot, index, bufferM),
             plantedSaplings = PlantedSaplings(snapshot, index, bufferM),
-            stumps = HarvestStumps(view, index, bufferM),
+            stumps = HarvestStumps(snapshot, index, bufferM),
         });
     }
 
@@ -239,8 +239,11 @@ internal sealed partial class PlayerApi
     }
 
     // Keep scenery out of trees: older players treat every entry there as a standing stem.
-    private static IEnumerable<object> HarvestStumps(MultiAreaSessionView view, int index, double bufferM)
+    // speciesId comes from the same Core species map as trees, so a felled oak or beech keeps its species.
+    // The map leaves Sitka spruce out (and is absent when the species model is off), so a missing entry is Sitka spruce.
+    private static IEnumerable<object> HarvestStumps(MultiAreaCompositeUiSnapshot snapshot, int index, double bufferM)
     {
+        var view = snapshot.View;
         for (int i = 0; i < view.Areas.Count; i++)
         {
             var area = view.Areas[i];
@@ -252,6 +255,7 @@ internal sealed partial class PlayerApi
                 {
                     tree.TreeId, area.AreaId, rackIndex = i, inBuffer = i != index,
                     xM = tree.XM, yM = 0, zM = tree.ZM, tree.DbhCm, fellYear = tree.Death!.EcologicalYear,
+                    speciesId = snapshot.Ecology?.SpeciesByTreeId.GetValueOrDefault(tree.TreeId) ?? Phase2Species.SitkaId,
                 };
             }
         }
