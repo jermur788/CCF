@@ -413,19 +413,24 @@ function queuedFellsInRack(view, rackId) {
     .filter((order) => order.areaId === rackId).map((order) => order.treeId);
 }
 
-// Fell receipts omit the focal Crop Tree. Keep the existing competitor batch's confirmed pairing while the rival is
-// in the plan or the execution ledger. A cancelled order loses its pairing, even if the same stem is later queued by hand.
-export function updateRack1ReleaseLinks(view, baseline, batch) {
+// Execution receipts omit the focal Crop Tree. Retain confirmed pairs through approval and execution.
+// A ranked rival may crowd several Crop Trees, so keep each distinct pair, including the player's batch choice.
+export function updateRack1ReleaseLinks(view, baseline, batch, rivalsOf) {
   const rackId = rackIdsOf(view)?.[0];
   const executed = executedFellsInRack(view, rackId, baseline);
   if (!executed || !Array.isArray(view.pending)) return false;
   const queued = new Set(queuedFellsInRack(view, rackId));
   const previous = Array.isArray(baseline.rack1ReleaseLinks) ? baseline.rack1ReleaseLinks : [];
-  const links = new Map(previous.filter((link) => Array.isArray(link) && (queued.has(link[0]) || executed.has(link[0]))));
-  if (batch?.kind === 'competitors' && batch.areaId === rackId && typeof batch.ref === 'string') {
-    for (const id of batch.confirmed) if (queued.has(id)) links.set(id, batch.ref);
+  const next = previous.filter(link => Array.isArray(link) && (queued.has(link[0]) || executed.has(link[0])));
+  function pair(rival, crop) {
+    if (queued.has(rival) && !next.some(([id, ref]) => id === rival && ref === crop)) next.push([rival, crop]);
   }
-  const next = [...links];
+  if (batch?.kind === 'competitors' && batch.areaId === rackId && typeof batch.ref === 'string') {
+    for (const id of batch.confirmed) pair(id, batch.ref);
+  }
+  for (const [crop, rivals] of Object.entries(rivalsOf || {})) {
+    if (Array.isArray(rivals)) for (const rival of rivals) pair(rival?.treeId, crop);
+  }
   if (next.length === previous.length && next.every(([rival, crop], index) =>
     rival === previous[index][0] && crop === previous[index][1])) return false;
   baseline.rack1ReleaseLinks = next;

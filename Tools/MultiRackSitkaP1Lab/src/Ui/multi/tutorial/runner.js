@@ -108,6 +108,27 @@ function newReadSlot() {
 }
 const wholeEvidence = newReadSlot();
 const plantingLog = newReadSlot();
+const rackRead = newReadSlot();
+
+// Read the engine rankings even in browser-only play. A pending-order edit changes the plan revision,
+// so match the whole fence before adding any links. Existing batch links work while this read is pending.
+function rackRivals(view, step) {
+  const fence = JSON.stringify(fenceOfView(view));
+  const key = step.id + '/' + fence;
+  if (rackRead.record?.key === key) return rackRead.record.rivalsOf;
+  const token = beginRead(rackRead, key);
+  if (token !== null) {
+    void jsonCall('api/unity-bridge/rack-snapshot?rack=0', 'GET').then(({ kind, payload }) => {
+      if (token !== rackRead.token) return;
+      if (kind !== 'ok' || JSON.stringify(payload.fence) !== fence || payload.rack?.areaId !== rackIdsOf(view)?.[0]) {
+        noteReadFailure(rackRead, key);
+        return;
+      }
+      noteReadSuccess(rackRead, { key, rivalsOf: payload.rivalsOf });
+    });
+  }
+  return null;
+}
 
 function evidenceKeyOf(view) {
   const racks = rackIdsOf(view);
@@ -1794,7 +1815,11 @@ export function tutorialAfterRender(st) {
       baseline.rack1RivalsAtStart = (entry.baselines.crop?.rack1ReleaseLinks || []).filter(Array.isArray).map((link) => link[0]);
       dirty = true;
     }
-    if (lesson.tracksRackReleases && updateRack1ReleaseLinks(st.view, entry.baselines.crop, st.batch || finishedBatch)) dirty = true;
+    if (lesson.tracksRackReleases) {
+      const readRivals = ['walk-mark', 'walk-review', 'rack1-framework', 'rack2-thinning', 'prune', 'thinning-execute'].includes(step.id);
+      const rivals = readRivals ? rackRivals(st.view, step) : null;
+      if (updateRack1ReleaseLinks(st.view, entry.baselines.crop, st.batch || finishedBatch, rivals)) dirty = true;
+    }
     // A baseline taken before the whole-woodland read arrived is completed from evidence for that same woodland state only.
     for (const pending of new Set([baseline, checkBase])) {
       const planted = completedPlantedBaseline(pending, snapshot);
