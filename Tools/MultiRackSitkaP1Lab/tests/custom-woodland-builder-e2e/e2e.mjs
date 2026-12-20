@@ -8,7 +8,8 @@
 //          900 ms) -> Sitka spruce -> downy birch -> Scenario 1 -> beech. No uncovered frame may hide a living species,
 //          and no run of 2+ uncovered frames may differ from both the previous and the settled stand ("bare ground").
 //          A frame is covered only where an opaque, visible element really paints over the canvas (see PAGE_HELPERS), so
-//          a veil that is present but invisible does not count. It runs first so the Scots pine and Sitka packs are unloaded.
+//          a veil that is present but invisible does not count; a filter, blend mode, clip-path or mask on the veil or any
+//          ancestor makes its coverage unproven (the frame counts as seen). It runs first so the Scots pine and Sitka packs are unloaded.
 //   CWB-01 six-species mix (5 racks, Money On): engine species counts = the server preview for the same input, each within
 //          3 points of the mix; all six species drawn (four asset models, birch and alder procedural), none hidden.
 //   CWB-03 Money Off and On stands, 3, 4, 5, 6, 7 and 8 racks on varied plot sizes: rack count, 4 m cleared racks, west gate
@@ -25,10 +26,11 @@
 //          runner must write the unlock record and unlock the tile; Load restores Money, cash, recipe, crop marks, tree ids,
 //          positions, felled trees and species; the builder opens "Unlocked for good" from the loaded stand and Cancel
 //          returns to it unchanged.
-// Servers 2-4 (each fresh), negative controls that prove the checks above can fail: with the Scots pine pack held back the
-//          loading veil is removed, set display:none, or made transparent, and both CWB-02 detectors must report the flash
-//          each time; a page 400 px too wide, and on its own an open dialog wider inside than its box, must fail the
-//          overflow check.
+// Servers 2-6 (each fresh), negative controls that prove the checks above can fail: with the Scots pine pack held back the
+//          loading veil is removed, set display:none, made transparent, given filter: opacity(0), or its ancestor (the view
+//          host) is given filter: opacity(0); both CWB-02 detectors must report the flash each time. A page 400 px too
+//          wide, on its own an open dialog wider inside than its box, and on its own the Work Plan body (#plan-sheet-body)
+//          scrolling sideways while the page and the pane fit, must each fail the overflow check.
 // Every page: zero console errors, exceptions, 404/5xx, failed loads, CSP violations, WebGL warnings or context losses.
 // Horizontal overflow (page, every open dialog, shown side panes and the Quick-Mark card) is checked at each checkpoint,
 // including every builder preview, the save, load and load-confirm dialogs, Quick-Mark, Extend and the Work Plan. Any
@@ -64,8 +66,10 @@ const ODD_RUN = 2; // consecutive uncovered odd frames that count as a flash
 //   intercept-controls  clicks on Soil Moisture and the Extend tab are swallowed
 //   dialog-overflow     the save/load dialog gets a child 2000 px wide when it opens
 //   no-runner-unlock    the page can never store the builder unlock (as if the tutorial runner did not write it)
+//   veil-filter         the loading veil gets filter: opacity(0) (still hit-testable, opaque background, see-through)
+//   plan-body-overflow  the Work Plan's scrolling body #plan-sheet-body gets a child 900 px wide (page and pane still fit)
 const FAULTS = (process.env.CWB_E2E_FAULTS || '').split(',').map((x) => x.trim()).filter(Boolean);
-const KNOWN_FAULTS = ['invisible-veil', 'intercept-controls', 'dialog-overflow', 'no-runner-unlock'];
+const KNOWN_FAULTS = ['invisible-veil', 'intercept-controls', 'dialog-overflow', 'no-runner-unlock', 'veil-filter', 'plan-body-overflow'];
 assert(FAULTS.every((f) => KNOWN_FAULTS.includes(f)), 'unknown fault in CWB_E2E_FAULTS: ' + FAULTS.join());
 const FAULT_SCRIPT = [
   FAULTS.includes('invisible-veil') && `new MutationObserver(() => document.querySelectorAll('.view25d-veil').forEach((v) => {
@@ -77,6 +81,11 @@ const FAULT_SCRIPT = [
     x.style.cssText = 'width:2000px;height:4px'; d.append(x); } }).observe(document, { attributes: true, attributeFilter: ['open'], subtree: true });`,
   FAULTS.includes('no-runner-unlock') && `{ const set = Storage.prototype.setItem;
     Storage.prototype.setItem = function (k, v) { if (k === ${JSON.stringify('ccf.multi.demo1.builder-unlock.v1')}) return; return set.call(this, k, v); }; }`,
+  FAULTS.includes('veil-filter') && `new MutationObserver(() => document.querySelectorAll('.view25d-veil').forEach((v) => {
+    if (v.style.filter !== 'opacity(0)') v.style.filter = 'opacity(0)'; })).observe(document, { childList: true, subtree: true });`,
+  FAULTS.includes('plan-body-overflow') && `new MutationObserver(() => { const b = document.getElementById('plan-sheet-body');
+    if (b && !b.querySelector(':scope > .cwb-fault-wide')) { const x = document.createElement('div'); x.className = 'cwb-fault-wide';
+    x.style.cssText = 'width:900px;height:4px'; b.append(x); } }).observe(document, { childList: true, subtree: true });`,
 ].filter(Boolean).join('\n');
 
 const scratch = await makeScratch();
@@ -101,6 +110,10 @@ const BEFORE_NAVIGATE = `window.csp = []; addEventListener('securitypolicyviolat
 // hit-testable (so not display:none, visibility:hidden or zero-sized there), its effective opacity (its own and every
 // ancestor's) is at least 0.98, and it has an opaque background of its own; transparent layers above it are looked through. A veil that is in the
 // page but invisible, transparent, shrunk or removed therefore leaves the frame visible, and the canvas is sampled.
+// Coverage is also unproven (the frame counts as seen) when the element or any ancestor has a CSS filter, a mix-blend-mode,
+// a clip-path or a mask: each can make the painted layer see-through or cut it away while hit testing still finds it.
+// Not modelled (treated as covering if everything above holds): background-clip tricks, SVG or canvas occluders,
+// content-visibility, and 3D transforms that turn the element away from the viewer.
 // veilCovers: the veil itself is that opaque element at all nine points.
 const PAGE_HELPERS = `(async () => {
   window.id = (n) => document.getElementById(n);
@@ -136,9 +149,17 @@ const PAGE_HELPERS = `(async () => {
       if (el.contains(c)) continue;
       const own = getComputedStyle(el);
       if (alpha(own.backgroundColor) < 0.98) continue;
-      let opacity = 1, visible = own.visibility === 'visible';
-      for (let up = el; up && up.nodeType === 1; up = up.parentElement) opacity *= Number(getComputedStyle(up).opacity);
-      if (visible && opacity >= 0.98) return el;
+      if (own.visibility !== 'visible') continue;
+      // Coverage is proven only if nothing on the element or any ancestor can make its painted layer see-through or cut it
+      // away: opacity (product) >= 0.98, and no filter, mix-blend-mode, clip-path or mask anywhere up the chain.
+      let opacity = 1, unproven = false;
+      for (let up = el; up && up.nodeType === 1; up = up.parentElement) {
+        const st = up === el ? own : getComputedStyle(up);
+        opacity *= Number(st.opacity);
+        if (st.filter !== 'none' || st.mixBlendMode !== 'normal' || st.clipPath !== 'none' ||
+            (st.maskImage && st.maskImage !== 'none') || (st.webkitMaskImage && st.webkitMaskImage !== 'none')) unproven = true;
+      }
+      if (!unproven && opacity >= 0.98) return el;
     }
     return null;
   }
@@ -174,10 +195,11 @@ const PAGE_HELPERS = `(async () => {
   return true;
 })()`;
 
-// Horizontal overflow of the page, every open dialog and every shown side pane / Quick-Mark card (wider inside than its box).
+// Horizontal overflow of the page, every open dialog, every shown side pane, the Work Plan's own scrolling body
+// (#plan-sheet-body, which scrolls separately from #pane-plan) and the Quick-Mark card (wider inside than its box).
 const NO_OVERFLOW = `(() => {
   const doc = document.documentElement, body = document.body;
-  const boxes = [...document.querySelectorAll('dialog[open], [id^="pane-"], #quick-mark, #tutorial-dock')]
+  const boxes = [...document.querySelectorAll('dialog[open], [id^="pane-"], #plan-sheet-body, #quick-mark, #tutorial-dock')]
     .filter((d) => d.checkVisibility({ visibilityProperty: true }))
     .map((d) => ({ id: d.id || d.tagName, over: d.scrollWidth - d.clientWidth }));
   return { ok: doc.scrollWidth <= innerWidth && body.scrollWidth <= innerWidth && scrollX === 0 && boxes.every((d) => d.over <= 1),
@@ -652,6 +674,9 @@ const VEIL_DEFEATS = {
   removed: "v.remove()",
   'display-none': "v.style.display = 'none'",
   transparent: "v.style.transition = 'none'; v.style.opacity = '0'",
+  'filter-opacity': "v.style.filter = 'opacity(0)'",
+  // A see-through filter on an ancestor (the view host) while the veil is up: coverage is unproven, so frames count as seen.
+  'ancestor-filter': "host.style.filter = 'opacity(0)'",
 };
 async function journeyC(p, defeat) {
   await dismissIntro(p);
@@ -659,7 +684,11 @@ async function journeyC(p, defeat) {
   await settled(p, 'control oak');
   await p.js(`(() => {
     const host = id('view25d-host');
-    window.cwbVeilDefeat = new MutationObserver(() => host.querySelectorAll('.view25d-veil').forEach((v) => { ${VEIL_DEFEATS[defeat]}; }));
+    window.cwbVeilDefeat = new MutationObserver(() => {
+      const veils = host.querySelectorAll('.view25d-veil');
+      veils.forEach((v) => { ${VEIL_DEFEATS[defeat]}; });
+      if (!veils.length) host.style.filter = '';
+    });
     cwbVeilDefeat.observe(host, { childList: true });
     return true;
   })()`);
@@ -669,7 +698,7 @@ async function journeyC(p, defeat) {
     racks: 3, mix: only(3) }));
   r.held = await pine.stop();
   console.log(`  [${tag}] control (veil ${defeat}): ${JSON.stringify(r)}`);
-  await p.js('cwbVeilDefeat.disconnect(); true');
+  await p.js("cwbVeilDefeat.disconnect(); id('view25d-host').style.filter = ''; true");
   check(r.held >= 1 && r.hiddenShown > 0 && r.hiddenSpecies.includes('scots-pine') && r.veilFrames === 0,
     `CONTROL veil ${defeat}: the sampler reports visible frames with Scots pine hidden and no covering veil`, r);
   check(r.longestOddRun >= ODD_RUN, `CONTROL veil ${defeat}: the pixel check reports a bare-ground run`, r);
@@ -700,6 +729,25 @@ async function journeyC(p, defeat) {
     dialog.boxes.some((b) => b.id === 'saves-dialog' && b.over > 1),
     'CONTROL the overflow check reports an open dialog wider inside than its box while the page itself fits', dialog);
   await fits(p, 'control save dialog after the wide child is removed');
+  // On its own, the Work Plan's scrolling body wider inside than its box, while the page and the pane itself fit.
+  await p.click('#saves-close');
+  await p.click('#start-resume');
+  await p.click('[data-pane-button="plan"]');
+  await p.wait("id('plan-sheet-body').checkVisibility()", 'control Work Plan body shown');
+  await fits(p, 'control Work Plan open');
+  const planBody = await p.js(`(() => {
+    const extra = document.createElement('div');
+    extra.style.cssText = 'width:900px;height:4px';
+    id('plan-sheet-body').append(extra);
+    const r = ${NO_OVERFLOW};
+    extra.remove();
+    return r;
+  })()`);
+  const box = (name) => planBody.boxes.find((b) => b.id === name);
+  check(!planBody.ok && planBody.doc <= planBody.innerWidth && planBody.body <= planBody.innerWidth &&
+    box('pane-plan') && box('pane-plan').over <= 1 && box('plan-sheet-body') && box('plan-sheet-body').over > 1,
+    'CONTROL the overflow check reports the Work Plan body scrolling sideways while the page and the pane fit', planBody);
+  await fits(p, 'control Work Plan after the wide child is removed');
   await pageHealth(p, 'control page (veil removed)');
 }
 
