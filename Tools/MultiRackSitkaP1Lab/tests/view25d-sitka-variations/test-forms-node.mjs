@@ -64,7 +64,7 @@ const geometryText = readFileSync(join(dir, 'geometry.js'), 'utf8');
 const blocks = {};
 for (const m of geometryText.matchAll(/\/\/ ==== BEGIN GENERATED (\w+) PAYLOAD[\s\S]*?\/\/ ==== END GENERATED \1 PAYLOAD ==== \/\//g)) blocks[m[1]] = m[0];
 ok(Object.entries(BASE_BLOCKS).every(([name, digest]) => sha(blocks[name]) === digest) &&
-  JSON.stringify(Object.keys(blocks)) === JSON.stringify(['ASSET', 'GROUND', 'PINE', 'TREES', 'SITKAFORMS', 'HEDGEROW', 'HEDGEBANK', 'DEADWOOD', 'REGEN']),
+  JSON.stringify(Object.keys(blocks)) === JSON.stringify(['ASSET', 'GROUND', 'PINE', 'TREES', 'SITKAFORMS', 'OAKFORMS', 'BEECHFORMS', 'HEDGEROW', 'HEDGEBANK', 'DEADWOOD', 'REGEN']),
   'every other generated payload block is byte-identical to the base; SITKAFORMS sits after TREES and REGEN stays last');
 
 const formsBytes = statSync(join(dir, 'packs/sitkaforms.bin')).size;
