@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using (var stumpHarness = new Harness()) await StumpSpeciesTests.Run(stumpHarness);
+using (var saveHarness = new Harness()) await SaveSlotGuardTests.Run(saveHarness);
 using var h = new Harness();
 const string bridge = "unity-bridge/";
 const string walk = bridge + "walk", cancel = walk + "/cancel";

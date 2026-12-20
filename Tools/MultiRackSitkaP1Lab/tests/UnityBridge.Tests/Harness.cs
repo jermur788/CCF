@@ -49,6 +49,7 @@ sealed class Harness : IDisposable
     private readonly string host;
     public readonly Clock Clock = new();
     public int Checks { get; private set; }
+    public string SlotDirectory => slots.Directory;
 
     public Harness()
     {

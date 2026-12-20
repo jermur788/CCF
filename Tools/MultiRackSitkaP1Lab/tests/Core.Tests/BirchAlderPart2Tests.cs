@@ -278,7 +278,7 @@ internal static class BirchAlderPart2Tests
             T.Eq(EconomyDefaults.AlderSaplingMaterialId, material, "the alder material line");
             T.Eq(95L, cents, "EUR 0.95 sapling");
             T.Eq(EconomyDefaults.BirchSaplingMaterialId, EconomyDefaults.SaplingMaterialFor(Birch).MaterialId, "the birch material line");
-            // A built-in stand (Save v2) refuses both native species.
+            // A built-in stand (no Forest Maker recipe) refuses both native species.
             var builtIn = new MultiAreaContinuation(MultiAreaGenerator.Generate(), MultiAreaModelSelection.Phase2);
             var v = builtIn.ReadView();
             var area = v.Areas[0];

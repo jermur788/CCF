@@ -330,5 +330,60 @@ internal static class BuiltInHabitatSaveV3Tests
             // Control: the resealing helper itself keeps a legal file legal.
             T.True(SaveV3Codec.Decode(Reseal(valid, b => b)).BuiltInStand is not null, "an unedited resealed save decodes");
         });
+
+        T.Add("BIV3-11 slot list: a built-in v3 slot is 'valid' in its own stand and 'incompatible' (never 'corrupt') while another stand or Money On is open", () =>
+        {
+            // The page's slot list (src/Ui/MultiApi.Saves.cs ReadMultiSavesAsync) lives in the UI project, which this runner
+            // does not reference. It is reached here the way the other Save tests reach it: the same slot store calls in the
+            // same order (Inspect, Load, then RequireBuiltInV3Loadable for a built-in slot), with the list's status rule read
+            // from that file, so a change to either side fails this test. The real route is exercised end to end by
+            // tests/UnityBridge.Tests/SaveSlotGuardTests.cs.
+            string source = File.ReadAllText(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+                "src", "Ui", "MultiApi.Saves.cs")));
+            foreach (string anchor in new[]
+            {
+                "if (loadedV3.BuiltInStand is not null)\n                            activeSession.RequireBuiltInV3Loadable(loadedV3.V3!);",
+                "status = IsIdentityRefusal(failure.Code) ? \"incompatible\" : \"corrupt\";",
+                "slots.Add(new MultiSlotInfo(slot, label, year, savedUtc, models, status, status == \"valid\",",
+            })
+                T.True(source.Replace("\r\n", "\n").Contains(anchor, StringComparison.Ordinal), "slot list rule present: " + anchor.Split('\n')[0].Trim());
+            int rule = source.IndexOf("private static bool IsIdentityRefusal(string code) =>", StringComparison.Ordinal);
+            T.True(rule > 0, "the slot list's identity rule is present");
+            string ruleText = source[rule..source.IndexOf(';', rule)];
+            var identityCodes = System.Text.RegularExpressions.Regex.Matches(ruleText, "\"([A-Za-z0-9]+)\"").Select(m => m.Groups[1].Value).ToHashSet();
+
+            string slotDir = newSlotDir();
+            new SaveV3Slots(new Phase1SaveSlots(slotDir)).Save("ma1", ValidMa1Save(), replaceExisting: false);
+            var slots = new SaveV3Slots(new Phase1SaveSlots(slotDir));
+            (string Status, string? Refusal) Listed(MultiAreaContinuation active)
+            {
+                var inspection = slots.Inspect("ma1");
+                T.True(inspection.PrimaryExists && inspection.PrimaryRefusal is null && inspection.PrimarySchemaVersion == SaveV3Format.SchemaVersionV3,
+                    "the slot inspects as a valid Save v3 file whatever stand is open");
+                try
+                {
+                    var loaded = slots.Load("ma1", v2Expectation: null);
+                    T.True(loaded.BuiltInStand is not null, "the slot is a built-in stand save");
+                    active.RequireBuiltInV3Loadable(loaded.V3!);
+                    return ("valid", null);
+                }
+                catch (P1Refusal failure)
+                {
+                    return (identityCodes.Contains(failure.Code) ? "incompatible" : "corrupt", failure.Code);
+                }
+            }
+
+            T.Eq(("valid", (string?)null), Listed(Ma1()), "MA-1 open (Money Off): valid and loadable");
+            T.Eq(("incompatible", (string?)"SaveBuiltInStandMismatch"), Listed(Ma1Mixed()), "MA-1-MIXED open: incompatible");
+            T.Eq(("incompatible", (string?)"SaveBuiltInStandMismatch"), Listed(Starter()), "Forest Maker woodland open: incompatible");
+            T.Eq(("incompatible", (string?)"SaveEconomyRequiresV3"),
+                Listed(new MultiAreaContinuation(MultiAreaGenerator.Generate(), MultiAreaModelSelection.Phase2WithEconomy)),
+                "MA-1 with Money On: incompatible");
+            T.Eq(("incompatible", (string?)"SaveModelMismatch"),
+                Listed(new MultiAreaContinuation(MultiAreaGenerator.Generate(), MultiAreaModelSelection.Stage5)),
+                "MA-1 under other model settings: incompatible");
+            // Nothing about the slot changed while it was listed.
+            T.Eq(("valid", (string?)null), Listed(Ma1()), "MA-1 open again: still valid");
+        });
     }
 }
