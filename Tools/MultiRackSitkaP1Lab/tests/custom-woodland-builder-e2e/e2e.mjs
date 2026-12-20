@@ -5,11 +5,14 @@
 //
 // Server 1, page A (?unlock=builder), in this order:
 //   CWB-02 stand switching with a frame sampler on every animation frame: custom oak -> Scots pine (its pack held back
-//          900 ms) -> Sitka spruce -> downy birch -> Scenario 1 -> beech. No uncovered frame may hide a living species,
+//          until 900 ms after the pine stand is created) -> Sitka spruce -> downy birch -> Scenario 1 -> beech. No uncovered frame may hide a living species,
 //          and no run of 2+ uncovered frames may differ from both the previous and the settled stand ("bare ground").
 //          A frame is covered only where an opaque, visible element really paints over the canvas (see PAGE_HELPERS), so
 //          a veil that is present but invisible does not count; a filter, blend mode, clip-path or mask on the veil or any
 //          ancestor makes its coverage unproven (the frame counts as seen). It runs first so the Scots pine and Sitka packs are unloaded.
+//          The page preloads the pine and Sitka packs in idle time after a stand appears (2D polish sweep 2026-12-20), so
+//          the pine pack request, whether the preload's or the switch's own, is held from before the oak stand until the
+//          pine stand exists: the switch then really waits for pine, as a switch during an unfinished preload would.
 //   CWB-01 six-species mix (5 racks, Money On): engine species counts = the server preview for the same input, each within
 //          3 points of the mix; all six species drawn (four asset models, birch and alder procedural), none hidden.
 //   CWB-03 Money Off and On stands, 3, 4, 5, 6, 7 and 8 racks on varied plot sizes: rack count, 4 m cleared racks, west gate
@@ -234,20 +237,27 @@ function analyseSwitch(frames, before) {
   };
 }
 
-// Holds the Scots pine pack request (CDP Fetch) for PINE_PACK_DELAY_MS, so its lazy load is long enough to be seen.
+// Holds the Scots pine pack request (CDP Fetch) until arm() is called (just after the pine stand is created), then lets it
+// through PINE_PACK_DELAY_MS later, so the pine load is long enough to be seen. A request made after arm() is held for
+// PINE_PACK_DELAY_MS. Holding until arm() also covers the page's idle-time preload, which may ask for pine before the switch.
 function holdPinePack(cdp) {
   let seen = cdp.events.length;
   let held = 0;
+  let armed = false;
+  const waiting = [];
+  const release = (requestId) => setTimeout(() => { cdp.send('Fetch.continueRequest', { requestId }).catch(() => {}); }, PINE_PACK_DELAY_MS);
   const timer = setInterval(() => {
     for (; seen < cdp.events.length; seen++) {
       const e = cdp.events[seen];
       if (e.method !== 'Fetch.requestPaused') continue;
       held++;
-      setTimeout(() => { cdp.send('Fetch.continueRequest', { requestId: e.params.requestId }).catch(() => {}); }, PINE_PACK_DELAY_MS);
+      if (armed) release(e.params.requestId);
+      else waiting.push(e.params.requestId);
     }
   }, 15);
   return {
     start: () => cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/packs/pine.bin', requestStage: 'Request' }] }),
+    arm: () => { armed = true; for (const requestId of waiting.splice(0)) release(requestId); },
     stop: async () => { clearInterval(timer); await cdp.send('Fetch.disable').catch(() => {}); return held; },
   };
 }
@@ -437,7 +447,10 @@ async function journeyA(p) {
   await pine.start();
   const switches = [
     ['custom sessile oak', () => createCustom(p, { label: 'oak', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(1) })],
-    ['custom Scots pine (pack held 900 ms)', () => createCustom(p, { label: 'pine', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(3) })],
+    ['custom Scots pine (pack held until 900 ms after creation)', async () => {
+      await createCustom(p, { label: 'pine', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(3) });
+      pine.arm();
+    }],
     ['custom Sitka spruce', () => createCustom(p, { label: 'sitka', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(0) })],
     ['custom downy birch', () => createCustom(p, { label: 'birch', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(4) })],
     ['Scenario 1', async () => {
@@ -680,6 +693,9 @@ const VEIL_DEFEATS = {
 };
 async function journeyC(p, defeat) {
   await dismissIntro(p);
+  // Held from before the oak stand appears, so the page's idle-time preload cannot load pine before the switch.
+  const pine = holdPinePack(p.cdp);
+  await pine.start();
   await createCustom(p, { label: 'control oak', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(1) });
   await settled(p, 'control oak');
   await p.js(`(() => {
@@ -692,10 +708,10 @@ async function journeyC(p, defeat) {
     cwbVeilDefeat.observe(host, { childList: true });
     return true;
   })()`);
-  const pine = holdPinePack(p.cdp);
-  await pine.start();
-  const r = await standSwitch(p, 'control pine ' + defeat, () => createCustom(p, { label: 'control pine', dims: { widthM: 45, depthM: 50 },
-    racks: 3, mix: only(3) }));
+  const r = await standSwitch(p, 'control pine ' + defeat, async () => {
+    await createCustom(p, { label: 'control pine', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(3) });
+    pine.arm();
+  });
   r.held = await pine.stop();
   console.log(`  [${tag}] control (veil ${defeat}): ${JSON.stringify(r)}`);
   await p.js("cwbVeilDefeat.disconnect(); id('view25d-host').style.filter = ''; true");
