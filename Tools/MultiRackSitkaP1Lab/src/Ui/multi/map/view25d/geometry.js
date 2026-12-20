@@ -11,8 +11,8 @@
 // indexed by the generated metadata at the end of this file. Playtest fixes
 // (view25d-playtest-fixes-20261205): the LIVING trees of these three species now come from the owner-approved realistic
 // workshop models (generated TREES block, view25d/assets/pack-trees.py), which replace the V2 living models in place. The procedural crowns
-// and trunks remain: they render every other species, and for the three asset species they stay in the scene as
-// invisible raycast proxies so picking and occlusion behave exactly as before.
+// and trunks remain for other species and as hidden pick proxies. Established trees prefer the rack-walk display forms
+// when available. Oak and beech forms share Pass 5 textures and use a fitted crown proxy plus pickable wood.
 // Sessile oak Pass 5 uses the open-grown form at exposed rack boundaries and woodland elsewhere, including hedgerows.
 // European beech Pass 5 (view25d-beech-pass5-20261214): the TREES beech models are the Pass 5 woodland (interior) and
 // exposed open-grown forms, one full-quality model each (unparented Trunk + Crown), drawn at every zoom level; beeches whose crown
@@ -1777,6 +1777,7 @@ export function createSharedPrimitives() {
   unitCollar.translate(0, 0.21, 0);
 
   const geometries = {
+    unitFormCrown: new IcosahedronGeometry(1, 2),
     unitSnag: buildSnagGeometry(),
     unitStumpBody: buildStumpBodyGeometry(),
     unitStumpCap: buildStumpCapGeometry(),
@@ -2144,7 +2145,6 @@ function decodeBroadleafForms(name) {
   return decodedBroadleaves.get(name);
 }
 
-
 export function standPacks(frame) {
   const names = new Set(['sessile-oak', 'beech', 'hedgerow', 'hedgebank', 'ground', 'asset', 'pathroad']);
   const areas = frame.visibleAreas?.length ? frame.visibleAreas : [frame.activeArea].filter(Boolean);
@@ -2159,7 +2159,7 @@ export function standPacks(frame) {
         }
         if (species === PINE_SPECIES_ID) names.add('pine');
         const forms = broadleafPack(species);
-        if (forms && !item.treeId?.startsWith('PL-')) names.add(forms);
+        if (forms && !String(item.treeId).startsWith('PL-')) names.add(forms);
       }
     }
     if (area.deadwoodLogs?.length) names.add('deadwood');
@@ -2604,7 +2604,7 @@ export function createAssetPrimitives() {
     pineFoliage.name = 'asset-' + PINE_SPECIES_ID + '-foliage';
   }
   if (pineData) addPineMaterials();
-  // Sitka display form materials, shared by all eight forms, from the packed material keys: bark (stem), deadwood (dead lower
+  // Display materials are shared by all forms of each species. Sitka uses bark (stem), deadwood (dead lower
   // whorls), fracture (broken top / habitat wound; no colour map), branch (crown boughs) and the needle cut-out (MASK at the
   // packed alphaCutoff, double-sided). Every one multiplies the packed COLOR_0 tint (vertexColors) and the per-instance colour.
   // Draw-call budget: packed materials that differ ONLY in their colour factor (branch and deadwood: same bark map, bark normal,
@@ -2726,7 +2726,7 @@ export function createAssetPrimitives() {
   }
   if (pineData) addModels(pineData, models);
   if (treesData) addModels(treesData, treesModels);
-  // Sitka display form models (key sitka-spruce:form:<Form>, variant form:<Form>). Their geometries live in their own cache:
+  // Display form models (key species:form:<Form>, variant form:<Form>). Their geometries live in their own cache:
   // the payload view indices of different blocks overlap. Every draw geometry carries the one FitStem morph target.
   const formsGeometries = new Map();
   const formsModels = {};
@@ -2962,6 +2962,7 @@ export function createAssetPrimitives() {
   // if its payload failed to decode, in which case the stand hides pine (pick proxies only).
   const completeSpecies = new Set(ASSET_SPECIES.filter((sp) => ASSET_TREE_VARIANTS.every((v) => modelFor(sp, v))));
   // What the living trees of one asset species draw in a stand built now:
+  //   'forms'      the single-tier rack-walk models,
   //   'trees'      the realistic TREES models (TREES group ready; CORE not needed),
   //   'v2'         the V2 living models (TREES unavailable or failed, CORE ready),
   //   'pine'       the Scots pine models (pine group ready),
@@ -4731,8 +4732,9 @@ export function pickSitkaForm(treeId, habitatTree, cropTree) {
 // RackBroadleafForms.Pick. MapFrame exposes designations but no quality or defect traits.
 // The unmarked shares are visual variety only. The short Wolf fallback wraps to Crop A.
 export function pickBroadleafForm(item) {
-  const oak = item.speciesId === OAK_SPECIES_ID;
-  if ((!oak && item.speciesId !== BEECH_SPECIES_ID) || item.treeId.startsWith('PL-')) return null;
+  const species = canonicalSpeciesId(item.speciesId);
+  const oak = species === OAK_SPECIES_ID;
+  if ((!oak && species !== BEECH_SPECIES_ID) || String(item.treeId).startsWith('PL-')) return null;
   const hash = sitkaFormVariation(item.treeId + '/form');
   const other = (hash & 0x10000) !== 0;
   if (item.isHabitat) return other ? 'habitat_broken' : oak ? 'habitat_cavity' : 'habitat_rot_fungi';
@@ -7623,7 +7625,16 @@ export function buildStandScene(frame, primitives) {
         });
 
         const crownKey = spStyle.crownKind + ':' + variant + proxySuffix;
-        if (kindSpec.form === 'conifer') {
+        if (assetBuild?.model0.fit && sid !== SITKA_SPECIES_ID) {
+          // The old procedural oak has gaps between its lobes unrelated to the new leaves.
+          // Fit a solid pick volume to the inner canopy, leaving outer branches to the wood raycast.
+          broadleafCount += 1;
+          const ref = assetBuild.model0.reference;
+          const half = heightM * (1 - ref.crownBaseM / ref.heightM) * 0.5;
+          pushGroup(crownGroups, spStyle.crownKind + ':form:pick-proxy', {
+            x: world.xM, y: groundY + heightM - half, z: sceneZ, r: crownRadiusM * 0.8, sy: half, yaw, tint, dimFactor: crownShade, pick: treePick,
+          });
+        } else if (kindSpec.form === 'conifer') {
           coniferCount += 1;
           pushGroup(crownGroups, crownKey, {
             x: world.xM, y: groundY + crownBaseM, z: sceneZ, r: crownRadiusM, sy: crownHeightM, yaw, tint, dimFactor: crownShade, pick: treePick,
@@ -8397,7 +8408,8 @@ export function buildStandScene(frame, primitives) {
   for (const [key, records] of crownGroups) {
     const [kind, variantText, proxyTag] = key.split(':');
     const lookup = [];
-    const mesh = makeInstanced(primitives.crownGeometries[kind][Number(variantText)], primitives.crownMaterials[kind], records, (r, m) => {
+    const shape = variantText === 'form' ? primitives.geometries.unitFormCrown : primitives.crownGeometries[kind][Number(variantText)];
+    const mesh = makeInstanced(shape, primitives.crownMaterials[kind], records, (r, m) => {
       scale.set(r.r, r.sy, r.r);
       uprightYaw(r, m);
     }, lookup);
@@ -8497,7 +8509,7 @@ export function buildStandScene(frame, primitives) {
   if (snagLayer) for (const mesh of snagLayer.meshes) pickableTreeMeshes.push(mesh);
 
   const assetLayer = treeAssets && assetTrees.length > 0 ? createAssetTreeLayer(assetTrees, treeAssets, rootGroup, meshCatalog) : null;
-  // Opaque Scots pine bark and open-grown sessile oak crown-wood batches join the tree pick list (same hit contract; click and hover both raycast this list).
+  // Opaque pine bark, open oak crown wood and display form wood join the same click and hover list.
   if (assetLayer) for (const mesh of assetLayer.pickMeshes) pickableTreeMeshes.push(mesh);
 
   const snagLookup = [];
