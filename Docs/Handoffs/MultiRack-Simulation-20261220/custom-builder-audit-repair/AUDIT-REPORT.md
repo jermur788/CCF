@@ -158,7 +158,7 @@ Examples refused by the pre-fix code (all valid builder input):
 
 | Case | Recipe |
 |---|---|
-| 2942 | Rectangle 47 × 75.5 m, 6 racks, 2 500 stems/ha, 94 edge seed trees, age 46, seed 62 861 598, uniform moisture, cleared racks, oak 46 / birch 30 / alder 24 |
+| 2942 | Rectangle 47 × 75.5 m, 6 racks, 2 500 stems/ha, 94 edge seed trees, age 46, seed 62 861 598, uniform moisture, oak 46 / birch 30 / alder 24 (cleared racks requested, but a 75.5 m depth is not eligible, so generated uncleared) |
 | 2963 | Rectangle 108 × 119 m, 6 racks, 1 750 stems/ha, age 48, seed 14 446 565, stream corridor, cleared racks, Sitka 15 / oak 24 / beech 28 / pine 3 / birch 12 / alder 18 |
 | 2976 | Rectangle 116 × 99 m, 5 racks, 650 stems/ha, 127 edge seed trees, age 22, seed 97 006 370, uniform, uncleared, Sitka 7 / oak 53 / birch 40 |
 
