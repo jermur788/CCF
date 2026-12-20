@@ -6,6 +6,7 @@ import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { boundedCdpCall } from '../shared/cdp-evaluate-timeout.mjs';
 
 export const lab = fileURLToPath(new URL('../../', import.meta.url));
 export const dotnet = process.env.DOTNET || '/usr/bin/dotnet';
@@ -91,6 +92,7 @@ async function connect(url) {
     const packet = JSON.parse(data);
     if (packet.id === undefined) { events.push(packet); return; }
     const reply = replies.get(packet.id);
+    if (!reply) return; // a reply that arrives after its call timed out
     replies.delete(packet.id);
     if (packet.error) reply.reject(new Error(packet.error.message));
     else reply.done(packet.result);
@@ -98,11 +100,15 @@ async function connect(url) {
   return {
     events,
     close: () => socket.close(),
-    send: (method, params = {}) => new Promise((done, reject) => {
+    // Page evaluations get a per-call time limit (tests/shared/cdp-evaluate-timeout.mjs); options.timeoutMs overrides it.
+    send: (method, params = {}, options = {}) => {
       const id = ++sequence;
-      replies.set(id, { done, reject });
-      socket.send(JSON.stringify({ id, method, params }));
-    }),
+      const reply = new Promise((done, reject) => {
+        replies.set(id, { done, reject });
+        socket.send(JSON.stringify({ id, method, params }));
+      });
+      return boundedCdpCall(method, params, reply, { timeoutMs: options.timeoutMs, onTimeout: () => replies.delete(id) });
+    },
   };
 }
 
@@ -138,12 +144,16 @@ export async function withPage(scratch, width, height, tag, url, work, output, o
     await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     if (options.beforeNavigate) await options.beforeNavigate(cdp);
     await cdp.send('Page.navigate', { url });
-    const js = async (expression) => {
-      const answer = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    const js = async (expression, { timeoutMs } = {}) => {
+      const answer = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, { timeoutMs });
       if (answer.exceptionDetails) throw new Error(answer.exceptionDetails.exception?.description || answer.exceptionDetails.text);
       return answer.result.value;
     };
-    const wait = (expression, label = expression, timeout) => until(async () => Boolean(await js(expression)), label, timeout);
+    // Each poll is bounded by what is left of the wait, so a hung evaluation ends with this wait's own label.
+    const wait = (expression, label = expression, timeout = 25000) => {
+      const deadline = Date.now() + timeout;
+      return until(async () => Boolean(await js(expression, { timeoutMs: Math.max(1000, deadline - Date.now()) })), label, timeout);
+    };
     const idle = () => wait("!document.documentElement.classList.contains('busy')", 'UI idle', 30000);
     const press = async (point) => {
       const base = { ...point, button: 'left', clickCount: 1, pointerType: 'mouse' };
