@@ -94,7 +94,10 @@ internal sealed partial class PlayerApi
     {
         int remainingSeconds;
         lock (multiHost.SyncLock) remainingSeconds = RemainingSecondsLocked();
-        return WriteJsonAsync(context, 200, new { locked = remainingSeconds > 0, remainingSeconds });
+        return WriteJsonAsync(context, 200, new
+        {
+            locked = remainingSeconds > 0, remainingSeconds, liveMarking = true, contract = BridgeContract,
+        });
     }
 
     private sealed record LeaseRequest(JsonElement LeaseId = default);
@@ -167,7 +170,12 @@ internal sealed partial class PlayerApi
             return WriteErrorAsync(context, 400, "BadRequest", "Send one integer rack index and an optional finite bufferM in metres.");
 
         MultiAreaCompositeUiSnapshot snapshot;
-        lock (multiHost.SyncLock) snapshot = multiHost.Current.Adapter.ReadCompositeUiSnapshot();
+        (bool ObserveOnly, object? Walk, JsonElement? Objective, object? Progress) live;
+        lock (multiHost.SyncLock)
+        {
+            snapshot = multiHost.Current.Adapter.ReadCompositeUiSnapshot();
+            live = LiveSnapshotLocked();
+        }
         var view = snapshot.View;
         if (index < 0 || index >= view.Areas.Count)
             return WriteErrorAsync(context, 400, "UnknownRack", $"Choose a rack from 0 to {view.Areas.Count - 1}.");
@@ -185,9 +193,13 @@ internal sealed partial class PlayerApi
             },
             rack = new { index, selected.AreaId, bounds = BoundsOf(selected.Polygon),
                 polygon = selected.Polygon.Select(v => new { xM = v.XM, zM = v.ZM }) },
-            bufferM, fence = FenceOf(view), workPlanApproved = view.Approved is not null, trees = StandingTrees(snapshot, index, bufferM),
+            bufferM, fence = FenceOf(view), workPlanApproved = view.Approved is not null,
+            trees = StandingTrees(snapshot, index, bufferM, TreeTabAssessment(view)),
             plantedSaplings = PlantedSaplings(snapshot, index, bufferM),
             stumps = HarvestStumps(snapshot, index, bufferM),
+            // Contract 2 members follow every older field, so a contract-1 reader sees the same fields in the same order.
+            observeOnly = live.ObserveOnly, walk = live.Walk, objective = live.Objective, progress = live.Progress,
+            rivalsOf = RivalsOf(view, index),
         });
     }
 
@@ -196,7 +208,8 @@ internal sealed partial class PlayerApi
     private static BridgeBounds BoundsOf(IEnumerable<MultiAreaVertex> vertices) =>
         new(vertices.Min(v => v.XM), vertices.Min(v => v.ZM), vertices.Max(v => v.XM), vertices.Max(v => v.ZM));
 
-    private static IEnumerable<object> StandingTrees(MultiAreaCompositeUiSnapshot snapshot, int index, double bufferM)
+    private static IEnumerable<object> StandingTrees(MultiAreaCompositeUiSnapshot snapshot, int index, double bufferM,
+        MarteloscopeStandAssessment marteloscope)
     {
         var view = snapshot.View;
         var pending = view.Pending.Select(order => order.TreeId).ToHashSet(StringComparer.Ordinal);
@@ -224,6 +237,8 @@ internal sealed partial class PlayerApi
                 }
                 if (i != index && !WithinBuffer(tree, view.Areas[index].Polygon, bufferM)) continue;
 
+                // Stem form and candidate flags for living stems only (null for a snag), after every older field.
+                var assessment = tree.IsLiving ? marteloscope.Find(tree.TreeId) : null;
                 yield return new
                 {
                     tree.TreeId, area.AreaId, rackIndex = i, inBuffer = i != index,
@@ -233,6 +248,7 @@ internal sealed partial class PlayerApi
                     cropTree = area.CropTreeIds.Contains(tree.TreeId),
                     habitatTree = area.HabitatTreeIds.Contains(tree.TreeId),
                     pendingFell = pending.Contains(tree.TreeId), approvedFell = approved.Contains(tree.TreeId),
+                    form = FormOf(assessment), candidate = CandidateOf(assessment),
                 };
             }
         }
@@ -313,9 +329,11 @@ internal sealed partial class PlayerApi
         return false;
     }
 
-    private sealed record Proposal(string TreeId, string Mark);
-    private sealed record ProposalRequest(string LeaseId, MultiAreaFence Fence, Proposal[] Proposals);
-    private sealed record ProposalResult(string TreeId, string Mark, bool Accepted, string Code, string Reason);
+    // RivalOf, RequestId and WalkId are optional contract-2 members (MultiApi.UnityBridge.Live.cs).
+    private sealed record Proposal(string TreeId, string Mark, string? RivalOf = null);
+    private sealed record ProposalRequest(string LeaseId, MultiAreaFence Fence, Proposal[] Proposals,
+        string? RequestId = null, Guid? WalkId = null);
+    private sealed record ProposalResult(string TreeId, string Mark, bool Accepted, string Code, string Reason, object? Tree);
 
     private async Task ProposalsAsync(HttpContext context)
     {
@@ -330,16 +348,26 @@ internal sealed partial class PlayerApi
                 "Send a leaseId and a non-empty proposals list with a treeId and a supported mark for each tree.");
             return;
         }
+        if (LiveProposalProblem(request) is { } problem)
+        {
+            await WriteErrorAsync(context, 400, "BadRequest", problem + "; nothing changed");
+            return;
+        }
+        string? bodyHash = request.RequestId is null ? null : RequestHash(request);
 
         // Reject every occurrence of a repeated ID, regardless of proposal order.
         var duplicates = request.Proposals.GroupBy(p => p.TreeId).Where(g => g.Count() > 1)
             .Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
         await BridgeWriteAsync(context, () =>
         {
-            if (RemainingSecondsLocked() == 0 || request.LeaseId != leaseId) return InvalidLease;
+            if (LiveProposalGateLocked(request, bodyHash) is { } answered) return answered;
             var active = multiHost.Current;
             var view = active.Adapter.Read();
-            return ValidateFenceNotice(request.Fence, view) ?? ApplyProposalsLocked(active.Session, view, request, duplicates);
+            if (ValidateFenceNotice(request.Fence, view) is { } stale) return stale;
+            var reply = ApplyProposalsLocked(active.Session, view, request, duplicates);
+            // Remember only a completed batch. A lease lost before the first command returns a Notice instead.
+            if (request.RequestId is { } requestId && reply is not Notice) walk!.Requests.Remember(requestId, bodyHash!, reply);
+            return reply;
         });
     }
 
@@ -360,6 +388,8 @@ internal sealed partial class PlayerApi
                     throw new P1Refusal("WorkPlanAlreadyApproved", "Cancel the approved Work Plan before editing.");
                 if (area is null)
                     throw new P1Refusal("UnknownTreeId", "No tree with this ID exists in the current woodland.");
+                if (OutsideLiveWalkRack(view, area))
+                    throw new P1Refusal("UnknownTreeId", "This tree is outside this rack. You can only mark trees in the rack you are walking.");
 
                 bool crop = area.CropTreeIds.Contains(id);
                 bool habitat = area.HabitatTreeIds.Contains(id);
@@ -378,7 +408,7 @@ internal sealed partial class PlayerApi
                         habitat ? "Replaced Habitat Tree with Crop Tree." : "Marked as a Crop Tree."),
                     "HabitatTree" => (session.MarkHabitat(fence, area.AreaId, id),
                         crop ? "Replaced Crop Tree with Habitat Tree." : "Marked as a Habitat Tree."),
-                    "PendingFell" => (session.AddPending(fence, area.AreaId, id, "Proposed in the 3D view."),
+                    "PendingFell" => (session.AddPending(fence, area.AreaId, id, FellReason(view, id, item.RivalOf)),
                         "Added a pending Fell order."),
                     "ClearMark" when crop => (session.UnmarkCrop(fence, area.AreaId, id), "Removed the Crop Tree mark."),
                     "ClearMark" when habitat => (session.UnmarkHabitat(fence, area.AreaId, id), "Removed the Habitat Tree mark."),
@@ -387,16 +417,21 @@ internal sealed partial class PlayerApi
                 };
                 view = command.View;
                 walk!.Record(id, crop ? "CropTree" : habitat ? "HabitatTree" : pending ? "PendingFell" : null, item.Mark);
-                results.Add(new(id, item.Mark, true, "Accepted", reason));
+                results.Add(new(id, item.Mark, true, "Accepted", reason, TreeMarksOf(view, id)));
             }
             catch (P1Refusal refusal)
             {
                 // The engine uses one code for a queued Fell and a queued Prune. The snapshot shows only the Fell.
                 results.Add(new(id, item.Mark, false, refusal.Code, refusal.Code == "WorkDuplicateTreeId"
-                    ? "This tree already has a pending Fell or Prune order." : refusal.Message));
+                    ? "This tree already has a pending Fell or Prune order." : refusal.Message, TreeMarksOf(view, id)));
             }
         }
         int accepted = results.Count(r => r.Accepted);
-        return new { fence = FenceOf(view), accepted, rejected = results.Count - accepted, results };
+        int rejected = results.Count - accepted;
+        var progress = walk!.Progress();
+        // requestId is echoed only when the request named one, so a contract-1 reply keeps its old leading fields.
+        return request.RequestId is { } requestId
+            ? new { requestId, fence = FenceOf(view), accepted, rejected, results, progress }
+            : new { fence = FenceOf(view), accepted, rejected, results, progress };
     }
 }
