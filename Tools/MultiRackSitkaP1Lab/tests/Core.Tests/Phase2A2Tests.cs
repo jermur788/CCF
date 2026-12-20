@@ -16,23 +16,30 @@ internal static class Phase2A2Tests
 {
     internal static void Register(string scratchRoot)
     {
-        T.Add("P2A-2: MA-1 and MA-1-MIXED still capture byte-identical Save v2 (zero v2 rewrite)", () =>
+        // Updated for built-in Save v3: built-in stands now save as v3 with a builtInStand block (no recipe). The old v2
+        // encoding of the same capture is still produced and read unchanged, so older v2 slots keep loading.
+        T.Add("P2A-2: MA-1 and MA-1-MIXED capture Save v3 with a builtInStand block (no recipe); their old v2 encoding is unchanged", () =>
         {
             var ma1 = new MultiAreaContinuation(MultiAreaGenerator.Generate(), MultiAreaModelSelection.Phase2);
             var v = ma1.ReadView();
-            var (ver, bytes) = ma1.CaptureSaveBytes(new MultiAreaFence(v.SessionId, v.Source, v.PlanStateRevision), "MA-1 v2", 1);
-            T.Eq(Phase1SaveFormat.SchemaVersion, ver, "MA-1 writes v2");
-            var decoded = SaveV3Codec.DecodeAny(bytes, ma1.SaveExpectation());
-            T.Eq(2, decoded.SchemaVersion, "DecodeAny sees v2");
-            T.True(decoded.V2 is not null && decoded.V3 is null, "v2 payload only");
+            var (ver, bytes) = ma1.CaptureSaveBytes(new MultiAreaFence(v.SessionId, v.Source, v.PlanStateRevision), "MA-1 v3", 1);
+            T.Eq(SaveV3Format.SchemaVersionV3, ver, "MA-1 writes v3");
+            var decoded = SaveV3Codec.DecodeAny(bytes);
+            T.Eq(3, decoded.SchemaVersion, "DecodeAny sees v3");
+            T.True(decoded.V3 is not null && decoded.V2 is null && decoded.GenesisRecipe is null, "v3 with no recipe");
+            T.Eq(MultiAreaDemoExperiments.Ma1Key, decoded.BuiltInStand?.StandId, "MA-1 built-in identity");
+            var oldV2 = Phase1SaveCodec.Encode(ma1.CaptureSave(new MultiAreaFence(v.SessionId, v.Source, v.PlanStateRevision), "MA-1 v2", 1));
+            T.Eq(2, SaveV3Codec.DecodeAny(oldV2, ma1.SaveExpectation()).SchemaVersion, "the old v2 encoding still decodes as v2");
 
             var (mixedExp, mixedOpts, _) = MultiAreaDemoExperiments.CreateMixedDemo();
             var mixed = new MultiAreaContinuation(mixedExp, MultiAreaModelSelection.Phase2, null, null, mixedOpts);
             var mv = mixed.ReadView();
-            var (mVer, mBytes) = mixed.CaptureSaveBytes(new MultiAreaFence(mv.SessionId, mv.Source, mv.PlanStateRevision), "Mixed v2", 1);
-            T.Eq(Phase1SaveFormat.SchemaVersion, mVer, "MA-1-MIXED writes v2");
-            var mDecoded = SaveV3Codec.DecodeAny(mBytes, mixed.SaveExpectation());
-            T.Eq(2, mDecoded.SchemaVersion, "DecodeAny sees v2 for mixed");
+            var (mVer, mBytes) = mixed.CaptureSaveBytes(new MultiAreaFence(mv.SessionId, mv.Source, mv.PlanStateRevision), "Mixed v3", 1);
+            T.Eq(SaveV3Format.SchemaVersionV3, mVer, "MA-1-MIXED writes v3");
+            var mDecoded = SaveV3Codec.DecodeAny(mBytes);
+            T.Eq(MultiAreaDemoExperiments.Ma1MixedKey, mDecoded.BuiltInStand?.StandId, "MA-1-MIXED built-in identity");
+            var mOldV2 = Phase1SaveCodec.Encode(mixed.CaptureSave(new MultiAreaFence(mv.SessionId, mv.Source, mv.PlanStateRevision), "Mixed v2", 1));
+            T.Eq(2, SaveV3Codec.DecodeAny(mOldV2, mixed.SaveExpectation()).SchemaVersion, "DecodeAny sees v2 for the old mixed encoding");
         });
 
         T.Add("P2A-2: Forest Maker preset captures C-V3 with genesisRecipe block, restores self-contained, and continues identically", () =>
@@ -304,10 +311,10 @@ internal static class Phase2A2Tests
             Directory.CreateDirectory(dir);
             var slots = new SaveV3Slots(new Phase1SaveSlots(dir));
 
-            // Save v2 slot (MA-1)
+            // Save v2 slot (MA-1): the old v2 encoding, as written before built-in stands moved to Save v3.
             var ma1 = new MultiAreaContinuation(MultiAreaGenerator.Generate(), MultiAreaModelSelection.Phase2);
             var v2View = ma1.ReadView();
-            var (_, v2Bytes) = ma1.CaptureSaveBytes(Fence(v2View), "MA1 slot", 1);
+            var v2Bytes = Phase1SaveCodec.Encode(ma1.CaptureSave(Fence(v2View), "MA1 slot", 1));
             var rV2 = slots.Save("ma1-slot", v2Bytes, replaceExisting: false);
             T.Eq(Phase1SlotCommitStatus.DurablyCommitted, rV2.Status, "v2 slot durably committed");
 

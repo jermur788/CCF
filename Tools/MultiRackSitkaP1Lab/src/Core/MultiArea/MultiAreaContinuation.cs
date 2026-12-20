@@ -905,7 +905,7 @@ internal sealed partial class MultiAreaContinuation
             RequireFence(fence);
             if ((models.IsEconomyEnabled || root.Economy is not null) && root.GenesisRecipe is null)
                 throw new P1Refusal("SaveEconomyRequiresV3",
-                    "built-in stands use Save v2 and cannot persist Economy state; saving with Economy enabled requires a Forest Maker Save v3 session");
+                    "built-in stands cannot be saved with Economy on; saving with Economy enabled requires a Forest Maker woodland");
             var vector = Phase1RootMapping.VectorOf(models);
             var header = new Phase1SaveHeader(label, Phase1SaveHeader.FormatUtc(DateTime.UtcNow), saveGeneration,
                 root.EcologicalYear, vector, Phase1RootMapping.GenesisOf(definition),
@@ -919,9 +919,11 @@ internal sealed partial class MultiAreaContinuation
     }
 
     /// <summary>
-    /// Captures and encodes the session into canonical save bytes under ONE lock acquisition:
-    /// frozen Save v2 for built-in stands (<c>MA-1</c>, <c>MA-1-MIXED</c>) with Economy Off, and strict Save v3 (C-V3
-    /// with <c>blocks.genesisRecipe</c> and optional <c>blocks.economy</c>) for Forest Maker stands. Never mutates state.
+    /// Captures and encodes the session into canonical save bytes under ONE lock acquisition, always as strict Save v3
+    /// (C-V3) for a playable woodland: Forest Maker stands carry <c>blocks.genesisRecipe</c> (and optional
+    /// <c>blocks.economy</c>); built-in stands (<c>MA-1</c>, <c>MA-1-MIXED</c>, Economy Off) carry
+    /// <c>blocks.builtInStand</c> instead, so their Habitat Tree marks and other v3-only state persist. Only a recipe-less
+    /// experiment that is not a known built-in stand (tests only) still writes frozen Save v2. Never mutates state.
     /// </summary>
     internal (int SchemaVersion, byte[] Bytes) CaptureSaveBytes(
         MultiAreaFence fence,
@@ -933,8 +935,62 @@ internal sealed partial class MultiAreaContinuation
         {
             var inner = CaptureSave(fence, label, saveGeneration);
             if (root.GenesisRecipe is null)
-                return (Phase1SaveFormat.SchemaVersion, Phase1SaveCodec.Encode(inner));
+            {
+                var builtIn = BuiltInStandIdentityOrNull();
+                if (builtIn is null)
+                    return (Phase1SaveFormat.SchemaVersion, Phase1SaveCodec.Encode(inner));
+                return (SaveV3Format.SchemaVersionV3, SaveV3Codec.Encode(inner, root, registry, builtIn));
+            }
             return (SaveV3Format.SchemaVersionV3, SaveV3Codec.Encode(inner, root, registry));
+        }
+    }
+
+    // The built-in identity this session saves under, or null for a Forest Maker woodland or an unknown experiment.
+    private BuiltInStandIdentity? BuiltInStandIdentityOrNull() =>
+        root.GenesisRecipe is null && BuiltInStands.StandIdFor(definition.ExperimentId) is { } standId
+            ? new BuiltInStandIdentity(standId, Phase1RootMapping.VectorOf(models), models.IsEconomyEnabled)
+            : null;
+
+    /// <summary>
+    /// Refuses (changing nothing) unless <paramref name="decoded"/> is a built-in stand Save v3 that THIS open session can
+    /// load: this session is that same built-in stand with Economy off, the save's model vector, genesis identity and engine
+    /// lineage are exactly this session's, and no recipe is named. Used by the load itself and by the slot list.
+    /// </summary>
+    internal void RequireBuiltInV3Loadable(SaveV3Decoded decoded)
+    {
+        ArgumentNullException.ThrowIfNull(decoded);
+        lock (sync)
+        {
+            if (decoded.BuiltInStand is not { } stand)
+                throw new P1Refusal("SaveRequiredBlockMissing", "this Save v3 file is not a built-in stand save");
+            if (decoded.GenesisRecipe is not null)
+                throw new P1Refusal("SaveInconsistent", "this save names both a Forest Maker recipe and a built-in stand");
+            string? mine = root.GenesisRecipe is null ? BuiltInStands.StandIdFor(definition.ExperimentId) : null;
+            if (!string.Equals(mine, stand.StandId, StringComparison.Ordinal))
+                throw new P1Refusal("SaveBuiltInStandMismatch",
+                    "this save belongs to built-in stand '" + stand.StandId + "'; open that stand, then load it");
+            if (models.IsEconomyEnabled || root.Economy is not null)
+                throw new P1Refusal("SaveEconomyRequiresV3",
+                    "a built-in stand save cannot be loaded while Economy is on; switch Money Off on this stand, then load it");
+            // The block's model vector equals the header's (checked on decode); the header must be exactly this session's.
+            Phase1SaveCodec.RequireExpected(decoded.Envelope.Header, SaveExpectation());
+        }
+    }
+
+    /// <summary>
+    /// Built-in stand Save v3 load into THIS open stand (owner load policy A, like the v2 load): under ONE lock it checks the
+    /// caller's fence and <see cref="RequireBuiltInV3Loadable"/>, then rebuilds and verifies the complete candidate (saved
+    /// options, every feature block, Habitat marks, every restored order) and only then publishes it with a new session id.
+    /// Any refusal leaves the live forest exactly as it was.
+    /// </summary>
+    internal MultiAreaLoadResult RestoreBuiltInV3(MultiAreaFence fence, SaveV3Decoded decoded, FeatureBlockRegistry? registry = null)
+    {
+        ArgumentNullException.ThrowIfNull(decoded);
+        lock (sync)
+        {
+            RequireFence(fence);
+            RequireBuiltInV3Loadable(decoded);
+            return RestoreVerifiedV3IntoFreshSession(decoded, registry ?? FeatureBlockRegistry.Default);
         }
     }
 

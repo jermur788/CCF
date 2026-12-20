@@ -889,7 +889,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     byId('economy-toggle-title').textContent = targetEnabled ? 'Turn Money On (fresh Year-0 session)' : 'Turn Money Off (fresh Year-0 session)';
     byId('economy-toggle-text').textContent = targetEnabled
       ? 'Money is a launch-time opt-in. Starting with Money On opens a fresh Year-0 session of this stand with the engine\'s opening cash balance and annual landowner hour allowance.'
-      : 'Turning Money Off opens a fresh Year-0 session of this stand with Economy disabled. This session will have no cash figures: cash, costs and timber income are not recorded. Save v2 slots are available.';
+      : 'Turning Money Off opens a fresh Year-0 session of this stand with Economy disabled. This session will have no cash figures: cash, costs and timber income are not recorded. Saving is available.';
     const warn = byId('economy-toggle-warning');
     warn.hidden = !dirty;
     warn.textContent = dirty
@@ -898,7 +898,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     byId('economy-toggle-note').textContent = targetEnabled
       ? (state.recipe
         ? 'Note: Forest Maker woodlands save and load Economy state in Save v3 slots. Earlier session tokens will be invalidated.'
-        : 'Note: Built-in stands (MA-1 / MA-1-MIXED) use frozen Save v2 and cannot save while Money is On; start a Forest Maker woodland for Save v3. Earlier session tokens will be invalidated.')
+        : 'Note: Built-in stands (MA-1 / MA-1-MIXED) cannot save while Money is On; start a Forest Maker woodland to save with Money On (Save v3). Earlier session tokens will be invalidated.')
       : 'Earlier session tokens will be invalidated and local selections will reset to Year 0.';
     byId('economy-toggle-confirm').textContent = dirty
       ? (targetEnabled ? 'Discard progress and turn Money On' : 'Discard progress and turn Money Off')

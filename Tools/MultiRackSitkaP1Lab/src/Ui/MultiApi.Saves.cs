@@ -13,17 +13,20 @@ internal sealed partial class PlayerApi
 
     // Lists every server-managed slot (v2 and v3). Valid self-contained v3 Forest Maker saves (Money On or Off) show
     // status="valid" and canLoad=true even when another stand is currently open (loading swaps the host atomically);
-    // v2 saves require an exact identity match with the active built-in Money-Off stand. Built-in Economy sessions
-    // surface SaveEconomyRequiresV3 while still listing loadable v3 Forest Maker slots.
+    // built-in stand saves (old v2 files, and v3 files with a builtInStand block) require an exact identity match with the
+    // active built-in Money-Off stand and are "incompatible" anywhere else. Built-in Economy sessions surface
+    // SaveEconomyRequiresV3 while still listing loadable v3 Forest Maker slots.
     private Task ReadMultiSavesAsync(HttpContext context)
     {
         var slots = new List<MultiSlotInfo>();
         Phase1SaveExpectation? expectation = null;
         bool economyEnabled;
         bool isForestMaker;
+        MultiAreaContinuation activeSession;
         lock (multiHost.SyncLock)
         {
             var active = multiHost.Current;
+            activeSession = active.Session;
             economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
             isForestMaker = active.Session.IsForestMaker;
             if (!economyEnabled)
@@ -43,6 +46,11 @@ internal sealed partial class PlayerApi
                 status = "missing";
                 refusal = "SlotMissing";
             }
+            else if (inspection.PrimaryRefusal == "SaveBuiltInStandUnknown")
+            {
+                // A built-in stand this build does not have: not loadable here, but not damaged either.
+                status = "incompatible";
+            }
             else if (inspection.PrimaryRefusal is null)
             {
                 try
@@ -50,7 +58,11 @@ internal sealed partial class PlayerApi
                     if (inspection.PrimarySchemaVersion == SaveV3Format.SchemaVersionV3)
                     {
                         var loadedV3 = saveV3Slots.Load(slot, v2Expectation: null);
-                        _ = SaveV3Codec.VerifyRecipeGenesis(loadedV3.V3!);
+                        // A built-in stand save loads only into its own open built-in stand; a Forest Maker save anywhere.
+                        if (loadedV3.BuiltInStand is not null)
+                            activeSession.RequireBuiltInV3Loadable(loadedV3.V3!);
+                        else
+                            _ = SaveV3Codec.VerifyRecipeGenesis(loadedV3.V3!);
                         var header = loadedV3.Header;
                         status = "valid";
                         refusal = null;
@@ -59,7 +71,7 @@ internal sealed partial class PlayerApi
                         savedUtc = header.SavedUtc;
                         models = header.Models.ToString();
                         experimentId = header.Genesis.ExperimentId;
-                        slotEconomyEnabled = loadedV3.V3!.GenesisRecipe?.EconomyEnabled;
+                        slotEconomyEnabled = loadedV3.BuiltInStand is not null ? false : loadedV3.V3!.GenesisRecipe?.EconomyEnabled;
                     }
                     else if (expectation is null)
                     {
@@ -104,7 +116,8 @@ internal sealed partial class PlayerApi
         return WriteJsonAsync(context, StatusCodes.Status200OK, new MultiSavesPayload(slots.AsReadOnly(), topRefusal));
     }
 
-    // Saves the current fenced session into a named slot: v2 for MA-1 / MA-1-MIXED, C-V3 for Forest Maker stands.
+    // Saves the current fenced session into a named slot as C-V3: with a builtInStand block for MA-1 / MA-1-MIXED (Money Off
+    // only) and a genesisRecipe block for Forest Maker stands.
     // Lock order (the only one used anywhere): multiHost.SyncLock first, then the save-slot lock. Recover uses the same order,
     // and no path takes a slot lock and then multiHost.SyncLock, so Save and Recover on one slot can never deadlock.
     private async Task MultiSaveAsync(HttpContext context)
@@ -169,8 +182,9 @@ internal sealed partial class PlayerApi
         }
     }
 
-    // Loads either a frozen Save v2 slot (into the matching built-in session) or a self-contained C-V3 Save v3 slot
-    // (regenerating the stand from its embedded recipe, restoring all state + blocks, and atomically swapping the host).
+    // Loads either a built-in stand save (an old frozen Save v2 slot, or a C-V3 slot with a builtInStand block) into the
+    // matching open built-in session, or a self-contained Forest Maker C-V3 slot (regenerating the stand from its embedded
+    // recipe, restoring all state + blocks, and atomically swapping the host).
     private async Task MultiLoadAsync(HttpContext context)
     {
         var request = await ReadMultiRequestAsync<MultiLoadRequest>(context, MultiLoadMembers);
@@ -214,6 +228,19 @@ internal sealed partial class PlayerApi
                 try
                 {
                     result = activeState.Session.Restore(request.Fence!, loaded.V2!);
+                    multiHost.MarkPersisted(activeState, activeState.Session.ProgressMarker());
+                }
+                catch (P1Refusal refusal)
+                {
+                    result = new MultiAreaLoadResult(activeState.Session.ReadView(), 0, null, refusal.Code, refusal.Message);
+                }
+            }
+            else if (loaded.BuiltInStand is not null)
+            {
+                // Built-in stand Save v3: restored in place into the matching open built-in stand, exactly like a v2 load.
+                try
+                {
+                    result = activeState.Session.RestoreBuiltInV3(request.Fence!, loaded.V3!);
                     multiHost.MarkPersisted(activeState, activeState.Session.ProgressMarker());
                 }
                 catch (P1Refusal refusal)
@@ -300,7 +327,8 @@ internal sealed partial class PlayerApi
 
     private static bool IsIdentityRefusal(string code) =>
         code is "SaveModelMismatch" or "SaveGenesisMismatch" or "SaveLineageMismatch"
-            or "SaveEconomyRequiresV3" or "SaveRequiredBlockMissing" or "SaveRecipeUnsupported";
+            or "SaveEconomyRequiresV3" or "SaveRequiredBlockMissing" or "SaveRecipeUnsupported"
+            or "SaveBuiltInStandMismatch" or "SaveBuiltInStandUnknown";
 
     private sealed record MultiSaveRequest(MultiAreaFence? Fence, string? Slot, string? Label, bool ReplaceExisting);
 
@@ -317,7 +345,7 @@ internal sealed partial class PlayerApi
     private sealed record MultiSavesPayload(IReadOnlyList<MultiSlotInfo> Slots, Notice? Refusal);
 
     private sealed record MultiSaveOutcome(string Slot, string Status, bool BackupUpdated, string Checksum, long Bytes,
-        long SaveGeneration, string Label, int EcologicalYear, string SavedUtc, int SchemaVersion = 2);
+        long SaveGeneration, string Label, int EcologicalYear, string SavedUtc, int SchemaVersion);
 
     private sealed record MultiSavePayload(MultiSaveOutcome? Saved, Notice? Refusal);
 

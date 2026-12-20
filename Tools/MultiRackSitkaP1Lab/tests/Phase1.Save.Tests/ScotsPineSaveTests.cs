@@ -111,8 +111,9 @@ internal static class ScotsPineSaveTests
             var session = new MultiAreaContinuation(mixedExp, MultiAreaModelSelection.Phase2, null, null, mixedP2);
             Advance(session);
             var v = session.ReadView();
-            var (schema, bytes) = session.CaptureSaveBytes(FenceOf(v), "v2 mixed", 1);
-            T.Eq(2, schema, "built-in stand saves as Version 2");
+            // An old Version 2 file, as built-in stands wrote before they moved to Save v3.
+            var bytes = Phase1SaveCodec.Encode(session.CaptureSave(FenceOf(v), "v2 mixed", 1));
+            T.Eq(2, SaveV3Codec.DecodeAny(bytes).SchemaVersion, "the old built-in file is Version 2");
             var decoded = Phase1SaveCodec.Decode(bytes, session.SaveExpectation());
             var fresh = new MultiAreaContinuation(mixedExp, MultiAreaModelSelection.Phase2, null, null, mixedP2);
             var load = fresh.Restore(FenceOf(fresh.ReadView()), decoded);

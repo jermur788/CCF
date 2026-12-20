@@ -591,13 +591,15 @@ internal static class StandingDeadwoodTests
                    restored.ReadDeadwoodLifecycle() is not null, "the untouched enabled save loads with standing deadwood recorded");
         });
 
-        T.Add("SDW-10 Version 2: a built-in stand's v2 save loads read-only (slot untouched) and re-saves byte-identically, with no deadwood lifecycle", () =>
+        // Updated for built-in Save v3: the old v2 file is built explicitly, and a new save of the loaded stand is v3 (with
+        // no deadwood block) while the v2 slot itself is never rewritten.
+        T.Add("SDW-10 Version 2: a built-in stand's old v2 save loads read-only (slot untouched), its payload re-encodes byte-identically, with no deadwood lifecycle", () =>
         {
             var (mixedExp, mixedP2, _) = MultiAreaDemoExperiments.CreateMixedDemo();
             var session = new MultiAreaContinuation(mixedExp, MultiAreaModelSelection.Phase2, null, null, mixedP2);
             for (int y = 0; y < 3; y++) Advance(session);
-            var (schema, bytes) = session.CaptureSaveBytes(FenceOf(session), "v2 deadwood", 1);
-            T.Eq(2, schema, "built-in stands save as Version 2");
+            var bytes = Phase1SaveCodec.Encode(session.CaptureSave(FenceOf(session), "v2 deadwood", 1));
+            T.Eq(2, SaveV3Codec.DecodeAny(bytes).SchemaVersion, "the old built-in file is Version 2");
             T.True(!Encoding.UTF8.GetString(bytes).Contains("standingDeadwood", StringComparison.Ordinal), "no v3 block in a v2 file");
             string slotDir = newSlotDir();
             var slots = new SaveV3Slots(new Phase1SaveSlots(slotDir));
@@ -613,8 +615,12 @@ internal static class StandingDeadwoodTests
             T.Bytes(bytes, Phase1SaveCodec.Encode(new Phase1SaveEnvelope(decoded.Envelope.Header, recaptured.State)),
                 "the v2 payload re-encodes byte-identically at the original header");
             var (reschema, resaved) = fresh.CaptureSaveBytes(FenceOf(fresh), "v2 deadwood", 2);
-            T.Eq(2, reschema, "re-saving a v2 woodland writes Version 2 again");
-            T.True(Phase1SaveCodec.Decode(resaved).Envelope.State is not null, "and the re-save passes the frozen v2 decoder");
+            T.Eq(3, reschema, "a new save of the loaded built-in stand is Version 3");
+            var resavedV3 = SaveV3Codec.Decode(resaved);
+            T.True(resavedV3.BuiltInStand is not null && !resavedV3.Envelope.Blocks.ContainsKey(SaveV3Format.DeadwoodLifecycleBlockKey),
+                "a built-in v3 save with no deadwood block");
+            T.True(File.ReadAllBytes(Path.Combine(slotDir, "v2-deadwood" + Phase1SaveSlots.Extension)).SequenceEqual(bytes),
+                "the v2 slot itself is never rewritten");
         });
 
         T.Add("SDW-11 RNG: SNAG-FALL-v1- is registered once, prefix-free against every family, and the natural-process streams stay the registry tail", () =>

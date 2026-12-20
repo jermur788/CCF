@@ -82,8 +82,13 @@ internal static class SaveV3Codec
         "value",
     };
 
-    /// <summary>Encodes a Forest Maker (or feature-blocked) session into a canonical Save v3 UTF-8 byte array.</summary>
-    internal static byte[] Encode(Phase1SaveEnvelope innerV2, MultiAreaRoot root, FeatureBlockRegistry? registry = null)
+    /// <summary>
+    /// Encodes a Forest Maker (or feature-blocked) session into a canonical Save v3 UTF-8 byte array. A built-in stand passes
+    /// its <paramref name="builtInStand"/> identity, written as <c>blocks.builtInStand</c> in place of a recipe; when it is
+    /// null (every Forest Maker save) no such block is written, so those bytes are exactly as before.
+    /// </summary>
+    internal static byte[] Encode(Phase1SaveEnvelope innerV2, MultiAreaRoot root, FeatureBlockRegistry? registry = null,
+        BuiltInStandIdentity? builtInStand = null)
     {
         ArgumentNullException.ThrowIfNull(innerV2);
         ArgumentNullException.ThrowIfNull(root);
@@ -114,6 +119,15 @@ internal static class SaveV3Codec
                 throw new P1Refusal("SaveRequiredBlockMissing", "genesisRecipe codec is not registered");
             string dataJson = codec.Encode(root);
             encodedBlocks.Add(codec.BlockKey, new SaveV3Block(codec.CurrentBlockVersion, dataJson));
+        }
+
+        if (builtInStand is not null)
+        {
+            RequireBuiltInStandMatches(builtInStand, root.GenesisRecipe, innerV2.Header, hasEconomyBlock: root.Economy is not null);
+            if (!reg.TryGetCodec(SaveV3Format.BuiltInStandBlockKey, out var standCodec) || standCodec is null)
+                throw new P1Refusal("SaveRequiredBlockMissing", "builtInStand codec is not registered");
+            encodedBlocks.Add(standCodec.BlockKey,
+                new SaveV3Block(standCodec.CurrentBlockVersion, BuiltInStandBlockCodec.EncodeIdentity(builtInStand)));
         }
 
         if (root.Economy is not null && reg.TryGetCodec(SaveV3Format.EconomyBlockKey, out var econCodec) && econCodec is not null)
@@ -282,6 +296,7 @@ internal static class SaveV3Codec
         var reg = registry ?? FeatureBlockRegistry.Default;
         var decodedBlocks = new SortedDictionary<string, SaveV3Block>(StringComparer.Ordinal);
         ForestMakerGenesisState? genesisRecipe = null;
+        BuiltInStandIdentity? builtInStand = null;
         var restored = Phase1RootMapping.Restore(innerDecoded.Envelope.State, innerDecoded.Envelope.Header.Models);
         var restoredBase = restored.Root;
         if (rawBlockDataByKey.ContainsKey(SaveV3Format.SiteMoistureBlockKey))
@@ -310,6 +325,10 @@ internal static class SaveV3Codec
                 genesisRecipe = genesisCodec.DecodeState(rawDataJson, blockVersion);
                 restoredBase = restoredBase with { GenesisRecipe = genesisRecipe };
             }
+            else if (codec is BuiltInStandBlockCodec standCodec)
+            {
+                builtInStand = standCodec.DecodeState(rawDataJson, blockVersion);
+            }
             else
             {
                 if (codec is JayWindstormsFeatureBlockCodec && genesisRecipe is null)
@@ -322,6 +341,11 @@ internal static class SaveV3Codec
 
             decodedBlocks.Add(key, new SaveV3Block(blockVersion, rawDataJson));
         }
+
+        // A built-in stand save names its stand in place of a recipe: never both, and its identity must agree with the header.
+        if (builtInStand is not null)
+            RequireBuiltInStandMatches(builtInStand, genesisRecipe, innerDecoded.Envelope.Header,
+                hasEconomyBlock: decodedBlocks.ContainsKey(SaveV3Format.EconomyBlockKey));
 
         // Habitat Tree marks are checked once every block has restored its trees (and with the saved approved orders).
         HabitatTreesFeatureBlockCodec.RequireConsistent(restoredBase, restored.SavedApproval);
@@ -382,7 +406,31 @@ internal static class SaveV3Codec
 
         RequireSiteLayout(decodedBlocks, genesisRecipe, restoredBase.SiteMoisture);
         var envelope = new SaveV3Envelope(innerDecoded.Envelope.Header, innerDecoded.Envelope.State, decodedBlocks);
-        return new SaveV3Decoded(envelope, genesisRecipe, storedChecksum, bytes.Length);
+        return new SaveV3Decoded(envelope, genesisRecipe, storedChecksum, bytes.Length, builtInStand);
+    }
+
+    /// <summary>
+    /// A built-in stand identity must stand alone and agree with the header it travels with: no Forest Maker recipe beside
+    /// it, a stand this build knows whose experiment ID is the header's, the header's exact model vector, and no Economy
+    /// state. Checked before a built-in save is written and again when one is decoded; any breach refuses the whole save.
+    /// </summary>
+    private static void RequireBuiltInStandMatches(BuiltInStandIdentity stand, ForestMakerGenesisState? recipe,
+        Phase1SaveHeader header, bool hasEconomyBlock)
+    {
+        if (recipe is not null)
+            throw new P1Refusal("SaveInconsistent",
+                "this save names both a Forest Maker recipe and built-in stand '" + stand.StandId + "'; a save names exactly one");
+        // An unknown stand key is refused by the block decoder (SaveBuiltInStandUnknown); here it can only mismatch.
+        string? experimentId = BuiltInStands.ExperimentIdFor(stand.StandId);
+        if (!string.Equals(experimentId, header.Genesis.ExperimentId, StringComparison.Ordinal))
+            throw new P1Refusal("SaveInconsistent",
+                "built-in stand '" + stand.StandId + "' disagrees with the save header's experiment '" + header.Genesis.ExperimentId + "'");
+        if (stand.Models != header.Models)
+            throw new P1Refusal("SaveInconsistent",
+                "the built-in stand model vector " + stand.Models + " disagrees with the save header's " + header.Models);
+        if (stand.EconomyEnabled || hasEconomyBlock)
+            throw new P1Refusal("SaveEconomyRequiresV3",
+                "built-in stands cannot be saved or loaded with Economy on; Economy needs a Forest Maker woodland");
     }
 
     /// <summary>

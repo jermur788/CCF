@@ -1,0 +1,72 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+using var h = new Harness();
+static JsonNode Fence(JsonNode view) => JsonSerializer.SerializeToNode(new
+{
+    sessionId = view["sessionId"], source = view["source"], planStateRevision = view["planStateRevision"],
+})!;
+async Task<JsonNode> View() => (await h.Call("multi/view"))["view"]!;
+async Task<JsonNode> Slot(string name)
+{
+    var list = await h.Call("multi/saves");
+    var slot = list["slots"]!.AsArray().First(s => (string?)s!["slot"] == name)!;
+    Console.WriteLine($"  slots[{name}] status={slot["status"]} canLoad={slot["canLoad"]} schemaVersion={slot["schemaVersion"]} " +
+        $"economyEnabled={slot["economyEnabled"]} refusal={slot["refusalCode"]} experimentId={slot["experimentId"]} top={list["refusal"]?["code"]}");
+    return slot;
+}
+async Task NewWoodland(string choice, bool economy)
+{
+    var v = await View();
+    await h.Call("multi/woodland/new", new { fence = Fence(v), choice, economyEnabled = economy, confirmDiscardUnsaved = true });
+    Console.WriteLine($"opened {choice} economy={economy}: experiment {(await View())["source"]!["experimentId"]}");
+}
+string[] HabitatIds(JsonNode view) => view["areas"]!.AsArray().SelectMany(a => a!["habitatTreeIds"]!.AsArray().Select(t => (string)t!)).ToArray();
+
+var view = await View();
+Console.WriteLine("start: experiment " + view["source"]!["experimentId"]);
+var area = view["areas"]![0]!;
+string areaId = (string)area["areaId"]!;
+string treeId = (string)area["trees"]!.AsArray().First(t => t!["death"] is null)!["treeId"]!;
+await h.Call("multi/habitat/mark", new { fence = Fence(view), areaId, treeId });
+view = await View();
+Console.WriteLine("marked Habitat " + treeId + "; habitat now [" + string.Join(",", HabitatIds(view)) + "]");
+var saved = await h.Call("multi/save", new { fence = Fence(view), slot = "builtin", label = "builtin", replaceExisting = false });
+Console.WriteLine($"save: schemaVersion={saved["saved"]!["schemaVersion"]} status={saved["saved"]!["status"]}");
+h.Check((int)saved["saved"]!["schemaVersion"]! == 3, "built-in save is v3");
+var s1 = await Slot("builtin");
+h.Check((string?)s1["status"] == "valid" && (bool)s1["canLoad"]!, "valid in the matching stand");
+
+await h.Call("multi/habitat/unmark", new { fence = Fence(view), areaId, treeId });
+view = await View();
+h.Check(HabitatIds(view).Length == 0, "mark removed before load");
+var loaded = await h.Call("multi/load", new { fence = Fence(view), slot = "builtin", confirmDiscardUnsaved = true });
+Console.WriteLine("load into matching stand: refusal=" + (loaded["refusal"]?["code"]?.ToString() ?? "none") + " habitat [" + string.Join(",", HabitatIds(loaded["view"]!)) + "]");
+h.Check(HabitatIds(loaded["view"]!).SequenceEqual(new[] { treeId }), "mark restored by load");
+
+await NewWoodland("ma-1", false);
+var s2 = await Slot("builtin");
+h.Check((string?)s2["status"] == "incompatible" && !(bool)s2["canLoad"]! && (string?)s2["refusalCode"] == "SaveBuiltInStandMismatch", "incompatible in another built-in stand");
+view = await View();
+var wrong = await h.Call("multi/load", new { fence = Fence(view), slot = "builtin", confirmDiscardUnsaved = true }, status: 409);
+Console.WriteLine("load into MA-1: refusal=" + wrong["refusal"]?["code"] + "; experiment still " + (await View())["source"]!["experimentId"]);
+
+await NewWoodland("scenario-1-replica", false);
+var s3 = await Slot("builtin");
+h.Check((string?)s3["status"] == "incompatible" && (string?)s3["refusalCode"] == "SaveBuiltInStandMismatch", "incompatible in a Forest Maker woodland");
+
+await NewWoodland("ma-1-mixed", true);
+var s4 = await Slot("builtin");
+h.Check((string?)s4["status"] == "incompatible" && (string?)s4["refusalCode"] == "SaveEconomyRequiresV3", "incompatible with Money On");
+view = await View();
+await h.Call("multi/save", new { fence = Fence(view), slot = "econ", label = "econ", replaceExisting = false }, status: 409);
+Console.WriteLine("save with Money On on a built-in stand: refused (409)");
+
+await NewWoodland("ma-1-mixed", false);
+var s5 = await Slot("builtin");
+h.Check((string?)s5["status"] == "valid", "valid again in MA-1-MIXED with Money Off");
+view = await View();
+loaded = await h.Call("multi/load", new { fence = Fence(view), slot = "builtin", confirmDiscardUnsaved = true });
+h.Check(HabitatIds(loaded["view"]!).SequenceEqual(new[] { treeId }), "mark restored after switching back");
+Console.WriteLine("load after switching back: habitat [" + string.Join(",", HabitatIds(loaded["view"]!)) + "]");
+Console.WriteLine($"SLOT CHECK PASS ({h.Checks} checks)");

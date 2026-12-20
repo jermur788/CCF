@@ -53,6 +53,13 @@ internal static class SaveV3Format
     /// </summary>
     internal const string HabitatTreesBlockKey = "habitatTrees";
 
+    /// <summary>
+    /// Built-in stand identity (MA-1, MA-1-MIXED), written in place of <see cref="GenesisRecipeBlockKey"/> for a built-in
+    /// stand: a save names either a recipe or a built-in stand, never both. Absent from every Forest Maker save, so those
+    /// bytes are unchanged. The key sorts before every state block; it restores no state.
+    /// </summary>
+    internal const string BuiltInStandBlockKey = "builtInStand";
+
     /// <summary>Species blocks from this version onwards refer to the one woodland site block.</summary>
     internal const int SpeciesBlockVersionWithoutSite = 2;
 
@@ -84,7 +91,8 @@ internal sealed record SaveV3Decoded(
     SaveV3Envelope Envelope,
     ForestMakerGenesisState? GenesisRecipe,
     string Checksum,
-    int ByteLength);
+    int ByteLength,
+    BuiltInStandIdentity? BuiltInStand = null);
 
 /// <summary>Unified v2 or v3 decoded save result.</summary>
 internal sealed record MultiDecodedSave(
@@ -105,4 +113,7 @@ internal sealed record MultiDecodedSave(
         : V2!.ByteLength;
 
     internal ForestMakerGenesisState? GenesisRecipe => V3?.GenesisRecipe;
+
+    /// <summary>The built-in stand a Save v3 file belongs to (null for v2 files and Forest Maker v3 files).</summary>
+    internal BuiltInStandIdentity? BuiltInStand => V3?.BuiltInStand;
 }
