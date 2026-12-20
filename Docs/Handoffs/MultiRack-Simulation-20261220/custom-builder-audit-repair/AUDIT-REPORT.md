@@ -92,6 +92,16 @@ switches twice more (19 switches per run).
 | 1280 × 720 | 19 | 1 839 | 0 |
 | 1920 × 1080, CPU throttled 4× (`Emulation.setCPUThrottlingRate`) | 19 | 1 851 | 0 |
 
+**Correction found in Phase 2.** The suite's negative control (veil removed by the test, Scots pine pack held back) showed
+that this probe's pixel rule could not see a real flash: a 45 × 50 m stand drawn with its pine hidden differs from the
+settled pine stand by a whole-canvas mean of only 3.2, below the threshold of 6. The table above is therefore not
+evidence on its own. The evidence for this item is the Phase 2 suite (`tests/custom-woodland-builder-e2e/`), which uses
+two detectors that both catch the forced flash in the control: (a) uncovered frames in which the adapter reports any
+species `hidden` (control: 59 at 1280 × 720, 56 at 1920 × 1080) and (b) a per-cell rule, more than 12 of 576 signature
+cells differing by summed |ΔRGB| > 60 from both the stand before and the settled stand (control: 34–36 cells per frame).
+On the real page both report 0 across the six switches at each viewport (results in BUILD-HANDOFF.md). The 4×-throttled
+run was not repeated with the new rule.
+
 Veil timings measured from the same timelines (first switch that needs a lazy pack; every later switch draws in the
 same frame as the session change, with no veil):
 
@@ -115,8 +125,9 @@ same frame as the session change, with no veil):
 - Not covered by the veil, by design: `deadwood` and `regen` (stumps/logs and planted/young trees briefly use their
   invisible pick proxies while their packs load). That is not bare ground: every living stem of the stand is drawn.
 
-**Verdict: OK — no bare-ground flash reproduced** (0 odd frames in 38 switches across two viewports,
-including a 4× CPU-throttled run). The only switch artefact is the dark "Preparing woodland…" veil on the *first* switch
+**Verdict: OK — no bare-ground flash reproduced** (0 uncovered `hidden` frames and 0 odd frames in the suite's
+six switches at each of two viewports, with the Scots pine pack held back 900 ms; detectors proven by the negative
+control — see the correction above). The only switch artefact is the dark "Preparing woodland…" veil on the *first* switch
 to a stand needing the Scots pine or Sitka pack (≈ 0.27 s + 0.22 s fade for pine on this host). Whether those packs
 should be preloaded in the background after the first stand is drawn (removing even that veil, at the cost of extra
 memory, decode and GPU upload work during play) is a rendering/performance trade-off for the owner; it is listed as a
@@ -236,7 +247,7 @@ seeded storage value).
 | Item | Verdict | Defect? |
 |---|---|---|
 | 1 Six-species counts and rendering | OK | no |
-| 2 Stand-switch bare-ground flash | OK — not reproduced (0 in 38 switches, 2 viewports, 4× throttle) | no; preloading proposal deferred to owner |
+| 2 Stand-switch bare-ground flash | OK — not reproduced (0 in 6 switches × 2 viewports, pine held 900 ms; detectors proven by a control) | no; preloading proposal deferred to owner |
 | 3 "cannot seat tree" | OK on base — repaired earlier by `1e596e84`; 0 refusals in 70 226 valid recipes; pre-fix code refuses 204 / 2 578 | no (regression tests to be added) |
 | 4 Money / racks / gate / bank / hawthorn | OK | no |
 | 5 Return to builder, controls, Save v3 restart | OK; Stand Inspection hidden by owner decision | no |

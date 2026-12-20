@@ -1,0 +1,588 @@
+// Custom Woodland Builder end-to-end suite (2026-12-20 audit). One viewport per run: node e2e.mjs 1920x1080 | 1280x720
+// (run.sh runs both). Real headless Chromium over CDP (CCF_ANGLE=gl WebGL2), real builder clicks, fresh sitkap1-ui servers
+// with their own XDG data folder. Test code may compute oracles (the preview reply, layout geometry); the product page
+// computes nothing for the test.
+//
+// Server 1, page A (?unlock=builder), in this order:
+//   CWB-02 stand switching with a frame sampler on every animation frame: custom oak -> Scots pine (its pack held back
+//          900 ms) -> Sitka spruce -> downy birch -> Scenario 1 -> beech. No uncovered frame may hide a living species,
+//          and no run of 2+ uncovered frames may differ from both the previous and the settled stand ("bare ground").
+//          It runs first so the Scots pine and Sitka packs are still unloaded.
+//   CWB-01 six-species mix (5 racks, Money On): engine species counts = the server preview for the same input, each within
+//          3 points of the mix; all six species drawn (four asset models, birch and alder procedural), none hidden.
+//   CWB-03 Money Off and On stands, 3, 4, 6, 7 and 8 racks on varied plot sizes: rack count, 4 m cleared racks, west gate on
+//          a cleared rack, Earth-and-Stone bank round the plot and at both ends of every rack, grounded banks, hawthorn.
+//   CWB-04 the three recipes the pre-1e596e84 seat search refused ("cannot seat tree") create and draw every stem. The
+//          builder always asks for cleared racks: 2942 (too short to clear) and 2963 (cleared) are the refused recipes
+//          exactly; 2976 is drawn with cleared racks here, and its refused uncleared form is pinned in Core.Tests.
+//   CWB-05 return to the Woodland Builder from a running custom stand and back, the stand unchanged.
+//   CWB-06 Save v3 of a 4-rack six-species stand with Money On after a Quick-Mark thinning was executed.
+// Server 1 again (same data folder, after a real stop), page B (unlock earned by finishing Scenario 1, no ?unlock):
+//   CWB-07 the builder tile is unlocked "for good"; Load restores Money, cash, recipe, felled trees and species; the
+//          stand draws with no hidden species; return to the builder works.
+// Server 2 (fresh), page C, negative controls that prove the checks above can fail: the loading veil is removed by the test
+//          as soon as it appears and the Scots pine pack is held back, and both CWB-02 detectors must report the flash;
+//          a page made 400 px too wide must fail the overflow check.
+// Every page: zero console errors, exceptions, 404/5xx, failed loads, CSP violations, WebGL warnings or context losses,
+// and no horizontal overflow (page, builder dialogs) at each checkpoint. The harness's bounded evaluate (fix A) is checked
+// live. --control-only runs page C alone.
+import assert from 'node:assert/strict';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { makeScratch, maskUrl, pause, withPage, withServer } from '../tutorial-flow-fix/harness.mjs';
+
+const [width, height] = (process.argv[2] || '1920x1080').split('x').map(Number);
+const tag = width + 'x' + height;
+const PROTECTED_PORTS = [33767, 43649, 46593];
+const SPECIES = ['sitka-spruce', 'sessile-oak', 'european-beech', 'scots-pine', 'downy-birch', 'common-alder'];
+const ENGINE_SPECIES = { 'european-beech': 'beech' };
+const ASSET_SPECIES = ['sitka-spruce', 'sessile-oak', 'beech', 'scots-pine'];
+const UNLOCK_KEY = 'ccf.multi.demo1.builder-unlock.v1';
+const UNLOCK_EARNED = 'scenario-1-complete';
+const PINE_PACK_DELAY_MS = 900;
+// Pixel check on the 32 x 18 canvas signature (576 cells). A cell differs when its summed |dR|+|dG|+|dB| exceeds CELL_DIFF;
+// a frame is odd when more than ODD_CELLS cells differ from both the stand before the switch and the settled stand after it.
+// Calibrated on the negative control: a 3-rack 45 x 50 m Scots pine stand drawn with its pine hidden differs from the
+// settled pine stand in 34 cells and from the oak stand before it in 47, while a whole-canvas mean difference is only 3.2
+// (an earlier mean > 6 rule could not see that flash at all).
+const CELL_DIFF = 60;
+const ODD_CELLS = 12;
+const ODD_RUN = 2; // consecutive uncovered odd frames that count as a flash
+
+const scratch = await makeScratch();
+const output = process.env.CWB_E2E_OUT || join(scratch, 'out');
+await mkdir(output, { recursive: true });
+let passed = 0;
+const failed = [];
+function check(ok, label, detail) {
+  if (ok) { passed++; console.log(`PASS [${tag}] ${label}`); }
+  else { failed.push(label); console.log(`FAIL [${tag}] ${label}` + (detail === undefined ? '' : ' :: ' + maskUrl(JSON.stringify(detail)).slice(0, 900))); }
+  return ok;
+}
+
+// Before any page script: CSP violations, WebGL context loss, and (page C only) the veil remover hook.
+const BEFORE_NAVIGATE = `window.csp = []; addEventListener('securitypolicyviolation', (e) => csp.push(e.violatedDirective));
+  window.glLost = 0; addEventListener('webglcontextlost', () => { glLost++; }, true);`;
+
+// Page helpers and the frame sampler. The sampler runs on every animation frame; it keeps the last visible canvas
+// signature and, while recording, one entry per frame: covered (no canvas pixel reachable at any of nine points or the
+// opaque veil up), the veil state, the species the stand draws as 'hidden', and the canvas signature when visible.
+const PAGE_HELPERS = `(async () => {
+  window.id = (n) => document.getElementById(n);
+  window.store = await import('./multi/store.js');
+  window.s = store.state;
+  window.diag = (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics;
+  window.layoutFor = (await import('./multi/map/view25d/surround.js')).deriveSurroundLayout;
+  window.input = (name, value) => { const f = id(name); f.value = value; f.dispatchEvent(new Event('input', { bubbles: true })); };
+  window.cwb = { frames: [], recording: false, lastSig: null, previews: [] };
+  // Oracle only: keep the server's preview reply for the exact input the builder sent.
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (resource, init) => {
+    const reply = await realFetch(resource, init);
+    if (String(resource).includes('api/multi/woodland/preview') && reply.ok) {
+      reply.clone().json().then((data) => { cwb.previews.push({ body: init && init.body ? JSON.parse(init.body) : null, data }); }).catch(() => {});
+    }
+    return reply;
+  };
+  const small = document.createElement('canvas'); small.width = 32; small.height = 18;
+  const ctx = small.getContext('2d', { willReadFrequently: true });
+  function tick() {
+    const c = document.querySelector('#view25d-host canvas.view25d-canvas');
+    const v = document.querySelector('.view25d-veil');
+    const veil = !v ? 'none' : v.classList.contains('is-ready') ? 'fading' : 'cover';
+    let covered = true, sig = null;
+    if (c && veil !== 'cover') {
+      const r = c.getBoundingClientRect();
+      for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.15, 0.5, 0.85]) {
+        const top = document.elementFromPoint(r.x + r.width * fx, r.y + r.height * fy);
+        if (top === c || (top && top.classList && top.classList.contains('view25d-hover'))) covered = false;
+      }
+      if (!covered) {
+        ctx.drawImage(c, 0, 0, 32, 18);
+        const data = ctx.getImageData(0, 0, 32, 18).data;
+        sig = [];
+        for (let i = 0; i < data.length; i += 4) sig.push(data[i], data[i + 1], data[i + 2]);
+        cwb.lastSig = sig;
+      }
+    }
+    if (cwb.recording) {
+      const d = diag && diag();
+      const hidden = d && d.species ? d.species.filter((x) => x.renderPath === 'hidden').map((x) => x.speciesId) : [];
+      cwb.frames.push({ t: Math.round(performance.now()), covered, veil, hidden, sig, sess: s.view ? s.view.sessionId : null });
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+  return true;
+})()`;
+
+const NO_OVERFLOW = `(() => {
+  const doc = document.documentElement, body = document.body;
+  const dialogs = [...document.querySelectorAll('dialog[open]')].map((d) => ({ id: d.id, over: d.scrollWidth - d.clientWidth }));
+  return { ok: doc.scrollWidth <= innerWidth && body.scrollWidth <= innerWidth && scrollX === 0 && dialogs.every((d) => d.over <= 1),
+    innerWidth, doc: doc.scrollWidth, body: body.scrollWidth, scrollX, dialogs };
+})()`;
+
+function cellsDiffering(a, b) {
+  let n = 0;
+  for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > CELL_DIFF) n++;
+  return n;
+}
+
+// Frames recorded across one switch -> hidden-species frames that were visible, and the longest run of visible frames
+// that match neither the stand before the switch nor the settled stand after it.
+function analyseSwitch(frames, before) {
+  const shown = frames.filter((f) => !f.covered && f.sig);
+  const hiddenShown = frames.filter((f) => !f.covered && f.hidden.length);
+  const settled = shown.length ? shown[shown.length - 1].sig : null;
+  let run = 0, longest = 0, oddFrames = 0, maxOddCells = 0;
+  for (const f of frames) {
+    if (f.covered || !f.sig || !settled) { continue; }
+    const toSettled = cellsDiffering(f.sig, settled), toBefore = before ? cellsDiffering(f.sig, before) : Infinity;
+    const odd = toSettled > ODD_CELLS && toBefore > ODD_CELLS;
+    if (odd) { oddFrames++; run++; longest = Math.max(longest, run); maxOddCells = Math.max(maxOddCells, Math.min(toSettled, toBefore)); }
+    else run = 0;
+  }
+  return {
+    frames: frames.length, shown: shown.length, veilFrames: frames.filter((f) => f.veil !== 'none').length,
+    hiddenShown: hiddenShown.length, hiddenSpecies: [...new Set(hiddenShown.flatMap((f) => f.hidden))],
+    oddFrames, longestOddRun: longest, maxOddCells,
+  };
+}
+
+// Holds the Scots pine pack request (CDP Fetch) for PINE_PACK_DELAY_MS, so its lazy load is long enough to be seen.
+function holdPinePack(cdp) {
+  let seen = cdp.events.length;
+  let held = 0;
+  const timer = setInterval(() => {
+    for (; seen < cdp.events.length; seen++) {
+      const e = cdp.events[seen];
+      if (e.method !== 'Fetch.requestPaused') continue;
+      held++;
+      setTimeout(() => { cdp.send('Fetch.continueRequest', { requestId: e.params.requestId }).catch(() => {}); }, PINE_PACK_DELAY_MS);
+    }
+  }, 15);
+  return {
+    start: () => cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/packs/pine.bin', requestStage: 'Request' }] }),
+    stop: async () => { clearInterval(timer); await cdp.send('Fetch.disable').catch(() => {}); return held; },
+  };
+}
+
+function glWarnings(events) {
+  const out = [];
+  for (const { method, params } of events) {
+    if (method === 'Runtime.consoleAPICalled') {
+      const text = params.args.map((a) => a.value ?? a.description ?? '').join(' ');
+      if (/WebGL|GL_INVALID|GL ERROR|CONTEXT_LOST/i.test(text)) out.push(params.type + ': ' + text);
+    } else if (method === 'Log.entryAdded' && /WebGL|GL_INVALID|GL ERROR|CONTEXT_LOST/i.test(params.entry.text || '')) {
+      out.push('log ' + params.entry.level + ': ' + params.entry.text);
+    }
+  }
+  return out;
+}
+
+async function pageHealth(p, label) {
+  const problems = p.problems();
+  const gl = glWarnings(p.cdp.events);
+  const live = await p.js(`({ csp: window.csp.length, lost: window.glLost, errors: diag() ? diag().webglErrors : null,
+    notice: id('view25d-notice').hidden })`);
+  check(!problems.length && !gl.length && live.csp === 0 && live.lost === 0 && (live.errors === null || live.errors === 0) && live.notice,
+    label + ': 0 console/page errors, 404/5xx, failed loads, CSP violations or WebGL warnings', { problems, gl, live });
+}
+
+async function fits(p, label) {
+  const r = await p.js(NO_OVERFLOW);
+  return check(r.ok, label + ': no horizontal overflow', r);
+}
+
+async function dismissIntro(p) {
+  await p.wait("document.getElementById('intro-screen').open", 'introduction', 30000);
+  for (let i = 0; i < 8 && await p.js("document.getElementById('intro-screen').open"); i++) {
+    await p.click("[data-intro-page]:not([hidden]) :is([data-intro-next],[data-intro-begin])");
+  }
+  await p.wait("!document.getElementById('intro-screen').open", 'introduction closed');
+  await p.js(PAGE_HELPERS);
+}
+
+async function settled(p, label) {
+  await p.wait("s.view && diag() && diag().species && diag().species.length && !document.querySelector('.view25d-veil') && !s.busy",
+    label + ' drawn', 90000);
+}
+
+// Opens the full custom builder from wherever the page is, fills it like a player and creates the stand.
+async function createCustom(p, spec) {
+  const { js, wait, click } = p;
+  const old = await js('s.view ? s.view.sessionId : null');
+  if (await js("id('start-menu').hidden")) await click('#menu-open');
+  await click('#woodland-open');
+  await wait("id('demo1-builder').open && id('demo1-body').checkVisibility()", 'Woodland Builder');
+  await click('#demo1-custom');
+  await wait("id('woodland-dialog').open && !id('woodland-create').disabled", 'full custom builder');
+  const template = spec.template || 'Rectangle';
+  if (await js("id('cwb-template').value") !== template) {
+    await js(`(() => { const t = id('cwb-template'); t.value = ${JSON.stringify(template)}; t.onchange(); })()`);
+  }
+  if (spec.pattern) {
+    await js(`(() => {
+      const t = id('cwb-pattern'); t.value = ${JSON.stringify(spec.pattern)}; t.dispatchEvent(new Event('change', { bubbles: true }));
+      ${spec.uniformClass ? `const u = id('cwb-uniform'); u.value = ${JSON.stringify(spec.uniformClass)}; u.dispatchEvent(new Event('change', { bubbles: true }));` : ''}
+      return true;
+    })()`);
+  }
+  const fields = { ...spec.dims };
+  await js(`(() => {
+    const f = ${JSON.stringify(fields)};
+    for (const k of Object.keys(f)) input('cwb-shape-' + k, f[k]);
+    for (const k of ['sw', 'se', 'ne', 'nw']) input('cwb-corner-' + k, 0);
+    input('cwb-lanes', ${spec.racks});
+    input('cwb-stocking', ${spec.stocking ?? 800});
+    input('cwb-edge', ${spec.edge ?? 0});
+    ${spec.age ? `input('cwb-age', ${spec.age});` : ''}
+    ${spec.seed ? `input('cwb-seed', ${spec.seed});` : ''}
+    const mix = ${JSON.stringify(spec.mix || null)};
+    if (mix) for (const [i, el] of [...document.querySelectorAll('#cwb-mix input')].entries()) input(el.id, mix[i]);
+    if (id('woodland-economy').checked !== ${Boolean(spec.money)}) id('woodland-economy').click();
+  })()`);
+  await wait(`!id('woodland-create').disabled && document.querySelectorAll('#cwb-preview-map .cwb-lane-outline').length === ${spec.racks}`,
+    'builder preview for ' + spec.label, 60000);
+  if (spec.checkDialog) await fits(p, spec.label + ' builder dialog open');
+  // The server's answer to exactly the input on screen (earlier, superseded previews are skipped).
+  const preview = await js(`(() => {
+    const want = ${JSON.stringify({ racks: spec.racks, stocking: spec.stocking ?? 800, ...spec.dims })};
+    const match = cwb.previews.filter((x) => x.body && x.body.builder && x.body.builder.laneCount === want.racks &&
+      x.body.builder.widthM === want.widthM && x.body.builder.depthM === want.depthM &&
+      x.body.builder.stockingStemsPerHectare === want.stocking);
+    return match.length ? match[match.length - 1] : null;
+  })()`);
+  await click('#woodland-create');
+  if (await js("!id('woodland-confirm-box').hidden")) await click('#woodland-confirm-discard');
+  await wait(`s.view && s.view.sessionId !== ${JSON.stringify(old)} && !id('woodland-dialog').open && id('start-menu').hidden`,
+    spec.label + ' created', 90000);
+  return preview;
+}
+
+const STAND_SUMMARY = `(() => {
+  const d = diag();
+  const byTree = (s.ecology && s.ecology.speciesByTreeId) || {};
+  const engine = {};
+  let living = 0;
+  for (const a of s.view.areas) for (const t of a.trees) {
+    if (!t.isLiving) continue;
+    living++;
+    const sp = byTree[t.treeId] || 'sitka-spruce';
+    engine[sp] = (engine[sp] || 0) + 1;
+  }
+  return { racks: s.view.areas.length, living, engine, money: s.economyEnabled, emptyRacks: s.view.areas.filter((a) => !a.trees.length).length,
+    drawn: d.species.map((x) => [x.speciesId, x.renderPath]), drawnLiving: d.counts ? d.counts.living : null,
+    cashShown: id('status-cash').checkVisibility(), recipe: s.recipe ? s.recipe.speciesMix : null };
+})()`;
+
+// Rack strips, gate and hedgerow bank geometry of a cleared rectangular custom stand (the 2026-12-18 audit's oracle,
+// extended to plots of every size used here).
+const RACK_GEOMETRY = (w, length) => `(() => {
+  const d = diag(), a = s.recipe.surroundAnchors;
+  if (!a || !a.extractionCorridors) return { anchors: false };
+  const layout = layoutFor(s.view.areas, undefined, { anchors: a });
+  const gate = d.surround.perimeterHedge.entrance, strip = a.extractionCorridors[a.gateway.corridorIndex];
+  const bankPoints = layout.hedgerowBanks.runs.filter((r) => r.group === 'perimeter').flatMap((r) => r.line);
+  return {
+    anchors: true,
+    strips: d.surround.rackStrips && d.surround.rackStrips.strips,
+    clear: a.extractionCorridors.every((c, i) => c.widthM === 4 && c.westXM === 0 && c.eastXM === ${w} &&
+      Math.abs(c.southZM + 2 - Math.max(...s.view.areas[i].polygon.map((q) => q.zm))) < 1e-8 &&
+      Math.abs(c.northZM - 2 - Math.min(...s.view.areas[i + 1].polygon.map((q) => q.zm))) < 1e-8 &&
+      s.view.areas.every((r) => r.trees.every((t) => t.zm < c.southZM || t.zm > c.northZM))),
+    aligned: gate.axis.x === -1 && gate.axis.z === 0 && gate.centre.xM < 0 && gate.centre.zM === a.gateway.centre.y &&
+      gate.rackEnd.xM === 0 && gate.rackEnd.zM === gate.centre.zM && Math.abs(gate.centre.zM - strip.southZM - 2) < 1e-8 &&
+      d.surround.rackStrips.entranceCorridor === strip.corridorId,
+    gatewayClear: layout.perimeter.entrance.stemsInside === 0,
+    wrapped: a.rackEnds.every((r) => r.west && r.east && bankPoints.some(([x, z]) => x < 0 && Math.abs(z - r.west.y) < 2) &&
+      bankPoints.some(([x, z]) => x > a.widthM && Math.abs(z - r.east.y) < 2)) &&
+      bankPoints.some(([x, z]) => z < 0 && Math.abs(x - a.widthM / 2) < 2) && bankPoints.some(([x, z]) => z > a.lengthM && Math.abs(x - a.widthM / 2) < 2),
+    outside: layout.trees.every((t) => t.xM < 0 || t.zM < 0 || t.xM > ${w} || t.zM > ${length}),
+    bank: d.hedgerowBanks.groundContact, banksDrawn: d.hedgerowBanks.drawn,
+    hawthorn: d.hedgerowTrees.bySpecies ? d.hedgerowTrees.bySpecies.hawthorn : 0,
+  };
+})()`;
+
+async function standSwitch(p, label, action, { expectVeil = null } = {}) {
+  const before = await p.js('cwb.lastSig');
+  await p.js('cwb.frames = []; cwb.recording = true; true');
+  await action();
+  await settled(p, label);
+  await pause(1200);
+  await p.js('cwb.recording = false; true');
+  const frames = await p.js('cwb.frames');
+  const result = analyseSwitch(frames, before);
+  if (process.env.CWB_E2E_FRAMES) await writeFile(join(output, tag + '-' + label.replace(/[^a-z0-9]+/gi, '-') + '-frames.json'),
+    JSON.stringify({ before, frames }));
+  if (expectVeil !== null) result.veilExpected = expectVeil;
+  return result;
+}
+
+const sixMix = [50, 20, 10, 10, 5, 5];
+const only = (i) => SPECIES.map((_, k) => (k === i ? 100 : 0));
+let savedSignature = null;
+const SIGNATURE = `JSON.stringify([s.economyEnabled, s.economy && s.economy.cashBalanceCents, s.recipe,
+  s.view.areas.map((a) => [a.areaId, a.trees.length]), s.view.areas.flatMap((a) => a.trees.filter((t) => !t.isLiving).map((t) => t.treeId)).sort(),
+  s.ecology && s.ecology.speciesByTreeId])`;
+const SLOT = 'cwb-e2e-' + tag;
+
+async function journeyA(p) {
+  const { js, wait, click } = p;
+  // Harness fix A, live: a page evaluation that never settles fails at its own limit with a clear message.
+  const started = Date.now();
+  let hungMessage = '';
+  try { await js('new Promise(() => {})', { timeoutMs: 1500 }); } catch (error) { hungMessage = error.message; }
+  check(/CDP evaluate timed out after 1500 ms/.test(hungMessage) && Date.now() - started < 5000,
+    'HARNESS-A a hung page evaluation fails after its own 1.5 s limit', { hungMessage, ms: Date.now() - started });
+
+  await dismissIntro(p);
+  await fits(p, 'Starting Menu');
+
+  // CWB-02 stand switching with the frame sampler. It runs first, so the Scots pine and Sitka packs load during it.
+  const pine = holdPinePack(p.cdp);
+  await pine.start();
+  const switches = [
+    ['custom sessile oak', () => createCustom(p, { label: 'oak', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(1) })],
+    ['custom Scots pine (pack held 900 ms)', () => createCustom(p, { label: 'pine', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(3) })],
+    ['custom Sitka spruce', () => createCustom(p, { label: 'sitka', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(0) })],
+    ['custom downy birch', () => createCustom(p, { label: 'birch', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(4) })],
+    ['Scenario 1', async () => {
+      const old = await js('s.view.sessionId');
+      await click('#menu-open');
+      await click('#start-guided');
+      await click('[data-briefing-begin]');
+      // Without the desktop app (walk.js) Scenario 1 simply begins: no opening walk to cancel.
+      await wait(`s.view.sessionId !== ${JSON.stringify(old)} && id('opening-veil').hidden`, 'Scenario 1 opened', 90000);
+    }],
+    ['custom beech after Scenario 1', () => createCustom(p, { label: 'beech', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(2) })],
+  ];
+  const veilSeen = [];
+  for (const [label, action] of switches) {
+    const r = await standSwitch(p, label, action);
+    console.log(`  [${tag}] ${label}: ${JSON.stringify(r)}`);
+    veilSeen.push([label, r.veilFrames]);
+    check(r.shown > 20 && r.hiddenShown === 0 && r.longestOddRun < ODD_RUN,
+      `CWB-02 switch to ${label}: no bare-ground frame (${r.shown} visible frames sampled)`, r);
+  }
+  const held = await pine.stop();
+  check(held >= 1 && veilSeen[1][1] > 0, 'CWB-02 the held Scots pine pack was covered by the loading veil', { held, veilSeen });
+  await pageHealth(p, 'after stand switching');
+
+  // CWB-01 six-species mix.
+  const preview = await createCustom(p, { label: 'six-species 5 racks', dims: { widthM: 80, depthM: 70 }, racks: 5, stocking: 1500,
+    mix: sixMix, money: true, checkDialog: true });
+  await settled(p, 'six-species stand');
+  const six = await js(STAND_SUMMARY);
+  const lanes = preview && preview.data && preview.data.custom ? preview.data.custom.lanes : [];
+  const fromPreview = { 'sitka-spruce': 0, 'sessile-oak': 0, beech: 0, 'scots-pine': 0, 'downy-birch': 0, 'common-alder': 0 };
+  for (const l of lanes) {
+    fromPreview['sitka-spruce'] += l.sitkaCount; fromPreview['sessile-oak'] += l.oakCount; fromPreview.beech += l.beechCount;
+    fromPreview['scots-pine'] += l.scotsPineCount; fromPreview['downy-birch'] += l.birchCount; fromPreview['common-alder'] += l.alderCount;
+  }
+  const engineSorted = Object.fromEntries(Object.keys(fromPreview).map((k) => [k, six.engine[k] || 0]));
+  check(lanes.length === 5 && JSON.stringify(engineSorted) === JSON.stringify(fromPreview) && six.living === preview.data.custom.livingStems,
+    'CWB-01a six-species engine counts equal the server preview for the same input', { engineSorted, fromPreview });
+  check(SPECIES.every((sp, i) => Math.abs((engineSorted[ENGINE_SPECIES[sp] || sp] / six.living) * 100 - sixMix[i]) <= 3),
+    'CWB-01b each species within 3 points of its 50/20/10/10/5/5 share', engineSorted);
+  const paths = Object.fromEntries(six.drawn);
+  check(Object.keys(paths).length === 6 && ASSET_SPECIES.every((sp) => paths[sp] === 'asset') &&
+    paths['downy-birch'] === 'procedural' && paths['common-alder'] === 'procedural' && six.drawnLiving === six.living,
+    'CWB-01c all six species drawn: four asset models, birch and alder procedural, every living tree drawn', { paths, drawnLiving: six.drawnLiving });
+  check(six.racks === 5 && six.emptyRacks === 0 && six.money === true && six.cashShown,
+    'CWB-01d 5 racks, Money On with the cash readout shown', six);
+  await fits(p, 'six-species stand');
+  await p.shot(join(output, tag + '-six-species.png'));
+
+  // CWB-03 Money Off / On and 3-8 rack layouts on varied plots.
+  const layouts = [[48, 42, 3, false], [64, 60, 4, true], [96, 90, 6, false], [100, 98, 7, true], [40, 112, 8, false]];
+  for (const [w, l, racks, money] of layouts) {
+    await createCustom(p, { label: `${racks} racks ${w}x${l}`, dims: { widthM: w, depthM: l }, racks, stocking: 1200,
+      mix: sixMix, money, checkDialog: racks === 8 });
+    await settled(p, `${racks}-rack stand`);
+    const sum = await js(STAND_SUMMARY);
+    const geo = await js(RACK_GEOMETRY(w, l));
+    check(sum.racks === racks && sum.emptyRacks === 0 && sum.money === money && sum.cashShown === money &&
+      !sum.drawn.some(([, path]) => path === 'hidden'),
+      `CWB-03a ${racks} racks on ${w} x ${l} m, Money ${money ? 'On' : 'Off'}: every rack planted and drawn`, sum);
+    check(geo.anchors && geo.strips === racks - 1 && geo.clear && geo.aligned && geo.gatewayClear,
+      `CWB-03b ${racks} racks: ${racks - 1} cleared 4 m racks, west gate opens onto a cleared rack`, geo);
+    check(geo.wrapped && geo.outside && geo.banksDrawn && geo.bank.floatMaxM === 0 && geo.bank.buryMaxM <= geo.bank.skirtDepthM && geo.hawthorn > 0,
+      `CWB-03c ${racks} racks: Earth-and-Stone bank and Spring Hawthorn wrap the plot and every rack end, grounded`, geo);
+    await fits(p, `${racks}-rack stand`);
+    if (racks === 8) await p.shot(join(output, tag + '-8-racks.png'));
+  }
+
+  // CWB-04 recipes the old seat search refused.
+  const refused = [
+    { label: 'refused recipe 2942', dims: { widthM: 47, depthM: 75.5 }, racks: 6, stocking: 2500, edge: 94, age: 46, seed: 62861598,
+      pattern: 'Uniform', uniformClass: 'FreshMoistMineral', mix: [0, 46, 0, 0, 30, 24] },
+    { label: 'refused recipe 2963', dims: { widthM: 108, depthM: 119 }, racks: 6, stocking: 1750, edge: 0, age: 48, seed: 14446565,
+      pattern: 'StreamCorridor', mix: [15, 24, 28, 3, 12, 18] },
+    { label: 'refused recipe 2976', dims: { widthM: 116, depthM: 99 }, racks: 5, stocking: 650, edge: 127, age: 22, seed: 97006370,
+      pattern: 'Uniform', uniformClass: 'FreshMoistMineral', mix: [7, 53, 0, 0, 40, 0] },
+  ];
+  for (const spec of refused) {
+    const pre = await createCustom(p, spec);
+    await settled(p, spec.label);
+    const sum = await js(STAND_SUMMARY);
+    const stems = pre && pre.data && pre.data.custom ? pre.data.custom.livingStems : null;
+    check(stems > 0 && !pre.data.refusal && sum.living === stems && sum.racks === spec.racks && sum.emptyRacks === 0 &&
+      sum.drawnLiving === sum.living && !sum.drawn.some(([, path]) => path === 'hidden'),
+      `CWB-04 ${spec.label} (${spec.dims.widthM} x ${spec.dims.depthM} m, ${spec.racks} racks) creates and draws all ${sum.living} stems`,
+      { living: sum.living, stems, drawnLiving: sum.drawnLiving, refusal: pre && pre.data && pre.data.refusal });
+  }
+
+  // CWB-05 return to the builder from a running custom stand, and back.
+  await createCustom(p, { label: 'return stand', dims: { widthM: 64, depthM: 70 }, racks: 4, mix: sixMix, money: true, seed: 4242 });
+  await settled(p, 'return stand');
+  const session = await js('s.view.sessionId');
+  await click('#menu-open');
+  await click('#woodland-open');
+  await wait("id('demo1-builder').open && id('demo1-body').checkVisibility()", 'builder reopened');
+  check(await js("id('demo1-locked').hidden && id('demo1-unlock-chip').textContent === 'Unlocked for owner testing'"),
+    'CWB-05a the builder reopens from a running custom stand (testing unlock named as such)');
+  await fits(p, 'builder reopened over a custom stand');
+  await click('#demo1-cancel');
+  await click('#start-resume');
+  await settled(p, 'back to the stand');
+  check(await js(`s.view.sessionId === ${JSON.stringify(session)} && id('start-menu').hidden && !id('demo1-builder').open`),
+    'CWB-05b Cancel and Back to the woodland return to the same custom stand');
+
+  // CWB-06 Quick-Mark thinning, execute, Save v3.
+  await click('#workplan-open');
+  await click('#quick-mark-open');
+  await click('#quick-mark-stage');
+  await wait('s.view.pending.length && !s.busy', 'Quick-Mark staged');
+  await click('[data-pane-button="plan"]');
+  await click('#approve');
+  await wait('s.view.approved && !s.busy', 'approved');
+  await click('#execute');
+  await wait('!s.view.approved && !s.busy', 'executed');
+  const felled = await js('s.view.areas.flatMap((a) => a.trees.filter((t) => !t.isLiving)).length');
+  check(felled > 0, 'CWB-06a Quick-Mark thinning executed on the 4-rack six-species stand', { felled });
+  savedSignature = await js(SIGNATURE);
+  await click('#menu-open');
+  await click('#saves-open');
+  await js(`input('save-slot', ${JSON.stringify(SLOT)})`);
+  await click('#save-do');
+  await wait(`!!document.querySelector('[data-load="${SLOT}"]') && !s.busy`, 'saved slot listed');
+  const listed = await js(`(async () => (await (await fetch('api/multi/saves')).json()).slots.find((x) => x.slot === ${JSON.stringify(SLOT)}))()`);
+  check(listed && listed.schemaVersion === 3 && listed.canLoad && listed.economyEnabled === true,
+    'CWB-06b saved as a loadable Save v3 slot with Money On', listed);
+  await pageHealth(p, 'page A');
+}
+
+async function journeyB(p) {
+  const { js, wait, click } = p;
+  await dismissIntro(p);
+  check(await js(`localStorage.getItem(${JSON.stringify(UNLOCK_KEY)}) === ${JSON.stringify(UNLOCK_EARNED)} &&
+    id('woodland-open').getAttribute('data-locked') === 'false' && id('woodland-open-lock').hidden && !location.search.includes('unlock')`),
+    'CWB-07a after a real server restart, the unlock earned by finishing Scenario 1 opens the builder tile (no ?unlock)');
+  await click('#saves-open');
+  await wait(`!!document.querySelector('[data-load="${SLOT}"]')`, 'slot listed after restart');
+  const before = await js('s.view.sessionId');
+  await click(`[data-load="${SLOT}"]`);
+  await click('#load-do');
+  await wait(`s.view.sessionId !== ${JSON.stringify(before)} && !s.busy && !id('saves-dialog').open && id('start-menu').hidden`,
+    'loaded', 90000);
+  await settled(p, 'loaded stand');
+  check(await js(SIGNATURE) === savedSignature, 'CWB-07b Load restores Money, cash, recipe, rack trees, felled trees and every species');
+  const sum = await js(STAND_SUMMARY);
+  check(sum.racks === 4 && !sum.drawn.some(([, path]) => path === 'hidden') && sum.drawn.length === 6 && sum.cashShown,
+    'CWB-07c the loaded stand draws all six species, none hidden, cash shown', sum);
+  const session = await js('s.view.sessionId');
+  await click('#menu-open');
+  await click('#woodland-open');
+  await wait("id('demo1-builder').open && id('demo1-body').checkVisibility()", 'builder from loaded stand');
+  check(await js("id('demo1-locked').hidden && id('demo1-unlock-chip').textContent === 'Unlocked for good'"),
+    'CWB-07d return to the builder from the loaded custom stand ("Unlocked for good")');
+  await click('#demo1-cancel');
+  await click('#start-resume');
+  await settled(p, 'loaded stand again');
+  check(await js(`s.view.sessionId === ${JSON.stringify(session)}`), 'CWB-07e Cancel returns to the loaded stand unchanged');
+  await fits(p, 'loaded stand');
+  await pageHealth(p, 'page B');
+}
+
+// Negative control: with the veil removed as soon as it appears and the pine pack held back, the sampler must catch the
+// frames in which Scots pine is hidden on screen. If it did not, CWB-02 could pass while the bug it guards is present.
+async function journeyC(p) {
+  await dismissIntro(p);
+  await createCustom(p, { label: 'control oak', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(1) });
+  await settled(p, 'control oak');
+  await p.js(`(() => {
+    const host = id('view25d-host');
+    window.cwbVeilRemover = new MutationObserver(() => host.querySelectorAll('.view25d-veil').forEach((v) => v.remove()));
+    cwbVeilRemover.observe(host, { childList: true });
+    return true;
+  })()`);
+  const pine = holdPinePack(p.cdp);
+  await pine.start();
+  const r = await standSwitch(p, 'control pine', () => createCustom(p, { label: 'control pine', dims: { widthM: 45, depthM: 50 }, racks: 3, mix: only(3) }));
+  r.held = await pine.stop();
+  console.log(`  [${tag}] control: ${JSON.stringify(r)}`);
+  await p.js('cwbVeilRemover.disconnect(); true');
+  check(r.hiddenShown > 0 && r.hiddenSpecies.includes('scots-pine'),
+    'CONTROL the sampler reports visible frames with Scots pine hidden when the veil is removed', r);
+  check(r.longestOddRun >= ODD_RUN, 'CONTROL the pixel check reports a bare-ground run when the veil is removed', r);
+  // The overflow check must see a page that is wider than the window.
+  const wide = await p.js(`(() => {
+    const extra = document.createElement('div');
+    extra.style.cssText = 'width:' + (innerWidth + 400) + 'px;height:4px';
+    document.body.append(extra);
+    const r = ${NO_OVERFLOW};
+    extra.remove();
+    return r;
+  })()`);
+  check(!wide.ok, 'CONTROL the overflow check reports a page 400 px wider than the window', wide);
+  await fits(p, 'control page after the wide element is removed');
+  await pageHealth(p, 'page C (control)');
+}
+
+const setup = (extra = '') => ({
+  webgl: true,
+  beforeNavigate: (cdp) => cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: BEFORE_NAVIGATE + extra }),
+});
+
+let fatal = null;
+try {
+  // --control-only runs just the negative control (page C, below): a quick check of the flash detectors.
+  const full = !process.argv.includes('--control-only');
+  if (full) await withServer(scratch, 'cwb', async (url) => {
+    assert(!PROTECTED_PORTS.includes(Number(new URL(url).port)), 'protected port');
+    await withPage(scratch, width, height, tag + '-a', url + '?unlock=builder', async (p) => {
+      try { await journeyA(p); }
+      catch (error) { await p.shot(join(output, tag + '-a-failure.png')).catch(() => {}); throw error; }
+    }, output, setup());
+  }, check);
+  if (full) await withServer(scratch, 'cwb', async (url) => {
+    assert(!PROTECTED_PORTS.includes(Number(new URL(url).port)), 'protected port');
+    // The value Scenario 1 completion writes (tutorial/runner.js recordBuilderUnlock), never the testing parameter.
+    const earned = `try { localStorage.setItem(${JSON.stringify(UNLOCK_KEY)}, ${JSON.stringify(UNLOCK_EARNED)}); } catch {}`;
+    await withPage(scratch, width, height, tag + '-b', url, async (p) => {
+      try { await journeyB(p); }
+      catch (error) { await p.shot(join(output, tag + '-b-failure.png')).catch(() => {}); throw error; }
+    }, output, setup(earned));
+  }, check);
+  // Its own fresh server: a restarted server reopens the last woodland, whose Scots pine would already be loaded.
+  await withServer(scratch, 'control', async (url) => {
+    assert(!PROTECTED_PORTS.includes(Number(new URL(url).port)), 'protected port');
+    await withPage(scratch, width, height, tag + '-c', url + '?unlock=builder', async (p) => {
+      try { await journeyC(p); }
+      catch (error) { await p.shot(join(output, tag + '-c-failure.png')).catch(() => {}); throw error; }
+    }, output, setup());
+  }, check);
+} catch (error) {
+  fatal = error;
+  console.log(`FAIL [${tag}] fatal: ${maskUrl(error.stack || error.message).slice(0, 1200)}`);
+} finally {
+  if (process.env.CWB_E2E_OUT) {
+    await writeFile(join(output, tag + '-summary.json'), JSON.stringify({ passed, failed, fatal: fatal ? fatal.message : null }, null, 2) + '\n')
+      .catch(() => {});
+  }
+  await rm(scratch, { recursive: true, force: true, maxRetries: 3 });
+}
+console.log(`CWB-E2E [${tag}]: ${failed.length || fatal ? 'FAIL' : 'PASS'} (${passed} passed, ${failed.length + (fatal ? 1 : 0)} failed)`);
+process.exit(failed.length || fatal ? 1 : 0);
