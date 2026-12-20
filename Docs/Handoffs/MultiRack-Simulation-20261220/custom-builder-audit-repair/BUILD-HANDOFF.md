@@ -5,10 +5,11 @@
 - Branch: `feat/multi-2d-custom-builder-audit-repair-20261220`, started at `04d98d117fdd85c71f767c7abbb0830246081281`
   (= `origin/integration/2d-sim`)
 - Date: 2026-12-20
-- Status: **repair round 1 done, ready for re-review. Not merged.** Only the feature branch was pushed. Nothing went to
-  `integration/2d-sim` or `main`. The independent review of `02b04989` returned NEEDS CHANGES with five blocking
-  findings; all five are addressed in [Repair round 1](#repair-round-1) at the end. Where that section differs from the
-  suite description and check counts above, it supersedes them.
+- Status: **repair round 2 done, ready for re-review. Not merged.** Only the feature branch was pushed. Nothing went to
+  `integration/2d-sim` or `main`. The review of `02b04989` returned five blocking findings, fixed in
+  [Repair round 1](#repair-round-1). The re-review of `c5f097cf` left two test blockers, fixed in
+  [Repair round 2](#repair-round-2) at the end. Where a later section differs from the suite description and check
+  counts above it, the later section supersedes them.
 - Audit: [AUDIT-REPORT.md](AUDIT-REPORT.md) (Phase 1, committed before any Phase 2 change)
 
 ## Outcome in one paragraph
@@ -368,3 +369,125 @@ is identical to `48f21e40`):
 - Fault runs were done at 1280×720 only; clean runs at both viewports.
 - Everything listed under "What was not verified" above still applies: Windows, WebView2, the launcher, Unity, playing
   Scenario 1 through, and GPUs other than this host's GL driver through ANGLE.
+
+## Repair round 2
+
+The re-review of `c5f097cf` (`REREVIEW.md` at `79896149`, read and not merged) found findings 3–5 fixed. It left two
+blocking findings, both about tests that passed while the thing they check was broken. The owner authorised one final,
+bounded round for those two only. No production file changed: `src/**` is still byte-identical to `04d98d11`. Two items
+stay deferred to separate tasks by owner decision: the five-rack approve caption that still says "two-rack", and
+preloading the Scots pine and Sitka packs in `adapter.js`.
+
+Commits (oldest first):
+
+| Commit | Finding | What |
+|---|---|---|
+| `4a2be53b` | 1, 2 | E2E suite: filters, blend modes, clip paths and masks on the veil or an ancestor make coverage unproven; `#plan-sheet-body` is measured; two new veil controls, a Work Plan body control and two new `CWB_E2E_FAULTS` faults |
+| (this commit) | — | This section, the routing-ledger line |
+
+**Before** means the re-review's own script (`rr-probe1.sh`, its splices unchanged) on `c5f097cf`. **After** means on
+`4a2be53b`, at 1280×720 with `CCF_ANGLE=gl`. This time the re-review's script was also re-run for the "after". Only
+its line numbers changed: each splice point moved down by exactly 22 lines, and I checked that every spliced line has
+the same text.
+
+### Finding 1: a see-through CSS filter on the veil hid flashes from both detectors
+
+- **Before.** The script gives the veil `filter: opacity(0)`. An independent observer counted **59 frames over 957 ms**
+  with Scots pine hidden behind a veil that showed nothing. CWB-02 still credited the veil with 63 covering frames
+  (0 hidden-pine frames, 0 odd frames). The suite reported **117 passed, 0 failed, exit 0**.
+- **Fix.** The occlusion walk now also checks the covering element and every ancestor. Coverage is unproven, so the frame
+  counts as seen and is sampled, when any of them has:
+  - a `filter` other than `none`;
+  - a `mix-blend-mode` other than `normal`;
+  - a `clip-path`;
+  - a mask (`mask-image` or `-webkit-mask-image`).
+
+  The existing rules still apply. `visibility` must be `visible` and the background must be opaque (alpha ≥ 0.98). The
+  product of `opacity` up the ancestor chain must be ≥ 0.98. The element must be hit-testable, which leaves out
+  `display:none`, zero-sized boxes and `transform: scale(0)`.
+- **Not modelled.** These are treated as covering if everything above holds, as the suite header says:
+  `background-clip` tricks, SVG or canvas occluders, `content-visibility`, and 3D transforms that turn the element away
+  from the viewer. `backdrop-filter` only changes what shows through behind an element, so it cannot make an opaque one
+  see-through.
+- **New controls**, each on its own fresh server: the veil gets `filter: opacity(0)` (`filter-opacity`), and the view host,
+  the veil's parent, gets `filter: opacity(0)` while the veil is up (`ancestor-filter`).
+- **After.**
+  - Re-review script on `4a2be53b`: **FAIL, exit 1** (124 passed, 8 failed). The observer again saw 58 exposed frames over
+    938 ms. Now CWB-02 reports them: on Scots pine, 58 hidden-pine frames and an odd run of 58; on Sitka, 20; on oak, an
+    odd run of 17. The pine-pack cover check found 0 covering frames. The other 4 failures come from the same script's
+    Work Plan injection (finding 2).
+  - `CWB_E2E_FAULTS=veil-filter`: **FAIL, exit 1** (128 passed, 4 failed). The four failures are CWB-02 oak (odd run 17),
+    Scots pine (58 hidden, odd 58), Sitka (18 hidden, odd 18) and the pine-pack cover check (0 frames).
+  - Clean run: every real switch shows 0 hidden frames and 0 odd frames at both viewports. On the pine switch the real
+    veil covers 62 frames (1920) and 63 frames (1280).
+  - Controls in the final clean run, hidden-pine frames caught (1920 / 1280). Each also reports an odd run of the same
+    length:
+
+    | Control | 1920 | 1280 |
+    |---|---|---|
+    | removed | 56 | 56 |
+    | display-none | 57 | 56 |
+    | transparent | 56 | 59 |
+    | filter-opacity | 58 | 58 |
+    | ancestor-filter | 56 | 58 |
+
+### Finding 2: the Work Plan check missed overflow in its scrolling body
+
+- **Before.** The script sets `#plan-metrics` to `min-width: 900px`. `#plan-sheet-body` was visible with
+  `clientWidth` 288 and `scrollWidth` 922. The page and `#pane-plan` still fitted, so the suite reported
+  **117 passed, 0 failed, exit 0**.
+- **Fix.** `#plan-sheet-body` is added to the boxes the overflow check measures. A visible box fails when
+  `scrollWidth − clientWidth > 1`. The check runs at every checkpoint, including "Work Plan pane open" and "approved
+  Work Plan". Only the explicit selector was added, not every descendant: inner `.plan-area` tables have their own
+  `overflow-x: auto` by design.
+- **New control** (in the veil-removed server, after the dialog control): open the Work Plan and give
+  `#plan-sheet-body` a child 900 px wide. The check must fail, with the document and `#pane-plan` fitting
+  (`over ≤ 1`) and `#plan-sheet-body` overflowing (`over > 1`). Then remove the child and check the pane fits again.
+- **After.**
+  - Re-review script on `4a2be53b`: **FAIL, exit 1** (part of the 124 passed, 8 failed above). "Work Plan pane open",
+    "approved Work Plan", "save dialog open" and "save dialog listing the new slot" each report
+    `plan-sheet-body over 634` with `pane-plan over 0` and the document at 1280.
+  - `CWB_E2E_FAULTS=plan-body-overflow`: **FAIL, exit 1** (127 passed, 5 failed). Those four checkpoints fail, plus
+    "Quick-Mark card open"; each reports `plan-sheet-body over 634` and `pane-plan over 0`.
+  - Clean run: 0 overflow at every checkpoint, at both viewports.
+
+### Acceptance checks after the last code commit (`4a2be53b`)
+
+All commands run in `Tools/MultiRackSitkaP1Lab`, one at a time, with
+`NODE_OPTIONS=--no-warnings CCF_ANGLE=gl DOTNET=<dotnet on PATH> CHROMIUM=/usr/bin/chromium-browser`.
+
+| Check | Command | Result |
+|---|---|---|
+| New E2E suite, 1920×1080 | `bash tests/custom-woodland-builder-e2e/run.sh` | **132 passed, 0 failed**: 0 page/console/WebGL errors, 0 overflow |
+| New E2E suite, 1280×720 | (same run) | **132 passed, 0 failed**: 0 page/console/WebGL errors, 0 overflow |
+| UI controls driver, 1920×1080 | `drive-ui-controls.mjs` on a fresh Release server | **39 passed, 0 failed**; UC-11c PASS, UC-07i PASS |
+| UI controls driver, 1280×720 | same | **39 passed, 0 failed**; UC-11c PASS, UC-07i PASS |
+| CDP timeout unit checks | `node tests/shared/cdp-evaluate-timeout.test.mjs` | **5 passed** |
+| Builder-driver bound checks | `node tests/shared/cdp-builder-drivers-bounded.test.mjs` | **2 passed** |
+| Core.Tests, Phase1Save.Tests, module graph, Unity | not run | Skipped as the owner instructed; no `src/**` change |
+| Whitespace, fence, privacy, `.p0ref`, processes | see the final checks after the docs commit | all clean |
+
+The count went from 117 to 132 because of 15 new checks (I compared the check names in the before and after logs):
+
+- 2 new veil controls × 6 checks each = 12. The six are: the sampler check, the pixel check, two builder-dialog
+  overflow checks, page health, and the server stop.
+- 3 Work Plan body control checks: the pane fits when opened, the control fires, and the pane fits again after.
+
+Measuring `#plan-sheet-body` added no checks of its own: it runs inside the existing overflow checkpoints.
+
+Fault runs (`CWB_E2E_FAULTS=<fault> node tests/custom-woodland-builder-e2e/e2e.mjs 1280x720` on `4a2be53b`):
+
+| Fault | Result |
+|---|---|
+| `veil-filter` (new) | **FAIL, exit 1**: 128 passed, 4 failed (CWB-02 ×3 and the veil-cover check) |
+| `plan-body-overflow` (new) | **FAIL, exit 1**: 127 passed, 5 failed (Quick-Mark card, Work Plan open, approved Work Plan, save dialog, save dialog listing) |
+| `invisible-veil`, `intercept-controls`, `dialog-overflow`, `no-runner-unlock` | not re-run: the code they exercise did not change (results above, from round 1) |
+
+### Not verified in this round
+
+- Fault runs and the re-review's script ran at 1280×720 only; the clean runs ran at both viewports.
+- The occlusion rule does not model the cases listed under finding 1 ("Not modelled").
+- Owner-deferred items stay open: the "two-rack" approve caption, and preloading the Scots pine and Sitka packs.
+- Whether the ~90 s `drive-custom` Re-read stall also happens with GPU WebGL (that driver was not touched or re-run here).
+- Core.Tests, Phase1Save.Tests, the module graph and Unity were skipped on the owner's instruction.
+- Windows, WebView2, the launcher, playing Scenario 1 through, and GPUs other than this host's GL driver through ANGLE.
