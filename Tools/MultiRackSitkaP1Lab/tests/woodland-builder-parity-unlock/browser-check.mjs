@@ -23,6 +23,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { boundedCdpCall } from '../shared/cdp-evaluate-timeout.mjs';
 
 const lab = fileURLToPath(new URL('../../', import.meta.url));
 const shots = process.argv[2] || mkdtempSync(join(tmpdir(), 'ccf-parity-shots-'));
@@ -92,13 +93,27 @@ try {
     if (m.method === 'Network.responseReceived' && (m.params.response.status === 404 || m.params.response.status >= 500))
       httpBad.push(m.params.response.status + ' ' + m.params.response.url);
   });
-  const send = (method, params = {}) => new Promise((resolve) => { const id = ++seq; pending.set(id, resolve); ws.send(JSON.stringify({ id, method, params })); });
-  const evaluate = async (expression) => {
-    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  // Page evaluations get a per-call time limit (tests/shared/cdp-evaluate-timeout.mjs); a timed-out call leaves no pending
+  // entry behind. Other methods are unchanged.
+  const send = (method, params = {}, options = {}) => {
+    const id = ++seq;
+    const reply = new Promise((resolve) => { pending.set(id, resolve); ws.send(JSON.stringify({ id, method, params })); });
+    return boundedCdpCall(method, params, reply, { timeoutMs: options.timeoutMs, onTimeout: () => pending.delete(id) });
+  };
+  const evaluate = async (expression, { timeoutMs } = {}) => {
+    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, { timeoutMs });
     if (r.result && r.result.exceptionDetails) throw new Error('eval: ' + JSON.stringify(r.result.exceptionDetails).slice(0, 400));
     return r.result && r.result.result ? r.result.result.value : undefined;
   };
-  const waitFor = async (expr, ms = 20000) => { for (let t = 0; t < ms; t += 250) { if (await evaluate(expr).catch(() => false)) return true; await sleep(250); } return false; };
+  // Bounded by elapsed time: each poll gets at most what is left of the wait, so a lost reply cannot outlive it.
+  const waitFor = async (expr, ms = 20000) => {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      if (await evaluate(expr, { timeoutMs: Math.max(1000, deadline - Date.now()) }).catch(() => false)) return true;
+      await sleep(250);
+    }
+    return false;
+  };
   const shot = async (name) => { const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(join(shots, name + '-' + tag + '.png'), Buffer.from(r.result.data, 'base64')); log('screenshot ' + name + '-' + tag + '.png'); };
   const MOD = (path) => "(await import(new URL('multi/' + '" + path + "', location.href.replace(/multi(\\?.*)?$/, '')).href))";
   const STORE = MOD('store.js');

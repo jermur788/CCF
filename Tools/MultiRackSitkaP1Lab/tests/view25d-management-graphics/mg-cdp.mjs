@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { defaultAngleBackend } from '../shared/chromium-boot.mjs';
+import { boundedCdpCall } from '../shared/cdp-evaluate-timeout.mjs';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import { closeStartMenuToWoodland, enterDefaultWoodland, startMenuState } from '../shared/start-menu.mjs';
 
@@ -36,9 +37,11 @@ export class Cdp {
     });
     return cdp;
   }
-  send(method, params = {}) {
+  // Page evaluations get a per-call time limit (tests/shared/cdp-evaluate-timeout.mjs); options.timeoutMs overrides it.
+  send(method, params = {}, options = {}) {
     const id = ++this.id;
-    return new Promise((resolve, reject) => { this.pending.set(id, { resolve, reject }); this.ws.send(JSON.stringify({ id, method, params })); });
+    const reply = new Promise((resolve, reject) => { this.pending.set(id, { resolve, reject }); this.ws.send(JSON.stringify({ id, method, params })); });
+    return boundedCdpCall(method, params, reply, { timeoutMs: options.timeoutMs, onTimeout: () => this.pending.delete(id) });
   }
   close() { try { this.ws.close(); } catch { /* ignore */ } }
 }
@@ -83,8 +86,8 @@ export async function launchChrome(chrome, gpu, w, h) {
   };
 }
 
-export async function evaluate(cdp, expression) {
-  const res = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+export async function evaluate(cdp, expression, { timeoutMs } = {}) {
+  const res = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, { timeoutMs });
   if (res.exceptionDetails) throw new Error('page error: ' + (res.exceptionDetails.exception?.description || res.exceptionDetails.text));
   return res.result.value;
 }
@@ -92,11 +95,22 @@ export async function evaluate(cdp, expression) {
 export async function waitFor(cdp, expr, what, timeoutMs = 30000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (await evaluate(cdp, '(async () => Boolean(await (' + expr + ')))()').catch(() => false)) return true;
+    // One poll may not outlive the wait itself, so a hung evaluation ends with this wait's own message.
+    const pollLimitMs = Math.max(1000, deadline - Date.now());
+    if (await evaluate(cdp, '(async () => Boolean(await (' + expr + ')))()', { timeoutMs: pollLimitMs }).catch(() => false)) return true;
     await sleep(100);
   }
-  const alert = await evaluate(cdp, "document.getElementById('alert')?.textContent?.slice(0, 200) || ''").catch(() => '');
+  const alert = await evaluate(cdp, "document.getElementById('alert')?.textContent?.slice(0, 200) || ''", { timeoutMs: 5000 }).catch(() => '');
   throw new Error('timed out waiting for ' + what + ' | alert=' + alert);
+}
+
+// Resolves after `count` animation frames have run in the page. The stand view resolves hover in a requestAnimationFrame
+// callback (adapter.js runHover), so a hover read straight after a pointer move or a camera change can see the previous
+// frame's label. Waiting for two frames lets that callback run and its result reach the screen.
+export async function renderedFrames(cdp, count = 2) {
+  return evaluate(cdp, `new Promise((done) => { let left = ${Number(count)};
+    const tick = () => { left -= 1; if (left <= 0) done(true); else requestAnimationFrame(tick); };
+    requestAnimationFrame(tick); })`, { timeoutMs: 10000 });
 }
 
 export async function mouseMove(cdp, x, y, buttons = 0) {

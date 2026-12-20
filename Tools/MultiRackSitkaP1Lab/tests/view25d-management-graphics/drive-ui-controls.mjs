@@ -72,8 +72,8 @@ import { join } from 'node:path';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import { closeStartMenuToWoodland, startMenuState } from '../shared/start-menu.mjs';
-import { CANVAS, DIAG, STORE, apiCommand, clickEl, evaluate, fetchJson, fenceOf, launchChrome, makeAuditor, mouseMove, newWoodland, reread,
-  saveScreenshot, sleep, wait25DReady, waitFor } from './mg-cdp.mjs';
+import { CANVAS, DIAG, STORE, apiCommand, clickEl, evaluate, fetchJson, fenceOf, launchChrome, makeAuditor, mouseMove, newWoodland, renderedFrames,
+  reread, saveScreenshot, sleep, wait25DReady, waitFor } from './mg-cdp.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => { const i = args.indexOf('--' + name); return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback; };
@@ -505,19 +505,24 @@ async function run(cdp, audit) {
     await sleep(120);
     await mouseMove(cdp, hp.x, hp.y);
     await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.hover.visible && d.hover.treeId === ${J(hp.treeId)}; })()`, 'hover before snap', 5000).catch(() => {});
+    // Hover is resolved in an animation-frame callback: read it only after rendered frames (harness fix B).
+    await renderedFrames(cdp, 2);
     hb = await diag(cdp, 'd.hover');
     const snapsBefore = await diag(cdp, 'd.camera.snap ? d.camera.snap.snaps : 0');
     await key(cdp, 't', 'KeyT');
     await sleep(350);
     const mid = await diag(cdp, '({ hover: d.hover, animating: d.camera.snap && d.camera.snap.animating })');
     const overheadDone = await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.camera.snap && d.camera.snap.snaps > ${snapsBefore} && d.camera.snap.animating === false; })()`, 'overhead snap completion', 5000).catch(() => false);
+    await renderedFrames(cdp, 2);
     ho = await diag(cdp, '({ hover: d.hover, el: d.camera.elevationDeg, under: (() => { const h = d.hitTestClientPoint(' + hp.x + ', ' + hp.y + '); return h && h.hitKind === "tree" ? h.treeId : null; })() })');
     ho.mid = mid;
     ho.completed = overheadDone;
     await mouseMove(cdp, hp.x + 3, hp.y + 3);
     await sleep(350);
+    await renderedFrames(cdp, 2);
     hm = await diag(cdp, 'd.hover');
     ho.returnMs = await resetCamera(cdp);
+    await renderedFrames(cdp, 2);
     ha = await diag(cdp, '({ hover: d.hover, polar: d.camera.polarAngleDeg })');
   }
   check(hp !== null && ho.completed === true && ho.returnMs !== null && hb.visible && hb.treeId === hp.treeId && ho.hover.visible && ho.hover.treeId === hp.treeId && ho.hover.held && ho.el >= 89.9 &&

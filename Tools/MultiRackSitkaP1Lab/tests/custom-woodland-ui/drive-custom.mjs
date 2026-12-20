@@ -5,12 +5,13 @@
 // controls (the last good frame must survive) and a Money-switch caller-refusal control.
 'use strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import { enterDefaultWoodland, revealFor } from '../shared/start-menu.mjs';
+import { boundedCdpCall } from '../shared/cdp-evaluate-timeout.mjs';
 
 const UNLOCK_STORAGE_KEY = 'ccf.multi.demo1.builder-unlock.v1';
 const UNLOCK_STORAGE_VALUE = 'scenario-1-complete';
@@ -59,12 +60,15 @@ class Cdp {
     });
     return cdp;
   }
-  send(method, params = {}) {
+  // Page evaluations get a per-call time limit (tests/shared/cdp-evaluate-timeout.mjs); a timed-out call leaves no pending
+  // entry behind. Other methods are unchanged.
+  send(method, params = {}, options = {}) {
     const id = ++this.id;
-    return new Promise((resolve, reject) => {
+    const reply = new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       this.ws.send(JSON.stringify({ id, method, params }));
     });
+    return boundedCdpCall(method, params, reply, { timeoutMs: options.timeoutMs, onTimeout: () => this.pending.delete(id) });
   }
   close() { try { this.ws.close(); } catch { /* ignore */ } }
 }
@@ -112,8 +116,8 @@ async function setViewport(cdp, w, h) {
   await sleep(180);
 }
 
-async function evaluate(cdp, expression) {
-  const result = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+async function evaluate(cdp, expression, { timeoutMs } = {}) {
+  const result = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, { timeoutMs });
   if (result.exceptionDetails) throw new Error('page error: ' + (result.exceptionDetails.exception?.description || result.exceptionDetails.text));
   return result.result.value;
 }
@@ -121,7 +125,9 @@ async function evaluate(cdp, expression) {
 async function waitFor(cdp, expression, what, timeoutMs = 30000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (await evaluate(cdp, 'Boolean(' + expression + ')').catch(() => false)) return true;
+    // Each poll is bounded by what is left of the wait, so a lost reply cannot outlive the deadline.
+    const left = Math.max(1000, deadline - Date.now());
+    if (await evaluate(cdp, 'Boolean(' + expression + ')', { timeoutMs: left }).catch(() => false)) return true;
     await sleep(100);
   }
   throw new Error('timed out waiting for ' + what);
@@ -534,13 +540,16 @@ async function moneySwitchRefusalControl(cdp) {
     'Money switch with a refused replacement frame keeps the planting draft and the last good frame, announces no success, ' +
     'shows the ordinary read error and clears busy (' + (r.applied || 'corruption not applied') + ')');
   // The server did switch: a clean Re-read now shows the fresh Money On session and clears the alert.
+  // Budget 150 s: under this driver's software WebGL (ANGLE SwiftShader) the page's main thread stalls after this Re-read
+  // (measured 2026-12-20: the wait ended about 108 s after the click). The former 15 s limit was never enforced, because an
+  // unbounded page evaluation simply waited out the stall; with bounded evaluations the real budget has to be stated.
   await revealFor(cdp, '#reread');
   await click(cdp, '#reread');
   let cleared = true;
   try {
     await waitFor(cdp, `window.__cwbStore.state.busy === false &&
       !document.getElementById('alert').textContent.includes('did not answer the read') &&
-      window.__cwbStore.state.economyEnabled === true`, 'clean re-read after the Money switch', 15000);
+      window.__cwbStore.state.economyEnabled === true`, 'clean re-read after the Money switch', 150000);
   } catch { cleared = false; }
   check(cleared, "money-deadwood-null: a clean Re-read clears the alert and shows the server's Money On session");
 }
@@ -739,6 +748,8 @@ async function main() {
       await Promise.race([exited, sleep(30000)]);
       if (child.exitCode === null && child.signalCode === null) { try { child.kill('SIGKILL'); } catch { /* ignore */ } }
     }
+    // The throwaway browser profile (about 100 MB) used to be left in the temp folder after every run.
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 3 }); } catch { /* best effort */ }
   }
 }
 

@@ -502,7 +502,8 @@ ExtrapolationCorridorPassThroughTests.Register();
 PlantingSpotLightTests.Register();
 BrowseFormDamageTests.Register();
 Demo1ExtractionCorridorTests.Register();
-int result = args is ["--builder-audit"] ? T.RunAll(name => name.StartsWith("Builder ", StringComparison.Ordinal)) :
+int result = args is ["--builder-seat-fuzz", ..] ? BuilderSeatFuzz.Run(args.Length > 1 ? int.Parse(args[1]) : 500, args.Length > 2 ? int.Parse(args[2]) : 0) :
+    args is ["--builder-audit"] ? T.RunAll(name => name.StartsWith("Builder ", StringComparison.Ordinal)) :
     args is ["--quick-mark"]
     ? T.RunAll(name => name.StartsWith("Quick-Mark", StringComparison.Ordinal) ||
         name.StartsWith("CPC calibration:", StringComparison.Ordinal) || name.StartsWith("CCV neighbours:", StringComparison.Ordinal) ||
