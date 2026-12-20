@@ -27,6 +27,14 @@
     "bytes": 5715274,
     "sha256": "ef7632b183505e8969e95b296c87d1dba333de71b1d87ff0868d2566bde33dd3"
   },
+  "oakforms.bin": {
+    "bytes": 4998241,
+    "sha256": "1940316dc8859d289df02f5a54f289e56e19160bb633aeabd1902929e804bec1"
+  },
+  "beechforms.bin": {
+    "bytes": 4417132,
+    "sha256": "4cb19ba4fc911b8b400d4df5096a3927c1f9e976d287ee425cdf8b7a2c2abd33"
+  },
   "hedgerow.bin": {
     "bytes": 4869827,
     "sha256": "10d18524570e504e6dbf732e42851603a569c363ebde3f0b49c91df6467105c8"

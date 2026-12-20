@@ -224,9 +224,9 @@ def selector_rule(text, spruce_text):
     }
 
 
-def build_primitive(mesh, slot, material, blob):
+def build_primitive(mesh, slot, material, blob, materials=MATERIALS):
     """One FBX material slot -> one encoded primitive (unwelded on position, normal, UV and colour, in corner order)."""
-    spec = MATERIALS[material]
+    spec = materials[material]
     lookup = {}
     pos, nrm, uv, col, idx = [], [], [], [], []
     for t, s in enumerate(mesh['slots']):

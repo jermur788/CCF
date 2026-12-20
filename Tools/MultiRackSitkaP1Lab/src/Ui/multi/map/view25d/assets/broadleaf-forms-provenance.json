@@ -1,0 +1,755 @@
+{
+  "commit": "81f36cf9e09f58e2dfda72b3da1ecdae361f50f7",
+  "importer": "Tools/Build/Woodland/ImportOakBeechVariations.cs",
+  "packs": {
+    "beechforms": {
+      "bytes": 4417132,
+      "fit": {
+        "crop_a": {
+          "sourceHeightM": 12.680240631103516,
+          "sourceRadiusM": 4.095830333230147,
+          "stemProfile": [
+            [
+              0.4,
+              0.5888495772732343
+            ],
+            [
+              0.6,
+              0.520130769358168
+            ],
+            [
+              0.8,
+              0.4779055432243592
+            ],
+            [
+              1.0,
+              0.4505868049196139
+            ],
+            [
+              1.2,
+              0.4356940934687295
+            ],
+            [
+              1.4,
+              0.4208013820178451
+            ],
+            [
+              1.6,
+              0.4149710642001814
+            ],
+            [
+              1.8,
+              0.41014016664661646
+            ],
+            [
+              2.0,
+              0.4064160394692062
+            ]
+          ]
+        },
+        "crop_b": {
+          "sourceHeightM": 12.108000755310059,
+          "sourceRadiusM": 4.218714865721215,
+          "stemProfile": [
+            [
+              0.4,
+              0.5903238403055611
+            ],
+            [
+              0.6,
+              0.5225868534873537
+            ],
+            [
+              0.8,
+              0.47724822356601637
+            ],
+            [
+              1.0,
+              0.45320677816031874
+            ],
+            [
+              1.2,
+              0.43577238433924426
+            ],
+            [
+              1.4,
+              0.42107357567860826
+            ],
+            [
+              1.6,
+              0.41467615359364185
+            ],
+            [
+              1.8,
+              0.4083184357452626
+            ],
+            [
+              2.0,
+              0.4050431302180426
+            ]
+          ]
+        },
+        "forked": {
+          "sourceHeightM": 11.863500595092773,
+          "sourceRadiusM": 4.745563251266123,
+          "stemProfile": [
+            [
+              0.4,
+              0.6304448775169085
+            ],
+            [
+              0.6,
+              0.5646458171516455
+            ],
+            [
+              0.8,
+              0.5307532811194269
+            ],
+            [
+              1.0,
+              0.5048432570944194
+            ],
+            [
+              1.2,
+              0.49335487442297965
+            ],
+            [
+              1.4,
+              0.4863741582044265
+            ],
+            [
+              1.6,
+              0.4835921301178954
+            ],
+            [
+              1.8,
+              0.4810971671526342
+            ],
+            [
+              2.0,
+              0.47939969756962986
+            ]
+          ]
+        },
+        "habitat_broken": {
+          "sourceHeightM": 11.495000839233398,
+          "sourceRadiusM": 4.0673564102657265,
+          "stemProfile": [
+            [
+              0.4,
+              0.5272079255605303
+            ],
+            [
+              0.6,
+              0.4683635716622968
+            ],
+            [
+              0.8,
+              0.44414536740826405
+            ],
+            [
+              1.0,
+              0.4235459676512229
+            ],
+            [
+              1.2,
+              0.41478861848266513
+            ],
+            [
+              1.4,
+              0.4087588164883683
+            ],
+            [
+              1.6,
+              0.4047878126637289
+            ],
+            [
+              1.8,
+              0.40199660636303686
+            ],
+            [
+              2.0,
+              0.3997626036313462
+            ]
+          ]
+        },
+        "habitat_rot_fungi": {
+          "sourceHeightM": 11.852250099182129,
+          "sourceRadiusM": 4.941387801009753,
+          "stemProfile": [
+            [
+              0.4,
+              0.6304448775169085
+            ],
+            [
+              0.6,
+              0.5646458171516455
+            ],
+            [
+              0.8,
+              0.5307532838677438
+            ],
+            [
+              1.0,
+              0.5161813813840327
+            ],
+            [
+              1.2,
+              0.5082021303233902
+            ],
+            [
+              1.4,
+              0.4833114154285472
+            ],
+            [
+              1.6,
+              0.4774974798373224
+            ],
+            [
+              1.8,
+              0.49745891467601067
+            ],
+            [
+              2.0,
+              0.48109800761397464
+            ]
+          ]
+        },
+        "swept": {
+          "sourceHeightM": 11.918499946594238,
+          "sourceRadiusM": 5.109111095252437,
+          "stemProfile": [
+            [
+              0.4,
+              0.5257338034183232
+            ],
+            [
+              0.6,
+              0.4695653067606451
+            ],
+            [
+              0.8,
+              0.4425928667450865
+            ],
+            [
+              1.0,
+              0.42085840218884474
+            ],
+            [
+              1.2,
+              0.4122288222991386
+            ],
+            [
+              1.4,
+              0.40532290455014974
+            ],
+            [
+              1.6,
+              0.40159467522637865
+            ],
+            [
+              1.8,
+              0.39840693092819135
+            ],
+            [
+              2.0,
+              0.39619286687823
+            ]
+          ]
+        },
+        "wolf": {
+          "sourceHeightM": 11.512800216674805,
+          "sourceRadiusM": 6.585822181423072,
+          "stemProfile": [
+            [
+              0.4,
+              0.8259248363024447
+            ],
+            [
+              0.6,
+              0.7376101797017933
+            ],
+            [
+              0.8,
+              0.6942248569782405
+            ],
+            [
+              1.0,
+              0.6586708061570375
+            ],
+            [
+              1.2,
+              0.6429299642847119
+            ],
+            [
+              1.4,
+              0.6282586785099821
+            ],
+            [
+              1.6,
+              0.6160141563469441
+            ],
+            [
+              1.8,
+              0.6029555930232988
+            ],
+            [
+              2.0,
+              0.5888936100306541
+            ]
+          ]
+        }
+      },
+      "inputs": {
+        "Assets/ForestPrototype/Art/OakBeechVariations/EuropeanBeech/Models/Beech_crop_a.fbx": "2e174574e7ced51e9fc76235b04f2402979a574b8d028c9758fb4d83621f0e18",
+        "Assets/ForestPrototype/Art/OakBeechVariations/EuropeanBeech/Models/Beech_crop_b.fbx": "49a232a6f3dc661cf15ffc46e69e125d77741893e7d4a6810d604599fab4e906",
+        "Assets/ForestPrototype/Art/OakBeechVariations/EuropeanBeech/Models/Beech_forked.fbx": "086ccd7353b388e63a22dca924c8e13531b13e737573cf76b7ca809d16b4baaa",
+        "Assets/ForestPrototype/Art/OakBeechVariations/EuropeanBeech/Models/Beech_habitat_broken.fbx": "391ff6ac16334d1b2c02cad3d1f93945edffb5ef650b239957114e813b847109",
+        "Assets/ForestPrototype/Art/OakBeechVariations/EuropeanBeech/Models/Beech_habitat_rot_fungi.fbx": "0983afe3be56eb3ca2de0c8848c825436e82cc1b94036ab01b9cc5c450fda5d4",
+        "Assets/ForestPrototype/Art/OakBeechVariations/EuropeanBeech/Models/Beech_swept.fbx": "aa4da2bdaf9b0a9fc025978508ab2ae80b9906bf8591be60faaef8219527b585",
+        "Assets/ForestPrototype/Art/OakBeechVariations/EuropeanBeech/Models/Beech_wolf.fbx": "c8052d0063ce7088ee5cf926151aff015ffe1a5e88512bcec67e5e4e941583ed",
+        "Assets/ForestPrototype/Art/OakBeechVariations/EuropeanBeech/Textures/beech-foliage-normal.png": "f3f3a95b0f961d4ed3499910d28bb29dd611c1eb8ba612a81334d0fc1f04e772",
+        "Assets/ForestPrototype/Art/OakBeechVariations/EuropeanBeech/Textures/beech-foliage.png": "db91a05fe39e64084241b6bd61edb63f84b0eb9ad7d91f97f56e5b2e462ca951",
+        "Assets/ForestPrototype/Art/WoodlandUpgrade/Broadleaves/BeechBarkColour.png": "dbdc4375a9546d36b6b57df870b00d7d145abe0c150c7200a0178a3422c3656d",
+        "Assets/ForestPrototype/Art/WoodlandUpgrade/Broadleaves/BeechBarkNormal.png": "0c5d595e6079a5465edf7769a26fb6b44b949a9f6a1519932e4a37d2a7911f95"
+      },
+      "materials": {
+        "beech-bark": {
+          "alpha": "OPAQUE",
+          "alphaCutoff": null,
+          "colorFactor": [
+            0.95,
+            0.95,
+            0.95
+          ],
+          "doubleSided": false,
+          "map": "beech-bark",
+          "normal": "beech-bark-normal",
+          "normalScale": 1
+        },
+        "beech-foliage": {
+          "alpha": "MASK",
+          "alphaCutoff": 0.45,
+          "colorFactor": [
+            1,
+            1,
+            1
+          ],
+          "doubleSided": true,
+          "map": "beech-foliage",
+          "normal": "beech-foliage-normal",
+          "normalScale": 0.8
+        }
+      },
+      "sha256": "4cb19ba4fc911b8b400d4df5096a3927c1f9e976d287ee425cdf8b7a2c2abd33",
+      "sharedTexturePack": "beech.bin",
+      "trianglesBySlot": {
+        "crop_a": [
+          15166,
+          6544
+        ],
+        "crop_b": [
+          15166,
+          6544
+        ],
+        "forked": [
+          29284,
+          13088
+        ],
+        "habitat_broken": [
+          16920,
+          6544
+        ],
+        "habitat_rot_fungi": [
+          44632,
+          13088
+        ],
+        "swept": [
+          15166,
+          6544
+        ],
+        "wolf": [
+          20306,
+          11116
+        ]
+      }
+    },
+    "oakforms": {
+      "bytes": 4998241,
+      "fit": {
+        "crop_a": {
+          "sourceHeightM": 20.613309860229492,
+          "sourceRadiusM": 4.803578999895595,
+          "stemProfile": [
+            [
+              0.4,
+              0.9328901413208285
+            ],
+            [
+              0.6,
+              0.8212074016745932
+            ],
+            [
+              0.8,
+              0.7525634971744897
+            ],
+            [
+              1.0,
+              0.6958473992648144
+            ],
+            [
+              1.2,
+              0.6714436290505179
+            ],
+            [
+              1.4,
+              0.6470398588362216
+            ],
+            [
+              1.6,
+              0.6263358748643036
+            ],
+            [
+              1.8,
+              0.6159316763417964
+            ],
+            [
+              2.0,
+              0.605527477819289
+            ]
+          ]
+        },
+        "crop_b": {
+          "sourceHeightM": 19.88574981689453,
+          "sourceRadiusM": 4.841810910865585,
+          "stemProfile": [
+            [
+              0.4,
+              0.9236321803315428
+            ],
+            [
+              0.6,
+              0.8160463222583871
+            ],
+            [
+              0.8,
+              0.7470550789853372
+            ],
+            [
+              1.0,
+              0.6939380515924042
+            ],
+            [
+              1.2,
+              0.6642225611357337
+            ],
+            [
+              1.4,
+              0.6345070706790632
+            ],
+            [
+              1.6,
+              0.6132040067812656
+            ],
+            [
+              1.8,
+              0.6010045207594532
+            ],
+            [
+              2.0,
+              0.5895116871454285
+            ]
+          ]
+        },
+        "forked": {
+          "sourceHeightM": 19.05824851989746,
+          "sourceRadiusM": 5.504810064836502,
+          "stemProfile": [
+            [
+              0.4,
+              0.986065314434942
+            ],
+            [
+              0.6,
+              0.868656680747165
+            ],
+            [
+              0.8,
+              0.7988004423067037
+            ],
+            [
+              1.0,
+              0.7504012939594422
+            ],
+            [
+              1.2,
+              0.7192805948078325
+            ],
+            [
+              1.4,
+              0.6996695204111518
+            ],
+            [
+              1.6,
+              0.6899850738070304
+            ],
+            [
+              1.8,
+              0.6814027943761697
+            ],
+            [
+              2.0,
+              0.6750682832575762
+            ]
+          ]
+        },
+        "habitat_broken": {
+          "sourceHeightM": 16.15180015563965,
+          "sourceRadiusM": 4.999630588398552,
+          "stemProfile": [
+            [
+              0.4,
+              0.7798880045872287
+            ],
+            [
+              0.6,
+              0.6801197734308254
+            ],
+            [
+              0.8,
+              0.6310875193934271
+            ],
+            [
+              1.0,
+              0.5971415991162994
+            ],
+            [
+              1.2,
+              0.5789910772872771
+            ],
+            [
+              1.4,
+              0.5703503818570093
+            ],
+            [
+              1.6,
+              0.5617096864267414
+            ],
+            [
+              1.8,
+              0.5561542110331911
+            ],
+            [
+              2.0,
+              0.5531719062149574
+            ]
+          ]
+        },
+        "habitat_cavity": {
+          "sourceHeightM": 18.48699951171875,
+          "sourceRadiusM": 5.775529424780526,
+          "stemProfile": [
+            [
+              0.4,
+              0.9755041213607314
+            ],
+            [
+              0.6,
+              0.8517333008487955
+            ],
+            [
+              0.8,
+              0.7905520995689138
+            ],
+            [
+              1.0,
+              0.7391546943604749
+            ],
+            [
+              1.2,
+              0.7143894896300357
+            ],
+            [
+              1.4,
+              0.7093869830830388
+            ],
+            [
+              1.6,
+              0.7211033263591129
+            ],
+            [
+              1.8,
+              0.6891147683714971
+            ],
+            [
+              2.0,
+              0.6746632726352875
+            ]
+          ]
+        },
+        "swept": {
+          "sourceHeightM": 19.16809844970703,
+          "sourceRadiusM": 6.103094029840651,
+          "stemProfile": [
+            [
+              0.4,
+              0.8083017228528586
+            ],
+            [
+              0.6,
+              0.710181487248533
+            ],
+            [
+              0.8,
+              0.6549332071138474
+            ],
+            [
+              1.0,
+              0.6140283384419976
+            ],
+            [
+              1.2,
+              0.5896625409760619
+            ],
+            [
+              1.4,
+              0.5736585047673417
+            ],
+            [
+              1.6,
+              0.5664493755864284
+            ],
+            [
+              1.8,
+              0.5592402464055151
+            ],
+            [
+              2.0,
+              0.5528287786970734
+            ]
+          ]
+        },
+        "wolf": {
+          "sourceHeightM": 15.419280052185059,
+          "sourceRadiusM": 9.007039582000221,
+          "stemProfile": [
+            [
+              0.4,
+              1.3662445298213253
+            ],
+            [
+              0.6,
+              1.2025542960453537
+            ],
+            [
+              0.8,
+              1.1070104931987446
+            ],
+            [
+              1.0,
+              1.0338351754712654
+            ],
+            [
+              1.2,
+              0.9873885765015974
+            ],
+            [
+              1.4,
+              0.9533584285822176
+            ],
+            [
+              1.6,
+              0.9342193022304056
+            ],
+            [
+              1.8,
+              0.9150801758785936
+            ]
+          ]
+        }
+      },
+      "inputs": {
+        "Assets/ForestPrototype/Art/OakBeechVariations/SessileOak/Models/Oak_crop_a.fbx": "69a48508b76eb551a28bdd542493aecb74c63b8b7523f235c20d6624fa69fb1b",
+        "Assets/ForestPrototype/Art/OakBeechVariations/SessileOak/Models/Oak_crop_b.fbx": "535a920f8ff1e6f92eeba441445d7f48d28b60f42f7dfd7e79d1822699ee6cc9",
+        "Assets/ForestPrototype/Art/OakBeechVariations/SessileOak/Models/Oak_forked.fbx": "34c0a71ec2f6df6da69e9a48008ecdfcad0b32cd9fbe005075e3cd1deebde01f",
+        "Assets/ForestPrototype/Art/OakBeechVariations/SessileOak/Models/Oak_habitat_broken.fbx": "2546150de873e746bd355ade40a26897bacb3b9abecd600a6e812e483b104449",
+        "Assets/ForestPrototype/Art/OakBeechVariations/SessileOak/Models/Oak_habitat_cavity.fbx": "7cade985c7f603f281fe1569b29e19c456b48fb858e4797f63697f564ce56e61",
+        "Assets/ForestPrototype/Art/OakBeechVariations/SessileOak/Models/Oak_swept.fbx": "15a63f612d5eb41e9cde6e06532debd65433ae2ade73ef18e0498c7bc8f5d1b3",
+        "Assets/ForestPrototype/Art/OakBeechVariations/SessileOak/Models/Oak_wolf.fbx": "e55a56a70eed873ac1f3ea4b57279e12366e4c6b36a13358fc4fc993c91a7491",
+        "Assets/ForestPrototype/Art/OakBeechVariations/SessileOak/Textures/sessile-oak-foliage-normal.png": "0566191adb776805c3e05b02cbdcb01585d166c9ecf878f306ab6b1147ffbd22",
+        "Assets/ForestPrototype/Art/OakBeechVariations/SessileOak/Textures/sessile-oak-foliage.png": "8fe83c830766edbe20d6e84d8d3c1fe9c5983823893e4a76a3574132e787793d",
+        "Assets/ForestPrototype/Art/WoodlandUpgrade/Broadleaves/OakBarkColour.png": "5f3565ac74e1e15eb98665c99624373cfb74abbbb4d0951a63ef7d7e6e351ba6",
+        "Assets/ForestPrototype/Art/WoodlandUpgrade/Broadleaves/OakBarkNormal.png": "dd824e01068495d6b19c4ec43f965e01853fac0ada1166113f1dd9c9b36b5c88"
+      },
+      "materials": {
+        "sessile-oak-bark": {
+          "alpha": "OPAQUE",
+          "alphaCutoff": null,
+          "colorFactor": [
+            1.1,
+            1.1,
+            1.1
+          ],
+          "doubleSided": false,
+          "map": "sessile-oak-bark",
+          "normal": "sessile-oak-bark-normal",
+          "normalScale": 0.85
+        },
+        "sessile-oak-foliage": {
+          "alpha": "MASK",
+          "alphaCutoff": 0.5,
+          "colorFactor": [
+            1,
+            1,
+            1
+          ],
+          "doubleSided": true,
+          "map": "sessile-oak-foliage",
+          "normal": "sessile-oak-foliage-normal",
+          "normalScale": 0.8
+        }
+      },
+      "sha256": "1940316dc8859d289df02f5a54f289e56e19160bb633aeabd1902929e804bec1",
+      "sharedTexturePack": "sessile-oak.bin",
+      "trianglesBySlot": {
+        "crop_a": [
+          1632,
+          12496,
+          15188
+        ],
+        "crop_b": [
+          1632,
+          12496,
+          15188
+        ],
+        "forked": [
+          2080,
+          24992,
+          30376
+        ],
+        "habitat_broken": [
+          5682,
+          12496,
+          15188
+        ],
+        "habitat_cavity": [
+          22040,
+          12496,
+          15188
+        ],
+        "swept": [
+          1632,
+          12496,
+          15188
+        ],
+        "wolf": [
+          1120,
+          14608,
+          19504
+        ]
+      }
+    }
+  },
+  "provenance": "Docs/Handoffs/Unity-OakBeech-Variations-20261218/PROVENANCE-AND-LICENCES.md",
+  "source": "The source is the read-only Unity handoff bundle `Oak-Beech-Variations-20261218` in the private CCF workshop store. It has no public URL. Its manifest identifies Pass 5 source revision `2148787762196efdfa5f82d127a781965350a14e`. The bundle manifest's SHA-256 is `a0221280636e1bd0ccd73fdfaf7fb158e1e204aabcfa4a2b0c7e49a2ec262ea5`, and its 25-line checksum list is `84ea3d8cd270e5fee30ab809d7aaf8958d8ceaebc084a95af33086e260437b85`.\n\nThe bundle manifest's provenance wording, quoted exactly:\n\n- The sessile oak record says \u201cOriginal procedural meshes and maps. See reports/PROVENANCE-AND-LICENCES.md. No public licence granted.\u201d\n- The European beech record describes four shared PNGs and says \u201cThere are no metallic-roughness maps.\u201d Its manifest gives no separate licence grant for the images.\n- Both manifests quote \u201cPublication requires separate owner approval.\u201d\n- Both say the record \u201cdoes **not** establish commercial clearance or confirm that the leaves were photo-scanned\u201d and state \u201cNo external images were used.\u201d\n- \u201cThis packaging step introduced no external or EcoViz images. The records do not establish commercial clearance or prove the capture history of the original leaves. **Commercial clearance remains an owner decision.**\u201d\n\nThis integration added no external, third-party or AI-generated input."
+}

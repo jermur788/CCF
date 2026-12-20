@@ -72,12 +72,12 @@ function decodeImage(file, key, source) {
   });
 }
 
-async function readPack(name, textures, unpack, signal) {
+async function readPack(name, textures, unpack, signal, meshBytes) {
   const response = await fetch(packUrl(name), { signal });
   if (!response.ok) throw new Error('Woodland pack failed: ' + name + ' (' + response.status + ')');
   const bytes = new Uint8Array(await response.arrayBuffer());
   const files = Object.entries(textures).filter(([, t]) => t.file.pack === name);
-  if (bytes.length !== Math.max(...files.map(([, { file }]) => file.offset + file.bytes))) throw new Error('Incomplete pack: ' + name);
+  if (bytes.length !== Math.max(meshBytes, ...files.map(([, { file }]) => file.offset + file.bytes))) throw new Error('Incomplete pack: ' + name);
 
   // Other packs can unpack while these images decode. A remount must see all of this pack or none of it.
   const images = await Promise.all(files.map(async ([key, { file }]) => {
@@ -98,13 +98,13 @@ async function readPack(name, textures, unpack, signal) {
   unpack?.();
 }
 
-export function loadPack(name, textures, unpack) {
+export function loadPack(name, textures, unpack, meshBytes = 0) {
   if (!requests.has(name)) {
     const controller = new AbortController();
     const { signal } = controller;
     // Image decoding itself cannot be aborted, so also release the waiter on timeout.
     const cancelled = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
-    const task = Promise.race([readPack(name, textures, unpack, signal), cancelled]).catch(error => {
+    const task = Promise.race([readPack(name, textures, unpack, signal, meshBytes), cancelled]).catch(error => {
       failures.set(name, { state: error.cause ? 'failed' : 'unavailable', error: error.message });
       requests.delete(name);
       buffers.delete(name);

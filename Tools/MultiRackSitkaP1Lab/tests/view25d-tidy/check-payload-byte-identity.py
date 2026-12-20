@@ -6,9 +6,11 @@ working tree with --worktree), then compares SHA-256 per block and per embedded 
 '<NAME>_PAYLOAD_BLOB_BASE64' string chunk, and every texture entry ("<key>": { meta: ..., uri: ... } line). Also compares the
 git blob of every file under view25d/assets/ and view25d/vendor/ except pack-trees.py (the packer script itself, edited on
 purpose). Prints one line per block and an overall verdict; exit 1 on any difference.
+Append --broadleaf-forms to allow the two additive form packs and their generator files while checking all original
+binary packs directly and retaining every original manifest entry.
 Usage (from the repository root): python3 Tools/MultiRackSitkaP1Lab/tests/view25d-tidy/check-payload-byte-identity.py <base> [<target>|--worktree]
 """
-import hashlib, re, subprocess, sys
+import hashlib, json, re, subprocess, sys
 
 VIEW = 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/'
 BEGIN = re.compile(r'^// ==== BEGIN GENERATED (?P<name>[A-Z-]+) PAYLOAD .*$', re.M)
@@ -67,11 +69,18 @@ def other_files(rev):
     return res
 
 def main():
+    additive = '--broadleaf-forms' in sys.argv
+    if additive:
+        sys.argv.remove('--broadleaf-forms')
     base = sys.argv[1]
     target = None if len(sys.argv) < 3 or sys.argv[2] == '--worktree' else sys.argv[2]
     label = target or 'worktree'
     a, b = blocks(base), blocks(target)
     ok = True
+    if additive:
+        for name in ('OAKFORMS', 'BEECHFORMS'):
+            if name not in a:
+                b.pop(name)
     if sorted(a) != sorted(b):
         print('FAIL block set differs: base %s, %s %s' % (sorted(a), label, sorted(b)))
         ok = False
@@ -89,8 +98,25 @@ def main():
             b[name]['bytes'], b[name]['block'][:16], len(b[name]['items']), int('META' in b[name]['items']), chunks, textures))
         ok = ok and same_block and same_items
     fa, fb = other_files(base), other_files(target)
+    if additive:
+        # Keep the default strict comparison unchanged for other tasks.
+        for name in ('fbx_binary.py', 'pack-sitka-forms.py', 'pack-broadleaf-forms.py',
+                     'broadleaf-forms-provenance.json', 'geometry-packs-provenance.json'):
+            for table in (fa, fb):
+                table.pop(VIEW + 'assets/' + name, None)
+        manifest = VIEW + 'assets/geometry-packs-provenance.json'
+        old, new = (json.loads(read(rev, manifest)) for rev in (base, target))
+        for name in ('oakforms.bin', 'beechforms.bin'):
+            if name not in old:
+                new.pop(name)
+        packs = [path for path in files_at(base) if path.endswith('.bin')]
+        changed = [path for path in packs if read(base, path) != read(target, path)]
+        intact = old == new and bool(packs) and not changed
+        print('%s %d existing packs and original manifest entries, changed %s' %
+              ('PASS' if intact else 'FAIL', len(packs), changed))
+        ok = ok and intact
     same_files = fa == fb
-    print('%s assets/ + vendor/ files (pack-trees.py excluded): %d at base, %d at %s, all git blobs equal: %s' % (
+    print('%s compared assets/ + vendor/ files: %d at base, %d at %s, all git blobs equal: %s' % (
         'PASS' if same_files else 'FAIL', len(fa), len(fb), label, same_files))
     if not same_files:
         for k in sorted(set(fa) | set(fb)):
