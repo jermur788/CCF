@@ -1,6 +1,6 @@
-### CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.78)
+### CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.79)
 
-**Status:** Working Strategic Roadmap (Updated 2026-12-18)
+**Status:** Working Strategic Roadmap (Updated 2026-12-20)
 **Maintainer Role:** 2D Overall Strategy Manager / Delivery Manager
 **Audience & Tone:** Plain, everyday forestry language with clear descriptive task names; exact file paths, SHAs, and code details belong in developer handoffs and integration records.
 
@@ -70,6 +70,24 @@
   - **Woodland Builder species fix combined.** Custom woodland species now pass into new sessions, and older saves still load.
   - **Crop Tree candidate balance combined.** Crop Tree suggestions are spread more evenly along each rack. Habitat marks exclude a tree from Crop candidates, and the higher candidate counts were accepted. A small Scenario 2 rack C display follow-up is parked.
   - **Sitka visual-readability & Habitat variations.** GPT-6.3 Astra completed 8 offline Sitka spruce readability and Habitat Tree variations. They are workshop results only and are not wired into the stand view.
+- **Status update (v1.79, 2026-12-20).**
+  - **Combined and live on the shared 2D branch.**
+    - **Sitka spruce 2.5D variations.** 8 variants (merge `1cffa9d9`).
+    - **Built-in stands Save v3.** MA-1 and MA-1-MIXED (merge `04d98d11`). Carry forward N2: when packaging, keep the old and new builds' save folders separate and keep the release-ZIP exclusions.
+    - **Custom Woodland Builder end-to-end suite and browser-harness hardening** (merge `28232832`).
+    - **Sessile oak and European beech 2.5D variations.** 14 variants (merge `e88d172f`).
+    - **Felled-tree species in the 3D walk bridge** (merge `02c21670`).
+    - **2D Polish Sweep** (merge `f60c6bc7`). The approve wording now names however many racks the stand has. Scots pine and Sitka spruce models preload while the simulator is idle. Save v3 gains a restore guard (N1), an incompatible-save test (N3) and corrected Save v2 wording. A real-GPU diagnostic of the Money switch found no screen fix was needed.
+  - **Active in flight on the 2D track.** Track 2 Lane A — Live 3D Tree-Marking Bridge (spec branch `docs/track2-3d-marking-tutorial-spec-20261219` @ `074ee59f`).
+  - **Approved and pushed on isolated 3D branches.** Merging to main and Windows packaging are on hold.
+    - **Authentic Irish CCF bark paint marks** (`feat/unity-ccf-bark-paint-marks-20261218` @ `2e156ee5`).
+    - **3D sessile oak and European beech variations.** 14 variants, Repair 5 approved (`feat/unity-oak-beech-variations-20261218` @ `be0e0028`).
+    - **Six 3D species stumps.** Clean and mossy stumps for Sitka spruce, sessile oak and European beech; about 25 GB of disk space reclaimed (`feat/unity-species-stumps-moss-20261220` @ `ef96a2c7`).
+  - **Parked.**
+    - **3D spatial woodland audio.** No further automated generation loops. It waits for human-curated or field recordings.
+    - **Commercial texture licence sign-off.**
+    - **Minor 2D polish notes.** A stale "Save v2" code comment; the "Execute approved two-rack plan" label still says two-rack on stands with three or more racks; optional beech form preloading; and a server-side Money switch of about 300 ms on five-rack stands, mostly spent sending the ~1.1 MB economy and session data.
+  - **Routing.** Claude Opus 5.5 runs with fast mode (coordinator at medium effort, builder at high). GPT-6.3 Astra runs at standard speed and high effort, without fast mode. Every build gets an independent review from the other model family.
 - **Active Priority Queue (2026-12-18):**
   1. **Custom Woodland Builder end-to-end audit & repair.** Six species and mixes without visual flashes, Money on and off, recipes refused with "cannot seat tree", 2–8 rack layouts with hedgerow wrapping, and the way back to the Woodland Builder from a running stand.
   2. **European beech & Sessile oak visual-readability & Habitat variations,** following the Sitka variations.
@@ -99,6 +117,7 @@
 ---
 
 #### 4. Changelog
+- **v1.79 (2026-12-20)** records the 2026-12-19 and 2026-12-20 combines on the shared 2D branch: Sitka spruce 2.5D variations, Built-in stands Save v3 (with the N2 packaging carry-forward), the Custom Woodland Builder end-to-end suite and browser-harness hardening, sessile oak and European beech 2.5D variations, felled-tree species in the 3D walk bridge and the 2D Polish Sweep. It notes Track 2 Lane A (Live 3D Tree-Marking Bridge) as in flight, lists the three approved 3D branches awaiting merge (bark paint marks, oak and beech variations, species stumps), parks 3D spatial woodland audio, texture licence sign-off and four minor 2D polish notes, and records the current model routing.
 - **v1.78 (2026-12-18)** records the Unity Fellowship submission (B14, Unlisted gameplay video, 4-page Game Design Document & Roadmap PDF; links frozen until early-2027 judging), the combined Woodland Builder species fix and Crop Tree candidate balance, and GPT-6.3 Astra’s 8 offline Sitka visual-readability & Habitat variations. It locks the Visual-First Tree Readability rule, sets the new six-item Active Priority Queue and parks the remaining Wave 4 follow-up findings.
 - **v1.77 (2026-12-16)** records the independent re-review of both Wave 4 repairs at `7b398c97` (**APPROVE WITH NITS**) and restores the routing ledger. It updates the team roles, confirms the hedgerow work already on the shared branch and queues the six-mode browser comparison, the tree and hedgerow bundle split and a small Wave 4 follow-up. These notes take effect on combine.
 - **v1.76 (2026-12-16)** records the Wave 4 bounded follow-up build (quick Work Plan edits wait for earlier background reads, pending-order clicks survive a background redraw, Extend refreshes by itself after a change, an oversized planting reply locks until Re-read, `F6` stays with the browser when no side pane is open, and the money-display, saved-games, Crop-ring and full-screen browser checks are tightened), awaiting independent review and combine.
