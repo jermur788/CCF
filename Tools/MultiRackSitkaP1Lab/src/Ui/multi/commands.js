@@ -1,7 +1,7 @@
 // S0c provenance: commands.js [L4] — section(s) 16 from multi.js
 import { addAvailability, announce, applyPayload, call, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, lockCommands, mutationBudgetDetail, recoveryFor, refreshMultiStandFrame, refusedByLock, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showReadFailure, showRefusal } from './api.js';
 import { confirmationOf } from './dialogs/execute-confirm.js';
-import { el, fill, fixed, label, plural } from './dom.js';
+import { approvePlanLabel, el, fill, fixed, label, plural } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition, resetReasonPicker } from './panels/fell-draft.js';
 import { pruneAvailability } from './panels/inspector.js';
 import { renderReceipt, showPane } from './panels/work-plan.js';
@@ -955,12 +955,12 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
   }
 
   export function onApprove() {
-    run('api/multi/plan/approve', { fence: currentFence() }, label('MultiApprove'), (payload) => {
+    run('api/multi/plan/approve', { fence: currentFence() }, approvePlanLabel(), (payload) => {
       state.planReturnedToDraft = null;
       const prunes = payload.stage4 ? payload.stage4.approvedPrunes.map((o) => treeLabel(o.treeId)) : [];
       const clears = payload.ecology ? (payload.ecology.approvedClear || []).map((c) => 'Cell(' + c.column + ',' + c.row + ')') : [];
       const plants = payload.ecology ? (payload.ecology.approvedPlanting || []).map((p) => p.orderId) : [];
-      announce('Done: ' + label('MultiApprove') + '. Approved: ' +
+      announce('Done: ' + approvePlanLabel() + '. Approved: ' +
         payload.view.approved.orders.map((o) => treeLabel(o.treeId)).concat(prunes, clears, plants).join(', ') +
         '. Zero ecology changed.');
     }, 'plan-heading');
