@@ -3,6 +3,7 @@ from math import cos, sin, tau
 from pathlib import Path
 import random
 import struct
+import sys
 import zlib
 
 import bpy
@@ -112,7 +113,12 @@ def bark_map(label, species, old, seed, height, roots, cushions, phase):
         lichen = unit((patches-1.08)*1.8)*.48
         bark += (np.array([164, 168, 130])-bark)*lichen[..., None]
     elif species == 1:
-        bark = (source-112)*1.24 + [120, 103, 83]
+        # Preserve the standing oak's light and dark plates without amplifying
+        # its red cast. The rack lighting adds a cool tint to the shaded flutes.
+        relief = source[..., 1] - 112
+        variation = source - [125, 112, 97] - relief[..., None]
+        bark = [106, 98, 77] + 1.24*relief[..., None] + .55*variation
+        bark += unit(patches*.6)[..., None]*[-6, 2, 1]
     else:
         bark = (source-[81, 71, 64])*1.14 + [96, 81, 62]
     shade = (.17+.40*hollow)*(1-t)**1.4 + .25*unit((.065-z+.009*patches)*15)
@@ -120,18 +126,31 @@ def bark_map(label, species, old, seed, height, roots, cushions, phase):
     bark *= (1-shade[..., None])
     if old:
         tuft = cushion_profile(a, z, cushions)
-        margin = .055 + .056*hollow + .026*np.sin(5*a+phase) + .022*np.cos(9*a)
-        mask = unit(.5+(margin-z+.023*patches+.007*field(92))/.052 + 1.9*tuft)
+        if species == 1:
+            # The dark channels of the standing bark map line up with the
+            # normal map. Spread them a few millimetres onto each shoulder.
+            furrow = unit((-relief-6)/49)
+            channel = sum(np.roll(furrow, dx, axis=1) for dx in range(-6, 7, 2))/7
+            margin = -.048 + .085*hollow + .135*channel + .072*furrow
+            mask = unit(.5+(margin-z+.033*patches+.009*field(92))/.064 + 1.65*tuft)
+        else:
+            margin = .055 + .056*hollow + .026*np.sin(5*a+phase) + .022*np.cos(9*a)
+            mask = unit(.5+(margin-z+.023*patches+.007*field(92))/.052 + 1.9*tuft)
         mask = mask**2*(3-2*mask)
         value = field(24)*9 + field(90)*12 + fine*20 + rng.normal(size=z.shape)*10
         value += 26*unit(tuft) - 17*hollow - 20*unit((.04-z)*25)
-        moss = np.array([71, 99, 40]) + value[..., None]*[.90, 1, .52]
+        if species == 1:
+            moss = [65, 83, 43] + (.72*value - 13*furrow)[..., None]*[.90, 1, .60]
+        else:
+            moss = np.array([71, 99, 40]) + value[..., None]*[.90, 1, .52]
         bark += (moss-bark)*mask[..., None]
     name = label+'Bark'+('Mossy' if old else '')
     texture(name, np.pad(bark, ((0,512),(0,0),(0,0)), mode='edge')[::-1])
 
 
 def stump(label, species, diameter, height, lobes, flare, old):
+    if OAK_BARK_ONLY and species != 1:
+        return
     seed = 724 + 11*species + int(old)
     rng = random.Random(seed)
     name = 'Stump_' + label + ('_Mossy' if old else '_Clean')
@@ -155,8 +174,10 @@ def stump(label, species, diameter, height, lobes, flare, old):
             for j in range(3):
                 cushions.append((hollow + (j-1)*.19, rng.uniform(.03, .127),
                                  rng.uniform(45, 99), rng.uniform(.025, .049), rng.uniform(.57, 1.16)))
-    grain(name, species, old, seed, phase)
     bark_map(label, species, old, seed, height, roots, cushions, phase)
+    if OAK_BARK_ONLY:
+        return
+    grain(name, species, old, seed, phase)
     vertices, faces, maps, slots = [], [], [], []
     angles = [tau*i/N for i in range(N)]
     ridges = [rng.uniform(-1, 1)*[.032, .077, .008][species] for _ in angles]
@@ -228,6 +249,8 @@ def stump(label, species, diameter, height, lobes, flare, old):
     print(name, 'triangles', len(mesh.loop_triangles), 'cushions', len(cushions), 'closed')
 
 
+# Append -- --oak-bark-only to leave all FBX and cut-face bytes untouched.
+OAK_BARK_ONLY = '--oak-bark-only' in sys.argv
 for aged in (False, True):
     stump('Sitka', 0, .30, .32 if aged else .31, 6 if aged else 5, .61, aged)
     stump('Oak', 1, .34, .32 if aged else .35, 4 if aged else 5, 1.21, aged)
