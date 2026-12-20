@@ -329,8 +329,8 @@ string[] saplingKeys = ["id", "species", "xM", "zM", "heightM", "hasShelter", "s
 static JsonNode[] Saplings(JsonNode rack) => rack["plantedSaplings"]!.AsArray().OfType<JsonNode>().ToArray();
 void Shape(JsonNode rack, string label)
 {
-    Check(rack.AsObject().Select(p => p.Key).SequenceEqual(rackKeys), label + " rack keys in order");
-    Check(Trees(rack).All(t => t.AsObject().Select(p => p.Key).SequenceEqual(treeKeys)), label + " tree keys in order");
+    Check(rack.AsObject().Select(p => p.Key).SequenceEqual(rackKeys.Concat(LiveMarkingTests.AddedRackKeys)), label + " rack keys in order");
+    Check(Trees(rack).All(t => t.AsObject().Select(p => p.Key).SequenceEqual(treeKeys.Concat(LiveMarkingTests.AddedTreeKeys))), label + " tree keys in order");
     Check(Saplings(rack).All(t => t.AsObject().Select(p => p.Key).SequenceEqual(saplingKeys)), label + " sapling keys in order");
 }
 static JsonNode WithoutSaplings(JsonNode rack)
@@ -458,6 +458,7 @@ for (int year = 1; year <= 25; year++)
     Codes(await Propose(Mark(dead.First(), "PendingFell")), "WorkTreeNotLive");
     await h.Call(release, new { leaseId });
     Console.WriteLine($"PASS buffer boundary, {dead.Count} standing and {wood.Length - dead.Count} fallen at year {year}");
+    using (var liveHarness = new Harness()) await LiveMarkingTests.Run(liveHarness);
     Console.WriteLine($"PASS {h.Checks} checks");
     return;
 }

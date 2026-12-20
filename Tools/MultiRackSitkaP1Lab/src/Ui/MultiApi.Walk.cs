@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using SitkaP1.Core;
 
@@ -8,15 +9,21 @@ internal sealed partial class PlayerApi
     // One session-local handoff. Its public identity fences delayed cancels and is never a lease credential.
     // Access only under multiHost.SyncLock. A plain lock has no registered rack.
     private Walk? walk;
-    private sealed record WalkRequest(int RackIndex, MultiAreaFence Fence);
+    // walkKind, mode and objective are the optional contract-2 members. A request without all three is a legacy walk.
+    private sealed record WalkRequest(int RackIndex, MultiAreaFence Fence, string? WalkKind = null, string? Mode = null,
+        JsonElement Objective = default);
     private sealed record CancelWalkRequest(Guid WalkId);
     private sealed record MarkChange(string TreeId, string? Before, string? After);
 
-    private sealed class Walk(int? rackIndex, MultiAreaFence? fence = null)
+    private sealed class Walk(int? rackIndex, MultiAreaFence? fence = null, LiveWalkSettings? live = null)
     {
         public MultiAreaFence? Fence { get; } = fence;
         public Guid Id { get; } = Guid.NewGuid();
         public string State { get; set; } = "opening";
+        public int? RackIndex { get; } = rackIndex;
+        // Null for a legacy walk (contract 1). A live walk always has a mode of "mark" or "observe".
+        public LiveWalkSettings? Live { get; } = live;
+        public LiveRequestCache Requests { get; } = new();
         private readonly Dictionary<string, MarkChange> changes = new(StringComparer.Ordinal);
 
         public void Record(string treeId, string? before, string mark)
@@ -28,11 +35,27 @@ internal sealed partial class PlayerApi
             else changes[treeId] = new(treeId, before, after);
         }
 
-        public object Reply() => new
+        public object Progress() => LiveProgress(changes.Values, Live?.Objective);
+
+        public object Reply()
         {
-            walkId = Id, state = State, rackIndex, bufferM = 25,
-            changes = State is "walking" or "opening" ? [] : changes.Values.ToArray(),
-        };
+            if (Live is null)
+                return new
+                {
+                    walkId = Id, state = State, rackIndex = RackIndex, bufferM = 25,
+                    changes = State is "walking" or "opening" ? [] : changes.Values.ToArray(),
+                };
+            // Contract 2 reports the net changes while the walk is still open, so the page can show live progress.
+            var reply = new Dictionary<string, object?>
+            {
+                ["walkId"] = Id, ["state"] = State, ["rackIndex"] = RackIndex, ["bufferM"] = 25,
+                ["walkKind"] = Live.WalkKind, ["mode"] = Live.Mode, ["objective"] = Live.Objective,
+            };
+            if (Live.Notice is not null) reply["notice"] = Live.Notice;
+            reply["changes"] = changes.Values.ToArray();
+            reply["progress"] = Progress();
+            return reply;
+        }
     }
 
     // Registration does not hold a lease. Another page could have replaced the woodland before launch.
@@ -59,6 +82,11 @@ internal sealed partial class PlayerApi
     {
         var request = await ReadMultiRequestAsync<WalkRequest>(context, [.. MultiFenceMembers, "rackIndex"]);
         if (request is null) return;
+        if (LiveWalkRequestProblem(request) is { } problem)
+        {
+            await WriteErrorAsync(context, 400, "BadRequest", problem + "; nothing changed");
+            return;
+        }
         await BridgeWriteAsync(context, () =>
         {
             int left = RemainingSecondsLocked();
@@ -70,7 +98,9 @@ internal sealed partial class PlayerApi
             if (ValidateFenceNotice(request.Fence, view) is { } refusal) return refusal;
             if (request.RackIndex < 0 || request.RackIndex >= view.Areas.Count)
                 return new Notice("UnknownRack", "Choose a rack in the current woodland.");
-            walk = new Walk(request.RackIndex, request.Fence);
+            var live = LiveWalkSettingsFor(request, view.Approved is not null);
+            if (live is Notice intro) return intro;
+            walk = new Walk(request.RackIndex, request.Fence, (LiveWalkSettings?)live);
             return walk.Reply();
         });
     }
