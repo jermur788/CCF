@@ -161,15 +161,12 @@ internal sealed partial class PlayerApi
         return request.RequestId is { } requestId ? walk.Requests.Replay(requestId, bodyHash!) : null;
     }
 
-    // A live walk marks only the stems its rack snapshot shows: the walk's rack and its 25 m edge buffer.
-    // A legacy walk keeps accepting any exact tree ID in the woodland, as before.
-    private bool OutsideLiveWalk(MultiAreaSessionView view, MultiAreaAreaView area, string treeId)
-    {
-        if (walk?.Live is null || walk.RackIndex is not int rack) return false;
-        if (view.Areas[rack].AreaId == area.AreaId) return false;
-        var tree = area.Trees.First(t => t.TreeId == treeId);
-        return !WithinBuffer(tree, view.Areas[rack].Polygon, 25);
-    }
+    // A live walk changes only trees of its own registered rack. Buffer stems from a neighbouring rack stay visible in the
+    // snapshot but are refused, so another rack can never be edited or fill this rack's objective. This covers every mark,
+    // Clear included, and contract-1 batches sent while the live walk holds the lease. A legacy walk keeps accepting any
+    // exact tree ID in the woodland, as before.
+    private bool OutsideLiveWalkRack(MultiAreaSessionView view, MultiAreaAreaView area) =>
+        walk?.Live is not null && walk.RackIndex is int rack && view.Areas[rack].AreaId != area.AreaId;
 
     // The engine's resulting marks for one tree, so the 3D view never infers them. Null for an unknown tree ID.
     private static object? TreeMarksOf(MultiAreaSessionView view, string treeId)

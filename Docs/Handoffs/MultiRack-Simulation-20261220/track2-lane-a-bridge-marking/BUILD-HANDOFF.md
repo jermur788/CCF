@@ -70,9 +70,11 @@ does.
   6. Items go to the existing engine commands, as before.
 - Only completed (200) replies are cached. A walk keeps at most 64 entries, first in first out. The cache lives in the
   `Walk` object and is never saved.
-- **Live-walk rack scope:** in a live walk, a tree outside the walk's rack and its 25 m buffer is refused per item with
-  `UnknownTreeId` and changes nothing. A visible buffer stem can still be marked, as Unity allows today. A legacy walk still
-  accepts any exact tree ID in the woodland.
+- **Live-walk rack scope (repaired, see "Repair round"):** in a live walk, every item must name a tree of the walk's own
+  registered rack. Any other tree, including buffer stems that the snapshot still shows, is refused per item with
+  `UnknownTreeId` and "This tree is outside this rack. You can only mark trees in the rack you are walking.". This
+  applies to every mark, Clear included, and to contract-1-shaped batches sent while a live walk holds the lease. A
+  legacy walk still accepts any exact tree ID in the woodland.
 - **`rivalOf`:** an accepted `PendingFell` is recorded in the Work Plan as "Competitor of Rack N · Tree M (marked in 3D)"
   only if the engine ranks it among the top five competitors of the `rivalOf` tree. Otherwise the reason stays "Proposed in
   the 3D view.". `rivalOf` never refuses.
@@ -168,13 +170,16 @@ tests, Phase1.Save.Tests, selftest and the 2D gate.
 
 There are no route, JSON shape or code deviations. These choices fill gaps that the spec leaves open:
 
-1. **Out-of-rack refusal (owner packet requirement; not in the spec).** The refusal uses the existing code
-   `UnknownTreeId`, with the reason "This tree is outside the rack you are walking and its 25 m edge buffer.". I did not
-   add a new code because that would change the contract. The scope is the walk's rack plus the walk's 25 m buffer, which
-   is exactly the stem set the walk's default snapshot shows. Unity can mark buffer stems today, so live walks keep that
-   behaviour. It applies to live walks only, so legacy walks keep their old "anywhere in the woodland" rule. Spec 03's toast
-   for `UnknownTreeId` reads "Only living trees in this woodland can be marked.". That is acceptable, because Unity cannot
-   aim at a stem that is not in its snapshot.
+1. **Out-of-rack refusal (owner packet requirement; not in the spec). Revised in the repair round.** The refusal uses
+   the existing code `UnknownTreeId`, with the reason "This tree is outside this rack. You can only mark trees in the rack
+   you are walking.". I did not add a new code because that would change the contract. The scope is now **the walk's
+   registered rack only**. Buffer stems from a neighbouring rack stay visible in the snapshot but are refused, so marks in
+   another rack can never edit that rack or fill the Rack 1 objective (Decision 4). The first build allowed buffer
+   stems, and the review found this lets Rack 2 complete the Rack 1 objective (B1). It applies to live walks only, so
+   legacy walks keep their old "anywhere in the woodland" rule. Lane C note: Unity should not offer marking on a stem
+   whose snapshot entry has `inBuffer: true` during a live walk. If it does, the server refuses the press, and Spec 03's
+   `UnknownTreeId` toast ("Only living trees in this woodland can be marked.") would be inaccurate wording there, so
+   Lane C may prefer the server `reason`.
 2. **A rack walk without `mode`, or any walk with only an objective, is observe.** This fails closed, following Spec 02
    §2: "mark when the page asks for it … else observe". A request is legacy only when it has none of the three new members.
 3. **`walk.mode`/`walk.walkKind` are null for a legacy or plain-lease walk.** No new mode value was invented.
@@ -196,3 +201,65 @@ There are no route, JSON shape or code deviations. These choices fill gaps that 
 - Runtime latency of live presses (Spec 02 LM-4) was not measured. That belongs to the Lane C gate.
 - Spec 04's `node tests/quick-mark/quick-mark-api.mjs`, `node --test tests/walk-rack/walk.test.mjs` and the 2D gate were
   not run, because the task packet said to skip them.
+
+## Repair round (review `ead0d0b4`, NEEDS CHANGES: B1, B2)
+
+Repaired on top of `b6e77259`. The fence and acceptance commands are the same as the original brief. The repair
+changed three source and test files: `src/Ui/MultiApi.UnityBridge.Live.cs`, `src/Ui/MultiApi.UnityBridge.cs` and
+`tests/UnityBridge.Tests/LiveMarkingTests.cs`. It also updated `tests/UnityBridge.Tests/README.md`, this handoff and
+the routing ledger.
+
+### B1 — Rack 2 marks could complete the Rack 1 objective
+
+- **Cause:** `OutsideLiveWalk` accepted stems from another rack inside the 25 m buffer. On the Scenario 1 starter, that
+  buffer covers every living Rack 2 stem.
+- **Fix:** `OutsideLiveWalkRack` (`MultiApi.UnityBridge.Live.cs`) refuses any tree whose area is not the walk's
+  registered rack, whenever the walk is live.
+  - The check sits in `ApplyProposalsLocked`, before any engine command. A refused item therefore makes no engine call,
+    bumps no fence or revision, records no walk change and adds no progress.
+  - Because it runs per item, it also covers Clear and contract-1-shaped batches sent while the live walk holds the
+    lease.
+  - Legacy registrations are untouched.
+- **Tests:**
+  - The old "buffer stem can be marked" assertion in the main walk is replaced by a refusal assertion that checks the
+    code and the unchanged `tree`.
+  - New `CheckRackScope` follows the reviewer's repro. On a fresh harness it sets up `woodland/new`
+    `scenario-1-replica` (Economy off) and checks that every living Rack 2 stem is in Rack 1's buffer.
+  - It then registers rack 0 with `walkKind: "rack"`, `mode: "mark"` and the `s1-walk-mark` objective, and sends
+    Rack 2 Crop, Habitat, two Pending Fells and a Clear (that stem already had a Crop mark from Management). Each is
+    refused with `UnknownTreeId` and "outside this rack", with an unchanged fence and zero progress.
+  - The same five presses as one contract-1 batch are all refused.
+  - Afterwards these are all unchanged: the Rack 2 marks in the snapshot, the session fence, `GET walk` changes (empty)
+    and progress (0 · 0 · 0, not complete). The Management Crop mark remains.
+  - Controls: a Rack 1 stem is accepted in the same walk, and a legacy walk still accepts a Rack 2 buffer stem.
+- **Reproduced on `b6e77259`'s server code:** the new tests were built against the unchanged server. The main walk
+  failed at `buffer stem of another rack refused in a live walk`. With the scope test run first, it failed at
+  `Rack 2 CropTree refused in a Rack 1 walk`. For this run only, one message substring was loosened, because the reason
+  text also changed. That loosening was then restored.
+- **Fixed:** after the change, every section passes (below).
+
+### B2 — the request-reuse test could pass while the server ignored proposal contents
+
+- **Fix (tests only):** I kept the existing case and added a same-fence conflict after the first replay. It sends the
+  same `requestId`, walk, lease, the first press's original fence (`Previous(firstPress)`) and the same tree, and
+  changes **only the mark** (HabitatTree → CropTree). It asserts:
+  - 409 `RequestIdReused`;
+  - an unchanged current fence;
+  - the tree still Habitat and not Crop;
+  - that replaying the original request afterwards still returns the byte-identical reply with an unchanged fence.
+- **Reproduced and caught:** I injected the reviewer's fault (`RequestHash` serialising
+  `request with { Proposals = [] }`). The suite then failed at the new check (`LiveMarkingTests.cs` line 232:
+  `unity-bridge/proposals expected 409, got 200`). The fault was reverted: a grep confirms the injected text is gone, and
+  the clean build passes.
+
+### Counts and commands after the repair (rerun after the last commit)
+
+| | Checks |
+|---|---|
+| Stump species (old) | 65 |
+| Main bridge suite (old) | 809 |
+| Live marking (new) | 1,778 (was 1,762: net +16 from the `CheckRackScope` and B2 checks, after the buffer-acceptance check became a refusal check) |
+| **Total** | **2,652** |
+
+All three Release builds: 0 warnings, 0 errors. `dotnet run --no-build -c Release --project tests/UnityBridge.Tests`
+exits 0 and prints every section as PASS. Core was not touched.

@@ -212,15 +212,15 @@ static class LiveMarkingTests
         Check(ProgressIs(netZero["progress"]!, 1, 1, 1, false) &&
             Items(await WalkNow(), "changes").All(c => Id(c) != Id(other)), "marking then clearing counts 0");
 
-        // Unknown, out-of-rack and buffer trees. A visible buffer stem can still be marked, as before.
+        // Unknown and out-of-rack trees. A live walk marks only its own rack: buffer stems are shown but refused.
         var unknown = Only(await Live([Mark("no-such-tree", "CropTree")]));
         Check((string?)unknown["code"] == "UnknownTreeId" && unknown["tree"] is null, "unknown ID refused");
         var far = Only(await Live([Mark(Id(outside), "HabitatTree")]));
-        Check((string?)far["code"] == "UnknownTreeId" && far["reason"]!.ToString().Contains("outside the rack") &&
+        Check((string?)far["code"] == "UnknownTreeId" && far["reason"]!.ToString().Contains("outside this rack") &&
             MarksAre(far["tree"], false, false, false), "tree outside the walk's rack and buffer refused");
         var edge = Only(await Live([Mark(Id(buffered), "CropTree")]));
-        Check((bool)edge["accepted"]!, "buffer stem shown in the walk can be marked");
-        await Live([Mark(Id(buffered), "ClearMark")]);
+        Check(!(bool)edge["accepted"]! && (string?)edge["code"] == "UnknownTreeId" &&
+            MarksAre(edge["tree"], false, false, false), "buffer stem of another rack refused in a live walk");
 
         // Idempotent replay: the same requestId and body returns the identical reply, applied once, even after the fence moved.
         var firstPress = await Live([Mark(Id(other), "HabitatTree")], "press-1");
@@ -228,6 +228,16 @@ static class LiveMarkingTests
         var replay = await h.Call(Submit, new { requestId = "press-1", walkId, leaseId, fence = Previous(firstPress), proposals = new[] { Mark(Id(other), "HabitatTree") } });
         Check(replay.ToJsonString() == firstPress.ToJsonString() && JsonNode.DeepEquals(Fence(await View()), fenceAfter),
             "replay returns the identical reply and applies once");
+        // Same requestId, same fence, same tree, only the mark differs: a conflict, never the cached Habitat reply.
+        var sameFence = await h.Call(Submit, new { requestId = "press-1", walkId, leaseId, fence = Previous(firstPress),
+            proposals = new[] { Mark(Id(other), "CropTree") } }, 409);
+        var otherNow = Items(await h.Call(Snapshot + "0"), "trees").Single(t => Id(t) == Id(other));
+        Check(Code(sameFence) == "RequestIdReused" && JsonNode.DeepEquals(Fence(await View()), fenceAfter) &&
+            (bool)otherNow["habitatTree"]! && !(bool)otherNow["cropTree"]!, "same-fence reuse with a different mark → 409, nothing changed");
+        var replayAfterConflict = await h.Call(Submit, new { requestId = "press-1", walkId, leaseId, fence = Previous(firstPress),
+            proposals = new[] { Mark(Id(other), "HabitatTree") } });
+        Check(replayAfterConflict.ToJsonString() == firstPress.ToJsonString() && JsonNode.DeepEquals(Fence(await View()), fenceAfter),
+            "original request still replays identically after a conflict");
         await Live([Mark(Id(other), "ClearMark")], "press-2");
         var lateReplay = await h.Call(Submit, new { requestId = "press-1", walkId, leaseId, fence = Previous(firstPress), proposals = new[] { Mark(Id(other), "HabitatTree") } });
         Check(lateReplay.ToJsonString() == firstPress.ToJsonString() && !(bool)Items(await h.Call(Snapshot + "0"), "trees")
@@ -343,6 +353,7 @@ static class LiveMarkingTests
         Check(JsonNode.DeepEquals(Fence(await View()), fence), "dead-stem refusals changed nothing");
         await CheckFormParity(h, "after Execute");
 
+        await CheckRackScope(h);
         await CheckSaveBytes(h);
         Console.WriteLine($"PASS live 3D marking contract 2: modes, live proposals, replay cache, form, competitors and save bytes ({h.Checks - before} checks)");
     }
@@ -413,6 +424,80 @@ static class LiveMarkingTests
                     ranked.All(r => Keys(r).SequenceEqual(["treeId", "rank"])), $"rivalsOf {cropId} equals the competition report {when}");
             }
         }
+    }
+
+    // Scenario 1 starter: every living Rack 2 stem lies in Rack 1's 25 m buffer. A live Rack 1 walk must refuse all of them
+    // (marks, Fells, Clear and contract-1 batches alike), so Rack 2 can never edit the woodland or fill the Rack 1 objective.
+    // A legacy walk keeps accepting them, as before.
+    private static async Task CheckRackScope(Harness reference)
+    {
+        using var h = new Harness();
+        var fence = Fence((await h.Call("multi/view"))["view"]!);
+        fence = Fence((await h.Call("multi/woodland/new", new
+        {
+            fence, choice = "scenario-1-replica", economyEnabled = false, confirmDiscardUnsaved = true,
+        }))["view"]!);
+        var start = await h.Call(Snapshot + "0");
+        var rack2 = Items(start, "trees").Where(t => (bool)t["inBuffer"]! && (int)t["rackIndex"]! == 1 && (bool)t["isLiving"]! &&
+            !(bool)t["cropTree"]! && !(bool)t["habitatTree"]! && !(bool)t["pendingFell"]!).Select(Id).Take(5).ToArray();
+        var rack2Living = Items(await h.Call(Snapshot + "1&bufferM=0"), "trees").Where(t => (bool)t["isLiving"]!).Select(Id).ToArray();
+        var shown = Items(start, "trees").Select(Id).ToHashSet();
+        reference.Check(rack2.Length == 5 && rack2Living.All(shown.Contains), "starter: all living Rack 2 stems are in Rack 1's buffer");
+        string areaB = (await h.Call(Snapshot + "1"))["rack"]!["areaId"]!.ToString();
+        // One Rack 2 stem already carries a Crop mark from Management, so Clear has something it must not remove.
+        fence = Fence((await h.Call("multi/crop/mark", new { fence, areaId = areaB, treeId = rack2[4] }))["view"]!);
+
+        var objective = JsonNode.Parse("""
+            {"id":"s1-walk-mark","title":"Mark Rack 1 at Eye Level",
+             "targets":{"CropTree":1,"HabitatTree":1,"PendingFell":2},"completeAt":{"CropTree":1,"HabitatTree":1,"PendingFell":2}}
+            """)!;
+        var opened = await h.Call(WalkPath, new { rackIndex = 0, fence, walkKind = "rack", mode = "mark", objective });
+        string leaseId = (await h.Call(Acquire, new { }))["leaseId"]!.ToString();
+        var walkId = opened["walkId"];
+        var marksBefore = await h.Call(Snapshot + "1&bufferM=0");
+        int n = 0;
+        var presses = new (string Tree, string Mark)[]
+        {
+            (rack2[0], "CropTree"), (rack2[1], "HabitatTree"), (rack2[2], "PendingFell"), (rack2[3], "PendingFell"),
+            (rack2[4], "ClearMark"),
+        };
+        foreach (var (treeId, mark) in presses)
+        {
+            var reply = await h.Call(Submit, new { requestId = "scope-" + n++, walkId, leaseId, fence, proposals = new[] { Mark(treeId, mark) } });
+            var result = Items(reply, "results").Single();
+            reference.Check((int)reply["accepted"]! == 0 && (string?)result["code"] == "UnknownTreeId" &&
+                result["reason"]!.ToString().Contains("outside this rack") &&
+                JsonNode.DeepEquals(reply["fence"], fence) && ProgressIs(reply["progress"]!, 0, 0, 0, false),
+                $"Rack 2 {mark} refused in a Rack 1 walk");
+        }
+        var legacyShaped = await h.Call(Submit, new { leaseId, fence, proposals = presses.Select(p => Mark(p.Tree, p.Mark)).ToArray() });
+        reference.Check((int)legacyShaped["accepted"]! == 0 &&
+            Items(legacyShaped, "results").All(r => (string?)r["code"] == "UnknownTreeId") &&
+            JsonNode.DeepEquals(legacyShaped["fence"], fence), "contract-1 batch during a live walk refused for Rack 2");
+        var walkNow = await h.Call(WalkPath);
+        var marksAfter = await h.Call(Snapshot + "1&bufferM=0");
+        reference.Check(JsonNode.DeepEquals(Fence((await h.Call("multi/view"))["view"]!), fence) &&
+            JsonNode.DeepEquals(marksAfter["trees"], marksBefore["trees"]) &&
+            (bool)Items(marksAfter, "trees").Single(t => Id(t) == rack2[4])["cropTree"]! &&
+            Items(walkNow, "changes").Length == 0 && ProgressIs(walkNow["progress"]!, 0, 0, 0, false),
+            "refused Rack 2 presses changed no marks, fence, changes or progress");
+
+        // Control: a Rack 1 stem is accepted in the same walk, so the refusals are about the rack, not the walk.
+        var rack1 = Items(start, "trees").First(t => !(bool)t["inBuffer"]! && (bool)t["isLiving"]! && !(bool)t["cropTree"]! &&
+            !(bool)t["habitatTree"]! && !(bool)t["pendingFell"]!);
+        var accepted = await h.Call(Submit, new { requestId = "scope-rack1", walkId, leaseId, fence, proposals = new[] { Mark(Id(rack1), "CropTree") } });
+        reference.Check((int)accepted["accepted"]! == 1 && ProgressIs(accepted["progress"]!, 1, 0, 0, false), "Rack 1 stem accepted");
+        fence = (await h.Call(Submit, new { requestId = "scope-rack1-clear", walkId, leaseId, fence = accepted["fence"],
+            proposals = new[] { Mark(Id(rack1), "ClearMark") } }))["fence"]!;
+        await h.Call(Release, new { leaseId });
+
+        // A legacy registration keeps its old rule: any exact tree ID in the woodland.
+        await h.Call(WalkPath, new { rackIndex = 0, fence });
+        leaseId = (await h.Call(Acquire, new { }))["leaseId"]!.ToString();
+        var legacy = await h.Call(Submit, new { leaseId, fence, proposals = new[] { Mark(rack2[0], "CropTree") } });
+        reference.Check((int)legacy["accepted"]! == 1, "legacy walk still accepts a Rack 2 buffer stem");
+        await h.Call(Submit, new { leaseId, fence = legacy["fence"], proposals = new[] { Mark(rack2[0], "ClearMark") } });
+        await h.Call(Release, new { leaseId });
     }
 
     // The same woodland reached through a live 3D walk and through the 2D page must save to the same bytes. Each path makes

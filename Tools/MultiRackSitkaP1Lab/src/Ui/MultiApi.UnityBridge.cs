@@ -388,8 +388,8 @@ internal sealed partial class PlayerApi
                     throw new P1Refusal("WorkPlanAlreadyApproved", "Cancel the approved Work Plan before editing.");
                 if (area is null)
                     throw new P1Refusal("UnknownTreeId", "No tree with this ID exists in the current woodland.");
-                if (OutsideLiveWalk(view, area, id))
-                    throw new P1Refusal("UnknownTreeId", "This tree is outside the rack you are walking and its 25 m edge buffer.");
+                if (OutsideLiveWalkRack(view, area))
+                    throw new P1Refusal("UnknownTreeId", "This tree is outside this rack. You can only mark trees in the rack you are walking.");
 
                 bool crop = area.CropTreeIds.Contains(id);
                 bool habitat = area.HabitatTreeIds.Contains(id);

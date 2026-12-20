@@ -105,8 +105,9 @@ Checks: `LiveMarkingTests.cs`. Spec: `specs/interactive-3d-marking-tutorial-v1/0
   every proposal with 409 `WalkObserveOnly` and changes nothing. The last 64 successful replies of a
   walk are kept by `requestId`: the same request returns the identical reply (200, applied once, even
   after the fence moved); the same `requestId` with a different body gives 409 `RequestIdReused`.
-  In a live walk a tree outside the walk's rack and its 25 m buffer is refused per item
-  (`UnknownTreeId`). A `PendingFell` whose `rivalOf` Crop Tree ranks it in its top five is recorded as
+  In a live walk every item (Clear and contract-1 batches included) must name a tree of the walk's
+  own rack; any other tree, buffer stems shown in the snapshot included, is refused per item
+  (`UnknownTreeId`) and changes nothing. A legacy walk still accepts any tree in the woodland. A `PendingFell` whose `rivalOf` Crop Tree ranks it in its top five is recorded as
   "Competitor of Rack N · Tree M (marked in 3D)". Every reply adds `progress` (net changes by
   resulting mark) and each result adds `tree` (the engine's resulting marks; null for an unknown ID).
   `requestId` is echoed first when sent.
