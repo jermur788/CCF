@@ -81,6 +81,36 @@ async function bridge(page) {
   HabitatTree marks took 15,509 bytes on MA-1 mixed. Measure the encoded body including the fence.
   Split larger sets under one lease and use each reply's fence for the next batch.
 
+## Contract 2: live 3D marking (additive)
+
+Every member below is optional. A request without them behaves exactly as contract 1 above.
+Checks: `LiveMarkingTests.cs`. Spec: `specs/interactive-3d-marking-tutorial-v1/02-…` §2–§3.
+
+- **GET status** adds `liveMarking: true` and `contract: 2`.
+- **POST walk** accepts `walkKind` (`intro`|`rack`), `mode` (`mark`|`observe`) and `objective`
+  (`id`, `title` 1–120 characters; optional `targets`/`completeAt` counts of `CropTree`,
+  `HabitatTree`, `PendingFell`, 0–20; at most 2 KiB; echoed verbatim). With none of them the walk is
+  legacy. `intro` + `mark` is refused with 409 `WalkIntroObserveOnly`. A walk marks only when it asks
+  for `mark`, is not `intro` and the Work Plan is not approved; an approved plan gives `mode: "observe"`
+  and a `notice`. Otherwise the mode is `observe`. A live walk's reply and **GET walk** add `walkKind`,
+  `mode`, `objective`, `progress` and list net `changes` while the walk is open.
+- **GET rack-snapshot** appends `observeOnly`, `walk` (`walkId`, `mode`, `walkKind`; `mode` and
+  `walkKind` are null for a legacy walk; null with no opening or walking walk), `objective`,
+  `progress` and `rivalsOf` after `stumps`, and `form` (`timberQualityClass`, `crownVigor`,
+  `defectNote`) and `candidate` (`crop`, `habitat`) after `approvedFell` on each tree (null for a snag).
+  They are the Tree tab's values. `rivalsOf` maps each living Crop Tree of the selected rack to the
+  engine's ranked top-five competitors (`treeId`, `rank`), as in `api/multi/competition`.
+- **POST proposals** accepts `requestId` (1–64 characters), `walkId` and per-item `rivalOf`.
+  A `walkId` that is not the current walking walk gives 409 `WalkChanged`. An observe walk refuses
+  every proposal with 409 `WalkObserveOnly` and changes nothing. The last 64 successful replies of a
+  walk are kept by `requestId`: the same request returns the identical reply (200, applied once, even
+  after the fence moved); the same `requestId` with a different body gives 409 `RequestIdReused`.
+  In a live walk a tree outside the walk's rack and its 25 m buffer is refused per item
+  (`UnknownTreeId`). A `PendingFell` whose `rivalOf` Crop Tree ranks it in its top five is recorded as
+  "Competitor of Rack N · Tree M (marked in 3D)". Every reply adds `progress` (net changes by
+  resulting mark) and each result adds `tree` (the engine's resulting marks; null for an unknown ID).
+  `requestId` is echoed first when sent.
+
 ## Verification
 
 From the lab folder with a temporary DOTNET_ROOT exposing only SDK 8.0.133 and the verified P0 reference, run
