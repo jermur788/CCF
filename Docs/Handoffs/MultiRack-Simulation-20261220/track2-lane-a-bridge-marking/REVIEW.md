@@ -58,3 +58,45 @@ Keep the existing case and add a same-fence conflict using `Previous(firstPress)
 - The save comparison uses equally revised woodlands after six equivalent commands through each route. This is a valid comparison because the frozen codec serializes the plan revision. A zero-command baseline would carry a different revision. The comparison passed and no save implementation changed.
 
 INTEGRATION DECISION: NEEDS CHANGES
+
+## Delta re-review of 165f954a
+
+- Independent reviewer — GPT-6.3 Astra, high effort, standard speed, assigned by the review packet.
+- Reviewed `feat/multi-2d-bridge-live-marking-20261220` at `165f954a205235ce3ee36db923bf5222bab3f83e` against `b6e772598985ad465ba4c696385d51860ac48480`. Original base `02c216702dbe790448923e3175a1f4c7c76c9d98`.
+- G2/G3 delta conformance passed for B1, B2 and related regressions. I used Spec 02, Spec 04 Lane A and the owner decisions at `074ee59f70b71f2c74ba09d54309762ad56c6a00` plus the packet's rack restriction. Both blockers are resolved. No new findings.
+
+### B1 resolved — live edits stay in the registered rack
+
+`src/Ui/MultiApi.UnityBridge.Live.cs:168-169` compares the owning area ID with the registered rack's area ID. Registration checks the index in `src/Ui/MultiApi.Walk.cs:99-104`. In `src/Ui/MultiApi.UnityBridge.cs:378-426` the guard runs for each item before the engine command switch and before recording a walk change. It covers Clear and both proposal shapes. Snapshot buffer distance plays no part in this decision.
+
+I repeated the original Scenario 1 repro above on a fresh starter with Economy off, revision 0 and the 1/1/2 objective. All four single presses on `MA-B-0001` through `MA-B-0004` returned `UnknownTreeId` with the outside-rack reason. After each press the complete fence and snapshot trees were unchanged, revision stayed 0, changes were empty and progress was 0/0/0, incomplete.
+
+- All 126 living Rack 2 stems were visible and refused. All 126 living Rack 1 stems accepted Crop and Clear, restoring the original tree state. No starter stem in Rack 1 lay exactly on its polygon. The closest was `MA-A-0117` at 0.75 m. At the exact Rack 2 display buffer limit for `MA-A-0046` (3.2789993286132812 m), it was visible, disappeared when the buffer shrank by 0.000001 m, and was refused in a Rack 2 walk and accepted in Rack 1.
+- A legacy Rack 1 registration allowed Rack 2 Crop, Habitat, Pending Fell and Clear. Changes stayed hidden while walking. With those first three marks present, a live Rack 1 walk refused all three clears in both live and legacy-shaped batches.
+- In both shapes, interleaving five invalid items with four valid Rack 1 items advanced the revision by exactly four. Only the four Rack 1 IDs appeared in changes, with progress 1/1/2, complete. Mixed undo accepted four clears and refused three other-rack items. Net changes and progress returned to zero. Rack 2 marks and pending orders stayed intact throughout.
+- Identical refused, accepted and mixed requests replayed unchanged. Switching only the tree across racks under the same ID and original fence gave 409 `RequestIdReused` in both directions. Each original reply remained replayable, including a refusal after the fence moved. A new Rack 2 walk rejected the obsolete request with `WalkChanged` and could reuse the ID to clear its own tree.
+
+### B2 resolved — the test detects ignored proposal contents
+
+At `tests/UnityBridge.Tests/LiveMarkingTests.cs:225-240` the conflict uses the first press's original fence, walk, lease, request ID and tree. Only Habitat changes to Crop. The test checks 409 `RequestIdReused`, the unchanged fence and Habitat mark, then identical replay of the original request.
+
+In an isolated copy I changed only the input to serialization in `src/Ui/MultiApi.UnityBridge.Live.cs:147` to `request with { Proposals = [] }`. The unmodified suite failed at line 232 with `unity-bridge/proposals expected 409, got 200`. The real code passed the same test and full suite.
+
+### Commands and results
+
+I ran `git fetch origin`, read the first review at `ead0d0b4` and the repair handoff with `git show`, and used a separate detached checkout at the exact reviewed SHA. Both `git diff --check` and `git diff --name-only` against each base passed inspection. The six-file delta and eight-file full change stayed inside the packet fence. No Core or save changes.
+
+From `Tools/MultiRackSitkaP1Lab` with SDK 8.0.134, the ignored reference DLL passed `sha256sum -c` for `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`.
+
+| Command | Result |
+| --- | --- |
+| Fault copy only — `dotnet build tests/UnityBridge.Tests/UnityBridge.Tests.csproj -c Release` then `dotnet run --no-build -c Release --project tests/UnityBridge.Tests` | Build clean. Expected test failure, exit 134 at the new same-fence check. |
+| `dotnet build MultiRackSitkaP1Lab.sln -c Release` | 0 warnings, 0 errors |
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | 0 warnings, 0 errors |
+| `dotnet build tests/UnityBridge.Tests/UnityBridge.Tests.csproj -c Release` | 0 warnings, 0 errors |
+| `dotnet run --no-build -c Release --project tests/UnityBridge.Tests` | Exit 0. Stump 65, main 809, live marking 1,778. Total 2,652. |
+| `dotnet run -c Release --project <probe>/Review.csproj` | Exit 0. Disposable external probe using the existing Harness and real in-process PlayerApi passed the B1 cases above. |
+
+The tests used disposable data and loopback port 0. The reviewed checkout stayed clean. Browser, Node, Unity, Phase1.Save.Tests and the 2D gate were excluded by the packet. Integration into `integration/2d-sim` and post-integration verification remain separate.
+
+INTEGRATION DECISION: APPROVE
