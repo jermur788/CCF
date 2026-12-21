@@ -23,7 +23,7 @@ internal sealed class RackPaintMarks
     // The lowest band centre that still reads as a deliberate mark at eye level.
     internal const float ReadableMark = .9f;
     // Owner rule: a stem shorter than this carries no bark paint. The mark is
-    // still staged and shown in the hover bar; only the stroke is skipped.
+    // still confirmed and shown in the hover bar; only the stroke is skipped.
     internal const float MinimumMarkableStem = .8f;
     // The shortest pigment tile still drawn. A stem with less room on its
     // single-stem bark above the soil skips the stroke the same way.
@@ -204,10 +204,19 @@ internal sealed class RackPaintMarks
         }
     }
 
+    // Read each shared trunk mesh once during loading. A failed read is
+    // reported through the usual paint path if this tree is actually marked.
+    public void Warm(Transform root)
+    {
+        if (!SystemInfo.supportsAsyncGPUReadback) return;
+        try { Fit(null, root, 0, null, null); }
+        catch (Exception) { }
+    }
+
     public GameObject Apply(Transform root, float heightM, float dbhCm, string mark, Material template)
     {
         // Painting is optional. A failed model (including any of its LODs)
-        // must leave the walk and the staged mark intact.
+        // must leave the walk and the confirmed mark intact.
         if (heightM < MinimumMarkableStem)
             return Skip($"Stem is below the {MinimumMarkableStem:0.0} m minimum markable height.");
         GameObject paint = null;
@@ -265,6 +274,7 @@ internal sealed class RackPaintMarks
             if (!surfaces.TryGetValue(key, out var bark))
                 surfaces.Add(key, bark = new Bark(filter.sharedMesh, part, materials[part].name is
                     "BeechBark" or "OakBark" or "SessileOakP5Bark" or "BeechP5Bark"));
+            if (!paint) continue;
             var style = new MaterialPropertyBlock();
             wood.GetPropertyBlock(style);
             float fit = filter.name == "Trunk" ? style.GetVector("_TreeData").x : 1f;

@@ -181,10 +181,12 @@ internal sealed class RackStand
                 stem.fallback = stem.species != "sitka-spruce";
                 // A Sitka takes one of the eight workshop forms; any other species keeps the B10 interior model.
                 var spruce = stem.fallback ? WoodlandSpruce.Create(stem.id, stem.root)
-                    : RackSitkaForms.Create(stem.id, stem.root, habitat, crop, out stem.form);
+                    : RackSitkaForms.Create(stem.id, stem.root, habitat, crop,
+                        item.ContainsKey("sitkaVisualForm") ? Text(item, "sitkaVisualForm") : null, out stem.form);
                 spruce.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
             }
         }
+        if (stem.living && stem.mark == "" && !stem.buffer) marks.Warm(stem.root);
         Paint(stem, stem.mark);
         if (stems.Count <= 3 || stems.Count % 100 == 0)
             Debug.Log(FormattableString.Invariant($"CCF_RACK_SAMPLE n={stems.Count} {stem.species} position={stem.root.position:F3} height={trunk.height} dbh={trunk.radius * 200} radius={stem.radius}"));

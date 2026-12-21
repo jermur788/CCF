@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Display only. Choose once from the walk snapshot. Staged marks only change the band.
+// Display only. Choose once from the walk snapshot. Confirmed marks only change the band.
 internal static class RackSitkaForms
 {
     // Shares out of 100 among unmarked interior Sitkas. The last nine buckets
@@ -15,8 +15,16 @@ internal static class RackSitkaForms
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ClearCache() => prefabs.Clear();
 
-    static string Pick(string id, bool habitatTree, bool cropTree)
+    internal static string Pick(string id, bool habitatTree, bool cropTree, string visualForm)
     {
+        // Only a missing field means the older snapshot contract. Never load a
+        // resource path supplied by the bridge or infer a new form from paint.
+        if (visualForm != null)
+            return visualForm switch {
+                "CropInterior" or "CropInteriorB" or "CropReleased" or "Wolf" or
+                "Forked" or "ForkedB" or "BrokenTop" or "Habitat" => visualForm,
+                _ => throw new System.FormatException()
+            };
         if (habitatTree) return "Habitat";
         if (cropTree) return "CropInterior";
 
@@ -41,9 +49,9 @@ internal static class RackSitkaForms
         return "CropInterior";
     }
 
-    public static WoodlandSpruce Create(string id, Transform parent, bool habitatTree, bool cropTree, out string form)
+    public static WoodlandSpruce Create(string id, Transform parent, bool habitatTree, bool cropTree, string visualForm, out string form)
     {
-        form = Pick(id, habitatTree, cropTree);
+        form = Pick(id, habitatTree, cropTree, visualForm);
         if (!prefabs.TryGetValue(form, out WoodlandSpruce prefab))
         {
             prefab = Resources.Load<GameObject>("SitkaB11/Sitka" + form).GetComponent<WoodlandSpruce>();
