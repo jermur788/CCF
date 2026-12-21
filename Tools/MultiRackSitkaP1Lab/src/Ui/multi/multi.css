@@ -2797,6 +2797,8 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   display: flex; align-items: center; gap: .75rem; width: max-content; max-width: 100%;
   padding: .6rem .7rem .6rem 1rem; border-radius: 1rem; background: var(--panel); font-weight: 600;
 }
+#walk-result { white-space: pre-line; line-height: 1.45; font-size: .92rem; font-weight: 500; }
+#walk-result::first-line { color: var(--s2-butter); font-weight: 750; font-size: 1rem; }
 #walk-dismiss { flex: none; min-width: 2rem; padding: 0; border-radius: 50%; font-size: 1.2rem; }
 #walk-changes { padding: .65rem .85rem; border-left: 3px solid var(--s2-butter); background: var(--panel-2); }
 #walk-changes h3 { margin: 0; font-size: .95rem; }
