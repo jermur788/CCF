@@ -399,7 +399,7 @@ export async function drive(full, output = resolve(directory)) {
       failed++;
       console.error(`FAIL [${size}] ${error.stack || error}`);
     } finally {
-      await rm(scratch, { recursive: true, force: true });
+      await rm(scratch, { recursive: true, force: true, maxRetries: 5 });
     }
     failures += failed;
     results.set(size, { assertions, passed, failed });
