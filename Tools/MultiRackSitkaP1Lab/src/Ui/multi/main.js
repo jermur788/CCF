@@ -649,6 +649,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
         radiusM: item.radiusM,
         status: item.status,
         isCrop: Boolean(item.isCrop),
+        sitkaVisualForm: tr?.sitkaVisualForm ?? item.sitkaVisualForm,
         // Retained Habitat Tree (the engine's Habitat set of this rack, carried on the view's tree record).
         isHabitat: Boolean(tr && tr.isLiving && tr.isHabitatTree),
         paintOrder: item.paintOrder,

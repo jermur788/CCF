@@ -4700,11 +4700,7 @@ export function assetTreeTransforms(ref, H, D, R, B, options) {
 }
 
 // ---- Sitka spruce display forms (presentation only) ------------------------------------------------------------------------
-// The eight approved forms (SITKAFORMS block) are chosen per tree exactly as the Unity rack stand does (RackSitkaForms.Pick at
-// the pinned Unity commit): Habitat Tree -> Habitat, Crop Tree -> CropInterior, otherwise visualHash(id) % 3 picks
-// CropReleased (1) or Wolf (2), and the rest share the interior forms by WoodlandSpruce.Variation(id + '/form') % 100. The
-// flags are the frame's existing isHabitat / isCrop; nothing here is an ecological class and nothing flows back to the engine.
-// The selection table is read from the packed metadata (pack-sitka-forms.py checks it against the C# source).
+// Current frames carry the physical form. Only legacy frames need the packed designation/hash rules.
 export const SITKA_FORM_VARIANT_PREFIX = 'form:';
 
 // WoodlandSpruce.Variation: 32-bit FNV-1a over the UTF-16 code units, then a final xorshift-multiply mix (unsigned 32-bit).
@@ -4715,7 +4711,8 @@ export function sitkaFormVariation(id) {
 }
 
 // The form name of one living Sitka (RackSitkaForms.Pick).
-export function pickSitkaForm(treeId, habitatTree, cropTree) {
+export function pickSitkaForm(treeId, habitatTree, cropTree, sitkaVisualForm) {
+  if (sitkaVisualForm != null) return sitkaVisualForm;
   const sel = SITKAFORMS_PAYLOAD_META.selection;
   if (habitatTree) return sel.habitat;
   if (cropTree) return sel.crop;
@@ -7586,7 +7583,7 @@ export function buildStandScene(frame, primitives) {
           // while the realistic TREES models are in use: the V2 living fallback has a single shape per species). The variant that
           // draws the open-grown form comes from the tree manifest ('open' for the oak Pass 5 and beech Pass 5 blocks).
           const displayForm = livingSourceOf(sid) !== 'forms' ? null : sid === SITKA_SPECIES_ID
-            ? pickSitkaForm(item.treeId, Boolean(item.isHabitat), Boolean(item.isCrop)) : pickBroadleafForm(item);
+            ? pickSitkaForm(item.treeId, item.isHabitat, item.isCrop, item.sitkaVisualForm) : pickBroadleafForm(item);
           const exposedFormSpecies = !displayForm && (sid === OAK_SPECIES_ID || sid === BEECH_SPECIES_ID);
           const openVariant = exposedFormSpecies ? treeManifest().variantForForm(sid, 'open') : null;
           const exposedForm = openVariant && treeAssets.modelFor(sid, openVariant)
