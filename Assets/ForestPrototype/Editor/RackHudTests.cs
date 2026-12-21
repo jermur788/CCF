@@ -5,6 +5,14 @@ using NUnit.Framework;
 
 public sealed class RackHudTests
 {
+    [TestCase("PendingFell", "Rack 1 · Tree 68 is marked to Fell. Aim at it and right-click to clear it first.")]
+    [TestCase("CropTree", "Rack 1 · Tree 68 is marked as a Crop Tree. Aim at it and right-click to clear it first.")]
+    [TestCase("HabitatTree", "Rack 1 · Tree 68 is marked as a Habitat Tree. Aim at it and right-click to clear it first.")]
+    public void RecoveryNamesTheMarkOnce(string mark, string expected)
+    {
+        Assert.That(RackWalkHud.RecoveryText("Rack 1 · Tree 68", RackStand.Label(mark)), Is.EqualTo(expected));
+    }
+
     [TestCase("CropTree", false)]
     [TestCase("HabitatTree", false)]
     [TestCase("PendingFell", false)]

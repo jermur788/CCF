@@ -260,7 +260,7 @@ internal sealed class RackStand
         _ => "Other species"
     };
 
-    static string Label(string mark) => mark switch {
+    internal static string Label(string mark) => mark switch {
         "CropTree" => "Crop Tree", "HabitatTree" => "Habitat", "PendingFell" => "Marked to Fell",
         "ApprovedFell" => "Approved Fell", "ClearMark" => "Mark Removed", _ => null
     };

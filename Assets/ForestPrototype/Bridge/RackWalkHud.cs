@@ -16,6 +16,7 @@ internal sealed class RackWalkHud : IRackHudView
     static readonly string[] Names = { "Crop", "Habitat", "Fell" };
     RackHudState state;
     string noteKey;
+    readonly bool logFrames = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
 
     static VisualElement Box(VisualElement parent, params string[] classes)
     {
@@ -124,6 +125,9 @@ internal sealed class RackWalkHud : IRackHudView
 
     public void Render(in RackHudState s)
     {
+        if (logFrames && !s.Free && s.Page != RackPage.Inspect && Application.isFocused && UnityEngine.Cursor.lockState == CursorLockMode.Locked)
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_WALK_FRAME {0} {1}", Time.frameCount, Time.unscaledDeltaTime);
+
         if (state.Map != s.Map || state.Position != s.Position || state.Heading != s.Heading)
             drawing.MarkDirtyRepaint();
         if (state.Spray != s.Spray || state.InReach != s.InReach) reticle.MarkDirtyRepaint();
@@ -155,8 +159,8 @@ internal sealed class RackWalkHud : IRackHudView
             "CropTree" => "Left spray Crop", "HabitatTree" => "Left spray Habitat",
             "PendingFell" => "Left spray Fell", _ => "Left spray · Pick C, H or X"
         };
-        controls.text = (offer ? spray + "     Right clear\n" : "") +
-            (s.Free ? "Tab   Resume look" : "Tab   Free cursor") + "     E   Inspect     Esc   Menu";
+        controls.text = (offer ? spray + " · Right clear\n" : "") +
+            (s.Free ? "Tab Resume look" : "Tab Free cursor") + " · E Inspect · Esc Menu";
         Visible(notice, s.Notice != null || s.Sending);
         notice.text = s.Sending ? "Checking with Management…" : s.Notice ?? "";
         location.text = $"Rack {s.Map.Rack + 1} of {s.RackCount}";
@@ -182,6 +186,17 @@ internal sealed class RackWalkHud : IRackHudView
         art.generateVisualContent += ctx => RackInk.Portrait(ctx.painter2D, art.contentRect, band);
         Text(art, band ? "Blue ring" : "Full crown", "art-label", "art-upper");
         Text(art, band ? "All around the stem,\nabout 2 m up" : "Straight stem", "art-label", "art-lower");
+    }
+
+    internal static string RecoveryText(string tree, string badge)
+    {
+        string status = badge switch {
+            "Marked to Fell" => "marked to Fell",
+            "Habitat" => "marked as a Habitat Tree",
+            "Crop Tree" => "marked as a Crop Tree",
+            _ => "already marked"
+        };
+        return $"{tree} is {status}. Aim at it and right-click to clear it first.";
     }
 
     void Notes(in RackHudState s)
@@ -219,7 +234,7 @@ internal sealed class RackWalkHud : IRackHudView
             Text(notes, "Mark your Crop Tree", "title", "field-heading");
             Illustration(true);
             if (s.Page == RackPage.Correct)
-                Text(notes, $"{s.LessonTree} is marked {s.LessonMark}. Aim at it and right-click to clear it first.", "field-copy");
+                Text(notes, RecoveryText(s.LessonTree, s.LessonMark), "field-copy");
             else Text(notes, s.LessonTree == null ? "1    Aim at a living trunk within 4 m." :
                 "1    In your sights    " + s.LessonTree, "field-copy");
             if (s.Free) Text(notes, "Press Tab to look and mark again.", "field-gold");
