@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+using (var standHarness = new Harness()) await ScenarioOneApiTests.Run(standHarness);
+if (args is ["--stand"]) return;
 using (var stumpHarness = new Harness()) await StumpSpeciesTests.Run(stumpHarness);
 using (var saveHarness = new Harness()) await SaveSlotGuardTests.Run(saveHarness);
 using var h = new Harness();
@@ -331,7 +333,8 @@ static JsonNode[] Saplings(JsonNode rack) => rack["plantedSaplings"]!.AsArray().
 void Shape(JsonNode rack, string label)
 {
     Check(rack.AsObject().Select(p => p.Key).SequenceEqual(rackKeys.Concat(LiveMarkingTests.AddedRackKeys)), label + " rack keys in order");
-    Check(Trees(rack).All(t => t.AsObject().Select(p => p.Key).SequenceEqual(treeKeys.Concat(LiveMarkingTests.AddedTreeKeys))), label + " tree keys in order");
+    Check(Trees(rack).All(t => t.AsObject().Select(p => p.Key).SequenceEqual(treeKeys.Concat(LiveMarkingTests.AddedTreeKeys)
+        .Concat((bool)t["isLiving"]! && (string)t["speciesId"]! == "sitka-spruce" ? ["sitkaVisualForm"] : Array.Empty<string>()))), label + " tree keys in order");
     Check(Saplings(rack).All(t => t.AsObject().Select(p => p.Key).SequenceEqual(saplingKeys)), label + " sapling keys in order");
 }
 static JsonNode WithoutSaplings(JsonNode rack)

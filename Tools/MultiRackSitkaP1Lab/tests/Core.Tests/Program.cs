@@ -496,13 +496,15 @@ CropCandidateBalanceTests.Register();
 CropCandidatePocketTests.Register();
 CropCandidateCoverageTests.Register();
 QuickMarkTests.Register();
+ScenarioOneStandTests.Register();
 Year0RackClearanceTests.Register();
 ExtrapolationTests.Register();
 ExtrapolationCorridorPassThroughTests.Register();
 PlantingSpotLightTests.Register();
 BrowseFormDamageTests.Register();
 Demo1ExtractionCorridorTests.Register();
-int result = args is ["--builder-seat-fuzz", ..] ? BuilderSeatFuzz.Run(args.Length > 1 ? int.Parse(args[1]) : 500, args.Length > 2 ? int.Parse(args[2]) : 0) :
+int result = args is ["--stand"] ? T.RunAll(name => name.StartsWith("Stand v2", StringComparison.Ordinal)) :
+    args is ["--builder-seat-fuzz", ..] ? BuilderSeatFuzz.Run(args.Length > 1 ? int.Parse(args[1]) : 500, args.Length > 2 ? int.Parse(args[2]) : 0) :
     args is ["--builder-audit"] ? T.RunAll(name => name.StartsWith("Builder ", StringComparison.Ordinal)) :
     args is ["--quick-mark"]
     ? T.RunAll(name => name.StartsWith("Quick-Mark", StringComparison.Ordinal) ||

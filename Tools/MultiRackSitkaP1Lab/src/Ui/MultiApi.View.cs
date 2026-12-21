@@ -349,8 +349,13 @@ internal sealed partial class PlayerApi
     // ThinningCount (how many pre-thinning baselines the session recorded) lets the header name the thinning the deltas are
     // measured from ("since Thinning 2"); it is a count of engine records, not a computed figure.
     private sealed record WoodlandViewExtras(WoodlandStandSummary Summary, IReadOnlyDictionary<string, string>? DisplayLabels,
-        MarteloscopeStandAssessment? Marteloscope = null, int ThinningCount = 0)
+        MarteloscopeStandAssessment? Marteloscope = null, int ThinningCount = 0,
+        IReadOnlyDictionary<string, string>? Species = null)
     {
+        internal string? VisualForm(MarteloscopeTreeAssessment? row) => row is null ? null :
+            SitkaVisualForm.Resolve(row, Species?.GetValueOrDefault(row.TreeId) ?? Phase2Species.SitkaId,
+                Marteloscope!.MedianCompetitionIndex);
+
         internal string? DisplayLabelFor(string areaId) =>
             DisplayLabels is not null && DisplayLabels.TryGetValue(areaId, out var label) ? label : null;
 
@@ -371,7 +376,7 @@ internal sealed partial class PlayerApi
         }
         return new WoodlandViewExtras(MultiAreaContinuation.StandSummaryOf(root), labels,
             DisplayCandidates(root, MarteloscopeRules.Assess(MultiAreaContinuation.MarteloscopeInputsOf(root))),
-            root.StandRecords?.ThinningBaselines.Count ?? 0);
+            root.StandRecords?.ThinningBaselines.Count ?? 0, root.TreeSpecies);
     }
 
     // Habitat flag of one tree of one area view (the area's own session-only Habitat set).
@@ -384,7 +389,7 @@ internal sealed partial class PlayerApi
         var a = tr.IsLiving ? extras.AssessmentFor(tr.TreeId) : null;
         return new MultiFullTreeDto(tr.TreeId, tr.XM, tr.ZM, tr.AgeYears, tr.DbhCm, tr.HeightM, tr.CrownRadiusM, tr.Death,
             tr.IsLiving, tr.ElevationM, a?.Quality, a?.DefectNote, a?.Vigor, tr.IsLiving && IsHabitatIn(area, tr.TreeId),
-            a?.IsCropCandidate ?? false, a?.IsHabitatCandidate ?? false);
+            a?.IsCropCandidate ?? false, a?.IsHabitatCandidate ?? false, extras.VisualForm(a));
     }
 
     // The uncompacted (tier 0 / aux) view: the same fields, in the same order, as Core's MultiAreaSessionView and
@@ -437,7 +442,7 @@ internal sealed partial class PlayerApi
                         tr.CrownRadiusM, IsLiving: true, Death: null, ElevationM: elevM,
                         TimberQualityClass: assessment?.Quality, DefectNote: assessment?.DefectNote, CrownVigor: assessment?.Vigor,
                         IsHabitatTree: IsHabitatIn(area, tr.TreeId), IsCropCandidate: assessment?.IsCropCandidate ?? false,
-                        IsHabitatCandidate: assessment?.IsHabitatCandidate ?? false);
+                        IsHabitatCandidate: assessment?.IsHabitatCandidate ?? false, SitkaVisualForm: extras.VisualForm(assessment));
                 }
                 else
                 {
@@ -1231,7 +1236,8 @@ internal sealed partial class PlayerApi
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CrownVigor? CrownVigor = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsHabitatTree = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsCropCandidate = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsHabitatCandidate = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsHabitatCandidate = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SitkaVisualForm = null);
 
     // The full (tier 0 / aux) tree: Core AnnualTree's exact JSON fields and omissions, then the same trailing fields as above.
     private sealed record MultiFullTreeDto(
@@ -1250,7 +1256,8 @@ internal sealed partial class PlayerApi
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CrownVigor? CrownVigor,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsHabitatTree,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsCropCandidate,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsHabitatCandidate);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsHabitatCandidate,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SitkaVisualForm = null);
 
     private sealed record MultiProjectedAreaViewDto(
         string AreaId, string Label, string StockingNote, string Site, int SimulationSeed,

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using SitkaP1.Core;
 
@@ -228,6 +229,12 @@ internal sealed partial class PlayerApi
     // The same whole-woodland marteloscope assessment the Tree tab shows (MultiApi.View.cs, WoodlandExtrasOf).
     private static MarteloscopeStandAssessment TreeTabAssessment(MultiAreaSessionView view) =>
         DisplayCandidates(view, MarteloscopeRules.Assess(MultiAreaContinuation.MarteloscopeInputsOf(view)));
+
+    private sealed record LiveStandingTree(string TreeId, string AreaId, int RackIndex, bool InBuffer,
+        float xM, int yM, float zM, string SpeciesId, float HeightM, float DbhCm, float CrownRadiusM, bool IsLiving,
+        bool CropTree, bool HabitatTree, bool PendingFell, bool ApprovedFell, object? Form, object? Candidate,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        string? SitkaVisualForm);
 
     private static object? FormOf(MarteloscopeTreeAssessment? a) =>
         a is null ? null : new { timberQualityClass = a.Quality, crownVigor = a.Vigor, defectNote = a.DefectNote };
