@@ -9,6 +9,10 @@ public sealed partial class StandaloneSessionMenu
     RackSession bridge;
     RackStand rackStand;
     IRackHudView rackHud;
+    readonly RackDisplay display = new();
+    Quaternion walkYaw;
+    float walkPitch;
+    CharacterController tabletWalker;
     bool freePointer;
     bool noticeShown;
     float quitStarted;
@@ -50,7 +54,14 @@ public sealed partial class StandaloneSessionMenu
     void RackHud()
     {
         rackHud = new RackWalkHud(document.rootVisualElement);
-        rackHud.Command += rackStand.Command;
+        tabletWalker = player.GetComponent<CharacterController>();
+        rackHud.Command += command =>
+        {
+            if (IsOpen || bridge.Closing || !Application.isFocused) return;
+            if (command == RackCommand.CycleHud) display.CycleHud();
+            else if (command == RackCommand.CycleHold) display.CycleHold();
+            else if (!display.Raised) rackStand.Command(command);
+        };
         ShowRackHud(true);
     }
 
@@ -72,7 +83,24 @@ public sealed partial class StandaloneSessionMenu
         if (keyboard?.escapeKey.wasPressedThisFrame == true) return;
         // Disabling the walker uses its normal cursor release and recapture
         // hooks, including the two frames of warp protection on re-enable.
-        if (!Application.isFocused) freePointer = true;
+        if (Application.isFocused && keyboard != null)
+        {
+            if (keyboard.rKey.wasPressedThisFrame) display.CycleHud();
+            if (keyboard.gKey.wasPressedThisFrame) display.CycleHold();
+            if (keyboard.tKey.wasPressedThisFrame)
+            {
+                display.Toggle();
+                rackStand.SuspendInput();
+                if (display.Raised)
+                {
+                    walkYaw = player.transform.rotation;
+                    walkPitch = player.LookPitch;
+                }
+                else player.RestoreLook(walkYaw, walkPitch);
+                freePointer = display.Raised;
+            }
+        }
+        if (!Application.isFocused || display.Raised) freePointer = true;
         else if (keyboard?.tabKey.wasPressedThisFrame == true) freePointer = !freePointer;
         else if (freePointer && mouse?.leftButton.wasPressedThisFrame == true &&
             !rackHud.ContainsPointer(mouse.position.ReadValue())) freePointer = false;
@@ -81,7 +109,19 @@ public sealed partial class StandaloneSessionMenu
             rackStand.SuspendInput();
             player.enabled = !freePointer;
         }
-        rackStand.UpdateHud(rackHud, freePointer);
+        if (display.Raised && Application.isFocused && keyboard != null)
+            WalkWithTablet(keyboard);
+        rackStand.UpdateHud(rackHud, freePointer, display);
+    }
+
+    // ForestPlayer captures on every click, and gates movement on capture.
+    // Keep its look disabled and use the same capsule and collision rules.
+    void WalkWithTablet(Keyboard keys)
+    {
+        float x = keys.dKey.ReadValue() - keys.aKey.ReadValue();
+        float z = keys.wKey.ReadValue() - keys.sKey.ReadValue();
+        float speed = keys.leftShiftKey.isPressed || keys.rightShiftKey.isPressed ? 7f : 4f;
+        tabletWalker.SimpleMove(walkYaw * Vector3.ClampMagnitude(new Vector3(x, 0, z), 1) * speed);
     }
 
     bool BridgeUpdate()
@@ -135,6 +175,8 @@ public sealed partial class StandaloneSessionMenu
     {
         var rows = new System.Collections.Generic.List<string[]> {
             WalkControls[0], WalkControls[1], WalkControls[2],
+            new[] { "T", "Raise or lower the read-only tablet. WASD still walks. Lower to look and mark." },
+            new[] { "G / R", "Change tablet hold / switch Field Frame, Minimal Sight or Hidden." },
             new[] { "Tab", "Free the cursor for buttons or return to looking. A click in the woodland also returns." }
         };
         if (bridge.CanMark)

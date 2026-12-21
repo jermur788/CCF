@@ -5,8 +5,22 @@ using UnityEngine;
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Assembly-CSharp-Editor")]
 #endif
 
-internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Previous, Next, Crop, Habitat, Fell, CloseInspect }
+internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Previous, Next, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold }
 internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, Inspect }
+
+internal enum FootHud { FieldFrame, MinimalSight, Hidden }
+internal enum TabletHold { Portrait, Straight, Towards, Away }
+
+// These choices live for one walk. Changing the grip never changes the HUD.
+internal sealed class RackDisplay
+{
+    public FootHud Hud { get; private set; }
+    public TabletHold Hold { get; private set; }
+    public bool Raised { get; private set; }
+    public void Toggle() => Raised = !Raised;
+    public void CycleHud() => Hud = (FootHud)(((int)Hud + 1) % 3);
+    public void CycleHold() => Hold = (TabletHold)(((int)Hold + 1) % 4);
+}
 
 internal interface IRackHudView
 {
@@ -24,6 +38,10 @@ internal readonly struct RackCounts
 
 internal readonly struct RackHudState
 {
+    public readonly FootHud Hud;
+    public readonly TabletHold Hold;
+    public readonly bool Raised;
+    public readonly System.Collections.Generic.IReadOnlyList<RackMapSummary> Summaries;
     public readonly int Occupied, Available, RackCount;
     public readonly bool Marking, Teaching, Complete, Free, InReach, Sending;
     public readonly string Name, Species, Details, Form, Badge, Notice, Spray, LessonTree, LessonMark;
@@ -35,8 +53,13 @@ internal readonly struct RackHudState
     public RackHudState(int occupied, int available, int rackCount, bool marking, bool teaching, bool complete,
         bool free, bool inReach, bool sending, string name, string species, string details, string form,
         string badge, string notice, string spray, string lessonTree, string lessonMark, RackPage page,
-        RackCounts progress, RackCounts draft, RackMapSummary map, Vector2 position, Vector2 heading)
+        RackCounts progress, RackCounts draft, RackMapSummary map, Vector2 position, Vector2 heading,
+        RackDisplay display, System.Collections.Generic.IReadOnlyList<RackMapSummary> summaries)
     {
+        Hud = display.Hud;
+        Hold = display.Hold;
+        Raised = display.Raised;
+        Summaries = summaries;
         Occupied = occupied;
         Available = available;
         RackCount = rackCount;
@@ -132,8 +155,8 @@ internal sealed class RackLesson
 
 internal static class RackGestures
 {
-    public static bool CanSpray(bool focused, bool locked, bool lockedLastFrame, bool inspecting, bool menuKey) =>
-        focused && locked && lockedLastFrame && !inspecting && !menuKey;
+    public static bool CanSpray(bool focused, bool locked, bool lockedLastFrame, bool inspecting, bool menuKey, bool tabletRaised = false) =>
+        !tabletRaised && focused && locked && lockedLastFrame && !inspecting && !menuKey;
 
     public static string Intent(string key, string current, string spray, bool left, bool right)
     {

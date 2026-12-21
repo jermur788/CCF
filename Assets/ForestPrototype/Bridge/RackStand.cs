@@ -354,7 +354,7 @@ internal sealed class RackStand
             ? FormattableString.Invariant($"{Mathf.Min(0.79f, Mathf.Floor(heightM * 100f) / 100f):F2}")
             : FormattableString.Invariant($"{heightM:F1}");
 
-    public void UpdateHud(IRackHudView hud, bool free)
+    public void UpdateHud(IRackHudView hud, bool free, RackDisplay display)
     {
         var keys = Keyboard.current;
         bool locked = !free && Cursor.lockState == CursorLockMode.Locked;
@@ -367,8 +367,8 @@ internal sealed class RackStand
                 branches.TryGetValue(hit.collider, out target);
         }
         bool inspect = keys?.eKey.wasPressedThisFrame == true;
-        if (Application.isFocused && !menu && inspect) inspection = inspection == null ? target : null;
-        if (session.CanMark && RackGestures.CanSpray(Application.isFocused, locked, lockedLastFrame, inspection != null, menu || inspect))
+        if (!display.Raised && Application.isFocused && !menu && inspect) inspection = inspection == null ? target : null;
+        if (session.CanMark && RackGestures.CanSpray(Application.isFocused, locked, lockedLastFrame, inspection != null, menu || inspect, display.Raised))
             Gesture(keys, Mouse.current);
         lockedLastFrame = locked && Application.isFocused && !menu;
 
@@ -389,6 +389,6 @@ internal sealed class RackStand
             detail, tree?.assessment, Label(tree?.mark), Time.unscaledTime < until ? message : null, spray,
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
             session.Progress, maps.Get(session.Rack).Counts, maps.Get(displayed),
-            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized));
+            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries));
     }
 }

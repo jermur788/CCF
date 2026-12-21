@@ -5,6 +5,56 @@ using NUnit.Framework;
 
 public sealed class RackHudTests
 {
+    [Test]
+    public void EveryHoldWorksWithEveryHudAndSurvivesLowering()
+    {
+        var display = new RackDisplay();
+        Assert.That(display.Raised, Is.False);
+        foreach (FootHud hud in Enum.GetValues(typeof(FootHud)))
+        {
+            foreach (TabletHold hold in Enum.GetValues(typeof(TabletHold)))
+            {
+                display.Toggle();
+                Assert.That(display.Hud, Is.EqualTo(hud));
+                Assert.That(display.Hold, Is.EqualTo(hold));
+                display.CycleHold();
+                Assert.That(display.Raised, Is.True);
+                display.Toggle();
+            }
+            display.CycleHud();
+        }
+        Assert.That(display.Hud, Is.EqualTo(FootHud.FieldFrame));
+        Assert.That(display.Hold, Is.EqualTo(TabletHold.Portrait));
+    }
+
+    [Test]
+    public void RaisedTabletBlocksBothPaintAndClearEvenWithStaleCursorLock()
+    {
+        Assert.That(RackGestures.CanSpray(true, true, true, false, false, true), Is.False);
+    }
+
+    [Test]
+    public void OnlyCompleteSummariesExtendTheMapBeyondTheBuffer()
+    {
+        var data = RackSessionTests.Snapshot();
+        data["bufferM"] = 10;
+        var other = new JObject {
+            ["index"] = 1, ["complete"] = false,
+            ["bounds"] = JObject.Parse("{minXM:20,minZM:0,maxXM:40,maxZM:40}"),
+            ["trees"] = new JArray(data["trees"][2])
+        };
+        data["rackSummaries"] = new JArray(other);
+        Assert.That(new RackMaps(data).Summaries.Count, Is.EqualTo(1));
+        other["complete"] = true;
+        var maps = new RackMaps(data);
+        var before = maps.Summaries;
+        Assert.That(before.Count, Is.EqualTo(2));
+        maps.Confirm("A", "CropTree");
+        Assert.That(maps.Summaries[0].Counts.Crop, Is.EqualTo(1));
+        Assert.That(before[0].Counts.Crop, Is.Zero);
+        Assert.That(maps.Summaries[1], Is.SameAs(before[1]));
+    }
+
     [TestCase(0.78f, "0.78")]
     [TestCase(0.796f, "0.79")]
     [TestCase(0.80f, "0.8")]

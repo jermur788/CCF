@@ -6,6 +6,7 @@ using UnityEngine;
 
 internal interface IRackMapSummaryProvider
 {
+    IReadOnlyList<RackMapSummary> Summaries { get; }
     int Count { get; }
     int RackCount { get; }
     RackMapSummary Get(int rack);
@@ -44,6 +45,10 @@ internal sealed class RackMaps : IRackMapSummaryProvider
     readonly int[] order;
     readonly int occupied;
     public int RackCount { get; }
+    public IReadOnlyList<RackMapSummary> Summaries { get; private set; }
+
+    void Publish() => Summaries = Array.AsReadOnly(order.Select(Get).ToArray());
+
     public int Count => order.Length;
     public RackMapSummary Get(int rack) => maps[rack];
     public int Browse(int displayed, int direction) =>
@@ -54,6 +59,7 @@ internal sealed class RackMaps : IRackMapSummaryProvider
         var old = maps[occupied];
         maps[occupied] = new RackMapSummary(occupied, old.Bounds, old.Crowns.Select(t =>
             t.Id == id ? new RackCrown(t.Id, t.Species, mark, t.Point) : t));
+        Publish();
     }
 
     static Rect Bounds(JToken data) => Rect.MinMaxRect(RackStand.Number(data, "minXM"),
@@ -106,5 +112,6 @@ internal sealed class RackMaps : IRackMapSummaryProvider
                         RackStand.Flag(t, "isLiving")).Select(Crown));
             }
         order = maps.Keys.OrderBy(i => i).ToArray();
+        Publish();
     }
 }
