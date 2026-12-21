@@ -65,7 +65,7 @@ internal readonly struct RackHudState
 internal sealed class RackLesson
 {
     public string Tree { get; private set; }
-    bool folded, explain, how;
+    bool folded, explain, how, confirmed;
     string previous;
 
     public RackPage Page(bool teaching, bool inspecting, string mark)
@@ -73,8 +73,8 @@ internal sealed class RackLesson
         if (inspecting) return RackPage.Inspect;
         if (!teaching) return RackPage.Hidden;
         if (folded) return RackPage.Folded;
-        if (mark == "CropTree") return RackPage.Check;
-        if (!string.IsNullOrEmpty(mark)) return RackPage.Correct;
+        if (confirmed && !string.IsNullOrEmpty(mark))
+            return mark == "CropTree" ? RackPage.Check : RackPage.Correct;
         return how ? RackPage.Mark : explain ? RackPage.Why : RackPage.Recognise;
     }
 
@@ -89,22 +89,40 @@ internal sealed class RackLesson
             case RackCommand.Retry:
                 previous = Tree;
                 Tree = null;
-                how = explain = folded = false;
+                confirmed = how = explain = folded = false;
                 break;
         }
     }
 
-    public void Follow(string id, string mark)
+    // Aim can suggest an unmarked example. Only a reply to this walk's
+    // gesture can pin feedback, even if the player looked away meanwhile.
+    public void Follow(string id, string aimedMark)
     {
-        if (previous != null && id == previous) return;
-        if (Tree == null || string.IsNullOrEmpty(mark)) Tree = id;
+        if (confirmed) return;
+        Tree = string.IsNullOrEmpty(aimedMark) && id != previous ? id : null;
     }
 
     public void Confirm(string id, string mark)
     {
         if (previous == id) previous = null;
-        if (mark == "CropTree" || Tree == null) Tree = id;
-        if (id == Tree && mark == "") how = true;
+        if (mark == "")
+        {
+            if (id != Tree) return;
+            confirmed = false;
+            how = true;
+            return;
+        }
+        // Later work on neighbours must not replace the Crop Tree check.
+        if (confirmed && id != Tree && mark != "CropTree") return;
+        Tree = id;
+        confirmed = true;
+    }
+
+    public void Refresh(string id)
+    {
+        if (Tree != id) return;
+        Tree = null;
+        confirmed = false;
     }
 }
 

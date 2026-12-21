@@ -58,6 +58,7 @@ internal sealed class RackStand
         maps = new RackMaps(snapshot);
         displayed = session.Rack;
         session.Confirmed += Confirm;
+        session.Refreshed += Refresh;
         session.Notice += Notify;
         var bounds = snapshot["stand"]["bounds"];
         var rack = snapshot["rack"]["bounds"];
@@ -270,13 +271,25 @@ internal sealed class RackStand
         until = Time.unscaledTime + 3.5f;
     }
 
-    void Confirm(string id, string actual)
+    void ApplyMark(string id, string actual)
     {
         var stem = byId[id];
         stem.mark = actual;
         maps.Confirm(id, actual);
-        if (session.Teaching) lesson.Confirm(id, actual);
         Paint(stem, actual);
+    }
+
+    // A snapshot refresh reconciles paint but is not a lesson gesture.
+    void Refresh(string id, string actual)
+    {
+        ApplyMark(id, actual);
+        lesson.Refresh(id);
+    }
+
+    void Confirm(string id, string actual)
+    {
+        ApplyMark(id, actual);
+        if (session.Teaching) lesson.Confirm(id, actual);
         Notify(actual == "" ? "Mark cleared." : Label(actual) + " recorded in the draft.");
     }
 
@@ -357,7 +370,7 @@ internal sealed class RackStand
         var tree = inspection ?? target;
         bool reachable = target != null && Blocked(target) == null;
         if (session.Teaching && inspection == null)
-            lesson.Follow(reachable ? target.id : null, lesson.Tree == null ? null : byId[lesson.Tree].mark);
+            lesson.Follow(reachable ? target.id : null, target?.mark);
         var example = lesson.Tree == null ? null : byId[lesson.Tree];
         string detail = tree == null ? "Aim at a trunk within 4 m" :
             FormattableString.Invariant($"DBH {tree.dbh:F1} cm · Height {tree.height:F1} m");

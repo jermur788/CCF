@@ -23,6 +23,7 @@ internal sealed class RackSession : IDisposable
     public bool Complete { get; private set; }
     public bool Teaching { get; private set; }
     public event Action<string, string> Confirmed;
+    public event Action<string, string> Refreshed;
     public event Action<string> Notice;
     public event Action<string> Diagnostic;
     public bool Sending => currentId != null;
@@ -290,7 +291,7 @@ internal sealed class RackSession : IDisposable
         {
             bool changed = refresh && confirmed[pair.Key] != pair.Value;
             confirmed[pair.Key] = pair.Value;
-            if (changed) Confirmed?.Invoke(pair.Key, pair.Value);
+            if (changed) Refreshed?.Invoke(pair.Key, pair.Value);
         }
         return data;
     }
