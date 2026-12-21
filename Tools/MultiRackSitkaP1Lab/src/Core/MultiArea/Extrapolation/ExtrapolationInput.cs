@@ -51,6 +51,8 @@ internal sealed record ExtrapolationStem(
     bool IsHabitatMark,
     bool InExtractionCorridor)
 {
+    internal MarteloscopeTreeAssessment? Assessment { get; init; }
+
     /// <summary>The Prune order naming this stem, if any. The proposal never selects a stem with a Prune order.</summary>
     internal ExtrapolationPruneOrder PruneOrder { get; init; }
 

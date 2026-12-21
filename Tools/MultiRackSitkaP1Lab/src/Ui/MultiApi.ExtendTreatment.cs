@@ -323,7 +323,9 @@ internal sealed partial class PlayerApi
                 Count(ProtectedReason.PendingFell, ProtectedReason.ApprovedFell, ProtectedReason.PendingPrune, ProtectedReason.ApprovedPrune),
                 Count(ProtectedReason.ExtractionCorridor),
                 p?.Summary.SkippedStemCount ?? 0,
-                TargetSummary(comparability.Classification, p, outcome.Input.AreaOf(areaId).HasEarlierFell));
+                TargetSummary(comparability.Classification, p, outcome.Input.AreaOf(areaId).HasEarlierFell),
+                p?.HabitatTrees.ToDictionary(h => h.TreeId, h => h.Reason, StringComparer.Ordinal) ?? new Dictionary<string, string>(),
+                p?.Summary.HabitatShortfall ?? 0);
         }).ToArray();
 
         int crops = targets.Sum(t => t.CropTreeIds.Count), habitat = targets.Sum(t => t.HabitatTreeIds.Count),
@@ -450,7 +452,9 @@ internal sealed partial class PlayerApi
         int ExistingOrdersKept,
         int ExtractionRackTreesKept,
         int TrimmedRemovalCount,
-        string Summary);
+        string Summary,
+        IReadOnlyDictionary<string, string> HabitatReasons,
+        int HabitatShortfall);
 
     private sealed record MultiExtendPreviewDto(
         MultiAreaFence Fence,
