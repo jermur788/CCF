@@ -29,7 +29,7 @@ function resolveDotnet() {
 }
 const dotnet = resolveDotnet();
 console.log('dotnet: ' + dotnet);
-const PROTECTED_PORTS = [33767, 43649, 46593, 5187];
+const PROTECTED_PORTS = [34567, 33767, 43649, 46593, 5187];
 
 const scratch = mkdtempSync(join(tmpdir(), 'ccf-extend-api-'));
 mkdirSync(join(scratch, 'fixture'));
@@ -141,27 +141,43 @@ try {
   const options = (await http('api/multi/woodland/options')).payload;
   const replica = options && options.demo1 && options.demo1.scenarioOneReplica;
   ok(options.demo1.presets.length === 3, 'the three Demo 1 presets are unchanged (' + options.demo1.presets.length + ')');
-  ok(replica && replica.presetId === 'scenario-1-replica' && replica.title === 'Scenario 1 Replica' && replica.livingTrees === 252 &&
+  ok(replica && replica.presetId === 'scenario-1-replica' && replica.title === 'Scenario 1 Replica' && replica.livingTrees === 246 &&
     replica.values.widthM === 40 && replica.values.lengthM === 40 && replica.values.rackCount === 2 && replica.values.seed === 20261130,
   'options.demo1.scenarioOneReplica: 40 x 40 m, 2 racks, seed 20261130, ' + (replica && replica.livingTrees) + ' living trees');
   const rp = (await http('api/multi/woodland/preview', { scenarioOneReplica: true })).payload;
   const rpd = rp && rp.demo1;
-  ok(rp && rp.valid && rpd && rpd.livingTrees === 252 && rpd.racks.length === 2 && rpd.startAgeYears === 25 && rpd.scenarioOneReplica === true &&
-    rpd.oakTrees === 0 && rpd.beechTrees === 0 && rpd.sitkaTrees === 252,
-  'replica preview: 252 living pure Sitka trees in 2 racks at Age 25');
+  ok(rp && rp.valid && rpd && rpd.livingTrees === 246 && rpd.racks.length === 2 && rpd.startAgeYears === 25 && rpd.scenarioOneReplica === true &&
+    rpd.oakTrees === 0 && rpd.beechTrees === 0 && rpd.sitkaTrees === 246,
+  'replica preview: 246 living pure Sitka trees in 2 racks at Age 25');
   const starterStrip = (rpd && rpd.extractionCorridors) || [];
   ok(starterStrip.length === 1 && starterStrip[0].westXM === 18 && starterStrip[0].eastXM === 22 && starterStrip[0].southZM === 0 && starterStrip[0].northZM === 40,
     'replica preview carries the central cleared extraction rack x 18-22 m: ' + JSON.stringify(starterStrip.map((c) => [c.westXM, c.eastXM])));
 
   const guided = await newWoodland({ choice: 'custom', recipe: STARTER_RECIPE, siteMoisture: 'NeutralLegacy' });
   const guidedTrees = guided.v.view.areas.flatMap((a) => a.trees.filter((t) => t.isLiving !== false).map((t) => [a.areaId, t.treeId, t.xm, t.zm, t.dbhCm, t.heightM]));
-  ok(guided.r.status === 200 && guidedTrees.length === 252, 'guided Scenario 1 starter (tutorial body on the custom choice): ' + guidedTrees.length + ' living trees');
+  ok(guided.r.status === 200 && guidedTrees.length === 246, 'guided Scenario 1 starter (tutorial body on the custom choice): ' + guidedTrees.length + ' living trees');
+  ok(guided.v.view.areas.length === 2 && guided.v.view.areas.every(a => livingIn(guided.v.view, a.areaId).length === 123),
+    'guided starter has 123 living trees in each rack');
+  // The guided hand release and the blocked target exercise the real structural reason and shortfall DTOs.
+  await command('api/multi/crop/mark', { areaId: 'MA-A', treeId: 'MA-A-0099' });
+  await command('api/multi/pending/add', { areaId: 'MA-A', treeId: 'MA-A-0093', reason: 'Release' });
+  await command('api/multi/habitat/mark', { areaId: 'MA-A', treeId: 'MA-A-0122' });
+  const previewTarget = async () => (await http('api/multi/extend-treatment/preview', previewBody('MA-A'))).payload.targets[0];
+  const matched = await previewTarget();
+  ok(matched.habitatTreeIds.join() === 'MA-B-0013' && matched.habitatReasons['MA-B-0013'] === 'Forked stem' &&
+    matched.habitatShortfall === 0, 'R2-13 is proposed with a structural reason');
+  for (const tree of livingIn(guided.v.view, 'MA-B').filter(t => t.isHabitatCandidate)) {
+    await command('api/multi/pending/add', { areaId: 'MA-B', treeId: tree.treeId, reason: 'Reserve structural candidate' });
+  }
+  const short = await previewTarget();
+  ok(!short.habitatTreeIds.length && !Object.keys(short.habitatReasons).length && short.habitatShortfall === 1,
+    'without an available structural candidate the target reports a shortfall of one');
   const guidedBadge = guided.r.payload && guided.r.payload.experimentBadge;
   const made = await newWoodland({ choice: 'scenario-1-replica' });
   const replicaTrees = made.v.view.areas.flatMap((a) => a.trees.filter((t) => t.isLiving !== false).map((t) => [a.areaId, t.treeId, t.xm, t.zm, t.dbhCm, t.heightM]));
   ok(made.r.status === 200 && made.v.view.areas.length === 2 && made.v.view.source.ecologicalYear === 0, 'replica created: 2 racks at Year 0');
-  ok(replicaTrees.length === 252 && JSON.stringify(replicaTrees) === JSON.stringify(guidedTrees),
-    'replica stand is identical to the guided starter: same 252 tree IDs, positions, DBH and heights');
+  ok(replicaTrees.length === 246 && JSON.stringify(replicaTrees) === JSON.stringify(guidedTrees),
+    'replica stand is identical to the guided starter: same 246 tree IDs, positions, DBH and heights');
   ok(made.v.view.sessionId !== guided.v.view.sessionId, 'the replica is a fresh session (not the tutorial session)');
   const rr = made.v.recipe;
   ok(rr && ['widthM', 'lengthM', 'laneCount', 'startAgeYears', 'stemsPerHa', 'seed', 'speciesMix'].every((k) => rr[k] === STARTER_RECIPE[k]) &&
@@ -391,9 +407,14 @@ try {
   console.log('FAIL harness: ' + (error && error.stack ? error.stack : error));
   exitCode = 1;
 } finally {
-  server.kill('SIGTERM');
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  if (server.exitCode === null && server.signalCode === null) server.kill('SIGKILL');
+  if (server.exitCode === null && server.signalCode === null) {
+    const stopped = new Promise(resolve => server.once('exit', resolve));
+    server.kill('SIGINT');
+    const timeout = setTimeout(() => server.kill('SIGKILL'), 8000);
+    await stopped;
+    clearTimeout(timeout);
+  }
+  if (server.exitCode !== 0) { console.error('Server failed to shut down cleanly'); exitCode = 1; }
   rmSync(scratch, { recursive: true, force: true });
 }
 process.exit(exitCode);

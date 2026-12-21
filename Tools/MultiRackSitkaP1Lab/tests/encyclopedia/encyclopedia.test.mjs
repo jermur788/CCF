@@ -33,9 +33,9 @@ for (const id of CORE_13) assert.ok(topicById(id), 'core topic ' + id);
 assert.equal(CORE_13.length, 13);
 ok('all 13 Scenario 1 core topics exist');
 assert.equal(new Set(ids).size, ids.length, 'topic ids are unique');
-assert.equal(ids.length, LENS_PAGES.length + CORE_13.length, 'exactly the 18 planned topics');
-assert.deepEqual(sorted(ids), sorted([...LENS_PAGES, ...CORE_13]));
-ok('topic ids are unique and the set is exactly 5 lenses + 13 core topics (18)');
+assert.equal(ids.length, LENS_PAGES.length + CORE_13.length + 1, 'core topics and icon guide');
+assert.deepEqual(sorted(ids), sorted([...LENS_PAGES, ...CORE_13, 'stem-form-icons']));
+ok('topic ids are unique and the set is exactly 5 lenses + 13 core topics + 1 icon guide');
 const titles = TOPICS.map((t) => t.title);
 for (const title of ['Continuous-Cover Forestry (CCF)', 'Extraction Racks', 'Sitka Spruce', 'Sessile Oak', 'European Beech', 'Crop Trees',
   'Crown Thinning & Competition', 'Average Diameter (DBH)', 'Basal Area', 'Stand Stability & Wind', 'Habitat Trees & Deadwood',
@@ -148,7 +148,7 @@ const ch1Steps = CHAPTER1.steps.map((s) => s.id);
 const ch2Steps = CHAPTER2.steps.map((s) => s.id);
 const atStep = (lesson, stepIds, active) => ({ lessonId: lesson, activeStepId: active, completedStepIds: stepIds.slice(0, stepIds.indexOf(active)), completed: false });
 const CH1_START = ['woodland-lens', 'trees-lens', 'extraction-racks', 'sitka-spruce', 'crop-trees', 'crown-thinning', 'average-dbh', 'basal-area', 'work-plans'];
-const start1 = guidedTopicIds(atStep(CH1, ch1Steps, 'observe'));
+const start1 = guidedTopicIds(atStep(CH1, ch1Steps, 'crop'));
 for (const id of CH1_START) assert.ok(start1.includes(id), 'Chapter 1 start opens ' + id);
 for (const id of ['stand-stability', 'habitat-trees', 'regeneration-lens', 'sessile-oak', 'european-beech', 'planting-shelters', 'harvesting-lens', 'habitat-lens']) {
   assert.ok(!start1.includes(id), 'Chapter 1 start keeps ' + id + ' for later');
@@ -167,10 +167,13 @@ assert.deepEqual(visibleTopicIds(start1), chapter1Visible, 'Show all never alter
 ok('Show all topics exposes every related link without altering guided discovery');
 // PLAYTEST FIXES 20261207 reordered the opening: the competitors step now comes before the habitat step, so Stand Stability
 // & Wind is already open by the time the habitat step is reached.
-const atCompetitors = guidedTopicIds(atStep(CH1, ch1Steps, 'competitors'));
+const atCompetitors = guidedTopicIds(atStep(CH1, ch1Steps, 'mark'));
 assert.ok(atCompetitors.includes('stand-stability'), 'Stand Stability & Wind opens at the competitors step');
 assert.ok(!atCompetitors.includes('habitat-trees'), 'Habitat Trees stays closed until its own step');
 const atHabitat = guidedTopicIds(atStep(CH1, ch1Steps, 'habitat'));
+assert.ok(atHabitat.includes('stem-form-icons') && !atCompetitors.includes('stem-form-icons'));
+assert.equal(topicById('stem-form-icons').title, 'Stem Form & Habitat Icons');
+assert.ok(searchTopics(ids, 'forked stem').includes('stem-form-icons'));
 assert.ok(atHabitat.includes('habitat-trees'), 'Habitat Trees opens at the habitat step');
 assert.ok(atHabitat.includes('stand-stability'), 'the earlier competitors unlock stays open');
 const ch1Done = guidedTopicIds({ lessonId: CH1, activeStepId: null, completedStepIds: ch1Steps, completed: true });
@@ -189,33 +192,25 @@ for (const lesson of [CHAPTER1, CHAPTER2]) {
 }
 ok('every "Why does this matter?" link points at a topic already open at that step');
 
-// ---- 6b. Stage 1 flow and copy (13-step Stage 1) ------------------------------------------------------------------
-// Camera controls early; Crop Tree → its competitors → its first release → its Habitat Tree; Finish Rack 1 with the fast
-// marking rhythm; Carry Across to Rack 2; Review, Approve & Execute once for both racks; Advance to Year 4; Read the Visual
-// Review Snapshot.
-const ch1Order = CHAPTER1.steps.map((s) => s.id);
-assert.deepEqual(ch1Order, ['camera', 'observe', 'trees', 'crop', 'competitors', 'mark', 'habitat',
-  'rack1-framework', 'rack2-thinning', 'prune', 'thinning-execute', 'advance1', 'growthResponse']);
-ok('Stage 1 opens with a camera step and keeps the 13-step order (crop → competitors → mark → habitat → rack1 → rack2 → prune → execute)');
-
-const stepOf = (id) => CHAPTER1.steps.find((s) => s.id === id);
-const camera = stepOf('camera');
-assert.ok(/pan pad/.test(camera.note) && /W A S D or the arrow keys/.test(camera.note),
-  'camera step names the on-screen pan pad and the pan keys');
-assert.ok(/left mouse button to pan/.test(camera.note) && /right button to orbit/.test(camera.note) &&
-  /scroll wheel to zoom/.test(camera.note), 'camera step names the 2.5D drag directions and wheel zoom');
-assert.ok(/Q or E/.test(camera.how) && /\[ and \]/.test(camera.how) && /\bM\b/.test(camera.how) && /\bT\b/.test(camera.note) && /\?/.test(camera.how),
-  'camera step names the real keyboard shortcuts (Q / E and [ ] rack focus, M single rack, T overhead, ? keys)');
+// Six opening beats followed by the combined Work Plan and Year 4 review.
+const ch1Order = CHAPTER1.steps.map(s => s.id);
+assert.deepEqual(ch1Order, ['crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark', 'rack2-thinning',
+  'prune', 'thinning-execute', 'advance1', 'growthResponse']);
+const stepOf = id => CHAPTER1.steps.find(s => s.id === id);
 const cropStep = stepOf('crop');
-assert.ok(/Show Crop Candidates/.test(cropStep.note) && /Show Habitat Candidates/.test(stepOf('habitat').note),
-  'Stage 1 introduces Crop Candidates and Habitat Candidates');
+assert.doesNotMatch(JSON.stringify(cropStep), /\b(G|Tab)\b|[Hh]alo|[Oo]verlay/);
+assert.match(cropStep.note, /highlighted tree.*Tree tab.*Retain as Crop Tree/);
+assert.match(stepOf('habitat').note, /Show Habitat Candidates.*R1-122/);
+assert.match(stepOf('rack1-framework').note, /Show Crop Candidates/);
+assert.match(stepOf('rack2-thinning').note, /Inspect R2-13.*leaders.*side branches/);
+ok('six focused beats lead into the same combined thinning and review');
 assert.ok(!/10.12 m|10 to 12 m|largest fifth/.test(CHAPTER1.intro + ' ' + CHAPTER1.steps.map((s) => [s.note, s.how, s.why].join(' ')).join(' ')),
   'no 10–12 m spacing or "largest fifth" wording survives in Stage 1');
 assert.ok(/5 to 7 metres apart/.test(CHAPTER1.intro) && /5 to 7 metres/.test(stepOf('rack1-framework').note), 'Stage 1 suggests a roughly 5 to 7 m Crop Tree framework');
 const markingStep = stepOf('mark');
-assert.ok(/Tick a rival/.test(markingStep.note) && /Add 1 to Fell plan/.test(markingStep.note),
-  'the Stage 1 marking step names the panel route (Tick a rival, Add 1 to Fell plan)');
-assert.equal(markingStep.fieldTagKey, true, 'Step 6 shows the inline field tag key');
+assert.match(markingStep.note, /Tick #1.*Add 1 to Fell plan/);
+assert.equal(markingStep.iconKey, 'release');
+assert.equal(stepOf('habitat').iconKey, 'habitat');
 assert.ok(stepOf('rack1-framework').fastRhythm, 'Finish Rack 1 shows the fast marking rhythm');
 assert.deepEqual(CHAPTER1.steps.filter((s) => s.fastRhythm).map((s) => s.id), ['rack1-framework'],
   'Stage 1 shows the fast rhythm block only once, on Finish Rack 1');
@@ -244,7 +239,7 @@ for (const step of CHAPTER1.steps) {
   const open = guidedTopicIds(atStep(CH1, ch1Steps, step.id));
   assert.ok(open.includes(step.howTopic), 'Chapter 1/' + step.id + ' how link points at an opened topic');
 }
-ok('Stage 1 copy: camera controls early, candidate overlays, field tag key, fast rhythm once, 20% guardrail (no floor), direct Execute and Results/History pointer');
+ok('Stage 1 copy: first example, delayed overlays, contextual keys, fast rhythm once, 20% guardrail (no floor), direct Execute and Results/History pointer');
 
 assert.equal(guidedTopicIds(null), null, 'no lesson: every topic');
 assert.equal(guidedTopicIds({ lessonId: CONTROLS.lessonId, activeStepId: CONTROLS.steps[0].id, completedStepIds: [], completed: false }), null, 'controls lesson: every topic');
@@ -273,7 +268,7 @@ ok('discovery never mutates the tutorial progress it reads');
 const closedPanel = { hidden: true };
 globalThis.document = { getElementById: (id) => id === 'encyclopedia' ? closedPanel : null };
 try {
-  initEncyclopedia({ readTutorial: () => atStep(CH1, ch1Steps, 'observe') });
+  initEncyclopedia({ readTutorial: () => atStep(CH1, ch1Steps, 'crop') });
   assert.equal(openEncyclopedia({ topicId: 'regeneration-lens' }), false);
   assert.equal(isEncyclopediaOpen(), false);
   assert.equal(closedPanel.hidden, true);

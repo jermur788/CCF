@@ -62,11 +62,57 @@ export function fieldTagData(rank, tree, focal, markedCrop, markedHabitat) {
   return Object.freeze({ rank, stem, crown, shields: Object.freeze(shields) });
 }
 
+// The same shapes and accessible descriptions appear in the guide, Tree and Competitors.
+export const FIELD_ICONS = Object.freeze({
+  straight: 'Straight bole · A straight trunk can yield long boards.',
+  sweep: 'Minor sweep · A bend limits straight log length.',
+  coarse: 'Coarse branching · Thick branches leave large knots.',
+  forked: 'Forked stem · A split limits the length of a single log.',
+  cavity: 'Trunk cavity · A hollow can shelter wildlife.',
+  upper: 'Above · A taller rival can shade your tree.',
+  level: 'Level · Similar crowns compete for light.',
+  below: 'Below · A shorter rival can still crowd lower branches.',
+  Crop: 'Crop shield · Consider keeping this stem for timber.',
+  Habitat: 'Habitat shield · Consider keeping this tree for wildlife.',
+});
+
+export function iconDescription(key) {
+  return FIELD_ICONS[key] || (key === 'defect' ? 'Other defect · Check the stem notes for timber quality.'
+    : 'Stem form unrecorded · Timber quality is unknown.');
+}
+
+function fieldBadge(key, x, y, role) {
+  const title = iconDescription(key);
+  const group = svg('g', { transform: 'translate(' + x + ' ' + y + ')', 'data-icon-key': key, 'aria-label': title, role: 'img' });
+  group.append(svg('title', {}, title), svg('rect', { width: 16, height: 20, fill: 'transparent' }));
+  if (role) {
+    group.setAttribute('data-shield', role);
+    group.append(svg('path', { d: 'M8 1 15 3v7q0 5-7 9-7-4-7-9V3Z', fill: '#10231f', 'stroke-width': 1.8,
+      stroke: key === 'Crop' ? '#ffc23d' : role === 'Habitat Tree' ? '#6fbf73' : '#3f9b54' }),
+      svg('text', { x: 8, y: 13, 'font-size': 10, 'font-weight': 800, 'text-anchor': 'middle' }, key[0]));
+  } else if (STEM_PATHS[key]) {
+    group.append(svg('path', { 'data-stem': key, transform: 'translate(0 1)', d: STEM_PATHS[key], stroke: '#eef3e6', 'stroke-width': 2, fill: 'none' }));
+  } else {
+    group.append(key === 'level' ? svg('circle', { 'data-crown': key, cx: 8, cy: 10, r: 4.5 })
+      : svg('path', { 'data-crown': key, d: key === 'upper' ? 'M3 14l5-9 5 9Z' : 'M3 6h10l-5 9Z' }));
+  }
+  return group;
+}
+
+export function fieldIcon(key, role = null) {
+  const title = iconDescription(key);
+  const icon = svg('svg', { class: 'field-icon', width: 22, height: 24, viewBox: '-3 -2 22 24', role: 'img',
+    'aria-label': role ? role + ' · ' + title : title, fill: '#eef3e6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  icon.append(fieldBadge(key, 0, 0, role || (['Crop', 'Habitat'].includes(key) ? key + ' Candidate' : null)));
+  return icon;
+}
+
 export function fieldTag({ rank, stem, crown, shields }) {
   const colour = COMPETITOR_COLOURS[rank - 1];
   const body = crown ? 58 : 42;
   const width = body + shields.length * 17;
-  const label = ['Competitor ' + rank, 'Stem form ' + stem, crown && 'Crown ' + crown + ' relative to selected tree', ...shields].filter(Boolean).join(' · ');
+  const label = ['Competitor ' + rank, iconDescription(stem), crown && iconDescription(crown),
+    ...shields.map(role => role + ' · ' + iconDescription(role.split(' ')[0]))].filter(Boolean).join(' · ');
   const tag = svg('svg', { class: 'field-tag', role: 'img', 'aria-label': label, width, height: 26,
     viewBox: '0 0 ' + width + ' 26', fill: '#eef3e6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
   tag.append(svg('title', {}, label),
@@ -74,17 +120,9 @@ export function fieldTag({ rank, stem, crown, shields }) {
     svg('rect', { x: 2, y: 2, width: 19, height: 22, rx: 4, fill: colour }),
     svg('text', { class: 'rank', x: 11.5, y: 18, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 850,
       fill: rank === 1 ? '#fff' : '#0b1412' }, rank),
-    svg('path', { 'data-stem': stem, transform: 'translate(23 4)', d: STEM_PATHS[stem], stroke: '#eef3e6', 'stroke-width': 2, fill: 'none' }));
-  if (crown) tag.append(crown === 'level'
-    ? svg('circle', { 'data-crown': crown, cx: 47, cy: 13, r: 4.5 })
-    : svg('path', { 'data-crown': crown, d: crown === 'upper' ? 'M42 17l5-9 5 9Z' : 'M42 9h10l-5 9Z' }));
-  shields.forEach((role, i) => {
-    const shield = svg('g', { 'data-shield': role, transform: 'translate(' + (body + 1 + 17 * i) + ' 3)' });
-    shield.append(svg('path', { d: 'M8 1 15 3v7q0 5-7 9-7-4-7-9V3Z', fill: '#10231f', 'stroke-width': 1.8,
-      stroke: role.startsWith('Crop') ? '#ffc23d' : role === 'Habitat Tree' ? '#6fbf73' : '#3f9b54' }),
-      svg('text', { x: 8, y: 13, 'font-size': 10, 'font-weight': 800, 'text-anchor': 'middle' }, role[0]));
-    tag.append(shield);
-  });
+    fieldBadge(stem, 23, 3));
+  if (crown) tag.append(fieldBadge(crown, 39, 3));
+  shields.forEach((role, i) => tag.append(fieldBadge(role.split(' ')[0], body + 1 + 17 * i, 3, role)));
   return tag;
 }
 

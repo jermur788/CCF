@@ -5,6 +5,7 @@
 //   ccf-encyclopedia-depth  the preferred reading depth (everyday / practical / technical);
 //   ccf-encyclopedia-seen   topics already opened, so the guided chapters' "New" badge clears once a topic is read.
 // When storage is unavailable or throws, both simply last until the page is closed.
+import { FIELD_ICONS, fieldIcon } from '../map/map-key.js';
 import { el } from '../dom.js';
 import { CATEGORIES, DEPTHS, ENCYCLOPEDIA_TEXT as TEXT, TOPICS } from './topics.js';
 import { allTopicIds, guidedTopicIds, introducedBy, relatedTopicIds, searchTopics, setTopicScope, topicById, visibleTopicIds } from './discovery.js';
@@ -143,6 +144,10 @@ function renderDepth() {
   if (!text) return;
   text.setAttribute('data-depth', ui.depth);
   text.replaceChildren(...renderBlocks(topic.levels[ui.depth] || []));
+  if (topic.id === 'stem-form-icons') {
+    text.append(el('ul', { class: 'field-guide' }, ...Object.entries(FIELD_ICONS).map(([key, description]) =>
+      el('li', null, fieldIcon(key), el('span', null, description)))));
+  }
 }
 
 function renderArticle(resetScroll = true) {

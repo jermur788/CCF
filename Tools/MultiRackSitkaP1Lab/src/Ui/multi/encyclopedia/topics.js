@@ -501,6 +501,19 @@ export const TOPICS = Object.freeze([
     related: ['work-plans', 'woodland-lens', 'ccf'],
   },
   {
+    id: 'stem-form-icons',
+    title: 'Stem Form & Habitat Icons',
+    category: 'measurements',
+    summary: 'Read the shapes in the Tree tab and the numbered competitor tags.',
+    keywords: ['straight bole', 'minor sweep', 'coarse branching', 'forked stem', 'trunk cavity', 'relative crown', 'shield', 'wolf', 'icons'],
+    levels: {
+      everyday: ['Read the trunk shape first. Then compare each rival’s crown with the selected tree and check its shields.'],
+      practical: ['A shield flags a candidate or a tree you already marked. Check the Tree tab before adding a rival to the Fell plan.'],
+      technical: ['The crown symbols compare height with the selected tree. Level includes differences of up to one metre. A shield describes a possible or chosen role, so marking a tree leaves its physical form unchanged.'],
+    },
+    related: ['trees-lens', 'crop-trees', 'habitat-trees', 'crown-thinning'],
+  },
+  {
     id: 'crop-trees',
     title: 'Crop Trees',
     category: 'silviculture',

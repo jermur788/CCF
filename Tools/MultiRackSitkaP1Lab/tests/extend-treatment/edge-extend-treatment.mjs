@@ -7,8 +7,8 @@
 //
 // Checks, per viewport:
 //   G  guided Scenario 1 tutorial (Start menu -> Scenario 1): the tutorial step card runs and Extend is disabled at the opening step;
-//   R  Woodland Builder -> Scenario 1 Replica card: fixed controls, Core preview 252 trees / 2 racks / 1 cleared extraction rack;
-//      Create -> free play (no tutorial step card), status name "Scenario 1 Replica", 252 living trees, Extend Treatment shown;
+//   R  Woodland Builder -> Scenario 1 Replica card: fixed controls, Core preview 246 trees / 2 racks / 1 cleared extraction rack;
+//      Create -> free play (no tutorial step card), status name "Scenario 1 Replica", 246 living trees, Extend Treatment shown;
 //   P  sample in Rack 1 (test rule) -> Extend Treatment -> Preview: Rack 2 Comparable with proposals; the 2.5D view draws one
 //      ring per proposed tree on the drawn racks with the three shared ring materials (scene material count +3 at most);
 //      no horizontal scroll on the page or in the right-hand panel;
@@ -170,16 +170,16 @@ try {
       [...document.querySelectorAll('#demo1-mix [data-d1-mix]')].every((n) => n.disabled),
     note: (document.getElementById('demo1-replica-note') || {}).textContent || '', strips: document.querySelectorAll('#demo1-plan [data-d1-corridor]').length,
     trees: document.getElementById('demo1-trees').textContent, dialogScrollX: (() => { const d = document.getElementById('demo1-builder'); return d.scrollWidth <= d.clientWidth + 1; })() }))()`);
-  ok(/40 × 40 m · 0\.16 ha · 2 racks · 252 trees · Age 25/.test(rb.summary) && rb.trees === '252' && rb.strips === 1,
+  ok(/40 × 40 m · 0\.16 ha · 2 racks · 246 trees · Age 25/.test(rb.summary) && rb.trees === '246' && rb.strips === 1,
     'R builder preview from Core: "' + rb.summary + '", plan shows ' + rb.strips + ' cleared extraction rack');
   ok(rb.locked && /no tutorial runs/.test(rb.note) && rb.dialogScrollX, 'R the replica\'s fixed values are read-only, with the free-play note; no sideways scroll in the builder');
   if (vw === 1920) await shot('extend-r-builder-replica');
   await submitBuilder('R');
   const r = await evaluate(`(async () => { const s = (${STORE}).state; return { name: document.getElementById('status-woodland-name').textContent,
-    racks: s.view.areas.length, living: s.view.areas.reduce((n, a) => n + a.trees.filter((t) => t.isLiving !== false).length, 0),
+    perRack: s.view.areas.map(a => a.trees.filter(t => t.isLiving !== false).length), racks: s.view.areas.length, living: s.view.areas.reduce((n, a) => n + a.trees.filter((t) => t.isLiving !== false).length, 0),
     tutorial: document.getElementById('tutorial-dock').getAttribute('data-tutorial-active'), steps: document.querySelectorAll('#learn-step [data-tutorial-step]').length,
     year: s.view.source.ecologicalYear }; })()`);
-  ok(r.name === 'Scenario 1 Replica' && r.racks === 2 && r.living === 252 && r.year === 0, 'R replica open: ' + JSON.stringify(r));
+  ok(r.name === 'Scenario 1 Replica' && r.racks === 2 && r.living === 246 && r.perRack.every(n => n === 123) && r.year === 0, 'R replica open: ' + JSON.stringify(r));
   ok(r.tutorial !== 'true' && r.steps === 0, 'R free play: no tutorial step card (data-tutorial-active ' + r.tutorial + ', ' + r.steps + ' steps)');
   await openPlan();
   await sleep(400);

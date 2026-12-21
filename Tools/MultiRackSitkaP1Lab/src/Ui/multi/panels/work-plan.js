@@ -615,6 +615,13 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
   // Wave 4: the graphical target card (Wave 2A Option 1 design). Three count tiles with the map's proposal swatches, then a
   // basal-area bar: every figure is the engine's (proposal counts, its removal percentage text and its pre-cut and residual
   // m²/ha); the bar only draws the engine's percentage as a width.
+  export function habitatProposalLines(t) {
+    const lines = t.habitatTreeIds.map(id => treeLabel(id) + ' · ' + (t.habitatReasons?.[id] || 'Habitat Tree'));
+    if (t.habitatShortfall > 0) lines.push('Habitat shortfall of ' + t.habitatShortfall + '. ' +
+      (lines.length ? 'No further trees qualify in this rack.' : 'No trees in this rack qualify for a structural Habitat mark.'));
+    return lines;
+  }
+
   function targetFigures(t) {
     const count = (kind, n, name) => el('div', { class: 'extend-stat', 'data-extend-stat': kind },
       el('i', { class: 'extend-swatch is-' + kind, 'aria-hidden': 'true' }), el('strong', null, String(n)), el('span', null, name));
@@ -626,6 +633,16 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
       svg('rect', { x: 100 - share, y: 0, width: share, height: 8, rx: 4, class: 'extend-ba-cut' }));
     return el('div', { class: 'extend-figures' },
       el('h4', null, 'Proposed Marks'), stats,
+      ...habitatProposalLines(t).map((line, index) => {
+        const id = t.habitatTreeIds[index];
+        const row = el('p', { class: 'extend-habitat-reason' }, line);
+        if (id && treeIn(t.rackId, id)) {
+          const inspect = el('button', { type: 'button', class: 'link-button', 'data-inspect-proposal': id }, 'Inspect ' + treeLabel(id));
+          inspect.addEventListener('click', () => hooks.focusProposal(t.rackId, id));
+          row.append(' ', inspect);
+        }
+        return row;
+      }),
       !t.cropTreeIds.length && !t.habitatTreeIds.length && !t.removals.length ? el('p', null, t.summary) : null,
       el('h4', null, 'Basal Area Impact'),
       el('div', { class: 'extend-ba', 'data-extend-ba': t.projectedBasalAreaRemovalPercent },

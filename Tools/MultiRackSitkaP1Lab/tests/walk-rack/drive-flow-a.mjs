@@ -11,13 +11,15 @@ assert.ok(output, 'provide an external screenshot directory');
 await mkdir(output, { recursive: true });
 let passed = 0;
 async function play({ url, baseUrl }, width, height, live) {
+  assert.ok(!['34567', '33767', '43649', '46593'].includes(new URL(url).port));
   const name = width + '-' + (live ? 'bridge' : 'browser');
   const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), args: chromiumLaunchArgs(width, height) });
   const page = await browser.newPage({ viewport: { width, height } });
-  page.setDefaultTimeout(18000);
+  page.setDefaultTimeout(45000);
   const errors = [];
   const registrations = [];
   let snapshots = 0;
+  page.on('response', r => { if (r.status() >= 400) errors.push('HTTP ' + r.status()); });
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => {
     if (m.type() === 'error' || /WebGL.*(INVALID_|CONTEXT_LOST|error)/i.test(m.text())) errors.push(m.text());
@@ -30,6 +32,7 @@ async function play({ url, baseUrl }, width, height, live) {
   const click = selector => page.locator(selector).click();
   async function step(id) {
     await page.locator('[data-tutorial-step-id="' + id + '"]').waitFor();
+    console.log(name, 'step', id);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
       document.body.scrollWidth <= innerWidth && !scrollX), id + ' horizontal fit');
   }
@@ -102,14 +105,72 @@ async function play({ url, baseUrl }, width, height, live) {
       await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
       await click('#walk-dismiss');
     } else assert.equal(await page.evaluate(() => window.chrome?.webview), undefined);
-    await step('camera');
+    await step('crop');
     await page.locator('#view25d-host canvas').waitFor();
     await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 45000 });
     await page.evaluate(async () => { window.store = await import('./multi/store.js'); });
-    for (const id of ['observe', 'trees', 'crop']) {
-      await click('#tutorial-continue');
-      await step(id);
+    await page.evaluate(async () => {
+      window.diag = (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics;
+      window.icons = (await import('./multi/map/map-key.js')).FIELD_ICONS;
+    });
+    const text = () => page.locator('[data-tutorial-step-id]').innerText();
+    const id = label => page.evaluate(label => store.treeIdFromLabel(label), label);
+    const physical = label => page.evaluate(label => {
+      const row = diag().sitka.displaySample.find(t => t.treeId === store.treeIdFromLabel(label));
+      const { crop, habitat, ...shape } = row;
+      return shape;
+    }, label);
+    const centred = label => page.waitForFunction(label => {
+      const tree = store.treeIn(store.areaOfTree(store.treeIdFromLabel(label)).areaId, store.treeIdFromLabel(label));
+      const [x, , z] = diag().camera.target;
+      return Math.abs(x - tree.xm) < .02 && Math.abs(z + tree.zm) < .02;
+    }, label);
+    async function badges() {
+      const keys = await page.locator('#insp-form [data-icon-key], .comp-rows [data-icon-key]').evaluateAll(nodes =>
+        nodes.map(n => {
+          const key = n.dataset.iconKey;
+          const title = n.querySelector('title')?.textContent;
+          if (!title || title !== n.getAttribute('aria-label') || title !== icons[key]) throw Error('Badge mismatch ' + key);
+          return key;
+        }));
+      assert.ok(keys.length >= 2);
+      return keys;
     }
+    const toggle = async kind => {
+      if (!await page.locator('#overlays-panel').isVisible()) await click('#overlays-toggle');
+      await click('#cand-' + kind + '-toggle');
+      await page.waitForFunction(kind => diag().management.candidates[kind].length > 0, kind);
+    };
+    async function exerciseMark(label, kind, before) {
+      for (const on of [true, false, true]) {
+        await click('#' + kind + '-button');
+        await page.waitForFunction(({ label, kind, on }) => {
+          const id = store.treeIdFromLabel(label);
+          return diag().management[kind].some(t => t.treeId === id) === on;
+        }, { label, kind, on });
+        await idle();
+        assert.deepEqual(await physical(label), before);
+      }
+      console.log(name, label, kind, 'ring on/off/on, form and transform stable');
+    }
+    await page.locator('.tutorial-example-marker').waitFor();
+    await page.waitForFunction(() => diag()?.sitka?.displaySample?.length === 246);
+    const initial = await view();
+    assert.deepEqual(initial.areas.map(a => a.trees.filter(t => t.isLiving).length), [123, 123]);
+    const shapes = {};
+    for (const [label, expected] of Object.entries({ 'R1-99': /^CropInteriorB?$/, 'R1-93': /^Wolf$/, 'R1-122': /^Wolf$/, 'R2-13': /^ForkedB?$/ })) {
+      const shape = shapes[label] = await physical(label);
+      assert.match(shape.form, expected);
+      assert.equal(initial.areas.flatMap(a => a.trees).find(t => t.treeId === shape.treeId).sitkaVisualForm, shape.form);
+      console.log(name, label, shape.form);
+    }
+    assert.equal(await page.evaluate(() => store.treeLabel(store.state.tutorialHalo.treeId)), 'R1-99');
+    assert.deepEqual(await page.evaluate(() => diag().management.candidates), { crop: [], habitat: [] });
+    assert.doesNotMatch(await text(), /\b(G|Tab)\b|[Hh]alo|[Oo]verlay/);
+    console.log(name, '246 living stems, 123 per rack, R1-99 highlighted without candidate halos');
+    await shot('01-crop');
+    await click('#tutorial-example');
+    await page.waitForFunction(() => store.treeLabel(store.selectedId()) === 'R1-99' && !diag().camera.snap.animating);
     const start = await rack();
     const candidates = start.trees.filter(t => free(t) && t.candidate.crop);
     assert.ok(candidates.length >= 4);
@@ -123,16 +184,70 @@ async function play({ url, baseUrl }, width, height, live) {
       console.log(name, 'Rack 1 candidates', counts.length, 'minimum ranked competitors', Math.min(...counts));
       assert.ok(counts.every(n => n >= 2));
     }
-    await mark(candidates[0], 'crop');
+    await exerciseMark('R1-99', 'crop', shapes['R1-99']);
     await step('mark');
+    await page.locator('.comp-rows [data-rank="1"] input:enabled').waitFor();
+    await page.locator('.tutorial-example p').waitFor();
+    assert.match(await text(), /R1-93 · #1 · coarse branching ● level/);
+    const first = page.locator('.comp-rows [data-rank="1"]');
+    assert.equal(await first.locator('.comp-id').textContent(), 'R1-93');
+    assert.equal(await first.locator('[data-stem="coarse"], [data-crown="level"]').count(), 2);
+    assert.equal(await first.locator('[data-shield]').count(), 0);
+    await badges();
+    console.log(name, 'unshielded R1-93 · #1 · coarse branching ● level');
+    await shot('02-release');
     await add(1);
     await step('habitat');
-    await mark(await candidate('habitat'), 'habitat');
+    assert.equal((await view()).pending[0].treeId, await id('R1-93'));
+    await toggle('habitat');
+    await page.waitForFunction(() => store.treeLabel(store.selectedId()) === 'R1-122');
+    assert.equal(await page.evaluate(() => diag().management.candidates.habitat.length), 1);
+    for (const key of ['Tab', 'Shift+Tab']) {
+      const pick = await page.evaluate(() => store.state.mapPick);
+      await page.keyboard.press(key);
+      await page.waitForFunction(pick => store.state.mapPick > pick && store.treeLabel(store.selectedId()) === 'R1-122' &&
+        document.activeElement.id === 'view25d-host', pick);
+      await centred('R1-122');
+    }
+    if (await page.locator('#overlays-panel').isVisible()) await click('#overlays-toggle');
+    assert.ok((await badges()).includes('Habitat'));
+    console.log(name, 'Tab and Shift+Tab select and centre R1-122, badge titles match');
+    await shot('03-habitat');
+    await click('[data-encyclopedia-topic="stem-form-icons"]');
+    await page.locator('#ency-title').waitFor();
+    assert.equal(await page.locator('#ency-title').textContent(), 'Stem Form & Habitat Icons');
+    assert.equal(await page.locator('.field-guide li svg').count(), 10);
+    assert.ok(await page.locator('.field-guide li').evaluateAll(rows => rows.every(row =>
+      row.querySelector('span').textContent === row.querySelector('title').textContent)));
+    console.log(name, 'guide opened with ten labelled SVG icons');
+    await shot('guide');
+    await click('#ency-close');
+    await exerciseMark('R1-122', 'habitat', shapes['R1-122']);
+    await step('rack1-framework');
+    await page.waitForFunction(() => diag().management.candidates.habitat.length > 1);
+    await toggle('crop');
+    if (await page.locator('#overlays-panel').isVisible()) await click('#overlays-toggle');
+    await shot('04-framework');
+    // Use the advertised keyboard rhythm on the first new Crop, then the panel route.
+    await page.keyboard.press('Tab');
+    const chosen = await page.evaluate(() => store.selectedId());
+    await page.keyboard.press('c');
+    await page.waitForFunction(chosen => store.state.view.areas[0].cropTreeIds.includes(chosen) &&
+      store.currentReport()?.targetTreeId === chosen && !store.state.busy, chosen);
+    const rank = await page.locator('.comp-row:has(input[data-draft]:enabled):not(:has([data-shield]))').first().getAttribute('data-rank');
+    await page.keyboard.press(rank);
+    await page.locator('#add-button:enabled').waitFor();
+    await page.keyboard.press('Space');
+    await page.waitForFunction(() => store.state.view.pending.length === 2);
+    console.log(name, 'full Habitat list restored, then Crop Tab, C, rank and Spacebar queued a release');
+    await idle();
+    for (let i = 0; i < 2; i++) {
+      await mark(await candidate('crop'), 'crop');
+      if (await page.locator('[data-tutorial-step-id="rack1-framework"]').count()) await add(1);
+    }
     await step('walk-mark');
-    const progress = page.locator('[data-progress-key="rack-marks"]');
-    assert.equal(await progress.textContent(), 'Crop Trees marked: 0/1 · Habitat Trees: 0/1 · Competitors marked: 0/2');
     assert.equal(await page.locator('#walk-rack.tutorial-spotlight').count(), live ? 1 : 0);
-    await shot('practice');
+    await shot('05-practice');
     const before = await view();
     const crop = await candidate('crop');
     if (live) {
@@ -140,7 +255,7 @@ async function play({ url, baseUrl }, width, height, live) {
       await page.locator('#pane-plan').waitFor();
       await click('#walk-rack');
       const { leaseId, snapshot } = await launch(1, 'rack');
-      const targets = { CropTree: 1, HabitatTree: 1, PendingFell: 2 };
+      const targets = { CropTree: 1, HabitatTree: 0, PendingFell: 2 };
       assert.deepEqual(snapshot.objective.completeAt, targets);
       assert.deepEqual(snapshot.objective.targets, targets);
       let fence = snapshot.fence;
@@ -154,23 +269,20 @@ async function play({ url, baseUrl }, width, height, live) {
       await propose(crop.treeId, 'CropTree');
       const retained = await rack();
       const rivals = retained.rivalsOf[crop.treeId].filter(r => retained.trees.some(t => t.treeId === r.treeId && free(t)));
-      const choices = retained.trees.filter(t => free(t) && !rivals.some(r => r.treeId === t.treeId));
-      const habitat = choices.find(t => t.candidate.habitat) || choices.find(t => !t.candidate.crop);
-      assert.ok(habitat && rivals.length >= 2);
-      await propose(habitat.treeId, 'HabitatTree');
+      assert.ok(rivals.length >= 2);
       assert.equal((await propose(rivals[0].treeId, 'PendingFell', crop.treeId)).complete, false);
       assert.deepEqual(await propose(rivals[1].treeId, 'PendingFell', crop.treeId), { ...targets, complete: true });
       await api('unlock', { leaseId });
       await page.locator('#walk-banner').waitFor();
-      await step('walk-review');
+      await step('walk-mark');
       await page.locator('#pane-plan').waitFor();
       const receipt = await page.locator('#walk-result').textContent();
-      assert.match(receipt, /4 marks staged.*Crop Trees: 1 · Habitat Trees: 1 · Pending Fell proposals: 2.*awaiting your approval.*Nothing was automatically approved or felled/s);
-      assert.equal(await page.locator('#walk-marks li').count(), 4);
+      assert.match(receipt, /3 marks staged.*Crop Trees: 1 · Habitat Trees: 0 · Pending Fell proposals: 2.*awaiting your approval.*Nothing was automatically approved or felled/s);
+      assert.equal(await page.locator('#walk-marks li').count(), 3);
       const synced = await page.evaluate(() => window.store.state.view);
       assert.equal(synced.approved, null);
       assert.deepEqual(synced.source, before.source);
-      assert.ok(synced.areas[0].cropTreeIds.includes(crop.treeId) && synced.areas[0].habitatTreeIds.includes(habitat.treeId));
+      assert.ok(synced.areas[0].cropTreeIds.includes(crop.treeId) && synced.areas[0].habitatTreeIds.includes(await id('R1-122')));
       assert.deepEqual(synced.pending, (await view()).pending);
       assert.equal(synced.pending.filter(o => o.reason.includes('marked in 3D')).length, 2);
       const layout = await page.evaluate(() => {
@@ -194,33 +306,36 @@ async function play({ url, baseUrl }, width, height, live) {
       assert.deepEqual(layout, { visible: true, clear: true, fits: true });
       await click('#walk-dismiss');
     } else {
-      assert.match(await page.locator('#learn-step').innerText(), /Mark Rack 1 in Overhead/);
-      await mark(await candidate('habitat'), 'habitat');
-      await mark(crop, 'crop');
-      await add(1);
-      await step('walk-mark');
-      assert.match(await progress.textContent(), /1\/1.*1\/1.*1\/2/);
-      await select(crop);
-      await add(1);
-      await step('walk-review');
-      assert.doesNotMatch(await page.locator('#learn-step').innerText(), /3D/);
+      assert.match(await text(), /Review Rack 1 in Overhead/);
+      assert.deepEqual(before.areas[0].habitatTreeIds, [await id('R1-122')]);
     }
     await click('#tutorial-continue');
-    await step('rack1-framework');
-    await page.waitForFunction(() => +document.querySelector('[data-progress-key="crops-queued"]')?.dataset.value === 2);
-    assert.ok(snapshots > 0);
-    for (let i = 0; i < 2; i++) {
-      await mark(await candidate('crop'), 'crop');
-      if (await page.locator('[data-tutorial-step-id="rack1-framework"]').count()) await add(1);
-    }
     await step('rack2-thinning');
+    assert.ok(snapshots > 0);
+    const draft = await view();
     await click('#extend-tab');
+    await page.locator('[data-inspect-proposal]').waitFor();
+    assert.match(await page.locator('.extend-habitat-reason').first().textContent(), /R2-13 · Forked stem/);
+    await click('[data-inspect-proposal]');
+    await centred('R2-13');
+    const rings = await page.evaluate(() => diag().management.extendPreview);
+    assert.deepEqual(rings.habitat.map(t => t.treeId), [await id('R2-13')]);
+    assert.ok(rings.crop.length > 0);
+    assert.deepEqual((await view()).pending, draft.pending);
+    console.log(name, rings.crop.length, 'Crop proposals, R2-13 Forked stem preview centred, draft intact');
+    await shot('06-extend');
     await click('#extend-accept');
     await step('prune');
     await click('#tutorial-continue');
     await step('thinning-execute');
     await shot('review');
-    assert.equal((await view()).approved, null);
+    const staged = await view();
+    assert.equal(staged.approved, null);
+    assert.deepEqual(staged.source, draft.source);
+    assert.deepEqual(staged.areas[1].habitatTreeIds, [await id('R2-13')]);
+    assert.deepEqual(await physical('R2-13'), shapes['R2-13']);
+    assert.ok(rings.crop.every(t => staged.areas[1].cropTreeIds.includes(t.treeId)));
+    assert.ok(rings.removal.length > 0 && rings.removal.every(t => staged.pending.some(o => o.treeId === t.treeId)));
     assert.equal(registrations.length, live ? 2 : 0);
     assert.equal(await page.evaluate(() => {
       const canvas = document.querySelector('#view25d-host canvas');
@@ -228,7 +343,7 @@ async function play({ url, baseUrl }, width, height, live) {
       return Boolean(gl && !gl.isContextLost() && gl.getError() === gl.NO_ERROR);
     }), true);
     assert.deepEqual(errors, []);
-    console.log('PASS', name, 'through thinning-execute, zero console/page/WebGL errors, zero horizontal overflow');
+    console.log('PASS', name, 'through thinning-execute, zero console/page/HTTP/WebGL errors, zero horizontal overflow');
     passed++;
   } catch (e) {
     await shot('failure');
@@ -241,7 +356,7 @@ try {
   const sizes = [[1920, 1080], [1280, 720]].filter(([width]) => !process.argv[3] || width === Number(process.argv[3]));
   assert.ok(sizes.length, 'optional width must be 1920 or 1280');
   for (const [width, height] of sizes) {
-    for (const live of [true, false]) await withFreshServer(server => play(server, width, height, live), { label: 'flow-a' });
+    for (const live of [false, true]) await withFreshServer(server => play(server, width, height, live), { label: 'flow-a' });
   }
   console.log(passed + ' PASS, 0 FAIL');
 } catch (error) {

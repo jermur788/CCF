@@ -3,6 +3,7 @@ import { fetchBirchAlderTree, fetchScotsPineTree, readOnlyPost, currentFence } f
 import { el, fill, fixed, label, pair, setIconLabel } from '../dom.js';
 import { topicForSpecies } from '../encyclopedia/discovery.js';
 import { treeLabel, treeTitle, scopedExtensionSlots, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isHabitatTree, isNativeBroadleafSpecies, pruneStatusOf, rootKey, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
+import { fieldIcon, fieldTagData } from '../map/map-key.js';
 import { renderTreePortrait } from './tree-portrait.js';
   // ---- Tree inspector, Prune box (species-aware) and Competition ------------------------------------------------------
 
@@ -143,7 +144,7 @@ import { renderTreePortrait } from './tree-portrait.js';
       keyFact('Diameter', fixed(tree.dbhCm, 1), 'cm'),
       keyFact('Height', fixed(tree.heightM, 1), 'm'),
       keyFact('Crown radius', fixed(tree.crownRadiusM, 1), 'm'));
-    renderFormLine(tree);
+    renderFormLine(tree, item.isCrop, habitat);
     byId('inspect-close').setAttribute('aria-label', 'Close inspection of ' + treeLabel(tree.treeId) + ' (Escape)');
     byId('insp-pinned').textContent = isReference ? 'Reference stays pinned while choosing' : '';
     const facts = [
@@ -246,13 +247,15 @@ import { renderTreePortrait } from './tree-portrait.js';
   });
   const VIGOR_WORDS = Object.freeze({ Dominant: 'Dominant', CoDominant: 'Co-dominant', Subdominant: 'Subdominant', Suppressed: 'Suppressed' });
 
-  function renderFormLine(tree) {
+  function renderFormLine(tree, crop, habitat) {
     const line = byId('insp-form');
     const form = FORM_WORDS[tree.timberQualityClass];
     const vigor = VIGOR_WORDS[tree.crownVigor];
     line.hidden = !tree.isLiving || (!form && !vigor && !tree.defectNote);
     if (line.hidden) { line.replaceChildren(); return; }
     const parts = [];
+    const { stem, shields } = fieldTagData(null, tree, null, crop, habitat);
+    parts.push(el('span', { class: 'tree-badges' }, fieldIcon(stem), ...shields.map(role => fieldIcon(role.split(' ')[0], role))));
     if (form) parts.push(el('span', { 'data-insp-form': tree.timberQualityClass, title: form[1] }, 'Stem form ', el('strong', null, form[0])));
     if (vigor) parts.push(el('span', { 'data-insp-vigor': tree.crownVigor }, 'Crown ', el('strong', null, vigor)));
     if (tree.defectNote) parts.push(el('span', { 'data-insp-defect': 'true' }, tree.defectNote));

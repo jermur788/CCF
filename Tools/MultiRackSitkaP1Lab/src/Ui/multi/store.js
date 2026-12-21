@@ -1195,6 +1195,7 @@
     // Time-advance safety: main.js moves keyboard focus to the stand map after a click on Advance Year / Skip and after every
     // completed time step, so a following Spacebar or Enter can never press a time button again.
     focusTutorialExample: null,
+    focusProposal: null,
     focusMapAfterTimeStep: null,
     label: null,
     loadHistoryIndex: null,

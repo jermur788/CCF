@@ -1049,9 +1049,14 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     const cropIds = areaView(areaId)?.cropTreeIds || [];
     const active = (entry) => entry.areaId === areaId && livingIn(areaId, entry.treeId) &&
       !cropIds.includes(entry.treeId) && !isHabitatTree(areaId, entry.treeId);
+    const habitat = c && state.candidateFilter.habitat ? c.habitat.filter(active) : [];
+    // The first Habitat lesson spotlights one eligible example. All other
+    // steps, racks and free play keep the complete engine list.
+    const example = habitat.length > 1 && byId('learn-step')?.querySelector?.('[data-habitat-example]')?.dataset.habitatExample;
+    const guided = example && habitat.find(entry => treeLabel(entry.treeId) === example);
     return {
       crop: c && state.candidateFilter.crop ? c.crop.filter(active) : [],
-      habitat: c && state.candidateFilter.habitat ? c.habitat.filter(active) : [],
+      habitat: guided ? [guided] : habitat,
     };
   }
 
@@ -1219,6 +1224,12 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     // A candidate switch is on but the list for this woodland state is still being read (it is read again after every
     // mark): Tab waits and says so rather than reporting "no other candidates".
     if ((source.kind === 'crop' || source.kind === 'habitat') && !candidates) return { kind: source.kind, entries: [], noOp: false, reading: true };
+    // The legacy cycle treats a lone Habitat candidate as exhausted. A one-item
+    // cycle must still re-centre the tree, even after the switch auto-selected it.
+    if (source.kind === 'habitat') {
+      const entries = spatialOrder(candidateHaloLists().habitat);
+      return { kind: source.kind, entries, noOp: entries.length === 0, reading: false };
+    }
     const cycle = rackTabCycle({ source, areaId, markedCropTrees, isLiving: (treeId) => livingIn(areaId, treeId),
       isMarked: (treeId) => cropIds.includes(treeId) || isHabitatTree(areaId, treeId) });
     return { kind: cycle.kind, entries: spatialOrder(cycle.entries), noOp: cycle.noOp, reading: false };
@@ -1250,6 +1261,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       { tier: 'info', id: 'candidate-not-found' });
       return;
     }
+    if (!cropInspection && outcome.length === 1) focusMapViewport();
     renderCandidateTools();
     announce(noun + ' ' + (outcome.index + 1) + ' of ' + outcome.length + ': ' + treeLabel(outcome.entry.treeId) + ' in ' +
       areaName(outcome.entry.areaId) + '.');
@@ -1292,7 +1304,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
         mapReady,
         paneFocusFromF6: paneTabActive(),
         pageBusy: Boolean(state.busy || state.batch || state.queueRunning),
-        // A candidate list with one or no unmarked tree left still takes the key (a no-op that says so), so Tab never
+        // A candidate list with no unmarked tree left still takes the key (a no-op that says so), so Tab never
         // walks focus off the map while the player is stepping through candidates.
         cycleLength: cycle.noOp || cycle.reading ? 1 : cycle.entries.length,
       },
@@ -2371,28 +2383,14 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // Playtest controls pass: Stage 1 drafts the first thinning before it approves anything, so the drafting steps only ever
   // point at the selected tree's release control (tick rivals, Add to Fell plan) and never at Approve or Execute.
   function draftingWaveControl() {
-    if (!state.overheadView) return action(byId('view25d-overhead'));
-    // Step 8 (Finish Rack 1) always points at Show Crop Candidates, even while Show Habitat Candidates is still on from the
+    // Finish Rack 1 always points at Show Crop Candidates, even while Show Habitat Candidates is still on from the
     // Habitat Tree step: the switches are exclusive, so turning Crop on turns Habitat off (playtest 2026-12-17).
     if (!state.candidateFilter.crop) {
       return action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle'));
     }
+    if (!state.overheadView) return action(byId('view25d-overhead'));
     const treeControl = treeReleaseControl();
     return treeControl ? viaPane('tree', treeControl) : null;
-  }
-  // Wave 4: the Crop Tree step first asks the player to click the Rack tab (which outlines the active rack on the map), so the
-  // cue is on the Rack tab, then on Rack 1 in its selector if another rack is active. Once the Rack tab has been opened during
-  // this step (or Rack 1 is active with the Rack tab open), the cue moves on to Overlays and the candidates.
-  let rackTabSeenForStep = null;
-  function rackTabControl() {
-    const pane = byId('side').getAttribute('data-pane');
-    const rack1 = allAreas()[0]?.areaId;
-    if (pane === 'rack') rackTabSeenForStep = tutorialStepOnScreen();
-    if (pane === 'rack' && rack1 && state.areaId !== rack1) {
-      return action(byId('rack-selector').querySelector('[data-rack-focus="' + CSS.escape(rack1) + '"]'));
-    }
-    if (rackTabSeenForStep === tutorialStepOnScreen() || state.inspectorCollapsed) return null;
-    return { node: document.querySelector('[data-pane-button="rack"]'), role: 'tab' };
   }
   // Wave 4: the Rack 2 step points at the Extend tab until it is open, then at Apply once the target cards are ready. The
   // manual route (Q / E and the marking rhythm) needs no cue of its own.
@@ -2425,8 +2423,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     observe: () => action(byId('stand-chip')),
     // Unified Woodland View: inspecting a tree happens in the Woodland lens; the cue points at the Tree tab.
     trees: () => action(document.querySelector('[data-pane-button="tree"]')),
-    crop: () => rackTabControl() || (state.candidateFilter.crop ? viaPane('tree', cropControl())
-      : action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle'))),
+    crop: () => viaPane('tree', cropControl()),
     competitors: () => viaPane('tree', cropControl() || (inspectedLivingTree() ? byId('competition-content') : null)),
     mark: () => viaPane('tree', treeReleaseControl()),
     habitat: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle'
@@ -4525,6 +4522,13 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   hooks.experimentBadgeText = experimentBadgeText;
   hooks.fill = fill;
   hooks.fixed = fixed;
+  // Keep the source rack and its draft intact while inspecting a preview.
+  hooks.focusProposal = (areaId, id) => {
+    const tree = treeIn(areaId, id);
+    if (!tree || !standViewAvailable) return;
+    renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.FOCUS, areaId, xM: tree.xm, zM: tree.zm,
+      elevationM: elevationOf(tree) }));
+  };
   hooks.focusTutorialExample = (tree) => {
     if (selectAndCentreTree(tree)) showOverheadView();
   };
