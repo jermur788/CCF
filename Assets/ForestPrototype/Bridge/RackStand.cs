@@ -254,7 +254,7 @@ internal sealed class RackStand
         return $"Rack {stem.rack} · Tree {(stem.id.StartsWith("PL-", StringComparison.Ordinal) ? "P" : "")}{number}";
     }
 
-    static string Species(Stem stem) => stem.species switch {
+    internal static string Species(string species) => species switch {
         "sitka-spruce" => "Sitka spruce", "beech" => "European beech", "sessile-oak" => "Sessile oak",
         "scots-pine" => "Scots pine", "downy-birch" => "Downy birch", "common-alder" => "Common alder",
         _ => "Other species"
@@ -385,7 +385,7 @@ internal sealed class RackStand
         var pos = view.transform.position;
         var forward = view.transform.forward;
         hud.Render(new RackHudState(session.Rack, maps.Count, maps.RackCount, session.CanMark, session.Teaching, session.Complete,
-            free, reachable, session.Sending, tree?.name, tree == null ? "No tree in reach" : Species(tree),
+            free, reachable, session.Sending, tree?.name, tree == null ? "No tree in reach" : Species(tree.species),
             detail, tree?.assessment, Label(tree?.mark), Time.unscaledTime < until ? message : null, spray,
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
             session.Progress, maps.Get(session.Rack).Counts, maps.Get(displayed),

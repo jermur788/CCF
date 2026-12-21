@@ -14,6 +14,9 @@ internal sealed class RackWalkHud : IRackHudView
     readonly Button previous, next;
     static readonly string[] Kinds = { "CropTree", "HabitatTree", "PendingFell" };
     static readonly string[] Names = { "Crop", "Habitat", "Fell" };
+    readonly VisualElement tabletBar;
+    readonly Button grip, hud;
+    RackTablet tablet;
     RackHudState state;
     string noteKey;
     readonly bool logFrames = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
@@ -98,6 +101,12 @@ internal sealed class RackWalkHud : IRackHudView
         location = Text(pager, "");
         next = Action(pager, ">", RackCommand.Next, "field-arrow");
         next.tooltip = "Next rack";
+        tabletBar = Box(layer, "field-row", "tablet-bar");
+        grip = Action(tabletBar, "", RackCommand.CycleHold, "tablet-switch");
+        hud = Action(tabletBar, "", RackCommand.CycleHud, "tablet-switch");
+        Text(tabletBar, "T   Lower     ·     WASD   Walk", "tablet-hint");
+        Visible(tabletBar, false);
+        root.RegisterCallback<DetachFromPanelEvent>(_ => tablet?.Dispose());
         // Never flash marking controls before the first state arrives.
         Visible(selectors, false);
         Visible(notes, false);
@@ -112,7 +121,11 @@ internal sealed class RackWalkHud : IRackHudView
         icon.generateVisualContent += ctx => RackInk.Symbol(ctx.painter2D, icon.contentRect.center, kind, 6);
     }
 
-    public void Show(bool visible) => Visible(layer, visible);
+    public void Show(bool visible)
+    {
+        Visible(layer, visible);
+        if (!visible) tablet?.Hide();
+    }
 
     public bool ContainsPointer(Vector2 screenPosition)
     {
@@ -128,6 +141,20 @@ internal sealed class RackWalkHud : IRackHudView
         if (logFrames && !s.Free && s.Page != RackPage.Inspect && Application.isFocused && UnityEngine.Cursor.lockState == CursorLockMode.Locked)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_WALK_FRAME {0} {1}", Time.frameCount, Time.unscaledDeltaTime);
 
+        Visible(tabletBar, s.Raised);
+        if (s.Raised)
+        {
+            tablet ??= new RackTablet();
+            tablet.Render(s);
+            grip.text = "G    " + (s.Hold switch {
+                TabletHold.Portrait => "Portrait 90°", TabletHold.Straight => "Straight on",
+                TabletHold.Towards => "Angled towards", _ => "Angled away"
+            });
+            hud.text = "R    " + (s.Hud switch {
+                FootHud.FieldFrame => "Field Frame", FootHud.MinimalSight => "Minimal Sight", _ => "Hidden"
+            });
+        }
+        else if (state.Raised) tablet?.Hide();
         if (state.Map != s.Map || state.Position != s.Position || state.Heading != s.Heading)
             drawing.MarkDirtyRepaint();
         if (state.Spray != s.Spray || state.InReach != s.InReach) reticle.MarkDirtyRepaint();
@@ -142,10 +169,10 @@ internal sealed class RackWalkHud : IRackHudView
         identity.text = s.Name == null ? "" : s.Name + "  ·  " + s.Form;
         detail.text = s.Details;
         bool offer = s.Marking && s.Page != RackPage.Inspect && (s.Name == null || s.InReach);
-        Visible(selectors, offer);
-        Visible(reticle, s.Marking);
+        Visible(selectors, offer && !s.Raised);
+        Visible(reticle, s.Marking && !s.Raised);
         bool showCue = s.Page == RackPage.Mark && s.InReach && s.LessonTree == s.Name;
-        Visible(cue, showCue);
+        Visible(cue, showCue && !s.Raised);
         cue.text = showCue ? s.Name : "";
         for (int i = 0; i < 3; i++)
         {
@@ -161,7 +188,9 @@ internal sealed class RackWalkHud : IRackHudView
         };
         controls.text = (offer ? spray + " · Right clear\n" : "") +
             (s.Free ? "Tab Resume look" : "Tab Free cursor") + " · E Inspect · Esc Menu";
-        Visible(notice, s.Notice != null || s.Sending);
+        if (s.Raised) controls.text = "Tablet raised   ·   View only\nT   Resume look    ·    Esc   Menu";
+        else controls.text += "\nT Tablet · R HUD";
+        Visible(notice, !s.Raised && (s.Notice != null || s.Sending));
         notice.text = s.Sending ? "Checking with Management…" : s.Notice ?? "";
         location.text = $"Rack {s.Map.Rack + 1} of {s.RackCount}";
         previous.SetEnabled(s.Available > 1);
@@ -172,6 +201,8 @@ internal sealed class RackWalkHud : IRackHudView
         counts[0].text = s.Map.Counts.Crop.ToString();
         counts[1].text = s.Map.Counts.Habitat.ToString();
         counts[2].text = s.Map.Counts.Fell.ToString();
+        Visible(notes, !s.Raised && s.Page != RackPage.Hidden);
+        if (s.Raised) return;
         string key = $"{s.Page}|{s.LessonTree}|{s.LessonMark}|{s.Draft.Crop}|{s.Free}";
         if (s.Page == RackPage.Inspect) key += $"|{s.Name}|{s.Badge}";
         if (noteKey == key) return;

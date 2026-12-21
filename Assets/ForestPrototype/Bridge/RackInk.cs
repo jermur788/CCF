@@ -10,7 +10,7 @@ internal static class RackInk
     static readonly Color Blue = new Color32(116, 183, 255, 255);
     static readonly Color Orange = new Color32(255, 154, 78, 255);
 
-    static void Disc(Painter2D p, Vector2 c, float r, Color colour, float width = 0)
+    internal static void Disc(Painter2D p, Vector2 c, float r, Color colour, float width = 0)
     {
         p.BeginPath();
         p.Arc(c, r, Angle.Degrees(0), Angle.Degrees(360));
@@ -18,7 +18,7 @@ internal static class RackInk
         else { p.fillColor = colour; p.Fill(); }
     }
 
-    static void Stroke(Painter2D p, Color colour, float width, params Vector2[] path)
+    internal static void Stroke(Painter2D p, Color colour, float width, params Vector2[] path)
     {
         p.BeginPath();
         p.MoveTo(path[0]);
