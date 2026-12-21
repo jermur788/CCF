@@ -148,7 +148,8 @@ internal static class ExtrapolationTests
                 "Rack 2 is comparable: " + string.Join("; ", target.Comparability.Warnings.Concat(target.Comparability.Reasons).Select(f => f.Message)));
             var p = target.Proposal!;
             T.Eq(4, p.CropTrees.Count, "four proposed Crop Trees (50/ha x 0.08 ha)");
-            T.Eq(1, p.HabitatTrees.Count, "one proposed Habitat Tree");
+            T.Eq(0, p.HabitatTrees.Count, "no eligible structure on the legacy starter");
+            T.Eq(1, p.Summary.HabitatShortfall, "legacy shortfall");
             T.Eq(8, p.Removals.Count, "eight competitor releases");
             T.True(p.Removals.All(r => r.Kind == RemovalKind.CompetitorRelease), "all removals release a proposed Crop Tree");
             T.True(p.Removals.GroupBy(r => r.ReleasedCropTreeId).All(g => g.Count() == 2), "two competitors per proposed Crop Tree");
@@ -428,7 +429,7 @@ internal static class ExtrapolationTests
             foreach (bool approve in new[] { false, true })
             {
                 string variant = approve ? "approved: " : "pending: ";
-                var c = StarterSession();
+                var c = ForestMakerGenerator.CreateSession(ScenarioOneStand.ForFreshStart(Starter())).Session;
                 MarkSample(c, Rack1, crops: 4, competitorsPerCrop: 2, habitat: true);
                 // Prune the stems the engine would otherwise propose as a competitor removal and as a Habitat Tree.
                 var baseline = Run(c).Targets.Single().Proposal!;

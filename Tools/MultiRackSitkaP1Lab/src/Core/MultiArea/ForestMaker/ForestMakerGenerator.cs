@@ -155,6 +155,9 @@ internal static class ForestMakerGenerator
         if (recipe.CustomWoodland is { } custom)
             return GenerateCustom(recipe, custom);
 
+        var forms = recipe.StartingStandVersion == ScenarioOneStand.Version ? new Dictionary<string, string>(StringComparer.Ordinal) : null;
+        if (forms is not null && !clearYear0RackCorridor)
+            throw new P1Refusal("StartingStandUnsupported", "starting stand version 2 requires the cleared rack");
         var rackLayout = clearYear0RackCorridor ? Year0RackClearance.BuildLayout(recipe)
             : recipe.ClearExtractionRackCorridors ? Year0RackClearance.BuildDemo1Layout(recipe.WidthM, recipe.LengthM, recipe.LaneCount)
             : null;
@@ -213,6 +216,11 @@ internal static class ForestMakerGenerator
 
             var (trees, sitkaCount, oakCount, beechCount, pineCount, birchCount, alderCount) =
                 AssignIds(lane.AreaId, stems, genesisSpecies, scotsPineIds, birchIds, alderIds);
+            if (forms is not null)
+            {
+                trees = ScenarioOneStand.BuildRack(lane, trees, forms);
+                sitkaCount = trees.Count;
+            }
             string stockingNote = BuildStockingNote(recipe, lane, sitkaCount, oakCount, beechCount, pineCount, birchCount, alderCount);
 
             var areaDef = new MultiAreaDefinition(lane.AreaId, lane.Label, stockingNote, lane.Polygon, laneSeeds[i], trees);
@@ -229,6 +237,7 @@ internal static class ForestMakerGenerator
             recipe.Seed,
             Array.AsReadOnly(areas))
         {
+            StartingForms = forms?.AsReadOnly(),
             DisclosureOverride = ForestMakerBounds.Disclosure,
             GeneratorNoteOverride = ForestMakerBounds.GeneratorNote,
             BadgeOverride = ForestMakerPresets.BadgeFor(recipe, totalAreaHa),

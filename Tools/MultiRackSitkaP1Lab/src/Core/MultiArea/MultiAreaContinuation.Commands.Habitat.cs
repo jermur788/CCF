@@ -83,7 +83,7 @@ internal sealed partial class MultiAreaContinuation
         lock (sync) return MarteloscopeOf(root).CropCandidates;
     }
 
-    /// <summary>R3: every location-blind habitat candidate of the whole woodland, ordinal by tree ID. Changes nothing.</summary>
+    /// <summary>R3: every automatic Habitat candidate of the whole woodland, ordinal by tree ID. Changes nothing.</summary>
     internal IReadOnlyList<MarteloscopeTreeAssessment> GetHabitatTreeCandidates()
     {
         lock (sync) return MarteloscopeOf(root).HabitatCandidates;
@@ -113,7 +113,8 @@ internal sealed partial class MultiAreaContinuation
     /// <summary>The marteloscope inputs of a session view (all areas, their Crop and Habitat sets and their queued Fells).</summary>
     internal static IReadOnlyList<MarteloscopeAreaInput> MarteloscopeInputsOf(MultiAreaSessionView view) =>
         Array.AsReadOnly(view.Areas.Select(area => new MarteloscopeAreaInput(area.AreaId, area.AreaHa, area.Trees,
-            area.CropTreeIds, area.HabitatTreeIds, FellQueuedIn(area.AreaId, view.Pending, view.Approved))).ToArray());
+            area.CropTreeIds, area.HabitatTreeIds, FellQueuedIn(area.AreaId, view.Pending, view.Approved),
+            view.StartingForms)).ToArray());
 
     /// <summary>The tree IDs of one area in the pending or approved Fell plan (they are never offered as Crop candidates).</summary>
     private static string[] FellQueuedIn(string areaId, IReadOnlyList<MultiAreaWorkOrder> pending, MultiAreaApprovedPlan? approved) =>
@@ -131,5 +132,5 @@ internal sealed partial class MultiAreaContinuation
     private MarteloscopeStandAssessment MarteloscopeOf(MultiAreaRoot at) =>
         MarteloscopeRules.Assess(at.Areas.Select((area, i) => new MarteloscopeAreaInput(area.AreaId, areas[i].AreaHa,
             area.State.Trees, area.CropTreeIds, at.Records.HabitatOf(area.AreaId),
-            FellQueuedIn(area.AreaId, at.Pending, at.Approved))).ToArray());
+            FellQueuedIn(area.AreaId, at.Pending, at.Approved), definition.StartingForms)).ToArray());
 }

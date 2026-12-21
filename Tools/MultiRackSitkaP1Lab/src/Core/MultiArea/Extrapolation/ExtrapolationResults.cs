@@ -142,7 +142,7 @@ internal sealed record SkippedStem(string TreeId, SkippedReason Reason);
 internal sealed record ProposedCropTree(string TreeId, double DbhCm, double HeightM, double DbhPercentile);
 
 /// <summary>A proposed Habitat Tree, chosen to match the source's retained habitat stems.</summary>
-internal sealed record ProposedHabitatTree(string TreeId, double DbhCm, double DbhPercentile);
+internal sealed record ProposedHabitatTree(string TreeId, double DbhCm, double DbhPercentile, string Reason);
 
 /// <summary>What a proposed removal is for.</summary>
 internal enum RemovalKind

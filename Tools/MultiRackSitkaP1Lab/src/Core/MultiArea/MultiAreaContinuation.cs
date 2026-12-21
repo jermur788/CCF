@@ -369,6 +369,8 @@ internal sealed partial class MultiAreaContinuation
         {
             var woodland = CrownModel.Woodland(genesis.SelectMany(trees => trees));
             genesis = genesis.Select(trees => CrownModel.Equilibrate(SpeciesProfile.Sitka, trees, woodland)).ToArray();
+            if (definition.StartingForms is { } forms)
+                genesis = genesis.Select(trees => ScenarioOneStand.InitialCrowns(trees, forms)).ToArray();
             // Phase 2 only: a genesis Oak or Beech takes its own species' C2 equilibrium r_0 = r_target(CI_0). CI_0 reads
             // positions and DBH only, so the same genesis woodland serves every species.
             if (models.IsPhase2)
@@ -1528,6 +1530,8 @@ internal sealed partial class MultiAreaContinuation
             Array.AsReadOnly(current.Events.ToArray()), Array.AsReadOnly(current.AnnualHistory.ToArray()))
         {
             StandRecords = current.StandRecords,
+            StartingForms = definition.StartingForms,
+            TreeSpecies = current.Phase2 is { } p2 ? new Dictionary<string, string>(p2.TreeSpecies, StringComparer.Ordinal).AsReadOnly() : null,
         };
     }
 

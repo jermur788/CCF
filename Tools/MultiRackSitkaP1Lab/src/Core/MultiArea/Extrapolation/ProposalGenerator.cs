@@ -9,7 +9,7 @@ namespace SitkaP1.Core.Extrapolation;
 internal static class ProposalGenerator
 {
     internal static ExtrapolationProposal Generate(SampleTreatmentProfile profile, ExtrapolationAreaSnapshot target,
-        ExtrapolationComparability comparability)
+        ExtrapolationComparability comparability, IReadOnlyList<ExtrapolationStem> cropAnchors)
     {
         var stems = target.Stems;
         var percentiles = RackMeasures.DbhPercentiles(stems);
@@ -27,6 +27,7 @@ internal static class ProposalGenerator
         var cropTrees = new List<ExtrapolationStem>();
         var spacingAnchors = new List<ExtrapolationStem>(existingCrops);
         foreach (var stem in available
+                     .Where(stem => stem.Assessment?.Quality != TimberQualityClass.ClassC)
                      .Where(stem => profile.CropSpeciesIds.Contains(stem.SpeciesId, StringComparer.Ordinal))
                      .OrderByDescending(stem => stem.DbhCm).ThenByDescending(stem => stem.HeightM)
                      .ThenBy(stem => stem.TreeId, StringComparer.Ordinal))
@@ -42,12 +43,15 @@ internal static class ProposalGenerator
         // 2. Habitat Trees: stems whose DBH percentile is closest to the sample's retained habitat stems, outside every Crop
         //    Tree's release radius (so a Habitat Tree is never a competitor), spaced like Crop Trees from each other.
         int habitatWanted = Math.Max(0, Round(profile.HabitatRetentionRate * stems.Count) - existingHabitat.Length);
+        double releaseClearance = Math.Max(MarteloscopeRules.HabitatClearanceM, profile.ReleaseRadiusM);
         var habitatTrees = new List<ExtrapolationStem>();
         var habitatAnchors = new List<ExtrapolationStem>(existingHabitat);
         if (habitatWanted > 0)
             foreach (var stem in available
-                         .Where(stem => !cropTrees.Contains(stem))
-                         .Where(stem => allCrops.All(crop => RackMeasures.Distance(crop, stem) > profile.ReleaseRadiusM))
+                         .Where(stem => stem.Assessment is { IsHabitatCandidate: true } row &&
+                             DefectNotes.IsHabitatStructure(row.DefectNote))
+                         .Where(stem => cropAnchors.All(crop => RackMeasures.Distance(crop, stem) > MarteloscopeRules.HabitatClearanceM))
+                         .Where(stem => allCrops.All(crop => RackMeasures.Distance(crop, stem) > releaseClearance))
                          .OrderBy(stem => Math.Abs(percentiles[stem.TreeId] - profile.MeanHabitatDbhPercentile))
                          .ThenByDescending(stem => stem.DbhCm).ThenBy(stem => stem.TreeId, StringComparer.Ordinal))
             {
@@ -153,7 +157,7 @@ internal static class ProposalGenerator
             Array.AsReadOnly(cropTrees.Select(stem => new ProposedCropTree(stem.TreeId, stem.DbhCm, stem.HeightM,
                 percentiles[stem.TreeId])).ToArray()),
             Array.AsReadOnly(habitatTrees.Select(stem => new ProposedHabitatTree(stem.TreeId, stem.DbhCm,
-                percentiles[stem.TreeId])).ToArray()),
+                percentiles[stem.TreeId], stem.Assessment!.DefectNote)).ToArray()),
             Array.AsReadOnly(removals.ToArray()),
             Array.AsReadOnly(protectedStems),
             Array.AsReadOnly(skipped.ToArray()),

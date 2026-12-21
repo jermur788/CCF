@@ -18,13 +18,16 @@ internal static class ExtrapolationEngine
                 ExtrapolationResult.NoCurrentYearTreatmentMessage, input.SourceAreaId, input.EcologicalYear, null,
                 Array.Empty<ExtrapolationTargetResult>());
 
+        // A rack boundary does not separate adjacent crowns. Check the whole stand for nearby Crop choices.
+        var cropAnchors = input.Areas.SelectMany(area => area.Stems)
+            .Where(s => s.IsStanding && (s.IsCropMark || s.Assessment?.IsCropCandidate == true)).ToArray();
         var targets = input.TargetAreaIds.Order(StringComparer.Ordinal).Select(id =>
         {
             var target = input.AreaOf(id);
             var comparability = ComparabilityRules.Evaluate(profile.PreCut, target);
             var proposal = comparability.Classification == ComparabilityClass.NotComparable
                 ? null
-                : ProposalGenerator.Generate(profile, target, comparability);
+                : ProposalGenerator.Generate(profile, target, comparability, cropAnchors);
             return new ExtrapolationTargetResult(comparability, proposal);
         }).ToArray();
         return new ExtrapolationResult(ExtrapolationStatus.Ready, ExtrapolationResult.ReadyMessage, input.SourceAreaId,

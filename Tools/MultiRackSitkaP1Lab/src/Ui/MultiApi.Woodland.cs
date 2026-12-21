@@ -299,7 +299,9 @@ internal sealed partial class PlayerApi
         int beechPct = input.BeechPercent ?? 0;
         var recipe = new ForestMakerRecipe(generatorId, generatorVersion, presetId, widthM, lengthM, laneCount,
             startAgeYears, stemsPerHa, seed, mix, oakPct, beechPct);
-        return recipe.RequireValid();
+        if (input.StartingStandVersion is int version)
+            recipe = recipe with { StartingStandVersion = version, ClearYear0RackCorridor = true };
+        return ScenarioOneStand.ForFreshStart(recipe.RequireValid());
     }
 
     private static int ComputeGroundCellCount(ForestMakerRecipe recipe)
@@ -324,7 +326,7 @@ internal sealed partial class PlayerApi
         r.BeechPercent, r.JayWindstorms,
         r.RectangularBoundaryCellOwnership ? true : null,
         r.RectangularBoundaryCellOwnership ? r.IncludeMatureEdgeBroadleaves : null,
-        SurroundAnchorsFor(r));
+        SurroundAnchorsFor(r), r.StartingStandVersion);
 
     private sealed record MultiWoodlandRecipeInput(
         string? GeneratorId,
@@ -338,7 +340,7 @@ internal sealed partial class PlayerApi
         int? Seed,
         string? SpeciesMix,
         int? OakPercent,
-        int? BeechPercent);
+        int? BeechPercent, int? StartingStandVersion = null);
 
     private sealed record MultiWoodlandRecipeDto(
         string GeneratorId,
@@ -357,7 +359,8 @@ internal sealed partial class PlayerApi
         // Demo 1 rectangular woodlands only (absent for every other recipe, so older payloads are unchanged).
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Demo1Rectangular = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? MatureEdge = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiSurroundAnchorsDto? SurroundAnchors = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiSurroundAnchorsDto? SurroundAnchors = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StartingStandVersion = null);
 
     private sealed record MultiWoodlandPreviewRequest(MultiWoodlandRecipeInput? Recipe, MultiCustomWoodlandInput? Builder,
         MultiDemo1Input? Demo1 = null, bool? ScenarioOneReplica = null);

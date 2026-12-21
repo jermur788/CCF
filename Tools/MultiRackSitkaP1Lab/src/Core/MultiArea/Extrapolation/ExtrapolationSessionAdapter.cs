@@ -70,6 +70,10 @@ internal static class ExtrapolationSessionAdapter
             (inCorridor?.Invoke(x, z) ?? false) || corridors.Any(corridor => corridor.Geometry.ContainsPoint(new CorridorPoint2D(x, z)))
             || cleared.Any(strip => InStrip(strip, x, z));
 
+        // Quick-Mark requests order and harvest facts only, with no transfer targets.
+        var targets = targetAreaIds.ToArray();
+        var assessment = targets.Length == 0 ? null : CropCandidateDisplay.Filter(view,
+            MarteloscopeRules.Assess(MultiAreaContinuation.MarteloscopeInputsOf(view)));
         int year = view.Source.EcologicalYear;
         // The saved Work Plan ledger excludes natural losses and genesis clearance. An execution can
         // include a rack with no Fells, so only actual Fell records establish a previous thinning.
@@ -97,6 +101,7 @@ internal static class ExtrapolationSessionAdapter
                     tree.IsLiving && habitat.Contains(tree.TreeId),
                     InCorridor(tree.XM, tree.ZM))
                 {
+                    Assessment = assessment?.Find(tree.TreeId),
                     PruneOrder = !tree.IsLiving ? ExtrapolationPruneOrder.None
                         : approvedPrunes.Contains(tree.TreeId) ? ExtrapolationPruneOrder.Approved
                         : pendingPrunes.Contains(tree.TreeId) ? ExtrapolationPruneOrder.Pending
@@ -108,7 +113,7 @@ internal static class ExtrapolationSessionAdapter
                 HasEarlierFell = previouslyThinned.Contains(area.AreaId),
             };
         }).ToArray();
-        return new ExtrapolationInput(year, sourceAreaId, Array.AsReadOnly(targetAreaIds.ToArray()), Array.AsReadOnly(areas));
+        return new ExtrapolationInput(year, sourceAreaId, Array.AsReadOnly(targets), Array.AsReadOnly(areas));
     }
 
     // Every extra read must come from the SAME in-memory session (a Load mints a new SessionId), the same source token and the

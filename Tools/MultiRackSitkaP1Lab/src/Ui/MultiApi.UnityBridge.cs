@@ -239,17 +239,12 @@ internal sealed partial class PlayerApi
 
                 // Stem form and candidate flags for living stems only (null for a snag), after every older field.
                 var assessment = tree.IsLiving ? marteloscope.Find(tree.TreeId) : null;
-                yield return new
-                {
-                    tree.TreeId, area.AreaId, rackIndex = i, inBuffer = i != index,
-                    xM = tree.XM, yM = 0, zM = tree.ZM,
-                    speciesId = snapshot.Ecology?.SpeciesByTreeId.GetValueOrDefault(tree.TreeId) ?? Phase2Species.SitkaId,
-                    tree.HeightM, tree.DbhCm, tree.CrownRadiusM, tree.IsLiving,
-                    cropTree = area.CropTreeIds.Contains(tree.TreeId),
-                    habitatTree = area.HabitatTreeIds.Contains(tree.TreeId),
-                    pendingFell = pending.Contains(tree.TreeId), approvedFell = approved.Contains(tree.TreeId),
-                    form = FormOf(assessment), candidate = CandidateOf(assessment),
-                };
+                string species = snapshot.Ecology?.SpeciesByTreeId.GetValueOrDefault(tree.TreeId) ?? Phase2Species.SitkaId;
+                yield return new LiveStandingTree(tree.TreeId, area.AreaId, i, i != index, tree.XM, 0, tree.ZM,
+                    species, tree.HeightM, tree.DbhCm, tree.CrownRadiusM, tree.IsLiving,
+                    area.CropTreeIds.Contains(tree.TreeId), area.HabitatTreeIds.Contains(tree.TreeId),
+                    pending.Contains(tree.TreeId), approved.Contains(tree.TreeId), FormOf(assessment), CandidateOf(assessment),
+                    SitkaVisualForm.Resolve(assessment, species, marteloscope.MedianCompetitionIndex));
             }
         }
     }
