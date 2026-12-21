@@ -111,15 +111,15 @@ internal sealed class RackTablet
                 foreach (var tree in map.Crowns)
                     if (tree.Id == picked)
                     {
-                        selection.text = "MAP PICK    /    RACK " + (map.Rack + 1);
+                        selection.text = "MAP PICK";
                         facts.text = RackStand.Species(tree.Species);
-                        badge.text = tree.Id + "\n" + (RackStand.Label(tree.Mark) ?? "No mark");
+                        badge.text = RackStand.Name(map.Rack + 1, tree.Id) + "\n" + (RackStand.Label(tree.Mark) ?? "No mark");
                         return;
                     }
         selection.text = state.Page == RackPage.Inspect ? "INSPECTION" : "IN YOUR SIGHTS";
         facts.text = state.Species;
         badge.text = state.Name == null ? "Pick a tree on the map." :
-            state.Name + "\n" + (state.Badge ?? "No mark") + "\n" + state.Details;
+            state.Name + "\n" + (state.Badge ?? "No mark") + "\n" + state.Details.Replace(" · Height", "\nHeight");
     }
 
     float Scale => RackInk.Scale(plot.contentRect, bounds);

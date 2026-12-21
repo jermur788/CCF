@@ -12,6 +12,7 @@ internal sealed class RackTabletBody
     readonly Mesh mesh = new() { name = "Tablet and rubber case" };
     readonly Material material = new(Resources.Load<Shader>("RackTablet"));
     readonly PanelSettings panel = ScriptableObject.CreateInstance<PanelSettings>();
+    readonly GameObject surface = new("Tablet display");
     readonly UIDocument document;
     RenderTexture screen;
     float rise;
@@ -29,7 +30,6 @@ internal sealed class RackTabletBody
         panel.scaleMode = PanelScaleMode.ConstantPixelSize;
         panel.SetScreenToPanelSpaceFunction(_ => new Vector2(-1, -1));
         Resize(true);
-        var surface = new GameObject("Tablet display");
         surface.transform.SetParent(eye.transform, false);
         document = surface.AddComponent<UIDocument>();
         document.panelSettings = panel;
@@ -53,14 +53,14 @@ internal sealed class RackTabletBody
         Root.style.display = DisplayStyle.Flex;
         Root.EnableInClassList("portrait", portrait);
         rise = Mathf.MoveTowards(rise, 1, Time.unscaledDeltaTime * 4);
-        float tilt = hold == TabletHold.Towards ? 22 : hold == TabletHold.Away ? -22 : 0;
+        float tilt = hold == TabletHold.Towards ? 19 : hold == TabletHold.Away ? -19 : 0;
         float depth = Mathf.Max(.65f, eye.nearClipPlane * 2);
         float height = depth * 2 * Mathf.Tan(eye.fieldOfView * Mathf.Deg2Rad / 2);
         float fraction = portrait ? .675f : tilt == 0 ? .615f : .52f;
         body.transform.localScale = Vector3.one * (height * fraction / screen.height);
         float lift = Mathf.SmoothStep(1, 0, rise);
         body.transform.localPosition = new Vector3(0, -lift * height, depth);
-        body.transform.localRotation = Quaternion.Euler(tilt == 0 ? 0 : 6, tilt, -lift * 12);
+        body.transform.localRotation = Quaternion.Euler(tilt == 0 ? 0 : 4, tilt, -lift * 12);
     }
 
     public Vector2 Hit(Vector2 pointer)
@@ -120,7 +120,8 @@ internal sealed class RackTabletBody
 
     public void Dispose()
     {
-        Object.Destroy(document.gameObject);
+        // The camera and its children may already be gone at HUD detach.
+        Object.Destroy(surface);
         Object.Destroy(body);
         Object.Destroy(panel);
         Object.Destroy(screen);

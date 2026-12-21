@@ -157,7 +157,7 @@ internal sealed class RackStand
         bool crop = Flag(item, "cropTree"), habitat = Flag(item, "habitatTree");
         stem.buffer |= stem.rack != session.Rack + 1;
         stem.mark = RackSession.Mark(item);
-        stem.name = Name(stem);
+        stem.name = Name(stem.rack, stem.id);
         stem.assessment = !stem.living ? "Standing dead" : item["form"] is JObject traits
             ? $"{traits["defectNote"]} · {traits["timberQualityClass"]} · {traits["crownVigor"]}"
                 .Replace("Class", "Class ").Replace("CoDominant", "Co-dominant")
@@ -247,11 +247,11 @@ internal sealed class RackStand
 
     // Management's own name for a tree: the rack in its order, then the last
     // number of the ID without zeros. A planted tree keeps its P.
-    static string Name(Stem stem)
+    internal static string Name(int rack, string id)
     {
-        var digits = Regex.Match(stem.id, @"0*([0-9]+)[^0-9]*\z");
+        var digits = Regex.Match(id, @"0*([0-9]+)[^0-9]*\z");
         string number = digits.Success ? digits.Groups[1].Value : "?";
-        return $"Rack {stem.rack} · Tree {(stem.id.StartsWith("PL-", StringComparison.Ordinal) ? "P" : "")}{number}";
+        return $"Rack {rack} · Tree {(id.StartsWith("PL-", StringComparison.Ordinal) ? "P" : "")}{number}";
     }
 
     internal static string Species(string species) => species switch {
