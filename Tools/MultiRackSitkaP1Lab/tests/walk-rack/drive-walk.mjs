@@ -56,7 +56,7 @@ async function play({ url, baseUrl }, width, height) {
       await click('#walk-continue');
     }
     await page.waitForFunction(n => window.sent.length === n, ++messages);
-    assert.deepEqual(await page.evaluate(() => window.sent.at(-1)), { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex: 1, observeOnly: true, walkKind: 'rack' });
+    assert.deepEqual(await page.evaluate(() => window.sent.at(-1)), { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex: 1, observeOnly: approved, walkKind: 'rack' });
     const registered = await api('walk');
     assert.equal(registered.state, 'opening');
     assert.equal(registered.rackIndex, 1);
@@ -142,7 +142,7 @@ async function play({ url, baseUrl }, width, height) {
     const result = await api('proposals', { leaseId, fence: snap.fence, proposals });
     assert.equal(result.accepted, 3, JSON.stringify(result.results));
     await api('unlock', { leaseId });
-    await returned('Returned from 3D walk — 3 marks added to your draft Work Plan');
+    await returned('Back from Rack 2 — 3 marks staged');
     await click('#workplan-open');
     await text('#walk-marks', 'Crop Tree');
     await text('#walk-marks', 'Habitat Tree');
@@ -163,8 +163,8 @@ async function play({ url, baseUrl }, width, height) {
     console.log(width, 'PASS tutorial, standalone, message, modal, three draft marks, year and living trees');
     await open();
     await api('unlock', { leaseId: await lock() });
-    await returned('Returned from 3D walk');
-    assert.equal(await page.locator('#walk-result').textContent(), 'Returned from 3D walk');
+    await returned('Back from Rack 2 — 0 marks staged');
+    assert.doesNotMatch(await page.locator('#walk-result').textContent(), /awaiting/);
     await open();
     if (width === 1280) {
       await text('#walk-status', 'has not opened yet', 30000);
@@ -190,12 +190,14 @@ async function play({ url, baseUrl }, width, height) {
     const swap = await lock();
     assert.equal((await mark(swap, [{ treeId: ids[0], mark: 'HabitatTree' }, { treeId: ids[1], mark: 'ClearMark' }])).accepted, 2);
     await api('unlock', { leaseId: swap });
-    await returned(/1 mark removed.*1 mark changed/);
+    await returned(/1 mark staged.*Habitat Trees: 1.*Removed: 1/s);
     await click('#approve');
     await page.waitForFunction(() => Boolean(window.store.state.view.approved));
     await open(true);
     const approved = await lock();
-    assert.equal((await mark(approved, [{ treeId: ids[7], mark: 'CropTree' }])).results[0].code, 'WorkPlanAlreadyApproved');
+    const refusal = await api('proposals', { leaseId: approved, fence: (await snapshot()).fence,
+      proposals: [{ treeId: ids[7], mark: 'CropTree' }] }, 409);
+    assert.equal(refusal.error.code, 'WalkObserveOnly');
     await api('unlock', { leaseId: approved });
     await returned('Returned from 3D walk');
     assert.equal(await page.locator('#walk-result').textContent(), 'Returned from 3D walk');

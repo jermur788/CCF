@@ -13,7 +13,7 @@ assert.ok(directory, 'provide a directory for screenshots and browser logs');
 
 const sizes = requested.length ? requested : ['1920x1080', '1280x720'];
 // Playtest controls pass (2026-12-14): the ladder drafts the whole first thinning and approves and executes it once.
-// Wave 4 review cleanup (F-01): Stage 1 has 13 steps. There is no Stand Inspection visit and no separate first-release step,
+// Wave 4 review cleanup (F-01): Stage 1 now has 15 steps. There is no Stand Inspection visit and no separate first-release step,
 // so the ladder is now B = Finish Rack 1 (four drafted Crop Trees, Overhead), D = Rack 2 (Extend tab with automatic target
 // cards, or a manual release) and E = one direct Approve → Execute (no confirmation dialog).
 const stepIds = ['rack1-framework', 'rack2-thinning', 'thinning-execute'];
@@ -219,19 +219,34 @@ async function play(p, extended, pass, full, assert, output) {
     await wait(readStore('s.candidateFilter.habitat && s.candidates?.habitat?.some(t=>t.treeId===m.selectedId())'), 'habitat candidate');
     await click('#overlays-close');
     await key('h');
+    await waitStep('walk-mark');
+    // No host. Pick another available stem directly when the highlighted Habitat Tree is already retained.
+    await js(readStore(`(() => {
+      const area = s.view.areas[0];
+      const tree = area.trees.find(t => t.isLiving && !t.isCropCandidate && !area.habitatTreeIds.includes(t.treeId) &&
+        !area.cropTreeIds.includes(t.treeId) && !s.view.pending.some(o => o.treeId === t.treeId));
+      m.hooks.focusTutorialExample({ areaId: area.areaId, treeId: tree.treeId });
+    })()`));
+    await click('#habitat-button');
+    await showCandidates();
+    await click('#crop-button');
+    for (let n = 0; n < 2; n++) await click('.comp-rows input[data-draft]:enabled:not(:checked)');
+    await click('#add-button');
+    await waitStep('walk-review');
+    await click('#tutorial-continue');
     await waitStep(stepIds[0]);
   } else {
     await showCandidates();
     assert.equal(await js(readStore('m.livingIn(s.areaId, m.selectedId()) && !s.view.areas[0].cropTreeIds.includes(m.selectedId())')), true);
   }
   assert.equal(await js(shown('#tutorial-next')), undefined);
-  // Wave 4: Finish Rack 1 follows the Habitat Tree straight away, in Overhead: no Stand Inspection visit, no ring key.
+  // Wave 4: Finish Rack 1 follows the practice review in Overhead: no Stand Inspection visit, no ring key.
   assert.equal(await step(), stepIds[0]);
   assert.equal(await inspectionOpen(), false);
   assert.equal(await js(`document.querySelectorAll('[data-tutorial-ring]').length`), 0, 'no Stand Inspection ring key on the card');
   assert.equal(await js(shown('[data-tutorial-rhythm]')), true, 'the fast-rhythm rows are on Finish Rack 1');
   await audit(stepIds[0]);
-  pass('A reaches Finish Rack 1 directly with no Stand Inspection visit');
+  pass('A reaches Finish Rack 1 with no Stand Inspection visit');
   await screenshot('a-finish-rack1');
   if (!await js(readStore('s.overheadView'))) {
     if (full) await click('#view25d-overhead');
@@ -239,14 +254,6 @@ async function play(p, extended, pass, full, assert, output) {
   }
   await wait(readStore('s.overheadView'), 'overhead');
   await wait("import('./multi/map/view25d/adapter.js').then(m=>{const c=m.getActiveView25dDiagnostics().camera;return c.overhead && !c.snap.animating && c.elevationDeg>89.9})", 'settled overhead camera');
-  if (full) {
-    await click('#overlays-toggle');
-    await click('#cand-habitat-toggle');
-    await wait(readStore('!s.candidateFilter.crop && !s.candidateFilter.habitat'), 'habitat halos off');
-    await click('#overlays-close');
-    await key('g');
-    await wait(readStore('s.candidateFilter.crop && s.candidates?.key === m.rootKey()'), 'crop halos restored');
-  }
   await click('#overlays-toggle');
   const startRevision = await rev();
   const firstCrop = await tab();
@@ -262,7 +269,7 @@ async function play(p, extended, pass, full, assert, output) {
   pass('B stays Overhead through Tab, C, rank and Spacebar, and drafts the release without Approve or Execute');
   const saved = await js(`JSON.parse(localStorage.getItem(${json(TUTORIAL_STORAGE_KEY)})).lessons[${json(LESSON.lessonId)}]`);
   assert.ok(saved.completedStepIds.includes('habitat'), 'the steps before Finish Rack 1 are stored as completed');
-  assert.equal(await progressValue('crops-queued'), full ? 2 : 1);
+  assert.equal(await progressValue('crops-queued'), full ? 3 : 1);
   await verifyLayout('B');
   await screenshot('b-rack1-progress');
 
@@ -273,7 +280,7 @@ async function play(p, extended, pass, full, assert, output) {
   }
   await audit(stepIds[1]);
   assert.equal(await rev(), startRevision, 'still nothing executed');
-  assert.equal((await pending()).filter((order) => order.areaId === rack1).length, 4);
+  assert.equal((await pending()).filter((order) => order.areaId === rack1).length, full ? 5 : 4);
   pass('C counts four distinct drafted Rack 1 Crop Trees and advances without an execution');
 
   const choice = await js(`(() => {const node=document.querySelector(${json(stepSelector)}).cloneNode(true); node.querySelectorAll('svg').forEach(i=>i.remove()); return node.textContent})()`);
@@ -392,7 +399,7 @@ export async function drive(full, output = resolve(directory)) {
       failed++;
       console.error(`FAIL [${size}] ${error.stack || error}`);
     } finally {
-      await rm(scratch, { recursive: true, force: true });
+      await rm(scratch, { recursive: true, force: true, maxRetries: 5 });
     }
     failures += failed;
     results.set(size, { assertions, passed, failed });

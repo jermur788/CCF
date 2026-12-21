@@ -99,7 +99,7 @@ for (const stage of STAGES) {
 }
 // The Continue-only steps, named (no honest read-only check exists for reading, camera moves, lens or overlay choices).
 assert.deepEqual(READ_STEPS, {
-  '01-reading-releasing': ['camera', 'observe', 'trees', 'prune', 'growthResponse'],
+  '01-reading-releasing': ['camera', 'observe', 'trees', 'walk-review', 'prune', 'growthResponse'],
   // Playtest UI pass 2026-12-12: Stage 2 reviews the growth of the Crop Trees the player already has ('review') instead of
   // stepping through new candidates.
   's1-02-second-thinning': ['review'],
@@ -144,6 +144,12 @@ function passingState(spec, branch = 0) {
         }
         break;
       case 'cropTreesMarkedAndReleased': f.crop = Math.max(f.crop, p.minCrop); f.pending = Array.from({ length: p.minFells }, (_, i) => fell('MA-A-' + (10 + i))); break;
+      case 'rackMarksSinceBaseline':
+        base.rackMarks = { areaId: RACKS[0], crop: [], habitat: [], rivals: [] };
+        f.cropIds = ['crop'];
+        f.habitatIds = ['habitat'];
+        f.pending = [fell('rival1'), fell('rival2')];
+        break;
       case 'rack1CropsReleased':
         f.workRevision = 4;
         f.cropIds = Array.from({ length: p.min }, (_, i) => 'crop-' + i);
@@ -183,7 +189,7 @@ function snapshotOf(f, over = {}) {
   const view = {
     sessionId: 's1', planStateRevision: 0,
     source: { ecologicalYear: f.year, annualRevision: 1, workRevision: f.workRevision, areaIds: RACKS.join(',') },
-    areas: RACKS.map((areaId, i) => ({ areaId, cropTreeIds: i === 0 ? f.cropIds : [], trees: [] })),
+    areas: RACKS.map((areaId, i) => ({ areaId, cropTreeIds: i === 0 ? f.cropIds : [], habitatTreeIds: i === 0 ? f.habitatIds || [] : [], trees: [] })),
     woodlandSummary: { cropTreeCount: f.crop, habitatTreeCount: f.habitat, basalAreaM2PerHa: 48, averageDbhCm: 21, livingCount: 280 },
     pending: f.pending, approved: f.approved || null, events: f.events,
   };
@@ -223,8 +229,8 @@ for (const stage of STAGES) {
 // The four-step ladder replaced four Stage 1 action cards; the playtest controls pass (2026-12-14) adds one more, the single
 // Review, Approve & Execute step after the three drafting steps. Wave 4 (2026-12-15) removes two Stage 1 action steps: the
 // Stand Inspection visit and the separate "Return to Overhead" first fast release (Rack 1 is finished in one step).
-assert.equal(actionSteps, 24);
-ok('all 24 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
+assert.equal(actionSteps, 25);
+ok('all 25 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
 
 // Stage-specific check behaviour.
 const stepOf = (lesson, id) => lesson.steps.find((s) => s.id === id);

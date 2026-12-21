@@ -1,8 +1,34 @@
 import { announce, currentFence } from './api.js';
+import { WALK_OBJECTIVE } from './tutorial/lessons/01-reading-releasing.js';
 import { reread } from './commands.js';
 import { byId, hooks, rackIndex, rackName, rootKey, state, treeLabel, whenIdle } from './store.js';
 
 const markNames = { CropTree: 'Crop Tree', HabitatTree: 'Habitat Tree', PendingFell: 'Pending Fell' };
+
+// Older servers accept only rackIndex and fence. Both the request and the server reply must permit marking.
+export function walkSettings(capabilities, walkKind, approved, rackIndex, stepId) {
+  if (capabilities?.contract !== 2) return {};
+  const marking = walkKind === 'rack' && capabilities.liveMarking === true && !approved;
+  const objective = marking && rackIndex === 0 && stepId === 'walk-mark' ? WALK_OBJECTIVE : null;
+  return { walkKind, mode: marking ? 'mark' : 'observe', objective };
+}
+
+export function walkMessage(bridgeUrl, rackIndex, walkKind, settings, walk) {
+  const marking = walkKind === 'rack' && settings.mode === 'mark' && walk.mode === 'mark' && walk.walkKind === 'rack';
+  return { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex, observeOnly: !marking, walkKind };
+}
+
+export function returnReceipt(walk) {
+  if (walk.mode !== 'mark' || walk.walkKind !== 'rack' || walk.state !== 'returned') return walkSummary(walk);
+  const count = mark => walk.changes.filter(change => change.after === mark).length;
+  const removed = count(null);
+  const staged = walk.changes.length - removed;
+  const heading = 'Back from Rack ' + (walk.rackIndex + 1) + ' — ' + staged + (staged === 1 ? ' mark staged' : ' marks staged');
+  const totals = 'Crop Trees: ' + count('CropTree') + ' · Habitat Trees: ' + count('HabitatTree') +
+    ' · Pending Fell proposals: ' + count('PendingFell') + (removed ? ' · Removed: ' + removed : '');
+  const review = staged ? 'Your draft Work Plan is awaiting your approval. ' : '';
+  return heading + '\n' + totals + '\n' + review + 'Nothing was automatically approved or felled.';
+}
 
 export function walkSummary({ state: outcome, changes }) {
   const title = outcome === 'expired' ? 'The 3D view stopped responding' :
@@ -47,6 +73,12 @@ export function initWalk(resumeWoodland) {
   const life = new AbortController();
   const options = { signal: life.signal };
   let timer, openedAt, current, receiptKey;
+  let unavailableSession = null;
+  hooks.walkUnavailable = () => unavailableSession === state.view?.sessionId;
+  function setFallback(unavailable) {
+    unavailableSession = unavailable ? state.view?.sessionId : null;
+    hooks.renderAll();
+  }
   let checking = false;
   let starting = false;
   let opening = false; // Scenario 1's opening walk: it ends in Step 1 rather than back on the walk button
@@ -56,14 +88,18 @@ export function initWalk(resumeWoodland) {
     while (state.busy) await (whenIdle() || new Promise(resolve => setTimeout(resolve, 50)));
   }
 
-  async function request(path, body) {
+  async function bridgeRequest(path, body) {
     const response = await fetch(bridgeUrl + path, {
       method: body ? 'POST' : 'GET', cache: 'no-store', credentials: 'omit', redirect: 'error',
       headers: body ? { 'Content-Type': 'application/json' } : {},
       body: JSON.stringify(body), signal: AbortSignal.any([life.signal, AbortSignal.timeout(5000)]),
     });
     if (!response.ok) throw Error('Walk unavailable');
-    const walk = await response.json();
+    return response.json();
+  }
+
+  async function request(path, body) {
+    const walk = await bridgeRequest(path, body);
     if (walk?.state === 'idle' || (walk?.walkId && Array.isArray(walk.changes) &&
         ['opening', 'walking', 'returned', 'cancelled', 'expired'].includes(walk.state))) return walk;
     throw Error('Unreadable walk status');
@@ -125,11 +161,12 @@ export function initWalk(resumeWoodland) {
       await reread(true);
     } finally {
       if (dialog.open) close();
-      if (state.view !== before) {
+      if (result.walkKind === 'rack' && result.state !== 'returned') setFallback(true);
+      if (state.view !== before && state.view?.sessionId === before?.sessionId) {
         showChanges(result.changes);
-        notice(walkSummary(result));
+        notice(returnReceipt(result));
       } else {
-        notice(walkSummary(result) + '. Re-read the woodland to refresh the map.');
+        notice('Walk ended. Re-read the woodland to check the current Work Plan.');
       }
     }
   }
@@ -150,7 +187,8 @@ export function initWalk(resumeWoodland) {
     const waiting = walk.state === 'opening';
     title.textContent = waiting ? openingTitle(walk.rackIndex) : 'Walking ' + (opening ? 'the woodland' : rack) + ' in 3D…';
     const message = !waiting ? 'Press Esc (or F10) → Return to Management when finished.' :
-      Date.now() - openedAt < 20000 ? 'The 3D view is opening. You can cancel at any time.' :
+      Date.now() - openedAt < 20000 ? (walk.mode === 'mark' ? 'Your marks go into the draft Work Plan as you spray them.' :
+        'The 3D view is opening. You can cancel at any time.') :
         'The 3D view has not opened yet. You can wait' + (opening ? ', or cancel to start Scenario 1.' : ' or cancel and try again.');
     if (status.textContent !== message) status.textContent = message;
     if (!dialog.open) dialog.showModal();
@@ -211,8 +249,6 @@ export function initWalk(resumeWoodland) {
     } finally { checking = false; }
   };
 
-  // observeOnly: the player only looks round in 3D. walkKind says which walk it is: 'intro' opens Scenario 1 and always walks
-  // the first rack, 'rack' walks the rack in focus. Neither field goes to the walk route, which accepts only the rack and fence.
   async function start(confirmed, walkKind) {
     if (starting || current) return;
     const intro = walkKind === 'intro';
@@ -247,16 +283,23 @@ export function initWalk(resumeWoodland) {
       status.textContent = 'Checking the woodland…';
       back.hidden = proceed.hidden = cancel.hidden = true;
       if (!dialog.open) dialog.showModal();
-      const walk = await request('walk', { rackIndex: index, fence: currentFence() });
+      const fence = currentFence();
+      const capabilities = await bridgeRequest('status').catch(() => null);
+      const stepId = byId('learn-step').querySelector('[data-tutorial-step-id]')?.dataset.tutorialStepId;
+      const settings = walkSettings(capabilities, walkKind, state.view.approved, index, stepId);
+      const walk = await request('walk', { rackIndex: index, fence, ...settings });
+      const message = walkMessage(bridgeUrl, index, walkKind, settings, walk);
+      if (!intro) setFallback(message.observeOnly);
       show(walk);
       try {
-        host.postMessage({ type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex: index, observeOnly: true, walkKind });
+        host.postMessage(message);
       } catch {
         await stop();
         if (!dialog.open) notice('The desktop app could not open the 3D view. ' + retry);
       }
     } catch {
       close();
+      if (!intro) setFallback(true);
       notice('Could not start the walk. ' + (intro ? retry : 'Re-read the woodland and try again.'));
       starting = false;
       await hooks.checkWalk();

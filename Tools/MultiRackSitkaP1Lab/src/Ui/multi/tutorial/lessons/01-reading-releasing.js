@@ -52,6 +52,11 @@ export const FAST_RHYTHM = Object.freeze({
   ]),
 });
 const FIRST_THINNING_DONE = Object.freeze(['execute1', 'advance1', 'historyOpen', 'growthResponse']);
+// Practice targets shared with the bridge objective. These are tutorial goals only.
+const WALK_MARKS = Object.freeze({ rack: 1, crop: 1, habitat: 1, rivals: 2 });
+const targets = Object.freeze({ CropTree: WALK_MARKS.crop, HabitatTree: WALK_MARKS.habitat, PendingFell: WALK_MARKS.rivals });
+export const WALK_OBJECTIVE = Object.freeze({ id: 's1-walk-mark', title: 'Mark Rack 1 at Eye Level', targets, completeAt: targets });
+const OVERHEAD_MARKS = 'In Overhead, select Rack 1. Retain one more Crop Tree, designate another Habitat Tree and add two new rivals of your Crop Tree to the Fell plan. Leave the plan in draft.';
 const STAGE2_RELEASE = Object.freeze({ minCrop: 1, minFells: 2 });
 // The upper safety guardrail for one thinning, in % of basal area. Shown as a caution only (runner.js); never checked.
 const GUARDRAIL = Object.freeze({ guardrail: 20 });
@@ -65,7 +70,7 @@ export const LESSON = Object.freeze({
   stage: 1,
   title: 'Stage 1: First Thinning & Habitat Trees',
   chapterLabel: 'Stage 1',
-  blurb: 'Year 0 to 4. Choose Crop Trees, protect a Habitat Tree and thin both racks in one Work Plan. Read the woodland’s response in the Review Snapshot.',
+  blurb: 'Year 0 to 4. Choose Crop Trees, protect a Habitat Tree, practise marking Rack 1 at eye level or in Overhead and thin both racks in one Work Plan. Read the woodland’s response in the Review Snapshot.',
   intro: 'Follow this 0.16-hectare Sitka spruce plantation for 50 years in five stages. Start with two racks of a uniform, even-aged plantation whose trees compete for space and light.\n\nChoose what to keep, then draft the remaining releases from Overhead. Aim for Crop Trees roughly 5 to 7 metres apart. You choose the trees.',
   starter: STARTER,
   simplify: Object.freeze({ chapter: 1 }),
@@ -173,15 +178,49 @@ export const LESSON = Object.freeze({
       spotlight: 'overlays',
       showMe: Object.freeze({ pane: 'tree', focusId: 'habitat-button' }),
     }),
-    // Wave 4 (2026-12-15): the Stand Inspection visit and the "Return to Overhead" detour are gone. After the Habitat Tree the
-    // player stays in Overhead and drafts the rest of Rack 1. The first thinning is still built in the DRAFT Work Plan (the
-    // rest of Rack 1, then Rack 2) and approved and executed once, in the last thinning step.
+    Object.freeze({
+      id: 'walk-mark',
+      kind: 'action',
+      title: WALK_OBJECTIVE.title,
+      prompt: 'Walk Rack 1 in 3D and spray your marks.',
+      note: 'Select Rack 1 and choose Walk This Rack in 3D. For this exercise, spray a blue ring on a straight stem with a full crown, a white triangle on a forked or heavily branched stem and orange slashes on two neighbours crowding your Crop Tree. Your draft awaits approval. Nothing is cut.\n\nPrefer the map? ' + OVERHEAD_MARKS,
+      how: 'Aim at a trunk within about 4 metres. Press C for Crop Tree, H for Habitat Tree or X for Fell. Repeat to remove the mark. With a spray colour selected, left-click another trunk to spray it. Right-click, Backspace or U clears a mark. Press E to inspect. Press Esc and choose Return to Management.\n\n' + OVERHEAD_MARKS,
+      overhead: Object.freeze({
+        spotlight: null,
+        title: 'Mark Rack 1 in Overhead',
+        prompt: 'Practise marking in Rack 1.',
+        note: 'The 3D walk isn’t available here. The same marks count on the map.\n\n' + OVERHEAD_MARKS,
+        how: 'Use Overlays to find candidates. If no new Habitat candidate is highlighted, select another unmarked tree directly. Press C for Crop Tree or H for Habitat Tree. Select the Crop Tree again, tick two competitors in the Tree tab and add them to the Fell plan.',
+        showMe: Object.freeze({ pane: 'tree' }),
+      }),
+      why: 'Look from trunk to crown for a fork, a heavy side branch or a crown pushed to one side. The numbers here are practice targets for this exercise.',
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rackMarksSinceBaseline', params: WALK_MARKS })]) }),
+      progress: Object.freeze({ kind: 'rackMarks', params: WALK_MARKS }),
+      spotlight: 'walk-rack',
+      showMe: Object.freeze({ focusId: 'walk-rack' }),
+      skipIfAlreadyPast: true,
+      migrateDoneIf: FIRST_THINNING_DONE,
+    }),
+    Object.freeze({
+      id: 'walk-review',
+      kind: 'read',
+      title: 'Read Your Marks in the Work Plan',
+      prompt: 'Check your marks in the Work Plan.',
+      note: 'Open the Work Plan and check Pending Tree Orders. Look for your Crop and Habitat Tree marks on the map.\n\nYour draft is awaiting your approval. You can remove orders before you approve.',
+      walkNote: 'Fell proposals from your walk are labelled “Proposed in the 3D view” or name the Crop Tree they compete with.',
+      how: 'Press Shift+R or choose Work Plan. Select a tree on the map to see its mark in the Tree tab.',
+      why: 'Reviewing the plan before approval lets you check how much basal area you would remove and where you would keep shelter.',
+      spotlight: 'workplan',
+      showMe: Object.freeze({ pane: 'plan' }),
+      skipIfAlreadyPast: true,
+      migrateDoneIf: FIRST_THINNING_DONE,
+    }),
     Object.freeze({
       id: 'rack1-framework',
       kind: 'action',
       title: 'Finish Rack 1',
       prompt: 'Draft releases across the rest of Rack 1.',
-      note: 'Press T or click Overhead and stay there. In Overlays, turn on Show Crop Candidates.\n\nWork along the whole rack. Aim for roughly 5 to 7 metres between Crop Trees and give each one room by queuing one or two of its main rivals. Move on once four Crop Trees in Rack 1 have rivals in the draft Work Plan.',
+      note: 'Press T or click Overhead. In Overlays, turn on Show Crop Candidates.\n\nWork along the whole rack. Aim for roughly 5 to 7 metres between Crop Trees and give each one room by queuing one or two of its main rivals. Move on once four Crop Trees in Rack 1 have rivals in the draft Work Plan. Rivals marked in 3D count too. Finish in Overhead or walk Rack 1 again.',
       how: 'Use the 5 m marks on the map ruler to judge the gaps between Crop Trees, and check the count here as you go. Open the Work Plan (Shift+R) whenever you want to look over the draft, but leave Approve and Execute for the last step of this thinning.',
       // Wave 4: the one place in Stage 1 that shows the fast marking rhythm (runner.js renderFastRhythm).
       fastRhythm: FAST_RHYTHM,
@@ -227,7 +266,7 @@ export const LESSON = Object.freeze({
       kind: 'action',
       title: 'Review, Approve & Execute',
       prompt: 'Approve and execute both racks at once.',
-      note: 'Open the Work Plan and review the combined thinning for Rack 1 and Rack 2. Check how much of the stand’s basal area will come out: about 15–20% is a guide for a standard first thinning, or about 7–12% for a lighter pass.\n\nWhen you’re happy with it, choose Approve, then Execute, once for both racks. Approve is your confirmation: Execute carries out the approved plan straight away.',
+      note: 'Open the Work Plan and review the combined thinning for Rack 1 and Rack 2. Include any marks you sprayed in 3D in your review. Check how much of the stand’s basal area will come out: about 15–20% is a guide for a standard first thinning, or about 7–12% for a lighter pass.\n\nWhen you’re happy with it, choose Approve, then Execute, once for both racks. Approve is your confirmation: Execute carries out the approved plan straight away.',
       how: 'Press Shift+R or choose Work Plan to open it. Take out any order you have second thoughts about before you approve. No key presses Approve or Execute: they are buttons only.',
       why: 'Reviewing the whole stand in one plan shows its total effect before anything is cut and leaves shelter across both racks.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rack1CropsReleased', params: RACK1_FIRST_RELEASE }),
