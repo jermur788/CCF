@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 
 using (var standHarness = new Harness()) await ScenarioOneApiTests.Run(standHarness);
 if (args is ["--stand"]) return;
+using (var mapHarness = new Harness()) await RackMapSummaryTests.Run(mapHarness);
 using (var stumpHarness = new Harness()) await StumpSpeciesTests.Run(stumpHarness);
 using (var saveHarness = new Harness()) await SaveSlotGuardTests.Run(saveHarness);
 using var h = new Harness();
@@ -12,6 +13,8 @@ const string snapshot = bridge + "rack-snapshot?rack=";
 const string acquire = bridge + "lock", release = bridge + "unlock", status = bridge + "status", submit = bridge + "proposals";
 static string Id(JsonNode tree) => tree["treeId"]!.GetValue<string>();
 static JsonNode[] Trees(JsonNode rack) => rack["trees"]!.AsArray().OfType<JsonNode>().ToArray();
+async Task<JsonNode[]> MapTrees() => (await h.Call(bridge + "rack-map-summary"))["racks"]!.AsArray()
+    .OfType<JsonNode>().SelectMany(Trees).ToArray();
 static object Mark(string treeId, string mark) => new { treeId, mark };
 static object Body(string leaseId, JsonNode fence, params object[] proposals) => new { leaseId, fence, proposals };
 static JsonNode Fence(JsonNode view) => JsonSerializer.SerializeToNode(new
@@ -294,6 +297,7 @@ await h.Call(release, new { leaseId });
 await h.Call("multi/plan/execute", new { fence, planId = approved["approved"]!["planId"], executionKey = approved["approved"]!["executionKey"] });
 var cut = await h.Call(snapshot + "0");
 Check(Trees(cut).All(t => Id(t) != a) && !(bool)cut["workPlanApproved"]!, "stump excluded from standing trees and plan finished");
+Check((await MapTrees()).All(t => Id(t) != a), "stump excluded from rack map");
 var stump = cut["stumps"]!.AsArray().Single()!;
 Check(planned["stumps"]!.AsArray().Count == 0 && Id(stump) == a && (int)stump["fellYear"]! == 0 &&
     !(bool)stump["inBuffer"]! && new[] { "xM", "zM", "dbhCm" }.All(key =>
@@ -458,6 +462,9 @@ for (int year = 1; year <= 25; year++)
     var rack = await h.Call(snapshot + "0&bufferM=40");
     var dead = Trees(rack).Where(t => !(bool)t["isLiving"]!).Select(Id).ToHashSet();
     Check(dead.SetEquals(standing), "all and only engine standing snags");
+    var mapDead = (await MapTrees()).Where(t => !(bool)t["isLiving"]!).ToArray();
+    Check(standing.SetEquals(mapDead.Select(Id)) && mapDead.All(t => t["sitkaVisualForm"] is null),
+        "rack map includes only standing snags without living forms");
     leaseId = await Lock();
     Codes(await Propose(Mark(dead.First(), "PendingFell")), "WorkTreeNotLive");
     await h.Call(release, new { leaseId });
