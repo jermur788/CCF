@@ -349,6 +349,11 @@ internal sealed class RackStand
 
     public void SuspendInput() => lockedLastFrame = false;
 
+    internal static string FormatHeight(float heightM) =>
+        heightM < RackPaintMarks.MinimumMarkableStem
+            ? FormattableString.Invariant($"{Mathf.Min(0.79f, Mathf.Floor(heightM * 100f) / 100f):F2}")
+            : FormattableString.Invariant($"{heightM:F1}");
+
     public void UpdateHud(IRackHudView hud, bool free)
     {
         var keys = Keyboard.current;
@@ -373,7 +378,7 @@ internal sealed class RackStand
             lesson.Follow(reachable ? target.id : null, target?.mark);
         var example = lesson.Tree == null ? null : byId[lesson.Tree];
         string detail = tree == null ? "Aim at a trunk within 4 m" :
-            FormattableString.Invariant($"DBH {tree.dbh:F1} cm · Height {tree.height:F1} m");
+            FormattableString.Invariant($"DBH {tree.dbh:F1} cm · Height {FormatHeight(tree.height)} m");
         if (tree?.buffer == true) detail += " · 25 m buffer (view only)";
         else if (tree != null && tree.height < RackPaintMarks.MinimumMarkableStem) detail += " · Below 0.8 m";
         if (tree?.fallback == true) detail += " · Stand-in model";

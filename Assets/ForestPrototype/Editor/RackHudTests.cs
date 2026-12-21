@@ -5,6 +5,14 @@ using NUnit.Framework;
 
 public sealed class RackHudTests
 {
+    [TestCase(0.78f, "0.78")]
+    [TestCase(0.796f, "0.79")]
+    [TestCase(0.80f, "0.8")]
+    public void DisplayHeightKeepsShortStemsBelowTheMarkingThreshold(float heightM, string expected)
+    {
+        Assert.That(RackStand.FormatHeight(heightM), Is.EqualTo(expected));
+    }
+
     [TestCase("PendingFell", "Rack 1 · Tree 68 is marked to Fell. Aim at it and right-click to clear it first.")]
     [TestCase("CropTree", "Rack 1 · Tree 68 is marked as a Crop Tree. Aim at it and right-click to clear it first.")]
     [TestCase("HabitatTree", "Rack 1 · Tree 68 is marked as a Habitat Tree. Aim at it and right-click to clear it first.")]
