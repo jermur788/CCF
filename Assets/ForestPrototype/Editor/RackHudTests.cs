@@ -6,6 +6,61 @@ using NUnit.Framework;
 public sealed class RackHudTests
 {
     [Test]
+    public void BothSizesLeaveTheAimAndWoodlandClearForEveryHold()
+    {
+        foreach (TabletHold hold in Enum.GetValues(typeof(TabletHold)))
+        {
+            var small = new TabletDock(hold, false);
+            var large = new TabletDock(hold, true);
+            Assert.That(TabletDock.Left, Is.InRange(.01f, .04f));
+            Assert.That(large.Right, Is.LessThanOrEqualTo(.45f));
+            Assert.That(small.Right, Is.GreaterThan(TabletDock.Left));
+            Assert.That(large.Height, Is.LessThan(.71f));
+            Assert.That(large.Height, Is.GreaterThan(1.25f * small.Height));
+            Assert.That(large.Right - TabletDock.Left, Is.GreaterThan(1.25f * (small.Right - TabletDock.Left)));
+            Assert.That(small.DepthOffset, Is.EqualTo(large.DepthOffset));
+            Assert.That(Math.Abs(large.DepthOffset), Is.LessThan(.13f));
+        }
+    }
+
+    [Test]
+    public void GripsHaveDistinctDefaultProfilesAndOpposingTilts()
+    {
+        Assert.That(new TabletDock(TabletHold.Portrait, true).Right,
+            Is.LessThan(new TabletDock(TabletHold.Straight, true).Right));
+        Assert.That(new TabletDock(TabletHold.Portrait, true).DepthOffset, Is.Zero);
+        Assert.That(new TabletDock(TabletHold.Straight, true).DepthOffset, Is.Zero);
+        Assert.That(new TabletDock(TabletHold.Towards, true).DepthOffset, Is.Positive);
+        Assert.That(new TabletDock(TabletHold.Away, false).DepthOffset, Is.Negative);
+    }
+
+    [Test]
+    public void SizeBelongsToTheRaisedHoldAndSurvivesHudChanges()
+    {
+        var display = new RackDisplay();
+        display.CycleHold();
+        display.ToggleSize();
+        Assert.That(display.Expanded, Is.True);
+        display.Toggle();
+        display.ToggleSize();
+        display.CycleHud();
+        Assert.That(display.Expanded, Is.False);
+        Assert.That(display.Hold, Is.EqualTo(TabletHold.Straight));
+        display.CycleHold();
+        Assert.That(display.Expanded, Is.True);
+        display.CycleHold();
+        Assert.That(display.Expanded, Is.False);
+        display.ToggleSize();
+        display.Toggle();
+        display.Toggle();
+        Assert.That(display.Expanded, Is.True);
+        display.CycleHold();
+        display.CycleHold();
+        Assert.That(display.Expanded, Is.False);
+        Assert.That(display.Hud, Is.EqualTo(FootHud.MinimalSight));
+    }
+
+    [Test]
     public void EveryHoldWorksWithEveryHudAndSurvivesLowering()
     {
         var display = new RackDisplay();

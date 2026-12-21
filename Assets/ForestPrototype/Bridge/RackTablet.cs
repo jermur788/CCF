@@ -79,7 +79,7 @@ internal sealed class RackTablet
     {
         bool changed = state.Summaries != next.Summaries;
         state = next;
-        body.Present(state.Hold);
+        body.Present(state.Hold, state.Expanded);
         if (changed) Fit();
         bool complete = state.Available == state.RackCount;
         var mouse = Mouse.current;
@@ -94,11 +94,11 @@ internal sealed class RackTablet
             else if (back.worldBound.Contains(point)) picked = null;
             else if (plot.worldBound.Contains(point)) Pick(plot.WorldToLocal(point));
         }
-        scope.text = !complete ? "Whole plantation unavailable" : whole ? "Show two racks" : "Show whole plantation";
+        scope.text = !complete ? "Whole view unavailable" : whole ? "Show two racks" : "Show whole plantation";
         coverage.text = (whole && complete ? "Whole plantation" : visible.Length == 1 ? "One rack" : "Two racks")
-            + $"   ·   {visible.Length} of {state.RackCount}   ·   You in Rack {state.Occupied + 1}";
+            + $"   ·   {visible.Length} of {state.RackCount}";
         var d = state.Draft;
-        draft.text = $"Work Plan   ·   Rack {state.Occupied + 1}   ·   Draft      Crop {d.Crop}     Habitat {d.Habitat}     Fell {d.Fell}";
+        draft.text = $"Draft Work Plan   ·   Rack {state.Occupied + 1}\nCrop  {d.Crop}       Habitat  {d.Habitat}       Fell  {d.Fell}";
         Inspect();
         plot.MarkDirtyRepaint();
     }
@@ -120,6 +120,8 @@ internal sealed class RackTablet
         facts.text = state.Species;
         badge.text = state.Name == null ? "Pick a tree on the map." :
             state.Name + "\n" + (state.Badge ?? "No mark") + "\n" + state.Details.Replace(" · Height", "\nHeight");
+        if (state.Expanded && state.Hold != TabletHold.Portrait && state.Name != null)
+            badge.text += "\n\n" + state.Form;
     }
 
     float Scale => RackInk.Scale(plot.contentRect, bounds);

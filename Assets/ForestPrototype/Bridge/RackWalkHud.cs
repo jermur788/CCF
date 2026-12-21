@@ -16,7 +16,7 @@ internal sealed class RackWalkHud : IRackHudView
     static readonly string[] Names = { "Crop", "Habitat", "Fell" };
     readonly VisualElement tabletBar;
     readonly Label sight, sightTool, sightKeys;
-    readonly Button grip, hud;
+    readonly Button grip, size, hud;
     RackTablet tablet;
     RackHudState state;
     string noteKey;
@@ -110,8 +110,9 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(sightKeys, false);
         tabletBar = Box(layer, "field-row", "tablet-bar");
         grip = Action(tabletBar, "", RackCommand.CycleHold, "tablet-switch");
+        size = Action(tabletBar, "", RackCommand.ToggleSize, "tablet-size");
         hud = Action(tabletBar, "", RackCommand.CycleHud, "tablet-switch");
-        Text(tabletBar, "T   Lower     ·     WASD   Walk", "tablet-hint");
+        Text(tabletBar, "T  Lower  ·  WASD  Walk", "tablet-hint");
         Visible(tabletBar, false);
         root.RegisterCallback<DetachFromPanelEvent>(_ => tablet?.Dispose());
         // Never flash marking controls before the first state arrives.
@@ -157,6 +158,7 @@ internal sealed class RackWalkHud : IRackHudView
                 TabletHold.Portrait => "Portrait 90°", TabletHold.Straight => "Straight on",
                 TabletHold.Towards => "Angled towards", _ => "Angled away"
             });
+            size.text = s.Expanded ? "B   Compact" : "B   Expand";
             hud.text = "R    " + (s.Hud switch {
                 FootHud.FieldFrame => "Field Frame", FootHud.MinimalSight => "Minimal Sight", _ => "Hidden"
             });
@@ -171,10 +173,11 @@ internal sealed class RackWalkHud : IRackHudView
         bool visible = s.Hud != FootHud.Hidden;
         Visible(top, frame);
         Visible(bottom, frame);
-        Visible(map, frame);
+        Visible(map, frame && !s.Raised);
         Visible(sight, minimal && !s.Raised && s.Name != null);
         Visible(sightTool, minimal && !s.Raised && s.Marking);
         Visible(sightKeys, minimal);
+        sightKeys.EnableInClassList("tablet-keys", s.Raised);
         sight.text = s.Species + "    ·    " + s.Name + "\n" + s.Form + "\n" + (s.Badge ?? "No mark");
         sightTool.text = s.Spray == null ? "C   Crop     H   Habitat     X   Fell" : "Spray    " + RackStand.Label(s.Spray);
         sightKeys.text = s.Raised ? $"Rack {s.Occupied + 1}    ·    Read only" :

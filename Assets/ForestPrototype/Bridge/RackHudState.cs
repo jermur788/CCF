@@ -5,7 +5,7 @@ using UnityEngine;
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Assembly-CSharp-Editor")]
 #endif
 
-internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Previous, Next, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold }
+internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Previous, Next, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize }
 internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, Inspect }
 
 internal enum FootHud { FieldFrame, MinimalSight, Hidden }
@@ -17,6 +17,13 @@ internal sealed class RackDisplay
     public FootHud Hud { get; private set; }
     public TabletHold Hold { get; private set; }
     public bool Raised { get; private set; }
+    readonly bool[] expanded = { true, true, true, false };
+    public bool Expanded => expanded[(int)Hold];
+    public void ToggleSize()
+    {
+        if (Raised) expanded[(int)Hold] = !Expanded;
+    }
+
     public void Toggle() => Raised = !Raised;
     public void CycleHud() => Hud = (FootHud)(((int)Hud + 1) % 3);
     public void CycleHold() => Hold = (TabletHold)(((int)Hold + 1) % 4);
@@ -40,7 +47,7 @@ internal readonly struct RackHudState
 {
     public readonly FootHud Hud;
     public readonly TabletHold Hold;
-    public readonly bool Raised;
+    public readonly bool Raised, Expanded;
     public readonly System.Collections.Generic.IReadOnlyList<RackMapSummary> Summaries;
     public readonly int Occupied, Available, RackCount;
     public readonly bool Marking, Teaching, Complete, Free, InReach, Sending;
@@ -59,6 +66,7 @@ internal readonly struct RackHudState
         Hud = display.Hud;
         Hold = display.Hold;
         Raised = display.Raised;
+        Expanded = display.Expanded;
         Summaries = summaries;
         Occupied = occupied;
         Available = available;

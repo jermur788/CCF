@@ -125,24 +125,26 @@
 .tablet-head, .tablet-tools {
     flex-direction: row; align-items: center; justify-content: space-between;
 }
-.tablet-head { padding: 10px 24px; background-color: #193e32; }
+.tablet-head { padding: 8px 20px; background-color: #193e32; }
 .tablet-title { font-size: 35px; color: #fff5dc; white-space: normal; }
-.tablet-accent { font-size: 20px; color: #f7d983; -unity-font-style: bold; letter-spacing: 1px; }
+.tablet-accent { font-size: 27px; color: #f7d983; -unity-font-style: bold; letter-spacing: 1px; }
 .tablet-content { flex-grow: 1; flex-direction: row; }
 .portrait .tablet-content { flex-direction: column; }
-.tablet-map { padding: 12px 18px; flex-grow: 1; }
-.tablet-action { font-size: 21px; background-color: #f7d983; color: #132b22; padding: 8px 14px; border-radius: 7px; -unity-font-style: bold; }
+.tablet-map { padding: 10px 14px; flex-grow: 1; }
+.tablet-action { font-size: 27px; background-color: #f7d983; color: #132b22; padding: 8px 14px; border-radius: 7px; -unity-font-style: bold; }
 .tablet-plot { flex-grow: 1; margin: 8px 0; background-color: #091f19; overflow: hidden; }
-.tablet-caption { font-size: 20px; }
-.tablet-card { width: 340px; padding: 24px; background-color: #19382e; justify-content: center; }
-.tablet-facts { white-space: normal; font-size: 23px; margin: 10px 0; }
+.tablet-caption { font-size: 27px; }
+.tablet-card { width: 314px; padding: 14px; background-color: #19382e; justify-content: center; }
+.tablet-facts { white-space: normal; font-size: 28px; margin: 10px 0; }
 .tablet-card .tablet-title { margin-top: 10px; }
-.portrait .tablet-card { width: auto; height: 236px; }
+.portrait .tablet-card { width: auto; height: 262px; }
 .portrait .tablet-card .tablet-action { position: absolute; right: 18px; bottom: 20px; }
-.tablet-plan { background-color: #17130f; font-size: 21px; padding: 14px 12px; -unity-text-align: middle-center; white-space: normal; }
-.tablet-bar { position: absolute; top: 62px; background-color: #17130f; border-radius: 8px; padding: 6px; }
-.tablet-switch { width: 202px; height: 40px; margin-right: 6px; font-size: 17px; }
-.tablet-hint { font-size: 16px; padding: 0 12px; color: #f7d983; }
+.tablet-plan { background-color: #17130f; font-size: 28px; padding: 8px 12px; color: #fff5dc; -unity-text-align: middle-center; white-space: normal; }
+.tablet-bar { position: absolute; top: 62px; left: 22px; background-color: #17130f; border-radius: 8px; padding: 6px; }
+.tablet-switch { width: 174px; height: 40px; margin-right: 6px; font-size: 17px; }
+.tablet-size { width: 125px; height: 40px; margin-right: 6px; font-size: 17px; }
+.tablet-keys { left: 22px; }
+.tablet-hint { font-size: 16px; padding: 0 6px; color: #f7d983; }
 .sight-chip {
     position: absolute; background-color: rgba(10, 19, 17, 0.92); padding: 10px 16px;
     color: #fff5dc; font-size: 18px; border-radius: 10px;

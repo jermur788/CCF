@@ -3,6 +3,22 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UIElements;
 
+// Viewport fractions include the rubber rim. Keep the centre clear even
+// during the lift, and reserve room for the controls above and below.
+internal readonly struct TabletDock
+{
+    public const float Left = .02f;
+    public readonly float Right, Height, DepthOffset;
+
+    public TabletDock(TabletHold hold, bool expanded)
+    {
+        bool portrait = hold == TabletHold.Portrait;
+        Right = portrait ? (expanded ? .29f : .23f) : (expanded ? .45f : .35f);
+        Height = expanded ? .69f : .53f;
+        DepthOffset = hold == TabletHold.Towards ? .11f : hold == TabletHold.Away ? -.11f : 0;
+    }
+}
+
 // The case and screen share one camera-local mesh. No physics layer or
 // collider is needed. Screen coordinates come from the actual display plane.
 internal sealed class RackTabletBody
@@ -45,7 +61,7 @@ internal sealed class RackTabletBody
         rise = 0;
     }
 
-    public void Present(TabletHold hold)
+    public void Present(TabletHold hold, bool expanded)
     {
         bool portrait = hold == TabletHold.Portrait;
         if (portrait != (screen.width < screen.height)) Resize(portrait);
@@ -53,15 +69,27 @@ internal sealed class RackTabletBody
         Root.style.display = DisplayStyle.Flex;
         Root.EnableInClassList("portrait", portrait);
         rise = Mathf.MoveTowards(rise, 1, Time.unscaledDeltaTime * 4);
-        float tilt = hold == TabletHold.Towards ? 19 : hold == TabletHold.Away ? -19 : 0;
+        var dock = new TabletDock(hold, expanded);
         float depth = Mathf.Max(.65f, eye.nearClipPlane * 2);
-        float height = depth * 2 * Mathf.Tan(eye.fieldOfView * Mathf.Deg2Rad / 2);
-        float fraction = portrait ? .675f : tilt == 0 ? .615f : .52f;
-        body.transform.localScale = Vector3.one * (height * fraction / screen.height);
         float lift = Mathf.SmoothStep(1, 0, rise);
-        body.transform.localPosition = new Vector3(0, -lift * height, depth);
-        body.transform.localRotation = Quaternion.Euler(tilt == 0 ? 0 : 4, tilt, -lift * 12);
+        // Project both ends of the rim at their actual depths. Rotating a
+        // centred mesh after translating it would skew the off-axis face.
+        Vector3 Edge(float x, float offset) =>
+            eye.ViewportToWorldPoint(new Vector3(x, .5f, depth * (1 + offset)));
+        var left = Edge(TabletDock.Left, -dock.DepthOffset);
+        var right = Edge(dock.Right, dock.DepthOffset);
+        var across = right - left;
+        var up = eye.transform.up;
+        float viewHeight = 2 * depth * Mathf.Tan(eye.fieldOfView * Mathf.Deg2Rad / 2);
+        body.transform.SetPositionAndRotation((left + right) / 2 - up * (lift * viewHeight),
+            Quaternion.LookRotation(Vector3.Cross(across, up), up));
+
+        float height = viewHeight * (1 - Mathf.Abs(dock.DepthOffset));
+        float scale = height * dock.Height / (screen.height + 2 * RimRadius);
+        body.transform.localScale = new Vector3(across.magnitude / (screen.width + 2 * RimRadius), scale, scale);
     }
+
+    const float RimRadius = 34;
 
     public Vector2 Hit(Vector2 pointer)
     {
@@ -75,7 +103,7 @@ internal sealed class RackTabletBody
     void Resize(bool portrait)
     {
         if (screen) Object.Destroy(screen);
-        int w = portrait ? 600 : 900, h = portrait ? 900 : 600;
+        int w = portrait ? 560 : 760, h = portrait ? 840 : 600;
         screen = new RenderTexture(w, h, 24) { name = "Rack map", wrapMode = TextureWrapMode.Clamp };
         panel.targetTexture = screen;
         material.mainTexture = screen;
@@ -105,9 +133,9 @@ internal sealed class RackTabletBody
                 Quad(Edge(i, outer, back), Edge(i + 1, outer, back), Edge(i + 1, inner, front),
                     Edge(i, inner, front), colour);
         }
-        Rim(27, 38, 34, 24, new Color(.015f,.019f,.017f));
-        Rim(34, 24, 34, 1, new Color(.045f,.059f,.05f));
-        Rim(34, 1, 29, -5, new Color(.13f,.15f,.12f));
+        Rim(27, 38, RimRadius, 24, new Color(.015f,.019f,.017f));
+        Rim(RimRadius, 24, RimRadius, 1, new Color(.045f,.059f,.05f));
+        Rim(RimRadius, 1, 29, -5, new Color(.13f,.15f,.12f));
         Rim(29, -5, 6, -5, new Color(.012f,.018f,.015f));
         Rim(6, -5, 0, 0, new Color(.08f,.095f,.08f));
         Quad(new(-w/2,-h/2,0), new(-w/2,h/2,0), new(w/2,h/2,0), new(w/2,-h/2,0), Color.clear);

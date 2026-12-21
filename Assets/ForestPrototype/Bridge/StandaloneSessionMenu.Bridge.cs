@@ -60,6 +60,7 @@ public sealed partial class StandaloneSessionMenu
             if (IsOpen || bridge.Closing || !Application.isFocused) return;
             if (command == RackCommand.CycleHud) display.CycleHud();
             else if (command == RackCommand.CycleHold) display.CycleHold();
+            else if (command == RackCommand.ToggleSize) display.ToggleSize();
             else if (!display.Raised) rackStand.Command(command);
         };
         ShowRackHud(true);
@@ -87,6 +88,7 @@ public sealed partial class StandaloneSessionMenu
         {
             if (keyboard.rKey.wasPressedThisFrame) display.CycleHud();
             if (keyboard.gKey.wasPressedThisFrame) display.CycleHold();
+            if (keyboard.bKey.wasPressedThisFrame) display.ToggleSize();
             if (keyboard.tKey.wasPressedThisFrame)
             {
                 display.Toggle();
@@ -176,7 +178,7 @@ public sealed partial class StandaloneSessionMenu
         var rows = new System.Collections.Generic.List<string[]> {
             WalkControls[0], WalkControls[1], WalkControls[2],
             new[] { "T", "Raise or lower the read-only tablet. WASD still walks. Lower to look and mark." },
-            new[] { "G / R", "Change tablet hold / switch Field Frame, Minimal Sight or Hidden." },
+            new[] { "G / B / R", "Change hold / resize the raised tablet / cycle Field Frame, Minimal Sight or Hidden." },
             new[] { "Tab", "Free the cursor for buttons or return to looking. A click in the woodland also returns." }
         };
         if (bridge.CanMark)
