@@ -13,6 +13,8 @@
  *   radiusM: number,
  *   status: string,
  *   isCrop: boolean,
+ *   isHabitat: boolean,
+ *   sitkaVisualForm?: string,
  *   paintOrder: number,
  *   speciesId: string,
  *   prunePlanState: string|null,

@@ -9,6 +9,8 @@
 // - the proposal rings are wider than every Crop / Habitat / Work Plan ring of the same tree.
 // Usage (from Tools/MultiRackSitkaP1Lab): NODE_OPTIONS=--no-warnings ~/.local/node/bin/node tests/extend-treatment/test-extend-preview-rings.mjs
 import assert from 'node:assert/strict';
+import { habitatProposalLines } from '../../src/Ui/multi/panels/work-plan.js';
+import { state } from '../../src/Ui/multi/store.js';
 import { buildStandScene, createSharedPrimitives, EXTEND_PREVIEW_COLOURS, MG_COLOURS } from '../../src/Ui/multi/map/view25d/geometry.js';
 
 let passed = 0;
@@ -27,6 +29,17 @@ function rack(areaId, minXM) {
     polygon: [{ xm: minXM, zm: 0 }, { xm: minXM + 30, zm: 0 }, { xm: minXM + 30, zm: 40 }, { xm: minXM, zm: 40 }], groundElevations: [], planted: [], items };
 }
 const areas = [rack('MA-A', 0), rack('MA-B', 34)];
+const previous = state.view;
+try {
+  state.view = { areas };
+  const proposal = { habitatTreeIds: ['MA-B-0013', 'MA-B-0016'],
+    habitatReasons: { 'MA-B-0016': 'Coarse branching', 'MA-B-0013': 'Forked stem' }, habitatShortfall: 0 };
+  assert.deepEqual(habitatProposalLines(proposal), ['R2-13 · Forked stem', 'R2-16 · Coarse branching']);
+  ok(true, 'structural Habitat reasons follow their own tree IDs in proposal order');
+  const none = habitatProposalLines({ habitatTreeIds: [], habitatReasons: {}, habitatShortfall: 1 });
+  ok(none.length === 1 && /shortfall of 1.*No trees.*qualify/.test(none[0]), 'no invented substitute for an unfilled Habitat mark');
+  ok(/No further trees/.test(habitatProposalLines({ ...proposal, habitatShortfall: 2 }).at(-1)), 'partial Habitat shortfall stays visible');
+} finally { state.view = previous; }
 const baseFrame = { areaId: 'MA-A', mapMode: 'tree', draftIds: [], visibleAreas: areas, selection: { kind: 'none' }, competition: null };
 const pick = (n) => ({ areaId: 'MA-B', treeId: id('MA-B', n) });
 const small = { crop: [pick(2), pick(9)], habitat: [pick(16)], removal: [pick(3), pick(6), pick(10)] };

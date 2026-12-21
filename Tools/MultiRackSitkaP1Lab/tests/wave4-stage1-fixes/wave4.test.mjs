@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
+import { lessonIcons } from '../../src/Ui/multi/tutorial/runner.js';
 import { FAST_RHYTHM, LESSON } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { decorateControls, LESSONS } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { mapWorkspaceOwnsTab, shouldHandleTab } from '../../src/Ui/multi/candidate-cycling.js';
@@ -31,7 +32,7 @@ function icons(text) {
 }
 
 test('item 1: + and − / - and the arrow keys are drawn as cut-corner keys; Shift + n, ranges and hyphens are not', () => {
-  assert.deepEqual(icons(step('camera').note).filter((n) => ['plus', 'minus'].includes(n) || n.startsWith('arrow')),
+  assert.deepEqual(icons('Press the arrow keys, + and − (or + and - )').filter((n) => ['plus', 'minus'].includes(n) || n.startsWith('arrow')),
     ['arrow-up', 'arrow-left', 'arrow-down', 'arrow-right', 'plus', 'minus', 'plus', 'minus']);
   assert.deepEqual(icons('Press + to zoom in and - to zoom out'), ['plus', 'minus']);
   assert.deepEqual(icons('Shift + 3, 5–7 m, a well-formed tree, Shift+Tab'), ['3', 'tab'], 'no + or − badge in any of these');
@@ -45,11 +46,10 @@ test('item 1: + and − / - and the arrow keys are drawn as cut-corner keys; Shi
   }
 });
 
-test('item 2/3: Rack tab cue, active-rack label, no Rack-tab switches, exclusive Overlays switches', () => {
+test('item 2/3: Tree tab cue, active-rack label, no Rack-tab switches, exclusive Overlays switches', () => {
   const main = src('main.js');
   const html = src('multi.html');
-  assert.match(main, /crop: \(\) => rackTabControl\(\) \|\|/);
-  assert.match(main, /return \{ node: document\.querySelector\('\[data-pane-button="rack"\]'\), role: 'tab' \};/);
+  assert.ok(main.includes("crop: () => viaPane('tree', cropControl())"));
   assert.ok(main.includes("byId('active-rack').textContent = 'Active ' + rackName(state.activeRackId)"));
   assert.match(html, /id="active-rack"/);
   assert.doesNotMatch(main + src('map/view25d/adapter.js'), /flashRackHighlight|updateRackHighlight/);
@@ -64,17 +64,16 @@ test('item 2/3: Rack tab cue, active-rack label, no Rack-tab switches, exclusive
   assert.doesNotMatch(JSON.stringify(LESSON), /work independently|switch off Show Crop Candidates and turn on Show Habitat/);
 });
 
-test('item 4: Step 6 says "field tags" (no internal style label) and carries the tag key', () => {
-  const mark = step('mark');
-  assert.equal(LESSON.steps.indexOf(mark), 5, 'Step 6');
-  assert.doesNotMatch(JSON.stringify(LESSON), /style one|Style 1/i);
-  assert.match(mark.note, /Read the field tags/);
-  assert.equal(mark.fieldTagKey, true);
-  const runner = src('tutorial/runner.js');
-  assert.match(runner, /if \(step\.fieldTagKey\) card\.append\(renderFieldTagKey\(\)\);/);
-  assert.match(runner, /'Red → Orange → Yellow · strongest to weakest'/);
-  assert.match(runner, /COMPETITOR_COLOURS\.map/, 'rank colours come from the map contract');
-  assert.match(runner, /STEM_PATHS\[stem\]/, 'stem glyphs are the field-tag artwork');
+test('release and Habitat keys only teach the relevant visible icons', () => {
+  const area = { trees: [
+    { treeId: 'crop', isLiving: true, heightM: 15, timberQualityClass: 'ClassA' },
+    { treeId: 'wolf', isLiving: true, heightM: 15, timberQualityClass: 'ClassC', defectNote: 'Coarse branching' },
+    { treeId: 'habitat', isLiving: true, heightM: 12, timberQualityClass: 'ClassC', defectNote: 'Coarse branching', isHabitatCandidate: true },
+  ], cropTreeIds: ['crop'], habitatTreeIds: [] };
+  const report = { targetTreeId: 'crop', topFive: [{ treeId: 'wolf' }] };
+  assert.deepEqual(lessonIcons(step('mark').iconKey, area, 'crop', report), ['straight', 'coarse', 'level']);
+  assert.deepEqual(lessonIcons(step('habitat').iconKey, area, 'habitat', report), ['coarse', 'Habitat']);
+  assert.deepEqual(lessonIcons('habitat', area, 'crop', report), []);
 });
 
 test('item 5: overhead field tags have one compact size and no collision displacement', () => {
@@ -87,10 +86,10 @@ test('item 5: overhead field tags have one compact size and no collision displac
   assert.doesNotMatch(src('multi.css'), /width: var\(--leader\)/);
 });
 
-test('item 6: Stand Inspection removed from Stage 1; 13 steps; Rack 1 continues in Overhead', () => {
-  assert.equal(LESSON.steps.length, 13);
-  assert.deepEqual(LESSON.steps.map((s) => s.id), ['camera', 'observe', 'trees', 'crop', 'competitors', 'mark', 'habitat',
-    'rack1-framework', 'rack2-thinning', 'prune', 'thinning-execute', 'advance1', 'growthResponse']);
+test('item 6: Stand Inspection removed from Stage 1; 10 steps; Rack 1 continues in Overhead', () => {
+  assert.equal(LESSON.steps.length, 10);
+  assert.deepEqual(LESSON.steps.map((s) => s.id), ['crop', 'mark', 'habitat',
+    'rack1-framework', 'walk-mark', 'rack2-thinning', 'prune', 'thinning-execute', 'advance1', 'growthResponse']);
   assert.ok(LESSON.steps.every((s) => !s.holdInspection && !s.ringLegend && !JSON.stringify(s.check || {}).includes('standInspectionOpened')));
   assert.doesNotMatch(JSON.stringify(LESSON), /Visit your Habitat Tree|Return to Overhead|visit it in Stand Inspection/);
   assert.match(step('rack1-framework').note, /Overhead/);
@@ -107,7 +106,7 @@ test('item 7 + amendment: one Option 1 fast-rhythm block, actions first, single 
     assert.doesNotMatch([s.note, s.how, s.why].join(' '), /Tab → C|Right-click → 1–5|1–5 → Spacebar/, s.id + ' repeats the rhythm');
   }
   const runner = src('tutorial/runner.js');
-  const render = runner.slice(runner.indexOf('export function renderFastRhythm('), runner.indexOf('// Wave 4: a compact key to the field tags'));
+  const render = runner.slice(runner.indexOf('export function renderFastRhythm('), runner.indexOf('export function lessonIcons'));
   assert.doesNotMatch(render, /style|innerHTML/, 'the block sets no inline styles');
   assert.match(render, /controlIcon\(name\)/, 'badges come from the shared dock renderer');
   assert.match(src('tutorial/curriculum.js'), /name === 'Tab' \|\| name === '1–5' \? 39/, 'the 1–5 pill has the Tab key shape');

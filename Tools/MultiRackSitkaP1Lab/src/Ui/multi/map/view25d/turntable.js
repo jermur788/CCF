@@ -146,6 +146,7 @@ function treeRecord(item) {
     radiusM: item.radiusM ?? null,
     crownBaseM: item.crownBaseM ?? null,
     status: item.status ?? null,
+    sitkaVisualForm: item.sitkaVisualForm,
     // Roles the page already decided (frame flags), used only to colour the floor rings.
     isCrop: item.isCrop === true,
     isHabitat: item.isHabitat === true,

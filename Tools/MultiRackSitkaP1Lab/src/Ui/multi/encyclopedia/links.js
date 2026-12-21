@@ -6,14 +6,8 @@
 // Tutorial "Why does this matter?" deep links: '<lessonId>/<stepId>' -> topic id. The tutorial card quotes the step's own
 // `why` text at the top of the page, so the reason is never written twice.
 export const TUTORIAL_TOPICS = Object.freeze({
-  // Chapter 1: Transforming a Small Plantation (tutorial/lessons/01-reading-releasing.js). Wave 4 trimmed Stage 1 to 12
-  // steps: camera, observe, trees, crop, competitors, mark, habitat, rack1-framework, rack2-thinning, thinning-execute,
-  // advance1 and growthResponse.
-  '01-reading-releasing/camera': 'woodland-lens',
-  '01-reading-releasing/observe': 'basal-area',
-  '01-reading-releasing/trees': 'trees-lens',
   '01-reading-releasing/crop': 'crop-trees',
-  '01-reading-releasing/competitors': 'crown-thinning',
+  '01-reading-releasing/walk-mark': 'crown-thinning',
   '01-reading-releasing/mark': 'crown-thinning',
   '01-reading-releasing/habitat': 'habitat-trees',
   '01-reading-releasing/rack1-framework': 'crop-trees',
@@ -70,13 +64,8 @@ export const GUIDED_UNLOCKS = Object.freeze({
       'crown-thinning', 'average-dbh', 'basal-area', 'work-plans']),
     atStep: Object.freeze({
       // The habitat step asks the player to designate a Habitat Tree, so its page opens there.
-      habitat: Object.freeze(['habitat-trees']),
-      // The competitors step first warns about opening a wind-prone hole.
-      competitors: Object.freeze(['stand-stability']),
-      // Playtest fixes 20261207: the crowding page is open from the start of the chapter, and the competitor-marking step also
-      // links to it from "Show me how". Naming it here documents that the two are the same step, and keeps the page open if
-      // the chapter's start set is ever trimmed.
-      mark: Object.freeze(['crown-thinning']),
+      habitat: Object.freeze(['habitat-trees', 'stem-form-icons']),
+      mark: Object.freeze(['crown-thinning', 'stand-stability']),
     }),
   }),
   '02-bringing-on-next-generation': Object.freeze({

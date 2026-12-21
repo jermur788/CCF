@@ -5,15 +5,14 @@ import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkL
 import { CHROME, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
-import { el, explainTrigger, fixed, svg } from '../dom.js';
+import { el, explainTrigger, fixed } from '../dom.js';
 import { topicById, topicForTutorialStep } from '../encyclopedia/discovery.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { createStarterWoodland } from '../dialogs/woodland.js';
 import { setLens } from '../modes/interactive.js';
 import { currentPlanProjection, showPane } from '../panels/work-plan.js';
 import { competitorTag } from '../panels/fell-draft.js';
-import { fieldTag, STEM_PATHS } from '../map/map-key.js';
-import { COMPETITOR_COLOURS } from '../map/contract.js';
+import { fieldIcon, fieldTagData, iconDescription } from '../map/map-key.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
 import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, itemOf, livingIn, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
 
@@ -831,16 +830,18 @@ function updateReleaseExample(step, snapshot) {
   void search();
 }
 
-function exampleGuide(example) {
+function exampleGuide(example, showRival) {
   const focus = el('button', { type: 'button', class: 'link-button', id: 'tutorial-example' },
     'Good first example · ' + treeLabel(example.treeId));
   focus.addEventListener('click', () => {
     if (ui.exampleRead?.key === rootKey() && !state.busy && !state.batch) hooks.focusTutorialExample(example);
   });
-  const stem = { coarse: 'coarse branches', forked: 'forked stem', sweep: 'minor sweep', straight: 'straight stem',
+  if (!showRival) return el('div', { class: 'tutorial-example' }, focus);
+  const rival = ui.exampleRead.reports.get(example.treeId).topFive[example.rank - 1];
+  const stem = { coarse: 'coarse branching', forked: 'forked stem', sweep: 'minor sweep', straight: 'straight stem',
     defect: 'stem defect', cavity: 'trunk cavity', unrecorded: 'form unknown' }[example.stem];
   return el('div', { class: 'tutorial-example' }, focus,
-    el('p', null, 'Field Tag ' + example.rank + ' · ' + stem + (example.crown === 'below' ? ' ▼ below' : example.crown === 'upper' ? ' ▲ above' : ' ● level')));
+    el('p', null, treeLabel(rival.treeId) + ' · #' + example.rank + ' · ' + stem + (example.crown === 'below' ? ' ▼ below' : example.crown === 'upper' ? ' ▲ above' : ' ● level')));
 }
 
 // Wave 4 (owner-approved Option 1, numbered action rows): the fast marking rhythm, drawn from lesson data by this one
@@ -859,44 +860,30 @@ export function renderFastRhythm(rhythm) {
       el('span', { class: 'tutorial-rhythm-action' }, row.action), keys(row.keys)))));
 }
 
-// Wave 4: a compact key to the field tags, drawn with the map's own tag artwork and colours (map-key.js): rank colours, stem
-// forms by timber class, crown height relative to the selected tree, and the shields that protect a candidate.
-const FIELD_TAG_STEMS = Object.freeze([['straight', 'A · straight'], ['sweep', 'B · sweep'], ['coarse', 'C · coarse wolf'],
-  ['forked', 'C · forked'], ['cavity', 'C · cavity'], ['defect', 'C · other defect']]);
-const FIELD_TAG_CROWNS = Object.freeze([['upper', 'Above'], ['level', 'Level'], ['below', 'Below']]);
-const FIELD_TAG_SHIELDS = Object.freeze([['Crop Candidate', 'Crop'], ['Habitat Candidate', 'Habitat']]);
-function keyGlyph(width, ...children) {
-  const icon = svg('svg', { width, height: 20, viewBox: '0 0 ' + width + ' 20', 'aria-hidden': 'true', focusable: 'false',
-    fill: '#eef3e6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
-  icon.append(...children);
-  return icon;
+// Explain only the icons on the selected stem and the visible rows at this step.
+export function lessonIcons(kind, area, selected, report) {
+  const tree = area?.trees.find(t => t.treeId === selected);
+  if (!tree?.isLiving) return [];
+  const tag = fieldTagData(null, tree, null, area.cropTreeIds.includes(selected), area.habitatTreeIds.includes(selected));
+  if (kind === 'habitat') return tag.shields.some(role => role.startsWith('Habitat')) ? [tag.stem, 'Habitat'] : [];
+  const keys = new Set([tag.stem]);
+  if (report?.targetTreeId === selected) {
+    for (const [i, rival] of report.topFive.entries()) {
+      const row = competitorTag(area, selected, rival.treeId, i + 1);
+      keys.add(row.stem);
+      if (row.crown) keys.add(row.crown);
+    }
+  }
+  return [...keys];
 }
-export function renderFieldTagKey() {
-  const ranks = el('div', { class: 'tutorial-tag-ranks', 'data-tag-key': 'rank' },
-    el('span', { class: 'tutorial-tag-label' }, 'Rank'),
-    ...COMPETITOR_COLOURS.map((colour, i) => {
-      const chip = el('span', { class: 'tutorial-tag-rank', 'aria-hidden': 'true' }, String(i + 1));
-      chip.style.setProperty('--tag-colour', colour);
-      return chip;
-    }),
-    el('span', { class: 'tutorial-tag-note' }, 'Red → Orange → Yellow · strongest to weakest'));
-  const item = (key, glyph, text) => el('li', { 'data-tag-item': key }, glyph, el('span', null, text));
-  const stems = FIELD_TAG_STEMS.map(([stem, text]) => item(stem, keyGlyph(16, svg('path', { d: STEM_PATHS[stem], transform: 'translate(0 2)',
-    stroke: '#eef3e6', 'stroke-width': 2, fill: 'none' })), text));
-  const crowns = FIELD_TAG_CROWNS.map(([crown, text]) => item(crown, keyGlyph(14, crown === 'level'
-    ? svg('circle', { cx: 7, cy: 10, r: 4.5 })
-    : svg('path', { d: crown === 'upper' ? 'M2 14l5-9 5 9Z' : 'M2 6h10l-5 9Z' })), text));
-  const shields = FIELD_TAG_SHIELDS.map(([role, text]) => item(role, keyGlyph(16,
-    svg('path', { d: 'M8 1 15 3v7q0 5-7 9-7-4-7-9V3Z', fill: '#10231f', 'stroke-width': 1.8, stroke: role.startsWith('Crop') ? '#ffc23d' : '#3f9b54' }),
-    svg('text', { x: 8, y: 13, 'font-size': 10, 'font-weight': 800, 'text-anchor': 'middle' }, role[0])), text + ' shield · leave it'));
-  const sample = fieldTag({ rank: 1, stem: 'coarse', crown: 'upper', shields: [] });
-  // data-no-controls: the class letters here are timber classes, not keys (curriculum.js decorateControls skips them).
-  return el('section', { class: 'tutorial-tag-key', 'data-tutorial-tag-key': '', 'data-no-controls': '', 'aria-label': 'Field tag key' },
-    el('p', { class: 'tutorial-tag-sample' }, sample, el('span', null, 'Rank 1 · coarse wolf · crown above: a strong first choice')),
-    ranks,
-    el('p', { class: 'tutorial-tag-label' }, 'Stem form (timber class)'), el('ul', { class: 'tutorial-tag-grid' }, ...stems),
-    el('p', { class: 'tutorial-tag-label' }, 'Crown height vs your Crop Tree'), el('ul', { class: 'tutorial-tag-grid' }, ...crowns),
-    el('p', { class: 'tutorial-tag-label' }, 'Shields'), el('ul', { class: 'tutorial-tag-grid' }, ...shields));
+
+function appendIconKey(card, step, snapshot) {
+  const area = snapshot.view.areas.find(a => a.areaId === state.areaId);
+  const keys = lessonIcons(step.iconKey, area, selectedId(), snapshot.competition?.report);
+  if (keys.length) card.append(el('div', { class: 'tutorial-tag-key', 'data-no-controls': '' },
+    ...keys.map(key => el('div', { 'data-tag-item': key }, fieldIcon(key), iconDescription(key)))));
+  if (step.iconKey === 'habitat') card.append(el('button', { type: 'button', class: 'link-button',
+    'data-encyclopedia-topic': 'stem-form-icons', 'aria-controls': 'encyclopedia' }, topicById('stem-form-icons').title));
 }
 
 function renderRingLegend() {
@@ -963,13 +950,14 @@ function renderStepCard(lesson, entry, step, snapshot) {
     const card = el('section', { class: 'tutorial-step', 'data-tutorial-step': presentation,
       'data-tutorial-extend': lesson.extendTreatment || step.extendTreatment ? 'true' : null,
       'data-tutorial-step-id': step.id, 'data-tutorial-kind': step.kind,
+      'data-habitat-example': step.habitatExample || null,
       'data-tutorial-crop-rack': Number.isInteger(step.cropRackOnly) ? step.cropRackOnly : null,
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       ...paragraphs(step.note, { class: 'tutorial-step-note' }));
     if (step.fastRhythm) card.append(renderFastRhythm(step.fastRhythm));
-    if (step.fieldTagKey) card.append(renderFieldTagKey());
-    if (step.releaseExample && ui.exampleRead?.key === rootKey() && ui.exampleRead?.example) card.append(exampleGuide(ui.exampleRead.example));
+    if (step.releaseExample && ui.exampleRead?.key === rootKey() && ui.exampleRead?.example) card.append(exampleGuide(ui.exampleRead.example, step.id === 'mark'));
+    if (step.iconKey) appendIconKey(card, step, snapshot);
     if (step.ringLegend) {
       card.append(el('p', { class: 'tutorial-rank-key' }, 'Rivals · Red → Orange → Yellow · strongest to weakest'), renderRingLegend());
     }
@@ -1100,9 +1088,6 @@ function renderMenu() {
 export function walkCard(step, view) {
   if (step?.overhead && (typeof globalThis.window?.chrome?.webview?.postMessage !== 'function' || view.approved || hooks.walkUnavailable?.())) {
     return { ...step, ...step.overhead };
-  }
-  if (step?.walkNote && view.pending?.some(order => order.reason?.includes('3D'))) {
-    return { ...step, note: step.note + '\n\n' + step.walkNote };
   }
   return step;
 }
@@ -1454,6 +1439,10 @@ export function migrateLessonEntry(lesson, entry) {
     entry.completed = false;
     entry.activeStepId = open.id;
     return true;
+  }
+  if (lesson.tracksRackReleases && !entry.completed && open && entry.activeStepId && !lesson.steps.some(step => step.id === entry.activeStepId)) {
+    entry.activeStepId = open.id;
+    changed = true;
   }
   const active = lesson.steps.findIndex((step) => step.id === entry.activeStepId);
   if (!entry.completed && active > 0) {
@@ -1818,7 +1807,7 @@ export function tutorialAfterRender(st) {
       dirty = true;
     }
     if (lesson.tracksRackReleases) {
-      const readRivals = ['walk-mark', 'walk-review', 'rack1-framework', 'rack2-thinning', 'prune', 'thinning-execute'].includes(step.id);
+      const readRivals = ['walk-mark', 'rack1-framework', 'rack2-thinning', 'prune', 'thinning-execute'].includes(step.id);
       const rivals = readRivals ? rackRivals(st.view, step) : null;
       if (updateRack1ReleaseLinks(st.view, entry.baselines.crop, st.batch || finishedBatch, rivals)) dirty = true;
     }
@@ -1863,7 +1852,7 @@ export function tutorialAfterRender(st) {
   const lensLimitChanged = applyLensLimit(lensLimitOf(lesson, entry));
   if (!step?.holdInspection || (sessionChanged && !snapshot.standInspection)) ui.inspectionVisit = null;
   updateReleaseExample(step, snapshot);
-  const key = JSON.stringify([progress, card?.prompt, ui.inspectionVisit, ui.exampleRead?.example, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
+  const key = JSON.stringify([progress, card?.prompt, step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
     step?.progress?.kind === 'planExecution' ? snapshot.planProjection : null, st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;

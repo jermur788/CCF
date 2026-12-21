@@ -15,6 +15,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Matrix4, Quaternion, Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { buildTurntableModel } from '../../src/Ui/multi/map/view25d/turntable.js';
 import { failPack } from '../shared/woodland-packs.mjs';
 
 let passed = 0;
@@ -196,6 +197,25 @@ ok(woodPick.length > 0 && woodPick.every((mesh) => mesh.userData.primitiveRole =
 const before = prims.assets.diagnostics();
 const target = specs.find((s) => s.form === 'Forked');
 const designated = (s, extra) => frameOf(specs.map((x) => itemOf(x, x.treeId === s.treeId ? extra : {})));
+// Exercise every packed form with deliberately conflicting legacy flags and ID hashes.
+let reference;
+for (const role of ['none', 'crop', 'none', 'habitat', 'none']) {
+  const items = specs.map((s, i) => itemOf(s, { isCrop: role === 'crop', isHabitat: role === 'habitat',
+    sitkaVisualForm: FORMS[(i + 1) % FORMS.length] }));
+  const scene = G.buildStandScene(frameOf(items), prims);
+  const shapes = items.map(item => {
+    const { variant, trunkMatrix, crownMatrix, barkColor, foliageColor } = recOf(scene, item.treeId);
+    assert.equal(variant, 'form:' + item.sitkaVisualForm);
+    assert.equal(buildTurntableModel({ items }, item.treeId).crop.sitkaVisualForm, item.sitkaVisualForm);
+    return { variant, trunkMatrix, crownMatrix, barkColor, foliageColor };
+  });
+  reference ??= shapes;
+  assert.deepEqual(shapes, reference);
+  assert.equal(scene.management.crop.length, role === 'crop' ? items.length : 0);
+  assert.equal(scene.management.habitat.length, role === 'habitat' ? items.length : 0);
+  scene.dispose();
+}
+ok(true, 'all API forms survive marking and unmarking, with stable matrices, colours and inspection records');
 const asCrop = G.buildStandScene(designated(target, { isCrop: true }), prims);
 const asHabitat = G.buildStandScene(designated(target, { isHabitat: true, isCrop: true }), prims);
 const older = G.buildStandScene(frameOf(specs.map((x) => itemOf(x, { heightM: x.heightM + 1.5, dbhCm: x.dbhCm + 2, radiusM: x.radiusM + 0.2 })), { ecologicalYear: 2035 }), prims);
@@ -204,7 +224,7 @@ const olderScale = new Vector3().setFromMatrixScale(new Matrix4().fromArray(olde
 ok(recOf(asCrop, target.treeId).growthForm === 'CropInterior' && recOf(asHabitat, target.treeId).growthForm === 'Habitat' &&
   olderRec.growthForm === 'Forked' && Math.abs(olderScale.y - (target.heightM + 1.5) / fitOf('Forked').sourceHeightM) < 1e-6 &&
   asCrop.sitka.displayForms.Forked === undefined && asCrop.sitka.displayForms.CropInterior === 2 && asHabitat.sitka.displayForms.Habitat === 2,
-  'Crop designation -> CropInterior, Habitat designation -> Habitat (over Crop), year advance keeps the form and rescales to the new engine size');
+  'Legacy frame without a form: Crop designation -> CropInterior, Habitat designation -> Habitat (over Crop), year advance keeps the form and rescales to the new engine size');
 for (const b of [asCrop, asHabitat, older]) b.dispose();
 const after = prims.assets.diagnostics();
 const sitkaMats = new Set(built.assetLayer.meshes.filter((m) => m.userData.speciesId === SITKA).map((m) => m.material));

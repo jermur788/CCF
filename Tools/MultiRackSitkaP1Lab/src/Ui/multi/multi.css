@@ -2730,22 +2730,8 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 }
 .tutorial-rhythm-keys .tutorial-control > span:not(.sr-only) { margin-left: 0; }
 
-/* Wave 4: Step 6 field-tag key, drawn with the map's own tag artwork. */
-.tutorial-tag-key { margin: .7rem 0; padding: .55rem .65rem; border-radius: 10px; background: #f5d57a0b; border: 1px solid #eef3e61f; font-size: .82rem; }
-.tutorial-tag-sample { display: flex; align-items: center; gap: .5rem; margin: 0 0 .45rem; }
-.tutorial-tag-sample .field-tag { flex: none; }
-.tutorial-tag-ranks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: .35rem; }
-.tutorial-tag-rank {
-  display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: var(--tag-colour);
-  color: #0b1412; font-size: .72rem; font-weight: 850;
-}
-.tutorial-tag-rank:first-of-type { color: #fff; }
-.tutorial-tag-label { margin: .35rem 0 .15rem; color: var(--muted); font-weight: 700; font-size: .76rem; }
-.tutorial-tag-ranks .tutorial-tag-label { margin: 0 .2rem 0 0; }
-.tutorial-tag-note { flex-basis: 100%; color: var(--muted); }
-.tutorial-tag-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 2px .5rem; margin: 0; padding: 0; }
-.tutorial-tag-grid li { display: flex; align-items: center; gap: .35rem; min-width: 0; }
-.tutorial-tag-grid svg { flex: none; }
+.tutorial-tag-key { display: grid; gap: .35rem; margin-block: .6rem; font-size: .82rem; }
+.tutorial-tag-key [data-tag-item] { display: flex; align-items: center; gap: .5rem; }
 
 @media (max-width: 1440px), (max-height: 780px) {
   /* Playtest fixes 2026-12-17: the card may run down to one gap above the lens bar (the same cap as on large screens), so
@@ -2812,3 +2798,10 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .start-quit[hidden], .start-settings-quit[hidden] { display: none; }
 .start-settings-actions { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 @media (max-width: 1599px) { .start-quit { top: 14px; right: 14px; min-height: 32px; font-size: .84rem; } }
+
+.field-icon { vertical-align: middle; flex: none; background: #081712; border-radius: 5px; }
+.tree-badges { white-space: nowrap; }
+.tree-badges .field-icon + .field-icon { margin-left: 2px; }
+.ency-text .field-guide { list-style: none; padding: 0; }
+.ency-text .field-guide li { display: flex; align-items: center; gap: .6rem; margin-block: .45rem; }
+.extend-habitat-reason { margin: .35rem 0; font-size: .9rem; }

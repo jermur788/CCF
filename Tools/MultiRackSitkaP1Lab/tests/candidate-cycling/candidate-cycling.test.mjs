@@ -605,6 +605,21 @@ checkAsync('j7 Tab and Shift+Tab wrap inside the active rack until Q or E change
     }
     assert.deepEqual(selections, [b, d, b, d]);
     assert.deepEqual(camera.map(({ kind, areaId }) => [kind, areaId]), Array(4).fill(['focus', 'r2']));
+    // The map adapter uses the visible Habitat list even when the legacy helper would return noOp.
+    for (const kind of ['crop', 'habitat']) {
+      state.candidateFilter = { crop: kind === 'crop', habitat: kind === 'habitat' };
+      state.candidates[kind] = [a, b, c];
+      state.selected.r2 = 'D';
+      for (const direction of [1, -1, 1]) {
+        const cycle = adapter.tabCycleList();
+        assert.equal(cycle.noOp, false);
+        assert.deepEqual(cycle.entries.map(t => t.treeId), ['B']);
+        await adapter.stepTabCycle(cycle, direction);
+        assert.equal(state.selected.r2, 'B');
+      }
+    }
+    assert.deepEqual(selections.slice(4), Array(6).fill(b));
+    assert.deepEqual(camera.slice(4).map(({ kind, areaId }) => [kind, areaId]), Array(6).fill(['focus', 'r2']));
     assert.deepEqual(loads, []);
     for (const [key, expected] of [['q', 'r1'], ['e', 'r2']]) {
       state.selected = {};
