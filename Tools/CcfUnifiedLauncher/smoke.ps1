@@ -125,7 +125,14 @@ public class SmokeWalk {
     # Lets this script post the page's own walk request. The shipped app never opens this port.
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port"
     # The crash check comes first, so a problem with the close dialog cannot hide its result.
-    foreach ($mode in 'kill','close') {
+    $cases = @(
+        @{ Mode = 'kill';  Kind = 'legacy'; Flags = '--observe-only' }
+        @{ Mode = 'kill';  Kind = 'rack';   Flags = '--ccf-walk-kind=rack' }
+        @{ Mode = 'close'; Kind = 'intro';  Flags = '--observe-only|--ccf-walk-kind=intro' }
+        @{ Mode = 'close'; Kind = 'legacy'; Flags = '--observe-only' }
+    )
+    foreach ($case in $cases) {
+        $mode = $case.Mode
         $owned = @{}
         foreach ($file in $marker,$arguments) { if (Test-Path $file) { Remove-Item -LiteralPath $file } }
         $launcher = Start-Process (Join-Path $stage 'CCFSimulator.exe') -PassThru
@@ -137,16 +144,21 @@ public class SmokeWalk {
             (Get-MapPage) -and !(Find-Control $main 'Status')
         } 'map'
 
-        # The same message the page sends for rack 1, without registering a walk or touching the woodland.
+        # Request marking for both kinds to check the intro override. Leave legacy requests at three fields.
         $page = Get-MapPage
         $bridge = ($page.url -replace '/multi(#.*)?$', '/') + 'api/unity-bridge/'
-        $script = "chrome.webview.postMessage({ type: 'ccf-walk-rack-3d', bridgeUrl: '$bridge', rackIndex: 0 }); 'sent'"
+        $message = [ordered]@{ type = 'ccf-walk-rack-3d'; bridgeUrl = $bridge; rackIndex = 0 }
+        if ($case.Kind -ne 'legacy') {
+            $message['observeOnly'] = $false
+            $message['walkKind'] = $case.Kind
+        }
+        $script = "chrome.webview.postMessage($($message | ConvertTo-Json -Compress)); 'sent'"
         $request = @{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $script } } | ConvertTo-Json -Compress
         $reply = [CcfSmoke]::Ask($page.webSocketDebuggerUrl, $request) | ConvertFrom-Json
         if ($reply.result.result.value -ne 'sent') { throw 'The page could not ask for a walk' }
         Wait-ForCondition { Remember-Children; (Count-Running 'CCF') -eq 2 } 'walk and grandchild' 45
-        $expected = "--ccf-bridge-url=$bridge|--ccf-bridge-rack=0|--observe-only"
-        if ((Get-Content $arguments) -join '|' -cne $expected) { throw 'Unexpected walk arguments' }
+        $expected = "--ccf-bridge-url=$bridge|--ccf-bridge-rack=0|$($case.Flags)"
+        if ((Get-Content $arguments) -join '|' -cne $expected) { throw "Unexpected $($case.Kind) walk arguments" }
 
         # Everything that must disappear has to be running first, or its absence would prove nothing.
         Remember-Children
@@ -174,7 +186,7 @@ public class SmokeWalk {
         if (!$launcher.WaitForExit(20000)) { throw "$mode did not exit" }
         Wait-ForCondition { @($owned.Values | Where-Object { !$_.HasExited }).Count -eq 0 } 'zero surviving descendants' 45
         if (($mode -eq 'close') -ne (Test-Path $marker)) { throw 'Unexpected graceful close marker' }
-        Write-Output "PASS $mode - $($owned.Count) descendants observed (map server, browser, walk and its child), zero left"
+        Write-Output "PASS $mode $($case.Kind) - $($owned.Count) descendants observed (map server, browser, walk and its child), zero left"
     }
 } finally {
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $oldBrowserArguments

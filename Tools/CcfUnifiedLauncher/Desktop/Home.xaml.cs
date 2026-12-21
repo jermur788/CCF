@@ -93,7 +93,7 @@ public partial class Home : Window
             WalkResult.Busy => "A 3D walk is already open. Use Alt+Tab to return to it, or close it before starting another walk.",
             WalkResult.Missing => "To walk the stand, put the full 3D woodland build in the UnityPlayer folder next to CCFSimulator.exe.",
             WalkResult.StartFailed => "The 3D woodland couldn’t open. Check that the full 3D woodland build is in the UnityPlayer folder next to CCFSimulator.exe.",
-            WalkResult.UnexpectedExit => "The 3D woodland closed unexpectedly. Check the map before continuing.",
+            WalkResult.UnexpectedExit => "The 3D woodland closed unexpectedly. Marks confirmed before it closed are in your draft Work Plan. Check the map before continuing.",
             _ => null
         };
         if (notice == null || origin != session || view == null) return;
