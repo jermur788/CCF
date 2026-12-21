@@ -20,6 +20,7 @@ It sets scope within the authority order (user > decision log > milestone > game
 
 ## Working rules
 
+- **Agent-First Execution (No Manual Multi-Step Runbooks):** Never give the owner multi-step shell commands or fragmented copy-paste checklists for work an agent can execute. Default to one single self-contained agent handoff covering the full workflow end-to-end (including file transfers, verification, diagnostics, docs updates, and encrypted `request_secret` password cards whenever `sudo` is legitimately required). Involve the owner directly only for genuine gameplay, save-file, scope, or safety decisions, physical hardware actions, browser-only clicks with no API, or entering a secret in an encrypted prompt card.
 - State intended files first.
 - Explain material architecture, gameplay, rendering, save-data, package or project-structure trade-offs before changing.
 - Check Git status before substantial work.

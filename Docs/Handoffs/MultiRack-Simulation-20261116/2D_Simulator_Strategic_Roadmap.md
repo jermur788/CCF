@@ -1,6 +1,7 @@
-### CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.81)
+### CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.82 (2026-12-21))
 
 **Status:** Working Strategic Roadmap (Updated 2026-12-21)
+**Active base:** `origin/integration/2d-sim` at `96d86a90b80d8e94163eae7ab2f99d55005531c7`. `origin/main` remains untouched at `bdeb6a324acaf4129c10fb0846faac8b64974360`.
 **Maintainer Role:** 2D Overall Strategy Manager / Delivery Manager
 **Audience & Tone:** Plain, everyday forestry language with clear descriptive task names; exact file paths, SHAs, and code details belong in developer handoffs and integration records.
 
@@ -18,11 +19,14 @@
 - **Locked Visual-First Tree Readability Rule (2026-12-18):** Players must be able to read a tree’s form, vigour, Crop Tree potential and Habitat Tree traits by looking at the tree itself. Hover and Tree Inspector readouts confirm what the player sees; they are never the only way to tell trees apart.
 - **Locked First-Thinning Framework Calibration (2026-12-13):** Preserve realistic **5–7 m Crop Tree framework spacing** with local area-coverage fallback so stands have no wide empty patches. Target the **~15–20% basal area removal** band for a standard **2-competitor-per-Crop-Tree** first thinning, while keeping a **1-competitor-only** pass as a valid lighter thinning (~7–12%).
 - **Plain Language & Clean Live Screens:** Use everyday forestry terms on screen (always calling extraction corridors **racks** and **extraction racks**), keep internal calibration labels and academic caveats in documentation/specs rather than live UI clutter, never grade players on a single "right" thinning cut, and never treat provisional starting heuristics (such as **Extend Treatment** / sample-rack extrapolation) as final decision models.
-- **Subscription Capacity & Model Routing (Updated 2026-12-16):**
-  - **Primary builder.** Use **GPT-6.3 Astra** at **high** effort by default. Extra-high effort is optional.
-  - **Backup builders.** Use **Claude Opus 5.5** at **high** effort, **GPT-6.2 Sol** or **GPT-6.1 Sol**. Never use **Claude Sonnet 5.5**.
-  - **Read-only coordinator.** Use **Claude Opus 5.5** or **GPT-6.3 Astra** at **medium** effort.
-  - **Independent reviewer.** Start a fresh, separate read-only thread with a different model family from the builder. Use **Gemini 4 Neon** or **Claude Opus 5.5** at **high** effort.
+- **Agent-First Execution — No Manual Multi-Step Runbooks (Locked 2026-12-21).** Never give the owner multi-step shell commands or fragmented copy-paste checklists for work an agent can execute. Default to one single self-contained agent handoff covering the full workflow end-to-end (including file transfers, verification, diagnostics, docs updates, and encrypted `request_secret` password cards whenever `sudo` is legitimately required). Involve the owner directly only for genuine gameplay, save-file, scope, or safety decisions, physical hardware actions, browser-only clicks with no API, or entering a secret in an encrypted prompt card.
+- **Active Model & Effort Routing (Standard Speed — NO Fast Mode).** Keep all three roles separate. Start at `medium` or `high`, never `extra-high` by default. Never use Claude Sonnet 5.5, GPT-6.2 Sol or GPT-6.1 Sol.
+  - Read-only coordinator — GPT-6.3 Astra, `medium`, standard speed.
+  - Primary builder — GPT-6.3 Astra, `high`, standard speed.
+  - Independent cross-family reviewer — Gemini 4 Neon, `medium`, standard speed, in a fresh separate read-only thread.
+- **Desktop host environment.** The primary desktop runs native Fedora 45 under Wayland with an Intel Core i5-8500, Intel UHD Graphics 630 and Unity `6000.6.0f1` with Linux standalone support. Use the dedicated-GPU Linux laptop for heavy GPU frame-time comparisons.
+  - Memory and storage — 15 GiB RAM, 8 GiB zram0 and persistent 12 GiB Btrfs swap at `/var/swap/swapfile` (priority 10). About 34 GiB free on `/dev/sda3`. Two consecutive read-only Btrfs scrubs found 0 errors. SMART overall health PASSED. The 26-file compact backup was verified on laptop disk.
+  - Tailscale SSH and user lingering are enabled. Install persistent `t3code.service` before any unattended reboot.
 - **Parallel Independent Lanes, Minimum Testing & Single-Integrator Combines:** Run non-overlapping lanes cleanly across engine, screen/tutorial, and offline 3D asset workshops, review on a separate fresh read-only thread before merging, use minimum necessary targeted checks, drop obsolete save-migration overhead, and bundle single-writer GitHub syncs when the roadmap updates.
 
 ---
@@ -87,7 +91,6 @@
     - **3D spatial woodland audio.** No further automated generation loops. It waits for human-curated or field recordings.
     - **Commercial texture licence sign-off.**
     - **Minor 2D polish notes.** A stale "Save v2" code comment; the "Execute approved two-rack plan" label still says two-rack on stands with three or more racks; optional beech form preloading; and a server-side Money switch of about 300 ms on five-rack stands, mostly spent sending the ~1.1 MB economy and session data.
-  - **Routing.** Claude Opus 5.5 runs with fast mode (coordinator at medium effort, builder at high). GPT-6.3 Astra runs at standard speed and high effort, without fast mode. Every build gets an independent review from the other model family.
 - **Status update (v1.80, 2026-12-20).**
   - **Combined and live on the shared 2D branch: Track 2 Lane A — Live 3D Tree-Marking Bridge.** During a live 3D walk the player can mark a tree as a Crop Tree, a Habitat Tree or Pending Fell, or clear a mark, and the shared engine accepts or refuses each one. Intro and observe-only walks never accept marks, trees outside the walk's own rack are refused, a repeated request is never applied twice, and the walk's progress counts only the marks that still stand. The bridge never approves or executes the Work Plan, and saves are unchanged.
   - **Independent review.** GPT-6.3 Astra asked for two repairs: border-strip trees belonging to a neighbouring rack could be marked and complete the Rack 1 objective, and one test could pass even when the server ignored what was sent. Both were repaired, and the re-review approved the combine.
@@ -96,12 +99,54 @@
   - **Track 2 Lane D — Revised Scenario 1 Flow A tutorial and Work Plan return receipt.** Feature `e97a59cb` is combined and live on `origin/integration/2d-sim` in merge `96b22ca6`. The receipt shows what changed in the draft during the 3D walk and confirms that nothing was approved or felled. In independent review `60c3390e`, Claude Opus 5.5 recorded **INTEGRATION DECISION: APPROVE** with zero blocking findings. The seven wording and coverage notes are parked for a polish pass.
   - **Track 2 Lane B — Unified Launcher interactive walk flags.** Review `93d97093` approved feature `105cf199`. The coordinator verified merge `b9b740f8` on the Windows staging branch `stage/ccf-unified-windows-preview-20261216`. Lane B is absent from `integration/2d-sim`. The Windows smoke and keyboard-focus checks are still to run.
   - **Windows packaging gate.** Hold player-facing Windows packages containing Lane D until Lane C (3D Unity Live Marking) is complete and paired with Lane D.
-  - **Model routing (replaces v1.79).** GPT-6.3 Astra is the primary builder (`high` effort). Claude Opus 5.5 reviews independently in a fresh thread (`high` effort) and coordinates in a separate read-only role (`medium` effort). All three roles use standard speed with fast mode off.
-- **Active Priority Queue (2026-12-21):**
-  1. **Track 2 Lane C — 3D Unity Live Marking for Scenario 1.** Use the owner-picked 3D UI concept and the `inBuffer` guard to prevent marking a neighbouring rack's border-strip trees.
-  2. **Optional live mixed-rack 3D stump check** (`CCF_BRIDGE_STUMPS ... fallback=0`).
-  3. **Unified Windows packaging (when requested).** Hold player-facing packages with Lane D until Lane C is complete and paired with it. Keep builds B06–B15 untouched, keep save folders separate from B14 (N2), and leave `evidence/README.md` and `.gitignore` out of the package.
-  4. **Larger queued tracks.** Local Survey & Drone-LiDAR screen wiring, the Pure-Engine Realism pass, the Offline 3D Species Workshop (Scots pine, birch and alder), Mixed-Age Stand Inspection wiring and Scenario 2.
+
+##### Pass 1 — Scenario 1 stand and treatment logic · combined and live
+
+Merge `c9fc0c1228bea4c7cf71cd067bb0486d67628837`, feature `3faddf8efae56fca9d34975a14a45aba28569f74`, review `f6d67af4a86ec5b3f80cbbe22c0654adffb7c6b6`, verdict `ac6864ec47aebf605213c5fcbe01004f845e70b0` (`INTEGRATION DECISION: APPROVE`).
+
+- The stand has 246 living Sitkas (123/rack), 6 establishment misses, 6 coarse wolf rivals and 6 persistent forks. Unshielded `R1-93` ranks first among rivals beside `R1-99`.
+- `R1-122` and forked `R2-13` are Habitat Candidates. Extend Treatment proposes `R2-13` with `Forked stem` and `Comparable`, with zero warnings and no shortfall. Both API payloads expose the shared `sitkaVisualForm`.
+- Legacy recipes, Save v2/v3 and 9/9 frozen anchors were preserved. Four Release builds had 0 warnings and 0 errors. Core passed 538/538, Save v2/v3 126/126, Scenario 1 API 49/49 and the file fence 27/27.
+
+##### Pass 2 — 2.5D forms and Stage 1 teaching · combined and live
+
+Merge `96d86a90b80d8e94163eae7ab2f99d55005531c7`, feature `3cba3cc469e2f0eaffc9b257fb5a24d373763565`, review `63cd1d82b036e2f4f284b530e76be271d54abb0f`, verdict `cfb61fb09f9551722eb8378d2010dac17075fb4` (`INTEGRATION DECISION: APPROVE`).
+
+- Trait-driven 2.5D `sitkaVisualForm` shapes stay stable when marking and unmarking. The **Stem Form & Habitat Icons** Encyclopedia page and hover tooltips explain the symbols. Extend Treatment shows structural Habitat reasons and shortfalls.
+- The six-beat Stage 1 tutorial isolates `R1-122` for teaching, then restores all 6 Rack 1 Habitat candidates. Option A allows the Rack 1 3D walk without trapping the player. Rack 2 includes inspection of forked Habitat candidate `R2-13`. The adapter fixes `Tab` when only one candidate remains.
+- Verification included the 246-tree JS treatment harness. Release build had 0 warnings and 0 errors, the 48-module graph passed, and 282/282 targeted checks passed. Builder and reviewer each passed 4/4 Chromium walkthroughs. Live Edge playtesting awaits the server restart on port `34567`.
+
+##### Eye-level 3D UI — Design 1 of 2 locked
+
+The verified 239-file bundle `CCF-3D-UI-Fable-3Concepts-20261221-by-Fable/` has `MANIFEST.sha256` SHA-256 `512b42782652c01c2b12138da2412722b777fdf274393c7b6ed2db22d4ec3ab8`.
+
+- **Concept 3 · Field Frame** uses a collapsible illustrated **Field Notes** card (`Recognise -> Mark -> Check`). **A · Original** (`map=A`) places a single-rack minimap with rack-browsing arrows at bottom right. `Tab` toggles cursor unlock. Existing Management marks are visible on entry.
+- `IRackMapSummaryProvider` will supply 2D summaries for all racks. Keep the HUD swappable for Design 2 through `IRackHudView`, readonly `RackHudState` and command events.
+
+**Track 2 Lane C** — `feat/unity-track2-lane-c-marking-ui-design1-20261221` at `b03d3aada38869844a57e7ae06d529b5e2a0b8d0`, base `ef96a2c73bba1230242a4f276edf7cad7eee3cf7`. Review `d24cd2472f02f264b75b7f5a6025d7f1647ccad5` returned **NEEDS CHANGES**.
+
+Both code repairs and all offline checks passed with 0 errors and 0 new warnings, 25/25 Mono NUnit, 91/91 unit and mock bridge, 14/14 contrast math, 6/6 lesson regressions, 239/239 design files, privacy and file fence. Fedora ran out of memory during Unity import, the sole blocker. The authorised repair pass is exhausted. Native Unity and Linux player qualification and a fresh Neon delta review are in flight on Fedora with 12 GiB disk swap active. Merging to `main` and Windows packaging remain on hold.
+
+##### Owner-settled hybrid Scenario 1 tutorial — queued behind Lane C qualification
+
+Use “I do, we do, you do” and retain the browser-only 2.5D fallback.
+
+1. Guide the player through a 3D Rack 1 pocket with `R1-99`, `R1-93` and `R1-122`, without base rings. Give them 1–2 solo picks.
+2. In the full 2D/2.5D view, mark roughly half of Rack 1. Softly tint the far stretch to show it is held for the 3D walk.
+3. Back in 3D, show quiet amber ground rings at the bases of remaining viable Crop Candidates. Reserve bark paint for player choices. After a Crop Tree selection, lower the opacity and thin the outlines of nearby candidate rings while keeping them visible. Require a flexible minimum Crop Tree count and at least one upper-canopy rival per chosen Crop Tree.
+4. Review in 2D/2.5D. After learning Rack 1, use Extend Treatment to scale the work into Rack 2. Inspect forked `R2-13`, approve and run the Work Plan, then walk Rack 2 before advancing time.
+
+Queue an external continuous-cover forester review once a playable build is ready.
+
+##### Active priority queue (2026-12-21)
+
+1. Complete Fedora native Unity and Linux player qualification and Neon delta review for Lane C (`b03d3aad`).
+2. Restart the playtest server on port `34567` and playtest both passes live in Edge (`96d86a90`).
+3. Add the all-racks 2D map-summary bridge.
+4. Implement the hybrid Scenario 1 tutorial and prepare a one-page external forester review pack.
+5. Build Design 2 of 2 on `IRackHudView`.
+6. After Lane C qualification, optionally check mixed-rack 3D stumps live (`CCF_BRIDGE_STUMPS ... fallback=0`) and package Unified Windows when requested. Pair Lane C with Lane D, preserve B06–B15, separate saves from B14 (N2) and exclude `evidence/README.md` and `.gitignore` from the release ZIP.
+
 ---
 
 #### 3. Parked & Future Roadmap Items
@@ -121,10 +166,15 @@
      - **R-05.** In a separate document edit, replace the private path in the first review with a general reference to the evidence folder.
 3. **Later Scenarios & Systems:** Scenario 2 (*Working Mixed Forest*), Scenario 3 (*New Farm Woodland*), upload UI/save wiring, community tutorial/language packs, Drone-to-Field Living Marteloscope pipeline, and future 2D/3D convergence.
 4. **Tree geometry housekeeping.** Verify and finish the per-species split of `geometry.js`. The file is currently about 745 KB.
+5. **Wording and browser follow-up.** Retain the 7 Lane D wording notes, `Execute approved two-rack plan`, `MultiApi.Woodland.cs:201`, `drive-walk.mjs:59`, 2 pre-existing failing browser tests, optional beech preload and cleanup of the underlying single-candidate `Tab` helper.
+6. **Performance and assets.** Investigate the roughly 300 ms server-side Money payload for 5 racks. Keep commercial texture licence checks and 3D audio parked.
+7. **Host housekeeping.** Review idle background servers and audit roughly 42 GiB of Fedora `ccf-scratch` development builds for duplicates and preservation needs. Install persistent `t3code.service` before any unattended Fedora reboot.
+8. **Larger queued tracks.** Local Survey & Drone-LiDAR screen wiring, the Pure-Engine Realism pass, the Offline 3D Species Workshop (Scots pine, birch and alder), Mixed-Age Stand Inspection wiring and Scenario 2.
 
 ---
 
 #### 4. Changelog
+- **v1.82 (2026-12-21)** records both live Sitka passes, locks Agent-First execution and standard-speed routing, and updates Fedora readiness, Field Frame, Lane C qualification, the hybrid tutorial sequence and the delivery queue.
 - **v1.81 (2026-12-21)** records Lane D on the shared 2D branch (merge `96b22ca6`, feature `e97a59cb`, independent review `60c3390e` approved) and Lane B on Windows staging only (merge `b9b740f8`). It puts Lane C next, holds player-facing Windows packages containing Lane D until the two are paired, replaces the v1.79 model routing and restores the per-species `geometry.js` split to the parked list.
 - **v1.80 (2026-12-20)** records Track 2 Lane A (Live 3D Tree-Marking Bridge) as combined and live on the shared 2D branch (merge `55e5322b`, approved feature head `165f954a`; GPT-6.3 Astra delta re-review `33ee2e36` resolved blockers B1 and B2 with INTEGRATION DECISION: APPROVE). It carries the `inBuffer` border-strip guard forward to Lane C and replaces the 2026-12-18 Active Priority Queue with the owner's 2026-12-20 queue: the remaining Track 2 lanes (B, C and D), an optional live mixed-rack 3D stump check, Unified Windows packaging when requested, and the larger queued tracks.
 - **v1.79 (2026-12-20)** records the 2026-12-19 and 2026-12-20 combines on the shared 2D branch: Sitka spruce 2.5D variations, Built-in stands Save v3 (with the N2 packaging carry-forward), the Custom Woodland Builder end-to-end suite and browser-harness hardening, sessile oak and European beech 2.5D variations, felled-tree species in the 3D walk bridge and the 2D Polish Sweep. It notes Track 2 Lane A (Live 3D Tree-Marking Bridge) as in flight, lists the three approved 3D branches awaiting merge (bark paint marks, oak and beech variations, species stumps), parks 3D spatial woodland audio, texture licence sign-off and four minor 2D polish notes, and records the current model routing.
