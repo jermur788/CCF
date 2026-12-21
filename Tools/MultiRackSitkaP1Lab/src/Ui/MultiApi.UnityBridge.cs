@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http;
 using SitkaP1.Core;
 using SitkaP1.Core.WoodlandImport.Inspection;
@@ -44,6 +45,7 @@ internal sealed partial class PlayerApi
                 routes[path] = route with { PostHandle = context => GuardWriterAsync(context, route.PostHandle) };
         }
 
+        routes.Add(BridgePrefix + "rack-map-summary", new("GET", RackMapSummaryAsync));
         routes.Add(BridgePrefix + "rack-snapshot", new("GET", RackSnapshotAsync));
         routes.Add(BridgePrefix + "walk", new("GET", ReadWalkAsync, RegisterWalkAsync));
         routes.Add(BridgePrefix + "walk/cancel", new("POST", CancelWalkAsync));
@@ -182,15 +184,9 @@ internal sealed partial class PlayerApi
 
         var selected = view.Areas[index];
         double bufferM = Math.Clamp(buffer, 0, 40);
-        var bounds = BoundsOf(view.Areas.SelectMany(a => a.Polygon));
         return WriteJsonAsync(context, 200, new
         {
-            stand = new
-            {
-                bounds, widthM = bounds.MaxXM - bounds.MinXM, lengthM = bounds.MaxZM - bounds.MinZM,
-                rackCount = view.Areas.Count, year = view.Source.EcologicalYear, elevationM = 0,
-                coordinateFrame = "Local metres, +X east, +Z north, +Y up. Origin (0,0,0) is the experiment datum, west by minXM and south by minZM of the stand bounds.",
-            },
+            stand = BridgeStand(view),
             rack = new { index, selected.AreaId, bounds = BoundsOf(selected.Polygon),
                 polygon = selected.Polygon.Select(v => new { xM = v.XM, zM = v.ZM }) },
             bufferM, fence = FenceOf(view), workPlanApproved = view.Approved is not null,
@@ -203,12 +199,63 @@ internal sealed partial class PlayerApi
         });
     }
 
+    private static object BridgeStand(MultiAreaSessionView view)
+    {
+        var bounds = BoundsOf(view.Areas.SelectMany(a => a.Polygon));
+        return new
+        {
+            bounds, widthM = bounds.MaxXM - bounds.MinXM, lengthM = bounds.MaxZM - bounds.MinZM,
+            rackCount = view.Areas.Count, year = view.Source.EcologicalYear, elevationM = 0,
+            coordinateFrame = "Local metres, +X east, +Z north, +Y up. Origin (0,0,0) is the experiment datum, west by minXM and south by minZM of the stand bounds.",
+        };
+    }
+
+    private Task RackMapSummaryAsync(HttpContext context)
+    {
+        if (context.Request.Query.Count != 0)
+            return WriteErrorAsync(context, 400, "BadRequest", "The map summary covers every rack and takes no parameters.");
+
+        // Read one committed stand without polling the walk or advancing lease expiry.
+        MultiAreaCompositeUiSnapshot snapshot;
+        lock (multiHost.SyncLock) snapshot = multiHost.Current.Adapter.ReadCompositeUiSnapshot();
+        return WriteJsonAsync(context, 200, RackMapSummary(snapshot));
+    }
+
+    private static object RackMapSummary(MultiAreaCompositeUiSnapshot snapshot)
+    {
+        var view = snapshot.View;
+        var trees = StandingTrees(snapshot, null, 0, TreeTabAssessment(view)).ToLookup(t => t.RackIndex);
+        return new
+        {
+            stand = BridgeStand(view), fence = FenceOf(view), workPlanApproved = view.Approved is not null,
+            racks = view.Areas.Select((area, index) => new
+            {
+                index, area.AreaId, bounds = BoundsOf(area.Polygon),
+                polygon = area.Polygon.Select(v => new { xM = v.XM, zM = v.ZM }),
+                cropTreeCount = area.CropTreeIds.Count, habitatTreeCount = area.HabitatTreeIds.Count,
+                pendingFellCount = trees[index].Count(t => t.PendingFell),
+                approvedFellCount = trees[index].Count(t => t.ApprovedFell),
+                trees = trees[index].Select(t => new MapTree(t.TreeId, t.xM, t.zM, t.SpeciesId, t.IsLiving,
+                    t.SitkaVisualForm, t.CropTree, t.HabitatTree, t.PendingFell, t.ApprovedFell)),
+            }),
+        };
+    }
+
+    // Most trees are unmarked. Omitted mark flags mean false, as for a fresh Unity DTO.
+    private sealed record MapTree(string TreeId, float xM, float zM, string SpeciesId, bool IsLiving,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SitkaVisualForm,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CropTree,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HabitatTree,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PendingFell,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ApprovedFell);
+
     private sealed record BridgeBounds(double MinXM, double MinZM, double MaxXM, double MaxZM);
 
     private static BridgeBounds BoundsOf(IEnumerable<MultiAreaVertex> vertices) =>
         new(vertices.Min(v => v.XM), vertices.Min(v => v.ZM), vertices.Max(v => v.XM), vertices.Max(v => v.ZM));
 
-    private static IEnumerable<object> StandingTrees(MultiAreaCompositeUiSnapshot snapshot, int index, double bufferM,
+    // A null selection returns each standing stem once in its own rack, without a buffer.
+    private static IEnumerable<LiveStandingTree> StandingTrees(MultiAreaCompositeUiSnapshot snapshot, int? index, double bufferM,
         MarteloscopeStandAssessment marteloscope)
     {
         var view = snapshot.View;
@@ -235,12 +282,13 @@ internal sealed partial class PlayerApi
                         : snags.Contains(tree.TreeId);
                     if (!standing) continue;
                 }
-                if (i != index && !WithinBuffer(tree, view.Areas[index].Polygon, bufferM)) continue;
+                if (index is int selected && i != selected && !WithinBuffer(tree, view.Areas[selected].Polygon, bufferM))
+                    continue;
 
                 // Stem form and candidate flags for living stems only (null for a snag), after every older field.
                 var assessment = tree.IsLiving ? marteloscope.Find(tree.TreeId) : null;
                 string species = snapshot.Ecology?.SpeciesByTreeId.GetValueOrDefault(tree.TreeId) ?? Phase2Species.SitkaId;
-                yield return new LiveStandingTree(tree.TreeId, area.AreaId, i, i != index, tree.XM, 0, tree.ZM,
+                yield return new LiveStandingTree(tree.TreeId, area.AreaId, i, index.HasValue && i != index, tree.XM, 0, tree.ZM,
                     species, tree.HeightM, tree.DbhCm, tree.CrownRadiusM, tree.IsLiving,
                     area.CropTreeIds.Contains(tree.TreeId), area.HabitatTreeIds.Contains(tree.TreeId),
                     pending.Contains(tree.TreeId), approved.Contains(tree.TreeId), FormOf(assessment), CandidateOf(assessment),
