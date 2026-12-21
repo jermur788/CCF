@@ -46,10 +46,24 @@ public sealed class RackWalk
                 !rack.TryGetInt32(out int index) || index < 0 || rack.GetRawText()[0] == '-')
                 return PageMessage.Ignore;
 
-            // Only a plain false allows marking. Anything missing or malformed stays observe-only.
-            bool observeOnly = !message.TryGetProperty("observeOnly", out var observe) ||
-                observe.ValueKind != JsonValueKind.False;
-            string? kindArgument = message.TryGetProperty("walkKind", out var kind) ? KindArgument(kind) : null;
+            // Match raw JSON so escaped spellings are rejected. Only our constants reach the command line.
+            bool observeOnly = true;
+            string? kindArgument = null;
+            if (message.TryGetProperty("walkKind", out var kind))
+            {
+                switch (kind.GetRawText())
+                {
+                    case "\"intro\"":
+                        kindArgument = "--ccf-walk-kind=intro";
+                        break;
+                    case "\"rack\"":
+                        kindArgument = "--ccf-walk-kind=rack";
+                        observeOnly = !message.TryGetProperty("observeOnly", out var observe) ||
+                            observe.ValueKind != JsonValueKind.False;
+                        break;
+                    default: return PageMessage.Ignore;
+                }
+            }
 
             var request = new RackWalk(address, index, observeOnly, kindArgument);
             if (!url.ValueEquals(request.BridgeUrl)) return PageMessage.Ignore;
@@ -59,15 +73,6 @@ public sealed class RackWalk
         catch (JsonException) { return PageMessage.Ignore; }
         catch (InvalidOperationException) { return PageMessage.Ignore; }
     }
-
-    // Text from the page never reaches the command line. Return one of our own constants, or nothing.
-    // Comparing the raw JSON also copes with strings that can't be decoded.
-    private static string? KindArgument(JsonElement kind) => kind.GetRawText() switch
-    {
-        "\"intro\"" => "--ccf-walk-kind=intro",
-        "\"rack\"" => "--ccf-walk-kind=rack",
-        _ => null
-    };
 
     public void AddArguments(ProcessStartInfo info)
     {
