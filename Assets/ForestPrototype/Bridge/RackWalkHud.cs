@@ -1,98 +1,231 @@
-using System.Collections.Generic;
+using System;
 using UnityEngine;
 using UnityEngine.UIElements;
 
-// Screen elements of the live rack walk: the aiming dot, the two-line bar at the
-// bottom, the inspection card at the top left and a short notice above the bar.
-// Its look is in Resources/WalkOverlays.uss.
-internal sealed class RackWalkHud
+// Field Frame is a projection of a walk. Buttons issue navigation or colour
+// commands only. Neither the view nor the map has access to a session.
+internal sealed class RackWalkHud : IRackHudView
 {
-    readonly VisualElement layer, bar, heading, actions, card, stats;
-    readonly Label title, label, badge, notice, cardTitle, notes;
-    string shownBar, shownCard;
+    public event Action<RackCommand> Command;
+    readonly VisualElement layer, top, bottom, notes, map, selectors, reticle, drawing, scale;
+    readonly Label rack, objective, draft, species, identity, detail, controls, notice, cue, location, you;
+    readonly Label[] counts = new Label[3];
+    readonly Button[] colours = new Button[3];
+    readonly Button previous, next;
+    static readonly string[] Kinds = { "CropTree", "HabitatTree", "PendingFell" };
+    static readonly string[] Names = { "Crop", "Habitat", "Fell" };
+    RackHudState state;
+    string noteKey;
 
-    public RackWalkHud(VisualElement root, bool aiming)
+    static VisualElement Box(VisualElement parent, params string[] classes)
+    {
+        var box = UiKit.Box(classes);
+        parent.Add(box);
+        return box;
+    }
+
+    static Label Text(VisualElement parent, string value, params string[] classes)
+    {
+        var label = UiKit.Add(parent, value, classes);
+        label.enableRichText = false;
+        return label;
+    }
+
+    Button Action(VisualElement parent, string text, RackCommand command, string style)
+    {
+        var button = new Button(() => Command?.Invoke(command)) { text = text, focusable = false };
+        button.AddToClassList("field-button");
+        button.AddToClassList(style);
+        parent.Add(button);
+        return button;
+    }
+
+    static void Visible(VisualElement element, bool show) =>
+        element.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+
+    public RackWalkHud(VisualElement root)
     {
         root.styleSheets.Add(Resources.Load<StyleSheet>("WalkOverlays"));
-        layer = UiKit.Box("rack-hud");
-        root.Add(layer);
-        if (aiming) layer.Add(UiKit.Box("reticle"));
+        layer = Box(root, "rack-hud");
+        top = Box(layer, "field-row", "field-band", "field-top");
+        rack = Text(top, "", "title", "field-name");
+        objective = Text(top, "", "field-objective");
+        draft = Text(top, "", "field-draft");
 
-        card = UiKit.Box("panel", "rack-card");
-        layer.Add(card);
-        cardTitle = UiKit.Add(card, "", "heading");
-        notes = UiKit.Add(card, "", "subtitle");
-        stats = UiKit.Box("row", "rack-stats");
-        card.Add(stats);
-
-        var foot = UiKit.Box("rack-foot");
-        layer.Add(foot);
-        notice = UiKit.Add(foot, "", "rack-notice");
-        bar = UiKit.Box("rack-bar");
-        foot.Add(bar);
-        heading = UiKit.Box("rack-line");
-        bar.Add(heading);
-        title = UiKit.Add(heading, "", "rack-title");
-        label = UiKit.Add(heading, "", "rack-label");
-        badge = UiKit.Add(heading, "", "rack-badge");
-        actions = UiKit.Box("rack-line", "rack-actions");
-        bar.Add(actions);
-
-        foreach (var element in layer.Query<VisualElement>().ToList()) element.pickingMode = PickingMode.Ignore;
-        layer.Query<Label>().ForEach(text => text.enableRichText = false);
-        Card(null, null, null);
-        Notice(null);
-    }
-
-    public void Show(bool visible) => layer.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
-
-    // kind is the mark behind the badge. A staged change has an open badge until
-    // Management records it, then a filled one.
-    public void Bar(string name, string detail, string mark, string kind, bool staged, List<(string key, string verb)> keys)
-    {
-        string state = string.Join("\n", name, detail, mark, kind, staged, string.Join("\n", keys));
-        if (state == shownBar) return;
-        shownBar = state;
-        title.text = name;
-        label.text = detail;
-        badge.style.display = mark == null ? DisplayStyle.None : DisplayStyle.Flex;
-        badge.text = staged ? mark + " · Staged" : mark;
-        badge.ClearClassList();
-        badge.AddToClassList("rack-badge");
-        badge.EnableInClassList("rack-badge-staged", staged);
-        badge.EnableInClassList("rack-badge-crop", kind == "CropTree");
-        badge.EnableInClassList("rack-badge-habitat", kind == "HabitatTree");
-        badge.EnableInClassList("rack-badge-fell", kind == "PendingFell");
-        badge.EnableInClassList("rack-badge-approved", kind == "ApprovedFell");
-        actions.Clear();
-        foreach (var (key, verb) in keys)
+        bottom = Box(layer, "field-row", "field-band", "field-bottom");
+        var info = Box(bottom, "field-info");
+        species = Text(info, "", "title", "field-name");
+        identity = Text(info, "", "field-trait");
+        detail = Text(info, "", "field-trait");
+        selectors = Box(bottom, "field-row");
+        for (int i = 0; i < 3; i++)
         {
-            var action = UiKit.Box("rack-action");
-            action.Add(UiKit.Text(key, "rack-key"));
-            action.Add(UiKit.Text(verb, "rack-verb"));
-            foreach (var part in action.Children()) part.pickingMode = PickingMode.Ignore;
-            action.pickingMode = PickingMode.Ignore;
-            actions.Add(action);
+            var command = new[] { RackCommand.Crop, RackCommand.Habitat, RackCommand.Fell }[i];
+            colours[i] = Action(selectors, "", command, "field-colour");
+            colours[i].AddToClassList(Kinds[i]);
+            Icon(colours[i], Kinds[i]);
         }
+        Text(selectors, "U / Backspace\nClear", "field-clear");
+        controls = Text(bottom, "", "field-controls");
+
+        reticle = Box(layer, "field-reticle");
+        reticle.generateVisualContent += ctx => RackInk.Reticle(ctx.painter2D, state.InReach, state.Spray);
+        cue = Text(layer, "", "field-cue");
+        notice = Text(layer, "", "field-notice");
+        notes = Box(layer, "field-notes");
+        map = Box(layer, "field-map");
+        var panel = Box(map, "field-map-panel");
+        var head = Box(panel, "field-row", "field-spread");
+        Text(head, "Woodland", "title", "field-name");
+        Text(head, "N", "field-gold");
+        drawing = Box(panel, "field-plot");
+        drawing.generateVisualContent += ctx => RackInk.Map(ctx.painter2D, drawing.contentRect, state);
+        var key = Box(panel, "field-row", "field-scale");
+        you = Text(key, "", "field-flex");
+        scale = Box(key, "field-rule");
+        Text(key, "5 m");
+        for (int i = 0; i < 3; i++)
+        {
+            var row = Box(panel, "field-row", "field-count");
+            Icon(row, Kinds[i]);
+            Text(row, Names[i], "field-flex");
+            counts[i] = Text(row, "");
+        }
+        var pager = Box(map, "field-row", "field-pages", "field-spread");
+        previous = Action(pager, "<", RackCommand.Previous, "field-arrow");
+        previous.tooltip = "Previous rack";
+        location = Text(pager, "");
+        next = Action(pager, ">", RackCommand.Next, "field-arrow");
+        next.tooltip = "Next rack";
     }
 
-    public void Notice(string text)
+    static void Icon(VisualElement parent, string kind)
     {
-        notice.text = text ?? "";
-        notice.style.display = text == null ? DisplayStyle.None : DisplayStyle.Flex;
+        var icon = Box(parent, "field-icon");
+        icon.generateVisualContent += ctx => RackInk.Symbol(ctx.painter2D, icon.contentRect.center, kind, 6);
     }
 
-    public void Card(string name, string note, (string name, string value)[] values)
+    public void Show(bool visible) => Visible(layer, visible);
+
+    public bool ContainsPointer(Vector2 screenPosition)
     {
-        string state = name == null ? "" : string.Join("\n", name, note, string.Join("\n", values));
-        if (state == shownCard) return;
-        shownCard = state;
-        card.style.display = name == null ? DisplayStyle.None : DisplayStyle.Flex;
-        if (name == null) return;
-        cardTitle.text = name;
-        notes.text = note;
-        notes.style.display = note == "" ? DisplayStyle.None : DisplayStyle.Flex;
-        stats.Clear();
-        foreach (var (stat, value) in values) UiKit.Stat(stats, stat, value);
+        var point = RuntimePanelUtils.ScreenToPanel(layer.panel,
+            new Vector2(screenPosition.x, Screen.height - screenPosition.y));
+        return top.worldBound.Contains(point) || bottom.worldBound.Contains(point) || map.worldBound.Contains(point) ||
+            state.Page != RackPage.Hidden && notes.worldBound.Contains(point) ||
+            state.Notice != null && notice.worldBound.Contains(point);
+    }
+
+    public void Render(in RackHudState s)
+    {
+        if (state.Map != s.Map || state.Position != s.Position || state.Heading != s.Heading)
+            drawing.MarkDirtyRepaint();
+        if (state.Spray != s.Spray || state.InReach != s.InReach) reticle.MarkDirtyRepaint();
+        state = s;
+        rack.text = $"Rack {s.Occupied + 1}" + (s.Marking ? "" : "   ·   View only");
+        var p = s.Progress;
+        objective.text = !s.Teaching ? "" :
+            $"Crop Trees {p.Crop}/1       Habitat Trees {p.Habitat}/1       Competitors {p.Fell}/2" +
+            (s.Complete ? "     Esc   Return to Management" : "");
+        draft.text = s.Marking ? $"DRAFT WORK PLAN     Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" : "";
+        species.text = s.Species + (s.Badge == null ? "" : "  ·  " + s.Badge);
+        identity.text = s.Name == null ? "" : s.Name + "  ·  " + s.Form;
+        detail.text = s.Details;
+        Visible(selectors, s.Marking);
+        Visible(reticle, s.Marking);
+        bool showCue = s.Page == RackPage.Mark && s.InReach && s.LessonTree == s.Name;
+        Visible(cue, showCue);
+        cue.text = showCue ? s.Name : "";
+        for (int i = 0; i < 3; i++)
+        {
+            bool chosen = s.Spray == Kinds[i];
+            colours[i].EnableInClassList("in-hand", chosen);
+            colours[i].EnableInClassList("guide-next", i == 0 && s.Page == RackPage.Mark);
+            colours[i].text = "CHX"[i] + "   " + Names[i] + "\n" +
+                (chosen ? "In hand" : i == 0 ? "Blue ring" : i == 1 ? "White triangle" : "Orange slashes");
+        }
+        var spray = s.Spray == null ? "Pick C, H or X" : "Left spray " + Names[Array.IndexOf(Kinds, s.Spray)];
+        controls.text = (s.Marking ? spray + "     Right clear\n" : "") +
+            (s.Free ? "Tab or click woodland to look" : "Tab   Free cursor") + "     E   Inspect     Esc   Menu";
+        Visible(notice, s.Notice != null || s.Sending);
+        notice.text = s.Sending ? "Checking with Management…" : s.Notice ?? "";
+        location.text = s.Available == 1 ? $"Rack {s.Map.Rack + 1}" : $"Rack {s.Map.Rack + 1} of {s.Available}";
+        previous.SetEnabled(s.Available > 1);
+        next.SetEnabled(s.Available > 1);
+        you.text = s.Map.Rack == s.Occupied ? "You" : $"In Rack {s.Occupied + 1}";
+        scale.style.width = 5 * RackInk.Scale(drawing.contentRect, s.Map.Bounds);
+        counts[0].text = s.Map.Counts.Crop.ToString();
+        counts[1].text = s.Map.Counts.Habitat.ToString();
+        counts[2].text = s.Map.Counts.Fell.ToString();
+        string key = $"{s.Page}|{s.LessonTree}|{s.LessonMark}|{s.Draft.Crop}|{s.Spray}";
+        if (s.Page == RackPage.Inspect) key += $"|{s.Name}|{s.Badge}";
+        if (noteKey == key) return;
+        noteKey = key;
+        Notes(s);
+    }
+
+    void Illustration(bool band)
+    {
+        var art = Box(notes, "field-art");
+        art.EnableInClassList("band-art", band);
+        art.generateVisualContent += ctx => RackInk.Portrait(ctx.painter2D, art.contentRect, band);
+        Text(art, band ? "Blue ring" : "Full crown", "art-label", "art-upper");
+        Text(art, band ? "All around the stem,\nabout 2 m up" : "Straight stem", "art-label", "art-lower");
+    }
+
+    void Notes(in RackHudState s)
+    {
+        notes.Clear();
+        Visible(notes, s.Page != RackPage.Hidden);
+        if (s.Page == RackPage.Hidden) return;
+        if (s.Page == RackPage.Inspect)
+        {
+            Text(notes, s.Name, "field-gold");
+            Text(notes, s.Species, "title", "field-heading");
+            Text(notes, s.Form + "\n" + s.Details + "\n" + (s.Badge ?? "No mark"), "field-copy");
+            Action(notes, "E   Close inspection", RackCommand.CloseInspect, "field-primary");
+            return;
+        }
+        var header = Box(notes, "field-row", "field-spread");
+        int step = s.Page == RackPage.Check ? 3 : s.Page is RackPage.Mark or RackPage.Correct ? 2 : 1;
+        Text(header, "FIELD NOTES    " + step + " of 3", "field-gold");
+        Action(header, s.Page == RackPage.Folded ? "Show" : "Hide", RackCommand.Fold, "field-fold");
+        if (s.Page == RackPage.Folded) return;
+        var progress = Box(notes, "field-row", "field-progress");
+        for (int i = 0; i < 3; i++) Box(progress, "field-segment").EnableInClassList("filled", i < step);
+        if (s.Page == RackPage.Check)
+        {
+            Text(notes, "Check your mark", "title", "field-heading");
+            Text(notes, $"The blue ring keeps {s.LessonTree} for timber. Find its ring on this rack’s map.", "field-copy");
+            Text(notes, $"Crop Trees in the draft     {s.Draft.Crop}", "field-result");
+            Text(notes, "Nothing has been cut. Look for neighbours crowding its crown. Right-click the trunk to clear its mark.", "field-copy");
+            var row = Box(notes, "field-row");
+            Action(row, "Back to the walk", RackCommand.Fold, "field-primary");
+            Action(row, "Try again", RackCommand.Retry, "field-secondary");
+        }
+        else if (s.Page is RackPage.Correct or RackPage.Mark)
+        {
+            Text(notes, "Mark your Crop Tree", "title", "field-heading");
+            Illustration(true);
+            if (s.Page == RackPage.Correct)
+                Text(notes, $"{s.LessonTree} is marked {s.LessonMark}. Aim at it and right-click to clear it first.", "field-copy");
+            else Text(notes, s.LessonTree == null ? "1    Aim at a living trunk within 4 m." :
+                "1    In your sights    " + s.LessonTree, "field-copy");
+            Text(notes, "2    Press C once for a blue ring. Or select Crop and left-click the trunk.", "field-copy");
+            Text(notes, "Right-click or press C again to clear the ring.", "field-copy");
+            Action(notes, "Back to the tree guide", RackCommand.Guide, "field-primary");
+        }
+        else
+        {
+            Text(notes, "What is a Crop Tree?", "title", "field-heading");
+            Text(notes, "Choose a tree to keep for high-quality timber. Look for a vigorous tree with a straight stem and a full crown.", "field-copy");
+            if (s.Page == RackPage.Why)
+                Text(notes, "Nearby crowns compete for light. Marking records your choice. The tree gets more room only when competing trees are removed.", "field-result");
+            else Illustration(false);
+            Text(notes, (s.LessonTree ?? "Aim at a tree") + "   ·   Press E to inspect it.", "field-copy");
+            var row = Box(notes, "field-row");
+            Action(row, "Show me how", RackCommand.ShowHow, "field-primary");
+            Action(row, s.Page == RackPage.Why ? "Show tree guide" : "Why does this matter?", RackCommand.Explain, "field-secondary");
+        }
     }
 }

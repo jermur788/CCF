@@ -209,9 +209,11 @@ public sealed partial class StandaloneSessionMenu
         card.AddToClassList("startup-card");
         VisualElement column = StartupColumn();
         StartupLabel(column, "Paused", 34, true, 18);
+        if (bridge?.CanMark == true)
+            StartupLabel(column, "Spray: " + rackStand.Spray + ". Confirmed marks stay in the draft.", 18, false, 8);
         Button resume = StartupButton(column, "Resume", Close, true);
         bool observe = Observing;
-        StartupButton(column, "Controls", observe ? ObserveControls : bridge == null ? WalkControlsCard : RackControls, false);
+        StartupButton(column, "Controls", bridge != null ? RackControls : observe ? ObserveControls : WalkControlsCard, false);
         string exit = observe && WalkTheStand.IntroWalk ? "Continue to Management" : !observe && bridge == null ? "Quit" : "Return to Management";
         StartupButton(column, exit, observe ? ContinueToManagement : bridge == null ? Quit : ReturnToManagement, false);
         StartupLabel(column, identity.buildId, 15, false, 0);

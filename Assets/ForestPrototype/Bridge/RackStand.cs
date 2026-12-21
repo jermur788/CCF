@@ -12,7 +12,7 @@ internal sealed class RackStand
 {
     sealed class Stem
     {
-        public string id, species, mark, form;
+        public string id, species, mark, form, assessment, name;
         public int rack;
         public float height, dbh, radius;
         public bool living, fallback, buffer;
@@ -32,7 +32,16 @@ internal sealed class RackStand
     readonly ForestTreeSpawner art;
     readonly Camera view;
     readonly ResourceRequest[] preload;
-    Stem inspection;
+    readonly Dictionary<string, Stem> byId = new();
+    readonly RackLesson lesson = new();
+    IRackMapSummaryProvider maps;
+    int displayed;
+    Stem inspection, target;
+    string spray;
+    bool lockedLastFrame;
+    public string Spray => spray switch {
+        "CropTree" => "Crop (blue)", "HabitatTree" => "Habitat (white)", "PendingFell" => "Fell (orange)", _ => "none"
+    };
     string message;
     float until;
 
@@ -46,6 +55,10 @@ internal sealed class RackStand
 
     public IEnumerator<float> PlantRack(ForestPlayer player, JObject snapshot)
     {
+        maps = new RackMaps(snapshot);
+        displayed = session.Rack;
+        session.Confirmed += Confirm;
+        session.Notice += Notify;
         var bounds = snapshot["stand"]["bounds"];
         var rack = snapshot["rack"]["bounds"];
         var centre = Centre(rack);
@@ -59,6 +72,7 @@ internal sealed class RackStand
         {
             var stem = Plant(item);
             if (!ids.Add(stem.id)) throw new FormatException();
+            byId.Add(stem.id, stem);
             if (stem.buffer) buffer++;
             if (ids.Count % 32 == 0) yield return .9f * ids.Count / trees.Count;
         }
@@ -91,6 +105,7 @@ internal sealed class RackStand
         float best = float.MaxValue;
         foreach (var stem in stems.Values)
         {
+            if (stem.buffer || !stem.living) continue;
             float score = Mathf.Abs(Vector3.Distance(stem.root.position, start) - 2.4f);
             if (score >= best) continue;
             best = score;
@@ -139,8 +154,12 @@ internal sealed class RackStand
             stem.radius < 0 || (stem.living && stem.radius == 0)) throw new FormatException();
         stem.rack = (int)item["rackIndex"] + 1;
         bool crop = Flag(item, "cropTree"), habitat = Flag(item, "habitatTree");
-        bool pending = Flag(item, "pendingFell"), approved = Flag(item, "approvedFell");
-        stem.mark = approved ? "ApprovedFell" : pending ? "PendingFell" : habitat ? "HabitatTree" : crop ? "CropTree" : "";
+        stem.buffer |= stem.rack != session.Rack + 1;
+        stem.mark = RackSession.Mark(item);
+        stem.name = Name(stem);
+        stem.assessment = !stem.living ? "Standing dead" : item["form"] is JObject traits
+            ? $"{traits["defectNote"]} · Class {traits["timberQualityClass"]} · {traits["crownVigor"]}"
+            : "Form not assessed";
         stem.root = new GameObject("Rack stem").transform;
         stem.root.position = new Vector3(Number(item, "xM"), Number(item, "yM"), Number(item, "zM"));
         var trunk = stem.root.gameObject.AddComponent<CapsuleCollider>();
@@ -244,100 +263,112 @@ internal sealed class RackStand
         "ApprovedFell" => "Approved Fell", "ClearMark" => "Mark Removed", _ => null
     };
 
-    // The mark the tree will have when the walk returns.
-    string Current(Stem stem)
+    void Notify(string text)
     {
-        string mark = session.Pending.TryGetValue(stem.id, out string staged) ? staged : stem.mark;
-        return mark == "ClearMark" ? "" : mark;
+        message = text;
+        until = Time.unscaledTime + 3.5f;
     }
 
-    // What a marking key does to this tree: the mark it will then have, "" for
-    // none, or null when the key does nothing. The bar shows a key exactly when
-    // this has an answer, and a key press goes through here too. Backspace
-    // passes "".
-    string Press(Stem stem, string mark)
+    void Confirm(string id, string actual)
     {
-        if (session.Approved || session.ObserveOnly) return null;
-        string current = Current(stem);
-        // The key of the tree's own mark takes it off again.
-        string next = mark == current ? "" : mark;
-        return next != current && Accepted(stem, next) ? next : null;
+        var stem = byId[id];
+        stem.mark = actual;
+        maps.Confirm(id, actual);
+        lesson.Confirm(id, actual);
+        Paint(stem, actual);
+        Notify(actual == "" ? "Mark cleared." : Label(actual) + " recorded in the draft.");
     }
 
-    // Management's rules, judged against the mark it has on record because a
-    // walk sends one change per tree. Going back to that mark sends nothing.
-    static bool Accepted(Stem stem, string next) =>
-        next == stem.mark ||
-        (next == "" ? stem.living || stem.mark == "PendingFell" :
-         stem.living && (next == "PendingFell" ? stem.mark == "" : stem.mark != "PendingFell"));
+    static string Blocked(Stem tree) =>
+        tree.buffer ? "In the 25 m buffer. Only trees in your rack can be marked." :
+        !tree.living ? "Standing dead. Choose a living tree." :
+        tree.height < RackPaintMarks.MinimumMarkableStem ? "Too short for paint clear of the soil (under 0.8 m)." : null;
 
-    public void UpdateHud(RackWalkHud hud)
+    public void Command(RackCommand command)
     {
-        var keys = Keyboard.current;
-        Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f);
-        Stem target = null;
-        if (hit.collider && !stems.TryGetValue(hit.collider, out target))
-            branches.TryGetValue(hit.collider, out target);
-        if (keys != null && Application.isFocused)
+        if (command == RackCommand.CloseInspect) inspection = null;
+        else if (command == RackCommand.Next || command == RackCommand.Previous)
+            displayed = maps.Browse(displayed, command == RackCommand.Next ? 1 : -1);
+        else if (session.CanMark)
         {
-            if (keys.eKey.wasPressedThisFrame) inspection = inspection == null ? target : null;
-            if (keys.f5Key.wasPressedThisFrame || keys.f9Key.wasPressedThisFrame)
+            switch (command)
             {
-                message = "Use Management to save or load this woodland.";
-                until = Time.unscaledTime + 3;
-            }
-            Stem selected = inspection ?? target;
-            string mark = keys.cKey.wasPressedThisFrame ? "CropTree" : keys.hKey.wasPressedThisFrame ? "HabitatTree" :
-                keys.xKey.wasPressedThisFrame ? "PendingFell" : keys.backspaceKey.wasPressedThisFrame ? "" : null;
-            string next = mark != null && selected != null ? Press(selected, mark) : null;
-            if (next != null)
-            {
-                if (next == selected.mark) session.Pending.Remove(selected.id);
-                else session.Pending[selected.id] = next == "" ? "ClearMark" : next;
-                Paint(selected, next);
+                case RackCommand.Crop: spray = "CropTree"; break;
+                case RackCommand.Habitat: spray = "HabitatTree"; break;
+                case RackCommand.Fell: spray = "PendingFell"; break;
+                default:
+                    if (command == RackCommand.Retry && lesson.Tree != null &&
+                        byId[lesson.Tree].mark == "CropTree")
+                        Notify("Right-click the blue ring to clear it, or practise on another tree.");
+                    lesson.Navigate(command);
+                    break;
             }
         }
+    }
 
-        Stem tree = inspection ?? target;
-        var actions = new List<(string, string)>();
-        string title, label, badge = null, kind = null;
-        bool staged = false;
-        if (tree == null)
+    void Gesture(Keyboard keys, Mouse mouse)
+    {
+        string key = keys?.cKey.wasPressedThisFrame == true ? "CropTree" :
+            keys?.hKey.wasPressedThisFrame == true ? "HabitatTree" :
+            keys?.xKey.wasPressedThisFrame == true ? "PendingFell" :
+            keys?.uKey.wasPressedThisFrame == true || keys?.backspaceKey.wasPressedThisFrame == true ? "" : null;
+        bool left = mouse?.leftButton.wasPressedThisFrame == true;
+        bool right = mouse?.rightButton.wasPressedThisFrame == true;
+        if (key == null && !left && !right) return;
+        if (!string.IsNullOrEmpty(key))
         {
-            title = $"Rack {session.Rack + 1}";
-            int count = session.Pending.Count;
-            label = session.ObserveOnly ? "View only" : session.Approved ? "Work Plan approved · View only" :
-                count == 0 ? "No changes staged" : count == 1 ? "1 change staged" : $"{count} changes staged";
+            spray = target == null && key == spray ? null : key;
+            if (spray == null) Notify("Spray can put away.");
         }
-        else
+        if (target == null)
         {
-            title = Species(tree);
-            label = Name(tree);
-            if (!session.ObserveOnly) actions.Add(("E", inspection == null ? "Inspect" : "Close"));
-            staged = session.Pending.TryGetValue(tree.id, out kind);
-            if (!staged) kind = tree.mark;
-            badge = Label(kind);
-            foreach (var (key, mark, verb) in new[] {
-                ("X", "PendingFell", "Mark to Fell"), ("C", "CropTree", "Crop Tree"), ("H", "HabitatTree", "Habitat") })
-            {
-                string next = Press(tree, mark);
-                if (next != null) actions.Add((key, next == "" ? "Remove Mark" : verb));
-            }
-        }
-        actions.Add(("Esc", "Menu"));
-        hud.Bar(title, label, badge, kind, staged, actions);
-        hud.Notice(Time.unscaledTime < until ? message : null);
-        if (inspection == null)
-        {
-            hud.Card(null, null, null);
+            if (left && spray != null) Notify("Aim at a trunk within 4 m.");
             return;
         }
-        string notes = !tree.living ? "Standing dead" : "";
-        if (tree.buffer) notes += (notes == "" ? "" : " · ") + "In the 25 m buffer around the rack";
-        if (tree.fallback) notes += (notes == "" ? "" : " · ") + "Shown with the Sitka model";
-        hud.Card($"{title} · {label}", notes, new[] {
-            ("Height", FormattableString.Invariant($"{tree.height:F1} m")),
-            ("DBH", FormattableString.Invariant($"{tree.dbh:F1} cm")),
-            ("Crown radius", FormattableString.Invariant($"{tree.radius:F1} m")) });
+        if (Blocked(target) is string reason) { Notify(reason); return; }
+        string current = session.Intended(target.id, target.mark);
+        var intent = RackGestures.Intent(key, current, spray, left, right);
+        if (intent != null) session.Propose(target.id, intent);
+        else if (right) Notify("No mark to clear.");
+        else if (left && spray != null) Notify("Already marked " + Label(spray) + ".");
+    }
+
+    public void SuspendInput() => lockedLastFrame = false;
+
+    public void UpdateHud(IRackHudView hud, bool free)
+    {
+        var keys = Keyboard.current;
+        bool locked = !free && Cursor.lockState == CursorLockMode.Locked;
+        bool menu = keys?.escapeKey.wasPressedThisFrame == true || keys?.tabKey.wasPressedThisFrame == true;
+        if (locked && !menu && Application.isFocused)
+        {
+            Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f);
+            target = null;
+            if (hit.collider && !stems.TryGetValue(hit.collider, out target))
+                branches.TryGetValue(hit.collider, out target);
+        }
+        bool inspect = keys?.eKey.wasPressedThisFrame == true;
+        if (Application.isFocused && !menu && inspect) inspection = inspection == null ? target : null;
+        if (session.CanMark && RackGestures.CanSpray(Application.isFocused, locked, lockedLastFrame, inspection != null, menu || inspect))
+            Gesture(keys, Mouse.current);
+        lockedLastFrame = locked && Application.isFocused && !menu;
+
+        var tree = inspection ?? target;
+        bool reachable = target != null && Blocked(target) == null;
+        if (session.Teaching && inspection == null)
+            lesson.Follow(reachable ? target.id : null, lesson.Tree == null ? null : byId[lesson.Tree].mark);
+        var example = lesson.Tree == null ? null : byId[lesson.Tree];
+        string detail = tree == null ? "Aim at a trunk within 4 m" :
+            FormattableString.Invariant($"DBH {tree.dbh:F1} cm · Height {tree.height:F1} m");
+        if (tree?.buffer == true) detail += " · Buffer (view only)";
+        if (tree?.fallback == true) detail += " · Stand-in model";
+        var pos = view.transform.position;
+        var forward = view.transform.forward;
+        hud.Render(new RackHudState(session.Rack, maps.Count, session.CanMark, session.Teaching, session.Complete,
+            free, reachable, session.Sending, tree?.name, tree == null ? "No tree in reach" : Species(tree),
+            detail, tree?.assessment, Label(tree?.mark), Time.unscaledTime < until ? message : null, spray,
+            example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
+            session.Progress, maps.Get(session.Rack).Counts, maps.Get(displayed),
+            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized));
     }
 }

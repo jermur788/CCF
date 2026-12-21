@@ -1,48 +1,111 @@
-/* Live rack walk HUD, and the observe-only notice at the end. Colours come from ScenarioOneUi.uss on the same root. */
-.rack-hud { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
-
-.rack-foot { position: absolute; left: 0; right: 0; bottom: 22px; align-items: center; }
-.rack-notice {
-    margin-bottom: 10px; padding: 6px 18px; border-radius: 16px;
-    background-color: rgba(10, 16, 17, 0.78); color: var(--ink); font-size: 18px;
+/* Field Frame. The session panel measures 1600 by 900 at 16:9. */
+.rack-hud {
+    position: absolute; left: 0; right: 0; top: 0; bottom: 0;
+    color: #f1e9d8; font-size: 14px; align-items: center;
 }
-.rack-bar {
-    align-items: center; padding: 9px 24px 10px 24px; border-radius: 26px; border-width: 1px;
-    border-color: rgba(235, 237, 233, 0.10); background-color: rgba(10, 16, 17, 0.74);
+.field-row { flex-direction: row; align-items: center; }
+.field-flex { flex-grow: 1; }
+.field-spread { justify-content: space-between; }
+.field-band {
+    position: absolute; left: 0; right: 0; padding: 0 24px;
+    background-color: #17130f; justify-content: space-between;
 }
-.rack-line { flex-direction: row; align-items: center; justify-content: center; }
-.rack-title { font-size: 20px; -unity-font-style: bold; color: var(--ink); white-space: nowrap; }
-.rack-label { font-size: 18px; color: var(--ink-muted); margin-left: 12px; white-space: nowrap; }
-.rack-badge {
-    margin-left: 14px; padding: 1px 10px; border-radius: 10px; border-width: 1px; font-size: 16px; -unity-font-style: bold;
-    color: var(--ink); white-space: nowrap; border-color: rgb(174, 185, 189); background-color: rgba(174, 185, 189, 0.18);
+.field-top { top: 0; height: 47px; }
+.field-bottom { bottom: 0; height: 87px; }
+.field-name { font-size: 21px; color: #fff5dc; white-space: nowrap; }
+.field-info { width: 430px; }
+.field-trait { font-size: 13px; color: #e3d7c0; }
+.field-objective { -unity-font-style: bold; }
+.field-draft { font-size: 13px; color: #e3d7c0; }
+.field-controls { width: 340px; -unity-text-align: middle-right; white-space: normal; }
+.field-button {
+    background-image: none; background-color: #2c241b; border-color: #958467;
+    color: #fff5dc; margin: 0; padding: 4px 8px; border-width: 1px;
+    border-radius: 4px; font-size: 14px; min-height: 32px;
+    -unity-text-align: middle-center; -unity-font-style: bold;
 }
-/* The same hues as the bands painted on the stems. */
-.rack-badge-crop { border-color: rgb(92, 158, 246); background-color: rgba(38, 104, 214, 0.80); }
-.rack-badge-habitat { border-color: rgb(112, 205, 136); background-color: rgba(32, 118, 62, 0.85); }
-.rack-badge-fell { border-color: rgb(240, 162, 74); background-color: rgba(172, 88, 12, 0.85); }
-.rack-badge-approved { border-color: rgb(236, 112, 104); background-color: rgba(176, 38, 36, 0.85); }
-.rack-badge-staged { background-color: rgba(0, 0, 0, 0); }
-
-.rack-actions { margin-top: 8px; }
-.rack-action { flex-direction: row; align-items: center; margin: 0 13px; }
-.rack-key {
-    min-width: 28px; height: 28px; padding: 0 7px; border-radius: 5px; border-width: 1px; border-bottom-width: 3px;
-    border-color: rgba(235, 237, 233, 0.62); background-color: rgba(235, 237, 233, 0.10);
-    color: var(--ink); font-size: 16px; -unity-font-style: bold; -unity-text-align: middle-center;
+.field-button:hover { background-color: #483c2e; }
+.field-colour { width: 141px; height: 59px; margin-right: 7px; padding-left: 26px; }
+.field-colour .field-icon { position: absolute; left: 5px; top: 18px; }
+.field-clear { width: 128px; -unity-text-align: middle-center; color: #e3d7c0; }
+.field-colour.in-hand { border-bottom-width: 4px; background-color: #39332e; }
+.CropTree.in-hand { border-color: #74b7ff; }
+.HabitatTree.in-hand { border-color: #fff5dc; }
+.PendingFell.in-hand { border-color: #ff9a4e; }
+.field-colour.guide-next { border-color: #f7d983; border-width: 3px; }
+.field-icon { width: 22px; height: 22px; margin-right: 5px; }
+.field-reticle { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin-left: -32px; margin-top: -32px; }
+.field-cue {
+    position: absolute; left: 53%; top: 50%; margin-top: -15px; background-color: #102921;
+    padding: 5px 12px; color: #f7d983; border-width: 1px; border-color: #f7d983; border-radius: 16px;
 }
-.rack-verb { margin-left: 8px; font-size: 18px; color: var(--ink); white-space: nowrap; }
+.field-notice {
+    position: absolute; bottom: 104px; background-color: #17130f; padding: 9px 16px;
+    border-left-width: 4px; border-left-color: #f7d983; max-width: 670px; white-space: normal;
+    font-size: 17px; color: #fff5dc;
+}
 
-.rack-card { position: absolute; left: 14px; top: 14px; padding: 10px 18px 12px 18px; }
-.rack-card .heading { margin-top: 0; margin-bottom: 2px; white-space: nowrap; }
-.rack-stats { margin-top: 6px; }
-.rack-stats .stat { flex-basis: auto; flex-grow: 0; margin-right: 22px; margin-bottom: 0; }
+.field-map { position: absolute; right: 14px; bottom: 100px; width: 205px; height: 594px; }
+.field-map-panel, .field-pages {
+    padding: 7px; background-color: #17130f; border-width: 1px; border-color: #887354; border-radius: 5px;
+}
+.field-map-panel { flex-grow: 1; }
+.field-plot { flex-grow: 1; background-color: #1c3028; overflow: hidden; margin-top: 6px; }
+.field-scale { height: 36px; border-bottom-width: 1px; border-bottom-color: #74664f; }
+.field-rule { height: 5px; border-width: 1px; border-top-width: 0; border-color: #f7d983; margin-right: 5px; }
+.field-count { height: 26px; }
+.field-pages { height: 41px; margin-top: 6px; padding: 3px; }
+.field-arrow { width: 36px; height: 32px; font-size: 19px; }
 
-/* The panel scales with the screen, so small windows need larger units. */
-.compact .rack-title { font-size: 22px; }
-.compact .rack-label, .compact .rack-verb, .compact .rack-notice { font-size: 20px; }
-.compact .rack-badge, .compact .rack-key { font-size: 18px; }
-.compact .rack-key { min-width: 32px; height: 32px; }
+.field-notes {
+    position: absolute; top: 62px; left: 17px; width: 325px; padding: 12px 17px 17px;
+    background-color: #102921; border-width: 1px; border-color: #789187; border-radius: 14px;
+    color: #e2ede5; font-size: 15px;
+}
+.field-gold { color: #f7d983; font-size: 13px; -unity-font-style: bold; letter-spacing: 1px; }
+.field-progress { margin: 7px 0 13px; }
+.field-segment { height: 3px; margin-right: 4px; flex-grow: 1; background-color: #537465; }
+.field-segment.filled { background-color: #f7d983; }
+.field-heading { font-size: 26px; color: #fff5dc; margin-bottom: 10px; white-space: normal; }
+.field-copy, .field-result { margin-bottom: 12px; white-space: normal; color: #e2ede5; }
+.field-result { background-color: #214739; padding: 10px; border-radius: 8px; }
+.field-notes .field-button { font-size: 12px; border-radius: 20px; margin-right: 5px; padding: 5px 8px; }
+.field-primary { background-color: #f7d983; color: #182a1c; border-color: #f7d983; }
+.field-primary:hover { background-color: #ffe9ac; }
+.field-secondary, .field-fold { background-color: #102921; border-color: #789187; }
+.field-fold { border-width: 0; min-height: 24px; }
+.field-secondary:hover, .field-fold:hover { background-color: #29483b; }
+.field-art { height: 132px; border-radius: 6px; margin-bottom: 13px; overflow: hidden; background-color: #f3eed9; }
+.field-art.band-art { height: 85px; }
+.art-label { position: absolute; left: 56%; color: #203c30; font-size: 14px; -unity-font-style: bold; }
+.art-upper { top: 19%; }
+.art-lower { top: 65%; }
+.band-art .art-label { left: 42%; }
+.band-art .art-lower { top: 44%; }
+
+/* Compact panel units are 0.8 physical pixels at 720p. */
+.compact .rack-hud { font-size: 17px; }
+.compact .field-top { height: 55px; }
+.compact .field-bottom { height: 105px; }
+.compact .field-name { font-size: 23px; }
+.compact .field-trait, .compact .field-draft { font-size: 16px; }
+.compact .field-button { font-size: 16px; }
+.compact .field-colour { height: 68px; width: 151px; }
+.compact .field-colour .field-icon { top: 22px; }
+.compact .field-controls { width: 382px; font-size: 16px; }
+.compact .field-info { width: 460px; }
+.compact .field-notice { bottom: 120px; }
+.compact .field-map { width: 235px; height: 661px; bottom: 120px; }
+.compact .field-count { height: 29px; }
+.compact .field-pages { height: 52px; }
+.compact .field-arrow { width: 43px; height: 42px; font-size: 22px; }
+.compact .field-notes { top: 70px; left: 15px; width: 405px; padding: 12px 18px 17px; font-size: 18px; }
+.compact .field-heading { font-size: 31px; }
+.compact .field-notes .field-button { font-size: 15px; min-height: 40px; }
+.compact .field-gold { font-size: 16px; }
+.compact .field-art { height: 166px; }
+.compact .field-art.band-art { height: 106px; }
+.compact .art-label { font-size: 17px; }
 
 /* The notice an observe-only walk opens with, standalone or live. */
 .walk-welcome { position: absolute; left: 0; right: 0; top: 0; bottom: 0; align-items: center; justify-content: center; }

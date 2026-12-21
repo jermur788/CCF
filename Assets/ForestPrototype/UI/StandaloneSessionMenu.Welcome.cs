@@ -7,13 +7,14 @@ using UnityEngine.UIElements;
 // time itself are still held, and it ends before Close() hands control to the player.
 public sealed partial class StandaloneSessionMenu
 {
-    private const string IntroTitle = "Explore the Stand (Observe Only)";
-    private const string IntroBody = "Take a walk through the unthinned plantation at eye level to feel how dark and crowded it is. "
-        + "Tree marking in 3D is temporarily disabled in this version—for now, all marking and thinning decisions happen in the management view. "
-        + "Press Esc and choose Continue to Management whenever you're ready to begin.";
-    private const string RackTitle = "Walking This Rack (Observe Only)";
-    private const string RackBody = "Explore your woodland at eye level to see how your thinning and growth are opening up the stand. "
-        + "Tree marking in 3D is temporarily unavailable while we finish building it—press Esc and choose Return to Management to mark trees and update your Work Plan.";
+    private const string IntroTitle = "Explore the Stand (Look Only)";
+    private const string IntroBody = "Walk the plantation at eye level and notice how dark and crowded it is. "
+        + "Look at the stems: most are straight, a few fork or carry heavy side branches. This walk is for looking. "
+        + "Later in Stage 1 you'll come back to Rack 1 with a spray can and mark trees yourself. "
+        + "Press Esc and choose Continue to Management when you're ready.";
+    private const string RackTitle = "Walking This Rack (Look Only)";
+    private const string RackBody = "Explore the woodland at eye level. Press E to inspect a tree. "
+        + "Press Esc and choose Return to Management when you're ready.";
 
     private VisualElement welcome;
 

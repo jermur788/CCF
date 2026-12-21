@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -15,9 +16,21 @@ internal sealed class RackSession : IDisposable
     static readonly string[] Args = Environment.GetCommandLineArgs();
     public static bool Requested { get; } = Array.Exists(Args, arg => arg == UrlFlag || arg.StartsWith(UrlFlag + "=", StringComparison.Ordinal));
     public int Rack { get; private set; }
-    public bool ObserveOnly { get; private set; } = WalkTheStand.ObserveOnly;
+    public bool ObserveOnly { get; private set; } = WalkTheStand.ObserveOnly || WalkTheStand.IntroWalk;
     public bool Approved { get; private set; }
-    public readonly Dictionary<string, string> Pending = new();
+    public bool CanMark => Ready && !Closing && !ObserveOnly && !Approved && Problem == null;
+    public RackCounts Progress { get; private set; }
+    public bool Complete { get; private set; }
+    public bool Teaching { get; private set; }
+    public event Action<string, string> Confirmed;
+    public event Action<string> Notice;
+    public bool Sending => currentId != null;
+    readonly Dictionary<string, string> queue = new();
+    readonly Dictionary<string, string> confirmed = new();
+    readonly System.Threading.CancellationTokenSource edits = new();
+    Guid registration;
+    string currentId, currentMark;
+    Task delivery = Task.CompletedTask;
     public string Problem { get; private set; }
     public bool Closing { get; private set; }
     public bool Finished { get; private set; }
@@ -25,7 +38,7 @@ internal sealed class RackSession : IDisposable
 
     HttpClient client;
     string lease;
-    int delivered;
+
     bool invalidLease;
     bool windowClose;
     bool acquiring;
@@ -41,11 +54,12 @@ internal sealed class RackSession : IDisposable
         closingTime.Restart();
         // Let acquisition return its ID so an immediate close can unlock it.
         // A window close can also interrupt a slow menu submission.
-        if (!acquiring) client?.CancelPendingRequests();
+        edits.CancelAfter(fromWindow ? 350 : 1900);
+        if (!acquiring && !Sending) client?.CancelPendingRequests();
     }
 
     JObject fence;
-    readonly List<string> refusals = new();
+
     const string Invalid = "Management returned incomplete woodland data. Please reopen the walk from Management.";
 
     static void Check(bool valid)
@@ -96,7 +110,9 @@ internal sealed class RackSession : IDisposable
         }
         // Preserve the rest of the window-close budget for unlock and
         // native Player shutdown, even if Management stops responding.
-        using var deadline = new System.Threading.CancellationTokenSource();
+        using var deadline = route == "proposals"
+            ? System.Threading.CancellationTokenSource.CreateLinkedTokenSource(edits.Token)
+            : new System.Threading.CancellationTokenSource();
         if (windowClose)
         {
             // A slow frame can consume part of the window-close budget before
@@ -105,9 +121,19 @@ internal sealed class RackSession : IDisposable
             deadline.CancelAfter(route == "proposals" ? Math.Clamp(remaining, 50, 500) : 500);
         }
         else if (Closing) deadline.CancelAfter(3000);
+        else if (route == "proposals") deadline.CancelAfter(1500);
         using var response = await client.SendAsync(request, deadline.Token);
         if ((int)response.StatusCode != 200)
         {
+            if (route == "proposals" && (int)response.StatusCode == 409)
+            {
+                var error = JObject.Parse(await response.Content.ReadAsStringAsync());
+                string code = (string)error["refusal"]?["code"];
+                if (code == "PlayerPlanStateStale") return null;
+                if (code == "UnityBridgeLeaseInvalid") invalidLease = true;
+                Problem = Refusal(code);
+                throw new HttpRequestException();
+            }
             // A rejected renewal is final. A transport exception has no response
             // and is handled separately by RenewUntilClosing.
             if ((int)response.StatusCode == 409 && lease != null &&
@@ -131,6 +157,7 @@ internal sealed class RackSession : IDisposable
         try
         {
             var walk = await Request("walk");
+            ObserveOnly |= (string)walk["mode"] != "mark" || (string)walk["walkKind"] != "rack";
             if ((string)walk["state"] == state && walk["rackIndex"]?.Type == JTokenType.Integer &&
                 (int)walk["rackIndex"] == Rack && Guid.TryParseExact((string)walk["walkId"], "D", out Guid id) &&
                 id != Guid.Empty) return id;
@@ -194,51 +221,144 @@ internal sealed class RackSession : IDisposable
         return (JObject)value.DeepClone();
     }
 
-    async Task Submit()
+    static string Refusal(string code) => code switch {
+        "HabitatTreeRetained" => "Habitat Trees are protected. Clear the white triangle first.",
+        "CropTreeRetained" => "This is a Crop Tree. Clear the blue ring before marking it to fell.",
+        "CropAlreadyPlannedForFell" or "HabitatAlreadyPlannedForFell" => "Clear the orange slashes first.",
+        "HabitatAlreadyPlannedForPrune" => "Remove the pruning order in Management first.",
+        "WorkDuplicateTreeId" => "This tree already has a Fell or Prune order.",
+        "UnknownTreeId" or "WorkTreeNotLive" => "Only living trees in this rack can be marked.",
+        "NothingToClear" => "No mark to clear.",
+        "WorkPlanAlreadyApproved" => "The Work Plan is approved. Change it in Management.",
+        "WalkObserveOnly" => "This walk is for looking only.",
+        "UnityBridgeLeaseInvalid" or "WalkChanged" or "PlayerSessionMismatch" =>
+            "Management ended this walk. Confirmed marks stay in the draft.",
+        _ => "Management declined the change. Check the draft Work Plan."
+    };
+
+    internal static string Mark(JToken tree) =>
+        RackStand.Flag(tree, "approvedFell") ? "ApprovedFell" :
+        RackStand.Flag(tree, "pendingFell") ? "PendingFell" :
+        RackStand.Flag(tree, "habitatTree") ? "HabitatTree" :
+        RackStand.Flag(tree, "cropTree") ? "CropTree" : "";
+
+    void ReadProgress(JObject data)
     {
-        // The server caps JSON bodies at 16 KiB. Each reply advances the fence.
-        bool firstBatch = true;
-        while (Pending.Count > 0)
+        if (data["progress"] is not JObject progress) return;
+        Progress = new RackCounts((int)progress["CropTree"], (int)progress["HabitatTree"], (int)progress["PendingFell"]);
+        Complete = RackStand.Flag(progress, "complete");
+    }
+
+    async Task<JObject> Snapshot(bool refresh = false)
+    {
+        var data = await Request($"rack-snapshot?rack={Rack}&bufferM=25");
+        var next = ReadFence(data);
+        Check((int)data["rack"]["index"] == Rack && (float)data["bufferM"] == 25);
+        if (refresh) Check(JToken.DeepEquals(next["sessionId"], fence["sessionId"]));
+        if (data["walk"] is JObject walk)
         {
-            // Never drop the first request just because shutdown started on
-            // a long frame. The cutoff applies only to additional batches.
-            if (!firstBatch && closingTime.Elapsed.TotalSeconds > (windowClose ? .35 : 6))
-                throw new TimeoutException();
-            firstBatch = false;
-            var batch = new JArray();
-            var body = LeaseBody();
+            Check((Guid)walk["walkId"] == registration);
+            ObserveOnly |= (string)walk["mode"] != "mark" || (string)walk["walkKind"] != "rack";
+        }
+        else Check(ObserveOnly && !data.ContainsKey("walk"));
+        Approved = RackStand.Flag(data, "workPlanApproved");
+        ObserveOnly |= Approved || (data.ContainsKey("observeOnly") && RackStand.Flag(data, "observeOnly"));
+        Teaching = !ObserveOnly && data["objective"] is JObject;
+        fence = next;
+        ReadProgress(data);
+        var marks = new Dictionary<string, string>();
+        foreach (var tree in (JArray)data["trees"])
+        {
+            if (RackStand.Flag(tree, "inBuffer") || (int)tree["rackIndex"] != Rack ||
+                !RackStand.Flag(tree, "isLiving") || RackStand.Number(tree, "heightM") < RackPaintMarks.MinimumMarkableStem)
+                continue;
+            marks.Add(RackStand.Text(tree, "treeId"), Mark(tree));
+        }
+        if (refresh) Check(marks.Count == confirmed.Count && marks.Keys.All(confirmed.ContainsKey));
+        foreach (var pair in marks)
+        {
+            bool changed = refresh && confirmed[pair.Key] != pair.Value;
+            confirmed[pair.Key] = pair.Value;
+            if (changed) Confirmed?.Invoke(pair.Key, pair.Value);
+        }
+        return data;
+    }
+
+    public string Intended(string id, string fallback) =>
+        queue.TryGetValue(id, out var intent) ? intent : currentId == id ? currentMark : fallback;
+
+    public void Propose(string id, string mark)
+    {
+        if (!CanMark || !confirmed.ContainsKey(id)) return;
+        queue[id] = mark;
+        if (!Sending) delivery = Deliver();
+    }
+
+    // Only one proposal uses the current fence. While it travels the latest
+    // intention for each tree wins, without ever changing visible paint.
+    async Task Deliver()
+    {
+        try
+        {
+            while (queue.Count > 0 && !ObserveOnly && !invalidLease && Problem == null)
+            {
+                edits.Token.ThrowIfCancellationRequested();
+                var item = queue.First();
+                queue.Remove(item.Key);
+                currentId = item.Key;
+                currentMark = item.Value;
+                await SendGesture(item.Key, item.Value);
+                currentId = null;
+            }
+        }
+        catch (Exception)
+        {
+            Problem ??= "A change could not be confirmed. Check the draft in Management.";
+            BeginClose();
+        }
+        finally { currentId = null; }
+    }
+
+    async Task SendGesture(string id, string intent)
+    {
+        string mark = intent == "" ? "ClearMark" : intent;
+        var body = LeaseBody();
+        body["walkId"] = registration.ToString("D");
+        body["requestId"] = Guid.NewGuid().ToString("D");
+        body["proposals"] = new JArray(new JObject { ["treeId"] = id, ["mark"] = mark });
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
             body["fence"] = fence;
-            body["proposals"] = batch;
-            int bytes = Encoding.UTF8.GetByteCount(body.ToString(Formatting.None));
-            foreach (var pair in Pending)
+            JObject reply;
+            try { reply = await Request("proposals", body); }
+            catch (Exception ex) when (attempt == 0 && Problem == null && !Closing &&
+                (ex is TaskCanceledException || ex is HttpRequestException)) { continue; }
+            if (reply == null)
             {
-                var item = new JObject { ["treeId"] = pair.Key, ["mark"] = pair.Value };
-                bytes += Encoding.UTF8.GetByteCount(item.ToString(Formatting.None)) + 1;
-                if (bytes > 16384) break;
-                batch.Add(item);
+                // A stale fence refusal isn't cached. Only retry after checking
+                // the same walk and reading its authoritative tree state.
+                if (attempt != 0 || Closing) throw new FormatException();
+                await Snapshot(true);
+                if (ObserveOnly || confirmed[id] == intent || queue.ContainsKey(id)) return;
+                continue;
             }
-            Check(batch.Count > 0);
-            var reply = await Request("proposals", body);
-            fence = ReadFence(reply);
-            var results = (JArray)reply["results"];
-            Check(results.Count == batch.Count);
-            int rejected = 0;
-            for (int i = 0; i < results.Count; i++)
+            Check(JToken.DeepEquals(reply["requestId"], body["requestId"]) && reply["results"] is JArray { Count: 1 });
+            var result = reply["results"][0];
+            bool accepted = RackStand.Flag(result, "accepted");
+            Check((string)result["treeId"] == id && (string)result["mark"] == mark &&
+                (int)reply["accepted"] == (accepted ? 1 : 0) && (int)reply["rejected"] == (accepted ? 0 : 1));
+            var next = ReadFence(reply);
+            Check(JToken.DeepEquals(next["sessionId"], fence["sessionId"]));
+            fence = next;
+            if (accepted)
             {
-                var result = results[i];
-                Check(JToken.DeepEquals(result["treeId"], batch[i]["treeId"]) &&
-                      JToken.DeepEquals(result["mark"], batch[i]["mark"]) && result["accepted"]?.Type == JTokenType.Boolean);
-                if ((bool)result["accepted"]) continue;
-                rejected++;
-                string reason = (string)result["reason"];
-                Check(!string.IsNullOrWhiteSpace(reason));
-                string line = (string)batch[i]["treeId"] + " • " + reason;
-                refusals.Add(Regex.Replace(line, "[0-9a-fA-F]{64}", "[private]"));
+                string actual = Mark(result["tree"]);
+                ReadProgress(reply);
+                confirmed[id] = actual;
+                Confirmed?.Invoke(id, actual);
             }
-            Check((int)reply["rejected"] == rejected && (int)reply["accepted"] == batch.Count - rejected);
-            delivered += batch.Count - rejected;
-            foreach (var item in batch) Pending.Remove((string)item["treeId"]);
-            UnityEngine.Debug.Log($"CCF_BRIDGE_RESULTS accepted={batch.Count - rejected} rejected={rejected}");
+            else Notice?.Invoke(Refusal((string)result["code"]));
+            return;
         }
     }
 
@@ -251,7 +371,7 @@ internal sealed class RackSession : IDisposable
                 Problem = "Open this rack from the local Management app with its walk link and rack number.";
                 return;
             }
-            Guid registration = await ReadWalk("opening");
+            registration = await ReadWalk("opening");
             if (Closing) return;
             progress(14);
             acquiring = true;
@@ -266,18 +386,8 @@ internal sealed class RackSession : IDisposable
             }
             if (Closing) return;
             progress(26);
-            var snapshot = await Request($"rack-snapshot?rack={Rack}&bufferM=25");
+            var snapshot = await Snapshot();
             if (Closing) return;
-            fence = ReadFence(snapshot);
-            Check(snapshot["workPlanApproved"]?.Type == JTokenType.Boolean && (int)snapshot["rack"]["index"] == Rack &&
-                  (float)snapshot["bufferM"] == 25);
-            Approved = (bool)snapshot["workPlanApproved"];
-            // Older Management versions omit this optional snapshot field.
-            if (snapshot.TryGetValue("observeOnly", out var observe))
-            {
-                Check(observe.Type == JTokenType.Boolean);
-                ObserveOnly |= (bool)observe;
-            }
             progress(34);
             // Renew even during a long planting. Each yield returns to Unity's
             // main thread. Stop creating objects on close or a lost lease.
@@ -302,7 +412,7 @@ internal sealed class RackSession : IDisposable
                 // A late renewal must never race unlock.
                 await renewal;
             }
-            if (Pending.Count > 0 && !Approved && !ObserveOnly) await Submit();
+
         }
         catch (Exception error)
         {
@@ -314,16 +424,9 @@ internal sealed class RackSession : IDisposable
         finally
         {
             Ready = false;
-            if (Pending.Count > 0)
-            {
-                if (invalidLease)
-                    Problem += Pending.Count == 1 ? " One staged mark was not sent and was discarded." :
-                        $" {Pending.Count} staged marks were not sent and were discarded.";
-                else Problem += $" Unconfirmed delivery of {Pending.Count} staged {(Pending.Count == 1 ? "mark" : "marks")}. Check Management.";
-                Pending.Clear();
-            }
-            if (refusals.Count > 0)
-                Problem += $"\nManagement declined {refusals.Count} {(refusals.Count == 1 ? "mark" : "marks")}.\n" + string.Join("\n", refusals);
+            if (!delivery.IsCompleted && !Closing) BeginClose();
+            await delivery;
+            if (queue.Count > 0) Problem += $" {queue.Count} changes were not sent.";
             if (lease != null && !invalidLease)
             {
                 try
@@ -336,13 +439,14 @@ internal sealed class RackSession : IDisposable
                     if (!invalidLease) Problem += "\nRelease was not confirmed. Management expires inactive locks within a minute.";
                 }
             }
-            if (delivered > 0 && Problem != null)
-                Problem += delivered == 1 ? "\nOne mark was already delivered to Management." :
-                    $"\n{delivered} marks were already delivered to Management.";
             Dispose();
             Finished = true;
         }
     }
 
-    public void Dispose() => client?.Dispose();
+    public void Dispose()
+    {
+        client?.Dispose();
+        edits.Dispose();
+    }
 }

@@ -1,0 +1,105 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using UnityEngine;
+
+internal interface IRackMapSummaryProvider
+{
+    int Count { get; }
+    RackMapSummary Get(int rack);
+    int Browse(int displayed, int direction);
+    void Confirm(string id, string mark);
+}
+
+internal readonly struct RackCrown
+{
+    public readonly string Id, Species, Mark;
+    public readonly Vector2 Point;
+    public RackCrown(string id, string species, string mark, Vector2 point) =>
+        (Id, Species, Mark, Point) = (id, species, mark, point);
+}
+
+internal sealed class RackMapSummary
+{
+    public readonly int Rack;
+    public readonly Rect Bounds;
+    public readonly IReadOnlyList<RackCrown> Crowns;
+    public readonly RackCounts Counts;
+
+    public RackMapSummary(int rack, Rect bounds, IEnumerable<RackCrown> trees)
+    {
+        Rack = rack;
+        Bounds = bounds;
+        Crowns = Array.AsReadOnly(trees.ToArray());
+        Counts = new RackCounts(Crowns.Count(t => t.Mark == "CropTree"),
+            Crowns.Count(t => t.Mark == "HabitatTree"), Crowns.Count(t => t.Mark == "PendingFell"));
+    }
+}
+
+internal sealed class RackMaps : IRackMapSummaryProvider
+{
+    readonly Dictionary<int, RackMapSummary> maps = new();
+    readonly int[] order;
+    readonly int occupied;
+    public int Count => order.Length;
+    public RackMapSummary Get(int rack) => maps[rack];
+    public int Browse(int displayed, int direction) =>
+        order[(Array.IndexOf(order, displayed) + direction + Count) % Count];
+
+    public void Confirm(string id, string mark)
+    {
+        var old = maps[occupied];
+        maps[occupied] = new RackMapSummary(occupied, old.Bounds, old.Crowns.Select(t =>
+            t.Id == id ? new RackCrown(t.Id, t.Species, mark, t.Point) : t));
+    }
+
+    static Rect Bounds(JToken data) => Rect.MinMaxRect(RackStand.Number(data, "minXM"),
+        RackStand.Number(data, "minZM"), RackStand.Number(data, "maxXM"), RackStand.Number(data, "maxZM"));
+
+    static RackCrown Crown(JToken tree) => new(RackStand.Text(tree, "treeId"), RackStand.Text(tree, "speciesId"),
+        RackSession.Mark(tree), new Vector2(RackStand.Number(tree, "xM"), RackStand.Number(tree, "zM")));
+
+    public RackMaps(JObject data)
+    {
+        occupied = (int)data["rack"]["index"];
+        var active = Bounds(data["rack"]["bounds"]);
+        var stand = Bounds(data["stand"]["bounds"]);
+        int count = (int)data["stand"]["rackCount"];
+        var trees = ((JArray)data["trees"]).Where(t => RackStand.Flag(t, "isLiving")).ToArray();
+        maps.Add(occupied, new RackMapSummary(occupied, active,
+            trees.Where(t => (int)t["rackIndex"] == occupied && !RackStand.Flag(t, "inBuffer")).Select(Crown)));
+
+        // Contract 2 supplies only the occupied polygon. A complete rectangular
+        // stand can be proved from its outer bounds, never from the last visible
+        // stem. Custom polygons without explicit summaries stay conservative.
+        float width = stand.width / count;
+        bool regular = count > 0 && Math.Abs(active.xMin - stand.xMin - occupied * width) < .002f &&
+            Math.Abs(active.width - width) < .002f && active.yMin == stand.yMin && active.yMax == stand.yMax &&
+            data["rack"]["polygon"] is JArray { Count: 4 } polygon && polygon.All(p =>
+                ((float)p["xM"] == active.xMin || (float)p["xM"] == active.xMax) &&
+                ((float)p["zM"] == active.yMin || (float)p["zM"] == active.yMax));
+        if (regular)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (i == occupied) continue;
+                var area = new Rect(stand.xMin + i * width, stand.yMin, width, stand.height);
+                if (Math.Max(active.xMin - area.xMin, area.xMax - active.xMax) > (float)data["bufferM"]) continue;
+                var neighbours = trees.Where(t => (int)t["rackIndex"] == i).ToArray();
+                if (neighbours.All(t => RackStand.Flag(t, "inBuffer") && area.Contains(Crown(t).Point)))
+                    maps.Add(i, new RackMapSummary(i, area, neighbours.Select(Crown)));
+            }
+        }
+        // Optional additive summaries are display data only, never aim targets.
+        if (data["rackSummaries"] is JArray summaries)
+            foreach (var item in summaries)
+            {
+                int i = (int)item["index"];
+                if (i != occupied && i >= 0 && i < count && (bool?)item["complete"] == true)
+                    maps[i] = new RackMapSummary(i, Bounds(item["bounds"]), item["trees"].Where(t =>
+                        RackStand.Flag(t, "isLiving")).Select(Crown));
+            }
+        order = maps.Keys.OrderBy(i => i).ToArray();
+    }
+}

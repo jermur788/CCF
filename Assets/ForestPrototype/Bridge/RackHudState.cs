@@ -1,0 +1,114 @@
+using System;
+using UnityEngine;
+
+internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Previous, Next, Crop, Habitat, Fell, CloseInspect }
+internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, Inspect }
+
+internal interface IRackHudView
+{
+    event Action<RackCommand> Command;
+    void Show(bool visible);
+    bool ContainsPointer(Vector2 screenPosition);
+    void Render(in RackHudState state);
+}
+
+internal readonly struct RackCounts
+{
+    public readonly int Crop, Habitat, Fell;
+    public RackCounts(int crop, int habitat, int fell) => (Crop, Habitat, Fell) = (crop, habitat, fell);
+}
+
+internal readonly struct RackHudState
+{
+    public readonly int Occupied, Available;
+    public readonly bool Marking, Teaching, Complete, Free, InReach, Sending;
+    public readonly string Name, Species, Details, Form, Badge, Notice, Spray, LessonTree, LessonMark;
+    public readonly RackPage Page;
+    public readonly RackCounts Progress, Draft;
+    public readonly RackMapSummary Map;
+    public readonly Vector2 Position, Heading;
+
+    public RackHudState(int occupied, int available, bool marking, bool teaching, bool complete,
+        bool free, bool inReach, bool sending, string name, string species, string details, string form,
+        string badge, string notice, string spray, string lessonTree, string lessonMark, RackPage page,
+        RackCounts progress, RackCounts draft, RackMapSummary map, Vector2 position, Vector2 heading)
+    {
+        Occupied = occupied;
+        Available = available;
+        Marking = marking;
+        Teaching = teaching;
+        Complete = complete;
+        Free = free;
+        InReach = inReach;
+        Sending = sending;
+        Name = name;
+        Species = species;
+        Details = details;
+        Form = form;
+        Badge = badge;
+        Notice = notice;
+        Spray = spray;
+        LessonTree = lessonTree;
+        LessonMark = lessonMark;
+        Page = page;
+        Progress = progress;
+        Draft = draft;
+        Map = map;
+        Position = position;
+        Heading = heading;
+    }
+}
+
+// Lesson navigation never edits a tree. Success follows the confirmed mark,
+// including when it changes while the player is inspecting another stem.
+internal sealed class RackLesson
+{
+    public string Tree { get; private set; }
+    bool folded, explain, how;
+
+    public RackPage Page(bool teaching, bool inspecting, string mark)
+    {
+        if (inspecting) return RackPage.Inspect;
+        if (!teaching) return RackPage.Hidden;
+        if (folded) return RackPage.Folded;
+        if (mark == "CropTree") return RackPage.Check;
+        if (!string.IsNullOrEmpty(mark)) return RackPage.Correct;
+        return how ? RackPage.Mark : explain ? RackPage.Why : RackPage.Recognise;
+    }
+
+    public void Navigate(RackCommand command)
+    {
+        switch (command)
+        {
+            case RackCommand.Fold: folded = !folded; break;
+            case RackCommand.Explain: explain = !explain; break;
+            case RackCommand.ShowHow: how = true; explain = false; break;
+            case RackCommand.Guide: how = explain = false; break;
+            case RackCommand.Retry: Tree = null; how = explain = folded = false; break;
+        }
+    }
+
+    public void Follow(string id, string mark)
+    {
+        if (Tree == null || string.IsNullOrEmpty(mark)) Tree = id;
+    }
+
+    public void Confirm(string id, string mark)
+    {
+        if (mark == "CropTree" || Tree == null) Tree = id;
+        if (id == Tree && mark == "") how = true;
+    }
+}
+
+internal static class RackGestures
+{
+    public static bool CanSpray(bool focused, bool locked, bool lockedLastFrame, bool inspecting, bool menuKey) =>
+        focused && locked && lockedLastFrame && !inspecting && !menuKey;
+
+    public static string Intent(string key, string current, string spray, bool left, bool right)
+    {
+        if (key != null) return key == current ? "" : key;
+        if (right) return current == "" ? null : "";
+        return left && spray != null && spray != current ? spray : null;
+    }
+}

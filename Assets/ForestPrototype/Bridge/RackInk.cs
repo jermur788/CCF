@@ -1,0 +1,131 @@
+using UnityEngine;
+using UnityEngine.UIElements;
+
+// Vector details share one visual key on the reticle, selector and rack map.
+internal static class RackInk
+{
+    static readonly Color Ink = new Color32(23, 19, 15, 255);
+    static readonly Color Gold = new Color32(247, 217, 131, 255);
+    static readonly Color Cream = new Color32(255, 245, 220, 255);
+    static readonly Color Blue = new Color32(116, 183, 255, 255);
+    static readonly Color Orange = new Color32(255, 154, 78, 255);
+
+    static void Disc(Painter2D p, Vector2 c, float r, Color colour, float width = 0)
+    {
+        p.BeginPath();
+        p.Arc(c, r, Angle.Degrees(0), Angle.Degrees(360));
+        if (width > 0) { p.lineWidth = width; p.strokeColor = colour; p.Stroke(); }
+        else { p.fillColor = colour; p.Fill(); }
+    }
+
+    static void Stroke(Painter2D p, Color colour, float width, params Vector2[] path)
+    {
+        p.BeginPath();
+        p.MoveTo(path[0]);
+        for (int i = 1; i < path.Length; i++) p.LineTo(path[i]);
+        if (width == 0) { p.ClosePath(); p.fillColor = colour; p.Fill(); }
+        else { p.lineWidth = width; p.strokeColor = colour; p.Stroke(); }
+    }
+
+    public static void Symbol(Painter2D p, Vector2 c, string kind, float r)
+    {
+        if (kind == "CropTree") Disc(p, c, r, Blue, 2.5f);
+        else if (kind == "HabitatTree")
+        {
+            var tip = c - Vector2.up * r;
+            Stroke(p, Cream, 2.3f, tip, c + new Vector2(r, r), c + new Vector2(-r, r), tip);
+        }
+        else
+        {
+            var slant = new Vector2(r * .45f, -r);
+            foreach (float dx in new[] { -.42f, .42f })
+                Stroke(p, Orange, 2.7f, c + Vector2.right * dx * r - slant, c + Vector2.right * dx * r + slant);
+        }
+    }
+
+    public static void Reticle(Painter2D p, bool inReach, string spray)
+    {
+        var c = new Vector2(32, 32);
+        Disc(p, c, 4, Ink);
+        Disc(p, c, 2.5f, Color.white);
+        if (inReach) { Disc(p, c, 12, Ink, 4); Disc(p, c, 12, Color.white, 2); }
+        if (spray == null) return;
+        var chip = c + new Vector2(23, 21);
+        Disc(p, chip, 10, Ink);
+        Symbol(p, chip, spray, 5);
+    }
+
+    public static float Scale(Rect area, Rect bounds) =>
+        Mathf.Max(0, Mathf.Min((area.width - 22) / bounds.width, (area.height - 22) / bounds.height));
+
+    public static void Map(Painter2D p, Rect area, RackHudState s)
+    {
+        if (s.Map == null) return;
+        var map = s.Map;
+        float scale = Scale(area, map.Bounds);
+        Vector2 Project(Vector2 point) =>
+            area.center + Vector2.Scale(point - map.Bounds.center, new Vector2(scale, -scale));
+        foreach (var tree in map.Crowns)
+        {
+            var c = Project(tree.Point);
+            Color tint = tree.Species == "sitka-spruce" ? new Color32(104, 151, 122, 255) :
+                tree.Species == "beech" ? new Color32(201, 168, 92, 255) : new Color32(163, 183, 92, 255);
+            float r = Mathf.Clamp(scale * .55f, 2, 6);
+            Disc(p, c, r, tint);
+            Disc(p, c, r * .6f, Color.Lerp(tint, Cream, .18f));
+        }
+        if (s.Occupied == map.Rack)
+        {
+            var c = Project(s.Position);
+            var d = new Vector2(s.Heading.x, -s.Heading.y);
+            var side = new Vector2(-d.y, d.x);
+            Stroke(p, new Color(1, .84f, .48f, .32f), 0, c, c + d * 45 + side * 32, c + d * 45 - side * 32);
+            Stroke(p, Cream, 0, c + d * 12, c - d * 8 + side * 8, c - d * 5, c - d * 8 - side * 8);
+        }
+        foreach (var tree in map.Crowns)
+        {
+            if (string.IsNullOrEmpty(tree.Mark)) continue;
+            var c = Project(tree.Point);
+            Disc(p, c, 12, Ink);
+            Symbol(p, c, tree.Mark, 8);
+        }
+    }
+
+    public static void Portrait(Painter2D p, Rect area, bool band)
+    {
+        Vector2 At(float x, float y) => new(x * area.width / 320, y * area.height / 146);
+        Color wood = new Color32(104, 76, 48, 255);
+        Color pine = new Color32(33, 75, 58, 255);
+        Disc(p, At(50, 46), area.width * .067f, new Color32(236, 195, 120, 255));
+        for (int i = 0; i < 3; i++)
+            Stroke(p, Color.Lerp(new Color32(197, 200, 169, 255), pine, i * .29f), 0,
+                At(0, 94 + i * 18), At(44, 80 + i * 20), At(135, 105 + i * 17), At(200, 146), At(0, 146));
+        if (band)
+        {
+            Stroke(p, wood, 0, At(33, 0), At(99, 0), At(105, 146), At(28, 146));
+            for (int i = 0; i < 23; i++)
+            {
+                int x = 35 + i * 23 % 63, y = i * 39 % 140;
+                Stroke(p, i % 2 == 0 ? Ink : new Color32(178, 139, 102, 255), 1.5f,
+                    At(x, y), At(x - 2, y + 11), At(x + 2, y + 23));
+            }
+            Stroke(p, new Color32(48, 111, 209, 255), 0, At(30, 55), At(102, 55), At(104, 85), At(29, 85));
+            Stroke(p, Cream, 2, At(80, 68), At(112, 68), At(128, 40));
+            return;
+        }
+        Stroke(p, wood, 0, At(79, 135), At(84, 127), At(87, 22), At(91, 127), At(96, 135));
+        for (int j = 0; j < 46; j++)
+        {
+            float y = 104 - j * 1.92f, span = (j % 2 == 0 ? 1 : -1) * (y * .42f + j * 13 % 7);
+            Stroke(p, Color.Lerp(pine, new Color32(110, 142, 83, 255), (j * 17 % 11) * .056f), 0,
+                At(87, y - 10), At(87 + span, y + 6), At(87 + span * .74f, y + 3),
+                At(87 + span * .66f, y + 7), At(87 + span * .42f, y + 2), At(87, y + 6));
+        }
+        foreach (int y in new[] { 53, 119 })
+        {
+            Stroke(p, pine, 1.3f, At(88, y), At(140, y), At(158, y - 14), At(174, y - 14));
+            Disc(p, At(88, y), 4, pine);
+            Disc(p, At(88, y), 3, Gold);
+        }
+    }
+}
