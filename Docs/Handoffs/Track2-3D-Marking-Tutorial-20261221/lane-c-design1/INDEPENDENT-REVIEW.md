@@ -1,5 +1,81 @@
 # Independent Review — Track 2 Lane C Design 1 (Field Frame & Crop Tree Field Notes)
 
+## Current Delta Re-Review (Repair Pass 1)
+
+- **Date:** 2026-12-21
+- **Reviewer route:** `antigravity/gemini-4-neon/medium` (fresh separate read-only delta review thread, standard speed)
+- **Reviewed candidate branch / HEAD:** `origin/feat/unity-track2-lane-c-marking-ui-design1-20261221` @ `dd2eae2153f46851b88ec16ae9a4ec1e6c3ff233` (repaired code tip `8b939a36fc3610469bbc0b19adb29bd6100b7665`)
+- **Reviewed delta:** `5f3203723a3322b52c1d9d712f750891f1a5ab82..dd2eae2153f46851b88ec16ae9a4ec1e6c3ff233` (3 commits: `b30b4129`, `8b939a36`, `dd2eae21`)
+- **Approved base:** `ef96a2c73bba1230242a4f276edf7cad7eee3cf7`
+- **Prior review report commit preserved below:** `dd23b9c29d8f00fb19163cb5b37c6ac7143a3d87`
+- **Review branch:** `review/unity-track2-lane-c-marking-ui-design1-20261221`
+- **Live coordination checked:** `origin/main` @ `bdeb6a324acaf4129c10fb0846faac8b64974360` (`Docs/Project/coordination/active-tasks.md`)
+- **Fable Design 1 reference bundle:** `MANIFEST.sha256` re-verified `239/239` `OK`
+- **Desktop repair evidence inspected & independently re-run:** `Downloads/CCF-LaneC-20261221/repair-01/` (`before.txt`, `lesson.txt`, `verification.txt`, `audit.txt`, `reproduce.sh`, `verify.sh`, `audit.py`, `RunEditorTests.cs`)
+
+INTEGRATION DECISION: NEEDS CHANGES
+
+> **Summary:** Both code/test blockers from the first review (**B-2** pre-existing Management marks hijacking the lesson on aim, and **B-3** missing committed tests) are **cleanly closed and independently verified** with zero regressions introduced in the delta. **NB-4** (`MR-N4` inspection choice) is also documented in `IMPLEMENTATION.md`. However, **B-1 remains OPEN and BLOCKING**: none of the mandatory native Unity `6000.6.0f1` / URP `17.6.0`, Linux Player, rendered screenshot (`1920x1080` and `1280x720`, sun & shadow), `Player.log`, or frame-time gates have been executed. Offline Roslyn/Mono verification cannot substitute for native visual and runtime acceptance.
+
+---
+
+### Delta Verification Matrix (`5f320372..dd2eae21`)
+
+| Check | Status | Independent Verification Notes |
+|---|---|---|
+| Clean checkout, HEAD & remote match | PASS | Detached `dd2eae2153f46851b88ec16ae9a4ec1e6c3ff233` matched `origin/feat/unity-track2-lane-c-marking-ui-design1-20261221`. Review branch local & remote matched `dd23b9c29d8f00fb19163cb5b37c6ac7143a3d87`. |
+| Diff hygiene (`git diff --check`) | PASS | 0 whitespace/conflict errors across both `5f320372..dd2eae21` and `ef96a2c7..dd2eae21`. |
+| File fence & `.meta` GUIDs | PASS | Delta touches 8 files (`RackHudState.cs`, `RackSession.cs`, `RackStand.cs`, `RackHudTests.cs` + `.meta`, `RackSessionTests.cs` + `.meta`, `IMPLEMENTATION.md`); total branch diff is 20 files strictly within `Assets/ForestPrototype/**` and the designated handoff. All 5 new `.meta` GUIDs are unique and paired (`8dfd10ca50c64d3c82e6e381bfc8285d`, `17ff9120869a45f09005b6e50cc33526` added in delta). No packages, scenes, prefabs, `ForestPlayer.cs`, Tools, saves, or ProjectSettings touched. |
+| Privacy, trailers & terminology | PASS | Independently verified via `audit.py` + `git log`: 0 privacy matches across diff, commit metadata, and repair evidence; neutral author/committer (`CCF Builder <builder@ccf.invalid>`) and `Executed-By: codex/gpt-6.3-astra/high` on all 3 delta commits; racks terminology consistent. |
+| Offline Roslyn compile (`verify.sh`) | PASS | Independently reproduced at `dd2eae21`: 0 errors; identical sorted warning lists vs `ef96a2c7` (`Assembly-CSharp`: 266 distinct warnings; `Assembly-CSharp-Editor`: 6 distinct warnings, including the two new test files). |
+| Committed NUnit tests under Mono (`RunEditorTests.cs`) | PASS (offline only) | Independently reproduced: 25/25 discovered and passed, 0 failed, 0 skipped across `RackHudTests` and `RackSessionTests`. Unity Test Runner EditMode discovery/execution remains pending (**B-1**). |
+| Offline unit + loopback checks (`Checks.cs`, `mock.py`) | PASS | Independently reproduced: 91/91 passed on ephemeral loopback port (ports 33767/43649/46593 untouched). |
+| B-2 before/after repro (`reproduce.sh`) | PASS | Independently reproduced: all 6 Flow A cases (`CropTree`/`HabitatTree`/`PendingFell` × `retry=False/True`) failed on `5f320372` (`Check`/`Correct` trap) and pass on `dd2eae21` (`Recognise` -> follows next unmarked tree). |
+| Palette contrast (`contrast.py`) | PASS (calculated only) | Independently reproduced: 14/14 pairs `>= 4.5:1` (lowest `8.63:1`). Rendered contrast unverified (**B-1**). |
+| Native Unity `6000.6.0f1` URP `17.6.0` compile & EditMode | NOT RUN (BLOCKING) | Host remains memory-constrained (`4.8 GiB` available RAM, `8.0 GiB / 8.0 GiB` swap full; base Editor OOM-killed at `3.2 GiB` peak). Editor not launched by reviewer. |
+| Linux Player + ephemeral mock + `Player.log` | NOT RUN (BLOCKING) | No Linux Player build, runtime execution, or `Player.log` present in `Downloads/CCF-LaneC-20261221/`. |
+| Sun & shadow `1920x1080` & `1280x720` screenshots | NOT RUN (BLOCKING) | 0 rendered screenshots exist for any panel, Help, `E` inspect, `Esc` pause, existing marks, rack map browsing, player cone, Sitka forms (`R1-99`, `R1-93`, `R1-122`, `R2-13`), mixed species, `CCF_BRIDGE_STUMPS`, bark paint, or 720p `Complete` state. |
+| Frame-time median/worst vs `ec6d41e4` | NOT RUN (BLOCKING) | No desktop hardware runtime timing over 20 marking gestures exists. |
+| Windows live E2E | DEFERRED BY DESIGN | Deferred until native Linux gates pass and staging is authorised. |
+
+---
+
+### Disposition of Prior Findings & Regression Audit
+
+1. **B-1 — Mandatory Native Unity, Linux Player, Rendered Screenshots, `Player.log`, and Frame-Time Gates:** **OPEN (BLOCKING)**
+   - **Severity:** BLOCKING
+   - **Commit reviewed:** `dd2eae2153f46851b88ec16ae9a4ec1e6c3ff233`
+   - **Repro:** Inspect `Docs/Handoffs/Track2-3D-Marking-Tutorial-20261221/lane-c-design1/IMPLEMENTATION.md` and `Downloads/CCF-LaneC-20261221/` (`repair-01/before.txt`, directory listing): 0 Unity EditMode XML results, 0 Linux Player binaries, 0 `Player.log` files, 0 sun/shadow `1920x1080` and `1280x720` screenshots, and 0 frame-time measurements vs `ec6d41e4` exist.
+   - **Missing mandatory gates (all required before `APPROVE`):**
+     - Clean Unity `6000.6.0f1` / URP `17.6.0` compile and EditMode run (`RackHudTests;RackSessionTests`, 25/25 passing in Unity Test Runner result XML).
+     - Linux development Player run against ephemeral mock (and real bridge contract 2) with zero exceptions in `Player.log`.
+     - Sun and shadow screenshots at both `1920x1080` and `1280x720` covering all panels, Help/Controls, `E` inspect, `Esc` pause, existing marks at entry, rack map browsing, occupied-only player cone, Sitka forms (`R1-99` straight, `R1-93` & `R1-122` Wolf, `R2-13` Forked), bark paint (blue ring, white triangles, orange slashes), mixed species, `CCF_BRIDGE_STUMPS` (no unexpected fallback), 720p `Complete` top-band fit (**NB-1**), rendered contrast `>= 4.5:1`, and no clipping.
+     - Native cursor isolation (`Tab` free cursor + pause look + safe recapture without spray), protected/buffer notices, and post-lock cancellation race exit.
+     - Median and worst frame times over 20 marking gestures compared against `ec6d41e4` on desktop hardware.
+
+2. **B-2 — Pre-Existing Management Marks Hijacking Lesson on Aim (`RackHudState.cs`, `RackStand.cs`, `RackSession.cs`):** **CLOSED (VERIFIED)**
+   - `RackLesson` now tracks an explicit `confirmed` boolean. `Page(...)` only enters `RackPage.Check` or `RackPage.Correct` when `confirmed && !string.IsNullOrEmpty(mark)`.
+   - `RackStand.UpdateHud` passes `target?.mark` into `lesson.Follow(...)`; `Follow` returns early when `confirmed`, and otherwise only adopts an unmarked stem (`string.IsNullOrEmpty(aimedMark) && id != previous`), clearing `Tree` to `null` when aiming at a pre-existing marked stem.
+   - `Confirm(id, mark)` pins feedback (`Tree = id; confirmed = true`) even if aim moved away before the server reply arrived; clearing the tracked tree (`mark == ""`) releases `confirmed` and returns to `RackPage.Mark`; confirming a non-Crop mark on a neighbour while already `confirmed` does not displace the active feedback; `Retry` sets `previous = Tree`, clears `Tree` and `confirmed`, and preserves all unrelated marks.
+   - `RackSession` now separates `Refreshed` (emitted on stale-fence `Snapshot(refresh: true)` mark deltas) from `Confirmed` (emitted only on accepted proposal replies). `RackStand.Refresh` updates bark paint and map state via `ApplyMark` and calls `lesson.Refresh(id)` (releasing feedback if the tracked stem changed, without awarding credit or firing gesture toasts).
+
+3. **B-3 — Committed Automated Tests (`RackHudTests.cs`, `RackSessionTests.cs`):** **CLOSED (VERIFIED)**
+   - Two NUnit fixtures are committed under `Assets/ForestPrototype/Editor/` (excluded from Player builds by folder; no `.asmdef` changes; `#if UNITY_EDITOR [assembly: InternalsVisibleTo("Assembly-CSharp-Editor")] #endif` scoped strictly to Editor compilation).
+   - Audited all 25 test cases for validity: non-vacuous assertions covering all 6 B-2 entry/retry cases, reply-after-aim-moves (`HabitatTree`/`PendingFell`), wrong correction -> clear -> credit -> retry preserving unrelated work, `Refreshed` vs `Confirmed` separation, `IRackHudView` / readonly `RackHudState` / `RackMaps` isolation, clipped buffer exclusion, `sitkaVisualForm` precedence & fail-closed unknown form, `RackGestures` two-frame lock & input guards, post-lock empty registration race unlock, all 5 read-only modes (`intro`, `observe`, `snapshot`, `approved`, `mode`), ineligible targets never reaching transport, timeout idempotent retry + server-authoritative paint + `HabitatTreeRetained` refusal, and stale-fence refresh + revision bump retry.
+
+4. **Regression Audit of New Transport & Observe-Only Guards (`RackSession.cs`):** **PASS (NO REGRESSION)**
+   - Default constructor `RackSession()` delegates to `RackSession(Args, null)`, preserving production process arguments and `HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false }`.
+   - `ObserveOnly` initialization (`Array.IndexOf(arguments, "--observe-only") >= 0 || Array.IndexOf(arguments, "--ccf-walk-kind=intro") >= 0`) matches `WalkTheStand.ObserveOnly || WalkTheStand.IntroWalk` for all valid command lines, while `Configure()` continues to reject duplicate or invalid `--ccf-walk-kind` flags fail-closed.
+
+5. **Non-Blocking Notes from First Review:**
+   - **NB-4 (`MR-N4`):** **CLOSED** — `IMPLEMENTATION.md` explicitly records that `E` inspection consumes the key and suppresses marking/clearing gestures until closed.
+   - **NB-1 (720p `Complete` top-band fit):** Still requires verification during native 720p capture (**B-1**; now explicitly listed in `IMPLEMENTATION.md` native step 3).
+   - **NB-2, NB-3, NB-5:** Unchanged, optional polish.
+
+---
+
+## Prior Review History (2026-12-21 — Superseded Candidate `5f320372`)
+
 - **Date:** 2026-12-21
 - **Reviewer route:** `antigravity/gemini-4-neon/medium` (fresh separate read-only review thread, standard speed)
 - **Reviewed candidate branch / HEAD:** `origin/feat/unity-track2-lane-c-marking-ui-design1-20261221` @ `5f3203723a3322b52c1d9d712f750891f1a5ab82` (code tip `e73b330c33002fd03130b73269e17ba867caa513`)
@@ -12,7 +88,7 @@
   - Fable Design 1 reference bundle (`Downloads/CCF-3D-UI-Fable-3Concepts-20261221-by-Fable/`): `MANIFEST.sha256` verified `512b42782652c01c2b12138da2412722b777fdf274393c7b6ed2db22d4ec3ab8` (239/239 entries `OK`)
   - Desktop offline verification evidence (`Downloads/CCF-LaneC-20261221/`) and `Docs/Handoffs/Track2-3D-Marking-Tutorial-20261221/lane-c-design1/IMPLEMENTATION.md`
 
-INTEGRATION DECISION: NEEDS CHANGES
+HISTORICAL VERDICT (`5f320372`): NEEDS CHANGES
 
 ---
 
