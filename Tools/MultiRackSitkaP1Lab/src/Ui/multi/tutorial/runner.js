@@ -1240,6 +1240,8 @@ function applySpotlight(lesson, entry, step) {
     if (spot.startsWith('lens:')) {
       const btn = document.querySelector('[data-lens-btn="' + CSS.escape(spot.slice(5)) + '"]');
       if (btn) btn.classList.add('tutorial-spotlight');
+    } else if (spot === 'walk-rack') {
+      byId(spot).classList.add('tutorial-spotlight');
     } else if (spot === 'workplan') {
       for (const node of document.querySelectorAll('[data-pane-button="plan"], #view-plan, #workplan-open')) node.classList.add('tutorial-spotlight');
     } else if (spot === 'tree-tab') {
@@ -1870,7 +1872,7 @@ export function tutorialAfterRender(st) {
     renderThenNow(lesson, entry);
     renderMenu();
   }
-  const halo = applySpotlight(lesson, entry, step);
+  const halo = applySpotlight(lesson, entry, card);
   const ring = Boolean(step && step.ringWhileSelecting);
   const mapChanged = state.tutorialRingWhileSelecting !== ring || !sameHalo(state.tutorialHalo, halo);
   state.tutorialRingWhileSelecting = ring;
