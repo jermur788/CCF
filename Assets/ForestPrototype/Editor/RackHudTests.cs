@@ -55,6 +55,17 @@ public sealed class RackHudTests
         Assert.That(maps.Summaries[1], Is.SameAs(before[1]));
     }
 
+    [Test]
+    public void TwoRackViewKeepsOccupiedAndAdjacentOnly()
+    {
+        var maps = Enumerable.Range(0, 4)
+            .Select(i => new RackMapSummary(i, default, Array.Empty<RackCrown>())).ToArray();
+        Assert.That(RackTablet.VisibleMaps(maps, 1, false), Is.EqualTo(new[] { maps[1], maps[2] }));
+        Assert.That(RackTablet.VisibleMaps(maps, 3, false), Is.EqualTo(new[] { maps[2], maps[3] }));
+        Assert.That(RackTablet.VisibleMaps(maps, 1, true), Is.EqualTo(maps));
+        Assert.That(RackTablet.VisibleMaps(new[] { maps[0], maps[3] }, 0, false), Is.EqualTo(new[] { maps[0] }));
+    }
+
     [TestCase(0.78f, "0.78")]
     [TestCase(0.796f, "0.79")]
     [TestCase(0.80f, "0.8")]

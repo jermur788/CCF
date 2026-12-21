@@ -143,3 +143,10 @@
 .tablet-bar { position: absolute; top: 62px; background-color: #17130f; border-radius: 8px; padding: 6px; }
 .tablet-switch { width: 202px; height: 40px; margin-right: 6px; font-size: 17px; }
 .tablet-hint { font-size: 16px; padding: 0 12px; color: #f7d983; }
+.sight-chip {
+    position: absolute; background-color: rgba(10, 19, 17, 0.92); padding: 10px 16px;
+    color: #fff5dc; font-size: 18px; border-radius: 10px;
+}
+.sight-tree { left: 53%; top: 50%; margin-top: -22px; white-space: normal; max-width: 432px; }
+.sight-tool { right: 53%; top: 50%; margin-top: -22px; color: #f7d983; }
+.sight-keys { bottom: 24px; }
