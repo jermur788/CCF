@@ -1,6 +1,10 @@
 using System;
 using UnityEngine;
 
+#if UNITY_EDITOR
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Assembly-CSharp-Editor")]
+#endif
+
 internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Previous, Next, Crop, Habitat, Fell, CloseInspect }
 internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, Inspect }
 

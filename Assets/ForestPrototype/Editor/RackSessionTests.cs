@@ -1,0 +1,259 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+
+public sealed class RackSessionTests
+{
+    static readonly string WalkId = Guid.NewGuid().ToString("D");
+    static readonly string Lease = new string('a', 64);
+
+    static object Marks(string mark) => new {
+        cropTree = mark == "CropTree", habitatTree = mark == "HabitatTree",
+        pendingFell = mark == "PendingFell", approvedFell = false
+    };
+
+    static JObject Stem(string id, string mark = "", bool buffer = false, float height = 17, bool living = true)
+    {
+        var tree = JObject.FromObject(new {
+            treeId = id, rackIndex = buffer ? 1 : 0, inBuffer = buffer, speciesId = "sitka-spruce",
+            xM = buffer ? 30 : 10, zM = 5, heightM = height, isLiving = living
+        });
+        tree.Merge(JObject.FromObject(Marks(mark)));
+        return tree;
+    }
+
+    internal static JObject Snapshot() => JObject.FromObject(new {
+        stand = new { rackCount = 2, bounds = new { minXM = 0, minZM = 0, maxXM = 40, maxZM = 40 } },
+        rack = new {
+            index = 0, bounds = new { minXM = 0, minZM = 0, maxXM = 20, maxZM = 40 },
+            polygon = new[] { new { xM = 0, zM = 0 }, new { xM = 20, zM = 0 },
+                new { xM = 20, zM = 40 }, new { xM = 0, zM = 40 } }
+        },
+        bufferM = 25, workPlanApproved = false, observeOnly = false,
+        walk = new { walkId = WalkId, walkKind = "rack", mode = "mark" },
+        objective = new { id = "s1-walk-mark" },
+        progress = new { CropTree = 0, HabitatTree = 0, PendingFell = 0, complete = false },
+        trees = new[] { Stem("A"), Stem("B", "HabitatTree"), Stem("buffer", "CropTree", true),
+            Stem("short", height: .7f), Stem("dead", living: false) },
+        fence = new {
+            sessionId = "woodland", planStateRevision = 1,
+            source = new { domain = "", experimentId = "", manifestContentHash = "", areaIds = "",
+                p1AlgorithmVersion = "", areaModelVersion = "", ecologicalYear = 0, annualRevision = 1,
+                workRevision = 1, rngModelVersion = 1, growthModelVersion = 1, actionEligibleDbhThresholdMm = 1 }
+        }
+    });
+
+    // No listener or real credentials. Only the HTTP transport is replaced.
+    sealed class Bridge : HttpMessageHandler
+    {
+        public readonly List<string> Calls = new();
+        public readonly List<JObject> Proposals = new();
+        public readonly JObject Data = Snapshot();
+        public bool EmptyAfterLock, Retry, Stale;
+        public bool Locked, ValidUnlock;
+        public readonly TaskCompletionSource<bool> Release = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            string route = request.RequestUri.Segments.Last();
+            Calls.Add(request.Method.Method + " " + route);
+            var body = request.Content == null ? null : JObject.Parse(await request.Content.ReadAsStringAsync());
+            object reply;
+            var status = HttpStatusCode.OK;
+            switch (route)
+            {
+                case "walk":
+                    reply = Locked && EmptyAfterLock ? new JObject() : new {
+                        walkId = WalkId, state = Locked ? "walking" : "opening", rackIndex = 0,
+                        mode = "mark", walkKind = "rack"
+                    };
+                    break;
+                case "lock":
+                    Locked = true;
+                    reply = new { leaseId = Lease, expiresInSeconds = 60, heartbeatSeconds = 15,
+                        expiresAtUtc = DateTime.UtcNow.AddMinutes(1) };
+                    break;
+                case "unlock":
+                    ValidUnlock = Locked && (string)body["leaseId"] == Lease;
+                    Locked = false;
+                    reply = new { locked = false };
+                    break;
+                case "rack-snapshot":
+                    reply = Data;
+                    break;
+                case "proposals":
+                    Proposals.Add(body);
+                    if (Retry && Proposals.Count == 1) throw new HttpRequestException();
+                    if (Stale && Proposals.Count == 1)
+                    {
+                        Data["trees"][1]["habitatTree"] = false;
+                        Data["fence"]["planStateRevision"] = 2;
+                        status = HttpStatusCode.Conflict;
+                        reply = new { refusal = new { code = "PlayerPlanStateStale" } };
+                        break;
+                    }
+                    using (token.Register(() => Release.TrySetCanceled())) await Release.Task;
+                    var item = body["proposals"][0];
+                    bool ok = (string)item["treeId"] == "A";
+                    reply = new {
+                        requestId = body["requestId"], fence = Data["fence"], accepted = ok ? 1 : 0,
+                        rejected = ok ? 0 : 1, progress = Data["progress"],
+                        results = new[] { new {
+                            treeId = item["treeId"], mark = item["mark"], accepted = ok,
+                            code = ok ? "Accepted" : "HabitatTreeRetained",
+                            // Deliberately differ from the requested colour to catch local inference.
+                            tree = Marks("HabitatTree")
+                        } }
+                    };
+                    break;
+                default: throw new InvalidOperationException("Unexpected bridge route.");
+            }
+            return new HttpResponseMessage(status) { Content = new StringContent(JObject.FromObject(reply).ToString()) };
+        }
+    }
+
+    static IEnumerator<float> Plant(JObject data) { yield break; }
+
+    static async Task WaitFor(Func<bool> done)
+    {
+        for (int i = 0; i < 200 && !done(); i++) await Task.Delay(10);
+        if (!done()) throw new TimeoutException("Bridge did not reach the expected state.");
+    }
+
+    // Keep Task.Delay continuations off the Editor synchronization context.
+    // Always drain the walk, even when a test fails mid-proposal.
+    static RackSession Run(Bridge bridge, Func<RackSession, Task> exercise, string flag = "")
+    {
+        var args = new[] {
+            "--ccf-bridge-url=http://127.0.0.1:1/s/" + new string('b', 64) + "/api/unity-bridge/",
+            "--ccf-bridge-rack=0", flag == "intro" ? "--ccf-walk-kind=intro" : "--ccf-walk-kind=rack",
+            flag == "observe" ? "--observe-only" : ""
+        };
+        var session = new RackSession(args, bridge);
+        Task.Run(async () =>
+        {
+            var walk = session.Walk(Plant, _ => { });
+            try
+            {
+                await WaitFor(() => session.Ready || session.Finished);
+                if (exercise != null)
+                {
+                    if (!session.Ready) throw new InvalidOperationException("Walk never opened.");
+                    await exercise(session);
+                }
+            }
+            finally
+            {
+                bridge.Release.TrySetResult(true);
+                session.BeginClose();
+                await walk;
+            }
+        }).GetAwaiter().GetResult();
+        Assert.That(session.Finished, Is.True);
+        Assert.That(bridge.ValidUnlock, Is.True);
+        if (exercise != null) Assert.That(session.Problem, Is.Null);
+        return session;
+    }
+
+    [Test]
+    public void EmptyRegistrationAfterLockUnlocksBeforeSnapshot()
+    {
+        var bridge = new Bridge { EmptyAfterLock = true };
+        var session = Run(bridge, null);
+        Assert.That(session.Problem, Is.Not.Empty);
+        Assert.That(bridge.Calls, Is.EqualTo(new[] { "GET walk", "POST lock", "GET walk", "POST unlock" }));
+    }
+
+    [TestCase("intro")]
+    [TestCase("observe")]
+    [TestCase("snapshot")]
+    [TestCase("approved")]
+    [TestCase("mode")]
+    public void ReadOnlyWalkSuppressesLessonAndProposals(string mode)
+    {
+        var bridge = new Bridge();
+        if (mode == "snapshot") bridge.Data["observeOnly"] = true;
+        if (mode == "approved") bridge.Data["workPlanApproved"] = true;
+        if (mode == "mode") bridge.Data["walk"]["mode"] = "observe";
+        bool offered = true;
+        Run(bridge, session =>
+        {
+            offered = session.CanMark || session.Teaching;
+            session.Propose("A", "CropTree");
+            return Task.CompletedTask;
+        }, mode);
+        Assert.That(offered, Is.False);
+        Assert.That(bridge.Proposals, Is.Empty);
+    }
+
+    [Test]
+    public void BufferDeadShortAndUnknownTreesNeverReachTransport()
+    {
+        var bridge = new Bridge();
+        bool marking = false;
+        Run(bridge, session =>
+        {
+            marking = session.CanMark && session.Teaching;
+            foreach (string id in new[] { "buffer", "dead", "short", "unknown" })
+            {
+                session.Propose(id, "CropTree");
+                session.Propose(id, "");
+            }
+            return Task.CompletedTask;
+        });
+        Assert.That(marking, Is.True);
+        Assert.That(bridge.Proposals, Is.Empty);
+    }
+
+    [Test]
+    public void RetryReplaysOneGestureAndOnlyAcceptedServerStateChangesPaint()
+    {
+        var bridge = new Bridge { Retry = true };
+        var confirmed = new List<string>();
+        string notice = null;
+        bool speculative = true;
+        Run(bridge, async session =>
+        {
+            session.Confirmed += (id, mark) => confirmed.Add(id + "/" + mark);
+            session.Notice += message => notice = message;
+            session.Propose("A", "CropTree");
+            await WaitFor(() => bridge.Proposals.Count == 2);
+            speculative = confirmed.Count != 0 || !session.Sending;
+            bridge.Release.SetResult(true);
+            await WaitFor(() => !session.Sending);
+            session.Propose("B", "PendingFell");
+            await WaitFor(() => !session.Sending);
+        });
+        Assert.That(speculative, Is.False);
+        Assert.That(confirmed, Is.EqualTo(new[] { "A/HabitatTree" }));
+        Assert.That(notice, Does.Contain("protected"));
+        Assert.That(bridge.Proposals.Count, Is.EqualTo(3));
+        Assert.That(JToken.DeepEquals(bridge.Proposals[0], bridge.Proposals[1]), Is.True);
+        Assert.That(Guid.TryParse((string)bridge.Proposals[0]["requestId"], out _), Is.True);
+        Assert.That((string)bridge.Proposals[2]["requestId"], Is.Not.EqualTo((string)bridge.Proposals[0]["requestId"]));
+    }
+
+    [Test]
+    public void StaleFenceRefreshIsSeparateFromGestureConfirmation()
+    {
+        var bridge = new Bridge { Stale = true };
+        var events = new List<string>();
+        bridge.Release.SetResult(true);
+        Run(bridge, async session =>
+        {
+            session.Refreshed += (id, mark) => events.Add("refresh " + id);
+            session.Confirmed += (id, mark) => events.Add("confirmed " + id);
+            session.Propose("A", "HabitatTree");
+            await WaitFor(() => !session.Sending);
+        });
+        Assert.That(events, Is.EqualTo(new[] { "refresh B", "confirmed A" }));
+        Assert.That(bridge.Proposals.Count, Is.EqualTo(2));
+        Assert.That((int)bridge.Proposals[1]["fence"]["planStateRevision"], Is.EqualTo(2));
+    }
+}

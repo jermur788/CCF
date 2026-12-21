@@ -1,0 +1,139 @@
+using System;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+
+public sealed class RackHudTests
+{
+    [TestCase("CropTree", false)]
+    [TestCase("HabitatTree", false)]
+    [TestCase("PendingFell", false)]
+    [TestCase("CropTree", true)]
+    [TestCase("HabitatTree", true)]
+    [TestCase("PendingFell", true)]
+    public void ManagementMarksNeverStartOrTrapTheLesson(string mark, bool retry)
+    {
+        var lesson = new RackLesson();
+        if (retry)
+        {
+            lesson.Confirm("first", "CropTree");
+            lesson.Navigate(RackCommand.Retry);
+        }
+
+        lesson.Follow("existing", mark);
+        Assert.That(lesson.Tree, Is.Null);
+        Assert.That(lesson.Page(true, false, mark), Is.EqualTo(RackPage.Recognise));
+        lesson.Follow("next", "");
+        Assert.That(lesson.Tree, Is.EqualTo("next"));
+        lesson.Navigate(RackCommand.ShowHow);
+        lesson.Follow("existing", mark);
+        Assert.That(lesson.Tree, Is.Null);
+        Assert.That(lesson.Page(true, false, mark), Is.EqualTo(RackPage.Mark));
+        lesson.Follow("other", "");
+        Assert.That(lesson.Tree, Is.EqualTo("other"));
+    }
+
+    [TestCase("HabitatTree")]
+    [TestCase("PendingFell")]
+    public void FeedbackFollowsTheReplyEvenIfAimMoved(string wrong)
+    {
+        var lesson = new RackLesson();
+        lesson.Follow("A", "");
+        lesson.Navigate(RackCommand.Explain);
+        Assert.That(lesson.Page(true, false, ""), Is.EqualTo(RackPage.Why));
+        lesson.Navigate(RackCommand.ShowHow);
+        lesson.Follow("B", "");
+        lesson.Confirm("A", wrong);
+        lesson.Follow("B", "");
+        Assert.That(lesson.Tree, Is.EqualTo("A"));
+        Assert.That(lesson.Page(true, false, wrong), Is.EqualTo(RackPage.Correct));
+        lesson.Confirm("A", "");
+        Assert.That(lesson.Page(true, false, ""), Is.EqualTo(RackPage.Mark));
+        lesson.Follow("B", "");
+        Assert.That(lesson.Tree, Is.EqualTo("B"));
+        lesson.Confirm("B", "CropTree");
+        lesson.Confirm("neighbour", wrong);
+        lesson.Confirm("neighbour", "");
+        Assert.That(lesson.Tree, Is.EqualTo("B"));
+        Assert.That(lesson.Page(true, false, "CropTree"), Is.EqualTo(RackPage.Check));
+        lesson.Navigate(RackCommand.Fold);
+        Assert.That(lesson.Page(true, false, "CropTree"), Is.EqualTo(RackPage.Folded));
+        Assert.That(lesson.Page(true, true, "CropTree"), Is.EqualTo(RackPage.Inspect));
+        lesson.Navigate(RackCommand.Fold);
+        lesson.Confirm("B", "");
+        Assert.That(lesson.Page(true, false, ""), Is.EqualTo(RackPage.Mark));
+    }
+
+    [Test]
+    public void RefreshReleasesChangedFeedbackWithoutAwardingCredit()
+    {
+        var lesson = new RackLesson();
+        lesson.Confirm("A", "CropTree");
+        lesson.Refresh("B");
+        Assert.That(lesson.Tree, Is.EqualTo("A"));
+        lesson.Refresh("A");
+        lesson.Follow("A", "HabitatTree");
+        Assert.That(lesson.Tree, Is.Null);
+        Assert.That(lesson.Page(true, false, "HabitatTree"), Is.EqualTo(RackPage.Recognise));
+    }
+
+    [Test]
+    public void HudCommandsAreSeparateFromReadOnlyMapAndLessonState()
+    {
+        Assert.That(typeof(IRackHudView).IsAssignableFrom(typeof(RackWalkHud)), Is.True);
+        Assert.That(typeof(IRackHudView).GetEvent("Command").EventHandlerType, Is.EqualTo(typeof(Action<RackCommand>)));
+        Assert.That(typeof(RackHudState).GetFields().All(field => field.IsInitOnly), Is.True);
+        Assert.That(new RackLesson().Page(false, false, "CropTree"), Is.EqualTo(RackPage.Hidden));
+        var maps = new RackMaps(RackSessionTests.Snapshot());
+        var first = maps.Get(0);
+        var other = maps.Get(1);
+        Assert.That(maps.Browse(0, 1), Is.EqualTo(1));
+        Assert.That(maps.Browse(1, -1), Is.Zero);
+        Assert.That(first.Counts.Habitat, Is.EqualTo(1));
+        Assert.That(first.Counts.Crop, Is.Zero);
+        Assert.That(other.Counts.Crop, Is.EqualTo(1));
+        maps.Confirm("A", "CropTree");
+        Assert.That(first.Counts.Crop, Is.Zero);
+        Assert.That(maps.Get(0).Counts.Crop, Is.EqualTo(1));
+        maps.Confirm("A", "");
+        Assert.That(maps.Get(0).Counts.Crop, Is.Zero);
+        Assert.That(maps.Get(0).Counts.Habitat, Is.EqualTo(1));
+        Assert.That(maps.Get(1), Is.SameAs(other));
+    }
+
+    [Test]
+    public void VisibleBufferTreesDoNotProveACompleteRack()
+    {
+        JObject snapshot = RackSessionTests.Snapshot();
+        snapshot["bufferM"] = 12;
+        var maps = new RackMaps(snapshot);
+        Assert.That(maps.Count, Is.EqualTo(1));
+        Assert.That(maps.Browse(0, 1), Is.Zero);
+    }
+
+    [TestCase("R1-99", "CropInterior")]
+    [TestCase("R1-93", "Wolf")]
+    [TestCase("R1-122", "Wolf")]
+    [TestCase("R2-13", "Forked")]
+    public void SuppliedSitkaFormOutranksEveryDesignation(string id, string form)
+    {
+        Assert.That(RackSitkaForms.Pick(id, false, false, form), Is.EqualTo(form));
+        Assert.That(RackSitkaForms.Pick(id, true, false, form), Is.EqualTo(form));
+        Assert.That(RackSitkaForms.Pick(id, false, true, form), Is.EqualTo(form));
+        Assert.That(RackSitkaForms.Pick(id, true, false, null), Is.EqualTo("Habitat"));
+        Assert.Throws<FormatException>(() => RackSitkaForms.Pick(id, true, false, "unknown"));
+    }
+
+    [Test]
+    public void SprayRequiresTwoLockedFramesAndAnUnobstructedWalk()
+    {
+        Assert.That(RackGestures.CanSpray(true, true, true, false, false), Is.True);
+        Assert.That(RackGestures.CanSpray(false, true, true, false, false), Is.False, "focus lost");
+        Assert.That(RackGestures.CanSpray(true, false, true, false, false), Is.False, "UI click");
+        Assert.That(RackGestures.CanSpray(true, true, false, false, false), Is.False, "recapture");
+        Assert.That(RackGestures.CanSpray(true, true, true, true, false), Is.False, "inspection");
+        Assert.That(RackGestures.CanSpray(true, true, true, false, true), Is.False, "Tab or menu");
+        Assert.That(RackGestures.Intent(null, "CropTree", "CropTree", true, false), Is.Null);
+        Assert.That(RackGestures.Intent(null, "CropTree", null, false, true), Is.Empty);
+    }
+}

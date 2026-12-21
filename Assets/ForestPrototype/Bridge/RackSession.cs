@@ -15,8 +15,22 @@ internal sealed class RackSession : IDisposable
     const string RackFlag = "--ccf-bridge-rack";
     static readonly string[] Args = Environment.GetCommandLineArgs();
     public static bool Requested { get; } = Array.Exists(Args, arg => arg == UrlFlag || arg.StartsWith(UrlFlag + "=", StringComparison.Ordinal));
+    readonly string[] arguments;
+    readonly HttpMessageHandler transport;
+
+    public RackSession() : this(Args, null) { }
+
+    // Editor tests exercise the real request and retry path without a listener.
+    internal RackSession(string[] arguments, HttpMessageHandler transport)
+    {
+        this.arguments = arguments;
+        this.transport = transport;
+        ObserveOnly = Array.IndexOf(arguments, "--observe-only") >= 0 ||
+            Array.IndexOf(arguments, "--ccf-walk-kind=intro") >= 0;
+    }
+
     public int Rack { get; private set; }
-    public bool ObserveOnly { get; private set; } = WalkTheStand.ObserveOnly || WalkTheStand.IntroWalk;
+    public bool ObserveOnly { get; private set; }
     public bool Approved { get; private set; }
     public bool CanMark => Ready && !Closing && !ObserveOnly && !Approved && Problem == null;
     public RackCounts Progress { get; private set; }
@@ -74,7 +88,7 @@ internal sealed class RackSession : IDisposable
         string page = null;
         int? rack = null;
         bool kindSeen = false;
-        foreach (string arg in Args)
+        foreach (string arg in arguments)
         {
             if (arg.StartsWith("--ccf-walk-kind", StringComparison.Ordinal))
             {
@@ -100,7 +114,7 @@ internal sealed class RackSession : IDisposable
             !Uri.TryCreate(page, UriKind.Absolute, out Uri uri)) return false;
         ObserveOnly |= !kindSeen;
         Rack = rack.Value;
-        var handler = new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
+        var handler = transport ?? new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
         client = new HttpClient(handler) {
             BaseAddress = uri,
             Timeout = TimeSpan.FromSeconds(5), MaxResponseContentBufferSize = 8 * 1024 * 1024
