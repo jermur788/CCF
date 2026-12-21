@@ -111,6 +111,10 @@ internal sealed record MultiAreaSessionView(string SessionId, int PlanStateRevis
     MultiAreaExperimentInfo Experiment, IReadOnlyList<MultiAreaAreaView> Areas, IReadOnlyList<MultiAreaWorkOrder> Pending,
     MultiAreaApprovedPlan? Approved, IReadOnlyList<MultiAreaWorkEvent> Events, IReadOnlyList<MultiAreaYearRecord> AnnualHistory)
 {
+    // Reconstructed from the genesis recipe, independent of subsequent growth and marks.
+    internal IReadOnlyDictionary<string, string>? StartingForms { get; init; }
+    internal IReadOnlyDictionary<string, string>? TreeSpecies { get; init; }
+
     /// <summary>
     /// The same root's session-only stand records (thinning baselines and growth checkpoints; MULTI-2D-ENGINE-FOUNDATION-V1
     /// R5), or null on a view built without them. Immutable; not part of this record's own JSON shape.

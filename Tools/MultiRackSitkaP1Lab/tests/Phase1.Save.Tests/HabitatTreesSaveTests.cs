@@ -31,11 +31,11 @@ internal static class HabitatTreesSaveTests
     }
 
     /// <summary>The exact Scenario 1 tutorial starter woodland (40 x 40 m, 2 racks, pure Sitka spruce): a Save v3 stand.</summary>
-    private static MultiAreaContinuation Starter()
+    private static MultiAreaContinuation Starter(bool versionTwo = false)
     {
         var recipe = new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion, null, 40, 40, 2, 25,
             1_800, Year0RackClearance.StarterSeed, ForestMakerSpeciesMix.PureSitka, 0, 0);
-        return ForestMakerGenerator.CreateSession(recipe).Session;
+        return ForestMakerGenerator.CreateSession(versionTwo ? ScenarioOneStand.ForFreshStart(recipe) : recipe).Session;
     }
 
     private static string[] LivingIds(MultiAreaContinuation c, int areaIndex) =>
@@ -104,6 +104,54 @@ internal static class HabitatTreesSaveTests
 
     internal static void Register(Func<string> newSlotDir)
     {
+        T.Add("Stand v2: Save v3 preserves the twelve forms and exact sizes at creation and after growth", () =>
+        {
+            var control = Starter(versionTwo: true);
+            control.MarkHabitat(FenceOf(control), "MA-A", "MA-A-0093");
+            var expected = control.Definition.StartingForms!;
+            T.Eq(12, expected.Count, "genesis forms");
+            var live = control;
+            for (int year = 0; year <= 3; year++)
+            {
+                var bytes = FixedBytes(live);
+                var decoded = SaveV3Codec.Decode(bytes);
+                T.Eq(2, decoded.GenesisRecipe!.Recipe.StartingStandVersion!.Value, "version");
+                T.Eq(1, decoded.Envelope.Blocks["genesisRecipe"].BlockVersion, "unchanged block version");
+                var (restored, _, result) = MultiAreaContinuation.RestoreFromV3(decoded);
+                T.True(result.RefusalCode is null, "restored");
+                T.True(control.ReadView().Areas.SelectMany(a => a.Trees).SequenceEqual(
+                    restored.ReadView().Areas.SelectMany(a => a.Trees)), "all tree dimensions match uninterrupted growth");
+                var assessment = restored.ReadMarteloscope();
+                T.True(assessment.Find("MA-A-0093") is { IsHabitatTree: true, IsHabitatCandidate: true }, "protection");
+                foreach (var (id, note) in expected)
+                {
+                    var row = assessment.Find(id);
+                    T.True(row?.DefectNote == note && row.Quality == TimberQualityClass.ClassC, "persistent form " + id);
+                }
+                live = restored;
+                if (year == 3) break;
+                live.Advance(FenceOf(live), false);
+                control.Advance(FenceOf(control), false);
+            }
+        });
+
+        T.Add("Stand v2: unsupported recipe in a signed Save v3 refuses without fallback", () =>
+        {
+            var live = Starter(versionTwo: true);
+            var original = Root(live);
+            string json = Encoding.UTF8.GetString(FixedBytes(live));
+            string body = json[..json.LastIndexOf(",\"checksum\":", StringComparison.Ordinal)];
+            foreach (int invalid in new[] { -1, 0, 1, 3 })
+            {
+                string changed = body.Replace("\"startingStandVersion\":2", "\"startingStandVersion\":" + invalid, StringComparison.Ordinal);
+                string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(changed))).ToLowerInvariant();
+                byte[] bytes = Encoding.UTF8.GetBytes(changed + ",\"checksum\":{\"alg\":\"" +
+                    SaveV3Format.ChecksumAlgorithm + "\",\"value\":\"" + digest + "\"}}");
+                T.Refuses("StartingStandUnsupported", () => SaveV3Codec.Decode(bytes));
+                T.True(ReferenceEquals(original, Root(live)), "live root unchanged");
+            }
+        });
+
         T.Add("HT-1 v3 habitat: Save -> fresh slot store -> RestoreFromV3 brings back every Habitat mark in both racks", () =>
         {
             var session = Starter();

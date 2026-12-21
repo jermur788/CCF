@@ -137,9 +137,13 @@ internal sealed record ForestMakerRecipe(
     /// extraction racks, not an ecological claim. Valid for eligible custom rectangles and
     /// Demo 1 rectangular recipes; <see cref="Demo1RectangularWoodland.CreateRecipe"/> sets it for every new recipe. False on
     /// every existing recipe, including a Demo 1 recipe saved before the opt-in existed, so their canonical bytes, hashes and
-    /// regenerated genesis are unchanged; the canonical key is appended (last) only when true.
+    /// regenerated genesis are unchanged. The canonical key appears only when true.
     /// </summary>
     internal bool ClearExtractionRackCorridors { get; init; }
+
+    // Absent on both historical starter recipes and all other woodlands.
+    internal int? StartingStandVersion { get; init; }
+    private const string StartingStandKey = "startingStandVersion";
 
     // The existing rectangular layout uses whole metres and straight, full-length racks. Never
     // project that layout onto a clipped field or infer an opt-in when restoring an older recipe.
@@ -202,6 +206,8 @@ internal sealed record ForestMakerRecipe(
         }
 
         JayWindstorms?.RequireValid();
+        if (StartingStandVersion is not null && (StartingStandVersion != ScenarioOneStand.Version || !ClearYear0RackCorridor))
+            throw new P1Refusal("StartingStandUnsupported", "only starting stand version 2 on the cleared Scenario 1 starter is supported");
 
         // The opt-in is only valid on the exact tutorial starter (including its seed), never on a preset or custom woodland.
         if (ClearYear0RackCorridor && !Year0RackClearance.AppliesTo(this))
@@ -391,6 +397,8 @@ internal sealed record ForestMakerRecipe(
 
         if (ClearExtractionRackCorridors)
             writer.Bool(ExtractionRackCorridorsKey, true);
+        if (StartingStandVersion is int version)
+            writer.Int(StartingStandKey, version);
 
         writer.EndObject();
     }
@@ -448,6 +456,8 @@ internal sealed record ForestMakerRecipe(
             keyList.Add(BoundaryCellOwnershipKey);
         if (hasExtractionCorridors)
             keyList.Add(ExtractionRackCorridorsKey);
+        bool hasStand = node is JObj stand && stand.Props.Any(pair => pair.Key == StartingStandKey);
+        if (hasStand) keyList.Add(StartingStandKey);
         string[] keys = keyList.ToArray();
         var map = J.Keys(node, "recipe", keys);
         var obj = (JObj)node;
@@ -511,6 +521,8 @@ internal sealed record ForestMakerRecipe(
         if (hasExtractionCorridors && !extractionCorridors)
             throw new P1Refusal("ForestMakerRecipeNotCanonical", "forest-maker recipe bytes are not in canonical form");
 
+        if (hasStand && J.Int(map[StartingStandKey], "recipe.startingStandVersion") != ScenarioOneStand.Version)
+            throw new P1Refusal("StartingStandUnsupported", "unsupported Scenario 1 starting stand version");
         var recipe = new ForestMakerRecipe(
             generatorId,
             (int)generatorVersionRaw,
@@ -530,6 +542,7 @@ internal sealed record ForestMakerRecipe(
             IncludeMatureEdgeBroadleaves = includeMatureEdgeBroadleaves,
             RectangularBoundaryCellOwnership = boundaryCellOwnership,
             ClearExtractionRackCorridors = extractionCorridors,
+            StartingStandVersion = hasStand ? ScenarioOneStand.Version : null,
         };
 
         recipe.RequireValid();

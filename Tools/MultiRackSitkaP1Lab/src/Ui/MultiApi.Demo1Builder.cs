@@ -32,7 +32,7 @@ internal sealed partial class PlayerApi
     // ---- Scenario 1 Replica (free-play copy of the guided Scenario 1 starter stand) ------------------------------------------
     // The exact recipe the guided tutorial posts for its starter woodland (tutorial/lessons/01-reading-releasing.js STARTER,
     // sent on the 'custom' choice as a legacy Forest Maker rectangle): 40 x 40 m, 2 racks, Age 25, 1,800 stems/ha, pure Sitka
-    // spruce, seed 20261130, Money off. Core's CreateSession opts that recipe into the central cleared extraction rack
+    // spruce, seed 20261130, Money off. Core's ForFreshStart selects version 2 and the central cleared extraction rack
     // (Year0RackClearance), so the replica is built by the same code as the tutorial starter and its trees are identical. Only
     // the badge says "Scenario 1 Replica", so the page shows free play instead of the tutorial woodland. The badge is
     // presentation only: the host keeps it for the live session (so a page reload still sees it, GET api/multi/view), and a

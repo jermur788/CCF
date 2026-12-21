@@ -68,6 +68,9 @@ internal sealed record MultiAreaDefinition(string AreaId, string Label, string S
 internal sealed record MultiAreaExperiment(string ExperimentId, string GeneratorId, int GeneratorVersion, long GeneratorSeed,
     IReadOnlyList<MultiAreaDefinition> Areas)
 {
+    // Reconstructed from the genesis recipe, independent of subsequent growth and marks.
+    internal IReadOnlyDictionary<string, string>? StartingForms { get; init; }
+
     /// <summary>Optional disclosure override for non-MA-1 synthetic demos; null keeps <see cref="MultiAreaIdentity.Disclosure"/> byte-identical.</summary>
     internal string? DisclosureOverride { get; init; }
 
