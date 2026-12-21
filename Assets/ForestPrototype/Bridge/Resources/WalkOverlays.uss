@@ -14,7 +14,7 @@
 .field-bottom { bottom: 0; height: 87px; }
 .field-name { font-size: 21px; color: #fff5dc; white-space: nowrap; }
 .field-info { width: 430px; }
-.field-trait { font-size: 13px; color: #e3d7c0; }
+.field-trait { white-space: normal; font-size: 13px; color: #e3d7c0; }
 .field-objective { -unity-font-style: bold; }
 .field-draft { font-size: 13px; color: #e3d7c0; }
 .field-controls { width: 340px; -unity-text-align: middle-right; white-space: normal; }
@@ -25,7 +25,7 @@
     -unity-text-align: middle-center; -unity-font-style: bold;
 }
 .field-button:hover { background-color: #483c2e; }
-.field-colour { width: 141px; height: 59px; margin-right: 7px; padding-left: 26px; }
+.field-colour { width: 147px; height: 59px; margin-right: 7px; padding-left: 26px; }
 .field-colour .field-icon { position: absolute; left: 5px; top: 18px; }
 .field-clear { width: 128px; -unity-text-align: middle-center; color: #e3d7c0; }
 .field-colour.in-hand { border-bottom-width: 4px; background-color: #39332e; }
@@ -90,7 +90,7 @@
 .compact .field-name { font-size: 23px; }
 .compact .field-trait, .compact .field-draft { font-size: 16px; }
 .compact .field-button { font-size: 16px; }
-.compact .field-colour { height: 68px; width: 151px; }
+.compact .field-colour { height: 68px; width: 158px; font-size: 15px; }
 .compact .field-colour .field-icon { top: 22px; }
 .compact .field-controls { width: 382px; font-size: 16px; }
 .compact .field-info { width: 460px; }

@@ -20,7 +20,7 @@ internal readonly struct RackCounts
 
 internal readonly struct RackHudState
 {
-    public readonly int Occupied, Available;
+    public readonly int Occupied, Available, RackCount;
     public readonly bool Marking, Teaching, Complete, Free, InReach, Sending;
     public readonly string Name, Species, Details, Form, Badge, Notice, Spray, LessonTree, LessonMark;
     public readonly RackPage Page;
@@ -28,13 +28,14 @@ internal readonly struct RackHudState
     public readonly RackMapSummary Map;
     public readonly Vector2 Position, Heading;
 
-    public RackHudState(int occupied, int available, bool marking, bool teaching, bool complete,
+    public RackHudState(int occupied, int available, int rackCount, bool marking, bool teaching, bool complete,
         bool free, bool inReach, bool sending, string name, string species, string details, string form,
         string badge, string notice, string spray, string lessonTree, string lessonMark, RackPage page,
         RackCounts progress, RackCounts draft, RackMapSummary map, Vector2 position, Vector2 heading)
     {
         Occupied = occupied;
         Available = available;
+        RackCount = rackCount;
         Marking = marking;
         Teaching = teaching;
         Complete = complete;
@@ -65,6 +66,7 @@ internal sealed class RackLesson
 {
     public string Tree { get; private set; }
     bool folded, explain, how;
+    string previous;
 
     public RackPage Page(bool teaching, bool inspecting, string mark)
     {
@@ -84,17 +86,23 @@ internal sealed class RackLesson
             case RackCommand.Explain: explain = !explain; break;
             case RackCommand.ShowHow: how = true; explain = false; break;
             case RackCommand.Guide: how = explain = false; break;
-            case RackCommand.Retry: Tree = null; how = explain = folded = false; break;
+            case RackCommand.Retry:
+                previous = Tree;
+                Tree = null;
+                how = explain = folded = false;
+                break;
         }
     }
 
     public void Follow(string id, string mark)
     {
+        if (previous != null && id == previous) return;
         if (Tree == null || string.IsNullOrEmpty(mark)) Tree = id;
     }
 
     public void Confirm(string id, string mark)
     {
+        if (previous == id) previous = null;
         if (mark == "CropTree" || Tree == null) Tree = id;
         if (id == Tree && mark == "") how = true;
     }

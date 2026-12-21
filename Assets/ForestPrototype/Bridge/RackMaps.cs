@@ -7,6 +7,7 @@ using UnityEngine;
 internal interface IRackMapSummaryProvider
 {
     int Count { get; }
+    int RackCount { get; }
     RackMapSummary Get(int rack);
     int Browse(int displayed, int direction);
     void Confirm(string id, string mark);
@@ -42,6 +43,7 @@ internal sealed class RackMaps : IRackMapSummaryProvider
     readonly Dictionary<int, RackMapSummary> maps = new();
     readonly int[] order;
     readonly int occupied;
+    public int RackCount { get; }
     public int Count => order.Length;
     public RackMapSummary Get(int rack) => maps[rack];
     public int Browse(int displayed, int direction) =>
@@ -66,6 +68,9 @@ internal sealed class RackMaps : IRackMapSummaryProvider
         var active = Bounds(data["rack"]["bounds"]);
         var stand = Bounds(data["stand"]["bounds"]);
         int count = (int)data["stand"]["rackCount"];
+        if (count < 1 || occupied < 0 || occupied >= count || active.width <= 0 || active.height <= 0)
+            throw new FormatException();
+        RackCount = count;
         var trees = ((JArray)data["trees"]).Where(t => RackStand.Flag(t, "isLiving")).ToArray();
         maps.Add(occupied, new RackMapSummary(occupied, active,
             trees.Where(t => (int)t["rackIndex"] == occupied && !RackStand.Flag(t, "inBuffer")).Select(Crown)));
@@ -74,7 +79,7 @@ internal sealed class RackMaps : IRackMapSummaryProvider
         // stand can be proved from its outer bounds, never from the last visible
         // stem. Custom polygons without explicit summaries stay conservative.
         float width = stand.width / count;
-        bool regular = count > 0 && Math.Abs(active.xMin - stand.xMin - occupied * width) < .002f &&
+        bool regular = Math.Abs(active.xMin - stand.xMin - occupied * width) < .002f &&
             Math.Abs(active.width - width) < .002f && active.yMin == stand.yMin && active.yMax == stand.yMax &&
             data["rack"]["polygon"] is JArray { Count: 4 } polygon && polygon.All(p =>
                 ((float)p["xM"] == active.xMin || (float)p["xM"] == active.xMax) &&

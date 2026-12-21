@@ -27,6 +27,7 @@ public sealed partial class StandaloneSessionMenu
     {
         Application.runInBackground = true;
         bridge = new RackSession();
+        bridge.Diagnostic += message => Debug.Log(message);
         // Load the scenery while Management answers the first requests.
         var preload = RequestWoodland();
         Application.wantsToQuit += RequestReturn;
@@ -60,6 +61,7 @@ public sealed partial class StandaloneSessionMenu
         root.style.backgroundColor = active ? new StyleColor(Color.clear) : new StyleColor(StyleKeyword.Null);
         root.Q<ScrollView>(className: "session-scroll").style.display = active ? DisplayStyle.None : DisplayStyle.Flex;
         if (!active) rackStand?.SuspendInput();
+        if (active && rackHud != null && freePointer) player.enabled = false;
         rackHud?.Show(active);
     }
 
@@ -93,8 +95,7 @@ public sealed partial class StandaloneSessionMenu
         player.enabled = false;
         UnityEngine.Cursor.lockState = CursorLockMode.None;
         UnityEngine.Cursor.visible = true;
-        // A launcher window close has a four-second deadline. Keep notices
-        // open for menu returns, but bound the wait for an external close.
+        // Leave time for native shutdown within the launcher deadline.
         if (windowClose && Time.realtimeSinceStartup - quitStarted > 1.45f)
         {
             Application.wantsToQuit -= RequestReturn;
@@ -141,7 +142,7 @@ public sealed partial class StandaloneSessionMenu
             rows.Add(new[] { "C / H / X", "Crop (blue), Habitat (white), Fell (orange). Aim to mark now. Repeat to clear." });
             rows.Add(new[] { "Left-click", "Spray the selected colour. Press its key away from a tree to put it away." });
             rows.Add(new[] { "Right-click", "Clear the aimed mark. Backspace or U also clears." });
-            rows.Add(new[] { "Draft", "Confirmed marks go to Management. Habitat marks may not survive a saved game reload." });
+            rows.Add(new[] { "Draft", "Confirmed marks go to Management. Habitat marks are session-only and disappear on reload." });
         }
         rows.Add(new[] { "Esc / F10", "Pause with Esc. F10 returns directly to Management." });
         ShowControls(rows, PauseCard);

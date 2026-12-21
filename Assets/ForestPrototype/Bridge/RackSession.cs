@@ -24,10 +24,12 @@ internal sealed class RackSession : IDisposable
     public bool Teaching { get; private set; }
     public event Action<string, string> Confirmed;
     public event Action<string> Notice;
+    public event Action<string> Diagnostic;
     public bool Sending => currentId != null;
     readonly Dictionary<string, string> queue = new();
     readonly Dictionary<string, string> confirmed = new();
     readonly System.Threading.CancellationTokenSource edits = new();
+    readonly System.Threading.CancellationTokenSource reads = new();
     Guid registration;
     string currentId, currentMark;
     Task delivery = Task.CompletedTask;
@@ -41,21 +43,20 @@ internal sealed class RackSession : IDisposable
 
     bool invalidLease;
     bool windowClose;
-    bool acquiring;
     readonly System.Diagnostics.Stopwatch sinceLock = new();
     readonly System.Diagnostics.Stopwatch closingTime = new();
     const string Registration = "This walk is no longer available. Start it again from Management.";
 
     public void BeginClose(bool fromWindow = false)
     {
-        if (Closing && (!fromWindow || windowClose)) return;
+        if (Finished || Closing && (!fromWindow || windowClose)) return;
         windowClose = fromWindow;
         Closing = true;
         closingTime.Restart();
         // Let acquisition return its ID so an immediate close can unlock it.
         // A window close can also interrupt a slow menu submission.
         edits.CancelAfter(fromWindow ? 350 : 1900);
-        if (!acquiring && !Sending) client?.CancelPendingRequests();
+        reads.Cancel();
     }
 
     JObject fence;
@@ -71,8 +72,14 @@ internal sealed class RackSession : IDisposable
     {
         string page = null;
         int? rack = null;
+        bool kindSeen = false;
         foreach (string arg in Args)
         {
+            if (arg.StartsWith("--ccf-walk-kind", StringComparison.Ordinal))
+            {
+                if (kindSeen || arg is not ("--ccf-walk-kind=rack" or "--ccf-walk-kind=intro")) return false;
+                kindSeen = true;
+            }
             if (arg == UrlFlag || arg == RackFlag) return false;
             if (arg.StartsWith(UrlFlag + "=", StringComparison.Ordinal))
             {
@@ -90,6 +97,7 @@ internal sealed class RackSession : IDisposable
         if (page == null || !rack.HasValue || !Regex.IsMatch(page,
             @"\Ahttp://127\.0\.0\.1:[1-9][0-9]{0,4}/s/[0-9a-f]{64}/api/unity-bridge/\z") ||
             !Uri.TryCreate(page, UriKind.Absolute, out Uri uri)) return false;
+        ObserveOnly |= !kindSeen;
         Rack = rack.Value;
         var handler = new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
         client = new HttpClient(handler) {
@@ -110,9 +118,12 @@ internal sealed class RackSession : IDisposable
         }
         // Preserve the rest of the window-close budget for unlock and
         // native Player shutdown, even if Management stops responding.
-        using var deadline = route == "proposals"
-            ? System.Threading.CancellationTokenSource.CreateLinkedTokenSource(edits.Token)
-            : new System.Threading.CancellationTokenSource();
+        // Never interrupt the initial lock before obtaining the ID for unlock.
+        bool acquiring = route == "lock" && lease == null;
+        using var deadline = acquiring || route == "unlock"
+            ? new System.Threading.CancellationTokenSource()
+            : System.Threading.CancellationTokenSource.CreateLinkedTokenSource(
+                route == "proposals" ? edits.Token : reads.Token);
         if (windowClose)
         {
             // A slow frame can consume part of the window-close budget before
@@ -137,7 +148,7 @@ internal sealed class RackSession : IDisposable
             // A rejected renewal is final. A transport exception has no response
             // and is handled separately by RenewUntilClosing.
             if ((int)response.StatusCode == 409 && lease != null &&
-                (route == "lock" || route == "unlock" || route == "proposals"))
+                (route == "lock" || route == "unlock"))
             {
                 invalidLease = true;
                 Problem ??= "Management cancelled the walk or the edit lock expired.";
@@ -165,7 +176,7 @@ internal sealed class RackSession : IDisposable
         }
         catch
         {
-            Problem = Registration;
+            if (!Closing) Problem = Registration;
             throw;
         }
     }
@@ -185,7 +196,7 @@ internal sealed class RackSession : IDisposable
             try
             {
                 await Lock();
-                UnityEngine.Debug.Log("CCF_BRIDGE_RENEWED");
+                Diagnostic?.Invoke("CCF_BRIDGE_RENEWED");
             }
             catch (Exception error) when (Problem == null &&
                 (error is TaskCanceledException || error is HttpRequestException))
@@ -374,11 +385,8 @@ internal sealed class RackSession : IDisposable
             registration = await ReadWalk("opening");
             if (Closing) return;
             progress(14);
-            acquiring = true;
-            try { await Lock(); }
-            finally { acquiring = false; }
+            await Lock();
             if (Closing) return;
-            progress(20);
             if (await ReadWalk("walking") != registration)
             {
                 Problem = Registration;
@@ -412,11 +420,14 @@ internal sealed class RackSession : IDisposable
                 // A late renewal must never race unlock.
                 await renewal;
             }
-
+        }
+        catch (OperationCanceledException) when (Closing)
+        {
+            // Closing during a read needs no connection-loss warning.
         }
         catch (Exception error)
         {
-            UnityEngine.Debug.Log("CCF_BRIDGE_STOP " + error.GetType().Name);
+            Diagnostic?.Invoke("CCF_BRIDGE_STOP " + error.GetType().Name);
             // HTTP and JSON exceptions may contain credentials. Never print them.
             Problem ??= error is JsonException || error is FormatException ? Invalid :
                 "The connection to Management was lost. Check that it is running and reopen the woodland.";
@@ -448,5 +459,6 @@ internal sealed class RackSession : IDisposable
     {
         client?.Dispose();
         edits.Dispose();
+        reads.Dispose();
     }
 }

@@ -158,7 +158,8 @@ internal sealed class RackStand
         stem.mark = RackSession.Mark(item);
         stem.name = Name(stem);
         stem.assessment = !stem.living ? "Standing dead" : item["form"] is JObject traits
-            ? $"{traits["defectNote"]} · Class {traits["timberQualityClass"]} · {traits["crownVigor"]}"
+            ? $"{traits["defectNote"]} · {traits["timberQualityClass"]} · {traits["crownVigor"]}"
+                .Replace("Class", "Class ").Replace("CoDominant", "Co-dominant")
             : "Form not assessed";
         stem.root = new GameObject("Rack stem").transform;
         stem.root.position = new Vector3(Number(item, "xM"), Number(item, "yM"), Number(item, "zM"));
@@ -205,7 +206,7 @@ internal sealed class RackStand
                 spruce.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
             }
         }
-        if (stem.living && stem.mark == "" && !stem.buffer) marks.Warm(stem.root);
+        if (!session.ObserveOnly && stem.living && stem.mark == "" && !stem.buffer) marks.Warm(stem.root);
         Paint(stem, stem.mark);
         if (stems.Count <= 3 || stems.Count % 100 == 0)
             Debug.Log(FormattableString.Invariant($"CCF_RACK_SAMPLE n={stems.Count} {stem.species} position={stem.root.position:F3} height={trunk.height} dbh={trunk.radius * 200} radius={stem.radius}"));
@@ -274,7 +275,7 @@ internal sealed class RackStand
         var stem = byId[id];
         stem.mark = actual;
         maps.Confirm(id, actual);
-        lesson.Confirm(id, actual);
+        if (session.Teaching) lesson.Confirm(id, actual);
         Paint(stem, actual);
         Notify(actual == "" ? "Mark cleared." : Label(actual) + " recorded in the draft.");
     }
@@ -315,6 +316,7 @@ internal sealed class RackStand
         bool left = mouse?.leftButton.wasPressedThisFrame == true;
         bool right = mouse?.rightButton.wasPressedThisFrame == true;
         if (key == null && !left && !right) return;
+        if (target != null && Blocked(target) is string reason) { Notify(reason); return; }
         if (!string.IsNullOrEmpty(key))
         {
             spray = target == null && key == spray ? null : key;
@@ -325,7 +327,6 @@ internal sealed class RackStand
             if (left && spray != null) Notify("Aim at a trunk within 4 m.");
             return;
         }
-        if (Blocked(target) is string reason) { Notify(reason); return; }
         string current = session.Intended(target.id, target.mark);
         var intent = RackGestures.Intent(key, current, spray, left, right);
         if (intent != null) session.Propose(target.id, intent);
@@ -360,11 +361,12 @@ internal sealed class RackStand
         var example = lesson.Tree == null ? null : byId[lesson.Tree];
         string detail = tree == null ? "Aim at a trunk within 4 m" :
             FormattableString.Invariant($"DBH {tree.dbh:F1} cm · Height {tree.height:F1} m");
-        if (tree?.buffer == true) detail += " · Buffer (view only)";
+        if (tree?.buffer == true) detail += " · 25 m buffer (view only)";
+        else if (tree != null && tree.height < RackPaintMarks.MinimumMarkableStem) detail += " · Below 0.8 m";
         if (tree?.fallback == true) detail += " · Stand-in model";
         var pos = view.transform.position;
         var forward = view.transform.forward;
-        hud.Render(new RackHudState(session.Rack, maps.Count, session.CanMark, session.Teaching, session.Complete,
+        hud.Render(new RackHudState(session.Rack, maps.Count, maps.RackCount, session.CanMark, session.Teaching, session.Complete,
             free, reachable, session.Sending, tree?.name, tree == null ? "No tree in reach" : Species(tree),
             detail, tree?.assessment, Label(tree?.mark), Time.unscaledTime < until ? message : null, spray,
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),

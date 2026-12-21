@@ -97,6 +97,12 @@ internal sealed class RackWalkHud : IRackHudView
         location = Text(pager, "");
         next = Action(pager, ">", RackCommand.Next, "field-arrow");
         next.tooltip = "Next rack";
+        // Never flash marking controls before the first state arrives.
+        Visible(selectors, false);
+        Visible(notes, false);
+        Visible(reticle, false);
+        Visible(cue, false);
+        Visible(notice, false);
     }
 
     static void Icon(VisualElement parent, string kind)
@@ -113,7 +119,7 @@ internal sealed class RackWalkHud : IRackHudView
             new Vector2(screenPosition.x, Screen.height - screenPosition.y));
         return top.worldBound.Contains(point) || bottom.worldBound.Contains(point) || map.worldBound.Contains(point) ||
             state.Page != RackPage.Hidden && notes.worldBound.Contains(point) ||
-            state.Notice != null && notice.worldBound.Contains(point);
+            (state.Notice != null || state.Sending) && notice.worldBound.Contains(point);
     }
 
     public void Render(in RackHudState s)
@@ -131,7 +137,8 @@ internal sealed class RackWalkHud : IRackHudView
         species.text = s.Species + (s.Badge == null ? "" : "  ·  " + s.Badge);
         identity.text = s.Name == null ? "" : s.Name + "  ·  " + s.Form;
         detail.text = s.Details;
-        Visible(selectors, s.Marking);
+        bool offer = s.Marking && s.Page != RackPage.Inspect && (s.Name == null || s.InReach);
+        Visible(selectors, offer);
         Visible(reticle, s.Marking);
         bool showCue = s.Page == RackPage.Mark && s.InReach && s.LessonTree == s.Name;
         Visible(cue, showCue);
@@ -142,22 +149,26 @@ internal sealed class RackWalkHud : IRackHudView
             colours[i].EnableInClassList("in-hand", chosen);
             colours[i].EnableInClassList("guide-next", i == 0 && s.Page == RackPage.Mark);
             colours[i].text = "CHX"[i] + "   " + Names[i] + "\n" +
-                (chosen ? "In hand" : i == 0 ? "Blue ring" : i == 1 ? "White triangle" : "Orange slashes");
+                (i == 0 ? "Blue ring" : i == 1 ? "White triangle" : "Orange slashes");
         }
-        var spray = s.Spray == null ? "Pick C, H or X" : "Left spray " + Names[Array.IndexOf(Kinds, s.Spray)];
-        controls.text = (s.Marking ? spray + "     Right clear\n" : "") +
-            (s.Free ? "Tab or click woodland to look" : "Tab   Free cursor") + "     E   Inspect     Esc   Menu";
+        string spray = s.Spray switch {
+            "CropTree" => "Left spray Crop", "HabitatTree" => "Left spray Habitat",
+            "PendingFell" => "Left spray Fell", _ => "Left spray · Pick C, H or X"
+        };
+        controls.text = (offer ? spray + "     Right clear\n" : "") +
+            (s.Free ? "Tab   Resume look" : "Tab   Free cursor") + "     E   Inspect     Esc   Menu";
         Visible(notice, s.Notice != null || s.Sending);
         notice.text = s.Sending ? "Checking with Management…" : s.Notice ?? "";
-        location.text = s.Available == 1 ? $"Rack {s.Map.Rack + 1}" : $"Rack {s.Map.Rack + 1} of {s.Available}";
+        location.text = $"Rack {s.Map.Rack + 1} of {s.RackCount}";
         previous.SetEnabled(s.Available > 1);
         next.SetEnabled(s.Available > 1);
         you.text = s.Map.Rack == s.Occupied ? "You" : $"In Rack {s.Occupied + 1}";
-        scale.style.width = 5 * RackInk.Scale(drawing.contentRect, s.Map.Bounds);
+        if (drawing.contentRect.width > 0)
+            scale.style.width = 5 * RackInk.Scale(drawing.contentRect, s.Map.Bounds);
         counts[0].text = s.Map.Counts.Crop.ToString();
         counts[1].text = s.Map.Counts.Habitat.ToString();
         counts[2].text = s.Map.Counts.Fell.ToString();
-        string key = $"{s.Page}|{s.LessonTree}|{s.LessonMark}|{s.Draft.Crop}|{s.Spray}";
+        string key = $"{s.Page}|{s.LessonTree}|{s.LessonMark}|{s.Draft.Crop}|{s.Free}";
         if (s.Page == RackPage.Inspect) key += $"|{s.Name}|{s.Badge}";
         if (noteKey == key) return;
         noteKey = key;
@@ -196,7 +207,7 @@ internal sealed class RackWalkHud : IRackHudView
         if (s.Page == RackPage.Check)
         {
             Text(notes, "Check your mark", "title", "field-heading");
-            Text(notes, $"The blue ring keeps {s.LessonTree} for timber. Find its ring on this rack’s map.", "field-copy");
+            Text(notes, $"Check the blue ring on the bark of {s.LessonTree}. Find the same ring on its rack map.", "field-copy");
             Text(notes, $"Crop Trees in the draft     {s.Draft.Crop}", "field-result");
             Text(notes, "Nothing has been cut. Look for neighbours crowding its crown. Right-click the trunk to clear its mark.", "field-copy");
             var row = Box(notes, "field-row");
@@ -211,9 +222,12 @@ internal sealed class RackWalkHud : IRackHudView
                 Text(notes, $"{s.LessonTree} is marked {s.LessonMark}. Aim at it and right-click to clear it first.", "field-copy");
             else Text(notes, s.LessonTree == null ? "1    Aim at a living trunk within 4 m." :
                 "1    In your sights    " + s.LessonTree, "field-copy");
+            if (s.Free) Text(notes, "Press Tab to look and mark again.", "field-gold");
             Text(notes, "2    Press C once for a blue ring. Or select Crop and left-click the trunk.", "field-copy");
             Text(notes, "Right-click or press C again to clear the ring.", "field-copy");
-            Action(notes, "Back to the tree guide", RackCommand.Guide, "field-primary");
+            if (s.Page == RackPage.Correct)
+                Action(notes, "Choose another tree", RackCommand.Retry, "field-primary");
+            else Action(notes, "Back to the tree guide", RackCommand.Guide, "field-primary");
         }
         else
         {
