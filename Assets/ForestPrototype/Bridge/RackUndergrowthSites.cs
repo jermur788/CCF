@@ -96,7 +96,7 @@ internal static class RackUndergrowthSites
     internal const float CrownMargin = .15f;
     const float RackEdge = 1.4f;
     const float BankClear = 1.5f;  // The banks reach 1.08 m in from the boundary.
-    const float CellM = .9f, PieceCellM = 1.2f;
+    const float CellM = .65f, PieceCellM = 1.2f;
     // Keep this much of every base under the drawn floor.
     internal const float Cover = .004f;
 
@@ -147,7 +147,9 @@ internal static class RackUndergrowthSites
             // No frond may hang over the worn strip, crowd a base ring or hide a sapling.
             if (track < reach || !Inside(area, x, z, BankClear + reach) ||
                 !Clear(x, z, .75f * reach, .4f, trunks, cuts, relief)) continue;
-            var style = new Vector4(1, Mathf.Lerp(.84f, 1.08f, tone), 0, Mathf.Lerp(-.03f, .07f, dice.Next()));
+            // Ferns are bluer than bracken in the atlas. Warm them to a damp forest green.
+            float warmth = Mathf.Lerp(-.02f, .08f, dice.Next()) + (kind is Kind.FernVase or Kind.FernFan ? .16f : 0);
+            var style = new Vector4(1, Mathf.Lerp(.82f, 1.06f, tone), 0, warmth);
             sites.Add(Seat(relief, kind, x, z, yaw, scale, .5f, style));
         }
         return sites;

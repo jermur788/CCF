@@ -63,3 +63,4 @@ MonoBehaviour:
   stems: {fileID: 2100000, guid: 94350d206e818d2eb9ec5f40b87a5a45, type: 2}
   leaves: {fileID: 2100000, guid: 299583f79b9fb010ea4342d2570ca086, type: 2}
   pieces: {fileID: 2100000, guid: a5bc2df1371a767dabf0d37a1eaf6e67, type: 2}
+  moss: {fileID: 2100000, guid: ccb3e5519a0860f9db34bf9164665b7f, type: 2}

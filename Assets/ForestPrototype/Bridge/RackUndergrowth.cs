@@ -11,9 +11,9 @@ using Site = RackUndergrowthSites.Site;
 public sealed class RackUndergrowth : MonoBehaviour
 {
     // In the order of RackUndergrowthSites.Kind. Plants have a stem and a leaf
-    // submesh; every loose piece uses one shared material.
+    // submesh; the loose pieces share one atlas, with a warmer tint for moss.
     public Mesh[] meshes;
-    public Material stems, leaves, pieces;
+    public Material stems, leaves, pieces, moss;
 
     const float PlantView = 30, PieceView = 13, SmallView = 7;
     const float PlantShadow = 11, PieceShadow = 8;
@@ -156,7 +156,7 @@ public sealed class RackUndergrowth : MonoBehaviour
                 Draw(eye, batch, stems, 0);
                 Draw(eye, batch, leaves, 1);
             }
-            else Draw(eye, batch, pieces, 0);
+            else Draw(eye, batch, batch.kind >= (int)RackUndergrowthSites.Kind.MossBanked ? moss : pieces, 0);
         }
     }
 

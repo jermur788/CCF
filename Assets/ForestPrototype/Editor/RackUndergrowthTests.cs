@@ -276,7 +276,10 @@ public sealed class RackUndergrowthTests
             Assert.That(material.IsKeywordEnabled("_ALPHATEST_ON"), Is.True);
             Assert.That(material.GetFloat("_Cull"), Is.Zero, "two-sided");
         }
-        Assert.That(view.pieces.enableInstancing, Is.True);
-        Assert.That(view.pieces.GetFloat("_SmoothnessTextureChannel"), Is.Zero, "matte map in the metallic alpha");
+        foreach (var material in new[] { view.pieces, view.moss })
+        {
+            Assert.That(material.enableInstancing, Is.True);
+            Assert.That(material.GetFloat("_SmoothnessTextureChannel"), Is.Zero, "matte map in the metallic alpha");
+        }
     }
 }

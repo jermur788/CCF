@@ -54,7 +54,7 @@ Material:
     - _RootMoss: 0
     - _Smoothness: 0.11
     m_Colors:
-    - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
+    - _BaseColor: {r: 0.9, g: 0.78, b: 0.74, a: 1}
     - _TreeData: {r: 1, g: 1, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
