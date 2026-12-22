@@ -322,10 +322,14 @@ internal sealed class RackStand
 
     void Gesture(Keyboard keys, Mouse mouse)
     {
+        if (keys?.uKey.wasPressedThisFrame == true || keys?.backspaceKey.wasPressedThisFrame == true)
+        {
+            session.Undo();
+            return;
+        }
         string key = keys?.cKey.wasPressedThisFrame == true ? "CropTree" :
             keys?.hKey.wasPressedThisFrame == true ? "HabitatTree" :
-            keys?.xKey.wasPressedThisFrame == true ? "PendingFell" :
-            keys?.uKey.wasPressedThisFrame == true || keys?.backspaceKey.wasPressedThisFrame == true ? "" : null;
+            keys?.xKey.wasPressedThisFrame == true ? "PendingFell" : null;
         bool left = mouse?.leftButton.wasPressedThisFrame == true;
         bool right = mouse?.rightButton.wasPressedThisFrame == true;
         if (key == null && !left && !right) return;

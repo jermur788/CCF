@@ -55,7 +55,7 @@ public sealed class RackSessionTests
         public readonly List<string> Calls = new();
         public readonly List<JObject> Proposals = new();
         public readonly JObject Data = Snapshot();
-        public bool EmptyAfterLock, Retry, Stale;
+        public bool EmptyAfterLock, Retry, Stale, RestrictAfterLock, Echo;
         public bool Locked, ValidUnlock;
         public readonly TaskCompletionSource<bool> Release = new();
 
@@ -71,7 +71,7 @@ public sealed class RackSessionTests
                 case "walk":
                     reply = Locked && EmptyAfterLock ? new JObject() : new {
                         walkId = WalkId, state = Locked ? "walking" : "opening", rackIndex = 0,
-                        mode = "mark", walkKind = "rack"
+                        mode = Locked && RestrictAfterLock ? "observe" : "mark", walkKind = "rack"
                     };
                     break;
                 case "lock":
@@ -108,7 +108,7 @@ public sealed class RackSessionTests
                             treeId = item["treeId"], mark = item["mark"], accepted = ok,
                             code = ok ? "Accepted" : "HabitatTreeRetained",
                             // Deliberately differ from the requested colour to catch local inference.
-                            tree = Marks("HabitatTree")
+                            tree = Marks(Echo ? (string)item["mark"] : "HabitatTree")
                         } }
                     };
                     break;
@@ -132,7 +132,12 @@ public sealed class RackSessionTests
     {
         var args = new[] {
             "--ccf-bridge-url=http://127.0.0.1:1/s/" + new string('b', 64) + "/api/unity-bridge/",
-            "--ccf-bridge-rack=0", flag == "intro" ? "--ccf-walk-kind=intro" : "--ccf-walk-kind=rack",
+            "--ccf-bridge-rack=0", flag switch {
+                "intro" or "live-marking" => "--ccf-walk-kind=" + flag,
+                "explicit" => "--ccf-walk-kind=observe",
+                "missing" => "",
+                _ => "--ccf-walk-kind=rack"
+            },
             flag == "observe" ? "--observe-only" : ""
         };
         var session = new RackSession(args, bridge);
@@ -170,6 +175,9 @@ public sealed class RackSessionTests
         Assert.That(bridge.Calls, Is.EqualTo(new[] { "GET walk", "POST lock", "GET walk", "POST unlock" }));
     }
 
+    [TestCase("explicit")]
+    [TestCase("missing")]
+    [TestCase("restricted")]
     [TestCase("intro")]
     [TestCase("observe")]
     [TestCase("snapshot")]
@@ -178,6 +186,7 @@ public sealed class RackSessionTests
     public void ReadOnlyWalkSuppressesLessonAndProposals(string mode)
     {
         var bridge = new Bridge();
+        bridge.RestrictAfterLock = mode == "restricted";
         if (mode == "snapshot") bridge.Data["observeOnly"] = true;
         if (mode == "approved") bridge.Data["workPlanApproved"] = true;
         if (mode == "mode") bridge.Data["walk"]["mode"] = "observe";
@@ -185,11 +194,53 @@ public sealed class RackSessionTests
         Run(bridge, session =>
         {
             offered = session.CanMark || session.Teaching;
+            if (mode is "missing" or "restricted" or "snapshot" or "approved" or "mode")
+                Assert.That(session.ReadOnlyReason, Is.Not.Empty);
+            session.Undo();
             session.Propose("A", "CropTree");
             return Task.CompletedTask;
         }, mode);
         Assert.That(offered, Is.False);
         Assert.That(bridge.Proposals, Is.Empty);
+    }
+
+    [TestCase("unknown")]
+    [TestCase("rack")]
+    public void InvalidOrDuplicateKindStopsBeforeConnecting(string kind)
+    {
+        var bridge = new Bridge();
+        var session = new RackSession(new[] {
+            "--ccf-bridge-url=http://127.0.0.1:1/s/" + new string('b', 64) + "/api/unity-bridge/",
+            "--ccf-bridge-rack=0", "--ccf-walk-kind=" + kind, kind == "rack" ? "--ccf-walk-kind=observe" : ""
+        }, bridge);
+        session.Walk(Plant, _ => { }).GetAwaiter().GetResult();
+        Assert.That(session.Problem, Does.Contain("walk kind"));
+        Assert.That(bridge.Calls, Is.Empty);
+    }
+
+    [TestCase("live-marking")]
+    [TestCase("rack")]
+    public void UndoRestoresConfirmedChangesOnly(string kind)
+    {
+        var bridge = new Bridge { Echo = true };
+        bridge.Release.SetResult(true);
+        Run(bridge, async session =>
+        {
+            Assert.That(session.CanMark, Is.True);
+            session.Propose("A", "CropTree");
+            await WaitFor(() => !session.Sending);
+            session.Propose("A", "");
+            await WaitFor(() => !session.Sending);
+            session.Propose("B", "PendingFell");
+            await WaitFor(() => !session.Sending);
+            for (int i = 0; i < 3; i++)
+            {
+                session.Undo();
+                await WaitFor(() => !session.Sending);
+            }
+        }, kind);
+        Assert.That(bridge.Proposals.Select(p => (string)p["proposals"][0]["mark"]),
+            Is.EqualTo(new[] { "CropTree", "ClearMark", "PendingFell", "CropTree", "ClearMark" }));
     }
 
     [Test]

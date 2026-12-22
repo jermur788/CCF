@@ -25,12 +25,13 @@ internal sealed class RackSession : IDisposable
     {
         this.arguments = arguments;
         this.transport = transport;
-        ObserveOnly = Array.IndexOf(arguments, "--observe-only") >= 0 ||
-            Array.IndexOf(arguments, "--ccf-walk-kind=intro") >= 0;
+        ObserveOnly = Array.Exists(arguments, a => a is "--observe-only" or
+            "--ccf-walk-kind=intro" or "--ccf-walk-kind=observe");
     }
 
     public int Rack { get; private set; }
     public bool ObserveOnly { get; private set; }
+    public string ReadOnlyReason { get; private set; }
     public bool Approved { get; private set; }
     public bool CanMark => Ready && !Closing && !ObserveOnly && !Approved && Problem == null;
     public RackCounts Progress { get; private set; }
@@ -45,6 +46,8 @@ internal sealed class RackSession : IDisposable
     readonly Dictionary<string, string> confirmed = new();
     readonly System.Threading.CancellationTokenSource edits = new();
     readonly System.Threading.CancellationTokenSource reads = new();
+    readonly Stack<(string Id, string Before)> history = new();
+    bool undoing;
     Guid registration;
     string currentId, currentMark;
     Task delivery = Task.CompletedTask;
@@ -92,7 +95,12 @@ internal sealed class RackSession : IDisposable
         {
             if (arg.StartsWith("--ccf-walk-kind", StringComparison.Ordinal))
             {
-                if (kindSeen || arg is not ("--ccf-walk-kind=rack" or "--ccf-walk-kind=intro")) return false;
+                if (kindSeen || arg is not ("--ccf-walk-kind=rack" or "--ccf-walk-kind=live-marking"
+                    or "--ccf-walk-kind=intro" or "--ccf-walk-kind=observe"))
+                {
+                    Problem = "Missing, duplicate or unknown walk kind. Reopen this walk from Management.";
+                    return false;
+                }
                 kindSeen = true;
             }
             if (arg == UrlFlag || arg == RackFlag) return false;
@@ -112,7 +120,9 @@ internal sealed class RackSession : IDisposable
         if (page == null || !rack.HasValue || !Regex.IsMatch(page,
             @"\Ahttp://127\.0\.0\.1:[1-9][0-9]{0,4}/s/[0-9a-f]{64}/api/unity-bridge/\z") ||
             !Uri.TryCreate(page, UriKind.Absolute, out Uri uri)) return false;
-        ObserveOnly |= !kindSeen;
+        if (!kindSeen && !ObserveOnly) Restrict("No walk kind supplied");
+        if (ObserveOnly && Array.Exists(arguments, a => a is "--ccf-walk-kind=rack" or "--ccf-walk-kind=live-marking"))
+            Restrict("Launcher requested observe-only");
         Rack = rack.Value;
         var handler = transport ?? new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
         client = new HttpClient(handler) {
@@ -178,12 +188,29 @@ internal sealed class RackSession : IDisposable
 
     JObject LeaseBody() => new JObject { ["leaseId"] = lease };
 
+    void Restrict(string reason)
+    {
+        ObserveOnly = true;
+        ReadOnlyReason ??= reason;
+    }
+
+    // A client spelling never grants write access. Every handshake must
+    // independently authorise the live rack, including a stale-fence refresh.
+    void CheckMode(JObject walk)
+    {
+        if (ObserveOnly) return;
+        if ((string)walk["mode"] != "mark" || (string)walk["walkKind"] != "rack")
+            Restrict("Management did not authorise live marking");
+        else if (walk.ContainsKey("observeOnly") && RackStand.Flag(walk, "observeOnly"))
+            Restrict("Management requested observe-only");
+    }
+
     async Task<Guid> ReadWalk(string state)
     {
         try
         {
             var walk = await Request("walk");
-            ObserveOnly |= (string)walk["mode"] != "mark" || (string)walk["walkKind"] != "rack";
+            CheckMode(walk);
             if ((string)walk["state"] == state && walk["rackIndex"]?.Type == JTokenType.Integer &&
                 (int)walk["rackIndex"] == Rack && Guid.TryParseExact((string)walk["walkId"], "D", out Guid id) &&
                 id != Guid.Empty) return id;
@@ -284,11 +311,13 @@ internal sealed class RackSession : IDisposable
         if (data["walk"] is JObject walk)
         {
             Check((Guid)walk["walkId"] == registration);
-            ObserveOnly |= (string)walk["mode"] != "mark" || (string)walk["walkKind"] != "rack";
+            CheckMode(walk);
         }
         else Check(ObserveOnly && !data.ContainsKey("walk"));
         Approved = RackStand.Flag(data, "workPlanApproved");
-        ObserveOnly |= Approved || (data.ContainsKey("observeOnly") && RackStand.Flag(data, "observeOnly"));
+        if (Approved) { ObserveOnly = true; ReadOnlyReason = "Work Plan already approved"; }
+        else if (!ObserveOnly && data.ContainsKey("observeOnly") && RackStand.Flag(data, "observeOnly"))
+            Restrict("Management requested observe-only");
         Teaching = !ObserveOnly && data["objective"] is JObject;
         fence = next;
         ReadProgress(data);
@@ -305,13 +334,27 @@ internal sealed class RackSession : IDisposable
         {
             bool changed = refresh && confirmed[pair.Key] != pair.Value;
             confirmed[pair.Key] = pair.Value;
-            if (changed) Refreshed?.Invoke(pair.Key, pair.Value);
+            if (changed)
+            {
+                history.Clear();
+                Refreshed?.Invoke(pair.Key, pair.Value);
+            }
         }
         return data;
     }
 
     public string Intended(string id, string fallback) =>
         queue.TryGetValue(id, out var intent) ? intent : currentId == id ? currentMark : fallback;
+
+    public void Undo()
+    {
+        if (!CanMark) return;
+        if (Sending) { Notice?.Invoke("Wait for Management before undoing."); return; }
+        if (history.Count == 0) { Notice?.Invoke("No change to undo in this walk."); return; }
+        var last = history.Peek();
+        undoing = true;
+        Propose(last.Id, last.Before);
+    }
 
     public void Propose(string id, string mark)
     {
@@ -334,6 +377,7 @@ internal sealed class RackSession : IDisposable
                 currentId = item.Key;
                 currentMark = item.Value;
                 await SendGesture(item.Key, item.Value);
+                undoing = false;
                 currentId = null;
             }
         }
@@ -365,7 +409,7 @@ internal sealed class RackSession : IDisposable
                 // the same walk and reading its authoritative tree state.
                 if (attempt != 0 || Closing) throw new FormatException();
                 await Snapshot(true);
-                if (ObserveOnly || confirmed[id] == intent || queue.ContainsKey(id)) return;
+                if (ObserveOnly || confirmed[id] == intent || queue.ContainsKey(id) || undoing && history.Count == 0) return;
                 continue;
             }
             Check(JToken.DeepEquals(reply["requestId"], body["requestId"]) && reply["results"] is JArray { Count: 1 });
@@ -380,6 +424,9 @@ internal sealed class RackSession : IDisposable
             {
                 string actual = Mark(result["tree"]);
                 ReadProgress(reply);
+                if (undoing && actual == intent) history.Pop();
+                else if (actual != confirmed[id] && confirmed[id] != "ApprovedFell")
+                    history.Push((id, confirmed[id]));
                 confirmed[id] = actual;
                 Confirmed?.Invoke(id, actual);
             }
@@ -394,7 +441,7 @@ internal sealed class RackSession : IDisposable
         {
             if (!Configure())
             {
-                Problem = "Open this rack from the local Management app with its walk link and rack number.";
+                Problem ??= "Open this rack from the local Management app with its walk link and rack number.";
                 return;
             }
             registration = await ReadWalk("opening");
