@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 [DefaultExecutionOrder(100)]
 public sealed class WoodlandFloor : MonoBehaviour
 {
-    const int StepsPerMetre = 3;
+    internal const int StepsPerMetre = 3;
     public Texture2D relief;
     public Mesh[] scatterMeshes;
     public Material scatterMaterial;
@@ -25,7 +25,7 @@ public sealed class WoodlandFloor : MonoBehaviour
     readonly List<HabitatVegetationSite> moss = new List<HabitatVegetationSite>();
     // The rack bridge has no ForestTree objects or gateway of its own.
     readonly List<(Vector3 position, float diameter)> stems = new List<(Vector3, float)>();
-    bool enclosed;
+    internal RackRelief Rack { get; private set; }
     bool refreshCover;
     // The red and green vertex channels hold moss and shade at tree bases.
     Color32[] cover;
@@ -43,11 +43,9 @@ public sealed class WoodlandFloor : MonoBehaviour
         return scatterMeshes[WoodlandScatter.MossMesh(site)].vertexCount;
     }
 
-    public void PlaceStem(Vector3 position, float diameter) => stems.Add((position, diameter));
-
     // Height of the drawn floor at a point, as the moss cushions use it.
     public float SurfaceHeight(float x, float z) =>
-        ground.position.y + ground.lossyScale.y * .5f + Rise(x, z, SignedDistance(x, z));
+        Rack != null ? Rack.Height(x, z) : ground.position.y + ground.lossyScale.y * .5f + Rise(x, z, SignedDistance(x, z));
 
     static WoodlandFloor Create(Transform stand, Transform ground)
     {
@@ -60,10 +58,12 @@ public sealed class WoodlandFloor : MonoBehaviour
 
     // The same floor for a rectangular stand described by its ground box
     // alone, with the banks closed all the way round.
-    public static WoodlandFloor Enclose(Transform ground)
+    internal static WoodlandFloor Enclose(Transform ground, IEnumerable<(Vector3 position, float dbh)> trunks)
     {
         var floor = Create(null, ground);
-        if (floor) floor.enclosed = true;
+        if (!floor) return null;
+        floor.stems.AddRange(trunks);
+        floor.Rack = new RackRelief(ground, floor.stems, floor.relief);
         return floor;
     }
 
@@ -106,7 +106,7 @@ public sealed class WoodlandFloor : MonoBehaviour
             {
                 Vector3 p = site.Position;
                 float distance = SignedDistance(p.x, p.z);
-                p.y = ground.position.y + ground.lossyScale.y * .5f + Rise(p.x, p.z, distance);
+                p.y = Rack != null ? Rack.Height(p.x, p.z) : ground.position.y + ground.lossyScale.y * .5f + Rise(p.x, p.z, distance);
                 float size = scatter.AddMoss(site, p, distance);
                 // Follow the cushion's own orientation, with a shorter lobe on
                 // one side. The site and its clearance still come from habitat.
@@ -208,12 +208,12 @@ public sealed class WoodlandFloor : MonoBehaviour
         // The generated headland is parented to the scenario, unlike the path.
         var pad = headland ? GameObject.Find("Scenario One V2 Headland") : null;
         if (pad) Read(pad.transform);
-        if (enclosed) banks.Enclose(new Vector3(ground.position.x, 0, ground.position.z), ground.lossyScale.x, ground.lossyScale.z);
+        if (Rack != null) banks.Enclose(new Vector3(ground.position.x, 0, ground.position.z), ground.lossyScale.x, ground.lossyScale.z);
 
         var positions = new List<Vector3>();
         var groundMask = new List<Vector2>();
         var indices = new List<int>();
-        scatter = new WoodlandScatter(scatterMeshes, scatterMaterial);
+        scatter = new WoodlandScatter(scatterMeshes, scatterMaterial, Rack);
         AddGrid(ground, positions, groundMask, indices);
         if (forecourt) AddGrid(forecourt, positions, groundMask, indices);
 
@@ -238,7 +238,7 @@ public sealed class WoodlandFloor : MonoBehaviour
 
     float SignedDistance(float x, float z)
     {
-        if (enclosed) return 100; // No track or clearing.
+        if (Rack != null) return Rack.Distance(x, z);
         var p = new Vector2(x, z);
         float nearest = float.MaxValue;
         foreach (Vector2 plank in planks) nearest = Mathf.Min(nearest, (plank - p).sqrMagnitude);
@@ -280,16 +280,19 @@ public sealed class WoodlandFloor : MonoBehaviour
             float x = bottom.x + col / (float)StepsPerMetre;
             float z = bottom.z + row / (float)StepsPerMetre;
             float distance = SignedDistance(x, z);
-            float y = soil + Rise(x, z, distance);
+            float y = Rack != null ? Rack.Vertex(col, row) : soil + Rise(x, z, distance);
             int i = vertices.Count;
             vertices.Add(new Vector3(x, y, z));
-            uv.Add(new Vector2(distance, 0));
+            uv.Add(new Vector2(distance, Rack != null ? 1 : 0));
             if (col == 0 || row == 0) continue;
             int left = i - 1, below = i - cols - 1, diagonal = below - 1;
             triangles.Add(diagonal); triangles.Add(left); triangles.Add(i);
             triangles.Add(diagonal); triangles.Add(i); triangles.Add(below);
             if ((row & 1) == 0 && (col & 1) == 0)
-                scatter.Place(vertices[diagonal], vertices[left], vertices[below], vertices[i], distance);
+            {
+                if (Rack != null) scatter.PlaceLitter(vertices[diagonal]);
+                else scatter.Place(vertices[diagonal], vertices[left], vertices[below], vertices[i], distance);
+            }
         }
     }
 

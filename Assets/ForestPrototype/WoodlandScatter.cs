@@ -8,13 +8,17 @@ internal sealed class WoodlandScatter
 {
     readonly System.Random random = new System.Random(71203);
     readonly Mesh[] meshes;
+    readonly RackRelief rack;
+    bool report;
     readonly List<Matrix4x4>[] all, nearby;
     RenderParams draw;
     Vector3 lastCentre = Vector3.positiveInfinity;
 
-    public WoodlandScatter(Mesh[] meshes, Material material)
+    public WoodlandScatter(Mesh[] meshes, Material material, RackRelief rack)
     {
         this.meshes = meshes;
+        this.rack = rack;
+        report = rack != null && System.Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
         all = new List<Matrix4x4>[meshes.Length];
         nearby = new List<Matrix4x4>[meshes.Length];
         for (int i = 0; i < meshes.Length; i++)
@@ -46,10 +50,60 @@ internal sealed class WoodlandScatter
     {
         int mesh = MossMesh(site);
         float size = site.Size * Mathf.Lerp(.40f, 1.02f, Mathf.SmoothStep(0, 1, verge + .65f));
+        if (rack != null)
+        {
+            Seat(mesh, centre.x, centre.z, site.Angle * Mathf.Rad2Deg, size);
+            return size;
+        }
         centre.y -= size * .008f;
         all[mesh].Add(Matrix4x4.TRS(centre, Quaternion.Euler(0, site.Angle * Mathf.Rad2Deg, 0),
             new Vector3(size, size * .86f, size)));
         return size;
+    }
+
+    // One jittered seed per two grid steps, with drift clusters rather than
+    // equally spaced singles. Leave small pressed sticks between the wheels.
+    public void PlaceLitter(Vector3 origin)
+    {
+        float step = 1f / WoodlandFloor.StepsPerMetre;
+        float x = origin.x + (2 * Unit() - 1) * step;
+        float z = origin.z + (2 * Unit() - 1) * step;
+        float distance = rack.Distance(x, z);
+        float drift = Mathf.PerlinNoise(74 + x * .49f, 19 + z * .49f);
+        float yaw = 360 * Unit();
+        if (distance > -.25f && Unit() < .26f)
+            Seat(random.Next(3), x, z, yaw, .83f + Unit() * .52f);
+
+        if (Unit() > drift + .22f) return;
+        bool branch = distance > -.35f && Unit() < .09f;
+        if (branch) Seat(7, x, z, yaw, .36f + .56f * Unit());
+        int count = branch || drift > .62f ? 5 : 1;
+        for (int i = 0; i < count; i++)
+        {
+            float px = x + (Unit() - .5f) * .63f;
+            float pz = z + (Unit() - .5f) * .63f;
+            float wheel = Mathf.Abs(rack.Distance(px, pz) + .68f);
+            if (wheel < .35f && Unit() < .76f) continue;
+            Seat(3 + random.Next(3), px, pz, yaw + (Unit() - .5f) * 112, .85f + .75f * Unit());
+        }
+    }
+
+    // Sample a secant across the footprint, so a long stick crossing a
+    // triangle edge doesn't continue along the first triangle's slope.
+    void Seat(int mesh, float x, float z, float yaw, float size)
+    {
+        Vector3 half = meshes[mesh].bounds.extents * size;
+        float radius = Mathf.Max(half.x, half.z);
+        float height = rack.Height(x, z);
+        float dx = rack.Height(x + radius, z) - rack.Height(x - radius, z);
+        float dz = rack.Height(x, z + radius) - rack.Height(x, z - radius);
+        var normal = new Vector3(-dx, 2 * radius, -dz).normalized;
+        Quaternion slope = Quaternion.FromToRotation(Vector3.up, normal);
+        bool cushion = mesh >= FirstCushion;
+        float sink = cushion ? .024f : mesh == 7 ? .007f : .001f;
+        var point = new Vector3(x, height - sink * size, z);
+        var scale = new Vector3(size, size * (cushion ? .86f : 1), size);
+        all[mesh].Add(Matrix4x4.TRS(point, slope * Quaternion.Euler(0, yaw, 0), scale));
     }
 
     public void Place(Vector3 origin, Vector3 north, Vector3 east, Vector3 opposite, float verge)
@@ -98,6 +152,11 @@ internal sealed class WoodlandScatter
             const int limit = 500;
             for (int start = 0; start < batch.Count; start += limit)
                 Graphics.RenderMeshInstanced(draw, meshes[i], 0, batch, Mathf.Min(limit, batch.Count - start), start);
+        }
+        if (report)
+        {
+            Debug.Log("CCF_RACK_INSTANCED counts=" + string.Join(",", System.Array.ConvertAll(nearby, group => group.Count)));
+            report = false;
         }
         if (refresh) lastCentre = centre;
     }

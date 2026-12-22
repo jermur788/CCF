@@ -60,7 +60,7 @@ Shader "CCF/Woodland/Forest Floor"
 
             // The grid carries signed track distance in metres. Blend two
             // differently oriented samplings of the four-metre needle bake.
-            void Litter(float2 p, float2 mask, out SurfaceData surface)
+            void Litter(float2 p, float2 mask, bool rack, out SurfaceData surface)
             {
                 half macro = SAMPLE_TEXTURE2D(_Relief, sampler_Relief, p / 20).r;
                 half detail = SAMPLE_TEXTURE2D(_Relief, sampler_Relief, p / 7.7).r;
@@ -68,6 +68,14 @@ Shader "CCF/Woodland/Forest Floor"
                 float2 a = p * .25 + shift;
                 float2 b = float2(-p.y, p.x) * .323 - shift;
                 half blend = smoothstep(.35h, .58h, macro * .65h + detail * .35h);
+                if (rack)
+                {
+                    // Larger fragments of bark read through the finer needles.
+                    // Offset the two bakes independently to avoid a regular seam.
+                    a = p * .183 + shift * 1.65;
+                    b = float2(-p.y, p.x) * .277 - shift;
+                    blend = smoothstep(.40h, .53h, macro * .47h + detail * .53h);
+                }
                 half3 first = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, a).rgb;
                 half3 second = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, b).rgb;
                 half3 needles = lerp(first, second, blend);
@@ -80,12 +88,36 @@ Shader "CCF/Woodland/Forest Floor"
                 normalB.xy = half2(normalB.y, -normalB.x);
 
                 surface = (SurfaceData)0;
-                surface.albedo = lerp(needles * damp * _BaseColor.rgb, soil * half3(1.36,1.22,1.05), worn * .87h);
                 surface.normalTS = normalize(lerp(normalA, normalB, blend));
-                surface.normalTS = normalize(lerp(surface.normalTS, half3(0,0,1), worn * .70h));
+                half compression = worn * .70h;
                 surface.smoothness = (1 - SAMPLE_TEXTURE2D(_Roughness, sampler_BaseMap, a).r) * _Smoothness;
                 surface.occlusion = lerp(.75h,1.0h,saturate(macro * 1.6h));
                 surface.alpha = 1;
+                if (rack)
+                {
+                    half chips = (first.r - second.r) * 1.65h;
+                    half dampness = smoothstep(.32h, .66h, .74h - macro + detail * .4h);
+                    half humus = smoothstep(.32h, .84h, dampness + chips - detail * .32h);
+                    half3 darkEarth = soil * half3(.39h, .38h, .35h);
+                    half3 dry = needles * half3(1.17h, .93h, .71h);
+                    surface.albedo = lerp(dry, darkEarth, humus * .77h) * damp;
+
+                    // Signed distance to the verge in metres. Let needles and
+                    // small flecks of soil cross both sides of each impression.
+                    half rut = 1 - smoothstep(.12h, .49h, abs(mask.x + .68h) + edge * .26h);
+                    half pressed = worn;
+                    half3 brash = lerp(needles, soil * half3(1.22h, 1.04h, .86h), .55h + rut * .39h);
+                    surface.albedo = lerp(surface.albedo, brash * (1 - .52h * rut), pressed);
+                    compression = pressed * (.24h + .44h * rut);
+                    surface.occlusion *= 1 - .21h * humus - .16h * rut;
+                    half fringe = SAMPLE_TEXTURE2D(_Relief, sampler_Relief, p / 2.91).r;
+                    half mat = mask.y * .83h + (fringe - .46h) * .74h + (detail - macro) * .8h;
+                    half moss = max(mat, (dampness + fringe - 1.2h) * 1.46h);
+                    mask.y = saturate(moss - pressed);
+                }
+                else
+                    surface.albedo = lerp(needles * damp * _BaseColor.rgb, soil * half3(1.36,1.22,1.05), worn * .87h);
+                surface.normalTS = normalize(lerp(surface.normalTS, half3(0,0,1), compression));
                 if (mask.y > 0)
                 {
                     // Show individual needles through the moss near the edge
@@ -116,10 +148,11 @@ Shader "CCF/Woodland/Forest Floor"
                         Moss(input.positionWS.xz * 1.15, 1, surface);
                     input.normalWS *= IS_FRONT_VFACE(face, 1, -1);
                 #else
-                    Litter(input.positionWS.xz, float2(input.uv.x, cover.x), surface);
+                    Litter(input.positionWS.xz, float2(input.uv.x, cover.x), input.uv.y > .5, surface);
                     surface.albedo *= 1 - .63h * cover.y * cover.y;
                     surface.occlusion *= 1 - .2h * cover.y;
                 #endif
+                surface.smoothness = clamp(surface.smoothness, .04h, .15h);
                 InputData lighting;
                 InitializeInputData(input, surface.normalTS, lighting);
                 InitializeBakedGIData(input, lighting);

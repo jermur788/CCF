@@ -41,11 +41,10 @@ internal sealed class RackGround
         ground.localScale = new Vector3(size.x, 1, size.y);
         Colliders(area);
         Surround(area);
-        floor = WoodlandFloor.Enclose(ground);
+        floor = WoodlandFloor.Enclose(ground, trunks);
         if (!floor) throw new InvalidOperationException();
         floor.enabled = false;
         floor.GetComponent<MeshRenderer>().material.renderQueue = GroundQueue;
-        foreach (var (position, dbh) in trunks) floor.PlaceStem(position, dbh);
         Moss(area);
         view.farClipPlane = Mathf.Max(view.farClipPlane, FogReach * 1.5f);
         Debug.Log(FormattableString.Invariant($"CCF_RACK_GROUND x={area.xMin:F2}..{area.xMax:F2} z={area.yMin:F2}..{area.yMax:F2}"));
@@ -78,7 +77,7 @@ internal sealed class RackGround
         }
     }
 
-    // Reuse the standalone placement: three cushions in each five-metre cell.
+    // Try three cushions per five-metre cell, keeping the racks clear.
     void Moss(Rect area)
     {
         const int kind = (int)HabitatVisualClass.MossCarpet;
@@ -89,10 +88,11 @@ internal sealed class RackGround
         {
             var p = new Vector3(area.xMin + (cell % columns + .5f + .42f * ScenarioHabitatVisuals.Jitter(cell, kind, plant, 0)) * metres, 0,
                                 area.yMin + (cell / columns + .5f + .42f * ScenarioHabitatVisuals.Jitter(cell, kind, plant, 1)) * metres);
-            if (p.x > area.xMax - 1 || p.z > area.yMax - 1) continue;
+            if (p.x > area.xMax - 1 || p.z > area.yMax - 1 || floor.Rack.Distance(p.x, p.z) < .3f) continue;
             floor.PlaceMoss(new HabitatVegetationSite {
                 CellIndex = cell, Plant = plant, Kind = HabitatVisualClass.MossCarpet, Position = p,
-                Angle = ScenarioHabitatVisuals.Jitter(cell, kind, plant, 2) * Mathf.PI, Size = 1.21f });
+                Angle = ScenarioHabitatVisuals.Jitter(cell, kind, plant, 2) * Mathf.PI,
+                Size = 1.13f + .44f * ScenarioHabitatVisuals.Jitter(cell, kind, plant, 3) });
         }
     }
 
