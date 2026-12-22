@@ -138,7 +138,8 @@ public sealed class RackSessionTests
                 "missing" => "",
                 _ => "--ccf-walk-kind=rack"
             },
-            flag == "observe" ? "--observe-only" : ""
+            flag == "observe" ? "--observe-only" : "",
+            flag is "pocket" or "replicate" ? "--ccf-tutorial-stage=" + flag : ""
         };
         var session = new RackSession(args, bridge);
         Task.Run(async () =>
@@ -177,9 +178,26 @@ public sealed class RackSessionTests
 
     [TestCase("explicit")]
     [TestCase("missing")]
-    [TestCase("restricted")]
     [TestCase("intro")]
     [TestCase("observe")]
+    [TestCase("pocket")]
+    [TestCase("replicate")]
+    public void LiveRegistrationEnablesBothStagesAndSupersedesLegacyLauncherHints(string mode)
+    {
+        var bridge = new Bridge { Echo = true };
+        if (mode is "pocket" or "replicate") bridge.Data.Remove("objective");
+        bridge.Release.SetResult(true);
+        Run(bridge, async session =>
+        {
+            Assert.That(session.CanMark && session.Teaching, Is.True);
+            Assert.That(session.Replicate, Is.EqualTo(mode == "replicate"));
+            session.Propose("A", "CropTree");
+            await WaitFor(() => !session.Sending);
+        }, mode);
+        Assert.That(bridge.Proposals.Count, Is.EqualTo(1));
+    }
+
+    [TestCase("restricted")]
     [TestCase("snapshot")]
     [TestCase("approved")]
     [TestCase("mode")]
@@ -194,8 +212,7 @@ public sealed class RackSessionTests
         Run(bridge, session =>
         {
             offered = session.CanMark || session.Teaching;
-            if (mode is "missing" or "restricted" or "snapshot" or "approved" or "mode")
-                Assert.That(session.ReadOnlyReason, Is.Not.Empty);
+            Assert.That(session.ReadOnlyReason, Is.Not.Empty);
             session.Undo();
             session.Propose("A", "CropTree");
             return Task.CompletedTask;

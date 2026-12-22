@@ -25,10 +25,14 @@ internal sealed class RackSession : IDisposable
     {
         this.arguments = arguments;
         this.transport = transport;
-        ObserveOnly = Array.Exists(arguments, a => a is "--observe-only" or
-            "--ccf-walk-kind=intro" or "--ccf-walk-kind=observe");
+        // Old launcher hints no longer divide the walk into viewing and marking.
+        // Management still owns the lease and must authorise every live walk.
+        Replicate = Array.IndexOf(arguments, "--ccf-tutorial-stage=replicate") >= 0;
+        Guided = Replicate || Array.IndexOf(arguments, "--ccf-tutorial-stage=pocket") >= 0;
     }
 
+    public bool Replicate { get; }
+    readonly bool Guided;
     public int Rack { get; private set; }
     public bool ObserveOnly { get; private set; }
     public string ReadOnlyReason { get; private set; }
@@ -120,9 +124,6 @@ internal sealed class RackSession : IDisposable
         if (page == null || !rack.HasValue || !Regex.IsMatch(page,
             @"\Ahttp://127\.0\.0\.1:[1-9][0-9]{0,4}/s/[0-9a-f]{64}/api/unity-bridge/\z") ||
             !Uri.TryCreate(page, UriKind.Absolute, out Uri uri)) return false;
-        if (!kindSeen && !ObserveOnly) Restrict("No walk kind supplied");
-        if (ObserveOnly && Array.Exists(arguments, a => a is "--ccf-walk-kind=rack" or "--ccf-walk-kind=live-marking"))
-            Restrict("Launcher requested observe-only");
         Rack = rack.Value;
         var handler = transport ?? new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
         client = new HttpClient(handler) {
@@ -318,7 +319,7 @@ internal sealed class RackSession : IDisposable
         if (Approved) { ObserveOnly = true; ReadOnlyReason = "Work Plan already approved"; }
         else if (!ObserveOnly && data.ContainsKey("observeOnly") && RackStand.Flag(data, "observeOnly"))
             Restrict("Management requested observe-only");
-        Teaching = !ObserveOnly && data["objective"] is JObject;
+        Teaching = !ObserveOnly && (Guided || data["objective"] is JObject);
         fence = next;
         ReadProgress(data);
         var marks = new Dictionary<string, string>();

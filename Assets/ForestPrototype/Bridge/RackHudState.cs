@@ -79,7 +79,7 @@ internal readonly struct RackHudState
     public readonly string ReadOnlyReason, Eligibility, Inspection;
     public readonly System.Collections.Generic.IReadOnlyList<RackMapSummary> Summaries;
     public readonly int Occupied, Available, RackCount;
-    public readonly bool Marking, Teaching, Complete, Free, InReach, Sending;
+    public readonly bool Replicate, Marking, Teaching, Complete, Free, InReach, Sending;
     public readonly string Name, Species, Details, Form, Badge, Notice, Spray, LessonTree, LessonMark;
     public readonly RackPage Page;
     public readonly RackCounts Progress, Draft;
@@ -91,9 +91,10 @@ internal readonly struct RackHudState
         string badge, string notice, string spray, string lessonTree, string lessonMark, RackPage page,
         RackCounts progress, RackCounts draft, RackMapSummary map, Vector2 position, Vector2 heading,
         RackDisplay display, System.Collections.Generic.IReadOnlyList<RackMapSummary> summaries,
-        RackStep step, string readOnlyReason, string eligibility, string inspection)
+        RackStep step, bool replicate, string readOnlyReason, string eligibility, string inspection)
     {
         Step = step;
+        Replicate = replicate;
         ReadOnlyReason = readOnlyReason;
         Eligibility = eligibility;
         Inspection = inspection;
@@ -203,9 +204,10 @@ internal static class RackGestures
     public static bool CanSpray(bool focused, bool locked, bool lockedLastFrame, bool inspecting, bool menuKey, bool tabletRaised = false) =>
         !tabletRaised && focused && locked && lockedLastFrame && !inspecting && !menuKey;
 
-    public static string Intent(string key, string current, string spray, bool left, bool right)
+    public static string Equip(string spray, string key) => key == spray ? null : key;
+
+    public static string Intent(string current, string spray, bool left, bool right)
     {
-        if (key != null) return key == current ? "" : key;
         if (right) return current == "" ? null : "";
         return left && spray != null && spray != current ? spray : null;
     }

@@ -306,6 +306,53 @@ public sealed class RackHudTests
         Assert.Throws<FormatException>(() => RackSitkaForms.Pick(id, true, false, "unknown"));
     }
 
+    [TestCase("CropTree")]
+    [TestCase("PendingFell")]
+    [TestCase("HabitatTree")]
+    public void EquipmentIsSeparateFromClickAndStowing(string colour)
+    {
+        var spray = RackGestures.Equip(null, colour);
+        Assert.That(spray, Is.EqualTo(colour));
+        Assert.That(RackGestures.Intent("", spray, false, false), Is.Null);
+        Assert.That(RackGestures.Intent("", spray, true, false), Is.EqualTo(colour));
+        Assert.That(RackGestures.Intent(colour, spray, false, true), Is.Empty);
+        spray = RackGestures.Equip(spray, colour);
+        Assert.That(spray, Is.Null);
+        Assert.That(RackGestures.Intent("", spray, true, false), Is.Null);
+        Assert.That(RackGestures.CanSpray(true, true, true, false, false, true), Is.False);
+    }
+
+    [Test]
+    public void DraftIncludesEarlierMarksAndRetainsCrownRadiusThroughChanges()
+    {
+        var data = RackSessionTests.Snapshot();
+        data["trees"][0]["crownRadiusM"] = 2.75f;
+        data["trees"][0]["zM"] = 30;
+        var maps = new RackMaps(data);
+        var before = maps.Get(0);
+        Assert.That(before.Draft.Single().Id, Is.EqualTo("B"));
+        Assert.That(before.ForwardSign, Is.EqualTo(1));
+        maps.Confirm("A", "PendingFell");
+        maps.Confirm("B", "");
+        var after = maps.Get(0);
+        Assert.That(after.Draft.Single().Mark, Is.EqualTo("PendingFell"));
+        Assert.That(after.Draft.Single().Radius, Is.EqualTo(2.75f));
+        Assert.That(after.ForwardSign, Is.EqualTo(-1));
+        Assert.That(before.Draft.Single().Id, Is.EqualTo("B"));
+        Assert.That(maps.Get(1).Draft.Single().Id, Is.EqualTo("buffer"));
+    }
+
+    [Test]
+    public void CandidateColoursRemainDistinctAsProgressDimsThem()
+    {
+        var crop = RackStand.RingColour(RackStep.Crop, "", default);
+        var habitat = RackStand.RingColour(RackStep.Habitat, "", new RackCounts(1, 0, 2));
+        Assert.That((crop.r, crop.g, crop.b), Is.EqualTo(((byte)245, (byte)213, (byte)122)));
+        Assert.That((habitat.r, habitat.g, habitat.b), Is.EqualTo(((byte)88, (byte)183, (byte)124)));
+        Assert.That(habitat.a, Is.LessThan(crop.a));
+        Assert.That(RackStand.RingColour(RackStep.Review, "HabitatTree", default).a, Is.LessThan(habitat.a));
+    }
+
     [Test]
     public void SprayRequiresTwoLockedFramesAndAnUnobstructedWalk()
     {
@@ -315,7 +362,7 @@ public sealed class RackHudTests
         Assert.That(RackGestures.CanSpray(true, true, false, false, false), Is.False, "recapture");
         Assert.That(RackGestures.CanSpray(true, true, true, true, false), Is.False, "inspection");
         Assert.That(RackGestures.CanSpray(true, true, true, false, true), Is.False, "Tab or menu");
-        Assert.That(RackGestures.Intent(null, "CropTree", "CropTree", true, false), Is.Null);
-        Assert.That(RackGestures.Intent(null, "CropTree", null, false, true), Is.Empty);
+        Assert.That(RackGestures.Intent("CropTree", "CropTree", true, false), Is.Null);
+        Assert.That(RackGestures.Intent("CropTree", null, false, true), Is.Empty);
     }
 }

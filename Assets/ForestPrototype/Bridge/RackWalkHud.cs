@@ -7,7 +7,7 @@ using UnityEngine.UIElements;
 internal sealed class RackWalkHud : IRackHudView
 {
     public event Action<RackCommand> Command;
-    readonly VisualElement layer, top, bottom, notes, map, selectors, reticle, drawing, scale;
+    readonly VisualElement layer, canister, top, bottom, notes, map, selectors, reticle, drawing, scale;
     readonly Label rack, objective, draft, species, identity, detail, controls, notice, location, you;
     readonly VisualElement guide, guideBody, checklist;
     readonly Label guideHeading, guideTitle, guideCopy, guideHint;
@@ -57,6 +57,10 @@ internal sealed class RackWalkHud : IRackHudView
     {
         root.styleSheets.Add(Resources.Load<StyleSheet>("WalkOverlays"));
         layer = Box(root, "rack-hud");
+        canister = Box(layer, "field-can");
+        canister.pickingMode = PickingMode.Ignore;
+        canister.generateVisualContent += ctx => RackCanister.Draw(ctx.painter2D, state.Spray);
+        Visible(canister, false);
         top = Box(layer, "field-row", "field-band", "field-top");
         rack = Text(top, "", "title", "field-name");
         objective = Text(top, "", "field-objective");
@@ -169,7 +173,8 @@ internal sealed class RackWalkHud : IRackHudView
     public void Render(in RackHudState s)
     {
         if (logFrames && !s.Free && s.Page != RackPage.Inspect && Application.isFocused && UnityEngine.Cursor.lockState == CursorLockMode.Locked)
-            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_WALK_FRAME {0} {1}", Time.frameCount, Time.unscaledDeltaTime);
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_WALK_FRAME {0} {1} {2} {3} {4} {5}",
+                Time.frameCount, Time.unscaledDeltaTime, s.Position.x, s.Position.y, s.Heading.x, s.Heading.y);
 
         Visible(tabletBar, s.Raised);
         if (s.Raised)
@@ -189,6 +194,9 @@ internal sealed class RackWalkHud : IRackHudView
         if (state.Map != s.Map || state.Position != s.Position || state.Heading != s.Heading)
             drawing.MarkDirtyRepaint();
         if (state.Spray != s.Spray || state.InReach != s.InReach) reticle.MarkDirtyRepaint();
+        if (state.Spray != s.Spray) canister.MarkDirtyRepaint();
+        Visible(canister, s.Marking && !s.Raised && s.Spray != null);
+        canister.EnableInClassList("can-with-map", s.Hud == FootHud.FieldFrame);
         state = s;
         bool frame = s.Hud == FootHud.FieldFrame;
         bool minimal = s.Hud == FootHud.MinimalSight;
@@ -204,8 +212,9 @@ internal sealed class RackWalkHud : IRackHudView
         sightKeys.text = (s.Marking ? "Left   Spray    Right   Clear    U / Backspace   Undo    ·    " : "") +
             "E   Inspect    T   Tablet    Tab   Cursor    R   HUD    Esc   Return to Management";
         rack.text = $"Rack {s.Occupied + 1}";
-        objective.text = !s.Marking ? "Observe-only walk · Marking unlocks in Walk This Rack" :
-            s.Complete ? "Draft ready   ·   Esc → Return to Management" : "Walk This Rack   ·   Draft only";
+        objective.text = !s.Marking ? "Read only   ·   Check the Work Plan in Management" :
+            s.Complete ? "Draft ready   ·   Esc → Return to Management" :
+            s.Replicate ? "Finish the second half   ·   Draft only" : "Mark trees   ·   Draft only";
         draft.text = s.Marking ? $"DRAFT WORK PLAN     Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
             s.ReadOnlyReason ?? "E   Inspect   ·   T   Tablet";
         species.text = s.Species;
@@ -226,7 +235,7 @@ internal sealed class RackWalkHud : IRackHudView
         }
         string spray = s.Spray switch {
             "CropTree" => "Left spray Crop", "HabitatTree" => "Left spray Habitat",
-            "PendingFell" => "Left spray Fell", _ => "Left spray · Pick C, H or X"
+            "PendingFell" => "Left spray Fell", _ => "C / H / X equip or stow"
         };
         controls.text = (offer ? spray + " · Right clear\n" : "") +
             (s.Free ? "Tab Resume look" : "Tab Free cursor") + " · E Inspect\nT Tablet · R HUD · Esc Return to Management";
@@ -257,7 +266,8 @@ internal sealed class RackWalkHud : IRackHudView
         bool tips = s.TreeTips && s.Teaching && !s.Raised && !inspecting;
         Visible(guide, !inspecting && !tips);
         guide.EnableInClassList("guide-raised", s.Raised);
-        guideHeading.text = s.Marking ? "B    WALK THIS RACK" : $"A    OBSERVE RACK {s.Occupied + 1}";
+        guideHeading.text = !s.Marking ? "READ ONLY" :
+            s.Replicate ? $"FINISH RACK {s.Occupied + 1}" : "YOUR FIRST TREES";
         fold.text = s.Collapsed ? "Show guide" : "Hide";
         Visible(guideBody, !s.Collapsed);
         Visible(treeTips, s.Teaching && !s.Raised && s.Step == RackStep.Crop);
@@ -279,20 +289,26 @@ internal sealed class RackWalkHud : IRackHudView
         (guideTitle.text, guideCopy.text) = s.Step switch {
             RackStep.Explore => ("Walk and look around", "Move with WASD. Turn with the mouse and look along the stems."),
             RackStep.Inspect => ("Inspect a tree", "Aim at a trunk within 4 m. Press E to read its measurements and form."),
-            RackStep.Return => ("Ready to mark?", "Esc → Return to Management. Choose Walk This Rack to start marking."),
-            RackStep.Crop => ("Keep one Crop tree", "Look for a straight stem and full crown. Aim and press C for a blue ring. Right-click to clear."),
-            RackStep.Competitors => ("Release the crown", "Look up. Find two direct canopy competitors crowding your Crop tree. Aim at each trunk and press X for orange slashes."),
-            RackStep.Habitat => ("Retain one Habitat tree", "Choose a tree to keep for habitat. Press H for a white triangle. It stays protected until you clear it."),
-            _ => ("Review your draft", "Press T to check the map and Work Plan if you like. G changes hold and B resizes. Esc → Return to Management.")
+            RackStep.Return => ("Walk complete", "Press Esc to return to Management."),
+            RackStep.Crop => (s.Replicate ? "Choose another Crop Tree" : "Keep a Crop Tree",
+                (s.Replicate ? "Walk past your 2D marks into the second half of the rack. " : "Start with a straight trunk and a full leafy top. ") +
+                "A Crop Tree is one you keep to grow good timber. Press C for blue, then left-click its trunk."),
+            RackStep.Competitors => ("Give it room to grow",
+                "A Competitor is a tree whose branches crowd your Crop Tree and block its light. Look up to find two. Press X for orange, then left-click each trunk to plan to cut it."),
+            RackStep.Habitat => ("Keep a Habitat Tree",
+                "A Habitat Tree gives wildlife food or shelter. Look for holes or big branches. Press H for white, then left-click the trunk to mark it to stay."),
+            _ => (s.Replicate ? "Check both halves" : "Check your first marks",
+                "The marks record what to keep and what to cut. Nothing has been cut yet. Check the Work Plan on your tablet or press Esc to return to Management.")
         };
         if (s.Raised)
         {
             guideTitle.text = "Field tablet guide";
-            guideCopy.text = "Pick a tree on the map to inspect it. Return to aim restores the sighted tree. The Work Plan follows your rack. T lowers the tablet.";
+            guideCopy.text = "Choose Inspect to look at a tree or Work Plan to check the marks in this rack. Lower the tablet with T to spray again.";
         }
         guideHint.text = s.Raised ? "Read only   ·   WASD to walk" : s.Free ? "Tab to resume looking" :
             s.Step == RackStep.Review ? "Draft only   ·   No trees cut" :
-            s.Marking ? "Amber rings suggest nearby stems." : "T   Tablet     ·     Tab   Free cursor";
+            s.Step == RackStep.Habitat ? "Green rings suggest trees to check." :
+            s.Marking ? "Amber rings suggest trees to check." : "Tab   Free cursor";
     }
 
     void Illustration(bool band)
@@ -353,8 +369,8 @@ internal sealed class RackWalkHud : IRackHudView
             else Text(notes, s.LessonTree == null ? "1    Aim at a living trunk within 4 m." :
                 "1    In your sights    " + s.LessonTree, "field-copy");
             if (s.Free) Text(notes, "Press Tab to look and mark again.", "field-gold");
-            Text(notes, "2    Press C once for a blue ring. Or select Crop and left-click the trunk.", "field-copy");
-            Text(notes, "Right-click or press C again to clear the ring.", "field-copy");
+            Text(notes, "2    Press C to hold the blue can. Left-click the trunk to spray a ring.", "field-copy");
+            Text(notes, "Right-click to clear the ring. Press C again to put the can away.", "field-copy");
             if (s.Page == RackPage.Correct)
                 Action(notes, "Choose another tree", RackCommand.Retry, "field-primary");
             else Action(notes, "Back to the tree guide", RackCommand.Guide, "field-primary");

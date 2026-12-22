@@ -65,6 +65,10 @@ internal sealed class RackStand
         var bounds = snapshot["stand"]["bounds"];
         var rack = snapshot["rack"]["bounds"];
         var centre = Centre(rack);
+        var active = maps.Get(session.Rack);
+        bool returning = session.Replicate && active.Draft.Count > 0;
+        var alongRack = Vector3.forward * active.ForwardSign;
+        if (returning) centre -= alongRack * Mathf.Min(3, active.Bounds.height * .2f);
         float width = Number(bounds, "maxXM") - Number(bounds, "minXM");
         float depth = Number(bounds, "maxZM") - Number(bounds, "minZM");
         if (width <= 0 || depth <= 0 || !(snapshot["trees"] is JArray trees)) throw new FormatException();
@@ -114,7 +118,8 @@ internal sealed class RackStand
             best = score;
             nearest = stem;
         }
-        if (nearest != null) player.LookToward(nearest.root.position + Vector3.up * 1.4f);
+        if (returning) player.LookToward(start + alongRack * 4 + Vector3.up * 1.4f);
+        else if (nearest != null) player.LookToward(nearest.root.position + Vector3.up * 1.4f);
         startPosition = start;
         startDirection = view.transform.forward;
         if (!session.ObserveOnly) GuideRings(snapshot, ground);
@@ -187,7 +192,7 @@ internal sealed class RackStand
         {
             var line = rings[index++];
             line.enabled = true;
-            line.startColor = line.endColor = new Color(1f, .68f, .19f, tree.mark == "" ? .8f : .23f);
+            line.startColor = line.endColor = RingColour(step, tree.mark, session.Progress);
             for (int i = 0; i < line.positionCount; i++)
             {
                 float angle = 2 * Mathf.PI * i / line.positionCount;
@@ -197,6 +202,14 @@ internal sealed class RackStand
             }
         }
         while (index < rings.Length) rings[index++].enabled = false;
+    }
+
+    internal static Color32 RingColour(RackStep step, string mark, RackCounts progress)
+    {
+        bool habitat = mark == "HabitatTree" || mark == "" && step == RackStep.Habitat;
+        byte opacity = mark != "" ? (byte)60 :
+            progress.Crop + progress.Habitat + progress.Fell > 0 ? (byte)170 : (byte)220;
+        return habitat ? new Color32(88, 183, 124, opacity) : new Color32(245, 213, 122, opacity);
     }
 
     string Forms(Func<Stem, bool> include)
@@ -391,9 +404,9 @@ internal sealed class RackStand
         {
             switch (command)
             {
-                case RackCommand.Crop: spray = "CropTree"; break;
-                case RackCommand.Habitat: spray = "HabitatTree"; break;
-                case RackCommand.Fell: spray = "PendingFell"; break;
+                case RackCommand.Crop: spray = RackGestures.Equip(spray, "CropTree"); break;
+                case RackCommand.Habitat: spray = RackGestures.Equip(spray, "HabitatTree"); break;
+                case RackCommand.Fell: spray = RackGestures.Equip(spray, "PendingFell"); break;
                 default:
                     if (command == RackCommand.Retry && lesson.Tree != null &&
                         byId[lesson.Tree].mark == "CropTree")
@@ -414,22 +427,22 @@ internal sealed class RackStand
         string key = keys?.cKey.wasPressedThisFrame == true ? "CropTree" :
             keys?.hKey.wasPressedThisFrame == true ? "HabitatTree" :
             keys?.xKey.wasPressedThisFrame == true ? "PendingFell" : null;
+        if (key != null)
+        {
+            spray = RackGestures.Equip(spray, key);
+            return;
+        }
         bool left = mouse?.leftButton.wasPressedThisFrame == true;
         bool right = mouse?.rightButton.wasPressedThisFrame == true;
-        if (key == null && !left && !right) return;
+        if (!left && !right) return;
         if (target != null && Blocked(target) is string reason) { Notify(reason); return; }
-        if (!string.IsNullOrEmpty(key))
-        {
-            spray = target == null && key == spray ? null : key;
-            if (spray == null) Notify("Spray can put away.");
-        }
         if (target == null)
         {
             if (left && spray != null) Notify("Aim at a trunk within 4 m.");
             return;
         }
         string current = session.Intended(target.id, target.mark);
-        var intent = RackGestures.Intent(key, current, spray, left, right);
+        var intent = RackGestures.Intent(current, spray, left, right);
         if (intent != null) session.Propose(target.id, intent);
         else if (right) Notify("No mark to clear.");
         else if (left && spray != null) Notify("Already marked " + Label(spray) + ".");
@@ -492,6 +505,6 @@ internal sealed class RackStand
             detail, tree?.assessment, Label(tree?.mark), Time.unscaledTime < until ? message : null, session.CanMark ? spray : null,
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
             session.Progress, maps.Get(session.Rack).Counts, maps.Get(displayed),
-            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.ReadOnlyReason, eligibility, inspected));
+            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, inspected));
     }
 }

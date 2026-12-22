@@ -18,8 +18,9 @@ internal readonly struct RackCrown
 {
     public readonly string Id, Species, Mark;
     public readonly Vector2 Point;
-    public RackCrown(string id, string species, string mark, Vector2 point) =>
-        (Id, Species, Mark, Point) = (id, species, mark, point);
+    public readonly float Radius;
+    public RackCrown(string id, string species, string mark, Vector2 point, float radius) =>
+        (Id, Species, Mark, Point, Radius) = (id, species, mark, point, radius);
 }
 
 internal sealed class RackMapSummary
@@ -28,12 +29,18 @@ internal sealed class RackMapSummary
     public readonly Rect Bounds;
     public readonly IReadOnlyList<RackCrown> Crowns;
     public readonly RackCounts Counts;
+    public readonly IReadOnlyList<RackCrown> Draft;
+
+    // Face away from the half containing most existing marks. This is only
+    // an arrival bearing. It never limits where a player may walk or paint.
+    public int ForwardSign => Draft.Count(t => t.Point.y > Bounds.center.y) > Draft.Count / 2 ? -1 : 1;
 
     public RackMapSummary(int rack, Rect bounds, IEnumerable<RackCrown> trees)
     {
         Rack = rack;
         Bounds = bounds;
         Crowns = Array.AsReadOnly(trees.ToArray());
+        Draft = Array.AsReadOnly(Crowns.Where(t => t.Mark is "CropTree" or "HabitatTree" or "PendingFell").ToArray());
         Counts = new RackCounts(Crowns.Count(t => t.Mark == "CropTree"),
             Crowns.Count(t => t.Mark == "HabitatTree"), Crowns.Count(t => t.Mark == "PendingFell"));
     }
@@ -58,7 +65,7 @@ internal sealed class RackMaps : IRackMapSummaryProvider
     {
         var old = maps[occupied];
         maps[occupied] = new RackMapSummary(occupied, old.Bounds, old.Crowns.Select(t =>
-            t.Id == id ? new RackCrown(t.Id, t.Species, mark, t.Point) : t));
+            t.Id == id ? new RackCrown(t.Id, t.Species, mark, t.Point, t.Radius) : t));
         Publish();
     }
 
@@ -66,7 +73,9 @@ internal sealed class RackMaps : IRackMapSummaryProvider
         RackStand.Number(data, "minZM"), RackStand.Number(data, "maxXM"), RackStand.Number(data, "maxZM"));
 
     static RackCrown Crown(JToken tree) => new(RackStand.Text(tree, "treeId"), RackStand.Text(tree, "speciesId"),
-        RackSession.Mark(tree), new Vector2(RackStand.Number(tree, "xM"), RackStand.Number(tree, "zM")));
+        RackSession.Mark(tree), new Vector2(RackStand.Number(tree, "xM"), RackStand.Number(tree, "zM")),
+        // Optional neighbouring summaries may omit dimensions.
+        tree["crownRadiusM"] == null ? 0 : RackStand.Number(tree, "crownRadiusM"));
 
     public RackMaps(JObject data)
     {

@@ -73,15 +73,19 @@ internal static class RackInk
         float scale = Scale(area, map.Bounds);
         Vector2 Project(Vector2 point) =>
             area.center + Vector2.Scale(point - map.Bounds.center, new Vector2(scale, -scale));
+        if (scale <= 0) return;
+        var lo = Project(map.Bounds.min);
+        var hi = Project(map.Bounds.max);
+        Stroke(p, new Color32(56, 76, 52, 255), 0, lo, new(lo.x, hi.y), hi, new(hi.x, lo.y));
+        Stroke(p, new Color32(82, 98, 65, 255), 2, lo, new(lo.x, hi.y), hi, new(hi.x, lo.y), lo);
         foreach (var tree in map.Crowns)
         {
             var c = Project(tree.Point);
-            Color tint = tree.Species == "sitka-spruce" ? new Color32(104, 151, 122, 255) :
-                tree.Species == "beech" ? new Color32(201, 168, 92, 255) : new Color32(163, 183, 92, 255);
-            float r = Mathf.Clamp(scale * .55f, 2, 6);
-            Disc(p, c, r, tint);
-            Disc(p, c, r * .6f, Color.Lerp(tint, Cream, .18f));
+            float r = Mathf.Max(1.5f, tree.Radius * scale);
+            Disc(p, c + new Vector2(.17f, .22f) * r, .98f * r, new Color32(11, 34, 24, 130));
         }
+        foreach (var tree in map.Crowns)
+            Crown(p, Project(tree.Point), Mathf.Max(1.5f, tree.Radius * scale), tree.Species);
         if (s.Occupied == map.Rack)
         {
             var c = Project(s.Position);
@@ -97,6 +101,39 @@ internal static class RackInk
             Disc(p, c, 12, Ink);
             Symbol(p, c, tree.Mark, 8);
         }
+    }
+
+    // Spruce has radiating points, oak a lobed edge and beech a rounded canopy.
+    static void Crown(Painter2D p, Vector2 c, float radius, string species)
+    {
+        bool spruce = species == "sitka-spruce";
+        bool oak = species == "sessile-oak";
+        Color shade = spruce ? new Color32(39, 88, 75, 255) :
+            oak ? new Color32(96, 123, 58, 255) : new Color32(151, 110, 53, 255);
+        Color light = spruce ? new Color32(106, 163, 128, 255) :
+            oak ? new Color32(178, 191, 94, 255) : new Color32(218, 172, 92, 255);
+        void Layer(Vector2 centre, float r, Color colour)
+        {
+            if (!spruce && !oak) { Disc(p, centre, r, colour); return; }
+            int lobes = spruce ? 9 : 6;
+            Vector2 Point(int i, float length)
+            {
+                float a = i * Mathf.PI / lobes;
+                return centre + new Vector2(Mathf.Sin(a), -Mathf.Cos(a)) * length;
+            }
+            p.BeginPath();
+            p.MoveTo(Point(0, r * .68f));
+            for (int i = 1; i < lobes * 2; i += 2)
+            {
+                if (oak) p.QuadraticCurveTo(Point(i, r * 1.36f), Point(i + 1, r * .68f));
+                else { p.LineTo(Point(i, r)); p.LineTo(Point(i + 1, r * .68f)); }
+            }
+            p.ClosePath();
+            p.fillColor = colour;
+            p.Fill();
+        }
+        Layer(c, radius, shade);
+        Layer(c - new Vector2(.13f, .16f) * radius, radius * .76f, light);
     }
 
     public static void Portrait(Painter2D p, Rect area, bool band)

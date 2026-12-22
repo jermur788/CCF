@@ -185,8 +185,8 @@ public sealed partial class StandaloneSessionMenu
         };
         if (bridge.CanMark)
         {
-            rows.Add(new[] { "C / H / X", "Crop (blue), Habitat (white), Fell (orange). Aim to mark now. Repeat to clear." });
-            rows.Add(new[] { "Left-click", "Spray the selected colour. Press its key away from a tree to put it away." });
+            rows.Add(new[] { "C / H / X", "Equip Crop (blue), Habitat (white) or Fell (orange). Press the same key to stow." });
+            rows.Add(new[] { "Left-click", "Spray the selected colour on a trunk within 4 m." });
             rows.Add(new[] { "Right-click", "Clear the aimed mark. Backspace or U undoes the last confirmed change." });
             rows.Add(new[] { "Draft", "Confirmed marks go to Management. Habitat marks are session-only and disappear on reload." });
         }

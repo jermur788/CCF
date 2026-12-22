@@ -9,7 +9,11 @@ using UnityEngine.UIElements;
 internal sealed class RackTablet
 {
     readonly RackTabletBody body = new();
-    readonly VisualElement plot;
+    readonly VisualElement plot, content, plan;
+    readonly Label inspectTab, planTab, entries, previous, nextPage, pageNumber;
+    bool showPlan;
+    int page;
+    const int PageSize = 5;
     readonly Label scope, coverage, selection, facts, badge, back, draft;
     RackHudState state;
     RackMapSummary[] visible;
@@ -22,9 +26,10 @@ internal sealed class RackTablet
         var root = body.Root;
         root.AddToClassList("tablet");
         var header = Row(root, "tablet-head");
-        UiKit.Add(header, "Tree Inspector", "title", "tablet-title");
+        inspectTab = UiKit.Add(header, "Inspect", "tablet-action");
+        planTab = UiKit.Add(header, "Work Plan", "tablet-action");
         UiKit.Add(header, "READ ONLY", "tablet-accent");
-        var content = Row(root, "tablet-content");
+        content = Row(root, "tablet-content");
         var map = UiKit.Box("tablet-map");
         content.Add(map);
         var tools = Row(map, "tablet-tools");
@@ -40,6 +45,15 @@ internal sealed class RackTablet
         facts = UiKit.Add(card, "", "title", "tablet-title");
         badge = UiKit.Add(card, "", "tablet-facts");
         back = UiKit.Add(card, "Return to aim", "tablet-action");
+        plan = UiKit.Box("tablet-map");
+        root.Add(plan);
+        UiKit.Add(plan, "Staged marks", "title", "tablet-title");
+        entries = UiKit.Add(plan, "", "tablet-facts");
+        entries.style.flexGrow = 1;
+        var pages = Row(plan, "tablet-tools");
+        previous = UiKit.Add(pages, "Previous", "tablet-action");
+        pageNumber = UiKit.Add(pages, "", "tablet-caption");
+        nextPage = UiKit.Add(pages, "Next", "tablet-action");
         draft = UiKit.Add(root, "", "tablet-plan");
         foreach (var label in root.Query<Label>().ToList()) label.enableRichText = false;
     }
@@ -81,12 +95,22 @@ internal sealed class RackTablet
         state = next;
         body.Present(state.Hold, state.Expanded);
         if (changed) Fit();
+        var staged = state.Summaries.First(m => m.Rack == state.Occupied).Draft;
+        int lastPage = Mathf.Max(0, (staged.Count - 1) / PageSize);
+        page = Mathf.Min(page, lastPage);
         bool complete = state.Available == state.RackCount;
         var mouse = Mouse.current;
         if (Application.isFocused && mouse?.leftButton.wasPressedThisFrame == true)
         {
             var point = body.Hit(mouse.position.ReadValue());
-            if (scope.worldBound.Contains(point) && complete)
+            if (planTab.worldBound.Contains(point)) showPlan = true;
+            else if (inspectTab.worldBound.Contains(point)) showPlan = false;
+            else if (showPlan)
+            {
+                if (page > 0 && previous.worldBound.Contains(point)) page--;
+                if (page < lastPage && nextPage.worldBound.Contains(point)) page++;
+            }
+            else if (scope.worldBound.Contains(point) && complete)
             {
                 whole = !whole;
                 Fit();
@@ -99,6 +123,20 @@ internal sealed class RackTablet
             + $"   ·   {visible.Length} of {state.RackCount}";
         var d = state.Draft;
         draft.text = $"Draft Work Plan   ·   Rack {state.Occupied + 1}\nCrop  {d.Crop}       Habitat  {d.Habitat}       Fell  {d.Fell}";
+        content.style.display = showPlan ? DisplayStyle.None : DisplayStyle.Flex;
+        plan.style.display = showPlan ? DisplayStyle.Flex : DisplayStyle.None;
+        inspectTab.EnableInClassList("tablet-selected", !showPlan);
+        planTab.EnableInClassList("tablet-selected", showPlan);
+        if (showPlan)
+        {
+            entries.text = staged.Count == 0 ? "No marks in this rack yet." :
+                string.Join("\n", staged.Skip(page * PageSize).Take(PageSize).Select(t =>
+                    RackStand.Name(state.Occupied + 1, t.Id) + "   ·   " + RackStand.Label(t.Mark)));
+            previous.style.opacity = page > 0 ? 1 : .4f;
+            nextPage.style.opacity = page < lastPage ? 1 : .4f;
+            pageNumber.text = $"{page + 1} / {lastPage + 1}";
+            return;
+        }
         Inspect();
         plot.MarkDirtyRepaint();
     }
