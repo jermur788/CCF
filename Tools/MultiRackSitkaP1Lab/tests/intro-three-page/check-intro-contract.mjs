@@ -182,9 +182,10 @@ check('intro.js converts paintings with FileReader.readAsDataURL', js.includes('
 
 // ---- assets: exact bytes and pinned hashes ----
 const assets = [
-  // The owner-chosen opening title painting (V2, unchanged) and the owner-approved V3b early-autumn pages 1-3 (sizes and
-  // hashes in Docs/Handoffs/MultiRack-Simulation-20261211/intro-v3b-autumn/BUILD-HANDOFF.md).
-  ['art/ccf-intro-page-0-title-2560x1440.webp', 689346, 'cba3eb764eba3b9b2874ff83e7b8d999c7060992d062de1e35e8987972591b94', 'image/webp'],
+  // The V4e early-autumn opening title painting (replaces the earlier V2 title painting) and the owner-approved V3b
+  // early-autumn pages 1-3 (pages 1-3 sizes and hashes in
+  // Docs/Handoffs/MultiRack-Simulation-20261211/intro-v3b-autumn/BUILD-HANDOFF.md).
+  ['art/ccf-intro-page-0-title-2560x1440.webp', 799962, 'fb6d605f2a3394b0733d525a878efce0760df082e48837d168b8c0be7a016118', 'image/webp'],
   ['art/ccf-intro-page-1-2560x1440.webp', 459434, '4893e4feb95e7f874d2df981b0719aa0dc272ad4b6cfb550f4f5a60b2da47d45', 'image/webp'],
   ['art/ccf-intro-page-2-2560x1440.webp', 465648, 'fbd4ffed8765e378f087fad654a26197fb3b5eae457a0e557ef534e96b809ef3', 'image/webp'],
   ['art/ccf-intro-page-3-2560x1440.webp', 457026, 'c9cb9f3d5039b332885cb17deabc37bd9e6999e7b2cd838619aed4dd8b48dcc5', 'image/webp'],
