@@ -2,7 +2,7 @@
 import { announce, currentFence, readOnlyPost, run } from '../api.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { svg, actionIcon, approvePlanLabel, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { isScenarioTwoWoodland, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -141,7 +141,7 @@ import { isScenarioTwoWoodland, ecoArea, overviewArea, s4Area, whenIdle, rootKey
       el('tbody', null, ...orders.map((order) => {
         const tree = treeIn(order.areaId, order.treeId);
         return el('tr', { 'data-plan-row': order.treeId, 'data-area': order.areaId },
-          el('th', { scope: 'row', class: 'mono plan-tree', title: order.reason },
+          el('th', { scope: 'row', class: 'mono plan-tree', title: orderReasonText(order.reason) },
             el('span', { class: 'plan-fell-icon ' + (approved ? 'wp-approved' : 'wp-pending'), 'data-action-icon': 'ccf-action-fell' },
               useIcon('ccf-action-fell', 16)), treeLabel(order.treeId)),
           el('td', null, speciesLabel(speciesOf(order.treeId))),
@@ -841,7 +841,7 @@ import { isScenarioTwoWoodland, ecoArea, overviewArea, s4Area, whenIdle, rootKey
     return el('ul', { class: 'list orders ' + (approved ? 'approved-orders' : 'pending-orders') }, ...orders.map((order) => el('li', null,
       el('span', { class: 'order-head' }, statePill(approved, 'ccf-action-fell', 'Fell'),
         el('span', { class: 'mono' }, treeLabel(order.treeId))),
-      el('span', { class: 'order-reason' }, order.reason),
+      el('span', { class: 'order-reason' }, orderReasonText(order.reason)),
       fellExecutorRow(),
       fellDispositionRow(order, approved),
       removable ? el('button', { type: 'button', class: 'small', 'data-remove': order.treeId, 'data-area': order.areaId,
@@ -1187,7 +1187,7 @@ import { isScenarioTwoWoodland, ecoArea, overviewArea, s4Area, whenIdle, rootKey
       parts.push(table('Rack changes (before → after)', ['Rack', 'Living trees', 'Basal area (m²/ha)', 'Felled and why'],
         event.areas.map((change) => [areaShort(change.areaId), change.before.livingCount + ' → ' + change.after.livingCount,
           basalAreaChange(change.before.basalAreaM2PerHa, change.after.basalAreaM2PerHa, 2),
-          change.fells.length === 0 ? 'none' : change.fells.map((fell) => treeLabel(fell.treeId) + ' (' + fell.cause + '; ' + fell.reason + ')').join('; ')])));
+          change.fells.length === 0 ? 'none' : change.fells.map((fell) => treeLabel(fell.treeId) + ' (' + fell.cause + '; ' + orderReasonText(fell.reason) + ')').join('; ')])));
       const pruned = state.stage4 ? state.stage4.pruneLog.filter((record) => record.executionKey === event.executionKey) : [];
       if (pruned.length > 0) {
         parts.push(table('Pruned in this Execute (engine record)', ['Tree', 'Species', 'Crown radius (m)', 'Crown base', 'Lifts'],

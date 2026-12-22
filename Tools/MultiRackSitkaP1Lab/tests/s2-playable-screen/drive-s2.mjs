@@ -341,6 +341,10 @@ export async function run(output, width = 1280, height = 720) {
       check(floor === String(Boolean(econ.activeQuote.harvestJob.minimumJobFloorApplied)) && floor === 'true',
         'the Work Plan quote highlights the €2,500 minimum contractor fee');
       check(await noHorizontalScroll(), 'Work Plan open: no horizontal scroll');
+      const planText = await page.locator('#plan-sheet-body').evaluate(n => n.innerText + ' ' +
+        [...n.querySelectorAll('[title]')].map(e => e.getAttribute('title')).join(' '));
+      check(!LEAKS.test(planText) && /Extraction rack 34 m from the west edge/.test(planText),
+        'Work Plan names the rack orders in plain words, no engine tags (' + (planText.match(LEAKS) || ['clean'])[0] + ')');
       await shot('04-staged');
     }
 
@@ -374,6 +378,8 @@ export async function run(output, width = 1280, height = 720) {
       const rows = ledger.economyHistory?.ledger ?? ledger.ledger ?? [];
       check(ok && /Financial Ledger — Year/.test(cardText) && rows.length > 0 && rows.every(r => cardText.includes(r.categoryLabel)),
         'History shows the financial ledger with the server\'s recorded entries (' + rows.length + ')');
+      const detail = await page.locator('#history-drawer').innerText();
+      check(!LEAKS.test(detail), 'History detail: no engine tags (' + (detail.match(LEAKS) || ['clean'])[0] + ')');
       await card.scrollIntoViewIfNeeded().catch(() => {});
       await shot('06-history');
       await click('#history-close');

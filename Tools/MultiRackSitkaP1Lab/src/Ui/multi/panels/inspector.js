@@ -2,7 +2,7 @@
 import { fetchBirchAlderTree, fetchScotsPineTree, readOnlyPost, currentFence } from '../api.js';
 import { el, fill, fixed, label, pair, setIconLabel } from '../dom.js';
 import { topicForSpecies } from '../encyclopedia/discovery.js';
-import { isScenarioTwoWoodland, treeLabel, treeTitle, scopedExtensionSlots, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isHabitatTree, isNativeBroadleafSpecies, pruneStatusOf, rootKey, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
+import { isScenarioTwoWoodland, orderReasonText, treeLabel, treeTitle, scopedExtensionSlots, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isHabitatTree, isNativeBroadleafSpecies, pruneStatusOf, rootKey, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
 import { fieldIcon, fieldTagData } from '../map/map-key.js';
 import { renderTreePortrait } from './tree-portrait.js';
   // ---- Tree inspector, Prune box (species-aware) and Competition ------------------------------------------------------
@@ -29,13 +29,13 @@ import { renderTreePortrait } from './tree-portrait.js';
   function recordedReason(areaId, treeId) {
     const view = state.view;
     const pending = view.pending.find((order) => order.areaId === areaId && order.treeId === treeId);
-    if (pending) return pending.reason + ' (pending order)';
+    if (pending) return orderReasonText(pending.reason) + ' (pending order)';
     const approved = view.approved ? view.approved.orders.find((order) => order.areaId === areaId && order.treeId === treeId) : null;
-    if (approved) return approved.reason + ' (approved order)';
+    if (approved) return orderReasonText(approved.reason) + ' (approved order)';
     for (const event of view.events) {
       for (const change of event.areas) {
         const fell = change.fells.find((record) => record.treeId === treeId);
-        if (fell) return fell.reason + ' (executed Fell, work revision ' + fell.workRevision + ')';
+        if (fell) return orderReasonText(fell.reason) + ' (executed Fell, work revision ' + fell.workRevision + ')';
       }
     }
     return null;

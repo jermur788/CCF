@@ -130,6 +130,14 @@
   // The app around it (Starting Menu, Woodland Builder lock, Encyclopedia) keeps ACTIVE_SCENARIO_SCOPE, and every other
   // woodland, Scenario 1 included, is unchanged.
   export const SCENARIO_TWO_PRESET_ID = 'working-mixed-forest-v1';
+  // A Work Plan order's reason as the player reads it. The engine tags the orders of a cut extraction rack with its own
+  // reserved reason ("Extraction rack v1 at X=34 m (61 stems)"); the screen names the rack in plain words instead. Every
+  // other reason is shown exactly as it was written.
+  const ENGINE_RACK_REASON = /^Extraction rack v1 at X=(-?[0-9.]+(?:E[-+]?[0-9]+)?) m \((\d+) stems\)$/;
+  export function orderReasonText(reason) {
+    const m = typeof reason === 'string' ? ENGINE_RACK_REASON.exec(reason) : null;
+    return m ? 'Extraction rack ' + (Math.round(Number(m[1]) * 10) / 10) + ' m from the west edge' : reason;
+  }
   export function isScenarioTwoWoodland() {
     return Boolean(state.view && state.recipe && state.recipe.presetId === SCENARIO_TWO_PRESET_ID);
   }
