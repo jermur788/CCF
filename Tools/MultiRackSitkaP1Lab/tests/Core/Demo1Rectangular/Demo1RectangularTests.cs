@@ -503,11 +503,15 @@ internal static class Demo1RectangularTests
             CheckOptInRefusal(ForestMakerPresets.PureSitka064, optIn, "ForestMakerPresetMismatch");
         }
 
-        // The extraction-corridor opt-in is refused on the same recipes, and on a CustomSplit recipe without the ownership rule.
+        // The builder now accepts this rectangle with two 20 m racks. Three racks in the same depth
+        // fall below the 14 m minimum and must still fail validation and canonical decoding.
         Func<ForestMakerRecipe, ForestMakerRecipe> corridors = recipe => recipe with { ClearExtractionRackCorridors = true };
+        var eligible = corridors(custom).RequireValid();
+        Check(ForestMakerRecipe.Decode(eligible.CanonicalBytes()).ClearExtractionRackCorridors, "Eligible custom racks round-trip");
+        var tooNarrow = custom with { LaneCount = 3, CustomWoodland = customWoodland with { LaneCount = 3 } };
         foreach (var recipe in new[]
                  {
-                     custom, plain,
+                     tooNarrow, plain,
                      plain with { SpeciesMix = ForestMakerSpeciesMix.PureSitka, OakPercent = 0, BeechPercent = 0 },
                      plain with { SpeciesMix = ForestMakerSpeciesMix.SitkaPlusEdgeBroadleaves, OakPercent = 0, BeechPercent = 0 },
                      ForestMakerPresets.PureSitka064,
