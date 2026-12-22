@@ -753,9 +753,11 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
   }
 
   // ---- Scenario 2: extraction rack orders back into the plan they came from -----------------------------------------------
-  // The ordinary pending/add refuses the rack's reserved reason, so a rack order can only come back through the server's
-  // return routes. Each is one atomic engine change: refused, nothing changes. The server decides which trees may return
-  // (economy.extractionRacks.staged.returnableTrees); the page never works that out.
+  // The server decides which trees may return (economy.extractionRacks.staged.returnableTrees); the page never works that out.
+  // Every Fell add on Scenario 2 goes through the engine's rack-order choke point, so a returnable tree sent through the
+  // ordinary pending/add also goes back into the rack. These calls use the return route directly for a clearer message. A
+  // tree comes back with the felling destination it had when it was taken out while the server remembers it (this session;
+  // the Put back note says beforehand when it does not); Z names the destination it recorded itself.
   const RACK_RETURN_ORDERS_PATH = 'api/multi/extraction-rack/return-orders';
   const RACK_RETURN_TO_DRAFT_PATH = 'api/multi/extraction-rack/return-to-draft';
   function stagedRack() {
@@ -777,39 +779,54 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     const one = items.length === 1 ? items[0] : null;
     const what = (asUndo ? 'Undo: put ' : 'Put ') + (one ? treeLabel(one.treeId) : items.length + ' trees') + ' back in the extraction rack';
     let done = false;
-    await run(RACK_RETURN_ORDERS_PATH, { fence: currentFence(), orders: items.map((i) => ({ areaId: i.areaId, treeId: i.treeId,
-      disposition: i.disposition || 'SellAndExtract', removeCropMark: Boolean(i.uncrop) })) }, what, (payload) => {
+    // No destination named: the server gives back the one the order had when it was taken out (or Sell & Extract, unknown).
+    const orders = items.map((i) => Object.assign({ areaId: i.areaId, treeId: i.treeId, removeCropMark: Boolean(i.uncrop) },
+      i.disposition ? { disposition: i.disposition } : {}));
+    await run(RACK_RETURN_ORDERS_PATH, { fence: currentFence(), orders }, what, (payload) => {
       done = true;
-      const kept = one && one.disposition && one.disposition !== 'SellAndExtract' ? ' with its felling choice (' + (one.dispositionLabel || one.disposition) + ')' : '';
       const subject = one ? treeLabel(one.treeId) + (one.uncrop ? ' is no longer a Crop Tree and' : '') + ' is' : items.length + ' trees are';
-      announce((asUndo ? 'Undone: ' : 'Done: ') + subject + ' back in the extraction rack as pending' + kept + '.' + rackStateWords(payload) +
-        ' Nothing has been cut.');
+      announce((asUndo ? 'Undone: ' : 'Done: ') + subject + ' back in the extraction rack as pending' + returnedChoiceWords(items) + '.' +
+        rackStateWords(payload) + ' Nothing has been cut.');
     }, 'plan-heading');
     return done;
+  }
+  // The felling destinations the server now holds for returned trees, in words.
+  export function returnedChoiceWords(items) {
+    const shown = items.map((i) => stemDispositionInfo(i.areaId, i.treeId));
+    if (shown.length === 1) return ', felling choice ' + shown[0].label;
+    const counts = new Map();
+    for (const s of shown) counts.set(s.label, (counts.get(s.label) || 0) + 1);
+    return ' (felling choices: ' + [...counts].map(([name, n]) => n + ' ' + name).join(', ') + ')';
   }
   // The partial-rack note's button: every tree the server says can go straight back.
   export function putBackRackTrees() {
     const staged = stagedRack();
     if (!staged || !Array.isArray(staged.returnableTrees) || staged.returnableTrees.length === 0) return Promise.resolve(false);
     if (state.busy || refusedByLock('Put trees back in the extraction rack')) return Promise.resolve(false);
+    // No destination is sent: each tree gets the one it had when it was taken out (the note says beforehand when unknown).
     return returnRackOrders(staged.returnableTrees.map((t) => ({ areaId: t.areaId, treeId: t.treeId })), false);
   }
 
   // asUndo (Z): the announcement says the add was undone. Only a PENDING order is ever removed this way (main.js checks).
   // Scenario 2: removing one order of the staged extraction rack is recorded for Z with its felling choice, so the order can
   // go back into the rack (commands above); the removal itself turns the rest into ordinary thinning, and the player hears so.
+  // The last order of a staged rack is different: once it is out there is no rack in the plan to return it to (the engine
+  // keeps its rack reason only for a staged rack), so no undo is offered and the player is told to choose the position again.
   export function removePending(areaId, treeId, asUndo) {
     if (!areaId || !treeId || state.batch) return Promise.resolve();
     const order = !asUndo && state.view ? (state.view.pending || []).find((o) => o.areaId === areaId && o.treeId === treeId) : null;
     const rack = order && isRackOrderReason(order.reason) ? order : null;
     const shown = rack ? stemDispositionInfo(areaId, treeId) : null;
     const disposition = shown && shown.disposition !== 'SellAndExtract' ? shown.disposition : null;
+    const last = Boolean(rack) && (state.view.pending || []).filter((o) => o.reason === rack.reason).length === 1;
     return run('api/multi/pending/remove', { fence: currentFence(), areaId, treeId }, 'Remove ' + treeLabel(treeId) + ' from the Work Plan',
       () => {
-        if (rack) recordMarkUndo({ kind: 'rack-order-out', areaId, treeId, treeIds: [treeId], reason: rack.reason, disposition, dispositionLabel: disposition ? shown.label : null });
+        if (rack && !last) recordMarkUndo({ kind: 'rack-order-out', areaId, treeId, treeIds: [treeId], reason: rack.reason, disposition, dispositionLabel: disposition ? shown.label : null });
         announce(asUndo ? 'Undone: ' + treeLabel(treeId) + ' taken back out of the Fell Plan (it was still pending).'
-          : 'Done: ' + label('MultiRemoveFromPlan') + ' (' + treeLabel(treeId) + ').' + (rack
-            ? ' It was part of the extraction rack, so the rest now counts as ordinary thinning. Press Z to put it back.' : ''));
+          : 'Done: ' + label('MultiRemoveFromPlan') + ' (' + treeLabel(treeId) + ').' + (last
+            ? ' It was the last tree of the extraction rack, so no extraction rack is in your Work Plan now and this cannot be undone. ' +
+              'To cut the rack, choose its position again under Cut New Extraction Rack.'
+            : rack ? ' It was part of the extraction rack, so the rest now counts as ordinary thinning. Press Z to put it back.' : ''));
       }, 'plan-heading');
   }
 
@@ -921,7 +938,11 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     if (!areaId || !treeId || !disposition || !state.view || state.batch || state.queueRunning) return;
     run('api/multi/economy/disposition', { fence: currentFence(), areaId, treeId, disposition },
       'Set felling disposition for ' + treeLabel(treeId) + ' to ' + disposition,
-      () => announce('Updated felling disposition for ' + treeLabel(treeId) + '. Fresh server quote loaded.'),
+      () => {
+        // A choice set by the player ends the after-Load note and Approve question (dialogs/saves.js choicesResetByLoad).
+        state.choicesResetByLoad = null;
+        announce('Updated felling disposition for ' + treeLabel(treeId) + '. Fresh server quote loaded.');
+      },
       'plan-heading');
   }
 

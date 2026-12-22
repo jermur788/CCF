@@ -501,6 +501,7 @@
     // undone first, newest first).
     if (entry.kind === 'rack-order-out') {
       if (f.approved) return { skip: 'approved' };
+      if (f.rackStaged === false) return { skip: 'rack-gone' };
       if (typeof f.crop !== 'boolean') return { skip: 'tree-not-shown' };
       if (f.crop || f.habitat) return { skip: 'changed-since' };
       if ((Array.isArray(f.pendingIds) ? f.pendingIds : []).includes(entry.treeId)) return { skip: 'already-pending' };

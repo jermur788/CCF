@@ -163,10 +163,24 @@ function stagedNote(racks) {
     if (back > 0) {
       note.append(el('p', { class: 'rack-cut-actions' }, el('button', { type: 'button', id: 'rack-cut-put-back', class: 'secondary small',
         'data-rack-cut-put-back': String(back) }, back === 1 ? 'Put the removed tree back' : 'Put the ' + back + ' removed trees back')));
+      // Said before the click: a tree whose earlier felling choice the server does not know (after a load or a restart) comes
+      // back as Sell & Extract; the others come back with the choice they had.
+      const unknown = staged.returnableTrees.filter((t) => !t.knownDisposition).length;
+      note.append(el('p', { class: 'small-note', 'data-rack-cut-put-back-choices': String(unknown) }, unknown === 0
+        ? (back === 1 ? 'It comes back with the felling choice it had.' : 'They come back with the felling choices they had.')
+        : (unknown === back ? (back === 1 ? 'It comes back' : 'They come back') : unknown + ' of them come back') +
+          ' as Sell & Extract: their earlier felling choice is not known here (saves do not keep it). You can change it in the Work Plan afterwards.'));
     }
-    if (missing > back) {
-      note.append(el('p', { class: 'small-note', 'data-rack-cut-held': String(missing - back) }, (missing - back === 1 ? 'One removed tree is' : (missing - back) + ' removed trees are') +
-        ' now kept as a Crop or Habitat Tree. Remove that mark first if you want the whole rack again.'));
+    // Only trees the server reports as now kept as a Crop or Habitat Tree are named as kept.
+    const held = Array.isArray(staged.heldTrees) ? staged.heldTrees : [];
+    if (held.length > 0) {
+      note.append(el('p', { class: 'small-note', 'data-rack-cut-held': String(held.length) }, held.map((t) => treeLabel(t.treeId) + ' is now kept as a ' +
+        (t.mark === 'HabitatTree' ? 'Habitat Tree' : 'Crop Tree')).join('; ') + '. Remove that mark first if you want the whole rack again.'));
+    }
+    const other = missing - back - held.length;
+    if (other > 0) {
+      note.append(el('p', { class: 'small-note', 'data-rack-cut-other': String(other) }, (other === 1 ? 'One removed tree has' : other + ' removed trees have') +
+        ' other work in the Work Plan now, so ' + (other === 1 ? 'it cannot' : 'they cannot') + ' go straight back.'));
     }
     return note;
   }

@@ -5,6 +5,8 @@
 //   preview   the strip the player is looking at in Cut New Extraction Rack, with the trees it would remove
 //             (api/multi/extraction-rack/options).
 // Every rectangle edge and every tree comes from those payloads. The colours, lifts and the rut gauge are display choices.
+// The diagnostics report (management.extractionRacks) lists only strips whose mesh was built, with the bounds read back from
+// that mesh's own vertices in world metres (ctx.drapedBoundsM), so a strip drawn in the wrong place cannot report the right one.
 import { Color } from '../vendor/three.module.min.js';
 
 // Same palette as the Demo 1 cleared rack strip (surround.js SURROUND_RACK_STRIP): compacted needles and earth with ruts.
@@ -57,29 +59,34 @@ export function createExtractionRackOverlay() {
     const racks = ctx.frame && ctx.frame.extractionRacks ? ctx.frame.extractionRacks : null;
     const report = { executed: [], staged: null, preview: null, previewRings: [] };
     if (racks && typeof ctx.addDrapedRects === 'function') {
-      const cut = [];
-      const cutRacks = [];
+      // What was drawn, from the mesh itself; null when the mesh was not built or cannot be read back.
+      const drawnBounds = (mesh) => (mesh && typeof ctx.drapedBoundsM === 'function' ? ctx.drapedBoundsM(mesh) : null);
+      // One mesh per cut rack (its floor and two wheel ruts either side of the strip's own centre line), so each rack's
+      // drawn bounds are its own.
       for (const rack of (racks.executed || []).filter(finiteRect)) {
-        cut.push(rectOf(rack, CUT.floor, CUT.floorAlpha, CUT.liftM));
-        // Two wheel ruts either side of the strip's own centre line.
+        const cut = [rectOf(rack, CUT.floor, CUT.floorAlpha, CUT.liftM)];
         const centre = Number.isFinite(rack.centreXM) ? rack.centreXM : (rack.westXM + rack.eastXM) / 2;
         for (const side of [-1, 1]) {
           const mid = centre + side * CUT.rutHalfGaugeM;
           cut.push({ x0: mid - CUT.rutWidthM / 2, x1: mid + CUT.rutWidthM / 2, z0: rack.southZM, z1: rack.northZM,
             rgba: rgba(CUT.rut, CUT.rutAlpha), liftM: CUT.rutLiftM });
         }
-        cutRacks.push({ westXM: rack.westXM, eastXM: rack.eastXM, southZM: rack.southZM, northZM: rack.northZM });
+        const m = ctx.addDrapedRects(cut, EXTRACTION_RACK_MESH_NAMES.cut, 2);
+        const bounds = drawnBounds(m);
+        if (m) meshes.push(m);
+        if (bounds) { report.executed.push(bounds); drawn.cut += 1; }
       }
-      // The report lists only what was drawn: a strip whose mesh was not built is not reported as on screen.
-      const cutMesh = cut.length ? ctx.addDrapedRects(cut, EXTRACTION_RACK_MESH_NAMES.cut, 2) : null;
-      if (cutMesh) { meshes.push(cutMesh); report.executed = cutRacks; drawn.cut = cutRacks.length; }
       if (finiteRect(racks.staged)) {
         const m = ctx.addDrapedRects([rectOf(racks.staged, STAGED.colour, STAGED.alpha, STAGED.liftM)], EXTRACTION_RACK_MESH_NAMES.staged, 3);
-        if (m) { meshes.push(m); drawn.staged = 1; report.staged = { westXM: racks.staged.westXM, eastXM: racks.staged.eastXM, southZM: racks.staged.southZM, northZM: racks.staged.northZM }; }
+        const bounds = drawnBounds(m);
+        if (m) meshes.push(m);
+        if (bounds) { drawn.staged = 1; report.staged = bounds; }
       }
       if (finiteRect(racks.preview)) {
         const m = ctx.addDrapedRects([rectOf(racks.preview, PREVIEW.colour, PREVIEW.alpha, PREVIEW.liftM)], EXTRACTION_RACK_MESH_NAMES.preview, 3);
-        if (m) { meshes.push(m); drawn.preview = 1; report.preview = { westXM: racks.preview.westXM, eastXM: racks.preview.eastXM, southZM: racks.preview.southZM, northZM: racks.preview.northZM }; }
+        const bounds = drawnBounds(m);
+        if (m) meshes.push(m);
+        if (bounds) { drawn.preview = 1; report.preview = bounds; }
       }
     }
     // The previewed trees: the same compact solid removal ring the Extend Treatment preview uses for a staged removal.

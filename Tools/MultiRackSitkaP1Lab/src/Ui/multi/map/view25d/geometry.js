@@ -8671,7 +8671,22 @@ export function buildStandScene(frame, primitives) {
     if (mesh) mesh.raycast = noRaycast;
     return mesh;
   };
-  overlays.sync({ frame, primitives, anchors: overlayAnchors, snagAnchors: overlaySnagAnchors, addOverhead, addDrapedRects, management: mg });
+  // The world-metre bounds of a built draped mesh, read back from its own vertex positions (x is world x; scene z converts
+  // back to world z). Overlays report what was actually drawn with it, never the rectangle they asked for.
+  const drapedBoundsM = (mesh) => {
+    const pos = mesh && mesh.geometry && typeof mesh.geometry.getAttribute === 'function' ? mesh.geometry.getAttribute('position') : null;
+    if (!pos || pos.count === 0) return null;
+    let westXM = Infinity, eastXM = -Infinity, southZM = Infinity, northZM = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = worldZFromSceneZ(pos.getZ(i));
+      if (x < westXM) westXM = x;
+      if (x > eastXM) eastXM = x;
+      if (z < southZM) southZM = z;
+      if (z > northZM) northZM = z;
+    }
+    return { westXM, eastXM, southZM, northZM };
+  };
+  overlays.sync({ frame, primitives, anchors: overlayAnchors, snagAnchors: overlaySnagAnchors, addOverhead, addDrapedRects, drapedBoundsM, management: mg });
   addOverhead(primitives.geometries.unitHalo, primitives.materials.cropHaloTop, cropHalos, 'crop-halo', 31);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);

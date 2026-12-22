@@ -7,7 +7,7 @@ import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
 import { returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, returnRackOrders, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
-import { CHOICES_RESET_BY_LOAD_TEXT, askLoad, askRecover, choicesResetByLoad, jsonCall, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
+import { CHOICES_RESET_BY_LOAD_TEXT, askLoad, askRecover, choicesResetByLoad, endChoicesResetByLoad, jsonCall, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
 import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openDemo1Builder, openWoodlandDialog } from './dialogs/woodland.js';
 import { closeExplain, el, explainTriggerNode, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural, svg } from './dom.js';
@@ -31,7 +31,7 @@ import { ensureBundledFonts } from './intro/intro.js';
 import { openingReadSettled } from './intro/intro.js';
 import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, saveSetting } from './store.js';
-import { whenIdle, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
+import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
   const mapRenderer = assertMapRenderer(createView25dRenderer());
   let standViewStarted = false;
@@ -2948,7 +2948,8 @@ import { whenIdle, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, 
     badge.setAttribute('aria-label', plural(items.length, 'woodland alert', 'woodland alerts') + (alertToastOpen ? ' (shown; click to hide)' : ' (click to show)'));
   }
 
-  // Money on, after a Load: the Work Plan says the felling choices are back at Sell & Extract until the player approves.
+  // Scenario 2, after a Load: the Work Plan says the felling choices are back at Sell & Extract, while that is still true and
+  // until the player reviews or changes a choice or approves (dialogs/saves.js choicesResetByLoad).
   function renderChoicesReset() {
     const box = byId('plan-choices-reset');
     if (!box) return;
@@ -2957,12 +2958,22 @@ import { whenIdle, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, 
     box.textContent = on ? CHOICES_RESET_BY_LOAD_TEXT : '';
   }
   // Approve. After such a Load it first asks once, on the safe button, whether to approve every felling job as Sell & Extract;
-  // "Review choices first" opens the pending orders so each choice can be set again. Everywhere else it approves at once.
+  // "Review choices first" ends the question and the note for that Load and opens the pending orders so each choice can be
+  // set again. The answer is checked against the server again before approving: if the plan changed meanwhile, nothing is
+  // approved. Everywhere else it approves at once.
   async function approveFromPlan() {
     if (choicesResetByLoad()) {
+      const asked = rootKey();
       const go = await askToConfirm({ title: 'Approve with every felling job as Sell & Extract?', text: CHOICES_RESET_BY_LOAD_TEXT,
         confirm: 'Approve as shown', cancel: 'Review choices first' });
+      if (go && asked !== rootKey()) {
+        announce('Not approved: the Work Plan changed while the question was open. Check it, then choose Approve again.');
+        renderAll();
+        return;
+      }
       if (!go) {
+        endChoicesResetByLoad();
+        renderAll();
         const summary = byId('pending-orders-summary');
         const details = summary ? summary.closest('details') : null;
         if (details) details.open = true;
@@ -3915,7 +3926,12 @@ import { whenIdle, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, 
       draftOpen: entry.kind === 'tick' && entry.areaId === state.areaId && referenceIn(entry.areaId) === entry.ref,
       draftHas: Boolean(draft && draft.ref === entry.ref && draft.ids.includes(entry.treeId)),
       pendingIds: (entry.treeIds || []).filter((id) => isPendingFell(entry.areaId, id)),
+      // Scenario 2: whether the extraction rack this entry's order came from is still staged in the draft (rack entries only).
+      rackStaged: isRackOrderReason(entry.reason) ? rackStillStaged(entry.reason) : undefined,
     };
+  }
+  function rackStillStaged(reason) {
+    return Boolean(state.view && !state.view.approved && (state.view.pending || []).some((o) => o.reason === reason));
   }
 
   async function applyUndoStep(entry, step) {
@@ -3932,9 +3948,13 @@ import { whenIdle, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, 
       // the Crop mark off and sets its felling choice again (the ordinary pending/add refuses the rack's reason).
       if (isRackOrderReason(step.reason)) {
         if (!state.view || state.view.approved || isPendingFell(entry.areaId, step.treeId)) return;
-        await returnRackOrders([{ areaId: entry.areaId, treeId: step.treeId, disposition: entry.disposition || null,
-          dispositionLabel: entry.dispositionLabel || null, uncrop: Boolean(step.uncrop) }], true);
-        return;
+        if (rackStillStaged(step.reason)) {
+          await returnRackOrders([{ areaId: entry.areaId, treeId: step.treeId, disposition: entry.disposition || null,
+            dispositionLabel: entry.dispositionLabel || null, uncrop: Boolean(step.uncrop) }], true);
+          return;
+        }
+        // The rack itself has left the plan (its last order was removed): the tree comes back as ordinary thinning.
+        step = { ...step, reason: DEFAULT_REASON };
       }
       if (step.uncrop) {
         await sendCropMark(entry.areaId, step.treeId, false, true);
