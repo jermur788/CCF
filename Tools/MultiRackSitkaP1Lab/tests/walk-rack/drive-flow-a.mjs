@@ -465,13 +465,18 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     await shot('year-4');
     await click('#history-open');
     await page.locator('#history-then-now').waitFor();
-    await step('growthResponse');
+    // The History card is a read card: opening History shows its tip in the drawer and leaves the card open until Continue.
+    await page.locator('#history-tutorial-tip').waitFor();
+    assert.match(await page.locator('#history-tutorial-tip').textContent(), /first Crop Tree in Then vs\. Now/);
+    await step('historyOpen');
     assert.match(await page.locator('#history-then-now').textContent(), /R1-99/);
     const years = await page.locator('#history-then-now tbody tr:first-child td').allTextContents();
     assert.deepEqual(years, ['0', '4']);
     await page.locator('#history-then-now').scrollIntoViewIfNeeded();
     await fit('history');
     await shot('history');
+    await click('#tutorial-continue');
+    await step('growthResponse');
     await click('#history-close');
     await click('#tutorial-continue');
     await page.locator('[data-tutorial-state="complete"]').waitFor();

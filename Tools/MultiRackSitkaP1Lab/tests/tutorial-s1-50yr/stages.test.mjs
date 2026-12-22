@@ -100,7 +100,9 @@ for (const stage of STAGES) {
 }
 // The Continue-only steps, named (no honest read-only check exists for reading, camera moves, lens or overlay choices).
 assert.deepEqual(READ_STEPS, {
-  '01-reading-releasing': ['stand-metrics', 'draft-review', 'growthResponse'],
+  // S1 final behaviour fixes (2026-12-22): Stage 1's History card completes through its saved Continue, not while the
+  // History drawer happens to be open (that screen state is not kept across a reload or a Load).
+  '01-reading-releasing': ['stand-metrics', 'draft-review', 'historyOpen', 'growthResponse'],
   // Playtest UI pass 2026-12-12: Stage 2 reviews the growth of the Crop Trees the player already has ('review') instead of
   // stepping through new candidates.
   's1-02-second-thinning': ['review'],
@@ -238,9 +240,10 @@ for (const stage of STAGES) {
 }
 // The four-step ladder replaced four Stage 1 action cards; the playtest controls pass (2026-12-14) adds one more, the single
 // Review, Approve & Execute step after the three drafting steps. Wave 4 (2026-12-15) removes two Stage 1 action steps: the
-// Stand Inspection visit and the separate "Return to Overhead" first fast release (Rack 1 is finished in one step).
-assert.equal(actionSteps, 25);
-ok('all 25 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
+// Stand Inspection visit and the separate "Return to Overhead" first fast release (Rack 1 is finished in one step). The S1
+// final behaviour fixes (2026-12-22) turn Stage 1's History card into a Continue card.
+assert.equal(actionSteps, 24);
+ok('all 24 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
 
 // Stage-specific check behaviour.
 const stepOf = (lesson, id) => lesson.steps.find((s) => s.id === id);
@@ -254,7 +257,11 @@ assert.equal(evaluateCheck(reviewSpec, snapshotOf(reviewFacts), reviewBaseline),
 assert.equal(evaluateCheck(reviewSpec, snapshotOf(reviewFacts, { recipe: { ...RECIPE, seed: 1 } }), reviewBaseline), false);
 assert.equal(evaluateCheck(reviewSpec, snapshotOf(reviewFacts, { economyEnabled: true }), reviewBaseline), false);
 
-assert.equal(STAGE_1.steps.some(step => checkIdsOf(step.check).includes('historyOpened')), true);
+// Stage 1's History card stays in order (after advance1, before growthResponse) as a read card with no open-drawer check.
+assert.equal(STAGE_1.steps.some(step => checkIdsOf(step.check).includes('historyOpened')), false);
+assert.equal(stepOf(STAGE_1, 'historyOpen').kind, 'read');
+assert.equal(STAGE_1.steps.indexOf(stepOf(STAGE_1, 'historyOpen')), STAGE_1.steps.indexOf(stepOf(STAGE_1, 'advance1')) + 1);
+assert.equal(STAGE_1.steps.indexOf(stepOf(STAGE_1, 'growthResponse')), STAGE_1.steps.indexOf(stepOf(STAGE_1, 'historyOpen')) + 1);
 for (const [stage, id] of [[STAGE_1, 'growthResponse'], [STAGE_3, 'compare1'], [STAGE_5, 'compare-0-50']]) {
   const { prompt, note, how, why } = stepOf(stage, id);
   const copy = [prompt, note, how, why].join(' ');
