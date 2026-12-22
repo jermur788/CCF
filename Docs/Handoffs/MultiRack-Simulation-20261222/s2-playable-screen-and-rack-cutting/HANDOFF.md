@@ -1,12 +1,12 @@
 # Scenario 2 playable screen and Cut New Extraction Rack · builder handoff (Wave 2)
 
-2026-12-22 · Primary Builder & Tester · Repair round 1 included · Not pushed, not merged, not packaged · Unity not touched
+2026-12-22 · Primary Builder & Tester · Repair rounds 1 and 2 included · Not pushed, not merged, not packaged · Unity not touched
 
 | Item | Value |
 | --- | --- |
 | Base (Wave 1 approved) | `597871da7a5b84985a3f5d8b2c2dfcbbfde0b263` |
 | Feature branch | `feat/multi-2d-s2-playable-screen-and-rack-cutting-20261222` |
-| Gates | every acceptance gate below was re-run at the repair round 1 head, the commit that last changes this file (the coordinator records its SHA) |
+| Gates | every acceptance gate below was re-run at the repair round 2 head, the commit that last changes this file (the coordinator records its SHA) |
 | Toolchain | .NET SDK 8.0.133 (lab `global.json`), Node v22.22.1, Playwright via `PLAYWRIGHT_MODULE`, system Chromium headless |
 | `.p0ref` | copied read-only; `SitkaLab.Core.dll` sha256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`; git-ignored, not rebuilt, not committed |
 
@@ -43,13 +43,15 @@
   - "Add to Work Plan (N trees)" stages ordinary Pending Fell orders. Nothing is cut. The chooser then says the rack is pending.
   - After Approve and Execute, the engine records the rack. The 2.5D view draws the cleared strip: compacted earth with two wheel ruts. The strip survives Save → Load, a page reload and a server restart.
   - Removing any of its orders before approval turns the plan into ordinary thinning. The chooser says so, the removal says "Press Z to put it back", and no rack is recorded while it stays out.
-  - A removed order can come back, with its felling destination, and the rack counts as complete again:
+  - Removing the LAST order of a staged rack leaves no rack in the plan. The message says so, promises no undo ("this cannot be undone"), and says to choose the position again under Cut New Extraction Rack; Z then says "Nothing to undo" and sends nothing.
+  - A removed order can come back. It always comes back INTO the rack, with the felling destination it had when it was removed (Keep for Own Use and Leave as Fallen Deadwood are kept), and the rack counts as complete again:
     - Z (undo) straight after removing it, or after "Remove Fell Mark & Set as Crop Tree" (the Crop mark is taken off again), or after the Habitat equivalent (remove, H, then Z twice).
-    - "Put the removed tree back" / "Put the N removed trees back" in the chooser's note. Trees later kept as a Crop or Habitat Tree are named there and are not put back.
-    - Adding the same tree again by hand (Add, middle click or Spacebar).
+    - "Put the removed tree back" / "Put the N removed trees back" in the chooser's note. The note says beforehand which destination they come back with: "It comes back with the felling choice it had", or, when it is not known (the tree was taken out before a Load), "… as Sell & Extract: their earlier felling choice is not known here".
+    - Any way of adding the same tree again: Fell this tree, the Habitat question "Remove designation and add to Fell Plan" after H, a Crop Tree's competitor tick with Space or Add, a 3D walk's Fell mark, and any other caller of `pending/add`. The message says "Back in the extraction rack it was taken out of: R2-20 (Leave as Deadwood)".
+    - Trees now kept as a Crop or Habitat Tree are named in the note ("R2-21 is now kept as a Habitat Tree") and are not put back until that mark is removed. The note names only trees that really hold such a mark.
   - "Edit plan" on an approved rack plan (and a competitor tick, which uses the same path) returns the whole plan to draft in one engine step: every rack order, any ordinary orders, prunes, clears and plantings, and every felling destination and executor.
   - "Cancel Approved" still discards the approved orders, as it says ("Its orders were discarded, not returned to pending"). The engine records no rack.
-  - Saves do not keep felling destinations (the engine's existing save policy). The Saved games dialog warns before saving a plan that holds Keep for Own Use or Leave as Fallen Deadwood choices. After loading a Money-on woodland with a draft, the Work Plan shows a note and Approve first asks "Approve with every felling job as Sell & Extract?" with "Review choices first".
+  - Saves do not keep felling destinations (the engine's existing save policy). In Scenario 2 only, the Saved games dialog warns before saving a plan that holds Keep for Own Use or Leave as Fallen Deadwood choices. After loading a Scenario 2 draft, the Work Plan shows a note and Approve first asks "Approve with every felling job as Sell & Extract?" with "Review choices first". The note and question show only while the server's plan really has every felling job as Sell & Extract, and end for that Load as soon as the player chooses "Review choices first", sets any felling choice, or approves. Approve re-checks the plan: if it changed while the question was open, nothing is approved and the page says so. Other Money-on woodlands show no warning, note or question.
   - Leaving the chooser (another tab, another lens, a collapsed panel or the next year) clears the preview strip and rings.
   - The engine's reserved order reason ("Extraction rack v1 at X=…") never reaches the screen. The Work Plan, the Inspector and the work receipt read "Extraction rack 34 m from the west edge".
 
@@ -65,7 +67,11 @@
 | `POST api/multi/extraction-rack/return-to-draft` (new, write, repair round 1) | Fenced writer like `stage`. Scenario 2 only. Calls `ReturnApprovedRackPlanToDraft`: the exact inverse of Approve, in one assignment, for an approved plan that holds rack orders. Refuses before anything changes: `WorkPlanNotApproved`, `RackPlanReturnNoRack`, `RackPlanReturnUnavailable` (no frozen quote, or salvage the woodland cannot hold), `WorkPlanStaleSource`, `RackPlanReturnDraftNotEmpty`, `WorkReasonRequired`, `WorkDuplicateTreeId`, `UnknownTreeId`, `WorkTreeNotLive`, `CropTreeRetained`, `HabitatTreeRetained`, `RackOrderNotFromRack`, `EconomyDeadwoodRequiresStage4`, `EconomyModelRequired`, stale fence. |
 | `POST api/multi/extraction-rack/return-orders` (new, write, repair round 1) | Fenced writer like `stage`. Body `{ fence, orders: [{ areaId, treeId, disposition?, removeCropMark? }] }`. Calls `ReturnRackOrders`, all or nothing: it puts back only living trees inside the one pending rack's own 4 m strip, up to the rack's own count, never a duplicate, pending-prune, Habitat or (unless `removeCropMark`) Crop tree. Refusal codes: `WorkPlanAlreadyApproved`, `RackOrderReturnEmpty`, `RackNotStaged`, `RackOrderReturnTooMany`, `UnknownTreeId`, `EconomyDispositionUnknown`, `MultiAreaUnknownArea`, `EconomyModelRequired`, `WorkDuplicateTreeId`, `WorkTreeNotLive`, `RackOrderNotFromRack`, `HabitatTreeRetained`, `CropTreeRetained`, `CropNotMarked`, `EconomyDeadwoodRequiresStage4`, stale fence. |
 | `src/Core/MultiArea/Scenarios/WorkingMixedForest/WorkingMixedForestRackPlanReturns.cs` (new, repair round 1) | The two engine seams above, inside the session lock after `RequireFence`. `PlanStateRevision` rises by one per change the save validator counts (orders, crop marks removed, non-default destinations; one plus the returned items for return-to-draft), so a save made straight after either one loads. The engine's own reserved-reason guard in `MultiAreaContinuation.Commands.Fell.cs` is unchanged. |
-| `economy.extractionRacks.staged.returnableTrees` (additive, repair round 1) | The living strip trees that `return-orders` would accept now; present only for a partial, unapproved rack. |
+| `economy.extractionRacks.staged.returnableTrees` (additive, repair round 1) | The living strip trees that `return-orders` would accept now; present only for a partial, unapproved rack. Repair round 2 adds `knownDisposition` (omitted when not known). |
+| `economy.extractionRacks.staged.heldTrees` (additive, repair round 2) | Strip trees out of the rack because they are now a Crop or Habitat Tree: `{ areaId, treeId, mark: "CropTree" \| "HabitatTree" }`; omitted when none. |
+| `POST api/multi/pending/add`, `pending/remove` (unchanged shape; Scenario 2 behaviour, repair round 2) | In Scenario 2 they go through `AddFellOrder` / `RemoveFellOrder`. Add: a tree the staged rack would take back returns to the rack through `ReturnRackOrders` with its remembered destination, whatever reason was sent; any other tree is the engine's own `AddPending` (the rack reason is still refused, `RackReasonReserved`). Remove: the engine's own `RemovePending`; for a rack order the destination it had is remembered. Every other woodland calls `AddPending` / `RemovePending` exactly as before. Extend Treatment's accept and undo and the 3D walk's Fell / Clear Mark use the same two methods. |
+| `src/Core/MultiArea/Scenarios/WorkingMixedForest/WorkingMixedForestRackOrderChoke.cs` (new, repair round 2) | The one choke point above. The remembered destination lives in the session only: never saved, forgotten once the tree is back, and empty after a Load or restart (the payload then omits `knownDisposition` and the tree comes back as Sell & Extract, as the page says beforehand). |
+| `return-orders` `disposition` (repair round 2) | Optional. Omitted: the remembered destination, else Sell & Extract. Given: exactly `SellAndExtract`, `KeepForUse` or `LeaveAsDeadwood`; anything else (including `"SellAndExtract, KeepForUse"`, `"0"` or other casing) is refused `EconomyDispositionUnknown`. |
 | Page | `panels/extraction-rack.js`, `map/view25d/overlays/extraction-rack-overlay.js`, `map/view25d/overlays/snag-marker-overlay.js` (both registered in `overlays/registry.js`). Overlays get `addDrapedRects` and `snagAnchors` in their context (`geometry.js`). |
 
 ## Design choices
@@ -88,13 +94,13 @@
 | `dotnet build tests/s1-save-continuity/LauncherHost/LauncherHost.csproj` (same flags) | 0 warnings, 0 errors |
 | `node build/2d-gate/module-graph.mjs` | PASS, 51 modules |
 | Core.Tests | 538/538 (base 538) |
-| tests/Core/Scenario2 | 27/27 (base 18; +3 read-seam tests, +6 return-seam tests in `RackPlanReturnTests.cs`) |
+| tests/Core/Scenario2 | 33/33 (base 18; +3 read-seam tests, +6 return-seam tests in `RackPlanReturnTests.cs`, +6 choke-point tests in `RackOrderChokeTests.cs`) |
 | tests/Core/EconomyDispositions | 22/22 |
 | tests/Core/Deadwood | 57/57 |
 | tests/Core/Corridors | 75/75, fingerprint `0fa9079a1b5ec936` |
 | tests/Phase1.Save.Tests | 126/126 |
-| tests/UnityBridge.Tests | `PASS 823 checks` (base 813). Scenario 2 API block: 72 checks (launch, options, stage, both return routes, refusals, Save → Load). Inventory: 43 writer guards, 21 read POSTs, 69 registered POSTs |
-| `tests/s2-playable-screen/drive-s2.mjs` (new) | 104/0 at 1920×1080 and 104/0 at 1280×720; every mutation below fails at its own check |
+| tests/UnityBridge.Tests | `PASS 823 checks` (base 813). Scenario 2 API block (own harness): 232 checks (launch, options, stage, both return routes, refusals, Save → Load, and the round 2 put-back matrix). Inventory: 43 writer guards, 21 read POSTs, 69 registered POSTs |
+| `tests/s2-playable-screen/drive-s2.mjs` (new) | 152/0 at 1920×1080 and 152/0 at 1280×720; every mutation below fails at its own check |
 | tests/s1-save-continuity | 78/0 |
 | tests/s1-final-behaviour | 49/0; `history-progress.test.mjs` 6/0 |
 | tests/wave2-stand-inspection | 21/0 |
@@ -108,17 +114,21 @@ The browser driver compares the screen with the server's values for each of thes
 - the mixed three-rack stand
 - the Money pill (cash, hours, retained m³), with no crowding and no horizontal scroll
 - the three destinations, and Keep for Own Use recorded by the server
-- the VISIBLE amounts on the rack choice (stems and volume, cost, income, net cash, cash check) and the visible €2,500 highlight, against the server quote, not only the data attributes; the same for the Work Plan quote's fee note
+- the VISIBLE amounts on the rack choice (stems and volume, cost, income, net cash, cash check, one check each) and the visible €2,500 highlight, against the server quote, not only the data attributes; the same for the Work Plan quote's fee note. "Visible" is one helper for every such check: the element and every ancestor laid out and not transparent, computed visibility visible, a non-zero box, and, once scrolled to, inside the viewport and every clipping scroll area
 - the ledger rows in History
 - the snag count, the Habitat-lens markers matching the engine's standing snags, the top-down view and the Inspector chip
-- rack preview strip and rings matching the server's trees, then stage, Approve and Execute, and the cleared strip. "Drawn" means the overlay built its mesh: the diagnostics list a strip only when its mesh exists, and the driver checks the strip's four edges against the server and the 2.5D counts. Missing diagnostics fail
+- rack preview strip and rings matching the server's trees, then stage, Approve and Execute, and the cleared strip. "Drawn" means the overlay built its mesh, and the four edges the diagnostics report are read back from that mesh's own vertices in world metres (to 1 mm), so a strip drawn narrower or shifted fails. Missing diagnostics fail
 - staging adds no event and fells no tree: the event count and living-tree count are taken before the click and compared after
 - the preview clears on the Tree tab, on another lens and after Advance Year
-- Edit plan on a mixed plan (rack orders with Keep and Leave choices plus an ordinary thinning order) gives back every order and choice; Z after "Remove Fell Mark & Set as Crop Tree"; the Habitat equivalent; re-adding by hand; "Put the 2 removed trees back"
-- the save warning with its count, then Save → Load: the server's choices are gone, the Work Plan note shows, Approve asks first and "Review choices first" leaves the plan unapproved
+- Edit plan on a mixed plan (rack orders with Keep and Leave choices plus an ordinary thinning order) gives back every order and choice
+- the save warning with its count, then Save → Load: the server's choices are gone, the Work Plan note shows, Put back says beforehand that a tree taken out before saving comes back as Sell & Extract, Approve asks the exact question, and "Review choices first" leaves the plan unapproved and ends the note; a second Load brings the note back and setting a choice ends it
+- every page control that puts a removed rack tree back, each with a non-sale choice and checked against the server: Z after "Remove Fell Mark & Set as Crop Tree" (Keep), the Habitat Z-Z (Leave), H then Fell this tree and the Habitat question (Keep), Fell this tree by hand (Keep), a Crop Tree's competitor tick and Space (Leave), and Put back for two trees (Keep and Sell); the chooser names the held Crop or Habitat Tree; then Execute records the rack with all its trees felled and exactly the Keep for Own Use volume retained, and that Approve asks nothing
+- every click that could ask a question asserts that nothing opened, or asserts the exact dialog; the driver never clicks through an unexpected one
+- removing the last order of a rack: the message promises no undo, and Z puts nothing back and causes no refused request
 - refusals: too close, retained Crop Tree, non-empty plan, stale fence, walk lock (page and route), cancel, partial removal and not enough cash
 - Save → reload → fresh server + Load, with the strip intact
 - Scenario 1 afterwards: Money off, no money controls, the History disclosure "FinancialLedger … NOT RECORDED"
+- another Money-on woodland (a Woodland Builder preset): no save warning, no after-Load note or message, and Approve asks nothing
 - zero console, page, 404 and CSP errors
 
 ## Engine rules that limit play (unchanged, reported)
@@ -129,7 +139,7 @@ The browser driver compares the screen with the server's values for each of thes
 - Every offered rack costs the €2,500 minimum. Its variable cost is below the floor. Net cash at Year 0 is about −€760 to −€1,830 if every stem is sold. Opening cash is €12,000.
 - The upfront cash check refuses a rack the woodland cannot pay for.
 - Removing any staged order makes the plan ordinary thinning; no rack is recorded unless the order is put back first. "Cancel Approved" discards an approved rack's orders; "Edit plan" keeps them.
-- Only one extraction rack can be pending, and the engine's ordinary add route still refuses its reserved reason. Orders come back only through the two return routes, and only to the rack they came from.
+- Only one extraction rack can be pending, and the engine's ordinary add command still refuses its reserved reason. Orders come back only through the engine's return seams, and only to the rack they came from; in Scenario 2 the `pending/add` route sends a returnable tree there itself.
 - Saves keep the plan's orders but not felling destinations or executors (existing save policy; the save format is unchanged). A loaded draft is all Sell & Extract until the player sets the choices again.
 - The stand self-thins hard at first: 76 natural deaths in the untouched Year 0 → 1 step, every one a standing snag.
 
@@ -162,6 +172,86 @@ Mutation self-test (`S2_MUTATE=<name>`, optional `S2_STOP_AFTER=<section>`; neit
 
 N2 (not built): the same Continue problem happens on the base build without Scenario 2. After the Scenario 1 opening walk and a save at the first rack exercise, opening a Woodland Builder preset woodland and then choosing Continue Scenario 1 resumes Stage 1 at "Mark the first half of Rack 1" on a fresh starter stand with none of the three walk marks.
 
+## Repair round 2 (independent review of `a55dc2b0` NEEDS CHANGES)
+
+Each finding was reproduced on `a55dc2b0` with a scratch Chromium script or API calls, then shown gone on the repair head. B1 and N1 stay fixed (the driver checks both).
+
+| Finding | Root cause | Fix |
+| --- | --- | --- |
+| R2-1. H, then "Remove designation and add to Fell Plan" on a removed rack tree cut all 33 trees but recorded no rack | Only the tree button checked for a rack return. The Habitat confirm, competitor ticks and every other caller of `pending/add` added an ordinary order ("Owner-selected felling"), so the rack stayed partial. The chooser also called any missing tree "kept as a Crop or Habitat Tree" | One choke point on the server: in Scenario 2, `pending/add` (and Extend Treatment's accept and the 3D walk's Fell) go through `AddFellOrder`, which returns a tree the staged rack would take back through the engine's own `ReturnRackOrders`. Every other woodland is unchanged. The chooser now names only trees the server reports as held (`heldTrees`) |
+| R2-2. "Put the removed tree back" turned Keep for Own Use into Sell & Extract | Put back always sent Sell & Extract | `pending/remove` remembers a rack order's destination for the session (`RemoveFellOrder`). Put back and every add path send no destination, so the remembered one is used. When it is not known (after a Load) the payload omits `knownDisposition` and the note says beforehand that the tree comes back as Sell & Extract |
+| R2-3. The after-Load note and Approve question stayed after review, came back after setting the choices, and appeared in other Money-on woodlands | The note followed a flag that nothing ended, and was set for any Money-on load | Scenario 2 only (`isRackCutWoodland`). The note and question show only while the server's plan is all Sell & Extract, and end on "Review choices first", any destination change, or a successful approval. Approve re-checks that the plan did not change while the question was open |
+| R2-4. Hidden amounts and a 1 m strip passed the browser driver | Only the cost was checked for visibility, and only the element itself; the overlay copied the server's bounds into the diagnostics instead of reading what it drew | One visibility helper for every shown value (ancestors' display and opacity, visibility, a real box, not clipped once scrolled to); one check per amount; the overlay reports each strip's bounds from its mesh's own vertices (`drapedBoundsM`); every question asserted, none clicked through |
+| N5. `"SellAndExtract, KeepForUse"` and `"0"` were accepted as destinations | `Enum.TryParse` accepts lists and numbers | Only the three exact names are accepted; anything else is `EconomyDispositionUnknown` |
+| N4. Removing the last rack order promised an undo that the server then refused (409 `RackNotStaged`) | The message did not know it was the last order | The message says no rack is in the plan now, that this cannot be undone, and to choose the position again. Z records nothing for it ("Nothing to undo"). The engine guard is unchanged |
+
+Found while testing (fixed): opening the chooser straight after a quick second change could start its options read while the command was still being sent. The page cancels reads when a command starts, so the chooser said "The extraction rack choices could not be read". It now waits until no command is in flight.
+
+Found while testing (not changed, shared layout): below 1600 px wide the status bar hides the woodland name for every woodland (`multi.css`). The driver now checks the name is visible at 1920×1080 and, at 1280×720, that it is hidden but holds plain words.
+
+### Every route or control that creates, removes or restores a felling order in Scenario 2
+
+| Route or control | What it does | On a staged rack's tree |
+| --- | --- | --- |
+| `extraction-rack/stage` (Add to Work Plan) | Stages every strip tree as a rack order (empty plan only) | Creates the rack |
+| `pending/add`: Fell this tree, the Habitat question after H, competitor ticks with Space or Add, the Tree panel's Add | `AddFellOrder` | Back into the rack with its remembered destination (Sell & Extract when unknown); any other tree is an ordinary order |
+| Fell this tree on a tree the page knows is returnable | `return-orders` with no destination | Back into the rack with its remembered destination |
+| Put back (`return-orders`, no destination) | `ReturnRackOrders` | Back with the remembered destination, all or nothing |
+| Z after a removal, "Remove Fell Mark & Set as Crop Tree" or the Habitat case | `return-orders` with the destination recorded at removal (and `removeCropMark`) | Back with that destination. If the rack is no longer staged (its last order went) Z restores nothing ("Nothing to undo" for the last order) |
+| `pending/remove`: Remove from Fell Plan, "Remove Fell Mark & Set as Crop Tree" | `RemoveFellOrder` | Out of the rack; the destination is remembered. The last order: no undo is promised |
+| 3D walk: Fell (`PendingFell`) and Clear Mark | `AddFellOrder` / `RemoveFellOrder` | As `pending/add` and `pending/remove` |
+| Extend Treatment accept and its undo | `AddFellOrder` / `RemoveFellOrder` | As `pending/add` and `pending/remove` (not driven with a rack tree; see limits) |
+| `crop/mark`, `habitat/mark` | Refuse a pending tree | The tree must be removed first; it is then held, named in the note, not put back |
+| Edit plan, and a competitor tick on an approved plan | `return-to-draft` | The whole approved plan back in draft with every destination |
+| Cancel Approved (`plan/cancel`) | Discards the approved orders | No rack is recorded |
+| Approve, Execute | The ordinary gate | Execute records the rack only when all its orders are there |
+| Advance Year with consent to cancel work | The engine cancels pending work | The staged rack is gone |
+| Load | Orders back in draft, every destination Sell & Extract (save policy) | Remembered destinations are forgotten (`knownDisposition` omitted) |
+| Quick Mark (`quick-mark/stage`) | Refused in Scenario 2 (`QuickMarkUnavailable`) | — |
+| Middle click | Does nothing in this build (no Fell action in the 2.5D adapter; Stand Inspection hidden) | — |
+
+### Tests added in round 2
+
+- Engine (`RackOrderChokeTests.cs`, Scenario2 33/33): seven return paths × Keep and Leave (re-added by hand, Put back with no destination, Z, Crop Z, Crop off then add, Habitat off then add, Habitat Z-Z), each ending in Approve → Execute with one rack of 33 trees recorded, 33 living trees fewer, the retained volume equal to the Keep stems' volume and the quote, and a reload; several trees put back at once; unknown after Load; held trees; the last order; another woodland's add unchanged.
+- API (`ScenarioTwoApiTests.cs`, 232 checks): on two fresh Scenario 2 woodlands (Keep/Leave and swapped), `pending/add` by hand, Put back for one and two trees, Crop off then add, Habitat off then add, Crop undo, and a 3D walk's Clear Mark then Fell, each with its destination, then Approve → Execute with the rack recorded, every tree felled and exactly the Keep volume retained; `knownDisposition` and `heldTrees`; N5 strings refused; unknown after Load; Quick Mark refused; another woodland's `pending/add` and `pending/remove` unchanged.
+- Browser (`drive-s2.mjs`, 152/0 at both sizes): see the list above.
+
+Code mutations on the API suite (each made in turn, then reverted):
+
+| Mutation | Fails at |
+| --- | --- |
+| `pending/add` calls `AddPending` directly | "pending/add by hand: back in the extraction rack with KeepForUse" |
+| `pending/remove` calls `RemovePending` directly | "before saving: the removed tree's choice is known" |
+| the walk's Fell calls `AddPending` | "walk Clear Mark then Fell: back in the extraction rack with LeaveAsDeadwood" |
+| the walk's Clear Mark calls `RemovePending` | "walk Clear Mark then Fell: back in the extraction rack with LeaveAsDeadwood" |
+
+Browser mutations (`S2_MUTATE`, run at 1280×720 with `S2_STOP_AFTER` at the section shown): the 2 reviewer mutations, a transparent parent, each of the 5 amounts, the staged and cut strips narrowed and shifted, and all 10 from round 1. All 23 fail at their matching check:
+
+| Mutation | Section | First failing check |
+| --- | --- | --- |
+| `hide-amounts` (reviewer: stems, income, net, cash display:none) | 4 | 19 visible trees and volume; also income, net and cash |
+| `hide-stems` | 4 | 19 visible trees and volume |
+| `hide-cost` | 4 | 20 visible contractor cost |
+| `hide-income` | 4 | 21 visible timber income |
+| `hide-net` | 4 | 22 visible net cash |
+| `hide-cash` | 4 | 23 visible cash check |
+| `transparent-parent` (contractor metric's parent at opacity 0) | 5 | 42 the Work Plan visibly shows the contractor cost and fee note |
+| `narrow-rect` (reviewer: `x0: r.westXM + 3`, a 1 m strip) | 4 | 28 the preview strip as drawn spans the server's edges (35, 36, 0, 80) |
+| `staged-narrow` (staged strip 1 m narrower) | 5 | 38 the staged strip is drawn spanning the server's edges |
+| `staged-shift` (staged strip 2 m east) | 5 | 38 the same |
+| `cut-narrow` (cleared strip 1 m narrower) | 6 | 96 the cleared strip is drawn spanning the server's edges |
+| `cut-shift` (cleared strip 2 m east) | 6 | 96 the same |
+| `amount` (round 1) | 4 | 20 visible contractor cost (€1.00 …) |
+| `fee-hidden` (round 1) | 4 | 24 visible minimum fee highlight |
+| `plan-fee-hidden` (round 1) | 5 | 42 the Work Plan fee note |
+| `event-during-staging` (round 1) | 5 | 33 staging adds the rack's orders and nothing is felled |
+| `no-diag` (round 1) | 4 | 26 the 2.5D preview (the driver then stops on missing diagnostics) |
+| `no-preview-mesh` (round 1) | 4 | 26 the 2.5D preview; then 29 drawn |
+| `no-staged-mesh` (round 1) | 5 | 37 the 2.5D view marks the staged strip |
+| `no-cut-mesh` (round 1) | 6 | 95 the cleared strip drawn from engine state |
+| `no-snag-mesh` (round 1) | 8 | 127 the Habitat lens marks the engine's snags |
+| `spacing-hidden` (round 1) | 7a | 105 the visible spacing advice |
+
 ## Known limits and untested
 
 - Not run on Windows, WebView2 or Unity. The 3D walk lock was exercised through the bridge lock route only.
@@ -169,7 +259,10 @@ N2 (not built): the same Continue problem happens on the base build without Scen
 - Keyboard-only and screen-reader use of the chooser are not separately tested. Position buttons keep focus after a choice and carry accessible names.
 - The preview strip is drawn on the ground under the canopy. The tree rings carry most of the preview.
 - The existing Approve button wording reads "… — 0 trees felled · N orders" for a pending plan. That is existing wording and was not changed here.
-- The Scenario 1 Continue problem (N2) is unchanged; it is older than this work.
+- The Scenario 1 Continue problem (N2) is unchanged; it is older than this work. In one driver run, choosing Scenario 1 (Continue) with a Woodland Builder preset woodland open opened the New woodland dialog; the driver's other-woodland check therefore runs last, after the Scenario 1 check.
 - The browser driver exercises the return routes on the 34 m rack, and the API suite on the 10 m rack. The engine suite reads the returnable trees at all nine positions and returns orders on the 10 m rack.
+- Extend Treatment and the 3D walk use the same choke point. The walk's Fell and Clear Mark are tested through the bridge API; Extend Treatment's accept was not driven with a rack tree (its proposals cannot be steered onto one), so only its wiring is checked (by reading the code).
+- Announcements are checked as the page's screen-reader text (`#announce` is a polite live region, not shown on screen); the shown notes, dialogs and values are checked for visibility.
+- The remembered destination of a removed rack order lasts only for the session. After a Load or a restart it is unknown, and the tree comes back as Sell & Extract (the page says so first).
 - The load warning text in the Information toast is not checked by the browser driver (the toast starts collapsed). The Work Plan note and the Approve question are checked.
 - The Shortcuts card lists the two Demo 1 lenses. In Scenario 2, Shift + 3 and Shift + 4 still pick Harvesting and Habitat.
