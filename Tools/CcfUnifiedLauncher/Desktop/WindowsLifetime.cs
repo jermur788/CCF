@@ -10,11 +10,7 @@ internal static class WindowsLifetime
     public static void Main()
     {
         using var instance = new Mutex(false, @"Local\CCFSimulator", out bool first);
-        if (!first)
-        {
-            MessageBox.Show("The Continuous Cover Forester is already open. Use Alt+Tab to return to it.", "The Continuous Cover Forester");
-            return;
-        }
+        if (!first) return; // A second launch must not put another window over the active walk.
 
         // Join before creating any children. Windows then puts them (and their children)
         // in the job at creation, even if the launcher dies during Process.Start.

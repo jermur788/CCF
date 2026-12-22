@@ -58,7 +58,9 @@ public sealed class RackWalk
                 observe.ValueKind != JsonValueKind.False;
             string? kindArgument = message.TryGetProperty("walkKind", out var kind) ? KindArgument(kind) : null;
 
-            var request = new RackWalk(address, index, observeOnly, kindArgument);
+            // Contract 2 calls the opening walk "intro". The player calls it "observe".
+            // A contradictory page flag must never enable spraying during this walk.
+            var request = new RackWalk(address, index, observeOnly || kindArgument == "--ccf-walk-kind=observe", kindArgument);
             if (!url.ValueEquals(request.BridgeUrl)) return PageMessage.Ignore;
             walk = request;
             return PageMessage.Walk;
@@ -71,7 +73,7 @@ public sealed class RackWalk
     // Comparing the raw JSON also copes with strings that can't be decoded.
     private static string? KindArgument(JsonElement kind) => kind.GetRawText() switch
     {
-        "\"intro\"" => "--ccf-walk-kind=intro",
+        "\"intro\"" or "\"observe\"" => "--ccf-walk-kind=observe",
         "\"rack\"" => "--ccf-walk-kind=rack",
         _ => null
     };

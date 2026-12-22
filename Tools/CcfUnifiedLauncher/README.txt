@@ -12,8 +12,8 @@ which Windows 11 includes. If it can’t open or stops, a message explains why.
 Choose Reopen the map to try again.
 
 Enter the 3D woodland from inside the simulator: choose Walk This Rack in 3D
-in Scenario 1, or in a woodland you made yourself. The walk opens in its own
-window, and closing it brings you back to the map. Put the full 3D woodland
+in Scenario 1, or in a woodland you made yourself. The map hides for the walk.
+Return to Management brings it back with your draft marks. Put the full 3D woodland
 build, including CCF.exe, in the UnityPlayer folder next to CCFSimulator.exe.
 
 Save in the simulator before closing it. Map saves and settings are in
