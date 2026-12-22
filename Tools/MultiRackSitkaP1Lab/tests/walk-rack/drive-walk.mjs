@@ -46,19 +46,13 @@ async function play({ url, baseUrl }, width, height) {
     assert.ok((await view()).areas[1].cropTreeIds.includes(treeId));
   }
   let messages = 0;
-  async function open(approved = false) {
+  async function open() {
     if (!messages) {
       await page.focus(walk);
       await key('Enter');
     } else await click(walk);
-    if (approved) {
-      await text('#walk-status', 'cannot add marks');
-      assert.equal(await page.evaluate(() => window.sent.length), messages);
-      await shot('approved');
-      await click('#walk-continue');
-    }
     await page.waitForFunction(n => window.sent.length === n, ++messages);
-    assert.deepEqual(await page.evaluate(() => window.sent.at(-1)), { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex: 1, observeOnly: approved, walkKind: 'rack' });
+    assert.deepEqual(await page.evaluate(() => window.sent.at(-1)), { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex: 1, observeOnly: false, walkKind: 'rack', tutorialStage: 'replicate' });
     const registered = await api('walk');
     assert.equal(registered.state, 'opening');
     assert.equal(registered.rackIndex, 1);
@@ -95,7 +89,6 @@ async function play({ url, baseUrl }, width, height) {
     for (let i = 0; i < 3; i++) await click('[data-intro-page="' + i + '"] [data-intro-next]');
     await click('[data-intro-begin]');
     await click('#start-guided');
-    await click('#observe-return');
     await page.locator('#learn-step [data-tutorial-step-id="stand-metrics"]').waitFor();
     await page.locator('#view25d-host canvas').waitFor();
     await page.evaluate(async () => { window.store = await import('./multi/store.js'); });
@@ -142,7 +135,7 @@ async function play({ url, baseUrl }, width, height) {
     const result = await api('proposals', { leaseId, fence: snap.fence, proposals });
     assert.equal(result.accepted, 3, JSON.stringify(result.results));
     await api('unlock', { leaseId });
-    await returned('3D Return Receipt · Rack 2 — 3 marks staged');
+    await returned('3D Draft Return Receipt · Rack 2 — 3 marks staged');
     await click('#workplan-open');
     await text('#walk-marks', 'Crop Tree');
     await text('#walk-marks', 'Habitat Tree');
@@ -163,7 +156,7 @@ async function play({ url, baseUrl }, width, height) {
     console.log(width, 'PASS tutorial, standalone, message, modal, three draft marks, year and living trees');
     await open();
     await api('unlock', { leaseId: await lock() });
-    await returned('3D Return Receipt · Rack 2 — 0 marks staged');
+    await returned('3D Draft Return Receipt · Rack 2 — 0 marks staged');
     assert.doesNotMatch(await page.locator('#walk-result').textContent(), /awaiting/);
     await open();
     if (width === 1280) {
@@ -193,7 +186,13 @@ async function play({ url, baseUrl }, width, height) {
     await returned(/1 mark staged.*Habitat Trees: 1.*Removed: 1/s);
     await click('#approve');
     await page.waitForFunction(() => Boolean(window.store.state.view.approved));
-    await open(true);
+    await click(walk);
+    await text('#walk-result', 'approved Work Plan');
+    assert.equal(await page.evaluate(() => window.sent.length), messages);
+    // Even an older client bypassing the page guard receives only an observe lease.
+    const registration = await api('walk', { fence: (await snapshot()).fence, rackIndex: 1, walkKind: 'rack', mode: 'mark' });
+    assert.equal(registration.mode, 'observe');
+    await page.evaluate(() => window.store.hooks.checkWalk());
     const approved = await lock();
     const refusal = await api('proposals', { leaseId: approved, fence: (await snapshot()).fence,
       proposals: [{ treeId: ids[7], mark: 'CropTree' }] }, 409);
@@ -203,7 +202,8 @@ async function play({ url, baseUrl }, width, height) {
     assert.equal(await page.locator('#walk-result').textContent(), 'Returned from 3D walk');
     assert.ok((await view()).approved);
     console.log(width, 'PASS empty return, cancel before/during, ordinary edits, old lease, swap, removal and approved plan');
-    await open(true);
+    await api('walk', { fence: (await snapshot()).fence, rackIndex: 1, walkKind: 'rack', mode: 'mark' });
+    await page.evaluate(() => window.store.hooks.checkWalk());
     const crash = await lock();
     await returned('stopped responding', 75000);
     await api('lock', { leaseId: crash }, 409);

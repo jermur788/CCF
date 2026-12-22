@@ -290,7 +290,10 @@ function setFlagAttribute(node, name, on) {
 // earlier one is missing or belongs to another session (new woodland, Load).
 function checkBaselineOf(entry, step, sessionId) {
   const earlier = step.baselineFrom ? entry.baselines[step.baselineFrom] : null;
-  if (earlier && typeof earlier === 'object' && earlier.sessionId === sessionId) return earlier;
+  if (earlier && typeof earlier === 'object' && earlier.sessionId === sessionId) {
+    if (step.id === 'walk-mark') return { ...earlier, rackMarks: entry.baselines[step.id]?.rackMarks };
+    return earlier;
+  }
   return entry.baselines[step.id];
 }
 
@@ -973,6 +976,10 @@ function renderStepCard(lesson, entry, step, snapshot) {
       card.append(el('p', { class: 'tutorial-rank-key' },
         'Average DBH · ' + fmt(summary.averageDbhCm, 1, 'cm') + '   /   Basal Area · ' + fmt(summary.basalAreaM2PerHa, 1, 'm²/ha')));
     }
+    if (step.progress?.kind === 'rackHalf' && stepStatus(lesson, step, snapshot) === 'waiting') {
+      const counter = renderProgress(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
+      if (counter) card.append(counter);
+    }
     if (step.fastRhythm) card.append(renderFastRhythm(step.fastRhythm));
     if (step.releaseExample && ui.exampleRead?.key === rootKey() && ui.exampleRead?.example) card.append(exampleGuide(ui.exampleRead.example, step.id === 'mark'));
     if (step.iconKey) appendIconKey(card, step, snapshot);
@@ -1037,7 +1044,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
       const status = stepStatus(lesson, step, snapshot);
       const text = status === 'starter' ? CHROME.starterNeeded : status === 'uncheckable' ? CHROME.cannotCheck : CHROME.waiting;
       if (!step.holdInspection || !ui.inspectionVisit) card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': status, role: 'status' }, text));
-      if (status === 'waiting' && step.progress) {
+      if (status === 'waiting' && step.progress && step.progress.kind !== 'rackHalf') {
         const progressBox = renderProgress(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
         if (progressBox) card.append(progressBox);
         const caution = renderGuardrailCaution(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
@@ -1446,7 +1453,9 @@ export function migrateLessonEntry(lesson, entry) {
   }
   for (const [index, step] of lesson.steps.entries()) {
     if (entry.completedStepIds.includes(step.id)) continue;
-    const past = step.skipIfAlreadyPast && (entry.completed || lesson.steps.slice(index + 1).some(
+    // An unfinished walk from the previous lesson still needs the map half.
+    const needsMap = step.id === 'rack1-framework' && entry.activeStepId === 'walk-mark';
+    const past = !needsMap && step.skipIfAlreadyPast && (entry.completed || lesson.steps.slice(index + 1).some(
       (later) => later.id === entry.activeStepId || entry.completedStepIds.includes(later.id)));
     if (past || step.migrateDoneIf?.some((id) => entry.completedStepIds.includes(id))) {
       entry.completedStepIds.push(step.id);
@@ -1610,7 +1619,7 @@ export function scenarioOneUnderWay() {
   if (!progress || !scenarioOneLessonIds().includes(progress.activeLessonId)) return false;
   return scenarioOneWoodlandOpen(state) && !starterWoodlandFresh(state);
 }
-// The Starting Menu starts or replays Scenario 1, then calls startWalk (walk.js) for its opening look round
+// The Starting Menu starts or replays Scenario 1, then calls startWalk (walk.js) for its opening marking exercise
 // in 3D. That happens once, and only when Scenario 1's own woodland is the open one. A cancelled discard, a failed create or
 // any other woodland opening instead drops the walk, so it can never turn up later.
 export function beginScenarioOne(startWalk, options = {}) {
@@ -1682,10 +1691,12 @@ function scenarioOneWoodlandOpen(st) {
   return Boolean(lesson && lesson.starter && CHECKS.woodlandIsStarter(snapshotOf(st), { starter: lesson.starter }));
 }
 export function scenarioWalkStage(index) {
-  if (!scenarioOneWoodlandOpen(state) || activeLesson().scenarioId !== 'scenario-1') return null;
-  const entry = lessonEntry(progress, activeLesson().lessonId);
-  return index === 0 && activeLesson().stage === 1 &&
-    ['stand-metrics', 'crop', 'mark', 'habitat'].includes(entry.activeStepId) ? 'pocket' : 'replicate';
+  // A paused lesson still belongs to the starter woodland. Builder replicas remain free play.
+  if (!state.scenarioOneWoodland) return null;
+  const lesson = activeLesson();
+  const entry = lesson?.stage === 1 && lesson.scenarioId === 'scenario-1' && lessonEntry(progress, lesson.lessonId);
+  return index === 0 && ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework'].includes(entry?.activeStepId)
+    ? 'pocket' : 'replicate';
 }
 
 // Runs on every tutorial render, after completePendingReplay.
@@ -1813,7 +1824,7 @@ export function tutorialAfterRender(st) {
     const hasCropBaseline = Array.isArray(baseline?.cropTreeIds) &&
       baseline.cropTreeIds.some((rack) => rack?.areaId === cropRack && Array.isArray(rack.ids));
     const cropBaselineMissing = cropRack && !hasCropBaseline;
-    if (!baseline || baseline.sessionId !== st.view.sessionId || cropBaselineMissing) {
+    if (!baseline || baseline.sessionId !== st.view.sessionId || cropBaselineMissing || (step.id === 'walk-mark' && !baseline.rackMarks)) {
       // A different session (new woodland, Load): re-capture the baseline; nothing is completed by the switch itself.
       baseline = captureBaseline(snapshot, step.id);
       entry.baselines[step.id] = baseline;
@@ -1837,7 +1848,6 @@ export function tutorialAfterRender(st) {
       const readRivals = ['mark', 'rack1-framework', 'walk-mark', 'draft-review', 'rack2-thinning', 'thinning-execute'].includes(step.id);
       const rivals = readRivals ? rackRivals(st.view, step) : null;
       if (updateRack1ReleaseLinks(st.view, entry.baselines.crop, st.batch || finishedBatch, rivals)) dirty = true;
-      if (step.id === 'walk-mark' && updateRack1ReleaseLinks(st.view, baseline, st.batch || finishedBatch, rivals)) dirty = true;
     }
     // A baseline taken before the whole-woodland read arrived is completed from evidence for that same woodland state only.
     for (const pending of new Set([baseline, checkBase])) {
@@ -1861,7 +1871,7 @@ export function tutorialAfterRender(st) {
         CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter });
     }
     if (ready) {
-      if (step.id === 'walk-mark') hooks.mapReceipt?.(newRackMarks(st.view, checkBase, 1));
+      if (step.id === 'walk-mark') hooks.mapReceipt?.(newRackMarks(st.view, baseline, 1));
       completeStep(lesson, entry, step, snapshot);
       step = currentStep(lesson, entry);
       dirty = true;

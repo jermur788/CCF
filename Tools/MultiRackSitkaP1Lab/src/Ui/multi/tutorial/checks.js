@@ -487,18 +487,26 @@ function halfFigures(snapshot, baseline, params) {
   const marks = rackMarks(view, 1);
   const rack = view?.areas?.find(area => area.areaId === marks?.areaId);
   if (!marks || !rack || baseline?.sessionId !== view.sessionId || !Array.isArray(rack.trees)) return null;
-  const paired = new Set((baseline.rack1ReleaseLinks || [])
-    .filter(([rival]) => marks.rivals.includes(rival)).map(([, crop]) => crop));
+  // The return receipt covers only work added in this exercise. Existing map marks
+  // still need their rivals, but cannot satisfy the new half a second time.
+  const additions = params.replicate ? newRackMarks(view, baseline, 1) : null;
+  if (params.replicate && !additions) return null;
+  const fresh = new Set(additions?.map(mark => mark.treeId));
+  const links = (baseline.rack1ReleaseLinks || []).filter(link => Array.isArray(link) && marks.rivals.includes(link[0]));
+  const paired = new Set(links.map(([, crop]) => crop));
   const crops = rack.trees.filter(tree => tree.isLiving && marks.crop.includes(tree.treeId) && isNumber(tree.zm));
   const first = crops.filter(tree => tree.zm >= RACK_MIDPOINT);
   const second = crops.filter(tree => tree.zm < RACK_MIDPOINT);
-  const group = params.replicate ? second : first;
-  const linked = tree => paired.has(tree.treeId);
-  const missing = crops.filter(tree => !linked(tree)).map(tree => tree.treeId);
+  const group = params.replicate ? second.filter(tree => fresh.has(tree.treeId)) : first;
+  const active = new Set(group.map(tree => tree.treeId));
+  const pairs = links.filter(([rival, crop]) => active.has(crop) && (!params.replicate || fresh.has(rival)));
+  const linked = new Set(pairs.map(([, crop]) => crop));
+  const marked = linked.size;
+  const missing = crops.map(tree => tree.treeId).filter(id => active.has(id) ? !linked.has(id) : !paired.has(id));
   const habitat = rack1Habitat(snapshot);
   const complete = habitat && !view.approved && !missing.length && crops.length === marks.crop.length &&
-    first.length >= params.min && (!params.replicate || second.length >= params.min);
-  return { marked: group.filter(linked).length, target: params.min, habitat, missing, complete };
+    first.length >= params.min && marked >= params.min;
+  return { marked, target: params.min, habitat, missing, complete };
 }
 
 function rackHalfDrafted(snapshot, params, baseline) {

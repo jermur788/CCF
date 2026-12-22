@@ -280,7 +280,11 @@ export function initWalk(resumeWoodland, tutorialStage) {
       const index = intro ? 0 : rackIndex(state.areaId);
       const stage = intro ? 'pocket' : tutorialStage(index);
       if (!attached) {
-        if (stage) { setFallback(true); return; }
+        if (stage) {
+          setFallback(true);
+          if (!intro) notice('Continue marking in 2.5D. A 3D walk needs the desktop app (CCFSimulator.exe).');
+          return;
+        }
         notice('To walk a rack in 3D, please open the unified desktop app (CCFSimulator.exe).');
         return;
       }

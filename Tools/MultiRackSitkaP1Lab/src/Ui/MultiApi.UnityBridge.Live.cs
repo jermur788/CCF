@@ -75,8 +75,8 @@ internal sealed partial class PlayerApi
         return null;
     }
 
-    // Null for a legacy registration, a Notice to refuse, or the settings of a live walk. The opening walk is observe-only
-    // (owner decision 1). A rack walk marks only when the page asks for it and the Work Plan is not approved.
+    // Null for a legacy registration, a Notice to refuse, or the settings of a live walk. Older clients may still request an observe-only
+    // intro. Both current tutorial stages use rack walks and require an unapproved Work Plan.
     private static object? LiveWalkSettingsFor(WalkRequest request, bool planApproved)
     {
         bool hasObjective = request.Objective.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null);

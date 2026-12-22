@@ -37,7 +37,7 @@ async function play({ url, baseUrl }, width, height, live) {
   }
   async function fit(id) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
-      document.body.scrollWidth <= innerWidth && !scrollX), id + ' horizontal fit');
+      document.body.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight && !scrollX && !scrollY), id + ' horizontal fit');
   }
   async function api(path, body) {
     const response = await fetch(new URL(path, baseUrl + 'api/unity-bridge/'), body === undefined ? {} : {
@@ -238,19 +238,28 @@ async function play({ url, baseUrl }, width, height, live) {
       await add(1);
       await step('habitat');
       assert.equal((await view()).pending[0].treeId, await id('R1-93'));
-      await toggle('habitat');
-      await page.waitForFunction(() => store.treeLabel(store.selectedId()) === 'R1-122');
-      assert.equal(await page.evaluate(() => diag().management.candidates.habitat.length), 1);
-      for (const key of ['Tab', 'Shift+Tab']) {
-        const pick = await page.evaluate(() => store.state.mapPick);
-        await page.keyboard.press(key);
-        await page.waitForFunction(pick => store.state.mapPick > pick && store.treeLabel(store.selectedId()) === 'R1-122' &&
-          document.activeElement.id === 'view25d-host', pick);
-        await centred('R1-122');
+      if (width === 1920) {
+        await page.locator('#quick-id').fill('R1-122');
+        await page.locator('#quick-id').press('Enter');
+        await page.waitForFunction(() => store.treeLabel(store.selectedId()) === 'R1-122' && !store.state.busy);
+        assert.equal(await page.evaluate(() => store.state.candidateFilter.habitat), false);
+        console.log(name, 'direct R1-122 lookup without Tab or candidate filters');
+      } else {
+        await toggle('habitat');
+        await page.waitForFunction(() => store.treeLabel(store.selectedId()) === 'R1-122');
+        assert.equal(await page.evaluate(() => diag().management.candidates.habitat.length), 1);
+        for (const key of ['Tab', 'Shift+Tab']) {
+          const pick = await page.evaluate(() => store.state.mapPick);
+          await page.keyboard.press(key);
+          await page.waitForFunction(pick => store.state.mapPick > pick && store.treeLabel(store.selectedId()) === 'R1-122' &&
+            document.activeElement.id === 'view25d-host', pick);
+          await centred('R1-122');
+        }
+        if (await page.locator('#overlays-panel').isVisible()) await click('#overlays-toggle');
+        console.log(name, 'Tab and Shift+Tab select and centre R1-122');
       }
-      if (await page.locator('#overlays-panel').isVisible()) await click('#overlays-toggle');
       assert.ok((await badges()).includes('Habitat'));
-      console.log(name, 'Tab and Shift+Tab select and centre R1-122, badge titles match');
+      assert.equal(await page.locator('#tutorial-continue').count(), 0);
       await shot('03-habitat');
       await click('[data-encyclopedia-topic="stem-form-icons"]');
       await page.locator('#ency-title').waitFor();
@@ -273,6 +282,11 @@ async function play({ url, baseUrl }, width, height, live) {
     await toggle('crop');
     if (await page.locator('#overlays-panel').isVisible()) await click('#overlays-toggle');
     await click('#view25d-overhead');
+    await page.waitForFunction(() => {
+      const shown = diag().management.candidates.crop;
+      return shown.length && shown.every(t => store.treeIn(store.state.areaId, t.treeId).zm >= 20);
+    });
+    assert.match(await text(), /1 of 4/);
     await shot('04-half');
     async function markHalf(second, count, propose) {
       for (let i = 0; i < count; i++) {
@@ -302,6 +316,10 @@ async function play({ url, baseUrl }, width, height, live) {
     await step('walk-mark');
     assert.equal(await page.locator('.tutorial-reserved-label').count(), 0);
     assert.equal(await page.locator('#walk-rack.tutorial-spotlight').count(), live ? 1 : 0);
+    await page.waitForFunction(() => {
+      const shown = diag().management.candidates.crop;
+      return shown.length && shown.every(t => store.treeIn(store.state.areaId, t.treeId).zm < 20);
+    });
     await shot('05-practice');
     const before = await view();
     assert.equal(before.areas[0].cropTreeIds.length, 4);
@@ -393,6 +411,13 @@ async function play({ url, baseUrl }, width, height, live) {
     await click('#approve');
     await page.locator('#execute:enabled').waitFor();
     assert.ok((await view()).approved);
+    if (live) {
+      await click('#walk-rack');
+      await page.locator('#walk-result').filter({ hasText: 'approved Work Plan' }).waitFor();
+      assert.equal(registrations.length, 2);
+      assert.equal(await page.evaluate(() => window.messages.length), 2);
+      await click('#walk-dismiss');
+    }
     await click('#execute');
     await step('advance1');
     const executed = await view();
@@ -446,6 +471,13 @@ async function play({ url, baseUrl }, width, height, live) {
       assert.equal((await api('status')).locked, false);
       assert.equal(await page.evaluate(() => window.messages.length), 3);
       assert.equal((await view()).source.ecologicalYear, 0);
+      await page.route('**/api/unity-bridge/status', route =>
+        route.fulfill({ json: { contract: 1, liveMarking: true } }), { times: 1 });
+      await click('#walk-rack');
+      await page.locator('#walk-result').filter({ hasText: 'Live marking is unavailable' }).waitFor();
+      assert.equal(registrations.length, 3);
+      assert.equal(await page.evaluate(() => window.messages.length), 3);
+      console.log(name, 'legacy bridge refused without opening a new walk');
       console.log(name, 'cancelled opening returned to the 2.5D view without relaunching');
     }
     assert.deepEqual(errors, []);

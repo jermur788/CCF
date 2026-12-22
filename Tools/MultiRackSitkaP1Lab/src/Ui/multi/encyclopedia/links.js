@@ -6,6 +6,9 @@
 // Tutorial "Why does this matter?" deep links: '<lessonId>/<stepId>' -> topic id. The tutorial card quotes the step's own
 // `why` text at the top of the page, so the reason is never written twice.
 export const TUTORIAL_TOPICS = Object.freeze({
+  '01-reading-releasing/stand-metrics': 'basal-area',
+  '01-reading-releasing/draft-review': 'work-plans',
+  '01-reading-releasing/historyOpen': 'average-dbh',
   '01-reading-releasing/crop': 'crop-trees',
   '01-reading-releasing/walk-mark': 'crown-thinning',
   '01-reading-releasing/mark': 'crown-thinning',

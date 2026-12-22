@@ -176,6 +176,12 @@ test('both halves need distinct living Crop Trees, linked draft rivals and the e
     if (i < 7) assert.equal(ready(second), false);
   }
   assert.equal(ready(second), true);
+  base.rackMarks.crop.push('c7');
+  assert.equal(ready(second), false, 'a Crop Tree from before replication cannot count twice');
+  base.rackMarks.crop.pop();
+  base.rackMarks.rivals.push('r7');
+  assert.equal(ready(second), false, 'the second half needs new rival proposals');
+  base.rackMarks.rivals.pop();
   rack.trees[7].zm = 30;
   assert.equal(ready(second), false);
   rack.trees[7].zm = 19;
@@ -191,4 +197,16 @@ test('both halves need distinct living Crop Trees, linked draft rivals and the e
   view.approved = null;
   view.sessionId = 'another';
   assert.equal(ready(second), false);
+});
+
+test('an unfinished old walk resumes on the map, completed walks retain later steps', () => {
+  const entry = lessonEntry(freshState(), LESSON.lessonId);
+  entry.completedStepIds = ['stand-metrics', 'crop', 'mark', 'habitat'];
+  entry.activeStepId = 'walk-mark';
+  migrateLessonEntry(LESSON, entry);
+  assert.equal(entry.activeStepId, 'rack1-framework');
+  entry.completedStepIds.push('walk-mark');
+  entry.activeStepId = 'draft-review';
+  migrateLessonEntry(LESSON, entry);
+  assert.equal(entry.activeStepId, 'draft-review');
 });

@@ -668,8 +668,6 @@ export function createView25dRenderer() {
     }
   }
 
-  // The tutorial's optional pointer follows the crown through camera moves. It is
-  // outside the picking and badge layers and disappears during Stand Inspection.
   function placeReservedHalf() {
     const mid = !inspection && lastFrame?.reservedHalf;
     if (!mid) {
@@ -695,6 +693,8 @@ export function createView25dRenderer() {
     reservedLabel.style.top = (1 - centre.y) * 50 + '%';
   }
 
+  // The tutorial's optional pointer follows the crown through camera moves. It is
+  // outside the picking and badge layers and disappears during Stand Inspection.
   function placeExample() {
     const target = !inspection && lastFrame?.tutorialHalo;
     const tree = target && lastFrame.visibleAreas.find(a => a.areaId === target.areaId)

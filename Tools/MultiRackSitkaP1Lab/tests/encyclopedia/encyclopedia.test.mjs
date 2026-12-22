@@ -117,7 +117,9 @@ ok('every pinned explanation (' + explanationKeys.length + ') maps to an existin
 assert.equal(topicForTutorialStep('01-reading-releasing', 'rack1-framework'), 'crop-trees', 'Finish Rack 1 links to Crop trees');
 assert.equal(topicForTutorialStep('01-reading-releasing', 'rack2-thinning'), 'crown-thinning', 'Carry Across to Rack 2 links to Crown thinning');
 assert.equal(topicForTutorialStep('01-reading-releasing', 'thinning-execute'), 'work-plans', 'Review, Approve & Execute links to Work plans');
-assert.equal(CHAPTER1.steps.find(s => s.id === 'prune').whyTopic, 'crop-trees');
+assert.equal(topicForTutorialStep('01-reading-releasing', 'stand-metrics'), 'basal-area');
+assert.equal(topicForTutorialStep('01-reading-releasing', 'draft-review'), 'work-plans');
+assert.equal(topicForTutorialStep('01-reading-releasing', 'historyOpen'), 'average-dbh');
 assert.equal(CHAPTER2.steps.find(s => s.id === 'compare1').whyTopic, 'average-dbh');
 for (const lesson of [CHAPTER1, CHAPTER2, CONTROLS]) {
   for (const step of lesson.steps) {
@@ -194,13 +196,13 @@ ok('every "Why does this matter?" link points at a topic already open at that st
 
 // Six opening beats followed by the combined Work Plan and Year 4 review.
 const ch1Order = CHAPTER1.steps.map(s => s.id);
-assert.deepEqual(ch1Order, ['crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark', 'rack2-thinning',
-  'prune', 'thinning-execute', 'advance1', 'growthResponse']);
+assert.deepEqual(ch1Order, ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
+  'draft-review', 'rack2-thinning', 'thinning-execute', 'advance1', 'historyOpen', 'growthResponse']);
 const stepOf = id => CHAPTER1.steps.find(s => s.id === id);
 const cropStep = stepOf('crop');
 assert.doesNotMatch(JSON.stringify(cropStep), /\b(G|Tab)\b|[Hh]alo|[Oo]verlay/);
-assert.match(cropStep.note, /highlighted tree.*Tree tab.*Retain as Crop Tree/);
-assert.match(stepOf('habitat').note, /Show Habitat Candidates.*R1-122/);
+assert.match(cropStep.note, /highlighted R1-99.*Tree tab.*Retain as Crop Tree/);
+assert.match(stepOf('habitat').note, /R1-122.*Show Habitat Candidates/);
 assert.match(stepOf('rack1-framework').note, /Show Crop Candidates/);
 assert.match(stepOf('rack2-thinning').note, /Inspect R2-13.*leaders.*side branches/);
 ok('six focused beats lead into the same combined thinning and review');
@@ -232,8 +234,8 @@ assert.equal(execStep.check.all.some((part) => part.id === 'thinningReductionRea
   'the thinning step no longer checks a minimum reduction');
 assert.equal(execStep.progress.params.guardrail, 20, 'the thinning step carries the 20% guardrail for its caution');
 const growth = stepOf('growthResponse');
-assert.ok(/Review Snapshot/.test(growth.note) && /More, then Results/.test(growth.how) && /History/.test(growth.how) && !/Then vs\. Now/.test(growth.note + growth.how + growth.why),
-  'the post-advance read points at Results and History, not at Learn\'s Then vs. Now');
+assert.ok(/Review Snapshot/.test(growth.note) && /More, then Results/.test(growth.how) && /History/.test(growth.how) && /Then vs\. Now/.test(growth.note + growth.how + growth.why),
+  'the post-advance read points at Results and History, including Then vs. Now');
 for (const step of CHAPTER1.steps) {
   if (!step.howTopic) continue;
   const open = guidedTopicIds(atStep(CH1, ch1Steps, step.id));

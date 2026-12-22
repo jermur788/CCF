@@ -146,6 +146,7 @@ function passingState(spec, branch = 0) {
       case 'cropTreesMarkedAndReleased': f.crop = Math.max(f.crop, p.minCrop); f.pending = Array.from({ length: p.minFells }, (_, i) => fell('MA-A-' + (10 + i))); break;
       case 'rack1Habitat': f.habitatIds = ['MA-A-0122']; break;
       case 'rackHalfDrafted':
+        base.rackMarks = { areaId: RACKS[0], crop: [], habitat: [], rivals: [] };
         f.habitatIds = ['MA-A-0122'];
         f.cropIds = Array.from({ length: p.min * (p.replicate ? 2 : 1) }, (_, i) => 'crop-' + i);
         f.trees = f.cropIds.map((treeId, i) => ({ treeId, isLiving: true, zm: i < p.min ? 25 : 5 }));
@@ -678,8 +679,6 @@ async function startRunner(label, stored) {
   assert.ok(/Crop Trees with a rival in this half · 3 of 4/.test(textOf(card)));
   queue('MA-A-0030', 'MA-A-0031');
   assert.equal(ctx.stepOnCard(), 'walk-mark', 'four releases finish the map half');
-  for (const [ref, id] of crop.rack1ReleaseLinks) queue(id, ref);
-  for (const i of [1, 10, 20, 30]) queue('MA-A-' + String(i).padStart(4, '0'), 'MA-A-' + String(i + 1).padStart(4, '0'));
   for (const i of [40, 50, 60, 70]) {
     const treeId = 'MA-A-00' + i;
     crops.push(treeId);
@@ -711,7 +710,7 @@ async function startRunner(label, stored) {
   ctx.flush();
   assert.equal(ctx.stepOnCard(), 'advance1', 'one execution of both racks completes Review, Approve & Execute');
   state.batchResult = null;
-  ok('draft-first Stage 1 ladder: four drafted Rack 1 releases, queued Rack 2, then one execution');
+  ok('draft-first Stage 1 ladder: both Rack 1 halves, receipt review, queued Rack 2, then one execution');
 }
 
 {
