@@ -208,7 +208,7 @@ internal static class ContourTests
             }
         });
 
-        Add(Suite, "C-10 extraction scales linearly: dense saddle checkerboards up to 256 x 256 finish quickly with one line per low node", () =>
+        Add(Suite, "C-10 many separate lines do not slow extraction badly: dense saddle checkerboards up to 256 x 256 finish quickly with one line per low node", () =>
         {
             var started = DateTime.UtcNow;
             foreach (int n in new[] { 64, 128, 192, 256 })

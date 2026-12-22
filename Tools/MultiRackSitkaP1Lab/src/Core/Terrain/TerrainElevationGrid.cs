@@ -21,9 +21,10 @@ public readonly record struct TerrainNormal(double X, double Y, double Z);
 /// neighbouring nodes, so the grid has <c>(Cols - 1) x (Rows - 1)</c> cells.
 /// </para>
 /// <para>
-/// Queries accept any finite (x, z). Points outside the grid are clamped to the nearest edge, so the answer at an
-/// outside point is the answer at the closest point on the boundary. Non-finite coordinates (NaN, infinity) throw
-/// <see cref="ArgumentException"/>, because silently clamping them would hide a caller bug.
+/// Height, gradient, slope, aspect and normal queries accept any finite (x, z). Points outside the grid are clamped to the
+/// nearest edge, so the answer at an outside point is the answer at the closest point on the boundary. Non-finite
+/// coordinates (NaN, infinity) throw <see cref="ArgumentException"/>, because silently clamping them would hide a caller
+/// bug. <see cref="IsInsideBounds"/> does not throw; it returns false for them.
 /// </para>
 /// </summary>
 public sealed class TerrainElevationGrid
@@ -37,7 +38,7 @@ public sealed class TerrainElevationGrid
     public const int MaxNodesPerAxis = 2048;
 
     /// <summary>
-    /// Sanity bound on |elevation|. Real ground is within about +/-11 km; anything beyond this is corrupt input. Note that
+    /// Sanity bound on |elevation|. Real ground is within about +/-11 km, so anything beyond this is refused. Note that
     /// a long, steep synthetic stand can reach it: a 26 degree slope rises about 0.49 m per metre, so a 45 km long stand
     /// would climb about 22 km (see <see cref="TerrainGenerator"/>).
     /// </summary>
@@ -143,12 +144,12 @@ public sealed class TerrainElevationGrid
             double v = elevationsM[i];
             if (!double.IsFinite(v))
             {
-                error = Invariant($"elevation {i} is not a finite number");
+                error = Invariant($"elevation at index {i} (counting from 0) is not a finite number");
                 return false;
             }
             if (Math.Abs(v) > MaxAbsElevationM)
             {
-                error = Invariant($"elevation {i} ({v:R} m) is outside +/-{MaxAbsElevationM:R} m");
+                error = Invariant($"elevation at index {i} (counting from 0, {v:R} m) is outside +/-{MaxAbsElevationM:R} m");
                 return false;
             }
             // Adding +0.0 turns -0.0 into +0.0, so equal heights always hash identically.
@@ -159,8 +160,8 @@ public sealed class TerrainElevationGrid
     }
 
     /// <summary>
-    /// Returns null when the grid shape is acceptable, otherwise a plain-English reason. Shared by the importers so
-    /// they can report a structured issue before allocating any sample storage.
+    /// Returns null when the grid shape is acceptable, otherwise a plain-English reason. <see cref="TryCreate"/> uses it. The
+    /// importers check the same limits themselves first, so that they can report a specific issue code.
     /// </summary>
     public static string? ValidateShape(double originX, double originZ, double cellSizeM, int cols, int rows)
     {
@@ -187,8 +188,8 @@ public sealed class TerrainElevationGrid
     }
 
     /// <summary>
-    /// Coverage rule: each axis gets the fewest cells whose last node, computed as <see cref="NodeX"/> computes it, is at
-    /// or beyond the stand edge: the smallest n with <c>n * cell &gt;= size</c> in double precision. Sizes that are whole
+    /// Coverage rule: each axis gets the fewest cells that reach the stand edge, measured from the grid origin: the
+    /// smallest n (at least 1) with <c>n * cell &gt;= size</c> in double precision. Sizes that are whole
     /// multiples of the cell size get exactly that many cells; otherwise the final cell overhangs the stand and is never
     /// trimmed.
     /// <para>
@@ -246,7 +247,7 @@ public sealed class TerrainElevationGrid
     /// <summary>
     /// Gradient at (x, z): each node's gradient is a central difference of its neighbours (one-sided at the grid edge),
     /// and the four surrounding node gradients are then blended bilinearly. That keeps slope continuous across cell
-    /// borders, and is exact for a perfectly planar surface everywhere including the edges.
+    /// borders and, apart from floating-point rounding, is exact for a planar surface everywhere including the edges.
     /// </summary>
     public TerrainGradient GetGradient(double x, double z)
     {
@@ -328,7 +329,7 @@ public sealed class TerrainElevationGrid
     /// Why not simply <c>(v - origin) / cell</c>: far from zero (real map coordinates such as 712345.5 or 1e8) that
     /// division is rounded, so a query made at a node's own coordinate could land a hair inside the neighbouring cell
     /// and return a blended height and a skewed slope. Comparing with the node positions themselves gives
-    /// <c>t == 0</c> exactly at every node.
+    /// <c>t == 0</c> exactly at every node (<c>t == 1</c> at the last one, which has no cell after it).
     /// </para>
     /// </summary>
     private static void LocateAxis(double v, double origin, double cell, int nodes, out int index, out double t)

@@ -5,7 +5,7 @@ public readonly record struct TerrainContourPoint(double X, double Z);
 
 /// <summary>
 /// One stitched contour polyline. A closed loop repeats its first point at the end (<see cref="IsClosed"/> is then
-/// true). An open line ends on the grid boundary, or at a node lying exactly on the level (see
+/// true). An open line ends on the grid boundary, or at a node that the level passes through (see
 /// <see cref="TerrainContours"/>).
 /// </summary>
 public sealed class TerrainContourLine
@@ -44,12 +44,12 @@ public sealed class TerrainContourLine
 /// <item>Ambiguous (saddle) cells are resolved with the cell-centre value (mean of the four corners): if the centre is
 /// on or above the level, the two high corners are joined through the middle; otherwise the two low corners are.</item>
 /// <item><b>Every segment is drawn exactly once.</b> Each crossing point is identified by where it is: a crossing that
-/// falls on a node (because the node lies on the level) is that node, and any other crossing is the point inside its
-/// grid edge. Neighbouring cells therefore produce the identical point. Segments whose two ends are the same point are
-/// dropped, a segment produced by two cells (where the level runs exactly along a row or column of nodes) is kept once,
+/// falls on a node (the node lies on the level, or the crossing is closer to it than the coordinates can resolve) is that
+/// node, and any other crossing is the point inside its grid edge. Neighbouring cells therefore produce the identical
+/// point. Segments whose two ends are the same point are dropped, a segment produced by two cells (where the level runs exactly along a row or column of nodes) is kept once,
 /// and the lines are then traced so that each remaining segment belongs to exactly one line. This replaces comparing
 /// whole lines, which missed lines that share only part of their length.</item>
-/// <item>Where the ground lies exactly on the level at a node, several segments can meet there. Lines then join or
+/// <item>Where a crossing falls on a node in this way, several segments can meet there. Lines then join or
 /// stop at that node: an open line ends either on the grid boundary or at such a node (for example the end of a level
 /// ridge crest, or a junction). A level ridge crest is drawn once, as the line where the ground meets the level.</item>
 /// <item>Output order is fixed: by level; within a level, open lines first (each starting from the lowest-numbered free

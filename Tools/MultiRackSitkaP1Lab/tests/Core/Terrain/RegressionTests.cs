@@ -7,11 +7,12 @@ using static SitkaP1.Core.Terrain.Tests.TestRunner;
 namespace SitkaP1.Core.Terrain.Tests;
 
 /// <summary>
-/// Regression checks for independent-review findings R1..R7 (first round), R9..R10 (second round) and R11 (third round).
-/// Each reproduces the reviewer's exact case and then widens it to close relatives. This file deliberately uses only API that also existed before the repair (casts go
-/// through object, the crossing estimate is reached by reflection), so it compiles against the old module too and can
-/// show that every check failed there (R9 and R10 against the module as it was after the first repair, R11 after the
-/// second; the issue code that R11 added is compared by name for the same reason).
+/// Regression checks for independent-review findings R1..R7 (first round), R9..R10 (second round), R11 (third round) and
+/// R14 (fifth round). Each reproduces the reviewer's exact case and most then widen it to close relatives. This file
+/// deliberately uses only API that also existed before the repair (casts go through object, the crossing estimate is
+/// reached by reflection), so it compiles against the old module too and can show that every check failed there (R9 and
+/// R10 against the module as it was after the first repair, R11 after the second, R14 before its message was corrected;
+/// the issue code that R11 added is compared by name for the same reason).
 /// </summary>
 internal static class RegressionTests
 {
@@ -49,7 +50,7 @@ internal static class RegressionTests
             Eq(firstIssue, refused.Issues[0], "issue unchanged");
         });
 
-        Add(Suite, "R2 malformed JSON text or bytes (bad UTF-8, lone surrogate escapes, random corruption) and corrupted .asc bytes give a refusal with an issue, never an exception", () =>
+        Add(Suite, "R2 targeted malformed JSON (bad UTF-8, lone surrogate escapes) is refused with its cause; random corruption of JSON and .asc never throws and gives either a grid or a refusal with issues", () =>
         {
             // Each refusal must also say why, so both guards (the UTF-8 check and the text-decoding check) are pinned.
             const string badEscape = "not valid text", badBytes = "not valid UTF-8";
@@ -62,7 +63,8 @@ internal static class RegressionTests
             ExpectRefusedJson(Encoding.ASCII.GetBytes("{\"format\":\"ccf-terrain-grid-v1\",\"originX\":0,\"originZ\":0,\"cellSizeM\":2.5,\"cols\":2,\"rows\":2,\"elevationsM\":[0,1,2,3],\"\\uDBFF\":0}"), "bad escape after valid members", badEscape);
             ExpectRefusedJson(new byte[] { 0x7B, 0x22, 0x66, 0x6F, 0x72, 0x6D, 0x61, 0x74, 0x22, 0x3A, 0x22, 0xFE, 0x22, 0x7D }, "invalid UTF-8 byte in the format value", badBytes);
 
-            // Seeded corruption of a valid document and a valid .asc file: thousands of variants, none may throw.
+            // Seeded corruption of a valid document and a valid .asc file: thousands of variants, none may throw. A variant
+            // that still forms a valid file is accepted; what it was accepted as is not checked against anything here.
             const string json = "{\"format\":\"ccf-terrain-grid-v1\",\"originX\":712345.5,\"originZ\":-0.25,\"cellSizeM\":2.5,\"cols\":3,\"rows\":2,\"elevationsM\":[0,1.5,-2,3e1,4.25,5]}";
             const string asc = "ncols 3\nnrows 2\nxllcorner 100\nyllcorner 200\ncellsize 2.5\nnodata_value -9999\n1 2 -9999\n4.5 5 6e0\n";
             var fill = new TerrainAsciiReadOptions { NoDataFill = TerrainNoDataFill.NearestValid, RecentreToOrigin = true };
@@ -444,7 +446,7 @@ internal static class RegressionTests
             // The reviewer's file first: the sample is the header's -9999.9 after a trip through single precision.
             var reviewer = ExpectNearMatch(Asc(noData: "-9999.9", first: "-9999.900390625"), 7, "reviewer's -9999.9 case");
             string message = reviewer.Issues[0].Message;
-            foreach (string part in new[] { "value 1 ", "-9999.900390625", "NODATA value -9999.9:", "almost matches", "exporter", "precision", "Export again", "NODATA_VALUE" })
+            foreach (string part in new[] { "value 1 ", "-9999.900390625", "NODATA value -9999.9:", "almost matches", "gap or a real height", "exporter", "precision" })
                 True(message.Contains(part, StringComparison.Ordinal), $"the message says '{part}': {message}");
             ExpectNearMatch(Asc(noData: "-9999", first: "-9999.00001"), 7, "reviewer's -9999 case");
             ExpectNearMatch(Asc(first: "-9999.00001"), 6, "the default NODATA value, with no header line");
@@ -469,6 +471,32 @@ internal static class RegressionTests
             // The rule stops where single precision does: too large for it is out of range, not "almost" the same number.
             foreach (var (header, sample) in new[] { ("-1.7e308", "-1e300"), ("-3.40282347e38", "-3.4e38"), ("-3.40282347e38", "-3.5e38"), ("-1.7e308", "1.7e308") })
                 Eq("ElevationOutOfRange", TerrainAsciiGridReader.ReadText(Asc(noData: header, first: sample)).Issues.Single().Code.ToString(), header + " against " + sample);
+        });
+
+        Add(Suite, "R14 the near-match message never suggests editing the file, because that can turn a real height into a gap; it asks for a new export with a distant NODATA value", () =>
+        {
+            static string File(string noData, string northWest) =>
+                $"NCOLS 2\nNROWS 2\nXLLCENTER 0\nYLLCENTER 0\nCELLSIZE 1\nNODATA_VALUE {noData}\n{northWest} 124\n123.456 126\n";
+            var fill = new TerrainAsciiReadOptions { NoDataFill = TerrainNoDataFill.NearestValid };
+
+            // The reviewer's file: the north-west sample is a gap, but the south-west 123.456 is a real height.
+            var refused = ExpectNearMatch(File("123.45600128173828", "123.456"), 7, "reviewer's file");
+            AssertSafeNoDataAdvice(refused.Issues[0].Message);
+            AssertSafeNoDataAdvice(ExpectNearMatch(Asc(first: "-9999.00001"), 6, "the default NODATA value").Issues[0].Message);
+
+            // Why: with the header edited to match the sample, the real height is counted as a gap and replaced.
+            var edited = TerrainAsciiGridReader.ReadText(File("123.456", "123.456"), fill);
+            True(edited.IsSuccess && edited.NoDataCellCount == 2 && edited.FilledNoDataCount == 2, "both samples become gaps: " + AsciiReaderTests.Describe(edited));
+            BitEq(126.0, edited.Grid!.GetElevationM(0, 0), "the measured 123.456 m is lost");
+
+            // The recommended export keeps it and fills only the real gap.
+            var exported = TerrainAsciiGridReader.ReadText(File("-9999", "-9999"), fill);
+            True(exported.IsSuccess && exported.NoDataCellCount == 1 && exported.FilledNoDataCount == 1, "one gap: " + AsciiReaderTests.Describe(exported));
+            BitEq(123.456, exported.Grid!.GetElevationM(0, 0), "the measured height is kept");
+
+            // The plain NODATA refusal also sends the reader to the source before anything is replaced.
+            string plain = AsciiReaderTests.ExpectIssue(File("123.456", "123.456"), TerrainImportIssueCode.NoDataRefused, "exact match").Issues[0].Message;
+            True(plain.Contains("first check in the source that they are all real gaps", StringComparison.Ordinal), "warns before filling: " + plain);
         });
 
         Add(Suite, "R11 the near-match rule is exactly single-precision rounding: nothing narrower, nothing wider", () =>
@@ -529,6 +557,21 @@ internal static class RegressionTests
             Eq(0, r.FilledNoDataCount, what + ": nothing filled");
         }
         return results[0];
+    }
+
+    /// <summary>
+    /// The message must warn against editing and ask for a new export. Outside that one warning it may not use any word
+    /// that could tell someone to change the file so that the two values match.
+    /// </summary>
+    private static void AssertSafeNoDataAdvice(string message)
+    {
+        const string warning = "Do not edit the header or the samples to make them match, because real heights could then be read as gaps.";
+        const string advice = "Export again from the source with a NODATA value well outside the site's heights, written identically in the header and the samples";
+        True(message.Contains(warning, StringComparison.Ordinal), "warns against editing: " + message);
+        True(message.EndsWith(advice, StringComparison.Ordinal), "ends with the safe advice: " + message);
+        string rest = message.Replace(warning, "", StringComparison.Ordinal).Replace(advice, "", StringComparison.Ordinal);
+        foreach (string word in new[] { "NODATA_VALUE", "edit", "make", "change", "set ", "replace", "adjust", "correct", "choose", "equal", "same precision", "instead" })
+            True(!rest.Contains(word, StringComparison.OrdinalIgnoreCase), $"no other advice ('{word}'): {message}");
     }
 
     // ------------------------------------------------------------------ R1 helpers

@@ -17,8 +17,8 @@ namespace SitkaP1.Core.Terrain;
 /// </para>
 /// <para>
 /// Every malformed input, including bytes that are not valid UTF-8 and escapes such as <c>\uD800</c> that do not form
-/// valid text, returns an unsuccessful <see cref="TerrainImportResult"/> with an issue; parsing never throws for bad
-/// input.
+/// valid text, returns an unsuccessful <see cref="TerrainImportResult"/> with an issue; parsing does not throw for bad
+/// input. Errors from the caller's own stream are handled as in <see cref="TerrainAsciiGridReader"/>.
 /// </para>
 /// <para>
 /// Why not the engine's <c>StrictJson</c>: it deliberately has no floating-point numbers (it stores float bits as
@@ -157,7 +157,7 @@ public sealed class TerrainGridDto
                 case "cols":
                 case "rows":
                     if (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out int n))
-                        return Refuse(TerrainImportIssueCode.InvalidValue, name + " must be a whole number");
+                        return Refuse(TerrainImportIssueCode.InvalidValue, name + " must be a whole number written with digits only that fits in 32 bits");
                     if (name == "cols") cols = n; else rows = n;
                     break;
                 case "elevationsM":

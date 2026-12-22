@@ -1,6 +1,6 @@
 namespace SitkaP1.Core.Terrain;
 
-/// <summary>Why a terrain import was refused. Importers report these instead of throwing.</summary>
+/// <summary>Why a terrain import was refused. The importers report these for bad input instead of throwing.</summary>
 public enum TerrainImportIssueCode
 {
     InputTooLarge = 1,
@@ -30,8 +30,9 @@ public enum TerrainImportIssueCode
     WrongValueCount = 25,
 
     /// <summary>
-    /// A sample differs from the NODATA value but is the same number in single precision, so it is probably a gap that
-    /// was written at a different precision. Refused under every fill policy.
+    /// A sample differs from the NODATA value but is the same number in single precision. It may be a gap written at a
+    /// different precision, or a real height next to the NODATA value; the reader cannot tell. Refused under every fill
+    /// policy. Do not edit the file to make the two match; export again with a NODATA value well outside the site's heights.
     /// </summary>
     NoDataNearMatch = 26,
 }
@@ -42,6 +43,10 @@ public sealed record TerrainImportIssue(TerrainImportIssueCode Code, string Mess
 /// <summary>
 /// Outcome of a terrain import. On success <see cref="Grid"/> is set and <see cref="Issues"/> is empty; on refusal
 /// <see cref="Grid"/> is null and <see cref="Issues"/> says why. Nothing is ever partly imported.
+/// <para>
+/// Use <see cref="IsSuccess"/> and <see cref="Issues"/> to tell what happened, never the numbers. On refusal the counts and
+/// original coordinates can be missing or incomplete, and a missing one reads 0, which is also an ordinary valid value.
+/// </para>
 /// </summary>
 public sealed class TerrainImportResult
 {
@@ -57,16 +62,20 @@ public sealed class TerrainImportResult
         OriginalOriginY = originalOriginY;
     }
 
+    /// <summary>True when the whole input was accepted and <see cref="Grid"/> is set.</summary>
     public bool IsSuccess => Grid is not null;
+
+    /// <summary>The imported grid, or null when the import was refused.</summary>
     public TerrainElevationGrid? Grid { get; }
 
     /// <summary>
-    /// How many input samples were exactly equal to the NODATA value. Reported on refusal too; when a sample refused the
-    /// import part-way, it counts only the samples before that one.
+    /// How many samples read from an .asc file were exactly equal to the NODATA value; always 0 for JSON, which has no
+    /// NODATA. On refusal the count can be incomplete: it covers only the samples read before the refusal, and is 0 when the
+    /// file was refused before its samples were read. So 0 on a refused import does not mean that the file has no gaps.
     /// </summary>
     public int NoDataCellCount { get; }
 
-    /// <summary>How many NODATA samples were filled because the caller explicitly asked for filling.</summary>
+    /// <summary>How many NODATA samples were filled because the caller explicitly asked for filling; 0 on refusal.</summary>
     public int FilledNoDataCount { get; }
 
     /// <summary>Why the import was refused; empty on success. Read-only: it cannot be cast to an array or list.</summary>
@@ -75,10 +84,18 @@ public sealed class TerrainImportResult
     /// <summary>
     /// Source-coordinate position of the south-west node (the centre of the south-west raster cell for .asc), for
     /// example Irish Grid eastings/northings. Kept even when the grid itself was recentred to (0, 0).
+    /// <para>
+    /// 0 when unavailable: the input was too large or unreadable, the .asc header was refused, or a JSON import was refused.
+    /// It is available when an .asc file is refused after its header was accepted. 0 is also a valid coordinate, ordinary in
+    /// a local grid, so it does not show whether the import worked; use <see cref="IsSuccess"/> and <see cref="Issues"/>.
+    /// </para>
     /// </summary>
     public double OriginalOriginX { get; }
 
-    /// <summary>Source northing of the south-west node; becomes Z in the engine (north = +Z).</summary>
+    /// <summary>
+    /// Source northing of the south-west node; becomes Z in the engine (north = +Z). Reads 0 when unavailable, exactly like
+    /// <see cref="OriginalOriginX"/>.
+    /// </summary>
     public double OriginalOriginY { get; }
 
     internal static TerrainImportResult Success(TerrainElevationGrid grid, int noDataCellCount, int filledNoDataCount, double originalX, double originalY) =>
@@ -100,7 +117,7 @@ internal static class TerrainBoundedInput
     /// <summary>
     /// Returns the bytes, or null with an issue. A seekable input whose remaining length is already over the limit is
     /// refused before reading anything; any other input is read in chunks and refused as soon as it passes the limit,
-    /// so a stream of unknown (or endless) length can never make us hold more than the limit plus one chunk.
+    /// so a stream of unknown (or endless) length can never make us read more than the limit plus one chunk.
     /// </summary>
     public static byte[]? ReadAll(Stream input, int maxBytes, out TerrainImportIssue? issue)
     {

@@ -199,7 +199,7 @@ internal static class GeneratorTests
             True(gentle.ElevationsM.Max() < TerrainElevationGrid.MaxAbsElevationM, "15 degrees across the largest grid stays under 20 km");
         });
 
-        Add(Suite, "D-09 ValleyAndRidge keeps its shape at every accepted size: the middle is low on every row and the floor falls south overall", () =>
+        Add(Suite, "D-09 ValleyAndRidge keeps its shape at the sampled sizes (seven widths from 2 to 151 m, three lengths, three seeds): the middle is low on every row and the floor falls south overall", () =>
         {
             foreach (double w in new[] { 2.0, 2.7, 5.0, 10.0, 13.3, 50.0, 151.0 })
             {

@@ -214,10 +214,10 @@ internal static class AsciiReaderTests
             ApproxEq(-10.0, g.GetGradient(712346.75, 734569.25).DzDz, 1e-9, "northward gradient (-10 m per m)");
         });
 
-        Add(Suite, "A-12 the NODATA near-match rule leaves ordinary files alone; a sentinel that differs by more is imported as terrain (documented limit)", () =>
+        Add(Suite, "A-12 whole-millimetre heights from -3 to 499.999 m import unchanged beside the tested NODATA values; a sentinel that differs by more is imported as terrain (documented limit)", () =>
         {
-            // Every millimetre height from -3 m to 500 m that is not the NODATA value itself, with the usual sentinels, with
-            // 0, and with values inside the height range. Each must arrive bit for bit.
+            // Every whole-millimetre height from -3.000 m to 499.999 m that is not the NODATA value itself, with the usual
+            // sentinels, with 0, and with values inside the height range. Each must arrive bit for bit.
             const int cols = 2048, rows = 246;
             foreach (string? noData in new[] { null, "-9999", "-9999.0", "-9999.9", "-32768", "-3.4028234663852886e+38", "1.70141e38", "0", "-1", "100", "123.456", "499.999" })
             {
@@ -248,7 +248,7 @@ internal static class AsciiReaderTests
                 BitEq(8.0, filled.Grid!.GetNodeElevationM(0, 1), "filled height");
             }
 
-            // The documented limit: a different sentinel within +/-20 km cannot be told from ground. It shows in the lowest height.
+            // The documented limit: a different sentinel within +/-20 km cannot be told from ground. These ones show in the lowest height.
             foreach (var (header, sample) in new[] { ("-9999", "-9999.9"), ("-9999.9", "-9999"), ("-9999", "-9999.001"), ("-3.4e38", "-9999.5") })
             {
                 var r = TerrainAsciiGridReader.ReadText(h + header + "\n" + sample + " 8\n8 8\n");

@@ -17,7 +17,7 @@ public sealed class TerrainReadOnlyList<T> : IReadOnlyList<T>
 {
     private readonly T[] items;
 
-    /// <summary>Takes ownership of <paramref name="ownedItems"/>: the caller must never keep or change that array.</summary>
+    /// <summary>Takes ownership of <paramref name="ownedItems"/>: nobody may change that array afterwards.</summary>
     internal TerrainReadOnlyList(T[] ownedItems)
     {
         items = ownedItems;

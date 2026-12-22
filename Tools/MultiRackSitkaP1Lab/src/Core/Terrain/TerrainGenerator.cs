@@ -22,9 +22,12 @@ public enum TerrainPreset
 /// What each preset guarantees, as measured on the resulting grid:
 /// <list type="bullet">
 /// <item>GentleSlope and SteepMountainSide: the least-squares plane (<see cref="TerrainElevationGrid.FitPlane"/>) has
-/// the requested slope and aspect to within 1e-6 degrees. Bumps (micro-undulation, gullies and spurs) are generated
-/// first and then have their own best-fit plane removed, so they never tilt the stand. Without bumps every point has
-/// that slope and aspect.</item>
+/// the requested slope to within 1e-6 degrees, and the requested aspect to within 1e-6 degrees when the slope is at
+/// least 0.001 degrees. On flatter requests rounding can turn the aspect slightly more, and it is null when the fitted
+/// slope is below <see cref="TerrainElevationGrid.LevelSlopeThresholdDegrees"/>. Bumps (micro-undulation, gullies and
+/// spurs) are generated first and then have their own best-fit plane removed, so apart from rounding they do not tilt the
+/// stand. They do change the slope and aspect at individual points. Without bumps every point has the requested slope and
+/// aspect, apart from rounding and the same null rule.</item>
 /// <item>RollingHills and ValleyAndRidge: relief (max - min) equals the requested relief to within 1e-9 m.</item>
 /// <item>ValleyAndRidge: on every row the middle of the grid is lower than both east and west edges, and the valley
 /// floor is lower at the south edge than at the north edge. The floor can still have local dips on the way (see
@@ -34,19 +37,21 @@ public enum TerrainPreset
 /// <para>
 /// <b>Resolution.</b> A preset refuses (<see cref="ArgumentOutOfRangeException"/>, naming <c>cellSizeM</c>) a stand
 /// size and cell size too coarse to show its shape, rather than quietly returning a grid that has lost it or changing
-/// the caller's cell size. The message gives the largest cell size that would work, or says that no cell size in the
-/// allowed 0.5..25 m range would. The rules:
+/// the caller's cell size. The rules cover the cell size only: a stand much smaller than one hill or gully wavelength is
+/// accepted and shows only part of one. The message gives the largest cell size that would work, or says that no cell
+/// size in the allowed 0.5..25 m range would. The rules:
 /// <list type="bullet">
 /// <item>ValleyAndRidge: the stand must be at least <see cref="MinValleyCellsAcross"/> (4) cells wide, so the valley
 /// floor, a flank on each side and a ridge at each edge each get their own column of nodes: cell size at most
 /// widthM / 4. The smallest valley stand is therefore 2 m wide (at 0.5 m cells).</item>
-/// <item>Every wavy feature needs at least <see cref="MinNodesPerWavelength"/> (4) nodes per main wavelength, so it is a
-/// smooth shape rather than noise sampled too sparsely (its finer, weaker octaves and roughness get fewer):
+/// <item>Hills, micro-undulation and gullies need at least <see cref="MinNodesPerWavelength"/> (4) nodes per main
+/// wavelength, so they are smooth shapes rather than noise sampled too sparsely. There is no rule for their finer, weaker
+/// octaves, the mountain side's roughness or the valley's subtle noise, which can get fewer nodes. The limits:
 /// RollingHills at most wavelengthM / 4 (default 80 m: 20 m);
 /// GentleSlope micro-undulation, when requested, at most 15 / 4 = 3.75 m; SteepMountainSide gullies and spurs, when
 /// requested, at most 22 / 4 = 5.5 m. A plain plane (no bumps) and Flat work at any cell size.</item>
 /// </list>
-/// The default 2.5 m cell size meets every rule for any stand at least 10 m wide.
+/// The default 2.5 m cell size meets every rule for any stand at least 10 m wide; the 2048-node limit still applies.
 /// </para>
 /// <para>
 /// <b>Height limit.</b> Grids accept heights only within +/-<see cref="TerrainElevationGrid.MaxAbsElevationM"/>
@@ -58,9 +63,10 @@ public enum TerrainPreset
 /// </para>
 /// <para>
 /// Determinism: the bumps use <see cref="TerrainNoise"/> (IEEE basic arithmetic only). The requested slope and aspect
-/// are turned into a gradient with <c>Math.Tan</c>, <c>Math.Sin</c> and <c>Math.Cos</c> once per call; aspects that are
-/// whole multiples of 90 degrees use exact 0/1 values. Golden hashes are pinned for .NET 8 on x64; a different maths
-/// library could in principle differ in the last bit of those three trigonometric constants.
+/// go through <c>Math.Tan</c>, <c>Math.Sin</c> and <c>Math.Cos</c> outside the loop over the nodes (sine and cosine twice
+/// when gullies are requested); aspects that are whole multiples of 90 degrees use exact 0, 1 and -1 values instead.
+/// Golden hashes are pinned for .NET 8 on x64; a different maths library could in principle differ in the last bit of
+/// those trigonometric values.
 /// </para>
 /// </summary>
 public static class TerrainGenerator
@@ -389,7 +395,7 @@ public static class TerrainGenerator
             if (!(highest <= TerrainElevationGrid.MaxAbsElevationM))
             {
                 throw new ArgumentOutOfRangeException(null, Invariant(
-                    $"this terrain would rise {highest:R} m across a {WidthM:R} x {LengthM:R} m grid, beyond the +/-{TerrainElevationGrid.MaxAbsElevationM:R} m height limit; use a shorter stand or a gentler slope"));
+                    $"this terrain would rise {highest:R} m across a {WidthM:R} x {LengthM:R} m grid, beyond the +/-{TerrainElevationGrid.MaxAbsElevationM:R} m height limit; use a smaller stand or a gentler slope"));
             }
             return TerrainElevationGrid.Create(0.0, 0.0, CellSizeM, Cols, Rows, values);
         }

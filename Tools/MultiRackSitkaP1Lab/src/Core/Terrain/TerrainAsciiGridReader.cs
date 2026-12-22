@@ -7,7 +7,7 @@ namespace SitkaP1.Core.Terrain;
 /// <summary>What to do with NODATA samples.</summary>
 public enum TerrainNoDataFill
 {
-    /// <summary>Default: any NODATA sample refuses the import. NODATA is never silently turned into 0 m.</summary>
+    /// <summary>Default: any sample equal to the NODATA value refuses the import; it is never silently turned into 0 m.</summary>
     Refuse = 0,
 
     /// <summary>
@@ -15,7 +15,7 @@ public enum TerrainNoDataFill
     /// <see cref="TerrainAsciiReadOptions.MaxFillDistanceCells"/>). Equally near samples are averaged. Only original
     /// valid samples are used as sources. If any NODATA sample has no valid sample within reach, the import is refused.
     /// This fills exact NODATA samples only; a near-match (<see cref="TerrainImportIssueCode.NoDataNearMatch"/>) is still
-    /// refused.
+    /// refused. A real height that happens to equal the NODATA value cannot be told from a gap, so it is replaced too.
     /// </summary>
     NearestValid = 1,
 }
@@ -26,7 +26,10 @@ public sealed record TerrainAsciiReadOptions
 
     public static TerrainAsciiReadOptions Default { get; } = new();
 
-    /// <summary>Put the south-west node at (0, 0) instead of at the source coordinates. The source position is always reported.</summary>
+    /// <summary>
+    /// Put the south-west node at (0, 0) instead of at the source coordinates. A successful import still reports the source
+    /// position in <see cref="TerrainImportResult.OriginalOriginX"/> and <see cref="TerrainImportResult.OriginalOriginY"/>.
+    /// </summary>
     public bool RecentreToOrigin { get; init; }
 
     public TerrainNoDataFill NoDataFill { get; init; } = TerrainNoDataFill.Refuse;
@@ -53,16 +56,24 @@ public sealed record TerrainAsciiReadOptions
 /// <para>
 /// NODATA: a sample is a gap only when it equals the NODATA value exactly (the same double, however it is spelled). A
 /// sample that differs from it, but becomes the same number once both are rounded to single precision, refuses the
-/// whole import (<see cref="TerrainImportIssueCode.NoDataNearMatch"/>) under every fill policy: an exporter that
-/// writes the header and the samples at different precision causes this, and the gap would otherwise become a false
-/// pit or spike. <b>Not detected:</b> a sentinel written differently by more than that, and still within
-/// +/-<see cref="TerrainElevationGrid.MaxAbsElevationM"/> m (for example header -9999 but samples -9999.9), is
-/// imported as terrain. After an import, compare <see cref="TerrainElevationGrid.Summarize"/>'s lowest and highest
-/// elevations with what the site should have.
+/// whole import (<see cref="TerrainImportIssueCode.NoDataNearMatch"/>) under every fill policy. An exporter that writes
+/// the header and the samples at different precision can cause this, and the gap would otherwise become a false pit or
+/// spike. A real height next to the NODATA value causes it too, and the reader cannot tell which it is. Never edit the
+/// header or the samples to make them match: real heights with that value would then be read as gaps. Export again from
+/// the source with a NODATA value well outside the site's heights, written identically in the header and the samples.
+/// </para>
+/// <para>
+/// <b>Not detected:</b> a sentinel that differs from the header value by more than that, and is still within
+/// +/-<see cref="TerrainElevationGrid.MaxAbsElevationM"/> m (for example header -9999 but samples -9999.9), is read as
+/// terrain. After an import, compare <see cref="TerrainElevationGrid.Summarize"/>'s lowest and highest elevations with
+/// what the site should have. A sentinel that is a believable height does not stand out there, so also compare the gaps
+/// with the source's own.
 /// </para>
 /// <para>
 /// Safety: input is capped at 32 MiB and the grid at 2048 x 2048 values; both are checked before the sample array is
-/// allocated. Every problem is returned as a <see cref="TerrainImportIssue"/>; the reader does not throw for bad input.
+/// allocated. Input that is refused gives <see cref="TerrainImportIssue"/>s; the reader does not throw for bad input.
+/// Invalid options throw, and so do errors from the caller's own stream other than I/O, not-supported and disposed
+/// errors (those three give <see cref="TerrainImportIssueCode.ReadFailed"/>).
 /// </para>
 /// </summary>
 public static class TerrainAsciiGridReader
@@ -177,7 +188,7 @@ public static class TerrainAsciiGridReader
             if (AlmostMatchesNoData(v, h.NoDataValue))
             {
                 return Refuse(TerrainImportIssueCode.NoDataNearMatch,
-                    Invariant($"value {i + 1} ({v:R}) almost matches the NODATA value {h.NoDataValue:R}: the two differ, but are the same number in single precision. This usually means the exporter wrote the header and the samples at different precision, so a gap would be read as ground. Export again with both at the same precision, or make NODATA_VALUE exactly equal to the value in the samples; if this is a real height, choose a NODATA_VALUE that no height can have"),
+                    Invariant($"value {i + 1} ({v:R}) almost matches the NODATA value {h.NoDataValue:R}: the two differ, but are the same number in single precision, so this may be a gap or a real height. An exporter that writes the header and the samples at different precision can cause this. Do not edit the header or the samples to make them match, because real heights could then be read as gaps. Export again from the source with a NODATA value well outside the site's heights, written identically in the header and the samples"),
                     token.Line, h, noData);
             }
             if (Math.Abs(v) > TerrainElevationGrid.MaxAbsElevationM)
@@ -199,7 +210,7 @@ public static class TerrainAsciiGridReader
             if (options.NoDataFill != TerrainNoDataFill.NearestValid)
             {
                 return Refuse(TerrainImportIssueCode.NoDataRefused,
-                    Invariant($"{noData} sample(s) are NODATA; NODATA is refused unless filling is explicitly requested"), 0, h, noData);
+                    Invariant($"{noData} sample(s) equal the NODATA value, so the import is refused. Filling must be requested explicitly and replaces them with nearby heights, so first check in the source that they are all real gaps"), 0, h, noData);
             }
             int unfilled = FillNearestValid(values, isNoData, h.Cols, h.Rows, options.MaxFillDistanceCells, out filled);
             if (unfilled > 0)
@@ -220,7 +231,7 @@ public static class TerrainAsciiGridReader
 
     /// <summary>
     /// For a sample already known not to equal the NODATA value: true when both become the same single-precision number.
-    /// This is that exact rule, not a tolerance; at 9999 it reaches about 0.0005 m either side, at 100 about 0.000004 m.
+    /// This is that exact rule, not a tolerance; at -9999 it reaches about 0.0005 m either side, at 100 about 0.000004 m.
     /// Values too large for single precision all round to infinity, which is not a number they share, so they are left
     /// to the elevation range check.
     /// </summary>
@@ -326,7 +337,7 @@ public static class TerrainAsciiGridReader
         if (corner && centre)
         {
             issues.Add(new TerrainImportIssue(TerrainImportIssueCode.MixedOriginHeaders,
-                "use either XLLCORNER/YLLCORNER or XLLCENTER/YLLCENTER, not a mixture"));
+                "the origin headers mix XLLCORNER/YLLCORNER with XLLCENTER/YLLCENTER; export again with one matching pair, because renaming a header by hand would move the ground by half a cell"));
             return null;
         }
 
@@ -388,7 +399,7 @@ public static class TerrainAsciiGridReader
         bool corner = raw.ContainsKey("xllcorner") || raw.ContainsKey("yllcorner");
         bool centre = raw.ContainsKey("xllcenter") || raw.ContainsKey("yllcenter");
         if (corner && centre)
-            issues.Add(new TerrainImportIssue(TerrainImportIssueCode.MixedOriginHeaders, "use either XLLCORNER/YLLCORNER or XLLCENTER/YLLCENTER, not a mixture"));
+            issues.Add(new TerrainImportIssue(TerrainImportIssueCode.MixedOriginHeaders, "the origin headers mix XLLCORNER/YLLCORNER with XLLCENTER/YLLCENTER; export again with one matching pair, because renaming a header by hand would move the ground by half a cell"));
         else if (corner && !(raw.ContainsKey("xllcorner") && raw.ContainsKey("yllcorner")))
             issues.Add(new TerrainImportIssue(TerrainImportIssueCode.MissingHeader, "XLLCORNER and YLLCORNER must both be given"));
         else if (centre && !(raw.ContainsKey("xllcenter") && raw.ContainsKey("yllcenter")))
@@ -406,7 +417,7 @@ public static class TerrainAsciiGridReader
         if (text.IndexOfAnyExceptInRange((byte)'0', (byte)'9') < 0 &&
             int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int value)) return value;
         issues.Add(new TerrainImportIssue(TerrainImportIssueCode.InvalidHeaderValue,
-            key.ToUpperInvariant() + " must be a whole number that fits in 32 bits, not '" + Printable(text) + "'", raw[key].Line));
+            key.ToUpperInvariant() + " must be digits only and at most 2147483647, not '" + Printable(text) + "'", raw[key].Line));
         return 0;
     }
 
