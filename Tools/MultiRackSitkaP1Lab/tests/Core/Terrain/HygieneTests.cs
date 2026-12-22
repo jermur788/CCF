@@ -55,6 +55,41 @@ internal static class HygieneTests
         });
     }
 
+    private static readonly string[] CopyReturningMethods = { "CopyElevations", "ToArray" };
+
+    /// <summary>Every collection the terrain module hands out is a TerrainReadOnlyList; the only arrays are fresh copies.</summary>
+    internal static void RegisterPublishedCollections()
+    {
+        Add(Suite, "H-04 every public property or method that returns a collection returns TerrainReadOnlyList (only named copy methods return arrays)", () =>
+        {
+            var types = typeof(TerrainElevationGrid).Assembly.GetTypes()
+                .Where(t => t.IsPublic && t.Namespace == "SitkaP1.Core.Terrain").OrderBy(t => t.FullName, StringComparer.Ordinal).ToArray();
+            True(types.Length >= 10, "public terrain types found");
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance
+                | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly;
+            int checkedMembers = 0;
+            foreach (var type in types)
+            {
+                var returns = type.GetProperties(flags).Select(p => (Name: p.Name, Type: p.PropertyType))
+                    .Concat(type.GetMethods(flags).Where(m => !m.IsSpecialName).Select(m => (Name: m.Name, Type: m.ReturnType)))
+                    .Concat(type.GetFields(flags).Select(f => (Name: f.Name, Type: f.FieldType)));
+                foreach (var (name, returnType) in returns)
+                {
+                    if (returnType == typeof(string) || !typeof(System.Collections.IEnumerable).IsAssignableFrom(returnType)) continue;
+                    checkedMembers++;
+                    bool safeList = returnType.IsGenericType && returnType.GetGenericTypeDefinition() == typeof(TerrainReadOnlyList<>);
+                    bool namedCopy = returnType.IsArray && CopyReturningMethods.Contains(name);
+                    True(safeList || namedCopy, $"{type.Name}.{name} returns {returnType.Name}, which could expose storage");
+                }
+            }
+            True(checkedMembers >= 8, "collection-returning members were found and checked (" + checkedMembers + ")");
+            var list = typeof(TerrainReadOnlyList<>);
+            True(list.IsSealed, "TerrainReadOnlyList is sealed");
+            True(!typeof(System.Collections.ICollection).IsAssignableFrom(typeof(TerrainReadOnlyList<double>))
+                && !typeof(ICollection<double>).IsAssignableFrom(typeof(TerrainReadOnlyList<double>)), "TerrainReadOnlyList has no writable or SyncRoot interface");
+        });
+    }
+
     /// <summary>Walks up from the test binary to the P1 tool root, then down the given path.</summary>
     internal static string FindDir(params string[] parts)
     {

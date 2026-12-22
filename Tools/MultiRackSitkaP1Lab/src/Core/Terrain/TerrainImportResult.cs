@@ -40,13 +40,13 @@ public sealed record TerrainImportIssue(TerrainImportIssueCode Code, string Mess
 public sealed class TerrainImportResult
 {
     private TerrainImportResult(
-        TerrainElevationGrid? grid, int noDataCellCount, int filledNoDataCount, IReadOnlyList<TerrainImportIssue> issues,
+        TerrainElevationGrid? grid, int noDataCellCount, int filledNoDataCount, TerrainImportIssue[] ownedIssues,
         double originalOriginX, double originalOriginY)
     {
         Grid = grid;
         NoDataCellCount = noDataCellCount;
         FilledNoDataCount = filledNoDataCount;
-        Issues = issues;
+        Issues = new TerrainReadOnlyList<TerrainImportIssue>(ownedIssues);
         OriginalOriginX = originalOriginX;
         OriginalOriginY = originalOriginY;
     }
@@ -60,7 +60,8 @@ public sealed class TerrainImportResult
     /// <summary>How many NODATA samples were filled because the caller explicitly asked for filling.</summary>
     public int FilledNoDataCount { get; }
 
-    public IReadOnlyList<TerrainImportIssue> Issues { get; }
+    /// <summary>Why the import was refused; empty on success. Read-only: it cannot be cast to an array or list.</summary>
+    public TerrainReadOnlyList<TerrainImportIssue> Issues { get; }
 
     /// <summary>
     /// Source-coordinate position of the south-west node (the centre of the south-west raster cell for .asc), for

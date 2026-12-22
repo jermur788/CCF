@@ -1,49 +1,61 @@
-using System.Collections.ObjectModel;
-
 namespace SitkaP1.Core.Terrain;
 
 /// <summary>A point on a contour line in local metres (+X east, +Z north).</summary>
 public readonly record struct TerrainContourPoint(double X, double Z);
 
 /// <summary>
-/// One stitched contour polyline. A closed loop repeats its first point at the end
-/// (<see cref="IsClosed"/> is then true); an open line starts and ends on the grid boundary.
+/// One stitched contour polyline. A closed loop repeats its first point at the end (<see cref="IsClosed"/> is then
+/// true). An open line ends on the grid boundary, or at a node lying exactly on the level (see
+/// <see cref="TerrainContours"/>).
 /// </summary>
 public sealed class TerrainContourLine
 {
-    internal TerrainContourLine(double elevationM, bool isMajor, bool isClosed, TerrainContourPoint[] points)
+    internal TerrainContourLine(double elevationM, bool isMajor, bool isClosed, TerrainContourPoint[] ownedPoints)
     {
         ElevationM = elevationM;
         IsMajor = isMajor;
         IsClosed = isClosed;
-        Points = Array.AsReadOnly(points);
+        Points = new TerrainReadOnlyList<TerrainContourPoint>(ownedPoints);
     }
 
     public double ElevationM { get; }
     public bool IsMajor { get; }
     public bool IsClosed { get; }
-    public ReadOnlyCollection<TerrainContourPoint> Points { get; }
+
+    /// <summary>The polyline's points; read-only, it cannot be cast to an array or list.</summary>
+    public TerrainReadOnlyList<TerrainContourPoint> Points { get; }
 }
 
 /// <summary>
 /// Deterministic marching-squares contour extraction over the node grid.
 /// <para>
-/// Levels are whole multiples of the interval, <c>k x intervalM</c>; level k is major when k is divisible by
-/// <c>majorEvery</c> (so 0 m is always major, and negative levels work the same way).
+/// Levels are whole multiples of the interval: level k is at <c>k * intervalM</c> (computed exactly that way, and
+/// reported as <see cref="TerrainContourLine.ElevationM"/>). Level k is major when k is divisible by
+/// <c>majorEvery</c>, so 0 m is always major and negative levels work the same way.
 /// </para>
 /// <para>
 /// Rules that keep the output clean:
 /// <list type="bullet">
-/// <item>A node exactly on a level counts as ABOVE it. Every node is therefore strictly on one side, so lines never
-/// branch, and a level equal to the grid minimum produces nothing.</item>
+/// <item><b>One level test everywhere.</b> A node is on or above level k exactly when <c>k * intervalM &lt;= height</c>.
+/// The crossing budget, the choice of levels and the per-cell case table all use this one comparison, so the budget
+/// counts exactly the crossings the extraction creates. (Dividing the height by the interval instead can round the
+/// other way: 4.3 / 0.1 is just under 43, while 43 * 0.1 is not above 4.3.) A node exactly on a level counts as on or
+/// above it, so a level equal to the grid minimum produces nothing.</item>
 /// <item>Ambiguous (saddle) cells are resolved with the cell-centre value (mean of the four corners): if the centre is
 /// on or above the level, the two high corners are joined through the middle; otherwise the two low corners are.</item>
-/// <item>Crossing points are computed once per grid edge and segments are stitched by edge identity, not by comparing
-/// coordinates, so neighbouring cells always share the identical point. Where a line runs exactly through nodes, the
-/// resulting repeated points and there-and-back spikes are removed, lines that collapse to a single point are dropped,
-/// and a line identical to one already found at the same level is dropped. Separate lines can still touch where the
-/// ground lies exactly on the level along a ridge, because that is where the level really is.</item>
-/// <item>Output order is fixed: by level, then open lines (from the lower edge id end), then closed loops.</item>
+/// <item><b>Every segment is drawn exactly once.</b> Each crossing point is identified by where it is: a crossing that
+/// falls on a node (because the node lies on the level) is that node, and any other crossing is the point inside its
+/// grid edge. Neighbouring cells therefore produce the identical point. Segments whose two ends are the same point are
+/// dropped, a segment produced by two cells (where the level runs exactly along a row or column of nodes) is kept once,
+/// and the lines are then traced so that each remaining segment belongs to exactly one line. This replaces comparing
+/// whole lines, which missed lines that share only part of their length, and it takes time proportional to the number
+/// of segments.</item>
+/// <item>Where the ground lies exactly on the level at a node, several segments can meet there. Lines then join or
+/// stop at that node: an open line ends either on the grid boundary or at such a node (for example the end of a level
+/// ridge crest, or a junction). A level ridge crest is drawn once, as the line where the ground meets the level.</item>
+/// <item>Output order is fixed: by level; within a level, open lines first (each starting from the lowest-numbered free
+/// end), then closed loops. At a junction a line continues to the lowest-numbered unused neighbour. Nodes are numbered
+/// row-major from the south-west; points inside edges come after all nodes, horizontal edges before vertical ones.</item>
 /// </list>
 /// </para>
 /// </summary>
@@ -52,115 +64,156 @@ public static class TerrainContours
     public const double MinIntervalM = 0.01;
     public const int MaxLevels = 2000;
 
-    /// <summary>Refuse before extraction when the lines would hold more points than this (about 64 MiB of points).</summary>
-    public const long MaxTotalPoints = 4_000_000;
+    /// <summary>
+    /// Refuse before extraction when the lines would need more crossing points than this: one per grid edge per level
+    /// crossing it, counted with the same level test as the extraction. The output never holds more than twice this
+    /// many points (in practice about the same number), so the cap bounds memory at roughly 64 to 128 MiB of points.
+    /// </summary>
+    public const long MaxCrossings = 4_000_000;
 
-    public static IReadOnlyList<TerrainContourLine> ExtractContours(TerrainElevationGrid grid, double intervalM, int majorEvery = 5)
+    public static TerrainReadOnlyList<TerrainContourLine> ExtractContours(TerrainElevationGrid grid, double intervalM, int majorEvery = 5)
     {
         ArgumentNullException.ThrowIfNull(grid);
         if (!double.IsFinite(intervalM) || intervalM < MinIntervalM)
             throw new ArgumentOutOfRangeException(nameof(intervalM), TerrainElevationGrid.Invariant($"contour interval must be at least {MinIntervalM:R} m"));
         if (majorEvery < 1) throw new ArgumentOutOfRangeException(nameof(majorEvery), "majorEvery must be at least 1");
 
-        var heights = grid.ElevationsM;
-        double min = heights.Min(), max = heights.Max();
-        if (min == max) return Array.Empty<TerrainContourLine>();
-
-        long firstLevel = (long)Math.Floor(min / intervalM);
-        long lastLevel = (long)Math.Ceiling(max / intervalM);
-        if (lastLevel - firstLevel + 1 > MaxLevels)
+        long[] top = NodeLevels(grid, intervalM);
+        long lowest = top.Min(), highest = top.Max();
+        // Levels lowest+1 .. highest are the only ones with nodes on both sides.
+        if (highest == lowest) return TerrainReadOnlyList<TerrainContourLine>.Empty;
+        if (highest - lowest > MaxLevels)
             throw new ArgumentOutOfRangeException(nameof(intervalM), TerrainElevationGrid.Invariant(
-                $"a {intervalM:R} m interval over {max - min:R} m of relief would need more than {MaxLevels} contour levels"));
+                $"a {intervalM:R} m interval over this grid's relief would need {highest - lowest} contour levels (limit {MaxLevels})"));
 
-        long estimate = EstimateCrossings(grid, intervalM);
-        if (estimate > MaxTotalPoints)
+        long crossings = CountCrossings(grid, top);
+        if (crossings > MaxCrossings)
             throw new ArgumentOutOfRangeException(nameof(intervalM), TerrainElevationGrid.Invariant(
-                $"a {intervalM:R} m interval would produce about {estimate} contour points (limit {MaxTotalPoints})"));
+                $"a {intervalM:R} m interval would produce {crossings} contour crossing points (limit {MaxCrossings})"));
 
-        var segmentsByLevel = CollectSegments(grid, intervalM);
         var lines = new List<TerrainContourLine>();
-        foreach (var (level, segments) in segmentsByLevel)
+        foreach (var (k, level) in CollectSegments(grid, intervalM, top))
         {
-            double elevation = level * intervalM;
-            bool isMajor = level % majorEvery == 0;
-            var kept = new List<TerrainContourPoint[]>();
-            foreach (var (edges, closed) in Stitch(segments))
+            double elevation = LevelElevation(k, intervalM) + 0.0;
+            bool isMajor = k % majorEvery == 0;
+            foreach (var (path, closed) in Trace(level.Segments))
             {
-                var points = Clean(edges.Select(e => CrossingPoint(grid, e, elevation)).ToList(), closed);
-                if (points is null || kept.Any(other => SameLine(other, points))) continue;
-                kept.Add(points);
-                lines.Add(new TerrainContourLine(elevation + 0.0, isMajor, closed, points));
+                var points = new TerrainContourPoint[path.Count];
+                for (int i = 0; i < points.Length; i++) points[i] = PointOf(grid, path[i], level);
+                lines.Add(new TerrainContourLine(elevation, isMajor, closed, points));
             }
         }
-        return lines.AsReadOnly();
+        return new TerrainReadOnlyList<TerrainContourLine>(lines.ToArray());
+    }
+
+    // ------------------------------------------------------------------ the single level test
+
+    /// <summary>Height of level k. Every comparison against a level uses this exact value.</summary>
+    internal static double LevelElevation(long k, double intervalM) => k * intervalM;
+
+    /// <summary>
+    /// The highest level k whose height <see cref="LevelElevation"/> is at or below <paramref name="heightM"/>: the node
+    /// is on or above every level up to k and below every level above it. The division only gives a first guess;
+    /// the answer is settled with the same multiplication the extraction uses.
+    /// </summary>
+    internal static long HighestLevelAtOrBelow(double heightM, double intervalM)
+    {
+        long k = (long)Math.Floor(heightM / intervalM);
+        while (LevelElevation(k + 1, intervalM) <= heightM) k++;
+        while (LevelElevation(k, intervalM) > heightM) k--;
+        return k;
+    }
+
+    private static long[] NodeLevels(TerrainElevationGrid grid, double intervalM)
+    {
+        var heights = grid.ElevationsM;
+        long[] top = new long[heights.Count];
+        for (int i = 0; i < top.Length; i++) top[i] = HighestLevelAtOrBelow(heights[i], intervalM);
+        return top;
     }
 
     /// <summary>
-    /// Counts crossing points (levels crossed per grid edge, so roughly the points the lines will hold) without
-    /// allocating any lines. A level L crosses an edge when exactly one end is at or above L, i.e. L is in (low, high].
+    /// Exact number of (grid edge, level) crossings the extraction will create, without building anything. An edge is
+    /// crossed by level k when exactly one end is on or above it, i.e. by |top(a) - top(b)| levels.
     /// </summary>
-    private static long EstimateCrossings(TerrainElevationGrid grid, double intervalM)
+    internal static long EstimateCrossings(TerrainElevationGrid grid, double intervalM)
+    {
+        ArgumentNullException.ThrowIfNull(grid);
+        return CountCrossings(grid, NodeLevels(grid, intervalM));
+    }
+
+    private static long CountCrossings(TerrainElevationGrid grid, long[] top)
     {
         long total = 0;
-        for (int r = 0; r < grid.Rows; r++)
+        int cols = grid.Cols, rows = grid.Rows;
+        for (int r = 0; r < rows; r++)
         {
-            for (int c = 0; c < grid.Cols; c++)
+            for (int c = 0; c < cols; c++)
             {
-                double h = grid.GetNodeElevationM(c, r);
-                if (c + 1 < grid.Cols) total += LevelsBetween(h, grid.GetNodeElevationM(c + 1, r), intervalM);
-                if (r + 1 < grid.Rows) total += LevelsBetween(h, grid.GetNodeElevationM(c, r + 1), intervalM);
+                int i = r * cols + c;
+                if (c + 1 < cols) total += Math.Abs(top[i] - top[i + 1]);
+                if (r + 1 < rows) total += Math.Abs(top[i] - top[i + cols]);
             }
         }
         return total;
     }
 
-    private static long LevelsBetween(double a, double b, double intervalM) =>
-        Math.Abs((long)Math.Floor(a / intervalM) - (long)Math.Floor(b / intervalM));
-
     // ------------------------------------------------------------------ marching squares
 
+    /// <summary>The segments of one level, as pairs of point ids, and the positions of its points inside edges.</summary>
+    private sealed class LevelSegments
+    {
+        public readonly List<(long A, long B)> Segments = new();
+        public readonly Dictionary<long, TerrainContourPoint> EdgePoints = new();
+    }
+
     // Edge ids: horizontal edge (c,r)-(c+1,r) is r*(cols-1)+c; vertical edge (c,r)-(c,r+1) follows all horizontals.
+    // Point ids: a node is its row-major index; a point inside edge e is nodeCount + e.
     private static int HorizontalEdge(TerrainElevationGrid g, int c, int r) => r * (g.Cols - 1) + c;
     private static int VerticalEdge(TerrainElevationGrid g, int c, int r) => g.Rows * (g.Cols - 1) + r * g.Cols + c;
 
-    private static SortedDictionary<long, List<(int A, int B)>> CollectSegments(TerrainElevationGrid grid, double intervalM)
+    private static SortedDictionary<long, LevelSegments> CollectSegments(TerrainElevationGrid grid, double intervalM, long[] top)
     {
-        var byLevel = new SortedDictionary<long, List<(int, int)>>();
+        var heights = grid.ElevationsM;
+        int cols = grid.Cols;
+        var byLevel = new SortedDictionary<long, LevelSegments>();
         for (int r = 0; r < grid.Rows - 1; r++)
         {
-            for (int c = 0; c < grid.Cols - 1; c++)
+            for (int c = 0; c < cols - 1; c++)
             {
-                double sw = grid.GetNodeElevationM(c, r), se = grid.GetNodeElevationM(c + 1, r);
-                double nw = grid.GetNodeElevationM(c, r + 1), ne = grid.GetNodeElevationM(c + 1, r + 1);
-                double lo = Math.Min(Math.Min(sw, se), Math.Min(nw, ne));
-                double hi = Math.Max(Math.Max(sw, se), Math.Max(nw, ne));
-                if (lo == hi) continue;
-
+                int iSw = r * cols + c, iSe = iSw + 1, iNw = iSw + cols, iNe = iNw + 1;
+                long kLow = Math.Min(Math.Min(top[iSw], top[iSe]), Math.Min(top[iNw], top[iNe]));
+                long kHigh = Math.Max(Math.Max(top[iSw], top[iSe]), Math.Max(top[iNw], top[iNe]));
                 int south = HorizontalEdge(grid, c, r), north = HorizontalEdge(grid, c, r + 1);
                 int west = VerticalEdge(grid, c, r), east = VerticalEdge(grid, c + 1, r);
 
-                // Only levels inside this cell's height range can cross it.
-                for (long k = (long)Math.Floor(lo / intervalM); k <= (long)Math.Ceiling(hi / intervalM); k++)
+                // Only levels kLow+1 .. kHigh have corners on both sides of them in this cell.
+                for (long k = kLow + 1; k <= kHigh; k++)
                 {
-                    double level = k * intervalM;
-                    int mask = (sw >= level ? 1 : 0) | (se >= level ? 2 : 0) | (ne >= level ? 4 : 0) | (nw >= level ? 8 : 0);
-                    if (mask is 0 or 15) continue;
-                    if (!byLevel.TryGetValue(k, out var list)) byLevel[k] = list = new List<(int, int)>();
+                    double level = LevelElevation(k, intervalM);
+                    int mask = (top[iSw] >= k ? 1 : 0) | (top[iSe] >= k ? 2 : 0) | (top[iNe] >= k ? 4 : 0) | (top[iNw] >= k ? 8 : 0);
+                    if (!byLevel.TryGetValue(k, out var segs)) byLevel[k] = segs = new LevelSegments();
+
+                    long S() => Crossing(grid, south, iSw, iSe, true, level, segs);
+                    long N() => Crossing(grid, north, iNw, iNe, true, level, segs);
+                    long W() => Crossing(grid, west, iSw, iNw, false, level, segs);
+                    long E() => Crossing(grid, east, iSe, iNe, false, level, segs);
+
                     switch (mask)
                     {
-                        case 1: case 14: list.Add((south, west)); break;
-                        case 2: case 13: list.Add((south, east)); break;
-                        case 3: case 12: list.Add((west, east)); break;
-                        case 4: case 11: list.Add((north, east)); break;
-                        case 6: case 9: list.Add((south, north)); break;
-                        case 7: case 8: list.Add((west, north)); break;
+                        case 1: case 14: Add(segs, S(), W()); break;
+                        case 2: case 13: Add(segs, S(), E()); break;
+                        case 3: case 12: Add(segs, W(), E()); break;
+                        case 4: case 11: Add(segs, N(), E()); break;
+                        case 6: case 9: Add(segs, S(), N()); break;
+                        case 7: case 8: Add(segs, W(), N()); break;
                         case 5:
                         case 10:
-                            bool centreHigh = (sw + se + ne + nw) / 4.0 >= level;
+                            bool centreHigh = (heights[iSw] + heights[iSe] + heights[iNe] + heights[iNw]) / 4.0 >= level;
                             // mask 5 = SW and NE high. Joining the high corners means cutting off the low corners (SE, NW).
                             bool cutSeAndNw = (mask == 5) == centreHigh;
-                            if (cutSeAndNw) { list.Add((south, east)); list.Add((west, north)); }
-                            else { list.Add((south, west)); list.Add((north, east)); }
+                            if (cutSeAndNw) { Add(segs, S(), E()); Add(segs, W(), N()); }
+                            else { Add(segs, S(), W()); Add(segs, N(), E()); }
                             break;
                     }
                 }
@@ -169,128 +222,130 @@ public static class TerrainContours
         return byLevel;
     }
 
-    /// <summary>Joins segments that share an edge into polylines, in a fixed order.</summary>
-    private static IEnumerable<(List<int> Edges, bool Closed)> Stitch(List<(int A, int B)> segments)
+    private static void Add(LevelSegments segs, long a, long b)
     {
-        // Each crossed edge is shared by at most two cells, so it has at most two neighbours.
-        var neighbours = new Dictionary<int, (int First, int Second)>();
-        void Link(int from, int to)
-        {
-            if (neighbours.TryGetValue(from, out var n)) neighbours[from] = (n.First, to);
-            else neighbours[from] = (to, -1);
-        }
-        foreach (var (a, b) in segments)
-        {
-            Link(a, b);
-            Link(b, a);
-        }
-
-        var visited = new HashSet<int>();
-        var ordered = neighbours.Keys.OrderBy(e => e).ToList();
-
-        // Open lines first: they start at an edge with only one neighbour (the grid boundary).
-        foreach (int start in ordered)
-        {
-            if (visited.Contains(start) || neighbours[start].Second != -1) continue;
-            yield return (Walk(start, neighbours, visited), false);
-        }
-        // Whatever is left forms closed loops.
-        foreach (int start in ordered)
-        {
-            if (visited.Contains(start)) continue;
-            var loop = Walk(start, neighbours, visited);
-            loop.Add(start);
-            yield return (loop, true);
-        }
+        // Both ends on the same node: the segment has no length.
+        if (a == b) return;
+        segs.Segments.Add(a < b ? (a, b) : (b, a));
     }
 
-    private static List<int> Walk(int start, Dictionary<int, (int First, int Second)> neighbours, HashSet<int> visited)
+    /// <summary>
+    /// The point id where a level crosses an edge from node n0 to node n1 (exactly one of them is on or above it).
+    /// The position is interpolated between the two node positions exactly as NodeX/NodeZ give them; when it lands on
+    /// either node (the node lies on the level, or the crossing is closer to it than the coordinates can resolve) the
+    /// crossing IS that node, so equal positions always share one id.
+    /// </summary>
+    private static long Crossing(TerrainElevationGrid g, int edge, int n0, int n1, bool horizontal, double level, LevelSegments segs)
     {
-        var path = new List<int> { start };
-        visited.Add(start);
-        int current = start;
-        while (true)
+        double a = g.ElevationsM[n0], b = g.ElevationsM[n1];
+        double t = (level - a) / (b - a);
+        if (t <= 0.0) return n0;
+        if (t >= 1.0) return n1;
+        int c0 = n0 % g.Cols, r0 = n0 / g.Cols;
+        TerrainContourPoint p;
+        if (horizontal)
         {
-            var (first, second) = neighbours[current];
-            int next = !visited.Contains(first) ? first : (second != -1 && !visited.Contains(second) ? second : -1);
-            if (next == -1) return path;
-            path.Add(next);
-            visited.Add(next);
-            current = next;
-        }
-    }
-
-    private static TerrainContourPoint CrossingPoint(TerrainElevationGrid g, int edge, double level)
-    {
-        int horizontalCount = g.Rows * (g.Cols - 1);
-        int c0, r0, c1, r1;
-        if (edge < horizontalCount)
-        {
-            r0 = r1 = edge / (g.Cols - 1);
-            c0 = edge - r0 * (g.Cols - 1);
-            c1 = c0 + 1;
+            double x0 = g.NodeX(c0), x1 = g.NodeX(c0 + 1);
+            double x = x0 + t * (x1 - x0);
+            if (x <= x0) return n0;
+            if (x >= x1) return n1;
+            p = new TerrainContourPoint(x, g.NodeZ(r0));
         }
         else
         {
-            int v = edge - horizontalCount;
-            r0 = v / g.Cols;
-            c0 = c1 = v - r0 * g.Cols;
-            r1 = r0 + 1;
+            double z0 = g.NodeZ(r0), z1 = g.NodeZ(r0 + 1);
+            double z = z0 + t * (z1 - z0);
+            if (z <= z0) return n0;
+            if (z >= z1) return n1;
+            p = new TerrainContourPoint(g.NodeX(c0), z);
         }
-        double a = g.GetNodeElevationM(c0, r0), b = g.GetNodeElevationM(c1, r1);
-        double t = (level - a) / (b - a);
-        // Exact node coordinates at t = 0 or 1, so a line through a node gives bit-identical points from every cell.
-        if (t <= 0.0) return new TerrainContourPoint(g.NodeX(c0), g.NodeZ(r0));
-        if (t >= 1.0) return new TerrainContourPoint(g.NodeX(c1), g.NodeZ(r1));
-        return c0 == c1
-            ? new TerrainContourPoint(g.NodeX(c0), g.NodeZ(r0) + t * g.CellSizeM)
-            : new TerrainContourPoint(g.NodeX(c0) + t * g.CellSizeM, g.NodeZ(r0));
+        long id = (long)g.Cols * g.Rows + edge;
+        segs.EdgePoints[id] = p;
+        return id;
+    }
+
+    private static TerrainContourPoint PointOf(TerrainElevationGrid g, long id, LevelSegments level)
+    {
+        long nodeCount = (long)g.Cols * g.Rows;
+        if (id >= nodeCount) return level.EdgePoints[id];
+        int c = (int)(id % g.Cols), r = (int)(id / g.Cols);
+        return new TerrainContourPoint(g.NodeX(c), g.NodeZ(r));
+    }
+
+    // ------------------------------------------------------------------ tracing lines
+
+    private sealed class Vertex
+    {
+        public readonly List<(long Other, int Segment)> Links = new();
+        public int Unused;
     }
 
     /// <summary>
-    /// True when two lines have identical points, forwards or backwards. This happens only when a one-node-wide ridge
-    /// lies exactly on the level, which gives the same line from the cells on either side.
+    /// Splits one level's segments into polylines that use every distinct segment exactly once. Lines start at points
+    /// with an odd number of unused segments (grid-boundary ends and some on-level nodes); once none are left, every
+    /// remaining point has an even number, so the rest form closed loops.
     /// </summary>
-    private static bool SameLine(TerrainContourPoint[] a, TerrainContourPoint[] b)
+    private static IEnumerable<(List<long> Path, bool Closed)> Trace(List<(long A, long B)> raw)
     {
-        if (a.Length != b.Length) return false;
-        bool forwards = true, backwards = true;
-        for (int i = 0; i < a.Length && (forwards || backwards); i++)
+        // Sort and keep each segment once: two cells give the same segment where the level runs along nodes.
+        raw.Sort();
+        var segments = new List<(long A, long B)>(raw.Count);
+        foreach (var s in raw)
         {
-            forwards &= a[i] == b[i];
-            backwards &= a[i] == b[a.Length - 1 - i];
+            if (segments.Count == 0 || segments[^1] != s) segments.Add(s);
         }
-        return forwards || backwards;
-    }
 
-    /// <summary>
-    /// Removes repeated points and there-and-back spikes (both only arise where a line runs exactly through nodes).
-    /// Returns null when nothing with length is left.
-    /// </summary>
-    private static TerrainContourPoint[]? Clean(List<TerrainContourPoint> points, bool closed)
-    {
-        if (closed) points.RemoveAt(points.Count - 1);
-        var kept = new List<TerrainContourPoint>(points.Count);
-        foreach (var p in points)
+        var vertices = new Dictionary<long, Vertex>();
+        Vertex VertexOf(long id)
         {
-            if (kept.Count > 0 && kept[^1] == p) continue;
-            if (kept.Count > 1 && kept[^2] == p) { kept.RemoveAt(kept.Count - 1); continue; }
-            kept.Add(p);
+            if (!vertices.TryGetValue(id, out var v)) vertices[id] = v = new Vertex();
+            return v;
         }
-        if (closed)
+        for (int i = 0; i < segments.Count; i++)
         {
-            // The same clean-up across the join between the last and first point.
-            while (kept.Count >= 3)
+            var (a, b) = segments[i];
+            var va = VertexOf(a);
+            var vb = VertexOf(b);
+            va.Links.Add((b, i));
+            vb.Links.Add((a, i));
+            va.Unused++;
+            vb.Unused++;
+        }
+        foreach (var v in vertices.Values) v.Links.Sort();
+        var order = vertices.Keys.OrderBy(id => id).ToList();
+        bool[] used = new bool[segments.Count];
+
+        List<long> Walk(long start)
+        {
+            var path = new List<long> { start };
+            long current = start;
+            while (true)
             {
-                if (kept[^1] == kept[0]) kept.RemoveAt(kept.Count - 1);
-                else if (kept[^1] == kept[1]) { kept.RemoveAt(0); kept.RemoveAt(kept.Count - 1); }
-                else if (kept[^2] == kept[0]) { kept.RemoveAt(kept.Count - 1); kept.RemoveAt(kept.Count - 1); }
-                else break;
+                var v = vertices[current];
+                int pick = -1;
+                for (int i = 0; i < v.Links.Count; i++)
+                {
+                    if (!used[v.Links[i].Segment]) { pick = i; break; }
+                }
+                if (pick < 0) return path;
+                var (next, segment) = v.Links[pick];
+                used[segment] = true;
+                v.Unused--;
+                vertices[next].Unused--;
+                path.Add(next);
+                current = next;
             }
-            if (kept.Count < 3) return null;
-            kept.Add(kept[0]);
-            return kept.ToArray();
         }
-        return kept.Count >= 2 ? kept.ToArray() : null;
+
+        // Open lines: a walk from a point with an odd number of unused segments can only stop at another such point.
+        foreach (long id in order)
+        {
+            while (vertices[id].Unused % 2 == 1) yield return (Walk(id), false);
+        }
+        // Every point now has an even number of unused segments, so each walk returns to where it began.
+        foreach (long id in order)
+        {
+            while (vertices[id].Unused > 0) yield return (Walk(id), true);
+        }
     }
 }

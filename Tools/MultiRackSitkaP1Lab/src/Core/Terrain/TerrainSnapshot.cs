@@ -1,5 +1,3 @@
-using System.Collections.ObjectModel;
-
 namespace SitkaP1.Core.Terrain;
 
 /// <summary>What a renderer needs to stand one tree on the ground: height, slope and the unit surface normal.</summary>
@@ -9,12 +7,14 @@ public readonly record struct TerrainTreeGrounding(double ElevationM, double Slo
 /// Immutable, renderer-neutral terrain reading for 2D maps, Three.js draping and Unity. It holds no rendering types:
 /// just the node grid (row-major, row 0 = south, +X east, +Z north), its summary and optional contours.
 /// <see cref="SampleTreeGrounding"/> asks the source grid directly, so its answers are identical to the grid's own.
+/// Every collection it exposes is a <see cref="TerrainReadOnlyList{T}"/>, so no caller can change the grid, the
+/// contour list or any contour line through it.
 /// </summary>
 public sealed class TerrainSnapshot
 {
     private readonly TerrainElevationGrid grid;
 
-    private TerrainSnapshot(TerrainElevationGrid grid, TerrainSummary summary, IReadOnlyList<TerrainContourLine>? contours, double? contourIntervalM)
+    private TerrainSnapshot(TerrainElevationGrid grid, TerrainSummary summary, TerrainReadOnlyList<TerrainContourLine>? contours, double? contourIntervalM)
     {
         this.grid = grid;
         Summary = summary;
@@ -28,11 +28,11 @@ public sealed class TerrainSnapshot
     public int Cols => grid.Cols;
     public int Rows => grid.Rows;
     public bool IsFlat => grid.IsFlat;
-    public ReadOnlyCollection<double> ElevationsM => grid.ElevationsM;
+    public TerrainReadOnlyList<double> ElevationsM => grid.ElevationsM;
     public TerrainSummary Summary { get; }
 
     /// <summary>Null unless contours were requested.</summary>
-    public IReadOnlyList<TerrainContourLine>? Contours { get; }
+    public TerrainReadOnlyList<TerrainContourLine>? Contours { get; }
 
     public double? ContourIntervalM { get; }
 

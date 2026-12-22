@@ -145,5 +145,82 @@ internal static class GeneratorTests
             }
             Throws<ArgumentOutOfRangeException>(() => TerrainGenerator.Generate((TerrainPreset)99, 10, 10, 1), "unknown preset");
         });
+
+        Add(Suite, "D-07 resolution refusals: the advised cell size works, a slightly larger one does not, and 'no cell size' is true", () =>
+        {
+            var advice = new System.Text.RegularExpressions.Regex("at most ([0-9.Ee+-]+) m");
+            double[] widths = { 1.0, 1.9, 2.0, 3.3, 7.5, 9.99, 10.0, 33.3, 120.0 };
+            double[] cells = { 0.5, 0.75, 1.5, 2.5, 3.75, 4.0, 5.5, 6.0, 11.0, 20.0, 25.0 };
+            int refused = 0;
+            foreach (var preset in Enum.GetValues<TerrainPreset>())
+            {
+                foreach (double w in widths)
+                {
+                    foreach (double cell in cells)
+                    {
+                        Exception? error = null;
+                        try { TerrainGenerator.Generate(preset, w, 60.0, 3, cell); }
+                        catch (Exception e) { error = e; }
+                        if (error is null) continue;
+                        var e2 = error as ArgumentOutOfRangeException;
+                        True(e2 is not null && e2.ParamName == "cellSizeM", $"{preset} {w} m at {cell} m: refusal names cellSizeM ({error.Message})");
+                        refused++;
+                        var m = advice.Match(e2!.Message);
+                        if (m.Success)
+                        {
+                            double best = double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                            True(best < cell, $"{preset} {w} m: advised {best} m is smaller than the refused {cell} m");
+                            TerrainGenerator.Generate(preset, w, 60.0, 3, best);
+                            double above = best * 1.001;
+                            if (above <= TerrainElevationGrid.MaxCellSizeM)
+                                Throws<ArgumentOutOfRangeException>(() => TerrainGenerator.Generate(preset, w, 60.0, 3, above), $"{preset} {w} m: just above the advised size is refused");
+                        }
+                        else
+                        {
+                            True(e2.Message.Contains("no cell size", StringComparison.Ordinal), $"{preset} {w} m: either advice or 'no cell size': {e2.Message}");
+                            Throws<ArgumentOutOfRangeException>(() => TerrainGenerator.Generate(preset, w, 60.0, 3, TerrainElevationGrid.MinCellSizeM), $"{preset} {w} m: even the finest cell size fails");
+                        }
+                    }
+                }
+            }
+            True(refused > 0, "some combinations were refused");
+        });
+
+        Add(Suite, "D-08 the 20 km height limit: a long steep stand is refused with a message saying how high it would rise; GentleSlope always fits", () =>
+        {
+            Exception? error = null;
+            try { TerrainGenerator.SteepMountainSide(50, 45001, 123, 26, 180, 0, 25); }
+            catch (Exception e) { error = e; }
+            True(error is ArgumentOutOfRangeException, "refused with ArgumentOutOfRangeException, got " + (error?.GetType().Name ?? "nothing"));
+            True(error!.Message.Contains("height limit", StringComparison.Ordinal) && error.Message.Contains("would rise", StringComparison.Ordinal), "message explains: " + error.Message);
+            // The steepest gentle slope, facing diagonally, on the largest grid the engine allows.
+            double side = (TerrainElevationGrid.MaxNodesPerAxis - 1) * TerrainElevationGrid.MaxCellSizeM;
+            var gentle = TerrainGenerator.GentleSlope(side, side, TerrainGenerator.MaxGentleSlopeDegrees, 45.0, 0.0, 0, TerrainElevationGrid.MaxCellSizeM);
+            True(gentle.ElevationsM.Max() < TerrainElevationGrid.MaxAbsElevationM, "15 degrees across the largest grid stays under 20 km");
+        });
+
+        Add(Suite, "D-09 ValleyAndRidge keeps its shape at every accepted size: the middle is low on every row and the floor drains south", () =>
+        {
+            foreach (double w in new[] { 2.0, 2.7, 5.0, 10.0, 13.3, 50.0, 151.0 })
+            {
+                foreach (double l in new[] { 0.6, 3.0, 50.0 })
+                {
+                    double cell = Math.Max(TerrainElevationGrid.MinCellSizeM, Math.Min(2.5, w / 4.0));
+                    foreach (int seed in new[] { 1, -991, 20261222 })
+                    {
+                        var v = TerrainGenerator.ValleyAndRidge(w, l, seed, cellSizeM: cell);
+                        for (int r = 0; r < v.Rows; r++)
+                        {
+                            double z = v.NodeZ(r), middle = v.GetElevationM(v.MaxX / 2.0, z);
+                            True(middle < v.GetElevationM(0, z) && middle < v.GetElevationM(v.MaxX, z), $"{w} x {l} m seed {seed}: low middle at z = {z}");
+                        }
+                        True(v.GetElevationM(v.MaxX / 2.0, 0) < v.GetElevationM(v.MaxX / 2.0, v.MaxZ), $"{w} x {l} m seed {seed}: floor drains south");
+                        // The grid may overhang the stand by under a cell, but the stand itself still shows the valley.
+                        double standMiddle = v.GetElevationM(w / 2.0, l / 2.0);
+                        True(standMiddle < v.GetElevationM(0, l / 2.0) && standMiddle < v.GetElevationM(w, l / 2.0), $"{w} x {l} m seed {seed}: the stand's middle is lower than its own edges");
+                    }
+                }
+            }
+        });
     }
 }

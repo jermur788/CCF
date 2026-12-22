@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -37,7 +36,11 @@ public sealed class TerrainElevationGrid
     /// <summary>Upper bound on nodes per axis; a full grid is 2048 x 2048 doubles = 32 MiB.</summary>
     public const int MaxNodesPerAxis = 2048;
 
-    /// <summary>Sanity bound on |elevation|. Real ground is within about +/-11 km; anything beyond this is corrupt input.</summary>
+    /// <summary>
+    /// Sanity bound on |elevation|. Real ground is within about +/-11 km; anything beyond this is corrupt input. Note that
+    /// a long, steep synthetic stand can reach it: a 26 degree slope rises about 0.49 m per metre, so a 45 km long stand
+    /// would climb about 22 km (see <see cref="TerrainGenerator"/>).
+    /// </summary>
     public const double MaxAbsElevationM = 20_000.0;
 
     /// <summary>Sanity bound on |origin|. National grid coordinates (six or seven digits) fit easily.</summary>
@@ -61,7 +64,7 @@ public sealed class TerrainElevationGrid
         Cols = cols;
         Rows = rows;
         samples = ownedSamples;
-        ElevationsM = Array.AsReadOnly(ownedSamples);
+        ElevationsM = new TerrainReadOnlyList<double>(ownedSamples);
         IsFlat = Array.TrueForAll(ownedSamples, v => v == 0.0);
     }
 
@@ -80,8 +83,11 @@ public sealed class TerrainElevationGrid
     public double WidthM => (Cols - 1) * CellSizeM;
     public double LengthM => (Rows - 1) * CellSizeM;
 
-    /// <summary>Read-only, row-major view of the node elevations (row 0 = south). It cannot be cast back to a mutable array.</summary>
-    public ReadOnlyCollection<double> ElevationsM { get; }
+    /// <summary>
+    /// Read-only, row-major view of the node elevations (row 0 = south). No cast, interface or member of it reaches the
+    /// grid's storage; use <see cref="CopyElevations"/> for an array you may change.
+    /// </summary>
+    public TerrainReadOnlyList<double> ElevationsM { get; }
 
     /// <summary>
     /// True when every node is exactly 0.0 m: the engine's existing flat-ground convention. A level plateau at another
@@ -209,7 +215,10 @@ public sealed class TerrainElevationGrid
     public bool IsInsideBounds(double x, double z) =>
         double.IsFinite(x) && double.IsFinite(z) && x >= OriginX && x <= MaxX && z >= OriginZ && z <= MaxZ;
 
-    /// <summary>Bilinear interpolation over the four nodes around (x, z), clamped to the grid.</summary>
+    /// <summary>
+    /// Bilinear interpolation over the four nodes around (x, z), clamped to the grid. At a node's own coordinates
+    /// (<see cref="NodeX"/>, <see cref="NodeZ"/>) it returns that node's stored height exactly, at any origin.
+    /// </summary>
     public double GetElevationM(double x, double z)
     {
         Locate(x, z, out int c, out int r, out double tx, out double tz);
@@ -294,19 +303,34 @@ public sealed class TerrainElevationGrid
         {
             throw new ArgumentException("terrain query coordinates must be finite numbers");
         }
-        LocateAxis((x - OriginX) / CellSizeM, Cols, out col, out tx);
-        LocateAxis((z - OriginZ) / CellSizeM, Rows, out row, out tz);
+        LocateAxis(x, OriginX, CellSizeM, Cols, out col, out tx);
+        LocateAxis(z, OriginZ, CellSizeM, Rows, out row, out tz);
     }
 
-    private static void LocateAxis(double f, int nodes, out int cell, out double t)
+    /// <summary>
+    /// Finds the cell holding coordinate <paramref name="v"/> and the fraction <paramref name="t"/> across it, measured
+    /// against the node positions exactly as <see cref="NodeX"/> computes them (<c>origin + index * cell</c>).
+    /// <para>
+    /// Why not simply <c>(v - origin) / cell</c>: far from zero (real map coordinates such as 712345.5 or 1e8) that
+    /// division is rounded, so a query made at a node's own coordinate could land a hair inside the neighbouring cell
+    /// and return a blended height and a skewed slope. Comparing with the node positions themselves gives
+    /// <c>t == 0</c> exactly at every node.
+    /// </para>
+    /// </summary>
+    private static void LocateAxis(double v, double origin, double cell, int nodes, out int index, out double t)
     {
-        double max = nodes - 1;
-        if (f <= 0.0) { cell = 0; t = 0.0; return; }
-        if (f >= max) { cell = nodes - 2; t = 1.0; return; }
-        double floor = Math.Floor(f);
-        cell = (int)floor;
-        if (cell > nodes - 2) cell = nodes - 2;
-        t = f - cell;
+        int lastCell = nodes - 2;
+        if (v <= origin) { index = 0; t = 0.0; return; }
+        if (v >= origin + (nodes - 1) * cell) { index = lastCell; t = 1.0; return; }
+
+        // First guess from the division, then step until node(index) <= v < node(index + 1) holds exactly.
+        index = (int)Math.Clamp(Math.Floor((v - origin) / cell), 0.0, lastCell);
+        while (index > 0 && origin + index * cell > v) index--;
+        while (index < lastCell && origin + (index + 1) * cell <= v) index++;
+
+        double start = origin + index * cell;
+        double end = origin + (index + 1) * cell;
+        t = Math.Clamp((v - start) / (end - start), 0.0, 1.0);
     }
 
     private static double Bilinear(double v00, double v10, double v01, double v11, double tx, double tz)

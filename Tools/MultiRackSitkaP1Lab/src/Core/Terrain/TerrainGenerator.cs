@@ -26,7 +26,33 @@ public enum TerrainPreset
 /// first and then have their own best-fit plane removed, so they never tilt the stand. Without bumps every point has
 /// that slope and aspect.</item>
 /// <item>RollingHills and ValleyAndRidge: relief (max - min) equals the requested relief to within 1e-9 m.</item>
+/// <item>ValleyAndRidge: on every row the middle of the grid is lower than both east and west edges, and the valley
+/// floor is lower at the south edge than at the north edge.</item>
 /// </list>
+/// </para>
+/// <para>
+/// <b>Resolution.</b> A preset refuses (<see cref="ArgumentOutOfRangeException"/>, naming <c>cellSizeM</c>) a stand
+/// size and cell size too coarse to show its shape, rather than quietly returning a grid that has lost it or changing
+/// the caller's cell size. The message gives the largest cell size that would work, or says that no cell size in the
+/// allowed 0.5..25 m range would. The rules, each with a 1e-9 relative tolerance:
+/// <list type="bullet">
+/// <item>ValleyAndRidge: the stand must be at least <see cref="MinValleyCellsAcross"/> (4) cells wide, so the valley
+/// floor, a flank on each side and a ridge at each edge each get their own column of nodes: cell size at most
+/// widthM / 4. The smallest valley stand is therefore 2 m wide (at 0.5 m cells).</item>
+/// <item>Every wavy feature needs at least <see cref="MinNodesPerWavelength"/> (4) nodes per wavelength, so it is a
+/// smooth shape rather than noise sampled too sparsely: RollingHills at most wavelengthM / 4 (default 80 m: 20 m);
+/// GentleSlope micro-undulation, when requested, at most 15 / 4 = 3.75 m; SteepMountainSide gullies and spurs, when
+/// requested, at most 22 / 4 = 5.5 m. A plain plane (no bumps) and Flat work at any cell size.</item>
+/// </list>
+/// The default 2.5 m cell size meets every rule for any stand at least 10 m wide.
+/// </para>
+/// <para>
+/// <b>Height limit.</b> Grids accept heights only within +/-<see cref="TerrainElevationGrid.MaxAbsElevationM"/>
+/// (20 km). Valid stand dimensions alone do not guarantee a preset fits: a slope rises <c>tan(slope)</c> metres per
+/// metre downhill, so a long steep stand can exceed it. For example SteepMountainSide at 26 degrees on a stand 45 km
+/// long (downhill direction) at 25 m cells would climb about 22 km. Such a request is refused with an
+/// <see cref="ArgumentOutOfRangeException"/> that says how high the surface would rise. GentleSlope (at most 15 degrees),
+/// RollingHills and ValleyAndRidge (relief at most 300 m) always fit.
 /// </para>
 /// <para>
 /// Determinism: the bumps use <see cref="TerrainNoise"/> (IEEE basic arithmetic only). The requested slope and aspect
@@ -51,6 +77,18 @@ public static class TerrainGenerator
     public const double DefaultRollingReliefM = 12.0;
     public const double DefaultValleyReliefM = 25.0;
     public const double DefaultGullyDepthM = 2.0;
+
+    /// <summary>Wavelength of GentleSlope micro-undulation (metres).</summary>
+    public const double MicroUndulationWavelengthM = 15.0;
+
+    /// <summary>Across-slope wavelength of SteepMountainSide gullies and spurs (metres).</summary>
+    public const double GullyWavelengthM = 22.0;
+
+    /// <summary>Fewest cells a ValleyAndRidge stand may span across its width (X).</summary>
+    public const int MinValleyCellsAcross = 4;
+
+    /// <summary>Fewest nodes per wavelength of a preset's wavy features.</summary>
+    public const int MinNodesPerWavelength = 4;
 
     // Per-preset salts keep the noise of different presets independent even with the same seed.
     private const ulong GentleSalt = 0x5445525241494E31UL;
@@ -88,12 +126,18 @@ public static class TerrainGenerator
         RequireAspect(aspectDegrees);
         RequireRange(microReliefM, 0.0, MaxMicroReliefM, nameof(microReliefM));
         var lattice = Lattice.Covering(widthM, lengthM, cellSizeM);
+        if (microReliefM > 0.0)
+        {
+            RequireResolution("GentleSlope micro-undulation", MicroUndulationWavelengthM / MinNodesPerWavelength,
+                Invariant($"needs at least {MinNodesPerWavelength} nodes per {MicroUndulationWavelengthM:R} m wavelength (or pass microReliefM: 0 for a plain plane)"),
+                widthM, lengthM, cellSizeM);
+        }
 
         double[] bumps = new double[lattice.Count];
         if (microReliefM > 0.0)
         {
             ulong key = TerrainNoise.Key(seed, GentleSalt);
-            lattice.Fill(bumps, (x, z) => microReliefM * TerrainNoise.Fractal2D(key, x / 15.0, z / 15.0, 2));
+            lattice.Fill(bumps, (x, z) => microReliefM * TerrainNoise.Fractal2D(key, x / MicroUndulationWavelengthM, z / MicroUndulationWavelengthM, 2));
             lattice.RemoveBestFitPlane(bumps);
         }
         return lattice.AddPlaneAndBuild(bumps, slopeDegrees, aspectDegrees);
@@ -110,6 +154,9 @@ public static class TerrainGenerator
         RequireRange(reliefM, MinReliefM, MaxReliefM, nameof(reliefM));
         RequireRange(wavelengthM, 10.0, 500.0, nameof(wavelengthM));
         var lattice = Lattice.Covering(widthM, lengthM, cellSizeM);
+        RequireResolution("RollingHills", wavelengthM / MinNodesPerWavelength,
+            Invariant($"needs at least {MinNodesPerWavelength} nodes per {wavelengthM:R} m hill wavelength"),
+            widthM, lengthM, cellSizeM);
         ulong key = TerrainNoise.Key(seed, RollingSalt);
         double[] raw = new double[lattice.Count];
         lattice.Fill(raw, (x, z) => TerrainNoise.Fractal2D(key, x / wavelengthM, z / wavelengthM, 3));
@@ -126,6 +173,9 @@ public static class TerrainGenerator
     {
         RequireRange(reliefM, MinReliefM, MaxReliefM, nameof(reliefM));
         var lattice = Lattice.Covering(widthM, lengthM, cellSizeM);
+        RequireResolution("ValleyAndRidge", widthM / MinValleyCellsAcross,
+            Invariant($"needs the stand to span at least {MinValleyCellsAcross} cells across its {widthM:R} m width, so the valley floor, both flanks and both ridges get their own nodes"),
+            widthM, lengthM, cellSizeM);
         ulong key = TerrainNoise.Key(seed, ValleySalt);
         double halfWidth = lattice.WidthM / 2.0;
         double[] raw = new double[lattice.Count];
@@ -153,6 +203,12 @@ public static class TerrainGenerator
         RequireAspect(aspectDegrees);
         RequireRange(gullyDepthM, 0.0, MaxGullyDepthM, nameof(gullyDepthM));
         var lattice = Lattice.Covering(widthM, lengthM, cellSizeM);
+        if (gullyDepthM > 0.0)
+        {
+            RequireResolution("SteepMountainSide gullies and spurs", GullyWavelengthM / MinNodesPerWavelength,
+                Invariant($"need at least {MinNodesPerWavelength} nodes per {GullyWavelengthM:R} m wavelength (or pass gullyDepthM: 0 for a plain slope)"),
+                widthM, lengthM, cellSizeM);
+        }
 
         double[] bumps = new double[lattice.Count];
         if (gullyDepthM > 0.0)
@@ -163,7 +219,7 @@ public static class TerrainGenerator
             lattice.Fill(bumps, (x, z) =>
             {
                 double acrossSlope = x * cos - z * sin; // distance along the contour direction
-                double gullies = TerrainNoise.Fractal1D(gullyKey, acrossSlope / 22.0, 2);
+                double gullies = TerrainNoise.Fractal1D(gullyKey, acrossSlope / GullyWavelengthM, 2);
                 double rough = 0.15 * TerrainNoise.Fractal2D(roughKey, x / 12.0, z / 12.0, 2);
                 return gullyDepthM * (gullies + rough);
             });
@@ -198,6 +254,38 @@ public static class TerrainGenerator
             throw new ArgumentOutOfRangeException(name, TerrainElevationGrid.Invariant($"{name} must be between {min:R} and {max:R}"));
         }
     }
+
+    /// <summary>
+    /// Refuses a cell size larger than <paramref name="maxCellSizeM"/> (with a 1e-9 relative tolerance). The message
+    /// names the largest cell size that works for this stand: the smaller of <paramref name="maxCellSizeM"/> and the
+    /// 25 m ceiling, provided it is at least 0.5 m and still keeps the stand within 2048 nodes per axis (a smaller cell
+    /// size only adds nodes, so if it fails there, every allowed size fails).
+    /// </summary>
+    private static void RequireResolution(string what, double maxCellSizeM, string reason, double widthM, double lengthM, double cellSizeM)
+    {
+        if (cellSizeM <= maxCellSizeM * (1.0 + 1e-9)) return;
+
+        double largest = Math.Min(maxCellSizeM, TerrainElevationGrid.MaxCellSizeM);
+        bool fits = largest >= TerrainElevationGrid.MinCellSizeM;
+        if (fits)
+        {
+            try
+            {
+                TerrainElevationGrid.NodeCountsCovering(widthM, lengthM, largest);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                fits = false;
+            }
+        }
+        string advice = fits
+            ? Invariant($"use a cell size of at most {largest:R} m")
+            : Invariant($"no cell size in the allowed {TerrainElevationGrid.MinCellSizeM:R}..{TerrainElevationGrid.MaxCellSizeM:R} m range works for a {widthM:R} x {lengthM:R} m stand");
+        throw new ArgumentOutOfRangeException(nameof(cellSizeM),
+            Invariant($"{what} {reason}; {cellSizeM:R} m cells are too coarse: {advice}"));
+    }
+
+    private static string Invariant(FormattableString text) => TerrainElevationGrid.Invariant(text);
 
     private static void RequireAspect(double aspectDegrees)
     {
@@ -287,6 +375,16 @@ public static class TerrainGenerator
             return Build(values);
         }
 
-        private TerrainElevationGrid Build(double[] values) => TerrainElevationGrid.Create(0.0, 0.0, CellSizeM, Cols, Rows, values);
+        private TerrainElevationGrid Build(double[] values)
+        {
+            // Every preset puts its lowest node at 0 m, so the highest node is the full rise across the stand.
+            double highest = values.Max();
+            if (!(highest <= TerrainElevationGrid.MaxAbsElevationM))
+            {
+                throw new ArgumentOutOfRangeException(null, Invariant(
+                    $"this terrain would rise {highest:R} m across a {WidthM:R} x {LengthM:R} m grid, beyond the +/-{TerrainElevationGrid.MaxAbsElevationM:R} m height limit; use a shorter stand or a gentler slope"));
+            }
+            return TerrainElevationGrid.Create(0.0, 0.0, CellSizeM, Cols, Rows, values);
+        }
     }
 }

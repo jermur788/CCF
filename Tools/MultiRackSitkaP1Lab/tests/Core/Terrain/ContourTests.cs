@@ -72,9 +72,15 @@ internal static class ContourTests
             var ridgeLines = TerrainContours.ExtractContours(ridge, 1.0);
             Eq(1, ridgeLines.Count, "ridge at the level gives a single line");
             Eq(5, ridgeLines[0].Points.Count, "along the five ridge nodes");
-            // Part of a ridge on the level, surrounded by lower ground: a there-and-back loop that collapses away.
+            // Part of a ridge on the level, surrounded by lower ground: the crest is where the ground meets the level, so it
+            // is drawn once, like the full-width ridge above, and the line stops at the crest's end nodes.
             var stub = TerrainElevationGrid.Create(0, 0, 2.5, 5, 3, new double[] { 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0 });
-            Eq(0, TerrainContours.ExtractContours(stub, 1.0).Count, "an isolated ridge exactly at the level has zero area, so no line");
+            var crest = TerrainContours.ExtractContours(stub, 1.0);
+            Eq(1, crest.Count, "an isolated level crest gives one line");
+            True(!crest[0].IsClosed, "the crest line is open");
+            Eq("2.5,5,7.5", string.Join(",", crest[0].Points.Select(p => p.X.ToString(System.Globalization.CultureInfo.InvariantCulture))), "along the three crest nodes");
+            True(crest[0].Points.All(p => p.Z == 2.5), "on the crest row");
+            AssertWellFormed(stub, crest);
             AssertWellFormed(stub, TerrainContours.ExtractContours(stub, 0.5));
         });
 
@@ -169,6 +175,51 @@ internal static class ContourTests
             Throws<ArgumentOutOfRangeException>(() => TerrainContours.ExtractContours(spiky, 0.1), "point budget");
             True((DateTime.UtcNow - started).TotalSeconds < 10.0, "refusal is quick");
         });
+
+        Add(Suite, "C-09 every level-set segment appears exactly once: output matches an independent per-cell reference on random grids", () =>
+        {
+            ulong state = 0xA0761D6478BD642FUL;
+            for (int trial = 0; trial < 250; trial++)
+            {
+                int cols = 2 + (int)(RegressionTests.Next(ref state) % 9), rows = 2 + (int)(RegressionTests.Next(ref state) % 9);
+                bool integer = trial % 2 == 0;
+                var values = new double[cols * rows];
+                for (int i = 0; i < values.Length; i++)
+                {
+                    ulong n = RegressionTests.Next(ref state);
+                    values[i] = integer ? (int)(n % 5) - 2 : ((long)(n % 4001) - 2000) / 1000.0;
+                }
+                var grid = TerrainElevationGrid.Create(0, 0, 1.0, cols, rows, values);
+                foreach (double interval in new[] { 1.0, 0.5, 0.25 })
+                {
+                    var lines = TerrainContours.ExtractContours(grid, interval);
+                    AssertWellFormed(grid, lines);
+                    var reference = ReferenceSegments(grid, interval);
+                    var byLevel = lines.GroupBy(l => l.ElevationM).ToDictionary(g => g.Key, g => RegressionTests.SegmentsOf(g));
+                    foreach (var (level, expected) in reference)
+                    {
+                        byLevel.TryGetValue(level, out var actual);
+                        actual ??= new List<string>();
+                        Eq(expected.Count, actual.Count, $"trial {trial} interval {interval} level {level}: segment count");
+                        True(expected.SetEquals(actual), $"trial {trial} interval {interval} level {level}: same segments");
+                    }
+                    True(byLevel.Keys.All(reference.ContainsKey), $"trial {trial}: no level without reference segments");
+                }
+            }
+        });
+
+        Add(Suite, "C-10 extraction scales linearly: dense saddle checkerboards up to 256 x 256 finish quickly with one line per low node", () =>
+        {
+            var started = DateTime.UtcNow;
+            foreach (int n in new[] { 64, 128, 192, 256 })
+            {
+                var board = Build(n, n, 1.0, (x, z) => ((int)x + (int)z) % 2 == 0 ? 0.5 : -0.5);
+                var lines = TerrainContours.ExtractContours(board, 1.0);
+                Eq(n * n / 2, lines.Count, n + " x " + n + ": one small line around each low node");
+                if (n == 64) AssertWellFormed(board, lines);
+            }
+            True((DateTime.UtcNow - started).TotalSeconds < 10.0, "all four sizes together take under 10 s");
+        });
     }
 
     internal static TerrainElevationGrid Build(int cols, int rows, double cell, Func<double, double, double> height)
@@ -211,9 +262,80 @@ internal static class ContourTests
             }
             else
             {
-                True(OnBoundary(grid, line.Points[0]) && OnBoundary(grid, line.Points[^1]), "open lines end on the grid boundary");
+                True(OpenEndAllowed(grid, line.Points[0], line.ElevationM) && OpenEndAllowed(grid, line.Points[^1], line.ElevationM),
+                    "open lines end on the grid boundary or at a node lying on the level");
             }
         }
+        // Each segment of a level is drawn once across all of that level's lines.
+        foreach (var level in lines.GroupBy(l => l.ElevationM))
+        {
+            var segments = RegressionTests.SegmentsOf(level);
+            Eq(segments.Count, segments.Distinct().Count(), "no segment drawn twice at level " + level.Key);
+        }
+    }
+
+    private static bool OpenEndAllowed(TerrainElevationGrid g, TerrainContourPoint p, double level)
+    {
+        if (OnBoundary(g, p)) return true;
+        for (int r = 0; r < g.Rows; r++)
+            for (int c = 0; c < g.Cols; c++)
+                if (g.NodeX(c) == p.X && g.NodeZ(r) == p.Z) return Math.Abs(g.GetNodeElevationM(c, r) - level) <= 1e-9;
+        return false;
+    }
+
+    /// <summary>
+    /// Independent reference for C-09: plain marching squares per cell using the documented rules (a node is on or
+    /// above level k when k * interval &lt;= height; crossings on a node become that node; saddles by the centre mean),
+    /// keyed by point coordinates rather than ids, with zero-length segments dropped and duplicates merged by a set.
+    /// </summary>
+    private static Dictionary<double, HashSet<string>> ReferenceSegments(TerrainElevationGrid g, double interval)
+    {
+        var result = new Dictionary<double, HashSet<string>>();
+        double min = g.ElevationsM.Min(), max = g.ElevationsM.Max();
+        for (long k = (long)Math.Floor(min / interval) - 2; k <= (long)Math.Ceiling(max / interval) + 2; k++)
+        {
+            double level = k * interval;
+            var set = new HashSet<string>();
+            for (int r = 0; r < g.Rows - 1; r++)
+            {
+                for (int c = 0; c < g.Cols - 1; c++)
+                {
+                    double sw = g.GetNodeElevationM(c, r), se = g.GetNodeElevationM(c + 1, r);
+                    double nw = g.GetNodeElevationM(c, r + 1), ne = g.GetNodeElevationM(c + 1, r + 1);
+                    int mask = (level <= sw ? 1 : 0) | (level <= se ? 2 : 0) | (level <= ne ? 4 : 0) | (level <= nw ? 8 : 0);
+                    (double, double) Cut(int c0, int r0, int c1, int r1)
+                    {
+                        double a = g.GetNodeElevationM(c0, r0), b = g.GetNodeElevationM(c1, r1);
+                        double t = (level - a) / (b - a);
+                        if (t <= 0) return (g.NodeX(c0), g.NodeZ(r0));
+                        if (t >= 1) return (g.NodeX(c1), g.NodeZ(r1));
+                        return (g.NodeX(c0) + t * (g.NodeX(c1) - g.NodeX(c0)), g.NodeZ(r0) + t * (g.NodeZ(r1) - g.NodeZ(r0)));
+                    }
+                    var s = Cut(c, r, c + 1, r);
+                    var n = Cut(c, r + 1, c + 1, r + 1);
+                    var w = Cut(c, r, c, r + 1);
+                    var e = Cut(c + 1, r, c + 1, r + 1);
+                    void Seg((double X, double Z) p, (double X, double Z) q)
+                    {
+                        if (p != q) set.Add(RegressionTests.Key(p.X, p.Z, q.X, q.Z));
+                    }
+                    bool centreHigh = (sw + se + ne + nw) / 4.0 >= level;
+                    switch (mask)
+                    {
+                        case 1: case 14: Seg(s, w); break;
+                        case 2: case 13: Seg(s, e); break;
+                        case 3: case 12: Seg(w, e); break;
+                        case 4: case 11: Seg(n, e); break;
+                        case 6: case 9: Seg(s, n); break;
+                        case 7: case 8: Seg(w, n); break;
+                        case 5: if (centreHigh) { Seg(s, e); Seg(w, n); } else { Seg(s, w); Seg(n, e); } break;
+                        case 10: if (centreHigh) { Seg(s, w); Seg(n, e); } else { Seg(s, e); Seg(w, n); } break;
+                    }
+                }
+            }
+            if (set.Count > 0) result[level + 0.0] = set;
+        }
+        return result;
     }
 
     private static bool OnBoundary(TerrainElevationGrid g, TerrainContourPoint p) =>

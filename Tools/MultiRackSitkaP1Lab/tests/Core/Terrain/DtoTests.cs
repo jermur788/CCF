@@ -22,7 +22,7 @@ internal static class DtoTests
             var dto = TerrainGridDto.FromGrid(grid);
             Eq(grid.Cols, dto.Cols, "DTO cols");
             Eq(grid.ElevationsM.Count, dto.ElevationsM.Count, "DTO values");
-            True(((IList<double>)dto.ElevationsM).IsReadOnly, "DTO values are read-only");
+            True((object)dto.ElevationsM is not IList<double> && (object)dto.ElevationsM is not System.Collections.ICollection, "DTO values are read-only");
             True(ReferenceEquals(grid, dto.Grid), "the DTO describes the same immutable grid");
         });
 

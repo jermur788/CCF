@@ -58,9 +58,9 @@ internal static class SnapshotTests
         Add(Suite, "S-03 snapshot is immutable and renderer-neutral", () =>
         {
             var snap = TerrainSnapshot.FromGrid(TerrainGenerator.Generate(TerrainPreset.RollingHills, 30, 30, 1), contourIntervalM: 1.0);
-            True(((IList<double>)snap.ElevationsM).IsReadOnly, "elevations read-only");
-            True(snap.Contours!.Count > 0 && snap.Contours is not TerrainContourLine[] and not List<TerrainContourLine>, "contour list is not a mutable collection");
-            True(((IList<TerrainContourPoint>)snap.Contours[0].Points).IsReadOnly, "contour points read-only");
+            True((object)snap.ElevationsM is not IList<double> && (object)snap.ElevationsM is not System.Collections.ICollection, "elevations read-only");
+            True(snap.Contours!.Count > 0 && (object)snap.Contours is not IList<TerrainContourLine> && (object)snap.Contours is not System.Collections.ICollection, "contour list is not a mutable collection");
+            True((object)snap.Contours[0].Points is not IList<TerrainContourPoint> && (object)snap.Contours[0].Points is not System.Collections.ICollection, "contour points read-only");
             True(typeof(TerrainSnapshot).GetProperties().All(p => p.SetMethod is null || !p.SetMethod.IsPublic), "no public setters");
             True(typeof(TerrainSnapshot).GetProperties().All(p => p.PropertyType.Namespace is "System" or "System.Collections.Generic" or "System.Collections.ObjectModel" or "SitkaP1.Core.Terrain"),
                 "only BCL and terrain types are exposed (no renderer types)");

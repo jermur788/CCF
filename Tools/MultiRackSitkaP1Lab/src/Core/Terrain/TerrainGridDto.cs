@@ -1,7 +1,7 @@
-using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Unicode;
 
 namespace SitkaP1.Core.Terrain;
 
@@ -14,6 +14,11 @@ namespace SitkaP1.Core.Terrain;
 /// Elevations are row-major with row 0 = south, exactly as in the grid. Numbers are written with the shortest
 /// round-trip format in the invariant culture, so ToJson then ParseJson returns bit-identical doubles. The same 32 MiB
 /// and 2048 x 2048 caps as the .asc reader apply.
+/// </para>
+/// <para>
+/// Every malformed input, including bytes that are not valid UTF-8 and escapes such as <c>\uD800</c> that do not form
+/// valid text, returns an unsuccessful <see cref="TerrainImportResult"/> with an issue; parsing never throws for bad
+/// input.
 /// </para>
 /// <para>
 /// Why not the engine's <c>StrictJson</c>: it deliberately has no floating-point numbers (it stores float bits as
@@ -37,7 +42,7 @@ public sealed class TerrainGridDto
     public double CellSizeM => Grid.CellSizeM;
     public int Cols => Grid.Cols;
     public int Rows => Grid.Rows;
-    public ReadOnlyCollection<double> ElevationsM => Grid.ElevationsM;
+    public TerrainReadOnlyList<double> ElevationsM => Grid.ElevationsM;
 
     /// <summary>The grid this DTO describes (grids are immutable, so sharing it is safe).</summary>
     public TerrainElevationGrid Grid { get; }
@@ -94,6 +99,9 @@ public sealed class TerrainGridDto
     public static TerrainImportResult ParseJson(ReadOnlySpan<byte> utf8)
     {
         if (utf8.Length > TerrainBoundedInput.MaxInputBytes) return TooLarge();
+        // Utf8JsonReader does not check that string contents are valid UTF-8 until a string is decoded, and then it
+        // throws InvalidOperationException. Checking the whole input first keeps bad bytes a structured refusal.
+        if (!Utf8.IsValid(utf8)) return Refuse(TerrainImportIssueCode.MalformedJson, "terrain JSON is not valid UTF-8 text");
         try
         {
             return ParseStrict(utf8);
@@ -125,7 +133,7 @@ public sealed class TerrainGridDto
 
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
-            string name = reader.GetString()!;
+            if (!TryGetText(ref reader, out string name)) return InvalidText();
             if (!seen.Add(name)) return Refuse(TerrainImportIssueCode.DuplicateMember, "member '" + name + "' appears more than once");
             if (Array.IndexOf(MemberNames, name) < 0) return Refuse(TerrainImportIssueCode.UnknownMember, "unknown member '" + name + "'");
             reader.Read();
@@ -134,7 +142,8 @@ public sealed class TerrainGridDto
             {
                 case "format":
                     if (reader.TokenType != JsonTokenType.String) return Refuse(TerrainImportIssueCode.WrongFormat, "format must be a string");
-                    format = reader.GetString();
+                    if (!TryGetText(ref reader, out string text)) return InvalidText();
+                    format = text;
                     break;
                 case "originX":
                 case "originZ":
@@ -195,6 +204,27 @@ public sealed class TerrainGridDto
             return Refuse(TerrainImportIssueCode.ElevationOutOfRange, error!);
         return TerrainImportResult.Success(grid!, 0, 0, grid!.OriginX, grid.OriginZ);
     }
+
+    /// <summary>
+    /// Decodes the current string token. Valid UTF-8 can still hold an escape that is not valid text (a lone surrogate
+    /// such as <c>\uDC00</c>); the reader reports that by throwing InvalidOperationException, which is turned into false.
+    /// </summary>
+    private static bool TryGetText(ref Utf8JsonReader reader, out string text)
+    {
+        try
+        {
+            text = reader.GetString() ?? string.Empty;
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            text = string.Empty;
+            return false;
+        }
+    }
+
+    private static TerrainImportResult InvalidText() =>
+        Refuse(TerrainImportIssueCode.MalformedJson, "terrain JSON contains a string escape that is not valid text (for example a lone \\uD800)");
 
     private static TerrainImportResult TooLarge() => Refuse(TerrainImportIssueCode.InputTooLarge, "terrain JSON is larger than the 32 MiB limit");
 

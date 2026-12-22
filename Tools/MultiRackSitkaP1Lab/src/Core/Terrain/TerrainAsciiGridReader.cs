@@ -55,14 +55,21 @@ public static class TerrainAsciiGridReader
 {
     public const double DefaultNoDataValue = -9999.0;
 
+    /// <summary>
+    /// Reads a whole .asc stream (up to the 32 MiB cap). Bad input gives an unsuccessful result with issues; invalid
+    /// <paramref name="options"/> (an undefined <see cref="TerrainNoDataFill"/> value or a fill distance outside 1..8)
+    /// are a caller error and throw <see cref="ArgumentOutOfRangeException"/> before anything is read.
+    /// </summary>
     public static TerrainImportResult Read(Stream input, TerrainAsciiReadOptions? options = null)
     {
+        ValidateOptions(options);
         byte[]? bytes = TerrainBoundedInput.ReadAll(input, TerrainBoundedInput.MaxInputBytes, out var issue);
         return bytes is null ? TerrainImportResult.Refused(issue!) : Parse(bytes, options ?? TerrainAsciiReadOptions.Default);
     }
 
     public static TerrainImportResult Read(ReadOnlySpan<byte> bytes, TerrainAsciiReadOptions? options = null)
     {
+        ValidateOptions(options);
         if (bytes.Length > TerrainBoundedInput.MaxInputBytes) return TooLarge();
         return Parse(bytes, options ?? TerrainAsciiReadOptions.Default);
     }
@@ -70,6 +77,7 @@ public static class TerrainAsciiGridReader
     public static TerrainImportResult ReadText(string text, TerrainAsciiReadOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(text);
+        ValidateOptions(options);
         // UTF-8 never has fewer bytes than characters, so an over-long string is refused before encoding it.
         if (text.Length > TerrainBoundedInput.MaxInputBytes) return TooLarge();
         return Read(Encoding.UTF8.GetBytes(text), options);
@@ -78,13 +86,27 @@ public static class TerrainAsciiGridReader
     private static TerrainImportResult TooLarge() => TerrainImportResult.Refused(new TerrainImportIssue(
         TerrainImportIssueCode.InputTooLarge, TerrainElevationGrid.Invariant($"terrain input is larger than the {TerrainBoundedInput.MaxInputBytes} byte limit")));
 
-    private static TerrainImportResult Parse(ReadOnlySpan<byte> bytes, TerrainAsciiReadOptions options)
+    /// <summary>
+    /// Refuses option values the reader does not define. Only <see cref="TerrainNoDataFill.NearestValid"/> may authorise
+    /// filling; any other number cast to the enum (for example <c>(TerrainNoDataFill)42</c>) is refused, never treated
+    /// as a request to fill.
+    /// </summary>
+    private static void ValidateOptions(TerrainAsciiReadOptions? options)
     {
+        if (options is null) return;
+        if (options.NoDataFill is not (TerrainNoDataFill.Refuse or TerrainNoDataFill.NearestValid))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options),
+                Invariant($"NoDataFill {(int)options.NoDataFill} is not a defined fill policy; use Refuse or NearestValid"));
+        }
         if (options.MaxFillDistanceCells < 1 || options.MaxFillDistanceCells > TerrainAsciiReadOptions.MaxAllowedFillDistanceCells)
         {
             throw new ArgumentOutOfRangeException(nameof(options), "MaxFillDistanceCells must be between 1 and 8");
         }
+    }
 
+    private static TerrainImportResult Parse(ReadOnlySpan<byte> bytes, TerrainAsciiReadOptions options)
+    {
         var tokens = new Tokenizer(bytes);
         var header = ReadHeader(ref tokens, out var firstData, out var issues);
         if (issues.Count > 0) return TerrainImportResult.Refused(issues);
@@ -151,7 +173,8 @@ public static class TerrainAsciiGridReader
         int filled = 0;
         if (noData > 0)
         {
-            if (options.NoDataFill == TerrainNoDataFill.Refuse)
+            // Filling happens only for the one explicit opt-in value; ValidateOptions has already refused anything undefined.
+            if (options.NoDataFill != TerrainNoDataFill.NearestValid)
             {
                 return Refuse(TerrainImportIssueCode.NoDataRefused,
                     Invariant($"{noData} sample(s) are NODATA; NODATA is refused unless filling is explicitly requested"), 0, h, noData);

@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using static SitkaP1.Core.Terrain.Tests.TestRunner;
 
 namespace SitkaP1.Core.Terrain.Tests;
@@ -100,10 +99,14 @@ internal static class GridTests
             double[] copy = grid.CopyElevations();
             copy[1] = 999;
             BitEq(2.0, grid.GetNodeElevationM(1, 0), "changing a copy has no effect");
-            True(grid.ElevationsM is ReadOnlyCollection<double>, "read-only collection");
-            True(((IList<double>)grid.ElevationsM).IsReadOnly, "IList view reports read-only");
-            Throws<NotSupportedException>(() => ((IList<double>)grid.ElevationsM)[0] = 5.0, "writing through IList is refused");
-            True(grid.ElevationsM as object is not double[], "the view is not the backing array");
+            object view = grid.ElevationsM;
+            True(view is IReadOnlyList<double> && view is not IList<double> && view is not System.Collections.ICollection, "read-only list with no writable interface or SyncRoot");
+            True(view is not double[], "the view is not the backing array");
+            double[] fromView = grid.ElevationsM.ToArray();
+            fromView[2] = 999;
+            BitEq(3.0, grid.GetNodeElevationM(2, 0), "changing ToArray's copy has no effect");
+            Eq(6, grid.ElevationsM.Count, "count");
+            Eq("1,2,3,4,5,6", string.Join(",", grid.ElevationsM), "enumeration order is row-major");
             True(typeof(TerrainElevationGrid).GetProperties().All(p => p.SetMethod is null || !p.SetMethod.IsPublic), "no public setters");
             Throws<ArgumentOutOfRangeException>(() => grid.GetNodeElevationM(3, 0), "node column out of range");
             Throws<ArgumentOutOfRangeException>(() => grid.GetNodeElevationM(0, -1), "node row out of range");
@@ -231,6 +234,36 @@ internal static class GridTests
             Throws<ArgumentOutOfRangeException>(() => steep.Summarize(0.0), "zero threshold");
             Throws<ArgumentOutOfRangeException>(() => steep.Summarize(90.0), "90 degree threshold");
             Throws<ArgumentOutOfRangeException>(() => steep.Summarize(double.NaN), "NaN threshold");
+        });
+    }
+
+    internal static void RegisterLargeOrigin()
+    {
+        Add(Suite, "G-09 at real map origins, interpolation between nodes follows the node positions: a plane is reproduced and heights rise steadily", () =>
+        {
+            foreach (var (ox, oz, cell) in new[] { (100000000.0, -100000000.0, 0.6), (712345.5, 734567.25, 2.5), (-99999999.3, 12345678.9, 0.7) })
+            {
+                const int cols = 30, rows = 20;
+                double[] v = new double[cols * rows];
+                for (int r = 0; r < rows; r++)
+                    for (int c = 0; c < cols; c++)
+                        v[r * cols + c] = 0.3 * (c * cell) - 0.2 * (r * cell);
+                var g = TerrainElevationGrid.Create(ox, oz, cell, cols, rows, v);
+                double previous = double.NegativeInfinity;
+                for (int c = 0; c < cols - 1; c++)
+                {
+                    foreach (double f in new[] { 0.0, 0.25, 0.5, 0.75, 0.999999 })
+                    {
+                        double x = g.NodeX(c) + f * (g.NodeX(c + 1) - g.NodeX(c));
+                        double z = g.NodeZ(7);
+                        double h = g.GetElevationM(x, z);
+                        ApproxEq(0.3 * (c + f) * cell - 0.2 * (7 * cell), h, 1e-6, $"plane at origin ({ox},{oz}) col {c} + {f}");
+                        True(h >= previous, "heights never step backwards along the row");
+                        previous = h;
+                        ApproxEq(0.3, g.GetGradient(x, z).DzDx, 1e-9, "east gradient");
+                    }
+                }
+            }
         });
     }
 
