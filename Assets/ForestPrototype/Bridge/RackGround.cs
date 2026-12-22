@@ -51,6 +51,7 @@ internal sealed class RackGround
     }
 
     // The drawn floor's height, so things placed on it stand on the litter.
+    public RackRelief Relief => floor.Rack;
     public float SurfaceHeight(float x, float z) => floor.SurfaceHeight(x, z);
 
     // Builds the floor, banks and cover in the component's next LateUpdate.

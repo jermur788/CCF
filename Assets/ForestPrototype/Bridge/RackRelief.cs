@@ -125,6 +125,33 @@ internal sealed class RackRelief
         return Mathf.Max(roots[k] / 255f, Mathf.Max(hollow * .76f, shoulder));
     }
 
+    // The drop to any point under a circular base is at most its radius
+    // times the steepest slope crossed. Include neighbouring cells even
+    // when the centre sits on the flat side of a rut.
+    public float SteepestSlope(float x, float z, float radius)
+    {
+        int left = Mathf.Clamp(Mathf.FloorToInt((x - corner.x - radius) * Steps), 0, columns - 1);
+        int right = Mathf.Clamp(Mathf.FloorToInt((x - corner.x + radius) * Steps), 0, columns - 1);
+        int bottom = Mathf.Clamp(Mathf.FloorToInt((z - corner.z - radius) * Steps), 0, rows - 1);
+        int top = Mathf.Clamp(Mathf.FloorToInt((z - corner.z + radius) * Steps), 0, rows - 1);
+        float steepest = 0;
+        for (int j = bottom; j <= top; j++)
+        for (int i = left; i <= right; i++)
+        {
+            float slope = CellSlope(Vertex(i, j), Vertex(i + 1, j), Vertex(i, j + 1), Vertex(i + 1, j + 1));
+            steepest = Mathf.Max(steepest, slope);
+        }
+        return steepest;
+    }
+
+    internal static float CellSlope(float sw, float se, float nw, float ne)
+    {
+        // Each triangle has two perpendicular edges one grid step long.
+        var lower = new Vector2(se - sw, ne - se);
+        var upper = new Vector2(ne - nw, nw - sw);
+        return Steps * Mathf.Max(lower.magnitude, upper.magnitude);
+    }
+
     public float Height(float x, float z)
     {
         float u = Mathf.Clamp((x - corner.x) * Steps, 0, columns);

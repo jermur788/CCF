@@ -16,7 +16,7 @@ internal static class RackSaplings
     const float TubeHeightM = 1.2f;  // The shelter is a fixed product size.
     const float TubeRadiusM = .05f;  // Just inside the 0.11 m tube wall.
 
-    public static void Plant(JToken list, Func<float, float, float> groundAt, ForestTreeSpawner art)
+    public static void Plant(JToken list, RackRelief relief, ForestTreeSpawner art)
     {
         // Year 0, a standalone launch and an older Management send nothing.
         if (list == null || list.Type == JTokenType.Null) return;
@@ -48,12 +48,17 @@ internal static class RackSaplings
                 continue;
             }
 
-            float ground = groundAt(x, z);
+            float ground = relief.Height(x, z);
             float yaw = Mathf.Repeat(x * 139f + z * 71f, 360f);
             float shown = Mathf.Clamp(height, LowestShownM, TallestShownM);
             var sapling = Object.Instantiate(model, parent);
             sapling.name = "Planted sapling " + id;
-            Fit(sapling, new Vector3(x, ground - SinkM, z), yaw, shown, shelterActive);
+            // The widest stem (oak) has a 23 mm radius and a 4.1 mm
+            // uneven base at 2 m. Allow for both as the model scales.
+            float radius = shown * .012f;
+            float drop = radius * relief.SteepestSlope(x, z, radius);
+            float sink = Mathf.Max(SinkM, drop + shown * .0022f + .002f);
+            Fit(sapling, new Vector3(x, ground - sink, z), yaw, shown, shelterActive);
             if (model == oak) oaks++; else beeches++;
 
             string shelter = "none";
@@ -61,8 +66,12 @@ internal static class RackSaplings
             {
                 var tube = Object.Instantiate(shelterActive ? activeShelter : expiredShelter, parent);
                 tube.name = "Tree shelter " + id;
-                // The model's origin is the tube centre at ground level; its base is already buried.
-                tube.transform.SetPositionAndRotation(new Vector3(x, ground, z), Quaternion.Euler(0, yaw + 90f, 0));
+                // Both prefabs bury the wall by 25 mm and the offset stake
+                // by 30 mm. Keep 2 mm covered even at the downhill edge.
+                const float footprint = .102f;
+                float fall = footprint * relief.SteepestSlope(x, z, footprint);
+                float seat = ground - Mathf.Max(0, fall - .023f);
+                tube.transform.SetPositionAndRotation(new Vector3(x, seat, z), Quaternion.Euler(0, yaw + 90f, 0));
                 RemoveColliders(tube);
                 shelter = shelterActive ? "active" : "expired";
                 if (shelterActive) active++; else expired++;

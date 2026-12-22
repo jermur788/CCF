@@ -90,7 +90,7 @@ internal sealed class RackStand
         foreach (var stem in stems.Values) trunks.Add((stem.root.position, stem.dbh));
         var ground = new RackGround(new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth), trunks, view);
         // Planted saplings are scenery: not stems, so they take no marks and do not block walking.
-        RackSaplings.Plant(snapshot["plantedSaplings"], ground.SurfaceHeight, art);
+        RackSaplings.Plant(snapshot["plantedSaplings"], ground.Relief, art);
         RackStumps.Plant(snapshot, ground);
         yield return .95f;
         ground.Show();
