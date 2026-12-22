@@ -1,9 +1,4 @@
-// The painted screens, shown in one modal dialog (#intro-screen):
-//   - the opening: the title (page 0) and two pages about continuous-cover forestry (1 and 2), shown while the simulator
-//     loads behind it. It ends at the Starting Menu ('intro-begin').
-//   - the Scenario 1 briefing (page 3): shown over the Starting Menu when main.js sends 'intro-briefing'. It ends with
-//     'briefing-begin' or 'briefing-back'.
-//
+// Page 0 shows loading progress. The three painted pages always end at the Starting Menu.
 // This module only shows and hides #intro-screen. It never calls an api/multi/* route and never reads or writes
 // simulation state, so closing it leaves the simulator exactly as it would have loaded without an introduction.
 //
@@ -11,7 +6,7 @@
 // same origin and handed to the page as bytes: each painting becomes a data: URL, each font a FontFace built from an
 // ArrayBuffer (no font URL is ever requested by CSS).
 
-// Each painting is matched to its <img data-intro-art="N"> by page number: 0 is the opening title, 1-2 the pages after it, 3 the briefing.
+// Each painting is matched to its <img data-intro-art="N"> by page number: 0 is the opening title, 1–3 the introduction.
 const ART = [
   { page: 0, route: 'multi/intro/art/ccf-intro-page-0-title-2560x1440.webp' },
   { page: 1, route: 'multi/intro/art/ccf-intro-page-1-2560x1440.webp' },
@@ -141,26 +136,10 @@ function prepareMarkup(dialog) {
     veil.replaceChildren(screen);
   }
 
-  // Two counted pages. The dots stay decorative (aria-hidden); the count is real text.
-  for (const number of [1, 2]) {
+  for (const number of [1, 2, 3]) {
     const dots = page(number).querySelector('.pips');
-    dots.replaceChildren(make('i', number === 1 ? 'on' : ''), make('i', number === 2 ? 'on' : ''));
-    dots.before(make('span', 'page-count', number + ' of 2'));
+    dots.before(make('span', 'page-count', number + ' of 3'));
   }
-  const last = page(2).querySelector('[data-intro-next]');
-  last.removeAttribute('data-intro-next');
-  last.setAttribute('data-intro-begin', '');
-  last.textContent = 'Continue';
-
-  // The former third page is the Scenario 1 briefing: no count, its own two buttons.
-  page(3).querySelector('.pips').remove();
-  const back = page(3).querySelector('[data-intro-back]');
-  back.removeAttribute('data-intro-back');
-  back.setAttribute('data-briefing-back', '');
-  const begin = page(3).querySelector('[data-intro-begin]');
-  begin.removeAttribute('data-intro-begin');
-  begin.setAttribute('data-briefing-begin', '');
-  begin.textContent = 'Begin Scenario 1';
 }
 
 export function initIntro() {
@@ -168,19 +147,17 @@ export function initIntro() {
   if (!dialog || typeof dialog.showModal !== 'function') return;
   prepareMarkup(dialog);
   const pages = Array.from(dialog.querySelectorAll('[data-intro-page]'));
-  const briefing = pages[3];
   let current = pages[0];
 
   function showPage(page) {
     current = page;
     for (const other of pages) other.hidden = other !== page;
-    dialog.setAttribute('aria-label', page === briefing ? 'Scenario 1 briefing' : 'Introduction');
-    page.querySelector('[data-intro-next], [data-intro-begin], [data-briefing-begin]').focus();
+    dialog.setAttribute('aria-label', page === pages[0] ? 'Loading the simulator' : 'CCF Introduction');
+    page.querySelector('[data-intro-next], [data-intro-begin]').focus();
   }
 
   function goBack() {
-    if (current === briefing) leaveBriefing('briefing-back');
-    else if (current !== pages[0]) showPage(pages[pages.indexOf(current) - 1]);
+    if (current !== pages[0]) showPage(pages[pages.indexOf(current) - 1]);
   }
 
   // The end of the opening closes the introduction and tells the page (main.js opens the Starting Menu). It sends no request.
@@ -192,13 +169,6 @@ export function initIntro() {
     dialog.dispatchEvent(new CustomEvent('intro-begin'));
   }
 
-  // Neither way out of the briefing changes anything here: main.js starts Scenario 1 or returns to the Starting Menu, which
-  // has stayed open underneath.
-  function leaveBriefing(outcome) {
-    dialog.close();
-    dialog.dispatchEvent(new CustomEvent(outcome));
-  }
-
   // "Replay the introduction" (Starting Menu): the opening again from the title. It ends at the Starting Menu as before.
   dialog.addEventListener('intro-replay', () => {
     if (dialog.open) return;
@@ -207,23 +177,16 @@ export function initIntro() {
     showPage(pages[0]);
   });
 
-  dialog.addEventListener('intro-briefing', () => {
-    if (dialog.open) return;
-    dialog.showModal();
-    showPage(briefing);
-  });
-
   dialog.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button) return;
     if (button.hasAttribute('data-intro-next')) showPage(pages[pages.indexOf(current) + 1]);
-    else if (button.hasAttribute('data-intro-back') || button.hasAttribute('data-briefing-back')) goBack();
+    else if (button.hasAttribute('data-intro-back')) goBack();
     else if (button.hasAttribute('data-intro-begin')) begin();
-    else if (button.hasAttribute('data-briefing-begin')) leaveBriefing('briefing-begin');
   });
 
   // Escape is handled here rather than left to the dialog: on the opening title it must do nothing, and elsewhere it goes
-  // Back. It stops here, or the page would also apply it to the Starting Menu under the briefing.
+  // Back. It stops here, or the page would also apply it to the Starting Menu under the dialog.
   // Cancelling the key press also stops Chromium closing the dialog on a repeated, unconfirmed Escape.
   // A held Enter repeats: it must not run on from the button that opened a page to the next page's button.
   dialog.addEventListener('keydown', (event) => {

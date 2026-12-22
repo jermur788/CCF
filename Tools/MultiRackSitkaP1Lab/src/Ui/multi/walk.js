@@ -23,7 +23,8 @@ export function returnReceipt(walk) {
   const count = mark => walk.changes.filter(change => change.after === mark).length;
   const removed = count(null);
   const staged = walk.changes.length - removed;
-  const heading = 'Back from Rack ' + (walk.rackIndex + 1) + ' — ' + staged + (staged === 1 ? ' mark staged' : ' marks staged');
+  const source = walk.mapOnly ? '2.5D Draft Return Receipt' : '3D Return Receipt';
+  const heading = source + ' · Rack ' + (walk.rackIndex + 1) + ' — ' + staged + (staged === 1 ? ' mark staged' : ' marks staged');
   const totals = 'Crop Trees: ' + count('CropTree') + ' · Habitat Trees: ' + count('HabitatTree') +
     ' · Pending Fell proposals: ' + count('PendingFell') + (removed ? ' · Removed: ' + removed : '');
   const review = staged ? 'Your draft Work Plan is awaiting your approval. ' : '';
@@ -60,7 +61,7 @@ function unavailable() {
 
 // resumeWoodland shows the woodland under a walk that is already live, and returns true when Scenario 1 is still at its very
 // start, so that walk is its opening one. initWalk returns the function that starts Scenario 1's opening walk.
-export function initWalk(resumeWoodland) {
+export function initWalk(resumeWoodland, observeRack) {
   const button = byId('walk-rack');
   const dialog = byId('walk-dialog');
   const cancel = byId('walk-cancel');
@@ -125,7 +126,15 @@ export function initWalk(resumeWoodland) {
     }
   };
 
-  function showChanges(changes) {
+  // During a bridge refresh the dialog is still open. Only finish() may report the player's actual net changes.
+  hooks.mapReceipt = changes => {
+    if (dialog.open || !changes?.length) return;
+    showChanges(changes, '2.5D Draft Return Receipt');
+    notice(returnReceipt({ rackIndex: 0, mode: 'mark', walkKind: 'rack', state: 'returned', changes, mapOnly: true }));
+  };
+
+  function showChanges(changes, heading = '3D Return Receipt · Draft changes') {
+    byId('walk-changes').querySelector('h3').textContent = heading;
     const rows = changes.map(({ treeId, before, after }) => {
       const row = document.createElement('li');
       const action = !after ? 'Removed ' + markNames[before] :
@@ -161,7 +170,10 @@ export function initWalk(resumeWoodland) {
       await reread(true);
     } finally {
       if (dialog.open) close();
-      if (result.walkKind === 'rack' && result.state !== 'returned') setFallback(true);
+      if (result.state !== 'returned') {
+        setFallback(true);
+        if (opening && state.view?.sessionId === before?.sessionId) observeRack();
+      }
       if (state.view !== before && state.view?.sessionId === before?.sessionId) {
         showChanges(result.changes);
         notice(returnReceipt(result));
@@ -262,10 +274,11 @@ export function initWalk(resumeWoodland) {
       const host = window.chrome?.webview;
       const attached = typeof host?.postMessage === 'function';
       // Without the desktop app Scenario 1 simply begins. Nor does its walk ever open on another woodland.
-      if (intro && (!attached || state.view?.sessionId !== sessionId)) return;
+      if (intro && state.view?.sessionId !== sessionId) return;
       const reason = unavailable();
       if (reason) { close(); notice(reason); return; }
       if (!attached) {
+        if (intro) { observeRack(); return; }
         notice('To walk a rack in 3D, please open the unified desktop app (CCFSimulator.exe).');
         return;
       }

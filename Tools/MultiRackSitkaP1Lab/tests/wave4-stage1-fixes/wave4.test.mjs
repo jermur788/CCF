@@ -86,19 +86,19 @@ test('item 5: overhead field tags have one compact size and no collision displac
   assert.doesNotMatch(src('multi.css'), /width: var\(--leader\)/);
 });
 
-test('item 6: Stand Inspection removed from Stage 1; 10 steps; Rack 1 continues in Overhead', () => {
-  assert.equal(LESSON.steps.length, 10);
-  assert.deepEqual(LESSON.steps.map((s) => s.id), ['crop', 'mark', 'habitat',
-    'rack1-framework', 'walk-mark', 'rack2-thinning', 'prune', 'thinning-execute', 'advance1', 'growthResponse']);
+test('item 6: Stand Inspection removed from Stage 1; Rack 1 continues in the walk or 2.5D', () => {
+  assert.equal(LESSON.steps.length, 11);
+  assert.deepEqual(LESSON.steps.map((s) => s.id), ['stand-metrics', 'crop', 'mark', 'habitat',
+    'walk-mark', 'draft-review', 'rack2-thinning', 'thinning-execute', 'advance1', 'historyOpen', 'growthResponse']);
   assert.ok(LESSON.steps.every((s) => !s.holdInspection && !s.ringLegend && !JSON.stringify(s.check || {}).includes('standInspectionOpened')));
   assert.doesNotMatch(JSON.stringify(LESSON), /Visit your Habitat Tree|Return to Overhead|visit it in Stand Inspection/);
-  assert.match(step('rack1-framework').note, /Overhead/);
+  assert.match(step('walk-mark').overhead.how, /Overhead/);
   assert.match(src('store.js'), /i: Object\.freeze\(\{ action: 'inspect' \}\)/, 'Stand Inspection stays in free play (I)');
 });
 
 test('item 7 + amendment: one Option 1 fast-rhythm block, actions first, single 1–5 pill, no inline styles', () => {
-  assert.equal(LESSON.steps.filter((s) => s.fastRhythm).length, 1);
-  assert.equal(step('rack1-framework').fastRhythm, FAST_RHYTHM);
+  assert.equal(LESSON.steps.filter((s) => s.fastRhythm || s.overhead?.fastRhythm).length, 1);
+  assert.equal(step('walk-mark').overhead.fastRhythm, FAST_RHYTHM);
   assert.deepEqual(FAST_RHYTHM.rows.map((r) => [r.action, r.keys]), [
     ['Step to next candidate', ['Tab']], ['Retain as Crop Tree', ['C', 'or', 'right-click']],
     ['Pick rivals to fell', ['1–5']], ['Add rivals to draft Work Plan', ['Spacebar']]]);

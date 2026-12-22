@@ -100,7 +100,7 @@ export function scenarioOneButton(progress) {
     return Object.freeze({ mode: 'replay', title: 'Replay Scenario 1', sub: 'Completed ✓ · Transforming a Sitka Plantation, from Stage 1' });
   }
   const started = ids.some((id) => lessons[id] && (lessons[id].completed || (lessons[id].completedStepIds || []).length > 0));
-  if (!started) return Object.freeze({ mode: 'start', title: 'Start Guided Tutorial', sub: 'Scenario 1 · Transforming a Sitka Plantation' });
+  if (!started) return Object.freeze({ mode: 'start', title: 'Start Scenario 1 (Guided Tutorial)', sub: 'Scenario 1 · Transforming a Sitka Plantation' });
   const stage = ids.indexOf(scenarioOneTarget(progress)) + 1;
   return Object.freeze({ mode: 'continue', title: 'Continue Scenario 1', sub: 'Stage ' + stage + ' of ' + ids.length + ' · Transforming a Sitka Plantation' });
 }

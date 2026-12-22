@@ -110,6 +110,10 @@ static class LiveMarkingTests
                 JsonNode.DeepEquals(await h.Call(Snapshot + "0"), observed) &&
                 Items(await WalkNow(), "changes").Length == 0, kind + " walk changed nothing");
             await h.Call(Release, new { leaseId = lease });
+            var returned = await WalkNow();
+            Check(!(bool)(await h.Call(Status))["locked"]! && (string?)returned["state"] == "returned" &&
+                JsonNode.DeepEquals(returned["walkId"], opened["walkId"]) && Items(returned, "changes").Length == 0,
+                kind + " releases its own lock without staging marks");
         }
 
         // --- a legacy walk (no new members) keeps the contract-1 behaviour
@@ -277,6 +281,11 @@ static class LiveMarkingTests
         await h.Call(Release, new { leaseId });
         Check((string?)(await WalkNow())["state"] == "returned" && (await h.Call(Snapshot + "0"))["walk"] is null,
             "returned walk leaves the snapshot");
+        var receipt = await WalkNow();
+        Check(!(bool)(await h.Call(Status))["locked"]! && JsonNode.DeepEquals(receipt["walkId"], walkId) &&
+            (string?)receipt["mode"] == "mark" && (string?)receipt["walkKind"] == "rack" &&
+            Items(receipt, "changes").Any(c => Id(c) == rival && (string?)c["after"] == "PendingFell") &&
+            JsonNode.DeepEquals(Fence(await View()), Fence(beforeCheckout)), "unlocked receipt keeps the staged rival and draft fence");
         var returnedTry = await h.Call(Submit, new { requestId = "after-return", walkId, leaseId, fence,
             proposals = new[] { Mark(Id(other), "CropTree") } }, 409);
         Check(Code(returnedTry) == "WalkChanged", "returned walk refuses live proposals");

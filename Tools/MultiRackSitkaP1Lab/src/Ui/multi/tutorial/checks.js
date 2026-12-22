@@ -379,16 +379,26 @@ function rackMarks(view, rack) {
     rivals: view.pending.filter(order => order.areaId === areaId).map(order => order.treeId) };
 }
 
-function rackMarkFigures(view, baseline, params) {
+// Keep the receipt and step counter on the same Rack 1 baseline, even after an undo.
+export function newRackMarks(view, baseline, rack) {
   const before = baseline?.rackMarks;
-  const now = rackMarks(view, params?.rack);
+  const now = rackMarks(view, rack);
   if (!now || before?.areaId !== now.areaId || baseline.sessionId !== view.sessionId) return null;
-  const counts = {};
-  for (const key of ['crop', 'habitat', 'rivals']) {
+  const additions = [];
+  for (const [key, after] of [['crop', 'CropTree'], ['habitat', 'HabitatTree'], ['rivals', 'PendingFell']]) {
     if (!Array.isArray(before[key])) return null;
-    counts[key] = new Set(now[key].filter(id => !before[key].includes(id))).size;
+    for (const treeId of new Set(now[key])) {
+      if (!before[key].includes(treeId)) additions.push({ treeId, after });
+    }
   }
-  return counts;
+  return additions;
+}
+
+function rackMarkFigures(view, baseline, params) {
+  const marks = newRackMarks(view, baseline, params?.rack);
+  if (!marks) return null;
+  const count = kind => marks.filter(mark => mark.after === kind).length;
+  return { crop: count('CropTree'), habitat: count('HabitatTree'), rivals: count('PendingFell') };
 }
 
 function rackMarksSinceBaseline(snapshot, params, baseline) {

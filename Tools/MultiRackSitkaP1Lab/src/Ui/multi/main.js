@@ -1778,26 +1778,18 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     const lessonId = key === 'guided' ? chooseScenarioOne() : chooseOpening(key);
     if (lessonId) revealForLesson(lessonId);
   }
-  // Starting or replaying Scenario 1 shows its briefing first, over this menu; nothing happens until Begin Scenario 1.
-  // Continue goes straight back to the running stage.
+  // The introduction never starts a walk. Only an explicit start or confirmed restart can do that.
   function onScenarioOneClick() {
-    restartChosen = false;
-    if (scenarioOneMenuState().mode !== 'continue') byId('intro-screen').dispatchEvent(new CustomEvent('intro-briefing'));
-    // A part-finished Scenario 1 whose woodland was never opened in this session lives in a saved game: open the saves.
+    if (scenarioOneMenuState().mode !== 'continue') startGuidedScenario(false);
     else if (scenarioOneNeedsLoad()) openSaves();
     else onStartChoice('guided');
   }
-  // Begin Scenario 1 (or Begin after Restart Scenario 1): the opening veil covers the woodland until the opening 3D walk has
-  // opened and closed again, so the 2D map never flashes up first (playtest 2026-12-17).
-  // Repair round 2 (owner decision Q4): when Begin would replace the open Scenario 1 woodland and lose its unsaved progress,
-  // it asks in Scenario 1's own words (Cancel first); Cancel keeps the woodland and the Starting Menu as they were.
-  async function onBriefingBegin() {
-    const restart = restartChosen;
-    restartChosen = false;
+
+  async function startGuidedScenario(restart) {
     const discard = restart ? null : scenarioOneBeginDiscard();
     if (discard && !(await askToConfirm(scenarioOneDiscardQuestion(discard.year)))) return;
-    showOpeningVeil();
     closeStartMenu(false);
+    showOpeningVeil();
     if (restart) restartScenarioOne(startOpeningWalk);
     else beginScenarioOne(startOpeningWalk, { discardConfirmed: Boolean(discard) });
   }
@@ -1880,7 +1872,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       const quit = await askToConfirm({
         title: 'Quit without saving?',
         text: (known ? 'This woodland has changes that are not saved.' : 'The simulator could not check for unsaved changes.') +
-          ' Quitting now loses them. To keep them, choose Keep playing, then save from Load Saved Woodland on the Starting Menu.',
+          ' Quitting now loses them. To keep them, choose Keep playing, then save from Load / Continue Save on the Starting Menu.',
         confirm: 'Quit without saving', cancel: 'Keep playing',
       });
       if (!quit) return;
@@ -1888,9 +1880,6 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     try { host.postMessage({ type: 'ccf-quit-app' }); } catch { announce('The simulator could not be closed from here. Press Alt+F4 to close it.'); }
   }
 
-  // Restart Scenario 1 asks first, then shows the Scenario 1 briefing; its Begin starts Stage 1 again on a fresh woodland with
-  // the opening walk. Back on the briefing changes nothing.
-  let restartChosen = false;
   async function onRestartScenarioOne() {
     const unsaved = state.hasUnsavedProgress === true && state.view && state.view.source;
     const restart = await askToConfirm(unsaved ? scenarioOneDiscardQuestion(state.view.source.ecologicalYear) : {
@@ -1898,9 +1887,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       text: 'Scenario 1 starts again from Stage 1 on a fresh woodland. Saved games are not changed.',
       confirm: 'Restart Scenario 1',
     });
-    if (!restart) return;
-    restartChosen = true;
-    byId('intro-screen').dispatchEvent(new CustomEvent('intro-briefing'));
+    if (restart) startGuidedScenario(true);
   }
 
   // No phantom Continue: checked once, on the page's first woodland read (updateWoodlandChosen). Only the saved games list
@@ -2429,7 +2416,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     habitat: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle'
       : state.candidateFilter.crop ? 'cand-crop-toggle' : 'cand-habitat-toggle')),
     'inspect-gap': inspectGapControl,
-    'rack1-framework': draftingWaveControl,
+    'walk-mark': () => desktopHost() ? null : draftingWaveControl(),
     'rack2-thinning': extendTabControl,
     'thinning-execute': planControl,
     advance1: advanceControl,
@@ -3187,6 +3174,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // Right and middle clicks on the selected tree use the Tree panel commands and their eligibility checks.
   // Middle-click queues the chosen competitors, adds the selected tree, or removes its pending order.
   function handleQuickMark(request) {
+    if (!byId('observe-rack').hidden) return;
     if (!request || !state.woodlandChosen || state.inspection || !state.view || state.mapMode !== 'tree' || state.selectedJuvenile) return;
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
     const areaId = state.areaId;
@@ -3204,7 +3192,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     const action = request.button === 2
       ? rightClickMarkKind({ cropCandidatesShown: state.candidateFilter.crop, habitatCandidatesShown: state.candidateFilter.habitat, lens: state.lens })
       : request.action;
-    if (action === 'crop') { onCropRequest(tutorialStepOnScreen() === 'rack1-framework'); return; }
+    if (action === 'crop') { onCropRequest(tutorialStepOnScreen() === 'walk-mark'); return; }
     // The H key and a context-aware right click share these gates.
     if (action === 'habitat') { onHabitat(); return; }
     if (action !== 'fell') return;
@@ -3283,6 +3271,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   }
 
   async function handleMapIntent(intent) {
+    if (!byId('observe-rack').hidden) return;
     if (!intent || !state.woodlandChosen) return;
     if (intent.kind === MAP_INTENT_KINDS.RANK_TOGGLE) {
       toggleCompetitorRank(intent.areaId || state.areaId, intent.treeId, intent.rank, intent.pressed, intent.disabled);
@@ -3524,6 +3513,10 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // contexts and whenever a modal dialog (every confirmation is one) is open; zero unguarded shortcuts exist for Approve,
   // Execute, Advance Year, Skip or session reset.
   function onKeyDown(event) {
+    if (!byId('observe-rack').hidden) {
+      if (event.key === 'Escape') returnToManagement();
+      return;
+    }
     // Time-advance safety: a held Enter or Space never presses a time control. Opening the time menu from the keyboard moves
     // focus onto its Advance Year item, so an auto-repeated Enter would otherwise land there and advance a year.
     if (event.repeat && (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') && isTimeControl(event.target)) {
@@ -3969,8 +3962,6 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   function wireSlice2() {
     // The Starting Menu: after the introduction's Begin, from Menu, and from Learn's "Choose how to start" (hooks.openStartMenu).
     byId('intro-screen').addEventListener('intro-begin', openStartMenu);
-    byId('intro-screen').addEventListener('briefing-begin', onBriefingBegin);
-    byId('intro-screen').addEventListener('briefing-back', () => { restartChosen = false; showStartPage('main'); });
     hooks.openStartMenu = openStartMenu;
     // Demo 1: the runner stores the Woodland Builder unlock when Scenario 1 is finished; the menu card follows at once.
     hooks.onBuilderUnlockChanged = renderStartDemo1;
@@ -4100,7 +4091,11 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
         closeFloatingMenus(Boolean(target.closest('#lens-dock')), true);
       });
     }
-    onPaneChange((pane) => { renderMoreTab(pane); refreshNextAction(); });
+    onPaneChange((pane) => {
+      renderMoreTab(pane);
+      if (tutorialStepOnScreen() === 'draft-review') tutorialAfterRender(state);
+      refreshNextAction();
+    });
   }
 
   // ---- Settings & Controls: stand view brightness and Stand Inspection contrast ----------------------------------------
@@ -4547,13 +4542,23 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   hooks.workTotals = workTotals;
   hooks.expandInspector = expandInspector;
   hooks.syncTutorialDock = syncTutorialDock;
+  function observeRack() {
+    byId('observe-rack').hidden = false;
+    hideOpeningVeil('observe-return');
+    byId('observe-return').focus();
+  }
+  function returnToManagement() {
+    byId('observe-rack').hidden = true;
+    byId('map-heading').focus();
+  }
+  byId('observe-return').addEventListener('click', returnToManagement);
   const startOpeningWalk = initWalk(() => {
     // A reload during a walk resumes the live session under the modal.
     byId('intro-screen').close();
     closeStartMenu(false);
     state.woodlandChosen = true;
     return scenarioOneMenuState().mode === 'start';
-  });
+  }, observeRack);
   initSymbolArt();
   initExplainPopover();
   wire();

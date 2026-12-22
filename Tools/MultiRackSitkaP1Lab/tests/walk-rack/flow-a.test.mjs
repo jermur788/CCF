@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateCheck, progressFigures, updateRack1ReleaseLinks } from '../../src/Ui/multi/tutorial/checks.js';
+import { captureBaseline, evaluateCheck, newRackMarks, progressFigures, updateRack1ReleaseLinks } from '../../src/Ui/multi/tutorial/checks.js';
 import { LESSON, WALK_OBJECTIVE } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { freshState, lessonEntry, load, STORAGE_KEY } from '../../src/Ui/multi/tutorial/persistence.js';
 import { migrateLessonEntry, walkCard } from '../../src/Ui/multi/tutorial/runner.js';
 import { returnReceipt, walkMessage, walkSettings } from '../../src/Ui/multi/walk.js';
 
 const practice = LESSON.steps.find(s => s.id === 'walk-mark');
-const targets = { CropTree: 1, HabitatTree: 0, PendingFell: 2 };
+const targets = { CropTree: 1, HabitatTree: 1, PendingFell: 2 };
 const live = { contract: 2, liveMarking: true };
 const fell = (treeId, areaId = 'a') => ({ areaId, treeId });
 function frame() {
@@ -17,13 +17,13 @@ function frame() {
     pending: [fell('earlier')], approved: null, events: [] } };
 }
 
-test('live walk offers optional Rack 1 practice without another Habitat mark', t => {
+test('live walk requires a new Crop, Habitat and two removals', t => {
   const prior = globalThis.window;
   t.after(() => { if (prior === undefined) delete globalThis.window; else globalThis.window = prior; });
   globalThis.window = { chrome: { webview: { postMessage() {} } } };
   const card = walkCard(practice, frame().view);
-  assert.equal(card.kind, 'read');
-  assert.equal(card.check, undefined);
+  assert.equal(card.kind, 'action');
+  assert.equal(card.check.all[1].id, 'rackMarksSinceBaseline');
   assert.match(card.prompt, /Walk Rack 1 in 3D/);
   assert.deepEqual(WALK_OBJECTIVE.targets, targets);
   assert.deepEqual(WALK_OBJECTIVE.completeAt, targets);
@@ -66,12 +66,12 @@ test('receipt reports net staged marks separately from removals and never promis
 test('Overhead fallback keeps the same check, with no walk requirement or 3D-only review instructions', () => {
   const { view } = frame();
   const fallback = walkCard(practice, view);
-  assert.match(fallback.note, /Overhead/);
+  assert.match(fallback.prompt, /2\.5D/);
   assert.equal(fallback.check, practice.check);
   assert.equal(fallback.showMe.pane, 'tree');
-  assert.equal(fallback.kind, 'read');
-  assert.equal(fallback.check, undefined);
-  assert.match(fallback.note, /existing Habitat mark is enough/);
+  assert.equal(fallback.kind, 'action');
+  assert.match(fallback.note, /Designate R1-122/);
+  assert.match(fallback.how, /Overhead/);
 });
 
 test('engine-ranked pairs supplement batches through approval and execution, with duplicate and other-rack guards', () => {
@@ -108,9 +108,29 @@ test('legacy progress resumes at an existing beat and preserves later steps', t 
     globalThis.window = { localStorage: { getItem: key => key === STORAGE_KEY ? JSON.stringify(progress) : null } };
     const loaded = lessonEntry(load(), LESSON.lessonId);
     migrateLessonEntry(LESSON, loaded);
-    assert.equal(loaded.activeStepId, index < 3 ? 'crop' : id === 'competitors' ? 'mark' : id);
+    assert.equal(loaded.activeStepId, index < 3 ? 'stand-metrics' : id === 'competitors' ? 'mark' : id === 'rack1-framework' ? 'walk-mark' : id === 'prune' ? 'thinning-execute' : id);
     assert.equal(loaded.completedStepIds.includes(practice.id), index >= 8);
   }
+});
+
+test('the draft counter excludes earlier marks, Rack 2, undo and a replaced session', () => {
+  const snapshot = frame();
+  const base = captureBaseline(snapshot, practice.id);
+  const check = () => evaluateCheck(practice.check.all[1], snapshot, base);
+  const { view } = snapshot;
+  const [rack, other] = view.areas;
+  other.habitatTreeIds.push('elsewhere');
+  rack.cropTreeIds.push('new');
+  view.pending.push(fell('one'), fell('two'), fell('foreign', 'b'));
+  assert.equal(check(), false);
+  rack.habitatTreeIds.push('habitat');
+  assert.equal(check(), true);
+  assert.deepEqual(newRackMarks(view, base, 1).map(m => m.treeId), ['new', 'habitat', 'one', 'two']);
+  view.pending.splice(1, 1);
+  assert.equal(check(), false);
+  view.pending.push(fell('one'));
+  view.sessionId = 'new session';
+  assert.equal(check(), false);
 });
 
 test('each FIRST_THINNING_DONE marker skips the walk', () => {
