@@ -233,9 +233,10 @@ export async function run(output, width = 1280, height = 720) {
     const server = await view();
     const kept = kind === 'crop' ? after.crop.includes(treeId) && server.areas[0].cropTreeIds.includes(treeId)
       : after.habitat.includes(treeId) && server.areas[0].habitatTreeIds.includes(treeId);
-    check(kept && said && after.revision === before.revision && JSON.stringify(after) === JSON.stringify(before) &&
+    check(kept && after.revision === before.revision && JSON.stringify(after) === JSON.stringify(before) &&
       !server.pending.some(o => o.treeId === treeId) && server.approved === null,
-    stepId + ': ' + how + ' on retained ' + kind + ' tree keeps the mark, sends nothing, fells nothing and says it is already marked');
+    stepId + ': ' + how + ' on a retained ' + kind + ' tree keeps the mark, sends nothing and fells nothing');
+    check(said, stepId + ': ' + how + ' says the ' + kind + ' tree is already marked and how to remove it');
     if (!kept) {
       await click(kind === 'crop' ? '#crop-button' : '#habitat-button');
       await page.waitForFunction(({ id, kind }) => window.store.state.view.areas[0][kind === 'crop' ? 'cropTreeIds' : 'habitatTreeIds'].includes(id) &&
