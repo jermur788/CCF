@@ -28,6 +28,12 @@ public enum TerrainImportIssueCode
     MissingMember = 23,
     WrongFormat = 24,
     WrongValueCount = 25,
+
+    /// <summary>
+    /// A sample differs from the NODATA value but is the same number in single precision, so it is probably a gap that
+    /// was written at a different precision. Refused under every fill policy.
+    /// </summary>
+    NoDataNearMatch = 26,
 }
 
 /// <summary>One refusal reason. <see cref="Line"/> is the 1-based text line when known, otherwise 0.</summary>
@@ -54,7 +60,10 @@ public sealed class TerrainImportResult
     public bool IsSuccess => Grid is not null;
     public TerrainElevationGrid? Grid { get; }
 
-    /// <summary>How many input samples held the NODATA value (reported on refusal too, once the values were read).</summary>
+    /// <summary>
+    /// How many input samples were exactly equal to the NODATA value. Reported on refusal too; when a sample refused the
+    /// import part-way, it counts only the samples before that one.
+    /// </summary>
     public int NoDataCellCount { get; }
 
     /// <summary>How many NODATA samples were filled because the caller explicitly asked for filling.</summary>

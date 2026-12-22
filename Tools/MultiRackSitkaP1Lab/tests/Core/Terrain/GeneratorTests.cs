@@ -108,7 +108,7 @@ internal static class GeneratorTests
             Throws<ArgumentOutOfRangeException>(() => TerrainGenerator.SteepMountainSide(50, 50, 1, gullyDepthM: 7), "gullies over 6 m");
         });
 
-        Add(Suite, "D-05 RollingHills and ValleyAndRidge measure exactly the requested relief; the valley is low in the middle and drains south", () =>
+        Add(Suite, "D-05 RollingHills and ValleyAndRidge measure exactly the requested relief; the valley is low in the middle and its floor falls south overall", () =>
         {
             foreach (double relief in new[] { 0.5, 12.0, 80.0 })
             {
@@ -199,7 +199,7 @@ internal static class GeneratorTests
             True(gentle.ElevationsM.Max() < TerrainElevationGrid.MaxAbsElevationM, "15 degrees across the largest grid stays under 20 km");
         });
 
-        Add(Suite, "D-09 ValleyAndRidge keeps its shape at every accepted size: the middle is low on every row and the floor drains south", () =>
+        Add(Suite, "D-09 ValleyAndRidge keeps its shape at every accepted size: the middle is low on every row and the floor falls south overall", () =>
         {
             foreach (double w in new[] { 2.0, 2.7, 5.0, 10.0, 13.3, 50.0, 151.0 })
             {
@@ -214,7 +214,7 @@ internal static class GeneratorTests
                             double z = v.NodeZ(r), middle = v.GetElevationM(v.MaxX / 2.0, z);
                             True(middle < v.GetElevationM(0, z) && middle < v.GetElevationM(v.MaxX, z), $"{w} x {l} m seed {seed}: low middle at z = {z}");
                         }
-                        True(v.GetElevationM(v.MaxX / 2.0, 0) < v.GetElevationM(v.MaxX / 2.0, v.MaxZ), $"{w} x {l} m seed {seed}: floor drains south");
+                        True(v.GetElevationM(v.MaxX / 2.0, 0) < v.GetElevationM(v.MaxX / 2.0, v.MaxZ), $"{w} x {l} m seed {seed}: the floor is lower at the south end (local dips on the way are allowed)");
                         // The grid may overhang the stand by under a cell, but the stand itself still shows the valley.
                         double standMiddle = v.GetElevationM(w / 2.0, l / 2.0);
                         True(standMiddle < v.GetElevationM(0, l / 2.0) && standMiddle < v.GetElevationM(w, l / 2.0), $"{w} x {l} m seed {seed}: the stand's middle is lower than its own edges");

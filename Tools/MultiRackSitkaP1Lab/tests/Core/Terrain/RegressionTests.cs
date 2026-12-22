@@ -7,10 +7,11 @@ using static SitkaP1.Core.Terrain.Tests.TestRunner;
 namespace SitkaP1.Core.Terrain.Tests;
 
 /// <summary>
-/// Regression checks for independent-review findings R1..R7 (first round) and R9..R10 (second round). Each reproduces the reviewer's exact case and then
-/// widens it to close relatives. This file deliberately uses only API that also existed before the repair (casts go
+/// Regression checks for independent-review findings R1..R7 (first round), R9..R10 (second round) and R11 (third round).
+/// Each reproduces the reviewer's exact case and then widens it to close relatives. This file deliberately uses only API that also existed before the repair (casts go
 /// through object, the crossing estimate is reached by reflection), so it compiles against the old module too and can
-/// show that every check failed there (R9 and R10 against the module as it was after the first repair).
+/// show that every check failed there (R9 and R10 against the module as it was after the first repair, R11 after the
+/// second; the issue code that R11 added is compared by name for the same reason).
 /// </summary>
 internal static class RegressionTests
 {
@@ -437,6 +438,97 @@ internal static class RegressionTests
             }
             True(advised > 0 && none > 0, "both kinds of advice were exercised");
         });
+
+        Add(Suite, "R11 a sample that only almost equals NODATA (same single-precision number) refuses the import, with every fill policy", () =>
+        {
+            // The reviewer's file first: the sample is the header's -9999.9 after a trip through single precision.
+            var reviewer = ExpectNearMatch(Asc(noData: "-9999.9", first: "-9999.900390625"), 7, "reviewer's -9999.9 case");
+            string message = reviewer.Issues[0].Message;
+            foreach (string part in new[] { "value 1 ", "-9999.900390625", "NODATA value -9999.9:", "almost matches", "exporter", "precision", "Export again", "NODATA_VALUE" })
+                True(message.Contains(part, StringComparison.Ordinal), $"the message says '{part}': {message}");
+            ExpectNearMatch(Asc(noData: "-9999", first: "-9999.00001"), 7, "reviewer's -9999 case");
+            ExpectNearMatch(Asc(first: "-9999.00001"), 6, "the default NODATA value, with no header line");
+
+            // (header, sample) pairs as exporters print them, either side of zero, and very large ones that used to be
+            // reported only as out of range.
+            foreach (var (header, sample) in new[]
+            {
+                ("-9999.9", "-9999.9004"), ("-9999.900390625", "-9999.9"), ("9999.9", "9999.900390625"), ("-32767.1", "-32767.099609375"),
+                ("-3.4028234663852886e38", "-3.40282347e38"), ("-3.40282347e+38", "-3.4028234663852886e+38"),
+                ("3.4028234663852886e38", "3.40282347e38"), ("1.70141e38", "1.7014100091878548e38"), ("-1e10", "-10000000001"),
+                ("0", "1e-46"), ("0", "-1e-46"), ("1e-50", "0"), ("-1e-300", "0"), ("100", "100.000001"), ("-0.1", "-0.10000000149011612"),
+            })
+            {
+                ExpectNearMatch(Asc(noData: header, first: sample), 7, header + " against " + sample);
+                // With an exact gap as well: that gap is counted, and it does not excuse the near-match on the next line.
+                var both = ExpectNearMatch("ncols 2\nnrows 2\nxllcorner 0\nyllcorner 0\ncellsize 1\nnodata_value " + header + "\n" + header + " 5\n6 " + sample + "\n", 8, header + " after an exact gap");
+                Eq(1, both.NoDataCellCount, "the exact gap before it is counted");
+                True(both.Issues[0].Message.StartsWith("value 4 ", StringComparison.Ordinal), "names the sample: " + both.Issues[0].Message);
+            }
+
+            // The rule stops where single precision does: too large for it is out of range, not "almost" the same number.
+            foreach (var (header, sample) in new[] { ("-1.7e308", "-1e300"), ("-3.40282347e38", "-3.4e38"), ("-3.40282347e38", "-3.5e38"), ("-1.7e308", "1.7e308") })
+                Eq("ElevationOutOfRange", TerrainAsciiGridReader.ReadText(Asc(noData: header, first: sample)).Issues.Single().Code.ToString(), header + " against " + sample);
+        });
+
+        Add(Suite, "R11 the near-match rule is exactly single-precision rounding: nothing narrower, nothing wider", () =>
+        {
+            // The doubles that round to a single f lie between the midpoints to its two neighbours; a midpoint itself
+            // rounds to whichever neighbour has an even bit pattern. Computed here without converting any sample.
+            int refused = 0, terrain = 0, outOfRange = 0;
+            foreach (double noData in new[] { -9999.0, -9999.9, 9999.9, -32768.1, -1.0, 1.0, 0.0, 0.1, -0.1, 100.0, 123.456, -19999.99, 1e10, -1e10, -1e30, 1e-50 })
+            {
+                float single = (float)noData;
+                double low = ((double)MathF.BitDecrement(single) + single) / 2.0, high = ((double)MathF.BitIncrement(single) + single) / 2.0;
+                bool tiesBelong = (BitConverter.SingleToInt32Bits(single) & 1) == 0;
+                foreach (var (sample, near) in new[]
+                {
+                    (low, tiesBelong), (Math.BitIncrement(low), true), (Math.BitDecrement(low), false),
+                    (high, tiesBelong), (Math.BitDecrement(high), true), (Math.BitIncrement(high), false),
+                    ((double)single, true), (Math.BitDecrement(noData), true), (Math.BitIncrement(noData), true),
+                    (MathF.BitIncrement(single), false), (MathF.BitDecrement(single), false),
+                })
+                {
+                    if (sample == noData) continue; // an exact gap, covered elsewhere
+                    string what = string.Create(CultureInfo.InvariantCulture, $"NODATA {noData:R}, sample {sample:R}");
+                    string text = Asc(noData: noData.ToString("R", CultureInfo.InvariantCulture), first: sample.ToString("R", CultureInfo.InvariantCulture));
+                    if (near) { ExpectNearMatch(text, 7, what); refused++; continue; }
+                    var r = TerrainAsciiGridReader.ReadText(text);
+                    if (Math.Abs(sample) > TerrainElevationGrid.MaxAbsElevationM)
+                    {
+                        Eq(TerrainImportIssueCode.ElevationOutOfRange, r.Issues.Single().Code, what);
+                        outOfRange++;
+                        continue;
+                    }
+                    True(r.IsSuccess, what + ": outside the rule, so it is a height; got " + AsciiReaderTests.Describe(r));
+                    BitEq(sample + 0.0, r.Grid!.GetNodeElevationM(0, 1), what);
+                    terrain++;
+                }
+            }
+            True(refused >= 90 && terrain >= 50 && outOfRange >= 20, $"every outcome was exercised ({refused}, {terrain}, {outOfRange})");
+        });
+    }
+
+    // ------------------------------------------------------------------ R11 helpers
+
+    /// <summary>Refused as a near-match on the given line, from text, bytes and a stream, and whatever the options.</summary>
+    private static TerrainImportResult ExpectNearMatch(string text, int line, string what)
+    {
+        var fill = new TerrainAsciiReadOptions { NoDataFill = TerrainNoDataFill.NearestValid, MaxFillDistanceCells = 8 };
+        byte[] bytes = Encoding.ASCII.GetBytes(text);
+        var results = new[]
+        {
+            TerrainAsciiGridReader.ReadText(text), TerrainAsciiGridReader.ReadText(text, fill), TerrainAsciiGridReader.ReadText(text, fill with { RecentreToOrigin = true }),
+            TerrainAsciiGridReader.Read(bytes), TerrainAsciiGridReader.Read(new MemoryStream(bytes), fill),
+        };
+        foreach (var r in results)
+        {
+            True(!r.IsSuccess && r.Grid is null, what + ": refused, got " + AsciiReaderTests.Describe(r));
+            Eq("NoDataNearMatch", r.Issues.Single().Code.ToString(), what);
+            Eq(line, r.Issues[0].Line, what + ": line");
+            Eq(0, r.FilledNoDataCount, what + ": nothing filled");
+        }
+        return results[0];
     }
 
     // ------------------------------------------------------------------ R1 helpers

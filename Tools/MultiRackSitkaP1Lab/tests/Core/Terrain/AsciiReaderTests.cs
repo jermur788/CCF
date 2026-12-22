@@ -213,6 +213,50 @@ internal static class AsciiReaderTests
             ApproxEq(30.5, g.GetElevationM(712346.25, 734568.25), 1e-9, "interpolation at national-grid coordinates");
             ApproxEq(-10.0, g.GetGradient(712346.75, 734569.25).DzDz, 1e-9, "northward gradient (-10 m per m)");
         });
+
+        Add(Suite, "A-12 the NODATA near-match rule leaves ordinary files alone; a sentinel that differs by more is imported as terrain (documented limit)", () =>
+        {
+            // Every millimetre height from -3 m to 500 m that is not the NODATA value itself, with the usual sentinels, with
+            // 0, and with values inside the height range. Each must arrive bit for bit.
+            const int cols = 2048, rows = 246;
+            foreach (string? noData in new[] { null, "-9999", "-9999.0", "-9999.9", "-32768", "-3.4028234663852886e+38", "1.70141e38", "0", "-1", "100", "123.456", "499.999" })
+            {
+                double sentinel = noData is null ? -9999.0 : double.Parse(noData, CultureInfo.InvariantCulture);
+                var heights = new double[cols * rows];
+                var text = new StringBuilder($"ncols {cols}\nnrows {rows}\nxllcenter 0\nyllcenter 0\ncellsize 1\n" + (noData is null ? "" : "nodata_value " + noData + "\n"));
+                for (int i = 0; i < heights.Length; i++)
+                {
+                    decimal mm = (i % 503_000 - 3000) / 1000m;
+                    heights[i] = (double)mm == sentinel ? 0.5 : (double)mm;
+                    text.Append(heights[i].ToString("R", CultureInfo.InvariantCulture)).Append((i + 1) % cols == 0 ? '\n' : ' ');
+                }
+                var r = TerrainAsciiGridReader.ReadText(text.ToString());
+                True(r.IsSuccess, $"NODATA {noData ?? "(default)"}: " + Describe(r));
+                Eq(0, r.NoDataCellCount, "no gaps");
+                for (int i = 0; i < heights.Length; i++)
+                    if (r.Grid!.GetNodeElevationM(i % cols, rows - 1 - i / cols) != heights[i]) throw new InvalidOperationException($"NODATA {noData}: height {heights[i]:R} changed");
+            }
+
+            // The same number spelled differently is still an exact gap: refused by default, filled on request.
+            const string h = "ncols 2\nnrows 2\nxllcorner 0\nyllcorner 0\ncellsize 1\nnodata_value ";
+            foreach (var (header, sample) in new[] { ("-9999.9", "-9999.90"), ("-9999", "-9.999e3"), ("-9999.0", "-9999"), ("0", "-0.0"), ("-3.40282347e+38", "-340282347e30") })
+            {
+                string text = h + header + "\n" + sample + " 8\n8 8\n";
+                Eq(1, ExpectIssue(text, TerrainImportIssueCode.NoDataRefused, header + " spelled " + sample).NoDataCellCount, "one gap");
+                var filled = TerrainAsciiGridReader.ReadText(text, new TerrainAsciiReadOptions { NoDataFill = TerrainNoDataFill.NearestValid });
+                True(filled.IsSuccess && filled.FilledNoDataCount == 1, header + " spelled " + sample + " is filled: " + Describe(filled));
+                BitEq(8.0, filled.Grid!.GetNodeElevationM(0, 1), "filled height");
+            }
+
+            // The documented limit: a different sentinel within +/-20 km cannot be told from ground. It shows in the lowest height.
+            foreach (var (header, sample) in new[] { ("-9999", "-9999.9"), ("-9999.9", "-9999"), ("-9999", "-9999.001"), ("-3.4e38", "-9999.5") })
+            {
+                var r = TerrainAsciiGridReader.ReadText(h + header + "\n" + sample + " 8\n8 8\n");
+                True(r.IsSuccess && r.NoDataCellCount == 0, header + " against " + sample + ": " + Describe(r));
+                BitEq(double.Parse(sample, CultureInfo.InvariantCulture), r.Grid!.Summarize().MinElevationM, "the false pit is the lowest elevation");
+            }
+            ExpectIssue(h + "-3.4e38\n-3.40282347e38 8\n8 8\n", TerrainImportIssueCode.ElevationOutOfRange, "a different sentinel beyond 20 km is still refused");
+        });
     }
 
     internal static TerrainImportResult ExpectIssue(string text, TerrainImportIssueCode code, string what)

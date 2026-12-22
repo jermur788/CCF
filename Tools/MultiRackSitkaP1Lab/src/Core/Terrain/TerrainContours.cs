@@ -58,9 +58,10 @@ public sealed class TerrainContourLine
 /// </list>
 /// </para>
 /// <para>
-/// Cost: every call scans all N grid nodes and cells, even when there is nothing to draw. The S segments found then
-/// cost O(S log S), because each level's segments and points are sorted to fix the output order. Lines are never
-/// compared with each other, so many separate loops do not make the cost quadratic.
+/// Cost: every call scans all N grid nodes, even when there is nothing to draw, and the cells too when at least one
+/// level has nodes on both sides. The S segments found then cost O(S log S), because each
+/// level's segments and points are sorted to fix the output order. Lines are never compared with each other, so many
+/// separate loops do not make the cost quadratic.
 /// </para>
 /// </summary>
 public static class TerrainContours

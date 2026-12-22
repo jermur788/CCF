@@ -27,7 +27,8 @@ public enum TerrainPreset
 /// that slope and aspect.</item>
 /// <item>RollingHills and ValleyAndRidge: relief (max - min) equals the requested relief to within 1e-9 m.</item>
 /// <item>ValleyAndRidge: on every row the middle of the grid is lower than both east and west edges, and the valley
-/// floor is lower at the south edge than at the north edge.</item>
+/// floor is lower at the south edge than at the north edge. The floor can still have local dips on the way (see
+/// <see cref="ValleyAndRidge"/>).</item>
 /// </list>
 /// </para>
 /// <para>
@@ -39,8 +40,9 @@ public enum TerrainPreset
 /// <item>ValleyAndRidge: the stand must be at least <see cref="MinValleyCellsAcross"/> (4) cells wide, so the valley
 /// floor, a flank on each side and a ridge at each edge each get their own column of nodes: cell size at most
 /// widthM / 4. The smallest valley stand is therefore 2 m wide (at 0.5 m cells).</item>
-/// <item>Every wavy feature needs at least <see cref="MinNodesPerWavelength"/> (4) nodes per wavelength, so it is a
-/// smooth shape rather than noise sampled too sparsely: RollingHills at most wavelengthM / 4 (default 80 m: 20 m);
+/// <item>Every wavy feature needs at least <see cref="MinNodesPerWavelength"/> (4) nodes per main wavelength, so it is a
+/// smooth shape rather than noise sampled too sparsely (its finer, weaker octaves and roughness get fewer):
+/// RollingHills at most wavelengthM / 4 (default 80 m: 20 m);
 /// GentleSlope micro-undulation, when requested, at most 15 / 4 = 3.75 m; SteepMountainSide gullies and spurs, when
 /// requested, at most 22 / 4 = 5.5 m. A plain plane (no bumps) and Flat work at any cell size.</item>
 /// </list>
@@ -50,7 +52,7 @@ public enum TerrainPreset
 /// <b>Height limit.</b> Grids accept heights only within +/-<see cref="TerrainElevationGrid.MaxAbsElevationM"/>
 /// (20 km). Valid stand dimensions alone do not guarantee a preset fits: a slope rises <c>tan(slope)</c> metres per
 /// metre downhill, so a long steep stand can exceed it. For example SteepMountainSide at 26 degrees on a stand 45 km
-/// long (downhill direction) at 25 m cells would climb about 22 km. Such a request is refused with an
+/// long (downhill direction) at 25 m cells, without gullies, would climb about 22 km. Such a request is refused with an
 /// <see cref="ArgumentOutOfRangeException"/> that says how high the surface would rise. GentleSlope (at most 15 degrees),
 /// RollingHills and ValleyAndRidge (relief at most 300 m) always fit.
 /// </para>
@@ -165,8 +167,12 @@ public static class TerrainGenerator
 
     /// <summary>
     /// A valley running south-north (along Z) down the middle of the stand, rising to rounded ridges at the east and
-    /// west edges. The valley floor falls gently towards the south edge so it drains one way, and subtle seeded noise
-    /// breaks up the symmetry. Scaled so max - min equals <paramref name="reliefM"/> (0.5..300 m).
+    /// west edges. The valley floor falls gently towards the south edge overall, and subtle seeded noise breaks up the
+    /// symmetry. Scaled so max - min equals <paramref name="reliefM"/> (0.5..300 m).
+    /// <para>
+    /// The noise also leaves local dips in the floor where water would collect, so the floor is not a continuous
+    /// downhill channel. Later drainage work must handle such dips and must not assume an unbroken fall to the south.
+    /// </para>
     /// </summary>
     public static TerrainElevationGrid ValleyAndRidge(
         double widthM, double lengthM, int seed, double reliefM = DefaultValleyReliefM, double cellSizeM = TerrainElevationGrid.DefaultCellSizeM)
@@ -183,7 +189,7 @@ public static class TerrainGenerator
         {
             double across = Math.Abs(x - halfWidth) / halfWidth;       // 0 on the valley line, 1 on the ridges
             double crossProfile = across * across * (3.0 - 2.0 * across); // flat-bottomed, steepest mid-side, rounded top
-            double floorFall = 0.2 * (z / lattice.LengthM);             // higher to the north, drains south
+            double floorFall = 0.2 * (z / lattice.LengthM);             // higher to the north; the noise below can still leave dips
             double texture = 0.03 * TerrainNoise.Fractal2D(key, x / 30.0, z / 30.0, 2);
             return crossProfile + floorFall + texture;
         });

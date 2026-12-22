@@ -14,6 +14,8 @@ public enum TerrainNoDataFill
     /// Opt-in: each NODATA sample takes the value of the nearest valid sample (straight-line distance in cells, at most
     /// <see cref="TerrainAsciiReadOptions.MaxFillDistanceCells"/>). Equally near samples are averaged. Only original
     /// valid samples are used as sources. If any NODATA sample has no valid sample within reach, the import is refused.
+    /// This fills exact NODATA samples only; a near-match (<see cref="TerrainImportIssueCode.NoDataNearMatch"/>) is still
+    /// refused.
     /// </summary>
     NearestValid = 1,
 }
@@ -49,12 +51,23 @@ public sealed record TerrainAsciiReadOptions
 /// original text however long it is; only the copy quoted in an issue message is shortened.
 /// </para>
 /// <para>
+/// NODATA: a sample is a gap only when it equals the NODATA value exactly (the same double, however it is spelled). A
+/// sample that differs from it, but becomes the same number once both are rounded to single precision, refuses the
+/// whole import (<see cref="TerrainImportIssueCode.NoDataNearMatch"/>) under every fill policy: an exporter that
+/// writes the header and the samples at different precision causes this, and the gap would otherwise become a false
+/// pit or spike. <b>Not detected:</b> a sentinel written differently by more than that, and still within
+/// +/-<see cref="TerrainElevationGrid.MaxAbsElevationM"/> m (for example header -9999 but samples -9999.9), is
+/// imported as terrain. After an import, compare <see cref="TerrainElevationGrid.Summarize"/>'s lowest and highest
+/// elevations with what the site should have.
+/// </para>
+/// <para>
 /// Safety: input is capped at 32 MiB and the grid at 2048 x 2048 values; both are checked before the sample array is
 /// allocated. Every problem is returned as a <see cref="TerrainImportIssue"/>; the reader does not throw for bad input.
 /// </para>
 /// </summary>
 public static class TerrainAsciiGridReader
 {
+    /// <summary>The NODATA value when the file has no <c>NODATA_VALUE</c> line. The same matching rules apply to it.</summary>
     public const double DefaultNoDataValue = -9999.0;
 
     /// <summary>
@@ -160,6 +173,13 @@ public static class TerrainAsciiGridReader
                 noData++;
                 continue;
             }
+            // Before the range check, so that very large sentinels such as -3.4e38 get this clearer message too.
+            if (AlmostMatchesNoData(v, h.NoDataValue))
+            {
+                return Refuse(TerrainImportIssueCode.NoDataNearMatch,
+                    Invariant($"value {i + 1} ({v:R}) almost matches the NODATA value {h.NoDataValue:R}: the two differ, but are the same number in single precision. This usually means the exporter wrote the header and the samples at different precision, so a gap would be read as ground. Export again with both at the same precision, or make NODATA_VALUE exactly equal to the value in the samples; if this is a real height, choose a NODATA_VALUE that no height can have"),
+                    token.Line, h, noData);
+            }
             if (Math.Abs(v) > TerrainElevationGrid.MaxAbsElevationM)
             {
                 return Refuse(TerrainImportIssueCode.ElevationOutOfRange,
@@ -196,6 +216,18 @@ public static class TerrainAsciiGridReader
             return Refuse(TerrainImportIssueCode.InvalidValue, error!, 0, h, noData);
         }
         return TerrainImportResult.Success(grid!, noData, filled, h.NodeOriginX, h.NodeOriginY);
+    }
+
+    /// <summary>
+    /// For a sample already known not to equal the NODATA value: true when both become the same single-precision number.
+    /// This is that exact rule, not a tolerance; at 9999 it reaches about 0.0005 m either side, at 100 about 0.000004 m.
+    /// Values too large for single precision all round to infinity, which is not a number they share, so they are left
+    /// to the elevation range check.
+    /// </summary>
+    private static bool AlmostMatchesNoData(double sample, double noDataValue)
+    {
+        float single = (float)noDataValue;
+        return float.IsFinite(single) && (float)sample == single;
     }
 
     /// <summary>Returns how many NODATA samples could not be filled.</summary>
