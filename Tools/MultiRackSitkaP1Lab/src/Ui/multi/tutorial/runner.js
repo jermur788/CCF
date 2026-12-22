@@ -14,7 +14,7 @@ import { currentPlanProjection, isPlanOverlayOpen, showPane } from '../panels/wo
 import { competitorTag } from '../panels/fell-draft.js';
 import { fieldIcon, fieldTagData, iconDescription } from '../map/map-key.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
-import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, itemOf, livingIn, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
+import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, SCENARIO_TWO_PRESET_ID, itemOf, livingIn, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -1785,9 +1785,12 @@ function applyLensLimit(limit) {
   return true;
 }
 
-// Free play covers the replica and both builder forms. The guided starter carries none of those markers.
+// Free play covers the replica and both builder forms. The guided starter carries none of those markers. Scenario 2 —
+// Working Mixed Forest (started from the Starting Menu or loaded from a save) is its own scenario with no Scenario 1 steps,
+// so it pauses a running Scenario 1 stage in the same way.
 function isFreePlayBuilderStand(st) {
-  return isScenarioOneReplica() || st.recipe?.speciesMix === 'CustomWoodland' || Boolean(st.recipe && st.recipe.demo1Rectangular === true);
+  return isScenarioOneReplica() || st.recipe?.speciesMix === 'CustomWoodland' || Boolean(st.recipe && st.recipe.demo1Rectangular === true) ||
+    st.recipe?.presetId === SCENARIO_TWO_PRESET_ID;
 }
 
 export function tutorialAfterRender(st) {

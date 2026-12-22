@@ -15,7 +15,7 @@ internal sealed record ExtractionRackSection(int Index, string AreaId, double We
 /// The extraction rack orders now in the Work Plan (pending, or frozen in the approved plan). <see cref="IsComplete"/> is
 /// false once the player has removed some of them: executing that plan is then ordinary thinning and records no rack.
 /// </summary>
-internal sealed record StagedExtractionRack(double CentreXM, int ExpectedCount, int StagedCount, bool Approved,
+internal sealed record StagedExtractionRack(double CentreXM, double LengthM, int ExpectedCount, int StagedCount, bool Approved,
     IReadOnlyList<MultiAreaWorkOrder> Orders)
 {
     internal bool IsComplete => StagedCount == ExpectedCount;
@@ -72,6 +72,7 @@ internal sealed partial class MultiAreaContinuation
     {
         lock (sync)
         {
+            if (root.GenesisRecipe?.Recipe is not { CustomWoodland: null } recipe) return null;
             bool approved = root.Approved is not null;
             var orders = approved ? root.Approved!.Orders : root.Pending;
             var group = orders.Where(o => o.Action == WorkAction.Fell && o.Reason.StartsWith(RackPrefix, StringComparison.Ordinal))
@@ -87,7 +88,7 @@ internal sealed partial class MultiAreaContinuation
                 reason != RackReason(x, expected))
                 return null;
             var staged = group.ToArray();
-            return new StagedExtractionRack(x, expected, staged.Length, approved, Array.AsReadOnly(staged));
+            return new StagedExtractionRack(x, recipe.LengthM, expected, staged.Length, approved, Array.AsReadOnly(staged));
         }
     }
 }

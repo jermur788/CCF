@@ -213,7 +213,7 @@ internal sealed partial class PlayerApi
         var staged = session.ReadStagedExtractionRack();
         return new MultiExtractionRacksDto(Array.AsReadOnly(executed), staged is null ? null : new MultiStagedExtractionRackDto(
             staged.CentreXM, staged.CentreXM - CorridorKindRules.ExtractionRackDefaultWidthM / 2,
-            staged.CentreXM + CorridorKindRules.ExtractionRackDefaultWidthM / 2,
+            staged.CentreXM + CorridorKindRules.ExtractionRackDefaultWidthM / 2, 0, staged.LengthM,
             staged.ExpectedCount, staged.StagedCount, staged.IsComplete, staged.Approved,
             Array.AsReadOnly(staged.Orders.Select(o => new MultiExtractionRackTreeDto(o.AreaId, o.TreeId)).ToArray())));
     }
@@ -263,6 +263,8 @@ internal sealed partial class PlayerApi
         [property: JsonPropertyName("centreXM")] double CentreXM,
         [property: JsonPropertyName("westXM")] double WestXM,
         [property: JsonPropertyName("eastXM")] double EastXM,
+        [property: JsonPropertyName("southZM")] double SouthZM,
+        [property: JsonPropertyName("northZM")] double NorthZM,
         int ExpectedCount, int StagedCount, bool IsComplete, bool Approved,
         IReadOnlyList<MultiExtractionRackTreeDto> Trees);
 }

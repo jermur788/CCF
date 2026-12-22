@@ -2821,3 +2821,44 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .ency-text .field-guide { list-style: none; padding: 0; }
 .ency-text .field-guide li { display: flex; align-items: center; gap: .6rem; margin-block: .45rem; }
 .extend-habitat-reason { margin: .35rem 0; font-size: .9rem; }
+
+/* Scenario 2 — Working Mixed Forest: the Starting Menu button (a quieter twin of the Scenario 1 button) and the Cut New
+   Extraction Rack chooser at the top of the Work Plan (panels/extraction-rack.js). */
+.start-primary.start-scenario-two { min-height: 64px; border: 1px solid var(--s2-butter); background: rgba(238, 243, 230, .06); color: var(--s2-cream); }
+.start-primary.start-scenario-two:hover { background: rgba(238, 243, 230, .12); }
+.start-primary.start-scenario-two .start-primary-title { font-size: 1.12rem; }
+.start-primary.start-scenario-two .start-primary-sub { color: #C9D6C9; font-size: .82rem; }
+@media (max-height: 820px) {
+  .start-primary.start-scenario-two { min-height: 54px; }
+  .start-primary.start-scenario-two .start-primary-title { font-size: 1rem; }
+  .start-primary.start-scenario-two .start-primary-sub { font-size: .74rem; }
+}
+.rack-cut { margin: 0 0 .7rem; padding: .55rem .7rem .6rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+.rack-cut-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.rack-cut-head h3 { margin: 0; font-size: .95rem; }
+#rack-cut-summary { margin: .25rem 0 0; }
+.rack-cut-body { display: grid; gap: .45rem; margin-top: .45rem; }
+.rack-cut-body p { margin: 0; }
+.rack-cut-sections { display: grid; gap: .3rem; }
+.rack-cut-section { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem; min-width: 0; }
+.rack-cut-section-name { font-weight: 700; font-size: .85rem; }
+.rack-cut-section-span { color: var(--faint); font-weight: 500; font-size: .76rem; }
+.rack-cut-section-done { color: var(--muted); font-size: .78rem; }
+.rack-cut-positions { display: inline-flex; flex-wrap: wrap; gap: .25rem; }
+.rack-cut-pos { min-width: 3.6rem; min-height: 28px; padding: .1rem .45rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-3); color: var(--text); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.rack-cut-pos[aria-pressed="true"] { border-color: #ff8238; box-shadow: 0 0 0 1px #ff8238 inset; }
+.rack-cut-pos-blocked { color: var(--faint); border-style: dashed; }
+.rack-cut-pos-mark { color: #f0b2a8; }
+.rack-cut-choice { display: grid; gap: .4rem; padding: .45rem .55rem; border-radius: 10px; background: var(--panel-3); }
+.rack-cut-detail { display: grid; gap: .15rem; margin: 0; }
+.rack-cut-row { display: grid; grid-template-columns: 7.2rem minmax(0, 1fr); gap: .4rem; font-size: .8rem; }
+.rack-cut-row dt { color: var(--muted); }
+.rack-cut-row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.rack-cut-row.econ-loss dd { color: #ffb4a8; }
+.rack-cut-row.econ-gain dd { color: #a9e5b9; }
+.rack-cut-row.rack-cut-no dd { color: #ffb4a8; }
+.rack-cut-floor { padding: 0 .3rem; border-radius: 6px; background: rgba(237, 199, 116, .2); color: var(--pending); font-weight: 700; }
+.rack-cut-reason { padding: .35rem .5rem; border-left: 3px solid #f0b2a8; border-radius: 6px; background: rgba(240, 178, 168, .1); font-size: .8rem; }
+.rack-cut-staged { padding: .35rem .5rem; border-left: 3px solid var(--pending); border-radius: 6px; background: rgba(237, 199, 116, .1); font-size: .8rem; }
+.rack-cut-staged.rack-cut-partial { border-left-color: #f0b2a8; }
+.rack-cut-actions { display: flex; flex-wrap: wrap; gap: .4rem; }

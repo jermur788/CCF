@@ -1098,6 +1098,16 @@
             <div id="quick-mark-result" role="status" aria-atomic="true"></div>
             <button type="button" class="small wide" id="quick-mark-stage" disabled>Stage into Work Plan</button>
           </section>
+          <!-- Scenario 2 only: Cut New Extraction Rack (panels/extraction-rack.js). The server offers every position and price;
+               adding one stages ordinary pending Fell orders, so Quote -> Approve -> Execute below still applies. -->
+          <section id="rack-cut" class="rack-cut" aria-labelledby="rack-cut-heading" hidden>
+            <div class="rack-cut-head">
+              <h3 id="rack-cut-heading">Cut New Extraction Rack</h3>
+              <button type="button" id="rack-cut-toggle" class="secondary small" aria-expanded="false" aria-controls="rack-cut-body">Choose a position</button>
+            </div>
+            <p id="rack-cut-summary" class="small-note"></p>
+            <div id="rack-cut-body" class="rack-cut-body" hidden></div>
+          </section>
           <h3 class="plan-quote-heading">Quote and impact</h3>
           <dl id="plan-metrics" class="plan-metrics" aria-label="Work Plan summary"></dl>
           <details class="work-plan-orders-collapse">
@@ -1267,6 +1277,12 @@
       <h2 id="start-menu-title" class="start-title" tabindex="-1">Where would you like to begin?</h2>
       <button type="button" id="start-guided" class="start-primary" data-start-choice="guided">
         <span class="start-primary-text"><span id="start-guided-title" class="start-primary-title">Start Scenario 1 (Guided Tutorial)</span><span id="start-guided-sub" class="start-primary-sub">Scenario 1 · Transforming a Sitka Plantation</span></span>
+        <span class="start-primary-arrow"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h13M13 6l6 6-6 6"></path></svg></span>
+      </button>
+      <!-- Scenario 2 — Working Mixed Forest: starts the engine preset directly (panels/extraction-rack.js startScenarioTwo), with no
+           briefing, tutorial or Builder unlock. -->
+      <button type="button" id="start-scenario-two" class="start-primary start-scenario-two" data-start-choice="scenario-two">
+        <span class="start-primary-text"><span id="start-scenario-two-title" class="start-primary-title">Start Scenario 2 — Working Mixed Forest</span><span class="start-primary-sub">A mixed woodland with money, timber sales and a new extraction rack · no tutorial</span></span>
         <span class="start-primary-arrow"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h13M13 6l6 6-6 6"></path></svg></span>
       </button>
       <div class="start-tiles">

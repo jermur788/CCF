@@ -8647,7 +8647,25 @@ export function buildStandScene(frame, primitives) {
   addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
   // Overlay plug-ins (overlays/registry.js), in registry order: the Extend Treatment preview draws one instanced batch per kind on
   // the shared ring geometry and the three shared materials (overlays/extend-treatment-overlay.js).
-  overlays.sync({ frame, primitives, anchors: overlayAnchors, addOverhead, management: mg });
+  // Overlay helper (Scenario 2 extraction racks): flat-coloured rectangles in engine metres draped on the stand floor, split
+  // into 2 m pieces that follow each rack's authoritative ground. rects: [{ x0, x1, z0, z1, rgba: [r, g, b, a], liftM }]. One
+  // non-pickable mesh per call on the mount's shared vertex-colour material. The rectangles are the caller's; nothing is derived.
+  const addDrapedRects = (rects, name, renderOrder) => {
+    const out = { positions: [], colors: [], uvs: [] };
+    for (const r of Array.isArray(rects) ? rects : []) {
+      if (![r.x0, r.x1, r.z0, r.z1, r.liftM].every(Number.isFinite) || !(r.x1 > r.x0) || !(r.z1 > r.z0)) continue;
+      for (const piece of rectPieces(r.x0, r.x1, r.z0, r.z1, 2)) {
+        const cx = (piece[0].xm + piece[2].xm) / 2, cz = (piece[0].zm + piece[2].zm) / 2;
+        const home = areas.find((a) => Array.isArray(a.polygon) && a.polygon.length >= 3 && pointInPolygonXZ(cx, cz, a.polygon));
+        const sampler = home ? areaSamplers.get(home.areaId) : null;
+        pushDrapedPolygon(out, piece, sampler ? sampler.sampleY : () => DEFAULT_ELEVATION_M, r.liftM, r.rgba, 0);
+      }
+    }
+    const mesh = addDraped(out, primitives.materials.moisture, name, renderOrder);
+    if (mesh) mesh.raycast = noRaycast;
+    return mesh;
+  };
+  overlays.sync({ frame, primitives, anchors: overlayAnchors, addOverhead, addDrapedRects, management: mg });
   addOverhead(primitives.geometries.unitHalo, primitives.materials.cropHaloTop, cropHalos, 'crop-halo', 31);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);

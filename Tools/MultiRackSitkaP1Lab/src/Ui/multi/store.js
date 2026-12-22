@@ -125,8 +125,20 @@
     }),
   });
   export const ACTIVE_SCENARIO_SCOPE = 'demo1';
+  // Scenario 2 — Working Mixed Forest. Its woodland (the engine preset below, from the Starting Menu or a Load) uses the
+  // 'scenario-2' scope for everything about the woodland itself: money, quotes, the felling destinations and all four lenses.
+  // The app around it (Starting Menu, Woodland Builder lock, Encyclopedia) keeps ACTIVE_SCENARIO_SCOPE, and every other
+  // woodland, Scenario 1 included, is unchanged.
+  export const SCENARIO_TWO_PRESET_ID = 'working-mixed-forest-v1';
+  export function isScenarioTwoWoodland() {
+    return Boolean(state.view && state.recipe && state.recipe.presetId === SCENARIO_TWO_PRESET_ID);
+  }
+  // The scope of the open woodland: Scenario 2's own scope for its woodland, otherwise the app's scope.
+  export function woodlandScopeId() {
+    return isScenarioTwoWoodland() ? 'scenario-2' : ACTIVE_SCENARIO_SCOPE;
+  }
   export function scenarioScope(scopeId) {
-    return SCENARIO_SCOPES[scopeId || ACTIVE_SCENARIO_SCOPE] || SCENARIO_SCOPES.demo1;
+    return SCENARIO_SCOPES[scopeId || woodlandScopeId()] || SCENARIO_SCOPES.demo1;
   }
   export function isDemo1Scope(scopeId) {
     return scenarioScope(scopeId).id === 'demo1';
@@ -142,7 +154,7 @@
   }
   // Whether the screen may show money at all (quotes, costs, rates, currency). Money is opt-in in the full builder. Demo 1 presets keep their scope.
   export function scopeShowsMoney(scopeId) {
-    if (!scopeId && state.recipe?.speciesMix === 'CustomWoodland') return isEconomyEnabled();
+    if (!scopeId && (state.recipe?.speciesMix === 'CustomWoodland' || isScenarioTwoWoodland())) return isEconomyEnabled();
     return scenarioScope(scopeId).money !== false;
   }
   // Work Plan wording: Demo 1 has no quote stage, so its second stage reads Review; Scenario 2+ keeps Mark -> Quote ->

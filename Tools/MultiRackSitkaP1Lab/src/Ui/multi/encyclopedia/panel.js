@@ -9,7 +9,7 @@ import { FIELD_ICONS, fieldIcon } from '../map/map-key.js';
 import { el } from '../dom.js';
 import { CATEGORIES, DEPTHS, ENCYCLOPEDIA_TEXT as TEXT, TOPICS } from './topics.js';
 import { allTopicIds, guidedTopicIds, introducedBy, relatedTopicIds, searchTopics, setTopicScope, topicById, visibleTopicIds } from './discovery.js';
-import { isDemo1Scope } from '../store.js';
+import { ACTIVE_SCENARIO_SCOPE, isDemo1Scope } from '../store.js';
 
 const DEPTH_KEY = 'ccf-encyclopedia-depth';
 const SEEN_KEY = 'ccf-encyclopedia-seen';
@@ -237,7 +237,7 @@ export function initEncyclopedia(options) {
   if (ui.wired) return;
   ui.wired = true;
   // Repair 2: Demo 1 reads the pure-forestry variant of the topics (no money, quote or contractor pages or paragraphs).
-  setTopicScope(isDemo1Scope() ? 'demo1' : null);
+  setTopicScope(isDemo1Scope(ACTIVE_SCENARIO_SCOPE) ? 'demo1' : null);
   if (options && typeof options.readTutorial === 'function') ui.readTutorial = options.readTutorial;
   if (options && typeof options.onOpenChange === 'function') ui.onOpenChange = options.onOpenChange;
   const stored = readStored(DEPTH_KEY);
