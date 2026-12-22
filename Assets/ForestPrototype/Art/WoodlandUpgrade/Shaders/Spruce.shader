@@ -8,6 +8,9 @@ Shader "CCF/Woodland/Spruce"
         _BumpScale("Relief", Range(0,2)) = 1
         _Roughness("Roughness (green)", 2D) = "black" {}
         _Smoothness("Smoothness", Range(0,1)) = 0.18
+        [Toggle(_ROOT_MOSS)] _RootMoss("Standing bark", Float) = 0
+        _Moss("Root moss", 2D) = "black" {}
+        _Relief("Moss breakup", 2D) = "gray" {}
         [Toggle(_ALPHATEST_ON)] _AlphaClip("Foliage cutout", Float) = 0
         _Cutoff("Alpha threshold", Range(0,1)) = 0.45
         [Enum(UnityEngine.Rendering.CullMode)] _Cull("Cull", Float) = 2
@@ -50,6 +53,7 @@ Shader "CCF/Woodland/Spruce"
             #pragma vertex SpruceVertex
             #pragma shader_feature_local_vertex _BANK_ATLAS
             #pragma shader_feature_local_fragment _PROJECT_BARK
+            #pragma shader_feature_local_fragment _ROOT_MOSS
             #pragma fragment SpruceFragment
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
@@ -58,6 +62,32 @@ Shader "CCF/Woodland/Spruce"
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
             TEXTURE2D(_Roughness);
+
+            // Spray marks can inherit bark properties but use the cutout pass.
+            #if defined(_ROOT_MOSS) && !defined(_ALPHATEST_ON)
+            TEXTURE2D(_Moss);
+            TEXTURE2D(_Relief);
+            void RootMoss(float3 p, half3 normal, inout SurfaceData surface)
+            {
+                float height = p.y - GetObjectToWorldMatrix()._m13;
+                UNITY_BRANCH if (height > 1.18) return;
+
+                // Shared across the fitted parts of one tree, independent of scale.
+                float seed = UNITY_ACCESS_INSTANCED_PROP(Spruce, _TreeData).z;
+                half shade = saturate(.5h - .5h * dot(normal, _MainLightPosition.xyz));
+                float2 uv = p.xz + height * float2(.53, -.71);
+                half patches = SAMPLE_TEXTURE2D(_Relief, sampler_BaseMap, uv * .71).r;
+                half flecks = SAMPLE_TEXTURE2D(_Relief, sampler_BaseMap, (p.zx + height * float2(.18, .63)) * 3.2).r;
+                half3 moss = SAMPLE_TEXTURE2D(_Moss, sampler_BaseMap, uv * 1.58).rgb;
+                half edge = .06h + .41h * seed + .33h * shade
+                    + (patches - .46h) * 1.3h + (flecks - .46h) * .63h + (moss.g - .13h) * .69h;
+                half cover = smoothstep(-.13h, .12h, edge - height) * (1 - smoothstep(.89h, 1.18h, height));
+                // Keep the ridges of the original bark visible between tufts.
+                half3 velvet = moss * half3(1.25h, 1.04h, 1.14h) + half3(.012h, .018h, .009h);
+                surface.albedo = lerp(surface.albedo, velvet, .88h * cover);
+                surface.smoothness = lerp(surface.smoothness, .075h, cover);
+            }
+            #endif
 
             #if defined(_PROJECT_BARK)
             // The older beech has very small bark UV islands. Sample the Pass 5
@@ -121,6 +151,9 @@ Shader "CCF/Woodland/Spruce"
                 #if defined(_PROJECT_BARK)
                     float3 p = input.positionWS * _BaseMap_ST.xyx;
                     lighting.normalWS = BeechBark(p, normalize(input.normalWS), surface);
+                #endif
+                #if defined(_ROOT_MOSS) && !defined(_ALPHATEST_ON)
+                    RootMoss(input.positionWS, normalize(input.normalWS), surface);
                 #endif
                 surface.albedo *= tint;
                 InitializeBakedGIData(input, lighting);
