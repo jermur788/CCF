@@ -107,6 +107,22 @@ public sealed class RackUndergrowthTests
     }
 
     [Test]
+    public void AChinkBetweenCrownsIsNotAGap()
+    {
+        // Narrower crowns leave small openings between every four trees.
+        var trunks = Stand(false).trunks.Select(t => new Trunk(t.position, t.dbh, 1.8f, true, true)).ToList();
+        var relief = Relief(trunks);
+        var canopy = Canopy(trunks);
+        int chinks = 0;
+        for (float x = 3.25f; x < 45; x += .5f)
+        for (float z = 3.25f; z < 41; z += .5f)
+            if (canopy.Clearance(x, z) > RackUndergrowthSites.CrownMargin && relief.Distance(x, z) > 2) chinks++;
+        Assert.That(chinks, Is.GreaterThan(20));
+        foreach (var plant in RackUndergrowthSites.Understorey("MA-A", Area, relief, canopy, trunks, new List<Cut>()))
+            Assert.That(relief.Distance(plant.position.x, plant.position.z), Is.LessThan(1.4f), "only the worn rack is open enough");
+    }
+
+    [Test]
     public void RackWheelTracksStayClearWithPlantsBesideThem()
     {
         var (plants, pieces, relief, _) = Grow(true);
