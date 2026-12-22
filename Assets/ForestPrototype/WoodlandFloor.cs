@@ -123,6 +123,13 @@ public sealed class WoodlandFloor : MonoBehaviour
                     if (tree.IsStump) DressStump(tree);
                 }
             foreach (var stem in stems) StampBase(stem.position, stem.diameter);
+            if (Rack != null)
+            {
+                // Reach the nearby grid vertices even between samples, with
+                // less shade for an exposed stem than a tube and its stake.
+                foreach (var (position, sheltered) in Rack.SaplingBases)
+                    Stamp(position, sheltered ? .4f : .34f, root: true, strength: sheltered ? .78f : .6f);
+            }
             surface.colors32 = cover;
             refreshCover = false;
         }
@@ -131,7 +138,7 @@ public sealed class WoodlandFloor : MonoBehaviour
     void StampBase(Vector3 position, float diameter) =>
         Stamp(position, .52f + Mathf.Min(.46f, diameter * .011f), root: true);
 
-    void Stamp(Vector3 centre, float metres, bool root)
+    void Stamp(Vector3 centre, float metres, bool root, float strength = 1)
     {
         // Visit just the affected part of the stand grid. The separate
         // approach grid beyond the gate has no trees or habitat cells.
@@ -144,7 +151,7 @@ public sealed class WoodlandFloor : MonoBehaviour
         {
             int index = z * (last + 1) + x;
             float dot = (z - p.z) * (z - p.z) + (x - p.x) * (x - p.x);
-            byte weight = (byte)(255 * Mathf.Clamp01(1 - dot / (radius * radius)));
+            byte weight = (byte)(255 * strength * Mathf.Clamp01(1 - dot / (radius * radius)));
             if (root) cover[index].g = System.Math.Max(cover[index].g, weight);
             else cover[index].r = System.Math.Max(cover[index].r, weight);
         }

@@ -59,6 +59,7 @@ internal static class RackSaplings
             float drop = radius * relief.SteepestSlope(x, z, radius);
             float sink = Mathf.Max(SinkM, drop + shown * .0022f + .002f);
             Fit(sapling, new Vector3(x, ground - sink, z), yaw, shown, shelterActive);
+            relief.SaplingBases.Add((sapling.transform.position, hasShelter));
             if (model == oak) oaks++; else beeches++;
 
             string shelter = "none";

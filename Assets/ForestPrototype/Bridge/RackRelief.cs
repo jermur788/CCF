@@ -13,6 +13,9 @@ internal sealed class RackRelief
     readonly List<float> along = new();
     const int Steps = WoodlandFloor.StepsPerMetre;
 
+    // Contact shade only. These small plants never reshape the floor like adult roots.
+    public readonly List<(Vector3 position, bool sheltered)> SaplingBases = new();
+
     public RackRelief(Transform ground, List<(Vector3 position, float dbh)> trunks, Texture2D relief)
     {
         corner = ground.position - ground.lossyScale * .5f;
