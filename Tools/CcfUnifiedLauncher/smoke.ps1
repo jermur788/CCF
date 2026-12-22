@@ -19,6 +19,11 @@ public static class CcfSmoke {
     [DllImport("user32.dll", ExactSpelling = true)]
     public static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
+    [DllImport("user32.dll", ExactSpelling = true)]
+    public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", ExactSpelling = true)]
+    public static extern bool IsIconic(IntPtr window);
+
     // Sends one DevTools request and returns the first reply.
     public static string Ask(string address, string request) {
         using (var socket = new ClientWebSocket())
@@ -125,12 +130,13 @@ public class SmokeWalk {
     # Lets this script post the page's own walk request. The shipped app never opens this port.
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port"
     # The crash check comes first, so a problem with the close dialog cannot hide its result.
-    foreach ($mode in 'kill','close') {
+    foreach ($mode in 'kill','close','return') {
         $owned = @{}
         foreach ($file in $marker,$arguments) { if (Test-Path $file) { Remove-Item -LiteralPath $file } }
         $launcher = Start-Process (Join-Path $stage 'CCFSimulator.exe') -PassThru
         Wait-ForCondition { $launcher.Refresh(); $launcher.MainWindowTitle -eq 'The Continuous Cover Forester' } 'opening window'
-        $main = [System.Windows.Automation.AutomationElement]::FromHandle($launcher.MainWindowHandle)
+        $window = $launcher.MainWindowHandle
+        $main = [System.Windows.Automation.AutomationElement]::FromHandle($window)
         # The map replaces the opening message. The button only appears after a failure.
         Wait-ForCondition {
             if (Find-Control $main 'RestartButton') { throw "The map did not open: $((Find-Control $main 'Status').Current.Name)" }
@@ -140,12 +146,16 @@ public class SmokeWalk {
         # The same message the page sends for rack 1, without registering a walk or touching the woodland.
         $page = Get-MapPage
         $bridge = ($page.url -replace '/multi(#.*)?$', '/') + 'api/unity-bridge/'
-        $script = "chrome.webview.postMessage({ type: 'ccf-walk-rack-3d', bridgeUrl: '$bridge', rackIndex: 0 }); 'sent'"
+        $kind = if ($mode -eq 'return') { "observeOnly: false, walkKind: 'rack'" } else { "observeOnly: true, walkKind: 'intro'" }
+        $script = "chrome.webview.postMessage({ type: 'ccf-walk-rack-3d', bridgeUrl: '$bridge', rackIndex: 0, $kind }); 'sent'"
         $request = @{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $script } } | ConvertTo-Json -Compress
         $reply = [CcfSmoke]::Ask($page.webSocketDebuggerUrl, $request) | ConvertFrom-Json
         if ($reply.result.result.value -ne 'sent') { throw 'The page could not ask for a walk' }
         Wait-ForCondition { Remember-Children; (Count-Running 'CCF') -eq 2 } 'walk and grandchild' 45
-        $expected = "--ccf-bridge-url=$bridge|--ccf-bridge-rack=0|--observe-only"
+        if ([CcfSmoke]::IsWindowVisible($window) -or [CcfSmoke]::IsIconic($window)) { throw 'Map should be hidden during the walk' }
+        $expected = "--ccf-bridge-url=$bridge|--ccf-bridge-rack=0"
+        if ($mode -eq 'return') { $expected += '|--ccf-walk-kind=rack' }
+        else { $expected += '|--observe-only|--ccf-walk-kind=observe' }
         if ((Get-Content $arguments) -join '|' -cne $expected) { throw 'Unexpected walk arguments' }
 
         # Everything that must disappear has to be running first, or its absence would prove nothing.
@@ -156,7 +166,17 @@ public class SmokeWalk {
         if ($mode -eq 'kill') {
             $launcher.Kill()
         } else {
-            if (!$launcher.CloseMainWindow()) { throw 'Could not request close' }
+            if ($mode -eq 'return') {
+                $walk = $owned.Values | Where-Object { !$_.HasExited -and $_.ProcessName -eq 'CCF' -and $_.MainWindowHandle -ne [IntPtr]::Zero }
+                if (!$walk.CloseMainWindow()) { throw 'Could not return from the walk' }
+                Wait-ForCondition { [CcfSmoke]::IsWindowVisible($window) -and ![CcfSmoke]::IsIconic($window) } 'map restored'
+                Remember-Children
+                if ((Get-MapPage).id -ne $page.id -or (Count-Running 'sitkap1-ui') -ne 1 -or (Count-Running 'CCF') -ne 1) {
+                    throw 'Expected the original map and only the sleeping grandchild after return'
+                }
+            }
+            # CloseMainWindow cannot find a hidden map. Use the original handle in both cases.
+            if (![CcfSmoke]::PostMessageW($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'Could not request close' }
             Wait-ForCondition {
                 # UI Automation does not list an owned message box under the desktop, and PowerShell 5.1
                 # may not be able to press its buttons. Use Win32 instead. #32770 is the dialog class.
@@ -173,7 +193,7 @@ public class SmokeWalk {
         }
         if (!$launcher.WaitForExit(20000)) { throw "$mode did not exit" }
         Wait-ForCondition { @($owned.Values | Where-Object { !$_.HasExited }).Count -eq 0 } 'zero surviving descendants' 45
-        if (($mode -eq 'close') -ne (Test-Path $marker)) { throw 'Unexpected graceful close marker' }
+        if (($mode -ne 'kill') -ne (Test-Path $marker)) { throw 'Unexpected graceful close marker' }
         Write-Output "PASS $mode - $($owned.Count) descendants observed (map server, browser, walk and its child), zero left"
     }
 } finally {

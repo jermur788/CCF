@@ -398,6 +398,7 @@ function rackMarkFigures(view, baseline, params) {
   const marks = newRackMarks(view, baseline, params?.rack);
   if (!marks) return null;
   const count = kind => marks.filter(mark => mark.after === kind).length;
+  // Contract 2 reports net PendingFell marks. Use the same unit here, even across a partial return.
   return { crop: count('CropTree'), habitat: count('HabitatTree'), rivals: count('PendingFell') };
 }
 

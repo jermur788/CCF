@@ -126,9 +126,9 @@ export function initWalk(resumeWoodland, observeRack) {
     }
   };
 
-  // During a bridge refresh the dialog is still open. Only finish() may report the player's actual net changes.
+  // The competition read can finish after the dialog closes. Never overwrite a receipt for the same draft.
   hooks.mapReceipt = changes => {
-    if (dialog.open || !changes?.length) return;
+    if (dialog.open || receiptKey === rootKey() || !changes?.length) return;
     showChanges(changes, '2.5D Draft Return Receipt');
     notice(returnReceipt({ rackIndex: 0, mode: 'mark', walkKind: 'rack', state: 'returned', changes, mapOnly: true }));
   };
@@ -312,10 +312,11 @@ export function initWalk(resumeWoodland, observeRack) {
       }
     } catch {
       close();
-      if (!intro) setFallback(true);
+      setFallback(true);
       notice('Could not start the walk. ' + (intro ? retry : 'Re-read the woodland and try again.'));
       starting = false;
       await hooks.checkWalk();
+      if (intro && !current && sessionId === state.view?.sessionId) observeRack();
     } finally { starting = false; }
   }
 

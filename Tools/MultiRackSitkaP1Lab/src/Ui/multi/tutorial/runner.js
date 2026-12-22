@@ -423,7 +423,10 @@ function completeStep(lesson, entry, step, snapshot) {
 }
 
 function readReady(step) {
-  if (step?.habitatExample) return Boolean(state.candidateFilter.habitat && selectedId() && treeLabel(selectedId()) === step.habitatExample);
+  if (step?.habitatExample) {
+    const id = selectedId();
+    return Boolean(state.candidateFilter.habitat && id && treeLabel(id) === step.habitatExample && !isHabitatTree(state.areaId, id));
+  }
   if (step?.id === 'draft-review') return isPlanOverlayOpen();
   return true;
 }
@@ -969,6 +972,9 @@ function renderStepCard(lesson, entry, step, snapshot) {
     if (step.fastRhythm) card.append(renderFastRhythm(step.fastRhythm));
     if (step.releaseExample && ui.exampleRead?.key === rootKey() && ui.exampleRead?.example) card.append(exampleGuide(ui.exampleRead.example, step.id === 'mark'));
     if (step.iconKey) appendIconKey(card, step, snapshot);
+    if (step.habitatExample && selectedId() && treeLabel(selectedId()) === step.habitatExample && isHabitatTree(state.areaId, selectedId())) {
+      card.append(el('p', { class: 'small-note' }, 'Already marked? Remove the Habitat designation here so you can spray it during the walk.'));
+    }
     if (step.ringLegend) {
       card.append(el('p', { class: 'tutorial-rank-key' }, 'Rivals · Red → Orange → Yellow · strongest to weakest'), renderRingLegend());
     }
@@ -1164,6 +1170,10 @@ function guidedControl(step) {
   if (spot === 'history') return byId(byId('history-drawer').hidden ? 'history-open' : 'history-then-now');
   if (spot === 'overlays' && !state.candidateFilter?.[step.id]) {
     return byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-' + step.id + '-toggle');
+  }
+  if (step.habitatExample) {
+    if (readReady(step)) return byId('tutorial-continue');
+    return selectedId() && treeLabel(selectedId()) === step.habitatExample ? byId('habitat-button') : null;
   }
   if (state.inspectorCollapsed) return byId('inspector-toggle');
   const pane = byId('side').getAttribute('data-pane');
@@ -1602,7 +1612,7 @@ export function scenarioOneUnderWay() {
   if (!progress || !scenarioOneLessonIds().includes(progress.activeLessonId)) return false;
   return scenarioOneWoodlandOpen(state) && !starterWoodlandFresh(state);
 }
-// Begin Scenario 1 (the briefing): starts or replays it as above, then calls startWalk (walk.js) for its opening look round
+// The Starting Menu starts or replays Scenario 1, then calls startWalk (walk.js) for its opening look round
 // in 3D. That happens once, and only when Scenario 1's own woodland is the open one. A cancelled discard, a failed create or
 // any other woodland opening instead drops the walk, so it can never turn up later.
 export function beginScenarioOne(startWalk, options = {}) {
@@ -1613,7 +1623,7 @@ export function beginScenarioOne(startWalk, options = {}) {
   ui.openingWalk = null; // nothing to create: the untouched starter woodland was already open
   if (scenarioOneWoodlandOpen(state)) window.setTimeout(startWalk, 0);
 }
-// Restart Scenario 1 (Starting Menu, after its confirmation and the briefing's Begin): the Replay plan from Stage 1 on a fresh
+// Restart Scenario 1 (Starting Menu, after confirmation): the Replay plan from Stage 1 on a fresh
 // starter woodland whatever the stored progress says, then the opening walk, exactly as a first Begin. Nothing in tutorial
 // progress changes until the fresh starter session exists (completePendingReplay); a failed create keeps everything.
 export function restartScenarioOne(startWalk) {

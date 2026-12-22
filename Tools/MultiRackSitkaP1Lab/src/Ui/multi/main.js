@@ -2370,8 +2370,9 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // Playtest controls pass: Stage 1 drafts the first thinning before it approves anything, so the drafting steps only ever
   // point at the selected tree's release control (tick rivals, Add to Fell plan) and never at Approve or Execute.
   function draftingWaveControl() {
-    // Finish Rack 1 always points at Show Crop Candidates, even while Show Habitat Candidates is still on from the
-    // Habitat Tree step: the switches are exclusive, so turning Crop on turns Habitat off (playtest 2026-12-17).
+    if (selectedId() && treeLabel(selectedId()) === 'R1-122' && !isHabitatTree(state.areaId, selectedId())) {
+      return viaPane('tree', byId('habitat-button'));
+    }
     if (!state.candidateFilter.crop) {
       return action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle'));
     }
@@ -2385,7 +2386,8 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     const pane = byId('side').getAttribute('data-pane');
     if (pane !== 'extend') return { node: byId('extend-tab'), role: 'tab' };
     const accept = byId('extend-accept');
-    return accept && !accept.disabled ? action(accept) : null;
+    if (accept && !accept.disabled) return action(accept);
+    return action(document.querySelector('[data-inspect-proposal]'));
   }
   function advanceControl() {
     const skip = byId('skip-review');
@@ -2407,7 +2409,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
 
   // Keyed by the active tutorial step id, observed from the card.
   const NEXT_ACTION_BY_STEP = Object.freeze({
-    observe: () => action(byId('stand-chip')),
+    'stand-metrics': () => action(byId('stand-chip')),
     // Unified Woodland View: inspecting a tree happens in the Woodland lens; the cue points at the Tree tab.
     trees: () => action(document.querySelector('[data-pane-button="tree"]')),
     crop: () => viaPane('tree', cropControl()),
@@ -2416,7 +2418,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     habitat: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle'
       : state.candidateFilter.crop ? 'cand-crop-toggle' : 'cand-habitat-toggle')),
     'inspect-gap': inspectGapControl,
-    'walk-mark': () => desktopHost() ? null : draftingWaveControl(),
+    'walk-mark': () => desktopHost() && !hooks.walkUnavailable() ? null : draftingWaveControl(),
     'rack2-thinning': extendTabControl,
     'thinning-execute': planControl,
     advance1: advanceControl,
@@ -3543,6 +3545,8 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     }
     // Slice 2: while the Starting Menu covers the screen, only Escape works (it returns to an open woodland).
     if (isStartMenuOpen()) {
+      // Holding Enter on the last painting must not start a walk when focus moves to the menu.
+      if (event.repeat && event.key === 'Enter') event.preventDefault();
       if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
         event.preventDefault();
         if (!byId('start-menu-settings').hidden) showStartPage('main');

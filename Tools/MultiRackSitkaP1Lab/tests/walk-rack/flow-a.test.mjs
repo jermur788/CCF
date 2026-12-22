@@ -124,7 +124,7 @@ test('the draft counter excludes earlier marks, Rack 2, undo and a replaced sess
   view.pending.push(fell('one'), fell('two'), fell('foreign', 'b'));
   assert.equal(check(), false);
   rack.habitatTreeIds.push('habitat');
-  assert.equal(check(), true);
+  assert.equal(check(), true, 'the 3D objective and Management use the same net pending count');
   assert.deepEqual(newRackMarks(view, base, 1).map(m => m.treeId), ['new', 'habitat', 'one', 'two']);
   view.pending.splice(1, 1);
   assert.equal(check(), false);

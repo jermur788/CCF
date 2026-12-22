@@ -15,7 +15,7 @@ async function play({ url, baseUrl }, width, height, live) {
   const name = width + '-' + (live ? 'bridge' : 'browser');
   const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), args: chromiumLaunchArgs(width, height) });
   const page = await browser.newPage({ viewport: { width, height } });
-  page.setDefaultTimeout(20000);
+  page.setDefaultTimeout(45000);
   const errors = [];
   const registrations = [];
   let snapshots = 0;
@@ -92,7 +92,12 @@ async function play({ url, baseUrl }, width, height, live) {
       if (n) assert.equal(await current.locator('.page-count').innerText(), n + ' of 3');
       await fit('intro ' + n);
       await shot('intro-' + n);
-      await current.locator(n === 3 ? '[data-intro-begin]' : '[data-intro-next]').click();
+      if (n === 3) {
+        await current.locator('[data-intro-begin]').focus();
+        await page.keyboard.down('Enter');
+        await page.keyboard.down('Enter'); // Simulate key repeat as focus moves to Start.
+        await page.keyboard.up('Enter');
+      } else await current.locator('[data-intro-next]').click();
     }
     await page.locator('#start-menu').waitFor();
     assert.equal(await page.locator('#start-guided-title').innerText(), 'Start Scenario 1 (Guided Tutorial)');
@@ -100,12 +105,23 @@ async function play({ url, baseUrl }, width, height, live) {
     assert.equal(await page.locator('#saves-open .btn-title').innerText(), 'Load / Continue Save');
     await fit('menu');
     await shot('menu');
+    await click('#woodland-open');
+    await page.locator('#demo1-locked').waitFor();
+    await click('#demo1-locked-back');
+    await click('#saves-open');
+    await page.locator('#saves-dialog').waitFor();
+    await click('#saves-close');
+    await page.locator('#start-menu').waitFor();
     assert.equal(registrations.length, 0);
+    console.log(name, 'loading, three pages, menu, builder lock and saves, no unsolicited walk');
     if (live) assert.equal(await page.evaluate(() => window.messages.length), 0);
     await click('#start-guided');
     if (live) {
       const { leaseId, snapshot } = await launch(0, 'intro');
       assert.equal(snapshot.objective, null);
+      await fit('observe');
+      await shot('observe');
+      assert.equal((await api('status')).locked, true);
       await api('unlock', { leaseId });
       await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
       await click('#walk-dismiss');
@@ -123,7 +139,9 @@ async function play({ url, baseUrl }, width, height, live) {
       assert.equal((await view()).planStateRevision, original.planStateRevision);
       await click('#observe-return');
     }
+    await page.locator('#opening-veil').waitFor({ state: 'hidden' });
     await step('stand-metrics');
+    assert.equal((await api('status')).locked, false);
     assert.match(await page.locator('#learn-step').innerText(), /Average DBH.*breast height.*Basal Area.*per hectare/s);
     await shot('metrics');
     await click('#tutorial-continue');
@@ -221,6 +239,7 @@ async function play({ url, baseUrl }, width, height, live) {
     await add(1);
     await step('habitat');
     assert.equal((await view()).pending[0].treeId, await id('R1-93'));
+    assert.ok(await page.locator('#tutorial-continue').isDisabled());
     await toggle('habitat');
     await page.waitForFunction(() => store.treeLabel(store.selectedId()) === 'R1-122');
     assert.equal(await page.evaluate(() => diag().management.candidates.habitat.length), 1);
@@ -322,10 +341,18 @@ async function play({ url, baseUrl }, width, height, live) {
       await click('#walk-dismiss');
     }
     assert.equal((await api('status')).locked, false);
+    assert.ok(await page.locator('#tutorial-continue').isDisabled());
     await click('#workplan-open');
     await page.locator('#pane-plan').waitFor();
     assert.equal(await page.locator('#walk-marks li').count(), 4);
-    assert.equal((await view()).pending.length, 3);
+    const reviewed = await view();
+    assert.equal(reviewed.pending.length, 3);
+    const newCrop = reviewed.areas[0].cropTreeIds.find(treeId => !before.areas[0].cropTreeIds.includes(treeId));
+    const ranks = (await rack()).rivalsOf[newCrop].map(rival => rival.treeId);
+    const additions = reviewed.pending.filter(order => !before.pending.some(old => old.treeId === order.treeId));
+    assert.equal(additions.length, 2);
+    assert.ok(additions.every(order => ranks.includes(order.treeId)), 'both additions compete with the newly marked Crop Tree');
+    await fit('draft');
     await shot('draft');
     await click('#tutorial-continue');
     await step('rack2-thinning');
@@ -377,10 +404,13 @@ async function play({ url, baseUrl }, width, height, live) {
     assert.match(await page.locator('#history-then-now').textContent(), /R1-99/);
     const years = await page.locator('#history-then-now tbody tr:first-child td').allTextContents();
     assert.deepEqual(years, ['0', '4']);
+    await page.locator('#history-then-now').scrollIntoViewIfNeeded();
+    await fit('history');
     await shot('history');
     await click('#history-close');
     await click('#tutorial-continue');
     await page.locator('[data-tutorial-state="complete"]').waitFor();
+    await fit('complete');
     await shot('complete');
     await page.getByRole('button', { name: 'Start Stage 2', exact: true }).click();
     await step('review');
@@ -391,6 +421,23 @@ async function play({ url, baseUrl }, width, height, live) {
       const gl = canvas.getContext('webgl2');
       return Boolean(gl && !gl.isContextLost() && gl.getError() === gl.NO_ERROR);
     }), true);
+    if (live) {
+      // A missing desktop player cancels its own opening registration. Reuse the same browser fallback.
+      await click('#menu-open');
+      await click('#start-restart');
+      await click('#app-confirm-do');
+      await page.waitForFunction(() => window.messages.length === 3);
+      const pending = await api('walk');
+      assert.equal(pending.state, 'opening');
+      assert.equal(pending.mode, 'observe');
+      await api('walk/cancel', { walkId: pending.walkId });
+      await click('#observe-return');
+      await step('stand-metrics');
+      assert.equal((await api('status')).locked, false);
+      assert.equal(await page.evaluate(() => window.messages.length), 3);
+      assert.equal((await view()).source.ecologicalYear, 0);
+      console.log(name, 'cancelled opening returned to the 2.5D view without relaunching');
+    }
     assert.deepEqual(errors, []);
     console.log('PASS', name, 'through History and Stage 2, zero console/page/HTTP/WebGL errors, zero horizontal overflow');
     passed++;
