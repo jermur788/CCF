@@ -1164,6 +1164,8 @@
         </div>
         <footer class="plan-commit-bar" aria-label="Plan commitment">
           <p id="plan-commit-status" class="plan-commit-status" role="status" aria-live="polite"></p>
+          <!-- Money on, after a Load (dialogs/saves.js): saves do not keep felling choices, so they are all Sell & Extract now. -->
+          <p id="plan-choices-reset" class="warning plan-choices-reset" data-choices-reset hidden></p>
           <div class="plan-commit-actions">
             <button type="button" id="cancel-approved" class="secondary" hidden></button>
             <!-- Edit plan (Repair 2 R1-02): back to draft with every order and its saved choices kept (commands.js). -->
@@ -1519,6 +1521,8 @@
     <input id="save-slot" name="slot" type="text" autocomplete="off" spellcheck="false" maxlength="48"
       pattern="[a-z0-9][a-z0-9\-]{0,47}" aria-describedby="save-slot-hint">
     <p id="save-slot-hint" class="note small-note"></p>
+    <!-- Money on only, when the plan holds Keep for Own Use or Leave as Fallen Deadwood choices (dialogs/saves.js). -->
+    <p id="save-choices-warning" class="warning save-choices-warning" hidden></p>
     <p class="save-actions">
       <button type="button" id="save-do" class="execute">Save current forest</button>
       <label id="save-overwrite-wrap" class="check" hidden>

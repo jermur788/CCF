@@ -2861,6 +2861,8 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .rack-cut-reason { padding: .35rem .5rem; border-left: 3px solid #f0b2a8; border-radius: 6px; background: rgba(240, 178, 168, .1); font-size: .8rem; }
 .rack-cut-staged { padding: .35rem .5rem; border-left: 3px solid var(--pending); border-radius: 6px; background: rgba(237, 199, 116, .1); font-size: .8rem; }
 .rack-cut-staged.rack-cut-partial { border-left-color: #f0b2a8; }
+.rack-cut-staged > p { margin: 0; }
+.rack-cut-staged > p + p { margin-top: .35rem; }
 .rack-cut-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 
 /* Scenario 2: the woodland name, Cash, landowner Time and Retained timber share the status pill. The stand chip (average
@@ -2870,3 +2872,6 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 
 /* Scenario 2: a standing snag in the Tree Inspector (bone white, the same colour as its Habitat lens marker on the map). */
 .chip.snag { border-color: #e8e0cf; color: #e8e0cf; }
+
+/* Money on: saves do not keep felling choices (dialogs/saves.js). */
+.plan-choices-reset, .save-choices-warning { margin: .35rem 0; font-size: .8rem; }

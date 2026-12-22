@@ -138,6 +138,11 @@
     const m = typeof reason === 'string' ? ENGINE_RACK_REASON.exec(reason) : null;
     return m ? 'Extraction rack ' + (Math.round(Number(m[1]) * 10) / 10) + ' m from the west edge' : reason;
   }
+  // True for an order the Scenario 2 rack assessment staged. Such an order can only go back into the plan through the server's
+  // rack return routes (the ordinary pending/add refuses its reason), so Edit plan and Z use those routes for it.
+  export function isRackOrderReason(reason) {
+    return typeof reason === 'string' && ENGINE_RACK_REASON.test(reason);
+  }
   export function isScenarioTwoWoodland() {
     return Boolean(state.view && state.recipe && state.recipe.presetId === SCENARIO_TWO_PRESET_ID);
   }
@@ -491,6 +496,16 @@
       if ((Array.isArray(f.pendingIds) ? f.pendingIds : []).includes(entry.treeId)) return { skip: 'already-pending' };
       return { step: 'restore-fell', uncrop: Boolean(entry.cropped), treeId: entry.treeId, reason: entry.reason };
     }
+    // Scenario 2: one order taken out of the staged extraction rack (commands.js removePending). Undo puts it back into the
+    // rack while the plan is still a draft and the tree has not been kept as a Crop or Habitat Tree since (those marks are
+    // undone first, newest first).
+    if (entry.kind === 'rack-order-out') {
+      if (f.approved) return { skip: 'approved' };
+      if (typeof f.crop !== 'boolean') return { skip: 'tree-not-shown' };
+      if (f.crop || f.habitat) return { skip: 'changed-since' };
+      if ((Array.isArray(f.pendingIds) ? f.pendingIds : []).includes(entry.treeId)) return { skip: 'already-pending' };
+      return { step: 'restore-fell', uncrop: false, treeId: entry.treeId, reason: entry.reason };
+    }
     return { skip: 'unknown' };
   }
   export const COMMAND_IDS = ['crop-button', 'add-reference', 'insp-remove', 'approve', 'cancel-approved', 'execute',
@@ -553,6 +568,9 @@
     batchResultOpen: false,
     // Repair 1 (F-01): set when an edit returned an approved plan to draft with its orders ({ count }); cleared on Approve.
     planReturnedToDraft: null,
+    // Money on: { sessionId } after a Load put a draft plan with Fell orders back on screen. Saves do not keep felling choices,
+    // so the Work Plan says so and Approve asks once before approving them all as Sell & Extract (dialogs/saves.js).
+    choicesResetByLoad: null,
     // Repair 2 (R1-03): what a running order sequence is doing, for the map status line (null = the planting queue's words).
     queueLabel: null,
     batch: null,
@@ -842,6 +860,7 @@
   // replaces the active session (Save/Load restore or launch-time Money On/Off fresh Year-0 session).
   export function resetSessionUiState() {
     state.planReturnedToDraft = null;
+    state.choicesResetByLoad = null;
     // A successful New woodland or Load replaces the woodland, and the server ends any survey inspection in that same
     // commit, so the page drops its inspection screen too.
     state.inspection = null;

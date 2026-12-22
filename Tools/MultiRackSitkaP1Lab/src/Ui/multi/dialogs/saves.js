@@ -62,8 +62,39 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
     byId('load-confirm').hidden = true;
     byId('load-confirm-text').textContent = '';
     saveStatus('', null);
+    renderSaveChoicesWarning();
     openDialog(byId('saves-dialog'), byId('save-slot'));
     await refreshSaves();
+  }
+
+  // ---- felling choices and saves (Policy A, EconomyFeatureBlockCodec) -----------------------------------------------------
+  // A save keeps every order but not its Keep for Own Use / Leave as Fallen Deadwood choice, and a loaded plan is a draft.
+  // The page says so before saving (only when the plan holds such a choice) and after loading (only when the loaded draft has
+  // Fell orders, since the save cannot say which choices were made). Money-off woodlands have no choices and see neither.
+  export const CHOICES_NOT_SAVED_TEXT = 'Saves do not keep felling choices. After loading, every felled tree in the plan is Sell & Extract and an approved plan is back in draft.';
+  export const CHOICES_RESET_BY_LOAD_TEXT = 'Saves do not keep felling choices, so every felling job in this plan is now Sell & Extract. ' +
+    'If you chose Keep for Own Use or Leave as Fallen Deadwood before saving, set those choices again in the Work Plan before you approve.';
+  export function nonSaleFellingChoices() {
+    if (!isEconomyEnabled() || !state.economy || !state.view) return 0;
+    const quote = state.economy.activeQuote;
+    const lines = quote && quote.harvestJob && Array.isArray(quote.harvestJob.stemDispositions) ? quote.harvestJob.stemDispositions : null;
+    if (lines) return lines.filter((d) => d.disposition !== 'SellAndExtract').length;
+    return Array.isArray(state.economy.pendingFellDispositions) ? state.economy.pendingFellDispositions.length : 0;
+  }
+  // True while a loaded Money-on draft still has Fell orders the player has not approved since the Load.
+  export function choicesResetByLoad() {
+    const r = state.choicesResetByLoad;
+    return Boolean(r && state.view && r.sessionId === state.view.sessionId && !state.view.approved && state.view.pending.length > 0 &&
+      isEconomyEnabled());
+  }
+  function renderSaveChoicesWarning() {
+    const box = byId('save-choices-warning');
+    if (!box) return;
+    const n = nonSaleFellingChoices();
+    box.hidden = n === 0;
+    box.textContent = n === 0 ? '' : 'This Work Plan has ' + (n === 1 ? '1 felling choice' : n + ' felling choices') +
+      ' set to Keep for Own Use or Leave as Fallen Deadwood. ' + CHOICES_NOT_SAVED_TEXT + ' You will need to set them again before approving.';
+    box.setAttribute('data-save-choices', String(n));
   }
 
   function canSaveCurrentSession() {
@@ -123,6 +154,7 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
     if (!existing) byId('save-overwrite').checked = false;
     // A survey under inspection is read-only, so saving is refused by the server and disabled here.
     byId('save-do').disabled = !saveNameValid(name) || state.busy || !canSaveCurrentSession() || Boolean(state.inspection);
+    renderSaveChoicesWarning();
   }
 
   export async function onSave() {
@@ -201,15 +233,20 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
       }
       const info = outcome.payload.restored;
       const draft = info && info.draftOrderCount > 0 ? fill(label('MultiSavesPendingDraft'), { n: info.draftOrderCount }) : null;
+      const choicesReset = isEconomyEnabled() && state.view.pending.length > 0;
+      state.choicesResetByLoad = choicesReset ? { sessionId: state.view.sessionId } : null;
       const areaScopeText = allAreas().length === 2 ? 'both racks' : ('all ' + allAreas().length + ' racks');
       clearAlert();
       showAlert([
         el('p', { class: 'alert-title' }, 'Loaded "' + slot + '"'),
         el('p', null, 'Year ' + state.view.source.ecologicalYear + ', ' + areaScopeText + ' restored from the save; the session has a new authority, so every earlier token is refused.'),
         draft ? el('p', { class: 'warning' }, draft) : null,
+        choicesReset ? el('p', { class: 'warning', 'data-load-choices-reset': '' }, CHOICES_RESET_BY_LOAD_TEXT) : null,
         el('p', null, 'Advance or approve and execute work to continue from here.'),
       ], null, { tier: 'info', id: 'loaded-' + slot });
-      announce('Loaded ' + slot + ' in year ' + state.view.source.ecologicalYear + '.' + (draft ? ' ' + draft : ''));
+      announce('Loaded ' + slot + ' in year ' + state.view.source.ecologicalYear + '.' + (draft ? ' ' + draft : '') +
+        (choicesReset ? ' ' + CHOICES_RESET_BY_LOAD_TEXT : ''));
+      hooks.renderAll();
       hooks.refreshReviewPreview();
       if (state.historyOpen) hooks.loadHistoryIndex(null, false);
       if (byId('side').getAttribute('data-pane') === 'details') hooks.refreshStructure();

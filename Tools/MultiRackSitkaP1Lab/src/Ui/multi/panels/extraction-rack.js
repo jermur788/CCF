@@ -4,6 +4,7 @@
 // chosen, server-offered centre back (POST api/multi/extraction-rack/stage). Staging adds ordinary pending Fell orders:
 // nothing is cut until the player approves and executes the Work Plan as usual.
 import { announce, applyPayload, clearAlert, currentFence, readOnlyPost, refreshMultiStandFrame, run, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
+import { putBackRackTrees } from '../commands.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { el } from '../dom.js';
 import { byId, hooks, isEconomyEnabled, isScenarioTwoWoodland, resetSessionUiState, rootKey, state, treeLabel } from '../store.js';
@@ -13,7 +14,10 @@ const STAGE_PATH = 'api/multi/extraction-rack/stage';
 
 // Page-only state of the chooser: whether it is open, the last options read (and the woodland state it belongs to) and the
 // position the player is looking at. Dropped when the woodland changes.
-const chooser = { open: false, options: null, optionsKey: null, sessionId: null, loading: false, error: null, selected: null, readSeq: 0 };
+// selectedFor: the year and lens the preview was chosen in. The preview belongs to the chooser: it is dropped when the player
+// leaves the Work Plan, switches lens or the year moves on, so orange rings never linger over the map like active work.
+const chooser = { open: false, options: null, optionsKey: null, sessionId: null, loading: false, error: null, selected: null, readSeq: 0,
+  selectedFor: null };
 
 // ---- Starting Menu: Scenario 2 ----------------------------------------------------------------------------------------------
 // Creates the Scenario 2 woodland through the normal New Woodland route. The server builds the engine preset with the
@@ -65,6 +69,7 @@ export async function startScenarioTwo(askToConfirm) {
 // economy snapshot and the previewed strip with its trees. null on every other woodland, so their frames are unchanged.
 export function extractionRackFrame() {
   if (!isScenarioTwoWoodland()) return null;
+  dropStalePreview();
   const racks = state.economy && state.economy.extractionRacks ? state.economy.extractionRacks : null;
   const preview = selectedCandidate();
   if (!racks && !preview) return null;
@@ -74,6 +79,27 @@ export function extractionRackFrame() {
     preview: preview && preview.trees ? { centreXM: preview.centreXM, westXM: preview.westXM, eastXM: preview.eastXM,
       southZM: preview.southZM, northZM: preview.northZM, trees: preview.trees } : null,
   });
+}
+
+function chooserOnScreen() {
+  const side = byId('side');
+  return Boolean(side && side.getAttribute('data-pane') === 'plan' && !state.inspectorCollapsed);
+}
+function choose(centre) {
+  chooser.selected = centre;
+  chooser.selectedFor = centre === null || !state.view ? null : { year: state.view.source.ecologicalYear, lens: state.lens };
+}
+// True when a preview was dropped.
+function dropStalePreview() {
+  if (chooser.selected === null) return false;
+  const f = chooser.selectedFor;
+  if (chooser.open && chooserOnScreen() && f && state.view && f.year === state.view.source.ecologicalYear && f.lens === state.lens) return false;
+  choose(null);
+  return true;
+}
+// main.js calls this when the side panel switches: leaving the Work Plan takes the preview off the map at once.
+export function onExtractionRackPaneChange() {
+  if (dropStalePreview() && hooks.renderAll) hooks.renderAll();
 }
 
 function selectedCandidate() {
@@ -98,7 +124,7 @@ async function readOptions() {
   if (outcome.kind === 'ok' && key === rootKey()) {
     chooser.options = outcome.payload;
     chooser.optionsKey = key;
-    if (selectedCandidate() === null) chooser.selected = null;
+    if (selectedCandidate() === null) choose(null);
   } else if (outcome.kind === 'ok') {
     chooser.options = null; // the woodland moved on while reading; the next render reads again
   } else {
@@ -129,9 +155,20 @@ function stagedNote(racks) {
   if (!staged) return null;
   const where = 'The extraction rack ' + metres(staged.centreXM) + ' from the west edge';
   if (!staged.isComplete) {
-    return el('p', { class: 'rack-cut-staged rack-cut-partial', 'data-rack-cut-staged': 'partial' },
-      where + ' is no longer complete: ' + (staged.expectedCount - staged.stagedCount) + ' of its ' + staged.expectedCount +
-      ' trees were removed from the Work Plan. If you execute now it is ordinary thinning and no extraction rack is recorded.');
+    const missing = staged.expectedCount - staged.stagedCount;
+    const back = Array.isArray(staged.returnableTrees) ? staged.returnableTrees.length : 0;
+    const note = el('div', { class: 'rack-cut-staged rack-cut-partial', 'data-rack-cut-staged': 'partial' },
+      el('p', null, where + ' is no longer complete: ' + missing + ' of its ' + staged.expectedCount +
+        ' trees were removed from the Work Plan. If you execute now it is ordinary thinning and no extraction rack is recorded.'));
+    if (back > 0) {
+      note.append(el('p', { class: 'rack-cut-actions' }, el('button', { type: 'button', id: 'rack-cut-put-back', class: 'secondary small',
+        'data-rack-cut-put-back': String(back) }, back === 1 ? 'Put the removed tree back' : 'Put the ' + back + ' removed trees back')));
+    }
+    if (missing > back) {
+      note.append(el('p', { class: 'small-note', 'data-rack-cut-held': String(missing - back) }, (missing - back === 1 ? 'One removed tree is' : (missing - back) + ' removed trees are') +
+        ' now kept as a Crop or Habitat Tree. Remove that mark first if you want the whole rack again.'));
+    }
+    return note;
   }
   return el('p', { class: 'rack-cut-staged', 'data-rack-cut-staged': staged.approved ? 'approved' : 'pending' },
     where + ' is in your Work Plan: ' + staged.stagedCount + ' trees, ' + (staged.approved
@@ -191,12 +228,13 @@ export function renderExtractionRack() {
   const show = isScenarioTwoWoodland() && !state.inspection;
   box.hidden = !show;
   if (!show) {
-    if (chooser.sessionId !== null) Object.assign(chooser, { open: false, options: null, optionsKey: null, sessionId: null, selected: null, error: null });
+    if (chooser.sessionId !== null) Object.assign(chooser, { open: false, options: null, optionsKey: null, sessionId: null, selected: null, selectedFor: null, error: null });
     return;
   }
   if (chooser.sessionId !== state.view.sessionId) {
-    Object.assign(chooser, { options: null, optionsKey: null, sessionId: state.view.sessionId, selected: null, error: null });
+    Object.assign(chooser, { options: null, optionsKey: null, sessionId: state.view.sessionId, selected: null, selectedFor: null, error: null });
   }
+  dropStalePreview();
   if (wantsRead()) { readOptions(); return; }
   const racks = state.economy ? state.economy.extractionRacks : null;
   const toggle = byId('rack-cut-toggle');
@@ -246,7 +284,7 @@ function onStage(centre) {
   if (!options || state.busy) return;
   run(STAGE_PATH, { fence: options.fence, centreXM: centre }, 'Add extraction rack to the Work Plan', (payload) => {
     const staged = payload && payload.economy && payload.economy.extractionRacks ? payload.economy.extractionRacks.staged : null;
-    chooser.selected = null;
+    choose(null);
     announce('Extraction rack ' + metres(centre) + ' from the west edge added to the Work Plan' +
       (staged ? ': ' + staged.stagedCount + ' trees pending' : '') + '. Nothing is cut until you Approve and Execute.');
   });
@@ -255,21 +293,22 @@ function onStage(centre) {
 export function wireExtractionRack() {
   byId('rack-cut-toggle').addEventListener('click', () => {
     chooser.open = !chooser.open;
-    if (!chooser.open) chooser.selected = null;
+    if (!chooser.open) choose(null);
     hooks.renderAll();
   });
   byId('rack-cut-body').addEventListener('click', (event) => {
     const pos = event.target.closest('[data-rack-cut-centre]');
     if (pos) {
       const centre = Number(pos.getAttribute('data-rack-cut-centre'));
-      chooser.selected = chooser.selected === centre ? null : centre;
+      choose(chooser.selected === centre ? null : centre);
       hooks.renderAll();
       const again = document.querySelector('[data-rack-cut-centre="' + CSS.escape(String(centre)) + '"]');
       if (again) again.focus();
       return;
     }
     if (event.target.closest('#rack-cut-stage')) { onStage(chooser.selected); return; }
-    if (event.target.closest('#rack-cut-clear')) { chooser.selected = null; hooks.renderAll(); return; }
+    if (event.target.closest('#rack-cut-clear')) { choose(null); hooks.renderAll(); return; }
+    if (event.target.closest('#rack-cut-put-back')) { putBackRackTrees(); return; }
     if (event.target.closest('#rack-cut-reread')) { chooser.error = null; chooser.optionsKey = null; hooks.renderAll(); }
   });
 }
