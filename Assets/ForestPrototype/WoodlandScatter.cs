@@ -77,6 +77,10 @@ internal sealed class WoodlandScatter
         if (Unit() > drift + .22f) return;
         bool branch = distance > -.35f && Unit() < .09f;
         if (branch) Seat(7, x, z, yaw, .36f + .56f * Unit());
+        // Bury the plain rim of the litter mesh. Only its broken centre
+        // should show through the needles and the finer sticks above it.
+        if (drift > .62f && Mathf.Abs(distance + .68f) > .3f)
+            Seat(6, x, z, yaw, .55f + .45f * drift);
         int count = branch || drift > .62f ? 5 : 1;
         for (int i = 0; i < count; i++)
         {
@@ -99,10 +103,17 @@ internal sealed class WoodlandScatter
         float dz = rack.Height(x, z + radius) - rack.Height(x, z - radius);
         var normal = new Vector3(-dx, 2 * radius, -dz).normalized;
         Quaternion slope = Quaternion.FromToRotation(Vector3.up, normal);
-        bool cushion = mesh >= FirstCushion;
-        float sink = cushion ? .024f : mesh == 7 ? .007f : .001f;
+        float sink = mesh switch
+        {
+            6 => .020f,
+            7 => .007f,
+            >= FirstCushion => .024f,
+            _ => .001f
+        };
         var point = new Vector3(x, height - sink * size, z);
-        var scale = new Vector3(size, size * (cushion ? .86f : 1), size);
+        var scale = Vector3.one * size;
+        if (mesh >= FirstCushion) scale.y *= .86f;
+        if (mesh >= 3 && mesh <= 5) scale.y *= 1.45f;
         all[mesh].Add(Matrix4x4.TRS(point, slope * Quaternion.Euler(0, yaw, 0), scale));
     }
 
@@ -153,7 +164,7 @@ internal sealed class WoodlandScatter
             for (int start = 0; start < batch.Count; start += limit)
                 Graphics.RenderMeshInstanced(draw, meshes[i], 0, batch, Mathf.Min(limit, batch.Count - start), start);
         }
-        if (report)
+        if (report && eye.isActiveAndEnabled)
         {
             Debug.Log("CCF_RACK_INSTANCED counts=" + string.Join(",", System.Array.ConvertAll(nearby, group => group.Count)));
             report = false;
