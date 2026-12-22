@@ -1785,12 +1785,14 @@ function applyLensLimit(limit) {
   return true;
 }
 
-// Free play covers the replica and both builder forms. The guided starter carries none of those markers. Scenario 2 —
-// Working Mixed Forest (started from the Starting Menu or loaded from a save) is its own scenario with no Scenario 1 steps,
-// so it pauses a running Scenario 1 stage in the same way.
+// Free play covers the replica and both builder forms. The guided starter carries none of those markers.
 function isFreePlayBuilderStand(st) {
-  return isScenarioOneReplica() || st.recipe?.speciesMix === 'CustomWoodland' || Boolean(st.recipe && st.recipe.demo1Rectangular === true) ||
-    st.recipe?.presetId === SCENARIO_TWO_PRESET_ID;
+  return isScenarioOneReplica() || st.recipe?.speciesMix === 'CustomWoodland' || Boolean(st.recipe && st.recipe.demo1Rectangular === true);
+}
+// Scenario 2 — Working Mixed Forest (started from the Starting Menu or loaded from a save) is its own scenario with no
+// Scenario 1 steps, so it pauses a running Scenario 1 stage in the same way as a free-play stand.
+function isScenarioTwoStand(st) {
+  return st.recipe?.presetId === SCENARIO_TWO_PRESET_ID;
 }
 
 export function tutorialAfterRender(st) {
@@ -1805,6 +1807,7 @@ export function tutorialAfterRender(st) {
   const sessionChanged = ui.seenSessionId !== st.view.sessionId;
   ui.seenSessionId = st.view.sessionId;
   if (sessionChanged && !ui.starterLoading && !ui.pendingReplay && isFreePlayBuilderStand(st)) exitScenarioOneStage();
+  else if (sessionChanged && !ui.starterLoading && !ui.pendingReplay && isScenarioTwoStand(st)) exitScenarioOneStage();
   const wait = stageFourWait(activeLesson());
   if (wait) { pauseLesson(); announce(wait); }
   const snapshot = snapshotOf(st);

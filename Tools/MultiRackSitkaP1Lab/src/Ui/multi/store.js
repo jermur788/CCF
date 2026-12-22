@@ -125,9 +125,9 @@
     }),
   });
   export const ACTIVE_SCENARIO_SCOPE = 'demo1';
-  // Scenario 2 — Working Mixed Forest. Its woodland (the engine preset below, from the Starting Menu or a Load) uses the
-  // 'scenario-2' scope for everything about the woodland itself: money, quotes, the felling destinations and all four lenses.
-  // The app around it (Starting Menu, Woodland Builder lock, Encyclopedia) keeps ACTIVE_SCENARIO_SCOPE, and every other
+  // Scenario 2 — Working Mixed Forest. The app's scope stays global (ACTIVE_SCENARIO_SCOPE: Starting Menu, Woodland
+  // Builder lock, Encyclopedia, body data-scope). Only the open Scenario 2 woodland's own systems read the 'scenario-2'
+  // scope (woodlandScope below): its lenses, lens readings and species list; money follows its Money switch. Every other
   // woodland, Scenario 1 included, is unchanged.
   export const SCENARIO_TWO_PRESET_ID = 'working-mixed-forest-v1';
   // A Work Plan order's reason as the player reads it. The engine tags the orders of a cut extraction rack with its own
@@ -141,24 +141,26 @@
   export function isScenarioTwoWoodland() {
     return Boolean(state.view && state.recipe && state.recipe.presetId === SCENARIO_TWO_PRESET_ID);
   }
-  // The scope of the open woodland: Scenario 2's own scope for its woodland, otherwise the app's scope.
-  export function woodlandScopeId() {
-    return isScenarioTwoWoodland() ? 'scenario-2' : ACTIVE_SCENARIO_SCOPE;
-  }
   export function scenarioScope(scopeId) {
-    return SCENARIO_SCOPES[scopeId || woodlandScopeId()] || SCENARIO_SCOPES.demo1;
+    return SCENARIO_SCOPES[scopeId || ACTIVE_SCENARIO_SCOPE] || SCENARIO_SCOPES.demo1;
+  }
+  // The scope of the open woodland's own systems: a named scope when one is given, else Scenario 2's scope for its woodland,
+  // else the app's scope.
+  function woodlandScope(scopeId) {
+    if (scopeId) return scenarioScope(scopeId);
+    return isScenarioTwoWoodland() ? SCENARIO_SCOPES['scenario-2'] : scenarioScope(scopeId);
   }
   export function isDemo1Scope(scopeId) {
     return scenarioScope(scopeId).id === 'demo1';
   }
   // The lenses on the lens bar, in order: the scope's lenses, narrowed by a guided stage's lens limit when one is set.
   export function visibleLensIds(lensLimit, scopeId) {
-    const scoped = scenarioScope(scopeId).lenses.filter((id) => LENS_IDS.includes(id));
+    const scoped = woodlandScope(scopeId).lenses.filter((id) => LENS_IDS.includes(id));
     return Array.isArray(lensLimit) ? scoped.filter((id) => lensLimit.includes(id)) : scoped.slice();
   }
   // A lens's extension readings ("More readings for this lens") belong to later-scenario systems; Demo 1 shows none.
   export function scopedExtensionSlots(lens, scopeId) {
-    return lens && scenarioScope(scopeId).extensionSlots ? (lens.extensionSlots || []) : [];
+    return lens && woodlandScope(scopeId).extensionSlots ? (lens.extensionSlots || []) : [];
   }
   // Whether the screen may show money at all (quotes, costs, rates, currency). Money is opt-in in the full builder. Demo 1 presets keep their scope.
   export function scopeShowsMoney(scopeId) {
@@ -174,7 +176,7 @@
   }
   // Species a player may plant or choose in this scope (null = every species the engine offers).
   export function scopeAllowsSpecies(speciesId, scopeId) {
-    const allowed = scenarioScope(scopeId).species;
+    const allowed = woodlandScope(scopeId).species;
     return !allowed || allowed.includes(speciesId);
   }
 

@@ -184,9 +184,11 @@ export async function run(output, width = 1280, height = 720) {
     await click('#load-do');
     await confirmIfAsked();
     await page.locator('#saves-dialog').waitFor({ state: 'hidden' });
-    if (await page.locator('#start-menu').isVisible()) await click('#start-resume');
     await page.waitForFunction(p => window.store.state.recipe?.presetId === p && !window.store.state.busy, PRESET);
     await idle();
+    // The Starting Menu closes by itself after a Load; if it is still up, go back to the woodland.
+    await sleep(500);
+    if (await page.locator('#start-resume').isVisible()) await click('#start-resume');
   }
   const tutorialShown = () => page.locator('[data-tutorial-step-id]').count();
   // Money strip: the status pill's cash, hours and retained timber against the server's economy readout.

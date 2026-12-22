@@ -135,7 +135,8 @@ import { renderTreePortrait } from './tree-portrait.js';
     chip.textContent = item.isCrop ? 'C · ' + label('CropRetained') : habitat ? 'H · Habitat Tree'
       : snag ? 'Standing snag · ' + baseStatusText(item) : baseStatusText(item);
     chip.setAttribute('class', 'chip s-' + item.status + (item.isCrop ? ' crop' : '') + (habitat ? ' habitat' : '') + (snag ? ' snag' : ''));
-    chip.toggleAttribute('data-standing-snag', snag);
+    if (snag) chip.setAttribute('data-standing-snag', 'true');
+    else chip.removeAttribute('data-standing-snag');
     chip.setAttribute('title', chip.textContent);
     chip.hidden = !item.isCrop && !habitat && item.status === 'Living';
     // Tree portrait beside the title (Sitka spruce and Sessile oak only; none for other species or a dead or felled tree).

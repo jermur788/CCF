@@ -31,7 +31,7 @@ import { ensureBundledFonts } from './intro/intro.js';
 import { openingReadSettled } from './intro/intro.js';
 import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, saveSetting } from './store.js';
-import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, ACTIVE_SCENARIO_SCOPE, isScenarioTwoWoodland, SCENARIO_TWO_PRESET_ID, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
+import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
   const mapRenderer = assertMapRenderer(createView25dRenderer());
   let standViewStarted = false;
@@ -1760,7 +1760,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     // woodland open and already moved on before any step was completed.
     byId('start-restart').hidden = !(s1.mode === 'continue' || scenarioOneUnderWay());
     const tile = byId('woodland-open');
-    if (!tile || !isDemo1Scope(ACTIVE_SCENARIO_SCOPE)) return;
+    if (!tile || !isDemo1Scope()) return;
     const unlock = currentBuilderUnlock();
     tile.setAttribute('data-locked', String(!unlock.unlocked));
     byId('woodland-open-lock').hidden = unlock.unlocked;
@@ -1769,7 +1769,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // New Woodland in Demo 1 is the Woodland Builder (a locked card opens the lock explanation); later scopes keep the full
   // New Woodland dialog.
   function onNewWoodlandClick() {
-    if (isDemo1Scope(ACTIVE_SCENARIO_SCOPE)) openDemo1Builder(currentBuilderUnlock());
+    if (isDemo1Scope()) openDemo1Builder(currentBuilderUnlock());
     else openWoodlandDialog();
   }
   // Repair round 3 (G1): both Quit buttons live in the Starting Menu, so leaving it abandons a Quit whose check is still out.
@@ -2718,7 +2718,8 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (retainedItem) {
       const showRetained = econOn && scenarioTwo;
       // multi.css keeps the Scenario 2 money pill compact: the stand chip steps aside (its readings are on the Rack tab).
-      retainedItem.parentElement.toggleAttribute('data-money-strip', showRetained);
+      if (showRetained) retainedItem.parentElement.setAttribute('data-money-strip', 'true');
+      else retainedItem.parentElement.removeAttribute('data-money-strip');
       retainedItem.hidden = !showRetained;
       const retained = showRetained && econ && econ.retainedTimber ? econ.retainedTimber.volumeDisplay : '–';
       byId('status-retained-value').textContent = retained;
@@ -4026,7 +4027,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     hooks.openStartMenu = openStartMenu;
     // Demo 1: the runner stores the Woodland Builder unlock when Scenario 1 is finished; the menu card follows at once.
     hooks.onBuilderUnlockChanged = renderStartDemo1;
-    if (document.body) document.body.setAttribute('data-scope', isDemo1Scope(ACTIVE_SCENARIO_SCOPE) ? 'demo1' : 'scenario-2');
+    if (document.body) document.body.setAttribute('data-scope', isDemo1Scope() ? 'demo1' : 'scenario-2');
     byId('menu-open').addEventListener('click', openStartMenu);
     byId('start-guided').addEventListener('click', onScenarioOneClick);
     byId('start-scenario-two').addEventListener('click', onScenarioTwoClick);
