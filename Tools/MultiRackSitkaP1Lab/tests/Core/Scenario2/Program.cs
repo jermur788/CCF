@@ -6,4 +6,5 @@ Scenario2Tests.Register();
 WorkingWoodlandTests.Register();
 SnagSnapshotTests.Register();
 RackCutTests.Register();
+RackCutReadTests.Register();
 return T.RunAll();
