@@ -51,7 +51,7 @@ internal sealed class RackRelief
             float minContact = float.PositiveInfinity;
             foreach (var (position, _) in trunks)
                 minContact = Mathf.Min(minContact, Height(position.x, position.z) - position.y);
-            Debug.Log(FormattableString.Invariant($"CCF_RACK_RELIEF x={string.Join(",", across)} z={string.Join(",", along)} minStemContact={minContact:F4}"));
+            Debug.Log(System.FormattableString.Invariant($"CCF_RACK_RELIEF x={string.Join(",", across)} z={string.Join(",", along)} minStemContact={minContact:F4}"));
         }
     }
 
