@@ -7,4 +7,5 @@ WorkingWoodlandTests.Register();
 SnagSnapshotTests.Register();
 RackCutTests.Register();
 RackCutReadTests.Register();
+RackPlanReturnTests.Register();
 return T.RunAll();

@@ -145,7 +145,8 @@ var writes = shared.Concat(shared.Concat(new[] { "save", "load", "saves/recover"
     "year/skip", "salvage/set", "prune/add", "prune/remove", "prune/batch/queue", "clear/add", "clear/remove",
     "plant/add", "shelter/add", "spot-clear/add", "planting/remove", "economy/session", "economy/executor",
     "economy/disposition", "woodland/new", "woodland/inspection/load", "woodland/inspection/exit",
-    "extend-treatment/accept", "quick-mark/stage", "extraction-rack/stage" }).Select(p => "multi/" + p)).ToArray();
+    "extend-treatment/accept", "quick-mark/stage", "extraction-rack/stage", "extraction-rack/return-to-draft",
+    "extraction-rack/return-orders" }).Select(p => "multi/" + p)).ToArray();
 Check(h.Posts().Order().SequenceEqual(reads.Concat(writes).Concat([acquire, release, submit, walk, cancel]).Order()), "registered POST inventory");
 foreach (string path in writes)
 {

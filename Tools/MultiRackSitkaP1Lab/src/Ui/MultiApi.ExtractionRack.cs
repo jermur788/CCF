@@ -14,6 +14,10 @@ namespace SitkaP1.Ui;
 /// the trees it would remove, spacing advice, a quote summary and a plain reason when it is not allowed.</item>
 /// <item><c>POST api/multi/extraction-rack/stage</c> (write, fenced, behind the 3D-walk lock and the survey guard like every other
 /// writer): queues one offered strip as ordinary pending Fell orders. Nothing is cut until Approve and Execute.</item>
+/// <item><c>POST api/multi/extraction-rack/return-to-draft</c> (write, same guards): Edit plan for an approved plan holding rack
+/// orders. One atomic engine change puts every approved order back in the draft with its frozen choices.</item>
+/// <item><c>POST api/multi/extraction-rack/return-orders</c> (write, same guards): puts trees taken out of the draft rack back
+/// in it (undo, re-adding by hand), optionally removing the Crop mark that replaced the order, all or nothing.</item>
 /// </list>
 /// The page computes no geometry, no spacing and no validity: it shows these values and sends back an offered centre.
 /// Both routes refuse every woodland except Scenario 2, so no other woodland's payloads change.
@@ -22,6 +26,7 @@ internal sealed partial class PlayerApi
 {
     // A property, not a field: static field order across the partial files of PlayerApi is not defined.
     private static string[] MultiExtractionRackStageMembers => [.. MultiFenceMembers, "centreXM"];
+    private static string[] MultiExtractionRackReturnMembers => [.. MultiFenceMembers, "orders"];
 
     private void AddExtractionRackRoutes()
     {
@@ -35,6 +40,29 @@ internal sealed partial class PlayerApi
                 if (!active.Session.ReadExtractionRackSections().Any(s => s.CandidateCentresXM.Contains(centre)))
                     throw new P1Refusal("ExtractionRackNotOffered", "choose one of the offered extraction rack positions");
                 return active.Session.QueueExtractionRack(request.Fence!, centre);
+            }))));
+        routes.Add("api/multi/extraction-rack/return-to-draft", new("POST", context => MultiCommandAsync<MultiFenceRequest>(
+            context, MultiFenceMembers, (active, request) => RefusableMulti(active, () =>
+            {
+                RequireRackCutWoodland(active.Session);
+                return active.Session.ReturnApprovedRackPlanToDraft(request.Fence!);
+            }))));
+        routes.Add("api/multi/extraction-rack/return-orders", new("POST", context => MultiCommandAsync<MultiExtractionRackReturnRequest>(
+            context, MultiExtractionRackReturnMembers, (active, request) => RefusableMulti(active, () =>
+            {
+                RequireRackCutWoodland(active.Session);
+                var returns = new List<RackOrderReturn>();
+                foreach (var item in request.Orders ?? [])
+                {
+                    if (item is null || string.IsNullOrWhiteSpace(item.AreaId) || string.IsNullOrWhiteSpace(item.TreeId))
+                        throw new P1Refusal("UnknownTreeId", "each tree to put back needs its area and tree ID");
+                    var disposition = FellingDisposition.SellAndExtract;
+                    if (item.Disposition is not null &&
+                        (!Enum.TryParse(item.Disposition, ignoreCase: false, out disposition) || !Enum.IsDefined(disposition)))
+                        throw new P1Refusal("EconomyDispositionUnknown", "unknown felling disposition: " + item.Disposition);
+                    returns.Add(new RackOrderReturn(item.AreaId, item.TreeId, disposition, item.RemoveCropMark ?? false));
+                }
+                return active.Session.ReturnRackOrders(request.Fence!, returns);
             }))));
     }
 
@@ -215,8 +243,14 @@ internal sealed partial class PlayerApi
             staged.CentreXM, staged.CentreXM - CorridorKindRules.ExtractionRackDefaultWidthM / 2,
             staged.CentreXM + CorridorKindRules.ExtractionRackDefaultWidthM / 2, 0, staged.LengthM,
             staged.ExpectedCount, staged.StagedCount, staged.IsComplete, staged.Approved,
-            Array.AsReadOnly(staged.Orders.Select(o => new MultiExtractionRackTreeDto(o.AreaId, o.TreeId)).ToArray())));
+            Array.AsReadOnly(staged.Orders.Select(o => new MultiExtractionRackTreeDto(o.AreaId, o.TreeId)).ToArray()),
+            staged.ReturnableTrees.Count == 0 ? null
+                : Array.AsReadOnly(staged.ReturnableTrees.Select(o => new MultiExtractionRackTreeDto(o.AreaId, o.TreeId)).ToArray())));
     }
+
+    private sealed record MultiExtractionRackReturnRequest(MultiAreaFence? Fence, IReadOnlyList<MultiExtractionRackReturnItem?>? Orders);
+
+    private sealed record MultiExtractionRackReturnItem(string? AreaId, string? TreeId, string? Disposition, bool? RemoveCropMark);
 
     private sealed record MultiExtractionRackStageRequest(MultiAreaFence? Fence,
         [property: JsonPropertyName("centreXM")] double? CentreXM);
@@ -266,5 +300,6 @@ internal sealed partial class PlayerApi
         [property: JsonPropertyName("southZM")] double SouthZM,
         [property: JsonPropertyName("northZM")] double NorthZM,
         int ExpectedCount, int StagedCount, bool IsComplete, bool Approved,
-        IReadOnlyList<MultiExtractionRackTreeDto> Trees);
+        IReadOnlyList<MultiExtractionRackTreeDto> Trees,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MultiExtractionRackTreeDto>? ReturnableTrees);
 }

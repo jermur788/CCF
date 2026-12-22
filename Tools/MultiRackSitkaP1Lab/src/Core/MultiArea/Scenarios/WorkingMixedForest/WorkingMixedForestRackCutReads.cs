@@ -18,6 +18,12 @@ internal sealed record ExtractionRackSection(int Index, string AreaId, double We
 internal sealed record StagedExtractionRack(double CentreXM, double LengthM, int ExpectedCount, int StagedCount, bool Approved,
     IReadOnlyList<MultiAreaWorkOrder> Orders)
 {
+    /// <summary>
+    /// Trees taken out of a draft rack that <see cref="MultiAreaContinuation.ReturnRackOrders"/> would put straight back: living,
+    /// inside the strip, with no order of their own and no Crop or Habitat mark. Empty while approved or complete.
+    /// </summary>
+    internal IReadOnlyList<MultiAreaWorkOrder> ReturnableTrees { get; init; } = Array.Empty<MultiAreaWorkOrder>();
+
     internal bool IsComplete => StagedCount == ExpectedCount;
 }
 
@@ -78,17 +84,42 @@ internal sealed partial class MultiAreaContinuation
             var group = orders.Where(o => o.Action == WorkAction.Fell && o.Reason.StartsWith(RackPrefix, StringComparison.Ordinal))
                 .GroupBy(o => o.Reason, StringComparer.Ordinal).FirstOrDefault();
             if (group is null) return null;
-            string reason = group.Key;
-            int end = reason.IndexOf(' ', RackPrefix.Length);
-            int open = reason.LastIndexOf('(');
-            int stems = reason.IndexOf(" stems)", StringComparison.Ordinal);
-            if (end < 0 || open < 0 || stems < open ||
-                !double.TryParse(reason[RackPrefix.Length..end], NumberStyles.Float, CultureInfo.InvariantCulture, out double x) ||
-                !int.TryParse(reason[(open + 1)..stems], NumberStyles.None, CultureInfo.InvariantCulture, out int expected) ||
-                reason != RackReason(x, expected))
-                return null;
+            if (!TryParseRackReason(group.Key, out double x, out int expected)) return null;
             var staged = group.ToArray();
-            return new StagedExtractionRack(x, recipe.LengthM, expected, staged.Length, approved, Array.AsReadOnly(staged));
+            var returnable = new List<MultiAreaWorkOrder>();
+            if (!approved && staged.Length < expected)
+            {
+                foreach (var area in root.Areas)
+                foreach (var tree in area.State.Trees)
+                {
+                    if (!tree.IsLiving || !InsideRackStrip(x, tree) ||
+                        orders.Any(o => string.Equals(o.TreeId, tree.TreeId, StringComparison.Ordinal)) ||
+                        (root.Stage4?.PendingPrunes.Any(o => string.Equals(o.TreeId, tree.TreeId, StringComparison.Ordinal)) ?? false) ||
+                        area.CropTreeIds.Contains(tree.TreeId, StringComparer.Ordinal) || root.Records.IsHabitat(area.AreaId, tree.TreeId))
+                        continue;
+                    returnable.Add(new MultiAreaWorkOrder(area.AreaId, tree.TreeId, WorkAction.Fell, group.Key));
+                }
+            }
+            return new StagedExtractionRack(x, recipe.LengthM, expected, staged.Length, approved, Array.AsReadOnly(staged))
+            {
+                ReturnableTrees = Array.AsReadOnly(returnable.ToArray()),
+            };
         }
+    }
+
+    /// <summary>Reads the centre and stem count back out of a reserved rack reason; false unless it is exactly
+    /// <c>RackReason(x, count)</c>.</summary>
+    private static bool TryParseRackReason(string reason, out double x, out int expected)
+    {
+        x = double.NaN;
+        expected = 0;
+        if (!reason.StartsWith(RackPrefix, StringComparison.Ordinal)) return false;
+        int end = reason.IndexOf(' ', RackPrefix.Length);
+        int open = reason.LastIndexOf('(');
+        int stems = reason.IndexOf(" stems)", StringComparison.Ordinal);
+        return end >= 0 && open >= 0 && stems > open &&
+            double.TryParse(reason[RackPrefix.Length..end], NumberStyles.Float, CultureInfo.InvariantCulture, out x) &&
+            int.TryParse(reason[(open + 1)..stems], NumberStyles.None, CultureInfo.InvariantCulture, out expected) &&
+            expected > 0 && reason == RackReason(x, expected);
     }
 }
