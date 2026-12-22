@@ -60,7 +60,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const redact = text => String(text).replace(/\/s\/[0-9a-f]{64}\//g, '/s/<capability>/').replace(/127\.0\.0\.1:\d+/g, '127.0.0.1:<port>');
 
 // ---- launcher host (JSON lines) ----------------------------------------------------------------------------------------
-async function startHost(install, data) {
+export async function startHost(install, data) {
   const child = spawn(DEFAULT_DOTNET, [HOST_DLL, install, data], { cwd: data, stdio: ['pipe', 'pipe', 'pipe'] });
   let stderr = '';
   child.stderr.on('data', d => { stderr += d; });
@@ -119,7 +119,7 @@ os.remove('finish')
 os.remove('walk')
 sys.exit(code)
 `;
-async function prepareInstall(root) {
+export async function prepareInstall(root) {
   const install = join(root, 'install');
   const data = join(root, 'data');
   await mkdir(join(install, 'Server', 'fixtures'), { recursive: true });
