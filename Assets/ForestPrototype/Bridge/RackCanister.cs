@@ -21,12 +21,33 @@ internal static class RackCanister
         };
         // A slight inward cant keeps the nozzle clear of the index finger.
         Vector2 At(float x, float y) => new(x + y * .14f, y);
-        void Begin(float x, float y) { p.BeginPath(); p.MoveTo(At(x, y)); }
-        void Line(float x, float y) => p.LineTo(At(x, y));
-        void Bend(float x, float y, float endX, float endY) =>
-            p.QuadraticCurveTo(At(x, y), At(endX, endY));
+        Vector2 start = default, last = default;
+        void Begin(float x, float y)
+        {
+            p.BeginPath();
+            start = last = At(x, y);
+            p.MoveTo(start);
+        }
+        void Line(float x, float y)
+        {
+            last = At(x, y);
+            p.LineTo(last);
+        }
+        void Bend(float x, float y, float endX, float endY)
+        {
+            // Keep the fill and outline on exactly the same vertices. Closing
+            // a stroked quadratic can otherwise draw a spike to panel origin.
+            Vector2 control = At(x, y), end = At(endX, endY);
+            for (int i = 1; i <= 6; i++)
+            {
+                float t = i / 6f;
+                p.LineTo((1 - t) * (1 - t) * last + 2 * t * (1 - t) * control + t * t * end);
+            }
+            last = end;
+        }
         void Fill(Color colour, float edge = 0)
         {
+            p.LineTo(start);
             p.ClosePath();
             p.fillColor = colour;
             p.Fill();

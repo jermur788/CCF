@@ -94,13 +94,12 @@ internal static class RackInk
             Stroke(p, new Color(1, .84f, .48f, .32f), 0, c, c + d * 45 + side * 32, c + d * 45 - side * 32);
             Stroke(p, Cream, 0, c + d * 12, c - d * 8 + side * 8, c - d * 5, c - d * 8 - side * 8);
         }
+        // A backing disc must never obscure the symbol on a close neighbour.
+        float size = Mathf.Clamp(scale * .6f, 4.6f, 8);
         foreach (var tree in map.Crowns)
-        {
-            if (string.IsNullOrEmpty(tree.Mark)) continue;
-            var c = Project(tree.Point);
-            Disc(p, c, 12, Ink);
-            Symbol(p, c, tree.Mark, 8);
-        }
+            if (!string.IsNullOrEmpty(tree.Mark)) Disc(p, Project(tree.Point), size + 3, Ink);
+        foreach (var tree in map.Crowns)
+            if (!string.IsNullOrEmpty(tree.Mark)) Symbol(p, Project(tree.Point), tree.Mark, size);
     }
 
     // Spruce has radiating points, oak a lobed edge and beech a rounded canopy.

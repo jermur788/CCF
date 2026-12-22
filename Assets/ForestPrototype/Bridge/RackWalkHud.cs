@@ -234,8 +234,8 @@ internal sealed class RackWalkHud : IRackHudView
                 (i == 0 ? "Blue ring" : i == 1 ? "White triangle" : "Orange slashes");
         }
         string spray = s.Spray switch {
-            "CropTree" => "Left spray Crop", "HabitatTree" => "Left spray Habitat",
-            "PendingFell" => "Left spray Fell", _ => "C / H / X equip or stow"
+            "CropTree" => "C stow · Left spray", "HabitatTree" => "H stow · Left spray",
+            "PendingFell" => "X stow · Left spray", _ => "C / H / X equip or stow"
         };
         controls.text = (offer ? spray + " · Right clear\n" : "") +
             (s.Free ? "Tab Resume look" : "Tab Free cursor") + " · E Inspect\nT Tablet · R HUD · Esc Return to Management";
@@ -292,7 +292,7 @@ internal sealed class RackWalkHud : IRackHudView
             RackStep.Return => ("Walk complete", "Press Esc to return to Management."),
             RackStep.Crop => (s.Replicate ? "Choose another Crop Tree" : "Keep a Crop Tree",
                 (s.Replicate ? "Walk past your 2D marks into the second half of the rack. " : "Start with a straight trunk and a full leafy top. ") +
-                "A Crop Tree is one you keep to grow good timber. Press C for blue, then left-click its trunk."),
+                "Keep a Crop Tree for good timber. Press C for blue, then left-click its trunk. Marks save your choices without cutting anything."),
             RackStep.Competitors => ("Give it room to grow",
                 "A Competitor is a tree whose branches crowd your Crop Tree and block its light. Look up to find two. Press X for orange, then left-click each trunk to plan to cut it."),
             RackStep.Habitat => ("Keep a Habitat Tree",
