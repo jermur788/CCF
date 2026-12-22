@@ -58,6 +58,7 @@ export function createExtractionRackOverlay() {
     const report = { executed: [], staged: null, preview: null, previewRings: [] };
     if (racks && typeof ctx.addDrapedRects === 'function') {
       const cut = [];
+      const cutRacks = [];
       for (const rack of (racks.executed || []).filter(finiteRect)) {
         cut.push(rectOf(rack, CUT.floor, CUT.floorAlpha, CUT.liftM));
         // Two wheel ruts either side of the strip's own centre line.
@@ -67,36 +68,37 @@ export function createExtractionRackOverlay() {
           cut.push({ x0: mid - CUT.rutWidthM / 2, x1: mid + CUT.rutWidthM / 2, z0: rack.southZM, z1: rack.northZM,
             rgba: rgba(CUT.rut, CUT.rutAlpha), liftM: CUT.rutLiftM });
         }
-        report.executed.push({ westXM: rack.westXM, eastXM: rack.eastXM, southZM: rack.southZM, northZM: rack.northZM });
+        cutRacks.push({ westXM: rack.westXM, eastXM: rack.eastXM, southZM: rack.southZM, northZM: rack.northZM });
       }
-      const cutMesh = ctx.addDrapedRects(cut, EXTRACTION_RACK_MESH_NAMES.cut, 2);
-      if (cutMesh) { meshes.push(cutMesh); drawn.cut = report.executed.length; }
+      // The report lists only what was drawn: a strip whose mesh was not built is not reported as on screen.
+      const cutMesh = cut.length ? ctx.addDrapedRects(cut, EXTRACTION_RACK_MESH_NAMES.cut, 2) : null;
+      if (cutMesh) { meshes.push(cutMesh); report.executed = cutRacks; drawn.cut = cutRacks.length; }
       if (finiteRect(racks.staged)) {
         const m = ctx.addDrapedRects([rectOf(racks.staged, STAGED.colour, STAGED.alpha, STAGED.liftM)], EXTRACTION_RACK_MESH_NAMES.staged, 3);
-        if (m) { meshes.push(m); drawn.staged = 1; report.staged = { westXM: racks.staged.westXM, eastXM: racks.staged.eastXM }; }
+        if (m) { meshes.push(m); drawn.staged = 1; report.staged = { westXM: racks.staged.westXM, eastXM: racks.staged.eastXM, southZM: racks.staged.southZM, northZM: racks.staged.northZM }; }
       }
       if (finiteRect(racks.preview)) {
         const m = ctx.addDrapedRects([rectOf(racks.preview, PREVIEW.colour, PREVIEW.alpha, PREVIEW.liftM)], EXTRACTION_RACK_MESH_NAMES.preview, 3);
-        if (m) { meshes.push(m); drawn.preview = 1; report.preview = { westXM: racks.preview.westXM, eastXM: racks.preview.eastXM }; }
+        if (m) { meshes.push(m); drawn.preview = 1; report.preview = { westXM: racks.preview.westXM, eastXM: racks.preview.eastXM, southZM: racks.preview.southZM, northZM: racks.preview.northZM }; }
       }
     }
     // The previewed trees: the same compact solid removal ring the Extend Treatment preview uses for a staged removal.
     const keys = new Set(racks && racks.preview && Array.isArray(racks.preview.trees)
       ? racks.preview.trees.map((t) => t.areaId + '\u0000' + t.treeId) : []);
     const rings = [];
+    const ringTrees = [];
     for (const a of keys.size ? ctx.anchors : []) {
       if (!keys.has(a.key)) continue;
       const r = a.markerBaseR * RING_SCALE;
       const y = a.overheadY + RING_LIFT_M;
       rings.push({ x: a.x, y, z: a.z, r, shear: null });
-      report.previewRings.push({ areaId: a.areaId, treeId: a.treeId, xM: a.xM, zM: a.zM });
+      ringTrees.push({ areaId: a.areaId, treeId: a.treeId, xM: a.xM, zM: a.zM });
     }
     if (rings.length) {
       // The shared material keeps its own removal colour (the Extend Treatment overlay sets it on every sync).
       const mesh = ctx.addOverhead(ctx.primitives.geometries.unitRemovalRing, ctx.primitives.materials.extendRemovalRingTop, rings, EXTRACTION_RACK_MESH_NAMES.rings, RING_RENDER_ORDER);
-      if (mesh) meshes.push(mesh);
+      if (mesh) { meshes.push(mesh); report.previewRings = ringTrees; drawn.rings = rings.length; }
     }
-    drawn.rings = rings.length;
     if (ctx.management) ctx.management.extractionRacks = report;
   }
 

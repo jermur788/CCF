@@ -32,14 +32,16 @@ export function createSnagMarkerOverlay() {
     const show = Boolean(ctx.frame && ctx.frame.snagMarkers);
     const anchors = show && Array.isArray(ctx.snagAnchors) ? ctx.snagAnchors : [];
     const rings = anchors.map((a) => ({ x: a.x, y: a.overheadY + RING_LIFT_M, z: a.z, r: a.markerBaseR * RING_SCALE, shear: null }));
+    let mesh = null;
     if (rings.length) {
-      const mesh = ctx.addOverhead(ctx.primitives.geometries.unitDashedRing, ctx.primitives.materials.snagMarkerTop, rings,
+      mesh = ctx.addOverhead(ctx.primitives.geometries.unitDashedRing, ctx.primitives.materials.snagMarkerTop, rings,
         SNAG_MARKER_MESH_NAME, RING_RENDER_ORDER);
       if (mesh) meshes.push(mesh);
     }
-    drawn = rings.length;
+    drawn = mesh ? rings.length : 0;
+    // Only markers that were drawn are reported.
     if (ctx.management) {
-      ctx.management.snagMarkers = show ? anchors.map((a) => ({ areaId: a.areaId, treeId: a.treeId, xM: a.xM, zM: a.zM })) : null;
+      ctx.management.snagMarkers = show ? (mesh ? anchors.map((a) => ({ areaId: a.areaId, treeId: a.treeId, xM: a.xM, zM: a.zM })) : []) : null;
     }
   }
 
