@@ -77,10 +77,13 @@ internal sealed class WoodlandScatter
         if (Unit() > drift + .22f) return;
         bool branch = distance > -.35f && Unit() < .09f;
         if (branch) Seat(7, x, z, yaw, .36f + .56f * Unit());
-        // Bury the plain rim of the litter mesh. Only its broken centre
-        // should show through the needles and the finer sticks above it.
+        // A drift is a handful of real sticks and broken ends. The opaque
+        // rim on the flat litter mesh would cut a hard outline across moss.
         if (drift > .62f && Mathf.Abs(distance + .68f) > .3f)
-            Seat(6, x, z, yaw, .55f + .45f * drift);
+        {
+            Seat(7, x, z, yaw, drift * .24f);
+            if (drift > .68f) Seat(7, x + .08f, z - .07f, yaw + 54, drift * .16f);
+        }
         int count = branch || drift > .62f ? 5 : 1;
         for (int i = 0; i < count; i++)
         {
@@ -105,7 +108,6 @@ internal sealed class WoodlandScatter
         Quaternion slope = Quaternion.FromToRotation(Vector3.up, normal);
         float sink = mesh switch
         {
-            6 => .020f,
             7 => .007f,
             >= FirstCushion => .024f,
             _ => .001f
@@ -114,6 +116,7 @@ internal sealed class WoodlandScatter
         var scale = Vector3.one * size;
         if (mesh >= FirstCushion) scale.y *= .86f;
         if (mesh >= 3 && mesh <= 5) scale.y *= 1.45f;
+        if (mesh == 7 && size < .3f) scale.y *= 1.6f;
         all[mesh].Add(Matrix4x4.TRS(point, slope * Quaternion.Euler(0, yaw, 0), scale));
     }
 
@@ -166,7 +169,15 @@ internal sealed class WoodlandScatter
         }
         if (report && eye.isActiveAndEnabled)
         {
-            Debug.Log("CCF_RACK_INSTANCED counts=" + string.Join(",", System.Array.ConvertAll(nearby, group => group.Count)));
+            int aboveGround = 0;
+            foreach (var group in all)
+            foreach (var matrix in group)
+            {
+                Vector3 p = matrix.GetPosition();
+                if (p.y > rack.Height(p.x, p.z)) aboveGround++;
+            }
+            string counts = string.Join(",", System.Array.ConvertAll(nearby, group => group.Count));
+            Debug.Log($"CCF_RACK_INSTANCED counts={counts} elevatedPivots={aboveGround}");
             report = false;
         }
         if (refresh) lastCentre = centre;
