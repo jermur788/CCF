@@ -178,7 +178,8 @@ function detailFor(candidate) {
   }
   const add = el('button', { type: 'button', id: 'rack-cut-stage', class: 'primary small', 'data-rack-cut-stage': String(candidate.centreXM) },
     candidate.allowed && q ? 'Add to Work Plan (' + q.stemCount + ' trees)' : 'Add to Work Plan');
-  add.disabled = !candidate.allowed || state.busy;
+  // Busy moments are guarded in onStage (state.busy), so a render made mid-command never leaves the button stuck disabled.
+  add.disabled = !candidate.allowed;
   const clear = el('button', { type: 'button', id: 'rack-cut-clear', class: 'secondary small' }, 'Clear preview');
   parts.push(el('p', { class: 'rack-cut-actions' }, add, clear));
   return el('div', { class: 'rack-cut-choice', 'data-rack-cut-selected': String(candidate.centreXM) }, ...parts);

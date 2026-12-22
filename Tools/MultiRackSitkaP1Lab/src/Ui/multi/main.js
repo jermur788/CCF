@@ -1039,8 +1039,11 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     }
     // Scenario 2: the cut, staged and previewed extraction racks for the 2.5D overlay (null, and absent, on other woodlands).
     const extractionRacks = extractionRackFrame();
-    if (!extendPreview && !extractionRacks) return frame;
-    return Object.freeze({ ...frame, ...(extendPreview ? { extendPreview } : {}), ...(extractionRacks ? { extractionRacks } : {}) });
+    // Scenario 2 Habitat lens: mark the engine's standing snags (overlays/snag-marker-overlay.js).
+    const snagMarkers = isScenarioTwoWoodland() && state.lens === 'habitat';
+    if (!extendPreview && !extractionRacks && !snagMarkers) return frame;
+    return Object.freeze({ ...frame, ...(extendPreview ? { extendPreview } : {}), ...(extractionRacks ? { extractionRacks } : {}),
+      ...(snagMarkers ? { snagMarkers } : {}) });
   }
 
   // ---- Candidate filters (UI & map controls) -------------------------------------------------------------------------------
@@ -2644,7 +2647,8 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     // Presentation flag read by the Plant drawer (playtest R6): Scenario 1 offers Sessile oak and European beech only.
     state.scenarioOneWoodland = isTutorialStarter;
     const woodlandName = replica ? 'Scenario 1 Replica'
-      : isTutorialStarter ? 'Tutorial woodland' : badgeText.split(' · ')[0].split(' — ')[0].trim();
+      : isTutorialStarter ? 'Tutorial woodland' : isScenarioTwoWoodland() ? 'Working Mixed Forest'
+        : badgeText.split(' · ')[0].split(' — ')[0].trim();
     if (nameNode.textContent !== woodlandName) nameNode.textContent = woodlandName;
     nameNode.setAttribute('title', badgeText);
     renderStandChip(view);
@@ -2708,6 +2712,17 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       hoursItem.hidden = !econOn;
       byId('status-hours-value').textContent = econOn && econ ? econ.landownerHoursDisplay : '–';
       hoursItem.setAttribute('aria-label', 'Landowner hours: ' + (econOn && econ ? econ.landownerHoursDisplay : 'unavailable'));
+    }
+    // Scenario 2 adds the engine's retained timber volume to the status pill, so cash, hours and kept timber read together.
+    const retainedItem = byId('status-retained');
+    if (retainedItem) {
+      const showRetained = econOn && scenarioTwo;
+      // multi.css keeps the Scenario 2 money pill compact: the stand chip steps aside (its readings are on the Rack tab).
+      retainedItem.parentElement.toggleAttribute('data-money-strip', showRetained);
+      retainedItem.hidden = !showRetained;
+      const retained = showRetained && econ && econ.retainedTimber ? econ.retainedTimber.volumeDisplay : '–';
+      byId('status-retained-value').textContent = retained;
+      retainedItem.setAttribute('aria-label', 'Retained timber: ' + retained);
     }
     byId('advance-label').textContent = 'Advance Year';
     const advSub = byId('advance-sub');

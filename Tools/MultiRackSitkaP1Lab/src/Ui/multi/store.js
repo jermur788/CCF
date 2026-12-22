@@ -294,7 +294,7 @@
     ['W A S D / Arrows', 'Pan. When the page handles the key and the matching on-screen pad button is enabled, one press steps that pad button once along the fixed map directions (up, left, down, right = west, south, east, north). While the stand view has the keys (click the view or keep the pointer over it, with no dialog open and not typing in a box), they instead glide the camera forward, left, back and right.'],
     ['N', 'Pan north (the N pad button; the N S E W pad also pans the 2.5D stand view).'],
     ['1 – 5', 'Tick or untick competitor 1–5 of the selected Crop Tree (a number past the last listed competitor does nothing). The number keys never switch lens.'],
-    lensShortcutText(),
+    lensShortcutText(ACTIVE_SCENARIO_SCOPE),
     ['Spacebar', 'Add the ticked competitors to the Fell Plan (a Crop Tree must be selected with at least one competitor ticked). Keyboard focus stays on the map, so Tab / Shift + Tab keep cycling.'],
     ['C', 'Toggle Crop Tree on the selected tree. During Try the Fast Rhythm on One Tree, this keeps an existing Crop Tree mark.'],
     ['H', 'Toggle Habitat Tree on the selected tree.'],

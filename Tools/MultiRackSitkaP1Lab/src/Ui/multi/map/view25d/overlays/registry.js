@@ -14,11 +14,13 @@
 // No framework, no build step, no events: the registry is this list, in draw order.
 import { createExtendTreatmentOverlay, extendPreviewSceneKey } from './extend-treatment-overlay.js';
 import { createExtractionRackOverlay, extractionRackSceneKey } from './extraction-rack-overlay.js';
+import { createSnagMarkerOverlay, snagMarkerSceneKey } from './snag-marker-overlay.js';
 
 // Register a new overlay with ONE line here.
 export const STAND_OVERLAYS = Object.freeze([
   Object.freeze({ name: 'extend-treatment', create: createExtendTreatmentOverlay, sceneKey: extendPreviewSceneKey }),
   Object.freeze({ name: 'extraction-rack', create: createExtractionRackOverlay, sceneKey: extractionRackSceneKey }),
+  Object.freeze({ name: 'snag-marker', create: createSnagMarkerOverlay, sceneKey: snagMarkerSceneKey }),
 ]);
 
 // The overlays' part of the adapter's scene cache key (one entry per registered overlay, '|'-separated).

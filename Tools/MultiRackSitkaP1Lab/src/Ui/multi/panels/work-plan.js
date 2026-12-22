@@ -2,7 +2,7 @@
 import { announce, currentFence, readOnlyPost, run } from '../api.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { svg, actionIcon, approvePlanLabel, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { isScenarioTwoWoodland, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -49,6 +49,10 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
     ['KeepForUse', 'Keep for Own Use'],
     ['LeaveAsDeadwood', 'Leave as Deadwood'],
   ];
+  // Scenario 2 names the third destination in full: the felled stem stays on the ground as fallen deadwood.
+  const dispositionOptions = () => (isScenarioTwoWoodland()
+    ? DISPOSITION_OPTIONS.map(([val, text]) => [val, val === 'LeaveAsDeadwood' ? 'Leave as Fallen Deadwood' : text])
+    : DISPOSITION_OPTIONS);
 
   // Exported for Z (main.js removeFellThenCrop): undo reads the same disposition the Work Plan's buttons show.
   export function stemDispositionInfo(areaId, treeId) {
@@ -85,7 +89,7 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
     }
     return el('span', { class: 'disp-row', 'data-disposition-row': order.treeId },
       el('span', { class: 'disp-group', role: 'group', 'aria-label': 'Felling disposition for ' + treeLabel(order.treeId) },
-        ...DISPOSITION_OPTIONS.map(([val, text]) => el('button', {
+        ...dispositionOptions().map(([val, text]) => el('button', {
           type: 'button',
           class: 'disp-btn',
           'data-disposition-area': order.areaId,
@@ -109,7 +113,7 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
     if (approved) return el('span', { class: 'disp-pill', 'data-disposition-row': order.treeId }, info.label);
     return el('span', { class: 'disp-group disp-compact', role: 'group', 'data-disposition-row': order.treeId,
       'aria-label': 'Felling disposition for ' + treeLabel(order.treeId) },
-    ...DISPOSITION_OPTIONS.map(([val, text]) => el('button', {
+    ...dispositionOptions().map(([val, text]) => el('button', {
       type: 'button',
       class: 'disp-btn',
       'data-disposition-area': order.areaId,

@@ -92,9 +92,8 @@ export function createExtractionRackOverlay() {
       report.previewRings.push({ areaId: a.areaId, treeId: a.treeId, xM: a.xM, zM: a.zM });
     }
     if (rings.length) {
-      const material = ctx.primitives.materials.extendRemovalRingTop;
-      material.color.set('#ff8238');
-      const mesh = ctx.addOverhead(ctx.primitives.geometries.unitRemovalRing, material, rings, EXTRACTION_RACK_MESH_NAMES.rings, RING_RENDER_ORDER);
+      // The shared material keeps its own removal colour (the Extend Treatment overlay sets it on every sync).
+      const mesh = ctx.addOverhead(ctx.primitives.geometries.unitRemovalRing, ctx.primitives.materials.extendRemovalRingTop, rings, EXTRACTION_RACK_MESH_NAMES.rings, RING_RENDER_ORDER);
       if (mesh) meshes.push(mesh);
     }
     drawn.rings = rings.length;

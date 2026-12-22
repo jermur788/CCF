@@ -1895,6 +1895,8 @@ export function createSharedPrimitives() {
   materials.extendCropRingTop = extendRing(EXTEND_PREVIEW_COLOURS.crop, 'mg-overhead-extend-crop-ring');
   materials.extendHabitatRingTop = extendRing(EXTEND_PREVIEW_COLOURS.habitat, 'mg-overhead-extend-habitat-ring');
   materials.extendRemovalRingTop = extendRing(EXTEND_PREVIEW_COLOURS.removal, 'mg-overhead-extend-removal-ring');
+  // Scenario 2 Habitat lens: bone-white dashed ring over each standing snag (overlays/snag-marker-overlay.js).
+  materials.snagMarkerTop = extendRing(0xe8e0cf, 'mg-overhead-snag-marker');
 
   // MG-01 / MG-05 / MG-07 billboards and MG-08 undergrowth patterns (browser only; null in Node tests).
   const badgeAtlas = createBadgeAtlas();
@@ -7264,6 +7266,8 @@ export function buildStandScene(frame, primitives) {
   // draw on: every drawn standing living tree with its canopy mark level and mark radius.
   const overlays = createStandOverlays();
   const overlayAnchors = [];
+  // Standing snags (engine status NaturalDead, still standing) for overlay plug-ins, with the same fields as overlayAnchors.
+  const overlaySnagAnchors = [];
   const dottedRings = [];
   const brackets = [];
   // Canopy-height (overhead) tree-level rings and brackets: horizontal, above the crown apex, depth-tested (no depth writes), never picked.
@@ -7822,6 +7826,8 @@ export function buildStandScene(frame, primitives) {
       // Overlay anchor (overlays/registry.js): the Extend Treatment preview rings are drawn from these.
       if (isStandingLiving) {
         overlayAnchors.push({ areaId: aid, treeId: item.treeId, key: anchorKey, xM: world.xM, zM: world.zM, x: world.xM, z: sceneZ, overheadY, markerBaseR });
+      } else if (item.status === 'NaturalDead' && item.standsAsSnag) {
+        overlaySnagAnchors.push({ areaId: aid, treeId: item.treeId, key: anchorKey, xM: world.xM, zM: world.zM, x: world.xM, z: sceneZ, overheadY, markerBaseR });
       }
       // MG-05 Work Plan state from the authoritative status / prune plan state only. Pending = dashed amber + clock,
       // approved = solid pale blue + check; the badge word names the action. Executed work has no such status, so its
@@ -8665,7 +8671,7 @@ export function buildStandScene(frame, primitives) {
     if (mesh) mesh.raycast = noRaycast;
     return mesh;
   };
-  overlays.sync({ frame, primitives, anchors: overlayAnchors, addOverhead, addDrapedRects, management: mg });
+  overlays.sync({ frame, primitives, anchors: overlayAnchors, snagAnchors: overlaySnagAnchors, addOverhead, addDrapedRects, management: mg });
   addOverhead(primitives.geometries.unitHalo, primitives.materials.cropHaloTop, cropHalos, 'crop-halo', 31);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);

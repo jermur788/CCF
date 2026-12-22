@@ -58,6 +58,7 @@
     <EmbeddedResource Include="multi/map/view25d/overlays/registry.js" LogicalName="SitkaP1.Ui.multi.map.view25d.overlays.registry.js" />
     <EmbeddedResource Include="multi/map/view25d/overlays/extend-treatment-overlay.js" LogicalName="SitkaP1.Ui.multi.map.view25d.overlays.extend-treatment-overlay.js" />
     <EmbeddedResource Include="multi/map/view25d/overlays/extraction-rack-overlay.js" LogicalName="SitkaP1.Ui.multi.map.view25d.overlays.extraction-rack-overlay.js" />
+    <EmbeddedResource Include="multi/map/view25d/overlays/snag-marker-overlay.js" LogicalName="SitkaP1.Ui.multi.map.view25d.overlays.snag-marker-overlay.js" />
     <EmbeddedResource Include="multi/map/view25d/vendor/OrbitControls.js" LogicalName="SitkaP1.Ui.multi.map.view25d.vendor.OrbitControls.js" />
     <EmbeddedResource Include="multi/map/view25d/vendor/three.core.min.js" LogicalName="SitkaP1.Ui.multi.map.view25d.vendor.three.core.min.js" />
     <EmbeddedResource Include="multi/map/view25d/vendor/three.module.min.js" LogicalName="SitkaP1.Ui.multi.map.view25d.vendor.three.module.min.js" />
