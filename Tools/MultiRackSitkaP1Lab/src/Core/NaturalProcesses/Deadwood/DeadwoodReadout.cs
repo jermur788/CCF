@@ -19,6 +19,8 @@ public sealed record DeadwoodHabitatReadout(
     int CompletedThisYearCount,
     double CompletedThisYearVolumeM3)
 {
+    public double HabitatPoints => DeadwoodReadout.HabitatPoints(StandingVolumeM3, FallenVolumeM3);
+
     private readonly IReadOnlyList<int> _stageCounts = ValidateStageCounts(StageCounts);
 
     public IReadOnlyList<int> StageCounts
@@ -54,6 +56,13 @@ public sealed record DeadwoodHabitatReadout(
 /// <summary>Pure builder for <see cref="DeadwoodHabitatReadout"/>; Part 2 may reuse it without duplicating counting rules.</summary>
 public static class DeadwoodReadout
 {
+    /// <summary>
+    /// Gameplay calibration only. Each remaining cubic metre contributes one point, with half a point
+    /// extra while upright. This is a current stock, never an annual award or a biodiversity estimate.
+    /// </summary>
+    public static double HabitatPoints(double standingVolumeM3, double fallenVolumeM3) =>
+        1.5 * standingVolumeM3 + fallenVolumeM3;
+
     public static DeadwoodHabitatReadout From(IReadOnlyList<DeadwoodStem>? active, IReadOnlyList<DeadwoodStem>? completed)
     {
         int totalCount = 0;

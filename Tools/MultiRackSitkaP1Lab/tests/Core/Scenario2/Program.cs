@@ -4,4 +4,5 @@ using SitkaP1.Core.Scenario2.Tests;
 // writes no files.
 Scenario2Tests.Register();
 WorkingWoodlandTests.Register();
+SnagSnapshotTests.Register();
 return T.RunAll();
