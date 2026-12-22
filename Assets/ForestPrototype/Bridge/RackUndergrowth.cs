@@ -1,0 +1,176 @@
+using System;
+using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Site = RackUndergrowthSites.Site;
+
+// Draws the rack walk's gap plants and loose floor pieces in instanced batches.
+// They have no GameObjects or colliders, so they never take an aim, stop a
+// step or enter the mark lists.
+public sealed class RackUndergrowth : MonoBehaviour
+{
+    // In the order of RackUndergrowthSites.Kind. Plants have a stem and a leaf
+    // submesh; every loose piece uses one shared material.
+    public Mesh[] meshes;
+    public Material stems, leaves, pieces;
+
+    const float PlantView = 30, PieceView = 13, SmallView = 7;
+    const float PlantShadow = 11, PieceShadow = 8;
+    const int BatchSize = 256;
+
+    sealed class Batch
+    {
+        public readonly Matrix4x4[] matrices = new Matrix4x4[BatchSize];
+        public readonly Vector4[] styles = new Vector4[BatchSize];
+        public readonly MaterialPropertyBlock block = new();
+        public int count, kind;
+        public bool shadow;
+    }
+
+    static readonly int TreeData = Shader.PropertyToID("_TreeData");
+    readonly List<Site>[] sites = new List<Site>[RackUndergrowthSites.Kinds];
+    readonly List<Batch> batches = new();
+    int used;
+    Vector3 lastCentre = Vector3.positiveInfinity;
+
+    internal static void Plant(JObject snapshot, Rect area, RackRelief relief, List<RackUndergrowthSites.Trunk> trunks)
+    {
+        var view = Instantiate(Resources.Load<GameObject>("Woodland/RackUndergrowth")).GetComponent<RackUndergrowth>();
+        float year = RackStand.Number(snapshot["stand"], "year");
+        var cuts = new List<RackUndergrowthSites.Cut>();
+        if (snapshot["stumps"] is JArray stumps)
+            foreach (var item in stumps)
+                cuts.Add(new RackUndergrowthSites.Cut(
+                    new Vector3(RackStand.Number(item, "xM"), 0, RackStand.Number(item, "zM")),
+                    RackStand.Number(item, "dbhCm"), year - RackStand.Number(item, "fellYear")));
+
+        // Management sends the occupied rack and a buffer round it. Stop short
+        // of that edge, where a crown could belong to a tree that was not sent.
+        var rack = snapshot["rack"]["bounds"];
+        float buffer = RackStand.Number(snapshot, "bufferM") - 4;
+        var known = Rect.MinMaxRect(
+            Mathf.Max(area.xMin, RackStand.Number(rack, "minXM") - buffer), Mathf.Max(area.yMin, RackStand.Number(rack, "minZM") - buffer),
+            Mathf.Min(area.xMax, RackStand.Number(rack, "maxXM") + buffer), Mathf.Min(area.yMax, RackStand.Number(rack, "maxZM") + buffer));
+        var crowns = new List<(Vector3, float)>();
+        foreach (var trunk in trunks)
+            if (trunk.living) crowns.Add((trunk.position, trunk.crown));
+
+        string stand = RackStand.Text(snapshot["rack"], "areaId");
+        var canopy = new RackCanopy(known, crowns);
+        var plants = RackUndergrowthSites.Understorey(stand, area, relief, canopy, trunks, cuts);
+        view.Show(plants);
+        var loose = RackUndergrowthSites.Pieces(stand, known, relief, trunks, cuts);
+        view.Show(loose);
+        Debug.Log($"CCF_RACK_UNDERGROWTH plants={plants.Count} pieces={loose.Count} kinds={view.Counts()} layout={Layout(plants, loose):X8}");
+        if (Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") != "1") return;
+        foreach (var group in new[] { plants, loose })
+        foreach (var site in group)
+            Debug.Log(FormattableString.Invariant(
+                $"CCF_RACK_UNDERGROWTH_SITE {site.kind} {site.position.x:F3} {site.position.y:F3} {site.position.z:F3} {site.scale:F3} track={relief.Distance(site.position.x, site.position.z) - site.Reach:F3} clear={canopy.Clearance(site.position.x, site.position.z):F2}"));
+    }
+
+    void Show(List<Site> added)
+    {
+        foreach (var site in added) (sites[(int)site.kind] ??= new List<Site>()).Add(site);
+        lastCentre = Vector3.positiveInfinity;
+    }
+
+    string Counts()
+    {
+        var counts = new List<string>();
+        for (int i = 0; i < sites.Length; i++) counts.Add((RackUndergrowthSites.Kind)i + ":" + (sites[i]?.Count ?? 0));
+        return string.Join(",", counts);
+    }
+
+    // The same stand and stems must give the same picture on every run.
+    internal static uint Layout(params List<Site>[] groups)
+    {
+        uint hash = 2166136261;
+        foreach (var group in groups)
+        foreach (var site in group)
+        {
+            var matrix = site.Matrix;
+            for (int k = 0; k < 16; k++)
+                hash = unchecked((hash ^ (uint)BitConverter.SingleToInt32Bits(matrix[k])) * 16777619);
+        }
+        return hash;
+    }
+
+    void OnEnable() => RenderPipelineManager.beginCameraRendering += Draw;
+    void OnDisable() => RenderPipelineManager.beginCameraRendering -= Draw;
+
+    void Refresh(Vector3 centre)
+    {
+        used = 0;
+        for (int kind = 0; kind < sites.Length; kind++)
+        {
+            if (sites[kind] == null) continue;
+            bool plant = kind < RackUndergrowthSites.Plants;
+            bool small = !plant && kind <= (int)RackUndergrowthSites.Kind.BarkFlakes;
+            float view = plant ? PlantView : small ? SmallView : PieceView;
+            float shade = plant ? PlantShadow : small ? 0 : PieceShadow;
+            Batch near = null, far = null;
+            foreach (var site in sites[kind])
+            {
+                float distance = (site.position - centre).sqrMagnitude;
+                if (distance > view * view) continue;
+                bool shadow = distance < shade * shade;
+                Batch batch = shadow ? near : far;
+                if (batch == null || batch.count == BatchSize)
+                {
+                    batch = Next(kind, shadow);
+                    if (shadow) near = batch; else far = batch;
+                }
+                batch.matrices[batch.count] = site.Matrix;
+                batch.styles[batch.count++] = site.style;
+            }
+        }
+        for (int i = 0; i < used; i++) batches[i].block.SetVectorArray(TreeData, batches[i].styles);
+    }
+
+    Batch Next(int kind, bool shadow)
+    {
+        if (used == batches.Count) batches.Add(new Batch());
+        var batch = batches[used++];
+        batch.kind = kind;
+        batch.shadow = shadow;
+        batch.count = 0;
+        return batch;
+    }
+
+    void Draw(ScriptableRenderContext context, Camera eye)
+    {
+        if (eye.cameraType != CameraType.Game || !SystemInfo.supportsInstancing) return;
+        Vector3 centre = eye.transform.position;
+        if ((centre - lastCentre).sqrMagnitude > 1)
+        {
+            Refresh(centre);
+            lastCentre = centre;
+        }
+        for (int i = 0; i < used; i++)
+        {
+            var batch = batches[i];
+            if (batch.kind < RackUndergrowthSites.Plants)
+            {
+                Draw(eye, batch, stems, 0);
+                Draw(eye, batch, leaves, 1);
+            }
+            else Draw(eye, batch, pieces, 0);
+        }
+    }
+
+    void Draw(Camera eye, Batch batch, Material material, int part)
+    {
+        var draw = new RenderParams(material)
+        {
+            camera = eye,
+            matProps = batch.block,
+            receiveShadows = true,
+            shadowCastingMode = batch.shadow ? ShadowCastingMode.On : ShadowCastingMode.Off,
+            lightProbeUsage = LightProbeUsage.Off,
+            motionVectorMode = MotionVectorGenerationMode.Camera
+        };
+        Graphics.RenderMeshInstanced(draw, meshes[batch.kind], part, batch.matrices, batch.count);
+    }
+}

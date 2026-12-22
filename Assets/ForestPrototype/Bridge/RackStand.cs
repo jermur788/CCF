@@ -88,10 +88,14 @@ internal sealed class RackStand
         Debug.Log("CCF_RACK_BROADLEAF_FORMS " + Forms(stem => stem.species != "sitka-spruce"));
         var trunks = new List<(Vector3, float)>();
         foreach (var stem in stems.Values) trunks.Add((stem.root.position, stem.dbh));
-        var ground = new RackGround(new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth), trunks, view);
+        var area = new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth);
+        var ground = new RackGround(area, trunks, view);
         // Planted saplings are scenery: not stems, so they take no marks and do not block walking.
         RackSaplings.Plant(snapshot["plantedSaplings"], ground.Relief, art);
         RackStumps.Plant(snapshot, ground);
+        // Gap plants and loose floor pieces are scenery too, and follow the crowns, stumps and saplings above.
+        RackUndergrowth.Plant(snapshot, area, ground.Relief, stems.Values.Select(stem => new RackUndergrowthSites.Trunk(
+            stem.root.position, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce")).ToList());
         yield return .95f;
         ground.Show();
         yield return 1f;
@@ -274,18 +278,11 @@ internal sealed class RackStand
             var tree = RackBroadleafForms.Create(stem.id, stem.species, stem.height, stem.root, habitat, crop,
                 out stem.form);
             tree.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
-            // Swept, forked and thin young stems leave the soil pivot's axis, so
-            // aim at (and walk into) the visible trunk rather than a vertical capsule.
-            var shape = tree.GetComponent<RackBroadleafStem>();
-            var bark = shape.TrunkCollider();
-            if (bark)
+            // On a young oak the trunk model ends near 1.2 m and the stem goes
+            // on inside the crown, so its bark is aimable up to marking height.
+            if (AimAtBark(tree, trunk, stem))
             {
-                stems.Remove(trunk);
-                Object.Destroy(trunk);
-                stems.Add(bark, stem);
-                // On a young oak the trunk model ends near 1.2 m and the stem goes
-                // on inside the crown, so its bark is aimable up to marking height.
-                var leader = shape.BranchCollider(AimedBranchHeight);
+                var leader = tree.GetComponent<RackBroadleafStem>().BranchCollider(AimedBranchHeight);
                 if (leader) branches.Add(leader, stem);
             }
         }
@@ -296,11 +293,12 @@ internal sealed class RackStand
             else
             {
                 stem.fallback = stem.species != "sitka-spruce";
-                // A Sitka takes one of the eight workshop forms; any other species keeps the B10 interior model.
+                // A Sitka takes one of the workshop forms; any other species keeps the B10 interior model.
                 var spruce = stem.fallback ? WoodlandSpruce.Create(stem.id, stem.root)
                     : RackSitkaForms.Create(stem.id, stem.root, habitat, crop,
                         item.ContainsKey("sitkaVisualForm") ? Text(item, "sitkaVisualForm") : null, out stem.form);
                 spruce.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
+                AimAtBark(spruce, trunk, stem);
             }
         }
         if (!session.ObserveOnly && stem.living && stem.mark == "" && !stem.buffer) marks.Warm(stem.root);
@@ -308,6 +306,20 @@ internal sealed class RackStand
         if (stems.Count <= 3 || stems.Count % 100 == 0)
             Debug.Log(FormattableString.Invariant($"CCF_RACK_SAMPLE n={stems.Count} {stem.species} position={stem.root.position:F3} height={trunk.height} dbh={trunk.radius * 200} radius={stem.radius}"));
         return stem;
+    }
+
+    // Swept, forked and thin young stems leave the soil pivot's axis, so aim at
+    // (and walk into) the visible trunk rather than a vertical capsule. Straight
+    // models have no RackBroadleafStem and keep the capsule.
+    bool AimAtBark(WoodlandSpruce tree, Collider capsule, Stem stem)
+    {
+        var shape = tree.GetComponent<RackBroadleafStem>();
+        var bark = shape ? shape.TrunkCollider() : null;
+        if (!bark) return false;
+        stems.Remove(capsule);
+        Object.Destroy(capsule);
+        stems.Add(bark, stem);
+        return true;
     }
 
     static void Broadleaf(Stem stem, GameObject prefab)

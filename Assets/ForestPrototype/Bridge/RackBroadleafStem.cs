@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-// Display only. Where the visible trunk of an oak or beech variant stands.
+// Display only. Where the visible trunk of an oak, beech or defective Sitka stands.
 // Swept and forked stems leave the soil pivot's axis, and thin young stems
 // leave it by more than their own width, so a vertical capsule cannot follow
 // them. The tree is aimed at and walked into through a collider made from its

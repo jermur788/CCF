@@ -1,0 +1,282 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using Object = UnityEngine.Object;
+using Site = RackUndergrowthSites.Site;
+using Trunk = RackUndergrowthSites.Trunk;
+using Cut = RackUndergrowthSites.Cut;
+
+// Scenery rules for the rack walk: which Sitka model stands where, and where
+// the gap plants and floor pieces may grow. Uses the shipped relief and models.
+public sealed class RackUndergrowthTests
+{
+    static readonly Rect Area = new(0, 0, 48, 44);
+    const float RackX = 19.5f;
+    GameObject ground;
+
+    [SetUp] public void Open() => ground = new GameObject("test floor");
+    [TearDown] public void Close() => Object.DestroyImmediate(ground);
+
+    // A plantation with one worn rack. Optionally thin a patch beside the rack.
+    static (List<Trunk> trunks, List<Cut> cuts) Stand(bool thinned, float yearsSinceFelling = 4)
+    {
+        var random = new System.Random(20);
+        var trunks = new List<Trunk>();
+        var cuts = new List<Cut>();
+        for (float x = 1.6f; x < 47; x += 3)
+        for (float z = 1.6f; z < 43; z += 2.75f)
+        {
+            if (Mathf.Abs(x - RackX) < 1.6f) continue;
+            var p = new Vector3(x + .7f * ((float)random.NextDouble() - .5f), 0, z + .7f * ((float)random.NextDouble() - .5f));
+            if (thinned && p.x > 9 && p.x < 24 && p.z > 13 && p.z < 33) cuts.Add(new Cut(p, 32, yearsSinceFelling));
+            else trunks.Add(new Trunk(p, 32, 2.65f, true, true));
+        }
+        return (trunks, cuts);
+    }
+
+    RackRelief Relief(List<Trunk> trunks)
+    {
+        ground.transform.position = new Vector3(Area.center.x, -.5f, Area.center.y);
+        ground.transform.localScale = new Vector3(Area.width, 1, Area.height);
+        var floor = Resources.Load<GameObject>("Woodland/ForestFloor").GetComponent<WoodlandFloor>();
+        return new RackRelief(ground.transform, trunks.Select(t => (t.position, t.dbh)).ToList(), floor.relief);
+    }
+
+    static RackCanopy Canopy(List<Trunk> trunks) =>
+        new(Area, trunks.Where(t => t.living).Select(t => (t.position, t.crown)));
+
+    (List<Site> plants, List<Site> pieces, RackRelief relief, RackCanopy canopy) Grow(bool thinned, float years = 4, string id = "MA-A")
+    {
+        var (trunks, cuts) = Stand(thinned, years);
+        var relief = Relief(trunks);
+        var canopy = Canopy(trunks);
+        return (RackUndergrowthSites.Understorey(id, Area, relief, canopy, trunks, cuts),
+            RackUndergrowthSites.Pieces(id, Area, relief, trunks, cuts), relief, canopy);
+    }
+
+    [TestCase("Wolf", true, "SitkaDefects/SitkaCoarseWolf")]
+    [TestCase("Forked", true, "SitkaDefects/SitkaLowFork")]
+    [TestCase("ForkedB", true, "SitkaDefects/SitkaLowFork")]
+    [TestCase("CropReleased", true, "SitkaB11/SitkaCropReleased")]
+    [TestCase("Wolf", false, "SitkaB11/SitkaWolf")]
+    [TestCase("Forked", false, "SitkaB11/SitkaForked")]
+    [TestCase("ForkedB", false, "SitkaB11/SitkaForkedB")]
+    public void OnlyAnEngineAssessmentShowsADefectModel(string form, bool fromEngine, string expected)
+    {
+        Assert.That(RackSitkaForms.Model(form, fromEngine), Is.EqualTo(expected));
+        Assert.That(Resources.Load<GameObject>(expected).GetComponent<WoodlandSpruce>().parts, Has.Length.EqualTo(2));
+    }
+
+    [TestCase("R2-13", "Wolf", true, false, "CoarseWolf")]
+    [TestCase("R2-13", "ForkedB", false, true, "LowFork")]
+    [TestCase("R1-93", null, false, false, "CropReleased")]
+    [TestCase("R1-122", null, false, false, "Wolf")]
+    [TestCase("R1-99", "CropInterior", false, false, "CropInterior")]
+    public void PlantedSitkaFollowsTheEngineFlag(string id, string supplied, bool habitat, bool crop, string expected)
+    {
+        var tree = RackSitkaForms.Create(id, ground.transform, habitat, crop, supplied, out string form);
+        Assert.That(form, Is.EqualTo(expected));
+        Assert.That(tree.name, Does.StartWith("Sitka" + expected));
+        // Only the leaning and stubbed models need aiming at their own bark.
+        Assert.That(tree.GetComponent<RackBroadleafStem>() != null, Is.EqualTo(expected is "CoarseWolf" or "LowFork"));
+    }
+
+    [Test]
+    public void ClosedCanopyStaysBareAndAThinnedGapFills()
+    {
+        var closed = Grow(false);
+        Assert.That(closed.plants, Is.Empty);
+        Assert.That(closed.pieces, Is.Not.Empty);
+
+        var open = Grow(true);
+        float gap = 0;
+        for (float x = .25f; x < 48; x += .5f)
+        for (float z = .25f; z < 44; z += .5f)
+            if (open.canopy.Clearance(x, z) > 0 && open.canopy.Light(x, z) > RackUndergrowthSites.GapLight) gap += .25f;
+        Assert.That(gap, Is.GreaterThan(80));
+        Assert.That(open.plants.Count, Is.GreaterThan(gap * .4f));
+        Assert.That(open.plants.Select(p => p.kind).Distinct().Count(), Is.EqualTo(RackUndergrowthSites.Plants));
+        foreach (var plant in open.plants)
+        {
+            Assert.That(open.canopy.Clearance(plant.position.x, plant.position.z), Is.GreaterThanOrEqualTo(RackUndergrowthSites.CrownMargin));
+            Assert.That(open.canopy.Light(plant.position.x, plant.position.z), Is.GreaterThanOrEqualTo(RackUndergrowthSites.EdgeLight));
+        }
+    }
+
+    [Test]
+    public void RackWheelTracksStayClearWithPlantsBesideThem()
+    {
+        var (plants, pieces, relief, _) = Grow(true);
+        Assert.That(relief.Distance(RackX, 22), Is.LessThan(-1), "the fixture has a worn rack");
+        foreach (var site in plants.Concat(pieces))
+            Assert.That(relief.Distance(site.position.x, site.position.z), Is.GreaterThanOrEqualTo(site.Reach));
+        Assert.That(plants.Count(p => relief.Distance(p.position.x, p.position.z) < 1.4f), Is.GreaterThan(5));
+    }
+
+    [Test]
+    public void PlantsKeepClearOfTrunksStumpsAndSaplings()
+    {
+        var (trunks, cuts) = Stand(true);
+        var relief = Relief(trunks);
+        var sapling = new Vector3(14, 0, 22);
+        relief.SaplingBases.Add((sapling, true));
+        var plants = RackUndergrowthSites.Understorey("MA-A", Area, relief, Canopy(trunks), trunks, cuts);
+        Assert.That(plants, Is.Not.Empty);
+        foreach (var plant in plants)
+        {
+            Vector2 p = new(plant.position.x, plant.position.z);
+            Assert.That(trunks.Min(t => (new Vector2(t.position.x, t.position.z) - p).magnitude), Is.GreaterThan(.55f + .7f * plant.Reach));
+            Assert.That(cuts.Min(t => (new Vector2(t.position.x, t.position.z) - p).magnitude), Is.GreaterThan(.45f + .7f * plant.Reach));
+            Assert.That((new Vector2(sapling.x, sapling.z) - p).magnitude, Is.GreaterThan(.3f + .7f * plant.Reach));
+        }
+    }
+
+    [Test]
+    public void TheSameStandAlwaysGrowsTheSamePlants()
+    {
+        var first = Grow(true);
+        var again = Grow(true);
+        Assert.That(RackUndergrowth.Layout(again.plants, again.pieces), Is.EqualTo(RackUndergrowth.Layout(first.plants, first.pieces)));
+        var other = Grow(true, id: "MA-B");
+        Assert.That(RackUndergrowth.Layout(other.plants), Is.Not.EqualTo(RackUndergrowth.Layout(first.plants)));
+        // Fresh cuts carry less, and every plant there also stands in the settled gap.
+        var fresh = Grow(true, 0);
+        Assert.That(fresh.plants.Count, Is.LessThan(first.plants.Count * .5f));
+    }
+
+    [Test]
+    public void UnsentGroundIsNeverTreatedAsAGap()
+    {
+        var canopy = new RackCanopy(new Rect(0, 0, 20, 20), new (Vector3, float)[0]);
+        Assert.That(canopy.Clearance(10, 10), Is.GreaterThan(0));
+        Assert.That(canopy.Clearance(21, 10), Is.LessThan(0));
+        Assert.That(canopy.Light(10, 10), Is.EqualTo(1));
+        Assert.That(canopy.Light(19.75f, 10), Is.LessThan(.65f));
+    }
+
+    [Test]
+    public void EveryFootStaysUnderTheSlopingFloor()
+    {
+        var (plants, pieces, relief, _) = Grow(true);
+        float steepest = 0;
+        foreach (var site in plants.Concat(pieces))
+        {
+            steepest = Mathf.Max(steepest, relief.SteepestSlope(site.position.x, site.position.z, site.Foot));
+            for (int ring = 0; ring <= 6; ring++)
+            for (int i = 0; i < 48; i++)
+            {
+                float angle = i * Mathf.PI / 24, radius = site.Foot * ring / 6;
+                Vector3 foot = site.position + site.rotation * new Vector3(radius * Mathf.Cos(angle), -site.Skirt, radius * Mathf.Sin(angle));
+                Assert.That(foot.y, Is.LessThan(relief.Height(foot.x, foot.z)), site.kind + " at " + site.position);
+            }
+            // Slight burial only: a clump must not sink out of sight in a hollow.
+            Assert.That(relief.Height(site.position.x, site.position.z) - site.position.y, Is.LessThan(.08f), site.kind + " at " + site.position);
+        }
+        Assert.That(steepest, Is.GreaterThan(.2f), "the fixture has real slopes");
+    }
+
+    static (Vector3[] points, int[] indices) Trunk(string name, out WoodlandSpruce tree)
+    {
+        tree = Resources.Load<GameObject>("SitkaDefects/" + name).GetComponent<WoodlandSpruce>();
+        var mesh = tree.transform.Find("Trunk").GetComponent<MeshFilter>().sharedMesh;
+        using var data = MeshUtility.AcquireReadOnlyMeshData(mesh);
+        var points = new Unity.Collections.NativeArray<Vector3>(mesh.vertexCount, Unity.Collections.Allocator.Temp);
+        var indices = new Unity.Collections.NativeArray<int>((int)mesh.GetIndexCount(0), Unity.Collections.Allocator.Temp);
+        data[0].GetVertices(points);
+        data[0].GetIndices(indices, 0);
+        return (points.ToArray(), indices.ToArray());
+    }
+
+    // The same scale and stem fit as WoodlandSpruce.Fit.
+    static (Matrix4x4 matrix, float fit) Fitted(WoodlandSpruce tree, float height, float dbh, float crown)
+    {
+        float tall = height / tree.sourceHeight, wide = crown / tree.sourceRadius;
+        return (Matrix4x4.Scale(new Vector3(wide, tall, wide)), dbh * .01f / tree.stemDiameter.Evaluate(1.3f / tall) / wide);
+    }
+
+    [TestCase("SitkaLowFork", 22f, 34f, 2.6f)]
+    [TestCase("SitkaLowFork", 6f, 9f, 1.2f)]
+    [TestCase("SitkaCoarseWolf", 21f, 40f, 3.2f)]
+    [TestCase("SitkaCoarseWolf", 6f, 10f, 1.4f)]
+    public void DefectiveTreesStandInTheReliefOnEverySide(string name, float height, float dbh, float crown)
+    {
+        var (points, _) = Trunk(name, out var tree);
+        var rim = points.Where(p => p.y < 0).ToArray();
+        Assert.That(points.Min(p => p.y), Is.EqualTo(-.018f).Within(.0005f), "delivered burial");
+        Assert.That(rim.Length, Is.GreaterThan(12));
+        var (matrix, fit) = Fitted(tree, height, dbh, crown);
+        var trunks = Stand(true).trunks.Select(t => new Trunk(t.position, dbh, crown, true, true)).ToList();
+        var relief = Relief(trunks);
+        foreach (var trunk in trunks)
+        foreach (var p in rim)
+        {
+            Vector3 foot = trunk.position + matrix.MultiplyPoint3x4(RackPaintMarks.FitStem(p, fit));
+            // The stem keeps the height Management sent. The floor rises to meet it.
+            Assert.That(relief.Height(foot.x, foot.z) - foot.y, Is.GreaterThan(.014f), name + " at " + foot);
+        }
+    }
+
+    [TestCase(22f, 34f, 2.6f)]
+    [TestCase(17f, 25f, 2f)]
+    [TestCase(9f, 14f, 1.6f)]
+    [TestCase(4f, 7f, 1f)]
+    [TestCase(1f, 2f, .4f)]
+    public void ForkedStrokesStayWholeOnTheButtBelowTheCrotch(float height, float dbh, float crown)
+    {
+        var bark = new RackPaintMarks.Bark(Trunk("SitkaLowFork", out var tree), true);
+        Assert.That(bark.leg, Is.Not.Null);
+        Assert.That(bark.indices.Min(i => bark.points[i].y), Is.LessThan(0), "the butt stands in the soil");
+        Assert.That(bark.indices.Max(i => bark.points[i].y), Is.LessThan(2.3f), "the leaders are not the butt");
+        var (matrix, fit) = Fitted(tree, height, dbh, crown);
+        float crotch = RackPaintMarks.Crotch(bark, i => matrix.MultiplyPoint3x4(RackPaintMarks.FitStem(bark.points[i], fit)));
+        Assert.That(crotch, Is.EqualTo(2.1f * height / tree.sourceHeight).Within(.16f * height / tree.sourceHeight + .006f));
+        foreach (float wanted in new[] { 1.5f, 2f })
+        {
+            var stroke = RackPaintMarks.Patch(bark, matrix, fit, wanted, 4, true, out string unfit);
+            if (height < 2) { Assert.That(stroke, Is.Null); Assert.That(unfit, Is.Not.Empty); continue; }
+            Assert.That(stroke, Is.Not.Null, unfit);
+            // Pigment covers the middle of its tile: v runs 0 to 1 over the stroke.
+            var painted = stroke.vertices.Zip(stroke.uv, (p, uv) => (p.y, uv.y)).ToArray();
+            float middle = painted.Where(p => p.Item2 > .2f && p.Item2 < .8f).DefaultIfEmpty((painted.Average(p => p.Item1), .5f)).Average(p => p.Item1);
+            Assert.That(middle, Is.LessThan(crotch));
+            Assert.That(middle, Is.GreaterThan(0));
+            Object.DestroyImmediate(stroke);
+        }
+    }
+
+    [Test]
+    public void WolfPaintIgnoresTheStubs()
+    {
+        var bark = new RackPaintMarks.Bark(Trunk("SitkaCoarseWolf", out _), true);
+        Assert.That(bark.leg, Is.Null);
+        Assert.That(bark.indices.Max(i => bark.points[i].y), Is.GreaterThan(20));
+        // Every loose stub reaches well outside the bole at marking height.
+        Assert.That(bark.indices.Where(i => bark.points[i].y > 1.2f && bark.points[i].y < 3)
+            .Max(i => new Vector2(bark.points[i].x, bark.points[i].z).magnitude), Is.LessThan(.5f));
+    }
+
+    [Test]
+    public void SceneryIsMatteInstancedAndHasNothingToAimAt()
+    {
+        var view = Resources.Load<GameObject>("Woodland/RackUndergrowth").GetComponent<RackUndergrowth>();
+        Assert.That(view.GetComponentsInChildren<Collider>(true), Is.Empty);
+        Assert.That(view.meshes, Has.Length.EqualTo(RackUndergrowthSites.Kinds));
+        // Low enough to see bases rings over and well under the 1.5 m paint.
+        foreach (var mesh in view.meshes.Take(RackUndergrowthSites.Plants)) Assert.That(mesh.bounds.max.y * 1.26f, Is.LessThan(.8f));
+        var trees = new[] { "SitkaLowFork", "SitkaCoarseWolf" }.SelectMany(n => Resources.Load<GameObject>("SitkaDefects/" + n)
+            .GetComponentsInChildren<Renderer>()).SelectMany(r => r.sharedMaterials);
+        foreach (var material in trees.Concat(new[] { view.stems, view.leaves }).Distinct())
+        {
+            Assert.That(material.enableInstancing, Is.True, material.name);
+            Assert.That(1 - material.GetFloat("_Smoothness"), Is.InRange(.85f, .96f), material.name);
+            if (material.name is not ("UndergrowthLeaves" or "SitkaDefectFoliage")) continue;
+            Assert.That(material.IsKeywordEnabled("_ALPHATEST_ON"), Is.True);
+            Assert.That(material.GetFloat("_Cull"), Is.Zero, "two-sided");
+        }
+        Assert.That(view.pieces.enableInstancing, Is.True);
+        Assert.That(view.pieces.GetFloat("_SmoothnessTextureChannel"), Is.Zero, "matte map in the metallic alpha");
+    }
+}

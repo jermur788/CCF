@@ -49,13 +49,25 @@ internal static class RackSitkaForms
         return "CropInterior";
     }
 
+    // The engine sends Wolf only for a tree it assessed as coarse branched, and
+    // Forked or ForkedB only for a forked stem. Those take the two defect
+    // models, whose fault reads from the ground. A form guessed from the ID (an
+    // older snapshot) says nothing about defects, so it keeps its B11 model.
+    internal static string Model(string form, bool fromEngine)
+    {
+        if (fromEngine && form == "Wolf") return "SitkaDefects/SitkaCoarseWolf";
+        if (fromEngine && form is ("Forked" or "ForkedB")) return "SitkaDefects/SitkaLowFork";
+        return "SitkaB11/Sitka" + form;
+    }
+
     public static WoodlandSpruce Create(string id, Transform parent, bool habitatTree, bool cropTree, string visualForm, out string form)
     {
-        form = Pick(id, habitatTree, cropTree, visualForm);
-        if (!prefabs.TryGetValue(form, out WoodlandSpruce prefab))
+        string model = Model(Pick(id, habitatTree, cropTree, visualForm), visualForm != null);
+        form = model.Substring(model.LastIndexOf('/') + "/Sitka".Length);
+        if (!prefabs.TryGetValue(model, out WoodlandSpruce prefab))
         {
-            prefab = Resources.Load<GameObject>("SitkaB11/Sitka" + form).GetComponent<WoodlandSpruce>();
-            prefabs.Add(form, prefab);
+            prefab = Resources.Load<GameObject>(model).GetComponent<WoodlandSpruce>();
+            prefabs.Add(model, prefab);
         }
         var instance = Object.Instantiate(prefab, parent, false);
         // The same per-tree yaw as the B10 interior model.

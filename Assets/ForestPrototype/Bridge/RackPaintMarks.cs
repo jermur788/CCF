@@ -92,7 +92,7 @@ internal sealed class RackPaintMarks
     // The highest band centre whose whole stroke stays clear under the lowest leaf.
     internal static float BelowLeaves(float lowestLeaf) => lowestLeaf - PatchHeight / 2 - Clearance;
 
-    // Height of the lowest oak or beech workshop leaf, in the space of `space`;
+    // Height of the lowest leaf of an oak, beech or defective Sitka model, in the space of `space`;
     // infinity for any other tree. Imported submesh bounds survive without a
     // CPU copy of the mesh. The models only turn about Y, so height alone carries over.
     internal static float LowestLeaf(Transform space, Transform tree)
@@ -107,7 +107,7 @@ internal sealed class RackPaintMarks
             var toSpace = space.worldToLocalMatrix * filter.transform.localToWorldMatrix;
             for (int i = 0; i < materials.Length && i < mesh.subMeshCount; i++)
             {
-                if (!materials[i] || materials[i].name is not ("SessileOakP5Foliage" or "BeechP5Foliage")) continue;
+                if (!materials[i] || materials[i].name is not ("SessileOakP5Foliage" or "BeechP5Foliage" or "SitkaDefectFoliage")) continue;
                 var bounds = mesh.GetSubMesh(i).bounds;
                 if (bounds.size == Vector3.zero) bounds = mesh.bounds;
                 lowest = Mathf.Min(lowest, toSpace.MultiplyPoint3x4(new Vector3(0, bounds.min.y, 0)).y);
@@ -124,8 +124,11 @@ internal sealed class RackPaintMarks
     // A forked model's second leg is a separate piece too (leg, else null).
     // Unlike limbs, twigs and root flares it is a co-leader: at least half as
     // long as the main piece and ending within 15% of that length of its top.
-    // Of the workshop models only the forked oak, the forked beech and the
+    // Of the broadleaf models only the forked oak, the forked beech and the
     // rot-fungi beech (built on the forked beech) have one.
+    // The low-forked Sitka is built the other way round: a short butt stands in
+    // the soil and both long leaders start inside its top. There the butt is
+    // the main piece and the two leaders together are the leg.
     internal static (int[] main, int[] leg) Pieces(Vector3[] points, int[] indices)
     {
         var parent = new int[points.Length];
@@ -183,24 +186,37 @@ internal sealed class RackPaintMarks
             if (piece != trunk && high[piece] - low[piece] >= length / 2 &&
                 Mathf.Abs(high[piece] - high[trunk]) <= .15f * length)
                 leg = piece;
-        var main = System.Array.FindAll(indices, i => Root(i) == trunk);
-        return (main, leg < 0 ? null : System.Array.FindAll(indices, i => Root(i) == leg));
+        float soil = float.PositiveInfinity;
+        foreach (float y in low.Values) soil = Mathf.Min(soil, y);
+        int butt = trunk;
+        if (low[trunk] > soil + .5f)
+        {
+            butt = -1;
+            foreach (int piece in low.Keys)
+                if (low[piece] < soil + .1f && (butt < 0 || size[piece] > size[butt])) butt = piece;
+        }
+        var main = System.Array.FindAll(indices, i => Root(i) == butt);
+        var legs = System.Array.FindAll(indices, i => Root(i) == leg || butt != trunk && Root(i) == trunk);
+        return (main, legs.Length == 0 ? null : legs);
     }
 
     // Each shared bark surface is read once, on first use.
-    sealed class Bark
+    internal sealed class Bark
     {
         public readonly Vector3[] points;
         public readonly int[] indices;
-        // A forked trunk's second leg, else null.
+        // A forked trunk's second leg (or both leaders over a short butt), else null.
         public readonly int[] leg;
-        public readonly bool broadleaf;
+        // The trunk model holds loose pieces beside the stem itself.
+        public readonly bool pieced;
 
-        public Bark(Mesh mesh, int part, bool broadleaf)
+        public Bark(Mesh mesh, int part, bool pieced) : this(Read(mesh, part), pieced) { }
+
+        internal Bark((Vector3[] points, int[] indices) surface, bool pieced)
         {
-            (points, indices) = Read(mesh, part);
-            this.broadleaf = broadleaf;
-            if (broadleaf) (indices, leg) = Pieces(points, indices);
+            (points, indices) = surface;
+            this.pieced = pieced;
+            if (pieced) (indices, leg) = Pieces(points, indices);
         }
     }
 
@@ -249,11 +265,11 @@ internal sealed class RackPaintMarks
     {
         bool triangle = mark == "HabitatTree";
         // Source heights from Irish CCF practice: Crop and Fell at about 2 m,
-        // Habitat at about 1.5 m. Deliberate display deviation for small oak and
-        // beech only: where the tree's own leaves hang lower, drop the stroke to
+        // Habitat at about 1.5 m. Deliberate display deviation for small oak,
+        // beech and defective Sitka only: where the tree's own leaves hang lower, drop the stroke to
         // clear bark under them (never below the readable 0.9 m). Patch also keeps
-        // the stroke under a fork. Taller trees, Sitka and other models keep the
-        // source heights.
+        // the stroke under a fork. Taller trees and other models keep the source
+        // heights.
         float height = triangle ? 1.5f : 2f;
         float leaves = LowestLeaf(root, root);
         if (float.IsFinite(leaves)) height = Mathf.Min(height, Mathf.Max(BelowLeaves(leaves), ReadableMark));
@@ -273,7 +289,7 @@ internal sealed class RackPaintMarks
             var key = (filter.sharedMesh, part);
             if (!surfaces.TryGetValue(key, out var bark))
                 surfaces.Add(key, bark = new Bark(filter.sharedMesh, part, materials[part].name is
-                    "BeechBark" or "OakBark" or "SessileOakP5Bark" or "BeechP5Bark"));
+                    "BeechBark" or "OakBark" or "SessileOakP5Bark" or "BeechP5Bark" or "SitkaDefectBark"));
             if (!paint) continue;
             var style = new MaterialPropertyBlock();
             wood.GetPropertyBlock(style);
@@ -321,7 +337,7 @@ internal sealed class RackPaintMarks
     // below where it breaks the bark. The stem fit changes the girth, so this
     // is found per tree. Sweep up the leg in 5 cm steps, then return the
     // highest 5 mm step below the first sighting where the leg is still hidden.
-    static float Crotch(Bark bark, Func<int, Vector3> fitted)
+    internal static float Crotch(Bark bark, Func<int, Vector3> fitted)
     {
         var leg = new Vector3[bark.leg.Length];
         float low = float.PositiveInfinity, high = float.NegativeInfinity;
@@ -364,7 +380,8 @@ internal sealed class RackPaintMarks
                 edges.Add((a, b));
                 centre += a + b;
             }
-        if (edges.Count == 0) return false;
+        // Above the top of a short butt there is only the leg.
+        if (edges.Count == 0) return System.Array.Exists(leg, p => p.y > y);
         centre /= 2 * edges.Count;
 
         bool Outside(Vector2 point)
@@ -412,7 +429,7 @@ internal sealed class RackPaintMarks
         return new Vector2(hit.x, hit.z);
     }
 
-    static Mesh Patch(Bark bark, Matrix4x4 toStem, float fit, float height, int repeats, bool slash, out string unfit)
+    internal static Mesh Patch(Bark bark, Matrix4x4 toStem, float fit, float height, int repeats, bool slash, out string unfit)
     {
         unfit = "No trunk surface at marking height.";
         // Fit the stem as the shader does, then apply the model's yaw and scale.
@@ -496,7 +513,7 @@ internal sealed class RackPaintMarks
             Vector3 normal = Vector3.Cross((b - a) * 100, (c - a) * 100).normalized;
             // The walls inside an oak cavity face the stem axis. Paint the outer bark only.
             Vector3 outward = (a + b + c) / 3 - centre;
-            if (bark.broadleaf && normal.x * outward.x + normal.z * outward.z < 0) continue;
+            if (bark.pieced && normal.x * outward.x + normal.z * outward.z < 0) continue;
             Add(a, normal);
             Add(b, normal);
             Add(c, normal);

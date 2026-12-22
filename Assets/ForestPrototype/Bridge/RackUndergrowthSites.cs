@@ -1,0 +1,275 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+// Decides where the rack walk's plants and loose floor pieces stand. Display
+// only: nothing here reads or changes growth, regeneration, marks or saves.
+//
+// Everything follows the snapshot's own stems, crowns, stumps and the drawn
+// floor. The rules are artistic, not ecological data: bracken in the brightest
+// middle, bramble in patches, ferns towards the shaded edge, and thinner,
+// smaller growth where the trees were felled only a year or two ago.
+internal static class RackUndergrowthSites
+{
+    internal enum Kind
+    {
+        BrackenRise, BrackenSpread, FernVase, FernFan, BrambleArch,
+        ConeLong, ConeShort, BarkFlakes, NeedleDrift, SitkaTwig, BroadleafFork, SnappedBranchlet,
+        MossBanked, MossDomed, MossTrilobe
+    }
+    internal const int Kinds = 15, Plants = 5;
+
+    // Measured from the delivered models at unit scale, in metres.
+    readonly struct Shape
+    {
+        public readonly float reach;  // Furthest any leaf or tip lies from the pivot.
+        public readonly float foot;   // Radius that must meet the soil.
+        public readonly float skirt;  // Depth of the model below its pivot.
+        public Shape(float reach, float foot, float skirt)
+        {
+            this.reach = reach;
+            this.foot = foot;
+            this.skirt = skirt;
+        }
+    }
+
+    static readonly Shape[] Shapes = {
+        new(.563f, .157f, .0142f), new(.742f, .166f, .0143f), new(.462f, .049f, .0148f),
+        new(.606f, .067f, .0153f), new(.857f, .087f, .0170f),
+        new(.047f, .030f, .011f), new(.035f, .024f, .011f), new(.075f, .055f, .011f), new(.240f, .190f, .012f),
+        new(.200f, .100f, .011f), new(.205f, .100f, .011f), new(.170f, .090f, .011f),
+        new(.300f, .240f, .012f), new(.200f, .180f, .012f), new(.215f, .190f, .012f)
+    };
+
+    internal readonly struct Site
+    {
+        public readonly Kind kind;
+        public readonly Vector3 position;
+        public readonly Quaternion rotation;
+        public readonly float scale;
+        public readonly Vector4 style;  // Spruce shader: stem fit, light, bark offset, warmth.
+        public float Reach => Shapes[(int)kind].reach * scale;
+        public float Foot => Shapes[(int)kind].foot * scale;
+        public float Skirt => Shapes[(int)kind].skirt * scale;
+        public Matrix4x4 Matrix => Matrix4x4.TRS(position, rotation, Vector3.one * scale);
+
+        public Site(Kind kind, Vector3 position, Quaternion rotation, float scale, Vector4 style)
+        {
+            this.kind = kind;
+            this.position = position;
+            this.rotation = rotation;
+            this.scale = scale;
+            this.style = style;
+        }
+    }
+
+    internal readonly struct Trunk
+    {
+        public readonly Vector3 position;
+        public readonly float dbh, crown;
+        public readonly bool living, sitka;
+        public Trunk(Vector3 position, float dbh, float crown, bool living, bool sitka)
+        {
+            this.position = position;
+            this.dbh = dbh;
+            this.crown = crown;
+            this.living = living;
+            this.sitka = sitka;
+        }
+    }
+
+    internal readonly struct Cut
+    {
+        public readonly Vector3 position;
+        public readonly float dbh, years;  // Years since felling.
+        public Cut(Vector3 position, float dbh, float years)
+        {
+            this.position = position;
+            this.dbh = dbh;
+            this.years = years;
+        }
+    }
+
+    // Least open canopy that shows any plants, in a gap and beside a worn rack.
+    internal const float GapLight = .26f, EdgeLight = .16f;
+    // Keep the pivot of every plant out from under the crowns.
+    internal const float CrownMargin = .15f;
+    const float RackEdge = 1.4f;
+    const float BankClear = 1.5f;  // The banks reach 1.08 m in from the boundary.
+    const float CellM = .9f, PieceCellM = 1.2f;
+    // Keep this much of every base under the drawn floor.
+    internal const float Cover = .004f;
+
+    // One reproducible stream per cell. The seed is the stand and cell, so a
+    // plant keeps its place in every walk and every year it has light.
+    struct Dice
+    {
+        uint state;
+        public Dice(string cell) => state = WoodlandSpruce.Variation(cell) | 1u;
+        public float Next()
+        {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            return (state >> 8) / 16777216f;
+        }
+    }
+
+    public static List<Site> Understorey(string stand, Rect area, RackRelief relief, RackCanopy canopy,
+        List<Trunk> trunks, List<Cut> cuts)
+    {
+        var sites = new List<Site>();
+        foreach (var (cell, x0, z0) in Cells(area, CellM))
+        {
+            var dice = new Dice($"{stand}/plant/{cell}");
+            float x = x0 + dice.Next() * CellM, z = z0 + dice.Next() * CellM;
+            float roll = dice.Next(), pick = dice.Next(), size = dice.Next(), yaw = dice.Next() * 360, tone = dice.Next();
+            if (canopy.Clearance(x, z) < CrownMargin) continue;
+            float light = canopy.Light(x, z), track = relief.Distance(x, z);
+            float least = track < RackEdge ? EdgeLight : GapLight;
+            if (light < least) continue;
+
+            float vigour = Mathf.InverseLerp(least, .8f, light);
+            float settled = Settled(x, z, cuts);
+            // Broad drifts, so species gather in patches instead of salt and pepper.
+            float patch = Mathf.PerlinNoise(211 + x * .21f, 97 + z * .21f);
+            float thick = Mathf.PerlinNoise(43 + x * .37f, 151 + z * .37f);
+            if (roll > Mathf.Lerp(.42f, .95f, vigour) * (.45f + thick) * settled) continue;
+
+            Kind kind;
+            if (vigour < .3f) kind = pick < .5f ? Kind.FernVase : Kind.FernFan;
+            else if (patch > .53f) kind = pick < .18f ? Kind.FernFan : pick < .60f ? Kind.BrackenRise : Kind.BrackenSpread;
+            else if (patch < .41f) kind = pick < .72f ? Kind.BrambleArch : Kind.FernFan;
+            else kind = pick < .34f ? Kind.FernVase : pick < .70f ? Kind.FernFan : pick < .88f ? Kind.BrackenSpread : Kind.BrambleArch;
+
+            float scale = Mathf.Lerp(.74f, 1.12f, vigour) * Mathf.Lerp(.85f, 1.12f, size) * Mathf.Lerp(.7f, 1, settled);
+            float reach = Shapes[(int)kind].reach * scale;
+            // No frond may hang over the worn strip, crowd a base ring or hide a sapling.
+            if (track < reach || !Inside(area, x, z, BankClear + reach) ||
+                !Clear(x, z, .75f * reach, .4f, trunks, cuts, relief)) continue;
+            var style = new Vector4(1, Mathf.Lerp(.84f, 1.08f, tone), 0, Mathf.Lerp(-.03f, .07f, dice.Next()));
+            sites.Add(Seat(relief, kind, x, z, yaw, scale, .5f, style));
+        }
+        return sites;
+    }
+
+    // Loose pieces join the clustered litter and cushions already on the floor.
+    // They keep off root flares, stump collars and the worn strip.
+    public static List<Site> Pieces(string stand, Rect area, RackRelief relief, List<Trunk> trunks, List<Cut> cuts)
+    {
+        var sites = new List<Site>();
+        foreach (var (cell, x0, z0) in Cells(area, PieceCellM))
+        {
+            var dice = new Dice($"{stand}/floor/{cell}");
+            float x = x0 + dice.Next() * PieceCellM, z = z0 + dice.Next() * PieceCellM;
+            float roll = dice.Next(), pick = dice.Next();
+            float shelter = relief.Shelter(x, z);
+            Trunk? near = Nearest(x, z, trunks);
+            if (near == null || roll > .30f + .45f * shelter) continue;
+            bool sitka = near.Value.sitka;
+
+            Kind kind;
+            int count = 1;
+            if (pick < .22f && shelter > .3f) kind = Kind.MossBanked + (int)(dice.Next() * 2.99f);
+            else if (pick < .42f)
+            {
+                kind = sitka ? Kind.ConeLong : Kind.BroadleafFork;
+                if (sitka) count = 1 + (int)(dice.Next() * 2.99f);
+            }
+            else if (pick < .60f) kind = sitka ? Kind.SitkaTwig : Kind.BroadleafFork;
+            else if (pick < .78f) kind = Kind.SnappedBranchlet;
+            else if (pick < .93f || !sitka) kind = Kind.BarkFlakes;
+            else kind = Kind.NeedleDrift;
+
+            for (int i = 0; i < count; i++)
+            {
+                float px = x, pz = z;
+                if (i > 0)
+                {
+                    px += (dice.Next() - .5f) * .7f;
+                    pz += (dice.Next() - .5f) * .7f;
+                }
+                var piece = kind == Kind.ConeLong && dice.Next() < .5f ? Kind.ConeShort : kind;
+                float scale = Mathf.Lerp(.82f, 1.15f, dice.Next()), yaw = 360 * dice.Next();
+                float reach = Shapes[(int)piece].reach * scale;
+                var style = new Vector4(1, 1, 0, 0);
+                if (relief.Distance(px, pz) < reach || !Inside(area, px, pz, BankClear + reach) ||
+                    !Clear(px, pz, reach, .22f, trunks, cuts, relief)) continue;
+                sites.Add(Seat(relief, piece, px, pz, yaw, scale, 1, style));
+            }
+        }
+        return sites;
+    }
+
+    static IEnumerable<(string cell, float x, float z)> Cells(Rect area, float size)
+    {
+        // Number cells from the stand's datum, not from this walk's own edge.
+        int left = Mathf.FloorToInt(area.xMin / size), right = Mathf.CeilToInt(area.xMax / size);
+        int bottom = Mathf.FloorToInt(area.yMin / size), top = Mathf.CeilToInt(area.yMax / size);
+        for (int row = bottom; row < top; row++)
+        for (int col = left; col < right; col++)
+            yield return (FormattableString.Invariant($"{col}/{row}"), col * size, row * size);
+    }
+
+    static bool Inside(Rect area, float x, float z, float margin) =>
+        x > area.xMin + margin && x < area.xMax - margin && z > area.yMin + margin && z < area.yMax - margin;
+
+    static float Flat(Vector3 p, float x, float z) => new Vector2(p.x - x, p.z - z).magnitude;
+
+    static bool Clear(float x, float z, float reach, float gap, List<Trunk> trunks, List<Cut> cuts, RackRelief relief)
+    {
+        // A root flare spreads to roughly one and a half times breast height girth.
+        foreach (var trunk in trunks)
+            if (Flat(trunk.position, x, z) < trunk.dbh * .0075f + gap + reach) return false;
+        foreach (var cut in cuts)
+            if (Flat(cut.position, x, z) < cut.dbh * .0125f + .1f + reach) return false;
+        foreach (var (position, _) in relief.SaplingBases)
+            if (Flat(position, x, z) < .3f + reach) return false;
+        return true;
+    }
+
+    // How far plants have filled the ground the latest nearby felling opened.
+    static float Settled(float x, float z, List<Cut> cuts)
+    {
+        float years = float.PositiveInfinity;
+        foreach (var cut in cuts)
+            if (Flat(cut.position, x, z) < 2.5f) years = Mathf.Min(years, cut.years);
+        return Mathf.Clamp01((years + .5f) / 4);
+    }
+
+    static Trunk? Nearest(float x, float z, List<Trunk> trunks)
+    {
+        Trunk? nearest = null;
+        float best = 4;
+        foreach (var trunk in trunks)
+        {
+            float distance = Flat(trunk.position, x, z);
+            if (distance >= best) continue;
+            best = distance;
+            nearest = trunk;
+        }
+        return nearest;
+    }
+
+    // Lean the piece with the ground, then sink it until its whole foot is
+    // under the drawn triangles, even where they fall away on one side.
+    internal static Site Seat(RackRelief relief, Kind kind, float x, float z, float yaw, float scale, float lean, Vector4 style)
+    {
+        var shape = Shapes[(int)kind];
+        float foot = shape.foot * scale, span = Mathf.Max(foot, .1f);
+        float dx = lean * (relief.Height(x + span, z) - relief.Height(x - span, z)) / (2 * span);
+        float dz = lean * (relief.Height(x, z + span) - relief.Height(x, z - span)) / (2 * span);
+        var up = new Vector3(-dx, 1, -dz).normalized;
+        float centre = relief.Height(x, z), drop = 0;
+        for (int ring = 1; ring <= 3; ring++)
+        for (int i = 0; i < 16; i++)
+        {
+            float angle = i * Mathf.PI / 8, radius = foot * ring / 3;
+            float ox = radius * Mathf.Cos(angle), oz = radius * Mathf.Sin(angle);
+            drop = Mathf.Max(drop, centre + dx * ox + dz * oz - relief.Height(x + ox, z + oz));
+        }
+        float sink = Mathf.Max(0, drop + Cover - shape.skirt * scale * up.y);
+        return new Site(kind, new Vector3(x, centre - sink, z),
+            Quaternion.FromToRotation(Vector3.up, up) * Quaternion.Euler(0, yaw, 0), scale, style);
+    }
+}
