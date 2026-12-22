@@ -147,9 +147,10 @@ internal static class RackUndergrowthSites
             // No frond may hang over the worn strip, crowd a base ring or hide a sapling.
             if (track < reach || !Inside(area, x, z, BankClear + reach) ||
                 !Clear(x, z, .75f * reach, .4f, trunks, cuts, relief)) continue;
-            // Ferns are bluer than bracken in the atlas. Warm them to a damp forest green.
-            float warmth = Mathf.Lerp(-.02f, .08f, dice.Next()) + (kind is Kind.FernVase or Kind.FernFan ? .16f : 0);
-            var style = new Vector4(1, Mathf.Lerp(.82f, 1.06f, tone), 0, warmth);
+            // Ferns are bluer than bracken in the atlas. Warm and darken them to a damp forest green.
+            bool fern = kind is Kind.FernVase or Kind.FernFan;
+            float warmth = Mathf.Lerp(-.02f, .08f, dice.Next()) + (fern ? .18f : 0);
+            var style = new Vector4(1, Mathf.Lerp(.82f, 1.06f, tone) * (fern ? .84f : 1), 0, warmth);
             sites.Add(Seat(relief, kind, x, z, yaw, scale, .5f, style));
         }
         return sites;
