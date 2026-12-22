@@ -2,7 +2,7 @@
 import { announce, currentFence, readOnlyPost, run } from '../api.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { svg, actionIcon, approvePlanLabel, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, unknownRackChoices, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -603,11 +603,20 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
         !et.ids.length || !(p.proposedCropTreeCount || p.proposedHabitatTreeCount || p.proposedRemovalCount) ||
         (state.view.approved && p.proposedRemovalCount)) return;
     const body = { fence: p.fence, sourceRackId: et.sourceRackId, targetRackIds: et.ids, previewKey: p.previewKey };
-    return run('api/multi/extend-treatment/accept', body, 'Apply marks and stage removals', () => {
+    const send = () => run('api/multi/extend-treatment/accept', body, 'Apply marks and stage removals', () => {
       if (state.extendTreatment === et) showPane('plan');
       announce('Applied ' + p.proposedCropTreeCount + ' Crop and ' + p.proposedHabitatTreeCount + ' Habitat marks. ' +
         p.proposedRemovalCount + ' removals pending. No trees cut.');
     }, 'plan-heading');
+    // Repair round 3 (R3-1): a removal that puts a staged rack's tree back whose earlier felling destination the save did not
+    // keep is asked for first (commands.js askRackChoice); the server applies the confirmed one inside the same accept.
+    const unknown = unknownRackChoices(p.targets.flatMap((t) => t.removals.map((r) => ({ areaId: t.rackId, treeId: r.treeId }))));
+    if (unknown.length === 0) return send();
+    return hooks.askRackChoice(unknown, 'Apply with this choice').then((chosen) => {
+      if (!chosen || state.extendTreatment !== et || et.key !== rootKey() || state.busy || blocked()) return;
+      body.rackDispositions = unknown.map((i) => ({ areaId: i.areaId, treeId: i.treeId, disposition: chosen[i.areaId + '|' + i.treeId] }));
+      return send();
+    });
   }
 
   function snapshot(id) {

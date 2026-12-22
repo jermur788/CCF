@@ -181,13 +181,14 @@ function stagedNote(racks) {
     if (back > 0) {
       note.append(el('p', { class: 'rack-cut-actions' }, el('button', { type: 'button', id: 'rack-cut-put-back', class: 'secondary small',
         'data-rack-cut-put-back': String(back) }, back === 1 ? 'Put the removed tree back' : 'Put the ' + back + ' removed trees back')));
-      // Said before the click: a tree whose earlier felling choice the server does not know (after a load or a restart) comes
-      // back as Sell & Extract; the others come back with the choice they had.
+      // Said before the click: a tree whose earlier felling choice the server does not know (after a load or a restart) is
+      // given the choice the player confirms in the question Put back opens (commands.js askRackChoice); the others come back
+      // with the choice they had.
       const unknown = staged.returnableTrees.filter((t) => !t.knownDisposition).length;
       note.append(el('p', { class: 'small-note', 'data-rack-cut-put-back-choices': String(unknown) }, unknown === 0
         ? (back === 1 ? 'It comes back with the felling choice it had.' : 'They come back with the felling choices they had.')
-        : (unknown === back ? (back === 1 ? 'It comes back' : 'They come back') : unknown + ' of them come back') +
-          ' as Sell & Extract: their earlier felling choice is not known here (saves do not keep it). You can change it in the Work Plan afterwards.'));
+        : (unknown === back ? (back === 1 ? 'Its earlier felling choice was' : 'Their earlier felling choices were') : unknown + ' of their earlier felling choices were') +
+          ' not kept by the save, so you choose ' + (unknown === 1 ? 'it' : 'them') + ' before anything is put back.'));
     }
     // Only trees the server reports as now kept as a Crop or Habitat Tree are named as kept.
     const held = Array.isArray(staged.heldTrees) ? staged.heldTrees : [];
@@ -195,7 +196,9 @@ function stagedNote(racks) {
       note.append(el('p', { class: 'small-note', 'data-rack-cut-held': String(held.length) }, held.map((t) => treeLabel(t.treeId) + ' is now kept as a ' +
         (t.mark === 'HabitatTree' ? 'Habitat Tree' : 'Crop Tree')).join('; ') + '. Remove that mark first if you want the whole rack again.'));
     }
-    const other = missing - back - held.length;
+    // While the plan is approved the server reports no returnable or held trees, so nothing is said about why a tree is
+    // missing (review N7): only the server's own lists are put into words.
+    const other = staged.approved ? 0 : missing - back - held.length;
     if (other > 0) {
       note.append(el('p', { class: 'small-note', 'data-rack-cut-other': String(other) }, (other === 1 ? 'One removed tree has' : other + ' removed trees have') +
         ' other work in the Work Plan now, so ' + (other === 1 ? 'it cannot' : 'they cannot') + ' go straight back.'));

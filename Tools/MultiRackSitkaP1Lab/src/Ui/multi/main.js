@@ -6,7 +6,7 @@ import { RACK_MIDPOINT } from './tutorial/checks.js';
 import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
-import { returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, returnRackOrders, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
+import { advanceYearLabel, askRackChoice, returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, returnRackOrders, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
 import { CHOICES_RESET_BY_LOAD_TEXT, askLoad, askRecover, choicesResetByLoad, endChoicesResetByLoad, jsonCall, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
 import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openDemo1Builder, openWoodlandDialog } from './dialogs/woodland.js';
@@ -2729,7 +2729,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     byId('advance-label').textContent = 'Advance Year';
     const advSub = byId('advance-sub');
     if (advSub) {
-      advSub.textContent = ' · ' + (rackCountWord() === 'both racks' ? label('MultiAdvanceYear') : 'Advance one ecological year (all racks)') +
+      advSub.textContent = ' · ' + advanceYearLabel() +
         ' · does not execute work';
     }
     const planEyebrow = byId('plan-card-eyebrow');
@@ -2916,11 +2916,6 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     byId('spot-panel').hidden = mode !== 'spot';
     byId('juvenile-panel').hidden = !showPj;
     byId('tree-panel').hidden = mode !== 'tree' || showPj;
-  }
-
-  function rackCountWord() {
-    const n = allAreas().length;
-    return n === 1 ? 'the rack' : n === 2 ? 'both racks' : 'all racks';
   }
 
   // ---- CCF-2D-FULLSCREEN: quiet alert badge, slim inspector, species hover tag --------------------------------------------
@@ -4633,6 +4628,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
 
   // S0c P4 hook assignments
   hooks.clearCompetition = clearCompetition;
+  hooks.askRackChoice = askRackChoice;
   hooks.competitionTag = competitionTag;
   hooks.experimentBadgeText = experimentBadgeText;
   hooks.fill = fill;

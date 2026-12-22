@@ -297,6 +297,7 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
     announce('Cleared ' + plural(count, 'draft choice', 'draft choices') + ' for ' + ref + '.');
   }
 
+  // options.dispositions: { treeId: destination } confirmed in the rack-choice question (Scenario 2 only).
   // options.fence: the fence the FIRST request carries instead of the shown frame's (the Habitat Tree Fell binds its Fell to
   // the woodland the player confirmed). The result also records replyFence (the fence of the last engine reply's view, ok
   // or refused), replyPayload (that reply itself, for a caller that must inspect the state the engine answered with) and
@@ -326,7 +327,11 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
       const treeId = ids[index];
       const fence = index === 0 && opts.fence ? opts.fence : currentFence();
       result.frameCurrent = false;
-      const outcome = await call('api/multi/pending/add', { fence, areaId, treeId, reason });
+      // options.dispositions[treeId]: the destination the player confirmed for a staged rack's tree whose earlier one the
+      // save did not keep (commands.js askRackChoice); the server accepts it for such a tree only.
+      const body = { fence, areaId, treeId, reason };
+      if (opts.dispositions && opts.dispositions[treeId]) body.disposition = opts.dispositions[treeId];
+      const outcome = await call('api/multi/pending/add', body);
       if (outcome.kind === 'ok') {
         result.confirmed.push(treeId);
         if (state.drafts[areaId] && state.drafts[areaId].ref === ref) {

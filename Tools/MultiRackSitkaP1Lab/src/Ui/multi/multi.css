@@ -2875,3 +2875,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 
 /* Money on: saves do not keep felling choices (dialogs/saves.js). */
 .plan-choices-reset, .save-choices-warning { margin: .35rem 0; font-size: .8rem; }
+
+/* Repair round 3 (R3-1): the felling choice asked for a rack tree whose earlier destination the save did not keep. */
+.rack-choice { margin: .5rem 0; padding: .4rem .7rem; border: 1px solid var(--pending); border-radius: 6px; }
+.rack-choice-option { display: block; padding: .15rem 0; }

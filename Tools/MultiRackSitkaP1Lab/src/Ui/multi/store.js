@@ -143,6 +143,17 @@
   export function isRackOrderReason(reason) {
     return typeof reason === 'string' && ENGINE_RACK_REASON.test(reason);
   }
+  // Repair round 3 (R3-1): the staged extraction rack's trees whose earlier felling destination the server does not know (the
+  // save keeps no destinations, so after a Load every tree taken out before saving is unknown). items: [{ areaId, treeId }];
+  // returns those listed by the server as returnable or held with no knownDisposition. Such a tree is never put back until
+  // the player has chosen or confirmed its destination (commands.js askRackChoice).
+  export function unknownRackChoices(items) {
+    const racks = state.economy && state.economy.extractionRacks;
+    const staged = racks ? racks.staged : null;
+    if (!staged || !Array.isArray(items)) return [];
+    const listed = [].concat(Array.isArray(staged.returnableTrees) ? staged.returnableTrees : [], Array.isArray(staged.heldTrees) ? staged.heldTrees : []);
+    return items.filter((i) => listed.some((t) => t.areaId === i.areaId && t.treeId === i.treeId && !t.knownDisposition));
+  }
   export function isScenarioTwoWoodland() {
     return Boolean(state.view && state.recipe && state.recipe.presetId === SCENARIO_TWO_PRESET_ID);
   }
@@ -1228,6 +1239,7 @@
     walkUnavailable: null,
     renderWalk: null,
     mapReceipt: null,
+    askRackChoice: null, // commands.js askRackChoice, for panels/work-plan.js (Extend Treatment accept)
     afterInspectionExit: null, // UI Redesign Slice 3: main.js returns to the Starting Menu after a survey opened from it
     clearCompetition: null,
     competitionTag: null,

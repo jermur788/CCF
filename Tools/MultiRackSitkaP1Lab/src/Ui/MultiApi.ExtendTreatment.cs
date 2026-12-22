@@ -121,6 +121,19 @@ internal sealed partial class PlayerApi
 
         var session = active.Session;
         var unknownRackTrees = UnknownRackTrees(session);
+        var confirmed = new Dictionary<(string AreaId, string TreeId), FellingDisposition>();
+        try
+        {
+            foreach (var item in request.RackDispositions ?? [])
+            {
+                if (item is null || string.IsNullOrWhiteSpace(item.AreaId) || string.IsNullOrWhiteSpace(item.TreeId) || item.Disposition is null)
+                    return Refuse("UnknownTreeId", "each felling destination needs its area, tree and destination; nothing was added.");
+                confirmed[(item.AreaId, item.TreeId)] = ExactRackDisposition(item.Disposition)!.Value;
+            }
+        }
+        catch (P1Refusal refusal) { return Refuse(refusal.Code, refusal.Message + "; nothing was added."); }
+        if (confirmed.Keys.Any(k => !steps.Any(st => st.Kind == ExtendStepKind.Fell && st.AreaId == k.AreaId && st.TreeId == k.TreeId)))
+            return Refuse("RackOrderNotFromRack", "A felling destination names a tree this proposal does not fell, so nothing was added. Preview again.");
         var done = new List<ExtendStep>();
         MultiAreaCommandResult? last = null;
         try
@@ -133,7 +146,8 @@ internal sealed partial class PlayerApi
                     ExtendStepKind.Crop => session.MarkCrop(fence, step.AreaId, step.TreeId),
                     ExtendStepKind.Habitat => session.MarkHabitat(fence, step.AreaId, step.TreeId),
                     // Through the Scenario 2 rack-order choke point (the engine's own AddPending on every other woodland).
-                    _ => session.AddFellOrder(fence, step.AreaId, step.TreeId, step.Reason!),
+                    _ => session.AddFellOrder(fence, step.AreaId, step.TreeId, step.Reason!,
+                        confirmed.TryGetValue((step.AreaId, step.TreeId), out var chosen) ? chosen : null),
                 };
                 done.Add(step);
             }
@@ -425,8 +439,11 @@ internal sealed partial class PlayerApi
 
     private sealed record ExtendStep(ExtendStepKind Kind, string AreaId, string TreeId, string? Reason);
 
+    // rackDispositions (optional, Scenario 2, repair round 3): the destination the player confirmed for each staged-rack tree
+    // in the proposal whose earlier destination is not known. Applied in the same step that puts the tree back.
     private sealed record MultiExtendRequest(MultiAreaFence? Fence, string? SourceRackId, List<string>? TargetRackIds = null,
-        string? PreviewKey = null);
+        string? PreviewKey = null, List<MultiExtendRackDisposition?>? RackDispositions = null);
+    private sealed record MultiExtendRackDisposition(string? AreaId, string? TreeId, string? Disposition);
 
     private sealed record MultiExtendSourceDto(
         string RackId,

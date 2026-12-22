@@ -1513,6 +1513,19 @@
   </p>
 </dialog>
 
+<!-- Repair round 3 (R3-1): saves keep no felling destinations, so before a tree taken out of the staged extraction rack
+     before a save goes back, the player chooses its destination (commands.js askRackChoice). Opens on Cancel; Esc and Cancel
+     send nothing. -->
+<dialog id="rack-choice-dialog" aria-labelledby="rack-choice-title" aria-describedby="rack-choice-text">
+  <h2 id="rack-choice-title"></h2>
+  <p id="rack-choice-text" class="warning"></p>
+  <div id="rack-choice-box"></div>
+  <p class="actions">
+    <button type="button" id="rack-choice-cancel" class="secondary">Cancel</button>
+    <button type="button" id="rack-choice-confirm" class="primary"></button>
+  </p>
+</dialog>
+
 <dialog id="saves-dialog" aria-labelledby="saves-title" aria-describedby="saves-intro">
   <h2 id="saves-title">Saved games</h2>
   <p id="saves-intro" class="note"></p>
@@ -1572,6 +1585,8 @@
   <h2 id="habitat-fell-title">Fell a Habitat Tree?</h2>
   <p id="habitat-fell-text"></p>
   <p class="warning">Old and defective trees take decades to replace. Felling it removes cavities, deadwood and shelter that woodland wildlife uses now.</p>
+  <!-- Repair round 3 (R3-1): filled only for a tree taken out of the staged extraction rack before a save (commands.js). -->
+  <div id="habitat-fell-choice" hidden></div>
   <p class="actions">
     <button type="button" id="habitat-fell-cancel" class="secondary">Keep it as a Habitat Tree</button>
     <button type="button" id="habitat-fell-confirm" class="primary">Remove designation and add to Fell Plan</button>

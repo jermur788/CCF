@@ -90,11 +90,19 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
     return Array.isArray(state.economy.pendingFellDispositions) ? state.economy.pendingFellDispositions.length : 0;
   }
   // True while a loaded Scenario 2 draft still has Fell orders, every one Sell & Extract on the server, and the player has not
-  // reviewed or changed a choice or approved since the Load.
+  // reviewed or changed a choice or approved since the Load. Only the orders the Load brought back count: once none of them is
+  // still pending, the note ends for good, so newly staged work never brings the old load warning back (N6).
   export function choicesResetByLoad() {
     const r = state.choicesResetByLoad;
-    return Boolean(r && state.view && r.sessionId === state.view.sessionId && !state.view.approved && state.view.pending.length > 0 &&
-      isEconomyEnabled() && isRackCutWoodland() && nonSaleFellingChoices() === 0);
+    if (!r || !state.view || r.sessionId !== state.view.sessionId) return false;
+    // A loaded order that leaves the plan stops counting, even if the same tree is staged again later.
+    const pendingNow = new Set(state.view.pending.map((o) => o.areaId + '|' + o.treeId));
+    for (const key of [...r.loaded]) if (!pendingNow.has(key)) r.loaded.delete(key);
+    if (r.loaded.size === 0) {
+      state.choicesResetByLoad = null;
+      return false;
+    }
+    return Boolean(!state.view.approved && isEconomyEnabled() && isRackCutWoodland() && nonSaleFellingChoices() === 0);
   }
   // "Review choices first", a felling choice set, or an approval ends the note and the question for that Load.
   export function endChoicesResetByLoad() {
@@ -247,7 +255,8 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
       const info = outcome.payload.restored;
       const draft = info && info.draftOrderCount > 0 ? fill(label('MultiSavesPendingDraft'), { n: info.draftOrderCount }) : null;
       const choicesReset = isEconomyEnabled() && isRackCutWoodland() && state.view.pending.length > 0;
-      state.choicesResetByLoad = choicesReset ? { sessionId: state.view.sessionId } : null;
+      state.choicesResetByLoad = choicesReset ?
+        { sessionId: state.view.sessionId, loaded: new Set(state.view.pending.map((o) => o.areaId + '|' + o.treeId)) } : null;
       const areaScopeText = allAreas().length === 2 ? 'both racks' : ('all ' + allAreas().length + ' racks');
       clearAlert();
       showAlert([
