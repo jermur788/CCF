@@ -170,6 +170,19 @@ internal sealed class RackRelief
         return (new Vector3(-dx, 1, -dz).normalized, drop);
     }
 
+    // How far the snag and young models reach below their own pivot, and how far
+    // their lowest side should sit under the drawn floor.
+    internal const float BurialM = .016f, CoveredM = .017f;
+
+    // The floor climbs 10 to 17 cm up a stem, to cover the deep roots of the
+    // mature models. A model with a shallow foot would lose its flare in that,
+    // so raise it until only 17 mm is covered at the lowest side.
+    public float Lift(Vector3 pivot, float dbhCm, float burial)
+    {
+        float foot = 1.8f * dbhCm * .005f;  // The widest flare of the snag and young models.
+        return Height(pivot.x, pivot.z) - Rest(pivot.x, pivot.z, foot, 0).drop + burial - CoveredM - pivot.y;
+    }
+
     internal static float CellSlope(float sw, float se, float nw, float ne)
     {
         // Each triangle has two perpendicular edges one grid step long.

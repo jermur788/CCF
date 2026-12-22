@@ -55,7 +55,7 @@ internal sealed class RackCanister
         main.startRotation = new ParticleSystem.MinMaxCurve(0, Mathf.PI * 2);
         main.maxParticles = 200;
         var emission = mist.emission;
-        emission.rateOverTime = 260;
+        emission.rateOverTime = 320;
         var shape = mist.shape;
         shape.shapeType = ParticleSystemShapeType.Cone;
         shape.angle = 2.2f;
@@ -63,7 +63,7 @@ internal sealed class RackCanister
         // A thin jet at the nozzle that spreads and thins on its way to the bark.
         var size = mist.sizeOverLifetime;
         size.enabled = true;
-        size.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, .05f, 1, 1));
+        size.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, .07f, 1, 1));
         var colour = mist.colorOverLifetime;
         colour.enabled = true;
         var fade = new Gradient();
@@ -75,6 +75,10 @@ internal sealed class RackCanister
         mistInk.SetTexture("_BaseMap", puff);
         var renderer = nozzle.GetComponent<ParticleSystemRenderer>();
         renderer.sharedMaterial = mistInk;
+        // Drawn out along its flight, so the thin start of the jet has no gaps.
+        renderer.renderMode = ParticleSystemRenderMode.Stretch;
+        renderer.lengthScale = 1;
+        renderer.velocityScale = .009f;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
         renderer.receiveShadows = false;
         can.SetActive(false);

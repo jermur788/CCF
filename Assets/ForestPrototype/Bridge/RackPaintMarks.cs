@@ -103,6 +103,10 @@ internal sealed class RackPaintMarks
     internal static float ClearMark(float wanted, float lowestLeaf) =>
         Mathf.Min(wanted, Mathf.Max(BelowLeaves(lowestLeaf), LowClearMark));
 
+    // A young Sitka's lowest sprays droop at their tips, well clear of the stem.
+    // From eye height they start to cover the bark about this many times higher up.
+    const float YoungSitkaDroop = 4.2f;
+
     // Height of the lowest leaf of an oak, beech, young or defective Sitka model, in the space of `space`;
     // infinity for any other tree. Imported submesh bounds survive without a
     // CPU copy of the mesh. The models only turn about Y, so height alone carries over.
@@ -122,7 +126,9 @@ internal sealed class RackPaintMarks
                     or "YoungSitkaFoliage" or "YoungOakFoliage" or "YoungBeechFoliage")) continue;
                 var bounds = mesh.GetSubMesh(i).bounds;
                 if (bounds.size == Vector3.zero) bounds = mesh.bounds;
-                lowest = Mathf.Min(lowest, toSpace.MultiplyPoint3x4(new Vector3(0, bounds.min.y, 0)).y);
+                float y = toSpace.MultiplyPoint3x4(new Vector3(0, bounds.min.y, 0)).y;
+                if (materials[i].name == "YoungSitkaFoliage") y *= YoungSitkaDroop;
+                lowest = Mathf.Min(lowest, y);
             }
         }
         return lowest;

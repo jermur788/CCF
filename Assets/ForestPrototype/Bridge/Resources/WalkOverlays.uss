@@ -124,6 +124,8 @@
 .tablet-head { padding: 8px 20px; background-color: #193e32; }
 .tablet-title { font-size: 35px; color: #fff5dc; white-space: normal; }
 .tablet-accent { font-size: 27px; color: #f7d983; -unity-font-style: bold; letter-spacing: 1px; }
+.portrait .tablet-head { padding: 8px 14px; }
+.portrait .tablet-head .tablet-accent { font-size: 21px; letter-spacing: 0; }
 .tablet-content { flex-grow: 1; flex-direction: row; }
 .portrait .tablet-content { flex-direction: column; }
 .tablet-map { padding: 10px 14px; flex-grow: 1; }

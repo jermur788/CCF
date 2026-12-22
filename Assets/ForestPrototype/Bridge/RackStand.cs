@@ -15,6 +15,8 @@ internal sealed class RackStand
         public string id, species, mark, form, assessment, name;
         public int rack;
         public float height, dbh, radius;
+        // How deep the model itself reaches below its pivot, where it brings its own short burial.
+        public float burial;
         public bool living, fallback, buffer;
         public Transform root;
         public GameObject paint;
@@ -92,6 +94,8 @@ internal sealed class RackStand
         foreach (var stem in stems.Values) trunks.Add((stem.root.position, stem.dbh));
         var area = new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth);
         var ground = new RackGround(area, trunks, view);
+        foreach (var stem in stems.Values)
+            if (stem.burial > 0) stem.root.position += Vector3.up * ground.Relief.Lift(stem.root.position, stem.dbh, stem.burial);
         // Planted saplings are scenery: not stems, so they take no marks and do not block walking.
         RackSaplings.Plant(snapshot["plantedSaplings"], ground.Relief);
         RackStumps.Plant(snapshot, ground);
@@ -290,6 +294,7 @@ internal sealed class RackStand
             stem.form = "Young" + young;
             var tree = RackYoungForms.Create(stem.id, young, stem.root);
             tree.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
+            stem.burial = RackYoungForms.Burial(tree, young, stem.height);
             AimAtBark(tree, trunk, stem);
         }
         else if (RackBroadleafForms.Shows(stem.species, stem.id))
@@ -363,6 +368,7 @@ internal sealed class RackStand
         float turn = ((WoodlandSpruce.Variation(stem.id) >> 8) & 255) / 255f;
         snag.transform.localRotation = Quaternion.Euler(0, turn * 360f, 0);
         stem.form = model;
+        stem.burial = RackRelief.BurialM * scale.y;
         // Both models are dead Sitka. Any other species borrows them.
         stem.fallback = stem.species != "sitka-spruce";
     }

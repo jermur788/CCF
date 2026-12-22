@@ -216,10 +216,20 @@ public sealed class RackModelTests
 
         var trunks = Stand(dbhCm);
         var relief = Relief(trunks);
-        var foot = fitted.Where(p => p.y < -.5f * RackHedge.Skirt * scale.y).ToArray();
-        foreach (var trunk in trunks.Take(60))
-        foreach (var p in foot)
-            Assert.That(relief.Height(trunk.position.x + p.x, trunk.position.z + p.z) - p.y, Is.GreaterThan(.012f), model + " at " + p);
+        StandsInTheFloor(relief, trunks, dbhCm, fitted.Where(p => p.y < -.5f * RackHedge.Skirt * scale.y).ToArray(), RackRelief.BurialM * scale.y, model);
+    }
+
+    // The whole foot is covered by at least 14 mm. The aim is 17 mm under the widest
+    // flare; between the root lobes and on bumps the floor may cover a little more.
+    static void StandsInTheFloor(RackRelief relief, List<Trunk> trunks, float dbh, Vector3[] foot, float burial, string model)
+    {
+        Assert.That(foot.Length, Is.GreaterThan(5), model);
+        foreach (var trunk in trunks)
+        {
+            float lift = relief.Lift(trunk.position, dbh, burial);
+            float shallowest = foot.Min(p => relief.Height(trunk.position.x + p.x, trunk.position.z + p.z) - lift - p.y);
+            Assert.That(shallowest, Is.InRange(.014f, .04f), $"{model} at {trunk.position}");
+        }
     }
 
     // The bole's mean width where a horizontal plane cuts the largest connected piece.
@@ -335,9 +345,8 @@ public sealed class RackModelTests
         Assert.That(points.Min(p => p.y) * 2.0085f / tree.sourceHeight, Is.LessThan(0));
         var trunks = Stand(dbh, crown);
         var relief = Relief(trunks);
-        foreach (var trunk in trunks)
-        foreach (var p in stem.Where(p => p.y < 0))
-            Assert.That(relief.Height(trunk.position.x + p.x, trunk.position.z + p.z) - p.y, Is.GreaterThan(.014f), form + " at " + p);
+        float deepest = stem.Min(p => p.y);
+        StandsInTheFloor(relief, trunks, dbh, stem.Where(p => p.y < .5f * deepest).ToArray(), RackYoungForms.Burial(tree, form, height), form);
     }
 
     [Test]
@@ -496,8 +505,6 @@ public sealed class RackModelTests
         Vector3 Fit(Vector3 p) => matrix.MultiplyPoint3x4(RackPaintMarks.FitStem(p, fit));
         var trunk = MeshOf("SitkaDefects/SitkaCoarseWolf", "Trunk");
         var bark = new RackPaintMarks.Bark(Read(trunk), true);
-        var (points, faces) = Read(MeshOf("SitkaDefects/SitkaCoarseWolf", "Crown"));
-        var boughs = points.Select(Fit).ToArray();
         float leaves = RackPaintMarks.LowestLeaf(tree.transform, tree.transform) * height / tree.sourceHeight;
         float at = RackPaintMarks.ClearMark(wanted, leaves);
 
@@ -507,10 +514,32 @@ public sealed class RackModelTests
         if (painted.Count > 0) Assert.That(painted.Average(v => v.p.y), Is.EqualTo(at).Within(.08f), "Patch must not lift it back");
         Object.DestroyImmediate(stroke);
 
-        Assert.That(Seen(at), Is.GreaterThan(.55f), "at " + at);
-        Assert.That(Seen(RackPaintMarks.ReadableMark), Is.LessThan(.45f), "the old height is hidden in this model");
+        Assert.That(BarkSeen("SitkaDefects/SitkaCoarseWolf", Fit, dbh, at), Is.GreaterThan(.55f), "at " + at);
+        Assert.That(BarkSeen("SitkaDefects/SitkaCoarseWolf", Fit, dbh, RackPaintMarks.ReadableMark), Is.LessThan(.45f), "the old height is hidden in this model");
+    }
 
-        float Seen(float band)
+    // The higher a young Sitka's lowest sprays, the nearer its paint comes to the usual height.
+    [TestCase(4.2f, 5.5f, .9f, .4f)]
+    [TestCase(8f, 12f, 1.5f, .94f)]
+    [TestCase(10.2f, 14.3f, 1.9f, 1.27f)]
+    public void APoleStageSitkaIsPaintedWhereItsBarkShows(float height, float dbh, float crown, float expected)
+    {
+        var tree = Resources.Load<GameObject>("YoungTrees/SitkaPole").GetComponent<WoodlandSpruce>();
+        var (matrix, fit) = Fitted(tree, height, dbh, crown);
+        float leaves = RackPaintMarks.LowestLeaf(tree.transform, tree.transform) * height / tree.sourceHeight;
+        float at = RackPaintMarks.ClearMark(2, leaves);
+        Assert.That(at, Is.EqualTo(expected).Within(.06f));
+        Assert.That(BarkSeen("YoungTrees/SitkaPole", p => matrix.MultiplyPoint3x4(RackPaintMarks.FitStem(p, fit)), dbh, at), Is.GreaterThan(.75f), "at " + at);
+    }
+
+    // The share of a painted band that no needle or leaf card covers.
+    static float BarkSeen(string model, System.Func<Vector3, Vector3> fitted, float dbh, float band)
+    {
+        var (points, faces) = Read(MeshOf(model, "Crown"));
+        var boughs = points.Select(fitted).ToArray();
+        return Seen();
+
+        float Seen()
         {
             int seen = 0, total = 0;
             for (int side = 0; side < 8; side++)

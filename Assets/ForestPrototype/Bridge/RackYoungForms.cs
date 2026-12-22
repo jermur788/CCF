@@ -36,6 +36,11 @@ internal static class RackYoungForms
         return tree + (heightM < PoleFromM ? "Sapling" : "Pole");
     }
 
+    // Each model reaches 16 mm into the ground at its own size. The saplings
+    // are imported three times larger, so their reach is too.
+    internal static float Burial(WoodlandSpruce tree, string form, float heightM) =>
+        RackRelief.BurialM * heightM / tree.sourceHeight * (form.EndsWith("Sapling", StringComparison.Ordinal) ? 3 : 1);
+
     public static WoodlandSpruce Create(string id, string form, Transform parent)
     {
         if (!prefabs.TryGetValue(form, out WoodlandSpruce prefab))
