@@ -19,6 +19,69 @@ internal static class ScenarioTwoApiTests
     private static JsonNode Candidate(JsonNode options, double centre) =>
         Candidates(options).Single(c => (double)c["centreXM"]! == centre);
 
+    private static Dictionary<string, string> Choices(JsonNode payload) =>
+        (payload["economy"]!["pendingFellDispositions"]?.AsArray() ?? new JsonArray()).OfType<JsonNode>()
+            .ToDictionary(d => (string)d["treeId"]!, d => (string)d["disposition"]!);
+
+    private static JsonNode Staged(JsonNode payload) => payload["economy"]!["extractionRacks"]!["staged"]!;
+
+    // Edit plan and undo for rack orders (review B1/B2): the two return routes, their refusals, and Policy A on Load.
+    private static async Task ReturnRoutes(Harness h, JsonNode view)
+    {
+        var staged = await h.Call("multi/extraction-rack/stage", new { fence = Fence(view), centreXM = 10 });
+        var orders = staged["view"]!["pending"]!.AsArray().OfType<JsonNode>().ToArray();
+        int n = orders.Length;
+        string leave = (string)orders[2]["treeId"]!, keep = (string)orders[10]["treeId"]!;
+        var payload = await h.Call("multi/economy/disposition", new { fence = Fence(staged["view"]!), areaId = "MA-A", treeId = leave, disposition = "LeaveAsDeadwood" });
+        payload = await h.Call("multi/economy/disposition", new { fence = Fence(payload["view"]!), areaId = "MA-A", treeId = keep, disposition = "KeepForUse" });
+        // A mixed plan: one ordinary thinning order in Rack 2, kept for own use.
+        var thin = payload["view"]!["areas"]!.AsArray().Single(a => (string)a!["areaId"]! == "MA-B")!["trees"]!.AsArray().OfType<JsonNode>()
+            .First(t => (bool?)t["isLiving"] == true && Math.Abs((double)t["xm"]! - 34) > 3);
+        string thinId = (string)thin["treeId"]!;
+        payload = await h.Call("multi/pending/add", new { fence = Fence(payload["view"]!), areaId = "MA-B", treeId = thinId, reason = "Thinning" });
+        payload = await h.Call("multi/economy/disposition", new { fence = Fence(payload["view"]!), areaId = "MA-B", treeId = thinId, disposition = "KeepForUse" });
+        var before = Choices(payload);
+        h.Check(before.Count == 3, "three non-sale choices before approval");
+        h.Check(Code(await h.Call("multi/extraction-rack/return-to-draft", new { fence = Fence(payload["view"]!) }, 409)) == "WorkPlanNotApproved",
+            "return-to-draft needs an approved plan");
+        var approved = await h.Call("multi/plan/approve", new { fence = Fence(payload["view"]!) });
+        h.Check(Code(await h.Call("multi/extraction-rack/return-orders", new { fence = Fence(approved["view"]!),
+            orders = new[] { new { areaId = "MA-A", treeId = leave } } }, 409)) == "WorkPlanAlreadyApproved", "return-orders refuses an approved plan");
+        var draft = await h.Call("multi/extraction-rack/return-to-draft", new { fence = Fence(approved["view"]!) });
+        var after = Choices(draft);
+        h.Check(draft["view"]!["approved"] is null && draft["view"]!["pending"]!.AsArray().Count == n + 1 &&
+            (bool)Staged(draft)["isComplete"]! && !(bool)Staged(draft)["approved"]!, "Edit plan: every order back in draft, rack whole");
+        h.Check(after.Count == 3 && before.All(p => after[p.Key] == p.Value), "Edit plan: every felling choice back");
+
+        // Remove Fell Mark & Set as Crop Tree, then its undo through return-orders.
+        payload = await h.Call("multi/pending/remove", new { fence = Fence(draft["view"]!), areaId = "MA-A", treeId = leave });
+        h.Check(Staged(payload)["returnableTrees"]!.AsArray().Any(t => (string)t!["treeId"]! == leave), "a removed rack tree is offered back");
+        payload = await h.Call("multi/crop/mark", new { fence = Fence(payload["view"]!), areaId = "MA-A", treeId = leave });
+        h.Check(Staged(payload)["returnableTrees"] is null, "a Crop Tree is not offered back");
+        var outside = payload["view"]!["areas"]!.AsArray()[0]!["trees"]!.AsArray().OfType<JsonNode>()
+            .First(t => (bool?)t["isLiving"] == true && Math.Abs((double)t["xm"]! - 10) > 3);
+        h.Check(Code(await h.Call("multi/extraction-rack/return-orders", new { fence = Fence(payload["view"]!),
+            orders = new[] { new { areaId = "MA-A", treeId = (string)outside["treeId"]! } } }, 409)) == "RackOrderNotFromRack", "an arbitrary tree is refused");
+        h.Check(Code(await h.Call("multi/extraction-rack/return-orders", new { fence = Fence(payload["view"]!),
+            orders = new[] { new { areaId = "MA-A", treeId = leave, disposition = "Burn", removeCropMark = true } } }, 409)) == "EconomyDispositionUnknown",
+            "an unknown choice is refused");
+        h.Check(Code(await h.Call("multi/extraction-rack/return-orders", new { fence = Fence(payload["view"]!),
+            orders = new[] { new { areaId = "MA-A", treeId = leave } } }, 409)) == "CropTreeRetained", "a Crop Tree needs its undo");
+        h.Check(Code(await h.Call("multi/extraction-rack/return-orders", new { fence = Fence(payload["view"]!),
+            orders = new[] { new { areaId = "MA-A" } } }, 409)) == "UnknownTreeId", "a tree ID is required");
+        h.Check(JsonNode.DeepEquals(Fence(payload["view"]!), Fence((await h.Call("multi/view"))["view"]!)), "refusals change nothing");
+        var undone = await h.Call("multi/extraction-rack/return-orders", new { fence = Fence(payload["view"]!),
+            orders = new[] { new { areaId = "MA-A", treeId = leave, disposition = "LeaveAsDeadwood", removeCropMark = true } } });
+        h.Check((bool)Staged(undone)["isComplete"]! && !undone["view"]!["areas"]![0]!["cropTreeIds"]!.AsArray().Any(id => (string)id! == leave) &&
+            Choices(undone)[leave] == "LeaveAsDeadwood" && Choices(undone).Count == 3, "undo: order, choice and rack back; Crop mark off");
+
+        // Save and Load keep every order but not the choices (Policy A): the save format is unchanged.
+        await h.Call("multi/save", new { fence = Fence(undone["view"]!), slot = "s2-rack-return", replaceExisting = false });
+        var loaded = await h.Call("multi/load", new { fence = Fence(undone["view"]!), slot = "s2-rack-return" });
+        h.Check(loaded["view"]!["pending"]!.AsArray().Count == n + 1 && (bool)Staged(loaded)["isComplete"]! && Choices(loaded).Count == 0,
+            "Load: every order back in draft, choices at Sell & Extract (Policy A)");
+    }
+
     internal static async Task Run(Harness h)
     {
         var view = (await h.Call("multi/view"))["view"]!;
@@ -34,6 +97,11 @@ internal static class ScenarioTwoApiTests
             "options refuse outside Scenario 2");
         h.Check(Code(await h.Call("multi/extraction-rack/stage", new { fence = Fence(view), centreXM = 10 }, 409)) == "ExtractionRackScenarioOnly",
             "stage refuses outside Scenario 2");
+        h.Check(Code(await h.Call("multi/extraction-rack/return-to-draft", new { fence = Fence(view) }, 409)) == "ExtractionRackScenarioOnly",
+            "return-to-draft refuses outside Scenario 2");
+        h.Check(Code(await h.Call("multi/extraction-rack/return-orders", new { fence = Fence(view),
+            orders = new[] { new { areaId = "MA-A", treeId = "MA-A-0001" } } }, 409)) == "ExtractionRackScenarioOnly",
+            "return-orders refuses outside Scenario 2");
 
         // Scenario 2 keeps its own settings: any option sent with it is refused and the woodland is unchanged.
         var fixedSettings = await h.Call("multi/woodland/new", new { fence = Fence(view), choice = "scenario-2", economyEnabled = true,
@@ -89,6 +157,7 @@ internal static class ScenarioTwoApiTests
             (bool)Candidate(options, 50)["allowed"]!, "spacing against the cut rack");
         h.Check(Code(await h.Call("multi/extraction-rack/stage", new { fence = Fence(view), centreXM = 46 }, 409)) == "RackSpacingTooClose",
             "stage refuses a position too close to the cut rack");
-        Console.WriteLine($"PASS Scenario 2 launch, extraction rack options, stage and refusals ({h.Checks} checks)");
+        await ReturnRoutes(h, view);
+        Console.WriteLine($"PASS Scenario 2 launch, extraction rack options, stage, return routes and refusals ({h.Checks} checks)");
     }
 }
