@@ -96,13 +96,13 @@ test('stale, future or different-session receipts cannot advance B–D', () => {
   assert.equal(passes(carry, view({ sessionId: 'elsewhere', events: [execution(8, B, ['rival1'])] }), base), false);
 });
 
-test('legacy executed progress reaches Year 4 while a legacy draft still starts with Finish Rack 1', () => {
-  const before = LESSON.steps.slice(0, LESSON.steps.findIndex((step) => step.id === 'rack1-framework')).map((step) => step.id);
+test('legacy executed progress reaches Year 4 while a legacy draft still needs Rack 1 marks', () => {
+  const before = LESSON.steps.slice(0, LESSON.steps.findIndex((step) => step.id === 'walk-mark')).map((step) => step.id);
   const draft = { completed: false, activeStepId: 'execute1', completedStepIds: [...before, 'inspect', 'wave1', 'thin20'] };
   const executed = { ...draft, activeStepId: 'advance1', completedStepIds: [...draft.completedStepIds, 'execute1'] };
   migrateLessonEntry(LESSON, draft);
-  assert.equal(draft.completedStepIds.includes('rack1-framework'), false);
+  assert.equal(draft.completedStepIds.includes('walk-mark'), false);
   assert.equal(migrateLessonEntry(LESSON, executed), true);
   assert.equal(executed.activeStepId, 'advance1');
-  assert.ok(['rack1-framework', 'rack2-thinning'].every((id) => executed.completedStepIds.includes(id)));
+  assert.ok(['walk-mark', 'rack2-thinning'].every((id) => executed.completedStepIds.includes(id)));
 });

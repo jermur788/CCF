@@ -1185,6 +1185,7 @@
     checkWalk: null,
     walkUnavailable: null,
     renderWalk: null,
+    mapReceipt: null,
     afterInspectionExit: null, // UI Redesign Slice 3: main.js returns to the Starting Menu after a survey opened from it
     clearCompetition: null,
     competitionTag: null,

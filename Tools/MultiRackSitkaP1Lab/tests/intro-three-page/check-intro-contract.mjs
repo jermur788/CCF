@@ -157,10 +157,10 @@ check('pips: page 1/2/3 each have the matching dot on',
   dialog.includes('<span class="pips" aria-hidden="true"><i class="on"></i><i></i><i></i></span>') &&
   dialog.includes('<span class="pips" aria-hidden="true"><i></i><i class="on"></i><i></i></span>') &&
   dialog.includes('<span class="pips" aria-hidden="true"><i></i><i></i><i class="on"></i></span>'));
-check('source buttons before prepareMarkup reassigns the briefing and Continue controls',
+check('loading screen, three pages, then the Starting Menu',
   count(dialog, /data-intro-next>Continue<\/button>/g) === 1 &&
   count(dialog, /data-intro-next>Next<\/button>/g) === 2 && count(dialog, /data-intro-back>Back<\/button>/g) === 2 &&
-  count(dialog, /data-intro-begin>Begin<\/button>/g) === 1 && count(dialog, /data-intro-next/g) === 3);
+  count(dialog, /data-intro-begin>Starting Menu<\/button>/g) === 1 && count(dialog, /data-intro-next/g) === 3);
 
 // ---- stylesheet: wrapper and the verbatim positions ----
 check('.stages top is 46.5cqw', css.includes('.pv .stages{top:46.5cqw;'));
@@ -233,7 +233,8 @@ const startMenuMatch = /<section id="start-menu"[\s\S]*?<\/section>/.exec(html);
 const startMenu = startMenuMatch ? startMenuMatch[0] : '';
 check('#tutorial-opening is gone; the Starting Menu is a non-dialog section with the guided, controls, New, Load and Encyclopedia choices',
   !html.includes('id="tutorial-opening"') && startMenu.includes('hidden>') && !/<dialog id="start-menu"/.test(html) &&
-  startMenu.includes('id="start-guided"') && startMenu.includes('Start Guided Tutorial') && startMenu.includes('id="start-controls"') &&
+  startMenu.includes('id="start-guided"') && startMenu.includes('Start Scenario 1 (Guided Tutorial)') && startMenu.includes('id="start-controls"') &&
+  startMenu.includes('Custom Woodland Builder') && startMenu.includes('Load / Continue Save') &&
   startMenu.includes('id="woodland-open"') && startMenu.includes('id="saves-open"') && startMenu.includes('id="start-encyclopedia"') &&
   startMenu.includes('Where would you like to begin?') && startMenu.includes('id="start-settings"') && startMenu.includes('id="start-replay-intro"'));
 check('intro Begin tells the page (intro-begin) and main.js opens the Starting Menu from it',

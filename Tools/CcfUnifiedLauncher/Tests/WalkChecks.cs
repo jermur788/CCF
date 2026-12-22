@@ -112,25 +112,27 @@ internal static class WalkChecks
 
         Expect("", observe, "original three-field message is observe-only with no walk kind");
         // The map page sends the two observe-only messages.
-        foreach (string kind in new[] { "intro", "rack" })
+        foreach (string kind in new[] { "intro", "observe", "rack" })
         {
-            ExpectMessage(Extended(url, true, kind), [.. observe, "--ccf-walk-kind=" + kind], "five-field observe-only walk, " + kind);
-            ExpectMessage(Extended(url, false, kind), [.. plain, "--ccf-walk-kind=" + kind], "five-field walk with marking, " + kind);
+            string flag = kind == "rack" ? "--ccf-walk-kind=rack" : "--ccf-walk-kind=observe";
+            ExpectMessage(Extended(url, true, kind), [.. observe, flag], "five-field observe-only walk, " + kind);
+            ExpectMessage(Extended(url, false, kind), [.. (kind == "rack" ? plain : observe), flag], "five-field marking request, " + kind);
         }
         Expect(",\"observeOnly\":true", observe, "explicit observe-only");
         Expect(",\"observeOnly\":false", plain, "explicit false allows marking");
         foreach (string odd in new[] { "null", "0", "1", "\"false\"", "\"\"", "[]", "[false]", "{}" })
             Expect(",\"observeOnly\":" + odd, observe, "malformed observeOnly stays observe-only: " + odd);
-        foreach (string kind in new[] { "intro", "rack" })
+        foreach (string kind in new[] { "intro", "observe", "rack" })
         {
-            Expect($",\"walkKind\":\"{kind}\"", [.. observe, "--ccf-walk-kind=" + kind], "walk kind " + kind);
-            Expect($",\"walkKind\":\"{kind}\",\"observeOnly\":false", [.. plain, "--ccf-walk-kind=" + kind],
-                "walk kind with marking allowed, " + kind);
+            string flag = kind == "rack" ? "--ccf-walk-kind=rack" : "--ccf-walk-kind=observe";
+            Expect($",\"walkKind\":\"{kind}\"", [.. observe, flag], "walk kind " + kind);
+            Expect($",\"walkKind\":\"{kind}\",\"observeOnly\":false", [.. (kind == "rack" ? plain : observe), flag],
+                "marking requested, " + kind);
         }
         foreach (string odd in new[] { "null", "true", "7", "{}", "[\"rack\"]", "\"\"", "\"Rack\"", "\"INTRO\"", "\" rack\"",
                      "\"rack \"", "\"rack --batchmode\"", "\"rack\\\" -logFile x\"", "\"intro\\u0000\"", "\"\\ud800\"" })
             Expect(",\"walkKind\":" + odd, observe, "unrecognised walk kind is dropped: " + odd);
-        Expect(",\"observeOnly\":\"true\",\"walkKind\":\"intro\"", [.. observe, "--ccf-walk-kind=intro"],
+        Expect(",\"observeOnly\":\"true\",\"walkKind\":\"intro\"", [.. observe, "--ccf-walk-kind=observe"],
             "malformed observeOnly keeps a good walk kind");
         Expect(",\"observeOnly\":false,\"walkKind\":\"other\"", plain, "unrecognised walk kind keeps a good observeOnly");
     }
@@ -151,8 +153,13 @@ internal static class WalkChecks
             File.WriteAllText(app.PlayerFile, "#!/missing-interpreter\n");
             File.SetUnixFileMode(app.PlayerFile, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             Guid failed = server.Register();
-            check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.StartFailed &&
+            var sequence = new List<string>();
+            void Hide() => sequence.Add("hide");
+            void Restore() => sequence.Add(app.Playing || server.Cancels.IsEmpty ? "early" : "restore");
+            check(await app.WalkAsync(rack, Restore, Hide).WaitAsync(limit) == WalkResult.StartFailed &&
                 server.Cancels.SequenceEqual([missing, failed]), "failed process start releases its own walk");
+
+            check(sequence.SequenceEqual(["hide", "restore"]), "failed process launch restores the map once");
 
             File.WriteAllText(app.PlayerFile, """
                 #!/usr/bin/env python3
@@ -170,7 +177,8 @@ internal static class WalkChecks
                 File.Delete(finish);
                 returned = false;
                 int reads = server.Reads;
-                var exit = app.WalkAsync(request ?? rack, () => returned = true);
+                sequence.Clear();
+                var exit = app.WalkAsync(request ?? rack, () => { returned = true; Restore(); }, Hide);
                 for (int i = 0; i < 200; i++)
                 {
                     if (server.Reads > reads && File.Exists(marker) &&
@@ -187,12 +195,13 @@ internal static class WalkChecks
                 if (RackWalk.Parse(server.Address, server.Address.Page, Extended(url, observe, kind), out var request)
                     != PageMessage.Walk || request == null) throw new Exception("Extended request rejected");
                 string[] expected = observe
-                    ? ["--ccf-bridge-url=" + url, "--ccf-bridge-rack=7", "--observe-only", "--ccf-walk-kind=" + kind]
+                    ? ["--ccf-bridge-url=" + url, "--ccf-bridge-rack=7", "--observe-only", "--ccf-walk-kind=" + (kind == "intro" ? "observe" : kind)]
                     : ["--ccf-bridge-url=" + url, "--ccf-bridge-rack=7", "--ccf-walk-kind=" + kind];
                 server.Register();
                 var linked = await Start(request);
                 using (linked.Player)
                 {
+                    check(sequence.SequenceEqual(["hide"]) && app.Playing && !linked.Exit.IsCompleted, "map hidden until player exits");
                     File.WriteAllText(finish, "");
                     var result = await linked.Exit.WaitAsync(limit);
                     var args = JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(data, "arguments")));
@@ -208,7 +217,7 @@ internal static class WalkChecks
             {
                 try
                 {
-                    check(await app.WalkAsync(rack).WaitAsync(limit) == WalkResult.Busy && app.Playing &&
+                    check(await app.WalkAsync(rack, Restore, Hide).WaitAsync(limit) == WalkResult.Busy && app.Playing &&
                         server.Cancels.IsEmpty, "duplicate message protects the running walk");
                 }
                 finally { first.Player.Kill(); }
@@ -217,6 +226,7 @@ internal static class WalkChecks
             }
 
             server.Cancels.Clear();
+            check(sequence.SequenceEqual(["hide", "restore"]), "duplicate and crash restore only once after cancellation");
             Guid clean = server.Register();
             var normal = await Start();
             using (normal.Player)

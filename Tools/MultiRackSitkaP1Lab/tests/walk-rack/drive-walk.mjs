@@ -4,12 +4,14 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withFreshServer, chromiumLaunchArgs, defaultChromiumExecutable } from '../shared/chromium-boot.mjs';
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const output = process.argv[2];
 assert.ok(output, 'provide a screenshot directory');
 await mkdir(output, { recursive: true });
 
 async function play({ url, baseUrl }, width, height) {
+  assert.ok(!['34567', '33767', '43649', '46593'].includes(new URL(url).port));
   const bridgeUrl = baseUrl + 'api/unity-bridge/';
   const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), args: chromiumLaunchArgs(width, height) });
   const errors = [];
@@ -90,11 +92,11 @@ async function play({ url, baseUrl }, width, height) {
   };
   try {
     await page.goto(url);
-    for (let i = 0; i < 2; i++) await click('[data-intro-page="' + i + '"] [data-intro-next]');
+    for (let i = 0; i < 3; i++) await click('[data-intro-page="' + i + '"] [data-intro-next]');
     await click('[data-intro-begin]');
     await click('#start-guided');
-    await click('[data-briefing-begin]');
-    await page.locator('#learn-step [data-tutorial-step-id="camera"]').waitFor();
+    await click('#observe-return');
+    await page.locator('#learn-step [data-tutorial-step-id="stand-metrics"]').waitFor();
     await page.locator('#view25d-host canvas').waitFor();
     await page.evaluate(async () => { window.store = await import('./multi/store.js'); });
     await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 60000 });
@@ -105,10 +107,8 @@ async function play({ url, baseUrl }, width, height) {
         bar.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth;
     }), 'workspace bars fit');
     await shot('tutorial');
-    for (const step of ['observe', 'trees', 'crop']) {
-      await click('#tutorial-continue');
-      await page.locator('#learn-step [data-tutorial-step-id="' + step + '"]').waitFor();
-    }
+    await click('#tutorial-continue');
+    await page.locator('#learn-step [data-tutorial-step-id="crop"]').waitFor();
     await click('[data-pane-button="rack"]');
     await key('e');
     await page.waitForFunction(() => window.store.rackIndex(window.store.state.areaId) === 1);
@@ -142,7 +142,7 @@ async function play({ url, baseUrl }, width, height) {
     const result = await api('proposals', { leaseId, fence: snap.fence, proposals });
     assert.equal(result.accepted, 3, JSON.stringify(result.results));
     await api('unlock', { leaseId });
-    await returned('Back from Rack 2 — 3 marks staged');
+    await returned('3D Return Receipt · Rack 2 — 3 marks staged');
     await click('#workplan-open');
     await text('#walk-marks', 'Crop Tree');
     await text('#walk-marks', 'Habitat Tree');
@@ -163,7 +163,7 @@ async function play({ url, baseUrl }, width, height) {
     console.log(width, 'PASS tutorial, standalone, message, modal, three draft marks, year and living trees');
     await open();
     await api('unlock', { leaseId: await lock() });
-    await returned('Back from Rack 2 — 0 marks staged');
+    await returned('3D Return Receipt · Rack 2 — 0 marks staged');
     assert.doesNotMatch(await page.locator('#walk-result').textContent(), /awaiting/);
     await open();
     if (width === 1280) {

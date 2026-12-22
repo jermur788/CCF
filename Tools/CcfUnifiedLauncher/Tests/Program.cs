@@ -167,12 +167,15 @@ try
     Check((await fresh.GetStringAsync(restart.Address!.Root + "api/multi/saves")).Contains("launcher"), "saved slot survives restart");
     int restartedPid = FindServer(server);
     File.Delete(walk);
-    var finalWalk = app.WalkAsync(WalkChecks.Request(restart.Address));
+    bool respawned = false;
+    var finalWalk = app.WalkAsync(WalkChecks.Request(restart.Address), () => respawned = true);
     for (int i = 0; i < 100 && (!File.Exists(walk) || new FileInfo(walk).Length == 0); i++) await Task.Delay(30);
     int lastPid = int.Parse(File.ReadAllText(walk).Split(' ')[0]);
     Task<bool> intentional = app.WaitForServerExitAsync();
     await app.CloseAsync();
     Check(await finalWalk == WalkResult.UnexpectedExit && !app.HasSession && !app.Playing, "close ends an active walk and clears tracking");
+    Check(!respawned && await app.WalkAsync(WalkChecks.Request(restart.Address)) == WalkResult.StartFailed,
+        "closing suppresses map restore and refuses another walk");
     Check(politeExit == 0, "real server stops politely when asked");
     Check(!await intentional, "normal stop does not trigger unexpected death");
     Check(new[] { pid, lastPid, serverPid, restartedPid }.All(id => !Directory.Exists("/proc/" + id)), "zero owned children left");

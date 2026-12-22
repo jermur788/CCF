@@ -582,10 +582,17 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
     hooks.renderAll();
   }
 
+  // Only the guided comparison needs this visit, and only when this preview actually proposes the fork.
+  function needsForkInspection(et) {
+    return document.querySelector('#learn-step [data-tutorial-step-id="rack2-thinning"]') &&
+      et.preview && et.inspectedPreview !== et.preview &&
+      et.preview.targets.some(t => t.habitatTreeIds.some(id => treeLabel(id) === 'R2-13' && treeIn(t.rackId, id)));
+  }
+
   export function onExtendAccept() {
     const et = state.extendTreatment;
     const p = et?.preview;
-    if (!et?.open || !p || et.key !== rootKey() || state.busy || blocked() || !extendTreatmentAvailable() ||
+    if (!et?.open || !p || needsForkInspection(et) || et.key !== rootKey() || state.busy || blocked() || !extendTreatmentAvailable() ||
         !et.ids.length || !(p.proposedCropTreeCount || p.proposedHabitatTreeCount || p.proposedRemovalCount) ||
         (state.view.approved && p.proposedRemovalCount)) return;
     const body = { fence: p.fence, sourceRackId: et.sourceRackId, targetRackIds: et.ids, previewKey: p.previewKey };
@@ -638,7 +645,15 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
         const row = el('p', { class: 'extend-habitat-reason' }, line);
         if (id && treeIn(t.rackId, id)) {
           const inspect = el('button', { type: 'button', class: 'link-button', 'data-inspect-proposal': id }, 'Inspect ' + treeLabel(id));
-          inspect.addEventListener('click', () => hooks.focusProposal(t.rackId, id));
+          inspect.addEventListener('click', () => {
+            hooks.focusProposal(t.rackId, id);
+            const et = state.extendTreatment;
+            if (treeLabel(id) === 'R2-13' && needsForkInspection(et)) {
+              et.inspectedPreview = et.preview;
+              renderExtendTreatment();
+              byId('extend-accept').focus({ preventScroll: true });
+            }
+          });
           row.append(' ', inspect);
         }
         return row;
@@ -723,14 +738,15 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
     // Auto-preview replaces the Preview click; the button returns only as Try again after a refusal for the current state.
     byId('extend-preview').hidden = stale || !et.refusal;
     byId('extend-preview').disabled = blocked() || et.pending || Boolean(p && !et.ids.length);
-    byId('extend-accept').disabled = blocked() || !et.preview || !total || Boolean(approved);
+    const inspectFirst = needsForkInspection(et);
+    byId('extend-accept').disabled = blocked() || !et.preview || !total || Boolean(approved) || Boolean(inspectFirst);
 
     const result = byId('extend-result');
     const source = p?.source;
     const hint = stale ? 'The woodland changed. Reading the racks again…' : et.refusal ||
       (et.pending ? 'Reading the selected racks…' : !p ? 'Choose a rack with pending or completed felling this year.' :
         approved ? 'Cancel the approved Work Plan before staging more removals.' :
-        !et.ids.length ? 'No target selected.' : !total ? 'No proposed changes.' : '');
+        !et.ids.length ? 'No target selected.' : !total ? 'No proposed changes.' : inspectFirst ? 'Inspect R2-13 before applying these marks.' : '');
     byId('extend-treatment').dataset.extendState = stale ? 'stale' : et.pending ? 'reading' : et.refusal ? 'refused' : p ? 'ready' : 'idle';
     const nodes = [snapshot(et.sourceRackId)];
     if (source) {

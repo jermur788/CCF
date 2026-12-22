@@ -28,12 +28,19 @@ public partial class Home : Window
         // WPF has now centred the window F11 returns to, on the monitor with the mouse. Fill that monitor.
         SourceInitialized += (_, _) => WindowState = WindowState.Maximized;
         // Wait for the first frame, so the opening message shows while the map starts.
-        ContentRendered += async (_, _) => await OpenMapAsync();
+        ContentRendered += OnFirstFrame;
         StateChanged += (_, _) => WindowStateChanged();
         PreviewKeyDown += ToggleOnF11;
         PreviewKeyUp += (_, e) => { if (e.Key == Key.F11) f11Down = false; };
         Deactivated += (_, _) => f11Down = false;
         Closing += ConfirmClose;
+    }
+
+    private async void OnFirstFrame(object? sender, EventArgs e)
+    {
+        // Showing the window after a walk can render content again. Startup runs once.
+        ContentRendered -= OnFirstFrame;
+        await OpenMapAsync();
     }
 
     private void ToggleOnF11(object sender, KeyEventArgs e)
@@ -87,12 +94,11 @@ public partial class Home : Window
         var result = await children.WalkAsync(rack, () =>
         {
             if (!closing) ReturnToMap(origin, wasFullscreen, wasState);
-        });
+        }, beforeStart: Hide);
         if (closing) return;
 
         string? notice = result switch
         {
-            WalkResult.Busy => "A 3D walk is already open. Use Alt+Tab to return to it, or close it before starting another walk.",
             WalkResult.Missing => "To walk the stand, put the full 3D woodland build in the UnityPlayer folder next to CCFSimulator.exe.",
             WalkResult.StartFailed => "The 3D woodland couldn’t open. Check that the full 3D woodland build is in the UnityPlayer folder next to CCFSimulator.exe.",
             WalkResult.UnexpectedExit => "The 3D woodland closed unexpectedly. Check the map before continuing.",
@@ -105,6 +111,8 @@ public partial class Home : Window
 
     private void ReturnToMap(SessionAddress? origin, bool wasFullscreen, WindowState wasState)
     {
+        Show();
+        Activate();
         // Find any open message box first. It must keep the keyboard, or Enter and Escape do nothing.
         nint front = GetLastActivePopup(new WindowInteropHelper(this).Handle);
         if (WindowState == WindowState.Minimized) WindowState = restoreState;
@@ -129,7 +137,7 @@ public partial class Home : Window
 
     private async Task OpenMapAsync()
     {
-        if (starting || closing) return;
+        if (starting || closing || view != null || children.Playing) return;
         if (!File.Exists(children.ServerFile))
         {
             ShowFailure("The map files are missing. Please unpack the whole simulator folder, then try again.");

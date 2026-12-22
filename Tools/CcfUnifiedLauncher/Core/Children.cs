@@ -23,7 +23,7 @@ public sealed class Children(string install, string data, Action<Process> interr
         return new(file) { UseShellExecute = false, WorkingDirectory = data, CreateNoWindow = true };
     }
 
-    public async Task<WalkResult> WalkAsync(RackWalk rack, Action? onExit = null)
+    public async Task<WalkResult> WalkAsync(RackWalk rack, Action? onExit = null, Action? beforeStart = null)
     {
         if (closing) return WalkResult.StartFailed;
         if (Playing)
@@ -32,6 +32,7 @@ public sealed class Children(string install, string data, Action<Process> interr
             return WalkResult.Busy;
         }
 
+        bool handedOff = false;
         Playing = true;
         var registration = activeWalk = new WalkRegistration(rack);
         try
@@ -41,6 +42,8 @@ public sealed class Children(string install, string data, Action<Process> interr
             {
                 var info = Prepare(PlayerFile);
                 rack.AddArguments(info);
+                handedOff = true;
+                beforeStart?.Invoke();
                 player = Process.Start(info);
                 if (player == null) return WalkResult.StartFailed;
             }
@@ -51,13 +54,14 @@ public sealed class Children(string install, string data, Action<Process> interr
         }
         finally
         {
-            bool started = player != null;
             player?.Dispose();
             player = null;
+            // Keep the exclusive slot through cleanup. Showing the same map again can
+            // immediately trigger another request, so release the old registration first.
+            await registration.ReleaseAsync();
             activeWalk = null;
             Playing = false;
-            try { if (started) onExit?.Invoke(); }
-            finally { await registration.ReleaseAsync(); }
+            if (handedOff && !closing) onExit?.Invoke();
         }
     }
 
