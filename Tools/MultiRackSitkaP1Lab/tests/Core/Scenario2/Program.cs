@@ -5,4 +5,5 @@ using SitkaP1.Core.Scenario2.Tests;
 Scenario2Tests.Register();
 WorkingWoodlandTests.Register();
 SnagSnapshotTests.Register();
+RackCutTests.Register();
 return T.RunAll();
