@@ -15,9 +15,8 @@
 // The candidate wording follows the engine's candidate rules (src/Core/MultiArea/CropCandidateSpacing.cs).
 // Steps with no honest read-only check are `read` steps that advance with Continue.
 //
-// Stage 1 introduces a hand release and a Habitat Tree, then faster marking from Overhead (Wave 4: no Stand Inspection visit;
-// Stand Inspection stays available in free play). Stage 2 reviews and releases existing Crop Trees. Shortcut behavior comes
-// from main.js and store.js.
+// Stage 1 introduces a hand release, then a group of new marks from the walk or Overhead.
+// Stage 2 reviews and releases existing Crop Trees. Shortcut behavior comes from main.js and store.js.
 //
 // Paragraphs: a blank line ("\n\n") inside a note, how or why string starts a new paragraph (runner.js paragraphsOf).
 //
@@ -150,8 +149,8 @@ export const LESSON = Object.freeze({
       overhead: Object.freeze({
         spotlight: null,
         prompt: 'Mark Rack 1 in 2.5D.',
-        note: 'Designate R1-122 as a Habitat Tree. In Overlays switch to Show Crop Candidates. Choose 1 new Crop Tree in Rack 1, tick 2 of its unshielded competitors and add them to the Fell plan.',
-        how: 'Use the Tree tab or press H on R1-122. Choose Overhead for a clearer view. After retaining the next Crop Tree, pick two numbered competitors before adding them together.',
+        note: 'Designate R1-122 if you still need a Habitat Tree. In Overlays switch to Show Crop Candidates. Choose 1 new Crop Tree in Rack 1, tick 2 of its unshielded competitors and add them to the Fell plan.',
+        how: 'Keep any marks you already made. To mark a Habitat Tree, use the Tree tab or press H. Choose Overhead for a clearer view. After retaining the next Crop Tree, pick two numbered competitors before adding them together.',
         fastRhythm: FAST_RHYTHM,
         showMe: Object.freeze({ pane: 'tree' }),
       }),
