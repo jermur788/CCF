@@ -46,9 +46,17 @@ internal static class RackInk
     public static void Reticle(Painter2D p, bool inReach, string spray)
     {
         var c = new Vector2(32, 32);
-        Disc(p, c, 4, Ink);
+        Disc(p, c, 4.5f, Ink);
         Disc(p, c, 2.5f, Color.white);
-        if (inReach) { Disc(p, c, 12, Ink, 4); Disc(p, c, 12, Color.white, 2); }
+        float radius = inReach ? 13 : 10;
+        Disc(p, c, radius, Ink, 5);
+        Disc(p, c, radius, Color.white, 2.5f);
+        if (inReach)
+            foreach (var axis in new[] { Vector2.right, Vector2.left, Vector2.up, Vector2.down })
+            {
+                Stroke(p, Ink, 5, c + axis * 15, c + axis * 22);
+                Stroke(p, Color.white, 2.5f, c + axis * 15, c + axis * 22);
+            }
         if (spray == null) return;
         var chip = c + new Vector2(23, 21);
         Disc(p, chip, 10, Ink);

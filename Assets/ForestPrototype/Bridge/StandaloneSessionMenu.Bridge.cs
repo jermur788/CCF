@@ -61,6 +61,8 @@ public sealed partial class StandaloneSessionMenu
             if (command == RackCommand.CycleHud) display.CycleHud();
             else if (command == RackCommand.CycleHold) display.CycleHold();
             else if (command == RackCommand.ToggleSize) display.ToggleSize();
+            else if (command == RackCommand.ToggleGuide) display.Collapsed = !display.Collapsed;
+            else if (command == RackCommand.TreeTips) display.TreeTips = !display.TreeTips;
             else if (!display.Raised) rackStand.Command(command);
         };
         ShowRackHud(true);

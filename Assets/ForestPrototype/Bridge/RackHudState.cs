@@ -5,7 +5,7 @@ using UnityEngine;
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Assembly-CSharp-Editor")]
 #endif
 
-internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Previous, Next, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize }
+internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Previous, Next, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, TreeTips }
 internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, Inspect }
 
 internal enum FootHud { FieldFrame, MinimalSight, Hidden }
@@ -17,6 +17,9 @@ internal sealed class RackDisplay
     public FootHud Hud { get; private set; }
     public TabletHold Hold { get; private set; }
     public bool Raised { get; private set; }
+    public bool Collapsed { get; set; }
+    public bool TreeTips { get; set; }
+    public bool ShowReticle(bool free) => !Raised && !free;
     readonly bool[] expanded = { true, true, true, false };
     public bool Expanded => expanded[(int)Hold];
     public void ToggleSize()
@@ -43,11 +46,37 @@ internal readonly struct RackCounts
     public RackCounts(int crop, int habitat, int fell) => (Crop, Habitat, Fell) = (crop, habitat, fell);
 }
 
+internal enum RackStep { Explore, Inspect, Return, Crop, Competitors, Habitat, Review }
+
+internal sealed class RackTutorial
+{
+    bool moved, looked, inspected;
+
+    public void Observe(bool walked, bool turned, bool inspectedTrunk)
+    {
+        moved |= walked;
+        looked |= turned;
+        inspected |= moved && looked && inspectedTrunk;
+    }
+
+    // Only net changes reported by Management advance the marking guide.
+    // Clearing a mark can move the prompt back at any time.
+    public RackStep Step(bool marking, RackCounts progress)
+    {
+        if (!marking) return inspected ? RackStep.Return : moved && looked ? RackStep.Inspect : RackStep.Explore;
+        if (progress.Crop < 1) return RackStep.Crop;
+        if (progress.Fell < 2) return RackStep.Competitors;
+        return progress.Habitat < 1 ? RackStep.Habitat : RackStep.Review;
+    }
+}
+
 internal readonly struct RackHudState
 {
     public readonly FootHud Hud;
     public readonly TabletHold Hold;
-    public readonly bool Raised, Expanded;
+    public readonly bool Raised, Expanded, Reticle, Collapsed, TreeTips;
+    public readonly RackStep Step;
+    public readonly string ReadOnlyReason, Eligibility, Inspection;
     public readonly System.Collections.Generic.IReadOnlyList<RackMapSummary> Summaries;
     public readonly int Occupied, Available, RackCount;
     public readonly bool Marking, Teaching, Complete, Free, InReach, Sending;
@@ -61,8 +90,16 @@ internal readonly struct RackHudState
         bool free, bool inReach, bool sending, string name, string species, string details, string form,
         string badge, string notice, string spray, string lessonTree, string lessonMark, RackPage page,
         RackCounts progress, RackCounts draft, RackMapSummary map, Vector2 position, Vector2 heading,
-        RackDisplay display, System.Collections.Generic.IReadOnlyList<RackMapSummary> summaries)
+        RackDisplay display, System.Collections.Generic.IReadOnlyList<RackMapSummary> summaries,
+        RackStep step, string readOnlyReason, string eligibility, string inspection)
     {
+        Step = step;
+        ReadOnlyReason = readOnlyReason;
+        Eligibility = eligibility;
+        Inspection = inspection;
+        Reticle = display.ShowReticle(free);
+        Collapsed = display.Collapsed;
+        TreeTips = display.TreeTips;
         Hud = display.Hud;
         Hold = display.Hold;
         Raised = display.Raised;

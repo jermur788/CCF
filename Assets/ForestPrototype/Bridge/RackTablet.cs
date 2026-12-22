@@ -22,7 +22,7 @@ internal sealed class RackTablet
         var root = body.Root;
         root.AddToClassList("tablet");
         var header = Row(root, "tablet-head");
-        UiKit.Add(header, "Field tablet", "title", "tablet-title");
+        UiKit.Add(header, "Tree Inspector", "title", "tablet-title");
         UiKit.Add(header, "READ ONLY", "tablet-accent");
         var content = Row(root, "tablet-content");
         var map = UiKit.Box("tablet-map");
@@ -116,7 +116,7 @@ internal sealed class RackTablet
                         badge.text = RackStand.Name(map.Rack + 1, tree.Id) + "\n" + (RackStand.Label(tree.Mark) ?? "No mark");
                         return;
                     }
-        selection.text = state.Page == RackPage.Inspect ? "INSPECTION" : "IN YOUR SIGHTS";
+        selection.text = "IN YOUR SIGHTS";
         facts.text = state.Species;
         badge.text = state.Name == null ? "Pick a tree on the map." :
             state.Name + "\n" + (state.Badge ?? "No mark") + "\n" + state.Details.Replace(" · Height", "\nHeight");

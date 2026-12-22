@@ -34,6 +34,8 @@ internal sealed class RackStand
     readonly ResourceRequest[] preload;
     readonly Dictionary<string, Stem> byId = new();
     readonly RackLesson lesson = new();
+    readonly RackTutorial tutorial = new();
+    Vector3 startPosition, startDirection;
     IRackMapSummaryProvider maps;
     int displayed;
     Stem inspection, target;
@@ -113,7 +115,88 @@ internal sealed class RackStand
             nearest = stem;
         }
         if (nearest != null) player.LookToward(nearest.root.position + Vector3.up * 1.4f);
+        startPosition = start;
+        startDirection = view.transform.forward;
+        if (!session.ObserveOnly) GuideRings(snapshot, ground);
         Debug.Log($"CCF_BRIDGE_STAND rack={session.Rack} stems={stems.Count} buffer={buffer} approved={session.Approved}");
+    }
+
+    // These are wayfinding hints, never forestry assessments or aim colliders.
+    readonly LineRenderer[] rings = new LineRenderer[5];
+    readonly Dictionary<string, JObject> candidates = new();
+    JObject rivals;
+    RackGround surface;
+    Vector3 ringPosition;
+    RackStep? ringStep;
+
+    void GuideRings(JObject data, RackGround ground)
+    {
+        rivals = data["rivalsOf"] as JObject;
+        foreach (var t in data["trees"])
+            if (t["candidate"] is JObject candidate) candidates[Text(t, "treeId")] = candidate;
+        surface = ground;
+        var ink = new Material(Shader.Find("Hidden/Internal-Colored")) { renderQueue = 3100 };
+        ink.SetInt("_ZWrite", 0);
+        ink.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.LessEqual);
+        ink.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        ink.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        for (int i = 0; i < rings.Length; i++)
+        {
+            var line = new GameObject("Tutorial base ring").AddComponent<LineRenderer>();
+            line.enabled = false;
+            line.sharedMaterial = ink;
+            line.loop = true;
+            line.positionCount = 32;
+            line.startWidth = line.endWidth = .032f;
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            line.receiveShadows = false;
+            rings[i] = line;
+        }
+    }
+
+    void UpdateRings(RackStep step, Vector3 pos, bool hide)
+    {
+        if (surface == null) return;
+        if (hide)
+        {
+            if (ringStep.HasValue) foreach (var ring in rings) ring.enabled = false;
+            ringStep = null;
+            return;
+        }
+        if (step == ringStep && (ringPosition - pos).sqrMagnitude < 1f) return;
+        ringPosition = pos;
+        ringStep = step;
+        var nearby = byId.Values.Where(t => Blocked(t) == null && (t.root.position - pos).sqrMagnitude < 64f);
+        var crop = nearby.FirstOrDefault(t => t.mark == "CropTree" && t.id == lesson.Tree)
+            ?? nearby.FirstOrDefault(t => t.mark == "CropTree");
+        var ranked = crop == null ? null : rivals?[crop.id] as JArray;
+        bool Suggested(Stem t) => step switch {
+            RackStep.Crop => candidates.TryGetValue(t.id, out var c) && (bool?)c["crop"] == true,
+            RackStep.Habitat => candidates.TryGetValue(t.id, out var h) && (bool?)h["habitat"] == true,
+            RackStep.Competitors => ranked != null && ranked.Any(r => (string)r["treeId"] == t.id),
+            _ => false
+        };
+        var options = nearby.Where(t => t.mark == "");
+        if (step == RackStep.Review) options = Enumerable.Empty<Stem>();
+        else if (options.Any(Suggested)) options = options.Where(Suggested);
+        var focus = step == RackStep.Competitors && crop != null ? crop.root.position : pos;
+        var hints = options.OrderBy(t => (t.root.position - focus).sqrMagnitude).Take(3)
+            .Concat(nearby.Where(t => t.mark != "").OrderBy(t => (t.root.position - pos).sqrMagnitude)).Take(rings.Length);
+        int index = 0;
+        foreach (var tree in hints)
+        {
+            var line = rings[index++];
+            line.enabled = true;
+            line.startColor = line.endColor = new Color(1f, .68f, .19f, tree.mark == "" ? .8f : .23f);
+            for (int i = 0; i < line.positionCount; i++)
+            {
+                float angle = 2 * Mathf.PI * i / line.positionCount;
+                var point = tree.root.position + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (.32f + tree.dbh / 200);
+                point.y = surface.SurfaceHeight(point.x, point.z) + .065f;
+                line.SetPosition(i, point);
+            }
+        }
+        while (index < rings.Length) rings[index++].enabled = false;
     }
 
     string Forms(Func<Stem, bool> include)
@@ -274,6 +357,7 @@ internal sealed class RackStand
     void ApplyMark(string id, string actual)
     {
         var stem = byId[id];
+        ringPosition = Vector3.positiveInfinity;
         stem.mark = actual;
         maps.Confirm(id, actual);
         Paint(stem, actual);
@@ -353,6 +437,9 @@ internal sealed class RackStand
 
     public void SuspendInput() => lockedLastFrame = false;
 
+    static string Measurements(Stem tree) =>
+        FormattableString.Invariant($"DBH {tree.dbh:F1} cm · Height {FormatHeight(tree.height)} m");
+
     internal static string FormatHeight(float heightM) =>
         heightM < RackPaintMarks.MinimumMarkableStem
             ? FormattableString.Invariant($"{Mathf.Min(0.79f, Mathf.Floor(heightM * 100f) / 100f):F2}")
@@ -371,28 +458,38 @@ internal sealed class RackStand
                 branches.TryGetValue(hit.collider, out target);
         }
         bool inspect = keys?.eKey.wasPressedThisFrame == true;
-        if (!display.Raised && Application.isFocused && !menu && inspect) inspection = inspection == null ? target : null;
+        if (locked && Application.isFocused && !menu && inspect) inspection = inspection == null ? target : null;
         if (session.CanMark && RackGestures.CanSpray(Application.isFocused, locked, lockedLastFrame, inspection != null, menu || inspect, display.Raised))
             Gesture(keys, Mouse.current);
         lockedLastFrame = locked && Application.isFocused && !menu;
 
-        var tree = inspection ?? target;
+        var tree = target;
+        var pos = view.transform.position;
+        var forward = view.transform.forward;
+        if (session.ObserveOnly)
+            tutorial.Observe(Vector3.ProjectOnPlane(pos - startPosition, Vector3.up).sqrMagnitude > .04f,
+                Vector3.Angle(forward, startDirection) > 2f, inspect && inspection != null && locked);
+        var step = tutorial.Step(session.CanMark, session.Progress);
+        UpdateRings(step, pos, display.Collapsed || display.Raised || inspection != null || !session.CanMark);
         bool reachable = target != null && Blocked(target) == null;
         if (session.Teaching && inspection == null)
             lesson.Follow(reachable ? target.id : null, target?.mark);
         var example = lesson.Tree == null ? null : byId[lesson.Tree];
         string detail = tree == null ? "Aim at a trunk within 4 m" :
-            FormattableString.Invariant($"DBH {tree.dbh:F1} cm · Height {FormatHeight(tree.height)} m");
+            Measurements(tree);
         if (tree?.buffer == true) detail += " · 25 m buffer (view only)";
         else if (tree != null && tree.height < RackPaintMarks.MinimumMarkableStem) detail += " · Below 0.8 m";
         if (tree?.fallback == true) detail += " · Stand-in model";
-        var pos = view.transform.position;
-        var forward = view.transform.forward;
+        string eligibility = tree == null ? "" : tree.buffer ? "Buffer" : !tree.living ? "Standing dead" :
+            !reachable ? "Too short" : !session.CanMark ? "View only" :
+            tree.mark == "HabitatTree" ? "Protected" : inspection != null ? "Inspecting" : "In reach";
+        string inspected = inspection == null ? null : inspection.name + "   ·   " + Species(inspection.species)
+            + "\n" + inspection.assessment + "\n" + Measurements(inspection) + "\n" + (Label(inspection.mark) ?? "No mark");
         hud.Render(new RackHudState(session.Rack, maps.Count, maps.RackCount, session.CanMark, session.Teaching, session.Complete,
-            free, reachable, session.Sending, tree?.name, tree == null ? "No tree in reach" : Species(tree.species),
-            detail, tree?.assessment, Label(tree?.mark), Time.unscaledTime < until ? message : null, spray,
+            !locked, reachable, session.Sending, tree?.name, tree == null ? "No tree in reach" : Species(tree.species),
+            detail, tree?.assessment, Label(tree?.mark), Time.unscaledTime < until ? message : null, session.CanMark ? spray : null,
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
             session.Progress, maps.Get(session.Rack).Counts, maps.Get(displayed),
-            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries));
+            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.ReadOnlyReason, eligibility, inspected));
     }
 }

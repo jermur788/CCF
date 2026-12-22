@@ -5,6 +5,56 @@ using NUnit.Framework;
 
 public sealed class RackHudTests
 {
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ReticleFollowsCaptureAcrossAllHudsAndHolds(bool marking)
+    {
+        var display = new RackDisplay();
+        foreach (FootHud hud in Enum.GetValues(typeof(FootHud)))
+        {
+            Assert.That(display.Hud, Is.EqualTo(hud));
+            Assert.That(display.ShowReticle(false), Is.True);
+            Assert.That(display.ShowReticle(true), Is.False);
+            display.Toggle();
+            foreach (TabletHold hold in Enum.GetValues(typeof(TabletHold)))
+            {
+                Assert.That(display.Hold, Is.EqualTo(hold));
+                Assert.That(display.ShowReticle(false), Is.False);
+                Assert.That(marking && RackGestures.CanSpray(true, true, true, false, false, display.Raised), Is.False);
+                display.ToggleSize();
+                display.CycleHold();
+            }
+            display.Toggle();
+            Assert.That(display.ShowReticle(false), Is.True);
+            display.CycleHud();
+        }
+    }
+
+    [Test]
+    public void ObserveNeedsMovementLookAndInspectionInOrder()
+    {
+        var guide = new RackTutorial();
+        var draft = new RackCounts(1, 1, 2);
+        guide.Observe(false, true, true);
+        Assert.That(guide.Step(false, draft), Is.EqualTo(RackStep.Explore));
+        guide.Observe(true, false, false);
+        Assert.That(guide.Step(false, draft), Is.EqualTo(RackStep.Inspect));
+        guide.Observe(false, false, true);
+        Assert.That(guide.Step(false, draft), Is.EqualTo(RackStep.Return));
+    }
+
+    [Test]
+    public void LiveGuideRewindsWithTheNetConfirmedProgress()
+    {
+        var guide = new RackTutorial();
+        Assert.That(guide.Step(true, default), Is.EqualTo(RackStep.Crop));
+        Assert.That(guide.Step(true, new RackCounts(1, 0, 0)), Is.EqualTo(RackStep.Competitors));
+        Assert.That(guide.Step(true, new RackCounts(1, 1, 1)), Is.EqualTo(RackStep.Competitors));
+        Assert.That(guide.Step(true, new RackCounts(1, 0, 2)), Is.EqualTo(RackStep.Habitat));
+        Assert.That(guide.Step(true, new RackCounts(1, 1, 2)), Is.EqualTo(RackStep.Review));
+        Assert.That(guide.Step(true, new RackCounts(0, 1, 2)), Is.EqualTo(RackStep.Crop));
+    }
+
     [Test]
     public void BothSizesLeaveTheAimAndWoodlandClearForEveryHold()
     {

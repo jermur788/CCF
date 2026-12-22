@@ -35,12 +35,8 @@
 .field-colour.guide-next { border-color: #f7d983; border-width: 3px; }
 .field-icon { width: 22px; height: 22px; margin-right: 5px; }
 .field-reticle { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin-left: -32px; margin-top: -32px; }
-.field-cue {
-    position: absolute; left: 53%; top: 50%; margin-top: -15px; background-color: #102921;
-    padding: 5px 12px; color: #f7d983; border-width: 1px; border-color: #f7d983; border-radius: 16px;
-}
 .field-notice {
-    position: absolute; bottom: 104px; background-color: #17130f; padding: 9px 16px;
+    position: absolute; bottom: 137px; background-color: #17130f; padding: 9px 16px;
     border-left-width: 4px; border-left-color: #f7d983; max-width: 670px; white-space: normal;
     font-size: 17px; color: #fff5dc;
 }
@@ -94,7 +90,7 @@
 .compact .field-colour .field-icon { top: 22px; }
 .compact .field-controls { width: 382px; font-size: 16px; }
 .compact .field-info { width: 460px; }
-.compact .field-notice { bottom: 120px; }
+.compact .field-notice { bottom: 137px; }
 .compact .field-map { width: 235px; height: 661px; bottom: 120px; }
 .compact .field-count { height: 29px; }
 .compact .field-pages { height: 52px; }
@@ -143,12 +139,22 @@
 .tablet-bar { position: absolute; top: 62px; left: 22px; background-color: #17130f; border-radius: 8px; padding: 6px; }
 .tablet-switch { width: 174px; height: 40px; margin-right: 6px; font-size: 17px; }
 .tablet-size { width: 125px; height: 40px; margin-right: 6px; font-size: 17px; }
-.tablet-keys { left: 22px; }
 .tablet-hint { font-size: 16px; padding: 0 6px; color: #f7d983; }
 .sight-chip {
     position: absolute; background-color: rgba(10, 19, 17, 0.92); padding: 10px 16px;
     color: #fff5dc; font-size: 18px; border-radius: 10px;
 }
 .sight-tree { left: 53%; top: 50%; margin-top: -22px; white-space: normal; max-width: 432px; }
-.sight-tool { right: 53%; top: 50%; margin-top: -22px; color: #f7d983; }
+.sight-tool { bottom: 76px; color: #f7d983; }
 .sight-keys { bottom: 24px; }
+
+/* The guide trades sides with the tablet. The map is down while it is raised. */
+.walk-guide { width: 350px; font-size: 17px; }
+.walk-guide.guide-raised { left: auto; right: 18px; }
+.guide-title { font-size: 24px; color: #fff5dc; margin: 4px 0 7px; white-space: normal; }
+.guide-checks { border-top-width: 1px; border-top-color: #537465; padding-top: 9px; font-size: 15px; }
+.guide-tick { width: 17px; height: 15px; margin-right: 3px; }
+.guide-done { color: #9ee8ae; }
+.guide-hint { color: #f7d983; margin: 7px 0; font-size: 15px; white-space: normal; }
+.compact .guide-title { font-size: 27px; }
+.compact .guide-hint, .compact .guide-checks { font-size: 17px; }
