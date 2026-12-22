@@ -5,8 +5,10 @@ namespace SitkaP1.Core;
 /// <summary>
 /// One tree the player asks to put back into the extraction rack staged in the draft Work Plan. <see cref="RemoveCropMark"/>
 /// is the undo of "Remove Fell Mark &amp; Set as Crop Tree": the Crop mark set in its place comes off in the same change.
+/// A null <see cref="Disposition"/> gives back the destination the order had when it was taken out (session memory, see
+/// <c>WorkingMixedForestRackOrderChoke.cs</c>), or Sell &amp; Extract when that is not known.
 /// </summary>
-internal sealed record RackOrderReturn(string AreaId, string TreeId, FellingDisposition Disposition, bool RemoveCropMark);
+internal sealed record RackOrderReturn(string AreaId, string TreeId, FellingDisposition? Disposition, bool RemoveCropMark);
 
 /// <summary>
 /// Scenario 2 seam: put extraction rack orders back into the plan they came from. The ordinary Work Plan calls cannot do it,
@@ -153,10 +155,12 @@ internal sealed partial class MultiAreaContinuation
             {
                 if (item is null || string.IsNullOrWhiteSpace(item.TreeId))
                     throw new P1Refusal("UnknownTreeId", "a tree ID is required");
-                if (!Enum.IsDefined(item.Disposition))
+                if (item.Disposition is { } named && !Enum.IsDefined(named))
                     throw new P1Refusal("EconomyDispositionUnknown", "unknown felling disposition");
                 int index = AreaIndex(item.AreaId);
                 string treeId = item.TreeId;
+                // No destination named: the one the order had when it was taken out (session memory), else Sell & Extract.
+                var disposition = item.Disposition ?? RememberedRackChoice(item.AreaId, treeId, reason) ?? FellingDisposition.SellAndExtract;
                 if (!seen.Add(treeId) || root.Pending.Any(o => string.Equals(o.TreeId, treeId, StringComparison.Ordinal)) ||
                     (root.Stage4?.PendingPrunes.Any(o => string.Equals(o.TreeId, treeId, StringComparison.Ordinal)) ?? false))
                     throw new P1Refusal("WorkDuplicateTreeId", "the tree ID is already in the pending Work Plan; nothing was changed");
@@ -171,7 +175,7 @@ internal sealed partial class MultiAreaContinuation
                     throw new P1Refusal("CropTreeRetained", "unmark this retained Crop Tree first; nothing was changed");
                 if (!crop && item.RemoveCropMark)
                     throw new P1Refusal("CropNotMarked", "this tree has no retained Crop mark; nothing was changed");
-                if (item.Disposition == FellingDisposition.LeaveAsDeadwood && root.Stage4 is null)
+                if (disposition == FellingDisposition.LeaveAsDeadwood && root.Stage4 is null)
                     throw new P1Refusal("EconomyDeadwoodRequiresStage4", "this session has no Stage 4 deadwood tracking; nothing was changed");
                 if (crop)
                 {
@@ -183,8 +187,8 @@ internal sealed partial class MultiAreaContinuation
                 }
                 var order = new MultiAreaWorkOrder(item.AreaId, treeId, WorkAction.Fell, reason);
                 added.Add(order);
-                if (item.Disposition != FellingDisposition.SellAndExtract)
-                    choices.Add(new FellingDispositionChoice(order, item.Disposition));
+                if (disposition != FellingDisposition.SellAndExtract)
+                    choices.Add(new FellingDispositionChoice(order, disposition));
             }
 
             var econ = root.Economy!;
@@ -202,6 +206,7 @@ internal sealed partial class MultiAreaContinuation
                 Economy = econ with { PendingFellDispositions = FellingDispositionRules.ReadOnly(dispositions) },
                 PlanStateRevision = checked(root.PlanStateRevision + added.Count + uncropped + choices.Count),
             };
+            foreach (var order in added) ForgetRackChoice(order.AreaId, order.TreeId);
             return WithView(null, null);
         }
     }

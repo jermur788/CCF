@@ -131,7 +131,8 @@ internal sealed partial class PlayerApi
                 {
                     ExtendStepKind.Crop => session.MarkCrop(fence, step.AreaId, step.TreeId),
                     ExtendStepKind.Habitat => session.MarkHabitat(fence, step.AreaId, step.TreeId),
-                    _ => session.AddPending(fence, step.AreaId, step.TreeId, step.Reason!),
+                    // Through the Scenario 2 rack-order choke point (the engine's own AddPending on every other woodland).
+                    _ => session.AddFellOrder(fence, step.AreaId, step.TreeId, step.Reason!),
                 };
                 done.Add(step);
             }
@@ -160,7 +161,7 @@ internal sealed partial class PlayerApi
             {
                 ExtendStepKind.Crop => session.UnmarkCrop(fence, step.AreaId, step.TreeId),
                 ExtendStepKind.Habitat => session.UnmarkHabitat(fence, step.AreaId, step.TreeId),
-                _ => session.RemovePending(fence, step.AreaId, step.TreeId),
+                _ => session.RemoveFellOrder(fence, step.AreaId, step.TreeId),
             };
         }
     }

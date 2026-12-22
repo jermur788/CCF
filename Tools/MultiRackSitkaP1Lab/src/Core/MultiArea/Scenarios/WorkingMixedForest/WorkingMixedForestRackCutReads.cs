@@ -15,6 +15,9 @@ internal sealed record ExtractionRackSection(int Index, string AreaId, double We
 /// The extraction rack orders now in the Work Plan (pending, or frozen in the approved plan). <see cref="IsComplete"/> is
 /// false once the player has removed some of them: executing that plan is then ordinary thinning and records no rack.
 /// </summary>
+/// <summary>A tree of a draft extraction rack's strip that is now kept as a Crop Tree or a Habitat Tree.</summary>
+internal sealed record HeldRackTree(string AreaId, string TreeId, bool Habitat);
+
 internal sealed record StagedExtractionRack(double CentreXM, double LengthM, int ExpectedCount, int StagedCount, bool Approved,
     IReadOnlyList<MultiAreaWorkOrder> Orders)
 {
@@ -23,6 +26,15 @@ internal sealed record StagedExtractionRack(double CentreXM, double LengthM, int
     /// inside the strip, with no order of their own and no Crop or Habitat mark. Empty while approved or complete.
     /// </summary>
     internal IReadOnlyList<MultiAreaWorkOrder> ReturnableTrees { get; init; } = Array.Empty<MultiAreaWorkOrder>();
+
+    /// <summary>For each returnable tree whose destination at removal is remembered this session (area/tree key), that
+    /// destination. A returnable tree missing here comes back as Sell &amp; Extract.</summary>
+    internal IReadOnlyDictionary<(string AreaId, string TreeId), FellingDisposition> KnownReturnChoices { get; init; } =
+        new Dictionary<(string AreaId, string TreeId), FellingDisposition>();
+
+    /// <summary>Strip trees taken out of a draft rack that are now kept as a Crop or Habitat Tree. Empty while approved or
+    /// complete. The screen names only these as kept.</summary>
+    internal IReadOnlyList<HeldRackTree> HeldTrees { get; init; } = Array.Empty<HeldRackTree>();
 
     internal bool IsComplete => StagedCount == ExpectedCount;
 }
@@ -87,6 +99,8 @@ internal sealed partial class MultiAreaContinuation
             if (!TryParseRackReason(group.Key, out double x, out int expected)) return null;
             var staged = group.ToArray();
             var returnable = new List<MultiAreaWorkOrder>();
+            var known = new Dictionary<(string AreaId, string TreeId), FellingDisposition>();
+            var held = new List<HeldRackTree>();
             if (!approved && staged.Length < expected)
             {
                 foreach (var area in root.Areas)
@@ -94,15 +108,24 @@ internal sealed partial class MultiAreaContinuation
                 {
                     if (!tree.IsLiving || !InsideRackStrip(x, tree) ||
                         orders.Any(o => string.Equals(o.TreeId, tree.TreeId, StringComparison.Ordinal)) ||
-                        (root.Stage4?.PendingPrunes.Any(o => string.Equals(o.TreeId, tree.TreeId, StringComparison.Ordinal)) ?? false) ||
-                        area.CropTreeIds.Contains(tree.TreeId, StringComparer.Ordinal) || root.Records.IsHabitat(area.AreaId, tree.TreeId))
+                        (root.Stage4?.PendingPrunes.Any(o => string.Equals(o.TreeId, tree.TreeId, StringComparison.Ordinal)) ?? false))
                         continue;
+                    bool crop = area.CropTreeIds.Contains(tree.TreeId, StringComparer.Ordinal);
+                    bool habitat = root.Records.IsHabitat(area.AreaId, tree.TreeId);
+                    if (crop || habitat)
+                    {
+                        held.Add(new HeldRackTree(area.AreaId, tree.TreeId, habitat));
+                        continue;
+                    }
                     returnable.Add(new MultiAreaWorkOrder(area.AreaId, tree.TreeId, WorkAction.Fell, group.Key));
+                    if (RememberedRackChoice(area.AreaId, tree.TreeId, group.Key) is { } choice) known[(area.AreaId, tree.TreeId)] = choice;
                 }
             }
             return new StagedExtractionRack(x, recipe.LengthM, expected, staged.Length, approved, Array.AsReadOnly(staged))
             {
                 ReturnableTrees = Array.AsReadOnly(returnable.ToArray()),
+                KnownReturnChoices = known,
+                HeldTrees = Array.AsReadOnly(held.ToArray()),
             };
         }
     }

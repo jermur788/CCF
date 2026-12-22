@@ -243,10 +243,17 @@ internal sealed partial class PlayerApi
             (pair, request) => RefusableMulti(pair, () => pair.Session.UnmarkHabitat(request.Fence!, request.AreaId!, request.TreeId!)))));
         routes.Add("api/multi/candidates", new("POST", ReadMultiCandidatesAsync));
         routes.Add("api/multi/tree/history", new("POST", ReadMultiTreeHistoryAsync));
+        // Scenario 2 only: both go through the engine's rack-order choke point (WorkingMixedForestRackOrderChoke.cs), so a tree
+        // taken out of the staged extraction rack goes back into it, with its remembered destination, whatever the page sent.
+        // Every other woodland calls the adapter exactly as before.
         routes.Add("api/multi/pending/add", new("POST", context => MultiCommandAsync<MultiAddRequest>(context, MultiAddMembers,
-            (pair, request) => pair.Adapter.AddPending(request.Fence!, request.AreaId!, request.TreeId!, request.Reason!))));
+            (pair, request) => pair.Session.IsWorkingMixedForest
+                ? RefusableMulti(pair, () => pair.Session.AddFellOrder(request.Fence!, request.AreaId!, request.TreeId!, request.Reason!))
+                : pair.Adapter.AddPending(request.Fence!, request.AreaId!, request.TreeId!, request.Reason!))));
         routes.Add("api/multi/pending/remove", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
-            (pair, request) => pair.Adapter.RemovePending(request.Fence!, request.AreaId!, request.TreeId!))));
+            (pair, request) => pair.Session.IsWorkingMixedForest
+                ? RefusableMulti(pair, () => pair.Session.RemoveFellOrder(request.Fence!, request.AreaId!, request.TreeId!))
+                : pair.Adapter.RemovePending(request.Fence!, request.AreaId!, request.TreeId!))));
         routes.Add("api/multi/plan/approve", new("POST", context => MultiCommandAsync<MultiFenceRequest>(context, MultiFenceMembers,
             (pair, request) => pair.Adapter.Approve(request.Fence!))));
         routes.Add("api/multi/plan/cancel", new("POST", context => MultiCommandAsync<MultiFenceRequest>(context, MultiFenceMembers,

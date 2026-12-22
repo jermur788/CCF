@@ -1,0 +1,60 @@
+namespace SitkaP1.Core;
+
+/// <summary>
+/// Scenario 2 choke point for every server route that adds or removes one Fell order (the Work Plan's pending add and remove,
+/// Extend Treatment and the 3D walk). On the Working Mixed Forest a tree that the staged draft extraction rack would take
+/// straight back (<see cref="StagedExtractionRack.ReturnableTrees"/>) goes back into that rack through
+/// <see cref="ReturnRackOrders"/> instead of becoming an ordinary order, so felling the whole strip always records the rack.
+/// Removing a rack order remembers the felling destination it had, so any later return gives it back. Every other woodland,
+/// and every other tree, takes the engine's own <see cref="AddPending"/> and <see cref="RemovePending"/> unchanged. Nothing
+/// here is saved: after a load or a restart the remembered destinations are unknown and the screen says so.
+/// </summary>
+internal sealed partial class MultiAreaContinuation
+{
+    // Session memory only (never saved): area/tree → (rack reason, destination) of rack orders taken out of the draft rack.
+    private readonly Dictionary<(string AreaId, string TreeId), (string Reason, FellingDisposition Disposition)> rackOrderChoicesOut = new();
+
+    /// <summary>Add one Fell order, or put a tree taken out of the staged draft extraction rack back into it.</summary>
+    internal MultiAreaCommandResult AddFellOrder(MultiAreaFence fence, string areaId, string treeId, string reason)
+    {
+        lock (sync)
+        {
+            if (IsReturnableRackTree(areaId, treeId))
+                return ReturnRackOrders(fence, [new RackOrderReturn(areaId, treeId, null, false)]);
+            return AddPending(fence, areaId, treeId, reason);
+        }
+    }
+
+    /// <summary>Remove one pending order. On Scenario 2 an extraction rack order's destination is remembered first.</summary>
+    internal MultiAreaCommandResult RemoveFellOrder(MultiAreaFence fence, string areaId, string treeId)
+    {
+        lock (sync)
+        {
+            var match = root.Approved is null
+                ? root.Pending.FirstOrDefault(o => string.Equals(o.TreeId, treeId, StringComparison.Ordinal) &&
+                    string.Equals(o.AreaId, areaId, StringComparison.Ordinal))
+                : null;
+            FellingDisposition? choice = match is not null && IsRackOrder(match) && IsWorkingMixedForest && root.Economy is { } econ
+                ? (econ.PendingFellDispositions.TryGetValue(EconomyOrderKey.ForFell(areaId, treeId), out var chosen) &&
+                    ReferenceEquals(chosen.Order, match) ? chosen.Disposition : FellingDisposition.SellAndExtract)
+                : null;
+            var result = RemovePending(fence, areaId, treeId);
+            if (choice is { } known) rackOrderChoicesOut[(areaId, treeId)] = (match!.Reason, known);
+            return result;
+        }
+    }
+
+    /// <summary>The destination a tree had when it was taken out of the rack with this reason, or null when unknown.</summary>
+    private FellingDisposition? RememberedRackChoice(string areaId, string treeId, string reason) =>
+        rackOrderChoicesOut.TryGetValue((areaId, treeId), out var entry) && string.Equals(entry.Reason, reason, StringComparison.Ordinal)
+            ? entry.Disposition : null;
+
+    private void ForgetRackChoice(string areaId, string treeId) => rackOrderChoicesOut.Remove((areaId, treeId));
+
+    // Caller holds sync. True only on Scenario 2, before approval, for a tree the staged rack would take straight back.
+    private bool IsReturnableRackTree(string areaId, string treeId) =>
+        IsWorkingMixedForest && root.Approved is null && root.Economy is not null &&
+        ReadStagedExtractionRack() is { } staged &&
+        staged.ReturnableTrees.Any(t => string.Equals(t.AreaId, areaId, StringComparison.Ordinal) &&
+            string.Equals(t.TreeId, treeId, StringComparison.Ordinal));
+}

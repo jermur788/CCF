@@ -8,4 +8,5 @@ SnagSnapshotTests.Register();
 RackCutTests.Register();
 RackCutReadTests.Register();
 RackPlanReturnTests.Register();
+RackOrderChokeTests.Register();
 return T.RunAll();
