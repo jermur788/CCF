@@ -120,6 +120,7 @@ internal sealed partial class PlayerApi
             return Refuse("ExtendTreatmentPreviewStale", conflict);
 
         var session = active.Session;
+        var unknownRackTrees = UnknownRackTrees(session);
         var done = new List<ExtendStep>();
         MultiAreaCommandResult? last = null;
         try
@@ -139,7 +140,7 @@ internal sealed partial class PlayerApi
         }
         catch (P1Refusal refusal)
         {
-            UndoSteps(session, done);
+            UndoSteps(session, done, unknownRackTrees);
             return Refuse("ExtendTreatmentNotApplied",
                 "One proposed change was refused (" + refusal.Message + "), so none of the proposals were added. Preview again.");
         }
@@ -151,7 +152,15 @@ internal sealed partial class PlayerApi
 
     // Undo in reverse order with the session's own inverse commands. Each inverse is the exact opposite of a command that
     // just succeeded under the same host lock, so it cannot be refused; the marks and orders end as they were before Accept.
-    private static void UndoSteps(MultiAreaContinuation session, List<ExtendStep> done)
+    // Scenario 2 (review N9): staged-rack trees whose earlier destination is NOT known before Accept. Undoing their add must
+    // leave it unknown, so it is undone with the engine's own RemovePending, which remembers nothing.
+    private static HashSet<(string AreaId, string TreeId)> UnknownRackTrees(MultiAreaContinuation session) =>
+        session.IsWorkingMixedForest && session.ReadStagedExtractionRack() is { } rack
+            ? rack.ReturnableTrees.Select(t => (t.AreaId, t.TreeId)).Where(k => !rack.KnownReturnChoices.ContainsKey(k)).ToHashSet()
+            : new HashSet<(string AreaId, string TreeId)>();
+
+    // unknownRackTrees: rack trees whose destination was unknown before Accept; their Fell is undone without remembering one.
+    private static void UndoSteps(MultiAreaContinuation session, List<ExtendStep> done, IReadOnlySet<(string AreaId, string TreeId)> unknownRackTrees)
     {
         for (int i = done.Count - 1; i >= 0; i--)
         {
@@ -161,6 +170,7 @@ internal sealed partial class PlayerApi
             {
                 ExtendStepKind.Crop => session.UnmarkCrop(fence, step.AreaId, step.TreeId),
                 ExtendStepKind.Habitat => session.UnmarkHabitat(fence, step.AreaId, step.TreeId),
+                _ when unknownRackTrees.Contains((step.AreaId, step.TreeId)) => session.RemovePending(fence, step.AreaId, step.TreeId),
                 _ => session.RemoveFellOrder(fence, step.AreaId, step.TreeId),
             };
         }

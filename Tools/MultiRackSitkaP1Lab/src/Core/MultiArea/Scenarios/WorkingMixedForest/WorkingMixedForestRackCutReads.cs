@@ -27,8 +27,8 @@ internal sealed record StagedExtractionRack(double CentreXM, double LengthM, int
     /// </summary>
     internal IReadOnlyList<MultiAreaWorkOrder> ReturnableTrees { get; init; } = Array.Empty<MultiAreaWorkOrder>();
 
-    /// <summary>For each returnable tree whose destination at removal is remembered this session (area/tree key), that
-    /// destination. A returnable tree missing here comes back as Sell &amp; Extract.</summary>
+    /// <summary>For each returnable or held tree whose destination at removal is remembered this session (area/tree key),
+    /// that destination. A tree missing here has no known destination (after a load or a restart).</summary>
     internal IReadOnlyDictionary<(string AreaId, string TreeId), FellingDisposition> KnownReturnChoices { get; init; } =
         new Dictionary<(string AreaId, string TreeId), FellingDisposition>();
 
@@ -115,6 +115,7 @@ internal sealed partial class MultiAreaContinuation
                     if (crop || habitat)
                     {
                         held.Add(new HeldRackTree(area.AreaId, tree.TreeId, habitat));
+                        if (RememberedRackChoice(area.AreaId, tree.TreeId, group.Key) is { } heldChoice) known[(area.AreaId, tree.TreeId)] = heldChoice;
                         continue;
                     }
                     returnable.Add(new MultiAreaWorkOrder(area.AreaId, tree.TreeId, WorkAction.Fell, group.Key));

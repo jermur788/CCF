@@ -59,19 +59,22 @@ internal sealed partial class PlayerApi
                     if (item is null || string.IsNullOrWhiteSpace(item.AreaId) || string.IsNullOrWhiteSpace(item.TreeId))
                         throw new P1Refusal("UnknownTreeId", "each tree to put back needs its area and tree ID");
                     // Exactly one of the three destination names, or none (the destination the order had when it was taken out).
-                    FellingDisposition? disposition = item.Disposition switch
-                    {
-                        null => null,
-                        nameof(FellingDisposition.SellAndExtract) => FellingDisposition.SellAndExtract,
-                        nameof(FellingDisposition.KeepForUse) => FellingDisposition.KeepForUse,
-                        nameof(FellingDisposition.LeaveAsDeadwood) => FellingDisposition.LeaveAsDeadwood,
-                        _ => throw new P1Refusal("EconomyDispositionUnknown", "unknown felling disposition: " + item.Disposition),
-                    };
+                    var disposition = ExactRackDisposition(item.Disposition);
                     returns.Add(new RackOrderReturn(item.AreaId, item.TreeId, disposition, item.RemoveCropMark ?? false));
                 }
                 return active.Session.ReturnRackOrders(request.Fence!, returns);
             }))));
     }
+
+    // Exactly one of the three destination names, or null when none was sent; anything else is refused (review N5).
+    internal static FellingDisposition? ExactRackDisposition(string? name) => name switch
+    {
+        null => null,
+        nameof(FellingDisposition.SellAndExtract) => FellingDisposition.SellAndExtract,
+        nameof(FellingDisposition.KeepForUse) => FellingDisposition.KeepForUse,
+        nameof(FellingDisposition.LeaveAsDeadwood) => FellingDisposition.LeaveAsDeadwood,
+        _ => throw new P1Refusal("EconomyDispositionUnknown", "unknown felling disposition: " + name),
+    };
 
     private static void RequireRackCutWoodland(MultiAreaContinuation session)
     {
@@ -256,7 +259,8 @@ internal sealed partial class PlayerApi
                     staged.KnownReturnChoices.TryGetValue((o.AreaId, o.TreeId), out var known) ? known.ToString() : null)).ToArray()),
             staged.HeldTrees.Count == 0 ? null
                 : Array.AsReadOnly(staged.HeldTrees.Select(t => new MultiExtractionRackHeldDto(t.AreaId, t.TreeId,
-                    t.Habitat ? "HabitatTree" : "CropTree")).ToArray())));
+                    t.Habitat ? "HabitatTree" : "CropTree",
+                    staged.KnownReturnChoices.TryGetValue((t.AreaId, t.TreeId), out var known) ? known.ToString() : null)).ToArray())));
     }
 
     private sealed record MultiExtractionRackReturnRequest(MultiAreaFence? Fence, IReadOnlyList<MultiExtractionRackReturnItem?>? Orders);
@@ -319,6 +323,7 @@ internal sealed partial class PlayerApi
     // (after a load or restart), and then the tree comes back as Sell & Extract.
     private sealed record MultiExtractionRackReturnableDto(string AreaId, string TreeId, string? KnownDisposition);
 
-    // mark: "CropTree" or "HabitatTree", the mark that now keeps this strip tree out of the rack.
-    private sealed record MultiExtractionRackHeldDto(string AreaId, string TreeId, string Mark);
+    // mark: "CropTree" or "HabitatTree", the mark that now keeps this strip tree out of the rack. knownDisposition (repair
+    // round 3): as for a returnable tree, so the page can ask for the destination before a held tree goes back.
+    private sealed record MultiExtractionRackHeldDto(string AreaId, string TreeId, string Mark, string? KnownDisposition);
 }

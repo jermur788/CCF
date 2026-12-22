@@ -14,13 +14,18 @@ internal sealed partial class MultiAreaContinuation
     // Session memory only (never saved): area/tree → (rack reason, destination) of rack orders taken out of the draft rack.
     private readonly Dictionary<(string AreaId, string TreeId), (string Reason, FellingDisposition Disposition)> rackOrderChoicesOut = new();
 
-    /// <summary>Add one Fell order, or put a tree taken out of the staged draft extraction rack back into it.</summary>
-    internal MultiAreaCommandResult AddFellOrder(MultiAreaFence fence, string areaId, string treeId, string reason)
+    /// <summary>Add one Fell order, or put a tree taken out of the staged draft extraction rack back into it. A named
+    /// <paramref name="disposition"/> (the destination the player confirmed on screen when the remembered one is unknown) is
+    /// accepted only for such a rack tree: it goes back with that destination in the same single engine command.</summary>
+    internal MultiAreaCommandResult AddFellOrder(MultiAreaFence fence, string areaId, string treeId, string reason,
+        FellingDisposition? disposition = null)
     {
         lock (sync)
         {
             if (IsReturnableRackTree(areaId, treeId))
-                return ReturnRackOrders(fence, [new RackOrderReturn(areaId, treeId, null, false)]);
+                return ReturnRackOrders(fence, [new RackOrderReturn(areaId, treeId, disposition, false)]);
+            if (disposition is not null)
+                throw new P1Refusal("RackOrderNotFromRack", "a felling destination can be sent only for a tree going back into the staged extraction rack; nothing was changed");
             return AddPending(fence, areaId, treeId, reason);
         }
     }

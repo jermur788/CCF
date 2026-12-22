@@ -102,6 +102,84 @@ internal static class ScenarioTwoApiTests
         h.Check((bool)Staged(payload)["isComplete"]! && !Choices(payload).ContainsKey(keep), "after Load: put back as Sell & Extract");
     }
 
+    // Review round 3 (R3-1, N9), the owner's regression: stage the rack, set Keep for Own Use, take the order out, save, load,
+    // then re-add with the destination the player confirmed on screen (the page asks because the payload names none). The
+    // Habitat variant goes back through habitat/unmark then pending/add with the confirmed destination. Approve and Execute
+    // must record the rack and retain exactly the Keep volume. N9: the Extend Treatment rollback leaves an unknown
+    // destination unknown and a known one known.
+    private static async Task UnknownAfterLoadReAdd(Harness h, JsonNode view)
+    {
+        var created = await h.Call("multi/woodland/new", new { fence = Fence(view), choice = "scenario-2", economyEnabled = false, confirmDiscardUnsaved = true });
+        var payload = await h.Call("multi/extraction-rack/stage", new { fence = Fence(created["view"]!), centreXM = 10 });
+        var orders = payload["view"]!["pending"]!.AsArray().OfType<JsonNode>().ToArray();
+        string reason = (string)orders[0]["reason"]!;
+        int n = orders.Length;
+        string fellTree = (string)orders[5]["treeId"]!, habTree = (string)orders[9]["treeId"]!, knownTree = (string)orders[13]["treeId"]!;
+        foreach (var id in new[] { fellTree, habTree, knownTree })
+            payload = await h.Call("multi/economy/disposition", new { fence = Fence(payload["view"]!), areaId = "MA-A", treeId = id, disposition = "KeepForUse" });
+        async Task<JsonNode> Post(string route, string treeId) => await h.Call(route, new { fence = Fence(payload["view"]!), areaId = "MA-A", treeId });
+
+        // N9, known this session: the rollback keeps Keep for Own Use known.
+        payload = await Post("multi/pending/remove", knownTree);
+        h.ExtendRollbackOfFell("MA-A", knownTree, "Thinning");
+        payload = await h.Call("multi/view");
+        h.Check((string?)Returnable(payload, knownTree)?["knownDisposition"] == "KeepForUse", "Extend rollback: a known destination stays known");
+        payload = await h.Call("multi/extraction-rack/return-orders", new { fence = Fence(payload["view"]!), orders = new[] { new { areaId = "MA-A", treeId = knownTree } } });
+
+        // Out of the rack: one plain, one then marked as a Habitat Tree. Both destinations are known before saving.
+        payload = await Post("multi/pending/remove", fellTree);
+        payload = await Post("multi/pending/remove", habTree);
+        payload = await Post("multi/habitat/mark", habTree);
+        h.Check((string?)Returnable(payload, fellTree)?["knownDisposition"] == "KeepForUse" &&
+            (string?)Held(payload, habTree)?["mark"] == "HabitatTree" && (string?)Held(payload, habTree)?["knownDisposition"] == "KeepForUse",
+            "before saving: the removed and the held tree both carry their known Keep for Own Use");
+        await h.Call("multi/save", new { fence = Fence(payload["view"]!), slot = "s2-unknown-readd", replaceExisting = false });
+        payload = await h.Call("multi/load", new { fence = Fence(payload["view"]!), slot = "s2-unknown-readd" });
+        h.Check(payload["view"]!["pending"]!.AsArray().Count == n - 2 && Returnable(payload, fellTree) is { } r && r["knownDisposition"] is null &&
+            Held(payload, habTree) is { } hd && hd["knownDisposition"] is null, "after Load: both destinations are unknown, so the page must ask");
+
+        // N9, unknown after Load: the rollback must not turn it into a known Sell & Extract.
+        h.ExtendRollbackOfFell("MA-A", fellTree, "Thinning");
+        payload = await h.Call("multi/view");
+        h.Check(payload["view"]!["pending"]!.AsArray().Count == n - 2 && Returnable(payload, fellTree) is { } ru && ru["knownDisposition"] is null,
+            "Extend rollback: an unknown destination stays unknown");
+
+        // The confirmed destination is checked strictly and only for a tree going back into the rack.
+        h.Check(Code(await h.Call("multi/pending/add", new { fence = Fence(payload["view"]!), areaId = "MA-A", treeId = fellTree, reason = "Owner-selected felling",
+            disposition = "0" }, 409)) == "EconomyDispositionUnknown", "pending/add: a loose destination name is refused");
+        var outside = payload["view"]!["areas"]!.AsArray()[1]!["trees"]!.AsArray().OfType<JsonNode>().First(t => (bool?)t["isLiving"] == true);
+        h.Check(Code(await h.Call("multi/pending/add", new { fence = Fence(payload["view"]!), areaId = "MA-B", treeId = (string)outside["treeId"]!,
+            reason = "Thinning", disposition = "KeepForUse" }, 409)) == "RackOrderNotFromRack", "pending/add: a destination for a tree outside the rack is refused");
+        h.Check(JsonNode.DeepEquals(Fence(payload["view"]!), Fence((await h.Call("multi/view"))["view"]!)), "the refusals change nothing");
+
+        // Fell this tree after the player confirmed Keep for Own Use (what the page sends: return-orders with that destination).
+        payload = await h.Call("multi/extraction-rack/return-orders", new { fence = Fence(payload["view"]!),
+            orders = new[] { new { areaId = "MA-A", treeId = fellTree, disposition = "KeepForUse" } } });
+        h.Check(ReasonOf(payload, fellTree) == reason && Choices(payload).GetValueOrDefault(fellTree) == "KeepForUse",
+            "Fell this tree with the confirmed destination: back in the rack as Keep for Own Use");
+        // The Habitat question with the confirmed destination: habitat/unmark, then pending/add carrying it.
+        payload = await Post("multi/habitat/unmark", habTree);
+        payload = await h.Call("multi/pending/add", new { fence = Fence(payload["view"]!), areaId = "MA-A", treeId = habTree,
+            reason = "Owner-selected felling", disposition = "KeepForUse" });
+        h.Check(ReasonOf(payload, habTree) == reason && Choices(payload).GetValueOrDefault(habTree) == "KeepForUse" && (bool)Staged(payload)["isComplete"]!,
+            "Habitat: designation removed and back in the rack as Keep for Own Use; the rack is whole");
+
+        int livingBefore = Living(payload);
+        long retainedBefore = (long)payload["economy"]!["retainedTimber"]!["retainedTimberCm3"]!;
+        var harvest = payload["economy"]!["activeQuote"]!["harvestJob"]!;
+        var kept = harvest["stemDispositions"]!.AsArray().OfType<JsonNode>().Where(d => (string)d["disposition"]! == "KeepForUse").ToArray();
+        long keepVolume = kept.Sum(d => (long)d["stemVolumeCm3"]!);
+        h.Check(kept.Length == 2 && kept.All(d => (string)d["treeId"]! is var id && (id == fellTree || id == habTree)) &&
+            (long)harvest["retainedStemVolumeCm3"]! == keepVolume && keepVolume > 0, "the quote keeps exactly the two confirmed trees");
+        var approved = await h.Call("multi/plan/approve", new { fence = Fence(payload["view"]!) });
+        var executed = await h.Call("multi/plan/execute", new { fence = Fence(approved["view"]!), planId = approved["view"]!["approved"]!["planId"],
+            executionKey = approved["view"]!["approved"]!["executionKey"] });
+        var cut = executed["economy"]!["extractionRacks"]!["executed"]!.AsArray().OfType<JsonNode>().ToArray();
+        h.Check(cut.Length == 1 && (int)cut[0]["fellCount"]! == n && Living(executed) == livingBefore - n &&
+            (long)executed["economy"]!["retainedTimber"]!["retainedTimberCm3"]! - retainedBefore == keepVolume,
+            "Execute records the rack, fells all " + n + " trees and retains exactly the confirmed Keep volume");
+    }
+
     private static JsonNode? Returnable(JsonNode payload, string treeId) =>
         (Staged(payload)["returnableTrees"]?.AsArray() ?? new JsonArray()).OfType<JsonNode>().SingleOrDefault(t => (string)t["treeId"]! == treeId);
 
@@ -252,6 +330,8 @@ internal static class ScenarioTwoApiTests
         var removed = await h.Call("multi/pending/remove", new { fence = Fence(added["view"]!), areaId = "MA-A", treeId = (string)plain["treeId"]! });
         h.Check(removed["view"]!["pending"]!.AsArray().Count == 0 && !removed["economy"]!.AsObject().ContainsKey("extractionRacks"),
             "other woodland: pending/remove as before");
+        h.Check(Code(await h.Call("multi/pending/add", new { fence = Fence(removed["view"]!), areaId = "MA-A", treeId = (string)plain["treeId"]!,
+            reason = "Thinning", disposition = "KeepForUse" }, 409)) == "ExtractionRackScenarioOnly", "other woodland: pending/add refuses a destination");
         view = removed["view"]!;
 
         // Scenario 2 keeps its own settings: any option sent with it is refused and the woodland is unchanged.
@@ -316,6 +396,8 @@ internal static class ScenarioTwoApiTests
         await PutBackRoutes(h, view, swap: false);
         view = (await h.Call("multi/view"))["view"]!;
         await PutBackRoutes(h, view, swap: true);
+        view = (await h.Call("multi/view"))["view"]!;
+        await UnknownAfterLoadReAdd(h, view);
         Console.WriteLine($"PASS Scenario 2 launch, extraction rack options, stage, return routes and refusals ({h.Checks} checks)");
     }
 }

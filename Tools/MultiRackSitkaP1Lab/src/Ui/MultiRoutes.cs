@@ -246,10 +246,15 @@ internal sealed partial class PlayerApi
         // Scenario 2 only: both go through the engine's rack-order choke point (WorkingMixedForestRackOrderChoke.cs), so a tree
         // taken out of the staged extraction rack goes back into it, with its remembered destination, whatever the page sent.
         // Every other woodland calls the adapter exactly as before.
+        // disposition (optional, repair round 3): the destination the player confirmed for a rack tree whose earlier one is not
+        // known; Scenario 2 only, and only for a tree going back into the staged rack. No other caller sends it.
         routes.Add("api/multi/pending/add", new("POST", context => MultiCommandAsync<MultiAddRequest>(context, MultiAddMembers,
             (pair, request) => pair.Session.IsWorkingMixedForest
-                ? RefusableMulti(pair, () => pair.Session.AddFellOrder(request.Fence!, request.AreaId!, request.TreeId!, request.Reason!))
-                : pair.Adapter.AddPending(request.Fence!, request.AreaId!, request.TreeId!, request.Reason!))));
+                ? RefusableMulti(pair, () => pair.Session.AddFellOrder(request.Fence!, request.AreaId!, request.TreeId!, request.Reason!,
+                    ExactRackDisposition(request.Disposition)))
+                : request.Disposition is not null
+                    ? RefusableMulti(pair, () => throw new P1Refusal("ExtractionRackScenarioOnly", "a felling destination is sent with an order only in Scenario 2 — Working Mixed Forest"))
+                    : pair.Adapter.AddPending(request.Fence!, request.AreaId!, request.TreeId!, request.Reason!))));
         routes.Add("api/multi/pending/remove", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
             (pair, request) => pair.Session.IsWorkingMixedForest
                 ? RefusableMulti(pair, () => pair.Session.RemoveFellOrder(request.Fence!, request.AreaId!, request.TreeId!))
@@ -400,7 +405,7 @@ internal sealed partial class PlayerApi
 
     private sealed record MultiTreeRequest(MultiAreaFence? Fence, string? AreaId, string? TreeId);
 
-    private sealed record MultiAddRequest(MultiAreaFence? Fence, string? AreaId, string? TreeId, string? Reason);
+    private sealed record MultiAddRequest(MultiAreaFence? Fence, string? AreaId, string? TreeId, string? Reason, string? Disposition = null);
 
     private sealed record MultiExecuteRequest(MultiAreaFence? Fence, string? PlanId, string? ExecutionKey);
 

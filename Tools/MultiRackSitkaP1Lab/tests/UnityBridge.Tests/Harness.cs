@@ -93,6 +93,27 @@ sealed class Harness : IDisposable
         slots.Save(slot, Phase1SaveCodec.Encode(envelope), replaceExisting: false);
     }
 
+    // Review N9 fault injection: the Extend Treatment rollback exactly as Accept runs it when a later step is refused. The
+    // rack tree is added as Accept's first Fell step (through the Scenario 2 choke point), then that step is undone with the
+    // real UndoSteps and the "unknown before Accept" set Accept captures first. No route can force this refusal.
+    public void ExtendRollbackOfFell(string areaId, string treeId, string reason)
+    {
+        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        const BindingFlags hiddenStatic = BindingFlags.Static | BindingFlags.NonPublic;
+        var host = typeof(PlayerApi).GetField("multiHost", hidden)!.GetValue(api)!;
+        var current = host.GetType().GetProperty("Current", hidden)!.GetValue(host)!;
+        var session = current.GetType().GetProperty("Session")!.GetValue(current)!;
+        var unknown = typeof(PlayerApi).GetMethod("UnknownRackTrees", hiddenStatic)!.Invoke(null, [session]);
+        var view = session.GetType().GetMethod("ReadView", hidden)!.Invoke(session, null);
+        var fence = typeof(PlayerApi).GetMethod("FenceOf", hiddenStatic)!.Invoke(null, [view]);
+        session.GetType().GetMethod("AddFellOrder", hidden)!.Invoke(session, [fence, areaId, treeId, reason, null]);
+        var stepType = typeof(PlayerApi).GetNestedType("ExtendStep", BindingFlags.NonPublic)!;
+        var kind = Enum.Parse(typeof(PlayerApi).GetNestedType("ExtendStepKind", BindingFlags.NonPublic)!, "Fell");
+        var done = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(stepType))!;
+        done.Add(Activator.CreateInstance(stepType, [kind, areaId, treeId, reason]));
+        typeof(PlayerApi).GetMethod("UndoSteps", hiddenStatic)!.Invoke(null, [session, done, unknown]);
+    }
+
     public void Check(bool condition, string label)
     {
         if (!condition) throw new Exception(label);
