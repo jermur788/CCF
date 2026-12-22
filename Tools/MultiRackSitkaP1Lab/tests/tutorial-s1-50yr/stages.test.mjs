@@ -47,6 +47,7 @@ assert.deepEqual(lessonsOfScenario('scenario-1'), STAGES, 'Scenario 1 is exactly
 assert.deepEqual(STAGES.map((s) => s.blurb.match(/^Year (\d+) to (\d+)\./).slice(1).map(Number)), [[0, 4], [4, 8], [8, 12], [12, 24], [24, 50]]);
 // Each stage hands on to the next; the last one has no next lesson.
 for (let i = 0; i < 4; i++) assert.equal(STAGES[i].completion.nextLessonId, STAGES[i + 1].lessonId, 'stage ' + (i + 1) + ' leads to stage ' + (i + 2));
+assert.equal(STAGE_5.thenNowFrom, STAGE_1.lessonId, 'Year 50 comparison uses the original Stage 1 reading');
 assert.equal(STAGE_5.completion.nextLessonId, null, 'Stage 5 ends the scenario');
 ok('five Scenario 1 stages, registered, startable, in order, Year 0→4→8→12→24→50, each handing on to the next');
 
@@ -683,8 +684,15 @@ async function startRunner(label, stored) {
     const treeId = 'MA-A-00' + i;
     crops.push(treeId);
     ctx.viewOver.areas = areasWith(crops);
+    // Keep tree positions fixed while the first mark is off, even as the last rival is added.
+    if (i === 70) ctx.viewOver.areas[0].cropTreeIds = crops.slice(1);
     queue(treeId, 'MA-A-00' + (i + 1));
   }
+  assert.equal(ctx.stepOnCard(), 'walk-mark');
+  assert.match(textOf(card), /this half · 4 of 4.*First half of Rack 1 · 3 of 4 Crop Trees.*Restore/);
+  ctx.viewOver.areas = areasWith(crops);
+  ctx.render(0);
+  ctx.flush();
   assert.equal(ctx.stepOnCard(), 'draft-review');
   document.body.setAttribute('data-plan-overlay', 'open');
   ctx.render(0);

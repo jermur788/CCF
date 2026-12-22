@@ -791,17 +791,17 @@
            NB-2 polish: #plant-result sits at the top directly below the heading so partial-refusal codes and Already queued Remove buttons stay visible without scrolling. -->
       <section id="plant-panel" class="panel drawer-panel ground-card" aria-labelledby="plant-heading" hidden>
         <div class="ref-title ground-card-head">
-          <p class="eyebrow">Plant · provisional Draft (snap OFF)</p>
+          <p class="eyebrow">Plant · draft</p>
           <button type="button" id="plant-close" class="close-inspect" aria-keyshortcuts="Escape" title="Return to Select Tree mode (Esc)"><span aria-hidden="true">×</span> <span class="close-word">Exit Plant mode</span></button>
         </div>
         <h2 id="plant-heading" tabindex="-1">Place a planting point</h2>
         <div id="plant-result" class="drawer-result" tabindex="-1" hidden></div>
-        <p id="plant-coords" class="drawer-coords">Click anywhere on the map to place a provisional Draft preview (snap OFF; zero order sent yet).</p>
+        <p id="plant-coords" class="drawer-coords">Click the map to preview a planting point.</p>
         <div class="field">
-          <label for="plant-species">Species (nursery juvenile · 0.6 m, age 3)</label>
+          <label for="plant-species">Species (0.6 m sapling, age 3)</label>
           <select id="plant-species">
-            <option value="sessile-oak" selected>Sessile Oak (sessile-oak)</option>
-            <option value="beech">European Beech (beech)</option>
+            <option value="sessile-oak" selected>Sessile oak</option>
+            <option value="beech">European beech</option>
             <option value="scots-pine" id="plant-species-pine" hidden disabled data-scope-hide="demo1">Scots Pine (scots-pine)</option>
             <option value="downy-birch" id="plant-species-birch" hidden disabled data-scope-hide="demo1">Downy Birch (downy-birch)</option>
             <option value="common-alder" id="plant-species-alder" hidden disabled data-scope-hide="demo1">Common Alder (common-alder)</option>
@@ -818,7 +818,7 @@
             <button type="button" id="plant-queue" class="primary wide" disabled><svg class="btn-icon" data-btn-icon="ccf-action-plant" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-plant" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Queue to Work Plan</span></button>
             <button type="button" id="plant-clear-draft" class="link-button small-link" hidden>Clear draft point</button>
           </p>
-          <p id="plant-note" class="small-note">Queues Pending orders in sequence (Plant → Shelter → SpotClear). Zero ecology change until Approved and Executed.</p>
+          <p id="plant-note" class="small-note">Review the planting and any extras in the Work Plan. Only Execute changes the woodland.</p>
         </div>
       </section>
 
@@ -1147,7 +1147,7 @@
           <p id="plan-scope" class="small-note"></p>
           <p class="advisory">Advancing a year is a separate action. If work remains unexecuted, explicit cancellation consent is required.</p>
           <section class="panel plan-receipt" aria-labelledby="receipt-heading">
-            <div class="ref-top"><h2 id="receipt-heading" tabindex="-1">Latest receipt</h2><span class="wp-status wp-status-completed" data-status-chip="completed"><svg viewBox="0 0 32 32" width="14" height="14" aria-hidden="true" focusable="false"><use href="#ccf-status-completed" x="0" y="0" width="32" height="32"></use></svg>COMPLETED · HISTORY LOG</span></div>
+            <h2 id="receipt-heading" tabindex="-1">Latest receipt</h2>
             <div id="receipt"></div>
           </section>
         </div>

@@ -689,8 +689,14 @@ export function createView25dRenderer() {
     const points = [project(0, 0), project(0, mid), project(20, mid), project(20, 0)];
     reservedTint.style.clipPath = 'polygon(' + points.map(p => (p.x + 1) * 50 + '% ' + (1 - p.y) * 50 + '%').join(',') + ')';
     const centre = project(10, mid / 2);
-    reservedLabel.style.left = (centre.x + 1) * 50 + '%';
-    reservedLabel.style.top = (1 - centre.y) * 50 + '%';
+    // Never leave half a word at the viewport edge or label a different patch when panned away.
+    reservedLabel.hidden = Math.abs(centre.x) > 1 || Math.abs(centre.y) > 1;
+    if (reservedLabel.hidden) return;
+    const { w, h } = containerSize();
+    const insetX = reservedLabel.offsetWidth / 2 + 4;
+    const insetY = reservedLabel.offsetHeight / 2 + 4;
+    reservedLabel.style.left = Math.max(insetX, Math.min(w - insetX, (centre.x + 1) * w / 2)) + 'px';
+    reservedLabel.style.top = Math.max(insetY, Math.min(h - insetY, (1 - centre.y) * h / 2)) + 'px';
   }
 
   // The tutorial's optional pointer follows the crown through camera moves. It is

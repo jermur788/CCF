@@ -11,6 +11,9 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
     const word = kind === 'approved' ? 'APPROVED' : kind === 'completed' ? 'COMPLETED · HISTORY LOG' : 'PENDING';
     return el('span', { class: 'wp-status wp-status-' + kind, 'data-status-chip': kind }, useIcon('ccf-status-' + kind, 14), word);
   }
+  function plantingLocation(point) {
+    return fixed(point.xm, 2) + ' m east · ' + fixed(point.zm, 2) + ' m north';
+  }
   function statePill(approved, actionIconId, actionWord) {
     return el('span', { class: 'wp-pill ' + (approved ? 'wp-approved' : 'wp-pending'), 'data-action-icon': actionIconId },
       useIcon(actionIconId, 18), statusChip(approved ? 'approved' : 'pending'), el('span', { class: 'wp-verb' }, actionWord));
@@ -876,7 +879,7 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
         el('span', { class: 'order-head' }, statePill(approved, icon, p.kind),
           el('span', { class: 'mono' }, p.orderId)),
         el('span', { class: 'order-reason' }, (p.speciesId ? speciesLabel(p.speciesId) + ' · ' : '') +
-          'X ' + fixed(p.xm, 2) + ', Z ' + fixed(p.zm, 2) + (approved ? ' · commits on Execute' : ' · pending')),
+          plantingLocation(p) + (approved ? ' · commits on Execute' : ' · pending')),
         nonHarvestExecutorRow(p.kind, p.areaId, p.orderId, approved),
         removable ? el('button', { type: 'button', class: 'small', 'data-planting-remove': p.orderId,
           'data-focus-key': 'planting-remove:' + p.orderId,
@@ -1017,12 +1020,13 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
 
   // Slice 2: the Work Plan always names the same four stages, Mark → Quote → Approve → Execute. Done stages are ticked and the
   // next one is highlighted. "Mark" and "Quote" are done once orders are pending (the quote is the server's live quote);
-  // "Approve" once the plan is approved; "Execute" once the latest work revision is an executed plan and nothing new is marked.
+  // "Approve" once the plan is approved; "Execute" once work was executed this year and nothing new is marked.
   // The heading states the plan in plain words. Counts come from the server's orders; nothing is calculated here.
   function renderPlanStages(plan, pendingCount, nonFellPending) {
     const view = state.view;
-    const justExecuted = !plan && pendingCount === 0 && view.events.length > 0 &&
-      view.events[view.events.length - 1].workRevision === view.source.workRevision;
+    const latest = view.events.at(-1);
+    const justExecuted = !plan && pendingCount === 0 && latest && latest.ecologicalYear === view.source.ecologicalYear &&
+      latest.workRevision === view.source.workRevision;
     const stages = plan ? ['done', 'done', 'done', 'now']
       : pendingCount > 0 ? ['done', 'done', 'now', 'todo']
         : justExecuted ? ['done', 'done', 'done', 'done'] : ['now', 'todo', 'todo', 'todo'];
@@ -1125,8 +1129,8 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
     const verdict = q && !q.isEligible && q.upfrontCashVerdict ? ' · ' + q.upfrontCashVerdict : '';
     if (plan === null) {
       statusBox.textContent = (pendingCount === 0
-        ? 'No pending orders · mark trees on the map to propose work'
-        : 'Draft · ' + plural(pendingCount, 'pending order', 'pending orders') + ' · editing open · Approve locks editing; Execute comes after approval') + verdict;
+        ? 'No pending orders'
+        : 'Draft · ' + plural(pendingCount, 'pending order', 'pending orders') + ' · ready to review') + verdict;
       statusBox.setAttribute('data-plan-state', pendingCount === 0 ? 'empty' : 'draft');
       byId('approved-areas').replaceChildren();
       byId('approved-total').textContent = '';
@@ -1175,8 +1179,8 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
       const seen = state.lastExecution;
       const revision = seen && seen.executionKey === event.executionKey ? seen.workRevisionBefore + ' → ' + seen.workRevisionAfter : String(event.workRevision);
       parts.push(el('p', null, statusChip('completed'), ' Ecological year ' + event.ecologicalYear + ' · work revision ' + revision + ' · ' +
-        event.areas.reduce((sum, change) => sum + change.fells.length, 0) + ' trees felled'));
-      parts.push(table('Receipt per rack (actual before → actual after)', ['Rack', 'Living trees', 'Basal area (m²/ha)', 'Felled (recorded reason)'],
+        plural(event.areas.reduce((sum, change) => sum + change.fells.length, 0), 'tree felled', 'trees felled')));
+      parts.push(table('Rack changes (before → after)', ['Rack', 'Living trees', 'Basal area (m²/ha)', 'Felled and why'],
         event.areas.map((change) => [areaShort(change.areaId), change.before.livingCount + ' → ' + change.after.livingCount,
           basalAreaChange(change.before.basalAreaM2PerHa, change.after.basalAreaM2PerHa, 2),
           change.fells.length === 0 ? 'none' : change.fells.map((fell) => treeLabel(fell.treeId) + ' (' + fell.cause + '; ' + fell.reason + ')').join('; ')])));
@@ -1196,17 +1200,17 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
           ecoRows.push(['ClearUndergrowth', areaShort(c.areaId), 'Cell (' + c.column + ', ' + c.row + ')', 'Whole 2.5 m cell · spares seedlings']);
         }
         for (const p of (seen.plantings || [])) {
-          ecoRows.push([p.kind, areaShort(p.areaId), p.orderId, (p.speciesId ? speciesLabel(p.speciesId) + ' · ' : '') + 'X ' + fixed(p.xm, 2) + ', Z ' + fixed(p.zm, 2)]);
+          ecoRows.push([p.kind, areaShort(p.areaId), p.orderId, (p.speciesId ? speciesLabel(p.speciesId) + ' · ' : '') + plantingLocation(p)]);
         }
-        parts.push(table('Clearing and planting committed in this Execute', ['Action', 'Rack', 'Order / Cell', 'Detail'], ecoRows));
+        parts.push(table('Clearing and planting in this plan', ['Action', 'Rack', 'Order / Cell', 'Detail'], ecoRows));
       }
       if (state.ecology && ((state.ecology.planted && state.ecology.planted.length > 0) ||
           (state.ecology.shelters && state.ecology.shelters.length > 0) ||
           (state.ecology.patches && state.ecology.patches.length > 0))) {
         const activePj = state.ecology.planted.filter((j) => j.isActive).length;
         const activeSh = state.ecology.shelters.filter((s) => s.isEffective).length;
-        parts.push(el('p', { class: 'small-note' }, 'Committed Phase 2 objects: ' +
-          plural(activePj, 'active PJ sapling', 'active PJ saplings') + ' · ' +
+        parts.push(el('p', { class: 'small-note' }, 'In the woodland now · ' +
+          plural(activePj, 'living sapling', 'living saplings') + ' · ' +
           plural(activeSh, 'active shelter', 'active shelters') + ' · ' +
           plural(state.ecology.patches.length, 'spot-clear patch', 'spot-clear patches') + '.'));
       }
@@ -1356,7 +1360,7 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
         const shNote = sh && sh.isEffective ? 'active shelter ' + sh.shelterId : sh ? 'expired shelter' : 'unsheltered';
         return el('li', null,
           el('span', { class: 'order-head' }, el('span', { class: 'mono' }, j.juvenileId), ' · ' + speciesLabel(j.speciesId)),
-          el('span', { class: 'order-reason' }, (j.isActive ? 'H ' + fixed(j.heightM, 2) + ' m · ' + shNote : j.promotedTreeId ? 'Promoted ' + j.promotedTreeId : 'Dead')),
+          el('span', { class: 'order-reason' }, (j.isActive ? 'H ' + fixed(j.heightM, 2) + ' m · ' + shNote : j.promotedTreeId ? 'Promoted ' + treeLabel(j.promotedTreeId) : 'Dead')),
           el('button', { type: 'button', class: 'small', 'data-pj-select': j.juvenileId,
             'aria-label': (active ? 'Selected ' : 'Select ') + j.juvenileId }, active ? 'Selected' : 'Select'));
       }));

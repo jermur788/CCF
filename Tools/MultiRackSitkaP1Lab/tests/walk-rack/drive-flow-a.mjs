@@ -3,14 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const output = process.argv[2];
-assert.ok(output, 'provide an external screenshot directory');
-await mkdir(output, { recursive: true });
-let passed = 0;
-async function play({ url, baseUrl }, width, height, live) {
+export async function play({ url, baseUrl }, width, height, live, output, continueScenario) {
   assert.ok(!['34567', '33767', '43649', '46593'].includes(new URL(url).port));
   const name = width + '-' + (live ? 'bridge' : 'browser');
   const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), args: chromiumLaunchArgs(width, height) });
@@ -28,7 +25,10 @@ async function play({ url, baseUrl }, width, height, live) {
     if (r.method() === 'POST' && r.url().endsWith('/unity-bridge/walk')) registrations.push(r.postDataJSON());
     if (r.url().endsWith('/unity-bridge/rack-snapshot?rack=0')) snapshots++;
   });
-  const shot = label => page.screenshot({ path: join(output, name + '-' + label + '.png') });
+  const shot = async label => {
+    await page.screenshot({ path: join(output, name + '-' + label + '.png') });
+    if (label !== 'failure') await fit(label);
+  };
   const click = selector => page.locator(selector).click();
   async function step(id) {
     await page.locator('[data-tutorial-step-id="' + id + '"]').waitFor();
@@ -36,8 +36,25 @@ async function play({ url, baseUrl }, width, height, live) {
     await fit(id);
   }
   async function fit(id) {
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
-      document.body.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight && !scrollX && !scrollY), id + ' horizontal fit');
+    const problems = await page.evaluate(() => {
+      const bad = [];
+      const doc = document.documentElement;
+      if (doc.scrollWidth > innerWidth || document.body.scrollWidth > innerWidth ||
+          doc.scrollHeight > innerHeight || scrollX || scrollY) bad.push('page');
+      // These panes can scroll vertically. Their text and badges must fit across.
+      const selectors = ['#learn-step', '#history-then-now', '#history-detail-pane', '.pj-badge', '#pj-heading',
+        '#plant-panel', '#juvenile-panel', '#plan-sheet-body', '.plan-commit-bar', '.stage-name', '.comp-id',
+        '.growth-label', '.growth-value', '.wp-status', '.tn-value', '#demo1-body'];
+      for (const el of document.querySelectorAll(selectors.join(','))) {
+        if (el.clientWidth && el.scrollWidth > el.clientWidth + 1) bad.push(el.id || el.className);
+      }
+      const tip = document.querySelector('#history-tutorial-tip').getBoundingClientRect();
+      if (tip.height && tip.bottom > document.querySelector('.history-drawer-body').getBoundingClientRect().top + 1) {
+        bad.push('History instructions overlap charts');
+      }
+      return bad;
+    });
+    assert.deepEqual(problems, [], id + ' layout: ' + problems.join(', '));
   }
   async function api(path, body) {
     const response = await fetch(new URL(path, baseUrl + 'api/unity-bridge/'), body === undefined ? {} : {
@@ -194,6 +211,8 @@ async function play({ url, baseUrl }, width, height, live) {
     if (!live) await page.locator('.tutorial-example-marker').waitFor();
     await page.waitForFunction(() => diag()?.sitka?.displaySample?.length === 246);
     const initial = await view();
+    assert.equal(initial.source.ecologicalYear, 0);
+    assert.equal(initial.source.workRevision, 0);
     assert.deepEqual(initial.areas.map(a => a.trees.filter(t => t.isLiving).length), [123, 123]);
     const shapes = {};
     for (const [label, expected] of Object.entries({ 'R1-99': /^CropInteriorB?$/, 'R1-93': /^Wolf$/, 'R1-122': /^Wolf$/, 'R2-13': /^ForkedB?$/ })) {
@@ -279,6 +298,17 @@ async function play({ url, baseUrl }, width, height, live) {
     assert.deepEqual((await view()).areas[0].habitatTreeIds, [await id('R1-122')]);
     await page.locator('.tutorial-reserved-label').waitFor();
     assert.equal(await page.locator('.tutorial-reserved-label').innerText(), 'Saved for your 3D walk');
+    if (continueScenario) {
+      await page.mouse.move(width / 2, height * .6);
+      await page.mouse.down({ button: 'right' });
+      await page.mouse.move(width / 2, height * .3, { steps: 6 });
+      await page.mouse.up({ button: 'right' });
+      await page.waitForFunction(() => diag().camera.polarAngleDeg > 78);
+      const label = await page.locator('.tutorial-reserved-label').boundingBox();
+      assert.ok(label && label.x >= 0 && label.x + label.width <= width && label.y >= 0 && label.y + label.height <= height);
+      await shot('04-tilt');
+      await page.keyboard.press('r');
+    }
     await toggle('crop');
     if (await page.locator('#overlays-panel').isVisible()) await click('#overlays-toggle');
     await click('#view25d-overhead');
@@ -480,25 +510,37 @@ async function play({ url, baseUrl }, width, height, live) {
       console.log(name, 'legacy bridge refused without opening a new walk');
       console.log(name, 'cancelled opening returned to the 2.5D view without relaunching');
     }
+    if (continueScenario) {
+      await continueScenario({ page, click, step, shot, idle, view, add, fit, initial });
+      assert.equal(registrations.length, 0);
+    }
     assert.deepEqual(errors, []);
-    console.log('PASS', name, 'through History and Stage 2, zero console/page/HTTP/WebGL errors, zero horizontal overflow');
-    passed++;
+    console.log('PASS', name, 'zero console/page/HTTP/WebGL errors, zero overflow');
   } catch (e) {
     await shot('failure');
-    console.error(e.stack?.split('\n').filter(l => l.includes('drive-flow-a.mjs')).map(l => l.split('drive-flow-a.mjs').at(-1)));
+    console.error(e.stack?.split('\n').filter(l => /drive-(flow-a|50yr).mjs/.test(l)).map(l => l.split('/').at(-1)));
     console.error(name, await page.locator('[data-tutorial-step-id]').getAttribute('data-tutorial-step-id', { timeout: 500 }).catch(() => null), errors);
     throw e;
   } finally { await browser.close(); }
 }
 
-try {
-  const sizes = [[1920, 1080], [1280, 720]].filter(([width]) => !process.argv[3] || width === Number(process.argv[3]));
-  assert.ok(sizes.length, 'optional width must be 1920 or 1280');
-  for (const [width, height] of sizes) {
-    for (const live of [false, true]) await withFreshServer(server => play(server, width, height, live), { label: 'flow-a' });
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const output = process.argv[2];
+  assert.ok(output, 'provide an external screenshot directory');
+  await mkdir(output, { recursive: true });
+  let passed = 0;
+  try {
+    const sizes = [[1920, 1080], [1280, 720]].filter(([width]) => !process.argv[3] || width === Number(process.argv[3]));
+    assert.ok(sizes.length, 'optional width must be 1920 or 1280');
+    for (const [width, height] of sizes) {
+      for (const live of [false, true]) {
+        await withFreshServer(server => play(server, width, height, live, output), { label: 'flow-a' });
+        passed++;
+      }
+    }
+    console.log(passed + ' PASS, 0 FAIL');
+  } catch (error) {
+    console.error(passed + ' PASS, 1 FAIL', error.message.replace(/\/s\/[0-9a-f]{64}\//g, '/s/<capability>/'));
+    process.exitCode = 1;
   }
-  console.log(passed + ' PASS, 0 FAIL');
-} catch (error) {
-  console.error(passed + ' PASS, 1 FAIL', error.message.replace(/\/s\/[0-9a-f]{64}\//g, '/s/<capability>/'));
-  process.exitCode = 1;
 }

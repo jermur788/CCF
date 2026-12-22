@@ -2,7 +2,7 @@
 import { announce, applyPayload, call, clearAlert, currentFence, refreshMultiStandFrame, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { el, fixed, lightIndexText, pair, plural, svg, table } from '../dom.js';
 import { showPane } from '../panels/work-plan.js';
-import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scotsPineEcology, shelterForJuvenile, speciesLabel, state } from '../store.js';
+import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel } from '../store.js';
   // ---- Task-focused Lenses (strictly separate from active tools; Option B) & Interactive modes ------------------------
 
   // Switching lenses changes presentation/overlay defaults and available tools ONLY:
@@ -62,7 +62,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     const msgs = {
       tree: 'Select Tree mode active: clicking a crown or planted sapling inspects it. Draft Fell ticks preserved.',
       cell: 'Inspect Cell mode active: click any 2.5 m cell inside the rack to inspect or queue ClearUndergrowth. Draft Fell ticks preserved; press Escape to return.',
-      plant: 'Plant mode active (snap OFF): click any point on the map for a provisional Draft preview, then Queue to Work Plan. Draft Fell ticks preserved; press Escape to return.',
+      plant: 'Choose a planting point on the map, then Queue to Work Plan. Press Escape to return to Select Tree.',
       spot: 'Spot Clear mode active (snap OFF): click any point on the map for a provisional seedling-free 0.564 m preview, then Queue Spot Clear. Draft Fell ticks preserved; press Escape to return.',
     };
     announce(msgs[mode]);
@@ -149,7 +149,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     if (state.cellLoading) {
       byId('cell-heading').textContent = 'Reading cell detail…';
       actionsBox.hidden = true;
-      summaryBox.replaceChildren(el('p', { class: 'small-note' }, 'Querying server cell state (read-only)…'));
+      summaryBox.replaceChildren(el('p', { class: 'small-note' }, 'Checking ground conditions…'));
       cohortsBox.replaceChildren();
       treesBox.hidden = true;
       techBox.hidden = true;
@@ -160,7 +160,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
       byId('cell-heading').textContent = areaName(state.areaId) + ' · choose a 2.5 m cell';
       actionsBox.hidden = true;
       summaryBox.replaceChildren(
-        el('p', null, 'Click any spot inside ' + areaName(state.areaId) + ' to fetch cell detail via POST api/multi/cell and optionally queue ClearUndergrowth.'),
+        el('p', null, 'Click any spot inside ' + areaName(state.areaId) + ' to check the light, undergrowth and seedlings.'),
         el('p', { class: 'small-note' }, 'Inspecting is read-only: draft Fell ticks and Work Plan are unchanged. Press Escape or Exit cell mode to return to Select Tree.'));
       cohortsBox.replaceChildren();
       treesBox.hidden = true;
@@ -170,7 +170,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     if (c.missing) {
       byId('cell-heading').textContent = areaName(state.areaId) + ' · outside cells';
       actionsBox.hidden = true;
-      summaryBox.replaceChildren(el('p', null, 'No in-polygon 2.5 m cell at that point. No value is shown or estimated.'));
+      summaryBox.replaceChildren(el('p', null, 'Choose a point inside a rack to inspect the ground.'));
       cohortsBox.replaceChildren();
       treesBox.hidden = true;
       techBox.hidden = true;
@@ -250,10 +250,10 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     if (state.mapMode !== 'plant') return;
     const d = state.plantDraft && state.plantDraft.areaId === state.areaId ? state.plantDraft : null;
     const planLocked = Boolean(state.view && state.view.approved);
-    byId('plant-heading').textContent = d ? areaName(d.areaId) + ' · provisional planting point' : areaName(state.areaId) + ' · place a planting point';
+    byId('plant-heading').textContent = d ? areaName(d.areaId) + ' · planting preview' : areaName(state.areaId) + ' · place a planting point';
     byId('plant-coords').textContent = d
-      ? 'Provisional Draft (snap OFF · zero order queued): X ' + fixed(d.xM, 2) + ' m east, Z ' + fixed(d.zM, 2) + ' m north'
-      : 'Click anywhere on the map to place a provisional Draft preview (snap OFF; zero order sent yet).';
+      ? 'Click elsewhere to move this point before queueing it.'
+      : 'Click the map to preview a planting point.';
     byId('plant-clear-draft').hidden = !d;
     // Playtest R6: the Scenario 1 tutorial starter offers Sessile oak and European beech only, even though its Forest Maker
     // ecology also carries Scots pine, Downy birch and Common alder. Scenario 2 and custom woodlands keep every species their
@@ -300,13 +300,13 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     }
     byId('plant-note').textContent = planLocked
       ? 'The plan is approved, so editing is locked. Cancel the approved plan before queueing new planting orders.'
-      : 'Queues Pending orders sequentially (Plant → Shelter → SpotClear) using each response’s fresh fence. Zero ecology change until Approved and Executed.';
+      : 'Review the planting and any extras in the Work Plan. Only Execute changes the woodland.';
 
     const box = byId('plant-result');
     const r = state.plantResult && state.plantResult.areaId === state.areaId ? state.plantResult : null;
     box.hidden = !r;
     if (!r) { box.replaceChildren(); return; }
-    const stillPending = new Set(pendingPlantings().map((o) => o.orderId));
+    const queued = new Set([...pendingPlantings(), ...approvedPlantings()].map(o => o.orderId));
     const hasErr = Boolean(r.refused || r.guard || r.unconfirmed);
     const partial = hasErr && r.queued.length > 0;
     box.setAttribute('class', 'drawer-result' + (partial ? ' partial' : hasErr ? ' failed' : ''));
@@ -317,7 +317,9 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     } else if (hasErr) {
       parts.push(el('p', { class: 'alert-title' }, 'Refused: ' + (r.refused ? r.refused.kind : r.guard ? r.guard.kind : r.unconfirmed.kind) + ' (nothing queued)'));
     } else {
-      parts.push(el('p', { class: 'alert-title' }, 'Queued ' + plural(r.queued.length, 'pending order', 'pending orders') + ' (not executed)'));
+      const count = r.queued.filter(o => queued.has(o.orderId)).length;
+      const status = planLocked ? 'Approved' : 'Pending';
+      parts.push(el('p', { class: 'alert-title' }, count ? status + ' · ' + plural(count, 'order', 'orders') : 'Removed from the Work Plan'));
     }
     if (r.refused) {
       parts.push(el('p', { 'data-refusal-code': r.refused.code }, r.refused.message));
@@ -329,9 +331,9 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
       parts.push(el('p', null, 'Unconfirmed outcome — re-read required before further commands.'));
     }
     if (r.queued.length > 0) {
-      parts.push(el('p', { class: 'small-note' }, partial ? 'Already queued (one-click remove below):' : 'Already queued in Work Plan:'));
+      if (partial) parts.push(el('p', { class: 'small-note' }, 'Already queued (one-click remove below):'));
       parts.push(el('ul', { class: 'partial-list' }, ...r.queued.map((o) => {
-        const active = stillPending.has(o.orderId);
+        const active = queued.has(o.orderId);
         return el('li', null,
           el('span', null, el('span', { class: 'mono' }, o.orderId), ' · ' + o.kind + (o.speciesId ? ' (' + speciesLabel(o.speciesId) + ')' : '') +
             (active ? '' : ' · removed')),
@@ -395,11 +397,11 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     byId('pj-id').textContent = j.juvenileId;
     byId('pj-species').textContent = spName;
     const cause = { vegetation: 'ground competition', light: 'low light', browse: 'browsing' }[j.deathCause];
-    byId('pj-summary').textContent = j.isActive ? '' : j.promotedTreeId ? 'Promoted to adult tree ' + j.promotedTreeId
+    byId('pj-summary').textContent = j.isActive ? '' : j.promotedTreeId ? 'Promoted to adult tree ' + treeLabel(j.promotedTreeId)
       : 'Died in Year ' + j.deathYear + (cause ? ' · ' + cause : '');
     byId('pj-facts').replaceChildren(
       pair('Species', spName), pair('Height', fixed(j.heightM, 2) + ' m'),
-      pair('Age', fixed(j.ageYears, 1) + ' years'), pair('Planted', 'Year ' + j.plantingYear));
+      pair('Age', fixed(j.ageYears, 1) + ' years'), pair('Planted', 'for Year ' + j.plantingYear));
     const assessed = j.lastAssessmentYear >= 0;
     // Vegetation deaths precede the year's browse check, so the browse flag may be from an earlier year.
     const browse = !assessed ? 'Not assessed yet' : j.deathCause === 'vegetation' ? 'Not assessed that year'
@@ -417,11 +419,11 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     const expired = byId('pj-shelter-expired');
     expired.hidden = !shelter || shelter.isEffective;
     if (!expired.hidden) expired.querySelector('.shelter-state-note').textContent = 'Year ' + shelter.expiryYear;
-    byId('pj-shelter-detail').textContent = shelter ? 'Installed Year ' + shelter.installedYear : '';
+    byId('pj-shelter-detail').textContent = shelter ? 'First protected season · Year ' + shelter.installedYear : '';
     const status = byId('pj-shelter-state');
     const note = byId('pj-shelter-note');
     if (!j.isActive) {
-      status.textContent = 'Not eligible';
+      status.textContent = 'No longer a sapling';
       note.textContent = 'Only living saplings can receive a shelter.';
     } else if (shelter?.isEffective) {
       status.textContent = 'Active · Expires Year ' + shelter.expiryYear;
