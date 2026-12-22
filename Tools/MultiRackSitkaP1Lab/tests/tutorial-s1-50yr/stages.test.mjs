@@ -684,8 +684,15 @@ async function startRunner(label, stored) {
     const treeId = 'MA-A-00' + i;
     crops.push(treeId);
     ctx.viewOver.areas = areasWith(crops);
+    // Keep tree positions fixed while the first mark is off, even as the last rival is added.
+    if (i === 70) ctx.viewOver.areas[0].cropTreeIds = crops.slice(1);
     queue(treeId, 'MA-A-00' + (i + 1));
   }
+  assert.equal(ctx.stepOnCard(), 'walk-mark');
+  assert.match(textOf(card), /this half · 4 of 4.*First half of Rack 1 · 3 of 4 Crop Trees.*Restore/);
+  ctx.viewOver.areas = areasWith(crops);
+  ctx.render(0);
+  ctx.flush();
   assert.equal(ctx.stepOnCard(), 'draft-review');
   document.body.setAttribute('data-plan-overlay', 'open');
   ctx.render(0);

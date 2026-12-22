@@ -1180,7 +1180,7 @@ import { ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica,
       const revision = seen && seen.executionKey === event.executionKey ? seen.workRevisionBefore + ' → ' + seen.workRevisionAfter : String(event.workRevision);
       parts.push(el('p', null, statusChip('completed'), ' Ecological year ' + event.ecologicalYear + ' · work revision ' + revision + ' · ' +
         plural(event.areas.reduce((sum, change) => sum + change.fells.length, 0), 'tree felled', 'trees felled')));
-      parts.push(table('Receipt per rack (actual before → actual after)', ['Rack', 'Living trees', 'Basal area (m²/ha)', 'Felled (recorded reason)'],
+      parts.push(table('Rack changes (before → after)', ['Rack', 'Living trees', 'Basal area (m²/ha)', 'Felled and why'],
         event.areas.map((change) => [areaShort(change.areaId), change.before.livingCount + ' → ' + change.after.livingCount,
           basalAreaChange(change.before.basalAreaM2PerHa, change.after.basalAreaM2PerHa, 2),
           change.fells.length === 0 ? 'none' : change.fells.map((fell) => treeLabel(fell.treeId) + ' (' + fell.cause + '; ' + fell.reason + ')').join('; ')])));

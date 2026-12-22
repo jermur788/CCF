@@ -580,7 +580,7 @@ dialog .actions { justify-content: flex-end; margin-top: 1rem; }
 .history-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .7rem .9rem; border-bottom: 1px solid var(--edge); background: var(--top); }
 .history-drawer-head h2 { margin: .1rem 0 0; font-size: 1.15rem; }
 .history-drawer-head-right { display: flex; align-items: center; gap: .5rem; flex: none; }
-.history-drawer-status { margin: 0; padding: .35rem .9rem 0; min-height: 1.1rem; }
+.history-drawer-status { flex: none; margin: 0; padding: .35rem .9rem 0; min-height: 1.1rem; }
 .history-drawer-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); gap: .75rem; padding: .55rem .9rem .8rem; overflow: hidden; overscroll-behavior: contain; }
 .history-index-pane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding-right: .35rem; border-right: 1px solid var(--edge); }
 .history-year-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; display: grid; align-content: start; gap: .35rem; margin: 0; padding: 0 .15rem 0 0; list-style: none; }
@@ -1246,6 +1246,8 @@ button.fell-self-button { display: inline-flex; align-items: center; gap: .35rem
 .plan-table .exec-pill { padding: .02rem .4rem; font-size: .68rem; }
 button.plan-remove { display: inline-flex; align-items: center; gap: .25rem; min-width: 0; min-height: 24px; padding: .05rem .45rem; font-size: .72rem; }
 .plan-receipt { margin-top: .6rem; }
+.plan-receipt table { table-layout: fixed; overflow-wrap: anywhere; }
+.plan-receipt th, .plan-receipt td { padding-inline: .2rem; }
 .plan-quote-details { margin: .5rem 0; }
 .plan-commit-status { margin: 0; color: var(--text); font-size: .86rem; font-weight: 600; }
 .plan-commit-status[data-plan-state="approved"] { color: var(--approved); }
@@ -1269,6 +1271,8 @@ button.plan-remove { display: inline-flex; align-items: center; gap: .25rem; min
 /* Then vs. Now inside History, under the recorded years (tutorial/runner.js fills #history-then-now). It scrolls on its own
    and takes at most about half the column, so the year list stays usable; the bar rows are narrowed to fit the column. */
 .history-then-now { flex: 0 1 auto; max-height: 55%; min-height: 0; overflow-y: auto; margin: .55rem 0 0; padding: .45rem .15rem 0 0; border-top: 1px solid var(--edge); }
+.history-then-now .tutorial-then-now { table-layout: fixed; overflow-wrap: anywhere; }
+.history-then-now .tutorial-then-now th:first-child { width: 40%; }
 .history-then-now .tutorial-subheading { margin: 0 0 .2rem; font-size: .9rem; }
 .history-then-now .tn-row { grid-template-columns: 4.4rem minmax(0, 1fr) 4.2rem; }
 /* R7: History opens wide (comparable to an overlay) with an Overview of small SVG charts. */
@@ -1769,7 +1773,7 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .comp-bar { display: inline-block; flex: none; width: 3.6rem; height: 5px; overflow: hidden; border-radius: 3px; background: rgba(238, 243, 230, .12); vertical-align: middle; }
 .comp-bar-fill { display: block; width: var(--share, 0%); height: 100%; border-radius: 3px; background: var(--rank-colour); }
 /* Fixed foot of the Tree tab: Add N to Fell plan (butter), Clear and the draft note. */
-.workspace.fullscreen .add-dock { position: sticky; bottom: 0; z-index: 2; margin: .4rem -.25rem 0 -.55rem; padding: .7rem .8rem .75rem; border-top: 1px solid var(--edge); background: var(--side-bg); }
+.workspace.fullscreen .add-dock { position: sticky; bottom: 0; z-index: 2; margin: .4rem -.25rem 0 -.55rem; padding: .7rem .8rem .75rem; border-top: 1px solid var(--edge); background: var(--panel); }
 .workspace.fullscreen .add-dock .add-form { margin: 0; padding: 0; border: 0; background: transparent; }
 .workspace.fullscreen .add-dock .add-row { display: flex; align-items: center; gap: .6rem; margin: 0; }
 .workspace.fullscreen #add-button { flex: 1 1 auto; justify-content: center; min-height: 46px; border: 0; border-radius: 999px; background: var(--s2-butter); color: var(--s2-butter-ink); font-size: .98rem; font-weight: 700; }
@@ -1815,6 +1819,8 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .workspace.fullscreen #tree-panel .insp-growth { margin: .25rem 0; padding: .25rem .6rem; }
   .workspace.fullscreen #tree-panel .insp-growth h3 { margin: 0 0 .1rem; }
   .workspace.fullscreen #tree-panel .growth-list { gap: 0; }
+  .workspace.fullscreen #tree-panel .growth-row { line-height: 1.15; }
+  .workspace.fullscreen #tree-panel #insp-growth-note { margin: 0; line-height: 1.2; }
   .workspace.fullscreen #tree-panel #competition-heading { margin: .2rem 0 .05rem; }
   .workspace.fullscreen #tree-panel .comp-head { margin-top: .15rem; }
   .workspace.fullscreen .comp-rows { gap: .1rem; }
@@ -2278,7 +2284,7 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .check-sub { color: var(--muted); font-size: .72rem; }
 .workspace.fullscreen .ground-card .drawer-result { border-radius: 10px; }
 /* Fixed foot: always at the bottom of the panel, never below a scroll. */
-.workspace.fullscreen .ground-card .drawer-foot { position: sticky; bottom: 0; z-index: 2; margin: auto -.55rem 0 -.85rem; padding: .7rem .8rem .75rem; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: var(--side-bg); }
+.workspace.fullscreen .ground-card .drawer-foot { position: sticky; bottom: 0; z-index: 2; margin: auto -.3rem 0; padding: .7rem .8rem .75rem; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: var(--panel); }
 .workspace.fullscreen .ground-card .drawer-foot .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: 0; }
 .workspace.fullscreen .ground-card .drawer-foot button.primary, .workspace.fullscreen #juvenile-panel button.primary { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; min-height: 46px; border: 0; border-radius: 999px; background: var(--s2-butter); color: var(--s2-butter-ink); font-size: .95rem; font-weight: 700; }
 .workspace.fullscreen .ground-card .drawer-foot button.primary:hover, .workspace.fullscreen #juvenile-panel button.primary:hover { background: var(--s2-butter-hover); }
@@ -2768,6 +2774,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   .tutorial-dock .tutorial-step .actions:not(.tutorial-step-actions) button { min-height: 30px; }
 }
 
+[data-progress-key="rack-half"] { font-size: .82rem; text-wrap: balance; }
 .tutorial-reserved-half, .tutorial-reserved-label { position: absolute; pointer-events: none; }
 .tutorial-reserved-half { inset: 0; background: rgb(136 198 234 / 24%); }
 .tutorial-reserved-label {

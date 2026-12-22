@@ -301,7 +301,7 @@ import { renderTreePortrait } from './tree-portrait.js';
     return { pending: key };
   }
 
-  const CHECKPOINT_WORDS = Object.freeze({ SimulationStart: 'Start', PreThinning: 'At thinning', Current: 'Now' });
+  const CHECKPOINT_WORDS = Object.freeze({ SimulationStart: 'Start', PreThinning: 'Before cut', Current: 'Now' });
 
   function renderGrowthHistory(areaId, tree) {
     const box = byId('insp-growth');
@@ -329,7 +329,7 @@ import { renderTreePortrait } from './tree-portrait.js';
     }));
     box.setAttribute('data-growth-rows', String(rows.length));
     note.textContent = rows.some((c) => c.kind === 'PreThinning')
-      ? 'Each thinning shows the diameter just before cutting.'
+      ? 'Diameters before each thinning.'
       : '';
   }
 

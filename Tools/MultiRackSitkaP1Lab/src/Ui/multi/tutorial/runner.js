@@ -647,14 +647,15 @@ function renderThenNowInto(box, lesson, entry) {
   const nowLabel = CHROME.nowCol + ' · Yr ' + now.year;
   const nowCompetition = genuineCompetition(state, snap.areaId, snap.treeId);
   const thenCompetition = then.competition && typeof then.competition.currentTotal === 'number' ? then.competition : null;
+  const unavailable = !thenCompetition ? 'Earlier competition not recorded.'
+    : now.tree?.status !== 'Living' ? 'No current competition reading for this tree.'
+    : 'Select ' + treeLabel(snap.treeId) + ' on the map to read its competition now (earlier: ' + fixed(thenCompetition.currentTotal, 3) + ').';
   const competitionCard = thenCompetition && nowCompetition
     ? tnCard('competition', 'Competition (crowding index)', '', 3, thenCompetition.currentTotal, nowCompetition.currentTotal,
       thenLabel, nowLabel, 'Lower means less crowding by neighbours. Both are current readings taken at the time.')
     : el('div', { class: 'tn-card tn-card-missing', 'data-tn-metric': 'competition' },
       el('p', { class: 'tn-title' }, 'Competition (crowding index)'),
-      el('p', { class: 'small-note', 'data-tn-missing': thenCompetition ? 'now' : 'then' }, thenCompetition
-        ? 'Select ' + treeLabel(snap.treeId) + ' on the map to read its competition now (earlier: ' + fixed(thenCompetition.currentTotal, 3) + ').'
-        : 'Earlier competition not recorded.'));
+      el('p', { class: 'small-note', 'data-tn-missing': thenCompetition ? 'now' : 'then' }, unavailable));
   const graphs = el('div', { class: 'tn-grid', 'data-then-now': 'graph' },
     el('p', { class: 'tn-head' }, el('strong', null, CHROME.rowTree + ' ' + treeLabel(snap.treeId)),
       ' · ' + statusWord(then) + ' → ' + statusWord(now)),
