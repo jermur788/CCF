@@ -84,7 +84,12 @@ internal sealed record MultiAreaUiDeadwoodLife(
     double RemainingVolumeM3,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? FallYear,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? DecayedYear,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double ReturnedToFloorVolumeM3);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double ReturnedToFloorVolumeM3)
+{
+    public double HabitatPoints => Posture == DeadwoodPosture.Standing
+        ? DeadwoodReadout.HabitatPoints(RemainingVolumeM3, 0)
+        : DeadwoodReadout.HabitatPoints(0, RemainingVolumeM3);
+}
 
 /// <summary>
 /// The Habitat lens deadwood summary of one scope (the whole woodland or one area), computed by the Part 1 engine readout
@@ -105,7 +110,10 @@ internal sealed record MultiAreaDeadwoodHabitatSummary(
     int DecayedThisYearCount,
     double DecayedThisYearVolumeM3,
     int DecayedTotalCount,
-    double DecayedTotalVolumeM3);
+    double DecayedTotalVolumeM3)
+{
+    public double HabitatPoints => DeadwoodReadout.HabitatPoints(StandingVolumeM3, FallenVolumeM3);
+}
 
 internal sealed record MultiAreaDeadwoodAreaSummary(string AreaId, MultiAreaDeadwoodHabitatSummary Summary);
 

@@ -503,11 +503,15 @@ internal static class Demo1RectangularTests
             CheckOptInRefusal(ForestMakerPresets.PureSitka064, optIn, "ForestMakerPresetMismatch");
         }
 
-        // The extraction-corridor opt-in is refused on the same recipes, and on a CustomSplit recipe without the ownership rule.
+        // The builder now accepts this rectangle with two 20 m racks. Three racks in the same depth
+        // fall below the 14 m minimum and must still fail validation and canonical decoding.
         Func<ForestMakerRecipe, ForestMakerRecipe> corridors = recipe => recipe with { ClearExtractionRackCorridors = true };
+        var eligible = corridors(custom).RequireValid();
+        Check(ForestMakerRecipe.Decode(eligible.CanonicalBytes()).ClearExtractionRackCorridors, "Eligible custom racks round-trip");
+        var tooNarrow = custom with { LaneCount = 3, CustomWoodland = customWoodland with { LaneCount = 3 } };
         foreach (var recipe in new[]
                  {
-                     custom, plain,
+                     tooNarrow, plain,
                      plain with { SpeciesMix = ForestMakerSpeciesMix.PureSitka, OakPercent = 0, BeechPercent = 0 },
                      plain with { SpeciesMix = ForestMakerSpeciesMix.SitkaPlusEdgeBroadleaves, OakPercent = 0, BeechPercent = 0 },
                      ForestMakerPresets.PureSitka064,
@@ -674,7 +678,7 @@ internal static class Demo1RectangularTests
             {
                 var polygon = first.Experiment.Areas[i].PolygonMm;
                 double midpoint = (polygon.Min(point => point.XMm) + polygon.Max(point => point.XMm)) / 2_000.0;
-                Equal(midpoint, anchors.RackEndAlignmentPoints[i].South.X, $"Rack {i} anchor matches the owned layout");
+                Equal(midpoint, (anchors.RackEndAlignmentPoints[i].South ?? throw new InvalidOperationException("Missing south rack end")).X, $"Rack {i} anchor matches the owned layout");
             }
 
             // Legacy recipes never use the rule: the same plot without the flag is still refused, and the flag is
@@ -716,7 +720,7 @@ internal static class Demo1RectangularTests
                 var area = generated.Experiment.Areas[i];
                 double west = area.PolygonMm.Min(point => point.XMm) / 1_000.0;
                 double east = area.PolygonMm.Max(point => point.XMm) / 1_000.0;
-                double centreX = anchors.RackEndAlignmentPoints[i].South.X;
+                double centreX = (anchors.RackEndAlignmentPoints[i].South ?? throw new InvalidOperationException("Missing south rack end")).X;
                 Check(Math.Abs((centreX - west) - (east - centreX)) < 1e-12, $"Rack {i} is centred in the generated polygon");
                 if (i == entrance.RackIndex)
                     Check(minX >= west && maxX <= east, "Entrance width stays inside its generated rack");

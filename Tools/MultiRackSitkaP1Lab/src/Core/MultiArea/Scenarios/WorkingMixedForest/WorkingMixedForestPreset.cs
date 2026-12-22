@@ -70,4 +70,25 @@ internal static class WorkingMixedForestPreset
             MultiAreaModelSelection.Phase2WithEconomy,
             economy: economy,
             deadwoodModel: DeadwoodModelVersion.SnagDecayV1);
+
+    // Separate identity keeps the four-species preset and its saved genesis unchanged. These shares are
+    // gameplay probabilities in the existing seeded split, not quotas or a surveyed species distribution.
+    internal const string ThreeSpeciesId = "working-mixed-three-species-v1";
+    internal const string ThreeSpeciesExperimentId = "mad-fm-working-mixed-three-species-v1";
+    internal const string ThreeSpeciesBadge =
+        "Scenario 2 — Working mixed woodland — 0.48 ha, 3 racks, Sitka spruce, sessile oak and European beech";
+
+    internal static readonly ForestMakerRecipe ThreeSpeciesRecipe = Recipe with
+    {
+        PresetId = ThreeSpeciesId,
+        SpeciesMix = ForestMakerSpeciesMix.CustomSplit,
+        OakPercent = 20,
+        BeechPercent = 20,
+    };
+
+    /// <summary>Three management racks, fully stocked. Extraction racks require a separate Work Plan.</summary>
+    internal static (ForestMakerResult Generated, MultiAreaContinuation Session) CreateThreeSpeciesSession(
+        EconomyOptions? economy = null) =>
+        ForestMakerGenerator.CreateSession(ThreeSpeciesRecipe with { JayWindstorms = JayOptions },
+            MultiAreaModelSelection.Phase2WithEconomy, economy: economy, deadwoodModel: DeadwoodModelVersion.SnagDecayV1);
 }

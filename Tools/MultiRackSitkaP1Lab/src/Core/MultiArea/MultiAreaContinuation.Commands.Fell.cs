@@ -17,6 +17,8 @@ internal sealed partial class MultiAreaContinuation
                 throw new P1Refusal("UnknownTreeId", "a tree ID is required");
             if (string.IsNullOrWhiteSpace(reason))
                 throw new P1Refusal("WorkReasonRequired", "every manual selection needs a recorded reason");
+            if (reason.StartsWith(RackPrefix, StringComparison.Ordinal))
+                throw new P1Refusal("RackReasonReserved", "use the rack assessment to stage an extraction rack");
             if (root.Approved is not null)
                 throw new P1Refusal("WorkPlanAlreadyApproved", "an approved plan is awaiting execution; cancel it before editing");
             if (root.Pending.Any(order => string.Equals(order.TreeId, treeId, StringComparison.Ordinal)) ||

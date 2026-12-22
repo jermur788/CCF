@@ -87,11 +87,13 @@ internal static class SurroundTests
         {
             var ends = anchors.RackEndAlignmentPoints[i];
             Equal(i, ends.RackIndex, "Rack indices are sequential");
-            Equal(ends.South.X, ends.North.X, "Rack runs north-south");
-            Equal(boundary[0].Y, ends.South.Y, "South rack end is on the south boundary");
-            Equal(boundary[2].Y, ends.North.Y, "North rack end is on the north boundary");
-            Check(ends.South.X > previousX && ends.South.X < boundary[2].X, "Rack ends are ordered within the frontage");
-            previousX = ends.South.X;
+            var southEnd = ends.South ?? throw new InvalidOperationException("Missing south rack end");
+            var northEnd = ends.North ?? throw new InvalidOperationException("Missing north rack end");
+            Equal(southEnd.X, northEnd.X, "Rack runs north-south");
+            Equal(boundary[0].Y, southEnd.Y, "South rack end is on the south boundary");
+            Equal(boundary[2].Y, northEnd.Y, "North rack end is on the north boundary");
+            Check(southEnd.X > previousX && southEnd.X < boundary[2].X, "Rack ends are ordered within the frontage");
+            previousX = southEnd.X;
         }
 
         var gate = anchors.MainEntrance;
