@@ -3096,7 +3096,8 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (refusedByLock('Crop Tree')) return;
     const marked = area.cropTreeIds.includes(treeId);
     if (retainOnly && marked) {
-      announce(treeLabel(treeId) + ' is already retained as a Crop Tree. Use 1–5 to choose its competitors.');
+      announce(treeLabel(treeId) + ' is already retained as a Crop Tree. Use 1–5 to choose its competitors. To remove it, choose ' +
+        label('MultiUnmarkCrop') + ' in the Tree tab.');
       return;
     }
     // Scenario 1's first Crop Tree steps keep the new mark in Rack 1 (button, C and right-click all arrive here). Removing a
@@ -3204,13 +3205,28 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (state.busy) { notSent('The previous change is still being sent. Click again in a moment.'); return; }
     if (!livingIn(areaId, treeId)) { notSent('Only living trees can be marked.'); return; }
     // A right click follows what the player is choosing (Habitat candidates or lens: Habitat Tree; otherwise Crop Tree).
-    // C and H arrive here as 'crop' / 'habitat' without a button and stay direct toggles.
+    // C and H arrive here as 'crop' / 'habitat' without a button.
     const action = request.button === 2
       ? rightClickMarkKind({ cropCandidatesShown: state.candidateFilter.crop, habitatCandidatesShown: state.candidateFilter.habitat, lens: state.lens })
       : request.action;
-    if (action === 'crop') { onCropRequest(tutorialStepOnScreen() === 'walk-mark'); return; }
+    // Scenario 1 marks Rack 1 in two halves: on the map (rack1-framework), then on the walk or in 2.5D (walk-mark). On both,
+    // a repeated right click, C or H keeps a retained tree marked and says so, so the fast rhythm never undoes a mark by
+    // accident. The Tree panel buttons still remove a mark on purpose. Everywhere else C and H stay direct toggles.
+    if (action === 'crop') {
+      if (tutorialStepOnScreen() === 'walk-mark') onCropRequest(true);
+      else onCropRequest(tutorialStepOnScreen() === 'rack1-framework');
+      return;
+    }
     // The H key and a context-aware right click share these gates.
-    if (action === 'habitat') { onHabitat(); return; }
+    if (action === 'habitat') {
+      const markingRack1Half = ['rack1-framework', 'walk-mark'].includes(tutorialStepOnScreen());
+      if (markingRack1Half && isHabitatTree(areaId, treeId)) {
+        announce(treeLabel(treeId) + ' is already protected as a Habitat Tree. To remove it, choose Remove Habitat Designation in the Tree tab.');
+        return;
+      }
+      onHabitat();
+      return;
+    }
     if (action !== 'fell') return;
     const item = itemOf(areaId, treeId);
     if (!item) return;
