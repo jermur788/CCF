@@ -168,11 +168,16 @@ internal sealed class WoodlandScatter
             if (refresh)
             {
                 batch.Clear();
+                // Small litter disappears into the needle texture at a distance.
+                // Keep the larger branches and cushions visible farther out.
                 float radius = i < 6 ? 10f : 17f;
+                if (rack != null) radius = i < 6 ? 7f : 13f;
                 foreach (var matrix in all[i])
                     if ((matrix.GetPosition() - centre).sqrMagnitude < radius * radius)
                         batch.Add(matrix);
             }
+            // Skip shadow-caster draws for tiny litter. It still receives canopy shade.
+            draw.shadowCastingMode = rack != null && i < 6 ? ShadowCastingMode.Off : ShadowCastingMode.On;
             // Each non-uniform instance carries both its matrix and inverse.
             const int limit = 500;
             for (int start = 0; start < batch.Count; start += limit)
@@ -181,14 +186,18 @@ internal sealed class WoodlandScatter
         if (report && eye.isActiveAndEnabled)
         {
             int aboveGround = 0;
+            uint layout = 2166136261;
             foreach (var group in all)
             foreach (var matrix in group)
             {
                 Vector3 p = matrix.GetPosition();
                 if (p.y > rack.Height(p.x, p.z)) aboveGround++;
+                // Compare placement, scale and orientation across player runs.
+                for (int k = 0; k < 16; k++)
+                    layout = unchecked((layout ^ (uint)System.BitConverter.SingleToInt32Bits(matrix[k])) * 16777619);
             }
             string counts = string.Join(",", System.Array.ConvertAll(nearby, group => group.Count));
-            Debug.Log($"CCF_RACK_INSTANCED counts={counts} elevatedPivots={aboveGround}");
+            Debug.Log($"CCF_RACK_INSTANCED counts={counts} elevatedPivots={aboveGround} layout={layout:X8}");
             report = false;
         }
         if (refresh) lastCentre = centre;
