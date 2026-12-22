@@ -1,5 +1,7 @@
 # Wave 2 independent review
 
+## Round 1
+
 Reviewed `c9bb693270093d75d75b10164a673b5999e18ab7` against `597871da7a5b84985a3f5d8b2c2dfcbbfde0b263` (confirmed ancestor). Reviewer model was codex/gpt-6.3-astra at medium effort. The work under review stayed unchanged.
 
 ## Blocking findings
@@ -47,5 +49,62 @@ In `tests/s2-playable-screen/drive-s2.mjs` lines 289–299 and 339–344, assert
 - Independent Chromium checks matched all nine sets of preview tree positions, volumes, net amounts and minimum fees with the server. I used Enter for the launch, chooser, positions and stage action. Cancelling an unsaved replacement preserved the choices. Switching to a Builder woodland cleared money and rack overlays. Loading back restored Scenario 2 without a tutorial. I exercised Scenario 1 with the launcher test stand-in for the opening walk.
 - I advanced 12 years. All three map comparisons matched every standing tree ID and position in years 1, 5 and 12 (76, 180 and 213 respectively). Fallen counts were 0, 28 and 106. I checked standing and fallen Inspector samples and saw a server record progress from fresh to early decay. I found no new client mortality, decay, pricing or rack eligibility calculations. The page subtracts supplied endpoints to display length and counts to describe missing orders. It draws the supplied strip edges and decorative wheel tracks.
 - I did not run Unity, Windows or WebView2, every switching permutation, every keyboard path, literal rapid double-clicks, full decay to disappearance, crash injection, damaged slots, historical save fixtures or the longer suites supplied by the coordinator. I did not independently compare every legacy payload byte or every ledger amount. The fee mutation was exercised in the browser. The event and mesh failure examples are source analysis.
+
+Round 1 verdict: NEEDS CHANGES (superseded by round 2)
+
+## Round 2
+
+Reviewed `a55dc2b0cd2ba6014017d6f3e2d7ca664203c9e8` against round 1 at `c9bb693270093d75d75b10164a673b5999e18ab7`. Reviewer model was codex/gpt-6.3-astra at medium effort. The review focused on the 18 repair files and the paths they affect. All custom probes ran in scratch space.
+
+### Disposition
+
+- **B1 fixed.** Edit plan returned all 34 orders at 10 m and all 62 at 34 m, including the extra thinning order and five non-sale choices. The mixed engine test below also preserved the executor and the quote.
+- **B2 original Crop Tree undo fixed. Other ways of returning orders still fail.** At both positions Z restored the rack reason, tree and destination together. Removing a tree, pressing H and then Z twice also worked at 34 m. See R2-1 and R2-2.
+- **B3 partly fixed.** The warning before saving, the initial draft warning and the chance to review are present. The warning becomes false after review. See R2-3.
+- **B4 partly fixed.** The original failures are detectable. Two further mutations still passed. See R2-4.
+- **N1 fixed.** The 52–56 m preview disappeared on leaving the Work Plan. Lens changes and advancing a year with a blocked position also cleared the preview. N2 and N3 were outside this repair.
+
+### Blocking findings
+
+#### R2-1. Confirming a Habitat Tree removal can cut the whole strip without recording a rack
+
+At 10 m remove a pending rack tree, press H on that tree, choose Add to Fell Plan and confirm “Remove designation and add to Fell Plan”. There are 33 pending orders again. Only 32 carry the rack reason. The returned tree says “Owner-selected felling”. The chooser incorrectly says a Crop or Habitat Tree is still kept. Approve and Execute produced one work event and zero extraction racks. The player has paid for the cut and lost the trees.
+
+`multi/commands.js` line 340 sends ordinary felling after removing the Habitat designation. The direct tree button checks for a rack return at line 751. Check the same eligibility after the unmark and preserve the existing failure recovery. The competitor path at line 736 also calls the ordinary sequence directly and needs checking. The chooser should only claim a retained mark when one exists.
+
+#### R2-2. Put back silently turns kept timber into a sale
+
+Stage 10 m, choose Keep for Own Use on R1-3, remove that order and click “Put the removed tree back”. The server now has all 33 orders and zero non-sale choices. The message says the rack is complete again. There is no warning that the destination changed. No save or load was involved. Z preserves the choice.
+
+`multi/commands.js` lines 751 and 792–796 supply only the area and tree. The return request defaults to Sell & Extract. Preserve known choices on return or make the reset clear before the player commits to it. Test non-sale trees on both manual paths and on the multi-tree button.
+
+#### R2-3. Approve asks the player to confirm a different plan
+
+Save a 10 m rack with R1-3 set to Leave as Fallen Deadwood and R1-11 to Keep for Own Use. Save both pending and approved. Restart, load either, choose Approve, then Review choices first. Set the same two choices again. The Work Plan still says every job is now Sell & Extract. Approve asks “Approve with every felling job as Sell & Extract?” again. Choosing Approve as shown actually froze Leave and Keep. Both executions retained 0.329 m³. The player can proceed only by accepting a false statement.
+
+`multi/dialogs/saves.js` lines 85–88 check the session and presence of pending orders. Neither a review nor a destination change clears the flag. `multi/main.js` lines 2952–2974 repeat the same text. Tie the message to the loaded work and current quote, clear it when appropriate, and check the second Approve explicitly. The supplied driver accepts the repeated question automatically.
+
+The question also appeared for an ordinary, all-sale, one-tree thinning draft in a custom Money-on woodland. Create the woodland, add one ordinary order, save, load and select Approve. This adds a confirmation outside Scenario 2. Neither the Scenario 1 starter nor a Money-off custom woodland showed it. After successful approval and Edit plan the question stayed away. Keep the new behaviour within the authorised scope.
+
+#### R2-4. The visible quote and actual strip bounds can still be wrong in a passing test
+
+In a scratch copy of `tests/s2-playable-screen/drive-s2.mjs`, choose 34 m and make these changes. The combined run passed all 40 checks through section 5.
+
+- Before reading the visible amounts, set `display:none` on the elements with `data-rack-cut-net`, `data-rack-cut-income`, `data-rack-cut-cash` and `data-rack-cut-stems`. Playwright confirmed the net amount was invisible. Check 19 passed. Only cost gets a visibility check. Hidden elements can still return their text. Check each amount's visibility. A transparent parent of the contractor metric also escapes the current child-only opacity check.
+- Intercept `extraction-rack-overlay.js` in Chromium and change `x0: r.westXM` to `x0: r.westXM + 3` in `rectOf`. This sends a 1 m strip to the mesh builder. Checks 25 and 34 still report all four correct edges. Lines 70–82 copy the server bounds into diagnostics independently of the rectangles used to draw. Check the geometry submitted for drawing or the resulting mesh. The executed strip uses the same helper and reporting pattern.
+
+### Notes
+
+- **N4. Last-order undo is unavailable.** Remove all but one order from a 10 m rack, remove the last and request its return. The route returned 409 RackNotStaged because the reason is gone. The removal message still suggests Z. The player can stage the rack again. Explain this boundary without weakening the engine guard.
+- **N5. Invalid destination strings.** Remove one order, then send `return-orders` with its identifiers and a fresh fence. “Burn” was refused. “SellAndExtract, KeepForUse” returned 200 and selected Keep, and “0” returned 200 and selected Sell. The normal buttons do not produce these strings. Consider accepting only the three named values in `MultiApi.ExtractionRack.cs` lines 59–62.
+
+### Checks and limits
+
+- All three Release builds passed with zero warnings and errors. Scenario2 passed 27/27, UnityBridge 823 checks and Phase1.Save 126/126. The bridge build initially collided with the UI build and passed on rerun. The pinned DLL hash matched before and after. All 31 files since the Wave 2 base were permitted. Whitespace checks passed. I found no personal names, emails or home paths in the additions. I found no existing assertion weakened.
+- Six focused engine cases passed with the mixed case expanded to require a real scheduled prune and a Scots pine planting alongside clearance, thinning and rack work. I checked save decoding before and after approval and after Edit plan, reapproval, the final cash balance against the quoted change and a reload after execution. The original nine-position test found exactly the removed trees eligible in every strip. Duplicate, dead, outside, retained, surplus, bad destination, mixed valid/invalid batch and stale requests left the root unchanged.
+- For each return route three simultaneous requests with one fence yielded one 200 and two 409s. Another replay failed. Walk and survey locks both refused both routes with 409. I compared the live views after refusal. Truncating a primary slot to 101 bytes returned JsonInvalid without changing the live view. A restart and backup recovery restored the complete 33-order draft.
+- Unmodified Chromium runs passed 104/104 each at 1280×720 and 1920×1080. Scratch runs detected the €1.00 price and hidden minimum at 19/20, a persistently hidden contractor metric at 38, execution during staging at 31, absent diagnostics at 22, no staged mesh at 33/34 and no cut mesh after execution. Removing diagnostics and injecting execution also caused later driver exceptions after the matching failures. The 10 m mixed journey stopped waiting for chooser options after the Habitat case. A separate run reproduced it through execution.
+- Ordinary plan controls passed 20/20 in Chromium across the Scenario 1 starter, Scenario 2 and custom woodlands with Money on and off. I checked Edit plan, Crop swap undo, Habitat marking and undo, and a middle click on the map. The first scratch runs waited for the Scenario 2 preset in other woodlands. I corrected that test condition for the complete run. Quick-mark passed 7/7. Shortcuts passed 53/55 with the same T02 and T04 failures on the supplied base.
+- I did not run Unity, Windows, WebView2, a real process crash during a write, every historic save, a forged save or a separate competitor batch on a rack tree. I found no living tree inside a valid staged strip that had been omitted at staging. I did not inject a new tree into a live root. I did not rerun every supplied mutation after reload or all longer suites. The launcher used the test walk stand-in.
 
 NEEDS CHANGES
