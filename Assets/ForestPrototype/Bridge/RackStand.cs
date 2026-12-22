@@ -450,7 +450,9 @@ internal sealed class RackStand
         var keys = Keyboard.current;
         bool locked = !free && Cursor.lockState == CursorLockMode.Locked;
         bool menu = keys?.escapeKey.wasPressedThisFrame == true || keys?.tabKey.wasPressedThisFrame == true;
-        if (locked && !menu && Application.isFocused)
+        // Walking can change the sighted stem even while the tablet owns
+        // the cursor. Only the locked gesture path below can send edits.
+        if ((locked || display.Raised) && !menu && Application.isFocused)
         {
             Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f);
             target = null;

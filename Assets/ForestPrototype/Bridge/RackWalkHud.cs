@@ -219,7 +219,8 @@ internal sealed class RackWalkHud : IRackHudView
         {
             bool chosen = s.Spray == Kinds[i];
             colours[i].EnableInClassList("in-hand", chosen);
-            colours[i].EnableInClassList("guide-next", s.Teaching && (i == 0 && s.Step == RackStep.Crop || i == 1 && s.Step == RackStep.Habitat || i == 2 && s.Step == RackStep.Competitors));
+            var step = i switch { 0 => RackStep.Crop, 1 => RackStep.Habitat, _ => RackStep.Competitors };
+            colours[i].EnableInClassList("guide-next", s.Teaching && !s.Collapsed && s.Step == step);
             colours[i].text = "CHX"[i] + "   " + Names[i] + "\n" +
                 (i == 0 ? "Blue ring" : i == 1 ? "White triangle" : "Orange slashes");
         }
@@ -267,10 +268,10 @@ internal sealed class RackWalkHud : IRackHudView
         {
             checks[0].text = $"Crop  {p.Crop}/1";
             checks[1].text = $"Habitat  {p.Habitat}/1";
-            checks[2].text = $"Rivals  {p.Fell}/2";
+            checks[2].text = $"Competitors  {p.Fell}/2";
             for (int i = 0; i < checks.Length; i++)
             {
-                bool done = i == 0 ? p.Crop >= 1 : i == 1 ? p.Habitat >= 1 : p.Fell >= 2;
+                bool done = i switch { 0 => p.Crop >= 1, 1 => p.Habitat >= 1, _ => p.Fell >= 2 };
                 Visible(ticks[i], done);
                 checks[i].EnableInClassList("guide-done", done);
             }
@@ -282,7 +283,7 @@ internal sealed class RackWalkHud : IRackHudView
             RackStep.Crop => ("Keep one Crop tree", "Look for a straight stem and full crown. Aim and press C for a blue ring. Right-click to clear."),
             RackStep.Competitors => ("Release the crown", "Look up. Find two direct canopy competitors crowding your Crop tree. Aim at each trunk and press X for orange slashes."),
             RackStep.Habitat => ("Retain one Habitat tree", "Choose a tree to keep for habitat. Press H for a white triangle. It stays protected until you clear it."),
-            _ => ("Review your draft", "Optional tablet check with T for the map and Work Plan. G changes hold and B resizes. Esc → Return to Management.")
+            _ => ("Review your draft", "Press T to check the map and Work Plan if you like. G changes hold and B resizes. Esc → Return to Management.")
         };
         if (s.Raised)
         {
@@ -290,6 +291,7 @@ internal sealed class RackWalkHud : IRackHudView
             guideCopy.text = "Pick a tree on the map to inspect it. Return to aim restores the sighted tree. The Work Plan follows your rack. T lowers the tablet.";
         }
         guideHint.text = s.Raised ? "Read only   ·   WASD to walk" : s.Free ? "Tab to resume looking" :
+            s.Step == RackStep.Review ? "Draft only   ·   No trees cut" :
             s.Marking ? "Amber rings suggest nearby stems." : "T   Tablet     ·     Tab   Free cursor";
     }
 
