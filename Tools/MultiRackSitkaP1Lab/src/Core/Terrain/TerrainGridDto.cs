@@ -156,9 +156,10 @@ public sealed class TerrainGridDto
                     values = new List<double>();
                     while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
                     {
-                        if (reader.TokenType != JsonTokenType.Number || !reader.TryGetDouble(out double v))
+                        if (reader.TokenType != JsonTokenType.Number)
                             return Refuse(TerrainImportIssueCode.InvalidValue, TerrainElevationGrid.Invariant($"elevation {values.Count + 1} is not a number"));
-                        if (!double.IsFinite(v))
+                        // A well-formed JSON number that does not fit a double (such as 1e999) is out of range.
+                        if (!reader.TryGetDouble(out double v) || !double.IsFinite(v))
                             return Refuse(TerrainImportIssueCode.NonFiniteValue, TerrainElevationGrid.Invariant($"elevation {values.Count + 1} is not a finite number"));
                         if (values.Count >= maxValues)
                             return Refuse(TerrainImportIssueCode.GridTooLarge, "more elevations than the 2048 x 2048 limit");

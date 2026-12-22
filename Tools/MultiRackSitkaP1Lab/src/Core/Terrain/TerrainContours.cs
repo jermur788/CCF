@@ -40,7 +40,9 @@ public sealed class TerrainContourLine
 /// on or above the level, the two high corners are joined through the middle; otherwise the two low corners are.</item>
 /// <item>Crossing points are computed once per grid edge and segments are stitched by edge identity, not by comparing
 /// coordinates, so neighbouring cells always share the identical point. Where a line runs exactly through nodes, the
-/// resulting repeated points and there-and-back spikes are removed, and lines that collapse to a single point are dropped.</item>
+/// resulting repeated points and there-and-back spikes are removed, lines that collapse to a single point are dropped,
+/// and a line identical to one already found at the same level is dropped. Separate lines can still touch where the
+/// ground lies exactly on the level along a ridge, because that is where the level really is.</item>
 /// <item>Output order is fixed: by level, then open lines (from the lower edge id end), then closed loops.</item>
 /// </list>
 /// </para>
@@ -81,16 +83,22 @@ public static class TerrainContours
         {
             double elevation = level * intervalM;
             bool isMajor = level % majorEvery == 0;
+            var kept = new List<TerrainContourPoint[]>();
             foreach (var (edges, closed) in Stitch(segments))
             {
                 var points = Clean(edges.Select(e => CrossingPoint(grid, e, elevation)).ToList(), closed);
-                if (points is not null) lines.Add(new TerrainContourLine(elevation + 0.0, isMajor, closed, points));
+                if (points is null || kept.Any(other => SameLine(other, points))) continue;
+                kept.Add(points);
+                lines.Add(new TerrainContourLine(elevation + 0.0, isMajor, closed, points));
             }
         }
         return lines.AsReadOnly();
     }
 
-    /// <summary>Upper estimate of crossing points (levels crossed per grid edge) without allocating any lines.</summary>
+    /// <summary>
+    /// Counts crossing points (levels crossed per grid edge, so roughly the points the lines will hold) without
+    /// allocating any lines. A level L crosses an edge when exactly one end is at or above L, i.e. L is in (low, high].
+    /// </summary>
     private static long EstimateCrossings(TerrainElevationGrid grid, double intervalM)
     {
         long total = 0;
@@ -107,7 +115,7 @@ public static class TerrainContours
     }
 
     private static long LevelsBetween(double a, double b, double intervalM) =>
-        Math.Abs((long)Math.Floor(a / intervalM) - (long)Math.Floor(b / intervalM)) + 1;
+        Math.Abs((long)Math.Floor(a / intervalM) - (long)Math.Floor(b / intervalM));
 
     // ------------------------------------------------------------------ marching squares
 
@@ -237,6 +245,22 @@ public static class TerrainContours
         return c0 == c1
             ? new TerrainContourPoint(g.NodeX(c0), g.NodeZ(r0) + t * g.CellSizeM)
             : new TerrainContourPoint(g.NodeX(c0) + t * g.CellSizeM, g.NodeZ(r0));
+    }
+
+    /// <summary>
+    /// True when two lines have identical points, forwards or backwards. This happens only when a one-node-wide ridge
+    /// lies exactly on the level, which gives the same line from the cells on either side.
+    /// </summary>
+    private static bool SameLine(TerrainContourPoint[] a, TerrainContourPoint[] b)
+    {
+        if (a.Length != b.Length) return false;
+        bool forwards = true, backwards = true;
+        for (int i = 0; i < a.Length && (forwards || backwards); i++)
+        {
+            forwards &= a[i] == b[i];
+            backwards &= a[i] == b[a.Length - 1 - i];
+        }
+        return forwards || backwards;
     }
 
     /// <summary>

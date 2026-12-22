@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>SitkaP1.Terrain.Tests</AssemblyName>
+    <RootNamespace>SitkaP1.Core.Terrain.Tests</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!--
+    Compiles only the isolated terrain module plus this folder's own files. Pure BCL: no project, package or
+    binary references (no P0 binary), and no Unity, UI or other Core source.
+  -->
+  <ItemGroup>
+    <Compile Include="../../../src/Core/Terrain/**/*.cs" />
+  </ItemGroup>
+</Project>

@@ -3,7 +3,7 @@ namespace SitkaP1.Core.Terrain;
 /// <summary>
 /// Seeded, smooth "value noise" used by <see cref="TerrainGenerator"/>.
 /// <para>
-/// Why not <c>System.Random</c>: its sequence is an implementation detail that has changed between .NET versions, and
+/// Why not the framework's <c>Random</c> class: its sequence is an implementation detail that has changed between .NET versions, and
 /// it is order-dependent. Here every lattice value is a pure hash of (seed, salt, lattice x, lattice z) using the
 /// SplitMix64 finaliser - the same mixing family the engine's <c>SimulationRandom.Seed</c> uses - so any point can be
 /// evaluated on its own, in any order, with identical results.

@@ -110,7 +110,12 @@ public static class TerrainAsciiGridReader
                 return Refuse(TerrainImportIssueCode.TooFewValues, Invariant($"expected {count} values, found {i}"), 0, h, noData);
             }
             ReadOnlySpan<byte> text = bytes.Slice(token.Start, token.Length);
-            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
+            bool parsed = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double v);
+            if (!parsed && IsNonFiniteWord(text))
+            {
+                return Refuse(TerrainImportIssueCode.NonFiniteValue, Invariant($"value {i + 1} is not a finite number"), token.Line, h, noData);
+            }
+            if (!parsed)
             {
                 return i == 0 && IsAsciiLetter(text[0])
                     ? Refuse(TerrainImportIssueCode.UnknownHeader, "unknown header '" + Printable(text) + "'", token.Line, h)
@@ -373,6 +378,15 @@ public static class TerrainAsciiGridReader
 
     private static TerrainImportResult Refuse(TerrainImportIssueCode code, string message, int line, Header h, int noData = 0) =>
         TerrainImportResult.Refused(new TerrainImportIssue(code, message, line), noData, h.NodeOriginX, h.NodeOriginY);
+
+    /// <summary>NaN and infinity spellings that some exporters write; refused as non-finite whatever their letter case.</summary>
+    private static bool IsNonFiniteWord(ReadOnlySpan<byte> token)
+    {
+        if (token.Length > 0 && (token[0] == (byte)'+' || token[0] == (byte)'-')) token = token[1..];
+        if (token.Length > 8) return false;
+        string word = Encoding.ASCII.GetString(token).ToLowerInvariant();
+        return word is "nan" or "inf" or "infinity" or "1.#inf" or "1.#qnan" or "1.#ind";
+    }
 
     private static bool IsAsciiLetter(byte b) => (b | 0x20) is >= (byte)'a' and <= (byte)'z';
 
