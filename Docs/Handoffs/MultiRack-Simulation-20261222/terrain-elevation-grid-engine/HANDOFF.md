@@ -1,12 +1,15 @@
-# Shared Terrain Elevation Grid Foundation — Part 1 handoff (Repair 3)
+# Shared Terrain Elevation Grid Foundation — Part 1 handoff (Repair 3, wording corrected after review 4)
 
 Branch `feat/core-terrain-elevation-grid-v1-20261222`, based on `integration/2d-sim` at
-`85037cb5ee51a8d8baba12e17c27389ad06a5d62`. Pure .NET 8, no packages. Local commits only; not pushed or merged.
+`85037cb5ee51a8d8baba12e17c27389ad06a5d62`. Pure .NET 8, no packages. Local commits only; not pushed or merged at
+the time of writing.
 
 Repair 1 answers the independent review (NEEDS CHANGES, findings R1–R8, notes N1–N2). What changed and how each fix
 is proven is in [Repair 1](#repair-1). The second independent review confirmed those fixes and found R9, R10 and N3,
 which are answered in [Repair 2](#repair-2). The third confirmed those fixes too and found R11 and N4, which are answered
-in [Repair 3](#repair-3). The rest of this document describes the module as it now stands.
+in [Repair 3](#repair-3). The fourth found no fault in the code, but two misleading statements in this handoff (R12, R13)
+and one note (N5); they are corrected in [Review 4](#review-4-handoff-wording-only), which changed only this document. The
+rest of this document describes the module as it now stands.
 
 ## What was built
 
@@ -53,14 +56,16 @@ compiles only `src/Core/Terrain/**` and uses the same no-package runner style as
   cell. Now a query at any node returns that node's stored height exactly, and its node gradient exactly (Repair 1, R6).
 - **Elevation:** bilinear blend of the four surrounding nodes; exactly the stored value at a node.
 - **Gradient:** each node gets a central difference (one-sided on the grid edge), and the four node gradients are
-  blended bilinearly. Slope therefore stays continuous across cell borders and is exact for a plane, including at the edges.
+  blended bilinearly. Slope therefore stays continuous across cell borders and, apart from floating-point rounding, is
+  exact for a plane, including at the edges.
 - **Slope:** degrees = `atan(|gradient|)`; percent = `|gradient| × 100` (45° = 100%).
 - **Aspect:** the compass direction the ground faces, i.e. **downhill**: 0 = north (+Z), 90 = east (+X),
   180 = south, 270 = west, in [0, 360). It is `null` when the slope is below 1e-6°.
 - **Normal:** unit `(−dz/dx, 1, −dz/dz)` normalised; Y is always > 0; never −0.0.
 - **Clamping:** a query outside the grid answers for the nearest boundary point. `IsInsideBounds` reports whether a
   point is on or inside the outer nodes.
-- **Non-finite query coordinates** (NaN, ±∞) throw `ArgumentException`. Clamping them silently would hide a caller bug.
+- **Non-finite query coordinates** (NaN, ±∞) throw `ArgumentException` from the height, gradient, slope, aspect, normal and
+  tree-grounding queries. Clamping them silently would hide a caller bug. `IsInsideBounds` does not throw; it returns false.
 - **IsFlat:** true only when every node is exactly 0.0 m, which matches the existing `GroundElevationProfile.Flat`. A
   level plateau at another height is not "flat".
 - **−0.0:** stored as +0.0 at construction, so it hashes and compares like +0.0.
@@ -114,7 +119,7 @@ at origin (0, 0) and its lowest node is exactly 0.0 m.
 | Preset | Parameters | What the grid measures |
 |---|---|---|
 | Flat | — | 0.0 m everywhere |
-| GentleSlope | slope 0–15°, aspect [0, 360), micro-undulation 0–2 m (15 m wavelength) | best-fit plane slope/aspect = requested within 1e-6°; with no bumps, every point within 1e-9° |
+| GentleSlope | slope 0–15°, aspect [0, 360), micro-undulation 0–2 m (15 m wavelength) | best-fit plane slope/aspect = requested within 1e-6°; with no bumps, every point within 1e-9° (tested at 8°). At slope 0 the aspect is `null` |
 | RollingHills | relief 0.5–300 m, wavelength 10–500 m (3 octaves) | relief = requested within 1e-9 m |
 | ValleyAndRidge | relief 0.5–300 m | relief within 1e-9 m. On every row the middle is lower than both the east and west edges, of the grid and of the stand. The floor is lower at its south end than at its north end, **but can have local dips on the way where water would collect** (N4) |
 | SteepMountainSide | slope 18–35°, aspect, gully depth 0–6 m (22 m across-slope wavelength) | best-fit plane slope/aspect within 1e-6°; gullies and spurs run straight downhill, with slight roughness on top |
@@ -122,10 +127,12 @@ at origin (0, 0) and its lowest node is exactly 0.0 m.
 Bumps are generated first and then have their own best-fit plane removed, so they never tilt the stand.
 
 **Resolution (Repair 1, R7).** A preset refuses a stand size and cell size that are too coarse to show its shape. It
-throws `ArgumentOutOfRangeException` with `ParamName == "cellSizeM"`. It never returns a grid that has lost the shape,
-and it never changes the caller's cell size. The message gives the largest cell size that works for that stand, or
-says that no cell size in the allowed 0.5–25 m range works. The rules are exact, with no tolerance (Repair 2). They
-cover the main wavelength of each shape. The finer, weaker octaves and roughness on top of it get fewer nodes:
+throws `ArgumentOutOfRangeException` with `ParamName == "cellSizeM"`. It never returns a grid coarser than the rules
+below allow, and it never changes the caller's cell size. The rules limit the cell size only: a stand much smaller than
+one hill or gully wavelength is accepted, and shows only part of one. The message gives the largest cell size that works
+for that stand, or says that no cell size in the allowed 0.5–25 m range works. The rules are exact, with no tolerance
+(Repair 2). They cover the main wavelength of each shape. The finer, weaker octaves and roughness on top of it get fewer
+nodes:
 
 | Preset | Rule | Largest cell size |
 |---|---|---|
@@ -137,8 +144,9 @@ cover the main wavelength of each shape. The finer, weaker octaves and roughness
 
 The advised size is also checked against the 2048-node limit on both axes. If even that size needs too many nodes, the
 message says no cell size works, because a smaller cell never needs fewer nodes. The default 2.5 m cell size meets every
-rule for any stand at least 10 m wide. This is stricter than before: for example, the default GentleSlope (with
-micro-undulation) at 11 m cells, which the review exercised, is now refused with advice to use 3.75 m or no bumps.
+rule in the table for any stand at least 10 m wide; the node limit still applies (at most 5117.5 m per axis at 2.5 m).
+This is stricter than before: for example, the default GentleSlope (with micro-undulation) at 11 m cells, which the
+review exercised, is now refused with advice to use 3.75 m or no bumps.
 
 **Height limit (N2).** Valid stand dimensions alone do not guarantee a preset fits under the ±20 km height limit. A
 slope rises `tan(slope)` metres per metre downhill, so SteepMountainSide at 26° without gullies on a 45 km long stand
@@ -150,7 +158,7 @@ RollingHills and ValleyAndRidge (relief at most 300 m) always fit. This is in th
 **Determinism.** Noise is a pure SplitMix64-style hash of (seed, preset salt, lattice x, lattice z), the same mixing
 family as `SimulationRandom.Seed`. It uses only IEEE basic arithmetic and `Math.Floor`, which are exactly rounded on
 every platform. `System.Random` is not used, because its sequence is not a stable contract across .NET versions.
-The requested slope and aspect pass through `Math.Tan`/`Sin`/`Cos` once per call; multiples of 90° use exact values.
+The requested slope and aspect pass through `Math.Tan`/`Sin`/`Cos` per call, not per node; multiples of 90° use exact values.
 Golden hashes are pinned for .NET 8 on x64 Linux. A different maths library could in principle differ in the last bit of those
 three constants (see open questions). **Repair 1 changed no golden hash.** The repair adds refusals in front of
 generation but does not alter any generated sample. The wavelength constants that replaced the literals 15.0 and
@@ -164,37 +172,69 @@ generation but does not alter any generated sample. The wavelength constants tha
 - **Row 1 is the northernmost** and becomes the last engine row. Source northing becomes engine Z.
 - **Cell-centred values become nodes.** With corner headers the south-west node is at `xllcorner + cellsize/2`. The engine
   grid spans node to node, i.e. half a cell less than the raster footprint on each side.
-- `RecentreToOrigin` puts the south-west node at (0, 0). `OriginalOriginX/Y` always report its source coordinates in
-  full double precision (Irish Grid values are tested). They are 0 only when the header itself was refused.
+- `RecentreToOrigin` puts the south-west node at (0, 0). `OriginalOriginX/Y` still report its source coordinates in
+  full double precision (Irish Grid values are tested). They are also set when a file is refused after its header was
+  accepted.
+- **An original origin of 0 is not a failure signal (R13).** `OriginalOriginX/Y` read 0 when they are unavailable: the
+  input was too large or unreadable, the .asc header was refused, or a JSON import was refused. But 0 is also a valid
+  coordinate, and ordinary in a local grid: a file with `XLLCENTER 0` and `YLLCENTER 0` imports successfully with both at
+  0. Use `IsSuccess` to tell whether an import worked, and `Issues` to see why it did not.
 - **Caps:** 32 MiB of input and 2048 × 2048 values, both checked before the sample array is allocated. A seekable
   stream that is too long is refused without reading. A stream of unknown or endless length is read in 64 KiB chunks
   and refused as soon as it passes the cap. If the declared grid cannot fit in the remaining bytes, it is refused before
   allocation.
-- **NODATA is refused by default** (`NoDataRefused`) and is never turned into 0 m. `NoDataCellCount` is still reported.
+- **NODATA is refused by default** (`NoDataRefused`); a recognised gap is never given a made-up default such as 0 m.
+  `NoDataCellCount` is still reported on refusal, but a count of 0 does not prove that the file has no gaps: when a sample
+  refuses the import, only the gaps before it are counted, and when the file is refused before its samples are read none are.
   With the opt-in `NoDataFill = NearestValid`, each gap takes the nearest original valid value within
   `MaxFillDistanceCells` (1–8, default 3, straight-line distance), and equally near values are averaged in a fixed
-  order. `FilledNoDataCount` reports the count. If any gap is out of reach, the whole import is refused
+  order. On success `FilledNoDataCount` reports the count. If any gap is out of reach, the whole import is refused
   (`NoDataGapTooLarge`).
 - **What counts as NODATA (Repair 3, R11).** The header value and every sample are read as double-precision numbers. The
   same rules apply to an explicit `NODATA_VALUE` and to the default −9999, and to every fill policy:
 
   | Sample | Result |
   |---|---|
-  | Exactly equal to the NODATA value, however it is spelled (−9999.9 and −9999.90) | a gap: refused, or filled on request |
+  | Exactly equal to the NODATA value, however it is spelled (−9999.9 and −9999.90) | a gap, even if it was meant as a real height: refused, or filled on request |
   | Not equal, but the same number when both are rounded to single precision (−9999.9 and −9999.900390625) | the whole import is refused (`NoDataNearMatch`) with the line, both values, the likely cause and what to do. Never filled |
   | Anything else beyond ±20,000 m (header −3.4e38, sample −3.40282347e38) | refused (`ElevationOutOfRange`) |
   | **Anything else within ±20,000 m** (header −9999, sample −9999.9) | **not detected: it becomes terrain** |
 
   The near-match rule is exactly single-precision rounding, with no wider tolerance. It reaches about 0.0005 m either
-  side of −9999 and about 0.000004 m either side of 100, so heights written to the millimetre are not affected, even
-  when the NODATA value lies inside the height range (tested for every millimetre from −3 m to 500 m). Two unusual
-  files can be refused although their heights are real: one whose NODATA value lies inside the height range and whose
-  heights have more decimals than that, and one whose NODATA value is so close to 0 (below about 7e-46) that a true
-  height of 0 matches it. Both messages say to choose a NODATA value that no height can have.
+  side of −9999 and about 0.000004 m either side of 100.
+
+  **A real height can be refused as a near-match (R12).** This needs a NODATA value among the site's heights or right
+  beside one, and extra decimals on *either* side: in the samples or in the header. Heights written to the millimetre
+  are therefore not always safe. With the header `NODATA_VALUE 123.45600128173828`, a real height of `123.456` refuses
+  the import; with `NODATA_VALUE 100.000001`, a real height of `100.000` does. An exporter that keeps a single-precision
+  NODATA value in the header but rounds the heights to the millimetre could write such a file. In the same way, a NODATA
+  value that is not 0 but is closer to 0 than about 7e-46 matches a true height of 0.
+
+  What was tested (A-12, default options): every whole-millimetre height from −3.000 m to 499.999 m, against the default
+  NODATA value and the header values −9999, −9999.0, −9999.9, −32768, 0, −1, 100, 123.456, 499.999,
+  −3.4028234663852886e+38 and 1.70141e38. All were imported unchanged. A height equal to the NODATA value was left out,
+  because it is an exact gap. In that range single-precision numbers are at most about 0.00003 m apart, so two different
+  values cannot match when **both** are whole millimetres. This says nothing about a header or sample with more decimals,
+  or about heights outside that range.
+
+  **What to do about NODATA:**
+
+  - When exporting, choose a NODATA value well outside the site's heights, and have the header and the samples write it
+    identically. A value inside the site's heights is unsafe even without a near-match: a real height equal to it is
+    treated as a gap, and `NearestValid` would replace it.
+  - After a `NoDataNearMatch`, look in the source raster (its own NODATA mask) to see whether that sample is a real gap
+    **before editing anything**. The reader cannot tell.
+  - If it is a real height, never change the header to match it: that would turn the height into a gap. Export again with
+    a NODATA value outside the site's heights. Changing only the header line is not enough when the file also has real
+    gaps, because those samples keep the old value and, within ±20,000 m, would be read as heights.
+  - If it is a real gap, export again with both at the same precision. The issue message also offers to make
+    `NODATA_VALUE` equal to the value in the samples. Do that only once the source confirms that every sample with that
+    value is a gap.
 
   **Check every real import.** Look up the NODATA value and number precision in the exporter's settings, and compare
-  `Summarize().MinElevationM` and `MaxElevationM` with what the site should have. An undetected sentinel usually shows
-  as a lowest height near −9999 or a highest height that is far too large.
+  `Summarize().MinElevationM` and `MaxElevationM` with what the site should have. An undetected sentinel far from the site's
+  heights shows as a lowest height near −9999, for example, or a highest height that is far too large. One that is a
+  believable height, such as 0 near the coast, does not stand out there, so also compare the gaps with the source's own.
 - **Options are validated before anything is read (Repair 1, R3).** Only `NearestValid` authorises filling. Any other
   number cast to `TerrainNoDataFill`, such as `(TerrainNoDataFill)42`, throws `ArgumentOutOfRangeException`, and so
   does a fill distance outside 1–8. Both are caller errors, not input problems, which is why they throw instead of
@@ -202,15 +242,19 @@ generation but does not alter any generated sample. The wavelength constants tha
   already refused by `Generate` and now has tests. `TerrainImportIssueCode` is output only. Every numeric option
   (contour interval, `majorEvery`, steep threshold, generator parameters, cell size, stand size) was already
   range-checked.
-- Every bad input returns structured `TerrainImportIssue`s (code, message, 1-based line where known). Covered cases:
-  malformed, duplicate, missing or unknown headers, overflowing counts, too few or too many values, non-numeric or
-  non-finite values, elevations beyond ±20 km, near-matches of NODATA, cell size out of range, origin out of range,
-  read failures, and 4,000 seeded random corruptions of a valid file. Every NaN or infinity spelling is refused. The
-  common ones give `NonFiniteValue`; rarer ones such as `1.#QNAN0` give `InvalidValue`, or `UnknownHeader` when they are
-  the first value. The decimal point is always `.`, whatever the machine's culture.
-- **Numbers are read from their complete original text (Repair 2, R9),** in headers, NODATA and samples alike, through
-  one function. Shortening to 40 characters happens only when a message quotes the input. The length of a number is
-  limited only by the 32 MiB input cap. The .asc and JSON readers now use the same framework number parser.
+- Input that the reader refuses comes back as structured `TerrainImportIssue`s (code, message, 1-based line, or 0 when
+  no line is known), not as an exception. Exceptions from the caller's own stream are the limit described under
+  [Remaining limits](#remaining-limits). Covered cases: malformed, duplicate, missing or unknown headers, overflowing
+  counts, too few or too many values, non-numeric or non-finite values, elevations beyond ±20 km, near-matches of
+  NODATA, cell size out of range, origin out of range, and read failures. 4,000 seeded random corruptions of a valid
+  file were also tried: none threw, and those that still formed a valid file were imported. NaN and infinity are refused
+  however they are spelled. Among the samples, the common spellings give `NonFiniteValue`; rarer ones such as `1.#QNAN0`
+  give `InvalidValue`, or `UnknownHeader` when the first value starts with a letter, such as `nan(ind)`. In a header
+  they give `InvalidHeaderValue`. The decimal point is always `.`, whatever the machine's culture.
+- **Numbers are read from their complete original text (Repair 2, R9).** Origins, cell size, NODATA and samples all go
+  through one function; `NCOLS` and `NROWS` are read as whole numbers by another. Shortening to 40 characters happens
+  only when a message quotes the input. The length of a number is limited only by the 32 MiB input cap. The .asc and
+  JSON readers now use the same framework number parser.
 
 ## JSON interchange
 
@@ -226,7 +270,7 @@ floating-point numbers by design, and the module must compile on its own. The pa
 decoded, and it reports bad text by throwing `InvalidOperationException`. The parser now checks two things, and each
 gives a `MalformedJson` issue that names its cause. First, the whole input must be valid UTF-8 ("not valid UTF-8").
 Second, decoding a string catches escapes such as a lone `\uD800` ("not valid text"). 4,000 seeded random
-corruptions, including both hazards, are tested.
+corruptions, including both hazards, are tested: none threw, and those that still formed a valid document were imported.
 
 ## Contours
 
@@ -279,7 +323,7 @@ and negative levels work the same way.
 | R4 contour spans drawn twice | Duplicates were checked only as whole lines, and crossings were identified by edge, not position | Position-based point identity, segment-level de-duplication, trail tracing | R4: reviewer's grid, 300 random integer grids. C-09 matches an independent reference on 250 random grids × 3 intervals |
 | R5 decimal levels slipped past the cap | The budget divided and extraction multiplied | One comparison (`k × interval <= height`) shared by budget and extraction | R5: reviewer's 4² and 1500² cases, 200 random decimal grids against an independent count |
 | R6 node query gave false bearing | `(x − origin) / cell` rounds at large origins | Cell located against actual node positions | R6: reviewer's grid and every node of seven grids up to the 1e8 m origin limit (height, gradient, slope, aspect exact). G-09 checks interpolation |
-| R7 narrow valley lost its shape | No minimum resolution | Refusal with the largest cell size that works, for all shaped presets | R7: reviewer's case, a "no cell size" case, every shaped preset, normal small stands. D-07 checks that the advice works and that 0.1% coarser does not. D-09 checks valley shape at every accepted size |
+| R7 narrow valley lost its shape | No minimum resolution | Refusal with the largest cell size that works, for all shaped presets | R7: reviewer's case, a "no cell size" case, every shaped preset, normal small stands. D-07 checks that the advice works and that 0.1% coarser does not. D-09 checks valley shape for seven widths from 2 to 151 m, three lengths and three seeds |
 | R8 email in commit messages | Automated co-author trailers | Messages rewritten (see below) | — |
 | N1 quadratic duplicate check | Every line compared with every earlier line | Replaced together with R4 | C-10: up to 256² in under 10 s; timings above |
 | N2 height limit undocumented | — | Documented here, in `TerrainGenerator` and on `MaxAbsElevationM`; clear refusal message | D-08 |
@@ -362,7 +406,7 @@ above. Against the repaired module 61/61 pass.
   spellings. They differ only for NUL bytes and trailing spaces, and spaces never reach the parser.
 - *Limits:* cell size, origin, elevation and NODATA were tried exactly at each limit and one floating-point step either
   side, through `Create`, `CreateFlat`, .asc and JSON. All agree. (A sample one step from NODATA was a height then; since
-  Repair 3 it refuses the import.)
+  Repair 3 it refuses the import whenever the two are the same number in single precision.)
 - *Agreement:* 4,000 random grids with decimal cell sizes and coordinates, some near ±1e8 m, read as corner, centre and
   recentred .asc and as JSON (43 million checks). Bounds, node positions, queries, snapshot and contours agreed. The
   one difference is described under remaining limits (contours of a recentred copy).
@@ -380,10 +424,11 @@ The owner approved this one small extra repair after the third review.
 is finite. Numbers too large for single precision all round to infinity, which is not a number they share, so they stay
 `ElevationOutOfRange` (or `NonFiniteValue` when they do not even fit a double).
 
-**Test design.** The second R11 test computes the exact midpoints between neighbouring single-precision numbers and tries
-the doubles on and one step either side of them, for 16 NODATA values on both sides of zero. A-12 checks that ordinary files
-import bit for bit, that respelled exact gaps still work, and that the undetected case behaves as documented; it passes
-before and after the repair, as intended.
+**Test design.** The second R11 test computes the exact midpoints between neighbouring single-precision numbers and
+tries the doubles on and one step either side of them, for 16 NODATA values on both sides of zero. A-12 checks that
+files with whole-millimetre heights import bit for bit (the exact range and NODATA values are [above](#asc-import)),
+that respelled exact gaps still work, and that the undetected case behaves as documented; it passes before and after the
+repair, as intended.
 
 **Proof that the new tests failed before.** The same test files were compiled against the module as it was at
 `c8e533268b346ca30153f44e8ee7ed7c1ae584f6`: 62/64 passed, and exactly the two R11 tests failed, the first on the reviewer's
@@ -408,10 +453,47 @@ own file. Against the repaired module 64/64 pass. No golden hash changed.
 - The 45 km height-limit example only gives the height message without gullies.
 - A contour call on a level grid scans the nodes, not the cells.
 - The nodes-per-wavelength rules cover the main wavelength of a shape, not its finer octaves.
-- `OriginalOriginX/Y` are 0 when the header itself was refused.
+- `OriginalOriginX/Y` were said to be reported always; they are not available when the header was refused. (That correction
+  was itself misleading; see R13 under [Review 4](#review-4-handoff-wording-only).)
 - "All pinned hashes" meant the preset hashes.
 
+## Review 4 (handoff wording only)
+
+The fourth independent review read commit `e89b6f077a5347d2df2aeb748f0b0d21593ad619`. It found no product defect that needs a
+code change and confirmed the earlier fixes, but returned NEEDS CHANGES for two misleading statements in this handoff. The
+owner approved one more round limited to this document. **No code or test changed, and nothing was built or run again for
+this round.** The corrected wording was checked by reading the source and tests; it has not been reviewed again yet.
+
+| Finding | What the handoff said | Now |
+|---|---|---|
+| R12 | Millimetre heights are not affected by the near-match rule, and a false refusal needs heights with more decimals than the NODATA value | Either the header or the samples can carry the extra decimals. The exact tested range, two examples and safe steps are [above](#asc-import) |
+| R13 | `OriginalOriginX/Y` are 0 only when the header itself was refused | 0 means unavailable or a genuine 0. Use `IsSuccess` and `Issues` |
+| N5 | The millimetre sweep runs to 500 m | It stops at 499.999 m. The test is unchanged |
+
+As its own evidence, the reviewer reported 64/64 terrain checks on the cloud machine, a separate probe of 138,148 assertions,
+and that removing the near-match refusal from filling fails exactly the two R11 tests. The reviewer did not rerun the
+two laptop gates, compare save files, or test a measured DTM.
+
+**Other statements corrected in this round** after re-reading this document against the code:
+
+- `NoDataCellCount` was said to be reported on refusal without saying that it can be partial, or 0.
+- NODATA was said to be "never turned into 0 m". A gap filled on request can take a neighbour's genuine 0 m.
+- An undetected sentinel was said to show up in the lowest or highest height. One that is a believable height does not.
+- "Every bad input returns issues" did not allow for undetected sentinels or for exceptions from the caller's stream, and
+  read as if all 4,000 corrupted files were refused.
+- `1.#QNAN0` as the first value gives `InvalidValue`; only a first value that starts with a letter gives `UnknownHeader`.
+- "One function" reads every real number, but not the whole-number counts `NCOLS` and `NROWS`.
+- Non-finite coordinates throw from the queries, but `IsInsideBounds` returns false.
+- A preset was said never to return a grid that has lost its shape. The rules cover cell size only, not small stands.
+- The default cell size meets every resolution rule, but the 2048-node limit still applies.
+- D-09 checks a set of valley sizes, not every accepted size.
+- A sample one step from NODATA is refused only when both are the same number in single precision.
+- Smaller wording: rounding in plane gradients, `null` aspect at slope 0, and trigonometry "once per call".
+
 ## Tests and gates
+
+These results are from Repair 3 and earlier. The code has not changed since, and nothing was rerun for the Review 4
+corrections.
 
 | Gate | Machine | Result |
 |---|---|---|
@@ -421,10 +503,15 @@ own file. Against the repaired module 64/64 pass. No golden hash changed.
 | Regression file against the source before Repair 2 | cloud | the 7 older checks pass, the 5 new ones fail (Repair 2 run) |
 | All suites against the source before Repair 3 | cloud | 62/64: only the two R11 checks fail |
 | Random probe: 960 grids at four origins incl. 1e8 m, 2.6 M lines (Repair 1) | cloud | 0 off-level points, repeated points or duplicate segments; 25,200 node queries exact |
-| `dotnet build src/Core/SitkaP1.Core.csproj -c Release` | laptop (needs `.p0ref`) | run once on the final commit; see the Repair 3 receipt |
-| `tests/Core.Tests` (538 expected) | laptop (needs `.p0ref`) | run once on the final commit; see the Repair 3 receipt |
+| `dotnet build src/Core/SitkaP1.Core.csproj -c Release` | laptop (needs `.p0ref`) | run once on the final Repair 3 commit; reported 0 warnings, 0 errors |
+| `tests/Core.Tests` | laptop (needs `.p0ref`) | run once on the final Repair 3 commit; reported 538/538 |
 
-The laptop gates need the git-ignored `.p0ref` reference, which exists only on the laptop. The owner asked for them to run exactly once, on the final commit, so their results cannot appear in that same commit. No code outside `src/Core/Terrain` and `tests/Core/Terrain` changed. H-03 needs the whole `src` folder to mean anything, so on the cloud copy it passes without checking anything. For this repair, a Git search of the whole repository on the laptop found the module's namespace and grid type named only in its own two folders and this document.
+The laptop gates need the git-ignored `.p0ref` reference, which exists only on the laptop. The owner asked for them to
+run exactly once, on the final Repair 3 commit, so their results could not appear in that commit. They are given here as
+reported by the builder and relayed in the fourth review, which did not rerun them. No code outside `src/Core/Terrain`
+and `tests/Core/Terrain` changed. H-03 needs the whole `src` folder to mean anything, so on the cloud copy it passes
+without checking anything. For Repair 3, a Git search of the whole repository on the laptop found the module's namespace
+and grid type named only in its own two folders and this document.
 
 Terrain suites: grid 9, generator 9, asc 12, dto 3, contours 10, snapshot 3, hygiene 4, regression 14. The runner exits
 non-zero on any failure, and also when zero checks ran (exit 2). Earlier mutation proofs (row order, aspect sign,
@@ -470,10 +557,12 @@ The terrain test project needs no `.p0ref`. Building Core and Core.Tests still n
 - **Counts must be plain digits.** `NCOLS 2.0` or `+2` is refused, in keeping with a strict reader.
 - **A different NODATA value within ±20,000 m becomes ground.** The reader refuses a sentinel that differs from the header
   only by single-precision rounding, or that lies beyond ±20,000 m. Any other mismatch, such as header −9999 with
-  samples −9999.9, cannot be told from a height and is imported as a false pit or spike. Check the exporter's settings and
-  the imported lowest and highest heights (see [.asc import](#asc-import)).
-- **The synthetic valley is not a drainage channel.** Its floor falls southward overall but has local dips. Drainage work must
-  handle them.
+  samples −9999.9, cannot be told from a height and is imported as one. Check the exporter's settings, the imported lowest
+  and highest heights, and the source's own gaps (see [.asc import](#asc-import)).
+- **A NODATA value among the site's heights is unsafe.** A real height equal to it is treated as a gap, and one that matches
+  it in single precision refuses the import, even when the heights are whole millimetres (R12).
+- **The synthetic valley is not a drainage channel.** Its floor is lower at the south end but can have local dips.
+  Drainage work must handle them.
 - JSON issue messages quote an unknown member name in full, so a hostile file can produce a long message (bounded by the
   32 MiB cap).
 - No cross-platform hash comparison, browser or Unity run.
