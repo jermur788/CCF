@@ -48,31 +48,31 @@ The new tests cover form choice (engine against fallback), root contact on slope
 
 ### Frame times
 
-NVIDIA GTX 980M, driver 580.178.04, Vulkan, private X display. Same constructed fixture, standing point and three views for both players. Three runs each with the order swapped, 7 seconds per view. Each figure is the middle run.
+NVIDIA GTX 980M, driver 580.178.04, Vulkan, private X display. Same constructed fixture, standing point and three views for both players. Two runs each with the order swapped, 7 seconds per view. Each figure is the mean of the two runs.
 
 These are laptop discrete-GPU figures. They are **not** comparable with the Wave 4 integrated-GPU numbers.
 
 | Size | Year | View | Base median / p95 (ms) | New median / p95 (ms) | Change in median | Run spread base, new |
 |---|---|---|---|---|---|---|
-| 1280x720 | 0 | gap | 37.9 / 47.5 | 36.1 / 44.3 | -1.7 (-5%) | 35.5–40.6, 35.9–41.0 |
-| 1280x720 | 0 | rack | 38.6 / 44.4 | 35.1 / 39.5 | -3.5 (-9%) | 33.4–39.3, 34.7–38.1 |
-| 1280x720 | 0 | floor | 37.7 / 42.0 | 36.9 / 42.3 | -0.8 (-2%) | 35.0–39.8, 35.6–41.0 |
-| 1280x720 | 20 | gap | 36.8 / 40.6 | 39.7 / 68.0 | +3.0 (+8%) | 35.2–38.3, 36.4–41.9 |
-| 1280x720 | 20 | rack | 35.5 / 39.4 | 36.6 / 42.0 | +1.0 (+3%) | 33.2–37.2, 34.7–36.7 |
-| 1280x720 | 20 | floor | 36.6 / 39.8 | 38.6 / 41.9 | +2.1 (+6%) | 34.9–36.6, 36.7–40.6 |
-| 1920x1080 | 0 | gap | 66.8 / 70.5 | 66.9 / 72.2 | +0.2 (+0%) | 64.6–69.2, 64.2–67.1 |
-| 1920x1080 | 0 | rack | 66.8 / 73.4 | 66.5 / 69.7 | -0.3 (-0%) | 63.7–67.7, 64.3–66.7 |
-| 1920x1080 | 0 | floor | 65.6 / 69.5 | 66.1 / 73.2 | +0.6 (+1%) | 62.3–67.1, 62.7–66.5 |
-| 1920x1080 | 20 | gap | 66.8 / 72.0 | 68.8 / 79.3 | +2.0 (+3%) | 65.7–85.3, 66.8–69.3 |
-| 1920x1080 | 20 | rack | 66.6 / 75.0 | 67.0 / 73.7 | +0.5 (+1%) | 65.0–78.2, 66.9–68.5 |
-| 1920x1080 | 20 | floor | 64.3 / 74.2 | 64.9 / 70.3 | +0.6 (+1%) | 63.9–98.1, 64.9–67.3 |
+| 1280x720 | 0 | gap | 38.0 / 41.8 | 38.5 / 42.5 | +0.5 (+1%) | 38.0–38.0, 38.4–38.6 |
+| 1280x720 | 0 | rack | 35.0 / 38.9 | 37.0 / 40.6 | +2.0 (+6%) | 34.6–35.5, 36.2–37.8 |
+| 1280x720 | 0 | floor | 37.5 / 41.5 | 38.6 / 42.6 | +1.0 (+3%) | 36.9–38.2, 38.6–38.6 |
+| 1280x720 | 20 | gap | 37.4 / 41.3 | 39.2 / 42.1 | +1.9 (+5%) | 37.2–37.5, 38.9–39.5 |
+| 1280x720 | 20 | rack | 35.4 / 39.0 | 38.0 / 42.5 | +2.6 (+7%) | 35.1–35.6, 37.4–38.5 |
+| 1280x720 | 20 | floor | 37.2 / 40.2 | 39.2 / 42.4 | +2.0 (+5%) | 37.1–37.2, 38.8–39.6 |
+| 1920x1080 | 0 | gap | 66.6 / 70.9 | 66.7 / 72.4 | +0.1 (+0%) | 66.0–67.2, 66.6–66.8 |
+| 1920x1080 | 0 | rack | 64.7 / 67.8 | 65.2 / 75.0 | +0.5 (+1%) | 64.2–65.2, 64.7–65.6 |
+| 1920x1080 | 0 | floor | 64.4 / 68.4 | 65.2 / 68.3 | +0.7 (+1%) | 64.0–64.9, 64.8–65.6 |
+| 1920x1080 | 20 | gap | 65.9 / 69.7 | 67.0 / 73.4 | +1.2 (+2%) | 65.6–66.1, 66.9–67.2 |
+| 1920x1080 | 20 | rack | 63.8 / 70.0 | 65.1 / 70.0 | +1.3 (+2%) | 63.7–63.8, 64.6–65.5 |
+| 1920x1080 | 20 | floor | 63.8 / 67.1 | 66.8 / 73.6 | +3.0 (+5%) | 63.7–64.0, 66.7–66.9 |
 
-- **Year 0:** no measurable cost. The differences sit inside the run-to-run spread, including the ones that look faster.
-- **Year 20 gap: a small regression.** The three views cost about 1 to 3 ms more per frame at 1280x720 (3 to 8%) and 0.5 to 2 ms at 1920x1080 (1 to 3%). At 1280x720 one p95 rose from 41 to 68 ms.
-- Runs of the same player differ by 2 to 7 ms, and by more in one slow 1920x1080 base run, so single figures here are only good to a few milliseconds.
+- **Year 20 gap: a regression of about 2 to 2.6 ms per frame at 1280x720 (5 to 7%)** and 1.2 to 3 ms at 1920x1080 (2 to 5%).
+- **Year 0: a smaller one**, 0.5 to 2 ms at 1280x720 (1 to 6%) and under 1 ms at 1920x1080. No plants grow there, so this comes from the loose floor pieces and the defective trees.
+- An earlier set of three runs on the same code (`b489c7112`) was noisier, with runs of one player 2 to 7 ms apart. It showed the same Year 20 cost (0.5 to 3 ms) but no clear Year 0 cost.
 - The private X display copies every frame, which adds to all of these times. A normal window should be faster for both players.
 
-These figures come from code commit `b489c7112`. This document is the only later change. The repeat on the final commit is in `INDEX.md`.
+These figures come from commit `256ddfdd`. Only this document changed afterwards.
 
 ## Try it
 
@@ -89,6 +89,7 @@ The player reports its layout in one log line, `CCF_RACK_UNDERGROWTH`. With `CCF
 
 - **Constructed fixtures.** The Year 0 stems are a real Management snapshot. The worn rack opening, Year 16 cuts, gap, saplings and which trees carry a defect flag are constructed. No real Year 20 snapshot was available.
 - **Very short defective trees.** On a 4 m fork the crotch is about 0.4 m up, so the stroke is small, low and partly behind moss. On a 5 m Coarse Wolf the stroke stays at the accepted 0.9 m minimum, where the tree's own foliage can hide it. The base ring, map and Work Plan still show the mark.
+- **Looking steeply down finds no tree.** On both the base and this player, no trunk of any species can be aimed at when looking down more than about 27 degrees. It was there before this work and the cause was not traced. On a 4 m fork it means standing about 3 m back to mark it.
 - **Squared shoulder on the fork.** From some angles the approved model shows a small flat shoulder where the leaders leave the butt. The art was not changed.
 - **Repository size.** The copied models and textures add about 42 MB. No Git LFS.
 - Not tested: Windows, integrated graphics, a live Management session, or player acceptance.
