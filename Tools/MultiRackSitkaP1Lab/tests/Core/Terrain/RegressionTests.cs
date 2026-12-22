@@ -7,10 +7,10 @@ using static SitkaP1.Core.Terrain.Tests.TestRunner;
 namespace SitkaP1.Core.Terrain.Tests;
 
 /// <summary>
-/// One regression check per independent-review finding R1..R7. Each reproduces the reviewer's exact case and then
+/// Regression checks for independent-review findings R1..R7 (first round) and R9..R10 (second round). Each reproduces the reviewer's exact case and then
 /// widens it to close relatives. This file deliberately uses only API that also existed before the repair (casts go
 /// through object, the crossing estimate is reached by reflection), so it compiles against the old module too and can
-/// show that every check failed there.
+/// show that every check failed there (R9 and R10 against the module as it was after the first repair).
 /// </summary>
 internal static class RegressionTests
 {
@@ -262,6 +262,181 @@ internal static class RegressionTests
                 }
             }
         });
+
+        Add(Suite, "R9 every .asc header number is read from its complete text, whatever its length", () =>
+        {
+            const string three = "3.000000000000000000000000000000000000000"; // the reviewer's spelling: 41 characters
+            Eq(41, three.Length, "fixture length");
+            string expected = ReadAsc().ComputeDeterministicHash();
+            Eq(expected, ReadAsc(cell: three).ComputeDeterministicHash(), "reviewer's CELLSIZE");
+            Eq(expected, ReadAsc(x: "-4.5" + Zeros(39)).ComputeDeterministicHash(), "reviewer's XLLCORNER");
+
+            // Token lengths on both sides of the old 40-character cutoff, and far beyond it, in every header.
+            foreach (int length in new[] { 38, 39, 40, 41, 42, 43, 44, 80, 400, 5000, 100_000 })
+            {
+                Eq(expected, ReadAsc(cell: "3." + Zeros(length - 2)).ComputeDeterministicHash(), "CELLSIZE length " + length);
+                Eq(expected, ReadAsc(cell: Zeros(length - 1) + "3").ComputeDeterministicHash(), "CELLSIZE leading zeros, length " + length);
+                Eq(expected, ReadAsc(x: "-4.5" + Zeros(length - 4)).ComputeDeterministicHash(), "XLLCORNER length " + length);
+                Eq(expected, ReadAsc(y: "7." + Zeros(length - 2)).ComputeDeterministicHash(), "YLLCORNER length " + length);
+                Eq(expected, ReadAsc(cols: Zeros(length - 1) + "2").ComputeDeterministicHash(), "NCOLS length " + length);
+                Eq(expected, ReadAsc(rows: Zeros(length - 1) + "2").ComputeDeterministicHash(), "NROWS length " + length);
+
+                // NODATA: header and sample spelled at different lengths still match, so the gap is found and refused.
+                var gap = TerrainAsciiGridReader.ReadText(Asc(noData: "-7." + Zeros(length - 3), first: "-7"));
+                True(!gap.IsSuccess && gap.NoDataCellCount == 1 && gap.Issues[0].Code == TerrainImportIssueCode.NoDataRefused, "NODATA header length " + length);
+                gap = TerrainAsciiGridReader.ReadText(Asc(noData: "-7", first: "-7." + Zeros(length - 3)));
+                True(!gap.IsSuccess && gap.NoDataCellCount == 1 && gap.Issues[0].Code == TerrainImportIssueCode.NoDataRefused, "NODATA sample length " + length);
+            }
+
+            // Text after the cutoff that changes the value: a digit, an exponent, or something that is not a number.
+            BitEq(3.5, ReadAsc(cell: Zeros(60) + "3.5").CellSizeM, "digits after 60 leading zeros");
+            BitEq(3.0, ReadAsc(cell: "0." + Zeros(50) + "3e51").CellSizeM, "exponent after the cutoff");
+            BitEq(BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(0.5) + 1),
+                ReadAsc(cell: "0.50000000000000005551115123125782702118158340454101562500000000001").CellSizeM,
+                "a digit far past the cutoff decides which neighbouring double is nearest");
+            foreach (string bad in new[] { "3." + Zeros(60) + "x", "3." + Zeros(60) + ".", "3" + Zeros(400) + "e", "3." + Zeros(60) + "\0" })
+            {
+                var r = TerrainAsciiGridReader.ReadText(Asc(cell: bad));
+                True(!r.IsSuccess && r.Issues[0].Code == TerrainImportIssueCode.InvalidHeaderValue && r.Issues[0].Line == 5, "long non-number refused on its line");
+                True(r.Issues[0].Message.Length < 120, "the message quotes only a shortened copy: " + r.Issues[0].Message.Length);
+            }
+            var tooMany = TerrainAsciiGridReader.ReadText(Asc(cols: Zeros(50) + "2049"));
+            True(!tooMany.IsSuccess && tooMany.Issues[0].Code == TerrainImportIssueCode.GridTooLarge, "a long spelling cannot slip past the grid cap");
+            var overflow = TerrainAsciiGridReader.ReadText(Asc(cols: "1" + Zeros(60)));
+            True(!overflow.IsSuccess && overflow.Issues[0].Code == TerrainImportIssueCode.InvalidHeaderValue, "a long count that does not fit is refused");
+        });
+
+        Add(Suite, "R9 relatives: extreme exponents and trailing NUL bytes never change or excuse a number, in .asc or JSON", () =>
+        {
+            foreach (string nul in new[] { "9\0", "9\0\0\0" })
+            {
+                var r = TerrainAsciiGridReader.ReadText(Asc(first: nul));
+                True(!r.IsSuccess && r.Issues[0].Code == TerrainImportIssueCode.InvalidValue, "a sample followed by NUL bytes is not a number");
+            }
+            int[] exponents = { 39, 900, 1100, 10_000, 20_001, 200_000 };
+            foreach (int n in exponents)
+            {
+                string size = n.ToString(CultureInfo.InvariantCulture);
+                BitEq(3.0, ReadAsc(first: "3" + Zeros(n) + "e-" + size).GetNodeElevationM(0, 1), "sample spelled with exponent size " + size);
+                BitEq(0.3, ReadAsc(first: "0." + Zeros(n) + "3e" + size).GetNodeElevationM(0, 1), "small sample spelled with exponent size " + size);
+            }
+            foreach (int n in exponents)
+            {
+                foreach (string text in new[] { "3" + Zeros(n) + "e-" + n.ToString(CultureInfo.InvariantCulture), "0." + Zeros(n) + "3e" + (n + 1).ToString(CultureInfo.InvariantCulture) })
+                {
+                    BitEq(3.0, ReadAsc(cell: text).CellSizeM, "CELLSIZE spelled with exponent size " + n);
+                    var json = TerrainGridDto.ParseJson("{\"format\":\"ccf-terrain-grid-v1\",\"originX\":" + text + ",\"originZ\":0,\"cellSizeM\":" + text + ",\"cols\":2,\"rows\":2,\"elevationsM\":[" + text + ",0,0,0]}");
+                    True(json.IsSuccess, "JSON with exponent size " + n);
+                    BitEq(3.0, json.Grid!.GetNodeElevationM(0, 0), "JSON elevation, exponent size " + n);
+                    BitEq(3.0, json.Grid.CellSizeM, "JSON cell size, exponent size " + n);
+                    BitEq(3.0, json.Grid.OriginX, "JSON origin, exponent size " + n);
+                }
+            }
+            foreach (string cols in new[] { "2\0", "2\0\0" })
+                True(TerrainAsciiGridReader.ReadText(Asc(cols: cols)).Issues.Any(i => i.Code == TerrainImportIssueCode.InvalidHeaderValue), "a count followed by NUL bytes is refused");
+        });
+
+        Add(Suite, "R10 the requested stand edge is inside the grid on both axes, for CreateFlat at many origins", () =>
+        {
+            // The reviewer's three cases, on each axis.
+            foreach (var (size, cell) in new[] { (12.3, 4.1), (4.2, 0.7), (80.000000001, 2.5) })
+            {
+                True(TerrainElevationGrid.CreateFlat(size, 10, cell).IsInsideBounds(size, 0), $"width {size:R} at {cell:R}");
+                True(TerrainElevationGrid.CreateFlat(10, size, cell).IsInsideBounds(0, size), $"length {size:R} at {cell:R}");
+            }
+            Eq((33, 5), TerrainElevationGrid.NodeCountsCovering(80.0, 10.0, 2.5), "exact sizes keep their node counts");
+            Eq((49, 33), TerrainElevationGrid.NodeCountsCovering(120.0, 80.0, 2.5), "exact sizes keep their node counts");
+
+            double[] origins = { 0.0, 0.1, -0.1, 0.3, -4.5, -12.3, 1234.567, 712345.6, -734567.89, 1e8, -1e8, 99_999_999.9 };
+            int checks = 0;
+            foreach (double cell in SweepCells)
+            {
+                foreach (double size in SweepSizes(cell))
+                {
+                    double other = 2.0 * cell;
+                    foreach (double origin in origins)
+                    {
+                        double otherOrigin = origins[(checks + 5) % origins.Length];
+                        AssertCovers(TerrainElevationGrid.CreateFlat(size, other, cell, origin, otherOrigin), size, other, origin, otherOrigin);
+                        AssertCovers(TerrainElevationGrid.CreateFlat(other, size, cell, otherOrigin, origin), other, size, otherOrigin, origin);
+                        checks += 2;
+                    }
+                }
+            }
+            True(checks > 100_000, "the sweep is broad: " + checks);
+        });
+
+        Add(Suite, "R10 the requested stand edge is inside the grid on both axes, for every preset", () =>
+        {
+            int accepted = 0;
+            foreach (double cell in SweepCells)
+            {
+                foreach (double size in SweepSizes(cell).Where((_, i) => i % 7 == 0))
+                {
+                    double other = Math.Max(2.0, 4.0 * cell) + 0.1;
+                    foreach (var preset in Enum.GetValues<TerrainPreset>())
+                    {
+                        foreach (var (w, l) in new[] { (size, other), (other, size) })
+                        {
+                            TerrainElevationGrid g;
+                            try { g = TerrainGenerator.Generate(preset, w, l, 3, cell); }
+                            catch (ArgumentOutOfRangeException e) when (e.ParamName == "cellSizeM") { continue; } // too coarse for the shape
+                            AssertCovers(g, w, l, 0.0, 0.0);
+                            accepted++;
+                        }
+                    }
+                }
+            }
+            True(accepted > 3_000, "the sweep is broad: " + accepted);
+        });
+
+        Add(Suite, "R10 at the 2048-node limit a stand is either covered or refused, and preset advice always names a cell size that works", () =>
+        {
+            int covered = 0, refused = 0;
+            foreach (double cell in SweepCells)
+            {
+                double nominal = (double)((decimal)cell * 2047m); // the decimal size 2047 cells should cover
+                foreach (double size in new[] { nominal, Math.BitDecrement(nominal), Math.BitIncrement(nominal), 2047 * cell, Math.BitIncrement(2047 * cell) })
+                {
+                    bool fits = 2047 * cell >= size;
+                    var error = Capture(() => AssertCovers(TerrainElevationGrid.CreateFlat(size, cell, cell), size, cell, 0, 0));
+                    if (fits) { True(error is null, $"{size:R} at {cell:R} fits in 2048 nodes: {error?.Message}"); covered++; }
+                    else { True(error is ArgumentOutOfRangeException { ParamName: "widthM" } && error.Message.Contains("2048 nodes", StringComparison.Ordinal), $"{size:R} at {cell:R} cannot be covered by 2048 nodes, so it is refused"); refused++; }
+                    error = Capture(() => TerrainElevationGrid.CreateFlat(cell, size, cell));
+                    Eq(fits, error is null, $"length {size:R} at {cell:R}");
+                }
+            }
+            True(covered > 0 && refused > 0, "both outcomes were exercised");
+
+            // Valley width w allows cells up to w / 4. Lengths around 2047 of those cells decide between advice and "no cell size".
+            int advised = 0, none = 0;
+            foreach (double w in new[] { 2.0, Math.BitDecrement(2.0), 1.9999999999, 2.2, 2.6, 2.8, 4.4, 5.2, 7.6, 12.3 })
+            {
+                double largest = w / 4.0;
+                foreach (double l in new[] { 3.0, 2047 * largest, Math.BitIncrement(2047 * largest), 2047 * largest * (1 + 5e-10) })
+                {
+                    var error = Capture(() => TerrainGenerator.ValleyAndRidge(w, l, 1, cellSizeM: 25.0)) as ArgumentOutOfRangeException;
+                    True(error is { ParamName: "cellSizeM" }, $"{w:R} x {l:R} at 25 m is refused");
+                    bool works = largest >= 0.5 && 2047 * largest >= l;
+                    if (works)
+                    {
+                        True(error!.Message.Contains(string.Create(CultureInfo.InvariantCulture, $"at most {largest:R} m"), StringComparison.Ordinal), $"{w:R} x {l:R}: {error.Message}");
+                        AssertCovers(TerrainGenerator.ValleyAndRidge(w, l, 1, cellSizeM: largest), w, l, 0, 0);
+                        True(Capture(() => TerrainGenerator.ValleyAndRidge(w, l, 1, cellSizeM: Math.BitIncrement(largest))) is ArgumentOutOfRangeException, "one step above the advised size is refused");
+                        advised++;
+                    }
+                    else
+                    {
+                        True(error!.Message.Contains("no cell size", StringComparison.Ordinal), $"{w:R} x {l:R}: {error.Message}");
+                        // "No cell size" must be true for the sizes most likely to disprove it.
+                        foreach (double cell in new[] { largest, Math.BitIncrement(largest), largest * (1 + 5e-10), largest * (1 + 1e-9), 0.5 })
+                            True(Capture(() => TerrainGenerator.ValleyAndRidge(w, l, 1, cellSizeM: cell)) is ArgumentOutOfRangeException, $"{w:R} x {l:R}: {cell:R} m is refused too");
+                        none++;
+                    }
+                }
+            }
+            True(advised > 0 && none > 0, "both kinds of advice were exercised");
+        });
     }
 
     // ------------------------------------------------------------------ R1 helpers
@@ -392,6 +567,61 @@ internal static class RegressionTests
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    // ------------------------------------------------------------------ R9 / R10 helpers
+
+    private static string Zeros(int count) => new('0', count);
+
+    /// <summary>The reviewer's file (corner headers, 2 x 2, CELLSIZE on line 5) with any one token respelled.</summary>
+    private static string Asc(string cols = "2", string rows = "2", string x = "-4.5", string y = "7", string cell = "3", string? noData = null, string first = "9") =>
+        $"NCOLS {cols}\nNROWS {rows}\nXLLCORNER {x}\nYLLCORNER {y}\nCELLSIZE {cell}\n{(noData is null ? "" : "NODATA_VALUE " + noData + "\n")}{first} 8\n6 2\n";
+
+    private static TerrainElevationGrid ReadAsc(string cols = "2", string rows = "2", string x = "-4.5", string y = "7", string cell = "3", string first = "9")
+    {
+        var r = TerrainAsciiGridReader.ReadText(Asc(cols, rows, x, y, cell, null, first));
+        True(r.IsSuccess, "accepted: " + (r.IsSuccess ? "" : r.Issues[0].Message));
+        return r.Grid!;
+    }
+
+    private static readonly double[] SweepCells =
+        { 0.5, 0.6, 0.7, 0.9, 1.0, 1.1, 1.3, 1.7, 2.3, 2.5, 2.9, 3.3, 3.7, 4.1, 4.7, 5.3, 7.7, 9.9, 11.1, 12.5, 19.9, 24.7, 25.0 };
+
+    /// <summary>
+    /// Stand sizes for one cell size: decimal multiples of the cell (what a person would type, where rounding bites),
+    /// one floating-point step and a tiny amount either side of them, and a run of ordinary decimal sizes.
+    /// </summary>
+    private static IEnumerable<double> SweepSizes(double cell)
+    {
+        foreach (int k in new[] { 1, 2, 3, 5, 6, 7, 9, 11, 13, 17, 23, 29, 37, 48, 61 })
+        {
+            double typed = (double)((decimal)cell * k);
+            yield return typed;
+            yield return Math.BitIncrement(typed);
+            yield return Math.BitDecrement(typed);
+            yield return typed + 1e-9;
+            yield return typed * (1 + 1e-12);
+            yield return k * cell;
+        }
+        for (int i = 0; i < 120; i++) yield return (double)(0.1m + i * 0.7m);
+    }
+
+    /// <summary>
+    /// The requested edge, computed as a caller would (origin + size), is inside; the grid is no larger than needed; and
+    /// bounds, node positions, queries and the snapshot agree about where the last node is.
+    /// </summary>
+    private static void AssertCovers(TerrainElevationGrid g, double widthM, double lengthM, double originX, double originZ)
+    {
+        double edgeX = originX + widthM, edgeZ = originZ + lengthM;
+        if (!g.IsInsideBounds(edgeX, edgeZ) || !g.IsInsideBounds(originX, originZ) || !g.IsInsideBounds(edgeX, originZ) || !g.IsInsideBounds(originX, edgeZ))
+            throw new InvalidOperationException($"{widthM:R} x {lengthM:R} m at {g.CellSizeM:R} m, origin ({originX:R}, {originZ:R}): the edge ({edgeX:R}, {edgeZ:R}) is outside ({g.MaxX:R}, {g.MaxZ:R})");
+        if ((g.Cols > 2 && (g.Cols - 2) * g.CellSizeM >= widthM) || (g.Rows > 2 && (g.Rows - 2) * g.CellSizeM >= lengthM))
+            throw new InvalidOperationException($"{widthM:R} x {lengthM:R} m at {g.CellSizeM:R} m: {g.Cols} x {g.Rows} nodes is more than needed");
+        BitEq(g.NodeX(g.Cols - 1), g.MaxX, "MaxX is the last node");
+        BitEq(g.NodeZ(g.Rows - 1), g.MaxZ, "MaxZ is the last node");
+        BitEq(g.GetNodeElevationM(g.Cols - 1, g.Rows - 1), g.GetElevationM(g.MaxX, g.MaxZ), "query at the last node");
+        if (g.IsInsideBounds(Math.BitIncrement(g.MaxX), originZ) || g.IsInsideBounds(originX, Math.BitIncrement(g.MaxZ)))
+            throw new InvalidOperationException("the bounds check is not loosened");
     }
 
     // ------------------------------------------------------------------ R4 / R5 helpers

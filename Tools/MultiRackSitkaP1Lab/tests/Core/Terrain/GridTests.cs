@@ -47,7 +47,7 @@ internal static class GridTests
             True(fit.AspectDegrees is null, "plane aspect null");
         });
 
-        Add(Suite, "G-02 coverage rule: node count is ceil(size / cell) + 1, never trims, and ignores tiny rounding", () =>
+        Add(Suite, "G-02 coverage rule: the fewest cells that reach the stand edge, never trimmed; exact multiples get no extra cell", () =>
         {
             Eq((13, 9), TerrainElevationGrid.NodeCountsCovering(30.0, 20.0, 2.5), "exact multiples get no extra cell");
             var odd = TerrainElevationGrid.CreateFlat(31.0, 20.1, 2.5);

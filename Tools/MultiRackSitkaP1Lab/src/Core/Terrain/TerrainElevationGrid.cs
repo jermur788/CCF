@@ -187,10 +187,19 @@ public sealed class TerrainElevationGrid
     }
 
     /// <summary>
-    /// Coverage rule: the node count per axis is <c>ceil(size / cell) + 1</c>, so the last node lies at or beyond the
-    /// stand edge. When the size is not a multiple of the cell size the final cell overhangs the stand by less than one
-    /// cell; it is never trimmed, so every point of the stand is inside the grid. A tiny tolerance (1e-9 cells) stops
-    /// rounding error (for example 30 / 2.5 = 12.000000000000002) from adding a whole extra cell.
+    /// Coverage rule: each axis gets the fewest cells whose last node, computed as <see cref="NodeX"/> computes it, is at
+    /// or beyond the stand edge: the smallest n with <c>n * cell &gt;= size</c> in double precision. Sizes that are whole
+    /// multiples of the cell size get exactly that many cells; otherwise the final cell overhangs the stand and is never
+    /// trimmed.
+    /// <para>
+    /// Some decimal sizes look like whole multiples but are not in double precision: 3 * 4.1 is 12.299999999999999, just
+    /// short of 12.3. Those get one more cell, so the overhang is then about a whole cell. The alternative would leave
+    /// the stand's own edge outside the grid.
+    /// </para>
+    /// <para>
+    /// The origin does not matter: adding it to both sides cannot reverse the comparison, because rounding never swaps
+    /// the order of two numbers. So <c>IsInsideBounds(originX + widthM, originZ + lengthM)</c> is true at any origin.
+    /// </para>
     /// </summary>
     public static (int Cols, int Rows) NodeCountsCovering(double widthM, double lengthM, double cellSizeM = DefaultCellSizeM)
     {
@@ -202,11 +211,16 @@ public sealed class TerrainElevationGrid
     private static int NodesCovering(double sizeM, double cellSizeM, string name)
     {
         if (!double.IsFinite(sizeM) || sizeM <= 0.0) throw new ArgumentOutOfRangeException(name, "stand size must be a positive finite number of metres");
-        double cells = Math.Ceiling(sizeM / cellSizeM - 1e-9);
-        if (cells < 1.0) cells = 1.0;
-        if (cells > MaxNodesPerAxis - 1)
-            throw new ArgumentOutOfRangeException(name, Invariant($"{sizeM:R} m at {cellSizeM:R} m cells needs more than {MaxNodesPerAxis} nodes"));
-        return (int)cells + 1;
+        // The division is only a first guess (it can be one off); the product, which places the last node, decides.
+        double guess = Math.Ceiling(sizeM / cellSizeM);
+        if (guess <= MaxNodesPerAxis)
+        {
+            int cells = Math.Max(1, (int)guess);
+            while (cells > 1 && (cells - 1) * cellSizeM >= sizeM) cells--;
+            while (cells * cellSizeM < sizeM) cells++;
+            if (cells < MaxNodesPerAxis) return cells + 1;
+        }
+        throw new ArgumentOutOfRangeException(name, Invariant($"{sizeM:R} m at {cellSizeM:R} m cells needs more than {MaxNodesPerAxis} nodes"));
     }
 
     // ------------------------------------------------------------------ queries

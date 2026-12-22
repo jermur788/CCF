@@ -34,7 +34,7 @@ public enum TerrainPreset
 /// <b>Resolution.</b> A preset refuses (<see cref="ArgumentOutOfRangeException"/>, naming <c>cellSizeM</c>) a stand
 /// size and cell size too coarse to show its shape, rather than quietly returning a grid that has lost it or changing
 /// the caller's cell size. The message gives the largest cell size that would work, or says that no cell size in the
-/// allowed 0.5..25 m range would. The rules, each with a 1e-9 relative tolerance:
+/// allowed 0.5..25 m range would. The rules:
 /// <list type="bullet">
 /// <item>ValleyAndRidge: the stand must be at least <see cref="MinValleyCellsAcross"/> (4) cells wide, so the valley
 /// floor, a flank on each side and a ridge at each edge each get their own column of nodes: cell size at most
@@ -256,14 +256,15 @@ public static class TerrainGenerator
     }
 
     /// <summary>
-    /// Refuses a cell size larger than <paramref name="maxCellSizeM"/> (with a 1e-9 relative tolerance). The message
-    /// names the largest cell size that works for this stand: the smaller of <paramref name="maxCellSizeM"/> and the
-    /// 25 m ceiling, provided it is at least 0.5 m and still keeps the stand within 2048 nodes per axis (a smaller cell
-    /// size only adds nodes, so if it fails there, every allowed size fails).
+    /// Refuses a cell size larger than <paramref name="maxCellSizeM"/>. The message names the largest cell size that works
+    /// for this stand: the smaller of <paramref name="maxCellSizeM"/> and the 25 m ceiling, provided it is at least 0.5 m
+    /// and still keeps the stand within 2048 nodes per axis (a smaller cell size never needs fewer nodes, so if it fails
+    /// there, every allowed size fails). There is no tolerance: every limit is a size divided by 4, which double
+    /// precision does exactly, and a tolerance would make "no cell size works" untrue right at the limit.
     /// </summary>
     private static void RequireResolution(string what, double maxCellSizeM, string reason, double widthM, double lengthM, double cellSizeM)
     {
-        if (cellSizeM <= maxCellSizeM * (1.0 + 1e-9)) return;
+        if (cellSizeM <= maxCellSizeM) return;
 
         double largest = Math.Min(maxCellSizeM, TerrainElevationGrid.MaxCellSizeM);
         bool fits = largest >= TerrainElevationGrid.MinCellSizeM;

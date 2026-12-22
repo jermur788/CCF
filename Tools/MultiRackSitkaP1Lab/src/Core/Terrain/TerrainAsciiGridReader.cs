@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Globalization;
 using System.Text;
 
@@ -44,7 +45,8 @@ public sealed record TerrainAsciiReadOptions
 /// With corner headers the south-west node is therefore half a cell in from the stated corner
 /// (<c>xllcorner + cellsize / 2</c>). Source northing (Y) becomes engine Z, so north stays +Z, and data row 1 becomes
 /// the last engine row. The engine grid spans node to node, i.e. half a cell less than the raster footprint on every
-/// side. Numbers are always parsed with the invariant culture (a '.' decimal point), whatever the machine's culture.
+/// side. Numbers always use a '.' decimal point, whatever the machine's culture, and are read from their complete
+/// original text however long it is; only the copy quoted in an issue message is shortened.
 /// </para>
 /// <para>
 /// Safety: input is capped at 32 MiB and the grid at 2048 x 2048 values; both are checked before the sample array is
@@ -132,7 +134,7 @@ public static class TerrainAsciiGridReader
                 return Refuse(TerrainImportIssueCode.TooFewValues, Invariant($"expected {count} values, found {i}"), 0, h, noData);
             }
             ReadOnlySpan<byte> text = bytes.Slice(token.Start, token.Length);
-            bool parsed = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double v);
+            bool parsed = TryParseNumber(text, out double v);
             if (!parsed && IsNonFiniteWord(text))
             {
                 return Refuse(TerrainImportIssueCode.NonFiniteValue, Invariant($"value {i + 1} is not a finite number"), token.Line, h, noData);
@@ -252,7 +254,8 @@ public static class TerrainAsciiGridReader
     {
         issues = new List<TerrainImportIssue>();
         firstData = default;
-        var raw = new Dictionary<string, (string Value, int Line)>(StringComparer.Ordinal);
+        // Holds where each value is in the input, never a cleaned or shortened copy of it.
+        var raw = new Dictionary<string, Token>(StringComparer.Ordinal);
 
         while (true)
         {
@@ -283,7 +286,7 @@ public static class TerrainAsciiGridReader
                 issues.Add(new TerrainImportIssue(TerrainImportIssueCode.DuplicateHeader, key.ToUpperInvariant() + " appears more than once", token.Line));
                 return null;
             }
-            raw[key] = (Printable(tokens.Text(valueToken)), token.Line);
+            raw[key] = valueToken;
         }
 
         bool corner = raw.ContainsKey("xllcorner") || raw.ContainsKey("yllcorner");
@@ -295,12 +298,12 @@ public static class TerrainAsciiGridReader
             return null;
         }
 
-        int cols = ParseCount(raw, "ncols", issues);
-        int rows = ParseCount(raw, "nrows", issues);
-        double cellSize = ParseNumber(raw, "cellsize", issues);
-        double x = ParseNumber(raw, corner ? "xllcorner" : "xllcenter", issues);
-        double y = ParseNumber(raw, corner ? "yllcorner" : "yllcenter", issues);
-        double noData = raw.ContainsKey("nodata_value") ? ParseNumber(raw, "nodata_value", issues) : DefaultNoDataValue;
+        int cols = ParseCount(tokens, raw, "ncols", issues);
+        int rows = ParseCount(tokens, raw, "nrows", issues);
+        double cellSize = ParseNumber(tokens, raw, "cellsize", issues);
+        double x = ParseNumber(tokens, raw, corner ? "xllcorner" : "xllcenter", issues);
+        double y = ParseNumber(tokens, raw, corner ? "yllcorner" : "yllcenter", issues);
+        double noData = raw.ContainsKey("nodata_value") ? ParseNumber(tokens, raw, "nodata_value", issues) : DefaultNoDataValue;
         if (issues.Count > 0) return null;
 
         if (cellSize <= 0.0)
@@ -339,11 +342,11 @@ public static class TerrainAsciiGridReader
         return new Header(cols, rows, cellSize, originX, originY, noData);
     }
 
-    private static bool HasAllRequired(Dictionary<string, (string, int)> raw) =>
+    private static bool HasAllRequired(Dictionary<string, Token> raw) =>
         raw.ContainsKey("ncols") && raw.ContainsKey("nrows") && raw.ContainsKey("cellsize") &&
         ((raw.ContainsKey("xllcorner") && raw.ContainsKey("yllcorner")) || (raw.ContainsKey("xllcenter") && raw.ContainsKey("yllcenter")));
 
-    private static void AddMissing(Dictionary<string, (string, int)> raw, List<TerrainImportIssue> issues)
+    private static void AddMissing(Dictionary<string, Token> raw, List<TerrainImportIssue> issues)
     {
         foreach (string key in new[] { "ncols", "nrows", "cellsize" })
         {
@@ -364,23 +367,38 @@ public static class TerrainAsciiGridReader
             issues.Add(new TerrainImportIssue(TerrainImportIssueCode.TooFewValues, "the header is complete but no values follow"));
     }
 
-    private static int ParseCount(Dictionary<string, (string Value, int Line)> raw, string key, List<TerrainImportIssue> issues)
+    private static int ParseCount(Tokenizer tokens, Dictionary<string, Token> raw, string key, List<TerrainImportIssue> issues)
     {
-        var (text, line) = raw[key];
-        if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int value)) return value;
+        ReadOnlySpan<byte> text = tokens.Text(raw[key]);
+        // The digits-only test is needed because int.TryParse ignores NUL bytes at the end ("2\0" would read as 2).
+        if (text.IndexOfAnyExceptInRange((byte)'0', (byte)'9') < 0 &&
+            int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int value)) return value;
         issues.Add(new TerrainImportIssue(TerrainImportIssueCode.InvalidHeaderValue,
-            key.ToUpperInvariant() + " must be a whole number that fits in 32 bits, not '" + text + "'", line));
+            key.ToUpperInvariant() + " must be a whole number that fits in 32 bits, not '" + Printable(text) + "'", raw[key].Line));
         return 0;
     }
 
-    private static double ParseNumber(Dictionary<string, (string Value, int Line)> raw, string key, List<TerrainImportIssue> issues)
+    private static double ParseNumber(Tokenizer tokens, Dictionary<string, Token> raw, string key, List<TerrainImportIssue> issues)
     {
-        var (text, line) = raw[key];
-        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value)) return value;
+        ReadOnlySpan<byte> text = tokens.Text(raw[key]);
+        if (TryParseNumber(text, out double value) && double.IsFinite(value)) return value;
         issues.Add(new TerrainImportIssue(TerrainImportIssueCode.InvalidHeaderValue,
-            key.ToUpperInvariant() + " must be a finite number, not '" + text + "'", line));
+            key.ToUpperInvariant() + " must be a finite number, not '" + Printable(text) + "'", raw[key].Line));
         return 0.0;
     }
+
+    /// <summary>
+    /// The one place this reader turns text into a real number, for header values, NODATA and samples alike. The whole
+    /// token must be a number ('.' decimal point, optional sign and exponent). The result is the nearest double, or
+    /// infinity when the number is too large; callers refuse non-finite results.
+    /// <para>
+    /// Why <see cref="Utf8Parser"/>, which the JSON reader also uses, and not <c>double.TryParse</c>: on .NET 8 the
+    /// latter ignores NUL bytes after a number, and it replaces any exponent above about 1000 with 9999, so a 3
+    /// followed by 10000 zeros and "e-10000" silently reads as 30 instead of 3.
+    /// </para>
+    /// </summary>
+    private static bool TryParseNumber(ReadOnlySpan<byte> text, out double value) =>
+        Utf8Parser.TryParse(text, out value, out int used) && used == text.Length;
 
     private static string? KnownKey(ReadOnlySpan<byte> token)
     {

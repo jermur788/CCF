@@ -48,8 +48,7 @@ public sealed class TerrainContourLine
 /// grid edge. Neighbouring cells therefore produce the identical point. Segments whose two ends are the same point are
 /// dropped, a segment produced by two cells (where the level runs exactly along a row or column of nodes) is kept once,
 /// and the lines are then traced so that each remaining segment belongs to exactly one line. This replaces comparing
-/// whole lines, which missed lines that share only part of their length, and it takes time proportional to the number
-/// of segments.</item>
+/// whole lines, which missed lines that share only part of their length.</item>
 /// <item>Where the ground lies exactly on the level at a node, several segments can meet there. Lines then join or
 /// stop at that node: an open line ends either on the grid boundary or at such a node (for example the end of a level
 /// ridge crest, or a junction). A level ridge crest is drawn once, as the line where the ground meets the level.</item>
@@ -57,6 +56,11 @@ public sealed class TerrainContourLine
 /// end), then closed loops. At a junction a line continues to the lowest-numbered unused neighbour. Nodes are numbered
 /// row-major from the south-west; points inside edges come after all nodes, horizontal edges before vertical ones.</item>
 /// </list>
+/// </para>
+/// <para>
+/// Cost: every call scans all N grid nodes and cells, even when there is nothing to draw. The S segments found then
+/// cost O(S log S), because each level's segments and points are sorted to fix the output order. Lines are never
+/// compared with each other, so many separate loops do not make the cost quadratic.
 /// </para>
 /// </summary>
 public static class TerrainContours
