@@ -12,8 +12,16 @@ internal sealed record ExtractionRackAssessment(
     IReadOnlyList<MultiAreaWorkOrder> Orders,
     EconomyWorkPlanQuote Quote);
 
+internal sealed record ExecutedExtractionRack(double CentreXM, double WidthM, double LengthM,
+    int EcologicalYear, int WorkRevision, int FellCount);
+
 internal sealed partial class MultiAreaContinuation
 {
+    internal IReadOnlyList<ExecutedExtractionRack> ReadExecutedExtractionRacks()
+    {
+        lock (sync) return Array.AsReadOnly(ExecutedRacks(root).ToArray());
+    }
+
     internal ExtractionRackAssessment AssessExtractionRack(MultiAreaFence fence, double centreXM,
         double widthM = CorridorKindRules.ExtractionRackDefaultWidthM)
     {
@@ -58,7 +66,7 @@ internal sealed partial class MultiAreaContinuation
             throw new P1Refusal("RackOutsideBlock", "the entire 4.0 m strip must fit inside the block");
 
         // Gameplay calibration: retain the builder's minimum between cuts. The recommended band remains advisory.
-        double? nearest = ExecutedRackCentres(root, recipe).Select(x => (double?)Math.Abs(x - centreXM)).Min();
+        double? nearest = ExecutedRacks(root).Select(r => (double?)Math.Abs(r.CentreXM - centreXM)).Min();
         if (nearest < Year0RackClearance.Demo1MinManagementRackWidthM)
             throw new P1Refusal("RackSpacingTooClose", "leave at least 14 m between extraction rack centres");
 
@@ -100,8 +108,14 @@ internal sealed partial class MultiAreaContinuation
     private static string RackReason(double x, int count) =>
         FormattableString.Invariant($"{RackPrefix}{x:R} m ({count} stems)");
 
-    private static IEnumerable<double> ExecutedRackCentres(MultiAreaRoot current, ForestMakerRecipe recipe)
+    private static IEnumerable<ExecutedExtractionRack> ExecutedRacks(MultiAreaRoot current)
     {
+        if (current.GenesisRecipe?.Recipe is not { CustomWoodland: null, ClearYear0RackCorridor: false,
+                ClearExtractionRackCorridors: false } recipe || current.Economy is null) yield break;
+
+        // The note alone is insufficient. Verify against the actual executed trees, which remain
+        // in the roster after felling. In particular, never infer a cut just from a gap in the stand.
+        Dictionary<string, AnnualTree>? roster = null;
         foreach (var work in current.Events)
         foreach (var group in work.Areas.SelectMany(a => a.Fells)
                      .Where(f => f.Reason.StartsWith(RackPrefix, StringComparison.Ordinal))
@@ -111,8 +125,14 @@ internal sealed partial class MultiAreaContinuation
             if (end < 0 || !double.TryParse(group.Key[RackPrefix.Length..end], NumberStyles.Float,
                     CultureInfo.InvariantCulture, out double x)) continue;
             const double half = CorridorKindRules.ExtractionRackDefaultWidthM / 2;
-            if (double.IsFinite(x) && x >= half && x <= recipe.WidthM - half && group.Key == RackReason(x, group.Count()))
-                yield return x;
+            if (!double.IsFinite(x) || x < half || x > recipe.WidthM - half || group.Key != RackReason(x, group.Count()))
+                continue;
+            roster ??= current.Areas.SelectMany(a => a.State.Trees).ToDictionary(t => t.TreeId, StringComparer.Ordinal);
+            var strip = CorridorGeometry.TryCreate([new(x, 0), new(x, recipe.LengthM)], 2 * half).Geometry!;
+            if (group.All(f => roster.TryGetValue(f.TreeId, out var tree) && !tree.IsLiving &&
+                    strip.ContainsPoint(new(tree.XM, tree.ZM))))
+                yield return new ExecutedExtractionRack(x, strip.WidthM, strip.LengthM, work.EcologicalYear,
+                    work.WorkRevision, group.Count());
         }
     }
 }

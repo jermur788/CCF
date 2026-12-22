@@ -75,6 +75,8 @@ internal static class RackCutTests
         T.True(ReferenceEquals(after, Root(c)), "no duplicate payment");
         c = Reload(c);
         T.Eq(1, Root(c).Economy!.Settlements.Count, "one saved settlement");
+        T.Eq(new ExecutedExtractionRack(20, 4, 80, 0, 1, cut.Orders.Count),
+            c.ReadExecutedExtractionRacks().Single(), "executed geometry survives reload");
         foreach (double x in new[] { 20, 23, 33.999 })
             T.Refuses("RackSpacingTooClose", () => c.AssessExtractionRack(Fence(c), x));
         T.Eq(SpacingAdvisory.BelowRecommendedBand, c.AssessExtractionRack(Fence(c), 34).Spacing, "14 m permitted");
@@ -111,6 +113,7 @@ internal static class RackCutTests
         var c = Start();
         var old = Fence(c);
         var tree = c.AssessExtractionRack(old, 20).Orders.First();
+        T.Refuses("RackReasonReserved", () => c.AddPending(old, tree.AreaId, tree.TreeId, tree.Reason));
         c.MarkCrop(old, tree.AreaId, tree.TreeId);
         T.Refuses("PlayerPlanStateStale", () => c.QueueExtractionRack(old, 20));
         T.Refuses("CropTreeRetained", () => c.QueueExtractionRack(Fence(c), 20));
