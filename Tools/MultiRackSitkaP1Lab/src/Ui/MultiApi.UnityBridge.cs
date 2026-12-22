@@ -32,6 +32,7 @@ internal sealed partial class PlayerApi
         "api/multi/history/year", "api/multi/history/timeline", "api/multi/year/preview-review",
         "api/multi/plan/projection", "api/multi/economy/quote", "api/multi/economy/history/year",
         "api/multi/woodland/preview", "api/multi/extend-treatment/preview", "api/multi/quick-mark/preview",
+        "api/multi/extraction-rack/options",
     };
 
     private void AddUnityBridgeRoutes()

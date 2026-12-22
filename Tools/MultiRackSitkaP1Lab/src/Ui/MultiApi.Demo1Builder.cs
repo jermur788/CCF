@@ -39,6 +39,8 @@ internal sealed partial class PlayerApi
     // replica save carries a short marker at the end of its save label (ScenarioOneReplicaSaveMarker) so Load can put the
     // badge back. No save schema or Core change: the label is the page server's own free-text field in the save header.
     internal const string ScenarioOneReplicaChoice = "scenario-1-replica";
+    // Scenario 2 — Working Mixed Forest from the Starting Menu (MultiApi.Woodland.cs builds it with the preset's own settings).
+    internal const string ScenarioTwoChoice = "scenario-2";
     internal const string ScenarioOneReplicaBadgePrefix = "Scenario 1 Replica";
     internal const string ScenarioOneReplicaSaveMarker = " [Scenario 1 Replica]";
 

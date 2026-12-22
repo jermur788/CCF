@@ -223,8 +223,15 @@ internal sealed partial class PlayerApi
                     || request.StandingDeadwood))
                     throw new P1Refusal("Demo1BuilderScope",
                         "the Demo 1 Woodland Builder creates pure-forestry woodlands: Money, soil moisture, jays, storms and deadwood stay off");
+                // Scenario 2 — Working Mixed Forest (Starting Menu): the engine preset with the scenario's own settings
+                // (Money on, standing deadwood and decay, jays, storm-free, its fixed site). The page sends no options for it.
+                if (choice == ScenarioTwoChoice && (request.EconomyEnabled || site is not null || natural != JayWindstormsOptions.Off
+                    || request.StandingDeadwood))
+                    throw new P1Refusal("ScenarioTwoFixedSettings", "Scenario 2 starts with its own settings; send no woodland options");
                 var candidate = choice switch
                 {
+                    ScenarioTwoChoice => MultiSessionHost.BuildForestMaker(WorkingMixedForestPreset.RecipeWithFeatureSwitches,
+                        economyEnabled: true, deadwoodModel: SitkaP1.Core.NaturalProcesses.Deadwood.DeadwoodModelVersion.SnagDecayV1),
                     "demo1" => MultiSessionHost.BuildForestMaker(
                         BuildDemo1Recipe(request.Demo1 ?? throw new P1Refusal("Demo1BuilderIncomplete",
                             "the Demo 1 Woodland Builder needs its rectangle, racks, mix and seed")),

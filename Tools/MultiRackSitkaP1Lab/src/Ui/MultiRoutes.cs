@@ -301,6 +301,8 @@ internal sealed partial class PlayerApi
         // Extend Treatment (extrapolation Part 2): read-only preview and one atomic Accept into Work Plan (MultiApi.ExtendTreatment.cs).
         AddExtendTreatmentRoutes();
         AddQuickMarkRoutes();
+        // Scenario 2 — Cut New Extraction Rack (MultiApi.ExtractionRack.cs): a read-only options read and one fenced stage.
+        AddExtractionRackRoutes();
         AddUnityBridgeRoutes(); // Keep last so the lease covers every registered POST, including single-area commands.
     }
 
