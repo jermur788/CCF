@@ -1,21 +1,24 @@
 import { announce, currentFence } from './api.js';
-import { WALK_OBJECTIVE } from './tutorial/lessons/01-reading-releasing.js';
+import { POCKET_OBJECTIVE, WALK_OBJECTIVE } from './tutorial/lessons/01-reading-releasing.js';
 import { reread } from './commands.js';
 import { byId, hooks, rackIndex, rackName, rootKey, state, treeLabel, whenIdle } from './store.js';
 
 const markNames = { CropTree: 'Crop Tree', HabitatTree: 'Habitat Tree', PendingFell: 'Pending Fell' };
 
 // Older servers accept only rackIndex and fence. Both the request and the server reply must permit marking.
-export function walkSettings(capabilities, walkKind, approved, rackIndex, stepId) {
+export function walkSettings(capabilities, walkKind, approved, rackIndex, stepId, stage) {
   if (capabilities?.contract !== 2) return {};
   const marking = walkKind === 'rack' && capabilities.liveMarking === true && !approved;
-  const objective = marking && rackIndex === 0 && stepId === 'walk-mark' ? WALK_OBJECTIVE : null;
+  const objective = !marking || rackIndex !== 0 ? null : stage === 'pocket' ? POCKET_OBJECTIVE :
+    stage === 'replicate' && stepId === 'walk-mark' ? WALK_OBJECTIVE : null;
   return { walkKind, mode: marking ? 'mark' : 'observe', objective };
 }
 
-export function walkMessage(bridgeUrl, rackIndex, walkKind, settings, walk) {
+export function walkMessage(bridgeUrl, rackIndex, walkKind, settings, walk, stage) {
   const marking = walkKind === 'rack' && settings.mode === 'mark' && walk.mode === 'mark' && walk.walkKind === 'rack';
-  return { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex, observeOnly: !marking, walkKind };
+  if (stage && (!marking || walk.state !== 'opening' || walk.rackIndex !== rackIndex ||
+      !(stage === 'replicate' || (stage === 'pocket' && rackIndex === 0)))) return null;
+  return { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex, observeOnly: !marking, walkKind, ...(stage ? { tutorialStage: stage } : {}) };
 }
 
 export function returnReceipt(walk) {
@@ -23,7 +26,7 @@ export function returnReceipt(walk) {
   const count = mark => walk.changes.filter(change => change.after === mark).length;
   const removed = count(null);
   const staged = walk.changes.length - removed;
-  const source = walk.mapOnly ? '2.5D Draft Return Receipt' : '3D Return Receipt';
+  const source = walk.mapOnly ? '2.5D Draft Return Receipt' : '3D Draft Return Receipt';
   const heading = source + ' · Rack ' + (walk.rackIndex + 1) + ' — ' + staged + (staged === 1 ? ' mark staged' : ' marks staged');
   const totals = 'Crop Trees: ' + count('CropTree') + ' · Habitat Trees: ' + count('HabitatTree') +
     ' · Pending Fell proposals: ' + count('PendingFell') + (removed ? ' · Removed: ' + removed : '');
@@ -61,7 +64,7 @@ function unavailable() {
 
 // resumeWoodland shows the woodland under a walk that is already live, and returns true when Scenario 1 is still at its very
 // start, so that walk is its opening one. initWalk returns the function that starts Scenario 1's opening walk.
-export function initWalk(resumeWoodland, observeRack) {
+export function initWalk(resumeWoodland, tutorialStage) {
   const button = byId('walk-rack');
   const dialog = byId('walk-dialog');
   const cancel = byId('walk-cancel');
@@ -133,7 +136,7 @@ export function initWalk(resumeWoodland, observeRack) {
     notice(returnReceipt({ rackIndex: 0, mode: 'mark', walkKind: 'rack', state: 'returned', changes, mapOnly: true }));
   };
 
-  function showChanges(changes, heading = '3D Return Receipt · Draft changes') {
+  function showChanges(changes, heading = '3D Draft Return Receipt · Draft changes') {
     byId('walk-changes').querySelector('h3').textContent = heading;
     const rows = changes.map(({ treeId, before, after }) => {
       const row = document.createElement('li');
@@ -170,10 +173,7 @@ export function initWalk(resumeWoodland, observeRack) {
       await reread(true);
     } finally {
       if (dialog.open) close();
-      if (result.state !== 'returned') {
-        setFallback(true);
-        if (opening && state.view?.sessionId === before?.sessionId) observeRack();
-      }
+      if (result.state !== 'returned') setFallback(true);
       if (state.view !== before && state.view?.sessionId === before?.sessionId) {
         showChanges(result.changes);
         notice(returnReceipt(result));
@@ -184,7 +184,7 @@ export function initWalk(resumeWoodland, observeRack) {
   }
 
   function openingTitle(index) {
-    return opening ? 'Opening the woodland in 3D…' : 'Opening ' + (index == null ? 'the woodland' : 'Rack ' + (index + 1)) + ' in 3D…';
+    return opening ? 'Rack 1 · Mark your first group in 3D' : 'Opening ' + (index == null ? 'the woodland' : 'Rack ' + (index + 1)) + ' in 3D…';
   }
 
   function show(walk) {
@@ -199,7 +199,7 @@ export function initWalk(resumeWoodland, observeRack) {
     const waiting = walk.state === 'opening';
     title.textContent = waiting ? openingTitle(walk.rackIndex) : 'Walking ' + (opening ? 'the woodland' : rack) + ' in 3D…';
     const message = !waiting ? 'Press Esc (or F10) → Return to Management when finished.' :
-      Date.now() - openedAt < 20000 ? (walk.mode === 'mark' ? 'Your marks go into the draft Work Plan as you spray them.' :
+      Date.now() - openedAt < 20000 ? (walk.mode === 'mark' ? walk.objective?.title || 'Your marks go into the draft Work Plan as you spray them.' :
         'The 3D view is opening. You can cancel at any time.') :
         'The 3D view has not opened yet. You can wait' + (opening ? ', or cancel to start Scenario 1.' : ' or cancel and try again.');
     if (status.textContent !== message) status.textContent = message;
@@ -261,9 +261,9 @@ export function initWalk(resumeWoodland, observeRack) {
     } finally { checking = false; }
   };
 
-  async function start(confirmed, walkKind) {
+  async function start(confirmed, intro = false) {
     if (starting || current) return;
-    const intro = walkKind === 'intro';
+    const walkKind = 'rack';
     const sessionId = state.view?.sessionId;
     const retry = intro ? 'You can start Scenario 1 here.' : 'Please try again.';
     starting = true;
@@ -277,9 +277,20 @@ export function initWalk(resumeWoodland, observeRack) {
       if (intro && state.view?.sessionId !== sessionId) return;
       const reason = unavailable();
       if (reason) { close(); notice(reason); return; }
+      const index = intro ? 0 : rackIndex(state.areaId);
+      const stage = intro ? 'pocket' : tutorialStage(index);
       if (!attached) {
-        if (intro) { observeRack(); return; }
+        if (stage) {
+          setFallback(true);
+          if (!intro) notice('Continue marking in 2.5D. A 3D walk needs the desktop app (CCFSimulator.exe).');
+          return;
+        }
         notice('To walk a rack in 3D, please open the unified desktop app (CCFSimulator.exe).');
+        return;
+      }
+      if (stage && state.view.approved) {
+        close();
+        notice('Finish or cancel the approved Work Plan before marking in 3D.');
         return;
       }
       if (state.view.approved && !confirmed && !intro) {
@@ -291,7 +302,6 @@ export function initWalk(resumeWoodland, observeRack) {
         back.focus();
         return;
       }
-      const index = intro ? 0 : rackIndex(state.areaId);
       title.textContent = openingTitle(index);
       status.textContent = 'Checking the woodland…';
       back.hidden = proceed.hidden = cancel.hidden = true;
@@ -299,11 +309,21 @@ export function initWalk(resumeWoodland, observeRack) {
       const fence = currentFence();
       const capabilities = await bridgeRequest('status').catch(() => null);
       const stepId = byId('learn-step').querySelector('[data-tutorial-step-id]')?.dataset.tutorialStepId;
-      const settings = walkSettings(capabilities, walkKind, state.view.approved, index, stepId);
+      const settings = walkSettings(capabilities, walkKind, state.view.approved, index, stepId, stage);
+      if (stage && settings.mode !== 'mark') {
+        close();
+        setFallback(true);
+        notice('Live marking is unavailable. Continue in 2.5D.');
+        return;
+      }
       const walk = await request('walk', { rackIndex: index, fence, ...settings });
-      const message = walkMessage(bridgeUrl, index, walkKind, settings, walk);
-      if (!intro) setFallback(message.observeOnly);
+      const message = walkMessage(bridgeUrl, index, walkKind, settings, walk, stage);
       show(walk);
+      if (!message || sessionId !== state.view?.sessionId) {
+        await stop();
+        return;
+      }
+      setFallback(message.observeOnly);
       try {
         host.postMessage(message);
       } catch {
@@ -316,12 +336,11 @@ export function initWalk(resumeWoodland, observeRack) {
       notice('Could not start the walk. ' + (intro ? retry : 'Re-read the woodland and try again.'));
       starting = false;
       await hooks.checkWalk();
-      if (intro && !current && sessionId === state.view?.sessionId) observeRack();
     } finally { starting = false; }
   }
 
-  button.addEventListener('click', () => start(false, 'rack'), options);
-  proceed.addEventListener('click', () => start(true, 'rack'), options);
+  button.addEventListener('click', () => start(false), options);
+  proceed.addEventListener('click', () => start(true), options);
   back.addEventListener('click', close, options);
   cancel.addEventListener('click', stop, options);
   byId('walk-dismiss').addEventListener('click', () => { banner.hidden = true; button.focus(); }, options);
@@ -344,5 +363,5 @@ export function initWalk(resumeWoodland, observeRack) {
   window.addEventListener('pageshow', event => {
     if (event.persisted) current ? poll() : hooks.checkWalk();
   }, options);
-  return () => start(true, 'intro');
+  return () => start(true, true);
 }

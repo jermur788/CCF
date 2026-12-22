@@ -2,6 +2,7 @@
 // Presentation authority (D-020): this script computes zero forestry, spacing, canopy, light, RD, DBH->radius or pruning rules.
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
+import { RACK_MIDPOINT } from './tutorial/checks.js';
 import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
@@ -27,9 +28,9 @@ import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { openingReadSettled } from './intro/intro.js';
-import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, openingWalkPending, restartScenarioOne, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
+import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, saveSetting } from './store.js';
-import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
+import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
   const mapRenderer = assertMapRenderer(createView25dRenderer());
   let standViewStarted = false;
@@ -1032,6 +1033,9 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     // highlight rings (geometry.js frame.extendPreview). The map contract itself is unchanged; without a preview the frame
     // is exactly the contract's frame.
     const extendPreview = extendTreatmentHighlights();
+    if (tutorialStepOnScreen() === 'rack1-framework' && rackIndex(state.areaId) === 0) {
+      return Object.freeze({ ...frame, reservedHalf: RACK_MIDPOINT });
+    }
     return extendPreview ? Object.freeze({ ...frame, extendPreview }) : frame;
   }
 
@@ -1041,6 +1045,16 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   function currentCandidates() {
     const cached = state.candidates;
     return cached && cached.key === rootKey() && !cached.refusal && !cached.pending ? cached : null;
+  }
+
+  // Keep the guided cycle and the rings on the same side of Rack 1. Direct selection remains available.
+  function guidedCandidates(candidates) {
+    const step = tutorialStepOnScreen();
+    if (!candidates || rackIndex(state.areaId) !== 0 || !['rack1-framework', 'walk-mark'].includes(step)) return candidates;
+    return candidates.filter(({ areaId, treeId }) => {
+      const z = treeIn(areaId, treeId)?.zm;
+      return step === 'walk-mark' ? z < RACK_MIDPOINT : z >= RACK_MIDPOINT;
+    });
   }
 
   function candidateHaloLists() {
@@ -1055,7 +1069,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     const example = habitat.length > 1 && byId('learn-step')?.querySelector?.('[data-habitat-example]')?.dataset.habitatExample;
     const guided = example && habitat.find(entry => treeLabel(entry.treeId) === example);
     return {
-      crop: c && state.candidateFilter.crop ? c.crop.filter(active) : [],
+      crop: c && state.candidateFilter.crop ? guidedCandidates(c.crop.filter(active)) : [],
       habitat: guided ? [guided] : habitat,
     };
   }
@@ -1217,7 +1231,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     const source = chooseTabCycleSource({
       cropOn: !state.extendTreatment?.open && state.candidateFilter.crop,
       habitatOn: !state.extendTreatment?.open && state.candidateFilter.habitat,
-      cropCandidates: candidates?.crop,
+      cropCandidates: guidedCandidates(candidates?.crop),
       habitatCandidates: candidates?.habitat,
       markedCropTrees,
     });
@@ -2418,6 +2432,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     habitat: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle'
       : state.candidateFilter.crop ? 'cand-crop-toggle' : 'cand-habitat-toggle')),
     'inspect-gap': inspectGapControl,
+    'rack1-framework': draftingWaveControl,
     'walk-mark': () => desktopHost() && !hooks.walkUnavailable() ? null : draftingWaveControl(),
     'rack2-thinning': extendTabControl,
     'thinning-execute': planControl,
@@ -3176,7 +3191,6 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // Right and middle clicks on the selected tree use the Tree panel commands and their eligibility checks.
   // Middle-click queues the chosen competitors, adds the selected tree, or removes its pending order.
   function handleQuickMark(request) {
-    if (!byId('observe-rack').hidden) return;
     if (!request || !state.woodlandChosen || state.inspection || !state.view || state.mapMode !== 'tree' || state.selectedJuvenile) return;
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
     const areaId = state.areaId;
@@ -3273,7 +3287,6 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   }
 
   async function handleMapIntent(intent) {
-    if (!byId('observe-rack').hidden) return;
     if (!intent || !state.woodlandChosen) return;
     if (intent.kind === MAP_INTENT_KINDS.RANK_TOGGLE) {
       toggleCompetitorRank(intent.areaId || state.areaId, intent.treeId, intent.rank, intent.pressed, intent.disabled);
@@ -3515,10 +3528,6 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   // contexts and whenever a modal dialog (every confirmation is one) is open; zero unguarded shortcuts exist for Approve,
   // Execute, Advance Year, Skip or session reset.
   function onKeyDown(event) {
-    if (!byId('observe-rack').hidden) {
-      if (event.key === 'Escape') returnToManagement();
-      return;
-    }
     // Time-advance safety: a held Enter or Space never presses a time control. Opening the time menu from the keyboard moves
     // focus onto its Advance Year item, so an auto-repeated Enter would otherwise land there and advance a year.
     if (event.repeat && (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') && isTimeControl(event.target)) {
@@ -4546,23 +4555,13 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
   hooks.workTotals = workTotals;
   hooks.expandInspector = expandInspector;
   hooks.syncTutorialDock = syncTutorialDock;
-  function observeRack() {
-    byId('observe-rack').hidden = false;
-    hideOpeningVeil('observe-return');
-    byId('observe-return').focus();
-  }
-  function returnToManagement() {
-    byId('observe-rack').hidden = true;
-    byId('map-heading').focus();
-  }
-  byId('observe-return').addEventListener('click', returnToManagement);
   const startOpeningWalk = initWalk(() => {
     // A reload during a walk resumes the live session under the modal.
     byId('intro-screen').close();
     closeStartMenu(false);
     state.woodlandChosen = true;
     return scenarioOneMenuState().mode === 'start';
-  }, observeRack);
+  }, scenarioWalkStage);
   initSymbolArt();
   initExplainPopover();
   wire();

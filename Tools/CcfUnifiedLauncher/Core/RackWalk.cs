@@ -8,20 +8,22 @@ public enum PageMessage { Ignore, Preferences, Walk, Quit }
 
 public sealed class RackWalk
 {
-    private static readonly string[] Fields = ["type", "bridgeUrl", "rackIndex", "observeOnly", "walkKind"];
+    private static readonly string[] Fields = ["type", "bridgeUrl", "rackIndex", "observeOnly", "walkKind", "tutorialStage"];
     public const string QuitType = "ccf-quit-app";
 
     internal string BridgeUrl { get; }
     internal int Index { get; }
     private readonly bool observeOnly;
     private readonly string? kindArgument;
+    private readonly string? stageArgument;
 
-    private RackWalk(SessionAddress address, int index, bool observeOnly, string? kindArgument)
+    private RackWalk(SessionAddress address, int index, bool observeOnly, string? kindArgument, string? stageArgument)
     {
         BridgeUrl = address.Root + "api/unity-bridge/";
         Index = index;
         this.observeOnly = observeOnly;
         this.kindArgument = kindArgument;
+        this.stageArgument = stageArgument;
     }
 
     public static PageMessage Parse(SessionAddress address, string source, string json, out RackWalk? walk)
@@ -58,9 +60,22 @@ public sealed class RackWalk
                 observe.ValueKind != JsonValueKind.False;
             string? kindArgument = message.TryGetProperty("walkKind", out var kind) ? KindArgument(kind) : null;
 
+            string? stageArgument = null;
+            if (message.TryGetProperty("tutorialStage", out var stage))
+            {
+                if (observeOnly || kindArgument != "--ccf-walk-kind=rack") return PageMessage.Ignore;
+                stageArgument = stage.GetRawText() switch
+                {
+                    "\"pocket\"" when index == 0 => "--ccf-tutorial-stage=pocket",
+                    "\"replicate\"" => "--ccf-tutorial-stage=replicate",
+                    _ => null
+                };
+                if (stageArgument is null) return PageMessage.Ignore;
+            }
+
             // Contract 2 calls the opening walk "intro". The player calls it "observe".
             // A contradictory page flag must never enable spraying during this walk.
-            var request = new RackWalk(address, index, observeOnly || kindArgument == "--ccf-walk-kind=observe", kindArgument);
+            var request = new RackWalk(address, index, observeOnly || kindArgument == "--ccf-walk-kind=observe", kindArgument, stageArgument);
             if (!url.ValueEquals(request.BridgeUrl)) return PageMessage.Ignore;
             walk = request;
             return PageMessage.Walk;
@@ -84,5 +99,6 @@ public sealed class RackWalk
         info.ArgumentList.Add("--ccf-bridge-rack=" + Index.ToString(CultureInfo.InvariantCulture));
         if (observeOnly) info.ArgumentList.Add("--observe-only");
         if (kindArgument != null) info.ArgumentList.Add(kindArgument);
+        if (stageArgument != null) info.ArgumentList.Add(stageArgument);
     }
 }

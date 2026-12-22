@@ -2768,14 +2768,12 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   .tutorial-dock .tutorial-step .actions:not(.tutorial-step-actions) button { min-height: 30px; }
 }
 
-/* The browser walk keeps the camera available but hides management controls. */
-body:has(#observe-rack:not([hidden])) :is(.map-overlay, #side, #inspector-toggle, #skip-trees) { display: none !important; }
-#observe-rack {
-  position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); z-index: 20;
-  max-width: 32rem; padding: 1rem 1.3rem; background: var(--panel); border-radius: 1rem; box-shadow: var(--s2-shadow);
+.tutorial-reserved-half, .tutorial-reserved-label { position: absolute; pointer-events: none; }
+.tutorial-reserved-half { inset: 0; background: rgb(136 198 234 / 24%); }
+.tutorial-reserved-label {
+  transform: translate(-50%, -50%); border-radius: .55rem; padding: .35rem .65rem;
+  background: #143747ed; color: #fff; font-weight: 650; white-space: nowrap;
 }
-#observe-rack h2 { margin: 0; font: 500 1.5rem var(--font-display); }
-#observe-rack p { margin: .55rem 0 .85rem; }
 
 /* The walk stays labelled even when the neighbouring panel buttons collapse to icons. */
 #walk-rack {

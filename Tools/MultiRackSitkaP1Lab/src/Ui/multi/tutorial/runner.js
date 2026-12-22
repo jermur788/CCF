@@ -290,7 +290,10 @@ function setFlagAttribute(node, name, on) {
 // earlier one is missing or belongs to another session (new woodland, Load).
 function checkBaselineOf(entry, step, sessionId) {
   const earlier = step.baselineFrom ? entry.baselines[step.baselineFrom] : null;
-  if (earlier && typeof earlier === 'object' && earlier.sessionId === sessionId) return earlier;
+  if (earlier && typeof earlier === 'object' && earlier.sessionId === sessionId) {
+    if (step.id === 'walk-mark') return { ...earlier, rackMarks: entry.baselines[step.id]?.rackMarks };
+    return earlier;
+  }
   return entry.baselines[step.id];
 }
 
@@ -330,7 +333,10 @@ function activateStep(lesson, entry, step, snapshot) {
     entry.completed = true;
     return;
   }
-  if (snapshot && snapshot.view) entry.baselines[step.id] = captureBaseline(snapshot, step.id);
+  // The opening walk can already have marked the first Crop Tree before the metrics card closes.
+  const opening = entry.baselines['stand-metrics'];
+  if (snapshot?.view) entry.baselines[step.id] = step.id === 'crop' && opening?.sessionId === snapshot.view.sessionId
+    ? { ...opening } : captureBaseline(snapshot, step.id);
 }
 
 // ---- stored planting baselines of an older shape (Chapter 2) -------------------------------------------------------------
@@ -423,10 +429,6 @@ function completeStep(lesson, entry, step, snapshot) {
 }
 
 function readReady(step) {
-  if (step?.habitatExample) {
-    const id = selectedId();
-    return Boolean(state.candidateFilter.habitat && id && treeLabel(id) === step.habitatExample && !isHabitatTree(state.areaId, id));
-  }
   if (step?.id === 'draft-review') return isPlanOverlayOpen();
   return true;
 }
@@ -685,7 +687,12 @@ function renderProgress(step, snapshot, baseline) {
     'data-target': target === undefined ? '' : String(target) }, text);
   let items;
   let note = null;
-  if (step.progress.kind === 'rackMarks') {
+  if (step.progress.kind === 'rackHalf') {
+    const status = ['Crop Trees with a rival in this half · ' + figures.marked + ' of ' + figures.target];
+    if (!figures.habitat) status.push('Protect R1-122 again.');
+    if (figures.missing.length) status.push('Add a rival for ' + figures.missing.map(treeLabel).join(', ') + '.');
+    return el('p', { role: 'status', 'data-progress-key': 'rack-half' }, status.join(' '));
+  } else if (step.progress.kind === 'rackMarks') {
     const target = step.progress.params;
     const text = 'Crop Trees marked: ' + figures.crop + '/' + target.crop + ' · Habitat Trees: ' + figures.habitat +
       '/' + target.habitat + ' · Competitors marked: ' + figures.rivals + '/' + target.rivals;
@@ -969,12 +976,13 @@ function renderStepCard(lesson, entry, step, snapshot) {
       card.append(el('p', { class: 'tutorial-rank-key' },
         'Average DBH · ' + fmt(summary.averageDbhCm, 1, 'cm') + '   /   Basal Area · ' + fmt(summary.basalAreaM2PerHa, 1, 'm²/ha')));
     }
+    if (step.progress?.kind === 'rackHalf' && stepStatus(lesson, step, snapshot) === 'waiting') {
+      const counter = renderProgress(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
+      if (counter) card.append(counter);
+    }
     if (step.fastRhythm) card.append(renderFastRhythm(step.fastRhythm));
     if (step.releaseExample && ui.exampleRead?.key === rootKey() && ui.exampleRead?.example) card.append(exampleGuide(ui.exampleRead.example, step.id === 'mark'));
     if (step.iconKey) appendIconKey(card, step, snapshot);
-    if (step.habitatExample && selectedId() && treeLabel(selectedId()) === step.habitatExample && isHabitatTree(state.areaId, selectedId())) {
-      card.append(el('p', { class: 'small-note' }, 'Already marked? Remove the Habitat designation here so you can spray it during the walk.'));
-    }
     if (step.ringLegend) {
       card.append(el('p', { class: 'tutorial-rank-key' }, 'Rivals · Red → Orange → Yellow · strongest to weakest'), renderRingLegend());
     }
@@ -1036,7 +1044,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
       const status = stepStatus(lesson, step, snapshot);
       const text = status === 'starter' ? CHROME.starterNeeded : status === 'uncheckable' ? CHROME.cannotCheck : CHROME.waiting;
       if (!step.holdInspection || !ui.inspectionVisit) card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': status, role: 'status' }, text));
-      if (status === 'waiting' && step.progress) {
+      if (status === 'waiting' && step.progress && step.progress.kind !== 'rackHalf') {
         const progressBox = renderProgress(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
         if (progressBox) card.append(progressBox);
         const caution = renderGuardrailCaution(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
@@ -1168,12 +1176,9 @@ function guidedControl(step) {
   const spot = step.spotlight;
   if (spot === 'advance-more' || spot === 'mode-tree') return byId(spot);
   if (spot === 'history') return byId(byId('history-drawer').hidden ? 'history-open' : 'history-then-now');
+  if (step.habitatExample && selectedId() && treeLabel(selectedId()) === step.habitatExample) return byId('habitat-button');
   if (spot === 'overlays' && !state.candidateFilter?.[step.id]) {
     return byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-' + step.id + '-toggle');
-  }
-  if (step.habitatExample) {
-    if (readReady(step)) return byId('tutorial-continue');
-    return selectedId() && treeLabel(selectedId()) === step.habitatExample ? byId('habitat-button') : null;
   }
   if (state.inspectorCollapsed) return byId('inspector-toggle');
   const pane = byId('side').getAttribute('data-pane');
@@ -1448,7 +1453,9 @@ export function migrateLessonEntry(lesson, entry) {
   }
   for (const [index, step] of lesson.steps.entries()) {
     if (entry.completedStepIds.includes(step.id)) continue;
-    const past = step.skipIfAlreadyPast && (entry.completed || lesson.steps.slice(index + 1).some(
+    // An unfinished walk from the previous lesson still needs the map half.
+    const needsMap = step.id === 'rack1-framework' && entry.activeStepId === 'walk-mark';
+    const past = !needsMap && step.skipIfAlreadyPast && (entry.completed || lesson.steps.slice(index + 1).some(
       (later) => later.id === entry.activeStepId || entry.completedStepIds.includes(later.id)));
     if (past || step.migrateDoneIf?.some((id) => entry.completedStepIds.includes(id))) {
       entry.completedStepIds.push(step.id);
@@ -1612,7 +1619,7 @@ export function scenarioOneUnderWay() {
   if (!progress || !scenarioOneLessonIds().includes(progress.activeLessonId)) return false;
   return scenarioOneWoodlandOpen(state) && !starterWoodlandFresh(state);
 }
-// The Starting Menu starts or replays Scenario 1, then calls startWalk (walk.js) for its opening look round
+// The Starting Menu starts or replays Scenario 1, then calls startWalk (walk.js) for its opening marking exercise
 // in 3D. That happens once, and only when Scenario 1's own woodland is the open one. A cancelled discard, a failed create or
 // any other woodland opening instead drops the walk, so it can never turn up later.
 export function beginScenarioOne(startWalk, options = {}) {
@@ -1683,6 +1690,15 @@ function scenarioOneWoodlandOpen(st) {
   const lesson = activeLesson();
   return Boolean(lesson && lesson.starter && CHECKS.woodlandIsStarter(snapshotOf(st), { starter: lesson.starter }));
 }
+export function scenarioWalkStage(index) {
+  // A paused lesson still belongs to the starter woodland. Builder replicas remain free play.
+  if (!state.scenarioOneWoodland) return null;
+  const lesson = activeLesson();
+  const entry = lesson?.stage === 1 && lesson.scenarioId === 'scenario-1' && lessonEntry(progress, lesson.lessonId);
+  return index === 0 && ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework'].includes(entry?.activeStepId)
+    ? 'pocket' : 'replicate';
+}
+
 // Runs on every tutorial render, after completePendingReplay.
 function settleOpeningWalk(st) {
   const walk = ui.openingWalk;
@@ -1808,7 +1824,7 @@ export function tutorialAfterRender(st) {
     const hasCropBaseline = Array.isArray(baseline?.cropTreeIds) &&
       baseline.cropTreeIds.some((rack) => rack?.areaId === cropRack && Array.isArray(rack.ids));
     const cropBaselineMissing = cropRack && !hasCropBaseline;
-    if (!baseline || baseline.sessionId !== st.view.sessionId || cropBaselineMissing) {
+    if (!baseline || baseline.sessionId !== st.view.sessionId || cropBaselineMissing || (step.id === 'walk-mark' && !baseline.rackMarks)) {
       // A different session (new woodland, Load): re-capture the baseline; nothing is completed by the switch itself.
       baseline = captureBaseline(snapshot, step.id);
       entry.baselines[step.id] = baseline;
@@ -1829,7 +1845,7 @@ export function tutorialAfterRender(st) {
       dirty = true;
     }
     if (lesson.tracksRackReleases) {
-      const readRivals = ['walk-mark', 'draft-review', 'rack2-thinning', 'thinning-execute'].includes(step.id);
+      const readRivals = ['mark', 'rack1-framework', 'walk-mark', 'draft-review', 'rack2-thinning', 'thinning-execute'].includes(step.id);
       const rivals = readRivals ? rackRivals(st.view, step) : null;
       if (updateRack1ReleaseLinks(st.view, entry.baselines.crop, st.batch || finishedBatch, rivals)) dirty = true;
     }
@@ -1855,7 +1871,7 @@ export function tutorialAfterRender(st) {
         CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter });
     }
     if (ready) {
-      if (step.id === 'walk-mark') hooks.mapReceipt?.(newRackMarks(st.view, checkBase, 1));
+      if (step.id === 'walk-mark') hooks.mapReceipt?.(newRackMarks(st.view, baseline, 1));
       completeStep(lesson, entry, step, snapshot);
       step = currentStep(lesson, entry);
       dirty = true;
@@ -1886,7 +1902,9 @@ export function tutorialAfterRender(st) {
   }
   const halo = applySpotlight(lesson, entry, card);
   const ring = Boolean(step && step.ringWhileSelecting);
-  const mapChanged = state.tutorialRingWhileSelecting !== ring || !sameHalo(state.tutorialHalo, halo);
+  const half = ['rack1-framework', 'walk-mark'].includes(step?.id) ? step.id : null;
+  const mapChanged = ui.mapHalf !== half || state.tutorialRingWhileSelecting !== ring || !sameHalo(state.tutorialHalo, halo);
+  ui.mapHalf = half;
   state.tutorialRingWhileSelecting = ring;
   state.tutorialHalo = halo;
   if (mapChanged || lensLimitChanged) queueRender();
