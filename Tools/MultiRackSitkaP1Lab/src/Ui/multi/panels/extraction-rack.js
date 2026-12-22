@@ -112,6 +112,21 @@ function selectedCandidate() {
 }
 
 // ---- reading the options ---------------------------------------------------------------------------------------------------
+// While a command is being sent the options are not read: the command's reply moves the woodland on, so the read would be
+// refused as stale or cut off when the command starts (api.js aborts reads in flight). They are read once the page is idle.
+const commandInFlight = () => Boolean(state.busy || state.batch);
+let waitingForIdle = false;
+function readWhenIdle() {
+  if (waitingForIdle) return;
+  waitingForIdle = true;
+  const check = () => {
+    if (commandInFlight()) { setTimeout(check, 120); return; }
+    waitingForIdle = false;
+    hooks.renderAll();
+  };
+  setTimeout(check, 120);
+}
+
 async function readOptions() {
   const key = rootKey();
   const seq = ++chooser.readSeq;
@@ -127,6 +142,9 @@ async function readOptions() {
     if (selectedCandidate() === null) choose(null);
   } else if (outcome.kind === 'ok') {
     chooser.options = null; // the woodland moved on while reading; the next render reads again
+  } else if (key !== rootKey() || commandInFlight()) {
+    chooser.options = null; // a command overlapped the read: not an error; read again once it is done
+    readWhenIdle();
   } else {
     chooser.options = null;
     chooser.error = outcome.refusal ? outcome.refusal.message : 'The extraction rack choices could not be read. Choose Read again.';
@@ -249,7 +267,10 @@ export function renderExtractionRack() {
     Object.assign(chooser, { options: null, optionsKey: null, sessionId: state.view.sessionId, selected: null, selectedFor: null, error: null });
   }
   dropStalePreview();
-  if (wantsRead()) { readOptions(); return; }
+  if (wantsRead()) {
+    if (!commandInFlight()) { readOptions(); return; }
+    readWhenIdle();
+  }
   const racks = state.economy ? state.economy.extractionRacks : null;
   const toggle = byId('rack-cut-toggle');
   toggle.setAttribute('aria-expanded', String(chooser.open));
