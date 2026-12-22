@@ -76,6 +76,22 @@ internal static class ScenarioOneApiTests
             target = await Preview();
             h.Check((int)target["habitatShortfall"]! == 1 && target["habitatTreeIds"]!.AsArray().Count == 0 &&
                 target["habitatReasons"]!.AsObject().Count == 0, "shortfall without straight fallback");
+
+            // Repair round 3 (R3-1): the optional rackDispositions of an Extend accept are checked strictly and only name trees
+            // the proposal fells back into a staged extraction rack; anything else is refused with nothing changed.
+            var full = await h.Call("multi/extend-treatment/preview", new { fence = Fence(view), sourceRackId = "MA-A" });
+            string key = (string)full["previewKey"]!;
+            string before = view["pending"]!.ToJsonString() + view["areas"]!.ToJsonString();
+            async Task<string?> AcceptCode(object item) => (string?)(await h.Call("multi/extend-treatment/accept", new { fence = Fence(view),
+                sourceRackId = "MA-A", previewKey = key, rackDispositions = new[] { item } }, 409))["refusal"]?["code"];
+            h.Check(await AcceptCode(new { areaId = "MA-B", treeId = "MA-B-0001", disposition = "0" }) == "EconomyDispositionUnknown",
+                "Extend accept: a loose destination name is refused");
+            h.Check(await AcceptCode(new { areaId = "MA-B", treeId = "MA-B-0001", disposition = (string?)null }) == "UnknownTreeId",
+                "Extend accept: a destination with a missing part is refused");
+            h.Check(await AcceptCode(new { areaId = "MA-B", treeId = "MA-B-9999", disposition = "KeepForUse" }) == "RackOrderNotFromRack",
+                "Extend accept: a destination for a tree the proposal does not fell is refused");
+            var unchanged = (await h.Call("multi/view"))["view"]!;
+            h.Check(unchanged["pending"]!.ToJsonString() + unchanged["areas"]!.ToJsonString() == before, "Extend accept refusals change nothing");
         }
         Console.WriteLine($"PASS Scenario 1 View, Replica, Extend Treatment and live bridge ({h.Checks} checks)");
     }
