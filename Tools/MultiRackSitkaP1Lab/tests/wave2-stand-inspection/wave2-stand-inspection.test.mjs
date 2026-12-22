@@ -300,6 +300,7 @@ await check('V2 buildMapFrame and the C-FENCE lane read both use visibleLaneIds;
 const { LESSON } = await import(new URL('tutorial/lessons/01-reading-releasing.js', multiUrl).href);
 const { CHECKS, evaluateCheck } = await import(new URL('tutorial/checks.js', multiUrl).href);
 const { TUTORIAL_TOPICS } = await import(new URL('encyclopedia/links.js', multiUrl).href);
+const { TOPICS } = await import(new URL('encyclopedia/topics.js', multiUrl).href);
 const stepOf = (id) => LESSON.steps.find((s) => s.id === id);
 
 // Wave 4 (2026-12-15): Stand Inspection is removed from Stage 1 (it stays in free play: I, middle click, Inspect).
@@ -335,8 +336,14 @@ await check('T3 Stage 1 copy no longer sends the player into Stand Inspection; t
 });
 
 await check('T4 controls copy follows the new behaviour: M shows all racks; no 10 m spacing ring is promised', () => {
-  assert.match(stepOf('camera').how, /M to switch between one rack and all racks/);
+  // S1 test cleanup (2026-12-22): e1c8f8ccd (APPROVED in review/multi-2d-s1-ui-tutorial-forms-encyclopedia-20261221) removed
+  // the Stage 1 camera card, so M is now taught by the Extraction Racks encyclopedia topic (6043df2c1, "keep the M shortcut").
+  assert.equal(stepOf('camera'), undefined);
+  const racksTopic = JSON.stringify(TOPICS.find((t) => t.id === 'extraction-racks'));
+  assert.ok(racksTopic.includes('Press M to show the focused rack on its own. Press M again to show all racks.'));
+  assert.deepEqual({ ...store.shortcutAction({ key: 'm', code: 'KeyM' }) }, { action: 'singleRack' });
   assert.ok(!/10 m spacing ring/.test(stepOf('crop').how + stepOf('crop').note));
+  assert.ok(!/10 m spacing ring/.test(JSON.stringify(LESSON) + racksTopic), 'no Stage 1 card or racks topic promises the ring');
   assert.match(new Map(store.SHORTCUTS).get('M'), /all racks/);
 });
 

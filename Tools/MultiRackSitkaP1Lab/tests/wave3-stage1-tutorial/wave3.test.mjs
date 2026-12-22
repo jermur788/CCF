@@ -6,17 +6,35 @@ import { LESSON } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing
 import { decorateControls, LESSONS } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { releaseExample, migrateLessonEntry } from '../../src/Ui/multi/tutorial/runner.js';
 import { checkIdsOf, evaluateCheck } from '../../src/Ui/multi/tutorial/checks.js';
+import { SHORTCUTS, shortcutAction } from '../../src/Ui/multi/store.js';
 
 const step = id => LESSON.steps.find(s => s.id === id);
-// Pruning adds a thirteenth card (no Stand Inspection visit, no separate Return to Overhead step).
-test('13 cards, merged Rack 1 guidance and separate Habitat explanation', () => {
-  assert.equal(LESSON.steps.length, 13);
-  assert.equal(LESSON.steps[3], step('crop'));
-  assert.ok(step('crop').note.includes('Open Overlays and turn on Show Crop Candidates.'));
-  assert.equal(step('crop').why, 'Look for vigorous, straight stems with strong crowns—giving them room puts their growth into high-quality, profitable timber.');
+// Stage 1 cards (S1 test cleanup, 2026-12-22). The approved Stage 1 flow has no separate camera card any more: e1c8f8ccd
+// ("Guide the first six Stage 1 decisions", APPROVED in review/multi-2d-s1-ui-tutorial-forms-encyclopedia-20261221) removed
+// camera, observe, trees, competitors, walk-review and prune, and the Wave 1 commits 7ae5b06a1 and f2e6fe157 (APPROVED in
+// review/multi-2d-s1-tutorial-loop-and-clarity-20261222) set today's card order and copy. The T key's camera behaviour now
+// lives in the shortcuts guide and the key map. Whether a History card belongs between advance1 and growthResponse is the
+// separate "Snapshot replaces the History gate" behaviour test below (left failing by owner decision), so this structure test
+// pins every other card in exact order and only allows that one card, in that one place.
+const CARDS_WITHOUT_HISTORY = Object.freeze(['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
+  'draft-review', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
+test('Stage 1 cards in order, merged Rack 1 guidance and separate Habitat explanation', () => {
+  const ids = LESSON.steps.map(s => s.id);
+  assert.deepEqual(ids.filter(id => id !== 'historyOpen'), CARDS_WITHOUT_HISTORY);
+  assert.ok(ids.length <= CARDS_WITHOUT_HISTORY.length + 1, 'at most one card besides the pinned ones');
+  if (ids.includes('historyOpen')) assert.equal(ids.indexOf('historyOpen'), ids.indexOf('advance1') + 1);
+  assert.equal(LESSON.steps[1], step('crop'));
+  assert.equal(LESSON.steps[3], step('habitat'));
+  assert.equal(new Set(ids).size, ids.length, 'card ids are unique');
+  assert.equal(step('crop').note, 'A Crop Tree is one you keep to grow for timber. Click the highlighted R1-99. In the Tree tab on the right, read its diameter, stem form and crown. Choose Retain as Crop Tree.');
+  assert.equal(step('crop').why, 'A straight trunk can yield long logs. Giving a strong crown room helps the trunk grow thicker.');
   assert.doesNotMatch(step('crop').note, /Habitat/);
-  assert.ok(step('habitat').note.startsWith('Open Overlays and turn on Show Habitat Candidates. Show Crop Candidates switches off.'));
-  assert.match(step('camera').note, /Press T or click Overhead.*selected tree.*none selected.*whole woodland/);
+  assert.doesNotMatch(step('crop').note, /Overlays|Candidates/, 'the opening Crop card leaves the candidate overlays off');
+  assert.ok(step('rack1-framework').note.startsWith('Open Overlays and turn on Show Crop Candidates.'), 'the merged Rack 1 card opens Crop Candidates');
+  assert.equal(step('habitat').note, 'Keep this tree for wildlife. Look for its thick side branches. Click R1-122 on the map or find it with Show Habitat Candidates in Overlays. Choose Designate as Habitat Tree or press H.');
+  assert.ok(LESSON.steps.every(s => s.id !== 'camera'), 'no separate camera card');
+  assert.match(new Map(SHORTCUTS).get('T'), /straight down at the selected tree.*nothing selected.*whole stand/);
+  assert.deepEqual({ ...shortcutAction({ key: 't', code: 'KeyT' }) }, { action: 'overhead' });
 });
 
 const tree = (treeId, extra) => ({ treeId, isLiving: true, dbhCm: 25, heightM: 15, timberQualityClass: 'ClassA', ...extra });
@@ -60,12 +78,21 @@ test('no inspection hold; teach fast marking once in Overhead and carry Rack 2 t
   assert.equal(step('inspect'), undefined);
   const rest = LESSON.steps.slice(LESSON.steps.indexOf(step('habitat')) + 1);
   assert.equal(rest[0].id, 'rack1-framework');
-  assert.match(rest[0].note, /Press T or click Overhead/);
+  // Wave 1 7ae5b06a1 (APPROVED): the merged Rack 1 card sends the player to Overhead in its how text, not with T.
+  assert.match(rest[0].how, /^Choose Overhead to see the strip\. Click a candidate or press Tab/);
   assert.equal(rest[0].fastRhythm.rows.length, 4);
   assert.doesNotMatch(JSON.stringify(LESSON), /Tab → C/, 'the old arrow sequence is gone');
   assert.ok(LESSON.steps.every(s => !checkIdsOf(s.check).includes('standInspectionOpened')));
-  assert.match(step('rack2-thinning').note, /Extend tab.*Rack 1.*source sample/s);
-  assert.match(step('rack2-thinning').how, /Overhead.*Q or E/s);
+  // Rack 2 through Extend Treatment with Rack 1 as the sample (note 7ae5b06a1, how e1c8f8ccd, both APPROVED). The by-hand
+  // route no longer names Q or E, so the rack keys are checked in the shortcuts guide and the key map instead.
+  const rack2 = step('rack2-thinning');
+  assert.match(rack2.note, /^Open Extend Treatment\. Check the matching Crop Trees/);
+  assert.match(rack2.how, /^Use Rack 1 as the sample\..*walk Rack 2 in 3D.*mark Rack 2 by hand\. Keep the plan in draft\.$/s);
+  assert.equal(rack2.showMe.pane, 'extend');
+  assert.equal(rack2.extendTreatment, true);
+  assert.match(new Map(SHORTCUTS).get('Q / E'), /previous \/ next rack/);
+  assert.deepEqual({ ...shortcutAction({ key: 'q', code: 'KeyQ' }) }, { action: 'rack', delta: -1 });
+  assert.deepEqual({ ...shortcutAction({ key: 'e', code: 'KeyE' }) }, { action: 'rack', delta: 1 });
 });
 
 test('Snapshot replaces the History gate and old completed stages stay complete', () => {
@@ -99,9 +126,15 @@ function controls(text) {
 const art = new Map(controls(LESSONS.flatMap(l => [l.intro, ...(l.steps || []).flatMap(s => [s.note, s.how, s.why])]).join('\n'))
   .map(icon => [icon.attrs['data-tutorial-icon'], icon]));
 // Wave 4: + and − / - zoom keys and the four arrow keys join the shared set (27 - Extend Treatment, which Stage 1 copy no
-// longer names, + 6 = 32).
-test('all lessons share 32 styled controls without treating ordinary letters and years as keys', () => {
-  assert.equal(art.size, 32);
+// longer names, + 6 = 32). e1c8f8ccd (APPROVED, see the card test above) removed the camera card, the only copy that named T,
+// left-click and drag-orbit, so 32 - 3 = 29. Extend Treatment is named again by the current Stage 1 copy. The exact set is
+// pinned, so a lost or an extra control both fail.
+const CONTROL_ICONS = Object.freeze(['1', '2', '3', '4', '5', 'a', 'advance-year', 'arrow-down', 'arrow-left', 'arrow-right',
+  'arrow-up', 'c', 'd', 'e', 'extend-treatment', 'g', 'h', 'minus', 'overlays', 'plus', 'q', 'retain-as-crop-tree',
+  'right-click', 's', 'spacebar', 'tab', 'w', 'wheel', 'work-plan']);
+test('all lessons share 29 styled controls without treating ordinary letters and years as keys', () => {
+  assert.equal(art.size, 29);
+  assert.deepEqual([...art.keys()].sort(), [...CONTROL_ICONS]);
   for (const name of ['plus', 'minus', 'arrow-up', 'arrow-left', 'arrow-down', 'arrow-right']) assert.ok(art.has(name), name);
   assert.equal(controls('Class C • Year 1 • A crop • Rack 2 • 5 metres').length, 0);
   assert.equal(controls('Tab, Shift+Tab, W A S D, 1–5, Spacebar').length, 12);
