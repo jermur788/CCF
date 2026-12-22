@@ -690,6 +690,7 @@ internal static class ForestMakerPresets
         ScotsPineTwoZonePresetId => ScotsPineTwoZone064,
         WetValleyBirchAlderPresetId => WetValleyBirchAlder064,
         WorkingMixedForestPreset.PresetId => WorkingMixedForestPreset.Recipe,
+        WorkingMixedForestPreset.ThreeSpeciesId => WorkingMixedForestPreset.ThreeSpeciesRecipe,
         _ => null,
     };
 
@@ -703,6 +704,7 @@ internal static class ForestMakerPresets
         ScotsPineTwoZonePresetId => ScotsPineTwoZoneExperimentId,
         WetValleyBirchAlderPresetId => WetValleyBirchAlderExperimentId,
         WorkingMixedForestPreset.PresetId => WorkingMixedForestPreset.ExperimentId,
+        WorkingMixedForestPreset.ThreeSpeciesId => WorkingMixedForestPreset.ThreeSpeciesExperimentId,
         null => "mad-fm-custom-" + recipeHash[..16],
         _ => throw new P1Refusal("ForestMakerPresetUnknown", "unknown forest-maker presetId: " + recipe.PresetId),
     };
@@ -714,6 +716,7 @@ internal static class ForestMakerPresets
         ScotsPineTwoZonePresetId => ScotsPineTwoZoneBadge,
         WetValleyBirchAlderPresetId => WetValleyBirchAlderBadge,
         WorkingMixedForestPreset.PresetId => WorkingMixedForestPreset.Badge,
+        WorkingMixedForestPreset.ThreeSpeciesId => WorkingMixedForestPreset.ThreeSpeciesBadge,
         null => string.Create(CultureInfo.InvariantCulture,
             $"Forest maker \u2014 {totalAreaHa:0.00} ha, {recipe.LaneCount} lanes, {MixBadgeLabel(recipe)} (synthetic, not a surveyed Irish forecast)"),
         _ => throw new P1Refusal("ForestMakerPresetUnknown", "unknown forest-maker presetId: " + recipe.PresetId),
