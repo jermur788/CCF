@@ -69,22 +69,23 @@ internal sealed class WoodlandScatter
         float x = origin.x + (2 * Unit() - 1) * step;
         float z = origin.z + (2 * Unit() - 1) * step;
         float distance = rack.Distance(x, z);
-        float drift = Mathf.PerlinNoise(74 + x * .49f, 19 + z * .49f);
+        float shelter = rack.Shelter(x, z);
+        float drift = Mathf.PerlinNoise(74 + x * .49f, 19 + z * .49f) + .28f * (shelter - .36f);
         float yaw = 360 * Unit();
-        if (distance > -.25f && Unit() < .26f)
+        if (distance > -.25f && Unit() < .10f + .38f * shelter)
             Seat(random.Next(3), x, z, yaw, .83f + Unit() * .52f);
 
-        if (Unit() > drift + .22f) return;
+        if (Unit() > drift + .16f) return;
         bool branch = distance > -.35f && Unit() < .09f;
         if (branch) Seat(7, x, z, yaw, .36f + .56f * Unit());
         // A drift is a handful of real sticks and broken ends. The opaque
         // rim on the flat litter mesh would cut a hard outline across moss.
-        if (drift > .62f && Mathf.Abs(distance + .68f) > .3f)
+        if (drift > .66f && Mathf.Abs(distance + .68f) > .3f)
         {
             Seat(7, x, z, yaw, drift * .24f);
-            if (drift > .68f) Seat(7, x + .08f, z - .07f, yaw + 54, drift * .16f);
+            if (drift > .74f) Seat(7, x + Unit() * .22f, z - Unit() * .16f, yaw + Unit() * 95, drift * .16f);
         }
-        int count = branch || drift > .62f ? 5 : 1;
+        int count = branch || drift > .66f ? 5 : 1;
         for (int i = 0; i < count; i++)
         {
             float px = x + (Unit() - .5f) * .63f;
@@ -99,6 +100,7 @@ internal sealed class WoodlandScatter
     // triangle edge doesn't continue along the first triangle's slope.
     void Seat(int mesh, float x, float z, float yaw, float size)
     {
+        if (!rack.Contains(x, z)) return;
         Vector3 half = meshes[mesh].bounds.extents * size;
         float radius = Mathf.Max(half.x, half.z);
         float height = rack.Height(x, z);
@@ -112,11 +114,20 @@ internal sealed class WoodlandScatter
             >= FirstCushion => .024f,
             _ => .001f
         };
+        // On a crest, bring the long axis down to the lower of the
+        // centre and the chord between the two ends of the stick.
+        if (mesh is >= 3 and <= 5 or 7)
+        {
+            Vector3 end = Quaternion.Euler(0, yaw, 0) * Vector3.right * half.x;
+            float chord = .5f * (rack.Height(x + end.x, z + end.z) + rack.Height(x - end.x, z - end.z));
+            height = Mathf.Min(height, chord);
+        }
         var point = new Vector3(x, height - sink * size, z);
         var scale = Vector3.one * size;
         if (mesh >= FirstCushion) scale.y *= .86f;
         if (mesh >= 3 && mesh <= 5) scale.y *= 1.45f;
-        if (mesh == 7 && size < .3f) scale.y *= 1.6f;
+        // Squash the broken branch pieces into short, wide bark flakes.
+        if (mesh == 7 && size < .3f) scale.z *= 2.4f;
         all[mesh].Add(Matrix4x4.TRS(point, slope * Quaternion.Euler(0, yaw, 0), scale));
     }
 

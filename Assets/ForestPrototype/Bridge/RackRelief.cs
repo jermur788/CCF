@@ -8,6 +8,7 @@ internal sealed class RackRelief
     readonly Vector3 corner;
     readonly int columns, rows;
     readonly float[] heights;
+    readonly byte[] roots;
     readonly List<float> across = new();
     readonly List<float> along = new();
     const int Steps = WoodlandFloor.StepsPerMetre;
@@ -18,6 +19,8 @@ internal sealed class RackRelief
         columns = Mathf.RoundToInt(ground.lossyScale.x * Steps);
         rows = Mathf.RoundToInt(ground.lossyScale.z * Steps);
         heights = new float[(columns + 1) * (rows + 1)];
+
+        roots = new byte[heights.Length];
 
         // The floor receives the delivered stems, not a surveyed rack plan.
         // Look only for uninterrupted openings through the whole stand.
@@ -38,7 +41,12 @@ internal sealed class RackRelief
             float z = corner.z + row / (float)Steps;
             float sway = relief.GetPixelBilinear(x / 20, z / 20).r - .46f;
             float clump = Mathf.PerlinNoise(31 + x * .58f, 53 + z * .58f) - .5f;
-            float rise = .032f + sway * .24f + clump * .17f;
+            // Old plough lines drift sideways and fade into one another.
+            // Vary both their spacing and strength along the length of the stand.
+            float drift = Mathf.PerlinNoise(12 + x * .11f, 77 + z * .093f) - .5f;
+            float ribbon = Mathf.Sin(1.86f * x + z * .17f + drift * 4.2f);
+            float rise = .035f + sway * .22f + clump * .19f + drift * .11f
+                + ribbon * (.054f + sway * .095f);
             float distance = Distance(x, z);
             float wheel = 1 - Mathf.SmoothStep(0, 1, Mathf.Abs(distance + .68f) / .49f);
             float rut = .006f + .06f * sway - wheel * (.048f + clump * .04f);
@@ -90,11 +98,31 @@ internal sealed class RackRelief
         for (int j = Mathf.Max(0, (int)z - radius); j <= Mathf.Min(rows, (int)z + radius); j++)
         for (int i = Mathf.Max(0, (int)x - radius); i <= Mathf.Min(columns, (int)x + radius); i++)
         {
-            float d = new Vector2(i - x, j - z).magnitude / Steps;
-            float rise = p.y + .012f + .069f * Mathf.SmoothStep(1, 0, d / (foot + .3f));
+            Vector2 offset = new Vector2(i - x, j - z) / Steps;
+            float d = offset.magnitude;
+            // Keep a guaranteed apron beneath the flare. Extend irregular
+            // buttresses beyond it without building a circular berm.
+            float lobe = Mathf.PerlinNoise(17 + p.x + offset.x * .91f, 83 + p.z + offset.y * .91f);
+            float rise = p.y + .016f + (.084f + .067f * lobe)
+                * Mathf.SmoothStep(1, 0, d / (foot + .72f * lobe));
             int k = Index(i, j);
+            roots[k] = System.Math.Max(roots[k], (byte)(255 * Mathf.SmoothStep(1, 0, d / (foot + .62f))));
             heights[k] = Mathf.Lerp(Mathf.Max(heights[k], rise), heights[k], Mathf.SmoothStep(0, 1, (d - foot) / .7f));
         }
+    }
+
+    public bool Contains(float x, float z) =>
+        x >= corner.x && z >= corner.z && x <= corner.x + columns / (float)Steps && z <= corner.z + rows / (float)Steps;
+
+    // Visual litter collects around roots, in low spots and on rack shoulders.
+    public float Shelter(float x, float z)
+    {
+        int col = Mathf.Clamp(Mathf.RoundToInt((x - corner.x) * Steps), 0, columns);
+        int row = Mathf.Clamp(Mathf.RoundToInt((z - corner.z) * Steps), 0, rows);
+        int k = Index(col, row);
+        float hollow = Mathf.SmoothStep(1, 0, (heights[k] + .05f) / .12f);
+        float shoulder = Mathf.SmoothStep(1, 0, Mathf.Abs(Distance(x, z) - .38f) / .68f);
+        return Mathf.Max(roots[k] / 255f, Mathf.Max(hollow * .76f, shoulder));
     }
 
     public float Height(float x, float z)

@@ -77,7 +77,8 @@ internal sealed class RackGround
         }
     }
 
-    // Try three cushions per five-metre cell, keeping the racks clear.
+    // Let cushions spread in small groups from sheltered sites. Keep the
+    // worn centre of each rack open, even when a group starts on its edge.
     void Moss(Rect area)
     {
         const int kind = (int)HabitatVisualClass.MossCarpet;
@@ -89,10 +90,20 @@ internal sealed class RackGround
             var p = new Vector3(area.xMin + (cell % columns + .5f + .42f * ScenarioHabitatVisuals.Jitter(cell, kind, plant, 0)) * metres, 0,
                                 area.yMin + (cell / columns + .5f + .42f * ScenarioHabitatVisuals.Jitter(cell, kind, plant, 1)) * metres);
             if (p.x > area.xMax - 1 || p.z > area.yMax - 1 || floor.Rack.Distance(p.x, p.z) < .3f) continue;
-            floor.PlaceMoss(new HabitatVegetationSite {
-                CellIndex = cell, Plant = plant, Kind = HabitatVisualClass.MossCarpet, Position = p,
-                Angle = ScenarioHabitatVisuals.Jitter(cell, kind, plant, 2) * Mathf.PI,
-                Size = 1.13f + .44f * ScenarioHabitatVisuals.Jitter(cell, kind, plant, 3) });
+            float shelter = floor.Rack.Shelter(p.x, p.z);
+            if (shelter < .32f && plant != 0) continue;
+            float angle = ScenarioHabitatVisuals.Jitter(cell, kind, plant, 2) * Mathf.PI;
+            float size = .94f + .38f * ScenarioHabitatVisuals.Jitter(cell, kind, plant, 3);
+            int count = shelter > .58f ? 3 : 1;
+            for (int i = 0; i < count; i++)
+            {
+                float turn = angle + i * 2.4f;
+                Vector3 centre = p + new Vector3(Mathf.Cos(turn), 0, Mathf.Sin(turn)) * (i * size * .31f);
+                if (!area.Contains(new Vector2(centre.x, centre.z)) || floor.Rack.Distance(centre.x, centre.z) < .1f) continue;
+                floor.PlaceMoss(new HabitatVegetationSite {
+                    CellIndex = cell, Plant = plant + i, Kind = HabitatVisualClass.MossCarpet, Position = centre,
+                    Angle = turn, Size = size * (1 - i * .23f) });
+            }
         }
     }
 

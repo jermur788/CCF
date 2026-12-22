@@ -56,7 +56,17 @@ internal static class RackStumps
             float width = dbh / (species == "Sitka" ? 30f : 34f);
             float variation = (WoodlandSpruce.Variation(id + "/cut") % 101) * .001f - .05f;
             float height = Mathf.Clamp(.65f + .35f * width + variation, .74f, 1.14f);
-            var position = new Vector3(x, ground.SurfaceHeight(x, z), z);
+            // The six stump models extend 7 cm below the pivot. Sink the
+            // downhill edge only where that skirt cannot cover the drop.
+            float seat = ground.SurfaceHeight(x, z);
+            float radius = (species == "Sitka" ? .26f : .39f) * width;
+            for (int i = 0; i < 12; i++)
+            {
+                float angle = i * Mathf.PI / 6;
+                float rim = ground.SurfaceHeight(x + radius * Mathf.Cos(angle), z + radius * Mathf.Sin(angle));
+                seat = Mathf.Min(seat, rim + .055f * height);
+            }
+            var position = new Vector3(x, seat, z);
             var stump = Object.Instantiate(prefab, position, Quaternion.Euler(0, yaw, 0), parent);
             stump.name = "Rack stump " + id;
             stump.transform.localScale = new Vector3(width, height, width);

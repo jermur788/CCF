@@ -60,7 +60,7 @@ Shader "CCF/Woodland/Forest Floor"
 
             // The grid carries signed track distance in metres. Blend two
             // differently oriented samplings of the four-metre needle bake.
-            void Litter(float2 p, float2 mask, bool rack, out SurfaceData surface)
+            void Litter(float2 p, float elevation, float2 mask, bool rack, out SurfaceData surface)
             {
                 half macro = SAMPLE_TEXTURE2D(_Relief, sampler_Relief, p / 20).r;
                 half detail = SAMPLE_TEXTURE2D(_Relief, sampler_Relief, p / 7.7).r;
@@ -72,9 +72,9 @@ Shader "CCF/Woodland/Forest Floor"
                 {
                     // Larger fragments of bark read through the finer needles.
                     // Offset the two bakes independently to avoid a regular seam.
-                    shift *= .16;
+                    shift *= .48;
                     a = p * .197 + shift;
-                    b = float2(-p.y, p.x) * .277 - shift;
+                    b = float2(-p.y, p.x) * .277 - shift + .17;
                     blend = smoothstep(.40h, .53h, macro * .47h + detail * .53h);
                 }
                 half3 first = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, a).rgb;
@@ -97,11 +97,14 @@ Shader "CCF/Woodland/Forest Floor"
                 if (rack)
                 {
                     half chips = (first.r - second.r) * 1.65h;
-                    half dampness = smoothstep(.32h, .66h, .74h - macro + detail * .4h);
+                    // Match the visible ridges and depressions. Break up the
+                    // contour with the relief bake and individual bits of litter.
+                    half low = 1 - smoothstep(-.048h, .115h, elevation + (detail - .46h) * .16h);
+                    half dampness = saturate(low * .78h + (.65h - macro) * .81h);
                     half humus = smoothstep(.32h, .84h, dampness + chips - detail * .32h);
                     half3 darkEarth = soil * half3(.39h, .38h, .35h);
-                    half3 dry = needles * half3(.98h, .91h, .84h);
-                    surface.albedo = lerp(dry, darkEarth, humus * .77h) * damp;
+                    half3 dry = needles * half3(1.34h, 1.10h, .86h);
+                    surface.albedo = lerp(dry, darkEarth, humus * .84h) * damp;
 
                     // Signed distance to the verge in metres. Let needles and
                     // small flecks of soil cross both sides of each impression.
@@ -113,8 +116,8 @@ Shader "CCF/Woodland/Forest Floor"
                     surface.albedo = lerp(surface.albedo, brash * (1 - .28h * rut), pressed);
                     compression = pressed * (.24h + .44h * rut);
                     surface.occlusion *= 1 - .21h * humus - .16h * rut;
-                    half mat = mask.y * .83h + (fringe - .46h) * .74h + (detail - macro) * .8h;
-                    half moss = max(mat, (dampness + fringe - 1.2h) * 1.46h);
+                    half mat = mask.y * .74h + (fringe - .46h) * .74h + (detail - macro) * .8h;
+                    half moss = max(mat, (dampness + fringe - 1.01h) * 1.42h);
                     mask.y = saturate(moss - pressed);
                 }
                 else
@@ -150,7 +153,7 @@ Shader "CCF/Woodland/Forest Floor"
                         Moss(input.positionWS.xz * 1.15, 1, surface);
                     input.normalWS *= IS_FRONT_VFACE(face, 1, -1);
                 #else
-                    Litter(input.positionWS.xz, float2(input.uv.x, cover.x), input.uv.y > .5, surface);
+                    Litter(input.positionWS.xz, input.positionWS.y, float2(input.uv.x, cover.x), input.uv.y > .5, surface);
                     surface.albedo *= 1 - .63h * cover.y * cover.y;
                     surface.occlusion *= 1 - .2h * cover.y;
                 #endif
