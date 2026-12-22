@@ -1,10 +1,11 @@
-# Shared Terrain Elevation Grid Foundation — Part 1 handoff (Repair 1)
+# Shared Terrain Elevation Grid Foundation — Part 1 handoff (Repair 2)
 
 Branch `feat/core-terrain-elevation-grid-v1-20261222`, based on `integration/2d-sim` at
 `85037cb5ee51a8d8baba12e17c27389ad06a5d62`. Pure .NET 8, no packages. Local commits only; not pushed or merged.
 
 Repair 1 answers the independent review (NEEDS CHANGES, findings R1–R8, notes N1–N2). What changed and how each fix
-is proven is in [Repair 1](#repair-1); the rest of this document describes the module as it now stands.
+is proven is in [Repair 1](#repair-1). The second independent review confirmed those fixes and found R9, R10 and N3,
+which are answered in [Repair 2](#repair-2). The rest of this document describes the module as it now stands.
 
 ## What was built
 
@@ -39,10 +40,12 @@ compiles only `src/Core/Terrain/**` and uses the same no-package runner style as
   `X = OriginX + col × CellSizeM`, `Z = OriginZ + row × CellSizeM` (exactly what `NodeX`/`NodeZ` return). Storage is
   row-major, **row 0 = south**. A grid of `Cols × Rows` nodes has `(Cols−1) × (Rows−1)` cells.
 - **Cell size:** default 2.5 m, allowed 0.5–25 m. 2–2048 nodes per axis.
-- **Coverage rule:** a stand `W × L` gets `ceil(W / cell) + 1` × `ceil(L / cell) + 1` nodes, so the last node is on or
-  beyond the stand edge. If the size is not a multiple of the cell size, the last cell overhangs by less than one cell
-  and is never trimmed. A 1e-9-cell tolerance stops rounding (for example 30 / 2.5 = 12.000000000000002) from adding a
-  whole extra cell.
+- **Coverage rule (Repair 2, R10):** each axis gets the fewest cells `n` for which `n × cell >= size` in double
+  precision, plus one node. The last node is therefore on or beyond the stand edge, and `IsInsideBounds(origin + size)`
+  is true on both axes at any origin. Sizes that divide exactly keep exactly that many cells (80 m at 2.5 m: 32 cells,
+  33 nodes). Otherwise the last cell overhangs and is never trimmed. Some decimal sizes look like whole multiples but
+  are not in double precision: 3 × 4.1 is 12.299999999999999, just short of 12.3. Those get one more cell, so they
+  overhang by about a whole cell.
 - **Locating a point:** the cell and the fraction across it are measured against the node positions themselves
   (`NodeX`/`NodeZ`), not by dividing `(x − origin) / cell`. At real map coordinates (Irish Grid, or up to the 1e8 m
   origin limit) the division is rounded, and a query at a node's own coordinates used to land a hair inside the next
@@ -120,7 +123,7 @@ Bumps are generated first and then have their own best-fit plane removed, so the
 **Resolution (Repair 1, R7).** A preset refuses a stand size and cell size that are too coarse to show its shape. It
 throws `ArgumentOutOfRangeException` with `ParamName == "cellSizeM"`. It never returns a grid that has lost the shape,
 and it never changes the caller's cell size. The message gives the largest cell size that works for that stand, or
-says that no cell size in the allowed 0.5–25 m range works. Rules (1e-9 relative tolerance):
+says that no cell size in the allowed 0.5–25 m range works. The rules are exact, with no tolerance (Repair 2):
 
 | Preset | Rule | Largest cell size |
 |---|---|---|
@@ -131,7 +134,7 @@ says that no cell size in the allowed 0.5–25 m range works. Rules (1e-9 relati
 | Flat, plain planes | none | any |
 
 The advised size is also checked against the 2048-node limit on both axes. If even that size needs too many nodes, the
-message says no cell size works, because a smaller cell only adds nodes. The default 2.5 m cell size meets every
+message says no cell size works, because a smaller cell never needs fewer nodes. The default 2.5 m cell size meets every
 rule for any stand at least 10 m wide. This is stricter than before: for example, the default GentleSlope (with
 micro-undulation) at 11 m cells, which the review exercised, is now refused with advice to use 3.75 m or no bumps.
 
@@ -179,7 +182,11 @@ generation but does not alter any generated sample. The wavelength constants tha
 - Every bad input returns structured `TerrainImportIssue`s (code, message, 1-based line where known). Covered cases:
   malformed, duplicate, missing or unknown headers, overflowing counts, too few or too many values, non-numeric or
   non-finite values (any NaN/Infinity spelling), elevations beyond ±20 km, cell size out of range, origin out of range,
-  read failures, and 4,000 seeded random corruptions of a valid file. Parsing always uses the invariant culture.
+  read failures, and 4,000 seeded random corruptions of a valid file. The decimal point is always `.`, whatever the
+  machine's culture.
+- **Numbers are read from their complete original text (Repair 2, R9),** in headers, NODATA and samples alike, through
+  one function. Shortening to 40 characters happens only when a message quotes the input. The length of a number is
+  limited only by the 32 MiB input cap. The .asc and JSON readers now use the same framework number parser.
 
 ## JSON interchange
 
@@ -224,8 +231,10 @@ and negative levels work the same way.
 - **Refusals** (`ArgumentOutOfRangeException`, before any lines are built): interval < 0.01 m or non-finite, more than
   2000 levels with nodes on both sides, or more than 4,000,000 crossings (`MaxCrossings`). Output never holds more
   than twice that many points, and usually about the same number. Flat or level grids return an empty list.
-- **Speed (N1).** Extraction now takes time proportional to the number of segments. ±0.5 checkerboards at interval 1
-  on the cloud machine, median of three runs:
+- **Cost (N1, wording corrected for N3).** Every call scans all N grid nodes and cells, even when nothing is drawn. The
+  S segments found then cost O(S log S), because each level's segments and points are sorted to fix the output order.
+  The old quadratic line-against-line comparison is gone. ±0.5 checkerboards at interval 1 on the cloud machine, median
+  of three runs (Repair 1 measurements):
 
   | Size | Lines | Before | After |
   |---|---|---|---|
@@ -281,20 +290,72 @@ lines, authors, committers, dates and trees are unchanged:
 
 The local review branch still points at the old commits; it was not touched.
 
+## Repair 2
+
+| Finding | Cause | Fix | Regression test (failed before, passes now) |
+|---|---|---|---|
+| R9 long header numbers refused | The header stored the shortened, message-safe copy of each value and parsed that | The header stores where the value is in the input. Numbers are parsed from the full token, and only messages use the short copy | "R9 every .asc header number…": the reviewer's two cases, then every header and NODATA at token lengths 38–100,000, plus digits, exponents and garbage after the old cutoff |
+| R9 relative, found in this round: extreme exponents silently misread | .NET 8 `double.TryParse` replaces an exponent above about 1000 with 9999. A 3 followed by 10,000 zeros and `e-10000` was imported as 30, and `0.` + 10,000 zeros + `3e10001` as 0.03 | `Utf8Parser`, which the JSON reader already used | "R9 relatives…" |
+| R9 relative: NUL bytes after a sample accepted | The same method ignores trailing NUL bytes, so `9\0` was read as 9 | The whole token must be used. Counts must be digits only | "R9 relatives…" |
+| R10 stand edge outside the grid | `ceil(size / cell − 1e-9)` could drop a real remainder, and the last node `n × cell` can round to just below the size | The division is only a first guess. The product that places the last node decides, and one more cell is added when it falls short. Spacing, node positions and `IsInsideBounds` are unchanged | "R10 … CreateFlat at many origins", "R10 … every preset" |
+| R10 relative: "no cell size works" could be untrue | The resolution rules had a 1e-9 tolerance that the advice text did not know about: a 1.9999999999 m wide valley was told that nothing works, but 0.5 m was accepted | Tolerance removed. Every limit is a size divided by 4, which double precision does exactly, so the tolerance served no purpose | "R10 at the 2048-node limit…" |
+| N3 contour cost overstated | Wording | Corrected in `TerrainContours` and above | — |
+
+**Why no origin parameter is needed.** The rule compares `n × cell` with the size. Adding the same origin to both sides
+and rounding cannot reverse that order, so covering the size covers `origin + size` at every origin.
+
+**The 2048-node limit.** A stand that would need a 2049th node because of rounding is refused with the usual "needs
+more than 2048 nodes" message, never returned one step short. For example 2047 cells of 0.7 m cover 1432.8999999999999 m,
+so a stand of 1432.9 m is refused at 0.7 m. Preset advice uses the same rule, so an advised size always works.
+
+**No golden hash changed.** All pinned hashes use sizes that divide exactly (120 × 80 m at 2.5 m), which keep their node
+counts. Content does change for the sizes R10 is about: a stand such as 12.3 m at 4.1 m now has one more column or row.
+
+**Proof that the new tests failed before.** The same `RegressionTests.cs` was compiled against the module as it was at
+`6ba60c5cc2df8cb038a278468e80276e7ffb9fec`: 56/61 passed, and exactly the five new tests failed, each on the case named
+above. Against the repaired module 61/61 pass.
+
+**Mutation proofs (repaired code).** Each mutation was applied to a scratch copy on the cloud machine, built and run:
+
+| Mutation | Caught by |
+|---|---|
+| Extra cell not added when the last node falls short | R10 CreateFlat |
+| One cell always added | G-01, G-02, G-03, D-02 (golden), D-06, D-08, S-03, R10 (3) |
+| Node limit off by one | G-02, D-08, R10 limit |
+| `IsInsideBounds` loosened by 1e-9 m | G-06, R10 (3) |
+| 1e-9 resolution tolerance restored | R10 limit |
+| Header value cut to 40 characters before parsing | R9 (2) |
+| `double.TryParse` restored | R9 (2) |
+| Number accepted when only part of the token is used | A-09, A-10, R9 (2) |
+| Digits-only test on counts removed | R9 relatives |
+
+**Relatives looked for (cloud machine, disposable probes).**
+
+- *Text to number:* 60,000 random decimals up to 1,200 digits, including exact midpoints between two doubles, checked
+  against exact integer arithmetic through .asc samples, .asc headers, JSON elevations and JSON origins: 0 wrong (before
+  the repair: headers over 40 characters refused). The new and old number parsers were also compared on 5.4 million short
+  spellings. They differ only for NUL bytes and trailing spaces, and spaces never reach the parser.
+- *Limits:* cell size, origin, elevation and NODATA were tried exactly at each limit and one floating-point step either
+  side, through `Create`, `CreateFlat`, .asc and JSON. All agree.
+- *Agreement:* 4,000 random grids with decimal cell sizes and coordinates, some near ±1e8 m, read as corner, centre and
+  recentred .asc and as JSON (43 million checks). Bounds, node positions, queries, snapshot and contours agreed. The
+  one difference is described under remaining limits (contours of a recentred copy).
+
 ## Tests and gates
 
 | Gate | Machine | Result |
 |---|---|---|
-| Terrain suite build, Release, `-m:2 -nodeReuse:false` | cloud, SDK 8.0.133 | 0 warnings, 0 errors |
-| Terrain suite `tests/Core/Terrain` | cloud | **56/56 passed**, 8 suites, about 2–4 s |
-| Regression file against the pre-repair source | cloud | 0/7 (each fails on the reviewer's case) |
-| Random probe: 960 grids at four origins incl. 1e8 m, 2.6 M lines | cloud | 0 off-level points, repeated points or duplicate segments; 25,200 node queries exact |
-| `dotnet build src/Core/SitkaP1.Core.csproj -c Release` | laptop (needs `.p0ref`) | run once on the final commit; see the repair receipt |
-| `tests/Core.Tests` (538 before repair) | laptop (needs `.p0ref`) | run once on the final commit; see the repair receipt |
+| Terrain suite build, Release, `-nodeReuse:false -p:UseSharedCompilation=false` | cloud, SDK 8.0.133 | 0 warnings, 0 errors |
+| Terrain suite `tests/Core/Terrain` | cloud | **61/61 passed**, 8 suites, about 3 s |
+| Regression file against the source before Repair 1 | cloud | R1–R7: 0/7 (Repair 1 run) |
+| Regression file against the source before Repair 2 | cloud | the 7 older checks pass, the 5 new ones fail |
+| Random probe: 960 grids at four origins incl. 1e8 m, 2.6 M lines (Repair 1) | cloud | 0 off-level points, repeated points or duplicate segments; 25,200 node queries exact |
+| `dotnet build src/Core/SitkaP1.Core.csproj -c Release` | laptop (needs `.p0ref`) | run once on the final commit; see the Repair 2 receipt |
+| `tests/Core.Tests` (538 expected) | laptop (needs `.p0ref`) | run once on the final commit; see the Repair 2 receipt |
 
 The laptop gates need the git-ignored `.p0ref` reference, which exists only on the laptop. The owner asked for them to run exactly once, on the final commit, so their results cannot appear in that same commit. Nothing outside `src/Core/Terrain` and `tests/Core/Terrain` changed, and H-03 still proves no other source refers to the module.
 
-Terrain suites: grid 9, generator 9, asc 11, dto 3, contours 10, snapshot 3, hygiene 4, regression 7. The runner exits
+Terrain suites: grid 9, generator 9, asc 11, dto 3, contours 10, snapshot 3, hygiene 4, regression 12. The runner exits
 non-zero on any failure, and also when zero checks ran (exit 2). Earlier mutation proofs (row order, aspect sign,
 NODATA refusal, saddle rule, −0.0) are unaffected by the repair.
 
@@ -329,6 +390,17 @@ The terrain test project needs no `.p0ref`. Building Core and Core.Tests still n
   lower than its edges (tested), but the valley line is not exactly at the stand's centre.
 - At the extreme origin limit (1e8 m) coordinates resolve to about 1.5e-8 m, so contour points are on their level only
   to about that precision times the slope.
+- **Contours of a recentred copy.** When a height is almost, but not exactly, on a level (0.3 against 3 × 0.1), the
+  crossing is extremely close to a node. At national coordinates it can be too close to tell apart and becomes the node.
+  At a (0, 0) origin it stays a separate point. The two copies can then differ by a point or a very short line. Each
+  is correct for its own coordinates, and with heights clear of the levels the two were identical in every case tried.
+- **Overhang.** A decimal size that rounds short (12.3 m at 4.1 m) overhangs the stand by about one whole cell, and the
+  valley line of such a grid sits up to half a cell from the stand's centre.
+- **Counts must be plain digits.** `NCOLS 2.0` or `+2` is refused, in keeping with a strict reader.
+- **NODATA must match exactly.** A file whose header and samples round the NODATA value differently (some exporters do
+  this with −3.4e38) is refused as an elevation out of range. It is never imported as ground.
+- JSON issue messages quote an unknown member name in full, so a hostile file can produce a long message (bounded by the
+  32 MiB cap).
 - No cross-platform hash comparison, browser or Unity run.
 
 ## Open questions
