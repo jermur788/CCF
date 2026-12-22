@@ -1,0 +1,596 @@
+// Scenario 1 save continuity across simulated 2D ↔ 3D walks (S1 test cleanup and save continuity, 2026-12-22).
+//
+// Real parts: the Release UI server (started by the launcher's own Children.StartServerAsync through LauncherHost), the
+// /multi page in headless Chromium, the launcher's Preferences.Bootstrap / Preferences.Store and RackWalk.Parse routing for
+// every page message, Children.WalkAsync for every walk (hide, scripted player process, registration release on exit) and
+// the Unity bridge HTTP contract (lock, rack-snapshot, proposals, unlock). Simulated parts: the Windows WebView2 shell (a
+// fresh private browser context per opened view, as ManagementView uses IsInPrivateModeEnabled) and Unity itself (this
+// driver calls the bridge routes the 3D player calls, and a small script stands in for CCF.exe).
+//
+// Flow: Scenario 1 opening walk → Rack 1 map half → Save before the walk → live-marking 3D walk → Draft Return Receipt →
+// Save → Rack 2 by Extend → Save → reopen the view on the same server (Reload) → Continue → stop the server, start a fresh
+// one on the same data folder (Fresh Session) → Load → Continue → cancelled and expired walk leases → approve and execute →
+// the tutorial advances. Checks Rack 1 and Rack 2 draft marks and the Scenario 1 tutorial progression at every hop, no
+// phantom unsaved resume, and that cancelled and expired leases keep every save slot and the authoritative state.
+//
+// Run from the lab after the Release UI build and the LauncherHost build:
+//   dotnet build src/Ui/SitkaP1.Ui.csproj -c Release
+//   dotnet build tests/s1-save-continuity/LauncherHost/LauncherHost.csproj -c Release
+//   PLAYWRIGHT_MODULE=<path to a playwright package> node tests/s1-save-continuity/drive-save-continuity.mjs <output dir>
+// CCF_CONTINUITY_MUTANT=<name> deliberately breaks one preserved/unchanged condition; the run must then fail at the matching
+// check (see MUTANTS). Linux only.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile, chmod, appendFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
+import { chromiumLaunchArgs, defaultChromiumExecutable, DEFAULT_DOTNET, LAB_ROOT } from '../shared/chromium-boot.mjs';
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const PROTECTED_PORTS = ['34567', '33767', '43649', '46593'];
+const HOST_DLL = join(LAB_ROOT, 'tests/s1-save-continuity/LauncherHost/bin/Release/net8.0/s1-continuity-launcher-host.dll');
+const UI_OUT = join(LAB_ROOT, 'src/Ui/bin/Release/net8.0');
+const LEASE_SECONDS = 60;
+// Each mutant breaks exactly one preserved/unchanged condition. The run must fail with the named check.
+export const MUTANTS = Object.freeze({
+  'reload-state': 'reload keeps the authoritative draft',
+  'phantom-unsaved': 'fresh session: no phantom unsaved resume',
+  'progress-file': 'fresh session keeps the tutorial progression',
+  'wrong-slot': 'load restores the Rack 1 and Rack 2 draft marks',
+  'cancel-slot-bytes': 'cancelled lease keeps every save slot',
+  'cancel-state': 'cancelled lease keeps the authoritative state',
+  'expired-state': 'expired lease keeps the authoritative state',
+  'expired-slot-bytes': 'expired lease keeps every save slot',
+});
+const MUTANT = process.env.CCF_CONTINUITY_MUTANT || '';
+if (MUTANT) assert.ok(Object.hasOwn(MUTANTS, MUTANT), 'unknown mutant ' + MUTANT);
+const mutant = name => MUTANT === name;
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const redact = text => String(text).replace(/\/s\/[0-9a-f]{64}\//g, '/s/<capability>/').replace(/127\.0\.0\.1:\d+/g, '127.0.0.1:<port>');
+
+// ---- launcher host (JSON lines) ----------------------------------------------------------------------------------------
+async function startHost(install, data) {
+  const child = spawn(DEFAULT_DOTNET, [HOST_DLL, install, data], { cwd: data, stdio: ['pipe', 'pipe', 'pipe'] });
+  let stderr = '';
+  child.stderr.on('data', d => { stderr += d; });
+  const waiting = new Map();
+  const events = [];
+  const eventWaiters = [];
+  let next = 1;
+  createInterface({ input: child.stdout }).on('line', line => {
+    const message = JSON.parse(line);
+    if (message.event) {
+      events.push(message);
+      for (const w of eventWaiters.splice(0)) w();
+      return;
+    }
+    const resolve = waiting.get(message.id);
+    waiting.delete(message.id);
+    resolve?.(message);
+  });
+  const exited = new Promise(resolve => child.once('exit', code => resolve(code)));
+  function request(op, fields = {}) {
+    const id = next++;
+    const reply = new Promise(resolve => waiting.set(id, resolve));
+    child.stdin.write(JSON.stringify({ id, op, ...fields }) + '\n');
+    return reply;
+  }
+  async function event(name, from = 0, timeout = 20000) {
+    const deadline = Date.now() + timeout;
+    for (;;) {
+      const found = events.slice(from).find(e => e.event === name);
+      if (found) return found;
+      assert.ok(Date.now() < deadline, 'launcher event ' + name);
+      await Promise.race([new Promise(resolve => eventWaiters.push(resolve)), sleep(200)]);
+    }
+  }
+  async function close() {
+    if (child.exitCode !== null) return child.exitCode;
+    await request('close');
+    child.stdin.end();
+    const code = await Promise.race([exited, sleep(15000).then(() => null)]);
+    if (code === null) { child.kill('SIGKILL'); await exited; }
+    assert.equal(stderr.trim(), '', 'launcher host stderr: ' + redact(stderr).slice(0, 300));
+    return code;
+  }
+  return { request, event, events, close, pid: child.pid };
+}
+
+// ---- disposable install + data folders -----------------------------------------------------------------------------------
+const PLAYER = `#!/usr/bin/env python3
+import json, os, sys, time
+# Stand-in for CCF.exe: record our arguments, then wait for the driver to say how to exit.
+with open('walk.tmp', 'w') as f: json.dump({'pid': os.getpid(), 'args': sys.argv[1:]}, f)
+os.replace('walk.tmp', 'walk')
+while not os.path.exists('finish'): time.sleep(.02)
+code = int(open('finish').read() or '0')
+os.remove('finish')
+os.remove('walk')
+sys.exit(code)
+`;
+async function prepareInstall(root) {
+  const install = join(root, 'install');
+  const data = join(root, 'data');
+  await mkdir(join(install, 'Server', 'fixtures'), { recursive: true });
+  await mkdir(join(install, 'UnityPlayer'), { recursive: true });
+  await mkdir(data, { recursive: true });
+  for (const name of await readdir(UI_OUT)) {
+    if ((await stat(join(UI_OUT, name))).isFile()) await cp(join(UI_OUT, name), join(install, 'Server', name));
+  }
+  await cp(join(LAB_ROOT, 'fixtures', 'derived'), join(install, 'Server', 'fixtures', 'derived'), { recursive: true });
+  await writeFile(join(install, 'UnityPlayer', 'CCF.exe'), PLAYER);
+  await chmod(join(install, 'UnityPlayer', 'CCF.exe'), 0o755);
+  return { install, data };
+}
+
+async function slotHashes(data) {
+  const dir = join(data, 'ccf-multi-2d-saves');
+  const out = {};
+  async function walk(path) {
+    for (const entry of await readdir(path, { withFileTypes: true })) {
+      const full = join(path, entry.name);
+      if (entry.isDirectory()) await walk(full);
+      else out[full.slice(dir.length + 1)] = createHash('sha256').update(await readFile(full)).digest('hex');
+    }
+  }
+  if (existsSync(dir)) await walk(dir);
+  return out;
+}
+
+// ---- the run ---------------------------------------------------------------------------------------------------------------
+export async function run(output, width = 1280, height = 720) {
+  const root = await mkdtemp(join(tmpdir(), 'ccf-s1-continuity-'));
+  const { install, data } = await prepareInstall(root);
+  const host = await startHost(install, data);
+  let browser = null;
+  const errors = [];
+  const counts = { checks: 0 };
+  const check = (ok, label) => { assert.ok(ok, label); counts.checks++; console.log('ok', counts.checks, label); };
+  const same = (actual, expected, label) => { assert.deepEqual(actual, expected, label); counts.checks++; console.log('ok', counts.checks, label); };
+  let address = null;
+  let context = null;
+  let page = null;
+  const walkMessages = [];
+  const preferenceReplies = [];
+
+  async function startServer(label) {
+    const started = await host.request('start');
+    assert.ok(started.ok, label + ' server start: ' + started.error);
+    assert.ok(!PROTECTED_PORTS.includes(new URL(started.root).port));
+    address = started;
+    console.log(label, 'server started by Children.StartServerAsync');
+  }
+  async function stopServer() {
+    const stopped = await host.request('stop');
+    assert.ok(stopped.ok);
+    address = null;
+  }
+  // A fresh private view, as ManagementView opens one: the shell's postMessage, then the launcher's own bootstrap script.
+  async function openView(label) {
+    if (context) await context.close();
+    const { script } = await host.request('bootstrap');
+    context = await browser.newContext({ viewport: { width, height } });
+    await context.exposeBinding('__ccfHostMessage', async ({ frame }, json) => {
+      const reply = await host.request('message', { source: frame.url(), json });
+      if (reply.kind === 'Walk') walkMessages.push({ json: JSON.parse(json), arguments: reply.arguments });
+      if (reply.kind === 'Preferences') preferenceReplies.push(reply.stored);
+      return reply.kind;
+    });
+    await context.addInitScript(() => {
+      window.chrome = window.chrome || {};
+      window.chrome.webview = { postMessage: value => { window.__ccfHostMessage(JSON.stringify(value)); } };
+    });
+    await context.addInitScript(script);
+    page = await context.newPage();
+    page.setDefaultTimeout(45000);
+    page.on('response', r => { if (r.status() >= 400) errors.push(label + ' HTTP ' + r.status() + ' ' + redact(r.url())); });
+    page.on('pageerror', e => errors.push(label + ' page ' + e.message));
+    page.on('console', m => {
+      if (m.type() === 'error' || /WebGL.*(INVALID_|CONTEXT_LOST|error)/i.test(m.text())) errors.push(label + ' console ' + m.text());
+    });
+    await page.goto(address.page);
+    console.log(label, 'view opened with the launcher bootstrap');
+  }
+  const shot = name => page.screenshot({ path: join(output, width + '-' + name + '.png') });
+  const click = selector => page.locator(selector).click();
+
+  async function api(path, body, expectStatus = 200) {
+    const response = await fetch(new URL(path, address.root + 'api/unity-bridge/'), body === undefined ? {} : {
+      method: 'POST', headers: { Origin: new URL(address.root).origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const json = await response.json();
+    assert.equal(response.status, expectStatus, path + ' ' + (json.error?.code || json.refusal?.code || ''));
+    return json;
+  }
+  const viewPayload = () => api('../multi/view');
+  const view = async () => (await viewPayload()).view;
+  // The authoritative draft: every mark and order, per rack, in a stable order.
+  async function draftOf() {
+    const v = await view();
+    return {
+      sessionYear: v.source.ecologicalYear, workRevision: v.source.workRevision, approved: v.approved,
+      racks: v.areas.map(a => ({ areaId: a.areaId, crop: [...a.cropTreeIds].sort(), habitat: [...a.habitatTreeIds].sort() })),
+      pending: v.pending.map(o => [o.areaId, o.treeId, o.kind]).sort((x, y) => (x.join() < y.join() ? -1 : 1)),
+    };
+  }
+  // Mutants only: one ordinary server-side mark outside the page, on a free living tree of the given rack.
+  async function serverHabitat(rack) {
+    const v = await view();
+    const area = v.areas[rack];
+    const tree = (area.trees || []).find(t => t.isLiving && !area.cropTreeIds.includes(t.treeId) &&
+      !area.habitatTreeIds.includes(t.treeId) && !v.pending.some(o => o.treeId === t.treeId));
+    assert.ok(tree, 'a free tree for the mutant mark');
+    await api('../multi/habitat/mark', { fence: { sessionId: v.sessionId, source: v.source, planStateRevision: v.planStateRevision },
+      areaId: area.areaId, treeId: tree.treeId });
+  }
+  const tutorialProgress = async () => {
+    const { values } = await host.request('preferences');
+    return values['ccf.multi.tutorial.v1'] ? JSON.parse(values['ccf.multi.tutorial.v1']) : null;
+  };
+  // What the page itself reads: the launcher bootstrap writes the stored progress into this fresh private origin.
+  const pageProgress = async () => JSON.parse(await page.evaluate(() => window.localStorage.getItem('ccf.multi.tutorial.v1')));
+  const stageOne = progress => progress?.lessons?.['01-reading-releasing'] ?? null;
+  async function step(id) {
+    await page.locator('[data-tutorial-step-id="' + id + '"]').waitFor();
+    console.log('step', id);
+  }
+  async function loadHelpers() {
+    await page.evaluate(async () => {
+      window.store = await import('./multi/store.js');
+      window.diag = (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics;
+    });
+  }
+  const idle = () => page.waitForFunction(() => !window.store.state.busy && !window.store.state.batch);
+
+  async function throughIntroToMenu() {
+    await page.locator('#intro-progress, #start-menu:not([hidden])').first().waitFor();
+    if (await page.locator('#intro-progress').isVisible().catch(() => false)) {
+      for (let n = 0; n <= 3; n++) {
+        const current = page.locator('[data-intro-page="' + n + '"]');
+        await current.waitFor();
+        if (n === 3) await current.locator('[data-intro-begin]').click();
+        else await current.locator('[data-intro-next]').click();
+      }
+    }
+    await page.locator('#start-menu').waitFor();
+  }
+
+  // Unity's side of one walk: the launcher has started the scripted player; this acquires the lease and reads the rack.
+  async function unityWalk(fromEvent) {
+    await host.event('hide', fromEvent);
+    for (let i = 0; i < 250 && !existsSync(join(data, 'walk')); i++) await sleep(20);
+    const player = JSON.parse(await readFile(join(data, 'walk'), 'utf8'));
+    const { leaseId } = await api('lock', {});
+    const snapshot = await api('rack-snapshot?rack=' + Number(player.args.find(a => a.startsWith('--ccf-bridge-rack=')).split('=')[1]));
+    let fence = snapshot.fence;
+    async function propose(treeId, mark, rivalOf) {
+      const result = await api('proposals', { leaseId, walkId: snapshot.walk.walkId, requestId: crypto.randomUUID(), fence,
+        proposals: [{ treeId, mark, rivalOf }] });
+      assert.equal(result.accepted, 1, result.results?.[0]?.reason);
+      fence = result.fence;
+      return result.progress;
+    }
+    async function exitPlayer(code) {
+      await writeFile(join(data, 'finish'), String(code));
+    }
+    return { player, leaseId, snapshot, propose, exitPlayer, fence: () => fence };
+  }
+  // After a lost lease, both kinds of late 3D request are refused and change nothing: one naming its walk gets WalkChanged,
+  // one with only the old lease gets UnityBridgeLeaseInvalid (MultiApi.UnityBridge.Live.cs LiveProposalGateLocked).
+  async function staleRefused(unity, label) {
+    const target = unity.snapshot.trees.find(free).treeId;
+    const named = await api('proposals', { leaseId: unity.leaseId, walkId: unity.snapshot.walk.walkId, requestId: crypto.randomUUID(),
+      fence: unity.fence(), proposals: [{ treeId: target, mark: 'CropTree' }] }, 409);
+    same(named.error?.code, 'WalkChanged', label + ': a late request naming the old walk is refused');
+    const bare = await api('proposals', { leaseId: unity.leaseId, fence: unity.fence(), proposals: [{ treeId: target, mark: 'CropTree' }] }, 409);
+    same(bare.error?.code, 'UnityBridgeLeaseInvalid', label + ': a late request with only the old lease is refused');
+  }
+  async function walkFinished(fromEvent, expected) {
+    const result = await host.event('walk', fromEvent);
+    same(result.result, expected, 'launcher walk result ' + expected);
+    await host.event('restore', fromEvent);
+  }
+
+  async function saveSlot(slot) {
+    await click('#menu-open');
+    await page.locator('#start-menu').waitFor();
+    await click('#saves-open');
+    await page.locator('#saves-dialog').waitFor();
+    await page.locator('#save-slot').fill(slot);
+    await click('#save-do');
+    await page.locator('#saves-status.ok').filter({ hasText: 'Saved "' + slot + '"' }).waitFor();
+    check(await page.evaluate(() => window.store.state.hasUnsavedProgress) === false, 'save ' + slot + ' clears unsaved progress');
+    await click('#saves-close');
+    await click('#start-resume');
+    await page.locator('#start-menu').waitFor({ state: 'hidden' });
+  }
+
+  const free = t => !t.inBuffer && t.isLiving && !t.cropTree && !t.habitatTree && !t.pendingFell;
+  try {
+    // Chromium needs a short TMPDIR for its sockets: run this driver with TMPDIR unset or short (for example /tmp).
+    browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), args: chromiumLaunchArgs(width, height) });
+    // ---- Session A: Scenario 1 opening walk, Rack 1 map half, Save before the walk ------------------------------------------
+    await startServer('A');
+    await openView('A1');
+    await throughIntroToMenu();
+    await shot('a1-menu');
+    await click('#start-guided');
+    let mark = host.events.length;
+    {
+      const unity = await unityWalk(mark);
+      same(walkMessages.at(-1).json.tutorialStage, 'pocket', 'opening walk is the pocket stage');
+      check(walkMessages.at(-1).arguments.includes('--ccf-tutorial-stage=pocket') &&
+        !walkMessages.at(-1).arguments.includes('--observe-only'), 'launcher arguments allow live marking');
+      await unity.propose('MA-A-0099', 'CropTree');
+      await unity.propose('MA-A-0093', 'PendingFell', 'MA-A-0099');
+      same((await unity.propose('MA-A-0122', 'HabitatTree')).complete, true, 'pocket objective complete');
+      await api('unlock', { leaseId: unity.leaseId });
+      await unity.exitPlayer(0);
+      await walkFinished(mark, 'Returned');
+    }
+    await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+    check(/3 marks staged/.test(await page.locator('#walk-result').textContent()), 'pocket Draft Return Receipt');
+    await click('#walk-dismiss');
+    await page.locator('#opening-veil').waitFor({ state: 'hidden' });
+    await step('stand-metrics');
+    await click('#tutorial-continue');
+    await step('rack1-framework');
+    await page.locator('#view25d-host canvas').waitFor();
+    await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 60000 });
+    await loadHelpers();
+    if (!await page.locator('#overlays-panel').isVisible()) await click('#overlays-toggle');
+    await click('#cand-crop-toggle');
+    await page.waitForFunction(() => window.diag().management.candidates.crop.length > 0);
+    if (await page.locator('#overlays-panel').isVisible()) await click('#overlays-toggle');
+    await click('#view25d-overhead');
+    for (let i = 0; i < 3; i++) {
+      const snap = await api('rack-snapshot?rack=0');
+      const crop = snap.trees.find(t => free(t) && t.candidate.crop && t.zM >= 20);
+      assert.ok(crop, 'a map-half candidate');
+      await page.locator('#quick-id').fill('R1-' + Number(crop.treeId.slice(-4)));
+      await page.locator('#quick-id').press('Enter');
+      await page.waitForFunction(id => window.store.selectedId() === id && !window.store.state.busy, crop.treeId);
+      await click('#crop-button');
+      await page.waitForFunction(id => window.store.state.view.areas[0].cropTreeIds.includes(id) &&
+        window.store.currentReport()?.targetTreeId === id && !window.store.state.busy, crop.treeId);
+      const total = (await view()).pending.length + 1;
+      await page.locator('.comp-rows input[data-draft]:enabled:not(:checked)').first().click();
+      await click('#add-button');
+      await page.waitForFunction(n => window.store.state.view.pending.length === n, total);
+      await idle();
+    }
+    await step('walk-mark');
+    await saveSlot('s1-before-walk');
+    const beforeWalk = await draftOf();
+    same([beforeWalk.racks[0].crop.length, beforeWalk.pending.length, beforeWalk.racks[0].habitat.length], [4, 4, 1],
+      'saved before the walk: 4 Crop Trees, 4 rivals, R1-122 protected');
+
+    // ---- the live-marking walk, Draft Return Receipt, Save, Rack 2 by Extend, Save ------------------------------------------
+    mark = host.events.length;
+    await click('#walk-rack');
+    {
+      const unity = await unityWalk(mark);
+      same(walkMessages.at(-1).json.tutorialStage, 'replicate', 'second walk is the replicate stage');
+      same(unity.snapshot.objective.targets, { CropTree: 4, PendingFell: 4 }, 'replicate objective');
+      for (let i = 0; i < 4; i++) {
+        const snap = await api('rack-snapshot?rack=0');
+        const crop = snap.trees.find(t => free(t) && t.candidate.crop && t.zM < 20);
+        assert.ok(crop, 'a walk-half candidate');
+        await unity.propose(crop.treeId, 'CropTree');
+        const retained = await api('rack-snapshot?rack=0');
+        const rival = retained.rivalsOf[crop.treeId].find(r => retained.trees.some(t => t.treeId === r.treeId && free(t)));
+        assert.ok(rival, 'a free ranked rival');
+        await unity.propose(rival.treeId, 'PendingFell', crop.treeId);
+      }
+      await api('unlock', { leaseId: unity.leaseId });
+      await unity.exitPlayer(0);
+      await walkFinished(mark, 'Returned');
+    }
+    await step('draft-review');
+    await page.locator('#walk-banner').waitFor();
+    const receipt = await page.locator('#walk-result').textContent();
+    check(receipt.startsWith('3D Draft Return Receipt') &&
+      /8 marks staged.*Crop Trees: 4 · Habitat Trees: 0 · Pending Fell proposals: 4.*Nothing was automatically approved or felled/s.test(receipt),
+      '3D Draft Return Receipt after live marking');
+    await shot('a1-receipt');
+    await click('#walk-dismiss');
+    await saveSlot('s1-draft-receipt');
+    const afterWalk = await draftOf();
+    same([afterWalk.racks[0].crop.length, afterWalk.pending.length], [8, 8], 'walk added 4 Crop Trees and 4 rivals to the draft');
+    check(await page.locator('#tutorial-continue').isDisabled(), 'draft review waits for the Work Plan');
+    await click('#workplan-open');
+    await page.locator('#pane-plan').waitFor();
+    await click('#tutorial-continue');
+    await step('rack2-thinning');
+    await click('#extend-tab');
+    await page.locator('[data-inspect-proposal]').waitFor();
+    check(await page.locator('#extend-accept').isDisabled(), 'Extend waits for the R2-13 inspection');
+    await click('[data-inspect-proposal]');
+    await page.locator('#extend-accept:enabled').waitFor();
+    await click('#extend-accept');
+    await step('thinning-execute');
+    await saveSlot('s1-draft-both');
+    const saved = await draftOf();
+    check(saved.racks[1].crop.length > 0 && saved.racks[1].habitat.length === 1 &&
+      saved.pending.some(o => o[0] === saved.racks[1].areaId), 'Rack 2 draft marks staged by Extend');
+    same(saved.approved, null, 'the draft is not approved');
+    const savedProgress = stageOne(await tutorialProgress());
+    same(savedProgress.activeStepId, 'thinning-execute', 'launcher preferences hold the active Scenario 1 step');
+    const savedCompleted = [...savedProgress.completedStepIds];
+    for (const id of ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark', 'draft-review', 'rack2-thinning'])
+      check(savedCompleted.includes(id), 'completed before saving: ' + id);
+    const slotsAfterSaves = await slotHashes(data);
+    check(Object.keys(slotsAfterSaves).filter(k => /s1-/.test(k)).length >= 3, 'three slot files on disk');
+    check(preferenceReplies.length > 0 && preferenceReplies.every(Boolean), 'every preference snapshot stored by the launcher');
+
+    // ---- Reload: the desktop reopens the view on the same server ---------------------------------------------------------
+    if (mutant('reload-state')) await serverHabitat(1);
+    await openView('A2');
+    await throughIntroToMenu();
+    same(await page.locator('#start-guided').getAttribute('data-scenario-one'), 'continue', 'reload: Scenario 1 offers Continue');
+    check(!/Load your saved woodland/.test(await page.locator('#start-guided-sub').textContent()), 'reload: the open woodland continues without a load');
+    await click('#start-guided');
+    await step('thinning-execute');
+    same(await draftOf(), saved, MUTANTS['reload-state']);
+    same(stageOne(await pageProgress()).completedStepIds, savedCompleted, 'reload keeps the tutorial progression');
+    same(stageOne(await tutorialProgress()).completedStepIds, savedCompleted, 'reload: the launcher still stores the same progression');
+    await loadHelpers();
+    same(await page.evaluate(() => window.store.state.view.pending.length), saved.pending.length, 'reload: the page shows the same draft');
+    await shot('a2-continue');
+
+    // ---- Fresh Session: stop the server, start a fresh one on the same data folder -----------------------------------------
+    await context.close();
+    context = null;
+    await stopServer();
+    if (mutant('progress-file')) {
+      const file = join(data, 'preferences.json');
+      const values = JSON.parse(await readFile(file, 'utf8'));
+      const progress = JSON.parse(values['ccf.multi.tutorial.v1']);
+      progress.lessons['01-reading-releasing'].completedStepIds = progress.lessons['01-reading-releasing'].completedStepIds.slice(0, 4);
+      values['ccf.multi.tutorial.v1'] = JSON.stringify(progress);
+      await writeFile(file, JSON.stringify(values));
+    }
+    await startServer('B');
+    same(await slotHashes(data), slotsAfterSaves, 'save slots unchanged across the restart');
+    if (mutant('phantom-unsaved')) await serverHabitat(0);
+    await openView('B1');
+    await throughIntroToMenu();
+    {
+      const fresh = await viewPayload();
+      const draft = await draftOf();
+      check(fresh.hasUnsavedProgress === false && draft.pending.length === 0 && draft.workRevision === 0 &&
+        draft.racks.every(r => r.crop.length === 0 && r.habitat.length === 0), MUTANTS['phantom-unsaved']);
+    }
+    same(await page.locator('#start-guided').getAttribute('data-scenario-one'), 'continue', 'fresh session: Scenario 1 offers Continue');
+    await page.locator('#start-guided-sub').filter({ hasText: 'Load your saved woodland to continue' }).waitFor();
+    same(stageOne(await pageProgress()).completedStepIds, savedCompleted, MUTANTS['progress-file']);
+    same(stageOne(await pageProgress()).activeStepId, 'thinning-execute', 'fresh session: the page reads the saved active step');
+    const walksBeforeContinue = walkMessages.length;
+    await click('#start-guided');
+    await page.locator('#saves-dialog').waitFor();
+    check(walksBeforeContinue === walkMessages.length, 'Continue on a fresh session opens the saved games, never a walk');
+    await page.locator('[data-load="s1-draft-both"]').waitFor();
+    for (const slot of ['s1-before-walk', 's1-draft-receipt', 's1-draft-both'])
+      check(await page.locator('[data-load="' + slot + '"]').isEnabled(), 'slot ' + slot + ' is loadable');
+    await click('[data-load="' + (mutant('wrong-slot') ? 's1-draft-receipt' : 's1-draft-both') + '"]');
+    await click('#load-do');
+    await page.locator('#saves-dialog').waitFor({ state: 'hidden' });
+    const loaded = await draftOf();
+    same({ ...loaded }, { ...saved }, MUTANTS['wrong-slot']);
+    check((await viewPayload()).hasUnsavedProgress === false, 'loaded woodland has no unsaved progress');
+    await shot('b1-loaded');
+    if (await page.locator('#start-menu').isVisible()) await click('#start-guided');
+    await step('thinning-execute');
+    same(stageOne(await pageProgress()).completedStepIds, savedCompleted, 'load + Continue keeps the tutorial progression');
+    same(stageOne(await tutorialProgress()).completedStepIds, savedCompleted, 'load + Continue: the launcher stores the same progression');
+    await loadHelpers();
+    same(await page.evaluate(() => window.store.state.view.pending.length), saved.pending.length, 'the page shows the loaded draft');
+    await shot('b1-continue');
+
+    // ---- Cancelled lease: the 3D player crashes after taking the lock ------------------------------------------------------
+    {
+      const before = await draftOf();
+      const slots = await slotHashes(data);
+      mark = host.events.length;
+      await click('#walk-rack');
+      const unity = await unityWalk(mark);
+      check((await api('status')).locked, 'cancel case: Unity holds the lock');
+      if (mutant('cancel-state')) {
+        const tree = unity.snapshot.trees.find(free);
+        await unity.propose(tree.treeId, 'HabitatTree');
+      }
+      if (mutant('cancel-slot-bytes')) await appendFile(join(data, 'ccf-multi-2d-saves', Object.keys(slots)[0]), ' ');
+      process.kill(unity.player.pid, 'SIGKILL');
+      await walkFinished(mark, 'UnexpectedExit');
+      const walk = await api('walk');
+      same(walk.state, 'cancelled', 'launcher cancelled exactly the crashed walk');
+      same((await api('status')).locked, false, 'cancel case: lock released');
+      await staleRefused(unity, 'cancel case');
+      await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+      same(await draftOf(), before, MUTANTS['cancel-state']);
+      same(await slotHashes(data), slots, MUTANTS['cancel-slot-bytes']);
+      await idle();
+      same(await page.evaluate(() => window.store.state.view.pending.length), before.pending.length, 'cancel case: the page re-read the same draft');
+      await shot('b1-cancelled');
+      if (await page.locator('#walk-banner').isVisible()) await click('#walk-dismiss');
+    }
+
+    // ---- Expired lease: the 3D player stops heartbeating ----------------------------------------------------------------
+    {
+      const before = await draftOf();
+      const slots = await slotHashes(data);
+      mark = host.events.length;
+      await click('#walk-rack');
+      const unity = await unityWalk(mark);
+      if (mutant('expired-state')) await unity.propose(unity.snapshot.trees.find(free).treeId, 'HabitatTree');
+      if (mutant('expired-slot-bytes')) await appendFile(join(data, 'ccf-multi-2d-saves', Object.keys(slots)[0]), ' ');
+      const remaining = (await api('status')).remainingSeconds;
+      check(remaining > 0 && remaining <= LEASE_SECONDS, 'expired case: Unity holds a ' + LEASE_SECONDS + ' s lease');
+      console.log('waiting for the', LEASE_SECONDS, 's lease to expire without a heartbeat');
+      await sleep((remaining + 2) * 1000);
+      same((await api('walk')).state, 'expired', 'the lease expired');
+      same((await api('status')).locked, false, 'expired case: lock released');
+      await staleRefused(unity, 'expired case');
+      await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+      same(await draftOf(), before, MUTANTS['expired-state']);
+      same(await slotHashes(data), slots, MUTANTS['expired-slot-bytes']);
+      await unity.exitPlayer(0);
+      await walkFinished(mark, 'Returned');
+      same((await api('walk')).state, 'expired', 'a late clean exit does not rewrite the expired walk');
+      await idle();
+      same(await page.evaluate(() => window.store.state.view.pending.length), before.pending.length, 'expired case: the page shows the same draft');
+      if (await page.locator('#walk-banner').isVisible()) await click('#walk-dismiss');
+      await shot('b1-expired');
+    }
+
+    // ---- Progression continues after the fresh-session load -------------------------------------------------------------
+    await click('#workplan-open');
+    await page.locator('#approve').waitFor();
+    // The approve label's "0 trees felled" prefix is Core's fixed MultiApprove contract text (MultiAreaContracts.cs), so the
+    // live figure checked here is the order count the page appends.
+    await page.locator('#approve').filter({ hasText: '· ' + saved.pending.length + ' orders' }).waitFor();
+    await click('#approve');
+    await page.locator('#execute:enabled').waitFor();
+    await click('#execute');
+    await step('advance1');
+    const executed = await view();
+    same([executed.source.workRevision, executed.pending.length, executed.approved], [1, 0, null], 'loaded draft approved and executed');
+    same(executed.events.at(-1).areas.flatMap(a => a.fells.map(f => f.treeId)).sort(),
+      saved.pending.map(o => o[1]).sort(), 'exactly the saved draft orders were executed');
+    check(stageOne(await tutorialProgress()).completedStepIds.includes('thinning-execute'), 'tutorial advanced past thinning-execute');
+    await shot('b1-advance');
+
+    same(errors, [], 'zero console, page and HTTP errors');
+    console.log('PASS', counts.checks, 'checks');
+    return counts.checks;
+  } catch (error) {
+    if (page) await shot('failure').catch(() => {});
+    console.error('FAIL', redact(error.message).split('\n').slice(0, 8).join('\n'));
+    if (errors.length) console.error('errors seen:', errors.map(redact).slice(0, 10));
+    throw error;
+  } finally {
+    if (context) await context.close().catch(() => {});
+    if (browser) await browser.close().catch(() => {});
+    await host.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const output = process.argv[2];
+  assert.ok(output, 'provide an external screenshot directory');
+  await mkdir(output, { recursive: true });
+  try {
+    const checks = await run(output);
+    console.log('s1-save-continuity: ' + checks + ' passed, 0 failed' + (MUTANT ? ' (mutant ' + MUTANT + ' SURVIVED)' : ''));
+  } catch (error) {
+    console.error('s1-save-continuity: FAILED' + (MUTANT ? ' (mutant ' + MUTANT + ')' : '') + ': ' + redact(error.message).split('\n')[0]);
+    process.exitCode = 1;
+  }
+}
