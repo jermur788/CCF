@@ -176,6 +176,12 @@ test('both halves need distinct living Crop Trees, linked draft rivals and the e
     if (i < 7) assert.equal(ready(second), false);
   }
   assert.equal(ready(second), true);
+  rack.cropTreeIds.shift();
+  const figures = progressFigures('rackHalf', snapshot, base, second.params);
+  assert.equal(figures.marked, 4);
+  assert.equal(figures.firstCount, 3);
+  assert.equal(ready(second), false);
+  rack.cropTreeIds.unshift('c0');
   base.rackMarks.crop.push('c7');
   assert.equal(ready(second), false, 'a Crop Tree from before replication cannot count twice');
   base.rackMarks.crop.pop();

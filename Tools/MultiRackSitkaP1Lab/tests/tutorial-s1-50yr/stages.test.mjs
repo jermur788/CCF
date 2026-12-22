@@ -47,6 +47,7 @@ assert.deepEqual(lessonsOfScenario('scenario-1'), STAGES, 'Scenario 1 is exactly
 assert.deepEqual(STAGES.map((s) => s.blurb.match(/^Year (\d+) to (\d+)\./).slice(1).map(Number)), [[0, 4], [4, 8], [8, 12], [12, 24], [24, 50]]);
 // Each stage hands on to the next; the last one has no next lesson.
 for (let i = 0; i < 4; i++) assert.equal(STAGES[i].completion.nextLessonId, STAGES[i + 1].lessonId, 'stage ' + (i + 1) + ' leads to stage ' + (i + 2));
+assert.equal(STAGE_5.thenNowFrom, STAGE_1.lessonId, 'Year 50 comparison uses the original Stage 1 reading');
 assert.equal(STAGE_5.completion.nextLessonId, null, 'Stage 5 ends the scenario');
 ok('five Scenario 1 stages, registered, startable, in order, Year 0→4→8→12→24→50, each handing on to the next');
 

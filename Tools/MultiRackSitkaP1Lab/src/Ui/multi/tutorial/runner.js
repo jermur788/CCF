@@ -689,6 +689,10 @@ function renderProgress(step, snapshot, baseline) {
   let note = null;
   if (step.progress.kind === 'rackHalf') {
     const status = ['Crop Trees with a rival in this half · ' + figures.marked + ' of ' + figures.target];
+    if (step.progress.params.replicate && figures.firstCount < figures.target) {
+      status.push('First half of Rack 1 · ' + figures.firstCount + ' of ' + figures.target +
+        ' Crop Trees. Restore the missing marks in the Tree tab and check their rivals.');
+    }
     if (!figures.habitat) status.push('Protect R1-122 again.');
     if (figures.missing.length) status.push('Add a rival for ' + figures.missing.map(treeLabel).join(', ') + '.');
     return el('p', { role: 'status', 'data-progress-key': 'rack-half' }, status.join(' '));

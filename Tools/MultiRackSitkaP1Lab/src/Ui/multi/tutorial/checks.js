@@ -506,7 +506,7 @@ function halfFigures(snapshot, baseline, params) {
   const habitat = rack1Habitat(snapshot);
   const complete = habitat && !view.approved && !missing.length && crops.length === marks.crop.length &&
     first.length >= params.min && marked >= params.min;
-  return { marked, target: params.min, habitat, missing, complete };
+  return { marked, target: params.min, firstCount: first.length, habitat, missing, complete };
 }
 
 function rackHalfDrafted(snapshot, params, baseline) {
