@@ -397,7 +397,7 @@ export function createView25dRenderer() {
   let lastOverlayMs = 0;
   // MG-04: one reusable hover pill (species-first short label), owned by this renderer and removed with it.
   let hoverEl = null;
-  let exampleMarker = null;
+  let exampleMarker = null, reservedTint = null, reservedLabel = null;
   let tagLayer = null;
   let tagFrame = null;
   let hoverPending = null;
@@ -670,6 +670,31 @@ export function createView25dRenderer() {
 
   // The tutorial's optional pointer follows the crown through camera moves. It is
   // outside the picking and badge layers and disappears during Stand Inspection.
+  function placeReservedHalf() {
+    const mid = !inspection && lastFrame?.reservedHalf;
+    if (!mid) {
+      reservedTint?.remove();
+      reservedLabel?.remove();
+      reservedTint = reservedLabel = null;
+      return;
+    }
+    if (!reservedTint) {
+      reservedTint = document.createElement('div');
+      reservedTint.className = 'tutorial-reserved-half';
+      reservedLabel = document.createElement('span');
+      reservedLabel.className = 'tutorial-reserved-label';
+      reservedLabel.textContent = 'Saved for your 3D walk';
+      containerEl.append(reservedTint, reservedLabel);
+    }
+    // Project the starter's 20 m square with the map camera, including orbit and zoom.
+    const project = (x, z) => new Vector3(x, 0, sceneZFromWorldZ(z)).project(camera);
+    const points = [project(0, 0), project(0, mid), project(20, mid), project(20, 0)];
+    reservedTint.style.clipPath = 'polygon(' + points.map(p => (p.x + 1) * 50 + '% ' + (1 - p.y) * 50 + '%').join(',') + ')';
+    const centre = project(10, mid / 2);
+    reservedLabel.style.left = (centre.x + 1) * 50 + '%';
+    reservedLabel.style.top = (1 - centre.y) * 50 + '%';
+  }
+
   function placeExample() {
     const target = !inspection && lastFrame?.tutorialHalo;
     const tree = target && lastFrame.visibleAreas.find(a => a.areaId === target.areaId)
@@ -746,6 +771,7 @@ export function createView25dRenderer() {
     updateAssetLod();
     cullHedgerows();
     updateOverlayPlacement();
+    placeReservedHalf();
     placeExample();
     placeFieldTags();
     if (inspection && inspection.layer && typeof inspection.layer.renderOffscreen === 'function') {
@@ -3023,7 +3049,7 @@ export function createView25dRenderer() {
     hoverHold = null;
     hoverPick = null;
     hideHover('destroyed');
-    exampleMarker = null;
+    exampleMarker = reservedTint = reservedLabel = null;
     tagLayer = tagFrame = null;
     hoverEl = null; // removed with the host's children below
     const crownBtn = byId('view25d-crown-opacity');

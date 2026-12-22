@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { captureBaseline, evaluateCheck, newRackMarks, progressFigures, updateRack1ReleaseLinks } from '../../src/Ui/multi/tutorial/checks.js';
-import { LESSON, WALK_OBJECTIVE } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
+import { LESSON, POCKET_OBJECTIVE, WALK_OBJECTIVE } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { freshState, lessonEntry, load, STORAGE_KEY } from '../../src/Ui/multi/tutorial/persistence.js';
 import { migrateLessonEntry, walkCard } from '../../src/Ui/multi/tutorial/runner.js';
 import { returnReceipt, walkMessage, walkSettings } from '../../src/Ui/multi/walk.js';
 
 const practice = LESSON.steps.find(s => s.id === 'walk-mark');
-const targets = { CropTree: 1, HabitatTree: 1, PendingFell: 2 };
+const targets = { CropTree: 4, PendingFell: 4 };
 const live = { contract: 2, liveMarking: true };
 const fell = (treeId, areaId = 'a') => ({ areaId, treeId });
 function frame() {
@@ -17,27 +17,35 @@ function frame() {
     pending: [fell('earlier')], approved: null, events: [] } };
 }
 
-test('live walk requires a new Crop, Habitat and two removals', t => {
+test('replication teaches four more Crop Trees with one rival each', t => {
   const prior = globalThis.window;
   t.after(() => { if (prior === undefined) delete globalThis.window; else globalThis.window = prior; });
   globalThis.window = { chrome: { webview: { postMessage() {} } } };
   const card = walkCard(practice, frame().view);
   assert.equal(card.kind, 'action');
-  assert.equal(card.check.all[1].id, 'rackMarksSinceBaseline');
+  assert.equal(card.check.all[1].id, 'rackHalfDrafted');
   assert.match(card.prompt, /Walk Rack 1 in 3D/);
   assert.deepEqual(WALK_OBJECTIVE.targets, targets);
   assert.deepEqual(WALK_OBJECTIVE.completeAt, targets);
 });
 
-test('intro is always observe, and only the active Rack 1 exercise supplies an objective', () => {
-  const intro = walkSettings(live, 'intro', null, 0, practice.id);
-  assert.deepEqual(intro, { walkKind: 'intro', mode: 'observe', objective: null });
-  assert.ok(walkMessage('', 0, 'intro', intro, intro).observeOnly);
-  const rack = walkSettings(live, 'rack', null, 0, practice.id);
-  assert.deepEqual(rack, { walkKind: 'rack', mode: 'mark', objective: WALK_OBJECTIVE });
-  assert.equal(walkMessage('', 0, 'rack', rack, rack).observeOnly, false);
-  assert.equal(walkSettings(live, 'rack', null, 1, practice.id).objective, null);
-  assert.equal(walkSettings(live, 'rack', null, 0, 'camera').objective, null);
+test('pocket and replication use live racks, with no tutorial objective leaked into other racks or free play', () => {
+  assert.deepEqual(POCKET_OBJECTIVE.targets, { CropTree: 1, HabitatTree: 1, PendingFell: 1 });
+  assert.deepEqual(POCKET_OBJECTIVE.completeAt, POCKET_OBJECTIVE.targets);
+  for (const [stage, objective] of [['pocket', POCKET_OBJECTIVE], ['replicate', WALK_OBJECTIVE]]) {
+    const settings = walkSettings(live, 'rack', null, 0, practice.id, stage);
+    assert.deepEqual(settings, { walkKind: 'rack', mode: 'mark', objective });
+    const reply = { ...settings, state: 'opening', rackIndex: 0 };
+    const message = walkMessage('', 0, 'rack', settings, reply, stage);
+    assert.equal(message.observeOnly, false);
+    assert.equal(message.tutorialStage, stage);
+    for (const bad of [{ mode: 'observe' }, { state: 'returned' }, { walkKind: 'intro' }, { rackIndex: 1 }]) {
+      assert.equal(walkMessage('', 0, 'rack', settings, { ...reply, ...bad }, stage), null);
+    }
+    assert.equal(walkSettings(live, 'rack', null, 1, practice.id, stage).objective, null);
+  }
+  assert.equal(walkSettings(live, 'rack', null, 0, practice.id).objective, null);
+  assert.equal(walkSettings(live, 'intro', null, 0, practice.id).mode, 'observe');
 });
 
 test('legacy, unknown, disabled, approved and downgraded walks fail closed', () => {
@@ -45,6 +53,7 @@ test('legacy, unknown, disabled, approved and downgraded walks fail closed', () 
   for (const [status, plan] of [[null], [{}], [{ contract: 1, liveMarking: true }], [{ ...live, liveMarking: false }], [live, {}]]) {
     const settings = walkSettings(status, 'rack', plan, 0, practice.id);
     assert.ok(walkMessage('', 0, 'rack', settings, granted).observeOnly);
+    assert.equal(walkMessage('', 0, 'rack', settings, { ...granted, state: 'opening', rackIndex: 0 }, 'pocket'), null);
     if (status?.contract === 2) assert.equal(settings.mode, 'observe');
     else assert.deepEqual(settings, {});
   }
@@ -70,7 +79,7 @@ test('Overhead fallback keeps the same check, with no walk requirement or 3D-onl
   assert.equal(fallback.check, practice.check);
   assert.equal(fallback.showMe.pane, 'tree');
   assert.equal(fallback.kind, 'action');
-  assert.match(fallback.note, /Designate R1-122/);
+  assert.match(fallback.note, /Keep R1-122 protected/);
   assert.match(fallback.how, /Overhead/);
 });
 
@@ -108,7 +117,7 @@ test('legacy progress resumes at an existing beat and preserves later steps', t 
     globalThis.window = { localStorage: { getItem: key => key === STORAGE_KEY ? JSON.stringify(progress) : null } };
     const loaded = lessonEntry(load(), LESSON.lessonId);
     migrateLessonEntry(LESSON, loaded);
-    assert.equal(loaded.activeStepId, index < 3 ? 'stand-metrics' : id === 'competitors' ? 'mark' : id === 'rack1-framework' ? 'walk-mark' : id === 'prune' ? 'thinning-execute' : id);
+    assert.equal(loaded.activeStepId, index < 3 ? 'stand-metrics' : id === 'competitors' ? 'mark' : id === 'prune' ? 'thinning-execute' : id);
     assert.equal(loaded.completedStepIds.includes(practice.id), index >= 8);
   }
 });
@@ -116,7 +125,7 @@ test('legacy progress resumes at an existing beat and preserves later steps', t 
 test('the draft counter excludes earlier marks, Rack 2, undo and a replaced session', () => {
   const snapshot = frame();
   const base = captureBaseline(snapshot, practice.id);
-  const check = () => evaluateCheck(practice.check.all[1], snapshot, base);
+  const check = () => evaluateCheck({ id: 'rackMarksSinceBaseline', params: { rack: 1, crop: 1, habitat: 1, rivals: 2 } }, snapshot, base);
   const { view } = snapshot;
   const [rack, other] = view.areas;
   other.habitatTreeIds.push('elsewhere');
@@ -140,4 +149,46 @@ test('each FIRST_THINNING_DONE marker skips the walk', () => {
     migrateLessonEntry(LESSON, entry);
     assert.ok(entry.completedStepIds.includes(practice.id));
   }
+});
+
+test('both halves need distinct living Crop Trees, linked draft rivals and the exact Rack 1 Habitat Tree', () => {
+  const snapshot = frame();
+  const { view } = snapshot;
+  const [rack, other] = view.areas;
+  rack.cropTreeIds = [];
+  rack.trees = [];
+  const base = captureBaseline(snapshot, practice.id);
+  const first = LESSON.steps.find(s => s.id === 'rack1-framework').check.all[1];
+  const second = practice.check.all[1];
+  const ready = spec => evaluateCheck(spec, snapshot, base);
+  other.habitatTreeIds.push('MA-A-0122');
+  for (let i = 0; i < 8; i++) {
+    const treeId = 'c' + i;
+    rack.cropTreeIds.push(treeId);
+    rack.trees.push({ treeId, isLiving: true, zm: i < 4 ? 20 : 19 });
+    view.pending.push(fell('r' + i));
+    updateRack1ReleaseLinks(view, base, null, { [treeId]: [fell('r' + i)] });
+    if (i === 3) {
+      assert.equal(ready(first), false);
+      rack.habitatTreeIds.push('MA-A-0122');
+      assert.equal(ready(first), true);
+    }
+    if (i < 7) assert.equal(ready(second), false);
+  }
+  assert.equal(ready(second), true);
+  rack.trees[7].zm = 30;
+  assert.equal(ready(second), false);
+  rack.trees[7].zm = 19;
+  rack.trees[7].isLiving = false;
+  assert.equal(ready(second), false);
+  rack.trees[7].isLiving = true;
+  view.pending[1] = fell('unrelated');
+  assert.equal(ready(second), false);
+  view.pending[1] = fell('r0');
+  assert.equal(ready(second), true);
+  view.approved = { orders: [] };
+  assert.equal(ready(second), false);
+  view.approved = null;
+  view.sessionId = 'another';
+  assert.equal(ready(second), false);
 });

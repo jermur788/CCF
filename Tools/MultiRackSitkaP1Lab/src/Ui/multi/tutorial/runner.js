@@ -330,7 +330,10 @@ function activateStep(lesson, entry, step, snapshot) {
     entry.completed = true;
     return;
   }
-  if (snapshot && snapshot.view) entry.baselines[step.id] = captureBaseline(snapshot, step.id);
+  // The opening walk can already have marked the first Crop Tree before the metrics card closes.
+  const opening = entry.baselines['stand-metrics'];
+  if (snapshot?.view) entry.baselines[step.id] = step.id === 'crop' && opening?.sessionId === snapshot.view.sessionId
+    ? { ...opening } : captureBaseline(snapshot, step.id);
 }
 
 // ---- stored planting baselines of an older shape (Chapter 2) -------------------------------------------------------------
@@ -423,10 +426,6 @@ function completeStep(lesson, entry, step, snapshot) {
 }
 
 function readReady(step) {
-  if (step?.habitatExample) {
-    const id = selectedId();
-    return Boolean(state.candidateFilter.habitat && id && treeLabel(id) === step.habitatExample && !isHabitatTree(state.areaId, id));
-  }
   if (step?.id === 'draft-review') return isPlanOverlayOpen();
   return true;
 }
@@ -685,7 +684,12 @@ function renderProgress(step, snapshot, baseline) {
     'data-target': target === undefined ? '' : String(target) }, text);
   let items;
   let note = null;
-  if (step.progress.kind === 'rackMarks') {
+  if (step.progress.kind === 'rackHalf') {
+    const status = ['Crop Trees with a rival in this half · ' + figures.marked + ' of ' + figures.target];
+    if (!figures.habitat) status.push('Protect R1-122 again.');
+    if (figures.missing.length) status.push('Add a rival for ' + figures.missing.map(treeLabel).join(', ') + '.');
+    return el('p', { role: 'status', 'data-progress-key': 'rack-half' }, status.join(' '));
+  } else if (step.progress.kind === 'rackMarks') {
     const target = step.progress.params;
     const text = 'Crop Trees marked: ' + figures.crop + '/' + target.crop + ' · Habitat Trees: ' + figures.habitat +
       '/' + target.habitat + ' · Competitors marked: ' + figures.rivals + '/' + target.rivals;
@@ -972,9 +976,6 @@ function renderStepCard(lesson, entry, step, snapshot) {
     if (step.fastRhythm) card.append(renderFastRhythm(step.fastRhythm));
     if (step.releaseExample && ui.exampleRead?.key === rootKey() && ui.exampleRead?.example) card.append(exampleGuide(ui.exampleRead.example, step.id === 'mark'));
     if (step.iconKey) appendIconKey(card, step, snapshot);
-    if (step.habitatExample && selectedId() && treeLabel(selectedId()) === step.habitatExample && isHabitatTree(state.areaId, selectedId())) {
-      card.append(el('p', { class: 'small-note' }, 'Already marked? Remove the Habitat designation here so you can spray it during the walk.'));
-    }
     if (step.ringLegend) {
       card.append(el('p', { class: 'tutorial-rank-key' }, 'Rivals · Red → Orange → Yellow · strongest to weakest'), renderRingLegend());
     }
@@ -1168,12 +1169,9 @@ function guidedControl(step) {
   const spot = step.spotlight;
   if (spot === 'advance-more' || spot === 'mode-tree') return byId(spot);
   if (spot === 'history') return byId(byId('history-drawer').hidden ? 'history-open' : 'history-then-now');
+  if (step.habitatExample && selectedId() && treeLabel(selectedId()) === step.habitatExample) return byId('habitat-button');
   if (spot === 'overlays' && !state.candidateFilter?.[step.id]) {
     return byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-' + step.id + '-toggle');
-  }
-  if (step.habitatExample) {
-    if (readReady(step)) return byId('tutorial-continue');
-    return selectedId() && treeLabel(selectedId()) === step.habitatExample ? byId('habitat-button') : null;
   }
   if (state.inspectorCollapsed) return byId('inspector-toggle');
   const pane = byId('side').getAttribute('data-pane');
@@ -1683,6 +1681,13 @@ function scenarioOneWoodlandOpen(st) {
   const lesson = activeLesson();
   return Boolean(lesson && lesson.starter && CHECKS.woodlandIsStarter(snapshotOf(st), { starter: lesson.starter }));
 }
+export function scenarioWalkStage(index) {
+  if (!scenarioOneWoodlandOpen(state) || activeLesson().scenarioId !== 'scenario-1') return null;
+  const entry = lessonEntry(progress, activeLesson().lessonId);
+  return index === 0 && activeLesson().stage === 1 &&
+    ['stand-metrics', 'crop', 'mark', 'habitat'].includes(entry.activeStepId) ? 'pocket' : 'replicate';
+}
+
 // Runs on every tutorial render, after completePendingReplay.
 function settleOpeningWalk(st) {
   const walk = ui.openingWalk;
@@ -1829,9 +1834,10 @@ export function tutorialAfterRender(st) {
       dirty = true;
     }
     if (lesson.tracksRackReleases) {
-      const readRivals = ['walk-mark', 'draft-review', 'rack2-thinning', 'thinning-execute'].includes(step.id);
+      const readRivals = ['mark', 'rack1-framework', 'walk-mark', 'draft-review', 'rack2-thinning', 'thinning-execute'].includes(step.id);
       const rivals = readRivals ? rackRivals(st.view, step) : null;
       if (updateRack1ReleaseLinks(st.view, entry.baselines.crop, st.batch || finishedBatch, rivals)) dirty = true;
+      if (step.id === 'walk-mark' && updateRack1ReleaseLinks(st.view, baseline, st.batch || finishedBatch, rivals)) dirty = true;
     }
     // A baseline taken before the whole-woodland read arrived is completed from evidence for that same woodland state only.
     for (const pending of new Set([baseline, checkBase])) {
@@ -1886,7 +1892,9 @@ export function tutorialAfterRender(st) {
   }
   const halo = applySpotlight(lesson, entry, card);
   const ring = Boolean(step && step.ringWhileSelecting);
-  const mapChanged = state.tutorialRingWhileSelecting !== ring || !sameHalo(state.tutorialHalo, halo);
+  const half = ['rack1-framework', 'walk-mark'].includes(step?.id) ? step.id : null;
+  const mapChanged = ui.mapHalf !== half || state.tutorialRingWhileSelecting !== ring || !sameHalo(state.tutorialHalo, halo);
+  ui.mapHalf = half;
   state.tutorialRingWhileSelecting = ring;
   state.tutorialHalo = halo;
   if (mapChanged || lensLimitChanged) queueRender();

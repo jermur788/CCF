@@ -475,6 +475,36 @@ function rack1ReleaseFigures(snapshot, baseline) {
   return { marked: marked.size, markedNew: markedNew.size, released: released.size };
 }
 
+// The starter spans 40 m. R1-99 and R1-122 are in the half from 20 m to 40 m.
+export const RACK_MIDPOINT = 20;
+function rack1Habitat({ view }) {
+  const rack = view?.areas?.find(area => area.areaId === rackIdsOf(view)?.[0]);
+  return Boolean(rack?.habitatTreeIds?.includes('MA-A-0122'));
+}
+
+function halfFigures(snapshot, baseline, params) {
+  const view = snapshot.view;
+  const marks = rackMarks(view, 1);
+  const rack = view?.areas?.find(area => area.areaId === marks?.areaId);
+  if (!marks || !rack || baseline?.sessionId !== view.sessionId || !Array.isArray(rack.trees)) return null;
+  const paired = new Set((baseline.rack1ReleaseLinks || [])
+    .filter(([rival]) => marks.rivals.includes(rival)).map(([, crop]) => crop));
+  const crops = rack.trees.filter(tree => tree.isLiving && marks.crop.includes(tree.treeId) && isNumber(tree.zm));
+  const first = crops.filter(tree => tree.zm >= RACK_MIDPOINT);
+  const second = crops.filter(tree => tree.zm < RACK_MIDPOINT);
+  const group = params.replicate ? second : first;
+  const linked = tree => paired.has(tree.treeId);
+  const missing = crops.filter(tree => !linked(tree)).map(tree => tree.treeId);
+  const habitat = rack1Habitat(snapshot);
+  const complete = habitat && !view.approved && !missing.length && crops.length === marks.crop.length &&
+    first.length >= params.min && (!params.replicate || second.length >= params.min);
+  return { marked: group.filter(linked).length, target: params.min, habitat, missing, complete };
+}
+
+function rackHalfDrafted(snapshot, params, baseline) {
+  return Boolean(halfFigures(snapshot, baseline, params)?.complete);
+}
+
 function rack1CropsReleased(snapshot, params, baseline) {
   const figures = rack1ReleaseFigures(snapshot, baseline);
   return Boolean(figures && figures.released >= params?.min);
@@ -603,6 +633,8 @@ export const CHECKS = Object.freeze({
   historyOpened,
   standInspectionOpened,
   rackMarksSinceBaseline,
+  rack1Habitat,
+  rackHalfDrafted,
   rack1CropsReleased,
   rack1CropsQueued,
   rack2ThinningExecuted,
@@ -625,6 +657,7 @@ export function progressFigures(kind, snapshot, baseline, params) {
     const summary = summaryOf(snapshot);
     const view = snapshot && snapshot.view;
     if (!summary || !view) return null;
+    if (kind === 'rackHalf') return halfFigures(snapshot, baseline, params);
     if (kind === 'rackMarks') return rackMarkFigures(view, baseline, params);
     if (kind === 'rack1Draft') {
       const figures = rack1ReleaseFigures(snapshot, baseline);
