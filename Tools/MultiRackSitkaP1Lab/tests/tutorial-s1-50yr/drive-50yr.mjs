@@ -77,6 +77,16 @@ async function throughYear50({ page, click, step, shot, idle, view, add, fit, in
       await table.waitFor();
       const readings = await table.locator('tbody tr').allInnerTexts();
       assert.equal(readings.length, 9);
+      const status = table.locator('[data-now="Status"]');
+      const splitWords = await status.evaluate(cell => {
+        const range = document.createRange();
+        return [...cell.textContent.matchAll(/\S+/g)].filter(word => {
+          range.setStart(cell.firstChild, word.index);
+          range.setEnd(cell.firstChild, word.index + word[0].length);
+          return range.getClientRects().length > 1;
+        }).map(word => word[0]);
+      });
+      assert.deepEqual(splitWords, [], 'Crop Tree status should wrap between words');
       for (const [column, snapshot] of [['then', initial], ['now', await view()]]) {
         const summary = snapshot.woodlandSummary;
         const reading = metric => table.locator('[data-' + column + '="' + metric + '"]').textContent();

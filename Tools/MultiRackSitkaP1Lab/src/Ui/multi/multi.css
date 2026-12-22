@@ -1271,7 +1271,9 @@ button.plan-remove { display: inline-flex; align-items: center; gap: .25rem; min
 /* Then vs. Now inside History, under the recorded years (tutorial/runner.js fills #history-then-now). It scrolls on its own
    and takes at most about half the column, so the year list stays usable; the bar rows are narrowed to fit the column. */
 .history-then-now { flex: 0 1 auto; max-height: 55%; min-height: 0; overflow-y: auto; margin: .55rem 0 0; padding: .45rem .15rem 0 0; border-top: 1px solid var(--edge); }
+.history-then-now .tn-details { margin-inline: 0; }
 .history-then-now .tutorial-then-now { table-layout: fixed; overflow-wrap: anywhere; }
+.history-then-now .tutorial-then-now td { padding-inline: .15rem; }
 .history-then-now .tutorial-then-now th:first-child { width: 40%; }
 .history-then-now .tutorial-subheading { margin: 0 0 .2rem; font-size: .9rem; }
 .history-then-now .tn-row { grid-template-columns: 4.4rem minmax(0, 1fr) 4.2rem; }

@@ -4,7 +4,7 @@ Local builder and tester handoff on `feat/multi-2d-s1-50yr-end-to-end-polish-202
 
 - Approved Wave 1 base `165ab4a3f8b439fe6c4620cc105b698bb578184f`
 - Project context `3d8ec2e8febc6f24508a1831625fb7c577585e1c`
-- Implementation and driver `2e00bb3578468613d09162ec8ab8bb9796ed171d`
+- Initial implementation and driver `2e00bb3578468613d09162ec8ab8bb9796ed171d`
 - Post-commit evidence lives in `/media/jer/Files/CCF/Verification/20261222-Wave2/<full handoff commit SHA>/`. Read `summary.log`, `build.log`, `node.log`, `extra.log`, `1920.log` and `1280.log` there. The width prefixes also identify the screenshots.
 
 ## What changed
@@ -42,7 +42,7 @@ node tests/tutorial-s1-50yr/drive-50yr.mjs "$out" 1920
 node tests/tutorial-s1-50yr/drive-50yr.mjs "$out" 1280
 ```
 
-The development walkthrough reached Year 50 and opened Woodland Builder at 1280×720. The final gate adds direct reading comparisons at both sizes. Each run checks console, page, HTTP and WebGL errors, page overflow and selected panes and labels at the captured steps. The external logs record the exact post-commit results.
+Both sizes reached Year 50 and opened Woodland Builder on `d4ba6d7ca3611235517b866b60db15dc66ab0cd0`. Both showed 246 to 83 living trees, 50.3 to 83.7 m²/ha basal area and 20.2 to 42.9 cm average diameter. These are observations from this starter. The driver checks each run against its own snapshots. Screenshot review caught a mid-word break in “Died naturally”. The final gate also checks word wrapping in that cell. Each run checks console, page, HTTP and WebGL errors, page overflow and selected panes and labels at the captured steps. The external logs record the exact post-commit results.
 
 Two additional historical suites have failures reproduced against the approved base. The full `tutorial-planting/chapter2.test.mjs` looks up the removed observe step. The full `demo1-builder/demo1-builder.test.mjs` expects older menu text, a previous SurroundAnchorsFor call, a removed trees step and a fixed count of 18 encyclopedia entries. Those checks remain unchanged. The focused planting modes and unlock parity suite passed during development.
 
