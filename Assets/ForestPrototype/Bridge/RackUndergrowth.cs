@@ -34,7 +34,8 @@ public sealed class RackUndergrowth : MonoBehaviour
     int used;
     Vector3 lastCentre = Vector3.positiveInfinity;
 
-    internal static void Plant(JObject snapshot, Rect area, RackRelief relief, List<RackUndergrowthSites.Trunk> trunks)
+    internal static void Plant(JObject snapshot, Rect area, RackRelief relief, List<RackUndergrowthSites.Trunk> trunks,
+        bool matureStand)
     {
         var view = Instantiate(Resources.Load<GameObject>("Woodland/RackUndergrowth")).GetComponent<RackUndergrowth>();
         float year = RackStand.Number(snapshot["stand"], "year");
@@ -43,7 +44,8 @@ public sealed class RackUndergrowth : MonoBehaviour
             foreach (var item in stumps)
                 cuts.Add(new RackUndergrowthSites.Cut(
                     new Vector3(RackStand.Number(item, "xM"), 0, RackStand.Number(item, "zM")),
-                    RackStand.Number(item, "dbhCm"), year - RackStand.Number(item, "fellYear")));
+                    RackStand.Number(item, "dbhCm"), year - RackStand.Number(item, "fellYear"),
+                    item["speciesId"]?.Value<string>() == "sitka-spruce"));
 
         // Management sends the occupied rack and a buffer round it. Stop short
         // of that edge, where a crown could belong to a tree that was not sent.
@@ -57,6 +59,10 @@ public sealed class RackUndergrowth : MonoBehaviour
             if (trunk.living) crowns.Add((trunk.position, trunk.crown));
 
         string stand = RackStand.Text(snapshot["rack"], "areaId");
+        // Logs first, so plants and loose pieces settle round them.
+        RackFallenLogs.Lay(stand, known, relief, trunks, cuts, matureStand,
+            new Vector2((RackStand.Number(rack, "minXM") + RackStand.Number(rack, "maxXM")) / 2,
+                (RackStand.Number(rack, "minZM") + RackStand.Number(rack, "maxZM")) / 2));
         var canopy = new RackCanopy(known, crowns);
         var plants = RackUndergrowthSites.Understorey(stand, area, relief, canopy, trunks, cuts);
         view.Show(plants);
@@ -90,9 +96,12 @@ public sealed class RackUndergrowth : MonoBehaviour
         foreach (var group in groups)
         foreach (var site in group)
         {
+            void Add(uint value) => hash = unchecked((hash ^ value) * 16777619);
             var matrix = site.Matrix;
-            for (int k = 0; k < 16; k++)
-                hash = unchecked((hash ^ (uint)BitConverter.SingleToInt32Bits(matrix[k])) * 16777619);
+            for (int k = 0; k < 16; k++) Add((uint)BitConverter.SingleToInt32Bits(matrix[k]));
+            // Two kinds can share one place and size, so a matrix alone cannot tell them apart.
+            Add((uint)site.kind);
+            for (int k = 0; k < 4; k++) Add((uint)BitConverter.SingleToInt32Bits(site.style[k]));
         }
         return hash;
     }

@@ -85,14 +85,20 @@ internal readonly struct RackHudState
     public readonly RackCounts Progress, Draft;
     public readonly RackMapSummary Map;
     public readonly Vector2 Position, Heading;
+    // Strokes sprayed on this walk, and where the latest one lands.
+    public readonly int Strokes;
+    public readonly Vector3 Aimed;
 
     public RackHudState(int occupied, int available, int rackCount, bool marking, bool teaching, bool complete,
         bool free, bool inReach, bool sending, string name, string species, string details, string form,
         string badge, string notice, string spray, string lessonTree, string lessonMark, RackPage page,
         RackCounts progress, RackCounts draft, RackMapSummary map, Vector2 position, Vector2 heading,
         RackDisplay display, System.Collections.Generic.IReadOnlyList<RackMapSummary> summaries,
-        RackStep step, bool replicate, string readOnlyReason, string eligibility, string inspection)
+        RackStep step, bool replicate, string readOnlyReason, string eligibility, string inspection,
+        int strokes, Vector3 aimed)
     {
+        Strokes = strokes;
+        Aimed = aimed;
         Step = step;
         Replicate = replicate;
         ReadOnlyReason = readOnlyReason;

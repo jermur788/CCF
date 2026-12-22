@@ -15,6 +15,10 @@ internal sealed class RackRelief
 
     // Contact shade only. These small plants never reshape the floor like adult roots.
     public readonly List<(Vector3 position, bool sheltered)> SaplingBases = new();
+    // Ground already taken by a fallen log. Plants and loose pieces keep off it.
+    public readonly List<(Vector3 position, float radius)> Obstacles = new();
+    // Whether the delivered stems leave a rack this floor could find and wear down.
+    public bool HasRacks => across.Count + along.Count > 0;
 
     public RackRelief(Transform ground, List<(Vector3 position, float dbh)> trunks, Texture2D relief)
     {
@@ -145,6 +149,25 @@ internal sealed class RackRelief
             steepest = Mathf.Max(steepest, slope);
         }
         return steepest;
+    }
+
+    // How a stiff round base rests here: the ground's upright under it (levelled
+    // where `lean` is below 1), and the drop from the centre height at which no
+    // drawn triangle under the base is left below it.
+    public (Vector3 up, float drop) Rest(float x, float z, float radius, float lean)
+    {
+        float span = Mathf.Max(radius, .1f);
+        float dx = lean * (Height(x + span, z) - Height(x - span, z)) / (2 * span);
+        float dz = lean * (Height(x, z + span) - Height(x, z - span)) / (2 * span);
+        float centre = Height(x, z), drop = 0;
+        for (int ring = 1; ring <= 3; ring++)
+        for (int i = 0; i < 16; i++)
+        {
+            float angle = i * Mathf.PI / 8, r = radius * ring / 3;
+            float ox = r * Mathf.Cos(angle), oz = r * Mathf.Sin(angle);
+            drop = Mathf.Max(drop, centre + dx * ox + dz * oz - Height(x + ox, z + oz));
+        }
+        return (new Vector3(-dx, 1, -dz).normalized, drop);
     }
 
     internal static float CellSlope(float sw, float se, float nw, float ne)

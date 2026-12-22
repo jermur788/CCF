@@ -22,6 +22,11 @@ internal sealed class RackPaintMarks
     const float SmallForkShare = .25f;
     // The lowest band centre that still reads as a deliberate mark at eye level.
     internal const float ReadableMark = .9f;
+    // On a small tree branched almost to the soil, the lowest band centre on the
+    // short clear stem underneath. Among those branches a player standing 1.8 m
+    // from a 5 m wolf tree sees about a third of a band at 0.9 m, and three
+    // quarters of one at 0.4 m.
+    internal const float LowClearMark = .4f;
     // Owner rule: a stem shorter than this carries no bark paint. The mark is
     // still confirmed and shown in the hover bar; only the stroke is skipped.
     internal const float MinimumMarkableStem = .8f;
@@ -92,7 +97,13 @@ internal sealed class RackPaintMarks
     // The highest band centre whose whole stroke stays clear under the lowest leaf.
     internal static float BelowLeaves(float lowestLeaf) => lowestLeaf - PatchHeight / 2 - Clearance;
 
-    // Height of the lowest leaf of an oak, beech or defective Sitka model, in the space of `space`;
+    // Where the band goes on a tree whose lowest leaf is known: on clear bark
+    // under the leaves, close to the ground if need be, rather than hidden among
+    // the branches.
+    internal static float ClearMark(float wanted, float lowestLeaf) =>
+        Mathf.Min(wanted, Mathf.Max(BelowLeaves(lowestLeaf), LowClearMark));
+
+    // Height of the lowest leaf of an oak, beech, young or defective Sitka model, in the space of `space`;
     // infinity for any other tree. Imported submesh bounds survive without a
     // CPU copy of the mesh. The models only turn about Y, so height alone carries over.
     internal static float LowestLeaf(Transform space, Transform tree)
@@ -107,7 +118,8 @@ internal sealed class RackPaintMarks
             var toSpace = space.worldToLocalMatrix * filter.transform.localToWorldMatrix;
             for (int i = 0; i < materials.Length && i < mesh.subMeshCount; i++)
             {
-                if (!materials[i] || materials[i].name is not ("SessileOakP5Foliage" or "BeechP5Foliage" or "SitkaDefectFoliage")) continue;
+                if (!materials[i] || materials[i].name is not ("SessileOakP5Foliage" or "BeechP5Foliage" or "SitkaDefectFoliage"
+                    or "YoungSitkaFoliage" or "YoungOakFoliage" or "YoungBeechFoliage")) continue;
                 var bounds = mesh.GetSubMesh(i).bounds;
                 if (bounds.size == Vector3.zero) bounds = mesh.bounds;
                 lowest = Mathf.Min(lowest, toSpace.MultiplyPoint3x4(new Vector3(0, bounds.min.y, 0)).y);
@@ -266,13 +278,13 @@ internal sealed class RackPaintMarks
         bool triangle = mark == "HabitatTree";
         // Source heights from Irish CCF practice: Crop and Fell at about 2 m,
         // Habitat at about 1.5 m. Deliberate display deviation for small oak,
-        // beech and defective Sitka only: where the tree's own leaves hang lower, drop the stroke to
-        // clear bark under them (never below the readable 0.9 m). Patch also keeps
-        // the stroke under a fork. Taller trees and other models keep the source
-        // heights.
+        // beech, young and defective Sitka only: where the tree's own leaves hang
+        // lower, drop the stroke to clear bark under them (never below 0.4 m).
+        // Patch also keeps the stroke under a fork. Taller trees and other models
+        // keep the source heights.
         float height = triangle ? 1.5f : 2f;
         float leaves = LowestLeaf(root, root);
-        if (float.IsFinite(leaves)) height = Mathf.Min(height, Mathf.Max(BelowLeaves(leaves), ReadableMark));
+        if (float.IsFinite(leaves)) height = ClearMark(height, leaves);
         bool slash = mark is "PendingFell" or "ApprovedFell";
         int repeats = triangle && dbhCm < 30 ? 3 : 4;
         foreach (var filter in root.GetComponentsInChildren<MeshFilter>())
@@ -439,7 +451,7 @@ internal sealed class RackPaintMarks
         foreach (int index in bark.indices) top = Mathf.Max(top, Fitted(index).y);
         // The tallest pigment tile this stem can carry, and the lowest centre
         // that keeps the whole tile on single-stem bark above the soil.
-        float tile = PatchHeight, lowest = LowestMark;
+        float tile = PatchHeight, lowest = Mathf.Min(LowestMark, height);
         if (bark.leg != null)
         {
             // The main piece of a forked trunk runs up one leg. Keep the whole

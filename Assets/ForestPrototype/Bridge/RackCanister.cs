@@ -1,109 +1,157 @@
 using UnityEngine;
-using UnityEngine.UIElements;
+using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
 
-// Camera foreground illustration. The cuff continues behind the controls.
-// Draw only on a colour change, never add a scene object or an aim collider.
-internal static class RackCanister
+// The marking can in the player's hand. A model fixed in front of the camera:
+// it has no collider, casts no shadow and never takes an aim. HeldTool.shader
+// draws it in front of any trunk the player walks up to.
+internal sealed class RackCanister
 {
-    static readonly Color Ink = new Color32(25, 30, 29, 255);
-    static readonly Color Leather = new Color32(179, 123, 66, 255);
-    static readonly Color Seam = new Color32(86, 54, 35, 255);
-    static readonly Color Light = new Color32(228, 172, 99, 255);
-    static readonly Color Steel = new Color32(174, 193, 193, 255);
+    // The middle of the spray hole and the way it points, in the model's metres.
+    internal static readonly Vector3 Nozzle = new(0, .1295f, .0426f);
+    // Held at arm's length. The foot of the can stays below the picture or the
+    // Field Frame's lower band, as if gripped there.
+    const float Depth = .46f;
+    const float SpraySeconds = .4f, RaiseSeconds = .18f;
 
-    public static void Draw(Painter2D p, string spray)
+    readonly Camera eye = Camera.main;
+    readonly GameObject can;
+    readonly MeshRenderer shell;
+    readonly ParticleSystem mist;
+    readonly Material mistInk;
+    readonly Texture2D puff;
+    string held;
+    float raised, spraying;
+    Vector3 target;
+
+    // Blue marks a Crop Tree, white a Habitat Tree and orange a tree to fell.
+    internal static string Model(string spray) => spray switch {
+        "CropTree" => "CanisterBlue", "HabitatTree" => "CanisterWhite", "PendingFell" => "CanisterOrange", _ => null
+    };
+
+    static Color Paint(string spray) => spray switch {
+        "CropTree" => new Color(.08f, .52f, 1f), "HabitatTree" => new Color(.97f, .96f, .90f), _ => new Color(1f, .36f, .035f)
+    };
+
+    public RackCanister()
     {
-        if (spray == null) return;
-        Color paint = spray switch {
-            "CropTree" => new Color32(47, 134, 241, 255),
-            "HabitatTree" => new Color32(245, 246, 239, 255),
-            _ => new Color32(250, 116, 35, 255)
-        };
-        // A slight inward cant keeps the nozzle clear of the index finger.
-        Vector2 At(float x, float y) => new(x + y * .14f, y);
-        Vector2 start = default, last = default;
-        void Begin(float x, float y)
-        {
-            p.BeginPath();
-            start = last = At(x, y);
-            p.MoveTo(start);
-        }
-        void Line(float x, float y)
-        {
-            last = At(x, y);
-            p.LineTo(last);
-        }
-        void Bend(float x, float y, float endX, float endY)
-        {
-            // Keep the fill and outline on exactly the same vertices. Closing
-            // a stroked quadratic can otherwise draw a spike to panel origin.
-            Vector2 control = At(x, y), end = At(endX, endY);
-            for (int i = 1; i <= 6; i++)
-            {
-                float t = i / 6f;
-                p.LineTo((1 - t) * (1 - t) * last + 2 * t * (1 - t) * control + t * t * end);
-            }
-            last = end;
-        }
-        void Fill(Color colour, float edge = 0)
-        {
-            p.LineTo(start);
-            p.ClosePath();
-            p.fillColor = colour;
-            p.Fill();
-            if (edge <= 0) return;
-            p.strokeColor = Ink;
-            p.lineWidth = edge;
-            p.Stroke();
-        }
+        can = Object.Instantiate(Resources.Load<GameObject>("HeroTools/SprayCanister"), eye.transform, false);
+        can.name = "Marking can";
+        shell = can.GetComponentInChildren<MeshRenderer>();
+        shell.shadowCastingMode = ShadowCastingMode.Off;
 
-        // Palm and raised index behind the cylinder.
-        Begin(60, 33); Bend(47, 12, 72, 10); Line(104, 13);
-        Bend(120, 15, 137, 54); Line(163, 98); Bend(180, 122, 173, 165);
-        Line(194, 205); Line(91, 249); Line(44, 197); Line(53, 105);
-        Line(105, 78); Line(92, 40); Line(60, 33); Fill(Leather, 4);
-        Begin(64, 16); Bend(82, 10, 106, 19); Line(123, 43);
-        Line(100, 26); Line(63, 23); Fill(Light);
-        Begin(115, 64); Bend(182, 134, 148, 183); Line(89, 217);
-        Line(90, 101); Fill(Seam);
+        var nozzle = new GameObject("Paint mist");
+        nozzle.transform.SetParent(can.transform, false);
+        nozzle.transform.localPosition = Nozzle;
+        mist = nozzle.AddComponent<ParticleSystem>();
+        mist.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = mist.main;
+        main.playOnAwake = false;
+        main.loop = false;
+        main.duration = SpraySeconds;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.startSpeed = 8;
+        main.startSize = new ParticleSystem.MinMaxCurve(.10f, .17f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(0, Mathf.PI * 2);
+        main.maxParticles = 200;
+        var emission = mist.emission;
+        emission.rateOverTime = 260;
+        var shape = mist.shape;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 2.2f;
+        shape.radius = .001f;
+        // A thin jet at the nozzle that spreads and thins on its way to the bark.
+        var size = mist.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, .05f, 1, 1));
+        var colour = mist.colorOverLifetime;
+        colour.enabled = true;
+        var fade = new Gradient();
+        fade.SetKeys(new[] { new GradientColorKey(Color.white, 0) },
+            new[] { new GradientAlphaKey(.5f, 0), new GradientAlphaKey(.2f, .5f), new GradientAlphaKey(0, 1) });
+        colour.color = fade;
+        puff = Puff();
+        mistInk = new Material(Resources.Load<Material>("HeroTools/SprayMist"));
+        mistInk.SetTexture("_BaseMap", puff);
+        var renderer = nozzle.GetComponent<ParticleSystemRenderer>();
+        renderer.sharedMaterial = mistInk;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        can.SetActive(false);
+    }
 
-        // Press button, ferrule and domed shoulder.
-        Begin(39, 49); Line(39, 25); Bend(40, 20, 67, 25);
-        Line(68, 51); Fill(Steel, 3);
-        RackInk.Disc(p, At(45, 33), 4, Ink);
-        Begin(13, 69); Bend(18, 51, 34, 49); Line(34, 43);
-        Bend(53, 39, 76, 43); Line(76, 49); Bend(95, 55, 97, 69); Fill(Steel, 3);
-        RackInk.Stroke(p, Color.white, 3, At(26, 61), At(40, 51), At(68, 51));
-        Begin(12, 65); Bend(55, 72, 98, 65); Line(98, 220);
-        Bend(54, 231, 12, 220); Fill(paint, 4);
-        Begin(73, 70); Line(96, 68); Line(96, 219); Line(73, 222);
-        Fill(new Color(0, .05f, .12f, .26f));
-        Begin(23, 69); Line(34, 70); Line(34, 221); Line(23, 220);
-        Fill(new Color(1, 1, 1, .32f));
-        RackInk.Stroke(p, Steel, 5, At(13, 219), At(54, 223), At(95, 219));
-        RackInk.Disc(p, At(54, 101), 24, Ink);
-        RackInk.Symbol(p, At(54, 101), spray, 14);
-
-        // Three curled fingers and the thumb on the near side.
-        for (int i = 2; i >= 0; i--)
+    static Texture2D Puff()
+    {
+        const int size = 64;
+        var map = new Texture2D(size, size, TextureFormat.RGBA32, true) { name = "Paint mist", wrapMode = TextureWrapMode.Clamp };
+        var pixels = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
         {
-            int y = 124 + i * 27, tip = 54 - i * 5;
-            Begin(12, y); Line(tip, y + 3); Bend(tip + 16, y + 17, tip, y + 27);
-            Line(11, y + 26); Bend(-3, y + 21, 4, y + 6); Fill(Leather, 3);
-            Begin(9, y + 5); Line(tip - 2, y + 8); Line(tip, y + 13);
-            Line(7, y + 11); Fill(Light);
-            RackInk.Stroke(p, Seam, 2, At(26, y + 13), At(24, y + 23));
+            float edge = new Vector2(x + .5f - size / 2, y + .5f - size / 2).magnitude / (size / 2f);
+            float grain = Mathf.PerlinNoise(x * .31f, y * .31f);
+            byte alpha = (byte)(255 * Mathf.SmoothStep(1, 0, edge) * Mathf.Lerp(.55f, 1, grain));
+            pixels[y * size + x] = new Color32(255, 255, 255, alpha);
         }
-        Begin(99, 204); Bend(72, 178, 79, 143); Line(92, 91);
-        Bend(101, 72, 118, 89); Bend(127, 97, 121, 124);
-        Bend(155, 151, 152, 187); Line(137, 219); Fill(Leather, 3);
-        Begin(84, 146); Line(96, 94); Bend(103, 81, 113, 93);
-        Line(105, 122); Fill(Light);
-        RackInk.Stroke(p, Seam, 2, At(91, 118), At(104, 122), At(116, 120));
-        Begin(71, 233); Line(171, 177); Line(260, 321); Line(94, 321);
-        Fill(new Color32(49, 77, 65, 255), 4);
-        Begin(67, 225); Line(172, 168); Line(184, 197); Line(77, 253);
-        Fill(Ink, 2);
-        RackInk.Stroke(p, Steel, 3, At(76, 231), At(172, 180));
+        map.SetPixels32(pixels);
+        map.Apply(true, true);
+        return map;
+    }
+
+    // Show the can for the equipped colour, or nothing. Beside the Field Frame's
+    // map it stands further in, so the map never covers the nozzle.
+    public void Hold(string spray, bool besideMap)
+    {
+        if (!can) return;
+        string model = Model(spray);
+        if (model == null)
+        {
+            Hide();
+            return;
+        }
+        if (held != spray)
+        {
+            shell.sharedMaterial = Resources.Load<Material>("HeroTools/" + model);
+            held = spray;
+            raised = 0;
+        }
+        can.SetActive(true);
+        raised = Mathf.MoveTowards(raised, 1, Time.unscaledDeltaTime / RaiseSeconds);
+        spraying = Mathf.MoveTowards(spraying, 0, Time.unscaledDeltaTime);
+        float kick = spraying > 0 ? .006f * Mathf.Sin(Time.unscaledTime * 90) : 0;
+        float view = 2 * Depth * Mathf.Tan(eye.fieldOfView * Mathf.Deg2Rad / 2);
+        var place = new Vector3((besideMap ? .235f : .3f) * view * eye.aspect,
+            -.215f * view - .5f * view * Mathf.SmoothStep(1, 0, raised), Depth + kick);
+        // Point the spray hole at the middle of the sight, a little way off.
+        var look = Quaternion.LookRotation(new Vector3(0, .02f, 2.4f) - place) * Quaternion.Euler(0, 0, 5);
+        can.transform.SetLocalPositionAndRotation(place, look);
+        if (spraying > 0) mist.transform.rotation = Quaternion.LookRotation(target - mist.transform.position);
+    }
+
+    public void Spray(string spray, Vector3 at)
+    {
+        if (!can || Model(spray) == null) return;
+        target = at;
+        spraying = SpraySeconds;
+        var main = mist.main;
+        main.startColor = Paint(spray);
+        main.startLifetime = Mathf.Clamp((at - mist.transform.position).magnitude / 8, .05f, .5f);
+        mist.transform.rotation = Quaternion.LookRotation(at - mist.transform.position);
+        mist.Play();
+    }
+
+    public void Hide()
+    {
+        if (can) can.SetActive(false);
+        held = null;
+        spraying = 0;
+    }
+
+    public void Dispose()
+    {
+        // The camera and its children may already be gone at HUD detach.
+        Object.Destroy(can);
+        Object.Destroy(mistInk);
+        Object.Destroy(puff);
     }
 }

@@ -1,9 +1,7 @@
-using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.Rendering;
 using UnityEngine.UIElements;
 
-// Viewport fractions include the rubber rim. Keep the centre clear even
+// Viewport fractions include the rubber bumpers. Keep the centre clear even
 // during the lift, and reserve room for the controls above and below.
 internal readonly struct TabletDock
 {
@@ -19,33 +17,40 @@ internal readonly struct TabletDock
     }
 }
 
-// The case and screen share one camera-local mesh. No physics layer or
-// collider is needed. Screen coordinates come from the actual display plane.
+// The hero tablet in front of the camera, with the live panel on its TabletScreen
+// part. No physics layer or collider is needed. A pointer is read from the actual
+// plane of the glass.
 internal sealed class RackTabletBody
 {
+    // The delivered case and its 16:10 glass, in metres.
+    internal static readonly Vector2 Case = new(.27f, .185f), Glass = new(.216f, .135f);
+    const float GlassDepth = .0062f;  // The glass sits this far in front of the case centre.
+    // Panel units along the glass. Text sizes in WalkOverlays.uss are in these.
+    internal const int LongSide = 800, ShortSide = 500;
+    static readonly int Turned = Shader.PropertyToID("_Turned");
+
     readonly Camera eye = Camera.main;
-    readonly GameObject body = new("Field tablet");
-    readonly Mesh mesh = new() { name = "Tablet and rubber case" };
-    readonly Material material = new(Resources.Load<Shader>("RackTablet"));
+    readonly GameObject body;
+    readonly Material display;
     readonly PanelSettings panel = ScriptableObject.CreateInstance<PanelSettings>();
     readonly GameObject surface = new("Tablet display");
     readonly UIDocument document;
     RenderTexture screen;
+    bool upright;
     float rise;
     public VisualElement Root => document.rootVisualElement;
 
     public RackTabletBody()
     {
-        body.transform.SetParent(eye.transform, false);
-        body.AddComponent<MeshFilter>().sharedMesh = mesh;
-        var renderer = body.AddComponent<MeshRenderer>();
-        renderer.shadowCastingMode = ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-        renderer.sharedMaterial = material;
+        body = Object.Instantiate(Resources.Load<GameObject>("HeroTools/FieldTablet"), eye.transform, false);
+        body.name = "Field tablet";
+        var glass = body.transform.Find("TabletScreen").GetComponent<MeshRenderer>();
+        display = new Material(glass.sharedMaterial);
+        glass.sharedMaterial = display;
         panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");
         panel.scaleMode = PanelScaleMode.ConstantPixelSize;
         panel.SetScreenToPanelSpaceFunction(_ => new Vector2(-1, -1));
-        Resize(true);
+        Resize(true, 640);
         surface.transform.SetParent(eye.transform, false);
         document = surface.AddComponent<UIDocument>();
         document.panelSettings = panel;
@@ -64,7 +69,6 @@ internal sealed class RackTabletBody
     public void Present(TabletHold hold, bool expanded)
     {
         bool portrait = hold == TabletHold.Portrait;
-        if (portrait != (screen.width < screen.height)) Resize(portrait);
         body.SetActive(true);
         Root.style.display = DisplayStyle.Flex;
         Root.EnableInClassList("portrait", portrait);
@@ -72,78 +76,55 @@ internal sealed class RackTabletBody
         var dock = new TabletDock(hold, expanded);
         float depth = Mathf.Max(.65f, eye.nearClipPlane * 2);
         float lift = Mathf.SmoothStep(1, 0, rise);
-        // Project both ends of the rim at their actual depths. Rotating a
+        // Project both ends of the case at their actual depths. Rotating a
         // centred mesh after translating it would skew the off-axis face.
         Vector3 Edge(float x, float offset) =>
             eye.ViewportToWorldPoint(new Vector3(x, .5f, depth * (1 + offset)));
         var left = Edge(TabletDock.Left, -dock.DepthOffset);
-        var right = Edge(dock.Right, dock.DepthOffset);
-        var across = right - left;
+        var across = Edge(dock.Right, dock.DepthOffset) - left;
         var up = eye.transform.up;
         float viewHeight = 2 * depth * Mathf.Tan(eye.fieldOfView * Mathf.Deg2Rad / 2);
-        body.transform.SetPositionAndRotation((left + right) / 2 - up * (lift * viewHeight),
-            Quaternion.LookRotation(Vector3.Cross(across, up), up));
-
-        float height = viewHeight * (1 - Mathf.Abs(dock.DepthOffset));
-        float scale = height * dock.Height / (screen.height + 2 * RimRadius);
-        body.transform.localScale = new Vector3(across.magnitude / (screen.width + 2 * RimRadius), scale, scale);
+        Vector2 size = portrait ? new Vector2(Case.y, Case.x) : Case;
+        // One scale for both ways, so the case and its page are never stretched.
+        float scale = Mathf.Min(across.magnitude / size.x,
+            viewHeight * (1 - Mathf.Abs(dock.DepthOffset)) * dock.Height / size.y);
+        var middle = left + across.normalized * (scale * size.x / 2);
+        body.transform.SetPositionAndRotation(middle - up * (lift * viewHeight),
+            Quaternion.LookRotation(Vector3.Cross(across, up), up) * Quaternion.Euler(0, 0, portrait ? 90 : 0));
+        body.transform.localScale = Vector3.one * scale;
+        Resize(portrait, Glass.x * scale / viewHeight * Screen.height);
     }
 
-    const float RimRadius = 34;
+    // Where a point on the glass lies on the page. Both run from 0 to 1, the glass
+    // from its lower left corner and the page from its upper left. The upright case
+    // is turned a quarter anticlockwise, and HeldScreen.shader turns the page back.
+    internal static Vector2 Page(Vector2 onGlass, bool upright) =>
+        upright ? new Vector2(1 - onGlass.y, 1 - onGlass.x) : new Vector2(onGlass.x, 1 - onGlass.y);
 
     public Vector2 Hit(Vector2 pointer)
     {
         var ray = eye.ScreenPointToRay(pointer);
-        var plane = new Plane(body.transform.forward, body.transform.position);
+        var plane = new Plane(body.transform.forward, body.transform.TransformPoint(new Vector3(0, 0, -GlassDepth)));
         if (!plane.Raycast(ray, out float distance)) return new Vector2(-1, -1);
         var local = body.transform.InverseTransformPoint(ray.GetPoint(distance));
-        return new Vector2(local.x + screen.width / 2, screen.height / 2 - local.y);
+        var page = Page(new Vector2(local.x / Glass.x + .5f, local.y / Glass.y + .5f), upright);
+        return Vector2.Scale(page, upright ? new Vector2(ShortSide, LongSide) : new Vector2(LongSide, ShortSide));
     }
 
-    void Resize(bool portrait)
+    // Two texels for every pixel the glass covers, so text stays sharp at any
+    // window size and in each hold.
+    void Resize(bool portrait, float pixels)
     {
-        if (screen) Object.Destroy(screen);
-        int w = portrait ? 560 : 760, h = portrait ? 840 : 600;
-        screen = new RenderTexture(w, h, 24) { name = "Rack map", wrapMode = TextureWrapMode.Clamp };
+        int along = Mathf.Clamp(Mathf.RoundToInt(pixels / 40) * 80, 640, 2560), across = along * ShortSide / LongSide;
+        if (screen && portrait == upright && Mathf.Max(screen.width, screen.height) == along) return;
+        var old = screen;
+        upright = portrait;
+        screen = new RenderTexture(portrait ? across : along, portrait ? along : across, 24) { name = "Tablet page", wrapMode = TextureWrapMode.Clamp };
+        panel.scale = along / (float)LongSide;
         panel.targetTexture = screen;
-        material.mainTexture = screen;
-        var points = new List<Vector3>();
-        var colours = new List<Color>();
-        var uv = new List<Vector2>();
-        var triangles = new List<int>();
-        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color tint)
-        {
-            int n = points.Count;
-            points.AddRange(new[] { a, b, c, d });
-            colours.AddRange(new[] { tint, tint, tint, tint });
-            uv.AddRange(new[] { Vector2.zero, Vector2.up, Vector2.one, Vector2.right });
-            triangles.AddRange(new[] { n, n+1, n+2, n, n+2, n+3 });
-        }
-        // Rounded, stepped edges around a recessed glass face.
-        Vector3 Edge(int i, float radius, float z)
-        {
-            int corner = i / 7 % 4;
-            float angle = (corner + i % 7 / 6f) * Mathf.PI / 2;
-            return new Vector3((corner == 0 || corner == 3 ? 1 : -1) * w / 2 + radius * Mathf.Cos(angle),
-                (corner < 2 ? 1 : -1) * h / 2 + radius * Mathf.Sin(angle), z);
-        }
-        void Rim(float outer, float back, float inner, float front, Color colour)
-        {
-            for (int i = 0; i < 28; i++)
-                Quad(Edge(i, outer, back), Edge(i + 1, outer, back), Edge(i + 1, inner, front),
-                    Edge(i, inner, front), colour);
-        }
-        Rim(27, 38, RimRadius, 24, new Color(.015f,.019f,.017f));
-        Rim(RimRadius, 24, RimRadius, 1, new Color(.045f,.059f,.05f));
-        Rim(RimRadius, 1, 29, -5, new Color(.13f,.15f,.12f));
-        Rim(29, -5, 6, -5, new Color(.012f,.018f,.015f));
-        Rim(6, -5, 0, 0, new Color(.08f,.095f,.08f));
-        Quad(new(-w/2,-h/2,0), new(-w/2,h/2,0), new(w/2,h/2,0), new(w/2,-h/2,0), Color.clear);
-        mesh.Clear();
-        mesh.SetVertices(points);
-        mesh.SetColors(colours);
-        mesh.SetUVs(0, uv);
-        mesh.SetTriangles(triangles, 0);
+        display.mainTexture = screen;
+        display.SetFloat(Turned, portrait ? 1 : 0);
+        if (old) Object.Destroy(old);
     }
 
     public void Dispose()
@@ -153,7 +134,6 @@ internal sealed class RackTabletBody
         Object.Destroy(body);
         Object.Destroy(panel);
         Object.Destroy(screen);
-        Object.Destroy(material);
-        Object.Destroy(mesh);
+        Object.Destroy(display);
     }
 }

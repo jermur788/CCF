@@ -7,7 +7,7 @@ using UnityEngine.UIElements;
 internal sealed class RackWalkHud : IRackHudView
 {
     public event Action<RackCommand> Command;
-    readonly VisualElement layer, canister, top, bottom, notes, map, selectors, reticle, drawing, scale;
+    readonly VisualElement layer, top, bottom, notes, map, selectors, reticle, drawing, scale;
     readonly Label rack, objective, draft, species, identity, detail, controls, notice, location, you;
     readonly VisualElement guide, guideBody, checklist;
     readonly Label guideHeading, guideTitle, guideCopy, guideHint;
@@ -23,6 +23,7 @@ internal sealed class RackWalkHud : IRackHudView
     readonly Label sight, sightTool, sightKeys;
     readonly Button grip, size, hud;
     RackTablet tablet;
+    RackCanister canister;
     RackHudState state;
     string noteKey;
     readonly bool logFrames = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
@@ -57,10 +58,6 @@ internal sealed class RackWalkHud : IRackHudView
     {
         root.styleSheets.Add(Resources.Load<StyleSheet>("WalkOverlays"));
         layer = Box(root, "rack-hud");
-        canister = Box(layer, "field-can");
-        canister.pickingMode = PickingMode.Ignore;
-        canister.generateVisualContent += ctx => RackCanister.Draw(ctx.painter2D, state.Spray);
-        Visible(canister, false);
         top = Box(layer, "field-row", "field-band", "field-top");
         rack = Text(top, "", "title", "field-name");
         objective = Text(top, "", "field-objective");
@@ -140,7 +137,11 @@ internal sealed class RackWalkHud : IRackHudView
         hud = Action(tabletBar, "", RackCommand.CycleHud, "tablet-switch");
         Text(tabletBar, "T  Lower  ·  WASD  Walk", "tablet-hint");
         Visible(tabletBar, false);
-        root.RegisterCallback<DetachFromPanelEvent>(_ => tablet?.Dispose());
+        root.RegisterCallback<DetachFromPanelEvent>(_ =>
+        {
+            tablet?.Dispose();
+            canister?.Dispose();
+        });
         // Never flash marking controls before the first state arrives.
         Visible(selectors, false);
         Visible(notes, false);
@@ -158,7 +159,9 @@ internal sealed class RackWalkHud : IRackHudView
     public void Show(bool visible)
     {
         Visible(layer, visible);
-        if (!visible) tablet?.Hide();
+        if (visible) return;
+        tablet?.Hide();
+        canister?.Hide();
     }
 
     public bool ContainsPointer(Vector2 screenPosition)
@@ -194,9 +197,13 @@ internal sealed class RackWalkHud : IRackHudView
         if (state.Map != s.Map || state.Position != s.Position || state.Heading != s.Heading)
             drawing.MarkDirtyRepaint();
         if (state.Spray != s.Spray || state.InReach != s.InReach) reticle.MarkDirtyRepaint();
-        if (state.Spray != s.Spray) canister.MarkDirtyRepaint();
-        Visible(canister, s.Marking && !s.Raised && s.Spray != null);
-        canister.EnableInClassList("can-with-map", s.Hud == FootHud.FieldFrame);
+        if (s.Marking && !s.Raised && s.Spray != null)
+        {
+            canister ??= new RackCanister();
+            canister.Hold(s.Spray, s.Hud == FootHud.FieldFrame);
+            if (s.Strokes != state.Strokes) canister.Spray(s.Spray, s.Aimed);
+        }
+        else canister?.Hide();
         state = s;
         bool frame = s.Hud == FootHud.FieldFrame;
         bool minimal = s.Hud == FootHud.MinimalSight;

@@ -8,7 +8,9 @@ using UnityEngine.Rendering;
 // Everything here is scenery. The moss is decoration, not ecological data.
 internal sealed class RackGround
 {
-    const float BankHalfWidth = 1.1f;  // The widest stone bank is 1.08 m from its centre line.
+    const float BankHalfWidth = RackHedge.HalfWidth;
+    // The walls stop the player's 0.3 m capsule just clear of the hedge's leaves.
+    const float WallWidth = 2 * (BankHalfWidth - .3f);
     const float WallHeight = 12;       // The player's double jump lifts them 3.2 m.
     const float FogReach = 1500;       // The scene fog is already opaque at 250 m.
 
@@ -45,6 +47,7 @@ internal sealed class RackGround
         if (!floor) throw new InvalidOperationException();
         floor.enabled = false;
         floor.GetComponent<MeshRenderer>().material.renderQueue = GroundQueue;
+        RackHedge.Enclose(area, floor.Rack);
         Moss(area);
         view.farClipPlane = Mathf.Max(view.farClipPlane, FogReach * 1.5f);
         Debug.Log(FormattableString.Invariant($"CCF_RACK_GROUND x={area.xMin:F2}..{area.xMax:F2} z={area.yMin:F2}..{area.yMax:F2}"));
@@ -54,11 +57,11 @@ internal sealed class RackGround
     public RackRelief Relief => floor.Rack;
     public float SurfaceHeight(float x, float z) => floor.SurfaceHeight(x, z);
 
-    // Builds the floor, banks and cover in the component's next LateUpdate.
+    // Builds the floor and its cover in the component's next LateUpdate.
     public void Show() => floor.enabled = true;
 
-    // The banks have no colliders. Plain walls on their centre lines, one metre
-    // thick like the standalone ridges, stop the player at the stone.
+    // The bank has no colliders. Plain walls on its centre lines stop the player
+    // at the foot of the stone, and keep the eye out of the hedge.
     static void Colliders(Rect area)
     {
         var walls = new GameObject("Management rack boundary");
@@ -73,8 +76,8 @@ internal sealed class RackGround
         Box(Vector3.down, new Vector3(x + 12, 2, z + 12));
         foreach (int side in new[] { -1, 1 })
         {
-            Box(new Vector3(side * x / 2, WallHeight / 2, 0), new Vector3(1, WallHeight, z + 1));
-            Box(new Vector3(0, WallHeight / 2, side * z / 2), new Vector3(x + 1, WallHeight, 1));
+            Box(new Vector3(side * x / 2, WallHeight / 2, 0), new Vector3(WallWidth, WallHeight, z + WallWidth));
+            Box(new Vector3(0, WallHeight / 2, side * z / 2), new Vector3(x + WallWidth, WallHeight, WallWidth));
         }
     }
 

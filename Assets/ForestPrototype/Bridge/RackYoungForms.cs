@@ -1,0 +1,52 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+// Display only. Young Sitka, oak and beech take their own sapling and pole-stage
+// models instead of a mature tree shrunk to their height. Picked once from the
+// walk snapshot's species and height. Nothing here reads or changes growth.
+internal static class RackYoungForms
+{
+    // Gameplay calibration for which model reads best at a height, not a
+    // silvicultural definition of either stage. The sapling models stand 2 m and
+    // the pole models 8 m, so no model is stretched past twice its own size.
+    internal const float PoleFromM = 4, MatureFromM = 12;
+
+    static readonly Dictionary<string, WoodlandSpruce> prefabs = new();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ClearCache() => prefabs.Clear();
+
+    // The model for a stem, or null where it keeps the display it had. A fault
+    // that the engine reports on a Sitka always outranks its age: those trees
+    // keep the model that shows the fault, however short they are.
+    internal static string Pick(string species, float heightM, string sitkaVisualForm)
+    {
+        if (heightM >= MatureFromM) return null;
+        string tree = species switch { "sitka-spruce" => "Sitka", "sessile-oak" => "Oak", "beech" => "Beech", _ => null };
+        if (tree == null) return null;
+        if (tree == "Sitka")
+            switch (sitkaVisualForm)
+            {
+                case null or "CropInterior" or "CropInteriorB" or "CropReleased": break;
+                case "Wolf" or "Forked" or "ForkedB" or "BrokenTop" or "Habitat": return null;
+                default: throw new FormatException();
+            }
+        return tree + (heightM < PoleFromM ? "Sapling" : "Pole");
+    }
+
+    public static WoodlandSpruce Create(string id, string form, Transform parent)
+    {
+        if (!prefabs.TryGetValue(form, out WoodlandSpruce prefab))
+        {
+            prefab = Resources.Load<GameObject>("YoungTrees/" + form).GetComponent<WoodlandSpruce>();
+            prefabs.Add(form, prefab);
+        }
+        var instance = Object.Instantiate(prefab, parent, false);
+        // The same per-tree yaw as the mature forms, so a tree keeps its facing as it grows.
+        float turn = ((WoodlandSpruce.Variation(id) >> 8) & 255) / 255f;
+        instance.transform.localRotation = Quaternion.Euler(0, turn * 360f, 0);
+        return instance;
+    }
+}

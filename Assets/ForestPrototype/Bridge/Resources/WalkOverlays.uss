@@ -159,7 +159,4 @@
 .compact .guide-title { font-size: 27px; }
 .compact .guide-hint, .compact .guide-checks { font-size: 17px; }
 
-.field-can { position: absolute; bottom: 0; right: 0; width: 310px; height: 320px; }
-.field-can.can-with-map { right: 155px; bottom: 37px; }
-.compact .field-can.can-with-map { right: 185px; bottom: 53px; }
 .tablet-action.tablet-selected { color: #fff5dc; background-color: #102921; }

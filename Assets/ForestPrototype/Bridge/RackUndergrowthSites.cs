@@ -82,11 +82,13 @@ internal static class RackUndergrowthSites
     {
         public readonly Vector3 position;
         public readonly float dbh, years;  // Years since felling.
-        public Cut(Vector3 position, float dbh, float years)
+        public readonly bool sitka;
+        public Cut(Vector3 position, float dbh, float years, bool sitka = true)
         {
             this.position = position;
             this.dbh = dbh;
             this.years = years;
+            this.sitka = sitka;
         }
     }
 
@@ -97,12 +99,17 @@ internal static class RackUndergrowthSites
     const float RackEdge = 1.4f;
     const float BankClear = 1.5f;  // The banks reach 1.08 m in from the boundary.
     const float CellM = .65f, PieceCellM = 1.2f;
+    // The most gap plants in one walk, by ground area and in total. A thinned gap
+    // stays under both. They stop an open or nearly empty stand, where every cell
+    // has full light, from filling with thousands of clumps.
+    internal const float MostPerSquareMetre = .4f;
+    internal const int MostPlants = 1000;
     // Keep this much of every base under the drawn floor.
     internal const float Cover = .004f;
 
     // One reproducible stream per cell. The seed is the stand and cell, so a
     // plant keeps its place in every walk and every year it has light.
-    struct Dice
+    internal struct Dice
     {
         uint state;
         public Dice(string cell) => state = WoodlandSpruce.Variation(cell) | 1u;
@@ -119,6 +126,7 @@ internal static class RackUndergrowthSites
         List<Trunk> trunks, List<Cut> cuts)
     {
         var sites = new List<Site>();
+        var claims = new List<float>();
         foreach (var (cell, x0, z0) in Cells(area, CellM))
         {
             var dice = new Dice($"{stand}/plant/{cell}");
@@ -152,8 +160,26 @@ internal static class RackUndergrowthSites
             float warmth = Mathf.Lerp(-.02f, .08f, dice.Next()) + (fern ? .18f : 0);
             var style = new Vector4(1, Mathf.Lerp(.82f, 1.06f, tone) * (fern ? .84f : 1), 0, warmth);
             sites.Add(Seat(relief, kind, x, z, yaw, scale, .5f, style));
+            claims.Add(thick + .3f * dice.Next());
         }
-        return sites;
+        return Thin(sites, claims, MostAllowed(area));
+    }
+
+    internal static int MostAllowed(Rect area) =>
+        Mathf.Min(MostPlants, Mathf.FloorToInt(area.width * area.height * MostPerSquareMetre));
+
+    // Keep the plants with the strongest claim. Claims follow the broad drifts, so
+    // an open stand keeps whole patches with bare glades between them rather than
+    // an even sprinkle. The same stand always keeps the same plants.
+    static List<Site> Thin(List<Site> sites, List<float> claims, int most)
+    {
+        if (sites.Count <= most) return sites;
+        var order = new List<int>();
+        for (int i = 0; i < sites.Count; i++) order.Add(i);
+        order.Sort((a, b) => claims[a] != claims[b] ? claims[b].CompareTo(claims[a]) : a.CompareTo(b));
+        order.RemoveRange(most, order.Count - most);
+        order.Sort();
+        return order.ConvertAll(i => sites[i]);
     }
 
     // Loose pieces join the clustered litter and cushions already on the floor.
@@ -204,7 +230,7 @@ internal static class RackUndergrowthSites
         return sites;
     }
 
-    static IEnumerable<(string cell, float x, float z)> Cells(Rect area, float size)
+    internal static IEnumerable<(string cell, float x, float z)> Cells(Rect area, float size)
     {
         // Number cells from the stand's datum, not from this walk's own edge.
         int left = Mathf.FloorToInt(area.xMin / size), right = Mathf.CeilToInt(area.xMax / size);
@@ -214,10 +240,10 @@ internal static class RackUndergrowthSites
             yield return (FormattableString.Invariant($"{col}/{row}"), col * size, row * size);
     }
 
-    static bool Inside(Rect area, float x, float z, float margin) =>
+    internal static bool Inside(Rect area, float x, float z, float margin) =>
         x > area.xMin + margin && x < area.xMax - margin && z > area.yMin + margin && z < area.yMax - margin;
 
-    static float Flat(Vector3 p, float x, float z) => new Vector2(p.x - x, p.z - z).magnitude;
+    internal static float Flat(Vector3 p, float x, float z) => new Vector2(p.x - x, p.z - z).magnitude;
 
     static bool Clear(float x, float z, float reach, float gap, List<Trunk> trunks, List<Cut> cuts, RackRelief relief)
     {
@@ -228,6 +254,8 @@ internal static class RackUndergrowthSites
             if (Flat(cut.position, x, z) < cut.dbh * .0125f + .1f + reach) return false;
         foreach (var (position, _) in relief.SaplingBases)
             if (Flat(position, x, z) < .3f + reach) return false;
+        foreach (var (position, radius) in relief.Obstacles)
+            if (Flat(position, x, z) < radius + reach) return false;
         return true;
     }
 
@@ -240,7 +268,7 @@ internal static class RackUndergrowthSites
         return Mathf.Clamp01((years + .5f) / 4);
     }
 
-    static Trunk? Nearest(float x, float z, List<Trunk> trunks)
+    internal static Trunk? Nearest(float x, float z, List<Trunk> trunks)
     {
         Trunk? nearest = null;
         float best = 4;
@@ -259,18 +287,8 @@ internal static class RackUndergrowthSites
     internal static Site Seat(RackRelief relief, Kind kind, float x, float z, float yaw, float scale, float lean, Vector4 style)
     {
         var shape = Shapes[(int)kind];
-        float foot = shape.foot * scale, span = Mathf.Max(foot, .1f);
-        float dx = lean * (relief.Height(x + span, z) - relief.Height(x - span, z)) / (2 * span);
-        float dz = lean * (relief.Height(x, z + span) - relief.Height(x, z - span)) / (2 * span);
-        var up = new Vector3(-dx, 1, -dz).normalized;
-        float centre = relief.Height(x, z), drop = 0;
-        for (int ring = 1; ring <= 3; ring++)
-        for (int i = 0; i < 16; i++)
-        {
-            float angle = i * Mathf.PI / 8, radius = foot * ring / 3;
-            float ox = radius * Mathf.Cos(angle), oz = radius * Mathf.Sin(angle);
-            drop = Mathf.Max(drop, centre + dx * ox + dz * oz - relief.Height(x + ox, z + oz));
-        }
+        var (up, drop) = relief.Rest(x, z, shape.foot * scale, lean);
+        float centre = relief.Height(x, z);
         float sink = Mathf.Max(0, drop + Cover - shape.skirt * scale * up.y);
         return new Site(kind, new Vector3(x, centre - sink, z),
             Quaternion.FromToRotation(Vector3.up, up) * Quaternion.Euler(0, yaw, 0), scale, style);

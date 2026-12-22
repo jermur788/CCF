@@ -57,7 +57,7 @@ public sealed class WoodlandFloor : MonoBehaviour
     }
 
     // The same floor for a rectangular stand described by its ground box
-    // alone, with the banks closed all the way round.
+    // alone. RackHedge draws the bank that closes it all the way round.
     internal static WoodlandFloor Enclose(Transform ground, IEnumerable<(Vector3 position, float dbh)> trunks)
     {
         var floor = Create(null, ground);
@@ -215,7 +215,6 @@ public sealed class WoodlandFloor : MonoBehaviour
         // The generated headland is parented to the scenario, unlike the path.
         var pad = headland ? GameObject.Find("Scenario One V2 Headland") : null;
         if (pad) Read(pad.transform);
-        if (Rack != null) banks.Enclose(new Vector3(ground.position.x, 0, ground.position.z), ground.lossyScale.x, ground.lossyScale.z);
 
         var positions = new List<Vector3>();
         var groundMask = new List<Vector2>();

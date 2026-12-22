@@ -12,23 +12,22 @@ internal static class RackSaplings
     // in the litter. Management promotes a juvenile to an adult tree at 3.5 m.
     const float LowestShownM = .4f;
     const float TallestShownM = 3.5f;
-    const float SinkM = .02f;        // Seat the stem base in the litter.
+    const float SinkM = .016f;       // Seat the stem base in the litter.
     const float TubeHeightM = 1.2f;  // The shelter is a fixed product size.
     const float TubeRadiusM = .05f;  // Just inside the 0.11 m tube wall.
 
-    public static void Plant(JToken list, RackRelief relief, ForestTreeSpawner art)
+    public static void Plant(JToken list, RackRelief relief)
     {
         // Year 0, a standalone launch and an older Management send nothing.
         if (list == null || list.Type == JTokenType.Null) return;
         if (!(list is JArray saplings)) throw new FormatException();
         if (saplings.Count == 0) return;
 
-        var catalog = SectionFiveVisualCatalog.Load();
-        // The same models the standalone game uses for planted oak and beech.
-        GameObject oak = art.GetSeedlingVisualPrefab(art.ResolveSpecies("sessile-oak"));
-        GameObject beech = catalog ? catalog.beechSapling : null;
+        // The same young models as natural regeneration (RackYoungForms).
+        var oak = Resources.Load<GameObject>("YoungTrees/OakSapling");
+        var beech = Resources.Load<GameObject>("YoungTrees/BeechSapling");
         var activeShelter = Resources.Load<GameObject>("Woodland/ShelterActive");
-        var expiredShelter = Resources.Load<GameObject>("Woodland/ShelterExpired");
+        var expiredShelter = Resources.Load<GameObject>("YoungTrees/ShelterWeathered");
         if (!oak || !beech || !activeShelter || !expiredShelter) throw new InvalidOperationException("Sapling art is missing");
 
         var parent = new GameObject("Planted saplings").transform;
@@ -53,11 +52,10 @@ internal static class RackSaplings
             float shown = Mathf.Clamp(height, LowestShownM, TallestShownM);
             var sapling = Object.Instantiate(model, parent);
             sapling.name = "Planted sapling " + id;
-            // The widest stem (oak) has a 23 mm radius and a 4.1 mm
-            // uneven base at 2 m. Allow for both as the model scales.
+            // The widest base (beech) flares to a 21 mm radius at 1.85 m.
             float radius = shown * .012f;
             float drop = radius * relief.SteepestSlope(x, z, radius);
-            float sink = Mathf.Max(SinkM, drop + shown * .0022f + .002f);
+            float sink = Mathf.Max(SinkM, drop + .002f);
             Fit(sapling, new Vector3(x, ground - sink, z), yaw, shown, shelterActive);
             relief.SaplingBases.Add((sapling.transform.position, hasShelter));
             if (model == oak) oaks++; else beeches++;
@@ -67,11 +65,12 @@ internal static class RackSaplings
             {
                 var tube = Object.Instantiate(shelterActive ? activeShelter : expiredShelter, parent);
                 tube.name = "Tree shelter " + id;
-                // Both prefabs bury the wall by 25 mm and the offset stake
-                // by 30 mm. Keep 2 mm covered even at the downhill edge.
+                // The active tube is buried by 25 mm and its offset stake by 30 mm.
+                // The split, weathered one is buried by 16 mm. Keep 2 mm covered
+                // even at the downhill edge.
                 const float footprint = .102f;
                 float fall = footprint * relief.SteepestSlope(x, z, footprint);
-                float seat = ground - Mathf.Max(0, fall - .023f);
+                float seat = ground - Mathf.Max(0, fall - (shelterActive ? .023f : .014f));
                 tube.transform.SetPositionAndRotation(new Vector3(x, seat, z), Quaternion.Euler(0, yaw + 90f, 0));
                 RemoveColliders(tube);
                 shelter = shelterActive ? "active" : "expired";
@@ -88,7 +87,6 @@ internal static class RackSaplings
     static void Fit(GameObject sapling, Vector3 stemBase, float yaw, float height, bool inTube)
     {
         RemoveColliders(sapling);
-        SitkaFoliage.Apply(sapling);
         var renderers = sapling.GetComponentsInChildren<Renderer>();
         if (renderers.Length == 0) throw new InvalidOperationException(sapling.name);
         sapling.transform.SetPositionAndRotation(Vector3.zero, Quaternion.Euler(0, yaw, 0));

@@ -27,7 +27,9 @@ internal sealed class RackStand
     // 1.5–2 m, and the crown's higher branches stay out of the way.
     const float AimedBranchHeight = 2.5f;
     readonly RackPaintMarks marks = new();
-    Material snagBark;
+    // Paint leaving the nozzle in the player's hand: a count and where it lands.
+    int strokes;
+    Vector3 aimed;
     readonly RackSession session;
     readonly ForestTreeSpawner art;
     readonly Camera view;
@@ -91,11 +93,12 @@ internal sealed class RackStand
         var area = new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth);
         var ground = new RackGround(area, trunks, view);
         // Planted saplings are scenery: not stems, so they take no marks and do not block walking.
-        RackSaplings.Plant(snapshot["plantedSaplings"], ground.Relief, art);
+        RackSaplings.Plant(snapshot["plantedSaplings"], ground.Relief);
         RackStumps.Plant(snapshot, ground);
         // Gap plants and loose floor pieces are scenery too, and follow the crowns, stumps and saplings above.
         RackUndergrowth.Plant(snapshot, area, ground.Relief, stems.Values.Select(stem => new RackUndergrowthSites.Trunk(
-            stem.root.position, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce")).ToList());
+            stem.root.position, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce")).ToList(),
+            OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)));
         yield return .95f;
         ground.Show();
         yield return 1f;
@@ -224,6 +227,13 @@ internal sealed class RackStand
         return string.Join(" ", forms.Select(pair => pair.Key + "=" + pair.Value));
     }
 
+    // Half of the living stems reach the height where fallen logs belong.
+    static bool OldStand(IEnumerable<float> heights)
+    {
+        var sorted = heights.OrderBy(h => h).ToList();
+        return sorted.Count > 0 && sorted[sorted.Count / 2] >= RackFallenLogs.MatureHeightM;
+    }
+
     static Vector3 Centre(JToken b) => new Vector3((Number(b, "minXM") + Number(b, "maxXM")) / 2, 0,
                                                     (Number(b, "minZM") + Number(b, "maxZM")) / 2);
 
@@ -269,9 +279,18 @@ internal sealed class RackStand
         trunk.height = stem.height;
         trunk.center = Vector3.up * (stem.height / 2);
         stems.Add(trunk, stem);
+        string visualForm = stem.living && stem.species == "sitka-spruce" && item.ContainsKey("sitkaVisualForm")
+            ? Text(item, "sitkaVisualForm") : null;
         if (!stem.living)
         {
             ShowSnag(stem);
+        }
+        else if (RackYoungForms.Pick(stem.species, stem.height, visualForm) is string young)
+        {
+            stem.form = "Young" + young;
+            var tree = RackYoungForms.Create(stem.id, young, stem.root);
+            tree.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
+            AimAtBark(tree, trunk, stem);
         }
         else if (RackBroadleafForms.Shows(stem.species, stem.id))
         {
@@ -296,7 +315,7 @@ internal sealed class RackStand
                 // A Sitka takes one of the workshop forms; any other species keeps the B10 interior model.
                 var spruce = stem.fallback ? WoodlandSpruce.Create(stem.id, stem.root)
                     : RackSitkaForms.Create(stem.id, stem.root, habitat, crop,
-                        item.ContainsKey("sitkaVisualForm") ? Text(item, "sitkaVisualForm") : null, out stem.form);
+                        visualForm, out stem.form);
                 spruce.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
                 AimAtBark(spruce, trunk, stem);
             }
@@ -338,13 +357,29 @@ internal sealed class RackStand
 
     void ShowSnag(Stem stem)
     {
-        var snag = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        snag.GetComponent<Collider>().enabled = false;
-        snag.transform.SetParent(stem.root, false);
-        snag.transform.localPosition = Vector3.up * (stem.height / 2);
-        snag.transform.localScale = new Vector3(stem.dbh / 100, stem.height / 2, stem.dbh / 100);
-        if (!snagBark) snagBark = new Material(art.BarkMaterial) { color = new Color(.3f,.25f,.2f) };
-        snag.GetComponent<Renderer>().sharedMaterial = snagBark;
+        var (model, scale) = Snag(stem.height, stem.dbh);
+        var snag = Object.Instantiate(Resources.Load<GameObject>("AgedWood/" + model), stem.root, false);
+        snag.transform.localScale = scale;
+        float turn = ((WoodlandSpruce.Variation(stem.id) >> 8) & 255) / 255f;
+        snag.transform.localRotation = Quaternion.Euler(0, turn * 360f, 0);
+        stem.form = model;
+        // Both models are dead Sitka. Any other species borrows them.
+        stem.fallback = stem.species != "sitka-spruce";
+    }
+
+    // Management reports a standing dead tree's height and girth but no decay
+    // class. A tall one takes the snapped, still barked model and a short one the
+    // rotten stub, each fitted to the reported height and to the girth at 1.3 m.
+    internal static (string model, Vector3 scale) Snag(float heightM, float dbhCm)
+    {
+        bool tall = heightM >= 12;
+        float height = heightM / (tall ? 16.255f : 8.037f);
+        float at = 1.3f / height;
+        // Diameters of the delivered boles, in model metres, from 0.7 m up.
+        float girth = tall ? Mathf.Lerp(.4735f, .377f, Mathf.InverseLerp(.7f, 5, at))
+            : Mathf.Lerp(.5746f, .3451f, Mathf.InverseLerp(.7f, 7, at));
+        float width = dbhCm * .01f / girth;
+        return (tall ? "SnagTall" : "SnagShort", new Vector3(width, height, width));
     }
 
     void Paint(Stem stem, string mark)
@@ -455,7 +490,11 @@ internal sealed class RackStand
         }
         string current = session.Intended(target.id, target.mark);
         var intent = RackGestures.Intent(current, spray, left, right);
-        if (intent != null) session.Propose(target.id, intent);
+        if (intent != null)
+        {
+            session.Propose(target.id, intent);
+            if (intent != "") strokes++;
+        }
         else if (right) Notify("No mark to clear.");
         else if (left && spray != null) Notify("Already marked " + Label(spray) + ".");
     }
@@ -481,6 +520,7 @@ internal sealed class RackStand
         {
             Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f);
             target = null;
+            aimed = hit.point;
             if (hit.collider && !stems.TryGetValue(hit.collider, out target))
                 branches.TryGetValue(hit.collider, out target);
         }
@@ -517,6 +557,6 @@ internal sealed class RackStand
             detail, tree?.assessment, Label(tree?.mark), Time.unscaledTime < until ? message : null, session.CanMark ? spray : null,
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
             session.Progress, maps.Get(session.Rack).Counts, maps.Get(displayed),
-            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, inspected));
+            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, inspected, strokes, aimed));
     }
 }

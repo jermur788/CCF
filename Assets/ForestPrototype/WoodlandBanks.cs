@@ -55,17 +55,6 @@ internal sealed class WoodlandBanks
         return true;
     }
 
-    // A closed ring around a stand without a gateway. The two metres of
-    // corner overlap match StandWorldBoundary.
-    public void Enclose(Vector3 centre, float width, float depth)
-    {
-        foreach (int side in new[] { -1, 1 })
-        {
-            Span(centre + Vector3.forward * (side * depth * .5f), true, width + 2);
-            Span(centre + Vector3.right * (side * width * .5f), false, depth);
-        }
-    }
-
     void Span(Vector3 centre, bool alongX, float length, bool capAtStart = false, bool capAtEnd = false)
     {
         Vector3 axis = alongX ? Vector3.right : Vector3.forward;

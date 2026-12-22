@@ -1,0 +1,552 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using Object = UnityEngine.Object;
+using Cut = RackUndergrowthSites.Cut;
+using Kind = RackUndergrowthSites.Kind;
+using Site = RackUndergrowthSites.Site;
+using Trunk = RackUndergrowthSites.Trunk;
+
+// The aged wood, hedge bank, young trees and held tools of the rack walk, checked
+// on the delivered meshes and the shipped floor relief.
+public sealed class RackModelTests
+{
+    static readonly Rect Area = new(0, 0, 48, 44);
+    const float RackX = 19.5f;
+    GameObject ground;
+
+    [SetUp] public void Open() => ground = new GameObject("test floor");
+    [TearDown] public void Close() => Object.DestroyImmediate(ground);
+
+    static List<Trunk> Stand(float dbh = 32, float crown = 2.65f)
+    {
+        var random = new System.Random(20);
+        var trunks = new List<Trunk>();
+        for (float x = 1.9f; x < 46.5f; x += 3)
+        for (float z = 1.9f; z < 42.5f; z += 2.75f)
+            if (Mathf.Abs(x - RackX) >= 1.6f)
+                trunks.Add(new Trunk(new Vector3(x + .5f * ((float)random.NextDouble() - .5f), 0, z + .5f * ((float)random.NextDouble() - .5f)), dbh, crown, true, true));
+        return trunks;
+    }
+
+    static (List<Trunk> trunks, List<Cut> cuts) Thinned(float years)
+    {
+        var all = Stand();
+        bool Gap(Trunk t) => t.position.x > 9 && t.position.x < 18 && t.position.z > 13 && t.position.z < 33;
+        return (all.Where(t => !Gap(t)).ToList(), all.Where(Gap).Select(t => new Cut(t.position, t.dbh, years)).ToList());
+    }
+
+    RackRelief Relief(List<Trunk> trunks)
+    {
+        ground.transform.position = new Vector3(Area.center.x, -.5f, Area.center.y);
+        ground.transform.localScale = new Vector3(Area.width, 1, Area.height);
+        var floor = Resources.Load<GameObject>("Woodland/ForestFloor").GetComponent<WoodlandFloor>();
+        return new RackRelief(ground.transform, trunks.Select(t => (t.position, t.dbh)).ToList(), floor.relief);
+    }
+
+    static (Vector3[] points, int[] indices) Read(Mesh mesh, int part = -1)
+    {
+        using var data = MeshUtility.AcquireReadOnlyMeshData(mesh);
+        var points = new Unity.Collections.NativeArray<Vector3>(mesh.vertexCount, Unity.Collections.Allocator.Temp);
+        data[0].GetVertices(points);
+        var faces = new List<int>();
+        for (int i = 0; i < mesh.subMeshCount; i++)
+        {
+            if (part >= 0 && i != part) continue;
+            var indices = new Unity.Collections.NativeArray<int>((int)mesh.GetIndexCount(i), Unity.Collections.Allocator.Temp);
+            data[0].GetIndices(indices, i);
+            faces.AddRange(indices);
+        }
+        return (points.ToArray(), faces.ToArray());
+    }
+
+    static Mesh MeshOf(string resource, string part) =>
+        Resources.Load<GameObject>(resource).transform.Find(part).GetComponent<MeshFilter>().sharedMesh;
+
+    // ---- Hedge bank ----
+
+    static Mesh[] Modules() => new[] { MeshOf("AgedWood/HedgeBank", "A"), MeshOf("AgedWood/HedgeBank", "B") };
+
+    // The earth and stone part of one whole side of the ring.
+    static List<Vector3> Bank(RackHedge.Side side, RackRelief relief)
+    {
+        var points = new List<Vector3>();
+        foreach (var (mesh, _) in RackHedge.Build(side, relief, Modules()))
+        {
+            var all = mesh.vertices;
+            points.AddRange(mesh.GetTriangles(0).Distinct().Select(i => all[i]));
+            Object.DestroyImmediate(mesh);
+        }
+        return points;
+    }
+
+    [Test]
+    public void TheHedgeBankClosesWithoutAGapAtAnyJoinOrCorner()
+    {
+        var relief = Relief(Stand());
+        var sides = RackHedge.Sides(Area);
+        var banks = sides.Select(side => Bank(side, relief)).ToArray();
+        for (int s = 0; s < 4; s++)
+        {
+            var side = sides[s];
+            var next = sides[(s + 1) % 4];
+            Assert.That((side.Point(side.length, 0) - next.corner).magnitude, Is.LessThan(.001f), "the ring closes");
+            // Both mitred ends lie on the diagonal of the corner. Every point on one meets the other.
+            var diagonal = (next.inward - side.inward).normalized;
+            bool OnMitre(Vector3 p) => Mathf.Abs(Vector3.Dot(p - next.corner, diagonal)) < .002f && new Vector2(p.x - next.corner.x, p.z - next.corner.z).magnitude < 1.8f;
+            Matched(banks[s].Where(OnMitre).ToList(), banks[(s + 1) % 4].Where(OnMitre).ToList(), "corner " + s);
+
+            int count = Mathf.RoundToInt(side.length / RackHedge.ModuleM);
+            Assert.That(count, Is.EqualTo(s % 2 == 0 ? 12 : 11));
+            for (int j = 1; j < count; j++)
+            {
+                float at = j * side.length / count;
+                // Points of the shared end profile, and how many modules bring each.
+                var join = banks[s].Where(p =>
+                {
+                    float inset = Vector3.Dot(p - side.corner, side.inward);
+                    return (side.Point(at, inset) - new Vector3(p.x, 0, p.z)).magnitude < .002f;
+                }).ToList();
+                var places = join.GroupBy(p => (Mathf.RoundToInt(p.y * 200), Mathf.RoundToInt(Vector3.Dot(p - side.corner, side.inward) * 200))).ToList();
+                Assert.That(places.Count, Is.GreaterThan(10), "a whole profile at join " + j);
+                Matched(join, join, "join " + j, 2);
+            }
+        }
+    }
+
+    static void Matched(List<Vector3> one, List<Vector3> other, string place, int copies = 1)
+    {
+        Assert.That(one.Count, Is.GreaterThan(10), place);
+        foreach (var p in one)
+            Assert.That(other.Count(q => (p - q).magnitude < .006f), Is.GreaterThanOrEqualTo(copies), $"{place} is open at {p}");
+    }
+
+    [Test]
+    public void TheHedgeBankIsBuriedAlongBothFeetOnEverySlope()
+    {
+        var relief = Relief(Stand());
+        float low = float.PositiveInfinity, high = float.NegativeInfinity, slope = 0;
+        foreach (var side in RackHedge.Sides(Area))
+        {
+            var feet = Bank(side, relief).Select(p => (p, inset: Vector3.Dot(p - side.corner, side.inward),
+                along: Vector3.Dot(p - side.corner, side.along))).ToList();
+            foreach (int edge in new[] { -1, 1 })
+            {
+                var foot = feet.Where(f => Mathf.Abs(f.inset - edge * RackHedge.Toe) < .002f && f.p.y < Floor(f.p, edge) + .002f)
+                    .OrderBy(f => f.along).ToList();
+                Assert.That(foot.Count, Is.GreaterThan(side.length * 5), "a continuous foot");
+                for (int i = 0; i < foot.Count; i++)
+                {
+                    float buried = Floor(foot[i].p, edge) - foot[i].p.y;
+                    Assert.That(buried, Is.InRange(.014f, .018f), "at " + foot[i].p);
+                    if (i == 0) continue;
+                    Assert.That(foot[i].along - foot[i - 1].along, Is.LessThan(.25f), "no break in the foot");
+                    // Between two bank points the floor may crease. It must still cover the line.
+                    for (int k = 1; k < 8; k++)
+                    {
+                        var p = Vector3.Lerp(foot[i - 1].p, foot[i].p, k / 8f);
+                        Assert.That(Floor(p, edge) - p.y, Is.GreaterThan(.002f), "open under the foot at " + p);
+                    }
+                }
+                if (edge < 0) continue;
+                low = Mathf.Min(low, foot.Min(f => f.p.y));
+                high = Mathf.Max(high, foot.Max(f => f.p.y));
+                slope = Mathf.Max(slope, foot.Max(f => relief.SteepestSlope(f.p.x, f.p.z, .1f)));
+            }
+        }
+        Assert.That(high - low, Is.GreaterThan(.12f), "the floor really rises and falls along the bank");
+        Assert.That(slope, Is.GreaterThan(.2f));
+
+        float Floor(Vector3 p, int edge) => edge > 0 ? relief.Height(p.x, p.z) : RackHedge.PastureHeight;
+    }
+
+    // ---- Stumps, snags and logs ----
+
+    [TestCase("Sitka", false, "RackStumps/Stump_Sitka_Clean")]
+    [TestCase("Oak", false, "RackStumps/Stump_Oak_Clean")]
+    [TestCase("Oak", true, "RackStumps/Stump_Oak_Mossy")]
+    [TestCase("Beech", true, "RackStumps/Stump_Beech_Mossy")]
+    public void FreshCutsAndBroadleavesKeepTheirSpeciesStump(string species, bool old, string expected)
+    {
+        Assert.That(RackStumps.Model("MA-A-0050", species, old), Is.EqualTo(expected));
+        Assert.That(Resources.Load<GameObject>(expected), Is.Not.Null);
+    }
+
+    [Test]
+    public void OldSitkaCutsTakeEitherMossyStumpSeatedOnTheSlope()
+    {
+        var models = Enumerable.Range(0, 40).Select(i => RackStumps.Model("MA-A-" + i, "Sitka", true)).ToList();
+        Assert.That(models.Distinct().OrderBy(m => m), Is.EqualTo(new[] { "AgedWood/StumpA", "AgedWood/StumpB" }));
+        Assert.That(models, Is.EqualTo(Enumerable.Range(0, 40).Select(i => RackStumps.Model("MA-A-" + i, "Sitka", true))));
+
+        var (trunks, cuts) = Thinned(5);
+        var relief = Relief(trunks);
+        foreach (string model in models.Distinct())
+        {
+            var foot = Read(MeshOf(model, "Wood")).points.Where(p => p.y < -.012f).ToArray();
+            Assert.That(foot.Length, Is.GreaterThan(10));
+            foreach (var cut in cuts)
+            foreach (float yaw in new[] { 0f, 70, 200 })
+            {
+                float width = cut.dbh / 38, height = .9f;
+                var (seat, lean) = RackStumps.SeatAged(relief, cut.position.x, cut.position.z, width, height);
+                var place = Matrix4x4.TRS(new Vector3(cut.position.x, seat, cut.position.z), lean * Quaternion.Euler(0, yaw, 0), new Vector3(width, height, width));
+                foreach (var p in foot.Select(place.MultiplyPoint3x4))
+                    Assert.That(relief.Height(p.x, p.z), Is.GreaterThan(p.y), model + " at " + p);
+                Assert.That(relief.Height(cut.position.x, cut.position.z) - seat, Is.LessThan(.13f), "not sunk from sight");
+            }
+        }
+    }
+
+    [TestCase(24f, 36f, "SnagTall")]
+    [TestCase(14f, 20f, "SnagTall")]
+    [TestCase(7f, 30f, "SnagShort")]
+    [TestCase(2.5f, 5f, "SnagShort")]
+    public void ASnagKeepsItsReportedHeightAndGirthAndStandsInTheFloor(float heightM, float dbhCm, string expected)
+    {
+        var (model, scale) = RackStand.Snag(heightM, dbhCm);
+        Assert.That(model, Is.EqualTo(expected));
+        var (points, indices) = Read(MeshOf("AgedWood/" + model, "Wood"));
+        var fitted = points.Select(p => Vector3.Scale(p, scale)).ToArray();
+        Assert.That(fitted.Max(p => p.y), Is.EqualTo(heightM).Within(.02f * heightM));
+        Assert.That(Girth(fitted, indices, 1.3f), Is.EqualTo(dbhCm * .01f).Within(.0012f * dbhCm + .004f));
+
+        var trunks = Stand(dbhCm);
+        var relief = Relief(trunks);
+        var foot = fitted.Where(p => p.y < -.5f * RackHedge.Skirt * scale.y).ToArray();
+        foreach (var trunk in trunks.Take(60))
+        foreach (var p in foot)
+            Assert.That(relief.Height(trunk.position.x + p.x, trunk.position.z + p.z) - p.y, Is.GreaterThan(.012f), model + " at " + p);
+    }
+
+    // The bole's mean width where a horizontal plane cuts the largest connected piece.
+    static float Girth(Vector3[] points, int[] indices, float y)
+    {
+        var bole = RackPaintMarks.Pieces(points, indices).main;
+        Vector2 min = Vector2.positiveInfinity, max = Vector2.negativeInfinity;
+        for (int i = 0; i < bole.Length; i += 3)
+        for (int j = 0; j < 3; j++)
+        {
+            Vector3 a = points[bole[i + j]], b = points[bole[i + (j + 1) % 3]];
+            if ((a.y < y) == (b.y < y)) continue;
+            var hit = Vector3.Lerp(a, b, (y - a.y) / (b.y - a.y));
+            min = Vector2.Min(min, new Vector2(hit.x, hit.z));
+            max = Vector2.Max(max, new Vector2(hit.x, hit.z));
+        }
+        return (max.x - min.x + max.y - min.y) / 2;
+    }
+
+    [TestCase(1f, true)]
+    [TestCase(6f, false)]
+    public void FallenLogsLieOnTheFloorAndNeverOnARack(float years, bool anyFresh)
+    {
+        var (trunks, cuts) = Thinned(years);
+        var relief = Relief(trunks);
+        var start = new Vector2(RackX, 22);
+        var logs = RackFallenLogs.Choose("MA-A", Area, relief, trunks, cuts, false, start);
+        Assert.That(logs.Count, Is.InRange(3, 12));
+        Assert.That(logs.Any(l => l.fresh), Is.EqualTo(anyFresh));
+        foreach (var log in logs)
+        {
+            var points = Read(MeshOf(log.fresh ? "AgedWood/LogFresh" : "AgedWood/LogMossy", "Wood")).points;
+            var place = Matrix4x4.TRS(log.position, log.rotation, Vector3.one * log.scale);
+            foreach (var p in points.Select(place.MultiplyPoint3x4))
+            {
+                Assert.That(relief.Distance(p.x, p.z), Is.GreaterThan(.05f), "on the worn rack at " + p);
+                Assert.That(trunks.Min(t => RackUndergrowthSites.Flat(t.position, p.x, p.z)), Is.GreaterThan(.3f), "through a trunk at " + p);
+            }
+            for (int i = -10; i <= 10; i++)
+            {
+                var under = log.Under(i / 10f);
+                Assert.That(relief.Height(under.x, under.z) - under.y, Is.InRange(0, .2f), "floating or sunk at " + under);
+            }
+        }
+        var again = RackFallenLogs.Choose("MA-A", Area, relief, trunks, cuts, false, start);
+        Assert.That(again.Select(l => (l.position, l.rotation, l.scale)), Is.EqualTo(logs.Select(l => (l.position, l.rotation, l.scale))));
+    }
+
+    [Test]
+    public void OnlyOldOrThinnedStandsWithAKnownRackHaveLogs()
+    {
+        var trunks = Stand();
+        var relief = Relief(trunks);
+        var start = new Vector2(RackX, 22);
+        Assert.That(RackFallenLogs.Choose("MA-A", Area, relief, trunks, new List<Cut>(), false, start), Is.Empty, "young and never cut");
+        Assert.That(RackFallenLogs.Choose("MA-A", Area, relief, trunks, new List<Cut>(), true, start), Is.Not.Empty);
+        var few = trunks.Take(3).ToList();
+        relief = Relief(few);
+        Assert.That(relief.HasRacks, Is.False);
+        Assert.That(RackFallenLogs.Choose("MA-A", Area, relief, few, new List<Cut>(), true, start), Is.Empty, "no rack to keep clear of");
+    }
+
+    // ---- Young trees ----
+
+    [TestCase("sitka-spruce", 1.2f, null, "SitkaSapling")]
+    [TestCase("sitka-spruce", 3.99f, "CropInterior", "SitkaSapling")]
+    [TestCase("sitka-spruce", 4f, "CropReleased", "SitkaPole")]
+    [TestCase("sitka-spruce", 11.9f, "CropInteriorB", "SitkaPole")]
+    [TestCase("sitka-spruce", 12f, "CropInterior", null)]
+    [TestCase("sitka-spruce", 5f, "Wolf", null)]
+    [TestCase("sitka-spruce", 5f, "ForkedB", null)]
+    [TestCase("sitka-spruce", 5f, "BrokenTop", null)]
+    [TestCase("sessile-oak", 2f, null, "OakSapling")]
+    [TestCase("sessile-oak", 9f, null, "OakPole")]
+    [TestCase("beech", .8f, null, "BeechSapling")]
+    [TestCase("beech", 8f, null, "BeechPole")]
+    [TestCase("beech", 20f, null, null)]
+    [TestCase("scots-pine", 5f, null, null)]
+    public void HeightPicksTheStageAndAReportedFaultOutranksIt(string species, float height, string visualForm, string expected)
+    {
+        Assert.That(RackYoungForms.Pick(species, height, visualForm), Is.EqualTo(expected));
+        Assert.Throws<FormatException>(() => RackYoungForms.Pick("sitka-spruce", 5, "unknown"));
+        if (expected != null) Assert.That(Resources.Load<GameObject>("YoungTrees/" + expected).GetComponent<WoodlandSpruce>().parts, Has.Length.EqualTo(2));
+    }
+
+    // The same scale and stem fit as WoodlandSpruce.Fit.
+    static (Matrix4x4 matrix, float fit) Fitted(WoodlandSpruce tree, float height, float dbh, float crown)
+    {
+        float tall = height / tree.sourceHeight, wide = crown / tree.sourceRadius;
+        return (Matrix4x4.Scale(new Vector3(wide, tall, wide)), dbh * .01f / tree.stemDiameter.Evaluate(1.3f / tall) / wide);
+    }
+
+    [TestCase("SitkaSapling", 2.2f, 2.4f, .5f)]
+    [TestCase("SitkaPole", 8f, 12f, 1.3f)]
+    [TestCase("SitkaPole", 11f, 15f, 1.8f)]
+    [TestCase("OakSapling", 3f, 3f, .8f)]
+    [TestCase("OakPole", 6f, 8f, 1.2f)]
+    [TestCase("BeechSapling", 3.5f, 3.5f, 1f)]
+    [TestCase("BeechPole", 10f, 13f, 2f)]
+    public void YoungTreesKeepTheReportedSizeAndStandInTheFloor(string form, float height, float dbh, float crown)
+    {
+        var tree = Resources.Load<GameObject>("YoungTrees/" + form).GetComponent<WoodlandSpruce>();
+        // The trunk is aimed at through its own bark, so it must be there to read.
+        Assert.That(tree.GetComponent<RackBroadleafStem>(), Is.Not.Null);
+        var (points, indices) = Read(MeshOf("YoungTrees/" + form, "Trunk"));
+        var (matrix, fit) = Fitted(tree, height, dbh, crown);
+        var stem = points.Select(p => matrix.MultiplyPoint3x4(RackPaintMarks.FitStem(p, fit))).ToArray();
+        Assert.That(Girth(stem, indices, 1.3f), Is.EqualTo(dbh * .01f).Within(.0009f * dbh + .001f), "girth at 1.3 m");
+        var leaves = Read(MeshOf("YoungTrees/" + form, "Crown")).points.Select(p => matrix.MultiplyPoint3x4(RackPaintMarks.FitStem(p, fit))).ToArray();
+        Assert.That(Mathf.Max(stem.Max(p => p.y), leaves.Max(p => p.y)), Is.EqualTo(height).Within(.01f * height));
+        Assert.That(leaves.Max(p => new Vector2(p.x, p.z).magnitude), Is.InRange(.75f * crown, 1.35f * crown), "crown reach");
+
+        Assert.That(points.Min(p => p.y) * 2.0085f / tree.sourceHeight, Is.LessThan(0));
+        var trunks = Stand(dbh, crown);
+        var relief = Relief(trunks);
+        foreach (var trunk in trunks)
+        foreach (var p in stem.Where(p => p.y < 0))
+            Assert.That(relief.Height(trunk.position.x + p.x, trunk.position.z + p.z) - p.y, Is.GreaterThan(.014f), form + " at " + p);
+    }
+
+    [Test]
+    public void DeliveredModelsAreMatteAndTheirLeavesShowOnBothSides()
+    {
+        var parts = new[] { "AgedWood", "YoungTrees" }.SelectMany(f => Resources.LoadAll<GameObject>(f)).ToList();
+        Assert.That(parts.Count, Is.EqualTo(14));
+        foreach (var model in parts) Assert.That(model.GetComponentsInChildren<Collider>(true), Is.Empty, model.name);
+        foreach (var material in parts.SelectMany(p => p.GetComponentsInChildren<Renderer>()).SelectMany(r => r.sharedMaterials).Distinct())
+        {
+            Assert.That(material.GetTexture("_BumpMap"), Is.Not.Null, material.name);
+            if (material.name.StartsWith("Shelter"))
+            {
+                Assert.That(1 - material.GetFloat("_Smoothness"), Is.InRange(.85f, .96f), material.name);
+                Assert.That(material.GetFloat("_Metallic"), Is.Zero);
+                continue;
+            }
+            Assert.That(material.shader.name, Is.EqualTo("CCF/Woodland/Spruce"), "no metal in this shader");
+            Assert.That(material.GetTexture("_Roughness"), Is.Not.Null, material.name);
+            bool leaf = material.name.EndsWith("Foliage") || material.name == "HedgeLeaves";
+            Assert.That(material.IsKeywordEnabled("_ALPHATEST_ON"), Is.EqualTo(leaf), material.name);
+            if (!leaf) continue;
+            Assert.That(material.GetFloat("_Cull"), Is.Zero, "two-sided");
+            Assert.That(material.GetFloat("_Cutoff"), Is.EqualTo(.5f));
+        }
+    }
+
+    // ---- Held tools ----
+
+    [TestCase("CropTree", "CanisterBlue", 2)]
+    [TestCase("HabitatTree", "CanisterWhite", -1)]
+    [TestCase("PendingFell", "CanisterOrange", 0)]
+    public void TheCanInHandShowsTheActiveMark(string spray, string expected, int strongest)
+    {
+        Assert.That(RackCanister.Model(spray), Is.EqualTo(expected));
+        Assert.That(RackCanister.Model(null), Is.Null);
+        var material = Resources.Load<Material>("HeroTools/" + expected);
+        Assert.That(material.shader.name, Is.EqualTo("CCF/Held Tool"));
+        // The printed colour itself, from the middle of the delivered texture's own bytes.
+        var map = new Texture2D(2, 2);
+        map.LoadImage(System.IO.File.ReadAllBytes(AssetDatabase.GetAssetPath(material.GetTexture("_BaseMap"))));
+        Color sum = Color.clear;
+        var pixels = map.GetPixels32(0);
+        for (int i = 0; i < pixels.Length; i += 97) sum += (Color)pixels[i];
+        Object.DestroyImmediate(map);
+        float most = Mathf.Max(sum.r, Mathf.Max(sum.g, sum.b)), least = Mathf.Min(sum.r, Mathf.Min(sum.g, sum.b));
+        if (strongest < 0) Assert.That(least / most, Is.GreaterThan(.9f), "white");
+        else
+        {
+            Assert.That(sum[strongest], Is.EqualTo(most), expected);
+            Assert.That(least / most, Is.LessThan(.8f), expected);
+        }
+    }
+
+    [Test]
+    public void PaintLeavesTheNozzleTip()
+    {
+        var part = Resources.Load<GameObject>("HeroTools/SprayCanister").transform.Find("Can");
+        var points = Read(part.GetComponent<MeshFilter>().sharedMesh).points.Select(p => part.localRotation * p).ToArray();
+        // Nothing on the can is further forward than the nozzle's rim, and the spray starts in its mouth.
+        var front = points.OrderByDescending(p => p.z).First();
+        Assert.That(front.z - RackCanister.Nozzle.z, Is.InRange(0, .005f));
+        Assert.That(new Vector2(front.x - RackCanister.Nozzle.x, front.y - RackCanister.Nozzle.y).magnitude, Is.LessThan(.008f));
+        Assert.That(points.Max(p => p.y) - RackCanister.Nozzle.y, Is.InRange(0, .02f), "near the top of the can");
+    }
+
+    [Test]
+    public void TheTabletGlassShowsTheWholePageUnstretched()
+    {
+        var part = Resources.Load<GameObject>("HeroTools/FieldTablet").transform.Find("TabletScreen");
+        var mesh = part.GetComponent<MeshFilter>().sharedMesh;
+        var corners = Read(mesh).points.Select(p => part.localRotation * p).ToArray();
+        using var data = MeshUtility.AcquireReadOnlyMeshData(mesh);
+        var uv = new Unity.Collections.NativeArray<Vector2>(mesh.vertexCount, Unity.Collections.Allocator.Temp);
+        data[0].GetUVs(0, uv);
+        Assert.That(corners.Length, Is.EqualTo(4));
+        Assert.That(RackTabletBody.Glass.x / RackTabletBody.Glass.y, Is.EqualTo(RackTabletBody.LongSide / (float)RackTabletBody.ShortSide).Within(.001f));
+        for (int i = 0; i < 4; i++)
+        {
+            // The camera looks along +Z at the glass, with X to its right.
+            var glass = new Vector2(corners[i].x / RackTabletBody.Glass.x + .5f, corners[i].y / RackTabletBody.Glass.y + .5f);
+            Assert.That((glass - uv[i]).magnitude, Is.LessThan(.001f), "the full 0 to 1 page, not mirrored");
+            Assert.That(corners[i].z, Is.LessThan(0), "facing the player");
+            foreach (bool upright in new[] { false, true })
+            {
+                // HeldScreen.shader's own lookup must agree with where a click lands.
+                var sampled = upright ? new Vector2(1 - uv[i].y, uv[i].x) : uv[i];
+                Assert.That((RackTabletBody.Page(glass, upright) - new Vector2(sampled.x, 1 - sampled.y)).magnitude, Is.LessThan(.001f));
+            }
+        }
+        // Held upright the case is turned anticlockwise, so its right-hand edge is the top of the page.
+        Assert.That(RackTabletBody.Page(new Vector2(1, .5f), true), Is.EqualTo(new Vector2(.5f, 0)));
+    }
+
+    // ---- Plant limit, fingerprint and paint on a small wolf tree ----
+
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(6)]
+    public void AnAlmostEmptyStandNeverFillsWithThousandsOfPlants(int trees)
+    {
+        var trunks = Stand().Where((_, i) => i % 37 == 5).Take(trees).ToList();
+        Assert.That(trunks.Count, Is.EqualTo(trees));
+        var relief = Relief(trunks);
+        var canopy = new RackCanopy(Area, trunks.Select(t => (t.position, t.crown)));
+        List<Site> Grow() => RackUndergrowthSites.Understorey("MA-A", Area, relief, canopy, trunks, new List<Cut>());
+        var plants = Grow();
+        int most = RackUndergrowthSites.MostAllowed(Area);
+        Assert.That(most, Is.LessThanOrEqualTo(RackUndergrowthSites.MostPlants));
+        Assert.That(plants.Count, Is.InRange(most / 2, most));
+        Assert.That(RackUndergrowth.Layout(Grow()), Is.EqualTo(RackUndergrowth.Layout(plants)));
+        Assert.That(plants.Select(p => p.kind).Distinct().Count(), Is.EqualTo(RackUndergrowthSites.Plants), "still a mixture");
+        Assert.That(RackUndergrowthSites.MostAllowed(new Rect(0, 0, 400, 400)), Is.EqualTo(RackUndergrowthSites.MostPlants));
+    }
+
+    [Test]
+    public void AThinnedGapStaysUnderThePlantLimit()
+    {
+        var (trunks, cuts) = Thinned(5);
+        var plants = RackUndergrowthSites.Understorey("MA-A", Area, Relief(trunks), new RackCanopy(Area, trunks.Select(t => (t.position, t.crown))), trunks, cuts);
+        Assert.That(plants.Count, Is.InRange(60, RackUndergrowthSites.MostAllowed(Area) - 1));
+    }
+
+    [Test]
+    public void TheLayoutFingerprintKnowsOnePlantFromAnother()
+    {
+        var style = new Vector4(1, .9f, 0, .02f);
+        List<Site> Plants(Kind second, float light = .9f) => new() {
+            new Site(Kind.FernVase, new Vector3(3, .1f, 4), Quaternion.Euler(0, 30, 0), 1, style),
+            new Site(second, new Vector3(5, .1f, 4), Quaternion.Euler(0, 80, 0), 1, new Vector4(1, light, 0, .02f)) };
+        uint before = RackUndergrowth.Layout(Plants(Kind.BrackenRise));
+        Assert.That(RackUndergrowth.Layout(Plants(Kind.BrackenRise)), Is.EqualTo(before));
+        Assert.That(RackUndergrowth.Layout(Plants(Kind.BrambleArch)), Is.Not.EqualTo(before), "one plant swapped in place");
+        Assert.That(RackUndergrowth.Layout(Plants(Kind.BrackenRise, .8f)), Is.Not.EqualTo(before), "one plant shaded in place");
+    }
+
+    [TestCase(2f, 6f, 2f)]
+    [TestCase(2f, 1.8f, 1.56f)]
+    [TestCase(1.5f, 1.14f, .9f)]
+    [TestCase(2f, 1f, .76f)]   // Clear bark at 0.76 m beats a band among the leaves at 0.9 m.
+    [TestCase(2f, .4f, .4f)]
+    public void ThePaintSeeksClearBarkUnderTheLeaves(float wanted, float lowestLeaf, float expected)
+    {
+        Assert.That(RackPaintMarks.ClearMark(wanted, lowestLeaf), Is.EqualTo(expected).Within(.001f));
+    }
+
+    // A player 1.8 m away at eye height, on eight sides of the tree. Every needle card
+    // counts as solid here, so a real view through the gaps is a little better.
+    [TestCase(5f, 8f, 1.1f, 2f)]
+    [TestCase(5f, 8f, 1.1f, 1.5f)]
+    [TestCase(6f, 10f, 1.4f, 2f)]
+    public void AShortWolfTreesPaintIsSeenFromEyeLevel(float height, float dbh, float crown, float wanted)
+    {
+        var tree = Resources.Load<GameObject>("SitkaDefects/SitkaCoarseWolf").GetComponent<WoodlandSpruce>();
+        var (matrix, fit) = Fitted(tree, height, dbh, crown);
+        Vector3 Fit(Vector3 p) => matrix.MultiplyPoint3x4(RackPaintMarks.FitStem(p, fit));
+        var trunk = MeshOf("SitkaDefects/SitkaCoarseWolf", "Trunk");
+        var bark = new RackPaintMarks.Bark(Read(trunk), true);
+        var (points, faces) = Read(MeshOf("SitkaDefects/SitkaCoarseWolf", "Crown"));
+        var boughs = points.Select(Fit).ToArray();
+        float leaves = RackPaintMarks.LowestLeaf(tree.transform, tree.transform) * height / tree.sourceHeight;
+        float at = RackPaintMarks.ClearMark(wanted, leaves);
+
+        var stroke = RackPaintMarks.Patch(bark, matrix, fit, at, 4, false, out string unfit);
+        Assert.That(stroke, Is.Not.Null, unfit);
+        var painted = stroke.vertices.Zip(stroke.uv, (p, uv) => (p, uv)).Where(v => v.uv.y > .2f && v.uv.y < .8f).ToList();
+        if (painted.Count > 0) Assert.That(painted.Average(v => v.p.y), Is.EqualTo(at).Within(.08f), "Patch must not lift it back");
+        Object.DestroyImmediate(stroke);
+
+        Assert.That(Seen(at), Is.GreaterThan(.55f), "at " + at);
+        Assert.That(Seen(RackPaintMarks.ReadableMark), Is.LessThan(.45f), "the old height is hidden in this model");
+
+        float Seen(float band)
+        {
+            int seen = 0, total = 0;
+            for (int side = 0; side < 8; side++)
+            {
+                var way = Quaternion.Euler(0, side * 45, 0) * Vector3.forward;
+                var eye = way * 1.8f + Vector3.up * 1.65f;
+                for (int row = -1; row <= 1; row++)
+                for (int col = -1; col <= 1; col++)
+                {
+                    var spot = Quaternion.Euler(0, side * 45 + col * 35, 0) * Vector3.forward * (dbh * .006f + .01f) + Vector3.up * (band + row * .07f);
+                    total++;
+                    if (!Blocked(eye, spot)) seen++;
+                }
+            }
+            return seen / (float)total;
+        }
+
+        bool Blocked(Vector3 eye, Vector3 spot)
+        {
+            Vector3 way = spot - eye;
+            for (int i = 0; i < faces.Length; i += 3)
+            {
+                Vector3 a = boughs[faces[i]], ab = boughs[faces[i + 1]] - a, ac = boughs[faces[i + 2]] - a;
+                Vector3 h = Vector3.Cross(way, ac);
+                float det = Vector3.Dot(ab, h);
+                if (Mathf.Abs(det) < 1e-12f) continue;
+                Vector3 s = eye - a;
+                float u = Vector3.Dot(s, h) / det;
+                if (u < 0 || u > 1) continue;
+                Vector3 q = Vector3.Cross(s, ab);
+                float v = Vector3.Dot(way, q) / det;
+                if (v < 0 || u + v > 1) continue;
+                float t = Vector3.Dot(ac, q) / det;
+                if (t > .02f && t < .995f) return true;
+            }
+            return false;
+        }
+    }
+}
