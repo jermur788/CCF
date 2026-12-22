@@ -107,4 +107,71 @@ In a scratch copy of `tests/s2-playable-screen/drive-s2.mjs`, choose 34 m and ma
 - Ordinary plan controls passed 20/20 in Chromium across the Scenario 1 starter, Scenario 2 and custom woodlands with Money on and off. I checked Edit plan, Crop swap undo, Habitat marking and undo, and a middle click on the map. The first scratch runs waited for the Scenario 2 preset in other woodlands. I corrected that test condition for the complete run. Quick-mark passed 7/7. Shortcuts passed 53/55 with the same T02 and T04 failures on the supplied base.
 - I did not run Unity, Windows, WebView2, a real process crash during a write, every historic save, a forged save or a separate competitor batch on a rack tree. I found no living tree inside a valid staged strip that had been omitted at staging. I did not inject a new tree into a live root. I did not rerun every supplied mutation after reload or all longer suites. The launcher used the test walk stand-in.
 
+Round 2 verdict: NEEDS CHANGES (superseded by round 3)
+
+## Round 3
+
+Reviewed `79b3d8fe8d6dca558adf205907619c301737c1d1` against `a55dc2b0cd2ba6014017d6f3e2d7ca664203c9e8` with codex/gpt-6.3-astra at medium effort. The review covered the 20 repair files, affected controls and older drafts. The only repository edit was this report.
+
+### Round 2 findings
+
+- **R2-1 fixed for new additions.** At 10 m and 34 m, Habitat confirmation and competitor selection returned the tree to the rack with the correct choice. The chooser distinguished retained trees from simple removals. Older drafts still need attention below.
+- **R2-2 partly fixed.** Known destinations survived individual and group returns, Crop and Habitat undo, changed choices between removals, and Edit plan. Put back warned when a destination was unknown. Two other manual routes still give no advance warning.
+- **R2-3 original failures fixed.** After loading, Review choices first ended the note and question. A destination change also ended them. The second Approve froze the mixed choices without another question. I saw a separate issue when replacing all loaded work.
+- **R2-4 partly fixed.** The previous hidden rows and narrow rectangle are now detectable. I found gaps in the visible price and dialog checks below.
+- **N4 fixed.** Removing the last order at 10 m, 34 m and 50 m explained how to stage again. Z restored nothing.
+- **N5 fixed.** At 10 m and 34 m the return route rejected Burn, 0, the comma-separated pair, wrong case and trailing space without changing the view. Each exact destination worked.
+
+### Blocking findings
+
+#### R3-1. Two manual returns still give no warning of a sale
+
+Stage 10 m, set R1-3 to Keep for Own Use, remove the order, mark the tree with H, save and load. Choose Approve then Review choices first. Select R1-3 in Tree and click Fell this tree. The confirmation explains removal of the Habitat designation and says nothing about the destination. Confirm it. The order is back as Sell & Extract. Remove it again, save the partial rack without the designation, load, review and use Fell this tree again. This time there is no question at all. The Tree panel and button gave no warning in either case. I repeated both at 34 m with R2-4.
+
+The removed tree is outside the plan the player just reviewed. The Put back warning is inside a different panel and is unavailable for a held tree. The later announcement comes after the click. Show the unknown destination at the action, including the Habitat question. See `multi/panels/inspector.js` around line 235 and `multi/commands.js` around line 281.
+
+#### R3-2. A saved round 2 plan can still clear the entire strip without recording it
+
+On the previous build follow R2-1 through Habitat confirmation, then save before approval. Load that draft on this build. At 10 m there are 33 orders for the strip, 32 with the rack reason and one ordinary order. The server offers no returnable or held tree. Approve and Execute cut 33 trees and recorded zero racks. At 34 m the same happened with 61 orders, 60 carrying the reason. I reproduced this with valid v3 slots made by the engine using the earlier RemovePending and ordinary AddPending sequence, then loaded through the real server. I did not edit save JSON.
+
+The partial warning correctly says no rack will be recorded. The adjacent options message still directs the player to approve and execute the rack. Opening a save does not run the new add check. Identify the conflicting ordinary order and give a safe way to correct it before execution. I confirmed in Chromium that removing the ordinary order and then using Put back repairs both drafts. Preserve intentional partial thinning and the existing save policy.
+
+#### R3-3. The driver accepts a changed question after detecting it
+
+In a scratch driver at 10 m, immediately before the Habitat dialog check, change the open dialog's heading to “Sell all timber instead?” without changing the button IDs. Check 75 reported the mismatch. The driver then clicked Remove designation and add to Fell Plan. Checks 77 and 78 confirmed that it actually removed the designation and restored the order. The run is marked failed but the unexpected action still happens.
+
+In `tests/s2-playable-screen/drive-s2.mjs`, `dialogAsks` around line 290 throws only for an absent dialog. A failed check of identity, title, buttons or text must stop the run before either caller clicks.
+
+#### R3-4. Invisible quote values still pass the required checks
+
+Choose 34 m in a scratch driver. Immediately before reading the amounts set the following styles on the three existing value elements. No text or data attributes need changing.
+
+| Element | Style | Result |
+| --- | --- | --- |
+| `[data-rack-cut-stems] dd` | `font-size: 0px` | Check 19 passed with 61 trees and 24.981 m³ |
+| `[data-rack-cut-income] dd` | `clip-path: inset(100%)` | Check 21 passed with €1,741.82 |
+| `[data-rack-cut-net] dd` | `color: transparent` | Check 22 passed with −€758.18 |
+
+Chromium returned those computed styles and the visibility helper returned true for each. The boxes still occupy space and `innerText` still contains the numbers. Verify the painted values, including the text size, colour and clipping. A separate run with only these three changes passed all 32 checks through section 4. The unmodified page showed the expected amounts.
+
+### Notes
+
+- **N6. An old load warning follows new work.** Load a rack reduced to one order, remove that order, then stage a fresh rack without reviewing the old one. At 10 m and 34 m the note and Approve question reappeared. The new orders really were all sales, so the player could proceed truthfully. The explanation about loading now refers to a different plan.
+- **N7. The approved partial rack invents other work.** At 10 m remove one order, add nothing else, approve and open the chooser. It says the missing tree has other work. The server omits returnable and held lists during approval. The page treats the difference as trees with other work. The warning about thinning remains correct.
+- **N8. Advance Year uses two different rack counts.** Stage 10 m or 34 m and press Advance Year. The heading and destructive button say “both racks” in this three-rack woodland. The body says all racks and lists them. Keep orders preserved the draft. Confirming cancelled the work and cut nothing. These labels are shared with the base.
+- **N9. Forced Extend Treatment rollback changes unknown to known.** Remove a Keep order, save and load. In a scratch harness add it as the first Extend step, force a refusal with a duplicate next step and invoke the real `UndoSteps` on the successful step. The pending count returned to 32 or 60 but the unknown destination became a known Sell & Extract. The revision advanced by two. With no load the original Keep survived and the revision advanced by three. The normal preview did not generate duplicates, so this is a fault-injection result only. Preserve the pre-command memory if this rollback runs.
+
+### Checks and limits
+
+- All five Release builds passed with zero warnings and errors, covering the solution, UI, LauncherHost, Scenario2 and UnityBridge. Scenario2 passed 33/33. UnityBridge passed 823 checks including the 232-check Scenario 2 block. The test launcher used its walk stand-in. The unmodified Chromium driver passed 152/152 at 1280×720 and 152/152 at 1920×1080.
+- The 34 m journey executed 61 orders and retained 1,109,943 cm³. At 10 m the adapted driver executed 33 and retained 924,065 cm³. Both matched the quote after Crop and Habitat changes, competitor selection, direct return and group return. The 10 m run deliberately changed the Habitat heading and omitted the cut mesh. Its only failures were 75, 95 and 96.
+- Two additional Chromium runs passed 14 checks each. They confirmed the sale results in R3-1, Advance Year with a staged plan, restaging, last-order removal and approved saves after server restart. Reapplying Keep and Leave after review retained 329,402 cm³ at 10 m and 285,773 cm³ at 34 m. These counts include checks of server outcomes. The text defects above came from separately reading the visible controls.
+- Server probes passed 26 destination and year checks, 11 recovery and restaging checks and six Extend Treatment checks. Truncating a scratch primary to 101 bytes returned JsonInvalid and preserved the live view. A restart and backup recovery restored all 33 orders. Cancelling and restaging at the other and same positions did not resurrect an earlier choice.
+- For Extend Treatment I left one rack order, added 35 sample orders in another rack and found five proposed rack trees at 10 m and eight at 34 m. A stale key left the full view unchanged. Accept restored their rack reasons and a deliberately changed Keep choice. Returning the remaining trees, approving and executing recorded the full racks and felled all ordered trees. Retained timber was 414,812 and 317,093 cm³ respectively.
+- Add, remove, walk Fell and Clear Mark, and Extend Treatment gave identical sampled results on the feature and comparison servers across custom Money on, Money off and the Scenario 1 replica. Each run passed 12 checks. The available comparison build was at `1f5ede76`. Its server and engine sources match the Wave 2 base. The two source differences were browser scripts. Base `multi.css` lines 1559–1561 hide the woodland name through 1599 px for all woodlands. I found no prior assertion relaxed apart from the justified screen-width distinction and the change to mesh precision.
+- A further Chromium run passed 34 checks across the Scenario 1 starter, Scenario 2, custom Money on and off, and the two older slots. I checked ordinary add, Edit plan, Crop swap undo, Habitat marking and undo, middle click, invalid destinations and repair of the old drafts. Only Scenario 2 asked the all-sale question. It stayed away after successful approval and Edit plan.
+- Mutation runs used scratch copies with screenshots skipped. The earlier hidden rows, wrong cost, hidden fee and transparent contractor parent failed checks 19–24 and 42. A 1 m rectangle failed 28, 29 and 38. Missing staged and cut meshes failed 37–38 and 95–96. Missing diagnostics failed 26 and execution during staging failed 33 and 35. Each then hit a later exception. My extra incorrect income and cash verdict failed 21 and 23. The additional missed cases are R3-3 and R3-4.
+- All 35 files since `597871da7a5b84985a3f5d8b2c2dfcbbfde0b263` were permitted. The diff passed whitespace checks. I found no personal names, emails or home paths in the additions. The pinned DLL hash matched before and after. I found no change to the save format, bridge request shapes or the authority of the server over cutting, pricing and eligibility.
+- I did not run Unity, Windows, WebView2, a process crash during a write, every historical slot or the longer unrelated suites. I did not compare every payload byte, exercise every shortcut or force an engine failure through an unmodified Extend preview. The older slots reproduce the previous order sequence using the current unchanged save codec. The comparison server was used for API behaviour only.
+
 NEEDS CHANGES
