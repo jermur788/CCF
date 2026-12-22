@@ -84,6 +84,15 @@ internal static class WalkChecks
         Reject(Message(url + "status")[..^1] + ",\"observeOnly\":true,\"walkKind\":\"rack\"}");
         Reject(valid[..^1] + ",\"observeOnly\":true}", address.Root);
 
+        string tutorial = Extended(url, false, "rack").Replace(":7,", ":0,")[..^1] + ",\"tutorialStage\":\"pocket\"}";
+        foreach (string bad in new[] { "null", "true", "1", "[]", "{}", "\"Pocket\"", "\"replicate --other\"" })
+            Reject(tutorial.Replace("\"pocket\"", bad));
+        Reject(tutorial.Replace(":0,", ":1,"));
+        Reject(tutorial.Replace("false", "true"));
+        Reject(tutorial.Replace("\"rack\"", "\"intro\""));
+        Reject(tutorial[..^1] + ",\"tutorialStage\":\"replicate\"}");
+        Reject("""{"tutorialStage":"pocket"}""");
+
         string extended = Extended(url, true, "intro");
         Reject(extended, address.Root);
         Reject(extended.Replace(":7,", ":-1,"));
@@ -111,7 +120,10 @@ internal static class WalkChecks
         }
 
         Expect("", observe, "original three-field message is observe-only with no walk kind");
-        // The map page sends the two observe-only messages.
+        foreach (string stage in new[] { "pocket", "replicate" })
+            ExpectMessage(Extended(url, false, "rack").Replace(":7,", ":0,")[..^1] + ",\"tutorialStage\":\"" + stage + "\"}",
+                [plain[0], "--ccf-bridge-rack=0", "--ccf-walk-kind=rack", "--ccf-tutorial-stage=" + stage], stage);
+        // Keep previous clients working.
         foreach (string kind in new[] { "intro", "observe", "rack" })
         {
             string flag = kind == "rack" ? "--ccf-walk-kind=rack" : "--ccf-walk-kind=observe";
