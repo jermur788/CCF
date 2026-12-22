@@ -2877,5 +2877,6 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .plan-choices-reset, .save-choices-warning { margin: .35rem 0; font-size: .8rem; }
 
 /* Repair round 3 (R3-1): the felling choice asked for a rack tree whose earlier destination the save did not keep. */
-.rack-choice { margin: .5rem 0; padding: .4rem .7rem; border: 1px solid var(--pending); border-radius: 6px; }
-.rack-choice-option { display: block; padding: .15rem 0; }
+.rack-choice { margin: .5rem 0; padding: .3rem .7rem .4rem; border: 1px solid var(--pending); border-radius: 6px; }
+.rack-choice-option { display: flex; align-items: center; gap: .55rem; padding: .2rem 0; cursor: pointer; }
+.rack-choice-option input[type="radio"] { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; accent-color: var(--gold); }

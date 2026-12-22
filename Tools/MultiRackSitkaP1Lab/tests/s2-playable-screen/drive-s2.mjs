@@ -62,6 +62,31 @@ const OVERLAY_MUTATIONS = {
   'staged-shift': ['extraction-rack-overlay.js', 'rectOf(racks.staged, STAGED.colour', 'rectOf({ ...racks.staged, westXM: racks.staged.westXM + 2, eastXM: racks.staged.eastXM + 2 }, STAGED.colour'],
   'cut-narrow': ['extraction-rack-overlay.js', 'rectOf(rack, CUT.floor', 'rectOf({ ...rack, eastXM: rack.eastXM - 1 }, CUT.floor'],
   'cut-shift': ['extraction-rack-overlay.js', 'rectOf(rack, CUT.floor', 'rectOf({ ...rack, westXM: rack.westXM + 2, eastXM: rack.eastXM + 2 }, CUT.floor'],
+  // Repair round 3: the rack-choice question bypassed (no tree is ever treated as unknown), the N6 rule and the N8 count undone.
+  'rack-choice-bypassed': ['store.js', 'return items.filter((i) => listed.some(', 'return [] && items.filter((i) => listed.some('],
+  'n6-note-returns': ['saves.js', 'if (r.loaded.size === 0) {', 'if (false) {'],
+  'n8-all-racks': ['commands.js', "'all ' + n + ' racks'", "'all racks'"],
+};
+// Round 3 page mutations (R3-4) on the chosen position's contractor cost value: each hides it from the player a different way
+// (applied in the page by applyValueMutation; 'covered' lays an element over it with pointer-events off).
+const VALUE_MUTATIONS = new Set(['font-size-0', 'clip-path', 'transparent-colour', 'text-fill-transparent', 'opacity-0', 'opacity-0-parent',
+  'display-none', 'collapse-transform', 'covered']);
+const applyValueMutation = ([name, selector]) => {
+  const n = document.querySelector(selector);
+  if (name === 'font-size-0') n.style.fontSize = '0';
+  if (name === 'clip-path') n.style.clipPath = 'inset(100%)';
+  if (name === 'transparent-colour') n.style.color = 'transparent';
+  if (name === 'text-fill-transparent') n.style.webkitTextFillColor = 'transparent';
+  if (name === 'opacity-0') n.style.opacity = '0';
+  if (name === 'opacity-0-parent') n.parentElement.style.opacity = '0';
+  if (name === 'display-none') n.style.display = 'none';
+  if (name === 'collapse-transform') n.style.transform = 'scale(0.01)';
+  if (name === 'covered') {
+    const cover = document.createElement('div');
+    cover.style.cssText = 'position:absolute;background:#1b1f1b;z-index:5;pointer-events:none;left:' + n.offsetLeft + 'px;top:' + n.offsetTop +
+      'px;width:' + n.offsetWidth + 'px;height:' + n.offsetHeight + 'px';
+    n.offsetParent.appendChild(cover);
+  }
 };
 // Page mutations hiding chooser amounts (review R2-4): the data attribute's element is display:none, its text still present.
 const HIDE_AMOUNTS = { 'hide-amounts': ['stems', 'income', 'net', 'cash'], 'hide-stems': ['stems'], 'hide-cost': ['cost'],
@@ -69,13 +94,82 @@ const HIDE_AMOUNTS = { 'hide-amounts': ['stems', 'income', 'net', 'cash'], 'hide
 // Strip edges read back from a mesh are float32 vertex positions in world metres.
 const EDGES = ['westXM', 'eastXM', 'southZM', 'northZM'];
 const sameEdges = (a, b) => Boolean(a && b) && EDGES.every(k => Math.abs(a[k] - b[k]) < 1e-3);
-// The one visibility test (review R2-4), installed in every page before its own scripts run.
+// The one visibility test (review R2-4, extended in round 3 for R3-4), installed in every page before its own scripts run.
+// An element is shown only when it and every ancestor are laid out and not transparent, it is in the viewport and inside every
+// clipping scroll area, and its text is really PAINTED: every text run in view has a readable box (not collapsed by a
+// transform), a font size of at least 6 px, a text colour and text-fill colour that are not (nearly) transparent, and the
+// topmost element hit at the run's centre is the element itself or one of its descendants, so text under a cover, a clip-path
+// or a clip is rejected. The hit test runs with pointer-events forced on for its duration, so a cover cannot hide from it.
 const INSTALL_SHOWN = () => {
+  const alphaOf = (colour) => {
+    if (!colour || /transparent/.test(colour)) return 0;
+    const m = colour.match(/\(([^)]*)\)/);
+    if (!m) return 1;
+    const parts = m[1].split(/[\s,/]+/).filter(Boolean);
+    if (parts.length < 4) return 1;
+    const a = parts[parts.length - 1];
+    return a.endsWith('%') ? parseFloat(a) / 100 : parseFloat(a);
+  };
+  const painted = (node) => {
+    const runs = [];
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) if (t.nodeValue.trim()) runs.push(t);
+    // A constructed style sheet (CSSOM): the page's Content Security Policy forbids injected <style> elements.
+    const force = new CSSStyleSheet();
+    force.replaceSync('* { pointer-events: auto !important; }');
+    const sheets = document.adoptedStyleSheets;
+    document.adoptedStyleSheets = [...sheets, force];
+    try {
+      const hitInside = (x, y) => { const hit = document.elementFromPoint(x, y); return Boolean(hit) && node.contains(hit); };
+      if (runs.length === 0) {
+        const b = node.getBoundingClientRect();
+        return hitInside(b.left + b.width / 2, b.top + b.height / 2) ? null : 'covered (no text)';
+      }
+      let inView = 0;
+      for (const run of runs) {
+        const holder = run.parentElement;
+        // Not rendered at all (inside a hidden part of a larger element), or the page's own screen-reader-only text: not
+        // something the player is meant to see, so not judged. A node whose text is all like this is not shown (below).
+        if (!holder.getClientRects().length || holder.closest('.sr-only')) continue;
+        const s = getComputedStyle(holder);
+        if (s.visibility !== 'visible') continue;
+        const range = document.createRange();
+        range.selectNodeContents(run);
+        const rects = [...range.getClientRects()].filter(r => r.width > 0 || r.height > 0);
+        for (const r of rects.length ? rects : [range.getBoundingClientRect()]) {
+          const cx = r.left + r.width / 2;
+          const cy = r.top + r.height / 2;
+          // A run scrolled out of view (inside a scroll area or past the viewport) is not judged here.
+          if (cx < 0 || cy < 0 || cx >= window.innerWidth || cy >= window.innerHeight) continue;
+          let clipped = false;
+          for (let e = holder; e && e !== document.documentElement; e = e.parentElement) {
+            const es = getComputedStyle(e);
+            if (es.overflowX === 'visible' && es.overflowY === 'visible') continue;
+            const c = e.getBoundingClientRect();
+            if (cy < c.top || cy > c.bottom || cx < c.left || cx > c.right) { clipped = true; break; }
+          }
+          if (clipped) continue;
+          const words = '"' + run.nodeValue.trim().slice(0, 30) + '"';
+          if (parseFloat(s.fontSize) < 6) return 'font size ' + s.fontSize + ' at ' + words;
+          if (alphaOf(s.color) <= 0.1 || alphaOf(s.webkitTextFillColor || s.color) <= 0.1) return 'transparent text at ' + words;
+          if (r.width < 2 || r.height < 4) return 'collapsed text box ' + r.width.toFixed(1) + 'x' + r.height.toFixed(1) + ' at ' + words;
+          if (!hitInside(cx, cy)) {
+            const hit = document.elementFromPoint(cx, cy);
+            return 'covered or clipped at ' + words + ' (top element ' + (hit ? hit.tagName.toLowerCase() + (hit.id ? '#' + hit.id : '') : 'none') + ')';
+          }
+          inView++;
+        }
+      }
+      return inView > 0 ? null : 'no painted text in view';
+    } finally {
+      document.adoptedStyleSheets = sheets;
+    }
+  };
   window.__ccfShown = (node) => {
     if (!node || node.nodeType !== 1 || !node.isConnected) return false;
     for (let e = node; e; e = e.parentElement) {
       const s = getComputedStyle(e);
-      if (s.display === 'none' || Number(s.opacity) <= 0) return false;
+      if (s.display === 'none' || Number(s.opacity) <= 0.05) return false;
       if (e.tagName === 'DETAILS' && !e.open && e !== node && !(node.closest('summary') && node.closest('details') === e)) return false;
     }
     const own = getComputedStyle(node);
@@ -91,7 +185,9 @@ const INSTALL_SHOWN = () => {
       const c = e.getBoundingClientRect();
       if (b.bottom <= c.top || b.top >= c.bottom || b.right <= c.left || b.left >= c.right) return false;
     }
-    return true;
+    const why = painted(node);
+    window.__ccfWhy = why;
+    return why === null;
   };
 };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -100,6 +196,9 @@ const redact = text => String(text).replace(/\/s\/[0-9a-f]{64}\//g, '/s/<capabil
 // The Work Plan's after-Load note and the Approve question's text (dialogs/saves.js CHOICES_RESET_BY_LOAD_TEXT).
 const CHOICES_RESET_TEXT = 'Saves do not keep felling choices, so every felling job in this plan is now Sell & Extract. ' +
   'If you chose Keep for Own Use or Leave as Fallen Deadwood before saving, set those choices again in the Work Plan before you approve.';
+// The Load question inside the Saved games dialog (MultiAreaContracts MultiSavesLoadConfirm).
+const LOAD_CONFIRM = slot => "Load '" + slot + "' and replace the forest on screen now? Unsaved changes to the current forest are lost, and any " +
+  'previously approved but unexecuted work comes back as a pending draft you must approve again.';
 const LEAKS = /Extraction rack v1|\bv1\b|Calibration|MA-[ABC]\b|127\.0\.0\.1|localhost|working-mixed|RackSpacingTooClose|RackRequiresEmptyPlan|CropTreeRetained|HabitatTreeRetained|EconomyInsufficientCash|ExtractionRack[A-Z]\w+|\/home\//;
 
 export async function run(output, width = 1280, height = 720) {
@@ -175,6 +274,7 @@ export async function run(output, width = 1280, height = 720) {
     console.log(label, 'view opened with the launcher bootstrap');
   }
   let expectRefusal = false;
+  const r3 = { keep: [] }; // R3-1: the trees whose destination was confirmed after the Load
   const drawn = () => page.waitForFunction(() => { const d = window.diag?.(); return d && d.mounted && d.renderCount > 0 && d.counts; }, null, { timeout: 30000 }).catch(() => {});
   const shot = async name => { await drawn(); await sleep(300); return page.screenshot({ path: join(output, width + 'x' + height + '-' + name + '.png') }); };
   const click = selector => page.locator(selector).first().click();
@@ -247,7 +347,7 @@ export async function run(output, width = 1280, height = 720) {
     await click('#menu-open');
     await page.locator('#start-menu').waitFor();
     await click('#saves-open');
-    await page.locator('#saves-dialog').waitFor();
+    await dialogIs('Saved games', 'saves-dialog', 'Saved games');
     await page.locator('#save-slot').fill(slot);
     await click('#save-do');
     await page.locator('#saves-status.ok').filter({ hasText: 'Saved "' + slot + '"' }).waitFor();
@@ -257,8 +357,15 @@ export async function run(output, width = 1280, height = 720) {
   }
   async function loadSlot(slot, preset = PRESET) {
     await click('#saves-open');
-    await page.locator('#saves-dialog').waitFor();
+    await dialogIs('Saved games', 'saves-dialog', 'Saved games');
     await click('[data-load="' + slot + '"]');
+    // The Load question inside it (R3-3): exactly its words and buttons, or the run stops before Load is clicked.
+    const ask = await page.evaluate(() => ({ text: document.getElementById('load-confirm-text')?.innerText.trim() ?? null,
+      shown: window.__ccfShown(document.getElementById('load-confirm-text')),
+      buttons: [...document.querySelectorAll('#load-confirm button')].filter(b => window.__ccfShown(b)).map(b => b.innerText.trim()) }));
+    const same = ask.shown && ask.text === LOAD_CONFIRM(slot) && JSON.stringify(ask.buttons) === JSON.stringify(['Cancel', 'Load this slot']);
+    check(same, 'Load "' + slot + '": asks exactly the Load question with Cancel / Load this slot' + (same ? '' : ' — saw ' + JSON.stringify(ask)));
+    if (!same) throw new Error('wrong Load question for ' + slot + ': nothing was clicked');
     await click('#load-do');
     await page.locator('#saves-dialog').waitFor({ state: 'hidden' });
     await noDialog('Load "' + slot + '"');
@@ -270,13 +377,19 @@ export async function run(output, width = 1280, height = 720) {
   }
   const tutorialShown = () => page.locator('[data-tutorial-step-id]').count();
   // What the player sees (review R2-4): the visible text of the first match, or null when it is absent or not really shown.
-  const shownText = sel => page.evaluate(s => { const n = document.querySelector(s); return window.__ccfShown(n) ? n.innerText.trim() : null; }, sel);
-  const isShown = sel => page.evaluate(s => window.__ccfShown(document.querySelector(s)), sel);
+  // A value that is not shown is logged with the helper's reason (window.__ccfWhy), so a failure says what hid it.
+  const shownText = async sel => {
+    const r = await page.evaluate(s => { const n = document.querySelector(s); return window.__ccfShown(n) ? { text: n.innerText.trim() } : { why: n ? window.__ccfWhy : 'absent' }; }, sel);
+    if (r.why !== undefined) console.log('  not shown: ' + sel + ': ' + (r.why ?? 'laid out hidden, transparent or outside the view'));
+    return r.why !== undefined ? null : r.text;
+  };
+  const isShown = async sel => (await shownText(sel)) !== null;
   // The open dialog, if any, with every word of it.
   const dialogNow = () => page.evaluate(() => {
     const d = document.querySelector('dialog[open]');
     const t = n => (n ? n.innerText.trim() : null);
-    return d ? { open: true, id: d.id, title: t(d.querySelector('h2')), text: t(d.querySelector('p')), shown: window.__ccfShown(d),
+    const shown = d ? window.__ccfShown(d) : false;
+    return d ? { open: true, id: d.id, title: t(d.querySelector('h2')), text: t(d.querySelector('p')), shown, why: window.__ccfWhy,
       buttons: [...d.querySelectorAll('button')].filter(b => window.__ccfShown(b)).map(b => b.innerText.trim()) } : { open: false };
   });
   // After a click that must NOT ask anything: no dialog may be open. An unexpected one is never clicked through: the run stops.
@@ -286,14 +399,37 @@ export async function run(output, width = 1280, height = 720) {
     check(!d.open, label + ': no confirmation is asked' + (d.open ? ' (but "' + d.title + '" opened)' : ''));
     if (d.open) throw new Error('unexpected dialog after ' + label + ': ' + d.title);
   }
-  // A dialog that MUST open, with its exact title and buttons; returns it so the caller can check the text.
-  async function dialogAsks(label, title, buttons) {
+  // What the server holds that a question could change: orders, approval, marks and felling choices.
+  const serverMarks = p => JSON.stringify([p.view.pending.map(o => [o.areaId, o.treeId, o.reason]), Boolean(p.view.approved),
+    p.view.areas.map(a => [a.areaId, a.cropTreeIds, a.habitatTreeIds ?? []]), choicesOf(p), p.view.source.ecologicalYear]);
+  // A dialog that MUST open, exactly as expected (R3-3): its identity, title, text (exact, or a pattern) and visible buttons.
+  // A wrong, unexpected or changed question stops the run at once, before any button is clicked. before: the server state
+  // taken before the click that opened it; on a stop the driver then checks that nothing was changed on the server.
+  async function dialogAsks(label, expect, before = null) {
     const opened = await until(() => Boolean(document.querySelector('dialog[open]')));
     const d = await dialogNow();
-    check(opened && d.shown && d.title === title && JSON.stringify(d.buttons) === JSON.stringify(buttons),
-      label + ': asks "' + title + '" with ' + buttons.join(' / ') + ' (saw "' + d.title + '", ' + (d.buttons || []).join(' / ') + ')');
-    if (!opened) throw new Error('expected dialog missing after ' + label);
+    const matches = (want, got) => want instanceof RegExp ? want.test(got ?? '') : got === want;
+    const textOk = matches(expect.text, d.text);
+    const same = opened && d.shown && d.id === expect.id && matches(expect.title, d.title) && textOk &&
+      JSON.stringify(d.buttons) === JSON.stringify(expect.buttons);
+    check(same, label + ': asks exactly "' + expect.title + '" (' + expect.id + ') with ' + expect.buttons.join(' / ') +
+      (same ? '' : ' — saw ' + JSON.stringify({ id: d.id, title: d.title, text: d.text, buttons: d.buttons })));
+    if (!same) {
+      if (before !== null) {
+        await sleep(800);
+        check(serverMarks(await payload()) === before, label + ': stopped at the question with nothing clicked, and the server is unchanged');
+      }
+      throw new Error('wrong or unexpected question after ' + label + ': nothing was clicked');
+    }
     return d;
+  }
+  // A dialog the player opens on purpose (the Saved games dialog): the open one must be exactly it, or the run stops.
+  async function dialogIs(label, id, title) {
+    await page.locator('#' + id + '[open]').waitFor({ timeout: 8000 }).catch(() => {});
+    const d = await dialogNow();
+    const same = d.open && d.shown && d.id === id && d.title === title;
+    check(same, label + ': the "' + title + '" dialog is the one open' + (same ? '' : ' — saw ' + JSON.stringify({ id: d.id, title: d.title, shown: d.shown, why: d.why })));
+    if (!same) throw new Error('wrong dialog after ' + label + ': nothing was clicked');
   }
   // The cut strip as the 2.5D view DREW it: a built mesh (the overlay's count) whose own vertices span the server's edges.
   const cutStripDrawn = rack => until(([r, edges]) => {
@@ -377,8 +513,7 @@ export async function run(output, width = 1280, height = 720) {
       check(((await preferences())[TUTORIAL_KEY] ?? null) === tutorialBefore, 'Scenario 2 leaves the Scenario 1 tutorial progress untouched');
       const species = new Set(Object.values(p.ecology?.speciesByTreeId ?? {}));
       check(p.recipe.speciesMix === 'WorkingMixedForest' && species.size >= 3, 'the 3-rack stand is mixed (' + [...species].join(', ') + ')');
-      const lenses = await page.evaluate(() => ['harvesting', 'habitat'].every(id =>
-        window.__ccfShown(document.querySelector('[data-lens-btn="' + id + '"]'))));
+      const lenses = await isShown('[data-lens-btn="harvesting"]') && await isShown('[data-lens-btn="habitat"]');
       check(lenses, 'Scenario 2 shows the Harvesting and Habitat lenses');
       // The status bar shows the woodland's name only from 1600 px wide (multi.css hides .st-name below that, for every woodland).
       const name = await shownText('#status-woodland-name');
@@ -439,6 +574,7 @@ export async function run(output, width = 1280, height = 720) {
         await page.evaluate(() => { const span = document.querySelector('[data-rack-cut-cost] dd > span'); span.firstChild.textContent = '€1.00'; });
       }
       if (MUTATE === 'fee-hidden') await page.evaluate(() => { document.querySelector('[data-rack-cut-floor]').style.display = 'none'; });
+      if (VALUE_MUTATIONS.has(MUTATE)) await page.evaluate(applyValueMutation, [MUTATE, '[data-rack-cut-cost] dd']);
       if (HIDE_AMOUNTS[MUTATE]) {
         await page.evaluate(names => { for (const n of names) document.querySelector('[data-rack-cut-' + n + ']').style.display = 'none'; }, HIDE_AMOUNTS[MUTATE]);
       }
@@ -617,23 +753,38 @@ export async function run(output, width = 1280, height = 720) {
       await click('#insp-remove');
       await pendingIs(n);
 
-      // B3 / R2-3: a Keep for Own Use rack tree taken out before saving. Before the save its choice is known.
+      // B3 / R2-3 and R3-1: three rack trees taken out before saving: one Keep (re-added later with Fell this tree), one Leave
+      // (later with Put back) and one Keep then marked H (later through the Habitat question). Before the save the server knows
+      // each destination, and Put back would bring them back with no question.
       const outBeforeSave = keepIds[2];
-      await selectTree(outBeforeSave);
-      await click('#insp-remove');
-      await pendingIs(n - 1);
+      const habBeforeSave = keepIds[1];
+      const outName = await nameOf(outBeforeSave);
+      const habName = await nameOf(habBeforeSave);
+      const leaveName = await nameOf(leave.treeId);
+      for (const [id, left] of [[outBeforeSave, n - 1], [leave.treeId, n - 2], [habBeforeSave, n - 3]]) {
+        await selectTree(id);
+        await click('#insp-remove');
+        await pendingIs(left);
+      }
+      await key('h');
+      check(await until(id => window.store.state.view.areas.some(a => (a.habitatTreeIds ?? []).includes(id)), habBeforeSave), 'H marks a removed Keep tree as a Habitat Tree before saving');
       await openChooser();
-      check(await isShown('[data-rack-cut-put-back="1"]') &&
-        await shownText('[data-rack-cut-put-back-choices="0"]') === 'It comes back with the felling choice it had.',
-        'before saving: the partial rack note VISIBLY offers the removed tree back with the felling choice it had');
+      check(await isShown('[data-rack-cut-put-back="2"]') &&
+        await shownText('[data-rack-cut-put-back-choices="0"]') === 'They come back with the felling choices they had.' &&
+        await shownText('[data-rack-cut-held="1"]') === habName + ' is now kept as a Habitat Tree. Remove that mark first if you want the whole rack again.',
+        'before saving: the partial rack note VISIBLY offers the two removed trees back with the choices they had and names the Habitat Tree');
+      let staged = (await payload()).economy.extractionRacks.staged;
+      const knownOf = (st, list, id) => (st[list] ?? []).find(t => t.treeId === id)?.knownDisposition ?? null;
+      check(knownOf(staged, 'returnableTrees', outBeforeSave) === 'KeepForUse' && knownOf(staged, 'returnableTrees', leave.treeId) === 'LeaveAsDeadwood' &&
+        knownOf(staged, 'heldTrees', habBeforeSave) === 'KeepForUse', 'before saving: the server knows each removed tree\'s destination (Keep, Leave, held Keep)');
       const econ = await economy();
       const nonSale = econ.activeQuote.harvestJob.stemDispositions.filter(d => d.disposition !== 'SellAndExtract').length;
       await click('#menu-open');
       await page.locator('#start-menu').waitFor();
       await click('#saves-open');
-      await page.locator('#saves-dialog').waitFor();
+      await dialogIs('Saved games', 'saves-dialog', 'Saved games');
       const warnText = await shownText('#save-choices-warning') ?? '';
-      check(nonSale === keepIds.length && await page.locator('#save-choices-warning').getAttribute('data-save-choices') === String(nonSale) &&
+      check(nonSale === keepIds.length + 1 - 3 && nonSale > 0 && await page.locator('#save-choices-warning').getAttribute('data-save-choices') === String(nonSale) &&
         /Saves do not keep felling choices/.test(warnText) && warnText.includes(String(nonSale)),
         'before saving: a VISIBLE warning that the ' + nonSale + ' Keep / Leave choices are not kept');
       await shot('04d-save-warning');
@@ -644,17 +795,22 @@ export async function run(output, width = 1280, height = 720) {
       await loadSlot('s2-choices');
       await sleep(800);
       p = await payload();
-      check(p.view.pending.length === n - 1 && !p.view.approved && Object.keys(choicesOf(p)).length === 0,
+      staged = p.economy.extractionRacks.staged;
+      check(p.view.pending.length === n - 3 && !p.view.approved && Object.keys(choicesOf(p)).length === 0,
         'after Load: every order is back as a draft and the server holds no felling choice');
+      check(knownOf(staged, 'returnableTrees', outBeforeSave) === null && knownOf(staged, 'returnableTrees', leave.treeId) === null &&
+        knownOf(staged, 'heldTrees', habBeforeSave) === null, 'after Load: the server no longer knows the removed trees\' destinations (save format unchanged)');
       await openPlan();
       check(await shownText('#plan-choices-reset') === CHOICES_RESET_TEXT, 'after Load: the Work Plan VISIBLY says every felling job is now Sell & Extract');
       await openChooser();
-      check(await shownText('[data-rack-cut-put-back-choices="1"]') === 'It comes back as Sell & Extract: their earlier felling choice is not known here ' +
-        '(saves do not keep it). You can change it in the Work Plan afterwards.', 'after Load: Put back says beforehand that the tree comes back as Sell & Extract');
+      check(await shownText('[data-rack-cut-put-back-choices="2"]') === 'Their earlier felling choices were not kept by the save, so you choose them before anything is put back.',
+        'after Load: Put back says beforehand that the choices were not kept and will be asked for');
       await shot('04e-loaded-choices');
       await openPlan();
+      const approveBefore = serverMarks(await payload());
       await click('#approve');
-      const asked = await dialogAsks('Approve after the Load', 'Approve with every felling job as Sell & Extract?', ['Review choices first', 'Approve as shown']);
+      const asked = await dialogAsks('Approve after the Load', { id: 'app-confirm-dialog', title: 'Approve with every felling job as Sell & Extract?',
+        text: CHOICES_RESET_TEXT, buttons: ['Review choices first', 'Approve as shown'] }, approveBefore);
       check(asked.text === CHOICES_RESET_TEXT, 'the question says what the server holds: every felling job is Sell & Extract');
       await click('#app-confirm-cancel');
       await idle();
@@ -672,18 +828,91 @@ export async function run(output, width = 1280, height = 720) {
       await setChoice(keepIds[0], 'KeepForUse');
       check(await shownText('#plan-choices-reset') === null && choicesOf(await payload())[keepIds[0]] === 'KeepForUse',
         'setting a felling choice after the Load ends the note');
-      // Put back the tree taken out before saving: its choice is not known, so it comes back as Sell & Extract, as the note said.
-      await openChooser();
-      await click('[data-rack-cut-put-back="1"]');
-      await pendingIs(n);
+
+      // R3-1, the owner's regression: Fell this tree on the Keep tree taken out before saving. Before anything is sent the
+      // page says the earlier choice was not kept and asks for it; Cancel changes nothing; the server then holds exactly the
+      // destination confirmed; Approve → Execute (section 6) retains exactly the Keep volume.
+      const choiceButtons = confirm => ['Cancel', confirm];
+      const choiceText = name => name + ' goes back into the extraction rack. Its earlier felling choice was not kept by the save, so choose it now. ' +
+        'Nothing is sent until you confirm.';
+      const choiceOffered = (scope) => page.evaluate(sc => {
+        const box = document.querySelector(sc);
+        const labels = [...box.querySelectorAll('label.rack-choice-option')];
+        return { shown: labels.filter(l => window.__ccfShown(l)).map(l => l.innerText.trim()), checked: box.querySelectorAll('input:checked').length,
+          legend: window.__ccfShown(box.querySelector('legend')) ? box.querySelector('legend').innerText.trim() : null };
+      }, scope);
+      const choices3 = JSON.stringify(['Sell & Extract', 'Keep for Own Use', 'Leave as Fallen Deadwood']);
+      let before = serverMarks(await payload());
+      await selectTree(outBeforeSave);
+      if (MUTATE === 'rack-choice-hidden') await page.evaluate(() => { document.getElementById('rack-choice-text').style.color = 'transparent'; });
+      await click('#add-reference');
+      const fellAsk = { id: 'rack-choice-dialog', title: 'Choose the felling choice for ' + outName, text: choiceText(outName),
+        buttons: choiceButtons('Add to Fell Plan with this choice') };
+      await dialogAsks('Fell this tree on a rack tree whose choice the save did not keep', fellAsk, before);
+      let offered = await choiceOffered('#rack-choice-box');
+      check(await shownText('#rack-choice-text') === choiceText(outName) && JSON.stringify(offered.shown) === choices3 && offered.checked === 0 &&
+        offered.legend === 'Felling choice for ' + outName && await page.locator('#rack-choice-confirm').isDisabled(),
+        'the question VISIBLY says the earlier choice was not kept and offers the three destinations, none chosen, confirm waiting');
+      await shot('04f-rack-choice');
+      await click('#rack-choice-cancel');
+      await noDialog('Cancel the felling choice question');
+      check(serverMarks(await payload()) === before && /Cancelled: nothing was sent/.test(await saidMatching(/Cancelled: nothing was sent/)),
+        'Cancel sends nothing: the server is unchanged and the page says so');
+      await selectTree(outBeforeSave);
+      await click('#add-reference');
+      await dialogAsks('Fell this tree again', fellAsk, before);
+      await page.locator('#rack-choice-box [data-rack-choice-value="KeepForUse"]').check();
+      check(await page.locator('#rack-choice-confirm').isEnabled(), 'choosing Keep for Own Use enables the confirm button');
+      await click('#rack-choice-confirm');
+      await noDialog('Confirm Keep for Own Use');
+      await pendingIs(n - 2);
+      await idle();
       p = await payload();
-      check(p.view.pending.find(o => o.treeId === outBeforeSave)?.reason === reason && !(outBeforeSave in choicesOf(p)) &&
-        p.economy.extractionRacks.staged?.isComplete === true, 'Put back after the Load: the tree is back in the rack as Sell & Extract, as said');
-      check(/back in the extraction rack as pending, felling choice Sell & Extract/.test(await saidMatching(/felling choice Sell & Extract/)),
-        'Put back after the Load says Sell & Extract');
-      // Set the choices again: Keep on the three, Leave on one.
-      for (const id of keepIds.slice(1)) await setChoice(id, 'KeepForUse');
-      await setChoice(leave.treeId, 'LeaveAsDeadwood');
+      check(p.view.pending.find(o => o.treeId === outBeforeSave)?.reason === reason && choicesOf(p)[outBeforeSave] === 'KeepForUse',
+        'Fell this tree after the Load: the server holds the confirmed Keep for Own Use and the tree is back in the rack');
+      check(/back in the extraction rack as pending, felling choice Keep for Own Use/.test(await saidMatching(/felling choice Keep for Own Use/)),
+        'Fell this tree after the Load says Keep for Own Use');
+      // Put back the Leave tree: the same question, answered with Leave as Fallen Deadwood.
+      await openChooser();
+      check(await shownText('[data-rack-cut-put-back-choices="1"]') === 'Its earlier felling choice was not kept by the save, so you choose it before anything is put back.',
+        'after one is back: Put back says the remaining tree\'s choice will be asked for');
+      before = serverMarks(await payload());
+      await click('[data-rack-cut-put-back="1"]');
+      await dialogAsks('Put back after the Load', { id: 'rack-choice-dialog', title: 'Choose the felling choice for ' + leaveName, text: choiceText(leaveName),
+        buttons: choiceButtons('Put back with this choice') }, before);
+      await page.locator('#rack-choice-box [data-rack-choice-value="LeaveAsDeadwood"]').check();
+      await click('#rack-choice-confirm');
+      await noDialog('Confirm Leave as Fallen Deadwood');
+      await pendingIs(n - 1);
+      await idle();
+      p = await payload();
+      check(p.view.pending.find(o => o.treeId === leave.treeId)?.reason === reason && choicesOf(p)[leave.treeId] === 'LeaveAsDeadwood',
+        'Put back after the Load: the server holds the confirmed Leave as Fallen Deadwood');
+      // The Habitat variant: the existing Habitat question carries the choice (asked once).
+      before = serverMarks(await payload());
+      await selectTree(habBeforeSave);
+      if (MUTATE === 'habitat-heading-changed') await page.evaluate(() => { document.getElementById('habitat-fell-title').textContent = 'Fell this Habitat Tree?'; });
+      await click('#add-reference');
+      const esc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      await dialogAsks('Fell this tree on the Habitat Tree taken out before saving', { id: 'habitat-fell-dialog', title: 'Fell a Habitat Tree?',
+        text: new RegExp('^' + esc(habName) + ' in .+ is a retained Habitat Tree\\. To add it to the Fell Plan, its Habitat designation is removed first\\. ' +
+          'Nothing is cut until you approve and execute the Work Plan\\.$'), buttons: ['Keep it as a Habitat Tree', 'Remove designation and add to Fell Plan'] }, before);
+      offered = await choiceOffered('#habitat-fell-choice');
+      check(await shownText('#habitat-fell-choice [data-rack-choice-text]') === choiceText(habName) && JSON.stringify(offered.shown) === choices3 &&
+        offered.checked === 0 && await page.locator('#habitat-fell-confirm').isDisabled(),
+        'the Habitat question VISIBLY carries the felling choice (asked once), none chosen, confirm waiting');
+      await shot('04g-habitat-choice');
+      await page.locator('#habitat-fell-choice [data-rack-choice-value="KeepForUse"]').check();
+      await click('#habitat-fell-confirm');
+      await pendingIs(n);
+      await idle();
+      p = await payload();
+      check(p.view.pending.find(o => o.treeId === habBeforeSave)?.reason === reason && choicesOf(p)[habBeforeSave] === 'KeepForUse' &&
+        !p.view.areas.some(a => (a.habitatTreeIds ?? []).includes(habBeforeSave)) && p.economy.extractionRacks.staged?.isComplete === true,
+        'the Habitat variant: designation removed, the server holds the confirmed Keep for Own Use and the rack is whole');
+      r3.keep = [outBeforeSave, habBeforeSave];
+      // Any Keep tree not yet set again (none here: one was set above and two were confirmed in the questions).
+      for (const id of keepIds) if (choicesOf(await payload())[id] !== 'KeepForUse') await setChoice(id, 'KeepForUse');
       p = await payload();
       check(keepIds.every(id => choicesOf(p)[id] === 'KeepForUse') && choicesOf(p)[leave.treeId] === 'LeaveAsDeadwood' && Object.keys(choicesOf(p)).length === 4,
         'the choices can be set again after the Load (3 Keep, 1 Leave)');
@@ -739,9 +968,14 @@ export async function run(output, width = 1280, height = 720) {
       check(await until(id => window.store.state.view.areas.some(a => (a.habitatTreeIds ?? []).includes(id)), habKeep), 'H marks the removed tree as a Habitat Tree');
       await selectTree(habKeep);
       await click('#add-reference');
-      const fellHab = await dialogAsks('Fell this tree on a Habitat Tree', 'Fell a Habitat Tree?', ['Keep it as a Habitat Tree', 'Remove designation and add to Fell Plan']);
+      const fellHab = await dialogAsks('Fell this tree on a Habitat Tree', { id: 'habitat-fell-dialog', title: 'Fell a Habitat Tree?',
+        text: /^.+ in .+ is a retained Habitat Tree\. To add it to the Fell Plan, its Habitat designation is removed first\. Nothing is cut until you approve and execute the Work Plan\.$/,
+        buttons: ['Keep it as a Habitat Tree', 'Remove designation and add to Fell Plan'] });
       check(fellHab.id === 'habitat-fell-dialog' && fellHab.text.startsWith((await nameOf(habKeep)) + ' in ') && /retained Habitat Tree/.test(fellHab.text),
         'the Habitat question names the tree (' + fellHab.text.split('. ')[0] + ')');
+      // R3-1: a destination known this session keeps today's behaviour: the question asks nothing more.
+      check(!(await isShown('#habitat-fell-choice')) && await page.locator('#habitat-fell-confirm').isEnabled(),
+        'a destination known this session: the Habitat question carries no felling choice and can be confirmed at once');
       await click('#habitat-fell-confirm');
       said = await backIn(habKeep, 'KeepForUse', 'Habitat designation removed and added to the Fell Plan');
       check(said.includes('Back in the extraction rack it was taken out of: ' + (await nameOf(habKeep)) + ' (Keep for Own Use).') &&
@@ -813,6 +1047,8 @@ export async function run(output, width = 1280, height = 720) {
       const felling = before.view.pending.length;
       check(job.retainedStemVolumeCm3 === keepVolume && keepVolume > 0 && job.stemDispositions.filter(d => d.disposition === 'LeaveAsDeadwood').length === 1,
         'the quote retains exactly the Keep for Own Use volume and leaves one stem as deadwood');
+      check(r3.keep.length === 2 && r3.keep.every(id => job.stemDispositions.find(d => d.treeId === id)?.disposition === 'KeepForUse'),
+        'R3-1: the quote keeps both trees whose destination was confirmed after the Load (Fell this tree and the Habitat question)');
       // No question on this Approve: the note ended when the choices were reviewed and set again (R2-3).
       await approveAndExecute();
       const p = await payload();
@@ -908,9 +1144,44 @@ export async function run(output, width = 1280, height = 720) {
       check(note === o.planNote && o.sections.flatMap(s => s.candidates).every(c => !c.allowed), 'a non-empty Work Plan: every position refused, said plainly (' + note + ')');
       await choose(50);
       check(await page.locator('#rack-cut-stage').isDisabled(), 'a non-empty Work Plan: Add to Work Plan is disabled');
-      await call('api/multi/pending/remove', { fence: await fence(), areaId: p.view.areas[0].areaId, treeId: free.treeId });
-      await page.locator('#reread').evaluate(b => b.click());
-      await page.waitForFunction(() => window.store.state.view.pending.length === 0);
+      // N8: Advance Year names this woodland's real rack count, heading and button included. Keep orders changes nothing.
+      const racks = p.view.areas.length;
+      const year = p.view.source.ecologicalYear;
+      check(racks >= 3 && await page.evaluate(() => document.getElementById('advance-sub').textContent) ===
+        ' · Advance one ecological year (all ' + racks + ' racks) · does not execute work', 'N8: the Advance Year label names all ' + racks + ' racks');
+      let before = serverMarks(await payload());
+      await click('#advance');
+      await dialogAsks('Advance Year with work in the plan', { id: 'consent-dialog', title: 'Advance one ecological year (all ' + racks + ' racks)',
+        text: 'The Work Plan has unexecuted work. Advancing the year needs your explicit choice; cancelling removes ALL pending and approved orders in ALL ' +
+          racks + ' RACKS and executes nothing.', buttons: ['Keep orders — stay in Year ' + year, 'Cancel ALL unexecuted work in all ' + racks + ' racks and advance one year'] }, before);
+      await click('#consent-keep');
+      await noDialog('Keep orders');
+      check(serverMarks(await payload()) === before, 'Keep orders: nothing changed on the server');
+      // N6: a Load brings the note for the order it restored; once that order is gone, newly staged work never brings it back.
+      await saveSlot('s2-n6');
+      await click('#menu-open');
+      await page.locator('#start-menu').waitFor();
+      await loadSlot('s2-n6');
+      await sleep(500);
+      await openPlan();
+      check(await shownText('#plan-choices-reset') === CHOICES_RESET_TEXT, 'N6 set-up: after the Load the note shows for the restored order');
+      await selectTree(free.treeId);
+      await click('#insp-remove');
+      await page.waitForFunction(() => window.store.state.view.pending.length === 0 && !window.store.state.busy);
+      const loaded = await payload();
+      const a0 = loaded.view.areas[0];
+      const fresh = a0.trees.find(t => t.isLiving && t.treeId !== free.treeId && !a0.cropTreeIds.includes(t.treeId) && !(a0.habitatTreeIds ?? []).includes(t.treeId));
+      await selectTree(fresh.treeId);
+      await click('#add-reference');
+      await noDialog('Fell this tree on an ordinary tree after the Load');
+      await page.waitForFunction(() => window.store.state.view.pending.length === 1 && !window.store.state.busy);
+      await idle();
+      await openPlan();
+      check(await shownText('#plan-choices-reset') === null && (await payload()).view.pending[0].treeId === fresh.treeId,
+        'N6: with the loaded order gone, newly staged work shows no load warning');
+      await selectTree(fresh.treeId);
+      await click('#insp-remove');
+      await page.waitForFunction(() => window.store.state.view.pending.length === 0 && !window.store.state.busy);
       await idle();
     }
     // 7d. Stale fence: the woodland changes from outside after the page read its choices.
@@ -942,11 +1213,16 @@ export async function run(output, width = 1280, height = 720) {
       await sleep(1500);
       expectRefusal = false;
       const p = await payload();
-      const alert = await shownText('#alert') ?? '';
-      check(p.view.pending.length === 0 && alert.length > 0, 'walk lock: nothing staged while the 3D walk holds the woodland (' + alert.split('\n')[0] + ')');
+      // The page answers the lock with its 3D-walk dialog over everything (round 3: the stricter helper showed that the alert
+      // behind it is covered). That dialog is asserted exactly; it is never clicked: unlocking from outside closes it.
+      const walk = await dialogAsks('Add to Work Plan while a 3D walk holds the woodland', { id: 'walk-dialog',
+        title: /^(Walking|Opening) (the woodland|Rack \d) in 3D…$/, text: /^(Press Esc \(or F10\) → Return to Management when finished\.|The 3D view is opening\. You can cancel at any time\.)$/,
+        buttons: ['Unlock & Cancel Walk'] });
+      check(p.view.pending.length === 0 && !LEAKS.test(walk.title + walk.text), 'walk lock: nothing staged, and the page VISIBLY says a 3D walk holds the woodland (' + walk.title + ')');
       const direct = await call('api/multi/extraction-rack/stage', { fence: fenceOf(p.view), centreXM: 50 }, null);
       check(direct.status === 423 || direct.status === 409, 'walk lock: the stage route itself refuses (' + direct.status + ')');
       await bridge('unlock', { leaseId });
+      check(await until(() => !document.querySelector('dialog[open]'), null, 15000), 'unlocking the walk closes its dialog');
       await page.locator('#reread').evaluate(b => b.click());
       await idle();
     }
@@ -1152,6 +1428,9 @@ export async function run(output, width = 1280, height = 720) {
       const money = await page.evaluate(() => ['status-cash', 'status-hours', 'status-retained', 'economy-strip', 'rack-cut'].some(id =>
         window.__ccfShown(document.getElementById(id)) || document.getElementById(id)?.getClientRects().length > 0));
       check(p.economyEnabled === false && !p.economy?.extractionRacks && !money, 'Scenario 1: Money off, no money strip and no extraction rack chooser');
+      const s1Sub = await page.evaluate(() => document.getElementById('advance-sub').textContent);
+      check(p.view.areas.length === 2 && s1Sub === ' · Advance one ecological year (both racks) · does not execute work',
+        'N8: Scenario 1 keeps its two-rack Advance Year wording exactly (' + s1Sub + ')');
       await shot('14-scenario-one');
       // A recorded year (an outside Advance Year, after the screen checks) carries the History disclosures.
       const advanced = await call('api/multi/year/advance', { fence: fenceOf(p.view), consentToCancelWork: false });
@@ -1186,7 +1465,7 @@ export async function run(output, width = 1280, height = 720) {
       await click('#menu-open');
       await page.locator('#start-menu').waitFor();
       await click('#saves-open');
-      await page.locator('#saves-dialog').waitFor();
+      await dialogIs('Saved games', 'saves-dialog', 'Saved games');
       check(await shownText('#save-choices-warning') === null, 'another Money-on woodland: no save warning');
       await page.locator('#save-slot').fill('s2-other');
       await click('#save-do');
