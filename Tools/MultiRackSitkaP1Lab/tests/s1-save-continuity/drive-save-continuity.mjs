@@ -11,7 +11,8 @@
 // Save → Rack 2 by Extend → Save → reopen the view on the same server (Reload) → Continue → stop the server, start a fresh
 // one on the same data folder (Fresh Session) → Load → Continue → cancelled and expired walk leases → approve and execute →
 // the tutorial advances. Checks Rack 1 and Rack 2 draft marks and the Scenario 1 tutorial progression at every hop, no
-// phantom unsaved resume, and that cancelled and expired leases keep every save slot and the authoritative state.
+// phantom unsaved resume, and that cancelled and expired leases keep every save slot and the authoritative state: the draft,
+// and within the same session its plan revision and unsaved flag, checked again after the expired walk's player returns.
 //
 // Run from the lab after the Release UI build and the LauncherHost build:
 //   dotnet build src/Ui/SitkaP1.Ui.csproj -c Release
@@ -46,6 +47,10 @@ export const MUTANTS = Object.freeze({
   'cancel-state': 'cancelled lease keeps the authoritative state',
   'expired-state': 'expired lease keeps the authoritative state',
   'expired-slot-bytes': 'expired lease keeps every save slot',
+  'cancel-session': 'cancelled lease keeps the same-session snapshot (unsaved flag and plan revision)',
+  'expired-session': 'expired lease keeps the same-session snapshot (unsaved flag and plan revision)',
+  'expired-late-slot-bytes': 'expired lease: every save slot unchanged after the player returns',
+  'expired-late-session': 'expired lease: same-session snapshot unchanged after the player returns',
 });
 const MUTANT = process.env.CCF_CONTINUITY_MUTANT || '';
 if (MUTANT) assert.ok(Object.hasOwn(MUTANTS, MUTANT), 'unknown mutant ' + MUTANT);
@@ -210,14 +215,24 @@ export async function run(output, width = 1280, height = 720) {
   }
   const viewPayload = () => api('../multi/view');
   const view = async () => (await viewPayload()).view;
-  // The authoritative draft: every mark and order, per rack, in a stable order.
-  async function draftOf() {
-    const v = await view();
+  // The authoritative draft: every mark and order, per rack, in a stable order. Comparable across sessions (a load may
+  // change the session identity and plan revision while restoring the same draft).
+  const draftOf = async () => draftFrom(await view());
+  function draftFrom(v) {
     return {
       sessionYear: v.source.ecologicalYear, workRevision: v.source.workRevision, approved: v.approved,
       racks: v.areas.map(a => ({ areaId: a.areaId, crop: [...a.cropTreeIds].sort(), habitat: [...a.habitatTreeIds].sort() })),
       pending: v.pending.map(o => [o.areaId, o.treeId, o.kind]).sort((x, y) => (x.join() < y.join() ? -1 : 1)),
     };
+  }
+  // The same-session snapshot for a walk that must change nothing: the draft plus the session identity, the source, the
+  // plan revision that fences later commands and the server's unsaved flag that drives resume. Only compare it within one
+  // session; use draftOf across a restart or load.
+  async function sessionOf() {
+    const payload = await viewPayload();
+    const v = payload.view;
+    return { sessionId: v.sessionId, source: v.source, planStateRevision: v.planStateRevision,
+      hasUnsavedProgress: payload.hasUnsavedProgress, draft: draftFrom(v) };
   }
   // Mutants only: one ordinary server-side mark outside the page, on a free living tree of the given rack.
   async function serverHabitat(rack) {
@@ -228,6 +243,17 @@ export async function run(output, width = 1280, height = 720) {
     assert.ok(tree, 'a free tree for the mutant mark');
     await api('../multi/habitat/mark', { fence: { sessionId: v.sessionId, source: v.source, planStateRevision: v.planStateRevision },
       areaId: area.areaId, treeId: tree.treeId });
+  }
+  // Mutants only: mark then unmark one tree server-side. The draft ends identical, but the session now has unsaved progress
+  // and a newer plan revision, which a draft-only comparison cannot see.
+  async function serverMarkThenUnmark(rack) {
+    const before = await view();
+    await serverHabitat(rack);
+    const after = await view();
+    const area = after.areas[rack];
+    const treeId = area.habitatTreeIds.find(id => !before.areas[rack].habitatTreeIds.includes(id));
+    await api('../multi/habitat/unmark', { fence: { sessionId: after.sessionId, source: after.source,
+      planStateRevision: after.planStateRevision }, areaId: area.areaId, treeId });
   }
   const tutorialProgress = async () => {
     const { values } = await host.request('preferences');
@@ -496,6 +522,9 @@ export async function run(output, width = 1280, height = 720) {
     // ---- Cancelled lease: the 3D player crashes after taking the lock ------------------------------------------------------
     {
       const before = await draftOf();
+      const beforeSession = await sessionOf();
+      check(typeof beforeSession.sessionId === 'string' && Number.isInteger(beforeSession.planStateRevision) &&
+        beforeSession.hasUnsavedProgress === false, 'cancel case: same-session snapshot taken before the walk');
       const slots = await slotHashes(data);
       mark = host.events.length;
       await click('#walk-rack');
@@ -513,9 +542,11 @@ export async function run(output, width = 1280, height = 720) {
       same((await api('status')).locked, false, 'cancel case: lock released');
       await staleRefused(unity, 'cancel case');
       await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+      if (mutant('cancel-session')) await serverMarkThenUnmark(1);
       same(await draftOf(), before, MUTANTS['cancel-state']);
       same(await slotHashes(data), slots, MUTANTS['cancel-slot-bytes']);
       await idle();
+      same(await sessionOf(), beforeSession, MUTANTS['cancel-session']);
       same(await page.evaluate(() => window.store.state.view.pending.length), before.pending.length, 'cancel case: the page re-read the same draft');
       await shot('b1-cancelled');
       if (await page.locator('#walk-banner').isVisible()) await click('#walk-dismiss');
@@ -524,6 +555,9 @@ export async function run(output, width = 1280, height = 720) {
     // ---- Expired lease: the 3D player stops heartbeating ----------------------------------------------------------------
     {
       const before = await draftOf();
+      const beforeSession = await sessionOf();
+      check(typeof beforeSession.sessionId === 'string' && Number.isInteger(beforeSession.planStateRevision) &&
+        beforeSession.hasUnsavedProgress === false, 'expired case: same-session snapshot taken before the walk');
       const slots = await slotHashes(data);
       mark = host.events.length;
       await click('#walk-rack');
@@ -538,12 +572,19 @@ export async function run(output, width = 1280, height = 720) {
       same((await api('status')).locked, false, 'expired case: lock released');
       await staleRefused(unity, 'expired case');
       await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+      if (mutant('expired-session')) await serverMarkThenUnmark(1);
       same(await draftOf(), before, MUTANTS['expired-state']);
       same(await slotHashes(data), slots, MUTANTS['expired-slot-bytes']);
+      same(await sessionOf(), beforeSession, MUTANTS['expired-session']);
+      if (mutant('expired-late-slot-bytes')) await appendFile(join(data, 'ccf-multi-2d-saves', Object.keys(slots)[0]), ' ');
+      if (mutant('expired-late-session')) await serverMarkThenUnmark(1);
       await unity.exitPlayer(0);
       await walkFinished(mark, 'Returned');
       same((await api('walk')).state, 'expired', 'a late clean exit does not rewrite the expired walk');
       await idle();
+      // Again after the player has returned and the page is idle, before approval: nothing may change on the way out.
+      same(await slotHashes(data), slots, MUTANTS['expired-late-slot-bytes']);
+      same(await sessionOf(), beforeSession, MUTANTS['expired-late-session']);
       same(await page.evaluate(() => window.store.state.view.pending.length), before.pending.length, 'expired case: the page shows the same draft');
       if (await page.locator('#walk-banner').isVisible()) await click('#walk-dismiss');
       await shot('b1-expired');
