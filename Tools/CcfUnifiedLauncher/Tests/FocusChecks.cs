@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 
 // Linux browser refocus after a 3D walk. Every tool here is a fake script in a temporary folder, and the display
 // is a made-up name, so no check can touch the real desktop. The fakes record each call's exact arguments.
+[System.Runtime.Versioning.SupportedOSPlatform("linux")]
 internal static class FocusChecks
 {
     private const string Map = "0x03a00003";
@@ -44,6 +45,13 @@ internal static class FocusChecks
         exit 1
         """;
 
+    // Optional. Asks for activation the way a taskbar does.
+    private const string FakeXdotool = Prelude + """
+
+        if [ "$1" = windowactivate ] && [ "$#" = 2 ]; then printf '0x%08x\n' "$2" > "$d/active"; exit 0; fi
+        exit 1
+        """;
+
     private sealed class Desk(string folder)
     {
         public string Folder => folder;
@@ -63,7 +71,7 @@ internal static class FocusChecks
         public int Activations() => Calls().Count(call => call.StartsWith("wmctrl" + Gap + "-i" + Gap + "-a", StringComparison.Ordinal));
         public void Reset()
         {
-            foreach (string name in new[] { "calls", "xprop.mode", "wmctrl.mode", "activate.mode" })
+            foreach (string name in new[] { "calls", "xprop.mode", "wmctrl.mode", "activate.mode", "xdotool.mode" })
                 File.Delete(Path.Combine(folder, name));
         }
         // Fake tools and their children record their process IDs. Allow a moment for the system to collect them.
@@ -84,7 +92,7 @@ internal static class FocusChecks
             {
                 string stat = File.ReadAllText($"/proc/{pid}/stat");
                 string name = stat[(stat.IndexOf('(') + 1)..stat.LastIndexOf(')')];
-                return stat[stat.LastIndexOf(')') + 2] is not ('Z' or 'X') && name is "xprop" or "wmctrl" or "sleep" or "sh";
+                return stat[stat.LastIndexOf(')') + 2] is not ('Z' or 'X') && name is "xprop" or "wmctrl" or "xdotool" or "sleep" or "sh";
             }
             catch (IOException) { return false; }
         }
@@ -103,7 +111,6 @@ internal static class FocusChecks
             SettleDelay = TimeSpan.FromMilliseconds(20)
         };
 
-    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
     public static async Task Run(Action<bool, string> check)
     {
         // Both page files must keep the title the helper looks for.
@@ -133,7 +140,15 @@ internal static class FocusChecks
             await Helper(desk, check);
             check(desk.NoStrayProcess(), "focus: no fake tool or child process left running");
         }
-        finally { Directory.Delete(folder, true); }
+        finally
+        {
+            foreach (var child in Started)
+            {
+                try { child.Kill(); child.WaitForExit(2000); }
+                catch (InvalidOperationException) { } // Already finished and disposed.
+            }
+            Directory.Delete(folder, true);
+        }
     }
 
     // A desktop before the walk: the map has focus, with a terminal and a second unrelated window open.
@@ -158,8 +173,14 @@ internal static class FocusChecks
         desk.Active(Terminal);
     }
 
-    private static Process FakePlayer(string seconds) =>
-        Process.Start(new ProcessStartInfo("/bin/sleep", seconds) { UseShellExecute = false })!;
+    // Every fake player and helper is stopped at the end, even when a check fails part way through a walk.
+    private static readonly List<Process> Started = [];
+    private static Process FakePlayer(string seconds)
+    {
+        var player = Process.Start(new ProcessStartInfo("/bin/sleep", seconds) { UseShellExecute = false })!;
+        Started.Add(player);
+        return player;
+    }
 
     private static async Task Settle(BrowserFocus focus, int pid)
     {
@@ -365,7 +386,35 @@ internal static class FocusChecks
         await late.RememberAsync();
         Closed(desk);
         desk.Mode("activate", "refuse");
-        check(await late.ReturnAsync() == FocusResult.NotConfirmed && desk.Activations() == 1, "focus: refused activation reported");
+        check(await late.ReturnAsync() == FocusResult.NotConfirmed && desk.Activations() == 1,
+            "focus: refused activation reported, no xdotool installed");
+
+        // With xdotool installed it gets one try after wmctrl's request is ignored.
+        string xdotool = Path.Combine(desk.Folder, "xdotool");
+        File.WriteAllText(xdotool, FakeXdotool.Replace("\r", ""));
+        File.SetUnixFileMode(xdotool, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        string decimalId = Convert.ToUInt32(Map, 16).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var (mode, expected) in new[] { ((string?)null, FocusResult.Activated), ("fail", FocusResult.ToolFailed) })
+        {
+            Before(desk);
+            late = Fast(desk.Environment());
+            await late.RememberAsync();
+            Closed(desk);
+            desk.Mode("activate", "refuse");
+            desk.Mode("xdotool", mode);
+            var result = await late.ReturnAsync();
+            string[] xdotoolCalls = desk.Calls().Where(call => call.StartsWith("xdotool", StringComparison.Ordinal)).ToArray();
+            check(result == expected && desk.Activations() == 1 && xdotoolCalls.Length == 1 &&
+                  xdotoolCalls[0] == "xdotool" + Gap + "windowactivate" + Gap + decimalId,
+                $"focus: xdotool fallback, exact arguments, {expected}");
+        }
+        Before(desk);
+        late = Fast(desk.Environment());
+        await late.RememberAsync();
+        Closed(desk);
+        check(await late.ReturnAsync() == FocusResult.Activated &&
+              !desk.Calls().Any(call => call.StartsWith("xdotool", StringComparison.Ordinal)), "focus: xdotool unused when wmctrl works");
+        File.Delete(xdotool);
         Before(desk);
         late = Fast(desk.Environment());
         await late.RememberAsync();
@@ -401,7 +450,9 @@ internal static class FocusChecks
             info.Environment["DISPLAY"] = ":97";
             info.Environment.Remove("WAYLAND_DISPLAY");
             info.Environment["XDG_SESSION_TYPE"] = "x11";
-            return Process.Start(info)!;
+            var helper = Process.Start(info)!;
+            Started.Add(helper);
+            return helper;
         }
 
         async Task<(int Code, string Text)> Finish(Process helper, TimeSpan limit)

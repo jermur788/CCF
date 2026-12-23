@@ -18,7 +18,7 @@ public enum FocusResult
     Wayland,        // Wayland desktops refuse window activation from other programs, so nothing was done.
     XWayland,       // X11 compatibility inside a Wayland desktop is unreliable, so nothing was done.
     NoDisplay,      // No graphical desktop.
-    ToolMissing,    // xprop or wmctrl is not installed.
+    ToolMissing,    // xprop or wmctrl is not installed. xdotool is optional.
     ToolFailed,     // A tool failed, hung or printed something unexpected.
     NoMatch,        // No window showed the map's title when the walk started.
     Ambiguous,      // Several windows showed the map's title and none of them was active.
@@ -146,10 +146,20 @@ public sealed class BrowserFocus
 
             // wmctrl switches to the window's desktop, restores it if minimised and raises it.
             await RunAsync("wmctrl", "-i", "-a", "0x" + target.Id.ToString("x8", CultureInfo.InvariantCulture));
-            await Task.Delay(SettleDelay);
-            return await ActiveWindowAsync() == target.Id ? FocusResult.Activated : FocusResult.NotConfirmed;
+            if (await ConfirmedAsync()) return FocusResult.Activated;
+
+            // Some window managers ignore wmctrl's older style of request. xdotool asks the way a taskbar does.
+            if (FindTool("xdotool") == null) return FocusResult.NotConfirmed;
+            await RunAsync("xdotool", "windowactivate", target.Id.ToString(CultureInfo.InvariantCulture));
+            return await ConfirmedAsync() ? FocusResult.Activated : FocusResult.NotConfirmed;
         }
         catch (ToolProblem problem) { return problem.Result; }
+    }
+
+    private async Task<bool> ConfirmedAsync()
+    {
+        await Task.Delay(SettleDelay);
+        return await ActiveWindowAsync() == target!.Id;
     }
 
     public static bool IsMapTitle(string title) =>
