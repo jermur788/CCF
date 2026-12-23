@@ -64,7 +64,7 @@ Executed by Claude Opus 5.5 (high) as Primary Builder. Unity stays a display and
   | Crop Candidate | 2D amber | dashes |
   | Habitat Tree | white | ring with dots |
   | Habitat Candidate | 2D green | dots |
-  | Competitor | 2D competitor scale by `rivalsOf` rank: `#d94848` (rank 1), `#e66c37`, `#f09336`, `#f2b84b`, `#eed268` (rank 5) | solid ring with four ticks |
+  | Competitor | red scale by `rivalsOf` rank (round 2, below): `#c81028` (rank 1), `#e23a46`, `#f0626a`, `#f88a90`, `#ffb4ba` (rank 5) | solid ring with four ticks |
   | Tree marked to fell | — | short dashes with ticks |
 
   An unmarked tree gets a ring only as the engine's candidate for the step, or as a ranked rival of the Crop Tree in view.
@@ -90,14 +90,53 @@ ImageMagick 7.1.2-36 reproduced the previous title (`25b82da8…b61df3`) byte fo
 
 Only the title is packed into the Player.
 
+### Round 2: tablet map, rival colours, drag (`011ce3091` to `3300365a2`)
+
+After the coordinator's check of `c3f2762db`:
+
+- **Rival colours (`011ce3091`, `54f291d01`).** Weak rivals rang yellow, too close to the amber Crop Candidates. Rank still means strength, now on one red hue, on the floor and on the tablet map:
+
+  | Rank | RGB | Hue, saturation |
+  |---|---|---|
+  | 1 (strongest) | 200, 16, 40 | 352°, 0.92 |
+  | 2 | 226, 58, 70 | 356°, 0.74 |
+  | 3 | 240, 98, 106 | 357°, 0.59 |
+  | 4 | 248, 138, 144 | 357°, 0.44 |
+  | 5 (weakest) | 255, 180, 186 | 355°, 0.29 |
+
+  Neighbouring steps are 55 to 60 apart in RGB, and saturation falls with rank. The nearest hue to the amber candidates (41°) is 49° away, and to the orange Fell paint (25°) 33° away. **This intentionally differs in hue from the 2D map**, whose `COMPETITOR_COLOURS` run red through orange to yellow. An unranked pending fell stays orange (255, 122, 26). The guide now says "deep red for the strongest through to light coral for the weakest" and "the deepest red is the strongest".
+- **The stand map is the tablet's main content (`60214d397`, `1ea90d25a`, `3c209816d`, `e0e9f911b`, `3300365a2`).**
+  - Larger in every hold, and never past the guide card. `TabletDock` (viewport fractions):
+
+    | Hold | Compact right / height | Expanded right / height |
+    |---|---|---|
+    | Upright (portrait) | 0.36 / 0.78 | 0.42 / 0.86 |
+    | Straight, Towards, Away | 0.47 / 0.78 | 0.74 / 0.86 |
+
+    The right edge is also capped at the guide card's left edge minus 0.015 of the window: `RackWalkHud` passes the card's position each frame. Compact still keeps the aim in the middle of the view clear. Expanded sideways may cover it; the reticle is hidden while the tablet is up, as before.
+  - Page layout:
+    - header: tabs and READ ONLY;
+    - one slim row of small controls above the map: coverage and zoom, Wider view or This rack, −, +, N↑;
+    - the map;
+    - a tree strip beneath (name, species, mark, DBH, rival rank, Return to aim);
+    - the draft counts on one line, which moves into the header when the tablet is held sideways.
+
+    Nothing floats over the crowns. The help text that used to sit on the page is already on the tablet bar, which moved to the bottom left of the window.
+  - Map share of the page, from the player's own `CCF_TABLET_LAYOUT` log, in all eight hold and size pairs at both resolutions: **0.66 to 0.67 upright, 0.61 to 0.63 sideways**. The base share was not logged.
+  - **First raise.** The map opens on the rack the player is in (`TabletScope.Rack`), filling the map across the rack's narrow side and centred on the player, up to four times the whole-rack zoom (×1.8 upright, ×4 sideways). "Wider view" is one click to all racks, or to the neighbouring rack when not every rack is known, and the same button returns. − at the widest rack zoom also steps out. Turning between upright and sideways reframes for the new shape.
+  - **Drawing.** Crowns are drawn after the 2.5D overhead: three tiers of darker olive greens lit from the upper left, a dark rim so touching crowns stay separate, a little tone and turn per tree from its id, small crowns first and earth-coloured ground between. Markers are larger (rings 11 to 26 panel units, paint symbols on a dark chip 6.5 to 12). The player is a gold arrow on a dark disc with a soft view cone. The ranked rivals of the focus Crop Tree carry numbered badges in their rank colour. The focus tree is the one pointed at or picked, otherwise the nearest Crop Tree in this rack. The map redraws only when something on it changes.
+  - **Drag.** `MapGesture`: a press that moves more than 6 panel units becomes a drag. The drag carries the map by the full pointer movement, including the first 6 units, so the point pressed stays under the pointer, and it never picks a tree. A press released without a drag picks. The hovered tree is held while dragging.
+
 ## Decisions recorded
 
 1. "Show me more" is the existing Crop tree tips note. No new panel.
 2. The habitat rule is `MA-A-0122` only, exactly as 2D. An earlier draft also followed first-half Habitat Trees from the start marks; 2D does not, so that was removed.
 3. Rivals are re-read through the existing rack-snapshot route. No new bridge route.
-4. Rings use the exact 2D competitor colours by rank only. The snapshot carries ranks, not crowding figures, so no crowding value is shown. An unranked pending fell is orange (255, 122, 26).
+4. Rings show the engine's rank only, now on the round-2 red scale (deep red to light coral), deliberately not the 2D hue scale. The snapshot carries ranks, not crowding figures, so no crowding value is shown. An unranked pending fell is orange (255, 122, 26).
 5. The tablet map opens with the cursor free. Tab switches to walking.
-6. Ring alpha:
+6. The tablet opens on the occupied rack, cover-fitted around the player, rather than on two racks. The two-rack and plantation views are one click away.
+7. Tablet map details go in a strip beneath the map, not a side card, and controls sit in a row above it, so nothing covers crowns.
+8. Ring alpha:
    - 0.92 for suggestions before any mark;
    - 0.8 once marking has begun;
    - 0.6 for existing marks, so a mark reads quieter than a suggestion.
@@ -106,12 +145,21 @@ Only the title is packed into the Player.
 
 - 2D marks made between the start of the walk-mark step and the first 3D walk are not in the 3D baseline: the 3D walk can only record the marks it sees at its own start. The 2D page keeps its own baseline, so the Woodland Map is still right; only the 3D guide could count such a mark as old.
 - The 2D page's own text still says "Return to Management" (2D was out of scope).
+- The tablet map shows marks and ranked rivals, but not the Woodland Map's Crop or Habitat Candidates: `RackMapSummary` carries no candidate field, and adding one would change the bridge contract. The floor rings still show the candidates.
+- Pan is clamped by the rack bounds at the current zoom, as at base. When the map is wider than the rack (for example sideways at ×4), up to a few metres of dark margin can show beside the rack.
 - **Observation, not changed.** A 3D walk opened while the Woodland Map is already at draft review gets `tutorialStage=replicate` but no objective targets. The 3D guide then falls back to its own counts and asks for "another Crop Tree". This is the same in the base build. The map itself is not blocked.
 
 ## Deliberate changes to base tests
 
 1. `RackHudTests.LiveGuideRewindsWithTheNetConfirmedProgress` now expects the Tablet step after the marks, not Review (the new A/B/C sequence).
 2. `RackHudTests.CandidateColoursRemainDistinctAsProgressDimsThem` now checks `RackStand.RingTint` (the 2D amber and green) instead of the removed `RingColour`.
+3. Round 2: `RackHudTests.BothSizesLeaveTheAimAndWoodlandClearForEveryHold` became `CompactLeavesTheAimClearAndExpandedIsMuchLargerForEveryHold`. Its old limits (expanded right ≤ 0.45, height < 0.71) are what kept the map small. It now checks:
+   - compact right ≤ 0.47 (the aim stays clear) and height ≥ 0.75;
+   - expanded right ≤ 0.75 and height ≤ 0.9 (room for the tablet bar);
+   - expanded is at least 1.1 times compact in both directions;
+   - the same tilt in both sizes.
+
+   The guide-card limit has its own new test.
 
 ## Verification
 
@@ -125,9 +173,20 @@ All of it ran locally: Unity 6000.6.0f1 on Fedora, Linux Player under a nested v
 | After slice 3 | `b8e367ad5` | 178/178 | 0 |
 | After test strengthening | `246811b97` | 178/178 | 0 |
 | After the planting fix | `40cb46188` | 180/180 | 0 |
-| Final code | `c4cc63c5c` | **182/182** | **0** (same 272) |
+| Round 1 final code | `c4cc63c5c` | 182/182 | 0 (same 272) |
+| Round 2 palette and tablet | `60214d397` | 189/189 | 0 |
+| Round 2 opening frame | `1ea90d25a` | 190/190 | 0 |
+| Round 2 final code | `3300365a2` | **190/190** | **0** (same 272) |
+| Round 2 final commit (docs only after the code) | HEAD | see the report | — |
 
-30 new test methods (32 cases) are spread over `RackHalfTests` (15), `RackRingTests` (7), `RackTabletTests` (6) and `RackSessionTests` (2).
+Round 1 added 30 new test methods (32 cases) across `RackHalfTests` (15), `RackRingTests` (7), `RackTabletTests` (6) and `RackSessionTests` (2). Round 2 replaced the 2D-scale rival test with `RivalRingsRunFromDeepRedToLightCoralByRank`, and added seven methods (nine cases) to `RackHudTests`:
+- `TheTabletStopsShortOfTheGuideCard`;
+- `TheMapOpensOnTheOccupiedRackWithTheWiderViewOneStepAway`;
+- `TheOpeningFrameFillsTheMapWithTheRackAroundThePlayer`;
+- `ASmallMovePicksButADragOnlyPans`;
+- `ADraggedMapFollowsThePointerUntilItReachesTheEdge`;
+- `MarkersStayReadableButNeverSwampACrown` (3 cases);
+- the rewritten dock test above.
 
 ### Each new test fails when its rule breaks
 
@@ -159,7 +218,25 @@ Each rule was broken on its own (one mutant per rule), the suite was run, and th
 | M28 | half rule chosen at planting (old `CanMark`) | TheSecondHalfRuleIsChosenWhileTheStandIsPlanted (replicate case) |
 | M29, M30 | linear vertex colours; five rival rings | RingColoursAreConvertedForALinearColourSpace, ARivalStepRingsAllFiveRankedCompetitors |
 
-Two tests passed their first mutant and were strengthened (`246811b97`):
+Round 2 mutants (`mutate2.py`, two runs, D and E; every targeted test failed, and no other test did):
+
+| Mutant | Rule broken | Test that failed |
+|---|---|---|
+| P1 | rank 5 turned yellow (255, 214, 90) | RivalRingsRunFromDeepRedToLightCoralByRank |
+| P2 | ranks 4 and 5 swapped | RivalRingsRunFromDeepRedToLightCoralByRank |
+| L1 | no linear conversion (now checked on rank 3) | RingColoursAreConvertedForALinearColourSpace |
+| F1 | opening scope is the two-rack view | TheMapOpensOnTheOccupiedRackWithTheWiderViewOneStepAway |
+| F2 | the wider view never returns to the rack | TheMapOpensOnTheOccupiedRackWithTheWiderViewOneStepAway |
+| G1 | a drag also picks | ASmallMovePicksButADragOnlyPans |
+| G2 | the drag drops its first 6 units | ASmallMovePicksButADragOnlyPans |
+| D1 | the drag moves the map against the pointer | ADraggedMapFollowsThePointerUntilItReachesTheEdge |
+| K1 | the guide-card limit ignored | TheTabletStopsShortOfTheGuideCard |
+| K2 | compact sideways covers the aim (0.55) | CompactLeavesTheAimClearAndExpandedIsMuchLargerForEveryHold |
+| O1 | opening frame is the whole rack | TheOpeningFrameFillsTheMapWithTheRackAroundThePlayer |
+| O2 | opening frame not clamped to the rack | TheOpeningFrameFillsTheMapWithTheRackAroundThePlayer |
+| S1 | rings may shrink to 4 units | MarkersStayReadableButNeverSwampACrown(2.0f) |
+
+Two round-1 tests passed their first mutant and were strengthened (`246811b97`):
 - the returning-walk test only covered Encode/Decode; it now goes through PlayerPrefs;
 - the dead-Crop-Tree test could be blocked by a too-short first half; it now keeps four living first-half Crop Trees.
 
@@ -173,6 +250,23 @@ Two tests passed their first mutant and were strengthened (`246811b97`):
    4. The guide went straight to A, then T showed B, then C. That walk's own net progress was one Fell, so the old count-based guide could never have passed.
    5. Esc → Return to Woodland Map. The 2D page advanced to **draft-review**.
 
+Round 2 in the Linux Player (L09 `3300365a2`), at 1920x1080 and 1280x720:
+
+1. The step's first walk recorded the baseline in the player's PlayerPrefs, then closed.
+2. The controller's bridge walk left Tree 21 without a rival. The Woodland Map said "3 of 4 Add a rival for R1-21".
+3. In the next walk, which used the same player configuration, the guide showed prompt B: "Give Rack 1 · Tree 21 room to grow", with the new red-to-coral wording. It was readable beside the raised tablet, both upright and straight on.
+4. The player lowered the tablet, walked via a clear waypoint, aimed at Tree 26 (rank 1), pressed X and clicked.
+5. A, then T for B and C. Esc → Return to Woodland Map. The 2D page advanced to **draft-review** at both resolutions.
+
+### Drag-pan in the Player (round 2)
+
+Driven with real XTest button press, pointer moves and release (`play/x.py` `down`/`up`, through ctypes libXtst on the nested Xwayland) on the upright tablet at ×3.5:
+
+- **Follows the pointer.** The pointer moved (+60, +70) px at 1920 and (+40, +47) px at 1280. A pixel search between the before and held screenshots finds the map moved by exactly (+60, +70) and (+40, +47).
+- **Clamp.** A long drag stops with the rack's west edge in view and goes no further.
+- **No pick.** After each release the strip still says "ON THE MAP" (hover) with no "Return to aim", so nothing was picked. A plain click afterwards gives "MAP PICK".
+- **Tabs and views.** Work Plan and Inspect were clicked and both pages showed. Wider view showed all racks, and This rack came back.
+
 ### Build and Player
 
 - **Builds.** Linux Players from `Tools/Build/S1B/build_linux.py` on a clean detached checkout:
@@ -183,10 +277,18 @@ Two tests passed their first mutant and were strengthened (`246811b97`):
   | L02 | `246811b` | 0 | 0 | 52 |
   | L03 | `40cb461` | 0 | 0 | 52 |
   | L04 | `c4cc63c` | 0 | 0 | 52 |
+  | L05 to L08 (round 2 iterations) | `60214d3` to `e0e9f91` | 0 | 0 | — |
+  | **L09 (round 2 final code)** | `3300365` | **0** | **0** | 47 |
 
-  The warning files are the same set as base in every build.
+  The warning files are the same set as base in every round-1 build. L09's 47 warning files are all in the base list, and none are new. The five fewer are editor-only setup scripts whose warnings did not appear in this build log.
 - **Player.log.** 0 exceptions in all 15 runs (base, L02, L03, L04).
 - **Base crash.** One early base rig check crashed (SIGSEGV in GPUResidentDrawer on the loading screen) while a Unity build was running at the same time. A later base run with nothing else running did not crash.
+- **Round 2 Player.log.** 0 exceptions in all 10 L09 and base runs that completed (the first walks, the tablet runs, the second-half runs and the frame-time runs at both sizes) and in the 3 iteration runs on L05 to L07. Two other 1280 attempts are kept and explained in `evidence/final/player-logs.txt`:
+  - one L09 launch crashed at the opening screen with the same GPUResidentDrawer SIGSEGV stack as the base crash above, before the walk or any tablet code ran;
+  - the next launch got no walk, because that crash had left the 2D page in its 2.5D fallback. The player logged a handled `CCF_BRIDGE_STOP FormatException` and a notice.
+
+  A fresh controller then ran cleanly.
+- **Discarded 1920 attempt.** It used a fresh player configuration, so the guide rightly treated the controller's marks as already there at the walk's start, as a new install would. The aim also walked in behind Tree 33 and marked it instead of Tree 26. That stand was discarded, and the run above used a fresh controller, the step's first-walk configuration and a clear waypoint. Its log reported 0 exceptions before the folder was replaced.
 
 ### Frame times
 
@@ -201,17 +303,33 @@ The same start position in each build, 20 s each, counted from the window's pres
 
 The player's own `CCF_WALK_FRAME` log (lowered only) agrees within 0.3 ms.
 
+Round 2, measured again back to back on the same display (base L01 against head L09):
+
+| Resolution | Tablet | Base L01 mean / p95 ms | Head L09 mean / p95 ms |
+|---|---|---|---|
+| 1920x1080 | lowered | 173.9 / 178.9 | 175.4 / 180.2 |
+| 1920x1080 | raised | 164.2 / 168.6 | 167.2 / 172.4 |
+| 1280x720 | lowered | 127.8 / 131.0 | 125.8 / 129.2 |
+| 1280x720 | raised | 121.7 / 124.8 | 120.3 / 123.7 |
+
+The raised tablet costs about 3 ms more at 1920. In the default hold its glass is now about 1.5 times the area, with a render texture to match. At 1280 there is no measurable cost.
+
 ### Screenshots (inspected)
 
-Full size: `~/ccf-scratch/playtest-fixes-20261223/evidence/final/`. Small JPEG copies: `/tmp/ccf-3d-playtest-fixes-verify/final-jpg/`.
+Full size: `~/ccf-scratch/playtest-fixes-20261223/evidence/final/`. Small JPEG copies: `/tmp/ccf-3d-playtest-fixes-verify/final-jpg/`. Round-1 tablet, prompt and rival-ring shots that no longer show the current build are kept, not deleted, in `evidence/final-round1-superseded/`.
 
-- M note: `1920-M-note-open`, `1920-M-note-closed`, `1280-M-note-open`, `1280-M-note-closed`.
-- Tablet prompts: `1920-tablet-prompt-A/B/C`, `1280-tablet-prompt-A/B/C`.
-- Tablet map: `1920-tablet-zoom-out`, `1920-tablet-zoom-in`, `1920-tablet-hover`, and the 1280 versions.
-- Rings: `1920-rings-rival-red-gradient`, `1280-rings-rival-red-gradient`, `1920-rings-crop-and-fell`, `1920-rings-candidates`.
-- Minimap outline: `1920-first-minimap-outline`, `1280-rings-candidates-minimap-outline`.
-- Loading: `1920-loading`, `1280-loading`.
-- Before the player-run fixes: `before-fix-L02-half-rule-off`, `before-fix-L03-checks-overlap`, `before-fix-L03-rings-washed-out`.
+- **2D against tablet (round 2):** `compare-1920-first-raise`, `compare-1920-zoomed`, `compare-1280-first-raise`, `compare-1280-zoomed`. The same stand state, the 2D overhead (Overhead T, then + three times) beside the tablet at first raise, upright and straight on, and zoomed.
+- **Every hold at first raise (round 2):** `{1920,1280}-tablet-first-raise-{portrait,straight,towards,away}-{expanded,compact}`.
+- **Tablet use (round 2):** `-tablet-zoom-in`, `-tablet-drag-0-before`, `-1-held`, `-2-released-no-pick`, `-3-clamped`, `-4-released`, `-tablet-click-picks`, `-tablet-work-plan-tab`, `-tablet-inspect-tab`, `-tablet-wider-view`, `-tablet-this-rack-again`.
+- **Second half (round 2):** `-prompt-B-walk`, `-tablet-prompt-B-upright`, `-tablet-prompt-B-straight`, `-rings-rival-red-to-coral`, `-prompt-A-after-mark`, `-tablet-prompt-C`, `-return-menu`.
+- **Frame-time frames:** `-tablet-raised-fps-base-L01`, `-tablet-raised-fps-head-L09`.
+- **Round 1, still current:** the M note (`1920-M-note-open/closed`, `1280-M-note-open/closed`), `1920-rings-crop-and-fell`, `1920-rings-candidates`, the minimap outline (`1920-first-minimap-outline`, `1280-rings-candidates-minimap-outline`), loading (`1920-loading`, `1280-loading`), and the three `before-fix-*`.
+
+**Honest comparison with the 2D overhead.**
+- The 2D view is photographic: textured crowns and a rotated rack. The tablet stays a north-up vector map, as the Field Frame map is. Its crowns are now in the same dark olive range with visible separation, not flat stamps.
+- At first raise the tablet shows the player's rack larger than the 2D overhead does at the same window size, and every mark reads without zooming. Blue Crop rings, the white Habitat triangle, orange Fell slashes on dark chips, and red-to-coral rival rings with number badges are all distinct. The player arrow is the brightest thing on the map.
+- Zoomed, both stay sharp. The tablet's texture is two texels per screen pixel.
+- Still behind the 2D: the tablet has no candidate rings (see limits), and at 1280 upright its smallest text (the strip's labels and the rank badges) is about 12 screen pixels. That is legible, but at the low end.
 
 ## How to check it in Unity
 
@@ -220,10 +338,11 @@ Full size: `~/ccf-scratch/playtest-fixes-20261223/evidence/final/`. Small JPEG c
 3. The minimap outlines the second half of Rack 1 in dashed gold, and the guide lists three stacked checks.
 4. Walk into the second half:
    - amber dashed rings mark the map's Crop Candidates;
-   - after marking a Crop Tree, its five ranked rivals ring red through orange to yellow.
-5. Press T. Over the map:
+   - after marking a Crop Tree, its five ranked rivals ring from deep red (strongest) to light coral (weakest).
+5. Press T. The map takes most of the tablet and opens on your rack around you. G and B change the hold and size, and the tablet never covers the guide card. Over the map:
    - the wheel zooms (1 to 8 times);
-   - a drag or WASD pans;
+   - a drag carries the map with the pointer without picking a tree, and WASD pans;
+   - "Wider view" shows all the racks, and "This rack" comes back;
    - pointing at a crown shows its details;
    - Tab lets WASD walk.
 6. Finish the half rule. The guide then shows A, T shows B, and after 2.5 s or any map use C. Return to the Woodland Map; it moves on to the draft review.
@@ -232,4 +351,6 @@ Full size: `~/ccf-scratch/playtest-fixes-20261223/evidence/final/`. Small JPEG c
 
 - No Windows build or Windows run (not authorised).
 - Frame times come from a nested virtual display, not the owner's desktop.
-- A drag pan was not driven in the Player (the driver has no drag). Wheel zoom, key pan, hover and the Tab walk toggle were driven; the drag is covered by code review only.
+- Round 1 did not drive a drag pan in the Player. Round 2 did, with a real XTest press, moves and release (above).
+- The tablet map does not show Crop or Habitat Candidates (no field in `RackMapSummary`; a bridge change was out of scope).
+- Turning the tablet between upright and sideways reframes the map. That was checked in the player, not by an EditMode test: it depends on the laid-out map size.
