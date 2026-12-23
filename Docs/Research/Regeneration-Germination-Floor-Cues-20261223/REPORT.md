@@ -1,6 +1,6 @@
 # Natural regeneration: what germinates in shade, what dies, what lasts, and how to show it
 
-- Research date: 2026-12-23. Revision 3: wording corrections after the second independent review.
+- Research date: 2026-12-23. Revision 3: wording corrections after the second independent review. Two Wicklow notes from the final, approved review were corrected at merge.
 - Code baseline: `55a61357de7bd63add51874b00c3d2accccf1790` (`origin/integration/2d-sim`)
 - Species: Sitka spruce, sessile oak, European beech, Scots pine, downy birch, common alder
 - Scope: research and a read-only code audit. No code, Unity, save or build file was changed.
@@ -121,7 +121,7 @@ Three kinds of evidence are kept apart here, because they answer different quest
 
 **No light percentage can honestly be given as a germination cut-off for any of the six.**
 
-**Field records with no measured light level.** These are real observations, but they cannot show what happens on a *dark* floor. They are kept out of the dark-floor columns in sections 3.3 and 3.4.
+**Field records with no measured light level.** These are real observations, but they cannot show what happens on a *dark* floor. They are kept out of the dark-floor columns in sections 3.3 and 3.4. The planted Wicklow row has plot averages only.
 
 | Species | What was recorded | Stage | What is known about light |
 |---|---|---|---|
@@ -129,7 +129,7 @@ Three kinds of evidence are kept apart here, because they answer different quest
 | **Young conifers in general** | Some last two to three seasons (C3) | Survival, general guidance | "Quite dense stands" only |
 | **Sessile oak** | No regeneration beneath the oak canopy over 32 years in Killarney, even with deer excluded (I2) | Recruitment | No values in the abstract |
 | **European beech** | Tolerates "deep shade" for many years (C8) | Persistence, general guidance | No measurements |
-| **Beech and downy birch, planted** | Wicklow: heavy beech losses in the densest plots, possibly partly from insects; over a third of the birch died within two seasons (I9) | Survival of planted stock | Canopy openness only, averaging about 8–11% per plot after thinning |
+| **Beech and downy birch, planted** | Wicklow: heavy beech losses in the densest plots, possibly partly from insects; over a third of the birch died within two seasons (I9) | Survival of planted stock | Plot averages, not readings at each seedling. In 2003 the two thinned treatments averaged 8.3% and 11.3% canopy openness, and an estimated 13.4% and 17.7% light. The densest plots were darker |
 | **Birch, two species pooled** | First-year seedlings numerous across 20 Highland sites, few reaching a second year. Shading "had little effect on seedling establishment" (C10) | Establishment and early survival | No values in the abstract |
 | **Birch** | "Rarely regenerates beyond the seedling stage under its own canopy" (C9) | Recruitment | Not given |
 | **Common alder** | First-year seedlings frequent in some woods. Plants 2–3 years old and up to 5 cm tall occur, but rarely get further (C12) | Later presence | Not given |
@@ -181,13 +181,13 @@ The Killarney median plot had reached zero by year eight. This is one fenced woo
 **Separate comparisons that point the same way.** None of these measured natural seedlings on closed litter.
 
 - **Edinburgh, planted one-year-old stock (C2).** At about 2.4% light, over 95% of Sitka survived the first season and none survived the fourth. Early survival was misleading.
-- **Wicklow, planted stock in thinned Sitka (I9; I5 is Teagasc's short account of the same trial).** After two seasons, Sitka losses were 44% in the most open plots and 91% in the densest. By 2010 nearly all underplanted trees of every species had died, **except in one plot section with a real gap**, where most kept growing.
+- **Wicklow, planted stock in thinned Sitka (I9; I5 is Teagasc's short account of the same trial).** The first seedlings, planted in 2003, suffered early losses from drought, hares and poor stock, and nearly all were replaced in January 2004. Among the replacements, Sitka losses after two seasons were roughly half in the most open plots and 91% in the densest. The source disagrees with itself on the first figure: its text says 44%, but its chart shows about 54%. **Do not use it for game balance.** By 2010 nearly all underplanted trees of every species had died, **except in one plot section with a real gap**, where most kept growing.
 - **Wicklow, natural seedlings (I9).** They appeared, then failed. Their light was not measured. The report also cites British work that found no natural Sitka regeneration at 5–7% canopy openness, but did find it above 10%.
 - **Shade and aphids (C17).** In an infestation experiment, green spruce aphid was denser in shade and cut leader growth.
 
 **Where would seedlings be visible?** Mostly at brighter places. After four thinnings at Ballycullen, Teagasc saw seedlings "only near the edges of the plantation", and at Fossy Hill they were starting where trees had blown down (I4). Seed supply and stand age may also explain this.
 
-**Is one thinning enough?** It *may* not be. Canopy openness in the Wicklow stand fell again within two years of thinning (I9). In that same Wicklow trial, many planted Sitka and birch died within two growing seasons. Teagasc links those losses to rapid canopy closure (I5, I9). The full report also names drought, hares and poor stock as possible causes (I9). In British plots, regeneration was less likely in stands thinned more than ten years ago or never (C5).
+**Is one thinning enough?** It *may* not be. Canopy openness in the Wicklow stand fell again within two years of thinning (I9). In that same Wicklow trial, many of the replacement Sitka and birch died within two growing seasons. Teagasc links those losses to rapid canopy closure (I5, I9). The full report gives drought, hares and poor stock as causes of the earlier losses, before the January 2004 replanting (I9). In British plots, regeneration was less likely in stands thinned more than ten years ago or never (C5).
 
 ### 3.6 Effect of the ground surface
 
@@ -334,7 +334,7 @@ This rule needs its own test and a check of existing balance before anyone build
 | Beech waits longest | **Supported as a qualitative reading**. No study compared all six |
 | Natural Sitka can appear under thinned Sitka and then fail | **Empirically supported** (I9), light not measured |
 | Downy birch can start in low light | `UNSUPPORTED`. Unchilled seed needed light (B19); after an Irish winter, **UNVERIFIED** |
-| Planted Sitka fails within a few years in very dark plots | **Empirically supported** at about 2.4% light (C2). Losses were also heavy in Wicklow, where only canopy openness was recorded (I9). Applying this to natural germinants is inference |
+| Planted Sitka fails within a few years in very dark plots | **Empirically supported** at about 2.4% light (C2). Losses were also heavy in Wicklow, where light was estimated as plot averages (I9). Applying this to natural germinants is inference |
 | Sitka umbrella shape, assessed above about 25 cm | **Empirically supported** (C1, C6) |
 | Umbrella shape for pine | **Contradicted** by C1. Do not use |
 | Bramble both shelters and suppresses oak | **Empirically supported** (I1, C4, C18). Strength is `CALIBRATION` |
