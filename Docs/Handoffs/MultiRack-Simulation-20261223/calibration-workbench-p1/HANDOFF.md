@@ -3,15 +3,17 @@
 Branch `feat/multi-2d-calibration-workbench-p1-20261223`, base `53f2fb5e238ef94b7656f586c4f6b4f72a8ee091`.
 Builder: Claude Opus 5.5 (high). Headless Chromium only; Unity not opened. Repair 1 is described at the end.
 
-## Status: one owner decision open
+## Status: B-01 decided by the owner (2026-12-23)
 
-Core.Tests is **559/560**. The failing test is `644 B-01: P1 production source contains no file-writing or path-based file
-API outside the reviewed 2D save stores`. The brief asks for casebook files in `~/CCF-Calibration-Casebook/`, and the
-local claude CLI route needs an empty temporary work folder. Both are file writes, and `tests/Core.Tests/**` is outside
-the files I may change. Every such write now sits in **one file**, `src/Ui/Calibration/CalibrationFileSeam.cs`, so the fix
-is a single reviewed exemption: add `"/src/Ui/Calibration/CalibrationFileSeam.cs"` to `saveStores` in
-`tests/Core.Tests/Program.cs` and change the asserted count from 2 to 3. I have not made that edit; it needs approval.
-Renaming APIs to slip past the text scan was rejected (it would defeat the fence).
+Core.Tests is **560/560**. The test `644 B-01` bans file-writing APIs in P1 production source except in reviewed seams.
+The brief asks for casebook files in `~/CCF-Calibration-Casebook/`, and the local claude CLI route needs an empty
+temporary work folder. Both are file writes, and all of them sit in **one file**, `src/Ui/Calibration/CalibrationFileSeam.cs`.
+The owner approved option A: that file is the third entry in the test's `saveStores` allowlist, and the asserted count is
+3 instead of 2. The test is now named "…outside the three reviewed file-writing seams", and its comment describes the
+third seam. The banned list, the scan and every other test are unchanged. A negative check showed that the ban still
+applies: a temporary `File.WriteAllText` in `CalibrationPathRewrite.cs` made B-01 fail with "CalibrationPathRewrite.cs uses
+File.Write". The probe was then reverted byte for byte. Renaming APIs to slip past the text scan was rejected, because it
+would defeat the fence.
 
 ## What it does
 
@@ -74,7 +76,7 @@ default is `~/CCF-Calibration-Casebook`).
 5. Repair 1, `Marteloscope.cs`: the four `ReleaseRivals` literals (8 m, 5% advantage, 3 strongest, 1 m shorter) are named
    constants with the same types and values, so the rival text reads them instead of retyping them (note N4).
 
-Proof of zero behaviour change: Core.Tests still 559/560 with only B-01 failing, and the 9 frozen anchors are unchanged.
+Proof of zero behaviour change: Core.Tests stayed 559/560 with only B-01 failing before the owner's B-01 decision, and is 560/560 after it. The 9 frozen anchors are unchanged.
 
 ## R1-78 vs R1-85: the engine's true behaviour (the premise is wrong)
 
@@ -100,7 +102,7 @@ On the fresh Scenario 1 stand, **neither tree is a Crop candidate**, and they ar
 |---|---|
 | Solution build, Release | 0 warnings, 0 errors |
 | UI build, Release | 0 warnings, 0 errors |
-| Core.Tests | **559/560** (644 B-01, see Status) |
+| Core.Tests | **560/560** (B-01 allowlist approved, see Status) |
 | Frozen anchors | 9/9 verified, 0 drift; `.p0ref` sha256 unchanged |
 | Calibration engine tests | 20/20 (11 before Repair 1) |
 | Calibration API test | 65/65 (57 before Repair 1) |
@@ -229,6 +231,6 @@ Cases reached:
 - N6. After a browser reload, the toolbar shows no selection while the live context still sends the old one.
 
 **Still open:**
-- Core test `644 B-01` is the owner's decision. Core.Tests is 559/560, and B-01 is the only failure.
+- Nothing for B-01: the owner approved the allowlist entry on 2026-12-23, and Core.Tests is 560/560.
 - No new real CLI messages were sent in this round.
 
