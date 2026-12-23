@@ -205,7 +205,9 @@ assert.doesNotMatch(JSON.stringify(cropStep), /\b(G|Tab)\b|[Hh]alo|[Oo]verlay/);
 assert.match(cropStep.note, /highlighted tree.*Tree tab.*Retain as Crop Tree/);
 assert.match(stepOf('habitat').note, /Show Habitat Candidates.*light green ring/);
 assert.match(stepOf('rack1-framework').note, /Show Crop Candidates/);
-assert.match(stepOf('rack2-thinning').note, /Inspect R2-13.*close up.*two leaders.*can’t judge from above/);
+// Inspect R2-13 only centres the map on the tree: it gives no close-up or side view, so the note must not promise one.
+assert.match(stepOf('rack2-thinning').note, /Inspect R2-13 to centre the map on the proposed Habitat Tree\..*lists it as a forked stem.*two leaders.*can’t see a fork from above.*walk Rack 2 in 3D/);
+assert.doesNotMatch(stepOf('rack2-thinning').note, /close[ -]up|from the side|side view/i);
 ok('six focused beats lead into the same combined thinning and review');
 assert.ok(!/10.12 m|10 to 12 m|largest fifth/.test(CHAPTER1.intro + ' ' + CHAPTER1.steps.map((s) => [s.note, s.how, s.why].join(' ')).join(' ')),
   'no 10–12 m spacing or "largest fifth" wording survives in Stage 1');
