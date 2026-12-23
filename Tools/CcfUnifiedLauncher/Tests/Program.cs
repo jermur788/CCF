@@ -72,6 +72,7 @@ var prefs = new Preferences(data);
 string copy = Path.Combine(data, "preferences.json");
 try
 {
+    await FocusChecks.Run(Check);
     await WalkChecks.Lifecycle(app, data, Check);
     Check(prefs.Load().Count == 0, "missing preferences");
     File.WriteAllText(copy, "{oops");
