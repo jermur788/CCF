@@ -20,6 +20,12 @@ export const TERRAIN_CONTOUR_STYLE = Object.freeze({
   // borders 8, X marks 9) and every overhead marker (31+).
   renderOrder: 2.5,
   labelRenderOrder: 2.6,
+  // Screen-space label placement (placeLabels): the clear gap kept around every shown label and rack badge, the extra room
+  // a hidden label needs before it comes back (so labels do not flicker in and out while the camera moves), and the margin
+  // a label keeps from the view edge (a label cut by the edge is hidden instead).
+  labelGapPx: 3,
+  labelReturnPx: 6,
+  labelEdgePx: 2,
 });
 
 const FLAT_DISABLED_TITLE = 'Flat ground — no contours to display';
@@ -202,7 +208,7 @@ function labelSprite(text, createCanvas) {
   sprite.center.set(0.5, 0); // stands on its point, so the ground in front never cuts its lower half
   sprite.renderOrder = TERRAIN_CONTOUR_STYLE.labelRenderOrder;
   sprite.raycast = () => {};
-  sprite.userData = { role: 'terrain-contour-label', displayOnly: true, text };
+  sprite.userData = { role: 'terrain-contour-label', displayOnly: true, text, screenRect: null };
   return { sprite, texture: tex, material: mat, aspect: w / hgt };
 }
 
@@ -296,11 +302,53 @@ export function buildTerrainContourLayer(terrain, heightAt, options) {
       sp.sprite.position.y = top + style.labelLiftM;
     }
   }
+  // Screen-space decluttering, run after the rack badges are placed on every camera change (display only). view: the
+  // overlay pass's { viewProjection, viewportWidthPx, viewportHeightPx }; blockers: the CSS-pixel rectangles
+  // { l, t, r, b } of the badges shown this frame, which always win. A label is shown only when its whole rectangle is
+  // inside the view and clear of every badge and every label already placed; labels that were shown last time are placed
+  // first and need only the normal gap, while a hidden label needs labelReturnPx more room before it returns. Each sprite's
+  // userData.screenRect records where it is drawn ([l, t, r, b]), or null while it is hidden. The group's own visibility
+  // (the Contours toggle) still decides whether anything is drawn at all.
+  let lastPlacement = null;
+  function placeLabels(view, blockers) {
+    if (!view || !view.viewProjection || sprites.length === 0) return lastPlacement;
+    const W = Math.max(1, view.viewportWidthPx), H = Math.max(1, view.viewportHeightPx);
+    const e = view.viewProjection.elements;
+    const gap = style.labelGapPx, back = style.labelReturnPx, edge = style.labelEdgePx;
+    const hPx = style.labelScreenPx;
+    const items = sprites.map((sp, i) => {
+      const p = sp.sprite.position;
+      const w = e[3] * p.x + e[7] * p.y + e[11] * p.z + e[15];
+      const nx = (e[0] * p.x + e[4] * p.y + e[8] * p.z + e[12]) / w;
+      const ny = (e[1] * p.x + e[5] * p.y + e[9] * p.z + e[13]) / w;
+      const nz = (e[2] * p.x + e[6] * p.y + e[10] * p.z + e[14]) / w;
+      const sx = (nx + 1) * 0.5 * W, sy = (1 - ny) * 0.5 * H;
+      const half = (hPx * sp.aspect) / 2;
+      // The sprite stands on its point (center 0.5, 0): it rises hPx above the projected anchor.
+      return { i, sp, rect: { l: sx - half, r: sx + half, t: sy - hPx, b: sy }, inDepth: Math.abs(nz) <= 1, was: sp.sprite.userData.screenRect !== null && sp.sprite.userData.screenRect !== undefined };
+    });
+    items.sort((a, b) => (Number(b.was) - Number(a.was)) || (a.i - b.i));
+    const placed = (blockers || []).filter((r) => r && Number.isFinite(r.l)).map((r) => ({ ...r }));
+    const clash = (a, b, m) => a.l < b.r + m && a.r > b.l - m && a.t < b.b + m && a.b > b.t - m;
+    const summary = { total: sprites.length, shown: 0, overlap: 0, offscreen: 0, blockers: placed.length };
+    for (const it of items) {
+      const rc = it.rect;
+      const margin = it.was ? gap : gap + back;
+      let show = it.inDepth && rc.l >= edge && rc.t >= edge && rc.r <= W - edge && rc.b <= H - edge;
+      if (!show) summary.offscreen += 1;
+      else if (placed.some((p) => clash(rc, p, margin))) { show = false; summary.overlap += 1; }
+      it.sp.sprite.visible = show;
+      it.sp.sprite.userData.screenRect = show ? [rc.l, rc.t, rc.r, rc.b].map((v) => Number(v.toFixed(1))) : null;
+      if (show) { placed.push(rc); summary.shown += 1; }
+    }
+    lastPlacement = Object.freeze(summary);
+    return lastPlacement;
+  }
   function dispose() {
     for (const g of owned.geometries) g.dispose();
     for (const m of owned.materials) m.dispose();
     for (const t of owned.textures) t.dispose();
     group.clear();
   }
-  return { group, dispose, diagnostics, setLabelPxPerM, labelHeightM: () => labelHeightM };
+  return { group, dispose, diagnostics, setLabelPxPerM, placeLabels, labelPlacement: () => lastPlacement, labelHeightM: () => labelHeightM };
 }

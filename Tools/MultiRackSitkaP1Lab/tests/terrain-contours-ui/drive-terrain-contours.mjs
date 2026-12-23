@@ -9,9 +9,12 @@
 // Checks are soft: a failed check is recorded and the run continues, and the run fails at the end (exit code 1).
 //
 // Mutation self-test: TERRAIN_MUTATE=<name> breaks one thing in the served page, from this driver only, and the matching
-// checks must then FAIL. Names: no-contours (the contour group is never added to the scene), flat-ground (the renderer
-// ignores the engine terrain), toggle-moves-camera (the Contours button also reframes the camera), no-selector (the Woodland
-// Builder hides the ground shape choice), pick-through-hills (the ground no longer hides trees behind a rise).
+// checks must then FAIL. Names: no-contours (the contour group is never added to the scene), empty-group (the group is in
+// the scene but holds nothing), no-lines (the line ribbons are never added), no-labels (the label sprites are never added),
+// flat-ground (the renderer ignores the engine terrain), sunk-ground (the drawn floor is lowered 0.5 m under the trees),
+// toggle-moves-camera (the Contours button also reframes the camera), no-selector (the Woodland Builder hides the ground
+// shape choice), pick-through-hills (the ground no longer hides trees behind a rise), no-declutter (contour labels are
+// never hidden for overlap), badges-ignored (contour labels do not give way to the rack badges).
 //
 // Run from the lab after the UI build (Debug or Release):
 //   dotnet build src/Ui/SitkaP1.Ui.csproj
@@ -33,6 +36,8 @@ const opt = (name, fallback) => { const i = args.indexOf('--' + name); return i 
 const OUT = opt('out', '/tmp/ccf-terrain-contours-verify');
 const SIZES = opt('sizes', '1920x1080,1280x720').split(',').map((s) => s.split('x').map(Number));
 const MUTATE = process.env.TERRAIN_MUTATE || '';
+// TERRAIN_VERBOSE=1 also prints the measured detail of passing checks (evidence for the handoff).
+const VERBOSE = process.env.TERRAIN_VERBOSE === '1';
 const PROTECTED_PORTS = ['34567', '33767', '43649', '46593'];
 const HILLY = 'RollingHills';
 const SLOT = 'terrain-hilly';
@@ -41,6 +46,13 @@ mkdirSync(OUT, { recursive: true });
 // Source patches for the mutation self-test: [served module, exact text, replacement].
 const MUTATIONS = {
   'no-contours': ['map/view25d/geometry.js', 'rootGroup.add(terrainContours.group);', 'void 0;'],
+  'empty-group': ['map/view25d/geometry.js', 'rootGroup.add(terrainContours.group);', 'rootGroup.add(terrainContours.group); terrainContours.group.clear();'],
+  'no-lines': ['map/view25d/terrain.js', 'group.add(mesh);', 'void mesh;'],
+  'no-labels': ['map/view25d/terrain.js', 'group.add(made.sprite);', 'void made;'],
+  'sunk-ground': ['map/view25d/geometry.js', [['rootGroup.add(groundMesh);', 'groundMesh.position.y -= 0.5; rootGroup.add(groundMesh);'],
+    ['rootGroup.add(skinMesh);', 'skinMesh.position.y -= 0.5; rootGroup.add(skinMesh);']]],
+  'no-declutter': ['map/view25d/terrain.js', 'placed.some((p) => clash(rc, p, margin))', 'false'],
+  'badges-ignored': ['map/view25d/geometry.js', 'terrainContours.placeLabels(view, badges);', 'terrainContours.placeLabels(view, []);'],
   'flat-ground': ['map/view25d/geometry.js', 'const terrain = terrainOfFrame(frame);', 'const terrain = null;'],
   'toggle-moves-camera': ['map/view25d/adapter.js', 'contoursShown = Boolean(shown);', 'contoursShown = Boolean(shown); frameBounds(currentBuild.bounds, true);'],
   'no-selector': ['dialogs/woodland.js', 'row.hidden = presets.length === 0;', 'row.hidden = true;'],
@@ -53,7 +65,7 @@ let passes = 0;
 const failures = [];
 let label = '';
 function check(ok, title, detail) {
-  if (ok) { passes++; console.log(`PASS [${label}] ${title}`); }
+  if (ok) { passes++; console.log(`PASS [${label}] ${title}${VERBOSE && detail !== undefined ? ' — ' + JSON.stringify(detail).slice(0, 600) : ''}`); }
   else { failures.push(`[${label}] ${title}`); console.log(`FAIL [${label}] ${title}${detail === undefined ? '' : ' — ' + JSON.stringify(detail).slice(0, 600)}`); }
   return Boolean(ok);
 }
@@ -150,15 +162,20 @@ async function runSize(width, height) {
       });
       if (MUTATE) {
         const [mod, from, to] = MUTATIONS[MUTATE];
+        const pairs = Array.isArray(from) ? from : [[from, to]];
         await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/multi/' + mod + '*', requestStage: 'Response' }] });
         cdp.on(async (m) => {
           if (m.method !== 'Fetch.requestPaused') return;
           const body = await cdp.send('Fetch.getResponseBody', { requestId: m.params.requestId });
           const text = body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body;
-          console.log(text.includes(from) ? 'MUTATION applied to ' + mod : 'MUTATION TEXT NOT FOUND in ' + mod);
+          let patched = text;
+          for (const [a, b] of pairs) {
+            console.log(patched.includes(a) ? 'MUTATION applied to ' + mod : 'MUTATION TEXT NOT FOUND in ' + mod);
+            patched = patched.replace(a, b);
+          }
           await cdp.send('Fetch.fulfillRequest', { requestId: m.params.requestId, responseCode: 200,
             responseHeaders: m.params.responseHeaders.filter((h) => !/content-length|etag/i.test(h.name)),
-            body: Buffer.from(text.replace(from, to), 'utf8').toString('base64') });
+            body: Buffer.from(patched, 'utf8').toString('base64') });
         });
         console.log(`MUTATION ${MUTATE} active`);
       }
@@ -249,6 +266,44 @@ async function runSize(width, height) {
         return { hidden: b.hidden, disabled: b.disabled, pressed: b.getAttribute('aria-pressed'), title: b.title, ...d.contours,
           camera: { position: d.camera.position, target: d.camera.target }, selected: s.selectedId(), areaId: st.areaId,
           drafts: s.draftOf(st.areaId).join(','), meshes: (d.meshes || []).map((m) => m.name).filter((n) => /terrain/.test(n)) };`);
+      // The contour layer as drawn right now (live scene objects, not build-time counts): drawable line meshes, drawn
+      // textured label sprites and their measured screen rectangles.
+      const liveLayer = () => js('return d.contours.live;');
+      const layerDrawn = (lv) => Boolean(lv && lv.inScene && lv.drawableLines >= 2 && lv.drawableTriangles > 200 && lv.drawnLabels >= 1 &&
+        lv.lines.length >= 2 && lv.labels.length >= 1 && lv.labels.every((l) => l.textured));
+      const layerSummary = (lv) => lv && { inScene: lv.inScene, lines: lv.lines.length, drawableLines: lv.drawableLines, triangles: lv.drawableTriangles,
+        labels: lv.labels.length, drawnLabels: lv.drawnLabels };
+      // Rendered pixels: the canvas with Contours OFF then ON, each read straight after its synchronous redraw (the renderer
+      // keeps its drawing buffer). Leaves Contours ON. changed = pixels that differ clearly between the two frames.
+      const pixelDiff = () => js(`const canvas = document.querySelector('#view25d-host canvas'); const btn = document.getElementById('view25d-contours');
+        const grab = () => { const c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height; const x = c.getContext('2d');
+          x.drawImage(canvas, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; };
+        if (btn.getAttribute('aria-pressed') !== 'true') return { error: 'contours not on' };
+        btn.click(); const off = grab(); btn.click(); const on = grab();
+        let changed = 0, lit = 0;
+        for (let i = 0; i < on.length; i += 4) {
+          if (Math.abs(on[i] - off[i]) + Math.abs(on[i + 1] - off[i + 1]) + Math.abs(on[i + 2] - off[i + 2]) > 30) changed++;
+          if (on[i] + on[i + 1] + on[i + 2] > 0) lit++;
+        }
+        return { changed, lit, total: on.length / 4, pressed: btn.getAttribute('aria-pressed') };`);
+      const pixelsShowContours = (px) => Boolean(px && !px.error && px.pressed === 'true' && px.lit > px.total * 0.5 && px.changed >= 200);
+      // Screen layout of the drawn contour labels against each other and the badges shown this frame (rack distance ruler,
+      // tree marks): every overlap of real rectangles, and the labels that collision placement hid.
+      const labelLayout = () => js(`const lv = d.contours.live; const items = (d.overlay && d.overlay.items) || [];
+        const badges = items.filter((it) => it.visible && it.rect).map((it) => ({ kind: it.kind, tile: it.tile, rect: it.rect }));
+        const over = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+        const labels = lv ? lv.labelRects : [];
+        const labelPairs = [], badgeHits = [];
+        for (let i = 0; i < labels.length; i++) {
+          for (let j = i + 1; j < labels.length; j++) if (over(labels[i].rect, labels[j].rect)) labelPairs.push([labels[i].text, labels[j].text]);
+          for (const b of badges) if (over(labels[i].rect, b.rect)) badgeHits.push([labels[i].text, b.tile]);
+        }
+        const [vw, vh] = lv ? lv.viewportPx : [0, 0];
+        const outside = labels.filter((l) => l.rect[0] < 0 || l.rect[1] < 0 || l.rect[2] > vw || l.rect[3] > vh).length;
+        const placement = d.contours.labelPlacement;
+        return { drawn: labels.length, labelPairs, badgeHits, outside, badges: badges.length, rulers: badges.filter((b) => b.kind === 'ruler').length,
+          hiddenForOverlap: placement ? placement.overlap : null, shownTexts: labels.map((l) => l.text + '@' + l.rect.slice(0, 2).join(',')) };`);
+      const pose = async (x, y, z, opts) => { await js(`d.frameWorldPoint(${x}, ${y}, ${z}, ${JSON.stringify(opts)}); return true;`); await settle('camera pose'); };
 
       // ---- open the page --------------------------------------------------------------------------------------------------
       await seedTutorialOpeningNone(cdp);
@@ -296,16 +351,27 @@ async function runSize(width, height) {
       const savedTerrain = JSON.stringify(hilly.terrain);
       c = await contoursState();
       check(c.available && c.drawnInScene === true && c.hidden === false && c.disabled === false && c.pressed === 'true', 'hilly: contours drawn and the Contours button is on', c);
+      const liveAngled = await liveLayer();
+      check(layerDrawn(liveAngled), 'hilly: live line meshes with drawable geometry and textured label sprites are drawn (angled)', layerSummary(liveAngled));
+      const pxAngled = await pixelDiff();
+      check(pixelsShowContours(pxAngled), 'hilly: the rendered frame changes where contours are drawn (angled, Contours OFF vs ON)', pxAngled);
       const ct = c.terrain && c.terrain.contours;
       check(ct && ct.minorLines + ct.majorLines > 0 && ct.labels.length > 0 && ct.contourIntervalM === hilly.terrain.contourIntervalM, 'hilly: engine contour lines and labels are drawn', ct && { minor: ct.minorLines, major: ct.majorLines, labels: ct.labels.length });
       check(ct && ct.labels.every((l) => hilly.terrain.labels.some((e) => e.text === l.text && e.xm === l.xM && e.zm === l.zM)), 'hilly: every drawn label is an engine label at its engine position');
-      check(c.terrain && c.terrain.stemBaseChecked > 0 && c.terrain.stemBaseMaxGapM <= 0.005, 'hilly: every trunk stands on the drawn ground (worst gap <= 5 mm)', c.terrain && { gap: c.terrain.stemBaseMaxGapM, n: c.terrain.stemBaseChecked });
-      const seat = await js(`const relief = (d.ground && d.ground.areas || []).filter((a) => a.relief);
-        return { relief: relief.length, worst: Math.max(0, ...relief.map((a) => a.stemBaseMaxOffsetM || 0)) };`);
-      check(seat.worst <= 1e-6, 'hilly: relief-skin racks pass through the engine height at every stem', seat);
-      const engineMatch = await js(`const area = st.view.areas.find((a) => a.areaId === st.areaId);
-        return { varied: new Set(area.trees.map((t) => Math.round(t.elevationM))).size };`);
-      check(engineMatch.varied > 2, 'hilly: trees stand at varied engine heights', engineMatch);
+      check(c.terrain && c.terrain.stemBaseChecked > 0 && c.terrain.stemBaseMaxGapM <= 0.005, 'hilly: build-time trunk seating report (worst gap <= 5 mm)', c.terrain && { gap: c.terrain.stemBaseMaxGapM, n: c.terrain.stemBaseChecked });
+      // Live seating: drawn trunk instances against the drawn floor straight below them, and against the engine height of
+      // the tree they draw. Precomputed reports above cannot see a floor that is drawn somewhere else.
+      const seat = await js(`const probe = d.probeTerrainSeating(160); if (!probe) return null;
+        const engine = new Map(st.view.areas.flatMap((a) => a.trees.map((t) => [t.treeId, t.elevationM || 0])));
+        const ss = probe.samples.filter((x) => engine.has(x.treeId));
+        const gaps = ss.map((x) => x.groundY === null ? Infinity : Math.abs(x.baseY - x.groundY));
+        const engineGaps = ss.map((x) => Math.abs(x.baseY - engine.get(x.treeId)));
+        return { floors: probe.floors, trunks: probe.trunks, checked: ss.length, noFloor: ss.filter((x) => x.groundY === null).length,
+          worstFloorGapM: Number(Math.max(0, ...gaps).toFixed(4)), worstEngineGapM: Number(Math.max(0, ...engineGaps).toFixed(4)),
+          drawnHeights: new Set(ss.map((x) => Math.round(x.groundY))).size };`);
+      check(seat && seat.floors > 0 && seat.checked >= 50 && seat.noFloor === 0 && seat.worstFloorGapM <= 0.005, 'hilly: live trunks stand on the drawn floor below them (worst gap <= 5 mm)', seat);
+      check(seat && seat.checked >= 50 && seat.worstEngineGapM <= 0.005, 'hilly: live trunks are drawn at their engine heights (worst gap <= 5 mm)', seat);
+      check(seat && seat.drawnHeights > 2, 'hilly: the drawn floor under the trees has real relief (varied heights)', seat);
       check(errors.length === 0, 'hilly: zero console, WebGL, CSP and HTTP errors', errors.slice(0, 5));
       if (width === 1920) {
         // The default look (dense young crowns hide most of the ground and its contours), then the same view with the existing
@@ -358,14 +424,16 @@ async function runSize(width, height) {
       await click('#view25d-contours');
       await sleep(300);
       const off = await contoursState();
-      check(off.drawnInScene === false && off.groupVisible === false && off.pressed === 'false' && off.shown === false, 'toggle: Contours OFF hides the lines', off);
+      check(off.drawnInScene === false && off.groupVisible === false && off.pressed === 'false' && off.shown === false &&
+        off.live && off.live.drawableLines === 0 && off.live.drawnLabels === 0, 'toggle: Contours OFF hides the lines and labels', { ...off, live: layerSummary(off.live) });
       check(JSON.stringify(off.camera) === JSON.stringify(before.camera), 'toggle: the camera does not move', { before: before.camera, after: off.camera });
       check(off.selected === before.selected && off.selected === (target && target.treeId) && off.drafts === before.drafts && off.areaId === before.areaId, 'toggle: selection, rack and drafts are kept', { before: before.selected, after: off.selected });
       if (width === 1280) await shot('contours-toggled-off');
       await click('#view25d-contours');
       await sleep(300);
       const on = await contoursState();
-      check(on.drawnInScene === true && on.pressed === 'true' && JSON.stringify(on.camera) === JSON.stringify(before.camera) && on.selected === before.selected, 'toggle: Contours ON shows them again, camera and selection unchanged', on);
+      check(on.drawnInScene === true && layerDrawn(on.live) && on.pressed === 'true' && JSON.stringify(on.camera) === JSON.stringify(before.camera) && on.selected === before.selected,
+        'toggle: Contours ON shows live lines and labels again, camera and selection unchanged', { ...on, live: layerSummary(on.live) });
 
       // Overhead snap of the whole stand (no tree selected), with the existing "Reduce crown opacity" aid so the ground under
       // the canopy shows: crisp contours and labels seen from straight above.
@@ -374,17 +442,61 @@ async function runSize(width, height) {
       await click('#view25d-crown-opacity');
       await click('#view25d-overhead');
       await settle('overhead snap');
-      const over = await js(`const c = d.contours; const labels = (c.terrain.contours ? c.terrain.contours.labels : []);
-        const canvas = document.querySelector('#view25d-host canvas').getBoundingClientRect();
-        const onScreen = labels.filter((l) => { const p = d.projectWorldToClient(l.xM, l.groundY, l.zM); return p && p.clientX >= canvas.left && p.clientX <= canvas.right && p.clientY >= canvas.top && p.clientY <= canvas.bottom; });
-        return { visible: c.drawnInScene, labels: labels.length, onScreen: onScreen.length, labelHeightM: c.labelHeightM,
+      const over = await js(`const c = d.contours;
+        return { visible: c.drawnInScene, live: c.live, labelHeightM: c.labelHeightM,
           pressed: document.getElementById('view25d-overhead').getAttribute('aria-pressed') };`);
-      check(over.visible && over.pressed === 'true' && over.onScreen > 0, 'overhead: contours and at least one label are on screen', over);
+      check(over.visible && over.pressed === 'true' && layerDrawn(over.live), 'overhead: live lines and at least one drawn label are on screen', { ...over, live: layerSummary(over.live) });
+      const pxOver = await pixelDiff();
+      check(pixelsShowContours(pxOver), 'overhead: the rendered frame changes where contours are drawn (Contours OFF vs ON)', pxOver);
+      const overLayout = await labelLayout();
+      check(overLayout.drawn >= 1 && overLayout.labelPairs.length === 0 && overLayout.badgeHits.length === 0 && overLayout.outside === 0,
+        'labels: overhead framing shows labels with no overlap between labels or with badges', overLayout);
       check(over.labelHeightM > 0.3 && over.labelHeightM < 20, 'overhead: labels are sized for the screen (world height from the zoom)', over);
       if (width === 1920) await shot('overhead-contours-on');
       await click('#view25d-overhead');
-      await click('#view25d-crown-opacity');
       await settle('back from overhead');
+
+      // ---- Label layout (review B1): real label rectangles never overlap each other or the badges shown with them ---------
+      // Crowns stay see-through (as the review did). Ordinary framing of the active rack, then the review's zoomed-out low
+      // orbits around (30, 6, 40), a steady small orbit (no flicker), the labels coming back, and Contours OFF staying off.
+      const ordinary = { polarDeg: 55, azimuthDeg: 22, zoom: 1.1 };
+      const layoutOk = (lay) => lay.labelPairs.length === 0 && lay.badgeHits.length === 0 && lay.outside === 0;
+      await pose(lowView.cx, lowView.y, lowView.cz, ordinary);
+      const baseLayout = await labelLayout();
+      check(baseLayout.drawn >= 1 && layoutOk(baseLayout), 'labels: ordinary angled framing shows labels with no overlap between labels or with badges', baseLayout);
+      let hiddenSeen = 0;
+      for (const [name, o] of [['low orbit, azimuth 180', { polarDeg: 76, azimuthDeg: 180, zoom: 0.45 }], ['low orbit, azimuth 112', { polarDeg: 76, azimuthDeg: 112, zoom: 0.45 }],
+        ['polar 55, azimuth 22', { polarDeg: 55, azimuthDeg: 22, zoom: 0.45 }], ['overhead', { polarDeg: 5, azimuthDeg: 0, zoom: 0.45 }]]) {
+        await pose(30, 6, 40, o);
+        const lay = await labelLayout();
+        hiddenSeen += lay.hiddenForOverlap || 0;
+        if (o.azimuthDeg === 180) await shot('labels-zoomed-out-low');
+        check(layoutOk(lay), `labels: no overlap between labels or with badges, fully zoomed out (${name})`, lay);
+      }
+      check(hiddenSeen > 0, 'labels: labels that would collide are hidden when zoomed out', { hiddenSeen });
+      // A slow orbit of 8 one-degree steps: no label switches on and off repeatedly.
+      const states = [];
+      for (let a = 176; a <= 184; a += 1) {
+        await js(`d.frameWorldPoint(30, 6, 40, { polarDeg: 76, azimuthDeg: ${a}, zoom: 0.45 }); return true;`);
+        await sleep(120);
+        states.push(await js('return d.contours.live.labels.map((l) => l.drawn);'));
+      }
+      const flips = states[0].map((_, i) => states.reduce((n, st, k) => n + (k > 0 && st[i] !== states[k - 1][i] ? 1 : 0), 0));
+      check(states.every((st) => st.length === states[0].length) && Math.max(0, ...flips) <= 1, 'labels: a slow orbit does not make labels flicker (each changes at most once)', { flips });
+      await pose(lowView.cx, lowView.y, lowView.cz, ordinary);
+      const backLayout = await labelLayout();
+      check(backLayout.drawn === baseLayout.drawn && layoutOk(backLayout), 'labels: hidden labels return at ordinary framing', { before: baseLayout.drawn, after: backLayout.drawn });
+      await click('#view25d-contours');
+      await pose(30, 6, 40, { polarDeg: 55, azimuthDeg: 22, zoom: 0.45 });
+      await pose(lowView.cx, lowView.y, lowView.cz, ordinary);
+      const offLive = await liveLayer();
+      check(offLive && offLive.drawnLabels === 0 && offLive.drawableLines === 0, 'labels: with Contours OFF no label or line returns as the camera moves', layerSummary(offLive));
+      await click('#view25d-contours');
+      await settle('contours on again');
+      const onLayout = await labelLayout();
+      check(onLayout.drawn === baseLayout.drawn && layoutOk(onLayout), 'labels: Contours ON again shows the same labels, still clear', { before: baseLayout.drawn, after: onLayout.drawn });
+      await click('#view25d-crown-opacity');
+      await settle('crowns opaque');
 
       // Crop toggle on the selected tree, then Work Plan Mark / Approve / Execute on another exact tree.
       const cropTree = await clickTree('t.isLiving && !t.cropTree && !t.habitatTree && t.heightM > 6');
@@ -402,6 +514,18 @@ async function runSize(width, height) {
         await waitFor('return !st.busy && st.view.pending.length > 0;', 'pending felling order', 20000);
         const pending = await js('return JSON.stringify(st.view.pending);');
         check(pending.includes(fellTree.treeId), 'work: Mark puts exactly the clicked tree in the Work Plan', fellTree.treeId);
+        // Contours OFF and ON while the Work Plan holds an unapproved, non-empty draft: the draft is exactly as it was.
+        const planOf = () => js("return JSON.stringify({ pending: st.view.pending, approved: st.view.approved, revision: st.view.planStateRevision, drafts: s.draftOf(st.areaId), selected: s.selectedId() });");
+        const planBefore = await planOf();
+        await click('#view25d-contours');
+        await sleep(300);
+        await click('#view25d-contours');
+        await sleep(300);
+        await idle('after contours toggle with a draft');
+        const planAfter = await planOf();
+        const pressedAfter = await evaluate("document.getElementById('view25d-contours').getAttribute('aria-pressed')");
+        check(JSON.parse(planBefore).pending.length > 0 && JSON.parse(planBefore).approved === null && planAfter === planBefore && pressedAfter === 'true',
+          'toggle: Contours OFF and ON with an unapproved Work Plan draft leaves the draft unchanged', { same: planAfter === planBefore, pending: JSON.parse(planBefore).pending.length });
         await click('#workplan-open');
         await waitFor("const b = document.getElementById('approve'); return b && !b.hidden && !b.disabled;", 'Approve button', 15000);
         await click('#approve');

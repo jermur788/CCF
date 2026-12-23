@@ -1380,6 +1380,86 @@ export function createView25dRenderer() {
     btn.title = available ? (contoursShown ? 'Hide the ground contour lines' : 'Show the ground contour lines') : TERRAIN_CONTOURS_FLAT_TITLE;
   }
 
+  // ---- Custom woodland terrain: live read-only probes for the tests (they read the scene as drawn, never change it) -------
+  // True only when the object and every parent are visible and the chain reaches the live scene.
+  function drawnInLiveScene(object) {
+    for (let o = object; o && scene; o = o.parent) { if (!o.visible) return false; if (o === scene) return true; }
+    return false;
+  }
+  const probeFrustum = new Frustum();
+  const probeMatrix = new Matrix4();
+  // What the contour layer really holds right now: its line meshes (drawable triangles, material opacity, drawn, inside
+  // the camera's view) and its label sprites (text, a non-empty texture, drawn, and the screen rectangle the label
+  // placement gave it). Counts precomputed at build time are not used here.
+  function liveContours() {
+    const group = currentBuild && currentBuild.terrainContours;
+    if (!group || !camera) return null;
+    camera.updateMatrixWorld();
+    probeMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    probeFrustum.setFromProjectionMatrix(probeMatrix);
+    const lines = [], labels = [];
+    // Each label's on-screen rectangle measured here from the live sprite (projected anchor, world scale times pixels per
+    // metre; the sprite stands on its point), independent of what the label placement recorded.
+    const { w: vw, h: vh } = containerSize();
+    const pxPerM = vh / Math.max((camera.top - camera.bottom) / Math.max(camera.zoom, 1e-4), 1e-4);
+    const anchor = new Vector3();
+    group.traverse((o) => {
+      if (o.isSprite) {
+        const img = o.material && o.material.map ? o.material.map.image : null;
+        o.getWorldPosition(anchor).project(camera);
+        const sx = (anchor.x + 1) * 0.5 * vw, sy = (1 - anchor.y) * 0.5 * vh;
+        const wPx = o.scale.x * pxPerM, hPx = o.scale.y * pxPerM;
+        const rect = [sx - wPx * o.center.x, sy - hPx * (1 - o.center.y), sx + wPx * (1 - o.center.x), sy + hPx * o.center.y].map((v) => Number(v.toFixed(1)));
+        labels.push({ text: o.userData.text, drawn: drawnInLiveScene(o), textured: Boolean(img && img.width > 0 && img.height > 0),
+          opacity: o.material ? o.material.opacity : 0, inView: probeFrustum.intersectsSprite(o), rect, placedRect: o.userData.screenRect || null });
+      } else if (o.isMesh) {
+        const g = o.geometry;
+        const vertices = g && g.attributes && g.attributes.position ? g.attributes.position.count : 0;
+        const indexed = g && g.index ? g.index.count : vertices;
+        const range = g ? Math.min(indexed, g.drawRange.count) : 0;
+        lines.push({ name: o.name, triangles: Math.floor(range / 3), vertices, drawn: drawnInLiveScene(o),
+          opacity: o.material ? o.material.opacity : 0, materialVisible: Boolean(o.material && o.material.visible),
+          inView: Boolean(g) && vertices > 0 && probeFrustum.intersectsObject(o) });
+      }
+    });
+    const drawableLines = lines.filter((l) => l.drawn && l.materialVisible && l.opacity > 0 && l.triangles > 0 && l.inView);
+    const drawnLabels = labels.filter((l) => l.drawn && l.textured && l.opacity > 0 && l.inView);
+    return { inScene: drawnInLiveScene(group), viewportPx: [vw, vh], lines, labels, drawableLines: drawableLines.length,
+      drawableTriangles: drawableLines.reduce((n, l) => n + l.triangles, 0), drawnLabels: drawnLabels.length,
+      labelRects: drawnLabels.map((l) => ({ text: l.text, rect: l.rect })) };
+  }
+  // Trunk seating as drawn: for up to `limit` live trunk instances (asset tree batches with a pick lookup), the base the
+  // instance is drawn at and the drawn floor straight below it (a vertical ray against the visible ground and relief-skin
+  // meshes in the scene). Returns { floors, trunks, samples: [{ treeId, xM, zM, baseY, groundY }] }.
+  function probeTerrainSeating(limit) {
+    if (!scene || !currentBuild) return null;
+    const floors = [], trunks = [];
+    scene.traverse((o) => {
+      if (!o.isMesh || !drawnInLiveScene(o)) return;
+      const u = o.userData || {};
+      if ((u.hitKind === 'ground' && !o.isInstancedMesh) || u.role === 'ground-relief') floors.push(o);
+      else if (o.isInstancedMesh && u.node === 'Trunk' && Array.isArray(u.lookup) && o.count > 0) trunks.push(o);
+    });
+    const all = [];
+    for (const mesh of trunks) for (let i = 0; i < mesh.count; i++) if (mesh.userData.lookup[i]) all.push([mesh, i]);
+    const n = Math.max(1, Math.min(all.length, Number.isFinite(limit) ? limit : 120));
+    const ray = new Raycaster();
+    const down = new Vector3(0, -1, 0), from = new Vector3(), base = new Vector3();
+    const m = new Matrix4();
+    const samples = [];
+    for (let k = 0; k < n && all.length > 0; k++) {
+      const [mesh, i] = all[Math.floor((k * all.length) / n)];
+      m.fromArray(mesh.instanceMatrix.array, i * 16).premultiply(mesh.matrixWorld);
+      base.setFromMatrixPosition(m);
+      from.set(base.x, base.y + 200, base.z);
+      ray.set(from, down);
+      const hit = ray.intersectObjects(floors, false)[0];
+      const pick = mesh.userData.lookup[i];
+      samples.push({ treeId: pick.treeId, xM: pick.xM, zM: pick.zM, baseY: Number(base.y.toFixed(4)), groundY: hit ? Number(hit.point.y.toFixed(4)) : null });
+    }
+    return { floors: floors.length, trunks: all.length, samples };
+  }
+
   function setContoursShown(shown) {
     if (!currentBuild || !currentBuild.terrainContours) { applyContours(); return false; }
     contoursShown = Boolean(shown);
@@ -3291,6 +3371,9 @@ export function createView25dRenderer() {
         pickOccluded: terrainPickInfo.occluded,
         labelHeightM: currentBuild && currentBuild.terrainLabelHeightM ? currentBuild.terrainLabelHeightM() : null,
         groupVisible: currentBuild && currentBuild.terrainContours ? currentBuild.terrainContours.visible : null,
+        // The layer as drawn now (see liveContours), and the last screen-space label placement.
+        live: liveContours(),
+        labelPlacement: currentBuild && currentBuild.terrainLabelPlacement ? currentBuild.terrainLabelPlacement() : null,
         // True only when the contour group and every parent are visible and the chain reaches the live scene.
         drawnInScene: (() => {
           const group = currentBuild && currentBuild.terrainContours;
@@ -3382,6 +3465,8 @@ export function createView25dRenderer() {
           dims: { ...r.dims },
         }));
       },
+      // Test hook (read-only): drawn trunk bases against the drawn floor below them (see probeTerrainSeating).
+      probeTerrainSeating(limit) { return probeTerrainSeating(limit); },
       // Test/screenshot hook: aim the camera at an authoritative world point (xM, elevation, zM).
       frameWorldPoint(xM, yM, zM, opts) {
         if (!camera || !controls) return null;

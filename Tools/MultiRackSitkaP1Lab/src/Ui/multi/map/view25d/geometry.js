@@ -9259,6 +9259,8 @@ export function buildStandScene(frame, primitives) {
     terrainContours: terrainContours ? terrainContours.group : null,
     // Current world height of the contour labels (set from the view's pixels per metre on every camera change), or null.
     terrainLabelHeightM: () => (terrainContours ? terrainContours.labelHeightM() : null),
+    // Last screen-space label placement ({ total, shown, overlap, offscreen, blockers }), or null.
+    terrainLabelPlacement: () => (terrainContours ? terrainContours.labelPlacement() : null),
     terrain: Object.freeze({ ...terrainDiag, contours: terrainContours ? terrainContours.diagnostics : null }),
     // MG diagnostics (read-only copies of what was drawn and from which authoritative record).
     management: mg,
@@ -9269,8 +9271,17 @@ export function buildStandScene(frame, primitives) {
     // MG-01/05/07 symbol placement for the current camera (CPU pass; writes per-instance pixel offsets only).
     placeOverlay(view) {
       if (competitorBadges) competitorBadges.place(view);
-      if (terrainContours && view && Number.isFinite(view.pxPerM)) terrainContours.setLabelPxPerM(view.pxPerM);
-      return billboardLayer ? billboardLayer.place(view) : null;
+      const placed = billboardLayer ? billboardLayer.place(view) : null;
+      if (terrainContours && view && Number.isFinite(view.pxPerM)) {
+        // Contour labels are sized for this zoom, then kept clear of each other and of every badge shown this frame (the
+        // rack distance ruler included), which always win.
+        terrainContours.setLabelPxPerM(view.pxPerM);
+        const badges = placed && Array.isArray(placed.items)
+          ? placed.items.filter((it) => it.visible && it.rect).map((it) => ({ l: it.rect[0], t: it.rect[1], r: it.rect[2], b: it.rect[3] }))
+          : [];
+        terrainContours.placeLabels(view, badges);
+      }
+      return placed;
     },
     // Ranked competitor badges of the current selection (read-only; null when no report targets the selected tree).
     competitorBadges: competitorBadges ? Object.freeze({ stats: () => competitorBadges.stats(), get disposed() { return competitorBadges.disposed; } }) : null,
