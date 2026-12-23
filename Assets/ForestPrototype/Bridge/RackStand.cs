@@ -627,6 +627,6 @@ internal sealed class RackStand
             detail, tree?.assessment, Label(tree?.mark), Time.unscaledTime < until ? message : null, session.CanMark ? spray : null,
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
             session.Progress, maps.Get(session.Rack).Counts, maps.Get(displayed),
-            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, inspected, strokes, aimed, guide));
+            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, inspected, strokes, aimed, guide, session.Rivals));
     }
 }

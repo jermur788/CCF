@@ -20,8 +20,21 @@ internal readonly struct TabletDock
 // The hero tablet in front of the camera, with the live panel on its TabletScreen
 // part. No physics layer or collider is needed. A pointer is read from the actual
 // plane of the glass.
+//
+// The tablet hangs from an empty pivot named TabletHandAnchor, a child of the camera, so a
+// hand model can be added later without touching this placement code. Its axes:
+//   origin  the centre of the case;
+//   +X      along the case's long edge, to the player's right when held straight;
+//   +Y      along the short edge, towards the top of the case;
+//   +Z      out of the back of the case, away from the player (the glass faces -Z);
+//   scale   uniform; at 1 the case is its delivered size, 0.27 m x 0.185 m. The anchor's
+//           scale shrinks it to fit the chosen hold, so a hand modelled at real size beside a
+//           0.27 m case and parented here stays in proportion.
+// The upright hold turns the anchor a quarter turn about +Z. The tablet model sits at the
+// anchor with an identity local pose.
 internal sealed class RackTabletBody
 {
+    internal const string AnchorName = "TabletHandAnchor";
     // The delivered case and its 16:10 glass, in metres.
     internal static readonly Vector2 Case = new(.27f, .185f), Glass = new(.216f, .135f);
     const float GlassDepth = .0062f;  // The glass sits this far in front of the case centre.
@@ -30,6 +43,7 @@ internal sealed class RackTabletBody
     static readonly int Turned = Shader.PropertyToID("_Turned");
 
     readonly Camera eye = Camera.main;
+    readonly GameObject anchor = new(AnchorName);
     readonly GameObject body;
     readonly Material display;
     readonly PanelSettings panel = ScriptableObject.CreateInstance<PanelSettings>();
@@ -42,8 +56,11 @@ internal sealed class RackTabletBody
 
     public RackTabletBody()
     {
-        body = Object.Instantiate(Resources.Load<GameObject>("HeroTools/FieldTablet"), eye.transform, false);
+        anchor.transform.SetParent(eye.transform, false);
+        body = Object.Instantiate(Resources.Load<GameObject>("HeroTools/FieldTablet"), anchor.transform, false);
         body.name = "Field tablet";
+        body.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+        body.transform.localScale = Vector3.one;
         var glass = body.transform.Find("TabletScreen").GetComponent<MeshRenderer>();
         display = new Material(glass.sharedMaterial);
         glass.sharedMaterial = display;
@@ -61,7 +78,7 @@ internal sealed class RackTabletBody
 
     public void Hide()
     {
-        body.SetActive(false);
+        anchor.SetActive(false);
         Root.style.display = DisplayStyle.None;
         rise = 0;
     }
@@ -69,7 +86,7 @@ internal sealed class RackTabletBody
     public void Present(TabletHold hold, bool expanded)
     {
         bool portrait = hold == TabletHold.Portrait;
-        body.SetActive(true);
+        anchor.SetActive(true);
         Root.style.display = DisplayStyle.Flex;
         Root.EnableInClassList("portrait", portrait);
         rise = Mathf.MoveTowards(rise, 1, Time.unscaledDeltaTime * 4);
@@ -89,9 +106,9 @@ internal sealed class RackTabletBody
         float scale = Mathf.Min(across.magnitude / size.x,
             viewHeight * (1 - Mathf.Abs(dock.DepthOffset)) * dock.Height / size.y);
         var middle = left + across.normalized * (scale * size.x / 2);
-        body.transform.SetPositionAndRotation(middle - up * (lift * viewHeight),
+        anchor.transform.SetPositionAndRotation(middle - up * (lift * viewHeight),
             Quaternion.LookRotation(Vector3.Cross(across, up), up) * Quaternion.Euler(0, 0, portrait ? 90 : 0));
-        body.transform.localScale = Vector3.one * scale;
+        anchor.transform.localScale = Vector3.one * scale;
         Resize(portrait, Glass.x * scale / viewHeight * Screen.height);
     }
 
@@ -124,14 +141,15 @@ internal sealed class RackTabletBody
         panel.targetTexture = screen;
         display.mainTexture = screen;
         display.SetFloat(Turned, portrait ? 1 : 0);
-        if (old) Object.Destroy(old);
+        // Edit mode (the anchor test) cannot use Destroy.
+        if (old) { if (Application.isPlaying) Object.Destroy(old); else Object.DestroyImmediate(old); }
     }
 
     public void Dispose()
     {
         // The camera and its children may already be gone at HUD detach.
         Object.Destroy(surface);
-        Object.Destroy(body);
+        Object.Destroy(anchor);
         Object.Destroy(panel);
         Object.Destroy(screen);
         Object.Destroy(display);

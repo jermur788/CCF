@@ -132,6 +132,9 @@
 .tablet-action { font-size: 27px; background-color: #f7d983; color: #132b22; padding: 8px 14px; border-radius: 7px; -unity-font-style: bold; }
 .tablet-plot { flex-grow: 1; margin: 8px 0; background-color: #091f19; overflow: hidden; }
 .tablet-caption { font-size: 27px; }
+.tablet-zoom { width: 52px; -unity-text-align: middle-center; padding: 4px 0; }
+.tablet-help { font-size: 20px; color: #f7d983; white-space: normal; }
+.portrait .tablet-help { font-size: 17px; }
 .tablet-card { width: 314px; padding: 14px; background-color: #19382e; justify-content: center; }
 .tablet-facts { white-space: normal; font-size: 28px; margin: 10px 0; }
 .tablet-card .tablet-title { margin-top: 10px; }

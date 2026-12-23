@@ -5,7 +5,7 @@ using UnityEngine;
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Assembly-CSharp-Editor")]
 #endif
 
-internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Previous, Next, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, TreeTips }
+internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Previous, Next, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, TreeTips, TabletUsed }
 internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, Inspect }
 
 internal enum FootHud { FieldFrame, MinimalSight, Hidden }
@@ -19,6 +19,9 @@ internal sealed class RackDisplay
     public bool Raised { get; private set; }
     public bool Collapsed { get; set; }
     public bool TreeTips { get; set; }
+    // Raised tablet only: true while Tab has locked the cursor so WASD walks; false while the
+    // cursor is free to use the map (WASD and the arrow keys pan it).
+    public bool TabletWalk { get; set; }
     public bool ShowReticle(bool free) => !Raised && !free;
     readonly bool[] expanded = { true, true, true, false };
     public bool Expanded => expanded[(int)Hold];
@@ -27,7 +30,11 @@ internal sealed class RackDisplay
         if (Raised) expanded[(int)Hold] = !Expanded;
     }
 
-    public void Toggle() => Raised = !Raised;
+    public void Toggle()
+    {
+        Raised = !Raised;
+        TabletWalk = false;
+    }
     public void CycleHud() => Hud = (FootHud)(((int)Hud + 1) % 3);
     public void CycleHold() => Hold = (TabletHold)(((int)Hold + 1) % 4);
 }
@@ -122,13 +129,22 @@ internal static class RackKeys
     // The note is on screen only on foot, during a lesson, and never over an inspection.
     public static bool NoteOpen(RackDisplay display, bool teaching, bool inspecting) =>
         display.TreeTips && teaching && !display.Raised && !inspecting;
+
+    // Tab with the tablet raised swaps between using the map (cursor free) and walking (cursor locked).
+    public static void ToggleTabletWalk(RackDisplay display)
+    {
+        if (display.Raised) display.TabletWalk = !display.TabletWalk;
+    }
+
+    public static bool TabletWalks(RackDisplay display) => display.Raised && display.TabletWalk;
+    public static bool TabletPans(RackDisplay display) => display.Raised && !display.TabletWalk;
 }
 
 internal readonly struct RackHudState
 {
     public readonly FootHud Hud;
     public readonly TabletHold Hold;
-    public readonly bool Raised, Expanded, Reticle, Collapsed, TreeTips;
+    public readonly bool Raised, Expanded, Reticle, Collapsed, TreeTips, TabletWalk;
     public readonly RackStep Step;
     public readonly string ReadOnlyReason, Eligibility, Inspection;
     public readonly System.Collections.Generic.IReadOnlyList<RackMapSummary> Summaries;
@@ -143,6 +159,8 @@ internal readonly struct RackHudState
     public readonly int Strokes;
     public readonly Vector3 Aimed;
     public readonly RackGuide Guide;
+    // The engine's ranked rivals (rank 1 first) for each Crop Tree in the rack, for the tablet map.
+    public readonly System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<string>> Rivals;
 
     public RackHudState(int occupied, int available, int rackCount, bool marking, bool teaching, bool complete,
         bool free, bool inReach, bool sending, string name, string species, string details, string form,
@@ -150,9 +168,11 @@ internal readonly struct RackHudState
         RackCounts progress, RackCounts draft, RackMapSummary map, Vector2 position, Vector2 heading,
         RackDisplay display, System.Collections.Generic.IReadOnlyList<RackMapSummary> summaries,
         RackStep step, bool replicate, string readOnlyReason, string eligibility, string inspection,
-        int strokes, Vector3 aimed, RackGuide guide = default)
+        int strokes, Vector3 aimed, RackGuide guide = default,
+        System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<string>> rivals = null)
     {
         Guide = guide;
+        Rivals = rivals;
         Strokes = strokes;
         Aimed = aimed;
         Step = step;
@@ -166,6 +186,7 @@ internal readonly struct RackHudState
         Hud = display.Hud;
         Hold = display.Hold;
         Raised = display.Raised;
+        TabletWalk = display.TabletWalk;
         Expanded = display.Expanded;
         Summaries = summaries;
         Occupied = occupied;

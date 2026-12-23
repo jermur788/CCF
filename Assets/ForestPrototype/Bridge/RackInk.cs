@@ -102,8 +102,45 @@ internal static class RackInk
             if (!string.IsNullOrEmpty(tree.Mark)) Symbol(p, Project(tree.Point), tree.Mark, size);
     }
 
+    // The floor ring patterns of RackRings, flat on a map: the same arcs, inner ring, dots and ticks,
+    // so a marker reads the same on the tablet as round the trunk. Each ring sits on a dark outline.
+    internal static void Ring(Painter2D p, Vector2 c, float r, RingKind kind, Color colour)
+    {
+        var shape = RackRings.Shape(kind);
+        float width = Mathf.Clamp(r * .16f, 2, 3.5f);
+        void Arc(float from, float to, float radius, Color ink, float w)
+        {
+            p.BeginPath();
+            // Painter2D measures angles clockwise from +x on screen; a whole turn is drawn as one arc.
+            p.Arc(c, radius, Angle.Turns(from), Angle.Turns(to));
+            p.lineWidth = w;
+            p.strokeColor = ink;
+            p.lineCap = LineCap.Butt;
+            p.Stroke();
+        }
+        void Pass(Color ink, float extra)
+        {
+            foreach (var (from, to) in shape.Arcs) Arc(from, to, r, ink, width + extra);
+            if (shape.InnerArcs != null) foreach (var (from, to) in shape.InnerArcs) Arc(from, to, r * .78f, ink, width + extra);
+            float dots = shape.Arcs.Length > 0 ? r + width * 1.8f : r;
+            for (int i = 0; i < shape.Dots; i++)
+            {
+                float a = i * 2 * Mathf.PI / shape.Dots;
+                Disc(p, c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * dots, width * .62f + extra / 2, ink);
+            }
+            for (int i = 0; i < shape.Ticks; i++)
+            {
+                float a = (.125f + (float)i / shape.Ticks) * 2 * Mathf.PI;
+                var dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                Stroke(p, ink, width + extra, c + dir * (r - width * 1.6f), c + dir * (r + width * 2.2f));
+            }
+        }
+        Pass(new Color(.05f, .07f, .06f, .85f), 2.2f);
+        Pass(colour, 0);
+    }
+
     // Spruce has radiating points, oak a lobed edge and beech a rounded canopy.
-    static void Crown(Painter2D p, Vector2 c, float radius, string species)
+    internal static void Crown(Painter2D p, Vector2 c, float radius, string species)
     {
         bool spruce = species == "sitka-spruce";
         bool oak = species == "sessile-oak";

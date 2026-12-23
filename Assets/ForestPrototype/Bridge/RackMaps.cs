@@ -18,9 +18,10 @@ internal readonly struct RackCrown
 {
     public readonly string Id, Species, Mark;
     public readonly Vector2 Point;
-    public readonly float Radius;
-    public RackCrown(string id, string species, string mark, Vector2 point, float radius) =>
-        (Id, Species, Mark, Point, Radius) = (id, species, mark, point, radius);
+    // Crown radius in metres, and stem diameter at breast height in cm (0 when a summary omits it).
+    public readonly float Radius, Dbh;
+    public RackCrown(string id, string species, string mark, Vector2 point, float radius, float dbh = 0) =>
+        (Id, Species, Mark, Point, Radius, Dbh) = (id, species, mark, point, radius, dbh);
 }
 
 internal sealed class RackMapSummary
@@ -65,7 +66,7 @@ internal sealed class RackMaps : IRackMapSummaryProvider
     {
         var old = maps[occupied];
         maps[occupied] = new RackMapSummary(occupied, old.Bounds, old.Crowns.Select(t =>
-            t.Id == id ? new RackCrown(t.Id, t.Species, mark, t.Point, t.Radius) : t));
+            t.Id == id ? new RackCrown(t.Id, t.Species, mark, t.Point, t.Radius, t.Dbh) : t));
         Publish();
     }
 
@@ -75,7 +76,8 @@ internal sealed class RackMaps : IRackMapSummaryProvider
     static RackCrown Crown(JToken tree) => new(RackStand.Text(tree, "treeId"), RackStand.Text(tree, "speciesId"),
         RackSession.Mark(tree), new Vector2(RackStand.Number(tree, "xM"), RackStand.Number(tree, "zM")),
         // Optional neighbouring summaries may omit dimensions.
-        tree["crownRadiusM"] == null ? 0 : RackStand.Number(tree, "crownRadiusM"));
+        tree["crownRadiusM"] == null ? 0 : RackStand.Number(tree, "crownRadiusM"),
+        tree["dbhCm"] == null ? 0 : RackStand.Number(tree, "dbhCm"));
 
     public RackMaps(JObject data)
     {

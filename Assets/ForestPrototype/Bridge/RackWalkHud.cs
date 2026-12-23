@@ -23,6 +23,7 @@ internal sealed class RackWalkHud : IRackHudView
     readonly Label sight, sightTool, sightKeys;
     readonly Button grip, size, hud;
     RackTablet tablet;
+    Label tabletHint;
     RackCanister canister;
     RackHudState state;
     string noteKey;
@@ -137,7 +138,7 @@ internal sealed class RackWalkHud : IRackHudView
         grip = Action(tabletBar, "", RackCommand.CycleHold, "tablet-switch");
         size = Action(tabletBar, "", RackCommand.ToggleSize, "tablet-size");
         hud = Action(tabletBar, "", RackCommand.CycleHud, "tablet-switch");
-        Text(tabletBar, "T  Lower  ·  WASD  Walk", "tablet-hint");
+        tabletHint = Text(tabletBar, "", "tablet-hint");
         Visible(tabletBar, false);
         root.RegisterCallback<DetachFromPanelEvent>(_ =>
         {
@@ -184,8 +185,14 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(tabletBar, s.Raised);
         if (s.Raised)
         {
-            tablet ??= new RackTablet();
+            if (tablet == null)
+            {
+                tablet = new RackTablet();
+                tablet.Used += () => Command?.Invoke(RackCommand.TabletUsed);
+            }
             tablet.Render(s);
+            tabletHint.text = s.TabletWalk ? "T  Lower  ·  Tab  Use the map  ·  WASD  Walk"
+                : "T  Lower  ·  Tab  Walk  ·  Wheel  Zoom  ·  Drag / WASD  Pan";
             grip.text = "G    " + (s.Hold switch {
                 TabletHold.Portrait => "Portrait 90°", TabletHold.Straight => "Straight on",
                 TabletHold.Towards => "Angled towards", _ => "Angled away"
@@ -294,7 +301,8 @@ internal sealed class RackWalkHud : IRackHudView
         }
         guideTitle.text = g.Title ?? "";
         guideCopy.text = g.Copy ?? "";
-        guideHint.text = s.Raised ? (s.Step == RackStep.TabletInspect ? "T   Lower the tablet" : "Read only   ·   WASD to walk") :
+        guideHint.text = s.Raised ? (s.Step == RackStep.TabletInspect ? "T   Lower the tablet" :
+                s.TabletWalk ? "Read only   ·   WASD to walk   ·   Tab for the map" : "Read only   ·   Tab to walk") :
             s.Free ? "Tab to resume looking" :
             s.Step is RackStep.Review or RackStep.Tablet ? "Draft only   ·   No trees cut" :
             s.Step is RackStep.Habitat or RackStep.HalfHabitat ? "Green rings suggest trees to check." :

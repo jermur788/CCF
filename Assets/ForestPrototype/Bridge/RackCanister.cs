@@ -5,8 +5,20 @@ using Object = UnityEngine.Object;
 // The marking can in the player's hand. A model fixed in front of the camera:
 // it has no collider, casts no shadow and never takes an aim. HeldTool.shader
 // draws it in front of any trunk the player walks up to.
+//
+// The can hangs from an empty pivot named SprayHandAnchor, a child of the camera, so a
+// hand model can be added later without touching this placement code. Its axes:
+//   origin  the can model's own origin; the spray hole is at Nozzle, (0, 0.13, 0.043) m from it;
+//   +Y      up the can, towards the nozzle;
+//   +Z      the way the spray hole faces (the nozzle is the can's furthest +Z point), aimed
+//           at the middle of the sight;
+//   +X      to the can's right, completing Unity's left-handed axes;
+//   scale   1: the can is modelled in metres, so a hand modelled at real size fits it.
+// The anchor carries the raise, the aim and the spray kick; the can sits at the anchor with an
+// identity local position and rotation (its own model scale is kept), and the paint mist stays at the nozzle.
 internal sealed class RackCanister
 {
+    internal const string AnchorName = "SprayHandAnchor";
     // The middle of the spray hole and the way it points, in the model's metres.
     internal static readonly Vector3 Nozzle = new(0, .1295f, .0426f);
     // Held at arm's length. The foot of the can stays below the picture or the
@@ -15,6 +27,7 @@ internal sealed class RackCanister
     const float SpraySeconds = .4f, RaiseSeconds = .18f;
 
     readonly Camera eye = Camera.main;
+    readonly GameObject anchor = new(AnchorName);
     readonly GameObject can;
     readonly MeshRenderer shell;
     readonly ParticleSystem mist;
@@ -35,8 +48,10 @@ internal sealed class RackCanister
 
     public RackCanister()
     {
-        can = Object.Instantiate(Resources.Load<GameObject>("HeroTools/SprayCanister"), eye.transform, false);
+        anchor.transform.SetParent(eye.transform, false);
+        can = Object.Instantiate(Resources.Load<GameObject>("HeroTools/SprayCanister"), anchor.transform, false);
         can.name = "Marking can";
+        can.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
         shell = can.GetComponentInChildren<MeshRenderer>();
         shell.shadowCastingMode = ShadowCastingMode.Off;
 
@@ -81,7 +96,7 @@ internal sealed class RackCanister
         renderer.velocityScale = .009f;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
         renderer.receiveShadows = false;
-        can.SetActive(false);
+        anchor.SetActive(false);
     }
 
     static Texture2D Puff()
@@ -119,7 +134,7 @@ internal sealed class RackCanister
             held = spray;
             raised = 0;
         }
-        can.SetActive(true);
+        anchor.SetActive(true);
         raised = Mathf.MoveTowards(raised, 1, Time.unscaledDeltaTime / RaiseSeconds);
         spraying = Mathf.MoveTowards(spraying, 0, Time.unscaledDeltaTime);
         float kick = spraying > 0 ? .006f * Mathf.Sin(Time.unscaledTime * 90) : 0;
@@ -128,7 +143,7 @@ internal sealed class RackCanister
             -.215f * view - .5f * view * Mathf.SmoothStep(1, 0, raised), Depth + kick);
         // Point the spray hole at the middle of the sight, a little way off.
         var look = Quaternion.LookRotation(new Vector3(0, .02f, 2.4f) - place) * Quaternion.Euler(0, 0, 5);
-        can.transform.SetLocalPositionAndRotation(place, look);
+        anchor.transform.SetLocalPositionAndRotation(place, look);
         if (spraying > 0) mist.transform.rotation = Quaternion.LookRotation(target - mist.transform.position);
     }
 
@@ -146,7 +161,7 @@ internal sealed class RackCanister
 
     public void Hide()
     {
-        if (can) can.SetActive(false);
+        if (anchor) anchor.SetActive(false);
         held = null;
         spraying = 0;
     }
@@ -154,7 +169,7 @@ internal sealed class RackCanister
     public void Dispose()
     {
         // The camera and its children may already be gone at HUD detach.
-        Object.Destroy(can);
+        Object.Destroy(anchor);
         Object.Destroy(mistInk);
         Object.Destroy(puff);
     }

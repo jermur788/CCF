@@ -66,6 +66,7 @@ public sealed partial class StandaloneSessionMenu
             else if (command == RackCommand.ToggleSize) display.ToggleSize();
             else if (command == RackCommand.ToggleGuide) display.Collapsed = !display.Collapsed;
             else if (command == RackCommand.TreeTips) display.TreeTips = !display.TreeTips;
+            else if (command == RackCommand.TabletUsed) rackStand.TabletUsed();
             else if (!display.Raised) rackStand.Command(command);
         };
         ShowRackHud(true);
@@ -113,6 +114,8 @@ public sealed partial class StandaloneSessionMenu
                 freePointer = display.Raised;
             }
         }
+        if (display.Raised && Application.isFocused && keyboard?.tabKey.wasPressedThisFrame == true)
+            RackKeys.ToggleTabletWalk(display);
         if (!Application.isFocused || display.Raised) freePointer = true;
         else if (keyboard?.tabKey.wasPressedThisFrame == true) freePointer = !freePointer;
         else if (freePointer && mouse?.leftButton.wasPressedThisFrame == true &&
@@ -122,8 +125,15 @@ public sealed partial class StandaloneSessionMenu
             rackStand.SuspendInput();
             player.enabled = !freePointer;
         }
-        if (display.Raised && Application.isFocused && keyboard != null)
-            WalkWithTablet(keyboard);
+        // The walker stays disabled while the tablet is up. Tab locks the cursor for walking with
+        // WASD, or frees it so the map can be zoomed, dragged and panned with WASD or the arrows.
+        if (display.Raised)
+        {
+            bool walk = RackKeys.TabletWalks(display) && Application.isFocused;
+            UnityEngine.Cursor.lockState = walk ? CursorLockMode.Locked : CursorLockMode.None;
+            UnityEngine.Cursor.visible = !walk;
+            if (walk && keyboard != null) WalkWithTablet(keyboard);
+        }
         rackStand.UpdateHud(rackHud, freePointer, display);
     }
 
@@ -188,9 +198,10 @@ public sealed partial class StandaloneSessionMenu
     {
         var rows = new System.Collections.Generic.List<string[]> {
             WalkControls[0], WalkControls[1], WalkControls[2],
-            new[] { "T", "Raise or lower the read-only tablet. WASD still walks. Lower to look and mark." },
+            new[] { "T", "Raise or lower the read-only tablet. Lower it to look and mark." },
+            new[] { "Tablet map", "Wheel zooms, drag or WASD/arrows pan, point at a tree for its details. Tab locks the cursor so WASD walks." },
             new[] { "G / B / R", "Change hold / resize the raised tablet / cycle Field Frame, Minimal Sight or Hidden." },
-            new[] { "Tab", "Free the cursor for buttons or return to looking. A click in the woodland also returns." },
+            new[] { "Tab", "On foot: free the cursor for buttons or return to looking. A click in the woodland also returns." },
             new[] { "M", "Show or hide the extra Crop Tree note. The cursor stays where it is." }
         };
         if (bridge.CanMark)
