@@ -65,4 +65,49 @@ Raw UTF-8 response bytes from fresh custom woodlands, seed 20261128. Terrain is 
 
 I did not repeat the base-versus-feature response archive, nine frozen baseline comparisons, Core.Tests or CustomWoodlandBuilder suite. The builder's drift and full byte-parity claims remain independently unverified. I did not exercise every overlay, log endpoint, snag, nonempty draft during toggle, irregular boundary, physical GPU, or a browser crash. No separate historical rollback was performed. Unity, legacy browser suites, gate selftest and Windows tests were excluded.
 
+First decision (superseded) — NEEDS CHANGES
+
+## Delta re-review of 69a2c090
+
+I reviewed `69a2c09059c67ecee4acc5e2171210a8c9dd4e45` (last code `d77bf6cfd32b72edb63cabbd84eddb74f8b3ce9d`) from a clean detached checkout against `612e327b86a491b3c4dc9a044c248d5bcc219ca9`. The placement repair works in the sampled views. Two gate requirements remain open.
+
+### B3 · Blocking · Either drawing layer can disappear and still pass 57/57
+
+In a scratch copy of the driver, use its response interception for `map/view25d/terrain.js` at 1280×720. Apply each replacement separately, then both together. Keep the existing checks. I also captured the overhead frame at this size.
+
+| Replace | With | Angled / overhead pixels changed | Result |
+| --- | --- | ---: | --- |
+| `group.add(made.sprite);` | `group.add(made.sprite); made.sprite.material.visible = false;` | 2,554 / 16,444 | 57/57 passed without labels |
+| `group.add(mesh);` | `group.add(mesh); mesh.layers.disableAll();` | 442 / 1,338 | 57/57 passed without lines |
+| Both | Both replacements | 0 / 0 | 55 passed, 2 failed as expected |
+
+I confirmed each missing layer in the overhead screenshots. In both single failures the live probe reported two drawable meshes and five drawn labels overhead. In `adapter.js:1425–1426` the label filter ignores material visibility and neither filter checks camera layers. The driver's 200-pixel threshold measures both layers together, so either can satisfy it alone. Check camera layers and material visibility for both object types and verify each layer's pixels independently in a controlled frame. Retain the single-layer mutations.
+
+### B2 · Blocking · Original miss fixed, ordinary property now gives a false alarm
+
+The exact allow-list remains `src/Core/MultiArea/WoodlandTerrain.cs` and `src/Ui/MultiApi.Terrain.cs`. With a scratch copy of the compiled suite and source scan tree, the original relative call, a relative namespace alias with a preset type, and an interpolated preset expression each scored **71/72**, correctly failing H-03 alone on `src/Core/Extra.cs`. A string, comment and look-alike property control passed **72/72**.
+
+Replace that file with the following and rerun. H-03 alone fails again (**71/72**), counting an unrelated string property as a third consumer. This file builds standalone without any terrain code (0 warnings, 0 errors).
+
+```cs
+namespace SitkaP1.Core;
+class Extra { public string TerrainPreset => "Flat"; }
+```
+
+`HygieneTests.cs:147` treats every matching identifier as a type use. Distinguish member declarations from type references and keep this negative control alongside the relative-call regression.
+
+### B1 · Resolved in the sampled views
+
+- Independent Chromium probe **68/68** across both sizes. At each size I sampled 44 camera positions around (30, 6, 40), covering polar 76° near azimuths 112° and 180°, 55° near 22° and 5° near 0°, at zoom 0.45 plus ordinary 1.1 angled and overhead sweeps. No overlapping rectangles or repeated on/off flicker in these sweeps. The smallest measured separation along a separating axis was 9.9 CSS pixels at 1280 and 3.1 at 1920.
+- All five labels showed at ordinary framing. At the crowded 112° pose all could yield to rack badges. They returned with space. Three additional poses per size stayed clear of lines and labels with Contours OFF. Flat replacement had no live layer. Load and rack change each showed a fresh two-mesh, five-label layer with clear rectangles. Inspected both sets of sweep screenshots and the seven supplied screenshots.
+- I found no player state changes from the diagnostics. The seating raycasts require an explicit probe call. Live counts are computed on diagnostics reads. Flat scenes bypass placement. No obvious camera stall attributable to placement. Four Node batches of 10,000 calls to the extracted placement function with five synthetic labels and nine badges averaged 0.0032–0.0066 ms per call. This excludes rendering and is not a GPU frame-rate measurement.
+
+### Flat compatibility and verification
+
+- Built and ran `1eb21b82617ad2838fe07c381aa5549f7c756dc4` in a temporary detached worktree and the reviewed UI on private ephemeral servers with isolated saves. Used Scenario 1 Replica, Scenario 2 and the default flat Demo 1 custom recipe, economy off. Compared raw response bodies for initial view, woodland options and each woodland's new, view, one-year advance and save. **14/14 pairs** matched, all HTTP 200. **3/3** on-disk V3 saves matched (167,910, 630,210 and 619,884 bytes respectively). Removed only the two added terrain choice objects from options and normalized session IDs, saved UTC values and checksums, without reserializing the remaining bytes. Removed the base worktree.
+- SDK 8.0.133, reference DLL SHA-256 matched the first review, Node 22.22.1 and system headless Chromium. Solution and UI Debug builds each passed with 0 warnings and 0 errors. Terrain **72/72** in 9 suites, module graph **52/52** reachable and acyclic. Unmodified driver **57/57 at 1920×1080** and **57/57 at 1280×720**.
+- **Note on repeatability.** During concurrent attempts the builder once returned a flat state instead of the requested hills (9 passed, 10 failed), and a line mutation missed the second tree click after Crop (54 passed, 12 failed). Three earlier processes exited with signal 15 before final totals. The reported control and mutation counts above use completed reruns. The missed click cascaded into Work Plan timeouts. Consider waiting for the rebuilt map after Crop before locating the next tree.
+- Six files in the delta, all within scope. No fenced edits or new terrain calculations in JS. Diff whitespace, added text and three commit messages checked for machine paths, personal names and terminology. No hygiene issue found there.
+- I did not rerun Core.Tests, Phase1.Save, CustomWoodlandBuilder, Unity, the gate selftest, legacy browser suites, Windows checks or the full baseline archive. No physical GPU, exhaustive camera paths, other terrain presets or dense-stand performance testing.
+
 INTEGRATION DECISION: NEEDS CHANGES
