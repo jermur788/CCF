@@ -190,6 +190,10 @@ internal sealed class RackWalkHud : IRackHudView
                 tablet = new RackTablet();
                 tablet.Used += () => Command?.Invoke(RackCommand.TabletUsed);
             }
+            // Keep the tablet left of the guide card, which sits on the right while the tablet is up.
+            float width = layer.worldBound.width;
+            tablet.GuideLeft = guide.resolvedStyle.display == DisplayStyle.Flex && width > 0 && guide.worldBound.width > 0
+                ? guide.worldBound.xMin / width : 1;
             tablet.Render(s);
             tabletHint.text = s.TabletWalk ? "T  Lower  ·  Tab  Use the map  ·  WASD  Walk"
                 : "T  Lower  ·  Tab  Walk  ·  Wheel  Zoom  ·  Drag / WASD  Pan";

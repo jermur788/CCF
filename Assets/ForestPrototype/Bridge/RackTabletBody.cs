@@ -1,18 +1,22 @@
 using UnityEngine;
 using UnityEngine.UIElements;
 
-// Viewport fractions include the rubber bumpers. Keep the centre clear even
-// during the lift, and reserve room for the controls above and below.
+// Viewport fractions include the rubber bumpers. The compact size keeps the aim in the middle of
+// the view clear; the expanded size gives the map most of the window. Neither may reach the guide
+// card on the right: `guideLeft` is that card's left edge as a fraction of the window width.
 internal readonly struct TabletDock
 {
     public const float Left = .02f;
+    // The gap kept before the guide card, and the narrowest the tablet becomes beside a wide guide.
+    public const float GuideGap = .015f, Narrowest = .25f;
     public readonly float Right, Height, DepthOffset;
 
-    public TabletDock(TabletHold hold, bool expanded)
+    public TabletDock(TabletHold hold, bool expanded, float guideLeft = 1)
     {
         bool portrait = hold == TabletHold.Portrait;
-        Right = portrait ? (expanded ? .29f : .23f) : (expanded ? .45f : .35f);
-        Height = expanded ? .69f : .53f;
+        float right = portrait ? (expanded ? .42f : .36f) : (expanded ? .74f : .47f);
+        Right = Mathf.Max(Narrowest, Mathf.Min(right, guideLeft - GuideGap));
+        Height = expanded ? .86f : .78f;
         DepthOffset = hold == TabletHold.Towards ? .11f : hold == TabletHold.Away ? -.11f : 0;
     }
 }
@@ -83,14 +87,17 @@ internal sealed class RackTabletBody
         rise = 0;
     }
 
-    public void Present(TabletHold hold, bool expanded)
+    // The size of the glass on screen in pixels, as last presented.
+    public Vector2 GlassPixels { get; private set; }
+
+    public void Present(TabletHold hold, bool expanded, float guideLeft = 1)
     {
         bool portrait = hold == TabletHold.Portrait;
         anchor.SetActive(true);
         Root.style.display = DisplayStyle.Flex;
         Root.EnableInClassList("portrait", portrait);
         rise = Mathf.MoveTowards(rise, 1, Time.unscaledDeltaTime * 4);
-        var dock = new TabletDock(hold, expanded);
+        var dock = new TabletDock(hold, expanded, guideLeft);
         float depth = Mathf.Max(.65f, eye.nearClipPlane * 2);
         float lift = Mathf.SmoothStep(1, 0, rise);
         // Project both ends of the case at their actual depths. Rotating a
@@ -109,7 +116,9 @@ internal sealed class RackTabletBody
         anchor.transform.SetPositionAndRotation(middle - up * (lift * viewHeight),
             Quaternion.LookRotation(Vector3.Cross(across, up), up) * Quaternion.Euler(0, 0, portrait ? 90 : 0));
         anchor.transform.localScale = Vector3.one * scale;
-        Resize(portrait, Glass.x * scale / viewHeight * Screen.height);
+        float pixels = Glass.x * scale / viewHeight * Screen.height;
+        GlassPixels = portrait ? new Vector2(pixels * Glass.y / Glass.x, pixels) : new Vector2(pixels, pixels * Glass.y / Glass.x);
+        Resize(portrait, pixels);
     }
 
     // Where a point on the glass lies on the page. Both run from 0 to 1, the glass

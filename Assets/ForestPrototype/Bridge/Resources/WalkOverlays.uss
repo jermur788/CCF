@@ -116,32 +116,47 @@
 .compact .walk-welcome-body { font-size: 22px; }
 .compact .walk-welcome-start { font-size: 22px; }
 
-/* The tablet display is drawn in fixed texture pixels, independent of the HUD. */
-.tablet { flex-grow: 1; background-color: #102921; color: #e2ede5; font-size: 23px; }
-.tablet-head, .tablet-tools {
+/* The tablet display is drawn in fixed texture pixels, independent of the HUD. The stand map is
+   the main content; its controls float over it and the tree details are a strip beneath. Text is
+   at least 21px so it still reads when the glass is small at 1280x720. */
+.tablet { flex-grow: 1; background-color: #102921; color: #e2ede5; font-size: 22px; }
+.tablet-head, .tablet-tools, .tablet-maptools {
     flex-direction: row; align-items: center; justify-content: space-between;
 }
-.tablet-head { padding: 8px 20px; background-color: #193e32; }
-.tablet-title { font-size: 35px; color: #fff5dc; white-space: normal; }
-.tablet-accent { font-size: 27px; color: #f7d983; -unity-font-style: bold; letter-spacing: 1px; }
-.portrait .tablet-head { padding: 8px 14px; }
+.tablet-head { padding: 4px 10px; background-color: #193e32; }
+.tablet-title { font-size: 27px; color: #fff5dc; white-space: normal; }
+.tablet-accent { font-size: 22px; color: #f7d983; -unity-font-style: bold; letter-spacing: 1px; }
 .portrait .tablet-head .tablet-accent { font-size: 21px; letter-spacing: 0; }
-.tablet-content { flex-grow: 1; flex-direction: row; }
-.portrait .tablet-content { flex-direction: column; }
-.tablet-map { padding: 10px 14px; flex-grow: 1; }
-.tablet-action { font-size: 27px; background-color: #f7d983; color: #132b22; padding: 8px 14px; border-radius: 7px; -unity-font-style: bold; }
-.tablet-plot { flex-grow: 1; margin: 8px 0; background-color: #091f19; overflow: hidden; }
-.tablet-caption { font-size: 27px; }
-.tablet-zoom { width: 52px; -unity-text-align: middle-center; padding: 4px 0; }
-.tablet-help { font-size: 20px; color: #f7d983; white-space: normal; }
-.portrait .tablet-help { font-size: 17px; }
-.tablet-card { width: 314px; padding: 14px; background-color: #19382e; justify-content: center; }
-.tablet-facts { white-space: normal; font-size: 28px; margin: 10px 0; }
-.tablet-card .tablet-title { margin-top: 10px; }
-.portrait .tablet-card { width: auto; height: 262px; }
-.portrait .tablet-card .tablet-action { position: absolute; right: 18px; bottom: 20px; }
-.tablet-plan { background-color: #17130f; font-size: 28px; padding: 8px 12px; color: #fff5dc; -unity-text-align: middle-center; white-space: normal; }
-.tablet-bar { position: absolute; top: 62px; left: 22px; background-color: #17130f; border-radius: 8px; padding: 6px; }
+.tablet-content { flex-grow: 1; flex-direction: column; }
+.tablet-map { padding: 4px 6px 0; flex-grow: 1; }
+.tablet-action { font-size: 23px; background-color: #f7d983; color: #132b22; padding: 4px 11px; border-radius: 6px; -unity-font-style: bold; }
+.tablet-small { font-size: 21px; padding: 3px 9px; }
+.tablet-plot { flex-grow: 1; background-color: #091f19; overflow: hidden; }
+.tablet-maptools { position: absolute; top: 6px; right: 6px; background-color: rgba(16, 23, 18, 0.86); border-radius: 7px; padding: 4px; }
+.tablet-maptools > * { margin-left: 4px; }
+.tablet-zoom { width: 38px; -unity-text-align: middle-center; padding: 1px 0; font-size: 25px; }
+.tablet-north { font-size: 21px; padding: 0 4px; }
+.tablet-legend { position: absolute; left: 6px; bottom: 6px; max-width: 96%; background-color: rgba(16, 23, 18, 0.82); border-radius: 6px; padding: 2px 8px; }
+.tablet-caption { font-size: 22px; }
+.tablet-help { font-size: 21px; color: #f7d983; white-space: normal; }
+.tablet-rank {
+    position: absolute; width: 26px; height: 26px; border-radius: 13px; font-size: 19px;
+    -unity-font-style: bold; -unity-text-align: middle-center; padding: 0;
+    border-width: 2px; border-color: #120d0b;
+}
+.tablet-card { flex-direction: row; align-items: center; padding: 4px 10px; margin: 4px 6px 0; background-color: #19382e; min-height: 74px; }
+.tablet-card-name { width: 250px; flex-shrink: 0; margin-right: 10px; }
+.portrait .tablet-card { flex-direction: column; align-items: stretch; min-height: 116px; }
+.portrait .tablet-card-name { width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; margin-right: 0; }
+.portrait .tablet-card-name > * { margin-right: 10px; }
+.tablet-card-name .tablet-action { align-self: flex-start; margin-top: 2px; }
+.portrait .tablet-card-name .tablet-action { margin-top: 0; }
+.tablet-small-accent { font-size: 19px; }
+.tablet-facts { white-space: normal; font-size: 23px; flex-shrink: 1; flex-grow: 1; }
+.tablet-page { flex-grow: 1; padding: 10px 16px; }
+.tablet-page .tablet-facts { font-size: 26px; margin: 10px 0; }
+.tablet-plan { background-color: #17130f; font-size: 21px; padding: 3px 8px; margin-top: 4px; color: #fff5dc; -unity-text-align: middle-center; white-space: normal; }
+.tablet-bar { position: absolute; left: 22px; bottom: 12px; background-color: #17130f; border-radius: 8px; padding: 6px; }
 .tablet-switch { width: 174px; height: 40px; margin-right: 6px; font-size: 17px; }
 .tablet-size { width: 125px; height: 40px; margin-right: 6px; font-size: 17px; }
 .tablet-hint { font-size: 16px; padding: 0 6px; color: #f7d983; }

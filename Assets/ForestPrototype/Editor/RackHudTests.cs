@@ -56,22 +56,40 @@ public sealed class RackHudTests
         Assert.That(guide.Step(true, new RackCounts(0, 1, 2)), Is.EqualTo(RackStep.Crop));
     }
 
+    // Deliberate change to a base test (third): the map is now the tablet's main content, so both
+    // sizes are larger than at base. The compact size still keeps the aim in the middle of the view
+    // clear; the expanded size may cover it, and neither may reach the guide card (see below).
     [Test]
-    public void BothSizesLeaveTheAimAndWoodlandClearForEveryHold()
+    public void CompactLeavesTheAimClearAndExpandedIsMuchLargerForEveryHold()
     {
         foreach (TabletHold hold in Enum.GetValues(typeof(TabletHold)))
         {
             var small = new TabletDock(hold, false);
             var large = new TabletDock(hold, true);
             Assert.That(TabletDock.Left, Is.InRange(.01f, .04f));
-            Assert.That(large.Right, Is.LessThanOrEqualTo(.45f));
-            Assert.That(small.Right, Is.GreaterThan(TabletDock.Left));
-            Assert.That(large.Height, Is.LessThan(.71f));
-            Assert.That(large.Height, Is.GreaterThan(1.25f * small.Height));
-            Assert.That(large.Right - TabletDock.Left, Is.GreaterThan(1.25f * (small.Right - TabletDock.Left)));
+            Assert.That(small.Right, Is.LessThanOrEqualTo(.47f), $"{hold} compact keeps the aim clear");
+            Assert.That(small.Height, Is.GreaterThanOrEqualTo(.75f), $"{hold} compact is a large map");
+            Assert.That(large.Right, Is.LessThanOrEqualTo(.75f));
+            Assert.That(large.Height, Is.LessThanOrEqualTo(.9f), "room is left for the tablet bar");
+            Assert.That(large.Height, Is.GreaterThan(1.08f * small.Height));
+            Assert.That(large.Right - TabletDock.Left, Is.GreaterThan(1.1f * (small.Right - TabletDock.Left)));
             Assert.That(small.DepthOffset, Is.EqualTo(large.DepthOffset));
             Assert.That(Math.Abs(large.DepthOffset), Is.LessThan(.13f));
         }
+    }
+
+    [Test]
+    public void TheTabletStopsShortOfTheGuideCard()
+    {
+        foreach (TabletHold hold in Enum.GetValues(typeof(TabletHold)))
+            foreach (bool expanded in new[] { false, true })
+            {
+                Assert.That(new TabletDock(hold, expanded, .6f).Right, Is.LessThanOrEqualTo(.6f - TabletDock.GuideGap + 1e-6f), $"{hold} {expanded}");
+                Assert.That(new TabletDock(hold, expanded, .6f).Height, Is.EqualTo(new TabletDock(hold, expanded).Height));
+                // A guide far to the right changes nothing, and a strange one never collapses the tablet.
+                Assert.That(new TabletDock(hold, expanded, .99f).Right, Is.EqualTo(new TabletDock(hold, expanded).Right));
+                Assert.That(new TabletDock(hold, expanded, .05f).Right, Is.EqualTo(TabletDock.Narrowest));
+            }
     }
 
     [Test]
@@ -170,6 +188,70 @@ public sealed class RackHudTests
         Assert.That(RackTablet.VisibleMaps(maps, 3, false), Is.EqualTo(new[] { maps[2], maps[3] }));
         Assert.That(RackTablet.VisibleMaps(maps, 1, true), Is.EqualTo(maps));
         Assert.That(RackTablet.VisibleMaps(new[] { maps[0], maps[3] }, 0, false), Is.EqualTo(new[] { maps[0] }));
+    }
+
+    [Test]
+    public void TheMapOpensOnTheOccupiedRackWithTheWiderViewOneStepAway()
+    {
+        var maps = Enumerable.Range(0, 4)
+            .Select(i => new RackMapSummary(i, default, Array.Empty<RackCrown>())).ToArray();
+        Assert.That(RackTablet.OpeningScope, Is.EqualTo(TabletScope.Rack));
+        Assert.That(RackTablet.Framed(maps, 2, RackTablet.OpeningScope, true), Is.EqualTo(new[] { maps[2] }));
+        // One step out: the whole plantation when every rack is known, else the neighbouring rack.
+        Assert.That(RackTablet.Wider(TabletScope.Rack, true), Is.EqualTo(TabletScope.Plantation));
+        Assert.That(RackTablet.Wider(TabletScope.Rack, false), Is.EqualTo(TabletScope.Neighbours));
+        Assert.That(RackTablet.Framed(maps, 2, TabletScope.Plantation, true), Is.EqualTo(maps));
+        Assert.That(RackTablet.Framed(maps, 2, TabletScope.Plantation, false), Is.EqualTo(new[] { maps[2], maps[3] }));
+        Assert.That(RackTablet.Framed(maps, 2, TabletScope.Neighbours, true), Is.EqualTo(new[] { maps[2], maps[3] }));
+        // And the same button steps back.
+        Assert.That(RackTablet.Wider(TabletScope.Plantation, true), Is.EqualTo(TabletScope.Rack));
+        Assert.That(RackTablet.Wider(TabletScope.Neighbours, false), Is.EqualTo(TabletScope.Rack));
+    }
+
+    [Test]
+    public void ASmallMovePicksButADragOnlyPans()
+    {
+        var press = new MapGesture();
+        press.Press(new UnityEngine.Vector2(100, 100));
+        Assert.That(press.Hold(new UnityEngine.Vector2(103, 102)), Is.EqualTo(UnityEngine.Vector2.zero), "a shaky click does not pan");
+        Assert.That(press.Release(), Is.True, "a shaky click still picks");
+
+        var drag = new MapGesture();
+        drag.Press(new UnityEngine.Vector2(100, 100));
+        var moved = drag.Hold(new UnityEngine.Vector2(103, 100)) + drag.Hold(new UnityEngine.Vector2(130, 90)) + drag.Hold(new UnityEngine.Vector2(160, 70));
+        Assert.That(drag.Dragging, Is.True);
+        Assert.That(moved, Is.EqualTo(new UnityEngine.Vector2(60, -30)), "the map moves the whole way the pointer did");
+        Assert.That(drag.Release(), Is.False, "a drag never picks a tree");
+        Assert.That(drag.Held, Is.False);
+        Assert.That(drag.Release(), Is.False, "nothing is pressed after release");
+    }
+
+    [Test]
+    public void ADraggedMapFollowsThePointerUntilItReachesTheEdge()
+    {
+        var bounds = new UnityEngine.Rect(0, 0, 20, 40);
+        var area = new UnityEngine.Rect(0, 0, 480, 600);
+        var view = new RackTabletView(4, bounds.center);
+        var pointer = new UnityEngine.Vector2(240, 300);
+        var under = view.Unproject(pointer, area, bounds);
+        var moved = new UnityEngine.Vector2(35, -20);
+        var next = RackTablet.Dragged(view, moved, area, bounds);
+        var projected = next.Project(under, area, bounds);
+        Assert.That(UnityEngine.Vector2.Distance(projected, pointer + moved), Is.LessThan(.01f), "the point pressed stays under the pointer");
+        // A long drag stops at the edge of the racks.
+        var far = RackTablet.Dragged(view, new UnityEngine.Vector2(5000, -5000), area, bounds);
+        Assert.That(far.Centre, Is.EqualTo(view.Pan(new UnityEngine.Vector2(-1e4f, -1e4f), bounds).Centre));
+        Assert.That(far.Centre.x, Is.GreaterThan(bounds.xMin));
+    }
+
+    [TestCase(2f)]
+    [TestCase(14f)]
+    [TestCase(60f)]
+    public void MarkersStayReadableButNeverSwampACrown(float scale)
+    {
+        Assert.That(RackTablet.RingRadius(scale), Is.InRange(11f, 26f));
+        Assert.That(RackTablet.SymbolSize(scale), Is.InRange(6.5f, 12f));
+        Assert.That(RackTablet.SymbolSize(scale), Is.LessThan(RackTablet.RingRadius(scale)), "the paint chip sits inside its ring");
     }
 
     [TestCase(0.78f, "0.78")]

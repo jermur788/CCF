@@ -5,14 +5,68 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
+// How much of the stand the tablet map frames: the rack the player is in, that rack and its
+// neighbour, or the whole plantation.
+internal enum TabletScope { Rack, Neighbours, Plantation }
+
+// A press on the map. Released close to where it began it picks a tree; moved further it is a
+// drag that carries the map with the pointer and picks nothing. The drag includes the first few
+// units, so the point first pressed stays under the pointer.
+internal struct MapGesture
+{
+    public const float DragStart = 6;
+    Vector2? pressedAt;
+    Vector2 last;
+    public bool Dragging { get; private set; }
+    public bool Held => pressedAt.HasValue;
+
+    public void Press(Vector2 point)
+    {
+        pressedAt = last = point;
+        Dragging = false;
+    }
+
+    // While the button is held: how far the map should move this frame, in panel units.
+    public Vector2 Hold(Vector2 point)
+    {
+        if (!pressedAt.HasValue) return Vector2.zero;
+        if (!Dragging && Vector2.Distance(point, pressedAt.Value) > DragStart)
+        {
+            Dragging = true;
+            last = pressedAt.Value;
+        }
+        var moved = Dragging ? point - last : Vector2.zero;
+        last = point;
+        return moved;
+    }
+
+    // Released: true when the press never became a drag, so it picks.
+    public bool Release()
+    {
+        bool pick = pressedAt.HasValue && !Dragging;
+        Cancel();
+        return pick;
+    }
+
+    public void Cancel()
+    {
+        pressedAt = null;
+        Dragging = false;
+    }
+}
+
 // This screen receives display summaries only. A map pick is local to the
 // tablet and can never become a physics target or a proposal.
 //
-// The stand map is drawn north up, like the Field Frame map. While the tablet is raised with
-// the cursor free: the wheel zooms about the pointer, a drag or WASD/arrow keys pan, and
-// pointing at a crown shows that tree (a click keeps it). Zoom and pan stay inside the racks.
+// The stand map is the tablet's main content, drawn north up like the Field Frame map. It opens
+// on the rack the player is in; "Wider view" (or − at the widest zoom) shows the neighbouring rack
+// or the whole plantation. While the tablet is raised with the cursor free: the wheel zooms about
+// the pointer, a drag or WASD/arrow keys pan, and pointing at a crown shows that tree in the strip
+// below the map (a click keeps it). Zoom and pan stay inside the racks.
 internal sealed class RackTablet
 {
+    internal const TabletScope OpeningScope = TabletScope.Rack;
+
     readonly RackTabletBody body = new();
     readonly VisualElement plot, canvas, content, plan;
     readonly Label inspectTab, planTab, entries, previous, nextPage, pageNumber;
@@ -20,23 +74,26 @@ internal sealed class RackTablet
     int page;
     const int PageSize = 5;
     readonly Label scope, coverage, selection, facts, badge, back, draft, zoomOut, zoomIn, help;
+    readonly Label[] rankBadges = new Label[5];
     RackHudState state;
     RackMapSummary[] visible;
+    RackCrown[] drawOrder = Array.Empty<RackCrown>();
     Rect bounds;
     RackTabletView view;
     string picked, hovered;
-    bool whole;
-    // A press on the map becomes a drag once it moves this far (panel units); otherwise it is a pick.
-    const float DragStart = 6;
-    Vector2? pressedAt;
-    Vector2 lastPointer;
-    bool dragging;
+    TabletScope framing = OpeningScope;
+    MapGesture gesture;
     // The engine's best (lowest) rank for each rival of a Crop Tree in this rack.
     object rankedFrom;
     readonly Dictionary<string, (int Rank, string Crop)> rivalRank = new();
+    object drawn;
+    string laidOut;
 
     // Any zoom, pan or pointing at a tree. The tutorial counts it as checking the map.
     public event Action Used;
+
+    // The left edge of the guide card as a fraction of the window width; the tablet stays left of it.
+    public float GuideLeft { get; set; } = 1;
 
     public RackTablet()
     {
@@ -49,11 +106,6 @@ internal sealed class RackTablet
         content = Row(root, "tablet-content");
         var map = UiKit.Box("tablet-map");
         content.Add(map);
-        var tools = Row(map, "tablet-tools");
-        scope = UiKit.Add(tools, "", "tablet-action");
-        zoomOut = UiKit.Add(tools, "−", "tablet-action", "tablet-zoom");
-        zoomIn = UiKit.Add(tools, "+", "tablet-action", "tablet-zoom");
-        UiKit.Add(tools, "N  ↑", "tablet-accent");
         plot = UiKit.Box("tablet-plot");
         map.Add(plot);
         // The drawing lives on a child, so the plot's overflow clip trims it when zoomed in.
@@ -62,15 +114,33 @@ internal sealed class RackTablet
         canvas.style.left = canvas.style.top = canvas.style.right = canvas.style.bottom = 0;
         plot.Add(canvas);
         canvas.generateVisualContent += ctx => Draw(ctx.painter2D);
-        coverage = UiKit.Add(map, "", "tablet-caption");
-        help = UiKit.Add(map, "", "tablet-help");
+        for (int i = 0; i < rankBadges.Length; i++)
+        {
+            rankBadges[i] = UiKit.Add(plot, (i + 1).ToString(), "tablet-rank");
+            rankBadges[i].pickingMode = PickingMode.Ignore;
+            rankBadges[i].style.backgroundColor = (Color)RackRings.RivalColour(i + 1);
+            rankBadges[i].style.color = i < 2 ? (Color)new Color32(255, 245, 235, 255) : (Color)new Color32(40, 10, 14, 255);
+        }
+        // Small controls float over the map instead of taking rows from it.
+        var tools = Row(plot, "tablet-maptools");
+        scope = UiKit.Add(tools, "", "tablet-action", "tablet-small");
+        zoomOut = UiKit.Add(tools, "−", "tablet-action", "tablet-zoom");
+        zoomIn = UiKit.Add(tools, "+", "tablet-action", "tablet-zoom");
+        UiKit.Add(tools, "N ↑", "tablet-accent", "tablet-north");
+        var legend = UiKit.Box("tablet-legend");
+        plot.Add(legend);
+        coverage = UiKit.Add(legend, "", "tablet-caption");
+        help = UiKit.Add(legend, "", "tablet-help");
+        // Tree details: a compact strip under the map.
         var card = UiKit.Box("tablet-card");
         content.Add(card);
-        selection = UiKit.Add(card, "", "tablet-accent");
-        facts = UiKit.Add(card, "", "title", "tablet-title");
+        var name = UiKit.Box("tablet-card-name");
+        card.Add(name);
+        selection = UiKit.Add(name, "", "tablet-accent", "tablet-small-accent");
+        facts = UiKit.Add(name, "", "title", "tablet-title");
+        back = UiKit.Add(name, "Return to aim", "tablet-action", "tablet-small");
         badge = UiKit.Add(card, "", "tablet-facts");
-        back = UiKit.Add(card, "Return to aim", "tablet-action");
-        plan = UiKit.Box("tablet-map");
+        plan = UiKit.Box("tablet-page");
         root.Add(plan);
         UiKit.Add(plan, "Staged marks", "title", "tablet-title");
         entries = UiKit.Add(plan, "", "tablet-facts");
@@ -93,8 +163,8 @@ internal sealed class RackTablet
     public void Hide()
     {
         picked = hovered = null;
-        pressedAt = null;
-        dragging = false;
+        gesture.Cancel();
+        laidOut = null;
         body.Hide();
     }
 
@@ -108,9 +178,30 @@ internal sealed class RackTablet
         return maps.Where(m => m.Rack == occupied || m.Rack == adjacent).ToArray();
     }
 
+    // The maps a scope frames. The plantation needs every rack's summary; without them it shows the neighbours.
+    internal static RackMapSummary[] Framed(IReadOnlyList<RackMapSummary> maps, int occupied, TabletScope scope, bool complete) =>
+        scope == TabletScope.Rack ? maps.Where(m => m.Rack == occupied).ToArray() :
+            VisibleMaps(maps, occupied, scope == TabletScope.Plantation && complete);
+
+    // One step out from the rack, and back.
+    internal static TabletScope Wider(TabletScope scope, bool complete) =>
+        scope != TabletScope.Rack ? TabletScope.Rack : complete ? TabletScope.Plantation : TabletScope.Neighbours;
+
+    // A drag of `moved` panel units carries the map with it: what was under the pointer stays under it.
+    internal static RackTabletView Dragged(RackTabletView view, Vector2 moved, Rect area, Rect bounds)
+    {
+        float s = Mathf.Max(view.Scale(area, bounds), 1e-4f);
+        return view.Pan(new Vector2(-moved.x / s, moved.y / s), bounds);
+    }
+
+    bool Complete => state.Available == state.RackCount;
+
     void Fit()
     {
-        visible = VisibleMaps(state.Summaries, state.Occupied, whole && state.Available == state.RackCount);
+        visible = Framed(state.Summaries, state.Occupied, framing, Complete);
+        if (visible.Length == 0) visible = VisibleMaps(state.Summaries, state.Occupied, false);
+        // Small crowns first, so the dominant crowns lie on top as they do in the canopy.
+        drawOrder = visible.SelectMany(m => m.Crowns).OrderBy(t => t.Radius).ToArray();
         var next = Rect.MinMaxRect(visible.Min(m => m.Bounds.xMin), visible.Min(m => m.Bounds.yMin),
             visible.Max(m => m.Bounds.xMax), visible.Max(m => m.Bounds.yMax));
         // A new mark keeps the view; a different set of racks starts from the whole picture.
@@ -121,17 +212,25 @@ internal sealed class RackTablet
         if (hovered != null && Find(hovered) == null) hovered = null;
     }
 
+    void Frame(TabletScope next)
+    {
+        if (next == framing) return;
+        framing = next;
+        Fit();
+        Used?.Invoke();
+    }
+
     public void Render(in RackHudState next)
     {
         bool changed = state.Summaries != next.Summaries;
         state = next;
-        body.Present(state.Hold, state.Expanded);
+        body.Present(state.Hold, state.Expanded, GuideLeft);
         if (changed || visible == null) Fit();
         if (!ReferenceEquals(rankedFrom, state.Rivals)) Rank();
         var staged = state.Summaries.First(m => m.Rack == state.Occupied).Draft;
         int lastPage = Mathf.Max(0, (staged.Count - 1) / PageSize);
         page = Mathf.Min(page, lastPage);
-        bool complete = state.Available == state.RackCount;
+        bool complete = Complete;
         var mouse = Mouse.current;
         var point = mouse == null ? new Vector2(-1, -1) : body.Hit(mouse.position.ReadValue());
         // With the cursor locked for walking, the pointer is hidden and means nothing on the map.
@@ -145,28 +244,27 @@ internal sealed class RackTablet
                 if (page > 0 && previous.worldBound.Contains(point)) page--;
                 if (page < lastPage && nextPage.worldBound.Contains(point)) page++;
             }
-            else if (scope.worldBound.Contains(point) && complete)
-            {
-                whole = !whole;
-                Fit();
-            }
+            else if (scope.worldBound.Contains(point)) Frame(Wider(framing, complete));
             else if (zoomIn.worldBound.Contains(point)) ZoomBy(RackTabletView.WheelStep, null);
-            else if (zoomOut.worldBound.Contains(point)) ZoomBy(1 / RackTabletView.WheelStep, null);
-            else if (back.worldBound.Contains(point)) picked = null;
-            else if (plot.worldBound.Contains(point))
+            else if (zoomOut.worldBound.Contains(point))
             {
-                pressedAt = lastPointer = point;
-                dragging = false;
+                // At the widest zoom of one rack, − steps out to the wider view.
+                if (view.Zoom <= RackTabletView.MinZoom && framing == TabletScope.Rack) Frame(Wider(framing, complete));
+                else ZoomBy(1 / RackTabletView.WheelStep, null);
             }
+            else if (back.worldBound.Contains(point)) picked = null;
+            else if (plot.worldBound.Contains(point)) gesture.Press(point);
         }
         if (!showPlan) MapInput(pointer, mouse, point);
-        scope.text = !complete ? "Whole view unavailable" : whole ? "Show two racks" : "Show whole plantation";
-        coverage.text = (whole && complete ? "Whole plantation" : visible.Length == 1 ? "One rack" : "Two racks")
-            + $"   ·   {visible.Length} of {state.RackCount}   ·   Zoom ×{view.Zoom:0.0}";
+        scope.text = framing == TabletScope.Rack ? "Wider view" : $"Rack {state.Occupied + 1} only";
+        coverage.text = (framing == TabletScope.Rack ? $"Rack {state.Occupied + 1}" :
+                visible.Length == state.RackCount && visible.Length > 1 ? "Whole plantation" :
+                "Racks " + string.Join(" and ", visible.Select(m => m.Rack + 1)))
+            + $"   ·   Zoom ×{view.Zoom:0.0}";
         help.text = state.TabletWalk ? "Tab  Free the cursor to use the map   ·   WASD  Walk"
             : "Wheel  Zoom   ·   Drag or WASD  Pan   ·   Point at a tree   ·   Tab  Walk";
         var d = state.Draft;
-        draft.text = $"Draft Work Plan   ·   Rack {state.Occupied + 1}\nCrop  {d.Crop}       Habitat  {d.Habitat}       Fell  {d.Fell}";
+        draft.text = $"Draft Work Plan · Rack {state.Occupied + 1}   ·   Crop {d.Crop}   ·   Habitat {d.Habitat}   ·   Fell {d.Fell}";
         content.style.display = showPlan ? DisplayStyle.None : DisplayStyle.Flex;
         plan.style.display = showPlan ? DisplayStyle.Flex : DisplayStyle.None;
         inspectTab.EnableInClassList("tablet-selected", !showPlan);
@@ -182,9 +280,18 @@ internal sealed class RackTablet
             return;
         }
         zoomIn.style.opacity = view.Zoom < RackTabletView.MaxZoom ? 1 : .4f;
-        zoomOut.style.opacity = view.Zoom > RackTabletView.MinZoom ? 1 : .4f;
+        zoomOut.style.opacity = view.Zoom > RackTabletView.MinZoom || framing == TabletScope.Rack ? 1 : .4f;
         Inspect();
-        canvas.MarkDirtyRepaint();
+        PlaceRankBadges();
+        LogLayout();
+        // Redraw only when something on the map changed; the canopy is many paths.
+        var key = (view.Zoom, view.Centre, canvas.contentRect, state.Position, state.Heading, hovered, picked,
+            state.Summaries, state.Rivals, state.Guide.Section, visible);
+        if (!key.Equals(drawn))
+        {
+            drawn = key;
+            canvas.MarkDirtyRepaint();
+        }
     }
 
     void MapInput(bool pointer, Mouse mouse, Vector2 point)
@@ -192,33 +299,28 @@ internal sealed class RackTablet
         Rect area = canvas.contentRect;
         bool over = pointer && plot.worldBound.Contains(point);
         var local = canvas.WorldToLocal(point);
-        if (pointer && pressedAt.HasValue && mouse.leftButton.isPressed)
+        if (pointer && gesture.Held && mouse.leftButton.isPressed)
         {
-            if (!dragging && Vector2.Distance(point, pressedAt.Value) > DragStart) dragging = true;
-            if (dragging && point.x >= 0)
+            if (point.x >= 0)
             {
-                float s = Mathf.Max(view.Scale(area, bounds), 1e-4f);
-                var moved = point - lastPointer;
-                Move(new Vector2(-moved.x / s, moved.y / s));
+                var moved = gesture.Hold(point);
+                if (moved != Vector2.zero) Move(Dragged(view, moved, area, bounds));
             }
-            lastPointer = point;
         }
-        else if (pressedAt.HasValue)
+        else if (gesture.Held)
         {
             // Released: a press that never became a drag picks the tree under it (or clears the pick).
-            if (pointer && !dragging && over)
+            if (gesture.Release() && pointer && over)
             {
                 picked = Nearest(local, area);
                 Used?.Invoke();
             }
-            pressedAt = null;
-            dragging = false;
         }
         if (over)
         {
             float wheel = mouse.scroll.ReadValue().y;
             if (wheel != 0) ZoomBy(wheel > 0 ? RackTabletView.WheelStep : 1 / RackTabletView.WheelStep, local);
-            string next = dragging ? hovered : Nearest(local, area);
+            string next = gesture.Dragging ? hovered : Nearest(local, area);
             if (next != null && next != hovered) Used?.Invoke();
             hovered = next;
         }
@@ -233,16 +335,15 @@ internal sealed class RackTablet
             if (axis != Vector2.zero)
             {
                 float window = Mathf.Max(bounds.width, bounds.height) / view.Zoom;
-                Move(Vector2.ClampMagnitude(axis, 1) * (window * RackTabletView.KeysPerSecond * Time.unscaledDeltaTime));
+                Move(view.Pan(Vector2.ClampMagnitude(axis, 1) * (window * RackTabletView.KeysPerSecond * Time.unscaledDeltaTime), bounds));
             }
         }
     }
 
     static float Key(UnityEngine.InputSystem.Controls.KeyControl key) => key.isPressed ? 1 : 0;
 
-    void Move(Vector2 metres)
+    void Move(RackTabletView next)
     {
-        var next = view.Pan(metres, bounds);
         if (next.Centre != view.Centre) Used?.Invoke();
         view = next;
     }
@@ -276,6 +377,55 @@ internal sealed class RackTablet
         return null;
     }
 
+    // The Crop Tree whose ranked rivals get number badges: the one pointed at or picked, otherwise
+    // the one nearest the player in this rack.
+    string FocusCrop()
+    {
+        if (state.Rivals == null) return null;
+        foreach (var id in new[] { hovered, picked })
+            if (id != null && Find(id) is { } f && f.Tree.Mark == "CropTree" && f.Map.Rack == state.Occupied && state.Rivals.ContainsKey(id))
+                return id;
+        var here = visible.FirstOrDefault(m => m.Rack == state.Occupied);
+        return here?.Crowns.Where(t => t.Mark == "CropTree" && state.Rivals.ContainsKey(t.Id))
+            .OrderBy(t => (t.Point - state.Position).sqrMagnitude).Select(t => t.Id).FirstOrDefault();
+    }
+
+    void PlaceRankBadges()
+    {
+        Rect area = canvas.contentRect;
+        string crop = FocusCrop();
+        var rivals = crop == null ? null : state.Rivals[crop];
+        float ring = RingRadius(view.Scale(area, bounds));
+        for (int i = 0; i < rankBadges.Length; i++)
+        {
+            var label = rankBadges[i];
+            var found = rivals != null && i < rivals.Count ? Find(rivals[i]) : null;
+            if (found == null || area.width <= 0)
+            {
+                label.style.display = DisplayStyle.None;
+                continue;
+            }
+            var at = view.Project(found.Value.Tree.Point, area, bounds) + canvas.layout.position + new Vector2(ring * .55f, -ring * 1.3f);
+            bool inside = area.Contains(at - canvas.layout.position);
+            label.style.display = inside ? DisplayStyle.Flex : DisplayStyle.None;
+            label.style.left = at.x;
+            label.style.top = at.y;
+        }
+    }
+
+    // A record of the map's share of the page in each hold and size, for checking the layout in a player.
+    void LogLayout()
+    {
+        var page = body.Root.layout;
+        var map = plot.layout;
+        if (map.width <= 0 || page.width <= 0) return;
+        string line = FormattableString.Invariant(
+            $"CCF_TABLET_LAYOUT hold={state.Hold} expanded={state.Expanded} page={page.width:0}x{page.height:0} map={map.width:0}x{map.height:0} share={map.width * map.height / (page.width * page.height):0.00} glass={body.GlassPixels.x:0}x{body.GlassPixels.y:0} screen={Screen.width}x{Screen.height}");
+        if (line == laidOut) return;
+        laidOut = line;
+        Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", line);
+    }
+
     void Inspect()
     {
         string shown = hovered ?? picked;
@@ -285,20 +435,21 @@ internal sealed class RackTablet
             var (map, tree) = found;
             selection.text = shown == picked && hovered == null ? "MAP PICK" : "ON THE MAP";
             facts.text = RackStand.Species(tree.Species);
-            var lines = new List<string> { RackStand.Name(map.Rack + 1, tree.Id) };
-            if (tree.Dbh > 0) lines.Add(FormattableString.Invariant($"DBH {tree.Dbh:F1} cm"));
-            lines.Add(RackStand.Label(tree.Mark) ?? "No mark");
+            var lines = new List<string> { RackStand.Name(map.Rack + 1, tree.Id) + "   ·   " + (RackStand.Label(tree.Mark) ?? "No mark") };
+            var more = new List<string>();
+            if (tree.Dbh > 0) more.Add(FormattableString.Invariant($"DBH {tree.Dbh:F1} cm"));
             if (map.Rack == state.Occupied && rivalRank.TryGetValue(tree.Id, out var rival))
-                lines.Add($"Rival #{rival.Rank} of {RackStand.Name(map.Rack + 1, rival.Crop)}");
+                more.Add($"Rival #{rival.Rank} of {RackStand.Name(map.Rack + 1, rival.Crop)}");
+            if (more.Count > 0) lines.Add(string.Join("   ·   ", more));
             badge.text = string.Join("\n", lines);
             return;
         }
         selection.text = "IN YOUR SIGHTS";
         facts.text = state.Species;
         badge.text = state.Name == null ? "Point at a tree on the map." :
-            state.Name + "\n" + (state.Badge ?? "No mark") + "\n" + state.Details.Replace(" · Height", "\nHeight");
+            state.Name + "   ·   " + (state.Badge ?? "No mark") + "\n" + state.Details;
         if (state.Expanded && state.Hold != TabletHold.Portrait && state.Name != null)
-            badge.text += "\n\n" + state.Form;
+            badge.text += "\n" + state.Form;
     }
 
     string Nearest(Vector2 local, Rect area)
@@ -318,6 +469,21 @@ internal sealed class RackTablet
         return best;
     }
 
+    // Marker sizes in panel units for a map scale (panel units per metre). They never shrink below
+    // a size that reads at 1280x720, and never swamp a crown when zoomed in.
+    internal static float RingRadius(float scale) => Mathf.Clamp(scale * .95f, 11, 26);
+    internal static float SymbolSize(float scale) => Mathf.Clamp(scale * .48f, 6.5f, 12);
+
+    static int Seed(string id)
+    {
+        unchecked
+        {
+            int h = 17;
+            foreach (char c in id) h = h * 31 + c;
+            return h & 0x7fffffff;
+        }
+    }
+
     void Draw(Painter2D p)
     {
         Rect area = canvas.contentRect;
@@ -330,25 +496,25 @@ internal sealed class RackTablet
             var a = Project(map.Bounds.min);
             var b = Project(map.Bounds.max);
             bool here = map.Rack == state.Occupied;
-            RackInk.Stroke(p, here ? new Color32(30, 58, 44, 255) : new Color32(22, 40, 33, 255), 0,
+            RackInk.Stroke(p, here ? new Color32(44, 52, 34, 255) : new Color32(30, 38, 28, 255), 0,
                 a, new Vector2(a.x, b.y), b, new Vector2(b.x, a.y));
         }
-        // Crowns at their real size, shaded by species, with a soft shadow.
-        foreach (var map in visible)
-            foreach (var tree in map.Crowns)
-            {
-                float r = Mathf.Max(2.5f, tree.Radius * scale);
-                RackInk.Disc(p, Project(tree.Point) + new Vector2(.17f, .22f) * r, .98f * r, new Color32(4, 16, 11, 150));
-            }
-        foreach (var map in visible)
-            foreach (var tree in map.Crowns)
-                RackInk.Crown(p, Project(tree.Point), Mathf.Max(2.5f, tree.Radius * scale), tree.Species);
+        // Crowns at their real size, shaded by species with a little variety, each with a dark rim and
+        // a soft shadow so neighbours stay separate where they overlap.
+        foreach (var tree in drawOrder)
+        {
+            float r = Mathf.Max(2.5f, tree.Radius * scale);
+            RackInk.Disc(p, Project(tree.Point) + new Vector2(.2f, .26f) * r, r, new Color32(3, 12, 8, 150));
+        }
+        foreach (var tree in drawOrder)
+            RackInk.TabletCrown(p, Project(tree.Point), Mathf.Max(2.5f, tree.Radius * scale), tree.Species, Seed(tree.Id));
         foreach (var map in visible)
         {
             var a = Project(map.Bounds.min);
             var b = Project(map.Bounds.max);
             bool here = map.Rack == state.Occupied;
-            RackInk.Stroke(p, here ? gold : new Color32(150, 160, 150, 255), here ? 3 : 2,
+            RackInk.Stroke(p, new Color32(10, 14, 10, 230), here ? 7 : 5, a, new Vector2(a.x, b.y), b, new Vector2(b.x, a.y), a);
+            RackInk.Stroke(p, here ? gold : new Color32(170, 178, 166, 255), here ? 3.5f : 2.5f,
                 a, new Vector2(a.x, b.y), b, new Vector2(b.x, a.y), a);
         }
         // The section the guide is asking about, as on the Field Frame map.
@@ -357,11 +523,11 @@ internal sealed class RackTablet
             var a = Project(state.Guide.Section.min);
             var b = Project(state.Guide.Section.max);
             var box = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
-            RackInk.Stroke(p, new Color(1, .84f, .48f, .12f), 0, box.min, new Vector2(box.xMin, box.yMax), box.max, new Vector2(box.xMax, box.yMin));
+            RackInk.Stroke(p, new Color(1, .84f, .48f, .1f), 0, box.min, new Vector2(box.xMin, box.yMax), box.max, new Vector2(box.xMax, box.yMin));
             RackInk.Dashed(p, gold, 3, box, 12, 8);
         }
-        // Markers on top: the same ring patterns as on the forest floor, then the paint symbol.
-        float ring = Mathf.Clamp(scale * .9f, 9, 22);
+        // Markers on top: the same ring patterns as on the forest floor, then the paint symbol on a dark chip.
+        float ring = RingRadius(scale);
         foreach (var map in visible)
         {
             bool here = map.Rack == state.Occupied;
@@ -376,24 +542,26 @@ internal sealed class RackTablet
                 else if (rank > 0) RackInk.Ring(p, c, ring * .85f, RingKind.Competitor, RackRings.Colour(RingKind.Competitor, rank));
             }
         }
-        float size = Mathf.Clamp(scale * .45f, 4.6f, 10);
+        float size = SymbolSize(scale);
         foreach (var map in visible)
             foreach (var tree in map.Crowns)
-                if (!string.IsNullOrEmpty(tree.Mark)) RackInk.Disc(p, Project(tree.Point), size + 3, new Color32(23, 19, 15, 235));
+                if (!string.IsNullOrEmpty(tree.Mark)) RackInk.Disc(p, Project(tree.Point), size + 3.5f, new Color32(23, 19, 15, 240));
         foreach (var map in visible)
             foreach (var tree in map.Crowns)
                 if (!string.IsNullOrEmpty(tree.Mark)) RackInk.Symbol(p, Project(tree.Point), tree.Mark, size);
-        // The player, with the way they face and a soft view cone.
+        // The player: a gold arrow on a dark chip, with the way they face and a soft view cone.
         var at = Project(state.Position);
         var d = new Vector2(state.Heading.x, -state.Heading.y);
         if (d.sqrMagnitude < 1e-6f) d = Vector2.down;
         d.Normalize();
         var side = new Vector2(-d.y, d.x);
-        RackInk.Stroke(p, new Color(1, .84f, .48f, .28f), 0, at, at + d * 60 + side * 40, at + d * 60 - side * 40);
-        RackInk.Stroke(p, new Color32(23, 19, 15, 255), 0, at + d * 21, at - d * 13 + side * 14, at - d * 6, at - d * 13 - side * 14);
-        RackInk.Stroke(p, gold, 0, at + d * 17, at - d * 10 + side * 11, at - d * 4, at - d * 10 - side * 11);
+        RackInk.Stroke(p, new Color(1, .84f, .48f, .3f), 0, at, at + d * 90 + side * 56, at + d * 90 - side * 56);
+        RackInk.Disc(p, at, 24, new Color32(23, 19, 15, 235));
+        RackInk.Disc(p, at, 24, gold, 2.5f);
+        RackInk.Stroke(p, new Color32(23, 19, 15, 255), 0, at + d * 25, at - d * 17 + side * 18, at - d * 8, at - d * 17 - side * 18);
+        RackInk.Stroke(p, gold, 0, at + d * 20, at - d * 13 + side * 14, at - d * 5, at - d * 13 - side * 14);
         foreach (var (id, width) in new[] { (picked, 4f), (hovered, 2.5f) })
             if (id != null && Find(id) is { } found)
-                RackInk.Disc(p, Project(found.Tree.Point), Mathf.Max(16, found.Tree.Radius * scale + 4), gold, width);
+                RackInk.Disc(p, Project(found.Tree.Point), Mathf.Max(18, found.Tree.Radius * scale + 5), gold, width);
     }
 }
