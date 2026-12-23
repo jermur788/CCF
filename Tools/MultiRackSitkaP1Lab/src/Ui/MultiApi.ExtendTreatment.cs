@@ -72,9 +72,10 @@ internal sealed partial class PlayerApi
 
     // POST api/multi/extend-treatment/accept { fence, sourceRackId, targetRackIds?, previewKey } — runs under the host lock
     // (MultiCommandAsync). The engine is run again on the current state; the preview is stale unless the fence still matches
-    // AND the fresh proposal has exactly the previewed key. Every step is then checked before the first change, and the
-    // changes are made with the session's own commands (Crop mark, Habitat mark, Pending Fell). If any command still refuses,
-    // the commands already made are undone in reverse order, so the marks and orders end exactly as they were.
+    // AND the fresh proposal has exactly the previewed key. Every step and every felling destination sent with it are then
+    // checked before the first change (a refusal there changes nothing, the fence included), and the changes are made with the
+    // session's own commands (Crop mark, Habitat mark, Pending Fell). If any command still refuses, the commands already made
+    // are undone in reverse order, so the marks, orders and remembered destinations end as they were (the revision may move).
     private static MultiAreaCommandResult AcceptExtendTreatment(MultiSessionState active, MultiExtendRequest request)
     {
         var view = active.Adapter.Read();
