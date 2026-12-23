@@ -14,10 +14,19 @@
 // flat-ground (the renderer ignores the engine terrain), sunk-ground (the drawn floor is lowered 0.5 m under the trees),
 // toggle-moves-camera (the Contours button also reframes the camera), no-selector (the Woodland Builder hides the ground
 // shape choice), pick-through-hills (the ground no longer hides trees behind a rise), no-declutter (contour labels are
-// never hidden for overlap), badges-ignored (contour labels do not give way to the rack badges).
+// never hidden for overlap), badges-ignored (contour labels do not give way to the rack badges), labels-material-hidden
+// (only the labels stop drawing: their materials are hidden), lines-layer-off (only the lines stop drawing: they leave the
+// camera's layers), wrong-tree-click (a tree click selects a different tree).
 //
-// Run from the lab after the UI build (Debug or Release):
-//   dotnet build src/Ui/SitkaP1.Ui.csproj
+// Lines and labels are each proven by their own pixels: the driver hides the other layer's materials for one frame drawn
+// and read inside a single synchronous task, then restores exactly what it changed (see layerPixels).
+//
+// Timing: no fixed delays before acting. Each step waits for a real condition: the new woodland's session in the page, the
+// map rebuilt and drawn (no new render across two frames), the veil faded, a clicked tree's point still on that tree two
+// frames later, and the chosen ground shape still chosen when Create Woodland is pressed. Clicks are never retried.
+//
+// Run from the lab after the UI build (the server prefers a Release build when one exists):
+//   dotnet build src/Ui/SitkaP1.Ui.csproj -c Release
 //   CHROMIUM=/usr/bin/chromium-browser DOTNET=<dotnet> TMPDIR=/tmp node tests/terrain-contours-ui/drive-terrain-contours.mjs \
 //     [--out <dir>] [--sizes 1920x1080,1280x720]
 // Linux only. Chromium needs a short TMPDIR for its sockets.
@@ -49,6 +58,9 @@ const MUTATIONS = {
   'empty-group': ['map/view25d/geometry.js', 'rootGroup.add(terrainContours.group);', 'rootGroup.add(terrainContours.group); terrainContours.group.clear();'],
   'no-lines': ['map/view25d/terrain.js', 'group.add(mesh);', 'void mesh;'],
   'no-labels': ['map/view25d/terrain.js', 'group.add(made.sprite);', 'void made;'],
+  // Single-layer breakages that keep the objects in the scene (review delta B3): only the labels, or only the lines, vanish.
+  'labels-material-hidden': ['map/view25d/terrain.js', 'group.add(made.sprite);', 'group.add(made.sprite); made.sprite.material.visible = false;'],
+  'lines-layer-off': ['map/view25d/terrain.js', 'group.add(mesh);', 'group.add(mesh); mesh.layers.disableAll();'],
   'sunk-ground': ['map/view25d/geometry.js', [['rootGroup.add(groundMesh);', 'groundMesh.position.y -= 0.5; rootGroup.add(groundMesh);'],
     ['rootGroup.add(skinMesh);', 'skinMesh.position.y -= 0.5; rootGroup.add(skinMesh);']]],
   'no-declutter': ['map/view25d/terrain.js', 'placed.some((p) => clash(rc, p, margin))', 'false'],
@@ -57,6 +69,8 @@ const MUTATIONS = {
   'toggle-moves-camera': ['map/view25d/adapter.js', 'contoursShown = Boolean(shown);', 'contoursShown = Boolean(shown); frameBounds(currentBuild.bounds, true);'],
   'no-selector': ['dialogs/woodland.js', 'row.hidden = presets.length === 0;', 'row.hidden = true;'],
   'pick-through-hills': ['map/view25d/adapter.js', 'ground[0].distance < hit.distance - TERRAIN_PICK_OCCLUSION_M', 'false'],
+  // A left click on a tree selects its neighbour by number (the last digit moved on by one): the tree clicks must fail.
+  'wrong-tree-click': ['map/view25d/adapter.js', 'treeId: hit.treeId,\n          u: hit.u,', "treeId: hit.treeId.replace(/\\d$/, (c) => String((Number(c) + 1) % 10)),\n          u: hit.u,"],
 };
 if (MUTATE && !MUTATIONS[MUTATE]) throw new Error('unknown TERRAIN_MUTATE ' + MUTATE);
 
@@ -220,11 +234,28 @@ async function runSize(width, height) {
       // Idle: no request out, the 2.5D view built, its camera still and its loading veil lifted (the veil takes the pointer).
       const idle = (what) => waitFor(`const veil = document.querySelector('.view25d-veil');
         return !st.busy && !st.batch && d && !d.loading && d.camera && !d.camera.snap.animating && (!veil || veil.classList.contains('is-ready'));`, what || 'idle map');
-      // The veil fades out over a short transition after it lifts; screenshots wait for that too.
-      const settle = async (what) => { await idle(what); await sleep(900); await idle(what); };
+      // Quiet: idle, and no new render across two animation frames (the view draws on demand, so a still count means the
+      // rebuilt map is drawn and the camera has stopped).
+      const quiet = (what) => waitFor(`const r0 = d.renderCount; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const d2 = ${DIAG}; const veil = document.querySelector('.view25d-veil');
+        return !st.busy && !st.batch && d2 && !d2.loading && d2.camera && !d2.camera.snap.animating && d2.renderCount === r0 && (!veil || veil.classList.contains('is-ready'));`, what || 'quiet map');
+      // Settled: quiet, with the veil's fade-out finished (screenshots and clicks wait for that too).
+      const settle = async (what) => {
+        await idle(what);
+        await waitFor("const veil = document.querySelector('.view25d-veil'); return !veil || Number(getComputedStyle(veil).opacity) < 0.01;", (what || 'map') + ' (veil faded)', 15000);
+        await quiet(what);
+      };
+      const waitPressed = (value) => waitFor(`return document.getElementById('view25d-contours').getAttribute('aria-pressed') === '${value}';`, 'Contours button ' + value, 10000);
       // A real click on a tree of the active rack that the 2.5D hit test names (unobstructed point, via projectWorldToClient).
+      // The point must be stable before the one real click: after two more frames the same point still names the same tree
+      // and the tree still projects there (a rebuilt map or a moving camera is waited out, never clicked through). The click is
+      // made once; a click that selects any other tree fails.
       const clickTree = async (predicate, wantOccludedBase = false) => {
-        const target = await js(`
+        const deadline = Date.now() + 30000;
+        let target = null;
+        for (;;) {
+          await settle('map settled before a tree click');
+          target = await js(`
           const view = st.view; const canvas = document.querySelector('#view25d-host canvas');
           const area = view.areas.find((a) => a.areaId === st.areaId);
           const pred = (t) => Boolean(${predicate});
@@ -248,7 +279,13 @@ async function runSize(width, height) {
                 const x = p.clientX + dx, y = p.clientY + dy;
                 if (document.elementFromPoint(x, y) !== canvas) continue;
                 const hit = d.hitTestClientPoint(x, y);
-                if (hit && hit.hitKind === 'tree' && hit.treeId === t.treeId) return { treeId: t.treeId, x, y, elevationM: t.elevationM || 0, pickElevationM: hit.elevationM };
+                if (!(hit && hit.hitKind === 'tree' && hit.treeId === t.treeId)) continue;
+                await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                const p2 = d.projectWorldToClient(t.xm, (t.elevationM || 0) + t.heightM * f, t.zm);
+                const hit2 = d.hitTestClientPoint(x, y);
+                const moved = p2 ? Math.hypot(p2.clientX + dx - x, p2.clientY + dy - y) : Infinity;
+                if (moved > 0.5 || document.elementFromPoint(x, y) !== canvas || !hit2 || hit2.treeId !== t.treeId) return { unstable: { treeId: t.treeId, moved, hit2: hit2 && hit2.treeId } };
+                return { treeId: t.treeId, x, y, elevationM: t.elevationM || 0, pickElevationM: hit.elevationM };
               }
             }
           }
@@ -256,10 +293,17 @@ async function runSize(width, height) {
           if (area) { const t = area.trees.filter(pred)[0]; if (t) { const p = d.projectWorldToClient(t.xm, (t.elevationM || 0) + t.heightM * 0.75, t.zm);
             const el = p ? document.elementFromPoint(p.clientX, p.clientY) : null; why.first = { p, el: el && (el.id || el.className || el.tagName), hit: p ? d.hitTestClientPoint(p.clientX, p.clientY) : null }; } }
           return { none: why };`);
+          if (!(target && target.unstable) || Date.now() > deadline) break;
+        }
+        if (target && target.unstable) { check(false, 'tree click: a still point on the tree to click', target.unstable); return null; }
         if (target && target.none) { console.log('clickTree found no tree: ' + JSON.stringify(target.none)); return null; }
         if (!target) return null;
+        const prev = await js('return s.selectedId();');
         await mouse(target.x, target.y);
-        await waitFor(`return s.selectedId() === ${JSON.stringify(target.treeId)} && !st.busy;`, 'selection of ' + target.treeId, 20000);
+        const want = JSON.stringify(target.treeId);
+        if (!await waitFor(`const id = s.selectedId(); return !st.busy && id !== null && (id === ${want} || id !== ${JSON.stringify(prev)});`, 'a selection after clicking ' + target.treeId, 20000)) return null;
+        const got = await js('return s.selectedId();');
+        if (got !== target.treeId) { check(false, 'tree click: the click selected exactly the intended tree', { wanted: target.treeId, got }); return null; }
         return target;
       };
       const contoursState = () => js(`const b = document.getElementById('view25d-contours');
@@ -273,20 +317,66 @@ async function runSize(width, height) {
         lv.lines.length >= 2 && lv.labels.length >= 1 && lv.labels.every((l) => l.textured));
       const layerSummary = (lv) => lv && { inScene: lv.inScene, lines: lv.lines.length, drawableLines: lv.drawableLines, triangles: lv.drawableTriangles,
         labels: lv.labels.length, drawnLabels: lv.drawnLabels };
-      // Rendered pixels: the canvas with Contours OFF then ON, each read straight after its synchronous redraw (the renderer
-      // keeps its drawing buffer). Leaves Contours ON. changed = pixels that differ clearly between the two frames.
-      const pixelDiff = () => js(`const canvas = document.querySelector('#view25d-host canvas'); const btn = document.getElementById('view25d-contours');
+      // Rendered pixels per layer, in controlled frames drawn and read inside one synchronous task (the renderer keeps its
+      // drawing buffer, and each Contours click redraws at once, so the player never sees these frames):
+      //   off        Contours OFF;
+      //   linesOnly  Contours ON with the label materials hidden by this test;
+      //   labelsOnly Contours ON with the line materials hidden by this test;
+      //   both       Contours ON as the player sees it (the test's changes undone).
+      // Each layer is compared with `off`, so one layer can never stand in for the other. The test saves and restores the
+      // exact material visibility it changed, so a layer the code itself hid stays hidden. Leaves Contours ON.
+      const PIXEL_HELPERS = `const canvas = document.querySelector('#view25d-host canvas'); const btn = document.getElementById('view25d-contours');
         const grab = () => { const c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height; const x = c.getContext('2d');
           x.drawImage(canvas, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; };
-        if (btn.getAttribute('aria-pressed') !== 'true') return { error: 'contours not on' };
-        btn.click(); const off = grab(); btn.click(); const on = grab();
-        let changed = 0, lit = 0;
-        for (let i = 0; i < on.length; i += 4) {
-          if (Math.abs(on[i] - off[i]) + Math.abs(on[i + 1] - off[i + 1]) + Math.abs(on[i + 2] - off[i + 2]) > 30) changed++;
-          if (on[i] + on[i + 1] + on[i + 2] > 0) lit++;
+        const changedAt = (a, b, i) => Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 30;
+        const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (changedAt(a, b, i)) n++; return n; };
+        const saved = new Map();
+        const hide = (list) => { for (const o of list) { if (!saved.has(o.material)) saved.set(o.material, o.material.visible); o.material.visible = false; } };
+        const restore = () => { for (const [m, v] of saved) m.visible = v; saved.clear(); };
+        const objs = d.contourLayerObjects();`;
+      const layerPixels = () => js(`${PIXEL_HELPERS}
+        if (!objs || btn.getAttribute('aria-pressed') !== 'true') return { error: 'contours not on' };
+        let off, linesOnly, labelsOnly, neither, both;
+        try {
+          btn.click(); off = grab();
+          hide(objs.labels); btn.click(); linesOnly = grab(); restore();
+          hide(objs.lines); btn.click(); btn.click(); labelsOnly = grab(); restore();
+          hide(objs.lines); hide(objs.labels); btn.click(); btn.click(); neither = grab(); restore();
+          btn.click(); btn.click(); both = grab();
+        } finally { restore(); if (btn.getAttribute('aria-pressed') !== 'true') btn.click(); }
+        // Where the changed label pixels fall: inside the screen rectangles of the labels drawn now (canvas pixels).
+        const k = canvas.width / canvas.clientWidth, w = canvas.width;
+        const rects = (d.contours.live ? d.contours.live.labelRects : []).map((l) => l.rect.map((v) => Math.round(v * k)));
+        let labelInside = 0; const perLabel = rects.map(() => 0);
+        for (let i = 0; i < off.length; i += 4) {
+          if (!changedAt(labelsOnly, off, i)) continue;
+          const px = (i / 4) % w, py = Math.floor(i / 4 / w);
+          let inside = false;
+          rects.forEach((r, n) => { if (px >= r[0] - 2 && px <= r[2] + 2 && py >= r[1] - 2 && py <= r[3] + 2) { inside = true; perLabel[n]++; } });
+          if (inside) labelInside++;
         }
-        return { changed, lit, total: on.length / 4, pressed: btn.getAttribute('aria-pressed') };`);
-      const pixelsShowContours = (px) => Boolean(px && !px.error && px.pressed === 'true' && px.lit > px.total * 0.5 && px.changed >= 200);
+        let lit = 0; for (let i = 0; i < both.length; i += 4) if (both[i] + both[i + 1] + both[i + 2] > 0) lit++;
+        const labels = diff(labelsOnly, off);
+        return { lines: diff(linesOnly, off), labels, labelInside, labelInsideShare: labels ? Number((labelInside / labels).toFixed(3)) : 0,
+          perLabel, both: diff(both, off), controlResidual: diff(neither, off), lit, total: both.length / 4, pressed: btn.getAttribute('aria-pressed') };`);
+      // Contours OFF as drawn: the OFF frame against a controlled frame with Contours ON and both layers hidden by the test.
+      // They match only when OFF really removes every contour pixel. Leaves Contours OFF.
+      const offPixels = () => js(`${PIXEL_HELPERS}
+        if (!objs || btn.getAttribute('aria-pressed') !== 'false') return { error: 'contours not off' };
+        let off, neither, off2;
+        try {
+          btn.click(); btn.click(); off = grab();
+          hide(objs.lines); hide(objs.labels); btn.click(); neither = grab(); restore();
+          btn.click(); off2 = grab();
+        } finally { restore(); if (btn.getAttribute('aria-pressed') !== 'false') btn.click(); }
+        return { residual: diff(off, neither), repeat: diff(off, off2), pressed: btn.getAttribute('aria-pressed') };`);
+      const PX = { lines: 300, labels: 100 };
+      const linesPixelsOk = (px) => Boolean(px && !px.error && px.pressed === 'true' && px.controlResidual <= 20 && px.lines >= PX.lines);
+      const labelsPixelsOk = (px) => Boolean(px && !px.error && px.pressed === 'true' && px.controlResidual <= 20 && px.labels >= PX.labels &&
+        px.labelInsideShare >= 0.8 && px.perLabel.length >= 1 && Math.max(0, ...px.perLabel) >= 20);
+      const pixelsShowContours = (px) => Boolean(px && !px.error && px.pressed === 'true' && px.lit > px.total * 0.5 && px.both >= 200);
+      const pxSummary = (px) => px && (px.error ? px : { lines: px.lines, labels: px.labels, labelInsideShare: px.labelInsideShare, perLabel: px.perLabel,
+        both: px.both, controlResidual: px.controlResidual });
       // Screen layout of the drawn contour labels against each other and the badges shown this frame (rack distance ruler,
       // tree marks): every overlap of real rectangles, and the labels that collision placement hid.
       const labelLayout = () => js(`const lv = d.contours.live; const items = (d.overlay && d.overlay.items) || [];
@@ -336,13 +426,31 @@ async function runSize(width, height) {
             note: document.getElementById('demo1-terrain-note').textContent }; })()`);
         check(row.shown && row.options[0] === 'Flat ground' && row.options.includes('Rolling hills'), 'builder: ground shape choice shows plain-English names, Flat ground first', row);
         check(/Made-up gameplay ground shapes/.test(row.note) && /only how the ground looks/.test(row.note), 'builder: the note says the shapes are made up and change only the look', row.note);
+        // The builder has finished opening (its preview is in and nothing re-renders the form) before the shape is chosen,
+        // and the choice is still there, unchanged over several reads, when Create is pressed.
+        const steady = async (cond, what) => {
+          const deadline = Date.now() + 30000;
+          let run = 0;
+          while (Date.now() < deadline && run < 4) { run = (await js(cond).catch(() => false)) ? run + 1 : 0; await sleep(150); }
+          return check(run >= 4, 'builder: ' + what);
+        };
+        const ready = "return !document.getElementById('demo1-create').disabled && !st.busy;";
+        await steady(ready, 'the builder has finished opening before the ground shape is chosen');
         await evaluate(`(() => { const s = document.getElementById('demo1-terrain'); s.value = ${JSON.stringify(terrainValue)};
           s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-        await waitFor("return !document.getElementById('demo1-create').disabled;", 'Create Woodland enabled', 30000);
+        await steady(`if (document.getElementById('demo1-terrain').value !== ${JSON.stringify(terrainValue)}) return false; ${ready}`,
+          'the chosen ground shape stays chosen and Create Woodland is enabled');
+        const sessionBefore = await js('return st.view ? st.view.sessionId : null;');
+        const chosenNow = await evaluate("document.getElementById('demo1-terrain').value");
+        if (chosenNow !== terrainValue) check(false, 'builder: the chosen ground shape is still chosen when Create Woodland is pressed', { wanted: terrainValue, got: chosenNow });
         await click('#demo1-create');
-        await sleep(300);
+        // Either the unsaved-progress question appears or the builder starts creating: wait for whichever really happens.
+        await waitFor("return !document.getElementById('demo1-unsaved').hidden || !document.getElementById('demo1-builder').open || st.busy;", 'Create Woodland answered', 30000);
         if (await evaluate("!document.getElementById('demo1-unsaved').hidden")) await click('#demo1-replace');
         await waitFor("return !document.getElementById('demo1-builder').open && !st.busy;", 'builder closed', 60000);
+        // The new woodland is in the page (a new session with its active rack) before the map is waited on.
+        await waitFor(`return !st.busy && st.view && st.view.sessionId !== ${JSON.stringify(sessionBefore)} && Boolean(st.areaId) &&
+          st.view.areas.some((a) => a.areaId === st.areaId);`, 'the new woodland in the page', 60000);
         await settle('new woodland');
       };
       await createInBuilder(HILLY);
@@ -353,8 +461,10 @@ async function runSize(width, height) {
       check(c.available && c.drawnInScene === true && c.hidden === false && c.disabled === false && c.pressed === 'true', 'hilly: contours drawn and the Contours button is on', c);
       const liveAngled = await liveLayer();
       check(layerDrawn(liveAngled), 'hilly: live line meshes with drawable geometry and textured label sprites are drawn (angled)', layerSummary(liveAngled));
-      const pxAngled = await pixelDiff();
-      check(pixelsShowContours(pxAngled), 'hilly: the rendered frame changes where contours are drawn (angled, Contours OFF vs ON)', pxAngled);
+      const pxAngled = await layerPixels();
+      check(pixelsShowContours(pxAngled), 'hilly: the rendered frame changes where contours are drawn (angled, Contours OFF vs ON)', pxSummary(pxAngled));
+      check(linesPixelsOk(pxAngled), 'hilly: contour lines draw their own pixels (angled, labels hidden by the test)', pxSummary(pxAngled));
+      check(labelsPixelsOk(pxAngled), 'hilly: contour labels draw their own pixels inside their rectangles (angled, lines hidden by the test)', pxSummary(pxAngled));
       const ct = c.terrain && c.terrain.contours;
       check(ct && ct.minorLines + ct.majorLines > 0 && ct.labels.length > 0 && ct.contourIntervalM === hilly.terrain.contourIntervalM, 'hilly: engine contour lines and labels are drawn', ct && { minor: ct.minorLines, major: ct.majorLines, labels: ct.labels.length });
       check(ct && ct.labels.every((l) => hilly.terrain.labels.some((e) => e.text === l.text && e.xm === l.xM && e.zm === l.zM)), 'hilly: every drawn label is an engine label at its engine position');
@@ -422,18 +532,24 @@ async function runSize(width, height) {
       const target = await clickTree('t.isLiving && t.heightM > 6');
       const before = await contoursState();
       await click('#view25d-contours');
-      await sleep(300);
+      await waitPressed('false');
       const off = await contoursState();
       check(off.drawnInScene === false && off.groupVisible === false && off.pressed === 'false' && off.shown === false &&
         off.live && off.live.drawableLines === 0 && off.live.drawnLabels === 0, 'toggle: Contours OFF hides the lines and labels', { ...off, live: layerSummary(off.live) });
+      const pxOff = await offPixels();
+      check(pxOff && !pxOff.error && pxOff.pressed === 'false' && pxOff.residual <= 20 && pxOff.repeat <= 20,
+        'toggle: the Contours OFF frame has no contour pixels (same as both layers hidden)', pxOff);
       check(JSON.stringify(off.camera) === JSON.stringify(before.camera), 'toggle: the camera does not move', { before: before.camera, after: off.camera });
       check(off.selected === before.selected && off.selected === (target && target.treeId) && off.drafts === before.drafts && off.areaId === before.areaId, 'toggle: selection, rack and drafts are kept', { before: before.selected, after: off.selected });
       if (width === 1280) await shot('contours-toggled-off');
       await click('#view25d-contours');
-      await sleep(300);
+      await waitPressed('true');
       const on = await contoursState();
       check(on.drawnInScene === true && layerDrawn(on.live) && on.pressed === 'true' && JSON.stringify(on.camera) === JSON.stringify(before.camera) && on.selected === before.selected,
         'toggle: Contours ON shows live lines and labels again, camera and selection unchanged', { ...on, live: layerSummary(on.live) });
+      const pxOn = await layerPixels();
+      check(linesPixelsOk(pxOn), 'toggle: after Contours ON the lines draw their own pixels (labels hidden by the test)', pxSummary(pxOn));
+      check(labelsPixelsOk(pxOn), 'toggle: after Contours ON the labels draw their own pixels inside their rectangles (lines hidden by the test)', pxSummary(pxOn));
 
       // Overhead snap of the whole stand (no tree selected), with the existing "Reduce crown opacity" aid so the ground under
       // the canopy shows: crisp contours and labels seen from straight above.
@@ -446,8 +562,10 @@ async function runSize(width, height) {
         return { visible: c.drawnInScene, live: c.live, labelHeightM: c.labelHeightM,
           pressed: document.getElementById('view25d-overhead').getAttribute('aria-pressed') };`);
       check(over.visible && over.pressed === 'true' && layerDrawn(over.live), 'overhead: live lines and at least one drawn label are on screen', { ...over, live: layerSummary(over.live) });
-      const pxOver = await pixelDiff();
-      check(pixelsShowContours(pxOver), 'overhead: the rendered frame changes where contours are drawn (Contours OFF vs ON)', pxOver);
+      const pxOver = await layerPixels();
+      check(pixelsShowContours(pxOver), 'overhead: the rendered frame changes where contours are drawn (Contours OFF vs ON)', pxSummary(pxOver));
+      check(linesPixelsOk(pxOver), 'overhead: contour lines draw their own pixels (labels hidden by the test)', pxSummary(pxOver));
+      check(labelsPixelsOk(pxOver), 'overhead: contour labels draw their own pixels inside their rectangles (lines hidden by the test)', pxSummary(pxOver));
       const overLayout = await labelLayout();
       check(overLayout.drawn >= 1 && overLayout.labelPairs.length === 0 && overLayout.badgeHits.length === 0 && overLayout.outside === 0,
         'labels: overhead framing shows labels with no overlap between labels or with badges', overLayout);
@@ -478,7 +596,7 @@ async function runSize(width, height) {
       const states = [];
       for (let a = 176; a <= 184; a += 1) {
         await js(`d.frameWorldPoint(30, 6, 40, { polarDeg: 76, azimuthDeg: ${a}, zoom: 0.45 }); return true;`);
-        await sleep(120);
+        await quiet('orbit step');
         states.push(await js('return d.contours.live.labels.map((l) => l.drawn);'));
       }
       const flips = states[0].map((_, i) => states.reduce((n, st, k) => n + (k > 0 && st[i] !== states[k - 1][i] ? 1 : 0), 0));
@@ -505,6 +623,13 @@ async function runSize(width, height) {
         await waitFor(`return !st.busy && st.view.areas.find((a) => a.areaId === st.areaId).cropTreeIds.includes(${JSON.stringify(cropTree.treeId)});`, 'Crop mark on ' + cropTree.treeId, 20000);
         const crop = await js(`return st.view.areas.find((a) => a.areaId === st.areaId).cropTreeIds.includes(${JSON.stringify(cropTree.treeId)});`);
         check(crop, 'work: Crop toggle marks exactly the clicked tree', cropTree.treeId);
+        // The map is rebuilt with the new Crop Tree ring before the next tree is looked for.
+        await waitFor(`return Boolean(d.management && d.management.crop.some((m) => m.treeId === ${JSON.stringify(cropTree.treeId)}));`, 'Crop Tree ring drawn on the rebuilt map', 20000);
+        // A selected Crop Tree badges its competitors once the engine's competition report arrives, and a click on a badged
+        // competitor checks it in the Competitors list instead of selecting it (playtest fix). Clear the selection first so
+        // the next click is an ordinary tree selection, however fast that report comes back.
+        await key('Escape');
+        await waitFor('return s.selectedId() === null && !st.busy;', 'selection cleared after Crop', 10000);
       } else check(false, 'work: a tree to mark as a Crop Tree');
       const fellTree = await clickTree(`t.isLiving && !t.cropTree && !t.habitatTree && t.heightM > 6 && t.treeId !== ${JSON.stringify(cropTree && cropTree.treeId)} &&
         !st.view.areas.find((a) => a.areaId === st.areaId).cropTreeIds.includes(t.treeId)`);
@@ -518,9 +643,9 @@ async function runSize(width, height) {
         const planOf = () => js("return JSON.stringify({ pending: st.view.pending, approved: st.view.approved, revision: st.view.planStateRevision, drafts: s.draftOf(st.areaId), selected: s.selectedId() });");
         const planBefore = await planOf();
         await click('#view25d-contours');
-        await sleep(300);
+        await waitPressed('false');
         await click('#view25d-contours');
-        await sleep(300);
+        await waitPressed('true');
         await idle('after contours toggle with a draft');
         const planAfter = await planOf();
         const pressedAfter = await evaluate("document.getElementById('view25d-contours').getAttribute('aria-pressed')");
@@ -575,6 +700,9 @@ async function runSize(width, height) {
       await click('#load-do');
       await waitFor("return !document.getElementById('saves-dialog').open && !st.busy;", 'loaded', 60000);
       if (await evaluate("!document.getElementById('start-menu').hidden")) await click('#start-resume');
+      // The loaded woodland is in the page (a new session with its active rack) before the map is waited on.
+      await waitFor(`return !st.busy && st.view && st.view.sessionId !== ${JSON.stringify(flatSessionId)} && Boolean(st.areaId) &&
+        st.view.areas.some((a) => a.areaId === st.areaId);`, 'the loaded woodland in the page', 60000);
       await settle('loaded hilly woodland');
       const loaded = await js('return { terrain: JSON.stringify(st.view.terrain), recipe: st.recipe && st.recipe.terrain, sessionId: st.view.sessionId };');
       // The flat woodland must really have been replaced by the load (a new session), not left in place with stale state.

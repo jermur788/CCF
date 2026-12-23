@@ -1388,9 +1388,32 @@ export function createView25dRenderer() {
   }
   const probeFrustum = new Frustum();
   const probeMatrix = new Matrix4();
-  // What the contour layer really holds right now: its line meshes (drawable triangles, material opacity, drawn, inside
-  // the camera's view) and its label sprites (text, a non-empty texture, drawn, and the screen rectangle the label
-  // placement gave it). Counts precomputed at build time are not used here.
+  const probeScale = new Vector3();
+  // Why an object would not be drawn this frame, as the renderer decides it: the object or a parent hidden, outside the
+  // live scene, not on a layer the camera draws, no material, a hidden material, zero opacity, colour writes off, empty
+  // geometry or draw range, or a zero world scale. Returns the reasons (an empty list means it is drawn).
+  function notRenderedBecause(o) {
+    const why = [];
+    if (!drawnInLiveScene(o)) why.push('hidden-or-detached');
+    if (!camera || !o.layers.test(camera.layers)) why.push('camera-layers');
+    const m = o.material;
+    if (!m || Array.isArray(m)) why.push('material');
+    else {
+      if (!m.visible) why.push('material-hidden');
+      if (!(m.opacity > 0)) why.push('opacity');
+      if (m.colorWrite === false) why.push('color-write');
+    }
+    const g = o.geometry;
+    const vertices = g && g.attributes && g.attributes.position ? g.attributes.position.count : 0;
+    const available = g ? (g.index ? g.index.count : vertices) - g.drawRange.start : 0;
+    if (!(vertices > 0) || !(Math.min(available, g.drawRange.count) > 0)) why.push('empty-geometry');
+    o.getWorldScale(probeScale);
+    if (!(Math.abs(probeScale.x * probeScale.y * (o.isSprite ? 1 : probeScale.z)) > 1e-9)) why.push('zero-scale');
+    return why;
+  }
+  // What the contour layer really holds right now: its line meshes (drawable triangles, inside the camera's view) and its
+  // label sprites (text, a non-empty texture, inside the view, and the screen rectangle the label placement gave it), each
+  // with `rendered` (notRenderedBecause finds nothing) and `notRendered` (the reasons). Build-time counts are not used.
   function liveContours() {
     const group = currentBuild && currentBuild.terrainContours;
     if (!group || !camera) return null;
@@ -1410,20 +1433,23 @@ export function createView25dRenderer() {
         const sx = (anchor.x + 1) * 0.5 * vw, sy = (1 - anchor.y) * 0.5 * vh;
         const wPx = o.scale.x * pxPerM, hPx = o.scale.y * pxPerM;
         const rect = [sx - wPx * o.center.x, sy - hPx * (1 - o.center.y), sx + wPx * (1 - o.center.x), sy + hPx * o.center.y].map((v) => Number(v.toFixed(1)));
-        labels.push({ text: o.userData.text, drawn: drawnInLiveScene(o), textured: Boolean(img && img.width > 0 && img.height > 0),
-          opacity: o.material ? o.material.opacity : 0, inView: probeFrustum.intersectsSprite(o), rect, placedRect: o.userData.screenRect || null });
+        const notRendered = notRenderedBecause(o);
+        labels.push({ text: o.userData.text, drawn: drawnInLiveScene(o), rendered: notRendered.length === 0, notRendered,
+          textured: Boolean(img && img.width > 0 && img.height > 0), opacity: o.material ? o.material.opacity : 0,
+          inView: probeFrustum.intersectsSprite(o), rect, placedRect: o.userData.screenRect || null });
       } else if (o.isMesh) {
         const g = o.geometry;
         const vertices = g && g.attributes && g.attributes.position ? g.attributes.position.count : 0;
         const indexed = g && g.index ? g.index.count : vertices;
-        const range = g ? Math.min(indexed, g.drawRange.count) : 0;
+        const range = g ? Math.max(0, Math.min(indexed - g.drawRange.start, g.drawRange.count)) : 0;
+        const notRendered = notRenderedBecause(o);
         lines.push({ name: o.name, triangles: Math.floor(range / 3), vertices, drawn: drawnInLiveScene(o),
-          opacity: o.material ? o.material.opacity : 0, materialVisible: Boolean(o.material && o.material.visible),
-          inView: Boolean(g) && vertices > 0 && probeFrustum.intersectsObject(o) });
+          rendered: notRendered.length === 0, notRendered, opacity: o.material ? o.material.opacity : 0,
+          materialVisible: Boolean(o.material && o.material.visible), inView: Boolean(g) && vertices > 0 && probeFrustum.intersectsObject(o) });
       }
     });
-    const drawableLines = lines.filter((l) => l.drawn && l.materialVisible && l.opacity > 0 && l.triangles > 0 && l.inView);
-    const drawnLabels = labels.filter((l) => l.drawn && l.textured && l.opacity > 0 && l.inView);
+    const drawableLines = lines.filter((l) => l.rendered && l.triangles > 0 && l.inView);
+    const drawnLabels = labels.filter((l) => l.rendered && l.textured && l.inView);
     return { inScene: drawnInLiveScene(group), viewportPx: [vw, vh], lines, labels, drawableLines: drawableLines.length,
       drawableTriangles: drawableLines.reduce((n, l) => n + l.triangles, 0), drawnLabels: drawnLabels.length,
       labelRects: drawnLabels.map((l) => ({ text: l.text, rect: l.rect })) };
@@ -3467,6 +3493,16 @@ export function createView25dRenderer() {
       },
       // Test hook (read-only): drawn trunk bases against the drawn floor below them (see probeTerrainSeating).
       probeTerrainSeating(limit) { return probeTerrainSeating(limit); },
+      // Test hook: the live contour line meshes and label sprites themselves (nothing is changed here). The browser test
+      // hides one layer's materials for a single synchronous frame to measure the other layer's own pixels, then restores
+      // them before the frame ends; no player control reaches this.
+      contourLayerObjects() {
+        const group = currentBuild && currentBuild.terrainContours;
+        if (!group) return null;
+        const lines = [], labels = [];
+        group.traverse((o) => { if (o.isSprite) labels.push(o); else if (o.isMesh) lines.push(o); });
+        return { lines, labels };
+      },
       // Test/screenshot hook: aim the camera at an authoritative world point (xM, elevation, zM).
       frameWorldPoint(xM, yM, zM, opts) {
         if (!camera || !controls) return null;
