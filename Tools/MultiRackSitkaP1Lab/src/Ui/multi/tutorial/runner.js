@@ -1150,13 +1150,16 @@ function openingCovers() {
 }
 
 // null when no welcome is due; 'waiting' while the opening still covers the map; 'shown' when the card is on screen.
-// Only on Stage 1's first step with nothing completed, and only on the starter woodland (otherwise Step 1's own card offers
-// "Create the starter woodland").
+// Only on Stage 1's first step with nothing completed. While the map is covered the card waits (so Step 1 never flashes up
+// under the loading screen); once uncovered it shows only on the starter woodland. Otherwise, and whenever the starter create
+// needs the player, Step 1's own card is drawn, because it carries "Create the starter woodland".
 function mapWelcomeOf(lesson, entry, step, snapshot) {
   if (!progress.mapWelcomePending || !isMapWelcomeLesson(lesson) || !entry || entry.completed ||
       entry.completedStepIds.length > 0 || !step || step !== lesson.steps[0]) return null;
-  if (ui.starterLoading || !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter || null })) return null;
-  return openingCovers() ? 'waiting' : 'shown';
+  if (ui.starterWaitExpired || ui.starterTransportLost) return null;
+  const covered = openingCovers();
+  if (covered) return 'waiting';
+  return CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter || null }) ? 'shown' : null;
 }
 
 // The loading screen comes down on a timer in main.js without a render, so the waiting card watches it (and the introduction
