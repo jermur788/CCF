@@ -96,7 +96,7 @@ button, select, input, textarea { font: inherit; color: inherit; }
 .rack-shape { fill: #14271a; stroke: #3c5c44; stroke-width: 0.25; }
 .strip-shape { fill: #3a3123; stroke: #6b5a3c; stroke-width: 0.2; stroke-dasharray: 0.8 0.5; }
 .map-label { fill: var(--muted); font-size: 1.6px; pointer-events: none; }
-.tree-label { fill: #d6e3cf; font-size: 0.75px; pointer-events: none; }
+.tree-label { fill: #d6e3cf; font-size: 0.55px; pointer-events: none; }
 .crown { fill: #2d6a3e; fill-opacity: 0.55; stroke: #1b3d25; stroke-width: 0.06; cursor: pointer; }
 .crown:hover { fill-opacity: 0.85; }
 .stem { fill: #6b4b2a; pointer-events: none; }
@@ -182,3 +182,4 @@ details > summary { cursor: pointer; color: var(--accent); margin: 8px 0 4px; }
 .bundle-text { width: min(520px, 86vw); height: 50vh; background: var(--panel-2); border: 1px solid var(--line); font-family: monospace; font-size: 11px; }
 .tree-label { display: none; }
 .map.show-labels .tree-label { display: inline; }
+.strip-label { font-size: 1.2px; fill: #b9a57e; }

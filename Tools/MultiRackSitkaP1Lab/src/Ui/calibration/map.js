@@ -23,7 +23,7 @@ export function defaultLayers(mode) {
   };
 }
 
-const PAD = 2;
+const PAD = 3;
 const LABEL_ZOOM_WIDTH = 26; // tree labels appear once the view is narrower than this many metres
 
 export function createMap(root, { onPick }) {
@@ -113,7 +113,7 @@ export function createMap(root, { onPick }) {
   root.addEventListener('pointercancel', endDrag);
 
   function ring(group, tree, offset, className, extra) {
-    group.append(svg('circle', { cx: tree.xM, cy: -tree.zM, r: (tree.crownRadiusM + offset).toFixed(3), class: 'ring ' + className, ...extra }));
+    group.append(svg('circle', { cx: tree.xm, cy: -tree.zm, r: (tree.crownRadiusM + offset).toFixed(3), class: 'ring ' + className, ...extra }));
   }
 
   function render(next, { layers, selected, compareB, changed }) {
@@ -122,20 +122,22 @@ export function createMap(root, { onPick }) {
     clear(root);
     const ground = svg('g', { class: 'ground' });
     for (const rack of snapshot.racks) {
-      const points = rack.polygon.map((p) => p.xM.toFixed(2) + ',' + (-p.zM).toFixed(2)).join(' ');
+      const points = rack.polygon.map((p) => p.xm.toFixed(2) + ',' + (-p.zm).toFixed(2)).join(' ');
       ground.append(svg('polygon', { points, class: 'rack-shape' }));
-      const cx = rack.polygon.reduce((s, p) => s + p.xM, 0) / rack.polygon.length;
-      const maxZ = Math.max(...rack.polygon.map((p) => p.zM));
-      ground.append(svg('text', { x: cx, y: -maxZ - 0.5, class: 'map-label', 'text-anchor': 'middle', text: rack.label }));
+      const cx = rack.polygon.reduce((s, p) => s + p.xm, 0) / rack.polygon.length;
+      const maxZ = Math.max(...rack.polygon.map((p) => p.zm));
+      ground.append(svg('text', { x: cx, y: -maxZ - 1.4, class: 'map-label', 'text-anchor': 'middle', text: rack.label }));
     }
     for (const strip of snapshot.extractionRacks) {
       ground.append(svg('rect', {
         x: strip.westXM, y: -strip.northZM, width: strip.eastXM - strip.westXM, height: strip.northZM - strip.southZM,
         class: 'strip-shape',
       }));
+      // The label runs along the strip, so it never sits under the crowns or the map hint.
+      const sx = (strip.westXM + strip.eastXM) / 2, sz = -(strip.southZM + strip.northZM) / 2;
       ground.append(svg('text', {
-        x: (strip.westXM + strip.eastXM) / 2, y: -strip.southZM + 1.8, class: 'map-label', 'text-anchor': 'middle',
-        text: strip.label.replace('Extraction rack', 'Extraction rack (cleared)'),
+        x: sx, y: sz, class: 'map-label strip-label', 'text-anchor': 'middle', 'dominant-baseline': 'central',
+        transform: `rotate(-90 ${sx.toFixed(2)} ${sz.toFixed(2)})`, text: strip.label + ' (cleared)',
       }));
     }
     root.append(ground);
@@ -148,16 +150,16 @@ export function createMap(root, { onPick }) {
     const trees = [...snapshot.trees].sort((a, b) => b.crownRadiusM - a.crownRadiusM);
     for (const t of trees) {
       crowns.append(svg('circle', {
-        cx: t.xM, cy: -t.zM, r: t.crownRadiusM.toFixed(3), class: 'crown', 'data-tree': t.treeId,
+        cx: t.xm, cy: -t.zm, r: t.crownRadiusM.toFixed(3), class: 'crown', 'data-tree': t.treeId,
       }, svg('title', { text: t.label + ' — DBH ' + t.dbhCm.toFixed(1) + ' cm' })));
-      crowns.append(svg('circle', { cx: t.xM, cy: -t.zM, r: Math.max(0.08, t.dbhCm / 200).toFixed(3), class: 'stem' }));
+      crowns.append(svg('circle', { cx: t.xm, cy: -t.zm, r: Math.max(0.08, t.dbhCm / 200).toFixed(3), class: 'stem' }));
       if (layers.cropMark && t.cropMark) ring(rings, t, 0.2, 'ring-crop-mark');
       if (layers.habitatMark && t.habitatMark) ring(rings, t, 0.2, 'ring-habitat-mark');
       if (layers.fell && t.pendingFell) {
         ring(rings, t, 0.2, 'ring-fell');
         const d = Math.max(0.4, t.crownRadiusM * 0.5);
         rings.append(svg('path', {
-          d: `M${t.xM - d},${-t.zM - d}L${t.xM + d},${-t.zM + d}M${t.xM - d},${-t.zM + d}L${t.xM + d},${-t.zM - d}`,
+          d: `M${t.xm - d},${-t.zm - d}L${t.xm + d},${-t.zm + d}M${t.xm - d},${-t.zm + d}L${t.xm + d},${-t.zm - d}`,
           class: 'fell-cross',
         }));
       }
@@ -166,8 +168,8 @@ export function createMap(root, { onPick }) {
       if (layers.extend && t.extendProposal) ring(rings, t, 1.1, 'ring-extend');
       if (changedSet.has(t.treeId)) ring(rings, t, 1.35, 'ring-changed');
       if (t.treeId === selected) ring(rings, t, 1.6, 'ring-select');
-      if (t.treeId === compareB) ring(rings, t, 1.6, 'ring-compare');
-      labels.append(svg('text', { x: t.xM, y: -t.zM - t.crownRadiusM - 0.15, class: 'tree-label', 'text-anchor': 'middle', text: t.label }));
+      if (t.treeId === compareB) ring(rings, t, 1.95, 'ring-compare');
+      labels.append(svg('text', { x: t.xm, y: -t.zm - t.crownRadiusM - 0.15, class: 'tree-label', 'text-anchor': 'middle', text: t.label }));
     }
     root.append(crowns, rings, labels);
     if (first || !view) fit();

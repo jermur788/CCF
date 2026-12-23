@@ -22,6 +22,11 @@ function gateList(gates) {
   return list;
 }
 
+// The tree's current marks in words (display only; the flags come from the server).
+function marksText(f) {
+  return f.isCropMark ? 'Retained Crop Tree' : f.isHabitatMark ? 'Retained Habitat Tree' : f.isPendingFell ? 'Pending Fell' : 'No marks';
+}
+
 function verdictPill(label, yes) {
   return el('span', { className: 'pill ' + (yes ? 'yes' : 'no'), text: label });
 }
@@ -39,7 +44,7 @@ export function renderTree(panel, e, mode) {
   panel.append(el('div', { className: 'verdicts' },
     verdictPill(e.productionCropCandidate ? 'Crop candidate' : 'Not a Crop candidate', e.productionCropCandidate),
     verdictPill(e.productionHabitatCandidate ? 'Habitat candidate' : 'Not a Habitat candidate', e.productionHabitatCandidate),
-    verdictPill(f.marksText, f.isCropMark || f.isHabitatMark || f.isPendingFell)));
+    verdictPill(marksText(f), f.isCropMark || f.isHabitatMark || f.isPendingFell)));
   panel.append(table('facts', [
     ['Tree ID', f.treeId],
     ['DBH', fixed(f.dbhCm) + ' cm (rank ' + f.dbhRank + ' of ' + f.livingCount + ')'],
@@ -48,7 +53,7 @@ export function renderTree(panel, e, mode) {
     ['Crown class', f.crownClass],
     ['Stem form / quality', f.stemForm + ', ' + f.qualityClass],
     ['Species', f.speciesId],
-    ['Position', 'x ' + fixed(f.xM, 2) + ' m, z ' + fixed(f.zM, 2) + ' m'],
+    ['Position', 'x ' + fixed(f.xm, 2) + ' m, z ' + fixed(f.zm, 2) + ' m'],
   ]));
 
   const crop = [el('h3', { text: 'Crop Tree gates' }),
@@ -117,7 +122,7 @@ export function renderLog(panel, log, latest) {
   panel.append(el('h2', { text: 'What just changed' }));
   if (!latest) panel.append(el('p', { className: 'muted', text: 'No change yet. Mark, fell or clear a tree to see what enters or leaves each set.' }));
   else {
-    panel.append(el('div', { className: 'verdict-box', id: 'log-latest', text: latest.action + '. ' + latest.headline }));
+    panel.append(el('div', { className: 'verdict-box', id: 'log-latest', text: latest.headline }));
     panel.append(table('figures', [
       ['Crop candidates', latest.cropCandidatesBefore + ' → ' + latest.cropCandidatesAfter],
       ['Habitat candidates', latest.habitatCandidatesBefore + ' → ' + latest.habitatCandidatesAfter],

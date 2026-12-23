@@ -44,7 +44,7 @@ async function loadProviders() {
       for (const m of p.models) {
         const value = p.id + '|' + m.id;
         options.push({ value, provider: p.id, model: m.id, kind: p.kind });
-        group.append(el('option', { value, text: m.label + ' — ' + p.label }));
+        group.append(el('option', { value, text: m.label, title: m.label + ' via ' + p.label }));
       }
     } else {
       group.append(el('option', { value: '', disabled: true, text: p.status }));

@@ -13,6 +13,7 @@ const ui = {
   layers: defaultLayers('crop'),
   state: null,
   selected: null,
+  compareA: null, // the compared pair is kept apart from the selection, so selecting B later never compares B with itself
   compareB: null,
   picking: false,
   panel: 'tree',
@@ -95,7 +96,7 @@ function renderSidePanels() {
 }
 
 function showBanner(delta) {
-  byId('banner-headline').textContent = delta.action + '. ' + delta.headline;
+  byId('banner-headline').textContent = delta.headline;
   const list = clear(byId('banner-entries'));
   const lines = deltaLines(delta);
   for (const line of lines.slice(0, 6)) list.append(el('li', { text: line }));
@@ -109,7 +110,7 @@ function showBanner(delta) {
 async function applyState(state) {
   ui.state = state;
   if (ui.selected && !treeOf(ui.selected)) ui.selected = null;
-  if (ui.compareB && !treeOf(ui.compareB)) ui.compareB = null;
+  if (!treeOf(ui.compareA) || !treeOf(ui.compareB)) ui.compareA = ui.compareB = null;
   renderMap();
   renderToolbar();
   renderSidePanels();
@@ -118,8 +119,8 @@ async function applyState(state) {
     ui.explanation = await api.explain(ui.selected);
   } else ui.explanation = null;
   renderTreePanel();
-  if (ui.selected && ui.compareB) {
-    ui.comparison = await api.compare(ui.selected, ui.compareB);
+  if (ui.compareA && ui.compareB) {
+    ui.comparison = await api.compare(ui.compareA, ui.compareB);
     renderCompare(byId('panel-compare'), ui.comparison);
   } else if (!ui.comparison) renderCompareEmpty(byId('panel-compare'));
 }
@@ -128,6 +129,7 @@ async function pick(treeId, shift) {
   try {
     if ((shift || ui.picking) && ui.selected && treeId !== ui.selected) {
       ui.picking = false;
+      ui.compareA = ui.selected;
       ui.compareB = treeId;
       ui.comparison = await api.compare(ui.selected, treeId);
       renderCompare(byId('panel-compare'), ui.comparison);
@@ -155,8 +157,8 @@ async function mark(action) {
   try {
     const result = await api.mark(action, action === 'reset' ? undefined : ui.selected);
     ui.changed = result.delta.entries.map((e) => e.treeId);
-    showBanner(result.delta);
     await applyState(result.state);
+    showBanner(result.delta); // after the map and panels show the new state
     setStatus(result.delta.action + '.');
   } catch (error) {
     fail(error);
@@ -265,7 +267,7 @@ function wire() {
   });
   byId('stand-select').addEventListener('change', async (event) => {
     try {
-      ui.selected = ui.compareB = null;
+      ui.selected = ui.compareA = ui.compareB = null;
       ui.explanation = ui.comparison = null;
       ui.changed = [];
       byId('change-banner').hidden = true;

@@ -447,7 +447,7 @@ internal sealed class CalibrationService
         var eval = wb.Current;
         string? Name(string? id) => id is not null && eval.IsLiving(id) ? eval.Label(id) : null;
         string? compare = Name(compareA) is { } a && Name(compareB) is { } b ? a + " vs " + b : null;
-        return new CalibrationLiveContext(wb.Descriptor.Id, wb.Descriptor.Title, Name(selected), compare, latest?.Headline,
+        return new CalibrationLiveContext(wb.Descriptor.Id, wb.Descriptor.Title, Name(selected), compare, latest?.Action,
             tags.Count, eval.CropMarks.Count, eval.HabitatMarks.Count, eval.PendingFells.Count, chat.Count, eval.ExtendStatusText);
     }
 
