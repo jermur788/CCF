@@ -295,7 +295,7 @@ public sealed class RackGuidePanelTests
     [Test]
     public void ANoticeWhileTheTabletIsRaisedIsWrittenInTheGuidePanel()
     {
-        const string outside = "That tree is outside the dashed outline. Click one inside it, in the half still to mark.";
+        const string outside = "That tree is outside the dashed outline. Click a tree inside it.";
         var display = new RackDisplay();
         Assert.That(RackWalkHud.Feedback(State(RackStep.TabletInspect, display, raised: true, notice: outside)), Is.EqualTo(outside));
         Assert.That(RackWalkHud.Feedback(State(RackStep.TabletInspect, display, raised: true)), Is.Null);

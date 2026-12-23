@@ -73,6 +73,7 @@ internal sealed class RackTutorial
 {
     bool moved, looked, inspected;
     // Raising the tablet once the second half already passes skips the extra Habitat Tree request.
+    // A player who marked first then still owes the tablet check (Oriented), never the request.
     public bool TabletOpened { get; private set; }
     // The second-half walk's tablet job: a tree clicked inside the half still to mark. A timer or
     // merely pointing never counts, so the player has really found the half on the map.
@@ -124,9 +125,10 @@ internal sealed class RackTutorial
         if (half.Unpaired.Count > 0) return RackStep.HalfRival;
         if (half.Marked < half.Target) return RackStep.HalfCrop;
         if (!half.Complete) return RackStep.HalfFix;
-        if (!Oriented) return Tablet();
-        // Asked for once, never required: raising the tablet again moves on to finishing.
+        // Asked for once, never required, and before a finisher's tablet check: raising the tablet
+        // with the marks done moves on (to the check if it is still owed, otherwise to finishing).
         if (!half.HalfHabitat && half.HabitatAvailable && !TabletOpened && !raised) return RackStep.HalfHabitat;
+        if (!Oriented) return Tablet();
         return RackStep.Review;
     }
 }
@@ -139,14 +141,18 @@ internal static class RackKeys
 {
     public static RackEscape Escape(bool inspecting) => inspecting ? RackEscape.CloseInspection : RackEscape.Pause;
 
-    // M is the panel's single toggle: fold it to the "[M] Show guide" pill or open it again. It
-    // never touches the cursor. Without a lesson there is nothing to fold.
+    // M is the panel's single toggle: fold it to the "[M] Show guide" pill or open it again, on any
+    // walk that shows the panel. It never touches the cursor.
     public static bool TogglePanel(RackDisplay display, bool teaching)
     {
-        if (!teaching) return false;
+        if (!GuideShown(display.Hud, teaching)) return false;
         display.Collapsed = !display.Collapsed;
         return true;
     }
+
+    // Hiding the HUD with R also takes away a panel that has no lesson in it (free marking, or a
+    // look-only walk). A lesson's panel stays, as it always has, and M can still fold it.
+    public static bool GuideShown(FootHud hud, bool teaching) => teaching || hud != FootHud.Hidden;
 
     // Tab with the tablet raised swaps between using the map (cursor free) and walking (cursor locked).
     public static void ToggleTabletWalk(RackDisplay display)

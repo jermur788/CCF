@@ -163,6 +163,11 @@
 .walk-guide.guide-raised { left: auto; right: 18px; }
 .walk-guide.guide-collapsed { width: auto; padding: 3px 8px; border-radius: 18px; }
 .walk-guide .field-fold { font-size: 14px; }
+/* A notice that arrives while the tablet is up and the panel is folded rides in the pill. */
+.walk-guide .guide-pill-notice {
+    max-width: 300px; white-space: normal; font-size: 15px; letter-spacing: 0; color: #fff5dc;
+    -unity-font-style: normal; margin-right: 10px;
+}
 .guide-title { font-size: 23px; color: #fff5dc; margin: 3px 0 6px; white-space: normal; }
 .guide-art { height: 128px; margin-bottom: 4px; border-radius: 8px; }
 .guide-captions { margin-bottom: 7px; align-items: flex-start; }
@@ -186,6 +191,7 @@
 .compact .walk-guide { width: 440px; font-size: 18px; max-height: 716px; padding: 10px 17px 12px; }
 .compact .walk-guide.guide-collapsed { width: auto; padding: 3px 8px; }
 .compact .walk-guide .field-fold { font-size: 16px; }
+.compact .walk-guide .guide-pill-notice { max-width: 340px; font-size: 17px; }
 .compact .guide-title { font-size: 26px; }
 .compact .guide-art { height: 132px; }
 .compact .guide-caption { font-size: 15px; }

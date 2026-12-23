@@ -626,7 +626,7 @@ internal sealed class RackStand
     {
         tutorial.ObserveTabletPick(display.Raised, insideSection);
         if (HalfMode && !insideSection && !tutorial.Oriented)
-            Notify("That tree is outside the dashed outline. Click one inside it, in the half still to mark.");
+            Notify("That tree is outside the dashed outline. Click a tree inside it.");
     }
 
     RackHalfReport HalfReport()
