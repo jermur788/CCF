@@ -292,6 +292,8 @@ internal sealed class RackWalkHud : IRackHudView
         var g = s.Guide;
         if (s.Marking && g.Checks != null)
         {
+            // The second-half checks are whole phrases, too long to share one row.
+            checklist.EnableInClassList("guide-stack", g.HasSection);
             for (int i = 0; i < checks.Length; i++)
             {
                 checks[i].text = g.Checks[i];

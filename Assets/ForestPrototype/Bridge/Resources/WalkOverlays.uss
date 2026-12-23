@@ -158,6 +158,8 @@
 .walk-guide.guide-raised { left: auto; right: 18px; }
 .guide-title { font-size: 24px; color: #fff5dc; margin: 4px 0 7px; white-space: normal; }
 .guide-checks { border-top-width: 1px; border-top-color: #537465; padding-top: 9px; font-size: 15px; }
+.guide-stack { flex-direction: column; align-items: flex-start; }
+.guide-stack > * { margin-bottom: 4px; }
 .guide-tick { width: 17px; height: 15px; margin-right: 3px; }
 .guide-done { color: #9ee8ae; }
 .guide-hint { color: #f7d983; margin: 7px 0; font-size: 15px; white-space: normal; }

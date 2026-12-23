@@ -105,4 +105,25 @@ public sealed class RackRingTests
         Assert.That(RackInk.SectionOnMap(area, State(map, default)), Is.Null, "nothing without an active section");
         Assert.That(RackInk.SectionOnMap(area, State(map, secondHalf, occupied: 1)), Is.Null, "nothing on another rack's map");
     }
+
+    // The ring mesh takes vertex colours as they are; this project renders in linear space, so the
+    // sRGB tints must be converted or the 2D reds and oranges wash out to tan.
+    [Test]
+    public void RingColoursAreConvertedForALinearColourSpace()
+    {
+        var red = RackStand.RingTint(RingKind.Competitor, 1, false, default);
+        var linear = RackStand.VertexColour(red, ColorSpace.Linear);
+        Assert.That(linear, Is.EqualTo(red.linear));
+        Assert.That(linear.g, Is.LessThan(.1f), "#d94848 green is 0.28 in sRGB, 0.07 in linear");
+        Assert.That(linear.a, Is.EqualTo(red.a), "transparency is not a colour");
+        Assert.That(RackStand.VertexColour(red, ColorSpace.Gamma), Is.EqualTo(red));
+    }
+
+    [Test]
+    public void ARivalStepRingsAllFiveRankedCompetitors()
+    {
+        Assert.That(RackStand.Suggestions(RackStep.HalfRival), Is.EqualTo(5));
+        Assert.That(RackStand.Suggestions(RackStep.Competitors), Is.EqualTo(5));
+        Assert.That(RackStand.Suggestions(RackStep.Crop), Is.EqualTo(3));
+    }
 }

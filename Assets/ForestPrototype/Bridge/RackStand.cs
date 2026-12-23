@@ -233,6 +233,15 @@ internal sealed class RackStand
         return colour;
     }
 
+    // Mesh vertex colours reach the shader as they are, so in a linear colour space project they
+    // must be converted from the sRGB values the rest of the HUD uses. (The old LineRenderer rings
+    // were converted by Unity.) Without this, red rival rings show as tan and blue as pale blue.
+    internal static Color VertexColour(Color colour, ColorSpace space) => space == ColorSpace.Linear ? colour.linear : colour;
+
+    // How many unmarked trees get a ring. A rival step rings all five of the engine's ranked
+    // competitors, so the whole red-to-yellow scale can be seen; other steps suggest three.
+    internal static int Suggestions(RackStep step) => step is RackStep.Competitors or RackStep.HalfRival ? 5 : 3;
+
     void UpdateRings(RackStep step, Vector3 pos, bool hide)
     {
         if (surface == null) return;
@@ -275,7 +284,7 @@ internal sealed class RackStand
         }
         var focusAt = step is RackStep.Competitors or RackStep.HalfRival && crop != null ? crop.root.position : pos;
         var suggested = nearby.Where(t => t.mark == "").Select(Ring).Where(r => r.HasValue).Select(r => r.Value)
-            .OrderBy(r => (r.Tree.root.position - focusAt).sqrMagnitude).Take(3);
+            .OrderBy(r => (r.Tree.root.position - focusAt).sqrMagnitude).Take(Suggestions(step));
         var marked = nearby.Where(t => t.mark != "").OrderBy(t => (t.root.position - pos).sqrMagnitude)
             .Select(Ring).Where(r => r.HasValue).Select(r => r.Value);
         ringVertices.Clear();
@@ -283,7 +292,8 @@ internal sealed class RackStand
         ringTriangles.Clear();
         foreach (var (tree, kind, rank) in suggested.Concat(marked).Take(RingLimit))
             RackRings.Append(ringVertices, ringColours, ringTriangles, tree.root.position, .32f + tree.dbh / 200, kind,
-                RingTint(kind, rank, tree.mark != "", session.Progress), surface.SurfaceHeight);
+                VertexColour(RingTint(kind, rank, tree.mark != "", session.Progress), QualitySettings.activeColorSpace),
+                surface.SurfaceHeight);
         var mesh = ringMesh.sharedMesh;
         mesh.Clear();
         mesh.SetVertices(ringVertices);
