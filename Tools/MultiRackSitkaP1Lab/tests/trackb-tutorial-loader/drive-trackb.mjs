@@ -233,6 +233,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       await click('#walk-dismiss');
     }
     await page.locator('#opening-veil').waitFor({ state: 'hidden' });
+    await click('#tutorial-map-welcome-start'); // Playtest Round 2 Phase 2: the one-time Woodland Map welcome comes before Step 1
     await step('stand-metrics');
     await modules();
     if (!step5Only) await noForbiddenCopy('stand-metrics');

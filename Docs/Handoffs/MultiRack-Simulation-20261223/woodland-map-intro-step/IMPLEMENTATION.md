@@ -4,10 +4,11 @@
 |---|---|
 | Branch | `feat/multi-2d-woodland-map-intro-step-20261223` (pushed to `origin` only; not merged, no PR, no Windows package) |
 | BASE_2D_SHA | `824805ff75c5b3596425d32d7a94bce9d05b01fd` |
-| Final code commit (all checks below ran on it) | `479e36310f66dc268ecc7f4b62f8a33cc703bac5` |
-| This handoff | one docs-only commit on top; it changes nothing but this file |
+| Final code commit after the repair round (its checks are in "Repair round") | `a7499215bf17e3674df85e566ce0f5fd582a7c65` |
+| First-round code commit (the "Checks" section below ran on it) | `479e36310f66dc268ecc7f4b62f8a33cc703bac5` |
+| This handoff | docs-only commits on top; they change nothing but this file |
 | Toolchain | .NET SDK 8.0.133 (`~/ccf-scratch/extend-dotnet133`), Node v22.22.1, Chromium 159 (`/usr/bin/chromium-browser`, headless, ANGLE SwiftShader), raw CDP (no Playwright) |
-| Evidence | `~/ccf-scratch/map-intro-20261223/evidence/final-479e3631/` (outside the repo) |
+| Evidence | First round: `~/ccf-scratch/map-intro-20261223/evidence/final-479e3631/`. Repair round: `~/ccf-scratch/map-intro-20261223/repair/evidence/final/` (both outside the repo) |
 
 ## What changed
 
@@ -36,6 +37,9 @@ folder and this handoff.
   lowers the veil on a timer with no render. It is disconnected while nothing is waiting.
 - **Starter create fails.** If the starter create needs the player (wait expired or connection lost), or the open woodland is
   not the starter once uncovered, Step 1's own card is drawn, because it carries "Create the starter woodland".
+- **Restart or Replay create refused or fails (repair round).** The pending Restart stops covering the card as soon as its
+  create ends without a new woodland (409, server error, view too large). The welcome then shows again on the open starter
+  woodland. After a lost connection, Step 1's own card is drawn as above.
 - **Past the start.** A player already past the start is never sent back. Progress without the flag never shows the card.
   A flag found on progress where Stage 1 already has a completed step is dropped.
 - **Keyboard.** The section is `aria-labelledby` its heading (`#tutorial-step-prompt`, as on the step cards). The button is
@@ -59,7 +63,10 @@ Variants, so the card never claims marks the player did not make:
 
 - **Line 1, no marks in the woodland:** "…every tree crown and **any marks you add.**" This is always the case on the no-3D
   route.
-- **Line 1, marks but no desktop app:** "…every tree crown and **the marks you have made.**"
+- **Line 1, marks but no desktop app:** "…every tree crown and **the marks you have made.**" Since the repair round this
+  wording is also used in the desktop app when the marks did not come from this start's opening walk in this page, for
+  example after a reload. The wording is fixed when the card first shows, so a tree marked on the map while the card is up
+  never changes it.
 - **Line 3, no desktop app:** "Use the map for the big picture and spacing. **In the desktop app, a 3D walk lets you judge
   trunks and crowns at eye level.**"
 
@@ -136,15 +143,17 @@ Screenshots, all looked at:
 
 ## Existing tests and drivers that expect Step 1 on arrival
 
-None were edited. These Playwright drivers appear to wait for Step 1 (`stand-metrics`) straight after Start Scenario 1. They
-will need one click on `#tutorial-map-welcome-start` before that wait. They could not be run here because Playwright is not
-installed and no new dependency is allowed, so a blind edit could not be verified:
+Edited in the repair round (N-3), but **NOT run**: Playwright is not installed here and no new dependency is allowed. Each
+of these Playwright drivers now has one click on `#tutorial-map-welcome-start` before its wait for Step 1
+(`stand-metrics`). Nothing else in them changed. All five pass `node --check`.
 
-- `tests/trackb-tutorial-loader/drive-trackb.mjs` (line 236)
-- `tests/s1-final-behaviour/drive-final-behaviour.mjs` (line 347)
-- `tests/s1-save-continuity/drive-save-continuity.mjs` (line 367)
-- `tests/walk-rack/drive-flow-a.mjs` (line 158)
-- `tests/walk-rack/drive-walk.mjs` (line 92)
+- `tests/trackb-tutorial-loader/drive-trackb.mjs`: after the loading screen lifts, before `step('stand-metrics')`.
+- `tests/s1-final-behaviour/drive-final-behaviour.mjs`: the same, in Session A. Its later Scenario 1 opens are Continue,
+  Load or an already completed Stage 1, which never show the welcome.
+- `tests/s1-save-continuity/drive-save-continuity.mjs`: the same, in Session A.
+- `tests/walk-rack/drive-flow-a.mjs`: two places. One is after the opening (about line 158). The other is after its
+  Restart and the cancelled opening walk (about line 520), because a Restart arms the welcome again.
+- `tests/walk-rack/drive-walk.mjs`: straight after Start Scenario 1. Playwright's click waits for the card.
 
 These raw-CDP drivers already wait for retired Stage 1 step ids (`camera`, `observe`, `trees`), so they no longer match the
 current lesson whatever this change does. They were not touched:
@@ -182,7 +191,85 @@ node --test tests/map-welcome-intro/map-welcome.test.mjs
   `window.chrome.webview` and the bridge API, as the earlier Track B driver does.
 - **Windows.** No Windows browser or package.
 - **Skipped as instructed.** `Core.Tests`, `Phase1.Save.Tests`, `selftest.sh` and 2d-gate.
-- **Not run.** The five Playwright drivers listed above.
+- **Not run.** The five Playwright drivers listed above. They were edited in the repair round but never run.
 - **Walk return.** A walk return after the button (as opposed to a reload) was not driven end-to-end. The flag it depends on
   is already cleared, which the reload checks cover.
 - **Screen reader.** No screen-reader listening test was done. Accessible naming was checked from the DOM only.
+
+## Repair round
+
+The one bounded repair after the independent review (NEEDS CHANGES: B-1 blocking, N-1 to N-3). The final code commit is
+`a7499215bf17e3674df85e566ce0f5fd582a7c65`. Its changes are to `runner.js`, the welcome driver and the five Playwright
+drivers. No other file changed. There are no step-id, numbering or completion-rule changes.
+
+### What changed
+
+| Item | Change |
+|---|---|
+| **B-1** refused or failed Restart left an empty card | `createStarterQuietly` is now a small wrapper round the old body (`sendStarterCreate`). When a create ends with a pending Replay or Restart still set and no new woodland on screen, it records that pending entry in `ui.failedReplay` and asks for a render. This covers refused, server error, view too large, lost connection, expired wait, and a create handed to the New Woodland question, which covers the card while it is open. `openingCovers()` now counts a pending Replay only while it is not that failed entry. The pending entry itself is kept exactly as before, so a later new session still completes it (unchanged base behaviour). A Restart that is really in progress stays covered, by the pending entry and by `starterLoading`, until its new walk ends. |
+| B-1, found while checking | main.js raises the loading screen at once on Start or Restart, but the tutorial's next render comes a frame later. A welcome already on screen was therefore left under the loading screen for that frame. This was not visible to a player, because the screen is opaque, but it broke the "never under the loading screen" invariant. `hideMapWelcomeNow()` hides it at once in `beginScenarioOne` and `restartScenarioOne`. |
+| B-1, other waits checked | Each cover was traced. `openingWalk`, `starterLoading` and `startSent` are all cleared when their work ends. A walk ends by itself. The loading screen, introduction and New Woodland question are watched. The fresh copy `completePendingReplay` makes of a pending entry chosen before the first read keeps its failed mark. Two places that ended a wait without a render now ask for one: cancelling a waiting start (`hooks.cancelPendingReplay`), and the end of a New Woodland send. |
+| **N-1** map mark called a 3D-walk mark | `'3d'` wording only when this start's opening walk was launched in this page (`ui.openingWalkRan`, set where the walk is started, reset when the welcome is armed or dismissed). The first-line wording is fixed when the card first shows (`ui.welcomeMarks`). |
+| **N-2** New Woodland question not watched | `watchOpeningCover` also observes `woodland-dialog`, and the cancel hook asks for a render. |
+| **N-3** five Playwright drivers | One click each, plus the second place in `drive-flow-a.mjs`. See "Existing tests and drivers" above. **Not run.** |
+
+### New driver checks
+
+There is a new `refuse` route in `tests/map-welcome-intro/drive-map-welcome.mjs`. Like the others, it runs once per viewport
+on its own server and profile:
+
+- The desktop app is simulated and the opening walk returns with no marks.
+- **N-1:** a tree marked on the map leaves line 1 at "any marks you add".
+- **N-2:** the New Woodland question is open during a redraw and then cancelled. The welcome comes back.
+- **B-1 (real server, no faked reply):** a second request changes the woodland, so the page's fence is stale. Restart is then
+  refused with 409, and the welcome is on screen and usable. It is still usable after another mark.
+- **B-1 (replies made in the page):** a server error (500), view too large (503 `MultiViewPayloadBudgetExceeded`) or no
+  connection. Each leaves a usable card: the welcome, or Step 1 after the lost connection.
+- **Restart really in progress:** a slow but real Restart, delayed 3 s in the page, shows no welcome before its new walk. The
+  new walk's welcome follows with the flag armed and no marks claimed, and its button gives Step 1 of 12.
+- **Page problems:** the one 409 this route provokes is the only problem allowed, and only in this route.
+
+`--only=<route>` runs one route for a quick re-run. The `broken` mutant's anchor follows the renamed `renderMapWelcome`
+argument.
+
+**These checks failed first.** At 1280×720 on `d63b093a` (`fdc27090f`, checks committed before the fix): 16 pass, 6 fail
+(N-1, N-2, the 409 twice, 500, budget). On the base `runner.js` with the final waits: 15 pass, 7 fail.
+
+**Frames are slow on this machine.** It has 6 cores and was shared with another session's headless Chromium (load average
+7 to 17). Animation frames in the software-WebGL page were sometimes delayed by several seconds (measured 3.3 s and 6.5 s).
+The refuse route therefore waits up to 20 s for the card, and 30 s after the new walk, as the existing arrival check does
+(20 s). That does not weaken any check, because the base code never shows the card at all.
+
+### Checks on `a7499215bf17e3674df85e566ce0f5fd582a7c65`
+
+| # | Check | Result |
+|---|---|---|
+| 1 | `dotnet build Tools/MultiRackSitkaP1Lab/src/Ui/SitkaP1.Ui.csproj -c Release --no-incremental`, SDK 8.0.133 (`~/ccf-scratch/extend-dotnet133`). `.p0ref` DLL sha256 `9a99f781…34b3` | **0 warnings, 0 errors** |
+| 2 | `node Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs` | **PASS**, 52 modules |
+| 3 | Welcome driver, 1920×1080, run alone | **70 pass, 0 fail**, exit 0 (bridge 27, browser 21, refuse 22) |
+| 3 | Welcome driver, 1280×720, run alone afterwards | **70 pass, 0 fail**, exit 0 (bridge 27, browser 21, refuse 22) |
+| 3a | Page problems | Zero in the bridge and browser routes. In the refuse route the only one is `log: Failed to load resource: the server responded with a status of 409 (Conflict)`, the provoked refusal. Every server stopped cleanly on SIGINT with empty stderr. |
+| 4a | `--mutant=broken` | **Caught**: 1 pass, 1 fail ("welcome on arrival (no 3D)" times out), exit 1 |
+| 4b | `--mutant=twice` | **Caught**: 15 pass, 2 fail ("reload after the button: no welcome, Step 1 card"), exit 1 |
+| 5 | Tutorial unit tests (`run-unit.sh`, `DOTNET` set) | **23 files, 98 tests, 86 pass, 11 fail**: the same 11 failures as on the base, as listed in the review |
+
+Logs: `~/ccf-scratch/map-intro-20261223/repair/evidence/final/` (`build.log`, `module-graph.log`, `unit.log`,
+`driver-1920x1080.out`, `driver-1280x720.out`, `mutant-broken.out`, `mutant-twice.out`, plus `results.json` / `results.log`
+in each size folder).
+
+Screenshots, all looked at, in `~/ccf-scratch/map-intro-20261223/repair/evidence/final/{1920x1080,1280x720}/`:
+
+- The six first-round shots per size, as above.
+- `{size}-refuse-1-refused-409.png`: the welcome, usable, under "Refused: Tutorial woodland".
+- `{size}-refuse-2-failed-500.png`, `{size}-refuse-2-failed-budget.png`: the welcome, usable.
+- `{size}-refuse-2-failed-transport.png`: Step 1's own card. The alert in this shot is left over from the budget step
+  before it.
+- `{size}-refuse-3-restart-welcome.png`: the welcome after the new walk, with "any marks you add".
+
+### Still not verified
+
+- Everything in "Not verified" above still applies: no Unity, no real desktop app, no Windows, no screen reader.
+- **The five Playwright drivers were edited but NOT run.**
+- `Core.Tests`, `Phase1.Save.Tests`, `selftest.sh` and Unity were skipped as instructed.
+- The reviewer's `adv.mjs` scenarios were not re-run as a whole. Its refused-Restart, failed-create, map-mark and
+  New Woodland cases are covered by the new `refuse` route.
