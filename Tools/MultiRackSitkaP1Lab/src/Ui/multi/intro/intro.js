@@ -6,6 +6,7 @@
 // The document policy is img-src data:, no font-src and no inline code, so both kinds of asset are fetched from the
 // same origin and handed to the page as bytes: each painting becomes a data: URL, each font a FontFace built from an
 // ArrayBuffer (no font URL is ever requested by CSS).
+import { FORESTRY_QUOTES } from '../forestry-quotes.js';
 
 // Each painting is matched to its <img data-intro-art="N"> by page number: 0 is the opening title, 1–3 the introduction.
 const ART = [
@@ -114,6 +115,8 @@ const LOADING_SCREEN_ID = 'opening-veil';
 export function showLoadingScreen(status, reason) {
   const veil = document.getElementById(LOADING_SCREEN_ID);
   if (!veil) return;
+  // A screen that is already up keeps its quote; a screen coming up picks the next one.
+  if (veil.hidden || !currentQuote) showNextQuote();
   veil.dataset.loadingReason = reason || 'loading';
   const bar = document.getElementById('opening-progress');
   if (bar && reason !== 'startup') bar.removeAttribute('value');
@@ -139,6 +142,93 @@ export function hideLoadingScreen() {
 export function loadingScreenShown() {
   const veil = document.getElementById(LOADING_SCREEN_ID);
   return Boolean(veil && !veil.hidden);
+}
+
+// ---- Forestry quotes ---------------------------------------------------------------------------------------------------
+// One quote per loading or 3D transition screen, from the data-only bank in ../forestry-quotes.js. The first launch ever
+// always shows the Morozov entry; after that each new screen picks at random, never the same quote twice in a row when the
+// bank has two or more. The choice is remembered in localStorage (QUOTE_STORAGE_KEY); if storage is blocked or holds
+// anything unexpected the page still works, and treats the launch as a first one. A screen never swaps its quote while it is
+// showing: only showLoadingScreen on a hidden screen, the start-up and a replayed introduction pick a new one.
+export const QUOTE_STORAGE_KEY = 'ccf.multi.forestry-quotes.v1';
+const FIRST_QUOTE_AUTHOR = 'Morozov';
+
+function usableQuotes(quotes) {
+  return (Array.isArray(quotes) ? quotes : []).filter((quote) => quote && typeof quote.text === 'string' &&
+    quote.text.trim() !== '' && typeof quote.attribution === 'string');
+}
+
+// Reads what the last launch remembered. Anything unreadable counts as "never shown".
+export function readQuoteMemory(storage) {
+  try {
+    const raw = storage ? storage.getItem(QUOTE_STORAGE_KEY) : null;
+    const value = raw ? JSON.parse(raw) : null;
+    if (value && value.firstShown === true && (value.last === null || typeof value.last === 'string')) {
+      return { firstShown: true, last: value.last };
+    }
+  } catch { /* blocked or corrupt storage: fall through */ }
+  return { firstShown: false, last: null };
+}
+
+export function writeQuoteMemory(storage, quote) {
+  const memory = { firstShown: true, last: quote ? quote.text : null };
+  try { if (storage) storage.setItem(QUOTE_STORAGE_KEY, JSON.stringify(memory)); } catch { /* storage blocked */ }
+  return memory;
+}
+
+// Pure choice (unit-tested): the Morozov entry on a first launch, otherwise any quote except the one shown last. A last
+// quote that has since been removed from the bank simply rules nothing out. Returns null for an empty bank.
+export function chooseQuote(quotes, memory, random = Math.random) {
+  const pool = usableQuotes(quotes);
+  if (!pool.length) return null;
+  if (!memory || memory.firstShown !== true) return pool.find((quote) => quote.attribution.includes(FIRST_QUOTE_AUTHOR)) || pool[0];
+  if (pool.length === 1) return pool[0];
+  const others = pool.filter((quote) => quote.text !== memory.last);
+  const choices = others.length ? others : pool;
+  const index = Math.min(choices.length - 1, Math.max(0, Math.floor(Number(random()) * choices.length) || 0));
+  return choices[index];
+}
+
+function quoteStorage() {
+  try { return globalThis.localStorage || null; } catch { return null; }
+}
+
+let quoteMemory = null; // this page's copy, so rotation still works when storage is blocked
+let currentQuote = null;
+
+function renderQuote(quote) {
+  if (typeof document === 'undefined') return;
+  for (const block of document.querySelectorAll('[data-forestry-quote]')) {
+    const text = block.querySelector('[data-quote-text]');
+    const by = block.querySelector('[data-quote-attribution]');
+    if (text && text.textContent !== (quote ? quote.text : '')) text.textContent = quote ? quote.text : '';
+    if (by && by.textContent !== (quote ? quote.attribution : '')) by.textContent = quote ? quote.attribution : '';
+    block.hidden = !quote;
+    if (quote) block.dataset.quoteAuthor = quote.attribution; else delete block.dataset.quoteAuthor;
+  }
+}
+
+// Picks the next quote for a screen that is about to show, remembers it and draws it on every quote block.
+export function showNextQuote() {
+  const storage = quoteStorage();
+  if (!quoteMemory) quoteMemory = readQuoteMemory(storage);
+  const quote = chooseQuote(FORESTRY_QUOTES, quoteMemory);
+  if (quote) quoteMemory = writeQuoteMemory(storage, quote);
+  currentQuote = quote;
+  renderQuote(quote);
+  return quote;
+}
+
+// The quote now on screen (both the loading screen and page 0 show the same one), or null.
+export function shownQuote() {
+  return currentQuote;
+}
+
+// As soon as this module runs, well before the simulator has finished loading, the start-up screen gets its quote.
+function showStartupQuote() {
+  if (typeof document === 'undefined' || currentQuote) return;
+  const veil = document.getElementById(LOADING_SCREEN_ID);
+  if (veil && !veil.hidden) showNextQuote();
 }
 
 function make(tag, className, text) {
@@ -212,6 +302,7 @@ export function initIntro() {
   // "Replay the introduction" (Starting Menu): the opening again from the title. It ends at the Starting Menu as before.
   dialog.addEventListener('intro-replay', () => {
     if (dialog.open) return;
+    if (!loadingScreenShown()) showNextQuote();
     dialog.dataset.introActive = 'true';
     dialog.showModal();
     showPage(pages[0]);
@@ -248,3 +339,5 @@ export function initIntro() {
   dialog.dataset.introShown = 'true';
   showPage(pages[0]);
 }
+
+showStartupQuote();
