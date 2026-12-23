@@ -6,9 +6,115 @@
 | --- | --- |
 | Base | `1eb21b82617ad2838fe07c381aa5549f7c756dc4` (`origin/integration/2d-sim`, Terrain Elevation Grid Engine Part 1) |
 | Feature branch | `feat/multi-2d-terrain-contours-v1` |
-| Gates | first round: every check below was run at `c813223ad3038aed8c167abd6552099ca85722d2`. Repair 1: every check was rerun at its last code commit `d77bf6cfd` (see Repair 1; this file was committed after it) |
+| Gates | first round: every check below was run at `c813223ad3038aed8c167abd6552099ca85722d2`. Repair 1: every check was rerun at its last code commit `d77bf6cfd`. Repair 2: the checks it lists were run at its last code commit `eea416e09` (see each section; this file was committed after it) |
 | Toolchain | .NET SDK 8.0.133 (lab `global.json`), Node 22 (`NODE_OPTIONS=--no-warnings`), system Chromium headless through raw CDP |
 | `.p0ref` | `SitkaLab.Core.dll` sha256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`, unchanged, not committed |
+
+## Repair 2 (delta re-review of `69a2c090`: NEEDS CHANGES on B2 and B3; tests and diagnostic readout only)
+
+Scope, as authorised: the browser driver, `HygieneTests.cs`, and the read-only diagnostic readout in `adapter.js`. Nothing changed in gameplay, engine maths, rendering, saves or player controls. Each item was reproduced first. All runs used Release builds at 1280x720 unless stated.
+
+| Item | Before | After |
+| --- | --- | --- |
+| **B3** lines and labels proven separately | Driver and adapter at `69a2c090`, with the review's two patches: `labels-material-hidden` (`made.sprite.material.visible = false`) and `lines-layer-off` (`mesh.layers.disableAll()`). Every terrain and contour check PASSED with only labels or only lines drawing. Both runs ended 54 passed / 12 failed, but all 12 failures were the item 3 click problem (the unmutated old driver also gave 54 / 12 on this build) | Each patch fails its own layer's checks and only those. The other layer's pixel checks still pass (failing checks listed below) |
+| **B2** H-03 false alarm | H-03 at `69a2c090` with the review's `src/Core/Extra.cs` (`public string TerrainPreset => "Flat";`): H-03 FAIL naming `src/Core/Extra.cs`, terrain 71/72 | New H-03 with the same file: 72/72. As real files, four forms still fail H-03 (71/72 each): the relative call, a relative alias `using P = Terrain.TerrainPreset;`, an interpolated `{TerrainPreset.Flat}`, and `public TerrainPreset TerrainPreset => TerrainPreset.Flat;`. A file with a harmless member, a `nameof` and a parameter of module type names passes 72/72. The scratch file was removed |
+| **3** click timing | Old driver, unmutated: the tree click after Crop missed every time (54 / 12, followed by Work Plan timeouts). The new driver's first version also read the page before the new woodland arrived, so it reported flat ground (11 passed, 12 failed) | 68 / 0 at each size, also under CPU load. Clicks are never retried, and the `wrong-tree-click` mutation fails every tree click |
+
+What changed:
+- **B3, readout (`adapter.js`, read-only).** A contour object counts as drawn only when nothing stops the renderer drawing it:
+  - the object and all its parents are visible, and it is attached to the live scene;
+  - it is on a layer the camera draws;
+  - it has one material, which is visible, has opacity above 0 and writes colour;
+  - its geometry has vertices and a non-empty draw range;
+  - its world scale is not zero.
+
+  `contours.live` gives each line and label `rendered` plus the reasons it is not drawn. A test hook, `contourLayerObjects()`, returns the live line meshes and label sprites and changes nothing itself.
+- **B3, driver.**
+  - The angled, toggle-ON and overhead checks each measure four frames inside one synchronous task: Contours OFF, lines only (the test hides the label materials), labels only (the test hides the line materials), and both layers hidden. The page is not repainted in between, so the player never sees these frames.
+  - The test saves and restores exactly the material visibility it changed, so a layer the code itself hid stays hidden.
+  - Lines must change at least 300 pixels against OFF. Labels must change at least 100 pixels, at least 80% of them inside the drawn label rectangles, with at least one label showing 20 or more. The both-hidden frame must match OFF (at most 20 pixels).
+  - A new toggle-OFF check compares the OFF frame with the both-hidden frame. Measured: residual 0 pixels; lines 997 to 36,104 pixels; labels 214 to 1,338 pixels.
+  - None of this adds a player control.
+- **B2 (`HygieneTests.cs`).** H-03 now splits the code into tokens and first collects the names this file declares (members, parameters, locals, lambda parameters, enum members).
+  - **Always a module use:** a name in a type position. That covers a declaration's type (including the `Color Color` case), `new`, `typeof`/`default`/`sizeof`, a generic argument, a cast, a base type or constraint, and relative `Terrain.` qualification.
+  - **A use unless the file declares that name:** `X.Member`, `nameof(X)`, `is`/`as`/`case X`, and a switch arm.
+  - **Never a use:** a declared name, `o.X`, a named argument, a property pattern or object-initializer member, and a call `X(...)`.
+
+  The namespace and relative-using rules and the exact two-file allow-list are unchanged.
+- **H-03b samples.** All earlier samples are kept. Added:
+  - 12 forms that must be caught (member of module type, `Color Color`, harmless member next to a real use, parameter, `new`, `is`, `typeof`, generic argument, array, cast, switch pattern, base type);
+  - 12 harmless controls (the review's file, method, field, parameter, local, enum members, lambda parameter, named argument, object initializer, property pattern, member access, `nameof` of a member).
+- **3, timing (driver).** Fixed delays are replaced by waits on real conditions:
+  - before the ground shape is chosen, the builder has finished opening, and the choice is checked over four reads before Create Woodland is pressed;
+  - Create waits for whichever answer actually comes (the unsaved question or the builder starting);
+  - after creating or loading, the new session and its active rack must be in the page;
+  - the map must be quiet (no new render across two frames) with the veil faded;
+  - a click point must still name the same tree two frames later.
+
+  **Root cause of the missed click:** after Crop, the selected Crop Tree badges its competitors once the engine's competition report arrives. A left click on a badged competitor checks it in the Competitors list instead of selecting it (an existing playtest fix in `onPointerUp`). The old driver clicked before the report arrived on slower runs and after it on faster ones. It now clears the selection (Escape) after Crop. A click that selects any tree other than the target fails at once.
+- **New permanent mutations:** `labels-material-hidden`, `lines-layer-off` and `wrong-tree-click`. The driver now has 68 checks.
+
+Failing checks for the two new layer mutations (1280x720):
+- `labels-material-hidden`, 60 passed / 8 failed:
+  - angled live layer;
+  - angled label pixels;
+  - toggle-ON live layer;
+  - toggle-ON label pixels;
+  - overhead live layer;
+  - overhead label pixels;
+  - overhead label layout and ordinary angled label layout (no drawn labels).
+
+  All three line-pixel checks still pass.
+- `lines-layer-off`, 62 passed / 6 failed:
+  - angled live layer;
+  - angled line pixels;
+  - toggle-ON live layer;
+  - toggle-ON line pixels;
+  - overhead live layer;
+  - overhead line pixels.
+
+  All three label-pixel checks still pass.
+
+Repair 2 checks, all at `eea416e09`:
+
+| Check | Result |
+| --- | --- |
+| `dotnet build MultiRackSitkaP1Lab.sln -c Release` | 0 warnings, 0 errors |
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | 0 warnings, 0 errors |
+| Terrain tests | 72/72 |
+| `node build/2d-gate/module-graph.mjs` | PASS, 52 modules |
+| `drive-terrain-contours.mjs --sizes 1920x1080` | PASS, 68 / 0 |
+| `drive-terrain-contours.mjs --sizes 1280x720` | PASS, 68 / 0 |
+| Both sizes with the machine busy (three `nice 10` busy loops on 6 cores, load average up to 3.3) | PASS, 136 / 0 (68 per size) |
+| `.p0ref` SHA-256 | `9a99f781…34b3`, unchanged |
+
+Core, Save, CustomWoodlandBuilder, Unity, selftest and legacy suites were not rerun; this repair changes none of their code.
+
+Mutations, each logged as applied (`sunk-ground` applies two patches):
+
+| Mutation | Result |
+| --- | --- |
+| `no-contours` | FAIL, 51 / 17 |
+| `empty-group` | FAIL, 55 / 13 |
+| `no-lines` | FAIL, 62 / 6 |
+| `no-labels` | FAIL, 60 / 8 |
+| `labels-material-hidden` (new) | FAIL, 60 / 8 (label checks only) |
+| `lines-layer-off` (new) | FAIL, 62 / 6 (line checks only) |
+| `flat-ground` | FAIL, 19 / 28 |
+| `sunk-ground` | FAIL, 67 / 1 |
+| `toggle-moves-camera` | FAIL, 66 / 2 |
+| `no-selector` | FAIL, 66 / 2 |
+| `pick-through-hills` | FAIL, 65 / 2 |
+| `no-declutter` | FAIL, 63 / 5; at 1920x1080 FAIL, 65 / 3 |
+| `badges-ignored` | FAIL, 64 / 4 |
+| `wrong-tree-click` (new) | FAIL, 59 / 14 (every tree click names the wrong selection) |
+
+Repair 2 limits:
+- **H-03** is a careful token scan, not a compiler. It can still be fooled where telling a type from a member needs name lookup:
+  - a member access whose object is itself called `Terrain` (`Terrain.TerrainPreset` on a property named Terrain) counts as a use;
+  - an unnamed tuple type `(TerrainPreset, int)` is not flagged by this rule (a file needs a caught `using` to name the type at all).
+- **Label pixel check.** Labels are depth-tested, so a label behind a crown can show 0 pixels. The check therefore requires the label pixels overall plus at least one clearly drawn label, not every label. The readout still checks each label.
+- **Busy-machine run** covered moderate load only; heavier contention was not tried, to avoid disturbing the owner's playtest.
 
 ## Repair 1 (review on `612e327b`: NEEDS CHANGES, three blocking findings)
 
