@@ -176,8 +176,8 @@ All of it ran locally: Unity 6000.6.0f1 on Fedora, Linux Player under a nested v
 | Round 1 final code | `c4cc63c5c` | 182/182 | 0 (same 272) |
 | Round 2 palette and tablet | `60214d397` | 189/189 | 0 |
 | Round 2 opening frame | `1ea90d25a` | 190/190 | 0 |
-| Round 2 final code | `3300365a2` | **190/190** | **0** (same 272) |
-| Round 2 final commit (docs only after the code) | HEAD | see the report | — |
+| Round 2 final code | `3300365a2` | **190/190** | **0** (266 unique, all in the base set) |
+| Round 2 handoff commits (documents only, `0f17a876b` and after) | `0f17a876b` | 190/190 | — (nothing to recompile) |
 
 Round 1 added 30 new test methods (32 cases) across `RackHalfTests` (15), `RackRingTests` (7), `RackTabletTests` (6) and `RackSessionTests` (2). Round 2 replaced the 2D-scale rival test with `RivalRingsRunFromDeepRedToLightCoralByRank`, and added seven methods (nine cases) to `RackHudTests`:
 - `TheTabletStopsShortOfTheGuideCard`;
