@@ -26,8 +26,8 @@ internal readonly struct RingShape
 internal static class RackRings
 {
     // Rivals by the engine's rank, on one red hue: rank 1, the strongest, is a deep saturated red
-    // and each weaker rank is lighter, to a light coral at rank 5. The owner asked for strength as
-    // deeper or lighter red, so this deliberately differs in hue from the 2D map's red-to-yellow
+    // and each weaker rank is lighter, to a light coral at rank 5. After the 3D playtest, strength is
+    // shown only as deeper or lighter red, so this deliberately differs in hue from the 2D map's red-to-yellow
     // competitor scale (contract.js COMPETITOR_COLOURS). No step is orange or yellow, so none can be
     // mistaken for the amber Crop Candidates or the orange Fell paint. The snapshot gives ranks only,
     // so no crowding figure is shown or invented.
