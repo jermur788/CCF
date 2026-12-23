@@ -93,6 +93,20 @@ internal static class HygieneTests
                 "namespace SitkaP1.Core; class A { string s = $@\"x {nameof(TerrainGenerator)} y\"; }",
                 "namespace SitkaP1.Core; class A { object o = @TerrainPreset.Flat; }",
                 "namespace SitkaP1.Core.Terrain.Extras; class A { }",
+                // A member whose type is a module type, and one named after its type (the "Color Color" case).
+                "namespace SitkaP1.Core; class Extra { public TerrainPreset Preset => default; }",
+                "namespace SitkaP1.Core; class Extra { public TerrainPreset TerrainPreset => TerrainPreset.Flat; }",
+                // A harmless member called TerrainPreset does not hide a real type use elsewhere in the same file.
+                "namespace SitkaP1.Core; class Extra { public string TerrainPreset => \"Flat\"; TerrainSummary? Summary; }",
+                "namespace SitkaP1.Core; class Extra { void M(TerrainPreset preset) { } }",
+                "namespace SitkaP1.Core; class Extra { object o = new TerrainElevationGrid(); }",
+                "namespace SitkaP1.Core; class Extra { bool B(object o) => o is TerrainPreset; }",
+                "namespace SitkaP1.Core; class Extra { System.Type T = typeof(TerrainGenerator); }",
+                "namespace SitkaP1.Core; class Extra { System.Collections.Generic.Dictionary<int, TerrainPreset> map = new(); }",
+                "namespace SitkaP1.Core; class Extra { TerrainPreset[] all = { }; }",
+                "namespace SitkaP1.Core; class Extra { object Cast(object o) => (TerrainPreset)o; }",
+                "namespace SitkaP1.Core; class Extra { int M(object o) => o switch { TerrainPreset p => 1, _ => 0 }; }",
+                "namespace SitkaP1.Core; class Extra : TerrainDisplay { }",
             };
             foreach (string sample in caught)
                 True(TerrainModuleReferences(sample, names).Count > 0, "caught: " + sample.Replace("\n", " "));
@@ -108,6 +122,21 @@ internal static class HygieneTests
                 "class A { WoodlandTerrainChoice? c; MultiTerrainDto? d; object k = TerrainFeatureBlockCodec.Key; string b = SaveV3Format.TerrainBlockKey; }",
                 "class A { object g(View v) => v.Terrain.Choice; object h(Recipe r) => r.Terrain?.Seed; int TerrainCount; }",
                 "class A { object x = foo.Core.Terrain; }",
+                // The delta re-review's false alarm: a member that only has a module type's name (it builds with no terrain code).
+                "namespace SitkaP1.Core;\nclass Extra { public string TerrainPreset => \"Flat\"; }",
+                // Its close relatives: method, field, parameter, local, enum members, lambda parameter, named argument,
+                // object-initializer member, property pattern, member access and nameof of such a member.
+                "namespace SitkaP1.Core; class Extra { public string TerrainPreset() => \"Flat\"; string M() => TerrainPreset(); }",
+                "namespace SitkaP1.Core; class Extra { private string TerrainPreset = \"Flat\"; int L => TerrainPreset.Length; }",
+                "namespace SitkaP1.Core; class Extra { int M(string TerrainPreset) => TerrainPreset.Length; }",
+                "namespace SitkaP1.Core; class Extra { int M() { var TerrainPreset = \"Flat\"; return TerrainPreset.Length; } }",
+                "namespace SitkaP1.Core; enum Mode { TerrainPreset, TerrainDisplay = 2 }",
+                "namespace SitkaP1.Core; class Extra { System.Func<string, int> f = TerrainPreset => TerrainPreset.Length; }",
+                "namespace SitkaP1.Core; class Extra { void N(Builder b) => b.Make(TerrainPreset: \"Flat\"); }",
+                "namespace SitkaP1.Core; class Extra { static Options Make() => new Options { TerrainPreset = \"Flat\" }; }",
+                "namespace SitkaP1.Core; class Extra { bool B(Options o) => o is { TerrainPreset: \"Flat\" }; }",
+                "namespace SitkaP1.Core; class Extra { int L(Options o) => o.TerrainPreset.Length + this.TerrainDisplay?.Length ?? 0; string TerrainDisplay; }",
+                "namespace SitkaP1.Core; class Extra { public string TerrainPreset => \"Flat\"; string N => nameof(TerrainPreset); }",
             };
             foreach (string sample in ignored)
             {
@@ -132,25 +161,177 @@ internal static class HygieneTests
 
     /// <summary>
     /// Ways a C# source uses the terrain module, after comments and the text of string and character literals are blanked
-    /// (code inside interpolation holes is kept): any whole identifier that names a module type (relative, qualified,
-    /// aliased, generic or verbatim), the namespace written as <c>[global::][SitkaP1.]Core.Terrain</c>, and a relative
-    /// <c>using Terrain...</c> directive inside the SitkaP1.Core namespace. A member called Terrain (<c>view.Terrain</c>)
-    /// and names that only contain "Terrain" are not uses.
+    /// (code inside interpolation holes is kept): a module type name used as a type (see <see cref="ReferencesType"/>), the
+    /// namespace written as <c>[global::][SitkaP1.]Core.Terrain</c>, and a relative <c>using Terrain...</c> directive inside
+    /// the SitkaP1.Core namespace. A member called Terrain (<c>view.Terrain</c>), names that only contain "Terrain", and
+    /// members, parameters, locals or enum members that merely share a module type's name are not uses.
     /// </summary>
     internal static List<string> TerrainModuleReferences(string source, ISet<string> typeNames)
     {
         string code = System.Text.RegularExpressions.Regex.Replace(CodeOnly(source), @"\s*(\.|::)\s*", "$1");
+        var tokens = TokenPattern.Matches(code).Select(m => m.Value).ToList();
+        // Names this file declares as members, parameters, locals, lambda parameters or enum members.
+        var declared = new HashSet<string>(StringComparer.Ordinal);
+        for (int k = 0; k < tokens.Count; k++)
+            if (IsIdentifier(tokens[k]) && DeclaresName(tokens, k)) declared.Add(tokens[k].TrimStart('@'));
         var hits = new List<string>();
-        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(code, @"@?[A-Za-z_][A-Za-z0-9_]*"))
+        for (int k = 0; k < tokens.Count; k++)
         {
-            string name = m.Value.TrimStart('@');
-            if (typeNames.Contains(name) && !hits.Contains("type " + name)) hits.Add("type " + name);
+            string name = tokens[k].TrimStart('@');
+            if (!IsIdentifier(tokens[k]) || !typeNames.Contains(name) || hits.Contains("type " + name)) continue;
+            if (ReferencesType(tokens, k, declared.Contains(name))) hits.Add("type " + name);
         }
         if (System.Text.RegularExpressions.Regex.IsMatch(code, @"(?<![\w.])(?:global::)?(?:SitkaP1\.)?Core\.Terrain(?![\w])"))
             hits.Add("namespace SitkaP1.Core.Terrain");
         if (System.Text.RegularExpressions.Regex.IsMatch(code, @"\busing\s+(?:static\s+)?(?:[A-Za-z_]\w*\s*=\s*)?Terrain(?![\w])"))
             hits.Add("relative using Terrain");
         return hits;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex TokenPattern = new(
+        @"@?[A-Za-z_][A-Za-z0-9_]*|\d[\w.]*|::|=>|==|!=|<=|>=|&&|\|\||\?\?=?|\?\.|\+\+|--|[-+*/%&|^]=|<<=?|\S");
+
+    // Words after which a name is part of an expression or statement, not a declared name (and `new X`, `is X` are types).
+    private static readonly HashSet<string> ExpressionWords = new(StringComparer.Ordinal)
+    {
+        "return", "new", "case", "is", "as", "in", "out", "ref", "throw", "await", "yield", "else", "goto", "typeof", "nameof",
+        "sizeof", "default", "using", "namespace", "when", "and", "or", "not", "with", "switch", "select", "where", "from", "let",
+        "on", "equals", "by", "into", "orderby", "group", "join", "ascending", "descending", "if", "while", "for", "foreach", "do",
+        "lock", "fixed", "checked", "unchecked", "catch", "finally", "try", "this", "base", "null", "true", "false", "stackalloc",
+    };
+
+    // Words that continue an expression after a name (`TerrainPreset is null`): the name before them is not a declaration type.
+    private static readonly HashSet<string> ContinuesExpression = new(StringComparer.Ordinal)
+    {
+        "is", "as", "in", "when", "and", "or", "not", "switch", "with", "select", "where", "on", "equals", "by", "into", "orderby",
+        "group", "join", "let", "ascending", "descending",
+    };
+
+    // What follows a declared name: an expression body, accessor block, end, initializer, parameter list, or the next item.
+    private static readonly HashSet<string> AfterDeclaredName = new(StringComparer.Ordinal) { "=>", "{", ";", "=", "(", ",", ")" };
+
+    private static readonly HashSet<string> AssignmentOperators = new(StringComparer.Ordinal)
+        { "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "??=", "<<=" };
+
+    private static string Tok(List<string> t, int i) => i >= 0 && i < t.Count ? t[i] : "";
+
+    private static bool IsIdentifier(string s) => s.Length > 0 && (char.IsLetter(s[0]) || s[0] == '_' || s[0] == '@');
+
+    // A token that can end a type written before a declared name: a type name or keyword, or the end of a generic,
+    // array, nullable or pointer type.
+    private static bool EndsType(string prev) => prev is ">" or "]" or "?" or "*" || (IsIdentifier(prev) && !ExpressionWords.Contains(prev));
+
+    /// <summary>
+    /// True when the name at <paramref name="k"/> is being declared here: a property, field, method, parameter, local, own
+    /// type (<c>string TerrainPreset =&gt; ...</c>, <c>int TerrainPreset)</c>, <c>var TerrainPreset =</c>), a lambda parameter
+    /// (<c>TerrainPreset =&gt; ...</c> outside a switch expression) or an enum member.
+    /// </summary>
+    internal static bool DeclaresName(List<string> t, int k)
+    {
+        string prev = Tok(t, k - 1), next = Tok(t, k + 1);
+        if (prev is "." or "::" or "?.") return false;
+        if (AfterDeclaredName.Contains(next) && EndsType(prev)) return true;
+        if (next == "=>" && !InSwitchExpression(t, k)) return true;
+        if (prev is "{" or "," && next is "," or "}" or "=" && InEnumBody(t, k)) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// True when the module type name at <paramref name="k"/> is used as a type. Always a type: a declaration's type
+    /// (followed by a name, a nullable or array mark then a name, or generic arguments), after <c>new</c>, inside
+    /// <c>typeof</c>/<c>default</c>/<c>sizeof</c>, a generic argument, a cast, a base type or constraint, or qualified by a
+    /// relative <c>Terrain.</c>. A type unless this file declares a member, parameter, local or enum member of that name:
+    /// static member access (<c>X.Member</c>), <c>nameof(X)</c>, <c>is X</c>, <c>as X</c>, <c>case X</c> and a switch arm
+    /// <c>X =&gt;</c>. Never a type: a declared name, a member access (<c>o.X</c>), a named argument, property pattern or
+    /// object-initializer member (<c>X:</c>, <c>X =</c>), or a call (<c>X(...)</c>).
+    /// </summary>
+    internal static bool ReferencesType(List<string> t, int k, bool declaredHere)
+    {
+        string prev = Tok(t, k - 1), next = Tok(t, k + 1), next2 = Tok(t, k + 2);
+        if (prev == ".") return Tok(t, k - 2).TrimStart('@') == "Terrain" && Tok(t, k - 3) is not ("." or "::" or "?.");
+        if (prev is "::" or "?.") return false;
+        if (DeclaresName(t, k)) return false;
+        if (next == ":" && prev is "(" or "," or "[" or "{") return false;
+        if (AssignmentOperators.Contains(next)) return false;
+
+        if (IsIdentifier(next) && !ContinuesExpression.Contains(next)) return true;
+        if (next == "?" && ((IsIdentifier(next2) && AfterDeclaredName.Contains(Tok(t, k + 3))) || next2 is ">" or "," or ")" or "[" or "]")) return true;
+        if (next == "[" && next2 is "]" or ",") return true;
+        if (next == "<" && GenericCloses(t, k + 1)) return true;
+        if (prev == "new" || (prev == "(" && Tok(t, k - 2) is "typeof" or "default" or "sizeof")) return true;
+        if (prev is "<" or "," && InGenericArguments(t, k)) return true;
+        if (prev == "(" && next == ")" && (IsIdentifier(next2) || next2 == "(" || (next2.Length > 0 && char.IsDigit(next2[0])))
+            && !ContinuesExpression.Contains(next2) && !(IsIdentifier(Tok(t, k - 2)) && Tok(t, k - 2) is not ("return" or "throw" or "await" or "in" or "case" or "yield" or "else")))
+            return true;
+        if (prev is ":" or "," && InBaseList(t, k)) return true;
+
+        bool maybeType = next == "." || (prev == "(" && Tok(t, k - 2) == "nameof") || prev is "is" or "as" or "case"
+            || (next == "=>" && InSwitchExpression(t, k));
+        return maybeType && !declaredHere;
+    }
+
+    // The unmatched opening bracket before k, or -1.
+    private static int Opener(List<string> t, int k)
+    {
+        int depth = 0;
+        for (int j = k - 1; j >= 0; j--)
+        {
+            if (t[j] is ")" or "]" or "}") depth++;
+            else if (t[j] is "(" or "[" or "{") { if (depth == 0) return j; depth--; }
+        }
+        return -1;
+    }
+
+    private static bool InSwitchExpression(List<string> t, int k)
+    {
+        int o = Opener(t, k);
+        return o > 0 && t[o] == "{" && t[o - 1] == "switch";
+    }
+
+    private static bool InEnumBody(List<string> t, int k)
+    {
+        int o = Opener(t, k);
+        if (o < 2 || t[o] != "{") return false;
+        return t[o - 2] == "enum" || (t[o - 2] == ":" && Tok(t, o - 4) == "enum");
+    }
+
+    // `<` at i opens a generic argument list: it closes with `>` over type-like tokens only.
+    private static bool GenericCloses(List<string> t, int i)
+    {
+        int depth = 0;
+        for (int j = i; j < t.Count && j < i + 64; j++)
+        {
+            string x = t[j];
+            if (x == "<") depth++;
+            else if (x == ">") { if (--depth == 0) return true; }
+            else if (!(IsIdentifier(x) || x is "," or "." or "?" or "[" or "]" or "(" or ")" or "::")) return false;
+        }
+        return false;
+    }
+
+    private static bool InGenericArguments(List<string> t, int k)
+    {
+        int depth = 0;
+        for (int j = k - 1; j >= 0 && j > k - 64; j--)
+        {
+            string x = t[j];
+            if (x == ">") depth++;
+            else if (x == "<") { if (depth == 0) return IsIdentifier(Tok(t, j - 1)) && GenericCloses(t, j); depth--; }
+            else if (!(IsIdentifier(x) || x is "," or "." or "?" or "[" or "]" or "(" or ")" or "::")) return false;
+        }
+        return false;
+    }
+
+    // After `:` or `,` in a type header (`class A : X`, `record R(int a) : X`, `where T : X`), before its body.
+    private static bool InBaseList(List<string> t, int k)
+    {
+        for (int j = k - 1; j >= 0 && j > k - 128; j--)
+        {
+            string x = t[j];
+            if (x is "class" or "struct" or "interface" or "record" or "where") return true;
+            if (x is ";" or "{" or "}" or "=" or "=>") return false;
+        }
+        return false;
     }
 
     /// <summary>
