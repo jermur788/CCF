@@ -1,6 +1,7 @@
 // Page 0 shows loading progress. The three painted pages always end at the Starting Menu.
-// This module only shows and hides #intro-screen. It never calls an api/multi/* route and never reads or writes
-// simulation state, so closing it leaves the simulator exactly as it would have loaded without an introduction.
+// This module only shows and hides #intro-screen and the loading screen (#opening-veil, see "The loading screen" below). It
+// never calls an api/multi/* route and never reads or writes simulation state, so closing it leaves the simulator exactly as
+// it would have loaded without an introduction.
 //
 // The document policy is img-src data:, no font-src and no inline code, so both kinds of asset are fetched from the
 // same origin and handed to the page as bytes: each painting becomes a data: URL, each font a FontFace built from an
@@ -74,10 +75,21 @@ const LOAD_STEPS = ART.length + 2;
 let settledSteps = 0;
 function loadStepSettled() {
   settledSteps += 1;
+  renderStartupProgress();
+}
+function renderStartupProgress() {
   const bar = document.getElementById('intro-progress');
-  if (!bar) return;
-  bar.value = settledSteps;
-  if (settledSteps >= LOAD_STEPS) document.getElementById('intro-progress-label').textContent = 'Ready';
+  if (bar) {
+    bar.value = settledSteps;
+    if (settledSteps >= LOAD_STEPS) document.getElementById('intro-progress-label').textContent = 'Ready';
+  }
+  // The loading screen counts the same start-up steps while it is showing the start-up.
+  const veil = document.getElementById(LOADING_SCREEN_ID);
+  const veilBar = document.getElementById('opening-progress');
+  if (veil && veilBar && veil.dataset.loadingReason === 'startup') {
+    veilBar.max = LOAD_STEPS;
+    veilBar.value = settledSteps;
+  }
 }
 export const openingReadSettled = loadStepSettled;
 
@@ -87,6 +99,46 @@ function loadAssets(dialog) {
   ensureBundledFonts()
     .then((results) => noteFailures(dialog, 'fonts', results));
   ensureBundledFonts().then(loadStepSettled);
+}
+
+// ---- The loading screen ----------------------------------------------------------------------------------------------------
+// The one loading screen of the /multi page: #opening-veil in multi.html, the approved V4e title painting (page 0's art,
+// multi/intro/art/ccf-intro-page-0-title-2560x1440.webp) behind the title lockup and one status line with a progress bar.
+// multi.html shows it from the first paint, before any script runs (the painting arrives as soon as this module has read it;
+// until then the dark stage colour and the title stand in, never a blank page). main.js decides when it is needed (start-up,
+// Scenario 1's start, every 3D walk and the 2.5D stand's preparation) and when it may come down; this module only draws it.
+// Its status line is a polite live region, so each new status is read out; the bar is indeterminate except at start-up,
+// where it counts the same steps as page 0.
+const LOADING_SCREEN_ID = 'opening-veil';
+
+export function showLoadingScreen(status, reason) {
+  const veil = document.getElementById(LOADING_SCREEN_ID);
+  if (!veil) return;
+  veil.dataset.loadingReason = reason || 'loading';
+  const bar = document.getElementById('opening-progress');
+  if (bar && reason !== 'startup') bar.removeAttribute('value');
+  if (reason === 'startup') renderStartupProgress();
+  if (status) setLoadingScreenStatus(status);
+  veil.setAttribute('aria-busy', 'true');
+  veil.hidden = false;
+}
+
+export function setLoadingScreenStatus(status) {
+  const note = document.getElementById('opening-veil-status');
+  if (note && status && note.textContent !== status) note.textContent = status;
+}
+
+export function hideLoadingScreen() {
+  const veil = document.getElementById(LOADING_SCREEN_ID);
+  if (!veil) return;
+  veil.hidden = true;
+  veil.removeAttribute('aria-busy');
+  delete veil.dataset.loadingReason;
+}
+
+export function loadingScreenShown() {
+  const veil = document.getElementById(LOADING_SCREEN_ID);
+  return Boolean(veil && !veil.hidden);
 }
 
 function make(tag, className, text) {
@@ -116,24 +168,12 @@ function prepareMarkup(dialog) {
   loading.append(label, bar);
   page(0).querySelector('.title0').after(loading);
 
-  // Reuse the prepared title for the opening walk. Its duration is unknown, so
-  // leave the progress bar indeterminate and keep the walk controls separate.
-  const veil = document.querySelector('#opening-veil .intro-stage');
-  if (veil) {
-    const screen = page(0).cloneNode(true);
-    screen.removeAttribute('data-intro-page');
-    screen.querySelector('.foot').remove();
-    const art = screen.querySelector('.art');
-    art.removeAttribute('data-intro-art');
-    art.dataset.introArtCopy = '0';
-    const note = screen.querySelector('label');
-    note.id = 'opening-veil-status';
-    note.htmlFor = 'opening-progress';
-    note.setAttribute('role', 'status');
-    const progress = screen.querySelector('progress');
-    progress.id = note.htmlFor;
-    progress.removeAttribute('value');
-    veil.replaceChildren(screen);
+  // The loading screen (#opening-veil) is in multi.html with its painting slot and loading line, so it is in the very first
+  // paint. Its title is page 0's prepared heading, copied here, so the lockup has one source; page 0 and the loading screen
+  // also share intro.css, the painting (data-intro-art-copy="0") and the start-up count.
+  const veilLoad = document.querySelector('#opening-veil .title-load');
+  if (veilLoad && !veilLoad.parentElement.querySelector('.title0')) {
+    veilLoad.before(page(0).querySelector('.title0').cloneNode(true));
   }
 
   for (const number of [1, 2, 3]) {

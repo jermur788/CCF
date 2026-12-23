@@ -1268,7 +1268,10 @@
     reread: null,
     syncTutorialDock: null, // INTRO-LAUNCH-FIX-20261204: tutorial/runner.js shows its start-up waiting card before the first read
     toggleDraft: null,
-    walkActive: null, // walk.js: true while a 3D walk is starting, opening or open (main.js keeps the opening veil up)
+    walkActive: null, // walk.js: true while a 3D walk is starting, opening or open (main.js keeps the loading screen up)
+    walkFinished: null, // tutorial/runner.js: walk.js reports every finished walk (the walk step opens Rack 1's second half)
+    showLoadingScreen: null, // main.js: walk.js raises the page's one loading screen for a 3D walk
+    rack1HalfCandidatesLeft: null, // main.js: unmarked candidates left in the tutorial's guided half of Rack 1, or null
     workTotals: null,
   });
 

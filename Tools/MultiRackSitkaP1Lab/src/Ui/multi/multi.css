@@ -1393,10 +1393,11 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
    toggle (9). The canvas CSS box always tracks the pane; the adapter sets the drawing buffer and camera aspect on render(),
    which main.js calls from its #map-pane ResizeObserver whenever the right-hand panel collapses or expands. */
 .view25d-host { position: absolute; inset: 0; z-index: 1; overflow: hidden; background: #0b1523; }
+/* While the stand is being prepared the page shows its one loading screen (#opening-veil, intro/intro.js); this in-map veil
+   only keeps the half-built canvas covered and out of reach underneath it (and behind the Starting Menu). */
 .view25d-veil {
-  position: absolute; inset: 0; z-index: 3; display: grid; place-items: center;
-  background: radial-gradient(ellipse at 42% 0%, #43615a, transparent 78%), #102c28;
-  color: #eef3e6; font: 500 1.4rem var(--font-display, serif); transition: opacity 200ms ease;
+  position: absolute; inset: 0; z-index: 3;
+  background: radial-gradient(ellipse 70% 60% at 62% 38%, #2e4a3c 0%, #1a2f27 55%, #0b1412 100%); transition: opacity 200ms ease;
 }
 .view25d-veil.is-ready { opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
@@ -1672,6 +1673,8 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .tutorial-dock .tutorial-check-status { display: flex; align-items: baseline; gap: .45rem; color: var(--muted); font-size: .9rem; }
 .tutorial-dock .tutorial-check-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--s2-butter); }
 .tutorial-dock .tutorial-step .actions .primary { border-color: var(--s2-butter); background: var(--s2-butter); color: var(--s2-butter-ink); }
+/* Track B: Step 5's finish button must look unavailable until four Crop Trees in the half have a rival. */
+.tutorial-dock .tutorial-step .actions #tutorial-half-done:disabled { border: 1px dashed var(--line); background: transparent; color: var(--faint); cursor: not-allowed; }
 .tutorial-dock .tutorial-simplify-row, .tutorial-dock .tutorial-pause-row { margin: .15rem 0; font-size: .78rem; }
 /* Minimised: a one-line strip in the same place (384 x 53 at 1920, 274 x 53 at 1280). */
 .ov-left > .tutorial-dock[data-collapsed="true"] { width: var(--s2-strip-w); height: 53px; border-radius: 14px; }

@@ -79,7 +79,8 @@ test('Overhead fallback keeps the same check, with no walk requirement or 3D-onl
   assert.equal(fallback.check, practice.check);
   assert.equal(fallback.showMe.pane, 'tree');
   assert.equal(fallback.kind, 'action');
-  assert.match(fallback.note, /Keep R1-122 protected/);
+  // Track B 2026-12-23 (owner): the Habitat Tree is named by its role, not its raw tree ID.
+  assert.match(fallback.note, /Keep your Habitat Tree protected/);
   assert.match(fallback.how, /Overhead/);
 });
 

@@ -12,6 +12,26 @@
 <script type="module" src="multi/main.js"></script>
 </head>
 <body>
+<!-- The loading screen (one for the whole page): the approved V4e title painting, page 0's title lockup (intro.js copies the
+     one heading of page 0 below into it, so the title has a single source) and one status line. It is visible from the first
+     paint, before any script runs; main.js shows it again for Scenario 1’s start, every 3D walk and the 2.5D stand’s
+     preparation (intro/intro.js draws it). The painting comes from intro.js as a data: URL (the page policy allows images only
+     as data:), so until it arrives the dark stage colour and the status line stand in. The walk dialog and the New Woodland
+     question are top-layer dialogs, so they show above it. -->
+<div id="opening-veil" class="pv opening-veil" data-loading-reason="first-paint" aria-busy="true">
+  <div class="intro-shell">
+    <div class="intro-stage">
+      <div class="scr title-screen" data-loading-screen>
+        <img class="art" data-intro-art-copy="0" alt="" width="2560" height="1440" decoding="async">
+        <div class="title-load">
+          <label id="opening-veil-status" for="opening-progress" role="status" aria-live="polite">Loading the simulator…</label>
+          <progress id="opening-progress"></progress>
+          <noscript><p class="loading-noscript">This page needs JavaScript to talk to the local session process.</p></noscript>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 <!-- Two-area Stand Map (Pass 2 Map Integration, spec multi-map-integration-pass2-v1). Pure inline SVG visual system,
      zero WebP sprites, six fenced Work Plan verbs under Pending -> Approve -> Execute. Minimum supported desktop
      viewport: 1280 x 720 CSS px (ranks 1-5 and Add remain above the fold without scrolling, including blocked rows). -->
@@ -1842,7 +1862,7 @@
       <div class="scr" data-intro-page="3" hidden>
         <img class="art" data-intro-art="3" alt="" width="2560" height="1440" decoding="async">
         <div class="head"><p class="eyebrow">SCENARIO ONE</p><h3 class="title sm">Scenario One — Transforming a Sitka Plantation</h3>
-          <p class="body wide">Start in Rack 1, the first strip of woodland. In 3D or on the map, keep R1-99 as a Crop Tree, propose its rival R1-93 for cutting and protect R1-122 as a Habitat Tree. Return to Management to see your marks on the map.</p></div>
+          <p class="body wide">Start in Rack 1, the first strip of woodland. In 3D or on the map, keep R1-99 as a Crop Tree, propose its rival R1-93 for cutting and protect R1-122 as a Habitat Tree. Return to the Woodland Map to see your marks from above.</p></div>
         <div class="mid3"><b>REPEATED SELECTIVE MANAGEMENT</b><div class="ln"></div><i>Over many years</i></div>
         <div class="soil plan3"><div><b>INITIAL STATE</b><span class="sub">Even-aged Sitka plantation</span></div><div></div><div><b>LONG-TERM GOAL</b><span class="sub">Sitka, Oak and Beech under continuous cover</span></div>
           <div><h4>Initial state</h4><ul><li>Largely one species</li><li>Similar ages and sizes</li><li>Regular plantation spacing</li></ul></div>
@@ -1859,22 +1879,13 @@
   </div>
 </dialog>
 
-<!-- Playtest 2026-12-17: the opening veil. Begin Scenario 1 goes straight into the opening 3D walk, so this title screen (the
-     same lockup as page 0 above, intro.css) covers the woodland until the walk has opened and closed (main.js
-     showOpeningVeil). The walk dialog and the New Woodland question are top-layer dialogs, so they show above it. -->
-<div id="opening-veil" class="pv opening-veil" hidden>
-  <div class="intro-shell">
-    <div class="intro-stage">
-    </div>
-  </div>
-</div>
 
 <noscript><p class="noscript">This page needs JavaScript to talk to the local session process.</p></noscript>
 <dialog id="walk-dialog" aria-labelledby="walk-title" aria-describedby="walk-status">
   <h2 id="walk-title"></h2>
   <p id="walk-status" role="status" aria-atomic="true"></p>
   <div class="actions">
-    <button type="button" class="secondary" id="walk-back" hidden>Back to management</button>
+    <button type="button" class="secondary" id="walk-back" hidden>Back to the Woodland Map</button>
     <button type="button" id="walk-continue" hidden>Walk without marking</button>
     <button type="button" id="walk-cancel">Unlock &amp; Cancel Walk</button>
   </div>

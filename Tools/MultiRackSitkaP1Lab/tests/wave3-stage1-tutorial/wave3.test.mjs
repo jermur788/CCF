@@ -26,12 +26,16 @@ test('Stage 1 cards in order, merged Rack 1 guidance and separate Habitat explan
   assert.equal(LESSON.steps[1], step('crop'));
   assert.equal(LESSON.steps[3], step('habitat'));
   assert.equal(new Set(ids).size, ids.length, 'card ids are unique');
-  assert.equal(step('crop').note, 'A Crop Tree is one you keep to grow for timber. Click the highlighted R1-99. In the Tree tab on the right, read its diameter, stem form and crown. Choose Retain as Crop Tree.');
+  // Track B 2026-12-23 (owner): player prompts point at the highlighted example tree instead of printing its raw tree ID.
+  assert.equal(step('crop').note, 'A Crop Tree is one you keep to grow for timber. Click the highlighted tree in Rack 1. In the Tree tab on the right, read its diameter, stem form and crown. Choose Retain as Crop Tree.');
   assert.equal(step('crop').why, 'A straight trunk can yield long logs. Giving a strong crown room helps the trunk grow thicker.');
   assert.doesNotMatch(step('crop').note, /Habitat/);
   assert.doesNotMatch(step('crop').note, /Overlays|Candidates/, 'the opening Crop card leaves the candidate overlays off');
   assert.ok(step('rack1-framework').note.startsWith('Open Overlays and turn on Show Crop Candidates.'), 'the merged Rack 1 card opens Crop Candidates');
-  assert.equal(step('habitat').note, 'Keep this tree for wildlife. Look for its thick side branches. Click R1-122 on the map or find it with Show Habitat Candidates in Overlays. Choose Designate as Habitat Tree or press H.');
+  // Track B 2026-12-23 (owner): the 2D Habitat card teaches what the map shows (the light green candidate ring, crown room) and
+  // what it cannot (bark, branches, holes), with no eye-level cue and no raw tree ID in the note.
+  assert.equal(step('habitat').note, 'A Habitat Tree is kept for wildlife, not for timber. Open Overlays and turn on Show Habitat Candidates. One tree in Rack 1 gets a light green ring: the simulator suggests it as a Habitat Tree. Click it, then choose Designate as Habitat Tree or press H.\n\nFrom above you can’t see bark, branches or holes in the trunk. The Woodland Map is good at something else: it shows where each tree stands and how much room its crown has. You will look at trees up close on a 3D walk.');
+  assert.doesNotMatch(step('habitat').note + step('rack1-framework').note + step('rack1-framework').how, /thick side branches|R1-99/);
   assert.ok(LESSON.steps.every(s => s.id !== 'camera'), 'no separate camera card');
   assert.match(new Map(SHORTCUTS).get('T'), /straight down at the selected tree.*nothing selected.*whole stand/);
   assert.deepEqual({ ...shortcutAction({ key: 't', code: 'KeyT' }) }, { action: 'overhead' });

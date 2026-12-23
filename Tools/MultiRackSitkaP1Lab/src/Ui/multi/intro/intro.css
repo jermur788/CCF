@@ -95,9 +95,28 @@
 .pv .foot0{justify-content:flex-end}
 .pv .title-screen .foot0{bottom:2.4cqw}
 
-/* ---------- opening veil (multi.html #opening-veil): page 0's title over the woodland while Scenario 1's 3D walk opens ---------- */
+/* ---------- the loading screen (multi.html #opening-veil): page 0's title and painting over the page while anything loads ---------- */
 .opening-veil{position:fixed;inset:0;z-index:70;background:#0b1412;color:var(--ink)}
 .opening-veil[hidden]{display:none}
+/* Never a blank or light flash while the painting loads (it arrives as a data: URL from intro.js): the title stages start on
+   a dark woodland gradient close to the painting's own colours, and the painting fades in over it once it has a source. */
+.pv .title-screen{background:radial-gradient(ellipse 70% 60% at 62% 38%,#2e4a3c 0%,#1a2f27 55%,#0b1412 100%)}
+.pv .title-screen .art{transition:opacity .4s ease-out}
+.pv .title-screen .art:not([src]){opacity:0}
+/* The loading screen's bar is indeterminate except at start-up: a soft band slides along it, still under reduced motion. */
+.pv .title-load progress:not([value]){background:linear-gradient(90deg,rgba(238,243,230,.28) 0%,rgba(242,212,114,.95) 40%,rgba(238,243,230,.28) 80%) 0 0/250% 100%;animation:ccf-loading-band 1.6s linear infinite}
+.pv .title-load progress:not([value])::-webkit-progress-bar{background:transparent}
+.pv .title-load progress:not([value])::-moz-progress-bar{background:transparent}
+@keyframes ccf-loading-band{from{background-position:100% 0}to{background-position:-150% 0}}
+@media (prefers-reduced-motion:reduce){
+  .pv .title-screen .art{transition:none}
+  .pv .title-load progress:not([value]){animation:none;background:linear-gradient(90deg,rgba(242,212,114,.95) 0 35%,rgba(238,243,230,.28) 35%)}
+}
+.pv .loading-noscript{margin-top:.8cqw;font-size:1.15cqw;line-height:1.4}
+/* If the page's script never starts (blocked or failed to load), main.js never takes the start-up screen over: after 45 s it
+   steps aside so the page and its "needs JavaScript" message are reachable instead of being covered for ever. */
+.opening-veil[data-loading-reason="first-paint"]{animation:ccf-loading-give-up 1ms linear 45s forwards}
+@keyframes ccf-loading-give-up{to{visibility:hidden;pointer-events:none}}
 /* Keep Cancel and recovery messages clear of the title while the desktop walk starts. */
 body:has(#opening-veil:not([hidden])) #walk-dialog {
   margin: auto 3vw 3vh auto;

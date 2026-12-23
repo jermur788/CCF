@@ -685,8 +685,19 @@ async function startRunner(label, stored) {
   assert.equal(ctx.stepOnCard(), 'rack1-framework', 'three Rack 1 Crop Trees drafted: not yet four');
   const card = ctx.nodes.get('learn-step');
   assert.ok(/Crop Trees with a rival in this half · 3 of 4/.test(textOf(card)));
+  // Track B 2026-12-23 (owner): Step 5 never moves on by itself when the fourth release is drafted. Four releases only enable
+  // "I’ve finished the first half"; the player may keep marking, and the confirmation moves the lesson on.
+  const finish = () => findAll(card, (node) => node.getAttribute('id') === 'tutorial-half-done')[0];
+  assert.equal(finish().disabled, true, 'three releases: the finish button is not available yet');
   queue('MA-A-0030', 'MA-A-0031');
-  assert.equal(ctx.stepOnCard(), 'walk-mark', 'four releases finish the map half');
+  assert.equal(ctx.stepOnCard(), 'rack1-framework', 'four releases do not finish the map half by themselves');
+  ctx.render(0);
+  ctx.flush();
+  assert.equal(ctx.stepOnCard(), 'rack1-framework', 'nor on a later render of the same woodland');
+  assert.equal(finish().disabled, false, 'four releases enable the finish button');
+  finish().listeners.get('click')[0]();
+  ctx.flush();
+  assert.equal(ctx.stepOnCard(), 'walk-mark', 'the player’s confirmation finishes the map half');
   for (const i of [40, 50, 60, 70]) {
     const treeId = 'MA-A-00' + i;
     crops.push(treeId);

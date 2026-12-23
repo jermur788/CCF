@@ -475,8 +475,15 @@ function rack1ReleaseFigures(snapshot, baseline) {
   return { marked: marked.size, markedNew: markedNew.size, released: released.size };
 }
 
-// The starter spans 40 m. R1-99 and R1-122 are in the half from 20 m to 40 m.
+// The starter spans 40 m along each rack. Scenario 1 marks Rack 1 in two halves split at 20 m: the first half (20 m to 40 m,
+// left untinted, holding the first example Crop Tree and the Habitat Tree) on the Woodland Map, then the second half (0 to
+// 20 m) after the 3D walk. rack1HalfOf is the ONE rule for which half a tree is in: the step checks and progress counts below,
+// the candidate rings, the Tab cycle and the tint (main.js guidedCandidates and the map frame) all call it.
 export const RACK_MIDPOINT = 20;
+export function rack1HalfOf(zm) {
+  if (!isNumber(zm)) return null;
+  return zm >= RACK_MIDPOINT ? 'first' : 'second';
+}
 function rack1Habitat({ view }) {
   const rack = view?.areas?.find(area => area.areaId === rackIdsOf(view)?.[0]);
   return Boolean(rack?.habitatTreeIds?.includes('MA-A-0122'));
@@ -495,8 +502,8 @@ function halfFigures(snapshot, baseline, params) {
   const links = (baseline.rack1ReleaseLinks || []).filter(link => Array.isArray(link) && marks.rivals.includes(link[0]));
   const paired = new Set(links.map(([, crop]) => crop));
   const crops = rack.trees.filter(tree => tree.isLiving && marks.crop.includes(tree.treeId) && isNumber(tree.zm));
-  const first = crops.filter(tree => tree.zm >= RACK_MIDPOINT);
-  const second = crops.filter(tree => tree.zm < RACK_MIDPOINT);
+  const first = crops.filter(tree => rack1HalfOf(tree.zm) === 'first');
+  const second = crops.filter(tree => rack1HalfOf(tree.zm) === 'second');
   const group = params.replicate ? second.filter(tree => fresh.has(tree.treeId)) : first;
   const active = new Set(group.map(tree => tree.treeId));
   const pairs = links.filter(([rival, crop]) => active.has(crop) && (!params.replicate || fresh.has(rival)));

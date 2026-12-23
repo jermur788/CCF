@@ -2,6 +2,7 @@ import { announce, currentFence } from './api.js';
 import { POCKET_OBJECTIVE, WALK_OBJECTIVE } from './tutorial/lessons/01-reading-releasing.js';
 import { reread } from './commands.js';
 import { byId, hooks, rackIndex, rackName, rootKey, state, treeLabel, whenIdle } from './store.js';
+import { loadingScreenShown, setLoadingScreenStatus } from './intro/intro.js';
 
 const markNames = { CropTree: 'Crop Tree', HabitatTree: 'Habitat Tree', PendingFell: 'Pending Fell' };
 
@@ -180,6 +181,8 @@ export function initWalk(resumeWoodland, tutorialStage) {
       } else {
         notice('Walk ended. Re-read the woodland to check the current Work Plan.');
       }
+      // Every finished walk, whatever its outcome: the tutorial opens Rack 1's second half after a walk of Rack 1.
+      if (typeof hooks.walkFinished === 'function') hooks.walkFinished(result);
     }
   }
 
@@ -198,11 +201,14 @@ export function initWalk(resumeWoodland, tutorialStage) {
     cancel.hidden = cancel.disabled = false;
     const waiting = walk.state === 'opening';
     title.textContent = waiting ? openingTitle(walk.rackIndex) : 'Walking ' + (opening ? 'the woodland' : rack) + ' in 3D…';
-    const message = !waiting ? 'Press Esc (or F10) → Return to Management when finished.' :
+    // The 3D menu's own button may still carry an older name, so describe the choice rather than quote it.
+    const message = !waiting ? 'When you’re finished, press Esc (or F10) and choose to return to the Woodland Map.' :
       Date.now() - openedAt < 20000 ? (walk.mode === 'mark' ? walk.objective?.title || 'Your marks go into the draft Work Plan as you spray them.' :
         'The 3D view is opening. You can cancel at any time.') :
         'The 3D view has not opened yet. You can wait' + (opening ? ', or cancel to start Scenario 1.' : ' or cancel and try again.');
     if (status.textContent !== message) status.textContent = message;
+    // The loading screen behind the dialog names the same moment (the opening walk keeps its own woodland wording).
+    if (!opening && loadingScreenShown()) setLoadingScreenStatus(waiting ? openingTitle(walk.rackIndex) : 'Walking ' + rack + ' in 3D…');
     if (!dialog.open) dialog.showModal();
     if (!dialog.contains(document.activeElement) || document.activeElement === dialog) cancel.focus();
     clearTimeout(timer);
@@ -254,6 +260,7 @@ export function initWalk(resumeWoodland, tutorialStage) {
       if (current || starting) return;
       if (walk.state === 'opening' || walk.state === 'walking') {
         opening = resumeWoodland();
+        if (typeof hooks.showLoadingScreen === 'function') hooks.showLoadingScreen(opening ? 'Opening the woodland in 3D…' : openingTitle(walk.rackIndex));
         show(walk);
       }
     } catch {
@@ -304,6 +311,8 @@ export function initWalk(resumeWoodland, tutorialStage) {
       }
       title.textContent = openingTitle(index);
       status.textContent = 'Checking the woodland…';
+      // Every 3D entry uses the page's one loading screen; Scenario 1's opening walk already raised it (main.js).
+      if (!intro && typeof hooks.showLoadingScreen === 'function') hooks.showLoadingScreen(openingTitle(index));
       back.hidden = proceed.hidden = cancel.hidden = true;
       if (!dialog.open) dialog.showModal();
       const fence = currentFence();

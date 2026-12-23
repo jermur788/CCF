@@ -2,7 +2,7 @@
 // Presentation authority (D-020): this script computes zero forestry, spacing, canopy, light, RD, DBH->radius or pruning rules.
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
-import { RACK_MIDPOINT } from './tutorial/checks.js';
+import { RACK_MIDPOINT, rack1HalfOf } from './tutorial/checks.js';
 import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
@@ -29,7 +29,8 @@ import { extractionRackFrame, onExtractionRackPaneChange, renderExtractionRack, 
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { openingReadSettled } from './intro/intro.js';
-import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
+import { hideLoadingScreen, loadingScreenShown, showLoadingScreen } from './intro/intro.js';
+import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape, tutorialRack1Half } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, saveSetting } from './store.js';
 import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
@@ -66,6 +67,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
         onInspectTree: (request) => { handleInspectTreeRequest(request).catch(() => {}); },
         initialFrame,
         onContextLost: () => showStandViewUnavailable(true),
+        onPreparing: onStandPreparing,
       });
       standViewAvailable = true;
     } catch {
@@ -1037,8 +1039,13 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     // highlight rings (geometry.js frame.extendPreview). The map contract itself is unchanged; without a preview the frame
     // is exactly the contract's frame.
     const extendPreview = extendTreatmentHighlights();
-    if (tutorialStepOnScreen() === 'rack1-framework' && rackIndex(state.areaId) === 0) {
-      return Object.freeze({ ...frame, reservedHalf: RACK_MIDPOINT });
+    // Scenario 1, Rack 1: tint the half that is not open yet (the second half, until the walk step opens it). The label says
+    // what it is waiting for in words that are true with and without the desktop app.
+    const rack1Half = rackIndex(state.areaId) === 0 ? tutorialRack1Half() : null;
+    if (rack1Half === 'first' || rack1Half === 'none') {
+      const reservedHalfLabel = rack1Half === 'none' ? 'Opens after your 3D walk'
+        : desktopHost() ? 'Saved for your 3D walk' : 'Saved for the second half';
+      return Object.freeze({ ...frame, reservedHalf: RACK_MIDPOINT, reservedHalfLabel });
     }
     // Scenario 2: the cut, staged and previewed extraction racks for the 2.5D overlay (null, and absent, on other woodlands).
     const extractionRacks = extractionRackFrame();
@@ -1057,14 +1064,22 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     return cached && cached.key === rootKey() && !cached.refusal && !cached.pending ? cached : null;
   }
 
-  // Keep the guided cycle and the rings on the same side of Rack 1. Direct selection remains available.
+  // Keep the guided cycle and the rings on the same side of Rack 1 as the step's check (tutorial/checks.js rack1HalfOf and
+  // tutorial/runner.js tutorialRack1Half): the first half on Step 5, the second half once the walk step has opened it, no
+  // ring while it is still closed. Direct selection remains available everywhere.
   function guidedCandidates(candidates) {
-    const step = tutorialStepOnScreen();
-    if (!candidates || rackIndex(state.areaId) !== 0 || !['rack1-framework', 'walk-mark'].includes(step)) return candidates;
-    return candidates.filter(({ areaId, treeId }) => {
-      const z = treeIn(areaId, treeId)?.zm;
-      return step === 'walk-mark' ? z < RACK_MIDPOINT : z >= RACK_MIDPOINT;
-    });
+    const half = rackIndex(state.areaId) === 0 ? tutorialRack1Half() : null;
+    if (!candidates || !half) return candidates;
+    if (half === 'none') return [];
+    return candidates.filter(({ areaId, treeId }) => rack1HalfOf(treeIn(areaId, treeId)?.zm) === half);
+  }
+
+  // The unmarked candidates left in the guided half of Rack 1, or null when that is not known: not on Rack 1, the Crop rings
+  // are off, or the list for this woodland state is still being read. The tutorial moves on by itself only on a real 0.
+  function rack1HalfCandidatesLeft() {
+    if (rackIndex(state.areaId) !== 0 || !tutorialRack1Half() || !state.candidateFilter.crop || state.extendTreatment?.open) return null;
+    if (!currentCandidates()) return null;
+    return candidateHaloLists().crop.length;
   }
 
   function candidateHaloLists() {
@@ -1792,6 +1807,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     startMenuOpener = null;
     if (restoreFocus && opener && opener.isConnected && !opener.closest('[hidden]')) opener.focus();
     else if (byId('map-heading')) byId('map-heading').focus();
+    // The stand may still be preparing behind the menu: the loading screen takes over from the menu.
+    if (standPreparing && !standLoadingCovered()) showLoadingFor('stand', 'Preparing the woodland…');
     return true;
   }
   // A lesson choice from the menu: the runner records it and starts the lesson (and its starter woodland); a lesson without
@@ -1942,45 +1959,79 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     renderStartDemo1();
   }
 
-  // The opening veil (#opening-veil): the title screen with a short status line, over everything but the dialogs. It stays up
-  // while Scenario 1's starter woodland is created and the opening walk starts, opens and closes, and comes down by itself
-  // once neither is happening (a cancelled discard, a failed create, no desktop app, or the walk's return).
+  // ---- The loading screen (#opening-veil, drawn by intro/intro.js) ------------------------------------------------------
+  // ONE loading screen for every loading moment: the first paint and start-up (multi.html shows it before any script runs),
+  // Scenario 1's start and its opening walk, every Walk This Rack in 3D, and the 2.5D stand while it is being prepared. Each
+  // moment adds a reason; the screen comes down by itself after two quiet checks in a row in which none of its reasons is
+  // still under way, so a failed read, a cancelled or failed walk, or an error can never leave it stuck. The stand's
+  // preparation also keeps an already-shown screen up, so the player never sees a second loading picture after the first.
+  const loadingReasons = new Set();
   let veilTimer = 0;
   let veilQuietTicks = 0;
+  let startupPending = true;
+  let standPreparing = false;
+  // The longest the start-up reason waits for the first woodland read, in case that read never settles.
+  const STARTUP_LOADING_LIMIT_MS = 30000;
   function setVeilCovered(covered) {
     for (const id of START_MENU_COVERED_IDS) {
       const node = byId(id);
       if (node) node.inert = covered || isStartMenuOpen();
     }
   }
-  function showOpeningVeil() {
-    const veil = byId('opening-veil');
-    byId('opening-veil-status').textContent = desktopHost() ? 'Opening the woodland in 3D…' : 'Setting up the woodland…';
-    veil.hidden = false;
+  // The Starting Menu and the introduction already cover the stand, so its preparation never raises the screen over them.
+  function standLoadingCovered() {
+    return isStartMenuOpen() || Boolean(byId('intro-screen')?.open);
+  }
+  function loadingReasonActive(reason) {
+    const walking = typeof hooks.walkActive === 'function' && hooks.walkActive();
+    if (reason === 'startup') return startupPending;
+    if (reason === 'scenario') return openingWalkPending() || walking || state.busy;
+    if (reason === 'walk') return walking || state.busy;
+    if (reason === 'stand') return standPreparing && !standLoadingCovered();
+    return false;
+  }
+  function showLoadingFor(reason, status) {
+    loadingReasons.add(reason);
+    showLoadingScreen(status, reason);
     setVeilCovered(true);
     veilQuietTicks = 0;
-    window.clearInterval(veilTimer);
-    veilTimer = window.setInterval(settleOpeningVeil, 250);
+    if (!veilTimer) veilTimer = window.setInterval(settleOpeningVeil, 250);
+  }
+  function showOpeningVeil() {
+    showLoadingFor('scenario', desktopHost() ? 'Opening the woodland in 3D…' : 'Setting up the woodland…');
+  }
+  function onStandPreparing(preparing) {
+    standPreparing = Boolean(preparing);
+    if (!standPreparing) return;
+    if (loadingScreenShown()) loadingReasons.add('stand');
+    else if (!standLoadingCovered()) showLoadingFor('stand', 'Preparing the woodland…');
   }
   function hideOpeningVeil(focusId = 'map-heading') {
     window.clearInterval(veilTimer);
     veilTimer = 0;
+    veilQuietTicks = 0;
+    loadingReasons.clear();
+    if (!loadingScreenShown()) return;
     const veil = byId('opening-veil');
-    if (veil.hidden) return;
-    veil.hidden = true;
+    hideLoadingScreen();
     setVeilCovered(false);
+    // Move focus only when it was lost under the screen: a walk's own return focus or the Starting Menu keep theirs.
+    const active = document.activeElement;
+    if (document.querySelector('dialog[open]') || (active && active !== document.body && !veil.contains(active))) return;
     const focusTarget = byId(focusId) || byId('map-heading');
-    if (!document.querySelector('dialog[open]') && focusTarget) focusTarget.focus();
+    if (focusTarget) focusTarget.focus();
   }
   function settleOpeningVeil() {
     // A slow start-up read keeps the page busy past the tutorial's 30 s starter wait: its step card then asks the player to
-    // create the starter woodland, so the veil comes down at once and the button is reachable (weekend fix 2026-12-19).
-    if (starterNeedsPlayer()) { hideOpeningVeil('tutorial-create-starter'); return; }
-    const busy = openingWalkPending() || (typeof hooks.walkActive === 'function' && hooks.walkActive()) || state.busy;
+    // create the starter woodland, so the screen comes down at once and the button is reachable (weekend fix 2026-12-19).
+    if (loadingReasons.has('scenario') && starterNeedsPlayer()) { hideOpeningVeil('tutorial-create-starter'); return; }
+    const busy = [...loadingReasons].some(loadingReasonActive) || (standPreparing && !standLoadingCovered());
     veilQuietTicks = busy ? 0 : veilQuietTicks + 1;
     // Two quiet checks in a row: the walk's start runs one task after the woodland appears.
     if (veilQuietTicks >= 2) hideOpeningVeil();
   }
+  // walk.js raises the same screen for every Walk This Rack in 3D (and a walk found live after a reload).
+  hooks.showLoadingScreen = (status) => showLoadingFor('walk', status);
   // The menu closes by itself once a New Woodland or a Load has replaced the woodland behind it.
   function syncStartMenuAfterRender() {
     if (!isStartMenuOpen()) return;
@@ -4647,6 +4698,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (selectAndCentreTree(tree)) showOverheadView();
   };
   hooks.focusMapAfterTimeStep = focusMapViewport;
+  hooks.rack1HalfCandidatesLeft = rack1HalfCandidatesLeft;
   hooks.label = label;
   hooks.loadHistoryIndex = loadHistoryIndex;
   hooks.reconcileDrafts = reconcileDrafts;
@@ -4672,10 +4724,13 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   initExplainPopover();
   wire();
   watchNullText();
+  // The first paint already shows the loading screen (multi.html); take it over before anything else can run.
+  showLoadingFor('startup', 'Loading the simulator…');
+  window.setTimeout(() => { startupPending = false; }, STARTUP_LOADING_LIMIT_MS);
   initIntro();
   initTutorial();
   // Newsreader + Figtree for the whole workspace (intro/intro.js shares one cached load). Not awaited: the page is usable in
   // the fallback system fonts at once, and stays so if a face fails to load.
   ensureBundledFonts();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
-  reread(false).finally(openingReadSettled).then(restoreInspection).then(() => hooks.checkWalk());
+  reread(false).finally(() => { startupPending = false; openingReadSettled(); }).then(restoreInspection).then(() => hooks.checkWalk());

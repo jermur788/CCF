@@ -691,9 +691,10 @@ export function createView25dRenderer() {
       reservedTint.className = 'tutorial-reserved-half';
       reservedLabel = document.createElement('span');
       reservedLabel.className = 'tutorial-reserved-label';
-      reservedLabel.textContent = 'Saved for your 3D walk';
       containerEl.append(reservedTint, reservedLabel);
     }
+    const labelText = lastFrame.reservedHalfLabel || 'Saved for the second half';
+    if (reservedLabel.textContent !== labelText) reservedLabel.textContent = labelText;
     // Project the starter's 20 m square with the map camera, including orbit and zoom.
     const project = (x, z) => new Vector3(x, 0, sceneZFromWorldZ(z)).project(camera);
     const points = [project(0, 0), project(0, mid), project(20, mid), project(20, 0)];
@@ -2517,8 +2518,16 @@ export function createView25dRenderer() {
     revealFrame = null;
     if (gpuFence) renderer.getContext().deleteSync(gpuFence);
     gpuFence = null;
+    const wasPreparing = Boolean(veil);
     veil?.remove();
     veil = null;
+    if (wasPreparing) reportPreparing(false);
+  }
+
+  // The page shows its one loading screen (main.js, intro/intro.js) while the stand is being prepared; the in-map veil itself
+  // only shields the canvas from input until the first complete draw.
+  function reportPreparing(preparing) {
+    try { if (deps && typeof deps.onPreparing === 'function') deps.onPreparing(preparing); } catch { /* presentation only */ }
   }
 
   function failLoading(error, contextLost = false) {
@@ -2537,9 +2546,9 @@ export function createView25dRenderer() {
     clearVeil();
     veil = document.createElement('div');
     veil.className = 'view25d-veil';
-    veil.setAttribute('role', 'status');
-    veil.textContent = 'Preparing woodland...';
+    veil.setAttribute('aria-hidden', 'true');
     containerEl.appendChild(veil);
+    reportPreparing(true);
   }
 
   function revealWhenDrawn() {
