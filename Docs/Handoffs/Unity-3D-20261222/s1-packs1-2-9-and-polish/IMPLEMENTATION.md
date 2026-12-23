@@ -92,7 +92,7 @@ NVIDIA GTX 980M, driver 580.178.04, Vulkan, private X display. Same constructed 
 - The largest rise is about 1 ms (3%), looking along the rack at 1280x720, in both years. It may be a small real cost of the hedge.
 - These are laptop discrete-GPU figures. Do not compare them with the Wave 4 integrated-GPU numbers. The private display copies every frame, which adds to all of them.
 
-These figures come from commit `f65e651ad`. Only documents changed afterwards.
+These figures come from commit `f65e651ad`. Only documents and trailing spaces in Unity text files changed afterwards.
 
 ## Try it
 
