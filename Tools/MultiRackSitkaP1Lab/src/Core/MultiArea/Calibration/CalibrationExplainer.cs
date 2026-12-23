@@ -240,16 +240,37 @@ internal static class CalibrationExplainer
         }
         else
         {
-            // Radial step: production's IsCovered over the final cover (a stem uncovered on its turn would have been promoted).
-            var cover = eval.CropStems.Where(c => c.IsDesignated || sel.IsCandidate(c.TreeId)).ToArray();
-            var nearest = cover.Where(c => c.TreeId != id).OrderBy(c => CropCandidateSpacing.DistanceM(stem, c))
-                .ThenBy(c => c.TreeId, StringComparer.Ordinal).FirstOrDefault();
-            if (CropCandidateSpacing.IsCovered(stem, cover) && nearest is not null)
-                radialWhy = F($"Covered within {coverM:0} m by {(nearest.IsDesignated ? "retained Crop Tree" : "Crop candidate")} {eval.Label(nearest.TreeId)} ({CropCandidateSpacing.DistanceM(stem, nearest):0.0} m away), so the radial fallback passed it over.");
+            // Radial step, as it stood at THIS stem's own turn (never the final set: later steps add cover). Cover at that turn,
+            // from production's records: retained Crop Trees and pocket-kept stems (cover before the fallback began), and
+            // radial promotions whose trigger came earlier in the radial step's walk (production's own FallbackOrder comparer).
+            // Rack-gap and unsafe-stem promotions come from later steps and are never cited here.
+            var turnCover = eval.CropStems.Where(c => c.TreeId != id && (c.IsDesignated || sel.Pockets.Any(p => p.KeptIds.Contains(c.TreeId))))
+                .Select(c => (Stem: c, Earlier: false))
+                .Concat(sel.Promotions.Where(p => p.Stage is CropPromotionStage.RadialCover or CropPromotionStage.RadialStrongerNeighbour &&
+                        p.TriggerId is { } t && t != id && CropCandidateSpacing.FallbackOrder.Compare(eval.CropStem(t), stem) < 0)
+                    .Select(p => (Stem: eval.CropStem(p.TreeId), Earlier: true)))
+                .ToArray();
+            var covering = turnCover.Where(c => CropCandidateSpacing.IsCovered(stem, new[] { c.Stem }))
+                .OrderBy(c => CropCandidateSpacing.DistanceM(stem, c.Stem)).ThenBy(c => c.Stem.TreeId, StringComparer.Ordinal).ToArray();
+            var ownGap = sel.Promotions.FirstOrDefault(p => p.TriggerId == id && p.Stage == CropPromotionStage.RadialStrongerNeighbour);
+            var unsafeStep = sel.Promotions.FirstOrDefault(p => p.TriggerId == id && p.Stage == CropPromotionStage.UnsafeStemCover);
+            string Away(string other) => F($"{eval.Label(other)} ({eval.Distance(id, other):0.0} m away)");
+            if (covering.Length > 0)
+            {
+                var c = covering[0];
+                radialWhy = c.Stem.IsDesignated
+                    ? F($"Covered within {coverM:0} m by retained Crop Tree {Away(c.Stem.TreeId)} when its turn came, so the radial fallback passed it over.")
+                    : c.Earlier
+                        ? F($"Covered within {coverM:0} m by Crop candidate {Away(c.Stem.TreeId)}, which the radial fallback had promoted earlier in the same step, so it passed this stem over.")
+                        : F($"Covered within {coverM:0} m by Crop candidate {Away(c.Stem.TreeId)}, kept by its pocket before the fallback began, so the radial fallback passed it over.");
+            }
+            else if (ownGap is not null)
+                radialWhy = F($"When its turn came no Crop Tree or candidate stood within {coverM:0} m, so the radial fallback offered its stronger neighbour {Away(ownGap.TreeId)} in its place.");
+            else if (hasStronger && sel.StrongerNeighbourIds.ContainsKey(strongerId!))
+                radialWhy = F($"When its turn came no Crop Tree or candidate stood within {coverM:0} m, but its stronger neighbour {Away(strongerId!)} has a stronger neighbour of its own, so the radial fallback could offer neither and offered nothing for it.") +
+                    (unsafeStep is not null ? F($" The unsafe-stem step that follows then offered {Away(unsafeStep.TreeId)} for it.") : "");
             else
-                radialWhy = hasStronger
-                    ? F($"No Crop Tree or candidate within {coverM:0} m, but the radial fallback cannot offer this stem itself (it has a stronger neighbour) and found no eligible stem to offer for it.")
-                    : F($"No Crop Tree or candidate within {coverM:0} m.");
+                throw new InvalidOperationException("calibration drift: the radial-step explanation disagrees with production for " + id);
             gates.Add(new("radial", radialTitle, GateOutcome.Fail, radialWhy));
 
             // Rack-gap step: production's choices, clearance blockers and the runs it examined.

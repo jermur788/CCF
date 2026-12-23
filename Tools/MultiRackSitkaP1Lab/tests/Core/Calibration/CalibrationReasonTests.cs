@@ -45,6 +45,37 @@ internal static class CalibrationReasonTests
             }
         });
 
+        T.Add("D1: a radial 'covered by X' reason only cites cover that existed at that stem's own turn (fresh, 246 marks, mixed)", () =>
+        {
+            var wb = Load();
+            var total = new RadialTally();
+            var fresh = RadialOrder(wb.Current);
+            total.Add(fresh);
+            Console.WriteLine("RADIAL-ORDER fresh " + fresh);
+            var marks = new RadialTally();
+            foreach (var id in wb.Current.Raw.Trees.Select(r => r.TreeId).ToArray())
+            {
+                try { wb.EvaluateWithDelta(new(CalibrationMutationKind.Crop, id)); }
+                catch (P1Refusal) { continue; }
+                marks.Add(RadialOrder(wb.Current));
+                wb.EvaluateWithDelta(new(CalibrationMutationKind.Clear, id));
+            }
+            Console.WriteLine("RADIAL-ORDER single-crop-marks " + marks);
+            total.Add(marks);
+            var mixedWb = Load();
+            var mixed = new RadialTally();
+            foreach (var step in MixedSteps(mixedWb.Current))
+            {
+                try { mixedWb.EvaluateWithDelta(step); }
+                catch (P1Refusal) { continue; }
+                mixed.Add(RadialOrder(mixedWb.Current));
+            }
+            Console.WriteLine("RADIAL-ORDER mixed " + mixed);
+            total.Add(mixed);
+            T.True(total.Cited > 0 && total.OwnGap > 0, "the sweep reached cited cover and stems whose own gap was filled");
+            T.Eq(0, total.Violations, "radial reasons citing cover that did not exist at the stem's turn; first: " + total.First);
+        });
+
         T.Add("F1: marking R1-2 Crop, R1-15 leaves because of the 8 m rack-gap clearance, not 7 m coverage", () =>
         {
             var wb = Load();
@@ -195,30 +226,7 @@ internal static class CalibrationReasonTests
         {
             var wb = Load();
             var counts = new Counts();
-            var rows = wb.Current.Raw.Trees;
-            var habitatTrees = rows.Where(r => DefectNotes.IsHabitatStructure(r.DefectNote)).Select(r => r.TreeId).ToArray();
-            var steps = new List<CalibrationMutation>
-            {
-                new(CalibrationMutationKind.PendingFell, "R1-84"),   // the first sample treatment: Extend becomes Ready
-                new(CalibrationMutationKind.Crop, "R1-85"),
-                new(CalibrationMutationKind.Habitat, habitatTrees[0]),
-                new(CalibrationMutationKind.PendingFell, "R1-15"),
-                new(CalibrationMutationKind.Habitat, "R1-96"),
-                new(CalibrationMutationKind.Crop, "R1-2"),
-                new(CalibrationMutationKind.Habitat, habitatTrees[^1]),
-                new(CalibrationMutationKind.Crop, "R2-56"),
-                new(CalibrationMutationKind.PendingFell, "R2-60"),
-                new(CalibrationMutationKind.Habitat, "R1-78"),
-                new(CalibrationMutationKind.Clear, "R1-96"),
-                new(CalibrationMutationKind.Clear, "R1-84"),
-                new(CalibrationMutationKind.Crop, "R1-92"),
-                new(CalibrationMutationKind.Clear, "R1-85"),
-                new(CalibrationMutationKind.Habitat, "R1-101"),
-                new(CalibrationMutationKind.PendingFell, "R1-111"),
-                new(CalibrationMutationKind.Clear, "R1-2"),
-            };
-            // A few habitat-structure trees in each rack, so a rack can fill with player marks.
-            steps.AddRange(habitatTrees.Where((_, i) => i % 9 == 4).Take(4).Select(t => new CalibrationMutation(CalibrationMutationKind.Habitat, t)));
+            var steps = MixedSteps(wb.Current);
             var rng = new Random(20261223);
             foreach (var step in steps)
             {
@@ -256,6 +264,36 @@ internal static class CalibrationReasonTests
 
         public override string ToString() => string.Create(CultureInfo.InvariantCulture,
             $"states={Marks} refused={Refused} crop={Crop} habitat={Habitat} competitor={Competitor} links={CompetitorLinks} pairs={Pairs} cropWinnerPairs={CropWinnerPairs} habitatWinnerPairs={HabitatWinnerPairs} deltas={Deltas} deltaCrop={DeltaCrop} deltaHabitat={DeltaHabitat} deltaExtend={DeltaExtend} extendLines={ExtendLines} designated={Designated} stronger={Stronger} rackGapPromoted={RackGapPromoted} radialPromoted={RadialPromoted} rackGapClearance={RackGapClearance} rackGapShortRun={RackGapShortRun} pocketDropped={PocketDropped} habitatRackFull={HabitatRackFull} habitatTooClose={HabitatTooClose} extendProtectedLeft={ExtendProtectedLeft}");
+    }
+
+    // The mixed sequence: Habitat, Pending Fell, Crop and Clear in both racks, then enough Habitat marks to fill racks.
+    private static List<CalibrationMutation> MixedSteps(CalibrationEvaluation fresh)
+    {
+            var rows = fresh.Raw.Trees;
+        var habitatTrees = rows.Where(r => DefectNotes.IsHabitatStructure(r.DefectNote)).Select(r => r.TreeId).ToArray();
+        var steps = new List<CalibrationMutation>
+        {
+            new(CalibrationMutationKind.PendingFell, "R1-84"),   // the first sample treatment: Extend becomes Ready
+            new(CalibrationMutationKind.Crop, "R1-85"),
+            new(CalibrationMutationKind.Habitat, habitatTrees[0]),
+            new(CalibrationMutationKind.PendingFell, "R1-15"),
+            new(CalibrationMutationKind.Habitat, "R1-96"),
+            new(CalibrationMutationKind.Crop, "R1-2"),
+            new(CalibrationMutationKind.Habitat, habitatTrees[^1]),
+            new(CalibrationMutationKind.Crop, "R2-56"),
+            new(CalibrationMutationKind.PendingFell, "R2-60"),
+            new(CalibrationMutationKind.Habitat, "R1-78"),
+            new(CalibrationMutationKind.Clear, "R1-96"),
+            new(CalibrationMutationKind.Clear, "R1-84"),
+            new(CalibrationMutationKind.Crop, "R1-92"),
+            new(CalibrationMutationKind.Clear, "R1-85"),
+            new(CalibrationMutationKind.Habitat, "R1-101"),
+            new(CalibrationMutationKind.PendingFell, "R1-111"),
+            new(CalibrationMutationKind.Clear, "R1-2"),
+        };
+        // A few habitat-structure trees in each rack, so a rack can fill with player marks.
+        steps.AddRange(habitatTrees.Where((_, i) => i % 9 == 4).Take(4).Select(t => new CalibrationMutation(CalibrationMutationKind.Habitat, t)));
+        return steps;
     }
 
     private static CalibrationWorkbench Load() => CalibrationWorkbench.Load(ScenarioOneCalibrationStand.Descriptor);
@@ -398,16 +436,10 @@ internal static class CalibrationReasonTests
                 T.True(rackGap.Detail.Contains(F($"{deepest.StemIds.Count} unrepresented stem")), where + "states the run length: " + rackGap.Detail);
                 T.True(reason.Contains("rack-gap", StringComparison.Ordinal), where + "the reason covers the rack-gap step: " + reason);
             }
-            // A radial claim "covered by X (d m away)" must name real cover within 7 m.
-            if (radial.Outcome == GateOutcome.Fail && Away.Match(radial.Detail) is { Success: true } m)
-            {
-                string cover = e.Resolve(m.Groups[1].Value);
-                var cs = e.CropStem(cover);
-                bool isCover = cs.IsDesignated || sel.IsCandidate(cover);
-                bool namesTrigger = sel.Promotions.Any(p => p.TriggerId == cover);
-                T.True(isCover || namesTrigger, where + "the radial line names real cover: " + radial.Detail);
-                if (isCover) T.True(CropCandidateSpacing.DistanceM(stem, cs) <= CropCandidateSpacingCalibration.CoverageRadiusM, where + "cover within 7 m");
-            }
+            // A radial claim "covered by X" must name cover that existed at this stem's own turn (see RadialOrder).
+            var tally = new RadialTally();
+            CheckRadialText(e, id, Text(gates) + " " + reason, tally);
+            T.Eq(0, tally.Violations, where + tally.First);
         }
     }
 
@@ -629,6 +661,96 @@ internal static class CalibrationReasonTests
                     }
                     break;
             }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ radial order (D1)
+
+    private sealed class RadialTally
+    {
+        internal int Texts, Cited, OwnGap, Violations;
+        internal string First = "";
+
+        internal void Add(RadialTally other)
+        {
+            Texts += other.Texts; Cited += other.Cited; OwnGap += other.OwnGap; Violations += other.Violations;
+            foreach (var (k, n) in other.Kinds) Kinds[k] = Kinds.GetValueOrDefault(k) + n;
+            if (First.Length == 0) First = other.First;
+        }
+
+        internal bool Failed; // this stem already counted
+        internal readonly SortedDictionary<string, int> Kinds = new(StringComparer.Ordinal);
+
+        internal void Kind(string kind) => Kinds[kind] = Kinds.GetValueOrDefault(kind) + 1;
+
+        internal void Fail(string what)
+        {
+            if (!Failed) Violations++;
+            Failed = true;
+            if (First.Length == 0) First = what;
+        }
+
+        public override string ToString() => string.Create(CultureInfo.InvariantCulture,
+            $"stems={Texts} citations={Cited} ownGap={OwnGap} stemsWithViolations={Violations} kinds=[{string.Join(",", Kinds.Select(k => k.Key + ":" + k.Value))}]");
+    }
+
+    private static readonly Regex CoveredBy = new(@"Covered within \d+ m by [^()]*?(R\d+-P?\d+) \(", RegexOptions.Compiled);
+
+    // Checks every living stem's Crop gates and reason in one state.
+    private static RadialTally RadialOrder(CalibrationEvaluation e)
+    {
+        var tally = new RadialTally();
+        foreach (var row in e.Raw.Trees)
+        {
+            var x = CalibrationExplainer.ExplainCrop(e, row.TreeId);
+            CheckRadialText(e, row.TreeId, Text(x.Gates) + " " + x.Reason, tally);
+        }
+        return tally;
+    }
+
+    // Cover at a stem's radial turn, read from production's own records only: a designated tree, a pocket-kept stem, or a
+    // radial-step promotion whose trigger came earlier in the radial step's order (production's FallbackOrder comparer).
+    // A rack-gap or unsafe-stem promotion (both later steps) and a promotion triggered by the stem itself never qualify.
+    private static void CheckRadialText(CalibrationEvaluation e, string id, string text, RadialTally tally)
+    {
+        var sel = e.CropSelection;
+        var stem = e.CropStem(id);
+        string label = e.Label(id);
+        tally.Texts++;
+        tally.Failed = false;
+        bool evaluated = CropCandidateSpacing.IsFallbackEligible(stem) &&
+            !e.CropStems.Any(d => d.IsDesignated && CropCandidateSpacing.WithinMarkedFloor(stem.XM, stem.ZM, d.XM, d.ZM));
+        var ownGap = sel.Promotions.FirstOrDefault(p => p.TriggerId == id && p.Stage == CropPromotionStage.RadialStrongerNeighbour);
+        if (ownGap is not null && !sel.IsCandidate(id))
+        {
+            tally.OwnGap++;
+            if (!text.Contains(e.Label(ownGap.TreeId) + " (", StringComparison.Ordinal) || !text.Contains("in its place", StringComparison.Ordinal) ||
+                text.Contains("passed it over", StringComparison.Ordinal))
+                tally.Fail(label + ": its own gap promoted " + e.Label(ownGap.TreeId) + ", but the text says: " + text);
+        }
+        foreach (Match m in CoveredBy.Matches(text).DistinctBy(m => m.Groups[1].Value))
+        {
+            tally.Cited++;
+            string coverId = e.Resolve(m.Groups[1].Value);
+            var cover = e.CropStem(coverId);
+            var promo = sel.Promotions.FirstOrDefault(p => p.TreeId == coverId);
+            bool earlier = cover.IsDesignated || sel.Pockets.Any(p => p.KeptIds.Contains(coverId, StringComparer.Ordinal)) ||
+                (promo is { Stage: CropPromotionStage.RadialCover or CropPromotionStage.RadialStrongerNeighbour, TriggerId: { } t } &&
+                 t != id && CropCandidateSpacing.FallbackOrder.Compare(e.CropStem(t), stem) < 0);
+            string kind = promo is null ? "" : " (a " + promo.Stage + " promotion" + (promo.TriggerId == id ? " triggered by this stem" : "") + ")";
+            if (!evaluated) { tally.Kind("never-evaluated"); tally.Fail(label + ": the radial step never evaluated it, yet the text cites " + m.Groups[1].Value); }
+            else if (!earlier)
+            {
+                tally.Kind(promo is null ? "not-cover" : promo.TriggerId == id ? "self-triggered" : promo.Stage switch
+                {
+                    CropPromotionStage.RackGap => "rack-gap-pick",
+                    CropPromotionStage.UnsafeStemCover => "unsafe-step-pick",
+                    _ => "later-radial-pick",
+                });
+                tally.Fail(label + ": cites " + m.Groups[1].Value + kind + ", which was not cover at its turn");
+            }
+            else if (CropCandidateSpacing.DistanceM(stem, cover) > CropCandidateSpacingCalibration.CoverageRadiusM)
+                tally.Fail(label + ": cites " + m.Groups[1].Value + " beyond the coverage radius");
         }
     }
 
