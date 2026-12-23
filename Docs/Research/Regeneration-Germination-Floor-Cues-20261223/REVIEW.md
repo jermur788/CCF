@@ -1,4 +1,38 @@
-RESEARCH DECISION: NEEDS REVISION
+RESEARCH DECISION: APPROVED
+
+# Final independent check
+
+Reviewed `d129c986379764f37f37c31deda4c6872dd21f14` against `61a8e55eddc8f14ccc00448320708250b643375d`.
+
+A thick flush of seedlings can disappear before a single tree grows through. The report now gives players a useful way to judge progress by comparing height and patch extent on return visits. It leaves the fate of natural Sitka on closed needle litter below 5% light unresolved. No blocking finding remains.
+
+| Finding | Status | What changed |
+|---|---|---|
+| D1 | RESOLVED | §§3.5 and 6 and register I5/I9 count the Wicklow underplanting once. [Teagasc’s CONTINUCOVER link](https://teagasc.ie/news--events/daily/continuous-cover-forestry-management-an-alternative-approach/) leads to I9. Djouce (I10) is a separate sowing trial. |
+| R4 | RESOLVED | §§1, 3.2–3.4, 5.3 and 6 limit the [birch test](https://doi.org/10.1093/jxb/10.1.134) to unchilled seed and mark Irish overwintering **UNVERIFIED**. The [Highland survey](https://doi.org/10.2307/2258992) pools two birches and the abstract gives no light values. The report separates germination tests, first-season counts and later presence. The dark-floor columns no longer rely on those unquantified observations. |
+| R6 | RESOLVED | §3.6 distinguishes unspecified litter and humus from needles, names the stage or type of evidence, and separates the [alder pot mixture](https://iforest.sisef.org/contents/?id=ifor4842-019) from field soil. B4 concerns beech establishment and survival. |
+
+## Other corrections checked
+
+- [C4, p. 12](https://cdn.forestresearch.gov.uk/1991/03/fcop031.pdf#page=17) supports both added oak statements. Shaw found no significant association with light. Moore’s comparison involved protected acorns. The report keeps both second-hand and gives no germination threshold. The [printed Table 3, p. 16](https://cdn.forestresearch.gov.uk/1991/03/fcop031.pdf#page=21) confirms the survival percentages.
+- I2 and C8 belong with observations or guidance lacking numerical light levels. [C12, p. 107](https://dendro.cnre.vt.edu/dendrology/USDAFSSilvics/157.pdf#page=3) gives about 5% daylight for first-year alder establishment and 20% for later survival. The report retains the second-hand caveat. I10’s “approximately matches” fits the arithmetic below.
+- At engine base `55a61357de7bd63add51874b00c3d2accccf1790`, §§2.1 and 2.3 correctly describe the transformed seed factor and how merging can lift an accumulator over the threshold. In §5.2 the proposed handoff checks the seed year once. Both cited schedules allow gaps of 3–5 years, so a second check the next year would always fail. The proposal remains calibration.
+
+## Non-blocking notes on the Wicklow comparison
+
+**N3 · Plot light, §§3.2 and 5.3, register I9.** “Only canopy openness was recorded” is incorrect. [I9, pp. 5–7 and Table 3](https://www.coford.ie/media/coford/content/publications/projectreports/CCF.pdf#page=17) also estimates diffuse light transmission from photographs at 1.3 m. In 2003 the two thinned treatments averaged 8.3% and 11.3% openness and 13.4% and 17.7% transmission respectively. These are treatment means. Describe the trial as having plot estimates of openness and diffuse light. Keep the natural seedlings outside the measured-light categories because their own exposure was unknown.
+
+**N4 · Planting year and mortality, §3.5 and register I9.** [I9, p. 3](https://www.coford.ie/media/coford/content/publications/projectreports/CCF.pdf#page=7) attributes early losses to drought, hares and poor stock before replanting in January 2004. Keep those causes separate from the replacement cohort’s two-season figures. For Sitka at the lowest basal area, [p. 14](https://www.coford.ie/media/coford/content/publications/projectreports/CCF.pdf#page=18) says 44% mortality, as quoted in the report, while [Figure 8](https://www.coford.ie/media/coford/content/publications/projectreports/CCF.pdf#page=19) shows about 54%. The exact value is **UNVERIFIED**. Describe the loss as “roughly half” and keep this figure out of calibration.
+
+These qualifications affect the planted comparison. Both readings show substantial losses, and neither supplies a survival rate for natural germinants.
+
+## Scope and limits
+
+Read the full diff and both corrected files at the reviewed SHA. The same 47 source entries and links remain. The diff from the engine base adds only `REPORT.md` and `EVIDENCE-REGISTER.md`. This check changes only `REVIEW.md`. I checked existing sources and code only. No simulation, Unity, browser or server ran. Walking-distance readability remains **UNVERIFIED**.
+
+# Previous delta review (superseded)
+
+> **Superseded decision** — RESEARCH DECISION: NEEDS REVISION
 
 # Delta review
 
