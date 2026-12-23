@@ -156,6 +156,18 @@ export const CHROME = Object.freeze({
   // UI Redesign Slice 4: the "Why does this matter?" deep link into the In-Game Encyclopedia (topic from encyclopedia/links.js).
   encyclopediaLink: (title) => 'Read “' + title + '” in the Encyclopedia',
   continue: 'Continue',
+  // Playtest Round 2, Phase 2: the one-time "Welcome to the Woodland Map" card shown before Step 1 of Stage 1 (runner.js
+  // renderMapWelcome). It is not a lesson step, so step numbers and counts are unchanged. The first line names only marks the
+  // player really has: the 3D walk's marks when the woodland has marks and the desktop app is attached, otherwise a neutral
+  // wording; the third line says a 3D walk needs the desktop app when the page runs without it.
+  mapWelcomeTitle: 'Welcome to the Woodland Map',
+  mapWelcomeWhat: (marks) => 'This is an overhead view of your whole woodland: both extraction racks, every tree crown and ' +
+    (marks === '3d' ? 'the marks you made on your 3D walk.' : marks === 'some' ? 'the marks you have made.' : 'any marks you add.'),
+  mapWelcomeDo: 'Here you can check tree measurements and stand figures, plan thinning across a whole rack quickly, extend a treatment to other racks and advance the years to watch the woodland grow.',
+  mapWelcomePair: (desktop) => 'Use the map for the big picture and spacing. ' + (desktop
+    ? 'Take a 3D walk whenever you want to judge trunks and crowns at eye level.'
+    : 'In the desktop app, a 3D walk lets you judge trunks and crowns at eye level.'),
+  mapWelcomeStart: 'Start Step 1',
   waiting: 'Waiting for this to happen in the woodland…',
   cannotCheck: 'This step cannot be checked right now.',
   starterNeeded: 'This lesson uses its own small starter woodland. Your current woodland is a different one.',

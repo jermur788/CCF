@@ -35,6 +35,7 @@ const ui = {
   inspectionVisit: null,
   exampleRead: null,
   confirmable: null, // step key of a confirmWhenReady step whose check passes now, so its finish button is enabled
+  coverWatch: null, // MutationObserver that re-renders when the loading screen or introduction stops covering the map welcome
 };
 
 // ---- small helpers -------------------------------------------------------------------------------------------------
@@ -1120,6 +1121,103 @@ function renderStepCard(lesson, entry, step, snapshot) {
   box.replaceChildren(...parts);
 }
 
+// ---- "Welcome to the Woodland Map" (Playtest Round 2, Phase 2) ---------------------------------------------------------
+// A one-time card shown in place of Step 1 when Scenario 1 starts, after the opening walk (or straight away when there is no 3D
+// walk). It is NOT a lesson step: Step 1 keeps its number, the step count stays the same, and Step 1's baseline is captured
+// behind it exactly as before. The stored flag progress.mapWelcomePending is set by applyScenarioOnePlan and cleared by the
+// card's button, so a reload before the button shows it again, and a reload or walk after it does not. Progress saved without
+// the flag never shows it, so a player already past the start is never sent back.
+function isMapWelcomeLesson(lesson) {
+  return Boolean(lesson && lesson.scenarioId === 'scenario-1' && lesson.stage === 1);
+}
+
+function startsAtMapWelcome(lessonId) {
+  const entry = progress.lessons[lessonId];
+  return isMapWelcomeLesson(lessonById(lessonId)) &&
+    (!entry || (entry.completed !== true && !(Array.isArray(entry.completedStepIds) && entry.completedStepIds.length > 0)));
+}
+
+// True while something still covers the map: the opening walk or its starter woodland, any 3D walk, the loading screen, the
+// painted introduction or the New Woodland question. The card waits (hidden) until all of these are gone.
+function openingCovers() {
+  const shown = (id, open) => {
+    const node = document.getElementById(id);
+    return Boolean(node && (open ? node.open : !node.hidden));
+  };
+  return Boolean(ui.openingWalk || ui.pendingReplay || ui.starterLoading || ui.startSent ||
+    (typeof hooks.walkActive === 'function' && hooks.walkActive()) ||
+    shown('opening-veil', false) || shown('intro-screen', true) || shown('woodland-dialog', true));
+}
+
+// null when no welcome is due; 'waiting' while the opening still covers the map; 'shown' when the card is on screen.
+// Only on Stage 1's first step with nothing completed, and only on the starter woodland (otherwise Step 1's own card offers
+// "Create the starter woodland").
+function mapWelcomeOf(lesson, entry, step, snapshot) {
+  if (!progress.mapWelcomePending || !isMapWelcomeLesson(lesson) || !entry || entry.completed ||
+      entry.completedStepIds.length > 0 || !step || step !== lesson.steps[0]) return null;
+  if (ui.starterLoading || !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter || null })) return null;
+  return openingCovers() ? 'waiting' : 'shown';
+}
+
+// The loading screen comes down on a timer in main.js without a render, so the waiting card watches it (and the introduction
+// and walk dialog) and asks for one render when any of them changes. Disconnected once nothing is waiting.
+function watchOpeningCover(on) {
+  if (!on) {
+    if (ui.coverWatch) ui.coverWatch.disconnect();
+    ui.coverWatch = null;
+    return;
+  }
+  if (ui.coverWatch || typeof MutationObserver !== 'function') return;
+  ui.coverWatch = new MutationObserver(() => queueRender());
+  for (const id of ['opening-veil', 'intro-screen', 'walk-dialog']) {
+    const node = document.getElementById(id);
+    if (node) ui.coverWatch.observe(node, { attributes: true, attributeFilter: ['hidden', 'open'] });
+  }
+}
+
+function desktopHost() {
+  return typeof globalThis.window?.chrome?.webview?.postMessage === 'function';
+}
+
+// Which marks the first line may mention: '3d' (the woodland has marks and the desktop app is attached, so they came from the
+// opening walk), 'some' (marks, but no desktop app) or 'none'. Engine lists only: Crop and Habitat Trees and Fell orders.
+function welcomeMarks(view) {
+  const areas = Array.isArray(view?.areas) ? view.areas : [];
+  const marked = areas.some((area) => (Array.isArray(area.cropTreeIds) && area.cropTreeIds.length > 0) ||
+    (Array.isArray(area.habitatTreeIds) && area.habitatTreeIds.length > 0)) || (Array.isArray(view?.pending) && view.pending.length > 0);
+  if (!marked) return 'none';
+  return desktopHost() ? '3d' : 'some';
+}
+
+function renderMapWelcome(lesson, welcome, view) {
+  const historyTip = byId('history-tutorial-tip');
+  if (historyTip) {
+    historyTip.hidden = true;
+    historyTip.textContent = '';
+  }
+  // Same shape and classes as a step card. Its focus key matches Step 1's Continue, so a keyboard player lands there next.
+  const start = el('button', { type: 'button', class: 'primary small', id: 'tutorial-map-welcome-start', 'data-focus-key': 'tutorial-continue' },
+    CHROME.mapWelcomeStart);
+  start.addEventListener('click', onMapWelcomeStart);
+  const card = el('section', { class: 'tutorial-step tutorial-map-welcome', id: 'tutorial-map-welcome', 'data-tutorial-step': 'map-welcome',
+    'aria-labelledby': 'tutorial-step-prompt' },
+    el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, CHROME.mapWelcomeTitle),
+    el('p', { class: 'tutorial-step-note' }, CHROME.mapWelcomeWhat(welcomeMarks(view))),
+    el('p', { class: 'tutorial-step-note' }, CHROME.mapWelcomeDo),
+    el('p', { class: 'tutorial-step-note' }, CHROME.mapWelcomePair(desktopHost())),
+    el('p', { class: 'actions' }, start));
+  card.hidden = welcome === 'waiting';
+  byId('learn-step').replaceChildren(el('p', { class: 'eyebrow tutorial-lesson-name', 'data-chapter-label': lesson.chapterLabel || '' }, lesson.title), card);
+}
+
+function onMapWelcomeStart() {
+  if (!progress || !progress.mapWelcomePending) return;
+  delete progress.mapWelcomePending;
+  ui.renderKey = null;
+  persist();
+  queueRender();
+}
+
 function renderMenu() {
   const lesson = activeLesson();
   const entry = lesson ? lessonEntry(progress, lesson.lessonId) : null;
@@ -1770,6 +1868,7 @@ export function settleStaleScenarioOne(context) {
   const ids = scenarioOneLessonIds();
   for (const id of ids) delete progress.lessons[id];
   if (ids.includes(progress.activeLessonId)) progress.activeLessonId = null;
+  delete progress.mapWelcomePending;
   persist();
   ui.renderKey = null;
   return verdict;
@@ -1832,6 +1931,8 @@ function settleOpeningWalk(st) {
 function applyScenarioOnePlan(plan) {
   for (const id of plan.clearLessonIds) delete progress.lessons[id];
   progress.opening = 'guided';
+  // A Scenario 1 start, Replay or Restart that begins Stage 1 from its first step arms the one-time map welcome.
+  if (startsAtMapWelcome(plan.lessonId)) progress.mapWelcomePending = true;
   persist();
   startLesson(plan.lessonId);
 }
@@ -1934,6 +2035,11 @@ export function tutorialAfterRender(st) {
     step = currentStep(lesson, entry);
     dirty = true;
   }
+  const welcome = mapWelcomeOf(lesson, entry, step, snapshot);
+  if (progress.mapWelcomePending && isMapWelcomeLesson(lesson) && entry && (entry.completed || entry.completedStepIds.length > 0)) {
+    delete progress.mapWelcomePending; // Stage 1 is already under way: the welcome can never be due again for this start
+    dirty = true;
+  }
   if (step) {
     if (lessonNeedsWholeEvidence(lesson, entry, step)) ensureWholeEvidence(st.view);
     const untrusted = untrustedBaselineStep(lesson, entry, step, st.view.sessionId);
@@ -1999,6 +2105,7 @@ export function tutorialAfterRender(st) {
       ready = !snapshot.standInspection && ui.inspectionVisit === st.view.sessionId &&
         CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter });
     }
+    if (welcome) ready = false; // nothing completes behind the map welcome
     if (ready) {
       if (step.id === 'walk-mark') hooks.mapReceipt?.(newRackMarks(st.view, baseline, 1));
       completeStep(lesson, entry, step, snapshot);
@@ -2011,20 +2118,22 @@ export function tutorialAfterRender(st) {
   if (dirty) persist();
   recordScenarioOneUnlock();
 
-  // Chrome follows the active step.
-  const card = walkCard(step, st.view);
+  // Chrome follows the active step (or the map welcome, which has no floating prompt or spotlight).
+  const card = welcome ? null : walkCard(step, st.view);
   renderPrompt(card);
+  watchOpeningCover(welcome === 'waiting');
   renderLearnTab();
   const simplify = Boolean(lesson && lesson.simplify && entry && !entry.completed && !progress.simplifyOverride);
   setFlagAttribute(document.body, 'data-tutorial-simplify', simplify);
   const lensLimitChanged = applyLensLimit(lensLimitOf(lesson, entry));
   if (!step?.holdInspection || (sessionChanged && !snapshot.standInspection)) ui.inspectionVisit = null;
   updateReleaseExample(step, snapshot);
-  const key = JSON.stringify([progress, card?.prompt, readReady(step), ui.confirmable, step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
+  const key = JSON.stringify([progress, welcome, welcome ? welcomeMarks(st.view) : null, card?.prompt, readReady(step), ui.confirmable, step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
     step?.progress?.kind === 'planExecution' ? snapshot.planProjection : null, st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;
-    renderStepCard(lesson, entry, step, snapshot);
+    if (welcome) renderMapWelcome(lesson, welcome, st.view);
+    else renderStepCard(lesson, entry, step, snapshot);
     decorateControls(byId('learn-step'));
     renderThenNow(lesson, entry);
     renderMenu();

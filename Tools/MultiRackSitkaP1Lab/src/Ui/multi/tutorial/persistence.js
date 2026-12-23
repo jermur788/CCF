@@ -60,6 +60,8 @@ function salvageLesson(entry) {
 
 // The stored state, repaired: every field the current schema knows is kept when usable and defaulted when not. Unknown extra
 // fields are dropped. Returns null when the value is not schemaVersion 1 tutorial progress at all.
+// mapWelcomePending (Playtest Round 2, Phase 2) is additive: it is stored only while the "Welcome to the Woodland Map" card
+// is still waiting for its button, and is kept only when it is exactly true. Progress saved without it loads unchanged.
 export function salvageState(value) {
   if (!isPlainObject(value) || value.schemaVersion !== 1) return null;
   const lessons = {};
@@ -75,6 +77,7 @@ export function salvageState(value) {
     activeLessonId: typeof value.activeLessonId === 'string' ? value.activeLessonId : null,
     lessons,
     simplifyOverride: value.simplifyOverride === true,
+    ...(value.mapWelcomePending === true ? { mapWelcomePending: true } : {}),
   };
 }
 
