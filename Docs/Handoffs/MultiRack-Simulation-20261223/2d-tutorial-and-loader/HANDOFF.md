@@ -20,8 +20,9 @@ Unity. Unity was never opened.
    - Step 5 explains even spacing (roughly 5 to 7 m), good-sized crowns with room around them, and why the map is the best
      place to judge spacing while the 3D walk is better for stems and branches.
    - Step 6 lists what eye level adds (stem, forks, heavy branches) and how the two views work together.
-   - Step 8 (Rack 2) keeps the fork check on R2-13 but now says you look at it close up because you can't judge a fork
-     from above.
+   - Step 8 (Rack 2) keeps the fork check on R2-13. Since Repair 1 it says truthfully that Inspect R2-13 centres the map
+     on the tree, that the panel lists it as a forked stem, and that a fork can't be seen from above (look for it on a 3D
+     walk of Rack 2).
 3. **No raw tree IDs in the Step 4 and Step 5 prompts.** Steps 2 and 3 say "the highlighted tree". The Step 2/3 example
    button now reads "Show the good first example" instead of "Good first example · R1-99". Step 5 tells the player to choose
    evenly spaced Crop Trees across the untinted first half of Rack 1. Step 5's progress line no longer names trees. A lost
@@ -58,18 +59,20 @@ Unity. Unity was never opened.
 | Step 2/3 example button | Good first example · R1-99 | Show the good first example |
 | Step 3 note | Find R1-93 in Competitors for R1-99. Its broad crown presses against your tree. Tick #1 and choose Add 1 to Fell plan. | On the Woodland Map, your Crop Tree’s rivals get numbered rings: red for the strongest, then orange and yellow. Look for a crown that touches or overlaps yours. Here the strongest rival, number 1, is the one to start with. Tick #1 in Competitors and choose Add 1 to Fell plan. |
 | Step 4 prompt | Protect R1-122 as a Habitat Tree. | Protect the suggested Habitat Tree for wildlife. |
-| Step 4 note | Keep this tree for wildlife. Look for its thick side branches. Click R1-122 on the map or find it with Show Habitat Candidates in Overlays. … | A Habitat Tree is kept for wildlife, not for timber. Open Overlays and turn on Show Habitat Candidates. One tree in Rack 1 gets a light green ring … From above you can’t see bark, branches or holes in the trunk. The Woodland Map is good at something else: it shows where each tree stands and how much room its crown has. You will look at trees up close on your 3D walk. |
-| Step 4 why (added) | — | Old, odd-shaped trees often give wildlife more places to live than a straight timber tree, so keeping a few of them is part of looking after a woodland. |
+| Step 4 note | Keep this tree for wildlife. Look for its thick side branches. Click R1-122 on the map or find it with Show Habitat Candidates in Overlays. … | A Habitat Tree is kept for wildlife, not for timber. Open Overlays and turn on Show Habitat Candidates. One tree in Rack 1 gets a light green ring … From above you can’t see bark, branches or holes in the trunk. The Woodland Map is good at something else: it shows where each tree stands and how much room its crown has. You will look at trees up close on a 3D walk. |
+| Step 4 why (added) | — | Trees with forks, heavy branches or damage often give wildlife more places to live than a straight timber tree, so keeping a few of them is part of looking after a woodland. |
 | Step 5 prompt | Mark the first half of Rack 1 on the map. | Choose Crop Trees across the first half of Rack 1. |
-| Step 5 note | Keep 4 Crop Trees about 5 to 7 metres apart in the untinted half around R1-99. That’s 50% of our 8-tree exercise. … Keep R1-122 protected. | Amber rings mark the trees the simulator suggests as Crop Trees. Work in the untinted half of Rack 1 … spread evenly across this half, roughly 5 to 7 metres apart … look for a good-sized crown with space around it … keep your Habitat Tree protected. Mark at least 4. You can mark more, or every amber ring in this half. When you’re happy, choose I’ve finished the first half. |
+| Step 5 note | Keep 4 Crop Trees about 5 to 7 metres apart in the untinted half around R1-99. That’s 50% of our 8-tree exercise. … Keep R1-122 protected. | Amber rings mark the trees the simulator suggests as Crop Trees. Work in the untinted half of Rack 1 … spread evenly across this half, roughly 5 to 7 metres apart … look for a good-sized crown with space around it … keep your Habitat Tree protected. Mark at least 4. You can mark more if you like. When you’re happy, choose I’ve finished the first half. |
 | Step 5 progress problems | named trees by ID | “Your Habitat Tree is no longer protected. Protect it again.” / “N of your Crop Trees still need a rival.” + Show buttons |
 | Step 5 button (new) | — (auto-advance at 4) | I’ve finished the first half |
+| Step 5 how (end) | — | The other rings in this half stay on until you say you’ve finished. Rings very close to a tree you mark disappear, because its crown needs that room. |
+| Step 5 note when the button is on (new) | — | Ready when you are. The remaining amber rings stay on, so you can keep marking. When you’re happy, choose I’ve finished the first half to move on to the second half. |
 | Step 5 tint label | Saved for your 3D walk | Saved for your 3D walk (desktop app) / Saved for the second half (browser) |
-| Step 6 note | … Return to Management to check the draft. | … At eye level you can see what the map can’t: each tree’s stem, forks and heavy branches. … When you’re done, press Esc and choose to return to the Woodland Map. The amber rings for the second half appear there … |
+| Step 6 note | … Return to Management to check the draft. | … At eye level you can see what the map can’t: each tree’s stem, forks and heavy branches. … When you’re done, press Esc and choose to return to the Woodland Map. The amber rings for the second half appear there, so you can check your spacing from above. If you don’t see them, open Overlays and turn on Show Crop Candidates. |
 | Step 6 how | … Press Esc and choose Return to Management. You can also finish the same work in 2.5D. | … Keep your Habitat Tree protected. If you can’t walk in 3D right now, choose Mark it on the Woodland Map instead. |
 | Step 6 tint label (new) | — | Opens after your 3D walk |
 | Step 6 browser note | Look past the marks you made around R1-99. … Keep R1-122 protected. | The second half of Rack 1 is open now, with its own amber rings. … Keep your Habitat Tree protected. Without a 3D walk you can’t check stems and branches up close, so use what the map shows well: crown size, spacing and gaps. |
-| Step 8 note | … Its persistent fork splits the trunk into two leaders. R1-122 has thick side branches on one main trunk. | Choose Inspect R2-13 to look at the proposed Habitat Tree close up: from the side you can see its trunk split into two leaders, which you can’t judge from above. |
+| Step 8 note | … Its persistent fork splits the trunk into two leaders. R1-122 has thick side branches on one main trunk. | Choose Inspect R2-13 to centre the map on the proposed Habitat Tree. The panel lists it as a forked stem: its trunk splits into two leaders instead of one. You can’t see a fork from above, so look for it if you walk Rack 2 in 3D. |
 | Walk message | Press Esc (or F10) → Return to Management when finished. | When you’re finished, press Esc (or F10) and choose to return to the Woodland Map. |
 | Walk dialog button | Back to management | Back to the Woodland Map |
 | Intro page 3 | Return to Management to see your marks on the map. | Return to the Woodland Map to see your marks from above. |
@@ -170,7 +173,7 @@ large "Rack 1 · Tree 110" heading clips its last digit at 1920; that is outside
 | Test | Change | Why |
 |---|---|---|
 | `tests/wave3-stage1-tutorial/wave3.test.mjs` | Exact Step 2 and Step 4 note strings updated. Added a check that Steps 4/5 contain neither "thick side branches" nor "R1-99". | Requirement: no IDs and no eye-level cue in these prompts. |
-| `tests/encyclopedia/encyclopedia.test.mjs` | Step 2 `/highlighted tree.*Tree tab.*Retain as Crop Tree/`; Step 4 `/Show Habitat Candidates.*light green ring/`; Step 8 `/Inspect R2-13.*close up.*two leaders.*can’t judge from above/` | Same wording requirement; the Step 8 "side branches" comparison was an eye-level cue. |
+| `tests/encyclopedia/encyclopedia.test.mjs` | Step 2 `/highlighted tree.*Tree tab.*Retain as Crop Tree/`; Step 4 `/Show Habitat Candidates.*light green ring/`; Step 8 (Repair 1) `/Inspect R2-13 to centre the map on the proposed Habitat Tree\..*lists it as a forked stem.*two leaders.*can’t see a fork from above.*walk Rack 2 in 3D/` plus a `doesNotMatch` for `close up`, `from the side` and `side view` | Same wording requirement. The first version pinned an untrue "close up" claim (review F-01); the button only centres the map. |
 | `tests/walk-rack/flow-a.test.mjs` | `/Keep R1-122 protected/` → `/Keep your Habitat Tree protected/` | No raw IDs. |
 | `tests/playtest-fixes-20261217/playtest-fixes.test.mjs` (I5) | The veil markup regex now matches the visible-from-first-paint veil. | The veil is now the shared loading screen. (This file already failed on base on I6, `onBriefingBegin`, and still fails there the same way.) |
 | `tests/tutorial-s1-50yr/stages.test.mjs` | Four releases no longer move to walk-mark. The test now checks: button off at 3, still Step 5 at 4 (also after a re-render), button on, click → walk-mark. | Requirement: no auto-advance at 4. Stronger than before, not looser. |
@@ -186,9 +189,9 @@ New: `tests/trackb-tutorial-loader/drive-trackb.mjs` (see Checks).
   reload the player turns the rings back on, as the Step 5 card says.
 - Any end to a Rack 1 walk opens the second half, including a cancel before Unity opens. The aim is that nobody gets stuck;
   a stricter rule ("only after a returned walk") would need the same escape link anyway.
-- Ecology wording sticks to what the project already teaches. The new sentence on old, odd-shaped trees offering wildlife
-  more places to live is general woodland-management guidance, written plainly; please check it against the research index
-  if needed. No numbers were added beyond the existing 5 to 7 m spacing.
+- Ecology wording sticks to what the project already teaches. The sentence on trees with forks, heavy branches or damage offering
+  wildlife more places to live follows the project encyclopedia's Habitat Trees topic (Repair 1 replaced "old, odd-shaped",
+  since this plantation is even-aged). No numbers were added beyond the existing 5 to 7 m spacing.
 
 ## Not tested / not verified
 
@@ -219,3 +222,66 @@ New: `tests/trackb-tutorial-loader/drive-trackb.mjs` (see Checks).
 6. While a 3D walk is running, the shared loading screen stays up behind the walk card ("Walking Rack 1 in 3D…") until the
    walk ends. That keeps the 2D page out of the way while Unity has the player. If the owner prefers the map visible behind
    the walk card, it is a small change to the `walk` case of `loadingReasonActive` in `main.js`.
+
+## Repair 1 (review of `1c657c6d`: NEEDS CHANGES, F-01)
+
+Text only, in `src/Ui/multi/tutorial/lessons/01-reading-releasing.js`, plus the two tests that pin the changed sentences.
+No behaviour, route, CSS or other file changed. `runner.js` holds no copy of these sentences (it only shows
+`step.confirmReadyNote`). The copy table above now shows the repaired text.
+
+Code commits: `c344505b` (the fixes) and `f7015632` (a shorter Step 5 ready note: the first wording wrapped one line longer
+and pushed the card's Fast rhythm row below its edge at 1280×720).
+
+| Finding | Where | Before | After |
+|---|---|---|---|
+| F-01 | Step 8 note | Choose Inspect R2-13 to look at the proposed Habitat Tree close up: from the side you can see its trunk split into two leaders, which you can’t judge from above. | Choose Inspect R2-13 to centre the map on the proposed Habitat Tree. The panel lists it as a forked stem: its trunk splits into two leaders instead of one. You can’t see a fork from above, so look for it if you walk Rack 2 in 3D. |
+| N-01 | Step 5 note | Mark at least 4. You can mark more, or every amber ring in this half. When you’re happy, … | Mark at least 4. You can mark more if you like. When you’re happy, … |
+| N-01 | Step 5 how | The rings in this half stay on until you say you’ve finished. | The other rings in this half stay on until you say you’ve finished. Rings very close to a tree you mark disappear, because its crown needs that room. |
+| N-01 | Step 5 ready note | Ready when you are. Every amber ring in this half stays on, so you can keep marking. … | Ready when you are. The remaining amber rings stay on, so you can keep marking. … |
+| N-02 | Step 4 note | You will look at trees up close on your 3D walk. | You will look at trees up close on a 3D walk. |
+| N-03 | Step 6 note (desktop) | The amber rings for the second half appear there, so you can check your spacing from above. | … from above. If you don’t see them, open Overlays and turn on Show Crop Candidates. |
+| N-06 | Step 4 why | Old, odd-shaped trees often give wildlife more places to live than a straight timber tree, … | Trees with forks, heavy branches or damage often give wildlife more places to live than a straight timber tree, … |
+
+Why F-01's new text is true: `hooks.focusProposal` in `main.js` only sends a camera FOCUS to the tree. It does not zoom,
+tilt, select or open a close-up. The Extend panel line reads "R2-13 · Forked stem" (pinned by `drive-flow-a.mjs`). The
+sentence about the fork is conditional ("if you walk Rack 2 in 3D"), so it stays true in a plain browser with no 3D walk.
+N-06 follows the encyclopedia's Habitat Trees topic ("often ones with forks, heavy branches or scars").
+
+Tests changed:
+- `tests/encyclopedia/encyclopedia.test.mjs`: Step 8 now pins
+  `/Inspect R2-13 to centre the map on the proposed Habitat Tree\..*lists it as a forked stem.*two leaders.*can’t see a fork from above.*walk Rack 2 in 3D/`
+  and adds `doesNotMatch(/close[ -]up|from the side|side view/i)`. On a scratch copy with the old sentence put back it fails
+  (`did not match the regular expression`). With the true text plus "It also shows the tree close up from the side" it fails
+  on the `doesNotMatch`.
+- `tests/wave3-stage1-tutorial/wave3.test.mjs`: the exact Step 4 note string ends "on a 3D walk.".
+
+### Repair 1 checks (on `f701563237e81f27b876fe4fa601e7d94b534583`, the last code commit; the commit after it adds only this section)
+
+Same setup as above. Evidence: `CCF/Verification/20261223-TrackB-TutorialLoader/repair-1/` on the Files drive
+(the run on `c344505b` is kept in its `first-code-commit-c344505b/` subfolder).
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Clean Release build | **PASS**: 0 warnings, 0 errors |
+| 2 | `node build/2d-gate/module-graph.mjs` | **PASS**: 52 modules, acyclic |
+| 3 | The same 18 node test files | 14 pass, with the same counts as before the repair. The same 4 fail: chapter2, playtest-fixes-20261217, wave4 give output identical to `1c657c6d` (paths and timings aside). stage1-polish fails the same checks (P01–P05, P09), but its old P05 failure (`/Overhead/` not in the Step 5 note) now quotes the new Step 5 note text. |
+| 4 | `tests/trackb-tutorial-loader/drive-trackb.mjs`, both sizes and both paths | **4 PASS, 0 FAIL**, zero console, page, HTTP, CSP and WebGL errors |
+| 5 | `tests/walk-rack/drive-flow-a.mjs` | **4 PASS, 0 FAIL** |
+| 6 | Screenshots at 1280×720 | Step 8 (`flow-a/1280-*-06-extend`), Step 5 (`trackb/1280-*-step5-*`), Step 4 (`trackb/1280-browser-step4-habitat`) and the desktop Step 6 card (`trackb/1280-bridge-step6-second-half`): looked at, no clipping. Step 5 fits as it did before the repair. |
+| 7 | Encyclopedia test against the old sentence | **FAILS as required** (see above) |
+
+On `c344505b` the first Track B driver run stopped at its last run (1280 desktop) on a Chromium
+`Page.captureScreenshot: Unable to capture screenshot` protocol error, with the flow-a driver running alongside it on a busy
+machine. Run again on its own it gave 4 PASS. On the final commit both drivers were run one after the other: 4 PASS each.
+
+Not verified in Repair 1: the Step 4 "Why does this matter?" and Step 5 "Show me how" panels were not opened in a
+screenshot. Their changed sentences were checked as text only. Unity was not opened.
+
+### Follow-ups left for later (from the review, not done here by instruction)
+
+- **N-04**: after "Mark it on the Woodland Map instead", the Step 6 card still says "Walk Rack 1 in 3D". The browser path's
+  map wording would suit better.
+- **N-05**: keyboard focus drops to the page after the Step 5 finish button (the tutorial's Continue does the same). Tab and
+  F6 recover, so nobody is trapped.
+- **N-07**: `src/Ui/MultiApi.UnityBridge.Live.cs:92` still says "Cancel the approved plan in Management to change marks."
+  for a view-only walk. It joins the Unity pause-menu follow-up (Follow-up 1).
