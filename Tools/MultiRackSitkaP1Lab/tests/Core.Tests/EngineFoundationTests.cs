@@ -281,8 +281,6 @@ internal static class EngineFoundationTests
                 {
                     bool expectCrop = row.DbhCm >= cut && row.Vigor is CrownVigor.Dominant or CrownVigor.CoDominant &&
                         row.Quality == TimberQualityClass.ClassA;
-                    bool expectHabitat = row.Quality == TimberQualityClass.ClassC ||
-                        row.DefectNote is DefectNotes.ForkedStem or DefectNotes.TrunkCavity or DefectNotes.CoarseBranching;
                     T.Eq(expectCrop, baseIds.Contains(row.TreeId), "crop base eligibility " + row.TreeId);
                     T.Eq(finalCrop.Contains(row.TreeId), row.IsCropCandidate, "crop candidate (spaced) " + row.TreeId);
                     T.True(expectCrop || !row.IsCropCandidate || promoted.Contains(row.TreeId),
@@ -290,10 +288,13 @@ internal static class EngineFoundationTests
                     T.True(!promoted.Contains(row.TreeId) || (row.Quality != TimberQualityClass.ClassC &&
                         row.Vigor != CrownVigor.Suppressed && !row.IsHabitatCandidate && !row.IsHabitatTree && !row.IsCropTree &&
                         !queued.Contains(row.TreeId)), "fallback safety minimums " + row.TreeId);
-                    T.Eq(expectHabitat, row.IsHabitatCandidate, "habitat candidate " + row.TreeId);
+                    // A stem with a habitat structure never becomes a Crop candidate, shortlisted or not.
+                    T.True(!HabitatCandidateBarTests.IsStructural(row) || !row.IsCropCandidate, "structure excludes Crop " + row.TreeId);
                     if (row.DbhCm >= cut && row.Vigor is CrownVigor.Subdominant or CrownVigor.Suppressed) sawLargeLowVigor = true;
                     if (row.DbhCm >= cut && row.Quality == TimberQualityClass.ClassB) sawLargeClassB = true;
                 }
+                // Habitat candidates: the spaced shortlist (at most three per rack, 8 m apart), checked by the property oracle.
+                HabitatCandidateBarTests.CheckShortlist(view, m, "EF-R3");
                 T.True(crop.Select(r => r.TreeId).SequenceEqual(crop.Select(r => r.TreeId).Order(StringComparer.Ordinal)), "crop ordinal");
                 T.True(habitat.Select(r => r.TreeId).SequenceEqual(habitat.Select(r => r.TreeId).Order(StringComparer.Ordinal)), "habitat ordinal");
                 T.True(crop.All(r => r.IsCropCandidate) && habitat.All(r => r.IsHabitatCandidate), "lists agree with flags");

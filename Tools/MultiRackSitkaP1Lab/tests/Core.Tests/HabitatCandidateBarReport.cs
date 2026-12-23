@@ -87,12 +87,20 @@ internal static class HabitatCandidateBarReport
                 $"ST|{name}|y{year}|{r.AreaId}|{r.TreeId}|{Short(r.DefectNote)}|{view.TreeSpecies?.GetValueOrDefault(r.TreeId) ?? "sitka"}|age={r.AgeYears}|dbh={r.DbhCm:F1}|h={r.HeightM:F1}|rank={r.DbhRank}/{m.LivingCount}|{r.Vigor}|ci={r.CompetitionIndex:F2}|x={t.XM:F1}|z={t.ZM:F1}|cand={(r.IsHabitatCandidate ? 1 : 0)}|mark={(r.IsHabitatTree ? 1 : 0)}"));
         }
         var crop = m.CropCandidates.Select(r => r.TreeId).Order(StringComparer.Ordinal).ToArray();
-        string hash = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(string.Join(",", crop))))[..16].ToLowerInvariant();
-        Console.WriteLine($"CROP|{name}|y{year}|n={crop.Length}|{hash}|{string.Join(",", crop)}");
-        var notes = m.Trees.Select(r => $"{r.TreeId}={r.Quality}/{r.DefectNote}").ToArray();
-        string noteHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(";", notes))))[..16].ToLowerInvariant();
-        Console.WriteLine($"NOTES|{name}|y{year}|{noteHash}");
+        Console.WriteLine($"CROP|{name}|y{year}|n={crop.Length}|{CropHash(m)}|{string.Join(",", crop)}");
+        Console.WriteLine($"NOTES|{name}|y{year}|{NotesHash(m)}");
     }
+
+    /// <summary>SHA-256 prefix of the ordinal Crop candidate IDs.</summary>
+    internal static string CropHash(MarteloscopeStandAssessment m) => Hash(string.Join(",",
+        m.CropCandidates.Select(r => r.TreeId).Order(StringComparer.Ordinal)));
+
+    /// <summary>SHA-256 prefix of every living stem's timber class and defect note (ordinal by tree ID).</summary>
+    internal static string NotesHash(MarteloscopeStandAssessment m) => Hash(string.Join(";",
+        m.Trees.Select(r => $"{r.TreeId}={r.Quality}/{r.DefectNote}")));
+
+    private static string Hash(string text) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16].ToLowerInvariant();
 
     private static string Short(string note) => note switch
     {

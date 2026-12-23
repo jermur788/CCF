@@ -14,11 +14,12 @@ internal static class HabitatCandidateCalibration
     internal const int MaxPerRack = 3;
 
     /// <summary>
-    /// [GAMEPLAY CALIBRATION] No automatic candidate within 10 m (exclusive) of another candidate or a designated Habitat Tree,
-    /// in any rack. 10 m is beyond the 8 m competition neighbourhood, so two shortlisted trees read as separate choices on the
-    /// map rather than one clump. (Real retention practice can also keep habitat trees in groups; this is advice legibility.)
+    /// [GAMEPLAY CALIBRATION] No automatic candidate closer than 8 m to another candidate or a designated Habitat Tree, in any
+    /// rack. 8 m is the Hegyi competition cut-off and the inspector's neighbour report radius, so no shortlisted tree sits in
+    /// another's neighbourhood and the shortlist reads as separate choices rather than one clump. (Real retention practice can
+    /// also keep habitat trees in groups; this spacing is for clear advice, not an ecological claim.)
     /// </summary>
-    internal const double MinSeparationM = 10.0;
+    internal const double MinSeparationM = 8.0;
 
     /// <summary>[GAMEPLAY CALIBRATION] Feature points for a trunk cavity (the veteran large-old-tree proxy of the defect rule).</summary>
     internal const int CavityPoints = 3;
@@ -85,7 +86,7 @@ internal static class HabitatCandidateSelection
     /// for felling and not a release rival of a Crop Tree or Crop candidate.</item>
     /// <item>Order: feature points descending, then DBH rank (larger first), then ordinal tree ID.</item>
     /// <item>Accept in that order while the stem's rack holds fewer than 3 candidates plus designated Habitat Trees, and no
-    /// accepted candidate or designated Habitat Tree (in any rack) is closer than 10 m.</item>
+    /// accepted candidate or designated Habitat Tree (in any rack) is closer than 8 m.</item>
     /// </list>
     /// </summary>
     internal static IReadOnlyList<string> Select(IReadOnlyList<HabitatCandidateStem> stems)

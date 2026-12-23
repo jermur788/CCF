@@ -504,6 +504,8 @@ ExtrapolationCorridorPassThroughTests.Register();
 PlantingSpotLightTests.Register();
 BrowseFormDamageTests.Register();
 Demo1ExtractionCorridorTests.Register();
+HabitatCandidateSelectionTests.Register();
+HabitatCandidateBarTests.Register();
 int result = args is ["--habitat-bar-report", ..] ? HabitatCandidateBarReport.Run(args.Length > 1 ? args[1] : null) :
     args is ["--habitat-bar"] ? T.RunAll(name => name.StartsWith("Habitat bar", StringComparison.Ordinal)) :
     args is ["--stand"] ? T.RunAll(name => name.StartsWith("Stand v2", StringComparison.Ordinal)) :

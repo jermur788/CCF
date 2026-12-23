@@ -137,7 +137,7 @@ internal static class CropCandidatePocketTests
             .Where(o => o.Action == WorkAction.Fell).Select(o => o.TreeId).ToHashSet(StringComparer.Ordinal);
         return m.Trees.Select(row => new OracleStem(row.TreeId, trees[row.TreeId].XM, trees[row.TreeId].ZM, row.DbhCm, row.Vigor,
             BaseRule(row, cut), designated.Contains(row.TreeId), row.Quality, queued.Contains(row.TreeId),
-            habitat.Contains(row.TreeId) || row.IsHabitatCandidate, row.AreaId)).ToArray();
+            habitat.Contains(row.TreeId) || HabitatCandidateBarTests.IsStructural(row), row.AreaId)).ToArray();
     }
 
     internal static bool BaseRule(MarteloscopeTreeAssessment row, float cut) =>

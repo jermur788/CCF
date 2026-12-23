@@ -199,7 +199,7 @@ internal static class MarteloscopeRules
     /// Cap the best pockets, then cover radial gaps and empty runs along each rack.</item>
     /// <item>Habitat candidate: a designated Habitat Tree with ClassC or a structural defect (unchanged), or a stem on the
     /// automatic shortlist of <see cref="HabitatCandidateSelection.Select"/>: strong habitat features, not a close release
-    /// rival, at most three per rack (designated Habitat Trees included) and at least 10 m apart across all racks.</item>
+    /// rival, at most three per rack (designated Habitat Trees included) and at least 8 m apart across all racks.</item>
     /// </list>
     /// All thresholds are [GAMEPLAY CALIBRATION] (see <see cref="MarteloscopeCalibration"/> and
     /// <see cref="CropCandidateSpacingCalibration"/>). Medians are of the living stems (mean of the two middle values for an
