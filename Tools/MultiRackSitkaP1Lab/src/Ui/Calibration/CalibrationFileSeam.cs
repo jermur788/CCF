@@ -1,0 +1,60 @@
+using SitkaP1.Core;
+
+namespace SitkaP1.Ui.Calibration;
+
+/// <summary>
+/// The Calibration Workbench's ONLY file-system writes, kept in this one file so they can be reviewed together:
+/// <list type="number">
+/// <item>the casebook folder (created owner-only; a symbolic-link folder is refused) and its new entry files (created with
+/// CreateNew, owner-only, so an existing file is never overwritten). The server alone chooses the folder and the names;</item>
+/// <item>an empty temporary work folder for each local-CLI chat call, deleted when the call ends.</item>
+/// </list>
+/// Nothing here reads or writes the player's /multi session or save slots.
+/// </summary>
+internal static class CalibrationFileSeam
+{
+    private const UnixFileMode OwnerFolder = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    private const UnixFileMode OwnerFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    /// <summary>Creates the casebook folder if it is missing; refuses it if it is a symbolic link.</summary>
+    internal static void EnsureCasebookFolder(string folder)
+    {
+        var info = new DirectoryInfo(folder);
+        if (info.Exists && info.LinkTarget is not null)
+            throw new P1Refusal("CasebookFolderRefused", "the casebook folder is a symbolic link; nothing was written");
+        if (info.Exists) return;
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(folder);
+        else Directory.CreateDirectory(folder, OwnerFolder);
+    }
+
+    /// <summary>Writes a brand-new file. If a file of that name exists, nothing is overwritten and the write is refused.</summary>
+    internal static void WriteNewFile(string path, string text)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = OwnerFile;
+        try
+        {
+            using var stream = new FileStream(path, options);
+            stream.Write(new System.Text.UTF8Encoding(false).GetBytes(text));
+        }
+        catch (IOException)
+        {
+            throw new P1Refusal("CasebookWriteFailed", "the casebook entry could not be written as a new file; nothing was overwritten");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw new P1Refusal("CasebookWriteFailed", "the casebook folder is not writable; nothing was written");
+        }
+    }
+
+    /// <summary>A new, empty temporary folder for one local-CLI chat call (its working directory and TMPDIR).</summary>
+    internal static DirectoryInfo CreateCliWorkFolder() => Directory.CreateTempSubdirectory("ccf-calib-cli-");
+
+    /// <summary>Deletes a folder made by <see cref="CreateCliWorkFolder"/>; a failure to delete is ignored.</summary>
+    internal static void DeleteCliWorkFolder(DirectoryInfo folder)
+    {
+        try { folder.Delete(recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+}

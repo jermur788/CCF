@@ -241,7 +241,7 @@ internal static class CalibrationProcess
     internal static async Task<CalibrationProcessResult> RunAsync(string executable, IReadOnlyList<string> arguments, string stdin,
         TimeSpan timeout, CancellationToken cancel)
     {
-        var workDir = Directory.CreateTempSubdirectory("ccf-calib-cli-");
+        var workDir = CalibrationFileSeam.CreateCliWorkFolder();
         var start = new ProcessStartInfo(executable)
         {
             WorkingDirectory = workDir.FullName,
@@ -295,7 +295,7 @@ internal static class CalibrationProcess
         finally
         {
             Kill(process);
-            try { workDir.Delete(recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            CalibrationFileSeam.DeleteCliWorkFolder(workDir);
         }
     }
 

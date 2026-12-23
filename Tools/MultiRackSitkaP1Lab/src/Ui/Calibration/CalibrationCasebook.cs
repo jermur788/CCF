@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
 using SitkaP1.Core;
 
 namespace SitkaP1.Ui.Calibration;
@@ -50,41 +49,13 @@ internal sealed class CalibrationCasebook
     internal CalibrationCasebookResult Write(string json, string markdown, DateTime utcNow)
     {
         if (folder is null) throw new P1Refusal("CasebookUnavailable", problem);
-        var info = new DirectoryInfo(folder);
-        if (info.Exists && info.LinkTarget is not null)
-            throw new P1Refusal("CasebookFolderRefused", "the casebook folder is a symbolic link; nothing was written");
-        if (!info.Exists)
-        {
-            if (OperatingSystem.IsWindows()) Directory.CreateDirectory(folder);
-            else Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
+        CalibrationFileSeam.EnsureCasebookFolder(folder);
         string stem = "casebook-" + utcNow.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture) + "-" +
             Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
         string jsonPath = Path.Combine(folder, stem + ".json");
         string mdPath = Path.Combine(folder, stem + ".md");
-        WriteNew(jsonPath, json);
-        WriteNew(mdPath, markdown);
+        CalibrationFileSeam.WriteNewFile(jsonPath, json);
+        CalibrationFileSeam.WriteNewFile(mdPath, markdown);
         return new CalibrationCasebookResult(Path.GetFileName(jsonPath), Path.GetFileName(mdPath), DisplayFolder);
-    }
-
-    private static void WriteNew(string path, string text)
-    {
-        // CreateNew: if a file of this name already exists, this throws and nothing is overwritten.
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        try
-        {
-            using var stream = new FileStream(path, options);
-            byte[] bytes = new UTF8Encoding(false).GetBytes(text);
-            stream.Write(bytes);
-        }
-        catch (IOException)
-        {
-            throw new P1Refusal("CasebookWriteFailed", "the casebook entry could not be written as a new file; nothing was overwritten");
-        }
-        catch (UnauthorizedAccessException)
-        {
-            throw new P1Refusal("CasebookWriteFailed", "the casebook folder is not writable; nothing was written");
-        }
     }
 }
