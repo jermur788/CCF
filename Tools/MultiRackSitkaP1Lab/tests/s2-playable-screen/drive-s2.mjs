@@ -100,7 +100,8 @@ const sameEdges = (a, b) => Boolean(a && b) && EDGES.every(k => Math.abs(a[k] - 
 // The one visibility test (review R2-4, extended in round 3 for R3-4), installed in every page before its own scripts run.
 // An element is shown only when it and every ancestor are laid out and not transparent, it is in the viewport and inside every
 // clipping scroll area, and its text is really PAINTED: every text run in view has a readable box (not collapsed by a
-// transform), a font size of at least 6 px, a text colour and text-fill colour that are not (nearly) transparent, and the
+// transform), an opacity along its own path to the root (opacity and filter: opacity(), multiplied) above 0.05 (round 4,
+// R4-3), a font size of at least 6 px, a text colour and text-fill colour that are not (nearly) transparent, and the
 // topmost element hit at the run's centre is the element itself or one of its descendants, so text under a cover, a clip-path
 // or a clip is rejected. The hit test runs with pointer-events forced on for its duration, so a cover cannot hide from it.
 const INSTALL_SHOWN = () => {
@@ -112,6 +113,12 @@ const INSTALL_SHOWN = () => {
     if (parts.length < 4) return 1;
     const a = parts[parts.length - 1];
     return a.endsWith('%') ? parseFloat(a) / 100 : parseFloat(a);
+  };
+  // How opaque one element makes everything inside it: its opacity times every opacity() in its filter (review R4-3).
+  const ownOpacity = (es) => {
+    let o = Number(es.opacity);
+    for (const m of String(es.filter || '').matchAll(/opacity\(\s*([\d.]+)(%?)\s*\)/g)) o *= m[2] ? parseFloat(m[1]) / 100 : parseFloat(m[1]);
+    return o;
   };
   const painted = (node) => {
     const runs = [];
@@ -153,6 +160,11 @@ const INSTALL_SHOWN = () => {
           }
           if (clipped) continue;
           const words = '"' + run.nodeValue.trim().slice(0, 30) + '"';
+          // R4-3: opacity is judged along the run's OWN path up to the root (a transparent child span inside the value, or
+          // filter: opacity() on any element of the path), multiplied together as the browser paints it.
+          let opacity = 1;
+          for (let e = holder; e; e = e.parentElement) opacity *= ownOpacity(getComputedStyle(e));
+          if (opacity <= 0.05) return 'transparent (opacity ' + opacity.toFixed(2) + ' along its path) at ' + words;
           if (parseFloat(s.fontSize) < 6) return 'font size ' + s.fontSize + ' at ' + words;
           if (alphaOf(s.color) <= 0.1 || alphaOf(s.webkitTextFillColor || s.color) <= 0.1) return 'transparent text at ' + words;
           if (r.width < 2 || r.height < 4) return 'collapsed text box ' + r.width.toFixed(1) + 'x' + r.height.toFixed(1) + ' at ' + words;
@@ -172,7 +184,7 @@ const INSTALL_SHOWN = () => {
     if (!node || node.nodeType !== 1 || !node.isConnected) return false;
     for (let e = node; e; e = e.parentElement) {
       const s = getComputedStyle(e);
-      if (s.display === 'none' || Number(s.opacity) <= 0.05) return false;
+      if (s.display === 'none' || ownOpacity(s) <= 0.05) return false;
       if (e.tagName === 'DETAILS' && !e.open && e !== node && !(node.closest('summary') && node.closest('details') === e)) return false;
     }
     const own = getComputedStyle(node);
@@ -426,6 +438,37 @@ export async function run(output, width = 1280, height = 720) {
     }
     return d;
   }
+  // The felling choice inside an open question (review R4-2) is a hard gate too, checked before any click: the destination
+  // text, the legend, exactly the three offered destinations, none chosen and the confirm button disabled. want.text null:
+  // no choice may be asked and the confirm button must be ready. A mismatch stops the run at once with nothing clicked;
+  // before: the server state taken before the click that opened the question, checked unchanged on a stop.
+  const RACK_CHOICES = ['Sell & Extract', 'Keep for Own Use', 'Leave as Fallen Deadwood'];
+  async function choiceAsks(label, want, before = null) {
+    const got = await page.evaluate(w => {
+      const shownText = n => (n && window.__ccfShown(n) ? n.innerText.trim() : null);
+      const box = document.querySelector(w.box);
+      const confirm = document.querySelector(w.confirm);
+      const asked = Boolean(box) && !box.hidden && window.__ccfShown(box);
+      if (!asked) return { asked, confirmDisabled: Boolean(confirm?.disabled) };
+      const labels = [...box.querySelectorAll('label.rack-choice-option')];
+      return { asked, text: shownText(document.querySelector(w.textSel)), why: window.__ccfWhy, legend: shownText(box.querySelector('legend')),
+        offered: labels.filter(l => window.__ccfShown(l)).map(l => l.innerText.trim()), options: labels.length,
+        checked: box.querySelectorAll('input:checked').length, confirmDisabled: Boolean(confirm?.disabled) };
+    }, want);
+    const ok = want.text === null ? !got.asked && !got.confirmDisabled
+      : got.asked && got.text === want.text && got.legend === want.legend && JSON.stringify(got.offered) === JSON.stringify(RACK_CHOICES) &&
+        got.options === RACK_CHOICES.length && got.checked === 0 && got.confirmDisabled;
+    check(ok, label + (want.text === null ? ': the question asks no felling choice and its confirm button is ready'
+      : ': the question VISIBLY asks exactly "' + want.text + '" with ' + RACK_CHOICES.join(' / ') + ', none chosen, confirm waiting') +
+      (ok ? '' : ' — saw ' + JSON.stringify(got)));
+    if (!ok) {
+      if (before !== null) {
+        await sleep(800);
+        check(serverMarks(await payload()) === before, label + ': stopped at the felling choice with nothing clicked, and the server is unchanged');
+      }
+      throw new Error('wrong or changed felling choice after ' + label + ': nothing was clicked');
+    }
+  }
   // A dialog the player opens on purpose (the Saved games dialog): the open one must be exactly it, or the run stops.
   async function dialogIs(label, id, title) {
     await page.locator('#' + id + '[open]').waitFor({ timeout: 8000 }).catch(() => {});
@@ -578,6 +621,18 @@ export async function run(output, width = 1280, height = 720) {
       }
       if (MUTATE === 'fee-hidden') await page.evaluate(() => { document.querySelector('[data-rack-cut-floor]').style.display = 'none'; });
       if (VALUE_MUTATIONS.has(MUTATE)) await page.evaluate(applyValueMutation, [MUTATE, '[data-rack-cut-cost] dd']);
+      // The reviewer's round 4 cases (R4-3): the timber income's text wrapped in a transparent child span, and the net cash
+      // value made transparent by filter: opacity(0).
+      if (MUTATE === 'income-child-opacity-0') {
+        await page.evaluate(() => {
+          const dd = document.querySelector('[data-rack-cut-income] dd');
+          const span = document.createElement('span');
+          span.style.opacity = '0';
+          span.append(...dd.childNodes);
+          dd.append(span);
+        });
+      }
+      if (MUTATE === 'net-filter-opacity-0') await page.evaluate(() => { document.querySelector('[data-rack-cut-net] dd').style.filter = 'opacity(0)'; });
       if (HIDE_AMOUNTS[MUTATE]) {
         await page.evaluate(names => { for (const n of names) document.querySelector('[data-rack-cut-' + n + ']').style.display = 'none'; }, HIDE_AMOUNTS[MUTATE]);
       }
@@ -838,13 +893,8 @@ export async function run(output, width = 1280, height = 720) {
       const choiceButtons = confirm => ['Cancel', confirm];
       const choiceText = name => name + ' goes back into the extraction rack. Its earlier felling choice was not kept by the save, so choose it now. ' +
         'Nothing is sent until you confirm.';
-      const choiceOffered = (scope) => page.evaluate(sc => {
-        const box = document.querySelector(sc);
-        const labels = [...box.querySelectorAll('label.rack-choice-option')];
-        return { shown: labels.filter(l => window.__ccfShown(l)).map(l => l.innerText.trim()), checked: box.querySelectorAll('input:checked').length,
-          legend: window.__ccfShown(box.querySelector('legend')) ? box.querySelector('legend').innerText.trim() : null };
-      }, scope);
-      const choices3 = JSON.stringify(['Sell & Extract', 'Keep for Own Use', 'Leave as Fallen Deadwood']);
+      const dialogChoice = name => ({ box: '#rack-choice-box', textSel: '#rack-choice-text', confirm: '#rack-choice-confirm',
+        text: choiceText(name), legend: 'Felling choice for ' + name });
       let before = serverMarks(await payload());
       await selectTree(outBeforeSave);
       if (MUTATE === 'rack-choice-hidden') await page.evaluate(() => { document.getElementById('rack-choice-text').style.color = 'transparent'; });
@@ -852,10 +902,7 @@ export async function run(output, width = 1280, height = 720) {
       const fellAsk = { id: 'rack-choice-dialog', title: 'Choose the felling choice for ' + outName, text: choiceText(outName),
         buttons: choiceButtons('Add to Fell Plan with this choice') };
       await dialogAsks('Fell this tree on a rack tree whose choice the save did not keep', fellAsk, before);
-      let offered = await choiceOffered('#rack-choice-box');
-      check(await shownText('#rack-choice-text') === choiceText(outName) && JSON.stringify(offered.shown) === choices3 && offered.checked === 0 &&
-        offered.legend === 'Felling choice for ' + outName && await page.locator('#rack-choice-confirm').isDisabled(),
-        'the question VISIBLY says the earlier choice was not kept and offers the three destinations, none chosen, confirm waiting');
+      await choiceAsks('Fell this tree on a rack tree whose choice the save did not keep', dialogChoice(outName), before);
       await shot('04f-rack-choice');
       await click('#rack-choice-cancel');
       await noDialog('Cancel the felling choice question');
@@ -864,6 +911,7 @@ export async function run(output, width = 1280, height = 720) {
       await selectTree(outBeforeSave);
       await click('#add-reference');
       await dialogAsks('Fell this tree again', fellAsk, before);
+      await choiceAsks('Fell this tree again', dialogChoice(outName), before);
       await page.locator('#rack-choice-box [data-rack-choice-value="KeepForUse"]').check();
       check(await page.locator('#rack-choice-confirm').isEnabled(), 'choosing Keep for Own Use enables the confirm button');
       await click('#rack-choice-confirm');
@@ -883,6 +931,7 @@ export async function run(output, width = 1280, height = 720) {
       await click('[data-rack-cut-put-back="1"]');
       await dialogAsks('Put back after the Load', { id: 'rack-choice-dialog', title: 'Choose the felling choice for ' + leaveName, text: choiceText(leaveName),
         buttons: choiceButtons('Put back with this choice') }, before);
+      await choiceAsks('Put back after the Load', dialogChoice(leaveName), before);
       await page.locator('#rack-choice-box [data-rack-choice-value="LeaveAsDeadwood"]').check();
       await click('#rack-choice-confirm');
       await noDialog('Confirm Leave as Fallen Deadwood');
@@ -900,10 +949,16 @@ export async function run(output, width = 1280, height = 720) {
       await dialogAsks('Fell this tree on the Habitat Tree taken out before saving', { id: 'habitat-fell-dialog', title: 'Fell a Habitat Tree?',
         text: new RegExp('^' + esc(habName) + ' in .+ is a retained Habitat Tree\\. To add it to the Fell Plan, its Habitat designation is removed first\\. ' +
           'Nothing is cut until you approve and execute the Work Plan\\.$'), buttons: ['Keep it as a Habitat Tree', 'Remove designation and add to Fell Plan'] }, before);
-      offered = await choiceOffered('#habitat-fell-choice');
-      check(await shownText('#habitat-fell-choice [data-rack-choice-text]') === choiceText(habName) && JSON.stringify(offered.shown) === choices3 &&
-        offered.checked === 0 && await page.locator('#habitat-fell-confirm').isDisabled(),
-        'the Habitat question VISIBLY carries the felling choice (asked once), none chosen, confirm waiting');
+      // R4-2 mutations: the Habitat question's timber wording changed, or a destination already chosen, after it opened.
+      if (MUTATE === 'habitat-choice-changed') {
+        await page.evaluate(() => { document.querySelector('#habitat-fell-choice [data-rack-choice-text]').textContent = 'Sell all the timber from this tree?'; });
+      }
+      if (MUTATE === 'habitat-choice-preselected') {
+        await page.evaluate(() => { document.querySelector('#habitat-fell-choice [data-rack-choice-value="SellAndExtract"]').checked = true; });
+      }
+      await choiceAsks('the Habitat question carries the felling choice (asked once)', { box: '#habitat-fell-choice',
+        textSel: '#habitat-fell-choice [data-rack-choice-text]', confirm: '#habitat-fell-confirm', text: choiceText(habName),
+        legend: 'Felling choice for ' + habName }, before);
       await shot('04g-habitat-choice');
       await page.locator('#habitat-fell-choice [data-rack-choice-value="KeepForUse"]').check();
       await click('#habitat-fell-confirm');
@@ -970,15 +1025,15 @@ export async function run(output, width = 1280, height = 720) {
       await key('h');
       check(await until(id => window.store.state.view.areas.some(a => (a.habitatTreeIds ?? []).includes(id)), habKeep), 'H marks the removed tree as a Habitat Tree');
       await selectTree(habKeep);
+      const habKeepBefore = serverMarks(await payload());
       await click('#add-reference');
       const fellHab = await dialogAsks('Fell this tree on a Habitat Tree', { id: 'habitat-fell-dialog', title: 'Fell a Habitat Tree?',
         text: /^.+ in .+ is a retained Habitat Tree\. To add it to the Fell Plan, its Habitat designation is removed first\. Nothing is cut until you approve and execute the Work Plan\.$/,
-        buttons: ['Keep it as a Habitat Tree', 'Remove designation and add to Fell Plan'] });
+        buttons: ['Keep it as a Habitat Tree', 'Remove designation and add to Fell Plan'] }, habKeepBefore);
       check(fellHab.id === 'habitat-fell-dialog' && fellHab.text.startsWith((await nameOf(habKeep)) + ' in ') && /retained Habitat Tree/.test(fellHab.text),
         'the Habitat question names the tree (' + fellHab.text.split('. ')[0] + ')');
       // R3-1: a destination known this session keeps today's behaviour: the question asks nothing more.
-      check(!(await isShown('#habitat-fell-choice')) && await page.locator('#habitat-fell-confirm').isEnabled(),
-        'a destination known this session: the Habitat question carries no felling choice and can be confirmed at once');
+      await choiceAsks('a destination known this session', { box: '#habitat-fell-choice', confirm: '#habitat-fell-confirm', text: null }, habKeepBefore);
       await click('#habitat-fell-confirm');
       said = await backIn(habKeep, 'KeepForUse', 'Habitat designation removed and added to the Fell Plan');
       check(said.includes('Back in the extraction rack it was taken out of: ' + (await nameOf(habKeep)) + ' (Keep for Own Use).') &&
