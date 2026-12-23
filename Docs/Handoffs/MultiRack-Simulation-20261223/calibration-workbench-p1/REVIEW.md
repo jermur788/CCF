@@ -1,9 +1,111 @@
-# Independent review: Silviculture Calibration Workbench, Phase 1 (final delta re-review)
+# Independent review: Silviculture Calibration Workbench, Phase 1 (D1 repair re-check)
+
+- Commit reviewed: `d03e385e15fcecbc0215e54eb7279acafccbb714` (previously reviewed: `10af2f20`; base: `53f2fb5e238ef94b7656f586c4f6b4f72a8ee091`)
+- Reviewer: Claude Opus 5.6 (medium). Did not write the work or the earlier reviews. Headless Chromium only; Unity not opened.
+
+INTEGRATION DECISION: APPROVED
+
+- **D1 is fixed.** Every radial reason I checked names a tree that was already cover at that stem's turn: 0 wrong.
+- **Zero live selection change: confirmed.** The live Core files are byte-identical to the previously proven commit.
+- **The compare screenshot is correct.** The page still produces it, pixel for pixel.
+- No blocking findings. Three notes are listed below. This approves the commit; it does not merge it.
+
+Paths are under `Tools/MultiRackSitkaP1Lab/`. "Explainer" is `src/Core/MultiArea/Calibration/CalibrationExplainer.cs`.
+
+## D1
+
+I wrote my own replay of the pocket, radial and unsafe-stem steps from `CropCandidateSpacing.cs`. Its pockets and its promotions
+(tree, step, trigger and order) matched production in all 2,157 Scenario 1 states. I then judged the text against the replay.
+The states are the fresh stand, all 246 single Crop marks, random Crop/Habitat/Pending Fell/Clear mixes, crowded neighbouring
+Crop marks, and stands with most stems queued for felling or marked Habitat.
+
+| Text on Scenario 1 | Checked | Wrong |
+|---|---|---|
+| "Covered within 7 m by X" in the checklist (X was cover at that turn, came by the route stated, and is the nearest) | 281,772 | 0 |
+| The same sentence in the headline reason | 281,772 | 0 |
+| The same sentence in Compare (1,925 "What stops", 50,318 with no winner; includes all 30,135 fresh pairs) | 52,243 | 0 |
+| The same sentence in "What changed" | 1,148 | 0 |
+| "offered its stronger neighbour … in its place" (checklist; also 330 in Compare) | 1,937 | 0 |
+| "Not eligible for either fallback step" (the radial step never evaluated the stem) | 139,733 | 0 |
+| Each non-candidate has exactly the outcome the replay gives | 423,442 | 0 |
+| Chat context carries the selected tree's reasons, the comparison and up to 30 changes word for word | 411 contexts | 0 |
+
+- **The probe can fail.** With an explainer that also cites rack-gap picks, it reported 11,804 of 36,683 checklist sentences wrong.
+- **Other stands** (193 generated two-rack stands the page does not offer, 1,538 states): 175,463 more sentences, 0 wrong.
+- **"could offer neither" and "The unsafe-stem step … then offered":** never shown on Scenario 1, the only stand offered. They
+  need a chain of three stems whose largest is not itself cover. The stand has seven possible chains. In each, the largest stem
+  passes the base rule and no pocket leader could drop it without covering the smallest stem too. 168,746 random mark sets
+  around these chains also reached none. I checked both texts only by reading them against the engine; they are correct.
+
+## The "calibration drift" error
+
+Not reachable. An eligible stem with no cover at its turn is either promoted, has its neighbour promoted, or has a neighbour that
+itself has a stronger neighbour; the explainer handles each case. 0 errors in 530,622 explanations on Scenario 1 and 442,944 on
+other stands. If it ever fired, the page would show the server's general "outcome unconfirmed" message in its status line
+(HTTP 500, read from the code). The stand is in memory only, so no save could be harmed.
+
+## The new D1 test
+
+It is independent of the explainer: it reads the finished text and checks it against production's own records. I ran it against
+deliberately wrong explainers in scratch copies:
+
+| Explainer | D1 test |
+|---|---|
+| Old explainer (`10af2f20`) | Fails, 12,900 violations (51 on the fresh stand) |
+| Cites rack-gap picks | Fails, 12,594 |
+| Cites a promotion the stem itself triggered | Fails, 259 |
+| Cites later radial promotions | Fails, 2,020 |
+| Cites a tree beyond 7 m | Fails, 38,891 |
+| Cites unsafe-stem picks | **Passes** (note 1) |
+
+## Zero selection change
+
+- `10af2f20..d03e385e` changes three files: the explainer, `tests/Core/Calibration/CalibrationReasonTests.cs` and
+  `1280x720-compare.png`. All are within the repair's limits.
+- Everything in `src/Core` outside `MultiArea/Calibration/` has identical Git content at both commits, and so does all of `src/Ui`.
+  The previous review's proof (about 225,000 comparisons, 0 different) therefore carries over. I did not repeat it.
+
+## Screenshot
+
+`1280x720-compare.png` now says R1-78 is covered by R1-92 (5.3 m) and R1-85 by R1-92 (3.6 m), "kept by its pocket before the
+fallback began". Both match the engine. My own run of the UI driver reproduced all three committed screenshots with 0 pixels different.
+
+## Notes (not blocking)
+
+1. `CalibrationReasonTests.cs` (D1 sweep): its states never include an unsafe-stem pick near a cited stem, so a future mistake of
+   that one kind would pass. Such states can be reached on the page with many marks. The current explainer is right in them: my
+   probe found 0 wrong, and flagged 279 when I made the explainer cite these picks. Adding one heavily marked state would close it.
+2. `HANDOFF.md` has three out-of-date lines, outside this repair's limits: line 86 (says R1-79 covers R1-78; it is R1-92), line 104
+   (20/20; now 21/21) and line 178 (describes the older, looser radial check).
+3. The "could offer neither" and "unsafe-stem step" texts have no test that reaches them. This matters only when another stand is added.
+
+## Checks on this commit
+
+| Check | Result |
+|---|---|
+| Solution and UI builds, Release, SDK 8.0.133 | `0 Warning(s)`, `0 Error(s)` each |
+| Core.Tests | `560/560 passed, 0 failed` |
+| Frozen anchors | `9/9 frozen SHA-256 anchors verified` |
+| Calibration engine tests | `CALIBRATION-SUMMARY checks=21 passed=21 failed=0` |
+| API test | `CALIBRATION-API passed=65 failed=0` |
+| UI driver, both sizes | `CALIBRATION-UI passed=62 failed=0` |
+| Module graph | `MODULE-GRAPH PASS: 52 modules` |
+| `.p0ref` DLL sha256 | `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` |
+
+## Not tested
+
+- Real model services and real CLI messages, Windows and Unity.
+- Parts cleared by the earlier reviews and untouched here (server, security, Habitat, Extend), beyond the suites above.
+- The page's behaviour if the drift error fired, because nothing can trigger it.
+
+---
+
+# Round 2 review (history)
 
 - Commit reviewed: `10af2f20575f1bbad0f88e5c64f9f6126b67c682` (round 1: `5a622e0d`; base: `53f2fb5e238ef94b7656f586c4f6b4f72a8ee091`)
 - Reviewer: Claude Opus 5.6 (medium). Did not write the work or the round 1 review. Headless Chromium only; Unity not opened.
 
-INTEGRATION DECISION: NEEDS CHANGES
+Round 2 result: needs changes
 
 **Zero selection change: confirmed.** The recording hooks do not alter which trees the live game offers. F1-F4 are fixed as
 reported. One new blocking finding remains, in the workbench's explanation text only: many reasons name a tree that was not
