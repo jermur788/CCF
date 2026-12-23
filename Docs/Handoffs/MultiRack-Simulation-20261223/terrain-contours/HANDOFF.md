@@ -6,7 +6,7 @@
 | --- | --- |
 | Base | `1eb21b82617ad2838fe07c381aa5549f7c756dc4` (`origin/integration/2d-sim`, Terrain Elevation Grid Engine Part 1) |
 | Feature branch | `feat/multi-2d-terrain-contours-v1` |
-| Gates | every check below was run after the last code commit; the coordinator records the final head |
+| Gates | every check below was run at the last code commit `c813223ad3038aed8c167abd6552099ca85722d2` (this file was committed after it) |
 | Toolchain | .NET SDK 8.0.133 (lab `global.json`), Node 22 (`NODE_OPTIONS=--no-warnings`), system Chromium headless through raw CDP |
 | `.p0ref` | `SitkaLab.Core.dll` sha256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`, unchanged, not committed |
 
@@ -108,16 +108,22 @@
 | Phase1.Save.Tests | 130/130 (126 existing + TERRAIN-S1…S4) |
 | CustomWoodlandBuilder suite | 46/46 |
 | `node build/2d-gate/module-graph.mjs` | PASS, 52 modules (51 + `terrain.js`) |
-| `drive-terrain-contours.mjs --sizes 1920x1080` | see the final report |
-| `drive-terrain-contours.mjs --sizes 1280x720` | see the final report |
-| Driver mutation `TERRAIN_MUTATE=no-contours` | see the final report (must fail) |
+| `drive-terrain-contours.mjs --sizes 1920x1080` | PASS, 41 passed / 0 failed |
+| `drive-terrain-contours.mjs --sizes 1280x720` | PASS, 41 passed / 0 failed |
 
-The driver can fail. Each mutation intercepts real responses or module code in Chromium:
-- `no-contours` drops the contour layer.
-- `flat-ground` strips `terrain` from views.
-- `toggle-moves-camera` makes the toggle move the camera.
-- `no-selector` removes the ground shape selector.
-- `pick-through-hills` disables the slope occlusion check.
+The driver can fail. Each mutation patches the served module in Chromium only, and each was run at 1280x720 against the final driver. Every run logged that its patch was applied, and every one went red:
+
+| Mutation | What it breaks | Result |
+| --- | --- | --- |
+| `no-contours` | the contour group is never added to the scene | FAIL, 35 passed / 6 failed |
+| `flat-ground` | the renderer ignores the engine terrain | FAIL, 26 passed / 16 failed |
+| `toggle-moves-camera` | the Contours button also reframes the camera | FAIL, 39 passed / 2 failed |
+| `no-selector` | the Woodland Builder hides the ground shape choice | FAIL, 39 passed / 2 failed |
+| `pick-through-hills` | the ground no longer hides trees behind a rise | FAIL, 38 passed / 2 failed |
+
+The first `no-contours` run PASSED. That exposed a weak check: the driver read the contour group's own `visible` flag, which stays true when the group is never added to the scene. The fix, in the last code commit:
+- The 2.5D diagnostics now report `contours.drawnInScene` (read-only: the group and every parent visible, reaching the live scene), and the driver checks that.
+- The load check now requires a new session (the flat woodland really replaced), and the advance check requires the year to go up by exactly one. A crashed-server run had shown both could pass on stale state.
 
 It also fails on any page exception, console error, WebGL warning, CSP report or HTTP ≥ 400.
 
@@ -143,6 +149,10 @@ Also produced:
 - **Contours button on flat ground.** It is hidden as well as disabled (with the flat title), so flat-ground tools are exactly as at base.
 - **Long logs.** They tilt by the local slope at their centre, not along their length.
 - **Demo 1 Builder.** It got a ground shape selector as well as the Full custom builder. Its Scenario 1 replica preset always clears it to flat.
+- **One test-server crash, not reproduced.** One 1280x720 driver run (before the driver fix) lost its server partway through. The test server's .NET runtime crashed with SIGSEGV (`SEGV_ACCERR`) in its background garbage-collector thread around the Save step, and the system recorded a core dump.
+  - This branch adds only managed code. Core builds with `AllowUnsafeBlocks` false, and the only native calls are the existing save-slot file helpers, which this branch does not touch.
+  - The repeat run passed 41/0, and every run since has passed (the five mutation runs reached the server normally).
+  - Worth watching in case it recurs.
 - **Presentation only.** The shapes are made-up gameplay ground, not surveyed land. They change no ecology, growth, light, moisture, wind, mortality or money.
 
 ## Fences kept
