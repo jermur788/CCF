@@ -28,16 +28,22 @@ internal static class T
         if (!EqualityComparer<TV>.Default.Equals(expected, actual)) throw new Exception($"{what}: expected {expected}, got {actual}");
     }
 
-    public static int RunAll()
+    /// <summary>
+    /// Runs every registered check, or only those whose name contains <paramref name="filter"/> (so independent groups can run
+    /// in parallel processes). The summary line counts the checks that ran.
+    /// </summary>
+    public static int RunAll(string? filter = null)
     {
         int failed = 0;
-        foreach (var (name, body) in Tests)
+        var selected = filter is null ? Tests : Tests.Where(t => t.Name.Contains(filter, StringComparison.Ordinal)).ToList();
+        if (selected.Count == 0) throw new Exception("no check matches the filter '" + filter + "'");
+        foreach (var (name, body) in selected)
         {
             try { body(); Console.WriteLine("PASS " + name); }
             catch (Exception e) { failed++; Console.WriteLine("FAIL " + name + " — " + e.Message); }
         }
-        Console.WriteLine($"{Tests.Count - failed}/{Tests.Count} passed, {failed} failed");
-        Console.WriteLine($"CALIBRATION-SUMMARY checks={Tests.Count} passed={Tests.Count - failed} failed={failed}");
+        Console.WriteLine($"{selected.Count - failed}/{selected.Count} passed, {failed} failed");
+        Console.WriteLine($"CALIBRATION-SUMMARY checks={selected.Count} passed={selected.Count - failed} failed={failed}" + (filter is null ? "" : " filter=\"" + filter + "\""));
         return failed == 0 ? 0 : 1;
     }
 }
