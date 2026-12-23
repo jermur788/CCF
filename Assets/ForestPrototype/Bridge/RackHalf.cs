@@ -128,7 +128,7 @@ internal static class RackHalf
 // It holds tree IDs only: no save data and nothing the engine reads.
 internal static class RackHalfMemory
 {
-    const string Key = "CCF.RackWalk.HalfStart";
+    internal const string Key = "CCF.RackWalk.HalfStart";
 
     internal static string Encode(string identity, RackHalfBaseline start) =>
         new Newtonsoft.Json.Linq.JObject {

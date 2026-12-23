@@ -239,11 +239,19 @@ public sealed class RackHalfTests
     [Test]
     public void ADeadCropTreeBlocksTheHalf()
     {
+        // A fifth first-half Crop Tree keeps four living there, so only the dead one can block.
         var rack = new Rack();
+        rack.Trees["F5"] = (36, "CropTree", true);
+        rack.Trees["FR5"] = (37, "PendingFell", true);
+        rack.Rivals["F5"] = new[] { "FR5" };
+        rack.Start = rack.Begin();
         for (int i = 1; i <= 4; i++) rack.Release("S" + i);
+        Assert.That(rack.Report().Complete, Is.True);
         rack.Trees["F1"] = (rack.Trees["F1"].z, "CropTree", false);
-        Assert.That(rack.Report().DeadCrop, Is.True);
-        Assert.That(rack.Report().Complete, Is.False);
+        var report = rack.Report();
+        Assert.That(report.DeadCrop, Is.True);
+        Assert.That(report.FirstCount, Is.EqualTo(4));
+        Assert.That(report.Complete, Is.False, "the Woodland Map counts every marked Crop Tree, and a dead one never passes");
     }
 
     [Test]
@@ -377,5 +385,25 @@ public sealed class RackHalfTests
         Assert.That(back.Fell, Is.EquivalentTo(start.Fell));
         Assert.That(RackHalfMemory.Decode("other|rack-1|s1-replicate", text), Is.Null, "a new woodland starts again");
         Assert.That(RackHalfMemory.Decode("session|rack-1|s1-replicate", "not json"), Is.Null);
+
+        // Through PlayerPrefs, as the walk uses it: the second walk of the step gets the first walk's start.
+        string saved = PlayerPrefs.HasKey(RackHalfMemory.Key) ? PlayerPrefs.GetString(RackHalfMemory.Key) : null;
+        try
+        {
+            PlayerPrefs.DeleteKey(RackHalfMemory.Key);
+            var first = new Dictionary<string, string> { ["F1"] = "CropTree", ["S1"] = "" };
+            var later = new Dictionary<string, string> { ["F1"] = "CropTree", ["S1"] = "CropTree" };
+            Assert.That(RackHalfMemory.Recall("session|rack-1|s1-replicate", first).Crop, Is.EquivalentTo(new[] { "F1" }));
+            Assert.That(RackHalfMemory.Recall("session|rack-1|s1-replicate", later).Crop, Is.EquivalentTo(new[] { "F1" }),
+                "the returning walk counts S1 as new");
+            Assert.That(RackHalfMemory.Recall("other|rack-1|s1-replicate", later).Crop, Is.EquivalentTo(new[] { "F1", "S1" }),
+                "another woodland starts from its own marks");
+        }
+        finally
+        {
+            if (saved == null) PlayerPrefs.DeleteKey(RackHalfMemory.Key);
+            else PlayerPrefs.SetString(RackHalfMemory.Key, saved);
+            PlayerPrefs.Save();
+        }
     }
 }
