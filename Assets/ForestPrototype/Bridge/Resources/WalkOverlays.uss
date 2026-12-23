@@ -132,13 +132,12 @@
 .tablet-action { font-size: 23px; background-color: #f7d983; color: #132b22; padding: 4px 11px; border-radius: 6px; -unity-font-style: bold; }
 .tablet-small { font-size: 21px; padding: 3px 9px; }
 .tablet-plot { flex-grow: 1; background-color: #091f19; overflow: hidden; }
-.tablet-maptools { position: absolute; top: 6px; right: 6px; background-color: rgba(16, 23, 18, 0.86); border-radius: 7px; padding: 4px; }
-.tablet-maptools > * { margin-left: 4px; }
+.tablet-maptools { padding: 0 0 4px; }
+.tablet-buttons { flex-direction: row; align-items: center; }
+.tablet-buttons > * { margin-left: 5px; }
 .tablet-zoom { width: 38px; -unity-text-align: middle-center; padding: 1px 0; font-size: 25px; }
 .tablet-north { font-size: 21px; padding: 0 4px; }
-.tablet-legend { position: absolute; left: 6px; bottom: 6px; max-width: 96%; background-color: rgba(16, 23, 18, 0.82); border-radius: 6px; padding: 2px 8px; }
 .tablet-caption { font-size: 22px; }
-.tablet-help { font-size: 21px; color: #f7d983; white-space: normal; }
 .tablet-rank {
     position: absolute; width: 26px; height: 26px; border-radius: 13px; font-size: 19px;
     -unity-font-style: bold; -unity-text-align: middle-center; padding: 0;

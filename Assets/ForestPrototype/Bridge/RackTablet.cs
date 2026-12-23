@@ -73,7 +73,7 @@ internal sealed class RackTablet
     bool showPlan;
     int page;
     const int PageSize = 5;
-    readonly Label scope, coverage, selection, facts, badge, back, draft, zoomOut, zoomIn, help;
+    readonly Label scope, coverage, selection, facts, badge, back, draft, zoomOut, zoomIn;
     readonly Label[] rankBadges = new Label[5];
     RackHudState state;
     RackMapSummary[] visible;
@@ -83,6 +83,8 @@ internal sealed class RackTablet
     string picked, hovered;
     TabletScope framing = OpeningScope;
     MapGesture gesture;
+    // Set when the racks shown change: the opening frame needs the map's laid-out size.
+    bool frameOnLayout;
     // The engine's best (lowest) rank for each rival of a Crop Tree in this rack.
     object rankedFrom;
     readonly Dictionary<string, (int Rank, string Crop)> rivalRank = new();
@@ -106,6 +108,14 @@ internal sealed class RackTablet
         content = Row(root, "tablet-content");
         var map = UiKit.Box("tablet-map");
         content.Add(map);
+        // One slim row of small controls above the map, so nothing covers a crown.
+        var tools = Row(map, "tablet-maptools");
+        coverage = UiKit.Add(tools, "", "tablet-caption");
+        var buttons = Row(tools, "tablet-buttons");
+        scope = UiKit.Add(buttons, "", "tablet-action", "tablet-small");
+        zoomOut = UiKit.Add(buttons, "−", "tablet-action", "tablet-zoom");
+        zoomIn = UiKit.Add(buttons, "+", "tablet-action", "tablet-zoom");
+        UiKit.Add(buttons, "N ↑", "tablet-accent", "tablet-north");
         plot = UiKit.Box("tablet-plot");
         map.Add(plot);
         // The drawing lives on a child, so the plot's overflow clip trims it when zoomed in.
@@ -121,16 +131,6 @@ internal sealed class RackTablet
             rankBadges[i].style.backgroundColor = (Color)RackRings.RivalColour(i + 1);
             rankBadges[i].style.color = i < 2 ? (Color)new Color32(255, 245, 235, 255) : (Color)new Color32(40, 10, 14, 255);
         }
-        // Small controls float over the map instead of taking rows from it.
-        var tools = Row(plot, "tablet-maptools");
-        scope = UiKit.Add(tools, "", "tablet-action", "tablet-small");
-        zoomOut = UiKit.Add(tools, "−", "tablet-action", "tablet-zoom");
-        zoomIn = UiKit.Add(tools, "+", "tablet-action", "tablet-zoom");
-        UiKit.Add(tools, "N ↑", "tablet-accent", "tablet-north");
-        var legend = UiKit.Box("tablet-legend");
-        plot.Add(legend);
-        coverage = UiKit.Add(legend, "", "tablet-caption");
-        help = UiKit.Add(legend, "", "tablet-help");
         // Tree details: a compact strip under the map.
         var card = UiKit.Box("tablet-card");
         content.Add(card);
@@ -187,6 +187,20 @@ internal sealed class RackTablet
     internal static TabletScope Wider(TabletScope scope, bool complete) =>
         scope != TabletScope.Rack ? TabletScope.Rack : complete ? TabletScope.Plantation : TabletScope.Neighbours;
 
+    // The first view of a set of racks. A single rack fills the map across its narrow side, up to
+    // twice the whole-rack zoom, centred on the player; − or the wider view show all of it. Wider
+    // views start whole.
+    internal static RackTabletView Opening(TabletScope scope, Rect area, Rect bounds, Vector2 player)
+    {
+        if (scope != TabletScope.Rack || area.width <= 22 || area.height <= 22 || bounds.width <= 0 || bounds.height <= 0)
+            return RackTabletView.Fit(bounds);
+        float across = (area.width - 22) / bounds.width, along = (area.height - 22) / bounds.height;
+        float zoom = Mathf.Clamp(Mathf.Max(across, along) / Mathf.Min(across, along), RackTabletView.MinZoom, OpeningZoomLimit);
+        return new RackTabletView(zoom, player).Clamped(bounds);
+    }
+
+    internal const float OpeningZoomLimit = 2;
+
     // A drag of `moved` panel units carries the map with it: what was under the pointer stays under it.
     internal static RackTabletView Dragged(RackTabletView view, Vector2 moved, Rect area, Rect bounds)
     {
@@ -204,8 +218,12 @@ internal sealed class RackTablet
         drawOrder = visible.SelectMany(m => m.Crowns).OrderBy(t => t.Radius).ToArray();
         var next = Rect.MinMaxRect(visible.Min(m => m.Bounds.xMin), visible.Min(m => m.Bounds.yMin),
             visible.Max(m => m.Bounds.xMax), visible.Max(m => m.Bounds.yMax));
-        // A new mark keeps the view; a different set of racks starts from the whole picture.
-        if (next != bounds) view = RackTabletView.Fit(next);
+        // A new mark keeps the view; a different set of racks starts from the opening frame.
+        if (next != bounds)
+        {
+            view = RackTabletView.Fit(next);
+            frameOnLayout = true;
+        }
         bounds = next;
         view = view.Clamped(bounds);
         if (picked != null && Find(picked) == null) picked = null;
@@ -227,6 +245,11 @@ internal sealed class RackTablet
         body.Present(state.Hold, state.Expanded, GuideLeft);
         if (changed || visible == null) Fit();
         if (!ReferenceEquals(rankedFrom, state.Rivals)) Rank();
+        if (frameOnLayout && canvas.contentRect.width > 0 && canvas.contentRect.height > 0)
+        {
+            view = Opening(framing, canvas.contentRect, bounds, state.Position);
+            frameOnLayout = false;
+        }
         var staged = state.Summaries.First(m => m.Rack == state.Occupied).Draft;
         int lastPage = Mathf.Max(0, (staged.Count - 1) / PageSize);
         page = Mathf.Min(page, lastPage);
@@ -260,9 +283,7 @@ internal sealed class RackTablet
         coverage.text = (framing == TabletScope.Rack ? $"Rack {state.Occupied + 1}" :
                 visible.Length == state.RackCount && visible.Length > 1 ? "Whole plantation" :
                 "Racks " + string.Join(" and ", visible.Select(m => m.Rack + 1)))
-            + $"   ·   Zoom ×{view.Zoom:0.0}";
-        help.text = state.TabletWalk ? "Tab  Free the cursor to use the map   ·   WASD  Walk"
-            : "Wheel  Zoom   ·   Drag or WASD  Pan   ·   Point at a tree   ·   Tab  Walk";
+            + $"  ·  ×{view.Zoom:0.0}";
         var d = state.Draft;
         draft.text = $"Draft Work Plan · Rack {state.Occupied + 1}   ·   Crop {d.Crop}   ·   Habitat {d.Habitat}   ·   Fell {d.Fell}";
         content.style.display = showPlan ? DisplayStyle.None : DisplayStyle.Flex;
@@ -418,7 +439,7 @@ internal sealed class RackTablet
     {
         var page = body.Root.layout;
         var map = plot.layout;
-        if (map.width <= 0 || page.width <= 0) return;
+        if (!(map.width > 0) || !(page.width > 0)) return;
         string line = FormattableString.Invariant(
             $"CCF_TABLET_LAYOUT hold={state.Hold} expanded={state.Expanded} page={page.width:0}x{page.height:0} map={map.width:0}x{map.height:0} share={map.width * map.height / (page.width * page.height):0.00} glass={body.GlassPixels.x:0}x{body.GlassPixels.y:0} screen={Screen.width}x{Screen.height}");
         if (line == laidOut) return;
@@ -523,7 +544,7 @@ internal sealed class RackTablet
             var a = Project(state.Guide.Section.min);
             var b = Project(state.Guide.Section.max);
             var box = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
-            RackInk.Stroke(p, new Color(1, .84f, .48f, .1f), 0, box.min, new Vector2(box.xMin, box.yMax), box.max, new Vector2(box.xMax, box.yMin));
+            RackInk.Stroke(p, new Color(1, .84f, .48f, .05f), 0, box.min, new Vector2(box.xMin, box.yMax), box.max, new Vector2(box.xMax, box.yMin));
             RackInk.Dashed(p, gold, 3, box, 12, 8);
         }
         // Markers on top: the same ring patterns as on the forest floor, then the paint symbol on a dark chip.

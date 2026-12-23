@@ -209,6 +209,27 @@ public sealed class RackHudTests
     }
 
     [Test]
+    public void TheOpeningFrameFillsTheMapWithTheRackAroundThePlayer()
+    {
+        var rack = new UnityEngine.Rect(0, 0, 20, 40);
+        var portrait = new UnityEngine.Rect(0, 0, 488, 560);
+        var player = new UnityEngine.Vector2(10, 21);
+        var view = RackTablet.Opening(TabletScope.Rack, portrait, rack, player);
+        // The rack's width spans the map, so crowns are as large as they can be with the rack still filling it.
+        float across = view.Scale(portrait, rack) * rack.width;
+        Assert.That(across, Is.EqualTo(portrait.width - 22).Within(.5f));
+        Assert.That(view.Centre, Is.EqualTo(player));
+        // Near an end of the rack the frame stays on the rack.
+        var end = RackTablet.Opening(TabletScope.Rack, portrait, rack, new UnityEngine.Vector2(10, 39.5f));
+        Assert.That(end.Centre.y + rack.height / 2 / end.Zoom, Is.EqualTo(rack.yMax).Within(.01f));
+        // A wide landscape map zooms at most twice; the wider views show everything.
+        var landscape = new UnityEngine.Rect(0, 0, 784, 330);
+        Assert.That(RackTablet.Opening(TabletScope.Rack, landscape, rack, player).Zoom, Is.EqualTo(RackTablet.OpeningZoomLimit));
+        Assert.That(RackTablet.Opening(TabletScope.Plantation, portrait, rack, player).Zoom, Is.EqualTo(RackTabletView.MinZoom));
+        Assert.That(RackTablet.Opening(TabletScope.Neighbours, portrait, rack, player).Centre, Is.EqualTo(rack.center));
+    }
+
+    [Test]
     public void ASmallMovePicksButADragOnlyPans()
     {
         var press = new MapGesture();
