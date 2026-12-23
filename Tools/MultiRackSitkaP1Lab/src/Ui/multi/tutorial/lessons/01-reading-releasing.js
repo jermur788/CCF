@@ -154,7 +154,7 @@ export const LESSON = Object.freeze({
       confirmWhenReady: true,
       confirmLabel: 'I’ve finished the first half',
       confirmWaitNote: 'When at least 4 Crop Trees in this half each have a rival, you can finish this half.',
-      confirmReadyNote: 'Ready when you are. The remaining amber rings in this half stay on, so you can keep marking. When you’re happy, choose I’ve finished the first half to move on to the second half.',
+      confirmReadyNote: 'Ready when you are. The remaining amber rings stay on, so you can keep marking. When you’re happy, choose I’ve finished the first half to move on to the second half.',
       baselineFrom: 'crop',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rackHalfDrafted', params: MAP_HALF })]) }),
       progress: Object.freeze({ kind: 'rackHalf', params: MAP_HALF }),
