@@ -1,7 +1,8 @@
 # Scenario 3 landscape feature rules — builder handoff
 
 - Branch: `feat/engine-s3-landscape-feature-rules-20261223`, base `55a61357de7bd63add51874b00c3d2accccf1790`
-- Tested code commit: `3463eb9ac` (code `2059e13ee` + tests). This handoff is a docs-only commit on top.
+- Tested code commit: **`876bb3169`** (Repair 1, code + tests). This handoff is a docs-only commit on top.
+  Original build: code `2059e13ee`, tests `3463eb9ac`, handoff `27ee9842d` (reviewed: NEEDS CHANGES).
 - Builder: claude-opus-5-5 (effort high, fast mode). Pure .NET; no Unity, browser or desktop windows used.
 
 ## What exists
@@ -15,7 +16,7 @@ its digest are unchanged.
 |---|---|
 | `AuthoringRules.cs` | Every size and tolerance below, as named constants. |
 | `AuthoredFeatures.cs` | Immutable models: `StreamFeature`, `WalkingPathFeature`, `FootbridgeFeature`, `FenceFeature` (+ `FenceGateOpening`, `PathStile`, `FenceBayRun`), `EntryGateFeature`, `LandscapeIdCounters`, `LandscapeFeatureLayout`. |
-| `LandscapeFeaturePlanner.cs` | Add / move / remove for every feature, `ValidateLayout`, `DetectStreamPathCrossings`, `EvaluateDeerEnclosure`. |
+| `LandscapeFeaturePlanner.cs` | Add / move / remove for every feature, `ValidateLayout`, `DetectStreamPathCrossings`, `EvaluateDeerEnclosure`, `GetClippedCentrelinePieces`. |
 | `LandscapeLayoutRules.cs` | The single whole-layout rule check used by the planner (after every change) and the serializer (after every load). |
 | `LandscapePlacementResult.cs` | `LandscapePlacementResult` and the stable `PlacementReasonCode` enum. |
 | `LandscapeTreeExclusionService.cs` | `IsPointExcludedForTree`, `GetExclusionReason`, `IsInStreamWetMargin`, `FilterStartingTrees`, `FindConflictingStandingTrees`, neutral `LandscapeTreeInput`. |
@@ -58,6 +59,7 @@ clipping), `ConvexPieces`, `LandscapeTolerances`, `LandscapeCanonical`, and `Rac
 | Bridge centre | within **0.5 m** of the stream centreline |
 | Bridge bearing | deck axis within **±35°** of square to the local stream segment (nearest segment to the centre) |
 | Bridge vs channel | span ≥ channel width, **and** both abutment pads must lie wholly outside the channel strip (distance from pad to the stream centreline ≥ channel/2). This is tested geometrically, so skew, centre offset and bends are all covered. With these numbers span ≥ channel always holds (min span 3.5 > max channel 3.3); the abutment test is the binding rule. Example: on a 6.0 m stream a 4.5 m span fits square or at 20° but not at 35°; on a 4.0 m stream a 3.5 m span at 35° is refused. |
+| Bridge banks (Repair 1) | **one abutment on each bank**: the straight line from one abutment-pad centre to the other must pass from one side of the stream centreline to the other **exactly once**. A stream vertex lying exactly on that line counts as being on the left, so merely touching a bend corner is not a crossing, while a deck through the vertex of a gentle bend still crosses once. Refused with `BridgeNotAcrossStream` (code 37) when there is no crossing (both pads on one bank: sharp bend, or past the stream end), more than one, or when the crossing is within **0.70 m** (half the deck width) of either end of the stream. Checked after the abutment-in-channel test, so a parallel deck still reads as `BridgeTooSkewed`. |
 | Bridge other | whole footprint inside the woodland; no overlap with another bridge (touching is fine); a given path id must cross the stream under the deck; abutments must not overlap an extraction rack |
 | Fence | stock 1.15 m / deer 1.90 m (P1's locked art-pack heights; the brief's "~1.1 / ~1.8"); 4.0 m bay metadata per segment; open or closed (≥ 3 points); no self-crossing; all vertices and segments inside (edge counts) |
 | Gate opening | always 4.0 m; snaps to the nearest fence segment if within **1.0 m**, slides along the segment so the whole opening fits; refused if the segment is shorter than 4.0 m or it overlaps another opening/stile (touching is fine). A bare opening (no gate) is allowed. |
@@ -65,8 +67,8 @@ clipping), `ConvexPieces`, `LandscapeTolerances`, `LandscapeCanonical`, and `Rac
 | Stile (`PathStile`) | 1.0 m, snaps like an opening; never opens the fence, so never breaks deer protection |
 | Racks | rack footprint = rack width along each centreline segment. Per fence segment, the stretch inside a rack must be covered by one opening on that segment with ≤ **0.35 m** shortfall each side. Stretch > 4.7 m → `FenceRunsAlongRack` (also catches crossings worse than ~32° off square). A fence corner/end strictly inside a rack → `FenceCornerInRack`. Planned fences are checked too. Any opening (gate or bare) counts as keeping the rack open. |
 | Tree exclusion | stream corridor, path, bridge deck + abutments, fence and gate lines with **0.25 m** half-width (planned fences included); edge-inclusive; non-finite point → excluded (`InvalidPosition`); negative/NaN/infinite margin → 0; reason order stream, path, footbridge, gate, fence |
-| Deer enclosure | only non-planned deer fences; runs join end to end within **0.5 m** (each join exactly two ends); a loop encloses when every point of its runs is within **2.0 m** of the boundary and every boundary point is within 2.0 m of the loop (sampled every 0.25 m + vertices); any breached run, open gate or empty opening on the loop → `EnclosedButGateOpenOrBreached` |
-| JSON | invariant culture, fixed field order, features in id order, `\n` line ends, shortest round-trip doubles (`R`, so `-0` and awkward values survive); every field required; unknown/duplicate fields, misspelt enums, non-finite numbers, bad/duplicate ids, dangling references refused; then the full rule check |
+| Deer enclosure | only non-planned deer fences; runs join end to end within **0.5 m** (each join exactly two ends); a loop encloses when every point of its runs is within **2.0 m** of the boundary and every boundary point is within 2.0 m of the loop (sampled every 0.25 m + vertices), **and (Repair 1) the loop goes around the woodland**: every woodland grid point more than **2.05 m** from the boundary must be inside the loop ring (edge counts). The grid step is ≤ 1 m (finer for small or narrow woodlands, coarser only above 40,000 points); a woodland with no point that deep uses its deepest points instead. A C-shaped fence doubling back along the edge is therefore `PartiallyFenced` with its own sentence. Any breached run, open gate or empty opening on the loop → `EnclosedButGateOpenOrBreached` |
+| JSON | invariant culture, fixed field order, features in id order, `\n` line ends, shortest round-trip doubles (`R`, so `-0` and awkward values survive); every field required; unknown/duplicate fields, misspelt enums, non-finite numbers, bad/duplicate ids, dangling references refused; lone surrogates (escaped like `\ud800` or raw, in values or field names) → `MalformedJson`, never an exception; then the full rule check |
 
 ## P1 versus this layer
 
@@ -92,20 +94,48 @@ ones drive Scenario 3).
 - `DetectStreamPathCrossings` reports crossings inside the woodland only (edge counts). Each one test-places a default
   bridge and reports whether it would be accepted and, if not, the planner's sentence. When the path crosses more
   than 35° off square the note says so and the suggested deck is turned to the limit (path would need a short bend).
+  Repair 1: when the suggested bridge is refused, the note also says either "A footbridge at bearing X degrees with a
+  Y m span would fit at this point instead." (bearings tried every 5°, spans 3.5/4.0/4.5 m, nearest to the
+  suggestion wins) or "No footbridge centred on this point fits at any bearing …" (for example a right-angle corner on
+  a 6 m corridor). Crossing detection itself is unchanged; `SuggestedBridgeAccepted` still means the default bridge.
+- Stored stream and path centrelines keep the full drawn line (it may run past the boundary). Repair 1 adds the
+  read-only `LandscapeFeaturePlanner.GetClippedCentrelinePieces(feature)`: the pieces inside the woodland, in order
+  (several on a concave edge); empty for other kinds, null, an invalid shape or no boundary.
 - `MoveFence` is refused while the fence has openings or stiles (their stations would no longer mean anything);
   `SetFenceStatus` changes Intact/Breached/Planned.
 - A loaded layout is rebuilt in id order (list order in the file is not meaningful).
 
-## Checks (all on `3463eb9ac`, from `Tools/MultiRackSitkaP1Lab`, SDK 8.0.133, `MSBUILDDISABLENODEREUSE=1`)
+## Repair 1 (review of `27ee9842d`: NEEDS CHANGES)
+
+Each finding was first reproduced by a new test that failed on the unfixed code (new suites `authoring-r1-bends`,
+`authoring-r1-loops`, `authoring-r1-misc`, 10 checks in `AuthoringRepair1Tests.cs`), then fixed. The only scaffolding
+added before the "before" run was the new enum value and a stub for the new query, so the tests could compile.
+
+| Finding | Change | Before (unfixed code) | After |
+|---|---|---|---|
+| F-01 bridge with both abutments on one bank at a sharp bend | opposite-banks rule in `LandscapeLayoutRules.CheckOppositeBanks` + `AuthoringGeometry.SideChangeStations`; same rule on add, move bridge, move stream (as `BreaksDependant`) and load; honest suggestion note | `FAIL … 2.0 m corridor, bearing 35 at the corner must be refused (it was accepted)`; `FAIL … bridge moved onto the corner must be refused`; `FAIL … suggested bridge at bearing 35 spans both banks`; sweep `FAIL … same bank: corridor 2, bend 80, offset (0.4,-0.3), bearing 30, span 4.5` | 4/4 pass. Reviewer cases refused with `BridgeNotAcrossStream`; ordinary bridges on each reach and at gentle-bend vertices accepted; loading the edited file refused with rule code `BridgeNotAcrossStream` |
+| F-01 sweep | corridors 2/3/4/6 m × bends 0–90° (10° steps) × 5 centres within 0.5 m of the vertex × bearings every 10° × spans 4.0/4.5 m; every accepted bridge is checked with an **independent side test** (signed distance to the nearest segment, or to the bend-bisector normal at a vertex — not the rule's crossing count): pads must be on opposite, non-zero sides. Bends ≤ 60° on 2–4 m corridors must accept some bridge at the vertex and the bisector-square bridge | (as above) | passes, > 500 accepted placements checked |
+| F-02 C-shaped deer fence reported `EnclosedProtected` | loop must contain the woodland core (`LandscapeDeerEnclosure.CorePoints`, `RingOf`) | `FAIL … C ring with a 1 m gap: expected 'PartiallyFenced', got 'EnclosedProtected'`; `FAIL … joined C runs …`; `FAIL … C ring on a concave boundary …` | 3/3 pass: C ring with gaps 1/2/3/3.9/4.5 m (single ring), C as two joined runs, C on the U-shaped boundary → `PartiallyFenced`; rings exactly on the rectangle, L, U, 6 m square and 60 × 3 m strip boundaries (single ring and two joined runs), a 1.2 m inset ring in the 6 m square and a 1 m inset ring in the 3 m strip → `EnclosedProtected` |
+| N-01 lone surrogates threw | `Text(...)` helpers catch the decoder's `InvalidOperationException`, `Parse` also catches `ArgumentException`; root field names are checked first | `FAIL … escaped surrogate id: threw InvalidOperationException` | escaped/raw in an id, in a field name, in an enum, in `format`, in a top-level and the first field name → all `MalformedJson` |
+| N-02 clipped centreline query | public `GetClippedCentrelinePieces` | `NotImplementedException` (stub) | U-shape stream → two pieces `(0,50)-(30,50)` and `(70,50)-(100,50)`, stored line kept in full; path piece 80 m; null / no boundary → empty |
+| N-03 bridge at or past the stream end | decided: **refused** (`BridgeNotAcrossStream`): past the end there is no crossing; within 0.70 m of the end is too close | `FAIL … past the end must be refused (it was accepted)` | past the end, at the end and 0.5 m from the end refused; 0.7 m from the end accepted |
+| N-04 | left as it is, as asked | | |
+
+Digests: P1 `57689b8a…570b` unchanged. **Authoring digest unchanged** (`a5f3f1d3…0a9b`): the Scenario 3 reference
+layout already had a proper single crossing well away from the stream ends and a perimeter ring on the boundary, so
+the new rules accept it as before and nothing in the digested output (JSON, crossings and their notes, enclosure,
+excluded starting trees) changed. Before and after outputs were compared line by line for the 90 old checks.
+
+## Checks (all on `876bb3169`, from `Tools/MultiRackSitkaP1Lab`, SDK 8.0.133, `MSBUILDDISABLENODEREUSE=1`)
 
 1. `dotnet build MultiRackSitkaP1Lab.sln -c Release --no-incremental -nodeReuse:false` → `0 Warning(s)`, `0 Error(s)`.
 2. `dotnet tests/Core.Tests/bin/Release/net8.0/SitkaP1.Core.Tests.dll` → `560/560 passed, 0 failed` (same as base, frozen baselines included; no timestamp flake seen).
 3. Landscape project (`tests/Core/LandscapeFeatures`, Release, `--no-incremental`): build 0 warnings 0 errors; run:
-   - `TOTAL: 90/90 passed, 0 failed` (39 P1 + 51 new, 15 suites)
-   - `LANDSCAPE-SUMMARY checks=90 passed=90 failed=0 suites=15 digest=57689b8a0f60962b7a282a1f1ccf60e1fd64cd929ac794d607469447966e570b` (P1 digest unchanged)
-   - `AUTHORING-SUMMARY digest=a5f3f1d3e572736ff3207944caa9fcdb8de3c8f16afa47846865d9e6a8bd0a9b` (new layer: Scenario 3 JSON, crossings, enclosure, excluded starting trees)
+   - `TOTAL: 100/100 passed, 0 failed` (39 P1 + 51 authoring + 10 Repair 1, 18 suites)
+   - `LANDSCAPE-SUMMARY checks=100 passed=100 failed=0 suites=18 digest=57689b8a0f60962b7a282a1f1ccf60e1fd64cd929ac794d607469447966e570b` (P1 digest unchanged)
+   - `AUTHORING-SUMMARY digest=a5f3f1d3e572736ff3207944caa9fcdb8de3c8f16afa47846865d9e6a8bd0a9b` (unchanged from `3463eb9ac`; see Repair 1)
 
-Extra: four deliberate rule mutations (shortfall 0.5 m, no abutment-channel test, planned fence protects, wet margin
+Extra (original build, on `3463eb9ac`): four deliberate rule mutations (shortfall 0.5 m, no abutment-channel test, planned fence protects, wet margin
 excludes) were each caught by 1–3 failing tests and then reverted.
 
 Not run (out of scope per packet): browser tests, module-graph, Phase1.Save.Tests, selftest.sh, Unity.
@@ -122,3 +152,7 @@ Not run (out of scope per packet): browser tests, module-graph, Phase1.Save.Test
   perimeter loop.
 - Fences may cross streams and paths with no water gate or stile requirement; fence–fence crossings are allowed.
 - Free-standing gates are not checked against racks.
+- Opposite banks are judged along the straight line between the abutment centres against the stream centreline;
+  the stream's own width at a bend is covered by the separate abutment-in-channel test, not by this rule.
+- The deer core test uses a grid (≤ 1 m, at most 40,000 points): a gap narrower than the grid step that leads only
+  to a sliver of core between grid points could in principle be missed; the C-shape cases down to a 1 m gap are tested.
