@@ -229,4 +229,25 @@ In `drive-s2.mjs` lines 106–193 the opacity walk starts at the queried element
 - I checked the builder's exact HEAD, acceptance script, logs, reproductions, 36 caught browser mutations and three API mutation failures. The three clean builds, graph 51, Core 538/538, Scenario2 33/33, EconomyDispositions 22/22, Deadwood 57/57, rack suite 75/75, Phase1.Save 126/126, bridge 823 and Scenario 2 block 268, both browser sizes 196/0, continuity 78/0 and final behaviour 49/0 match the recorded results. The 44-file sweep summaries and failure lines matched the base, including ten failing files.
 - I did not independently repeat the whole builder matrix, 1920×1080, Unity, Windows, WebView2, old internal drafts, crash recovery or extended play. The launcher used the test walk stand-in. The pinned DLL hash matched. This is a local review commit only. No integration or publication was performed.
 
-NEEDS CHANGES
+Round 4 verdict was NEEDS CHANGES (superseded by round 5)
+
+## Round 5 (focused re-review of the final micro-repair)
+
+Independent review by codex/gpt-6.3-astra at medium effort. I reviewed only the six files in `15e0e9a77789b5a36b5f83f6792432de4903ca82..48863c8da3311415d4a8c56d868d73dae3f61ccb` and their evidence. The review branch adds only this report.
+
+### Decisions
+
+- **R4-1 passes.** Accept validates the entire destination list against the proposal and the staged extraction rack's returnable trees before applying any step. My 10 m Save → Load setup produced 35 proposed removals, five from the extraction rack. I gave `MA-A-0163` a remembered Keep and submitted Sell for it plus Keep for ordinary removal `MA-A-0173`. HTTP 409 `RackOrderNotFromRack` left the entire view identical, including orders, marks, remembered Keep and revision 106. Substituting Leave, sending conflicting duplicates and appending a null entry also left the view identical. The original preview still accepted all 35 removals with four explicit Leave choices and no override for the fifth. Its Keep retained 414,812 cm³ and credited €0.00. Custom woodlands with Money on and off refused the extra destination at revision 8 and accepted ordinary requests.
+- **Rollback passes.** The regression checks the remembered Keep directly after the mixed refusal. The supplied old-code logs show the test failing, revision 103 advancing to 171 and Keep becoming Sell. The harness separately runs the real undo code after an attempted Sell for both known and unknown choices. It restores the prior entry or removes it. I found no request that triggers a later refusal after validation. The inverse commands can advance the revision in that injected case, as the handoff explains.
+- **Handoff passes.** The empty-plan requirement applies when staging. A planned extraction rack and a thinning can then share a plan, and Extend Treatment can propose removing staged rack trees. My mixed plan confirmed both. The handoff distinguishes API coverage from browser coverage and describes the question checks and rollback limits.
+- **R4-2 passes.** I replaced the open Habitat Tree timber question with “Sell all timber instead?” before check 87. Check 88 rejected it. Check 89 confirmed unchanged state and the driver aborted. My separate click listener recorded zero clicks and the full server view matched byte for byte.
+- **R4-3 passes.** At 34 m I wrapped the income in a child span with zero opacity and applied `filter: opacity(0)` to net cash. Chromium still reported text containing €1,741.82 and −€758.18. Checks 21 and 22 both failed as intended.
+
+### Evidence, notes and limits
+
+- No blocking findings or regression identified in this delta. The Release solution, UI, LauncherHost and UnityBridge.Tests builds ran sequentially with .NET 8.0.133 and zero warnings or errors each. UnityBridge.Tests reported 823 checks passed and its separate Scenario 2 block reported 377. My HTTP probe passed 18/18. The two parallel unmodified Chromium runs passed 198/198 each at 1280×720 and 1920×1080.
+- My combined 1280×720 page mutation run caught 3/3 reproductions. It recorded 86 passes and four expected failures including the deliberate abort. Logs and scratch probes are under `t/w2/review5/`. All review browsers and servers stopped.
+- I checked the supplied build, bridge, old-code, browser and 11 mutation logs against the reported results. The first 1920×1080 run timed out after 188 passes during the unchanged section 11. The builder's repeat, four coordinator runs and both of my runs passed. The cause remains unknown. I found no evidence linking that timeout to this delta.
+- I did not repeat the wider suites, all 11 mutations, the old-code build, Unity, Windows, WebView2 or packaging. The owner accepts the unreleased `a55dc2b0` draft risk and keeps Scenario 1 History optional before Continue. Wave 1 remains closed. A 3D walk Fell after Load can still silently restore Sell & Extract and remains with the bridge work. This review is local and does not establish integration.
+
+APPROVED
