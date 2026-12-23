@@ -83,7 +83,10 @@ internal sealed partial class MultiAreaContinuation
         lock (sync) return MarteloscopeOf(root).CropCandidates;
     }
 
-    /// <summary>R3: every automatic Habitat candidate of the whole woodland, ordinal by tree ID. Changes nothing.</summary>
+    /// <summary>
+    /// Every Habitat candidate of the whole woodland, ordinal by tree ID: the spaced shortlist of at most three per rack
+    /// (<see cref="HabitatCandidateSelection"/>) plus designated Habitat Trees with a habitat structure. Changes nothing.
+    /// </summary>
     internal IReadOnlyList<MarteloscopeTreeAssessment> GetHabitatTreeCandidates()
     {
         lock (sync) return MarteloscopeOf(root).HabitatCandidates;
@@ -114,7 +117,7 @@ internal sealed partial class MultiAreaContinuation
     internal static IReadOnlyList<MarteloscopeAreaInput> MarteloscopeInputsOf(MultiAreaSessionView view) =>
         Array.AsReadOnly(view.Areas.Select(area => new MarteloscopeAreaInput(area.AreaId, area.AreaHa, area.Trees,
             area.CropTreeIds, area.HabitatTreeIds, FellQueuedIn(area.AreaId, view.Pending, view.Approved),
-            view.StartingForms)).ToArray());
+            view.StartingForms, view.TreeSpecies)).ToArray());
 
     /// <summary>The tree IDs of one area in the pending or approved Fell plan (they are never offered as Crop candidates).</summary>
     private static string[] FellQueuedIn(string areaId, IReadOnlyList<MultiAreaWorkOrder> pending, MultiAreaApprovedPlan? approved) =>
@@ -132,5 +135,5 @@ internal sealed partial class MultiAreaContinuation
     private MarteloscopeStandAssessment MarteloscopeOf(MultiAreaRoot at) =>
         MarteloscopeRules.Assess(at.Areas.Select((area, i) => new MarteloscopeAreaInput(area.AreaId, areas[i].AreaHa,
             area.State.Trees, area.CropTreeIds, at.Records.HabitatOf(area.AreaId),
-            FellQueuedIn(area.AreaId, at.Pending, at.Approved), definition.StartingForms)).ToArray());
+            FellQueuedIn(area.AreaId, at.Pending, at.Approved), definition.StartingForms, at.Phase2?.TreeSpecies)).ToArray());
 }

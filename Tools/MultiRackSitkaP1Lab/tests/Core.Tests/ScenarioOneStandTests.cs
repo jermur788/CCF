@@ -86,8 +86,14 @@ internal static class ScenarioOneStandTests
             T.True(m.Find(Habitat) is { DefectNote: DefectNotes.CoarseBranching, IsHabitatCandidate: true } &&
                 m.Find(Fork) is { DefectNote: DefectNotes.ForkedStem, IsHabitatCandidate: true }, "retained candidates");
             T.True(m.CropCandidates.All(t => t.Quality != TimberQualityClass.ClassC), "no Class C");
+            // The 8 m Habitat shortlist spacing would let the larger wolf tree R1-96, 2.4 m away, take the place. Make it a
+            // plain sweep here so only the release-rival rule decides.
             bool Shield(string form, CrownVigor vigor) => MarteloscopeRules.Assess(MultiAreaContinuation.MarteloscopeInputsOf(view),
-                new Dictionary<string, MarteloscopeOverride> { [Wolf] = new(DefectNote: form, Vigor: vigor) }).Find(Wolf)!.IsHabitatCandidate;
+                new Dictionary<string, MarteloscopeOverride>
+                {
+                    [Wolf] = new(DefectNote: form, Vigor: vigor),
+                    ["MA-A-0096"] = new(DefectNote: DefectNotes.MinorSweep),
+                }).Find(Wolf)!.IsHabitatCandidate;
             T.True(Shield(DefectNotes.TrunkCavity, CrownVigor.Dominant) &&
                 !Shield(DefectNotes.ForkedStem, CrownVigor.CoDominant) && Shield(DefectNotes.ForkedStem, CrownVigor.Subdominant),
                 "cavity and lower crowns protected");
