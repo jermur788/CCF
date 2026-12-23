@@ -71,6 +71,40 @@ internal sealed record CropCandidateStem(string TreeId, float XM, float ZM, floa
 /// <summary>One capped pocket: its leader, the stems it kept (leader first, then score order) and the stems it dropped.</summary>
 internal sealed record CropCandidatePocket(string LeaderId, IReadOnlyList<string> KeptIds, IReadOnlyList<string> DroppedIds);
 
+/// <summary>Read-only diagnostic (Calibration Workbench): why Stage A dropped a pocket contender.</summary>
+internal enum CropPocketDropReason
+{
+    /// <summary>It has a stronger, clean, vigorous neighbour within the local radius.</summary>
+    StrongerNeighbour,
+    /// <summary>The pocket had already kept its maximum number of stems.</summary>
+    PocketFull,
+    /// <summary>It is not closely matched to the leader (DBH ratio or crown vigour).</summary>
+    NotCloseMatch,
+}
+
+/// <summary>Read-only diagnostic (Calibration Workbench): which Stage B step promoted a stem.</summary>
+internal enum CropPromotionStage
+{
+    /// <summary>Radial step: the stem itself was uncovered and had no stronger neighbour.</summary>
+    RadialCover,
+    /// <summary>Radial step: an uncovered weaker stem's stronger neighbour was offered in its place.</summary>
+    RadialStrongerNeighbour,
+    /// <summary>Unsafe-stem step: an uncovered stem that cannot be offered itself got the best eligible stem within reach.</summary>
+    UnsafeStemCover,
+    /// <summary>Rack-gap step: picked to split a long unrepresented run along its rack.</summary>
+    RackGap,
+}
+
+/// <summary>Read-only diagnostic: one Stage B promotion, the step that made it and the stem whose gap triggered it.</summary>
+/// <param name="TriggerId">The uncovered stem (radial and unsafe steps) or null (rack-gap step).</param>
+internal sealed record CropPromotion(string TreeId, CropPromotionStage Stage, string? TriggerId);
+
+/// <summary>
+/// Read-only diagnostic: one run the rack-gap step examined, as the IDs of its stems in rack order (Z, then ID), with the
+/// stem it picked (null when the run was too short or held no choice). Recursive splits are listed after their parent.
+/// </summary>
+internal sealed record CropRackGapRun(string RackId, IReadOnlyList<string> StemIds, string? PickedId);
+
 /// <summary>
 /// The result of <see cref="CropCandidateSpacing.Select"/> (diagnostics for tests and hand-offs; never saved).
 /// <see cref="CandidateIds"/> is the final candidate set, ordinal. <see cref="FellQueuedIds"/> are base-eligible stems dropped
@@ -96,6 +130,26 @@ internal sealed record CropCandidateSelection(
     /// </summary>
     internal IReadOnlyDictionary<string, string> StrongerNeighbourIds { get; init; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Read-only diagnostic (Calibration Workbench): why each dropped pocket contender was dropped.</summary>
+    internal IReadOnlyDictionary<string, CropPocketDropReason> PocketDropReasons { get; init; } =
+        new Dictionary<string, CropPocketDropReason>(StringComparer.Ordinal);
+
+    /// <summary>Read-only diagnostic (Calibration Workbench): every Stage B promotion with its step, in promotion order.</summary>
+    internal IReadOnlyList<CropPromotion> Promotions { get; init; } = Array.Empty<CropPromotion>();
+
+    /// <summary>Read-only diagnostic (Calibration Workbench): every non-empty run the rack-gap step examined, in order.</summary>
+    internal IReadOnlyList<CropRackGapRun> RackGapRuns { get; init; } = Array.Empty<CropRackGapRun>();
+
+    /// <summary>Read-only diagnostic (Calibration Workbench): the stems the rack-gap step could pick (ordinal).</summary>
+    internal IReadOnlyList<string> RackGapChoiceIds { get; init; } = Array.Empty<string>();
+
+    /// <summary>
+    /// Read-only diagnostic (Calibration Workbench): eligible Class A stems kept out of the rack-gap choices, each mapped to
+    /// the designated Crop Trees within the rack-gap clearance (nearest first).
+    /// </summary>
+    internal IReadOnlyDictionary<string, IReadOnlyList<string>> RackGapClearanceBlockers { get; init; } =
+        new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
 
     /// <summary>True when <paramref name="treeId"/> is a final crop candidate.</summary>
     internal bool IsCandidate(string treeId)
@@ -153,6 +207,7 @@ internal static class CropCandidateSpacing
         }
 
         var pockets = new List<CropCandidatePocket>();
+        var dropReasons = new Dictionary<string, CropPocketDropReason>(StringComparer.Ordinal);
         var cover = new List<CropCandidateStem>(designated);
         var assigned = new bool[pool.Count];
         for (int leaderIndex = 0; leaderIndex < pool.Count; leaderIndex++)
@@ -172,7 +227,12 @@ internal static class CropCandidateSpacing
                     kept.Count < CropCandidateSpacingCalibration.MaxContendersPerPocket && IsCloseMatch(pool[i], leader))
                     kept.Add(pool[i]);
                 else
+                {
                     dropped.Add(pool[i].TreeId);
+                    dropReasons[pool[i].TreeId] = stronger.ContainsKey(pool[i].TreeId) ? CropPocketDropReason.StrongerNeighbour
+                        : kept.Count >= CropCandidateSpacingCalibration.MaxContendersPerPocket ? CropPocketDropReason.PocketFull
+                        : CropPocketDropReason.NotCloseMatch;
+                }
             }
             pockets.Add(new CropCandidatePocket(leader.TreeId, kept.Select(s => s.TreeId).ToArray(), dropped.AsReadOnly()));
             final.AddRange(kept.Select(s => s.TreeId));
@@ -182,8 +242,10 @@ internal static class CropCandidateSpacing
         // Stage B. Cover radial holes first. If the uncovered stem is weaker, offer its strongest neighbour
         // even when that neighbour already has cover. A marked tree's exclusion remains absolute.
         var promoted = new List<string>();
-        void Promote(CropCandidateStem stem)
+        var promotions = new List<CropPromotion>();
+        void Promote(CropCandidateStem stem, CropPromotionStage stage, string? trigger)
         {
+            promotions.Add(new CropPromotion(stem.TreeId, stage, trigger));
             promoted.Add(stem.TreeId);
             final.Add(stem.TreeId);
             cover.Add(stem);
@@ -194,7 +256,8 @@ internal static class CropCandidateSpacing
         {
             if (IsCovered(stem, cover)) continue;
             var best = stronger.GetValueOrDefault(stem.TreeId, stem);
-            if (!stronger.ContainsKey(best.TreeId)) Promote(best);
+            if (!stronger.ContainsKey(best.TreeId))
+                Promote(best, best.TreeId == stem.TreeId ? CropPromotionStage.RadialCover : CropPromotionStage.RadialStrongerNeighbour, stem.TreeId);
         }
 
         // An unsafe stem can still be uncovered even when every safe stem nearby has cover.
@@ -205,10 +268,10 @@ internal static class CropCandidateSpacing
             var best = eligible.FirstOrDefault(e =>
                 DistanceM(e, stem) <= CropCandidateSpacingCalibration.CoverageRadiusM &&
                 !cover.Any(c => WithinMarkedFloor(e.XM, e.ZM, c.XM, c.ZM)));
-            if (best is not null) Promote(best);
+            if (best is not null) Promote(best, CropPromotionStage.UnsafeStemCover, stem.TreeId);
         }
 
-        FillRackGaps(ordered, designated, eligible, cover, Promote);
+        var gap = FillRackGaps(ordered, designated, eligible, cover, stem => Promote(stem, CropPromotionStage.RackGap, null));
 
         return new CropCandidateSelection(
             Ordinal(ordered.Where(s => s.IsBaseEligible).Select(s => s.TreeId)),
@@ -219,6 +282,11 @@ internal static class CropCandidateSpacing
             FellQueuedIds = Ordinal(queued),
             CoveragePromotedIds = promoted.AsReadOnly(),
             StrongerNeighbourIds = stronger.ToDictionary(pair => pair.Key, pair => pair.Value.TreeId, StringComparer.Ordinal),
+            PocketDropReasons = dropReasons,
+            Promotions = promotions.AsReadOnly(),
+            RackGapRuns = gap.Runs,
+            RackGapChoiceIds = gap.Choices,
+            RackGapClearanceBlockers = gap.Blockers,
         };
     }
 
@@ -241,8 +309,12 @@ internal static class CropCandidateSpacing
         return stronger;
     }
 
-    private static void FillRackGaps(CropCandidateStem[] ordered, CropCandidateStem[] designated,
-        CropCandidateStem[] eligible, List<CropCandidateStem> cover, Action<CropCandidateStem> promote)
+    // Returns read-only diagnostics only (the runs examined, the choices and the clearance blockers); the promotions
+    // themselves go through promote, exactly as before.
+    private static (IReadOnlyList<CropRackGapRun> Runs, IReadOnlyList<string> Choices,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> Blockers) FillRackGaps(CropCandidateStem[] ordered,
+        CropCandidateStem[] designated, CropCandidateStem[] eligible, List<CropCandidateStem> cover,
+        Action<CropCandidateStem> promote)
     {
         // A disc can reach across a rack boundary and still leave a long run empty in navigation order.
         // Split each empty run at the best available straight stem near its middle, then check both remaining runs.
@@ -250,6 +322,11 @@ internal static class CropCandidateSpacing
         var choices = eligible.Where(s => s.Quality == TimberQualityClass.ClassA &&
             !designated.Any(d => DistanceM(s, d) <= CropCandidateSpacingCalibration.RackGapClearanceM))
             .Select(s => s.TreeId).ToHashSet(StringComparer.Ordinal);
+        var runs = new List<CropRackGapRun>();
+        var blockers = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        foreach (var stem in eligible.Where(s => s.Quality == TimberQualityClass.ClassA && !choices.Contains(s.TreeId)))
+            blockers[stem.TreeId] = designated.Where(d => DistanceM(stem, d) <= CropCandidateSpacingCalibration.RackGapClearanceM)
+                .OrderBy(d => DistanceM(stem, d)).ThenBy(d => d.TreeId, StringComparer.Ordinal).Select(d => d.TreeId).ToArray();
         bool HiddenByGuide(CropCandidateStem stem) => ordered.Any(n =>
             n.DbhCm >= CropCandidateSpacingCalibration.GuideDbhFactor * stem.DbhCm &&
             DistanceM(n, stem) <= CropCandidateSpacingCalibration.GuideRadiusM);
@@ -268,18 +345,25 @@ internal static class CropCandidateSpacing
 
             void FillRun(int first, int end)
             {
-                if (end - first < CropCandidateSpacingCalibration.EmptyRunLength) return;
+                var runIds = line.Skip(first).Take(end - first).Select(s => s.TreeId).ToArray();
+                if (end - first < CropCandidateSpacingCalibration.EmptyRunLength)
+                {
+                    if (runIds.Length > 0) runs.Add(new CropRackGapRun(rack.Key, runIds, null));
+                    return;
+                }
                 double middle = (first + end - 1) / 2.0;
                 int pick = Enumerable.Range(first, end - first).Where(i => choices.Contains(line[i].TreeId))
                     .OrderBy(i => HiddenByGuide(line[i]))
                     .ThenBy(i => Math.Max(0, Math.Abs(i - middle) - CropCandidateSpacingCalibration.MiddleBandHalfWidth))
                     .ThenBy(i => line[i], FallbackOrder).FirstOrDefault(-1);
+                runs.Add(new CropRackGapRun(rack.Key, runIds, pick < 0 ? null : line[pick].TreeId));
                 if (pick < 0) return;
                 promote(line[pick]);
                 FillRun(first, pick);
                 FillRun(pick + 1, end);
             }
         }
+        return (runs.AsReadOnly(), Ordinal(choices), blockers);
     }
 
     /// <summary>

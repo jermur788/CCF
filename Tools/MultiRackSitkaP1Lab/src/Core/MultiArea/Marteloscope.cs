@@ -327,6 +327,12 @@ internal static class MarteloscopeRules
 
     internal const double HabitatClearanceM = 3.5;
 
+    // The release-rival literals, named (same types, same values) so the Calibration Workbench can read them, not retype them.
+    internal const float ReleaseRivalNeighbourRadiusM = 8f;
+    internal const double ReleaseRivalFocalAdvantage = 1.05;
+    internal const int ReleaseRivalStrongestNeighbours = 3;
+    internal const float ReleaseRivalMaxHeightDeficitM = 1f;
+
     // [GAMEPLAY CALIBRATION] Match the inspector's rack-local 8 m report and its float Hegyi ranking.
     // Only the automatic recommendation changes: a rival is never shortlisted. A player designation always takes precedence.
     // Internal (not private) only so the Calibration Workbench can call this exact rule; behaviour is unchanged.
@@ -351,17 +357,17 @@ internal static class MarteloscopeRules
                     if (i == j) continue;
                     float dx = stems[i].XM - stems[j].XM, dz = stems[i].ZM - stems[j].ZM;
                     float distance = (float)Math.Sqrt(dx * dx + dz * dz);
-                    if (distance > 8f) continue;
+                    if (distance > ReleaseRivalNeighbourRadiusM) continue;
                     float pressure = (rows[j].DbhCm / MathF.Max(1f, focal.DbhCm)) / MathF.Max(0.5f, distance);
                     neighbours.Add((j, pressure, distance));
                 }
                 // A marked Crop is already a player choice. Automatic focal trees need the tutorial's
                 // 5% advantage over every living neighbour in the report, including those outside the top five.
-                if (!focal.IsCropTree && neighbours.Any(n => focal.DbhCm < 1.05 * rows[n.Index].DbhCm)) continue;
-                foreach (var n in neighbours.OrderByDescending(n => n.Pressure).ThenBy(n => n.Index).Take(3))
+                if (!focal.IsCropTree && neighbours.Any(n => focal.DbhCm < ReleaseRivalFocalAdvantage * rows[n.Index].DbhCm)) continue;
+                foreach (var n in neighbours.OrderByDescending(n => n.Pressure).ThenBy(n => n.Index).Take(ReleaseRivalStrongestNeighbours))
                 {
                     int j = n.Index; // rows are ordinal by tree ID
-                    if (rivals.Contains(j) && n.Distance <= HabitatClearanceM && rows[j].HeightM >= focal.HeightM - 1f)
+                    if (rivals.Contains(j) && n.Distance <= HabitatClearanceM && rows[j].HeightM >= focal.HeightM - ReleaseRivalMaxHeightDeficitM)
                         cleared.Add(j);
                 }
             }
