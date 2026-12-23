@@ -141,7 +141,7 @@ internal sealed class CalibrationWorkbench
             return new CalibrationMapTree(row.TreeId, eval.Label(row.TreeId), row.AreaId, tree.XM, tree.ZM, tree.CrownRadiusM,
                 tree.DbhCm, eval.CropMarks.Contains(row.TreeId), eval.HabitatMarks.Contains(row.TreeId),
                 eval.PendingFells.Contains(row.TreeId), crop.Contains(row.TreeId), habitat.Contains(row.TreeId),
-                extend.GetValueOrDefault(row.TreeId), eval.SpeciesOf(row.TreeId));
+                extend.GetValueOrDefault(row.TreeId), eval.SpeciesOf(row.TreeId), CalibrationEvaluation.SpeciesName(eval.SpeciesOf(row.TreeId)));
         }).ToArray();
         var species = SpeciesCounts();
         var racks = eval.View.Areas.Select(a => new CalibrationMapRack(a.AreaId, eval.RackLabel(a.AreaId),

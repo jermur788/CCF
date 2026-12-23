@@ -183,3 +183,46 @@ details > summary { cursor: pointer; color: var(--accent); margin: 8px 0 4px; }
 .tree-label { display: none; }
 .map.show-labels .tree-label { display: inline; }
 .strip-label { font-size: 1.2px; fill: #b9a57e; }
+
+/* ---------- Phase 2: What-If sliders, sandbox banner and species ---------- */
+.sandbox-banner {
+  flex: 0 0 auto; margin: 0; padding: 4px 10px; background: #4a3a12; color: #ffe39a; border-bottom: 1px solid #b08a2e;
+  font-weight: 600; text-align: center;
+}
+.whatif { flex: 0 0 auto; background: var(--panel); border-bottom: 1px solid var(--line); padding: 4px 8px; max-height: 46%; overflow-y: auto; overflow-x: hidden; }
+.whatif.active { background: #2a2614; }
+.whatif-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.whatif-toggle::before { content: "▸ "; }
+.whatif-toggle[aria-expanded="true"]::before { content: "▾ "; }
+.whatif-state { flex: 1 1 auto; min-width: 0; }
+.whatif.active .whatif-state { color: #ffe39a; }
+.btn-reset-live { background: #5a4214; border-color: #c89a3a; font-weight: 600; }
+.btn-reset-live:disabled { background: var(--panel-2); border-color: var(--line); font-weight: normal; }
+.whatif[data-busy="true"] .whatif-state::after { content: " · recalculating…"; }
+.whatif-intro, .whatif-extend { margin: 4px 0; font-size: 12px; }
+.whatif-sliders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; }
+@media (max-width: 1400px) { .whatif-sliders { grid-template-columns: minmax(0, 1fr); } }
+.slider { min-width: 0; border-left: 3px solid transparent; padding-left: 6px; }
+.slider.moved { border-left-color: #ffe39a; }
+.slider-label { display: block; font-size: 12px; font-weight: 600; }
+.slider-row { display: flex; align-items: center; gap: 8px; }
+.slider-row input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
+.slider-value { flex: 0 0 auto; min-width: 72px; text-align: right; font-variant-numeric: tabular-nums; }
+.slider.moved .slider-value { color: #ffe39a; font-weight: 600; }
+.slider-live, .slider-effect { font-size: 11px; overflow-wrap: anywhere; }
+.whatif-vs h3 { margin: 6px 0 2px; font-size: 13px; }
+.whatif-vs p { margin: 2px 0; overflow-wrap: anywhere; }
+.vs-list summary { cursor: pointer; }
+.vs-list li { overflow-wrap: anywhere; }
+.link { background: none; border: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.ring-whatif-in { stroke: #7dff9a; stroke-width: 0.2; stroke-dasharray: 0.25 0.2; }
+.ring-whatif-out { stroke: #ff7d9a; stroke-width: 0.2; stroke-dasharray: 0.25 0.2; }
+
+/* Species: crown fill on the map and the legend swatches use the same colours. */
+.crown[data-species="sitka-spruce"], .species-swatch[data-species="sitka-spruce"] { fill: #2d6a3e; background: #2d6a3e; }
+.crown[data-species="scots-pine"], .species-swatch[data-species="scots-pine"] { fill: #8fa83a; background: #8fa83a; }
+.crown[data-species="sessile-oak"], .species-swatch[data-species="sessile-oak"] { fill: #b9842f; background: #b9842f; }
+.crown[data-species="beech"], .species-swatch[data-species="beech"] { fill: #c0563a; background: #c0563a; }
+.species-key { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 2px 12px; list-style: none; margin: 0; padding: 2px 8px 5px; background: var(--panel); font-size: 12px; }
+.species-item { display: flex; align-items: center; gap: 5px; }
+.species-swatch { display: inline-block; width: 11px; height: 11px; border-radius: 50%; opacity: 0.85; }

@@ -7,6 +7,7 @@ import {
   renderTree, renderTreeEmpty, renderCompare, renderCompareEmpty, renderExtend, renderLog, renderTags, deltaLines,
 } from './inspector.js';
 import { initChat, renderThread, renderLive } from './chat.js';
+import { initWhatIf, renderWhatIf } from './whatif.js';
 
 const ui = {
   mode: 'crop',
@@ -36,7 +37,12 @@ function treeOf(id) {
 
 function renderMap() {
   if (!ui.state) return;
-  map.render(ui.state.snapshot, { layers: ui.layers, selected: ui.selected, compareB: ui.compareB, changed: ui.changed });
+  const vs = ui.state.vsLive;
+  map.render(ui.state.snapshot, {
+    layers: ui.layers, selected: ui.selected, compareB: ui.compareB, changed: ui.changed,
+    whatIfIn: vs.entries.filter((e) => e.change === 'entered').map((e) => e.treeId),
+    whatIfOut: vs.entries.filter((e) => e.change === 'left').map((e) => e.treeId),
+  });
 }
 
 function renderKey() {
@@ -52,6 +58,18 @@ function renderKey() {
       },
     }, keySwatch(layer.className), layer.label);
     key.append(el('li', null, button));
+  }
+}
+
+// One swatch per species on the stand, with its living-stem count (the crown colours on the map).
+function renderSpeciesKey() {
+  const key = clear(byId('species-key'));
+  const species = ui.state ? ui.state.snapshot.species || [] : [];
+  key.append(el('li', { className: 'muted', text: 'Species:' }));
+  for (const s of species) {
+    key.append(el('li', { className: 'species-item', 'data-species': s.speciesId },
+      el('span', { className: 'species-swatch', 'data-species': s.speciesId, 'aria-hidden': 'true' }),
+      s.name + ' (' + s.livingCount + ')'));
   }
 }
 
@@ -89,13 +107,14 @@ function renderTreePanel() {
 
 function renderSidePanels() {
   const s = ui.state;
-  renderExtend(byId('panel-extend'), s.extend);
+  renderExtend(byId('panel-extend'), s.extend, s.tuning.extendNote);
   renderLog(byId('panel-log'), s.log, s.latestDelta);
   renderTags(byId('panel-tags'), s.tags, (n) => void removeTag(n));
   renderLive(s.live);
 }
 
 function showBanner(delta) {
+  byId('banner-title').textContent = 'What just changed: ' + delta.action;
   byId('banner-headline').textContent = delta.headline;
   const list = clear(byId('banner-entries'));
   const lines = deltaLines(delta);
@@ -109,6 +128,8 @@ function showBanner(delta) {
 
 async function applyState(state) {
   ui.state = state;
+  renderWhatIf(state);
+  renderSpeciesKey();
   if (ui.selected && !treeOf(ui.selected)) ui.selected = null;
   if (!treeOf(ui.compareA) || !treeOf(ui.compareB)) ui.compareA = ui.compareB = null;
   renderMap();
@@ -280,8 +301,18 @@ function wire() {
   });
 }
 
+// A slider move re-reads the stand under the new values: refresh the map, the open explanations and the comparison.
+async function applyTuning(state) {
+  ui.changed = [];
+  byId('change-banner').hidden = true;
+  await applyState(state);
+  const vs = state.vsLive;
+  setStatus(vs.active ? vs.headline : 'Back on the live rules: ' + state.snapshot.cropCandidateCount + ' Crop candidates, ' + state.snapshot.habitatCandidateCount + ' Habitat candidates.');
+}
+
 async function start() {
   wire();
+  initWhatIf({ onState: applyTuning, onError: fail, onPick: (id) => void pick(id, false) });
   renderKey();
   renderTreeEmpty(byId('panel-tree'));
   renderCompareEmpty(byId('panel-compare'));
@@ -289,7 +320,13 @@ async function start() {
   try {
     const state = await api.state();
     await loadStands();
+    // After a reload the page adopts the server's selection and comparison, so the inspector, the toolbar and the chat
+    // context (built from the server's selection) always name the same tree.
+    ui.selected = state.selectedTreeId || null;
+    ui.compareA = state.compareA || null;
+    ui.compareB = state.compareB || null;
     await applyState(state);
+    if (ui.compareA && ui.compareB) showPanel('compare');
     await initChat();
     renderThread(state.chat);
     document.body.setAttribute('data-ready', 'true');

@@ -18,7 +18,7 @@ internal sealed partial class PlayerApi
     private static readonly byte[] CalibrationPageHtml = MultiEmbeddedAsset("SitkaP1.Ui.calibration.calibration.html");
     private static readonly byte[] CalibrationPageCss = MultiEmbeddedAsset("SitkaP1.Ui.calibration.calibration.css");
     private static readonly string[] CalibrationModules =
-        { "api.js", "dom.js", "map.js", "inspector.js", "chat.js", "main.js" };
+        { "api.js", "dom.js", "map.js", "inspector.js", "chat.js", "whatif.js", "main.js" };
 
     private CalibrationService? calibration;
 

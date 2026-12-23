@@ -52,7 +52,7 @@ export function renderTree(panel, e, mode) {
     ['Crown radius', fixed(f.crownRadiusM, 2) + ' m'],
     ['Crown class', f.crownClass],
     ['Stem form / quality', f.stemForm + ', ' + f.qualityClass],
-    ['Species', f.speciesId],
+    ['Species', f.speciesName],
     ['Position', 'x ' + fixed(f.xm, 2) + ' m, z ' + fixed(f.zm, 2) + ' m'],
   ]));
 
@@ -95,9 +95,10 @@ export function renderCompare(panel, c) {
   panel.append(table('compare-table', c.rows.map((r) => [r.metric, r.a, r.b]), ['', c.a.facts.label, c.b.facts.label]));
 }
 
-export function renderExtend(panel, x) {
+export function renderExtend(panel, x, extendNote) {
   clear(panel);
   panel.append(el('h2', { text: 'Extend Treatment: ' + x.sourceLabel + ' → ' + x.targetLabel }));
+  if (extendNote) panel.append(el('p', { className: 'muted', id: 'extend-whatif-note', text: extendNote }));
   panel.append(el('div', { className: 'verdict-box', id: 'extend-status', text: x.status + '. ' + x.statusMessage }));
   if (x.pattern.length > 0) {
     panel.append(el('h3', { text: 'Recipe read from ' + x.sourceLabel }), table('figures', x.pattern.map((r) => [r.metric, r.source])));
@@ -123,6 +124,7 @@ export function renderLog(panel, log, latest) {
   if (!latest) panel.append(el('p', { className: 'muted', text: 'No change yet. Mark, fell or clear a tree to see what enters or leaves each set.' }));
   else {
     panel.append(el('div', { className: 'verdict-box', id: 'log-latest', text: latest.headline }));
+    panel.append(el('p', { className: 'muted', id: 'log-rules', text: 'Read under: ' + latest.rules }));
     panel.append(table('figures', [
       ['Crop candidates', latest.cropCandidatesBefore + ' → ' + latest.cropCandidatesAfter],
       ['Habitat candidates', latest.habitatCandidatesBefore + ' → ' + latest.habitatCandidatesAfter],

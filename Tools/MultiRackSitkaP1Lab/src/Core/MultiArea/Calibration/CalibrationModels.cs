@@ -159,7 +159,7 @@ internal sealed record CalibrationMapStrip(string Label, double WestXM, double E
 /// <summary>One living tree of the map with every ring the page may draw.</summary>
 internal sealed record CalibrationMapTree(string TreeId, string Label, string AreaId, double XM, double ZM,
     double CrownRadiusM, double DbhCm, bool CropMark, bool HabitatMark, bool PendingFell, bool CropCandidate,
-    bool HabitatCandidate, string? ExtendProposal, string SpeciesId = Phase2Species.SitkaId);
+    bool HabitatCandidate, string? ExtendProposal, string SpeciesId = Phase2Species.SitkaId, string SpeciesName = "Sitka spruce");
 
 /// <summary>The current state of the workbench stand for the page.</summary>
 internal sealed record CalibrationSnapshot(
