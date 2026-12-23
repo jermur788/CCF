@@ -232,9 +232,7 @@ internal sealed class RackWalkHud : IRackHudView
         sightKeys.text = (s.Marking ? "Left   Spray    Right   Clear    U / Backspace   Undo    ·    " : "") +
             "E   Inspect    T   Tablet    Tab   Cursor    R   HUD    Esc   " + RackCoach.ReturnLabel;
         rack.text = $"Rack {s.Occupied + 1}";
-        objective.text = !s.Marking ? "Read only   ·   Check the Work Plan on the Woodland Map" :
-            s.Complete ? "Draft ready   ·   Esc → " + RackCoach.ReturnLabel :
-            s.Replicate ? "Finish the second half   ·   Draft only" : "Mark trees   ·   Draft only";
+        objective.text = ObjectiveLine(s.Marking, s.Complete, s.Step, s.Replicate);
         draft.text = s.Marking ? $"DRAFT WORK PLAN     Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
             s.ReadOnlyReason ?? "E   Inspect   ·   T   Tablet";
         species.text = s.Species;
@@ -278,6 +276,12 @@ internal sealed class RackWalkHud : IRackHudView
         noteKey = key;
         Notes(s);
     }
+
+    // The top bar's line.
+    internal static string ObjectiveLine(bool marking, bool complete, RackStep step, bool replicate) =>
+        !marking ? "Read only   ·   Check the Work Plan on the Woodland Map" :
+            complete ? "Draft ready   ·   Esc → " + RackCoach.ReturnLabel :
+            replicate ? "Finish the second half   ·   Draft only" : "Mark trees   ·   Draft only";
 
     void Guide(in RackHudState s)
     {

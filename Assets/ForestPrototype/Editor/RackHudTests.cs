@@ -190,6 +190,48 @@ public sealed class RackHudTests
         Assert.That(RackTablet.VisibleMaps(new[] { maps[0], maps[3] }, 0, false), Is.EqualTo(new[] { maps[0] }));
     }
 
+    // The tablet is a sequence, never "tablet or return": the top bar offers the way back only at
+    // Review, after the tablet check, and before that agrees with the guide card. Both guided walks.
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TheTopBarOffersTheReturnOnlyAfterTheTabletCheck(bool secondHalf)
+    {
+        foreach (var step in new[] { RackStep.HalfHabitat, RackStep.Tablet, RackStep.TabletInspect, RackStep.Review })
+        {
+            // The marks are complete on the Woodland Map at all four steps.
+            string line = RackWalkHud.ObjectiveLine(true, true, step, secondHalf);
+            if (step == RackStep.Review)
+                Assert.That(line, Does.Contain("Esc").And.Contain(RackCoach.ReturnLabel), $"{step}");
+            else
+                Assert.That(line, Does.Not.Contain("Esc").And.Not.Contain("Return"), $"{step}: {line}");
+        }
+        Assert.That(RackWalkHud.ObjectiveLine(true, true, RackStep.Tablet, secondHalf), Does.Contain("T"));
+        Assert.That(RackWalkHud.ObjectiveLine(true, true, RackStep.Tablet, secondHalf), Does.Contain("Field Tablet"));
+        Assert.That(RackWalkHud.ObjectiveLine(true, true, RackStep.TabletInspect, secondHalf), Does.Contain("tablet"));
+        Assert.That(RackWalkHud.ObjectiveLine(true, true, RackStep.HalfHabitat, secondHalf), Does.Contain("Habitat Tree"));
+        // Unfinished marking steps never say the draft is ready, whatever the server's flag.
+        foreach (var step in new[] { RackStep.Crop, RackStep.HalfCrop, RackStep.HalfRival, RackStep.HalfFix })
+            Assert.That(RackWalkHud.ObjectiveLine(true, true, step, secondHalf), Does.Not.Contain("Return").And.Not.Contain("ready"), $"{step}");
+    }
+
+    [Test]
+    public void AWalkAfterTheStepHasPassedIsFreeMarking()
+    {
+        // The Woodland Map sends the replicate stage without an objective once the step has passed.
+        var later = RackStand.GuideTargets(true, true, null);
+        Assert.That(later, Is.Null);
+        Assert.That(new RackTutorial().Step(true, new RackCounts(8, 2, 8), later, false), Is.EqualTo(RackStep.Free));
+        var guide = RackCoach.Build(RackStep.Free, new RackCounts(8, 2, 8), later, null, true, _ => _, _ => "", default);
+        Assert.That(guide.Title, Is.EqualTo("Mark as you choose"));
+        Assert.That(guide.HasSection, Is.False);
+        Assert.That(RackWalkHud.ObjectiveLine(true, false, RackStep.Free, true), Does.Not.Contain("second half"));
+        // Real second-half walks and the opening walk keep their targets.
+        Assert.That(RackStand.GuideTargets(true, true, new RackCounts(4, 0, 4)), Is.EqualTo(new RackCounts(4, 0, 4)));
+        Assert.That(RackStand.GuideTargets(true, false, new RackCounts(1, 1, 1)), Is.EqualTo(new RackCounts(1, 1, 1)));
+        Assert.That(RackStand.GuideTargets(true, false, null), Is.EqualTo(new RackCounts(1, 1, 2)), "a pocket walk without an objective keeps the old counts");
+        Assert.That(RackStand.GuideTargets(false, true, new RackCounts(4, 0, 4)), Is.Null, "no teaching, no targets");
+    }
+
     [Test]
     public void TheMapOpensOnTheOccupiedRackWithTheWiderViewOneStepAway()
     {

@@ -596,6 +596,10 @@ internal sealed class RackStand
     public void SuspendInput() => lockedLastFrame = false;
 
     public bool Teaching => session.Teaching;
+
+    // The counts the guide teaches towards, or null for free marking.
+    internal static RackCounts? GuideTargets(bool teaching, bool replicate, RackCounts? objective) =>
+        !teaching ? null : objective ?? new RackCounts(1, 1, 2);
     public bool Inspecting => inspection != null;
 
     // Esc closes an open inspection or note first. Returns true when it did.
@@ -657,7 +661,7 @@ internal sealed class RackStand
         if (session.ObserveOnly)
             tutorial.Observe(Vector3.ProjectOnPlane(pos - startPosition, Vector3.up).sqrMagnitude > .04f,
                 Vector3.Angle(forward, startDirection) > 2f, inspect && inspection != null && locked);
-        RackCounts? targets = !session.Teaching ? null : session.Targets ?? new RackCounts(1, 1, 2);
+        RackCounts? targets = GuideTargets(session.Teaching, session.Replicate, session.Targets);
         var report = HalfMode ? HalfReport() : null;
         var progress = session.Progress;
         bool marksDone = report?.Complete ?? (targets is RackCounts goal && progress.Crop >= goal.Crop &&
