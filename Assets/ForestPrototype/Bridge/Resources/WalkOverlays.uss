@@ -143,13 +143,14 @@
     -unity-font-style: bold; -unity-text-align: middle-center; padding: 0;
     border-width: 2px; border-color: #120d0b;
 }
-.tablet-card { flex-direction: row; align-items: center; padding: 4px 10px; margin: 4px 6px 0; background-color: #19382e; min-height: 74px; }
-.tablet-card-name { width: 250px; flex-shrink: 0; margin-right: 10px; }
+.tablet-card { flex-direction: row; align-items: center; padding: 3px 10px; margin: 4px 6px 0; background-color: #19382e; min-height: 58px; }
+.tablet-back { margin-left: 8px; flex-shrink: 0; }
+.portrait .tablet-back { position: absolute; right: 8px; bottom: 6px; }
+.tablet-head-draft { font-size: 20px; color: #fff5dc; }
+.tablet-card-name { width: 230px; flex-shrink: 0; margin-right: 10px; }
 .portrait .tablet-card { flex-direction: column; align-items: stretch; min-height: 116px; }
 .portrait .tablet-card-name { width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; margin-right: 0; }
 .portrait .tablet-card-name > * { margin-right: 10px; }
-.tablet-card-name .tablet-action { align-self: flex-start; margin-top: 2px; }
-.portrait .tablet-card-name .tablet-action { margin-top: 0; }
 .tablet-small-accent { font-size: 19px; }
 .tablet-facts { white-space: normal; font-size: 23px; flex-shrink: 1; flex-grow: 1; }
 .tablet-page { flex-grow: 1; padding: 10px 16px; }

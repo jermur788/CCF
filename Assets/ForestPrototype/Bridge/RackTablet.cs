@@ -73,7 +73,7 @@ internal sealed class RackTablet
     bool showPlan;
     int page;
     const int PageSize = 5;
-    readonly Label scope, coverage, selection, facts, badge, back, draft, zoomOut, zoomIn;
+    readonly Label scope, coverage, selection, facts, badge, back, draft, headDraft, zoomOut, zoomIn;
     readonly Label[] rankBadges = new Label[5];
     RackHudState state;
     RackMapSummary[] visible;
@@ -104,6 +104,8 @@ internal sealed class RackTablet
         var header = Row(root, "tablet-head");
         inspectTab = UiKit.Add(header, "Inspect", "tablet-action");
         planTab = UiKit.Add(header, "Work Plan", "tablet-action");
+        // Held sideways, the draft counts share the header row and leave the height to the map.
+        headDraft = UiKit.Add(header, "", "tablet-head-draft");
         UiKit.Add(header, "READ ONLY", "tablet-accent");
         content = Row(root, "tablet-content");
         var map = UiKit.Box("tablet-map");
@@ -138,8 +140,8 @@ internal sealed class RackTablet
         card.Add(name);
         selection = UiKit.Add(name, "", "tablet-accent", "tablet-small-accent");
         facts = UiKit.Add(name, "", "title", "tablet-title");
-        back = UiKit.Add(name, "Return to aim", "tablet-action", "tablet-small");
         badge = UiKit.Add(card, "", "tablet-facts");
+        back = UiKit.Add(card, "Return to aim", "tablet-action", "tablet-small", "tablet-back");
         plan = UiKit.Box("tablet-page");
         root.Add(plan);
         UiKit.Add(plan, "Staged marks", "title", "tablet-title");
@@ -188,7 +190,7 @@ internal sealed class RackTablet
         scope != TabletScope.Rack ? TabletScope.Rack : complete ? TabletScope.Plantation : TabletScope.Neighbours;
 
     // The first view of a set of racks. A single rack fills the map across its narrow side, up to
-    // twice the whole-rack zoom, centred on the player; − or the wider view show all of it. Wider
+    // four times the whole-rack zoom, centred on the player; − or the wider view show all of it. Wider
     // views start whole.
     internal static RackTabletView Opening(TabletScope scope, Rect area, Rect bounds, Vector2 player)
     {
@@ -199,7 +201,7 @@ internal sealed class RackTablet
         return new RackTabletView(zoom, player).Clamped(bounds);
     }
 
-    internal const float OpeningZoomLimit = 2;
+    internal const float OpeningZoomLimit = 4;
 
     // A drag of `moved` panel units carries the map with it: what was under the pointer stays under it.
     internal static RackTabletView Dragged(RackTabletView view, Vector2 moved, Rect area, Rect bounds)
@@ -286,6 +288,10 @@ internal sealed class RackTablet
             + $"  ·  ×{view.Zoom:0.0}";
         var d = state.Draft;
         draft.text = $"Draft Work Plan · Rack {state.Occupied + 1}   ·   Crop {d.Crop}   ·   Habitat {d.Habitat}   ·   Fell {d.Fell}";
+        headDraft.text = $"Draft  Crop {d.Crop} · Habitat {d.Habitat} · Fell {d.Fell}";
+        bool upright = state.Hold == TabletHold.Portrait;
+        draft.style.display = upright ? DisplayStyle.Flex : DisplayStyle.None;
+        headDraft.style.display = upright ? DisplayStyle.None : DisplayStyle.Flex;
         content.style.display = showPlan ? DisplayStyle.None : DisplayStyle.Flex;
         plan.style.display = showPlan ? DisplayStyle.Flex : DisplayStyle.None;
         inspectTab.EnableInClassList("tablet-selected", !showPlan);
@@ -470,7 +476,7 @@ internal sealed class RackTablet
         badge.text = state.Name == null ? "Point at a tree on the map." :
             state.Name + "   ·   " + (state.Badge ?? "No mark") + "\n" + state.Details;
         if (state.Expanded && state.Hold != TabletHold.Portrait && state.Name != null)
-            badge.text += "\n" + state.Form;
+            badge.text += "   ·   " + state.Form;
     }
 
     string Nearest(Vector2 local, Rect area)

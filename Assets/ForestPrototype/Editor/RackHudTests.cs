@@ -222,7 +222,7 @@ public sealed class RackHudTests
         // Near an end of the rack the frame stays on the rack.
         var end = RackTablet.Opening(TabletScope.Rack, portrait, rack, new UnityEngine.Vector2(10, 39.5f));
         Assert.That(end.Centre.y + rack.height / 2 / end.Zoom, Is.EqualTo(rack.yMax).Within(.01f));
-        // A wide landscape map zooms at most twice; the wider views show everything.
+        // A wide landscape map zooms in no further than the limit; the wider views show everything.
         var landscape = new UnityEngine.Rect(0, 0, 784, 330);
         Assert.That(RackTablet.Opening(TabletScope.Rack, landscape, rack, player).Zoom, Is.EqualTo(RackTablet.OpeningZoomLimit));
         Assert.That(RackTablet.Opening(TabletScope.Plantation, portrait, rack, player).Zoom, Is.EqualTo(RackTabletView.MinZoom));
