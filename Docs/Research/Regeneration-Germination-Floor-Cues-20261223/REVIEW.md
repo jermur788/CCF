@@ -1,5 +1,59 @@
 RESEARCH DECISION: NEEDS REVISION
 
+# Delta review
+
+Reviewed `61a8e55eddc8f14ccc00448320708250b643375d` against `55125a48620c62483a7b434173722ac55f69fc42`. The revised report answers the closed-litter Sitka question honestly. Two issues still affect the teaching advice. One Irish trial is counted twice, and some observations are still presented as evidence for a stage or light level the study did not measure.
+
+## Blocking findings
+
+### D1 · New · One Wicklow trial counted twice
+
+**REPORT §3.5, line 173** — “a second Irish trial lost Sitka and birch as the canopy closed (I5)”.
+
+The [Teagasc account, I5](https://teagasc.ie/news--events/daily/continuous-cover-forestry-management-an-alternative-approach/) links **CONTINUCOVER** directly to [the COFORD report, I9](https://www.coford.ie/media/coford/content/publications/projectreports/CCF.pdf). Both describe the same six-species underplanting in a roughly 40-year-old Sitka stand. I9 identifies the Ballinagappoge experiment on pp. 1–3, shows canopy reclosure in Table 3 and reports mortality on pp. 14–15. Counting this twice gives the impression of independent replication. Djouce (I10) is a separate sowing trial with a first-autumn count only.
+
+**Correction.** Replace the clause with “In that same Wicklow trial, many planted Sitka and birch died within two growing seasons. Teagasc links those losses to rapid canopy closure (I5, I9).” Cross-reference I5 and I9 in the register. Keep I9’s other possible causes.
+
+### R4 · Carried forward · The low-light claim for birch lacks support in the cited tests
+
+**REPORT §§1, 3.2–3.4 and 6, lines 17, 111–120, 130–146 and 326** — “Pine, birch and alder can start in low light in some tests”, “germination and emergence only” and “How long seedlings last on a dark floor”.
+
+[B19](https://academic.oup.com/jxb/article-abstract/10/1/134/435309) says intact unchilled birch seed required light. [C10](https://doi.org/10.2307/2258992) reports establishment of two birches together, without light values in the abstract. Neither establishes the report’s positive claim about downy birch in a low-light test. I10 counted survivors in September. Placing that count beside germination experiments obscures early losses. I9’s natural Sitka, C9’s birch and the C10/C12 age observations still appear under dark-floor headings despite unknown light.
+
+**Correction.** Keep pine and alder in the low-light summary. For birch say that unchilled seed required light and the response after an Irish winter is **UNVERIFIED**. Alternatively cite [Nitsch 1956, p. 123](https://ipps.org/wp-content/uploads/2025/05/I.P.P.S._Vol_6_1956.pdf#page=106) as `BROADER TRANSFER`, secondary evidence for dark germination after experimental prechilling. In §3.2 distinguish direct germination tests, observed emergence and later presence. Put observations without measured light beside the tables and mark those dark-floor cells as gaps.
+
+## First-review findings at the revised commit
+
+| ID | Status | Basis |
+|---|---|---|
+| R1 | RESOLVED | §§3.5, 5.3 identify a gap for natural Sitka on closed litter below 5% light, mark years 1–3 counts **UNVERIFIED** and separate C2, C17, I9 and I10. D1 concerns the new description of I5. |
+| R2 | RESOLVED | §§2.1–2.2 separate supply, established entry, growth, losses and promotion. Oak’s multiplier, the 20 cm example at index 0.30 and the hypotheses are sound. |
+| R3 | RESOLVED | §2.3 gets the shared block credit, neighbouring bands, alder’s centre patch and the cover windows right. From zero, pine and birch pass the cover test for two updates at minimum light and one at full light. Alder reaches 0.1428 immediately. |
+| R4 | PARTLY RESOLVED | §§3.2–3.4 and C2, C12, B3, B5, B8 now distinguish the replanted pine, alder establishment, separate beech samples and older saplings. The remaining evidence problem is above. |
+| R5 | RESOLVED | §§4–5 describe overlapping views, require records for damage and repeat observations for growth, and label the new handoff as calibration. |
+| R6 | PARTLY RESOLVED | §3.6 and I3, C3, C5, C14 correct the claims about vegetation over peat, moss structure, litter quantity and fire. The table shows both effects of bramble. Some surface and stage labels still need tightening, as noted below. |
+| N1 | RESOLVED | I1’s Table 4 counts and missed fifth year check out. C16 correctly credits the reviewer’s abstract access. |
+| N2 | RESOLVED | §§2.4, 4.2–4.3 cover decorative placement, the leader comparison, the spruce fallback and a six-species walking check. All three additional species assets exist. Their GUIDs have no tracked scene or prefab references at the walk commit. |
+
+## Non-blocking notes
+
+- **R6, §3.6.** “Needle litter” includes I3 and C10, which leave litter type unspecified, and I10, which describes unraked humus. Group these under unspecified litter or humus. [B15, experiment 2](https://iforest.sisef.org/contents/?id=ifor4842-019) used a soil and cultivation substrate mixture. Call it open pot substrate. “E, S” for beech should say establishment and survival associated with litter cover (B4). C8 gives general guidance on deep litter. Mark the untagged ground-cover statements as guidance, association, damage or survival as appropriate.
+- **Register C4.** “Table 3 does not print a unit” is a text extraction error. The [printed table on p. 16](https://cdn.forestresearch.gov.uk/1991/03/fcop031.pdf#page=21) says “Survival %”. Remove the caveat. The report’s 18% and 32% and both 18 cm means are correct.
+- **§§2.1–2.3.** Use “seed factor” for “seed supply” in the 0.01 test. Both cited methods transform raw seed rain first. Say the accumulator cannot promote *while below threshold*. Merging can bring it across (`Phase2Annual.cs:325–345`).
+- **§5.2.** For pine, birch and alder, “existing entry rules” leaves the seed year ambiguous. If a flush starts in a good year, test seed supply once and carry that year’s result forward. Testing again next year would exclude every such flush. Good years are 3–5 years apart (`ScotsPineRegeneration.cs:56–62,72–88`, `BirchAlderRegeneration.cs:90–101,131–143`). This is a risk for a future design. No implementation was tested.
+
+## Verification and limits
+
+Recalculated the means from the archived text of [Farrelly et al., I10, Table 3](https://web.archive.org/web/20231129212254id_/https://journal.societyofirishforesters.ie/index.php/forestry/article/download/9943/9033/#page=25). Across sowing rates, unraked means were about 2.56 and 2.58 million seedlings/ha at 150 and 300 stems/ha. At 300 the raked mean was 6.875 million, about 2.66 times the unraked mean. The “shelterwood mean” row tracks the raked columns. At 150, the extracted 2.725 differs slightly from the calculated 2.733 million. Say “approximately matches” in I10. The direction of the effect in the report is sound.
+
+Read both revised files with `git show`. Checked the eight added references, including all six new DOI records against Crossref, and rechecked changed claims against the cited passages or abstracts. No invented citation found. For the new sources I read I9 and I10 in the linked archives, B15, B17 and B18 in full-text copies, and C18, B16 and B19 at abstract level. C16 full text and unmeasured field conditions remain **UNVERIFIED**.
+
+Rechecked changed code claims at `55a61357de7bd63add51874b00c3d2accccf1790` and walk sources at `c92d4619cc5d70769de49220ea6c6c08a1960049`. The later integration tip `824805ff75c5b3596425d32d7a94bce9d05b01fd` leaves the audited regeneration and bridge rules unchanged. No Unity, browser, server or simulation ran. Walking readability remains **UNVERIFIED**. `git diff --name-status` from the engine base to the revised SHA lists only the two research documents as additions. Privacy checks passed. Only `REVIEW.md` changed on this branch. Its local copies of the research documents remain at the earlier revision.
+
+# First review (superseded)
+
+> **Superseded decision** — RESEARCH DECISION: NEEDS REVISION
+
 The evidence supports the central lesson. A carpet of seedlings can disappear before any tree grows through. The report goes too far when it predicts the year of loss, diagnoses the cause from a silhouette, or treats a height threshold as a guaranteed new tree. These affect what the player would learn.
 
 ## R1 · Blocking · The three-year Sitka story exceeds the evidence
