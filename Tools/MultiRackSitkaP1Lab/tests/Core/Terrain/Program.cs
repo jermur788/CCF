@@ -7,6 +7,7 @@ GeneratorTests.Register();
 AsciiReaderTests.Register();
 DtoTests.Register();
 ContourTests.Register();
+DisplayTests.Register();
 SnapshotTests.Register();
 HygieneTests.Register();
 HygieneTests.RegisterPublishedCollections();

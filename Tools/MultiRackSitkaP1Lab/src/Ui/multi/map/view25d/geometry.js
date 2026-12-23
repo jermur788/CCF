@@ -32,6 +32,7 @@ import { DEFAULT_ELEVATION_M, elevationOf } from '../contract.js';
 import { competitorBadgeRecords, createCompetitorBadgeLayer, createCompetitorBadgeMaterial } from './competitor-badges.js';
 import { OPEN_OAK_MAX_CROWN_STRETCH, TREE_LOD, createTreeManifest, isDroppedTier, treeModelKey, treeTransforms } from './tree-manifest.js';
 import { createStandOverlays } from './overlays/registry.js';
+import { buildTerrainContourLayer, createTerrainGridSampler, terrainOfFrame } from './terrain.js';
 import { PATHS_ROAD_SKIN_INSET_M, buildPathsRoadLayer, createPathsRoadAssets, loadPathsRoadPack, derivePathsRoadLayout, pathsRoadDrawnRects, pathsRoadLayoutSummary, pathsRoadSkinBreaks, pathsRoadSkinHoles, pointInRect, stripPieceRect, stripPiecesAfterRoad } from './paths-road.js';
 
 export { OPEN_OAK_MAX_CROWN_STRETCH };
@@ -5199,6 +5200,48 @@ function pushPolygonTriangles(positions, vertices, sampleY) {
   }
 }
 
+// Custom woodland terrain: each ground cell is split this many times per side, so the drawn floor (straight triangle edges)
+// stays within about a millimetre of the engine's curved ground; the stem-base diagnostic below measures the result.
+export const TERRAIN_GROUND_SUBDIVISIONS = 4;
+
+// pushPolygonTriangles with every fan triangle split into n x n smaller triangles, each corner at the sampled height.
+function pushPolygonTrianglesSubdivided(positions, vertices, sampleY, n) {
+  if (!Array.isArray(vertices) || vertices.length < 3) return;
+  const v0 = vertices[0];
+  for (let i = 1; i < vertices.length - 1; i++) {
+    const a = v0, b = vertices[i], c = vertices[i + 1];
+    const crossY = (b.xm - a.xm) * (sceneZFromWorldZ(c.zm) - sceneZFromWorldZ(a.zm)) - (sceneZFromWorldZ(b.zm) - sceneZFromWorldZ(a.zm)) * (c.xm - a.xm);
+    // Point at barycentric grid step (j, k): a + (b - a) * j / n + (c - a) * k / n.
+    const at = (j, k) => {
+      const x = a.xm + ((b.xm - a.xm) * j) / n + ((c.xm - a.xm) * k) / n;
+      const z = a.zm + ((b.zm - a.zm) * j) / n + ((c.zm - a.zm) * k) / n;
+      return [x, sampleY(x, z), sceneZFromWorldZ(z)];
+    };
+    const tri = (p, q, r) => {
+      if (crossY <= 0) positions.push(...p, ...q, ...r);
+      else positions.push(...p, ...r, ...q);
+    };
+    for (let j = 0; j < n; j++) {
+      for (let k = 0; k < n - j; k++) {
+        tri(at(j, k), at(j + 1, k), at(j, k + 1));
+        if (k < n - j - 1) tri(at(j + 1, k), at(j + 1, k + 1), at(j, k + 1));
+      }
+    }
+  }
+}
+
+// World-space bounds of an engine polygon ({ xm, zm } vertices), or null.
+function polygonBoundsXZ(polygon) {
+  if (!Array.isArray(polygon) || polygon.length === 0) return null;
+  let minXM = Infinity, maxXM = -Infinity, minZM = Infinity, maxZM = -Infinity;
+  for (const v of polygon) {
+    if (!v || !Number.isFinite(v.xm) || !Number.isFinite(v.zm)) continue;
+    minXM = Math.min(minXM, v.xm); maxXM = Math.max(maxXM, v.xm);
+    minZM = Math.min(minZM, v.zm); maxZM = Math.max(maxZM, v.zm);
+  }
+  return Number.isFinite(minXM) ? { minXM, maxXM, minZM, maxZM } : null;
+}
+
 // Height query over a drawn, non-indexed triangle list in scene coordinates (the positions pushPolygonTriangles builds): the
 // barycentric interpolation of the triangle containing world (x, zM) in plan, from the same vertex positions the GPU draws.
 // Returns null off every triangle. Triangles are bucketed on a cellM grid so a query only tests the few that can contain it.
@@ -6686,6 +6729,8 @@ export function buildStandScene(frame, primitives) {
   const plantedPickStems = [];
   const areaBounds = new Map();
   const areaSamplers = new Map();
+  // Custom woodland terrain from the engine (null on flat ground: everything below then runs exactly as before).
+  const terrain = terrainOfFrame(frame);
 
   const areas = frame && Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0
     ? frame.visibleAreas
@@ -6811,20 +6856,26 @@ export function buildStandScene(frame, primitives) {
 
   // 1. Shared ground surfaces & rack dividers (1:1 right-handed xM->+X, elevationM->+Y, zM->-Z).
   for (const area of areas) {
-    const sampler = createAreaElevationSampler(area);
+    // Custom woodland terrain: the engine grid (display interpolation of the engine's own nodes); otherwise the rack's cells.
+    const sampler = terrain ? createTerrainGridSampler(terrain, polygonBoundsXZ(area.polygon)) : createAreaElevationSampler(area);
     areaSamplers.set(area.areaId, sampler);
 
     const positions = [];
     const cells = Array.isArray(area.groundElevations) ? area.groundElevations : [];
     let builtFromCells = false;
+    // On terrain each cell is drawn finer (TERRAIN_GROUND_SUBDIVISIONS per side) so the drawn floor follows the engine's
+    // curved ground closely under every trunk; flat and synthetic-slope racks keep the one-fan-per-cell floor.
+    const pushGround = terrain
+      ? (vertices) => pushPolygonTrianglesSubdivided(positions, vertices, sampler.sampleY, TERRAIN_GROUND_SUBDIVISIONS)
+      : (vertices) => pushPolygonTriangles(positions, vertices, sampler.sampleY);
     for (const cell of cells) {
       if (cell && Array.isArray(cell.polygon) && cell.polygon.length >= 3) {
-        pushPolygonTriangles(positions, cell.polygon, sampler.sampleY);
+        pushGround(cell.polygon);
         builtFromCells = true;
       }
     }
     if (!builtFromCells && Array.isArray(area.polygon) && area.polygon.length >= 3) {
-      pushPolygonTriangles(positions, area.polygon, sampler.sampleY);
+      pushGround(area.polygon);
     }
 
     let aMinX = Infinity, aMaxX = -Infinity, eMinZ = Infinity, eMaxZ = -Infinity;
@@ -7328,6 +7379,11 @@ export function buildStandScene(frame, primitives) {
     const aid = area.areaId;
     const sampler = areaSamplers.get(aid);
     const slopeQuat = new Quaternion().setFromUnitVectors(UP, sampler ? sampler.normal : UP);
+    // On terrain the ground tilts from place to place: grounded props and marks follow the local engine slope; elsewhere the
+    // rack's one fitted plane (slopeQuat / areaShears) as before.
+    const slopeQuatAt = sampler && sampler.normalAt
+      ? (x, zM) => new Quaternion().setFromUnitVectors(UP, sampler.normalAt(x, zM))
+      : () => slopeQuat;
     // Display height for grounded workshop props (brash, saplings, seedlings, shelters, undergrowth): the drawn relief
     // skin where this rack has one, otherwise the engine ground.
     const displayHeightAt = areaHeightAt.get(aid) || ((x, zM) => (sampler ? sampler.sampleY(x, zM) : DEFAULT_ELEVATION_M));
@@ -7416,7 +7472,7 @@ export function buildStandScene(frame, primitives) {
             if (b) {
               const by = displayHeightAt(b.xM, b.zM);
               assetPos.set(b.xM, by, sceneZFromWorldZ(b.zM));
-              assetQuat.copy(slopeQuat).multiply(new Quaternion().setFromAxisAngle(UP, b.yaw));
+              assetQuat.copy(slopeQuatAt(b.xM, b.zM)).multiply(new Quaternion().setFromAxisAngle(UP, b.yaw));
               assetScale.setScalar(b.scale);
               wsBrash.push({ modelKey: b.modelKey, matrix: assetMatrix.compose(assetPos, assetQuat, assetScale).clone(), shade: 1 });
               workshop.deadwood.brash[b.modelKey] += 1;
@@ -7444,7 +7500,7 @@ export function buildStandScene(frame, primitives) {
         }
         deadwoodPositions.stumps.push({ id: item.treeId, areaId: aid, xM: world.xM, zM: world.zM, elevationM: groundY });
         if (wsGroup || !deadwoodHidden(item.speciesId)) {
-          contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.5, stumpDia * 1.4), quat: slopeQuat });
+          contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.5, stumpDia * 1.4), quat: slopeQuatAt(world.xM, world.zM) });
         }
         if (!wsGroup) workshop.deadwood.stumpFallback += 1;
       } else if (item.status === 'NaturalDead') {
@@ -7467,7 +7523,7 @@ export function buildStandScene(frame, primitives) {
             xM: world.xM, zM: world.zM, groundY, dbhCm, heightM, decayStageIndex: item.decayStageIndex, shade: round4(ASSET_DECAY_SHADE[stage]),
             scale: sc.map(round4), topY: round4(groundY + heightM) });
           deadwoodPositions.snags.push({ id: item.treeId, areaId: aid, xM: world.xM, zM: world.zM, elevationM: groundY });
-          contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.8, dbhM * 3.3), quat: slopeQuat });
+          contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.8, dbhM * 3.3), quat: slopeQuatAt(world.xM, world.zM) });
           maxTreeTopY = Math.max(maxTreeTopY, groundY + heightM);
         } else if (item.standsAsSnag && usesDeadwoodAsset(item.speciesId, 'snag')) {
           // Snag asset: authoritative DBH (existing 0.12 m presentation minimum) at the asset's 1.3 m DBH ring, existing
@@ -7482,7 +7538,7 @@ export function buildStandScene(frame, primitives) {
           assetScale.set(sXZ, snagH / ref.heightM, sXZ);
           assetSnags.push({ speciesId: canonicalSpeciesId(item.speciesId), matrix: assetMatrix.compose(assetPos, assetQuat, assetScale).clone(), shade: ASSET_DECAY_SHADE[stage] * dimFactor, pick });
           deadwoodPositions.snags.push({ id: item.treeId, areaId: aid, xM: world.xM, zM: world.zM, elevationM: groundY });
-          contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.8, snagD * 3.3), quat: slopeQuat });
+          contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.8, snagD * 3.3), quat: slopeQuatAt(world.xM, world.zM) });
           maxTreeTopY = Math.max(maxTreeTopY, groundY + snagH);
         } else if (item.standsAsSnag && deadwoodHidden(item.speciesId)) {
           // Its V2 deadwood textures are still decoding: invisible pick proxy at the procedural snag size (no flash).
@@ -7525,7 +7581,7 @@ export function buildStandScene(frame, primitives) {
               colorHex: SNAG_DECAY_HEX[stage],
             });
           }
-          contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.8, snagD * 3), quat: slopeQuat });
+          contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.8, snagD * 3), quat: slopeQuatAt(world.xM, world.zM) });
           maxTreeTopY = Math.max(maxTreeTopY, groundY + snagH);
         }
       } else {
@@ -7737,7 +7793,7 @@ export function buildStandScene(frame, primitives) {
         }
         // A hidden (assets pending) pine draws nothing, so it casts no contact shadow and occludes no overlay symbol.
         if (!hiddenTree) {
-          contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.9, drawnCrownRadiusM * 1.05), quat: slopeQuat });
+          contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.9, drawnCrownRadiusM * 1.05), quat: slopeQuatAt(world.xM, world.zM) });
           occluders.push({ key: aid + '\u0000' + item.treeId, x: world.xM, z: sceneZ, r: drawnCrownRadiusM * 0.8,
             y0: groundY + crownBaseM, y1: groundY + crownBaseM + 0.8 * (heightM - crownBaseM) });
         }
@@ -7909,7 +7965,7 @@ export function buildStandScene(frame, primitives) {
         const sc = workshopLogScale(ref, lengthM, diameterM);
         const sceneZLog = sceneZFromWorldZ(world.zM);
         assetPos.set(world.xM, groundY, sceneZLog);
-        assetQuat.copy(slopeQuat).multiply(new Quaternion().setFromAxisAngle(UP, yaw));
+        assetQuat.copy(slopeQuatAt(world.xM, world.zM)).multiply(new Quaternion().setFromAxisAngle(UP, yaw));
         assetScale.fromArray(sc);
         wsLogs.push({ modelKey: wsLogKey, matrix: assetMatrix.compose(assetPos, assetQuat, assetScale).clone(), shade: 1 });
         workshop.deadwood.logs[wsLogKey === 'fallen-log-early' ? 'early' : 'weathered'] += 1;
@@ -7927,7 +7983,7 @@ export function buildStandScene(frame, primitives) {
         const ref = assetApi.deadwoodFor(canonicalSpeciesId(log.speciesId), 'fallen-log').reference;
         const sceneZLog = sceneZFromWorldZ(world.zM);
         assetPos.set(world.xM, groundY + logRadius * 0.92, sceneZLog);
-        assetQuat.copy(slopeQuat).multiply(new Quaternion().setFromAxisAngle(UP, yaw));
+        assetQuat.copy(slopeQuatAt(world.xM, world.zM)).multiply(new Quaternion().setFromAxisAngle(UP, yaw));
         assetScale.set(logLength / ref.lengthM, logRadius / ref.buttRadiusM, logRadius / ref.buttRadiusM);
         assetLogs.push({
           speciesId: canonicalSpeciesId(log.speciesId),
@@ -7952,14 +8008,14 @@ export function buildStandScene(frame, primitives) {
         r: logRadius,
         len: logLength,
         yaw,
-        slopeQuat,
+        slopeQuat: slopeQuatAt(world.xM, world.zM),
         colorHex: LOG_DECAY_HEX[stage],
       };
       logs.push(rec);
       deadwoodPositions.logs.push({ id: log.deadwoodId || null, areaId: aid, xM: world.xM, zM: world.zM, elevationM: groundY, lengthM: logLength, radiusM: logRadius, yawRad: yaw });
 
       const lh = visualHash(log.deadwoodId !== undefined && log.deadwoodId !== null ? log.deadwoodId : `${aid}:${world.xM}:${world.zM}`);
-      const logQuat = new Quaternion().copy(slopeQuat).multiply(new Quaternion().setFromAxisAngle(UP, yaw));
+      const logQuat = new Quaternion().copy(slopeQuatAt(world.xM, world.zM)).multiply(new Quaternion().setFromAxisAngle(UP, yaw));
       const nStubs = Math.max(0, 3 - Math.floor(stage / 2)) + (lh % 2);
       for (let k = 0; k < nStubs; k++) {
         const f = 0.15 + 0.6 * hashUnit(lh, k, 1, 19); // along the log from the butt (-X) toward the tip (+X)
@@ -7982,6 +8038,8 @@ export function buildStandScene(frame, primitives) {
 
     const sampleY = sampler ? sampler.sampleY : () => DEFAULT_ELEVATION_M;
     const shear = areaShears.get(aid);
+    // Ground marks follow the local engine slope on terrain; the rack's fitted plane elsewhere.
+    const shearAt = sampler && sampler.normalAt ? (x, zM) => groundShearOf({ normal: sampler.normalAt(x, zM) }) : () => shear;
     const juvenilePoints = [];
 
     // Planted saplings (small proportional markers on the ground surface).
@@ -8034,7 +8092,7 @@ export function buildStandScene(frame, primitives) {
       mg.planted += 1;
       if (pj.isSelected) {
         // MG-04 brackets also frame a selected planted sapling.
-        brackets.push({ x: world.xM, y: groundY + 0.12, z: sceneZFromWorldZ(world.zM), r: 0.75, shear });
+        brackets.push({ x: world.xM, y: groundY + 0.12, z: sceneZFromWorldZ(world.zM), r: 0.75, shear: shearAt(world.xM, world.zM) });
         mg.brackets = { areaId: aid, juvenileId: pj.juvenileId, kind: 'juvenile', xM: world.xM, zM: world.zM, halfSideM: 0.75 };
       }
     }
@@ -8101,7 +8159,7 @@ export function buildStandScene(frame, primitives) {
         if (!effective) {
           // Existing expired-state cues kept: the dark ground X and the screen-facing "X Expired" symbol.
           const xR = Math.max(0.6, coneBase * 2.2);
-          xMarks.push({ x: world.xM, y: groundY + 0.05, z: sz, r: xR, shear });
+          xMarks.push({ x: world.xM, y: groundY + 0.05, z: sz, r: xR, shear: shearAt(world.xM, world.zM) });
           billboards.push({ tile: 'shelter:expired', kind: 'shelter-expired', priority: 60, areaId: aid, treeId: null, shelterId: sh.shelterId,
             anchorKey: aid + '\u0000shelter:' + (sh.shelterId || hv), x: world.xM, y: groundY + 0.15, z: sz, footprintM: xR });
         }
@@ -8129,7 +8187,7 @@ export function buildStandScene(frame, primitives) {
         const stakeWorldZ = world.zM + stakeOut * Math.sin(yaw);
         stakes.push({ x: stakeX, y: sampleY(stakeX, stakeWorldZ), z: sceneZFromWorldZ(stakeWorldZ), r: 0.022, h: SHELTER_TUBE_HEIGHT_M, tilt: 0.35, yaw: yaw + Math.PI / 2 });
         const xR = Math.max(0.6, coneBase * 2.2);
-        xMarks.push({ x: world.xM, y: groundY + 0.05, z: sz, r: xR, shear });
+        xMarks.push({ x: world.xM, y: groundY + 0.05, z: sz, r: xR, shear: shearAt(world.xM, world.zM) });
         billboards.push({ tile: 'shelter:expired', kind: 'shelter-expired', priority: 60, areaId: aid, treeId: null, shelterId: sh.shelterId,
           anchorKey: aid + '\u0000shelter:' + (sh.shelterId || hv), x: world.xM, y: groundY + 0.15, z: sz, footprintM: xR });
       }
@@ -8144,8 +8202,8 @@ export function buildStandScene(frame, primitives) {
       const world = worldXZFromMap(area, p.u, p.v);
       const groundY = sampleY(world.xM, world.zM);
       const sz = sceneZFromWorldZ(world.zM);
-      soilDisks.push({ x: world.xM, y: groundY + 0.045, z: sz, r: p.radiusM, shear });
-      soilRims.push({ x: world.xM, y: groundY + 0.05, z: sz, r: p.radiusM, shear });
+      soilDisks.push({ x: world.xM, y: groundY + 0.045, z: sz, r: p.radiusM, shear: shearAt(world.xM, world.zM) });
+      soilRims.push({ x: world.xM, y: groundY + 0.05, z: sz, r: p.radiusM, shear: shearAt(world.xM, world.zM) });
       mg.spot.patches.push({ areaId: aid, patchId: p.patchId, xM: world.xM, zM: world.zM, radiusM: p.radiusM });
     }
     for (const o of (area.spotOrders || [])) {
@@ -8153,7 +8211,7 @@ export function buildStandScene(frame, primitives) {
       const world = worldXZFromMap(area, o.u, o.v);
       const groundY = sampleY(world.xM, world.zM);
       const r = frame.spotPreviewRadiusM;
-      const rec = { x: world.xM, y: groundY + 0.06, z: sceneZFromWorldZ(world.zM), r, shear };
+      const rec = { x: world.xM, y: groundY + 0.06, z: sceneZFromWorldZ(world.zM), r, shear: shearAt(world.xM, world.zM) };
       if (o.stateTag === 'Approved') solidRings.push({ ...rec, colorHex: MG_COLOURS.approvedBlue });
       else if (o.stateTag === 'Pending') dashedRings.push({ ...rec, colorHex: MG_COLOURS.pendingAmber });
       else continue;
@@ -8254,7 +8312,7 @@ export function buildStandScene(frame, primitives) {
             const dy = displayHeightAt(px, pz);
             const modelKey = 'undergrowth-' + kind + '-01';
             assetPos.set(px, dy, sceneZFromWorldZ(pz));
-            assetQuat.copy(slopeQuat).multiply(new Quaternion().setFromAxisAngle(UP, hashUnit(ch, side, 2, 43) * TWO_PI));
+            assetQuat.copy(slopeQuatAt(px, pz)).multiply(new Quaternion().setFromAxisAngle(UP, hashUnit(ch, side, 2, 43) * TWO_PI));
             assetScale.setScalar(s);
             wsUndergrowth.push({ modelKey, matrix: assetMatrix.compose(assetPos, assetQuat, assetScale).clone(), shade: 1 });
             workshop.regen.undergrowth[kind] += 1;
@@ -8303,7 +8361,8 @@ export function buildStandScene(frame, primitives) {
     const sampler = areaSamplers.get(area.areaId);
     const groundY = sampler ? sampler.sampleY(world.xM, world.zM) : DEFAULT_ELEVATION_M;
     const rec = { x: world.xM, y: groundY + 0.12, z: sceneZFromWorldZ(world.zM), r: frame.spotPreviewRadiusM || 0.564,
-      colorHex: MG_COLOURS.previewBlue, shear: areaShears.get(area.areaId) };
+      colorHex: MG_COLOURS.previewBlue,
+      shear: sampler && sampler.normalAt ? groundShearOf({ normal: sampler.normalAt(world.xM, world.zM) }) : areaShears.get(area.areaId) };
     if (kind === 'spot') {
       dottedRings.push(rec);
       mg.spot.draft = { areaId: area.areaId, xM: world.xM, zM: world.zM, radiusM: rec.r };
@@ -8953,6 +9012,50 @@ export function buildStandScene(frame, primitives) {
   const trackHeightAt = createTriangleHeightQuery(trackTriangles);
   for (const trace of traceBorders) trace(trackHeightAt);
 
+  // Custom woodland terrain contours (engine lines and labels), draped on the finished drawn floor exactly as the rack borders
+  // are: the drawn track / strip triangles first, then the rack's drawn floor, then the engine ground. Display only; the
+  // Contours toggle shows or hides the group without rebuilding anything.
+  let terrainContours = null;
+  const terrainDiag = { present: Boolean(terrain), groundSubdivisions: terrain ? TERRAIN_GROUND_SUBDIVISIONS : 1, stemBaseMaxGapM: 0, stemBaseChecked: 0 };
+  if (terrain) {
+    const areaOf = (x, zM) => areas.find((a) => Array.isArray(a.polygon) && pointInPolygonXZ(x, zM, a.polygon)) || null;
+    const engineAt = (x, zM) => { const smp = areaSamplers.values().next().value; return smp ? smp.sampleY(x, zM) : DEFAULT_ELEVATION_M; };
+    const drapeAt = (x, zM) => {
+      const t = trackHeightAt(x, zM);
+      if (t !== null && t !== undefined) return t;
+      const a = areaOf(x, zM);
+      const floor = a ? areaDrawnSurface.get(a.areaId) : null;
+      const y = floor ? floor(x, zM) : null;
+      return y !== null && y !== undefined ? y : engineAt(x, zM);
+    };
+    // A point is shown when it lies in a shown rack or within 5 cm of one's outline (line ends sit exactly on the boundary).
+    const nearOutline = (polygon, x, zM, tol) => polygon.some((p, i) => {
+      const q = polygon[(i + 1) % polygon.length];
+      const dx = q.xm - p.xm, dz = q.zm - p.zm, len2 = dx * dx + dz * dz;
+      const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - p.xm) * dx + (zM - p.zm) * dz) / len2)) : 0;
+      return Math.hypot(x - (p.xm + dx * t), zM - (p.zm + dz * t)) <= tol;
+    });
+    const keepAt = (x, zM) => areas.some((a) => Array.isArray(a.polygon) && a.polygon.length >= 3 &&
+      (pointInPolygonXZ(x, zM, a.polygon) || nearOutline(a.polygon, x, zM, 0.05)));
+    terrainContours = buildTerrainContourLayer(terrain, drapeAt, { createCanvas: primitives && primitives.badgeCanvasFactory, keepAt });
+    rootGroup.add(terrainContours.group);
+    meshCatalog.push({ name: 'terrain-contours', count: terrainContours.diagnostics.minorLines + terrainContours.diagnostics.majorLines, material: null, role: 'ground' });
+    // Trunk seating: the drawn floor at every stem centre against the engine height the trunk stands on.
+    for (const area of areas) {
+      const floor = areaDrawnSurface.get(area.areaId);
+      if (!floor) continue;
+      for (const item of (area.items || [])) {
+        if (!Number.isFinite(item.xM) || !Number.isFinite(item.zM)) continue;
+        const y = floor(item.xM, item.zM);
+        if (y === null || y === undefined) continue;
+        const engineY = Number.isFinite(item.elevationM) && item.elevationM !== 0 ? item.elevationM : areaSamplers.get(area.areaId).sampleY(item.xM, item.zM);
+        terrainDiag.stemBaseChecked += 1;
+        terrainDiag.stemBaseMaxGapM = Math.max(terrainDiag.stemBaseMaxGapM, Math.abs(y - engineY));
+      }
+    }
+    terrainDiag.stemBaseMaxGapM = Number(terrainDiag.stemBaseMaxGapM.toFixed(4));
+  }
+
   const billboardLayer = createBillboardLayer(billboards, occluders, primitives, rootGroup, meshCatalog, dynamicGeometries);
   // Ranked competitor badges 1-5 above the competing neighbours' crowns (never picked; disposed with this build).
   // primitives.badgeCanvasFactory is an optional canvas source (Node tests); the browser uses document.createElement.
@@ -9115,6 +9218,7 @@ export function buildStandScene(frame, primitives) {
 
   function dispose() {
     overlays.dispose(); // removes the overlays' batches (their materials and geometry are the mount's)
+    if (terrainContours) terrainContours.dispose(); // its own ribbons, materials and label textures
     if (competitorBadges) competitorBadges.dispose(); // its atlas texture and geometry, exactly once (the material is the mount's)
     rootGroup.traverse((obj) => {
       if (obj && obj.isInstancedMesh && typeof obj.dispose === 'function') {
@@ -9151,6 +9255,13 @@ export function buildStandScene(frame, primitives) {
     assetLayer,
     // Sitka floor pack: surface, relief and scatter per rack, and the rack corridor with its drawn strip modules (read-only).
     ground: groundDiag,
+    // Custom woodland terrain: the contour group the Contours toggle shows or hides (null on flat ground) and its diagnostics.
+    terrainContours: terrainContours ? terrainContours.group : null,
+    // Current world height of the contour labels (set from the view's pixels per metre on every camera change), or null.
+    terrainLabelHeightM: () => (terrainContours ? terrainContours.labelHeightM() : null),
+    // Last screen-space label placement ({ total, shown, overlap, offscreen, blockers }), or null.
+    terrainLabelPlacement: () => (terrainContours ? terrainContours.labelPlacement() : null),
+    terrain: Object.freeze({ ...terrainDiag, contours: terrainContours ? terrainContours.diagnostics : null }),
     // MG diagnostics (read-only copies of what was drawn and from which authoritative record).
     management: mg,
     // Canopy-height management objects (read-only; their raycast is a no-op so they never intercept picking).
@@ -9160,7 +9271,17 @@ export function buildStandScene(frame, primitives) {
     // MG-01/05/07 symbol placement for the current camera (CPU pass; writes per-instance pixel offsets only).
     placeOverlay(view) {
       if (competitorBadges) competitorBadges.place(view);
-      return billboardLayer ? billboardLayer.place(view) : null;
+      const placed = billboardLayer ? billboardLayer.place(view) : null;
+      if (terrainContours && view && Number.isFinite(view.pxPerM)) {
+        // Contour labels are sized for this zoom, then kept clear of each other and of every badge shown this frame (the
+        // rack distance ruler included), which always win.
+        terrainContours.setLabelPxPerM(view.pxPerM);
+        const badges = placed && Array.isArray(placed.items)
+          ? placed.items.filter((it) => it.visible && it.rect).map((it) => ({ l: it.rect[0], t: it.rect[1], r: it.rect[2], b: it.rect[3] }))
+          : [];
+        terrainContours.placeLabels(view, badges);
+      }
+      return placed;
     },
     // Ranked competitor badges of the current selection (read-only; null when no report targets the selected tree).
     competitorBadges: competitorBadges ? Object.freeze({ stats: () => competitorBadges.stats(), get disposed() { return competitorBadges.disposed; } }) : null,

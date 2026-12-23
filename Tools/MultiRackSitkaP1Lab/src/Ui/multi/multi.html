@@ -600,6 +600,8 @@
             <span id="active-rack" role="status" title="Q for previous rack, E for next rack"></span>
             <button type="button" id="view25d-crown-opacity" class="stand-display-btn" aria-pressed="false" title="See the ground under dense crowns (display only)">Reduce crown opacity</button>
             <button type="button" id="view25d-overhead" class="stand-display-btn" aria-pressed="false" aria-keyshortcuts="T" title="Look straight down at the selected tree or the whole stand (T)">Overhead (T)</button>
+            <!-- Custom woodland terrain: display-only contour lines. Hidden and disabled on flat ground (no contours to show). -->
+            <button type="button" id="view25d-contours" class="stand-display-btn" aria-pressed="false" title="Flat ground — no contours to display" disabled hidden>Contours</button>
           </div>
           <!-- UI Redesign Slice 3: the Overlays menu. A floating rounded card above the lens bar (view only). Ground overlays list
                only what the current woodland and lens can draw; the hidden #overlay-select stays as the programmatic hook older
@@ -1631,6 +1633,11 @@
         <div id="demo1-mix" class="d1-mix"></div>
       </fieldset>
       <label class="d1-check"><input type="checkbox" id="demo1-edge"> Mature oak &amp; beech along the outer edges</label>
+      <div id="demo1-terrain-row" class="d1-terrain" hidden>
+        <label for="demo1-terrain">Ground shape</label>
+        <select id="demo1-terrain"></select>
+        <span id="demo1-terrain-note" class="d1-hint"></span>
+      </div>
       <div class="d1-seed">
         <label for="demo1-seed">Woodland seed</label>
         <input id="demo1-seed" type="number" step="1">
@@ -1695,6 +1702,11 @@
       <legend>Deer browsing</legend>
       <div id="cwb-deer" class="woodland-choices" role="radiogroup" aria-label="Deer browsing"></div>
       <p id="cwb-deer-note" class="small-note"></p>
+    </fieldset>
+    <fieldset id="cwb-terrain-fields" class="cwb-sub" hidden>
+      <legend>Ground shape</legend>
+      <div class="field"><label for="cwb-terrain">Terrain</label><select id="cwb-terrain"></select></div>
+      <p id="cwb-terrain-note" class="small-note"></p>
     </fieldset>
     <fieldset class="cwb-sub">
       <legend>Six-species mix (must total 100%)</legend>

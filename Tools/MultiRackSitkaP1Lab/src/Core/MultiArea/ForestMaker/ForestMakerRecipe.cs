@@ -103,6 +103,13 @@ internal sealed record ForestMakerRecipe(
     internal JayWindstormsOptions? JayWindstorms { get; init; }
 
     /// <summary>
+    /// The woodland's ground shape (presentation only), or null for flat ground. Like <see cref="JayWindstorms"/> it is not
+    /// part of the canonical recipe bytes or hash, so the generated stand is the same on any terrain; it is saved in its own
+    /// Save v3 <c>terrain</c> block, written only when this is set.
+    /// </summary>
+    internal WoodlandTerrainChoice? Terrain { get; init; }
+
+    /// <summary>
     /// A custom builder recipe when this is a custom woodland; null on every preset and rectangular recipe, so every
     /// existing canonical recipe byte and hash is unchanged. Only the custom shape is appended to the canonical object.
     /// </summary>
@@ -266,7 +273,8 @@ internal sealed record ForestMakerRecipe(
         {
             var canonicalPreset = ForestMakerPresets.FindByPresetId(PresetId)
                 ?? throw new P1Refusal("ForestMakerPresetUnknown", "unknown forest-maker presetId: " + PresetId);
-            if (this with { JayWindstorms = null, ClearYear0RackCorridor = false } != canonicalPreset)
+            // Simulation options and the (presentation-only) ground shape are not preset fields.
+            if (this with { JayWindstorms = null, ClearYear0RackCorridor = false, Terrain = null } != canonicalPreset)
                 throw new P1Refusal("ForestMakerPresetMismatch", "recipe fields do not match canonical preset " + PresetId);
         }
 

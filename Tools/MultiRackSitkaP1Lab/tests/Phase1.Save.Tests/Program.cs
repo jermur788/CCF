@@ -864,6 +864,8 @@ T.Add("P2B-2b v3 economy: built-in Economy save refuses SaveEconomyRequiresV3 an
 ScotsPineSaveTests.Register(NewSlotDir);
 BirchAlderSaveTests.Register(NewSlotDir);
 JayWindstormsSaveTests.Register();
+// ------------------------------------------------------------------ Woodland terrain (Save v3 terrain block, presentation only)
+TerrainSaveTests.Register();
 // ------------------------------------------------------------------ Standing deadwood & gradual decay Part 2 (Save v3 standingDeadwood block)
 StandingDeadwoodTests.Register(NewSlotDir);
 SenescenceSaveTests.Register();

@@ -14,8 +14,12 @@ import { BANK_DRAW_OPTIONS, SURROUND_MIST, SURROUND_PALETTE, buildSurroundLayer,
 import { fieldTag } from '../map-key.js';
 import { competitorToggleFor } from './competitor-badges.js';
 import { overlaySceneKey } from './overlays/registry.js';
+import { TERRAIN_CONTOURS_FLAT_TITLE } from './terrain.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
 import { DEFAULT_BLOW_UP, DEFAULT_LIGHT_MODE, DEFAULT_TAG_MODE, LIGHT_MODES, TAG_LAYOUT, TAG_MODES, createBadgeShifter, createInspectStandOverlay, inspectStandInputsOf, inspectStandKeyAction, nearestTreeAt } from './turntable.js';
+
+// A tree hit counts as hidden by the terrain only when the ground is clearly in front of it (trunk bases sit on the ground).
+const TERRAIN_PICK_OCCLUSION_M = 0.05;
 
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
@@ -437,6 +441,12 @@ export function createView25dRenderer() {
   // MG-06: display-only crown opacity (opaque by default; reset on every mount).
   let crownOpacityReduced = false;
   let onCrownToggle = null;
+  // Custom woodland terrain: display-only contour lines, shown by default whenever the ground has relief. The choice lasts
+  // for this mount (rebuilds keep it) and never touches the camera, the selection, drafts or the simulation.
+  let contoursShown = true;
+  let onContoursToggle = null;
+  // Read-only evidence of tree picks refused because the ground in front hides the tree (terrain only).
+  const terrainPickInfo = { occluded: 0 };
 
   let onPointerDown = null;
   let onPointerUp = null;
@@ -954,6 +964,7 @@ export function createView25dRenderer() {
     currentBuild = buildStandScene(frame, primitives);
     styleStandMarks(currentBuild);
     scene.add(currentBuild.rootGroup);
+    applyContours();
     updateSurround(frame);
     fitSunToBounds(currentBuild.bounds);
     if (renderer) renderer.shadowMap.needsUpdate = true;
@@ -1147,7 +1158,16 @@ export function createView25dRenderer() {
       if (hits.length > 0) {
         const hit = hits[0];
         const lookup = hit.object && hit.object.userData ? hit.object.userData.lookup : null;
-        const pick = lookup && hit.instanceId !== undefined ? lookup[hit.instanceId] : null;
+        let pick = lookup && hit.instanceId !== undefined ? lookup[hit.instanceId] : null;
+        // Custom woodland terrain: a tree behind a rise is hidden by the ground in front of it, so a click on that hillside
+        // must not pick it (the engine-height pick ground is the occluder). Flat ground never runs this.
+        if (pick && currentBuild.terrain && currentBuild.terrain.present && currentBuild.pickableGroundMeshes.length > 0) {
+          const ground = raycaster.intersectObjects(currentBuild.pickableGroundMeshes, false);
+          if (ground.length > 0 && ground[0].distance < hit.distance - TERRAIN_PICK_OCCLUSION_M) {
+            pick = null;
+            terrainPickInfo.occluded += 1;
+          }
+        }
         if (pick) {
           result = Object.freeze({
             areaId: pick.areaId,
@@ -1342,6 +1362,136 @@ export function createView25dRenderer() {
     if (btn) btn.setAttribute('aria-pressed', String(crownOpacityReduced));
     drawNow();
     return crownOpacityReduced;
+  }
+
+  // ---- Terrain contours toggle -----------------------------------------------------------------------------------------
+  // Shows or hides the current build's contour group (display only; nothing is rebuilt and the camera stays put). On flat
+  // ground there are no contours: the button is disabled and says why.
+  function applyContours() {
+    const group = currentBuild ? currentBuild.terrainContours : null;
+    if (group) group.visible = contoursShown;
+    const btn = byId('view25d-contours');
+    if (!btn) return;
+    const available = Boolean(group);
+    // Flat ground: hidden as well as disabled, so a flat stand's display controls look exactly as before.
+    btn.hidden = !available;
+    btn.disabled = !available;
+    btn.setAttribute('aria-pressed', String(available && contoursShown));
+    btn.title = available ? (contoursShown ? 'Hide the ground contour lines' : 'Show the ground contour lines') : TERRAIN_CONTOURS_FLAT_TITLE;
+  }
+
+  // ---- Custom woodland terrain: live read-only probes for the tests (they read the scene as drawn, never change it) -------
+  // True only when the object and every parent are visible and the chain reaches the live scene.
+  function drawnInLiveScene(object) {
+    for (let o = object; o && scene; o = o.parent) { if (!o.visible) return false; if (o === scene) return true; }
+    return false;
+  }
+  const probeFrustum = new Frustum();
+  const probeMatrix = new Matrix4();
+  const probeScale = new Vector3();
+  // Why an object would not be drawn this frame, as the renderer decides it: the object or a parent hidden, outside the
+  // live scene, not on a layer the camera draws, no material, a hidden material, zero opacity, colour writes off, empty
+  // geometry or draw range, or a zero world scale. Returns the reasons (an empty list means it is drawn).
+  function notRenderedBecause(o) {
+    const why = [];
+    if (!drawnInLiveScene(o)) why.push('hidden-or-detached');
+    if (!camera || !o.layers.test(camera.layers)) why.push('camera-layers');
+    const m = o.material;
+    if (!m || Array.isArray(m)) why.push('material');
+    else {
+      if (!m.visible) why.push('material-hidden');
+      if (!(m.opacity > 0)) why.push('opacity');
+      if (m.colorWrite === false) why.push('color-write');
+    }
+    const g = o.geometry;
+    const vertices = g && g.attributes && g.attributes.position ? g.attributes.position.count : 0;
+    const available = g ? (g.index ? g.index.count : vertices) - g.drawRange.start : 0;
+    if (!(vertices > 0) || !(Math.min(available, g.drawRange.count) > 0)) why.push('empty-geometry');
+    o.getWorldScale(probeScale);
+    if (!(Math.abs(probeScale.x * probeScale.y * (o.isSprite ? 1 : probeScale.z)) > 1e-9)) why.push('zero-scale');
+    return why;
+  }
+  // What the contour layer really holds right now: its line meshes (drawable triangles, inside the camera's view) and its
+  // label sprites (text, a non-empty texture, inside the view, and the screen rectangle the label placement gave it), each
+  // with `rendered` (notRenderedBecause finds nothing) and `notRendered` (the reasons). Build-time counts are not used.
+  function liveContours() {
+    const group = currentBuild && currentBuild.terrainContours;
+    if (!group || !camera) return null;
+    camera.updateMatrixWorld();
+    probeMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    probeFrustum.setFromProjectionMatrix(probeMatrix);
+    const lines = [], labels = [];
+    // Each label's on-screen rectangle measured here from the live sprite (projected anchor, world scale times pixels per
+    // metre; the sprite stands on its point), independent of what the label placement recorded.
+    const { w: vw, h: vh } = containerSize();
+    const pxPerM = vh / Math.max((camera.top - camera.bottom) / Math.max(camera.zoom, 1e-4), 1e-4);
+    const anchor = new Vector3();
+    group.traverse((o) => {
+      if (o.isSprite) {
+        const img = o.material && o.material.map ? o.material.map.image : null;
+        o.getWorldPosition(anchor).project(camera);
+        const sx = (anchor.x + 1) * 0.5 * vw, sy = (1 - anchor.y) * 0.5 * vh;
+        const wPx = o.scale.x * pxPerM, hPx = o.scale.y * pxPerM;
+        const rect = [sx - wPx * o.center.x, sy - hPx * (1 - o.center.y), sx + wPx * (1 - o.center.x), sy + hPx * o.center.y].map((v) => Number(v.toFixed(1)));
+        const notRendered = notRenderedBecause(o);
+        labels.push({ text: o.userData.text, drawn: drawnInLiveScene(o), rendered: notRendered.length === 0, notRendered,
+          textured: Boolean(img && img.width > 0 && img.height > 0), opacity: o.material ? o.material.opacity : 0,
+          inView: probeFrustum.intersectsSprite(o), rect, placedRect: o.userData.screenRect || null });
+      } else if (o.isMesh) {
+        const g = o.geometry;
+        const vertices = g && g.attributes && g.attributes.position ? g.attributes.position.count : 0;
+        const indexed = g && g.index ? g.index.count : vertices;
+        const range = g ? Math.max(0, Math.min(indexed - g.drawRange.start, g.drawRange.count)) : 0;
+        const notRendered = notRenderedBecause(o);
+        lines.push({ name: o.name, triangles: Math.floor(range / 3), vertices, drawn: drawnInLiveScene(o),
+          rendered: notRendered.length === 0, notRendered, opacity: o.material ? o.material.opacity : 0,
+          materialVisible: Boolean(o.material && o.material.visible), inView: Boolean(g) && vertices > 0 && probeFrustum.intersectsObject(o) });
+      }
+    });
+    const drawableLines = lines.filter((l) => l.rendered && l.triangles > 0 && l.inView);
+    const drawnLabels = labels.filter((l) => l.rendered && l.textured && l.inView);
+    return { inScene: drawnInLiveScene(group), viewportPx: [vw, vh], lines, labels, drawableLines: drawableLines.length,
+      drawableTriangles: drawableLines.reduce((n, l) => n + l.triangles, 0), drawnLabels: drawnLabels.length,
+      labelRects: drawnLabels.map((l) => ({ text: l.text, rect: l.rect })) };
+  }
+  // Trunk seating as drawn: for up to `limit` live trunk instances (asset tree batches with a pick lookup), the base the
+  // instance is drawn at and the drawn floor straight below it (a vertical ray against the visible ground and relief-skin
+  // meshes in the scene). Returns { floors, trunks, samples: [{ treeId, xM, zM, baseY, groundY }] }.
+  function probeTerrainSeating(limit) {
+    if (!scene || !currentBuild) return null;
+    const floors = [], trunks = [];
+    scene.traverse((o) => {
+      if (!o.isMesh || !drawnInLiveScene(o)) return;
+      const u = o.userData || {};
+      if ((u.hitKind === 'ground' && !o.isInstancedMesh) || u.role === 'ground-relief') floors.push(o);
+      else if (o.isInstancedMesh && u.node === 'Trunk' && Array.isArray(u.lookup) && o.count > 0) trunks.push(o);
+    });
+    const all = [];
+    for (const mesh of trunks) for (let i = 0; i < mesh.count; i++) if (mesh.userData.lookup[i]) all.push([mesh, i]);
+    const n = Math.max(1, Math.min(all.length, Number.isFinite(limit) ? limit : 120));
+    const ray = new Raycaster();
+    const down = new Vector3(0, -1, 0), from = new Vector3(), base = new Vector3();
+    const m = new Matrix4();
+    const samples = [];
+    for (let k = 0; k < n && all.length > 0; k++) {
+      const [mesh, i] = all[Math.floor((k * all.length) / n)];
+      m.fromArray(mesh.instanceMatrix.array, i * 16).premultiply(mesh.matrixWorld);
+      base.setFromMatrixPosition(m);
+      from.set(base.x, base.y + 200, base.z);
+      ray.set(from, down);
+      const hit = ray.intersectObjects(floors, false)[0];
+      const pick = mesh.userData.lookup[i];
+      samples.push({ treeId: pick.treeId, xM: pick.xM, zM: pick.zM, baseY: Number(base.y.toFixed(4)), groundY: hit ? Number(hit.point.y.toFixed(4)) : null });
+    }
+    return { floors: floors.length, trunks: all.length, samples };
+  }
+
+  function setContoursShown(shown) {
+    if (!currentBuild || !currentBuild.terrainContours) { applyContours(); return false; }
+    contoursShown = Boolean(shown);
+    applyContours();
+    drawNow();
+    return contoursShown;
   }
 
   // ---- Quick mark: a stationary right click acts on the already-selected tree ------------------------------------------
@@ -2821,6 +2971,14 @@ export function createView25dRenderer() {
       onCrownToggle = () => setCrownOpacityReduced(!crownOpacityReduced);
       crownBtn.addEventListener('click', onCrownToggle);
     }
+    // Terrain contours control: shown by default with relief, disabled on flat ground (applyContours sets its state per build).
+    contoursShown = true;
+    const contoursBtn = byId('view25d-contours');
+    if (contoursBtn) {
+      onContoursToggle = () => setContoursShown(!contoursShown);
+      contoursBtn.addEventListener('click', onContoursToggle);
+      applyContours();
+    }
     onPointerUp = (event) => {
       if (event.button === 1) {
         const start = middleDown;
@@ -3067,6 +3225,16 @@ export function createView25dRenderer() {
     if (crownTools) crownTools.hidden = true;
     onCrownToggle = null;
     crownOpacityReduced = false;
+    const contoursBtn = byId('view25d-contours');
+    if (contoursBtn) {
+      if (onContoursToggle) contoursBtn.removeEventListener('click', onContoursToggle);
+      contoursBtn.setAttribute('aria-pressed', 'false');
+      contoursBtn.disabled = true;
+      contoursBtn.hidden = true;
+      contoursBtn.title = TERRAIN_CONTOURS_FLAT_TITLE;
+    }
+    onContoursToggle = null;
+    contoursShown = true;
     onPointerMove = null;
     onPointerLeave = null;
     lastOverlay = null;
@@ -3222,6 +3390,24 @@ export function createView25dRenderer() {
         // Picture shift that centres the Crop Tree in the free area ([x, y] px), or null when none is applied.
         viewOffset: camera && camera.view && camera.view.enabled ? [Number(camera.view.offsetX.toFixed(2)), Number(camera.view.offsetY.toFixed(2))] : null,
       },
+      // Custom woodland terrain: the Contours toggle and what the current build drew (read-only).
+      contours: {
+        shown: contoursShown,
+        available: Boolean(currentBuild && currentBuild.terrainContours),
+        pickOccluded: terrainPickInfo.occluded,
+        labelHeightM: currentBuild && currentBuild.terrainLabelHeightM ? currentBuild.terrainLabelHeightM() : null,
+        groupVisible: currentBuild && currentBuild.terrainContours ? currentBuild.terrainContours.visible : null,
+        // The layer as drawn now (see liveContours), and the last screen-space label placement.
+        live: liveContours(),
+        labelPlacement: currentBuild && currentBuild.terrainLabelPlacement ? currentBuild.terrainLabelPlacement() : null,
+        // True only when the contour group and every parent are visible and the chain reaches the live scene.
+        drawnInScene: (() => {
+          const group = currentBuild && currentBuild.terrainContours;
+          for (let o = group; o && scene; o = o.parent) { if (!o.visible) return false; if (o === scene) return true; }
+          return false;
+        })(),
+        terrain: currentBuild ? currentBuild.terrain : null,
+      },
       crownOpacity: primitives ? {
         reduced: crownOpacityReduced,
         crownMaterials: Object.values(primitives.crownMaterials).map((m) => ({ name: m.name, opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite })),
@@ -3304,6 +3490,18 @@ export function createView25dRenderer() {
           trunkTranslation: [r.trunkMatrix[12], r.trunkMatrix[13], r.trunkMatrix[14]],
           dims: { ...r.dims },
         }));
+      },
+      // Test hook (read-only): drawn trunk bases against the drawn floor below them (see probeTerrainSeating).
+      probeTerrainSeating(limit) { return probeTerrainSeating(limit); },
+      // Test hook: the live contour line meshes and label sprites themselves (nothing is changed here). The browser test
+      // hides one layer's materials for a single synchronous frame to measure the other layer's own pixels, then restores
+      // them before the frame ends; no player control reaches this.
+      contourLayerObjects() {
+        const group = currentBuild && currentBuild.terrainContours;
+        if (!group) return null;
+        const lines = [], labels = [];
+        group.traverse((o) => { if (o.isSprite) labels.push(o); else if (o.isMesh) lines.push(o); });
+        return { lines, labels };
       },
       // Test/screenshot hook: aim the camera at an authoritative world point (xM, elevation, zM).
       frameWorldPoint(xM, yM, zM, opts) {

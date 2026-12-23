@@ -333,7 +333,7 @@ internal sealed partial class PlayerApi
         r.BeechPercent, r.JayWindstorms,
         r.RectangularBoundaryCellOwnership ? true : null,
         r.RectangularBoundaryCellOwnership ? r.IncludeMatureEdgeBroadleaves : null,
-        SurroundAnchorsFor(r), r.StartingStandVersion);
+        SurroundAnchorsFor(r), r.StartingStandVersion, r.Terrain?.Wire);
 
     private sealed record MultiWoodlandRecipeInput(
         string? GeneratorId,
@@ -367,7 +367,9 @@ internal sealed partial class PlayerApi
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Demo1Rectangular = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? MatureEdge = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiSurroundAnchorsDto? SurroundAnchors = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StartingStandVersion = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StartingStandVersion = null,
+        // A hilly woodland's terrain preset (presentation only); absent for flat ground, so every flat recipe is unchanged.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Terrain = null);
 
     private sealed record MultiWoodlandPreviewRequest(MultiWoodlandRecipeInput? Recipe, MultiCustomWoodlandInput? Builder,
         MultiDemo1Input? Demo1 = null, bool? ScenarioOneReplica = null);

@@ -138,7 +138,7 @@ internal sealed partial class PlayerApi
     private static ForestMakerRecipe BuildDemo1Recipe(MultiDemo1Input input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        return Demo1RectangularWoodland.CreateRecipe(
+        var recipe = Demo1RectangularWoodland.CreateRecipe(
             input.WidthM ?? throw new P1Refusal("Demo1BuilderIncomplete", "choose a width"),
             input.LengthM ?? throw new P1Refusal("Demo1BuilderIncomplete", "choose a length"),
             input.RackCount ?? throw new P1Refusal("Demo1BuilderIncomplete", "choose a rack count"),
@@ -146,6 +146,9 @@ internal sealed partial class PlayerApi
             input.BeechPercent ?? 0,
             input.MatureEdge ?? false,
             input.Seed ?? throw new P1Refusal("Demo1BuilderIncomplete", "choose a seed"));
+        // Ground shape (display only; Flat or absent keeps the recipe exactly as before).
+        var terrain = WoodlandTerrainChoice.ForNewWoodland(input.Terrain, recipe.Seed);
+        return terrain is null ? recipe : recipe with { Terrain = terrain };
     }
 
     private static MultiDemo1OptionsDto Demo1Options() => new(
@@ -168,7 +171,8 @@ internal sealed partial class PlayerApi
         Demo1Presets[0].PresetId,
         Year0RackClearance.Demo1MinManagementRackWidthM,
         Demo1RackLimits(),
-        ScenarioOneReplicaCard());
+        ScenarioOneReplicaCard(),
+        TerrainOptions());
 
     // Core's rack cap for every whole-metre width the builder offers (Year0RackClearance.MaxValidRacks), so the page can cap its
     // Racks slider the moment the width changes without computing the 14 m rule itself.
@@ -307,7 +311,10 @@ internal sealed partial class PlayerApi
         int? OakPercent,
         int? BeechPercent,
         bool? MatureEdge,
-        int? Seed);
+        int? Seed,
+        // Ground shape preset (TerrainPreset name); absent or "Flat" means flat ground. Never written when null, so the
+        // presets' values read exactly as before.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Terrain = null);
 
     private sealed record MultiDemo1PresetDto(string PresetId, string Title, string Description, MultiDemo1Input Values);
 
@@ -330,7 +337,9 @@ internal sealed partial class PlayerApi
         double MinManagementRackWidthM,
         IReadOnlyList<MultiDemo1RackLimitDto> RackLimits,
         // The Scenario 1 Replica card (shown with the presets; kept out of Presets so the three builder presets are unchanged).
-        MultiDemo1ReplicaDto? ScenarioOneReplica = null);
+        MultiDemo1ReplicaDto? ScenarioOneReplica = null,
+        // Ground shape choices (plain-English names, Flat ground first and default) and the display-only note.
+        MultiTerrainOptionsDto? Terrain = null);
 
     private sealed record MultiDemo1ReplicaDto(string PresetId, string Title, string Description, MultiDemo1Input Values,
         int LivingTrees, double AreaHa);

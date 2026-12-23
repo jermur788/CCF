@@ -4,7 +4,9 @@ namespace SitkaP1.Core;
 
 /// <summary>
 /// Read-only ground-elevation convention (metres above arbitrary datum) for view and map snapshots.
-/// Production woodlands are flat (<see cref="DefaultFlatElevationM"/> = 0.0 m everywhere).
+/// Woodlands are flat (<see cref="DefaultFlatElevationM"/> = 0.0 m everywhere) unless the woodland was created with a hilly
+/// <see cref="WoodlandTerrainChoice"/>: then <see cref="ForView"/> reads that woodland's engine terrain grid
+/// (<see cref="WoodlandTerrainSurface"/>). The test-only synthetic slope override still wins when it is set.
 /// Elevation is strictly a presentation/projection reading: it never changes horizontal coordinates
 /// (<c>XM</c>, <c>ZM</c>, <c>U</c>, <c>V</c>), spacing, polygon area, canopy cover, light, ecology, economy, or saves.
 /// </summary>
@@ -23,7 +25,16 @@ internal sealed class GroundElevationProfile
     internal double OriginZM { get; }
     internal double SlopeXPerM { get; }
     internal double SlopeZPerM { get; }
-    internal bool IsFlat => !IsSynthetic && BaseElevationM == 0.0 && SlopeXPerM == 0.0 && SlopeZPerM == 0.0;
+    internal bool IsFlat => Terrain is null && !IsSynthetic && BaseElevationM == 0.0 && SlopeXPerM == 0.0 && SlopeZPerM == 0.0;
+
+    /// <summary>The woodland's engine terrain grid, or null for flat ground and the synthetic test slope.</summary>
+    internal WoodlandTerrainSurface? Terrain { get; private init; }
+
+    /// <summary>
+    /// True when ground cells and their vertices carry their own elevation: the synthetic test slope only. A woodland terrain
+    /// sends its whole node grid instead (the cell corners are its nodes), so its cells stay at their flat shape and size.
+    /// </summary>
+    internal bool CellsCarryElevation => !IsFlat && Terrain is null;
 
     private GroundElevationProfile(
         string label,
@@ -63,9 +74,26 @@ internal sealed class GroundElevationProfile
         return new GroundElevationProfile(label, isSynthetic: true, baseElevationM, originXM, originZM, slopeXPerM, slopeZPerM);
     }
 
+    /// <summary>The engine terrain of one hilly woodland; <see cref="Flat"/> when <paramref name="surface"/> is null.</summary>
+    internal static GroundElevationProfile FromTerrain(WoodlandTerrainSurface? surface) => surface is null
+        ? Flat
+        : new GroundElevationProfile("terrain-" + surface.Choice.Wire, isSynthetic: false, 0.0, 0.0, 0.0, 0.0, 0.0) { Terrain = surface };
+
+    /// <summary>
+    /// The one elevation source for a view: the test-only synthetic override when <see cref="TestSyntheticSlopeEnvVar"/> is
+    /// set (unchanged behaviour), otherwise the view's woodland terrain, otherwise <see cref="Flat"/>.
+    /// </summary>
+    internal static GroundElevationProfile ForView(MultiAreaSessionView? view)
+    {
+        var synthetic = FromEnvironment();
+        if (!synthetic.IsFlat) return synthetic;
+        return FromTerrain(view?.Terrain);
+    }
+
     internal double SampleM(double xM, double zM)
     {
         if (IsFlat) return DefaultFlatElevationM;
+        if (Terrain is not null) return Terrain.SampleM(xM, zM);
         if (!double.IsFinite(xM) || !double.IsFinite(zM)) return DefaultFlatElevationM;
         return BaseElevationM + SlopeXPerM * (xM - OriginXM) + SlopeZPerM * (zM - OriginZM);
     }

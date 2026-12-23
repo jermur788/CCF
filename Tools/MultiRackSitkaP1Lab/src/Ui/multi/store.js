@@ -1421,6 +1421,8 @@
       widthM: Math.round(Number(f.widthM)), lengthM: Math.round(Number(f.lengthM)), rackCount: Math.round(Number(f.rackCount)),
       oakPercent: Math.round(Number(f.mix && f.mix['sessile-oak']) || 0), beechPercent: Math.round(Number(f.mix && f.mix.beech) || 0),
       matureEdge: f.matureEdge === true, seed: Math.round(Number(f.seed)),
+      // Ground shape: only a non-default choice is sent, so a Flat request is exactly as before.
+      ...(typeof f.terrain === 'string' && f.terrain ? { terrain: f.terrain } : {}),
     });
   }
   export function demo1FormFromPreset(preset) {

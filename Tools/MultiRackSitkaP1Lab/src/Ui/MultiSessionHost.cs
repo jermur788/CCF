@@ -127,6 +127,8 @@ internal sealed class MultiSessionHost
         var (generated, session) = ForestMakerGenerator.CreateSession(recipe, selection, economy: economyOptions,
             siteMoisture: siteMoisture, deadwoodModel: deadwoodModel);
         var adapter = new MultiAreaWorkPlanAdapter(session, generated.Experiment, generated.Experiment.ExperimentId, session.ExperimentBadge);
+        // A hilly woodland builds its terrain now, so a shape that cannot be made is refused before the swap (nothing changes).
+        if (recipe.Terrain is not null) _ = adapter.Read();
         return new MultiSessionState(generated.Experiment.ExperimentId, generated.Recipe, session, adapter, session.ExperimentBadge, session.ProgressMarker());
     }
 

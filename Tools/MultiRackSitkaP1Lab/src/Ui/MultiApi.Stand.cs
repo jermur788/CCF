@@ -374,6 +374,8 @@ internal sealed partial class PlayerApi
         int? tableThresholdBytes = null)
     {
         var fullScenes = ScenesOf(filteredView);
+        // Fallen logs carry their base height on a hilly woodland (flat: omitted, so lane payloads are unchanged).
+        var laneElevation = GroundElevationProfile.ForView(filteredView);
         var projEco = ProjectEcologyForView(filteredEcology, filteredView);
         var (compactEco, reasonTable) = CompactEcologyReasons(projEco);
 
@@ -408,7 +410,7 @@ internal sealed partial class PlayerApi
             // soft target), every later attempt (and the final over-budget reply) uses the lossless column tables, so history
             // or the prune log is trimmed only if the tables alone still do not fit. A reply that already fits is returned
             // exactly as before.
-            var s4All = ProjectStage4CompactRows(filteredStage4, hasEcology: compactEco is not null,
+            var s4All = ProjectStage4CompactRows(filteredStage4, hasEcology: compactEco is not null, elevation: laneElevation,
                 pruneLogCap: filteredStage4.PruneLog.Count);
             byte[] plain = Build(MakeView(filteredView.Events.Count, filteredView.AnnualHistory.Count), projScenes, s4All,
                 compactEco, reasonTable, histTrunc: false, projCompact: true, s4Compact: true, pruneTrunc: false);
@@ -419,7 +421,7 @@ internal sealed partial class PlayerApi
         int[] pruneCaps = filteredStage4.PruneLog.Count > 0 ? new[] { filteredStage4.PruneLog.Count, 10, 1, 0 } : new[] { 0 };
         foreach (int pCap in pruneCaps)
         {
-            var s4CompactObj = ProjectStage4CompactRows(filteredStage4, hasEcology: compactEco is not null, pruneLogCap: pCap);
+            var s4CompactObj = ProjectStage4CompactRows(filteredStage4, hasEcology: compactEco is not null, pruneLogCap: pCap, elevation: laneElevation);
             bool pTrim = pCap < filteredStage4.PruneLog.Count;
 
             // HistoryTruncated is truthful: true ONLY when view.events or view.annualHistory entries are actually omitted.
@@ -460,7 +462,7 @@ internal sealed partial class PlayerApi
             return (bestBytes, false);
         }
 
-        var overS4 = ProjectStage4CompactRows(filteredStage4, hasEcology: compactEco is not null, pruneLogCap: 0);
+        var overS4 = ProjectStage4CompactRows(filteredStage4, hasEcology: compactEco is not null, pruneLogCap: 0, elevation: laneElevation);
         var overV = MakeView(minEvents, minAnnual);
         bool overHistTrunc = minEvents < filteredView.Events.Count || minAnnual < filteredView.AnnualHistory.Count;
         bool overPruneTrunc = filteredStage4.PruneLog.Count > 0;
@@ -506,8 +508,10 @@ internal sealed partial class PlayerApi
 
     // Compact row encoding for lane-filtered stage4.areas[].groundCompact:
     // each cell is [col, row, cx, cz, cu, cv, area, light, cover, crossBorder, polyFlat...] (lossless at 3dp).
-    private static MultiCompactStage4Dto ProjectStage4CompactRows(MultiAreaUiReadout stage4, bool hasEcology, int pruneLogCap)
+    private static MultiCompactStage4Dto ProjectStage4CompactRows(MultiAreaUiReadout stage4, bool hasEcology, int pruneLogCap,
+        GroundElevationProfile? elevation = null)
     {
+        elevation ??= GroundElevationProfile.Flat;
         var compactAreas = new MultiCompactStage4AreaDto[stage4.Areas.Count];
         for (int a = 0; a < stage4.Areas.Count; a++)
         {
@@ -515,7 +519,7 @@ internal sealed partial class PlayerApi
             var dwList = area.Canopy.FallenDeadwood;
             var dwProj = new MultiProjectedDeadwoodDto[dwList.Count];
             for (int d = 0; d < dwList.Count; d++)
-                dwProj[d] = ProjectDeadwood(dwList[d]);
+                dwProj[d] = ProjectDeadwood(dwList[d], elevation);
             var canopyProj = new MultiProjectedCanopySummaryDto(
                 area.Canopy.PolygonAreaM2, area.Canopy.GeometricCoverFraction, area.Canopy.GeometricCoveredM2,
                 area.Canopy.GeometricUncoveredM2, area.Canopy.OpeningCount, area.Canopy.LargestOpeningAreaM2,

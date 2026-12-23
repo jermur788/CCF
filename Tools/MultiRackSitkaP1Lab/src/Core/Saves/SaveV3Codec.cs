@@ -213,6 +213,14 @@ internal static class SaveV3Codec
             encodedBlocks.Add(habitatCodec.BlockKey, new SaveV3Block(habitatCodec.CurrentBlockVersion, habitatCodec.Encode(root)));
         }
 
+        // Terrain (presentation only): written only for a hilly woodland, so every flat woodland's save is unchanged.
+        if (TerrainFeatureBlockCodec.HasState(root))
+        {
+            if (!reg.TryGetCodec(SaveV3Format.TerrainBlockKey, out var terrainCodec) || terrainCodec is null)
+                throw new P1Refusal("SaveRequiredBlockMissing", "terrain codec is not registered");
+            encodedBlocks.Add(terrainCodec.BlockKey, new SaveV3Block(terrainCodec.CurrentBlockVersion, terrainCodec.Encode(root)));
+        }
+
         string blocksJson = EncodeBlocksJson(encodedBlocks);
         string prefixWithoutChecksum = BuildPrefixWithoutChecksum(headerJson, payloadJson, blocksJson);
         string checksum = Sha256Hex(prefixWithoutChecksum);
@@ -333,9 +341,11 @@ internal static class SaveV3Codec
             {
                 if (codec is JayWindstormsFeatureBlockCodec && genesisRecipe is null)
                     throw new P1Refusal("SaveRequiredBlockMissing", "jayWindstorms requires a Forest Maker recipe");
+                if (codec is TerrainFeatureBlockCodec && genesisRecipe is null)
+                    throw new P1Refusal("SaveInconsistent", "a terrain block needs a Forest Maker recipe to belong to");
                 // Apply in block order, reversing the two species projections to check combined indices and identities.
                 restoredBase = codec.Decode(rawDataJson, blockVersion, restoredBase);
-                if (codec is JayWindstormsFeatureBlockCodec)
+                if (codec is JayWindstormsFeatureBlockCodec or TerrainFeatureBlockCodec)
                     genesisRecipe = restoredBase.GenesisRecipe;
             }
 
