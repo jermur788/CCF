@@ -131,7 +131,8 @@ public sealed class RackSessionTests
 
     // Keep Task.Delay continuations off the Editor synchronization context.
     // Always drain the walk, even when a test fails mid-proposal.
-    static RackSession Run(Bridge bridge, Func<RackSession, Task> exercise, string flag = "")
+    static RackSession Run(Bridge bridge, Func<RackSession, Task> exercise, string flag = "",
+        Func<RackSession, Func<JObject, IEnumerator<float>>> plant = null)
     {
         var args = new[] {
             "--ccf-bridge-url=http://127.0.0.1:1/s/" + new string('b', 64) + "/api/unity-bridge/",
@@ -147,7 +148,7 @@ public sealed class RackSessionTests
         var session = new RackSession(args, bridge);
         Task.Run(async () =>
         {
-            var walk = session.Walk(Plant, _ => { });
+            var walk = session.Walk(plant?.Invoke(session) ?? Plant, _ => { });
             try
             {
                 await WaitFor(() => session.Ready || session.Finished);
@@ -308,6 +309,27 @@ public sealed class RackSessionTests
         Assert.That(JToken.DeepEquals(bridge.Proposals[0], bridge.Proposals[1]), Is.True);
         Assert.That(Guid.TryParse((string)bridge.Proposals[0]["requestId"], out _), Is.True);
         Assert.That((string)bridge.Proposals[2]["requestId"], Is.Not.EqualTo((string)bridge.Proposals[0]["requestId"]));
+    }
+
+    // The stand is planted before the walk is Ready, and that is when it decides to follow the
+    // second-half rule. A replicate walk must say yes then, or the rule never switches on.
+    [TestCase("replicate", true)]
+    [TestCase("pocket", false)]
+    public void TheSecondHalfRuleIsChosenWhileTheStandIsPlanted(string stage, bool expected)
+    {
+        var bridge = new Bridge();
+        bridge.Data["objective"] = JObject.Parse("{id:'s1-replicate',targets:{CropTree:4,PendingFell:4}}");
+        bridge.Release.SetResult(true);
+        bool? ready = null, tracked = null;
+        IEnumerator<float> Watch(RackSession session)
+        {
+            ready = session.Ready;
+            tracked = RackStand.TracksHalf(session);
+            yield break;
+        }
+        Run(bridge, null, stage, session => data => Watch(session));
+        Assert.That(ready, Is.False, "planting happens before the walk is Ready");
+        Assert.That(tracked, Is.EqualTo(expected));
     }
 
     // A new Crop Tree's ranked rivals come from a second read of the same rack snapshot.

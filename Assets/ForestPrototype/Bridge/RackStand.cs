@@ -60,6 +60,11 @@ internal sealed class RackStand
     bool tabletUsed;
     bool HalfMode => halfStart != null && session.CanMark;
 
+    // Whether this walk follows the Woodland Map's second-half rule. Planting runs before the
+    // session is Ready, so this must not ask CanMark; HalfMode checks that on every frame.
+    internal static bool TracksHalf(RackSession session) =>
+        session.Replicate && session.Targets is RackCounts goal && goal.Crop > 0 && !session.ObserveOnly && !session.Approved;
+
     public RackStand(RackSession session, ForestTreeSpawner art, ResourceRequest[] preload)
     {
         this.preload = preload;
@@ -151,7 +156,7 @@ internal sealed class RackStand
         startPosition = start;
         startDirection = view.transform.forward;
         if (!session.ObserveOnly) GuideRings(snapshot, ground);
-        if (session.Replicate && session.Targets is RackCounts goal && goal.Crop > 0 && session.CanMark)
+        if (TracksHalf(session))
             halfStart = RackHalfMemory.Recall(session.StepIdentity, session.StartMarks);
         Debug.Log($"CCF_BRIDGE_STAND rack={session.Rack} stems={stems.Count} buffer={buffer} approved={session.Approved}");
     }
