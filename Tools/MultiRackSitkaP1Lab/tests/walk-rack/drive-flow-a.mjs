@@ -155,6 +155,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       await click('#walk-dismiss');
     } else assert.equal(await page.evaluate(() => window.chrome?.webview), undefined);
     await page.locator('#opening-veil').waitFor({ state: 'hidden' });
+    await click('#tutorial-map-welcome-start'); // Playtest Round 2 Phase 2: the one-time Woodland Map welcome comes before Step 1
     await step('stand-metrics');
     assert.equal((await api('status')).locked, false);
     assert.match(await page.locator('#learn-step').innerText(), /Average DBH.*breast height.*Basal Area.*per hectare/s);
@@ -517,6 +518,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       assert.equal(pending.mode, 'mark');
       await api('walk/cancel', { walkId: pending.walkId });
       await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+      await click('#tutorial-map-welcome-start'); // Restart arms the one-time Woodland Map welcome again
       await step('stand-metrics');
       assert.equal((await api('status')).locked, false);
       assert.equal(await page.evaluate(() => window.messages.length), 3);
