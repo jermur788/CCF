@@ -1,6 +1,6 @@
 # Natural regeneration: what germinates in shade, what dies, what lasts, and how to show it
 
-- Research date: 2026-12-23
+- Research date: 2026-12-23. Revision 2, after independent review.
 - Code baseline: `55a61357de7bd63add51874b00c3d2accccf1790` (`origin/integration/2d-sim`)
 - Species: Sitka spruce, sessile oak, European beech, Scots pine, downy birch, common alder
 - Scope: research and a read-only code audit. No code, Unity, save or build file was changed.
@@ -8,16 +8,17 @@
 
 ## 1. Short answers
 
-**The challenge is right: germinating and succeeding are different things.** Seedlings can be common on a floor that is too dark for them to grow up. A player who sees seedlings should not conclude that regeneration is working.
+**The challenge is right: germinating and succeeding are different things.** A floor can carry many seedlings and still produce no trees. A player who sees seedlings should not conclude that regeneration is working.
 
-1. **Oak** does this most clearly. A good acorn year can carpet a shaded floor, and most of those seedlings fade over about five years (C4). In Killarney, oak failed to regenerate under the oak canopy during 32 years of monitoring, even with deer fenced out (I2).
-2. **Beech** is the exception. It can wait in deep shade for many years, growing slowly and sideways (C8, B1).
-3. **Sitka in a tight, unthinned stand:** some germination is plausible where the litter is damp, but nobody appears to have published a count for that exact setting. Long survival is not expected. In the closest trial, every planted Sitka seedling under less than 5% light was dead within four years (C2).
-4. **Birch** seedlings can be numerous, yet few reach a second year (C10). **Alder** needs wet, open, disturbed ground. **Scots pine** needs much more light than Sitka to grow.
-5. **Our engine already separates these stages for oak, but only for oak.** Sitka and beech use one light curve for both arriving and growing. Pine, birch and alder have no shaded seedlings at all.
-6. **The 3D walk shows no natural seedlings of any species.** Its floor plants are decoration and do not follow the engine. A player cannot currently judge regeneration by looking at the 3D floor.
+1. **Sessile oak shows this best, and in Ireland.** In a fenced Killarney oakwood, 250 labelled first-year seedlings under the canopy fell to 74 by year four, 17 by year eight and none by year 20 (I1).
+2. **Sitka spruce does start under cover in Ireland.** Under a thinned Sitka stand in Co. Wicklow, natural Sitka seedlings appeared and then failed to establish (I9). In a second Wicklow trial, sown Sitka seed gave many first-autumn seedlings under about 80% canopy cover (I10).
+3. **The exact case of a closed, unthinned Sitka stand on needle litter, under 5% light, is still a gap.** Germination there is plausible in damp spots. Nobody appears to have counted it, or followed those seedlings through years 1 to 3.
+4. **Beech is the clearest waiter.** It can persist for many years in deep shade, growing slowly and sideways (C8, B1).
+5. **Pine, birch and alder can start in low light in some tests**, but the forest-floor evidence is thin. No source found shows any of them reliably waiting for years on a dark floor.
+6. **The engine does not track germination for any species.** New young trees enter the model already established, at 10 to 18 cm tall.
+7. **The 3D walk shows no natural seedlings of any species.** Its floor plants are decoration. A player cannot currently judge regeneration by looking at the 3D floor.
 
-**Recommendation:** first send the seedling and ground information the engine already has to the 3D walk. Change the ecology rules later, as a separate versioned step.
+**Recommendation:** first send the regeneration information the engine already has to the 3D walk. Change the ecology rules later, as a separate versioned step.
 
 ## 2. What the engine does now (Pillar 1)
 
@@ -25,28 +26,33 @@ Paths are under `Tools/MultiRackSitkaP1Lab/src/`. The engine's light value is a 
 
 ### 2.1 Rules by species
 
-| Species | Is arriving separate from surviving and growing? | Light rule for arriving | Light rule for surviving | Becomes a tree at | Where |
-|---|---|---|---|---|---|
-| Sitka spruce | **No.** One curve drives arrival and growth | Curve 0→0, 0.10→0.10, 0.20→0.30, 0.25→0.50, 0.55→0.90, 1.0→0.80 | Loses 20% a year below 0.125; **no light loss above it** | 3.5 m, no light test | `Core/MultiArea/Stage5Models.cs:55-65`, `Stage5Juvenile.cs:14,69`, `Stage5Bands.cs:64` |
-| Sessile oak | **Yes.** Three separate curves | 0.75 at zero light, rising to 1.0 at 0.10 | Keeps 20% a year in darkness, 55% at 0.05, 75% at 0.10, 90% at 0.15, 100% from 0.20 | 3.5 m **and** light of at least 0.20 | `Core/MultiArea/Phase2Models.cs:130-137`, `Phase2Rules.cs:75-86` |
-| European beech | **No.** Arrival uses the growth curve | Nothing at or below 0.02; 0.15 at 0.05; 0.35 at 0.10; full at 0.35 | Loses 20% a year below 0.05; **no light loss above it** | 3.5 m, no light test | `Core/MultiArea/Phase2Models.cs:152-156`, `Phase2Rules.cs:75-86` |
-| Scots pine | **No shaded stage.** All-or-nothing gate, then one plant | Light at least 0.60, undergrowth at most 0.30 | Dies at once below 0.20 | 3.0 m | `Core/SpeciesWave2/ScotsPine/ScotsPineRegeneration.cs:39-41`, `Core/MultiArea/ScotsPine/ScotsPineLive.cs:442-451` |
-| Downy birch | **No shaded stage.** Same design | Light at least 0.65, undergrowth at most 0.35 | Dies at once below 0.20 | 3.0 m | `Core/SpeciesWave2/BirchAlder/BirchAlderRegeneration.cs:61-63`, `Core/MultiArea/BirchAlder/BirchAlderLive.cs:497-505` |
-| Common alder | **No shaded stage.** Same design | Light at least 0.55, undergrowth at most 0.40, suitable moisture **and** exposed mineral ground | Dies at once below 0.20 | 3.0 m | `BirchAlderRegeneration.cs:65-67,112`, `BirchAlderLive.cs:39,82` |
+The engine separates five things: seed supply, **entry** (a new young tree joins the model as an established juvenile), yearly survival, height growth, and promotion to a tree. It has no germination step.
 
-More detail:
+| Species | How light affects entry | How light affects yearly survival | Minimum height to become a tree | Where |
+|---|---|---|---|---|
+| Sitka spruce | Same curve as growth: 0→0, 0.10→0.10, 0.20→0.30, 0.25→0.50, 0.55→0.90, 1.0→0.80 | Loses 20% a year below 0.125; no light loss above it | 3.5 m, no light test | `Core/MultiArea/Stage5Models.cs:55-65`, `Stage5Juvenile.cs:14,69`, `Stage5Bands.cs:60-72` |
+| Sessile oak | **Its own curve**: 0.75 at zero light, rising to 1.0 at 0.10 | Keeps 20% a year in darkness, 55% at 0.05, 75% at 0.10, 90% at 0.15, 100% from 0.20 | 3.5 m **and** light of at least 0.20 | `Core/MultiArea/Phase2Models.cs:130-137`, `Phase2Rules.cs:75-86` |
+| European beech | Same curve as growth: nothing at or below 0.02, 0.15 at 0.05, 0.35 at 0.10, full at 0.35 | Loses 20% a year below 0.05; no light loss above it | 3.5 m, no light test | `Core/MultiArea/Phase2Models.cs:152-156`, `Phase2Rules.cs:75-86` |
+| Scots pine | All-or-nothing: light at least 0.60, undergrowth at most 0.30 | Dies at the yearly check below 0.20 | 3.0 m | `Core/SpeciesWave2/ScotsPine/ScotsPineRegeneration.cs:39-41`, `Core/MultiArea/ScotsPine/ScotsPineLive.cs:442-451` |
+| Downy birch | All-or-nothing: light at least 0.65, undergrowth at most 0.35 | Dies at the yearly check below 0.20 | 3.0 m | `Core/SpeciesWave2/BirchAlder/BirchAlderRegeneration.cs:61-63`, `Core/MultiArea/BirchAlder/BirchAlderLive.cs:497-505` |
+| Common alder | All-or-nothing: light at least 0.55, undergrowth at most 0.40, suitable moisture and a bare-ground test (see 2.3) | Dies at the yearly check below 0.20 | 3.0 m | `BirchAlderRegeneration.cs:65-67,112`, `BirchAlderLive.cs:35-39,81-83` |
 
-- Sitka, oak and beech live in up to four blended **bands** per species in each ground cell. New bands start at 0.15 m (Sitka, beech) or 0.18 m (oak), so there is no first-weeks seedling stage.
-- When bands merge, their heights and ages are averaged by abundance (`Stage5Bands.cs:189-192`). A fresh carpet and an old stalled group can blur together.
-- Pine, birch and alder arrive as **single plants** 0.10 m tall. They also need a seed tree within 30 m, a good seed year and a 25% roll adjusted for moisture (`Core/MultiArea/LiveLoopGlue.cs:12-35`).
-- No band records that it is stalled, dying or misshapen. Bands store abundance, height, years and last browsing (`Stage5Bands.cs:25-32`). Browse **shape** is kept only for individual young trees (`Core/MultiArea/BrowseFormDamage.cs:19-20`).
-- The rules in `Assets/ForestPrototype/JuvenileEcologyRules.cs` are identical on `origin/main` and `origin/integration/2d-sim`.
+How to read this table:
 
-### 2.2 What those rules mean in practice
+- **Oak's 0.75 in darkness is a multiplier.** It does not mean that 75% of acorns germinate. For Sitka, oak and beech, seed supply × light response × site suitability must exceed 0.01 before anything enters (`Stage5Bands.cs:60-72`, `Phase2Rules.cs:145-151`).
+- **Only oak has three separate light tables.** Sitka and beech share one curve for entry and growth, but still calculate survival separately.
+- **Pine, birch and alder lack a low-light entry stage, not low-light survival.** A plant already present at index 0.30 survives, and can gain 20 cm a year if unbrowsed with neutral moisture, although no new one could enter there (`LiveLoopGlue.cs:19-35`). Below 1 m, dense undergrowth can also kill it.
+- **Older stock is updated first.** Each year, existing bands grow and take losses before new ones enter (`Phase2Annual.cs:123-159`).
+- Sitka, oak and beech are stored as blended **bands** of young trees. Merging averages their heights and ages (`Stage5Bands.cs:189-203`), so a fresh carpet and an old stalled group can blur together.
+- Pine, birch and alder are stored as **single plants**, starting at 0.10 m. They need a seed tree within 30 m, a good seed year and a 25% roll adjusted for moisture (`LiveLoopGlue.cs:12-35`).
+- No band records that it is stalled, dying or misshapen. Browse shape is kept only for individual young trees (`BrowseFormDamage.cs:19-20`).
+- `Assets/ForestPrototype/JuvenileEcologyRules.cs` is identical on `origin/main` and `origin/integration/2d-sim`.
 
-This is arithmetic from the rules above, for light alone. Browsing, undergrowth and crowding are left out.
+### 2.2 What those rules mean for a band that already exists
 
-| Engine light | Sitka: left after 5 years / growth per year | Oak: left after 5 years / growth per year | Beech: left after 5 years / growth per year |
+This is arithmetic from the rules, for light alone: the abundance left after five annual updates, and one year's possible height growth. Browsing, undergrowth and crowding are left out.
+
+| Engine light | Sitka: abundance left / growth per year | Oak: abundance left / growth per year | Beech: abundance left / growth per year |
 |---:|---:|---:|---:|
 | 0.03 | 33% / 1 cm | 1% / under 1 cm | 33% / 2 cm |
 | 0.05 | 33% / 2 cm | 5% / 1 cm | 100% / 5 cm |
@@ -54,142 +60,197 @@ This is arithmetic from the rules above, for light alone. Browsing, undergrowth 
 | 0.15 | 100% / 7 cm | 59% / 5 cm | 100% / 18 cm |
 | 0.20 | 100% / 11 cm | 100% / 11 cm | 100% / 23 cm |
 
-- **Oak looks sensible.** Many arrive and most fade within about five years in deep shade, which matches the direction of C4.
-- **Sitka is probably too durable in the darkest cells.** A third would remain after five years at 0.03, while the closest field trial had none after four (C2). The two light scales differ, so this is a warning and not a calibration.
-- **Beech arrives too weakly in shade** for a species whose seedlings tolerate deep shade (C8). Its long waiting time looks reasonable in direction.
-- **Pine, birch and alder have a very narrow window.** The engine's undergrowth target at each species' minimum light (about 0.51 for pine, 0.55 for birch, 0.48 for alder) is above the limit that species accepts. They can only arrive soon after opening or clearing, before the undergrowth catches up.
+The table cannot be laid directly against field percentages. The light scales differ, and band abundance is not a count of plants. It raises three **hypotheses to test**:
 
-### 2.3 What reaches the player
+- Oak's steep fall in the dark agrees in direction with Killarney (I1) and upland Britain (C4).
+- Sitka may last too long in the darkest cells. The nearest trials saw heavy losses of planted stock (C2, I9).
+- Beech may enter too weakly in the dark. Long persistence is documented; an entry rate is not.
+
+### 2.3 Hidden gates that decide what can appear
+
+**Becoming a tree (Sitka, oak, beech).** The 3.5 m height only makes a band *eligible*.
+
+- A cell holds up to four represented bands per species, plus one tiny accumulator. At 2.5 m the dividing line is an abundance of 0.0025. The accumulator can never become a tree (`Stage5Models.cs:85-90,120-126`, `Stage5Promotion.cs:23-35`).
+- At most **one tree per 5 m block per year** is created. Each 2.5 m cell in the block earns one credit a year, and a tree costs four (`Phase2Annual.cs:354-467`).
+- When a tree is created, matching bands of the same species and year in the block's other cells are removed with it. **A patch that vanishes from the data has not necessarily died.** The display must not show it as a die-off.
+
+Pine, birch and alder are promoted one plant at a time at 3.0 m.
+
+**Natural alder needs a cleared patch.** The bare-ground test is a stand-in, not a soil measurement. It passes if a spot-clearing patch covers the cell centre, or if undergrowth is below 0.10. Undergrowth is updated before the test. At alder's minimum light it rises from zero to 0.143 in one update, already over the limit, and more light only raises it. So **in the yearly run, natural alder cannot enter without a spot-cleared patch over the cell centre** (`BirchAlderLive.cs:35-39,81-83,453-458`, `AnnualPipeline.cs:554-583`). Moisture, seed trees, free space, chance and the 0.40 undergrowth limit still apply.
+
+**Pine and birch have a short window.** Undergrowth climbs towards about 0.51 (pine) and 0.55 (birch) at each species' minimum light, above what that species accepts. Starting from zero cover, both have about two yearly updates at minimum light and one at full light. Low starting cover can open the same window without any recent work (`Stage5Undergrowth.cs:10-24`).
+
+### 2.4 What reaches the player
 
 | Information | 2D | 3D walk |
 |---|---|---|
 | Sitka, oak and beech bands | Species flags on the map; full height and abundance when a cell is inspected | **Not sent** |
 | Natural pine, birch and alder young | Sent as separate lists and drawn in the 2.5D view | **Not sent** |
 | Planted oak and beech | Yes | Yes, drawn between 0.4 and 3.5 m |
-| Planted pine, birch and alder | Yes | **Silently left out** (`Ui/MultiApi.UnityBridge.cs:338-344`) |
+| Planted pine, birch and alder | Yes | **Silently left out** (`Ui/MultiApi.UnityBridge.cs:326-352`) |
 | Light, bramble and bracken per cell | Yes (`Core/MultiArea/MultiAreaEcology.cs:310-313`) | **Not sent** |
-| Seedlings that died | Not kept for bands | **Not sent** |
-| Any natural young tree | From arrival | Only once it becomes a tree, at 3.5 m or 3.0 m |
+| Seedlings that died in bands | Not kept as individuals | **Not sent** |
+| Any natural young tree | Once it enters the model | Only once it becomes a tree |
 
-The 3D payload is built in `RackSnapshotAsync` (`Ui/MultiApi.UnityBridge.cs:188-201`, contract 2).
+The 3D data is built in `RackSnapshotAsync` (`Ui/MultiApi.UnityBridge.cs:188-201`, contract 2).
 
-The Unity walk code is not on `integration/2d-sim` or `main`. It was read on `origin/feat/unity-3d-playtest-tutorial-tablet-halos-20261223` (`c92d4619cc5d70769de49220ea6c6c08a1960049`). There, `RackUndergrowthSites.cs` says its rules are "artistic, not ecological data", and `RackGround.cs` says "The moss is decoration, not ecological data". Bramble and bracken are placed by pattern, not by the engine's cover. **The floor can therefore suggest conditions the engine does not have.**
+The Unity walk code is not on `integration/2d-sim` or `main`. It was read on `origin/feat/unity-3d-playtest-tutorial-tablet-halos-20261223` (`c92d4619cc5d70769de49220ea6c6c08a1960049`). Decorative plants there follow stand geometry, crown openings and past cuts, but receive **no simulated cover**. `RackUndergrowthSites.cs` calls its rules "artistic, not ecological data", and `RackGround.cs` says "The moss is decoration, not ecological data". **The floor can therefore suggest conditions the engine does not have.**
 
 ## 3. What the evidence says, by species (Pillar 2)
 
-### 3.1 Two different strategies
+Light is measured differently in different studies: percent of full light, canopy openness, or canopy cover. "Deep shade" here means about 5–10% light or less, "partial" about 10–20%, "gap" above about 20–30%. These are reading aids, not measured boundaries.
 
-**Heavy seeds (oak, beech)** carry a food reserve. The seedling can appear, and look healthy, in shade that cannot feed it. Its first summer tells you about the seed, not the site.
+### 3.1 Two seed strategies
 
-**Small wind-blown seeds (Sitka, pine, birch, alder)** carry little reserve. Whether they start depends mostly on a damp, open surface. For conifers, light is "much less influential" at germination than temperature and moisture (C3). They then depend on their own leaves very early.
+**Heavy seeds (oak, beech)** carry a food reserve, so a seedling can look healthy for a while in shade that cannot feed it. **Small seeds (the other four)** carry little and depend early on a damp surface and their own leaves. For conifers, light is "much less influential" at germination than temperature and moisture (C3).
 
-*The reserve explanation is source-backed for oak (C4). Extending it to all six species is general ecological reasoning.*
+Moisture, seedbed and damage matter for every species from the first year. *The reserve explanation is source-backed for oak (C4). Extending it to all six is general ecological reasoning.*
 
-### 3.2 Species summary
+### 3.2 Can it start in the shade?
 
-"Deep shade" means under about 5–10% light, "partial" about 10–20%, "gap" above about 20–30%. These are reading aids, not measured boundaries.
+This table covers **germination and emergence only**, not survival.
 
-| Species | Can it germinate in deep shade? | Then what, in deep shade? | Partial shade | Gap | Does it wait for release? | Confidence |
-|---|---|---|---|---|---|---|
-| **Sitka spruce** | Plausible on damp, thin litter or low moss. No direct count found | First-summer drying is the main early loss. Survivors commonly last two or three seasons (C3). Planted seedlings: none left at year 4 under 5% light (C2) | Survival about 65% at about 16% light after four years, planted (C2). Growth slows and side shoots outgrow the leader (C1) | Grows well; about 20–25% light is the usual minimum (C7), best near 50–60% | **Partly.** Can sit suppressed at middling light. How many years is a gap in the evidence | Good on light, weak on germination |
-| **Sessile oak** | **Yes**, in large numbers after a good acorn year (C4) | Fades over about five years; a few reach eight, often with dieback (C4) | Lives longer but grows little; optimum growth needs over 20% light in Belgium (B5) | Can recruit if browsing and competing plants are low | **No**, not reliably. Browsed oak in better light can stay under 50 cm for 25 years (C4) | Good |
-| **European beech** | **Yes** | Persists for many years, slow and sideways (C8, B1). First-year losses are still heavy: 44% survived the first season in Bohemia (B3) | Near its best growth by about 10% light in Belgium (B5) | Grows upright | **Yes**, the clearest of the six. Decades are possible | Good on direction; Irish data missing |
-| **Scots pine** | Probable on a suitable surface; no deep-shade count found | Planted seedlings: 58% alive after one season, none after four years (C2) | 31.6% alive after four years at about 16% light (C2) | Needs roughly 30–35% light or more (C1, C2) | **Not in dark stands.** Turkish saplings waited 10–14 years under partial cover (B8) | Good on light, weak on waiting |
-| **Downy birch** | Shade "had little effect on seedling establishment" in the Highlands (C10). Not tested under closed Sitka | Few reach a second year anywhere (C10). Rarely passes the seedling stage under its own canopy (C9) | Probably brief | Best on open, disturbed ground | **No** evidence that it does | Fair |
-| **Common alder** | Weak. About 5% light needed for the first year (C12, second-hand) | Plants up to 5 cm tall and 2–3 years old occur in some woods, but rarely get further (C12) | About 20% light needed after the first year (C12, second-hand) | Recruits on wet, freshly exposed ground (C8) | **No** evidence that it does | Fair; relies on old British work |
+| Species | Best evidence | Label | What it does not show |
+|---|---|---|---|
+| **Sitka spruce** | Natural seedlings appeared among underplanted trees in thinned Sitka, Co. Wicklow (I9). Sown seed gave many first-autumn seedlings under about 80% canopy cover at Djouce (I10) | `IRISH DIRECT` | No count of germinants in closed, unthinned Sitka. I10 used heavy sowing and counted what was alive in September |
+| **Sessile oak** | Self-sown seedlings found under canopy at 3–4% light in Killarney (I1). Seedlings appear in quantity after good seed years (C4) | `IRISH DIRECT`, `CLOSE TRANSFER` | The share of acorns that germinate by light level |
+| **European beech** | Seed germinated in full darkness in a cold Polish laboratory test (B18) | `BROADER TRANSFER` | A forest-floor rate |
+| **Scots pine** | Finnish seed germinated in darkness, though more slowly in early autumn collections (B16) | `BROADER TRANSFER` | A forest-floor rate |
+| **Downy birch** | Mixed. Shading "had little effect on seedling establishment" across 20 Highland sites, two birches pooled, light not given (C10). In the laboratory, **unchilled** seed needed light (B19) | `CLOSE TRANSFER`, `BROADER TRANSFER` | Whether seed chilled by an Irish winter still needs light. Nothing on closed Sitka |
+| **Common alder** | Possible in darkness, but lower on average: about 12% against 75% in light at 25 °C, a difference the study could not confirm statistically (B15) | `BROADER TRANSFER` | A forest-floor rate |
 
-### 3.3 How long seedlings last
+**No light percentage can honestly be given as a germination cut-off for any of the six.**
 
-| Period | What a dark floor may show |
-|---|---|
-| **First summer** | The largest conifer losses, mainly from drying (C3). Oak can still look healthy on its food reserve |
-| **Years 2–3** | Sitka runs out. In C2 the biggest losses came between the second and third seasons. Birch is mostly gone (C10). Alder may linger as plants under 5 cm (C12) |
-| **Years 4–5** | Most oak from one acorn year has faded. Beech is thinner but still present; in Bohemia 45.7% of the one-year-old density remained after three seasons (B3) |
-| **Years 8–20** | Beech. A few oaks at most. Killarney figures of 8 and 20 years for oak are reported in search summaries of I1 and are **UNVERIFIED** |
+### 3.3 What happens afterwards
 
-**A warning about counting.** Fewer than 25% of conifer germinants commonly remain by year 4, and British guidance treats the third year after germination as the earliest time for a reliable count (C3). A flush of one- and two-year-olds is not yet a result.
+This table covers **survival and growth**, with the type of plant stated.
 
-### 3.4 The question about tight, unthinned Sitka
+| Species | Deep shade | Partial shade | Gap | Does it wait? |
+|---|---|---|---|---|
+| **Sitka spruce** | Planted stock: none alive after four years at about 2.4% light (C2). Natural seedlings in thinned Wicklow Sitka "fail to become successfully established"; the light where they stood was not reported (I9) | Planted: 65% alive after four years at about 16% light (C2). Side shoots start to outgrow the leader (C1) | Grows well. About 20–25% light is the usual minimum for adequate growth (C7) | **Partly.** How many years is a `RESEARCH GAP` |
+| **Sessile oak** | Killarney, 3–4% light: 250 → 74 (year 4) → 17 (year 8) → 0 (year 20) (I1). A separate 32-year Killarney study also found no regeneration beneath the oak canopy, even with deer excluded (I2) | Older British trial: 18% and 32% alive after eight years at 15% and 19% daylight, but averaging only 18 cm tall (C4) | Can recruit if browsing and competition are low (I1). Belgian saplings needed over 20% light for best height growth (B5) | **Not reliably** |
+| **European beech** | Persists for many years, slow and sideways (C8, B1). Irish underplanted beech also suffered heavy losses in the densest plots, possibly partly from insects (I9) | Belgian saplings aged 7–13 neared best height growth at about 10% light (B5) | Grows upright | **Yes**, the clearest of the six |
+| **Scots pine** | Planted stock: none alive at the end of the trial at about 2.4% light (C2) | Planted: 31.6% alive at the end of the trial at about 16% light (C2) | About 30–35% light is guidance for *satisfactory growth*, not survival (C1, C2) | Turkish saplings waited about 10–14 years under **partial** cover (B8). Nothing for dark stands |
+| **Downy birch** | "Rarely regenerates beyond the seedling stage under its own canopy", light not given (C9). Planted in Wicklow Sitka: over a third died within two seasons, where canopy openness averaged about 11% at best (I9) | Gap | Best on open, disturbed ground (C8) | No evidence that it does |
+| **Common alder** | No measured record found by light level | About 5% light for first-year establishment and 20% for later survival, both second-hand (C12) | Recruits on wet, freshly exposed ground (C8) | No evidence that it does |
+
+### 3.4 How long seedlings last on a dark floor
+
+| Species | First summer | Years 2–5 | Years 8–20 |
+|---|---|---|---|
+| **Sitka** | Drying is a known risk for conifers (C3). Rate: gap | Some young conifers last two to three seasons under quite dense stands (C3). Natural Sitka rate: gap | Gap |
+| **Oak** | Present in number (I1) | 192 of 250 in year 2, 126 in year 3, 74 in year 4; year 5 not counted (I1) | 17 in year 8, one in years 16 and 18, none in year 20 (I1) |
+| **Beech** | Gap for a known dark floor | Gap for a known dark floor | Decades are possible: a modelled mean of 72 years in one Ukrainian forest (B2). **Do not use as a constant** |
+| **Pine** | Gap | Gap for natural seedlings | Gap |
+| **Birch** | Numerous across 20 Highland sites, light not given (C10) | Few reached a second year at those sites (C10) | Gap |
+| **Alder** | Frequent in some woods, light not given (C12) | Plants up to 5 cm tall and 2–3 years old occur, but rarely get further (C12) | Gap |
+
+The Killarney median plot had reached zero by year eight. This is one fenced wood, and the sample mixed planted sprouting acorns with self-sown seedlings.
+
+**A warning about counting.** Fewer than 25% of conifer germinants commonly remain by year 4, and British guidance treats the third year after germination as the earliest time for a reliable count (C3). High numbers can also go with poor growth: denser Sitka stands had slightly more young seedlings but shorter ones (C16, abstract only).
+
+### 3.5 The question about tight, unthinned Sitka
 
 **Do any Sitka seedlings germinate under less than 5% light on closed needle litter?**
-Probably some, in a good seed year, where the litter stays damp. Needle litter can be a very good surface for germination but dries quickly (C3). In Ireland, Sitka regenerates best on "low moss and litter" (I3), though that study covered reforestation sites. **No count from a closed, unthinned Irish stand was found.** This is a `RESEARCH GAP`.
 
-**Where would they be visible?**
-Mostly at brighter places. After four thinnings at Ballycullen, Teagasc saw seedlings "only near the edges of the plantation", and at Fossy Hill they were beginning to appear where trees had blown down (I4). Seed supply and stand age may also explain this, so it does not prove that light alone is responsible.
+`RESEARCH GAP / UNSUPPORTED` for that exact setting. Damp litter makes it **plausible**. The nearest Irish evidence shows Sitka starting under cover in **thinned** stands (I9, I10).
 
-**What happens in years 1 to 3?**
+| | What can be said for natural seedlings in that setting | Numbers |
+|---|---|---|
+| **Year 1** | Some may emerge in damp spots. Drying is the main known risk (C3) | **UNVERIFIED** |
+| **Year 2** | Survivors would be very small and growing poorly | **UNVERIFIED** |
+| **Year 3** | Continued loss is likely without more light | **UNVERIFIED** |
 
-- **Year 1:** many tiny seedlings can appear in damp spots. Drying kills many.
-- **Year 2:** survivors stay very small. In shade, green spruce aphid is more numerous and cuts leader growth (C17).
-- **Year 3:** most are gone. In the Scottish trial, planted Sitka under less than 5% light fell to **zero by year 4** (C2). That plot had already been respaced to 625 trees per hectare, so an untouched stand would normally be darker.
+**Separate comparisons that point the same way.** None of these measured natural seedlings on closed litter.
 
-**A single thinning is not enough.** In British plots the benefit was gone after 10 years; as the canopy closes, small seedlings die (C5). In an Irish trial, Sitka and birch had significant mortality two years after thinning because the canopy closed quickly (I5).
+- **Edinburgh, planted one-year-old stock (C2).** At about 2.4% light, over 95% of Sitka survived the first season and none survived the fourth. Early survival was misleading.
+- **Wicklow, planted stock in thinned Sitka (I9).** After two seasons, Sitka losses were 44% in the most open plots and 91% in the densest. By 2010 nearly all underplanted trees of every species had died, **except in one plot section with a real gap**, where most kept growing.
+- **Wicklow, natural seedlings (I9).** They appeared, then failed. The report also cites British work that found no natural Sitka regeneration at 5–7% canopy openness, but did find it above 10%.
+- **Shade and aphids (C17).** In an infestation experiment, green spruce aphid was denser in shade and cut leader growth.
 
-### 3.5 Effect of the ground surface
+**Where would seedlings be visible?** Mostly at brighter places. After four thinnings at Ballycullen, Teagasc saw seedlings "only near the edges of the plantation", and at Fossy Hill they were starting where trees had blown down (I4). Seed supply and stand age may also explain this.
 
-"G" is germination and "S" is survival. A blank evidence note means no usable evidence was found.
+**Is one thinning enough?** It *may* not be. Canopy openness in the Wicklow stand fell again within two years of thinning (I9), and a second Irish trial lost Sitka and birch as the canopy closed (I5). In British plots, regeneration was less likely in stands thinned more than ten years ago or never (C5).
 
-| Surface | Sitka | Oak | Beech | Scots pine | Birch | Alder |
-|---|---|---|---|---|---|---|
-| **Needle litter** | G good if damp and thin; S poor when it dries (C3, I3) | Gap | Gap | G good if damp; dries out (C3, conifers generally) | Few seedlings on litter (C10) | Gap |
-| **Low, thin moss** | Good (I3, C5) | Gap | Gap | Gap | Few on mosses other than *Sphagnum* (C10) | Gap |
-| **Deep, dense moss** | S poor; roots may not reach soil (C3, C5) | Gap | Gap | S poor (C3, conifers generally) | Dense *Sphagnum* cushions carried **many** first-year seedlings (C10) | Gap |
-| **Broadleaf litter** | Gap | **Good**; covers acorns and keeps them moist (C4) | Deep litter harmful (C8, B4) | Gap | Few (C10) | Poor by inference |
-| **Bare mineral soil** | Mixing litter into the top soil improves the seedbed (C3) | Not essential | Gap; deep litter is the known problem | **Good**; often needs ground disturbance (C3). Burnt ground had 9.8 times more new seedlings (C14) | **Best** (C8, C9, C10) | **Best, if wet** (C8, C11) |
-| **Wet or riverside ground** | Thin peat with sparse plants can suit it (I3) | Gap | Unsuitable by general knowledge | Small pine more common on wetter ground at Glen Tanar (C13) | Tolerates some wetness; alder copes better (C11) | **Its natural place** (C11, C12) |
-| **Bramble or bracken** | Negative in conifer guidance (C3) | Harmful through shade; weakens seedlings (C4) | More than light cover is harmful (C8) | Negative (C3) | Dense cover inhibits; can appear among bracken (C8) | Poor in thick vegetation (C11) |
+### 3.6 Effect of the ground surface
 
-"Gap" means `RESEARCH GAP / UNSUPPORTED`. Do not fill it by copying Sitka values.
+Each result is marked by what was measured: **G** germination, **E** emergence, **S** survival, **Gr** growth, **A** association seen in a survey. Species not named under a surface are a `RESEARCH GAP / UNSUPPORTED`. Do not fill them with Sitka values.
+
+| Surface | What was found | No usable evidence for |
+|---|---|---|
+| **Needle litter** | Conifers generally: **G** can be very favourable, but dries fast (C3). Sitka: **A** regenerates most readily on low moss and litter, on Irish reforestation sites (I3); **E+S** many sown seedlings on undisturbed humus under cover (I10). Birch: **A** few on litter (C10). Alder: **G** none in 16 weeks on spruce litter in pots, then 18–78% once watered continuously (B15) | Oak, beech |
+| **Broadleaf litter** | Oak: **G** best under a *thin* cover (C4). Beech: **E, S** deep litter harmful (C8, B4). Birch: **A** few on litter, type not given (C10) | Sitka, pine, alder |
+| **Low or feather moss** | Sitka: **A** favourable (I3, C5). Pine: **Gr** *Pleurozium* harmless in pots, taller *Hylocomium* and *Polytrichum* harmful (B17). Oak: **G** moss cover "particularly favourable" for acorns (C4). Birch: **A** few on mosses other than *Sphagnum* (C10). Alder: **G** none in 16 weeks on mixed moss, then 19–64% once watered (B15) | Beech |
+| **Damp *Sphagnum*** | Birch: **A** highest first-year densities on dense cushions; later survival there not measured (C10). Pine: **Gr** *S. girgensohnii* harmless in pots (B17) | Sitka, oak, beech, alder |
+| **Deep, dense moss** | Conifers: **S** greater losses on dense mosses than on less compact ones; can block roots and dry out (C3). Sitka: tall moss may stop roots reaching soil (C5) | Oak, beech, birch, alder |
+| **Bare mineral soil** | Sitka: **E+S** raking to mineral soil gave almost three times the seedlings, but only under the denser cover (I10). Birch: **G, A** good (C8, C9, C10). Alder: **G** 12–72% on open soil in pots; **S** fell on dry soil and with more light (B15). Pine: guidance says ground disturbance is often needed (C3) | Oak, beech |
+| **Wet or riverside ground** | Alder: needs a surface that stays moist for 20–30 days in spring, in drier climates (C11). Oak: **S** worse on badly drained peaty ground, 31 → 4 seedlings by year eight (I1). Pine: **A** more small pine on wetter ground at one Scottish site (C13). Birch: copes less well than alder with waterlogging (C11). Sitka: **A** poor soils with a peat layer and *thin ground vegetation* regenerated more readily than gleys (I3) | Beech |
+| **Bramble** | Oak: **both ways**. During a deer break-in at Killarney, 11% of oaks were browsed where surrounding plants were left, against 49% where they were weeded out. Bramble gave the best cover, but plants left in place later lowered oak survival (I1). Heavy bramble shade is harmful (C4). For pedunculate oak in England, modelled yearly survival was about 80% at 25% cover and 50% at 60% (C18). Beech: more than light weed cover is harmful (C8) | Sitka, pine, birch, alder. A negative link in C3 is for Douglas fir |
+| **Bracken** | Oak: **Gr** heavy shade makes plants drawn-up and weak (C4); **S** lower with more cover, pedunculate oak (C18). Birch: found in less dense bracken; dense cover inhibits (C8) | Sitka, pine, beech, alder. A negative link in C3 is for Douglas fir |
+
+Moisture and depth may explain why sources disagree about litter. That is a reasonable reading, not a measured rule.
 
 **Reading the ground.** If ground plants are abundant but there are no young trees, light is probably **not** the limit (C1). Look instead at seed supply, browsing and competition.
 
 ## 4. What the player should see (Pillar 3)
 
-### 4.1 Four floor states
+### 4.1 Four floor views
 
-| State | What it means | What to look for | What it must not imply |
+**All four views are `SIMULATION ABSTRACTION / CALIBRATION`.** They describe what is visible. They do not diagnose a cause.
+
+| View | From walking distance | Close up | What it must not claim |
 |---|---|---|---|
-| **1. Fresh flush** (years 1–2) | Seed arrived and germinated | Many small plants of **one even height**. Oak: single upright shoots. Beech: large jade-green seed leaves (C8). Sitka: tiny green tufts in damp hollows | Success |
-| **2. Stalled or fading** | Alive, but not getting enough light | Low height with **no strong leader**; thin patches, gaps and dead stems. Species signs are in 4.2 | Failure in every case. Beech can recover |
-| **3. Browsed or damaged** | Animals are holding them back | Clipped tips, bushy hedge shape, forks. Often in **good light** | A light problem |
-| **4. Recruiting** | Regeneration is succeeding | Clear vertical leader, full foliage, **mixed heights** rising above bramble and bracken towards 1.5–3.5 m | Certainty. It can still be browsed or shaded later |
+| **1. New seedlings** | A low patch of similar-sized plants | Oak: single upright shoots. Beech: large jade-green seed leaves (C8) | Success |
+| **2. Possibly stalled** | Low or spreading plants, no taller than on the last visit | Leader shorter than side shoots (Sitka); flat sprays (beech) | That shade is the cause, or that they will die |
+| **3. Signs of damage** | Short, dense or bushy outline | Clipped or missing tips, forks | That an animal did it, unless the engine recorded browsing |
+| **4. Growing up** | Clear leaders rising above bramble and bracken | Full foliage, longer leader | Certainty. They can still be shaded or browsed later |
 
-The most useful comparison for a player: **"Are they getting taller, or are there just a lot of them?"**
+- **Views can overlap.** A plant can be shaded and browsed at once.
+- **Forks alone prove nothing.** In one study, forked and broom-shaped beech became *more* common with more light (B6).
+- **The strongest cue is change.** The question for the player is: **"Are they taller than last time, or are there just a lot of them?"**
+- Do not show mildew, dead stems or a definite browsing or shade diagnosis without a matching engine record.
 
 ### 4.2 Species signs
 
-| Species | Stalled in shade | Growing well | Evidence |
+| Species | Possibly stalled | Growing well | Evidence |
 |---|---|---|---|
-| **Sitka** | Flat "umbrella": side shoots longer than the leader. Applies above about 25 cm | Leader clearly longer than side shoots. A ratio of 1.5 has been proposed as a field test | C1, C6. **Strong** |
-| **Beech** | Leaning or bent top, flat layered sprays | Upright leader. Some straighten after opening, some may not | C8, B6, B7. **Strong**, recovery uncertain |
-| **Oak** | Thin, weak shoot; few leaves; dead tip; white mildew. Caterpillar-stripped seedlings look like "small sticks" | Sturdy upright shoot, clean leaves | C4, B11. **Good** |
-| **Scots pine** | **No umbrella.** Little or no height growth; thin crown | Strong leader | C1 for no umbrella, B8 for halted growth. Thin crown is `CALIBRATION` |
-| **Birch** | Mostly **absence**: tiny plants that do not return next year | Slim, fast upright stem on open ground | C9, C10. Detailed shape is `CALIBRATION` |
-| **Alder** | Tiny plants under 5 cm in wet woodland | Upright stems in groups on wet, bare edges | C12, C8. Detailed shape is `CALIBRATION` |
+| **Sitka** | Flat "umbrella": top side shoots longer than the leader. Assess only plants above about 25 cm | Leader clearly longer. A ratio of 1.5 is a cautious field aid for undamaged trees | C1, C6. **Strong** for the cue. The size at which the shape first appears is **UNVERIFIED** |
+| **Beech** | Leaning or bent top, flat layered sprays | Upright leader. Some straighten after opening | C8, B6, B7. **Strong**; recovery uncertain |
+| **Oak** | Thin, weak shoot; few leaves | Sturdy upright shoot | C4, I1. **Good** for low growth. Fine details are close-up only |
+| **Scots pine** | **No umbrella.** Little height growth | Strong leader | C1, B8. Crown detail is `CALIBRATION` |
+| **Birch** | Mostly **absence** on the next visit | Slim upright stem on open ground | C9, C10. Shape is `CALIBRATION` |
+| **Alder** | Tiny plants under 5 cm in wet woodland | Upright stems on wet, bare edges | C12, C8. Shape is `CALIBRATION` |
 
-**Browsed oak or shaded oak?** This is a valuable lesson. Browsed oak is short, dense and woody. Shaded oak is short, thin and sparse. The remedy differs: protection for one, light for the other.
+Mildew is not a shade sign. In Killarney it was mainly in the bright clearing, and its effect appeared negligible (I1).
 
 ### 4.3 Forest-Floor Detail Priority Guide for 3D
 
-Listed by teaching value. This ranking is design judgement (`CALIBRATION`), based on which cues the evidence supports. No frame-rate or polygon figures are given because nothing was measured.
+Listed by teaching value. This ranking is design judgement (`CALIBRATION`). Nothing was measured or viewed in Unity.
 
 | Priority | Spend detail on | Why it teaches | Practical approach |
 |---:|---|---|---|
-| **1** | **Young trees 0.3–3.5 m**, by species, height and shape | This is where success and stall separate | Three shapes each for Sitka, oak and beech (vigorous, stalled, browsed). Leader and side shoots must read at walking distance |
-| **2** | **Ground surface**: dry needles, thin moss, deep moss, leaf litter, bare soil, wet ground | Explains why seedlings are here and not there | Blended ground materials first, geometry second |
-| **3** | **Bramble and bracken at the engine's real cover** | Shows competition honestly | Reuse the current plants, but place them from engine values |
-| **4** | **Seedling carpets** in years 1–2 | Shows "present, not yet successful" | Cheap instanced plants near the camera, thinning out with distance. Even height, patchy cover |
-| **5** | **Pine, birch and alder young trees** | They mark real gaps, wet edges and disturbance | One upright shape each at first. Include the planted ones now left out |
-| **6** | **Small landforms**: stumps, root plates, wheel marks on extraction racks, brash | Links disturbance to new seedlings | A few clear examples near racks and gaps |
-| **7** | Cones, twigs, loose bark | Atmosphere only | Keep the current set; add no more |
+| **1** | **Young trees 0.3–3.5 m**: patch extent, outline, and height against bramble and bracken | This is where growing up and stalling separate | Upright and spreading outlines for Sitka, oak and beech first. Add a damaged outline only where browsing is recorded |
+| **2** | **Change between visits** | The most honest sign of success | Draw from stored values so the same patch is comparable each time |
+| **3** | **Bramble and bracken at the engine's real cover** | Shows competition honestly | Reuse the current plants, placed from engine values |
+| **4** | **Ground surface**: dry needles, low moss, deep moss, leaf litter, bare soil, wet ground | Helps explain where seedlings start | Blended materials first. Keep it marked as decoration until the engine stores a surface |
+| **5** | **Seedling patches** | Shows "present, not yet successful" | Cheap instanced plants near the camera, only where the engine has a young band |
+| **6** | **Pine, birch and alder young trees** | They mark gaps, wet edges and disturbance | One simple shape each. Include the planted ones now left out |
+| **7** | **Stumps, root plates, wheel marks on extraction racks, brash** | Links disturbance to new seedlings | A few clear examples near racks and gaps |
+| **8** | Cones, twigs, loose bark, mildew spots | Atmosphere only; too small to carry a lesson | Keep the current set |
 
 **Rules for keeping it honest and readable**
 
 - Never place a seedling, bramble patch or moss carpet that contradicts the engine.
-- Show abundance as **sparse, patchy or carpet**. Do not show a count.
+- Show abundance as **sparse, patchy or carpet**, never as a count.
 - Reduce floor decoration before reducing tree detail when performance is tight.
-- Keep overhead species identification clear without clicking: bark on the lower 2–3 m, branching habit and crown outline. For example, smooth grey beech, ridged oak, scaly Sitka, orange upper stems on pine, pale birch, and dark alder with small cones. *These identification features are general field knowledge and were not source-checked here.*
-- The same states should appear in 2D and 3D under the same names.
+
+**Keeping the six species unmistakable overhead**
+
+A species name in the data does not guarantee a distinct tree. At the walk commit, `RackYoungForms.cs:24-36` has young forms for Sitka, oak and beech only, and other species can fall back to a spruce stand-in (`RackStand.cs:379-413`, labelled "Stand-in model" at line 687). Species files for pine, birch and alder exist there, but no tracked scene or prefab uses them.
+
+**Acceptance check for any later build:** from normal walking view, with the new floor detail on, a player can tell all six species apart by stem, branching and crown, **without clicking**. Until someone does this, walking-distance readability is **UNVERIFIED**.
+
+Likely features to aim for, from general field knowledge and **UNVERIFIED** here: smooth grey beech, ridged oak, scaly Sitka, orange upper stems on pine, pale birch, dark alder with small cones.
 
 ## 5. A minimal model for a future engine version (Pillar 4)
 
@@ -198,65 +259,78 @@ Listed by teaching value. This ranking is design judgement (`CALIBRATION`), base
 ### 5.1 The idea
 
 ```
-seed arrives  →  PRESENT  →  WAITING  →  RECRUITING  →  tree
-                    ↓            ↓            ↑
-                  fades        fades     light improves
+seed lands → germinates → NEW SEEDLINGS ───→ GROWING UP → tree
+                                │              ↑     ↓
+                                └────────→ POSSIBLY STALLED
 ```
 
-- **Present:** seedlings germinated. Depends mainly on seed and ground surface.
-- **Waiting:** alive without useful height growth. How long depends on species and light.
-- **Recruiting:** gaining height each year.
-- Browsing and undergrowth act on every stage and stay separate from light.
+- A seedling can go **straight** to growing up if conditions are good.
+- One that was growing can stall later if the canopy closes.
+- Plants can be lost at any stage, including while growing up.
+- Damage is a separate condition that can overlap any stage.
+
+The separation of stages is **empirically supported**. The order, names and boxes are `SIMULATION ABSTRACTION`.
 
 ### 5.2 Two steps, in order
 
 **Step A: show what already exists. No change to ecology rules or saves.**
 
-1. Send, for each ground cell in the walked rack: light, bramble, bracken, and each species' height, age, abundance and last browsing.
-2. Send natural pine, birch and alder recruits, and the planted ones now left out.
-3. Work out the display state from those values. For example, "waiting" means low light and short for its age.
+1. Send, for each ground cell in the walked rack: light, bramble and bracken.
+2. Send **each band separately**, with its height, year, abundance, expected browsing and whether it is a represented band.
+3. Send natural pine, birch and alder plants as individuals, and the planted ones now left out.
+4. Work out a display view from those values, for example "possibly stalled" when a band is short for its age.
 
-This makes the 3D floor honest for Sitka, oak and beech. It does **not** give correct shaded carpets for Sitka or beech, or any for pine, birch and alder, because the engine does not produce them. Merged bands also blur ages, so "short for its age" is approximate.
+Limits of Step A: one snapshot holds no recent height gain, so real growth needs two comparable visits. Merged bands blur age. A band that left through promotion must not be shown as dead. Step A shows no shaded seedling flush that the engine does not already have.
 
-**Step B: a versioned ecology change, only if the owner approves it.** The smallest useful addition per species in each 2.5 m cell:
+**Step B: a versioned ecology change, only if the owner approves it.** The smallest useful addition per 2.5 m cell:
 
 | Addition | Purpose | Status |
 |---|---|---|
-| **New-seedling abundance** (none, sparse, patchy, carpet) and **its year** | Keeps a fresh flush apart from older bands | Separation is `empirically supported`; the classes are `CALIBRATION` |
-| **Years in poor light**, one small counter per band | Drives waiting, fading and shape | The direction is supported; the counter is `SIMULATION ABSTRACTION` |
-| **Ground surface type**, one per cell shared by all species | Drives germination | Importance is supported; the categories and their effects are `CALIBRATION` |
+| **New-seedling abundance** per species (none, sparse, patchy, carpet) and **its year** | Keeps a fresh flush apart from older stock | Keeping stages apart is supported; classes and amounts are `CALIBRATION` |
+| **Years in poor light**, one small counter per band (Sitka, oak and beech only) | Helps separate a stalled band from a young one | `SIMULATION ABSTRACTION` |
+| **Ground surface type**, one per cell shared by all species | Affects germination | That surfaces matter is supported; one type per cell and all effect sizes are `CALIBRATION` |
 
-Nothing else is needed. Individual seedlings, exact counts and a separate disease model would add complexity without better evidence.
+**Proposed handoff, so nothing is counted twice** (`CALIBRATION`). A new flush lasts one yearly update.
+
+- **Sitka, oak and beech:** what survives joins the normal bands with its own year. This **replaces** today's direct entry; it is not added to it.
+- **Pine, birch and alder:** plants that meet the existing entry rules become individuals as now. The rest of the flush expires.
+
+This rule needs its own test and a check of existing balance before anyone builds it. Individual seedlings, exact counts and a disease model are not recommended.
 
 ### 5.3 What the evidence allows
 
 | Design point | Status |
 |---|---|
-| Germination and recruitment need separate light responses | **Empirically supported** (C3, C4, C10, B10) |
-| Oak carpets, then fades within about five years in deep shade | **Empirically supported**, British upland (C4) |
-| Beech waits far longer than the others | **Empirically supported** in direction. The number of years is `CALIBRATION` |
-| Sitka below about 5% light does not last beyond a few years | **Supported for planted seedlings** (C2); applied to germinants by inference |
-| Sitka umbrella shape above about 25 cm | **Empirically supported** (C1, C6) |
+| Germination and later recruitment respond differently to light | **Empirically supported** (C3, C4, C10, B10) |
+| A separate light curve for each stage of every species | `CALIBRATION`. A proposal; the data to fit them do not exist |
+| Oak appears in deep shade, then declines over years | **Empirically supported** (I1, one Irish wood; C4, British upland) |
+| A fixed oak lifespan at a given light level | `UNSUPPORTED`. Do not use "five years" or "20 years" as a constant |
+| Beech waits longest | **Supported as a qualitative reading**. No study compared all six |
+| Natural Sitka can appear under thinned Sitka and then fail | **Empirically supported** (I9) |
+| Planted Sitka fails within a few years in very dark plots | **Empirically supported** (C2, I9). Applying it to natural germinants is inference |
+| Sitka umbrella shape, assessed above about 25 cm | **Empirically supported** (C1, C6) |
 | Umbrella shape for pine | **Contradicted** by C1. Do not use |
-| Pine, birch and alder may appear briefly in shade, then vanish | Direction supported; amounts are `CALIBRATION` |
+| Bramble both shelters and suppresses oak | **Empirically supported** (I1, C4, C18). Strength is `CALIBRATION` |
+| Size of shaded flushes, any species | `UNSUPPORTED` |
 | One light percentage per species for germination | `UNSUPPORTED` |
 | Matching field light percentages to the engine's light index | `UNSUPPORTED` until someone measures the relationship |
-| Numbers of seedlings per square metre in the game | `UNSUPPORTED`; the engine does not count stems |
+| Seedlings per square metre in the game | `UNSUPPORTED`; the engine does not count stems |
 | Years Sitka can stall at 10–20% light | `RESEARCH GAP` |
 | Germination on each surface under controlled shade, all six species | `RESEARCH GAP` |
-| Any seedling survival curve measured in closed Irish Sitka | `RESEARCH GAP` |
+| Survival of **natural** Sitka germinants in closed Irish Sitka, with measured light and seedbed | `RESEARCH GAP` |
 
 ## 6. Main limits of this report
 
-- Direct Irish evidence is thin. It is best for oak in Killarney and for Sitka on reforestation sites.
-- The key Sitka and pine survival trial used **planted, protected** seedlings, not germinants.
-- Kelly (2002) is the most relevant Irish oak study, but only its citation was confirmed. Someone should read the full paper before its 8-year and 20-year figures are used.
+- Irish evidence is strongest for oak in Killarney and for Sitka in Wicklow. Both come from a few sites.
+- The best Sitka and pine survival figures used **planted** stock, not germinants.
+- Beech, pine, birch and alder germination in low light rests on laboratory or greenhouse tests from outside Ireland.
 - Alder light figures are second-hand.
+- Page *et al.* (2001) was seen only as an abstract, and only by the reviewer.
 - Nothing was run or viewed in Unity. Statements about the 3D walk come from reading its code.
 
 ## 7. Suggested next steps
 
 1. Decide whether to approve **Step A** as a small bridge and display task.
-2. Obtain the full text of Kelly (2002) and Page *et al.* (2001).
-3. Ask Teagasc or Maynooth whether the ContinuFOR project has seedling counts by canopy openness. That would fill the largest Irish gap.
+2. Decide separately whether natural alder should really need a spot-cleared patch (section 2.3). The report recommends no change here; it only shows what the rules do.
+3. Ask Teagasc, UCD or Maynooth for natural seedling counts with measured light and seedbed in closed Irish Sitka. That would fill the largest gap.
 4. Consider **Step B** only after players have used the Step A floor.
