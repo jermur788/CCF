@@ -763,7 +763,7 @@ internal sealed partial class PlayerApi
                 bool hasPending = pendingQuote.HarvestJob is not null || pendingQuote.NonHarvestLines.Count > 0;
                 if (hasPending) quote = pendingQuote;
             }
-            return BuildEconomySnapshot(econView, quote, frozen, session.IsForestMaker);
+            return BuildEconomySnapshot(econView, quote, frozen, session.IsForestMaker) with { ExtractionRacks = ExtractionRacksOf(session) };
         }
         catch (P1Refusal)
         {
@@ -1609,7 +1609,12 @@ internal sealed partial class PlayerApi
         string? SaveBlockedCode,
         string? SaveBlockedNote,
         string Disclaimer,
-        IReadOnlyList<string> EvidenceLabels);
+        IReadOnlyList<string> EvidenceLabels)
+    {
+        // Scenario 2 only: executed and staged extraction racks (MultiApi.ExtractionRack.cs); null and omitted elsewhere.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public MultiExtractionRacksDto? ExtractionRacks { get; init; }
+    }
 
     private sealed record MultiEconomyHistoryYearDto(
         int Year,

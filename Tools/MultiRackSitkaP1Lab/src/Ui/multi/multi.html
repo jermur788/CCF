@@ -515,6 +515,7 @@
           <p class="st-item year-chip"><span class="year-word st-label">Year</span> <strong id="year-value">–</strong></p>
           <p id="status-cash" class="st-item" hidden data-scope-hide="demo1"><span class="st-label">Cash</span> <strong id="status-cash-value">–</strong></p>
           <p id="status-hours" class="st-item" hidden><span class="st-label">Time</span> <strong id="status-hours-value">–</strong></p>
+          <p id="status-retained" class="st-item" hidden title="Timber you have kept for your own use (no cash)"><span class="st-label">Retained</span> <strong id="status-retained-value">–</strong></p>
           <p id="stand-chip" class="st-item stand-chip">Avg diameter – · Basal area –</p>
           <button type="button" id="alert-badge" class="st-alert" aria-controls="alert" aria-expanded="false" hidden><span aria-hidden="true">⚠</span> <span id="alert-badge-count">0</span></button>
         </div>
@@ -1098,6 +1099,16 @@
             <div id="quick-mark-result" role="status" aria-atomic="true"></div>
             <button type="button" class="small wide" id="quick-mark-stage" disabled>Stage into Work Plan</button>
           </section>
+          <!-- Scenario 2 only: Cut New Extraction Rack (panels/extraction-rack.js). The server offers every position and price;
+               adding one stages ordinary pending Fell orders, so Quote -> Approve -> Execute below still applies. -->
+          <section id="rack-cut" class="rack-cut" aria-labelledby="rack-cut-heading" hidden>
+            <div class="rack-cut-head">
+              <h3 id="rack-cut-heading">Cut New Extraction Rack</h3>
+              <button type="button" id="rack-cut-toggle" class="secondary small" aria-expanded="false" aria-controls="rack-cut-body">Choose a position</button>
+            </div>
+            <p id="rack-cut-summary" class="small-note"></p>
+            <div id="rack-cut-body" class="rack-cut-body" hidden></div>
+          </section>
           <h3 class="plan-quote-heading">Quote and impact</h3>
           <dl id="plan-metrics" class="plan-metrics" aria-label="Work Plan summary"></dl>
           <details class="work-plan-orders-collapse">
@@ -1153,6 +1164,8 @@
         </div>
         <footer class="plan-commit-bar" aria-label="Plan commitment">
           <p id="plan-commit-status" class="plan-commit-status" role="status" aria-live="polite"></p>
+          <!-- Money on, after a Load (dialogs/saves.js): saves do not keep felling choices, so they are all Sell & Extract now. -->
+          <p id="plan-choices-reset" class="warning plan-choices-reset" data-choices-reset hidden></p>
           <div class="plan-commit-actions">
             <button type="button" id="cancel-approved" class="secondary" hidden></button>
             <!-- Edit plan (Repair 2 R1-02): back to draft with every order and its saved choices kept (commands.js). -->
@@ -1267,6 +1280,12 @@
       <h2 id="start-menu-title" class="start-title" tabindex="-1">Where would you like to begin?</h2>
       <button type="button" id="start-guided" class="start-primary" data-start-choice="guided">
         <span class="start-primary-text"><span id="start-guided-title" class="start-primary-title">Start Scenario 1 (Guided Tutorial)</span><span id="start-guided-sub" class="start-primary-sub">Scenario 1 · Transforming a Sitka Plantation</span></span>
+        <span class="start-primary-arrow"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h13M13 6l6 6-6 6"></path></svg></span>
+      </button>
+      <!-- Scenario 2 — Working Mixed Forest: starts the engine preset directly (panels/extraction-rack.js startScenarioTwo), with no
+           briefing, tutorial or Builder unlock. -->
+      <button type="button" id="start-scenario-two" class="start-primary start-scenario-two" data-start-choice="scenario-two">
+        <span class="start-primary-text"><span id="start-scenario-two-title" class="start-primary-title">Start Scenario 2 — Working Mixed Forest</span><span class="start-primary-sub">A mixed woodland with money, timber sales and a new extraction rack · no tutorial</span></span>
         <span class="start-primary-arrow"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h13M13 6l6 6-6 6"></path></svg></span>
       </button>
       <div class="start-tiles">
@@ -1494,6 +1513,19 @@
   </p>
 </dialog>
 
+<!-- Repair round 3 (R3-1): saves keep no felling destinations, so before a tree taken out of the staged extraction rack
+     before a save goes back, the player chooses its destination (commands.js askRackChoice). Opens on Cancel; Esc and Cancel
+     send nothing. -->
+<dialog id="rack-choice-dialog" aria-labelledby="rack-choice-title" aria-describedby="rack-choice-text">
+  <h2 id="rack-choice-title"></h2>
+  <p id="rack-choice-text" class="warning"></p>
+  <div id="rack-choice-box"></div>
+  <p class="actions">
+    <button type="button" id="rack-choice-cancel" class="secondary">Cancel</button>
+    <button type="button" id="rack-choice-confirm" class="primary"></button>
+  </p>
+</dialog>
+
 <dialog id="saves-dialog" aria-labelledby="saves-title" aria-describedby="saves-intro">
   <h2 id="saves-title">Saved games</h2>
   <p id="saves-intro" class="note"></p>
@@ -1502,6 +1534,8 @@
     <input id="save-slot" name="slot" type="text" autocomplete="off" spellcheck="false" maxlength="48"
       pattern="[a-z0-9][a-z0-9\-]{0,47}" aria-describedby="save-slot-hint">
     <p id="save-slot-hint" class="note small-note"></p>
+    <!-- Money on only, when the plan holds Keep for Own Use or Leave as Fallen Deadwood choices (dialogs/saves.js). -->
+    <p id="save-choices-warning" class="warning save-choices-warning" hidden></p>
     <p class="save-actions">
       <button type="button" id="save-do" class="execute">Save current forest</button>
       <label id="save-overwrite-wrap" class="check" hidden>
@@ -1551,6 +1585,8 @@
   <h2 id="habitat-fell-title">Fell a Habitat Tree?</h2>
   <p id="habitat-fell-text"></p>
   <p class="warning">Old and defective trees take decades to replace. Felling it removes cavities, deadwood and shelter that woodland wildlife uses now.</p>
+  <!-- Repair round 3 (R3-1): filled only for a tree taken out of the staged extraction rack before a save (commands.js). -->
+  <div id="habitat-fell-choice" hidden></div>
   <p class="actions">
     <button type="button" id="habitat-fell-cancel" class="secondary">Keep it as a Habitat Tree</button>
     <button type="button" id="habitat-fell-confirm" class="primary">Remove designation and add to Fell Plan</button>

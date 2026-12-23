@@ -87,6 +87,8 @@ internal sealed partial class PlayerApi
         ("multi/map/view25d/tree-manifest.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.tree-manifest.js")),
         ("multi/map/view25d/overlays/registry.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.overlays.registry.js")),
         ("multi/map/view25d/overlays/extend-treatment-overlay.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.overlays.extend-treatment-overlay.js")),
+        ("multi/map/view25d/overlays/extraction-rack-overlay.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.overlays.extraction-rack-overlay.js")),
+        ("multi/map/view25d/overlays/snag-marker-overlay.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.overlays.snag-marker-overlay.js")),
         ("multi/map/view25d/vendor/OrbitControls.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.vendor.OrbitControls.js")),
         ("multi/map/view25d/vendor/three.core.min.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.vendor.three.core.min.js")),
         ("multi/map/view25d/vendor/three.module.min.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.vendor.three.module.min.js")),
@@ -97,6 +99,7 @@ internal sealed partial class PlayerApi
         ("multi/panels/tree-illustrations.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.tree-illustrations.js")),
         ("multi/panels/tree-portrait.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.tree-portrait.js")),
         ("multi/panels/work-plan.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.work-plan.js")),
+        ("multi/panels/extraction-rack.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.extraction-rack.js")),
         ("multi/store.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.store.js")),
         ("multi/tutorial/checks.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.checks.js")),
         ("multi/tutorial/curriculum.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.curriculum.js")),
@@ -240,10 +243,22 @@ internal sealed partial class PlayerApi
             (pair, request) => RefusableMulti(pair, () => pair.Session.UnmarkHabitat(request.Fence!, request.AreaId!, request.TreeId!)))));
         routes.Add("api/multi/candidates", new("POST", ReadMultiCandidatesAsync));
         routes.Add("api/multi/tree/history", new("POST", ReadMultiTreeHistoryAsync));
+        // Scenario 2 only: both go through the engine's rack-order choke point (WorkingMixedForestRackOrderChoke.cs), so a tree
+        // taken out of the staged extraction rack goes back into it, with its remembered destination, whatever the page sent.
+        // Every other woodland calls the adapter exactly as before.
+        // disposition (optional, repair round 3): the destination the player confirmed for a rack tree whose earlier one is not
+        // known; Scenario 2 only, and only for a tree going back into the staged rack. No other caller sends it.
         routes.Add("api/multi/pending/add", new("POST", context => MultiCommandAsync<MultiAddRequest>(context, MultiAddMembers,
-            (pair, request) => pair.Adapter.AddPending(request.Fence!, request.AreaId!, request.TreeId!, request.Reason!))));
+            (pair, request) => pair.Session.IsWorkingMixedForest
+                ? RefusableMulti(pair, () => pair.Session.AddFellOrder(request.Fence!, request.AreaId!, request.TreeId!, request.Reason!,
+                    ExactRackDisposition(request.Disposition)))
+                : request.Disposition is not null
+                    ? RefusableMulti(pair, () => throw new P1Refusal("ExtractionRackScenarioOnly", "a felling destination is sent with an order only in Scenario 2 — Working Mixed Forest"))
+                    : pair.Adapter.AddPending(request.Fence!, request.AreaId!, request.TreeId!, request.Reason!))));
         routes.Add("api/multi/pending/remove", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
-            (pair, request) => pair.Adapter.RemovePending(request.Fence!, request.AreaId!, request.TreeId!))));
+            (pair, request) => pair.Session.IsWorkingMixedForest
+                ? RefusableMulti(pair, () => pair.Session.RemoveFellOrder(request.Fence!, request.AreaId!, request.TreeId!))
+                : pair.Adapter.RemovePending(request.Fence!, request.AreaId!, request.TreeId!))));
         routes.Add("api/multi/plan/approve", new("POST", context => MultiCommandAsync<MultiFenceRequest>(context, MultiFenceMembers,
             (pair, request) => pair.Adapter.Approve(request.Fence!))));
         routes.Add("api/multi/plan/cancel", new("POST", context => MultiCommandAsync<MultiFenceRequest>(context, MultiFenceMembers,
@@ -301,6 +316,8 @@ internal sealed partial class PlayerApi
         // Extend Treatment (extrapolation Part 2): read-only preview and one atomic Accept into Work Plan (MultiApi.ExtendTreatment.cs).
         AddExtendTreatmentRoutes();
         AddQuickMarkRoutes();
+        // Scenario 2 — Cut New Extraction Rack (MultiApi.ExtractionRack.cs): a read-only options read and one fenced stage.
+        AddExtractionRackRoutes();
         AddUnityBridgeRoutes(); // Keep last so the lease covers every registered POST, including single-area commands.
     }
 
@@ -388,7 +405,7 @@ internal sealed partial class PlayerApi
 
     private sealed record MultiTreeRequest(MultiAreaFence? Fence, string? AreaId, string? TreeId);
 
-    private sealed record MultiAddRequest(MultiAreaFence? Fence, string? AreaId, string? TreeId, string? Reason);
+    private sealed record MultiAddRequest(MultiAreaFence? Fence, string? AreaId, string? TreeId, string? Reason, string? Disposition = null);
 
     private sealed record MultiExecuteRequest(MultiAreaFence? Fence, string? PlanId, string? ExecutionKey);
 

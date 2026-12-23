@@ -14,7 +14,7 @@ import { currentPlanProjection, isPlanOverlayOpen, showPane } from '../panels/wo
 import { competitorTag } from '../panels/fell-draft.js';
 import { fieldIcon, fieldTagData, iconDescription } from '../map/map-key.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
-import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, itemOf, livingIn, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
+import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, SCENARIO_TWO_PRESET_ID, itemOf, livingIn, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -1789,6 +1789,11 @@ function applyLensLimit(limit) {
 function isFreePlayBuilderStand(st) {
   return isScenarioOneReplica() || st.recipe?.speciesMix === 'CustomWoodland' || Boolean(st.recipe && st.recipe.demo1Rectangular === true);
 }
+// Scenario 2 — Working Mixed Forest (started from the Starting Menu or loaded from a save) is its own scenario with no
+// Scenario 1 steps, so it pauses a running Scenario 1 stage in the same way as a free-play stand.
+function isScenarioTwoStand(st) {
+  return st.recipe?.presetId === SCENARIO_TWO_PRESET_ID;
+}
 
 export function tutorialAfterRender(st) {
   if (!progress || !st.view) return;
@@ -1802,6 +1807,7 @@ export function tutorialAfterRender(st) {
   const sessionChanged = ui.seenSessionId !== st.view.sessionId;
   ui.seenSessionId = st.view.sessionId;
   if (sessionChanged && !ui.starterLoading && !ui.pendingReplay && isFreePlayBuilderStand(st)) exitScenarioOneStage();
+  else if (sessionChanged && !ui.starterLoading && !ui.pendingReplay && isScenarioTwoStand(st)) exitScenarioOneStage();
   const wait = stageFourWait(activeLesson());
   if (wait) { pauseLesson(); announce(wait); }
   const snapshot = snapshotOf(st);

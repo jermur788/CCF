@@ -4,8 +4,8 @@ import { confirmationOf } from './dialogs/execute-confirm.js';
 import { approvePlanLabel, el, fill, fixed, label, plural } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition, resetReasonPicker } from './panels/fell-draft.js';
 import { pruneAvailability } from './panels/inspector.js';
-import { renderReceipt, showPane } from './panels/work-plan.js';
-import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, recordMarkUndo, referenceIn, resetSessionUiState, selectedId, state } from './store.js';
+import { renderReceipt, showPane, stemDispositionInfo } from './panels/work-plan.js';
+import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, isRackOrderReason, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, recordMarkUndo, referenceIn, resetSessionUiState, selectedId, state, unknownRackChoices } from './store.js';
   // ---- Work Plan commands (Fell, Prune, ClearUndergrowth, Plant, Shelter, SpotClear, Crop, Approve, Cancel, Execute, Year +1) ----
 
   // Reads the replacement frame after the server answered a command, and returns true only if it was published.
@@ -276,10 +276,25 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
 
   // Fell this tree on a retained Habitat Tree: an explicit warning first. On confirmation the designation is removed and
   // then the single Fell order is added, as two ordinary engine commands (the engine never fells a Habitat Tree).
+  // Repair round 3 (R3-1): a Habitat Tree taken out of the staged extraction rack before a save has no known felling
+  // destination; this same question then asks for it (no second question), and its confirm button waits for a choice.
   function openHabitatFellDialog(areaId, treeId) {
-    state.habitatFellPending = { areaId, treeId, key: rootKey() };
+    const rackChoice = unknownRackChoices([{ areaId, treeId }]);
+    state.habitatFellPending = { areaId, treeId, key: rootKey(), rackChoice: rackChoice.length ? rackChoice : null };
     byId('habitat-fell-text').textContent = treeLabel(treeId) + ' in ' + areaName(areaId) + ' is a retained Habitat Tree. ' +
       'To add it to the Fell Plan, its Habitat designation is removed first. Nothing is cut until you approve and execute the Work Plan.';
+    const slot = byId('habitat-fell-choice');
+    const confirm = byId('habitat-fell-confirm');
+    if (rackChoice.length) {
+      slot.replaceChildren(el('p', { class: 'warning', 'data-rack-choice-text': '' }, rackChoiceWords(rackChoice)),
+        ...rackChoiceFields('habitat', rackChoice, () => { confirm.disabled = !rackChoicesChosen(slot, rackChoice); }));
+      slot.hidden = false;
+      confirm.disabled = true;
+    } else {
+      slot.replaceChildren();
+      slot.hidden = true;
+      confirm.disabled = false;
+    }
     openDialog(byId('habitat-fell-dialog'), byId('habitat-fell-cancel'));
   }
 
@@ -313,11 +328,15 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
 
   export function onHabitatFellConfirmed() {
     const pending = state.habitatFellPending;
+    // The destination chosen in the question (R3-1), read before the dialog closes. Without one nothing is sent.
+    const chosen = pending && pending.rackChoice ? rackChoicesChosen(byId('habitat-fell-choice'), pending.rackChoice) : null;
+    if (pending && pending.rackChoice && !chosen) return;
     state.habitatFellPending = null;
     byId('habitat-fell-dialog').close();
     // The confirmation belongs to the root it was shown for; anything else re-asks rather than guessing.
     if (!pending || pending.key !== rootKey() || state.batch || !isHabitatTree(pending.areaId, pending.treeId)) return;
     const { areaId, treeId } = pending;
+    const dispositions = chosen ? { [treeId]: chosen[rackChoiceKey(pending)] } : null;
     // Captured now, before anything is sent: both follow-up writes (the Fell and any restore) belong to this woodland only.
     const identity = woodlandIdentity();
     const shownBeforeUnmark = JSON.stringify(currentFence());
@@ -337,7 +356,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
       announce('Removed Habitat Tree designation: ' + treeLabel(treeId) + '. ' +
         (refreshFailed ? 'The racks could not be re-read; trying to add it to the Fell Plan.' : 'Adding it to the Fell Plan.'));
       // deferBudgetLock: a 503 payload-budget reply to the Fell is settled below by a fresh read, never guessed.
-      await addSequence(areaId, referenceIn(areaId), [treeId], reasonToSend(true), 'reference', { fence, deferBudgetLock: true });
+      await addSequence(areaId, referenceIn(areaId), [treeId], reasonToSend(true), 'reference', { fence, deferBudgetLock: true, dispositions });
       const result = state.batchResult;
       if (result && result.confirmed.includes(treeId)) {
         state.habitatFellOutcome = { treeId, fellQueued: true, restored: null, refreshFailed, frameCurrent: result.frameCurrent };
@@ -733,7 +752,17 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     const chosen = new Set(draftOf(areaId));
     const ids = report.topFive.map((n) => n.treeId).filter((id) => chosen.has(id) && !blockedReason(areaId, id));
     if (ids.length === 0) return;
-    addSequence(areaId, reference, ids, reasonToSend(false), 'competitors', { keepFocus: Boolean(options && options.keepFocus) });
+    const keepFocus = Boolean(options && options.keepFocus);
+    // A staged rack's tree whose earlier destination the save did not keep: the player chooses it first (R3-1).
+    const unknown = unknownRackChoices(ids.map((treeId) => ({ areaId, treeId })));
+    if (unknown.length === 0) {
+      addSequence(areaId, reference, ids, reasonToSend(false), 'competitors', { keepFocus });
+      return;
+    }
+    askRackChoice(unknown, 'Add to Fell Plan with this choice').then((chosen) => {
+      if (!chosen || !state.view || state.busy || state.batch || refusedByLock('Add selected trees to the Work Plan')) return;
+      addSequence(areaId, reference, ids, reasonToSend(false), 'competitors', { keepFocus, dispositions: byTreeId(unknown, chosen) });
+    });
   }
 
   export function onAddReference() {
@@ -747,15 +776,182 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
       return;
     }
     if (isHabitatTree(areaId, treeId)) { openHabitatFellDialog(areaId, treeId); return; }
+    // A tree taken out of the staged extraction rack goes back into the rack, not in as ordinary thinning.
+    if (rackReturnable(areaId, treeId)) { returnRackTreesAsking([{ areaId, treeId }], 'Add to Fell Plan with this choice'); return; }
     addSequence(areaId, referenceIn(areaId), [treeId], reasonToSend(true), 'reference');
   }
 
+  // ---- Scenario 2: extraction rack orders back into the plan they came from -----------------------------------------------
+  // The server decides which trees may return (economy.extractionRacks.staged.returnableTrees); the page never works that out.
+  // Every Fell add on Scenario 2 goes through the engine's rack-order choke point, so a returnable tree sent through the
+  // ordinary pending/add also goes back into the rack. These calls use the return route directly for a clearer message. A
+  // tree comes back with the felling destination it had when it was taken out while the server remembers it (this session;
+  // the Put back note says beforehand when it does not); Z names the destination it recorded itself.
+  const RACK_RETURN_ORDERS_PATH = 'api/multi/extraction-rack/return-orders';
+  const RACK_RETURN_TO_DRAFT_PATH = 'api/multi/extraction-rack/return-to-draft';
+  function stagedRack() {
+    return state.economy && state.economy.extractionRacks ? state.economy.extractionRacks.staged || null : null;
+  }
+  export function rackReturnable(areaId, treeId) {
+    const staged = stagedRack();
+    return Boolean(staged && Array.isArray(staged.returnableTrees) && staged.returnableTrees.some((t) => t.areaId === areaId && t.treeId === treeId));
+  }
+  function rackStateWords(payload) {
+    const staged = payload && payload.economy && payload.economy.extractionRacks ? payload.economy.extractionRacks.staged : null;
+    if (!staged) return '';
+    return staged.isComplete ? ' The extraction rack is complete again (' + staged.stagedCount + ' trees).'
+      : ' The extraction rack has ' + staged.stagedCount + ' of its ' + staged.expectedCount + ' trees.';
+  }
+  // items: [{ areaId, treeId, disposition?, dispositionLabel?, uncrop? }]. asUndo: Z put it back. Resolves true once committed.
+  export async function returnRackOrders(items, asUndo) {
+    if (!state.view || state.batch || !Array.isArray(items) || items.length === 0) return false;
+    const one = items.length === 1 ? items[0] : null;
+    const what = (asUndo ? 'Undo: put ' : 'Put ') + (one ? treeLabel(one.treeId) : items.length + ' trees') + ' back in the extraction rack';
+    let done = false;
+    // No destination named: the server gives back the one the order had when it was taken out (or Sell & Extract, unknown).
+    const orders = items.map((i) => Object.assign({ areaId: i.areaId, treeId: i.treeId, removeCropMark: Boolean(i.uncrop) },
+      i.disposition ? { disposition: i.disposition } : {}));
+    await run(RACK_RETURN_ORDERS_PATH, { fence: currentFence(), orders }, what, (payload) => {
+      done = true;
+      const subject = one ? treeLabel(one.treeId) + (one.uncrop ? ' is no longer a Crop Tree and' : '') + ' is' : items.length + ' trees are';
+      announce((asUndo ? 'Undone: ' : 'Done: ') + subject + ' back in the extraction rack as pending' + returnedChoiceWords(items) + '.' +
+        rackStateWords(payload) + ' Nothing has been cut.');
+    }, 'plan-heading');
+    return done;
+  }
+  // The felling destinations the server now holds for returned trees, in words.
+  export function returnedChoiceWords(items) {
+    const shown = items.map((i) => stemDispositionInfo(i.areaId, i.treeId));
+    if (shown.length === 1) return ', felling choice ' + shown[0].label;
+    const counts = new Map();
+    for (const s of shown) counts.set(s.label, (counts.get(s.label) || 0) + 1);
+    return ' (felling choices: ' + [...counts].map(([name, n]) => n + ' ' + name).join(', ') + ')';
+  }
+  // The partial-rack note's button: every tree the server says can go straight back.
+  export function putBackRackTrees() {
+    const staged = stagedRack();
+    if (!staged || !Array.isArray(staged.returnableTrees) || staged.returnableTrees.length === 0) return Promise.resolve(false);
+    if (state.busy || refusedByLock('Put trees back in the extraction rack')) return Promise.resolve(false);
+    // Each tree gets the one it had when it was taken out; one the save did not keep is asked for first (R3-1).
+    return returnRackTreesAsking(staged.returnableTrees.map((t) => ({ areaId: t.areaId, treeId: t.treeId })),
+      staged.returnableTrees.length === 1 ? 'Put back with this choice' : 'Put back with these choices');
+  }
+
+  // ---- Repair round 3 (R3-1): a rack tree whose earlier felling destination the save did not keep -------------------------
+  // Saves keep no felling destinations (Policy A), so after a Load the server cannot say what a tree taken out of the staged
+  // rack before saving was. Every page control that puts such a tree back (Fell this tree, the Habitat question, competitor
+  // ticks and Space, Put back, Extend Treatment accept) first says so and lets the player choose; nothing is sent until they
+  // confirm, and Cancel changes nothing. A destination the server knows (this session) is used with no question, as before.
+  const RACK_CHOICES = [['SellAndExtract', 'Sell & Extract'], ['KeepForUse', 'Keep for Own Use'], ['LeaveAsDeadwood', 'Leave as Fallen Deadwood']];
+  function rackChoiceKey(item) { return item.areaId + '|' + item.treeId; }
+  function rackChoiceNames(items) {
+    const names = items.map((i) => treeLabel(i.treeId));
+    return names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+  }
+  export function rackChoiceWords(items) {
+    const one = items.length === 1;
+    return rackChoiceNames(items) + (one ? ' goes' : ' go') + ' back into the extraction rack. ' +
+      (one ? 'Its earlier felling choice was' : 'Their earlier felling choices were') + ' not kept by the save, so choose ' +
+      (one ? 'it' : 'them') + ' now. Nothing is sent until you confirm.';
+  }
+  // One group of three radio buttons per tree, none chosen; onChange runs after every pick.
+  function rackChoiceFields(scope, items, onChange) {
+    return items.map((item) => {
+      const name = 'rack-choice-' + scope + '-' + item.areaId + '-' + item.treeId;
+      return el('fieldset', { class: 'rack-choice', 'data-rack-choice-tree': rackChoiceKey(item) },
+        el('legend', null, 'Felling choice for ' + treeLabel(item.treeId)),
+        ...RACK_CHOICES.map(([value, text]) => {
+          const input = el('input', { type: 'radio', name, value, 'data-rack-choice-value': value });
+          input.addEventListener('change', onChange);
+          return el('label', { class: 'rack-choice-option' }, input, ' ' + text);
+        }));
+    });
+  }
+  // { 'areaId|treeId': destination } once every tree has a choice; otherwise null.
+  function rackChoicesChosen(box, items) {
+    const chosen = {};
+    for (const item of items) {
+      const group = [...box.querySelectorAll('fieldset[data-rack-choice-tree]')].find((f) => f.getAttribute('data-rack-choice-tree') === rackChoiceKey(item));
+      const picked = group ? group.querySelector('input[type="radio"]:checked') : null;
+      if (!picked) return null;
+      chosen[rackChoiceKey(item)] = picked.value;
+    }
+    return chosen;
+  }
+  function byTreeId(items, chosen) {
+    const out = {};
+    for (const item of items) out[item.treeId] = chosen[rackChoiceKey(item)];
+    return out;
+  }
+  // Opens the rack-choice question for items (each { areaId, treeId }); resolves { 'areaId|treeId': destination } when the
+  // player confirms, or null when they cancel, close it, or the woodland or Work Plan changed while it was open.
+  let rackChoiceAnswer = null;
+  let rackChoiceWired = false;
+  export function askRackChoice(items, confirmText) {
+    const dialog = byId('rack-choice-dialog');
+    if (!dialog || dialog.open || rackChoiceAnswer || !Array.isArray(items) || items.length === 0) return Promise.resolve(null);
+    if (!rackChoiceWired) {
+      rackChoiceWired = true;
+      byId('rack-choice-confirm').addEventListener('click', () => settleRackChoice(true));
+      byId('rack-choice-cancel').addEventListener('click', () => settleRackChoice(false));
+      dialog.addEventListener('close', () => { settleRackChoice(false); returnFocus(); });
+    }
+    const box = byId('rack-choice-box');
+    const confirm = byId('rack-choice-confirm');
+    byId('rack-choice-title').textContent = items.length === 1 ? 'Choose the felling choice for ' + treeLabel(items[0].treeId)
+      : 'Choose the felling choices for ' + items.length + ' trees';
+    byId('rack-choice-text').textContent = rackChoiceWords(items);
+    confirm.textContent = confirmText;
+    confirm.disabled = true;
+    box.replaceChildren(...rackChoiceFields('dialog', items, () => { confirm.disabled = !rackChoicesChosen(box, items); }));
+    openDialog(dialog, byId('rack-choice-cancel'));
+    return new Promise((resolve) => { rackChoiceAnswer = { resolve, items, key: rootKey() }; });
+  }
+  function settleRackChoice(confirmed) {
+    const pending = rackChoiceAnswer;
+    rackChoiceAnswer = null;
+    let answer = pending && confirmed ? rackChoicesChosen(byId('rack-choice-box'), pending.items) : null;
+    const dialog = byId('rack-choice-dialog');
+    if (dialog.open) dialog.close();
+    if (!pending) return;
+    if (answer && pending.key !== rootKey()) {
+      answer = null;
+      announce('Not sent: the woodland or Work Plan changed while the question was open. Nothing was changed; try again.');
+    } else if (!answer) {
+      announce('Cancelled: nothing was sent and the extraction rack is unchanged.');
+    }
+    pending.resolve(answer);
+  }
+  // Puts rack trees back through the return route, asking first for any whose destination the save did not keep.
+  async function returnRackTreesAsking(items, confirmText) {
+    const unknown = unknownRackChoices(items);
+    if (unknown.length === 0) return returnRackOrders(items, false);
+    const chosen = await askRackChoice(unknown, confirmText);
+    if (!chosen || !state.view || state.busy || state.batch || refusedByLock('Put trees back in the extraction rack')) return false;
+    return returnRackOrders(items.map((i) => chosen[rackChoiceKey(i)] ? Object.assign({}, i, { disposition: chosen[rackChoiceKey(i)] }) : i), false);
+  }
+
   // asUndo (Z): the announcement says the add was undone. Only a PENDING order is ever removed this way (main.js checks).
+  // Scenario 2: removing one order of the staged extraction rack is recorded for Z with its felling choice, so the order can
+  // go back into the rack (commands above); the removal itself turns the rest into ordinary thinning, and the player hears so.
+  // The last order of a staged rack is different: once it is out there is no rack in the plan to return it to (the engine
+  // keeps its rack reason only for a staged rack), so no undo is offered and the player is told to choose the position again.
   export function removePending(areaId, treeId, asUndo) {
     if (!areaId || !treeId || state.batch) return Promise.resolve();
+    const order = !asUndo && state.view ? (state.view.pending || []).find((o) => o.areaId === areaId && o.treeId === treeId) : null;
+    const rack = order && isRackOrderReason(order.reason) ? order : null;
+    const shown = rack ? stemDispositionInfo(areaId, treeId) : null;
+    const disposition = shown && shown.disposition !== 'SellAndExtract' ? shown.disposition : null;
+    const last = Boolean(rack) && (state.view.pending || []).filter((o) => o.reason === rack.reason).length === 1;
     return run('api/multi/pending/remove', { fence: currentFence(), areaId, treeId }, 'Remove ' + treeLabel(treeId) + ' from the Work Plan',
-      () => announce(asUndo ? 'Undone: ' + treeLabel(treeId) + ' taken back out of the Fell Plan (it was still pending).'
-        : 'Done: ' + label('MultiRemoveFromPlan') + ' (' + treeLabel(treeId) + ').'), 'plan-heading');
+      () => {
+        if (rack && !last) recordMarkUndo({ kind: 'rack-order-out', areaId, treeId, treeIds: [treeId], reason: rack.reason, disposition, dispositionLabel: disposition ? shown.label : null });
+        announce(asUndo ? 'Undone: ' + treeLabel(treeId) + ' taken back out of the Fell Plan (it was still pending).'
+          : 'Done: ' + label('MultiRemoveFromPlan') + ' (' + treeLabel(treeId) + ').' + (last
+            ? ' It was the last tree of the extraction rack, so no extraction rack is in your Work Plan now and this cannot be undone. ' +
+              'To cut the rack, choose its position again under Cut New Extraction Rack.'
+            : rack ? ' It was part of the extraction rack, so the rest now counts as ordinary thinning. Press Z to put it back.' : ''));
+      }, 'plan-heading');
   }
 
   // Z (undo) of "Remove Fell Mark & Set as Crop Tree": puts the removed order back as a PENDING Fell order with the player's
@@ -866,7 +1062,11 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     if (!areaId || !treeId || !disposition || !state.view || state.batch || state.queueRunning) return;
     run('api/multi/economy/disposition', { fence: currentFence(), areaId, treeId, disposition },
       'Set felling disposition for ' + treeLabel(treeId) + ' to ' + disposition,
-      () => announce('Updated felling disposition for ' + treeLabel(treeId) + '. Fresh server quote loaded.'),
+      () => {
+        // A choice set by the player ends the after-Load note and Approve question (dialogs/saves.js choicesResetByLoad).
+        state.choicesResetByLoad = null;
+        announce('Updated felling disposition for ' + treeLabel(treeId) + '. Fresh server quote loaded.');
+      },
       'plan-heading');
   }
 
@@ -957,6 +1157,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
   export function onApprove() {
     run('api/multi/plan/approve', { fence: currentFence() }, approvePlanLabel(), (payload) => {
       state.planReturnedToDraft = null;
+      state.choicesResetByLoad = null;
       const prunes = payload.stage4 ? payload.stage4.approvedPrunes.map((o) => treeLabel(o.treeId)) : [];
       const clears = payload.ecology ? (payload.ecology.approvedClear || []).map((c) => 'Cell(' + c.column + ',' + c.row + ')') : [];
       const plants = payload.ecology ? (payload.ecology.approvedPlanting || []).map((p) => p.orderId) : [];
@@ -1090,6 +1291,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     if (!state.view || !state.view.approved) return false;
     if (state.busy || state.batch || state.queueRunning) { announce('Please wait: the Work Plan is still being updated.'); return false; }
     if (refusedByLock('Return the plan to draft')) return false;
+    if ((state.view.approved.orders || []).some((o) => isRackOrderReason(o.reason))) return returnRackPlanToDraft();
     const plan = approvedOrderSteps();
     if (plan.refusal || plan.steps.length === 0) {
       showAlert([el('p', { class: 'alert-title' }, 'The approved plan was not changed'),
@@ -1183,6 +1385,47 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
   }
   export const PLAN_RETURNED_TEXT = 'Plan returned to draft — approve again when ready.';
 
+  // Edit plan when the approved plan holds extraction rack orders (Scenario 2): the step-by-step sequence above cannot put a
+  // rack order back, so the server returns the whole approved plan to draft in one engine change, every order with the felling
+  // choice and executor the approval froze. If it refuses, nothing changed and the plan stays approved.
+  async function returnRackPlanToDraft() {
+    const what = 'Return the plan to draft';
+    const release = takeBusy(true);
+    let published = false;
+    try {
+      const outcome = await call(RACK_RETURN_TO_DRAFT_PATH, { fence: currentFence() });
+      if (outcome.kind === 'ok') {
+        if (!(await applyOrRefreshFrame(outcome.payload, isMultiLaneStand(), what))) return false;
+        published = true;
+        const count = state.view.pending.length + pendingPrunes().length + pendingClears().length + pendingPlantings().length + pendingSalvage().length;
+        const econ = state.economy;
+        const choices = econ && Array.isArray(econ.pendingFellDispositions) ? econ.pendingFellDispositions.length : 0;
+        state.planReturnedToDraft = { count, choices };
+        announce(PLAN_RETURNED_TEXT + ' ' + plural(count, 'order is', 'orders are') + ' back in the plan' +
+          (choices ? ', with ' + plural(choices, 'felling choice', 'felling choices') + ' kept' : '') + '.' + rackStateWords(outcome.payload));
+        return true;
+      }
+      if (outcome.kind === 'refused') {
+        await applyOrRefreshFrame(outcome.payload, isMultiLaneStand(), what);
+        showRefusal(what, outcome.payload.refusal);
+      } else if (outcome.kind === 'budget') {
+        showBudgetExceeded(what, outcome.budget);
+      } else if (outcome.kind === 'guard') {
+        showGuardRefusal(what, outcome.status, outcome.error);
+      } else if (outcome.kind === 'locked') {
+        showLockAlert('Not sent: ' + what + '.');
+      } else {
+        lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
+          what + ': no confirmed result was received. Re-read and check the Work Plan.');
+      }
+      return false;
+    } finally {
+      release();
+      if (hooks.renderAll) hooks.renderAll();
+      if (published) refreshCompetitionAfterQueue();
+    }
+  }
+
   export function onCancelApproved() {
     run('api/multi/plan/cancel', { fence: currentFence() }, label('MultiCancelApproved'),
       () => announce('Done: ' + label('MultiCancelApproved') + '. Its orders were discarded, not returned to pending.'), 'plan-heading');
@@ -1235,7 +1478,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
   }
 
   export function sendAdvance(consent) {
-    run('api/multi/year/advance', { fence: currentFence(), consentToCancelWork: consent }, label('MultiAdvanceYear'), (payload) => {
+    run('api/multi/year/advance', { fence: currentFence(), consentToCancelWork: consent }, advanceYearLabel(), (payload) => {
       const drafts = draftTotal();
       state.drafts = {};
       state.draftNotice = null;
@@ -1258,7 +1501,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
 
   export function onAdvance() {
     const view = state.view;
-    if (!view || state.inspection || state.batch || state.queueRunning || refusedByLock(label('MultiAdvanceYear'))) return;
+    if (!view || state.inspection || state.batch || state.queueRunning || refusedByLock(advanceYearLabel())) return;
     const work = view.pending.length > 0 || view.approved !== null || pendingPrunes().length > 0 || pendingSalvage().length > 0 ||
       pendingClears().length > 0 || pendingPlantings().length > 0;
     const drafts = draftTotal();
@@ -1266,12 +1509,27 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     else sendAdvance(false);
   }
 
+  // N8: the Advance Year wording names the woodland's real rack count. Two-rack woodlands (Scenario 1 included) keep the
+  // shared labels exactly; a woodland with one rack or three or more says so ("the rack", "all 3 racks").
+  export function rackScopeWords() {
+    const n = allAreas().length;
+    return n === 1 ? 'the rack' : n === 2 ? 'both racks' : 'all ' + n + ' racks';
+  }
+
+  export function advanceYearLabel() {
+    return allAreas().length === 2 ? label('MultiAdvanceYear') : 'Advance one ecological year (' + rackScopeWords() + ')';
+  }
+
+  function advanceCancelLabel() {
+    return allAreas().length === 2 ? label('MultiConsentCancel') : 'Cancel ALL unexecuted work in ' + rackScopeWords() + ' and advance one year';
+  }
+
   function openConsentDialog(work, drafts) {
     const view = state.view;
     state.consentWork = work;
-    byId('consent-title').textContent = label('MultiAdvanceYear');
+    byId('consent-title').textContent = advanceYearLabel();
     byId('consent-text').textContent = work ? 'The Work Plan has unexecuted work. Advancing the year needs your explicit choice; cancelling ' +
-      'removes ALL pending and approved orders in ' + (allAreas().length === 2 ? 'BOTH racks' : 'ALL racks') + ' and executes nothing.' : 'The Work Plan has no unexecuted work. Advancing the year executes nothing.';
+      'removes ALL pending and approved orders in ' + (allAreas().length === 2 ? 'BOTH racks' : rackScopeWords().toUpperCase()) + ' and executes nothing.' : 'The Work Plan has no unexecuted work. Advancing the year executes nothing.';
     byId('consent-areas').replaceChildren(...(work ? allAreas().map((area) => {
       const pending = ordersIn(view.pending, area.areaId).map((order) => treeLabel(order.treeId))
         .concat(ordersIn(pendingPrunes(), area.areaId).map((order) => treeLabel(order.treeId) + ' (Prune)'))
@@ -1290,7 +1548,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
       '. Draft choices are local selections, not orders; they will be cleared when the year advances.';
     byId('consent-keep').textContent = work ? fill(label('MultiConsentKeep'), { y: view.source.ecologicalYear }) :
       'Stay in year ' + view.source.ecologicalYear;
-    byId('consent-advance').textContent = work ? label('MultiConsentCancel') : 'Discard draft choices and advance';
+    byId('consent-advance').textContent = work ? advanceCancelLabel() : 'Discard draft choices and advance';
     openDialog(byId('consent-dialog'), byId('consent-keep'));
   }
 

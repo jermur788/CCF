@@ -88,7 +88,7 @@ internal sealed partial class PlayerApi
                     var pending = active.Session.QuoteWorkPlan(fence);
                     if (pending.HarvestJob is not null || pending.NonHarvestLines.Count > 0) quote = pending;
                 }
-                var dto = BuildEconomySnapshot(econView, quote, frozen, active.Session.IsForestMaker);
+                var dto = BuildEconomySnapshot(econView, quote, frozen, active.Session.IsForestMaker) with { ExtractionRacks = ExtractionRacksOf(active.Session) };
                 status = StatusCodes.Status200OK;
                 payload = new MultiEconomyViewPayload(
                     econView.SessionId, econView.PlanStateRevision, econView.Source, economyEnabled, dto, Refusal: null);

@@ -2,7 +2,7 @@
 import { fetchBirchAlderTree, fetchScotsPineTree, readOnlyPost, currentFence } from '../api.js';
 import { el, fill, fixed, label, pair, setIconLabel } from '../dom.js';
 import { topicForSpecies } from '../encyclopedia/discovery.js';
-import { treeLabel, treeTitle, scopedExtensionSlots, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isHabitatTree, isNativeBroadleafSpecies, pruneStatusOf, rootKey, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
+import { isScenarioTwoWoodland, orderReasonText, treeLabel, treeTitle, scopedExtensionSlots, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isHabitatTree, isNativeBroadleafSpecies, pruneStatusOf, rootKey, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
 import { fieldIcon, fieldTagData } from '../map/map-key.js';
 import { renderTreePortrait } from './tree-portrait.js';
   // ---- Tree inspector, Prune box (species-aware) and Competition ------------------------------------------------------
@@ -29,13 +29,13 @@ import { renderTreePortrait } from './tree-portrait.js';
   function recordedReason(areaId, treeId) {
     const view = state.view;
     const pending = view.pending.find((order) => order.areaId === areaId && order.treeId === treeId);
-    if (pending) return pending.reason + ' (pending order)';
+    if (pending) return orderReasonText(pending.reason) + ' (pending order)';
     const approved = view.approved ? view.approved.orders.find((order) => order.areaId === areaId && order.treeId === treeId) : null;
-    if (approved) return approved.reason + ' (approved order)';
+    if (approved) return orderReasonText(approved.reason) + ' (approved order)';
     for (const event of view.events) {
       for (const change of event.areas) {
         const fell = change.fells.find((record) => record.treeId === treeId);
-        if (fell) return fell.reason + ' (executed Fell, work revision ' + fell.workRevision + ')';
+        if (fell) return orderReasonText(fell.reason) + ' (executed Fell, work revision ' + fell.workRevision + ')';
       }
     }
     return null;
@@ -85,6 +85,8 @@ import { renderTreePortrait } from './tree-portrait.js';
     const lane = dl.areas.find((a) => a.areaId === state.areaId);
     return [
       dl.postureLabels.Standing + ' (snags): ' + w.standingCount + ' · ' + fixed(w.standingVolumeM3, 3) + ' m³',
+      // Said plainly when there are none: snags come only from trees the engine records dying naturally over the years.
+      w.standingCount === 0 ? 'No standing snags yet. A snag appears only when a tree dies naturally as the years pass; none is ever invented.' : null,
       dl.postureLabels.Fallen + ': ' + w.fallenCount + ' · ' + fixed(w.fallenVolumeM3, 3) + ' m³',
       'Coarse deadwood pieces ' + fixed(dl.largeDiameterThresholdCm, 0) + ' cm across or more: ' + w.largeDiameterCount + ' · ' +
         fixed(w.largeDiameterVolumeM3, 3) + ' m³',
@@ -124,9 +126,17 @@ import { renderTreePortrait } from './tree-portrait.js';
     byId('insp-area').textContent = areaName(areaId);
     byId('insp-id').textContent = treeTitle(tree.treeId);
     const habitat = tree.isLiving && isHabitatTree(areaId, tree.treeId);
+    // Scenario 2: a dead stem the engine records as still standing is named a standing snag (the engine's deadwood posture).
+    const snag = isScenarioTwoWoodland() && !tree.isLiving && s4Area(areaId)
+      ? s4Area(areaId).canopy.fallenDeadwood.some((d) => d.treeId === tree.treeId && d.life && d.life.posture === 'Standing' &&
+        deadwoodIsActive(d.life))
+      : false;
     const chip = byId('insp-chip');
-    chip.textContent = item.isCrop ? 'C · ' + label('CropRetained') : habitat ? 'H · Habitat Tree' : baseStatusText(item);
-    chip.setAttribute('class', 'chip s-' + item.status + (item.isCrop ? ' crop' : '') + (habitat ? ' habitat' : ''));
+    chip.textContent = item.isCrop ? 'C · ' + label('CropRetained') : habitat ? 'H · Habitat Tree'
+      : snag ? 'Standing snag · ' + baseStatusText(item) : baseStatusText(item);
+    chip.setAttribute('class', 'chip s-' + item.status + (item.isCrop ? ' crop' : '') + (habitat ? ' habitat' : '') + (snag ? ' snag' : ''));
+    if (snag) chip.setAttribute('data-standing-snag', 'true');
+    else chip.removeAttribute('data-standing-snag');
     chip.setAttribute('title', chip.textContent);
     chip.hidden = !item.isCrop && !habitat && item.status === 'Living';
     // Tree portrait beside the title (Sitka spruce and Sessile oak only; none for other species or a dead or felled tree).
@@ -139,7 +149,7 @@ import { renderTreePortrait } from './tree-portrait.js';
         ? el('button', { type: 'button', class: 'link-button species-link', 'data-encyclopedia-species': sp,
           'aria-controls': 'encyclopedia', title: 'Open ' + spName + ' in the In-Game Encyclopedia' }, spName)
         : el('span', { class: 'species-name' }, spName),
-      ' · ' + baseStatusText(item));
+      ' · ' + (snag ? 'Standing snag · ' : '') + baseStatusText(item));
     byId('insp-key').replaceChildren(
       keyFact('Diameter', fixed(tree.dbhCm, 1), 'cm'),
       keyFact('Height', fixed(tree.heightM, 1), 'm'),

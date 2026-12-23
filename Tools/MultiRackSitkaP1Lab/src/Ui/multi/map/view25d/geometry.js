@@ -1895,6 +1895,8 @@ export function createSharedPrimitives() {
   materials.extendCropRingTop = extendRing(EXTEND_PREVIEW_COLOURS.crop, 'mg-overhead-extend-crop-ring');
   materials.extendHabitatRingTop = extendRing(EXTEND_PREVIEW_COLOURS.habitat, 'mg-overhead-extend-habitat-ring');
   materials.extendRemovalRingTop = extendRing(EXTEND_PREVIEW_COLOURS.removal, 'mg-overhead-extend-removal-ring');
+  // Scenario 2 Habitat lens: bone-white dashed ring over each standing snag (overlays/snag-marker-overlay.js).
+  materials.snagMarkerTop = extendRing(0xe8e0cf, 'mg-overhead-snag-marker');
 
   // MG-01 / MG-05 / MG-07 billboards and MG-08 undergrowth patterns (browser only; null in Node tests).
   const badgeAtlas = createBadgeAtlas();
@@ -7264,6 +7266,8 @@ export function buildStandScene(frame, primitives) {
   // draw on: every drawn standing living tree with its canopy mark level and mark radius.
   const overlays = createStandOverlays();
   const overlayAnchors = [];
+  // Standing snags (engine status NaturalDead, still standing) for overlay plug-ins, with the same fields as overlayAnchors.
+  const overlaySnagAnchors = [];
   const dottedRings = [];
   const brackets = [];
   // Canopy-height (overhead) tree-level rings and brackets: horizontal, above the crown apex, depth-tested (no depth writes), never picked.
@@ -7822,6 +7826,8 @@ export function buildStandScene(frame, primitives) {
       // Overlay anchor (overlays/registry.js): the Extend Treatment preview rings are drawn from these.
       if (isStandingLiving) {
         overlayAnchors.push({ areaId: aid, treeId: item.treeId, key: anchorKey, xM: world.xM, zM: world.zM, x: world.xM, z: sceneZ, overheadY, markerBaseR });
+      } else if (item.status === 'NaturalDead' && item.standsAsSnag) {
+        overlaySnagAnchors.push({ areaId: aid, treeId: item.treeId, key: anchorKey, xM: world.xM, zM: world.zM, x: world.xM, z: sceneZ, overheadY, markerBaseR });
       }
       // MG-05 Work Plan state from the authoritative status / prune plan state only. Pending = dashed amber + clock,
       // approved = solid pale blue + check; the badge word names the action. Executed work has no such status, so its
@@ -8647,7 +8653,40 @@ export function buildStandScene(frame, primitives) {
   addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
   // Overlay plug-ins (overlays/registry.js), in registry order: the Extend Treatment preview draws one instanced batch per kind on
   // the shared ring geometry and the three shared materials (overlays/extend-treatment-overlay.js).
-  overlays.sync({ frame, primitives, anchors: overlayAnchors, addOverhead, management: mg });
+  // Overlay helper (Scenario 2 extraction racks): flat-coloured rectangles in engine metres draped on the stand floor, split
+  // into 2 m pieces that follow each rack's authoritative ground. rects: [{ x0, x1, z0, z1, rgba: [r, g, b, a], liftM }]. One
+  // non-pickable mesh per call on the mount's shared vertex-colour material. The rectangles are the caller's; nothing is derived.
+  const addDrapedRects = (rects, name, renderOrder) => {
+    const out = { positions: [], colors: [], uvs: [] };
+    for (const r of Array.isArray(rects) ? rects : []) {
+      if (![r.x0, r.x1, r.z0, r.z1, r.liftM].every(Number.isFinite) || !(r.x1 > r.x0) || !(r.z1 > r.z0)) continue;
+      for (const piece of rectPieces(r.x0, r.x1, r.z0, r.z1, 2)) {
+        const cx = (piece[0].xm + piece[2].xm) / 2, cz = (piece[0].zm + piece[2].zm) / 2;
+        const home = areas.find((a) => Array.isArray(a.polygon) && a.polygon.length >= 3 && pointInPolygonXZ(cx, cz, a.polygon));
+        const sampler = home ? areaSamplers.get(home.areaId) : null;
+        pushDrapedPolygon(out, piece, sampler ? sampler.sampleY : () => DEFAULT_ELEVATION_M, r.liftM, r.rgba, 0);
+      }
+    }
+    const mesh = addDraped(out, primitives.materials.moisture, name, renderOrder);
+    if (mesh) mesh.raycast = noRaycast;
+    return mesh;
+  };
+  // The world-metre bounds of a built draped mesh, read back from its own vertex positions (x is world x; scene z converts
+  // back to world z). Overlays report what was actually drawn with it, never the rectangle they asked for.
+  const drapedBoundsM = (mesh) => {
+    const pos = mesh && mesh.geometry && typeof mesh.geometry.getAttribute === 'function' ? mesh.geometry.getAttribute('position') : null;
+    if (!pos || pos.count === 0) return null;
+    let westXM = Infinity, eastXM = -Infinity, southZM = Infinity, northZM = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = worldZFromSceneZ(pos.getZ(i));
+      if (x < westXM) westXM = x;
+      if (x > eastXM) eastXM = x;
+      if (z < southZM) southZM = z;
+      if (z > northZM) northZM = z;
+    }
+    return { westXM, eastXM, southZM, northZM };
+  };
+  overlays.sync({ frame, primitives, anchors: overlayAnchors, snagAnchors: overlaySnagAnchors, addOverhead, addDrapedRects, drapedBoundsM, management: mg });
   addOverhead(primitives.geometries.unitHalo, primitives.materials.cropHaloTop, cropHalos, 'crop-halo', 31);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);

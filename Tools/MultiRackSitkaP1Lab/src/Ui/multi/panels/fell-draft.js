@@ -3,7 +3,8 @@ import { fieldTag, fieldTagData } from '../map/map-key.js';
 import { COMPETITOR_COLOURS } from '../map/contract.js';
 import { addAvailability, announce, applyPayload, call, currentFence, fenceOfView, lockCommands, mutationBudgetDetail, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
 import { el, fixed, label, listIds, plural, setIconLabel } from '../dom.js';
-import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, recordMarkUndo, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
+import { stemDispositionInfo } from './work-plan.js';
+import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, recordMarkUndo, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
   // ---- Competition and Fell draft -------------------------------------------------------------------------------------
 
   export function competitionTag() { return JSON.stringify([state.view ? currentFence() : null, state.competitionTarget]); }
@@ -296,6 +297,7 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     announce('Cleared ' + plural(count, 'draft choice', 'draft choices') + ' for ' + ref + '.');
   }
 
+  // options.dispositions: { treeId: destination } confirmed in the rack-choice question (Scenario 2 only).
   // options.fence: the fence the FIRST request carries instead of the shown frame's (the Habitat Tree Fell binds its Fell to
   // the woodland the player confirmed). The result also records replyFence (the fence of the last engine reply's view, ok
   // or refused), replyPayload (that reply itself, for a caller that must inspect the state the engine answered with) and
@@ -325,7 +327,11 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
       const treeId = ids[index];
       const fence = index === 0 && opts.fence ? opts.fence : currentFence();
       result.frameCurrent = false;
-      const outcome = await call('api/multi/pending/add', { fence, areaId, treeId, reason });
+      // options.dispositions[treeId]: the destination the player confirmed for a staged rack's tree whose earlier one the
+      // save did not keep (commands.js askRackChoice); the server accepts it for such a tree only.
+      const body = { fence, areaId, treeId, reason };
+      if (opts.dispositions && opts.dispositions[treeId]) body.disposition = opts.dispositions[treeId];
+      const outcome = await call('api/multi/pending/add', body);
       if (outcome.kind === 'ok') {
         result.confirmed.push(treeId);
         if (state.drafts[areaId] && state.drafts[areaId].ref === ref) {
@@ -382,12 +388,25 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     const n = result.ids.length;
     if (result.confirmed.length === n) {
       return 'Added ' + plural(n, 'tree', 'trees') + ' to the Fell plan as pending orders (not felled): ' + listIds(result.confirmed.map(treeLabel)) +
-        '. Total pending ' + state.view.pending.length + '.';
+        '. Total pending ' + state.view.pending.length + '.' + rackReturnWords(result);
     }
     const stopped = result.refused ? 'refused ' + treeLabel(result.refused.treeId) : result.guard ? 'refused ' + treeLabel(result.guard.treeId) :
       result.unconfirmed ? 'no confirmed result for ' + treeLabel(result.unconfirmed.treeId) :
       result.notCommitted ? 'not added ' + treeLabel(result.notCommitted.treeId) + ' (Work Plan unchanged)' : 'not sent';
     return 'Stopped after ' + result.confirmed.length + ' of ' + n + ': ' + stopped + '.';
+  }
+
+  // Scenario 2: the server puts a tree taken out of the staged extraction rack back into it (engine rack-order choke point),
+  // so the result says so, with the felling choice the server now holds and the rack's state.
+  function rackReturnWords(result) {
+    const pending = state.view ? state.view.pending || [] : [];
+    const back = result.confirmed.filter((id) => pending.some((o) => o.areaId === result.areaId && o.treeId === id && isRackOrderReason(o.reason)));
+    if (back.length === 0) return '';
+    const staged = state.economy && state.economy.extractionRacks ? state.economy.extractionRacks.staged : null;
+    const choices = back.map((id) => treeLabel(id) + ' (' + stemDispositionInfo(result.areaId, id).label + ')');
+    return ' Back in the extraction rack it was taken out of: ' + choices.join(', ') + '.' + (staged
+      ? (staged.isComplete ? ' The extraction rack is complete again (' + staged.stagedCount + ' trees).'
+        : ' The extraction rack has ' + staged.stagedCount + ' of its ' + staged.expectedCount + ' trees.') : '');
   }
 
   export function renderBatchResult() {

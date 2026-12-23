@@ -6,8 +6,8 @@ import { RACK_MIDPOINT } from './tutorial/checks.js';
 import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
-import { returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
-import { askLoad, askRecover, jsonCall, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
+import { advanceYearLabel, askRackChoice, returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, returnRackOrders, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
+import { CHOICES_RESET_BY_LOAD_TEXT, askLoad, askRecover, choicesResetByLoad, endChoicesResetByLoad, jsonCall, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
 import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openDemo1Builder, openWoodlandDialog } from './dialogs/woodland.js';
 import { closeExplain, el, explainTriggerNode, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural, svg } from './dom.js';
@@ -25,12 +25,13 @@ import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from
 import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
 import { renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, renderRack, renderExtendTreatment, extendTreatmentAvailable, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { decorateControls, lessonById } from './tutorial/curriculum.js';
+import { extractionRackFrame, onExtractionRackPaneChange, renderExtractionRack, startScenarioTwo, wireExtractionRack } from './panels/extraction-rack.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { openingReadSettled } from './intro/intro.js';
 import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, saveSetting } from './store.js';
-import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
+import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
   const mapRenderer = assertMapRenderer(createView25dRenderer());
   let standViewStarted = false;
@@ -1036,7 +1037,13 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (tutorialStepOnScreen() === 'rack1-framework' && rackIndex(state.areaId) === 0) {
       return Object.freeze({ ...frame, reservedHalf: RACK_MIDPOINT });
     }
-    return extendPreview ? Object.freeze({ ...frame, extendPreview }) : frame;
+    // Scenario 2: the cut, staged and previewed extraction racks for the 2.5D overlay (null, and absent, on other woodlands).
+    const extractionRacks = extractionRackFrame();
+    // Scenario 2 Habitat lens: mark the engine's standing snags (overlays/snag-marker-overlay.js).
+    const snagMarkers = isScenarioTwoWoodland() && state.lens === 'habitat';
+    if (!extendPreview && !extractionRacks && !snagMarkers) return frame;
+    return Object.freeze({ ...frame, ...(extendPreview ? { extendPreview } : {}), ...(extractionRacks ? { extractionRacks } : {}),
+      ...(snagMarkers ? { snagMarkers } : {}) });
   }
 
   // ---- Candidate filters (UI & map controls) -------------------------------------------------------------------------------
@@ -1799,6 +1806,12 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     else onStartChoice('guided');
   }
 
+  // Scenario 2 — Working Mixed Forest: no briefing, tutorial or Builder unlock. The open woodland's unsaved progress gets
+  // the same discard question as Scenario 1; Cancel leaves the Starting Menu open and the woodland unchanged.
+  async function onScenarioTwoClick() {
+    if (await startScenarioTwo(askToConfirm)) closeStartMenu(false);
+  }
+
   async function startGuidedScenario(restart) {
     const discard = restart ? null : scenarioOneBeginDiscard();
     if (discard && !(await askToConfirm(scenarioOneDiscardQuestion(discard.year)))) return;
@@ -2558,6 +2571,8 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     renderRack();
     renderExtendTreatment();
     renderPlan();
+    renderExtractionRack();
+    renderChoicesReset();
     renderReceipt();
     renderTable();
     renderHistory();
@@ -2633,13 +2648,20 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     // Presentation flag read by the Plant drawer (playtest R6): Scenario 1 offers Sessile oak and European beech only.
     state.scenarioOneWoodland = isTutorialStarter;
     const woodlandName = replica ? 'Scenario 1 Replica'
-      : isTutorialStarter ? 'Tutorial woodland' : badgeText.split(' · ')[0].split(' — ')[0].trim();
+      : isTutorialStarter ? 'Tutorial woodland' : isScenarioTwoWoodland() ? 'Working Mixed Forest'
+        : badgeText.split(' · ')[0].split(' — ')[0].trim();
     if (nameNode.textContent !== woodlandName) nameNode.textContent = woodlandName;
     nameNode.setAttribute('title', badgeText);
     renderStandChip(view);
     const custom = state.recipe?.speciesMix === 'CustomWoodland';
+    const scenarioTwo = isScenarioTwoWoodland();
     for (const id of ['status-cash', 'start-money', 'economy-strip', 'economy-toggle', 'plan-quote-details']) {
-      byId(id).dataset.scopeHide = custom ? '' : 'demo1';
+      byId(id).dataset.scopeHide = custom || scenarioTwo ? '' : 'demo1';
+    }
+    // Scenario 2 shows all four lenses (store.js 'scenario-2' scope); every other woodland keeps the Demo 1 lens bar.
+    for (const lensId of ['harvesting', 'habitat']) {
+      const button = document.querySelector('[data-lens-btn="' + lensId + '"]');
+      if (button) button.dataset.scopeHide = scenarioTwo ? '' : 'demo1';
     }
     const econOn = isEconomyEnabled();
     const econ = state.economy;
@@ -2692,10 +2714,22 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       byId('status-hours-value').textContent = econOn && econ ? econ.landownerHoursDisplay : '–';
       hoursItem.setAttribute('aria-label', 'Landowner hours: ' + (econOn && econ ? econ.landownerHoursDisplay : 'unavailable'));
     }
+    // Scenario 2 adds the engine's retained timber volume to the status pill, so cash, hours and kept timber read together.
+    const retainedItem = byId('status-retained');
+    if (retainedItem) {
+      const showRetained = econOn && scenarioTwo;
+      // multi.css keeps the Scenario 2 money pill compact: the stand chip steps aside (its readings are on the Rack tab).
+      if (showRetained) retainedItem.parentElement.setAttribute('data-money-strip', 'true');
+      else retainedItem.parentElement.removeAttribute('data-money-strip');
+      retainedItem.hidden = !showRetained;
+      const retained = showRetained && econ && econ.retainedTimber ? econ.retainedTimber.volumeDisplay : '–';
+      byId('status-retained-value').textContent = retained;
+      retainedItem.setAttribute('aria-label', 'Retained timber: ' + retained);
+    }
     byId('advance-label').textContent = 'Advance Year';
     const advSub = byId('advance-sub');
     if (advSub) {
-      advSub.textContent = ' · ' + (rackCountWord() === 'both racks' ? label('MultiAdvanceYear') : 'Advance one ecological year (all racks)') +
+      advSub.textContent = ' · ' + advanceYearLabel() +
         ' · does not execute work';
     }
     const planEyebrow = byId('plan-card-eyebrow');
@@ -2884,11 +2918,6 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     byId('tree-panel').hidden = mode !== 'tree' || showPj;
   }
 
-  function rackCountWord() {
-    const n = allAreas().length;
-    return n === 1 ? 'the rack' : n === 2 ? 'both racks' : 'all racks';
-  }
-
   // ---- CCF-2D-FULLSCREEN: quiet alert badge, slim inspector, species hover tag --------------------------------------------
 
   // R1/R2: alerts no longer push the map down. The status pill shows a compact badge whenever alerts exist; a newly raised
@@ -2914,6 +2943,42 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     badge.setAttribute('aria-label', plural(items.length, 'woodland alert', 'woodland alerts') + (alertToastOpen ? ' (shown; click to hide)' : ' (click to show)'));
   }
 
+  // Scenario 2, after a Load: the Work Plan says the felling choices are back at Sell & Extract, while that is still true and
+  // until the player reviews or changes a choice or approves (dialogs/saves.js choicesResetByLoad).
+  function renderChoicesReset() {
+    const box = byId('plan-choices-reset');
+    if (!box) return;
+    const on = choicesResetByLoad();
+    box.hidden = !on;
+    box.textContent = on ? CHOICES_RESET_BY_LOAD_TEXT : '';
+  }
+  // Approve. After such a Load it first asks once, on the safe button, whether to approve every felling job as Sell & Extract;
+  // "Review choices first" ends the question and the note for that Load and opens the pending orders so each choice can be
+  // set again. The answer is checked against the server again before approving: if the plan changed meanwhile, nothing is
+  // approved. Everywhere else it approves at once.
+  async function approveFromPlan() {
+    if (choicesResetByLoad()) {
+      const asked = rootKey();
+      const go = await askToConfirm({ title: 'Approve with every felling job as Sell & Extract?', text: CHOICES_RESET_BY_LOAD_TEXT,
+        confirm: 'Approve as shown', cancel: 'Review choices first' });
+      if (go && asked !== rootKey()) {
+        announce('Not approved: the Work Plan changed while the question was open. Check it, then choose Approve again.');
+        renderAll();
+        return;
+      }
+      if (!go) {
+        endChoicesResetByLoad();
+        renderAll();
+        const summary = byId('pending-orders-summary');
+        const details = summary ? summary.closest('details') : null;
+        if (details) details.open = true;
+        if (summary) summary.focus();
+        return;
+      }
+    }
+    onApprove();
+  }
+
   // R5: the slim right-hand inspector collapses with one click; choosing a tree, the Work Plan or Learn opens it again.
   function setInspectorCollapsed(collapsed) {
     state.inspectorCollapsed = Boolean(collapsed);
@@ -2928,6 +2993,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     syncPlanOverlay();
     refreshNextAction();
     requestReframe();
+    onExtractionRackPaneChange();
   }
   function expandInspector() { if (state.inspectorCollapsed) setInspectorCollapsed(false); }
 
@@ -3096,7 +3162,8 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (refusedByLock('Crop Tree')) return;
     const marked = area.cropTreeIds.includes(treeId);
     if (retainOnly && marked) {
-      announce(treeLabel(treeId) + ' is already retained as a Crop Tree. Use 1–5 to choose its competitors.');
+      announce(treeLabel(treeId) + ' is already retained as a Crop Tree. Use 1–5 to choose its competitors. To remove it, choose ' +
+        label('MultiUnmarkCrop') + ' in the Tree tab.');
       return;
     }
     // Scenario 1's first Crop Tree steps keep the new mark in Rack 1 (button, C and right-click all arrive here). Removing a
@@ -3204,13 +3271,28 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (state.busy) { notSent('The previous change is still being sent. Click again in a moment.'); return; }
     if (!livingIn(areaId, treeId)) { notSent('Only living trees can be marked.'); return; }
     // A right click follows what the player is choosing (Habitat candidates or lens: Habitat Tree; otherwise Crop Tree).
-    // C and H arrive here as 'crop' / 'habitat' without a button and stay direct toggles.
+    // C and H arrive here as 'crop' / 'habitat' without a button.
     const action = request.button === 2
       ? rightClickMarkKind({ cropCandidatesShown: state.candidateFilter.crop, habitatCandidatesShown: state.candidateFilter.habitat, lens: state.lens })
       : request.action;
-    if (action === 'crop') { onCropRequest(tutorialStepOnScreen() === 'walk-mark'); return; }
+    // Scenario 1 marks Rack 1 in two halves: on the map (rack1-framework), then on the walk or in 2.5D (walk-mark). On both,
+    // a repeated right click, C or H keeps a retained tree marked and says so, so the fast rhythm never undoes a mark by
+    // accident. The Tree panel buttons still remove a mark on purpose. Everywhere else C and H stay direct toggles.
+    if (action === 'crop') {
+      if (tutorialStepOnScreen() === 'walk-mark') onCropRequest(true);
+      else onCropRequest(tutorialStepOnScreen() === 'rack1-framework');
+      return;
+    }
     // The H key and a context-aware right click share these gates.
-    if (action === 'habitat') { onHabitat(); return; }
+    if (action === 'habitat') {
+      const markingRack1Half = ['rack1-framework', 'walk-mark'].includes(tutorialStepOnScreen());
+      if (markingRack1Half && isHabitatTree(areaId, treeId)) {
+        announce(treeLabel(treeId) + ' is already protected as a Habitat Tree. To remove it, choose Remove Habitat Designation in the Tree tab.');
+        return;
+      }
+      onHabitat();
+      return;
+    }
     if (action !== 'fell') return;
     const item = itemOf(areaId, treeId);
     if (!item) return;
@@ -3839,7 +3921,12 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
       draftOpen: entry.kind === 'tick' && entry.areaId === state.areaId && referenceIn(entry.areaId) === entry.ref,
       draftHas: Boolean(draft && draft.ref === entry.ref && draft.ids.includes(entry.treeId)),
       pendingIds: (entry.treeIds || []).filter((id) => isPendingFell(entry.areaId, id)),
+      // Scenario 2: whether the extraction rack this entry's order came from is still staged in the draft (rack entries only).
+      rackStaged: isRackOrderReason(entry.reason) ? rackStillStaged(entry.reason) : undefined,
     };
+  }
+  function rackStillStaged(reason) {
+    return Boolean(state.view && !state.view.approved && (state.view.pending || []).some((o) => o.reason === reason));
   }
 
   async function applyUndoStep(entry, step) {
@@ -3852,6 +3939,18 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     // "Remove Fell Mark & Set as Crop Tree" undone as one mark, in reverse order: take the Crop mark off first, then put the
     // Fell order back as a PENDING order with the player's reason. If the un-crop did not happen, the Fell half is not sent.
     if (step.step === 'restore-fell') {
+      // Scenario 2: an extraction rack order comes back through the server's rack return route, in ONE change that also takes
+      // the Crop mark off and sets its felling choice again (the ordinary pending/add refuses the rack's reason).
+      if (isRackOrderReason(step.reason)) {
+        if (!state.view || state.view.approved || isPendingFell(entry.areaId, step.treeId)) return;
+        if (rackStillStaged(step.reason)) {
+          await returnRackOrders([{ areaId: entry.areaId, treeId: step.treeId, disposition: entry.disposition || null,
+            dispositionLabel: entry.dispositionLabel || null, uncrop: Boolean(step.uncrop) }], true);
+          return;
+        }
+        // The rack itself has left the plan (its last order was removed): the tree comes back as ordinary thinning.
+        step = { ...step, reason: DEFAULT_REASON };
+      }
       if (step.uncrop) {
         await sendCropMark(entry.areaId, step.treeId, false, true);
         if (state.lock || (areaView(entry.areaId)?.cropTreeIds || []).includes(step.treeId)) return;
@@ -3981,6 +4080,8 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     if (document.body) document.body.setAttribute('data-scope', isDemo1Scope() ? 'demo1' : 'scenario-2');
     byId('menu-open').addEventListener('click', openStartMenu);
     byId('start-guided').addEventListener('click', onScenarioOneClick);
+    byId('start-scenario-two').addEventListener('click', onScenarioTwoClick);
+    wireExtractionRack();
     byId('start-controls').addEventListener('click', () => onStartChoice('controls'));
     byId('start-encyclopedia').addEventListener('click', () => openEncyclopedia({ opener: byId('start-encyclopedia'), origin: 'start' }));
     byId('start-settings').addEventListener('click', () => showStartPage('settings'));
@@ -4106,6 +4207,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     }
     onPaneChange((pane) => {
       renderMoreTab(pane);
+      onExtractionRackPaneChange();
       if (tutorialStepOnScreen() === 'draft-review') tutorialAfterRender(state);
       refreshNextAction();
     });
@@ -4465,7 +4567,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
     });
     byId('prune-add').addEventListener('click', onPruneAdd);
     byId('prune-remove').addEventListener('click', () => removePrune(state.areaId, selectedId()));
-    byId('approve').addEventListener('click', onApprove);
+    byId('approve').addEventListener('click', approveFromPlan);
     byId('cancel-approved').addEventListener('click', onCancelApproved);
     // The approved-plan note in the competitor list (panels/fell-draft.js): Open the Work Plan, and Edit plan (Repair 2 R1-02).
     byId('competition-content').addEventListener('click', (event) => {
@@ -4526,6 +4628,7 @@ import { whenIdle, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, ra
 
   // S0c P4 hook assignments
   hooks.clearCompetition = clearCompetition;
+  hooks.askRackChoice = askRackChoice;
   hooks.competitionTag = competitionTag;
   hooks.experimentBadgeText = experimentBadgeText;
   hooks.fill = fill;

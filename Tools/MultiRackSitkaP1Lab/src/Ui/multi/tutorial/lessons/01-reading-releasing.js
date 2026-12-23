@@ -240,14 +240,15 @@ export const LESSON = Object.freeze({
     }),
     Object.freeze({
       id: 'historyOpen',
-      kind: 'action',
+      // A read card: Continue records it in the saved tutorial progress. Whether History is open right now is screen state
+      // that a reload or a Load does not keep, so it never decides this card (Stages 2 and 3 still check it while open).
+      kind: 'read',
       prompt: 'Open History and compare Then vs. Now.',
       note: 'Find your first Crop Tree in Then vs. Now. Compare its trunk width and the stand’s basal area before the cut and at Year 4.',
-      how: 'Choose History in the top bar. Look for the changes in the first four years, then close History.',
+      how: 'Choose History in the top bar. Look for the changes in the first four years, then choose Continue in the tutorial.',
       why: 'The recorded years help you separate the immediate effects of felling from the growth that follows.',
       spotlight: 'history',
       historyTip: true,
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'historyOpened' })]) }),
       showMe: Object.freeze({ focusId: 'history-open' }),
       skipIfAlreadyPast: true,
     }),

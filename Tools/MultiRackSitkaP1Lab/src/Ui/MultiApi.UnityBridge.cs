@@ -32,6 +32,7 @@ internal sealed partial class PlayerApi
         "api/multi/history/year", "api/multi/history/timeline", "api/multi/year/preview-review",
         "api/multi/plan/projection", "api/multi/economy/quote", "api/multi/economy/history/year",
         "api/multi/woodland/preview", "api/multi/extend-treatment/preview", "api/multi/quick-mark/preview",
+        "api/multi/extraction-rack/options",
     };
 
     private void AddUnityBridgeRoutes()
@@ -451,11 +452,12 @@ internal sealed partial class PlayerApi
                         habitat ? "Replaced Habitat Tree with Crop Tree." : "Marked as a Crop Tree."),
                     "HabitatTree" => (session.MarkHabitat(fence, area.AreaId, id),
                         crop ? "Replaced Crop Tree with Habitat Tree." : "Marked as a Habitat Tree."),
-                    "PendingFell" => (session.AddPending(fence, area.AreaId, id, FellReason(view, id, item.RivalOf)),
+                    // Through the Scenario 2 rack-order choke point (the engine's own AddPending on every other woodland).
+                    "PendingFell" => (session.AddFellOrder(fence, area.AreaId, id, FellReason(view, id, item.RivalOf)),
                         "Added a pending Fell order."),
                     "ClearMark" when crop => (session.UnmarkCrop(fence, area.AreaId, id), "Removed the Crop Tree mark."),
                     "ClearMark" when habitat => (session.UnmarkHabitat(fence, area.AreaId, id), "Removed the Habitat Tree mark."),
-                    "ClearMark" when pending => (session.RemovePending(fence, area.AreaId, id), "Removed the pending Fell order."),
+                    "ClearMark" when pending => (session.RemoveFellOrder(fence, area.AreaId, id), "Removed the pending Fell order."),
                     _ => throw new P1Refusal("NothingToClear", "This tree has no mark or pending Fell order to clear."),
                 };
                 view = command.View;

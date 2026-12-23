@@ -6,6 +6,7 @@ if (args is ["--stand"]) return;
 using (var mapHarness = new Harness()) await RackMapSummaryTests.Run(mapHarness);
 using (var stumpHarness = new Harness()) await StumpSpeciesTests.Run(stumpHarness);
 using (var saveHarness = new Harness()) await SaveSlotGuardTests.Run(saveHarness);
+using (var scenarioTwoHarness = new Harness()) await ScenarioTwoApiTests.Run(scenarioTwoHarness);
 using var h = new Harness();
 const string bridge = "unity-bridge/";
 const string walk = bridge + "walk", cancel = walk + "/cancel";
@@ -137,14 +138,15 @@ var reads = new[] { "hit", "competition", "multi/hit", "multi/cell", "multi/scot
     "multi/competition", "multi/candidates", "multi/tree/history", "multi/prune/batch/quote", "multi/stand",
     "multi/year/preview-review", "multi/history/year", "multi/plan/projection", "multi/history/timeline",
     "multi/economy/quote", "multi/economy/history/year", "multi/woodland/preview", "multi/quick-mark/preview",
-    "multi/extend-treatment/preview" };
+    "multi/extend-treatment/preview", "multi/extraction-rack/options" };
 var shared = new[] { "crop/mark", "crop/unmark", "pending/add", "pending/remove", "plan/approve", "plan/cancel",
     "plan/execute", "year/advance" };
 var writes = shared.Concat(shared.Concat(new[] { "save", "load", "saves/recover", "habitat/mark", "habitat/unmark",
     "year/skip", "salvage/set", "prune/add", "prune/remove", "prune/batch/queue", "clear/add", "clear/remove",
     "plant/add", "shelter/add", "spot-clear/add", "planting/remove", "economy/session", "economy/executor",
     "economy/disposition", "woodland/new", "woodland/inspection/load", "woodland/inspection/exit",
-    "extend-treatment/accept", "quick-mark/stage" }).Select(p => "multi/" + p)).ToArray();
+    "extend-treatment/accept", "quick-mark/stage", "extraction-rack/stage", "extraction-rack/return-to-draft",
+    "extraction-rack/return-orders" }).Select(p => "multi/" + p)).ToArray();
 Check(h.Posts().Order().SequenceEqual(reads.Concat(writes).Concat([acquire, release, submit, walk, cancel]).Order()), "registered POST inventory");
 foreach (string path in writes)
 {

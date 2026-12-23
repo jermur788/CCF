@@ -93,6 +93,31 @@ sealed class Harness : IDisposable
         slots.Save(slot, Phase1SaveCodec.Encode(envelope), replaceExisting: false);
     }
 
+    // Review N9 / R4-1 fault injection: the Extend Treatment rollback exactly as Accept runs it when a later step is refused.
+    // Accept first reads what each returnable rack tree remembers; the rack tree is then added as Accept's first Fell step
+    // (through the Scenario 2 choke point, with the attempted destination if given), and that step is undone with the real
+    // UndoSteps and the remembered-before snapshot. No route can force this refusal.
+    public void ExtendRollbackOfFell(string areaId, string treeId, string reason, string? attemptedDisposition = null)
+    {
+        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        const BindingFlags hiddenStatic = BindingFlags.Static | BindingFlags.NonPublic;
+        var host = typeof(PlayerApi).GetField("multiHost", hidden)!.GetValue(api)!;
+        var current = host.GetType().GetProperty("Current", hidden)!.GetValue(host)!;
+        var session = current.GetType().GetProperty("Session")!.GetValue(current)!;
+        var rememberedBefore = session.GetType().GetMethod("RememberedReturnableChoices", hidden)!.Invoke(session, null);
+        var view = session.GetType().GetMethod("ReadView", hidden)!.Invoke(session, null);
+        var fence = typeof(PlayerApi).GetMethod("FenceOf", hiddenStatic)!.Invoke(null, [view]);
+        var addFell = session.GetType().GetMethod("AddFellOrder", hidden)!;
+        object? attempted = attemptedDisposition is null ? null
+            : Enum.Parse(Nullable.GetUnderlyingType(addFell.GetParameters()[4].ParameterType)!, attemptedDisposition);
+        addFell.Invoke(session, [fence, areaId, treeId, reason, attempted]);
+        var stepType = typeof(PlayerApi).GetNestedType("ExtendStep", BindingFlags.NonPublic)!;
+        var kind = Enum.Parse(typeof(PlayerApi).GetNestedType("ExtendStepKind", BindingFlags.NonPublic)!, "Fell");
+        var done = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(stepType))!;
+        done.Add(Activator.CreateInstance(stepType, [kind, areaId, treeId, reason]));
+        typeof(PlayerApi).GetMethod("UndoSteps", hiddenStatic)!.Invoke(null, [session, done, rememberedBefore]);
+    }
+
     public void Check(bool condition, string label)
     {
         if (!condition) throw new Exception(label);

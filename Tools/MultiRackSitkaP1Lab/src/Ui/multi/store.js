@@ -125,24 +125,62 @@
     }),
   });
   export const ACTIVE_SCENARIO_SCOPE = 'demo1';
+  // Scenario 2 — Working Mixed Forest. The app's scope stays global (ACTIVE_SCENARIO_SCOPE: Starting Menu, Woodland
+  // Builder lock, Encyclopedia, body data-scope). Only the open Scenario 2 woodland's own systems read the 'scenario-2'
+  // scope (woodlandScope below): its lenses, lens readings and species list; money follows its Money switch. Every other
+  // woodland, Scenario 1 included, is unchanged.
+  export const SCENARIO_TWO_PRESET_ID = 'working-mixed-forest-v1';
+  // A Work Plan order's reason as the player reads it. The engine tags the orders of a cut extraction rack with its own
+  // reserved reason ("Extraction rack v1 at X=34 m (61 stems)"); the screen names the rack in plain words instead. Every
+  // other reason is shown exactly as it was written.
+  const ENGINE_RACK_REASON = /^Extraction rack v1 at X=(-?[0-9.]+(?:E[-+]?[0-9]+)?) m \((\d+) stems\)$/;
+  export function orderReasonText(reason) {
+    const m = typeof reason === 'string' ? ENGINE_RACK_REASON.exec(reason) : null;
+    return m ? 'Extraction rack ' + (Math.round(Number(m[1]) * 10) / 10) + ' m from the west edge' : reason;
+  }
+  // True for an order the Scenario 2 rack assessment staged. Such an order can only go back into the plan through the server's
+  // rack return routes (the ordinary pending/add refuses its reason), so Edit plan and Z use those routes for it.
+  export function isRackOrderReason(reason) {
+    return typeof reason === 'string' && ENGINE_RACK_REASON.test(reason);
+  }
+  // Repair round 3 (R3-1): the staged extraction rack's trees whose earlier felling destination the server does not know (the
+  // save keeps no destinations, so after a Load every tree taken out before saving is unknown). items: [{ areaId, treeId }];
+  // returns those listed by the server as returnable or held with no knownDisposition. Such a tree is never put back until
+  // the player has chosen or confirmed its destination (commands.js askRackChoice).
+  export function unknownRackChoices(items) {
+    const racks = state.economy && state.economy.extractionRacks;
+    const staged = racks ? racks.staged : null;
+    if (!staged || !Array.isArray(items)) return [];
+    const listed = [].concat(Array.isArray(staged.returnableTrees) ? staged.returnableTrees : [], Array.isArray(staged.heldTrees) ? staged.heldTrees : []);
+    return items.filter((i) => listed.some((t) => t.areaId === i.areaId && t.treeId === i.treeId && !t.knownDisposition));
+  }
+  export function isScenarioTwoWoodland() {
+    return Boolean(state.view && state.recipe && state.recipe.presetId === SCENARIO_TWO_PRESET_ID);
+  }
   export function scenarioScope(scopeId) {
     return SCENARIO_SCOPES[scopeId || ACTIVE_SCENARIO_SCOPE] || SCENARIO_SCOPES.demo1;
+  }
+  // The scope of the open woodland's own systems: a named scope when one is given, else Scenario 2's scope for its woodland,
+  // else the app's scope.
+  function woodlandScope(scopeId) {
+    if (scopeId) return scenarioScope(scopeId);
+    return isScenarioTwoWoodland() ? SCENARIO_SCOPES['scenario-2'] : scenarioScope(scopeId);
   }
   export function isDemo1Scope(scopeId) {
     return scenarioScope(scopeId).id === 'demo1';
   }
   // The lenses on the lens bar, in order: the scope's lenses, narrowed by a guided stage's lens limit when one is set.
   export function visibleLensIds(lensLimit, scopeId) {
-    const scoped = scenarioScope(scopeId).lenses.filter((id) => LENS_IDS.includes(id));
+    const scoped = woodlandScope(scopeId).lenses.filter((id) => LENS_IDS.includes(id));
     return Array.isArray(lensLimit) ? scoped.filter((id) => lensLimit.includes(id)) : scoped.slice();
   }
   // A lens's extension readings ("More readings for this lens") belong to later-scenario systems; Demo 1 shows none.
   export function scopedExtensionSlots(lens, scopeId) {
-    return lens && scenarioScope(scopeId).extensionSlots ? (lens.extensionSlots || []) : [];
+    return lens && woodlandScope(scopeId).extensionSlots ? (lens.extensionSlots || []) : [];
   }
   // Whether the screen may show money at all (quotes, costs, rates, currency). Money is opt-in in the full builder. Demo 1 presets keep their scope.
   export function scopeShowsMoney(scopeId) {
-    if (!scopeId && state.recipe?.speciesMix === 'CustomWoodland') return isEconomyEnabled();
+    if (!scopeId && (state.recipe?.speciesMix === 'CustomWoodland' || isScenarioTwoWoodland())) return isEconomyEnabled();
     return scenarioScope(scopeId).money !== false;
   }
   // Work Plan wording: Demo 1 has no quote stage, so its second stage reads Review; Scenario 2+ keeps Mark -> Quote ->
@@ -154,7 +192,7 @@
   }
   // Species a player may plant or choose in this scope (null = every species the engine offers).
   export function scopeAllowsSpecies(speciesId, scopeId) {
-    const allowed = scenarioScope(scopeId).species;
+    const allowed = woodlandScope(scopeId).species;
     return !allowed || allowed.includes(speciesId);
   }
 
@@ -282,7 +320,7 @@
     ['W A S D / Arrows', 'Pan. When the page handles the key and the matching on-screen pad button is enabled, one press steps that pad button once along the fixed map directions (up, left, down, right = west, south, east, north). While the stand view has the keys (click the view or keep the pointer over it, with no dialog open and not typing in a box), they instead glide the camera forward, left, back and right.'],
     ['N', 'Pan north (the N pad button; the N S E W pad also pans the 2.5D stand view).'],
     ['1 – 5', 'Tick or untick competitor 1–5 of the selected Crop Tree (a number past the last listed competitor does nothing). The number keys never switch lens.'],
-    lensShortcutText(),
+    lensShortcutText(ACTIVE_SCENARIO_SCOPE),
     ['Spacebar', 'Add the ticked competitors to the Fell Plan (a Crop Tree must be selected with at least one competitor ticked). Keyboard focus stays on the map, so Tab / Shift + Tab keep cycling.'],
     ['C', 'Toggle Crop Tree on the selected tree. During Try the Fast Rhythm on One Tree, this keeps an existing Crop Tree mark.'],
     ['H', 'Toggle Habitat Tree on the selected tree.'],
@@ -469,6 +507,17 @@
       if ((Array.isArray(f.pendingIds) ? f.pendingIds : []).includes(entry.treeId)) return { skip: 'already-pending' };
       return { step: 'restore-fell', uncrop: Boolean(entry.cropped), treeId: entry.treeId, reason: entry.reason };
     }
+    // Scenario 2: one order taken out of the staged extraction rack (commands.js removePending). Undo puts it back into the
+    // rack while the plan is still a draft and the tree has not been kept as a Crop or Habitat Tree since (those marks are
+    // undone first, newest first).
+    if (entry.kind === 'rack-order-out') {
+      if (f.approved) return { skip: 'approved' };
+      if (f.rackStaged === false) return { skip: 'rack-gone' };
+      if (typeof f.crop !== 'boolean') return { skip: 'tree-not-shown' };
+      if (f.crop || f.habitat) return { skip: 'changed-since' };
+      if ((Array.isArray(f.pendingIds) ? f.pendingIds : []).includes(entry.treeId)) return { skip: 'already-pending' };
+      return { step: 'restore-fell', uncrop: false, treeId: entry.treeId, reason: entry.reason };
+    }
     return { skip: 'unknown' };
   }
   export const COMMAND_IDS = ['crop-button', 'add-reference', 'insp-remove', 'approve', 'cancel-approved', 'execute',
@@ -531,6 +580,9 @@
     batchResultOpen: false,
     // Repair 1 (F-01): set when an edit returned an approved plan to draft with its orders ({ count }); cleared on Approve.
     planReturnedToDraft: null,
+    // Money on: { sessionId } after a Load put a draft plan with Fell orders back on screen. Saves do not keep felling choices,
+    // so the Work Plan says so and Approve asks once before approving them all as Sell & Extract (dialogs/saves.js).
+    choicesResetByLoad: null,
     // Repair 2 (R1-03): what a running order sequence is doing, for the map status line (null = the planting queue's words).
     queueLabel: null,
     batch: null,
@@ -820,6 +872,7 @@
   // replaces the active session (Save/Load restore or launch-time Money On/Off fresh Year-0 session).
   export function resetSessionUiState() {
     state.planReturnedToDraft = null;
+    state.choicesResetByLoad = null;
     // A successful New woodland or Load replaces the woodland, and the server ends any survey inspection in that same
     // commit, so the page drops its inspection screen too.
     state.inspection = null;
@@ -1186,6 +1239,7 @@
     walkUnavailable: null,
     renderWalk: null,
     mapReceipt: null,
+    askRackChoice: null, // commands.js askRackChoice, for panels/work-plan.js (Extend Treatment accept)
     afterInspectionExit: null, // UI Redesign Slice 3: main.js returns to the Starting Menu after a survey opened from it
     clearCompetition: null,
     competitionTag: null,
