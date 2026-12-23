@@ -139,7 +139,7 @@ import { renderTreePortrait } from './tree-portrait.js';
     else chip.removeAttribute('data-standing-snag');
     chip.setAttribute('title', chip.textContent);
     chip.hidden = !item.isCrop && !habitat && item.status === 'Living';
-    // Tree portrait beside the title (Sitka spruce and Sessile oak only; none for other species or a dead or felled tree).
+    // Tree portrait beside the title (the six species in tree-illustrations.js; none for other species or a dead or felled tree).
     renderTreePortrait(areaId, tree, item);
     // Review R4 / Slice 4: the species is a link to its encyclopedia page (main.js opens it). A species with no page yet (Scots
     // pine, birch, alder) is plain text, so no link leads nowhere.
