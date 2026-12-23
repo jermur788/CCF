@@ -1,0 +1,99 @@
+# Independent review: "Welcome to the Woodland Map" (Playtest Round 2, Phase 2)
+
+- **Reviewed commit:** `d63b093a344e28a77c0e049d83112406911ebc14` (docs only on top of code commit `479e36310f66dc268ecc7f4b62f8a33cc703bac5`)
+- **Base:** `824805ff75c5b3596425d32d7a94bce9d05b01fd`
+- **Evidence:** `~/ccf-scratch/review-map-intro-20261223/evidence/` (outside the repo). My scenario driver is `~/ccf-scratch/review-map-intro-20261223/adv.mjs`.
+
+The card meets the brief in normal play: its content, timing, once-only behaviour, layout and keyboard use. There is one
+blocking defect. If Restart Scenario 1 is refused while the welcome is still waiting for its button, the tutorial card goes
+empty and stays empty.
+
+## Blocking
+
+### B-1. A refused Restart leaves an empty tutorial card (regression from the base)
+
+**What the player sees.** The tutorial card shrinks to its "STAGE 1" title bar, with no welcome, no Step 1 and no button. It stays
+that way through later marks and year steps. Only another Restart or a page reload brings it back. No save or mark is lost.
+
+**Reproduce (real server, no faked replies), 1280x720 and 1920x1080:**
+
+1. Start Scenario 1. When the welcome appears, do not press its button.
+2. Mark a tree, so that Menu offers Restart Scenario 1.
+3. Change the same woodland from elsewhere, such as a second tab. I sent one accepted `crop/mark` request the page had not seen.
+4. Menu, Restart Scenario 1, confirm. The server refuses with 409 and the page shows "Refused: Tutorial woodland".
+5. The card is empty. It is still empty after another mark and after advancing a year.
+
+**Base comparison.** With the same steps on `824805ff`, Step 1's card stays on screen throughout.
+
+**Other replies.** Simulated server-error and view-too-large replies to the create do the same. A lost connection does not: it
+shows Step 1.
+
+**Cause.** `openingCovers()` in `src/Ui/multi/tutorial/runner.js` counts `ui.pendingReplay` as "still covered". When the create is
+refused, `createStarterQuietly` returns without clearing `ui.pendingReplay`, which was harmless on the base. `mapWelcomeOf` then
+answers `'waiting'` indefinitely, so the hidden welcome replaces Step 1's card.
+
+**Why it blocks.** The welcome must not hide the player's way forward when the starter fails to create. The handoff says Step 1's
+card is drawn when the create fails. That holds for a first Start, but not for a Restart.
+
+**Suggested fix.** A pending replay should not count as cover once its create has ended. In a scratch copy I removed
+`ui.pendingReplay ||` from `openingCovers()` and the reproduction then passed at 1280x720, with the welcome staying usable. I ran
+only that scenario on the changed copy, so the full driver must be re-run after the real fix. Please add a refused-Restart check to
+`drive-map-welcome.mjs`; it has no failed-create case today.
+
+## Notes (not blocking)
+
+- **N-1. A map mark can be credited to the 3D walk.** In the desktop app, return from the opening walk with no marks, then mark a
+  tree on the map while the welcome is up. Line 1 changes to "the marks you made on your 3D walk". `welcomeMarks` assumes any mark
+  came from the walk if the desktop app is attached. Fixing the wording when the card first appears, or using "the marks you have
+  made", would avoid it.
+- **N-2. The New Woodland question is not watched.** `openingCovers()` checks `woodland-dialog`, but `watchOpeningCover` does not
+  observe it. If the page redraws while that question is open and the player then cancels, the card is empty until the next
+  redraw. I only got this by forcing a redraw. Two natural cancel routes were fine. Worth fixing along with B-1.
+- **N-3. Five Playwright drivers need updating.** The builder's list is accurate: those five are the only existing browser drivers
+  that name `stand-metrics`, all five import Playwright, and I found no Playwright install here. They will stop at their first
+  Step 1 wait. `walk-rack/drive-flow-a.mjs` needs the extra click in **two** places, line 158 and line 520 (after its Restart); the
+  handoff lists only the first. This does not affect players, but these drivers cannot protect later Scenario 1 work until they
+  are updated and run.
+- **N-4. The builder's driver is sensitive to load.** Its 3D route timed out at both sizes when I ran both together with software
+  rendering, alongside a build and unit tests. Run without that load, each size passed 48 of 48.
+
+## What I ran
+
+| Check | Result |
+|---|---|
+| HEAD, changed files, trailers | HEAD is the reviewed commit. All six files are inside the fence. `Executed-By` is on all four commits. No owner name or absolute home/media paths. |
+| `.p0ref` DLL sha256 | `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` |
+| Release build, SDK 8.0.133, `--no-incremental` | 0 warnings, 0 errors |
+| `module-graph.mjs` | PASS, 52 modules |
+| Tutorial unit tests | Head: 98 tests, 86 pass, 11 fail. Base: 94 tests, 82 pass, 11 fail. **The same 11 tests fail on both**, so the builder's claim is correct. |
+| Builder's browser driver | 48 pass, 0 fail at 1280x720 and at 1920x1080 |
+| Builder's two mutants | Both caught, exit code 1 |
+| Screenshots | Welcome viewed at both sizes: no clipping or overlap. B-1 viewed at 1280x720. |
+
+**My own scenarios** (real page and server, headless Chromium, 1280x720 unless stated; the desktop app is simulated):
+
+| Scenario | Result |
+|---|---|
+| Return from a later 3D walk after the button | No welcome, Step 1 kept |
+| Opening walk cancelled; desktop app refuses the message; walk request fails | Welcome appears and is usable |
+| Reload during the opening walk | Hidden until the walk ends, then shown |
+| Slow starter (7 s) | Loading screen stays up, then the welcome |
+| First Start refused (simulated) | Step 1 offers "Create the starter woodland"; retry leads to the welcome |
+| Restart refused, with the welcome pending | **Fails, B-1** (both sizes) |
+| Scenario 2 opened while pending, then Scenario 1 again | No welcome on Scenario 2; it returns with Scenario 1 |
+| Save and Load while pending; Load after the button | Welcome kept; not shown again after the button |
+| Mark a tree, advance a year while the card is up | Card stays, nothing completes behind it (wording: N-1) |
+| Minimise, reload, reopen; Pause, then Start | Correct each time |
+| Keyboard only (F6, Tab, Enter) | Reaches the button and starts Step 1 only |
+| Progress on Step 1 with no valid flag, as an older version would leave it | Straight to Step 1 |
+
+## Not tested
+
+- The real desktop app, Unity, Windows, or a Windows package.
+- The five Playwright drivers (Playwright is not installed).
+- `Core.Tests`, `Phase1.Save.Tests` and `selftest.sh`, skipped as instructed.
+- A progress file written by an actual older build. I used this build's file with the flag made invalid.
+- A screen reader.
+- My own scenarios at 1920x1080, apart from B-1.
+
+INTEGRATION DECISION: NEEDS CHANGES
