@@ -174,4 +174,59 @@ Chromium returned those computed styles and the visibility helper returned true 
 - All 35 files since `597871da7a5b84985a3f5d8b2c2dfcbbfde0b263` were permitted. The diff passed whitespace checks. I found no personal names, emails or home paths in the additions. The pinned DLL hash matched before and after. I found no change to the save format, bridge request shapes or the authority of the server over cutting, pricing and eligibility.
 - I did not run Unity, Windows, WebView2, a process crash during a write, every historical slot or the longer unrelated suites. I did not compare every payload byte, exercise every shortcut or force an engine failure through an unmodified Extend preview. The older slots reproduce the previous order sequence using the current unchanged save codec. The comparison server was used for API behaviour only.
 
+Round 3 verdict: NEEDS CHANGES (superseded by round 4)
+
+## Round 4 (final targeted review)
+
+G2 acceptance review by codex/gpt-6.3-astra at medium effort. I reviewed the 19 files from `79b3d8fe8d6dca558adf205907619c301737c1d1` to `15e0e9a77789b5a36b5f83f6792432de4903ca82` on `feat/multi-2d-s2-playable-screen-and-rack-cutting-20261222`, including affected callers. The three prior review commits added only this report. No product files changed during review.
+
+### Blocking findings
+
+#### R4-1. A refused Extend Treatment can turn a remembered Keep into a sale
+
+1. Stage 10 m in a fresh Scenario 2 woodland. Leave the first order in place and remove the other 32. Add the first 35 living trees in Rack 2 as ordinary Thinning orders. Save and load. Preview Extend Treatment from Rack 2 to Rack 1 only. Five of the 35 proposed removals belong to the staged extraction rack.
+2. On `pending/add` return `MA-A-0163` with `KeepForUse`, then remove it again. Verify its remembered Keep and refresh the preview. Using the current fence and preview key, send `extend-treatment/accept` with two `rackDispositions` for area `MA-A`. Give `MA-A-0163` the value `SellAndExtract` and `MA-A-0173` the value `KeepForUse`. The latter is a proposed ordinary removal outside the extraction rack.
+3. HTTP 409 `ExtendTreatmentNotApplied` restores the orders and marks. The plan revision moves from 174 to 242 and the remembered Keep becomes Sell. Return the first tree without an override, as the page does for a known choice. Its quote now credits €27.96 and retains zero of its 414,812 cm³. I also reproduced the change from Keep to Leave. This needs a malformed API request. The normal page sends choices only for unknown trees.
+
+Even specifying only the unrelated proposed removal moved revision 103 to 171, invalidating the preview. In custom two-rack woodlands with Money on and off, eight sample orders and a destination on the last proposed removal, each refusal moved revision 8 to 22. Ordinary Accept without the extra field worked in both.
+
+In `MultiApi.ExtendTreatment.cs` lines 122–158 the early check verifies membership in the proposal. Eligibility for the extraction rack is checked only as each step runs. The inverse command remembers the newly supplied choice. Validate every destination against actual returnable rack trees before the first write, including the woodland check. Test a late invalid entry with a real preview, comparing the fence, known choices and next return as well as orders and marks.
+
+#### R4-2. The driver still clicks through a changed Habitat destination question
+
+At 34 m, after opening the Habitat question for the loaded tree and before check 85, set `#habitat-fell-choice [data-rack-choice-text]` to “Sell all timber instead?”. Check 85 passed, 86 detected the change, then 87 passed because the driver chose Keep, removed the designation and restored the order. The changed text is part of the decision the player is asked to confirm.
+
+In `drive-s2.mjs` lines 391–430, `dialogNow` reads only the first paragraph. The separate check of the destination question at lines 903–910 records a failure and continues. Make the whole question, including the offered choices and initial selection, a hard gate before any click. Verify the unchanged server state on mismatch.
+
+#### R4-3. Two invisible quote values still pass
+
+At 34 m immediately before reading the amounts, wrap the existing contents of `[data-rack-cut-income] dd` in a span with `opacity: 0` and apply `filter: opacity(0)` to `[data-rack-cut-net] dd`. Leave the numbers and data attributes intact. Chromium reported both styles. Checks 21 and 22 passed with €1,741.82 and −€758.18. The isolated run passed all 24 checks through the fee highlight.
+
+In `drive-s2.mjs` lines 106–193 the opacity walk starts at the queried element, missing a descendant holding the text. A fully transparent filter also leaves layout and hit testing intact. Check opacity and filters along each text run's path, or verify the rendered numbers directly. Retain the existing tests for font size, colour, clipping and covers.
+
+### Item decisions
+
+- **R3-1 passes for the 2D return controls.** At 34 m, Fell this tree, Put back and the Habitat question restored the selected destinations after Save and Load. The known cases kept their choices without another destination question. At 10 m I cancelled Habitat after picking Keep and compared the full view. A held Crop Tree could not be felled until unmarked. It then asked with no selection and sent Keep in the return command. Selecting a competitor and pressing Space asked and sent Leave in `pending/add`.
+- **Extend Treatment succeeds on the normal path.** The 10 m setup above produced five unknown destinations on the actual Extend tab. Nothing was preselected. A partial selection kept confirm disabled. Escape sent no Accept and left the full view unchanged. One Accept carried all five Keep and Leave choices. The server applied all five. Put back then asked for the remaining 27 and Cancel left the view unchanged.
+- **R3-3 partly fixed.** A changed confirm button stopped the run with the server unchanged. The builder's changed heading also stopped. R4-2 blocks acceptance.
+- **R3-4 partly fixed.** Zero font size on stems, full clipping on income and transparent net cash failed checks 19, 21 and 22. R4-3 blocks acceptance. I inspected the Chromium screenshot and saw both labels with blank values.
+- **N6, N7 and N8 fixed.** The load note ended when the last loaded order left. An approved partial rack suppresses the unsupported explanation about other work, confirmed by source and the before/after reproduction logs. Advance Year names all three racks and preserves Scenario 1's two-rack wording.
+- **N9 fixed for unknown choices, incomplete for known choices.** I saw unknown choices remain unknown on a real refusal. R4-1 shows why remembering the attempted choice on rollback is unsafe.
+- **API and saves.** Both optional fields carry exact names. Numeric text, trailing space, wrong case and combined names were refused with identical views on both routes. Some invalid `pending/add` values fail request validation with 400 before the 409 domain check. No save codec, version or bridge shape changed. The new API's refusal guarantees fail in R4-1.
+
+### Notes and accepted decisions
+
+- **3D walk, nonblocking for this 2D gate.** The handoff accurately discloses a material risk. A walk Fell after Load can silently restore Sell & Extract. The bridge calls `AddFellOrder` without a destination. Execution still requires approval. Address this before relying on equivalent walk behaviour. I did not run Unity.
+- **Duplicate entries.** A valid Extend Accept listing Keep then Leave for the same tree succeeded with Leave. The page generates one entry per tree. Consider rejecting conflicting duplicates when validating the batch.
+- **Handoff corrections.** The empty-plan rule applies at staging. The statement under “Engine rules that limit play” that thinning cannot share the plan contradicts the mixed-plan tests. The claim that Extend proposals cannot be steered onto rack trees is also disproved by the reproducible sample above. The handoff's blanket claims about stopping on changed questions and unchanged refusals need qualification until repaired.
+- **Owner decisions respected.** The handoff explicitly describes R3-2. A draft from unreleased `a55dc2b0` may cut without recording the rack. This accepted risk did not affect the verdict. Scenario 1 History remains optional before Continue. Wave 1 at `597871da` stays accepted.
+
+### Evidence and limits
+
+- I built the Release UI with .NET 8.0.133 and no incremental compilation, then built UnityBridge.Tests. Both had zero warnings and errors. The module graph passed with 51 modules. UnityBridge.Tests reported 823 checks passed and its Scenario 2 block reported 268. The first unmodified 1280×720 driver process exited 143 after 191 passing checks. A fresh unmodified run passed 196/196 at 1280×720. All review servers and browsers were stopped.
+- My completed 10 m API run passed 17 of 20 checks. The three failures were the two changed views and the subsequent sale in R4-1. After reloading the clean slot I tested the Crop mark, mixed Extend choices and group return. Execute recorded one extraction rack, felled 98 of 98 ordered trees, retained the quoted 6,682,227 cm³ and moved cash from €12,000.00 to €11,368.06, exactly the quoted −€631.94. The custom and duplicate probe passed 3 of 5 checks, with both custom refusal comparisons failing. Duplicate handling was observed separately. Initial probe runs assumed 409 for all invalid inputs and omitted discard consent on a reload. I corrected both in the completed run.
+- My 1280×720 Extend browser probe passed 11/11. The held-tree run passed its first 10 checks. Changing the button then produced the expected mismatch and abort, with the unchanged-state check passing (11 passed, 2 failed including abort). The combined price and Habitat mutations gave 81 passes and 6 failures through check 87. An additional cover and opacity run gave 22 passes and 2 failures. Both isolated invisible-price runs passed 24/24 despite the blank values. All mutations ran in the page from scratch drivers. Evidence is under `t/w2/review4/` in external scratch storage, especially `third`, `extra.log`, `web`, `held.log`, `mut`, `verify` and `invisible.png`.
+- I checked the builder's exact HEAD, acceptance script, logs, reproductions, 36 caught browser mutations and three API mutation failures. The three clean builds, graph 51, Core 538/538, Scenario2 33/33, EconomyDispositions 22/22, Deadwood 57/57, rack suite 75/75, Phase1.Save 126/126, bridge 823 and Scenario 2 block 268, both browser sizes 196/0, continuity 78/0 and final behaviour 49/0 match the recorded results. The 44-file sweep summaries and failure lines matched the base, including ten failing files.
+- I did not independently repeat the whole builder matrix, 1920×1080, Unity, Windows, WebView2, old internal drafts, crash recovery or extended play. The launcher used the test walk stand-in. The pinned DLL hash matched. This is a local review commit only. No integration or publication was performed.
+
 NEEDS CHANGES
