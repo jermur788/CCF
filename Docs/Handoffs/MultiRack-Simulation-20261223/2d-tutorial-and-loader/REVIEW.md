@@ -140,4 +140,96 @@ Scratch merge of this commit with `5daa38428803a0ca7cc5da00b96fe56f453e29b5` and
 - Stages 2 to 5 were read as text, not played. They contain no "Management" as a view name and no "thick side branches".
 - Track A's core tests and Track C's launcher tests were not repeated.
 
-INTEGRATION DECISION: NEEDS CHANGES
+Round 1 decision (superseded): NEEDS CHANGES
+
+# Round 2: delta re-review
+
+Commit reviewed: `e6454047a5d1a828a47d904a52050c1f1daa93a7`, checked as merged with this file at
+`c76c80dbf7c4fc0aacd2c33f0d3b0e53e51aee54`. Only the difference from `1c657c6dcc40048bf9943236d385fc23a02d2381` was reviewed.
+The reviewer did not write this work and changed nothing in it.
+
+## Result in short
+
+F-01 is fixed. The Step 8 text now says what the button really does, on both the browser and the desktop path. The other
+corrected sentences (N-01, N-02, N-03 and N-06) are also true and plain. The longer cards can be read in full at both sizes.
+There are no new findings, blocking or otherwise.
+
+## Findings
+
+| Item | Round 1 | Now |
+|---|---|---|
+| F-01, Step 8 text and its test | BLOCKING | **Fixed** |
+| N-01, Step 5 rings | Note | Fixed |
+| N-02, "a 3D walk" | Note | Fixed |
+| N-03, Step 6 rings after a reload | Note | Fixed |
+| N-06, which trees help wildlife | Note | Fixed |
+| N-04, N-05, N-07 | Note | Left as agreed follow-ups; not looked at again |
+
+**F-01.** I played to Step 8 and pressed Inspect R2-13. The tree started 25 to 30 m from the middle of the map and ended
+exactly in the middle, inside the green dashed ring. The view stayed overhead at the same zoom, showing crowns only. The
+panel reads "R2-13 · Forked stem". "You can't see a fork from above" matches the screen, and "if you walk Rack 2 in 3D"
+promises nothing to a browser player who has no 3D walk.
+
+**N-01.** I marked three trees in Step 5 and compared the rings before and after each one:
+
+| Tree marked | Rings before and after | Other rings that went, with distance | Nearest ring that stayed |
+|---|---|---|---|
+| R1-85 | 8 to 5 | R1-79 (3.7 m), R1-92 (3.6 m) | 7.6 m |
+| R1-69 | 5 to 4 | R1-72 (5.1 m) | 6.8 m |
+| R1-90 | 4 to 3 | none | 10.4 m |
+
+The marked tree's own candidate ring also goes, because it is now a Crop Tree. Adding a rival to the Fell plan removed no
+further rings. All four runs gave the same result. So only rings very close to a marked tree disappear, as the text says.
+
+**N-03.** On the desktop path, after a cancelled walk and a reload, Step 6 opened with no rings. Following the new sentence
+(Overlays, Show Crop Candidates) brought back 14.
+
+**N-06.** The new sentence matches the encyclopedia's Habitat Trees topic and no longer calls these even-aged trees old.
+
+## Do the changed tests catch the false claim?
+
+Yes. I ran both files on a scratch copy, now deleted:
+
+| Step 8 or lesson text | Encyclopedia test | Wave3 test |
+|---|---|---|
+| Unchanged | pass | pass |
+| Whole round 1 lesson file put back | **fails** | **fails** (Step 4 wording) |
+| True text plus "From the side you can see the split close up." | **fails** | pass; it does not cover Step 8 |
+| "You can see a fork from above" | **fails** | pass; it does not cover Step 8 |
+
+## Do the longer cards fit?
+
+Yes. I measured the cards in all four runs and looked at a selection of the screenshots covering both sizes. Nothing is cut
+off sideways, and no card runs past the window.
+
+| Card | 1280x720 | 1920x1080 |
+|---|---|---|
+| Step 4 with "Why does this matter?" open | Scrolls inside the card; the end is reachable | Fits without scrolling |
+| Step 5 with "Show me how" open | Scrolls inside the card; the end is reachable | Scrolls inside the card; the end is reachable |
+| Step 5 at 4 marks | The finish button shows without scrolling | The finish button shows without scrolling |
+| Step 6, desktop path | Fits without scrolling | Fits without scrolling |
+| Step 8 | Fits; also fits with "Show me how" open | Fits; also fits with "Show me how" open |
+
+## What I ran
+
+| Check | Result |
+|---|---|
+| Files changed | Four: the lesson text, the two test files and this track's HANDOFF.md. All permitted |
+| Release build, SDK 8.0.133 (`--no-incremental`) | PASS, 0 warnings, 0 errors |
+| `tests/encyclopedia/encyclopedia.test.mjs` | PASS, 30 checks |
+| `tests/wave3-stage1-tutorial/wave3.test.mjs` | 7 pass, 0 fail, 1 skipped (also skipped in the builder's log) |
+| My play-through to Step 8, browser and desktop path, 1280x720 and 1920x1080 | 4 of 4 completed, no console, page or HTTP errors |
+
+I read the builder's logs for `f70156323` and did not repeat those runs. They show a clean build, the module graph passing,
+both drivers at 4 PASS, and 14 of 18 node files passing with the same 4 known failures. The only later commit adds just
+the handoff. Three of those failures are unchanged by the repair, and the fourth differs only in quoting the new Step 5 text.
+
+My script, logs and screenshots are in the evidence folder's `review-2/` subfolder.
+
+## Not tested
+
+- Unity and the real desktop app, by rule. The desktop path used a stand-in for the app and the real server, so I did not see
+  the fork on R2-13 in 3D.
+- The full round 1 play-throughs, the combined check with Tracks A and C, and the two project drivers were not repeated.
+
+INTEGRATION DECISION: APPROVED
