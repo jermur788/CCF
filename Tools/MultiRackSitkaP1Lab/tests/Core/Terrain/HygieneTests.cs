@@ -40,18 +40,29 @@ internal static class HygieneTests
             True(csproj.Contains("<Compile Include=\"../../../src/Core/Terrain/**/*.cs\" />", StringComparison.Ordinal), "terrain glob");
         });
 
-        Add(Suite, "H-03 nothing outside src/Core/Terrain uses the terrain module yet (flat by default, not wired in)", () =>
+        Add(Suite, "H-03 outside src/Core/Terrain only the allow-listed adapters use the terrain module (custom woodland terrain)", () =>
         {
+            // The two seams that wire the terrain module into the product: the custom woodland's ground shape and surface
+            // (Core) and the view / options payload (UI). Every other file reaches terrain only through them.
+            string[] allowed =
+            {
+                "src/Core/MultiArea/WoodlandTerrain.cs",
+                "src/Ui/MultiApi.Terrain.cs",
+            };
+            string lab = FindDir();
             string src = FindDir("src");
             string terrain = FindDir("src", "Core", "Terrain");
+            var users = new List<string>();
             foreach (string file in Directory.GetFiles(src, "*.cs", SearchOption.AllDirectories))
             {
                 string norm = file.Replace('\\', '/');
                 if (norm.StartsWith(terrain.Replace('\\', '/') + "/", StringComparison.Ordinal) || norm.Contains("/bin/") || norm.Contains("/obj/")) continue;
                 string content = File.ReadAllText(file);
-                True(!content.Contains("SitkaP1.Core.Terrain", StringComparison.Ordinal) && !content.Contains("TerrainElevationGrid", StringComparison.Ordinal),
-                    Path.GetFileName(file) + " must not use the terrain module in this part");
+                if (content.Contains("SitkaP1.Core.Terrain", StringComparison.Ordinal) || content.Contains("TerrainElevationGrid", StringComparison.Ordinal))
+                    users.Add(Path.GetRelativePath(lab, file).Replace('\\', '/'));
             }
+            users.Sort(StringComparer.Ordinal);
+            Eq(string.Join(", ", allowed), string.Join(", ", users), "exactly the allow-listed files use the terrain module");
         });
     }
 

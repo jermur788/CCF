@@ -11,8 +11,8 @@ namespace SitkaP1.Core;
 /// nothing else: growth, light, competition, moisture, wind, mortality, money and every save field other than this one
 /// are exactly as on flat ground. The recipe hash and generated stand do not include it.
 /// </para>
-/// This file, <c>GroundElevation.cs</c>'s callers and <c>src/Ui/MultiApi.Terrain.cs</c> are the only places outside
-/// <c>src/Core/Terrain</c> that use the terrain module (terrain test H-03 holds that allow-list).
+/// This file and <c>src/Ui/MultiApi.Terrain.cs</c> are the only files outside <c>src/Core/Terrain</c> that use the terrain
+/// module directly (terrain test H-03 holds that allow-list).
 /// </summary>
 internal sealed record WoodlandTerrainChoice(TerrainPreset Preset, int Seed)
 {
