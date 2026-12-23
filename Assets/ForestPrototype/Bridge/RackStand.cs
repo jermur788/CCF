@@ -95,7 +95,7 @@ internal sealed class RackStand
         var area = new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth);
         var feet = RackSaplings.Feet(snapshot["plantedSaplings"]);
         foreach (var stem in stems.Values)
-            if (stem.burial > 0) feet.Add((stem.root.position, RackRelief.FootRadius(stem.dbh)));
+            if (stem.burial > 0) feet.Add((stem.root.position, RackRelief.FootRadius(stem.dbh, !stem.living)));
         var ground = new RackGround(area, trunks, feet, view);
         foreach (var stem in stems.Values)
             if (stem.burial > 0) stem.root.position += Vector3.up * ground.Relief.Lift(stem.root.position, stem.burial);

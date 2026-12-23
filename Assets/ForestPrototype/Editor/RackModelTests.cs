@@ -238,14 +238,14 @@ public sealed class RackModelTests
     // of the very triangles that are drawn, on level ground and on slopes.
     void StandsInTheFloor(Vector3[] fitted, int[] faces, float dbh, float burial, string model)
     {
-        float bottom = fitted.Min(p => p.y);
+        float bottom = fitted.Min(p => p.y), radius = RackRelief.FootRadius(dbh, model.StartsWith("Snag"));
         bool Low(int index) => fitted[index].y < bottom + .0005f;
         var rim = new List<(Vector3 a, Vector3 b)>();
         for (int i = 0; i < faces.Length; i += 3)
         for (int j = 0; j < 3; j++)
             if (Low(faces[i + j]) && Low(faces[i + (j + 1) % 3])) rim.Add((fitted[faces[i + j]], fitted[faces[i + (j + 1) % 3]]));
         Assert.That(rim.Count, Is.GreaterThan(10), model + " has a rim to stand on");
-        Assert.That(rim.Max(e => new Vector2(e.a.x, e.a.z).magnitude), Is.LessThan(RackRelief.FootRadius(dbh)), "all of the foot is on level ground");
+        Assert.That(rim.Max(e => new Vector2(e.a.x, e.a.z).magnitude), Is.LessThan(radius), "all of the foot is on level ground");
         for (int turn = 0; turn < 360; turn += 30)
             Assert.That(rim.Any(e => Vector3.Angle(new Vector3(e.a.x, 0, e.a.z), Quaternion.Euler(0, turn, 0) * Vector3.forward) < 30), "the rim goes all the way round");
 
@@ -253,7 +253,7 @@ public sealed class RackModelTests
         var places = Scattered(mature);
         var trunks = mature.Concat(places.Select(p => new Trunk(p, dbh, 1, true, true))).ToList();
         var sloping = Relief(trunks);
-        var relief = Relief(trunks, places.Select(p => (p, RackRelief.FootRadius(dbh))).ToList());
+        var relief = Relief(trunks, places.Select(p => (p, radius)).ToList());
         float least = float.PositiveInfinity, most = float.NegativeInfinity, unlevelled = 0, slope = 0;
         for (int n = 0; n < places.Count; n++)
         {

@@ -127,7 +127,8 @@ internal sealed class RackRelief
     // level the few triangles each foot touches: it is then covered alike on every
     // side, whichever way it is turned. Raise to the highest corner and never lower
     // one, so the roots of a mature tree close by stay covered. Feet close enough
-    // to share a corner share one level.
+    // to share a corner share one level. The corners next to a level patch come up
+    // halfway, so it reads as soil gathered round the stem and not as a step.
     void Level(List<(Vector3 position, float radius)> feet)
     {
         var joined = new int[feet.Count];         // Another foot on the same level, or itself.
@@ -141,22 +142,28 @@ internal sealed class RackRelief
         {
             joined[f] = f;
             var (p, radius) = feet[f];
-            int left = Mathf.Clamp(Mathf.FloorToInt((p.x - corner.x - radius) * Steps), 0, columns - 1);
-            int right = Mathf.Clamp(Mathf.FloorToInt((p.x - corner.x + radius) * Steps), 0, columns - 1);
-            int bottom = Mathf.Clamp(Mathf.FloorToInt((p.z - corner.z - radius) * Steps), 0, rows - 1);
-            int top = Mathf.Clamp(Mathf.FloorToInt((p.z - corner.z + radius) * Steps), 0, rows - 1);
-            for (int j = bottom; j <= top + 1; j++)
-            for (int i = left; i <= right + 1; i++)
-            {
-                int k = Index(i, j);
-                if (owners.TryGetValue(k, out int other)) joined[Group(f)] = Group(other);
-                else owners.Add(k, f);
-            }
+            foreach (var (i, j) in CellsUnder(p.x, p.z, radius))
+                foreach (int k in new[] { Index(i, j), Index(i + 1, j), Index(i, j + 1), Index(i + 1, j + 1) })
+                    if (!owners.TryAdd(k, f)) joined[Group(f)] = Group(owners[k]);
         }
         var level = new float[feet.Count];
         System.Array.Fill(level, float.NegativeInfinity);
         foreach (var (k, foot) in owners) level[Group(foot)] = Mathf.Max(level[Group(foot)], heights[k]);
-        foreach (var (k, foot) in owners) heights[k] = level[Group(foot)];
+        var beside = new Dictionary<int, float>();
+        foreach (var (k, foot) in owners)
+        {
+            heights[k] = level[Group(foot)];
+            int col = k % (columns + 1), row = k / (columns + 1);
+            for (int j = Mathf.Max(0, row - 1); j <= Mathf.Min(rows, row + 1); j++)
+            for (int i = Mathf.Max(0, col - 1); i <= Mathf.Min(columns, col + 1); i++)
+            {
+                // Leave the worn strip as the wheels made it.
+                if (owners.ContainsKey(Index(i, j)) || Distance(corner.x + i / (float)Steps, corner.z + j / (float)Steps) < 0) continue;
+                beside.TryGetValue(Index(i, j), out float most);
+                beside[Index(i, j)] = Mathf.Max(most, level[Group(foot)] - heights[Index(i, j)]);
+            }
+        }
+        foreach (var (k, rise) in beside) heights[k] += rise / 2;
     }
 
     public bool Contains(float x, float z) =>
@@ -173,22 +180,25 @@ internal sealed class RackRelief
         return Mathf.Max(roots[k] / 255f, Mathf.Max(hollow * .76f, shoulder));
     }
 
+    // Grid cells that a round base touches. One that only the square round the base meets is left out.
+    IEnumerable<(int i, int j)> CellsUnder(float x, float z, float radius)
+    {
+        float u = (x - corner.x) * Steps, v = (z - corner.z) * Steps, reach = radius * Steps;
+        int left = Mathf.Clamp(Mathf.FloorToInt(u - reach), 0, columns - 1), right = Mathf.Clamp(Mathf.FloorToInt(u + reach), 0, columns - 1);
+        int bottom = Mathf.Clamp(Mathf.FloorToInt(v - reach), 0, rows - 1), top = Mathf.Clamp(Mathf.FloorToInt(v + reach), 0, rows - 1);
+        for (int j = bottom; j <= top; j++)
+        for (int i = left; i <= right; i++)
+            if (new Vector2(Mathf.Clamp(u, i, i + 1) - u, Mathf.Clamp(v, j, j + 1) - v).magnitude <= reach) yield return (i, j);
+    }
+
     // The drop to any point under a circular base is at most its radius
     // times the steepest slope crossed. Include neighbouring cells even
     // when the centre sits on the flat side of a rut.
     public float SteepestSlope(float x, float z, float radius)
     {
-        int left = Mathf.Clamp(Mathf.FloorToInt((x - corner.x - radius) * Steps), 0, columns - 1);
-        int right = Mathf.Clamp(Mathf.FloorToInt((x - corner.x + radius) * Steps), 0, columns - 1);
-        int bottom = Mathf.Clamp(Mathf.FloorToInt((z - corner.z - radius) * Steps), 0, rows - 1);
-        int top = Mathf.Clamp(Mathf.FloorToInt((z - corner.z + radius) * Steps), 0, rows - 1);
         float steepest = 0;
-        for (int j = bottom; j <= top; j++)
-        for (int i = left; i <= right; i++)
-        {
-            float slope = CellSlope(Vertex(i, j), Vertex(i + 1, j), Vertex(i, j + 1), Vertex(i + 1, j + 1));
-            steepest = Mathf.Max(steepest, slope);
-        }
+        foreach (var (i, j) in CellsUnder(x, z, radius))
+            steepest = Mathf.Max(steepest, CellSlope(Vertex(i, j), Vertex(i + 1, j), Vertex(i, j + 1), Vertex(i + 1, j + 1)));
         return steepest;
     }
 
@@ -215,9 +225,9 @@ internal sealed class RackRelief
     // their foot should sit under the drawn floor.
     internal const float BurialM = .016f, CoveredM = .017f;
 
-    // The furthest any root of the snag and young models spreads from the pivot,
-    // once fitted to a girth at breast height. A thin young stem spreads furthest.
-    internal static float FootRadius(float dbhCm) => 2.8f * dbhCm * .005f;
+    // The furthest any root of a snag or young model spreads from the pivot, once
+    // fitted to a girth at breast height. A thin young stem flares most for its girth.
+    internal static float FootRadius(float dbhCm, bool snag) => (snag ? 2.1f : 2.8f) * dbhCm * .005f;
 
     // The floor climbs 10 to 17 cm up a stem, to cover the deep roots of the
     // mature models. A model with a shallow foot would lose its flare in that,
