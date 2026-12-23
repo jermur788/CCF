@@ -8,7 +8,7 @@ using UnityEngine;
 //   Crop Candidate     amber, long dashes
 //   Habitat Tree       white, a solid ring inside a ring of dots
 //   Habitat Candidate  green, dots only
-//   Competitor         the 2D competitor scale by rank, a solid ring crossed by four ticks
+//   Competitor         a red scale by rank, deep red to light coral, a solid ring crossed by four ticks
 //   Pending removal    the same scale by rank (orange paint when it rivals no Crop Tree), short dashes and four ticks
 // These are wayfinding hints. The candidates and the ranks are the engine's.
 internal enum RingKind { Crop, CropCandidate, Habitat, HabitatCandidate, Competitor, Pending }
@@ -25,12 +25,14 @@ internal readonly struct RingShape
 
 internal static class RackRings
 {
-    // The 2D map's competitor scale (contract.js COMPETITOR_COLOURS), by the engine's rank: rank 1,
-    // the strongest rival, is red #d94848, through orange to rank 5, pale yellow #eed268. The
-    // snapshot gives ranks only, so no crowding figure is shown or invented. A rank 4 or 5 ring is
-    // close in colour to a Crop Candidate's amber; its solid ring and four ticks tell them apart.
+    // Rivals by the engine's rank, on one red hue: rank 1, the strongest, is a deep saturated red
+    // and each weaker rank is lighter, to a light coral at rank 5. The owner asked for strength as
+    // deeper or lighter red, so this deliberately differs in hue from the 2D map's red-to-yellow
+    // competitor scale (contract.js COMPETITOR_COLOURS). No step is orange or yellow, so none can be
+    // mistaken for the amber Crop Candidates or the orange Fell paint. The snapshot gives ranks only,
+    // so no crowding figure is shown or invented.
     static readonly Color32[] Rival = {
-        new(0xd9, 0x48, 0x48, 255), new(0xe6, 0x6c, 0x37, 255), new(0xf0, 0x93, 0x36, 255), new(0xf2, 0xb8, 0x4b, 255), new(0xee, 0xd2, 0x68, 255)
+        new(200, 16, 40, 255), new(226, 58, 70, 255), new(240, 98, 106, 255), new(248, 138, 144, 255), new(255, 180, 186, 255)
     };
 
     public static Color32 RivalColour(int rank) => Rival[Mathf.Clamp(rank, 1, Rival.Length) - 1];

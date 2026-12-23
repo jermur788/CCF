@@ -239,7 +239,7 @@ internal sealed class RackStand
     internal static Color VertexColour(Color colour, ColorSpace space) => space == ColorSpace.Linear ? colour.linear : colour;
 
     // How many unmarked trees get a ring. A rival step rings all five of the engine's ranked
-    // competitors, so the whole red-to-yellow scale can be seen; other steps suggest three.
+    // competitors, so the whole deep-red-to-coral scale can be seen; other steps suggest three.
     internal static int Suggestions(RackStep step) => step is RackStep.Competitors or RackStep.HalfRival ? 5 : 3;
 
     void UpdateRings(RackStep step, Vector3 pos, bool hide)

@@ -3,7 +3,7 @@ using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 
-// Floor rings: each kind has its own colour and pattern, rivals follow the 2D competitor scale by
+// Floor rings: each kind has its own colour and pattern, rivals follow a deep-red-to-coral scale by
 // rank, and the Field Frame map outlines only the section the guide is asking about.
 public sealed class RackRingTests
 {
@@ -26,26 +26,45 @@ public sealed class RackRingTests
         Assert.That(RackRings.Colour(RingKind.HabitatCandidate), Is.EqualTo(new Color32(123, 232, 154, 255)), "the 2D habitat green");
     }
 
-    [Test]
-    public void RivalRingsFollowTheTwoDCompetitorScaleByRank()
+    static (float H, float S, float V) Hsv(Color32 colour)
     {
-        // contract.js COMPETITOR_COLOURS
-        var scale = new[] { "#d94848", "#e66c37", "#f09336", "#f2b84b", "#eed268" }.Select(hex =>
-        {
-            ColorUtility.TryParseHtmlString(hex, out var c);
-            return (Color32)c;
-        }).ToArray();
+        Color.RGBToHSV(colour, out float h, out float s, out float v);
+        return (h * 360, s, v);
+    }
+
+    static float HueGap(float a, float b) => Mathf.Abs(Mathf.DeltaAngle(a, b));
+
+    // The owner's rule: stronger rivals deeper, more saturated red; weaker ones lighter red or coral.
+    // Deliberately not the 2D map's red-to-yellow scale: no step may read as orange or yellow.
+    [Test]
+    public void RivalRingsRunFromDeepRedToLightCoralByRank()
+    {
+        var scale = Enumerable.Range(1, 5).Select(RackRings.RivalColour).ToArray();
         for (int rank = 1; rank <= 5; rank++)
         {
-            Assert.That(RackRings.RivalColour(rank), Is.EqualTo(scale[rank - 1]), "rank " + rank);
             Assert.That(RackRings.Colour(RingKind.Competitor, rank), Is.EqualTo(scale[rank - 1]));
             Assert.That(RackRings.Colour(RingKind.Pending, rank), Is.EqualTo(scale[rank - 1]));
+            Assert.That(HueGap(Hsv(scale[rank - 1]).H, 0), Is.LessThan(10), $"rank {rank} stays red, not orange or yellow");
         }
         Assert.That(RackRings.RivalColour(9), Is.EqualTo(scale[4]), "ranks past five use the last colour");
-        Assert.That(RackRings.Colour(RingKind.Pending, 0), Is.EqualTo(new Color32(255, 122, 26, 255)), "an unranked fell keeps the paint orange");
-        // Rank 1 is the reddest and the scale warms steadily to rank 5.
+        Assert.That(Hsv(scale[0]).S, Is.GreaterThan(.85f), "rank 1 is a deep, saturated red");
         for (int rank = 1; rank < 5; rank++)
-            Assert.That(RackRings.RivalColour(rank + 1).g, Is.GreaterThan(RackRings.RivalColour(rank).g));
+        {
+            var (strong, weak) = (Hsv(scale[rank - 1]), Hsv(scale[rank]));
+            Assert.That(weak.S, Is.LessThan(strong.S), $"rank {rank + 1} is paler than rank {rank}");
+            float step = Vector3.Distance(new Vector3(scale[rank].r, scale[rank].g, scale[rank].b),
+                new Vector3(scale[rank - 1].r, scale[rank - 1].g, scale[rank - 1].b));
+            Assert.That(step, Is.GreaterThan(45), $"ranks {rank} and {rank + 1} can be told apart");
+        }
+        // Coral must not be mistaken for the amber candidates or the orange Fell paint.
+        var amber = Hsv(RackRings.Colour(RingKind.CropCandidate)).H;
+        var paint = Hsv(RackRings.Colour(RingKind.Pending, 0)).H;
+        foreach (var colour in scale)
+        {
+            Assert.That(HueGap(Hsv(colour).H, amber), Is.GreaterThan(35));
+            Assert.That(HueGap(Hsv(colour).H, paint), Is.GreaterThan(20));
+        }
+        Assert.That(RackRings.Colour(RingKind.Pending, 0), Is.EqualTo(new Color32(255, 122, 26, 255)), "an unranked fell keeps the paint orange");
     }
 
     [Test]
@@ -111,10 +130,10 @@ public sealed class RackRingTests
     [Test]
     public void RingColoursAreConvertedForALinearColourSpace()
     {
-        var red = RackStand.RingTint(RingKind.Competitor, 1, false, default);
+        var red = RackStand.RingTint(RingKind.Competitor, 3, false, default);
         var linear = RackStand.VertexColour(red, ColorSpace.Linear);
         Assert.That(linear, Is.EqualTo(red.linear));
-        Assert.That(linear.g, Is.LessThan(.1f), "#d94848 green is 0.28 in sRGB, 0.07 in linear");
+        Assert.That(linear.g, Is.LessThan(red.g * .5f), "rank 3 green is 0.38 in sRGB, 0.12 in linear");
         Assert.That(linear.a, Is.EqualTo(red.a), "transparency is not a colour");
         Assert.That(RackStand.VertexColour(red, ColorSpace.Gamma), Is.EqualTo(red));
     }

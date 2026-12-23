@@ -111,7 +111,7 @@ internal static class RackCoach
                 return ($"Give {crop} room to grow",
                     $"{crop} is a Crop Tree, but none of the trees crowding it is marked yet. " +
                     (waiting ? "The Woodland Map is still ranking its competitors. " :
-                        "Look up at its crown, then at the ground: rings crossed by four ticks show its ranked competitors, red for the strongest through orange to yellow. ") +
+                        "Look up at its crown, then at the ground: rings crossed by four ticks show its ranked competitors, deep red for the strongest through to light coral for the weakest. ") +
                     "Press X for orange and spray one of them. Removing it lets more light reach your tree's crown, so its trunk can thicken." + notes);
             }
             case RackStep.HalfFix:
