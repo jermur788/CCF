@@ -198,20 +198,19 @@ public sealed class RackHudTests
     {
         foreach (var step in new[] { RackStep.HalfHabitat, RackStep.Tablet, RackStep.TabletInspect, RackStep.Review })
         {
-            // The marks are complete on the Woodland Map at all four steps.
-            string line = RackWalkHud.ObjectiveLine(true, true, step, secondHalf);
+            string line = RackWalkHud.ObjectiveLine(true, step, secondHalf);
             if (step == RackStep.Review)
                 Assert.That(line, Does.Contain("Esc").And.Contain(RackCoach.ReturnLabel), $"{step}");
             else
                 Assert.That(line, Does.Not.Contain("Esc").And.Not.Contain("Return"), $"{step}: {line}");
         }
-        Assert.That(RackWalkHud.ObjectiveLine(true, true, RackStep.Tablet, secondHalf), Does.Contain("T"));
-        Assert.That(RackWalkHud.ObjectiveLine(true, true, RackStep.Tablet, secondHalf), Does.Contain("Field Tablet"));
-        Assert.That(RackWalkHud.ObjectiveLine(true, true, RackStep.TabletInspect, secondHalf), Does.Contain("tablet"));
-        Assert.That(RackWalkHud.ObjectiveLine(true, true, RackStep.HalfHabitat, secondHalf), Does.Contain("Habitat Tree"));
-        // Unfinished marking steps never say the draft is ready, whatever the server's flag.
+        Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.Tablet, secondHalf), Does.Contain("T"));
+        Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.Tablet, secondHalf), Does.Contain("Field Tablet"));
+        Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.TabletInspect, secondHalf), Does.Contain("tablet"));
+        Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.HalfHabitat, secondHalf), Does.Contain("Habitat Tree"));
+        // Unfinished marking steps never say the draft is ready.
         foreach (var step in new[] { RackStep.Crop, RackStep.HalfCrop, RackStep.HalfRival, RackStep.HalfFix })
-            Assert.That(RackWalkHud.ObjectiveLine(true, true, step, secondHalf), Does.Not.Contain("Return").And.Not.Contain("ready"), $"{step}");
+            Assert.That(RackWalkHud.ObjectiveLine(true, step, secondHalf), Does.Not.Contain("Return").And.Not.Contain("ready"), $"{step}");
     }
 
     [Test]
@@ -224,7 +223,7 @@ public sealed class RackHudTests
         var guide = RackCoach.Build(RackStep.Free, new RackCounts(8, 2, 8), later, null, true, _ => _, _ => "", default);
         Assert.That(guide.Title, Is.EqualTo("Mark as you choose"));
         Assert.That(guide.HasSection, Is.False);
-        Assert.That(RackWalkHud.ObjectiveLine(true, false, RackStep.Free, true), Does.Not.Contain("second half"));
+        Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.Free, true), Does.Not.Contain("second half"));
         // Real second-half walks and the opening walk keep their targets.
         Assert.That(RackStand.GuideTargets(true, true, new RackCounts(4, 0, 4)), Is.EqualTo(new RackCounts(4, 0, 4)));
         Assert.That(RackStand.GuideTargets(true, false, new RackCounts(1, 1, 1)), Is.EqualTo(new RackCounts(1, 1, 1)));

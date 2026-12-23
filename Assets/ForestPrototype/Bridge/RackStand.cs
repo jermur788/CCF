@@ -597,9 +597,11 @@ internal sealed class RackStand
 
     public bool Teaching => session.Teaching;
 
-    // The counts the guide teaches towards, or null for free marking.
+    // The counts the guide teaches towards, or null for free marking. Once the second-half step has
+    // passed, the Woodland Map still sends the replicate stage but no objective: that walk is free
+    // marking, with no targets and no section. A pocket walk without an objective keeps the old counts.
     internal static RackCounts? GuideTargets(bool teaching, bool replicate, RackCounts? objective) =>
-        !teaching ? null : objective ?? new RackCounts(1, 1, 2);
+        !teaching ? null : objective ?? (replicate ? null : new RackCounts(1, 1, 2));
     public bool Inspecting => inspection != null;
 
     // Esc closes an open inspection or note first. Returns true when it did.
